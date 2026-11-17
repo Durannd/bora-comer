@@ -1,7 +1,8 @@
 import { getChatGPTUser } from "@/app/chatgpt-auth";
 import { getDb } from "@/db";
-import { atividades, fontes, investigacoes } from "@/db/schema";
-import { desc } from "drizzle-orm";
+import { atividades, cotasPesquisa, fontes, investigacoes, pesquisas } from "@/db/schema";
+import { env } from "cloudflare:workers";
+import { desc, eq } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
@@ -13,12 +14,19 @@ export async function GET() {
   if (!usuario) return resposta({ erro: "Acesso não autenticado." }, 401);
   try {
     const db = getDb();
-    const [trabalhos, historico, referencias] = await Promise.all([
+    const periodo = new Date().toISOString().slice(0, 7);
+    const [trabalhos, historico, referencias, pesquisasRealizadas, cota] = await Promise.all([
       db.select().from(investigacoes).orderBy(desc(investigacoes.criadoEm)).limit(50),
       db.select().from(atividades).orderBy(desc(atividades.criadoEm)).limit(60),
       db.select().from(fontes).orderBy(desc(fontes.criadoEm)).limit(100),
+      db.select().from(pesquisas).orderBy(desc(pesquisas.criadoEm)).limit(50),
+      db.select().from(cotasPesquisa).where(eq(cotasPesquisa.periodo, periodo)).limit(1),
     ]);
-    return resposta({ trabalhos, historico, referencias, modo: "preparacao" });
+    const openaiConfigurada = Boolean((env as { OPENAI_API_KEY?: string }).OPENAI_API_KEY);
+    return resposta({
+      trabalhos, historico, referencias, pesquisas: pesquisasRealizadas,
+      conexao: { openaiConfigurada, limiteMensal: 10, usadasNoMes: cota[0]?.quantidade ?? 0 },
+    });
   } catch {
     return resposta({ erro: "O banco de dados ainda não está disponível." }, 503);
   }

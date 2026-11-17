@@ -33,3 +33,23 @@ export const integracoes = sqliteTable("integracoes", {
   conectado: integer("conectado", { mode: "boolean" }).notNull().default(false),
   atualizadoEm: text("atualizado_em"),
 });
+
+export const pesquisas = sqliteTable("pesquisas", {
+  id: text("id").primaryKey(),
+  investigacaoId: text("investigacao_id").notNull().unique().references(() => investigacoes.id),
+  estado: text("estado").notNull().default("processando"),
+  resumo: text("resumo"),
+  localizacao: text("localizacao"),
+  cardapio: text("cardapio"),
+  pontosPositivos: text("pontos_positivos"),
+  pontosAtencao: text("pontos_atencao"),
+  referencias: text("referencias"),
+  erro: text("erro"),
+  criadoEm: text("criado_em").notNull(),
+  atualizadoEm: text("atualizado_em").notNull(),
+});
+
+export const cotasPesquisa = sqliteTable("cotas_pesquisa", {
+  periodo: text("periodo").primaryKey(),
+  quantidade: integer("quantidade").notNull().default(0),
+});

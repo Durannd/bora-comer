@@ -35,13 +35,36 @@ type Atividade = {
   descricao: string;
   criadoEm: string;
 };
+type Pesquisa = {
+  id: string;
+  investigacaoId: string;
+  estado: "processando" | "concluido" | "erro";
+  resumo: string | null;
+  localizacao: string | null;
+  cardapio: string | null;
+  pontosPositivos: string | null;
+  pontosAtencao: string | null;
+  referencias: string | null;
+  erro: string | null;
+};
+type Conexao = { openaiConfigurada: boolean; limiteMensal: number; usadasNoMes: number };
 type RespostaApi = {
   erro?: string;
   trabalhos?: Trabalho[];
   referencias?: Fonte[];
   historico?: Atividade[];
   trabalho?: Trabalho;
+  pesquisas?: Pesquisa[];
+  conexao?: Conexao;
 };
+
+function lerLista<T>(valor: string | null | undefined): T[] {
+  if (!valor) return [];
+  try {
+    const lista = JSON.parse(valor);
+    return Array.isArray(lista) ? lista as T[] : [];
+  } catch { return []; }
+}
 
 const AGENTES = [
   { id: "gerente", numero: "00", nome: "Maya", cargo: "Gerente geral", departamento: "Coordenação", detalhe: "Distribui tarefas, acompanha prazos e exige revisão antes de publicar.", cor: "#f47c55", icon: LayoutGrid },
@@ -95,6 +118,8 @@ export default function Home() {
   const [trabalhos, setTrabalhos] = useState<Trabalho[]>([]);
   const [fontes, setFontes] = useState<Fonte[]>([]);
   const [historico, setHistorico] = useState<Atividade[]>([]);
+  const [pesquisas, setPesquisas] = useState<Pesquisa[]>([]);
+  const [conexao, setConexao] = useState<Conexao>({ openaiConfigurada: false, limiteMensal: 10, usadasNoMes: 0 });
   const [selecionado, setSelecionado] = useState<string | null>(null);
   const [link, setLink] = useState("");
   const [observacao, setObservacao] = useState("");
@@ -103,6 +128,7 @@ export default function Home() {
   const [permissao, setPermissao] = useState("link");
   const [carregando, setCarregando] = useState(false);
   const [salvando, setSalvando] = useState(false);
+  const [pesquisando, setPesquisando] = useState(false);
   const [aviso, setAviso] = useState("");
   const [erroDados, setErroDados] = useState("");
 
@@ -115,6 +141,8 @@ export default function Home() {
       setTrabalhos(dados.trabalhos || []);
       setFontes(dados.referencias || []);
       setHistorico(dados.historico || []);
+      setPesquisas(dados.pesquisas || []);
+      if (dados.conexao) setConexao(dados.conexao);
       setErroDados("");
     } catch (erro) {
       setErroDados(erro instanceof Error ? erro.message : "Não foi possível conectar ao banco.");
@@ -124,6 +152,11 @@ export default function Home() {
   }, []);
 
   useEffect(() => { void atualizar(); }, [atualizar]);
+  useEffect(() => {
+    if (!pesquisas.some((item) => item.estado === "processando")) return;
+    const tempo = window.setInterval(() => void atualizar(), 9000);
+    return () => window.clearInterval(tempo);
+  }, [pesquisas, atualizar]);
   useEffect(() => {
     if (!simulacao) return;
     const tempo = window.setInterval(() => setQuadro((valor) => (valor + 1) % FRASES.length), 4200);
@@ -142,6 +175,10 @@ export default function Home() {
 
   const agente = AGENTES.find((item) => item.id === agenteSelecionado) || AGENTES[0];
   const trabalhoAtual = trabalhos.find((item) => item.id === selecionado);
+  const pesquisaAtual = pesquisas.find((item) => item.investigacaoId === trabalhoAtual?.id);
+  const positivos = lerLista<string>(pesquisaAtual?.pontosPositivos);
+  const atencao = lerLista<string>(pesquisaAtual?.pontosAtencao);
+  const fontesPesquisa = lerLista<{ titulo: string; url: string }>(pesquisaAtual?.referencias);
   const fontesAtuais = fontes.filter((fonte) => fonte.investigacaoId === trabalhoAtual?.id);
   const finalizados = trabalhos.filter((item) => item.etapa === "revisao").length;
   const ativos = trabalhos.filter((item) => item.etapa !== "fila" && item.etapa !== "revisao").length;
@@ -211,6 +248,22 @@ export default function Home() {
       setAviso(erro instanceof Error ? erro.message : "Falha ao registrar referência.");
     } finally {
       setSalvando(false);
+    }
+  }
+
+  async function iniciarPesquisa(trabalho: Trabalho) {
+    setPesquisando(true);
+    setAviso("Maya encaminhou a tarefa ao Theo. A pesquisa pode levar até um minuto.");
+    try {
+      const resposta = await fetch("/api/investigacoes/" + trabalho.id + "/pesquisar", { method: "POST" });
+      const dados = (await resposta.json()) as RespostaApi;
+      if (!resposta.ok) throw new Error(dados.erro || "Não foi possível pesquisar.");
+      setAviso("Theo concluiu a pesquisa real. Confira as informações e os links no dossiê.");
+    } catch (erro) {
+      setAviso(erro instanceof Error ? erro.message : "A pesquisa não pôde ser concluída.");
+    } finally {
+      await atualizar();
+      setPesquisando(false);
     }
   }
 
@@ -378,7 +431,24 @@ export default function Home() {
 
           {trabalhoAtual && (
             <section className="painel detalhes-investigacao">
-              <div className="secao-cabecalho"><div><span className="detalhe-etiqueta">DOSSIÊ DA INVESTIGAÇÃO</span><h2>{trabalhoAtual.restaurante}</h2><p>{trabalhoAtual.cidade} • {ETAPAS.find((e) => e.id === trabalhoAtual.etapa)?.nome}</p></div><button className="pequeno-primario" disabled={salvando || trabalhoAtual.etapa === "revisao"} onClick={() => void avancar(trabalhoAtual)}>Concluir etapa manualmente <ArrowRight size={15}/></button></div>
+              <div className="secao-cabecalho"><div><span className="detalhe-etiqueta">DOSSIÊ DA INVESTIGAÇÃO</span><h2>{trabalhoAtual.restaurante}</h2><p>{trabalhoAtual.cidade} • {ETAPAS.find((e) => e.id === trabalhoAtual.etapa)?.nome}</p></div><button className="pequeno-primario" disabled={salvando || pesquisando || trabalhoAtual.etapa === "revisao"} onClick={() => void avancar(trabalhoAtual)}>Concluir etapa manualmente <ArrowRight size={15}/></button></div>
+              <div className="pesquisa-controles">
+                <div><strong><Radar size={18}/> Pesquisa real com Theo</strong><p>Maya coordena a tarefa. A pesquisa usa a web e registra fontes para verificação; não copia avaliações do Google Maps.</p><small>{conexao.usadasNoMes} de {conexao.limiteMensal} tentativas usadas neste mês</small></div>
+                <button className="botao-primario" disabled={!conexao.openaiConfigurada || pesquisando || salvando || pesquisaAtual?.estado === "processando" || pesquisaAtual?.estado === "concluido" || !["fila", "pesquisa"].includes(trabalhoAtual.etapa) || conexao.usadasNoMes >= conexao.limiteMensal} onClick={() => void iniciarPesquisa(trabalhoAtual)}>
+                  <Radar size={17}/>{pesquisando || pesquisaAtual?.estado === "processando" ? "Theo pesquisando..." : pesquisaAtual?.estado === "concluido" ? "Pesquisa concluída" : !conexao.openaiConfigurada ? "Aguardando chave OpenAI" : "Pesquisar agora"}
+                </button>
+              </div>
+              {!conexao.openaiConfigurada && <p className="aviso-chave"><LockKeyhole size={16}/> A integração está pronta para ser ativada. Falta adicionar OPENAI_API_KEY com segurança no servidor. Nenhum crédito será usado enquanto isso.</p>}
+              {pesquisaAtual?.estado === "processando" && <p className="aviso-chave"><Activity size={16} className="girando"/> Pesquisa em andamento. A página atualiza o resultado automaticamente.</p>}
+              {pesquisaAtual?.estado === "erro" && <p className="aviso-chave erro"><ShieldCheck size={16}/> {pesquisaAtual.erro}. Você pode tentar novamente quando o problema estiver resolvido.</p>}
+              {pesquisaAtual?.estado === "concluido" && <div className="relatorio-ia">
+                <div className="relatorio-titulo"><div><span className="detalhe-etiqueta">PESQUISA DE MERCADO</span><h3>Relatório do Theo <span className="relatorio-verificado">Pesquisa web concluída</span></h3></div><span className="relatorio-alerta"><ShieldCheck size={14}/> Revisão humana necessária</span></div>
+                <p className="relatorio-resumo">{pesquisaAtual.resumo}</p>
+                <div className="relatorio-grade"><div><strong><MapPin size={16}/> Localização</strong><p>{pesquisaAtual.localizacao}</p></div><div><strong><BookOpen size={16}/> Cardápio</strong><p>{pesquisaAtual.cardapio}</p></div></div>
+                <div className="relatorio-grade"><div><strong><CheckCircle2 size={16}/> Informações favoráveis verificáveis</strong>{positivos.length ? <ul>{positivos.map((item, indice) => <li key={indice}>{item}</li>)}</ul> : <p>Nenhuma informação confirmada.</p>}</div><div><strong><ShieldCheck size={16}/> Pontos a conferir</strong>{atencao.length ? <ul>{atencao.map((item, indice) => <li key={indice}>{item}</li>)}</ul> : <p>Sem alertas adicionais.</p>}</div></div>
+                <div className="relatorio-fontes"><strong>Sites consultados ({fontesPesquisa.length})</strong><div>{fontesPesquisa.map((fonte) => <a key={fonte.url} href={fonte.url} target="_blank" rel="noopener noreferrer">{fonte.titulo}<ExternalLink size={13}/></a>)}</div></div>
+                <p className="relatorio-ressalva">O relatório pode conter erros ou informações desatualizadas. Confirme os fatos diretamente nas fontes antes de usá-los em vídeos. Isso não constitui autorização para reutilizar imagens, avaliações ou vídeos.</p>
+              </div>}
               <div className="dossie-conteudo">
                 <div className="fontes-coluna"><h3>Fontes e referências ({fontesAtuais.length})</h3>{fontesAtuais.length === 0 && <p className="fonte-vazia">Adicione referências verificáveis. Nunca copie vídeos ou avaliações sem autorização.</p>}
                   {fontesAtuais.map((fonte) => <div className="fonte-item" key={fonte.id}><div><span className="fonte-plataforma">{fonte.plataforma}</span><span className={"sentimento sentimento-" + fonte.sentimento}>{fonte.sentimento}</span></div><p>{fonte.observacao}</p><a href={fonte.url} target="_blank" rel="noopener noreferrer">Abrir fonte original <ExternalLink size={13}/></a><small>{fonte.permissao === "autorizado" ? "Uso autorizado declarado" : "Somente link / referência"}</small></div>)}
@@ -398,8 +468,9 @@ export default function Home() {
 
           <section className="painel integracoes" id="integracoes">
             <div className="secao-cabecalho"><div><h2>Conexões da operação</h2><p>O que falta para transformar o escritório em agentes autônomos 24 horas.</p></div><span className="pilula-atencao">Configuração necessária</span></div>
+            <div className="conexao-abertura"><Sparkles size={18}/><div><strong>OpenAI — Maya + Theo</strong><span>{conexao.openaiConfigurada ? "Chave instalada no servidor. Pesquisas sob demanda disponíveis." : "Fluxo implementado. Aguardando conexão segura da chave da API."}</span></div><span className={conexao.openaiConfigurada ? "conexao-ok" : "conexao-pendente"}>{conexao.openaiConfigurada ? "Conectada" : "Pendente"}</span></div>
             <div className="conexoes">
-              {[{nome:"Pesquisa na web / Google",descricao:"Fontes oficiais, localização e cardápios",icone:Search,classe:"google"},{nome:"Redes sociais",descricao:"Acesso autorizado a conteúdos e links",icone:Globe2,classe:"social"},{nome:"Modelo de inteligência artificial",descricao:"Planejamento, análise e roteiro",icone:Sparkles,classe:"ai"},{nome:"TikTok / Publicação",descricao:"OAuth, revisão e envio autorizado",icone:Film,classe:"tiktok"}].map((item) => {
+              {[{nome:"Google Places (segunda etapa)",descricao:"Avaliações e dados do Google mediante API e suas regras",icone:Search,classe:"google"},{nome:"Redes sociais",descricao:"Acesso autorizado a conteúdos e links",icone:Globe2,classe:"social"},{nome:"Rotina automática 24 horas",descricao:"Agendador de tarefas ainda não ativado",icone:Clock3,classe:"ai"},{nome:"TikTok / Publicação",descricao:"Desativado até autorização e revisão",icone:Film,classe:"tiktok"}].map((item) => {
                 const Icone = item.icone;
                 return <div className="conexao" key={item.nome}><span className={"conexao-icone " + item.classe}><Icone size={20}/></span><div><strong>{item.nome}</strong><small>{item.descricao}</small></div><button onClick={() => setAviso("Integração ainda não configurada. Precisamos de acesso autorizado e validação das APIs.")}>Pendente <ChevronRight size={15}/></button></div>;
               })}

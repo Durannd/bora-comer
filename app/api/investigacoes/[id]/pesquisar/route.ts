@@ -37,7 +37,7 @@ export async function POST(_requisicao: Request, contexto: { params: Promise<{ i
     if (!retomada.length) return resposta({ erro: "Esta investigação já possui uma pesquisa em andamento ou concluída." }, 409);
   }
 
-  const periodo = agora.slice(0, 7);
+  const periodo = `gemini:${agora.slice(0, 7)}`;
   const quota = await db.insert(cotasPesquisa).values({ periodo, quantidade: 1 })
     .onConflictDoUpdate({
       target: cotasPesquisa.periodo,

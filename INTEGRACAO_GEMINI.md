@@ -15,7 +15,7 @@ Não coloque a chave no código, no navegador, em screenshots ou em um repositó
 - O Gemini 2.5 Flash utiliza a ferramenta Google Search para consultar fontes públicas e obter metadados de fundamentação.
 - A segunda chamada ao Gemini estrutura a pesquisa em JSON. São duas chamadas de modelo por pesquisa concluída.
 - As fontes e as sugestões de busca retornadas pelo Google são registradas no dossiê.
-- O limite interno da Bora Comer continua em 10 tentativas de pesquisa por mês e não substitui os limites reais da conta Google.
+- O limite interno da Bora Comer é de 10 tentativas de pesquisa Gemini por mês; tentativas anteriores com a OpenAI permanecem no histórico e não entram nesse contador.
 - A pesquisa não pode copiar nem republicar avaliações do Google Maps, vídeos, imagens ou cardápios protegidos por direitos autorais.
 - Maya coordena as etapas do fluxo; a IA do Gemini é usada na investigação de Theo.
 - O TikTok continua sem integração de publicação. Todo roteiro e conteúdo continuam sujeitos à revisão humana.

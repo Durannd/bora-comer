@@ -14,7 +14,7 @@ export async function GET() {
   if (!usuario) return resposta({ erro: "Acesso não autenticado." }, 401);
   try {
     const db = getDb();
-    const periodo = new Date().toISOString().slice(0, 7);
+    const periodo = `gemini:${new Date().toISOString().slice(0, 7)}`;
     const [trabalhos, historico, referencias, pesquisasRealizadas, cota] = await Promise.all([
       db.select().from(investigacoes).orderBy(desc(investigacoes.criadoEm)).limit(50),
       db.select().from(atividades).orderBy(desc(atividades.criadoEm)).limit(60),

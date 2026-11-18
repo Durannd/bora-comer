@@ -40,6 +40,7 @@ export const pesquisas = sqliteTable("pesquisas", {
   estado: text("estado").notNull().default("processando"),
   resumo: text("resumo"),
   localizacao: text("localizacao"),
+  unidades: text("unidades"),
   cardapio: text("cardapio"),
   pontosPositivos: text("pontos_positivos"),
   pontosAtencao: text("pontos_atencao"),

@@ -64,7 +64,7 @@ export async function POST(_requisicao: Request, contexto: { params: Promise<{ i
     const concluidoEm = new Date().toISOString();
     await db.batch([
       db.update(pesquisas).set({
-        estado: "concluido", resumo: resultado.resumo, localizacao: resultado.localizacao,
+        estado: "concluido", resumo: resultado.resumo, localizacao: resultado.localizacao, unidades: JSON.stringify(resultado.unidades),
         cardapio: resultado.cardapio, sugestoesBusca: resultado.sugestoesBusca, pontosPositivos: JSON.stringify(resultado.pontosPositivos),
         pontosAtencao: JSON.stringify(resultado.pontosAtencao), referencias: JSON.stringify(resultado.referencias),
         erro: null, atualizadoEm: concluidoEm,

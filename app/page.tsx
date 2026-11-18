@@ -41,6 +41,7 @@ type Pesquisa = {
   estado: "processando" | "concluido" | "erro";
   resumo: string | null;
   localizacao: string | null;
+  unidades: string | null;
   cardapio: string | null;
   pontosPositivos: string | null;
   pontosAtencao: string | null;
@@ -180,6 +181,7 @@ export default function Home() {
   const positivos = lerLista<string>(pesquisaAtual?.pontosPositivos);
   const atencao = lerLista<string>(pesquisaAtual?.pontosAtencao);
   const fontesPesquisa = lerLista<{ titulo: string; url: string }>(pesquisaAtual?.referencias);
+  const unidadesPesquisa = lerLista<{ nome: string; endereco: string; bairro: string; fonteUrl: string }>(pesquisaAtual?.unidades);
   const pesquisaConfigurada = conexao.geminiConfigurado && conexao.tavilyConfigurada;
   const fontesAtuais = fontes.filter((fonte) => fonte.investigacaoId === trabalhoAtual?.id);
   const finalizados = trabalhos.filter((item) => item.etapa === "revisao").length;
@@ -446,7 +448,8 @@ export default function Home() {
               {pesquisaAtual?.estado === "concluido" && <div className="relatorio-ia">
                 <div className="relatorio-titulo"><div><span className="detalhe-etiqueta">PESQUISA DE MERCADO</span><h3>Relatório do Theo <span className="relatorio-verificado">Pesquisa web concluída</span></h3></div><span className="relatorio-alerta"><ShieldCheck size={14}/> Revisão humana necessária</span></div>
                 <p className="relatorio-resumo">{pesquisaAtual.resumo}</p>
-                <div className="relatorio-grade"><div><strong><MapPin size={16}/> Localização</strong><p>{pesquisaAtual.localizacao}</p></div><div><strong><BookOpen size={16}/> Cardápio</strong><p>{pesquisaAtual.cardapio}</p></div></div>
+                <div className="relatorio-grade"><div><strong><MapPin size={16}/> Localização e abrangência</strong><p>{pesquisaAtual.localizacao}</p></div><div><strong><BookOpen size={16}/> Cardápio</strong><p>{pesquisaAtual.cardapio}</p></div></div>
+                <div className="relatorio-unidades"><strong><MapPin size={17}/> Unidades com endereço verificado ({unidadesPesquisa.length})</strong>{unidadesPesquisa.length ? <div className="unidades-grade">{unidadesPesquisa.map((unidade, indice) => <div className="unidade-card" key={`${unidade.endereco}-${indice}`}><strong>{unidade.nome || `Unidade ${indice + 1}`}</strong><p>{unidade.endereco}</p>{unidade.bairro && <small>Bairro: {unidade.bairro}</small>}<a href={unidade.fonteUrl} target="_blank" rel="noopener noreferrer">Conferir endereço na fonte <ExternalLink size={13}/></a></div>)}</div> : <p>Nenhum endereço completo foi confirmado nas fontes consultadas. Confira a lista oficial de lojas antes da publicação.</p>}</div>
                 <div className="relatorio-grade"><div><strong><CheckCircle2 size={16}/> Informações favoráveis verificáveis</strong>{positivos.length ? <ul>{positivos.map((item, indice) => <li key={indice}>{item}</li>)}</ul> : <p>Nenhuma informação confirmada.</p>}</div><div><strong><ShieldCheck size={16}/> Pontos a conferir</strong>{atencao.length ? <ul>{atencao.map((item, indice) => <li key={indice}>{item}</li>)}</ul> : <p>Sem alertas adicionais.</p>}</div></div>
                 <div className="relatorio-fontes"><strong>Sites consultados ({fontesPesquisa.length})</strong><div>{fontesPesquisa.map((fonte) => <a key={fonte.url} href={fonte.url} target="_blank" rel="noopener noreferrer">{fonte.titulo}<ExternalLink size={13}/></a>)}</div></div>
                 {pesquisaAtual.sugestoesBusca && <div className="google-sugestoes"><strong>Sugestões de pesquisa do Google</strong><iframe title="Sugestões de pesquisa do Google" srcDoc={pesquisaAtual.sugestoesBusca} sandbox="allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" loading="lazy" /></div>}

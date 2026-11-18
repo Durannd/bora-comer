@@ -396,6 +396,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .relatorio-grade p, .relatorio-grade li { font-size:11px; color:#77828e; line-height:1.65; overflow-wrap:anywhere; }
 .relatorio-grade ul { padding-left:17px; margin-bottom:0; }
 .relatorio-fontes { border-top:1px solid #f0ede9; padding-top:15px; }
+.relatorio-unidades { margin:16px 0; border:1px solid #e7e2f2; border-radius:12px; padding:15px; background:#fbf9ff; }
+.relatorio-unidades>strong { display:flex; align-items:center; gap:8px; color:#63529b; font-size:12px; }
+.relatorio-unidades>p { color:#77828e; font-size:12px; }
+.unidades-grade { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:10px; margin-top:12px; }
+.unidade-card { display:flex; flex-direction:column; gap:7px; padding:13px; background:white; border:1px solid #e8e3f0; border-radius:10px; min-width:0; }
+.unidade-card strong { font-size:12px; color:#343c48; }
+.unidade-card p { margin:0; font-size:12px; line-height:1.55; color:#626d7a; overflow-wrap:anywhere; }
+.unidade-card small { color:#7b8391; }
+.unidade-card a { font-size:11px; color:#6c53a9; display:flex; align-items:center; gap:5px; overflow-wrap:anywhere; }
 .relatorio-fontes>strong { font-size:11px; color:#545f6c; }
 .relatorio-fontes>div { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
 .relatorio-fontes a { display:flex; gap:6px; align-items:center; color:#7965ae; font-size:10px; border:1px solid #e7e2f2; background:#faf8ff; border-radius:7px; padding:8px 10px; max-width:100%; overflow-wrap:anywhere; }

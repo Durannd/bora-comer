@@ -1,7 +1,7 @@
 import { getChatGPTUser } from "@/app/chatgpt-auth";
 import { getDb } from "@/db";
 import { atividades, cotasPesquisa, investigacoes, pesquisas } from "@/db/schema";
-import { pesquisarRestaurante } from "@/lib/pesquisa-gemini";
+import { pesquisarRestaurante } from "@/lib/pesquisa-restaurante";
 import { env } from "cloudflare:workers";
 import { and, eq, lt, sql } from "drizzle-orm";
 
@@ -13,8 +13,9 @@ const resposta = (dados: unknown, status = 200) => Response.json(dados, { status
 export async function POST(_requisicao: Request, contexto: { params: Promise<{ id: string }> }) {
   if (!(await getChatGPTUser())) return resposta({ erro: "Acesso não autenticado." }, 401);
 
-  const chave = (env as { GEMINI_API_KEY?: string }).GEMINI_API_KEY;
-  if (!chave) return resposta({ erro: "A chave do Gemini ainda não foi conectada ao servidor. Nenhuma solicitação foi enviada." }, 503);
+  const chaveGemini = (env as { GEMINI_API_KEY?: string }).GEMINI_API_KEY;
+  const chaveTavily = (env as { TAVILY_API_KEY?: string }).TAVILY_API_KEY;
+  if (!chaveGemini || !chaveTavily) return resposta({ erro: "Configure as chaves GEMINI_API_KEY e TAVILY_API_KEY no servidor antes da pesquisa. Nenhuma solicitação foi enviada." }, 503);
 
   const { id } = await contexto.params;
   const db = getDb();
@@ -37,7 +38,7 @@ export async function POST(_requisicao: Request, contexto: { params: Promise<{ i
     if (!retomada.length) return resposta({ erro: "Esta investigação já possui uma pesquisa em andamento ou concluída." }, 409);
   }
 
-  const periodo = `gemini:${agora.slice(0, 7)}`;
+  const periodo = `tavily-gemini:${agora.slice(0, 7)}`;
   const quota = await db.insert(cotasPesquisa).values({ periodo, quantidade: 1 })
     .onConflictDoUpdate({
       target: cotasPesquisa.periodo,
@@ -59,7 +60,7 @@ export async function POST(_requisicao: Request, contexto: { params: Promise<{ i
   ]);
 
   try {
-    const resultado = await pesquisarRestaurante(chave, investigacao.restaurante, investigacao.cidade);
+    const resultado = await pesquisarRestaurante(chaveGemini, chaveTavily, investigacao.restaurante, investigacao.cidade);
     const concluidoEm = new Date().toISOString();
     await db.batch([
       db.update(pesquisas).set({

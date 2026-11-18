@@ -48,7 +48,7 @@ type Pesquisa = {
   sugestoesBusca: string | null;
   erro: string | null;
 };
-type Conexao = { geminiConfigurado: boolean; limiteMensal: number; usadasNoMes: number };
+type Conexao = { geminiConfigurado: boolean; tavilyConfigurada: boolean; limiteMensal: number; usadasNoMes: number };
 type RespostaApi = {
   erro?: string;
   trabalhos?: Trabalho[];
@@ -120,7 +120,7 @@ export default function Home() {
   const [fontes, setFontes] = useState<Fonte[]>([]);
   const [historico, setHistorico] = useState<Atividade[]>([]);
   const [pesquisas, setPesquisas] = useState<Pesquisa[]>([]);
-  const [conexao, setConexao] = useState<Conexao>({ geminiConfigurado: false, limiteMensal: 10, usadasNoMes: 0 });
+  const [conexao, setConexao] = useState<Conexao>({ geminiConfigurado: false, tavilyConfigurada: false, limiteMensal: 10, usadasNoMes: 0 });
   const [selecionado, setSelecionado] = useState<string | null>(null);
   const [link, setLink] = useState("");
   const [observacao, setObservacao] = useState("");
@@ -180,6 +180,7 @@ export default function Home() {
   const positivos = lerLista<string>(pesquisaAtual?.pontosPositivos);
   const atencao = lerLista<string>(pesquisaAtual?.pontosAtencao);
   const fontesPesquisa = lerLista<{ titulo: string; url: string }>(pesquisaAtual?.referencias);
+  const pesquisaConfigurada = conexao.geminiConfigurado && conexao.tavilyConfigurada;
   const fontesAtuais = fontes.filter((fonte) => fonte.investigacaoId === trabalhoAtual?.id);
   const finalizados = trabalhos.filter((item) => item.etapa === "revisao").length;
   const ativos = trabalhos.filter((item) => item.etapa !== "fila" && item.etapa !== "revisao").length;
@@ -434,12 +435,12 @@ export default function Home() {
             <section className="painel detalhes-investigacao">
               <div className="secao-cabecalho"><div><span className="detalhe-etiqueta">DOSSIÊ DA INVESTIGAÇÃO</span><h2>{trabalhoAtual.restaurante}</h2><p>{trabalhoAtual.cidade} • {ETAPAS.find((e) => e.id === trabalhoAtual.etapa)?.nome}</p></div><button className="pequeno-primario" disabled={salvando || pesquisando || trabalhoAtual.etapa === "revisao"} onClick={() => void avancar(trabalhoAtual)}>Concluir etapa manualmente <ArrowRight size={15}/></button></div>
               <div className="pesquisa-controles">
-                <div><strong><Radar size={18}/> Pesquisa real com Theo</strong><p>Maya coordena a tarefa. A pesquisa usa a web e registra fontes para verificação; não copia avaliações do Google Maps.</p><small>{conexao.usadasNoMes} de {conexao.limiteMensal} tentativas usadas neste mês</small></div>
-                <button className="botao-primario" disabled={!conexao.geminiConfigurado || pesquisando || salvando || pesquisaAtual?.estado === "processando" || pesquisaAtual?.estado === "concluido" || !["fila", "pesquisa"].includes(trabalhoAtual.etapa) || conexao.usadasNoMes >= conexao.limiteMensal} onClick={() => void iniciarPesquisa(trabalhoAtual)}>
-                  <Radar size={17}/>{pesquisando || pesquisaAtual?.estado === "processando" ? "Theo pesquisando..." : pesquisaAtual?.estado === "concluido" ? "Pesquisa concluída" : !conexao.geminiConfigurado ? "Aguardando chave Gemini" : "Pesquisar agora"}
+                <div><strong><Radar size={18}/> Pesquisa real com Theo</strong><p>Maya coordena a tarefa. A Tavily busca fontes públicas e o Gemini estrutura o relatório; não copia avaliações do Google Maps.</p><small>{conexao.usadasNoMes} de {conexao.limiteMensal} tentativas usadas neste mês</small></div>
+                <button className="botao-primario" disabled={!pesquisaConfigurada || pesquisando || salvando || pesquisaAtual?.estado === "processando" || pesquisaAtual?.estado === "concluido" || !["fila", "pesquisa"].includes(trabalhoAtual.etapa) || conexao.usadasNoMes >= conexao.limiteMensal} onClick={() => void iniciarPesquisa(trabalhoAtual)}>
+                  <Radar size={17}/>{pesquisando || pesquisaAtual?.estado === "processando" ? "Theo pesquisando..." : pesquisaAtual?.estado === "concluido" ? "Pesquisa concluída" : !conexao.tavilyConfigurada ? "Aguardando chave Tavily" : !conexao.geminiConfigurado ? "Aguardando chave Gemini" : "Pesquisar agora"}
                 </button>
               </div>
-              {!conexao.geminiConfigurado && <p className="aviso-chave"><LockKeyhole size={16}/> O Gemini gratuito está preparado. Falta instalar a chave GEMINI_API_KEY com segurança no servidor. Nenhuma chamada de IA será feita enquanto isso.</p>}
+              {!pesquisaConfigurada && <p className="aviso-chave"><LockKeyhole size={16}/> Para ativar Theo, configure {conexao.tavilyConfigurada ? "GEMINI_API_KEY" : conexao.geminiConfigurado ? "TAVILY_API_KEY" : "GEMINI_API_KEY e TAVILY_API_KEY"} como segredo no servidor. Nenhuma busca será enviada enquanto faltar uma chave.</p>}
               {pesquisaAtual?.estado === "processando" && <p className="aviso-chave"><Activity size={16} className="girando"/> Pesquisa em andamento. A página atualiza o resultado automaticamente.</p>}
               {pesquisaAtual?.estado === "erro" && <p className="aviso-chave erro"><ShieldCheck size={16}/> {pesquisaAtual.erro}. Você pode tentar novamente quando o problema estiver resolvido.</p>}
               {pesquisaAtual?.estado === "concluido" && <div className="relatorio-ia">
@@ -470,7 +471,7 @@ export default function Home() {
 
           <section className="painel integracoes" id="integracoes">
             <div className="secao-cabecalho"><div><h2>Conexões da operação</h2><p>O que falta para transformar o escritório em agentes autônomos 24 horas.</p></div><span className="pilula-atencao">Configuração necessária</span></div>
-            <div className="conexao-abertura"><Sparkles size={18}/><div><strong>Gemini 2.5 Flash — Theo, coordenado por Maya</strong><span>{conexao.geminiConfigurado ? "Chave instalada no servidor. Pesquisa fundamentada no Google disponível sob demanda, sujeita às cotas gratuitas." : "Integração preparada. Crie a chave no Google AI Studio e configure o segredo GEMINI_API_KEY no servidor."}</span></div><span className={conexao.geminiConfigurado ? "conexao-ok" : "conexao-pendente"}>{conexao.geminiConfigurado ? "Conectada" : "Pendente"}</span></div>
+            <div className="conexao-abertura"><Sparkles size={18}/><div><strong>Tavily + Gemini 3.1 Flash-Lite — Theo e Maya</strong><span>{pesquisaConfigurada ? "As duas chaves estão no servidor. Pesquisas sob demanda sujeitas às cotas gratuitas." : `Gemini: ${conexao.geminiConfigurado ? "configurado" : "pendente"} • Tavily: ${conexao.tavilyConfigurada ? "configurada" : "pendente"}. A pesquisa aguarda ambas as chaves.`}</span></div><span className={pesquisaConfigurada ? "conexao-ok" : "conexao-pendente"}>{pesquisaConfigurada ? "Conectada" : "Pendente"}</span></div>
             <div className="conexoes">
               {[{nome:"Google Places (segunda etapa)",descricao:"Avaliações e dados do Google mediante API e suas regras",icone:Search,classe:"google"},{nome:"Redes sociais",descricao:"Acesso autorizado a conteúdos e links",icone:Globe2,classe:"social"},{nome:"Rotina automática 24 horas",descricao:"Agendador de tarefas ainda não ativado",icone:Clock3,classe:"ai"},{nome:"TikTok / Publicação",descricao:"Desativado até autorização e revisão",icone:Film,classe:"tiktok"}].map((item) => {
                 const Icone = item.icone;

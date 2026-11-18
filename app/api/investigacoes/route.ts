@@ -14,7 +14,7 @@ export async function GET() {
   if (!usuario) return resposta({ erro: "Acesso não autenticado." }, 401);
   try {
     const db = getDb();
-    const periodo = `gemini:${new Date().toISOString().slice(0, 7)}`;
+    const periodo = `tavily-gemini:${new Date().toISOString().slice(0, 7)}`;
     const [trabalhos, historico, referencias, pesquisasRealizadas, cota] = await Promise.all([
       db.select().from(investigacoes).orderBy(desc(investigacoes.criadoEm)).limit(50),
       db.select().from(atividades).orderBy(desc(atividades.criadoEm)).limit(60),
@@ -23,9 +23,10 @@ export async function GET() {
       db.select().from(cotasPesquisa).where(eq(cotasPesquisa.periodo, periodo)).limit(1),
     ]);
     const geminiConfigurado = Boolean((env as { GEMINI_API_KEY?: string }).GEMINI_API_KEY);
+    const tavilyConfigurada = Boolean((env as { TAVILY_API_KEY?: string }).TAVILY_API_KEY);
     return resposta({
       trabalhos, historico, referencias, pesquisas: pesquisasRealizadas,
-      conexao: { geminiConfigurado, limiteMensal: 10, usadasNoMes: cota[0]?.quantidade ?? 0 },
+      conexao: { geminiConfigurado, tavilyConfigurada, limiteMensal: 10, usadasNoMes: cota[0]?.quantidade ?? 0 },
     });
   } catch {
     return resposta({ erro: "O banco de dados ainda não está disponível." }, 503);

@@ -44,6 +44,7 @@ export const pesquisas = sqliteTable("pesquisas", {
   pontosPositivos: text("pontos_positivos"),
   pontosAtencao: text("pontos_atencao"),
   referencias: text("referencias"),
+  sugestoesBusca: text("sugestoes_busca"),
   erro: text("erro"),
   criadoEm: text("criado_em").notNull(),
   atualizadoEm: text("atualizado_em").notNull(),

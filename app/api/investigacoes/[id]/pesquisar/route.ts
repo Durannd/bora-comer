@@ -1,7 +1,7 @@
 import { getChatGPTUser } from "@/app/chatgpt-auth";
 import { getDb } from "@/db";
 import { atividades, cotasPesquisa, investigacoes, pesquisas } from "@/db/schema";
-import { pesquisarRestaurante } from "@/lib/pesquisa-openai";
+import { pesquisarRestaurante } from "@/lib/pesquisa-gemini";
 import { env } from "cloudflare:workers";
 import { and, eq, lt, sql } from "drizzle-orm";
 
@@ -13,8 +13,8 @@ const resposta = (dados: unknown, status = 200) => Response.json(dados, { status
 export async function POST(_requisicao: Request, contexto: { params: Promise<{ id: string }> }) {
   if (!(await getChatGPTUser())) return resposta({ erro: "Acesso não autenticado." }, 401);
 
-  const chave = (env as { OPENAI_API_KEY?: string }).OPENAI_API_KEY;
-  if (!chave) return resposta({ erro: "A chave da OpenAI ainda não foi conectada ao servidor. Nenhum crédito foi consumido." }, 503);
+  const chave = (env as { GEMINI_API_KEY?: string }).GEMINI_API_KEY;
+  if (!chave) return resposta({ erro: "A chave do Gemini ainda não foi conectada ao servidor. Nenhuma solicitação foi enviada." }, 503);
 
   const { id } = await contexto.params;
   const db = getDb();
@@ -64,7 +64,7 @@ export async function POST(_requisicao: Request, contexto: { params: Promise<{ i
     await db.batch([
       db.update(pesquisas).set({
         estado: "concluido", resumo: resultado.resumo, localizacao: resultado.localizacao,
-        cardapio: resultado.cardapio, pontosPositivos: JSON.stringify(resultado.pontosPositivos),
+        cardapio: resultado.cardapio, sugestoesBusca: resultado.sugestoesBusca, pontosPositivos: JSON.stringify(resultado.pontosPositivos),
         pontosAtencao: JSON.stringify(resultado.pontosAtencao), referencias: JSON.stringify(resultado.referencias),
         erro: null, atualizadoEm: concluidoEm,
       }).where(eq(pesquisas.investigacaoId, id)),

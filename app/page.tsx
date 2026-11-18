@@ -45,9 +45,10 @@ type Pesquisa = {
   pontosPositivos: string | null;
   pontosAtencao: string | null;
   referencias: string | null;
+  sugestoesBusca: string | null;
   erro: string | null;
 };
-type Conexao = { openaiConfigurada: boolean; limiteMensal: number; usadasNoMes: number };
+type Conexao = { geminiConfigurado: boolean; limiteMensal: number; usadasNoMes: number };
 type RespostaApi = {
   erro?: string;
   trabalhos?: Trabalho[];
@@ -119,7 +120,7 @@ export default function Home() {
   const [fontes, setFontes] = useState<Fonte[]>([]);
   const [historico, setHistorico] = useState<Atividade[]>([]);
   const [pesquisas, setPesquisas] = useState<Pesquisa[]>([]);
-  const [conexao, setConexao] = useState<Conexao>({ openaiConfigurada: false, limiteMensal: 10, usadasNoMes: 0 });
+  const [conexao, setConexao] = useState<Conexao>({ geminiConfigurado: false, limiteMensal: 10, usadasNoMes: 0 });
   const [selecionado, setSelecionado] = useState<string | null>(null);
   const [link, setLink] = useState("");
   const [observacao, setObservacao] = useState("");
@@ -434,11 +435,11 @@ export default function Home() {
               <div className="secao-cabecalho"><div><span className="detalhe-etiqueta">DOSSIÊ DA INVESTIGAÇÃO</span><h2>{trabalhoAtual.restaurante}</h2><p>{trabalhoAtual.cidade} • {ETAPAS.find((e) => e.id === trabalhoAtual.etapa)?.nome}</p></div><button className="pequeno-primario" disabled={salvando || pesquisando || trabalhoAtual.etapa === "revisao"} onClick={() => void avancar(trabalhoAtual)}>Concluir etapa manualmente <ArrowRight size={15}/></button></div>
               <div className="pesquisa-controles">
                 <div><strong><Radar size={18}/> Pesquisa real com Theo</strong><p>Maya coordena a tarefa. A pesquisa usa a web e registra fontes para verificação; não copia avaliações do Google Maps.</p><small>{conexao.usadasNoMes} de {conexao.limiteMensal} tentativas usadas neste mês</small></div>
-                <button className="botao-primario" disabled={!conexao.openaiConfigurada || pesquisando || salvando || pesquisaAtual?.estado === "processando" || pesquisaAtual?.estado === "concluido" || !["fila", "pesquisa"].includes(trabalhoAtual.etapa) || conexao.usadasNoMes >= conexao.limiteMensal} onClick={() => void iniciarPesquisa(trabalhoAtual)}>
-                  <Radar size={17}/>{pesquisando || pesquisaAtual?.estado === "processando" ? "Theo pesquisando..." : pesquisaAtual?.estado === "concluido" ? "Pesquisa concluída" : !conexao.openaiConfigurada ? "Aguardando chave OpenAI" : "Pesquisar agora"}
+                <button className="botao-primario" disabled={!conexao.geminiConfigurado || pesquisando || salvando || pesquisaAtual?.estado === "processando" || pesquisaAtual?.estado === "concluido" || !["fila", "pesquisa"].includes(trabalhoAtual.etapa) || conexao.usadasNoMes >= conexao.limiteMensal} onClick={() => void iniciarPesquisa(trabalhoAtual)}>
+                  <Radar size={17}/>{pesquisando || pesquisaAtual?.estado === "processando" ? "Theo pesquisando..." : pesquisaAtual?.estado === "concluido" ? "Pesquisa concluída" : !conexao.geminiConfigurado ? "Aguardando chave Gemini" : "Pesquisar agora"}
                 </button>
               </div>
-              {!conexao.openaiConfigurada && <p className="aviso-chave"><LockKeyhole size={16}/> A integração está pronta para ser ativada. Falta adicionar OPENAI_API_KEY com segurança no servidor. Nenhum crédito será usado enquanto isso.</p>}
+              {!conexao.geminiConfigurado && <p className="aviso-chave"><LockKeyhole size={16}/> O Gemini gratuito está preparado. Falta instalar a chave GEMINI_API_KEY com segurança no servidor. Nenhuma chamada de IA será feita enquanto isso.</p>}
               {pesquisaAtual?.estado === "processando" && <p className="aviso-chave"><Activity size={16} className="girando"/> Pesquisa em andamento. A página atualiza o resultado automaticamente.</p>}
               {pesquisaAtual?.estado === "erro" && <p className="aviso-chave erro"><ShieldCheck size={16}/> {pesquisaAtual.erro}. Você pode tentar novamente quando o problema estiver resolvido.</p>}
               {pesquisaAtual?.estado === "concluido" && <div className="relatorio-ia">
@@ -447,6 +448,7 @@ export default function Home() {
                 <div className="relatorio-grade"><div><strong><MapPin size={16}/> Localização</strong><p>{pesquisaAtual.localizacao}</p></div><div><strong><BookOpen size={16}/> Cardápio</strong><p>{pesquisaAtual.cardapio}</p></div></div>
                 <div className="relatorio-grade"><div><strong><CheckCircle2 size={16}/> Informações favoráveis verificáveis</strong>{positivos.length ? <ul>{positivos.map((item, indice) => <li key={indice}>{item}</li>)}</ul> : <p>Nenhuma informação confirmada.</p>}</div><div><strong><ShieldCheck size={16}/> Pontos a conferir</strong>{atencao.length ? <ul>{atencao.map((item, indice) => <li key={indice}>{item}</li>)}</ul> : <p>Sem alertas adicionais.</p>}</div></div>
                 <div className="relatorio-fontes"><strong>Sites consultados ({fontesPesquisa.length})</strong><div>{fontesPesquisa.map((fonte) => <a key={fonte.url} href={fonte.url} target="_blank" rel="noopener noreferrer">{fonte.titulo}<ExternalLink size={13}/></a>)}</div></div>
+                {pesquisaAtual.sugestoesBusca && <div className="google-sugestoes"><strong>Sugestões de pesquisa do Google</strong><iframe title="Sugestões de pesquisa do Google" srcDoc={pesquisaAtual.sugestoesBusca} sandbox="allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" loading="lazy" /></div>}
                 <p className="relatorio-ressalva">O relatório pode conter erros ou informações desatualizadas. Confirme os fatos diretamente nas fontes antes de usá-los em vídeos. Isso não constitui autorização para reutilizar imagens, avaliações ou vídeos.</p>
               </div>}
               <div className="dossie-conteudo">
@@ -468,7 +470,7 @@ export default function Home() {
 
           <section className="painel integracoes" id="integracoes">
             <div className="secao-cabecalho"><div><h2>Conexões da operação</h2><p>O que falta para transformar o escritório em agentes autônomos 24 horas.</p></div><span className="pilula-atencao">Configuração necessária</span></div>
-            <div className="conexao-abertura"><Sparkles size={18}/><div><strong>OpenAI — Maya + Theo</strong><span>{conexao.openaiConfigurada ? "Chave instalada no servidor. Pesquisas sob demanda disponíveis." : "Fluxo implementado. Aguardando conexão segura da chave da API."}</span></div><span className={conexao.openaiConfigurada ? "conexao-ok" : "conexao-pendente"}>{conexao.openaiConfigurada ? "Conectada" : "Pendente"}</span></div>
+            <div className="conexao-abertura"><Sparkles size={18}/><div><strong>Gemini 2.5 Flash — Theo, coordenado por Maya</strong><span>{conexao.geminiConfigurado ? "Chave instalada no servidor. Pesquisa fundamentada no Google disponível sob demanda, sujeita às cotas gratuitas." : "Integração preparada. Crie a chave no Google AI Studio e configure o segredo GEMINI_API_KEY no servidor."}</span></div><span className={conexao.geminiConfigurado ? "conexao-ok" : "conexao-pendente"}>{conexao.geminiConfigurado ? "Conectada" : "Pendente"}</span></div>
             <div className="conexoes">
               {[{nome:"Google Places (segunda etapa)",descricao:"Avaliações e dados do Google mediante API e suas regras",icone:Search,classe:"google"},{nome:"Redes sociais",descricao:"Acesso autorizado a conteúdos e links",icone:Globe2,classe:"social"},{nome:"Rotina automática 24 horas",descricao:"Agendador de tarefas ainda não ativado",icone:Clock3,classe:"ai"},{nome:"TikTok / Publicação",descricao:"Desativado até autorização e revisão",icone:Film,classe:"tiktok"}].map((item) => {
                 const Icone = item.icone;

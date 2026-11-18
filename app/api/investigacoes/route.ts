@@ -22,10 +22,10 @@ export async function GET() {
       db.select().from(pesquisas).orderBy(desc(pesquisas.criadoEm)).limit(50),
       db.select().from(cotasPesquisa).where(eq(cotasPesquisa.periodo, periodo)).limit(1),
     ]);
-    const openaiConfigurada = Boolean((env as { OPENAI_API_KEY?: string }).OPENAI_API_KEY);
+    const geminiConfigurado = Boolean((env as { GEMINI_API_KEY?: string }).GEMINI_API_KEY);
     return resposta({
       trabalhos, historico, referencias, pesquisas: pesquisasRealizadas,
-      conexao: { openaiConfigurada, limiteMensal: 10, usadasNoMes: cota[0]?.quantidade ?? 0 },
+      conexao: { geminiConfigurado, limiteMensal: 10, usadasNoMes: cota[0]?.quantidade ?? 0 },
     });
   } catch {
     return resposta({ erro: "O banco de dados ainda não está disponível." }, 503);

@@ -381,6 +381,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .aviso-chave { display:flex; gap:9px; align-items:flex-start; background:#fff8eb; color:#9b7b4f; padding:12px; border-radius:9px; font-size:11px; line-height:1.5; margin:12px 0 0; }
 .aviso-chave svg { flex:0 0 16px; }
 .aviso-chave.erro { color:#b45b53; background:#fff0eb; }
+.google-sugestoes { display:flex; flex-direction:column; gap:8px; margin-top:14px; }
+.google-sugestoes strong { font-size:12px; color:#51455e; }
+.google-sugestoes iframe { width:100%; min-height:90px; border:1px solid #eee9f2; background:#fff; border-radius:9px; }
 .relatorio-ia { border:1px solid #e9e8ee; border-radius:13px; margin-top:18px; padding:20px; background:#fff; }
 .relatorio-titulo { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .relatorio-titulo h3 { font-size:16px; margin-top:6px; }

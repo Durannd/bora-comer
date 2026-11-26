@@ -24,19 +24,24 @@ export default function MercadoPage() {
 function Market({ business }: { business: Doc<"businesses"> }) {
   const competitors = useQuery(api.competitors.list, { businessId: business._id });
   const stats = useQuery(api.signals.stats, { businessId: business._id });
+  // Comparação justa: Google com Google, com o tamanho da amostra ao lado.
+  const ownGoogle = stats?.bySource.find((b) => b.source === "google");
   const rows = [
-    ...(stats?.averageRating != null
-      ? [{ name: business.name, rating: stats.averageRating, postsPerWeek: null as number | null, own: true }]
+    ...(ownGoogle?.averageRating != null
+      ? [{ name: business.name, rating: ownGoogle.averageRating, count: ownGoogle.total, postsPerWeek: null as number | null, own: true }]
       : []),
     ...(competitors ?? [])
       .filter((c) => c.rating > 0)
-      .map((c) => ({ name: c.name, rating: c.rating, postsPerWeek: c.postsPerWeek, own: false })),
+      .map((c) => ({ name: c.name, rating: c.rating, count: c.reviewCount, postsPerWeek: c.postsPerWeek, own: false })),
   ].sort((a, b) => b.rating - a.rating);
   const loading = competitors === undefined || stats === undefined;
 
   return (
     <div className="space-y-6">
-      <Section title="Nota comparada" hint="Sua nota: média de todas as plataformas lidas. Concorrentes: nota no Google.">
+      <Section
+        title="Nota comparada"
+        hint="Nota no Google para todos (comparação justa), com o número de avaliações. Com menos de 30 avaliações a nota ainda oscila muito."
+      >
         {loading ? (
           <div className="space-y-3" aria-busy="true" aria-label="Carregando notas">
             {Array.from({ length: 4 }, (_, i) => (
@@ -55,6 +60,9 @@ function Market({ business }: { business: Doc<"businesses"> }) {
                   />
                 </span>
                 <span className="w-10 text-right tabular-nums">{formatDecimal(r.rating)}</span>
+                <span className={cn("w-24 text-right text-xs tabular-nums", r.count < 30 ? "text-amber-700" : "text-muted-foreground")}>
+                  {r.count.toLocaleString("pt-BR")} aval.{r.count < 30 ? " ⚠" : ""}
+                </span>
                 <span className="text-muted-foreground hidden w-28 text-right text-xs sm:block">
                   {r.postsPerWeek !== null ? `${r.postsPerWeek} posts/sem.` : ""}
                 </span>

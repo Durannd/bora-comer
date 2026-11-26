@@ -89,7 +89,12 @@ export function formatDateTime(ts: number): string {
 
 /** Traduz jargão técnico que vem do log dos agentes para a linguagem do dono. */
 export function friendlyDetail(detail?: string): string {
-  return (detail ?? "").replace(/concorrentes \(seed\)/g, "concorrentes de exemplo").replace(/\s*\(seed\)/g, " (de exemplo)");
+  const d = (detail ?? "").replace(/concorrentes \(seed\)/g, "concorrentes de exemplo").replace(/\s*\(seed\)/g, " (de exemplo)");
+  // Erro técnico não aparece para o dono: vira uma frase simples.
+  if (/429|cota|quota/i.test(d)) return "A IA está ocupada agora — tentamos de novo mais tarde";
+  if (/HTTP \d{3}|Uncaught|TypeError|fetch failed|GEMINI_API_KEY|timeout|demorou demais/i.test(d))
+    return "Não consegui terminar agora — tentamos de novo mais tarde";
+  return d;
 }
 
 /** Número com vírgula decimal (pt-BR) e casas fixas: 3.69 → "3,7". */

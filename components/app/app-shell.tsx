@@ -40,7 +40,7 @@ const NAV = [
 ];
 
 /** Barra inferior do celular: 4 telas do dia a dia + "Mais". */
-const MOBILE_MAIN = ["/", "/escuta", "/tendencias", "/estudio"];
+const MOBILE_MAIN = ["/", "/escuta", "/plano", "/estudio"];
 const MOBILE_MORE = NAV.filter((item) => !MOBILE_MAIN.includes(item.href));
 
 function isActive(pathname: string, href: string) {
@@ -202,21 +202,24 @@ function RunCycleButton({ businessId }: { businessId: Doc<"businesses">["_id"] }
       className="bg-ember hover:bg-ember/90 text-white"
       disabled={busy}
       aria-busy={busy}
+      title="Leva uns 2 minutos: lê suas avaliações, concorrentes e tendências e prepara respostas, o plano da semana e um post."
       onClick={async () => {
         const at = Date.now();
         setRequestedAt(at);
         try {
           await start({ businessId });
-          toast.success("Ciclo iniciado — acompanhe os agentes no Painel.");
+          toast.success(
+            "Atualizando: leva uns 2 minutos. Lemos suas avaliações, concorrentes e tendências e preparamos respostas, plano e posts.",
+          );
           // Se o ciclo não registrar nada em 15 s, libera o botão mesmo assim.
           setTimeout(() => setRequestedAt((current) => (current === at ? null : current)), 15000);
         } catch (error) {
           setRequestedAt(null);
-          toast.error(`Não deu para rodar os agentes: ${(error as Error).message}`);
+          toast.error((error as { data?: string }).data ?? "Não deu para atualizar agora. Tente de novo em alguns minutos.");
         }
       }}
     >
-      {busy ? <Loader2 className="animate-spin" /> : <Play />} {busy ? "Agentes trabalhando…" : "Rodar agentes"}
+      {busy ? <Loader2 className="animate-spin" /> : <Play />} {busy ? "Atualizando…" : "Atualizar análise"}
     </Button>
   );
 }

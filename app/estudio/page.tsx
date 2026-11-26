@@ -15,6 +15,8 @@ import {
   Trash2,
   Upload,
   X,
+  CalendarPlus,
+  Download,
 } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -27,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { formatDateTime, formatDecimal } from "@/lib/agents";
+import { downloadPostIcs, downloadPostText } from "@/lib/export-post";
 import { cn } from "@/lib/utils";
 
 export default function EstudioPage() {
@@ -403,6 +406,26 @@ function PostCard({ post, compact, handle }: { post: PostRow; compact?: boolean;
             >
               {busy ? <Loader2 className="animate-spin" /> : <Send />} Publicar agora
             </Button>
+          )}
+          {post.takes.length > 0 && (
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => downloadPostText(post, handle ?? "Bora Comer")}
+                aria-label="Baixar legenda e cortes"
+              >
+                <Download /> Legenda e cortes
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => downloadPostIcs(post, handle ?? "Bora Comer")}
+                aria-label="Adicionar à agenda"
+              >
+                <CalendarPlus /> Agenda (.ics)
+              </Button>
+            </>
           )}
         </div>
       </div>

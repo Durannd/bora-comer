@@ -13,6 +13,7 @@ import type * as businesses from "../businesses.js";
 import type * as competitors from "../competitors.js";
 import type * as crons from "../crons.js";
 import type * as davi from "../davi.js";
+import type * as impact from "../impact.js";
 import type * as insights from "../insights.js";
 import type * as integrations from "../integrations.js";
 import type * as knowledge from "../knowledge.js";
@@ -58,6 +59,7 @@ declare const fullApi: ApiFromModules<{
   competitors: typeof competitors;
   crons: typeof crons;
   davi: typeof davi;
+  impact: typeof impact;
   insights: typeof insights;
   integrations: typeof integrations;
   knowledge: typeof knowledge;

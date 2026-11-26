@@ -34,7 +34,12 @@ const RECENT_MS = 3 * 60 * 1000;
 /** Escritório virtual: cena 3D interativa (padrão) ou lista acessível. */
 export function OfficeSection({ businessId }: { businessId: Id<"businesses"> }) {
   const support = use3DSupport();
+  // No celular a lista é o padrão (mais leve e direta); o 3D fica a um toque.
   const [mode, setMode] = useState<"3d" | "lista">("3d");
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- preferência inicial depende da tela (só no cliente)
+    if (window.matchMedia("(max-width: 767px)").matches) setMode("lista");
+  }, []);
   const [selected, setSelected] = useState<AgentKey | null>(null);
   const runs = useQuery(api.runs.recent, { businessId, limit: 60 });
   const runDetail = useRunDetail(businessId);

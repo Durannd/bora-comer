@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
-import { relativeTime } from "@/lib/agents";
+import { relativeTime, SOURCE_LABEL } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 
 export default function PlanoPage() {
@@ -61,6 +61,24 @@ function Plan({ business }: { business: Doc<"businesses"> }) {
               </div>
               <h3 className={cn("font-medium", a.status === "feita" && "line-through")}>{a.title}</h3>
               <p className="text-muted-foreground text-sm">{a.detail}</p>
+              {a.evidence.length > 0 && (
+                <details className="mt-2 text-sm">
+                  <summary className="text-ember cursor-pointer text-xs font-medium">
+                    Por quê? {a.insightMetric ? `(${a.insightMetric})` : `${a.evidence.length} avaliações`}
+                  </summary>
+                  <ul className="mt-2 space-y-1.5">
+                    {a.evidence.map((e, i) => (
+                      <li key={i} className="bg-muted/60 rounded-lg px-3 py-2 text-xs">
+                        <span className="text-muted-foreground">
+                          {SOURCE_LABEL[e.source] ?? e.source}
+                          {e.rating !== null ? ` · ${e.rating}★` : ""} · {e.author}
+                        </span>
+                        <p className="mt-0.5">“{e.text}”</p>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
             </div>
             {a.kind === "conteudo" && a.status === "aberta" && (
               <div className="shrink-0 self-center">

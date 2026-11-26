@@ -29,3 +29,41 @@ export function inventedPromises(text: string, profileText: string): string[] {
 export function slangCount(text: string): number {
   return (text.match(/(?<!\p{L})(pi[aá]|bah|tch[eê]|uai|oxe|v[eé]i)(?!\p{L})/giu) ?? []).length;
 }
+
+// Clichês que denunciam texto genérico de IA (voz de marca fraca).
+const CLICHES = [
+  "chave de ouro",
+  "canal oficial",
+  "venha conferir",
+  "não perca",
+  "imperdível",
+  "experiência única",
+  "momento especial",
+  "sabor inigualável",
+  "se joga",
+  "aquele precinho",
+];
+
+export function clichesIn(text: string): string[] {
+  const t = text.toLowerCase();
+  return CLICHES.filter((c) => t.includes(c));
+}
+
+const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+
+/**
+ * Consistência prato × cardápio × mídia: cada prato do cardápio citado no texto precisa aparecer
+ * em alguma mídia usada (tags/pratos/descrição). Retorna os pratos citados sem imagem que os mostre.
+ */
+export function dishesWithoutMedia(text: string, menu: string[], mediaTexts: string[]): string[] {
+  const t = norm(text);
+  const media = norm(mediaTexts.join(" "));
+  return menu.filter((dish) => {
+    const words = norm(dish)
+      .split(/\s+/)
+      .filter((w) => w.length > 3 && !["burger", "hamburguer", "duplo", "casa"].includes(w));
+    const cited = words.length > 0 && words.some((w) => t.includes(w));
+    const shown = words.some((w) => media.includes(w));
+    return cited && !shown;
+  });
+}

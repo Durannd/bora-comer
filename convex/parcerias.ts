@@ -229,7 +229,8 @@ export const writeBrief = action({
     const offers = knowledge.filter((k) => k.kind === "oferta").map((k) => k.text);
     let brief = [
       `Olá, ${creator.name}! Somos o ${business.name}, ${business.niche} no ${business.neighborhood}.`,
-      `Convite: venha provar a casa (por nossa conta) e, se curtir, conte do seu jeito. Sem roteiro pronto.`,
+      `Contrapartida: o consumo é por nossa conta; cachê, se houver, a combinar.`,
+      `Convite: venha provar a casa e, se curtir, conte do seu jeito. Sem roteiro pronto.`,
       `Sugestão de entrega: 1 Reel mostrando a experiência real + 3 stories.`,
       `Sinalização obrigatória: #publi ou "parceria paga" no início (Guia CONAR de publicidade por influenciadores).`,
       offers.length
@@ -242,7 +243,7 @@ export const writeBrief = action({
     if (hasGemini()) {
       try {
         const out = await geminiJson<{ brief: string }>({
-          system: `Você é Nina. Escreva um convite de collab curto (até 140 palavras, tom ${business.tone}) do ${business.name} para ${creator.name} (${creator.niche}, ${creator.neighborhood}). Regras: experiência real na casa, sem roteiro falso e sem pedir avaliação positiva; entrega sugerida 1 Reel + 3 stories; exigir #publi/"parceria paga" visível (Guia CONAR); destacar o que os clientes mais elogiam e o motivo do convite (${creator.why}); citar SOMENTE ofertas vigentes da base de conhecimento (se não houver, dizer que não há cupom); CTA com o WhatsApp ${business.ctas.whatsapp ?? ""}. Forças atuais: ${insights
+          system: `Você é Nina. Escreva um convite de collab curto (até 140 palavras, tom ${business.tone}) do ${business.name} para ${creator.name} (${creator.niche}, ${creator.neighborhood}). Regras: diga logo no começo a contrapartida (o consumo é por conta da casa; cachê, se houver, a combinar); experiência real na casa, sem roteiro falso e sem pedir avaliação positiva; entrega sugerida 1 Reel + 3 stories; exigir #publi/"parceria paga" visível (Guia CONAR); destacar o que os clientes mais elogiam e o motivo do convite (${creator.why}); citar SOMENTE ofertas vigentes da base de conhecimento (se não houver, dizer que não há cupom); CTA com o WhatsApp ${business.ctas.whatsapp ?? ""}. Forças atuais: ${insights
             .filter((i) => i.kind === "forca")
             .map((i) => i.title)
             .join("; ")}.${knowledgeBlock(knowledge)}`,

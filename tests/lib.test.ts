@@ -251,7 +251,9 @@ describe("visibilidade em IA", () => {
       "Bora Comer",
       ["Smash do Largo"],
     );
-    expect(s.mentionRate).toBeCloseTo(2 / 3);
+    // A pergunta de marca não entra no score nem na taxa de menção (o nome já está na pergunta).
+    expect(s.mentionRate).toBeCloseTo(1 / 2);
+    expect(s.brandRecognition).toBe(1);
     expect(s.shareOfVoice[0].name).toBe("Smash do Largo");
     expect(s.shareOfVoice.find((x) => x.own)?.mentions).toBe(1);
     expect(s.topDomains[0]).toEqual({ domain: "tripadvisor.com.br", count: 2 });
@@ -298,22 +300,21 @@ describe("loop de aprendizado", () => {
     expect(reel).toBeGreaterThan(foto);
   });
   it("aprendizados apontam o que funcionou", () => {
+    const good = { reach: 1000, likes: 100, comments: 10, saves: 30, shares: 20, whatsappClicks: 10 };
+    const bad = { reach: 1000, likes: 20, comments: 1, saves: 2, shares: 1, whatsappClicks: 1 };
+    const foto = { format: "foto" as const, audioKind: "royalty_free" as const };
     const posts = [
-      { id: "1", ...base, metrics: { reach: 1000, likes: 100, comments: 10, saves: 30, shares: 20, whatsappClicks: 10 } },
-      { id: "2", ...base, metrics: { reach: 1000, likes: 90, comments: 8, saves: 25, shares: 15, whatsappClicks: 8 } },
-      {
-        id: "3",
-        ...base,
-        format: "foto" as const,
-        audioKind: "royalty_free" as const,
-        metrics: { reach: 1000, likes: 20, comments: 1, saves: 2, shares: 1, whatsappClicks: 1 },
-      },
+      { id: "1", ...base, metrics: good },
+      { id: "2", ...base, metrics: good },
+      { id: "3", ...base, metrics: good },
+      { id: "4", ...base, ...foto, metrics: bad },
+      { id: "5", ...base, ...foto, metrics: bad },
     ];
     const l = learnings(posts);
     expect(l.some((x) => x.positive && x.text.startsWith("Reels"))).toBe(true);
     expect(l.some((x) => !x.positive)).toBe(true);
   });
-  it("menos de 3 posts não gera conclusão", () => {
+  it("menos de 5 posts não gera conclusão", () => {
     expect(learnings([])).toEqual([]);
   });
   it("bloco da base de conhecimento separa ofertas", () => {

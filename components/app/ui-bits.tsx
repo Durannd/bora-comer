@@ -62,10 +62,10 @@ const KIND_STYLE: Record<string, string> = {
   conteudo: "bg-ember-soft text-ember border-orange-200",
 };
 const KIND_LABEL: Record<string, string> = {
-  gap: "Gap",
-  ameaca: "Ameaça",
-  oportunidade: "Oportunidade",
-  forca: "Força",
+  gap: "Está faltando",
+  ameaca: "Cuidado",
+  oportunidade: "Dá para ganhar",
+  forca: "Ponto forte",
   operacional: "Operação",
   reputacao: "Reputação",
   conteudo: "Conteúdo",

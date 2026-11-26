@@ -56,6 +56,8 @@ export type PromptResult = PromptSpec & { samples: SampleResult[] };
 
 export type VisibilitySummary = {
   score: number;
+  /** Pergunta de marca à parte: a IA reconhece o negócio quando perguntada pelo nome? */
+  brandRecognition: number | null;
   mentionRate: number;
   interval: { low: number; high: number };
   byIntent: Array<{ intent: Intent; rate: number; samples: number }>;
@@ -65,9 +67,13 @@ export type VisibilitySummary = {
 };
 
 export function summarize(results: PromptResult[], businessName: string, competitorNames: string[] = []): VisibilitySummary {
-  const all = results.flatMap((r) => r.samples);
+  // Score de descoberta: só perguntas em que o cliente NÃO cita o nome (a pergunta de marca é circular).
+  const discovery = results.filter((r) => r.intent !== "marca");
+  const all = discovery.flatMap((r) => r.samples);
   const hits = all.filter((s) => s.mentioned).length;
-  const intents = (Object.keys(INTENT_WEIGHT) as Intent[]).filter((i) => results.some((r) => r.intent === i));
+  const brandSamples = results.filter((r) => r.intent === "marca").flatMap((r) => r.samples);
+  const brandRecognition = brandSamples.length ? brandSamples.filter((s) => s.mentioned).length / brandSamples.length : null;
+  const intents = (Object.keys(INTENT_WEIGHT) as Intent[]).filter((i) => i !== "marca" && results.some((r) => r.intent === i));
   const byIntent = intents.map((intent) => {
     const samples = results.filter((r) => r.intent === intent).flatMap((r) => r.samples);
     return { intent, rate: samples.length ? samples.filter((s) => s.mentioned).length / samples.length : 0, samples: samples.length };
@@ -114,12 +120,13 @@ export function summarize(results: PromptResult[], businessName: string, competi
 
   return {
     score,
+    brandRecognition,
     mentionRate: all.length ? hits / all.length : 0,
     interval: wilson(hits, all.length),
     byIntent,
     shareOfVoice,
     topDomains,
-    absentPrompts: results.filter((r) => r.samples.every((s) => !s.mentioned)).map((r) => r.prompt),
+    absentPrompts: discovery.filter((r) => r.samples.every((s) => !s.mentioned)).map((r) => r.prompt),
   };
 }
 

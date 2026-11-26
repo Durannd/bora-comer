@@ -84,7 +84,8 @@ const FEATURES: Array<{ label: (v: string) => string; get: (p: PostFeatures) => 
 
 /** Compara cada característica com a média e devolve o que mais funcionou e o que menos funcionou. */
 export function learnings(posts: Array<PostFeatures & { metrics: Metrics }>): Learning[] {
-  if (posts.length < 3) return [];
+  // Sem amostra mínima não há conclusão: 5 posts medidos e ao menos 2 em cada grupo comparado.
+  if (posts.length < 5) return [];
   const rates = posts.map((p) => engagementRate(p.metrics));
   const avg = rates.reduce((a, b) => a + b, 0) / rates.length || 1;
   const out: Learning[] = [];
@@ -93,6 +94,7 @@ export function learnings(posts: Array<PostFeatures & { metrics: Metrics }>): Le
     posts.forEach((p, i) => groups.set(f.get(p), [...(groups.get(f.get(p)) ?? []), rates[i]]));
     if (groups.size < 2) continue;
     for (const [value, rs] of groups) {
+      if (rs.length < 2) continue;
       const lift = rs.reduce((a, b) => a + b, 0) / rs.length / avg;
       if (lift >= 1.15 || lift <= 0.85)
         out.push({

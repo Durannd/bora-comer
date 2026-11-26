@@ -116,8 +116,29 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
   const sov = run.shareOfVoice ?? [];
   const maxMentions = Math.max(1, ...sov.map((s) => s.mentions));
 
+  const discoveryPrompts = run.prompts.filter((p) => p.intent !== "marca");
+  const answers = discoveryPrompts.length * run.samplesPerPrompt;
+  const cited = discoveryPrompts.flatMap((p) => p.samples).filter((s) => s.mentioned).length;
+  const leader = sov.find((s) => !s.own);
+  const legacyRun = run.brandRecognition === undefined; // medições antigas incluíam a pergunta de marca no score
+
   return (
     <>
+      <p className="bg-card rounded-2xl border p-4 text-[15px] leading-relaxed">
+        Quando alguém pergunta a uma IA onde comer {business.niche} na região, <b>{business.name}</b> apareceu em{" "}
+        <b>
+          {cited} de {answers}
+        </b>{" "}
+        respostas.
+        {leader && (
+          <>
+            {" "}
+            Quem mais aparece é <b>{leader.name}</b>.
+          </>
+        )}{" "}
+        Veja abaixo o que fazer para entrar nessa lista.
+        {legacyRun && <span className="text-muted-foreground block text-xs">Medição antiga — meça de novo para o cálculo atualizado.</span>}
+      </p>
       <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
         <section className="bg-card flex flex-col items-center justify-center rounded-2xl border p-6 text-center">
           <Gauge value={score} />
@@ -125,18 +146,23 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
             {score >= 60 ? "A IA conhece você" : score >= 25 ? "Aparece às vezes" : "Invisível para a IA"}
           </p>
           <p className="text-muted-foreground mt-1 text-sm">
-            Citado em <b className="text-foreground">{pct(run.mentionRate ?? 0)}</b> das respostas
+            Citado em <b className="text-foreground">{pct(run.mentionRate ?? 0)}</b> das respostas de descoberta
             {run.interval && (
               <span className="block text-xs">
                 faixa provável {pct(run.interval.low)}–{pct(run.interval.high)} ({run.prompts.length * run.samplesPerPrompt} respostas)
               </span>
             )}
           </p>
-          <p className="text-muted-foreground mt-3 text-[11px]">
-            {run.engine} · {formatDateTime(run.createdAt)}
-            <br />
-            Estimativa por API — o app do consumidor pode variar.
-          </p>
+          {typeof run.brandRecognition === "number" && (
+            <p className="mt-3 rounded-lg bg-stone-100 px-3 py-1.5 text-xs">
+              Quando perguntam pelo nome, a IA {run.brandRecognition >= 0.5 ? "sabe quem você é" : "não sabe quem você é"} (
+              {pct(run.brandRecognition)})
+            </p>
+          )}
+          <details className="text-muted-foreground mt-3 text-[11px]">
+            <summary className="cursor-pointer">Detalhes da medição</summary>
+            {run.engine} · {formatDateTime(run.createdAt)}. Estimativa feita por API — o app que o cliente usa pode variar.
+          </details>
         </section>
 
         <Section
@@ -222,9 +248,13 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
                   <h3 className="font-medium">{r.title}</h3>
                   <p className="text-muted-foreground mt-0.5 text-sm">{r.detail}</p>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
-                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-800">impacto {"▲".repeat(r.impact)}</span>
-                    <span className="rounded-full bg-stone-100 px-2 py-0.5">esforço {"●".repeat(r.effort)}</span>
-                    <span className="text-muted-foreground">responsável: {owner.label}</span>
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-800">
+                      {r.impact >= 3 ? "Ajuda muito" : r.impact === 2 ? "Ajuda" : "Ajuda um pouco"}
+                    </span>
+                    <span className="rounded-full bg-stone-100 px-2 py-0.5">
+                      {r.effort <= 1 ? "Fácil" : r.effort === 2 ? "Médio" : "Trabalhoso"}
+                    </span>
+                    <span className="text-muted-foreground">{owner.agent ? `a ${owner.label} prepara` : "você faz"}</span>
                     <span className="flex-1" />
                     {r.addedToPlan ? (
                       <span className="text-basil flex items-center gap-1 font-medium">

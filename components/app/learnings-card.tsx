@@ -19,6 +19,11 @@ export function LearningsCard({ businessId }: { businessId: Id<"businesses"> }) 
           : "Assim que um post for publicado, medimos o desempenho e a Nina aprende com ele."
       }
     >
+      {data.simulated && (
+        <p className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900">
+          SIMULADO · números de demonstração até conectar o Instagram
+        </p>
+      )}
       {data.measured > 0 && (
         <div className="mb-4 grid grid-cols-3 gap-3 text-center">
           <div className="bg-muted/60 rounded-xl p-3">
@@ -36,7 +41,9 @@ export function LearningsCard({ businessId }: { businessId: Id<"businesses"> }) 
         </div>
       )}
       {data.items.length === 0 ? (
-        <p className="text-muted-foreground text-sm">{data.measured ? "Ainda sem padrão claro — precisamos de mais posts." : ""}</p>
+        <p className="text-muted-foreground text-sm">
+          {data.measured ? "Ainda sem conclusão: precisamos de pelo menos 5 posts medidos e 2 de cada tipo para comparar." : ""}
+        </p>
       ) : (
         <ul className="space-y-2">
           {data.items.map((l) => (

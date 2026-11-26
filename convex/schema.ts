@@ -261,6 +261,7 @@ export default defineSchema({
       }),
     ),
     score: v.optional(v.number()),
+    brandRecognition: v.optional(v.union(v.number(), v.null())),
     mentionRate: v.optional(v.number()),
     interval: v.optional(v.object({ low: v.number(), high: v.number() })),
     byIntent: v.optional(v.array(v.object({ intent: v.string(), rate: v.number(), samples: v.number() }))),

@@ -5,6 +5,7 @@ import { ArrowRight, CalendarCheck, Clapperboard, Clock, MessageSquareWarning } 
 import Link from "next/link";
 import { ActivityFeed } from "@/components/app/agent-office";
 import { OfficeSection } from "@/components/app/office-section";
+import { WorkSaved } from "@/components/app/work-saved";
 import { AppShell } from "@/components/app/app-shell";
 import { KindBadge, Section, Stat } from "@/components/app/ui-bits";
 import { api } from "@/convex/_generated/api";
@@ -79,6 +80,8 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
           }
         />
       </div>
+
+      <WorkSaved businessId={business._id} />
 
       <Section title="Escritório virtual" hint="Cada agente trabalha de verdade nos dados do negócio — a cena atualiza ao vivo.">
         <OfficeSection businessId={business._id} />

@@ -1,137 +1,171 @@
 # Boca a Boca
 
-**Agentes de IA que escutam o que falam do seu negócio, mostram os gaps, acompanham tendências e movimentam o Instagram usando a mídia real da casa.**
+**Conector e orquestrador do trabalho digital de pequenos negócios.** Junta avaliações, concorrentes, tendências e a visibilidade em IA numa fila de trabalho única. Agentes de IA fazem o trabalho repetitivo e o dono só aprova.
 
-> Hack Brasil 2026 · Trilha **Logística & automação**: automatizamos o fluxo de informação e de trabalho de marketing e reputação de pequenos negócios, com conectores autorizados e aprovação humana.
+> Hack Brasil 2026 · Trilha **Logística & automação**: o projeto move *informação e trabalho* de forma mais eficiente. Ele integra fontes heterogêneas por conectores autorizados, normaliza e pseudonimiza os dados, automatiza o fluxo até a ação (resposta, plano, post agendado e publicado) e mede o trabalho poupado.
 
-## O problema
+## O problema: uma pessoa, quatro canais, nenhum tempo
 
-- O feedback dos clientes está espalhado: Google, iFood, Instagram, Reclame Aqui. As tendências mudam toda semana.
-- Em **59% dos pequenos negócios (76% dos MEIs), uma única pessoa cuida de todo o digital** (Sebrae, 2026). Ela não tem tempo de juntar tudo isso.
-- **96% dos consumidores leem avaliações no Google**, e 9 em cada 10 descartam lugares com nota abaixo de 4. Mesmo assim, **restaurantes respondem só 24% delas**.
-- 70% dos clientes já foram a um restaurante depois de vê-lo no Instagram. Um social media, porém, custa de R$ 800 a R$ 3.000 por mês.
-- As ferramentas de IA que existem geram foto de comida com IA ("AI slop"), o que é ruim para a marca e arriscado pelo CDC (propaganda enganosa).
+- Em **59% dos pequenos negócios (76% dos MEIs), uma única pessoa cuida de todo o digital** (Sebrae, 2026).
+- O feedback se espalha por Google, iFood, Instagram e Reclame Aqui. **96% dos consumidores leem avaliações no Google**, e **restaurantes respondem só 24% delas**.
+- Um social media custa de R$ 800 a R$ 3.000 por mês. As ferramentas de IA baratas geram foto de comida com IA, o que é ruim para a marca e arriscado pelo CDC (propaganda enganosa).
+- Cada vez mais clientes perguntam a uma IA "onde comer". O negócio não sabe se aparece nessas respostas, e quase nunca tem acesso a mexer em site.
 
-## A solução: seis agentes, um ciclo
+## O fluxo automatizado
+
+```
+ Fontes (conectores autorizados)        Normalização                 Agentes                        Ação (com aprovação)
+ ───────────────────────────────        ────────────                 ───────                        ────────────────────
+ Google · iFood · Instagram ─────┐                                ┌─ Lia: escuta, respostas ─────► Resposta aprovada
+ Reclame Aqui · Firecrawl (web) ─┼──► signals pseudonimizados ───┼─ Theo: concorrentes          ► Plano da semana (Maya)
+ Google Trends · Open-Meteo ─────┤    (só texto, nota, data)     ├─ Davi: diagnóstico + evidência
+ Calendário · YouTube ───────────┘                                ├─ Radar: tendências com score ► Post roteirizado (Nina)
+ Gemini + Google Search ────────────► perguntas de cliente ──────┼─ Vera: visibilidade em IA      → agendado → publicado
+ Biblioteca de mídia do dono ───────► visão (Gemini) ────────────┘                                → métricas → aprendizados ─┐
+                                                                                                                            │
+                          ◄────────────────────────── a Nina usa o que funcionou no próximo roteiro ◄─────────────────────┘
+```
+
+**Automação de verdade:**
+- **Crons**: Radar a cada 6h, ciclo completo e relatório por e-mail toda segunda às 8h, e um vigia que encerra execuções presas.
+- **Scheduler** para posts agendados.
+- **Retry com backoff** e **fallback determinístico** em cada agente.
+- **Idempotência**: aprovar duas vezes não duplica nada, e a publicação faz um claim atômico.
+- **Trava de ciclo** e **orçamento diário** de chamadas.
+- **Aprovação humana** antes de qualquer saída pública.
+
+O Painel mostra o **trabalho poupado**: horas estimadas por tarefa, com as premissas visíveis.
+
+## Agentes
 
 | Agente | Faz o quê |
 |---|---|
-| **Lia** · Escuta | Lê avaliações, comentários e menções de todos os canais. Classifica sentimento e temas e escreve rascunhos de resposta. |
-| **Theo** · Mercado | Pesquisa concorrentes locais em fontes públicas via **Firecrawl**: o que fazem melhor e que formatos postam. |
-| **Davi** · Diagnóstico | Cruza as métricas (calculadas em código, não pelo LLM) com os concorrentes e aponta gaps, forças, oportunidades e ameaças, **com evidência**. |
-| **Radar** · Tendências | Varre Google Trends BR, datas comerciais, clima (Open-Meteo), eventos e tendências do nicho. Dá nota e prazo a cada tendência. |
-| **Maya** · Gerente | Coordena o ciclo e transforma diagnóstico e tendências num **plano da semana** curto e priorizado. |
-| **Nina** · Estúdio | Assiste à biblioteca de fotos e vídeos **reais** do dono (Gemini multimodal), escolhe os melhores trechos e roteiriza o Reel: gancho, cortes, legenda, CTA, áudio e horário. |
+| **Lia** · Escuta | Classifica sentimento e temas e rascunha respostas com regras claras: cobrança pede número do pedido e não convida a voltar; não cita "direct" no Google; regionalismo dosado; nunca inventa fatos. |
+| **Theo** · Mercado | Concorrentes locais em fontes públicas via **Firecrawl**, só com URLs validadas. Também procura microinfluenciadores locais. |
+| **Davi** · Diagnóstico | Métricas calculadas em código (não pelo LLM). Gaps, forças e ameaças, com **evidência clicável** nas avaliações que motivaram cada ação. |
+| **Radar** · Tendências | `score = segurança × (0,30·velocidade + 0,30·relevância + 0,25·encaixe com a mídia do dono + 0,15·prazo)`. Descarta tragédia, política e marca de terceiro, e mostra o motivo. |
+| **Vera** · Visibilidade em IA | Pergunta ao Gemini como um cliente faria ("melhor hamburgueria no Mercês"), várias vezes. Mede a taxa de menção (intervalo de Wilson), o share of voice e as fontes citadas, e gera ações **fora do site**. Detalhes abaixo. |
+| **Nina** · Estúdio | Assiste à biblioteca **real** do dono (Gemini multimodal) e roteiriza Reels: gancho, cortes, legenda, chamada, áudio e horário. Usa os aprendizados e escreve convites de collab com `#publi`. |
+| **Maya** · Gerente | Orquestra o ciclo e monta o plano da semana com prioridade e prazo realista. |
 
-Nada é publicado sem aprovação do dono. O escritório virtual do Painel mostra cada agente trabalhando em tempo real.
+### Anti-slop e travas determinísticas
+- **Nenhuma imagem de comida gerada por IA.** Só mídia da biblioteca do negócio.
+- **Base de conhecimento do dono**: ofertas vigentes, fatos, o que nunca dizer e a história da casa. Tudo isso entra nos prompts.
+- **Trava anti-promessa** (`convex/lib/guards.ts`): desconto, cupom, "ganhe", "sem taxa", prazo de entrega etc. só passam se estiverem nas ofertas cadastradas.
+- **Checagem prato × mídia**: alerta se a legenda cita um prato que nenhum corte mostra.
+- **Filtro de clichês** ("chave de ouro", "canal oficial"…).
 
-### Anti-slop: IA nos bastidores, comida de verdade na tela
+### Visibilidade em IA (GEO/AEO) sem acesso ao site
+- Perguntas por intenção: descoberta, prato e atributo.
+- N respostas por pergunta, porque as respostas de IA mudam a cada vez.
+- O score usa só perguntas em que o cliente **não** cita o nome.
+- A pergunta de marca é um indicador à parte e só conta se a IA citar um prato real do cardápio (checagem contra alucinação).
+- Motor: Gemini com Google Search grounding, exibindo as Search Suggestions exigidas pelos termos. Se a cota de busca acabar, mede a **memória do modelo**, com rótulo na tela.
+- Recomendações com responsável: Perfil da Empresa no Google, avaliações citando prato e bairro, listas locais, Shorts e consistência de cadastro.
 
-- A Nina **só usa mídia da biblioteca do negócio** e nunca gera imagem de produto.
-- A IA entra nas decisões: quais cortes usar, o gancho dos 3 primeiros segundos, o texto na tela, o CTA (WhatsApp para fugir da comissão, ou iFood), o áudio e o horário de postagem.
-- Uma **trava determinística** sinaliza para revisão qualquer oferta citada na legenda (desconto, cupom, brinde) que não esteja no perfil do negócio.
+### Loop de aprendizado
+- Após publicar, coleta as métricas: Instagram Insights quando conectado. Na demo, uma simulação determinística **marcada como SIMULADO**.
+- Os aprendizados exigem amostra mínima (5 posts, 2 por grupo). Exemplo: "Reels com som original: 1,5x acima da média".
+- Esses aprendizados entram no próximo roteiro da Nina.
 
-### Radar de tendências
+## O que é real hoje (sem maquiagem)
 
-```
-score = segurança × (0,30·velocidade + 0,30·relevância + 0,25·encaixe com a mídia do dono + 0,15·prazo)
-```
-
-- Abaixo de 0,7 de segurança de marca (tragédia, política, polêmica, marca de terceiro), a tendência é descartada. O dono vê o motivo.
-- O "encaixe com a mídia" compara o que a tendência pede com o que existe na biblioteca. Uma tendência boa sem material para gravá-la vale menos.
-
-### E o anti-bot? Coleta autorizada, sem scraping agressivo
-
-Não brigamos com captcha. Cada fonte entra por um conector autorizado:
-
-| Fonte | Demo | Produção |
+| Peça | Status na demo | Produção |
 |---|---|---|
-| Google (próprio) | seed sintético | Business Profile API (OAuth do dono) |
-| Google (concorrentes) | seed | Places API (nota e volume) |
-| iFood | seed sintético | Merchant API Reviews (loja autorizada) |
-| Instagram | seed | Graph API (comentários, menções, Business Discovery, publicação) |
-| Sites e cardápios, eventos, buzz | **Firecrawl** (páginas públicas) | Firecrawl |
-| Tendências | Google Trends RSS, Open-Meteo, calendário, YouTube Data API | igual |
+| Gemini (todos os agentes, visão, busca) | **Real**, com fallback | Real |
+| Google Trends RSS, Open-Meteo, calendário | **Real** | Real |
+| Firecrawl (concorrentes, criadores, eventos) | Real com `FIRECRAWL_API_KEY`; sem chave, exemplos rotulados | Real |
+| Resend (relatório semanal) | Real com `RESEND_API_KEY`; sem chave, prévia "simulado" | Real |
+| Avaliações do próprio negócio | **Sintéticas** (restaurante fictício) | Google Business Profile (OAuth do dono) e iFood Merchant API |
+| Publicação no Instagram | Simulada; Graph API pronta com `IG_USER_ID`/`IG_ACCESS_TOKEN` (aguarda container, publica, coleta Insights) | Graph API com App Review |
+| Render MP4 | Preview montado no navegador; Shotstack com `SHOTSTACK_API_KEY` | Shotstack |
+| Métricas de posts | **Simuladas e rotuladas** | Instagram Insights |
 
-Regras de LGPD:
-- O autor de cada avaliação vira um pseudônimo estável.
-- Guardamos só texto, nota e data.
-- Não republicamos avaliações.
-- **Na demo, todas as avaliações são sintéticas e o "Bora Comer" é um restaurante fictício.**
+Coleta autorizada:
+- Nada de scraping contra captcha ou limites de plataforma.
+- Firecrawl só em páginas públicas. Bloqueamos Google Maps, iFood, Instagram, Facebook, TikTok, X, TripAdvisor e Reclame Aqui, cujos termos proíbem coleta.
+- **LGPD**: o autor vira pseudônimo; guardamos só texto, nota e data; não republicamos avaliações.
 
-## Arquitetura
+## Stack
 
-```
-Conectores autorizados ──► Convex actions + crons ──► signals (normalizados, pseudonimizados)
-   Lia (escuta) · Theo (mercado) · Radar (tendências) · Biblioteca de mídia (Gemini visão/vídeo)
-                         └──► Davi (diagnóstico) ──► Maya (plano) ──► Nina (roteiro)
-                                       └──► aprovação humana ──► agenda ──► publicação
-```
+- **Next.js 16 + React 19 + Tailwind 4 + shadcn/ui**.
+- **React Three Fiber**: escritório virtual 3D com os agentes ao vivo e radar 3D de tendências. No celular, o padrão é a lista.
+- **Convex**:
+  - banco reativo (a tela atualiza sozinha quando um agente grava);
+  - file storage da mídia;
+  - scheduler e crons;
+  - actions dos agentes.
+- **Gemini** com JSON estruturado, grounding no Google Search, retry e fallback.
+- **Firecrawl** e **Resend**.
+- **Testes**: `vitest`, 34 testes da lógica pura (score de tendência, visibilidade/Wilson, travas, métricas, LGPD, agenda, RSS, aprendizados).
 
-- **Next.js 16 + React 19 + Tailwind 4 + shadcn/ui** no front.
-- **Convex** no backend:
-  - banco reativo: `useQuery` atualiza a tela sozinho quando um agente grava;
-  - file storage para a biblioteca de mídia;
-  - scheduler e crons: Radar a cada 6h, ciclo e relatório toda segunda às 8h, posts agendados;
-  - actions para os agentes.
-- **Gemini** (`gemini-3.1-flash-lite`) com saída JSON estruturada:
-  - retry com backoff;
-  - **fallback determinístico em cada agente**, para a demo não quebrar se o LLM cair.
-- **Firecrawl** para pesquisa web e **Resend** para o relatório semanal por e-mail.
-- Render 9:16:
-  - preview montado no navegador a partir dos cortes;
-  - com `SHOTSTACK_API_KEY`, render MP4 via Shotstack.
-- Publicação:
-  - simulada por padrão;
-  - com `IG_USER_ID` e `IG_ACCESS_TOKEN`, usa a Instagram Graph API (`/media` → `/media_publish`).
-
-Arquivos principais:
+Mapa do código:
 - `convex/schema.ts`: modelo de dados.
-- `convex/{lia,theo,davi,radar,maya,nina}.ts`: os agentes.
-- `convex/lib/`: lógica pura e testada (score de tendência, métricas, LGPD, conectores, agenda).
-- `app/`: telas (Painel, Escuta, Mercado, Tendências, Plano, Estúdio, Negócio).
+- `convex/{lia,theo,davi,radar,vera,nina,maya}.ts`: os agentes.
+- `convex/{posts,parcerias,knowledge,impact}.ts`: fluxo de posts, parcerias, base de conhecimento e trabalho poupado.
+- `convex/lib/*`: lógica pura testada.
+- `app/*`: as telas.
+- `components/three/*`: 3D.
 
 ## Rodando localmente
 
-Requisitos: Node 22+.
-
 ```bash
 npm install
-npx convex dev                          # cria o deployment (ou CONVEX_AGENT_MODE=anonymous para local sem login)
-npx convex env set GEMINI_API_KEY ...   # opcional, mas recomendado
-npx convex env set FIRECRAWL_API_KEY ...
-npx convex env set RESEND_API_KEY ...
-npm run dev                             # http://localhost:3000
+CONVEX_AGENT_MODE=anonymous npx convex dev   # backend local (ou npx convex dev com login)
+npx convex env set GEMINI_API_KEY ...        # recomendado
+npm run dev                                   # http://localhost:3000
 ```
 
-Depois, no app:
+No app:
 1. Clique em **Criar demo Bora Comer**.
-2. Suba fotos e vídeos em **Estúdio**.
-3. Clique em **Rodar agentes**.
+2. Suba fotos e vídeos reais em **Estúdio**.
+3. Clique em **Atualizar análise**.
 
-Veja `.env.example` para todas as variáveis.
+Para medir a visibilidade, use **Visibilidade em IA → Medir agora**.
 
 ```bash
-npm test          # vitest: score de tendências, métricas, LGPD, RSS, agenda, relatório
+npm test   # vitest
 npm run lint
 npm run build
 ```
 
-## Deploy
+### Variáveis (no Convex: `npx convex env set NOME valor`)
 
-1. Rode `npx convex deploy` para o Convex Cloud e configure as variáveis com `npx convex env set --prod`.
-2. Faça o deploy do front na Vercel com `NEXT_PUBLIC_CONVEX_URL` apontando para o deployment de produção.
+| Variável | Para quê |
+|---|---|
+| `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_SEARCH_MODEL` | Agentes, visão e busca |
+| `FIRECRAWL_API_KEY` | Concorrentes, criadores, eventos |
+| `RESEND_API_KEY`, `RESEND_FROM`, `REPORT_DEFAULT_TO`, `APP_URL` | Relatório semanal |
+| `YOUTUBE_API_KEY`, `SHOTSTACK_API_KEY`, `IG_USER_ID`, `IG_ACCESS_TOKEN` | Opcionais |
+| `ADMIN_TOKEN` | **Demo pública**: exige token para recriar demo, apagar mídia e editar perfil ou base de conhecimento |
+| `DAILY_BUDGET_UNITS` (padrão 300), `VISIBILITY_SAMPLES` (padrão 2) | Teto diário de custo e amostras por pergunta |
+
+## Deploy
+1. Rode `npx convex deploy` e configure as variáveis com `--prod`, incluindo `ADMIN_TOKEN` e um `DAILY_BUDGET_UNITS` baixo.
+2. Publique o front na Vercel com `NEXT_PUBLIC_CONVEX_URL` apontando para o deployment de produção.
+3. Deixe um ciclo já rodado antes da apresentação.
+
+> ⚠️ **Segurança:** o commit `0aebb58` do protótipo original versionou `.dev.vars` com chaves reais. **Rotacione as chaves do Gemini e da Tavily** antes de deixar o repositório público. Se possível, também reescreva o histórico (`git filter-repo`).
+
+## Roteiro do vídeo (3 min)
+1. **0:00–0:20 — Dor.** Uma pessoa cuida de 4 canais, e só 24% das avaliações têm resposta.
+2. **0:20–0:50 — Fluxo.** Conectores → sinais pseudonimizados → agentes → aprovação → ação. Dizer o que é real e o que é exemplo.
+3. **0:50–1:40 — Demo.**
+   - A reclamação "batata murcha" no iFood vira ação operacional, com o "Por quê?" mostrando a evidência.
+   - A resposta é aprovada.
+   - A tendência vira Reel com mídia real.
+   - A trava barra uma oferta inventada.
+4. **1:40–2:15 — Automação.** Escritório 3D ao vivo, crons, e-mail, retry, idempotência, orçamento.
+5. **2:15–2:45 — Impacto.** Horas poupadas, Visibilidade em IA ("invisível em 12 de 12 respostas; quem aparece no seu lugar") e o loop de aprendizado.
+6. **2:45–3:00 — Fechamento.** LGPD, termos de uso e próximos conectores (GBP, iFood Merchant).
 
 ## Próximos passos
-
-- OAuth do Google Business Profile e do iFood Merchant API para ler e responder avaliações de verdade.
-- Instagram Audio API (`/ig_audio`) para anexar áudio em alta autorizado aos Reels.
-- Aprendizado com o desempenho dos posts, para recalibrar os pesos do Radar.
-- Aprovação com um toque pelo WhatsApp.
-- Página pública "Raio-X grátis" como isca de aquisição.
+- OAuth do Google Business Profile e da iFood Merchant API, para ler e responder avaliações de verdade.
+- Multi-negócio com login (Convex Auth), modo agência/white-label, link de aprovação para o cliente e calendário mensal.
+- Vera com 20+ perguntas, 5 amostras, vários motores (ChatGPT, Perplexity) e histórico semanal.
+- Atribuição de pedidos (link e cupom do WhatsApp rastreados) para provar ROI.
 
 ## Origem
-
-Este repositório começou como um protótipo gerado no ChatGPT Sites (agentes Maya, Theo, Lia, Davi e Nina, pesquisa com Tavily + Gemini). Na branch `feat/boca-a-boca` ele foi reescrito em Next.js + Convex. A lógica e as travas anti-alucinação da pesquisa original foram portadas para `convex/theo.ts`.
+Começou como um protótipo do ChatGPT Sites (Maya, Theo, Lia, Davi e Nina com Tavily + Gemini). Na branch `feat/boca-a-boca` foi reescrito em Next.js + Convex. As travas anti-alucinação da pesquisa original foram para `convex/theo.ts`.
 
 Licença: MIT.

@@ -28,6 +28,11 @@ const FOOD_PRIOR = [
 ];
 
 const HOUR = 3600000;
+// Prazo "redondo" (23h de Brasília) em vez de um horário arbitrário da execução.
+const endOfDay = (ts: number) => {
+  const d = new Date(ts - 3 * HOUR);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 0, 0) + 3 * HOUR;
+};
 
 const schema = {
   type: "OBJECT",
@@ -75,7 +80,7 @@ export const run = internalAction({
             label: t.term,
             kind: "busca",
             velocity: velocityFromTraffic(t.traffic),
-            deadline: now + 48 * HOUR,
+            deadline: endOfDay(now + 48 * HOUR),
             evidence: [
               {
                 source: "Google Trends",
@@ -141,7 +146,7 @@ export const run = internalAction({
               label: r.title,
               kind: r.title.toLowerCase().includes("evento") || r.url.includes("sympla") ? "evento" : "social",
               velocity: 0.5,
-              deadline: now + 72 * HOUR,
+              deadline: endOfDay(now + 72 * HOUR),
               evidence: [{ source: new URL(r.url).hostname.replace("www.", ""), term: r.title, detail: r.snippet, url: r.url }],
             });
           }
@@ -158,7 +163,7 @@ export const run = internalAction({
           label: video.title,
           kind: "social",
           velocity: velocityFromTraffic(String(video.views)),
-          deadline: now + 72 * HOUR,
+          deadline: endOfDay(now + 72 * HOUR),
           evidence: [{ source: "YouTube", term: video.title, detail: `${video.views.toLocaleString("pt-BR")} views`, url: video.url }],
         });
       }
@@ -170,7 +175,7 @@ export const run = internalAction({
           label: p.label,
           kind: "nicho",
           velocity: 0.35,
-          deadline: now + 14 * 24 * HOUR,
+          deadline: endOfDay(now + 14 * 24 * HOUR),
           evidence: [{ source: "iFood/WGSN", term: p.label, detail: p.detail }],
         });
       }
@@ -185,7 +190,7 @@ export const run = internalAction({
       if (hasGemini()) {
         try {
           const out = await geminiJson<{ items: Judgement[] }>({
-            system: `Você é o Radar de tendências do ${business.name}: ${business.niche} em ${business.neighborhood}, ${business.city}. Público: ${business.audience}. Tom: ${business.tone}. Cardápio: ${business.menuHighlights.join(", ")}. Responda um item para CADA candidato, usando o mesmo "index". Avalie: relevance (0–1: dá para a marca entrar nesse assunto de forma natural e útil para o público? futebol/novela/celebridade só se houver gancho real com comida/rolê), safety (0–1: 0 para tragédia, morte, política, crime, religião, polêmica, marca de terceiro; 1 para assunto leve), angle (como a marca entra no assunto em UMA frase, usando o cardápio real e gravações reais da cozinha/salão — nunca imagem gerada por IA), rationale (por que vale ou não, 1 frase), keywords (3–5 palavras do que precisaria aparecer no vídeo, ex.: "chapa", "smash", "batata", "salão cheio").`,
+            system: `Você é o Radar de tendências do ${business.name}: ${business.niche} em ${business.neighborhood}, ${business.city}. Público: ${business.audience}. Tom: ${business.tone}. Cardápio: ${business.menuHighlights.join(", ")}. Responda um item para CADA candidato, usando o mesmo "index". Assuntos de clima, eventos ou notícias de OUTRAS cidades têm relevance 0. Se dois candidatos forem o mesmo assunto (ex.: chuva no Open-Meteo e alerta de chuva no Google Trends), dê relevance alta só ao mais local e 0 ao outro. Avalie: relevance (0–1: dá para a marca entrar nesse assunto de forma natural e útil para o público? futebol/novela/celebridade só se houver gancho real com comida/rolê), safety (0–1: 0 para tragédia, morte, política, crime, religião, polêmica, marca de terceiro; 1 para assunto leve), angle (como a marca entra no assunto em UMA frase, usando o cardápio real e gravações reais da cozinha/salão — nunca imagem gerada por IA), rationale (por que vale ou não, 1 frase), keywords (3–5 palavras do que precisaria aparecer no vídeo, ex.: "chapa", "smash", "batata", "salão cheio").`,
             parts: [
               {
                 text: JSON.stringify(

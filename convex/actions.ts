@@ -18,7 +18,19 @@ export const list = query({
       .query("actions")
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
       .collect();
-    return rows.sort((a, b) => Number(a.status === "feita") - Number(b.status === "feita") || b.priority - a.priority);
+    const sorted = rows.sort((a, b) => Number(a.status === "feita") - Number(b.status === "feita") || b.priority - a.priority);
+    // Evidência clicável: as avaliações reais que motivaram a ação (via insight do Davi).
+    return Promise.all(
+      sorted.map(async (a) => {
+        const insight = a.insightId ? await ctx.db.get(a.insightId) : null;
+        const evidence = insight
+          ? (await Promise.all(insight.evidence.slice(0, 4).map((id) => ctx.db.get(id))))
+              .filter((s) => s !== null)
+              .map((s) => ({ source: s.source, rating: s.rating ?? null, text: s.text, author: s.author }))
+          : [];
+        return { ...a, evidence, insightTitle: insight?.title ?? null, insightMetric: insight?.metric ?? null };
+      }),
+    );
   },
 });
 

@@ -5,7 +5,7 @@ import type { BusinessContext } from "./businesses";
 import { action, internalAction, internalMutation } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { geminiJson, hasGemini } from "./lib/gemini";
-import { inventedPromises } from "./lib/guards";
+import { clichesIn, dishesWithoutMedia, inventedPromises } from "./lib/guards";
 import { knowledgeBlock, learnings } from "./lib/learning";
 import { consumeBudget } from "./lib/protect";
 import { bestSlot, weekdayLabel } from "./lib/schedule";
@@ -195,11 +195,22 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         .map((k) => k.text)
         .join(" ")}`;
       const promises = inventedPromises(`${script.caption} ${script.hook} ${script.takes.map((t) => t.overlay).join(" ")}`, profileText);
-      const rationale = promises.length
-        ? `⚠️ Revise: o texto cita ${promises.map((p) => `"${p}"`).join(", ")}, que não está nas ofertas cadastradas pelo dono. ${script.rationale}`
-        : script.rationale;
-      if (promises.length)
-        await ctx.runMutation(internal.runs.log, { runId, line: `Trava: ${promises.join(", ")} sinalizado para revisão` });
+      // Consistência: prato citado precisa aparecer em alguma mídia usada; clichês denunciam voz fraca.
+      const usedMedia = takes.map((t) => library.find((m) => m._id === t.mediaId)).filter((m): m is Doc<"media"> => Boolean(m));
+      const fullText = `${script.caption} ${script.hook} ${script.takes.map((t) => t.overlay).join(" ")}`;
+      const missingDishes = dishesWithoutMedia(
+        fullText,
+        business.menuHighlights,
+        usedMedia.map((m) => `${m.description ?? ""} ${(m.tags ?? []).join(" ")} ${(m.dishes ?? []).join(" ")}`),
+      );
+      const cliches = clichesIn(fullText);
+      const warnings = [
+        promises.length ? `cita ${promises.map((p) => `"${p}"`).join(", ")}, que não está nas ofertas cadastradas pelo dono` : "",
+        missingDishes.length ? `fala de ${missingDishes.join(", ")}, mas nenhuma imagem usada mostra isso` : "",
+        cliches.length ? `usa clichê (${cliches.join(", ")})` : "",
+      ].filter(Boolean);
+      const rationale = warnings.length ? `⚠️ Revise: o texto ${warnings.join("; ")}. ${script.rationale}` : script.rationale;
+      if (warnings.length) await ctx.runMutation(internal.runs.log, { runId, line: `Trava: ${warnings.join("; ")}` });
 
       const postId = await ctx.runMutation(internal.posts.insert, {
         businessId,

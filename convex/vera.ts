@@ -237,7 +237,11 @@ export const run = internalAction({
         const samples = answers.map((a, i) => {
           const ex = extracted.find((e) => e.index === i);
           // Na pergunta de marca o nome já está no prompt: conta só se a IA realmente reconhece o negócio.
-          const mentioned = spec.intent === "marca" ? Boolean(ex?.recognized) : mentions(a.text, business.name) || (ex?.position ?? 0) > 0;
+          const mentioned =
+            spec.intent === "marca"
+              ? // Checagem contra a realidade: precisa citar um prato real do cardápio (que não está na pergunta).
+                Boolean(ex?.recognized) && business.menuHighlights.some((dish) => mentions(a.text, dish))
+              : mentions(a.text, business.name) || (ex?.position ?? 0) > 0;
           return {
             mentioned,
             position: mentioned ? Math.max(1, ex?.position ?? 1) : 0,
@@ -295,6 +299,7 @@ export const run = internalAction({
         patch: {
           status: "pronto",
           score: summary.score,
+          brandRecognition: summary.brandRecognition,
           mentionRate: summary.mentionRate,
           interval: summary.interval,
           byIntent: summary.byIntent,

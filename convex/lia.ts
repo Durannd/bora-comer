@@ -1,0 +1,125 @@
+// Lia · Escuta: classifica sentimento e temas de cada sinal e rascunha respostas.
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import { internalAction } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import { geminiJson, withFallback } from "./lib/gemini";
+import { classifyHeuristic } from "./lib/heuristics";
+import { cut, stringList } from "./lib/text";
+
+const THEME_LIST = [
+  "entrega",
+  "atendimento",
+  "sabor",
+  "preco",
+  "porcao",
+  "ambiente",
+  "tempo_espera",
+  "cardapio",
+  "embalagem",
+  "cobranca",
+  "horario",
+  "geral",
+];
+
+const schema = {
+  type: "OBJECT",
+  required: ["items"],
+  properties: {
+    items: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        required: ["index", "sentiment", "themes"],
+        properties: {
+          index: { type: "INTEGER" },
+          sentiment: { type: "STRING", enum: ["positivo", "neutro", "negativo"] },
+          themes: { type: "ARRAY", items: { type: "STRING", enum: THEME_LIST } },
+          replyDraft: { type: "STRING" },
+        },
+      },
+    },
+  },
+};
+
+export const run = internalAction({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }): Promise<number> => {
+    const runId = await ctx.runMutation(internal.runs.start, {
+      businessId,
+      agent: "lia",
+      task: "Escutando avaliações, comentários e menções",
+    });
+    try {
+      const business: Doc<"businesses"> = await ctx.runQuery(internal.businesses.get, { businessId });
+      let processed = 0;
+      for (let round = 0; round < 6; round++) {
+        const batch: Doc<"signals">[] = await ctx.runQuery(internal.signals.pending, { businessId, limit: 25 });
+        if (!batch.length) break;
+        type Item = { id: Id<"signals">; sentiment: "positivo" | "neutro" | "negativo"; themes: string[]; replyDraft?: string };
+        const heuristic = (): Item[] =>
+          batch.map((s) => {
+            const c = classifyHeuristic(s.text, s.rating);
+            const ownReview = !s.competitorId && s.kind === "review";
+            return {
+              id: s._id,
+              ...c,
+              replyDraft:
+                ownReview && c.sentiment !== "positivo"
+                  ? `Oi! Obrigado por contar como foi — ${c.themes[0] === "geral" ? "isso" : c.themes[0].replace("_", " ")} não é o padrão que queremos. Já passamos para a equipe e vamos ajustar. Volta pra gente dar uma nova chance? 🍔`
+                  : undefined,
+            };
+          });
+        const { value: items, usedLlm } = await withFallback<Item[]>(
+          async () => {
+            const out = await geminiJson<{
+              items: Array<{ index: number; sentiment: "positivo" | "neutro" | "negativo"; themes: string[]; replyDraft?: string }>;
+            }>({
+              system: `Você é Lia, analista de escuta do restaurante ${business.name} (${business.niche}, ${business.city}). Classifique cada sinal por sentimento e temas. Para avaliações NEGATIVAS ou NEUTRAS do próprio restaurante (sem "concorrente": true), escreva replyDraft: uma resposta pública curta (máx. 3 frases), no tom "${business.tone}", que agradece, reconhece o problema específico sem desculpas genéricas, diz o que será feito e convida a voltar. Nunca prometa reembolso ou brinde. NUNCA afirme fatos sobre cardápio, horário, preço ou políticas que não estejam aqui — cardápio conhecido: ${business.menuHighlights.join(", ")}; se perguntarem algo fora disso, diga que vai confirmar e responder no direct. Para elogios, replyDraft curto e caloroso. Para concorrentes, sem replyDraft.`,
+              parts: [
+                {
+                  text: JSON.stringify(
+                    batch.map((s, index) => ({
+                      index,
+                      fonte: s.source,
+                      nota: s.rating ?? null,
+                      texto: cut(s.text, 600),
+                      concorrente: Boolean(s.competitorId),
+                    })),
+                  ),
+                },
+              ],
+              schema,
+              temperature: 0.3,
+            });
+            const llmItems: Item[] = out.items
+              .filter((i) => batch[i.index])
+              .map((i) => ({
+                id: batch[i.index]._id,
+                sentiment: i.sentiment,
+                themes: stringList(i.themes, 4, 30).filter((t) => THEME_LIST.includes(t)),
+                replyDraft:
+                  batch[i.index].competitorId || batch[i.index].kind === "mention" ? undefined : cut(i.replyDraft, 600) || undefined,
+              }));
+            // Sinais que o modelo pulou caem no classificador heurístico.
+            const covered = new Set(llmItems.map((i) => i.id));
+            return [...llmItems, ...heuristic().filter((h) => !covered.has(h.id))];
+          },
+          heuristic,
+          (reason) => ctx.runMutation(internal.runs.log, { runId, line: reason }),
+        );
+        await ctx.runMutation(internal.signals.saveAnalysis, { items });
+        processed += items.length;
+        await ctx.runMutation(internal.runs.log, {
+          runId,
+          line: `${processed} sinais classificados${usedLlm ? " (Gemini)" : " (heurística)"}`,
+        });
+      }
+      await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: `${processed} sinais analisados` });
+      return processed;
+    } catch (error) {
+      await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: (error as Error).message });
+      throw error;
+    }
+  },
+});

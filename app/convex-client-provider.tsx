@@ -1,0 +1,21 @@
+"use client";
+
+import { ConvexProvider, ConvexReactClient } from "convex/react";
+import type { ReactNode } from "react";
+
+const url = process.env.NEXT_PUBLIC_CONVEX_URL;
+const convex = url ? new ConvexReactClient(url) : null;
+
+export function ConvexClientProvider({ children }: { children: ReactNode }) {
+  if (!convex) {
+    return (
+      <div className="mx-auto max-w-lg p-10 text-sm">
+        <h1 className="font-display mb-2 text-2xl">Convex não configurado</h1>
+        <p>
+          Rode <code>npx convex dev</code> para criar o deployment e gerar <code>NEXT_PUBLIC_CONVEX_URL</code> no <code>.env.local</code>.
+        </p>
+      </div>
+    );
+  }
+  return <ConvexProvider client={convex}>{children}</ConvexProvider>;
+}

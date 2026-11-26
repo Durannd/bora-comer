@@ -1,0 +1,199 @@
+// Seed da demo: o "Bora Comer" é um restaurante FICTÍCIO em Curitiba.
+// Todas as avaliações abaixo são sintéticas (regulamento 6.9: nada de dado pessoal real).
+import { mutation } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { DEMO_SLUG } from "./businesses";
+import { pseudonymize } from "./lib/text";
+
+const DAY = 86400000;
+
+type SeedReview = {
+  source: "google" | "ifood" | "instagram" | "reclameaqui";
+  rating?: number;
+  daysAgo: number;
+  text: string;
+  kind?: "review" | "comment" | "mention";
+};
+
+const OWN_REVIEWS: SeedReview[] = [
+  {
+    source: "google",
+    rating: 5,
+    daysAgo: 2,
+    text: "O smash duplo é absurdo de bom, crocante na borda e suculento. Atendimento simpático no balcão.",
+  },
+  {
+    source: "ifood",
+    rating: 2,
+    daysAgo: 1,
+    text: "Hambúrguer chegou frio e a batata murcha. Demorou 70 minutos, uma pena porque o sabor é bom.",
+  },
+  { source: "ifood", rating: 3, daysAgo: 3, text: "Sabor ótimo mas a embalagem vazou o molho todo na sacola." },
+  {
+    source: "google",
+    rating: 4,
+    daysAgo: 4,
+    text: "Lugar aconchegante, música boa. Achei o preço do combo um pouco caro para a porção de fritas.",
+  },
+  { source: "instagram", daysAgo: 1, kind: "comment", text: "Vocês fazem opção vegetariana? Queria levar minha namorada" },
+  { source: "ifood", rating: 1, daysAgo: 5, text: "Pedido errado, veio sem bacon e sem o refrigerante. Ninguém respondeu no chat." },
+  { source: "google", rating: 5, daysAgo: 6, text: "Melhor burger do Mercês! O pão brioche é feito lá mesmo. Recomendo o de costela." },
+  { source: "ifood", rating: 2, daysAgo: 7, text: "Entrega muito demorada de novo. Chegou fria. Sexta à noite é impossível pedir." },
+  { source: "instagram", daysAgo: 2, kind: "comment", text: "Esse vídeo da chapa me deu fome demais 😍 vou hoje" },
+  { source: "google", rating: 4, daysAgo: 9, text: "Comida muito saborosa. Só a espera que foi longa, uns 40 minutos para sentar." },
+  { source: "ifood", rating: 5, daysAgo: 10, text: "Perfeito, chegou quentinho e bem embalado. Batata rústica deliciosa." },
+  { source: "reclameaqui", rating: 1, daysAgo: 12, text: "Cobraram taxa de entrega duas vezes no meu cartão e até agora não estornaram." },
+  { source: "google", rating: 3, daysAgo: 13, text: "Burger bom mas faltam opções vegetarianas no cardápio. Só tem um e acabou." },
+  { source: "ifood", rating: 2, daysAgo: 14, text: "Batata chegou mole e fria, o hambúrguer estava bom. Embalagem precisa melhorar." },
+  { source: "instagram", daysAgo: 4, kind: "comment", text: "Qual o horário de vocês no domingo? No Google tá diferente" },
+  { source: "google", rating: 5, daysAgo: 16, text: "Atendimento excelente, a equipe é muito educada. Voltarei com certeza." },
+  { source: "ifood", rating: 4, daysAgo: 18, text: "Gostoso e bem servido, mas demorou um pouco mais que o previsto." },
+  { source: "google", rating: 2, daysAgo: 20, text: "Achei caro pelo tamanho. R$ 42 num burger que é menor que o da concorrência." },
+  { source: "ifood", rating: 5, daysAgo: 22, text: "Sabor incrível, o molho da casa é viciante." },
+  { source: "google", rating: 4, daysAgo: 25, text: "Ambiente legal para ir com amigos, chopp gelado. Fila grande no sábado." },
+  { source: "ifood", rating: 1, daysAgo: 27, text: "Atrasou 1h20 e chegou frio. Nunca mais peço por delivery." },
+  { source: "google", rating: 5, daysAgo: 35, text: "O melhor smash de Curitiba, sem exagero. Ponto da carne perfeito." },
+  { source: "google", rating: 5, daysAgo: 41, text: "Adorei o atendimento e o milkshake de doce de leite." },
+  { source: "ifood", rating: 4, daysAgo: 45, text: "Muito bom, chegou rápido dessa vez." },
+  { source: "google", rating: 5, daysAgo: 50, text: "Hambúrguer delicioso, porção generosa de fritas. Preço justo." },
+  { source: "ifood", rating: 5, daysAgo: 55, text: "Excelente como sempre, entrega rápida e quentinha." },
+  { source: "google", rating: 4, daysAgo: 62, text: "Bom demais, só senti falta de uma opção sem glúten." },
+  { source: "ifood", rating: 5, daysAgo: 70, text: "Top! Melhor custo-benefício do bairro." },
+  { source: "google", rating: 5, daysAgo: 78, text: "Fui no aniversário e a equipe trouxe uma vela no brownie. Amei!" },
+  { source: "instagram", daysAgo: 6, kind: "mention", text: "Marcou a gente no story: 'sexta é dia de Bora Comer 🍔'" },
+];
+
+const COMPETITORS = [
+  {
+    name: "Smash do Largo",
+    neighborhood: "São Francisco",
+    rating: 4.6,
+    reviewCount: 2140,
+    postsPerWeek: 5,
+    topFormats: ["Reels de bastidor da chapa", "Enquetes nos stories", "Collab com criadores locais"],
+    strengths: ["Entrega própria com bag térmica", "Combo vegetariano fixo", "Responde 90% das avaliações"],
+    notes: "Posta Reels às 18h de quinta a domingo; usa o som original da chapa.",
+    reviews: [
+      { rating: 5, text: "Chegou quentinho em 30 minutos, bag térmica deles faz diferença." },
+      { rating: 5, text: "Tem burger de grão-de-bico que é muito bom, finalmente uma opção veggie decente." },
+      { rating: 4, text: "Bom, mas o ambiente é pequeno." },
+    ],
+  },
+  {
+    name: "Brasa Burger Co.",
+    neighborhood: "Batel",
+    rating: 4.4,
+    reviewCount: 3890,
+    postsPerWeek: 3,
+    topFormats: ["Carrossel de lançamento", "Fotos de produto com luz de estúdio"],
+    strengths: ["Programa de fidelidade no WhatsApp", "Cardápio sazonal mensal"],
+    notes: "Usa muito WhatsApp para pedidos diretos (sem comissão) com cupom de 10% na primeira compra.",
+    reviews: [
+      { rating: 4, text: "Pedi pelo WhatsApp com cupom e chegou rápido." },
+      { rating: 3, text: "Caro, mas é gostoso." },
+      { rating: 5, text: "O burger do mês de dezembro estava sensacional." },
+    ],
+  },
+  {
+    name: "Chapa Quente Curitiba",
+    neighborhood: "Água Verde",
+    rating: 4.1,
+    reviewCount: 980,
+    postsPerWeek: 1,
+    topFormats: ["Fotos estáticas do cardápio"],
+    strengths: ["Preço baixo", "Porção grande"],
+    notes: "Quase não posta; perfil desatualizado. Muitas reclamações de atendimento.",
+    reviews: [
+      { rating: 2, text: "Atendente mal-educado e demorou muito." },
+      { rating: 5, text: "Barato e bem servido." },
+      { rating: 3, text: "Ok, nada demais." },
+    ],
+  },
+];
+
+/** Recria o cenário de demo do zero (idempotente). */
+export const resetDemo = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const existing = await ctx.db
+      .query("businesses")
+      .withIndex("by_slug", (q) => q.eq("slug", DEMO_SLUG))
+      .unique();
+    if (existing) {
+      const id = existing._id;
+      for (const table of ["competitors", "signals", "insights", "trends", "actions", "posts", "agentRuns", "reports"] as const) {
+        const rows = await ctx.db
+          .query(table)
+          .withIndex("by_business", (q) => q.eq("businessId", id))
+          .collect();
+        for (const row of rows) await ctx.db.delete(row._id);
+      }
+      // A biblioteca de mídia é do dono: preservamos uploads, só limpamos o vínculo dos posts.
+      await ctx.db.delete(id);
+    }
+
+    const now = Date.now();
+    const businessId = await ctx.db.insert("businesses", {
+      slug: DEMO_SLUG,
+      name: "Bora Comer",
+      niche: "hamburgueria artesanal",
+      city: "Curitiba, PR",
+      neighborhood: "Mercês",
+      latitude: -25.4284,
+      longitude: -49.2933,
+      audience: "Jovens adultos de 20 a 35 anos do Mercês e Bom Retiro, que pedem delivery na sexta e saem com amigos no sábado",
+      tone: "Descontraído, curitibano, bem-humorado sem ser forçado; fala 'piá' de vez em quando",
+      menuHighlights: ["Smash duplo", "Burger de costela", "Batata rústica", "Milkshake de doce de leite", "Pão brioche da casa"],
+      ctas: { whatsapp: "+55 41 99999-0000", ifood: "https://www.ifood.com.br/", instagram: "@boracomer.cwb" },
+      goal: "Aumentar pedidos diretos pelo WhatsApp (sem comissão) e subir a nota do iFood para 4,5",
+    });
+
+    // Uploads feitos antes do reset continuam na biblioteca do novo cenário.
+    const orphanMedia = await ctx.db.query("media").collect();
+    for (const m of orphanMedia) if (existing && m.businessId === existing._id) await ctx.db.patch(m._id, { businessId });
+
+    for (const r of OWN_REVIEWS) {
+      await ctx.db.insert("signals", {
+        businessId,
+        source: r.source,
+        kind: r.kind ?? "review",
+        author: pseudonymize(`seed-${r.daysAgo}-${r.text.slice(0, 12)}`),
+        rating: r.rating,
+        text: r.text,
+        date: now - r.daysAgo * DAY - Math.floor((r.text.length % 10) * 3600000),
+        analyzed: false,
+      });
+    }
+
+    for (const c of COMPETITORS) {
+      const competitorId: Id<"competitors"> = await ctx.db.insert("competitors", {
+        businessId,
+        name: c.name,
+        neighborhood: c.neighborhood,
+        rating: c.rating,
+        reviewCount: c.reviewCount,
+        postsPerWeek: c.postsPerWeek,
+        topFormats: c.topFormats,
+        strengths: c.strengths,
+        notes: c.notes,
+        origin: "seed",
+        sources: [],
+        updatedAt: now,
+      });
+      for (const [i, r] of c.reviews.entries()) {
+        await ctx.db.insert("signals", {
+          businessId,
+          competitorId,
+          source: "google",
+          kind: "review",
+          author: pseudonymize(`${c.name}-${i}`),
+          rating: r.rating,
+          text: r.text,
+          date: now - (i + 1) * 4 * DAY,
+          analyzed: false,
+        });
+      }
+    }
+    return businessId;
+  },
+});

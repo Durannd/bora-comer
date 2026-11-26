@@ -1,133 +1,137 @@
-# vinext-starter
+# Boca a Boca
 
-A clean full-stack starter running on [vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and Drizzle support.
+**Agentes de IA que escutam o que falam do seu negócio, mostram os gaps, acompanham tendências e movimentam o Instagram usando a mídia real da casa.**
 
-## Prerequisites
+> Hack Brasil 2026 · Trilha **Logística & automação**: automatizamos o fluxo de informação e de trabalho de marketing e reputação de pequenos negócios, com conectores autorizados e aprovação humana.
 
-- Node.js `>=22.13.0`
-- Portable: Windows, macOS, or Linux; no Bash required
-- Managed Linux: managed Linux runtime with Bash, `flock`, `curl`, `sha256sum`, and GNU `timeout`
-- Git and `tar` (including Windows `tar.exe`) are required for publishing; portable publication does not require Bash
+## O problema
 
-## Sites Lifecycle
+- O feedback dos clientes está espalhado: Google, iFood, Instagram, Reclame Aqui. As tendências mudam toda semana.
+- Em **59% dos pequenos negócios (76% dos MEIs), uma única pessoa cuida de todo o digital** (Sebrae, 2026). Ela não tem tempo de juntar tudo isso.
+- **96% dos consumidores leem avaliações no Google**, e 9 em cada 10 descartam lugares com nota abaixo de 4. Mesmo assim, **restaurantes respondem só 24% delas**.
+- 70% dos clientes já foram a um restaurante depois de vê-lo no Instagram. Um social media, porém, custa de R$ 800 a R$ 3.000 por mês.
+- As ferramentas de IA que existem geram foto de comida com IA ("AI slop"), o que é ruim para a marca e arriscado pelo CDC (propaganda enganosa).
 
-The Sites initializer copies the shared starter and selects managed-linux only when `SITES_MANAGED_LINUX_CONTAINER=1`; otherwise it selects portable. It saves the selection only in ignored `.sites-runtime/execution-profile.json`. Both profiles copy/configure first, then use the plugin's separate `install-dependencies.mjs` step to measure installation independently. Edit source under `app/` and follow the Sites skill for installation, preview, builds, and publishing.
+## A solução: seis agentes, um ciclo
 
-Run `node <plugin-root>/scripts/configure-execution-profile.mjs` only when the profile is unknown for the current checkout and environment. Profile changes do not alter tracked source or require reinstalling otherwise-valid dependencies; restart an existing preview to use the new selection. Do not commit or upload `.sites-runtime/`.
+| Agente | Faz o quê |
+|---|---|
+| **Lia** · Escuta | Lê avaliações, comentários e menções de todos os canais. Classifica sentimento e temas e escreve rascunhos de resposta. |
+| **Theo** · Mercado | Pesquisa concorrentes locais em fontes públicas via **Firecrawl**: o que fazem melhor e que formatos postam. |
+| **Davi** · Diagnóstico | Cruza as métricas (calculadas em código, não pelo LLM) com os concorrentes e aponta gaps, forças, oportunidades e ameaças, **com evidência**. |
+| **Radar** · Tendências | Varre Google Trends BR, datas comerciais, clima (Open-Meteo), eventos e tendências do nicho. Dá nota e prazo a cada tendência. |
+| **Maya** · Gerente | Coordena o ciclo e transforma diagnóstico e tendências num **plano da semana** curto e priorizado. |
+| **Nina** · Estúdio | Assiste à biblioteca de fotos e vídeos **reais** do dono (Gemini multimodal), escolhe os melhores trechos e roteiriza o Reel: gancho, cortes, legenda, CTA, áudio e horário. |
 
-This starter does not use `wrangler.jsonc`.
+Nada é publicado sem aprovação do dono. O escritório virtual do Painel mostra cada agente trabalhando em tempo real.
 
-Publish archives outside the source checkout or under its ignored `outputs/` directory. Local `.env*`, `.dev.vars*`, TypeScript build state, and tool runtime directories are ignored; keep the hosting manifest, migrations, and authored scripts in source control.
+### Anti-slop: IA nos bastidores, comida de verdade na tela
 
-`install:ci` runs `npm ci` once against the shared lockfile, disables parent-workspace discovery, and includes required dev/optional dependencies despite production/omit settings. Sharp defaults to prebuilt binaries unless explicitly configured otherwise. Do not overlap installers.
+- A Nina **só usa mídia da biblioteca do negócio** e nunca gera imagem de produto.
+- A IA entra nas decisões: quais cortes usar, o gancho dos 3 primeiros segundos, o texto na tela, o CTA (WhatsApp para fugir da comissão, ou iFood), o áudio e o horário de postagem.
+- Uma **trava determinística** sinaliza para revisão qualquer oferta citada na legenda (desconto, cupom, brinde) que não esteja no perfil do negócio.
 
-- **Portable:** Preserve host HOME, npm cache, registry, proxy, temporary paths, retry/concurrency settings, and lifecycle-script policy. Use `--prefer-offline --no-audit --no-fund`.
-- **Managed Linux:** Use the existing project-local HOME/cache/tmp setup and Linux install lock, tarball preflight, and timeout. Restore the image-seeded npm cache only when its lockfile hash matches; retain network fallback. Builds keep their existing timeout. These helpers are not invoked by the portable profile.
+### Radar de tendências
 
-`scripts/sites-env.mjs` preserves the caller's HOME, npm cache, proxy, XDG, and temporary-directory configuration while defaulting Wrangler and Miniflare state to the checkout. If npm reports an unwritable cache, select a writable path with `npm_config_cache` for that install. The `dev` and `start` scripts also keep Wrangler logs inside the checkout. Generated `.sites-runtime/` and `.wrangler/` directories are disposable and ignored by Git.
-
-On portable, `npm run dev` uses `vinext dev` with HMR, starting at port 5173. Vinext records the running server in ignored `.vinext/` state, rejects an ordinary duplicate launch, and recovers stale state after a stopped process; exactly simultaneous starts can race. Pass `--port <port>` or `--hostname <host>` after `npm run dev --` when needed; keep portable previews on loopback.
-
-For managed Linux browser QA, follow the Sites skill's managed preview reference. The daemon runs the project's Vite dev script with `--host 0.0.0.0 --port 4173 --strictPort`; use the CLI's returned URL. The ignored local profile survives the daemon's cleared environment.
-
-The portable profile simulates ChatGPT sign-in only for loopback development requests. Visit `/signin-with-chatgpt?return_to=/` to sign in as `local_seedy` (`seedy@sites.test`, display name `Seedy`) and `/signout-with-chatgpt?return_to=/` to sign out. The development cookie preserves that identity across server restarts. Mock auth is disabled in the managed-linux profile and is not included in production builds; hosted authentication remains dispatch-owned.
-
-The Worker uses `vinext/server/fetch-handler`, including Vinext's config-aware image handling. After building, `npm start` runs that Worker locally through Wrangler on `127.0.0.1`, sharing `.wrangler/state` with dev preview and local D1 migrations; it does not deploy the site or simulate sign-in. Use the URL printed by the server. Pass `npm start -- --port <port>` to select a different built-preview port.
-
-Local previews use Miniflare's placeholder `Request.cf` metadata without a network lookup. Set `CLOUDFLARE_CF_FETCH_ENABLED=true` to opt into fetching preview metadata; this setting does not change hosted request metadata.
-
-Local tool usage metrics are disabled by default. Set `WRANGLER_SEND_METRICS=true` to opt in.
-
-## Included Shape
-
-- edit site code under `app/`
-- `app/chatgpt-auth.ts` provides optional dispatch-owned ChatGPT sign-in helpers
-- `.openai/hosting.json` declares optional Sites D1 and R2 bindings
-- `vite.config.ts` simulates declared bindings for local development
-- `worker/index.ts` is the production Worker entrypoint and preserves request-scoped connector bindings
-- `scripts/vite/` contains the maintained Vite integrations and the vendored Sites plugin license
-- `scripts/connector-preview/` contains the local connector preview Worker and session helpers
-- the remaining `scripts/` files select execution profiles and run installation, development, and builds; the plugin's helpers orchestrate the Sites lifecycle
-- `dist/` contains generated deployment output; `.vinext/`, `.wrangler/`, and `.sites-runtime/` contain ignored local tool state
-- `db/index.ts` reads the D1 binding from the Cloudflare Worker environment
-- `db/schema.ts` starts intentionally empty
-- `@cloudflare/workers-types` provides Worker types; `cloudflare-env.d.ts` declares optional `DB`/`BUCKET` bindings—update these declarations if binding names change
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
-
-## Workspace Auth Headers
-
-Signed-in visitors receive both `oai-authenticated-user-id` and `oai-authenticated-user-email`. Private Sites require every visitor to sign in; public Sites may also have anonymous visitors, for whom neither header is present.
-
-The user ID is stable for the same user on the same Site and different across Sites. Use it as the durable user key; use email and name for display or contact purposes.
-
-SIWC-authenticated workspace sites may also receive `oai-authenticated-user-full-name` when the user's SIWC profile has a non-empty `name` claim. The full-name value is percent-encoded UTF-8 and is accompanied by `oai-authenticated-user-full-name-encoding: percent-encoded-utf-8`.
-
-Treat the full name as optional and fall back to email when it is absent:
-
-```tsx
-import { headers } from "next/headers";
-
-export default async function Home() {
-  const requestHeaders = await headers();
-  const userId = requestHeaders.get("oai-authenticated-user-id");
-  const email = requestHeaders.get("oai-authenticated-user-email");
-  const encodedFullName = requestHeaders.get("oai-authenticated-user-full-name");
-  const fullName =
-    encodedFullName &&
-    requestHeaders.get("oai-authenticated-user-full-name-encoding") ===
-      "percent-encoded-utf-8"
-      ? decodeURIComponent(encodedFullName)
-      : null;
-
-  const displayName = fullName ?? email;
-  // ...
-}
+```
+score = segurança × (0,30·velocidade + 0,30·relevância + 0,25·encaixe com a mídia do dono + 0,15·prazo)
 ```
 
-## Optional Dispatch-Owned ChatGPT Sign-In
+- Abaixo de 0,7 de segurança de marca (tragédia, política, polêmica, marca de terceiro), a tendência é descartada. O dono vê o motivo.
+- O "encaixe com a mídia" compara o que a tendência pede com o que existe na biblioteca. Uma tendência boa sem material para gravá-la vale menos.
 
-Import the ready-to-use helpers from `app/chatgpt-auth.ts` when the site needs optional or required ChatGPT sign-in:
+### E o anti-bot? Coleta autorizada, sem scraping agressivo
 
-- Use `getChatGPTUser()` for optional signed-in UI.
-- Use the returned `userId` as the stable user key for user-owned records; do not use email as a durable identifier.
-- Use `requireChatGPTUser(returnTo)` for server-rendered pages that should send anonymous visitors through Sign in with ChatGPT.
-- In a Server Component, start sign-in with `<a href={chatGPTSignInPath(returnTo)} target="_top">`. The auth helper module is server-only; do not import it into a Client Component.
-- Do not use `fetch`, XHR, a client-side router, or a framework link that can prefetch the sign-in route. SIWC must start as a top-level navigation.
-- Never request the AuthAPI authorization endpoint directly. The dispatch-owned `/signin-with-chatgpt` route must start the SIWC flow.
-- Use `chatGPTSignOutPath(returnTo)` for browser sign-out links or actions.
-- Pass a same-origin relative `returnTo` path for the destination after sign-in or sign-out. The helper validates and safely encodes it.
-- Mark protected pages with `export const dynamic = "force-dynamic"` because they depend on per-request identity headers.
+Não brigamos com captcha. Cada fonte entra por um conector autorizado:
 
-Dispatch owns `/signin-with-chatgpt`, `/signout-with-chatgpt`, `/callback`, the OAuth cookies, and identity header injection. Do not implement app routes for those reserved paths. Routes that do not import and call the helper remain anonymous-compatible.
+| Fonte | Demo | Produção |
+|---|---|---|
+| Google (próprio) | seed sintético | Business Profile API (OAuth do dono) |
+| Google (concorrentes) | seed | Places API (nota e volume) |
+| iFood | seed sintético | Merchant API Reviews (loja autorizada) |
+| Instagram | seed | Graph API (comentários, menções, Business Discovery, publicação) |
+| Sites e cardápios, eventos, buzz | **Firecrawl** (páginas públicas) | Firecrawl |
+| Tendências | Google Trends RSS, Open-Meteo, calendário, YouTube Data API | igual |
 
-SIWC establishes identity only; it does not prove workspace membership. Use the Sites hosting platform's access policy controls for workspace-wide restrictions, or enforce explicit server-side membership or allowlist checks.
+Regras de LGPD:
+- O autor de cada avaliação vira um pseudônimo estável.
+- Guardamos só texto, nota e data.
+- Não republicamos avaliações.
+- **Na demo, todas as avaliações são sintéticas e o "Bora Comer" é um restaurante fictício.**
 
-Use SIWC for account pages, user-specific dashboards, saved records, and write actions tied to the current ChatGPT user. Leave public content anonymous.
+## Arquitetura
 
-## Local D1 migrations
-
-For a D1-backed local preview, generate SQL with `npm run db:generate`. Build once through the Sites skill's build entrypoint (or `npm run build` for standalone use) to generate `dist/server/wrangler.json`, rebuilding if bindings change. From the project root, apply each pending migration in order:
-
-```sh
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_example.sql
+```
+Conectores autorizados ──► Convex actions + crons ──► signals (normalizados, pseudonimizados)
+   Lia (escuta) · Theo (mercado) · Radar (tendências) · Biblioteca de mídia (Gemini visão/vídeo)
+                         └──► Davi (diagnóstico) ──► Maya (plano) ──► Nina (roteiro)
+                                       └──► aprovação humana ──► agenda ──► publicação
 ```
 
-Replace the filename with the pending migration and `DB` with your D1 binding name if different. Use `.wrangler/state`, not `.wrangler/state/v3`; Wrangler adds the versioned directories. Do not replay migrations already applied locally. This updates only the preview database; publishing applies production migrations separately.
+- **Next.js 16 + React 19 + Tailwind 4 + shadcn/ui** no front.
+- **Convex** no backend:
+  - banco reativo: `useQuery` atualiza a tela sozinho quando um agente grava;
+  - file storage para a biblioteca de mídia;
+  - scheduler e crons: Radar a cada 6h, ciclo e relatório toda segunda às 8h, posts agendados;
+  - actions para os agentes.
+- **Gemini** (`gemini-3.1-flash-lite`) com saída JSON estruturada:
+  - retry com backoff;
+  - **fallback determinístico em cada agente**, para a demo não quebrar se o LLM cair.
+- **Firecrawl** para pesquisa web e **Resend** para o relatório semanal por e-mail.
+- Render 9:16:
+  - preview montado no navegador a partir dos cortes;
+  - com `SHOTSTACK_API_KEY`, render MP4 via Shotstack.
+- Publicação:
+  - simulada por padrão;
+  - com `IG_USER_ID` e `IG_ACCESS_TOKEN`, usa a Instagram Graph API (`/media` → `/media_publish`).
 
-## Diagnostic Commands
+Arquivos principais:
+- `convex/schema.ts`: modelo de dados.
+- `convex/{lia,theo,davi,radar,maya,nina}.ts`: os agentes.
+- `convex/lib/`: lógica pura e testada (score de tendência, métricas, LGPD, conectores, agenda).
+- `app/`: telas (Painel, Escuta, Mercado, Tendências, Plano, Estúdio, Negócio).
 
-- `npm run install:ci`: perform the one locked dependency install
-- `npm run dev`: start the Vite/Vinext development server
-- `npm run build`: build the deployable Sites artifact
-- `npm run start`: preview the built Worker locally with D1/R2 support
-- `npm run db:generate`: generate Drizzle migrations after schema changes
+## Rodando localmente
 
-When using the Sites plugin, follow its skill instructions for installation, builds, and publishing. These npm commands remain available for standalone use.
+Requisitos: Node 22+.
 
-The portable build runs Vinext directly without a host `timeout` command. The managed-linux build uses `scripts/build-verified.sh` and its existing `SITES_BUILD_TIMEOUT` setting.
+```bash
+npm install
+npx convex dev                          # cria o deployment (ou CONVEX_AGENT_MODE=anonymous para local sem login)
+npx convex env set GEMINI_API_KEY ...   # opcional, mas recomendado
+npx convex env set FIRECRAWL_API_KEY ...
+npx convex env set RESEND_API_KEY ...
+npm run dev                             # http://localhost:3000
+```
 
-## Learn More
+Depois, no app:
+1. Clique em **Criar demo Bora Comer**.
+2. Suba fotos e vídeos em **Estúdio**.
+3. Clique em **Rodar agentes**.
 
-- [vinext Documentation](https://github.com/cloudflare/vinext)
-- [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+Veja `.env.example` para todas as variáveis.
+
+```bash
+npm test          # vitest: score de tendências, métricas, LGPD, RSS, agenda, relatório
+npm run lint
+npm run build
+```
+
+## Deploy
+
+1. Rode `npx convex deploy` para o Convex Cloud e configure as variáveis com `npx convex env set --prod`.
+2. Faça o deploy do front na Vercel com `NEXT_PUBLIC_CONVEX_URL` apontando para o deployment de produção.
+
+## Próximos passos
+
+- OAuth do Google Business Profile e do iFood Merchant API para ler e responder avaliações de verdade.
+- Instagram Audio API (`/ig_audio`) para anexar áudio em alta autorizado aos Reels.
+- Aprendizado com o desempenho dos posts, para recalibrar os pesos do Radar.
+- Aprovação com um toque pelo WhatsApp.
+- Página pública "Raio-X grátis" como isca de aquisição.
+
+## Origem
+
+Este repositório começou como um protótipo gerado no ChatGPT Sites (agentes Maya, Theo, Lia, Davi e Nina, pesquisa com Tavily + Gemini). Na branch `feat/boca-a-boca` ele foi reescrito em Next.js + Convex. A lógica e as travas anti-alucinação da pesquisa original foram portadas para `convex/theo.ts`.
+
+Licença: MIT.

@@ -1,0 +1,62 @@
+import { v } from "convex/values";
+import { internalMutation, query } from "./_generated/server";
+
+export const list = query({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }) => {
+    const competitors = await ctx.db
+      .query("competitors")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .collect();
+    return competitors.sort((a, b) => b.rating - a.rating);
+  },
+});
+
+export const upsertResearch = internalMutation({
+  args: {
+    businessId: v.id("businesses"),
+    name: v.string(),
+    neighborhood: v.string(),
+    website: v.optional(v.string()),
+    strengths: v.array(v.string()),
+    topFormats: v.array(v.string()),
+    notes: v.string(),
+    sources: v.array(v.object({ title: v.string(), url: v.string() })),
+  },
+  handler: async (ctx, args) => {
+    const all = await ctx.db
+      .query("competitors")
+      .withIndex("by_business", (q) => q.eq("businessId", args.businessId))
+      .collect();
+    const existing = all.find((c) => c.name.toLowerCase() === args.name.toLowerCase());
+    const now = Date.now();
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        strengths: [...new Set([...existing.strengths, ...args.strengths])].slice(0, 6),
+        topFormats: args.topFormats.length ? args.topFormats : existing.topFormats,
+        notes: args.notes || existing.notes,
+        website: args.website ?? existing.website,
+        sources: [...existing.sources, ...args.sources].filter((s, i, arr) => arr.findIndex((o) => o.url === s.url) === i).slice(0, 8),
+        origin: "firecrawl",
+        updatedAt: now,
+      });
+      return existing._id;
+    }
+    // Concorrente descoberto na web: nota/volume ficam 0 até a Places API (oficial) preencher.
+    return ctx.db.insert("competitors", {
+      businessId: args.businessId,
+      name: args.name,
+      neighborhood: args.neighborhood,
+      website: args.website,
+      rating: 0,
+      reviewCount: 0,
+      postsPerWeek: 0,
+      topFormats: args.topFormats,
+      strengths: args.strengths,
+      notes: args.notes,
+      origin: "firecrawl",
+      sources: args.sources,
+      updatedAt: now,
+    });
+  },
+});

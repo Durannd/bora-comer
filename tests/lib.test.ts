@@ -1,0 +1,155 @@
+import { describe, expect, it } from "vitest";
+import { upcomingDates } from "../convex/lib/calendar";
+import { classifyHeuristic } from "../convex/lib/heuristics";
+import { reportHtml } from "../convex/lib/reportHtml";
+import { bestSlot } from "../convex/lib/schedule";
+import { parseTrendsRss, weatherTriggers } from "../convex/lib/sources";
+import { computeStats } from "../convex/lib/stats";
+import { isAllowedSource, parseJsonResponse, pseudonymize, scrubPersonalData } from "../convex/lib/text";
+import { mediaFitScore, shelfLifeScore, trendScore, velocityFromTraffic } from "../convex/lib/trendScore";
+import { arrayBufferToBase64 } from "../convex/lib/base64";
+
+const HOUR = 3600000;
+const NOW = Date.parse("2026-11-25T15:00:00-03:00");
+
+describe("LGPD", () => {
+  it("pseudonimiza de forma estável e não reversível", () => {
+    expect(pseudonymize("Maria Silva")).toBe(pseudonymize("  maria silva "));
+    expect(pseudonymize("Maria Silva")).not.toContain("Maria");
+    expect(pseudonymize("Maria Silva")).not.toBe(pseudonymize("João Souza"));
+  });
+  it("remove e-mail, telefone e @perfil do texto", () => {
+    const out = scrubPersonalData("me chama em ana@x.com ou (41) 99876-5432, falei com @ana.lima");
+    expect(out).not.toMatch(/ana@x\.com|99876|ana\.lima/);
+  });
+});
+
+describe("fontes", () => {
+  it("aceita só https fora do Google", () => {
+    expect(isAllowedSource("https://site.com.br/cardapio")).toBe(true);
+    expect(isAllowedSource("http://site.com.br")).toBe(false);
+    expect(isAllowedSource("https://www.google.com/maps/place/x")).toBe(false);
+    expect(isAllowedSource(42)).toBe(false);
+  });
+  it("lê JSON com cerca de código", () => {
+    expect(parseJsonResponse<{ a: number }>('```json\n{"a":1}\n```').a).toBe(1);
+  });
+  it("faz parse do RSS do Google Trends", () => {
+    const xml = `<rss><channel><item><title>dia do hambúrguer</title><ht:approx_traffic>20K+</ht:approx_traffic><pubDate>x</pubDate>
+      <ht:news_item><ht:news_item_title>Notícia &amp; mais</ht:news_item_title><ht:news_item_url>https://n.com/a</ht:news_item_url><ht:news_item_source>N</ht:news_item_source></ht:news_item></item></channel></rss>`;
+    const [item] = parseTrendsRss(xml);
+    expect(item.term).toBe("dia do hambúrguer");
+    expect(item.traffic).toBe("20K+");
+    expect(item.news[0].title).toBe("Notícia & mais");
+  });
+  it("detecta gatilhos de clima", () => {
+    const t = weatherTriggers([
+      { date: "2026-11-26", tMax: 18, tMin: 9, rainMm: 0, code: 0 },
+      { date: "2026-11-27", tMax: 22, tMin: 15, rainMm: 12, code: 61 },
+    ]);
+    expect(t.map((x) => x.label)).toEqual(["Frente fria", "Dia de chuva"]);
+  });
+});
+
+describe("score de tendência", () => {
+  it("zera quando a segurança de marca é baixa", () => {
+    expect(trendScore({ velocity: 1, relevance: 1, mediaFit: 1, shelfLife: 1, safety: 0.5 })).toBe(0);
+  });
+  it("aplica os pesos 0,3/0,3/0,25/0,15", () => {
+    expect(trendScore({ velocity: 1, relevance: 0, mediaFit: 0, shelfLife: 0, safety: 1 })).toBe(0.3);
+    expect(trendScore({ velocity: 0, relevance: 0, mediaFit: 1, shelfLife: 0, safety: 1 })).toBe(0.25);
+  });
+  it("vida útil: passado = 0, folga = 1, em cima da hora penaliza", () => {
+    expect(shelfLifeScore(NOW - HOUR, NOW)).toBe(0);
+    expect(shelfLifeScore(NOW + 200 * HOUR, NOW)).toBe(1);
+    expect(shelfLifeScore(NOW + 3 * HOUR, NOW)).toBe(0.2);
+  });
+  it("velocidade em escala log a partir do tráfego", () => {
+    expect(velocityFromTraffic("1M+")).toBe(1);
+    expect(velocityFromTraffic("10K+")).toBeCloseTo(0.6);
+    expect(velocityFromTraffic(undefined)).toBe(0.3);
+  });
+  it("encaixe com a mídia do dono", () => {
+    expect(
+      mediaFitScore(
+        ["chapa", "smash", "salao cheio"],
+        [
+          ["chapa", "fogo"],
+          ["smash", "close"],
+        ],
+      ),
+    ).toBeCloseTo(0.67, 1);
+    expect(mediaFitScore(["chapa"], [])).toBe(0);
+  });
+});
+
+describe("métricas de reputação", () => {
+  const signals = [
+    { source: "ifood", rating: 1, sentiment: "negativo" as const, themes: ["entrega"], date: NOW - 2 * 86400000 },
+    { source: "ifood", rating: 2, sentiment: "negativo" as const, themes: ["entrega"], date: NOW - 3 * 86400000 },
+    { source: "google", rating: 5, sentiment: "positivo" as const, themes: ["sabor"], date: NOW - 40 * 86400000, replyStatus: "aprovada" },
+    { source: "google", rating: 5, sentiment: "positivo" as const, themes: ["sabor"], date: NOW - 4 * 86400000, competitorId: "c1" },
+  ];
+  it("ignora concorrentes e calcula média, temas e taxa de resposta", () => {
+    const s = computeStats(signals, NOW);
+    expect(s.total).toBe(3);
+    expect(s.averageRating).toBeCloseTo(2.67, 2);
+    expect(s.themes[0]).toMatchObject({ theme: "entrega", negative: 2 });
+    expect(s.responseRate).toBeCloseTo(0.33, 2);
+    expect(s.trend30d).toBeCloseTo(-3.5);
+  });
+});
+
+describe("heurística de fallback", () => {
+  it("classifica reclamação de entrega fria como negativa", () => {
+    const r = classifyHeuristic("Chegou frio e demorou 1 hora", 1);
+    expect(r.sentiment).toBe("negativo");
+    expect(r.themes).toContain("entrega");
+  });
+  it("elogio com nota 5 é positivo", () => {
+    expect(classifyHeuristic("Delicioso, recomendo!", 5).sentiment).toBe("positivo");
+  });
+});
+
+describe("agenda", () => {
+  it("escolhe quinta/sexta/sábado/domingo no horário nobre e respeita o prazo", () => {
+    const slot = bestSlot(NOW); // quarta 15h
+    const d = new Date(slot - 3 * HOUR);
+    expect([0, 4, 5, 6]).toContain(d.getUTCDay());
+    const deadline = NOW + 5 * HOUR;
+    expect(bestSlot(NOW, deadline)).toBeLessThanOrEqual(deadline);
+    expect(bestSlot(NOW, deadline)).toBeGreaterThan(NOW);
+  });
+  it("calendário filtra por nicho e janela", () => {
+    const labels = upcomingDates("hamburgueria artesanal", NOW).map((d) => d.label);
+    expect(labels).toContain("Black Friday");
+    expect(labels).not.toContain("Dia da Pizza");
+  });
+});
+
+describe("relatório", () => {
+  it("escapa HTML vindo de dados", () => {
+    const html = reportHtml({
+      businessName: "<script>x</script>",
+      score: 50,
+      averageRating: 4,
+      totalSignals: 1,
+      insights: [],
+      actions: [],
+      trends: [],
+      posts: [],
+      appUrl: "http://x",
+    });
+    expect(html).not.toContain("<script>x");
+    expect(html).toContain("&lt;script&gt;");
+  });
+});
+
+describe("base64", () => {
+  it("bate com o Buffer do Node", () => {
+    for (const s of ["", "a", "ab", "abc", "olá mundo 🍔"]) {
+      const bytes = new TextEncoder().encode(s);
+      expect(arrayBufferToBase64(bytes.buffer)).toBe(Buffer.from(bytes).toString("base64"));
+    }
+  });
+});

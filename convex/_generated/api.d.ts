@@ -1,0 +1,97 @@
+/* eslint-disable */
+/**
+ * Generated `api` utility.
+ *
+ * THIS CODE IS AUTOMATICALLY GENERATED.
+ *
+ * To regenerate, run `npx convex dev`.
+ * @module
+ */
+
+import type * as actions from "../actions.js";
+import type * as businesses from "../businesses.js";
+import type * as competitors from "../competitors.js";
+import type * as crons from "../crons.js";
+import type * as davi from "../davi.js";
+import type * as insights from "../insights.js";
+import type * as integrations from "../integrations.js";
+import type * as lia from "../lia.js";
+import type * as lib_base64 from "../lib/base64.js";
+import type * as lib_calendar from "../lib/calendar.js";
+import type * as lib_gemini from "../lib/gemini.js";
+import type * as lib_heuristics from "../lib/heuristics.js";
+import type * as lib_reportHtml from "../lib/reportHtml.js";
+import type * as lib_schedule from "../lib/schedule.js";
+import type * as lib_sources from "../lib/sources.js";
+import type * as lib_stats from "../lib/stats.js";
+import type * as lib_text from "../lib/text.js";
+import type * as lib_trendScore from "../lib/trendScore.js";
+import type * as maya from "../maya.js";
+import type * as media from "../media.js";
+import type * as nina from "../nina.js";
+import type * as posts from "../posts.js";
+import type * as radar from "../radar.js";
+import type * as reports from "../reports.js";
+import type * as runs from "../runs.js";
+import type * as scheduled from "../scheduled.js";
+import type * as seed from "../seed.js";
+import type * as signals from "../signals.js";
+import type * as theo from "../theo.js";
+import type * as trends from "../trends.js";
+
+import type { ApiFromModules, FilterApi, FunctionReference } from "convex/server";
+
+declare const fullApi: ApiFromModules<{
+  actions: typeof actions;
+  businesses: typeof businesses;
+  competitors: typeof competitors;
+  crons: typeof crons;
+  davi: typeof davi;
+  insights: typeof insights;
+  integrations: typeof integrations;
+  lia: typeof lia;
+  "lib/base64": typeof lib_base64;
+  "lib/calendar": typeof lib_calendar;
+  "lib/gemini": typeof lib_gemini;
+  "lib/heuristics": typeof lib_heuristics;
+  "lib/reportHtml": typeof lib_reportHtml;
+  "lib/schedule": typeof lib_schedule;
+  "lib/sources": typeof lib_sources;
+  "lib/stats": typeof lib_stats;
+  "lib/text": typeof lib_text;
+  "lib/trendScore": typeof lib_trendScore;
+  maya: typeof maya;
+  media: typeof media;
+  nina: typeof nina;
+  posts: typeof posts;
+  radar: typeof radar;
+  reports: typeof reports;
+  runs: typeof runs;
+  scheduled: typeof scheduled;
+  seed: typeof seed;
+  signals: typeof signals;
+  theo: typeof theo;
+  trends: typeof trends;
+}>;
+
+/**
+ * A utility for referencing Convex functions in your app's public API.
+ *
+ * Usage:
+ * ```js
+ * const myFunctionReference = api.myModule.myFunction;
+ * ```
+ */
+export declare const api: FilterApi<typeof fullApi, FunctionReference<any, "public">>;
+
+/**
+ * A utility for referencing Convex functions in your app's internal API.
+ *
+ * Usage:
+ * ```js
+ * const myFunctionReference = internal.myModule.myFunction;
+ * ```
+ */
+export declare const internal: FilterApi<typeof fullApi, FunctionReference<any, "internal">>;
+
+export declare const components: {};

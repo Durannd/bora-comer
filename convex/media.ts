@@ -1,0 +1,185 @@
+// Biblioteca de mídia do dono: fotos e vídeos REAIS, entendidos pelo Gemini (visão + vídeo).
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import { internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { arrayBufferToBase64 } from "./lib/base64";
+import { geminiJson, hasGemini } from "./lib/gemini";
+import { cut, normalizeTag, stringList } from "./lib/text";
+
+const MAX_INLINE_BYTES = 18 * 1024 * 1024;
+
+export const generateUploadUrl = mutation({
+  args: {},
+  handler: async (ctx) => ctx.storage.generateUploadUrl(),
+});
+
+export const create = mutation({
+  args: {
+    businessId: v.id("businesses"),
+    storageId: v.id("_storage"),
+    filename: v.string(),
+    contentType: v.string(),
+    durationSec: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const kind = args.contentType.startsWith("video/") ? "video" : "image";
+    if (!args.contentType.startsWith("video/") && !args.contentType.startsWith("image/")) throw new Error("Envie apenas fotos ou vídeos.");
+    const mediaId = await ctx.db.insert("media", { ...args, kind, status: "pendente", createdAt: Date.now() });
+    await ctx.scheduler.runAfter(0, internal.media.analyze, { mediaId });
+    return mediaId;
+  },
+});
+
+export const list = query({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }) => {
+    const rows = await ctx.db
+      .query("media")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .collect();
+    return Promise.all(
+      rows.map(async (m) => ({ ...m, url: m.storageId ? await ctx.storage.getUrl(m.storageId) : (m.publicPath ?? null) })),
+    );
+  },
+});
+
+export const remove = mutation({
+  args: { mediaId: v.id("media") },
+  handler: async (ctx, { mediaId }) => {
+    const m = await ctx.db.get(mediaId);
+    if (!m) return;
+    if (m.storageId) await ctx.storage.delete(m.storageId);
+    await ctx.db.delete(mediaId);
+  },
+});
+
+export const reanalyze = mutation({
+  args: { mediaId: v.id("media") },
+  handler: async (ctx, { mediaId }) => {
+    await ctx.db.patch(mediaId, { status: "pendente", error: undefined });
+    await ctx.scheduler.runAfter(0, internal.media.analyze, { mediaId });
+  },
+});
+
+export const getInternal = internalQuery({
+  args: { mediaId: v.id("media") },
+  handler: async (ctx, { mediaId }) => ctx.db.get(mediaId),
+});
+
+export const patchInternal = internalMutation({
+  args: {
+    mediaId: v.id("media"),
+    patch: v.object({
+      status: v.optional(v.union(v.literal("pendente"), v.literal("analisando"), v.literal("pronto"), v.literal("erro"))),
+      description: v.optional(v.string()),
+      tags: v.optional(v.array(v.string())),
+      dishes: v.optional(v.array(v.string())),
+      quality: v.optional(v.number()),
+      scenes: v.optional(v.array(v.object({ start: v.number(), end: v.number(), description: v.string(), score: v.number() }))),
+      error: v.optional(v.string()),
+    }),
+  },
+  handler: async (ctx, { mediaId, patch }) => ctx.db.patch(mediaId, patch),
+});
+
+const schema = {
+  type: "OBJECT",
+  required: ["description", "tags", "dishes", "quality", "scenes"],
+  properties: {
+    description: { type: "STRING" },
+    tags: { type: "ARRAY", items: { type: "STRING" } },
+    dishes: { type: "ARRAY", items: { type: "STRING" } },
+    quality: { type: "NUMBER" },
+    scenes: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        required: ["start", "end", "description", "score"],
+        properties: { start: { type: "NUMBER" }, end: { type: "NUMBER" }, description: { type: "STRING" }, score: { type: "NUMBER" } },
+      },
+    },
+  },
+};
+
+export const analyze = internalAction({
+  args: { mediaId: v.id("media") },
+  handler: async (ctx, { mediaId }) => {
+    const media = await ctx.runQuery(internal.media.getInternal, { mediaId });
+    if (!media) return;
+    const runId = await ctx.runMutation(internal.runs.start, {
+      businessId: media.businessId,
+      agent: "nina",
+      task: `Assistindo "${media.filename}"`,
+    });
+    await ctx.runMutation(internal.media.patchInternal, { mediaId, patch: { status: "analisando" } });
+    try {
+      if (!hasGemini() || !media.storageId) {
+        const base = normalizeTag(media.filename.replace(/\.[a-z0-9]+$/i, ""))
+          .split(" ")
+          .filter((w) => w.length > 2);
+        await ctx.runMutation(internal.media.patchInternal, {
+          mediaId,
+          patch: {
+            status: "pronto",
+            description: "Tags geradas pelo nome do arquivo (sem Gemini).",
+            tags: base.length ? base : ["geral"],
+            dishes: [],
+            quality: 6,
+            scenes:
+              media.kind === "video"
+                ? [{ start: 0, end: Math.min(media.durationSec ?? 5, 5), description: "Trecho inicial", score: 0.5 }]
+                : [],
+          },
+        });
+        await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Tagueado pelo nome do arquivo" });
+        return;
+      }
+      const blob = await ctx.storage.get(media.storageId);
+      if (!blob) throw new Error("Arquivo não encontrado no storage.");
+      if (blob.size > MAX_INLINE_BYTES) throw new Error("Arquivo acima de 18 MB — envie um corte menor (o Gemini lê até ~20 MB inline).");
+      const data = arrayBufferToBase64(await blob.arrayBuffer());
+      const out = await geminiJson<{
+        description: string;
+        tags: string[];
+        dishes: string[];
+        quality: number;
+        scenes: Array<{ start: number; end: number; description: string; score: number }>;
+      }>({
+        system:
+          "Você é Nina, editora de vídeo de um restaurante. Analise a mídia REAL enviada pelo dono para catalogar a biblioteca. description: 1 frase objetiva do que aparece. tags: 5–10 tags curtas em português minúsculo (ex.: chapa, smash, queijo derretendo, salão cheio, equipe, close, mãos, fachada, luz natural, bastidor). dishes: pratos/produtos visíveis. quality: 0–10 considerando foco, luz, enquadramento vertical e apetite visual. scenes: para VÍDEO, liste de 2 a 6 trechos com start/end em segundos e score 0–1 de potencial para Reels (movimento, close, momento 'uau' como queijo puxando); para FOTO, scenes = [].",
+        parts: [{ inlineData: { mimeType: media.contentType, data } }, { text: `Arquivo: ${media.filename}. Tipo: ${media.kind}.` }],
+        schema,
+        temperature: 0.1,
+        timeoutMs: 120000,
+      });
+      const scenes =
+        media.kind === "video"
+          ? out.scenes
+              .filter((s) => s.end > s.start)
+              .slice(0, 6)
+              .map((s) => ({
+                start: Math.max(0, s.start),
+                end: s.end,
+                description: cut(s.description, 160),
+                score: Math.min(1, Math.max(0, s.score)),
+              }))
+          : [];
+      await ctx.runMutation(internal.media.patchInternal, {
+        mediaId,
+        patch: {
+          status: "pronto",
+          description: cut(out.description, 300),
+          tags: stringList(out.tags, 10, 40).map((t) => t.toLowerCase()),
+          dishes: stringList(out.dishes, 6, 60),
+          quality: Math.min(10, Math.max(0, Number(out.quality) || 0)),
+          scenes,
+        },
+      });
+      await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: cut(out.description, 160) });
+    } catch (error) {
+      await ctx.runMutation(internal.media.patchInternal, { mediaId, patch: { status: "erro", error: (error as Error).message } });
+      await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: (error as Error).message });
+    }
+  },
+});

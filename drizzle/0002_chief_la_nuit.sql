@@ -1,1 +1,0 @@
-ALTER TABLE `pesquisas` ADD `sugestoes_busca` text;

@@ -1,0 +1,120 @@
+"use client";
+
+import { useQuery } from "convex/react";
+import { ExternalLink, Star } from "lucide-react";
+import { AppShell } from "@/components/app/app-shell";
+import { Section } from "@/components/app/ui-bits";
+import { api } from "@/convex/_generated/api";
+import type { Doc } from "@/convex/_generated/dataModel";
+import { relativeTime } from "@/lib/agents";
+import { cn } from "@/lib/utils";
+
+export default function MercadoPage() {
+  return (
+    <AppShell
+      title="Mercado"
+      subtitle="O que os concorrentes da região fazem melhor, de fontes públicas e APIs oficiais. Aprender com eles sem copiar."
+    >
+      {(business) => <Market business={business} />}
+    </AppShell>
+  );
+}
+
+function Market({ business }: { business: Doc<"businesses"> }) {
+  const competitors = useQuery(api.competitors.list, { businessId: business._id });
+  const stats = useQuery(api.signals.stats, { businessId: business._id });
+  const rows = [
+    { name: business.name, rating: stats?.averageRating ?? 0, postsPerWeek: null as number | null, own: true },
+    ...(competitors ?? [])
+      .filter((c) => c.rating > 0)
+      .map((c) => ({ name: c.name, rating: c.rating, postsPerWeek: c.postsPerWeek, own: false })),
+  ].sort((a, b) => b.rating - a.rating);
+
+  return (
+    <div className="space-y-6">
+      <Section title="Nota comparada" hint="Média das avaliações (próprio: todas as fontes lidas; concorrentes: Google)">
+        <div className="space-y-2.5">
+          {rows.map((r) => (
+            <div key={r.name} className="flex items-center gap-3 text-sm">
+              <span className={cn("w-44 shrink-0 truncate", r.own && "text-ember font-semibold")}>{r.name}</span>
+              <span className="bg-muted h-3 flex-1 overflow-hidden rounded-full">
+                <span
+                  className={cn("block h-full rounded-full", r.own ? "bg-ember" : "bg-stone-400")}
+                  style={{ width: `${(r.rating / 5) * 100}%` }}
+                />
+              </span>
+              <span className="w-10 text-right tabular-nums">{r.rating.toFixed(1).replace(".", ",")}</span>
+              <span className="text-muted-foreground hidden w-28 text-right text-xs sm:block">
+                {r.postsPerWeek !== null ? `${r.postsPerWeek} posts/sem.` : ""}
+              </span>
+            </div>
+          ))}
+        </div>
+      </Section>
+
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {competitors?.map((c) => (
+          <article key={c._id} className="bg-card rounded-2xl border p-5">
+            <header className="mb-3 flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-display text-lg">{c.name}</h3>
+                <p className="text-muted-foreground text-xs">
+                  {c.neighborhood} · {c.origin === "seed" ? "dados de demonstração" : `pesquisado ${relativeTime(c.updatedAt)}`}
+                </p>
+              </div>
+              {c.rating > 0 && (
+                <span className="flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-sm text-amber-700">
+                  <Star className="size-3.5 fill-current" /> {c.rating.toFixed(1).replace(".", ",")}
+                  <span className="text-xs text-amber-700/70">({c.reviewCount.toLocaleString("pt-BR")})</span>
+                </span>
+              )}
+            </header>
+            {c.strengths.length > 0 && (
+              <>
+                <p className="text-muted-foreground mb-1 text-xs font-medium tracking-wide uppercase">O que fazem bem</p>
+                <ul className="mb-3 list-disc space-y-0.5 pl-4 text-sm">
+                  {c.strengths.map((s) => (
+                    <li key={s}>{s}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {c.topFormats.length > 0 && (
+              <>
+                <p className="text-muted-foreground mb-1 text-xs font-medium tracking-wide uppercase">Conteúdo</p>
+                <div className="mb-3 flex flex-wrap gap-1.5">
+                  {c.topFormats.map((f) => (
+                    <span key={f} className="rounded-full border px-2 py-0.5 text-xs">
+                      {f}
+                    </span>
+                  ))}
+                </div>
+              </>
+            )}
+            {c.notes && <p className="text-muted-foreground text-sm">{c.notes}</p>}
+            {c.sources.length > 0 && (
+              <ul className="mt-3 space-y-1 border-t pt-3">
+                {c.sources.slice(0, 3).map((s) => (
+                  <li key={s.url}>
+                    <a
+                      href={s.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-ember flex items-center gap-1 truncate text-xs hover:underline"
+                    >
+                      <ExternalLink className="size-3 shrink-0" /> {s.title}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </article>
+        ))}
+      </div>
+      <p className="text-muted-foreground text-xs">
+        Coleta autorizada: Firecrawl em páginas públicas e, em produção, Google Places API (nota e volume) e Instagram Business Discovery.
+        Não raspamos plataformas que proíbem coleta.
+      </p>
+    </div>
+  );
+}

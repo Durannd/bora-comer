@@ -1,5 +1,5 @@
 // Personas dos agentes (herdadas do protótipo original do Bora Comer).
-export type AgentKey = "maya" | "theo" | "lia" | "davi" | "nina" | "radar";
+export type AgentKey = "maya" | "theo" | "lia" | "davi" | "nina" | "radar" | "vera";
 
 export const AGENTS: Record<AgentKey, { name: string; role: string; initials: string; color: string; description: string }> = {
   maya: {
@@ -30,6 +30,13 @@ export const AGENTS: Record<AgentKey, { name: string; role: string; initials: st
     initials: "RA",
     color: "#b7791f",
     description: "Varre buscas em alta, datas, clima e eventos.",
+  },
+  vera: {
+    name: "Vera",
+    role: "Visibilidade",
+    initials: "VE",
+    color: "#0f766e",
+    description: "Pergunta às IAs onde comer e mede se o negócio aparece.",
   },
   nina: { name: "Nina", role: "Estúdio", initials: "NI", color: "#9f1239", description: "Roteiriza e edita com a mídia real do negócio." },
 };

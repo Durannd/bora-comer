@@ -190,3 +190,77 @@ describe("fontes bloqueadas", () => {
     expect(isAllowedSource("https://blogcuritiba.com.br/melhores-burgers")).toBe(true);
   });
 });
+
+import { buildPrompts, domainKind, mentions, summarize, wilson } from "../convex/lib/visibility";
+
+describe("visibilidade em IA", () => {
+  const biz = {
+    name: "Bora Comer",
+    niche: "hamburgueria artesanal",
+    neighborhood: "Mercês",
+    city: "Curitiba, PR",
+    menuHighlights: ["Smash duplo", "Batata rústica"],
+  };
+  it("gera perguntas por intenção a partir do perfil", () => {
+    const p = buildPrompts(biz);
+    expect(p.map((x) => x.intent)).toEqual(["descoberta", "descoberta", "prato", "prato", "atributo", "marca"]);
+    expect(p[2].prompt).toContain("smash duplo");
+  });
+  it("detecta menção ignorando acento e caixa", () => {
+    expect(mentions("Recomendo o BORA COMER no Mercês", "Bora Comer")).toBe(true);
+    expect(mentions("Recomendo o Brasa Burger", "Bora Comer")).toBe(false);
+  });
+  it("intervalo de Wilson é largo com N pequeno", () => {
+    const w = wilson(1, 2);
+    expect(w.low).toBeLessThan(0.2);
+    expect(w.high).toBeGreaterThan(0.8);
+  });
+  it("calcula score, share of voice e domínios", () => {
+    const s = summarize(
+      [
+        {
+          prompt: "a",
+          intent: "descoberta",
+          samples: [
+            {
+              mentioned: false,
+              position: 0,
+              restaurants: [
+                { name: "Smash do Largo", reason: "" },
+                { name: "Brasa Burger Co.", reason: "" },
+              ],
+              domains: ["tripadvisor.com.br", "google.com"],
+            },
+            {
+              mentioned: true,
+              position: 2,
+              restaurants: [
+                { name: "Smash do Largo", reason: "" },
+                { name: "Bora Comer", reason: "" },
+              ],
+              domains: ["tripadvisor.com.br"],
+            },
+          ],
+        },
+        {
+          prompt: "b",
+          intent: "marca",
+          samples: [{ mentioned: true, position: 1, restaurants: [{ name: "Bora Comer", reason: "" }], domains: [] }],
+        },
+      ],
+      "Bora Comer",
+      ["Smash do Largo"],
+    );
+    expect(s.mentionRate).toBeCloseTo(2 / 3);
+    expect(s.shareOfVoice[0].name).toBe("Smash do Largo");
+    expect(s.shareOfVoice.find((x) => x.own)?.mentions).toBe(1);
+    expect(s.topDomains[0]).toEqual({ domain: "tripadvisor.com.br", count: 2 });
+    expect(s.absentPrompts).toEqual([]);
+    expect(s.score).toBeGreaterThan(0);
+  });
+  it("classifica fontes", () => {
+    expect(domainKind("pt.tripadvisor.com.br")).toBe("guia/avaliações");
+    expect(domainKind("gazetadopovo.com.br")).toBe("imprensa");
+    expect(domainKind("ifood.com.br")).toBe("delivery");
+  });
+});

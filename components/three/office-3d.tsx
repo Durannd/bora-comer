@@ -16,7 +16,7 @@ export type AgentState = {
   line?: string;
 };
 
-const ORDER: AgentKey[] = ["lia", "theo", "davi", "radar", "nina", "maya"];
+const ORDER: AgentKey[] = ["lia", "theo", "davi", "radar", "vera", "nina", "maya"];
 const RADIUS = 3.4;
 const SCREEN = { idle: "#4a3a2e", rodando: "#ffb84d", ok: "#5fd38d", erro: "#ff5a5f" } as const;
 

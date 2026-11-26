@@ -28,6 +28,7 @@ import type * as lib_sources from "../lib/sources.js";
 import type * as lib_stats from "../lib/stats.js";
 import type * as lib_text from "../lib/text.js";
 import type * as lib_trendScore from "../lib/trendScore.js";
+import type * as lib_visibility from "../lib/visibility.js";
 import type * as maya from "../maya.js";
 import type * as media from "../media.js";
 import type * as nina from "../nina.js";
@@ -40,6 +41,7 @@ import type * as seed from "../seed.js";
 import type * as signals from "../signals.js";
 import type * as theo from "../theo.js";
 import type * as trends from "../trends.js";
+import type * as vera from "../vera.js";
 
 import type {
   ApiFromModules,
@@ -68,6 +70,7 @@ declare const fullApi: ApiFromModules<{
   "lib/stats": typeof lib_stats;
   "lib/text": typeof lib_text;
   "lib/trendScore": typeof lib_trendScore;
+  "lib/visibility": typeof lib_visibility;
   maya: typeof maya;
   media: typeof media;
   nina: typeof nina;
@@ -80,6 +83,7 @@ declare const fullApi: ApiFromModules<{
   signals: typeof signals;
   theo: typeof theo;
   trends: typeof trends;
+  vera: typeof vera;
 }>;
 
 /**

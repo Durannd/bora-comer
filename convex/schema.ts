@@ -17,6 +17,7 @@ export const agentValidator = v.union(
   v.literal("davi"),
   v.literal("nina"),
   v.literal("radar"),
+  v.literal("vera"),
 );
 
 export const sentimentValidator = v.union(v.literal("positivo"), v.literal("neutro"), v.literal("negativo"));
@@ -197,6 +198,50 @@ export default defineSchema({
     startedAt: v.number(),
     finishedAt: v.optional(v.number()),
   }).index("by_business", ["businessId", "startedAt"]),
+
+  // Visibilidade em respostas de IA (GEO/AEO): uma medição por rodada da Vera.
+  visibilityRuns: defineTable({
+    businessId: v.id("businesses"),
+    engine: v.string(),
+    status: v.union(v.literal("rodando"), v.literal("pronto"), v.literal("erro")),
+    samplesPerPrompt: v.number(),
+    prompts: v.array(
+      v.object({
+        prompt: v.string(),
+        intent: v.union(v.literal("descoberta"), v.literal("prato"), v.literal("atributo"), v.literal("marca")),
+        samples: v.array(
+          v.object({
+            mentioned: v.boolean(),
+            position: v.number(),
+            restaurants: v.array(v.object({ name: v.string(), reason: v.string() })),
+            domains: v.array(v.string()),
+            excerpt: v.string(),
+          }),
+        ),
+      }),
+    ),
+    score: v.optional(v.number()),
+    mentionRate: v.optional(v.number()),
+    interval: v.optional(v.object({ low: v.number(), high: v.number() })),
+    byIntent: v.optional(v.array(v.object({ intent: v.string(), rate: v.number(), samples: v.number() }))),
+    shareOfVoice: v.optional(v.array(v.object({ name: v.string(), mentions: v.number(), share: v.number(), own: v.boolean() }))),
+    topDomains: v.optional(v.array(v.object({ domain: v.string(), count: v.number(), kind: v.string() }))),
+    recommendations: v.optional(
+      v.array(
+        v.object({
+          title: v.string(),
+          detail: v.string(),
+          owner: v.string(),
+          impact: v.number(),
+          effort: v.number(),
+          addedToPlan: v.optional(v.boolean()),
+        }),
+      ),
+    ),
+    searchEntryPoint: v.optional(v.string()),
+    error: v.optional(v.string()),
+    createdAt: v.number(),
+  }).index("by_business", ["businessId", "createdAt"]),
 
   // Orçamento diário de chamadas caras (LLM/Firecrawl) — protege a demo pública.
   usage: defineTable({

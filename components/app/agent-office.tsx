@@ -7,7 +7,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { AGENTS, relativeTime, type AgentKey } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 
-const ORDER: AgentKey[] = ["maya", "lia", "theo", "davi", "radar", "nina"];
+const ORDER: AgentKey[] = ["maya", "lia", "theo", "davi", "radar", "vera", "nina"];
 const RUNNABLE = new Set<AgentKey>(["lia", "theo", "davi", "radar", "maya"]);
 
 export function AgentAvatar({ agent, working, size = "md" }: { agent: AgentKey; working?: boolean; size?: "sm" | "md" }) {

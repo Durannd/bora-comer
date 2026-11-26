@@ -1,7 +1,19 @@
 "use client";
 
 import { useMutation } from "convex/react";
-import { CalendarCheck, Clapperboard, Ear, Flame, LayoutDashboard, Loader2, Play, Settings2, Store, Telescope } from "lucide-react";
+import {
+  Sparkles,
+  CalendarCheck,
+  Clapperboard,
+  Ear,
+  Flame,
+  LayoutDashboard,
+  Loader2,
+  Play,
+  Settings2,
+  Store,
+  Telescope,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -17,6 +29,7 @@ const NAV = [
   { href: "/escuta", label: "Escuta", icon: Ear },
   { href: "/mercado", label: "Mercado", icon: Telescope },
   { href: "/tendencias", label: "Tendências", icon: Flame },
+  { href: "/visibilidade", label: "Visibilidade em IA", icon: Sparkles },
   { href: "/plano", label: "Plano da semana", icon: CalendarCheck },
   { href: "/estudio", label: "Estúdio", icon: Clapperboard },
   { href: "/configuracoes", label: "Negócio", icon: Settings2 },

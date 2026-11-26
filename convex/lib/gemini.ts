@@ -119,3 +119,81 @@ async function geminiJsonOnce<T>(opts: {
     throw new GeminiError("O Gemini retornou JSON inválido.", true);
   }
 }
+
+export type GroundedAnswer = {
+  text: string;
+  sources: Array<{ title: string; uri: string }>;
+  queries: string[];
+  /** HTML das "Search Suggestions" — os termos do Google exigem exibi-lo junto da resposta. */
+  searchEntryPoint?: string;
+};
+
+type GroundedResponse = {
+  candidates?: Array<{
+    content?: { parts?: Array<{ text?: string }> };
+    groundingMetadata?: {
+      groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+      webSearchQueries?: string[];
+      searchEntryPoint?: { renderedContent?: string };
+    };
+  }>;
+};
+
+/** Pergunta ao Gemini com Google Search grounding — simula o que um consumidor veria ao perguntar à IA. */
+export async function geminiGrounded(prompt: string, timeoutMs = 60000): Promise<GroundedAnswer> {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new GeminiError("GEMINI_API_KEY não configurada no Convex.", false);
+  const model = process.env.GEMINI_SEARCH_MODEL || GEMINI_MODEL;
+  const run = async (): Promise<GroundedAnswer> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let response: Response;
+    try {
+      response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: "POST",
+        signal: controller.signal,
+        headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          tools: [{ google_search: {} }],
+          generationConfig: { temperature: 1 },
+        }),
+      });
+    } catch (error) {
+      if (controller.signal.aborted) throw new GeminiError("A busca demorou demais.", true);
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!response.ok) {
+      const body = await response.text().catch(() => "");
+      if (response.status === 429) throw new GeminiError("Cota do Gemini atingida (HTTP 429).", true);
+      throw new GeminiError(`Gemini HTTP ${response.status}: ${body.replace(/\s+/g, " ").slice(0, 200)}`, response.status >= 500);
+    }
+    const data = (await response.json()) as GroundedResponse;
+    const c = data.candidates?.[0];
+    const gm = c?.groundingMetadata;
+    return {
+      text: (c?.content?.parts ?? [])
+        .map((p) => p.text ?? "")
+        .join("")
+        .trim(),
+      sources: (gm?.groundingChunks ?? [])
+        .map((ch) => ({ title: ch.web?.title ?? "", uri: ch.web?.uri ?? "" }))
+        .filter((s) => s.title || s.uri),
+      queries: gm?.webSearchQueries ?? [],
+      searchEntryPoint: gm?.searchEntryPoint?.renderedContent,
+    };
+  };
+  let last: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await run();
+    } catch (error) {
+      last = error;
+      if (!isRetryable(error) || attempt === 2) break;
+      await sleep(2000 * 2 ** attempt);
+    }
+  }
+  throw last instanceof Error ? last : new GeminiError("Falha na busca.", false);
+}

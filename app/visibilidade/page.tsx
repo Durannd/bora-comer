@@ -1,0 +1,349 @@
+"use client";
+
+import { useMutation, useQuery } from "convex/react";
+import { Check, ChevronDown, CircleAlert, ExternalLink, Loader2, Plus, Radar, X } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { AgentAvatar } from "@/components/app/agent-office";
+import { AppShell } from "@/components/app/app-shell";
+import { Section } from "@/components/app/ui-bits";
+import { Button } from "@/components/ui/button";
+import { api } from "@/convex/_generated/api";
+import type { Doc } from "@/convex/_generated/dataModel";
+import { formatDateTime, type AgentKey } from "@/lib/agents";
+import { cn } from "@/lib/utils";
+
+const INTENT_LABEL: Record<string, string> = {
+  descoberta: "“Onde comer… no bairro?”",
+  prato: "“Onde comer o melhor [prato]?”",
+  atributo: "“Com delivery bom…”",
+  marca: "“O [seu negócio] é bom?”",
+};
+const OWNER: Record<string, { label: string; agent?: AgentKey }> = {
+  dono: { label: "Você" },
+  lia: { label: "Lia", agent: "lia" },
+  theo: { label: "Theo", agent: "theo" },
+  nina: { label: "Nina", agent: "nina" },
+  maya: { label: "Maya", agent: "maya" },
+};
+const pct = (n: number) => `${Math.round(n * 100)}%`;
+
+export default function VisibilidadePage() {
+  return (
+    <AppShell
+      title="Visibilidade em IA"
+      subtitle="Quando alguém pergunta ao Gemini “onde comer no bairro”, o seu negócio aparece? A Vera pergunta como um cliente faria, várias vezes, e mostra quem a IA recomenda no seu lugar e por quê — sem precisar mexer no seu site."
+      actions={<MeasureButton />}
+    >
+      {(business) => <Visibility business={business} />}
+    </AppShell>
+  );
+}
+
+function MeasureButton() {
+  const business = useQuery(api.businesses.bySlug, {});
+  const start = useMutation(api.vera.start);
+  const [busy, setBusy] = useState(false);
+  if (!business) return null;
+  return (
+    <Button
+      variant="outline"
+      disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          await start({ businessId: business._id });
+          toast.success("A Vera começou a perguntar às IAs");
+        } catch (error) {
+          toast.error((error as { data?: string }).data ?? (error as Error).message);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {busy ? <Loader2 className="animate-spin" /> : <Radar />} Medir agora
+    </Button>
+  );
+}
+
+function Visibility({ business }: { business: Doc<"businesses"> }) {
+  const runs = useQuery(api.vera.latest, { businessId: business._id });
+  if (runs === undefined) return <div className="bg-muted h-64 animate-pulse rounded-2xl" />;
+  const current = runs[0];
+  const lastDone = runs.find((r) => r.status === "pronto");
+  if (!current)
+    return (
+      <Section title="Ainda não medimos" hint="Leva ~1–2 minutos e usa a busca do Google via Gemini.">
+        <Method />
+      </Section>
+    );
+
+  return (
+    <div className="space-y-6">
+      {current.status === "rodando" && (
+        <div className="bg-card flex items-center gap-3 rounded-2xl border p-4 text-sm" aria-live="polite">
+          <AgentAvatar agent="vera" working />
+          <div>
+            <p className="font-medium">A Vera está perguntando às IAs…</p>
+            <p className="text-muted-foreground text-xs">
+              {current.prompts.length} de ~6 perguntas feitas · {current.samplesPerPrompt} respostas por pergunta
+            </p>
+          </div>
+        </div>
+      )}
+      {current.status === "erro" && (
+        <div className="flex gap-2 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+          <CircleAlert className="mt-0.5 size-4 shrink-0" />
+          <div>
+            <p className="font-medium">A última medição não terminou</p>
+            <p className="text-xs">
+              {/429|cota/i.test(current.error ?? "")
+                ? "A cota gratuita do Gemini acabou por hoje. Tente amanhã ou use uma chave com cota."
+                : current.error}
+            </p>
+          </div>
+        </div>
+      )}
+      {lastDone ? <Results run={lastDone} business={business} /> : current.status !== "rodando" && <Method />}
+    </div>
+  );
+}
+
+function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<"businesses"> }) {
+  const addToPlan = useMutation(api.vera.addToPlan);
+  const score = run.score ?? 0;
+  const tone = score >= 60 ? "text-basil" : score >= 25 ? "text-amber-600" : "text-destructive";
+  const sov = run.shareOfVoice ?? [];
+  const maxMentions = Math.max(1, ...sov.map((s) => s.mentions));
+
+  return (
+    <>
+      <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
+        <section className="bg-card flex flex-col items-center justify-center rounded-2xl border p-6 text-center">
+          <Gauge value={score} />
+          <p className={cn("font-display mt-2 text-xl", tone)}>
+            {score >= 60 ? "A IA conhece você" : score >= 25 ? "Aparece às vezes" : "Invisível para a IA"}
+          </p>
+          <p className="text-muted-foreground mt-1 text-sm">
+            Citado em <b className="text-foreground">{pct(run.mentionRate ?? 0)}</b> das respostas
+            {run.interval && (
+              <span className="block text-xs">
+                faixa provável {pct(run.interval.low)}–{pct(run.interval.high)} ({run.prompts.length * run.samplesPerPrompt} respostas)
+              </span>
+            )}
+          </p>
+          <p className="text-muted-foreground mt-3 text-[11px]">
+            {run.engine} · {formatDateTime(run.createdAt)}
+            <br />
+            Estimativa por API — o app do consumidor pode variar.
+          </p>
+        </section>
+
+        <Section
+          title="Quem a IA recomenda no seu lugar"
+          hint="Participação nas respostas de descoberta, prato e atributo (share of voice)"
+        >
+          {sov.length === 0 ? (
+            <p className="text-muted-foreground text-sm">Nenhum estabelecimento identificado nas respostas.</p>
+          ) : (
+            <ul className="space-y-2">
+              {sov.map((s) => (
+                <li key={s.name} className="flex items-center gap-3 text-sm">
+                  <span className={cn("w-48 shrink-0 truncate", s.own && "text-ember font-semibold")}>{s.name}</span>
+                  <span className="bg-muted h-2.5 flex-1 overflow-hidden rounded-full">
+                    <span
+                      className={cn("block h-full rounded-full transition-[width] duration-700", s.own ? "bg-ember" : "bg-stone-400")}
+                      style={{ width: `${(s.mentions / maxMentions) * 100}%` }}
+                    />
+                  </span>
+                  <span className="text-muted-foreground w-24 text-right text-xs tabular-nums">
+                    {s.mentions} {s.mentions === 1 ? "citação" : "citações"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Section title="Por tipo de pergunta" hint="Em quantas respostas você aparece">
+          <ul className="space-y-3">
+            {(run.byIntent ?? []).map((i) => (
+              <li key={i.intent}>
+                <div className="mb-1 flex justify-between text-sm">
+                  <span>{INTENT_LABEL[i.intent] ?? i.intent}</span>
+                  <span className="tabular-nums">{pct(i.rate)}</span>
+                </div>
+                <span className="bg-muted block h-2 overflow-hidden rounded-full">
+                  <span className="bg-ember block h-full rounded-full" style={{ width: `${Math.max(2, i.rate * 100)}%` }} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+        <Section title="De onde a IA tira as respostas" hint="Fontes citadas pelo Google Search no grounding — é aqui que dá para agir">
+          <ul className="divide-y text-sm">
+            {(run.topDomains ?? []).map((d) => (
+              <li key={d.domain} className="flex items-center gap-3 py-2">
+                <span className="flex-1 truncate font-medium">{d.domain}</span>
+                <span className="text-muted-foreground rounded-full border px-2 py-0.5 text-[11px]">{d.kind}</span>
+                <span className="text-muted-foreground w-10 text-right text-xs tabular-nums">{d.count}×</span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      </div>
+
+      <Section
+        title="O que fazer para aparecer"
+        hint="Tudo fora do site: perfil no Google, avaliações, listas locais e conteúdo. Cada ação já tem dono."
+      >
+        <div className="grid gap-3 md:grid-cols-2">
+          {(run.recommendations ?? []).map((r, i) => {
+            const owner = OWNER[r.owner] ?? OWNER.dono;
+            return (
+              <article key={i} className="rise-in flex gap-3 rounded-xl border p-4">
+                {owner.agent ? (
+                  <AgentAvatar agent={owner.agent} size="sm" />
+                ) : (
+                  <span className="bg-foreground text-background grid size-7 shrink-0 place-items-center rounded-full text-[10px] font-semibold">
+                    VC
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-medium">{r.title}</h3>
+                  <p className="text-muted-foreground mt-0.5 text-sm">{r.detail}</p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-800">impacto {"▲".repeat(r.impact)}</span>
+                    <span className="rounded-full bg-stone-100 px-2 py-0.5">esforço {"●".repeat(r.effort)}</span>
+                    <span className="text-muted-foreground">responsável: {owner.label}</span>
+                    <span className="flex-1" />
+                    {r.addedToPlan ? (
+                      <span className="text-basil flex items-center gap-1 font-medium">
+                        <Check className="size-3" /> no plano
+                      </span>
+                    ) : (
+                      <Button size="xs" variant="outline" onClick={() => addToPlan({ visibilityRunId: run._id, index: i })}>
+                        <Plus /> Adicionar ao plano
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </Section>
+
+      <Section
+        title="As perguntas e o que a IA respondeu"
+        hint={`${run.samplesPerPrompt} respostas por pergunta — respostas de IA variam a cada vez, por isso repetimos`}
+      >
+        <ul className="divide-y">
+          {run.prompts.map((p) => (
+            <PromptRow key={p.prompt} prompt={p} businessName={business.name} />
+          ))}
+        </ul>
+        {run.searchEntryPoint && (
+          <div className="mt-4">
+            <p className="text-muted-foreground mb-1 text-[11px]">
+              Sugestões de pesquisa do Google (exibidas conforme os termos do grounding):
+            </p>
+            <iframe
+              title="Sugestões de pesquisa do Google"
+              srcDoc={run.searchEntryPoint}
+              sandbox="allow-popups allow-popups-to-escape-sandbox"
+              className="h-16 w-full rounded-lg border"
+            />
+          </div>
+        )}
+      </Section>
+      <Method />
+    </>
+  );
+}
+
+function PromptRow({ prompt, businessName }: { prompt: Doc<"visibilityRuns">["prompts"][number]; businessName: string }) {
+  const [open, setOpen] = useState(false);
+  const hits = prompt.samples.filter((s) => s.mentioned).length;
+  return (
+    <li className="py-2">
+      <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-3 text-left text-sm" aria-expanded={open}>
+        <span
+          className={cn(
+            "grid size-6 shrink-0 place-items-center rounded-full text-white",
+            hits === prompt.samples.length ? "bg-basil" : hits > 0 ? "bg-amber-500" : "bg-destructive/80",
+          )}
+        >
+          {hits > 0 ? <Check className="size-3.5" /> : <X className="size-3.5" />}
+        </span>
+        <span className="flex-1">{prompt.prompt}</span>
+        <span className="text-muted-foreground text-xs tabular-nums">
+          {hits}/{prompt.samples.length}
+        </span>
+        <ChevronDown className={cn("text-muted-foreground size-4 transition-transform", open && "rotate-180")} />
+      </button>
+      {open && (
+        <div className="mt-2 space-y-2 pl-9">
+          {prompt.samples.map((s, i) => (
+            <div key={i} className="bg-muted/50 rounded-lg p-3 text-xs">
+              <p className="mb-1 font-medium">
+                Resposta {i + 1}: {s.mentioned ? `cita ${businessName} (posição ${s.position})` : `não cita ${businessName}`}
+              </p>
+              {s.restaurants.length > 0 && (
+                <p className="mb-1">
+                  <b>Recomendados:</b> {s.restaurants.map((r) => `${r.name}${r.reason ? ` (${r.reason})` : ""}`).join(" · ")}
+                </p>
+              )}
+              <p className="text-muted-foreground whitespace-pre-line">{s.excerpt}</p>
+              {s.domains.length > 0 && (
+                <p className="text-muted-foreground mt-1 flex items-center gap-1">
+                  <ExternalLink className="size-3" /> {s.domains.join(", ")}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </li>
+  );
+}
+
+function Gauge({ value }: { value: number }) {
+  const r = 70;
+  const c = Math.PI * r;
+  const v = Math.max(0, Math.min(100, value));
+  return (
+    <svg viewBox="0 0 180 105" className="w-56" role="img" aria-label={`Visibilidade ${v} de 100`}>
+      <path d="M20 95 A70 70 0 0 1 160 95" fill="none" stroke="var(--muted)" strokeWidth="14" strokeLinecap="round" />
+      <path
+        d="M20 95 A70 70 0 0 1 160 95"
+        fill="none"
+        stroke="var(--ember)"
+        strokeWidth="14"
+        strokeLinecap="round"
+        strokeDasharray={`${(v / 100) * c} ${c}`}
+        className="transition-[stroke-dasharray] duration-1000"
+      />
+      <text x="90" y="88" textAnchor="middle" className="fill-foreground font-display" fontSize="38">
+        {v}
+      </text>
+    </svg>
+  );
+}
+
+function Method() {
+  return (
+    <details className="bg-card text-muted-foreground rounded-2xl border p-4 text-xs">
+      <summary className="text-foreground cursor-pointer text-sm font-medium">Como a Vera mede</summary>
+      <ul className="mt-2 list-disc space-y-1 pl-4">
+        <li>Monta perguntas como um cliente faria: descoberta no bairro, prato, atributo (delivery) e a própria marca.</li>
+        <li>Pergunta ao Gemini com busca do Google ativada, várias vezes por pergunta — respostas de IA mudam a cada rodada.</li>
+        <li>Métrica principal: em quantas respostas você é citado (com faixa de confiança). Posição é secundária.</li>
+        <li>Lê as fontes que a IA usou (Google, listas, imprensa, iFood…) para dizer onde agir.</li>
+        <li>Sem acesso ao seu site: as ações são no Perfil da Empresa no Google, avaliações, listas locais e conteúdo.</li>
+      </ul>
+    </details>
+  );
+}

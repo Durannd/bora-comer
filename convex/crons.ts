@@ -7,4 +7,6 @@ const crons = cronJobs();
 crons.interval("radar-tendencias", { hours: 6 }, internal.scheduled.radarAll, {});
 crons.weekly("ciclo-semanal-relatorio", { dayOfWeek: "monday", hourUTC: 11, minuteUTC: 0 }, internal.scheduled.weeklyAll, {});
 
+crons.interval("vigia-execucoes", { minutes: 10 }, internal.scheduled.watchdog, {});
+
 export default crons;

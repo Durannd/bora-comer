@@ -153,3 +153,40 @@ describe("base64", () => {
     }
   });
 });
+
+import { inventedPromises, slangCount } from "../convex/lib/guards";
+
+describe("trava anti-promessa", () => {
+  it("pega ofertas que escapavam da versão antiga", () => {
+    expect(inventedPromises("Peça pelo WhatsApp e ganhe a batata 😉", "Aumentar pedidos diretos")).toContain("ganhe");
+    expect(inventedPromises("smash duplo com preço de amigo", "")).toContain("preço especial");
+    expect(inventedPromises("sem taxa extra de aplicativo", "")).toContain("sem taxa");
+    expect(inventedPromises("chega rapidinho na sua casa", "")).toContain("prazo de entrega");
+  });
+  it("aceita oferta que o dono definiu no perfil", () => {
+    expect(inventedPromises("10% de desconto no WhatsApp", "cupom de 10% de desconto no WhatsApp")).toEqual([]);
+  });
+  it("texto neutro passa", () => {
+    expect(inventedPromises("Feito na hora aqui no Mercês. Peça pelo WhatsApp", "")).toEqual([]);
+  });
+  it("conta regionalismos", () => {
+    expect(slangCount("Valeu, piá! Bah, que legal, piá")).toBe(3);
+  });
+});
+
+describe("agenda sem empilhar posts", () => {
+  it("não coloca dois posts no mesmo dia", () => {
+    const first = bestSlot(NOW);
+    const second = bestSlot(NOW, undefined, [first]);
+    expect(Math.abs(second - first)).toBeGreaterThanOrEqual(20 * HOUR);
+  });
+});
+
+describe("fontes bloqueadas", () => {
+  it("bloqueia plataformas cujos termos proíbem coleta", () => {
+    expect(isAllowedSource("https://www.ifood.com.br/delivery/x")).toBe(false);
+    expect(isAllowedSource("https://www.instagram.com/x")).toBe(false);
+    expect(isAllowedSource("https://pt.tripadvisor.com.br/x")).toBe(false);
+    expect(isAllowedSource("https://blogcuritiba.com.br/melhores-burgers")).toBe(true);
+  });
+});

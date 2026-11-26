@@ -17,3 +17,28 @@ export const weeklyAll = internalMutation({
     }
   },
 });
+
+/** Vigia: execuções presas (action morta por timeout/memória) viram erro para o escritório não girar para sempre. */
+export const watchdog = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const cutoff = Date.now() - 12 * 60 * 1000;
+    for (const b of await ctx.db.query("businesses").collect()) {
+      const runs = await ctx.db
+        .query("agentRuns")
+        .withIndex("by_business", (q) => q.eq("businessId", b._id))
+        .order("desc")
+        .take(100);
+      for (const r of runs)
+        if (r.status === "rodando" && r.startedAt < cutoff)
+          await ctx.db.patch(r._id, { status: "erro", detail: "Tempo esgotado — tente de novo", finishedAt: Date.now() });
+      const media = await ctx.db
+        .query("media")
+        .withIndex("by_business", (q) => q.eq("businessId", b._id))
+        .collect();
+      for (const m of media)
+        if ((m.status === "analisando" || m.status === "pendente") && m.createdAt < cutoff)
+          await ctx.db.patch(m._id, { status: "erro", error: "A análise não terminou — clique em reanalisar" });
+    }
+  },
+});

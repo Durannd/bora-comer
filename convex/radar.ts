@@ -241,6 +241,7 @@ export const run = internalAction({
         const score = trendScore(scores);
         return [
           {
+            key: c.key.slice(0, 200),
             label: cut(c.label, 120),
             kind: c.kind,
             evidence: c.evidence,

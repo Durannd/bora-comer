@@ -38,14 +38,29 @@ export function scrubPersonalData(text: string): string {
     .replace(/(^|\s)@[\w.]{2,30}/g, "$1@[perfil]");
 }
 
-const BLOCKED_HOSTS = ["google.com", "www.google.com", "google.com.br", "www.google.com.br", "maps.google.com"];
+// Google (não reproduzimos avaliações do Maps) e plataformas cujos termos proíbem coleta automatizada.
+const BLOCKED_HOSTS = [
+  "google.com",
+  "google.com.br",
+  "maps.google.com",
+  "instagram.com",
+  "facebook.com",
+  "ifood.com.br",
+  "reclameaqui.com.br",
+  "tripadvisor.com",
+  "tripadvisor.com.br",
+  "tiktok.com",
+  "x.com",
+  "twitter.com",
+];
 
 /** Só aceitamos fontes https e fora do Google (não reproduzimos avaliações do Maps). */
 export function isAllowedSource(address: unknown): address is string {
   if (typeof address !== "string") return false;
   try {
     const url = new URL(address);
-    return url.protocol === "https:" && !BLOCKED_HOSTS.includes(url.hostname);
+    const host = url.hostname.replace(/^www\./, "");
+    return url.protocol === "https:" && !BLOCKED_HOSTS.some((b) => host === b || host.endsWith(`.${b}`));
   } catch {
     return false;
   }

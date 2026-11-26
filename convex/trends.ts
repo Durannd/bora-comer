@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 
 const trendInput = v.object({
+  key: v.string(),
   label: v.string(),
   kind: v.union(v.literal("busca"), v.literal("data"), v.literal("clima"), v.literal("evento"), v.literal("nicho"), v.literal("social")),
   evidence: v.array(v.object({ source: v.string(), term: v.string(), detail: v.string(), url: v.optional(v.string()) })),
@@ -25,6 +26,7 @@ export const list = query({
   },
 });
 
+/** Upsert por chave do sinal: o _id da tendência fica estável entre rodadas do Radar. */
 export const replace = internalMutation({
   args: { businessId: v.id("businesses"), items: v.array(trendInput) },
   handler: async (ctx, { businessId, items }) => {
@@ -32,14 +34,26 @@ export const replace = internalMutation({
       .query("trends")
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
       .collect();
-    // Tendências já transformadas em post ficam no histórico.
-    for (const row of old) if (row.status !== "usada") await ctx.db.delete(row._id);
+    const byKey = new Map(old.filter((t) => t.key).map((t) => [t.key!, t]));
+    const keep = new Set<string>();
     const now = Date.now();
-    for (const item of items) await ctx.db.insert("trends", { businessId, ...item, createdAt: now });
+    for (const item of items) {
+      const existing = byKey.get(item.key);
+      if (existing) {
+        keep.add(existing._id);
+        // Preserva decisões: post já criado ("usada") e descarte manual do dono.
+        const status = existing.status === "usada" ? "usada" : existing.dismissedByUser ? "descartada" : item.status;
+        await ctx.db.patch(existing._id, { ...item, status });
+      } else {
+        keep.add(await ctx.db.insert("trends", { businessId, ...item, createdAt: now }));
+      }
+    }
+    // Remove o que saiu do radar, mantendo o histórico do que virou post.
+    for (const row of old) if (!keep.has(row._id) && row.status !== "usada") await ctx.db.delete(row._id);
   },
 });
 
 export const dismiss = mutation({
   args: { trendId: v.id("trends") },
-  handler: async (ctx, { trendId }) => ctx.db.patch(trendId, { status: "descartada" }),
+  handler: async (ctx, { trendId }) => ctx.db.patch(trendId, { status: "descartada", dismissedByUser: true }),
 });

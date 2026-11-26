@@ -2,10 +2,12 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { BusinessContext } from "./businesses";
-import { action, internalAction } from "./_generated/server";
+import { action, internalAction, internalMutation } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { geminiJson, hasGemini } from "./lib/gemini";
-import { bestSlot } from "./lib/schedule";
+import { inventedPromises } from "./lib/guards";
+import { consumeBudget } from "./lib/protect";
+import { bestSlot, weekdayLabel } from "./lib/schedule";
 import { cut, stringList } from "./lib/text";
 
 type Script = {
@@ -47,25 +49,28 @@ const schema = {
   },
 };
 
-function fallbackScript(brief: string, media: Doc<"media">[]): Script {
+/** Roteiro base quando a IA está indisponível: neutro, sem nenhuma promessa comercial. */
+function fallbackScript(brief: string, media: Doc<"media">[], business: Doc<"businesses">): Script {
   const picks = media.slice(0, 4);
+  const city = business.city.split(",")[0].toLowerCase().replace(/\s+/g, "");
+  const niche = business.niche.split(" ")[0].toLowerCase();
   return {
-    title: cut(brief, 70),
+    title: cut(brief.split("—")[0].trim(), 70),
     format: picks.some((m) => m.kind === "video") ? "reel" : picks.length > 1 ? "carrossel" : "foto",
-    hook: "Olha o que sai da nossa chapa 👀",
+    hook: "Feito aqui, agora 👀",
     takes: picks.map((m, i) => ({
       media: i,
       start: m.scenes?.[0]?.start ?? 0,
       end: m.kind === "video" ? (m.scenes?.[0]?.end ?? 3) : 2.5,
-      overlay: i === 0 ? "Olha isso" : i === picks.length - 1 ? "Peça pelo WhatsApp" : "",
+      overlay: i === 0 ? "Feito na hora" : "",
     })),
-    caption: `${brief}. Feito aqui, do jeito de sempre. Peça direto pelo WhatsApp e ganhe a batata 😉`,
-    hashtags: ["#curitiba", "#hamburgueria", "#smashburger"],
-    ctaChannel: "whatsapp",
-    ctaText: "Peça pelo WhatsApp",
+    caption: `Do jeito de sempre, feito na hora aqui no ${business.neighborhood}.\n\nPeça pelo WhatsApp${business.ctas.whatsapp ? `: ${business.ctas.whatsapp}` : ""}`,
+    hashtags: [`#${city}`, `#${niche}`, `#${business.neighborhood.toLowerCase().replace(/\s+/g, "")}`],
+    ctaChannel: business.ctas.whatsapp ? "whatsapp" : business.ctas.ifood ? "ifood" : "visita",
+    ctaText: business.ctas.whatsapp ? "Peça pelo WhatsApp" : "Vem pra cá",
     audioKind: "original",
-    audioName: "Som original da chapa",
-    rationale: "Roteiro padrão (sem LLM).",
+    audioName: "Som original do ambiente",
+    rationale: "⚠️ Roteiro base: a IA estava indisponível, revise o texto antes de aprovar.",
   };
 }
 
@@ -81,6 +86,8 @@ export const generate = internalAction({
       const { business, trends, insights, media, competitors }: BusinessContext = await ctx.runQuery(internal.businesses.context, {
         businessId,
       });
+      const recent: Doc<"posts">[] = await ctx.runQuery(internal.reports.recentPosts, { businessId });
+      const occupied = recent.filter((p) => p.status === "aprovacao" || p.status === "agendado").map((p) => p.scheduledFor);
       const trend = trendId ? trends.find((t) => t._id === trendId) : undefined;
       const insight = insightId ? insights.find((i) => i._id === insightId) : undefined;
       const library = media
@@ -96,6 +103,8 @@ export const generate = internalAction({
       await ctx.runMutation(internal.runs.log, { runId, line: `Brief: ${cut(brief, 140)}` });
       await ctx.runMutation(internal.runs.log, { runId, line: `${library.length} mídias disponíveis` });
 
+      const slot = bestSlot(Date.now(), trend?.deadline, occupied);
+      const gaps = insights.filter((i) => i.kind === "gap" || i.kind === "ameaca").map((i) => i.title);
       let script: Script | undefined;
       if (hasGemini()) {
         try {
@@ -103,6 +112,7 @@ export const generate = internalAction({
             system: `Você é Nina, social media sênior do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). Público: ${business.audience}. Tom: ${business.tone}. Objetivo: ${business.goal}. CTAs disponíveis: ${JSON.stringify(business.ctas)}.
 REGRAS ANTI-SLOP: monte o conteúdo SOMENTE com as mídias da biblioteca (referencie pelo índice "media"); nunca proponha imagem ou vídeo gerado por IA; NUNCA prometa desconto, cupom, brinde, frete grátis ou prazo que não esteja no objetivo/CTAs do negócio; nada de "link na bio" se o CTA for WhatsApp (use o número); nada de clichês ("venha conferir", "não perca"). O gancho precisa funcionar nos 3 primeiros segundos e conversar com o público local.
 Reel: 3 a 6 takes usando pelo menos 3 mídias DIFERENTES quando a biblioteca tiver, total entre 7 e 20 segundos; o primeiro take é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 1.5 e 3. overlay: texto curto na tela (até 6 palavras, pode ser vazio). Carrossel: 3 a 6 fotos. caption: até 400 caracteres, com quebra de linha, termina com o CTA. hashtags: 3 a 6, locais e de nicho. CTA: priorize WhatsApp quando o objetivo for pedido direto; iFood se for conveniência; reserva/visita para salão. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (som da chapa/salão) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight e aos dados.
+O post vai ao ar numa ${weekdayLabel(slot)} — não use "sextou"/"fim de semana" se não for o dia certo. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/pratos; não chame churrasqueira de chapa nem costela de smash). Regionalismo no máximo uma vez por legenda.
 Referência de concorrentes (para se diferenciar, não copiar): ${competitors.map((c) => `${c.name}: ${c.topFormats.join(", ")}`).join(" | ")}.`,
             parts: [
               {
@@ -139,7 +149,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
           });
         }
       }
-      if (!script) script = fallbackScript(brief, library);
+      if (!script) script = fallbackScript(brief, library, business);
 
       // Validação: só mídias reais da biblioteca, cortes dentro da duração.
       const takes = script.takes
@@ -150,27 +160,25 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
           const start = m.kind === "video" ? Math.max(0, t.start) : 0;
           let end = m.kind === "video" ? Math.max(start + 0.8, t.end) : Math.min(4, Math.max(1.2, t.end - t.start || 2.5));
           if (m.kind === "video" && m.durationSec) end = Math.min(end, m.durationSec);
-          return { mediaId: m._id, start, end, overlay: cut(t.overlay, 60) };
+          const safeStart = Math.min(start, Math.max(0, end - 0.8));
+          return { mediaId: m._id, start: safeStart, end, overlay: cut(t.overlay, 60) };
         });
       if (!takes.length) throw new Error("O roteiro não usou nenhuma mídia válida da biblioteca.");
 
-      // Trava anti-promessa: oferta citada na legenda precisa existir no perfil do negócio.
-      const offerWords = /(desconto|cupom|brinde|gr[aá]tis|frete gr|\d+\s?% ?off|promo[cç][aã]o)/i;
+      // Trava anti-promessa: oferta/prazo citado na legenda precisa existir no perfil do negócio.
       const profileText = `${business.goal} ${JSON.stringify(business.ctas)}`;
-      const offerMatch = script.caption.match(offerWords);
-      const rationale =
-        offerMatch && !offerWords.test(profileText)
-          ? `⚠️ Revise: a legenda cita "${offerMatch[0]}", que não está no perfil do negócio. ${script.rationale}`
-          : script.rationale;
-      if (rationale !== script.rationale)
-        await ctx.runMutation(internal.runs.log, { runId, line: `Trava: oferta "${offerMatch![0]}" sinalizada para revisão` });
+      const promises = inventedPromises(`${script.caption} ${script.hook} ${script.takes.map((t) => t.overlay).join(" ")}`, profileText);
+      const rationale = promises.length
+        ? `⚠️ Revise: o texto cita ${promises.map((p) => `"${p}"`).join(", ")}, que não está nas ofertas do negócio. ${script.rationale}`
+        : script.rationale;
+      if (promises.length)
+        await ctx.runMutation(internal.runs.log, { runId, line: `Trava: ${promises.join(", ")} sinalizado para revisão` });
 
-      const now = Date.now();
       const postId = await ctx.runMutation(internal.posts.insert, {
         businessId,
         origin: trend ? "tendencia" : insight ? "insight" : "manual",
-        trendId,
-        insightId,
+        trendId: trend?._id,
+        insightId: insight?._id,
         title: cut(script.title, 90),
         format: script.format,
         hook: cut(script.hook, 140),
@@ -179,7 +187,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         hashtags: stringList(script.hashtags, 6, 40).map((h) => (h.startsWith("#") ? h : `#${h}`)),
         cta: { channel: script.ctaChannel, text: cut(script.ctaText, 80) },
         audio: { kind: script.audioKind, name: cut(script.audioName, 100) },
-        scheduledFor: bestSlot(now, trend?.deadline),
+        scheduledFor: slot,
         deadline: trend?.deadline,
         rationale: cut(rationale, 400),
       });
@@ -199,5 +207,13 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
 /** Botão "Criar post" na UI. */
 export const createPost = action({
   args: { businessId: v.id("businesses"), trendId: v.optional(v.id("trends")), insightId: v.optional(v.id("insights")) },
-  handler: async (ctx, args): Promise<Id<"posts">> => ctx.runAction(internal.nina.generate, args),
+  handler: async (ctx, args): Promise<Id<"posts">> => {
+    await ctx.runMutation(internal.nina.chargeBudget, {});
+    return ctx.runAction(internal.nina.generate, args);
+  },
+});
+
+export const chargeBudget = internalMutation({
+  args: {},
+  handler: async (ctx) => consumeBudget(ctx, 2),
 });

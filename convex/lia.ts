@@ -66,7 +66,9 @@ export const run = internalAction({
               ...c,
               replyDraft:
                 ownReview && c.sentiment !== "positivo"
-                  ? `Oi! Obrigado por contar como foi — ${c.themes[0] === "geral" ? "isso" : c.themes[0].replace("_", " ")} não é o padrão que queremos. Já passamos para a equipe e vamos ajustar. Volta pra gente dar uma nova chance? 🍔`
+                  ? s.source === "reclameaqui" || c.themes.includes("cobranca")
+                    ? `Sentimos muito pelo transtorno. Por favor, nos chame no WhatsApp ${business.ctas.whatsapp ?? ""} com o número do pedido para resolvermos isso hoje.`
+                    : `Obrigado por contar como foi — ${c.themes[0] === "geral" ? "isso" : c.themes[0].replace("_", " ")} não é o padrão que queremos. Já passamos para a equipe e vamos ajustar.`
                   : undefined,
             };
           });
@@ -75,7 +77,15 @@ export const run = internalAction({
             const out = await geminiJson<{
               items: Array<{ index: number; sentiment: "positivo" | "neutro" | "negativo"; themes: string[]; replyDraft?: string }>;
             }>({
-              system: `Você é Lia, analista de escuta do restaurante ${business.name} (${business.niche}, ${business.city}). Classifique cada sinal por sentimento e temas. Para avaliações NEGATIVAS ou NEUTRAS do próprio restaurante (sem "concorrente": true), escreva replyDraft: uma resposta pública curta (máx. 3 frases), no tom "${business.tone}", que agradece, reconhece o problema específico sem desculpas genéricas, diz o que será feito e convida a voltar. Nunca prometa reembolso ou brinde. NUNCA afirme fatos sobre cardápio, horário, preço ou políticas que não estejam aqui — cardápio conhecido: ${business.menuHighlights.join(", ")}; se perguntarem algo fora disso, diga que vai confirmar e responder no direct. Para elogios, replyDraft curto e caloroso. Para concorrentes, sem replyDraft.`,
+              system: `Você é Lia, analista de escuta do restaurante ${business.name} (${business.niche}, ${business.city}). Classifique cada sinal por sentimento e temas. Para avaliações e comentários do PRÓPRIO restaurante (sem "concorrente": true) escreva replyDraft — resposta pública curta (máx. 3 frases) no tom "${business.tone}", com estas regras:
+- Responda só ao que a pessoa escreveu; NUNCA acrescente fatos (dia da semana, motivo, número) que não estejam no texto. NUNCA afirme nada sobre cardápio, horário, preço ou políticas além do cardápio conhecido: ${business.menuHighlights.join(", ")}.
+- Regionalismo no máximo em 1 de cada 4 respostas; nunca "bah"/"tchê". Nada de "piá" em reclamação.
+- Reclamação de cobrança, pedido errado ou Reclame Aqui: peça desculpas sem rodeio, peça o número do pedido e um contato (ex.: "nos chama no WhatsApp ${business.ctas.whatsapp ?? ""} com o número do pedido") e diga que vai resolver. NÃO convide a voltar.
+- Atraso/comida fria: reconheça o problema concreto e diga o que muda, sem prometer prazo.
+- Fonte Google ou iFood não tem "direct": não mande ninguém para o direct; use WhatsApp. Instagram pode usar direct.
+- Nunca prometa reembolso, brinde ou desconto.
+- Elogio: agradecimento curto e caloroso, citando o prato mencionado.
+Para concorrentes, sem replyDraft.`,
               parts: [
                 {
                   text: JSON.stringify(

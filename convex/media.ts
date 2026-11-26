@@ -4,9 +4,11 @@ import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { arrayBufferToBase64 } from "./lib/base64";
 import { geminiJson, hasGemini } from "./lib/gemini";
+import { consumeBudget, requireAdmin } from "./lib/protect";
 import { cut, normalizeTag, stringList } from "./lib/text";
 
-const MAX_INLINE_BYTES = 18 * 1024 * 1024;
+// base64 cresce ~33% e o Gemini aceita ~20 MB por request inline → ~14 MB de arquivo.
+const MAX_INLINE_BYTES = 14 * 1024 * 1024;
 
 export const generateUploadUrl = mutation({
   args: {},
@@ -24,6 +26,7 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const kind = args.contentType.startsWith("video/") ? "video" : "image";
     if (!args.contentType.startsWith("video/") && !args.contentType.startsWith("image/")) throw new Error("Envie apenas fotos ou vídeos.");
+    await consumeBudget(ctx, 1);
     const mediaId = await ctx.db.insert("media", { ...args, kind, status: "pendente", createdAt: Date.now() });
     await ctx.scheduler.runAfter(0, internal.media.analyze, { mediaId });
     return mediaId;
@@ -45,8 +48,9 @@ export const list = query({
 });
 
 export const remove = mutation({
-  args: { mediaId: v.id("media") },
-  handler: async (ctx, { mediaId }) => {
+  args: { mediaId: v.id("media"), adminToken: v.optional(v.string()) },
+  handler: async (ctx, { mediaId, adminToken }) => {
+    requireAdmin(adminToken);
     const m = await ctx.db.get(mediaId);
     if (!m) return;
     if (m.storageId) await ctx.storage.delete(m.storageId);
@@ -57,6 +61,7 @@ export const remove = mutation({
 export const reanalyze = mutation({
   args: { mediaId: v.id("media") },
   handler: async (ctx, { mediaId }) => {
+    await consumeBudget(ctx, 1);
     await ctx.db.patch(mediaId, { status: "pendente", error: undefined });
     await ctx.scheduler.runAfter(0, internal.media.analyze, { mediaId });
   },
@@ -137,7 +142,7 @@ export const analyze = internalAction({
       }
       const blob = await ctx.storage.get(media.storageId);
       if (!blob) throw new Error("Arquivo não encontrado no storage.");
-      if (blob.size > MAX_INLINE_BYTES) throw new Error("Arquivo acima de 18 MB — envie um corte menor (o Gemini lê até ~20 MB inline).");
+      if (blob.size > MAX_INLINE_BYTES) throw new Error("Arquivo acima de 14 MB — envie um corte menor do vídeo.");
       const data = arrayBufferToBase64(await blob.arrayBuffer());
       const out = await geminiJson<{
         description: string;

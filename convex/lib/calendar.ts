@@ -6,7 +6,7 @@ export const CALENDAR: CalendarEntry[] = [
     date: "2026-11-27",
     label: "Black Friday",
     niches: ["*"],
-    angle: "Oferta honesta por tempo limitado — combo ou brinde, sem desconto fake",
+    angle: "Contra o desconto fake: mostrar o produto de sempre feito na hora (oferta só se o dono definir)",
   },
   {
     date: "2026-11-30",

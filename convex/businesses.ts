@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { internalQuery, mutation, query } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
+import { requireAdmin } from "./lib/protect";
 
 export type BusinessContext = {
   business: Doc<"businesses">;
@@ -34,6 +35,7 @@ export const get = internalQuery({
 export const update = mutation({
   args: {
     businessId: v.id("businesses"),
+    adminToken: v.optional(v.string()),
     patch: v.object({
       name: v.optional(v.string()),
       niche: v.optional(v.string()),
@@ -46,8 +48,26 @@ export const update = mutation({
       ctas: v.optional(v.object({ whatsapp: v.optional(v.string()), ifood: v.optional(v.string()), instagram: v.optional(v.string()) })),
     }),
   },
-  handler: async (ctx, { businessId, patch }) => {
-    await ctx.db.patch(businessId, patch);
+  handler: async (ctx, { businessId, patch, adminToken }) => {
+    requireAdmin(adminToken);
+    // Esses campos entram no prompt dos agentes: limitamos tamanho para conter abuso.
+    const clip = (t: string | undefined, n: number) => (t === undefined ? undefined : t.slice(0, n));
+    await ctx.db.patch(
+      businessId,
+      Object.fromEntries(
+        Object.entries({
+          ...patch,
+          name: clip(patch.name, 60),
+          niche: clip(patch.niche, 80),
+          neighborhood: clip(patch.neighborhood, 60),
+          audience: clip(patch.audience, 300),
+          tone: clip(patch.tone, 200),
+          goal: clip(patch.goal, 200),
+          reportEmail: clip(patch.reportEmail, 120),
+          menuHighlights: patch.menuHighlights?.slice(0, 12).map((m) => m.slice(0, 60)),
+        }).filter(([, val]) => val !== undefined),
+      ),
+    );
   },
 });
 

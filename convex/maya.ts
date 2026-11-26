@@ -1,10 +1,11 @@
 // Maya · Orquestradora: roda o ciclo dos agentes e monta o plano da semana.
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { BusinessContext } from "./businesses";
 import { internalAction, mutation } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { geminiJson, hasGemini } from "./lib/gemini";
+import { consumeBudget } from "./lib/protect";
 import { cut } from "./lib/text";
 
 type PlanItem = {
@@ -64,11 +65,18 @@ export const plan = internalAction({
       if (hasGemini()) {
         try {
           const out = await geminiJson<{ items: PlanItem[] }>({
-            system: `Você é Maya, gerente geral do ${business.name}. O dono tem POUCO tempo. Monte o plano desta semana com 5 a 8 ações priorizadas (priority 1–5, 5 = fazer hoje), misturando: operacional (o que mudar na cozinha/entrega/atendimento para corrigir os gaps — concreto, barato, com dono claro), reputacao (responder avaliações, pedir avaliação para clientes satisfeitos) e conteudo (posts a partir das tendências e forças). Cada ação: title até 70 caracteres no imperativo, detail com o passo a passo em até 2 frases e o resultado esperado, dueLabel curto ("hoje", "até sex 27/11", "esta semana"). Ligue cada ação ao índice do insight e/ou da tendência que a motivou. Objetivo do dono: ${business.goal}. Ações de conteúdo NÃO podem pressupor desconto, cupom ou brinde: se uma oferta fizer sentido, crie antes uma ação operacional para o dono decidir a oferta.`,
+            system: `Você é Maya, gerente geral do ${business.name}. O dono tem POUCO tempo. Monte o plano desta semana com 5 a 8 ações priorizadas (priority 1–5, 5 = fazer hoje), misturando: operacional (o que mudar na cozinha/entrega/atendimento para corrigir os gaps — concreto, barato, com dono claro), reputacao (responder avaliações, pedir avaliação para clientes satisfeitos) e conteudo (posts a partir das tendências e forças). Cada ação: title até 70 caracteres no imperativo, detail com o passo a passo em até 2 frases e o resultado esperado, dueLabel curto e realista a partir de "hoje" informado ("hoje", "até sexta", "esta semana"); mudança de cardápio nunca é para o mesmo dia. Ligue cada ação ao índice do insight e/ou da tendência que a motivou. Objetivo do dono: ${business.goal}. Ações de conteúdo NÃO podem pressupor desconto, cupom ou brinde: se uma oferta fizer sentido, crie antes uma ação operacional para o dono decidir a oferta.`,
             parts: [
               {
                 text: JSON.stringify({
-                  hoje: new Date().toISOString(),
+                  hoje: new Date().toLocaleString("pt-BR", {
+                    timeZone: "America/Sao_Paulo",
+                    weekday: "long",
+                    day: "2-digit",
+                    month: "2-digit",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  }),
                   insights: topInsights.map((i, n) => ({ n, tipo: i.kind, titulo: i.title, detalhe: i.detail, metrica: i.metric })),
                   tendencias: activeTrends.map((t, n) => ({
                     n,
@@ -125,7 +133,7 @@ export const plan = internalAction({
             title: `Post: ${t.label}`,
             detail: t.angle,
             priority: 3,
-            dueLabel: new Date(t.deadline).toLocaleDateString("pt-BR"),
+            dueLabel: new Date(t.deadline).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }),
             trendId: t._id,
           })),
         ];
@@ -178,6 +186,16 @@ export const cycle = internalAction({
 export const startCycle = mutation({
   args: { businessId: v.id("businesses") },
   handler: async (ctx, { businessId }) => {
+    // Trava: um ciclo por vez (o ciclo leva ~2 min; cliques repetidos não duplicam custo nem posts).
+    const recent = await ctx.db
+      .query("agentRuns")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .take(40);
+    if (recent.some((r) => r.agent === "maya" && r.status === "rodando" && r.task.startsWith("Coordenando"))) {
+      throw new ConvexError("Os agentes já estão trabalhando — acompanhe no escritório virtual.");
+    }
+    await consumeBudget(ctx, 10);
     await ctx.scheduler.runAfter(0, internal.maya.cycle, { businessId });
   },
 });
@@ -189,6 +207,13 @@ export const runAgent = mutation({
     agent: v.union(v.literal("lia"), v.literal("theo"), v.literal("davi"), v.literal("radar"), v.literal("maya")),
   },
   handler: async (ctx, { businessId, agent }) => {
+    const recent = await ctx.db
+      .query("agentRuns")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .take(40);
+    if (recent.some((r) => r.agent === agent && r.status === "rodando")) throw new ConvexError("Esse agente já está trabalhando.");
+    await consumeBudget(ctx, 2);
     const fn = {
       lia: internal.lia.run,
       theo: internal.theo.run,

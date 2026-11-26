@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
+import { bestSlot } from "./lib/schedule";
 
 const takeValidator = v.object({ mediaId: v.id("media"), start: v.number(), end: v.number(), overlay: v.string() });
 
@@ -25,7 +26,10 @@ export const insert = internalMutation({
     rationale: v.string(),
   },
   handler: async (ctx, args) => {
-    if (args.trendId) await ctx.db.patch(args.trendId, { status: "usada" });
+    // A tendência pode ter sido apagada/recalculada pelo Radar entre o clique e a gravação.
+    if (args.trendId && (await ctx.db.get(args.trendId))) await ctx.db.patch(args.trendId, { status: "usada" });
+    else args.trendId = undefined;
+    if (args.insightId && !(await ctx.db.get(args.insightId))) args.insightId = undefined;
     return ctx.db.insert("posts", { ...args, status: "aprovacao", render: { status: "preview" }, createdAt: Date.now() });
   },
 });
@@ -54,6 +58,8 @@ export const list = query({
 export const updateDraft = mutation({
   args: { postId: v.id("posts"), caption: v.optional(v.string()), hook: v.optional(v.string()), scheduledFor: v.optional(v.number()) },
   handler: async (ctx, { postId, ...patch }) => {
+    const post = await ctx.db.get(postId);
+    if (!post || post.status !== "aprovacao") throw new Error("Só dá para editar posts aguardando aprovação.");
     const clean = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
     await ctx.db.patch(postId, clean);
   },
@@ -64,25 +70,61 @@ export const approve = mutation({
   handler: async (ctx, { postId }) => {
     const post = await ctx.db.get(postId);
     if (!post) throw new Error("Post não encontrado.");
-    await ctx.db.patch(postId, { status: "agendado" });
+    // Idempotente: um segundo clique em "Aprovar" não agenda outra publicação.
+    if (post.status !== "aprovacao") return { scheduledFor: post.scheduledFor };
+    // Horário sugerido já passou (post ficou parado na fila): recalcula sem empilhar com os já agendados.
+    let scheduledFor = post.scheduledFor;
+    if (scheduledFor < Date.now() + 10 * 60000) {
+      const others = await ctx.db
+        .query("posts")
+        .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
+        .collect();
+      const occupied = others.filter((o) => o._id !== postId && o.status === "agendado").map((o) => o.scheduledFor);
+      scheduledFor = bestSlot(Date.now(), post.deadline && post.deadline > Date.now() ? post.deadline : undefined, occupied);
+    }
+    await ctx.db.patch(postId, { status: "agendado", scheduledFor });
     if (process.env.SHOTSTACK_API_KEY && post.format === "reel") {
       await ctx.db.patch(postId, { render: { status: "renderizando", provider: "shotstack" } });
       await ctx.scheduler.runAfter(0, internal.posts.render, { postId });
     }
-    await ctx.scheduler.runAt(Math.max(Date.now(), post.scheduledFor), internal.posts.publish, { postId });
+    await ctx.scheduler.runAt(Math.max(Date.now(), scheduledFor), internal.posts.publish, { postId });
+    return { scheduledFor };
   },
 });
 
 export const reject = mutation({
   args: { postId: v.id("posts") },
-  handler: async (ctx, { postId }) => ctx.db.patch(postId, { status: "rejeitado" }),
+  handler: async (ctx, { postId }) => {
+    const post = await ctx.db.get(postId);
+    if (!post || post.status !== "aprovacao") return;
+    await ctx.db.patch(postId, { status: "rejeitado" });
+    // A tendência volta para o radar: rejeitar o post não significa que o assunto morreu.
+    if (post.trendId) {
+      const trend = await ctx.db.get(post.trendId);
+      if (trend?.status === "usada") await ctx.db.patch(post.trendId, { status: "ativa" });
+    }
+  },
 });
 
 export const publishNow = mutation({
   args: { postId: v.id("posts") },
   handler: async (ctx, { postId }) => {
-    await ctx.db.patch(postId, { status: "agendado", scheduledFor: Date.now() });
+    const post = await ctx.db.get(postId);
+    // Só antecipa o que já foi aprovado pelo dono.
+    if (!post || post.status !== "agendado") throw new Error("Só dá para publicar agora posts já aprovados.");
+    await ctx.db.patch(postId, { scheduledFor: Date.now() });
     await ctx.scheduler.runAfter(0, internal.posts.publish, { postId });
+  },
+});
+
+/** Claim atômico: só uma execução de publish passa de "agendado" para "publicando". */
+export const claimPublish = internalMutation({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }) => {
+    const post = await ctx.db.get(postId);
+    if (!post || post.status !== "agendado") return false;
+    await ctx.db.patch(postId, { status: "publicando" });
+    return true;
   },
 });
 
@@ -108,7 +150,7 @@ export const getInternal = internalQuery({
 export const patchInternal = internalMutation({
   args: {
     postId: v.id("posts"),
-    status: v.optional(v.union(v.literal("agendado"), v.literal("publicado"))),
+    status: v.optional(v.union(v.literal("agendado"), v.literal("publicado"), v.literal("rejeitado"))),
     render: v.optional(
       v.object({
         status: v.union(v.literal("preview"), v.literal("renderizando"), v.literal("pronto"), v.literal("erro")),
@@ -220,6 +262,13 @@ export const publish = internalAction({
   handler: async (ctx, { postId }) => {
     const post: PostWithUrls | null = await ctx.runQuery(internal.posts.getInternal, { postId });
     if (!post || post.status !== "agendado") return;
+    if (!(await ctx.runMutation(internal.posts.claimPublish, { postId }))) return;
+    // Com render externo em andamento, espera o MP4 ficar pronto (até ~10 min).
+    if (post.render.status === "renderizando") {
+      await ctx.runMutation(internal.posts.patchInternal, { postId, status: "agendado" });
+      await ctx.scheduler.runAfter(60000, internal.posts.publish, { postId });
+      return;
+    }
     const runId = await ctx.runMutation(internal.runs.start, {
       businessId: post.businessId,
       agent: "maya",
@@ -237,7 +286,15 @@ export const publish = internalAction({
           body: JSON.stringify({ media_type: "REELS", video_url: post.render.url, caption, access_token: igToken }),
         }).then((r) => r.json() as Promise<{ id?: string; error?: { message: string } }>);
         if (!container.id) throw new Error(container.error?.message || "Falha ao criar container no Instagram");
-        // Em produção: aguardar status_code=FINISHED antes do media_publish (polling via scheduler).
+        // Vídeo precisa terminar de processar no Instagram antes do media_publish.
+        for (let i = 0; i < 20; i++) {
+          const st = (await fetch(`${graph}/${container.id}?fields=status_code&access_token=${igToken}`).then((r) => r.json())) as {
+            status_code?: string;
+          };
+          if (st.status_code === "FINISHED") break;
+          if (st.status_code === "ERROR" || st.status_code === "EXPIRED") throw new Error(`Instagram recusou o vídeo (${st.status_code})`);
+          await new Promise((r) => setTimeout(r, 6000));
+        }
         const published = await fetch(`${graph}/${igUser}/media_publish`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -261,6 +318,7 @@ export const publish = internalAction({
         await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Publicação simulada (sem conta Instagram conectada)" });
       }
     } catch (error) {
+      await ctx.runMutation(internal.posts.patchInternal, { postId, status: "agendado" });
       await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: (error as Error).message });
     }
   },

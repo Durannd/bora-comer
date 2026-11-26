@@ -78,10 +78,11 @@ export const sendWeekly = internalAction({
   },
 });
 
+// Sem destinatário vindo do cliente: o e-mail vai só para o reportEmail cadastrado (evita relay de spam).
 export const sendNow = action({
-  args: { businessId: v.id("businesses"), to: v.optional(v.string()) },
-  handler: async (ctx, args): Promise<void> => {
-    await ctx.runAction(internal.reports.sendWeekly, args);
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }): Promise<void> => {
+    await ctx.runAction(internal.reports.sendWeekly, { businessId });
   },
 });
 

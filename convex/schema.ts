@@ -98,6 +98,7 @@ export default defineSchema({
 
   trends: defineTable({
     businessId: v.id("businesses"),
+    key: v.optional(v.string()),
     label: v.string(),
     kind: v.union(v.literal("busca"), v.literal("data"), v.literal("clima"), v.literal("evento"), v.literal("nicho"), v.literal("social")),
     evidence: v.array(v.object({ source: v.string(), term: v.string(), detail: v.string(), url: v.optional(v.string()) })),
@@ -113,8 +114,11 @@ export default defineSchema({
     angle: v.string(),
     rationale: v.string(),
     status: v.union(v.literal("ativa"), v.literal("descartada"), v.literal("usada")),
+    dismissedByUser: v.optional(v.boolean()),
     createdAt: v.number(),
-  }).index("by_business", ["businessId", "score"]),
+  })
+    .index("by_business", ["businessId", "score"])
+    .index("by_business_key", ["businessId", "key"]),
 
   actions: defineTable({
     businessId: v.id("businesses"),
@@ -163,7 +167,14 @@ export default defineSchema({
     scheduledFor: v.number(),
     deadline: v.optional(v.number()),
     rationale: v.string(),
-    status: v.union(v.literal("rascunho"), v.literal("aprovacao"), v.literal("agendado"), v.literal("publicado"), v.literal("rejeitado")),
+    status: v.union(
+      v.literal("rascunho"),
+      v.literal("aprovacao"),
+      v.literal("agendado"),
+      v.literal("publicando"),
+      v.literal("publicado"),
+      v.literal("rejeitado"),
+    ),
     render: v.object({
       status: v.union(v.literal("preview"), v.literal("renderizando"), v.literal("pronto"), v.literal("erro")),
       provider: v.optional(v.string()),
@@ -186,6 +197,12 @@ export default defineSchema({
     startedAt: v.number(),
     finishedAt: v.optional(v.number()),
   }).index("by_business", ["businessId", "startedAt"]),
+
+  // Orçamento diário de chamadas caras (LLM/Firecrawl) — protege a demo pública.
+  usage: defineTable({
+    day: v.string(),
+    units: v.number(),
+  }).index("by_day", ["day"]),
 
   reports: defineTable({
     businessId: v.id("businesses"),

@@ -1,6 +1,8 @@
 // Seed da demo: o "Bora Comer" é um restaurante FICTÍCIO em Curitiba.
 // Todas as avaliações abaixo são sintéticas (regulamento 6.9: nada de dado pessoal real).
+import { v } from "convex/values";
 import { mutation } from "./_generated/server";
+import { requireAdmin } from "./lib/protect";
 import type { Id } from "./_generated/dataModel";
 import { DEMO_SLUG } from "./businesses";
 import { pseudonymize } from "./lib/text";
@@ -113,8 +115,9 @@ const COMPETITORS = [
 
 /** Recria o cenário de demo do zero (idempotente). */
 export const resetDemo = mutation({
-  args: {},
-  handler: async (ctx) => {
+  args: { adminToken: v.optional(v.string()) },
+  handler: async (ctx, { adminToken }) => {
+    requireAdmin(adminToken);
     const existing = await ctx.db
       .query("businesses")
       .withIndex("by_slug", (q) => q.eq("slug", DEMO_SLUG))

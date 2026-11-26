@@ -46,3 +46,6 @@ yarn-error.log*
 
 # Exemplo de variáveis (sem segredos)
 !.env.example
+
+# Worktrees de agentes
+/.claude/worktrees/

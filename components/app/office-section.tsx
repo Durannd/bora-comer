@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import { Box, CheckCircle2, CircleAlert, LayoutGrid, Loader2, Play, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
-import { AgentAvatar, AgentOffice } from "@/components/app/agent-office";
+import { AgentAvatar, AgentOffice, useRunDetail } from "@/components/app/agent-office";
 import type { AgentState } from "@/components/three/office-3d";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
@@ -37,6 +37,7 @@ export function OfficeSection({ businessId }: { businessId: Id<"businesses"> }) 
   const [mode, setMode] = useState<"3d" | "lista">("3d");
   const [selected, setSelected] = useState<AgentKey | null>(null);
   const runs = useQuery(api.runs.recent, { businessId, limit: 60 });
+  const runDetail = useRunDetail(businessId);
   const runAgent = useMutation(api.maya.runAgent);
   const [now, setNow] = useState(() => Date.now());
 
@@ -137,7 +138,7 @@ export function OfficeSection({ businessId }: { businessId: Id<"businesses"> }) 
                   </p>
                   <p className="text-muted-foreground mb-2 text-xs">
                     {relativeTime(selectedRun.startedAt)}
-                    {selectedRun.detail ? ` · ${selectedRun.detail}` : ""}
+                    {selectedRun.detail ? ` · ${runDetail(selectedRun)}` : ""}
                   </p>
                   {selectedRun.logs.length > 0 && (
                     <ol className="bg-muted/60 max-h-32 space-y-0.5 overflow-auto rounded-lg p-2 font-mono text-[11px]">

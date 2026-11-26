@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import { ArrowRight, Clock } from "lucide-react";
+import { ArrowRight, CalendarCheck, Clapperboard, Clock, MessageSquareWarning } from "lucide-react";
 import Link from "next/link";
 import { ActivityFeed } from "@/components/app/agent-office";
 import { OfficeSection } from "@/components/app/office-section";
@@ -9,7 +9,9 @@ import { AppShell } from "@/components/app/app-shell";
 import { KindBadge, Section, Stat } from "@/components/app/ui-bits";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
-import { formatDateTime, SOURCE_LABEL } from "@/lib/agents";
+import { Skeleton } from "@/components/ui/skeleton";
+import { formatDateTime, formatDecimal, SOURCE_LABEL } from "@/lib/agents";
+import { cn } from "@/lib/utils";
 
 export default function DashboardPage() {
   return (
@@ -26,16 +28,31 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
   const competitors = useQuery(api.competitors.list, { businessId: business._id });
   const best = competitors?.filter((c) => c.rating > 0)[0];
   const analyzed = stats ? stats.sentiment.positivo + stats.sentiment.neutro + stats.sentiment.negativo : 0;
+  const rated = stats?.bySource.filter((s) => s.averageRating !== null) ?? [];
+  const mainRating = rated.find((s) => s.source === "ifood") ?? rated[0];
+  const otherRatings = rated.filter((s) => s !== mainRating);
 
   return (
     <div className="space-y-6">
+      <TodayCards business={business} />
+
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Stat label="Score de reputação" value={stats ? `${stats.score}` : "—"} hint="0–100: nota, sentimento e respostas" />
         <Stat
-          label="Nota média (todas as fontes)"
-          value={stats?.averageRating?.toFixed(2).replace(".", ",") ?? "—"}
-          hint={best && stats?.averageRating ? `${best.name}: ${best.rating.toFixed(1).replace(".", ",")}` : undefined}
-          tone={best && stats?.averageRating && best.rating > stats.averageRating ? "bad" : "good"}
+          label={mainRating ? `Sua nota no ${SOURCE_LABEL[mainRating.source] ?? mainRating.source}` : "Sua nota"}
+          value={mainRating ? formatDecimal(mainRating.averageRating!) : "—"}
+          hint={
+            <>
+              {otherRatings.map((s) => `${SOURCE_LABEL[s.source] ?? s.source} ${formatDecimal(s.averageRating!)}`).join(" · ")}
+              {stats?.averageRating != null && <span className="block">Média geral: {formatDecimal(stats.averageRating)}</span>}
+              {best && (
+                <span className={cn("block", mainRating && best.rating > mainRating.averageRating! ? "text-destructive" : "text-basil")}>
+                  {best.name} (Google): {formatDecimal(best.rating)}
+                </span>
+              )}
+            </>
+          }
+          tone="neutral"
         />
         <Stat
           label="Clientes satisfeitos"
@@ -46,13 +63,20 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
         <Stat
           label="Avaliações respondidas"
           value={stats ? `${Math.round(stats.responseRate * 100)}%` : "—"}
-          hint="média do setor: 24%"
-          tone={stats && stats.responseRate >= 0.24 ? "good" : "bad"}
+          hint={<span className="text-[11px]">restaurantes respondem em média 24% (estudo 2025)</span>}
+          tone="neutral"
         />
         <Stat
-          label="Feedbacks lidos"
+          label="Avaliações e comentários"
           value={stats?.total ?? "—"}
-          hint={stats?.bySource.map((s) => `${SOURCE_LABEL[s.source] ?? s.source} ${s.total}`).join(" · ")}
+          hint={
+            stats && (
+              <>
+                {stats.total} avaliações e comentários do seu negócio
+                <span className="block">{stats.bySource.map((s) => `${SOURCE_LABEL[s.source] ?? s.source} ${s.total}`).join(" · ")}</span>
+              </>
+            )
+          }
         />
       </div>
 
@@ -128,5 +152,123 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
         <ActivityFeed businessId={business._id} />
       </Section>
     </div>
+  );
+}
+
+function TodayCards({ business }: { business: Doc<"businesses"> }) {
+  const actions = useQuery(api.actions.list, { businessId: business._id });
+  const signals = useQuery(api.signals.list, { businessId: business._id });
+  const posts = useQuery(api.posts.list, { businessId: business._id });
+
+  const nextAction = actions?.find((a) => a.status === "aberta");
+  const unanswered = signals?.filter((s) => s.sentiment === "negativo" && s.replyStatus !== "aprovada").length ?? 0;
+  const waiting = posts?.filter((p) => p.status === "aprovacao") ?? [];
+
+  return (
+    <section aria-labelledby="hoje-titulo">
+      <h2 id="hoje-titulo" className="font-display mb-3 text-2xl tracking-tight">
+        Hoje: 3 coisas
+      </h2>
+      <ol className="grid gap-3 md:grid-cols-3">
+        <TodayCard
+          n={1}
+          href="/plano"
+          icon={CalendarCheck}
+          loading={actions === undefined}
+          eyebrow={nextAction ? `Faça primeiro · ${nextAction.dueLabel}` : "Plano da semana"}
+          title={nextAction ? nextAction.title : "Nenhuma tarefa aberta no plano"}
+          detail={nextAction ? "Ver o plano da semana" : "Clique em “Rodar agentes” para montar o plano"}
+        />
+        <TodayCard
+          n={2}
+          href="/escuta"
+          icon={MessageSquareWarning}
+          loading={signals === undefined}
+          tone={unanswered > 0 ? "alert" : "ok"}
+          eyebrow="Clientes esperando resposta"
+          title={
+            unanswered > 0
+              ? `${unanswered} ${unanswered === 1 ? "reclamação" : "reclamações"} sem resposta`
+              : "Todas as reclamações respondidas"
+          }
+          detail={unanswered > 0 ? "A Lia já deixou a resposta pronta — é só revisar e aprovar" : "Ver o que estão falando"}
+        />
+        <TodayCard
+          n={3}
+          href="/estudio"
+          icon={Clapperboard}
+          loading={posts === undefined}
+          eyebrow="Post esperando seu OK"
+          title={
+            waiting.length === 0
+              ? "Nenhum post para aprovar"
+              : waiting.length === 1
+                ? waiting[0].title
+                : `${waiting.length} posts para aprovar`
+          }
+          detail={waiting.length > 0 ? "Assista, ajuste a legenda e aprove" : "Escolha uma tendência para a Nina produzir"}
+        />
+      </ol>
+    </section>
+  );
+}
+
+function TodayCard({
+  n,
+  href,
+  icon: Icon,
+  eyebrow,
+  title,
+  detail,
+  loading,
+  tone,
+}: {
+  n: number;
+  href: string;
+  icon: React.ComponentType<{ className?: string }>;
+  eyebrow: string;
+  title: string;
+  detail: string;
+  loading?: boolean;
+  tone?: "alert" | "ok";
+}) {
+  return (
+    <li className="min-w-0">
+      <Link
+        href={href}
+        className={cn(
+          "bg-card group focus-visible:ring-ember/50 flex h-full min-h-28 gap-3 rounded-2xl border p-4 transition-shadow outline-none hover:shadow-md focus-visible:ring-2",
+          tone === "alert" && "border-red-200 bg-red-50/60",
+        )}
+      >
+        <span
+          className={cn(
+            "grid size-10 shrink-0 place-items-center rounded-full",
+            tone === "alert" ? "bg-red-100 text-red-800" : "bg-ember-soft text-ember",
+          )}
+        >
+          <Icon className="size-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="text-muted-foreground block text-xs">
+            <span className="sr-only">Item {n}: </span>
+            {eyebrow}
+          </span>
+          {loading ? (
+            <>
+              <Skeleton className="mt-1.5 h-5 w-4/5" />
+              <Skeleton className="mt-2 h-3 w-3/5" />
+            </>
+          ) : (
+            <>
+              <span className="mt-0.5 block text-lg leading-snug font-semibold">{title}</span>
+              <span className="text-muted-foreground mt-1 flex items-center gap-1 text-sm">
+                {detail} <ArrowRight className="size-3.5 shrink-0 transition-transform group-hover:translate-x-0.5" />
+              </span>
+            </>
+          )}
+        </span>
+      </Link>
+    </li>
   );
 }

@@ -6,7 +6,8 @@ import { AppShell } from "@/components/app/app-shell";
 import { Section } from "@/components/app/ui-bits";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
-import { relativeTime } from "@/lib/agents";
+import { Skeleton } from "@/components/ui/skeleton";
+import { formatDecimal, relativeTime } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 
 export default function MercadoPage() {
@@ -24,47 +25,59 @@ function Market({ business }: { business: Doc<"businesses"> }) {
   const competitors = useQuery(api.competitors.list, { businessId: business._id });
   const stats = useQuery(api.signals.stats, { businessId: business._id });
   const rows = [
-    { name: business.name, rating: stats?.averageRating ?? 0, postsPerWeek: null as number | null, own: true },
+    ...(stats?.averageRating != null
+      ? [{ name: business.name, rating: stats.averageRating, postsPerWeek: null as number | null, own: true }]
+      : []),
     ...(competitors ?? [])
       .filter((c) => c.rating > 0)
       .map((c) => ({ name: c.name, rating: c.rating, postsPerWeek: c.postsPerWeek, own: false })),
   ].sort((a, b) => b.rating - a.rating);
+  const loading = competitors === undefined || stats === undefined;
 
   return (
     <div className="space-y-6">
-      <Section title="Nota comparada" hint="Média das avaliações (próprio: todas as fontes lidas; concorrentes: Google)">
-        <div className="space-y-2.5">
-          {rows.map((r) => (
-            <div key={r.name} className="flex items-center gap-3 text-sm">
-              <span className={cn("w-44 shrink-0 truncate", r.own && "text-ember font-semibold")}>{r.name}</span>
-              <span className="bg-muted h-3 flex-1 overflow-hidden rounded-full">
-                <span
-                  className={cn("block h-full rounded-full", r.own ? "bg-ember" : "bg-stone-400")}
-                  style={{ width: `${(r.rating / 5) * 100}%` }}
-                />
-              </span>
-              <span className="w-10 text-right tabular-nums">{r.rating.toFixed(1).replace(".", ",")}</span>
-              <span className="text-muted-foreground hidden w-28 text-right text-xs sm:block">
-                {r.postsPerWeek !== null ? `${r.postsPerWeek} posts/sem.` : ""}
-              </span>
-            </div>
-          ))}
-        </div>
+      <Section title="Nota comparada" hint="Sua nota: média de todas as plataformas lidas. Concorrentes: nota no Google.">
+        {loading ? (
+          <div className="space-y-3" aria-busy="true" aria-label="Carregando notas">
+            {Array.from({ length: 4 }, (_, i) => (
+              <Skeleton key={i} className="h-4 w-full" />
+            ))}
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {rows.map((r) => (
+              <div key={r.name} className="flex items-center gap-3 text-sm">
+                <span className={cn("w-28 shrink-0 truncate sm:w-44", r.own && "text-ember font-semibold")}>{r.name}</span>
+                <span className="bg-muted h-3 flex-1 overflow-hidden rounded-full">
+                  <span
+                    className={cn("block h-full rounded-full", r.own ? "bg-ember" : "bg-stone-400")}
+                    style={{ width: `${(r.rating / 5) * 100}%` }}
+                  />
+                </span>
+                <span className="w-10 text-right tabular-nums">{formatDecimal(r.rating)}</span>
+                <span className="text-muted-foreground hidden w-28 text-right text-xs sm:block">
+                  {r.postsPerWeek !== null ? `${r.postsPerWeek} posts/sem.` : ""}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </Section>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {competitors === undefined && Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-48 rounded-2xl" />)}
         {competitors?.map((c) => (
-          <article key={c._id} className="bg-card rounded-2xl border p-5">
+          <article key={c._id} className="bg-card min-w-0 rounded-2xl border p-5">
             <header className="mb-3 flex items-start justify-between gap-2">
               <div>
                 <h3 className="font-display text-lg">{c.name}</h3>
                 <p className="text-muted-foreground text-xs">
-                  {c.neighborhood} · {c.origin === "seed" ? "dados de demonstração" : `pesquisado ${relativeTime(c.updatedAt)}`}
+                  {c.neighborhood} · {c.origin === "seed" ? "concorrente de exemplo" : `pesquisado ${relativeTime(c.updatedAt)}`}
                 </p>
               </div>
               {c.rating > 0 && (
                 <span className="flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-sm text-amber-700">
-                  <Star className="size-3.5 fill-current" /> {c.rating.toFixed(1).replace(".", ",")}
+                  <Star className="size-3.5 fill-current" /> {formatDecimal(c.rating)}
                   <span className="text-xs text-amber-700/70">({c.reviewCount.toLocaleString("pt-BR")})</span>
                 </span>
               )}

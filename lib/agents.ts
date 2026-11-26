@@ -86,3 +86,30 @@ export function formatDateTime(ts: number): string {
     minute: "2-digit",
   });
 }
+
+/** Traduz jargão técnico que vem do log dos agentes para a linguagem do dono. */
+export function friendlyDetail(detail?: string): string {
+  return (detail ?? "").replace(/concorrentes \(seed\)/g, "concorrentes de exemplo").replace(/\s*\(seed\)/g, " (de exemplo)");
+}
+
+/** Número com vírgula decimal (pt-BR) e casas fixas: 3.69 → "3,7". */
+export function formatDecimal(n: number, digits = 1): string {
+  return n.toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+type TriageSignal = { source: string; kind: string; rating?: number; sentiment?: string; themes?: string[]; text: string };
+
+/** Urgência na triagem da Escuta (menor = mais urgente). Elogios ficam por último. */
+export function signalUrgency(s: TriageSignal): number {
+  if ((typeof s.rating === "number" && s.rating <= 2) || s.source === "reclameaqui") return 0;
+  if (s.themes?.includes("cobranca")) return 1;
+  if (s.kind === "comment" && s.text.includes("?")) return 2;
+  if (s.sentiment === "negativo") return 3;
+  if (s.sentiment === "positivo") return 5;
+  return 4;
+}
+
+/** Elogio = sentimento positivo e nada urgente (ex.: nota 5 com pergunta continua "precisa de você"). */
+export function isPraise(s: TriageSignal): boolean {
+  return signalUrgency(s) === 5;
+}

@@ -5,6 +5,7 @@ import { CheckCircle2, CircleDashed, FlaskConical, Loader2, RotateCcw, Save } fr
 import { useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
+import { KnowledgeSection } from "@/components/app/knowledge-section";
 import { Section } from "@/components/app/ui-bits";
 import {
   AlertDialog,
@@ -167,6 +168,8 @@ function Config({ business }: { business: Doc<"businesses"> }) {
           })}
         </ul>
       </Section>
+
+      <KnowledgeSection businessId={business._id} />
 
       <section aria-labelledby="zona-demo" className="rounded-2xl border border-dashed border-amber-300 bg-amber-50/50 p-5 lg:col-span-2">
         <h2 id="zona-demo" className="font-display flex items-center gap-2 text-lg">

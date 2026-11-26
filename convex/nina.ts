@@ -6,6 +6,7 @@ import { action, internalAction, internalMutation } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { inventedPromises } from "./lib/guards";
+import { knowledgeBlock, learnings } from "./lib/learning";
 import { consumeBudget } from "./lib/protect";
 import { bestSlot, weekdayLabel } from "./lib/schedule";
 import { cut, stringList } from "./lib/text";
@@ -83,9 +84,12 @@ export const generate = internalAction({
       task: "Roteirizando conteúdo com a mídia real do dono",
     });
     try {
-      const { business, trends, insights, media, competitors }: BusinessContext = await ctx.runQuery(internal.businesses.context, {
-        businessId,
-      });
+      const { business, trends, insights, media, competitors, knowledge, posts }: BusinessContext = await ctx.runQuery(
+        internal.businesses.context,
+        {
+          businessId,
+        },
+      );
       const recent: Doc<"posts">[] = await ctx.runQuery(internal.reports.recentPosts, { businessId });
       const occupied = recent.filter((p) => p.status === "aprovacao" || p.status === "agendado").map((p) => p.scheduledFor);
       const trend = trendId ? trends.find((t) => t._id === trendId) : undefined;
@@ -113,6 +117,26 @@ export const generate = internalAction({
 REGRAS ANTI-SLOP: monte o conteúdo SOMENTE com as mídias da biblioteca (referencie pelo índice "media"); nunca proponha imagem ou vídeo gerado por IA; NUNCA prometa desconto, cupom, brinde, frete grátis ou prazo que não esteja no objetivo/CTAs do negócio; nada de "link na bio" se o CTA for WhatsApp (use o número); nada de clichês ("venha conferir", "não perca"). O gancho precisa funcionar nos 3 primeiros segundos e conversar com o público local.
 Reel: 3 a 6 takes usando pelo menos 3 mídias DIFERENTES quando a biblioteca tiver, total entre 7 e 20 segundos; o primeiro take é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 1.5 e 3. overlay: texto curto na tela (até 6 palavras, pode ser vazio). Carrossel: 3 a 6 fotos. caption: até 400 caracteres, com quebra de linha, termina com o CTA. hashtags: 3 a 6, locais e de nicho. CTA: priorize WhatsApp quando o objetivo for pedido direto; iFood se for conveniência; reserva/visita para salão. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (som da chapa/salão) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight e aos dados.
 O post vai ao ar numa ${weekdayLabel(slot)} — não use "sextou"/"fim de semana" se não for o dia certo. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/pratos; não chame churrasqueira de chapa nem costela de smash). Regionalismo no máximo uma vez por legenda.
+${(() => {
+  const ls = learnings(
+    posts
+      .filter((p) => p.metrics)
+      .map((p) => ({
+        id: p._id,
+        format: p.format,
+        audioKind: p.audio.kind,
+        origin: p.origin,
+        ctaChannel: p.cta.channel,
+        hook: p.hook,
+        scheduledFor: p.scheduledFor,
+        takes: p.takes.length,
+        metrics: p.metrics!,
+      })),
+  );
+  return ls.length
+    ? `O QUE JÁ FUNCIONOU NESTE PERFIL (use para decidir formato, áudio, gancho e horário):\n${ls.map((l) => `- ${l.text}`).join("\n")}\n`
+    : "";
+})()}${knowledgeBlock(knowledge)}
 Referência de concorrentes (para se diferenciar, não copiar): ${competitors.map((c) => `${c.name}: ${c.topFormats.join(", ")}`).join(" | ")}.`,
             parts: [
               {
@@ -166,10 +190,13 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       if (!takes.length) throw new Error("O roteiro não usou nenhuma mídia válida da biblioteca.");
 
       // Trava anti-promessa: oferta/prazo citado na legenda precisa existir no perfil do negócio.
-      const profileText = `${business.goal} ${JSON.stringify(business.ctas)}`;
+      const profileText = `${business.goal} ${JSON.stringify(business.ctas)} ${knowledge
+        .filter((k) => k.kind === "oferta")
+        .map((k) => k.text)
+        .join(" ")}`;
       const promises = inventedPromises(`${script.caption} ${script.hook} ${script.takes.map((t) => t.overlay).join(" ")}`, profileText);
       const rationale = promises.length
-        ? `⚠️ Revise: o texto cita ${promises.map((p) => `"${p}"`).join(", ")}, que não está nas ofertas do negócio. ${script.rationale}`
+        ? `⚠️ Revise: o texto cita ${promises.map((p) => `"${p}"`).join(", ")}, que não está nas ofertas cadastradas pelo dono. ${script.rationale}`
         : script.rationale;
       if (promises.length)
         await ctx.runMutation(internal.runs.log, { runId, line: `Trava: ${promises.join(", ")} sinalizado para revisão` });

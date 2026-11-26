@@ -4,6 +4,7 @@ import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { bestSlot } from "./lib/schedule";
+import { engagementRate, learnings, simulateMetrics, type Metrics, type PostFeatures } from "./lib/learning";
 
 const takeValidator = v.object({ mediaId: v.id("media"), start: v.number(), end: v.number(), overlay: v.string() });
 
@@ -162,6 +163,19 @@ export const patchInternal = internalMutation({
     ),
     publishedAt: v.optional(v.number()),
     publishMode: v.optional(v.union(v.literal("simulado"), v.literal("instagram"))),
+    igMediaId: v.optional(v.string()),
+    metrics: v.optional(
+      v.object({
+        source: v.union(v.literal("instagram"), v.literal("simulado")),
+        reach: v.number(),
+        likes: v.number(),
+        comments: v.number(),
+        saves: v.number(),
+        shares: v.number(),
+        whatsappClicks: v.number(),
+        collectedAt: v.number(),
+      }),
+    ),
   },
   handler: async (ctx, { postId, ...patch }) => {
     const clean = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
@@ -306,7 +320,9 @@ export const publish = internalAction({
           status: "publicado",
           publishedAt: Date.now(),
           publishMode: "instagram",
+          igMediaId: published.id,
         });
+        await ctx.scheduler.runAfter(60 * 60 * 1000, internal.posts.collectMetrics, { postId });
         await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Publicado no Instagram" });
       } else {
         await ctx.runMutation(internal.posts.patchInternal, {
@@ -315,11 +331,76 @@ export const publish = internalAction({
           publishedAt: Date.now(),
           publishMode: "simulado",
         });
+        // Demo: métricas simuladas chegam em segundos para mostrar o loop de aprendizado.
+        await ctx.scheduler.runAfter(15000, internal.posts.collectMetrics, { postId });
         await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Publicação simulada (sem conta Instagram conectada)" });
       }
     } catch (error) {
       await ctx.runMutation(internal.posts.patchInternal, { postId, status: "agendado" });
       await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: (error as Error).message });
     }
+  },
+});
+
+const featuresOf = (p: Doc<"posts">): PostFeatures => ({
+  id: p._id,
+  format: p.format,
+  audioKind: p.audio.kind,
+  origin: p.origin,
+  ctaChannel: p.cta.channel,
+  hook: p.hook,
+  scheduledFor: p.publishedAt ?? p.scheduledFor,
+  takes: p.takes.length,
+});
+
+/** Coleta desempenho: Instagram Insights (real) ou simulação determinística rotulada. */
+export const collectMetrics = internalAction({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }) => {
+    const post = await ctx.runQuery(internal.posts.getInternal, { postId });
+    if (!post || post.status !== "publicado") return;
+    const token = process.env.IG_ACCESS_TOKEN;
+    let metrics: Metrics & { source: "instagram" | "simulado" };
+    if (post.publishMode === "instagram" && post.igMediaId && token) {
+      const res = (await fetch(
+        `https://graph.facebook.com/v23.0/${post.igMediaId}/insights?metric=reach,likes,comments,saved,shares&access_token=${token}`,
+      ).then((r) => r.json())) as { data?: Array<{ name: string; values?: Array<{ value: number }> }> };
+      const get = (n: string) => res.data?.find((d) => d.name === n)?.values?.[0]?.value ?? 0;
+      metrics = {
+        source: "instagram",
+        reach: get("reach"),
+        likes: get("likes"),
+        comments: get("comments"),
+        saves: get("saved"),
+        shares: get("shares"),
+        whatsappClicks: 0,
+      };
+    } else {
+      metrics = { source: "simulado", ...simulateMetrics(featuresOf(post as unknown as Doc<"posts">)) };
+    }
+    await ctx.runMutation(internal.posts.patchInternal, { postId, metrics: { ...metrics, collectedAt: Date.now() } });
+  },
+});
+
+/** O que funcionou até agora — alimenta a Nina e aparece no Estúdio. */
+export const learningsFor = query({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }) => {
+    const posts = await ctx.db
+      .query("posts")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .take(60);
+    const measured = posts.filter((p) => p.metrics);
+    const items = learnings(measured.map((p) => ({ ...featuresOf(p), metrics: p.metrics! })));
+    const avgEr = measured.length ? measured.reduce((s, p) => s + engagementRate(p.metrics!), 0) / measured.length : 0;
+    return {
+      items,
+      measured: measured.length,
+      simulated: measured.some((p) => p.metrics!.source === "simulado"),
+      avgEngagement: avgEr,
+      totalReach: measured.reduce((s, p) => s + p.metrics!.reach, 0),
+      whatsappClicks: measured.reduce((s, p) => s + p.metrics!.whatsappClicks, 0),
+    };
   },
 });

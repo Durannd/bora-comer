@@ -3,6 +3,7 @@
 import { useMutation, useQuery } from "convex/react";
 import {
   Sparkles,
+  Handshake,
   CalendarCheck,
   Clapperboard,
   Ear,
@@ -32,6 +33,7 @@ const NAV = [
   { href: "/mercado", label: "Mercado", icon: Telescope },
   { href: "/tendencias", label: "Tendências", icon: Flame },
   { href: "/visibilidade", label: "Visibilidade em IA", icon: Sparkles },
+  { href: "/parcerias", label: "Parcerias", icon: Handshake },
   { href: "/plano", label: "Plano da semana", icon: CalendarCheck },
   { href: "/estudio", label: "Estúdio", icon: Clapperboard },
   { href: "/configuracoes", label: "Negócio", icon: Settings2 },

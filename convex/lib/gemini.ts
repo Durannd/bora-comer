@@ -140,7 +140,7 @@ type GroundedResponse = {
 };
 
 /** Pergunta ao Gemini com Google Search grounding — simula o que um consumidor veria ao perguntar à IA. */
-export async function geminiGrounded(prompt: string, timeoutMs = 60000): Promise<GroundedAnswer> {
+export async function geminiGrounded(prompt: string, timeoutMs = 60000, search = true): Promise<GroundedAnswer> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new GeminiError("GEMINI_API_KEY não configurada no Convex.", false);
   const model = process.env.GEMINI_SEARCH_MODEL || GEMINI_MODEL;
@@ -155,7 +155,7 @@ export async function geminiGrounded(prompt: string, timeoutMs = 60000): Promise
         headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: prompt }] }],
-          tools: [{ google_search: {} }],
+          ...(search ? { tools: [{ google_search: {} }] } : {}),
           generationConfig: { temperature: 1 },
         }),
       });

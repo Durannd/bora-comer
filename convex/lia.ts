@@ -1,6 +1,8 @@
 // Lia · Escuta: classifica sentimento e temas de cada sinal e rascunha respostas.
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
+import type { BusinessContext } from "./businesses";
+import { knowledgeBlock } from "./lib/learning";
 import { internalAction } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { geminiJson, withFallback } from "./lib/gemini";
@@ -51,8 +53,9 @@ export const run = internalAction({
       task: "Escutando avaliações, comentários e menções",
     });
     try {
-      const business: Doc<"businesses"> = await ctx.runQuery(internal.businesses.get, { businessId });
+      const { business, knowledge }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
       let processed = 0;
+      let ownProcessed = 0;
       for (let round = 0; round < 6; round++) {
         const batch: Doc<"signals">[] = await ctx.runQuery(internal.signals.pending, { businessId, limit: 25 });
         if (!batch.length) break;
@@ -85,7 +88,7 @@ export const run = internalAction({
 - Fonte Google ou iFood não tem "direct": não mande ninguém para o direct; use WhatsApp. Instagram pode usar direct.
 - Nunca prometa reembolso, brinde ou desconto.
 - Elogio: agradecimento curto e caloroso, citando o prato mencionado.
-Para concorrentes, sem replyDraft.`,
+Para concorrentes, sem replyDraft.${knowledgeBlock(knowledge)}`,
               parts: [
                 {
                   text: JSON.stringify(
@@ -120,12 +123,17 @@ Para concorrentes, sem replyDraft.`,
         );
         await ctx.runMutation(internal.signals.saveAnalysis, { items });
         processed += items.length;
+        ownProcessed += batch.filter((b) => !b.competitorId).length;
         await ctx.runMutation(internal.runs.log, {
           runId,
           line: `${processed} sinais classificados${usedLlm ? " (Gemini)" : " (heurística)"}`,
         });
       }
-      await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: `${processed} sinais analisados` });
+      await ctx.runMutation(internal.runs.finish, {
+        runId,
+        status: "ok",
+        detail: processed ? `${ownProcessed} avaliações e comentários do seu negócio lidos` : "Nada novo para ler",
+      });
       return processed;
     } catch (error) {
       await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: (error as Error).message });

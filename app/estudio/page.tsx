@@ -20,6 +20,7 @@ import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
 import { CreatePostButton } from "@/components/app/create-post-button";
+import { LearningsCard } from "@/components/app/learnings-card";
 import { ReelPlayer } from "@/components/app/reel-player";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
@@ -42,7 +43,7 @@ export default function EstudioPage() {
 function Studio({ business }: { business: Doc<"businesses"> }) {
   const posts = useQuery(api.posts.list, { businessId: business._id });
   const pending = posts?.filter((p) => p.status === "aprovacao") ?? [];
-  const others = posts?.filter((p) => p.status === "agendado" || p.status === "publicado") ?? [];
+  const others = posts?.filter((p) => (p.status === "agendado" || p.status === "publicado") && p.takes.length > 0) ?? [];
   return (
     <div className="space-y-6">
       <Section
@@ -62,6 +63,7 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
           </div>
         )}
       </Section>
+      <LearningsCard businessId={business._id} />
       <Library business={business} />
       {others.length > 0 && (
         <Section title="Calendário" hint="Agendados e publicados">
@@ -333,6 +335,21 @@ function PostCard({ post, compact, handle }: { post: PostRow; compact?: boolean;
               ? `publicado ${formatDateTime(post.publishedAt)}`
               : formatDateTime(post.scheduledFor)}
           </p>
+        )}
+        {compact && post.metrics && (
+          <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
+            <dt className="text-muted-foreground">Alcance</dt>
+            <dd className="text-right tabular-nums">{post.metrics.reach.toLocaleString("pt-BR")}</dd>
+            <dt className="text-muted-foreground">Curtidas</dt>
+            <dd className="text-right tabular-nums">{post.metrics.likes.toLocaleString("pt-BR")}</dd>
+            <dt className="text-muted-foreground">Salvamentos</dt>
+            <dd className="text-right tabular-nums">{post.metrics.saves.toLocaleString("pt-BR")}</dd>
+            <dt className="text-muted-foreground">Cliques no WhatsApp</dt>
+            <dd className="text-right tabular-nums">{post.metrics.whatsappClicks.toLocaleString("pt-BR")}</dd>
+            {post.metrics.source === "simulado" && (
+              <dd className="text-muted-foreground col-span-2 text-[10px]">métricas simuladas · Instagram não conectado</dd>
+            )}
+          </dl>
         )}
         {post.render.status !== "preview" && (
           <p className={cn("mt-2 text-xs", post.render.status === "erro" ? "text-destructive" : "text-muted-foreground")}>

@@ -6,6 +6,7 @@ import { internalAction, mutation } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
+import { knowledgeBlock } from "./lib/learning";
 import { cut } from "./lib/text";
 
 type PlanItem = {
@@ -46,7 +47,7 @@ export const plan = internalAction({
   handler: async (ctx, { businessId }): Promise<number> => {
     const runId = await ctx.runMutation(internal.runs.start, { businessId, agent: "maya", task: "Montando o plano da semana" });
     try {
-      const { business, insights, trends }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
+      const { business, insights, trends, knowledge }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
       const activeTrends = trends
         .filter((t) => t.status === "ativa")
         .sort((a, b) => b.score - a.score)
@@ -65,7 +66,7 @@ export const plan = internalAction({
       if (hasGemini()) {
         try {
           const out = await geminiJson<{ items: PlanItem[] }>({
-            system: `Você é Maya, gerente geral do ${business.name}. O dono tem POUCO tempo. Monte o plano desta semana com 5 a 8 ações priorizadas (priority 1–5, 5 = fazer hoje), misturando: operacional (o que mudar na cozinha/entrega/atendimento para corrigir os gaps — concreto, barato, com dono claro), reputacao (responder avaliações, pedir avaliação para clientes satisfeitos) e conteudo (posts a partir das tendências e forças). Cada ação: title até 70 caracteres no imperativo, detail com o passo a passo em até 2 frases e o resultado esperado, dueLabel curto e realista a partir de "hoje" informado ("hoje", "até sexta", "esta semana"); mudança de cardápio nunca é para o mesmo dia. Ligue cada ação ao índice do insight e/ou da tendência que a motivou. Objetivo do dono: ${business.goal}. Ações de conteúdo NÃO podem pressupor desconto, cupom ou brinde: se uma oferta fizer sentido, crie antes uma ação operacional para o dono decidir a oferta.`,
+            system: `Você é Maya, gerente geral do ${business.name}. O dono tem POUCO tempo. Monte o plano desta semana com 5 a 8 ações priorizadas (priority 1–5, 5 = fazer hoje), misturando: operacional (o que mudar na cozinha/entrega/atendimento para corrigir os gaps — concreto, barato, com dono claro), reputacao (responder avaliações, pedir avaliação para clientes satisfeitos) e conteudo (posts a partir das tendências e forças). Cada ação: title até 70 caracteres no imperativo, detail com o passo a passo em até 2 frases e o resultado esperado, dueLabel curto e realista a partir de "hoje" informado ("hoje", "até sexta", "esta semana"); mudança de cardápio nunca é para o mesmo dia. Ligue cada ação ao índice do insight e/ou da tendência que a motivou. Objetivo do dono: ${business.goal}. Ações de conteúdo NÃO podem pressupor desconto, cupom ou brinde: se uma oferta fizer sentido, crie antes uma ação operacional para o dono decidir a oferta (a menos que já exista nas ofertas vigentes).${knowledgeBlock(knowledge)}`,
             parts: [
               {
                 text: JSON.stringify({

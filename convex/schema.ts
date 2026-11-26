@@ -185,6 +185,20 @@ export default defineSchema({
     }),
     publishedAt: v.optional(v.number()),
     publishMode: v.optional(v.union(v.literal("simulado"), v.literal("instagram"))),
+    igMediaId: v.optional(v.string()),
+    // Desempenho pós-publicação: Instagram Insights (real) ou simulado na demo, sempre rotulado.
+    metrics: v.optional(
+      v.object({
+        source: v.union(v.literal("instagram"), v.literal("simulado")),
+        reach: v.number(),
+        likes: v.number(),
+        comments: v.number(),
+        saves: v.number(),
+        shares: v.number(),
+        whatsappClicks: v.number(),
+        collectedAt: v.number(),
+      }),
+    ),
     createdAt: v.number(),
   }).index("by_business", ["businessId", "createdAt"]),
 
@@ -198,6 +212,32 @@ export default defineSchema({
     startedAt: v.number(),
     finishedAt: v.optional(v.number()),
   }).index("by_business", ["businessId", "startedAt"]),
+
+  // Base de conhecimento do dono: fatos, ofertas vigentes e limites que todos os agentes respeitam.
+  knowledge: defineTable({
+    businessId: v.id("businesses"),
+    kind: v.union(v.literal("oferta"), v.literal("fato"), v.literal("nao_fazer"), v.literal("historia")),
+    text: v.string(),
+    createdAt: v.number(),
+  }).index("by_business", ["businessId", "createdAt"]),
+
+  // Microinfluenciadores locais sugeridos (feature leve; dados de exemplo sem Firecrawl).
+  creators: defineTable({
+    businessId: v.id("businesses"),
+    name: v.string(),
+    handle: v.string(),
+    platform: v.string(),
+    niche: v.string(),
+    neighborhood: v.string(),
+    followers: v.string(),
+    fit: v.number(),
+    why: v.string(),
+    origin: v.union(v.literal("exemplo"), v.literal("firecrawl")),
+    sourceUrl: v.optional(v.string()),
+    brief: v.optional(v.string()),
+    status: v.union(v.literal("sugerido"), v.literal("briefing"), v.literal("descartado")),
+    createdAt: v.number(),
+  }).index("by_business", ["businessId", "fit"]),
 
   // Visibilidade em respostas de IA (GEO/AEO): uma medição por rodada da Vera.
   visibilityRuns: defineTable({

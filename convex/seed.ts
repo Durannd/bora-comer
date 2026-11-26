@@ -6,6 +6,7 @@ import { requireAdmin } from "./lib/protect";
 import type { Id } from "./_generated/dataModel";
 import { DEMO_SLUG } from "./businesses";
 import { pseudonymize } from "./lib/text";
+import { simulateMetrics } from "./lib/learning";
 
 const DAY = 86400000;
 
@@ -124,7 +125,19 @@ export const resetDemo = mutation({
       .unique();
     if (existing) {
       const id = existing._id;
-      for (const table of ["competitors", "signals", "insights", "trends", "actions", "posts", "agentRuns", "reports"] as const) {
+      for (const table of [
+        "competitors",
+        "signals",
+        "insights",
+        "trends",
+        "actions",
+        "posts",
+        "agentRuns",
+        "reports",
+        "knowledge",
+        "creators",
+        "visibilityRuns",
+      ] as const) {
         const rows = await ctx.db
           .query(table)
           .withIndex("by_business", (q) => q.eq("businessId", id))
@@ -196,6 +209,113 @@ export const resetDemo = mutation({
           analyzed: false,
         });
       }
+    }
+    // Base de conhecimento do dono (o que os agentes podem afirmar).
+    const knowledge: Array<{ kind: "oferta" | "fato" | "nao_fazer" | "historia"; text: string }> = [
+      { kind: "oferta", text: "Terça do smash: smash duplo + batata rústica por R$ 39, só pelo WhatsApp" },
+      { kind: "fato", text: "Abre de terça a domingo, 18h às 23h30; sábado e domingo também no almoço (11h30–15h)" },
+      { kind: "fato", text: "Pão brioche feito na casa todo dia; carne moída na hora" },
+      { kind: "fato", text: "Tem 1 burger vegetariano (grão-de-bico), que esgota cedo no fim de semana" },
+      { kind: "nao_fazer", text: "Não prometer tempo de entrega — o delivery é por app terceirizado" },
+      { kind: "nao_fazer", text: "Não falar mal de concorrentes nem de outros bairros" },
+      { kind: "historia", text: "Começou em 2022 como food truck na Praça 29 de Março, no Mercês" },
+    ];
+    for (const k of knowledge) await ctx.db.insert("knowledge", { businessId, ...k, createdAt: now });
+
+    // Histórico de posts já publicados, com métricas, para o loop de aprendizado ter base desde o início.
+    const HISTORY = [
+      {
+        title: "Smash na chapa (bastidor)",
+        format: "reel" as const,
+        audio: "original" as const,
+        origin: "manual" as const,
+        hook: "Escuta esse barulho 🔊",
+        hour: 18,
+        daysAgo: 6,
+      },
+      {
+        title: "Cardápio da semana",
+        format: "carrossel" as const,
+        audio: "royalty_free" as const,
+        origin: "manual" as const,
+        hook: "Novidades no cardápio desta semana, vem conferir tudo o que preparamos",
+        hour: 15,
+        daysAgo: 9,
+      },
+      {
+        title: "Dia do pagamento",
+        format: "reel" as const,
+        audio: "em_alta" as const,
+        origin: "tendencia" as const,
+        hook: "Caiu o salário?",
+        hour: 19,
+        daysAgo: 12,
+      },
+      {
+        title: "Foto do combo",
+        format: "foto" as const,
+        audio: "royalty_free" as const,
+        origin: "manual" as const,
+        hook: "Combo completo para você aproveitar com quem você ama",
+        hour: 10,
+        daysAgo: 15,
+      },
+      {
+        title: "Resposta à reclamação de batata",
+        format: "reel" as const,
+        audio: "original" as const,
+        origin: "insight" as const,
+        hook: "Batata murcha? Nunca mais",
+        hour: 18,
+        daysAgo: 20,
+      },
+      {
+        title: "Milkshake de doce de leite",
+        format: "carrossel" as const,
+        audio: "original" as const,
+        origin: "manual" as const,
+        hook: "Doce de leite de verdade",
+        hour: 12,
+        daysAgo: 24,
+      },
+    ];
+    for (const h of HISTORY) {
+      const day = new Date(now - h.daysAgo * DAY - 3 * 3600000);
+      const at = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), h.hour + 3, 0, 0);
+      const takes = h.format === "foto" ? 1 : 4;
+      const metrics = simulateMetrics({
+        id: `hist-${h.title}`,
+        format: h.format,
+        audioKind: h.audio,
+        origin: h.origin,
+        ctaChannel: "whatsapp",
+        hook: h.hook,
+        scheduledFor: at,
+        takes,
+      });
+      await ctx.db.insert("posts", {
+        businessId,
+        origin: h.origin,
+        title: h.title,
+        format: h.format,
+        hook: h.hook,
+        takes: [],
+        caption: "(post anterior — histórico de demonstração)",
+        hashtags: [],
+        cta: { channel: "whatsapp", text: "Peça pelo WhatsApp" },
+        audio: {
+          kind: h.audio,
+          name: h.audio === "original" ? "Som original" : h.audio === "em_alta" ? "Áudio em alta" : "Música de banco",
+        },
+        scheduledFor: at,
+        rationale: "Histórico de demonstração",
+        status: "publicado",
+        render: { status: "preview" },
+        publishedAt: at,
+        publishMode: "simulado",
+        metrics: { source: "simulado", ...metrics, collectedAt: at + DAY },
+        createdAt: at,
+      });
     }
     return businessId;
   },

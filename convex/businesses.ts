@@ -10,6 +10,8 @@ export type BusinessContext = {
   insights: Doc<"insights">[];
   trends: Doc<"trends">[];
   media: Doc<"media">[];
+  knowledge: Doc<"knowledge">[];
+  posts: Doc<"posts">[];
 };
 
 export const DEMO_SLUG = "bora-comer";
@@ -97,6 +99,15 @@ export const context = internalQuery({
       .query("media")
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
       .collect();
-    return { business, competitors, signals, insights, trends, media };
+    const knowledge = await ctx.db
+      .query("knowledge")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .collect();
+    const posts = await ctx.db
+      .query("posts")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .take(40);
+    return { business, competitors, signals, insights, trends, media, knowledge, posts };
   },
 });

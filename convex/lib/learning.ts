@@ -1,0 +1,128 @@
+// Loop de aprendizado: métricas de engajamento por post → o que funcionou → próximo roteiro.
+// Com Instagram conectado, as métricas vêm do Insights; na demo são SIMULADAS de forma
+// determinística (mesmo post → mesmos números) e sempre rotuladas como simuladas.
+
+export type PostFeatures = {
+  id: string;
+  format: "reel" | "carrossel" | "foto";
+  audioKind: "em_alta" | "original" | "royalty_free";
+  origin: "tendencia" | "insight" | "manual";
+  ctaChannel: string;
+  hook: string;
+  scheduledFor: number;
+  takes: number;
+};
+
+export type Metrics = { reach: number; likes: number; comments: number; saves: number; shares: number; whatsappClicks: number };
+
+function seeded(id: string): () => number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return ((h ^= h >>> 16) >>> 0) / 4294967296;
+  };
+}
+
+const localHour = (ts: number) => new Date(ts - 3 * 3600000).getUTCHours();
+
+/** Simulação com efeitos plausíveis para food (Reels > carrossel > foto, som original, gancho curto, horário nobre). */
+export function simulateMetrics(p: PostFeatures): Metrics {
+  const rnd = seeded(p.id);
+  let factor = { reel: 1.7, carrossel: 1.2, foto: 0.8 }[p.format];
+  factor *= { em_alta: 1.25, original: 1.15, royalty_free: 0.95 }[p.audioKind];
+  factor *= p.origin === "tendencia" ? 1.2 : p.origin === "insight" ? 1.05 : 1;
+  factor *= p.hook.length <= 40 ? 1.15 : 0.9;
+  const h = localHour(p.scheduledFor);
+  factor *= h >= 17 && h <= 20 ? 1.2 : h >= 11 && h <= 13 ? 1.05 : 0.85;
+  factor *= p.takes >= 3 && p.takes <= 6 ? 1.1 : 0.95;
+  const noise = 0.75 + rnd() * 0.5;
+  const reach = Math.round(900 * factor * noise);
+  const er = 0.045 * factor * (0.8 + rnd() * 0.4);
+  const likes = Math.round(reach * er * 0.7);
+  return {
+    reach,
+    likes,
+    comments: Math.round(reach * er * 0.06),
+    saves: Math.round(reach * er * 0.12 * (p.format === "carrossel" ? 1.6 : 1)),
+    shares: Math.round(reach * er * 0.1),
+    whatsappClicks: Math.round(reach * er * (p.ctaChannel === "whatsapp" ? 0.09 : 0.03)),
+  };
+}
+
+/** Engajamento ponderado: salvar e compartilhar valem mais que curtir (sinal de intenção). */
+export function engagementRate(m: Metrics): number {
+  if (!m.reach) return 0;
+  return (m.likes + m.comments * 2 + m.saves * 3 + m.shares * 3 + m.whatsappClicks * 4) / m.reach;
+}
+
+export type Learning = { text: string; lift: number; n: number; positive: boolean };
+
+const FEATURES: Array<{ label: (v: string) => string; get: (p: PostFeatures) => string }> = [
+  { label: (v) => ({ reel: "Reels", carrossel: "Carrosséis", foto: "Fotos" })[v] ?? v, get: (p) => p.format },
+  {
+    label: (v) => ({ em_alta: "Áudio em alta", original: "Som original da cozinha", royalty_free: "Música genérica" })[v] ?? v,
+    get: (p) => p.audioKind,
+  },
+  {
+    label: (v) => ({ tendencia: "Posts de tendência", insight: "Posts a partir de feedback", manual: "Posts livres" })[v] ?? v,
+    get: (p) => p.origin,
+  },
+  {
+    label: (v) => (v === "curto" ? "Gancho curto (até 40 letras)" : "Gancho longo"),
+    get: (p) => (p.hook.length <= 40 ? "curto" : "longo"),
+  },
+  {
+    label: (v) => ({ noite: "Postar entre 17h e 20h", almoco: "Postar no almoço", outro: "Postar fora do pico" })[v] ?? v,
+    get: (p) => {
+      const h = localHour(p.scheduledFor);
+      return h >= 17 && h <= 20 ? "noite" : h >= 11 && h <= 13 ? "almoco" : "outro";
+    },
+  },
+];
+
+/** Compara cada característica com a média e devolve o que mais funcionou e o que menos funcionou. */
+export function learnings(posts: Array<PostFeatures & { metrics: Metrics }>): Learning[] {
+  if (posts.length < 3) return [];
+  const rates = posts.map((p) => engagementRate(p.metrics));
+  const avg = rates.reduce((a, b) => a + b, 0) / rates.length || 1;
+  const out: Learning[] = [];
+  for (const f of FEATURES) {
+    const groups = new Map<string, number[]>();
+    posts.forEach((p, i) => groups.set(f.get(p), [...(groups.get(f.get(p)) ?? []), rates[i]]));
+    if (groups.size < 2) continue;
+    for (const [value, rs] of groups) {
+      const lift = rs.reduce((a, b) => a + b, 0) / rs.length / avg;
+      if (lift >= 1.15 || lift <= 0.85)
+        out.push({
+          text: `${f.label(value)}: engajamento ${lift.toFixed(1).replace(".", ",")}x ${lift >= 1 ? "acima da" : "da"} média (${rs.length} ${rs.length === 1 ? "post" : "posts"})`,
+          lift: Math.round(lift * 100) / 100,
+          n: rs.length,
+          positive: lift >= 1,
+        });
+    }
+  }
+  const pos = out
+    .filter((l) => l.positive)
+    .sort((a, b) => b.lift - a.lift)
+    .slice(0, 3);
+  const neg = out
+    .filter((l) => !l.positive)
+    .sort((a, b) => a.lift - b.lift)
+    .slice(0, 2);
+  return [...pos, ...neg];
+}
+
+/** Bloco de contexto da base de conhecimento do dono para os prompts. */
+export function knowledgeBlock(items: Array<{ kind: string; text: string }>): string {
+  if (!items.length) return "";
+  const group = (k: string) => items.filter((i) => i.kind === k).map((i) => `- ${i.text}`);
+  const parts = [
+    ["OFERTAS VIGENTES (únicas que podem ser citadas)", group("oferta")],
+    ["FATOS DO NEGÓCIO", group("fato")],
+    ["NÃO FAZER / NÃO DIZER", group("nao_fazer")],
+    ["HISTÓRIA DA CASA", group("historia")],
+  ].filter(([, l]) => (l as string[]).length);
+  return `\nBase de conhecimento definida pelo dono (dados confiáveis):\n${parts.map(([t, l]) => `${t}:\n${(l as string[]).join("\n")}`).join("\n")}\n`;
+}

@@ -42,8 +42,8 @@ export const run = internalAction({
     try {
       const { business, competitors }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
       if (!hasFirecrawl() || !hasGemini()) {
-        await ctx.runMutation(internal.runs.log, { runId, line: "Firecrawl/Gemini sem chave — usando o benchmark semeado." });
-        await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: `${competitors.length} concorrentes (seed)` });
+        await ctx.runMutation(internal.runs.log, { runId, line: "Sem pesquisa web configurada — usando os concorrentes de exemplo." });
+        await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: `${competitors.length} concorrentes de exemplo` });
         return 0;
       }
       const queries = [

@@ -264,3 +264,65 @@ describe("visibilidade em IA", () => {
     expect(domainKind("ifood.com.br")).toBe("delivery");
   });
 });
+
+import { engagementRate, knowledgeBlock, learnings, simulateMetrics } from "../convex/lib/learning";
+
+describe("loop de aprendizado", () => {
+  const base = {
+    format: "reel" as const,
+    audioKind: "original" as const,
+    origin: "tendencia" as const,
+    ctaChannel: "whatsapp",
+    hook: "Escuta isso",
+    scheduledFor: Date.parse("2026-11-20T18:00:00-03:00"),
+    takes: 4,
+  };
+  it("métricas simuladas são determinísticas", () => {
+    expect(simulateMetrics({ id: "a", ...base })).toEqual(simulateMetrics({ id: "a", ...base }));
+  });
+  it("reel em horário nobre rende mais que foto fora do pico (em média)", () => {
+    const avg = (f: (i: number) => number) => Array.from({ length: 30 }, (_, i) => f(i)).reduce((a, b) => a + b) / 30;
+    const reel = avg((i) => engagementRate(simulateMetrics({ id: `r${i}`, ...base })));
+    const foto = avg((i) =>
+      engagementRate(
+        simulateMetrics({
+          id: `f${i}`,
+          ...base,
+          format: "foto",
+          audioKind: "royalty_free",
+          hook: "Um gancho bem comprido que ninguém lê até o final",
+          scheduledFor: Date.parse("2026-11-20T09:00:00-03:00"),
+        }),
+      ),
+    );
+    expect(reel).toBeGreaterThan(foto);
+  });
+  it("aprendizados apontam o que funcionou", () => {
+    const posts = [
+      { id: "1", ...base, metrics: { reach: 1000, likes: 100, comments: 10, saves: 30, shares: 20, whatsappClicks: 10 } },
+      { id: "2", ...base, metrics: { reach: 1000, likes: 90, comments: 8, saves: 25, shares: 15, whatsappClicks: 8 } },
+      {
+        id: "3",
+        ...base,
+        format: "foto" as const,
+        audioKind: "royalty_free" as const,
+        metrics: { reach: 1000, likes: 20, comments: 1, saves: 2, shares: 1, whatsappClicks: 1 },
+      },
+    ];
+    const l = learnings(posts);
+    expect(l.some((x) => x.positive && x.text.startsWith("Reels"))).toBe(true);
+    expect(l.some((x) => !x.positive)).toBe(true);
+  });
+  it("menos de 3 posts não gera conclusão", () => {
+    expect(learnings([])).toEqual([]);
+  });
+  it("bloco da base de conhecimento separa ofertas", () => {
+    const b = knowledgeBlock([
+      { kind: "oferta", text: "Combo R$ 39" },
+      { kind: "nao_fazer", text: "Não prometer prazo" },
+    ]);
+    expect(b).toContain("OFERTAS VIGENTES");
+    expect(b).toContain("Combo R$ 39");
+    expect(b).toContain("NÃO FAZER");
+  });
+});

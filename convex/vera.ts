@@ -195,11 +195,24 @@ export const run = internalAction({
       const n = SAMPLES();
       const results: Array<PromptResult & { samples: Array<PromptResult["samples"][number] & { excerpt: string }> }> = [];
       let searchEntryPoint: string | undefined;
+      // Motor: Gemini com busca do Google; se a cota de busca acabar, mede a "memória do modelo" (sem busca).
+      let useSearch = true;
+      try {
+        await geminiGrounded(specs[0].prompt, 60000, true);
+      } catch (error) {
+        if (!/429|cota|quota|PERMISSION|403/i.test((error as Error).message)) throw error;
+        useSearch = false;
+        await log("Cota de busca do Google esgotada — medindo o que o modelo sabe sem busca");
+        await ctx.runMutation(internal.vera.patchRun, {
+          visibilityRunId,
+          patch: { engine: `Gemini sem busca — memória do modelo (${process.env.GEMINI_MODEL || "gemini-3.1-flash-lite"})` },
+        });
+      }
 
       for (const spec of specs) {
         await log(`Pergunta: “${spec.prompt}” (${n}x)`);
         const answers = [];
-        for (let i = 0; i < n; i++) answers.push(await geminiGrounded(spec.prompt));
+        for (let i = 0; i < n; i++) answers.push(await geminiGrounded(spec.prompt, 60000, useSearch));
         searchEntryPoint ??= answers.find((a) => a.searchEntryPoint)?.searchEntryPoint;
 
         // Extração estruturada: quem foi citado, em que ordem e por quê.

@@ -17,7 +17,7 @@ const INTENT_LABEL: Record<string, string> = {
   descoberta: "“Onde comer… no bairro?”",
   prato: "“Onde comer o melhor [prato]?”",
   atributo: "“Com delivery bom…”",
-  marca: "“O [seu negócio] é bom?”",
+  marca: "A IA sabe quem você é?",
 };
 const OWNER: Record<string, { label: string; agent?: AgentKey }> = {
   dono: { label: "Você" },
@@ -183,6 +183,13 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
           </ul>
         </Section>
         <Section title="De onde a IA tira as respostas" hint="Fontes citadas pelo Google Search no grounding — é aqui que dá para agir">
+          {(run.topDomains ?? []).length === 0 && (
+            <p className="text-muted-foreground text-sm">
+              {run.engine.includes("sem busca")
+                ? "Esta medição usou só a memória do modelo (sem busca na web), então não há fontes citadas. Com a cota de busca do Google ativa, a Vera mostra aqui os sites que a IA consultou."
+                : "A IA não citou fontes nesta rodada."}
+            </p>
+          )}
           <ul className="divide-y text-sm">
             {(run.topDomains ?? []).map((d) => (
               <li key={d.domain} className="flex items-center gap-3 py-2">

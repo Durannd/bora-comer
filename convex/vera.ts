@@ -87,9 +87,10 @@ const extractSchema = {
       type: "ARRAY",
       items: {
         type: "OBJECT",
-        required: ["index", "position", "restaurants"],
+        required: ["index", "position", "restaurants", "recognized"],
         properties: {
           index: { type: "INTEGER" },
+          recognized: { type: "BOOLEAN" },
           position: { type: "INTEGER" },
           restaurants: {
             type: "ARRAY",
@@ -216,10 +217,15 @@ export const run = internalAction({
         searchEntryPoint ??= answers.find((a) => a.searchEntryPoint)?.searchEntryPoint;
 
         // Extração estruturada: quem foi citado, em que ordem e por quê.
-        let extracted: Array<{ index: number; position: number; restaurants: Array<{ name: string; reason: string }> }> = [];
+        let extracted: Array<{
+          index: number;
+          position: number;
+          recognized: boolean;
+          restaurants: Array<{ name: string; reason: string }>;
+        }> = [];
         try {
           const out = await geminiJson<{ samples: typeof extracted }>({
-            system: `Extraia de cada resposta os estabelecimentos recomendados, na ordem em que aparecem, com o motivo citado (até 12 palavras). position = posição em que "${business.name}" aparece (1 = primeiro), ou 0 se não aparece. Não invente estabelecimentos que não estão no texto.`,
+            system: `Extraia de cada resposta os estabelecimentos recomendados, na ordem em que aparecem, com o motivo citado (até 12 palavras). position = posição em que "${business.name}" aparece (1 = primeiro), ou 0 se não aparece. recognized = true SOMENTE se a resposta traz informação específica e verificável sobre "${business.name}" (endereço, pratos, opiniões de clientes); false se diz não ter informações, confunde com outro lugar ou responde de forma genérica. Não invente estabelecimentos que não estão no texto.`,
             parts: [{ text: JSON.stringify(answers.map((a, index) => ({ index, resposta: cut(a.text, 3000) }))) }],
             schema: extractSchema,
             temperature: 0,
@@ -230,7 +236,8 @@ export const run = internalAction({
         }
         const samples = answers.map((a, i) => {
           const ex = extracted.find((e) => e.index === i);
-          const mentioned = mentions(a.text, business.name) || (ex?.position ?? 0) > 0;
+          // Na pergunta de marca o nome já está no prompt: conta só se a IA realmente reconhece o negócio.
+          const mentioned = spec.intent === "marca" ? Boolean(ex?.recognized) : mentions(a.text, business.name) || (ex?.position ?? 0) > 0;
           return {
             mentioned,
             position: mentioned ? Math.max(1, ex?.position ?? 1) : 0,

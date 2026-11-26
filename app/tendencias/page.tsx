@@ -1,14 +1,23 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
+import dynamic from "next/dynamic";
+import { useEffect, useState } from "react";
 import { Clock, CloudRain, ExternalLink, Flame, PartyPopper, Search, Sparkles, X } from "lucide-react";
 import { AppShell } from "@/components/app/app-shell";
 import { CreatePostButton } from "@/components/app/create-post-button";
 import { ScoreBar, Section } from "@/components/app/ui-bits";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { KIND_COLOR, KIND_ORDER, KIND_SHORT } from "@/components/three/trend-radar-3d";
+import { use3DSupport } from "@/hooks/use-3d-support";
 import { formatDateTime } from "@/lib/agents";
 import { cn } from "@/lib/utils";
+
+const TrendRadar3D = dynamic(() => import("@/components/three/trend-radar-3d"), {
+  ssr: false,
+  loading: () => <div className="text-muted-foreground grid h-full place-items-center text-sm">Ligando o radar…</div>,
+});
 
 const KIND = {
   busca: { label: "Busca em alta", icon: Search },
@@ -35,13 +44,79 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
   const dismiss = useMutation(api.trends.dismiss);
   const active = trends?.filter((t) => t.status !== "descartada") ?? [];
   const dropped = trends?.filter((t) => t.status === "descartada") ?? [];
+  const support = use3DSupport();
+  const [selected, setSelected] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Clicar num ponto do radar leva ao card da tendência.
+  useEffect(() => {
+    if (!selected) return;
+    document.getElementById(`trend-${selected}`)?.scrollIntoView({ behavior: support.reducedMotion ? "auto" : "smooth", block: "center" });
+  }, [selected, support.reducedMotion]);
+
+  const radarTrends = (trends ?? []).map((t) => ({
+    id: t._id,
+    label: t.label,
+    kind: t.kind,
+    score: t.score,
+    velocity: t.scores.velocity,
+    relevance: t.scores.relevance,
+    status: t.status,
+    hoursLeft: (t.deadline - now) / 3600000,
+  }));
 
   return (
     <div className="space-y-6">
-      <div className="bg-card text-muted-foreground rounded-2xl border px-5 py-3 text-xs">
-        <b className="text-foreground">Como pontuamos:</b> score = segurança × (0,30·velocidade + 0,30·relevância + 0,25·encaixe com a sua
-        mídia + 0,15·prazo). Abaixo de 0,7 de segurança (tragédia, política, polêmica, marca de terceiro) a tendência é descartada.
-      </div>
+      {support.ready && support.webgl && trends && trends.length > 0 && (
+        <section className="bg-card overflow-hidden rounded-2xl border">
+          <div className="grid lg:grid-cols-[1fr_260px]">
+            <div className="relative h-[380px] sm:h-[440px]">
+              <TrendRadar3D trends={radarTrends} selected={selected} onSelect={setSelected} reducedMotion={support.reducedMotion} />
+              <p className="text-muted-foreground pointer-events-none absolute bottom-2 left-3 text-[11px]">
+                Arraste para girar · passe o mouse ou clique num ponto
+              </p>
+            </div>
+            <div className="border-t p-5 text-sm lg:border-t-0 lg:border-l">
+              <h2 className="font-display mb-2 text-lg">Como ler o radar</h2>
+              <ul className="text-muted-foreground space-y-1.5 text-xs">
+                <li>
+                  <b className="text-foreground">Mais perto do centro</b> = maior score, vale mais a pena postar.
+                </li>
+                <li>
+                  <b className="text-foreground">Mais alto</b> = mais relevante para o seu público.
+                </li>
+                <li>
+                  <b className="text-foreground">Maior</b> = está crescendo mais rápido.
+                </li>
+                <li>
+                  <b className="text-foreground">Piscando</b> = o prazo acaba em menos de 48h.
+                </li>
+                <li>
+                  <b className="text-foreground">Cinza na borda</b> = ignorada de propósito.
+                </li>
+              </ul>
+              <div className="mt-4 flex flex-wrap gap-x-3 gap-y-1.5">
+                {KIND_ORDER.map((k) => (
+                  <span key={k} className="flex items-center gap-1 text-xs">
+                    <span className="size-2.5 rounded-full" style={{ background: KIND_COLOR[k] }} /> {KIND_SHORT[k]}
+                  </span>
+                ))}
+              </div>
+              <details className="text-muted-foreground mt-4 text-xs">
+                <summary className="text-foreground cursor-pointer font-medium">Como calculamos o score?</summary>
+                <p className="mt-1.5">
+                  score = segurança × (0,30·velocidade + 0,30·relevância + 0,25·encaixe com a sua mídia + 0,15·prazo). Abaixo de 70% de
+                  segurança (tragédia, política, polêmica, marca de terceiro) a tendência é descartada.
+                </p>
+              </details>
+            </div>
+          </div>
+        </section>
+      )}
 
       {trends !== undefined && active.length === 0 && (
         <p className="text-muted-foreground text-sm">O Radar ainda não rodou. Clique em “Rodar agentes”.</p>
@@ -53,7 +128,12 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
           return (
             <article
               key={t._id}
-              className={cn("bg-card rise-in flex flex-col rounded-2xl border p-5", t.status === "usada" && "opacity-70")}
+              id={`trend-${t._id}`}
+              className={cn(
+                "bg-card rise-in flex scroll-mt-24 flex-col rounded-2xl border p-5 transition-shadow",
+                t.status === "usada" && "opacity-70",
+                selected === t._id && "ring-ember shadow-lg ring-2",
+              )}
             >
               <header className="mb-2 flex items-start gap-3">
                 <span className="bg-ember-soft text-ember grid size-9 shrink-0 place-items-center rounded-full">
@@ -119,7 +199,7 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
         <Section title="Ignoradas de propósito" hint="Em alta, mas sem relação com a marca ou arriscadas. Transparência: você vê o porquê.">
           <ul className="divide-y text-sm">
             {dropped.map((t) => (
-              <li key={t._id} className="flex gap-3 py-2">
+              <li key={t._id} id={`trend-${t._id}`} className={cn("flex scroll-mt-24 gap-3 rounded-lg py-2", selected === t._id && "bg-ember-soft")}>
                 <span className="w-48 shrink-0 truncate font-medium">{t.label}</span>
                 <span className="text-muted-foreground flex-1">{t.rationale}</span>
                 <span className="text-muted-foreground shrink-0 text-xs">seg. {Math.round(t.scores.safety * 100)}</span>

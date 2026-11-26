@@ -32,13 +32,13 @@ export function AgentOffice({ businessId }: { businessId: Id<"businesses"> }) {
   const runs = useQuery(api.runs.recent, { businessId, limit: 60 });
   const runAgent = useMutation(api.maya.runAgent);
   return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {ORDER.map((key) => {
         const latest = runs?.find((r) => r.agent === key);
         const working = latest?.status === "rodando";
         const a = AGENTS[key];
         return (
-          <div key={key} className={cn("bg-card relative rounded-xl border p-4 transition-shadow", working && "border-mustard shadow-md")}>
+          <div key={key} className={cn("bg-card relative min-w-0 rounded-xl border p-4 transition-shadow", working && "border-mustard shadow-md")}>
             <div className="flex items-start gap-3">
               <AgentAvatar agent={key} working={working} />
               <div className="min-w-0 flex-1">

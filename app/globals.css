@@ -138,3 +138,9 @@ html { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) {
   .agent-working, .ken-burns, .rise-in { animation: none; }
 }
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+}

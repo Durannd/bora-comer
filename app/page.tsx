@@ -3,7 +3,8 @@
 import { useQuery } from "convex/react";
 import { ArrowRight, Clock } from "lucide-react";
 import Link from "next/link";
-import { ActivityFeed, AgentOffice } from "@/components/app/agent-office";
+import { ActivityFeed } from "@/components/app/agent-office";
+import { OfficeSection } from "@/components/app/office-section";
 import { AppShell } from "@/components/app/app-shell";
 import { KindBadge, Section, Stat } from "@/components/app/ui-bits";
 import { api } from "@/convex/_generated/api";
@@ -55,8 +56,8 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
         />
       </div>
 
-      <Section title="Escritório virtual" hint="Cada card é um agente trabalhando de verdade — atualiza ao vivo.">
-        <AgentOffice businessId={business._id} />
+      <Section title="Escritório virtual" hint="Cada agente trabalha de verdade nos dados do negócio — a cena atualiza ao vivo.">
+        <OfficeSection businessId={business._id} />
       </Section>
 
       <div className="grid gap-6 lg:grid-cols-3">

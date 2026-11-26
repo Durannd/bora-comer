@@ -8,6 +8,7 @@ import { AppShell } from "@/components/app/app-shell";
 import { CreatePostButton } from "@/components/app/create-post-button";
 import { KindBadge, Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { relativeTime } from "@/lib/agents";
@@ -34,18 +35,29 @@ function Plan({ business }: { business: Doc<"businesses"> }) {
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-      <div className="space-y-3">
+      <div className="min-w-0 space-y-3">
+        {actions === undefined &&
+          Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-24 w-full rounded-2xl" aria-hidden="true" />)}
         {actions?.length === 0 && <p className="text-muted-foreground text-sm">Sem plano ainda. Clique em “Rodar agentes”.</p>}
         {actions?.map((a) => (
           <article key={a._id} className={cn("bg-card rise-in flex gap-4 rounded-2xl border p-4", a.status === "feita" && "opacity-60")}>
-            <button onClick={() => toggle({ actionId: a._id })} className="mt-0.5 shrink-0" title="Marcar como feita">
+            <button
+              onClick={() => toggle({ actionId: a._id })}
+              className="mt-0.5 shrink-0"
+              title={a.status === "feita" ? "Marcar como não feita" : "Marcar como feita"}
+              aria-label={a.status === "feita" ? `Desmarcar: ${a.title}` : `Marcar como feita: ${a.title}`}
+              aria-pressed={a.status === "feita"}
+            >
               {a.status === "feita" ? <CheckCircle2 className="text-basil size-5" /> : <Circle className="text-muted-foreground size-5" />}
             </button>
             <div className="min-w-0 flex-1">
               <div className="mb-1 flex flex-wrap items-center gap-2">
                 <KindBadge kind={a.kind} />
                 <span className="text-ember text-xs font-medium">{a.dueLabel}</span>
-                <span className="text-muted-foreground text-xs">{"●".repeat(a.priority)}</span>
+                <span className="text-muted-foreground text-xs">
+                  <span aria-hidden="true">{"●".repeat(a.priority)}</span>
+                  <span className="sr-only">Prioridade {a.priority} de 5</span>
+                </span>
               </div>
               <h3 className={cn("font-medium", a.status === "feita" && "line-through")}>{a.title}</h3>
               <p className="text-muted-foreground text-sm">{a.detail}</p>
@@ -59,8 +71,8 @@ function Plan({ business }: { business: Doc<"businesses"> }) {
         ))}
       </div>
 
-      <div className="space-y-4">
-        <Section title="Resumo por e-mail" hint="Toda segunda às 8h, via Resend">
+      <div className="min-w-0 space-y-4">
+        <Section title="Resumo por e-mail" hint="Toda segunda às 8h, por e-mail">
           <Button
             variant="outline"
             disabled={sending}
@@ -69,6 +81,8 @@ function Plan({ business }: { business: Doc<"businesses"> }) {
               try {
                 await send({ businessId: business._id });
                 toast.success("Relatório gerado");
+              } catch (error) {
+                toast.error((error as Error).message);
               } finally {
                 setSending(false);
               }
@@ -105,7 +119,9 @@ function Plan({ business }: { business: Doc<"businesses"> }) {
           <div className="bg-card overflow-hidden rounded-2xl border">
             <div className="flex items-center justify-between border-b px-4 py-2 text-xs">
               <span>Prévia do e-mail</span>
-              <button onClick={() => setPreview(null)}>fechar</button>
+              <button onClick={() => setPreview(null)} className="text-ember hover:underline">
+                fechar
+              </button>
             </div>
             <iframe title="Prévia do relatório" srcDoc={preview} className="h-[520px] w-full" sandbox="" />
           </div>

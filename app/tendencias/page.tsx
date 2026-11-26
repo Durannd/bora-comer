@@ -7,6 +7,7 @@ import { Clock, CloudRain, ExternalLink, Flame, PartyPopper, Search, Sparkles, X
 import { AppShell } from "@/components/app/app-shell";
 import { CreatePostButton } from "@/components/app/create-post-button";
 import { ScoreBar, Section } from "@/components/app/ui-bits";
+import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { KIND_COLOR, KIND_ORDER, KIND_SHORT } from "@/components/three/trend-radar-3d";
@@ -118,6 +119,14 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
         </section>
       )}
 
+      {trends === undefined && (
+        <div className="grid gap-4 lg:grid-cols-2" aria-busy="true" aria-label="Carregando tendências">
+          {Array.from({ length: 4 }, (_, i) => (
+            <Skeleton key={i} className="h-72 w-full rounded-2xl" />
+          ))}
+        </div>
+      )}
+
       {trends !== undefined && active.length === 0 && (
         <p className="text-muted-foreground text-sm">O Radar ainda não rodou. Clique em “Rodar agentes”.</p>
       )}
@@ -130,7 +139,7 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
               key={t._id}
               id={`trend-${t._id}`}
               className={cn(
-                "bg-card rise-in flex scroll-mt-24 flex-col rounded-2xl border p-5 transition-shadow",
+                "bg-card rise-in flex min-w-0 scroll-mt-24 flex-col rounded-2xl border p-5 transition-shadow",
                 t.status === "usada" && "opacity-70",
                 selected === t._id && "ring-ember shadow-lg ring-2",
               )}
@@ -163,7 +172,13 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
                     <b className="text-foreground/80 shrink-0">{e.source}:</b>
                     <span className="line-clamp-1">{e.detail}</span>
                     {e.url && (
-                      <a href={e.url} target="_blank" rel="noreferrer" className="text-ember shrink-0">
+                      <a
+                        href={e.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-ember shrink-0"
+                        aria-label={`Abrir fonte: ${e.source}`}
+                      >
                         <ExternalLink className="size-3" />
                       </a>
                     )}
@@ -182,6 +197,7 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
                     <button
                       className="text-muted-foreground hover:text-foreground p-1"
                       title="Descartar"
+                      aria-label={`Descartar tendência: ${t.label}`}
                       onClick={() => dismiss({ trendId: t._id })}
                     >
                       <X className="size-4" />
@@ -199,8 +215,12 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
         <Section title="Ignoradas de propósito" hint="Em alta, mas sem relação com a marca ou arriscadas. Transparência: você vê o porquê.">
           <ul className="divide-y text-sm">
             {dropped.map((t) => (
-              <li key={t._id} id={`trend-${t._id}`} className={cn("flex scroll-mt-24 gap-3 rounded-lg py-2", selected === t._id && "bg-ember-soft")}>
-                <span className="w-48 shrink-0 truncate font-medium">{t.label}</span>
+              <li
+                key={t._id}
+                id={`trend-${t._id}`}
+                className={cn("flex min-w-0 scroll-mt-24 gap-3 rounded-lg py-2", selected === t._id && "bg-ember-soft")}
+              >
+                <span className="w-32 shrink-0 truncate font-medium sm:w-48">{t.label}</span>
                 <span className="text-muted-foreground flex-1">{t.rationale}</span>
                 <span className="text-muted-foreground shrink-0 text-xs">seg. {Math.round(t.scores.safety * 100)}</span>
               </li>

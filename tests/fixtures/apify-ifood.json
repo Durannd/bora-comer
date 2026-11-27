@@ -1,0 +1,13 @@
+[
+  {
+    "name": "Bora Comer",
+    "url": "https://www.ifood.com.br/delivery/curitiba-pr/bora-comer-merces/abc-123",
+    "rating": 4.4,
+    "reviewsCount": 803,
+    "reviews": [
+      { "customerName": "Ana", "rating": 5, "comment": "Chegou quentinho!", "commentedAt": "2026-11-21T20:10:00Z", "visible": true },
+      { "customerName": "Bruno", "rating": 2, "comment": "Embalagem vazou.", "commentedAt": "2026-11-20T20:10:00Z", "visible": true },
+      { "customerName": "Carla", "rating": 1, "comment": "Oculto", "commentedAt": "2026-11-19T20:10:00Z", "visible": false }
+    ]
+  }
+]

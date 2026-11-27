@@ -1,0 +1,52 @@
+{
+  "id": "ChIJFAKEplaceIdBoraComer01",
+  "displayName": { "text": "Bora Comer Hamburgueria", "languageCode": "pt-BR" },
+  "formattedAddress": "R. Fictícia, 100 - Mercês, Curitiba - PR, 80000-000, Brasil",
+  "rating": 4.6,
+  "userRatingCount": 812,
+  "googleMapsUri": "https://maps.google.com/?cid=1234567890",
+  "websiteUri": "https://boracomer.example/",
+  "nationalPhoneNumber": "(41) 99999-0000",
+  "primaryType": "hamburger_restaurant",
+  "primaryTypeDisplayName": { "text": "Hamburgueria", "languageCode": "pt-BR" },
+  "businessStatus": "OPERATIONAL",
+  "regularOpeningHours": {
+    "openNow": false,
+    "weekdayDescriptions": [
+      "segunda-feira: Fechado",
+      "terça-feira: 18:00–23:30",
+      "quarta-feira: 18:00–23:30",
+      "quinta-feira: 18:00–23:30",
+      "sexta-feira: 18:00–23:30",
+      "sábado: 11:30–15:00, 18:00–23:30",
+      "domingo: 11:30–15:00, 18:00–23:30"
+    ]
+  },
+  "photos": [{ "name": "places/ChIJFAKE/photos/1" }, { "name": "places/ChIJFAKE/photos/2" }, { "name": "places/ChIJFAKE/photos/3" }],
+  "reviews": [
+    {
+      "name": "places/ChIJFAKEplaceIdBoraComer01/reviews/AAA111",
+      "relativePublishTimeDescription": "há uma semana",
+      "rating": 5,
+      "text": { "text": "Smash duplo excelente, atendimento rápido.", "languageCode": "pt-BR" },
+      "originalText": { "text": "Smash duplo excelente, atendimento rápido. Me liga 41 99876-5432", "languageCode": "pt-BR" },
+      "authorAttribution": { "displayName": "Maria Exemplo", "uri": "https://www.google.com/maps/contrib/1", "photoUri": "https://lh3.googleusercontent.com/a/x" },
+      "publishTime": "2026-11-18T21:04:11.000Z",
+      "flagContentUri": "https://www.google.com/local/review/rap/report?x",
+      "googleMapsUri": "https://www.google.com/maps/reviews/data=AAA111"
+    },
+    {
+      "name": "places/ChIJFAKEplaceIdBoraComer01/reviews/BBB222",
+      "rating": 2,
+      "text": { "text": "A batata veio fria e demorou 1 hora.", "languageCode": "pt-BR" },
+      "authorAttribution": { "displayName": "João Teste" },
+      "publishTime": "2026-11-10T12:00:00Z"
+    },
+    {
+      "name": "places/ChIJFAKEplaceIdBoraComer01/reviews/CCC333",
+      "rating": 4,
+      "authorAttribution": { "displayName": "Sem Texto" },
+      "publishTime": "2026-11-01T12:00:00Z"
+    }
+  ]
+}

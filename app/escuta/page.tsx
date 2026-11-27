@@ -5,6 +5,7 @@ import { Check, CheckCheck, Copy, Loader2, MessageSquareReply, Star } from "luci
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
+import { LocalSeoCard, OriginBadge, ReputationCard } from "@/components/app/reputation-card";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -72,6 +73,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
   return (
     <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
       <div className="order-2 min-w-0 space-y-4 lg:order-1">
+        <ReputationCard businessId={business._id} />
         <Section title="Temas">
           {stats === undefined && (
             <div className="space-y-2" aria-busy="true">
@@ -117,9 +119,10 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
             />
           </div>
         </Section>
+        <LocalSeoCard businessId={business._id} />
         <p className="text-muted-foreground px-1 text-[11px] leading-relaxed">
-          LGPD: guardamos só texto, nota e data. O autor vira um pseudônimo e não republicamos avaliações. Na demo, todas as avaliações são
-          sintéticas.
+          LGPD: guardamos só texto, nota e data. O autor vira um pseudônimo e não republicamos avaliações. Avaliações com o selo
+          “exemplo” são sintéticas; as demais vieram da fonte real.
         </p>
       </div>
 
@@ -214,6 +217,7 @@ function SignalCard({ signal }: { signal: Doc<"signals"> }) {
     <article className="bg-card rise-in min-w-0 rounded-2xl border p-4">
       <header className="mb-2 flex flex-wrap items-center gap-2 text-xs">
         <span className="font-medium">{SOURCE_LABEL[signal.source]}</span>
+        <OriginBadge source={signal.source} collectedVia={signal.collectedVia} />
         {typeof signal.rating === "number" && (
           <span className="flex items-center gap-0.5 text-amber-600" role="img" aria-label={`Nota ${signal.rating} de 5`}>
             {Array.from({ length: 5 }, (_, i) => (

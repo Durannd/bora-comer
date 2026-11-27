@@ -1,0 +1,26 @@
+[
+  {
+    "type": "company",
+    "companyName": "Bora Comer",
+    "slug": "bora-comer",
+    "reputation": { "finalScore": 7.8, "complaintsCount": 41, "status": "BOM" }
+  },
+  {
+    "id": "Xyz123AbC",
+    "title": "Cobrança duplicada da taxa de entrega",
+    "description": "Fui cobrado duas vezes no cartão e ninguém estorna. Meu telefone (41) 98888-7777.",
+    "created": "2026-11-12T14:22:00",
+    "url": "https://www.reclameaqui.com.br/bora-comer/cobranca-duplicada_Xyz123AbC/",
+    "userCity": "Curitiba",
+    "userState": "PR",
+    "solved": false,
+    "category": { "id": 1, "name": "Delivery" }
+  },
+  {
+    "complaintId": "Qwe456",
+    "complaintTitle": "Pedido incompleto",
+    "complaint": "Veio sem o refrigerante.",
+    "creationDate": "05/11/2026",
+    "status": "Resolvido"
+  }
+]

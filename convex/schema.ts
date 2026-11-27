@@ -48,6 +48,8 @@ export default defineSchema({
     }),
     goal: v.string(),
     reportEmail: v.optional(v.string()),
+    // Place ID do Google (resolvido pela Text Search ou colado pelo dono).
+    placeId: v.optional(v.string()),
   }).index("by_slug", ["slug"]),
 
   competitors: defineTable({
@@ -82,9 +84,14 @@ export default defineSchema({
     analyzed: v.boolean(),
     replyDraft: v.optional(v.string()),
     replyStatus: v.optional(v.union(v.literal("rascunho"), v.literal("aprovada"))),
+    // Como o sinal chegou: "google_places_api", "apify:<ator>", "instagram_graph" ou "seed" (exemplo).
+    collectedVia: v.optional(v.string()),
+    // Chave de deduplicação da fonte (id da avaliação/comentário ou hash data+texto).
+    externalId: v.optional(v.string()),
   })
     .index("by_business", ["businessId", "date"])
-    .index("by_business_analyzed", ["businessId", "analyzed"]),
+    .index("by_business_analyzed", ["businessId", "analyzed"])
+    .index("by_business_external", ["businessId", "externalId"]),
 
   insights: defineTable({
     businessId: v.id("businesses"),
@@ -336,4 +343,67 @@ export default defineSchema({
     pendingAction: v.optional(v.object({ tool: v.string(), args: v.string(), label: v.string() })),
     createdAt: v.number(),
   }).index("by_thread", ["threadId", "createdAt"]),
+
+  // Chaves de API por negócio, cifradas com AES-GCM (INTEGRATIONS_KEY). Nunca voltam ao cliente.
+  integrations: defineTable({
+    businessId: v.id("businesses"),
+    provider: v.union(
+      v.literal("google_places"),
+      v.literal("apify"),
+      v.literal("instagram"),
+      v.literal("firecrawl"),
+      v.literal("ifood"),
+    ),
+    cipherText: v.optional(v.string()),
+    iv: v.optional(v.string()),
+    last4: v.optional(v.string()),
+    status: v.union(v.literal("ok"), v.literal("erro"), v.literal("pendente")),
+    lastSyncAt: v.optional(v.number()),
+    lastError: v.optional(v.string()),
+    config: v.optional(
+      v.object({
+        placeId: v.optional(v.string()),
+        igUserId: v.optional(v.string()),
+        reclameAquiSlug: v.optional(v.string()),
+        ifoodUrl: v.optional(v.string()),
+      }),
+    ),
+    updatedAt: v.number(),
+  })
+    .index("by_business", ["businessId"])
+    .index("by_business_provider", ["businessId", "provider"]),
+
+  // Cada sincronização de fonte real (Places, Apify, Instagram, PageSpeed).
+  ingestRuns: defineTable({
+    businessId: v.id("businesses"),
+    provider: v.string(),
+    status: v.union(v.literal("rodando"), v.literal("ok"), v.literal("erro")),
+    fetched: v.number(),
+    inserted: v.number(),
+    error: v.optional(v.string()),
+    startedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+  }).index("by_business", ["businessId", "startedAt"]),
+
+  // Nota e volume por canal a cada coleta, para mostrar a evolução da reputação.
+  reputationSnapshots: defineTable({
+    businessId: v.id("businesses"),
+    source: v.string(),
+    rating: v.number(),
+    count: v.number(),
+    scale: v.optional(v.number()),
+    collectedVia: v.string(),
+    at: v.number(),
+  }).index("by_business", ["businessId", "at"]),
+
+  // SEO local: checklist do perfil no Google + PageSpeed do site.
+  seoChecks: defineTable({
+    businessId: v.id("businesses"),
+    score: v.number(),
+    items: v.array(v.object({ key: v.string(), label: v.string(), ok: v.boolean(), detail: v.string(), weight: v.number() })),
+    website: v.optional(v.string()),
+    pageSpeed: v.optional(v.object({ performance: v.union(v.number(), v.null()), seo: v.union(v.number(), v.null()) })),
+    error: v.optional(v.string()),
+    createdAt: v.number(),
+  }).index("by_business", ["businessId", "createdAt"]),
 });

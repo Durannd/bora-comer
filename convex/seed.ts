@@ -137,6 +137,9 @@ export const resetDemo = mutation({
         "knowledge",
         "creators",
         "visibilityRuns",
+        "ingestRuns",
+        "reputationSnapshots",
+        "seoChecks",
       ] as const) {
         const rows = await ctx.db
           .query(table)
@@ -167,6 +170,14 @@ export const resetDemo = mutation({
     // Uploads feitos antes do reset continuam na biblioteca do novo cenário.
     const orphanMedia = await ctx.db.query("media").collect();
     for (const m of orphanMedia) if (existing && m.businessId === existing._id) await ctx.db.patch(m._id, { businessId });
+    // Chaves coladas pelo dono sobrevivem ao reset (a cifra é ligada ao slug, que não muda no reset).
+    if (existing) {
+      const creds = await ctx.db
+        .query("integrations")
+        .withIndex("by_business", (q) => q.eq("businessId", existing._id))
+        .collect();
+      for (const c of creds) await ctx.db.patch(c._id, { businessId });
+    }
 
     for (const r of OWN_REVIEWS) {
       await ctx.db.insert("signals", {
@@ -178,6 +189,7 @@ export const resetDemo = mutation({
         text: r.text,
         date: now - r.daysAgo * DAY - Math.floor((r.text.length % 10) * 3600000),
         analyzed: false,
+        collectedVia: "seed",
       });
     }
 
@@ -207,6 +219,7 @@ export const resetDemo = mutation({
           text: r.text,
           date: now - (i + 1) * 4 * DAY,
           analyzed: false,
+          collectedVia: "seed",
         });
       }
     }

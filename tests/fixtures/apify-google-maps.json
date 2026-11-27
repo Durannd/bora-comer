@@ -1,0 +1,31 @@
+[
+  {
+    "reviewId": "ChZDSUhNMG9nS0VJQ0FnSUR",
+    "text": "Melhor burger do bairro, voltarei. Contato: fulano@example.com",
+    "textTranslated": null,
+    "stars": 5,
+    "publishedAtDate": "2026-11-20T18:30:00.000Z",
+    "name": "Cliente Real",
+    "reviewUrl": "https://www.google.com/maps/reviews/data=!4m8!14m7",
+    "placeId": "ChIJFAKEplaceIdBoraComer01",
+    "title": "Bora Comer Hamburgueria",
+    "totalScore": 4.6,
+    "reviewsCount": 812
+  },
+  {
+    "reviewId": "ChdDSUhNMG9nS0VJQ0FnSUR2",
+    "text": "",
+    "stars": 3,
+    "publishedAtDate": "2026-11-19T10:00:00.000Z",
+    "name": "Outra Pessoa",
+    "totalScore": 4.6,
+    "reviewsCount": 812
+  },
+  {
+    "text": "Pedido chegou errado, @atendente não resolveu.",
+    "stars": 1,
+    "publishAt": "há 2 dias",
+    "publishedAtDate": "2026-11-25T09:00:00.000Z",
+    "name": "Terceira Pessoa"
+  }
+]

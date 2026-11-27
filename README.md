@@ -76,7 +76,7 @@ O Painel mostra o **trabalho poupado**: horas estimadas por tarefa, com as premi
 | Google Trends RSS, Open-Meteo, calendário | **Real** | Real |
 | Firecrawl (concorrentes, criadores, eventos) | Real com `FIRECRAWL_API_KEY`; sem chave, exemplos rotulados | Real |
 | Resend (relatório semanal) | Real com `RESEND_API_KEY`; sem chave, prévia "simulado" | Real |
-| Avaliações do próprio negócio | **Sintéticas** (restaurante fictício) | Google Business Profile (OAuth do dono) e iFood Merchant API |
+| Avaliações do próprio negócio | Sintéticas, com selo "exemplo"; **reais** quando o dono conecta fontes em Negócio → Conectar fontes | Places API (5 avaliações + nota), Apify (Maps, Reclame Aqui, iFood), Instagram Graph; depois Google Business Profile (OAuth) e iFood Merchant API |
 | Publicação no Instagram | Simulada; Graph API pronta com `IG_USER_ID`/`IG_ACCESS_TOKEN` (aguarda container, publica, coleta Insights) | Graph API com App Review |
 | Render MP4 | Preview montado no navegador; Shotstack com `SHOTSTACK_API_KEY` | Shotstack |
 | Métricas de posts | **Simuladas e rotuladas** | Instagram Insights |
@@ -84,6 +84,8 @@ O Painel mostra o **trabalho poupado**: horas estimadas por tarefa, com as premi
 Coleta autorizada:
 - Nada de scraping contra captcha ou limites de plataforma.
 - Firecrawl só em páginas públicas. Bloqueamos Google Maps, iFood, Instagram, Facebook, TikTok, X, TripAdvisor e Reclame Aqui, cujos termos proíbem coleta.
+- A coleta de avaliações é um caminho **separado e explícito** (`convex/ingest/`): o dono cola a própria chave (Places API, token da Apify, token do Instagram), cifrada com AES-GCM (`INTEGRATIONS_KEY`). As citações do Theo continuam bloqueando esses domínios. Raspagem via Apify fica rotulada como "raspagem" na tela; a responsabilidade pelos termos de cada plataforma é de quem conecta.
+- Env opcionais: `INTEGRATIONS_KEY` (base64 de 32 bytes, obrigatório para salvar chaves), `GOOGLE_PLACES_API_KEY`, `APIFY_TOKEN`, `PAGESPEED_API_KEY` (o PageSpeed sem chave tem cota 0).
 - **LGPD**: o autor vira pseudônimo; guardamos só texto, nota e data; não republicamos avaliações.
 
 ## Stack

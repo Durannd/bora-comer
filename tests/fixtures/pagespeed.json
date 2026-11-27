@@ -1,0 +1,10 @@
+{
+  "id": "https://boracomer.example/",
+  "lighthouseResult": {
+    "finalUrl": "https://boracomer.example/",
+    "categories": {
+      "performance": { "id": "performance", "title": "Performance", "score": 0.42 },
+      "seo": { "id": "seo", "title": "SEO", "score": 0.91 }
+    }
+  }
+}

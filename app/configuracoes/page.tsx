@@ -5,6 +5,8 @@ import { CheckCircle2, CircleDashed, FlaskConical, Loader2, RotateCcw, Save } fr
 import { useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
+import { IntegrationsConnect } from "@/components/app/integrations-connect";
+import { AdminTokenField } from "@/components/app/admin-token-field";
 import { KnowledgeSection } from "@/components/app/knowledge-section";
 import { Section } from "@/components/app/ui-bits";
 import {
@@ -24,6 +26,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { getAdminToken } from "@/lib/admin-token";
 
 export default function ConfigPage() {
   return (
@@ -105,6 +108,7 @@ function Config({ business }: { business: Doc<"businesses"> }) {
               setSaving(true);
               try {
                 await update({
+                  adminToken: getAdminToken(),
                   businessId: business._id,
                   patch: {
                     name: form.name,
@@ -169,6 +173,11 @@ function Config({ business }: { business: Doc<"businesses"> }) {
         </ul>
       </Section>
 
+      <div className="lg:col-span-2">
+        <AdminTokenField />
+      </div>
+      <IntegrationsConnect businessId={business._id} className="lg:col-span-2" />
+
       <KnowledgeSection businessId={business._id} />
 
       <section aria-labelledby="zona-demo" className="rounded-2xl border border-dashed border-amber-300 bg-amber-50/50 p-5 lg:col-span-2">
@@ -200,7 +209,7 @@ function Config({ business }: { business: Doc<"businesses"> }) {
                 onClick={async () => {
                   setBusy(true);
                   try {
-                    await reset({});
+                    await reset({ adminToken: getAdminToken() });
                     toast.success("Demo recriada (a biblioteca de mídia foi mantida)");
                   } catch (error) {
                     toast.error((error as Error).message);

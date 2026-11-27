@@ -25,6 +25,7 @@ import { CreatePostButton } from "@/components/app/create-post-button";
 import { LearningsCard } from "@/components/app/learnings-card";
 import { PrincipleChips } from "@/components/app/principle-chips";
 import { ReelPlayer } from "@/components/app/reel-player";
+import { EditPostButton } from "@/components/studio/edit-post-button";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
@@ -62,7 +63,8 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
         ) : (
           <div className="space-y-6">
             {pending.map((p) => (
-              <PostCard key={p._id} post={p} handle={business.ctas.instagram} />
+              // key com a legenda: depois de salvar no editor, o card remonta e não reverte a legenda ao aprovar.
+              <PostCard key={`${p._id}:${p.caption}`} post={p} handle={business.ctas.instagram} business={business} />
             ))}
           </div>
         )}
@@ -239,7 +241,7 @@ const ORIGIN_LABEL: Record<string, string> = { tendencia: "Tendência", insight:
 const FORMAT_LABEL: Record<string, string> = { reel: "Reel", carrossel: "Carrossel", foto: "Foto" };
 const CHANNEL_LABEL: Record<string, string> = { whatsapp: "WhatsApp", ifood: "iFood", instagram: "Instagram" };
 
-function PostCard({ post, compact, handle }: { post: PostRow; compact?: boolean; handle?: string }) {
+function PostCard({ post, compact, handle, business }: { post: PostRow; compact?: boolean; handle?: string; business?: Doc<"businesses"> }) {
   const approve = useMutation(api.posts.approve);
   const reject = useMutation(api.posts.reject);
   const publishNow = useMutation(api.posts.publishNow);
@@ -397,6 +399,7 @@ function PostCard({ post, compact, handle }: { post: PostRow; compact?: boolean;
               <Button variant="ghost" disabled={busy} onClick={() => run(() => reject({ postId: post._id }), "Post rejeitado")}>
                 <X /> Rejeitar
               </Button>
+              {business && <EditPostButton post={post} business={business} />}
             </>
           )}
           {post.status === "agendado" && (

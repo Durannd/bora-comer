@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { aspectValidator, slideValidator } from "./lib/slides";
 
 export const sourceValidator = v.union(
   v.literal("google"),
@@ -195,6 +196,9 @@ export default defineSchema({
     publishedAt: v.optional(v.number()),
     publishMode: v.optional(v.union(v.literal("simulado"), v.literal("instagram"))),
     igMediaId: v.optional(v.string()),
+    // Editor do Estúdio: slides com foto real + camadas de texto (convex/lib/slides).
+    slides: v.optional(v.array(slideValidator)),
+    aspect: v.optional(aspectValidator),
     // Desempenho pós-publicação: Instagram Insights (real) ou simulado na demo, sempre rotulado.
     metrics: v.optional(
       v.object({

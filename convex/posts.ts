@@ -1,10 +1,12 @@
 // Ciclo de vida do post: rascunho → aprovação humana → agendado → publicado.
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { bestSlot } from "./lib/schedule";
 import { engagementRate, learnings, simulateMetrics, type Metrics, type PostFeatures } from "./lib/learning";
+import { requireAdmin } from "./lib/protect";
+import { aspectValidator, LIMITS, normalizeSlides, parseHashtags, slideValidator, validateSlides } from "./lib/slides";
 
 const takeValidator = v.object({ mediaId: v.id("media"), start: v.number(), end: v.number(), overlay: v.string() });
 
@@ -64,6 +66,51 @@ export const updateDraft = mutation({
     if (!post || post.status !== "aprovacao") throw new Error("Só dá para editar posts aguardando aprovação.");
     const clean = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
     await ctx.db.patch(postId, clean);
+  },
+});
+
+/** Editor do Estúdio: grava slides (foto real + textos), proporção e, opcionalmente, legenda/hashtags. */
+export const saveSlides = mutation({
+  args: {
+    postId: v.id("posts"),
+    slides: v.array(slideValidator),
+    aspect: aspectValidator,
+    caption: v.optional(v.string()),
+    hashtags: v.optional(v.array(v.string())),
+    adminToken: v.optional(v.string()),
+  },
+  handler: async (ctx, { postId, slides, aspect, caption, hashtags, adminToken }) => {
+    requireAdmin(adminToken);
+    const post = await ctx.db.get(postId);
+    if (!post) throw new ConvexError("Post não encontrado.");
+    if (post.status !== "rascunho" && post.status !== "aprovacao") {
+      throw new ConvexError("Só dá para editar posts em rascunho ou aguardando aprovação.");
+    }
+    const clean = normalizeSlides(slides);
+    const error = validateSlides(clean);
+    if (error) throw new ConvexError(error);
+    if (caption !== undefined && caption.length > LIMITS.caption) {
+      throw new ConvexError(`Legenda com mais de ${LIMITS.caption} caracteres.`);
+    }
+    // Regra da casa: só mídia REAL da biblioteca deste negócio. O caminho público vem do banco, nunca do cliente.
+    const resolved = [];
+    for (const raw of clean) {
+      const slide = { ...raw };
+      delete slide.publicPath;
+      if (!slide.mediaId) {
+        resolved.push(slide);
+        continue;
+      }
+      const media = await ctx.db.get(slide.mediaId);
+      if (!media || media.businessId !== post.businessId) throw new ConvexError("Foto fora da biblioteca deste negócio.");
+      resolved.push(media.publicPath ? { ...slide, publicPath: media.publicPath } : slide);
+    }
+    await ctx.db.patch(postId, {
+      slides: resolved,
+      aspect,
+      ...(caption !== undefined && { caption }),
+      ...(hashtags !== undefined && { hashtags: parseHashtags(hashtags.join(" ")) }),
+    });
   },
 });
 

@@ -10,6 +10,7 @@ import {
   Flame,
   LayoutDashboard,
   Loader2,
+  MessageCircle,
   MoreHorizontal,
   Play,
   Settings2,
@@ -20,6 +21,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { CopilotLauncher } from "@/components/copilot/copilot-launcher";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { api } from "@/convex/_generated/api";
@@ -36,6 +38,7 @@ const NAV = [
   { href: "/parcerias", label: "Parcerias", icon: Handshake },
   { href: "/plano", label: "Plano da semana", icon: CalendarCheck },
   { href: "/estudio", label: "Estúdio", icon: Clapperboard },
+  { href: "/copiloto", label: "Copiloto", icon: MessageCircle },
   { href: "/configuracoes", label: "Negócio", icon: Settings2 },
 ];
 
@@ -141,6 +144,7 @@ export function AppShell({
         </div>
       </main>
       <MobileNav pathname={pathname} />
+      {business && <CopilotLauncher />}
     </div>
   );
 }

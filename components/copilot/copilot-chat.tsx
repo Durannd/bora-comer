@@ -1,0 +1,258 @@
+"use client";
+
+import { useMutation, useQuery } from "convex/react";
+import { ArrowUp, Loader2, MessageSquarePlus, Sparkles } from "lucide-react";
+import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { toast } from "sonner";
+import { Bubble, BubbleContent } from "@/components/ui/bubble";
+import { Button } from "@/components/ui/button";
+import { Message, MessageAvatar, MessageContent } from "@/components/ui/message";
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from "@/components/ui/message-scroller";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
+import { api } from "@/convex/_generated/api";
+import type { Doc, Id } from "@/convex/_generated/dataModel";
+import { cn } from "@/lib/utils";
+import { ConfirmCard } from "./confirm-card";
+import { RevealText } from "./message-text";
+import { ToolChips } from "./tool-chips";
+
+const MAX = 1500;
+
+export const SUGGESTIONS = [
+  "Como estão minhas avaliações esta semana?",
+  "O que meus concorrentes fazem melhor?",
+  "Que post eu deveria fazer hoje?",
+  "Quais ações faltam no plano?",
+];
+
+export function CopilotChat() {
+  const threads = useQuery(api.copilot.threads, {});
+  const [threadId, setThreadId] = useState<Id<"chatThreads"> | null>(null);
+  const messages = useQuery(api.copilot.messages, threadId ? { threadId } : "skip");
+  const send = useMutation(api.copilot.send);
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+
+  const generating = messages?.some((m) => m.status === "gerando") ?? false;
+  const busy = sending || generating;
+
+  const submit = async (value: string) => {
+    const clean = value.trim();
+    if (!clean || busy) return;
+    setSending(true);
+    setText("");
+    try {
+      const res = await send({ threadId: threadId ?? undefined, text: clean });
+      setThreadId(res.threadId);
+    } catch (error) {
+      setText(clean);
+      toast.error((error as { data?: string }).data ?? "Não consegui enviar agora. Tente de novo.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void submit(text);
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      void submit(text);
+    }
+  };
+
+  return (
+    <div className="grid min-w-0 gap-4 lg:grid-cols-[230px_minmax(0,1fr)]">
+      <ThreadList threads={threads} current={threadId} onSelect={setThreadId} />
+
+      <section
+        aria-label="Conversa com o copiloto"
+        className="bg-card flex h-[calc(100dvh-15.5rem)] min-h-[420px] min-w-0 flex-col overflow-hidden rounded-2xl border md:h-[calc(100dvh-12rem)]"
+      >
+        {threadId && messages === undefined ? (
+          <div className="text-muted-foreground flex flex-1 items-center justify-center gap-2 text-sm">
+            <Loader2 className="size-4 animate-spin" /> Carregando conversa…
+          </div>
+        ) : !threadId || !messages?.length ? (
+          <EmptyState onPick={(q) => void submit(q)} disabled={busy} />
+        ) : (
+          <MessageScrollerProvider autoScroll defaultScrollPosition="end">
+            <MessageScroller className="flex-1">
+              <MessageScrollerViewport className="px-3 py-4 sm:px-5">
+                <MessageScrollerContent className="gap-5">
+                  {messages.map((m) => (
+                    <MessageScrollerItem key={m._id} messageId={m._id} scrollAnchor={m.role === "user"}>
+                      <ChatMessage message={m} />
+                    </MessageScrollerItem>
+                  ))}
+                </MessageScrollerContent>
+              </MessageScrollerViewport>
+              <MessageScrollerButton />
+            </MessageScroller>
+          </MessageScrollerProvider>
+        )}
+
+        <form onSubmit={onSubmit} className="border-t p-2 sm:p-3">
+          <div className="focus-within:ring-ring/50 bg-background flex items-end gap-2 rounded-xl border p-1.5 focus-within:ring-3">
+            <Textarea
+              value={text}
+              onChange={(e) => setText(e.target.value.slice(0, MAX))}
+              onKeyDown={onKeyDown}
+              rows={1}
+              maxLength={MAX}
+              placeholder="Pergunte sobre avaliações, concorrentes, posts…"
+              aria-label="Sua pergunta"
+              className="max-h-36 min-h-10 resize-none border-0 bg-transparent px-2 py-2 shadow-none focus-visible:ring-0 dark:bg-transparent"
+            />
+            <Button type="submit" size="icon" disabled={busy || !text.trim()} aria-label="Enviar" className="bg-ember hover:bg-ember/90 shrink-0 text-white">
+              {busy ? <Loader2 className="animate-spin" /> : <ArrowUp />}
+            </Button>
+          </div>
+          <div className="text-muted-foreground mt-1 flex justify-between px-1 text-[11px]">
+            <span>Ações que mudam algo pedem sua confirmação.</span>
+            {text.length > MAX - 300 && <span>{text.length}/{MAX}</span>}
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}
+
+function ThreadList({
+  threads,
+  current,
+  onSelect,
+}: {
+  threads: Doc<"chatThreads">[] | undefined;
+  current: Id<"chatThreads"> | null;
+  onSelect: (id: Id<"chatThreads"> | null) => void;
+}) {
+  return (
+    <>
+      {/* Celular: seletor compacto. */}
+      <div className="flex min-w-0 items-center gap-2 lg:hidden">
+        <NativeSelect
+          aria-label="Conversas anteriores"
+          className="min-w-0 flex-1"
+          value={current ?? ""}
+          onChange={(e) => onSelect((e.target.value || null) as Id<"chatThreads"> | null)}
+        >
+          <NativeSelectOption value="">Nova conversa</NativeSelectOption>
+          {threads?.map((t) => (
+            <NativeSelectOption key={t._id} value={t._id}>
+              {t.title}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+        <Button variant="outline" size="icon" aria-label="Nova conversa" onClick={() => onSelect(null)}>
+          <MessageSquarePlus />
+        </Button>
+      </div>
+
+      {/* Desktop: lista lateral. */}
+      <aside className="hidden min-w-0 flex-col gap-2 lg:flex" aria-label="Conversas">
+        <Button variant="outline" className="justify-start" onClick={() => onSelect(null)}>
+          <MessageSquarePlus /> Nova conversa
+        </Button>
+        <nav className="flex max-h-[calc(100dvh-16rem)] flex-col gap-0.5 overflow-y-auto">
+          {threads?.length === 0 && <p className="text-muted-foreground px-2 py-1 text-xs">Nenhuma conversa ainda.</p>}
+          {threads?.map((t) => (
+            <button
+              key={t._id}
+              type="button"
+              onClick={() => onSelect(t._id)}
+              aria-current={t._id === current ? "true" : undefined}
+              className={cn(
+                "truncate rounded-lg px-3 py-2 text-left text-sm transition-colors",
+                t._id === current ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+              )}
+            >
+              {t.title}
+            </button>
+          ))}
+        </nav>
+      </aside>
+    </>
+  );
+}
+
+function EmptyState({ onPick, disabled }: { onPick: (q: string) => void; disabled: boolean }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-6 text-center">
+      <span className="bg-mustard/20 text-ember mb-3 grid size-12 place-items-center rounded-full">
+        <Sparkles className="size-6" aria-hidden="true" />
+      </span>
+      <h2 className="font-display text-2xl tracking-tight">Oi! Eu sou o Boca.</h2>
+      <p className="text-muted-foreground mt-1 max-w-sm text-sm">
+        Pergunte sobre suas avaliações, concorrentes, tendências e posts. Eu consulto os dados do app antes de responder.
+      </p>
+      <div className="mt-5 grid w-full max-w-lg gap-2 sm:grid-cols-2">
+        {SUGGESTIONS.map((q) => (
+          <button
+            key={q}
+            type="button"
+            disabled={disabled}
+            onClick={() => onPick(q)}
+            className="hover:border-ember/50 hover:bg-ember-soft/40 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors disabled:opacity-50"
+          >
+            {q}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ChatMessage({ message }: { message: Doc<"chatMessages"> }) {
+  // Só anima a resposta que estava sendo gerada quando a tela abriu.
+  const [live] = useState(message.status === "gerando");
+  if (message.role === "user") {
+    return (
+      <Message align="end">
+        <MessageContent>
+          <Bubble align="end" variant="default">
+            <BubbleContent className="whitespace-pre-wrap">{message.content}</BubbleContent>
+          </Bubble>
+        </MessageContent>
+      </Message>
+    );
+  }
+  const calls = message.toolCalls ?? [];
+  return (
+    <Message align="start">
+      <MessageAvatar className="bg-mustard text-sidebar-primary-foreground size-8 text-sm font-bold" aria-hidden="true">
+        B
+      </MessageAvatar>
+      <MessageContent>
+        <ToolChips calls={calls} />
+        {message.status === "gerando" && !message.content ? (
+          <div className="text-muted-foreground flex items-center gap-2 text-sm" role="status">
+            <span className="flex gap-1" aria-hidden="true">
+              <span className="bg-muted-foreground/60 size-1.5 animate-bounce rounded-full [animation-delay:-0.3s]" />
+              <span className="bg-muted-foreground/60 size-1.5 animate-bounce rounded-full [animation-delay:-0.15s]" />
+              <span className="bg-muted-foreground/60 size-1.5 animate-bounce rounded-full" />
+            </span>
+            {calls.length ? "Analisando os dados…" : "Pensando…"}
+          </div>
+        ) : (
+          <Bubble variant={message.status === "erro" ? "destructive" : "muted"} className="max-w-[92%] sm:max-w-[85%]">
+            <BubbleContent>
+              <RevealText text={message.content} live={live} />
+            </BubbleContent>
+          </Bubble>
+        )}
+        {message.pendingAction && <ConfirmCard message={message} />}
+      </MessageContent>
+    </Message>
+  );
+}

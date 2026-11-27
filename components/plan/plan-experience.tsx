@@ -1,0 +1,167 @@
+"use client";
+
+import { Crosshair, LayoutGrid } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious, type CarouselApi } from "@/components/ui/carousel";
+import type { Id } from "@/convex/_generated/dataModel";
+import { currentWeekActions, planProgress, sortForFocus, weeklyStreak } from "@/convex/lib/plan";
+import { cn } from "@/lib/utils";
+import { ActionCard } from "./action-card";
+import { celebrate } from "./celebrate";
+import { PlanHeader } from "./plan-header";
+import { PlanBoard } from "./plan-board";
+import type { PlanAction } from "./types";
+import { WeeklySummary } from "./weekly-summary";
+
+type View = "foco" | "quadro";
+
+/** Plano da semana imersivo: cabeçalho de progresso + modo foco (uma ação por vez) ou quadro. */
+export function PlanExperience({ businessId, actions }: { businessId: Id<"businesses">; actions: PlanAction[] | undefined }) {
+  const [now] = useState(() => Date.now());
+  const [view, setView] = useState<View>("foco");
+  const [carousel, setCarousel] = useState<CarouselApi>();
+  const [index, setIndex] = useState(0);
+  // O carrossel remonta (key) a cada entrada no modo foco, já na posição certa (startIndex).
+  const [mount, setMount] = useState({ key: 0, start: 0 });
+
+  const week = useMemo(() => (actions ? currentWeekActions(actions, now) : []), [actions, now]);
+  const progress = useMemo(() => planProgress(actions ?? [], now), [actions, now]);
+  const streak = useMemo(
+    () =>
+      weeklyStreak(
+        (actions ?? []).map((a) => a.completedAt),
+        now,
+      ),
+    [actions, now],
+  );
+  const open = useMemo(() => sortForFocus(week.filter((a) => a.status === "aberta")), [week]);
+
+  useEffect(() => {
+    if (!carousel) return;
+    const sync = () => setIndex(carousel.selectedScrollSnap());
+    carousel.on("select", sync).on("reInit", sync);
+    return () => {
+      carousel.off("select", sync).off("reInit", sync);
+    };
+  }, [carousel]);
+
+  const showFocus = (start: number) => {
+    const i = Math.max(0, start);
+    setCarousel(undefined);
+    setIndex(i);
+    setMount((m) => ({ key: m.key + 1, start: i }));
+    setView("foco");
+  };
+  const showBoard = () => {
+    setCarousel(undefined);
+    setView("quadro");
+  };
+
+  if (actions === undefined) {
+    return (
+      <div className="space-y-3" aria-busy="true">
+        <Skeleton className="h-24 w-full rounded-2xl" />
+        <Skeleton className="h-96 w-full rounded-2xl" />
+      </div>
+    );
+  }
+  if (week.length === 0) {
+    return <p className="text-muted-foreground text-sm">Sem plano ainda. Clique em “Rodar agentes”.</p>;
+  }
+
+  const allDone = open.length === 0;
+  const current = Math.min(index, Math.max(0, open.length - 1));
+  const onCompleted = () => {
+    // Última ação da semana: festa maior (e o carrossel some para o resumo).
+    if (open.length === 1) {
+      setCarousel(undefined);
+      setIndex(0);
+      setMount((m) => ({ key: m.key + 1, start: 0 }));
+      setTimeout(() => celebrate(null, true), 250);
+    }
+  };
+
+  return (
+    <div className="min-w-0 space-y-4">
+      <PlanHeader businessId={businessId} progress={progress} streak={streak} />
+
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-display text-lg">{view === "foco" ? (allDone ? "Tudo feito" : "Próxima ação") : "Quadro da semana"}</h2>
+        <div className="bg-muted inline-flex rounded-lg p-0.5" role="group" aria-label="Modo de visualização">
+          {(
+            [
+              ["foco", "Foco", Crosshair],
+              ["quadro", "Quadro", LayoutGrid],
+            ] as const
+          ).map(([key, label, Icon]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => (key === "foco" ? view !== "foco" && showFocus(0) : showBoard())}
+              aria-pressed={view === key}
+              className={cn(
+                "inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 text-sm transition-colors",
+                view === key ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Icon className="size-4" aria-hidden="true" /> {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {view === "quadro" ? (
+        <PlanBoard
+          actions={week}
+          onOpen={(a) => {
+            if (a.status === "feita") return;
+            showFocus(open.findIndex((x) => x._id === a._id));
+          }}
+        />
+      ) : allDone ? (
+        <WeeklySummary actions={week} progress={progress} streak={streak} onBoard={showBoard} />
+      ) : (
+        <div className="space-y-2">
+          <Carousel
+            key={mount.key}
+            setApi={setCarousel}
+            opts={{ align: "start", startIndex: mount.start }}
+            className="min-w-0"
+            aria-label="Ações da semana, uma por vez"
+          >
+            <CarouselContent>
+              {open.map((a, i) => (
+                <CarouselItem key={a._id} aria-hidden={i !== current} inert={i !== current}>
+                  <ActionCard action={a} businessId={businessId} position={`${i + 1}/${open.length}`} onCompleted={onCompleted} />
+                </CarouselItem>
+              ))}
+            </CarouselContent>
+            {open.length > 1 && (
+              <>
+                <CarouselPrevious className="-left-4 hidden lg:flex" />
+                <CarouselNext className="-right-4 hidden lg:flex" />
+              </>
+            )}
+          </Carousel>
+          {open.length > 1 && (
+            <div className="flex items-center justify-center gap-1.5" aria-hidden="true">
+              {open.map((a, i) => (
+                <button
+                  key={a._id}
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => carousel?.scrollTo(i)}
+                  className={cn("h-1.5 rounded-full transition-all", i === current ? "bg-ember w-6" : "bg-muted-foreground/30 w-1.5")}
+                />
+              ))}
+            </div>
+          )}
+          <p className="text-muted-foreground text-center text-xs">
+            {open.length > 1 ? "Arraste para o lado ou use ← → para ver as próximas." : "Última ação da semana — bora!"}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}

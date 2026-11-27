@@ -140,6 +140,23 @@ export default defineSchema({
     insightId: v.optional(v.id("insights")),
     trendId: v.optional(v.id("trends")),
     createdAt: v.number(),
+    // Checklist imersivo (opcionais: planos antigos continuam válidos).
+    steps: v.optional(v.array(v.object({ text: v.string(), done: v.boolean() }))),
+    estMinutes: v.optional(v.number()),
+    why: v.optional(v.string()),
+    expectedImpact: v.optional(v.string()),
+    delegateTo: v.optional(
+      v.union(
+        v.literal("lia"),
+        v.literal("nina"),
+        v.literal("davi"),
+        v.literal("theo"),
+        v.literal("radar"),
+        v.literal("vera"),
+        v.null(),
+      ),
+    ),
+    completedAt: v.optional(v.number()),
   }).index("by_business", ["businessId", "priority"]),
 
   media: defineTable({

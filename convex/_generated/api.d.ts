@@ -37,6 +37,7 @@ import type * as lib_guards from "../lib/guards.js";
 import type * as lib_heuristics from "../lib/heuristics.js";
 import type * as lib_ingest from "../lib/ingest.js";
 import type * as lib_learning from "../lib/learning.js";
+import type * as lib_plan from "../lib/plan.js";
 import type * as lib_playbook_catalog from "../lib/playbook/catalog.js";
 import type * as lib_playbook_index from "../lib/playbook/index.js";
 import type * as lib_protect from "../lib/protect.js";
@@ -98,6 +99,7 @@ declare const fullApi: ApiFromModules<{
   "lib/heuristics": typeof lib_heuristics;
   "lib/ingest": typeof lib_ingest;
   "lib/learning": typeof lib_learning;
+  "lib/plan": typeof lib_plan;
   "lib/playbook/catalog": typeof lib_playbook_catalog;
   "lib/playbook/index": typeof lib_playbook_index;
   "lib/protect": typeof lib_protect;

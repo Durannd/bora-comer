@@ -1,0 +1,303 @@
+"use client";
+
+import { useAction, useMutation, useQuery } from "convex/react";
+import { ArrowRight, Bot, CheckCircle2, Clock, Loader2, MessageCircle, Quote, Target, X, Zap } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
+import { toast } from "sonner";
+import { KindBadge } from "@/components/app/ui-bits";
+import { setCopilotPrefill } from "@/components/copilot/prefill";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { actionMinutes, actionXp, BUCKET_LABEL, bucketOf, formatMinutes } from "@/convex/lib/plan";
+import { AGENTS, SOURCE_LABEL } from "@/lib/agents";
+import { cn } from "@/lib/utils";
+import { celebrate } from "./celebrate";
+import { delegateOf, KIND_ICON, KIND_TONE, type PlanAction } from "./types";
+
+const errorText = (error: unknown) =>
+  (error as { data?: unknown }).data
+    ? String((error as { data: unknown }).data)
+    : ((error as Error).message ?? "").replace(/^.*Uncaught (Convex)?Error: /, "").split("\n")[0] || "Algo deu errado. Tente de novo.";
+
+/** Cartão do modo foco: por quê, passos, tempo, impacto e os três caminhos (fazer por mim, perguntar, concluir). */
+export function ActionCard({
+  action: a,
+  businessId,
+  position,
+  onCompleted,
+}: {
+  action: PlanAction;
+  businessId: Id<"businesses">;
+  position?: string;
+  onCompleted?: (a: PlanAction) => void;
+}) {
+  const toggle = useMutation(api.actions.toggle);
+  const toggleStep = useMutation(api.actions.toggleStep).withOptimisticUpdate((store, { actionId, index }) => {
+    const list = store.getQuery(api.actions.list, { businessId });
+    if (!list) return;
+    store.setQuery(
+      api.actions.list,
+      { businessId },
+      list.map((x) =>
+        x._id === actionId && x.steps ? { ...x, steps: x.steps.map((s, i) => (i === index ? { ...s, done: !s.done } : s)) } : x,
+      ),
+    );
+  });
+  const delegate = useAction(api.actions.delegate);
+  const router = useRouter();
+  const doneRef = useRef<HTMLButtonElement>(null);
+  const [delegating, setDelegating] = useState(false);
+  const [watchSince, setWatchSince] = useState<number | null>(null);
+  const [completing, setCompleting] = useState(false);
+
+  const Icon = KIND_ICON[a.kind];
+  const agent = delegateOf(a);
+  const steps = a.steps ?? [];
+  const stepsDone = steps.filter((s) => s.done).length;
+  const allSteps = steps.length > 0 && stepsDone === steps.length;
+  const done = a.status === "feita";
+  const minutes = actionMinutes(a);
+  const xp = actionXp(a);
+  const why = a.why || a.insightMetric || (a.insightTitle ? `Diagnóstico do Davi: ${a.insightTitle}` : null);
+
+  const complete = async () => {
+    setCompleting(true);
+    try {
+      await toggle({ actionId: a._id });
+      if (!done) {
+        celebrate(doneRef.current);
+        toast.success(`+${xp} XP · ${a.title}`);
+        onCompleted?.(a);
+      }
+    } catch (error) {
+      toast.error(errorText(error));
+    } finally {
+      setCompleting(false);
+    }
+  };
+
+  const runDelegate = async () => {
+    if (!agent) return;
+    setDelegating(true);
+    setWatchSince(Date.now());
+    const name = AGENTS[agent].name;
+    const id = toast.loading(`${name} está trabalhando nisso…`, { description: "Acompanhe o passo a passo no cartão." });
+    try {
+      const res = await delegate({ actionId: a._id });
+      toast.success(res.message, { id, description: undefined, action: { label: "Abrir", onClick: () => router.push(res.href) } });
+    } catch (error) {
+      toast.error(errorText(error), { id, description: undefined });
+    } finally {
+      setDelegating(false);
+    }
+  };
+
+  const askCopilot = () => {
+    setCopilotPrefill(
+      `Me ajuda a fazer esta ação do plano da semana: "${a.title}". ${a.detail}${a.why ? ` Motivo: ${a.why}.` : ""} Por onde eu começo?`,
+    );
+    router.push("/copiloto");
+  };
+
+  return (
+    <article
+      className={cn("bg-card flex h-full flex-col gap-4 rounded-2xl border p-4 shadow-sm sm:p-5", done && "opacity-70")}
+      aria-label={`${position ? `${position}: ` : ""}${a.title}`}
+    >
+      <header className="flex items-start gap-3">
+        <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl", KIND_TONE[a.kind])} aria-hidden="true">
+          <Icon className="size-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="mb-1 flex flex-wrap items-center gap-1.5 text-xs">
+            <KindBadge kind={a.kind} />
+            <span className="text-ember font-medium">{BUCKET_LABEL[bucketOf(a)]}</span>
+            <span className="text-muted-foreground">· {a.dueLabel}</span>
+            {position && <span className="text-muted-foreground ml-auto tabular-nums">{position}</span>}
+          </div>
+          <h3 className={cn("font-display text-xl leading-snug", done && "line-through")}>{a.title}</h3>
+        </div>
+      </header>
+
+      <p className="text-muted-foreground text-sm">{a.detail}</p>
+
+      {why && (
+        <div className="bg-mustard/10 rounded-xl border border-amber-200/70 p-3 text-sm">
+          <p className="flex gap-2">
+            <Quote className="text-mustard mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>
+              <span className="font-medium">Por quê: </span>
+              {why}
+            </span>
+          </p>
+          {(a.evidence.length > 0 || a.insightTitle || a.trendLabel) && (
+            <details className="mt-2">
+              <summary className="text-ember cursor-pointer text-xs font-medium">
+                {a.evidence.length > 0 ? `Ver ${a.evidence.length} avaliações que motivaram` : "Ver de onde veio"}
+              </summary>
+              <ul className="mt-2 space-y-1.5">
+                {a.evidence.map((e, i) => (
+                  <li key={i} className="bg-background/80 rounded-lg px-3 py-2 text-xs">
+                    <span className="text-muted-foreground">
+                      {SOURCE_LABEL[e.source] ?? e.source}
+                      {e.rating !== null ? ` · ${e.rating}★` : ""} · {e.author}
+                    </span>
+                    <p className="mt-0.5">
+                      {e.url ? (
+                        <a href={e.url} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                          “{e.text}” <span className="text-ember">↗</span>
+                        </a>
+                      ) : (
+                        <>“{e.text}”</>
+                      )}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-2 flex flex-wrap gap-3 text-xs">
+                {a.evidence.length > 0 && (
+                  <Link href="/escuta" className="text-ember inline-flex items-center gap-1 hover:underline">
+                    Abrir na Escuta <ArrowRight className="size-3" aria-hidden="true" />
+                  </Link>
+                )}
+                {a.insightTitle && (
+                  <Link href="/" className="text-ember inline-flex items-center gap-1 hover:underline">
+                    Diagnóstico: {a.insightTitle} <ArrowRight className="size-3" aria-hidden="true" />
+                  </Link>
+                )}
+                {a.trendLabel && (
+                  <Link href="/tendencias" className="text-ember inline-flex items-center gap-1 hover:underline">
+                    Tendência: {a.trendLabel} <ArrowRight className="size-3" aria-hidden="true" />
+                  </Link>
+                )}
+              </div>
+            </details>
+          )}
+        </div>
+      )}
+
+      {steps.length > 0 && (
+        <fieldset>
+          <legend className="text-muted-foreground mb-2 text-xs font-medium">
+            Passo a passo · {stepsDone}/{steps.length}
+          </legend>
+          <ul className="space-y-1">
+            {steps.map((s, i) => {
+              const id = `step-${a._id}-${i}`;
+              return (
+                <li key={i}>
+                  <label
+                    htmlFor={id}
+                    className="hover:bg-muted/60 flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 text-sm"
+                  >
+                    <Checkbox
+                      id={id}
+                      checked={s.done}
+                      onCheckedChange={() => void toggleStep({ actionId: a._id, index: i }).catch((e) => toast.error(errorText(e)))}
+                      className="data-[state=checked]:border-basil data-[state=checked]:bg-basil size-5"
+                    />
+                    <span className={cn(s.done && "text-muted-foreground line-through")}>{s.text}</span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        </fieldset>
+      )}
+
+      <div className="flex flex-wrap gap-2 text-xs">
+        <span className="bg-muted inline-flex items-center gap-1 rounded-full px-2.5 py-1">
+          <Clock className="size-3.5" aria-hidden="true" /> ≈ {formatMinutes(minutes)}
+        </span>
+        <span className="bg-muted inline-flex items-center gap-1 rounded-full px-2.5 py-1">
+          <Zap className="text-mustard size-3.5" aria-hidden="true" /> +{xp} XP
+        </span>
+        {a.expectedImpact && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-900">
+            <Target className="size-3.5" aria-hidden="true" /> {a.expectedImpact}
+          </span>
+        )}
+      </div>
+
+      {watchSince !== null && agent && (
+        <AgentLog businessId={businessId} agent={agent} since={watchSince} onClose={() => setWatchSince(null)} />
+      )}
+
+      <div className="mt-auto grid gap-2 sm:grid-cols-3">
+        {agent && !done ? (
+          <Button variant="outline" onClick={runDelegate} disabled={delegating} className="min-h-11">
+            {delegating ? <Loader2 className="animate-spin" /> : <Bot />}
+            {delegating ? `${AGENTS[agent].name} trabalhando…` : `Fazer por mim (${AGENTS[agent].name})`}
+          </Button>
+        ) : (
+          <span className="hidden sm:block" />
+        )}
+        <Button variant="outline" onClick={askCopilot} className="min-h-11">
+          <MessageCircle /> Perguntar ao copiloto
+        </Button>
+        <Button
+          ref={doneRef}
+          onClick={complete}
+          disabled={completing}
+          className={cn(
+            "min-h-11 text-white",
+            done ? "bg-stone-500 hover:bg-stone-600" : "bg-basil hover:bg-basil/90",
+            allSteps && !done && "ring-basil/40 ring-4",
+          )}
+        >
+          {completing ? <Loader2 className="animate-spin" /> : <CheckCircle2 />}
+          {done ? "Reabrir" : "Concluir"}
+        </Button>
+      </div>
+    </article>
+  );
+}
+
+/** Log ao vivo da execução do agente (do escritório virtual); fica até o agente terminar. */
+function AgentLog({
+  businessId,
+  agent,
+  since,
+  onClose,
+}: {
+  businessId: Id<"businesses">;
+  agent: string;
+  since: number;
+  onClose: () => void;
+}) {
+  const runs = useQuery(api.runs.recent, { businessId, limit: 15 });
+  // A mais recente desse agente numa janela folgada (o relógio do servidor pode diferir do navegador).
+  const run = runs?.find((r) => r.agent === agent && (r.status === "rodando" || r.startedAt >= since - 60000));
+  const lines = run?.logs.slice(-3) ?? [];
+  const running = !run || run.status === "rodando";
+  return (
+    <div className="bg-foreground text-background relative rounded-xl p-3 pr-8 font-mono text-[11px]" role="status" aria-live="polite">
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Fechar o registro do agente"
+        className="text-background/60 hover:text-background absolute top-1.5 right-1.5 grid size-7 place-items-center"
+      >
+        <X className="size-3.5" aria-hidden="true" />
+      </button>
+      <p className={cn("mb-1 flex items-center gap-1.5", run?.status === "erro" ? "text-red-300" : "text-mustard")}>
+        {running ? (
+          <span className="bg-mustard size-1.5 animate-pulse rounded-full motion-reduce:animate-none" aria-hidden="true" />
+        ) : run?.status === "ok" ? (
+          <CheckCircle2 className="size-3.5" aria-hidden="true" />
+        ) : null}
+        {run ? run.task : "Chamando o agente…"}
+      </p>
+      {lines.map((l, i) => (
+        <p key={i} className="text-background/80 truncate">
+          {l}
+        </p>
+      ))}
+      {run && !running && run.detail && <p className="text-background mt-1">{run.detail}</p>}
+    </div>
+  );
+}

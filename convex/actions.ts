@@ -1,5 +1,17 @@
-import { v } from "convex/values";
-import { internalMutation, mutation, query } from "./_generated/server";
+import { ConvexError, v } from "convex/values";
+import { api, internal } from "./_generated/api";
+import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { defaultDelegate, type DelegateAgent } from "./lib/plan";
+
+const delegateValidator = v.union(
+  v.literal("lia"),
+  v.literal("nina"),
+  v.literal("davi"),
+  v.literal("theo"),
+  v.literal("radar"),
+  v.literal("vera"),
+  v.null(),
+);
 
 const actionInput = v.object({
   kind: v.union(v.literal("operacional"), v.literal("conteudo"), v.literal("reputacao")),
@@ -9,6 +21,11 @@ const actionInput = v.object({
   dueLabel: v.string(),
   insightId: v.optional(v.id("insights")),
   trendId: v.optional(v.id("trends")),
+  steps: v.optional(v.array(v.object({ text: v.string(), done: v.boolean() }))),
+  estMinutes: v.optional(v.number()),
+  why: v.optional(v.string()),
+  expectedImpact: v.optional(v.string()),
+  delegateTo: v.optional(delegateValidator),
 });
 
 export const list = query({
@@ -23,12 +40,20 @@ export const list = query({
     return Promise.all(
       sorted.map(async (a) => {
         const insight = a.insightId ? await ctx.db.get(a.insightId) : null;
+        const trend = a.trendId ? await ctx.db.get(a.trendId) : null;
         const evidence = insight
           ? (await Promise.all(insight.evidence.slice(0, 4).map((id) => ctx.db.get(id))))
               .filter((s) => s !== null)
-              .map((s) => ({ source: s.source, rating: s.rating ?? null, text: s.text, author: s.author }))
+              .map((s) => ({ source: s.source, rating: s.rating ?? null, text: s.text, author: s.author, url: s.url ?? null }))
           : [];
-        return { ...a, evidence, insightTitle: insight?.title ?? null, insightMetric: insight?.metric ?? null };
+        return {
+          ...a,
+          evidence,
+          insightTitle: insight?.title ?? null,
+          insightMetric: insight?.metric ?? null,
+          insightEvidenceCount: insight?.evidence.length ?? 0,
+          trendLabel: trend?.label ?? null,
+        };
       }),
     );
   },
@@ -51,6 +76,93 @@ export const toggle = mutation({
   args: { actionId: v.id("actions") },
   handler: async (ctx, { actionId }) => {
     const a = await ctx.db.get(actionId);
-    if (a) await ctx.db.patch(actionId, { status: a.status === "feita" ? "aberta" : "feita" });
+    if (!a) return;
+    const done = a.status !== "feita";
+    await ctx.db.patch(actionId, {
+      status: done ? "feita" : "aberta",
+      completedAt: done ? Date.now() : undefined,
+      // Concluir marca os passos; reabrir mantém o que o dono já tinha marcado.
+      steps: done && a.steps ? a.steps.map((s) => ({ ...s, done: true })) : a.steps,
+    });
+  },
+});
+
+/** Marca/desmarca um passo do checklist da ação. */
+export const toggleStep = mutation({
+  args: { actionId: v.id("actions"), index: v.number() },
+  handler: async (ctx, { actionId, index }) => {
+    const a = await ctx.db.get(actionId);
+    if (!a?.steps?.[index]) return;
+    const steps = a.steps.map((s, i) => (i === index ? { ...s, done: !s.done } : s));
+    // Desmarcar um passo de uma ação concluída a reabre.
+    const reopen = a.status === "feita" && !steps[index].done;
+    await ctx.db.patch(actionId, reopen ? { steps, status: "aberta", completedAt: undefined } : { steps });
+  },
+});
+
+export const getInternal = internalQuery({
+  args: { actionId: v.id("actions") },
+  handler: async (ctx, { actionId }) => ctx.db.get(actionId),
+});
+
+export const pendingReplies = internalQuery({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }) => {
+    const rows = await ctx.db
+      .query("signals")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .collect();
+    return rows.filter((s) => !s.competitorId && s.replyDraft && s.replyStatus !== "aprovada").length;
+  },
+});
+
+type DelegateResult = { agent: DelegateAgent; message: string; href: string };
+
+const AGENT_DONE: Record<"davi" | "theo" | "radar", { message: string; href: string }> = {
+  davi: { message: "O Davi está refazendo o diagnóstico — os gaps aparecem no Painel.", href: "/" },
+  theo: { message: "O Theo está olhando os concorrentes — acompanhe em Mercado.", href: "/mercado" },
+  radar: { message: "O Radar está varrendo tendências — veja em Tendências.", href: "/tendencias" },
+};
+
+const clientMessage = (error: unknown) =>
+  error instanceof ConvexError ? String(error.data) : ((error as Error).message ?? "").replace(/^.*Uncaught Error: /, "").split("\n")[0];
+
+/** "Fazer por mim": o agente certo executa a ação (respeita o orçamento diário da demo). */
+export const delegate = action({
+  args: { actionId: v.id("actions") },
+  handler: async (ctx, { actionId }): Promise<DelegateResult> => {
+    const a = await ctx.runQuery(internal.actions.getInternal, { actionId });
+    if (!a) throw new ConvexError("Ação não encontrada — o plano pode ter sido refeito.");
+    if (a.status === "feita") throw new ConvexError("Essa ação já está concluída.");
+    const agent = a.delegateTo === undefined ? defaultDelegate(a.kind) : a.delegateTo;
+    if (!agent) {
+      throw new ConvexError("Essa é com você: é mudança na operação. Pergunte ao copiloto como fazer em poucos passos.");
+    }
+    const { businessId } = a;
+    try {
+      if (agent === "nina") {
+        await ctx.runMutation(internal.nina.chargeBudget, {});
+        await ctx.runAction(internal.nina.generate, { businessId, trendId: a.trendId, insightId: a.insightId });
+        return { agent, message: "A Nina deixou o roteiro pronto para você aprovar no Estúdio.", href: "/estudio" };
+      }
+      if (agent === "vera") {
+        await ctx.runMutation(api.vera.start, { businessId });
+        return { agent, message: "A Vera está perguntando às IAs onde comer — veja em Visibilidade.", href: "/visibilidade" };
+      }
+      await ctx.runMutation(api.maya.runAgent, { businessId, agent });
+      if (agent === "lia") {
+        const pending = await ctx.runQuery(internal.actions.pendingReplies, { businessId });
+        return {
+          agent,
+          message: pending
+            ? `A Lia está lendo o que chegou. ${pending} ${pending === 1 ? "resposta espera" : "respostas esperam"} sua aprovação na Escuta.`
+            : "A Lia está lendo o que chegou — os rascunhos de resposta aparecem na Escuta.",
+          href: "/escuta",
+        };
+      }
+      return { agent, ...AGENT_DONE[agent] };
+    } catch (error) {
+      throw new ConvexError(clientMessage(error) || "Não deu para delegar agora. Tente de novo.");
+    }
   },
 });

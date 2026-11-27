@@ -21,6 +21,7 @@ import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { ConfirmCard } from "./confirm-card";
+import { takeCopilotPrefill } from "./prefill";
 import { RevealText } from "./message-text";
 import { ToolChips } from "./tool-chips";
 
@@ -38,7 +39,8 @@ export function CopilotChat() {
   const [threadId, setThreadId] = useState<Id<"chatThreads"> | null>(null);
   const messages = useQuery(api.copilot.messages, threadId ? { threadId } : "skip");
   const send = useMutation(api.copilot.send);
-  const [text, setText] = useState("");
+  // Pergunta vinda de outra tela (ex.: plano da semana); o componente só monta no cliente.
+  const [text, setText] = useState(takeCopilotPrefill);
   const [sending, setSending] = useState(false);
 
   const generating = messages?.some((m) => m.status === "gerando") ?? false;

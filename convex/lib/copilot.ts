@@ -5,7 +5,7 @@ export const MAX_INPUT_CHARS = 1500;
 /** Teto de chamadas ao Gemini por resposta (inclui a resposta final em texto). */
 export const MAX_ITERATIONS = 4;
 /** Tokens de saída por volta: respostas curtas (~120 palavras) cabem com folga. */
-export const MAX_OUTPUT_TOKENS = 700;
+export const MAX_OUTPUT_TOKENS = 2048;
 export const HISTORY_TURNS = 8;
 export const SUMMARY_EVERY = 6;
 export const MAX_ITEMS = 20;
@@ -427,3 +427,11 @@ export function parseSse(buffer: string): { events: unknown[]; rest: string } {
 
 /** Rótulo "simulado" único para métricas de post. */
 export const metricSource = (source: string | undefined) => (source === "instagram" ? "instagram" : "simulado");
+
+/** Se a geração parou no limite de tokens, corta no fim da última frase completa. */
+export function trimToLastSentence(text: string): string {
+  const t = text.trimEnd();
+  if (/[.!?…)"”]$/.test(t)) return t;
+  const cut = Math.max(t.lastIndexOf(". "), t.lastIndexOf("! "), t.lastIndexOf("? "), t.lastIndexOf(".\n"));
+  return cut > t.length * 0.4 ? t.slice(0, cut + 1) : `${t}…`;
+}

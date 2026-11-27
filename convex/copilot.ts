@@ -14,6 +14,7 @@ import {
   fairRatingComparison,
   followUpSuggestions,
   MAX_OUTPUT_TOKENS,
+  trimToLastSentence,
   metricSource,
   parseSse,
   reviewsNotice,
@@ -865,6 +866,7 @@ export const respond = internalAction({
         timing.push(`r${i}:${mode}:${Date.now() - t0}ms:${calls.length ? calls.map((c) => c.functionCall!.name).join("+") : "texto"}`);
         if (!calls.length) {
           answer = textOf(result.parts);
+          if (answer && result.finishReason === "MAX_TOKENS") answer = trimToLastSentence(answer);
           if (answer || result.finishReason !== "MALFORMED_FUNCTION_CALL") break;
           continue;
         }

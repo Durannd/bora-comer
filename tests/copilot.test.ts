@@ -145,3 +145,13 @@ describe("copiloto: saída", () => {
     expect(stripIds("Nota 4.5 no Google")).toBe("Nota 4.5 no Google");
   });
 });
+
+import { trimToLastSentence } from "../convex/lib/copilot";
+describe("trimToLastSentence", () => {
+  it("mantém texto que termina em frase completa", () => {
+    expect(trimToLastSentence("Tudo certo.")).toBe("Tudo certo.");
+  });
+  it("corta a frase pela metade", () => {
+    expect(trimToLastSentence("Primeira frase completa aqui. Segunda frase também ok. Como temos no plano a tarefa de Postar vídeo da ch")).toBe("Primeira frase completa aqui. Segunda frase também ok.");
+  });
+});

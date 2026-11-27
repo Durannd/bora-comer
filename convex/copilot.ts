@@ -15,6 +15,7 @@ import {
   followUpSuggestions,
   MAX_OUTPUT_TOKENS,
   trimToLastSentence,
+  dropPhantomCardMention,
   metricSource,
   parseSse,
   reviewsNotice,
@@ -943,7 +944,7 @@ export const respond = internalAction({
       if (finalText !== undefined) answer = finalText;
       if (!answer) answer = pending ? "Posso fazer isso por você? Confirme no cartão abaixo." : "Não consegui montar uma resposta agora. Pode reformular?";
       const suggestions = pending ? [] : followUpSuggestions(toolCalls.map((c) => c.name), question);
-      await patch({ status: "ok", content: stripIds(answer).slice(0, 6000), pendingAction: pending, suggestions });
+      await patch({ status: "ok", content: dropPhantomCardMention(stripIds(answer), Boolean(pending)).slice(0, 6000), pendingAction: pending, suggestions });
       console.log(`copilot.timing total=${Date.now() - started}ms ${timing.join(" ")}`);
     } catch (error) {
       console.error("copilot.respond", (error as Error).message, timing.join(" "));

@@ -155,3 +155,13 @@ describe("trimToLastSentence", () => {
     expect(trimToLastSentence("Primeira frase completa aqui. Segunda frase também ok. Como temos no plano a tarefa de Postar vídeo da ch")).toBe("Primeira frase completa aqui. Segunda frase também ok.");
   });
 });
+
+import { dropPhantomCardMention } from "../convex/lib/copilot";
+describe("dropPhantomCardMention", () => {
+  it("remove 'Confirme no cartão' sem ação pendente", () => {
+    expect(dropPhantomCardMention("Posso pedir à Nina um roteiro? Confirme no cartão abaixo.", false)).toBe("Posso pedir à Nina um roteiro?");
+  });
+  it("mantém quando há cartão", () => {
+    expect(dropPhantomCardMention("Posso? Confirme no cartão abaixo.", true)).toBe("Posso? Confirme no cartão abaixo.");
+  });
+});

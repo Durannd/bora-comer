@@ -77,7 +77,8 @@ O Painel mostra o **trabalho poupado**: horas estimadas por tarefa, com as premi
 | Firecrawl (concorrentes, criadores, eventos) | Real com `FIRECRAWL_API_KEY`; sem chave, exemplos rotulados | Real |
 | Resend (relatório semanal) | Real com `RESEND_API_KEY`; sem chave, prévia "simulado" | Real |
 | Avaliações do próprio negócio | Sintéticas, com selo "exemplo"; **reais** quando o dono conecta fontes em Negócio → Conectar fontes | Places API (5 avaliações + nota), Apify (Maps, Reclame Aqui, iFood), Instagram Graph; depois Google Business Profile (OAuth) e iFood Merchant API |
-| Publicação no Instagram | Simulada; Graph API pronta com `IG_USER_ID`/`IG_ACCESS_TOKEN` (aguarda container, publica, coleta Insights) | Graph API com App Review |
+| Publicação no Instagram | Simulada sem conta; com token do dono (cofre) ou `IG_USER_ID`/`IG_ACCESS_TOKEN`: Reel (MP4), foto ou carrossel com os JPEGs dos slides do editor. Trava de promessas antes de publicar, respeita `content_publishing_limit`; automática só com "Publicação automática" ligada | Graph API com App Review |
+| Analytics do Instagram | Só real: sem conta conectada o Painel pede para conectar (nenhum número). Sync diário (`instagram.sync`): seguidores, alcance 28d, por formato, melhores horários, top posts; atualiza as métricas dos posts publicados por nós | Graph API (`instagram_manage_insights`) |
 | Render MP4 | Preview montado no navegador; Shotstack com `SHOTSTACK_API_KEY` | Shotstack |
 | Métricas de posts | **Simuladas e rotuladas** | Instagram Insights |
 

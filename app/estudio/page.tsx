@@ -18,7 +18,7 @@ import {
   CalendarPlus,
   Download,
 } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
 import { CreatePostButton } from "@/components/app/create-post-button";
@@ -26,11 +26,15 @@ import { LearningsCard } from "@/components/app/learnings-card";
 import { PrincipleChips } from "@/components/app/principle-chips";
 import { ReelPlayer } from "@/components/app/reel-player";
 import { EditPostButton } from "@/components/studio/edit-post-button";
+import { renderAndUploadSlides } from "@/components/studio/publish-slides";
+import type { MediaSource } from "@/components/studio/render-slide";
+import { SlideThumb } from "@/components/studio/slide-canvas";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { formatDateTime, formatDecimal } from "@/lib/agents";
+import { getAdminToken } from "@/lib/admin-token";
 import { downloadPostIcs, downloadPostText } from "@/lib/export-post";
 import { cn } from "@/lib/utils";
 
@@ -47,6 +51,7 @@ export default function EstudioPage() {
 
 function Studio({ business }: { business: Doc<"businesses"> }) {
   const posts = useQuery(api.posts.list, { businessId: business._id });
+  const ig = useQuery(api.instagram.latest, { businessId: business._id });
   const pending = posts?.filter((p) => p.status === "aprovacao") ?? [];
   const others = posts?.filter((p) => (p.status === "agendado" || p.status === "publicado") && p.takes.length > 0) ?? [];
   return (
@@ -64,7 +69,7 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
           <div className="space-y-6">
             {pending.map((p) => (
               // key com a legenda: depois de salvar no editor, o card remonta e não reverte a legenda ao aprovar.
-              <PostCard key={`${p._id}:${p.caption}`} post={p} handle={business.ctas.instagram} business={business} />
+              <PostCard key={`${p._id}:${p.caption}`} post={p} handle={business.ctas.instagram} business={business} ig={ig} />
             ))}
           </div>
         )}
@@ -75,7 +80,7 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
         <Section title="Calendário" hint="Agendados e publicados">
           <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
             {others.map((p) => (
-              <PostCard key={p._id} post={p} handle={business.ctas.instagram} compact />
+              <PostCard key={p._id} post={p} handle={business.ctas.instagram} compact ig={ig} />
             ))}
           </div>
         </Section>
@@ -241,14 +246,40 @@ const ORIGIN_LABEL: Record<string, string> = { tendencia: "Tendência", insight:
 const FORMAT_LABEL: Record<string, string> = { reel: "Reel", carrossel: "Carrossel", foto: "Foto" };
 const CHANNEL_LABEL: Record<string, string> = { whatsapp: "WhatsApp", ifood: "iFood", instagram: "Instagram" };
 
-function PostCard({ post, compact, handle, business }: { post: PostRow; compact?: boolean; handle?: string; business?: Doc<"businesses"> }) {
+type IgState = { connected: boolean; autoPublish: boolean } | undefined;
+
+function PostCard({
+  post,
+  compact,
+  handle,
+  business,
+  ig,
+}: {
+  post: PostRow;
+  compact?: boolean;
+  handle?: string;
+  business?: Doc<"businesses">;
+  ig?: IgState;
+}) {
   const approve = useMutation(api.posts.approve);
+  const setSlideImages = useMutation(api.posts.setSlideImages);
+  const generateUploadUrl = useMutation(api.media.generateUploadUrl);
+  const media = useQuery(api.media.list, post.slides?.length ? { businessId: post.businessId } : "skip");
+  // Feed (foto/carrossel) com slides do editor: publica as imagens dos slides; Reel segue no vídeo.
+  const feedSlides = post.format !== "reel" && post.slides?.length ? post.slides : null;
+  const sources = useMemo(() => {
+    const map = new Map<string, MediaSource>();
+    for (const t of post.takes) map.set(t.mediaId, { url: t.url, kind: t.kind });
+    for (const m of media ?? []) map.set(m._id, { url: m.url, kind: m.kind });
+    return map;
+  }, [media, post.takes]);
   const reject = useMutation(api.posts.reject);
   const publishNow = useMutation(api.posts.publishNow);
   const updateDraft = useMutation(api.posts.updateDraft);
   const [caption, setCaption] = useState(post.caption);
   const dirty = caption !== post.caption;
   const [busy, setBusy] = useState(false);
+  const [mountedAt] = useState(() => Date.now());
   const captionId = useId();
   const warning = post.rationale.trim().startsWith("⚠️");
 
@@ -267,7 +298,21 @@ function PostCard({ post, compact, handle, business }: { post: PostRow; compact?
   return (
     <article className={cn("grid min-w-0 gap-5", compact ? "grid-cols-[110px_1fr] sm:grid-cols-[140px_1fr]" : "md:grid-cols-[240px_1fr]")}>
       <div>
-        {post.render.status === "pronto" && post.render.url ? (
+        {feedSlides ? (
+          <div className="relative mx-auto w-full max-w-[300px]">
+            <SlideThumb
+              slide={feedSlides[0]}
+              aspect={post.aspect ?? "4:5"}
+              media={feedSlides[0].mediaId ? sources.get(feedSlides[0].mediaId) : undefined}
+              className="rounded-2xl"
+            />
+            {feedSlides.length > 1 && (
+              <span className="absolute top-2 right-2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] text-white tabular-nums">
+                1/{feedSlides.length}
+              </span>
+            )}
+          </div>
+        ) : post.render.status === "pronto" && post.render.url ? (
           <video src={post.render.url} controls className="mx-auto aspect-[9/16] w-full max-w-[300px] rounded-2xl bg-black" />
         ) : (
           <ReelPlayer
@@ -296,6 +341,7 @@ function PostCard({ post, compact, handle, business }: { post: PostRow; compact?
           >
             {STATUS_LABEL[post.status]}
             {post.status === "publicado" && post.publishMode === "simulado" && " (simulado)"}
+            {post.status === "publicado" && post.publishMode === "instagram" && " no Instagram"}
           </span>
           <span className="text-muted-foreground">{FORMAT_LABEL[post.format] ?? post.format}</span>
           <span className="text-muted-foreground">· Origem: {ORIGIN_LABEL[post.origin] ?? post.origin}</span>
@@ -363,6 +409,17 @@ function PostCard({ post, compact, handle, business }: { post: PostRow; compact?
             Render {post.render.provider}: {post.render.status} {post.render.error}
           </p>
         )}
+        {post.publishBlock && (
+          <div role="alert" className="mt-3 flex gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+            <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <p>{post.publishBlock.reason}</p>
+          </div>
+        )}
+        {post.status === "agendado" && ig?.connected && !ig.autoPublish && post.scheduledFor < mountedAt && (
+          <p className="mt-2 text-xs text-amber-800">
+            O horário chegou e a publicação automática está desligada: clique em “Publicar agora” (ou ligue em Negócio).
+          </p>
+        )}
         {warning && !compact && (
           <div role="alert" className="mt-4 flex gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden="true" />
@@ -379,6 +436,21 @@ function PostCard({ post, compact, handle, business }: { post: PostRow; compact?
                   run(
                     async () => {
                       if (dirty) await updateDraft({ postId: post._id, caption });
+                      // Gera os JPEGs dos slides ANTES de aprovar: a publicação nunca roda sem as imagens.
+                      if (feedSlides) {
+                        try {
+                          const ids = await renderAndUploadSlides(
+                            feedSlides,
+                            post.aspect ?? "4:5",
+                            (s) => (s.mediaId ? sources.get(s.mediaId) : undefined),
+                            () => generateUploadUrl(),
+                          );
+                          await setSlideImages({ postId: post._id, storageIds: ids, adminToken: getAdminToken() });
+                        } catch (error) {
+                          if (ig?.connected) throw new Error(`Não consegui gerar as imagens dos slides: ${(error as Error).message}`);
+                          toast.warning("Imagens dos slides não geradas (só importa ao publicar no Instagram real).");
+                        }
+                      }
                       await approve({ postId: post._id });
                     },
                     `Aprovado e agendado para ${formatDateTime(post.scheduledFor)}`,

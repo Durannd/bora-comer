@@ -58,6 +58,11 @@ export function LearningsCard({ businessId }: { businessId: Id<"businesses"> }) 
           ))}
         </ul>
       )}
+      {data.bestHours.length > 0 && (
+        <p className="text-muted-foreground mt-3 text-xs">
+          Instagram real: seus posts das {data.bestHours.map((h) => `${h}h`).join(" e ")} engajam mais — o agendamento prioriza esses horários.
+        </p>
+      )}
     </Section>
   );
 }

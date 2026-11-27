@@ -54,6 +54,11 @@ export const TOOLS: ToolDef[] = [
   },
   { name: "posts_e_metricas", description: "Posts (rascunho, agendado, publicado) e métricas de desempenho.", parameters: obj({ ...page }) },
   { name: "aprendizados", description: "O que funcionou nos posts medidos (loop de aprendizado)." },
+  {
+    name: "analytics_instagram",
+    description:
+      "Analytics REAL do Instagram do negócio (última sincronização): seguidores e evolução, alcance/engajamento de 28 dias, desempenho por formato, melhores horários e top posts.",
+  },
   { name: "visibilidade_ia", description: "Última medição da Vera: o negócio aparece quando clientes perguntam a uma IA? Inclui recomendações." },
   { name: "criadores", description: "Microinfluenciadores locais sugeridos para parceria.", parameters: obj({ ...page }) },
   { name: "base_conhecimento", description: "Base de conhecimento do dono: ofertas vigentes, fatos, o que nunca dizer e história." },
@@ -226,6 +231,8 @@ export function summarizeResult(name: string, result: unknown): string {
       return `consultou ${n("total") ?? 0} posts`;
     case "aprendizados":
       return `leu ${n("itens") ?? 0} aprendizados`;
+    case "analytics_instagram":
+      return r.conectado === false ? "Instagram não conectado" : r.seguidores === undefined ? "sem dados do Instagram" : "leu o Analytics do Instagram";
     case "visibilidade_ia":
       return r.score === undefined ? "sem medição de visibilidade" : `viu a visibilidade em IA`;
     case "criadores":

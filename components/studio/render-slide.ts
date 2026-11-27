@@ -43,7 +43,13 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.fill();
 }
 
-export async function renderSlide(slide: Slide, aspect: Aspect, media: MediaSource | undefined): Promise<Blob> {
+/** PNG para baixar; JPEG para publicar (a Graph API do Instagram só aceita JPEG). */
+export async function renderSlide(
+  slide: Slide,
+  aspect: Aspect,
+  media: MediaSource | undefined,
+  type: "image/png" | "image/jpeg" = "image/png",
+): Promise<Blob> {
   const { w: W, h: H } = ASPECTS[aspect];
   const canvas = document.createElement("canvas");
   canvas.width = W;
@@ -97,7 +103,9 @@ export async function renderSlide(slide: Slide, aspect: Aspect, media: MediaSour
     });
   }
 
-  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Falha ao gerar o PNG."))), "image/png"));
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Falha ao gerar a imagem do slide."))), type, type === "image/jpeg" ? 0.92 : undefined),
+  );
 }
 
 export function downloadBlob(blob: Blob, filename: string) {

@@ -1,0 +1,8 @@
+{
+  "data": [
+    { "name": "reach", "period": "day", "title": "Contas alcançadas", "total_value": { "value": 12840 }, "id": "17841400000000000/insights/reach/day" },
+    { "name": "accounts_engaged", "period": "day", "title": "Contas com engajamento", "total_value": { "value": 932 }, "id": "17841400000000000/insights/accounts_engaged/day" },
+    { "name": "total_interactions", "period": "day", "title": "Interações", "total_value": { "value": 2104, "breakdowns": [] }, "id": "17841400000000000/insights/total_interactions/day" }
+  ],
+  "paging": { "previous": "https://graph.facebook.com/…", "next": "https://graph.facebook.com/…" }
+}

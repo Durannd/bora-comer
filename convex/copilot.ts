@@ -512,6 +512,39 @@ async function runReadTool(ctx: ActionCtx, businessId: Id<"businesses">, name: s
         ...(l.items.length ? {} : { observacao: "amostra insuficiente: precisa de 5 posts medidos, 2 por grupo" }),
       };
     }
+    case "analytics_instagram": {
+      const data = await ctx.runQuery(api.instagram.latest, { businessId });
+      const s = data.latest;
+      if (!data.connected && !s) return { conectado: false, observacao: "Instagram não conectado: não há números reais (Negócio → Conectar fontes)." };
+      if (!s) return { conectado: true, observacao: "Instagram conectado, mas ainda sem sincronização (Painel → Instagram → Atualizar)." };
+      const first = data.history[0];
+      return {
+        fonte: "Instagram Graph API (dados reais)",
+        conta: s.username ? `@${s.username}` : null,
+        data: iso(s.at),
+        seguidores: s.followers,
+        variacao_seguidores: first && first.at < s.at ? { desde: iso(first.at), diferenca: s.followers - first.followers } : null,
+        ultimos_28_dias: s.accountInsightsOk
+          ? { alcance: s.reach, contas_engajadas: s.engaged, interacoes: s.interactions }
+          : "insights da conta indisponíveis (permissão instagram_manage_insights)",
+        posts_analisados: s.mediaAnalyzed,
+        por_formato: s.byFormat,
+        melhores_horarios: [...s.byHour]
+          .filter((h) => h.count >= 2)
+          .sort((a, b) => b.avgInteractions - a.avgInteractions)
+          .slice(0, 3)
+          .map((h) => ({ hora: `${h.hour}h`, interacoes_medias: h.avgInteractions, posts: h.count })),
+        top_posts: s.topMedia.slice(0, 5).map((m) => ({
+          legenda: short(m.caption, 100),
+          formato: m.format,
+          alcance: m.reach,
+          interacoes: m.interactions,
+          data: iso(m.at),
+        })),
+        publicacao_automatica: data.autoPublish,
+        ...(s.warnings?.length ? { avisos: s.warnings.map((w) => short(w, 140)) } : {}),
+      };
+    }
     case "visibilidade_ia": {
       const runs: Doc<"visibilityRuns">[] = await ctx.runQuery(api.vera.latest, { businessId });
       const run = runs.find((r) => r.status === "pronto");

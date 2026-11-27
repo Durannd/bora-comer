@@ -1,0 +1,265 @@
+// Instagram Graph API (v23): lógica pura — parsing de insights, agregação por formato/horário,
+// montagem dos payloads de publicação e travas antes de publicar. Testado em tests/instagram.test.ts.
+//
+// Fatos verificados na documentação da Meta (nov/2026):
+// - Seguidores vêm do campo `followers_count` do usuário (o insight `follower_count` não existe com <100 seguidores).
+// - Insights da conta: reach / accounts_engaged / total_interactions com metric_type=total_value, period=day.
+//   `impressions` foi descontinuado (abr/2025) — não usamos; `views` é o substituto.
+// - Insights da mídia (FEED e REELS): reach, likes, comments, saved, shares, total_interactions, views.
+//   Itens de um carrossel não têm insights (só o álbum).
+// - Publicação: imagem só JPEG, proporção entre 4:5 e 1,91:1; carrossel = filhos com is_carousel_item=true
+//   + container CAROUSEL com `children`; Reels = media_type REELS + video_url; status_code do container
+//   (IN_PROGRESS, FINISHED, ERROR, EXPIRED, PUBLISHED). Limite de posts por 24h: ler content_publishing_limit
+//   (a doc cita 50 e 100 em lugares diferentes — usamos o config da API e 50 como piso).
+import { inventedPromises } from "./guards";
+
+export const GRAPH_VERSION = "v23.0";
+export const DEFAULT_PUBLISH_QUOTA = 50;
+export const MAX_SYNC_MEDIA = 25;
+export const CAROUSEL_MAX = 20;
+const TZ = -3 * 3600000; // Brasília
+
+/**
+ * Tokens do "Instagram API with Instagram Login" (começam com IGAA/IG) falam com graph.instagram.com;
+ * tokens de Página/Facebook Login (EAA…) com graph.facebook.com.
+ */
+export function graphBase(token: string): string {
+  return /^IG/.test(token.trim()) ? `https://graph.instagram.com/${GRAPH_VERSION}` : `https://graph.facebook.com/${GRAPH_VERSION}`;
+}
+
+export const ACCOUNT_METRICS = ["reach", "accounts_engaged", "total_interactions"] as const;
+export const MEDIA_METRICS = ["reach", "likes", "comments", "saved", "shares", "total_interactions", "views"] as const;
+
+type InsightItem = { name?: string; values?: Array<{ value?: unknown }>; total_value?: { value?: unknown } };
+type InsightResponse = { data?: InsightItem[] };
+
+const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+/** Lê um valor por métrica aceitando os dois formatos da API (total_value ou values[0]). */
+export function insightValues(res: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const item of (res as InsightResponse)?.data ?? []) {
+    if (!item?.name) continue;
+    const value = item.total_value?.value ?? item.values?.[item.values.length - 1]?.value;
+    out[item.name] = num(value);
+  }
+  return out;
+}
+
+export type AccountInsights = { reach: number; engaged: number; interactions: number };
+
+export function parseAccountInsights(res: unknown): AccountInsights {
+  const v = insightValues(res);
+  return { reach: v.reach ?? 0, engaged: v.accounts_engaged ?? 0, interactions: v.total_interactions ?? 0 };
+}
+
+export type MediaInsights = {
+  reach: number;
+  likes: number;
+  comments: number;
+  saves: number;
+  shares: number;
+  interactions: number;
+  views: number;
+};
+
+export function parseMediaInsights(res: unknown): MediaInsights {
+  const v = insightValues(res);
+  const likes = v.likes ?? 0;
+  const comments = v.comments ?? 0;
+  const saves = v.saved ?? 0;
+  const shares = v.shares ?? 0;
+  return {
+    reach: v.reach ?? 0,
+    likes,
+    comments,
+    saves,
+    shares,
+    // total_interactions inclui tudo; se a API não mandou, soma o que veio.
+    interactions: v.total_interactions ?? likes + comments + saves + shares,
+    views: v.views ?? 0,
+  };
+}
+
+export type Format = "reel" | "carrossel" | "foto";
+
+/** REELS pelo media_product_type (Reels publicados voltam com media_type VIDEO); depois o media_type. */
+export function mediaFormat(mediaType?: string, productType?: string): Format {
+  if (productType === "REELS" || mediaType === "VIDEO") return "reel";
+  if (mediaType === "CAROUSEL_ALBUM") return "carrossel";
+  return "foto";
+}
+
+export type RawMedia = {
+  id: string;
+  caption?: string;
+  media_type?: string;
+  media_product_type?: string;
+  permalink?: string;
+  timestamp?: string;
+  like_count?: number;
+  comments_count?: number;
+};
+
+export type MediaStat = {
+  id: string;
+  permalink?: string;
+  caption: string;
+  format: Format;
+  at: number;
+  reach: number;
+  interactions: number;
+  /** false quando a API não devolveu insights da mídia (alcance desconhecido, interações = curtidas + comentários). */
+  hasInsights: boolean;
+};
+
+export function toMediaStat(raw: RawMedia, insights: MediaInsights | null): MediaStat {
+  const fallbackInteractions = num(raw.like_count) + num(raw.comments_count);
+  const caption = (raw.caption ?? "").replace(/\s+/g, " ").trim();
+  return {
+    id: raw.id,
+    permalink: raw.permalink,
+    caption: caption.length > 140 ? `${caption.slice(0, 139)}…` : caption,
+    format: mediaFormat(raw.media_type, raw.media_product_type),
+    at: raw.timestamp ? Date.parse(raw.timestamp) || 0 : 0,
+    reach: insights?.reach ?? 0,
+    interactions: insights ? insights.interactions : fallbackInteractions,
+    hasInsights: Boolean(insights),
+  };
+}
+
+export type FormatStat = { count: number; avgReach: number; avgInteractions: number };
+export type HourStat = { hour: number; avgInteractions: number; count: number };
+
+const avg = (xs: number[]) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : 0);
+export const localHour = (ts: number) => new Date(ts + TZ).getUTCHours();
+
+export function aggregateMedia(media: MediaStat[]): {
+  byFormat: Record<Format, FormatStat>;
+  byHour: HourStat[];
+  topMedia: MediaStat[];
+} {
+  const byFormat = {} as Record<Format, FormatStat>;
+  for (const f of ["reel", "carrossel", "foto"] as Format[]) {
+    const group = media.filter((m) => m.format === f);
+    byFormat[f] = {
+      count: group.length,
+      // Alcance médio só entre as mídias com insights (sem insight o alcance é desconhecido, não zero).
+      avgReach: avg(group.filter((m) => m.hasInsights).map((m) => m.reach)),
+      avgInteractions: avg(group.map((m) => m.interactions)),
+    };
+  }
+  const hours = new Map<number, number[]>();
+  for (const m of media) {
+    if (!m.at) continue;
+    const h = localHour(m.at);
+    hours.set(h, [...(hours.get(h) ?? []), m.interactions]);
+  }
+  const byHour = [...hours.entries()]
+    .map(([hour, xs]) => ({ hour, avgInteractions: avg(xs), count: xs.length }))
+    .sort((a, b) => a.hour - b.hour);
+  const topMedia = [...media].sort((a, b) => b.interactions - a.interactions || b.reach - a.reach).slice(0, 5);
+  return { byFormat, byHour, topMedia };
+}
+
+/**
+ * Horários que o perfil REAL mostrou funcionar (para o bestSlot): só horas com amostra mínima,
+ * dentro de um intervalo razoável para food (8h–23h), as 2 melhores por interação média.
+ */
+export function preferredHours(byHour: HourStat[] | undefined, minCount = 3): number[] {
+  return (byHour ?? [])
+    .filter((h) => h.count >= minCount && h.hour >= 8 && h.hour <= 23)
+    .sort((a, b) => b.avgInteractions - a.avgInteractions)
+    .slice(0, 2)
+    .map((h) => h.hour);
+}
+
+// ---------- Publicação ----------
+
+export function parsePublishingLimit(res: unknown): { used: number; total: number } {
+  const row = (res as { data?: Array<{ quota_usage?: unknown; config?: { quota_total?: unknown } }> })?.data?.[0];
+  const total = num(row?.config?.quota_total) || DEFAULT_PUBLISH_QUOTA;
+  return { used: num(row?.quota_usage), total };
+}
+
+export type PublishPlan =
+  | { kind: "reel"; videoUrl: string }
+  | { kind: "image"; imageUrl: string }
+  | { kind: "carousel"; imageUrls: string[] }
+  | { kind: "none"; reason: string };
+
+const isPublicUrl = (u: string | null | undefined): u is string => Boolean(u && /^https:\/\//.test(u));
+
+/** Feed aceita proporção entre 4:5 e 1,91:1 — 9:16 só vai como Reel. */
+export const feedAspectOk = (aspect?: string) => aspect !== "9:16";
+
+/**
+ * O que publicar: Reel usa o MP4 renderizado; post com slides do editor usa os JPEGs exportados
+ * (1 → IMAGE, 2+ → CAROUSEL). Sem material publicável, devolve o motivo (nunca publica outra coisa).
+ */
+export function publishPlan(post: {
+  format: Format;
+  render: { status: string; url?: string };
+  slides?: unknown[];
+  aspect?: string;
+  slideImageUrls?: Array<string | null>;
+  imageTakeUrls?: Array<string | null>;
+}): PublishPlan {
+  if (post.format === "reel") {
+    if (post.render.status === "pronto" && isPublicUrl(post.render.url)) return { kind: "reel", videoUrl: post.render.url };
+    return { kind: "none", reason: "o vídeo do Reel ainda não foi renderizado (precisa do Shotstack)" };
+  }
+  let urls: string[];
+  if (post.slides?.length) {
+    if (!feedAspectOk(post.aspect)) return { kind: "none", reason: "slides em 9:16 não entram no feed — troque para 4:5 ou 1:1 no editor" };
+    const images = post.slideImageUrls ?? [];
+    if (images.length !== post.slides.length || !images.every(isPublicUrl)) {
+      return { kind: "none", reason: "as imagens dos slides não foram geradas — abra no Estúdio e aprove de novo" };
+    }
+    urls = images as string[];
+  } else {
+    urls = (post.imageTakeUrls ?? []).filter(isPublicUrl);
+    if (!urls.length) return { kind: "none", reason: "nenhuma imagem pública para publicar" };
+  }
+  urls = urls.slice(0, CAROUSEL_MAX);
+  return urls.length === 1 ? { kind: "image", imageUrl: urls[0] } : { kind: "carousel", imageUrls: urls };
+}
+
+export const captionWithTags = (caption: string, hashtags: string[]) => (hashtags.length ? `${caption}\n\n${hashtags.join(" ")}` : caption);
+
+/** Corpos dos POSTs em /{ig-user}/media. Filhos do carrossel não levam legenda. */
+export const imagePayload = (imageUrl: string, caption: string) => ({ image_url: imageUrl, caption });
+export const reelPayload = (videoUrl: string, caption: string) => ({ media_type: "REELS", video_url: videoUrl, caption });
+export const carouselChildPayload = (imageUrl: string) => ({ image_url: imageUrl, is_carousel_item: true });
+export function carouselPayload(childIds: string[], caption: string) {
+  if (childIds.length < 2) throw new Error("Carrossel precisa de pelo menos 2 imagens.");
+  if (childIds.length > CAROUSEL_MAX) throw new Error(`Carrossel aceita no máximo ${CAROUSEL_MAX} itens.`);
+  return { media_type: "CAROUSEL", children: childIds.join(","), caption };
+}
+
+/** Mesmo texto de perfil que a Nina usa na trava anti-promessa (objetivo + CTAs + ofertas da base). */
+export function profileTextOf(business: { goal: string; ctas: unknown }, knowledge: Array<{ kind: string; text: string }>): string {
+  return `${business.goal} ${JSON.stringify(business.ctas)} ${knowledge
+    .filter((k) => k.kind === "oferta")
+    .map((k) => k.text)
+    .join(" ")}`;
+}
+
+/**
+ * Trava final antes de publicar: promessa comercial que o dono não cadastrou bloqueia.
+ * (Clichê é só aviso no editor; não impede a publicação.)
+ */
+export function publishGate(
+  post: { caption: string; hook: string; hashtags: string[]; takes: Array<{ overlay: string }>; slides?: Array<{ layers: Array<{ text: string }> }> },
+  profileText: string,
+): string | null {
+  // Só o que vai ao ar: post com slides publica legenda + textos dos slides; senão, legenda + gancho + textos dos cortes.
+  const visual = post.slides?.length
+    ? post.slides.flatMap((s) => s.layers.map((l) => l.text))
+    : [post.hook, ...post.takes.map((t) => t.overlay)];
+  const text = [post.caption, post.hashtags.join(" "), ...visual].join(" ");
+  const promises = inventedPromises(text, profileText);
+  return promises.length
+    ? `Publicação bloqueada: o texto cita ${promises.map((p) => `"${p}"`).join(", ")}, que não está nas ofertas cadastradas. Edite ou cadastre a oferta e aprove de novo.`
+    : null;
+}

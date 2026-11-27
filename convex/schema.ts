@@ -51,6 +51,8 @@ export default defineSchema({
     reportEmail: v.optional(v.string()),
     // Place ID do Google (resolvido pela Text Search ou colado pelo dono).
     placeId: v.optional(v.string()),
+    // Publicação automática no Instagram real ao chegar o horário (padrão desligado: o dono clica "Publicar agora").
+    autoPublish: v.optional(v.boolean()),
   }).index("by_slug", ["slug"]),
 
   competitors: defineTable({
@@ -230,6 +232,10 @@ export default defineSchema({
       }),
     ),
     createdAt: v.number(),
+    // JPEGs dos slides gerados no navegador ao aprovar (1 → IMAGE, 2+ → CAROUSEL na Graph API).
+    slideImages: v.optional(v.array(v.id("_storage"))),
+    // Trava de publicação (lib/guards): motivo mostrado no card; o post volta para aprovação.
+    publishBlock: v.optional(v.object({ reason: v.string(), at: v.number() })),
   }).index("by_business", ["businessId", "createdAt"]),
 
   agentRuns: defineTable({
@@ -427,4 +433,37 @@ export default defineSchema({
     error: v.optional(v.string()),
     createdAt: v.number(),
   }).index("by_business", ["businessId", "createdAt"]),
+
+  // Analytics do Instagram (Graph API): uma foto da conta por sincronização. Só dados reais — sem chave, nada é gravado.
+  socialSnapshots: defineTable({
+    businessId: v.id("businesses"),
+    at: v.number(),
+    username: v.optional(v.string()),
+    followers: v.number(),
+    // Janela de 28 dias (account insights, metric_type=total_value).
+    reach: v.number(),
+    engaged: v.number(),
+    interactions: v.number(),
+    // false quando a API não liberou os insights da conta (permissão instagram_manage_insights): números acima ficam 0 e a tela mostra "—".
+    accountInsightsOk: v.boolean(),
+    mediaAnalyzed: v.number(),
+    byFormat: v.object({
+      reel: v.object({ count: v.number(), avgReach: v.number(), avgInteractions: v.number() }),
+      carrossel: v.object({ count: v.number(), avgReach: v.number(), avgInteractions: v.number() }),
+      foto: v.object({ count: v.number(), avgReach: v.number(), avgInteractions: v.number() }),
+    }),
+    byHour: v.array(v.object({ hour: v.number(), avgInteractions: v.number(), count: v.number() })),
+    topMedia: v.array(
+      v.object({
+        id: v.string(),
+        permalink: v.optional(v.string()),
+        caption: v.string(),
+        format: v.union(v.literal("reel"), v.literal("carrossel"), v.literal("foto")),
+        reach: v.number(),
+        interactions: v.number(),
+        at: v.number(),
+      }),
+    ),
+    warnings: v.optional(v.array(v.string())),
+  }).index("by_business", ["businessId", "at"]),
 });

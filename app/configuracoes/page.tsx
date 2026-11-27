@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
 import { IntegrationsConnect } from "@/components/app/integrations-connect";
 import { AdminTokenField } from "@/components/app/admin-token-field";
+import { AutoPublishToggle } from "@/components/app/auto-publish-toggle";
 import { KnowledgeSection } from "@/components/app/knowledge-section";
 import { Section } from "@/components/app/ui-bits";
 import {
@@ -177,6 +178,8 @@ function Config({ business }: { business: Doc<"businesses"> }) {
         <AdminTokenField />
       </div>
       <IntegrationsConnect businessId={business._id} className="lg:col-span-2" />
+
+      <AutoPublishToggle businessId={business._id} />
 
       <KnowledgeSection businessId={business._id} />
 

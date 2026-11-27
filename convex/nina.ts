@@ -10,6 +10,7 @@ import { knowledgeBlock, learnings } from "./lib/learning";
 import { goalFromText, playbookBlock, selectPrinciples, validPrincipleIds } from "./lib/playbook";
 import { consumeBudget } from "./lib/protect";
 import { bestSlot, weekdayLabel } from "./lib/schedule";
+import { preferredHours } from "./lib/instagram";
 import { cut, stringList } from "./lib/text";
 
 type Script = {
@@ -115,7 +116,9 @@ export const generate = internalAction({
       await ctx.runMutation(internal.runs.log, { runId, line: `Brief: ${cut(brief, 140)}` });
       await ctx.runMutation(internal.runs.log, { runId, line: `${library.length} mídias disponíveis` });
 
-      const slot = bestSlot(Date.now(), trend?.deadline, occupied);
+      // Analytics real do Instagram (quando houver): os horários que mais engajaram no perfil têm prioridade.
+      const social = await ctx.runQuery(internal.instagram.latestInternal, { businessId });
+      const slot = bestSlot(Date.now(), trend?.deadline, occupied, preferredHours(social?.byHour));
       // Playbook: só os princípios que casam com o formato provável, o objetivo e a origem do post.
       const playbook = selectPrinciples({
         format: library.some((m) => m.kind === "video") ? "reel" : "carrossel",

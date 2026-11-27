@@ -4,6 +4,7 @@ import { useQuery } from "convex/react";
 import { ArrowRight, CalendarCheck, Clapperboard, Clock, MessageSquareWarning } from "lucide-react";
 import Link from "next/link";
 import { ActivityFeed } from "@/components/app/agent-office";
+import { InstagramPanel } from "@/components/app/instagram-panel";
 import { OfficeSection } from "@/components/app/office-section";
 import { WorkSaved } from "@/components/app/work-saved";
 import { AppShell } from "@/components/app/app-shell";
@@ -82,6 +83,8 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
       </div>
 
       <WorkSaved businessId={business._id} />
+
+      <InstagramPanel businessId={business._id} />
 
       <Section title="Escritório virtual" hint="Cada agente trabalha de verdade nos dados do negócio — a cena atualiza ao vivo.">
         <OfficeSection businessId={business._id} />

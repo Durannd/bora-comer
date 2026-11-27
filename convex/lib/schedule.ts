@@ -10,13 +10,18 @@ export function weekdayLabel(ts: number): string {
   return WEEKDAYS[new Date(ts + TZ_OFFSET).getUTCDay()];
 }
 
-export function bestSlot(now: number, deadline?: number, occupied: number[] = []): number {
+/**
+ * `preferredHours`: horários que o Instagram REAL do negócio mostrou render mais (socialSnapshots.byHour,
+ * via lib/instagram.preferredHours). Sem dado real, vale a regra padrão de food.
+ */
+export function bestSlot(now: number, deadline?: number, occupied: number[] = [], preferredHours: number[] = []): number {
   const free = (slot: number) => occupied.every((o) => Math.abs(o - slot) >= MIN_GAP);
   const urgent = deadline !== undefined && deadline - now < 72 * HOUR;
   for (let d = 0; d < 14; d++) {
     const local = new Date(now + TZ_OFFSET + d * 24 * HOUR);
     const day = local.getUTCDay(); // 0=domingo
-    for (const hour of day === 0 || day === 6 ? [11, 18] : [18, 12]) {
+    const hours = preferredHours.length ? preferredHours : day === 0 || day === 6 ? [11, 18] : [18, 12];
+    for (const hour of hours) {
       const slot = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate(), hour, 0, 0) - TZ_OFFSET;
       const goodDay = [0, 4, 5, 6].includes(day) || urgent;
       if (slot > now + HOUR && goodDay && (deadline === undefined || slot <= deadline) && free(slot)) return slot;

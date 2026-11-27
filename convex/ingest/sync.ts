@@ -4,8 +4,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { action, internalAction, type ActionCtx } from "../_generated/server";
-import { cipherContext, ENV_FALLBACK, type Provider } from "../integrations";
-import { decryptSecret } from "../lib/crypto";
+import type { Provider } from "../integrations";
 import {
   apifyGoogleMapsReputation,
   apifyIfoodReputation,
@@ -27,6 +26,7 @@ import { fetchGoogleMapsReviews } from "./apifyGoogleMaps";
 import { fetchIfood } from "./apifyIfood";
 import { fetchReclameAqui } from "./apifyReclameAqui";
 import { placeDetails, resolvePlaceId } from "./googlePlaces";
+import { cfg, hasSecret, igUserIdOf, secretFor, type Rows } from "./credentials";
 import { fetchInstagramComments } from "./instagramComments";
 import { fetchPageSpeed } from "./pageSpeed";
 
@@ -61,30 +61,13 @@ const CREDENTIAL: Record<IngestProvider, Provider> = {
   instagram: "instagram",
 };
 
-type Rows = Doc<"integrations">[];
 type Business = Doc<"businesses">;
-
-async function secretFor(rows: Rows, business: Business, provider: Provider): Promise<string | null> {
-  const row = rows.find((r) => r.provider === provider);
-  if (row?.cipherText && row.iv) {
-    return decryptSecret({ cipherText: row.cipherText, iv: row.iv }, process.env.INTEGRATIONS_KEY, cipherContext(business.slug, provider));
-  }
-  const envName = ENV_FALLBACK[provider];
-  return (envName && process.env[envName]) || null;
-}
-
-const hasSecret = (rows: Rows, provider: Provider) => {
-  const envName = ENV_FALLBACK[provider];
-  return Boolean(rows.find((r) => r.provider === provider)?.cipherText || (envName && process.env[envName]));
-};
-const cfg = (rows: Rows, provider: Provider) => rows.find((r) => r.provider === provider)?.config ?? {};
 
 function ifoodUrl(rows: Rows, business: Business): string | undefined {
   const candidate = cfg(rows, "apify").ifoodUrl ?? cfg(rows, "ifood").ifoodUrl ?? business.ctas.ifood;
   return candidate && /ifood\.com\.br\/delivery\//.test(candidate) ? candidate : undefined;
 }
 const placeIdOf = (rows: Rows, business: Business) => cfg(rows, "google_places").placeId ?? business.placeId;
-const igUserIdOf = (rows: Rows) => cfg(rows, "instagram").igUserId ?? process.env.IG_USER_ID;
 
 /** O que falta para cada fonte rodar (null = pronta). */
 function missing(provider: IngestProvider, rows: Rows, business: Business): string | null {

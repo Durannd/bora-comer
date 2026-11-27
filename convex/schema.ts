@@ -168,6 +168,8 @@ export default defineSchema({
     scheduledFor: v.number(),
     deadline: v.optional(v.number()),
     rationale: v.string(),
+    // Ids do playbook (convex/lib/playbook) que a Nina declarou ter usado no roteiro.
+    principles: v.optional(v.array(v.string())),
     status: v.union(
       v.literal("rascunho"),
       v.literal("aprovacao"),
@@ -299,4 +301,39 @@ export default defineSchema({
     error: v.optional(v.string()),
     createdAt: v.number(),
   }).index("by_business", ["businessId", "createdAt"]),
+
+  // Copiloto Boca: conversas do dono com o assistente (function calling sobre os dados do app).
+  chatThreads: defineTable({
+    businessId: v.id("businesses"),
+    title: v.string(),
+    summary: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_business", ["businessId", "updatedAt"]),
+
+  chatMessages: defineTable({
+    threadId: v.id("chatThreads"),
+    role: v.union(v.literal("user"), v.literal("assistant"), v.literal("tool")),
+    content: v.string(),
+    status: v.union(v.literal("pendente"), v.literal("gerando"), v.literal("ok"), v.literal("erro")),
+    toolCalls: v.optional(
+      v.array(
+        v.object({
+          name: v.string(),
+          args: v.string(),
+          resultSummary: v.optional(v.string()),
+          status: v.union(
+            v.literal("ok"),
+            v.literal("erro"),
+            v.literal("aguardando_confirmacao"),
+            v.literal("confirmada"),
+            v.literal("recusada"),
+          ),
+        }),
+      ),
+    ),
+    // Ação de escrita proposta pelo modelo; só executa quando o dono confirma (args em JSON).
+    pendingAction: v.optional(v.object({ tool: v.string(), args: v.string(), label: v.string() })),
+    createdAt: v.number(),
+  }).index("by_thread", ["threadId", "createdAt"]),
 });

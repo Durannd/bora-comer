@@ -7,6 +7,7 @@ import type { Id } from "./_generated/dataModel";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
 import { knowledgeBlock } from "./lib/learning";
+import { goalFromText, playbookBlock, principleById, selectPrinciples } from "./lib/playbook";
 import { cut } from "./lib/text";
 
 type PlanItem = {
@@ -53,6 +54,18 @@ export const plan = internalAction({
         .sort((a, b) => b.score - a.score)
         .slice(0, 5);
       const topInsights = [...insights].sort((a, b) => b.severity - a.severity).slice(0, 7);
+      // Playbook enxuto para planejar: reputação, frequência/horário e CTA.
+      const playbook = playbookBlock(
+        selectPrinciples({
+          format: "plano",
+          goal: goalFromText(business.goal),
+          insightKind: topInsights[0]?.kind,
+          focus: ["reputacao_resposta", "horario_frequencia", "cta"],
+          max: 5,
+        }),
+        850,
+        "cite o id no detail da ação que o aplicar",
+      );
       let items: Array<{
         kind: PlanItem["kind"];
         title: string;
@@ -66,7 +79,8 @@ export const plan = internalAction({
       if (hasGemini()) {
         try {
           const out = await geminiJson<{ items: PlanItem[] }>({
-            system: `Você é Maya, gerente geral do ${business.name}. O dono tem POUCO tempo. Monte o plano desta semana com 5 a 8 ações priorizadas (priority 1–5, 5 = fazer hoje), misturando: operacional (o que mudar na cozinha/entrega/atendimento para corrigir os gaps — concreto, barato, com dono claro), reputacao (responder avaliações, pedir avaliação para clientes satisfeitos) e conteudo (posts a partir das tendências e forças). Cada ação: title até 70 caracteres no imperativo, detail com o passo a passo em até 2 frases e o resultado esperado, dueLabel curto e realista a partir de "hoje" informado ("hoje", "até sexta", "esta semana"); mudança de cardápio nunca é para o mesmo dia. Ligue cada ação ao índice do insight e/ou da tendência que a motivou. Objetivo do dono: ${business.goal}. Ações de conteúdo NÃO podem pressupor desconto, cupom ou brinde: se uma oferta fizer sentido, crie antes uma ação operacional para o dono decidir a oferta (a menos que já exista nas ofertas vigentes).${knowledgeBlock(knowledge)}`,
+            system: `Você é Maya, gerente geral do ${business.name}. O dono tem POUCO tempo. Monte o plano desta semana com 5 a 8 ações priorizadas (priority 1–5, 5 = fazer hoje), misturando: operacional (o que mudar na cozinha/entrega/atendimento para corrigir os gaps — concreto, barato, com dono claro), reputacao (responder avaliações, pedir avaliação para clientes satisfeitos) e conteudo (posts a partir das tendências e forças). Cada ação: title até 70 caracteres no imperativo, detail com o passo a passo em até 2 frases e o resultado esperado, dueLabel curto e realista a partir de "hoje" informado ("hoje", "até sexta", "esta semana"); mudança de cardápio nunca é para o mesmo dia. Ligue cada ação ao índice do insight e/ou da tendência que a motivou. Objetivo do dono: ${business.goal}. Ações de conteúdo NÃO podem pressupor desconto, cupom ou brinde: se uma oferta fizer sentido, crie antes uma ação operacional para o dono decidir a oferta (a menos que já exista nas ofertas vigentes). Use o playbook abaixo para justificar a prioridade: quando uma ação aplicar um princípio, termine o detail com "(princípio: <id>)".
+${playbook}${knowledgeBlock(knowledge)}`,
             parts: [
               {
                 text: JSON.stringify({
@@ -95,7 +109,7 @@ export const plan = internalAction({
           items = out.items.slice(0, 8).map((i) => ({
             kind: i.kind,
             title: cut(i.title, 90),
-            detail: cut(i.detail, 400),
+            detail: humanizePrinciple(cut(i.detail, 400)),
             priority: Math.min(5, Math.max(1, Math.round(i.priority))),
             dueLabel: cut(i.dueLabel, 30) || "esta semana",
             insightId: typeof i.insight === "number" ? topInsights[i.insight]?._id : undefined,
@@ -125,7 +139,7 @@ export const plan = internalAction({
           {
             kind: "reputacao" as const,
             title: "Aprovar respostas às avaliações negativas",
-            detail: "A Lia deixou rascunhos na aba Escuta — revise e aprove.",
+            detail: `A Lia deixou rascunhos na aba Escuta — revise e aprove (princípio: ${principleById("responder_avaliacao")?.nome ?? "responder avaliações"}).`,
             priority: 4,
             dueLabel: "hoje",
           },
@@ -225,3 +239,11 @@ export const runAgent = mutation({
     await ctx.scheduler.runAfter(0, fn, { businessId });
   },
 });
+
+/** Troca "(princípio: id_tecnico)" pelo nome legível; remove ids desconhecidos. */
+function humanizePrinciple(detail: string): string {
+  return detail.replace(/\s*\(princípio:\s*([a-z0-9_]+)\)/gi, (_m, id: string) => {
+    const p = principleById(id);
+    return p ? ` (princípio: ${p.nome})` : "";
+  });
+}

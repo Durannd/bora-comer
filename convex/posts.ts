@@ -25,6 +25,7 @@ export const insert = internalMutation({
     scheduledFor: v.number(),
     deadline: v.optional(v.number()),
     rationale: v.string(),
+    principles: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
     // A tendência pode ter sido apagada/recalculada pelo Radar entre o clique e a gravação.
@@ -351,6 +352,7 @@ const featuresOf = (p: Doc<"posts">): PostFeatures => ({
   hook: p.hook,
   scheduledFor: p.publishedAt ?? p.scheduledFor,
   takes: p.takes.length,
+  principles: p.principles,
 });
 
 /** Coleta desempenho: Instagram Insights (real) ou simulação determinística rotulada. */

@@ -7,6 +7,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { clichesIn, dishesWithoutMedia, inventedPromises } from "./lib/guards";
 import { knowledgeBlock, learnings } from "./lib/learning";
+import { goalFromText, playbookBlock, selectPrinciples, validPrincipleIds } from "./lib/playbook";
 import { consumeBudget } from "./lib/protect";
 import { bestSlot, weekdayLabel } from "./lib/schedule";
 import { cut, stringList } from "./lib/text";
@@ -23,11 +24,12 @@ type Script = {
   audioKind: "em_alta" | "original" | "royalty_free";
   audioName: string;
   rationale: string;
+  principios?: string[];
 };
 
 const schema = {
   type: "OBJECT",
-  required: ["title", "format", "hook", "takes", "caption", "hashtags", "ctaChannel", "ctaText", "audioKind", "audioName", "rationale"],
+  required: ["title", "format", "hook", "takes", "caption", "hashtags", "ctaChannel", "ctaText", "audioKind", "audioName", "rationale", "principios"],
   properties: {
     title: { type: "STRING" },
     format: { type: "STRING", enum: ["reel", "carrossel", "foto"] },
@@ -47,17 +49,22 @@ const schema = {
     audioKind: { type: "STRING", enum: ["em_alta", "original", "royalty_free"] },
     audioName: { type: "STRING" },
     rationale: { type: "STRING" },
+    principios: { type: "ARRAY", items: { type: "STRING" } },
   },
 };
+
+// O roteiro base aplica de fato estes princípios: um CTA só e, no Reel, gancho curto no 1º take e som original.
+const FALLBACK_PRINCIPLES = { reel: ["gancho_1_5s", "asmr_som", "cta_unico"], outro: ["cta_unico"] };
 
 /** Roteiro base quando a IA está indisponível: neutro, sem nenhuma promessa comercial. */
 function fallbackScript(brief: string, media: Doc<"media">[], business: Doc<"businesses">): Script {
   const picks = media.slice(0, 4);
   const city = business.city.split(",")[0].toLowerCase().replace(/\s+/g, "");
   const niche = business.niche.split(" ")[0].toLowerCase();
+  const format = picks.some((m) => m.kind === "video") ? "reel" : picks.length > 1 ? "carrossel" : "foto";
   return {
     title: cut(brief.split("—")[0].trim(), 70),
-    format: picks.some((m) => m.kind === "video") ? "reel" : picks.length > 1 ? "carrossel" : "foto",
+    format,
     hook: "Feito aqui, agora 👀",
     takes: picks.map((m, i) => ({
       media: i,
@@ -72,6 +79,7 @@ function fallbackScript(brief: string, media: Doc<"media">[], business: Doc<"bus
     audioKind: "original",
     audioName: "Som original do ambiente",
     rationale: "⚠️ Roteiro base: a IA estava indisponível, revise o texto antes de aprovar.",
+    principios: format === "reel" ? FALLBACK_PRINCIPLES.reel : FALLBACK_PRINCIPLES.outro,
   };
 }
 
@@ -108,6 +116,15 @@ export const generate = internalAction({
       await ctx.runMutation(internal.runs.log, { runId, line: `${library.length} mídias disponíveis` });
 
       const slot = bestSlot(Date.now(), trend?.deadline, occupied);
+      // Playbook: só os princípios que casam com o formato provável, o objetivo e a origem do post.
+      const playbook = selectPrinciples({
+        format: library.some((m) => m.kind === "video") ? "reel" : "carrossel",
+        goal: goalFromText(business.goal, insight?.kind),
+        trendKind: trend?.kind,
+        insightKind: insight?.kind,
+        max: 5,
+      });
+      await ctx.runMutation(internal.runs.log, { runId, line: `Playbook: ${playbook.map((p) => p.nome).join(", ")}` });
       const gaps = insights.filter((i) => i.kind === "gap" || i.kind === "ameaca").map((i) => i.title);
       let script: Script | undefined;
       if (hasGemini()) {
@@ -115,7 +132,7 @@ export const generate = internalAction({
           script = await geminiJson<Script>({
             system: `Você é Nina, social media sênior do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). Público: ${business.audience}. Tom: ${business.tone}. Objetivo: ${business.goal}. CTAs disponíveis: ${JSON.stringify(business.ctas)}.
 REGRAS ANTI-SLOP: monte o conteúdo SOMENTE com as mídias da biblioteca (referencie pelo índice "media"); nunca proponha imagem ou vídeo gerado por IA; NUNCA prometa desconto, cupom, brinde, frete grátis ou prazo que não esteja no objetivo/CTAs do negócio; nada de "link na bio" se o CTA for WhatsApp (use o número); nada de clichês ("venha conferir", "não perca"). O gancho precisa funcionar nos 3 primeiros segundos e conversar com o público local.
-Reel: 3 a 6 takes usando pelo menos 3 mídias DIFERENTES quando a biblioteca tiver, total entre 7 e 20 segundos; o primeiro take é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 1.5 e 3. overlay: texto curto na tela (até 6 palavras, pode ser vazio). Carrossel: 3 a 6 fotos. caption: até 400 caracteres, com quebra de linha, termina com o CTA. hashtags: 3 a 6, locais e de nicho. CTA: priorize WhatsApp quando o objetivo for pedido direto; iFood se for conveniência; reserva/visita para salão. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (som da chapa/salão) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight e aos dados.
+Reel: 3 a 6 takes usando pelo menos 3 mídias DIFERENTES quando a biblioteca tiver, total entre 7 e 20 segundos; o primeiro take é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 1.5 e 3. overlay: texto curto na tela (até 6 palavras, pode ser vazio). Carrossel: 3 a 6 fotos. caption: até 400 caracteres, com quebra de linha, termina com o CTA. hashtags: 3 a 6, locais e de nicho. CTA: priorize WhatsApp quando o objetivo for pedido direto; iFood se for conveniência; reserva/visita para salão. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (som da chapa/salão) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight, aos dados e ao princípio principal. principios: ids do PLAYBOOK que o roteiro realmente aplica (1 a 4).
 O post vai ao ar numa ${weekdayLabel(slot)} — não use "sextou"/"fim de semana" se não for o dia certo. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/pratos; não chame churrasqueira de chapa nem costela de smash). Regionalismo no máximo uma vez por legenda.
 ${(() => {
   const ls = learnings(
@@ -130,13 +147,15 @@ ${(() => {
         hook: p.hook,
         scheduledFor: p.scheduledFor,
         takes: p.takes.length,
+        principles: p.principles,
         metrics: p.metrics!,
       })),
   );
   return ls.length
     ? `O QUE JÁ FUNCIONOU NESTE PERFIL (use para decidir formato, áudio, gancho e horário):\n${ls.map((l) => `- ${l.text}`).join("\n")}\n`
     : "";
-})()}${knowledgeBlock(knowledge)}
+})()}${playbookBlock(playbook)}
+${knowledgeBlock(knowledge)}
 Referência de concorrentes (para se diferenciar, não copiar): ${competitors.map((c) => `${c.name}: ${c.topFormats.join(", ")}`).join(" | ")}.`,
             parts: [
               {
@@ -228,6 +247,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         scheduledFor: slot,
         deadline: trend?.deadline,
         rationale: cut(rationale, 400),
+        principles: validPrincipleIds(script.principios, 4),
       });
       await ctx.runMutation(internal.runs.finish, {
         runId,

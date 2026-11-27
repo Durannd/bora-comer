@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
 import { CreatePostButton } from "@/components/app/create-post-button";
 import { LearningsCard } from "@/components/app/learnings-card";
+import { PrincipleChips } from "@/components/app/principle-chips";
 import { ReelPlayer } from "@/components/app/reel-player";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
@@ -301,6 +302,7 @@ function PostCard({ post, compact, handle }: { post: PostRow; compact?: boolean;
         {!compact && (
           <>
             {!warning && <p className="text-muted-foreground mt-1 text-sm italic">“{post.rationale}”</p>}
+            <PrincipleChips ids={post.principles} />
             <div className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
               <Info label="Gancho (3s)" value={post.hook} />
               <Info label={`Chamada · ${CHANNEL_LABEL[post.cta.channel.toLowerCase()] ?? post.cta.channel}`} value={post.cta.text} />

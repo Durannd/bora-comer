@@ -19,7 +19,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="pt-BR" className={`${inter.variable} ${fraunces.variable}`}>
       <body className="antialiased">
         <ConvexClientProvider>{children}</ConvexClientProvider>
-        <Toaster position="bottom-right" theme="light" mobileOffset={{ bottom: 84 }} />
+        <Toaster position="bottom-right" theme="light" />
       </body>
     </html>
   );

@@ -21,7 +21,7 @@ export const AGENTS: Record<AgentKey, { name: string; role: string; initials: st
     role: "Mercado",
     initials: "TH",
     color: "#1d4e89",
-    description: "Pesquisa concorrentes em fontes públicas (Firecrawl).",
+    description: "Pesquisa concorrentes em páginas públicas.",
   },
   davi: { name: "Davi", role: "Diagnóstico", initials: "DA", color: "#6b3fa0", description: "Cruza métricas e aponta gaps com evidência." },
   radar: {

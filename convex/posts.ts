@@ -8,6 +8,8 @@ import { fetchJson } from "./ingest/http";
 import {
   captionWithTags,
   carouselChildPayload,
+  decidePublishRecovery,
+  publishContentKey,
   carouselPayload,
   graphBase,
   imagePayload,
@@ -81,7 +83,7 @@ export const updateDraft = mutation({
   args: { postId: v.id("posts"), caption: v.optional(v.string()), hook: v.optional(v.string()), scheduledFor: v.optional(v.number()) },
   handler: async (ctx, { postId, ...patch }) => {
     const post = await ctx.db.get(postId);
-    if (!post || post.status !== "aprovacao") throw new Error("Só dá para editar posts aguardando aprovação.");
+    if (!post || post.status !== "aprovacao") throw new ConvexError("Só dá para editar posts aguardando aprovação.");
     const clean = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
     await ctx.db.patch(postId, clean);
   },
@@ -139,7 +141,7 @@ export const approve = mutation({
   args: { postId: v.id("posts") },
   handler: async (ctx, { postId }) => {
     const post = await ctx.db.get(postId);
-    if (!post) throw new Error("Post não encontrado.");
+    if (!post) throw new ConvexError("Post não encontrado.");
     // Idempotente: um segundo clique em "Aprovar" não agenda outra publicação.
     if (post.status !== "aprovacao") return { scheduledFor: post.scheduledFor };
     // Horário sugerido já passou (post ficou parado na fila): recalcula sem empilhar com os já agendados.
@@ -178,7 +180,9 @@ export const reject = mutation({
   handler: async (ctx, { postId }) => {
     const post = await ctx.db.get(postId);
     if (!post || post.status !== "aprovacao") return;
-    await ctx.db.patch(postId, { status: "rejeitado" });
+    // Os JPEGs dos slides nunca serão publicados: libera o storage.
+    for (const id of post.slideImages ?? []) await ctx.storage.delete(id).catch(() => undefined);
+    await ctx.db.patch(postId, { status: "rejeitado", slideImages: undefined });
     // A tendência volta para o radar: rejeitar o post não significa que o assunto morreu.
     if (post.trendId) {
       const trend = await ctx.db.get(post.trendId);
@@ -192,7 +196,7 @@ export const publishNow = mutation({
   handler: async (ctx, { postId }) => {
     const post = await ctx.db.get(postId);
     // Só antecipa o que já foi aprovado pelo dono.
-    if (!post || post.status !== "agendado") throw new Error("Só dá para publicar agora posts já aprovados.");
+    if (!post || post.status !== "agendado") throw new ConvexError("Só dá para publicar agora posts já aprovados.");
     await ctx.db.patch(postId, { scheduledFor: Date.now(), publishBlock: undefined });
     await ctx.scheduler.runAfter(0, internal.posts.publish, { postId, manual: true });
   },
@@ -418,25 +422,45 @@ async function waitContainer(base: string, id: string, token: string, tries: num
   throw new Error("O Instagram ainda está processando a mídia — tente publicar de novo em alguns minutos.");
 }
 
-/** Cria o(s) container(s) conforme o plano e devolve o id da mídia publicada. */
-async function publishToInstagram(base: string, igUser: string, token: string, plan: Exclude<PublishPlan, { kind: "none" }>, caption: string) {
+/** Cria o(s) container(s) conforme o plano e devolve o id do container final (ainda NÃO publicado). */
+async function createContainer(base: string, igUser: string, token: string, plan: Exclude<PublishPlan, { kind: "none" }>, caption: string) {
   const user = encodeURIComponent(igUser);
-  let creationId: string;
-  if (plan.kind === "reel") {
-    creationId = await graphPost(base, `${user}/media`, reelPayload(plan.videoUrl, caption), token);
-    await waitContainer(base, creationId, token, 20, 6000);
-  } else if (plan.kind === "image") {
-    creationId = await graphPost(base, `${user}/media`, imagePayload(plan.imageUrl, caption), token);
-    await waitContainer(base, creationId, token, 10, 3000);
-  } else {
-    const children: string[] = [];
-    for (const url of plan.imageUrls) children.push(await graphPost(base, `${user}/media`, carouselChildPayload(url), token));
-    for (const id of children) await waitContainer(base, id, token, 10, 3000);
-    creationId = await graphPost(base, `${user}/media`, carouselPayload(children, caption), token);
-    await waitContainer(base, creationId, token, 10, 3000);
-  }
-  return graphPost(base, `${user}/media_publish`, { creation_id: creationId }, token);
+  if (plan.kind === "reel") return graphPost(base, `${user}/media`, reelPayload(plan.videoUrl, caption), token);
+  if (plan.kind === "image") return graphPost(base, `${user}/media`, imagePayload(plan.imageUrl, caption), token);
+  const children: string[] = [];
+  for (const url of plan.imageUrls) children.push(await graphPost(base, `${user}/media`, carouselChildPayload(url), token));
+  for (const id of children) await waitContainer(base, id, token, 10, 3000);
+  return graphPost(base, `${user}/media`, carouselPayload(children, caption), token);
 }
+
+/** Lê o estado do container e as mídias recentes do perfil (cada leitura pode falhar sozinha). */
+async function recoveryFacts(base: string, igUser: string, token: string, creationId: string) {
+  const status = await fetchJson<{ status_code?: string }>(
+    `${base}/${encodeURIComponent(creationId)}?${new URLSearchParams({ fields: "status_code", access_token: token })}`,
+    {},
+    20000,
+    "Instagram",
+  )
+    .then((r) => r.status_code)
+    .catch(() => undefined);
+  const recent = await fetchJson<{ data?: Array<{ id: string; caption?: string; timestamp?: string }> }>(
+    `${base}/${encodeURIComponent(igUser)}/media?${new URLSearchParams({ fields: "id,caption,timestamp", limit: "10", access_token: token })}`,
+    {},
+    20000,
+    "Instagram",
+  )
+    .then((r) => r.data ?? [])
+    .catch(() => undefined);
+  return { status, recent };
+}
+
+export const recordPublishAttempt = internalMutation({
+  args: { postId: v.id("posts"), creationId: v.optional(v.string()), contentKey: v.optional(v.string()) },
+  handler: async (ctx, { postId, creationId, contentKey }) => {
+    const now = Date.now();
+    await ctx.db.patch(postId, { publishAttempt: creationId ? { key: `${postId}:${now}`, at: now, creationId, contentKey } : undefined });
+  },
+});
 
 /**
  * Publicação. Sempre passa pela trava de promessas (lib/guards) antes. Com Instagram conectado
@@ -516,13 +540,56 @@ export const publish = internalAction({
         });
         return;
       }
-      const igMediaId = await publishToInstagram(base, creds.igUserId, creds.token, plan, captionWithTags(post.caption, post.hashtags));
+      const caption = captionWithTags(post.caption, post.hashtags);
+      const user = encodeURIComponent(creds.igUserId);
+      const waitFor = (id: string) => (plan.kind === "reel" ? waitContainer(base, id, creds.token, 20, 6000) : waitContainer(base, id, creds.token, 10, 3000));
+      const contentKey = publishContentKey(caption, plan);
+      let igMediaId: string | null | undefined;
+      let creationId: string | undefined;
+
+      // Tentativa anterior criou o container e caiu antes de confirmar: confere antes de publicar de novo.
+      const previous = post.publishAttempt;
+      if (previous) {
+        const facts = await recoveryFacts(base, creds.igUserId, creds.token, previous.creationId);
+        const decision = decidePublishRecovery({
+          containerStatus: facts.status,
+          recentMedia: facts.recent,
+          caption,
+          attemptAt: previous.at,
+          now: Date.now(),
+          contentMatches: previous.contentKey ? previous.contentKey === contentKey : undefined,
+        });
+        await ctx.runMutation(internal.runs.log, { runId, line: `Retomando publicação anterior: ${decision.action}` });
+        if (decision.action === "already_published") igMediaId = decision.mediaId;
+        else if (decision.action === "publish_existing") creationId = previous.creationId;
+        else if (decision.action === "wait") {
+          await ctx.runMutation(internal.posts.patchInternal, {
+            postId,
+            status: "agendado",
+            publishBlock: { reason: `Conferindo a publicação anterior: ${decision.reason}. Nova tentativa em 5 min.`, at: Date.now() },
+          });
+          await ctx.scheduler.runAfter(5 * 60 * 1000, internal.posts.publish, { postId, manual: true });
+          await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: `Aguardando para não publicar duas vezes (${decision.reason})` });
+          return;
+        }
+        // "recreate": o container morreu (erro/expirado) — segue para criar outro.
+      }
+      if (igMediaId === undefined) {
+        if (!creationId) {
+          creationId = await createContainer(base, creds.igUserId, creds.token, plan, caption);
+          // Grava ANTES do media_publish: se a action morrer depois, a próxima tentativa não duplica.
+          await ctx.runMutation(internal.posts.recordPublishAttempt, { postId, creationId, contentKey });
+        }
+        await waitFor(creationId);
+        igMediaId = await graphPost(base, `${user}/media_publish`, { creation_id: creationId }, creds.token);
+      }
+      await ctx.runMutation(internal.posts.recordPublishAttempt, { postId });
       await ctx.runMutation(internal.posts.patchInternal, {
         postId,
         status: "publicado",
         publishedAt: Date.now(),
         publishMode: "instagram",
-        igMediaId,
+        igMediaId: igMediaId ?? undefined,
       });
       await ctx.scheduler.runAfter(60 * 60 * 1000, internal.posts.collectMetrics, { postId });
       const label = plan.kind === "carousel" ? `carrossel de ${plan.imageUrls.length}` : plan.kind === "image" ? "foto" : "Reel";

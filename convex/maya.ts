@@ -7,8 +7,8 @@ import type { Id } from "./_generated/dataModel";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
 import { knowledgeBlock } from "./lib/learning";
-import { clampMinutes, ensureMetric, normalizeSteps, parseDelegate, type DelegateAgent, type PlanStep } from "./lib/plan";
-import { goalFromText, playbookBlock, principleById, selectPrinciples } from "./lib/playbook";
+import { clampMinutes, ensureMetric, ensureWhy, normalizeSteps, parseDelegate, type DelegateAgent, type PlanStep } from "./lib/plan";
+import { goalFromText, humanizePrinciple, playbookBlock, principleById, selectPrinciples } from "./lib/playbook";
 import { cut } from "./lib/text";
 
 type PlanItem = {
@@ -95,7 +95,7 @@ export const plan = internalAction({
       if (hasGemini()) {
         try {
           const out = await geminiJson<{ items: PlanItem[] }>({
-            system: `Você é Maya, gerente geral do ${business.name}. O dono tem POUCO tempo. Monte o plano desta semana com 5 a 8 ações priorizadas (priority 1–5, 5 = fazer hoje), misturando: operacional (o que mudar na cozinha/entrega/atendimento para corrigir os gaps — concreto, barato, com dono claro), reputacao (responder avaliações, pedir avaliação para clientes satisfeitos) e conteudo (posts a partir das tendências e forças). Cada ação: title até 70 caracteres no imperativo, detail com o passo a passo em até 2 frases e o resultado esperado, dueLabel curto e realista a partir de "hoje" informado ("hoje", "até sexta", "esta semana"); mudança de cardápio nunca é para o mesmo dia. Também: steps = 2 a 4 passos concretos e curtos (até 12 palavras); minutos = tempo do dono; porque = 1 frase com o número real do insight (métrica/avaliações) ou da tendência; impacto = resultado esperado em 1 frase curta, sem inventar números; agente = quem pode fazer por ele (nina p/ conteúdo, lia p/ respostas, vera p/ visibilidade em IA, nenhum se for operação do dono). Ligue cada ação ao índice do insight e/ou da tendência que a motivou. Objetivo do dono: ${business.goal}. Ações de conteúdo NÃO podem pressupor desconto, cupom ou brinde: se uma oferta fizer sentido, crie antes uma ação operacional para o dono decidir a oferta (a menos que já exista nas ofertas vigentes). Use o playbook abaixo para justificar a prioridade: quando uma ação aplicar um princípio, termine o detail com "(princípio: <id>)".
+            system: `Você é Maya, gerente geral do ${business.name}. O dono tem POUCO tempo. Monte o plano desta semana com 5 a 8 ações priorizadas (priority 1–5, 5 = fazer hoje), misturando: operacional (o que mudar na cozinha/entrega/atendimento para corrigir os gaps — concreto, barato, com dono claro), reputacao (responder avaliações, pedir avaliação para clientes satisfeitos) e conteudo (posts a partir das tendências e forças). Cada ação: title até 70 caracteres no imperativo, detail com o passo a passo em até 2 frases e o resultado esperado, dueLabel curto e realista a partir de "hoje" informado ("hoje", "até sexta", "esta semana"); mudança de cardápio nunca é para o mesmo dia. Também: steps = 2 a 4 passos concretos e curtos (até 12 palavras); minutos = tempo do dono; porque = 1 frase com o número real do insight (métrica/avaliações) ou da tendência; impacto = resultado esperado em 1 frase curta, sem inventar números; agente = quem pode fazer por ele (nina p/ conteúdo, lia p/ respostas, vera p/ visibilidade em IA, nenhum se for operação do dono). Ligue cada ação ao índice do insight e/ou da tendência que a motivou. Objetivo do dono: ${business.goal}. Ações de conteúdo NÃO podem pressupor desconto, cupom ou brinde: se uma oferta fizer sentido, crie antes uma ação operacional para o dono decidir a oferta (a menos que já exista nas ofertas vigentes). Use o playbook abaixo para justificar a prioridade: quando uma ação aplicar um princípio, termine o detail com "(princípio: <id>)". Português simples para o dono: copie as métricas como vieram (não recalcule porcentagens) e nunca use jargão como "share", "share negativo", "lift" ou "ratio" (diga "das reclamações", "acima da média").
 ${playbook}${knowledgeBlock(knowledge)}`,
             parts: [
               {
@@ -132,17 +132,25 @@ ${playbook}${knowledgeBlock(knowledge)}`,
           });
           items = out.items.slice(0, 8).map((i) => {
             const insight = typeof i.insight === "number" ? topInsights[i.insight] : undefined;
+            const trend = typeof i.trend === "number" ? activeTrends[i.trend] : undefined;
             return {
               kind: i.kind,
               title: cut(i.title, 90),
-              detail: humanizePrinciple(cut(i.detail, 400)),
+              detail: humanizePrinciple(cut(i.detail, 400), i.kind),
               priority: Math.min(5, Math.max(1, Math.round(i.priority))),
               dueLabel: cut(i.dueLabel, 30) || "esta semana",
               insightId: insight?._id,
-              trendId: typeof i.trend === "number" ? activeTrends[i.trend]?._id : undefined,
+              trendId: trend?._id,
               steps: normalizeSteps(i.steps, i.kind),
               estMinutes: clampMinutes(i.minutos, i.kind),
-              why: cut(ensureMetric(humanizePrinciple(i.porque ?? ""), insight?.metric), 220),
+              why: cut(
+                ensureWhy(ensureMetric(humanizePrinciple(i.porque ?? "", i.kind), insight?.metric), i.kind, {
+                  metric: insight?.metric,
+                  insightTitle: insight?.title,
+                  trendLabel: trend?.label,
+                }),
+                220,
+              ),
               expectedImpact: cut(i.impacto, 160),
               delegateTo: parseDelegate(i.agente, i.kind),
             };
@@ -169,7 +177,10 @@ ${playbook}${knowledgeBlock(knowledge)}`,
               insightId: i._id,
               steps: normalizeSteps([], "operacional"),
               estMinutes: 30,
-              why: ensureMetric(`${i.evidence.length} avaliações apontam o problema`, i.metric),
+              why: ensureWhy(ensureMetric(`${i.evidence.length} avaliações apontam o problema`, i.metric), "operacional", {
+                metric: i.metric,
+                insightTitle: i.title,
+              }),
               expectedImpact: "Menos reclamações sobre isso nas próximas avaliações",
               delegateTo: null,
             })),
@@ -286,11 +297,3 @@ export const runAgent = mutation({
     await ctx.scheduler.runAfter(0, fn, { businessId });
   },
 });
-
-/** Troca "(princípio: id_tecnico)" pelo nome legível; remove ids desconhecidos. */
-function humanizePrinciple(detail: string): string {
-  return detail.replace(/\s*\(princípio:\s*([a-z0-9_]+)\)/gi, (_m, id: string) => {
-    const p = principleById(id);
-    return p ? ` (princípio: ${p.nome})` : "";
-  });
-}

@@ -1,17 +1,17 @@
 // Nina · Estúdio: transforma tendência ou insight em roteiro de Reel usando SÓ a mídia real do dono.
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { BusinessContext } from "./businesses";
-import { action, internalAction, internalMutation } from "./_generated/server";
+import { action, internalAction, internalMutation, internalQuery } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { clichesIn, dishesWithoutMedia, inventedPromises } from "./lib/guards";
-import { knowledgeBlock, learnings } from "./lib/learning";
+import { knowledgeBlock, learnings, liftLabel } from "./lib/learning";
 import { goalFromText, playbookBlock, selectPrinciples, validPrincipleIds } from "./lib/playbook";
-import { consumeBudget } from "./lib/protect";
+import { consumeBudget, libraryProblem, toUserError } from "./lib/protect";
 import { bestSlot, weekdayLabel } from "./lib/schedule";
 import { preferredHours } from "./lib/instagram";
-import { cut, stringList } from "./lib/text";
+import { ctaPhone, cut, scrubPlaceholderPhones, stringList } from "./lib/text";
 
 type Script = {
   title: string;
@@ -73,7 +73,7 @@ function fallbackScript(brief: string, media: Doc<"media">[], business: Doc<"bus
       end: m.kind === "video" ? (m.scenes?.[0]?.end ?? 3) : 2.5,
       overlay: i === 0 ? "Feito na hora" : "",
     })),
-    caption: `Do jeito de sempre, feito na hora aqui no ${business.neighborhood}.\n\nPeça pelo WhatsApp${business.ctas.whatsapp ? `: ${business.ctas.whatsapp}` : ""}`,
+    caption: `Do jeito de sempre, feito na hora aqui no ${business.neighborhood}.\n\nPeça pelo WhatsApp${ctaPhone(business.ctas.whatsapp) ? `: ${ctaPhone(business.ctas.whatsapp)}` : " do perfil"}`,
     hashtags: [`#${city}`, `#${niche}`, `#${business.neighborhood.toLowerCase().replace(/\s+/g, "")}`],
     ctaChannel: business.ctas.whatsapp ? "whatsapp" : business.ctas.ifood ? "ifood" : "visita",
     ctaText: business.ctas.whatsapp ? "Peça pelo WhatsApp" : "Vem pra cá",
@@ -87,6 +87,9 @@ function fallbackScript(brief: string, media: Doc<"media">[], business: Doc<"bus
 export const generate = internalAction({
   args: { businessId: v.id("businesses"), trendId: v.optional(v.id("trends")), insightId: v.optional(v.id("insights")) },
   handler: async (ctx, { businessId, trendId, insightId }): Promise<Id<"posts">> => {
+    // Biblioteca vazia: avisa antes de abrir uma execução (o escritório não mostra a Nina "falhando").
+    const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId }));
+    if (problem) throw new ConvexError(problem);
     const runId = await ctx.runMutation(internal.runs.start, {
       businessId,
       agent: "nina",
@@ -107,7 +110,7 @@ export const generate = internalAction({
         .filter((m) => m.status === "pronto")
         .sort((a, b) => (b.quality ?? 0) - (a.quality ?? 0))
         .slice(0, 24);
-      if (!library.length) throw new Error("A biblioteca está vazia. Suba fotos e vídeos reais do restaurante no Estúdio.");
+      if (!library.length) throw new ConvexError(libraryProblem({ total: media.length, ready: 0 })!);
       const brief = trend
         ? `${trend.label} — ${trend.angle}`
         : insight
@@ -155,7 +158,7 @@ ${(() => {
       })),
   );
   return ls.length
-    ? `O QUE JÁ FUNCIONOU NESTE PERFIL (use para decidir formato, áudio, gancho e horário):\n${ls.map((l) => `- ${l.text}`).join("\n")}\n`
+    ? `O QUE JÁ FUNCIONOU NESTE PERFIL (use para decidir formato, áudio, gancho e horário):\n${ls.map((l) => `- ${l.text} (${liftLabel(l.lift)})`).join("\n")}\n`
     : "";
 })()}${playbookBlock(playbook)}
 ${knowledgeBlock(knowledge)}
@@ -209,7 +212,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
           const safeStart = Math.min(start, Math.max(0, end - 0.8));
           return { mediaId: m._id, start: safeStart, end, overlay: cut(t.overlay, 60) };
         });
-      if (!takes.length) throw new Error("O roteiro não usou nenhuma mídia válida da biblioteca.");
+      if (!takes.length) throw new ConvexError("O roteiro não usou nenhuma mídia válida da biblioteca. Tente de novo.");
 
       // Trava anti-promessa: oferta/prazo citado na legenda precisa existir no perfil do negócio.
       const profileText = `${business.goal} ${JSON.stringify(business.ctas)} ${knowledge
@@ -243,7 +246,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         format: script.format,
         hook: cut(script.hook, 140),
         takes,
-        caption: cut(script.caption, 900),
+        caption: scrubPlaceholderPhones(cut(script.caption, 900)),
         hashtags: stringList(script.hashtags, 6, 40).map((h) => (h.startsWith("#") ? h : `#${h}`)),
         cta: { channel: script.ctaChannel, text: cut(script.ctaText, 80) },
         audio: { kind: script.audioKind, name: cut(script.audioName, 100) },
@@ -259,9 +262,21 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       });
       return postId;
     } catch (error) {
-      await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: (error as Error).message });
-      throw error;
+      const detail = error instanceof ConvexError ? String(error.data) : (error as Error).message;
+      await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail });
+      throw toUserError(error, "A Nina não conseguiu montar o roteiro agora. Tente de novo em instantes.");
     }
+  },
+});
+
+export const libraryCounts = internalQuery({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }) => {
+    const rows = await ctx.db
+      .query("media")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .collect();
+    return { total: rows.length, ready: rows.filter((m) => m.status === "pronto").length };
   },
 });
 
@@ -269,8 +284,15 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
 export const createPost = action({
   args: { businessId: v.id("businesses"), trendId: v.optional(v.id("trends")), insightId: v.optional(v.id("insights")) },
   handler: async (ctx, args): Promise<Id<"posts">> => {
+    // Confere a biblioteca ANTES de cobrar o orçamento: biblioteca vazia não gasta nada.
+    const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId: args.businessId }));
+    if (problem) throw new ConvexError(problem);
     await ctx.runMutation(internal.nina.chargeBudget, {});
-    return ctx.runAction(internal.nina.generate, args);
+    try {
+      return await ctx.runAction(internal.nina.generate, args);
+    } catch (error) {
+      throw toUserError(error, "A Nina não conseguiu montar o roteiro agora. Tente de novo em instantes.");
+    }
   },
 });
 

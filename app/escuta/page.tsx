@@ -1,8 +1,9 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { Check, CheckCheck, Copy, Loader2, MessageSquareReply, Star } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Check, CheckCheck, ChevronDown, Copy, Loader2, MessageSquareReply, SlidersHorizontal, Star } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
 import { LocalSeoCard, OriginBadge, ReputationCard } from "@/components/app/reputation-card";
@@ -13,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { isPraise, relativeTime, signalUrgency, SOURCE_LABEL, THEME_LABEL } from "@/lib/agents";
+import { needsYou as needsYouOf, praiseToApprove as praiseToApproveOf } from "@/lib/counters";
 import { cn } from "@/lib/utils";
 
 export default function EscutaPage() {
@@ -21,7 +23,11 @@ export default function EscutaPage() {
       title="Escuta"
       subtitle="Google, iFood, Instagram e Reclame Aqui numa caixa só. A Lia classifica tudo e deixa a resposta pronta — você só aprova."
     >
-      {(business) => <Inbox business={business} />}
+      {(business) => (
+        <Suspense fallback={null}>
+          <Inbox business={business} />
+        </Suspense>
+      )}
     </AppShell>
   );
 }
@@ -40,6 +46,14 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
   const stats = useQuery(api.signals.stats, { businessId: business._id });
   const approve = useMutation(api.signals.approveReply);
   const [approvingAll, setApprovingAll] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
+  // `?filtro=pendentes` (link do Painel) mostra só o que precisa de você.
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const pendingOnly = searchParams.get("filtro") === "pendentes";
+  const setPendingOnly = (on: boolean) => router.replace(on ? `${pathname}?filtro=pendentes` : pathname, { scroll: false });
+  const activeFilters = [source, theme, sentiment].filter(Boolean).length;
 
   const { needsYou, praise } = useMemo(() => {
     // Ordem estável: urgência, depois pendentes antes dos já aprovados, depois o mais recente.
@@ -49,10 +63,15 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
         Number(a.replyStatus === "aprovada") - Number(b.replyStatus === "aprovada") ||
         b.date - a.date,
     );
-    return { needsYou: sorted.filter((s) => !isPraise(s)), praise: sorted.filter((s) => isPraise(s)) };
-  }, [signals]);
-  const praiseToApprove = praise.filter((s) => s.replyDraft && s.replyStatus !== "aprovada");
-  const pendingCount = needsYou.filter((s) => s.replyStatus !== "aprovada").length;
+    const nonPraise = sorted.filter((s) => !isPraise(s));
+    return {
+      needsYou: pendingOnly ? needsYouOf(nonPraise) : nonPraise,
+      praise: pendingOnly ? [] : sorted.filter((s) => isPraise(s)),
+    };
+  }, [signals, pendingOnly]);
+  const praiseToApprove = praiseToApproveOf(praise);
+  // Mesma regra do Painel: não é elogio e ainda não tem resposta aprovada.
+  const pendingCount = needsYouOf(signals ?? []).length;
 
   async function approveAllPraise() {
     setApprovingAll(true);
@@ -71,62 +90,119 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
-      <div className="order-2 min-w-0 space-y-4 lg:order-1">
-        <ReputationCard businessId={business._id} />
-        <Section title="Temas">
-          {stats === undefined && (
-            <div className="space-y-2" aria-busy="true">
-              {Array.from({ length: 5 }, (_, i) => (
-                <Skeleton key={i} className="h-6 w-full" />
-              ))}
-            </div>
+    <div className="grid gap-4 lg:grid-cols-[280px_1fr] lg:gap-6">
+      <aside className="min-w-0 space-y-4" aria-label="Filtros, temas e reputação">
+        {/* No celular o painel fica no topo, recolhido: antes ele ficava embaixo de dezenas de cartões. */}
+        <button
+          type="button"
+          onClick={() => setPanelOpen(!panelOpen)}
+          aria-expanded={panelOpen}
+          aria-controls="escuta-painel"
+          className="bg-card flex min-h-11 w-full items-center gap-2 rounded-xl border px-4 text-sm font-medium lg:hidden"
+        >
+          <SlidersHorizontal className="size-4" aria-hidden="true" />
+          Filtros, temas e reputação
+          {activeFilters > 0 && (
+            <span className="bg-foreground text-background rounded-full px-2 py-0.5 text-[11px]">
+              {activeFilters} {activeFilters === 1 ? "filtro" : "filtros"}
+            </span>
           )}
-          <ul className="space-y-1.5">
-            {stats?.themes.map((t) => (
-              <li key={t.theme}>
-                <button
-                  onClick={() => setTheme(theme === t.theme ? undefined : t.theme)}
-                  className={cn(
-                    "hover:bg-muted flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm",
-                    theme === t.theme && "bg-accent",
-                  )}
-                >
-                  <span className="flex-1">{THEME_LABEL[t.theme] ?? t.theme}</span>
-                  <span className="flex h-1.5 w-16 overflow-hidden rounded-full bg-stone-100">
-                    <span className="bg-destructive/80" style={{ width: `${(t.negative / t.total) * 100}%` }} />
-                    <span className="bg-basil/80" style={{ width: `${(t.positive / t.total) * 100}%` }} />
-                  </span>
-                  <span className="text-muted-foreground w-5 text-right text-xs tabular-nums">{t.total}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Section>
-        <Section title="Filtros">
-          <Chips
-            options={Object.keys(SOURCE_LABEL).filter((s) => stats?.bySource.some((b) => b.source === s))}
-            labels={SOURCE_LABEL}
-            value={source}
-            onChange={setSource}
-          />
-          <div className="mt-3">
+          <ChevronDown className={cn("ml-auto size-4 transition-transform", panelOpen && "rotate-180")} aria-hidden="true" />
+        </button>
+        <div id="escuta-painel" className={cn("space-y-4", panelOpen ? "block" : "hidden", "lg:block")}>
+          <Section title="Filtros">
             <Chips
-              options={["negativo", "neutro", "positivo"]}
-              labels={{ negativo: "Negativos", neutro: "Neutros", positivo: "Positivos" }}
-              value={sentiment}
-              onChange={setSentiment}
+              options={Object.keys(SOURCE_LABEL).filter((s) => stats?.bySource.some((b) => b.source === s))}
+              labels={SOURCE_LABEL}
+              value={source}
+              onChange={setSource}
             />
-          </div>
-        </Section>
-        <LocalSeoCard businessId={business._id} />
-        <p className="text-muted-foreground px-1 text-[11px] leading-relaxed">
-          LGPD: guardamos só texto, nota e data. O autor vira um pseudônimo e não republicamos avaliações. Avaliações com o selo
-          “exemplo” são sintéticas; as demais vieram da fonte real.
-        </p>
-      </div>
+            <div className="mt-3">
+              <Chips
+                options={["negativo", "neutro", "positivo"]}
+                labels={{ negativo: "Negativos", neutro: "Neutros", positivo: "Positivos" }}
+                value={sentiment}
+                onChange={setSentiment}
+              />
+            </div>
+            {activeFilters > 0 && (
+              <button
+                type="button"
+                className="text-ember touch-hit mt-3 text-xs font-medium hover:underline"
+                onClick={() => {
+                  setSource(undefined);
+                  setTheme(undefined);
+                  setSentiment(undefined);
+                }}
+              >
+                Limpar filtros
+              </button>
+            )}
+          </Section>
+          <Section title="Temas">
+            {stats === undefined && (
+              <div className="space-y-2" aria-busy="true">
+                {Array.from({ length: 5 }, (_, i) => (
+                  <Skeleton key={i} className="h-6 w-full" />
+                ))}
+              </div>
+            )}
+            <ul className="space-y-1.5">
+              {stats?.themes.map((t) => (
+                <li key={t.theme}>
+                  <button
+                    onClick={() => setTheme(theme === t.theme ? undefined : t.theme)}
+                    aria-pressed={theme === t.theme}
+                    className={cn(
+                      "hover:bg-muted flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm lg:min-h-0",
+                      theme === t.theme && "bg-accent",
+                    )}
+                  >
+                    <span className="flex-1">{THEME_LABEL[t.theme] ?? t.theme}</span>
+                    <span className="flex h-1.5 w-16 overflow-hidden rounded-full bg-stone-100">
+                      <span className="bg-destructive/80" style={{ width: `${(t.negative / t.total) * 100}%` }} />
+                      <span className="bg-basil/80" style={{ width: `${(t.positive / t.total) * 100}%` }} />
+                    </span>
+                    <span className="text-muted-foreground w-5 text-right text-xs tabular-nums">{t.total}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Section>
+          <ReputationCard businessId={business._id} />
+          <LocalSeoCard businessId={business._id} />
+          <p className="text-muted-foreground px-1 text-[11px] leading-relaxed">
+            LGPD: guardamos só texto, nota e data. O autor vira um pseudônimo e não republicamos avaliações. Avaliações com o selo “exemplo”
+            são sintéticas; as demais vieram da fonte real.
+          </p>
+        </div>
+      </aside>
 
-      <div className="order-1 min-w-0 space-y-6 lg:order-2">
+      <div className="min-w-0 space-y-6">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="O que mostrar">
+          <button
+            type="button"
+            aria-pressed={!pendingOnly}
+            onClick={() => setPendingOnly(false)}
+            className={cn(
+              "min-h-11 rounded-full border px-4 text-sm",
+              !pendingOnly ? "bg-foreground text-background border-foreground" : "bg-card hover:bg-muted",
+            )}
+          >
+            Tudo
+          </button>
+          <button
+            type="button"
+            aria-pressed={pendingOnly}
+            onClick={() => setPendingOnly(true)}
+            className={cn(
+              "min-h-11 rounded-full border px-4 text-sm",
+              pendingOnly ? "bg-foreground text-background border-foreground" : "bg-card hover:bg-muted",
+            )}
+          >
+            Só o que precisa de você{signals ? ` (${pendingCount})` : ""}
+          </button>
+        </div>
         {signals === undefined ? (
           <div className="space-y-3" aria-busy="true" aria-label="Carregando avaliações">
             {Array.from({ length: 4 }, (_, i) => (
@@ -135,6 +211,8 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
           </div>
         ) : signals.length === 0 ? (
           <p className="text-muted-foreground text-sm">Nada com esses filtros.</p>
+        ) : pendingOnly && needsYou.length === 0 ? (
+          <p className="text-muted-foreground text-sm">Nada esperando sua resposta{activeFilters ? " com esses filtros" : ""}.</p>
         ) : (
           <>
             {needsYou.length > 0 && (
@@ -143,7 +221,10 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
                   <h2 id="precisa-titulo" className="font-display text-xl">
                     Precisa de você ({pendingCount})
                   </h2>
-                  <p className="text-muted-foreground text-xs">Notas baixas, Reclame Aqui, cobrança e perguntas primeiro.</p>
+                  <p className="text-muted-foreground text-xs">
+                    Ainda sem resposta aprovada{activeFilters ? ", com os filtros escolhidos" : ", entre todas as avaliações guardadas"}.
+                    Notas baixas, Reclame Aqui, cobrança e perguntas primeiro.
+                  </p>
                 </div>
                 {needsYou.map((s) => (
                   <SignalCard key={s._id} signal={s} />
@@ -195,8 +276,9 @@ function Chips({
         <button
           key={o}
           onClick={() => onChange(value === o ? undefined : o)}
+          aria-pressed={value === o}
           className={cn(
-            "rounded-full border px-2.5 py-1 text-xs",
+            "touch-hit rounded-full border px-2.5 py-1 text-xs",
             value === o ? "bg-foreground text-background border-foreground" : "hover:bg-muted",
           )}
         >

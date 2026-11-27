@@ -33,7 +33,7 @@ function Partners({ business }: { business: Doc<"businesses"> }) {
     <div className="space-y-6">
       <Section
         title="Quem combina com você"
-        hint="Ordenado por afinidade com o público e o bairro. Sem pesquisa web configurada, mostramos perfis fictícios de exemplo."
+        hint="Ordenado por afinidade: quanto o público, o bairro e o tipo de conteúdo do criador combinam com o seu negócio (100% = combina muito). Sem pesquisa web configurada, mostramos perfis fictícios de exemplo."
         action={
           <Button
             variant="outline"
@@ -92,12 +92,16 @@ function CreatorCard({ creator }: { creator: Doc<"creators"> }) {
             {creator.handle} · {creator.platform} · {creator.followers} seguidores
           </p>
         </div>
-        <span className="text-ember text-sm font-semibold tabular-nums" title="Afinidade">
-          {Math.round(creator.fit * 100)}%
+        <span
+          className="text-right leading-tight"
+          title="Afinidade: quanto o público, o bairro e o tipo de conteúdo do criador combinam com o seu negócio"
+        >
+          <span className="text-ember block text-sm font-semibold tabular-nums">{Math.round(creator.fit * 100)}%</span>
+          <span className="text-muted-foreground block text-[10px]">afinidade</span>
         </span>
         <button
           aria-label={`Descartar ${creator.name}`}
-          className="text-muted-foreground hover:text-foreground p-1"
+          className="text-muted-foreground hover:text-foreground touch-hit rounded-md p-1"
           onClick={() => dismiss({ id: creator._id })}
         >
           <X className="size-4" />
@@ -128,7 +132,7 @@ function CreatorCard({ creator }: { creator: Doc<"creators"> }) {
           <Button
             size="xs"
             variant="outline"
-            className="mt-2"
+            className="touch-hit mt-2"
             onClick={async () => {
               await navigator.clipboard.writeText(creator.brief!);
               toast.success("Convite copiado — envie pelo direct do criador");

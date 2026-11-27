@@ -191,3 +191,24 @@ export function formatMinutes(min: number): string {
   const m = min % 60;
   return m ? `${h}h${String(m).padStart(2, "0")}` : `${h}h`;
 }
+
+/** "Por que" nunca vazio: usa o do modelo; senão a métrica do insight, a tendência ou um padrão do tipo. */
+export function ensureWhy(
+  why: string | undefined | null,
+  kind: PlanKind,
+  ctx: { metric?: string | null; insightTitle?: string | null; trendLabel?: string | null } = {},
+): string {
+  const clean = (why ?? "").trim();
+  if (clean) return clean;
+  if (ctx.insightTitle && ctx.metric) return `${ctx.insightTitle} (${ctx.metric})`;
+  if (ctx.metric) return ctx.metric;
+  if (ctx.insightTitle) return `Apontado no diagnóstico: ${ctx.insightTitle}`;
+  if (ctx.trendLabel) return `Assunto em alta agora: ${ctx.trendLabel}`;
+  return FALLBACK_WHY[kind];
+}
+
+export const FALLBACK_WHY: Record<PlanKind, string> = {
+  operacional: "Corrige o que mais aparece nas reclamações recentes",
+  conteudo: "Manter o perfil ativo com a sua mídia real traz pedido direto",
+  reputacao: "Avaliação negativa sem resposta pesa para quem está decidindo onde pedir",
+};

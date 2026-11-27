@@ -55,9 +55,11 @@ export function KnowledgeSection({ businessId }: { businessId: Id<"businesses"> 
                     <span className="flex-1">{i.text}</span>
                     <button
                       aria-label={`Remover: ${i.text}`}
-                      className="text-muted-foreground hover:text-destructive p-0.5"
+                      className="text-muted-foreground hover:text-destructive touch-hit rounded-md p-1"
                       onClick={() =>
-                        remove({ id: i._id, adminToken: getAdminToken() }).catch((e) => toast.error((e as { data?: string }).data ?? "Não foi possível remover"))
+                        remove({ id: i._id, adminToken: getAdminToken() }).catch((e) =>
+                          toast.error((e as { data?: string }).data ?? "Não foi possível remover"),
+                        )
                       }
                     >
                       <Trash2 className="size-3.5" />

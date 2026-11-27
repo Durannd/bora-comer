@@ -12,7 +12,10 @@ import { KindBadge, Section, Stat } from "@/components/app/ui-bits";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCounters } from "@/hooks/use-counters";
 import { formatDateTime, formatDecimal, SOURCE_LABEL } from "@/lib/agents";
+import { plural, SIGNALS_BASIS } from "@/lib/counters";
+import { plainText } from "@/lib/plain-text";
 import { cn } from "@/lib/utils";
 
 export default function DashboardPage() {
@@ -33,13 +36,18 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
   const rated = stats?.bySource.filter((s) => s.averageRating !== null) ?? [];
   const mainRating = rated.find((s) => s.source === "ifood") ?? rated[0];
   const otherRatings = rated.filter((s) => s !== mainRating);
+  const activeTrends = trends?.filter((t) => t.status === "ativa") ?? [];
 
   return (
     <div className="space-y-6">
       <TodayCards business={business} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Stat label="Score de reputação" value={stats ? `${stats.score}` : "—"} hint="0–100: nota, sentimento e respostas" />
+        <Stat
+          label="Score de reputação"
+          value={stats ? `${stats.score}` : "—"}
+          hint={`0–100: nota, sentimento e respostas · ${SIGNALS_BASIS}`}
+        />
         <Stat
           label={mainRating ? `Sua nota no ${SOURCE_LABEL[mainRating.source] ?? mainRating.source}` : "Sua nota"}
           value={mainRating ? formatDecimal(mainRating.averageRating!) : "—"}
@@ -50,6 +58,9 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
               {best && (
                 <span className={cn("block", mainRating && best.rating > mainRating.averageRating! ? "text-destructive" : "text-basil")}>
                   {best.name} (Google): {formatDecimal(best.rating)}
+                  {best.origin === "seed" && (
+                    <span className="text-muted-foreground ml-1 rounded-full border border-dashed px-1.5 text-[10px]">exemplo</span>
+                  )}
                 </span>
               )}
             </>
@@ -59,13 +70,13 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
         <Stat
           label="Clientes satisfeitos"
           value={analyzed ? `${Math.round((stats!.sentiment.positivo / analyzed) * 100)}%` : "—"}
-          hint={stats ? `${stats.sentiment.negativo} reclamações` : undefined}
+          hint={stats ? `${plural(stats.sentiment.negativo, "avaliação negativa", "avaliações negativas")} · ${SIGNALS_BASIS}` : undefined}
           tone="neutral"
         />
         <Stat
           label="Avaliações respondidas"
           value={stats ? `${Math.round(stats.responseRate * 100)}%` : "—"}
-          hint={<span className="text-[11px]">restaurantes respondem em média 24% (estudo 2025)</span>}
+          hint={<span className="text-[11px]">{SIGNALS_BASIS} · restaurantes respondem em média 24% (estudo 2025)</span>}
           tone="neutral"
         />
         <Stat
@@ -74,7 +85,7 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
           hint={
             stats && (
               <>
-                {stats.total} avaliações e comentários do seu negócio
+                {SIGNALS_BASIS}
                 <span className="block">{stats.bySource.map((s) => `${SOURCE_LABEL[s.source] ?? s.source} ${s.total}`).join(" · ")}</span>
               </>
             )
@@ -111,10 +122,11 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
                     <KindBadge kind={i.kind} />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="font-medium">{i.title}</p>
-                    <p className="text-muted-foreground text-sm">{i.detail}</p>
+                    <p className="font-medium">{plainText(i.title)}</p>
+                    <p className="text-muted-foreground text-sm">{plainText(i.detail)}</p>
+                    {i.metric && <p className="text-muted-foreground mt-0.5 text-xs sm:hidden">{plainText(i.metric)}</p>}
                   </div>
-                  {i.metric && <span className="text-muted-foreground hidden shrink-0 text-xs sm:block">{i.metric}</span>}
+                  {i.metric && <span className="text-muted-foreground hidden shrink-0 text-xs sm:block">{plainText(i.metric)}</span>}
                 </li>
               ))}
             </ul>
@@ -123,32 +135,33 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
 
         <Section
           title="Para surfar agora"
-          hint="Tendências com prazo"
+          hint={
+            activeTrends.length
+              ? `${plural(activeTrends.length, "tendência ativa", "tendências ativas")} agora, com prazo`
+              : "Tendências com prazo"
+          }
           action={
             <Link href="/tendencias" className="text-ember flex items-center gap-1 text-xs font-medium">
               Radar <ArrowRight className="size-3" />
             </Link>
           }
         >
-          {!trends?.filter((t) => t.status === "ativa").length ? (
+          {!activeTrends.length ? (
             <p className="text-muted-foreground text-sm">O Radar ainda não rodou.</p>
           ) : (
             <ul className="space-y-3">
-              {trends
-                .filter((t) => t.status === "ativa")
-                .slice(0, 4)
-                .map((t) => (
-                  <li key={t._id} className="rounded-xl border p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-sm font-medium">{t.label}</p>
-                      <span className="text-ember text-xs font-semibold tabular-nums">{Math.round(t.score * 100)}</span>
-                    </div>
-                    <p className="text-muted-foreground mt-0.5 line-clamp-2 text-xs">{t.angle}</p>
-                    <p className="text-muted-foreground mt-1 flex items-center gap-1 text-[11px]">
-                      <Clock className="size-3" /> até {formatDateTime(t.deadline)}
-                    </p>
-                  </li>
-                ))}
+              {activeTrends.slice(0, 4).map((t) => (
+                <li key={t._id} className="rounded-xl border p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-medium">{t.label}</p>
+                    <span className="text-ember text-xs font-semibold tabular-nums">{Math.round(t.score * 100)}</span>
+                  </div>
+                  <p className="text-muted-foreground mt-0.5 line-clamp-2 text-xs">{t.angle}</p>
+                  <p className="text-muted-foreground mt-1 flex items-center gap-1 text-[11px]">
+                    <Clock className="size-3" /> até {formatDateTime(t.deadline)}
+                  </p>
+                </li>
+              ))}
             </ul>
           )}
         </Section>
@@ -163,11 +176,11 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
 
 function TodayCards({ business }: { business: Doc<"businesses"> }) {
   const actions = useQuery(api.actions.list, { businessId: business._id });
-  const signals = useQuery(api.signals.list, { businessId: business._id });
+  const counters = useCounters(business._id);
   const posts = useQuery(api.posts.list, { businessId: business._id });
 
   const nextAction = actions?.find((a) => a.status === "aberta");
-  const unanswered = signals?.filter((s) => s.sentiment === "negativo" && s.replyStatus !== "aprovada").length ?? 0;
+  const unanswered = counters.replies?.needsYou ?? 0;
   const waiting = posts?.filter((p) => p.status === "aprovacao") ?? [];
 
   return (
@@ -183,21 +196,19 @@ function TodayCards({ business }: { business: Doc<"businesses"> }) {
           loading={actions === undefined}
           eyebrow={nextAction ? `Faça primeiro · ${nextAction.dueLabel}` : "Plano da semana"}
           title={nextAction ? nextAction.title : "Nenhuma tarefa aberta no plano"}
-          detail={nextAction ? "Ver o plano da semana" : "Clique em “Rodar agentes” para montar o plano"}
+          detail={nextAction ? "Ver o plano da semana" : "Clique em “Atualizar análise” para montar o plano"}
         />
         <TodayCard
           n={2}
-          href="/escuta"
+          href={unanswered > 0 ? "/escuta?filtro=pendentes" : "/escuta"}
           icon={MessageSquareWarning}
-          loading={signals === undefined}
+          loading={counters.replies === undefined}
           tone={unanswered > 0 ? "alert" : "ok"}
           eyebrow="Clientes esperando resposta"
           title={
-            unanswered > 0
-              ? `${unanswered} ${unanswered === 1 ? "reclamação" : "reclamações"} sem resposta`
-              : "Todas as reclamações respondidas"
+            unanswered > 0 ? `${plural(unanswered, "avaliação precisa", "avaliações precisam")} de você` : "Nada esperando sua resposta"
           }
-          detail={unanswered > 0 ? "A Lia já deixou a resposta pronta — é só revisar e aprovar" : "Ver o que estão falando"}
+          detail={unanswered > 0 ? "Reclamações, perguntas e notas baixas. A Lia já deixou a resposta pronta" : "Ver o que estão falando"}
         />
         <TodayCard
           n={3}

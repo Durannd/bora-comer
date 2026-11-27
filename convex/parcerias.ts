@@ -3,7 +3,7 @@
 // perfis FICTÍCIOS de exemplo. Briefing: a Nina escreve a proposta de collab com experiência real
 // (nada de roteiro falso), sinalização #publi (Guia CONAR de publicidade por influenciadores) e
 // só ofertas cadastradas pelo dono.
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { action, internalMutation, mutation, query } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -12,7 +12,7 @@ import { geminiJson, hasGemini } from "./lib/gemini";
 import { knowledgeBlock } from "./lib/learning";
 import { consumeBudget } from "./lib/protect";
 import { firecrawlSearch, hasFirecrawl } from "./lib/sources";
-import { cut } from "./lib/text";
+import { ctaPhone, cut, scrubPlaceholderPhones, whatsappRef } from "./lib/text";
 
 export const list = query({
   args: { businessId: v.id("businesses") },
@@ -222,7 +222,7 @@ export const writeBrief = action({
   handler: async (ctx, { creatorId }): Promise<string> => {
     await ctx.runMutation(internal.parcerias.charge, { units: 1 });
     const creator: Doc<"creators"> | null = await ctx.runMutation(internal.parcerias.getCreator, { id: creatorId });
-    if (!creator) throw new Error("Criador não encontrado.");
+    if (!creator) throw new ConvexError("Criador não encontrado.");
     const { business, knowledge, insights }: BusinessContext = await ctx.runQuery(internal.businesses.context, {
       businessId: creator.businessId,
     });
@@ -236,14 +236,14 @@ export const writeBrief = action({
       offers.length
         ? `Oferta que pode ser citada: ${offers[0]}.`
         : "Não temos cupom/oferta neste momento — por favor, não prometa desconto.",
-      business.ctas.whatsapp ? `Chamada: pedidos pelo WhatsApp ${business.ctas.whatsapp}.` : "",
+      ctaPhone(business.ctas.whatsapp) ? `Chamada: pedidos pelo WhatsApp ${ctaPhone(business.ctas.whatsapp)}.` : "",
     ]
       .filter(Boolean)
       .join("\n");
     if (hasGemini()) {
       try {
         const out = await geminiJson<{ brief: string }>({
-          system: `Você é Nina. Escreva um convite de collab curto (até 140 palavras, tom ${business.tone}) do ${business.name} para ${creator.name} (${creator.niche}, ${creator.neighborhood}). Regras: diga logo no começo a contrapartida (o consumo é por conta da casa; cachê, se houver, a combinar); experiência real na casa, sem roteiro falso e sem pedir avaliação positiva; entrega sugerida 1 Reel + 3 stories; exigir #publi/"parceria paga" visível (Guia CONAR); destacar o que os clientes mais elogiam e o motivo do convite (${creator.why}); citar SOMENTE ofertas vigentes da base de conhecimento (se não houver, dizer que não há cupom); CTA com o WhatsApp ${business.ctas.whatsapp ?? ""}. Forças atuais: ${insights
+          system: `Você é Nina. Escreva um convite de collab curto (até 140 palavras, tom ${business.tone}) do ${business.name} para ${creator.name} (${creator.niche}, ${creator.neighborhood}). Regras: diga logo no começo a contrapartida (o consumo é por conta da casa; cachê, se houver, a combinar); experiência real na casa, sem roteiro falso e sem pedir avaliação positiva; entrega sugerida 1 Reel + 3 stories; exigir #publi/"parceria paga" visível (Guia CONAR); destacar o que os clientes mais elogiam e o motivo do convite (${creator.why}); citar SOMENTE ofertas vigentes da base de conhecimento (se não houver, dizer que não há cupom); CTA com o ${whatsappRef(business.ctas.whatsapp)}. Forças atuais: ${insights
             .filter((i) => i.kind === "forca")
             .map((i) => i.title)
             .join("; ")}.${knowledgeBlock(knowledge)}`,
@@ -251,7 +251,7 @@ export const writeBrief = action({
           schema: { type: "OBJECT", required: ["brief"], properties: { brief: { type: "STRING" } } },
           temperature: 0.5,
         });
-        if (out.brief.trim()) brief = cut(out.brief, 1400);
+        if (out.brief.trim()) brief = scrubPlaceholderPhones(cut(out.brief, 1400));
       } catch {
         // mantém o convite base
       }

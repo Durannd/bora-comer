@@ -67,7 +67,7 @@ export function PlanExperience({ businessId, actions }: { businessId: Id<"busine
     );
   }
   if (week.length === 0) {
-    return <p className="text-muted-foreground text-sm">Sem plano ainda. Clique em “Rodar agentes”.</p>;
+    return <p className="text-muted-foreground text-sm">Sem plano ainda. Clique em “Atualizar análise”.</p>;
   }
 
   const allDone = open.length === 0;
@@ -130,7 +130,8 @@ export function PlanExperience({ businessId, actions }: { businessId: Id<"busine
             className="min-w-0"
             aria-label="Ações da semana, uma por vez"
           >
-            <CarouselContent>
+            {/* No celular cada cartão tem a própria altura (sem o vão do cartão mais alto). */}
+            <CarouselContent className="items-start sm:items-stretch">
               {open.map((a, i) => (
                 <CarouselItem key={a._id} aria-hidden={i !== current} inert={i !== current}>
                   <ActionCard action={a} businessId={businessId} position={`${i + 1}/${open.length}`} onCompleted={onCompleted} />

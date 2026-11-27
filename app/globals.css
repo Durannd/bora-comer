@@ -18,6 +18,23 @@
   scrollbar-gutter: stable;
 }
 
+/* Área de toque mínima de 44×44 em telas de toque, sem mudar o tamanho visual do controle. */
+@utility touch-hit {
+  position: relative;
+
+  @media (pointer: coarse) {
+    &::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
+  }
+}
+
 :root {
   --background: #fbf7f2;
   --foreground: #23170f;

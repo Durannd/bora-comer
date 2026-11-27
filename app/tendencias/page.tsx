@@ -3,7 +3,7 @@
 import { useMutation, useQuery } from "convex/react";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
-import { Clock, CloudRain, ExternalLink, Flame, PartyPopper, Search, Sparkles, X } from "lucide-react";
+import { Box, Clock, CloudRain, ExternalLink, Flame, LayoutGrid, PartyPopper, Search, Sparkles, X } from "lucide-react";
 import { AppShell } from "@/components/app/app-shell";
 import { CreatePostButton } from "@/components/app/create-post-button";
 import { ScoreBar, Section } from "@/components/app/ui-bits";
@@ -13,12 +13,22 @@ import type { Doc } from "@/convex/_generated/dataModel";
 import { KIND_COLOR, KIND_ORDER, KIND_SHORT } from "@/components/three/trend-radar-3d";
 import { use3DSupport } from "@/hooks/use-3d-support";
 import { formatDateTime } from "@/lib/agents";
+import { plural, trendCounts } from "@/lib/counters";
 import { cn } from "@/lib/utils";
 
 const TrendRadar3D = dynamic(() => import("@/components/three/trend-radar-3d"), {
   ssr: false,
   loading: () => <div className="text-muted-foreground grid h-full place-items-center text-sm">Ligando o radar…</div>,
 });
+
+/** O que cada nota quer dizer, em uma linha (aparece na legenda e no toque/mouse sobre a barra). */
+const SCORE_HELP = {
+  velocity: ["Velocidade", "quão rápido o assunto está crescendo"],
+  relevance: ["Relevância", "quanto combina com o seu público"],
+  mediaFit: ["Sua mídia", "se você já tem fotos e vídeos para postar sobre isso"],
+  shelfLife: ["Prazo", "quanto tempo ainda vale a pena postar"],
+  safety: ["Segurança", "risco para a marca (100 = sem risco)"],
+} as const;
 
 const KIND = {
   busca: { label: "Busca em alta", icon: Search },
@@ -46,6 +56,15 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
   const active = trends?.filter((t) => t.status !== "descartada") ?? [];
   const dropped = trends?.filter((t) => t.status === "descartada") ?? [];
   const support = use3DSupport();
+  // No celular os rótulos do 3D ficam cortados: a lista é o padrão e o radar fica a um toque.
+  const [view, setView] = useState<"3d" | "lista" | null>(null);
+  const [touch, setTouch] = useState(false);
+  useEffect(() => {
+    const small = window.matchMedia("(max-width: 767px)").matches;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- preferência inicial depende da tela (só no cliente)
+    setView((v) => v ?? (small ? "lista" : "3d"));
+    setTouch(window.matchMedia("(pointer: coarse)").matches);
+  }, []);
   const [selected, setSelected] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -70,15 +89,50 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
     hoursLeft: (t.deadline - now) / 3600000,
   }));
 
+  const counts = trendCounts(trends ?? []);
+  const can3d = support.ready && support.webgl && Boolean(trends?.length);
+
   return (
     <div className="space-y-6">
-      {support.ready && support.webgl && trends && trends.length > 0 && (
+      {trends && trends.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-muted-foreground text-sm">
+            {plural(counts.active, "tendência para aproveitar agora", "tendências para aproveitar agora")} · {counts.evaluated} avaliadas no
+            total
+          </p>
+          {can3d && (
+            <div className="ml-auto flex rounded-lg border p-0.5" role="group" aria-label="Modo de visualização">
+              {(
+                [
+                  ["3d", "Radar 3D", Box],
+                  ["lista", "Lista", LayoutGrid],
+                ] as const
+              ).map(([key, label, Icon]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setView(key)}
+                  aria-pressed={view === key}
+                  className={cn(
+                    "flex min-h-11 items-center gap-1 rounded-md px-3 text-xs md:min-h-8",
+                    view === key ? "bg-foreground text-background" : "text-muted-foreground",
+                  )}
+                >
+                  <Icon className="size-3.5" aria-hidden="true" /> {label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {can3d && view === "3d" && (
         <section className="bg-card overflow-hidden rounded-2xl border">
           <div className="grid lg:grid-cols-[1fr_260px]">
             <div className="relative h-[380px] sm:h-[440px]">
               <TrendRadar3D trends={radarTrends} selected={selected} onSelect={setSelected} reducedMotion={support.reducedMotion} />
               <p className="text-muted-foreground pointer-events-none absolute bottom-2 left-3 text-[11px]">
-                Arraste para girar · passe o mouse ou clique num ponto
+                {touch ? "Arraste para girar · toque num ponto" : "Arraste para girar · passe o mouse ou clique num ponto"}
               </p>
             </div>
             <div className="border-t p-5 text-sm lg:border-t-0 lg:border-l">
@@ -128,7 +182,22 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
       )}
 
       {trends !== undefined && active.length === 0 && (
-        <p className="text-muted-foreground text-sm">O Radar ainda não rodou. Clique em “Rodar agentes”.</p>
+        <p className="text-muted-foreground text-sm">O Radar ainda não rodou. Clique em “Atualizar análise”.</p>
+      )}
+
+      {active.length > 0 && (
+        <details className="bg-card text-muted-foreground rounded-2xl border px-4 py-2 text-xs" open={!touch || undefined}>
+          <summary className="text-foreground flex min-h-11 cursor-pointer items-center text-sm font-medium sm:min-h-8">
+            O que quer dizer cada nota
+          </summary>
+          <ul className="grid gap-x-6 gap-y-1 pb-2 sm:grid-cols-2 lg:grid-cols-3">
+            {Object.values(SCORE_HELP).map(([label, help]) => (
+              <li key={label}>
+                <b className="text-foreground">{label}:</b> {help}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -160,11 +229,9 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
               <p className="mb-1 text-[15px]">{t.angle}</p>
               <p className="text-muted-foreground mb-3 text-sm">{t.rationale}</p>
               <div className="mb-3 space-y-1">
-                <ScoreBar label="Velocidade" value={t.scores.velocity} />
-                <ScoreBar label="Relevância" value={t.scores.relevance} />
-                <ScoreBar label="Sua mídia" value={t.scores.mediaFit} />
-                <ScoreBar label="Prazo" value={t.scores.shelfLife} />
-                <ScoreBar label="Segurança" value={t.scores.safety} />
+                {(Object.keys(SCORE_HELP) as Array<keyof typeof SCORE_HELP>).map((k) => (
+                  <ScoreBar key={k} label={SCORE_HELP[k][0]} hint={SCORE_HELP[k][1]} value={t.scores[k]} />
+                ))}
               </div>
               <ul className="text-muted-foreground mb-4 space-y-0.5 text-xs">
                 {t.evidence.map((e, i) => (
@@ -195,7 +262,7 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
                 ) : (
                   <>
                     <button
-                      className="text-muted-foreground hover:text-foreground p-1"
+                      className="text-muted-foreground hover:text-foreground touch-hit rounded-md p-1"
                       title="Descartar"
                       aria-label={`Descartar tendência: ${t.label}`}
                       onClick={() => dismiss({ trendId: t._id })}

@@ -86,7 +86,7 @@ export function OfficeSection({ businessId }: { businessId: Id<"businesses"> }) 
             aria-pressed={mode === "3d"}
             disabled={support.ready && !support.webgl}
             className={cn(
-              "flex items-center gap-1 rounded-md px-2.5 py-1 text-xs",
+              "flex min-h-11 items-center gap-1 rounded-md px-3 py-1 text-xs md:min-h-0 md:px-2.5",
               mode === "3d" ? "bg-foreground text-background" : "text-muted-foreground",
             )}
           >
@@ -96,7 +96,7 @@ export function OfficeSection({ businessId }: { businessId: Id<"businesses"> }) 
             onClick={() => setMode("lista")}
             aria-pressed={mode === "lista"}
             className={cn(
-              "flex items-center gap-1 rounded-md px-2.5 py-1 text-xs",
+              "flex min-h-11 items-center gap-1 rounded-md px-3 py-1 text-xs md:min-h-0 md:px-2.5",
               mode === "lista" ? "bg-foreground text-background" : "text-muted-foreground",
             )}
           >
@@ -109,7 +109,7 @@ export function OfficeSection({ businessId }: { businessId: Id<"businesses"> }) 
         <div className="relative h-[420px] overflow-hidden rounded-xl border bg-[#fbf7f2] sm:h-[480px]">
           <Office3D agents={agents} selected={selected} onSelect={setSelected} reducedMotion={support.reducedMotion} />
           <p className="text-muted-foreground pointer-events-none absolute bottom-2 left-3 text-[11px]">
-            Arraste para girar · role para aproximar · clique num agente
+            Arraste para girar · aproxime com dois dedos ou a rodinha · toque num agente
           </p>
 
           {selected && (
@@ -123,7 +123,7 @@ export function OfficeSection({ businessId }: { businessId: Id<"businesses"> }) 
                 <button
                   onClick={() => setSelected(null)}
                   aria-label="Fechar"
-                  className="text-muted-foreground hover:text-foreground -m-1 p-1"
+                  className="text-muted-foreground hover:text-foreground -m-2 grid size-11 place-items-center rounded-md md:-m-1 md:size-7"
                 >
                   <X className="size-4" />
                 </button>

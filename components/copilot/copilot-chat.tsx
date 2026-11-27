@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 import { ArrowUp, Loader2, MessageSquarePlus, Sparkles } from "lucide-react";
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { toast } from "sonner";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
+import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { ConfirmCard } from "./confirm-card";
 import { takeCopilotPrefill } from "./prefill";
@@ -39,8 +40,7 @@ export function CopilotChat() {
   const [threadId, setThreadId] = useState<Id<"chatThreads"> | null>(null);
   const messages = useQuery(api.copilot.messages, threadId ? { threadId } : "skip");
   const send = useMutation(api.copilot.send);
-  // Pergunta vinda de outra tela (ex.: plano da semana); o componente só monta no cliente.
-  const [text, setText] = useState(takeCopilotPrefill);
+  const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
 
   const generating = messages?.some((m) => m.status === "gerando") ?? false;
@@ -56,11 +56,26 @@ export function CopilotChat() {
       setThreadId(res.threadId);
     } catch (error) {
       setText(clean);
-      toast.error((error as { data?: string }).data ?? "Não consegui enviar agora. Tente de novo.");
+      toast.error(errorMessage(error, "Não consegui enviar agora. Tente de novo."));
     } finally {
       setSending(false);
     }
   };
+
+  // Pergunta vinda de outra tela (ex.: "Perguntar ao copiloto" no plano): envia sozinha, uma vez só.
+  // A leitura consome o sessionStorage; o ref guarda a pergunta para o duplo efeito do StrictMode.
+  const prefill = useRef<string | null>(null);
+  useEffect(() => {
+    if (prefill.current === null) prefill.current = takeCopilotPrefill();
+    const q = prefill.current;
+    if (!q) return;
+    const timer = setTimeout(() => {
+      prefill.current = "";
+      void submit(q);
+    }, 0);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -92,9 +107,12 @@ export function CopilotChat() {
             <MessageScroller className="flex-1">
               <MessageScrollerViewport className="px-3 py-4 sm:px-5">
                 <MessageScrollerContent className="gap-5">
-                  {messages.map((m) => (
+                  {messages.map((m, i) => (
                     <MessageScrollerItem key={m._id} messageId={m._id} scrollAnchor={m.role === "user"}>
-                      <ChatMessage message={m} />
+                      <ChatMessage
+                        message={m}
+                        onPick={i === messages.length - 1 && !busy ? (q) => void submit(q) : undefined}
+                      />
                     </MessageScrollerItem>
                   ))}
                 </MessageScrollerContent>
@@ -215,7 +233,7 @@ function EmptyState({ onPick, disabled }: { onPick: (q: string) => void; disable
   );
 }
 
-function ChatMessage({ message }: { message: Doc<"chatMessages"> }) {
+function ChatMessage({ message, onPick }: { message: Doc<"chatMessages">; onPick?: (q: string) => void }) {
   // Só anima a resposta que estava sendo gerada quando a tela abriu.
   const [live] = useState(message.status === "gerando");
   if (message.role === "user") {
@@ -254,6 +272,20 @@ function ChatMessage({ message }: { message: Doc<"chatMessages"> }) {
           </Bubble>
         )}
         {message.pendingAction && <ConfirmCard message={message} />}
+        {onPick && message.status === "ok" && !!message.suggestions?.length && (
+          <div className="flex flex-wrap gap-1.5" aria-label="Sugestões de continuação">
+            {message.suggestions.map((q) => (
+              <button
+                key={q}
+                type="button"
+                onClick={() => onPick(q)}
+                className="hover:border-ember/50 hover:bg-ember-soft/40 rounded-full border px-3 py-1 text-left text-xs transition-colors"
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+        )}
       </MessageContent>
     </Message>
   );

@@ -7,6 +7,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { computeStats, type ReputationStats } from "./lib/stats";
 import { cut } from "./lib/text";
+import { shareLabel } from "./lib/learning";
 
 type Insight = {
   kind: "gap" | "forca" | "oportunidade" | "ameaca";
@@ -67,7 +68,7 @@ export function deterministicInsights(stats: ReputationStats, own: Doc<"signals"
         .filter((s) => s.sentiment === "negativo" && s.themes?.includes(t.theme))
         .slice(0, 4)
         .map((s) => s._id),
-      metric: `${Math.round(t.negativeShare * 100)}% negativas`,
+      metric: `${Math.round(t.negativeShare * 100)}% das menções são reclamações`,
     });
   }
   const best = [...competitors].sort((a, b) => b.rating - a.rating)[0];
@@ -137,11 +138,21 @@ export const run = internalAction({
               metric?: string;
             }>;
           }>({
-            system: `Você é Davi, analista de dados do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). Objetivo do dono: "${business.goal}". Gere de 4 a 7 insights ACIONÁVEIS: gaps (o que está custando nota/pedidos), forças (o que os clientes amam e deve virar conteúdo), oportunidades (o que concorrentes fazem e nós não) e ameaças. Use os números das métricas fornecidas (não recalcule nem invente) e cite evidências pelo índice do sinal. title: até 70 caracteres, direto. detail: até 2 frases com o porquê e o impacto. severity de 1 a 5. metric: um número curto que comprove (ex.: "6 de 9 pedidos de delivery"). Compare explicitamente com concorrentes quando houver dado.`,
+            system: `Você é Davi, analista de dados do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). Objetivo do dono: "${business.goal}". Gere de 4 a 7 insights ACIONÁVEIS: gaps (o que está custando nota/pedidos), forças (o que os clientes amam e deve virar conteúdo), oportunidades (o que concorrentes fazem e nós não) e ameaças. Use os números das métricas fornecidas (não recalcule nem invente) e cite evidências pelo índice do sinal. title: até 70 caracteres, direto. detail: até 2 frases com o porquê e o impacto. severity de 1 a 5. metric: um número curto que comprove (ex.: "6 de 9 pedidos de delivery"). Compare explicitamente com concorrentes quando houver dado. Escreva em português simples para o dono: use as porcentagens já prontas (campo "reclamacoes"/"elogios" de cada tema) exatamente como vieram; nunca use jargão como "share", "share negativo", "lift" ou "ratio" (diga "das menções são reclamações", "acima/abaixo da média").`,
             parts: [
               {
                 text: JSON.stringify({
-                  metricas: stats,
+                  metricas: {
+                    ...stats,
+                    // Razões já em texto: o modelo não recalcula porcentagem (evita "reduziram 66%" errado).
+                    themes: stats.themes.map((t) => ({
+                      tema: t.theme,
+                      mencoes: t.total,
+                      reclamacoes: `${t.negative} de ${t.total} (${shareLabel(t.negativeShare, "das menções")})`,
+                      elogios: `${t.positive} de ${t.total}`,
+                    })),
+                    responseRate: shareLabel(stats.responseRate, "das avaliações com resposta aprovada"),
+                  },
                   concorrentes: competitors.map((c) => ({
                     nome: c.name,
                     bairro: c.neighborhood,

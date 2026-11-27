@@ -5,6 +5,8 @@ import { CheckCircle2, CircleAlert, Loader2, RotateCw } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { AGENTS, friendlyDetail, relativeTime, type AgentKey } from "@/lib/agents";
+import { plural, trendCounts } from "@/lib/counters";
+import { plainText } from "@/lib/plain-text";
 import { cn } from "@/lib/utils";
 
 /**
@@ -13,9 +15,15 @@ import { cn } from "@/lib/utils";
  */
 export function useRunDetail(businessId: Id<"businesses">) {
   const stats = useQuery(api.signals.stats, { businessId });
+  const trends = useQuery(api.trends.list, { businessId });
   return (run: Pick<Doc<"agentRuns">, "agent" | "status" | "detail">) => {
     if (run.agent === "lia" && run.status === "ok" && stats) return `${stats.total} avaliações e comentários do seu negócio lidos`;
-    return friendlyDetail(run.detail);
+    // Mesmo número do Painel ("para aproveitar agora") e do trabalho poupado ("avaliadas").
+    if (run.agent === "radar" && run.status === "ok" && trends) {
+      const t = trendCounts(trends);
+      return `${plural(t.active, "tendência para aproveitar agora", "tendências para aproveitar agora")} · ${t.evaluated} avaliadas no total`;
+    }
+    return plainText(friendlyDetail(run.detail));
   };
 }
 
@@ -63,7 +71,7 @@ export function AgentOffice({ businessId }: { businessId: Id<"businesses"> }) {
                   <span className="text-muted-foreground text-xs">{a.role}</span>
                   {RUNNABLE.has(key) && (
                     <button
-                      className="text-muted-foreground hover:text-foreground ml-auto"
+                      className="text-muted-foreground hover:text-foreground touch-hit ml-auto rounded-md p-1"
                       title={`Rodar ${a.name}`}
                       aria-label={`Rodar ${a.name}`}
                       onClick={() => runAgent({ businessId, agent: key as "lia" | "theo" | "davi" | "radar" | "maya" })}
@@ -100,20 +108,31 @@ export function AgentOffice({ businessId }: { businessId: Id<"businesses"> }) {
 }
 
 export function ActivityFeed({ businessId }: { businessId: Id<"businesses"> }) {
-  const runs = useQuery(api.runs.recent, { businessId, limit: 14 });
+  const runs = useQuery(api.runs.recent, { businessId, limit: 24 });
   const runDetail = useRunDetail(businessId);
-  if (!runs?.length) return <p className="text-muted-foreground text-sm">Nenhuma atividade ainda. Clique em “Rodar agentes”.</p>;
+  if (!runs?.length) return <p className="text-muted-foreground text-sm">Nenhuma atividade ainda. Clique em “Atualizar análise”.</p>;
+  // Itens seguidos iguais (mesmo agente, tarefa, status e resultado) viram uma linha só com "×N".
+  const rows: Array<{ run: (typeof runs)[number]; text: string; count: number }> = [];
+  for (const r of runs) {
+    const text = r.status === "rodando" ? (r.logs.at(-1) ?? "trabalhando…") : runDetail(r);
+    const prev = rows.at(-1);
+    if (prev && prev.run.agent === r.agent && prev.run.task === r.task && prev.run.status === r.status && prev.text === text)
+      prev.count += 1;
+    else rows.push({ run: r, text, count: 1 });
+  }
   return (
     <ol className="space-y-3">
-      {runs.map((r) => (
+      {rows.slice(0, 14).map(({ run: r, text, count }) => (
         <li key={r._id} className="rise-in flex gap-3 text-sm">
           <AgentAvatar agent={r.agent} size="sm" working={r.status === "rodando"} />
           <div className="min-w-0">
             <p className="truncate">
               <b className="font-medium">{AGENTS[r.agent].name}</b> · {r.task}
+              {count > 1 && <span className="text-muted-foreground ml-1 text-xs">×{count}</span>}
             </p>
             <p className={cn("truncate text-xs", r.status === "erro" ? "text-destructive" : "text-muted-foreground")}>
-              {r.status === "rodando" ? (r.logs.at(-1) ?? "trabalhando…") : runDetail(r)} · {relativeTime(r.startedAt)}
+              {text} · {count > 1 ? "última " : ""}
+              {relativeTime(r.startedAt)}
             </p>
           </div>
         </li>

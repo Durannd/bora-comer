@@ -5,6 +5,7 @@ import { Flame, Timer, Zap } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { formatMinutes, type PlanProgress } from "@/convex/lib/plan";
+import { formatSaved } from "@/lib/counters";
 
 /** Topo do plano: anel de progresso, XP, sequência semanal e tempo que os agentes pouparam. */
 export function PlanHeader({ businessId, progress, streak }: { businessId: Id<"businesses">; progress: PlanProgress; streak: number }) {
@@ -21,7 +22,7 @@ export function PlanHeader({ businessId, progress, streak }: { businessId: Id<"b
             ? "Sem ações nesta semana"
             : progress.done === progress.total
               ? "Semana fechada!"
-              : `${progress.done} de ${progress.total} ações feitas`}
+              : `${progress.done} de ${progress.total} ações feitas esta semana`}
         </p>
         <p className="text-muted-foreground text-sm">
           {progress.minutesLeft > 0 ? `Falta ≈ ${formatMinutes(progress.minutesLeft)} do seu tempo` : "Nada pendente para você"}
@@ -36,9 +37,9 @@ export function PlanHeader({ businessId, progress, streak }: { businessId: Id<"b
         />
         <Chip
           icon={<Timer className="text-basil size-4" aria-hidden="true" />}
-          label="Economizado"
-          value={saved ? `≈ ${formatMinutes(Math.round(saved.totalMinutes))}` : "…"}
-          title="Tempo que os agentes trabalharam por você (estimativa — veja a conta no Painel)"
+          label="Poupado (total)"
+          value={saved ? formatSaved(saved.totalMinutes) : "…"}
+          title="Tempo que os agentes trabalharam por você desde o início (estimativa — veja a conta no Painel)"
         />
       </dl>
     </section>

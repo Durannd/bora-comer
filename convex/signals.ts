@@ -62,6 +62,35 @@ export const saveAnalysis = internalMutation({
   },
 });
 
+/** Avaliações negativas do próprio negócio, já lidas, sem resposta aprovada e sem rascunho. */
+export const needingDraft = internalQuery({
+  args: { businessId: v.id("businesses"), limit: v.number() },
+  handler: async (ctx, { businessId, limit }) => {
+    const rows = await ctx.db
+      .query("signals")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .collect();
+    return rows
+      .filter((s) => !s.competitorId && s.kind === "review" && s.analyzed)
+      .filter((s) => s.sentiment === "negativo" || (typeof s.rating === "number" && s.rating <= 2))
+      .filter((s) => s.replyStatus !== "aprovada" && !s.replyDraft)
+      .sort((a, b) => b.date - a.date)
+      .slice(0, limit);
+  },
+});
+
+/** Grava só rascunhos (sem mexer na classificação). Nunca sobrescreve resposta aprovada. */
+export const saveDrafts = internalMutation({
+  args: { items: v.array(v.object({ id: v.id("signals"), replyDraft: v.string() })) },
+  handler: async (ctx, { items }) => {
+    for (const item of items) {
+      const s = await ctx.db.get(item.id);
+      if (!s || s.replyStatus === "aprovada" || !item.replyDraft.trim()) continue;
+      await ctx.db.patch(item.id, { replyDraft: item.replyDraft.trim(), replyStatus: "rascunho" });
+    }
+  },
+});
+
 export const approveReply = mutation({
   args: { signalId: v.id("signals"), text: v.string() },
   handler: async (ctx, { signalId, text }) => {

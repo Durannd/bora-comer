@@ -30,6 +30,7 @@ function MessageScrollerViewport({ className, ...props }: React.ComponentProps<t
   return (
     <MessageScrollerPrimitive.Viewport
       data-slot="message-scroller-viewport"
+      aria-label="Mensagens"
       className={cn(
         "size-full min-h-0 min-w-0 scroll-fade-b scrollbar-thin scrollbar-gutter-stable overflow-y-auto overscroll-contain contain-content data-autoscrolling:scrollbar-none",
         className,
@@ -86,7 +87,7 @@ function MessageScrollerButton({
       {children ?? (
         <>
           <ArrowDownIcon />
-          <span className="sr-only">{direction === "end" ? "Scroll to end" : "Scroll to start"}</span>
+          <span className="sr-only">{direction === "end" ? "Ir para a mensagem mais recente" : "Ir para o início"}</span>
         </>
       )}
     </MessageScrollerPrimitive.Button>

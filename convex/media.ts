@@ -1,5 +1,5 @@
 // Biblioteca de mídia do dono: fotos e vídeos REAIS, entendidos pelo Gemini (visão + vídeo).
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { arrayBufferToBase64 } from "./lib/base64";
@@ -25,7 +25,7 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     const kind = args.contentType.startsWith("video/") ? "video" : "image";
-    if (!args.contentType.startsWith("video/") && !args.contentType.startsWith("image/")) throw new Error("Envie apenas fotos ou vídeos.");
+    if (!args.contentType.startsWith("video/") && !args.contentType.startsWith("image/")) throw new ConvexError("Envie apenas fotos ou vídeos.");
     await consumeBudget(ctx, 1);
     const mediaId = await ctx.db.insert("media", { ...args, kind, status: "pendente", createdAt: Date.now() });
     await ctx.scheduler.runAfter(0, internal.media.analyze, { mediaId });
@@ -44,6 +44,19 @@ export const list = query({
     return Promise.all(
       rows.map(async (m) => ({ ...m, url: m.storageId ? await ctx.storage.getUrl(m.storageId) : (m.publicPath ?? null) })),
     );
+  },
+});
+
+/** Barato: quantas mídias existem e quantas já estão prontas para a Nina usar. */
+export const count = query({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }) => {
+    const rows = await ctx.db
+      .query("media")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .collect();
+    const ready = rows.filter((m) => m.status === "pronto").length;
+    return { total: rows.length, ready, hasMedia: ready > 0 };
   },
 });
 

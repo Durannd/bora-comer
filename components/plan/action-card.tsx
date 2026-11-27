@@ -14,9 +14,30 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { actionMinutes, actionXp, BUCKET_LABEL, bucketOf, formatMinutes } from "@/convex/lib/plan";
 import { AGENTS, SOURCE_LABEL } from "@/lib/agents";
+import { plainText, splitPrinciples } from "@/lib/plain-text";
 import { cn } from "@/lib/utils";
 import { celebrate } from "./celebrate";
 import { delegateOf, KIND_ICON, KIND_TONE, type PlanAction } from "./types";
+
+/** `actions.delegate` pode devolver só a mensagem ou `{ message, href? }`. */
+function delegateResult(res: unknown): { message: string; href?: string } {
+  if (typeof res === "string") return { message: res };
+  if (res && typeof res === "object") {
+    const r = res as { message?: unknown; href?: unknown };
+    return {
+      message: typeof r.message === "string" && r.message ? r.message : "Pronto!",
+      href: typeof r.href === "string" && r.href ? r.href : undefined,
+    };
+  }
+  return { message: "Pronto!" };
+}
+
+const norm = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
 
 const errorText = (error: unknown) =>
   (error as { data?: unknown }).data
@@ -62,7 +83,12 @@ export function ActionCard({
   const done = a.status === "feita";
   const minutes = actionMinutes(a);
   const xp = actionXp(a);
-  const why = a.why || a.insightMetric || (a.insightTitle ? `Diagnóstico do Davi: ${a.insightTitle}` : null);
+  const why = plainText(a.why || a.insightMetric || (a.insightTitle ? `Diagnóstico do Davi: ${a.insightTitle}` : ""));
+  const { text: detail, principles } = splitPrinciples(a.detail);
+  const bucketLabel = BUCKET_LABEL[bucketOf(a)];
+  // "Esta semana · esta semana": o prazo só aparece quando diz algo além do grupo.
+  const showDue = Boolean(a.dueLabel) && norm(a.dueLabel) !== norm(bucketLabel);
+  const hasSource = a.evidence.length > 0 || Boolean(a.insightTitle) || Boolean(a.trendLabel);
 
   const complete = async () => {
     setCompleting(true);
@@ -87,8 +113,13 @@ export function ActionCard({
     const name = AGENTS[agent].name;
     const id = toast.loading(`${name} está trabalhando nisso…`, { description: "Acompanhe o passo a passo no cartão." });
     try {
-      const res = await delegate({ actionId: a._id });
-      toast.success(res.message, { id, description: undefined, action: { label: "Abrir", onClick: () => router.push(res.href) } });
+      const { message, href } = delegateResult(await delegate({ actionId: a._id }));
+      toast.success(message, {
+        id,
+        description: undefined,
+        duration: href ? 6000 : 4000,
+        action: href ? { label: "Abrir", onClick: () => router.push(href) } : undefined,
+      });
     } catch (error) {
       toast.error(errorText(error), { id, description: undefined });
     } finally {
@@ -98,7 +129,7 @@ export function ActionCard({
 
   const askCopilot = () => {
     setCopilotPrefill(
-      `Me ajuda a fazer esta ação do plano da semana: "${a.title}". ${a.detail}${a.why ? ` Motivo: ${a.why}.` : ""} Por onde eu começo?`,
+      `Me ajuda a fazer esta ação do plano da semana: "${a.title}". ${detail}${a.why ? ` Motivo: ${plainText(a.why)}.` : ""} Por onde eu começo?`,
     );
     router.push("/copiloto");
   };
@@ -115,28 +146,45 @@ export function ActionCard({
         <div className="min-w-0 flex-1">
           <div className="mb-1 flex flex-wrap items-center gap-1.5 text-xs">
             <KindBadge kind={a.kind} />
-            <span className="text-ember font-medium">{BUCKET_LABEL[bucketOf(a)]}</span>
-            <span className="text-muted-foreground">· {a.dueLabel}</span>
+            <span className="text-ember font-medium">{done ? "Concluída" : bucketLabel}</span>
+            {showDue && !done && <span className="text-muted-foreground">· {a.dueLabel}</span>}
             {position && <span className="text-muted-foreground ml-auto tabular-nums">{position}</span>}
           </div>
           <h3 className={cn("font-display text-xl leading-snug", done && "line-through")}>{a.title}</h3>
         </div>
       </header>
 
-      <p className="text-muted-foreground text-sm">{a.detail}</p>
-
-      {why && (
-        <div className="bg-mustard/10 rounded-xl border border-amber-200/70 p-3 text-sm">
-          <p className="flex gap-2">
-            <Quote className="text-mustard mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <span>
-              <span className="font-medium">Por quê: </span>
-              {why}
-            </span>
+      <div>
+        <p className="text-muted-foreground text-sm">{detail}</p>
+        {principles.length > 0 && (
+          <p className="mt-2 flex flex-wrap items-center gap-1.5" aria-label="Boas práticas usadas">
+            {principles.map((p) => (
+              <span
+                key={p}
+                className="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-[11px]"
+                title="Boa prática de marketing que a Maya usou para priorizar esta ação"
+              >
+                {p}
+              </span>
+            ))}
           </p>
-          {(a.evidence.length > 0 || a.insightTitle || a.trendLabel) && (
-            <details className="mt-2">
-              <summary className="text-ember cursor-pointer text-xs font-medium">
+        )}
+      </div>
+
+      {(why || hasSource) && (
+        <div className="bg-mustard/10 rounded-xl border border-amber-200/70 p-3 text-sm">
+          {why && (
+            <p className="flex gap-2">
+              <Quote className="text-mustard mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <span>
+                <span className="font-medium">Por quê: </span>
+                {why}
+              </span>
+            </p>
+          )}
+          {hasSource && (
+            <details className={cn(why && "mt-2")}>
+              <summary className="text-ember flex min-h-11 cursor-pointer items-center text-xs font-medium sm:min-h-0">
                 {a.evidence.length > 0 ? `Ver ${a.evidence.length} avaliações que motivaram` : "Ver de onde veio"}
               </summary>
               <ul className="mt-2 space-y-1.5">
@@ -198,7 +246,7 @@ export function ActionCard({
                       id={id}
                       checked={s.done}
                       onCheckedChange={() => void toggleStep({ actionId: a._id, index: i }).catch((e) => toast.error(errorText(e)))}
-                      className="data-[state=checked]:border-basil data-[state=checked]:bg-basil size-5"
+                      className="data-[state=checked]:border-basil data-[state=checked]:bg-basil touch-hit size-5"
                     />
                     <span className={cn(s.done && "text-muted-foreground line-through")}>{s.text}</span>
                   </label>
@@ -218,7 +266,7 @@ export function ActionCard({
         </span>
         {a.expectedImpact && (
           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-900">
-            <Target className="size-3.5" aria-hidden="true" /> {a.expectedImpact}
+            <Target className="size-3.5" aria-hidden="true" /> {plainText(a.expectedImpact)}
           </span>
         )}
       </div>

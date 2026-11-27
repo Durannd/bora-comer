@@ -6,7 +6,7 @@ import { knowledgeBlock } from "./lib/learning";
 import { internalAction } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { geminiJson, withFallback } from "./lib/gemini";
-import { classifyHeuristic } from "./lib/heuristics";
+import { classifyHeuristic, heuristicReply, replyRules, sanitizeReply } from "./lib/heuristics";
 import { cut, stringList } from "./lib/text";
 
 const THEME_LIST = [
@@ -69,9 +69,7 @@ export const run = internalAction({
               ...c,
               replyDraft:
                 ownReview && c.sentiment !== "positivo"
-                  ? s.source === "reclameaqui" || c.themes.includes("cobranca")
-                    ? `Sentimos muito pelo transtorno. Por favor, nos chame no WhatsApp ${business.ctas.whatsapp ?? ""} com o número do pedido para resolvermos isso hoje.`
-                    : `Obrigado por contar como foi — ${c.themes[0] === "geral" ? "isso" : c.themes[0].replace("_", " ")} não é o padrão que queremos. Já passamos para a equipe e vamos ajustar.`
+                  ? heuristicReply({ source: s.source, text: s.text, rating: s.rating, themes: c.themes, sentiment: c.sentiment }, business.ctas.whatsapp)
                   : undefined,
             };
           });
@@ -80,14 +78,7 @@ export const run = internalAction({
             const out = await geminiJson<{
               items: Array<{ index: number; sentiment: "positivo" | "neutro" | "negativo"; themes: string[]; replyDraft?: string }>;
             }>({
-              system: `Você é Lia, analista de escuta do restaurante ${business.name} (${business.niche}, ${business.city}). Classifique cada sinal por sentimento e temas. Para avaliações e comentários do PRÓPRIO restaurante (sem "concorrente": true) escreva replyDraft — resposta pública curta (máx. 3 frases) no tom "${business.tone}", com estas regras:
-- Responda só ao que a pessoa escreveu; NUNCA acrescente fatos (dia da semana, motivo, número) que não estejam no texto. NUNCA afirme nada sobre cardápio, horário, preço ou políticas além do cardápio conhecido: ${business.menuHighlights.join(", ")}.
-- Regionalismo no máximo em 1 de cada 4 respostas; nunca "bah"/"tchê". Nada de "piá" em reclamação.
-- Reclamação de cobrança, pedido errado ou Reclame Aqui: peça desculpas sem rodeio, peça o número do pedido e um contato (ex.: "nos chama no WhatsApp ${business.ctas.whatsapp ?? ""} com o número do pedido") e diga que vai resolver. NÃO convide a voltar.
-- Atraso/comida fria: reconheça o problema concreto e diga o que muda, sem prometer prazo.
-- Fonte Google ou iFood não tem "direct": não mande ninguém para o direct; use WhatsApp. Instagram pode usar direct.
-- Nunca prometa reembolso, brinde ou desconto.
-- Elogio: agradecimento curto e caloroso, citando o prato mencionado.
+              system: `Você é Lia, analista de escuta do restaurante ${business.name} (${business.niche}, ${business.city}). Classifique cada sinal por sentimento e temas. Para avaliações e comentários do PRÓPRIO restaurante (sem "concorrente": true) escreva replyDraft — ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp })}
 Para concorrentes, sem replyDraft.${knowledgeBlock(knowledge)}`,
               parts: [
                 {
@@ -112,7 +103,19 @@ Para concorrentes, sem replyDraft.${knowledgeBlock(knowledge)}`,
                 sentiment: i.sentiment,
                 themes: stringList(i.themes, 4, 30).filter((t) => THEME_LIST.includes(t)),
                 replyDraft:
-                  batch[i.index].competitorId || batch[i.index].kind === "mention" ? undefined : cut(i.replyDraft, 600) || undefined,
+                  batch[i.index].competitorId || batch[i.index].kind === "mention"
+                    ? undefined
+                    : sanitizeReply(
+                        cut(i.replyDraft, 600),
+                        {
+                          source: batch[i.index].source,
+                          text: batch[i.index].text,
+                          rating: batch[i.index].rating,
+                          themes: i.themes,
+                          sentiment: i.sentiment,
+                        },
+                        business.ctas.whatsapp,
+                      ) || undefined,
               }));
             // Sinais que o modelo pulou caem no classificador heurístico.
             const covered = new Set(llmItems.map((i) => i.id));
@@ -135,6 +138,60 @@ Para concorrentes, sem replyDraft.${knowledgeBlock(knowledge)}`,
         detail: processed ? `${ownProcessed} avaliações e comentários do seu negócio lidos` : "Nada novo para ler",
       });
       return processed;
+    } catch (error) {
+      await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: (error as Error).message });
+      throw error;
+    }
+  },
+});
+
+/**
+ * "Fazer por mim" da reputação: rascunha resposta para avaliações negativas do próprio negócio que já
+ * foram lidas mas ficaram sem rascunho (o `run` só olha sinais novos). Mesmas regras e travas do `run`.
+ */
+export const draftPending = internalAction({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }): Promise<number> => {
+    const batch: Doc<"signals">[] = await ctx.runQuery(internal.signals.needingDraft, { businessId, limit: 20 });
+    if (!batch.length) return 0;
+    const runId = await ctx.runMutation(internal.runs.start, { businessId, agent: "lia", task: "Rascunhando respostas pendentes" });
+    try {
+      const { business, knowledge }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
+      const input = (s: Doc<"signals">) => ({ source: s.source, text: s.text, rating: s.rating, themes: s.themes, sentiment: s.sentiment });
+      const heuristic = () => batch.map((s) => ({ id: s._id, replyDraft: heuristicReply(input(s), business.ctas.whatsapp) }));
+      const { value: drafts, usedLlm } = await withFallback(
+        async () => {
+          const out = await geminiJson<{ items: Array<{ index: number; replyDraft: string }> }>({
+            system: `Você é Lia, do restaurante ${business.name} (${business.niche}, ${business.city}). Para cada avaliação negativa do próprio restaurante escreva replyDraft — ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp })}${knowledgeBlock(knowledge)}`,
+            parts: [{ text: JSON.stringify(batch.map((s, index) => ({ index, fonte: s.source, nota: s.rating ?? null, texto: cut(s.text, 600) }))) }],
+            schema: {
+              type: "OBJECT",
+              required: ["items"],
+              properties: {
+                items: {
+                  type: "ARRAY",
+                  items: { type: "OBJECT", required: ["index", "replyDraft"], properties: { index: { type: "INTEGER" }, replyDraft: { type: "STRING" } } },
+                },
+              },
+            },
+            temperature: 0.3,
+          });
+          const byIndex = new Map(out.items.filter((i) => batch[i.index]).map((i) => [i.index, i.replyDraft]));
+          return batch.map((s, i) => ({
+            id: s._id,
+            replyDraft: sanitizeReply(cut(byIndex.get(i), 600), input(s), business.ctas.whatsapp) || heuristicReply(input(s), business.ctas.whatsapp),
+          }));
+        },
+        heuristic,
+        (reason) => ctx.runMutation(internal.runs.log, { runId, line: reason }),
+      );
+      await ctx.runMutation(internal.signals.saveDrafts, { items: drafts });
+      await ctx.runMutation(internal.runs.finish, {
+        runId,
+        status: "ok",
+        detail: `${drafts.length} ${drafts.length === 1 ? "rascunho pronto" : "rascunhos prontos"} para você aprovar${usedLlm ? "" : " (modo determinístico)"}`,
+      });
+      return drafts.length;
     } catch (error) {
       await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: (error as Error).message });
       throw error;

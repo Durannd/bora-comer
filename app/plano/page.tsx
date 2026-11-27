@@ -17,7 +17,7 @@ export default function PlanoPage() {
   return (
     <AppShell
       title="Plano da semana"
-      subtitle="A Maya transforma diagnóstico e tendências em poucas ações priorizadas. O dono executa a operação; o conteúdo, a Nina produz."
+      subtitle="A Maya transforma diagnóstico e tendências em poucas ações priorizadas. Você executa a operação; o conteúdo, a Nina produz."
     >
       {(business) => <Plan business={business} />}
     </AppShell>
@@ -72,7 +72,7 @@ function Plan({ business }: { business: Doc<"businesses"> }) {
                 <span className="text-muted-foreground flex-1 truncate">
                   {r.to} · {relativeTime(r.createdAt)}
                 </span>
-                <button className="text-ember hover:underline" onClick={() => setPreview(r.html)}>
+                <button className="text-ember touch-hit hover:underline" onClick={() => setPreview(r.html)}>
                   ver
                 </button>
               </li>
@@ -83,7 +83,7 @@ function Plan({ business }: { business: Doc<"businesses"> }) {
           <div className="bg-card overflow-hidden rounded-2xl border">
             <div className="flex items-center justify-between border-b px-4 py-2 text-xs">
               <span>Prévia do e-mail</span>
-              <button onClick={() => setPreview(null)} className="text-ember hover:underline">
+              <button onClick={() => setPreview(null)} className="text-ember touch-hit hover:underline">
                 fechar
               </button>
             </div>

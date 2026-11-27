@@ -26,6 +26,8 @@ const CARDS: Array<{
   what: string;
   secretLabel: string;
   help: string;
+  /** Detalhe técnico para quem configura (fica recolhido em "Detalhes técnicos"). */
+  tech?: string;
   fields: Array<{ key: ConfigKey; label: string; placeholder: string }>;
   syncs: Array<{ provider: IngestProvider; label: string }>;
 }> = [
@@ -34,8 +36,9 @@ const CARDS: Array<{
     title: "Google (Perfil da Empresa)",
     method: "API oficial",
     what: "Nota, total de avaliações, as 5 avaliações mais relevantes e o checklist de SEO local.",
-    secretLabel: "Chave da Places API (New)",
-    help: "No Google Cloud: ative “Places API (New)” e crie uma chave. 1.000 consultas grátis por mês; depois ~US$ 25 a cada 1.000.",
+    secretLabel: "Chave de acesso do Google",
+    help: "Uma chave gratuita do Google Cloud. 1.000 consultas grátis por mês; depois ~US$ 25 a cada 1.000.",
+    tech: "No Google Cloud: ative “Places API (New)” e crie uma chave de API restrita a ela.",
     fields: [{ key: "placeId", label: "Place ID (opcional, achamos pelo nome)", placeholder: "ChIJ..." }],
     syncs: [{ provider: "google_places", label: "Google + SEO" }],
   },
@@ -61,8 +64,9 @@ const CARDS: Array<{
     title: "Instagram",
     method: "API oficial",
     what: "Comentários dos clientes, Analytics (seguidores, alcance, melhores horários) e publicação real dos posts aprovados.",
-    secretLabel: "Token de acesso (Graph API)",
-    help: "Conta Business/Creator ligada a uma Página do Facebook. Permissões: instagram_basic, instagram_manage_comments, instagram_manage_insights, instagram_content_publish e pages_read_engagement. Também aceita token do “Instagram API com Login do Instagram” (IGAA…).",
+    secretLabel: "Token de acesso do Instagram (Meta Business)",
+    help: "Você gera o token no painel de desenvolvedor da Meta e cola aqui. Precisa de conta profissional (Business ou Creator) ligada a uma Página do Facebook.",
+    tech: "Instagram Graph API. Permissões: instagram_basic, instagram_manage_comments, instagram_manage_insights, instagram_content_publish e pages_read_engagement. Também aceita token do “Instagram API com Login do Instagram” (IGAA…).",
     fields: [{ key: "igUserId", label: "ID da conta do Instagram", placeholder: "17841400000000000" }],
     syncs: [{ provider: "instagram", label: "Comentários" }],
   },
@@ -235,6 +239,14 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
           </label>
         ))}
         <p className="text-muted-foreground text-[11px] leading-relaxed">{card.help}</p>
+        {card.tech && (
+          <details className="text-muted-foreground text-[11px] leading-relaxed">
+            <summary className="text-foreground/80 flex min-h-11 cursor-pointer items-center font-medium sm:min-h-0">
+              Detalhes técnicos
+            </summary>
+            <p className="mt-1 break-words">{card.tech}</p>
+          </details>
+        )}
       </div>
 
       <div className="mt-auto flex flex-wrap gap-2 pt-3">
@@ -284,7 +296,7 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
           <Button
             size="sm"
             variant="ghost"
-            className={cn("text-muted-foreground")}
+            className={cn("text-muted-foreground touch-hit")}
             onClick={async () => {
               try {
                 await disconnect({ businessId, provider: card.provider, adminToken: getAdminToken() });

@@ -2,15 +2,28 @@
 
 import { CircleCheckIcon, InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon } from "lucide-react";
 import { useTheme } from "next-themes";
-import { Toaster as Sonner, type ToasterProps } from "sonner";
+import { Toaster as Sonner, toast, type ToasterProps } from "sonner";
+import { useIsMobile } from "@/hooks/use-mobile";
+
+// Erros ficam 6 s na tela (o resto, 4 s). Um patch único cobre todas as chamadas de toast.error do app;
+// `data` vem depois, então quem passa `{ id }` (toast de carregamento) ou outra duração continua valendo.
+const patched = toast as typeof toast & { __errorPatched?: boolean };
+if (!patched.__errorPatched) {
+  const original = toast.error;
+  patched.error = ((message, data) => original(message, { duration: 6000, ...data })) as typeof toast.error;
+  patched.__errorPatched = true;
+}
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = "system" } = useTheme();
+  // No celular o toast aparece no topo: embaixo ele cobria a barra de navegação, o botão do copiloto e o "Concluir".
+  const isMobile = useIsMobile();
 
   return (
     <Sonner
       theme={theme as ToasterProps["theme"]}
       className="toaster group"
+      duration={4000}
       icons={{
         success: <CircleCheckIcon className="size-4" />,
         info: <InfoIcon className="size-4" />,
@@ -27,6 +40,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
         } as React.CSSProperties
       }
       {...props}
+      position={isMobile ? "top-center" : props.position}
+      mobileOffset={isMobile ? { top: 12 } : props.mobileOffset}
     />
   );
 };

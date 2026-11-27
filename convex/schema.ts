@@ -236,6 +236,9 @@ export default defineSchema({
     slideImages: v.optional(v.array(v.id("_storage"))),
     // Trava de publicação (lib/guards): motivo mostrado no card; o post volta para aprovação.
     publishBlock: v.optional(v.object({ reason: v.string(), at: v.number() })),
+    // Idempotência: container criado na Graph API ANTES do media_publish. Numa nova tentativa, confere
+    // se ele já foi publicado (status + mídias recentes) em vez de publicar de novo.
+    publishAttempt: v.optional(v.object({ key: v.string(), at: v.number(), creationId: v.string(), contentKey: v.optional(v.string()) })),
   }).index("by_business", ["businessId", "createdAt"]),
 
   agentRuns: defineTable({
@@ -367,7 +370,23 @@ export default defineSchema({
       ),
     ),
     // Ação de escrita proposta pelo modelo; só executa quando o dono confirma (args em JSON).
-    pendingAction: v.optional(v.object({ tool: v.string(), args: v.string(), label: v.string() })),
+    // Depois de confirmada/cancelada, o cartão fica na conversa com o resultado (outcome) e desativado.
+    pendingAction: v.optional(
+      v.object({
+        tool: v.string(),
+        args: v.string(),
+        label: v.string(),
+        outcome: v.optional(
+          v.object({
+            status: v.union(v.literal("confirmada"), v.literal("recusada"), v.literal("erro")),
+            message: v.string(),
+            at: v.number(),
+          }),
+        ),
+      }),
+    ),
+    // Perguntas de continuação clicáveis (determinísticas, a partir das ferramentas usadas).
+    suggestions: v.optional(v.array(v.string())),
     createdAt: v.number(),
   }).index("by_thread", ["threadId", "createdAt"]),
 

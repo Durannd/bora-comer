@@ -263,3 +263,69 @@ export function publishGate(
     ? `Publicação bloqueada: o texto cita ${promises.map((p) => `"${p}"`).join(", ")}, que não está nas ofertas cadastradas. Edite ou cadastre a oferta e aprove de novo.`
     : null;
 }
+
+// ---------- Idempotência da publicação ----------
+
+/** Containers da Graph API expiram em 24h: tentativa mais velha que isso nunca vai ser publicada. */
+export const CONTAINER_TTL_MS = 24 * 60 * 60 * 1000;
+
+export type RecoveryInput = {
+  /** status_code do container (undefined = não deu para ler). */
+  containerStatus?: string;
+  /** Mídias recentes do perfil (undefined = não deu para ler). */
+  recentMedia?: Array<{ id: string; caption?: string; timestamp?: string }>;
+  caption: string;
+  attemptAt: number;
+  now: number;
+  /** O conteúdo (legenda + mídias) ainda é o mesmo do container criado? */
+  contentMatches?: boolean;
+};
+
+export type RecoveryDecision =
+  | { action: "already_published"; mediaId: string | null }
+  | { action: "publish_existing" }
+  | { action: "recreate" }
+  | { action: "wait"; reason: string };
+
+const captionKey = (c: string | undefined) =>
+  (c ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase()
+    .slice(0, 80);
+
+/**
+ * Retomada de uma publicação interrompida (já existe container criado). Regra: NUNCA publicar duas
+ * vezes. Na dúvida, espera; só recria quando o container comprovadamente morreu (ERROR/EXPIRED/24h).
+ */
+export function decidePublishRecovery(input: RecoveryInput): RecoveryDecision {
+  const key = captionKey(input.caption);
+  const match = input.recentMedia?.find((m) => {
+    const at = m.timestamp ? Date.parse(m.timestamp) : NaN;
+    return key.length > 0 && captionKey(m.caption) === key && (!Number.isFinite(at) || at >= input.attemptAt - 5 * 60000);
+  });
+  if (match) return { action: "already_published", mediaId: match.id };
+  if (input.containerStatus === "PUBLISHED") return { action: "already_published", mediaId: null };
+  if (input.containerStatus === "ERROR" || input.containerStatus === "EXPIRED") return { action: "recreate" };
+  // O dono editou depois da tentativa: o container velho nunca vai ao ar.
+  if (input.contentMatches === false) return { action: "recreate" };
+  if (input.now - input.attemptAt > CONTAINER_TTL_MS) return { action: "recreate" };
+  if (input.recentMedia === undefined) return { action: "wait", reason: "não deu para conferir as publicações recentes do perfil" };
+  if (input.containerStatus === "FINISHED") return { action: "publish_existing" };
+  if (input.containerStatus === "IN_PROGRESS") return { action: "wait", reason: "o Instagram ainda está processando a mídia" };
+  return { action: "wait", reason: "não deu para ler o estado da mídia no Instagram" };
+}
+
+/** Chave do conteúdo publicado (legenda + mídias): muda quando o dono edita o post. */
+export function publishContentKey(caption: string, plan: Exclude<PublishPlan, { kind: "none" }>): string {
+  const urls = plan.kind === "reel" ? [plan.videoUrl] : plan.kind === "image" ? [plan.imageUrl] : plan.imageUrls;
+  const raw = `${captionKey(caption)}|${urls.map((u) => u.split("?")[0]).join(",")}`;
+  let h = 2166136261;
+  for (let i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}

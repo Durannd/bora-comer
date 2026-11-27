@@ -1,5 +1,5 @@
 // Base de conhecimento do dono: o que os agentes podem afirmar, ofertas vigentes e o que nunca dizer.
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { requireAdmin } from "./lib/protect";
 
@@ -26,7 +26,7 @@ export const add = mutation({
         .withIndex("by_business", (q) => q.eq("businessId", businessId))
         .collect()
     ).length;
-    if (count >= 40) throw new Error("Limite de 40 itens na base de conhecimento.");
+    if (count >= 40) throw new ConvexError("Limite de 40 itens na base de conhecimento.");
     await ctx.db.insert("knowledge", { businessId, kind, text: clean, createdAt: Date.now() });
   },
 });

@@ -2,30 +2,50 @@
 
 import { useQuery } from "convex/react";
 import { Timer } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { useCounters } from "@/hooks/use-counters";
+import { formatSaved, plural, SAVED_BASIS } from "@/lib/counters";
 
 /** Trabalho que os agentes fizeram no lugar do dono — estimativa com premissas visíveis. */
 export function WorkSaved({ businessId }: { businessId: Id<"businesses"> }) {
   const data = useQuery(api.impact.workSaved, { businessId });
+  const { replies } = useCounters(businessId);
   const [open, setOpen] = useState(false);
   if (!data || data.totalMinutes === 0) return null;
-  const hours = data.totalMinutes / 60;
+  const facts = [
+    plural(data.sources, "canal numa fila só", "canais numa fila só"),
+    replies && plural(replies.approved, "resposta aprovada", "respostas aprovadas"),
+  ].filter(Boolean) as string[];
   return (
-    <section className="bg-foreground text-background rounded-2xl p-5">
-      <div className="flex flex-wrap items-center gap-4">
-        <Timer className="text-mustard size-8 shrink-0" aria-hidden="true" />
-        <div className="min-w-0 flex-1">
-          <p className="text-background/70 text-sm">Trabalho que os agentes fizeram por você</p>
-          <p className="font-display text-3xl">
-            ≈ {hours.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} horas{" "}
-            <span className="text-background/70 text-base">
-              · {data.sources} canais numa fila só · {data.approvedReplies} respostas aprovadas, {data.pendingReplies} esperando você
-            </span>
-          </p>
+    <section className="bg-foreground text-background rounded-2xl p-4 sm:p-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <Timer className="text-mustard mt-1 size-7 shrink-0 sm:size-8" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="text-background/70 text-sm">Trabalho que os agentes fizeram por você · {SAVED_BASIS}</p>
+            <p className="font-display text-3xl leading-tight">{formatSaved(data.totalMinutes)}</p>
+            <ul className="text-background/75 mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-sm">
+              {facts.map((f) => (
+                <li key={f}>{f}</li>
+              ))}
+              {replies && replies.needsYou > 0 && (
+                <li>
+                  <Link href="/escuta?filtro=pendentes" className="text-mustard underline-offset-4 hover:underline">
+                    {plural(replies.needsYou, "precisa", "precisam")} de você
+                  </Link>
+                </li>
+              )}
+            </ul>
+          </div>
         </div>
-        <button onClick={() => setOpen(!open)} className="text-mustard text-sm underline-offset-4 hover:underline" aria-expanded={open}>
+        <button
+          onClick={() => setOpen(!open)}
+          className="text-mustard touch-hit self-start text-sm underline-offset-4 hover:underline sm:self-center"
+          aria-expanded={open}
+        >
           {open ? "Esconder a conta" : "Como calculamos"}
         </button>
       </div>
@@ -35,14 +55,14 @@ export function WorkSaved({ businessId }: { businessId: Id<"businesses"> }) {
             .filter((i) => i.count > 0)
             .map((i) => (
               <li key={i.label} className="flex justify-between gap-3 border-b border-white/10 py-1">
-                <span>{i.label}</span>
-                <span className="tabular-nums">
+                <span className="min-w-0">{i.label}</span>
+                <span className="shrink-0 tabular-nums">
                   {i.count} × {i.minutes} min
                 </span>
               </li>
             ))}
           <li className="text-background/60 col-span-full pt-2 text-xs">
-            Estimativa: minutos que uma pessoa levaria em cada tarefa feita à mão. Não é medição de ponto.
+            Estimativa: minutos que uma pessoa levaria em cada tarefa feita à mão, somados desde o início. Não é medição de ponto.
           </li>
         </ul>
       )}

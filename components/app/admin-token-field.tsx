@@ -26,7 +26,8 @@ export function AdminTokenField() {
         </span>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
-        Na demo pública, salvar chaves, sincronizar fontes e mudar o negócio exigem o token. Ele fica só neste navegador.
+        Na demo pública, salvar chaves, sincronizar fontes e mudar o negócio exigem um token de administrador. A equipe do Boca a Boca
+        entrega o token para quem opera a demo; quem só está olhando não precisa dele. Ele fica guardado só neste navegador.
       </p>
       <form
         className="mt-3 flex gap-2"
@@ -38,7 +39,14 @@ export function AdminTokenField() {
           toast.success(value.trim() ? "Acesso de administrador ativado" : "Acesso removido");
         }}
       >
-        <Input type="password" autoComplete="off" placeholder="Cole o token" value={value} onChange={(e) => setValue(e.target.value)} />
+        <Input
+          type="password"
+          autoComplete="off"
+          aria-label="Token de administrador"
+          placeholder="Cole o token"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+        />
         <Button type="submit" variant="outline">
           {value.trim() ? "Salvar" : saved ? "Remover" : "Salvar"}
         </Button>

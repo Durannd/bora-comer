@@ -129,7 +129,7 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
         <b>
           {cited} de {answers}
         </b>{" "}
-        respostas.
+        respostas <span className="text-muted-foreground text-sm">(última medição, {formatDateTime(run.createdAt)})</span>.
         {leader && (
           <>
             {" "}
@@ -149,7 +149,7 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
             Citado em <b className="text-foreground">{pct(run.mentionRate ?? 0)}</b> das respostas de descoberta
             {run.interval && (
               <span className="block text-xs">
-                faixa provável {pct(run.interval.low)}–{pct(run.interval.high)} ({run.prompts.length * run.samplesPerPrompt} respostas)
+                faixa provável {pct(run.interval.low)}–{pct(run.interval.high)} (nas mesmas {answers} respostas)
               </span>
             )}
           </p>
@@ -161,13 +161,15 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
           )}
           <details className="text-muted-foreground mt-3 text-[11px]">
             <summary className="cursor-pointer">Detalhes da medição</summary>
-            {run.engine} · {formatDateTime(run.createdAt)}. Estimativa feita por API — o app que o cliente usa pode variar.
+            {run.engine} · {formatDateTime(run.createdAt)}. {answers} respostas de descoberta
+            {typeof run.brandRecognition === "number" ? " + as perguntas pelo nome (contadas à parte)" : ""}. Estimativa feita por API — o
+            app que o cliente usa pode variar.
           </details>
         </section>
 
         <Section
           title="Quem a IA recomenda no seu lugar"
-          hint="Participação nas respostas de descoberta, prato e atributo (share of voice)"
+          hint={`Quantas das ${answers} respostas citaram cada lugar (perguntas de bairro, prato e delivery)`}
         >
           {sov.length === 0 ? (
             <p className="text-muted-foreground text-sm">Nenhum estabelecimento identificado nas respostas.</p>
@@ -175,7 +177,7 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
             <ul className="space-y-2">
               {sov.map((s) => (
                 <li key={s.name} className="flex items-center gap-3 text-sm">
-                  <span className={cn("w-48 shrink-0 truncate", s.own && "text-ember font-semibold")}>{s.name}</span>
+                  <span className={cn("w-32 shrink-0 break-words sm:w-48", s.own && "text-ember font-semibold")}>{s.name}</span>
                   <span className="bg-muted h-2.5 flex-1 overflow-hidden rounded-full">
                     <span
                       className={cn("block h-full rounded-full transition-[width] duration-700", s.own ? "bg-ember" : "bg-stone-400")}
@@ -208,7 +210,10 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
             ))}
           </ul>
         </Section>
-        <Section title="De onde a IA tira as respostas" hint="Fontes citadas pelo Google Search no grounding — é aqui que dá para agir">
+        <Section
+          title="De onde a IA tira as respostas"
+          hint="Sites que a IA consultou na busca do Google para responder — é aqui que dá para agir"
+        >
           {(run.topDomains ?? []).length === 0 && (
             <p className="text-muted-foreground text-sm">
               {run.engine.includes("sem busca")
@@ -261,7 +266,12 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
                         <Check className="size-3" /> no plano
                       </span>
                     ) : (
-                      <Button size="xs" variant="outline" onClick={() => addToPlan({ visibilityRunId: run._id, index: i })}>
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        className="touch-hit"
+                        onClick={() => addToPlan({ visibilityRunId: run._id, index: i })}
+                      >
                         <Plus /> Adicionar ao plano
                       </Button>
                     )}
@@ -285,7 +295,7 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
         {run.searchEntryPoint && (
           <div className="mt-4">
             <p className="text-muted-foreground mb-1 text-[11px]">
-              Sugestões de pesquisa do Google (exibidas conforme os termos do grounding):
+              Sugestões de pesquisa do Google (exibidas como o Google exige quando a IA usa a busca dele):
             </p>
             <iframe
               title="Sugestões de pesquisa do Google"

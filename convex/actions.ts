@@ -1,7 +1,8 @@
 import { ConvexError, v } from "convex/values";
 import { api, internal } from "./_generated/api";
 import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
-import { defaultDelegate, type DelegateAgent } from "./lib/plan";
+import { defaultDelegate, ensureWhy, type DelegateAgent } from "./lib/plan";
+import { libraryProblem, toUserError } from "./lib/protect";
 
 const delegateValidator = v.union(
   v.literal("lia"),
@@ -68,7 +69,9 @@ export const replace = internalMutation({
       .collect();
     for (const row of old) if (row.status === "aberta") await ctx.db.delete(row._id);
     const now = Date.now();
-    for (const item of items) await ctx.db.insert("actions", { businessId, ...item, status: "aberta", createdAt: now });
+    // Toda ação tem "por quê": o que vier vazio cai no padrão do tipo.
+    for (const item of items)
+      await ctx.db.insert("actions", { businessId, ...item, why: ensureWhy(item.why, item.kind), status: "aberta", createdAt: now });
   },
 });
 
@@ -124,9 +127,6 @@ const AGENT_DONE: Record<"davi" | "theo" | "radar", { message: string; href: str
   radar: { message: "O Radar está varrendo tendências — veja em Tendências.", href: "/tendencias" },
 };
 
-const clientMessage = (error: unknown) =>
-  error instanceof ConvexError ? String(error.data) : ((error as Error).message ?? "").replace(/^.*Uncaught Error: /, "").split("\n")[0];
-
 /** "Fazer por mim": o agente certo executa a ação (respeita o orçamento diário da demo). */
 export const delegate = action({
   args: { actionId: v.id("actions") },
@@ -141,6 +141,9 @@ export const delegate = action({
     const { businessId } = a;
     try {
       if (agent === "nina") {
+        // Biblioteca vazia: avisa sem cobrar o orçamento nem abrir execução.
+        const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId }));
+        if (problem) throw new ConvexError(problem);
         await ctx.runMutation(internal.nina.chargeBudget, {});
         await ctx.runAction(internal.nina.generate, { businessId, trendId: a.trendId, insightId: a.insightId });
         return { agent, message: "A Nina deixou o roteiro pronto para você aprovar no Estúdio.", href: "/estudio" };
@@ -149,20 +152,25 @@ export const delegate = action({
         await ctx.runMutation(api.vera.start, { businessId });
         return { agent, message: "A Vera está perguntando às IAs onde comer — veja em Visibilidade.", href: "/visibilidade" };
       }
-      await ctx.runMutation(api.maya.runAgent, { businessId, agent });
       if (agent === "lia") {
+        // Rascunha agora as negativas sem resposta e sem rascunho; o que chegou de novo a Lia lê em seguida.
+        await ctx.runMutation(internal.nina.chargeBudget, {});
+        const drafted: number = await ctx.runAction(internal.lia.draftPending, { businessId });
+        if (!(await ctx.runQuery(internal.ingest.store.liaBusy, { businessId }))) {
+          await ctx.scheduler.runAfter(0, internal.lia.run, { businessId });
+        }
         const pending = await ctx.runQuery(internal.actions.pendingReplies, { businessId });
-        return {
-          agent,
-          message: pending
-            ? `A Lia está lendo o que chegou. ${pending} ${pending === 1 ? "resposta espera" : "respostas esperam"} sua aprovação na Escuta.`
-            : "A Lia está lendo o que chegou — os rascunhos de resposta aparecem na Escuta.",
-          href: "/escuta",
-        };
+        const message = drafted
+          ? `A Lia rascunhou ${drafted} ${drafted === 1 ? "resposta" : "respostas"} para avaliações negativas. ${pending} ${pending === 1 ? "espera" : "esperam"} sua aprovação.`
+          : pending
+            ? `Nenhuma avaliação negativa estava sem rascunho. ${pending} ${pending === 1 ? "resposta espera" : "respostas esperam"} sua aprovação.`
+            : "Nenhuma avaliação negativa sem resposta agora. A Lia segue de olho no que chegar.";
+        return { agent, message, href: "/escuta?filtro=pendentes" };
       }
+      await ctx.runMutation(api.maya.runAgent, { businessId, agent });
       return { agent, ...AGENT_DONE[agent] };
     } catch (error) {
-      throw new ConvexError(clientMessage(error) || "Não deu para delegar agora. Tente de novo.");
+      throw toUserError(error, "Não deu para delegar agora. Tente de novo.");
     }
   },
 });

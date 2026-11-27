@@ -7,8 +7,16 @@ import type { DataModel, Doc, Id } from "./_generated/dataModel";
 import type { GenericDatabaseReader } from "convex/server";
 import { DEMO_SLUG } from "./businesses";
 import { GEMINI_MODEL, GeminiError, geminiJson, hasGemini, isRetryable } from "./lib/gemini";
+import type { ReputationStats } from "./lib/stats";
+import { liftLabel } from "./lib/learning";
 import {
   buildFunctionDeclarations,
+  fairRatingComparison,
+  followUpSuggestions,
+  MAX_OUTPUT_TOKENS,
+  metricSource,
+  parseSse,
+  reviewsNotice,
   buildSystemPrompt,
   compactReviews,
   isWriteTool,
@@ -26,7 +34,8 @@ import {
   wrapUntrusted,
   type GeminiContent,
 } from "./lib/copilot";
-import { consumeBudget, requireAdmin } from "./lib/protect";
+import { consumeBudget, libraryProblem, requireAdmin } from "./lib/protect";
+import { insertVisibilityAction } from "./vera";
 
 type ToolCall = NonNullable<Doc<"chatMessages">["toolCalls"]>[number];
 type PendingAction = NonNullable<Doc<"chatMessages">["pendingAction"]>;
@@ -106,41 +115,51 @@ export const send = mutation({
   },
 });
 
-/** O dono confirma (ou recusa) a ação de escrita proposta pelo copiloto. */
+/** Só a base de conhecimento é restrita à equipe (igual à tela Negócio); o resto segue a UI normal. */
+const ADMIN_TOOLS = new Set(["adicionar_conhecimento"]);
+
+/**
+ * O dono confirma (ou recusa) a ação de escrita proposta pelo copiloto. Nunca lança depois de validar:
+ * o resultado (ou o erro) fica gravado no próprio cartão e numa mensagem curta do assistente.
+ */
 export const confirmAction = mutation({
   args: { messageId: v.id("chatMessages"), accept: v.boolean(), adminToken: v.optional(v.string()) },
   handler: async (ctx, { messageId, accept, adminToken }): Promise<{ ok: boolean; message: string }> => {
     const msg = await ctx.db.get(messageId);
     if (!msg || !msg.pendingAction) throw new ConvexError("Não há ação pendente nesta mensagem.");
+    if (msg.status === "gerando") throw new ConvexError("Espere eu terminar de responder para confirmar.");
     const thread = await ctx.db.get(msg.threadId);
     if (!thread) throw new ConvexError("Conversa não encontrada.");
     const pending = msg.pendingAction;
+    if (pending.outcome) return { ok: pending.outcome.status !== "erro", message: "Esta ação já foi resolvida." };
     const calls = msg.toolCalls ?? [];
     const idx = calls.findIndex((c) => c.name === pending.tool && c.status === "aguardando_confirmacao");
-    if (idx < 0) throw new ConvexError("Esta ação já foi resolvida.");
 
-    const finish = async (status: ToolCall["status"], resultSummary: string) => {
-      const toolCalls = calls.map((c, i) => (i === idx ? { ...c, status, resultSummary } : c));
-      await ctx.db.patch(messageId, { toolCalls, pendingAction: undefined });
-      await ctx.db.patch(thread._id, { updatedAt: Date.now() });
+    const finish = async (status: "confirmada" | "recusada" | "erro", message: string, followUp: string) => {
+      const now = Date.now();
+      const toolCalls = calls.map((c, i) => (i === idx ? { ...c, status, resultSummary: short(message, 120) } : c));
+      await ctx.db.patch(messageId, { toolCalls, pendingAction: { ...pending, outcome: { status, message: short(message, 200), at: now } } });
+      // Registro curto na conversa: o histórico (e o modelo, na próxima pergunta) sabe o que aconteceu.
+      await ctx.db.insert("chatMessages", { threadId: thread._id, role: "assistant", content: followUp, status: "ok", createdAt: now });
+      await ctx.db.patch(thread._id, { updatedAt: now });
     };
 
     if (!accept) {
-      await finish("recusada", "cancelada pelo dono");
+      await finish("recusada", "cancelada pelo dono", "Cancelado.");
       return { ok: true, message: "Ação cancelada." };
     }
-    requireAdmin(adminToken);
     let result: string;
     try {
+      // Toda falha acontece ANTES da primeira escrita (validação, trava, orçamento): capturar é seguro.
+      if (ADMIN_TOOLS.has(pending.tool)) requireAdmin(adminToken);
       result = await executeWrite(ctx, thread.businessId, pending.tool, parseArgs(pending.args));
     } catch (error) {
-      const reason = error instanceof ConvexError ? String(error.data) : (error as Error).message;
-      // Orçamento esgotado e afins: mantém o cartão para tentar de novo.
-      if (error instanceof ConvexError) throw error;
-      await finish("erro", short(reason, 120));
-      return { ok: false, message: short(reason, 160) };
+      const reason =
+        error instanceof ConvexError ? String(error.data) : "Não consegui concluir a ação agora. Tente de novo em instantes.";
+      await finish("erro", reason, `Não deu: ${reason}`);
+      return { ok: false, message: reason };
     }
-    await finish("confirmada", result);
+    await finish("confirmada", result, `Feito: ${result}.`);
     return { ok: true, message: result };
   },
 });
@@ -165,7 +184,7 @@ async function describeWrite(
   businessId: Id<"businesses">,
   tool: string,
   args: Record<string, unknown>,
-): Promise<{ label: string; args: Record<string, unknown> } | { erro: string }> {
+): Promise<{ label: string; args: Record<string, unknown> } | { erro: string; final?: boolean }> {
   const s = (k: string) => (typeof args[k] === "string" ? (args[k] as string).trim() : "");
   switch (tool) {
     case "marcar_acao_feita": {
@@ -187,8 +206,14 @@ async function describeWrite(
       };
     }
     case "criar_rascunho_post": {
+      const media = await db
+        .query("media")
+        .withIndex("by_business", (q) => q.eq("businessId", businessId))
+        .collect();
+      const problem = libraryProblem({ total: media.length, ready: media.filter((m) => m.status === "pronto").length });
+      if (problem) return { erro: problem, final: true };
       const out: Record<string, unknown> = {};
-      let label = "Pedir à Nina um roteiro de post com a sua mídia real";
+      let label = "Pedir à Nina um roteiro de post com a sua mídia real (custa 2 unidades do orçamento da demo)";
       if (s("tendencia_id")) {
         const id = db.normalizeId("trends", s("tendencia_id"));
         const t = id ? await db.get(id) : null;
@@ -233,12 +258,19 @@ async function describeWrite(
 async function executeWrite(ctx: MutationCtx, businessId: Id<"businesses">, tool: string, raw: Record<string, unknown>): Promise<string> {
   // Revalida: o estado pode ter mudado entre a proposta e o clique.
   const checked = await describeWrite(ctx.db, businessId, tool, raw);
-  if ("erro" in checked) throw new Error(checked.erro);
+  if ("erro" in checked) throw new ConvexError(checked.erro);
   const args = checked.args;
   switch (tool) {
-    case "marcar_acao_feita":
-      await ctx.db.patch(args.acao_id as Id<"actions">, { status: "feita" });
+    case "marcar_acao_feita": {
+      // Igual a actions.toggle: conclui a ação e marca todos os passos do checklist.
+      const a = (await ctx.db.get(args.acao_id as Id<"actions">))!;
+      await ctx.db.patch(a._id, {
+        status: "feita",
+        completedAt: Date.now(),
+        steps: a.steps ? a.steps.map((st) => ({ ...st, done: true })) : a.steps,
+      });
       return "ação marcada como feita";
+    }
     case "aprovar_resposta":
       // Na demo a resposta é registrada; em produção vai pela Business Profile API / iFood Merchant API.
       await ctx.db.patch(args.avaliacao_id as Id<"signals">, { replyDraft: args.texto as string, replyStatus: "aprovada" });
@@ -258,7 +290,7 @@ async function executeWrite(ctx: MutationCtx, businessId: Id<"businesses">, tool
         .withIndex("by_business", (q) => q.eq("businessId", businessId))
         .order("desc")
         .take(40);
-      if (recent.some((r) => r.agent === agente && r.status === "rodando")) throw new Error("esse agente já está trabalhando");
+      if (recent.some((r) => r.agent === agente && r.status === "rodando")) throw new ConvexError("esse agente já está trabalhando");
       await consumeBudget(ctx, 2);
       await ctx.scheduler.runAfter(0, AGENT_FN[agente], { businessId });
       return `${AGENT_LABEL[agente]} começou a trabalhar`;
@@ -270,7 +302,7 @@ async function executeWrite(ctx: MutationCtx, businessId: Id<"businesses">, tool
           .withIndex("by_business", (q) => q.eq("businessId", businessId))
           .collect()
       ).length;
-      if (count >= 40) throw new Error("limite de 40 itens na base de conhecimento");
+      if (count >= 40) throw new ConvexError("limite de 40 itens na base de conhecimento");
       await ctx.db.insert("knowledge", {
         businessId,
         kind: args.tipo as Doc<"knowledge">["kind"],
@@ -280,25 +312,12 @@ async function executeWrite(ctx: MutationCtx, businessId: Id<"businesses">, tool
       return "item adicionado à base de conhecimento";
     }
     case "adicionar_ao_plano": {
-      const runId = args.medicao_id as Id<"visibilityRuns">;
-      const run = (await ctx.db.get(runId))!;
-      const index = args.indice as number;
-      const rec = run.recommendations![index];
-      await ctx.db.insert("actions", {
-        businessId,
-        kind: rec.owner === "nina" ? "conteudo" : rec.owner === "lia" ? "reputacao" : "operacional",
-        title: rec.title,
-        detail: `${rec.detail} (Visibilidade em IA)`,
-        priority: Math.min(5, 2 + rec.impact),
-        dueLabel: "esta semana",
-        status: "aberta",
-        createdAt: Date.now(),
-      });
-      await ctx.db.patch(runId, { recommendations: run.recommendations!.map((r, i) => (i === index ? { ...r, addedToPlan: true } : r)) });
+      const run = (await ctx.db.get(args.medicao_id as Id<"visibilityRuns">))!;
+      await insertVisibilityAction(ctx, run, args.indice as number);
       return "recomendação adicionada ao plano da semana";
     }
     default:
-      throw new Error("ferramenta desconhecida");
+      throw new ConvexError("ferramenta desconhecida");
   }
 }
 
@@ -367,8 +386,12 @@ export const patchMessage = internalMutation({
       ),
     ),
     pendingAction: v.optional(v.object({ tool: v.string(), args: v.string(), label: v.string() })),
+    suggestions: v.optional(v.array(v.string())),
   },
   handler: async (ctx, { messageId, ...patch }) => {
+    // Streaming: a resposta já concluída nunca é sobrescrita por um pedaço atrasado.
+    const current = await ctx.db.get(messageId);
+    if (!current || (current.status !== "gerando" && patch.status === undefined)) return;
     const clean = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
     await ctx.db.patch(messageId, clean);
   },
@@ -390,32 +413,43 @@ async function runReadTool(ctx: ActionCtx, businessId: Id<"businesses">, name: s
       return compactReviews(rows, args);
     }
     case "resumo_avaliacoes": {
-      const st = await ctx.runQuery(api.signals.stats, { businessId });
+      const [st, rows]: [ReputationStats, Doc<"signals">[]] = await Promise.all([
+        ctx.runQuery(api.signals.stats, { businessId }),
+        ctx.runQuery(api.signals.list, { businessId }),
+      ]);
+      const aviso = reviewsNotice(rows);
       return {
-        aviso: "Avaliações sintéticas de exemplo (demo).",
+        ...(aviso ? { aviso } : {}),
         total: st.total,
-        nota_media: st.averageRating,
-        por_canal: st.bySource,
+        nota_media_todos_os_canais: st.averageRating,
+        por_canal: st.bySource.map((b) => ({ canal: b.source, nota: b.averageRating, avaliacoes: b.total })),
         sentimento: st.sentiment,
-        temas: st.themes.slice(0, 8),
-        taxa_resposta: st.responseRate,
+        temas: st.themes.slice(0, 6).map((t) => ({
+          tema: t.theme,
+          mencoes: t.total,
+          reclamacoes: `${t.negative} de ${t.total} (${Math.round(t.negativeShare * 100)}% das menções)`,
+        })),
+        taxa_resposta: `${Math.round(st.responseRate * 100)}% das avaliações com resposta aprovada`,
         score_reputacao: st.score,
         tendencia_30d: st.trend30d,
+        regra: "para comparar com concorrentes use comparacao_justa (ferramenta concorrentes), não a média de todos os canais",
       };
     }
     case "concorrentes": {
-      const rows: Doc<"competitors">[] = await ctx.runQuery(api.competitors.list, { businessId });
+      const [rows, st, business]: [Doc<"competitors">[], ReputationStats, Doc<"businesses"> | null] = await Promise.all([
+        ctx.runQuery(api.competitors.list, { businessId }),
+        ctx.runQuery(api.signals.stats, { businessId }),
+        ctx.runQuery(internal.businesses.get, { businessId }),
+      ]);
       return {
-        itens: rows.slice(0, 20).map((c) => ({
-          id: c._id,
+        comparacao_justa: fairRatingComparison(business?.name ?? "Seu negócio", st.bySource, rows),
+        itens: rows.slice(0, 12).map((c) => ({
           nome: c.name,
           bairro: c.neighborhood,
-          nota: c.rating || null,
-          avaliacoes: c.reviewCount,
           posts_por_semana: c.postsPerWeek,
-          formatos: c.topFormats.slice(0, 5),
-          pontos_fortes: c.strengths.slice(0, 6).map((x) => short(x, 120)),
-          notas: short(c.notes, 200),
+          formatos: c.topFormats.slice(0, 4),
+          pontos_fortes: c.strengths.slice(0, 4).map((x) => short(x, 100)),
+          notas: short(c.notes, 140),
           origem: c.origin === "seed" ? "exemplo fictício" : c.origin,
         })),
       };
@@ -488,7 +522,7 @@ async function runReadTool(ctx: ActionCtx, businessId: Id<"businesses">, name: s
           publicado_em: iso(p.publishedAt),
           metricas: p.metrics
             ? {
-                fonte: p.metrics.source === "simulado" ? "SIMULADO" : "instagram",
+                fonte: metricSource(p.metrics.source),
                 alcance: p.metrics.reach,
                 curtidas: p.metrics.likes,
                 comentarios: p.metrics.comments,
@@ -503,23 +537,43 @@ async function runReadTool(ctx: ActionCtx, businessId: Id<"businesses">, name: s
     case "aprendizados": {
       const l = await ctx.runQuery(api.posts.learningsFor, { businessId });
       return {
+        fonte: l.simulated ? "simulado" : "instagram",
+        ...(l.simulated ? { aviso: "métricas SIMULADAS (Instagram não conectado): diga \"simulado\" ao citar" } : {}),
         posts_medidos: l.measured,
-        metricas_simuladas: l.simulated,
-        engajamento_medio: Math.round(l.avgEngagement * 10000) / 100,
+        engajamento_medio_pct: Math.round(l.avgEngagement * 10000) / 100,
         alcance_total: l.totalReach,
         cliques_whatsapp: l.whatsappClicks,
-        itens: l.items.slice(0, 10).map((i) => ({ texto: short(i.text, 160), lift: Math.round(i.lift * 100) / 100, n: i.n, positivo: i.positive })),
+        // Variação já em texto (0,3 → "≈70% abaixo da média"): o modelo não recalcula porcentagem.
+        itens: l.items.slice(0, 6).map((i) => ({ texto: short(i.text, 140), comparado_a_media: liftLabel(i.lift), posts: i.n, funcionou: i.positive })),
         ...(l.items.length ? {} : { observacao: "amostra insuficiente: precisa de 5 posts medidos, 2 por grupo" }),
       };
     }
     case "analytics_instagram": {
       const data = await ctx.runQuery(api.instagram.latest, { businessId });
       const s = data.latest;
-      if (!data.connected && !s) return { conectado: false, observacao: "Instagram não conectado: não há números reais (Negócio → Conectar fontes)." };
-      if (!s) return { conectado: true, observacao: "Instagram conectado, mas ainda sem sincronização (Painel → Instagram → Atualizar)." };
+      if (!s) {
+        // Sem Analytics real: só as métricas simuladas dos posts da demo, sempre rotuladas.
+        const l = await ctx.runQuery(api.posts.learningsFor, { businessId });
+        return {
+          conectado: data.connected,
+          observacao: data.connected
+            ? "Instagram conectado, mas ainda sem sincronização (Painel → Instagram → Atualizar)."
+            : "Instagram não conectado: não há números reais da conta (Negócio → Conectar fontes).",
+          ...(l.measured
+            ? {
+                metricas_dos_posts: {
+                  fonte: l.simulated ? "simulado" : "instagram",
+                  posts_medidos: l.measured,
+                  engajamento_medio_pct: Math.round(l.avgEngagement * 10000) / 100,
+                  alcance_total: l.totalReach,
+                },
+              }
+            : {}),
+        };
+      }
       const first = data.history[0];
       return {
-        fonte: "Instagram Graph API (dados reais)",
+        fonte: "instagram",
         conta: s.username ? `@${s.username}` : null,
         data: iso(s.at),
         seguidores: s.followers,
@@ -534,15 +588,15 @@ async function runReadTool(ctx: ActionCtx, businessId: Id<"businesses">, name: s
           .sort((a, b) => b.avgInteractions - a.avgInteractions)
           .slice(0, 3)
           .map((h) => ({ hora: `${h.hour}h`, interacoes_medias: h.avgInteractions, posts: h.count })),
-        top_posts: s.topMedia.slice(0, 5).map((m) => ({
-          legenda: short(m.caption, 100),
+        top_posts: s.topMedia.slice(0, 3).map((m) => ({
+          legenda: short(m.caption, 80),
           formato: m.format,
           alcance: m.reach,
           interacoes: m.interactions,
           data: iso(m.at),
         })),
         publicacao_automatica: data.autoPublish,
-        ...(s.warnings?.length ? { avisos: s.warnings.map((w) => short(w, 140)) } : {}),
+        ...(s.warnings?.length ? { avisos: s.warnings.slice(0, 3).map((w) => short(w, 120)) } : {}),
       };
     }
     case "visibilidade_ia": {
@@ -632,39 +686,105 @@ async function runReadTool(ctx: ActionCtx, businessId: Id<"businesses">, name: s
 
 type Part = { text?: string; thought?: boolean; functionCall?: { name: string; args?: Record<string, unknown> }; [k: string]: unknown };
 type ChatResponse = { candidates?: Array<{ content?: { role?: string; parts?: Part[] }; finishReason?: string }> };
+type ChatResult = { parts: Part[]; finishReason?: string };
 
-async function geminiChat(body: Record<string, unknown>, timeoutMs = 30000): Promise<{ parts: Part[]; finishReason?: string }> {
+const API = "https://generativelanguage.googleapis.com/v1beta/models";
+// Raciocínio curto: o copiloto só escolhe ferramentas e resume números (Gemini 3 aceita thinkingLevel).
+// Se o modelo configurado não aceitar o campo (HTTP 400), seguimos sem ele até o fim do processo.
+let thinkingSupported = (process.env.COPILOT_THINKING_LEVEL ?? "low") !== "off";
+const withThinking = (body: Record<string, unknown>) => {
+  if (!thinkingSupported) return body;
+  const generationConfig = (body.generationConfig ?? {}) as Record<string, unknown>;
+  return { ...body, generationConfig: { ...generationConfig, thinkingConfig: { thinkingLevel: process.env.COPILOT_THINKING_LEVEL ?? "low" } } };
+};
+
+async function geminiFetch(method: "generateContent" | "streamGenerateContent", body: Record<string, unknown>, signal: AbortSignal) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new GeminiError("GEMINI_API_KEY não configurada no Convex.", false);
+  const url = `${API}/${GEMINI_MODEL}:${method}${method === "streamGenerateContent" ? "?alt=sse" : ""}`;
+  const send = (b: Record<string, unknown>) =>
+    fetch(url, { method: "POST", signal, headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, body: JSON.stringify(b) });
+  let response = await send(withThinking(body));
+  if (response.status === 400 && thinkingSupported) {
+    const text = await response.text().catch(() => "");
+    if (/thinking/i.test(text)) {
+      thinkingSupported = false;
+      response = await send(body);
+    } else {
+      throw new GeminiError(`Gemini HTTP 400: ${text.replace(/\s+/g, " ").slice(0, 200)}`, false);
+    }
+  }
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    if (response.status === 401 || response.status === 403) throw new GeminiError("A chave do Gemini não foi aceita.", false);
+    if (response.status === 429) throw new GeminiError("Cota do Gemini atingida (HTTP 429).", true);
+    throw new GeminiError(`Gemini HTTP ${response.status}: ${text.replace(/\s+/g, " ").slice(0, 200)}`, response.status >= 500);
+  }
+  return response;
+}
+
+/** Uma volta sem streaming (usada na 1ª volta, que sempre chama ferramentas). Retry curto. */
+async function geminiChat(body: Record<string, unknown>, timeoutMs = 20000): Promise<ChatResult> {
   let last: unknown;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
-        method: "POST",
-        signal: controller.signal,
-        headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!response.ok) {
-        const text = await response.text().catch(() => "");
-        if (response.status === 401 || response.status === 403) throw new GeminiError("A chave do Gemini não foi aceita.", false);
-        if (response.status === 429) throw new GeminiError("Cota do Gemini atingida (HTTP 429).", true);
-        throw new GeminiError(`Gemini HTTP ${response.status}: ${text.replace(/\s+/g, " ").slice(0, 200)}`, response.status >= 500);
-      }
+      const response = await geminiFetch("generateContent", body, controller.signal);
       const data = (await response.json()) as ChatResponse;
       const c = data.candidates?.[0];
       return { parts: c?.content?.parts ?? [], finishReason: c?.finishReason };
     } catch (error) {
       last = controller.signal.aborted ? new GeminiError("O Gemini demorou demais para responder.", true) : error;
-      if (!isRetryable(last) || attempt === 2) break;
-      await new Promise((r) => setTimeout(r, 1200 * 2 ** attempt));
+      if (!isRetryable(last) || attempt === 1) break;
+      await new Promise((r) => setTimeout(r, 800));
     } finally {
       clearTimeout(timer);
     }
   }
   throw last instanceof Error ? last : new Error("Falha no Gemini.");
+}
+
+/**
+ * Uma volta com streaming (SSE). O texto chega aos pedaços em `onText`; se o modelo pedir ferramenta,
+ * devolve todas as partes (com thoughtSignature) para a volta seguinte.
+ */
+async function geminiStream(body: Record<string, unknown>, onText: (text: string) => void, timeoutMs = 30000): Promise<ChatResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await geminiFetch("streamGenerateContent", body, controller.signal);
+    if (!response.body) throw new GeminiError("Resposta sem corpo.", true);
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    const parts: Part[] = [];
+    let finishReason: string | undefined;
+    let buffer = "";
+    let text = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value ?? new Uint8Array(), { stream: !done });
+      const parsed = parseSse(done ? `${buffer}\n\n` : buffer);
+      buffer = parsed.rest;
+      for (const event of parsed.events as ChatResponse[]) {
+        const c = event.candidates?.[0];
+        if (c?.finishReason) finishReason = c.finishReason;
+        for (const part of c?.content?.parts ?? []) {
+          parts.push(part);
+          if (typeof part.text === "string" && !part.thought && part.text) {
+            text += part.text;
+            onText(text);
+          }
+        }
+      }
+      if (done) break;
+    }
+    return { parts, finishReason };
+  } catch (error) {
+    throw controller.signal.aborted ? new GeminiError("O Gemini demorou demais para responder.", true) : error;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const textOf = (parts: Part[]) =>
@@ -674,13 +794,15 @@ const textOf = (parts: Part[]) =>
     .join("")
     .trim();
 
+const STREAM_PATCH_MS = 250;
+
 export const respond = internalAction({
   args: { messageId: v.id("chatMessages") },
   handler: async (ctx, { messageId }): Promise<void> => {
     const context = await ctx.runQuery(internal.copilot.loadContext, { messageId });
     if (!context) return;
     const toolCalls: ToolCall[] = [];
-    const patch = (p: { content?: string; status?: "gerando" | "ok" | "erro"; pendingAction?: PendingAction }) =>
+    const patch = (p: { content?: string; status?: "gerando" | "ok" | "erro"; pendingAction?: PendingAction; suggestions?: string[] }) =>
       ctx.runMutation(internal.copilot.patchMessage, { messageId, toolCalls: [...toolCalls], ...p });
 
     if (!hasGemini()) {
@@ -691,82 +813,138 @@ export const respond = internalAction({
       return;
     }
 
+    const started = Date.now();
+    const timing: string[] = [];
+    const question = [...context.history].reverse().find((m) => m.role === "user")?.content ?? "";
     try {
       const contents: GeminiContent[] = windowHistory(context.history, undefined, context.summary);
       if (!contents.length || contents[contents.length - 1].role !== "user") throw new Error("Histórico sem pergunta do usuário.");
       const base = {
         systemInstruction: { parts: [{ text: buildSystemPrompt(context.business) }] },
         tools: buildFunctionDeclarations(),
-        generationConfig: { temperature: 0.2, maxOutputTokens: 1200 },
+        generationConfig: { temperature: 0.2, maxOutputTokens: MAX_OUTPUT_TOKENS },
       };
       let pending: PendingAction | undefined;
       let answer = "";
+      let finalText: string | undefined;
+
+      // Streaming: grava o texto parcial no máximo a cada 250 ms (a tela atualiza sozinha).
+      let lastPatch = 0;
+      let inflight: Promise<unknown> = Promise.resolve();
+      const onText = (partial: string) => {
+        const now = Date.now();
+        if (now - lastPatch < STREAM_PATCH_MS) return;
+        lastPatch = now;
+        const content = stripIds(partial).slice(0, 6000);
+        inflight = inflight.then(() => ctx.runMutation(internal.copilot.patchMessage, { messageId, content })).catch(() => undefined);
+      };
 
       for (let i = 0; i < MAX_ITERATIONS; i++) {
-        // 1ª volta: obriga a consultar uma ferramenta (o modelo leve tende a "responder de cabeça").
-        const toolConfig = i === 0 ? { toolConfig: { functionCallingConfig: { mode: "ANY" } } } : {};
-        const { parts, finishReason } = await geminiChat({ ...base, ...toolConfig, contents });
-        const calls = parts.filter((p) => p.functionCall);
+        const t0 = Date.now();
+        const last = i === MAX_ITERATIONS - 1;
+        // 1ª volta: obriga a consultar ferramentas (o modelo leve tende a "responder de cabeça"), sem streaming.
+        // Última volta: só texto. Nas outras, o modelo decide e o texto já sai em streaming.
+        const mode = i === 0 ? "ANY" : last ? "NONE" : "AUTO";
+        const body = { ...base, contents, toolConfig: { functionCallingConfig: { mode } } };
+        let result: ChatResult;
+        if (i === 0) {
+          result = await geminiChat(body);
+        } else {
+          try {
+            result = await geminiStream(body, onText);
+          } catch (error) {
+            // Stream caiu no meio: limpa o parcial e tenta uma vez sem streaming.
+            await inflight;
+            if (lastPatch) await ctx.runMutation(internal.copilot.patchMessage, { messageId, content: "" });
+            lastPatch = 0;
+            if (!isRetryable(error)) throw error;
+            result = await geminiChat(body);
+          }
+        }
+        const calls = result.parts.filter((p) => p.functionCall);
+        timing.push(`r${i}:${mode}:${Date.now() - t0}ms:${calls.length ? calls.map((c) => c.functionCall!.name).join("+") : "texto"}`);
         if (!calls.length) {
-          answer = textOf(parts);
-          if (answer || finishReason !== "MALFORMED_FUNCTION_CALL") break;
+          answer = textOf(result.parts);
+          if (answer || result.finishReason !== "MALFORMED_FUNCTION_CALL") break;
           continue;
         }
-        // Devolve o turno do modelo intacto (inclui thoughtSignature exigido pelos modelos Gemini 3).
-        contents.push({ role: "model", parts: parts as Array<Record<string, unknown>> });
-        const responses: Array<Record<string, unknown>> = [];
-        for (const part of calls) {
-          const name = part.functionCall!.name;
-          const args = parseArgs(part.functionCall!.args);
-          const argsJson = JSON.stringify(args).slice(0, 500);
-          let result: unknown;
-          if (!TOOL_NAMES.has(name)) {
-            result = { erro: "ferramenta desconhecida" };
-          } else if (isWriteTool(name)) {
-            if (pending) {
-              result = { erro: "só uma ação por vez; já há uma proposta aguardando o dono" };
-            } else {
-              const checked = await ctx.runQuery(internal.copilot.proposeWrite, {
-                businessId: context.businessId,
-                tool: name,
-                args: JSON.stringify(args),
-              });
-              if ("erro" in checked) {
-                result = { erro: checked.erro };
-                toolCalls.push({ name, args: argsJson, status: "erro", resultSummary: short(checked.erro, 100) });
-              } else {
-                pending = { tool: name, args: JSON.stringify(checked.args), label: checked.label };
-                toolCalls.push({ name, args: JSON.stringify(checked.args), status: "aguardando_confirmacao", resultSummary: "aguardando sua confirmação" });
-                result = {
-                  status: "proposta mostrada ao dono num cartão de confirmação",
-                  instrucao: "não diga que já foi feito; explique em uma frase e peça para confirmar no cartão",
-                };
-              }
-            }
-          } else {
-            try {
-              result = await runReadTool(ctx, context.businessId, name, args);
-              toolCalls.push({ name, args: argsJson, status: "ok", resultSummary: summarizeResult(name, result) });
-            } catch (error) {
-              result = { erro: "falha ao ler os dados" };
-              toolCalls.push({ name, args: argsJson, status: "erro", resultSummary: short((error as Error).message, 100) });
-            }
-          }
-          responses.push({ functionResponse: { name, response: { resultado: wrapUntrusted(name, result) } } });
+        // Texto parcial de uma volta que terminou chamando ferramenta não é a resposta.
+        if (lastPatch) {
+          await inflight;
+          await ctx.runMutation(internal.copilot.patchMessage, { messageId, content: "" });
+          lastPatch = 0;
         }
-        contents.push({ role: "user", parts: responses });
-        await patch({ pendingAction: pending });
+        // Devolve o turno do modelo intacto (inclui thoughtSignature exigido pelos modelos Gemini 3).
+        contents.push({ role: "model", parts: result.parts as Array<Record<string, unknown>> });
+        const t1 = Date.now();
+        const responses = await Promise.all(
+          calls.map(async (part): Promise<{ response: Record<string, unknown>; call?: ToolCall; stop?: string }> => {
+            const name = part.functionCall!.name;
+            const args = parseArgs(part.functionCall!.args);
+            const argsJson = JSON.stringify(args).slice(0, 500);
+            const wrap = (result: unknown) => ({ functionResponse: { name, response: { resultado: wrapUntrusted(name, result, 6000) } } });
+            if (!TOOL_NAMES.has(name)) return { response: wrap({ erro: "ferramenta desconhecida" }) };
+            if (isWriteTool(name)) return { response: {}, call: { name, args: argsJson, status: "ok" } }; // resolvida em ordem abaixo
+            try {
+              const result = await runReadTool(ctx, context.businessId, name, args);
+              return { response: wrap(result), call: { name, args: argsJson, status: "ok", resultSummary: summarizeResult(name, result) } };
+            } catch (error) {
+              return {
+                response: wrap({ erro: "falha ao ler os dados" }),
+                call: { name, args: argsJson, status: "erro", resultSummary: short((error as Error).message, 100) },
+              };
+            }
+          }),
+        );
+        // Escrita: em ordem, uma proposta por vez, validada no banco (nunca executa aqui).
+        for (let k = 0; k < calls.length; k++) {
+          const name = calls[k].functionCall!.name;
+          if (!TOOL_NAMES.has(name) || !isWriteTool(name)) continue;
+          const args = parseArgs(calls[k].functionCall!.args);
+          const wrap = (result: unknown) => ({ functionResponse: { name, response: { resultado: wrapUntrusted(name, result) } } });
+          if (pending) {
+            responses[k] = { response: wrap({ erro: "só uma ação por vez; já há uma proposta aguardando o dono" }) };
+            continue;
+          }
+          const checked = await ctx.runQuery(internal.copilot.proposeWrite, { businessId: context.businessId, tool: name, args: JSON.stringify(args) });
+          if ("erro" in checked) {
+            responses[k] = {
+              response: wrap({ erro: checked.erro }),
+              call: { name, args: JSON.stringify(args).slice(0, 500), status: "erro", resultSummary: short(checked.erro, 100) },
+              ...(checked.final ? { stop: checked.erro } : {}),
+            };
+          } else {
+            pending = { tool: name, args: JSON.stringify(checked.args), label: checked.label };
+            responses[k] = {
+              response: wrap({
+                status: "proposta mostrada ao dono num cartão de confirmação; NADA foi feito ainda",
+                instrucao: "pergunte em uma frase se pode fazer e peça para confirmar no cartão; não diga que já foi feito",
+              }),
+              call: { name, args: JSON.stringify(checked.args), status: "aguardando_confirmacao", resultSummary: "aguardando sua confirmação" },
+            };
+          }
+        }
+        for (const r of responses) if (r.call) toolCalls.push(r.call);
+        timing.push(`tools:${Date.now() - t1}ms`);
+        const stop = responses.find((r) => r.stop)?.stop;
+        if (stop) {
+          // Ex.: biblioteca vazia — a resposta é o aviso, sem gastar outra volta nem propor outra ação.
+          finalText = `${stop} Quando tiver fotos e vídeos de verdade no Estúdio, eu peço o roteiro à Nina.`;
+          break;
+        }
+        contents.push({ role: "user", parts: responses.map((r) => r.response) });
+        // Sem pendingAction aqui: o cartão só aparece quando a resposta termina (evita corrida com o clique).
+        await patch({});
       }
 
-      if (!answer) {
-        // Força uma resposta em texto (sem novas chamadas de ferramenta).
-        const { parts } = await geminiChat({ ...base, contents, toolConfig: { functionCallingConfig: { mode: "NONE" } } });
-        answer = textOf(parts);
-      }
-      if (!answer) answer = pending ? "Preparei a ação abaixo. Confirme no cartão para eu executar." : "Não consegui montar uma resposta agora. Pode reformular?";
-      await patch({ status: "ok", content: stripIds(answer).slice(0, 6000), pendingAction: pending });
+      await inflight;
+      if (finalText !== undefined) answer = finalText;
+      if (!answer) answer = pending ? "Posso fazer isso por você? Confirme no cartão abaixo." : "Não consegui montar uma resposta agora. Pode reformular?";
+      const suggestions = pending ? [] : followUpSuggestions(toolCalls.map((c) => c.name), question);
+      await patch({ status: "ok", content: stripIds(answer).slice(0, 6000), pendingAction: pending, suggestions });
+      console.log(`copilot.timing total=${Date.now() - started}ms ${timing.join(" ")}`);
     } catch (error) {
-      console.error("copilot.respond", (error as Error).message);
+      console.error("copilot.respond", (error as Error).message, timing.join(" "));
       const friendly =
         error instanceof GeminiError && /cota|429/i.test(error.message)
           ? "A cota do Gemini acabou por agora. Tente de novo em alguns minutos."

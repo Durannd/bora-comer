@@ -60,6 +60,17 @@ export function engagementRate(m: Metrics): number {
   return (m.likes + m.comments * 2 + m.saves * 3 + m.shares * 3 + m.whatsappClicks * 4) / m.reach;
 }
 
+/** Razão em português simples: 0,3 → "≈70% abaixo da média"; 1,5 → "≈50% acima da média". */
+export function liftLabel(lift: number): string {
+  if (!Number.isFinite(lift)) return "sem comparação";
+  const pct = Math.round(Math.abs(lift - 1) * 100);
+  if (pct < 5) return "na média";
+  return `≈${pct}% ${lift > 1 ? "acima" : "abaixo"} da média`;
+}
+
+/** Fração em "X% das …" (0,66 → "66% das menções"). */
+export const shareLabel = (share: number, of: string) => `${Math.round(share * 100)}% ${of}`;
+
 export type Learning = { text: string; lift: number; n: number; positive: boolean };
 
 const FEATURES: Array<{ label: (v: string) => string; get: (p: PostFeatures) => string }> = [

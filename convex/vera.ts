@@ -4,12 +4,13 @@
 // transforma as lacunas em tarefas para os outros agentes.
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import { internalAction, internalMutation, mutation, query } from "./_generated/server";
+import { internalAction, internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { BusinessContext } from "./businesses";
 import { geminiGrounded, geminiJson, hasGemini } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
 import { cut } from "./lib/text";
+import { ensureWhy, normalizeSteps, parseDelegate } from "./lib/plan";
 import { buildPrompts, domainKind, mentions, summarize, type PromptResult, type VisibilitySummary } from "./lib/visibility";
 
 const SAMPLES = () => Math.min(5, Math.max(1, Number(process.env.VISIBILITY_SAMPLES ?? 2)));
@@ -58,24 +59,41 @@ export const patchRun = internalMutation({
 });
 
 /** "Adicionar ao plano": a recomendação vira ação da semana. */
+/** Recomendação da Vera → ação do plano, com passos, motivo e quem pode fazer (UI e copiloto usam a mesma). */
+export async function insertVisibilityAction(ctx: MutationCtx, run: Doc<"visibilityRuns">, index: number): Promise<boolean> {
+  const rec = run.recommendations?.[index];
+  if (!rec || rec.addedToPlan) return false;
+  const kind = rec.owner === "nina" ? "conteudo" : rec.owner === "lia" ? "reputacao" : "operacional";
+  const score = typeof run.score === "number" ? Math.round(run.score) : null;
+  await ctx.db.insert("actions", {
+    businessId: run.businessId,
+    kind,
+    title: rec.title,
+    detail: `${rec.detail} (Visibilidade em IA)`,
+    priority: Math.min(5, 2 + rec.impact),
+    dueLabel: "esta semana",
+    status: "aberta",
+    steps: normalizeSteps([], kind),
+    estMinutes: Math.min(120, Math.max(10, rec.effort * 15)),
+    why: ensureWhy(
+      score !== null ? `Visibilidade em IA na última medição: ${score}/100` : "Recomendação da última medição de visibilidade em IA",
+      kind,
+    ),
+    expectedImpact: "Mais chance de aparecer quando o cliente pergunta a uma IA onde comer",
+    delegateTo: parseDelegate(rec.owner, kind),
+    createdAt: Date.now(),
+  });
+  const recommendations = run.recommendations!.map((r, i) => (i === index ? { ...r, addedToPlan: true } : r));
+  await ctx.db.patch(run._id, { recommendations });
+  return true;
+}
+
 export const addToPlan = mutation({
   args: { visibilityRunId: v.id("visibilityRuns"), index: v.number() },
   handler: async (ctx, { visibilityRunId, index }) => {
     const run = await ctx.db.get(visibilityRunId);
-    const rec = run?.recommendations?.[index];
-    if (!run || !rec || rec.addedToPlan) return;
-    await ctx.db.insert("actions", {
-      businessId: run.businessId,
-      kind: rec.owner === "nina" ? "conteudo" : rec.owner === "lia" ? "reputacao" : "operacional",
-      title: rec.title,
-      detail: `${rec.detail} (Visibilidade em IA)`,
-      priority: Math.min(5, 2 + rec.impact),
-      dueLabel: "esta semana",
-      status: "aberta",
-      createdAt: Date.now(),
-    });
-    const recommendations = run.recommendations!.map((r, i) => (i === index ? { ...r, addedToPlan: true } : r));
-    await ctx.db.patch(visibilityRunId, { recommendations });
+    if (!run) return;
+    await insertVisibilityAction(ctx, run, index);
   },
 });
 

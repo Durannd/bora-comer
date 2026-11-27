@@ -131,7 +131,8 @@ export function AppShell({
             {business && <RunCycleButton businessId={business._id} />}
           </div>
         </header>
-        <div className="min-w-0 px-4 pb-28 sm:px-6 md:pb-16 lg:px-10">
+        {/* No celular: espaço para a barra inferior (~56 px) + o botão flutuante do copiloto (~44 px, a 80 px do fundo). */}
+        <div className={cn("min-w-0 px-4 sm:px-6 md:pb-16 lg:px-10", pathname.startsWith("/copiloto") ? "pb-24" : "pb-40")}>
           {business === undefined ? (
             <div className="text-muted-foreground flex items-center gap-2 text-sm">
               <Loader2 className="size-4 animate-spin" /> Carregando…
@@ -171,7 +172,10 @@ function MobileNav({ pathname }: { pathname: string }) {
         );
       })}
       <DropdownMenu>
-        <DropdownMenuTrigger className={itemClass(moreActive)} aria-label="Mais telas: Plano, Mercado e Negócio">
+        <DropdownMenuTrigger
+          className={itemClass(moreActive)}
+          aria-label={`Mais telas: ${MOBILE_MORE.map((item) => item.label).join(", ")}`}
+        >
           <MoreHorizontal className="size-5" aria-hidden="true" />
           <span className="truncate">Mais</span>
         </DropdownMenuTrigger>

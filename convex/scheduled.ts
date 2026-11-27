@@ -32,6 +32,28 @@ export const watchdog = internalMutation({
       for (const r of runs)
         if (r.status === "rodando" && r.startedAt < cutoff)
           await ctx.db.patch(r._id, { status: "erro", detail: "Tempo esgotado — tente de novo", finishedAt: Date.now() });
+      // Coletas de avaliações (Apify/Places/Instagram) presas também liberam a trava de execução duplicada.
+      const ingest = await ctx.db
+        .query("ingestRuns")
+        .withIndex("by_business", (q) => q.eq("businessId", b._id))
+        .order("desc")
+        .take(50);
+      for (const r of ingest)
+        if (r.status === "rodando" && r.startedAt < cutoff)
+          await ctx.db.patch(r._id, { status: "erro", error: "Tempo esgotado — tente coletar de novo", finishedAt: Date.now() });
+      // Publicação interrompida (action morta no meio): volta para "agendado" com aviso; quem clicar em
+      // "Publicar agora" passa pela conferência de idempotência (nunca publica sozinho daqui).
+      const posts = await ctx.db
+        .query("posts")
+        .withIndex("by_business", (q) => q.eq("businessId", b._id))
+        .order("desc")
+        .take(60);
+      for (const p of posts)
+        if (p.status === "publicando" && (p.publishAttempt?.at ?? p.scheduledFor) < cutoff)
+          await ctx.db.patch(p._id, {
+            status: "agendado",
+            publishBlock: { reason: "A publicação foi interrompida — clique em Publicar agora para conferir.", at: Date.now() },
+          });
       const media = await ctx.db
         .query("media")
         .withIndex("by_business", (q) => q.eq("businessId", b._id))

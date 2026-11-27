@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { getAdminToken } from "@/lib/admin-token";
+import { errorMessage } from "@/lib/errors";
 import {
   ASPECTS,
   deriveSlides,
@@ -241,7 +242,7 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
       toast.success("Edição salva. Revise e aprove no card do post.");
       onDone();
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(errorMessage(e, "Não consegui salvar a edição agora. Tente de novo."));
     } finally {
       setBusy(null);
     }

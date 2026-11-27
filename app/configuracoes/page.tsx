@@ -40,7 +40,7 @@ export default function ConfigPage() {
 /** Conectores em linguagem de dono: o que cada um faz pelo negócio. */
 const CONNECTOR_COPY: Record<string, { label: string; what: string }> = {
   gemini: { label: "Gemini", what: "o cérebro dos agentes: lê avaliações, escreve respostas e assiste seus vídeos" },
-  firecrawl: { label: "Firecrawl", what: "pesquisa concorrentes, eventos e o que falam de você na web" },
+  firecrawl: { label: "Pesquisa na web", what: "pesquisa concorrentes, eventos e o que falam de você em páginas públicas (Firecrawl)" },
   resend: { label: "Resend", what: "manda o resumo da semana para o seu e-mail" },
   trends: { label: "Google Trends", what: "mostra o que o Brasil está buscando agora" },
   meteo: { label: "Open-Meteo", what: "previsão do tempo da sua cidade (chuva vende delivery)" },
@@ -139,7 +139,10 @@ function Config({ business }: { business: Doc<"businesses"> }) {
         </div>
       </Section>
 
-      <Section title="Conectores" hint="Só fontes autorizadas: APIs oficiais, OAuth do dono e páginas públicas.">
+      <Section
+        title="Conectores"
+        hint="Só fontes autorizadas: integrações oficiais, chaves e tokens que você mesmo cola aqui, e páginas públicas."
+      >
         {integrations === undefined && (
           <div className="space-y-3" aria-busy="true">
             {Array.from({ length: 6 }, (_, i) => (
@@ -166,7 +169,7 @@ function Config({ business }: { business: Doc<"businesses"> }) {
                       <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[11px] text-stone-700">Não conectado</span>
                     )}
                   </p>
-                  <p className="text-muted-foreground text-xs">{copy ? `${copy.label} — ${copy.what}` : i.note}</p>
+                  <p className="text-muted-foreground text-xs">{copy ? copy.what : i.note}</p>
                 </div>
               </li>
             );

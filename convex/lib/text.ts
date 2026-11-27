@@ -85,3 +85,33 @@ export function normalizeTag(tag: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+export const WHATSAPP_FALLBACK = "nosso WhatsApp do perfil";
+
+/** Número de exemplo (ex.: "+55 41 99999-0000"): nunca pode ir para uma resposta pública. */
+export function isPlaceholderPhone(phone: string | undefined | null): boolean {
+  const digits = (phone ?? "").replace(/\D/g, "");
+  if (digits.length < 8) return true;
+  const local = digits.slice(-8);
+  return /9999-?0000/.test(phone ?? "") || /99990000$/.test(digits) || /^(\d)\1{7}$/.test(local) || local === "12345678";
+}
+
+/** O WhatsApp que pode ser citado no texto, ou null quando o cadastrado é de exemplo. */
+export function ctaPhone(phone: string | undefined | null): string | null {
+  return phone && !isPlaceholderPhone(phone) ? phone.trim() : null;
+}
+
+/** Como o texto cita o WhatsApp: "no WhatsApp +55…" ou "no nosso WhatsApp do perfil". */
+export function whatsappRef(phone: string | undefined | null): string {
+  const real = ctaPhone(phone);
+  return real ? `WhatsApp ${real}` : WHATSAPP_FALLBACK;
+}
+
+/** Saneia texto gerado: troca qualquer número de exemplo que o modelo copie por "nosso WhatsApp do perfil". */
+export function scrubPlaceholderPhones(text: string): string {
+  return text
+    .replace(/(?:no |pelo |pelo nosso |no nosso )?WhatsApp:?\s*(\+?\d[\d\s().-]{7,}\d)/gi, (m, num: string) =>
+      isPlaceholderPhone(num) ? (/^pelo/i.test(m) ? `pelo ${WHATSAPP_FALLBACK}` : `no ${WHATSAPP_FALLBACK}`) : m,
+    )
+    .replace(/\+?\d[\d\s().-]{7,}\d/g, (num) => (isPlaceholderPhone(num) && /9999/.test(num.replace(/\D/g, "")) ? WHATSAPP_FALLBACK : num));
+}

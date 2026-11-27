@@ -24,7 +24,9 @@ function Sparkline({ points }: { points: number[] }) {
   const max = Math.max(...points);
   const span = Math.max(max - min, 1);
   const d = points
-    .map((p, i) => `${i === 0 ? "M" : "L"}${((i / (points.length - 1)) * w).toFixed(1)},${(h - ((p - min) / span) * (h - 4) - 2).toFixed(1)}`)
+    .map(
+      (p, i) => `${i === 0 ? "M" : "L"}${((i / (points.length - 1)) * w).toFixed(1)},${(h - ((p - min) / span) * (h - 4) - 2).toFixed(1)}`,
+    )
     .join(" ");
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Evolução de seguidores" className="text-ember">
@@ -78,21 +80,25 @@ export function InstagramPanel({ businessId }: { businessId: Id<"businesses"> })
   const s = data.latest;
   if (!s) {
     return (
-      <Section title="Instagram" hint="Seguidores, alcance e o que mais engaja no seu perfil — direto da API oficial." action={action}>
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed p-4 text-sm">
-          <Camera className="text-muted-foreground size-5" aria-hidden="true" />
-          {data.connected ? (
-            <p className="flex-1">Instagram conectado. Clique em Atualizar para puxar os primeiros números (depois atualiza todo dia).</p>
-          ) : (
-            <>
-              <p className="flex-1">
+      <Section title="Instagram" hint="Seguidores, alcance e o que mais engaja no seu perfil — direto do Instagram." action={action}>
+        <div className="flex flex-col gap-3 rounded-xl border border-dashed p-4 text-sm sm:flex-row sm:items-center">
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <Camera className="text-muted-foreground mt-0.5 size-5 shrink-0" aria-hidden="true" />
+            {data.connected ? (
+              <p className="min-w-0 flex-1">
+                Instagram conectado. Clique em Atualizar para puxar os primeiros números (depois atualiza todo dia).
+              </p>
+            ) : (
+              <p className="min-w-0 flex-1">
                 <span className="font-medium">Conecte o Instagram</span> para ver seguidores, alcance e os melhores horários do seu perfil.
                 Sem conexão não mostramos número nenhum aqui.
               </p>
-              <Link href="/configuracoes" className="text-ember text-xs font-medium">
-                Conectar agora
-              </Link>
-            </>
+            )}
+          </div>
+          {!data.connected && (
+            <Button asChild variant="outline" className="min-h-11 self-start sm:self-center">
+              <Link href="/configuracoes">Conectar agora</Link>
+            </Button>
           )}
         </div>
       </Section>
@@ -111,7 +117,7 @@ export function InstagramPanel({ businessId }: { businessId: Id<"businesses"> })
   return (
     <Section
       title={`Instagram${s.username ? ` · @${s.username}` : ""}`}
-      hint={`Dados reais da API oficial · atualizado ${formatDateTime(s.at)} · ${s.mediaAnalyzed} posts analisados`}
+      hint={`Dados reais do Instagram · atualizado ${formatDateTime(s.at)} · ${s.mediaAnalyzed} posts analisados`}
       action={action}
     >
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -176,7 +182,9 @@ export function InstagramPanel({ businessId }: { businessId: Id<"businesses"> })
               ))}
             </ol>
           )}
-          <p className="text-muted-foreground mt-2 text-[11px]">Horário de Brasília. Com 3+ posts no horário, o agendamento passa a priorizá-lo.</p>
+          <p className="text-muted-foreground mt-2 text-[11px]">
+            Horário de Brasília. Com 3+ posts no horário, o agendamento passa a priorizá-lo.
+          </p>
         </div>
         <div>
           <h3 className="mb-2 text-sm font-medium">Top posts</h3>
@@ -184,7 +192,12 @@ export function InstagramPanel({ businessId }: { businessId: Id<"businesses"> })
             {s.topMedia.slice(0, 4).map((m) => (
               <li key={m.id} className="text-xs">
                 {m.permalink ? (
-                  <a href={m.permalink} target="_blank" rel="noreferrer" className="hover:text-ember line-clamp-2 underline-offset-2 hover:underline">
+                  <a
+                    href={m.permalink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="hover:text-ember line-clamp-2 underline-offset-2 hover:underline"
+                  >
                     {m.caption || "(sem legenda)"} <ExternalLink className="inline size-3" aria-hidden="true" />
                   </a>
                 ) : (

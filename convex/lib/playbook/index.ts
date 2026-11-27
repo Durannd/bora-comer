@@ -1,5 +1,5 @@
 // Seleção do playbook por tarefa: só os princípios relevantes entram no prompt (economiza tokens).
-import { PRINCIPLE_BY_ID, PRINCIPLES, type Formato, type Gatilho, type Objetivo, type Principle } from "./catalog";
+import { PRINCIPLE_BY_ID, PRINCIPLES, principleById, type Formato, type Gatilho, type Objetivo, type Principle } from "./catalog";
 
 export * from "./catalog";
 
@@ -87,4 +87,31 @@ export function validPrincipleIds(ids: unknown, max = 5): string[] {
     if (out.length >= max) break;
   }
   return out;
+}
+
+/** Categorias de princípio que fazem sentido citar em cada tipo de ação do plano. */
+const PLAN_KIND_CATEGORIES: Record<"operacional" | "conteudo" | "reputacao", ReadonlySet<string> | null> = {
+  reputacao: new Set(["reputacao_resposta", "prova_social"]),
+  // Conteúdo: tudo que é post (gancho, formato, CTA, horário…); resposta de avaliação não.
+  conteudo: null,
+  operacional: new Set(),
+};
+
+export function principleFitsKind(categoria: string, kind: "operacional" | "conteudo" | "reputacao"): boolean {
+  const allowed = PLAN_KIND_CATEGORIES[kind];
+  return allowed === null ? categoria !== "reputacao_resposta" : allowed.has(categoria);
+}
+
+/**
+ * Troca "(princípio: id_tecnico)" pelo nome legível, só quando o princípio casa com o tipo da ação;
+ * id desconhecido ou fora do tipo (ex.: "responder avaliação" numa ação de cozinha) some do texto.
+ */
+export function humanizePrinciple(detail: string, kind: "operacional" | "conteudo" | "reputacao"): string {
+  return detail
+    .replace(/\s*\(princípio:\s*([^)]*)\)/gi, (_m, raw: string) => {
+      const id = raw.trim().toLowerCase();
+      const p = principleById(id) ?? PRINCIPLES.find((x) => x.nome.toLowerCase() === id);
+      return p && principleFitsKind(p.categoria, kind) ? ` (princípio: ${p.nome})` : "";
+    })
+    .trim();
 }

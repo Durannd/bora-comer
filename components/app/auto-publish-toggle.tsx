@@ -36,11 +36,14 @@ export function AutoPublishToggle({ businessId }: { businessId: Id<"businesses">
           type="button"
           role="switch"
           aria-checked={on}
+          aria-label="Publicação automática no Instagram"
           disabled={busy || data === undefined}
           onClick={toggle}
-          className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50 ${on ? "bg-basil" : "bg-stone-300"}`}
+          className={`touch-hit relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50 ${on ? "bg-basil" : "bg-stone-300"}`}
         >
-          <span className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform ${on ? "translate-x-5" : ""}`} />
+          <span
+            className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform ${on ? "translate-x-5" : ""}`}
+          />
         </button>
         <label htmlFor={id} className="text-sm">
           <span className="font-medium">{on ? "Ligada" : "Desligada"}</span>

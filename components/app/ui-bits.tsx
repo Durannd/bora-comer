@@ -79,10 +79,13 @@ export function KindBadge({ kind }: { kind: string }) {
   );
 }
 
-export function ScoreBar({ value, label }: { value: number; label: string }) {
+export function ScoreBar({ value, label, hint }: { value: number; label: string; hint?: string }) {
   return (
-    <div className="flex items-center gap-2 text-[11px]">
-      <span className="text-muted-foreground w-20 shrink-0">{label}</span>
+    <div className="flex items-center gap-2 text-[11px]" title={hint ? `${label}: ${hint}` : undefined}>
+      <span className="text-muted-foreground w-20 shrink-0">
+        {label}
+        {hint && <span className="sr-only">: {hint}</span>}
+      </span>
       <span className="bg-muted h-1.5 flex-1 overflow-hidden rounded-full">
         <span className="bg-ember block h-full rounded-full" style={{ width: `${Math.round(value * 100)}%` }} />
       </span>

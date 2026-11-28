@@ -33,7 +33,16 @@ const take = v.object({
   overlay: v.string(),
 });
 
-export const roleValidator = v.union(v.literal("dono"), v.literal("equipe"), v.literal("convidado"));
+// Papéis: ver convex/lib/permissions.ts (capacidades de cada um).
+export const roleValidator = v.union(
+  v.literal("dono"),
+  v.literal("equipe"),
+  v.literal("marketing"),
+  v.literal("atendimento"),
+  v.literal("cozinha"),
+  v.literal("leitura"),
+  v.literal("convidado"),
+);
 
 export default defineSchema({
   // Convex Auth: users, sessões, contas, códigos de verificação, refresh tokens e rate limit.
@@ -45,9 +54,25 @@ export default defineSchema({
     businessId: v.id("businesses"),
     role: roleValidator,
     createdAt: v.number(),
+    // WhatsApp do membro (E.164 só dígitos, ex.: 5541999990000): o copiloto no WhatsApp reconhece a pessoa por ele.
+    phone: v.optional(v.string()),
   })
     .index("by_user", ["userId"])
-    .index("by_business_user", ["businessId", "userId"]),
+    .index("by_business_user", ["businessId", "userId"])
+    .index("by_phone", ["phone"]),
+
+  // Convites da tela Equipe: quem entrar pelo link mágico com este e-mail vira membro com o papel indicado.
+  invites: defineTable({
+    businessId: v.id("businesses"),
+    email: v.string(),
+    role: roleValidator,
+    phone: v.optional(v.string()),
+    invitedBy: v.id("users"),
+    createdAt: v.number(),
+    acceptedAt: v.optional(v.number()),
+  })
+    .index("by_business", ["businessId"])
+    .index("by_email", ["email"]),
 
   // Envios de link mágico (teto por e-mail e global — ver convex/authLimits).
   authEmailSends: defineTable({

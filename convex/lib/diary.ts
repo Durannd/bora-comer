@@ -43,7 +43,7 @@ export function isFromToday(entry: Pick<DiaryEntryLike, "day" | "expiresAt">, no
   return entry.day === dayKey(now) && entry.expiresAt > now;
 }
 
-export type DiaryViewer = { userId?: string | null; role?: "dono" | "equipe" | "convidado" | null; isDemo: boolean };
+export type DiaryViewer = { userId?: string | null; role?: import("./permissions").Role | null; isDemo: boolean };
 
 /**
  * Quem vê o quê: na demo pública cada visitante vê só as próprias anotações (sem visitante = nenhuma,

@@ -15,7 +15,8 @@ import type { Doc, Id, TableNames } from "../_generated/dataModel";
 import { action, mutation, query, type ActionCtx, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { isDemoEmail } from "../../lib/demo-login";
 
-export type Role = "dono" | "equipe" | "convidado";
+import { deniedMessage, type Capability, type Role } from "./permissions";
+export type { Role };
 
 /** Qualquer membro (inclusive o convidado da demo): leitura e ações com orçamento. */
 export const ANY_ROLE: Role[] = ["dono", "equipe", "convidado"];
@@ -28,11 +29,13 @@ export const NO_ACCESS = "Sem acesso a este negócio.";
 export const NOT_SIGNED_IN = "Entre na sua conta para continuar.";
 const NOT_FOUND = "Item não encontrado.";
 
-const ROLE_DENIED: Record<Role, string> = {
-  convidado: "Na demo pública isso fica bloqueado. Crie sua conta para usar com o seu negócio.",
-  equipe: "Só o dono do negócio pode fazer isso.",
-  dono: "Ação não permitida.",
-};
+/** Recusa legível: a capacidade mais "baixa" que o papel não tem entre as exigidas. */
+function roleDenied(role: Role, roles: Role[]): string {
+  if (role === "convidado") return deniedMessage(role, "negocio_editar");
+  if (roles.length === 1 && roles[0] === "dono") return "Só o dono do negócio pode fazer isso.";
+  return `Seu papel não permite esta ação. Peça ao dono do negócio.`;
+}
+export type { Capability };
 
 /** Tabelas particionadas por negócio (todas têm `businessId`). */
 export type TenantTable = {
@@ -85,7 +88,7 @@ export async function requireMember(ctx: DbCtx, businessId: Id<"businesses">, ro
 }
 
 export function requireRole(tenant: Pick<Tenant, "role">, roles?: Role[]): void {
-  if (roles && !roles.includes(tenant.role)) throw new ConvexError(ROLE_DENIED[tenant.role]);
+  if (roles && !roles.includes(tenant.role)) throw new ConvexError(roleDenied(tenant.role, roles));
 }
 
 /** Guarda de id cruzado: o documento precisa existir e ser do negócio verificado. */

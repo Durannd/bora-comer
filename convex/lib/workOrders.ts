@@ -7,7 +7,8 @@ export type WorkOrderStatus = "aberta" | "em_andamento" | "feita" | "verificada"
 export type WorkOrderOwner = "cozinha" | "entrega" | "atendimento" | "dono";
 export type WorkOrderShift = "almoco" | "jantar" | "todos";
 export type Verdict = "melhorou" | "igual" | "piorou" | "poucos_dados";
-export type Role = "dono" | "equipe" | "convidado";
+export type { Role } from "./permissions";
+import { can, type Role } from "./permissions";
 
 export const DAY = 86400000;
 const BRT_OFFSET = 3 * 3600000; // Brasília (UTC−3, sem horário de verão) — o mesmo de lib/plan.ts
@@ -181,7 +182,9 @@ export function canTransition(
 ): { ok: true } | { ok: false; reason: string } {
   if (!TRANSITIONS[from].includes(to))
     return { ok: false, reason: `Não dá para ir de “${STATUS_LABEL[from]}” para “${STATUS_LABEL[to]}”.` };
-  if (to === "verificada" && !(role === "dono" || (role === "convidado" && isDemo)))
+  if (!can(role, "acoes_gerir")) return { ok: false, reason: "Seu papel não permite mexer nas ordens de serviço." };
+  // Na demo não há dono de verdade: quem testa (conta de demonstração ou convidado) faz esse papel.
+  if (to === "verificada" && !(role === "dono" || (isDemo && (role === "convidado" || role === "equipe"))))
     return { ok: false, reason: "Só o dono confirma o resultado da OS." };
   if (role === "convidado" && !isDemo) return { ok: false, reason: "Na demo pública isso fica bloqueado." };
   return { ok: true };

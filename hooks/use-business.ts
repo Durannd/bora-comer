@@ -38,7 +38,7 @@ export function selectBusiness(id: Id<"businesses"> | null) {
   for (const l of listeners) l();
 }
 
-export type Membership = { business: Doc<"businesses">; role: "dono" | "equipe" | "convidado" };
+export type Membership = { business: Doc<"businesses">; role: import("@/convex/lib/permissions").Role };
 
 // A assinatura mora no layout raiz (BusinessProvider): cada página monta o próprio AppShell, e sem
 // isso a lista voltava a `undefined` a cada troca de rota (cartão "Cliente", nome no topo e o botão

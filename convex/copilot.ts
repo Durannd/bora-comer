@@ -24,6 +24,8 @@ import { liftLabel } from "./lib/learning";
 import {
   annotatePromises,
   buildFunctionDeclarations,
+  toolPerm,
+  toolsFor,
   compactRecentWork,
   dropPrematureDone,
   duplicatePostNotice,
@@ -65,14 +67,30 @@ import {
   docQuery,
   membershipOf,
   requireMember,
-  STAFF,
   tenantMutation,
   tenantQuery,
   type Role,
   type Tenant,
   visibleToViewer,
 } from "./lib/tenancy";
-import { insertVisibilityAction } from "./vera";
+import { insertVisibilityAction, startVisibility } from "./vera";
+import { approvePost, publishPostNow, rejectPost } from "./posts";
+import { moveWorkOrder } from "./workOrders";
+import { libraryRows } from "./media";
+import { ensureLinkForPost } from "./links";
+import { inventedPromises } from "./lib/guards";
+import { inviteMember } from "./team";
+import { hasSecret } from "./ingest/credentials";
+import {
+  ASSIGNABLE_ROLES,
+  can,
+  CAPABILITY_LABEL,
+  deniedMessage,
+  normalizePhone,
+  ROLE_CAPABILITIES,
+  ROLE_INFO,
+  type Role as PermRole,
+} from "./lib/permissions";
 import { profileTextFor } from "./businesses";
 import { markApproved } from "./lib/approve";
 import { accusatoryTerms, planPromises, publicReplyProblem } from "./lib/guards";
@@ -169,9 +187,11 @@ export async function startTurn(
   return { threadId: id, messageId };
 }
 
-/** Só a base de conhecimento é restrita à equipe (igual à tela Negócio); o resto segue a UI normal. */
-const STAFF_TOOLS = new Set(["adicionar_conhecimento"]);
-const STAFF_ONLY_MESSAGE = "na demo pública a base de conhecimento fica bloqueada; crie sua conta para editar a do seu negócio";
+/** Cada ferramenta exige uma capacidade do papel (convex/lib/permissions); conferida na proposta E na confirmação. */
+function toolDenied(role: PermRole, tool: string): string | null {
+  const perm = toolPerm(tool);
+  return can(role, perm) ? null : deniedMessage(role, perm);
+}
 
 /**
  * O dono confirma (ou recusa) a ação de escrita proposta pelo copiloto. Nunca lança depois de validar:
@@ -225,7 +245,8 @@ export async function resolvePendingAction(
   let result: string;
   try {
     // Toda falha acontece ANTES da primeira escrita (validação, trava, orçamento): capturar é seguro.
-    if (STAFF_TOOLS.has(pending.tool) && !STAFF.includes(tenant.role)) throw new ConvexError(STAFF_ONLY_MESSAGE);
+    const denied = toolDenied(tenant.role, pending.tool);
+    if (denied) throw new ConvexError(denied);
     result = await executeWrite(ctx, tenant.businessId, tenant.role, pending.tool, parseArgs(pending.args), tenant.userId);
   } catch (error) {
     const reason = error instanceof ConvexError ? String(error.data) : "Não consegui concluir a ação agora. Tente de novo em instantes.";
@@ -267,7 +288,8 @@ async function describeWrite(
 ): Promise<{ label: string; args: Record<string, unknown> } | { erro: string; final?: boolean }> {
   const s = (k: string) => (typeof args[k] === "string" ? (args[k] as string).trim() : "");
   // Papel conferido na proposta E na confirmação (o modelo nunca escolhe o negócio nem o papel).
-  if (STAFF_TOOLS.has(tool) && !STAFF.includes(role)) return { erro: STAFF_ONLY_MESSAGE, final: true };
+  const denied = toolDenied(role, tool);
+  if (denied) return { erro: denied, final: true };
   switch (tool) {
     case "marcar_acao_feita": {
       const id = db.normalizeId("actions", s("acao_id"));
@@ -365,10 +387,111 @@ async function describeWrite(
       if (tone.length) return { erro: `a recomendação tem tom acusatório (${tone.join(", ")}); não dá para colocar no plano assim` };
       return { label: `Colocar no plano da semana: “${short(rec.title, 120)}”`, args: { medicao_id: run._id, indice } };
     }
+    case "aprovar_post":
+    case "publicar_agora":
+    case "rejeitar_post":
+    case "editar_legenda":
+    case "reagendar_post":
+    case "gerar_link_whatsapp": {
+      const pid = db.normalizeId("posts", s("post_id"));
+      const p = pid ? await db.get(pid) : null;
+      if (!p || p.businessId !== businessId || !visibleToViewer(p.createdByUserId, userId))
+        return { erro: "post não encontrado; use um id de posts_e_metricas" };
+      const title = `“${short(p.title, 90)}”`;
+      const reelNotReady = p.format === "reel" && (p.render.status !== "pronto" || !p.render.url);
+      if (tool === "aprovar_post") {
+        if (p.status !== "aprovacao") return { erro: `esse post não está aguardando aprovação (status: ${p.status})` };
+        if (reelNotReady) return { erro: "o vídeo do Reel ainda não foi gerado: abra o Estúdio e clique em Gerar vídeo antes de aprovar" };
+        return { label: `Aprovar e agendar ${title} (${whenBr(p.scheduledFor)})`, args: { post_id: p._id } };
+      }
+      if (tool === "publicar_agora") {
+        if (p.status !== "agendado") return { erro: "só dá para publicar agora um post já aprovado (agendado)" };
+        if (reelNotReady) return { erro: "o vídeo do Reel ainda não foi gerado: gere no Estúdio primeiro" };
+        return { label: `Publicar agora no Instagram: ${title}`, args: { post_id: p._id } };
+      }
+      if (tool === "rejeitar_post") {
+        if (p.status !== "aprovacao" && p.status !== "agendado") return { erro: "esse post não está na fila" };
+        return { label: `Rejeitar o post ${title}`, args: { post_id: p._id } };
+      }
+      if (p.status === "publicado" || p.status === "rejeitado") return { erro: "esse post já saiu da fila" };
+      if (tool === "editar_legenda") {
+        const legenda = s("legenda").slice(0, 2200);
+        if (legenda.length < 10) return { erro: "escreva a legenda completa" };
+        const promises = inventedPromises(legenda, await profileTextFor(db, businessId));
+        if (promises.length) return { erro: `a legenda promete ${promises.join(", ")}, que não está nas ofertas cadastradas` };
+        return { label: `Trocar a legenda de ${title}`, args: { post_id: p._id, legenda } };
+      }
+      if (tool === "reagendar_post") {
+        const q = s("quando");
+        const at = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(q) ? Date.parse(`${q}:00-03:00`) : NaN;
+        if (!Number.isFinite(at)) return { erro: "use o formato AAAA-MM-DDTHH:MM (horário de Brasília)" };
+        if (at < Date.now() + 5 * 60000 || at > Date.now() + 60 * 86400000)
+          return { erro: "escolha um horário entre daqui a 5 minutos e os próximos 60 dias" };
+        return { label: `Reagendar ${title} para ${whenBr(at)}`, args: { post_id: p._id, quando: at } };
+      }
+      return { label: `Criar o link rastreado de WhatsApp de ${title}`, args: { post_id: p._id } };
+    }
+    case "mover_ordem_servico": {
+      const id = db.normalizeId("workOrders", s("os_id"));
+      const wo = id ? await db.get(id) : null;
+      if (!wo || wo.businessId !== businessId) return { erro: "ordem de serviço não encontrada; use um id de ordens_de_servico" };
+      const to = s("status");
+      if (!["aberta", "em_andamento", "feita", "verificada"].includes(to)) return { erro: "status inválido" };
+      if (wo.status === to) return { erro: `a OS já está como ${to}` };
+      return {
+        label: `Mover a OS #${wo.number} “${short(wo.title, 80)}” para ${to.replace("_", " ")}`,
+        args: { os_id: wo._id, status: to },
+      };
+    }
+    case "coletar_avaliacoes": {
+      const fonte = s("fonte");
+      const cred = fonte.startsWith("apify") ? "apify" : fonte;
+      if (!["google_places", "instagram", "apify"].includes(cred)) return { erro: "fonte inválida" };
+      const business = await db.get(businessId);
+      const rows = await db
+        .query("integrations")
+        .withIndex("by_business", (q) => q.eq("businessId", businessId))
+        .collect();
+      if (!business || !hasSecret(rows, cred as "google_places" | "instagram" | "apify", business))
+        return { erro: "essa fonte não está conectada; conecte em Negócio → Integrações" };
+      return { label: `Buscar avaliações agora (${fonte.replace(/_/g, " ")})`, args: { fonte } };
+    }
+    case "medir_visibilidade_ia":
+      return { label: "Medir de novo se o negócio aparece nas respostas das IAs (Vera)", args: {} };
+    case "dispensar_tendencia": {
+      const id = db.normalizeId("trends", s("tendencia_id"));
+      const t = id ? await db.get(id) : null;
+      if (!t || t.businessId !== businessId) return { erro: "tendência não encontrada; use um id de tendencias" };
+      if (t.status === "descartada") return { erro: "essa tendência já foi descartada" };
+      return { label: `Tirar do radar a tendência “${short(t.label, 90)}”`, args: { tendencia_id: t._id } };
+    }
+    case "convidar_pessoa": {
+      const email = s("email").toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return { erro: "e-mail inválido" };
+      const papel = s("papel") as PermRole;
+      if (!ASSIGNABLE_ROLES.includes(papel)) return { erro: "papel inválido" };
+      const raw = s("whatsapp");
+      const phone = raw ? normalizePhone(raw) : null;
+      if (raw && !phone) return { erro: "WhatsApp inválido (use DDD + número)" };
+      return {
+        label: `Convidar ${email} como ${ROLE_INFO[papel].label}${phone ? " (com WhatsApp)" : ""}`,
+        args: { email, papel, ...(phone ? { whatsapp: phone } : {}) },
+      };
+    }
     default:
       return { erro: "ferramenta desconhecida" };
   }
 }
+
+const whenBr = (ms: number) =>
+  new Date(ms).toLocaleString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    weekday: "short",
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 
 async function executeWrite(
   ctx: MutationCtx,
@@ -447,6 +570,67 @@ async function executeWrite(
       await insertDiaryEntry(ctx, { businessId, userId, text: args.texto as string, kind: "texto" });
       return "anotado no diário de hoje; a Nina e a Maya usam isso nos próximos posts e no plano";
     }
+    case "aprovar_post": {
+      const { scheduledFor } = await approvePost(ctx, (await ctx.db.get(args.post_id as Id<"posts">))!);
+      return `post aprovado e agendado para ${whenBr(scheduledFor)}`;
+    }
+    case "publicar_agora":
+      await publishPostNow(ctx, (await ctx.db.get(args.post_id as Id<"posts">))!);
+      return "publicação enviada ao Instagram; o resultado aparece no Estúdio em instantes";
+    case "rejeitar_post":
+      await rejectPost(ctx, (await ctx.db.get(args.post_id as Id<"posts">))!);
+      return "post rejeitado";
+    case "editar_legenda":
+      await ctx.db.patch(args.post_id as Id<"posts">, { caption: args.legenda as string });
+      return "legenda trocada";
+    case "reagendar_post": {
+      const id = args.post_id as Id<"posts">;
+      const post = (await ctx.db.get(id))!;
+      await ctx.db.patch(id, { scheduledFor: args.quando as number, publishBlock: undefined });
+      // Agendado: novo disparo no horário novo (o antigo, se vier antes, vê o horário mudado e não publica).
+      if (post.status === "agendado") await ctx.scheduler.runAt(args.quando as number, internal.posts.publish, { postId: id });
+      return `post reagendado para ${whenBr(args.quando as number)}`;
+    }
+    case "gerar_link_whatsapp": {
+      const business = (await ctx.db.get(businessId))!;
+      if (!userId) throw new ConvexError("entre na sua conta para criar o link");
+      const link = await ensureLinkForPost(ctx, { business, userId }, (await ctx.db.get(args.post_id as Id<"posts">))!);
+      const site = (process.env.SITE_URL ?? "").replace(/\/+$/, "");
+      return `link rastreado pronto: ${site}/r/${link.code}`;
+    }
+    case "mover_ordem_servico": {
+      const business = (await ctx.db.get(businessId))!;
+      if (!userId) throw new ConvexError("entre na sua conta para mexer nas ordens de serviço");
+      const wo = (await ctx.db.get(args.os_id as Id<"workOrders">))!;
+      await moveWorkOrder(ctx, { role, userId, business }, wo, args.status as Doc<"workOrders">["status"], true);
+      return `OS #${wo.number} agora está ${String(args.status).replace("_", " ")}`;
+    }
+    case "coletar_avaliacoes":
+      await ctx.scheduler.runAfter(0, internal.ingest.sync.syncProvider, {
+        businessId,
+        provider: args.fonte as "google_places" | "instagram" | "apify_google_maps" | "apify_reclameaqui" | "apify_ifood",
+      });
+      return "a Lia começou a coletar; as avaliações novas aparecem na Escuta em instantes";
+    case "medir_visibilidade_ia":
+      await startVisibility(ctx, businessId);
+      return "a Vera começou a medir; leva uns minutos";
+    case "dispensar_tendencia":
+      await ctx.db.patch(args.tendencia_id as Id<"trends">, { status: "descartada", dismissedByUser: true });
+      return "tendência tirada do radar";
+    case "convidar_pessoa": {
+      const business = (await ctx.db.get(businessId))!;
+      if (!userId) throw new ConvexError("entre na sua conta para convidar");
+      const res = await inviteMember(
+        ctx,
+        { businessId, userId, business },
+        { email: args.email as string, role: args.papel as PermRole, phone: args.whatsapp as string | undefined },
+      );
+      return res.status === "convidado"
+        ? `convite criado; ${String(args.email)} entra pelo link mágico com esse e-mail`
+        : res.status === "adicionado"
+          ? "pessoa adicionada à equipe"
+          : "papel atualizado";
+    }
     default:
       throw new ConvexError("ferramenta desconhecida");
   }
@@ -486,6 +670,8 @@ export const loadContext = internalQuery({
       summary: thread.summary,
       businessId: business._id,
       role: tenant.role,
+      userId: thread.userId,
+      channel: thread.channel ?? "web",
       business: { name: business.name, niche: business.niche, neighborhood: business.neighborhood, city: business.city },
       profileText: await profileTextFor(ctx.db, business._id),
       competitorNames: (
@@ -604,7 +790,45 @@ const READERS = {
   workSaved: (ctx: QueryCtx, b: Id<"businesses">) => workSavedData(ctx, b),
   recentWork: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => recentWorkData(ctx, b, v.userId),
   diary: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => diaryFor(ctx, b, v),
+  media: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => libraryRows(ctx, b, v.userId),
+  workOrders: (ctx: QueryCtx, b: Id<"businesses">) =>
+    ctx.db
+      .query("workOrders")
+      .withIndex("by_business_number", (q) => q.eq("businessId", b))
+      .order("desc")
+      .take(40),
+  alerts: (ctx: QueryCtx, b: Id<"businesses">) =>
+    ctx.db
+      .query("alerts")
+      .withIndex("by_business_status", (q) => q.eq("businessId", b).eq("status", "aberto"))
+      .order("desc")
+      .take(20),
+  team: (ctx: QueryCtx, b: Id<"businesses">) => teamData(ctx, b),
+  seo: (ctx: QueryCtx, b: Id<"businesses">) =>
+    ctx.db
+      .query("seoChecks")
+      .withIndex("by_business", (q) => q.eq("businessId", b))
+      .order("desc")
+      .first(),
+  links: (ctx: QueryCtx, b: Id<"businesses">) =>
+    ctx.db
+      .query("trackedLinks")
+      .withIndex("by_business", (q) => q.eq("businessId", b))
+      .take(60),
 } as const;
+
+/** Equipe para o copiloto: papéis, sem e-mail nem telefone (dado pessoal fica na tela Equipe). */
+async function teamData(ctx: QueryCtx, businessId: Id<"businesses">) {
+  const rows = await ctx.db
+    .query("memberships")
+    .withIndex("by_business_user", (q) => q.eq("businessId", businessId))
+    .take(60);
+  return Promise.all(
+    rows
+      .filter((m) => m.role !== "convidado")
+      .map(async (m) => ({ nome: (await ctx.db.get(m.userId))?.name ?? null, papel: ROLE_INFO[m.role].label, whatsapp: Boolean(m.phone) })),
+  );
+}
 type ReaderName = keyof typeof READERS;
 type ReaderResult<K extends ReaderName> = Awaited<ReturnType<(typeof READERS)[K]>>;
 
@@ -671,7 +895,15 @@ export const saveSummary = internalMutation({
 
 const iso = (ms?: number) => (ms ? new Date(ms).toISOString().slice(0, 10) : null);
 
-async function runReadTool(ctx: ActionCtx, threadId: Id<"chatThreads">, name: string, args: Record<string, unknown>): Promise<unknown> {
+type ToolContext = { businessId: Id<"businesses">; userId: Id<"users"> | null; role: string };
+
+async function runReadTool(
+  ctx: ActionCtx,
+  threadId: Id<"chatThreads">,
+  name: string,
+  args: Record<string, unknown>,
+  context: ToolContext,
+): Promise<unknown> {
   const read = reader(ctx, threadId);
   switch (name) {
     case "buscar_avaliacoes": {
@@ -964,6 +1196,120 @@ async function runReadTool(ctx: ActionCtx, threadId: Id<"chatThreads">, name: st
         premissa: "minutos por tarefa são estimativas declaradas, não medição",
       };
     }
+    case "midias_biblioteca": {
+      const rows: Doc<"media">[] = await read("media");
+      const tipo = typeof args.tipo === "string" ? args.tipo : undefined;
+      const items = rows
+        .filter((m) => !tipo || m.kind === tipo)
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map((m) => ({
+          id: m._id,
+          tipo: m.kind,
+          status: m.status,
+          origem: m.publicPath ? "banco de imagens (exemplo)" : "do próprio negócio",
+          descricao: short(m.description ?? m.filename, 160),
+          produtos: (m.dishes ?? []).slice(0, 5),
+          qualidade: m.quality ?? null,
+          duracao_s: m.durationSec ?? null,
+        }));
+      return paginate(items, args);
+    }
+    case "detalhe_post": {
+      const rows = await read("posts");
+      const p = rows.find((x) => x._id === args.post_id);
+      if (!p) return { erro: "post não encontrado; use um id de posts_e_metricas" };
+      return {
+        id: p._id,
+        titulo: p.title,
+        formato: p.format,
+        status: p.status,
+        objetivo: p.formatPlan?.objective ?? null,
+        porque_do_formato: p.formatPlan?.reason ?? null,
+        sugestoes: p.formatPlan?.suggestions ?? [],
+        gancho: p.hook,
+        legenda: short(p.caption, 900),
+        hashtags: p.hashtags,
+        chamada: `${p.cta.channel}: ${p.cta.text}`,
+        horario: iso(p.scheduledFor),
+        cortes: p.takes.length,
+        video_gerado: p.format === "reel" ? p.render.status === "pronto" : null,
+        bloqueio: p.publishBlock?.reason ?? null,
+        publicado_em: iso(p.publishedAt),
+        metricas: p.metrics ?? null,
+      };
+    }
+    case "ordens_de_servico": {
+      const rows: Doc<"workOrders">[] = await read("workOrders");
+      const status = typeof args.status === "string" ? args.status : undefined;
+      const items = rows
+        .filter((w) => !status || w.status === status)
+        .map((w) => ({
+          id: w._id,
+          numero: w.number,
+          titulo: w.title,
+          responsavel: w.owner,
+          prazo: iso(w.dueAt),
+          status: w.status,
+          passos: `${w.steps.filter((x) => x.done).length}/${w.steps.length}`,
+          resultado: w.result?.verdict ?? null,
+        }));
+      return paginate(items, args);
+    }
+    case "alertas_abertos": {
+      const rows: Doc<"alerts">[] = await read("alerts");
+      return {
+        abertos: rows.length,
+        alertas: rows.map((a) => ({ avaliacao_id: a.signalId, fonte: a.source, nota: a.rating ?? null, desde: iso(a.createdAt) })),
+      };
+    }
+    case "equipe": {
+      const pessoas = await read("team");
+      const role = context.role as PermRole;
+      return {
+        voce: { papel: ROLE_INFO[role].label, pode: [...ROLE_CAPABILITIES[role]].map((c) => CAPABILITY_LABEL[c]) },
+        pessoas,
+      };
+    }
+    case "seo_local": {
+      const seo: Doc<"seoChecks"> | null = await read("seo");
+      if (!seo) return { aviso: "ainda não há checagem de SEO local; ela roda junto com a coleta do Google" };
+      return {
+        perfil_completo: `${seo.score}%`,
+        site: seo.website ?? null,
+        pagespeed: seo.pageSpeed ?? null,
+        faltando: seo.items.filter((i) => !i.ok).map((i) => `${i.label}: ${i.detail}`),
+        em_dia: seo.items.filter((i) => i.ok).map((i) => i.label),
+        medido_em: iso(seo.createdAt),
+      };
+    }
+    case "links_rastreados": {
+      const rows: Doc<"trackedLinks">[] = await read("links");
+      return {
+        total_cliques: rows.reduce((n, l) => n + l.clicks, 0),
+        links: rows
+          .sort((a, b) => b.clicks - a.clicks)
+          .slice(0, 10)
+          .map((l) => ({ rotulo: l.label, origem: l.origin, cliques: l.clicks, ativo: l.active })),
+      };
+    }
+    case "enviar_previa_whatsapp": {
+      const rows = await read("posts");
+      const p = rows.find((x) => x._id === args.post_id);
+      if (!p) return { erro: "post não encontrado; use um id de posts_e_metricas" };
+      if (!context.userId) return { erro: "conversa sem usuário" };
+      const res = await ctx.runAction(internal.whatsapp.sendPostPreview, {
+        businessId: context.businessId,
+        userId: context.userId,
+        postId: p._id,
+      });
+      return res.sent > 0
+        ? { ok: true, aviso: "prévia enviada no WhatsApp de quem está conversando" }
+        : {
+            erro:
+              res.reason ??
+              "não deu para enviar no WhatsApp (cadastre seu número na tela Equipe e mande um oi para o número do Boca a Boca)",
+          };
+    }
     default:
       return { erro: "ferramenta desconhecida" };
   }
@@ -1117,9 +1463,18 @@ export const respond = internalAction({
       if (!contents.length || contents[contents.length - 1].role !== "user") throw new Error("Histórico sem pergunta do usuário.");
       const base = {
         systemInstruction: {
-          parts: [{ text: buildSystemPrompt(context.business, { recentWork: context.recentWork, diary: context.diary }) }],
+          parts: [
+            {
+              text: buildSystemPrompt(context.business, {
+                recentWork: context.recentWork,
+                diary: context.diary,
+                role: context.role,
+                channel: context.channel,
+              }),
+            },
+          ],
         },
-        tools: buildFunctionDeclarations(),
+        tools: buildFunctionDeclarations(toolsFor(context.role)),
         generationConfig: { temperature: 0.2, maxOutputTokens: MAX_OUTPUT_TOKENS },
       };
       let pending: PendingAction | undefined;
@@ -1192,9 +1547,15 @@ export const respond = internalAction({
               functionResponse: { name, response: { resultado: wrapUntrusted(name, formatNumbersForModel(result), 6000) } },
             });
             if (!TOOL_NAMES.has(name)) return { response: wrap({ erro: "ferramenta desconhecida" }) };
+            const denied = toolDenied(context.role as PermRole, name);
+            if (denied)
+              return {
+                response: wrap({ erro: denied }),
+                call: { name, args: argsJson, status: "erro", resultSummary: short(denied, 100) },
+              };
             if (isWriteTool(name)) return { response: {}, call: { name, args: argsJson, status: "ok" } }; // resolvida em ordem abaixo
             try {
-              const result = await runReadTool(ctx, context.threadId, name, args);
+              const result = await runReadTool(ctx, context.threadId, name, args, context);
               return { response: wrap(result), call: { name, args: argsJson, status: "ok", resultSummary: summarizeResult(name, result) } };
             } catch (error) {
               return {
@@ -1320,7 +1681,7 @@ export const summarize = internalAction({
     try {
       const out = await geminiJson<{ resumo: string }>({
         system:
-          "Resuma em até 6 frases curtas o que o dono do restaurante quer, decisões tomadas e números importantes desta conversa. Só fatos ditos na conversa.",
+          "Resuma em até 6 frases curtas o que o dono do negócio quer, decisões tomadas e números importantes desta conversa. Só fatos ditos na conversa.",
         parts: [{ text: wrapUntrusted("conversa", { resumo_anterior: data.summary, mensagens: data.lines }) }],
         schema: { type: "OBJECT", required: ["resumo"], properties: { resumo: { type: "STRING" } } },
         temperature: 0.1,

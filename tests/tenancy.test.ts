@@ -409,7 +409,7 @@ describe("copiloto", () => {
       tool: "adicionar_conhecimento",
       args: JSON.stringify({ tipo: "fato", texto: "x" }),
     });
-    expect("erro" in out && out.erro).toMatch(/bloqueada/);
+    expect("erro" in out && out.erro).toMatch(/bloquead[ao]/);
     // Id de outro negócio na proposta: o negócio vem da conversa, então o id de B não é encontrado.
     const cross = await t.query(internal.copilot.proposeWrite, {
       threadId,

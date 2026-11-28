@@ -56,6 +56,7 @@ import type * as lib_heuristics from "../lib/heuristics.js";
 import type * as lib_ingest from "../lib/ingest.js";
 import type * as lib_instagram from "../lib/instagram.js";
 import type * as lib_learning from "../lib/learning.js";
+import type * as lib_niche from "../lib/niche.js";
 import type * as lib_permissions from "../lib/permissions.js";
 import type * as lib_plan from "../lib/plan.js";
 import type * as lib_playbook_catalog from "../lib/playbook/catalog.js";
@@ -152,6 +153,7 @@ declare const fullApi: ApiFromModules<{
   "lib/ingest": typeof lib_ingest;
   "lib/instagram": typeof lib_instagram;
   "lib/learning": typeof lib_learning;
+  "lib/niche": typeof lib_niche;
   "lib/permissions": typeof lib_permissions;
   "lib/plan": typeof lib_plan;
   "lib/playbook/catalog": typeof lib_playbook_catalog;

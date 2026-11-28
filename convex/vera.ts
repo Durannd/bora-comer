@@ -33,7 +33,7 @@ export const latest = tenantQuery({
 });
 
 /** Abre uma medição da Vera (trava de execução + orçamento do negócio). */
-async function startVisibility(ctx: MutationCtx, businessId: Id<"businesses">): Promise<Id<"visibilityRuns">> {
+export async function startVisibility(ctx: MutationCtx, businessId: Id<"businesses">): Promise<Id<"visibilityRuns">> {
   {
     const running = await ctx.db
       .query("visibilityRuns")

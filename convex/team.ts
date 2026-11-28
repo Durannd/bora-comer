@@ -72,8 +72,18 @@ export const list = tenantQuery({
 export const invite = tenantMutation({
   perm: "membros_gerir",
   args: { email: v.string(), role: roleValidator, phone: v.optional(v.string()) },
-  handler: async (ctx, { businessId, email, role, phone }) => {
-    if (ctx.tenant.business.isDemo) throw new ConvexError("A demo não recebe convites.");
+  handler: async (ctx, { email, role, phone }) => inviteMember(ctx, ctx.tenant, { email, role, phone }),
+});
+
+/** Convite (tela Equipe e copiloto): já membro → atualiza papel; conta existente → entra; senão, convite pendente. */
+export async function inviteMember(
+  ctx: MutationCtx,
+  tenant: { businessId: Id<"businesses">; userId: Id<"users">; business: Doc<"businesses"> },
+  { email, role, phone }: { email: string; role: Role; phone?: string },
+): Promise<{ status: "atualizado" | "adicionado" | "convidado" }> {
+  {
+    const businessId = tenant.businessId;
+    if (tenant.business.isDemo) throw new ConvexError("A demo não recebe convites.");
     assignable(role);
     const clean = cleanEmail(email);
     if (!EMAIL.test(clean)) throw new ConvexError("E-mail inválido.");
@@ -121,12 +131,12 @@ export const invite = tenantMutation({
         email: clean,
         role,
         phone: normalizedPhone,
-        invitedBy: ctx.tenant.userId,
+        invitedBy: tenant.userId,
         createdAt: Date.now(),
       });
     return { status: "convidado" as const };
-  },
-});
+  }
+}
 
 export const cancelInvite = tenantMutation({
   perm: "membros_gerir",

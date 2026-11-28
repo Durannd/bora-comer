@@ -611,7 +611,7 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
             id="editor-hashtags"
             value={draft.hashtags}
             onChange={(e) => apply((d) => ({ ...d, hashtags: e.target.value }), "hashtags")}
-            placeholder="#smash #curitiba"
+            placeholder="#seubairro #suacidade"
             className="bg-background focus-visible:ring-ring/40 -mt-3 w-full rounded-lg border p-2.5 text-sm outline-none focus-visible:ring-2"
           />
           <GuardChips text={guardText} profileText={profileText} />

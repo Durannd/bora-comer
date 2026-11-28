@@ -38,6 +38,10 @@ describe("tom acusatório", () => {
     ["A equipe é incompetente no fim de semana.", /precisa de ajuste no processo/],
     ["O delivery sempre atrasa na sexta.", /várias avaliações citam atraso/],
     ["É culpa da cozinha que a batata chega mole.", /ponto a ajustar na cozinha/],
+    // Qualquer comércio: vendedor, produção, loja.
+    ["Foi culpa da vendedora que a peça veio errada.", /ponto a ajustar no atendimento/],
+    ["É culpa da produção que o pedido atrasou.", /ponto a ajustar na operação/],
+    ["A culpa da loja é não responder.", /ponto a ajustar na loja/],
     ["Uma demora inaceitável no sábado.", /^Uma demora no sábado\.$/],
   ];
   it.each(cases)("abranda: %s", (input, expected) => {

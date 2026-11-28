@@ -19,7 +19,7 @@ export default function OrdensPage() {
   return (
     <AppShell
       title="Ordens de serviço"
-      subtitle="O que o plano pediu para a cozinha, a entrega e o atendimento: com responsável, prazo e, depois, a conferência se as reclamações caíram."
+      subtitle="O que o plano pediu para a equipe (operação, entrega e atendimento): com responsável, prazo e, depois, a conferência se as reclamações caíram."
     >
       {(business) => <Board business={business} />}
     </AppShell>

@@ -107,7 +107,7 @@ function WorkOrdersSummary({ businessId }: { businessId: Doc<"businesses">["_id"
   const overdue = orders?.filter((o) => o.overdue).length ?? 0;
   const measured = orders?.filter((o) => o.result?.verdict === "melhorou").length ?? 0;
   return (
-    <Section title="Ordens de serviço" hint="Tarefas da cozinha, entrega e atendimento, com conferência depois">
+    <Section title="Ordens de serviço" hint="Tarefas da equipe (operação, entrega e atendimento), com conferência depois">
       <p className="text-muted-foreground text-sm">
         {orders === undefined
           ? "Carregando…"

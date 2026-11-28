@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { dishesWithoutMedia } from "../convex/lib/guards";
 import { isFoodNiche, normalizeNiche, offerNoun } from "../convex/lib/niche";
 
 describe("nicho: isFoodNiche", () => {
@@ -46,5 +47,14 @@ describe("nicho: isFoodNiche", () => {
     expect(normalizeNiche("  Salão de Beleza ")).toBe("salao de beleza");
     expect(offerNoun("pizzaria").plural).toBe("pratos");
     expect(offerNoun("pet shop").plural).toBe("produtos ou serviços");
+  });
+});
+
+describe("travas: destaque citado precisa aparecer na mídia (qualquer nicho)", () => {
+  it("vale para prato e para produto/serviço", () => {
+    expect(dishesWithoutMedia("O smash duplo está demais", ["Smash duplo"], ["smash na chapa"])).toEqual([]);
+    expect(dishesWithoutMedia("Corte degradê com navalha", ["Corte degradê", "Barba"], ["barba feita"])).toEqual(["Corte degradê"]);
+    // Palavra genérica ("kit", "combo") não prova nem acusa nada.
+    expect(dishesWithoutMedia("Leve o kit", ["Kit banho"], [])).toEqual([]);
   });
 });

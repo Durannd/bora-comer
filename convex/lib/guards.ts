@@ -52,16 +52,19 @@ export function clichesIn(text: string): string[] {
 const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 /**
- * Consistência prato × cardápio × mídia: cada prato do cardápio citado no texto precisa aparecer
- * em alguma mídia usada (tags/pratos/descrição). Retorna os pratos citados sem imagem que os mostre.
+ * Consistência destaque × mídia: cada produto/serviço em destaque (ou prato do cardápio, no nicho de comida)
+ * citado no texto precisa aparecer em alguma mídia usada (tags/itens/descrição). Retorna os citados sem imagem.
  */
+// Palavras genéricas demais para provar que a mídia mostra o item (comida e varejo/serviços).
+const GENERIC_ITEM_WORDS = new Set(["burger", "hamburguer", "duplo", "casa", "combo", "kit", "pacote", "servico", "produto", "loja"]);
+
 export function dishesWithoutMedia(text: string, menu: string[], mediaTexts: string[]): string[] {
   const t = norm(text);
   const media = norm(mediaTexts.join(" "));
   return menu.filter((dish) => {
     const words = norm(dish)
       .split(/\s+/)
-      .filter((w) => w.length > 3 && !["burger", "hamburguer", "duplo", "casa"].includes(w));
+      .filter((w) => w.length > 3 && !GENERIC_ITEM_WORDS.has(w));
     const cited = words.length > 0 && words.some((w) => t.includes(w));
     const shown = words.some((w) => media.includes(w));
     return cited && !shown;
@@ -102,6 +105,9 @@ const AREA_LABEL = (area: string): string => {
   const a = norm(area);
   if (a.startsWith("cozinha")) return "na cozinha";
   if (a.startsWith("entregador")) return "na entrega";
+  if (a.startsWith("producao") || a.startsWith("operacao")) return "na operação";
+  if (a.startsWith("vendedor") || a.startsWith("atendente")) return "no atendimento";
+  if (a.startsWith("loja")) return "na loja";
   return "na equipe"; // equipe, funcionário(s)
 };
 
@@ -118,7 +124,7 @@ const TONE_RULES: ToneRule[] = [
     to: (_m, _when, verb) => `várias avaliações citam ${VERB_NOUN[verb.toLowerCase()] ?? verb}`,
   },
   {
-    re: /culpa\s+d[ao]s?\s+(cozinha|entregador\p{L}*|equipe|funcion[aá]ri\p{L}*)/giu,
+    re: /culpa\s+d[ao]s?\s+(cozinha|entregador\p{L}*|equipe|funcion[aá]ri\p{L}*|produ[cç][aã]o|opera[cç][aã]o|vendedor\p{L}*|atendente\p{L}*|loja)/giu,
     to: (_m, area) => `ponto a ajustar ${AREA_LABEL(area)}`,
   },
   { re: /(?<!\p{L})(vergonh\p{L}*|absurd\p{L}*|inaceit[aá]ve(?:l|is))(?!\p{L})/giu, to: () => "" },
@@ -276,7 +282,7 @@ export function isRegisteredOfferSentence(sentence: string, profileText: string)
 /**
  * Promessas no texto, frase a frase, com os falsos positivos neutralizados:
  * - "% off" só quando a porcentagem é de desconto ("10% off"), não métrica ("43% das menções");
- * - "ganha/ganhar" descritivo ("ganhar nota no iFood") não é "ganhe um brinde";
+ * - "ganha/ganhar" descritivo ("ganhar nota no Google") não é "ganhe um brinde";
  * - "mais rápido" só conta perto de entrega/pedido ("responder mais rápido" não promete prazo);
  * - frase sobre a oferta já cadastrada não acusa "promoção"/"condição de preço" (desconto, cupom etc. seguem valendo).
  */
@@ -328,7 +334,7 @@ const THEME_WORDS: Array<[string, RegExp]> = [
   ["porcao", /porca/],
   ["ambiente", /ambiente/],
   ["tempo_espera", /espera|demor/],
-  ["cardapio", /cardapio|vegetarian|opco/],
+  ["cardapio", /cardapio|vegetarian|opco|variedade/],
   ["embalagem", /embalag/],
   ["cobranca", /cobran/],
   ["horario", /horario/],
@@ -570,7 +576,7 @@ export function guardPlanItem<T extends GuardablePlanItem>(
       detail:
         detail ||
         (item.kind === "conteudo"
-          ? "Post com a sua mídia real, mostrando o prato de verdade."
+          ? "Post com a sua mídia real, mostrando o produto de verdade."
           : "Responda com cuidado, sem prometer nada."),
       steps: steps && steps.length >= 2 ? steps : steps ? [...steps, ...defaultSteps(item.kind, steps)] : item.steps,
       expectedImpact: item.expectedImpact && has(item.expectedImpact) ? "" : item.expectedImpact,

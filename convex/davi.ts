@@ -51,7 +51,7 @@ const THEME_LABEL: Record<string, string> = {
   porcao: "porção",
   ambiente: "ambiente",
   tempo_espera: "tempo de espera",
-  cardapio: "cardápio",
+  cardapio: "cardápio/variedade",
   embalagem: "embalagem",
   cobranca: "cobrança",
   horario: "horário",

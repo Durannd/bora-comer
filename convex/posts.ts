@@ -1,7 +1,7 @@
 // Ciclo de vida do post: rascunho → aprovação humana → agendado → publicado.
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import { internalAction, internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { instagramCreds, type Rows } from "./ingest/credentials";
 import { fetchJson } from "./ingest/http";
@@ -197,73 +197,87 @@ export const saveSlides = postMutation({
 
 export const approve = postMutation({
   args: {},
-  handler: async (ctx, { postId }) => {
+  handler: async (ctx) => {
     assertPostVisible(ctx);
-    const post = ctx.doc;
-    // Idempotente: um segundo clique em "Aprovar" não agenda outra publicação.
-    if (post.status !== "aprovacao") return { scheduledFor: post.scheduledFor };
-    // Horário sugerido já passou (post ficou parado na fila): recalcula sem empilhar com os já agendados.
-    let scheduledFor = post.scheduledFor;
-    if (scheduledFor < Date.now() + 10 * 60000) {
-      const others = await ctx.db
-        .query("posts")
-        .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
-        .collect();
-      const occupied = others.filter((o) => o._id !== postId && o.status === "agendado").map((o) => o.scheduledFor);
-      // Com Analytics real do Instagram, os horários que mais renderam no perfil têm prioridade.
-      const snapshot = await ctx.db
-        .query("socialSnapshots")
-        .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
-        .order("desc")
-        .first();
-      scheduledFor = bestSlot(
-        Date.now(),
-        post.deadline && post.deadline > Date.now() ? post.deadline : undefined,
-        occupied,
-        preferredHours(snapshot?.byHour),
-      );
-    }
-    await ctx.db.patch(postId, { status: "agendado", scheduledFor, publishBlock: undefined });
-    // Shotstack só como reserva: Reel já renderizado no navegador não é refeito na nuvem.
-    if (process.env.SHOTSTACK_API_KEY && post.format === "reel" && post.render.status !== "pronto") {
-      await ctx.db.patch(postId, { render: { status: "renderizando", provider: "shotstack" } });
-      await ctx.scheduler.runAfter(0, internal.posts.render, { postId });
-    }
-    await ctx.scheduler.runAt(Math.max(Date.now(), scheduledFor), internal.posts.publish, { postId });
-    return { scheduledFor };
+    return approvePost(ctx, ctx.doc);
   },
 });
 
+/** Aprovação (Estúdio e WhatsApp): agenda no melhor horário. Quem chama já conferiu acesso e visibilidade. */
+export async function approvePost(ctx: MutationCtx, post: Doc<"posts">): Promise<{ scheduledFor: number }> {
+  const postId = post._id;
+  // Idempotente: um segundo clique em "Aprovar" não agenda outra publicação.
+  if (post.status !== "aprovacao") return { scheduledFor: post.scheduledFor };
+  // Horário sugerido já passou (post ficou parado na fila): recalcula sem empilhar com os já agendados.
+  let scheduledFor = post.scheduledFor;
+  if (scheduledFor < Date.now() + 10 * 60000) {
+    const others = await ctx.db
+      .query("posts")
+      .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
+      .collect();
+    const occupied = others.filter((o) => o._id !== postId && o.status === "agendado").map((o) => o.scheduledFor);
+    // Com Analytics real do Instagram, os horários que mais renderam no perfil têm prioridade.
+    const snapshot = await ctx.db
+      .query("socialSnapshots")
+      .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
+      .order("desc")
+      .first();
+    scheduledFor = bestSlot(
+      Date.now(),
+      post.deadline && post.deadline > Date.now() ? post.deadline : undefined,
+      occupied,
+      preferredHours(snapshot?.byHour),
+    );
+  }
+  await ctx.db.patch(postId, { status: "agendado", scheduledFor, publishBlock: undefined });
+  // Shotstack só como reserva: Reel já renderizado no navegador não é refeito na nuvem.
+  if (process.env.SHOTSTACK_API_KEY && post.format === "reel" && post.render.status !== "pronto") {
+    await ctx.db.patch(postId, { render: { status: "renderizando", provider: "shotstack" } });
+    await ctx.scheduler.runAfter(0, internal.posts.render, { postId });
+  }
+  await ctx.scheduler.runAt(Math.max(Date.now(), scheduledFor), internal.posts.publish, { postId });
+  return { scheduledFor };
+}
+
 export const reject = postMutation({
   args: {},
-  handler: async (ctx, { postId }) => {
+  handler: async (ctx) => {
     assertPostVisible(ctx);
-    const post = ctx.doc;
-    if (post.status !== "aprovacao") return;
-    // Os JPEGs dos slides nunca serão publicados: libera o storage.
-    for (const id of post.slideImages ?? []) await ctx.storage.delete(id).catch(() => undefined);
-    await ctx.db.patch(postId, { status: "rejeitado", slideImages: undefined });
-    // A tendência volta para o radar: rejeitar o post não significa que o assunto morreu.
-    if (post.trendId) {
-      const trend = await ctx.db.get(post.trendId);
-      if (trend?.status === "usada") await ctx.db.patch(post.trendId, { status: "ativa" });
-    }
+    await rejectPost(ctx, ctx.doc);
   },
 });
+
+/** Rejeição (Estúdio e WhatsApp). Quem chama já conferiu acesso e visibilidade. */
+export async function rejectPost(ctx: MutationCtx, post: Doc<"posts">): Promise<void> {
+  const postId = post._id;
+  if (post.status !== "aprovacao") return;
+  // Os JPEGs dos slides nunca serão publicados: libera o storage.
+  for (const id of post.slideImages ?? []) await ctx.storage.delete(id).catch(() => undefined);
+  await ctx.db.patch(postId, { status: "rejeitado", slideImages: undefined });
+  // A tendência volta para o radar: rejeitar o post não significa que o assunto morreu.
+  if (post.trendId) {
+    const trend = await ctx.db.get(post.trendId);
+    if (trend?.status === "usada") await ctx.db.patch(post.trendId, { status: "ativa" });
+  }
+}
 
 // Publicar de verdade (Instagram) é da equipe: o convidado da demo só aprova (agendamento simulado).
 export const publishNow = postMutation({
   roles: STAFF,
   args: {},
-  handler: async (ctx, { postId }) => {
+  handler: async (ctx) => {
     assertPostVisible(ctx);
-    const post = ctx.doc;
-    // Só antecipa o que já foi aprovado pelo dono.
-    if (post.status !== "agendado") throw new ConvexError("Só dá para publicar agora posts já aprovados.");
-    await ctx.db.patch(postId, { scheduledFor: Date.now(), publishBlock: undefined });
-    await ctx.scheduler.runAfter(0, internal.posts.publish, { postId, manual: true });
+    await publishPostNow(ctx, ctx.doc);
   },
 });
+
+/** Antecipa a publicação de um post já aprovado (Estúdio e WhatsApp). */
+export async function publishPostNow(ctx: MutationCtx, post: Doc<"posts">): Promise<void> {
+  // Só antecipa o que já foi aprovado pelo dono.
+  if (post.status !== "agendado") throw new ConvexError("Só dá para publicar agora posts já aprovados.");
+  await ctx.db.patch(post._id, { scheduledFor: Date.now(), publishBlock: undefined });
+  await ctx.scheduler.runAfter(0, internal.posts.publish, { postId: post._id, manual: true });
+}
 
 /**
  * Estúdio, ao aprovar um post com slides: o navegador gera um JPEG por slide (render-slide), sobe no

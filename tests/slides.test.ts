@@ -133,6 +133,9 @@ describe("camadas novas (forma, imagem, figurinha)", () => {
     expect(validateSlides([slide([shapeLayer("selo", { fill: "laranja" }, "f")])])).toMatch(/cor/);
     expect(validateSlides([slide([stickerLayer("  ", {}, "s")])])).toMatch(/figurinha/);
     expect(validateSlides([slide([stickerLayer("x".repeat(17), {}, "s")])])).toMatch(/figurinha/);
+    // Texto livre como "figurinha" escaparia da trava anti-promessa: só vale a grade de emojis.
+    expect(validateSlides([slide([stickerLayer("FRETE GRÁTIS", {}, "s")])])).toMatch(/figurinha/);
+    expect(validateSlides([slide([stickerLayer("🌶️", {}, "s")])])).toBeNull();
     expect(validateSlides([slide([imageLayer("", {}, "i")])])).toMatch(/mídia/);
     expect(validateSlides([slide([shapeLayer("estrela" as ShapeKind, {}, "f")])])).toMatch(/forma/);
   });

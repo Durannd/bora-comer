@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { coverCrop, isSideAnchor, layerBox, STICKER_BOX, transformToPatch } from "../components/studio/konva/geometry";
+import { missingMedia } from "../components/studio/konva/media-cache";
 import { imageLayer, shapeLayer, stickerLayer, textLayer } from "../convex/lib/slides";
 
 const W = 1080;
@@ -61,6 +62,16 @@ describe("auxiliares", () => {
     expect(isSideAnchor("middle-left")).toBe(true);
     expect(isSideAnchor("top-left")).toBe(false);
     expect(isSideAnchor(null)).toBe(false);
+  });
+
+  it("missingMedia aponta fundo e foto sobreposta sem URL (exportar agora sairia sem elas)", () => {
+    const slide = { mediaId: "m1", layers: [imageLayer("m2"), imageLayer("m3")] };
+    const known = new Map([
+      ["m1", { url: "https://x/1.jpg", kind: "image" as const }],
+      ["m2", { url: null, kind: "image" as const }],
+    ]);
+    expect(missingMedia(slide, (id) => known.get(id))).toEqual(["m2", "m3"]);
+    expect(missingMedia({ bg: "#000000", layers: [] }, () => undefined)).toEqual([]);
   });
 
   it("coverCrop recorta como object-fit: cover", () => {

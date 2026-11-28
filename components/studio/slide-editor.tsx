@@ -250,7 +250,7 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
         duplicateLayer(layer);
       } else if (layer && e.key === "Escape") {
         setSelectedId(null);
-      } else if (layer?.kind === "texto" && e.key === "Enter" && !layer.locked) {
+      } else if (layer?.kind === "texto" && e.key === "Enter" && !layer.locked && !t?.closest("button, a, [role]")) {
         e.preventDefault();
         setEditingId(layer.id);
       } else if (layer && !layer.locked && (e.key === "Delete" || e.key === "Backspace")) {

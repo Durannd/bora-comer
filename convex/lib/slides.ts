@@ -92,7 +92,7 @@ export type Slide = {
   layers: Layer[];
 };
 
-export const LIMITS = { slides: 10, layers: 12, text: 220, caption: 2200, hashtags: 30, emoji: 16 } as const;
+export const LIMITS = { slides: 10, layers: 12, text: 220, caption: 2200, hashtags: 30 } as const;
 
 export const ASPECTS: Record<Aspect, { w: number; h: number; label: string }> = {
   "1:1": { w: 1080, h: 1080, label: "Quadrado 1:1" },
@@ -379,7 +379,8 @@ export function validateSlides(slides: Slide[]): string | null {
       } else if (l.kind === "imagem") {
         if (!l.mediaId) return `Slide ${i + 1}: foto sobreposta sem mídia da biblioteca.`;
       } else if (l.kind === "figurinha") {
-        if (!l.emoji.trim() || l.emoji.length > LIMITS.emoji) return `Slide ${i + 1}: figurinha inválida.`;
+        // Só as figurinhas da grade: texto livre aqui escaparia da trava anti-promessa (que lê só os textos).
+        if (!(STICKERS as readonly string[]).includes(l.emoji)) return `Slide ${i + 1}: figurinha inválida.`;
       } else {
         return `Slide ${i + 1}: tipo de camada desconhecido.`;
       }

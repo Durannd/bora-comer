@@ -7,7 +7,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { ASPECTS, type Aspect, type Slide } from "@/convex/lib/slides";
 import { loadSlideFonts } from "./fonts";
-import { loadMedia, type Drawable } from "./media-cache";
+import { loadMedia, missingMedia, type Drawable } from "./media-cache";
 import { SlideStage, slideMediaWants, type Resolve } from "./slide-stage";
 
 export async function renderSlideBlob(
@@ -17,6 +17,8 @@ export async function renderSlideBlob(
   type: "image/png" | "image/jpeg" = "image/png",
 ): Promise<Blob> {
   const W = ASPECTS[aspect].w;
+  // Nunca publica um slide sem a foto de fundo ou a foto sobreposta (ex.: biblioteca ainda carregando).
+  if (missingMedia(slide, resolve).length) throw new Error("Mídia do slide ainda carregando. Tente de novo em instantes.");
   // Baixa tudo ANTES de desenhar; se alguma mídia falhar, rejeita (quem chama mostra o erro).
   const images = new Map<string, Drawable>();
   await Promise.all(slideMediaWants(slide, resolve).map(async (w) => images.set(w.key, await loadMedia(w.source, w.frameAt))));

@@ -1,7 +1,13 @@
 // Mídia REAL da biblioteca pronta para desenhar no canvas (editor, miniaturas e exportação).
 // Baixa como blob + URL.createObjectURL: o canvas nunca fica "tainted", mesmo se o storage não mandar
 // CORS para <img>. Vídeo vira um quadro desenhado num <canvas> (o mesmo frameAt do slide).
+// (Import relativo: o vitest não resolve o alias "@/".)
+import { slideMediaIds, type Slide } from "../../../convex/lib/slides";
 import type { MediaSource } from "../render-slide";
+
+/** Ids de mídia do slide (fundo + fotos sobrepostas) que ainda não têm URL: exportar agora sairia sem elas. */
+export const missingMedia = (slide: Slide, resolve: (mediaId: string) => MediaSource | undefined): string[] =>
+  slideMediaIds(slide).filter((id) => !resolve(id)?.url);
 
 export type Drawable = HTMLImageElement | HTMLCanvasElement;
 

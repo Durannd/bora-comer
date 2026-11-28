@@ -8,6 +8,7 @@ import { geminiJson, hasGemini } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
 import { authedMutation, docMutation, guestOwnerOf, STAFF, tenantMutation, tenantQuery, visibleToViewer } from "./lib/tenancy";
 import { cut, normalizeTag, stringList } from "./lib/text";
+import { DEMO_MEDIA, fallbackScenes, isDemoMediaPath, stockDescription } from "./lib/demoMedia";
 
 // base64 cresce ~33% e o Gemini aceita ~20 MB por request inline → ~14 MB de arquivo.
 const MAX_INLINE_BYTES = 14 * 1024 * 1024;
@@ -217,6 +218,44 @@ const schema = {
   },
 };
 
+/** URL pública do site (de onde o Convex baixa a mídia do banco de imagens), ou null se não alcançável. */
+function siteBase(): string | null {
+  const base = (process.env.APP_URL || process.env.SITE_URL || "").replace(/\/+$/, "");
+  // O Convex roda na nuvem: localhost (dev) não é alcançável — cai no catálogo curado.
+  if (!/^https:\/\//.test(base) || /\/\/(localhost|127\.|0\.0\.0\.0)/.test(base)) return null;
+  return base;
+}
+
+/** Baixa um arquivo de public/demo-media com teto de tamanho; null se não der (sem derrubar a análise). */
+async function fetchDemoFile(publicPath: string): Promise<ArrayBuffer | null> {
+  const base = siteBase();
+  if (!base || !isDemoMediaPath(publicPath)) return null;
+  try {
+    const res = await fetch(`${base}${publicPath}`, { redirect: "error", signal: AbortSignal.timeout(20000) });
+    if (!res.ok) return null;
+    const declared = Number(res.headers.get("content-length") ?? 0);
+    if (declared > MAX_INLINE_BYTES) return null;
+    const buf = await res.arrayBuffer();
+    return buf.byteLength > 0 && buf.byteLength <= MAX_INLINE_BYTES ? buf : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Catálogo curado (lib/demoMedia) de uma mídia do banco de imagens, já rotulado "exemplo". */
+function stockCatalogPatch(media: Doc<"media">) {
+  const item = DEMO_MEDIA.find((d) => `/demo-media/${d.file}` === media.publicPath);
+  const description = stockDescription(item?.description ?? media.description ?? media.filename);
+  return {
+    status: "pronto" as const,
+    description,
+    tags: item?.tags ?? media.tags ?? ["exemplo"],
+    dishes: item?.dishes ?? media.dishes ?? [],
+    quality: item?.quality ?? 6,
+    scenes: media.kind === "video" ? fallbackScenes(media.durationSec, cut(description, 160)) : [],
+  };
+}
+
 export const analyze = internalAction({
   args: { mediaId: v.id("media") },
   handler: async (ctx, { mediaId }) => {
@@ -229,7 +268,16 @@ export const analyze = internalAction({
     });
     await ctx.runMutation(internal.media.patchInternal, { mediaId, patch: { status: "analisando" } });
     try {
-      if (!hasGemini() || !media.storageId) {
+      // Banco de imagens da demo (public/demo-media): rotulado "exemplo" e, sem Gemini ou sem como baixar
+      // o arquivo, catalogado pelo que foi curado no seed (lib/demoMedia).
+      const stock = !media.storageId && isDemoMediaPath(media.publicPath);
+      const stockBytes = stock && hasGemini() ? await fetchDemoFile(media.publicPath!) : null;
+      if (stock && !stockBytes) {
+        await ctx.runMutation(internal.media.patchInternal, { mediaId, patch: stockCatalogPatch(media) });
+        await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Banco de imagens: catálogo da demo" });
+        return;
+      }
+      if (!stockBytes && (!hasGemini() || !media.storageId)) {
         const base = normalizeTag(media.filename.replace(/\.[a-z0-9]+$/i, ""))
           .split(" ")
           .filter((w) => w.length > 2);
@@ -250,10 +298,14 @@ export const analyze = internalAction({
         await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Tagueado pelo nome do arquivo" });
         return;
       }
-      const blob = await ctx.storage.get(media.storageId);
-      if (!blob) throw new Error("Arquivo não encontrado no storage.");
-      if (blob.size > MAX_INLINE_BYTES) throw new Error("Arquivo acima de 14 MB — envie um corte menor do vídeo.");
-      const data = arrayBufferToBase64(await blob.arrayBuffer());
+      let bytes = stockBytes;
+      if (!bytes) {
+        const blob = media.storageId ? await ctx.storage.get(media.storageId) : null;
+        if (!blob) throw new Error("Arquivo não encontrado no storage.");
+        if (blob.size > MAX_INLINE_BYTES) throw new Error("Arquivo acima de 14 MB — envie um corte menor do vídeo.");
+        bytes = await blob.arrayBuffer();
+      }
+      const data = arrayBufferToBase64(bytes);
       const out = await geminiJson<{
         description: string;
         tags: string[];
@@ -284,7 +336,7 @@ export const analyze = internalAction({
         mediaId,
         patch: {
           status: "pronto",
-          description: cut(out.description, 300),
+          description: stock ? stockDescription(cut(out.description, 260)) : cut(out.description, 300),
           tags: stringList(out.tags, 10, 40).map((t) => t.toLowerCase()),
           dishes: stringList(out.dishes, 6, 60),
           quality: Math.min(10, Math.max(0, Number(out.quality) || 0)),
@@ -293,6 +345,12 @@ export const analyze = internalAction({
       });
       await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: cut(out.description, 160) });
     } catch (error) {
+      // Banco de imagens da demo nunca vira card de erro: se o Gemini falhar, fica o catálogo curado.
+      if (!media.storageId && isDemoMediaPath(media.publicPath)) {
+        await ctx.runMutation(internal.media.patchInternal, { mediaId, patch: stockCatalogPatch(media) });
+        await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Banco de imagens: catálogo da demo" });
+        return;
+      }
       await ctx.runMutation(internal.media.patchInternal, { mediaId, patch: { status: "erro", error: (error as Error).message } });
       await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: (error as Error).message });
     }

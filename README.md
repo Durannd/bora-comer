@@ -146,6 +146,10 @@ O Painel mostra o **trabalho poupado**: horas estimadas por tarefa, com as premi
 
 Próximos conectores oficiais: Google Business Profile (OAuth, para ler e responder avaliações de verdade) e iFood Merchant API.
 
+### Mídia da demo
+
+A biblioteca da demo abre com 12 fotos e 2 vídeos curtos **reais** (nenhuma imagem gerada por IA) de bancos abertos (Wikimedia Commons, CC0/CC BY/CC BY-SA), em `public/demo-media/`. Não são do Bora Comer (que é fictício): o reset da demo (`seed.resetDemo`) cria essas mídias com o selo "Banco de imagens (exemplo)" na descrição e no Estúdio. A Nina analisa cada uma com o Gemini baixando de `APP_URL`/`SITE_URL`; se o site não for alcançável (ex.: `localhost` em dev), usa o catálogo curado em `convex/lib/demoMedia.ts`. Autor, licença e fonte de cada arquivo: [`public/demo-media/CREDITS.md`](public/demo-media/CREDITS.md).
+
 ## Rodando localmente
 
 Requisito: Node ≥ 22.13.

@@ -8,6 +8,7 @@ import { internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
 import { EXAMPLE_ENGINE, exampleVisibilityRun, isExampleRun } from "../convex/lib/demoExamples";
+import { DEMO_MEDIA, isDemoMediaPath, STOCK_PREFIX } from "../convex/lib/demoMedia";
 
 const modules = import.meta.glob("../convex/**/*.ts");
 const SEED_COMPETITORS = ["Smash do Largo", "Brasa Burger Co.", "Chapa Quente Curitiba"];
@@ -53,7 +54,7 @@ describe("medição de exemplo (pura)", () => {
 });
 
 describe("reset da demo", () => {
-  it("grava 1 medição de exemplo e 3 criadores de exemplo (idempotente), sem mídia nem posts novos", async () => {
+  it("grava 1 medição de exemplo, 3 criadores e o banco de imagens rotulado (idempotente)", async () => {
     const t = convexTest(schema, modules);
     await t.mutation(internal.seed.resetDemoOps, {});
     const demo = await t.mutation(internal.seed.resetDemoOps, {});
@@ -77,6 +78,13 @@ describe("reset da demo", () => {
       expect(c).toMatchObject({ origin: "exemplo", status: "sugerido" });
       expect(c.handle).toMatch(/\.exemplo$/);
     }
-    expect(media).toHaveLength(0);
+    // Banco de imagens: uma linha por arquivo, sem duplicar no segundo reset, visível a todos e rotulada.
+    expect(media).toHaveLength(DEMO_MEDIA.length);
+    for (const m of media) {
+      expect(m.uploaderUserId).toBeUndefined();
+      expect(m.storageId).toBeUndefined();
+      expect(isDemoMediaPath(m.publicPath)).toBe(true);
+      expect(m.description?.startsWith(STOCK_PREFIX)).toBe(true);
+    }
   });
 });

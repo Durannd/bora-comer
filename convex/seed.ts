@@ -9,6 +9,8 @@ import { pseudonymize } from "./lib/text";
 import { simulateMetrics } from "./lib/learning";
 import { endOfDayBrt, excerptOf, summaryText, verdict } from "./lib/workOrders";
 import { exampleCreators, exampleVisibilityRun } from "./lib/demoExamples";
+import { DEMO_MEDIA, demoMediaPath, stockDescription } from "./lib/demoMedia";
+import { internal } from "./_generated/api";
 
 const DAY = 86400000;
 
@@ -378,10 +380,50 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
     }
     await seedExampleWorkOrder(ctx, businessId, now, signalIds);
     // Pilares que dependem de chave/medição não abrem vazios na demo: uma medição da Vera e 3 criadores,
-    // ambos rotulados "exemplo". Mídia e posts NÃO entram (a mídia é real, subida pelo time).
+    // ambos rotulados "exemplo". Posts NÃO entram.
     await ctx.db.insert("visibilityRuns", exampleVisibilityRun(businessId, fields, COMPETITORS, now - DAY));
     for (const c of exampleCreators(businessId, now)) await ctx.db.insert("creators", c);
+    await seedStockMedia(ctx, businessId, now);
     return businessId;
+  }
+}
+
+/**
+ * Biblioteca da demo não abre vazia: fotos/vídeos REAIS de banco de imagens aberto (public/demo-media,
+ * créditos no CREDITS.md), rotulados "Banco de imagens (exemplo)". Sem `uploaderUserId` = visíveis a
+ * todos, como a mídia da equipe. Idempotente por `publicPath`: o reset não duplica nem reanalisa (cada
+ * análise custa uma chamada do Gemini); só reagenda o que ficou em erro.
+ */
+async function seedStockMedia(ctx: MutationCtx, businessId: Id<"businesses">, now: number) {
+  const existing = await ctx.db
+    .query("media")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .collect();
+  for (const [i, item] of DEMO_MEDIA.entries()) {
+    const publicPath = demoMediaPath(item.file);
+    const row = existing.find((m) => m.publicPath === publicPath && !m.uploaderUserId);
+    if (row) {
+      if (row.status === "erro") {
+        await ctx.db.patch(row._id, { status: "pendente", error: undefined });
+        await ctx.scheduler.runAfter(0, internal.media.analyze, { mediaId: row._id });
+      }
+      continue;
+    }
+    const mediaId = await ctx.db.insert("media", {
+      businessId,
+      publicPath,
+      filename: item.file,
+      contentType: item.contentType,
+      kind: item.kind,
+      durationSec: item.durationSec,
+      status: "pendente",
+      description: stockDescription(item.description),
+      tags: item.tags,
+      dishes: item.dishes,
+      // Ordem estável na biblioteca (lista por createdAt desc): o primeiro do catálogo aparece primeiro.
+      createdAt: now - (i + 1) * 60000,
+    });
+    await ctx.scheduler.runAfter(0, internal.media.analyze, { mediaId });
   }
 }
 

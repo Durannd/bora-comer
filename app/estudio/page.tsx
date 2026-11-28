@@ -41,6 +41,7 @@ import { cn } from "@/lib/utils";
 import { errorMessage, UserError } from "@/lib/errors";
 import { plural } from "@/lib/plural";
 import { DiaryBadge } from "@/components/app/ui-bits";
+import { isDemoMediaPath } from "@/convex/lib/demoMedia";
 
 const DIARY_PREFIX = /^\s*📓\s*Baseado no diário de hoje\.?\s*/u;
 
@@ -239,6 +240,14 @@ function Library({ business }: { business: Doc<"businesses"> }) {
                 {m.quality !== undefined && (
                   <span className="absolute top-1.5 right-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[10px] text-white">
                     {m.quality.toFixed(0)}/10
+                  </span>
+                )}
+                {isDemoMediaPath(m.publicPath) && (
+                  <span
+                    className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-white"
+                    title="Foto real de banco de imagens aberto (não é do restaurante). Créditos em /demo-media/CREDITS.md"
+                  >
+                    Banco de imagens
                   </span>
                 )}
                 {(m.status === "pendente" || m.status === "analisando") && (

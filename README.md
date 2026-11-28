@@ -219,7 +219,7 @@ O WhatsApp é mais um canal do mesmo copiloto (API oficial WhatsApp Cloud API da
   - `WHATSAPP_VERIFY_TOKEN`: qualquer segredo seu, repetido no painel da Meta;
   - `WHATSAPP_APP_SECRET`: o segredo do app, que valida o `X-Hub-Signature-256`.
 - **Webhook:** no app da Meta, em WhatsApp → Configuração, use a URL de callback `https://<deployment>.convex.site/whatsapp/webhook` com o mesmo verify token e assine o campo **messages**.
-- **Teste com o número de teste da Meta:** adicione seu celular na lista de destinatários do número de teste e cadastre o mesmo telefone na sua membership (E.164, só dígitos). Mande "oi" do celular: a primeira mensagem abre a janela de 24h.
+- **Teste com o número de teste da Meta:** adicione seu celular na lista de destinatários do número de teste e cadastre o mesmo telefone na sua membership (E.164, só dígitos). Enquanto a tela Equipe não grava o telefone, preencha `memberships.phone` no painel do Convex (Data → memberships). Mande "oi" do celular: a primeira mensagem abre a janela de 24h.
 
 ## Deploy
 

@@ -138,7 +138,7 @@ export const transcribe = tenantAction({
     const check = await ctx.runQuery(internal.diary.audioCheck, { storageId });
     if (!check.ok) throw new ConvexError(check.erro);
     try {
-      const blob = await ctx.storage.get(storageId);
+      const blob = await ctx.storage.get(storageId).catch(() => null);
       if (!blob) throw new ConvexError("Não achei o áudio. Grave de novo.");
       return { text: await transcribeAudio(await blob.arrayBuffer(), check.mime) };
     } finally {

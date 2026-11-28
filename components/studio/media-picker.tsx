@@ -7,19 +7,31 @@ import { cn } from "@/lib/utils";
 
 type MediaRow = NonNullable<ReturnType<typeof useQuery<typeof api.media.list>>>[number];
 
-/** Troca a foto do slide por outra mídia REAL da biblioteca (nada de imagem gerada). */
-export function MediaPicker({ media, selected, onPick }: { media: MediaRow[] | undefined; selected?: string; onPick: (m: MediaRow) => void }) {
+/** Escolhe uma mídia REAL da biblioteca (nada de imagem gerada): fundo do slide ou foto sobreposta. */
+export function MediaPicker({
+  media,
+  selected,
+  onPick,
+  onlyImages = false,
+  title = "Escolha uma foto ou vídeo da sua biblioteca",
+}: {
+  media: MediaRow[] | undefined;
+  selected?: string;
+  onPick: (m: MediaRow) => void;
+  onlyImages?: boolean;
+  title?: string;
+}) {
   if (media === undefined)
     return (
       <p className="text-muted-foreground flex items-center gap-1.5 text-sm">
         <Loader2 className="size-3.5 animate-spin" /> Carregando biblioteca…
       </p>
     );
-  const usable = media.filter((m) => m.url && m.status !== "erro");
+  const usable = media.filter((m) => m.url && m.status !== "erro" && (!onlyImages || m.kind === "image"));
   if (!usable.length) return <p className="text-muted-foreground text-sm">Suba fotos na Biblioteca da casa para usar aqui.</p>;
   return (
     <div className="rounded-lg border p-2">
-      <p className="text-muted-foreground mb-2 text-xs">Escolha uma foto ou vídeo da sua biblioteca</p>
+      <p className="text-muted-foreground mb-2 text-xs">{title}</p>
       <div className="grid max-h-56 grid-cols-4 gap-1.5 overflow-y-auto sm:grid-cols-6">
         {usable.map((m) => (
           <button

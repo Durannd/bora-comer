@@ -19,6 +19,10 @@ export function EditPostButton({ post, business }: { post: EditablePost & { stat
       <DialogContent
         className="flex h-dvh max-h-dvh w-screen max-w-none flex-col gap-0 rounded-none p-0 sm:h-[92dvh] sm:max-w-6xl sm:rounded-xl"
         onOpenAutoFocus={(e) => e.preventDefault()}
+        // Com um elemento selecionado (ou texto em edição), Esc só solta a seleção: não fecha o editor.
+        onEscapeKeyDown={(e) => {
+          if (document.querySelector("[data-slide-editor][data-escape-local]")) e.preventDefault();
+        }}
       >
         <DialogTitle className="sr-only">Editar post</DialogTitle>
         <DialogDescription className="sr-only">Ajuste textos, fotos e ordem dos slides antes de aprovar.</DialogDescription>

@@ -9,6 +9,7 @@
  */
 
 import type * as actions from "../actions.js";
+import type * as alerts from "../alerts.js";
 import type * as auth from "../auth.js";
 import type * as authLimits from "../authLimits.js";
 import type * as businesses from "../businesses.js";
@@ -33,11 +34,16 @@ import type * as instagram from "../instagram.js";
 import type * as integrations from "../integrations.js";
 import type * as knowledge from "../knowledge.js";
 import type * as lia from "../lia.js";
+import type * as lib_alertHtml from "../lib/alertHtml.js";
+import type * as lib_alerts from "../lib/alerts.js";
+import type * as lib_approve from "../lib/approve.js";
 import type * as lib_authEmail from "../lib/authEmail.js";
 import type * as lib_base64 from "../lib/base64.js";
 import type * as lib_calendar from "../lib/calendar.js";
+import type * as lib_clicks from "../lib/clicks.js";
 import type * as lib_copilot from "../lib/copilot.js";
 import type * as lib_crypto from "../lib/crypto.js";
+import type * as lib_email from "../lib/email.js";
 import type * as lib_gemini from "../lib/gemini.js";
 import type * as lib_guards from "../lib/guards.js";
 import type * as lib_heuristics from "../lib/heuristics.js";
@@ -56,7 +62,11 @@ import type * as lib_stats from "../lib/stats.js";
 import type * as lib_tenancy from "../lib/tenancy.js";
 import type * as lib_text from "../lib/text.js";
 import type * as lib_trendScore from "../lib/trendScore.js";
+import type * as lib_triage from "../lib/triage.js";
 import type * as lib_visibility from "../lib/visibility.js";
+import type * as lib_workOrders from "../lib/workOrders.js";
+import type * as links from "../links.js";
+import type * as linksHttp from "../linksHttp.js";
 import type * as maya from "../maya.js";
 import type * as media from "../media.js";
 import type * as nina from "../nina.js";
@@ -68,10 +78,13 @@ import type * as runs from "../runs.js";
 import type * as scheduled from "../scheduled.js";
 import type * as seed from "../seed.js";
 import type * as signals from "../signals.js";
+import type * as tables_growth from "../tables/growth.js";
+import type * as tables_ops from "../tables/ops.js";
 import type * as tenancy from "../tenancy.js";
 import type * as theo from "../theo.js";
 import type * as trends from "../trends.js";
 import type * as vera from "../vera.js";
+import type * as workOrders from "../workOrders.js";
 
 import type {
   ApiFromModules,
@@ -81,6 +94,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   actions: typeof actions;
+  alerts: typeof alerts;
   auth: typeof auth;
   authLimits: typeof authLimits;
   businesses: typeof businesses;
@@ -105,11 +119,16 @@ declare const fullApi: ApiFromModules<{
   integrations: typeof integrations;
   knowledge: typeof knowledge;
   lia: typeof lia;
+  "lib/alertHtml": typeof lib_alertHtml;
+  "lib/alerts": typeof lib_alerts;
+  "lib/approve": typeof lib_approve;
   "lib/authEmail": typeof lib_authEmail;
   "lib/base64": typeof lib_base64;
   "lib/calendar": typeof lib_calendar;
+  "lib/clicks": typeof lib_clicks;
   "lib/copilot": typeof lib_copilot;
   "lib/crypto": typeof lib_crypto;
+  "lib/email": typeof lib_email;
   "lib/gemini": typeof lib_gemini;
   "lib/guards": typeof lib_guards;
   "lib/heuristics": typeof lib_heuristics;
@@ -128,7 +147,11 @@ declare const fullApi: ApiFromModules<{
   "lib/tenancy": typeof lib_tenancy;
   "lib/text": typeof lib_text;
   "lib/trendScore": typeof lib_trendScore;
+  "lib/triage": typeof lib_triage;
   "lib/visibility": typeof lib_visibility;
+  "lib/workOrders": typeof lib_workOrders;
+  links: typeof links;
+  linksHttp: typeof linksHttp;
   maya: typeof maya;
   media: typeof media;
   nina: typeof nina;
@@ -140,10 +163,13 @@ declare const fullApi: ApiFromModules<{
   scheduled: typeof scheduled;
   seed: typeof seed;
   signals: typeof signals;
+  "tables/growth": typeof tables_growth;
+  "tables/ops": typeof tables_ops;
   tenancy: typeof tenancy;
   theo: typeof theo;
   trends: typeof trends;
   vera: typeof vera;
+  workOrders: typeof workOrders;
 }>;
 
 /**

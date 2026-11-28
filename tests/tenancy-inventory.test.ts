@@ -19,7 +19,18 @@ const RAW_ALLOWLIST = new Set([
   "seed.resetDemo", // ops: ADMIN_TOKEN obrigatório (falha fechada)
 ]);
 
-type Access = "read" | "write" | "staff" | "owner" | "authed" | "raw";
+/**
+ * HTTP actions permitidas (além das rotas do Convex Auth). Não têm usuário: cada uma exige o segredo
+ * compartilhado LINKS_SECRET (só no servidor da Vercel e no Convex), falha fechada sem ele e só chama
+ * funções internas que devolvem o destino do link — nunca dados do negócio.
+ */
+const HTTP_ALLOWLIST = new Set([
+  "linksHttp.recordClickHttp", // POST /clicks/record: conta o clique do /r/<code> (visitante já vem em hash)
+  "linksHttp.previewHttp", // GET /clicks/preview: nome público + mensagem, só para link ativo do tenant demo
+]);
+const HTTP_ROUTES = ["/clicks/record", "/clicks/preview"];
+
+type Access = "read" | "write" | "staff" | "owner" | "authed" | "raw" | "http";
 
 /**
  * Classificação de todas as funções públicas. read/write = qualquer membro (convidado da demo incluso;
@@ -92,6 +103,30 @@ const CLASSIFICATION: Record<string, Access> = {
   "tenancy.myBusinesses": "raw",
   "tenancy.joinDemo": "raw",
   "tenancy.createBusiness": "raw",
+  // Ordens de serviço (agente A): o convidado da demo opera a OS (a demo não tem dono); "verificada" é
+  // conferida no handler (canTransition: dono, ou convidado só na demo); reevaluateNow só roda na demo.
+  "workOrders.list": "read",
+  "workOrders.get": "read",
+  "workOrders.createFromAction": "write",
+  "workOrders.setStatus": "write",
+  "workOrders.toggleStep": "write",
+  "workOrders.reevaluateNow": "write",
+  "links.ensureForPost": "write",
+  "links.createForAction": "write",
+  "links.ensureBio": "write", // handler exige dono fora da demo (a demo não tem dono)
+  "links.setActive": "owner",
+  "links.list": "read",
+  "links.stats": "read",
+  "signals.approveBatch": "write",
+  "signals.undoBatch": "write", // handler: só o autor do lote ou o dono, em até 10 min
+  "signals.sla": "read",
+  "alerts.open": "read",
+  "alerts.dismiss": "write",
+  "alerts.getSettings": "owner",
+  "alerts.saveSettings": "owner",
+  "alerts.simulateNegative": "write", // handler exige o tenant demo (isDemo) + 1 a cada 3 min
+  "linksHttp.recordClickHttp": "http",
+  "linksHttp.previewHttp": "http",
 };
 
 const TENANT_WRAPPERS = ["tenantQuery", "tenantMutation", "tenantAction", "docQuery", "docMutation", "docAction"];
@@ -142,8 +177,15 @@ describe("inventário multi-tenant das funções públicas", () => {
     expect(raw.map((f) => f.key)).toEqual([]);
   });
 
-  it("nenhum httpAction fora do router de auth", () => {
-    expect(found.filter((f) => f.wrapper === "httpAction").map((f) => f.key)).toEqual([]);
+  it("nenhum httpAction fora da allowlist (protegidos por segredo)", () => {
+    expect(found.filter((f) => f.wrapper === "httpAction" && !HTTP_ALLOWLIST.has(f.key)).map((f) => f.key)).toEqual([]);
+    for (const key of HTTP_ALLOWLIST) {
+      const [mod, name] = key.split(".");
+      const src = readFileSync(join(ROOT, `${mod}.ts`), "utf8");
+      const body = src.slice(src.indexOf(`export const ${name} = httpAction(`));
+      // Toda HTTP action da allowlist passa pela checagem do segredo antes de qualquer coisa.
+      expect(body.slice(0, 200)).toContain("if (!authorized(req))");
+    }
   });
 
   it("toda função pública está classificada (e só as que existem)", () => {
@@ -159,7 +201,9 @@ describe("inventário multi-tenant das funções públicas", () => {
       const ok =
         access === "raw"
           ? RAW_ALLOWLIST.has(f.key)
-          : access === "authed"
+          : access === "http"
+            ? f.wrapper === "httpAction" && HTTP_ALLOWLIST.has(f.key)
+            : access === "authed"
             ? AUTHED_WRAPPERS.includes(f.wrapper)
             : access === "staff"
               ? tenant && f.roles === "STAFF"
@@ -191,9 +235,11 @@ describe("inventário multi-tenant das funções públicas", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("o router HTTP de topo só registra as rotas do Convex Auth", () => {
+  it("o router HTTP de topo só registra o Convex Auth e as rotas da allowlist", () => {
     const http = readFileSync(join(ROOT, "http.ts"), "utf8");
     expect(http).toContain("auth.addHttpRoutes(http)");
-    expect(http).not.toMatch(/http\.route\(/);
+    const paths = [...http.matchAll(/http\.route\(\{\s*path:\s*"([^"]+)"/g)].map((m) => m[1]);
+    expect(paths.sort()).toEqual([...HTTP_ROUTES].sort());
+    expect(http.match(/http\.route\(/g)?.length ?? 0).toBe(HTTP_ROUTES.length);
   });
 });

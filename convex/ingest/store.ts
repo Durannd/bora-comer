@@ -34,6 +34,19 @@ export const startRun = internalMutation({
   },
 });
 
+/** Já houve coleta OK desta fonte antes? (sem ela, a rodada atual é backfill) */
+export const hasOkRun = internalQuery({
+  args: { businessId: v.id("businesses"), provider: v.string() },
+  handler: async (ctx, { businessId, provider }) => {
+    const runs = await ctx.db
+      .query("ingestRuns")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .take(300);
+    return runs.some((r) => r.provider === provider && r.status === "ok");
+  },
+});
+
 export const finishRun = internalMutation({
   args: {
     runId: v.id("ingestRuns"),
@@ -47,8 +60,9 @@ export const finishRun = internalMutation({
 
 /** Insere só o que é novo (chave externId por negócio). analyzed=false → a Lia processa. */
 export const insertSignals = internalMutation({
-  args: { businessId: v.id("businesses"), items: v.array(signalItem) },
-  handler: async (ctx, { businessId, items }) => {
+  // backfill = primeira coleta OK desta fonte: nada do que chega agora alerta (evita tempestade de alerta).
+  args: { businessId: v.id("businesses"), items: v.array(signalItem), backfill: v.optional(v.boolean()) },
+  handler: async (ctx, { businessId, items, backfill }) => {
     let inserted = 0;
     for (const item of items) {
       const dupe = await ctx.db
@@ -67,7 +81,7 @@ export const insertSignals = internalMutation({
         )
         .collect();
       if (near.some((s) => !s.competitorId && s.source === item.source && s.text === item.text)) continue;
-      await ctx.db.insert("signals", { businessId, ...item, analyzed: false });
+      await ctx.db.insert("signals", { businessId, ...item, analyzed: false, alertEligible: backfill === false });
       inserted += 1;
     }
     return inserted;

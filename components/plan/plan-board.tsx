@@ -80,6 +80,8 @@ export function PlanBoard({ actions, onOpen }: { actions: PlanAction[]; onOpen: 
                             {steps.filter((s) => s.done).length}/{steps.length} passos
                           </span>
                         )}
+                        {a.workOrderNumber !== null && <span className="font-medium text-stone-700">OS #{a.workOrderNumber}</span>}
+                        {a.guard && <span className="text-sky-800">ajustado pela trava</span>}
                       </span>
                     </button>
                   </li>

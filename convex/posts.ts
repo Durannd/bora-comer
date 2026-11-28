@@ -24,6 +24,7 @@ import {
   type PublishPlan,
 } from "./lib/instagram";
 import { bestSlot } from "./lib/schedule";
+import { linksByPost } from "./links";
 import { engagementRate, learnings, simulateMetrics, type Metrics, type PostFeatures } from "./lib/learning";
 import { docMutation, STAFF, tenantQuery } from "./lib/tenancy";
 import { aspectValidator, LIMITS, normalizeSlides, parseHashtags, slideValidator, validateSlides } from "./lib/slides";
@@ -73,9 +74,13 @@ export async function listData(ctx: QueryCtx, businessId: Id<"businesses">) {
     const m = await ctx.db.get(id);
     if (m) media.set(id, { kind: m.kind, url: m.storageId ? await ctx.storage.getUrl(m.storageId) : (m.publicPath ?? null) });
   }
+  // Cliques REAIS do link rastreado (/r/<code>), sempre separados do whatsappClicks simulado de `metrics`.
+  const real = await linksByPost(ctx, businessId);
   return posts.map((p) => ({
     ...p,
     takes: p.takes.map((t) => ({ ...t, url: media.get(t.mediaId)?.url ?? null, kind: media.get(t.mediaId)?.kind ?? "image" })),
+    realWhatsappClicks: real.get(p._id)?.clicks ?? null,
+    trackedLink: real.get(p._id)?.link ?? null,
   }));
 }
 
@@ -693,6 +698,8 @@ export async function learningsForData(ctx: QueryCtx, businessId: Id<"businesses
     avgEngagement: avgEr,
     totalReach: measured.reduce((s, p) => s + p.metrics!.reach, 0),
     whatsappClicks: measured.reduce((s, p) => s + p.metrics!.whatsappClicks, 0),
+    // Medido de verdade (link rastreado); nunca somado ao whatsappClicks acima, que pode ser simulado.
+    realWhatsappClicks: [...(await linksByPost(ctx, businessId)).values()].reduce((a, b) => a + b.clicks, 0),
   };
 }
 

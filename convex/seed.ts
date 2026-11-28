@@ -7,6 +7,7 @@ import type { Id } from "./_generated/dataModel";
 import { DEMO_SLUG } from "./businesses";
 import { pseudonymize } from "./lib/text";
 import { simulateMetrics } from "./lib/learning";
+import { endOfDayBrt, excerptOf, summaryText, verdict } from "./lib/workOrders";
 
 const DAY = 86400000;
 
@@ -146,6 +147,7 @@ const DEMO_TABLES = [
   "reputationSnapshots",
   "seoChecks",
   "socialSnapshots",
+  "workOrders",
 ] as const;
 
 export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
@@ -205,8 +207,9 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
       businessId = await ctx.db.insert("businesses", fields);
     }
 
+    const signalIds = new Map<string, Id<"signals">>();
     for (const r of OWN_REVIEWS) {
-      await ctx.db.insert("signals", {
+      const signalId = await ctx.db.insert("signals", {
         businessId,
         source: r.source,
         kind: r.kind ?? "review",
@@ -217,6 +220,7 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
         analyzed: false,
         collectedVia: "seed",
       });
+      signalIds.set(r.text, signalId);
     }
 
     for (const c of COMPETITORS) {
@@ -356,6 +360,60 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
         createdAt: at,
       });
     }
+    await seedExampleWorkOrder(ctx, businessId, now, signalIds);
     return businessId;
   }
+}
+
+/**
+ * OS de exemplo já feita, com o resultado já calculado (rotulado "exemplo"): mostra o ciclo
+ * ação → ordem de serviço → reavaliação sem esperar uma semana. Os números são de exemplo (as
+ * avaliações sintéticas só ganham tema depois que a Lia as analisa), então o resultado fica fixo.
+ */
+async function seedExampleWorkOrder(ctx: MutationCtx, businessId: Id<"businesses">, now: number, signalIds: Map<string, Id<"signals">>) {
+  const createdAt = now - 10 * DAY;
+  const doneAt = now - 8 * DAY;
+  const baseline = { from: createdAt - 30 * DAY, to: createdAt, reviews: 14, mentions: 8, complaints: 6, includesExamples: true };
+  const after = { from: doneAt, to: now, reviews: 9, mentions: 4, complaints: 1 };
+  const v = verdict(baseline, after, "embalagem");
+  const evidenceText = OWN_REVIEWS.find((r) => r.daysAgo === 14 && /embalagem/i.test(r.text))!;
+  const evidenceId = signalIds.get(evidenceText.text);
+  await ctx.db.insert("workOrders", {
+    businessId,
+    number: 1,
+    title: "Trocar a embalagem da batata (chega murcha no delivery)",
+    detail: "Testar embalagem com respiro para a batata rústica e separar o molho em pote fechado.",
+    steps: [
+      { text: "Comprar 1 lote da embalagem com respiro", done: true },
+      { text: "Separar o molho em pote com tampa", done: true },
+      { text: "Avisar a equipe do jantar da mudança", done: true },
+    ],
+    owner: "cozinha",
+    shift: "jantar",
+    dueAt: endOfDayBrt(createdAt + 3 * DAY),
+    theme: "embalagem",
+    evidence: evidenceId
+      ? [{ signalId: evidenceId, source: evidenceText.source, rating: evidenceText.rating, excerpt: excerptOf(evidenceText.text) }]
+      : [],
+    why: "6 de 14 avaliações antes da mudança reclamavam da embalagem (exemplo)",
+    status: "feita",
+    history: [
+      { status: "aberta", at: createdAt },
+      { status: "em_andamento", at: createdAt + DAY },
+      { status: "feita", at: doneAt },
+    ],
+    doneAt,
+    reevaluateDays: 7,
+    baseline,
+    result: {
+      ...after,
+      verdict: v,
+      summary: summaryText("embalagem", baseline, after, v),
+      includesExamples: true,
+      at: now - 1 * DAY,
+    },
+    retries: 0,
+    example: true,
+    createdAt,
+  });
 }

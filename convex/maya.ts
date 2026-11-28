@@ -11,6 +11,8 @@ import { knowledgeBlock } from "./lib/learning";
 import { clampMinutes, ensureMetric, ensureWhy, normalizeSteps, parseDelegate, type DelegateAgent, type PlanStep } from "./lib/plan";
 import { goalFromText, humanizePrinciple, playbookBlock, principleById, selectPrinciples } from "./lib/playbook";
 import { cut } from "./lib/text";
+import { guardPlanItem, type GuardInfo } from "./lib/guards";
+import { profileTextOf } from "./lib/instagram";
 
 type PlanItem = {
   kind: "operacional" | "conteudo" | "reputacao";
@@ -91,12 +93,13 @@ export const plan = internalAction({
         why: string;
         expectedImpact: string;
         delegateTo: DelegateAgent | null;
+        guard?: GuardInfo;
       }> = [];
       let llmOk = false;
       if (hasGemini()) {
         try {
           const out = await geminiJson<{ items: PlanItem[] }>({
-            system: `Você é Maya, gerente geral do ${business.name}. O dono tem POUCO tempo. Monte o plano desta semana com 5 a 8 ações priorizadas (priority 1–5, 5 = fazer hoje), misturando: operacional (o que mudar na cozinha/entrega/atendimento para corrigir os gaps — concreto, barato, com dono claro), reputacao (responder avaliações, pedir avaliação para clientes satisfeitos) e conteudo (posts a partir das tendências e forças). Cada ação: title até 70 caracteres no imperativo, detail com o passo a passo em até 2 frases e o resultado esperado, dueLabel curto e realista a partir de "hoje" informado ("hoje", "até sexta", "esta semana"); mudança de cardápio nunca é para o mesmo dia. Também: steps = 2 a 4 passos concretos e curtos (até 12 palavras); minutos = tempo do dono; porque = 1 frase com o número real do insight (métrica/avaliações) ou da tendência; impacto = resultado esperado em 1 frase curta, sem inventar números; agente = quem pode fazer por ele (nina p/ conteúdo, lia p/ respostas, vera p/ visibilidade em IA, nenhum se for operação do dono). Ligue cada ação ao índice do insight e/ou da tendência que a motivou. Objetivo do dono: ${business.goal}. Ações de conteúdo NÃO podem pressupor desconto, cupom ou brinde: se uma oferta fizer sentido, crie antes uma ação operacional para o dono decidir a oferta (a menos que já exista nas ofertas vigentes). Use o playbook abaixo para justificar a prioridade: quando uma ação aplicar um princípio, termine o detail com "(princípio: <id>)". Português simples para o dono: copie as métricas como vieram (não recalcule porcentagens) e nunca use jargão como "share", "share negativo", "lift" ou "ratio" (diga "das reclamações", "acima da média").
+            system: `Você é Maya, gerente geral do ${business.name}. O dono tem POUCO tempo. Monte o plano desta semana com 5 a 8 ações priorizadas (priority 1–5, 5 = fazer hoje), misturando: operacional (o que mudar na cozinha/entrega/atendimento para corrigir os gaps — concreto, barato, com dono claro), reputacao (responder avaliações, pedir avaliação para clientes satisfeitos) e conteudo (posts a partir das tendências e forças). Cada ação: title até 70 caracteres no imperativo, detail com o passo a passo em até 2 frases e o resultado esperado, dueLabel curto e realista a partir de "hoje" informado ("hoje", "até sexta", "esta semana"); mudança de cardápio nunca é para o mesmo dia. Também: steps = 2 a 4 passos concretos e curtos (até 12 palavras); minutos = tempo do dono; porque = 1 frase com o número real do insight (métrica/avaliações) ou da tendência; impacto = resultado esperado em 1 frase curta, sem inventar números; agente = quem pode fazer por ele (nina p/ conteúdo, lia p/ respostas, vera p/ visibilidade em IA, nenhum se for operação do dono). Ligue cada ação ao índice do insight e/ou da tendência que a motivou. Objetivo do dono: ${business.goal}. Tom: descreva o que os clientes disseram, com contagem ("4 de 9 avaliações citam…"), sem julgar pessoas (nada de "péssimo", "descaso", "culpa da cozinha") e sem causalidade sem dado. Ações de conteúdo NÃO podem pressupor desconto, cupom ou brinde: se uma oferta fizer sentido, crie antes uma ação operacional para o dono decidir a oferta (a menos que já exista nas ofertas vigentes). Use o playbook abaixo para justificar a prioridade: quando uma ação aplicar um princípio, termine o detail com "(princípio: <id>)". Português simples para o dono: copie as métricas como vieram (não recalcule porcentagens) e nunca use jargão como "share", "share negativo", "lift" ou "ratio" (diga "das reclamações", "acima da média").
 ${playbook}${knowledgeBlock(knowledge)}`,
             parts: [
               {
@@ -211,6 +214,27 @@ ${playbook}${knowledgeBlock(knowledge)}`,
             delegateTo: "nina" as const,
           })),
         ];
+      }
+      // Trava (LLM e determinístico): conteúdo/reputação não prometem o que o dono não cadastrou; tom sem acusação.
+      const profileText = profileTextOf(business, knowledge);
+      const guarded: typeof items = [];
+      let adjusted = 0;
+      for (const item of items) {
+        const out = guardPlanItem(item, {
+          profileText,
+          trendLabel: activeTrends.find((t) => t._id === item.trendId)?.label,
+          insightTitle: topInsights.find((i) => i._id === item.insightId)?.title,
+        });
+        if (out.guard) adjusted++;
+        guarded.push(out.item);
+        if (out.extra && !guarded.some((g) => g.title === out.extra!.title)) guarded.push({ ...out.extra, delegateTo: null });
+      }
+      items = guarded;
+      if (adjusted) {
+        await ctx.runMutation(internal.runs.log, {
+          runId,
+          line: `Trava: ${adjusted} ${adjusted === 1 ? "ação ajustada" : "ações ajustadas"} (promessa fora das ofertas ou tom)`,
+        });
       }
       await ctx.runMutation(internal.actions.replace, { businessId, items });
       await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: `${items.length} ações priorizadas` });

@@ -1,7 +1,8 @@
 "use client";
 
 import { useAction, useQuery } from "convex/react";
-import { Loader2, Mail } from "lucide-react";
+import { ClipboardList, Loader2, Mail } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
@@ -36,6 +37,7 @@ function Plan({ business }: { business: Doc<"businesses"> }) {
       <PlanExperience businessId={business._id} actions={actions} />
 
       <div className="min-w-0 space-y-4">
+        <WorkOrdersSummary businessId={business._id} />
         <Section title="Resumo por e-mail" hint="Toda segunda às 8h, por e-mail">
           <Button
             variant="outline"
@@ -92,5 +94,27 @@ function Plan({ business }: { business: Doc<"businesses"> }) {
         )}
       </div>
     </div>
+  );
+}
+
+/** Atalho para o quadro de ordens de serviço (no celular, é a "aba" de ordens do Plano). */
+function WorkOrdersSummary({ businessId }: { businessId: Doc<"businesses">["_id"] }) {
+  const orders = useQuery(api.workOrders.list, { businessId });
+  const open = orders?.filter((o) => o.status === "aberta" || o.status === "em_andamento").length ?? 0;
+  const overdue = orders?.filter((o) => o.overdue).length ?? 0;
+  const measured = orders?.filter((o) => o.result?.verdict === "melhorou").length ?? 0;
+  return (
+    <Section title="Ordens de serviço" hint="Tarefas da cozinha, entrega e atendimento, com conferência depois">
+      <p className="text-muted-foreground text-sm">
+        {orders === undefined
+          ? "Carregando…"
+          : `${open} em aberto${overdue ? ` · ${overdue} atrasada${overdue > 1 ? "s" : ""}` : ""}${measured ? ` · ${measured} com melhora medida` : ""}`}
+      </p>
+      <Button variant="outline" asChild className="mt-3 min-h-11">
+        <Link href="/ordens">
+          <ClipboardList /> Ver ordens
+        </Link>
+      </Button>
+    </Section>
   );
 }

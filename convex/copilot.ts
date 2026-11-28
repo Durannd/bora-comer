@@ -22,6 +22,7 @@ import { GEMINI_MODEL, GeminiError, geminiJson, hasGemini, isRetryable } from ".
 import type { ReputationStats } from "./lib/stats";
 import { liftLabel } from "./lib/learning";
 import {
+  annotatePromises,
   buildFunctionDeclarations,
   fairRatingComparison,
   followUpSuggestions,
@@ -51,6 +52,9 @@ import {
 import { consumeBudget, libraryProblem } from "./lib/protect";
 import { authedMutation, docQuery, membershipOf, requireMember, STAFF, tenantMutation, tenantQuery, type Role } from "./lib/tenancy";
 import { insertVisibilityAction } from "./vera";
+import { markApproved } from "./lib/approve";
+import { accusatoryTerms, planPromises, publicReplyProblem } from "./lib/guards";
+import { profileTextOf } from "./lib/instagram";
 
 type ToolCall = NonNullable<Doc<"chatMessages">["toolCalls"]>[number];
 type PendingAction = NonNullable<Doc<"chatMessages">["pendingAction"]>;
@@ -167,7 +171,7 @@ export const confirmAction = authedMutation({
     try {
       // Toda falha acontece ANTES da primeira escrita (validação, trava, orçamento): capturar é seguro.
       if (STAFF_TOOLS.has(pending.tool) && !STAFF.includes(tenant.role)) throw new ConvexError(STAFF_ONLY_MESSAGE);
-      result = await executeWrite(ctx, tenant.businessId, tenant.role, pending.tool, parseArgs(pending.args));
+      result = await executeWrite(ctx, tenant.businessId, tenant.role, pending.tool, parseArgs(pending.args), tenant.userId);
     } catch (error) {
       const reason = error instanceof ConvexError ? String(error.data) : "Não consegui concluir a ação agora. Tente de novo em instantes.";
       await finish("erro", reason, `Não deu: ${reason}`);
@@ -198,6 +202,17 @@ const KNOWLEDGE_LABEL: Record<string, string> = { oferta: "oferta", fato: "fato"
 
 type DbReader = GenericDatabaseReader<DataModel>;
 
+/** Ofertas que o dono cadastrou (mesma fonte da Nina e da publicação) — sempre do negócio da conversa. */
+async function profileTextFor(db: DbReader, businessId: Id<"businesses">): Promise<string> {
+  const business = await db.get(businessId);
+  if (!business) return "";
+  const knowledge = await db
+    .query("knowledge")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .collect();
+  return profileTextOf(business, knowledge);
+}
+
 /** Confere a proposta contra o banco e devolve o rótulo construído pelo servidor (nunca texto do modelo). */
 async function describeWrite(
   db: DbReader,
@@ -224,6 +239,9 @@ async function describeWrite(
         return { erro: "avaliação não encontrada; use um id de buscar_avaliacoes" };
       const text = (s("texto") || sig.replyDraft || "").slice(0, 1200);
       if (!text) return { erro: "essa avaliação não tem rascunho; proponha o texto da resposta" };
+      // Trava: resposta pública não promete o que não está nas ofertas nem julga ninguém (sem cartão).
+      const problem = publicReplyProblem(text, await profileTextFor(db, businessId));
+      if (problem) return { erro: problem };
       return {
         label: `Aprovar resposta à avaliação ${sig.rating ? `${sig.rating}★ ` : ""}do ${sig.source}: “${short(sig.text, 90)}”\n\nResposta: ${text}`,
         args: { avaliacao_id: sig._id, texto: text },
@@ -273,6 +291,14 @@ async function describeWrite(
       if (!run || run.businessId !== businessId || !rec)
         return { erro: "recomendação não encontrada; use medicao_id e indice de visibilidade_ia" };
       if (rec.addedToPlan) return { erro: "essa recomendação já está no plano" };
+      const kind = rec.owner === "nina" ? "conteudo" : rec.owner === "lia" ? "reputacao" : "operacional";
+      const promises = planPromises({ kind, title: rec.title, detail: rec.detail }, await profileTextFor(db, businessId));
+      if (promises.length)
+        return {
+          erro: `a recomendação promete ${promises.join(", ")}, que não está nas ofertas cadastradas; sugira cadastrar a oferta em Negócio antes`,
+        };
+      const tone = accusatoryTerms(`${rec.title} ${rec.detail}`);
+      if (tone.length) return { erro: `a recomendação tem tom acusatório (${tone.join(", ")}); não dá para colocar no plano assim` };
       return { label: `Colocar no plano da semana: “${short(rec.title, 120)}”`, args: { medicao_id: run._id, indice } };
     }
     default:
@@ -286,6 +312,7 @@ async function executeWrite(
   role: Role,
   tool: string,
   raw: Record<string, unknown>,
+  userId?: Id<"users">,
 ): Promise<string> {
   // Revalida (ids do mesmo negócio, papel, estado): o estado pode ter mudado entre a proposta e o clique.
   const checked = await describeWrite(ctx.db, businessId, role, tool, raw);
@@ -304,7 +331,8 @@ async function executeWrite(
     }
     case "aprovar_resposta":
       // Na demo a resposta é registrada; em produção vai pela Business Profile API / iFood Merchant API.
-      await ctx.db.patch(args.avaliacao_id as Id<"signals">, { replyDraft: args.texto as string, replyStatus: "aprovada" });
+      // Mesmo caminho da Escuta: guarda o estado anterior, quem aprovou (SLA) e fecha o alerta do sinal.
+      await markApproved(ctx, (await ctx.db.get(args.avaliacao_id as Id<"signals">))!, args.texto as string, userId);
       return "resposta aprovada";
     case "criar_rascunho_post":
       await consumeBudget(ctx, businessId, 2);
@@ -387,6 +415,13 @@ export const loadContext = internalQuery({
       businessId: business._id,
       role: tenant.role,
       business: { name: business.name, niche: business.niche, neighborhood: business.neighborhood, city: business.city },
+      profileText: await profileTextFor(ctx.db, business._id),
+      competitorNames: (
+        await ctx.db
+          .query("competitors")
+          .withIndex("by_business", (q) => q.eq("businessId", business._id))
+          .take(50)
+      ).map((c) => c.name),
       history,
       userTurns,
     };
@@ -1049,7 +1084,12 @@ export const respond = internalAction({
           );
       await patch({
         status: "ok",
-        content: dropPhantomCardMention(stripIds(answer), Boolean(pending)).slice(0, 6000),
+        // Só rótulo (conversa privada com o dono): avisa quando o texto cita oferta que não está cadastrada.
+        content: annotatePromises(
+          dropPhantomCardMention(stripIds(answer), Boolean(pending)).slice(0, 5800),
+          context.profileText,
+          context.competitorNames,
+        ),
         pendingAction: pending,
         suggestions,
       });

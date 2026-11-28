@@ -10,6 +10,7 @@ const insightInput = v.object({
   severity: v.number(),
   evidence: v.array(v.id("signals")),
   metric: v.optional(v.string()),
+  guard: v.optional(v.object({ flags: v.array(v.string()), fix: v.string() })),
 });
 
 export async function listData(ctx: QueryCtx, businessId: Id<"businesses">) {

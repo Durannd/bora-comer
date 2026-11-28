@@ -10,6 +10,12 @@ crons.weekly("ciclo-semanal-relatorio", { dayOfWeek: "monday", hourUTC: 11, minu
 // Analytics do Instagram 1x/dia (7h de Brasília), só para negócios com Instagram conectado.
 crons.daily("instagram-analytics", { hourUTC: 10, minuteUTC: 0 }, internal.instagram.syncAll, {});
 
+// Coleta automática de avaliações a cada 6h (só negócios reais com fonte conectada; respeita o orçamento).
+crons.interval("coleta-avaliacoes", { hours: 6 }, internal.scheduled.ingestAll, {});
+
+// Retenção: cliques do link rastreado e alertas fechados com mais de 90 dias (4h de Brasília).
+crons.daily("limpeza-retencao", { hourUTC: 7, minuteUTC: 0 }, internal.scheduled.purgeOld, {});
+
 crons.interval("vigia-execucoes", { minutes: 10 }, internal.scheduled.watchdog, {});
 
 export default crons;

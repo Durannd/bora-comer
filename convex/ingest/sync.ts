@@ -21,6 +21,7 @@ import {
   type PageSpeedSummary,
   type ReputationReading,
 } from "../lib/ingest";
+import type { AutoSyncKey } from "../lib/alerts";
 import { STAFF, tenantAction } from "../lib/tenancy";
 import { fetchGoogleMapsReviews } from "./apifyGoogleMaps";
 import { fetchIfood } from "./apifyIfood";
@@ -119,25 +120,62 @@ export const runProvider = tenantAction({
   },
 });
 
+/** Orçamento extra da coleta automática: a Lia que ela acorda (Gemini) não tem clique de ninguém pagando. */
+const AUTO_LIA_UNITS = 2;
+/** Maior custo de uma fonte + a Lia: o cron só agenda com pelo menos isso livre no dia. */
+export const AUTO_MIN_UNITS = Math.max(...Object.values(UNITS)) + AUTO_LIA_UNITS + 1;
+const AUTO_KEY: Record<IngestProvider, AutoSyncKey> = {
+  google_places: "google_places",
+  apify_google_maps: "apify",
+  apify_reclameaqui: "apify",
+  apify_ifood: "apify",
+  instagram: "instagram",
+};
+export const autoKeyOf = (provider: string): AutoSyncKey | null => AUTO_KEY[provider as IngestProvider] ?? null;
+
+/** Coleta automática (cron): agenda as fontes prontas das chaves devidas, escalonadas. Sem usuário. */
+export const autoRun = internalAction({
+  args: { businessId: v.id("businesses"), keys: v.array(v.union(v.literal("google_places"), v.literal("instagram"), v.literal("apify"))) },
+  handler: async (ctx, { businessId, keys }): Promise<number> => {
+    const { business } = await ctx.runQuery(internal.ingest.store.context, { businessId });
+    if (business.isDemo) return 0; // a demo nunca coleta sozinha
+    const rows: Rows = await ctx.runQuery(internal.integrations.rows, { businessId });
+    let i = 0;
+    for (const provider of ALL) {
+      if (!keys.includes(AUTO_KEY[provider]) || missing(provider, rows, business)) continue;
+      await ctx.scheduler.runAfter(i * 5000, internal.ingest.sync.syncProvider, { businessId, provider, auto: true });
+      i += 1;
+    }
+    return i;
+  },
+});
+
 type Result = { signals: NormalizedSignal[]; reputation: ReputationReading | null; collectedVia: string; fetched: number };
 
 export const syncProvider = internalAction({
-  args: { businessId: v.id("businesses"), provider: ingestProviderValidator },
-  handler: async (ctx, { businessId, provider }): Promise<{ fetched: number; inserted: number }> => {
+  // auto = agendada pela coleta automática (cron): também paga a Lia que ela vai acordar.
+  args: { businessId: v.id("businesses"), provider: ingestProviderValidator, auto: v.optional(v.boolean()) },
+  handler: async (ctx, { businessId, provider, auto }): Promise<{ fetched: number; inserted: number }> => {
     const runId = await ctx.runMutation(internal.runs.start, { businessId, agent: "lia", task: `Coletando ${LABEL[provider]}` });
     const log = (line: string) => ctx.runMutation(internal.runs.log, { runId, line });
     const cred = CREDENTIAL[provider];
     let ingestRunId: Id<"ingestRuns"> | null = null;
     try {
       // Trava contra execução duplicada + orçamento diário (lança erro amigável).
-      ingestRunId = await ctx.runMutation(internal.ingest.store.startRun, { businessId, provider, units: UNITS[provider] });
+      // Sem coleta OK anterior desta fonte, esta é o backfill (histórico): não gera alerta.
+      const backfill = !(await ctx.runQuery(internal.ingest.store.hasOkRun, { businessId, provider }));
+      ingestRunId = await ctx.runMutation(internal.ingest.store.startRun, {
+        businessId,
+        provider,
+        units: UNITS[provider] + (auto ? AUTO_LIA_UNITS : 0),
+      });
       const { business, competitorRatings } = await ctx.runQuery(internal.ingest.store.context, { businessId });
       const rows: Rows = await ctx.runQuery(internal.integrations.rows, { businessId });
       const secret = await secretFor(rows, business, cred);
       if (!secret) throw new Error("Sem chave para esta fonte.");
       const result = await collect(ctx, { provider, secret, rows, business, competitorRatings, log });
       const inserted: number = result.signals.length
-        ? await ctx.runMutation(internal.ingest.store.insertSignals, { businessId, items: result.signals })
+        ? await ctx.runMutation(internal.ingest.store.insertSignals, { businessId, items: result.signals, backfill })
         : 0;
       if (result.reputation) {
         await ctx.runMutation(internal.ingest.store.snapshot, { businessId, ...result.reputation, collectedVia: result.collectedVia });

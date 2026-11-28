@@ -8,6 +8,8 @@ import { geminiJson, hasGemini } from "./lib/gemini";
 import { computeStats, type ReputationStats } from "./lib/stats";
 import { cut } from "./lib/text";
 import { shareLabel } from "./lib/learning";
+import { allowedNumbers, guardInsights, type GuardInfo } from "./lib/guards";
+import { profileTextOf } from "./lib/instagram";
 
 type Insight = {
   kind: "gap" | "forca" | "oportunidade" | "ameaca";
@@ -16,6 +18,7 @@ type Insight = {
   severity: number;
   evidence: Id<"signals">[];
   metric?: string;
+  guard?: GuardInfo;
 };
 
 const schema = {
@@ -116,14 +119,27 @@ export const run = internalAction({
       task: "Diagnosticando gaps e comparando com concorrentes",
     });
     try {
-      const { business, competitors, signals }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
+      const { business, competitors, signals, knowledge }: BusinessContext = await ctx.runQuery(internal.businesses.context, {
+        businessId,
+      });
       const own = signals.filter((s) => !s.competitorId && s.analyzed);
       const stats = computeStats(signals);
       await ctx.runMutation(internal.runs.log, {
         runId,
         line: `Nota média ${stats.averageRating ?? "—"} · score ${stats.score}/100 · ${stats.total} sinais`,
       });
-      let items = deterministicInsights(stats, own, competitors);
+      const deterministic = deterministicInsights(stats, own, competitors);
+      let items: Insight[] = deterministic;
+      // Trava: mesma fonte de ofertas da Nina e da publicação; números permitidos = os que o código calculou.
+      const guardCtx = {
+        profileText: profileTextOf(business, knowledge),
+        competitorNames: competitors.map((c) => c.name),
+        allowed: allowedNumbers(stats, [
+          ...deterministic.flatMap((d) => [d.title, d.detail, d.metric]),
+          ...competitors.flatMap((c) => [...c.strengths, c.notes, ...c.topFormats]),
+        ]),
+        deterministic,
+      };
 
       if (hasGemini() && own.length) {
         try {
@@ -138,7 +154,7 @@ export const run = internalAction({
               metric?: string;
             }>;
           }>({
-            system: `Você é Davi, analista de dados do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). Objetivo do dono: "${business.goal}". Gere de 4 a 7 insights ACIONÁVEIS: gaps (o que está custando nota/pedidos), forças (o que os clientes amam e deve virar conteúdo), oportunidades (o que concorrentes fazem e nós não) e ameaças. Use os números das métricas fornecidas (não recalcule nem invente) e cite evidências pelo índice do sinal. title: até 70 caracteres, direto. detail: até 2 frases com o porquê e o impacto. severity de 1 a 5. metric: um número curto que comprove (ex.: "6 de 9 pedidos de delivery"). Compare explicitamente com concorrentes quando houver dado. Escreva em português simples para o dono: use as porcentagens já prontas (campo "reclamacoes"/"elogios" de cada tema) exatamente como vieram; nunca use jargão como "share", "share negativo", "lift" ou "ratio" (diga "das menções são reclamações", "acima/abaixo da média").`,
+            system: `Você é Davi, analista de dados do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). Objetivo do dono: "${business.goal}". Gere de 4 a 7 insights ACIONÁVEIS: gaps (o que está custando nota/pedidos), forças (o que os clientes amam e deve virar conteúdo), oportunidades (o que concorrentes fazem e nós não) e ameaças. Use os números das métricas fornecidas (não recalcule nem invente) e cite evidências pelo índice do sinal. title: até 70 caracteres, direto. detail: até 2 frases com o porquê e o impacto. severity de 1 a 5. metric: um número curto que comprove (ex.: "6 de 9 pedidos de delivery"). Compare explicitamente com concorrentes quando houver dado. Escreva em português simples para o dono: use as porcentagens já prontas (campo "reclamacoes"/"elogios" de cada tema) exatamente como vieram; nunca use jargão como "share", "share negativo", "lift" ou "ratio" (diga "das menções são reclamações", "acima/abaixo da média"). Tom: descreva o que os clientes disseram, sempre com contagem ("4 de 9 avaliações citam…"); não julgue pessoas (nada de "péssimo", "descaso", "atendimento inexistente", "culpa da cozinha") e não afirme causa sem dado. Não sugira desconto, cupom ou brinde.`,
             parts: [
               {
                 text: JSON.stringify({
@@ -188,7 +204,16 @@ export const run = internalAction({
               .map((n) => recent[n]._id),
             metric: cut(i.metric, 60) || undefined,
           }));
-          if (llm.length >= 3) items = llm;
+          if (llm.length >= 3) {
+            const guarded = guardInsights<Insight>(llm, guardCtx);
+            items = guarded.items;
+            if (guarded.adjusted) {
+              await ctx.runMutation(internal.runs.log, {
+                runId,
+                line: `Trava: ${guarded.adjusted} ${guarded.adjusted === 1 ? "trecho ajustado" : "trechos ajustados"} (promessa, tom ou número sem fonte)`,
+              });
+            }
+          }
         } catch (error) {
           await ctx.runMutation(internal.runs.log, {
             runId,

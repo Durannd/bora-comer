@@ -1,11 +1,12 @@
 "use client";
 
 import { useAction, useMutation, useQuery } from "convex/react";
-import { ArrowRight, Bot, CheckCircle2, Clock, Loader2, MessageCircle, Quote, Target, X, Zap } from "lucide-react";
+import { ArrowRight, Bot, CheckCircle2, ClipboardList, Clock, Loader2, MessageCircle, Quote, Target, X, Zap } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { GuardBadge } from "@/components/app/guard-badge";
 import { KindBadge } from "@/components/app/ui-bits";
 import { setCopilotPrefill } from "@/components/copilot/prefill";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ import { plainText, splitPrinciples } from "@/lib/plain-text";
 import { cn } from "@/lib/utils";
 import { celebrate } from "./celebrate";
 import { delegateOf, KIND_ICON, KIND_TONE, type PlanAction } from "./types";
+import { WorkOrderSheet } from "./work-order-sheet";
 
 /** `actions.delegate` pode devolver só a mensagem ou `{ message, href? }`. */
 function delegateResult(res: unknown): { message: string; href?: string } {
@@ -74,6 +76,7 @@ export function ActionCard({
   const [delegating, setDelegating] = useState(false);
   const [watchSince, setWatchSince] = useState<number | null>(null);
   const [completing, setCompleting] = useState(false);
+  const [osOpen, setOsOpen] = useState(false);
 
   const Icon = KIND_ICON[a.kind];
   const agent = delegateOf(a);
@@ -146,6 +149,7 @@ export function ActionCard({
         <div className="min-w-0 flex-1">
           <div className="mb-1 flex flex-wrap items-center gap-1.5 text-xs">
             <KindBadge kind={a.kind} />
+            <GuardBadge guard={a.guard} />
             <span className="text-ember font-medium">{done ? "Concluída" : bucketLabel}</span>
             {showDue && !done && <span className="text-muted-foreground">· {a.dueLabel}</span>}
             {position && <span className="text-muted-foreground ml-auto tabular-nums">{position}</span>}
@@ -281,6 +285,16 @@ export function ActionCard({
             {delegating ? <Loader2 className="animate-spin" /> : <Bot />}
             {delegating ? `${AGENTS[agent].name} trabalhando…` : `Fazer por mim (${AGENTS[agent].name})`}
           </Button>
+        ) : a.kind === "operacional" && a.workOrderNumber !== null ? (
+          <Button variant="outline" asChild className="min-h-11">
+            <Link href="/ordens">
+              <ClipboardList /> Ver OS #{a.workOrderNumber}
+            </Link>
+          </Button>
+        ) : a.kind === "operacional" && !done ? (
+          <Button variant="outline" onClick={() => setOsOpen(true)} className="min-h-11">
+            <ClipboardList /> Virar ordem de serviço
+          </Button>
         ) : (
           <span className="hidden sm:block" />
         )}
@@ -301,6 +315,7 @@ export function ActionCard({
           {done ? "Reabrir" : "Concluir"}
         </Button>
       </div>
+      {osOpen && <WorkOrderSheet action={a} businessId={businessId} open={osOpen} onOpenChange={setOsOpen} />}
     </article>
   );
 }

@@ -35,6 +35,7 @@ import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { formatDateTime, formatDecimal } from "@/lib/agents";
 import { downloadPostIcs, downloadPostText } from "@/lib/export-post";
+import { TrackedLinkButton } from "@/components/app/tracked-link";
 import { cn } from "@/lib/utils";
 
 export default function EstudioPage() {
@@ -396,8 +397,14 @@ function PostCard({
             <dd className="text-right tabular-nums">{post.metrics.likes.toLocaleString("pt-BR")}</dd>
             <dt className="text-muted-foreground">Salvamentos</dt>
             <dd className="text-right tabular-nums">{post.metrics.saves.toLocaleString("pt-BR")}</dd>
-            <dt className="text-muted-foreground">Cliques no WhatsApp</dt>
+            <dt className="text-muted-foreground">Cliques no WhatsApp{post.metrics.source === "simulado" ? " (simulado)" : ""}</dt>
             <dd className="text-right tabular-nums">{post.metrics.whatsappClicks.toLocaleString("pt-BR")}</dd>
+            {post.realWhatsappClicks !== null && (
+              <>
+                <dt className="text-basil font-medium">Cliques reais (link)</dt>
+                <dd className="text-basil text-right font-medium tabular-nums">{post.realWhatsappClicks.toLocaleString("pt-BR")}</dd>
+              </>
+            )}
             {post.metrics.source === "simulado" && (
               <dd className="text-muted-foreground col-span-2 text-[10px]">métricas simuladas · Instagram não conectado</dd>
             )}
@@ -407,6 +414,11 @@ function PostCard({
           <p className={cn("mt-2 text-xs", post.render.status === "erro" ? "text-destructive" : "text-muted-foreground")}>
             Render {post.render.provider}: {post.render.status} {post.render.error}
           </p>
+        )}
+        {(post.status === "agendado" || post.status === "publicado") && post.cta.channel.toLowerCase() === "whatsapp" && (
+          <div className="mt-3">
+            <TrackedLinkButton businessId={post.businessId} postId={post._id} existing={post.trackedLink} />
+          </div>
         )}
         {post.publishBlock && (
           <div role="alert" className="mt-3 flex gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">

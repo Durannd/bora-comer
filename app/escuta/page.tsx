@@ -1,20 +1,26 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { Check, CheckCheck, ChevronDown, Copy, Loader2, MessageSquareReply, SlidersHorizontal, Star } from "lucide-react";
+import { BellRing, Check, CheckCheck, ChevronDown, Clock, Copy, Loader2, MessageSquareReply, SlidersHorizontal, Star, Undo2 } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
+import { AlertSettings } from "@/components/app/alert-settings";
 import { LocalSeoCard, OriginBadge, ReputationCard } from "@/components/app/reputation-card";
+import { SlaCard } from "@/components/app/sla-card";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { BATCH_MAX, overdueHours, overdueLabel } from "@/convex/lib/triage";
 import { isPraise, relativeTime, signalUrgency, SOURCE_LABEL, THEME_LABEL } from "@/lib/agents";
-import { needsYou as needsYouOf, praiseToApprove as praiseToApproveOf } from "@/lib/counters";
+import { needsYou as needsYouOf, overdue as overdueOf, praiseToApprove as praiseToApproveOf } from "@/lib/counters";
+import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
 export default function EscutaPage() {
@@ -44,15 +50,27 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
   const [sentiment, setSentiment] = useState<string | undefined>();
   const signals = useQuery(api.signals.list, { businessId: business._id, source, theme, sentiment });
   const stats = useQuery(api.signals.stats, { businessId: business._id });
-  const approve = useMutation(api.signals.approveReply);
+  const approveBatch = useMutation(api.signals.approveBatch);
+  const undoBatch = useMutation(api.signals.undoBatch);
+  const openAlerts = useQuery(api.alerts.open, { businessId: business._id });
+  const urgentIds = useMemo(() => new Set((openAlerts ?? []).map((a) => a.signalId as string)), [openAlerts]);
+  const [now] = useState(() => Date.now());
   const [approvingAll, setApprovingAll] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [reviewed, setReviewed] = useState(false);
+  const [lastBatch, setLastBatch] = useState<{ batchId: string; approved: number } | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   // `?filtro=pendentes` (link do Painel) mostra só o que precisa de você.
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  const pendingOnly = searchParams.get("filtro") === "pendentes";
-  const setPendingOnly = (on: boolean) => router.replace(on ? `${pathname}?filtro=pendentes` : pathname, { scroll: false });
+  // `?filtro=pendentes` (link do Painel) ou `?filtro=atrasadas` (card do SLA); `?sinal=<id>` (alerta) rola até o card.
+  const filtro = searchParams.get("filtro");
+  const overdueOnly = filtro === "atrasadas";
+  const pendingOnly = filtro === "pendentes" || overdueOnly;
+  const highlight = searchParams.get("sinal");
+  const setFilter = (value: "pendentes" | "atrasadas" | null) =>
+    router.replace(value ? `${pathname}?filtro=${value}` : pathname, { scroll: false });
   const activeFilters = [source, theme, sentiment].filter(Boolean).length;
 
   const { needsYou, praise } = useMemo(() => {
@@ -64,30 +82,67 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
         b.date - a.date,
     );
     const nonPraise = sorted.filter((s) => !isPraise(s));
+    if (overdueOnly) return { needsYou: overdueOf(sorted, now), praise: [] };
     return {
       needsYou: pendingOnly ? needsYouOf(nonPraise) : nonPraise,
       praise: pendingOnly ? [] : sorted.filter((s) => isPraise(s)),
     };
-  }, [signals, pendingOnly]);
+  }, [signals, pendingOnly, overdueOnly, now]);
   const praiseToApprove = praiseToApproveOf(praise);
   // Mesma regra do Painel: não é elogio e ainda não tem resposta aprovada.
   const pendingCount = needsYouOf(signals ?? []).length;
+  const overdueCount = overdueOf(signals ?? [], now).length;
 
+  // Alerta do Painel: rola até o sinal destacado (o destaque em si é só CSS, sem estado).
+  useEffect(() => {
+    if (!highlight || !signals) return;
+    document.getElementById(`sinal-${highlight}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [highlight, signals]);
+
+  async function undo(batchId: string) {
+    try {
+      const { restored } = await undoBatch({ businessId: business._id, batchId });
+      toast.success(`${restored} ${restored === 1 ? "aprovação desfeita" : "aprovações desfeitas"}`);
+      setLastBatch(null);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  }
+
+  // Lote no servidor (atômico, revalida cada elogio). Mais de 50: fatias de 50; o Desfazer desfaz a última fatia.
   async function approveAllPraise() {
     setApprovingAll(true);
-    let ok = 0;
+    let approved = 0;
+    let skipped = 0;
+    let last: { batchId: string; approved: number } | null = null;
     try {
-      for (const s of praiseToApprove) {
-        await approve({ signalId: s._id, text: s.replyDraft! });
-        ok += 1;
+      for (let i = 0; i < praiseToApprove.length; i += BATCH_MAX) {
+        const slice = praiseToApprove.slice(i, i + BATCH_MAX);
+        const res = await approveBatch({ businessId: business._id, ids: slice.map((s) => s._id), source });
+        approved += res.approved;
+        skipped += res.skipped.length;
+        if (res.batchId) last = { batchId: res.batchId, approved: res.approved };
       }
-      toast.success(`${ok} ${ok === 1 ? "resposta aprovada" : "respostas aprovadas"} · falta publicar`);
+      setConfirmOpen(false);
+      setLastBatch(last);
+      const sliced = praiseToApprove.length > BATCH_MAX;
+      toast.success(`${approved} ${approved === 1 ? "resposta aprovada" : "respostas aprovadas"} · falta publicar`, {
+        description: [
+          skipped ? `${skipped} pulada${skipped === 1 ? "" : "s"} (o servidor conferiu cada uma)` : "",
+          sliced && last ? `Desfazer vale para a última fatia (${last.approved}).` : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
+        duration: 10000,
+        action: last ? { label: "Desfazer", onClick: () => undo(last!.batchId) } : undefined,
+      });
     } catch (error) {
-      toast.error(`Parou em ${ok} de ${praiseToApprove.length}: ${(error as Error).message}`);
+      toast.error(`Parou em ${approved} de ${praiseToApprove.length}: ${errorMessage(error)}`);
     } finally {
       setApprovingAll(false);
     }
   }
+  const praiseLabel = `Aprovar ${praiseToApprove.length} ${praiseToApprove.length === 1 ? "elogio" : "elogios"}${source ? ` do ${SOURCE_LABEL[source] ?? source}` : ""}`;
 
   return (
     <div className="grid gap-4 lg:grid-cols-[280px_1fr] lg:gap-6">
@@ -169,6 +224,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
               ))}
             </ul>
           </Section>
+          <AlertSettings business={business} />
           <ReputationCard businessId={business._id} />
           <LocalSeoCard businessId={business._id} />
           <p className="text-muted-foreground px-1 text-[11px] leading-relaxed">
@@ -179,11 +235,12 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
       </aside>
 
       <div className="min-w-0 space-y-6">
+        <SlaCard businessId={business._id} compact />
         <div className="flex flex-wrap gap-2" role="group" aria-label="O que mostrar">
           <button
             type="button"
             aria-pressed={!pendingOnly}
-            onClick={() => setPendingOnly(false)}
+            onClick={() => setFilter(null)}
             className={cn(
               "min-h-11 rounded-full border px-4 text-sm",
               !pendingOnly ? "bg-foreground text-background border-foreground" : "bg-card hover:bg-muted",
@@ -193,15 +250,31 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
           </button>
           <button
             type="button"
-            aria-pressed={pendingOnly}
-            onClick={() => setPendingOnly(true)}
+            aria-pressed={pendingOnly && !overdueOnly}
+            onClick={() => setFilter("pendentes")}
             className={cn(
               "min-h-11 rounded-full border px-4 text-sm",
-              pendingOnly ? "bg-foreground text-background border-foreground" : "bg-card hover:bg-muted",
+              pendingOnly && !overdueOnly ? "bg-foreground text-background border-foreground" : "bg-card hover:bg-muted",
             )}
           >
             Só o que precisa de você{signals ? ` (${pendingCount})` : ""}
           </button>
+          <button
+            type="button"
+            aria-pressed={overdueOnly}
+            onClick={() => setFilter("atrasadas")}
+            className={cn(
+              "min-h-11 rounded-full border px-4 text-sm",
+              overdueOnly ? "border-red-700 bg-red-700 text-white" : "bg-card hover:bg-muted",
+            )}
+          >
+            Só atrasadas{signals ? ` (${overdueCount})` : ""}
+          </button>
+          {lastBatch && (
+            <Button variant="outline" className="min-h-11 rounded-full" onClick={() => undo(lastBatch.batchId)}>
+              <Undo2 /> Desfazer último lote ({lastBatch.approved})
+            </Button>
+          )}
         </div>
         {signals === undefined ? (
           <div className="space-y-3" aria-busy="true" aria-label="Carregando avaliações">
@@ -212,7 +285,10 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
         ) : signals.length === 0 ? (
           <p className="text-muted-foreground text-sm">Nada com esses filtros.</p>
         ) : pendingOnly && needsYou.length === 0 ? (
-          <p className="text-muted-foreground text-sm">Nada esperando sua resposta{activeFilters ? " com esses filtros" : ""}.</p>
+          <p className="text-muted-foreground text-sm">
+            {overdueOnly ? "Nada atrasado" : "Nada esperando sua resposta"}
+            {activeFilters ? " com esses filtros" : ""}.
+          </p>
         ) : (
           <>
             {needsYou.length > 0 && (
@@ -227,7 +303,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
                   </p>
                 </div>
                 {needsYou.map((s) => (
-                  <SignalCard key={s._id} signal={s} />
+                  <SignalCard key={s._id} signal={s} now={now} urgent={urgentIds.has(s._id)} highlighted={highlight === s._id} />
                 ))}
               </section>
             )}
@@ -241,20 +317,58 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
                     <p className="text-muted-foreground text-xs">Agradecer rende cliente fiel. A Lia já escreveu as respostas.</p>
                   </div>
                   {praiseToApprove.length > 0 && (
-                    <Button size="sm" className="bg-basil hover:bg-basil/90 text-white" disabled={approvingAll} onClick={approveAllPraise}>
-                      {approvingAll ? <Loader2 className="animate-spin" /> : <CheckCheck />} Aprovar todos os elogios (
-                      {praiseToApprove.length})
+                    <Button
+                      size="sm"
+                      className="bg-basil hover:bg-basil/90 text-white"
+                      disabled={approvingAll}
+                      onClick={() => {
+                        setReviewed(false);
+                        setConfirmOpen(true);
+                      }}
+                    >
+                      <CheckCheck /> {praiseLabel}
                     </Button>
                   )}
                 </div>
                 {praise.map((s) => (
-                  <SignalCard key={s._id} signal={s} />
+                  <SignalCard key={s._id} signal={s} now={now} urgent={urgentIds.has(s._id)} highlighted={highlight === s._id} />
                 ))}
               </section>
             )}
           </>
         )}
       </div>
+      <Dialog open={confirmOpen} onOpenChange={(o) => !approvingAll && setConfirmOpen(o)}>
+        <DialogContent>
+          <DialogTitle>{praiseLabel}?</DialogTitle>
+          <DialogDescription>
+            Só elogios com resposta pronta{source ? ` do ${SOURCE_LABEL[source] ?? source}` : ""}. Reclamações nunca entram no lote: elas são
+            uma a uma. Dá para desfazer por 10 minutos.
+          </DialogDescription>
+          <ul className="space-y-2 text-sm">
+            {praiseToApprove.slice(0, 3).map((s) => (
+              <li key={s._id} className="rounded-lg border-l-4 border-emerald-600 bg-emerald-50/60 p-2">
+                <span className="text-muted-foreground block text-[11px]">
+                  {SOURCE_LABEL[s.source]} · {s.author}
+                </span>
+                {s.replyDraft}
+              </li>
+            ))}
+          </ul>
+          {praiseToApprove.length > 3 && <p className="text-muted-foreground text-xs">e mais {praiseToApprove.length - 3}.</p>}
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox checked={reviewed} onCheckedChange={(c) => setReviewed(c === true)} /> Revisei por amostragem (opcional)
+          </label>
+          <DialogFooter>
+            <Button variant="outline" disabled={approvingAll} onClick={() => setConfirmOpen(false)}>
+              Cancelar
+            </Button>
+            <Button className="bg-basil hover:bg-basil/90 text-white" disabled={approvingAll} onClick={approveAllPraise}>
+              {approvingAll ? <Loader2 className="animate-spin" /> : <CheckCheck />} Aprovar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -289,15 +403,43 @@ function Chips({
   );
 }
 
-function SignalCard({ signal }: { signal: Doc<"signals"> }) {
+function SignalCard({
+  signal,
+  now,
+  urgent,
+  highlighted,
+}: {
+  signal: Doc<"signals">;
+  now: number;
+  urgent?: boolean;
+  highlighted?: boolean;
+}) {
   const approve = useMutation(api.signals.approveReply);
+  const late = overdueHours(signal, now);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(signal.replyDraft ?? "");
   const [busy, setBusy] = useState(false);
   const approved = signal.replyStatus === "aprovada";
   return (
-    <article className="bg-card rise-in min-w-0 rounded-2xl border p-4">
+    <article
+      id={`sinal-${signal._id}`}
+      className={cn(
+        "bg-card rise-in min-w-0 scroll-mt-24 rounded-2xl border p-4",
+        urgent && "border-red-300",
+        highlighted && "ring-ember/60 ring-2 ring-offset-2",
+      )}
+    >
       <header className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+        {urgent && (
+          <span className="flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 font-semibold text-white">
+            <BellRing className="size-3" aria-hidden="true" /> Nova · urgente
+          </span>
+        )}
+        {late > 0 && (
+          <span className="flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2 py-0.5 font-medium text-red-800">
+            <Clock className="size-3" aria-hidden="true" /> {overdueLabel(late)}
+          </span>
+        )}
         <span className="font-medium">{SOURCE_LABEL[signal.source]}</span>
         <OriginBadge source={signal.source} collectedVia={signal.collectedVia} />
         {typeof signal.rating === "number" && (

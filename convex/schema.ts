@@ -2,6 +2,8 @@ import { authTables } from "@convex-dev/auth/server";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { aspectValidator, slideValidator } from "./lib/slides";
+import { growthTables } from "./tables/growth";
+import { opsTables } from "./tables/ops";
 
 export const sourceValidator = v.union(
   v.literal("google"),
@@ -121,10 +123,18 @@ export default defineSchema({
     collectedVia: v.optional(v.string()),
     // Chave de deduplicação da fonte (id da avaliação/comentário ou hash data+texto).
     externalId: v.optional(v.string()),
+    // Alerta de avaliação negativa (agente B): false na primeira coleta de uma fonte (backfill); indefinido = não elegível.
+    alertEligible: v.optional(v.boolean()),
+    // SLA e aprovação em lote (agente B): quem aprovou, quando, em qual lote, e o estado anterior (desfazer).
+    approvedAt: v.optional(v.number()),
+    approvedBy: v.optional(v.id("users")),
+    approvalBatchId: v.optional(v.string()),
+    prevReply: v.optional(v.object({ draft: v.optional(v.string()), status: v.optional(v.string()) })),
   })
     .index("by_business", ["businessId", "date"])
     .index("by_business_analyzed", ["businessId", "analyzed"])
-    .index("by_business_external", ["businessId", "externalId"]),
+    .index("by_business_external", ["businessId", "externalId"])
+    .index("by_business_batch", ["businessId", "approvalBatchId"]),
 
   insights: defineTable({
     businessId: v.id("businesses"),
@@ -135,6 +145,8 @@ export default defineSchema({
     evidence: v.array(v.id("signals")),
     metric: v.optional(v.string()),
     createdAt: v.number(),
+    // Trava anti-promessa/acusação (agente A): o que foi ajustado no texto do LLM (só rótulos, nunca o texto removido).
+    guard: v.optional(v.object({ flags: v.array(v.string()), fix: v.string() })),
   }).index("by_business", ["businessId", "createdAt"]),
 
   trends: defineTable({
@@ -181,6 +193,9 @@ export default defineSchema({
       v.union(v.literal("lia"), v.literal("nina"), v.literal("davi"), v.literal("theo"), v.literal("radar"), v.literal("vera"), v.null()),
     ),
     completedAt: v.optional(v.number()),
+    // Agente A: trava (o que foi ajustado) e ordem de serviço ligada (actions.replace não apaga a ação).
+    guard: v.optional(v.object({ flags: v.array(v.string()), fix: v.string() })),
+    workOrderId: v.optional(v.id("workOrders")),
   }).index("by_business", ["businessId", "priority"]),
 
   media: defineTable({
@@ -511,4 +526,10 @@ export default defineSchema({
     ),
     warnings: v.optional(v.array(v.string())),
   }).index("by_business", ["businessId", "at"]),
+
+  // Agente B: links rastreados, alertas e lotes de aprovação (convex/tables/growth.ts).
+  ...growthTables,
+
+  // Agente A: ordens de serviço operacionais (convex/tables/ops.ts).
+  ...opsTables,
 });

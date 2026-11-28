@@ -1,7 +1,8 @@
 // Biblioteca de mídia do dono: fotos e vídeos REAIS, entendidos pelo Gemini (visão + vídeo).
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import { internalAction, internalMutation, internalQuery } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { arrayBufferToBase64 } from "./lib/base64";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
@@ -11,10 +12,44 @@ import { cut, normalizeTag, stringList } from "./lib/text";
 // base64 cresce ~33% e o Gemini aceita ~20 MB por request inline → ~14 MB de arquivo.
 const MAX_INLINE_BYTES = 14 * 1024 * 1024;
 
+/** Teto de mídias por negócio: a demo é pública (qualquer visitante sobe arquivo), então é bem menor. */
+export function mediaCap(isDemo: boolean): number {
+  return isDemo ? 60 : 500;
+}
+
+const capMessage = (isDemo: boolean) =>
+  isDemo
+    ? `A biblioteca da demo chegou ao limite de ${mediaCap(true)} fotos e vídeos. Crie sua conta para subir as suas.`
+    : `Sua biblioteca chegou ao limite de ${mediaCap(false)} fotos e vídeos. Apague algumas para subir novas.`;
+
+async function mediaCount(ctx: MutationCtx, businessId: Id<"businesses">, cap: number): Promise<number> {
+  return (
+    await ctx.db
+      .query("media")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .take(cap + 1)
+  ).length;
+}
+
 // Upload exige login; o arquivo só vira mídia de um negócio em `create` (que confere a membership).
+// O visitante anônimo da demo paga 1 unidade do orçamento da demo por upload e para no teto da biblioteca:
+// sem isso, daria para encher o storage com arquivos que nunca viram mídia.
 export const generateUploadUrl = authedMutation({
   args: {},
-  handler: async (ctx) => ctx.storage.generateUploadUrl(),
+  handler: async (ctx) => {
+    const user = await ctx.db.get(ctx.userId);
+    const memberships = await ctx.db
+      .query("memberships")
+      .withIndex("by_user", (q) => q.eq("userId", ctx.userId))
+      .take(50);
+    if (!memberships.length) throw new ConvexError("Cadastre ou entre num negócio antes de enviar arquivos.");
+    if (user?.isAnonymous) {
+      const demo = memberships[0].businessId;
+      if ((await mediaCount(ctx, demo, mediaCap(true))) >= mediaCap(true)) throw new ConvexError(capMessage(true));
+      await consumeBudget(ctx, demo, 1);
+    }
+    return ctx.storage.generateUploadUrl();
+  },
 });
 
 export const create = tenantMutation({
@@ -35,6 +70,10 @@ export const create = tenantMutation({
       .withIndex("by_storage", (q) => q.eq("storageId", args.storageId))
       .first();
     if (reused && reused.businessId !== args.businessId) throw new ConvexError("Arquivo não encontrado — envie de novo.");
+    // O mesmo arquivo não vira duas mídias (cada mídia custa uma análise do Gemini).
+    if (reused) return reused._id;
+    const isDemo = Boolean(ctx.tenant.business.isDemo);
+    if ((await mediaCount(ctx, args.businessId, mediaCap(isDemo))) >= mediaCap(isDemo)) throw new ConvexError(capMessage(isDemo));
     await consumeBudget(ctx, args.businessId, 1);
     const mediaId = await ctx.db.insert("media", {
       businessId: args.businessId,

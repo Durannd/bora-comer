@@ -1,6 +1,7 @@
 // Uma definição só para cada número que aparece em mais de uma tela (Painel, Escuta, Plano, Tendências).
 // Funções puras: o hook `useCounters` junta as queries e chama estas regras.
 import { formatMinutes } from "@/convex/lib/plan";
+import { isOverdue } from "../convex/lib/triage";
 import { isPraise } from "@/lib/agents";
 
 type CounterSignal = Parameters<typeof isPraise>[0] & { replyStatus?: string; replyDraft?: string; competitorId?: unknown };
@@ -21,6 +22,11 @@ export function needsYou<T extends CounterSignal>(signals: T[]): T[] {
 /** Elogios com resposta pronta esperando aprovação (vão no "Aprovar todos os elogios"). */
 export function praiseToApprove<T extends CounterSignal>(signals: T[]): T[] {
   return signals.filter((s) => !s.competitorId && isPraise(s) && Boolean(s.replyDraft) && s.replyStatus !== "aprovada");
+}
+
+/** Pendentes que passaram do prazo (negativa/cobrança/RA 24 h, neutra/pergunta 48 h, elogio 72 h). */
+export function overdue<T extends CounterSignal & { date: number; _creationTime: number; collectedVia?: string }>(signals: T[], now: number): T[] {
+  return signals.filter((s) => isOverdue(s, now));
 }
 
 export function approvedReplies<T extends CounterSignal>(signals: T[]): T[] {

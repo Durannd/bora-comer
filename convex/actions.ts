@@ -29,6 +29,7 @@ const actionInput = v.object({
   why: v.optional(v.string()),
   expectedImpact: v.optional(v.string()),
   delegateTo: v.optional(delegateValidator),
+  guard: v.optional(v.object({ flags: v.array(v.string()), fix: v.string() })),
 });
 
 export async function listActions(ctx: QueryCtx, businessId: Id<"businesses">) {
@@ -46,10 +47,20 @@ export async function listActions(ctx: QueryCtx, businessId: Id<"businesses">) {
         const evidence = insight
           ? (await Promise.all(insight.evidence.slice(0, 4).map((id) => ctx.db.get(id))))
               .filter((s) => s !== null)
-              .map((s) => ({ source: s.source, rating: s.rating ?? null, text: s.text, author: s.author, url: s.url ?? null }))
+              .map((s) => ({
+                id: s._id,
+                source: s.source,
+                rating: s.rating ?? null,
+                text: s.text,
+                author: s.author,
+                url: s.url ?? null,
+                themes: s.themes ?? [],
+              }))
           : [];
+        const workOrder = a.workOrderId ? await ctx.db.get(a.workOrderId) : null;
         return {
           ...a,
+          workOrderNumber: workOrder && workOrder.businessId === businessId ? workOrder.number : null,
           evidence,
           insightTitle: insight?.title ?? null,
           insightMetric: insight?.metric ?? null,
@@ -73,7 +84,8 @@ export const replace = internalMutation({
       .query("actions")
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
       .collect();
-    for (const row of old) if (row.status === "aberta") await ctx.db.delete(row._id);
+    // Fica: o que já foi feito e o que virou ordem de serviço (a OS segue viva entre os ciclos).
+    for (const row of old) if (row.status === "aberta" && !row.workOrderId) await ctx.db.delete(row._id);
     const now = Date.now();
     // Toda ação tem "por quê": o que vier vazio cai no padrão do tipo.
     for (const item of items)
@@ -151,7 +163,9 @@ export const delegate = docAction(
     if (a.status === "feita") throw new ConvexError("Essa ação já está concluída.");
     const agent = a.delegateTo === undefined ? defaultDelegate(a.kind) : a.delegateTo;
     if (!agent) {
-      throw new ConvexError("Essa é com você: é mudança na operação. Pergunte ao copiloto como fazer em poucos passos.");
+      throw new ConvexError(
+        "Essa é com você: é mudança na operação. Use “Virar ordem de serviço” para passar à equipe, ou pergunte ao copiloto.",
+      );
     }
     const { businessId } = a;
     try {

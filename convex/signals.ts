@@ -1,8 +1,13 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { maybeCreateAlert } from "./alerts";
+import { markApproved } from "./lib/approve";
 import { internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
 import { computeStats } from "./lib/stats";
-import { docMutation, tenantQuery } from "./lib/tenancy";
+import { newCode } from "./lib/clicks";
+import { docMutation, tenantMutation, tenantQuery } from "./lib/tenancy";
+import { BATCH_MAX, selectBatch, slaStats } from "./lib/triage";
 import { sentimentValidator } from "./schema";
 
 type SignalFilters = { source?: string; theme?: string; sentiment?: string };
@@ -59,6 +64,7 @@ export const saveAnalysis = internalMutation({
     ),
   },
   handler: async (ctx, { items }) => {
+    const alerted = new Set<Id<"businesses">>();
     for (const item of items) {
       await ctx.db.patch(item.id, {
         sentiment: item.sentiment,
@@ -66,7 +72,11 @@ export const saveAnalysis = internalMutation({
         analyzed: true,
         ...(item.replyDraft ? { replyDraft: item.replyDraft, replyStatus: "rascunho" as const } : {}),
       });
+      // Avaliação negativa nova e elegível vira alerta (regras contra tempestade em lib/alerts).
+      const signal = await ctx.db.get(item.id);
+      if (signal && (await maybeCreateAlert(ctx, signal))) alerted.add(signal.businessId);
     }
+    for (const businessId of alerted) await ctx.scheduler.runAfter(0, internal.alerts.notify, { businessId });
   },
 });
 
@@ -104,10 +114,96 @@ export const approveReply = docMutation(
   "signalId",
 )({
   args: { text: v.string() },
-  handler: async (ctx, { signalId, text }) => {
+  handler: async (ctx, { text }) => {
     // Só avaliações do próprio negócio recebem resposta (as dos concorrentes ficam de fora).
     if (ctx.doc.competitorId) return;
     // Na demo a resposta é registrada; em produção vai pela Business Profile API / iFood Merchant API.
-    await ctx.db.patch(signalId, { replyDraft: text.slice(0, 1200), replyStatus: "aprovada" });
+    // markApproved guarda o anterior, grava approvedAt/approvedBy (SLA) e fecha o alerta do sinal.
+    await markApproved(ctx, ctx.doc, text, ctx.tenant.userId);
+  },
+});
+
+const UNDO_WINDOW_MS = 10 * 60000;
+
+/**
+ * "Aprovar N elogios" numa mutation só (atômica). O cliente manda os ids, mas o servidor revalida cada um:
+ * id de outro negócio, concorrente, não-elogio, sem rascunho, já aprovado ou com promessa inventada é PULADO
+ * com o motivo (nunca derruba o lote). Negativas nunca entram: são uma a uma.
+ */
+export const approveBatch = tenantMutation({
+  args: { ids: v.array(v.id("signals")), source: v.optional(v.string()) },
+  handler: async (ctx, { businessId, ids, source }) => {
+    if (ids.length > BATCH_MAX) throw new ConvexError(`No máximo ${BATCH_MAX} por lote.`);
+    const rows = [];
+    for (const id of ids) {
+      const signal = await ctx.db.get(id);
+      rows.push({ id: id as string, signal });
+    }
+    const knowledge = await ctx.db
+      .query("knowledge")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .collect();
+    const business = ctx.tenant.business;
+    const profileText = `${business.goal} ${JSON.stringify(business.ctas)} ${knowledge.map((k) => k.text).join(" ")}`;
+    const { approve, skipped } = selectBatch(rows, { businessId, profileText, source });
+    if (!approve.length) return { batchId: null, approved: 0, skipped };
+    const batchId = `${Date.now().toString(36)}-${newCode()}`;
+    for (const signal of approve) await markApproved(ctx, signal, signal.replyDraft!, ctx.tenant.userId, batchId);
+    await ctx.db.insert("approvalBatches", {
+      businessId,
+      batchId,
+      userId: ctx.tenant.userId,
+      count: approve.length,
+      source,
+      at: Date.now(),
+    });
+    return { batchId, approved: approve.length, skipped };
+  },
+});
+
+/** Desfaz um lote em até 10 min (o autor ou o dono). Restaura rascunho e status anteriores exatamente. */
+export const undoBatch = tenantMutation({
+  args: { batchId: v.string() },
+  handler: async (ctx, { businessId, batchId }) => {
+    const batch = await ctx.db
+      .query("approvalBatches")
+      .withIndex("by_business_batch", (q) => q.eq("businessId", businessId).eq("batchId", batchId))
+      .unique();
+    if (!batch) throw new ConvexError("Item não encontrado.");
+    if (batch.userId !== ctx.tenant.userId && ctx.tenant.role !== "dono") throw new ConvexError("Só quem aprovou (ou o dono) pode desfazer.");
+    if (batch.undoneAt) return { restored: 0 };
+    if (Date.now() - batch.at > UNDO_WINDOW_MS) throw new ConvexError("Passou o prazo para desfazer. Edite uma a uma.");
+    const signals = await ctx.db
+      .query("signals")
+      .withIndex("by_business_batch", (q) => q.eq("businessId", businessId).eq("approvalBatchId", batchId))
+      .collect();
+    // Quando existir publicação real (repliedAt), resposta já publicada não volta: hoje nenhuma é publicada.
+    let restored = 0;
+    for (const s of signals) {
+      const status = s.prevReply?.status === "rascunho" || s.prevReply?.status === "aprovada" ? s.prevReply.status : undefined;
+      await ctx.db.patch(s._id, {
+        replyDraft: s.prevReply?.draft,
+        replyStatus: status,
+        approvedAt: undefined,
+        approvedBy: undefined,
+        approvalBatchId: undefined,
+        prevReply: undefined,
+      });
+      restored += 1;
+    }
+    await ctx.db.patch(batch._id, { undoneAt: Date.now() });
+    return { restored };
+  },
+});
+
+/** "Tempo até aprovar": mediana e % em até 24 h nos últimos N dias, com a comparação e as atrasadas. */
+export const sla = tenantQuery({
+  args: { days: v.optional(v.number()) },
+  handler: async (ctx, { businessId, days }) => {
+    const rows = await ctx.db
+      .query("signals")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .collect();
+    return slaStats(rows, Date.now(), Math.min(90, Math.max(1, Math.round(days ?? 30))));
   },
 });

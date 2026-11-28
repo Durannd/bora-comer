@@ -7,6 +7,9 @@ import { ActivityFeed } from "@/components/app/agent-office";
 import { InstagramPanel } from "@/components/app/instagram-panel";
 import { OfficeSection } from "@/components/app/office-section";
 import { WorkSaved } from "@/components/app/work-saved";
+import { WhatsappClicksCard } from "@/components/app/whatsapp-clicks-card";
+import { UrgentAlertCard } from "@/components/app/urgent-alert";
+import { SlaCard } from "@/components/app/sla-card";
 import { AppShell } from "@/components/app/app-shell";
 import { KindBadge, Section, Stat } from "@/components/app/ui-bits";
 import { api } from "@/convex/_generated/api";
@@ -17,6 +20,7 @@ import { formatDateTime, formatDecimal, SOURCE_LABEL } from "@/lib/agents";
 import { plural, SIGNALS_BASIS } from "@/lib/counters";
 import { plainText } from "@/lib/plain-text";
 import { cn } from "@/lib/utils";
+import { GuardBadge } from "@/components/app/guard-badge";
 
 export default function DashboardPage() {
   return (
@@ -40,6 +44,8 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
 
   return (
     <div className="space-y-6">
+      <UrgentAlertCard business={business} />
+
       <TodayCards business={business} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
@@ -93,6 +99,10 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
         />
       </div>
 
+      <WhatsappClicksCard business={business} />
+
+      <SlaCard businessId={business._id} compact />
+
       <WorkSaved businessId={business._id} />
 
       <InstagramPanel businessId={business._id} />
@@ -124,6 +134,7 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
                   <div className="min-w-0 flex-1">
                     <p className="font-medium">{plainText(i.title)}</p>
                     <p className="text-muted-foreground text-sm">{plainText(i.detail)}</p>
+                    <GuardBadge guard={i.guard} className="mt-1" />
                     {i.metric && <p className="text-muted-foreground mt-0.5 text-xs sm:hidden">{plainText(i.metric)}</p>}
                   </div>
                   {i.metric && <span className="text-muted-foreground hidden shrink-0 text-xs sm:block">{plainText(i.metric)}</span>}

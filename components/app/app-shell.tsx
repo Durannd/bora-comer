@@ -6,6 +6,7 @@ import {
   Sparkles,
   Handshake,
   CalendarCheck,
+  ClipboardList,
   Clapperboard,
   Ear,
   Flame,
@@ -43,6 +44,7 @@ const NAV = [
   { href: "/visibilidade", label: "Visibilidade em IA", icon: Sparkles },
   { href: "/parcerias", label: "Parcerias", icon: Handshake },
   { href: "/plano", label: "Plano da semana", icon: CalendarCheck },
+  { href: "/ordens", label: "Ordens", icon: ClipboardList },
   { href: "/estudio", label: "Estúdio", icon: Clapperboard },
   { href: "/copiloto", label: "Copiloto", icon: MessageCircle },
   { href: "/configuracoes", label: "Negócio", icon: Settings2 },
@@ -110,6 +112,7 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
               >
                 <item.icon className="size-4" />
                 {item.label}
+                {item.href === "/escuta" && business && <AlertCount businessId={business._id} />}
               </Link>
             );
           })}
@@ -169,13 +172,31 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
           )}
         </div>
       </main>
-      <MobileNav pathname={pathname} />
+      <MobileNav pathname={pathname} businessId={business?._id} />
       {business && <CopilotLauncher />}
     </div>
   );
 }
 
-function MobileNav({ pathname }: { pathname: string }) {
+/** Alertas de avaliação negativa abertos (badge no item Escuta). */
+function AlertCount({ businessId, compact }: { businessId: Id<"businesses">; compact?: boolean }) {
+  const alerts = useQuery(api.alerts.open, { businessId });
+  const n = alerts?.length ?? 0;
+  if (!n) return null;
+  return (
+    <span
+      className={cn(
+        "rounded-full bg-red-600 font-semibold text-white tabular-nums",
+        compact ? "absolute -top-1 right-1/4 min-w-4 px-1 text-[10px] leading-4" : "ml-auto px-1.5 text-[11px]",
+      )}
+      aria-label={`${n} ${n === 1 ? "alerta urgente" : "alertas urgentes"}`}
+    >
+      {n}
+    </span>
+  );
+}
+
+function MobileNav({ pathname, businessId }: { pathname: string; businessId?: Id<"businesses"> }) {
   const moreActive = MOBILE_MORE.some((item) => isActive(pathname, item.href));
   const itemClass = (active: boolean) =>
     cn(
@@ -190,7 +211,8 @@ function MobileNav({ pathname }: { pathname: string }) {
       {NAV.filter((item) => MOBILE_MAIN.includes(item.href)).map((item) => {
         const active = isActive(pathname, item.href);
         return (
-          <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={itemClass(active)}>
+          <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={cn(itemClass(active), "relative")}>
+            {item.href === "/escuta" && businessId && <AlertCount businessId={businessId} compact />}
             <item.icon className="size-5" aria-hidden="true" />
             <span className="truncate">{item.label}</span>
           </Link>

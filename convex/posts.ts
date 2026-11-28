@@ -26,7 +26,7 @@ import {
 import { bestSlot } from "./lib/schedule";
 import { linksByPost } from "./links";
 import { engagementRate, learnings, simulateMetrics, type Metrics, type PostFeatures } from "./lib/learning";
-import { docMutation, STAFF, tenantQuery } from "./lib/tenancy";
+import { docMutation, guestOwnerFromAuth, STAFF, tenantQuery, viewerOf, visibleToViewer, type Tenant } from "./lib/tenancy";
 import { aspectValidator, LIMITS, normalizeSlides, parseHashtags, slideValidator, validateSlides } from "./lib/slides";
 
 const takeValidator = v.object({ mediaId: v.id("media"), start: v.number(), end: v.number(), overlay: v.string() });
@@ -49,6 +49,8 @@ export const insert = internalMutation({
     deadline: v.optional(v.number()),
     rationale: v.string(),
     principles: v.optional(v.array(v.string())),
+    // Biblioteca por visitante: quem pediu o post (convidado da demo). Sem ele, vale a identidade da chamada.
+    createdByUserId: v.optional(v.id("users")),
   },
   handler: async (ctx, args) => {
     // A tendência pode ter sido apagada/recalculada pelo Radar entre o clique e a gravação.
@@ -58,21 +60,49 @@ export const insert = internalMutation({
     else args.trendId = undefined;
     const insight = args.insightId ? await ctx.db.get(args.insightId) : null;
     if (!insight || insight.businessId !== args.businessId) args.insightId = undefined;
-    return ctx.db.insert("posts", { ...args, status: "aprovacao", render: { status: "preview" }, createdAt: Date.now() });
+    // Biblioteca por visitante: o post é de quem pediu; sem isso (scheduler), do convidado dono das fotos
+    // usadas. Foto privada de OUTRO convidado nunca entra (nem num post compartilhado).
+    const media = new Map<string, Doc<"media"> | null>();
+    for (const t of args.takes) if (!media.has(t.mediaId)) media.set(t.mediaId, await ctx.db.get(t.mediaId));
+    const owners = [...new Set([...media.values()].map((m) => m?.uploaderUserId).filter((u): u is Id<"users"> => Boolean(u)))];
+    const createdByUserId =
+      args.createdByUserId ?? (await guestOwnerFromAuth(ctx, args.businessId)) ?? (owners.length === 1 ? owners[0] : undefined);
+    const takes = args.takes.filter((t) => {
+      const m = media.get(t.mediaId);
+      return m && m.businessId === args.businessId && visibleToViewer(m.uploaderUserId, createdByUserId);
+    });
+    if (!takes.length) throw new ConvexError("Nenhuma foto da biblioteca disponível para este post.");
+    return ctx.db.insert("posts", {
+      ...args,
+      takes,
+      createdByUserId,
+      status: "aprovacao",
+      render: { status: "preview" },
+      createdAt: Date.now(),
+    });
   },
 });
 
-export async function listData(ctx: QueryCtx, businessId: Id<"businesses">) {
-  const posts = await ctx.db
-    .query("posts")
-    .withIndex("by_business", (q) => q.eq("businessId", businessId))
-    .order("desc")
-    .collect();
+/**
+ * Posts visíveis para `viewer` (biblioteca por visitante: o post de um convidado só aparece para ele).
+ * Sem `viewer`, usa a identidade da chamada (sem identidade → só os compartilhados).
+ */
+export async function listData(ctx: QueryCtx, businessId: Id<"businesses">, viewer?: Id<"users"> | null) {
+  const who = viewer === undefined ? await viewerOf(ctx) : viewer;
+  const posts = (
+    await ctx.db
+      .query("posts")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .collect()
+  ).filter((p) => visibleToViewer(p.createdByUserId, who));
   const mediaIds = [...new Set(posts.flatMap((p) => p.takes.map((t) => t.mediaId)))];
   const media = new Map<string, { url: string | null; kind: Doc<"media">["kind"] }>();
   for (const id of mediaIds) {
     const m = await ctx.db.get(id);
-    if (m) media.set(id, { kind: m.kind, url: m.storageId ? await ctx.storage.getUrl(m.storageId) : (m.publicPath ?? null) });
+    // Segunda camada: foto privada de outro convidado nunca devolve URL.
+    if (m && visibleToViewer(m.uploaderUserId, who))
+      media.set(id, { kind: m.kind, url: m.storageId ? await ctx.storage.getUrl(m.storageId) : (m.publicPath ?? null) });
   }
   // Cliques REAIS do link rastreado (/r/<code>), sempre separados do whatsappClicks simulado de `metrics`.
   const real = await linksByPost(ctx, businessId);
@@ -86,14 +116,20 @@ export async function listData(ctx: QueryCtx, businessId: Id<"businesses">) {
 
 export const list = tenantQuery({
   args: {},
-  handler: async (ctx, { businessId }) => listData(ctx, businessId),
+  handler: async (ctx, { businessId }) => listData(ctx, businessId, ctx.tenant.userId),
 });
 
 const postMutation = docMutation("posts", "postId");
 
+/** Post de outro visitante é "não encontrado" (mesmo erro de id cruzado: não vaza a existência). */
+function assertPostVisible(ctx: { doc: Doc<"posts">; tenant: Tenant }): void {
+  if (!visibleToViewer(ctx.doc.createdByUserId, ctx.tenant.userId)) throw new ConvexError("Item não encontrado.");
+}
+
 export const updateDraft = postMutation({
   args: { caption: v.optional(v.string()), hook: v.optional(v.string()), scheduledFor: v.optional(v.number()) },
   handler: async (ctx, { postId, ...patch }) => {
+    assertPostVisible(ctx);
     const post = ctx.doc;
     if (post.status !== "aprovacao") throw new ConvexError("Só dá para editar posts aguardando aprovação.");
     const clean = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
@@ -110,6 +146,7 @@ export const saveSlides = postMutation({
     hashtags: v.optional(v.array(v.string())),
   },
   handler: async (ctx, { postId, slides, aspect, caption, hashtags }) => {
+    assertPostVisible(ctx);
     const post = ctx.doc;
     if (post.status !== "rascunho" && post.status !== "aprovacao") {
       throw new ConvexError("Só dá para editar posts em rascunho ou aguardando aprovação.");
@@ -130,7 +167,11 @@ export const saveSlides = postMutation({
         continue;
       }
       const media = await ctx.db.get(slide.mediaId);
-      if (!media || media.businessId !== post.businessId) throw new ConvexError("Foto fora da biblioteca deste negócio.");
+      if (!media || media.businessId !== post.businessId || !visibleToViewer(media.uploaderUserId, ctx.tenant.userId))
+        throw new ConvexError("Foto fora da biblioteca deste negócio.");
+      // Foto privada do convidado só entra em post dele (num post compartilhado, todos veriam).
+      if (media.uploaderUserId && media.uploaderUserId !== post.createdByUserId)
+        throw new ConvexError("As fotos que você subiu na demo só entram nos posts criados por você.");
       resolved.push(media.publicPath ? { ...slide, publicPath: media.publicPath } : slide);
     }
     // Slides mudaram: os JPEGs gerados na aprovação anterior ficam velhos e nunca podem ser publicados.
@@ -148,6 +189,7 @@ export const saveSlides = postMutation({
 export const approve = postMutation({
   args: {},
   handler: async (ctx, { postId }) => {
+    assertPostVisible(ctx);
     const post = ctx.doc;
     // Idempotente: um segundo clique em "Aprovar" não agenda outra publicação.
     if (post.status !== "aprovacao") return { scheduledFor: post.scheduledFor };
@@ -185,6 +227,7 @@ export const approve = postMutation({
 export const reject = postMutation({
   args: {},
   handler: async (ctx, { postId }) => {
+    assertPostVisible(ctx);
     const post = ctx.doc;
     if (post.status !== "aprovacao") return;
     // Os JPEGs dos slides nunca serão publicados: libera o storage.
@@ -203,6 +246,7 @@ export const publishNow = postMutation({
   roles: STAFF,
   args: {},
   handler: async (ctx, { postId }) => {
+    assertPostVisible(ctx);
     const post = ctx.doc;
     // Só antecipa o que já foi aprovado pelo dono.
     if (post.status !== "agendado") throw new ConvexError("Só dá para publicar agora posts já aprovados.");
@@ -218,6 +262,7 @@ export const publishNow = postMutation({
 export const setSlideImages = postMutation({
   args: { storageIds: v.array(v.id("_storage")) },
   handler: async (ctx, { postId, storageIds }) => {
+    assertPostVisible(ctx);
     const post = ctx.doc;
     for (const id of storageIds)
       if (!(await ctx.db.system.get(id))) throw new ConvexError("Imagem não encontrada — tente aprovar de novo.");

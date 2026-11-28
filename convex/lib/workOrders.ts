@@ -1,5 +1,6 @@
 // Ordem de serviço (OS) operacional: regras puras de medição, transição, prazo e texto para a cozinha.
 // Sem runtime do Convex: usado pela mutation (convex/workOrders.ts), pela UI e pelos testes.
+import { plural } from "../../lib/plural";
 import { softenTone } from "./guards";
 
 export type WorkOrderStatus = "aberta" | "em_andamento" | "feita" | "verificada";
@@ -134,7 +135,6 @@ export function verdict(before: Counts, after: Counts, theme = "x"): Verdict {
 }
 
 const pct = (w: Counts) => `${Math.round(rate(w) * 100)}%`;
-const reviewsWord = (n: number) => (n === 1 ? "avaliação" : "avaliações");
 
 /** Resumo com contagens (o % só entre parênteses) e nunca causal ("depois da mudança"). */
 export function summaryText(theme: string, before: Counts, after: Counts, v: Verdict, willRetryInDays?: number): string {
@@ -145,8 +145,12 @@ export function summaryText(theme: string, before: Counts, after: Counts, v: Ver
   } else if (v === "poucos_dados") {
     text =
       after.reviews < MIN_REVIEWS
-        ? `Só ${after.reviews} ${reviewsWord(after.reviews)} desde a mudança (${after.mentions} sobre ${label}): pouco para comparar.`
-        : `Antes da OS havia só ${before.mentions} ${before.mentions === 1 ? "menção" : "menções"} a ${label}: pouco para comparar.`;
+        ? after.reviews === 0
+          ? `Nenhuma avaliação desde a mudança: pouco para comparar.`
+          : `Só ${plural(after.reviews, "avaliação", "avaliações")} desde a mudança (${after.mentions ? after.mentions : "nenhuma"} sobre ${label}): pouco para comparar.`
+        : before.mentions === 0
+          ? `Antes da OS não havia menções a ${label}: pouco para comparar.`
+          : `Antes da OS havia só ${plural(before.mentions, "menção", "menções")} a ${label}: pouco para comparar.`;
   } else {
     text = `Reclamações de ${label}: ${before.complaints} de ${before.reviews} (${pct(before)}) antes → ${after.complaints} de ${after.reviews} (${pct(after)}) depois da mudança.`;
     if (v === "igual") text += " Ainda sem diferença clara.";

@@ -15,6 +15,7 @@ import type { Doc } from "@/convex/_generated/dataModel";
 import { isExampleRun } from "@/convex/lib/demoExamples";
 import { formatDateTime, type AgentKey } from "@/lib/agents";
 import { cn } from "@/lib/utils";
+import { errorMessage } from "@/lib/errors";
 
 const INTENT_LABEL: Record<string, string> = {
   descoberta: "“Onde comer… no bairro?”",
@@ -48,25 +49,29 @@ function MeasureButton({ className }: { className?: string }) {
   const business = useBusiness();
   const start = useMutation(api.vera.start);
   const [busy, setBusy] = useState(false);
+  const runs = useQuery(api.vera.latest, business ? { businessId: business._id } : "skip");
+  // Com uma medição em andamento, outra só gastaria orçamento: o botão espera a atual terminar.
+  const running = Boolean(runs?.some((r) => r.status === "rodando"));
   if (!business) return null;
   return (
     <Button
       className={cn("bg-ember hover:bg-ember/90 max-md:min-h-11 text-white", className)}
-      disabled={busy}
-      aria-busy={busy}
+      disabled={busy || running}
+      aria-busy={busy || running}
+      title={running ? "A Vera ainda está medindo — espere terminar" : undefined}
       onClick={async () => {
         setBusy(true);
         try {
           await start({ businessId: business._id });
           toast.success("A Vera começou a perguntar às IAs");
         } catch (error) {
-          toast.error((error as { data?: string }).data ?? (error as Error).message);
+          toast.error(errorMessage(error));
         } finally {
           setBusy(false);
         }
       }}
     >
-      {busy ? <Loader2 className="animate-spin" /> : <Radar />} Medir agora
+      {busy || running ? <Loader2 className="animate-spin" /> : <Radar />} {running ? "Medindo…" : "Medir agora"}
     </Button>
   );
 }

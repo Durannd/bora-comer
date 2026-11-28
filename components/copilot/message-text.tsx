@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 // **negrito** primeiro; depois *itálico* (precisa de letra colada nos dois asteriscos, então "4 * 5" não casa).
 const INLINE = /(\*\*[^*\n]+?\*\*|\*[^*\s](?:[^*\n]*?[^*\s])?\*)/g;
@@ -71,32 +71,67 @@ function subscribeReducedMotion(onChange: () => void) {
   return () => mql.removeEventListener("change", onChange);
 }
 
+/** Tempo total da revelação: a resposta inteira aparece em no máximo ~1,5 s, qualquer que seja o tamanho. */
+export const REVEAL_MS = 1500;
+const TICK_MS = 30;
+
 /**
- * Revela a resposta aos poucos quando ela chega durante a sessão (efeito de streaming).
- * Mensagens antigas aparecem inteiras. Com a aba em segundo plano (o navegador pausa o
- * requestAnimationFrame) ou com "reduzir movimento", mostra tudo de uma vez em vez de travar no meio.
+ * Revela a resposta aos poucos quando ela chega durante a sessão (efeito de streaming), por TEMPO e não
+ * por quadro: com o requestAnimationFrame estrangulado (aba lenta, economia de bateria) uma resposta longa
+ * levava mais de um minuto. Mensagens antigas aparecem inteiras; com a aba em segundo plano ou com
+ * "reduzir movimento", mostra tudo de uma vez. `done` diz quando o texto terminou (para mostrar as
+ * sugestões só depois).
  */
-export function RevealText({ text, live }: { text: string; live: boolean }) {
+export function useReveal(text: string, live: boolean): { visible: string; done: boolean } {
   const [shown, setShown] = useState(live ? 0 : Number.POSITIVE_INFINITY);
-  const hidden = useSyncExternalStore(subscribeVisibility, () => document.hidden, () => false);
-  const reduced = useSyncExternalStore(subscribeReducedMotion, () => window.matchMedia(REDUCED).matches, () => false);
+  const start = useRef<number | null>(null);
+  const hidden = useSyncExternalStore(
+    subscribeVisibility,
+    () => document.hidden,
+    () => false,
+  );
+  const reduced = useSyncExternalStore(
+    subscribeReducedMotion,
+    () => window.matchMedia(REDUCED).matches,
+    () => false,
+  );
   const skip = hidden || reduced;
   useEffect(() => {
     if (!live || shown >= text.length) return;
-    if (skip) {
-      // Encerra a animação de vez: ao voltar para a aba o texto não "encolhe" e recomeça.
-      const timer = setTimeout(() => setShown(Number.POSITIVE_INFINITY), 0);
-      return () => clearTimeout(timer);
-    }
-    const step = Math.max(3, Math.ceil(text.length / 90));
-    const frame = requestAnimationFrame(() => setShown((s) => s + step));
-    return () => cancelAnimationFrame(frame);
+    // setState só dentro do timer (nunca no corpo do efeito); o relógio é performance.now().
+    const timer = setTimeout(
+      () => {
+        if (skip) {
+          // Encerra a animação de vez: ao voltar para a aba o texto não "encolhe" e recomeça.
+          setShown(Number.POSITIVE_INFINITY);
+          return;
+        }
+        const now = performance.now();
+        if (start.current === null) start.current = now;
+        const elapsed = now - start.current;
+        setShown((s) =>
+          elapsed >= REVEAL_MS ? Number.POSITIVE_INFINITY : Math.max(s + 1, Math.ceil((text.length * elapsed) / REVEAL_MS)),
+        );
+      },
+      skip ? 0 : TICK_MS,
+    );
+    return () => clearTimeout(timer);
   }, [live, shown, text.length, skip]);
-  const done = skip || shown >= text.length;
+  const done = !live || skip || shown >= text.length;
+  return { visible: done ? text : text.slice(0, shown), done };
+}
+
+/** Texto já revelado + cursor enquanto a revelação não termina. */
+export function RevealView({ text, typing }: { text: string; typing: boolean }) {
   return (
     <div aria-live="polite">
-      <RichText text={done ? text : text.slice(0, shown)} />
-      {!done && <span className="bg-foreground/60 ml-0.5 inline-block h-4 w-1.5 animate-pulse align-middle" aria-hidden="true" />}
+      <RichText text={text} />
+      {typing && <span className="bg-foreground/60 ml-0.5 inline-block h-4 w-1.5 animate-pulse align-middle" aria-hidden="true" />}
     </div>
   );
+}
+
+export function RevealText({ text, live }: { text: string; live: boolean }) {
+  const { visible, done } = useReveal(text, live);
+  return <RevealView text={visible} typing={!done} />;
 }

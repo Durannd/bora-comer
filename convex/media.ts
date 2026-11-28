@@ -1,12 +1,12 @@
 // Biblioteca de mídia do dono: fotos e vídeos REAIS, entendidos pelo Gemini (visão + vídeo).
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
-import { internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { arrayBufferToBase64 } from "./lib/base64";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
-import { authedMutation, docMutation, STAFF, tenantMutation, tenantQuery } from "./lib/tenancy";
+import { authedMutation, docMutation, guestOwnerOf, STAFF, tenantMutation, tenantQuery, visibleToViewer } from "./lib/tenancy";
 import { cut, normalizeTag, stringList } from "./lib/text";
 
 // base64 cresce ~33% e o Gemini aceita ~20 MB por request inline → ~14 MB de arquivo.
@@ -22,13 +22,32 @@ const capMessage = (isDemo: boolean) =>
     ? `A biblioteca da demo chegou ao limite de ${mediaCap(true)} fotos e vídeos. Crie sua conta para subir as suas.`
     : `Sua biblioteca chegou ao limite de ${mediaCap(false)} fotos e vídeos. Apague algumas para subir novas.`;
 
-async function mediaCount(ctx: MutationCtx, businessId: Id<"businesses">, cap: number): Promise<number> {
-  return (
-    await ctx.db
-      .query("media")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .take(cap + 1)
-  ).length;
+/** Cada visitante da demo sobe no máximo isto (as fotos dele só aparecem para ele). */
+export const GUEST_UPLOAD_CAP = 10;
+const GUEST_CAP_MESSAGE = `Na demo cada visitante sobe até ${GUEST_UPLOAD_CAP} fotos e vídeos. Crie sua conta para usar a sua biblioteca completa.`;
+
+/** Linhas da biblioteca até o teto + 1 (barato: a demo tem teto baixo, então dá para contar em memória). */
+async function mediaRows(ctx: MutationCtx, businessId: Id<"businesses">, cap: number): Promise<Doc<"media">[]> {
+  return ctx.db
+    .query("media")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .take(cap + 1);
+}
+
+/** Confere os dois tetos da demo: o da biblioteca e o do visitante. */
+function assertDemoCaps(rows: Doc<"media">[], guest: Id<"users"> | undefined): void {
+  if (rows.length >= mediaCap(true)) throw new ConvexError(capMessage(true));
+  if (guest && rows.filter((m) => m.uploaderUserId === guest).length >= GUEST_UPLOAD_CAP) throw new ConvexError(GUEST_CAP_MESSAGE);
+}
+
+/** A regra de visibilidade aplicada à biblioteca inteira (ver `visibleToViewer`). */
+export async function libraryRows(ctx: QueryCtx, businessId: Id<"businesses">, viewer: Id<"users"> | null | undefined) {
+  const rows = await ctx.db
+    .query("media")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .order("desc")
+    .collect();
+  return rows.filter((m) => visibleToViewer(m.uploaderUserId, viewer));
 }
 
 // Upload exige login; o arquivo só vira mídia de um negócio em `create` (que confere a membership).
@@ -45,7 +64,8 @@ export const generateUploadUrl = authedMutation({
     if (!memberships.length) throw new ConvexError("Cadastre ou entre num negócio antes de enviar arquivos.");
     if (user?.isAnonymous) {
       const demo = memberships[0].businessId;
-      if ((await mediaCount(ctx, demo, mediaCap(true))) >= mediaCap(true)) throw new ConvexError(capMessage(true));
+      const guest = memberships[0].role === "convidado" ? ctx.userId : undefined;
+      assertDemoCaps(await mediaRows(ctx, demo, mediaCap(true)), guest);
       await consumeBudget(ctx, demo, 1);
     }
     return ctx.storage.generateUploadUrl();
@@ -69,11 +89,15 @@ export const create = tenantMutation({
       .query("media")
       .withIndex("by_storage", (q) => q.eq("storageId", args.storageId))
       .first();
-    if (reused && reused.businessId !== args.businessId) throw new ConvexError("Arquivo não encontrado — envie de novo.");
+    if (reused && (reused.businessId !== args.businessId || !visibleToViewer(reused.uploaderUserId, ctx.tenant.userId)))
+      throw new ConvexError("Arquivo não encontrado — envie de novo.");
     // O mesmo arquivo não vira duas mídias (cada mídia custa uma análise do Gemini).
     if (reused) return reused._id;
     const isDemo = Boolean(ctx.tenant.business.isDemo);
-    if ((await mediaCount(ctx, args.businessId, mediaCap(isDemo))) >= mediaCap(isDemo)) throw new ConvexError(capMessage(isDemo));
+    const guest = guestOwnerOf(ctx.tenant);
+    const rows = await mediaRows(ctx, args.businessId, mediaCap(isDemo));
+    if (isDemo) assertDemoCaps(rows, guest);
+    else if (rows.length >= mediaCap(false)) throw new ConvexError(capMessage(false));
     await consumeBudget(ctx, args.businessId, 1);
     const mediaId = await ctx.db.insert("media", {
       businessId: args.businessId,
@@ -84,6 +108,7 @@ export const create = tenantMutation({
       kind,
       status: "pendente",
       createdAt: Date.now(),
+      uploaderUserId: guest,
     });
     await ctx.scheduler.runAfter(0, internal.media.analyze, { mediaId });
     return mediaId;
@@ -93,11 +118,7 @@ export const create = tenantMutation({
 export const list = tenantQuery({
   args: {},
   handler: async (ctx, { businessId }) => {
-    const rows = await ctx.db
-      .query("media")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .order("desc")
-      .collect();
+    const rows = await libraryRows(ctx, businessId, ctx.tenant.userId);
     return Promise.all(
       rows.map(async (m) => ({ ...m, url: m.storageId ? await ctx.storage.getUrl(m.storageId) : (m.publicPath ?? null) })),
     );
@@ -108,13 +129,26 @@ export const list = tenantQuery({
 export const count = tenantQuery({
   args: {},
   handler: async (ctx, { businessId }) => {
-    const rows = await ctx.db
-      .query("media")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .collect();
+    const rows = await libraryRows(ctx, businessId, ctx.tenant.userId);
     const ready = rows.filter((m) => m.status === "pronto").length;
-    return { total: rows.length, ready, hasMedia: ready > 0 };
+    const guest = guestOwnerOf(ctx.tenant);
+    return {
+      total: rows.length,
+      ready,
+      hasMedia: ready > 0,
+      // Só para o visitante da demo: quantas ele ainda pode subir.
+      guestUploadsLeft: guest ? Math.max(0, GUEST_UPLOAD_CAP - rows.filter((m) => m.uploaderUserId === guest).length) : null,
+    };
   },
+});
+
+/**
+ * Biblioteca que um agente pode usar para este usuário (Nina, copiloto): a mídia da equipe/seed + a do
+ * próprio visitante. Sem `userId` (cron, scheduler) só a compartilhada — nunca a de um visitante.
+ */
+export const libraryFor = internalQuery({
+  args: { businessId: v.id("businesses"), userId: v.optional(v.id("users")) },
+  handler: async (ctx, { businessId, userId }): Promise<Doc<"media">[]> => libraryRows(ctx, businessId, userId),
 });
 
 export const remove = docMutation(
@@ -136,6 +170,7 @@ export const reanalyze = docMutation(
 )({
   args: {},
   handler: async (ctx, { mediaId }) => {
+    if (!visibleToViewer(ctx.doc.uploaderUserId, ctx.tenant.userId)) throw new ConvexError("Item não encontrado.");
     await consumeBudget(ctx, ctx.doc.businessId, 1);
     await ctx.db.patch(mediaId, { status: "pendente", error: undefined });
     await ctx.scheduler.runAfter(0, internal.media.analyze, { mediaId });

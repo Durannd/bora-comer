@@ -83,11 +83,11 @@ export type PlanProgress = {
 export function planProgress(actions: PlanActionLike[], now: number): PlanProgress {
   const week = currentWeekActions(actions, now);
   const done = week.filter((a) => a.status === "feita");
-  const fraction = week.reduce((s, a) => s + actionFraction(a), 0);
   return {
     total: week.length,
     done: done.length,
-    pct: week.length ? Math.round((fraction / week.length) * 100) : 0,
+    // Mesma base do texto ao lado ("1 de 5 ações"): só ações concluídas, sem misturar passos.
+    pct: week.length ? Math.round((done.length / week.length) * 100) : 0,
     xp: done.reduce((s, a) => s + actionXp(a), 0),
     xpTotal: week.reduce((s, a) => s + actionXp(a), 0),
     minutesLeft: week.filter((a) => a.status === "aberta").reduce((s, a) => s + actionMinutes(a), 0),
@@ -212,3 +212,23 @@ export const FALLBACK_WHY: Record<PlanKind, string> = {
   conteudo: "Manter o perfil ativo com a sua mídia real traz pedido direto",
   reputacao: "Avaliação negativa sem resposta pesa para quem está decidindo onde pedir",
 };
+
+const AGENT_NAME: Record<DelegateAgent, string> = { lia: "lia", nina: "nina", davi: "davi", theo: "theo", radar: "radar", vera: "vera" };
+// Verbos do pedido ao agente ("Peça à Nina o roteiro", "Gere o rascunho"): o passo que o "Fazer por mim" cumpre.
+const DELEGABLE_STEP = /\b(pe[çc]a|pedir|gere|gerar|rascunh|roteir|diagn[oó]stic|me[çc]a|medir|varr|pesquis)/i;
+
+const plainStep = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+
+/**
+ * "Fazer por mim" entregou: marca o passo que o agente cumpriu — o que cita o agente, senão o primeiro
+ * pedido ("Peça…", "Gere o roteiro…"), senão o primeiro passo aberto. Os outros passos ficam com o dono.
+ */
+export function markDelegatedStep(steps: PlanStep[], agent: DelegateAgent): PlanStep[] {
+  const open = steps.map((s, i) => ({ s, i })).filter(({ s }) => !s.done);
+  if (!open.length) return steps;
+  const target =
+    open.find(({ s }) => new RegExp(`\\b${AGENT_NAME[agent]}\\b`).test(plainStep(s.text))) ??
+    open.find(({ s }) => DELEGABLE_STEP.test(s.text)) ??
+    open[0];
+  return steps.map((s, i) => (i === target.i ? { ...s, done: true } : s));
+}

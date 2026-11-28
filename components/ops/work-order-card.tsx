@@ -60,6 +60,9 @@ export function WorkOrderCard({ wo, role, isDemo }: { wo: WorkOrderRow; role: Ro
   const reevaluateNow = useMutation(api.workOrders.reevaluateNow);
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
+  // Fechar sem nenhum passo marcado pede confirmação no próprio cartão (sem confirm() do navegador).
+  const [confirmClose, setConfirmClose] = useState(false);
+  const noStepsDone = wo.steps.length > 0 && !wo.steps.some((s) => s.done);
 
   const run = async (key: string, fn: () => Promise<unknown>, ok?: string) => {
     setBusy(key);
@@ -72,7 +75,9 @@ export function WorkOrderCard({ wo, role, isDemo }: { wo: WorkOrderRow; role: Ro
       setBusy(null);
     }
   };
-  const move = (to: WorkOrderStatus, ok?: string) => run(to, () => setStatus({ workOrderId: wo._id, to }), ok);
+  const move = (to: WorkOrderStatus, ok?: string, confirmNoSteps?: boolean) =>
+    run(to, () => setStatus({ workOrderId: wo._id, to, ...(confirmNoSteps && { confirmNoSteps }) }), ok);
+  const doneMessage = `OS #${wo.number} feita. Reavaliamos em ${wo.reevaluateDays} dias.`;
   const can = (to: WorkOrderStatus) => canTransition(role, wo.status, to, isDemo).ok;
   const result = wo.result;
   const share = whatsappShareUrl(shareText(wo));
@@ -163,15 +168,36 @@ export function WorkOrderCard({ wo, role, isDemo }: { wo: WorkOrderRow; role: Ro
             {busy === "em_andamento" ? <Loader2 className="animate-spin" /> : <Play />} Começar
           </Button>
         )}
-        {(wo.status === "aberta" || wo.status === "em_andamento") && can("feita") && (
+        {(wo.status === "aberta" || wo.status === "em_andamento") && can("feita") && !confirmClose && (
           <Button
             size="sm"
             className="bg-basil hover:bg-basil/90 text-white"
             disabled={busy !== null}
-            onClick={() => move("feita", `OS #${wo.number} feita. Reavaliamos em ${wo.reevaluateDays} dias.`)}
+            onClick={() => (noStepsDone ? setConfirmClose(true) : move("feita", doneMessage))}
           >
             {busy === "feita" ? <Loader2 className="animate-spin" /> : <CheckCircle2 />} Marcar feita
           </Button>
+        )}
+        {confirmClose && (wo.status === "aberta" || wo.status === "em_andamento") && (
+          <div role="alert" className="w-full rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+            <p>Nenhum passo foi marcado. Marcar a OS como feita mesmo assim? Isso fica registrado no histórico.</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                className="bg-basil hover:bg-basil/90 text-white"
+                disabled={busy !== null}
+                onClick={async () => {
+                  await move("feita", doneMessage, true);
+                  setConfirmClose(false);
+                }}
+              >
+                {busy === "feita" ? <Loader2 className="animate-spin" /> : <CheckCircle2 />} Sim, foi feita
+              </Button>
+              <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => setConfirmClose(false)}>
+                Voltar e marcar os passos
+              </Button>
+            </div>
+          </div>
         )}
         {wo.status === "feita" && result?.verdict === "melhorou" && can("verificada") && (
           <Button size="sm" className="bg-basil hover:bg-basil/90 text-white" disabled={busy !== null} onClick={() => move("verificada")}>

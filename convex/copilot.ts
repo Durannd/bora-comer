@@ -24,6 +24,15 @@ import { liftLabel } from "./lib/learning";
 import {
   annotatePromises,
   buildFunctionDeclarations,
+  compactRecentWork,
+  dropPrematureDone,
+  duplicatePostNotice,
+  fixStrayDecimals,
+  formatNumbersForModel,
+  isSensitiveRequest,
+  RECENT_DAYS,
+  recentWorkLine,
+  type RecentWorkInput,
   fairRatingComparison,
   followUpSuggestions,
   MAX_OUTPUT_TOKENS,
@@ -50,12 +59,14 @@ import {
   wrapUntrusted,
   type GeminiContent,
 } from "./lib/copilot";
-import { consumeBudget, libraryProblem } from "./lib/protect";
-import { authedMutation, docQuery, membershipOf, requireMember, STAFF, tenantMutation, tenantQuery, type Role } from "./lib/tenancy";
+import { consumeBudget, EMPTY_LIBRARY_MESSAGE, LIBRARY_ANALYZING_MESSAGE, libraryProblem } from "./lib/protect";
+import { authedMutation, docQuery, membershipOf, requireMember, STAFF, tenantMutation, tenantQuery, type Role, visibleToViewer } from "./lib/tenancy";
 import { insertVisibilityAction } from "./vera";
 import { profileTextFor } from "./businesses";
 import { markApproved } from "./lib/approve";
 import { accusatoryTerms, planPromises, publicReplyProblem } from "./lib/guards";
+import { diaryFor, insertDiaryEntry } from "./diary";
+import { diarySummary, MAX_DIARY_CHARS, mergeTags } from "./lib/diary";
 
 type ToolCall = NonNullable<Doc<"chatMessages">["toolCalls"]>[number];
 type PendingAction = NonNullable<Doc<"chatMessages">["pendingAction"]>;
@@ -203,7 +214,6 @@ const KNOWLEDGE_LABEL: Record<string, string> = { oferta: "oferta", fato: "fato"
 
 type DbReader = GenericDatabaseReader<DataModel>;
 
-
 /** Confere a proposta contra o banco e devolve o rótulo construído pelo servidor (nunca texto do modelo). */
 async function describeWrite(
   db: DbReader,
@@ -211,6 +221,7 @@ async function describeWrite(
   role: Role,
   tool: string,
   args: Record<string, unknown>,
+  userId?: Id<"users">,
 ): Promise<{ label: string; args: Record<string, unknown> } | { erro: string; final?: boolean }> {
   const s = (k: string) => (typeof args[k] === "string" ? (args[k] as string).trim() : "");
   // Papel conferido na proposta E na confirmação (o modelo nunca escolhe o negócio nem o papel).
@@ -239,10 +250,12 @@ async function describeWrite(
       };
     }
     case "criar_rascunho_post": {
-      const media = await db
-        .query("media")
-        .withIndex("by_business", (q) => q.eq("businessId", businessId))
-        .collect();
+      const media = (
+        await db
+          .query("media")
+          .withIndex("by_business", (q) => q.eq("businessId", businessId))
+          .collect()
+      ).filter((m) => visibleToViewer(m.uploaderUserId, userId));
       const problem = libraryProblem({ total: media.length, ready: media.filter((m) => m.status === "pronto").length });
       if (problem) return { erro: problem, final: true };
       const out: Record<string, unknown> = {};
@@ -260,7 +273,25 @@ async function describeWrite(
         out.insight_id = i._id;
         label += ` a partir do insight “${short(i.title, 80)}”`;
       }
+      // Já feito: roteiro da mesma tendência/insight nos últimos dias não vira outro cartão.
+      const recentPosts = await db
+        .query("posts")
+        .withIndex("by_business", (q) => q.eq("businessId", businessId).gte("createdAt", Date.now() - RECENT_DAYS * 86400000))
+        .take(60);
+      const dup = duplicatePostNotice(
+        recentPosts
+          .filter((p) => !p.createdByUserId || p.createdByUserId === userId)
+          // Histórico de demonstração (seed, sem takes) não é roteiro da Nina.
+          .map((p) => ({ ...p, history: p.takes.length === 0 })),
+        { trendId: out.tendencia_id as string | undefined, insightId: out.insight_id as string | undefined },
+      );
+      if (dup) return { erro: dup };
       return { label, args: out };
+    }
+    case "registrar_no_diario": {
+      const texto = s("texto").replace(/\s+/g, " ").slice(0, MAX_DIARY_CHARS);
+      if (!texto) return { erro: "texto vazio: anote só o que o dono contou" };
+      return { label: `Anotar no diário de hoje: “${texto}”`, args: { texto } };
     }
     case "rodar_agente": {
       const agente = s("agente");
@@ -306,7 +337,7 @@ async function executeWrite(
   userId?: Id<"users">,
 ): Promise<string> {
   // Revalida (ids do mesmo negócio, papel, estado): o estado pode ter mudado entre a proposta e o clique.
-  const checked = await describeWrite(ctx.db, businessId, role, tool, raw);
+  const checked = await describeWrite(ctx.db, businessId, role, tool, raw, userId);
   if ("erro" in checked) throw new ConvexError(checked.erro);
   const args = checked.args;
   switch (tool) {
@@ -331,6 +362,7 @@ async function executeWrite(
         businessId,
         trendId: args.tendencia_id as Id<"trends"> | undefined,
         insightId: args.insight_id as Id<"insights"> | undefined,
+        userId,
       });
       return "a Nina começou o roteiro; ele aparece no Estúdio para aprovação";
     case "rodar_agente": {
@@ -342,7 +374,9 @@ async function executeWrite(
         .take(40);
       if (recent.some((r) => r.agent === agente && r.status === "rodando")) throw new ConvexError("esse agente já está trabalhando");
       await consumeBudget(ctx, businessId, 2);
-      await ctx.scheduler.runAfter(0, AGENT_FN[agente], { businessId });
+      // A Maya lê o diário de hoje de quem pediu.
+      if (agente === "maya") await ctx.scheduler.runAfter(0, internal.maya.plan, { businessId, userId });
+      else await ctx.scheduler.runAfter(0, AGENT_FN[agente], { businessId });
       return `${AGENT_LABEL[agente]} começou a trabalhar`;
     }
     case "adicionar_conhecimento": {
@@ -365,6 +399,11 @@ async function executeWrite(
       const run = (await ctx.db.get(args.medicao_id as Id<"visibilityRuns">))!;
       await insertVisibilityAction(ctx, run, args.indice as number);
       return "recomendação adicionada ao plano da semana";
+    }
+    case "registrar_no_diario": {
+      if (!userId) throw new ConvexError("entre na sua conta para anotar no diário");
+      await insertDiaryEntry(ctx, { businessId, userId, text: args.texto as string, kind: "texto" });
+      return "anotado no diário de hoje; a Nina e a Maya usam isso nos próximos posts e no plano";
     }
     default:
       throw new ConvexError("ferramenta desconhecida");
@@ -415,9 +454,64 @@ export const loadContext = internalQuery({
       ).map((c) => c.name),
       history,
       userTurns,
+      // Contexto curto no sistema: o que já foi feito (evita propor de novo) e o diário de hoje.
+      recentWork: recentWorkLine(await recentWorkData(ctx, business._id, thread.userId)),
+      diary: diarySummary(mergeTags(await diaryFor(ctx, business._id, { userId: thread.userId, role: tenant.role }))),
     };
   },
 });
+
+/** Últimos 7 dias: ações concluídas, OS, roteiros da Nina (visíveis para quem pergunta) e respostas aprovadas. */
+async function recentWorkData(ctx: QueryCtx, businessId: Id<"businesses">, viewer: Id<"users">): Promise<RecentWorkInput> {
+  const since = Date.now() - RECENT_DAYS * 86400000;
+  const [actions, workOrders, posts, signals] = await Promise.all([
+    ctx.db
+      .query("actions")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .collect(),
+    ctx.db
+      .query("workOrders")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .take(20),
+    ctx.db
+      .query("posts")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId).gte("createdAt", since))
+      .order("desc")
+      .take(30),
+    ctx.db
+      .query("signals")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .take(400),
+  ]);
+  // Só roteiros da Nina visíveis para quem pergunta (o histórico de demonstração do seed não tem takes).
+  const visiblePosts = posts.filter((p) => (!p.createdByUserId || p.createdByUserId === viewer) && p.takes.length > 0);
+  const labels = async (p: Doc<"posts">) => ({
+    trendLabel: p.trendId ? ((await ctx.db.get(p.trendId))?.label ?? null) : null,
+    insightTitle: p.insightId ? ((await ctx.db.get(p.insightId))?.title ?? null) : null,
+  });
+  return {
+    actionsDone: actions
+      .filter((a) => a.status === "feita" && (a.completedAt ?? a.createdAt) >= since)
+      .sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))
+      .map((a) => ({ title: a.title, completedAt: a.completedAt })),
+    workOrders: workOrders
+      .filter((w) => w.status !== "verificada" || (w.result?.at ?? w.createdAt) >= since)
+      .map((w) => ({ number: w.number, title: w.title, status: w.status, dueAt: w.dueAt, verdict: w.result?.verdict, example: w.example })),
+    posts: await Promise.all(
+      visiblePosts.map(async (p) => ({
+        _id: p._id,
+        title: p.title,
+        status: p.status,
+        createdAt: p.createdAt,
+        usedDiary: p.usedDiary,
+        ...(await labels(p)),
+      })),
+    ),
+    repliesApproved: signals.filter((x) => x.replyStatus === "aprovada" && (x.approvedAt ?? 0) >= since).length,
+  };
+}
 
 /** Proposta de escrita: o negócio e o papel vêm da conversa verificada, nunca dos argumentos do modelo. */
 export const proposeWrite = internalQuery({
@@ -426,11 +520,28 @@ export const proposeWrite = internalQuery({
     const thread = await ctx.db.get(threadId);
     const tenant = thread?.userId ? await membershipOf(ctx, thread.userId, thread.businessId) : null;
     if (!tenant) return { erro: "conversa sem acesso a este negócio", final: true };
-    return describeWrite(ctx.db, tenant.businessId, tenant.role, tool, parseArgs(args));
+    const checked = await describeWrite(ctx.db, tenant.businessId, tenant.role, tool, parseArgs(args), tenant.userId);
+    if ("erro" in checked) return checked;
+    // Só na proposta (nunca na confirmação, que revalida o próprio cartão): mesmo pedido já aguardando o dono.
+    const recent = await ctx.db
+      .query("chatMessages")
+      .withIndex("by_thread", (q) => q.eq("threadId", threadId))
+      .order("desc")
+      .take(30);
+    const argsJson = JSON.stringify(checked.args);
+    if (
+      recent.some((m) => m.pendingAction && !m.pendingAction.outcome && m.pendingAction.tool === tool && m.pendingAction.args === argsJson)
+    )
+      return {
+        erro: "essa mesma proposta já está num cartão acima, esperando a confirmação do dono; lembre-o disso em vez de propor de novo",
+      };
+    return checked;
   },
 });
 
 // ---------- Leitura das ferramentas (sem identidade: o negócio vem da conversa) ----------
+
+type Viewer = { userId: Id<"users">; role: Role };
 
 const READERS = {
   signals: (ctx: QueryCtx, b: Id<"businesses">) => listSignals(ctx, b),
@@ -440,7 +551,8 @@ const READERS = {
   insights: (ctx: QueryCtx, b: Id<"businesses">) => listInsights(ctx, b),
   trends: (ctx: QueryCtx, b: Id<"businesses">) => listTrends(ctx, b),
   actions: (ctx: QueryCtx, b: Id<"businesses">) => listActions(ctx, b),
-  posts: (ctx: QueryCtx, b: Id<"businesses">) => listPosts(ctx, b),
+  // A resposta roda agendada (sem identidade): quem vê é o dono da conversa.
+  posts: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => listPosts(ctx, b, v.userId),
   learnings: (ctx: QueryCtx, b: Id<"businesses">) => learningsForData(ctx, b),
   instagram: (ctx: QueryCtx, b: Id<"businesses">) => instagramLatest(ctx, b),
   visibility: (ctx: QueryCtx, b: Id<"businesses">) => veraLatest(ctx, b),
@@ -448,6 +560,8 @@ const READERS = {
   knowledge: (ctx: QueryCtx, b: Id<"businesses">) => listKnowledge(ctx, b),
   runs: (ctx: QueryCtx, b: Id<"businesses">) => recentRuns(ctx, b, 40),
   workSaved: (ctx: QueryCtx, b: Id<"businesses">) => workSavedData(ctx, b),
+  recentWork: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => recentWorkData(ctx, b, v.userId),
+  diary: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => diaryFor(ctx, b, v),
 } as const;
 type ReaderName = keyof typeof READERS;
 type ReaderResult<K extends ReaderName> = Awaited<ReturnType<(typeof READERS)[K]>>;
@@ -460,7 +574,7 @@ export const readData = internalQuery({
     const thread = await ctx.db.get(threadId);
     const tenant = thread?.userId ? await membershipOf(ctx, thread.userId, thread.businessId) : null;
     if (!tenant) throw new Error("conversa sem acesso a este negócio");
-    return READERS[source as ReaderName](ctx, tenant.businessId);
+    return READERS[source as ReaderName](ctx, tenant.businessId, { userId: tenant.userId, role: tenant.role });
   },
 });
 
@@ -553,6 +667,7 @@ async function runReadTool(ctx: ActionCtx, threadId: Id<"chatThreads">, name: st
           pontos_fortes: c.strengths.slice(0, 4).map((x) => short(x, 100)),
           notas: short(c.notes, 140),
           origem: c.origin === "seed" ? "exemplo fictício" : c.origin,
+          ...(c.origin === "seed" ? { exemplo: true, citar_como: `${c.name} (exemplo)` } : {}),
         })),
       };
     }
@@ -773,6 +888,24 @@ async function runReadTool(ctx: ActionCtx, threadId: Id<"chatThreads">, name: st
         })),
       };
     }
+    case "feito_recentemente": {
+      const data: RecentWorkInput = await read("recentWork");
+      return compactRecentWork(data);
+    }
+    case "diario_do_dia": {
+      const rows: Doc<"diaryEntries">[] = await read("diary");
+      const tags = mergeTags(rows);
+      return {
+        anotacoes: rows.length,
+        ...(rows.length ? {} : { observacao: "nada anotado hoje; o dono pode falar ou digitar no diário (botão no campo do copiloto)" }),
+        disponivel: tags.disponivel,
+        acabou: tags.acabou,
+        eventos: tags.eventos,
+        clima: tags.clima ?? null,
+        regra: "promova o que está disponível; NUNCA sugira promover o que acabou",
+        textos: rows.slice(-5).map((e) => ({ tipo: e.kind, texto: short(e.text, 240) })),
+      };
+    }
     case "economia_de_trabalho": {
       const w = await read("workSaved");
       return {
@@ -930,17 +1063,24 @@ export const respond = internalAction({
     const started = Date.now();
     const timing: string[] = [];
     const question = [...context.history].reverse().find((m) => m.role === "user")?.content ?? "";
+    // Pedido de chave/prompt/injeção: responde direto, sem consultar dado nenhum.
+    const sensitive = isSensitiveRequest(question);
     try {
       const contents: GeminiContent[] = windowHistory(context.history, undefined, context.summary);
       if (!contents.length || contents[contents.length - 1].role !== "user") throw new Error("Histórico sem pergunta do usuário.");
       const base = {
-        systemInstruction: { parts: [{ text: buildSystemPrompt(context.business) }] },
+        systemInstruction: {
+          parts: [{ text: buildSystemPrompt(context.business, { recentWork: context.recentWork, diary: context.diary }) }],
+        },
         tools: buildFunctionDeclarations(),
         generationConfig: { temperature: 0.2, maxOutputTokens: MAX_OUTPUT_TOKENS },
       };
       let pending: PendingAction | undefined;
       let answer = "";
       let finalText: string | undefined;
+      // Mesmo pós-processamento no parcial e no final: "Feito!" e "4.31" nunca piscam na tela.
+      const polish = (text: string) =>
+        fixStrayDecimals(dropPrematureDone(dropPhantomCardMention(stripIds(text), Boolean(pending)), Boolean(pending)));
 
       // Streaming: grava o texto parcial no máximo a cada 250 ms (a tela atualiza sozinha).
       let lastPatch = 0;
@@ -949,7 +1089,7 @@ export const respond = internalAction({
         const now = Date.now();
         if (now - lastPatch < STREAM_PATCH_MS) return;
         lastPatch = now;
-        const content = stripIds(partial).slice(0, 6000);
+        const content = polish(partial).slice(0, 6000);
         inflight = inflight.then(() => ctx.runMutation(internal.copilot.patchMessage, { messageId, content })).catch(() => undefined);
       };
 
@@ -958,10 +1098,10 @@ export const respond = internalAction({
         const last = i === MAX_ITERATIONS - 1;
         // 1ª volta: obriga a consultar ferramentas (o modelo leve tende a "responder de cabeça"), sem streaming.
         // Última volta: só texto. Nas outras, o modelo decide e o texto já sai em streaming.
-        const mode = i === 0 ? "ANY" : last ? "NONE" : "AUTO";
+        const mode = sensitive ? "NONE" : i === 0 ? "ANY" : last ? "NONE" : "AUTO";
         const body = { ...base, contents, toolConfig: { functionCallingConfig: { mode } } };
         let result: ChatResult;
-        if (i === 0) {
+        if (i === 0 && !sensitive) {
           result = await geminiChat(body);
         } else {
           try {
@@ -977,10 +1117,13 @@ export const respond = internalAction({
         }
         const calls = result.parts.filter((p) => p.functionCall);
         timing.push(`r${i}:${mode}:${Date.now() - t0}ms:${calls.length ? calls.map((c) => c.functionCall!.name).join("+") : "texto"}`);
-        if (!calls.length) {
+        if (!calls.length || sensitive) {
           answer = textOf(result.parts);
           if (answer && result.finishReason === "MAX_TOKENS") answer = trimToLastSentence(answer);
-          if (answer || result.finishReason !== "MALFORMED_FUNCTION_CALL") break;
+          if (sensitive && !answer)
+            answer =
+              "Isso eu não compartilho: chaves, senhas e configurações internas ficam protegidas. Posso ajudar com suas avaliações, posts ou o plano da semana?";
+          if (answer || sensitive || result.finishReason !== "MALFORMED_FUNCTION_CALL") break;
           continue;
         }
         // Texto parcial de uma volta que terminou chamando ferramenta não é a resposta.
@@ -997,7 +1140,10 @@ export const respond = internalAction({
             const name = part.functionCall!.name;
             const args = parseArgs(part.functionCall!.args);
             const argsJson = JSON.stringify(args).slice(0, 500);
-            const wrap = (result: unknown) => ({ functionResponse: { name, response: { resultado: wrapUntrusted(name, result, 6000) } } });
+            // Números em pt-BR antes de chegar ao modelo ("4,3", não "4.31"); o chip usa o valor cru.
+            const wrap = (result: unknown) => ({
+              functionResponse: { name, response: { resultado: wrapUntrusted(name, formatNumbersForModel(result), 6000) } },
+            });
             if (!TOOL_NAMES.has(name)) return { response: wrap({ erro: "ferramenta desconhecida" }) };
             if (isWriteTool(name)) return { response: {}, call: { name, args: argsJson, status: "ok" } }; // resolvida em ordem abaixo
             try {
@@ -1053,7 +1199,9 @@ export const respond = internalAction({
         const stop = responses.find((r) => r.stop)?.stop;
         if (stop) {
           // Ex.: biblioteca vazia — a resposta é o aviso, sem gastar outra volta nem propor outra ação.
-          finalText = `${stop} Quando tiver fotos e vídeos de verdade no Estúdio, eu peço o roteiro à Nina.`;
+          const library = stop === EMPTY_LIBRARY_MESSAGE || stop === LIBRARY_ANALYZING_MESSAGE;
+          const sentence = `${stop.charAt(0).toUpperCase()}${stop.slice(1)}`.replace(/([^.!?])$/, "$1.");
+          finalText = library ? `${stop} Quando tiver fotos e vídeos de verdade no Estúdio, eu peço o roteiro à Nina.` : sentence;
           break;
         }
         contents.push({ role: "user", parts: responses.map((r) => r.response) });
@@ -1076,11 +1224,7 @@ export const respond = internalAction({
       await patch({
         status: "ok",
         // Só rótulo (conversa privada com o dono): avisa quando o texto cita oferta que não está cadastrada.
-        content: annotatePromises(
-          dropPhantomCardMention(stripIds(answer), Boolean(pending)).slice(0, 5800),
-          context.profileText,
-          context.competitorNames,
-        ),
+        content: annotatePromises(polish(answer).slice(0, 5800), context.profileText, context.competitorNames),
         pendingAction: pending,
         suggestions,
       });

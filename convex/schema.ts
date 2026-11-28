@@ -196,6 +196,13 @@ export default defineSchema({
     // Agente A: trava (o que foi ajustado) e ordem de serviço ligada (actions.replace não apaga a ação).
     guard: v.optional(v.object({ flags: v.array(v.string()), fix: v.string() })),
     workOrderId: v.optional(v.id("workOrders")),
+    // "Fazer por mim": quando o agente entregou e onde ver o resultado (o botão vira link).
+    delegatedAt: v.optional(v.number()),
+    delegateHref: v.optional(v.string()),
+    // Diário do dia (convex/diary): a ação usou o que o dono anotou hoje → "baseado no diário de hoje".
+    usedDiary: v.optional(v.boolean()),
+    // "Fazer por mim" de um convidado da demo (roteiro privado dele): o link só aparece para ele.
+    delegatedByUserId: v.optional(v.id("users")),
   }).index("by_business", ["businessId", "priority"]),
 
   media: defineTable({
@@ -214,6 +221,8 @@ export default defineSchema({
     scenes: v.optional(v.array(v.object({ start: v.number(), end: v.number(), description: v.string(), score: v.number() }))),
     error: v.optional(v.string()),
     createdAt: v.number(),
+    // Biblioteca por visitante: só quando quem subiu é convidado da demo (mídia privada dele).
+    uploaderUserId: v.optional(v.id("users")),
   })
     .index("by_business", ["businessId", "createdAt"])
     .index("by_storage", ["storageId"]),
@@ -278,6 +287,10 @@ export default defineSchema({
     // Idempotência: container criado na Graph API ANTES do media_publish. Numa nova tentativa, confere
     // se ele já foi publicado (status + mídias recentes) em vez de publicar de novo.
     publishAttempt: v.optional(v.object({ key: v.string(), at: v.number(), creationId: v.string(), contentKey: v.optional(v.string()) })),
+    // Biblioteca por visitante: post criado por convidado da demo só aparece para ele.
+    createdByUserId: v.optional(v.id("users")),
+    // Diário do dia (convex/diary): o roteiro usou o que o dono anotou hoje → "baseado no diário de hoje".
+    usedDiary: v.optional(v.boolean()),
   }).index("by_business", ["businessId", "createdAt"]),
 
   agentRuns: defineTable({
@@ -532,4 +545,24 @@ export default defineSchema({
 
   // Agente A: ordens de serviço operacionais (convex/tables/ops.ts).
   ...opsTables,
+
+  // Diário do dia (convex/diary): o que o dono contou hoje (voz ou texto) alimenta Nina, Maya e o copiloto.
+  // Nunca guarda áudio: o arquivo é apagado logo depois da transcrição. Convidado da demo: só ele vê as dele.
+  diaryEntries: defineTable({
+    businessId: v.id("businesses"),
+    userId: v.id("users"),
+    text: v.string(),
+    kind: v.union(v.literal("voz"), v.literal("texto")),
+    tags: v.object({
+      disponivel: v.array(v.string()),
+      acabou: v.array(v.string()),
+      eventos: v.array(v.string()),
+      clima: v.optional(v.string()),
+    }),
+    day: v.string(), // "2026-11-28" em Brasília
+    createdAt: v.number(),
+    expiresAt: v.number(),
+  })
+    .index("by_business_day", ["businessId", "day", "createdAt"])
+    .index("by_business_expires", ["businessId", "expiresAt"]),
 });

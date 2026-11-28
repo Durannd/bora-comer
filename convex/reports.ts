@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { BusinessContext } from "./businesses";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
-import { STAFF, tenantAction, tenantQuery } from "./lib/tenancy";
+import { STAFF, tenantAction, tenantQuery, viewerOf, visibleToViewer } from "./lib/tenancy";
 import type { Doc } from "./_generated/dataModel";
 import { computeStats } from "./lib/stats";
 import { reportHtml } from "./lib/reportHtml";
@@ -102,10 +102,14 @@ export const openActions = internalQuery({
 
 export const recentPosts = internalQuery({
   args: { businessId: v.id("businesses") },
-  handler: async (ctx, { businessId }) =>
-    ctx.db
+  // Biblioteca por visitante: só os posts que quem chamou pode ver (sem identidade, só os compartilhados).
+  handler: async (ctx, { businessId }) => {
+    const viewer = await viewerOf(ctx);
+    const rows = await ctx.db
       .query("posts")
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
       .order("desc")
-      .take(8),
+      .take(40);
+    return rows.filter((p) => visibleToViewer(p.createdByUserId, viewer)).slice(0, 8);
+  },
 });

@@ -579,7 +579,7 @@ function SignalCard({
                       setEditing(false);
                       toast.success("Resposta aprovada · falta publicar");
                     } catch (error) {
-                      toast.error((error as Error).message);
+                      toast.error(errorMessage(error));
                     } finally {
                       // Em "Tudo" o cartão continua na lista (já aprovado): volta a aparecer no novo estado.
                       setLeaving(false);

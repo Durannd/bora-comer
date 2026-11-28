@@ -27,16 +27,15 @@ import {
 } from "@/convex/lib/workOrders";
 import { SOURCE_LABEL } from "@/lib/agents";
 import type { PlanAction } from "./types";
+import { errorMessage } from "@/lib/errors";
 
 const BRT = 3 * 3600000;
 /** Data (yyyy-mm-dd) em Brasília para o <input type="date">, e o caminho de volta (fim do dia). */
 const toDateInput = (ts: number) => new Date(ts - BRT).toISOString().slice(0, 10);
 const fromDateInput = (value: string) => endOfDayBrt(Date.parse(`${value}T12:00:00Z`) + BRT);
 
-export const errorText = (error: unknown) =>
-  (error as { data?: unknown }).data
-    ? String((error as { data: unknown }).data)
-    : ((error as Error).message ?? "").replace(/^.*Uncaught (Convex)?Error: /, "").split("\n")[0] || "Algo deu errado. Tente de novo.";
+/** Mensagem amigável (ConvexError.data); nunca o texto técnico do servidor. */
+export const errorText = (error: unknown) => errorMessage(error);
 
 /** Formulário "Virar ordem de serviço": responsável, turno, prazo, tema medido, evidência e reavaliação. */
 export function WorkOrderSheet({

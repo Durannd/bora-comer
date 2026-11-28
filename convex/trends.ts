@@ -64,3 +64,15 @@ export const dismiss = docMutation(
   args: {},
   handler: async (ctx, { trendId }) => ctx.db.patch(trendId, { status: "descartada", dismissedByUser: true }),
 });
+
+/** "Desfazer" do descarte: a tendência volta para o radar (o Radar não a descarta sozinho por isso). */
+export const restore = docMutation(
+  "trends",
+  "trendId",
+)({
+  args: {},
+  handler: async (ctx, { trendId }) => {
+    if (!ctx.doc.dismissedByUser) return;
+    await ctx.db.patch(trendId, { status: "ativa", dismissedByUser: undefined });
+  },
+});

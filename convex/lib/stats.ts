@@ -20,6 +20,9 @@ export type ReputationStats = {
   sentiment: { positivo: number; neutro: number; negativo: number };
   themes: ThemeStat[];
   responseRate: number;
+  /** Base da taxa de resposta: avaliações COM NOTA (comentários sem nota não entram) e quantas foram respondidas. */
+  rated: number;
+  answered: number;
   score: number;
   trend30d: number | null;
 };
@@ -75,6 +78,8 @@ export function computeStats(signals: SignalLike[], now = Date.now()): Reputatio
     sentiment,
     themes,
     responseRate,
+    rated: reviews.length,
+    answered,
     score,
     trend30d: recent !== null && previous !== null ? round(recent - previous) : null,
   };

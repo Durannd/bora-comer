@@ -32,7 +32,9 @@ export function ProjectedLabels({ anchors, elements }: { anchors: Anchor[]; elem
       const scale = THREE.MathUtils.clamp(11 / distance, 0.75, 1.25);
       el.style.visibility = "visible";
       el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%) scale(${scale})`;
-      el.style.zIndex = String(Math.round(1000 - distance * 10));
+      // Faixa baixa (1–30) e o contêiner da cena é `isolate`: os rótulos nunca passam por cima de um
+      // diálogo/modal (z-50), como o do QR code.
+      el.style.zIndex = String(THREE.MathUtils.clamp(Math.round(30 - distance), 1, 30));
     }
   });
   return null;

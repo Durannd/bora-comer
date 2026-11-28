@@ -9,6 +9,7 @@ import type { Doc } from "@/convex/_generated/dataModel";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDecimal, relativeTime } from "@/lib/agents";
 import { cn } from "@/lib/utils";
+import { plural } from "@/lib/plural";
 
 export default function MercadoPage() {
   return (
@@ -90,7 +91,11 @@ function Market({ business }: { business: Doc<"businesses"> }) {
                   {r.count.toLocaleString("pt-BR")} aval.{r.count < 30 ? " ⚠" : ""}
                 </span>
                 <span className="text-muted-foreground hidden w-28 text-right text-xs sm:block">
-                  {r.postsPerWeek !== null ? `${r.postsPerWeek} posts/sem.` : <span title="Sem dado de frequência de posts">—</span>}
+                  {r.postsPerWeek !== null ? (
+                    `${plural(r.postsPerWeek, "post", "posts")}/sem.`
+                  ) : (
+                    <span title="Sem dado de frequência de posts">—</span>
+                  )}
                 </span>
               </div>
             ))}

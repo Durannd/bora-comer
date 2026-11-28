@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { formatDateTime } from "@/lib/agents";
+import { errorMessage } from "@/lib/errors";
 
 const FORMAT_LABEL = { reel: "Reels", carrossel: "Carrosséis", foto: "Fotos" } as const;
 const n = (x: number) => x.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
@@ -56,7 +57,7 @@ export function InstagramPanel({ businessId }: { businessId: Id<"businesses"> })
       await syncNow({ businessId });
       toast.success("Lendo o Instagram — os números chegam em instantes");
     } catch (error) {
-      toast.error((error as Error).message);
+      toast.error(errorMessage(error));
     } finally {
       setBusy(false);
     }

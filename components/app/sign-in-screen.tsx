@@ -6,6 +6,13 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { errorMessage } from "@/lib/errors";
+import { safeRedirectPath } from "@/lib/redirect";
+
+/** Para onde o link mágico volta: a página em que a pessoa estava (ex.: /plano), nunca outro site. */
+function currentPath(): string {
+  if (typeof window === "undefined") return "/";
+  return safeRedirectPath(`${window.location.pathname}${window.location.search}`);
+}
 
 /** Tela de entrada: link mágico por e-mail (conta real) ou "Entrar na demo" (sessão anônima). */
 export function SignInScreen() {
@@ -22,7 +29,7 @@ export function SignInScreen() {
     setBusy("email");
     setError(null);
     try {
-      await signIn("resend", { email: clean, redirectTo: "/" });
+      await signIn("resend", { email: clean, redirectTo: currentPath() });
       setSentTo(clean);
     } catch (e) {
       setError(errorMessage(e, "Não deu para enviar o link agora. Confira o e-mail e tente de novo."));

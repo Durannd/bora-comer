@@ -4,6 +4,7 @@ import { Email } from "@convex-dev/auth/providers/Email";
 import { convexAuth } from "@convex-dev/auth/server";
 import type { FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
+import { safeRedirectPath } from "../lib/redirect";
 import { internal } from "./_generated/api";
 import { magicLinkHtml, magicLinkText } from "./lib/authEmail";
 
@@ -25,7 +26,7 @@ const MagicLink = Email({
     if (!runMutation) throw new Error("Contexto do Convex ausente no envio do link.");
     await runMutation(internal.authLimits.consumeEmail, { email });
     const key = process.env.AUTH_RESEND_KEY;
-    if (!key) throw new ConvexError("Envio de e-mail não configurado (AUTH_RESEND_KEY).");
+    if (!key) throw new ConvexError("O envio de e-mail ainda não está ligado neste ambiente. Use a demo por enquanto.");
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
@@ -46,4 +47,13 @@ const MagicLink = Email({
 
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
   providers: [MagicLink, Anonymous],
+  callbacks: {
+    // O link mágico volta para a página em que a pessoa estava (ex.: /plano). Só caminho relativo do
+    // próprio site (SITE_URL): qualquer outra coisa vira "/" — sem open redirect.
+    async redirect({ redirectTo }) {
+      const site = (process.env.SITE_URL ?? "").replace(/\/+$/, "");
+      if (!site) throw new ConvexError("Endereço do site não configurado.");
+      return `${site}${safeRedirectPath(redirectTo)}`;
+    },
+  },
 });

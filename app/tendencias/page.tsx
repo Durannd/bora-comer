@@ -9,12 +9,14 @@ import { CreatePostButton } from "@/components/app/create-post-button";
 import { ScoreBar, Section } from "@/components/app/ui-bits";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
-import type { Doc } from "@/convex/_generated/dataModel";
+import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { KIND_COLOR, KIND_ORDER, KIND_SHORT } from "@/components/three/trend-radar-3d";
 import { use3DSupport } from "@/hooks/use-3d-support";
 import { formatDateTime } from "@/lib/agents";
 import { plural, trendCounts } from "@/lib/counters";
+import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 
 const TrendRadar3D = dynamic(() => import("@/components/three/trend-radar-3d"), {
   ssr: false,
@@ -53,16 +55,33 @@ export default function TendenciasPage() {
 function Radar({ business }: { business: Doc<"businesses"> }) {
   const trends = useQuery(api.trends.list, { businessId: business._id });
   const dismiss = useMutation(api.trends.dismiss);
+  const restore = useMutation(api.trends.restore);
   const active = trends?.filter((t) => t.status !== "descartada") ?? [];
-  const dropped = trends?.filter((t) => t.status === "descartada") ?? [];
+  // Descartadas pelo Radar (regra de segurança) × descartadas por você (escolha sua, sem julgamento).
+  const dropped = trends?.filter((t) => t.status === "descartada" && !t.dismissedByUser) ?? [];
+  const mine = trends?.filter((t) => t.status === "descartada" && t.dismissedByUser) ?? [];
+  const onDismiss = async (trendId: Id<"trends">, label: string) => {
+    try {
+      await dismiss({ trendId });
+      toast(`“${label}” saiu da lista`, {
+        action: {
+          label: "Desfazer",
+          onClick: () => void restore({ trendId }).catch((e) => toast.error(errorMessage(e))),
+        },
+      });
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
   const support = use3DSupport();
   // No celular os rótulos do 3D ficam cortados: a lista é o padrão e o radar fica a um toque.
   const [view, setView] = useState<"3d" | "lista" | null>(null);
   const [touch, setTouch] = useState(false);
   useEffect(() => {
     const small = window.matchMedia("(max-width: 767px)").matches;
+    const saved = readView();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- preferência inicial depende da tela (só no cliente)
-    setView((v) => v ?? (small ? "lista" : "3d"));
+    setView((v) => v ?? saved ?? (small ? "lista" : "3d"));
     setTouch(window.matchMedia("(pointer: coarse)").matches);
   }, []);
   const [selected, setSelected] = useState<string | null>(null);
@@ -111,7 +130,10 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setView(key)}
+                  onClick={() => {
+                    setView(key);
+                    saveView(key);
+                  }}
                   aria-pressed={view === key}
                   className={cn(
                     "flex min-h-11 items-center gap-1 rounded-md px-3 text-xs md:min-h-8",
@@ -270,7 +292,7 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
                       className="text-muted-foreground hover:text-foreground hover:bg-muted grid size-11 place-items-center rounded-md md:size-8"
                       title="Descartar"
                       aria-label={`Descartar tendência: ${t.label}`}
-                      onClick={() => dismiss({ trendId: t._id })}
+                      onClick={() => void onDismiss(t._id, t.label)}
                     >
                       <X className="size-4" />
                     </button>
@@ -282,6 +304,25 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
           );
         })}
       </div>
+
+      {mine.length > 0 && (
+        <Section title="Descartadas por você" hint="Você tirou da lista. Mudou de ideia? É só trazer de volta.">
+          <ul className="divide-y text-sm">
+            {mine.map((t) => (
+              <li key={t._id} id={`trend-${t._id}`} className="flex min-w-0 scroll-mt-24 items-center gap-3 py-2">
+                <span className="min-w-0 flex-1 truncate font-medium">{t.label}</span>
+                <button
+                  type="button"
+                  className="text-ember min-h-11 shrink-0 rounded-md px-2 text-xs font-medium hover:underline md:min-h-8"
+                  onClick={() => void restore({ trendId: t._id }).catch((e) => toast.error(errorMessage(e)))}
+                >
+                  Trazer de volta
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
 
       {dropped.length > 0 && (
         <Section title="Ignoradas de propósito" hint="Em alta, mas sem relação com a marca ou arriscadas. Transparência: você vê o porquê.">
@@ -302,4 +343,22 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
       )}
     </div>
   );
+}
+
+// Preferência 3D/Lista: só conveniência deste navegador (sem storage, cai no padrão da tela).
+const VIEW_KEY = "boca:tendencias:view";
+function readView(): "3d" | "lista" | null {
+  try {
+    const v = window.localStorage.getItem(VIEW_KEY);
+    return v === "3d" || v === "lista" ? v : null;
+  } catch {
+    return null;
+  }
+}
+function saveView(v: "3d" | "lista"): void {
+  try {
+    window.localStorage.setItem(VIEW_KEY, v);
+  } catch {
+    // modo privado / storage bloqueado: só não lembra
+  }
 }

@@ -203,3 +203,38 @@ export const authedMutation = customMutation(mutation, {
   args: {},
   input: async (ctx) => ({ ctx: { userId: await requireUser(ctx) }, args: {} }),
 });
+
+// ---------- Biblioteca por visitante (demo pública) ----------
+// Mídia e posts criados por um CONVIDADO da demo ganham dono (`uploaderUserId` / `createdByUserId`) e só
+// aparecem para a sessão dele; o que a equipe subiu e o seed não têm dono e aparecem para todos.
+// Sem usuário (cron, scheduler) só o compartilhado aparece: nada de um visitante vaza para o post de outro.
+
+/** A linha é visível para `viewer`? Sem dono → todos; com dono → só ele; sem viewer → só as sem dono. */
+export function visibleToViewer(ownerId: Id<"users"> | undefined, viewer: Id<"users"> | null | undefined): boolean {
+  return !ownerId || (viewer !== null && viewer !== undefined && ownerId === viewer);
+}
+
+/** Dono privado a gravar numa linha nova: só quando quem cria é convidado (dono/equipe criam para todos). */
+export function guestOwnerOf(tenant: Pick<Tenant, "role" | "userId">): Id<"users"> | undefined {
+  return tenant.role === "convidado" ? tenant.userId : undefined;
+}
+
+/**
+ * Quem está vendo, pela identidade da chamada. Funciona também em funções internas chamadas por uma action
+ * do usuário (a identidade atravessa runQuery/runMutation/runAction); no scheduler e nos crons não há
+ * identidade e a resposta é null (só o compartilhado).
+ */
+export async function viewerOf(ctx: DbCtx): Promise<Id<"users"> | null> {
+  return getAuthUserId(ctx);
+}
+
+/** Igual a `guestOwnerOf`, mas resolvendo o papel pela identidade da chamada (funções internas). */
+export async function guestOwnerFromAuth(ctx: DbCtx, businessId: Id<"businesses">): Promise<Id<"users"> | undefined> {
+  const userId = await getAuthUserId(ctx);
+  if (!userId) return undefined;
+  const membership = await ctx.db
+    .query("memberships")
+    .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", userId))
+    .unique();
+  return membership?.role === "convidado" ? userId : undefined;
+}

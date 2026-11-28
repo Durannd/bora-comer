@@ -4,6 +4,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx } from "./_generated/server";
+import { mirrorStepsToAction } from "./actions";
 import { consumeBudget } from "./lib/protect";
 import { ANY_ROLE, docMutation, docQuery, requireOwned, tenantMutation, tenantQuery } from "./lib/tenancy";
 import {
@@ -23,6 +24,8 @@ import {
 import { workOrderOwnerValidator, workOrderShiftValidator, workOrderStatusValidator } from "./tables/ops";
 
 const RETRY_DAYS = 7;
+export const NOTE_CONFIRMED_NO_STEPS = "Fechada sem nenhum passo marcado (confirmado na tela).";
+export const NOTE_NO_STEPS = "Fechada sem nenhum passo marcado.";
 
 const withFlags = (wo: Doc<"workOrders">, now: number) => ({ ...wo, overdue: isOverdue(wo, now) });
 
@@ -143,14 +146,19 @@ export const setStatus = docMutation(
   "workOrderId",
 )({
   roles: ANY_ROLE,
-  args: { to: workOrderStatusValidator },
-  handler: async (ctx, { workOrderId, to }) => {
+  // A tela pede confirmação (no próprio cartão) antes de fechar uma OS sem nenhum passo marcado.
+  args: { to: workOrderStatusValidator, confirmNoSteps: v.optional(v.boolean()) },
+  handler: async (ctx, { workOrderId, to, confirmNoSteps }) => {
     const wo = ctx.doc;
     const check = canTransition(ctx.tenant.role, wo.status, to, Boolean(ctx.tenant.business.isDemo));
     if (!check.ok) throw new ConvexError(check.reason);
     const now = Date.now();
-    const history = [...wo.history, { status: to, at: now, by: ctx.tenant.userId }].slice(-30);
+    // Fica registrado no histórico quando a OS foi fechada sem nenhum passo marcado.
+    const noSteps = to === "feita" && wo.steps.length > 0 && !wo.steps.some((s) => s.done);
+    const note = noSteps ? (confirmNoSteps ? NOTE_CONFIRMED_NO_STEPS : NOTE_NO_STEPS) : undefined;
+    const history = [...wo.history, { status: to, at: now, by: ctx.tenant.userId, ...(note && { note }) }].slice(-30);
     if (to === "feita") {
+      const steps = wo.steps.map((s) => ({ ...s, done: true }));
       if (wo.reevaluateJobId) await ctx.scheduler.cancel(wo.reevaluateJobId);
       const jobId = await ctx.scheduler.runAt(now + wo.reevaluateDays * DAY, internal.workOrders.reevaluate, {
         businessId: wo.businessId,
@@ -163,8 +171,9 @@ export const setStatus = docMutation(
         result: undefined,
         retries: 0,
         reevaluateJobId: jobId,
-        steps: wo.steps.map((s) => ({ ...s, done: true })),
+        steps,
       });
+      await mirrorStepsToAction(ctx, wo, steps, false);
       return;
     }
     if (wo.status === "feita" && to !== "verificada") {
@@ -186,7 +195,11 @@ export const toggleStep = docMutation(
   handler: async (ctx, { workOrderId, index }) => {
     const wo = ctx.doc;
     if (!wo.steps[index]) return;
-    await ctx.db.patch(workOrderId, { steps: wo.steps.map((s, i) => (i === index ? { ...s, done: !s.done } : s)) });
+    if (wo.status === "verificada") throw new ConvexError("Esta ordem de serviço já foi verificada: os passos ficam como estão.");
+    const steps = wo.steps.map((s, i) => (i === index ? { ...s, done: !s.done } : s));
+    await ctx.db.patch(workOrderId, { steps });
+    // Os passos da OS são a fonte: o checklist da ação no plano acompanha.
+    await mirrorStepsToAction(ctx, wo, steps, !steps[index].done);
   },
 });
 

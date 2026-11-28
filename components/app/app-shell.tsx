@@ -127,16 +127,27 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
       </a>
       <aside className="bg-sidebar text-sidebar-foreground sticky top-0 hidden h-screen w-60 shrink-0 flex-col px-4 py-5 md:flex">
         <Link href="/" className="mb-5 flex items-center gap-2 px-2">
-          <span className="bg-mustard text-sidebar-primary-foreground grid size-8 place-items-center rounded-full text-lg font-bold" aria-hidden="true">
+          <span
+            className="bg-mustard text-sidebar-primary-foreground grid size-8 place-items-center rounded-full text-lg font-bold"
+            aria-hidden="true"
+          >
             “
           </span>
           <span className="font-display text-xl tracking-tight">Boca a Boca</span>
         </Link>
         <nav aria-label="Navegação principal" className="scrollbar-thin -mx-1 min-h-0 flex-1 overflow-y-auto px-1">
           {NAV_GROUPS.map((group) => (
-            <div key={group.label ?? "inicio"} className="mb-3" role="group" aria-labelledby={group.label ? `nav-${group.label}` : undefined}>
+            <div
+              key={group.label ?? "inicio"}
+              className="mb-3"
+              role="group"
+              aria-labelledby={group.label ? `nav-${group.label}` : undefined}
+            >
               {group.label && (
-                <p id={`nav-${group.label}`} className="text-sidebar-foreground/50 mb-1 px-3 text-[11px] font-semibold tracking-wider uppercase">
+                <p
+                  id={`nav-${group.label}`}
+                  className="text-sidebar-foreground/50 mb-1 px-3 text-[11px] font-semibold tracking-wider uppercase"
+                >
                   {group.label}
                 </p>
               )}
@@ -150,7 +161,9 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
                         aria-current={active ? "page" : undefined}
                         className={cn(
                           "flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm transition-colors",
-                          active ? "bg-sidebar-accent text-white" : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-white",
+                          active
+                            ? "bg-sidebar-accent text-white"
+                            : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-white",
                         )}
                       >
                         <item.icon className="size-4" aria-hidden="true" />
@@ -209,7 +222,9 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
             )}
           >
             <div className="min-w-0 flex-1 basis-64">
-              <h1 className={cn("font-display tracking-tight", fill ? "text-2xl md:text-3xl lg:text-4xl" : "text-3xl lg:text-4xl")}>{title}</h1>
+              <h1 className={cn("font-display tracking-tight", fill ? "text-2xl md:text-3xl lg:text-4xl" : "text-3xl lg:text-4xl")}>
+                {title}
+              </h1>
               {subtitle && <p className={cn("text-muted-foreground mt-1 max-w-2xl text-sm", fill && "hidden sm:block")}>{subtitle}</p>}
             </div>
             {(actions || (business && showCycle)) && (
@@ -300,7 +315,10 @@ function MobileNav({ pathname, businessId }: { pathname: string; businessId?: Id
           </div>
           {MOBILE_MORE_GROUPS.map((group) => (
             <div key={group.label ?? "inicio"} className="mb-3" role="group" aria-labelledby={`mais-${group.label}`}>
-              <p id={`mais-${group.label}`} className="text-sidebar-foreground/50 px-2 pb-1 text-[11px] font-semibold tracking-wider uppercase">
+              <p
+                id={`mais-${group.label}`}
+                className="text-sidebar-foreground/50 px-2 pb-1 text-[11px] font-semibold tracking-wider uppercase"
+              >
                 {group.label}
               </p>
               <ul className="grid grid-cols-2 gap-1">
@@ -345,20 +363,20 @@ function RunCycleButton({ businessId }: { businessId: Doc<"businesses">["_id"] }
       className="bg-ember hover:bg-ember/90 text-white"
       disabled={busy}
       aria-busy={busy}
-      title="Leva uns 2 minutos: lê suas avaliações, concorrentes e tendências e prepara respostas, o plano da semana e um post."
+      title="Leva menos de 1 minuto: lê suas avaliações, concorrentes e tendências e prepara respostas, o plano da semana e um post."
       onClick={async () => {
         const at = Date.now();
         setRequestedAt(at);
         try {
           await start({ businessId });
           toast.success(
-            "Atualizando: leva uns 2 minutos. Lemos suas avaliações, concorrentes e tendências e preparamos respostas, plano e posts.",
+            "Atualizando: leva menos de 1 minuto. Lemos suas avaliações, concorrentes e tendências e preparamos respostas, plano e posts.",
           );
           // Se o ciclo não registrar nada em 15 s, libera o botão mesmo assim.
           setTimeout(() => setRequestedAt((current) => (current === at ? null : current)), 15000);
         } catch (error) {
           setRequestedAt(null);
-          toast.error((error as { data?: string }).data ?? "Não deu para atualizar agora. Tente de novo em alguns minutos.");
+          toast.error(errorMessage(error, "Não deu para atualizar agora. Tente de novo em alguns minutos."));
         }
       }}
     >

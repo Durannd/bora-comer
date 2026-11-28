@@ -261,7 +261,7 @@ export default function Office3D({
   });
 
   return (
-    <div ref={wrapper} className="relative h-full w-full overflow-hidden">
+    <div ref={wrapper} className="relative isolate h-full w-full overflow-hidden">
       <Canvas
         frameloop={frameloop}
         shadows="percentage"

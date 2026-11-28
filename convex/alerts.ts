@@ -295,7 +295,7 @@ export const notify = internalAction({
     const result = to ? await sendEmail({ to, subject, html }) : { status: "simulado" as const, error: undefined };
     await ctx.runMutation(internal.reports.save, {
       businessId,
-      to: to || "(simulado: sem DEMO_ALERT_TO)",
+      to: to || "modo demonstração: o e-mail não é enviado",
       subject: `${ALERT_LOG_PREFIX}${subject}`,
       html,
       status: result.status,

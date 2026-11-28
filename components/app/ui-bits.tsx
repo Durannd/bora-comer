@@ -93,3 +93,12 @@ export function ScoreBar({ value, label, hint }: { value: number; label: string;
     </div>
   );
 }
+
+/** Selo "baseado no diário de hoje" (o agente usou o que o dono anotou hoje). */
+export function DiaryBadge() {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-900">
+      <span aria-hidden="true">📓</span> Baseado no diário de hoje
+    </span>
+  );
+}

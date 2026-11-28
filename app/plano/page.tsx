@@ -13,6 +13,7 @@ import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { relativeTime } from "@/lib/agents";
 import { cn } from "@/lib/utils";
+import { errorMessage } from "@/lib/errors";
 
 export default function PlanoPage() {
   return (
@@ -50,7 +51,7 @@ function Plan({ business }: { business: Doc<"businesses"> }) {
                 await send({ businessId: business._id });
                 toast.success("Relatório gerado");
               } catch (error) {
-                toast.error((error as Error).message);
+                toast.error(errorMessage(error));
               } finally {
                 setSending(false);
               }

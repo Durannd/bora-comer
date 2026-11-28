@@ -223,7 +223,7 @@ export default function TrendRadar3D({
     [],
   );
   return (
-    <div className="relative h-full w-full overflow-hidden">
+    <div className="relative isolate h-full w-full overflow-hidden">
       <Canvas
         dpr={[1, 2]}
         camera={{ position: [0, 8.2, 8.6], fov: 40 }}

@@ -22,6 +22,8 @@ export function PlanExperience({ businessId, actions }: { businessId: Id<"busine
   const [view, setView] = useState<View>("foco");
   const [carousel, setCarousel] = useState<CarouselApi>();
   const [index, setIndex] = useState(0);
+  // Cartões que o Embla considera visíveis: só os FORA da tela ficam inertes (o visível nunca trava).
+  const [inView, setInView] = useState<number[]>([]);
   // O carrossel remonta (key) a cada entrada no modo foco, já na posição certa (startIndex).
   const [mount, setMount] = useState({ key: 0, start: 0 });
 
@@ -40,9 +42,30 @@ export function PlanExperience({ businessId, actions }: { businessId: Id<"busine
   useEffect(() => {
     if (!carousel) return;
     const sync = () => setIndex(carousel.selectedScrollSnap());
-    carousel.on("select", sync).on("reInit", sync);
+    const syncView = () => setInView(carousel.slidesInView());
+    // Ao assentar, índice e visibilidade refletem o cartão em que o carrossel parou.
+    const settle = () => {
+      sync();
+      syncView();
+    };
+    // O viewport é overflow-hidden: o navegador ainda pode rolá-lo (foco, trackpad) e o Embla não fica
+    // sabendo — o carrossel parava no meio. Zera a rolagem nativa e encaixa no cartão mais próximo.
+    const root = carousel.rootNode();
+    const onNativeScroll = () => {
+      if (root.scrollLeft === 0 && root.scrollTop === 0) return;
+      const width = root.clientWidth || 1;
+      const nearest = Math.round(root.scrollLeft / width) + carousel.selectedScrollSnap();
+      root.scrollLeft = 0;
+      root.scrollTop = 0;
+      carousel.scrollTo(Math.min(Math.max(0, nearest), carousel.scrollSnapList().length - 1), true);
+    };
+    sync();
+    syncView();
+    carousel.on("select", sync).on("reInit", sync).on("slidesInView", syncView).on("settle", settle);
+    root.addEventListener("scroll", onNativeScroll, { passive: true });
     return () => {
-      carousel.off("select", sync).off("reInit", sync);
+      carousel.off("select", sync).off("reInit", sync).off("slidesInView", syncView).off("settle", settle);
+      root.removeEventListener("scroll", onNativeScroll);
     };
   }, [carousel]);
 
@@ -132,11 +155,23 @@ export function PlanExperience({ businessId, actions }: { businessId: Id<"busine
           >
             {/* No celular cada cartão tem a própria altura (sem o vão do cartão mais alto). */}
             <CarouselContent className="items-start sm:items-stretch">
-              {open.map((a, i) => (
-                <CarouselItem key={a._id} aria-hidden={i !== current} inert={i !== current}>
-                  <ActionCard action={a} businessId={businessId} position={`${i + 1}/${open.length}`} onCompleted={onCompleted} />
-                </CarouselItem>
-              ))}
+              {open.map((a, i) => {
+                // Inerte só o que está fora da tela e não é o atual (nunca o cartão que a pessoa vê).
+                const hidden = i !== current && !inView.includes(i);
+                return (
+                  <CarouselItem
+                    key={a._id}
+                    aria-hidden={hidden}
+                    inert={hidden}
+                    // Foco (Tab, leitor de tela) num cartão vizinho: o carrossel vai até ele.
+                    onFocusCapture={() => {
+                      if (carousel && i !== carousel.selectedScrollSnap()) carousel.scrollTo(i);
+                    }}
+                  >
+                    <ActionCard action={a} businessId={businessId} position={`${i + 1}/${open.length}`} onCompleted={onCompleted} />
+                  </CarouselItem>
+                );
+              })}
             </CarouselContent>
             {open.length > 1 && (
               // Setas na mesma linha dos pontos, dentro do carrossel: não cobrem o texto nem ficam cortadas na borda.

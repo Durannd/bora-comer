@@ -25,7 +25,10 @@ export function praiseToApprove<T extends CounterSignal>(signals: T[]): T[] {
 }
 
 /** Das que precisam de você, as que passaram do prazo (negativa/cobrança/RA 24 h, neutra/pergunta 48 h). Mesma regra do SLA no servidor. */
-export function overdue<T extends CounterSignal & { date: number; _creationTime: number; collectedVia?: string }>(signals: T[], now: number): T[] {
+export function overdue<T extends CounterSignal & { date: number; _creationTime: number; collectedVia?: string }>(
+  signals: T[],
+  now: number,
+): T[] {
   return signals.filter((s) => isOverdue(s, now));
 }
 
@@ -52,6 +55,4 @@ export function ratioToChange(ratio: number): string {
   return `≈${pct}% ${ratio >= 1 ? "acima" : "abaixo"}`;
 }
 
-export function plural(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
+export { plural } from "./plural";

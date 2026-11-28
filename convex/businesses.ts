@@ -4,7 +4,7 @@ import type { GenericDatabaseReader } from "convex/server";
 import { internalQuery, query } from "./_generated/server";
 import type { DataModel, Doc, Id } from "./_generated/dataModel";
 import { profileTextOf } from "./lib/instagram";
-import { membershipOf, STAFF, tenantMutation } from "./lib/tenancy";
+import { membershipOf, STAFF, tenantMutation, viewerOf, visibleToViewer } from "./lib/tenancy";
 
 export type BusinessContext = {
   business: Doc<"businesses">;
@@ -113,10 +113,14 @@ export const context = internalQuery({
       .query("trends")
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
       .collect();
-    const media = await ctx.db
-      .query("media")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .collect();
+    // Biblioteca por visitante: o agente só usa a mídia compartilhada + a de quem pediu (sem identidade, só a compartilhada).
+    const viewer = await viewerOf(ctx);
+    const media = (
+      await ctx.db
+        .query("media")
+        .withIndex("by_business", (q) => q.eq("businessId", businessId))
+        .collect()
+    ).filter((m) => visibleToViewer(m.uploaderUserId, viewer));
     const knowledge = await ctx.db
       .query("knowledge")
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
@@ -125,7 +129,8 @@ export const context = internalQuery({
       .query("posts")
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
       .order("desc")
-      .take(40);
+      .take(40)
+      .then((rows) => rows.filter((p) => visibleToViewer(p.createdByUserId, viewer)));
     return { business, competitors, signals, insights, trends, media, knowledge, posts };
   },
 });

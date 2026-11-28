@@ -17,6 +17,7 @@ export function ReelPlayer({
   handle,
   audio,
   compact,
+  still,
 }: {
   takes: PlayerTake[];
   hook: string;
@@ -26,6 +27,8 @@ export function ReelPlayer({
   /** Nome do áudio exibido no rodapé ("♪ …"). */
   audio?: string;
   compact?: boolean;
+  /** Foto (sem som nem duração): esconde o áudio e o contador de segundos. */
+  still?: boolean;
 }) {
   const valid = takes.filter((t) => t.url);
   const [index, setIndex] = useState(0);
@@ -126,7 +129,7 @@ export function ReelPlayer({
       {isLast && cta && (
         <p className="bg-ember absolute inset-x-10 bottom-14 rounded-full py-2 text-center text-sm font-semibold text-white">{cta}</p>
       )}
-      {audio && !compact && (
+      {audio && !compact && !still && (
         <p className="absolute right-10 bottom-8 left-2 truncate text-[11px] text-white drop-shadow">
           <span aria-hidden="true">♪ </span>
           <span className="sr-only">Áudio: </span>
@@ -140,9 +143,11 @@ export function ReelPlayer({
       >
         {playing ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
       </button>
-      <span className="absolute bottom-2 left-2 rounded bg-black/50 px-1.5 py-0.5 text-[10px] text-white tabular-nums">
-        {formatDecimal(before + Math.min(elapsed, duration))} s / {formatDecimal(total)} s
-      </span>
+      {!still && (
+        <span className="absolute bottom-2 left-2 rounded bg-black/50 px-1.5 py-0.5 text-[10px] text-white tabular-nums">
+          {formatDecimal(before + Math.min(elapsed, duration))} s / {formatDecimal(total)} s
+        </span>
+      )}
     </div>
   );
 }

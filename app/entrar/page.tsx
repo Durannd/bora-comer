@@ -5,13 +5,15 @@ import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { SignInScreen } from "@/components/app/sign-in-screen";
+import { safeRedirectPath } from "@/lib/redirect";
 
 export default function EntrarPage() {
   const { isAuthenticated, isLoading } = useConvexAuth();
   const router = useRouter();
 
   useEffect(() => {
-    if (isAuthenticated) router.replace("/");
+    // `/entrar?next=/plano`: depois do login volta para o link original (só caminho relativo do site).
+    if (isAuthenticated) router.replace(safeRedirectPath(new URLSearchParams(window.location.search).get("next") ?? "/"));
   }, [isAuthenticated, router]);
 
   if (isLoading || isAuthenticated) {

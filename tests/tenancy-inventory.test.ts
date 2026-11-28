@@ -69,6 +69,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "ingest/store.latestSeo": "read",
   "trends.list": "read",
   "trends.dismiss": "write",
+  "trends.restore": "write",
   "seed.resetDemo": "raw",
   "ingest/sync.runAll": "staff",
   "ingest/sync.runProvider": "staff",
@@ -79,6 +80,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "instagram.syncNow": "staff",
   "parcerias.list": "read",
   "parcerias.dismiss": "write",
+  "parcerias.restore": "write",
   "parcerias.discover": "write",
   "parcerias.writeBrief": "write",
   "runs.recent": "read",
@@ -125,6 +127,13 @@ const CLASSIFICATION: Record<string, Access> = {
   "alerts.getSettings": "owner",
   "alerts.saveSettings": "owner",
   "alerts.simulateNegative": "write", // handler exige o tenant demo (isDemo) + 1 a cada 3 min
+  // Diário do dia (copiloto): qualquer membro anota; o convidado da demo só vê/apaga as próprias anotações
+  // (filtro no handler). O áudio custa 1 unidade e é apagado logo depois da transcrição.
+  "diary.today": "read",
+  "diary.add": "write",
+  "diary.remove": "write",
+  "diary.generateAudioUploadUrl": "write",
+  "diary.transcribe": "write",
   "linksHttp.recordClickHttp": "http",
   "linksHttp.previewHttp": "http",
 };
@@ -204,12 +213,12 @@ describe("inventário multi-tenant das funções públicas", () => {
           : access === "http"
             ? f.wrapper === "httpAction" && HTTP_ALLOWLIST.has(f.key)
             : access === "authed"
-            ? AUTHED_WRAPPERS.includes(f.wrapper)
-            : access === "staff"
-              ? tenant && f.roles === "STAFF"
-              : access === "owner"
-                ? tenant && f.roles === "OWNER"
-                : tenant && (f.roles === null || f.roles === "ANY_ROLE");
+              ? AUTHED_WRAPPERS.includes(f.wrapper)
+              : access === "staff"
+                ? tenant && f.roles === "STAFF"
+                : access === "owner"
+                  ? tenant && f.roles === "OWNER"
+                  : tenant && (f.roles === null || f.roles === "ANY_ROLE");
       if (!ok) mismatches.push(`${f.key}: ${f.wrapper} roles=${f.roles} esperado=${access}`);
     }
     expect(mismatches).toEqual([]);

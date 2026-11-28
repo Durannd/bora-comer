@@ -1,9 +1,9 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { ArrowUp, Loader2, MessageSquarePlus, Sparkles } from "lucide-react";
+import { ArrowUp, Loader2, MessageSquarePlus, NotebookPen, Sparkles } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { toast } from "sonner";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,8 @@ import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { ConfirmCard } from "./confirm-card";
 import { takeCopilotPrefill } from "./prefill";
-import { RevealText } from "./message-text";
+import { RevealView, useReveal } from "./message-text";
+import { VoiceButton } from "@/components/voice/voice-button";
 import { ToolChips } from "./tool-chips";
 
 const MAX = 1500;
@@ -43,6 +44,33 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
   const send = useMutation(api.copilot.send);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  // Texto veio do microfone (e não foi reescrito): a anotação no diário fica como "voz".
+  const [fromVoice, setFromVoice] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const diary = useQuery(api.diary.today, { businessId });
+  const addDiary = useMutation(api.diary.add);
+
+  const onTranscript = useCallback((value: string) => {
+    setText(value.slice(0, MAX));
+    setFromVoice(true);
+  }, []);
+
+  const saveDiary = async () => {
+    const clean = text.trim();
+    if (!clean || saving) return;
+    setSaving(true);
+    try {
+      await addDiary({ businessId, text: clean, kind: fromVoice ? "voz" : "texto" });
+      setText("");
+      setFromVoice(false);
+      toast.success("Anotado no diário de hoje. A Nina e a Maya usam isso nos próximos posts e no plano.");
+    } catch (error) {
+      toast.error(errorMessage(error, "Não consegui anotar no diário agora."));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const generating = messages?.some((m) => m.status === "gerando") ?? false;
   const busy = sending || generating;
@@ -52,6 +80,7 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
     if (!clean || busy) return;
     setSending(true);
     setText("");
+    setFromVoice(false);
     try {
       const res = await send({ businessId, threadId: threadId ?? undefined, text: clean });
       setThreadId(res.threadId);
@@ -109,10 +138,7 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
                 <MessageScrollerContent className="gap-5">
                   {messages.map((m, i) => (
                     <MessageScrollerItem key={m._id} messageId={m._id} scrollAnchor={m.role === "user"}>
-                      <ChatMessage
-                        message={m}
-                        onPick={i === messages.length - 1 && !busy ? (q) => void submit(q) : undefined}
-                      />
+                      <ChatMessage message={m} onPick={i === messages.length - 1 && !busy ? (q) => void submit(q) : undefined} />
                     </MessageScrollerItem>
                   ))}
                 </MessageScrollerContent>
@@ -122,25 +148,62 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
           </MessageScrollerProvider>
         )}
 
-        <form onSubmit={onSubmit} className="bg-card sticky bottom-0 shrink-0 border-t p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:p-3">
-          <div className="focus-within:ring-ring/50 bg-background flex items-end gap-2 rounded-xl border p-1.5 focus-within:ring-3">
+        <form
+          onSubmit={onSubmit}
+          className="bg-card sticky bottom-0 shrink-0 border-t p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:p-3"
+        >
+          <div className="focus-within:ring-ring/50 bg-background flex items-end gap-1 rounded-xl border p-1.5 focus-within:ring-3 sm:gap-2">
+            <VoiceButton businessId={businessId} disabled={busy || saving} onTranscript={onTranscript} onBusyChange={setListening} />
             <Textarea
               value={text}
-              onChange={(e) => setText(e.target.value.slice(0, MAX))}
+              onChange={(e) => {
+                setText(e.target.value.slice(0, MAX));
+                if (!e.target.value.trim()) setFromVoice(false);
+              }}
               onKeyDown={onKeyDown}
               rows={1}
               maxLength={MAX}
-              placeholder="Pergunte sobre avaliações, concorrentes, posts…"
+              placeholder={listening ? "Transcrevendo…" : "Pergunte ou conte como está o dia…"}
               aria-label="Sua pergunta"
-              className="max-h-36 min-h-11 resize-none border-0 bg-transparent px-2 py-2 shadow-none focus-visible:ring-0 dark:bg-transparent"
+              className="max-h-36 min-h-11 min-w-0 flex-1 resize-none border-0 bg-transparent px-2 py-2 shadow-none focus-visible:ring-0 dark:bg-transparent"
             />
-            <Button type="submit" size="icon" disabled={busy || !text.trim()} aria-label="Enviar" className="bg-ember hover:bg-ember/90 size-11 shrink-0 text-white">
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              disabled={saving || !text.trim()}
+              onClick={() => void saveDiary()}
+              aria-label="Registrar no diário de hoje"
+              title="Registrar no diário de hoje (o que tem, o que acabou, eventos, clima)"
+              className="size-11 shrink-0"
+            >
+              {saving ? <Loader2 className="animate-spin" /> : <NotebookPen />}
+            </Button>
+            <Button
+              type="submit"
+              size="icon"
+              disabled={busy || !text.trim()}
+              aria-label="Enviar"
+              className="bg-ember hover:bg-ember/90 size-11 shrink-0 text-white"
+            >
               {busy ? <Loader2 className="animate-spin" /> : <ArrowUp />}
             </Button>
           </div>
           <div className="text-muted-foreground mt-1 flex justify-between px-1 text-[11px]">
-            <span>Ações que mudam algo pedem sua confirmação.</span>
-            {text.length > MAX - 300 && <span>{text.length}/{MAX}</span>}
+            <span>
+              Ações que mudam algo pedem sua confirmação.
+              {!!diary?.entries.length && (
+                <>
+                  {" "}
+                  · Diário de hoje: {diary.entries.length} {diary.entries.length === 1 ? "anotação" : "anotações"}
+                </>
+              )}
+            </span>
+            {text.length > MAX - 300 && (
+              <span>
+                {text.length}/{MAX}
+              </span>
+            )}
           </div>
         </form>
       </section>
@@ -254,6 +317,7 @@ function EmptyState({ onPick, disabled }: { onPick: (q: string) => void; disable
 function ChatMessage({ message, onPick }: { message: Doc<"chatMessages">; onPick?: (q: string) => void }) {
   // Só anima a resposta que estava sendo gerada quando a tela abriu.
   const [live] = useState(message.status === "gerando");
+  const reveal = useReveal(message.content, live);
   if (message.role === "user") {
     return (
       <Message align="end">
@@ -285,12 +349,13 @@ function ChatMessage({ message, onPick }: { message: Doc<"chatMessages">; onPick
         ) : (
           <Bubble variant={message.status === "erro" ? "destructive" : "muted"} className="max-w-[92%] sm:max-w-[85%]">
             <BubbleContent>
-              <RevealText text={message.content} live={live} />
+              <RevealView text={reveal.visible} typing={!reveal.done} />
             </BubbleContent>
           </Bubble>
         )}
         {message.pendingAction && <ConfirmCard message={message} />}
-        {onPick && message.status === "ok" && !!message.suggestions?.length && (
+        {/* Sugestões só depois de o texto terminar de aparecer. */}
+        {onPick && message.status === "ok" && reveal.done && !!message.suggestions?.length && (
           <div className="flex flex-wrap gap-1.5" aria-label="Sugestões de continuação">
             {message.suggestions.map((q) => (
               <button

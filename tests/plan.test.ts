@@ -77,7 +77,7 @@ describe("planProgress", () => {
     const p = planProgress(actions, NOW);
     expect(p.total).toBe(2);
     expect(p.done).toBe(1);
-    expect(p.pct).toBe(70); // (1 + 0,4) / 2
+    expect(p.pct).toBe(50); // 1 de 2 ações (mesma base do "1 de 2 ações feitas")
     expect(p.xp).toBe(56);
     expect(p.minutesLeft).toBe(30);
   });

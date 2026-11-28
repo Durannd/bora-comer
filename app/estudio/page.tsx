@@ -38,6 +38,11 @@ import { formatDateTime, formatDecimal } from "@/lib/agents";
 import { downloadPostIcs, downloadPostText } from "@/lib/export-post";
 import { TrackedLinkButton } from "@/components/app/tracked-link";
 import { cn } from "@/lib/utils";
+import { errorMessage, UserError } from "@/lib/errors";
+import { plural } from "@/lib/plural";
+import { DiaryBadge } from "@/components/app/ui-bits";
+
+const DIARY_PREFIX = /^\s*📓\s*Baseado no diário de hoje\.?\s*/u;
 
 export default function EstudioPage() {
   return (
@@ -141,7 +146,7 @@ function Library({ business }: { business: Doc<"businesses"> }) {
         const durationSec = file.type.startsWith("video/") ? await videoDuration(file) : undefined;
         await create({ businessId: business._id, storageId, filename: file.name, contentType: file.type, durationSec });
       } catch (error) {
-        toast.error((error as Error).message);
+        toast.error(errorMessage(error, "Não deu para enviar o arquivo agora. Tente de novo."));
       } finally {
         setUploading((n) => n - 1);
       }
@@ -331,7 +336,10 @@ function PostCard({
   const [busy, setBusy] = useState(false);
   const [mountedAt] = useState(() => Date.now());
   const captionId = useId();
-  const warning = post.rationale.trim().startsWith("⚠️");
+  // B prefixa o motivo com "📓 Baseado no diário de hoje." quando o roteiro usou o diário: vira selo, não texto.
+  const diary = Boolean(post.usedDiary) || DIARY_PREFIX.test(post.rationale);
+  const rationale = post.rationale.replace(DIARY_PREFIX, "").trim();
+  const warning = rationale.startsWith("⚠️");
 
   async function run(task: () => Promise<unknown>, success?: string) {
     setBusy(true);
@@ -339,7 +347,7 @@ function PostCard({
       await task();
       if (success) toast.success(success);
     } catch (error) {
-      toast.error((error as Error).message);
+      toast.error(errorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -372,6 +380,7 @@ function PostCard({
             handle={handle}
             audio={post.audio.name}
             compact={compact}
+            still={post.format === "foto"}
           />
         )}
       </div>
@@ -395,20 +404,24 @@ function PostCard({
           </span>
           <span className="text-muted-foreground">{FORMAT_LABEL[post.format] ?? post.format}</span>
           <span className="text-muted-foreground">· Origem: {ORIGIN_LABEL[post.origin] ?? post.origin}</span>
+          {diary && <DiaryBadge />}
         </div>
         <h3 className="font-display text-xl leading-tight">{post.title}</h3>
         {!compact && (
           <>
-            {!warning && <p className="text-muted-foreground mt-1 text-sm italic">“{post.rationale}”</p>}
+            {!warning && rationale && <p className="text-muted-foreground mt-1 text-sm italic">“{rationale}”</p>}
             <PrincipleChips ids={post.principles} />
-            <div className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
+            <div className={cn("mt-3 grid gap-2 text-sm", post.format === "foto" ? "sm:grid-cols-2" : "sm:grid-cols-3")}>
               <Info label="Gancho (3s)" value={post.hook} />
               <Info label={`Chamada · ${CHANNEL_LABEL[post.cta.channel.toLowerCase()] ?? post.cta.channel}`} value={post.cta.text} />
-              <Info
-                label="Áudio"
-                value={`${post.audio.kind === "em_alta" ? "Em alta" : post.audio.kind === "original" ? "Original" : "Royalty-free"}: ${post.audio.name}`}
-                icon={<Music2 className="size-3" />}
-              />
+              {/* Foto não tem som: áudio só para Reel e carrossel. */}
+              {post.format !== "foto" && (
+                <Info
+                  label="Áudio"
+                  value={`${post.audio.kind === "em_alta" ? "Em alta" : post.audio.kind === "original" ? "Original" : "Royalty-free"}: ${post.audio.name}`}
+                  icon={<Music2 className="size-3" />}
+                />
+              )}
             </div>
             <label htmlFor={captionId} className="text-muted-foreground mt-3 block text-xs">
               Legenda (pode editar antes de aprovar)
@@ -427,7 +440,9 @@ function PostCard({
               </span>
               {post.deadline && <span>prazo da tendência: {formatDateTime(post.deadline)}</span>}
               <span>
-                {post.takes.length} cortes da biblioteca · {formatDecimal(post.takes.reduce((s, t) => s + (t.end - t.start), 0))} s
+                {post.format === "reel"
+                  ? `${plural(post.takes.length, "corte", "cortes")} da biblioteca · ${formatDecimal(post.takes.reduce((s, t) => s + (t.end - t.start), 0))} s`
+                  : `${plural(post.takes.length, "foto", "fotos")} da biblioteca`}
               </span>
             </div>
           </>
@@ -484,7 +499,7 @@ function PostCard({
         {warning && !compact && (
           <div role="alert" className="mt-4 flex gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden="true" />
-            <p>{post.rationale.trim().replace(/^⚠️\s*/, "")}</p>
+            <p>{rationale.replace(/^⚠️\s*/, "")}</p>
           </div>
         )}
         <div className="mt-4 flex flex-wrap gap-2">
@@ -507,8 +522,8 @@ function PostCard({
                             () => generateUploadUrl(),
                           );
                           await setSlideImages({ postId: post._id, storageIds: ids });
-                        } catch (error) {
-                          if (ig?.connected) throw new Error(`Não consegui gerar as imagens dos slides: ${(error as Error).message}`);
+                        } catch {
+                          if (ig?.connected) throw new UserError("Não consegui gerar as imagens dos slides. Tente aprovar de novo.");
                           toast.warning("Imagens dos slides não geradas (só importa ao publicar no Instagram real).");
                         }
                       }

@@ -10,9 +10,11 @@ import { knowledgeBlock, learnings, liftLabel } from "./lib/learning";
 import { goalFromText, playbookBlock, selectPrinciples, validPrincipleIds } from "./lib/playbook";
 import { consumeBudget, libraryProblem, toUserError } from "./lib/protect";
 import { tenantAction } from "./lib/tenancy";
+import { libraryRows } from "./media";
 import { bestSlot, weekdayLabel } from "./lib/schedule";
 import { preferredHours } from "./lib/instagram";
 import { ctaPhone, cut, scrubPlaceholderPhones, stringList } from "./lib/text";
+import { diaryContextBlock, soldOutLast, soldOutMentions, usesDiary } from "./lib/diary";
 
 type Script = {
   title: string;
@@ -99,10 +101,16 @@ function fallbackScript(brief: string, media: Doc<"media">[], business: Doc<"bus
 }
 
 export const generate = internalAction({
-  args: { businessId: v.id("businesses"), trendId: v.optional(v.id("trends")), insightId: v.optional(v.id("insights")) },
-  handler: async (ctx, { businessId, trendId, insightId }): Promise<Id<"posts">> => {
+  args: {
+    businessId: v.id("businesses"),
+    trendId: v.optional(v.id("trends")),
+    insightId: v.optional(v.id("insights")),
+    // Quem pediu (copiloto, botão "Criar post", ciclo): define o diário de hoje que entra no roteiro.
+    userId: v.optional(v.id("users")),
+  },
+  handler: async (ctx, { businessId, trendId, insightId, userId }): Promise<Id<"posts">> => {
     // Biblioteca vazia: avisa antes de abrir uma execução (o escritório não mostra a Nina "falhando").
-    const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId }));
+    const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId, userId }));
     if (problem) throw new ConvexError(problem);
     const runId = await ctx.runMutation(internal.runs.start, {
       businessId,
@@ -110,7 +118,7 @@ export const generate = internalAction({
       task: "Roteirizando conteúdo com a mídia real do dono",
     });
     try {
-      const { business, trends, insights, media, competitors, knowledge, posts }: BusinessContext = await ctx.runQuery(
+      const { business, trends, insights, competitors, knowledge, posts }: BusinessContext = await ctx.runQuery(
         internal.businesses.context,
         {
           businessId,
@@ -120,17 +128,41 @@ export const generate = internalAction({
       const occupied = recent.filter((p) => p.status === "aprovacao" || p.status === "agendado").map((p) => p.scheduledFor);
       const trend = trendId ? trends.find((t) => t._id === trendId) : undefined;
       const insight = insightId ? insights.find((i) => i._id === insightId) : undefined;
-      const library = media
-        .filter((m) => m.status === "pronto")
-        .sort((a, b) => (b.quality ?? 0) - (a.quality ?? 0))
-        .slice(0, 24);
+      // Diário do dia: o que tem/acabou hoje, eventos e clima (só o que quem pediu pode ver).
+      const diary = await ctx.runQuery(internal.diary.forEngine, { businessId, userId });
+      const acabou = diary.tags.acabou;
+      // Biblioteca por visitante: a mídia compartilhada + a do convidado que pediu (também quando a
+      // geração roda agendada, sem identidade: copiloto e ciclo).
+      const media: Doc<"media">[] = await ctx.runQuery(internal.media.libraryFor, {
+        businessId,
+        ...(diary.guestUserId ? { userId: diary.guestUserId } : {}),
+      });
+      const mediaText = (m: Doc<"media">) => `${m.description ?? ""} ${(m.tags ?? []).join(" ")} ${(m.dishes ?? []).join(" ")}`;
+      const library = soldOutLast(
+        media.filter((m) => m.status === "pronto").sort((a, b) => (b.quality ?? 0) - (a.quality ?? 0)),
+        acabou,
+        mediaText,
+      ).slice(0, 24);
       if (!library.length) throw new ConvexError(libraryProblem({ total: media.length, ready: 0 })!);
+      const highlight = diary.tags.disponivel[0];
       const brief = trend
         ? `${trend.label} — ${trend.angle}`
         : insight
           ? `${insight.title} — ${insight.detail}`
-          : "Post de destaque do prato mais elogiado";
-      await ctx.runMutation(internal.runs.log, { runId, line: `Brief: ${cut(brief, 140)}` });
+          : highlight
+            ? `Destaque do dia: ${highlight} (o dono anotou no diário que tem hoje)`
+            : "Post de destaque do prato mais elogiado";
+      // O escritório virtual é do negócio todo: na demo, nada do diário (nem o brief tirado dele) vai para o log.
+      const privateRun = Boolean(diary.guestUserId) && diary.count > 0;
+      if (diary.count)
+        await ctx.runMutation(internal.runs.log, {
+          runId,
+          line: privateRun ? `Diário de hoje: ${diary.count} anotação(ões) de quem pediu` : `Diário de hoje: ${cut(diary.summary, 140)}`,
+        });
+      await ctx.runMutation(internal.runs.log, {
+        runId,
+        line: privateRun && brief.startsWith("Destaque do dia") ? "Brief: destaque do dia (diário)" : `Brief: ${cut(brief, 140)}`,
+      });
       await ctx.runMutation(internal.runs.log, { runId, line: `${library.length} mídias disponíveis` });
 
       // Analytics real do Instagram (quando houver): os horários que mais engajaram no perfil têm prioridade.
@@ -176,6 +208,7 @@ ${(() => {
     : "";
 })()}${playbookBlock(playbook)}
 ${knowledgeBlock(knowledge)}
+${diaryContextBlock(diary.tags)}
 Referência de concorrentes (para se diferenciar, não copiar): ${competitors.map((c) => `${c.name}: ${c.topFormats.join(", ")}`).join(" | ")}.`,
             parts: [
               {
@@ -243,13 +276,22 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         usedMedia.map((m) => `${m.description ?? ""} ${(m.tags ?? []).join(" ")} ${(m.dishes ?? []).join(" ")}`),
       );
       const cliches = clichesIn(fullText);
+      // Trava do diário: nunca promover o que o dono disse que acabou hoje.
+      const soldOut = soldOutMentions(fullText, acabou);
       const warnings = [
+        soldOut.length ? `fala de ${soldOut.join(", ")}, que o diário de hoje diz que acabou` : "",
         promises.length ? `cita ${promises.map((p) => `"${p}"`).join(", ")}, que não está nas ofertas cadastradas pelo dono` : "",
         missingDishes.length ? `fala de ${missingDishes.join(", ")}, mas nenhuma imagem usada mostra isso` : "",
         cliches.length ? `usa clichê (${cliches.join(", ")})` : "",
       ].filter(Boolean);
-      const rationale = warnings.length ? `⚠️ Revise: o texto ${warnings.join("; ")}. ${script.rationale}` : script.rationale;
-      if (warnings.length) await ctx.runMutation(internal.runs.log, { runId, line: `Trava: ${warnings.join("; ")}` });
+      const usedDiary = diary.count > 0 && (brief.startsWith("Destaque do dia") || usesDiary(fullText, diary.tags));
+      const base = usedDiary ? `📓 Baseado no diário de hoje. ${script.rationale}` : script.rationale;
+      const rationale = warnings.length ? `⚠️ Revise: o texto ${warnings.join("; ")}. ${base}` : base;
+      if (warnings.length)
+        await ctx.runMutation(internal.runs.log, {
+          runId,
+          line: privateRun ? `Trava: ${warnings.length} ajuste(s) no texto` : `Trava: ${warnings.join("; ")}`,
+        });
 
       const postId = await ctx.runMutation(internal.posts.insert, {
         businessId,
@@ -268,7 +310,9 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         deadline: trend?.deadline,
         rationale: cut(rationale, 400),
         principles: validPrincipleIds(script.principios, 4),
+        ...(diary.guestUserId ? { createdByUserId: diary.guestUserId } : {}),
       });
+      if (usedDiary) await ctx.runMutation(internal.nina.markUsedDiary, { postId });
       await ctx.runMutation(internal.runs.finish, {
         runId,
         status: "ok",
@@ -284,12 +328,10 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
 });
 
 export const libraryCounts = internalQuery({
-  args: { businessId: v.id("businesses") },
-  handler: async (ctx, { businessId }) => {
-    const rows = await ctx.db
-      .query("media")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .collect();
+  args: { businessId: v.id("businesses"), userId: v.optional(v.id("users")) },
+  handler: async (ctx, { businessId, userId }) => {
+    // Mesma regra da biblioteca na tela: visitante da demo só conta a própria mídia + a da equipe.
+    const rows = await libraryRows(ctx, businessId, userId);
     return { total: rows.length, ready: rows.filter((m) => m.status === "pronto").length };
   },
 });
@@ -303,14 +345,22 @@ export const createPost = tenantAction({
     if (args.insightId)
       await ctx.runQuery(internal.tenancy.assertOwned, { businessId: args.businessId, table: "insights", id: args.insightId });
     // Confere a biblioteca ANTES de cobrar o orçamento: biblioteca vazia não gasta nada.
-    const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId: args.businessId }));
+    const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId: args.businessId, userId: ctx.tenant.userId }));
     if (problem) throw new ConvexError(problem);
     await ctx.runMutation(internal.nina.chargeBudget, { businessId: args.businessId });
     try {
-      return await ctx.runAction(internal.nina.generate, args);
+      return await ctx.runAction(internal.nina.generate, { ...args, userId: ctx.tenant.userId });
     } catch (error) {
       throw toUserError(error, "A Nina não conseguiu montar o roteiro agora. Tente de novo em instantes.");
     }
+  },
+});
+
+/** Marca "baseado no diário de hoje" (campo `usedDiary` do post; o Estúdio mostra o selo). */
+export const markUsedDiary = internalMutation({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }) => {
+    if (await ctx.db.get(postId)) await ctx.db.patch(postId, { usedDiary: true });
   },
 });
 

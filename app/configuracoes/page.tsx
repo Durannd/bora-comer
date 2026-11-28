@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { errorMessage } from "@/lib/errors";
 
 export default function ConfigPage() {
   return (
@@ -112,7 +113,7 @@ function Config({ business }: { business: Doc<"businesses"> }) {
                 });
                 toast.success("Perfil salvo — os próximos ciclos usam esse contexto");
               } catch (error) {
-                toast.error((error as Error).message);
+                toast.error(errorMessage(error));
               } finally {
                 setSaving(false);
               }
@@ -166,7 +167,6 @@ function Config({ business }: { business: Doc<"businesses"> }) {
       <AutoPublishToggle businessId={business._id} />
 
       <KnowledgeSection businessId={business._id} />
-
     </div>
   );
 }

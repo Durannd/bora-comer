@@ -13,6 +13,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { relativeTime } from "@/lib/agents";
 import { cn } from "@/lib/utils";
+import { errorMessage } from "@/lib/errors";
 
 type Provider = "google_places" | "apify" | "instagram";
 type IngestProvider = "google_places" | "apify_google_maps" | "apify_reclameaqui" | "apify_ifood" | "instagram";
@@ -315,7 +316,5 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
 
 /** ConvexError traz a mensagem em `data`; erros comuns, em `message`. */
 function errorText(error: unknown): string {
-  const data = (error as { data?: unknown }).data;
-  if (typeof data === "string") return data;
-  return (error as Error).message ?? "Algo deu errado.";
+  return errorMessage(error);
 }

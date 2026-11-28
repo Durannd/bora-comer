@@ -159,6 +159,21 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
       .unique();
     if (existing) {
       const id = existing._id;
+      // Biblioteca por visitante: o que os convidados subiram sai com o arquivo; a mídia da equipe fica.
+      const media = await ctx.db
+        .query("media")
+        .withIndex("by_business", (q) => q.eq("businessId", id))
+        .collect();
+      for (const m of media.filter((row) => row.uploaderUserId)) {
+        if (m.storageId) await ctx.storage.delete(m.storageId).catch(() => undefined);
+        await ctx.db.delete(m._id);
+      }
+      // JPEGs gerados ao aprovar posts (inclusive os dos convidados) também liberam o storage.
+      const posts = await ctx.db
+        .query("posts")
+        .withIndex("by_business", (q) => q.eq("businessId", id))
+        .collect();
+      for (const p of posts) for (const sid of p.slideImages ?? []) await ctx.storage.delete(sid).catch(() => undefined);
       for (const table of DEMO_TABLES) {
         const rows = await ctx.db
           .query(table)
@@ -179,7 +194,7 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
         for (const m of msgs) await ctx.db.delete(m._id);
         await ctx.db.delete(t._id);
       }
-      // A biblioteca de mídia, as chaves coladas e as memberships dos convidados ficam: o documento do
+      // A biblioteca da equipe, as chaves coladas e as memberships dos convidados ficam: o documento do
       // negócio é reescrito no lugar, então o _id (partição de tudo isso) não muda.
     }
 

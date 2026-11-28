@@ -30,7 +30,7 @@ export const opsTables = {
     evidence: v.array(v.object({ signalId: v.id("signals"), source: v.string(), rating: v.optional(v.number()), excerpt: v.string() })),
     why: v.string(),
     status: workOrderStatusValidator,
-    history: v.array(v.object({ status: v.string(), at: v.number(), by: v.optional(v.id("users")) })),
+    history: v.array(v.object({ status: v.string(), at: v.number(), by: v.optional(v.id("users")), note: v.optional(v.string()) })),
     doneAt: v.optional(v.number()),
     reevaluateDays: v.number(), // 7 | 14 | 30
     reevaluateJobId: v.optional(v.id("_scheduled_functions")),

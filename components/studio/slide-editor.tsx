@@ -69,7 +69,6 @@ type Draft = { aspect: Aspect; slides: Slide[]; caption: string; hashtags: strin
 
 const COALESCE_MS = 1200;
 
-
 const slug = (s: string) =>
   s
     .toLowerCase()
@@ -192,7 +191,10 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
 
   function addSlide() {
     if (draft.slides.length >= LIMITS.slides) return toast.error(`No máximo ${LIMITS.slides} slides.`);
-    apply((d) => ({ ...d, slides: [...d.slides.slice(0, active + 1), { ...duplicateSlide({ ...slide, layers: [] }) }, ...d.slides.slice(active + 1)] }));
+    apply((d) => ({
+      ...d,
+      slides: [...d.slides.slice(0, active + 1), { ...duplicateSlide({ ...slide, layers: [] }) }, ...d.slides.slice(active + 1)],
+    }));
     goTo(active + 1);
   }
 
@@ -257,8 +259,8 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
         if (n < indexes.length - 1) await pause(400);
       }
       toast.success(indexes.length > 1 ? `${indexes.length} PNGs baixados` : "PNG baixado");
-    } catch (e) {
-      toast.error(`Não consegui exportar: ${(e as Error).message}`);
+    } catch {
+      toast.error("Não consegui exportar os slides. Tente de novo.");
     } finally {
       setBusy(null);
     }
@@ -323,12 +325,7 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
             <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => exportSlides([active])}>
               {busy === "export" ? <Loader2 className="animate-spin" /> : <Download />} PNG
             </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy !== null}
-              onClick={() => exportSlides(draft.slides.map((_, i) => i))}
-            >
+            <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => exportSlides(draft.slides.map((_, i) => i))}>
               <Download /> Baixar tudo
             </Button>
           </div>
@@ -351,16 +348,15 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
             />
           )}
 
-          <SlideStrip
-            slides={draft.slides}
-            aspect={draft.aspect}
-            active={active}
-            sourceOf={sourceOf}
-            onSelect={goTo}
-            onReorder={reorder}
-          />
+          <SlideStrip slides={draft.slides} aspect={draft.aspect} active={active} sourceOf={sourceOf} onSelect={goTo} onReorder={reorder} />
           <div className="flex flex-wrap justify-center gap-1.5">
-            <Button size="sm" variant="ghost" aria-label="Mover slide para a esquerda" disabled={active === 0} onClick={() => reorder(active, active - 1)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="Mover slide para a esquerda"
+              disabled={active === 0}
+              onClick={() => reorder(active, active - 1)}
+            >
               <ArrowLeft />
             </Button>
             <Button
@@ -386,7 +382,11 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
 
         <aside className="space-y-4 border-t p-4 lg:overflow-y-auto lg:border-t-0 lg:border-l">
           {layer ? (
-            <LayerToolbar layer={layer} onChange={(patch, key) => updateLayer(layer.id, patch, key)} onRemove={() => removeLayer(layer.id)} />
+            <LayerToolbar
+              layer={layer}
+              onChange={(patch, key) => updateLayer(layer.id, patch, key)}
+              onRemove={() => removeLayer(layer.id)}
+            />
           ) : (
             <p className="text-muted-foreground rounded-lg border border-dashed p-3 text-sm">
               Toque num texto do slide para editar tamanho, cor e alinhamento. Arraste para mover; ele encosta no centro sozinho.
@@ -470,7 +470,10 @@ function SlideStrip({
             onClick={() => onSelect(i)}
             aria-label={`Slide ${i + 1}`}
             aria-current={i === active}
-            className={cn("relative block w-16 overflow-hidden rounded-md ring-offset-2", i === active ? "ring-2 ring-ember" : "opacity-80 hover:opacity-100")}
+            className={cn(
+              "relative block w-16 overflow-hidden rounded-md ring-offset-2",
+              i === active ? "ring-2 ring-ember" : "opacity-80 hover:opacity-100",
+            )}
           >
             <SlideThumb slide={s} aspect={aspect} media={sourceOf(s)} />
             <span className="absolute top-0.5 left-0.5 rounded bg-black/60 px-1 text-[10px] text-white">{i + 1}</span>
@@ -557,7 +560,12 @@ function LayerToolbar({
           </button>
         ))}
       </div>
-      <Swatches label="Cor do texto" colors={PALETTE.map((p) => ({ value: p.value, name: p.name }))} value={layer.color} onPick={(color) => onChange({ color })} />
+      <Swatches
+        label="Cor do texto"
+        colors={PALETTE.map((p) => ({ value: p.value, name: p.name }))}
+        value={layer.color}
+        onPick={(color) => onChange({ color })}
+      />
       <div className="space-y-1.5">
         <label className="flex items-center gap-2 text-xs">
           <input

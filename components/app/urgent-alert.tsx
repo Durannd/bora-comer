@@ -29,7 +29,8 @@ export function UrgentAlertCard({ business }: { business: Doc<"businesses"> }) {
       <ul className="mt-2 space-y-2">
         {shown.map((a) => (
           <li key={a._id} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-white/80 p-3">
-            <div className="min-w-0 flex-1">
+            {/* Base de 16rem: no celular o texto ocupa a linha toda e os botões descem (sem 1 palavra por linha). */}
+            <div className="min-w-0 flex-[1_1_16rem]">
               <p className="font-medium">
                 {alertTitle(a, SOURCE_LABEL[a.source] ?? a.source)} {relativeTime(a.createdAt)}
                 {a.isExample && (
@@ -39,9 +40,11 @@ export function UrgentAlertCard({ business }: { business: Doc<"businesses"> }) {
                 )}
               </p>
               <p className="text-muted-foreground line-clamp-1 text-sm">“{a.snippet}”</p>
-              <p className="text-xs text-red-900/80">{a.hasDraft ? "A Lia já escreveu a resposta." : "A Lia está escrevendo a resposta…"}</p>
+              <p className="text-xs text-red-900/80">
+                {a.hasDraft ? "A Lia já escreveu a resposta." : "A Lia está escrevendo a resposta…"}
+              </p>
             </div>
-            <div className="flex shrink-0 gap-2">
+            <div className="flex shrink-0 flex-wrap gap-2">
               <Button asChild size="sm" className="bg-basil hover:bg-basil/90 text-white">
                 <Link href={`/escuta?sinal=${a.signalId}`}>
                   Ver e aprovar <ArrowRight />

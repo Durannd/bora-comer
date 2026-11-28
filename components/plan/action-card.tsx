@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { GuardBadge } from "@/components/app/guard-badge";
-import { KindBadge } from "@/components/app/ui-bits";
+import { DiaryBadge, KindBadge } from "@/components/app/ui-bits";
 import { setCopilotPrefill } from "@/components/copilot/prefill";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { celebrate } from "./celebrate";
 import { delegateOf, KIND_ICON, KIND_TONE, type PlanAction } from "./types";
 import { WorkOrderSheet } from "./work-order-sheet";
+import { errorMessage } from "@/lib/errors";
 
 /** `actions.delegate` pode devolver só a mensagem ou `{ message, href? }`. */
 function delegateResult(res: unknown): { message: string; href?: string } {
@@ -41,10 +42,17 @@ const norm = (s: string) =>
     .replace(/[\u0300-\u036f]/g, "")
     .trim();
 
-const errorText = (error: unknown) =>
-  (error as { data?: unknown }).data
-    ? String((error as { data: unknown }).data)
-    : ((error as Error).message ?? "").replace(/^.*Uncaught (Convex)?Error: /, "").split("\n")[0] || "Algo deu errado. Tente de novo.";
+const errorText = (error: unknown) => errorMessage(error);
+
+/** Rótulo do "Fazer por mim" depois que o agente entregou, pelo destino do resultado. */
+function delegatedLabel(href: string): string {
+  if (href.startsWith("/estudio")) return "Roteiro pronto → ver no Estúdio";
+  if (href.startsWith("/escuta")) return "Respostas prontas → ver na Escuta";
+  if (href.startsWith("/visibilidade")) return "Medição pedida → ver em Visibilidade";
+  if (href.startsWith("/mercado")) return "Pedido feito → ver em Mercado";
+  if (href.startsWith("/tendencias")) return "Pedido feito → ver em Tendências";
+  return "Pronto → ver no Painel";
+}
 
 /** Cartão do modo foco: por quê, passos, tempo, impacto e os três caminhos (fazer por mim, perguntar, concluir). */
 export function ActionCard({
@@ -150,6 +158,7 @@ export function ActionCard({
           <div className="mb-1 flex flex-wrap items-center gap-1.5 text-xs">
             <KindBadge kind={a.kind} />
             <GuardBadge guard={a.guard} />
+            {a.usedDiary && <DiaryBadge />}
             <span className="text-ember font-medium">{done ? "Concluída" : bucketLabel}</span>
             {showDue && !done && <span className="text-muted-foreground">· {a.dueLabel}</span>}
             {position && <span className="text-muted-foreground ml-auto tabular-nums">{position}</span>}
@@ -235,7 +244,7 @@ export function ActionCard({
       {steps.length > 0 && (
         <fieldset>
           <legend className="text-muted-foreground mb-2 text-xs font-medium">
-            Passo a passo · {stepsDone}/{steps.length}
+            Passo a passo{a.workOrderNumber !== null ? ` (mesmos da OS #${a.workOrderNumber})` : ""} · {stepsDone}/{steps.length}
           </legend>
           <ul className="space-y-1">
             {steps.map((s, i) => {
@@ -249,6 +258,7 @@ export function ActionCard({
                     <Checkbox
                       id={id}
                       checked={s.done}
+                      disabled={a.workOrderStatus === "verificada"}
                       onCheckedChange={() => void toggleStep({ actionId: a._id, index: i }).catch((e) => toast.error(errorText(e)))}
                       className="data-[state=checked]:border-basil data-[state=checked]:bg-basil touch-hit size-5"
                     />
@@ -280,7 +290,14 @@ export function ActionCard({
       )}
 
       <div className="mt-auto grid gap-2 sm:grid-cols-3">
-        {agent && !done ? (
+        {agent && !done && a.delegatedAt && a.delegateHref ? (
+          // Já entregue: o botão vira o link para o resultado (não dá para pedir de novo sem querer).
+          <Button variant="outline" asChild className="min-h-11 border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100">
+            <Link href={a.delegateHref}>
+              <CheckCircle2 /> {delegatedLabel(a.delegateHref)}
+            </Link>
+          </Button>
+        ) : agent && !done ? (
           <Button variant="outline" onClick={runDelegate} disabled={delegating} className="min-h-11">
             {delegating ? <Loader2 className="animate-spin" /> : <Bot />}
             {delegating ? `${AGENTS[agent].name} trabalhando…` : `Fazer por mim (${AGENTS[agent].name})`}

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Section } from "@/components/app/ui-bits";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { errorMessage } from "@/lib/errors";
 
 /** Liga/desliga a publicação automática no Instagram real (padrão: desligada). */
 export function AutoPublishToggle({ businessId }: { businessId: Id<"businesses"> }) {
@@ -21,7 +22,7 @@ export function AutoPublishToggle({ businessId }: { businessId: Id<"businesses">
       await setAutoPublish({ businessId, enabled: !on });
       toast.success(!on ? "Publicação automática ligada" : "Publicação automática desligada");
     } catch (error) {
-      toast.error((error as Error).message);
+      toast.error(errorMessage(error));
     } finally {
       setBusy(false);
     }

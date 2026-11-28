@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { errorMessage } from "@/lib/errors";
 
 export default function ParceriasPage() {
   return (
@@ -22,9 +23,7 @@ export default function ParceriasPage() {
   );
 }
 
-function errMsg(error: unknown) {
-  return (error as { data?: string }).data ?? (error as Error).message;
-}
+const errMsg = (error: unknown) => errorMessage(error);
 
 function Partners({ business }: { business: Doc<"businesses"> }) {
   const creators = useQuery(api.parcerias.list, { businessId: business._id });
@@ -84,6 +83,7 @@ function Partners({ business }: { business: Doc<"businesses"> }) {
 function CreatorCard({ creator }: { creator: Doc<"creators"> }) {
   const write = useAction(api.parcerias.writeBrief);
   const dismiss = useMutation(api.parcerias.dismiss);
+  const restore = useMutation(api.parcerias.restore);
   const [busy, setBusy] = useState(false);
   return (
     <article className="rise-in rounded-xl border p-4">
@@ -107,7 +107,16 @@ function CreatorCard({ creator }: { creator: Doc<"creators"> }) {
         <button
           aria-label={`Descartar ${creator.name}`}
           className="text-muted-foreground hover:text-foreground touch-hit rounded-md p-1"
-          onClick={() => dismiss({ id: creator._id })}
+          onClick={async () => {
+            try {
+              await dismiss({ id: creator._id });
+              toast(`${creator.name} saiu da lista`, {
+                action: { label: "Desfazer", onClick: () => void restore({ id: creator._id }).catch((e) => toast.error(errMsg(e))) },
+              });
+            } catch (error) {
+              toast.error(errMsg(error));
+            }
+          }}
         >
           <X className="size-4" />
         </button>

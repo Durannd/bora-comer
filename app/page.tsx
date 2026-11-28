@@ -85,7 +85,13 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
         <Stat
           label="Avaliações respondidas"
           value={stats ? <CountUp value={Math.round(stats.responseRate * 100)} format={pct} /> : "—"}
-          hint={<span className="text-[11px]">{SIGNALS_BASIS} · restaurantes respondem em média 24% (estudo 2025)</span>}
+          hint={
+            <span className="text-[11px]">
+              {/* Mesma base do percentual: só avaliações com nota (o total ao lado inclui comentários). */}
+              {stats ? `${stats.answered} de ${plural(stats.rated, "avaliação com nota", "avaliações com nota")}` : SIGNALS_BASIS} ·
+              restaurantes respondem em média 24% (estudo 2025)
+            </span>
+          }
           tone="neutral"
         />
         <Stat

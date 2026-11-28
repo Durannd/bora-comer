@@ -65,13 +65,14 @@ export function SignInScreen() {
         </div>
         <h1 className="font-display mb-2 text-3xl tracking-tight">Entrar</h1>
         <p className="text-muted-foreground mb-6 text-sm">
-          Agentes de IA que escutam o que falam do seu negócio, mostram o que ajustar e preparam conteúdo com a sua mídia real.
+          Agentes de IA que escutam o que falam do seu negócio, mostram o que ajustar e preparam conteúdo com a sua mídia real. Para
+          qualquer comércio local: restaurante, loja, salão, pet shop, oficina.
         </p>
 
         <section className="bg-card mb-4 rounded-2xl border p-5">
           <h2 className="mb-1 font-medium">Conta de demonstração</h2>
           <p className="text-muted-foreground mb-3 text-sm">
-            Abre o restaurante fictício <b>Bora Comer</b> (Curitiba), compartilhado por todos que testam. Os posts aprovados
+            Abre o exemplo <b>Bora Comer</b>, uma hamburgueria fictícia de Curitiba, compartilhado por todos que testam. Os posts aprovados
             podem ser publicados de verdade no Instagram <b>@boracomer.demo</b>. O uso diário é limitado.
           </p>
           <p className="bg-muted mb-4 rounded-lg px-3 py-2 font-mono text-xs">

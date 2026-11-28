@@ -1,10 +1,13 @@
 // Seleção do playbook por tarefa: só os princípios relevantes entram no prompt (economiza tokens).
+import { isFoodNiche } from "../niche";
 import { PRINCIPLE_BY_ID, PRINCIPLES, principleById, type Formato, type Gatilho, type Objetivo, type Principle } from "./catalog";
 
 export * from "./catalog";
 
 export type SelectOptions = {
   format: Formato;
+  /** Nicho do negócio: princípios de comida só entram para nicho de comida; os gerais, para os demais. */
+  niche: string;
   goal: Objetivo;
   trendKind?: string;
   insightKind?: string;
@@ -17,8 +20,8 @@ export type SelectOptions = {
 export function goalFromText(goal: string, insightKind?: string): Objetivo {
   if (insightKind === "gap" || insightKind === "ameaca") return "reputacao";
   const t = goal.toLowerCase();
-  if (/whats|pedido|delivery|ifood|venda/.test(t)) return "pedido";
-  if (/reserva|sal[aã]o|visita|mesa/.test(t)) return "salao";
+  if (/whats|pedido|delivery|ifood|venda|compra|encomend|agend|or[cç]amento/.test(t)) return "pedido";
+  if (/reserva|sal[aã]o|visita|mesa|movimento na loja|loja cheia/.test(t)) return "salao";
   if (/nota|avalia|reputa/.test(t)) return "reputacao";
   if (/fideli|recorr|voltar/.test(t)) return "fidelizar";
   return "alcance";
@@ -32,15 +35,16 @@ export function goalFromText(goal: string, insightKind?: string): Objetivo {
 export function selectPrinciples(opts: SelectOptions): Principle[] {
   const max = opts.max ?? 6;
   const triggers = [opts.trendKind, opts.insightKind].filter(Boolean) as Gatilho[];
-  const scored = PRINCIPLES.map((p, order) => {
-    // Princípio exclusivo do formato (ex.: estrutura de carrossel) vale mais que um genérico.
-    const fmt = p.formatos.length === 0 ? 1 : !p.formatos.includes(opts.format) ? -1 : p.formatos.length === 1 ? 5 : 3;
-    if (fmt < 0) return { p, order, score: -Infinity };
-    const goal = p.objetivos.length === 0 ? 1 : p.objetivos.includes(opts.goal) ? 2 : 0;
-    const trig = p.gatilhos.some((g) => triggers.includes(g)) ? 2 : 0;
-    const focus = opts.focus?.includes(p.categoria) ? 3 : 0;
-    return { p, order, score: fmt + goal + trig + focus + p.peso };
-  })
+  const scored = principlesForNiche(opts.niche)
+    .map((p, order) => {
+      // Princípio exclusivo do formato (ex.: estrutura de carrossel) vale mais que um genérico.
+      const fmt = p.formatos.length === 0 ? 1 : !p.formatos.includes(opts.format) ? -1 : p.formatos.length === 1 ? 5 : 3;
+      if (fmt < 0) return { p, order, score: -Infinity };
+      const goal = p.objetivos.length === 0 ? 1 : p.objetivos.includes(opts.goal) ? 2 : 0;
+      const trig = p.gatilhos.some((g) => triggers.includes(g)) ? 2 : 0;
+      const focus = opts.focus?.includes(p.categoria) ? 3 : 0;
+      return { p, order, score: fmt + goal + trig + focus + p.peso };
+    })
     .filter((s) => s.score > -Infinity)
     .sort((a, b) => b.score - a.score || a.order - b.order);
   const out: Principle[] = [];
@@ -55,8 +59,22 @@ export function selectPrinciples(opts: SelectOptions): Principle[] {
   return out;
 }
 
+/** Princípios válidos para o nicho: comida não recebe os "gerais" (que duplicariam os de comida) e vice-versa. */
+export function principlesForNiche(niche: string): Principle[] {
+  const food = isFoodNiche(niche);
+  return PRINCIPLES.filter((p) => !p.escopo || (p.escopo === "comida") === food);
+}
+
 // Categorias onde o limite ético precisa ir explícito no prompt; nas demais a linha de ética geral basta.
-const RISCO = new Set(["prova_social", "escassez_etica", "aversao_perda", "ancoragem_preco", "reciprocidade", "ugc_criadores", "reputacao_resposta"]);
+const RISCO = new Set([
+  "prova_social",
+  "escassez_etica",
+  "aversao_perda",
+  "ancoragem_preco",
+  "reciprocidade",
+  "ugc_criadores",
+  "reputacao_resposta",
+]);
 
 const ETICA = "Ética: nunca escassez falsa, oferta/preço/avaliação inventados ou apelo a crianças.";
 

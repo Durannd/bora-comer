@@ -102,7 +102,7 @@ export function WhatsappClicksCard({ business }: { business: Doc<"businesses"> }
             <div className="rounded-xl border border-dashed p-4 text-sm">
               <p className="font-medium">Link da bio</p>
               <p className="text-muted-foreground mt-1 text-xs">
-                Um link fixo com QR para a bio do Instagram, o balcão e a embalagem do delivery. Cada clique real aparece aqui.
+                Um link fixo com QR para a bio do Instagram, o balcão, a vitrine e a embalagem. Cada clique real aparece aqui.
               </p>
               <Button
                 size="sm"

@@ -16,16 +16,16 @@ const KINDS: Array<{ key: Doc<"knowledge">["kind"]; label: string; hint: string;
     key: "oferta",
     label: "Ofertas vigentes",
     hint: "Só estas podem aparecer em posts e respostas",
-    placeholder: "Ex.: Terça do smash: combo por R$ 39 no WhatsApp",
+    placeholder: "Ex.: Terça do combo: 2 itens por R$ 39 só pelo WhatsApp",
   },
-  { key: "fato", label: "Fatos da casa", hint: "Horários, ingredientes, serviços", placeholder: "Ex.: Pão brioche feito na casa todo dia" },
+  { key: "fato", label: "Fatos da casa", hint: "Horários, produtos, serviços, ingredientes", placeholder: "Ex.: Atendemos com hora marcada de terça a sábado" },
   {
     key: "nao_fazer",
     label: "Nunca dizer / fazer",
     hint: "Limites que os agentes respeitam",
     placeholder: "Ex.: Não prometer tempo de entrega",
   },
-  { key: "historia", label: "História", hint: "O que dá personalidade à marca", placeholder: "Ex.: Começou como food truck em 2022" },
+  { key: "historia", label: "História", hint: "O que dá personalidade à marca", placeholder: "Ex.: Começou em 2022 numa garagem do bairro" },
 ];
 
 /** Base de conhecimento humana: alimenta Lia, Nina, Maya e a trava anti-promessa. */

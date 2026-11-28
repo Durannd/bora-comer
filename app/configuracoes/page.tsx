@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
+import { isFoodNiche } from "@/convex/lib/niche";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { errorMessage } from "@/lib/errors";
 
@@ -31,7 +32,7 @@ const CONNECTOR_COPY: Record<string, { label: string; what: string }> = {
   firecrawl: { label: "Pesquisa na web", what: "pesquisa concorrentes, eventos e o que falam de você em páginas públicas (Firecrawl)" },
   resend: { label: "Resend", what: "manda o resumo da semana para o seu e-mail" },
   trends: { label: "Google Trends", what: "mostra o que o Brasil está buscando agora" },
-  meteo: { label: "Open-Meteo", what: "previsão do tempo da sua cidade (chuva vende delivery)" },
+  meteo: { label: "Open-Meteo", what: "previsão do tempo da sua cidade (chuva e frio mudam o movimento)" },
   youtube: { label: "YouTube", what: "vídeos em alta para inspirar seus posts" },
   shotstack: { label: "Shotstack", what: "transforma o roteiro da Nina num vídeo pronto (MP4)" },
   instagram: { label: "Instagram", what: "publica seus posts direto no perfil da casa" },
@@ -42,6 +43,9 @@ const CONNECTOR_COPY: Record<string, { label: string; what: string }> = {
 function Config({ business }: { business: Doc<"businesses"> }) {
   const update = useMutation(api.businesses.update);
   const integrations = useQuery(api.integrations.status, {});
+  // Comércio que não é de comida não vê iFood, a menos que já tenha cadastrado a loja.
+  const food = isFoodNiche(business.niche);
+  const showIfood = food || Boolean(business.ctas.ifood);
   const [form, setForm] = useState({
     name: business.name,
     niche: business.niche,
@@ -63,13 +67,13 @@ function Config({ business }: { business: Doc<"businesses"> }) {
           <Field label="Nome">
             <Input value={form.name} onChange={set("name")} />
           </Field>
-          <Field label="Nicho">
-            <Input value={form.niche} onChange={set("niche")} />
+          <Field label="Nicho (tipo de comércio)">
+            <Input value={form.niche} onChange={set("niche")} placeholder="Ex.: padaria, pet shop, salão de beleza" />
           </Field>
           <Field label="Bairro">
             <Input value={form.neighborhood} onChange={set("neighborhood")} />
           </Field>
-          <Field label="WhatsApp de pedidos">
+          <Field label="WhatsApp de atendimento e pedidos">
             <Input value={form.whatsapp} onChange={set("whatsapp")} />
           </Field>
           <Field label="Público" wide>
@@ -78,7 +82,10 @@ function Config({ business }: { business: Doc<"businesses"> }) {
           <Field label="Tom de voz" wide>
             <Textarea value={form.tone} onChange={set("tone")} rows={2} />
           </Field>
-          <Field label="Destaques do cardápio (separados por vírgula)" wide>
+          <Field
+            label={food ? "Destaques do cardápio (separados por vírgula)" : "Produtos ou serviços em destaque (separados por vírgula)"}
+            wide
+          >
             <Input value={form.menu} onChange={set("menu")} />
           </Field>
           <Field label="Objetivo principal" wide>
@@ -136,33 +143,35 @@ function Config({ business }: { business: Doc<"businesses"> }) {
           </div>
         )}
         <ul className="space-y-3">
-          {integrations?.map((i) => {
-            const copy = CONNECTOR_COPY[i.key];
-            return (
-              <li key={i.key} className="flex gap-2.5 text-sm">
-                {i.connected ? (
-                  <CheckCircle2 className="text-basil mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                ) : (
-                  <CircleDashed className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="font-medium">{copy?.label ?? i.label}</span>
-                    {i.connected ? (
-                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800">Conectado</span>
-                    ) : (
-                      <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[11px] text-stone-700">Não conectado</span>
-                    )}
-                  </p>
-                  <p className="text-muted-foreground text-xs">{copy ? copy.what : i.note}</p>
-                </div>
-              </li>
-            );
-          })}
+          {integrations
+            ?.filter((i) => i.key !== "ifood" || showIfood || i.connected)
+            .map((i) => {
+              const copy = CONNECTOR_COPY[i.key];
+              return (
+                <li key={i.key} className="flex gap-2.5 text-sm">
+                  {i.connected ? (
+                    <CheckCircle2 className="text-basil mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <CircleDashed className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="font-medium">{copy?.label ?? i.label}</span>
+                      {i.connected ? (
+                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800">Conectado</span>
+                      ) : (
+                        <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[11px] text-stone-700">Não conectado</span>
+                      )}
+                    </p>
+                    <p className="text-muted-foreground text-xs">{copy ? copy.what : i.note}</p>
+                  </div>
+                </li>
+              );
+            })}
         </ul>
       </Section>
 
-      <IntegrationsConnect businessId={business._id} className="lg:col-span-2" />
+      <IntegrationsConnect businessId={business._id} className="lg:col-span-2" showIfood={showIfood} />
 
       <AutoPublishToggle businessId={business._id} />
 

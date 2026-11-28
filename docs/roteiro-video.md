@@ -39,7 +39,7 @@ Hack Brasil 2026 · Trilha Logística & automação · Demo: https://boca-a-boca
 **Tela:** Abrir **Escuta**. Mostrar a lista unificada com o canal de cada avaliação e o selo "exemplo". Clicar numa reclamação de iFood ("batata murcha") e mostrar o rascunho de resposta da Lia. Clicar em **Aprovar**.
 
 **Narração (≈60 palavras):**
-> O Boca a Boca é um conector e orquestrador do trabalho digital. Ele puxa tudo para uma fila única. Aqui, a Lia já leu cada avaliação, separou os temas e escreveu a resposta. Eu só aprovo. Este restaurante é fictício, então as avaliações são de exemplo. Com um negócio real, entram pela API do Google e por conectores autorizados.
+> O Boca a Boca é um conector e orquestrador do trabalho digital de qualquer comércio local. Ele puxa tudo para uma fila única. Aqui, a Lia já leu cada avaliação, separou os temas e escreveu a resposta. Eu só aprovo. Este restaurante é fictício, então as avaliações são de exemplo. Com um negócio real, entram pela API do Google e por conectores autorizados.
 
 **Legendas:** "Integrações → fila única → aprovação humana → ação" · selo "exemplo" destacado
 

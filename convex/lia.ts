@@ -7,6 +7,7 @@ import { internalAction } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { geminiJson, withFallback } from "./lib/gemini";
 import { classifyHeuristic, heuristicReply, replyRules, sanitizeReply } from "./lib/heuristics";
+import { isFoodNiche } from "./lib/niche";
 import { cut, stringList } from "./lib/text";
 
 const THEME_LIST = [
@@ -23,6 +24,13 @@ const THEME_LIST = [
   "horario",
   "geral",
 ];
+
+/** Fora de comida, os temas "sabor"/"porcao"/"cardapio" mudam de sentido (ou nem se aplicam). */
+function themeHint(niche: string): string {
+  return isFoodNiche(niche)
+    ? ""
+    : ' O negócio não é de comida: "cardapio" = variedade/estoque de produtos e serviços, "porcao" = tamanho ou quantidade, "sabor" quase nunca se aplica; "entrega" inclui frete e prazo do pedido.';
+}
 
 const schema = {
   type: "OBJECT",
@@ -78,7 +86,7 @@ export const run = internalAction({
             const out = await geminiJson<{
               items: Array<{ index: number; sentiment: "positivo" | "neutro" | "negativo"; themes: string[]; replyDraft?: string }>;
             }>({
-              system: `Você é Lia, analista de escuta do restaurante ${business.name} (${business.niche}, ${business.city}). Classifique cada sinal por sentimento e temas. Para avaliações e comentários do PRÓPRIO restaurante (sem "concorrente": true) escreva replyDraft — ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp })}
+              system: `Você é Lia, analista de escuta do negócio ${business.name} (${business.niche}, ${business.city}). Classifique cada sinal por sentimento e temas.${themeHint(business.niche)} Para avaliações e comentários do PRÓPRIO negócio (sem "concorrente": true) escreva replyDraft — ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp, niche: business.niche })}
 Para concorrentes, sem replyDraft.${knowledgeBlock(knowledge)}`,
               parts: [
                 {
@@ -162,7 +170,7 @@ export const draftPending = internalAction({
       const { value: drafts, usedLlm } = await withFallback(
         async () => {
           const out = await geminiJson<{ items: Array<{ index: number; replyDraft: string }> }>({
-            system: `Você é Lia, do restaurante ${business.name} (${business.niche}, ${business.city}). Para cada avaliação negativa do próprio restaurante escreva replyDraft — ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp })}${knowledgeBlock(knowledge)}`,
+            system: `Você é Lia, do negócio ${business.name} (${business.niche}, ${business.city}). Para cada avaliação negativa do próprio negócio escreva replyDraft — ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp, niche: business.niche })}${knowledgeBlock(knowledge)}`,
             parts: [{ text: JSON.stringify(batch.map((s, index) => ({ index, fonte: s.source, nota: s.rating ?? null, texto: cut(s.text, 600) }))) }],
             schema: {
               type: "OBJECT",

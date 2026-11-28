@@ -1,9 +1,10 @@
 // Classificador de fallback (sem LLM): garante que a demo funciona mesmo sem chave.
+import { isFoodNiche } from "./niche";
 import { normalizeTag, scrubPlaceholderPhones, whatsappRef } from "./text";
 
 export const THEMES: Record<string, string[]> = {
   entrega: ["entrega", "delivery", "motoboy", "chegou", "atras", "demor", "frio", "fria", "gelad", "embalagem", "vazou"],
-  atendimento: ["atendimento", "atendente", "garcom", "garcon", "educad", "grosso", "simpatic", "mal atendid", "ignorad"],
+  atendimento: ["atendimento", "atendente", "vendedor", "garcom", "garcon", "educad", "grosso", "simpatic", "mal atendid", "ignorad"],
   sabor: ["sabor", "gostos", "delicios", "sem gosto", "tempero", "salgad", "insoss", "maravilh", "saboros"],
   preco: ["preco", "caro", "barato", "custo", "vale a pena", "valor", "promoc", "taxa"],
   porcao: ["porcao", "pouco", "pequen", "bem servid", "generos", "quantidade"],
@@ -96,18 +97,21 @@ export function heuristicReply(r: ReplyInput, whatsapp?: string | null): string 
 }
 
 /** Regras de resposta pública para o prompt da Lia. */
-export function replyRules(opts: { tone: string; menu: string[]; whatsapp?: string | null }): string {
+export function replyRules(opts: { tone: string; menu: string[]; whatsapp?: string | null; niche?: string }): string {
   const contato = whatsappRef(opts.whatsapp);
+  // Sem nicho informado, mantém o texto de comida (compatível com quem ainda não passa o nicho).
+  const food = opts.niche === undefined || isFoodNiche(opts.niche);
+  const known = food ? "no cardápio conhecido" : "na lista de produtos e serviços";
   return `Resposta pública curta (máx. 3 frases) no tom "${opts.tone}", com estas regras:
-- Responda só ao que a pessoa escreveu; NUNCA acrescente fatos (dia da semana, motivo, número) que não estejam no texto. NUNCA afirme nada sobre cardápio, horário, preço ou políticas além do cardápio conhecido: ${opts.menu.join(", ")}.
+- Responda só ao que a pessoa escreveu; NUNCA acrescente fatos (dia da semana, motivo, número) que não estejam no texto. NUNCA afirme nada sobre ${food ? "cardápio" : "produtos, serviços"}, horário, preço ou políticas além do que está ${known}: ${opts.menu.join(", ")}.
 - Regionalismo no máximo em 1 de cada 4 respostas; nunca "bah"/"tchê". Nada de "piá" em reclamação.
 - Reclamação de cobrança, pedido errado ou Reclame Aqui: peça desculpas sem rodeio, peça o número do pedido e o contato pelo ${contato} ("nos chama no ${contato} com o número do pedido") e diga que vai resolver. NÃO convide a voltar.
 - Cobrança em dobro/indevida: peça o número do pedido e diga que vai conferir e, se confirmada, estornar conforme a política da casa. NUNCA cite valores, prazos ou porcentagens.
-- Atraso/comida fria: reconheça o problema concreto e diga o que muda, sem prometer prazo.
+- ${food ? "Atraso/comida fria" : "Atraso, defeito ou serviço mal feito"}: reconheça o problema concreto e diga o que muda, sem prometer prazo.
 - Fonte Google ou iFood não tem "direct": não mande ninguém para o direct; use o WhatsApp. Instagram pode usar direct.
 - Nunca prometa brinde, desconto ou cupom; reembolso só como "estorno conforme a política", depois de conferir.
 - Nunca escreva números de telefone além do que está nestas regras.
-- Elogio: agradecimento curto e caloroso, citando o prato mencionado.`;
+- Elogio: agradecimento curto e caloroso, citando o ${food ? "prato" : "produto ou serviço"} mencionado.`;
 }
 
 /**

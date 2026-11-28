@@ -9,6 +9,7 @@ import { internalMutation, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { BusinessContext } from "./businesses";
 import { geminiJson, hasGemini } from "./lib/gemini";
+import { isFoodNiche } from "./lib/niche";
 import { EXAMPLE_CREATORS } from "./lib/demoExamples";
 import { knowledgeBlock } from "./lib/learning";
 import { consumeBudget } from "./lib/protect";
@@ -124,9 +125,14 @@ export const discover = tenantAction({
     let items: Item[] = EXAMPLE_CREATORS.map((e) => ({ ...e, platform: "Instagram", origin: "exemplo" as const }));
     if (hasFirecrawl() && hasGemini()) {
       try {
+        // Busca pelo nicho real do negócio (antes era fixa em hambúrguer, mesmo para pizzaria ou loja).
+        const food = isFoodNiche(business.niche);
         const results = [
-          ...(await firecrawlSearch(`influenciadores de gastronomia ${city} hambúrguer`, 6)),
-          ...(await firecrawlSearch(`food blogger ${city} melhores hamburguerias perfil instagram`, 6)),
+          ...(await firecrawlSearch(
+            `influenciadores de ${food ? "gastronomia" : business.niche} ${city} ${food ? business.niche : "dicas"}`,
+            6,
+          )),
+          ...(await firecrawlSearch(`${food ? "food blogger" : "criador de conteúdo"} ${city} ${business.niche} perfil instagram`, 6)),
         ];
         const urls = new Set(results.map((r) => r.url));
         const out = await geminiJson<{
@@ -141,7 +147,7 @@ export const discover = tenantAction({
             sourceUrl: string;
           }>;
         }>({
-          system: `Liste até 6 criadores de conteúdo de comida que atuam em ${city} e combinariam com ${business.name} (${business.niche}, ${business.neighborhood}; público: ${business.audience}). Use APENAS nomes/perfis que aparecem nas fontes; followers só se a fonte disser (senão "não informado"); fit de 0 a 1; sourceUrl exata da lista.`,
+          system: `Liste até 6 criadores de conteúdo ${food ? "de comida" : `que falam de ${business.niche} ou do público dele`} que atuam em ${city} e combinariam com ${business.name} (${business.niche}, ${business.neighborhood}; público: ${business.audience}). Use APENAS nomes/perfis que aparecem nas fontes; followers só se a fonte disser (senão "não informado"); fit de 0 a 1; sourceUrl exata da lista.`,
           parts: [{ text: JSON.stringify(results.map((r) => ({ titulo: r.title, url: r.url, trecho: r.snippet }))) }],
           schema: {
             type: "OBJECT",

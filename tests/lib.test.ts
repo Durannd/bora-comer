@@ -120,10 +120,30 @@ describe("agenda", () => {
     expect(bestSlot(NOW, deadline)).toBeLessThanOrEqual(deadline);
     expect(bestSlot(NOW, deadline)).toBeGreaterThan(NOW);
   });
+  it("fora de comida, posta de segunda a sábado (não espera a quinta)", () => {
+    const slot = bestSlot(NOW, undefined, [], [], false); // quarta 15h → quarta 18h
+    const d = new Date(slot - 3 * HOUR);
+    expect(d.getUTCDay()).toBe(3);
+    expect(d.getUTCHours()).toBe(18);
+  });
   it("calendário filtra por nicho e janela", () => {
     const labels = upcomingDates("hamburgueria artesanal", NOW).map((d) => d.label);
     expect(labels).toContain("Black Friday");
     expect(labels).not.toContain("Dia da Pizza");
+  });
+  it("calendário: datas de comércio para qualquer nicho; as de comida só para comida", () => {
+    const food = upcomingDates("hamburgueria artesanal", NOW);
+    const shop = upcomingDates("loja de roupas", NOW);
+    expect(food.map((d) => d.label)).toContain("Confraternizações de fim de ano");
+    expect(shop.map((d) => d.label)).not.toContain("Confraternizações de fim de ano");
+    expect(shop.map((d) => d.label)).toEqual(expect.arrayContaining(["Black Friday", "Presentes de Natal e amigo secreto"]));
+    for (const d of shop) expect(d.angle).not.toMatch(/prato|card[aá]pio|chapa|queijo/i);
+    expect(food.find((d) => d.label.startsWith("Fim de mês"))!.angle).toContain("prato-assinatura");
+    // Padaria com acento e café também casam o Dia do Pão.
+    expect(upcomingDates("Café e padaria", NOW).map((d) => d.label)).toContain("Dia Mundial do Pão (antecipado: fornadas de fim de ano)");
+    const may = Date.parse("2027-05-01T12:00:00-03:00");
+    expect(upcomingDates("pet shop", may).map((d) => d.label)).toContain("Dia das Mães");
+    expect(upcomingDates("pet shop", may).map((d) => d.label)).not.toContain("Dia do Hambúrguer");
   });
 });
 
@@ -205,6 +225,12 @@ describe("visibilidade em IA", () => {
     const p = buildPrompts(biz);
     expect(p.map((x) => x.intent)).toEqual(["descoberta", "descoberta", "prato", "prato", "atributo", "marca"]);
     expect(p[2].prompt).toContain("smash duplo");
+  });
+  it("perguntas de outro comércio não falam em comer nem delivery quente", () => {
+    const p = buildPrompts({ ...biz, name: "Ótica Visão", niche: "ótica", menuHighlights: ["Óculos de grau", "Exame de vista"] });
+    expect(p.map((x) => x.intent)).toEqual(["descoberta", "descoberta", "prato", "prato", "atributo", "marca"]);
+    expect(p[2].prompt).toBe("Onde encontrar o melhor óculos de grau em Curitiba?");
+    for (const x of p) expect(x.prompt).not.toMatch(/comer|delivery|quente/);
   });
   it("detecta menção ignorando acento e caixa", () => {
     expect(mentions("Recomendo o BORA COMER no Mercês", "Bora Comer")).toBe(true);

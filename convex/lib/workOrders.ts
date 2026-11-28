@@ -1,4 +1,6 @@
-// Ordem de serviço (OS) operacional: regras puras de medição, transição, prazo e texto para a cozinha.
+// Ordem de serviço (OS) operacional: regras puras de medição, transição, prazo e texto para a equipe.
+// O valor gravado "cozinha" (responsável) e "almoco"/"jantar" (turno) ficam por compatibilidade com os dados;
+// só o rótulo exibido é genérico, para servir a qualquer comércio.
 // Sem runtime do Convex: usado pela mutation (convex/workOrders.ts), pela UI e pelos testes.
 import { plural } from "../../lib/plural";
 import { softenTone } from "./guards";
@@ -37,7 +39,7 @@ export const THEME_LABEL: Record<string, string> = {
   porcao: "porção",
   ambiente: "ambiente",
   tempo_espera: "tempo de espera",
-  cardapio: "cardápio",
+  cardapio: "cardápio/variedade",
   embalagem: "embalagem",
   cobranca: "cobrança",
   horario: "horário",
@@ -45,13 +47,13 @@ export const THEME_LABEL: Record<string, string> = {
 };
 
 export const OWNER_LABEL: Record<WorkOrderOwner, string> = {
-  cozinha: "Cozinha",
+  cozinha: "Produção/operação",
   entrega: "Entrega",
   atendimento: "Atendimento",
   dono: "Dono",
 };
 
-export const SHIFT_LABEL: Record<WorkOrderShift, string> = { almoco: "Almoço", jantar: "Jantar", todos: "Todos os turnos" };
+export const SHIFT_LABEL: Record<WorkOrderShift, string> = { almoco: "Turno do dia", jantar: "Turno da noite", todos: "Todos os turnos" };
 
 export const STATUS_LABEL: Record<WorkOrderStatus, string> = {
   aberta: "Aberta",
@@ -207,14 +209,14 @@ const normalize = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-�
 
 const TITLE_THEMES: Array<[string, RegExp]> = [
   ["embalagem", /embalag|murch|vaz(ou|a)/],
-  ["entrega", /entreg|delivery|motoboy/],
+  ["entrega", /entreg|delivery|motoboy|frete/],
   ["tempo_espera", /espera|fila|demor/],
   ["atendimento", /atendiment|atendente/],
   ["cobranca", /cobran|estorno/],
   ["porcao", /porca/],
   ["sabor", /sabor|tempero/],
   ["preco", /preco|caro/],
-  ["cardapio", /cardapio|vegetarian|vegan/],
+  ["cardapio", /cardapio|vegetarian|vegan|variedade|estoque/],
   ["ambiente", /ambiente/],
   ["horario", /horario/],
 ];
@@ -293,7 +295,7 @@ export type ShareableWorkOrder = {
   evidence: Array<{ source: string; rating?: number; excerpt: string }>;
 };
 
-/** Texto pronto para o WhatsApp da cozinha: sem nome de cliente, até 1.000 caracteres. */
+/** Texto pronto para o WhatsApp da equipe: sem nome de cliente, até 1.000 caracteres. */
 export function shareText(wo: ShareableWorkOrder): string {
   const head = `*OS #${wo.number} · ${OWNER_LABEL[wo.owner]} · ${wo.shift === "todos" ? "Todos os turnos" : SHIFT_LABEL[wo.shift]} · até ${shortDate(wo.dueAt)}*`;
   const lines = [head, wo.title];

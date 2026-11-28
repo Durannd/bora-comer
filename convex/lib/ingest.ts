@@ -316,7 +316,13 @@ export function seoChecklist(input: { place: PlaceDetails | null; competitorRati
     hours.length ? `${hours.length} dias cadastrados` : "Sem horário: o Google mostra 'horário desconhecido' e a IA não recomenda.",
     2,
   );
-  add("site", "Site ou cardápio online", Boolean(p.websiteUri), p.websiteUri ?? "Sem site: cadastre o link do cardápio ou WhatsApp.", 1.5);
+  add(
+    "site",
+    "Site, catálogo ou cardápio online",
+    Boolean(p.websiteUri),
+    p.websiteUri ?? "Sem site: cadastre o link do catálogo, do cardápio ou do WhatsApp.",
+    1.5,
+  );
   add(
     "telefone",
     "Telefone",
@@ -329,7 +335,7 @@ export function seoChecklist(input: { place: PlaceDetails | null; competitorRati
     "fotos",
     "Fotos (10+)",
     photos >= 10,
-    `${photos}${photos >= 10 ? "+" : ""} fotos visíveis pela API${photos < 10 ? " — suba fotos reais dos pratos e da fachada" : ""}`,
+    `${photos}${photos >= 10 ? "+" : ""} fotos visíveis pela API${photos < 10 ? " — suba fotos reais dos produtos ou serviços e da fachada" : ""}`,
     1.5,
   );
   const generic = !p.primaryType || ["point_of_interest", "establishment", "store", "food"].includes(p.primaryType);

@@ -37,7 +37,7 @@ export const AGENTS: Record<AgentKey, { name: string; role: string; initials: st
     role: "Visibilidade",
     initials: "VE",
     color: "#0f766e",
-    description: "Pergunta às IAs onde comer e mede se o negócio aparece.",
+    description: "Pergunta às IAs quem elas indicam no bairro e mede se o negócio aparece.",
   },
   nina: { name: "Nina", role: "Estúdio", initials: "NI", color: "#9f1239", description: "Roteiriza e edita com a mídia real do negócio." },
 };
@@ -59,7 +59,7 @@ export const THEME_LABEL: Record<string, string> = {
   porcao: "Porção",
   ambiente: "Ambiente",
   tempo_espera: "Espera",
-  cardapio: "Cardápio",
+  cardapio: "Cardápio/variedade",
   embalagem: "Embalagem",
   cobranca: "Cobrança",
   horario: "Horário",

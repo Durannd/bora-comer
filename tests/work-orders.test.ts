@@ -133,7 +133,7 @@ describe("shareText", () => {
   };
   it("critério 7: sem nome de cliente e até 1.000 caracteres", () => {
     const text = shareText(wo);
-    expect(text.startsWith("*OS #12 · Cozinha · Jantar · até sex 04/12*")).toBe(true);
+    expect(text.startsWith("*OS #12 · Produção/operação · Turno da noite · até sex 04/12*")).toBe(true);
     expect(text).toContain("Por quê: 6 de 14");
     expect(text).toContain("Ao terminar, avise o dono.");
     expect(text).not.toContain("Ana P.");

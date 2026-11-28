@@ -6,6 +6,7 @@ import { internalAction } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { computeStats, type ReputationStats } from "./lib/stats";
+import { isFoodNiche } from "./lib/niche";
 import { cut } from "./lib/text";
 import { shareLabel } from "./lib/learning";
 import { allowedNumbers, guardInsights, type GuardInfo } from "./lib/guards";
@@ -51,7 +52,7 @@ const THEME_LABEL: Record<string, string> = {
   porcao: "porção",
   ambiente: "ambiente",
   tempo_espera: "tempo de espera",
-  cardapio: "cardápio",
+  cardapio: "cardápio/variedade",
   embalagem: "embalagem",
   cobranca: "cobrança",
   horario: "horário",
@@ -154,7 +155,7 @@ export const run = internalAction({
               metric?: string;
             }>;
           }>({
-            system: `Você é Davi, analista de dados do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). Objetivo do dono: "${business.goal}". Gere de 4 a 7 insights ACIONÁVEIS: gaps (o que está custando nota/pedidos), forças (o que os clientes amam e deve virar conteúdo), oportunidades (o que concorrentes fazem e nós não) e ameaças. Use os números das métricas fornecidas (não recalcule nem invente) e cite evidências pelo índice do sinal. title: até 70 caracteres, direto. detail: até 2 frases com o porquê e o impacto. severity de 1 a 5. metric: um número curto que comprove ESTE insight, do mesmo assunto do title (ex.: "6 de 9 pedidos de delivery"); nunca use o número de outro tema, e se não houver número do assunto, deixe metric vazio. Compare explicitamente com concorrentes quando houver dado. Escreva em português simples para o dono: use as porcentagens já prontas (campo "reclamacoes"/"elogios" de cada tema) exatamente como vieram; nunca use jargão como "share", "share negativo", "lift" ou "ratio" (diga "das menções são reclamações", "acima/abaixo da média"). Tom: descreva o que os clientes disseram, sempre com contagem ("4 de 9 avaliações citam…"); não julgue pessoas (nada de "péssimo", "descaso", "atendimento inexistente", "culpa da cozinha") e não afirme causa sem dado. Não sugira desconto, cupom ou brinde.`,
+            system: `Você é Davi, analista de dados do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). Objetivo do dono: "${business.goal}". Gere de 4 a 7 insights ACIONÁVEIS: gaps (o que está custando nota/pedidos), forças (o que os clientes amam e deve virar conteúdo), oportunidades (o que concorrentes fazem e nós não) e ameaças. Use os números das métricas fornecidas (não recalcule nem invente) e cite evidências pelo índice do sinal. title: até 70 caracteres, direto. detail: até 2 frases com o porquê e o impacto. severity de 1 a 5. metric: um número curto que comprove ESTE insight, do mesmo assunto do title (ex.: ${isFoodNiche(business.niche) ? '"6 de 9 pedidos de delivery"' : '"6 de 9 avaliações sobre atendimento"'}); nunca use o número de outro tema, e se não houver número do assunto, deixe metric vazio. Compare explicitamente com concorrentes quando houver dado. Escreva em português simples para o dono: use as porcentagens já prontas (campo "reclamacoes"/"elogios" de cada tema) exatamente como vieram; nunca use jargão como "share", "share negativo", "lift" ou "ratio" (diga "das menções são reclamações", "acima/abaixo da média"). Tom: descreva o que os clientes disseram, sempre com contagem ("4 de 9 avaliações citam…"); não julgue pessoas (nada de "péssimo", "descaso", "atendimento inexistente", "culpa da ${isFoodNiche(business.niche) ? "cozinha" : "equipe"}") e não afirme causa sem dado. Não sugira desconto, cupom ou brinde.`,
             parts: [
               {
                 text: JSON.stringify({

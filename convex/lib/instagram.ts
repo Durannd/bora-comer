@@ -164,7 +164,7 @@ export function aggregateMedia(media: MediaStat[]): {
 
 /**
  * Horários que o perfil REAL mostrou funcionar (para o bestSlot): só horas com amostra mínima,
- * dentro de um intervalo razoável para food (8h–23h), as 2 melhores por interação média.
+ * dentro de um intervalo razoável para comércio local (8h–23h), as 2 melhores por interação média.
  */
 export function preferredHours(byHour: HourStat[] | undefined, minCount = 3): number[] {
   return (byHour ?? [])

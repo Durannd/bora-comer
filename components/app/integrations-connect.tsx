@@ -80,8 +80,31 @@ const PROVIDER_LABEL: Record<string, string> = {
   instagram: "Instagram · API oficial",
 };
 
-export function IntegrationsConnect({ businessId, className }: { businessId: Id<"businesses">; className?: string }) {
+/** Sem iFood (nicho que não vende por app de delivery): tira o link da loja e o botão de sincronizar do iFood. */
+function withoutIfood(card: (typeof CARDS)[number]): (typeof CARDS)[number] {
+  if (card.provider !== "apify") return card;
+  return {
+    ...card,
+    what: "Mais avaliações do Google Maps e reclamações do Reclame Aqui.",
+    help: "apify.com → Settings → API & Integrations. O plano grátis dá US$ 5/mês. Preço aprox.: Maps US$ 0,30 por 1.000 reviews; Reclame Aqui US$ 10 por 1.000 reclamações.",
+    fields: card.fields.filter((f) => f.key !== "ifoodUrl"),
+    syncs: card.syncs.filter((s) => s.provider !== "apify_ifood"),
+  };
+}
+
+export function IntegrationsConnect({
+  businessId,
+  className,
+  showIfood = true,
+}: {
+  businessId: Id<"businesses">;
+  className?: string;
+  /** iFood só aparece para nicho de comida, ou quando o negócio já tem link/conexão do iFood. */
+  showIfood?: boolean;
+}) {
   const connections = useQuery(api.integrations.connections, { businessId });
+  const ifood = showIfood || Boolean(connections?.some((c) => c.config.ifoodUrl || (c.provider === "ifood" && c.connected)));
+  const cards = ifood ? CARDS : CARDS.map(withoutIfood);
   const runs = useQuery(api.ingest.store.recentRuns, { businessId });
   const runAll = useAction(api.ingest.sync.runAll);
   const [syncingAll, setSyncingAll] = useState(false);
@@ -124,7 +147,7 @@ export function IntegrationsConnect({ businessId, className }: { businessId: Id<
         </div>
       ) : (
         <div className="grid gap-3 md:grid-cols-3">
-          {CARDS.map((card) => (
+          {cards.map((card) => (
             <ProviderCard
               key={card.provider}
               businessId={businessId}

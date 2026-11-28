@@ -1,8 +1,10 @@
 # Boca a Boca
 
-**Conector e orquestrador do trabalho digital de pequenos negócios: integrações → fila única → aprovação humana → ação.**
+**Conector e orquestrador do trabalho digital de pequenos comércios locais: integrações → fila única → aprovação humana → ação.**
 
-O Boca a Boca liga as fontes onde o restaurante já existe: avaliações do Google, iFood, Reclame Aqui e Instagram, analytics da conta, tendências, clima e calendário. Tudo vira uma fila de trabalho única. Agentes de IA fazem a parte repetitiva: classificam, respondem, diagnosticam, planejam a semana e montam posts com a mídia real da casa. O dono só aprova. Nada sai para o público sem o "ok" dele, e cada número na tela diz de onde veio: dado real, exemplo ou simulado.
+O Boca a Boca liga as fontes onde o negócio já existe: avaliações do Google, iFood, Reclame Aqui e Instagram, analytics da conta, tendências, clima e calendário. Tudo vira uma fila de trabalho única. Agentes de IA fazem a parte repetitiva: classificam, respondem, diagnosticam, planejam a semana e montam posts com a mídia real da casa. O dono só aprova. Nada sai para o público sem o "ok" dele, e cada número na tela diz de onde veio: dado real, exemplo ou simulado.
+
+**Para quem:** qualquer comércio local que vive de reputação e de boca a boca: restaurante, padaria, café, loja de roupas, salão de beleza, pet shop, academia, ótica, oficina, clínica. Comida é o primeiro segmento (e o da demo), não o limite. O nicho cadastrado ajusta os prompts dos agentes, o playbook de conteúdo, o calendário de datas, as perguntas da Vera e os rótulos da tela; exemplos de cardápio e chapa só aparecem para negócios de comida, e o iFood só é sugerido a eles (`convex/lib/niche.ts`).
 
 > **Hack Brasil 2026 · Trilha Logística & automação.** O projeto move *informação e trabalho*. Ele integra fontes diferentes por conectores autorizados, normaliza e pseudonimiza os dados e automatiza o fluxo até a ação: resposta, plano, post agendado e publicado. Também mede o trabalho poupado.
 >
@@ -11,8 +13,8 @@ O Boca a Boca liga as fontes onde o restaurante já existe: avaliações do Goog
 ## O problema: uma pessoa, quatro canais, nenhum tempo
 
 - Em **59% dos pequenos negócios (76% dos MEIs), uma única pessoa cuida de todo o digital** (Sebrae, 2026).
-- O feedback fica espalhado por Google, iFood, Instagram e Reclame Aqui. **96% dos consumidores leem avaliações no Google**, e **restaurantes respondem só 24% delas**.
-- Um social media custa de R$ 800 a R$ 3.000 por mês. As ferramentas baratas de IA geram foto de comida com IA, o que prejudica a marca e é arriscado pelo CDC (propaganda enganosa).
+- O feedback fica espalhado por Google, iFood, Instagram e Reclame Aqui. **96% dos consumidores leem avaliações no Google** e, em restaurantes (o primeiro segmento que atacamos), **só 24% delas recebem resposta**.
+- Um social media custa de R$ 800 a R$ 3.000 por mês. As ferramentas baratas de IA geram foto falsa do produto (ou da comida), o que prejudica a marca e é arriscado pelo CDC (propaganda enganosa).
 - O dono não tem um lugar só para ver "o que estão falando de mim, o que faço esta semana e o que posto". Cada canal pede um login, um app e uma rotina.
 
 ## Os 4 pilares
@@ -32,13 +34,13 @@ O Boca a Boca liga as fontes onde o restaurante já existe: avaliações do Goog
 | **Theo** · Mercado | Pesquisa concorrentes locais em fontes públicas via Firecrawl, aceitando só URLs validadas. Sem Firecrawl, mostra concorrentes **de exemplo** com rótulo. |
 | **Davi** · Diagnóstico | Calcula as métricas em código, não no LLM. Aponta gaps, forças e ameaças com **evidência clicável**: as avaliações que motivaram cada ação. |
 | **Radar** · Tendências | Calcula `score = segurança × (0,30·velocidade + 0,30·relevância + 0,25·encaixe com a mídia do dono + 0,15·prazo)` sobre Google Trends RSS, Open-Meteo, calendário e YouTube (opcional). Descarta tragédia, política e marca de terceiro, e mostra o motivo. |
-| **Vera** · Visibilidade em IA | Pergunta ao Gemini, com Google Search grounding, o que um cliente perguntaria ("melhor hamburgueria no Mercês"). Repete cada pergunta N vezes e mede a taxa de menção (intervalo de Wilson), o share of voice e as fontes citadas. Transforma as lacunas em ações **fora do site**. |
+| **Vera** · Visibilidade em IA | Pergunta ao Gemini, com Google Search grounding, o que um cliente perguntaria ("melhor hamburgueria no Mercês", "pet shop perto do Mercês com bom atendimento"). Repete cada pergunta N vezes e mede a taxa de menção (intervalo de Wilson), o share of voice e as fontes citadas. Transforma as lacunas em ações **fora do site**. |
 | **Nina** · Estúdio | Analisa a biblioteca **real** do dono com Gemini multimodal. Roteiriza Reels e carrosséis (gancho, cortes, legenda, chamada, áudio e horário) usando o playbook de neuromarketing e os aprendizados. Escreve convites de collab com `#publi`. |
 | **Maya** · Gerente | Orquestra o ciclo e monta o plano da semana com prioridade, prazo realista e checklist imersivo. Delega tarefas pelo "Fazer por mim". |
 | **Copiloto Boca** | Responde perguntas como "o que tão reclamando de mim?" chamando ferramentas de leitura (`buscar_avaliacoes`, `resumo_avaliacoes`, `concorrentes`, `insights`, `tendencias`, `plano_da_semana`, `analytics_instagram`, `visibilidade_ia`…). Propõe escritas (`aprovar_resposta`, `marcar_acao_feita`, `criar_rascunho_post`, `rodar_agente`, `adicionar_conhecimento`, `adicionar_ao_plano`) num cartão de confirmação. |
 
 ### Estúdio: mídia real, editor e neuromarketing
-- **Nenhuma imagem de comida gerada por IA.** Só entra mídia da biblioteca do negócio.
+- **Nenhuma imagem de produto, serviço ou comida gerada por IA.** Só entra mídia da biblioteca do negócio.
 - **Editor de carrossel** no navegador: texto sobre as fotos reais, alinhamento e formato. Ao aprovar, cada slide vira um JPEG (mesma geometria do editor) e vai para o storage do Convex.
 - **Playbook de neuromarketing** (`convex/lib/playbook/`): só os princípios relevantes para a tarefa entram no prompt (formato, objetivo, tipo de tendência). Os chips mostram ao dono qual princípio foi usado e por quê.
 - **Travas determinísticas** (`convex/lib/guards.ts`):
@@ -49,7 +51,7 @@ O Boca a Boca liga as fontes onde o restaurante já existe: avaliações do Goog
 
 ### Visibilidade em IA (GEO/AEO) sem acesso ao site
 - Perguntas por intenção: descoberta, prato e atributo. O score usa só perguntas em que o cliente **não** cita o nome do negócio.
-- A pergunta de marca é um indicador à parte. Ela só conta se a IA citar um prato real do cardápio, o que funciona como checagem contra alucinação.
+- A pergunta de marca é um indicador à parte. Ela só conta se a IA citar um destaque real do negócio (prato, produto ou serviço), o que funciona como checagem contra alucinação.
 - O motor é Gemini com Google Search grounding, com as Search Suggestions exigidas pelos termos. Se a cota de busca acabar, mede a **memória do modelo** e mostra esse rótulo na tela.
 - Na demo, o Bora Comer é fictício e por isso aparece em **0%** das respostas. É o resultado correto. A Vera mostra quais hamburguerias reais de Curitiba aparecem no lugar e quais fontes a IA citou.
 

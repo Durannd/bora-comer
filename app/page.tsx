@@ -21,6 +21,7 @@ import { formatDateTime, formatDecimal, SOURCE_LABEL } from "@/lib/agents";
 import { plural, SIGNALS_BASIS } from "@/lib/counters";
 import { plainText } from "@/lib/plain-text";
 import { cn } from "@/lib/utils";
+import { isFoodNiche } from "@/convex/lib/niche";
 import { GuardBadge } from "@/components/app/guard-badge";
 
 export default function DashboardPage() {
@@ -39,7 +40,8 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
   const best = competitors?.filter((c) => c.rating > 0)[0];
   const analyzed = stats ? stats.sentiment.positivo + stats.sentiment.neutro + stats.sentiment.negativo : 0;
   const rated = stats?.bySource.filter((s) => s.averageRating !== null) ?? [];
-  const mainRating = rated.find((s) => s.source === "ifood") ?? rated[0];
+  // Nota principal: iFood para comida (onde o pedido acontece); nos demais, a primeira fonte com nota (Google).
+  const mainRating = rated.find((s) => s.source === (isFoodNiche(business.niche) ? "ifood" : "google")) ?? rated[0];
   const otherRatings = rated.filter((s) => s !== mainRating);
   const activeTrends = trends?.filter((t) => t.status === "ativa") ?? [];
   const [officeMode, setOfficeMode] = useOfficeMode();
@@ -88,8 +90,9 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
           hint={
             <span className="text-[11px]">
               {/* Mesma base do percentual: só avaliações com nota (o total ao lado inclui comentários). */}
-              {stats ? `${stats.answered} de ${plural(stats.rated, "avaliação com nota", "avaliações com nota")}` : SIGNALS_BASIS} ·
-              restaurantes respondem em média 24% (estudo 2025)
+              {stats ? `${stats.answered} de ${plural(stats.rated, "avaliação com nota", "avaliações com nota")}` : SIGNALS_BASIS}
+              {/* Referência de mercado só existe para restaurantes: nos demais nichos não inventamos média. */}
+              {isFoodNiche(business.niche) && " · restaurantes respondem em média 24% (estudo 2025)"}
             </span>
           }
           tone="neutral"

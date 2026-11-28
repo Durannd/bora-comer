@@ -202,6 +202,24 @@ npm run build
 | `RESEND_API_KEY`, `RESEND_FROM`, `REPORT_DEFAULT_TO`, `APP_URL` | Opcional | Relatório semanal por e-mail |
 | `YOUTUBE_API_KEY` | Opcional | Vídeos em alta no Radar |
 | `SHOTSTACK_API_KEY`, `SHOTSTACK_ENV` | Opcional | Render de MP4 |
+| `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET` | Opcional | Copiloto no WhatsApp (ver abaixo). Sem as quatro, a integração fica desligada |
+
+### Copiloto no WhatsApp
+
+O WhatsApp é mais um canal do mesmo copiloto (API oficial WhatsApp Cloud API da Meta, Graph v23.0). Um número só, o do app, atende todos os negócios.
+- **Quem é quem:** o `from` da mensagem é procurado no telefone da membership (tela Equipe). Número desconhecido recebe só um aviso curto. Número em mais de um negócio recebe uma lista para escolher. Para trocar depois, escreva *trocar negócio*.
+- **O que entende:**
+  - texto e áudio (transcrito em memória, sem guardar o arquivo) viram perguntas numa conversa do copiloto marcada `channel: "whatsapp"`;
+  - fotos e vídeos vão para a biblioteca pelo mesmo caminho do Estúdio (exige `midia_enviar`, respeita os tetos e o orçamento) e a Nina analisa;
+  - ações de escrita chegam com os botões ✅ Confirmar / ✖️ Cancelar.
+- **Limites:** 20 mensagens a cada 10 minutos por telefone, e o orçamento diário do negócio. Mensagem livre só sai dentro da janela de 24h desde a última mensagem do usuário. Fora dela, o envio fica registrado como `fora_da_janela` (template aprovado ainda é TODO).
+- **Configuração** (`npx convex env set ...`):
+  - `WHATSAPP_TOKEN`: token de usuário do sistema, com `whatsapp_business_messaging`;
+  - `WHATSAPP_PHONE_NUMBER_ID`: o id do número, não o telefone;
+  - `WHATSAPP_VERIFY_TOKEN`: qualquer segredo seu, repetido no painel da Meta;
+  - `WHATSAPP_APP_SECRET`: o segredo do app, que valida o `X-Hub-Signature-256`.
+- **Webhook:** no app da Meta, em WhatsApp → Configuração, use a URL de callback `https://<deployment>.convex.site/whatsapp/webhook` com o mesmo verify token e assine o campo **messages**.
+- **Teste com o número de teste da Meta:** adicione seu celular na lista de destinatários do número de teste e cadastre o mesmo telefone na sua membership (E.164, só dígitos). Mande "oi" do celular: a primeira mensagem abre a janela de 24h.
 
 ## Deploy
 
@@ -229,6 +247,7 @@ Mapa do código:
 - `convex/schema.ts`: modelo de dados.
 - `convex/{lia,theo,davi,radar,vera,nina,maya}.ts`: os agentes.
 - `convex/copilot.ts` + `convex/lib/copilot.ts`: Copiloto Boca (ferramentas, prompt e confirmação).
+- `convex/whatsapp.ts` + `convex/whatsappHttp.ts` + `convex/lib/whatsapp.ts`: o copiloto no WhatsApp (webhook, identidade pelo telefone, envio).
 - `convex/ingest/*`: conectores de avaliações e SEO. `convex/integrations.ts` + `convex/lib/crypto.ts`: o cofre.
 - `convex/instagram.ts`: analytics e publicação automática opt-in.
 - `convex/lib/*`: lógica pura testada (incluindo `playbook/` e `guards.ts`).

@@ -7,6 +7,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { clichesIn, dishesWithoutMedia, inventedPromises } from "./lib/guards";
 import { knowledgeBlock, learnings, liftLabel } from "./lib/learning";
+import { planFormat, type FormatPlan } from "./lib/formatPlan";
 import { goalFromText, playbookBlock, selectPrinciples, validPrincipleIds } from "./lib/playbook";
 import { consumeBudget, libraryProblem, toUserError } from "./lib/protect";
 import { tenantAction } from "./lib/tenancy";
@@ -74,11 +75,11 @@ const schema = {
 const FALLBACK_PRINCIPLES = { reel: ["gancho_1_5s", "asmr_som", "cta_unico"], outro: ["cta_unico"] };
 
 /** Roteiro base quando a IA está indisponível: neutro, sem nenhuma promessa comercial. */
-function fallbackScript(brief: string, media: Doc<"media">[], business: Doc<"businesses">): Script {
-  const picks = media.slice(0, 4);
+function fallbackScript(brief: string, media: Doc<"media">[], business: Doc<"businesses">, plan: FormatPlan): Script {
+  const picks = media.slice(0, plan.format === "foto" ? 1 : plan.format === "reel" ? 6 : 5);
   const city = business.city.split(",")[0].toLowerCase().replace(/\s+/g, "");
   const niche = business.niche.split(" ")[0].toLowerCase();
-  const format = picks.some((m) => m.kind === "video") ? "reel" : picks.length > 1 ? "carrossel" : "foto";
+  const format = plan.format;
   return {
     title: cut(brief.split("—")[0].trim(), 70),
     format,
@@ -168,9 +169,20 @@ export const generate = internalAction({
       // Analytics real do Instagram (quando houver): os horários que mais engajaram no perfil têm prioridade.
       const social = await ctx.runQuery(internal.instagram.latestInternal, { businessId });
       const slot = bestSlot(Date.now(), trend?.deadline, occupied, preferredHours(social?.byHour));
-      // Playbook: só os princípios que casam com o formato provável, o objetivo e a origem do post.
+      // Formato decidido ANTES da IA (funil por objetivo + mix da semana + o que a biblioteca permite).
+      const weekAgo = Date.now() - 7 * 86400000;
+      const plan = planFormat({
+        origin: trend ? "tendencia" : insight ? "insight" : highlight ? "diario" : "manual",
+        insightKind: insight?.kind,
+        businessGoal: goalFromText(business.goal),
+        followers: social?.followers || undefined,
+        media: library.map((m) => ({ kind: m.kind === "video" ? "video" : "image", own: Boolean(m.storageId) && !m.publicPath })),
+        weekFormats: recent.filter((p) => p.createdAt >= weekAgo && p.status !== "rejeitado").map((p) => p.format),
+      });
+      await ctx.runMutation(internal.runs.log, { runId, line: `Formato: ${plan.reason}` });
+      // Playbook: só os princípios que casam com o formato escolhido, o objetivo e a origem do post.
       const playbook = selectPrinciples({
-        format: library.some((m) => m.kind === "video") ? "reel" : "carrossel",
+        format: plan.format,
         goal: goalFromText(business.goal, insight?.kind),
         trendKind: trend?.kind,
         insightKind: insight?.kind,
@@ -184,7 +196,8 @@ export const generate = internalAction({
           script = await geminiJson<Script>({
             system: `Você é Nina, social media sênior do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). Público: ${business.audience}. Tom: ${business.tone}. Objetivo: ${business.goal}. CTAs disponíveis: ${JSON.stringify(business.ctas)}.
 REGRAS ANTI-SLOP: monte o conteúdo SOMENTE com as mídias da biblioteca (referencie pelo índice "media"); nunca proponha imagem ou vídeo gerado por IA; NUNCA prometa desconto, cupom, brinde, frete grátis ou prazo que não esteja no objetivo/CTAs do negócio; nada de "link na bio" se o CTA for WhatsApp (use o número); nada de clichês ("venha conferir", "não perca"). O gancho precisa funcionar nos 3 primeiros segundos e conversar com o público local.
-Reel: 3 a 6 takes usando pelo menos 3 mídias DIFERENTES quando a biblioteca tiver, total entre 7 e 20 segundos; o primeiro take é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 1.5 e 3. overlay: texto curto na tela (até 6 palavras, pode ser vazio). Carrossel: 3 a 6 fotos. caption: até 400 caracteres, com quebra de linha, termina com o CTA. hashtags: 3 a 6, locais e de nicho. CTA: priorize WhatsApp quando o objetivo for pedido direto; iFood se for conveniência; reserva/visita para salão. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (som da chapa/salão) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight, aos dados e ao princípio principal. principios: ids do PLAYBOOK que o roteiro realmente aplica (1 a 4).
+FORMATO OBRIGATÓRIO: ${plan.format} (objetivo: ${plan.objective}). ${plan.structure}
+Takes: use mídias DIFERENTES; o primeiro é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 2 e 3.5. overlay: texto curto na tela (até 6 palavras, pode ser vazio). caption: até 400 caracteres, com quebra de linha, termina com o CTA. hashtags: 3 a 6, locais e de nicho. CTA: priorize WhatsApp quando o objetivo for pedido direto; iFood se for conveniência; reserva/visita para salão. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (som da chapa/salão) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight, aos dados e ao princípio principal. principios: ids do PLAYBOOK que o roteiro realmente aplica (1 a 4).
 O post vai ao ar numa ${weekdayLabel(slot)} — não use "sextou"/"fim de semana" se não for o dia certo. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/pratos; não chame churrasqueira de chapa nem costela de smash). Regionalismo no máximo uma vez por legenda.
 ${(() => {
   const ls = learnings(
@@ -235,7 +248,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
                 }),
               },
             ],
-            schema,
+            schema: { ...schema, properties: { ...schema.properties, format: { type: "STRING", enum: [plan.format] } } },
             temperature: 0.6,
           });
         } catch (error) {
@@ -245,7 +258,8 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
           });
         }
       }
-      if (!script) script = fallbackScript(brief, library, business);
+      if (!script) script = fallbackScript(brief, library, business, plan);
+      script.format = plan.format;
 
       // Validação: só mídias reais da biblioteca, cortes dentro da duração.
       const takes = script.takes
@@ -310,6 +324,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         deadline: trend?.deadline,
         rationale: cut(rationale, 400),
         principles: validPrincipleIds(script.principios, 4),
+        formatPlan: { objective: plan.objective, reason: plan.reason, suggestions: plan.suggestions, trialReel: plan.trialReel },
         ...(diary.guestUserId ? { createdByUserId: diary.guestUserId } : {}),
       });
       if (usedDiary) await ctx.runMutation(internal.nina.markUsedDiary, { postId });

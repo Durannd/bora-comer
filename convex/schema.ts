@@ -245,6 +245,15 @@ export default defineSchema({
     rationale: v.string(),
     // Ids do playbook (convex/lib/playbook) que a Nina declarou ter usado no roteiro.
     principles: v.optional(v.array(v.string())),
+    // Por que a Nina escolheu este formato (funil: Reels alcançam, carrossel/foto engajam).
+    formatPlan: v.optional(
+      v.object({
+        objective: v.union(v.literal("alcance"), v.literal("engajamento"), v.literal("venda")),
+        reason: v.string(),
+        suggestions: v.array(v.string()),
+        trialReel: v.boolean(),
+      }),
+    ),
     status: v.union(
       v.literal("rascunho"),
       v.literal("aprovacao"),

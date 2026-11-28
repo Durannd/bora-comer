@@ -50,6 +50,14 @@ export const insert = internalMutation({
     deadline: v.optional(v.number()),
     rationale: v.string(),
     principles: v.optional(v.array(v.string())),
+    formatPlan: v.optional(
+      v.object({
+        objective: v.union(v.literal("alcance"), v.literal("engajamento"), v.literal("venda")),
+        reason: v.string(),
+        suggestions: v.array(v.string()),
+        trialReel: v.boolean(),
+      }),
+    ),
     // Biblioteca por visitante: quem pediu o post (convidado da demo). Sem ele, vale a identidade da chamada.
     createdByUserId: v.optional(v.id("users")),
   },

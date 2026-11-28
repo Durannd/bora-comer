@@ -419,6 +419,7 @@ function PostCard({
         {!compact && (
           <>
             {!warning && rationale && <p className="text-muted-foreground mt-1 text-sm italic">“{rationale}”</p>}
+            {post.formatPlan && <FormatWhy plan={post.formatPlan} />}
             <PrincipleChips ids={post.principles} />
             <div className={cn("mt-3 grid gap-2 text-sm", post.format === "foto" ? "sm:grid-cols-2" : "sm:grid-cols-3")}>
               <Info label="Gancho (3s)" value={post.hook} />
@@ -603,6 +604,34 @@ function Info({ label, value, icon }: { label: string; value: string; icon?: Rea
         {label}
       </p>
       <p className="mt-0.5 text-sm">{value}</p>
+    </div>
+  );
+}
+
+const OBJECTIVE_BADGE: Record<string, { label: string; cls: string }> = {
+  alcance: { label: "Alcançar gente nova", cls: "bg-orange-50 text-orange-900" },
+  engajamento: { label: "Engajar quem já segue", cls: "bg-fuchsia-50 text-fuchsia-900" },
+  venda: { label: "Vender hoje", cls: "bg-emerald-50 text-emerald-900" },
+};
+
+/** Por que a Nina escolheu este formato (funil do Instagram) e o que fazer fora da API. */
+function FormatWhy({ plan }: { plan: { objective: string; reason: string; suggestions: string[]; trialReel: boolean } }) {
+  const badge = OBJECTIVE_BADGE[plan.objective];
+  const reason = plan.reason.replace(/^Objetivo:[^→]*→\s*/, "");
+  return (
+    <div className="bg-muted/40 mt-2 rounded-lg px-3 py-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        {badge && <span className={cn("rounded-full px-2 py-0.5 font-medium", badge.cls)}>🎯 {badge.label}</span>}
+        {plan.trialReel && <span className="rounded-full bg-sky-50 px-2 py-0.5 font-medium text-sky-900">Reel de teste</span>}
+      </div>
+      <p className="text-muted-foreground mt-1">Formato: {reason}</p>
+      {plan.suggestions.length > 0 && (
+        <ul className="text-muted-foreground mt-1 list-disc pl-4">
+          {plan.suggestions.map((s) => (
+            <li key={s}>{s}</li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

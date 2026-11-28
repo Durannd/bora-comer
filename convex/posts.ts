@@ -169,20 +169,30 @@ export const saveSlides = postMutation({
       throw new ConvexError(`Legenda com mais de ${LIMITS.caption} caracteres.`);
     }
     // Regra da casa: só mídia REAL da biblioteca deste negócio. O caminho público vem do banco, nunca do cliente.
-    const resolved = [];
-    for (const raw of clean) {
-      const slide = { ...raw };
-      delete slide.publicPath;
-      if (!slide.mediaId) {
-        resolved.push(slide);
-        continue;
-      }
-      const media = await ctx.db.get(slide.mediaId);
+    const loadOwnMedia = async (mediaId: Id<"media">) => {
+      const media = await ctx.db.get(mediaId);
       if (!media || media.businessId !== post.businessId || !visibleToViewer(media.uploaderUserId, ctx.tenant.userId))
         throw new ConvexError("Foto fora da biblioteca deste negócio.");
       // Foto privada do convidado só entra em post dele (num post compartilhado, todos veriam).
       if (media.uploaderUserId && media.uploaderUserId !== post.createdByUserId)
         throw new ConvexError("As fotos que você subiu na demo só entram nos posts criados por você.");
+      return media;
+    };
+    const resolved = [];
+    for (const raw of clean) {
+      const slide = { ...raw };
+      delete slide.publicPath;
+      // Foto sobreposta (camada "imagem") segue a mesma regra do fundo: só foto real deste negócio.
+      for (const layer of slide.layers) {
+        if (layer.kind !== "imagem") continue;
+        const media = await loadOwnMedia(layer.mediaId);
+        if (media.kind !== "image") throw new ConvexError("A foto sobreposta precisa ser uma foto (não vídeo).");
+      }
+      if (!slide.mediaId) {
+        resolved.push(slide);
+        continue;
+      }
+      const media = await loadOwnMedia(slide.mediaId);
       resolved.push(media.publicPath ? { ...slide, publicPath: media.publicPath } : slide);
     }
     // Slides mudaram: os JPEGs gerados na aprovação anterior ficam velhos e nunca podem ser publicados.

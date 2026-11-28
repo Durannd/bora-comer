@@ -250,12 +250,12 @@ export function profileTextOf(business: { goal: string; ctas: unknown }, knowled
  * (Clichê é só aviso no editor; não impede a publicação.)
  */
 export function publishGate(
-  post: { caption: string; hook: string; hashtags: string[]; takes: Array<{ overlay: string }>; slides?: Array<{ layers: Array<{ text: string }> }> },
+  post: { caption: string; hook: string; hashtags: string[]; takes: Array<{ overlay: string }>; slides?: Array<{ layers: Array<{ kind?: string; text?: string }> }> },
   profileText: string,
 ): string | null {
   // Só o que vai ao ar: post com slides publica legenda + textos dos slides; senão, legenda + gancho + textos dos cortes.
   const visual = post.slides?.length
-    ? post.slides.flatMap((s) => s.layers.map((l) => l.text))
+    ? post.slides.flatMap((s) => s.layers.flatMap((l) => (l.text === undefined ? [] : [l.text])))
     : [post.hook, ...post.takes.map((t) => t.overlay)];
   const text = [post.caption, post.hashtags.join(" "), ...visual].join(" ");
   const promises = inventedPromises(text, profileText);

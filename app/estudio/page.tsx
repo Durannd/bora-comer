@@ -19,7 +19,7 @@ import {
   Download,
 } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useId, useMemo, useRef, useState } from "react";
+import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
 import { CreatePostButton } from "@/components/app/create-post-button";
@@ -356,6 +356,7 @@ function PostCard({
     for (const m of media ?? []) map.set(m._id, { url: m.url, kind: m.kind });
     return map;
   }, [media, post.takes]);
+  const resolveMedia = useCallback((id: string) => sources.get(id), [sources]);
   const reject = useMutation(api.posts.reject);
   const reelProps = useMemo(
     () => ({ takes: reelTakes(post.takes), hook: post.hook, cta: post.cta.text, handle }),
@@ -398,7 +399,7 @@ function PostCard({
             <SlideThumb
               slide={feedSlides[0]}
               aspect={post.aspect ?? "4:5"}
-              media={feedSlides[0].mediaId ? sources.get(feedSlides[0].mediaId) : undefined}
+              resolve={resolveMedia}
               className="rounded-2xl"
             />
             {feedSlides.length > 1 && (
@@ -563,7 +564,7 @@ function PostCard({
                           const ids = await renderAndUploadSlides(
                             feedSlides,
                             post.aspect ?? "4:5",
-                            (s) => (s.mediaId ? sources.get(s.mediaId) : undefined),
+                            resolveMedia,
                             () => generateUploadUrl(),
                           );
                           await setSlideImages({ postId: post._id, storageIds: ids });

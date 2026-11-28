@@ -1,0 +1,491 @@
+"use client";
+
+// Desenho ÚNICO do slide (editor, miniatura e exportação JPEG/PNG): o que se edita é o que se publica.
+// Coordenadas lógicas em 1080 px de largura; o grupo de conteúdo é escalado para a largura exibida.
+// Só carregue este arquivo no cliente (next/dynamic com ssr:false ou import() dentro de função).
+import Konva from "konva";
+import { useEffect, useMemo, useRef, useState, type Ref } from "react";
+import { Ellipse, Group, Image as KImage, Layer as KLayer, Line, Rect, Stage, Star, Text as KText, Transformer } from "react-konva";
+import {
+  ASPECTS,
+  DEFAULT_MAX_WIDTH,
+  LINE_HEIGHT,
+  PILL_PAD,
+  snap,
+  type Aspect,
+  type ImageLayer,
+  type Layer,
+  type LayerPatch,
+  type ShapeLayer,
+  type Slide,
+  type StickerLayer,
+  type TextLayer,
+} from "@/convex/lib/slides";
+import type { MediaSource } from "../render-slide";
+import { brandFonts, EMOJI_FONT, familyOf, loadSlideFonts, type BrandFonts } from "./fonts";
+import { coverCrop, layerBox, ROTATION_SNAPS, transformToPatch } from "./geometry";
+import { drawableSize, loadMedia, mediaKey, type Drawable } from "./media-cache";
+
+export type Resolve = (mediaId: string) => MediaSource | undefined;
+
+export type StageEditing = {
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+  /** `key` agrupa mudanças contínuas (giro/redimensionar/digitação) num único passo de desfazer. */
+  onChange: (id: string, patch: LayerPatch, key?: string) => void;
+  editingId: string | null;
+  onEditText: (id: string | null) => void;
+};
+
+export type SlideStageProps = {
+  slide: Slide;
+  aspect: Aspect;
+  /** Largura exibida em px (a altura sai da proporção). */
+  width: number;
+  resolve: Resolve;
+  /** Mídias já carregadas (exportação): desenha na primeira passada, sem esperar efeitos. */
+  images?: Map<string, Drawable>;
+  stageRef?: Ref<Konva.Stage>;
+  edit?: StageEditing;
+};
+
+const BASE_W = 1080;
+const GUIDE = "#d946ef";
+
+/** O que o slide precisa baixar: fundo (foto ou quadro do vídeo) + fotos sobrepostas. */
+export function slideMediaWants(slide: Slide, resolve: Resolve) {
+  const out: Array<{ key: string; source: MediaSource; frameAt?: number }> = [];
+  const add = (mediaId: string, frameAt?: number) => {
+    const source = resolve(mediaId);
+    if (!source?.url) return;
+    const key = mediaKey(source, frameAt);
+    if (!out.some((w) => w.key === key)) out.push({ key, source, frameAt });
+  };
+  if (slide.mediaId) add(slide.mediaId, slide.frameAt);
+  for (const l of slide.layers) if (l.kind === "imagem") add(l.mediaId);
+  return out;
+}
+
+function useDrawables(slide: Slide, resolve: Resolve, preloaded?: Map<string, Drawable>) {
+  const wants = slideMediaWants(slide, resolve);
+  const signature = wants.map((w) => w.key).join("|");
+  const [loaded, setLoaded] = useState<Map<string, Drawable>>(() => new Map());
+  useEffect(() => {
+    let alive = true;
+    for (const w of wants) {
+      if (preloaded?.has(w.key)) continue;
+      loadMedia(w.source, w.frameAt)
+        .then((d) => alive && setLoaded((m) => (m.get(w.key) === d ? m : new Map(m).set(w.key, d))))
+        .catch(() => undefined);
+    }
+    return () => {
+      alive = false;
+    };
+    // `wants` muda de identidade a cada render; a assinatura cobre o que importa.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature, preloaded]);
+  return (key: string | undefined) => (key ? (preloaded?.get(key) ?? loaded.get(key)) : undefined);
+}
+
+/** Versão que muda quando as fontes da marca terminam de carregar (o Konva mede o texto uma vez só). */
+function useFontsVersion(slide: Slide) {
+  const [version, setVersion] = useState(0);
+  const weights = [...new Set(slide.layers.flatMap((l) => (l.kind === "texto" ? [`${l.weight}${l.font ?? ""}`] : [])))].join(",");
+  useEffect(() => {
+    let alive = true;
+    loadSlideFonts([slide]).then(() => alive && setVersion((v) => v + 1));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [weights]);
+  return version;
+}
+
+type TextMetrics = { boxW: number; height: number; padX: number; fontSize: number; lines: Array<{ width: number; text: string }> };
+
+function measureText(layer: TextLayer, W: number, family: string): TextMetrics {
+  const fontSize = layer.size * W;
+  const boxW = (layer.maxWidth ?? DEFAULT_MAX_WIDTH) * W;
+  const padX = layer.bgColor ? PILL_PAD.x * fontSize : 0;
+  const t = new Konva.Text({
+    text: layer.text || " ",
+    fontSize,
+    fontFamily: family,
+    fontStyle: String(layer.weight),
+    lineHeight: LINE_HEIGHT,
+    width: Math.max(1, boxW - padX * 2),
+    wrap: "word",
+  });
+  const metrics = { boxW, height: t.height(), padX, fontSize, lines: t.textArr.map((l) => ({ width: l.width, text: l.text })) };
+  t.destroy();
+  return metrics;
+}
+
+type NodeCommon = {
+  W: number;
+  H: number;
+  editable: boolean;
+  onPick?: (id: string) => void;
+  onDragMove?: (e: Konva.KonvaEventObject<DragEvent>) => void;
+  onDragEnd?: (e: Konva.KonvaEventObject<DragEvent>, layer: Layer) => void;
+};
+
+function groupProps(layer: Layer, box: { w: number; h: number }, c: NodeCommon) {
+  return {
+    id: layer.id,
+    name: "layer",
+    x: layer.x * c.W,
+    y: layer.y * c.H,
+    offsetX: box.w / 2,
+    offsetY: box.h / 2,
+    rotation: layer.rotation ?? 0,
+    draggable: c.editable && !layer.locked,
+    listening: c.editable,
+    onPointerDown: c.onPick ? () => c.onPick!(layer.id) : undefined,
+    onDragMove: c.onDragMove,
+    onDragEnd: c.onDragEnd ? (e: Konva.KonvaEventObject<DragEvent>) => c.onDragEnd!(e, layer) : undefined,
+  };
+}
+
+function TextNode({ layer, fonts, hidden, onEdit, ...c }: NodeCommon & { layer: TextLayer; fonts: BrandFonts; hidden: boolean; onEdit?: (id: string) => void }) {
+  const family = familyOf(fonts, layer);
+  const m = useMemo(() => measureText(layer, c.W, family), [layer, c.W, family]);
+  const lineH = m.fontSize * LINE_HEIGHT;
+  const pillPadY = PILL_PAD.y * m.fontSize;
+  return (
+    <Group
+      {...groupProps(layer, { w: m.boxW, h: m.height }, c)}
+      opacity={hidden ? 0 : 1}
+      onDblClick={onEdit ? () => onEdit(layer.id) : undefined}
+      onDblTap={onEdit ? () => onEdit(layer.id) : undefined}
+    >
+      {layer.bgColor &&
+        m.lines.map((line, i) => {
+          if (!line.text.trim()) return null;
+          const x =
+            layer.align === "left" ? 0 : layer.align === "right" ? m.boxW - line.width - m.padX * 2 : m.boxW / 2 - line.width / 2 - m.padX;
+          return (
+            <Rect
+              key={i}
+              x={x}
+              y={i * lineH - pillPadY / 2}
+              width={line.width + m.padX * 2}
+              height={lineH + pillPadY}
+              cornerRadius={m.fontSize * 0.22}
+              fill={layer.bgColor}
+              listening={false}
+            />
+          );
+        })}
+      <KText
+        x={m.padX}
+        width={Math.max(1, m.boxW - m.padX * 2)}
+        text={layer.text || " "}
+        fontSize={m.fontSize}
+        fontFamily={family}
+        fontStyle={String(layer.weight)}
+        lineHeight={LINE_HEIGHT}
+        align={layer.align}
+        wrap="word"
+        fill={layer.color}
+        {...(!layer.bgColor && { shadowColor: "black", shadowOpacity: 0.45, shadowBlur: m.fontSize * 0.25, shadowEnabled: true })}
+      />
+    </Group>
+  );
+}
+
+function ShapeNode({ layer, ...c }: NodeCommon & { layer: ShapeLayer }) {
+  const box = layerBox(layer, c.W, c.H);
+  const { w, h } = box;
+  let body;
+  if (layer.shape === "circulo") body = <Ellipse x={w / 2} y={h / 2} radiusX={w / 2} radiusY={h / 2} fill={layer.fill} />;
+  else if (layer.shape === "selo")
+    body = <Star x={w / 2} y={h / 2} numPoints={16} outerRadius={w / 2} innerRadius={(w / 2) * 0.86} scaleY={h / w} fill={layer.fill} />;
+  else if (layer.shape === "faixa") {
+    const notch = Math.min(h * 0.4, w * 0.15);
+    body = <Line points={[0, 0, w, 0, w - notch, h / 2, w, h, 0, h, notch, h / 2]} closed fill={layer.fill} />;
+  } else body = <Rect width={w} height={h} cornerRadius={(layer.radius ?? 0) * Math.min(w, h)} fill={layer.fill} />;
+  return (
+    <Group {...groupProps(layer, box, c)} opacity={layer.opacity ?? 1}>
+      {body}
+    </Group>
+  );
+}
+
+function ImageNode({ layer, image, ...c }: NodeCommon & { layer: ImageLayer; image?: Drawable }) {
+  const box = layerBox(layer, c.W, c.H);
+  const radius = (layer.radius ?? 0) * Math.min(box.w, box.h);
+  const size = image ? drawableSize(image) : null;
+  return (
+    <Group {...groupProps(layer, box, c)}>
+      {image && size?.w && size.h ? (
+        <KImage image={image} width={box.w} height={box.h} crop={coverCrop(size.w, size.h, box.w, box.h)} cornerRadius={radius} />
+      ) : (
+        <Rect width={box.w} height={box.h} cornerRadius={radius} fill="#ffffff" opacity={0.25} />
+      )}
+    </Group>
+  );
+}
+
+function StickerNode({ layer, ...c }: NodeCommon & { layer: StickerLayer }) {
+  const box = layerBox(layer, c.W, c.H);
+  return (
+    <Group {...groupProps(layer, box, c)}>
+      <KText
+        width={box.w}
+        height={box.h}
+        text={layer.emoji}
+        fontSize={layer.size * c.W}
+        fontFamily={EMOJI_FONT}
+        lineHeight={1}
+        align="center"
+        verticalAlign="middle"
+      />
+    </Group>
+  );
+}
+
+const isCoarse = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+
+export function SlideStage({ slide, aspect, width, resolve, images, stageRef, edit }: SlideStageProps) {
+  const W = BASE_W;
+  const H = (ASPECTS[aspect].h / ASPECTS[aspect].w) * BASE_W;
+  const scale = width / W;
+  const height = Math.round(H * scale);
+  const drawable = useDrawables(slide, resolve, images);
+  const fontsVersion = useFontsVersion(slide);
+  const fonts = useMemo(() => brandFonts(), []);
+  const trRef = useRef<Konva.Transformer>(null);
+  const [guides, setGuides] = useState({ x: false, y: false });
+  const gesture = useRef("");
+  const editable = Boolean(edit);
+  const selected = edit ? (slide.layers.find((l) => l.id === edit.selectedId) ?? null) : null;
+
+  // Prende o Transformer no nó selecionado (os nós remontam quando as fontes carregam).
+  useEffect(() => {
+    const tr = trRef.current;
+    if (!tr) return;
+    const node = selected ? tr.getStage()?.findOne((n: Konva.Node) => n.id() === selected.id && n.name() === "layer") : undefined;
+    const want = node && edit?.editingId !== selected?.id ? [node] : [];
+    // Só troca quando muda: refazer nodes() no meio de um giro/redimensionar interromperia o gesto.
+    if (tr.nodes()[0] !== want[0]) tr.nodes(want);
+    else if (!tr.isTransforming()) tr.forceUpdate();
+    tr.getLayer()?.batchDraw();
+  }, [selected, fontsVersion, edit?.editingId]);
+
+  const bgSource = slide.mediaId ? resolve(slide.mediaId) : undefined;
+  const bg = drawable(bgSource?.url ? mediaKey(bgSource, slide.frameAt) : undefined);
+  const bgSize = bg ? drawableSize(bg) : null;
+
+  const common: NodeCommon = {
+    W,
+    H,
+    editable,
+    onPick: edit ? (id) => edit.selectedId !== id && edit.onSelect(id) : undefined,
+    onDragMove: edit
+      ? (e) => {
+          const node = e.target;
+          const sx = snap(node.x() / W);
+          const sy = snap(node.y() / H);
+          if (sx.guide !== null) node.x(sx.value * W);
+          if (sy.guide !== null) node.y(sy.value * H);
+          const next = { x: sx.guide !== null, y: sy.guide !== null };
+          if (next.x !== guides.x || next.y !== guides.y) setGuides(next);
+        }
+      : undefined,
+    onDragEnd: edit
+      ? (e, layer) => {
+          setGuides({ x: false, y: false });
+          edit.onChange(layer.id, { x: Math.min(1, Math.max(0, e.target.x() / W)), y: Math.min(1, Math.max(0, e.target.y() / H)) });
+        }
+      : undefined,
+  };
+
+  function onTransformStart() {
+    gesture.current = `tr:${Date.now()}`;
+  }
+
+  // Ao redimensionar/girar: a escala do Konva vira tamanho no modelo na hora (o texto refaz a quebra de linha).
+  function onTransform() {
+    const tr = trRef.current;
+    const node = tr?.nodes()[0];
+    if (!edit || !tr || !node || !selected) return;
+    const patch = transformToPatch(
+      selected,
+      { x: node.x(), y: node.y(), scaleX: node.scaleX(), scaleY: node.scaleY(), rotation: node.rotation() },
+      W,
+      H,
+      tr.getActiveAnchor(),
+    );
+    node.scale({ x: 1, y: 1 });
+    edit.onChange(selected.id, patch, `${gesture.current}:${selected.id}`);
+  }
+
+  const anchors =
+    selected?.kind === "figurinha"
+      ? ["top-left", "top-right", "bottom-left", "bottom-right"]
+      : selected?.kind === "texto"
+        ? ["top-left", "top-right", "bottom-left", "bottom-right", "middle-left", "middle-right"]
+        : ["top-left", "top-center", "top-right", "middle-right", "middle-left", "bottom-left", "bottom-center", "bottom-right"];
+  const coarse = editable && isCoarse();
+  // No editor o palco tem uma margem em volta do slide: as alças (inclusive a de girar) não somem na borda.
+  const margin = editable ? 30 : 0;
+  const editingLayer = edit?.editingId ? slide.layers.find((l): l is TextLayer => l.id === edit.editingId && l.kind === "texto") : undefined;
+
+  return (
+    <div className="relative" style={{ width, height }}>
+      <Stage
+        ref={stageRef}
+        width={width + margin * 2}
+        height={height + margin * 2}
+        style={margin ? { position: "absolute", left: -margin, top: -margin } : undefined}
+        listening={editable}
+        onPointerDown={(e) => {
+          if (!edit) return;
+          const target = e.target;
+          if (target === target.getStage() || target.name() === "bg") {
+            edit.onSelect(null);
+            edit.onEditText(null);
+          }
+        }}
+      >
+        <KLayer listening={editable}>
+          <Group x={margin} y={margin} scaleX={scale} scaleY={scale} {...(margin && { clipX: 0, clipY: 0, clipWidth: W, clipHeight: H })}>
+            <Rect name="bg" width={W} height={H} fill={slide.bg ?? "#23170f"} />
+            {bg && bgSize?.w && bgSize.h ? (
+              <KImage name="bg" image={bg} width={W} height={H} crop={coverCrop(bgSize.w, bgSize.h, W, H)} />
+            ) : null}
+            {slide.layers.map((layer) => {
+              switch (layer.kind) {
+                case "texto":
+                  return (
+                    <TextNode
+                      key={`${layer.id}:${fontsVersion}`}
+                      layer={layer}
+                      fonts={fonts}
+                      hidden={edit?.editingId === layer.id}
+                      onEdit={edit && !layer.locked ? edit.onEditText : undefined}
+                      {...common}
+                    />
+                  );
+                case "forma":
+                  return <ShapeNode key={layer.id} layer={layer} {...common} />;
+                case "imagem": {
+                  const src = resolve(layer.mediaId);
+                  return <ImageNode key={layer.id} layer={layer} image={drawable(src?.url ? mediaKey(src) : undefined)} {...common} />;
+                }
+                case "figurinha":
+                  return <StickerNode key={layer.id} layer={layer} {...common} />;
+              }
+            })}
+            {guides.x && <Line points={[W / 2, 0, W / 2, H]} stroke={GUIDE} strokeWidth={2 / scale} listening={false} />}
+            {guides.y && <Line points={[0, H / 2, W, H / 2]} stroke={GUIDE} strokeWidth={2 / scale} listening={false} />}
+          </Group>
+          {edit && (
+            <Transformer
+              ref={trRef}
+              rotateEnabled={!selected?.locked}
+              resizeEnabled={!selected?.locked}
+              enabledAnchors={anchors}
+              keepRatio
+              flipEnabled={false}
+              rotationSnaps={ROTATION_SNAPS}
+              rotationSnapTolerance={6}
+              anchorSize={coarse ? 22 : 11}
+              rotateAnchorOffset={coarse ? 34 : 26}
+              anchorCornerRadius={coarse ? 11 : 3}
+              anchorStroke="#c2410c"
+              borderStroke="#c2410c"
+              borderDash={selected?.locked ? [4, 4] : undefined}
+              ignoreStroke
+              boundBoxFunc={(oldBox, newBox) => (Math.abs(newBox.width) < 16 || Math.abs(newBox.height) < 12 ? oldBox : newBox)}
+              onTransformStart={onTransformStart}
+              onTransform={onTransform}
+            />
+          )}
+        </KLayer>
+      </Stage>
+      {edit && editingLayer && (
+        <InlineTextEditor
+          key={editingLayer.id}
+          layer={editingLayer}
+          W={W}
+          H={H}
+          scale={scale}
+          family={familyOf(fonts, editingLayer)}
+          onChange={(text) => edit.onChange(editingLayer.id, { text }, `text:${editingLayer.id}`)}
+          onDone={() => edit.onEditText(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Edição no lugar: textarea por cima do nó, com a mesma fonte, cor, alinhamento e giro. */
+function InlineTextEditor({
+  layer,
+  W,
+  H,
+  scale,
+  family,
+  onChange,
+  onDone,
+}: {
+  layer: TextLayer;
+  W: number;
+  H: number;
+  scale: number;
+  family: string;
+  onChange: (text: string) => void;
+  onDone: () => void;
+}) {
+  const m = useMemo(() => measureText(layer, W, family), [layer, W, family]);
+  const w = m.boxW * scale;
+  const h = Math.max(m.height, m.fontSize * LINE_HEIGHT) * scale;
+  return (
+    <textarea
+      ref={(el) => {
+        if (el && el.dataset.init !== layer.id) {
+          el.dataset.init = layer.id;
+          el.focus();
+          el.setSelectionRange(el.value.length, el.value.length);
+        }
+      }}
+      aria-label="Editar texto do slide"
+      value={layer.text}
+      maxLength={220}
+      onChange={(e) => onChange(e.target.value)}
+      onBlur={onDone}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
+          e.preventDefault();
+          e.stopPropagation();
+          onDone();
+        }
+      }}
+      spellCheck={false}
+      className="absolute m-0 resize-none overflow-hidden border-0 p-0 outline-2 outline-offset-4 outline-[#c2410c] outline-dashed"
+      style={{
+        left: layer.x * W * scale - w / 2,
+        top: layer.y * H * scale - h / 2,
+        width: w,
+        height: h,
+        transform: `rotate(${layer.rotation ?? 0}deg)`,
+        transformOrigin: "center",
+        fontFamily: family,
+        fontWeight: layer.weight,
+        fontSize: m.fontSize * scale,
+        lineHeight: LINE_HEIGHT,
+        color: layer.color,
+        textAlign: layer.align,
+        paddingInline: m.padX * scale,
+        background: layer.bgColor ?? "transparent",
+        borderRadius: m.fontSize * 0.22 * scale,
+        textShadow: layer.bgColor ? undefined : `0 0 ${m.fontSize * 0.25 * scale}px rgba(0,0,0,0.45)`,
+        whiteSpace: "pre-wrap",
+        overflowWrap: "break-word",
+      }}
+    />
+  );
+}

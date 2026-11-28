@@ -1,4 +1,5 @@
-// Slides editáveis do Estúdio (carrossel/capa): foto REAL da biblioteca + camadas de texto.
+// Slides editáveis do Estúdio (carrossel/capa): foto REAL da biblioteca + camadas (texto, forma,
+// segunda foto, figurinha). A ordem do array é a ordem de desenho: a última camada fica por cima.
 // Lógica pura, compartilhada pelo editor (navegador), pela exportação em PNG e pela mutation.
 import { v } from "convex/values";
 
@@ -21,7 +22,64 @@ export type TextLayer = {
   bgColor?: string;
   /** Largura máxima da caixa como fração da largura do slide. */
   maxWidth?: number;
+  /** Giro em graus (0–360), em torno do centro. */
+  rotation?: number;
+  /** Fonte da marca: "sans" (Inter, padrão) ou "display" (Fraunces). */
+  font?: "sans" | "display";
+  /** Travada: não arrasta, não redimensiona e não apaga pelo teclado. */
+  locked?: boolean;
 };
+
+export type ShapeKind = "retangulo" | "circulo" | "selo" | "faixa";
+
+/** Forma sólida. `w` é fração da LARGURA do slide e `h` fração da ALTURA. */
+export type ShapeLayer = {
+  id: string;
+  kind: "forma";
+  shape: ShapeKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotation?: number;
+  fill: string;
+  opacity?: number;
+  /** Cantos arredondados como fração do lado menor (0–0.5). Só no retângulo. */
+  radius?: number;
+  locked?: boolean;
+};
+
+/** Segunda foto da biblioteca por cima do fundo (ex.: outro prato), recortada como object-fit: cover. */
+export type ImageLayer = {
+  id: string;
+  kind: "imagem";
+  mediaId: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotation?: number;
+  radius?: number;
+  locked?: boolean;
+};
+
+/** Figurinha (emoji). `size` é fração da largura do slide. */
+export type StickerLayer = {
+  id: string;
+  kind: "figurinha";
+  emoji: string;
+  x: number;
+  y: number;
+  size: number;
+  rotation?: number;
+  locked?: boolean;
+};
+
+export type Layer = TextLayer | ShapeLayer | ImageLayer | StickerLayer;
+export type LayerKind = Layer["kind"];
+type Fields<L> = Omit<L, "id" | "kind">;
+/** Patch genérico do editor: qualquer campo de qualquer tipo de camada (undefined remove a chave). */
+export type LayerPatch = Partial<Fields<TextLayer> & Fields<ShapeLayer> & Fields<ImageLayer> & Fields<StickerLayer>>;
 
 export type Slide = {
   mediaId?: string;
@@ -31,10 +89,10 @@ export type Slide = {
   frameAt?: number;
   /** Cor de fundo quando não há foto (ou enquanto carrega). */
   bg?: string;
-  layers: TextLayer[];
+  layers: Layer[];
 };
 
-export const LIMITS = { slides: 10, layers: 6, text: 220, caption: 2200, hashtags: 30 } as const;
+export const LIMITS = { slides: 10, layers: 12, text: 220, caption: 2200, hashtags: 30 } as const;
 
 export const ASPECTS: Record<Aspect, { w: number; h: number; label: string }> = {
   "1:1": { w: 1080, h: 1080, label: "Quadrado 1:1" },
@@ -62,6 +120,24 @@ export const LINE_HEIGHT = 1.18;
 /** Respiro da pílula em "em" (horizontal, vertical). */
 export const PILL_PAD = { x: 0.28, y: 0.1 } as const;
 
+export const SHAPES: ReadonlyArray<{ value: ShapeKind; label: string }> = [
+  { value: "retangulo", label: "Retângulo" },
+  { value: "circulo", label: "Círculo" },
+  { value: "selo", label: "Selo" },
+  { value: "faixa", label: "Faixa" },
+];
+/** Cores de forma: paleta da marca + preto/branco. */
+export const SHAPE_COLORS = ["#c2410c", "#e9a23b", "#2f7d4f", "#23170f", "#fbf7f2", "#ffffff", "#000000"] as const;
+export const STICKERS = [
+  "🍔", "🍟", "🌭", "🍕", "🌮", "🥤", "🧀", "🥓",
+  "🔥", "⭐", "🌶️", "😋", "🤤", "🎉", "🥳", "👇",
+  "👉", "💥", "🛵", "📍", "❤️", "✨", "💯", "🆕",
+] as const;
+/** Faixas por tipo (frações do slide). Formas/fotos podem passar da borda (ex.: faixa girada). */
+export const BOX_RANGE = { min: 0.03, max: 1.6 } as const;
+export const STICKER_RANGE = { min: 0.04, max: 0.6 } as const;
+export const RADIUS_RANGE = { min: 0, max: 0.5 } as const;
+
 const HEX = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
 const clamp = (n: number, min: number, max: number) => (Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : min);
 
@@ -79,13 +155,53 @@ export const textLayerValidator = v.object({
   align: v.union(v.literal("left"), v.literal("center"), v.literal("right")),
   bgColor: v.optional(v.string()),
   maxWidth: v.optional(v.number()),
+  rotation: v.optional(v.number()),
+  font: v.optional(v.union(v.literal("sans"), v.literal("display"))),
+  locked: v.optional(v.boolean()),
 });
+export const shapeLayerValidator = v.object({
+  id: v.string(),
+  kind: v.literal("forma"),
+  shape: v.union(v.literal("retangulo"), v.literal("circulo"), v.literal("selo"), v.literal("faixa")),
+  x: v.number(),
+  y: v.number(),
+  w: v.number(),
+  h: v.number(),
+  rotation: v.optional(v.number()),
+  fill: v.string(),
+  opacity: v.optional(v.number()),
+  radius: v.optional(v.number()),
+  locked: v.optional(v.boolean()),
+});
+export const imageLayerValidator = v.object({
+  id: v.string(),
+  kind: v.literal("imagem"),
+  mediaId: v.id("media"),
+  x: v.number(),
+  y: v.number(),
+  w: v.number(),
+  h: v.number(),
+  rotation: v.optional(v.number()),
+  radius: v.optional(v.number()),
+  locked: v.optional(v.boolean()),
+});
+export const stickerLayerValidator = v.object({
+  id: v.string(),
+  kind: v.literal("figurinha"),
+  emoji: v.string(),
+  x: v.number(),
+  y: v.number(),
+  size: v.number(),
+  rotation: v.optional(v.number()),
+  locked: v.optional(v.boolean()),
+});
+export const layerValidator = v.union(textLayerValidator, shapeLayerValidator, imageLayerValidator, stickerLayerValidator);
 export const slideValidator = v.object({
   mediaId: v.optional(v.id("media")),
   publicPath: v.optional(v.string()),
   frameAt: v.optional(v.number()),
   bg: v.optional(v.string()),
-  layers: v.array(textLayerValidator),
+  layers: v.array(layerValidator),
 });
 
 let seq = 0;
@@ -107,6 +223,90 @@ export function textLayer(text: string, patch: Partial<TextLayer> = {}, id = new
     maxWidth: DEFAULT_MAX_WIDTH,
     ...patch,
   };
+}
+
+export function shapeLayer(shape: ShapeKind, patch: Partial<Fields<ShapeLayer>> = {}, id = newLayerId()): ShapeLayer {
+  const box = shape === "faixa" ? { w: 0.8, h: 0.1 } : shape === "retangulo" ? { w: 0.5, h: 0.16 } : { w: 0.32, h: 0.32 };
+  return { id, kind: "forma", shape, x: 0.5, y: 0.5, ...box, fill: "#c2410c", ...(shape === "retangulo" && { radius: 0.15 }), ...patch };
+}
+
+export function imageLayer(mediaId: string, patch: Partial<Fields<ImageLayer>> = {}, id = newLayerId()): ImageLayer {
+  return { id, kind: "imagem", mediaId, x: 0.68, y: 0.68, w: 0.42, h: 0.42, radius: 0.08, ...patch };
+}
+
+export function stickerLayer(emoji: string, patch: Partial<Fields<StickerLayer>> = {}, id = newLayerId()): StickerLayer {
+  return { id, kind: "figurinha", emoji, x: 0.75, y: 0.25, size: 0.16, ...patch };
+}
+
+export const isText = (l: Layer): l is TextLayer => l.kind === "texto";
+
+/** Textos visíveis do slide (trava anti-promessa e afins). */
+export const slideTexts = (s: Pick<Slide, "layers">): string[] => s.layers.filter(isText).map((l) => l.text);
+
+/** Mídias usadas por um slide: fundo + fotos sobrepostas, sem repetição. */
+export function slideMediaIds(s: Pick<Slide, "mediaId" | "layers">): string[] {
+  const ids = s.mediaId ? [s.mediaId] : [];
+  for (const l of s.layers) if (l.kind === "imagem") ids.push(l.mediaId);
+  return [...new Set(ids)];
+}
+
+/** Giro em [0, 360), com 2 casas. */
+export function normalizeRotation(deg: number): number {
+  if (!Number.isFinite(deg)) return 0;
+  const r = Math.round((((deg % 360) + 360) % 360) * 100) / 100;
+  return r >= 360 ? 0 : r;
+}
+
+/** Cópia da camada só com os campos do seu tipo, em faixas válidas e sem chaves undefined. */
+export function normalizeLayer<L extends Layer>(layer: L): L {
+  const l = layer as Layer;
+  const common = {
+    id: l.id,
+    x: clamp(l.x, 0, 1),
+    y: clamp(l.y, 0, 1),
+    ...(l.rotation !== undefined && { rotation: normalizeRotation(l.rotation) }),
+    ...(l.locked && { locked: true }),
+  };
+  const box = (b: { w: number; h: number }) => ({ w: clamp(b.w, BOX_RANGE.min, BOX_RANGE.max), h: clamp(b.h, BOX_RANGE.min, BOX_RANGE.max) });
+  const radius = (r: number | undefined) => (r !== undefined ? { radius: clamp(r, RADIUS_RANGE.min, RADIUS_RANGE.max) } : {});
+  let out: Layer;
+  switch (l.kind) {
+    case "texto":
+      out = {
+        ...common,
+        kind: "texto",
+        text: l.text.replace(/\r/g, ""),
+        size: clamp(l.size, SIZE_RANGE.min, SIZE_RANGE.max),
+        weight: WEIGHTS.reduce((best, w) => (Math.abs(w - l.weight) < Math.abs(best - l.weight) ? w : best), WEIGHTS[0]),
+        color: l.color,
+        align: l.align,
+        ...(l.bgColor !== undefined && { bgColor: l.bgColor }),
+        ...(l.maxWidth !== undefined && { maxWidth: clamp(l.maxWidth, 0.2, 1) }),
+        ...(l.font === "display" && { font: "display" as const }),
+      };
+      break;
+    case "forma":
+      out = {
+        ...common,
+        kind: "forma",
+        shape: l.shape,
+        ...box(l),
+        fill: l.fill,
+        ...(l.opacity !== undefined && { opacity: clamp(l.opacity, 0.05, 1) }),
+        ...radius(l.radius),
+      };
+      break;
+    case "imagem":
+      out = { ...common, kind: "imagem", mediaId: l.mediaId, ...box(l), ...radius(l.radius) };
+      break;
+    case "figurinha":
+      out = { ...common, kind: "figurinha", emoji: l.emoji.trim(), size: clamp(l.size, STICKER_RANGE.min, STICKER_RANGE.max) };
+      break;
+    default:
+      // Tipo desconhecido: devolve como veio e deixa o validateSlides recusar.
+      return layer;
+  }
+  return out as L;
 }
 
 type DerivablePost = {
@@ -156,15 +356,7 @@ export function normalizeSlides<S extends Slide>(slides: S[]): S[] {
   return slides.map((s) => ({
     ...defined(s),
     ...(s.frameAt !== undefined && { frameAt: clamp(s.frameAt, 0, 3600) }),
-    layers: s.layers.map((l) => ({
-      ...defined(l),
-      text: l.text.replace(/\r/g, ""),
-      x: clamp(l.x, 0, 1),
-      y: clamp(l.y, 0, 1),
-      size: clamp(l.size, SIZE_RANGE.min, SIZE_RANGE.max),
-      weight: WEIGHTS.reduce((best, w) => (Math.abs(w - l.weight) < Math.abs(best - l.weight) ? w : best), WEIGHTS[0]),
-      ...(l.maxWidth !== undefined && { maxWidth: clamp(l.maxWidth, 0.2, 1) }),
-    })),
+    layers: s.layers.map((l) => normalizeLayer(l)),
   }));
 }
 
@@ -173,13 +365,25 @@ export function validateSlides(slides: Slide[]): string | null {
   if (slides.length === 0) return "O post precisa de pelo menos 1 slide.";
   if (slides.length > LIMITS.slides) return `No máximo ${LIMITS.slides} slides por post.`;
   for (const [i, s] of slides.entries()) {
-    if (s.layers.length > LIMITS.layers) return `Slide ${i + 1}: no máximo ${LIMITS.layers} textos.`;
+    if (s.layers.length > LIMITS.layers) return `Slide ${i + 1}: no máximo ${LIMITS.layers} elementos (textos, formas, fotos e figurinhas).`;
     if (s.bg && !HEX.test(s.bg)) return `Slide ${i + 1}: cor de fundo inválida.`;
     if (!s.mediaId && !s.bg) return `Slide ${i + 1}: escolha uma foto da biblioteca ou uma cor de fundo.`;
     const ids = new Set<string>();
-    for (const l of s.layers) {
-      if (l.text.length > LIMITS.text) return `Slide ${i + 1}: texto com mais de ${LIMITS.text} caracteres.`;
-      if (!HEX.test(l.color) || (l.bgColor && !HEX.test(l.bgColor))) return `Slide ${i + 1}: cor inválida.`;
+    for (const l of s.layers as Layer[]) {
+      if (l.kind === "texto") {
+        if (l.text.length > LIMITS.text) return `Slide ${i + 1}: texto com mais de ${LIMITS.text} caracteres.`;
+        if (!HEX.test(l.color) || (l.bgColor && !HEX.test(l.bgColor))) return `Slide ${i + 1}: cor inválida.`;
+      } else if (l.kind === "forma") {
+        if (!SHAPES.some((sh) => sh.value === l.shape)) return `Slide ${i + 1}: forma desconhecida.`;
+        if (!HEX.test(l.fill)) return `Slide ${i + 1}: cor inválida.`;
+      } else if (l.kind === "imagem") {
+        if (!l.mediaId) return `Slide ${i + 1}: foto sobreposta sem mídia da biblioteca.`;
+      } else if (l.kind === "figurinha") {
+        // Só as figurinhas da grade: texto livre aqui escaparia da trava anti-promessa (que lê só os textos).
+        if (!(STICKERS as readonly string[]).includes(l.emoji)) return `Slide ${i + 1}: figurinha inválida.`;
+      } else {
+        return `Slide ${i + 1}: tipo de camada desconhecido.`;
+      }
       if (ids.has(l.id)) return `Slide ${i + 1}: camadas com id repetido.`;
       ids.add(l.id);
     }

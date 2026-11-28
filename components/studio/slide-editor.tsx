@@ -7,18 +7,32 @@ import {
   AlignRight,
   ArrowLeft,
   ArrowRight,
+  Award,
+  BringToFront,
+  ChevronDown,
+  ChevronUp,
+  Circle,
   Copy,
   Download,
+  Flag,
   ImageIcon,
+  ImagePlus,
   Loader2,
+  Lock,
+  LockOpen,
   Plus,
   Redo2,
   Save,
+  SendToBack,
+  Shapes,
+  Square,
+  Sticker,
   Trash2,
   Type,
   Undo2,
+  type LucideIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
@@ -29,27 +43,44 @@ import {
   deriveSlides,
   duplicateSlide,
   historyOf,
+  imageLayer,
   LIMITS,
   moveItem,
+  newLayerId,
+  normalizeSlides,
   PALETTE,
   parseHashtags,
   PILL_COLORS,
   pushHistory,
+  RADIUS_RANGE,
   redo,
   replacePresent,
+  SHAPE_COLORS,
+  shapeLayer,
+  SHAPES,
   SIZE_RANGE,
+  slideTexts,
+  STICKER_RANGE,
+  stickerLayer,
+  STICKERS,
   textLayer,
   undo,
   validateSlides,
   type Aspect,
   type History,
+  type ImageLayer,
+  type Layer,
+  type LayerPatch,
+  type ShapeKind,
+  type ShapeLayer,
   type Slide,
+  type StickerLayer,
   type TextLayer,
 } from "@/convex/lib/slides";
 import { cn } from "@/lib/utils";
 import { GuardChips } from "./guard-chips";
 import { MediaPicker } from "./media-picker";
-import { downloadBlob, pause, renderSlide, type MediaSource } from "./render-slide";
+import { downloadBlob, pause, renderSlide, type MediaSource, type ResolveMedia } from "./render-slide";
 import { SlideCanvas, SlideThumb } from "./slide-canvas";
 
 export type EditablePost = {
@@ -66,8 +97,11 @@ export type EditablePost = {
 };
 
 type Draft = { aspect: Aspect; slides: Slide[]; caption: string; hashtags: string };
+type Panel = null | "forma" | "figurinha" | "imagem" | "fundo";
 
 const COALESCE_MS = 1200;
+/** Alvo de toque confortável no celular (≥ 44 px). */
+const TAP = "max-sm:min-h-11 max-sm:min-w-11";
 
 const slug = (s: string) =>
   s
@@ -83,11 +117,26 @@ function initialDraft(post: EditablePost): Draft {
   return { aspect: post.aspect ?? derived.aspect, slides: derived.slides, caption: post.caption, hashtags: post.hashtags.join(" ") };
 }
 
-/** Remove a chave em vez de gravar undefined (o Convex não aceita undefined aninhado). */
-function patchLayer(layer: TextLayer, patch: Partial<TextLayer>): TextLayer {
-  const next = { ...layer, ...patch };
-  if ("bgColor" in patch && patch.bgColor === undefined) delete next.bgColor;
-  return next;
+/** Aplica o patch removendo as chaves com undefined (o Convex não aceita undefined aninhado). */
+function patchLayer(layer: Layer, patch: LayerPatch): Layer {
+  const next: Record<string, unknown> = { ...layer, ...patch };
+  for (const [k, value] of Object.entries(patch)) if (value === undefined) delete next[k];
+  return next as Layer;
+}
+
+const SHAPE_ICONS: Record<ShapeKind, LucideIcon> = { retangulo: Square, circulo: Circle, selo: Award, faixa: Flag };
+
+export function layerLabel(l: Layer): string {
+  switch (l.kind) {
+    case "texto":
+      return `Texto: ${l.text.trim().slice(0, 28) || "vazio"}`;
+    case "forma":
+      return `Forma: ${SHAPES.find((s) => s.value === l.shape)?.label ?? l.shape}`;
+    case "imagem":
+      return "Foto sobreposta";
+    case "figurinha":
+      return `Figurinha ${l.emoji}`;
+  }
 }
 
 export function SlideEditor({ post, business, onDone }: { post: EditablePost; business: Doc<"businesses">; onDone: () => void }) {
@@ -96,7 +145,8 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
   const [history, setHistory] = useState<History<Draft>>(() => historyOf(initialDraft(post)));
   const [rawActive, setActive] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [picking, setPicking] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [panel, setPanel] = useState<Panel>(null);
   const [busy, setBusy] = useState<null | "save" | "export">(null);
   const last = useRef<{ key: string; at: number }>({ key: "", at: 0 });
   const draft = history.present;
@@ -111,7 +161,7 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
     for (const m of media ?? []) map.set(m._id, { url: m.url, kind: m.kind });
     return map;
   }, [media, post.takes]);
-  const sourceOf = (s: Slide) => (s.mediaId ? sources.get(s.mediaId) : undefined);
+  const resolve = useCallback<ResolveMedia>((id) => sources.get(id), [sources]);
 
   /** Aplica uma edição; mudanças com a mesma `key` em sequência viram um único passo de desfazer. */
   const apply = useCallback((fn: (d: Draft) => Draft, key?: string) => {
@@ -124,6 +174,7 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
   // Desfazer/refazer encerram o agrupamento: a próxima digitação vira um passo novo (e limpa o "refazer").
   const travel = useCallback((fn: (h: History<Draft>) => History<Draft>) => {
     last.current = { key: "", at: 0 };
+    setEditingId(null);
     setHistory(fn);
   }, []);
 
@@ -134,7 +185,7 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
   );
 
   const updateLayer = useCallback(
-    (id: string, patch: Partial<TextLayer>, key?: string) =>
+    (id: string, patch: LayerPatch, key?: string) =>
       updateSlide(active, (s) => ({ ...s, layers: s.layers.map((l) => (l.id === id ? patchLayer(l, patch) : l)) }), key),
     [active, updateSlide],
   );
@@ -143,11 +194,46 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
     (id: string) => {
       updateSlide(active, (s) => ({ ...s, layers: s.layers.filter((l) => l.id !== id) }));
       setSelectedId(null);
+      setEditingId(null);
     },
     [active, updateSlide],
   );
 
-  // Atalhos mínimos: desfazer/refazer, apagar texto, mover com as setas. Ignorados enquanto digita.
+  /** Reordena camadas: a ordem do array é a ordem de desenho (última = por cima). */
+  const restack = useCallback(
+    (id: string, where: "up" | "down" | "front" | "back") =>
+      updateSlide(active, (s) => {
+        const from = s.layers.findIndex((l) => l.id === id);
+        const last = s.layers.length - 1;
+        const to = where === "up" ? from + 1 : where === "down" ? from - 1 : where === "front" ? last : 0;
+        return { ...s, layers: moveItem(s.layers, from, Math.max(0, Math.min(last, to))) };
+      }),
+    [active, updateSlide],
+  );
+
+  function addLayer(l: Layer) {
+    if (slide.layers.length >= LIMITS.layers) {
+      toast.error(`No máximo ${LIMITS.layers} elementos por slide.`);
+      return false;
+    }
+    updateSlide(active, (s) => ({ ...s, layers: [...s.layers, l] }));
+    setSelectedId(l.id);
+    setEditingId(null);
+    return true;
+  }
+
+  function duplicateLayer(l: Layer) {
+    const copy = { ...l, id: newLayerId(), x: Math.min(1, l.x + 0.04), y: Math.min(1, l.y + 0.04) } as Layer;
+    if (slide.layers.length >= LIMITS.layers) return toast.error(`No máximo ${LIMITS.layers} elementos por slide.`);
+    updateSlide(active, (s) => {
+      const i = s.layers.findIndex((x) => x.id === l.id);
+      return { ...s, layers: [...s.layers.slice(0, i + 1), copy, ...s.layers.slice(i + 1)] };
+    });
+    setSelectedId(copy.id);
+  }
+
+  // Atalhos: desfazer/refazer, apagar, mover com as setas, Enter edita o texto, Esc solta a seleção.
+  // Ignorados enquanto digita.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const t = e.target as HTMLElement | null;
@@ -159,10 +245,18 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
       } else if (mod && e.key.toLowerCase() === "y") {
         e.preventDefault();
         travel(redo);
-      } else if (layer && (e.key === "Delete" || e.key === "Backspace")) {
+      } else if (mod && e.key.toLowerCase() === "d" && layer) {
+        e.preventDefault();
+        duplicateLayer(layer);
+      } else if (layer && e.key === "Escape") {
+        setSelectedId(null);
+      } else if (layer?.kind === "texto" && e.key === "Enter" && !layer.locked && !t?.closest("button, a, [role]")) {
+        e.preventDefault();
+        setEditingId(layer.id);
+      } else if (layer && !layer.locked && (e.key === "Delete" || e.key === "Backspace")) {
         e.preventDefault();
         removeLayer(layer.id);
-      } else if (layer && e.key.startsWith("Arrow")) {
+      } else if (layer && !layer.locked && e.key.startsWith("Arrow")) {
         e.preventDefault();
         const step = e.shiftKey ? 0.05 : 0.01;
         const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
@@ -176,17 +270,18 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [layer, removeLayer, travel, updateLayer]);
+  });
 
   const error = validateSlides(draft.slides);
   const profileText = useProfileText(business);
-  const guardText = [draft.caption, ...draft.slides.flatMap((s) => s.layers.map((l) => l.text))].join(" ");
+  const guardText = [draft.caption, ...draft.slides.flatMap(slideTexts)].join(" ");
   const canUndo = history.past.length > 0;
   const canRedo = history.future.length > 0;
 
   function goTo(i: number) {
     setActive(Math.max(0, Math.min(draft.slides.length - 1, i)));
     setSelectedId(null);
+    setEditingId(null);
   }
 
   function addSlide() {
@@ -217,24 +312,24 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
   }
 
   function addText() {
-    if (slide.layers.length >= LIMITS.layers) return toast.error(`No máximo ${LIMITS.layers} textos por slide.`);
-    const l = textLayer("Seu texto aqui", { y: 0.3 + 0.08 * slide.layers.length, size: 0.06 });
-    updateSlide(active, (s) => ({ ...s, layers: [...s.layers, l] }));
-    setSelectedId(l.id);
+    const texts = slide.layers.filter((l) => l.kind === "texto").length;
+    addLayer(textLayer("Seu texto aqui", { y: Math.min(0.85, 0.3 + 0.08 * texts), size: 0.06 }));
   }
 
   async function save() {
     if (error) return toast.error(error);
     setBusy("save");
     try {
+      const slides = normalizeSlides(draft.slides).map((s) => {
+        const out = { ...s };
+        delete out.publicPath;
+        if (!out.mediaId) delete out.mediaId;
+        return out;
+      });
       await saveSlides({
         postId: post._id,
-        slides: draft.slides.map((s) => {
-          const out = { ...s, mediaId: s.mediaId as Id<"media"> | undefined };
-          delete out.publicPath;
-          if (!out.mediaId) delete out.mediaId;
-          return out;
-        }),
+        // Ids de mídia vêm da biblioteca (Id<"media">); o servidor confere que são deste negócio.
+        slides: slides as NonNullable<Doc<"posts">["slides"]>,
         aspect: draft.aspect,
         caption: draft.caption,
         hashtags: parseHashtags(draft.hashtags),
@@ -252,8 +347,7 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
     setBusy("export");
     try {
       for (const [n, i] of indexes.entries()) {
-        const s = draft.slides[i];
-        const blob = await renderSlide(s, draft.aspect, sourceOf(s));
+        const blob = await renderSlide(draft.slides[i], draft.aspect, resolve);
         downloadBlob(blob, `${slug(post.title)}-${String(i + 1).padStart(2, "0")}.png`);
         // Navegadores bloqueiam rajadas de downloads; um respiro entre arquivos evita isso.
         if (n < indexes.length - 1) await pause(400);
@@ -266,20 +360,23 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
     }
   }
 
+  const togglePanel = (p: Exclude<Panel, null>) => setPanel((cur) => (cur === p ? null : p));
+  const full = slide.layers.length >= LIMITS.layers;
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col" data-slide-editor="" data-escape-local={selectedId || editingId ? "" : undefined}>
       <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3 pr-12">
         <div className="mr-auto min-w-0">
           <h2 className="font-display truncate text-lg leading-tight">Editar: {post.title}</h2>
           <p className="text-muted-foreground text-xs">Só fotos e vídeos reais da sua biblioteca. Nada sai sem você aprovar.</p>
         </div>
-        <Button size="icon-sm" variant="ghost" aria-label="Desfazer (Ctrl+Z)" disabled={!canUndo} onClick={() => travel(undo)}>
+        <Button size="icon-sm" variant="ghost" className={TAP} aria-label="Desfazer (Ctrl+Z)" disabled={!canUndo} onClick={() => travel(undo)}>
           <Undo2 />
         </Button>
-        <Button size="icon-sm" variant="ghost" aria-label="Refazer (Ctrl+Shift+Z)" disabled={!canRedo} onClick={() => travel(redo)}>
+        <Button size="icon-sm" variant="ghost" className={TAP} aria-label="Refazer (Ctrl+Shift+Z)" disabled={!canRedo} onClick={() => travel(redo)}>
           <Redo2 />
         </Button>
-        <Button size="sm" className="bg-basil hover:bg-basil/90 text-white" disabled={busy !== null} onClick={save}>
+        <Button size="sm" className={cn("bg-basil hover:bg-basil/90 text-white", TAP)} disabled={busy !== null} onClick={save}>
           {busy === "save" ? <Loader2 className="animate-spin" /> : <Save />} Salvar
         </Button>
       </header>
@@ -295,6 +392,7 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
                 onClick={() => apply((d) => ({ ...d, aspect: a }))}
                 className={cn(
                   "rounded-full border px-2.5 py-1 text-xs",
+                  TAP,
                   draft.aspect === a ? "bg-foreground text-background" : "hover:bg-muted",
                 )}
               >
@@ -306,31 +404,81 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
             </span>
           </div>
 
-          <SlideCanvas
-            slide={slide}
-            aspect={draft.aspect}
-            media={sourceOf(slide)}
-            selectedId={selectedId}
-            onSelect={setSelectedId}
-            onLayerChange={updateLayer}
-          />
-
-          <div className="flex flex-wrap justify-center gap-2">
-            <Button size="sm" variant="outline" onClick={addText}>
+          <div className="flex flex-wrap justify-center gap-1.5" role="toolbar" aria-label="Adicionar ao slide">
+            <Button size="sm" variant="outline" className={TAP} onClick={addText} disabled={full}>
               <Type /> Texto
             </Button>
-            <Button size="sm" variant="outline" onClick={() => setPicking((p) => !p)} aria-expanded={picking}>
-              <ImageIcon /> Trocar foto
+            <Button size="sm" variant="outline" className={TAP} onClick={() => togglePanel("forma")} aria-expanded={panel === "forma"} disabled={full}>
+              <Shapes /> Forma
             </Button>
-            <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => exportSlides([active])}>
-              {busy === "export" ? <Loader2 className="animate-spin" /> : <Download />} PNG
+            <Button
+              size="sm"
+              variant="outline"
+              className={TAP}
+              onClick={() => togglePanel("figurinha")}
+              aria-expanded={panel === "figurinha"}
+              disabled={full}
+            >
+              <Sticker /> Figurinha
             </Button>
-            <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => exportSlides(draft.slides.map((_, i) => i))}>
-              <Download /> Baixar tudo
+            <Button size="sm" variant="outline" className={TAP} onClick={() => togglePanel("imagem")} aria-expanded={panel === "imagem"} disabled={full}>
+              <ImagePlus /> Imagem
+            </Button>
+            <Button size="sm" variant="outline" className={TAP} onClick={() => togglePanel("fundo")} aria-expanded={panel === "fundo"}>
+              <ImageIcon /> Trocar fundo
             </Button>
           </div>
 
-          {picking && (
+          {panel === "forma" && (
+            <div className="flex flex-wrap justify-center gap-1.5 rounded-lg border p-2" role="menu" aria-label="Formas">
+              {SHAPES.map((s) => {
+                const Icon = SHAPE_ICONS[s.value];
+                return (
+                  <Button
+                    key={s.value}
+                    role="menuitem"
+                    size="sm"
+                    variant="ghost"
+                    className={TAP}
+                    onClick={() => addLayer(shapeLayer(s.value)) && setPanel(null)}
+                  >
+                    <Icon /> {s.label}
+                  </Button>
+                );
+              })}
+            </div>
+          )}
+
+          {panel === "figurinha" && (
+            <div className="grid grid-cols-8 gap-1 rounded-lg border p-2" role="menu" aria-label="Figurinhas">
+              {STICKERS.map((emoji) => (
+                <button
+                  key={emoji}
+                  role="menuitem"
+                  aria-label={`Figurinha ${emoji}`}
+                  onClick={() => addLayer(stickerLayer(emoji)) && setPanel(null)}
+                  className="hover:bg-muted flex min-h-11 items-center justify-center rounded-md text-2xl"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {panel === "imagem" && (
+            <MediaPicker
+              media={media}
+              onlyImages
+              title="Escolha uma foto para colocar por cima (ex.: outro prato)"
+              onPick={(m) => {
+                const H = ASPECTS[draft.aspect].h / ASPECTS[draft.aspect].w;
+                // Caixa quadrada na tela: h é fração da altura do slide.
+                if (addLayer(imageLayer(m._id, { w: 0.42, h: 0.42 / H }))) setPanel(null);
+              }}
+            />
+          )}
+
+          {panel === "fundo" && (
             <MediaPicker
               media={media}
               selected={slide.mediaId}
@@ -343,16 +491,43 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
                   else next.frameAt = scene;
                   return next;
                 });
-                setPicking(false);
+                setPanel(null);
               }}
             />
           )}
 
-          <SlideStrip slides={draft.slides} aspect={draft.aspect} active={active} sourceOf={sourceOf} onSelect={goTo} onReorder={reorder} />
+          <SlideCanvas
+            slide={slide}
+            aspect={draft.aspect}
+            resolve={resolve}
+            selectedId={selectedId}
+            onSelect={(id) => {
+              setSelectedId(id);
+              if (id !== editingId) setEditingId(null);
+            }}
+            onLayerChange={updateLayer}
+            editingId={editingId}
+            onEditText={(id) => {
+              setEditingId(id);
+              if (id) setSelectedId(id);
+            }}
+          />
+
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button size="sm" variant="ghost" className={TAP} disabled={busy !== null} onClick={() => exportSlides([active])}>
+              {busy === "export" ? <Loader2 className="animate-spin" /> : <Download />} PNG
+            </Button>
+            <Button size="sm" variant="ghost" className={TAP} disabled={busy !== null} onClick={() => exportSlides(draft.slides.map((_, i) => i))}>
+              <Download /> Baixar tudo
+            </Button>
+          </div>
+
+          <SlideStrip slides={draft.slides} aspect={draft.aspect} active={active} resolve={resolve} onSelect={goTo} onReorder={reorder} />
           <div className="flex flex-wrap justify-center gap-1.5">
             <Button
               size="sm"
               variant="ghost"
+              className={TAP}
               aria-label="Mover slide para a esquerda"
               disabled={active === 0}
               onClick={() => reorder(active, active - 1)}
@@ -362,19 +537,20 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
             <Button
               size="sm"
               variant="ghost"
+              className={TAP}
               aria-label="Mover slide para a direita"
               disabled={active === draft.slides.length - 1}
               onClick={() => reorder(active, active + 1)}
             >
               <ArrowRight />
             </Button>
-            <Button size="sm" variant="ghost" onClick={addSlide} disabled={draft.slides.length >= LIMITS.slides}>
+            <Button size="sm" variant="ghost" className={TAP} onClick={addSlide} disabled={draft.slides.length >= LIMITS.slides}>
               <Plus /> Slide
             </Button>
-            <Button size="sm" variant="ghost" onClick={duplicate} disabled={draft.slides.length >= LIMITS.slides}>
+            <Button size="sm" variant="ghost" className={TAP} onClick={duplicate} disabled={draft.slides.length >= LIMITS.slides}>
               <Copy /> Duplicar
             </Button>
-            <Button size="sm" variant="ghost" onClick={removeSlide} disabled={draft.slides.length <= 1}>
+            <Button size="sm" variant="ghost" className={TAP} onClick={removeSlide} disabled={draft.slides.length <= 1}>
               <Trash2 /> Remover
             </Button>
           </div>
@@ -382,16 +558,40 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
 
         <aside className="space-y-4 border-t p-4 lg:overflow-y-auto lg:border-t-0 lg:border-l">
           {layer ? (
-            <LayerToolbar
-              layer={layer}
-              onChange={(patch, key) => updateLayer(layer.id, patch, key)}
-              onRemove={() => removeLayer(layer.id)}
-            />
+            <div className="space-y-3 rounded-lg border p-3" aria-label={`Selecionado: ${layerLabel(layer)}`}>
+              <LayerActions
+                layer={layer}
+                index={slide.layers.indexOf(layer)}
+                count={slide.layers.length}
+                onRestack={(where) => restack(layer.id, where)}
+                onDuplicate={() => duplicateLayer(layer)}
+                onLock={() => updateLayer(layer.id, { locked: layer.locked ? undefined : true })}
+                onRemove={() => removeLayer(layer.id)}
+              />
+              <fieldset disabled={layer.locked} className="space-y-3 disabled:opacity-60">
+                {layer.kind === "texto" && <TextPanel layer={layer} onChange={(patch, key) => updateLayer(layer.id, patch, key)} />}
+                {layer.kind === "forma" && <ShapePanel layer={layer} onChange={(patch, key) => updateLayer(layer.id, patch, key)} />}
+                {layer.kind === "imagem" && <ImagePanel layer={layer} onChange={(patch, key) => updateLayer(layer.id, patch, key)} />}
+                {layer.kind === "figurinha" && <StickerPanel layer={layer} onChange={(patch, key) => updateLayer(layer.id, patch, key)} />}
+                <RangeField
+                  label="Girar"
+                  min={0}
+                  max={359}
+                  step={1}
+                  value={layer.rotation ?? 0}
+                  format={(v) => `${Math.round(v)}°`}
+                  onChange={(rotation) => updateLayer(layer.id, { rotation }, `rot:${layer.id}`)}
+                />
+              </fieldset>
+            </div>
           ) : (
             <p className="text-muted-foreground rounded-lg border border-dashed p-3 text-sm">
-              Toque num texto do slide para editar tamanho, cor e alinhamento. Arraste para mover; ele encosta no centro sozinho.
+              Toque num elemento do slide para editar. Arraste para mover (ele encosta no centro), use as alças para redimensionar e a de cima
+              para girar. Duplo toque num texto edita no lugar.
             </p>
           )}
+
+          <LayerList layers={slide.layers} selectedId={selectedId} onSelect={setSelectedId} />
 
           <label className="block text-xs font-medium" htmlFor="editor-caption">
             Legenda
@@ -439,14 +639,14 @@ function SlideStrip({
   slides,
   aspect,
   active,
-  sourceOf,
+  resolve,
   onSelect,
   onReorder,
 }: {
   slides: Slide[];
   aspect: Aspect;
   active: number;
-  sourceOf: (s: Slide) => MediaSource | undefined;
+  resolve: ResolveMedia;
   onSelect: (i: number) => void;
   onReorder: (from: number, to: number) => void;
 }) {
@@ -475,7 +675,7 @@ function SlideStrip({
               i === active ? "ring-2 ring-ember" : "opacity-80 hover:opacity-100",
             )}
           >
-            <SlideThumb slide={s} aspect={aspect} media={sourceOf(s)} />
+            <SlideThumb slide={s} aspect={aspect} resolve={resolve} />
             <span className="absolute top-0.5 left-0.5 rounded bg-black/60 px-1 text-[10px] text-white">{i + 1}</span>
           </button>
         </li>
@@ -484,17 +684,130 @@ function SlideStrip({
   );
 }
 
-function LayerToolbar({
+/** Lista DOM das camadas (de cima para baixo): seleção pelo teclado/leitor de tela, já que o canvas é opaco. */
+function LayerList({ layers, selectedId, onSelect }: { layers: Layer[]; selectedId: string | null; onSelect: (id: string) => void }) {
+  if (!layers.length) return null;
+  return (
+    <div>
+      <p className="mb-1.5 text-xs font-medium">Camadas (a de cima fica na frente)</p>
+      <ul className="space-y-1" aria-label="Camadas do slide">
+        {layers
+          .map((l, i) => ({ l, i }))
+          .reverse()
+          .map(({ l }) => (
+            <li key={l.id}>
+              <button
+                onClick={() => onSelect(l.id)}
+                aria-pressed={l.id === selectedId}
+                className={cn(
+                  "flex w-full min-h-9 items-center gap-2 rounded-md border px-2 py-1 text-left text-xs max-sm:min-h-11",
+                  l.id === selectedId ? "border-ember bg-ember/10" : "hover:bg-muted",
+                )}
+              >
+                <span className="truncate">{layerLabel(l)}</span>
+                {l.locked && <Lock className="ml-auto size-3.5 shrink-0" aria-label="travada" />}
+              </button>
+            </li>
+          ))}
+      </ul>
+    </div>
+  );
+}
+
+function IconAction({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
+  return (
+    <Button size="icon-sm" variant="ghost" className={TAP} aria-label={label} title={label} onClick={onClick} disabled={disabled}>
+      {children}
+    </Button>
+  );
+}
+
+function LayerActions({
   layer,
-  onChange,
+  index,
+  count,
+  onRestack,
+  onDuplicate,
+  onLock,
   onRemove,
 }: {
-  layer: TextLayer;
-  onChange: (patch: Partial<TextLayer>, key?: string) => void;
+  layer: Layer;
+  index: number;
+  count: number;
+  onRestack: (where: "up" | "down" | "front" | "back") => void;
+  onDuplicate: () => void;
+  onLock: () => void;
   onRemove: () => void;
 }) {
+  const top = index === count - 1;
+  const bottom = index === 0;
   return (
-    <div className="space-y-3 rounded-lg border p-3" aria-label="Texto selecionado">
+    <div className="flex flex-wrap items-center gap-0.5" role="toolbar" aria-label="Camada">
+      <span className="mr-auto truncate text-xs font-medium">{layerLabel(layer)}</span>
+      <IconAction label="Subir uma camada" onClick={() => onRestack("up")} disabled={top}>
+        <ChevronUp />
+      </IconAction>
+      <IconAction label="Descer uma camada" onClick={() => onRestack("down")} disabled={bottom}>
+        <ChevronDown />
+      </IconAction>
+      <IconAction label="Trazer para a frente" onClick={() => onRestack("front")} disabled={top}>
+        <BringToFront />
+      </IconAction>
+      <IconAction label="Enviar para trás" onClick={() => onRestack("back")} disabled={bottom}>
+        <SendToBack />
+      </IconAction>
+      <IconAction label="Duplicar (Ctrl+D)" onClick={onDuplicate}>
+        <Copy />
+      </IconAction>
+      <IconAction label={layer.locked ? "Destravar" : "Travar posição"} onClick={onLock}>
+        {layer.locked ? <Lock /> : <LockOpen />}
+      </IconAction>
+      <IconAction label="Apagar (Delete)" onClick={onRemove}>
+        <Trash2 className="text-destructive" />
+      </IconAction>
+    </div>
+  );
+}
+
+function RangeField({
+  label,
+  min,
+  max,
+  step,
+  value,
+  onChange,
+  format,
+}: {
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  onChange: (v: number) => void;
+  format?: (v: number) => string;
+}) {
+  return (
+    <label className="flex items-center gap-2 text-xs max-sm:min-h-11">
+      <span className="w-16 shrink-0">{label}</span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="accent-ember flex-1"
+      />
+      {format && <span className="text-muted-foreground w-10 text-right tabular-nums">{format(value)}</span>}
+    </label>
+  );
+}
+
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+
+function TextPanel({ layer, onChange }: { layer: TextLayer; onChange: (patch: LayerPatch, key?: string) => void }) {
+  return (
+    <>
       <div className="flex items-center justify-between">
         <label htmlFor="layer-text" className="text-xs font-medium">
           Texto
@@ -511,19 +824,36 @@ function LayerToolbar({
         onChange={(e) => onChange({ text: e.target.value }, `text:${layer.id}`)}
         className="bg-background focus-visible:ring-ring/40 -mt-2 w-full rounded-lg border p-2 text-sm outline-none focus-visible:ring-2"
       />
-      <label className="flex items-center gap-2 text-xs">
-        Tamanho
-        <input
-          type="range"
-          min={SIZE_RANGE.min}
-          max={SIZE_RANGE.max}
-          step={0.002}
-          value={layer.size}
-          onChange={(e) => onChange({ size: Number(e.target.value) }, `size:${layer.id}`)}
-          className="accent-ember flex-1"
-        />
-      </label>
+      <RangeField
+        label="Tamanho"
+        min={SIZE_RANGE.min}
+        max={SIZE_RANGE.max}
+        step={0.002}
+        value={layer.size}
+        onChange={(size) => onChange({ size }, `size:${layer.id}`)}
+      />
       <div className="flex flex-wrap items-center gap-1.5">
+        {(
+          [
+            ["sans", "Inter", "font-sans"],
+            ["display", "Fraunces", "font-display"],
+          ] as const
+        ).map(([font, label, cls]) => (
+          <button
+            key={font}
+            onClick={() => onChange({ font: font === "sans" ? undefined : font })}
+            aria-pressed={(layer.font ?? "sans") === font}
+            className={cn(
+              "rounded-md border px-2 py-1 text-xs",
+              cls,
+              TAP,
+              (layer.font ?? "sans") === font ? "bg-foreground text-background" : "hover:bg-muted",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+        <span className="bg-border mx-1 h-5 w-px" />
         {(
           [
             [500, "Médio"],
@@ -535,13 +865,14 @@ function LayerToolbar({
             key={w}
             onClick={() => onChange({ weight: w })}
             aria-pressed={layer.weight === w}
-            className={cn("rounded-md border px-2 py-1 text-xs", layer.weight === w ? "bg-foreground text-background" : "hover:bg-muted")}
+            className={cn("rounded-md border px-2 py-1 text-xs", TAP, layer.weight === w ? "bg-foreground text-background" : "hover:bg-muted")}
             style={{ fontWeight: w }}
           >
             {label}
           </button>
         ))}
-        <span className="mx-1 h-5 w-px bg-border" />
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
         {(
           [
             ["left", AlignLeft, "Alinhar à esquerda"],
@@ -554,9 +885,9 @@ function LayerToolbar({
             onClick={() => onChange({ align: a })}
             aria-pressed={layer.align === a}
             aria-label={label}
-            className={cn("rounded-md border p-1.5", layer.align === a ? "bg-foreground text-background" : "hover:bg-muted")}
+            className={cn("rounded-md border p-1.5", TAP, layer.align === a ? "bg-foreground text-background" : "hover:bg-muted")}
           >
-            <Icon className="size-3.5" />
+            <Icon className="mx-auto size-3.5" />
           </button>
         ))}
       </div>
@@ -567,7 +898,7 @@ function LayerToolbar({
         onPick={(color) => onChange({ color })}
       />
       <div className="space-y-1.5">
-        <label className="flex items-center gap-2 text-xs">
+        <label className="flex items-center gap-2 text-xs max-sm:min-h-11">
           <input
             type="checkbox"
             checked={Boolean(layer.bgColor)}
@@ -585,10 +916,104 @@ function LayerToolbar({
           />
         )}
       </div>
-      <Button size="sm" variant="ghost" className="text-destructive" onClick={onRemove}>
-        <Trash2 /> Remover texto
-      </Button>
-    </div>
+    </>
+  );
+}
+
+function ShapePanel({ layer, onChange }: { layer: ShapeLayer; onChange: (patch: LayerPatch, key?: string) => void }) {
+  return (
+    <>
+      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Forma">
+        {SHAPES.map((s) => {
+          const Icon = SHAPE_ICONS[s.value];
+          return (
+            <button
+              key={s.value}
+              role="radio"
+              aria-checked={layer.shape === s.value}
+              onClick={() => onChange({ shape: s.value })}
+              className={cn(
+                "flex items-center gap-1 rounded-md border px-2 py-1 text-xs",
+                TAP,
+                layer.shape === s.value ? "bg-foreground text-background" : "hover:bg-muted",
+              )}
+            >
+              <Icon className="size-3.5" /> {s.label}
+            </button>
+          );
+        })}
+      </div>
+      <Swatches
+        label="Cor"
+        colors={SHAPE_COLORS.map((c) => ({ value: c, name: PALETTE.find((p) => p.value === c)?.name ?? (c === "#000000" ? "Preto" : c) }))}
+        value={layer.fill}
+        onPick={(fill) => onChange({ fill })}
+      />
+      <RangeField
+        label="Opacidade"
+        min={0.1}
+        max={1}
+        step={0.05}
+        value={layer.opacity ?? 1}
+        format={pct}
+        onChange={(opacity) => onChange({ opacity: opacity >= 1 ? undefined : opacity }, `op:${layer.id}`)}
+      />
+      {layer.shape === "retangulo" && (
+        <RangeField
+          label="Cantos"
+          min={RADIUS_RANGE.min}
+          max={RADIUS_RANGE.max}
+          step={0.01}
+          value={layer.radius ?? 0}
+          format={pct}
+          onChange={(radius) => onChange({ radius }, `rad:${layer.id}`)}
+        />
+      )}
+    </>
+  );
+}
+
+function ImagePanel({ layer, onChange }: { layer: ImageLayer; onChange: (patch: LayerPatch, key?: string) => void }) {
+  return (
+    <RangeField
+      label="Cantos"
+      min={RADIUS_RANGE.min}
+      max={RADIUS_RANGE.max}
+      step={0.01}
+      value={layer.radius ?? 0}
+      format={pct}
+      onChange={(radius) => onChange({ radius }, `rad:${layer.id}`)}
+    />
+  );
+}
+
+function StickerPanel({ layer, onChange }: { layer: StickerLayer; onChange: (patch: LayerPatch, key?: string) => void }) {
+  return (
+    <>
+      <RangeField
+        label="Tamanho"
+        min={STICKER_RANGE.min}
+        max={STICKER_RANGE.max}
+        step={0.005}
+        value={layer.size}
+        format={pct}
+        onChange={(size) => onChange({ size }, `size:${layer.id}`)}
+      />
+      <div className="grid grid-cols-8 gap-1" role="radiogroup" aria-label="Trocar figurinha">
+        {STICKERS.map((emoji) => (
+          <button
+            key={emoji}
+            role="radio"
+            aria-checked={layer.emoji === emoji}
+            aria-label={`Figurinha ${emoji}`}
+            onClick={() => onChange({ emoji })}
+            className={cn("flex min-h-9 items-center justify-center rounded-md text-xl max-sm:min-h-11", layer.emoji === emoji ? "bg-ember/15 ring-ember ring-1" : "hover:bg-muted")}
+          >
+            {emoji}
+          </button>
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -614,7 +1039,7 @@ function Swatches({
           aria-label={c.name}
           title={c.name}
           onClick={() => onPick(c.value)}
-          className={cn("size-6 rounded-full border shadow-xs", value === c.value && "ring-ember ring-2 ring-offset-1")}
+          className={cn("size-6 rounded-full border shadow-xs max-sm:size-9", value === c.value && "ring-ember ring-2 ring-offset-1")}
           style={{ background: c.value }}
         />
       ))}

@@ -4,6 +4,8 @@ Hack Brasil 2026 · Trilha Logística & automação · Demo: https://boca-a-boca
 
 Frase-guia: **"Conector e orquestrador do trabalho digital: integrações → fila única → aprovação humana → ação."**
 
+Posicionamento: **para pequenos comércios locais** (comida, varejo e serviços). Comida é o primeiro segmento e o exemplo da demo, não o limite: padaria, loja, salão, pet shop e oficina usam os mesmos agentes, ajustados ao nicho.
+
 ---
 
 ## Slide 1 · O problema
@@ -11,10 +13,10 @@ Frase-guia: **"Conector e orquestrador do trabalho digital: integrações → fi
 
 - 59% dos pequenos negócios têm uma pessoa só cuidando de todo o digital (Sebrae, 2026)
 - O feedback fica espalhado: Google, iFood, Reclame Aqui, Instagram
-- 96% dos clientes leem avaliações no Google, mas restaurantes respondem só 24% delas
-- Um social media custa de R$ 800 a R$ 3.000 por mês. A IA barata entrega foto de comida falsa
+- 96% dos clientes leem avaliações no Google, mas restaurantes (nosso primeiro segmento) respondem só 24% delas
+- Um social media custa de R$ 800 a R$ 3.000 por mês. A IA barata entrega foto falsa do produto
 
-**Notas do apresentador:** Pensem na dona de uma hamburgueria. Ela abre quatro apps por dia, responde avaliação no intervalo da chapa e posta quando sobra tempo. O que falta não é ferramenta, é alguém para juntar e organizar o trabalho. Hoje esse trabalho simplesmente não acontece, e três em cada quatro avaliações ficam sem resposta.
+**Notas do apresentador:** Pensem na dona de uma hamburgueria, ou de um salão de beleza. Ela abre quatro apps por dia, responde avaliação no intervalo do atendimento e posta quando sobra tempo. O que falta não é ferramenta, é alguém para juntar e organizar o trabalho. Hoje esse trabalho simplesmente não acontece, e três em cada quatro avaliações ficam sem resposta.
 
 ---
 
@@ -68,9 +70,9 @@ Frase-guia: **"Conector e orquestrador do trabalho digital: integrações → fi
   - aprovação pelo WhatsApp
   - atribuição de pedidos (link e cupom rastreados)
   - onboarding com Places
-- Pedido: restaurantes piloto em Curitiba e acesso às APIs oficiais (Google Business Profile, iFood Merchant)
+- Pedido: comércios piloto em Curitiba (começando por comida) e acesso às APIs oficiais (Google Business Profile, iFood Merchant)
 
-**Notas do apresentador:** Ainda não temos clientes pagantes. O que temos é feedback de personas reais, e ele virou o roadmap. A agência quer várias unidades, o dono quer aprovar pelo WhatsApp e o sócio quer ver pedido atribuído. Pedimos três restaurantes piloto e uma ponte com as APIs oficiais. O código dos conectores já está pronto.
+**Notas do apresentador:** Ainda não temos clientes pagantes. O que temos é feedback de personas reais, e ele virou o roadmap. A agência quer várias unidades, o dono quer aprovar pelo WhatsApp e o sócio quer ver pedido atribuído. Pedimos três comércios piloto, começando por comida, e uma ponte com as APIs oficiais. O código dos conectores já está pronto.
 
 ---
 
@@ -83,13 +85,13 @@ São reais o Gemini em todos os agentes, a Vera com Google Search grounding, Goo
 - Métricas, notas e scores são calculados em código. O modelo só redige.
 - O copiloto só responde com o que as ferramentas trouxeram e é instruído a dizer "não há dado" quando faltar.
 - A trava anti-promessa barra cupom ou desconto que não esteja na base do dono.
-- A Vera só conta a menção de marca se a IA citar um prato real do cardápio.
+- A Vera só conta a menção de marca se a IA citar um destaque real do negócio (prato, produto ou serviço).
 
 **3. Por que não usar só o ChatGPT?**
 Porque o ChatGPT não tem os dados do negócio nem faz o trabalho sozinho. O Boca a Boca conecta as fontes, roda nos crons sem ninguém pedir, guarda o histórico, mede o resultado e executa a ação depois da aprovação. O chat é só uma das portas. O valor está na fila única e na orquestração.
 
-**4. Quanto custa por restaurante?**
-O custo variável é quase todo chamada de Gemini. Cada ação gasta "unidades" de um orçamento diário configurável (`DAILY_BUDGET_UNITS`, padrão 300): uma mensagem do copiloto custa 1, uma medição da Vera custa 12. Ainda não medimos o custo em reais por restaurante em produção. Esse é o próximo número que queremos mostrar, contra os R$ 800 a R$ 3.000 de um social media.
+**4. Quanto custa por negócio?**
+O custo variável é quase todo chamada de Gemini. Cada ação gasta "unidades" de um orçamento diário configurável (`DAILY_BUDGET_UNITS`, padrão 300): uma mensagem do copiloto custa 1, uma medição da Vera custa 12. Ainda não medimos o custo em reais por negócio em produção. Esse é o próximo número que queremos mostrar, contra os R$ 800 a R$ 3.000 de um social media.
 
 **5. E a LGPD?**
 - O autor da avaliação vira pseudônimo, e dados pessoais do texto são removidos na ingestão.

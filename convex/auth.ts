@@ -1,9 +1,11 @@
-// Login: link mágico por e-mail (Resend) para contas reais + sessão anônima para a demo pública.
-import { Anonymous } from "@convex-dev/auth/providers/Anonymous";
+// Login: link mágico por e-mail (Resend) para contas reais + senha SÓ para a conta de demonstração
+// compartilhada (credenciais públicas em lib/demo-login.ts). Cadastro por senha não existe.
 import { Email } from "@convex-dev/auth/providers/Email";
+import { Password } from "@convex-dev/auth/providers/Password";
 import { convexAuth } from "@convex-dev/auth/server";
 import type { FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
+import { isDemoEmail } from "../lib/demo-login";
 import { safeRedirectPath } from "../lib/redirect";
 import { internal } from "./_generated/api";
 import { magicLinkHtml, magicLinkText } from "./lib/authEmail";
@@ -21,6 +23,8 @@ const MagicLink = Email({
   authorize: undefined,
   async sendVerificationRequest({ identifier, url }, ctx?: unknown) {
     const email = identifier.trim().toLowerCase();
+    // A conta de demonstração entra só pela senha pública (o link iria para uma caixa de ninguém).
+    if (isDemoEmail(email)) throw new ConvexError("Esta é a conta de demonstração: entre com a senha mostrada na tela.");
     // Convex Auth não limita o ENVIO de e-mails (só tentativas de código erradas): o teto fica aqui.
     const runMutation = (ctx as { runMutation?: RunMutation } | undefined)?.runMutation;
     if (!runMutation) throw new Error("Contexto do Convex ausente no envio do link.");
@@ -45,8 +49,19 @@ const MagicLink = Email({
   },
 });
 
+const DemoPassword = Password({
+  id: "password",
+  // Só "signIn" da conta de demonstração. signUp/reset ficam fechados: a conta é criada por
+  // demoLogin:ensureAccount (internal), nunca pelo navegador.
+  profile(params) {
+    const email = String(params.email ?? "").trim().toLowerCase();
+    if (params.flow !== "signIn" || !isDemoEmail(email)) throw new ConvexError("E-mail ou senha inválidos.");
+    return { email };
+  },
+});
+
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
-  providers: [MagicLink, Anonymous],
+  providers: [MagicLink, DemoPassword],
   callbacks: {
     // O link mágico volta para a página em que a pessoa estava (ex.: /plano). Só caminho relativo do
     // próprio site (SITE_URL): qualquer outra coisa vira "/" — sem open redirect.

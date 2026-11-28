@@ -6,7 +6,7 @@ import { internalAction, internalMutation, internalQuery, type MutationCtx, type
 import { arrayBufferToBase64 } from "./lib/base64";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
-import { authedMutation, docMutation, guestOwnerOf, STAFF, tenantMutation, tenantQuery, visibleToViewer } from "./lib/tenancy";
+import { authedMutation, docMutation, guestOwnerOf, isDemoUser, STAFF, tenantMutation, tenantQuery, visibleToViewer } from "./lib/tenancy";
 import { cut, normalizeTag, stringList } from "./lib/text";
 import { DEMO_MEDIA, fallbackScenes, isDemoMediaPath, stockDescription } from "./lib/demoMedia";
 
@@ -63,7 +63,7 @@ export const generateUploadUrl = authedMutation({
       .withIndex("by_user", (q) => q.eq("userId", ctx.userId))
       .take(50);
     if (!memberships.length) throw new ConvexError("Cadastre ou entre num negócio antes de enviar arquivos.");
-    if (user?.isAnonymous) {
+    if (user && isDemoUser(user)) {
       const demo = memberships[0].businessId;
       const guest = memberships[0].role === "convidado" ? ctx.userId : undefined;
       assertDemoCaps(await mediaRows(ctx, demo, mediaCap(true)), guest);

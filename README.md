@@ -6,7 +6,7 @@ O Boca a Boca liga as fontes onde o restaurante já existe: avaliações do Goog
 
 > **Hack Brasil 2026 · Trilha Logística & automação.** O projeto move *informação e trabalho*. Ele integra fontes diferentes por conectores autorizados, normaliza e pseudonimiza os dados e automatiza o fluxo até a ação: resposta, plano, post agendado e publicado. Também mede o trabalho poupado.
 >
-> **Demo online:** https://boca-a-boca-ten.vercel.app. A demo usa o **Bora Comer**, uma hamburgueria **fictícia** no Mercês, em Curitiba. Avaliações, concorrentes e criadores da demo são sintéticos e aparecem com o selo **"exemplo"**. Na demo online estão configurados apenas `GEMINI_API_KEY`, `ADMIN_TOKEN`, `INTEGRATIONS_KEY` e um orçamento diário baixo; Places, Apify, Instagram, Firecrawl, Resend e Shotstack estão prontos no código, mas sem chave ali, então essas partes aparecem como "conecte" ou "simulado".
+> **Demo online:** https://boca-a-boca-ten.vercel.app. Entre com a **conta de demonstração** (compartilhada, credenciais públicas de propósito): e-mail `demo@bocaaboca.app`, senha `boracomer2026`. A demo usa o **Bora Comer**, uma hamburgueria **fictícia** no Mercês, em Curitiba. Avaliações, concorrentes e criadores da demo são sintéticos e aparecem com o selo **"exemplo"**. Reais na demo online: Gemini, Google Places/PageSpeed (chave do servidor) e o Instagram **@boracomer.demo** (Analytics e publicação de verdade: post aprovado + "Publicar agora" vai para o Instagram). Apify, Firecrawl e Shotstack estão prontos no código, mas sem chave ali, então essas partes aparecem como "conecte" ou "simulado". Contas reais entram pelo link mágico no e-mail.
 
 ## O problema: uma pessoa, quatro canais, nenhum tempo
 
@@ -197,7 +197,7 @@ npm run build
 | `GOOGLE_PLACES_API_KEY` | Opcional | Chave do servidor para Places (o dono também pode colar a dele) |
 | `APIFY_TOKEN` | Opcional | Google Maps, Reclame Aqui, iFood via Apify |
 | `PAGESPEED_API_KEY` | Opcional | SEO local (sem chave, cota 0) |
-| `IG_USER_ID`, `IG_ACCESS_TOKEN` | Opcional | Instagram do servidor: analytics e publicação real. **Não configure na demo** se quiser manter tudo simulado |
+| `IG_USER_ID`, `IG_ACCESS_TOKEN` | Opcional | Instagram do servidor, **só para o negócio da demo**: analytics e publicação real. Sem eles, a demo fica simulada |
 | `FIRECRAWL_API_KEY` | Opcional | Concorrentes, criadores e eventos reais |
 | `RESEND_API_KEY`, `RESEND_FROM`, `REPORT_DEFAULT_TO`, `APP_URL` | Opcional | Relatório semanal por e-mail |
 | `YOUTUBE_API_KEY` | Opcional | Vídeos em alta no Radar |

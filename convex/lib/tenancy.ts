@@ -13,6 +13,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id, TableNames } from "../_generated/dataModel";
 import { action, mutation, query, type ActionCtx, type MutationCtx, type QueryCtx } from "../_generated/server";
+import { isDemoEmail } from "../../lib/demo-login";
 
 export type Role = "dono" | "equipe" | "convidado";
 
@@ -53,6 +54,11 @@ export async function requireUser(ctx: DbCtx | ActionCtx): Promise<Id<"users">> 
   return userId;
 }
 
+/** Visitante da demo: sessão anônima (legado) ou a conta de demonstração compartilhada. */
+export function isDemoUser(user: Pick<Doc<"users">, "isAnonymous" | "email">): boolean {
+  return Boolean(user.isAnonymous) || isDemoEmail(user.email);
+}
+
 /** Membership do usuário no negócio, ou null. Aplica a regra "demo só para sessão anônima e vice-versa". */
 export async function membershipOf(ctx: DbCtx, userId: Id<"users">, businessId: Id<"businesses">): Promise<Tenant | null> {
   const business = await ctx.db.get(businessId);
@@ -64,8 +70,8 @@ export async function membershipOf(ctx: DbCtx, userId: Id<"users">, businessId: 
   if (!membership) return null;
   const user = await ctx.db.get(userId);
   if (!user) return null;
-  // Contas reais nunca veem a demo; sessões anônimas nunca veem negócio real.
-  if (Boolean(business.isDemo) !== Boolean(user.isAnonymous)) return null;
+  // Contas reais nunca veem a demo; visitantes da demo nunca veem negócio real.
+  if (Boolean(business.isDemo) !== isDemoUser(user)) return null;
   return { userId, role: membership.role, businessId, business };
 }
 

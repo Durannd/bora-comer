@@ -1,10 +1,11 @@
 "use client";
 
 import { useAuthActions } from "@convex-dev/auth/react";
-import { Loader2, Mail, PlayCircle } from "lucide-react";
+import { KeyRound, Loader2, Mail } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DEMO_LOGIN } from "@/lib/demo-login";
 import { errorMessage } from "@/lib/errors";
 import { safeRedirectPath } from "@/lib/redirect";
 
@@ -14,12 +15,14 @@ function currentPath(): string {
   return safeRedirectPath(`${window.location.pathname}${window.location.search}`);
 }
 
-/** Tela de entrada: link mágico por e-mail (conta real) ou "Entrar na demo" (sessão anônima). */
+/** Tela de entrada: conta de demonstração (e-mail e senha públicos) ou link mágico (conta real). */
 export function SignInScreen() {
   const { signIn } = useAuthActions();
   const [email, setEmail] = useState("");
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [busy, setBusy] = useState<"email" | "demo" | null>(null);
+  const [demoEmail, setDemoEmail] = useState("");
+  const [demoPassword, setDemoPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const sendLink = async (event: FormEvent) => {
@@ -38,14 +41,15 @@ export function SignInScreen() {
     }
   };
 
-  const enterDemo = async () => {
+  const enterDemo = async (event: FormEvent) => {
+    event.preventDefault();
     setBusy("demo");
     setError(null);
     try {
-      // A membership de convidado é criada logo depois, quando a sessão anônima chega (AppShell).
-      await signIn("anonymous");
-    } catch (e) {
-      setError(errorMessage(e, "Não deu para abrir a demo agora. Tente de novo em instantes."));
+      // A membership de equipe na demo é criada logo depois, quando a sessão chega (AppShell).
+      await signIn("password", { flow: "signIn", email: demoEmail.trim().toLowerCase(), password: demoPassword });
+    } catch {
+      setError("E-mail ou senha da demonstração incorretos. Confira os dados acima.");
       setBusy(null);
     }
   };
@@ -65,20 +69,50 @@ export function SignInScreen() {
         </p>
 
         <section className="bg-card mb-4 rounded-2xl border p-5">
-          <h2 className="mb-1 font-medium">Ver a demo agora</h2>
-          <p className="text-muted-foreground mb-4 text-sm">
-            Sem cadastro: abre o restaurante fictício <b>Bora Comer</b> (Curitiba). Dá para rodar os agentes, aprovar respostas e criar
-            posts — o uso diário da demo é limitado.
+          <h2 className="mb-1 font-medium">Conta de demonstração</h2>
+          <p className="text-muted-foreground mb-3 text-sm">
+            Abre o restaurante fictício <b>Bora Comer</b> (Curitiba), compartilhado por todos que testam. Os posts aprovados
+            podem ser publicados de verdade no Instagram <b>@boracomer.demo</b>. O uso diário é limitado.
           </p>
-          <Button
-            size="lg"
-            className="bg-ember hover:bg-ember/90 w-full text-white"
-            disabled={busy !== null}
-            aria-busy={busy === "demo"}
-            onClick={enterDemo}
-          >
-            {busy === "demo" ? <Loader2 className="animate-spin" /> : <PlayCircle />} Entrar na demo
-          </Button>
+          <p className="bg-muted mb-4 rounded-lg px-3 py-2 font-mono text-xs">
+            e-mail: {DEMO_LOGIN.email}
+            <br />
+            senha: {DEMO_LOGIN.password}
+          </p>
+          <form onSubmit={enterDemo} className="flex flex-col gap-3">
+            <label className="text-sm">
+              <span className="text-muted-foreground mb-1 block text-xs">E-mail</span>
+              <Input
+                type="email"
+                name="username"
+                autoComplete="username"
+                inputMode="email"
+                required
+                value={demoEmail}
+                onChange={(e) => setDemoEmail(e.target.value)}
+              />
+            </label>
+            <label className="text-sm">
+              <span className="text-muted-foreground mb-1 block text-xs">Senha</span>
+              <Input
+                type="password"
+                name="password"
+                autoComplete="current-password"
+                required
+                value={demoPassword}
+                onChange={(e) => setDemoPassword(e.target.value)}
+              />
+            </label>
+            <Button
+              type="submit"
+              size="lg"
+              className="bg-ember hover:bg-ember/90 w-full text-white"
+              disabled={busy !== null || !demoEmail.trim() || !demoPassword}
+              aria-busy={busy === "demo"}
+            >
+              {busy === "demo" ? <Loader2 className="animate-spin" /> : <KeyRound />} Entrar na demonstração
+            </Button>
+          </form>
         </section>
 
         <section className="bg-card rounded-2xl border p-5">

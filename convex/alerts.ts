@@ -10,7 +10,7 @@ import { DEFAULT_AUTO_SYNC, DEMO_ALERT_PREFIX, emailDecision, isAlertWorthy } fr
 import { brDay } from "./lib/clicks";
 import { sendEmail } from "./lib/email";
 import { consumeBudget } from "./lib/protect";
-import { OWNER, requireOwned, tenantMutation, tenantQuery } from "./lib/tenancy";
+import { isDemoUser, OWNER, requireOwned, tenantMutation, tenantQuery } from "./lib/tenancy";
 
 const DEFAULT_QUIET = { start: 22, end: 7 };
 const SIMULATE_EVERY_MS = 3 * 60000;
@@ -215,7 +215,7 @@ export const notifyContext = internalQuery({
         .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", row.userId))
         .unique();
       const user = await ctx.db.get(row.userId);
-      if (m?.role === "dono" && user?.email && !user.isAnonymous) {
+      if (m?.role === "dono" && user?.email && !isDemoUser(user)) {
         optIn = { email: user.email, quiet: { start: row.quietStart, end: row.quietEnd } };
         break;
       }

@@ -397,7 +397,7 @@ function NoBusiness() {
   useEffect(() => {
     if (!me || started.current) return;
     started.current = true;
-    if (me.isAnonymous) {
+    if (me.isDemo) {
       joinDemo({}).catch((e) => setError(errorMessage(e, "Não deu para abrir a demo agora. Recarregue a página.")));
     } else {
       router.replace("/novo-negocio");
@@ -415,7 +415,7 @@ function NoBusiness() {
       </div>
     );
   }
-  if (me && !me.isAnonymous) {
+  if (me && !me.isDemo) {
     return (
       <div className="bg-card max-w-xl rounded-2xl border p-8">
         <h2 className="font-display mb-2 text-2xl">Cadastre o seu negócio</h2>

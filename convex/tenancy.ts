@@ -6,7 +6,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { DEMO_SLUG } from "./businesses";
-import { membershipOf, requireDocAccess, requireMember, requireUser, type Role, type TenantTable } from "./lib/tenancy";
+import { isDemoUser, membershipOf, requireDocAccess, requireMember, requireUser, type Role, type TenantTable } from "./lib/tenancy";
 import { roleValidator } from "./schema";
 import { seedDemo } from "./seed";
 
@@ -20,7 +20,7 @@ export const me = query({
     if (!userId) return null;
     const user = await ctx.db.get(userId);
     if (!user) return null;
-    return { userId, email: user.email ?? null, isAnonymous: Boolean(user.isAnonymous) };
+    return { userId, email: user.email ?? null, isAnonymous: Boolean(user.isAnonymous), isDemo: isDemoUser(user) };
   },
 });
 
@@ -44,13 +44,16 @@ export const myBusinesses = query({
   },
 });
 
-/** "Entrar na demo": sessão anônima vira convidada do tenant da demo (cria a demo se ainda não existe). */
+/**
+ * Visitante entra na demo (cria a demo se ainda não existe). A conta de demonstração vira EQUIPE
+ * (publica de verdade no Instagram da demo); sessão anônima legada continua convidada.
+ */
 export const joinDemo = mutation({
   args: {},
   handler: async (ctx): Promise<Id<"businesses">> => {
     const userId = await requireUser(ctx);
     const user = await ctx.db.get(userId);
-    if (!user?.isAnonymous) throw new ConvexError("A demo é só para visitantes. Sua conta usa o seu próprio negócio.");
+    if (!user || !isDemoUser(user)) throw new ConvexError("A demo é só para visitantes. Sua conta usa o seu próprio negócio.");
     let demo = await ctx.db
       .query("businesses")
       .withIndex("by_slug", (q) => q.eq("slug", DEMO_SLUG))
@@ -70,7 +73,8 @@ export const joinDemo = mutation({
       .query("memberships")
       .withIndex("by_business_user", (q) => q.eq("businessId", demo._id).eq("userId", userId))
       .unique();
-    if (!existing) await ctx.db.insert("memberships", { userId, businessId: demo._id, role: "convidado", createdAt: Date.now() });
+    const role = user.isAnonymous ? "convidado" : "equipe";
+    if (!existing) await ctx.db.insert("memberships", { userId, businessId: demo._id, role, createdAt: Date.now() });
     return demo._id;
   },
 });
@@ -102,7 +106,7 @@ export const createBusiness = mutation({
   handler: async (ctx, args): Promise<Id<"businesses">> => {
     const userId = await requireUser(ctx);
     const user = await ctx.db.get(userId);
-    if (!user || user.isAnonymous) throw new ConvexError("Entre com seu e-mail para cadastrar o seu negócio.");
+    if (!user || isDemoUser(user)) throw new ConvexError("Entre com seu e-mail para cadastrar o seu negócio.");
     const name = clip(args.name, 60);
     const city = clip(args.city, 60);
     const neighborhood = clip(args.neighborhood, 60);

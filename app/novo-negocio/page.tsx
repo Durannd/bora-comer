@@ -27,7 +27,7 @@ export default function NovoNegocioPage() {
     );
   }
   if (!isAuthenticated || !me) return <SignInScreen />;
-  if (me.isAnonymous) {
+  if (me.isDemo) {
     return (
       <main className="mx-auto max-w-md px-4 py-16 text-sm">
         <h1 className="font-display mb-2 text-2xl">Cadastre-se com seu e-mail</h1>

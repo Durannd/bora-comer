@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
+import { DEMO_LOGIN } from "../lib/demo-login";
 
 const modules = import.meta.glob("../convex/**/*.ts");
 
@@ -345,6 +346,22 @@ describe("contas e demo", () => {
     const mine = await v.query(api.tenancy.myBusinesses, {});
     expect(mine).toHaveLength(1);
     expect(mine[0].role).toBe("convidado");
+  });
+
+  it("conta de demonstração vira equipe só na demo e não cria negócio", async () => {
+    const { t, ids, as } = await setup();
+    const demoUser = await t.run((ctx) => ctx.db.insert("users", { email: DEMO_LOGIN.email }));
+    const d = as(demoUser);
+    expect(await d.mutation(api.tenancy.joinDemo, {})).toBe(ids.demo);
+    const mine = await d.query(api.tenancy.myBusinesses, {});
+    expect(mine.map((m) => [m.business._id, m.role])).toEqual([[ids.demo, "equipe"]]);
+    expect((await d.query(api.tenancy.me, {}))?.isDemo).toBe(true);
+    // Mesmo com membership forjada num negócio real, a regra demo ↔ visitante barra o acesso.
+    await t.run((ctx) => ctx.db.insert("memberships", { userId: demoUser, businessId: ids.bizA, role: "equipe", createdAt: Date.now() }));
+    expect((await d.query(api.tenancy.myBusinesses, {})).map((m) => m.business._id)).toEqual([ids.demo]);
+    await expect(
+      d.mutation(api.tenancy.createBusiness, { name: "X", city: "Curitiba", neighborhood: "Centro", niche: "bar" }),
+    ).rejects.toThrow(/Entre com seu e-mail/);
   });
 
   it("createBusiness: anônimo não cria; conta real vira dona e não vê os outros", async () => {

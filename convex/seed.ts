@@ -1,8 +1,8 @@
 // Seed da demo: o "Bora Comer" é um restaurante FICTÍCIO em Curitiba.
 // Todas as avaliações abaixo são sintéticas (regulamento 6.9: nada de dado pessoal real).
 import { v } from "convex/values";
-import { mutation } from "./_generated/server";
-import { requireAdmin } from "./lib/protect";
+import { internalMutation, mutation, type MutationCtx } from "./_generated/server";
+import { requireOpsToken } from "./lib/protect";
 import type { Id } from "./_generated/dataModel";
 import { DEMO_SLUG } from "./businesses";
 import { pseudonymize } from "./lib/text";
@@ -114,46 +114,77 @@ const COMPETITORS = [
   },
 ];
 
-/** Recria o cenário de demo do zero (idempotente). */
+/** Ops: recria o tenant da demo do zero (idempotente). Exige ADMIN_TOKEN (falha fechada sem ele). */
 export const resetDemo = mutation({
   args: { adminToken: v.optional(v.string()) },
   handler: async (ctx, { adminToken }) => {
-    requireAdmin(adminToken);
+    requireOpsToken(adminToken);
+    return seedDemo(ctx);
+  },
+});
+
+/** Mesmo reset pelo terminal: `npx convex run seed:resetDemoOps`. */
+export const resetDemoOps = internalMutation({
+  args: {},
+  handler: async (ctx) => seedDemo(ctx),
+});
+
+/** Tabelas apagadas no reset da demo (todas indexadas por businessId). */
+const DEMO_TABLES = [
+  "competitors",
+  "signals",
+  "insights",
+  "trends",
+  "actions",
+  "posts",
+  "agentRuns",
+  "reports",
+  "knowledge",
+  "creators",
+  "visibilityRuns",
+  "ingestRuns",
+  "reputationSnapshots",
+  "seoChecks",
+  "socialSnapshots",
+] as const;
+
+export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
+  {
     const existing = await ctx.db
       .query("businesses")
       .withIndex("by_slug", (q) => q.eq("slug", DEMO_SLUG))
       .unique();
     if (existing) {
       const id = existing._id;
-      for (const table of [
-        "competitors",
-        "signals",
-        "insights",
-        "trends",
-        "actions",
-        "posts",
-        "agentRuns",
-        "reports",
-        "knowledge",
-        "creators",
-        "visibilityRuns",
-        "ingestRuns",
-        "reputationSnapshots",
-        "seoChecks",
-      ] as const) {
+      for (const table of DEMO_TABLES) {
         const rows = await ctx.db
           .query(table)
           .withIndex("by_business", (q) => q.eq("businessId", id))
           .collect();
         for (const row of rows) await ctx.db.delete(row._id);
       }
-      // A biblioteca de mídia é do dono: preservamos uploads, só limpamos o vínculo dos posts.
-      await ctx.db.delete(id);
+      // Conversas do copiloto dos convidados também saem (são só da demo).
+      const threads = await ctx.db
+        .query("chatThreads")
+        .withIndex("by_business", (q) => q.eq("businessId", id))
+        .collect();
+      for (const t of threads) {
+        const msgs = await ctx.db
+          .query("chatMessages")
+          .withIndex("by_thread", (q) => q.eq("threadId", t._id))
+          .collect();
+        for (const m of msgs) await ctx.db.delete(m._id);
+        await ctx.db.delete(t._id);
+      }
+      // A biblioteca de mídia, as chaves coladas e as memberships dos convidados ficam: o documento do
+      // negócio é reescrito no lugar, então o _id (partição de tudo isso) não muda.
     }
 
     const now = Date.now();
-    const businessId = await ctx.db.insert("businesses", {
+    const fields = {
       slug: DEMO_SLUG,
+      isDemo: true,
+      createdAt: now,
       name: "Bora Comer",
       niche: "hamburgueria artesanal",
       city: "Curitiba, PR",
@@ -165,18 +196,13 @@ export const resetDemo = mutation({
       menuHighlights: ["Smash duplo", "Burger de costela", "Batata rústica", "Milkshake de doce de leite", "Pão brioche da casa"],
       ctas: { whatsapp: "+55 41 99999-0000", ifood: "https://www.ifood.com.br/", instagram: "@boracomer.cwb" },
       goal: "Aumentar pedidos diretos pelo WhatsApp (sem comissão) e subir a nota do iFood para 4,5",
-    });
-
-    // Uploads feitos antes do reset continuam na biblioteca do novo cenário.
-    const orphanMedia = await ctx.db.query("media").collect();
-    for (const m of orphanMedia) if (existing && m.businessId === existing._id) await ctx.db.patch(m._id, { businessId });
-    // Chaves coladas pelo dono sobrevivem ao reset (a cifra é ligada ao slug, que não muda no reset).
+    };
+    let businessId: Id<"businesses">;
     if (existing) {
-      const creds = await ctx.db
-        .query("integrations")
-        .withIndex("by_business", (q) => q.eq("businessId", existing._id))
-        .collect();
-      for (const c of creds) await ctx.db.patch(c._id, { businessId });
+      await ctx.db.replace(existing._id, { ...fields, placeId: existing.placeId, autoPublish: existing.autoPublish });
+      businessId = existing._id;
+    } else {
+      businessId = await ctx.db.insert("businesses", fields);
     }
 
     for (const r of OWN_REVIEWS) {
@@ -331,5 +357,5 @@ export const resetDemo = mutation({
       });
     }
     return businessId;
-  },
-});
+  }
+}

@@ -6,7 +6,6 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
-import { getAdminToken } from "@/lib/admin-token";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
@@ -25,7 +24,7 @@ export function ConfirmCard({ message }: { message: Doc<"chatMessages"> }) {
     setBusy(accept ? "sim" : "nao");
     setError(null);
     try {
-      const res = await confirm({ messageId: message._id, accept, adminToken: getAdminToken() });
+      const res = await confirm({ messageId: message._id, accept });
       if (!res.ok) setError(res.message);
     } catch (e) {
       setError(errorMessage(e, "Não foi possível concluir a ação."));

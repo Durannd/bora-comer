@@ -23,7 +23,6 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
-import { getAdminToken } from "@/lib/admin-token";
 import { errorMessage } from "@/lib/errors";
 import {
   ASPECTS,
@@ -237,7 +236,6 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
         aspect: draft.aspect,
         caption: draft.caption,
         hashtags: parseHashtags(draft.hashtags),
-        adminToken: getAdminToken(),
       });
       toast.success("Edição salva. Revise e aprove no card do post.");
       onDone();

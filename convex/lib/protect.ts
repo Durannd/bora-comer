@@ -1,30 +1,47 @@
-// Proteções da demo pública: orçamento diário de chamadas caras e token de admin.
+// Proteções de custo: orçamento diário de chamadas caras POR NEGÓCIO e token de operação (ops).
 import { ConvexError } from "convex/values";
+import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 
 const today = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10); // dia em Brasília
 
-/** Consome unidades do orçamento diário (LLM/Firecrawl). Lança erro amigável quando esgota. */
-export async function consumeBudget(ctx: MutationCtx, units: number): Promise<void> {
-  const limit = Number(process.env.DAILY_BUDGET_UNITS ?? 300);
+/**
+ * Teto diário do negócio. A demo pública tem teto próprio (DEMO_DAILY_BUDGET_UNITS, padrão 150) porque
+ * qualquer pessoa cria sessões anônimas: o teto é do TENANT, não da sessão.
+ */
+export function dailyLimit(isDemo: boolean): number {
+  const raw = isDemo ? process.env.DEMO_DAILY_BUDGET_UNITS : process.env.DAILY_BUDGET_UNITS;
+  const n = Number(raw ?? (isDemo ? 150 : 300));
+  return Number.isFinite(n) && n >= 0 ? n : isDemo ? 150 : 300;
+}
+
+/** Consome unidades do orçamento diário do negócio (LLM/Firecrawl). Lança erro amigável quando esgota. */
+export async function consumeBudget(ctx: MutationCtx, businessId: Id<"businesses">, units: number): Promise<void> {
+  const business = await ctx.db.get(businessId);
+  if (!business) throw new ConvexError("Negócio não encontrado.");
+  const limit = dailyLimit(Boolean(business.isDemo));
   const day = today();
   const row = await ctx.db
     .query("usage")
-    .withIndex("by_day", (q) => q.eq("day", day))
+    .withIndex("by_business_day", (q) => q.eq("businessId", businessId).eq("day", day))
     .unique();
   const used = row?.units ?? 0;
   if (used + units > limit) {
-    throw new ConvexError("Limite diário da demo atingido para proteger os custos. Volte amanhã ou fale com a equipe.");
+    throw new ConvexError(
+      business.isDemo
+        ? "Limite diário da demo atingido para proteger os custos. Volte amanhã ou crie sua conta."
+        : "Limite diário de análises deste negócio atingido. Volte amanhã ou fale com a equipe.",
+    );
   }
   if (row) await ctx.db.patch(row._id, { units: used + units });
-  else await ctx.db.insert("usage", { day, units });
+  else await ctx.db.insert("usage", { businessId, day, units });
 }
 
-/** Ações destrutivas exigem ADMIN_TOKEN quando ele está configurado (deploy público). */
-export function requireAdmin(token: string | undefined): void {
+/** Operações de manutenção (ops): exigem ADMIN_TOKEN e falham fechadas quando ele não está configurado. */
+export function requireOpsToken(token: string | undefined): void {
   const expected = process.env.ADMIN_TOKEN;
-  if (expected && token !== expected) {
-    throw new ConvexError("Ação restrita à equipe nesta demo pública.");
+  if (!expected || token !== expected) {
+    throw new ConvexError("Operação restrita à equipe do Boca a Boca.");
   }
 }
 

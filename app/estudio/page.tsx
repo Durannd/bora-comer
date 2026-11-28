@@ -34,7 +34,6 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { formatDateTime, formatDecimal } from "@/lib/agents";
-import { getAdminToken } from "@/lib/admin-token";
 import { downloadPostIcs, downloadPostText } from "@/lib/export-post";
 import { cn } from "@/lib/utils";
 
@@ -445,7 +444,7 @@ function PostCard({
                             (s) => (s.mediaId ? sources.get(s.mediaId) : undefined),
                             () => generateUploadUrl(),
                           );
-                          await setSlideImages({ postId: post._id, storageIds: ids, adminToken: getAdminToken() });
+                          await setSlideImages({ postId: post._id, storageIds: ids });
                         } catch (error) {
                           if (ig?.connected) throw new Error(`Não consegui gerar as imagens dos slides: ${(error as Error).message}`);
                           toast.warning("Imagens dos slides não geradas (só importa ao publicar no Instagram real).");

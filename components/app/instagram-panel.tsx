@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { getAdminToken } from "@/lib/admin-token";
 import { formatDateTime } from "@/lib/agents";
 
 const FORMAT_LABEL = { reel: "Reels", carrossel: "Carrosséis", foto: "Fotos" } as const;
@@ -54,7 +53,7 @@ export function InstagramPanel({ businessId }: { businessId: Id<"businesses"> })
   async function refresh() {
     setBusy(true);
     try {
-      await syncNow({ businessId, adminToken: getAdminToken() });
+      await syncNow({ businessId });
       toast.success("Lendo o Instagram — os números chegam em instantes");
     } catch (error) {
       toast.error((error as Error).message);

@@ -1,11 +1,23 @@
 // Copiloto Boca: chat do dono com function calling (Gemini) sobre os dados do app.
 // Leitura executa direto; escrita só vira proposta (cartão) e executa em confirmAction.
 import { ConvexError, v } from "convex/values";
-import { api, internal } from "./_generated/api";
-import { internalAction, internalMutation, internalQuery, mutation, query, type ActionCtx, type MutationCtx } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { DataModel, Doc, Id } from "./_generated/dataModel";
 import type { GenericDatabaseReader } from "convex/server";
-import { DEMO_SLUG } from "./businesses";
+import { listActions } from "./actions";
+import { listData as listCompetitors } from "./competitors";
+import { workSavedData } from "./impact";
+import { listData as listInsights } from "./insights";
+import { latestData as instagramLatest } from "./instagram";
+import { integrationStatusList } from "./integrations";
+import { listKnowledge } from "./knowledge";
+import { listData as listCreators } from "./parcerias";
+import { learningsForData, listData as listPosts } from "./posts";
+import { recentData as recentRuns } from "./runs";
+import { listSignals, signalStats } from "./signals";
+import { listData as listTrends } from "./trends";
+import { latestData as veraLatest } from "./vera";
 import { GEMINI_MODEL, GeminiError, geminiJson, hasGemini, isRetryable } from "./lib/gemini";
 import type { ReputationStats } from "./lib/stats";
 import { liftLabel } from "./lib/learning";
@@ -36,37 +48,33 @@ import {
   wrapUntrusted,
   type GeminiContent,
 } from "./lib/copilot";
-import { consumeBudget, libraryProblem, requireAdmin } from "./lib/protect";
+import { consumeBudget, libraryProblem } from "./lib/protect";
+import { authedMutation, docQuery, membershipOf, requireMember, STAFF, tenantMutation, tenantQuery, type Role } from "./lib/tenancy";
 import { insertVisibilityAction } from "./vera";
 
 type ToolCall = NonNullable<Doc<"chatMessages">["toolCalls"]>[number];
 type PendingAction = NonNullable<Doc<"chatMessages">["pendingAction"]>;
 
-async function demoBusiness(ctx: { db: DbReader }) {
-  return ctx.db
-    .query("businesses")
-    .withIndex("by_slug", (q) => q.eq("slug", DEMO_SLUG))
-    .unique();
-}
-
 // ---------- API pública ----------
+// Conversas são do usuário dentro do negócio: nem outro convidado da demo, nem outro membro, as lê.
 
-export const threads = query({
+export const threads = tenantQuery({
   args: {},
-  handler: async (ctx) => {
-    const business = await demoBusiness(ctx);
-    if (!business) return [];
-    return ctx.db
+  handler: async (ctx, { businessId }) =>
+    ctx.db
       .query("chatThreads")
-      .withIndex("by_business", (q) => q.eq("businessId", business._id))
+      .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", ctx.tenant.userId))
       .order("desc")
-      .take(30);
-  },
+      .take(30),
 });
 
-export const messages = query({
-  args: { threadId: v.id("chatThreads") },
+export const messages = docQuery(
+  "chatThreads",
+  "threadId",
+)({
+  args: {},
   handler: async (ctx, { threadId }) => {
+    if (ctx.doc.userId !== ctx.tenant.userId) throw new ConvexError("Conversa não encontrada.");
     const rows = await ctx.db
       .query("chatMessages")
       .withIndex("by_thread", (q) => q.eq("threadId", threadId))
@@ -76,20 +84,19 @@ export const messages = query({
   },
 });
 
-export const send = mutation({
-  args: { threadId: v.optional(v.id("chatThreads")), text: v.string(), adminToken: v.optional(v.string()) },
-  handler: async (ctx, { threadId, text }): Promise<{ threadId: Id<"chatThreads">; messageId: Id<"chatMessages"> }> => {
+export const send = tenantMutation({
+  args: { threadId: v.optional(v.id("chatThreads")), text: v.string() },
+  handler: async (ctx, { businessId, threadId, text }): Promise<{ threadId: Id<"chatThreads">; messageId: Id<"chatMessages"> }> => {
     const clean = text.trim();
     if (!clean) throw new ConvexError("Escreva uma pergunta.");
     if (clean.length > MAX_INPUT_CHARS) throw new ConvexError(`Mensagem longa demais (máximo de ${MAX_INPUT_CHARS} caracteres).`);
-    const business = await demoBusiness(ctx);
-    if (!business) throw new ConvexError("Crie a demo antes de conversar com o copiloto.");
+    const { userId } = ctx.tenant;
 
     const now = Date.now();
     let id = threadId;
     if (id) {
       const thread = await ctx.db.get(id);
-      if (!thread || thread.businessId !== business._id) throw new ConvexError("Conversa não encontrada.");
+      if (!thread || thread.businessId !== businessId || thread.userId !== userId) throw new ConvexError("Conversa não encontrada.");
       const last = await ctx.db
         .query("chatMessages")
         .withIndex("by_thread", (q) => q.eq("threadId", thread._id))
@@ -100,9 +107,9 @@ export const send = mutation({
       }
       await ctx.db.patch(thread._id, { updatedAt: now });
     } else {
-      id = await ctx.db.insert("chatThreads", { businessId: business._id, title: threadTitle(clean), createdAt: now, updatedAt: now });
+      id = await ctx.db.insert("chatThreads", { businessId, userId, title: threadTitle(clean), createdAt: now, updatedAt: now });
     }
-    await consumeBudget(ctx, 1);
+    await consumeBudget(ctx, businessId, 1);
     await ctx.db.insert("chatMessages", { threadId: id, role: "user", content: clean, status: "ok", createdAt: now });
     const messageId = await ctx.db.insert("chatMessages", {
       threadId: id,
@@ -118,20 +125,23 @@ export const send = mutation({
 });
 
 /** Só a base de conhecimento é restrita à equipe (igual à tela Negócio); o resto segue a UI normal. */
-const ADMIN_TOOLS = new Set(["adicionar_conhecimento"]);
+const STAFF_TOOLS = new Set(["adicionar_conhecimento"]);
+const STAFF_ONLY_MESSAGE = "na demo pública a base de conhecimento fica bloqueada; crie sua conta para editar a do seu negócio";
 
 /**
  * O dono confirma (ou recusa) a ação de escrita proposta pelo copiloto. Nunca lança depois de validar:
  * o resultado (ou o erro) fica gravado no próprio cartão e numa mensagem curta do assistente.
  */
-export const confirmAction = mutation({
-  args: { messageId: v.id("chatMessages"), accept: v.boolean(), adminToken: v.optional(v.string()) },
-  handler: async (ctx, { messageId, accept, adminToken }): Promise<{ ok: boolean; message: string }> => {
+export const confirmAction = authedMutation({
+  args: { messageId: v.id("chatMessages"), accept: v.boolean() },
+  handler: async (ctx, { messageId, accept }): Promise<{ ok: boolean; message: string }> => {
     const msg = await ctx.db.get(messageId);
-    if (!msg || !msg.pendingAction) throw new ConvexError("Não há ação pendente nesta mensagem.");
+    const thread = msg ? await ctx.db.get(msg.threadId) : null;
+    // Mesma resposta para "não existe" e "não é seu": a conversa é do usuário que a abriu.
+    if (!msg || !thread || thread.userId !== ctx.userId) throw new ConvexError("Conversa não encontrada.");
+    const tenant = await requireMember(ctx, thread.businessId);
+    if (!msg.pendingAction) throw new ConvexError("Não há ação pendente nesta mensagem.");
     if (msg.status === "gerando") throw new ConvexError("Espere eu terminar de responder para confirmar.");
-    const thread = await ctx.db.get(msg.threadId);
-    if (!thread) throw new ConvexError("Conversa não encontrada.");
     const pending = msg.pendingAction;
     if (pending.outcome) return { ok: pending.outcome.status !== "erro", message: "Esta ação já foi resolvida." };
     const calls = msg.toolCalls ?? [];
@@ -140,7 +150,10 @@ export const confirmAction = mutation({
     const finish = async (status: "confirmada" | "recusada" | "erro", message: string, followUp: string) => {
       const now = Date.now();
       const toolCalls = calls.map((c, i) => (i === idx ? { ...c, status, resultSummary: short(message, 120) } : c));
-      await ctx.db.patch(messageId, { toolCalls, pendingAction: { ...pending, outcome: { status, message: short(message, 200), at: now } } });
+      await ctx.db.patch(messageId, {
+        toolCalls,
+        pendingAction: { ...pending, outcome: { status, message: short(message, 200), at: now } },
+      });
       // Registro curto na conversa: o histórico (e o modelo, na próxima pergunta) sabe o que aconteceu.
       await ctx.db.insert("chatMessages", { threadId: thread._id, role: "assistant", content: followUp, status: "ok", createdAt: now });
       await ctx.db.patch(thread._id, { updatedAt: now });
@@ -153,11 +166,10 @@ export const confirmAction = mutation({
     let result: string;
     try {
       // Toda falha acontece ANTES da primeira escrita (validação, trava, orçamento): capturar é seguro.
-      if (ADMIN_TOOLS.has(pending.tool)) requireAdmin(adminToken);
-      result = await executeWrite(ctx, thread.businessId, pending.tool, parseArgs(pending.args));
+      if (STAFF_TOOLS.has(pending.tool) && !STAFF.includes(tenant.role)) throw new ConvexError(STAFF_ONLY_MESSAGE);
+      result = await executeWrite(ctx, tenant.businessId, tenant.role, pending.tool, parseArgs(pending.args));
     } catch (error) {
-      const reason =
-        error instanceof ConvexError ? String(error.data) : "Não consegui concluir a ação agora. Tente de novo em instantes.";
+      const reason = error instanceof ConvexError ? String(error.data) : "Não consegui concluir a ação agora. Tente de novo em instantes.";
       await finish("erro", reason, `Não deu: ${reason}`);
       return { ok: false, message: reason };
     }
@@ -175,7 +187,13 @@ const AGENT_FN = {
   radar: internal.radar.run,
   maya: internal.maya.plan,
 } as const;
-const AGENT_LABEL: Record<string, string> = { lia: "Lia (escuta)", theo: "Theo (mercado)", davi: "Davi (diagnóstico)", radar: "Radar (tendências)", maya: "Maya (plano)" };
+const AGENT_LABEL: Record<string, string> = {
+  lia: "Lia (escuta)",
+  theo: "Theo (mercado)",
+  davi: "Davi (diagnóstico)",
+  radar: "Radar (tendências)",
+  maya: "Maya (plano)",
+};
 const KNOWLEDGE_LABEL: Record<string, string> = { oferta: "oferta", fato: "fato", nao_fazer: "o que nunca dizer", historia: "história" };
 
 type DbReader = GenericDatabaseReader<DataModel>;
@@ -184,10 +202,13 @@ type DbReader = GenericDatabaseReader<DataModel>;
 async function describeWrite(
   db: DbReader,
   businessId: Id<"businesses">,
+  role: Role,
   tool: string,
   args: Record<string, unknown>,
 ): Promise<{ label: string; args: Record<string, unknown> } | { erro: string; final?: boolean }> {
   const s = (k: string) => (typeof args[k] === "string" ? (args[k] as string).trim() : "");
+  // Papel conferido na proposta E na confirmação (o modelo nunca escolhe o negócio nem o papel).
+  if (STAFF_TOOLS.has(tool) && !STAFF.includes(role)) return { erro: STAFF_ONLY_MESSAGE, final: true };
   switch (tool) {
     case "marcar_acao_feita": {
       const id = db.normalizeId("actions", s("acao_id"));
@@ -199,7 +220,8 @@ async function describeWrite(
     case "aprovar_resposta": {
       const id = db.normalizeId("signals", s("avaliacao_id"));
       const sig = id ? await db.get(id) : null;
-      if (!sig || sig.businessId !== businessId || sig.competitorId) return { erro: "avaliação não encontrada; use um id de buscar_avaliacoes" };
+      if (!sig || sig.businessId !== businessId || sig.competitorId)
+        return { erro: "avaliação não encontrada; use um id de buscar_avaliacoes" };
       const text = (s("texto") || sig.replyDraft || "").slice(0, 1200);
       if (!text) return { erro: "essa avaliação não tem rascunho; proponha o texto da resposta" };
       return {
@@ -248,7 +270,8 @@ async function describeWrite(
       const run = id ? await db.get(id) : null;
       const indice = Number(args.indice);
       const rec = run?.recommendations?.[indice];
-      if (!run || run.businessId !== businessId || !rec) return { erro: "recomendação não encontrada; use medicao_id e indice de visibilidade_ia" };
+      if (!run || run.businessId !== businessId || !rec)
+        return { erro: "recomendação não encontrada; use medicao_id e indice de visibilidade_ia" };
       if (rec.addedToPlan) return { erro: "essa recomendação já está no plano" };
       return { label: `Colocar no plano da semana: “${short(rec.title, 120)}”`, args: { medicao_id: run._id, indice } };
     }
@@ -257,9 +280,15 @@ async function describeWrite(
   }
 }
 
-async function executeWrite(ctx: MutationCtx, businessId: Id<"businesses">, tool: string, raw: Record<string, unknown>): Promise<string> {
-  // Revalida: o estado pode ter mudado entre a proposta e o clique.
-  const checked = await describeWrite(ctx.db, businessId, tool, raw);
+async function executeWrite(
+  ctx: MutationCtx,
+  businessId: Id<"businesses">,
+  role: Role,
+  tool: string,
+  raw: Record<string, unknown>,
+): Promise<string> {
+  // Revalida (ids do mesmo negócio, papel, estado): o estado pode ter mudado entre a proposta e o clique.
+  const checked = await describeWrite(ctx.db, businessId, role, tool, raw);
   if ("erro" in checked) throw new ConvexError(checked.erro);
   const args = checked.args;
   switch (tool) {
@@ -278,7 +307,7 @@ async function executeWrite(ctx: MutationCtx, businessId: Id<"businesses">, tool
       await ctx.db.patch(args.avaliacao_id as Id<"signals">, { replyDraft: args.texto as string, replyStatus: "aprovada" });
       return "resposta aprovada";
     case "criar_rascunho_post":
-      await consumeBudget(ctx, 2);
+      await consumeBudget(ctx, businessId, 2);
       await ctx.scheduler.runAfter(0, internal.nina.generate, {
         businessId,
         trendId: args.tendencia_id as Id<"trends"> | undefined,
@@ -293,7 +322,7 @@ async function executeWrite(ctx: MutationCtx, businessId: Id<"businesses">, tool
         .order("desc")
         .take(40);
       if (recent.some((r) => r.agent === agente && r.status === "rodando")) throw new ConvexError("esse agente já está trabalhando");
-      await consumeBudget(ctx, 2);
+      await consumeBudget(ctx, businessId, 2);
       await ctx.scheduler.runAfter(0, AGENT_FN[agente], { businessId });
       return `${AGENT_LABEL[agente]} começou a trabalhar`;
     }
@@ -331,9 +360,11 @@ export const loadContext = internalQuery({
     const msg = await ctx.db.get(messageId);
     if (!msg) return null;
     const thread = await ctx.db.get(msg.threadId);
-    if (!thread) return null;
-    const business = await ctx.db.get(thread.businessId);
-    if (!business) return null;
+    if (!thread?.userId) return null;
+    // A resposta roda agendada (sem identidade): o papel vem da membership de quem abriu a conversa.
+    const tenant = await membershipOf(ctx, thread.userId, thread.businessId);
+    if (!tenant) return null;
+    const business = tenant.business;
     const history = (
       await ctx.db
         .query("chatMessages")
@@ -354,6 +385,7 @@ export const loadContext = internalQuery({
       threadId: thread._id,
       summary: thread.summary,
       businessId: business._id,
+      role: tenant.role,
       business: { name: business.name, niche: business.niche, neighborhood: business.neighborhood, city: business.city },
       history,
       userTurns,
@@ -361,10 +393,54 @@ export const loadContext = internalQuery({
   },
 });
 
+/** Proposta de escrita: o negócio e o papel vêm da conversa verificada, nunca dos argumentos do modelo. */
 export const proposeWrite = internalQuery({
-  args: { businessId: v.id("businesses"), tool: v.string(), args: v.string() },
-  handler: async (ctx, { businessId, tool, args }) => describeWrite(ctx.db, businessId, tool, parseArgs(args)),
+  args: { threadId: v.id("chatThreads"), tool: v.string(), args: v.string() },
+  handler: async (ctx, { threadId, tool, args }) => {
+    const thread = await ctx.db.get(threadId);
+    const tenant = thread?.userId ? await membershipOf(ctx, thread.userId, thread.businessId) : null;
+    if (!tenant) return { erro: "conversa sem acesso a este negócio", final: true };
+    return describeWrite(ctx.db, tenant.businessId, tenant.role, tool, parseArgs(args));
+  },
 });
+
+// ---------- Leitura das ferramentas (sem identidade: o negócio vem da conversa) ----------
+
+const READERS = {
+  signals: (ctx: QueryCtx, b: Id<"businesses">) => listSignals(ctx, b),
+  signalStats: (ctx: QueryCtx, b: Id<"businesses">) => signalStats(ctx, b),
+  competitors: (ctx: QueryCtx, b: Id<"businesses">) => listCompetitors(ctx, b),
+  business: (ctx: QueryCtx, b: Id<"businesses">) => ctx.db.get(b),
+  insights: (ctx: QueryCtx, b: Id<"businesses">) => listInsights(ctx, b),
+  trends: (ctx: QueryCtx, b: Id<"businesses">) => listTrends(ctx, b),
+  actions: (ctx: QueryCtx, b: Id<"businesses">) => listActions(ctx, b),
+  posts: (ctx: QueryCtx, b: Id<"businesses">) => listPosts(ctx, b),
+  learnings: (ctx: QueryCtx, b: Id<"businesses">) => learningsForData(ctx, b),
+  instagram: (ctx: QueryCtx, b: Id<"businesses">) => instagramLatest(ctx, b),
+  visibility: (ctx: QueryCtx, b: Id<"businesses">) => veraLatest(ctx, b),
+  creators: (ctx: QueryCtx, b: Id<"businesses">) => listCreators(ctx, b),
+  knowledge: (ctx: QueryCtx, b: Id<"businesses">) => listKnowledge(ctx, b),
+  runs: (ctx: QueryCtx, b: Id<"businesses">) => recentRuns(ctx, b, 40),
+  workSaved: (ctx: QueryCtx, b: Id<"businesses">) => workSavedData(ctx, b),
+} as const;
+type ReaderName = keyof typeof READERS;
+type ReaderResult<K extends ReaderName> = Awaited<ReturnType<(typeof READERS)[K]>>;
+
+export const readData = internalQuery({
+  args: { threadId: v.id("chatThreads"), source: v.string() },
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- o tipo real é recuperado em `read()`
+  handler: async (ctx, { threadId, source }): Promise<any> => {
+    if (!(source in READERS)) throw new Error("fonte desconhecida");
+    const thread = await ctx.db.get(threadId);
+    const tenant = thread?.userId ? await membershipOf(ctx, thread.userId, thread.businessId) : null;
+    if (!tenant) throw new Error("conversa sem acesso a este negócio");
+    return READERS[source as ReaderName](ctx, tenant.businessId);
+  },
+});
+
+function reader(ctx: ActionCtx, threadId: Id<"chatThreads">) {
+  return <K extends ReaderName>(source: K): Promise<ReaderResult<K>> => ctx.runQuery(internal.copilot.readData, { threadId, source });
+}
 
 export const patchMessage = internalMutation({
   args: {
@@ -408,17 +484,15 @@ export const saveSummary = internalMutation({
 
 const iso = (ms?: number) => (ms ? new Date(ms).toISOString().slice(0, 10) : null);
 
-async function runReadTool(ctx: ActionCtx, businessId: Id<"businesses">, name: string, args: Record<string, unknown>): Promise<unknown> {
+async function runReadTool(ctx: ActionCtx, threadId: Id<"chatThreads">, name: string, args: Record<string, unknown>): Promise<unknown> {
+  const read = reader(ctx, threadId);
   switch (name) {
     case "buscar_avaliacoes": {
-      const rows: Doc<"signals">[] = await ctx.runQuery(api.signals.list, { businessId });
+      const rows: Doc<"signals">[] = await read("signals");
       return compactReviews(rows, args);
     }
     case "resumo_avaliacoes": {
-      const [st, rows]: [ReputationStats, Doc<"signals">[]] = await Promise.all([
-        ctx.runQuery(api.signals.stats, { businessId }),
-        ctx.runQuery(api.signals.list, { businessId }),
-      ]);
+      const [st, rows]: [ReputationStats, Doc<"signals">[]] = await Promise.all([read("signalStats"), read("signals")]);
       const aviso = reviewsNotice(rows);
       return {
         ...(aviso ? { aviso } : {}),
@@ -439,9 +513,9 @@ async function runReadTool(ctx: ActionCtx, businessId: Id<"businesses">, name: s
     }
     case "concorrentes": {
       const [rows, st, business]: [Doc<"competitors">[], ReputationStats, Doc<"businesses"> | null] = await Promise.all([
-        ctx.runQuery(api.competitors.list, { businessId }),
-        ctx.runQuery(api.signals.stats, { businessId }),
-        ctx.runQuery(internal.businesses.get, { businessId }),
+        read("competitors"),
+        read("signalStats"),
+        read("business"),
       ]);
       return {
         comparacao_justa: fairRatingComparison(business?.name ?? "Seu negócio", st.bySource, rows),
@@ -457,7 +531,7 @@ async function runReadTool(ctx: ActionCtx, businessId: Id<"businesses">, name: s
       };
     }
     case "insights": {
-      const rows: Doc<"insights">[] = await ctx.runQuery(api.insights.list, { businessId });
+      const rows: Doc<"insights">[] = await read("insights");
       return {
         itens: rows.slice(0, 20).map((i) => ({
           id: i._id,
@@ -471,7 +545,7 @@ async function runReadTool(ctx: ActionCtx, businessId: Id<"businesses">, name: s
       };
     }
     case "tendencias": {
-      const rows: Doc<"trends">[] = await ctx.runQuery(api.trends.list, { businessId });
+      const rows: Doc<"trends">[] = await read("trends");
       const { slice, ...meta } = paginate(rows, args);
       return {
         ...meta,
@@ -487,7 +561,7 @@ async function runReadTool(ctx: ActionCtx, businessId: Id<"businesses">, name: s
       };
     }
     case "plano_da_semana": {
-      const rows: Array<Doc<"actions"> & { insightTitle: string | null }> = await ctx.runQuery(api.actions.list, { businessId });
+      const rows: Array<Doc<"actions"> & { insightTitle: string | null }> = await read("actions");
       const filtered = rows.filter((a) => !args.status || a.status === args.status);
       const { slice, ...meta } = paginate(filtered, args, 15);
       return {
@@ -507,7 +581,7 @@ async function runReadTool(ctx: ActionCtx, businessId: Id<"businesses">, name: s
       };
     }
     case "posts_e_metricas": {
-      const rows: Doc<"posts">[] = await ctx.runQuery(api.posts.list, { businessId });
+      const rows: Doc<"posts">[] = await read("posts");
       const { slice, ...meta } = paginate(rows, args);
       const byStatus: Record<string, number> = {};
       for (const p of rows) byStatus[p.status] = (byStatus[p.status] ?? 0) + 1;
@@ -537,25 +611,27 @@ async function runReadTool(ctx: ActionCtx, businessId: Id<"businesses">, name: s
       };
     }
     case "aprendizados": {
-      const l = await ctx.runQuery(api.posts.learningsFor, { businessId });
+      const l = await read("learnings");
       return {
         fonte: l.simulated ? "simulado" : "instagram",
-        ...(l.simulated ? { aviso: "métricas SIMULADAS (Instagram não conectado): diga \"simulado\" ao citar" } : {}),
+        ...(l.simulated ? { aviso: 'métricas SIMULADAS (Instagram não conectado): diga "simulado" ao citar' } : {}),
         posts_medidos: l.measured,
         engajamento_medio_pct: Math.round(l.avgEngagement * 10000) / 100,
         alcance_total: l.totalReach,
         cliques_whatsapp: l.whatsappClicks,
         // Variação já em texto (0,3 → "≈70% abaixo da média"): o modelo não recalcula porcentagem.
-        itens: l.items.slice(0, 6).map((i) => ({ texto: short(i.text, 140), comparado_a_media: liftLabel(i.lift), posts: i.n, funcionou: i.positive })),
+        itens: l.items
+          .slice(0, 6)
+          .map((i) => ({ texto: short(i.text, 140), comparado_a_media: liftLabel(i.lift), posts: i.n, funcionou: i.positive })),
         ...(l.items.length ? {} : { observacao: "amostra insuficiente: precisa de 5 posts medidos, 2 por grupo" }),
       };
     }
     case "analytics_instagram": {
-      const data = await ctx.runQuery(api.instagram.latest, { businessId });
+      const data = await read("instagram");
       const s = data.latest;
       if (!s) {
         // Sem Analytics real: só as métricas simuladas dos posts da demo, sempre rotuladas.
-        const l = await ctx.runQuery(api.posts.learningsFor, { businessId });
+        const l = await read("learnings");
         return {
           conectado: data.connected,
           observacao: data.connected
@@ -602,9 +678,12 @@ async function runReadTool(ctx: ActionCtx, businessId: Id<"businesses">, name: s
       };
     }
     case "visibilidade_ia": {
-      const runs: Doc<"visibilityRuns">[] = await ctx.runQuery(api.vera.latest, { businessId });
+      const runs: Doc<"visibilityRuns">[] = await read("visibility");
       const run = runs.find((r) => r.status === "pronto");
-      if (!run) return { observacao: runs[0]?.status === "rodando" ? "medição em andamento" : "nenhuma medição ainda (Visibilidade em IA → Medir agora)" };
+      if (!run)
+        return {
+          observacao: runs[0]?.status === "rodando" ? "medição em andamento" : "nenhuma medição ainda (Visibilidade em IA → Medir agora)",
+        };
       return {
         medicao_id: run._id,
         data: iso(run.createdAt),
@@ -628,7 +707,7 @@ async function runReadTool(ctx: ActionCtx, businessId: Id<"businesses">, name: s
       };
     }
     case "criadores": {
-      const rows: Doc<"creators">[] = await ctx.runQuery(api.parcerias.list, { businessId });
+      const rows: Doc<"creators">[] = await read("creators");
       const { slice, ...meta } = paginate(rows, args);
       return {
         ...meta,
@@ -647,15 +726,15 @@ async function runReadTool(ctx: ActionCtx, businessId: Id<"businesses">, name: s
       };
     }
     case "base_conhecimento": {
-      const rows: Doc<"knowledge">[] = await ctx.runQuery(api.knowledge.list, { businessId });
+      const rows: Doc<"knowledge">[] = await read("knowledge");
       return { itens: rows.slice(0, 40).map((k) => ({ id: k._id, tipo: k.kind, texto: short(k.text, 240) })) };
     }
     case "status_integracoes": {
-      const rows: Array<{ label: string; connected: boolean }> = await ctx.runQuery(api.integrations.status, {});
+      const rows: Array<{ label: string; connected: boolean }> = integrationStatusList();
       return { itens: rows.map((r) => ({ conector: r.label, ativo: r.connected })) };
     }
     case "execucoes_agentes": {
-      const rows: Doc<"agentRuns">[] = await ctx.runQuery(api.runs.recent, { businessId, limit: 40 });
+      const rows: Doc<"agentRuns">[] = await read("runs");
       const { slice, ...meta } = paginate(rows, args);
       return {
         ...meta,
@@ -669,7 +748,7 @@ async function runReadTool(ctx: ActionCtx, businessId: Id<"businesses">, name: s
       };
     }
     case "economia_de_trabalho": {
-      const w = await ctx.runQuery(api.impact.workSaved, { businessId });
+      const w = await read("workSaved");
       return {
         horas_poupadas: Math.round((w.totalMinutes / 60) * 10) / 10,
         itens: w.items.map((i) => ({ tarefa: i.label, quantidade: i.count, minutos_por_tarefa: i.minutes })),
@@ -697,7 +776,10 @@ let thinkingSupported = (process.env.COPILOT_THINKING_LEVEL ?? "low") !== "off";
 const withThinking = (body: Record<string, unknown>) => {
   if (!thinkingSupported) return body;
   const generationConfig = (body.generationConfig ?? {}) as Record<string, unknown>;
-  return { ...body, generationConfig: { ...generationConfig, thinkingConfig: { thinkingLevel: process.env.COPILOT_THINKING_LEVEL ?? "low" } } };
+  return {
+    ...body,
+    generationConfig: { ...generationConfig, thinkingConfig: { thinkingLevel: process.env.COPILOT_THINKING_LEVEL ?? "low" } },
+  };
 };
 
 async function geminiFetch(method: "generateContent" | "streamGenerateContent", body: Record<string, unknown>, signal: AbortSignal) {
@@ -802,7 +884,10 @@ export const respond = internalAction({
   args: { messageId: v.id("chatMessages") },
   handler: async (ctx, { messageId }): Promise<void> => {
     const context = await ctx.runQuery(internal.copilot.loadContext, { messageId });
-    if (!context) return;
+    if (!context) {
+      await ctx.runMutation(internal.copilot.patchMessage, { messageId, status: "erro", content: "Sem acesso a este negócio." });
+      return;
+    }
     const toolCalls: ToolCall[] = [];
     const patch = (p: { content?: string; status?: "gerando" | "ok" | "erro"; pendingAction?: PendingAction; suggestions?: string[] }) =>
       ctx.runMutation(internal.copilot.patchMessage, { messageId, toolCalls: [...toolCalls], ...p });
@@ -810,7 +895,8 @@ export const respond = internalAction({
     if (!hasGemini()) {
       await patch({
         status: "ok",
-        content: "O copiloto precisa do Gemini configurado (GEMINI_API_KEY) para conversar. Enquanto isso, os dados estão nas telas Escuta, Mercado e Plano.",
+        content:
+          "O copiloto precisa do Gemini configurado (GEMINI_API_KEY) para conversar. Enquanto isso, os dados estão nas telas Escuta, Mercado e Plano.",
       });
       return;
     }
@@ -889,7 +975,7 @@ export const respond = internalAction({
             if (!TOOL_NAMES.has(name)) return { response: wrap({ erro: "ferramenta desconhecida" }) };
             if (isWriteTool(name)) return { response: {}, call: { name, args: argsJson, status: "ok" } }; // resolvida em ordem abaixo
             try {
-              const result = await runReadTool(ctx, context.businessId, name, args);
+              const result = await runReadTool(ctx, context.threadId, name, args);
               return { response: wrap(result), call: { name, args: argsJson, status: "ok", resultSummary: summarizeResult(name, result) } };
             } catch (error) {
               return {
@@ -909,7 +995,11 @@ export const respond = internalAction({
             responses[k] = { response: wrap({ erro: "só uma ação por vez; já há uma proposta aguardando o dono" }) };
             continue;
           }
-          const checked = await ctx.runQuery(internal.copilot.proposeWrite, { businessId: context.businessId, tool: name, args: JSON.stringify(args) });
+          const checked = await ctx.runQuery(internal.copilot.proposeWrite, {
+            threadId: context.threadId,
+            tool: name,
+            args: JSON.stringify(args),
+          });
           if ("erro" in checked) {
             responses[k] = {
               response: wrap({ erro: checked.erro }),
@@ -923,7 +1013,12 @@ export const respond = internalAction({
                 status: "proposta mostrada ao dono num cartão de confirmação; NADA foi feito ainda",
                 instrucao: "pergunte em uma frase se pode fazer e peça para confirmar no cartão; não diga que já foi feito",
               }),
-              call: { name, args: JSON.stringify(checked.args), status: "aguardando_confirmacao", resultSummary: "aguardando sua confirmação" },
+              call: {
+                name,
+                args: JSON.stringify(checked.args),
+                status: "aguardando_confirmacao",
+                resultSummary: "aguardando sua confirmação",
+              },
             };
           }
         }
@@ -942,9 +1037,22 @@ export const respond = internalAction({
 
       await inflight;
       if (finalText !== undefined) answer = finalText;
-      if (!answer) answer = pending ? "Posso fazer isso por você? Confirme no cartão abaixo." : "Não consegui montar uma resposta agora. Pode reformular?";
-      const suggestions = pending ? [] : followUpSuggestions(toolCalls.map((c) => c.name), question);
-      await patch({ status: "ok", content: dropPhantomCardMention(stripIds(answer), Boolean(pending)).slice(0, 6000), pendingAction: pending, suggestions });
+      if (!answer)
+        answer = pending
+          ? "Posso fazer isso por você? Confirme no cartão abaixo."
+          : "Não consegui montar uma resposta agora. Pode reformular?";
+      const suggestions = pending
+        ? []
+        : followUpSuggestions(
+            toolCalls.map((c) => c.name),
+            question,
+          );
+      await patch({
+        status: "ok",
+        content: dropPhantomCardMention(stripIds(answer), Boolean(pending)).slice(0, 6000),
+        pendingAction: pending,
+        suggestions,
+      });
       console.log(`copilot.timing total=${Date.now() - started}ms ${timing.join(" ")}`);
     } catch (error) {
       console.error("copilot.respond", (error as Error).message, timing.join(" "));

@@ -1,7 +1,8 @@
 // Persistência da coleta real: sinais deduplicados, execuções, snapshots de reputação e SEO local.
 import { ConvexError, v } from "convex/values";
-import { internalMutation, internalQuery, query } from "../_generated/server";
+import { internalMutation, internalQuery } from "../_generated/server";
 import { consumeBudget } from "../lib/protect";
+import { tenantQuery } from "../lib/tenancy";
 
 const DAY = 86400000;
 
@@ -28,7 +29,7 @@ export const startRun = internalMutation({
     if (recent.some((r) => r.provider === provider && r.status === "rodando")) {
       throw new ConvexError("Essa fonte já está sincronizando — aguarde terminar.");
     }
-    await consumeBudget(ctx, units);
+    await consumeBudget(ctx, businessId, units);
     return ctx.db.insert("ingestRuns", { businessId, provider, status: "rodando", fetched: 0, inserted: 0, startedAt: Date.now() });
   },
 });
@@ -135,8 +136,8 @@ export const liaBusy = internalQuery({
 const CHANNELS = ["google", "ifood", "reclameaqui", "instagram"] as const;
 
 /** Reputação por canal: última nota oficial (snapshot), evolução e média das avaliações guardadas. */
-export const reputation = query({
-  args: { businessId: v.id("businesses") },
+export const reputation = tenantQuery({
+  args: {},
   handler: async (ctx, { businessId }) => {
     const snaps = await ctx.db
       .query("reputationSnapshots")
@@ -174,8 +175,8 @@ export const reputation = query({
   },
 });
 
-export const recentRuns = query({
-  args: { businessId: v.id("businesses") },
+export const recentRuns = tenantQuery({
+  args: {},
   handler: async (ctx, { businessId }) =>
     ctx.db
       .query("ingestRuns")
@@ -184,8 +185,8 @@ export const recentRuns = query({
       .take(10),
 });
 
-export const latestSeo = query({
-  args: { businessId: v.id("businesses") },
+export const latestSeo = tenantQuery({
+  args: {},
   handler: async (ctx, { businessId }) =>
     ctx.db
       .query("seoChecks")

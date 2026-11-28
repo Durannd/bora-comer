@@ -1,23 +1,24 @@
 // Biblioteca de mídia do dono: fotos e vídeos REAIS, entendidos pelo Gemini (visão + vídeo).
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import { internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { arrayBufferToBase64 } from "./lib/base64";
 import { geminiJson, hasGemini } from "./lib/gemini";
-import { consumeBudget, requireAdmin } from "./lib/protect";
+import { consumeBudget } from "./lib/protect";
+import { authedMutation, docMutation, STAFF, tenantMutation, tenantQuery } from "./lib/tenancy";
 import { cut, normalizeTag, stringList } from "./lib/text";
 
 // base64 cresce ~33% e o Gemini aceita ~20 MB por request inline → ~14 MB de arquivo.
 const MAX_INLINE_BYTES = 14 * 1024 * 1024;
 
-export const generateUploadUrl = mutation({
+// Upload exige login; o arquivo só vira mídia de um negócio em `create` (que confere a membership).
+export const generateUploadUrl = authedMutation({
   args: {},
   handler: async (ctx) => ctx.storage.generateUploadUrl(),
 });
 
-export const create = mutation({
+export const create = tenantMutation({
   args: {
-    businessId: v.id("businesses"),
     storageId: v.id("_storage"),
     filename: v.string(),
     contentType: v.string(),
@@ -25,16 +26,33 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     const kind = args.contentType.startsWith("video/") ? "video" : "image";
-    if (!args.contentType.startsWith("video/") && !args.contentType.startsWith("image/")) throw new ConvexError("Envie apenas fotos ou vídeos.");
-    await consumeBudget(ctx, 1);
-    const mediaId = await ctx.db.insert("media", { ...args, kind, status: "pendente", createdAt: Date.now() });
+    if (!args.contentType.startsWith("video/") && !args.contentType.startsWith("image/"))
+      throw new ConvexError("Envie apenas fotos ou vídeos.");
+    // O arquivo precisa existir e não pode já pertencer a outro negócio.
+    if (!(await ctx.db.system.get(args.storageId))) throw new ConvexError("Arquivo não encontrado — envie de novo.");
+    const reused = await ctx.db
+      .query("media")
+      .withIndex("by_storage", (q) => q.eq("storageId", args.storageId))
+      .first();
+    if (reused && reused.businessId !== args.businessId) throw new ConvexError("Arquivo não encontrado — envie de novo.");
+    await consumeBudget(ctx, args.businessId, 1);
+    const mediaId = await ctx.db.insert("media", {
+      businessId: args.businessId,
+      storageId: args.storageId,
+      filename: args.filename.slice(0, 200),
+      contentType: args.contentType,
+      durationSec: args.durationSec,
+      kind,
+      status: "pendente",
+      createdAt: Date.now(),
+    });
     await ctx.scheduler.runAfter(0, internal.media.analyze, { mediaId });
     return mediaId;
   },
 });
 
-export const list = query({
-  args: { businessId: v.id("businesses") },
+export const list = tenantQuery({
+  args: {},
   handler: async (ctx, { businessId }) => {
     const rows = await ctx.db
       .query("media")
@@ -48,8 +66,8 @@ export const list = query({
 });
 
 /** Barato: quantas mídias existem e quantas já estão prontas para a Nina usar. */
-export const count = query({
-  args: { businessId: v.id("businesses") },
+export const count = tenantQuery({
+  args: {},
   handler: async (ctx, { businessId }) => {
     const rows = await ctx.db
       .query("media")
@@ -60,21 +78,26 @@ export const count = query({
   },
 });
 
-export const remove = mutation({
-  args: { mediaId: v.id("media"), adminToken: v.optional(v.string()) },
-  handler: async (ctx, { mediaId, adminToken }) => {
-    requireAdmin(adminToken);
-    const m = await ctx.db.get(mediaId);
-    if (!m) return;
+export const remove = docMutation(
+  "media",
+  "mediaId",
+)({
+  roles: STAFF,
+  args: {},
+  handler: async (ctx, { mediaId }) => {
+    const m = ctx.doc;
     if (m.storageId) await ctx.storage.delete(m.storageId);
     await ctx.db.delete(mediaId);
   },
 });
 
-export const reanalyze = mutation({
-  args: { mediaId: v.id("media") },
+export const reanalyze = docMutation(
+  "media",
+  "mediaId",
+)({
+  args: {},
   handler: async (ctx, { mediaId }) => {
-    await consumeBudget(ctx, 1);
+    await consumeBudget(ctx, ctx.doc.businessId, 1);
     await ctx.db.patch(mediaId, { status: "pendente", error: undefined });
     await ctx.scheduler.runAfter(0, internal.media.analyze, { mediaId });
   },

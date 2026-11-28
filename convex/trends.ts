@@ -1,5 +1,7 @@
 import { v } from "convex/values";
-import { internalMutation, mutation, query } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { internalMutation, type QueryCtx } from "./_generated/server";
+import { docMutation, tenantQuery } from "./lib/tenancy";
 
 const trendInput = v.object({
   key: v.string(),
@@ -14,16 +16,18 @@ const trendInput = v.object({
   status: v.union(v.literal("ativa"), v.literal("descartada")),
 });
 
-export const list = query({
-  args: { businessId: v.id("businesses") },
-  handler: async (ctx, { businessId }) => {
-    const rows = await ctx.db
-      .query("trends")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .order("desc")
-      .collect();
-    return rows.sort((a, b) => Number(b.status !== "descartada") - Number(a.status !== "descartada") || b.score - a.score);
-  },
+export async function listData(ctx: QueryCtx, businessId: Id<"businesses">) {
+  const rows = await ctx.db
+    .query("trends")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .order("desc")
+    .collect();
+  return rows.sort((a, b) => Number(b.status !== "descartada") - Number(a.status !== "descartada") || b.score - a.score);
+}
+
+export const list = tenantQuery({
+  args: {},
+  handler: async (ctx, { businessId }) => listData(ctx, businessId),
 });
 
 /** Upsert por chave do sinal: o _id da tendência fica estável entre rodadas do Radar. */
@@ -53,7 +57,10 @@ export const replace = internalMutation({
   },
 });
 
-export const dismiss = mutation({
-  args: { trendId: v.id("trends") },
+export const dismiss = docMutation(
+  "trends",
+  "trendId",
+)({
+  args: {},
   handler: async (ctx, { trendId }) => ctx.db.patch(trendId, { status: "descartada", dismissedByUser: true }),
 });

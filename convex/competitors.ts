@@ -1,15 +1,19 @@
 import { v } from "convex/values";
-import { internalMutation, query } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { internalMutation, type QueryCtx } from "./_generated/server";
+import { tenantQuery } from "./lib/tenancy";
 
-export const list = query({
-  args: { businessId: v.id("businesses") },
-  handler: async (ctx, { businessId }) => {
-    const competitors = await ctx.db
-      .query("competitors")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .collect();
-    return competitors.sort((a, b) => b.rating - a.rating);
-  },
+export async function listData(ctx: QueryCtx, businessId: Id<"businesses">) {
+  const competitors = await ctx.db
+    .query("competitors")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .collect();
+  return competitors.sort((a, b) => b.rating - a.rating);
+}
+
+export const list = tenantQuery({
+  args: {},
+  handler: async (ctx, { businessId }) => listData(ctx, businessId),
 });
 
 export const upsertResearch = internalMutation({

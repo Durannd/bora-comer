@@ -9,11 +9,14 @@
  */
 
 import type * as actions from "../actions.js";
+import type * as auth from "../auth.js";
+import type * as authLimits from "../authLimits.js";
 import type * as businesses from "../businesses.js";
 import type * as competitors from "../competitors.js";
 import type * as copilot from "../copilot.js";
 import type * as crons from "../crons.js";
 import type * as davi from "../davi.js";
+import type * as http from "../http.js";
 import type * as impact from "../impact.js";
 import type * as ingest_apifyGoogleMaps from "../ingest/apifyGoogleMaps.js";
 import type * as ingest_apifyIfood from "../ingest/apifyIfood.js";
@@ -30,6 +33,7 @@ import type * as instagram from "../instagram.js";
 import type * as integrations from "../integrations.js";
 import type * as knowledge from "../knowledge.js";
 import type * as lia from "../lia.js";
+import type * as lib_authEmail from "../lib/authEmail.js";
 import type * as lib_base64 from "../lib/base64.js";
 import type * as lib_calendar from "../lib/calendar.js";
 import type * as lib_copilot from "../lib/copilot.js";
@@ -46,8 +50,10 @@ import type * as lib_playbook_index from "../lib/playbook/index.js";
 import type * as lib_protect from "../lib/protect.js";
 import type * as lib_reportHtml from "../lib/reportHtml.js";
 import type * as lib_schedule from "../lib/schedule.js";
+import type * as lib_slides from "../lib/slides.js";
 import type * as lib_sources from "../lib/sources.js";
 import type * as lib_stats from "../lib/stats.js";
+import type * as lib_tenancy from "../lib/tenancy.js";
 import type * as lib_text from "../lib/text.js";
 import type * as lib_trendScore from "../lib/trendScore.js";
 import type * as lib_visibility from "../lib/visibility.js";
@@ -62,6 +68,7 @@ import type * as runs from "../runs.js";
 import type * as scheduled from "../scheduled.js";
 import type * as seed from "../seed.js";
 import type * as signals from "../signals.js";
+import type * as tenancy from "../tenancy.js";
 import type * as theo from "../theo.js";
 import type * as trends from "../trends.js";
 import type * as vera from "../vera.js";
@@ -74,11 +81,14 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   actions: typeof actions;
+  auth: typeof auth;
+  authLimits: typeof authLimits;
   businesses: typeof businesses;
   competitors: typeof competitors;
   copilot: typeof copilot;
   crons: typeof crons;
   davi: typeof davi;
+  http: typeof http;
   impact: typeof impact;
   "ingest/apifyGoogleMaps": typeof ingest_apifyGoogleMaps;
   "ingest/apifyIfood": typeof ingest_apifyIfood;
@@ -95,6 +105,7 @@ declare const fullApi: ApiFromModules<{
   integrations: typeof integrations;
   knowledge: typeof knowledge;
   lia: typeof lia;
+  "lib/authEmail": typeof lib_authEmail;
   "lib/base64": typeof lib_base64;
   "lib/calendar": typeof lib_calendar;
   "lib/copilot": typeof lib_copilot;
@@ -111,8 +122,10 @@ declare const fullApi: ApiFromModules<{
   "lib/protect": typeof lib_protect;
   "lib/reportHtml": typeof lib_reportHtml;
   "lib/schedule": typeof lib_schedule;
+  "lib/slides": typeof lib_slides;
   "lib/sources": typeof lib_sources;
   "lib/stats": typeof lib_stats;
+  "lib/tenancy": typeof lib_tenancy;
   "lib/text": typeof lib_text;
   "lib/trendScore": typeof lib_trendScore;
   "lib/visibility": typeof lib_visibility;
@@ -127,6 +140,7 @@ declare const fullApi: ApiFromModules<{
   scheduled: typeof scheduled;
   seed: typeof seed;
   signals: typeof signals;
+  tenancy: typeof tenancy;
   theo: typeof theo;
   trends: typeof trends;
   vera: typeof vera;

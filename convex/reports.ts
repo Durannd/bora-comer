@@ -2,13 +2,14 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { BusinessContext } from "./businesses";
-import { action, internalAction, internalMutation, internalQuery, query } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery } from "./_generated/server";
+import { STAFF, tenantAction, tenantQuery } from "./lib/tenancy";
 import type { Doc } from "./_generated/dataModel";
 import { computeStats } from "./lib/stats";
 import { reportHtml } from "./lib/reportHtml";
 
-export const list = query({
-  args: { businessId: v.id("businesses") },
+export const list = tenantQuery({
+  args: {},
   handler: async (ctx, { businessId }) =>
     ctx.db
       .query("reports")
@@ -36,7 +37,8 @@ export const sendWeekly = internalAction({
     const actions: Doc<"actions">[] = await ctx.runQuery(internal.reports.openActions, { businessId });
     const posts: Doc<"posts">[] = await ctx.runQuery(internal.reports.recentPosts, { businessId });
     const stats = computeStats(signals);
-    const recipient = to || business.reportEmail || process.env.REPORT_DEFAULT_TO || "";
+    // REPORT_DEFAULT_TO é da equipe: só vale para a demo (relatório de um cliente nunca cai em outra caixa).
+    const recipient = to || business.reportEmail || (business.isDemo ? process.env.REPORT_DEFAULT_TO : "") || "";
     const subject = `${business.name}: score ${stats.score}/100 e ${actions.length} ações para esta semana`;
     const html = reportHtml({
       businessName: business.name,
@@ -79,8 +81,9 @@ export const sendWeekly = internalAction({
 });
 
 // Sem destinatário vindo do cliente: o e-mail vai só para o reportEmail cadastrado (evita relay de spam).
-export const sendNow = action({
-  args: { businessId: v.id("businesses") },
+export const sendNow = tenantAction({
+  roles: STAFF,
+  args: {},
   handler: async (ctx, { businessId }): Promise<void> => {
     await ctx.runAction(internal.reports.sendWeekly, { businessId });
   },

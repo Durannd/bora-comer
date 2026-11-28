@@ -5,34 +5,40 @@
 // só ofertas cadastradas pelo dono.
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import { action, internalMutation, mutation, query } from "./_generated/server";
+import { internalMutation, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { BusinessContext } from "./businesses";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { knowledgeBlock } from "./lib/learning";
 import { consumeBudget } from "./lib/protect";
+import { docAction, docMutation, tenantAction, tenantQuery } from "./lib/tenancy";
 import { firecrawlSearch, hasFirecrawl } from "./lib/sources";
 import { ctaPhone, cut, scrubPlaceholderPhones, whatsappRef } from "./lib/text";
 
-export const list = query({
-  args: { businessId: v.id("businesses") },
-  handler: async (ctx, { businessId }) => {
-    const rows = await ctx.db
-      .query("creators")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .collect();
-    return rows.filter((r) => r.status !== "descartado").sort((a, b) => b.fit - a.fit);
-  },
+export async function listData(ctx: QueryCtx, businessId: Id<"businesses">) {
+  const rows = await ctx.db
+    .query("creators")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .collect();
+  return rows.filter((r) => r.status !== "descartado").sort((a, b) => b.fit - a.fit);
+}
+
+export const list = tenantQuery({
+  args: {},
+  handler: async (ctx, { businessId }) => listData(ctx, businessId),
 });
 
-export const dismiss = mutation({
-  args: { id: v.id("creators") },
+export const dismiss = docMutation(
+  "creators",
+  "id",
+)({
+  args: {},
   handler: async (ctx, { id }) => ctx.db.patch(id, { status: "descartado" }),
 });
 
 export const charge = internalMutation({
-  args: { units: v.number() },
-  handler: async (ctx, { units }) => consumeBudget(ctx, units),
+  args: { businessId: v.id("businesses"), units: v.number() },
+  handler: async (ctx, { businessId, units }) => consumeBudget(ctx, businessId, units),
 });
 
 export const save = internalMutation({
@@ -115,10 +121,10 @@ const EXAMPLES = [
   },
 ];
 
-export const discover = action({
-  args: { businessId: v.id("businesses") },
+export const discover = tenantAction({
+  args: {},
   handler: async (ctx, { businessId }): Promise<number> => {
-    await ctx.runMutation(internal.parcerias.charge, { units: 3 });
+    await ctx.runMutation(internal.parcerias.charge, { businessId, units: 3 });
     const runId: Id<"agentRuns"> = await ctx.runMutation(internal.runs.start, {
       businessId,
       agent: "theo",
@@ -217,10 +223,13 @@ export const discover = action({
   },
 });
 
-export const writeBrief = action({
-  args: { creatorId: v.id("creators") },
+export const writeBrief = docAction(
+  "creators",
+  "creatorId",
+)({
+  args: {},
   handler: async (ctx, { creatorId }): Promise<string> => {
-    await ctx.runMutation(internal.parcerias.charge, { units: 1 });
+    await ctx.runMutation(internal.parcerias.charge, { businessId: ctx.tenant.businessId, units: 1 });
     const creator: Doc<"creators"> | null = await ctx.runMutation(internal.parcerias.getCreator, { id: creatorId });
     if (!creator) throw new ConvexError("Criador não encontrado.");
     const { business, knowledge, insights }: BusinessContext = await ctx.runQuery(internal.businesses.context, {

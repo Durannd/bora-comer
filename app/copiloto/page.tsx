@@ -6,7 +6,7 @@ import { CopilotChat } from "@/components/copilot/copilot-chat";
 export default function CopilotoPage() {
   return (
     <AppShell title="Copiloto" subtitle="Pergunte em português. O Boca consulta seus dados e só muda algo com a sua confirmação.">
-      {() => <CopilotChat />}
+      {(business) => <CopilotChat key={business._id} businessId={business._id} />}
     </AppShell>
   );
 }

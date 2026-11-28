@@ -35,8 +35,8 @@ export const SUGGESTIONS = [
   "Quais ações faltam no plano?",
 ];
 
-export function CopilotChat() {
-  const threads = useQuery(api.copilot.threads, {});
+export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
+  const threads = useQuery(api.copilot.threads, { businessId });
   const [threadId, setThreadId] = useState<Id<"chatThreads"> | null>(null);
   const messages = useQuery(api.copilot.messages, threadId ? { threadId } : "skip");
   const send = useMutation(api.copilot.send);
@@ -52,7 +52,7 @@ export function CopilotChat() {
     setSending(true);
     setText("");
     try {
-      const res = await send({ threadId: threadId ?? undefined, text: clean });
+      const res = await send({ businessId, threadId: threadId ?? undefined, text: clean });
       setThreadId(res.threadId);
     } catch (error) {
       setText(clean);

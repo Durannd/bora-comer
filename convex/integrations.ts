@@ -1,13 +1,13 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { internalMutation, internalQuery } from "./_generated/server";
 import { encryptSecret, last4, MISSING_KEY_MESSAGE } from "./lib/crypto";
-import { requireAdmin } from "./lib/protect";
+import { authedQuery, OWNER, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
 
 /** Quais conectores estão ativos (só booleanos — nunca expõe as chaves). */
-export const status = query({
-  args: {},
-  handler: async () => [
+export function integrationStatusList() {
+  return [
     {
       key: "gemini",
       label: "Gemini (agentes e visão)",
@@ -38,7 +38,12 @@ export const status = query({
     },
     { key: "gbp", label: "Google Business Profile", connected: false, note: "Produção: OAuth do dono (todas as avaliações + resposta)" },
     { key: "ifood", label: "iFood Merchant API", connected: false, note: "Produção: avaliações da loja autorizada pelo dono" },
-  ],
+  ];
+}
+
+export const status = authedQuery({
+  args: {},
+  handler: async () => integrationStatusList(),
 });
 
 // ---------- Chaves dos clientes (cofre por negócio) ----------
@@ -69,8 +74,22 @@ export const ENV_FALLBACK: Record<Provider, string | undefined> = {
   ifood: undefined,
 };
 
-/** Dado autenticado da cifra: slug do negócio (estável entre resets da demo) + provedor. */
-export const cipherContext = (slug: string, provider: Provider) => `${slug}:${provider}`;
+/**
+ * Chave reserva do servidor para este negócio. A do Instagram é UMA conta real: só a demo usa.
+ * Places/Apify/Firecrawl do servidor só leem dados públicos (custo, não mistura dados entre clientes).
+ */
+export function envFallback(provider: Provider, business: { isDemo?: boolean }): string | undefined {
+  if (provider === "instagram" && !business.isDemo) return undefined;
+  return ENV_FALLBACK[provider];
+}
+
+/**
+ * Dado autenticado da cifra: id do negócio + provedor. Um ciphertext copiado para outro negócio não
+ * decifra (o reset da demo reescreve o negócio no lugar, então o id é estável).
+ */
+export const cipherContext = (businessId: Id<"businesses">, provider: Provider) => `${businessId}:${provider}`;
+/** Formato anterior (slug), só para decifrar linhas antigas. */
+export const legacyCipherContext = (slug: string, provider: Provider) => `${slug}:${provider}`;
 
 const cleanConfig = (config: Record<string, string | undefined> | undefined) => {
   if (!config) return undefined;
@@ -82,24 +101,21 @@ const cleanConfig = (config: Record<string, string | undefined> | undefined) => 
   return out;
 };
 
-export const saveCredential = action({
+export const saveCredential = tenantAction({
+  roles: OWNER,
   args: {
-    businessId: v.id("businesses"),
     provider: providerValidator,
     secret: v.optional(v.string()),
     config: v.optional(configValidator),
-    adminToken: v.optional(v.string()),
   },
-  handler: async (ctx, { businessId, provider, secret, config, adminToken }): Promise<{ ok: true }> => {
-    requireAdmin(adminToken);
+  handler: async (ctx, { businessId, provider, secret, config }): Promise<{ ok: true }> => {
     const trimmed = (secret ?? "").trim();
     if (trimmed.length > 4000) throw new ConvexError("Chave grande demais — confira se colou só a chave.");
     let sealed: { cipherText: string; iv: string; last4: string } | undefined;
     if (trimmed) {
       if (!process.env.INTEGRATIONS_KEY) throw new ConvexError(MISSING_KEY_MESSAGE);
       try {
-        const business = await ctx.runQuery(internal.businesses.get, { businessId });
-        const enc = await encryptSecret(trimmed, process.env.INTEGRATIONS_KEY, cipherContext(business.slug, provider));
+        const enc = await encryptSecret(trimmed, process.env.INTEGRATIONS_KEY, cipherContext(businessId, provider));
         sealed = { ...enc, last4: last4(trimmed) };
       } catch (error) {
         throw new ConvexError((error as Error).message);
@@ -141,9 +157,11 @@ export const upsertCredential = internalMutation({
 });
 
 /** O que a tela pode ver: nunca cipherText/iv — o objeto é montado campo a campo. */
-export const connections = query({
-  args: { businessId: v.id("businesses") },
+export const connections = tenantQuery({
+  args: {},
   handler: async (ctx, { businessId }) => {
+    // O convidado da demo vê o que está conectado, mas não os 4 últimos caracteres das chaves.
+    const showLast4 = ctx.tenant.role !== "convidado";
     const rows = await ctx.db
       .query("integrations")
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
@@ -151,12 +169,12 @@ export const connections = query({
     const providers: Provider[] = ["google_places", "apify", "instagram", "firecrawl", "ifood"];
     return providers.map((provider) => {
       const row = rows.find((r) => r.provider === provider);
-      const envName = ENV_FALLBACK[provider];
+      const envName = envFallback(provider, ctx.tenant.business);
       return {
         provider,
         connected: Boolean(row?.cipherText),
         serverKey: Boolean(envName && process.env[envName]),
-        last4: row?.last4 ?? null,
+        last4: showLast4 ? (row?.last4 ?? null) : null,
         status: row?.status ?? null,
         lastSyncAt: row?.lastSyncAt ?? null,
         lastError: row?.lastError ?? null,
@@ -171,10 +189,10 @@ export const connections = query({
   },
 });
 
-export const disconnect = mutation({
-  args: { businessId: v.id("businesses"), provider: providerValidator, adminToken: v.optional(v.string()) },
-  handler: async (ctx, { businessId, provider, adminToken }) => {
-    requireAdmin(adminToken);
+export const disconnect = tenantMutation({
+  roles: OWNER,
+  args: { provider: providerValidator },
+  handler: async (ctx, { businessId, provider }) => {
     const row = await ctx.db
       .query("integrations")
       .withIndex("by_business_provider", (q) => q.eq("businessId", businessId).eq("provider", provider))

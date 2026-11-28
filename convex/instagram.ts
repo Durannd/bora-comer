@@ -3,7 +3,7 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { action, internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
 import { hasInstagram, instagramCreds, type Rows } from "./ingest/credentials";
 import { fetchJson } from "./ingest/http";
 import {
@@ -18,7 +18,7 @@ import {
   type MediaInsights,
   type RawMedia,
 } from "./lib/instagram";
-import { requireAdmin } from "./lib/protect";
+import { STAFF, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
 
 const DAY = 86400000;
 const LABEL = "Instagram Graph API";
@@ -26,26 +26,28 @@ const LABEL = "Instagram Graph API";
 const formatStat = v.object({ count: v.number(), avgReach: v.number(), avgInteractions: v.number() });
 
 /** Últimas fotos da conta (mais antiga → mais nova) + se há Instagram conectado. */
-export const latest = query({
-  args: { businessId: v.id("businesses") },
-  handler: async (ctx, { businessId }) => {
-    const rows = await ctx.db
-      .query("integrations")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .collect();
-    const snapshots = await ctx.db
-      .query("socialSnapshots")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .order("desc")
-      .take(30);
-    const business = await ctx.db.get(businessId);
-    return {
-      connected: hasInstagram(rows),
-      autoPublish: Boolean(business?.autoPublish),
-      latest: snapshots[0] ?? null,
-      history: snapshots.reverse().map((s) => ({ at: s.at, followers: s.followers, reach: s.reach })),
-    };
-  },
+export async function latestData(ctx: QueryCtx, businessId: Id<"businesses">) {
+  const rows = await ctx.db
+    .query("integrations")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .collect();
+  const snapshots = await ctx.db
+    .query("socialSnapshots")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .order("desc")
+    .take(30);
+  const business = await ctx.db.get(businessId);
+  return {
+    connected: business ? hasInstagram(rows, business) : false,
+    autoPublish: Boolean(business?.autoPublish),
+    latest: snapshots[0] ?? null,
+    history: snapshots.reverse().map((s) => ({ at: s.at, followers: s.followers, reach: s.reach })),
+  };
+}
+
+export const latest = tenantQuery({
+  args: {},
+  handler: async (ctx, { businessId }) => latestData(ctx, businessId),
 });
 
 export const latestInternal = internalQuery({
@@ -58,22 +60,22 @@ export const latestInternal = internalQuery({
       .first(),
 });
 
-export const setAutoPublish = mutation({
-  args: { businessId: v.id("businesses"), enabled: v.boolean(), adminToken: v.optional(v.string()) },
-  handler: async (ctx, { businessId, enabled, adminToken }) => {
-    requireAdmin(adminToken);
-    if (!(await ctx.db.get(businessId))) throw new ConvexError("Negócio não encontrado.");
+export const setAutoPublish = tenantMutation({
+  roles: STAFF,
+  args: { enabled: v.boolean() },
+  handler: async (ctx, { businessId, enabled }) => {
     await ctx.db.patch(businessId, { autoPublish: enabled });
   },
 });
 
 /** Botão "Atualizar agora" do painel. */
-export const syncNow = action({
-  args: { businessId: v.id("businesses"), adminToken: v.optional(v.string()) },
-  handler: async (ctx, { businessId, adminToken }): Promise<{ scheduled: true }> => {
-    requireAdmin(adminToken);
+export const syncNow = tenantAction({
+  roles: STAFF,
+  args: {},
+  handler: async (ctx, { businessId }): Promise<{ scheduled: true }> => {
     const rows: Rows = await ctx.runQuery(internal.integrations.rows, { businessId });
-    if (!hasInstagram(rows)) throw new ConvexError("Conecte o Instagram (token + ID da conta) em Negócio → Conectar fontes.");
+    if (!hasInstagram(rows, ctx.tenant.business))
+      throw new ConvexError("Conecte o Instagram (token + ID da conta) em Negócio → Conectar fontes.");
     await ctx.scheduler.runAfter(0, internal.instagram.sync, { businessId });
     return { scheduled: true };
   },
@@ -90,7 +92,7 @@ export const syncAll = internalMutation({
         .withIndex("by_business", (q) => q.eq("businessId", b._id))
         .collect();
       // Espalha as execuções para não estourar o rate limit da Graph API de uma vez.
-      if (hasInstagram(rows)) await ctx.scheduler.runAfter(i++ * 30000, internal.instagram.sync, { businessId: b._id });
+      if (hasInstagram(rows, b)) await ctx.scheduler.runAfter(i++ * 30000, internal.instagram.sync, { businessId: b._id });
     }
   },
 });
@@ -188,11 +190,25 @@ export const sync = internalAction({
         },
         mediaMetrics: perMedia.flatMap((p) =>
           p.insights
-            ? [{ id: p.id, reach: p.insights.reach, likes: p.insights.likes, comments: p.insights.comments, saves: p.insights.saves, shares: p.insights.shares }]
+            ? [
+                {
+                  id: p.id,
+                  reach: p.insights.reach,
+                  likes: p.insights.likes,
+                  comments: p.insights.comments,
+                  saves: p.insights.saves,
+                  shares: p.insights.shares,
+                },
+              ]
             : [],
         ),
       });
-      await ctx.runMutation(internal.ingest.store.finishRun, { runId: ingestRunId, status: "ok", fetched: media.length, inserted: updated });
+      await ctx.runMutation(internal.ingest.store.finishRun, {
+        runId: ingestRunId,
+        status: "ok",
+        fetched: media.length,
+        inserted: updated,
+      });
       await ctx.runMutation(internal.integrations.markSync, { businessId, provider: "instagram" });
       const detail = `${account.followers_count ?? 0} seguidores · ${media.length} posts lidos${updated ? ` · ${updated} posts nossos com métricas reais` : ""}`;
       await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail });
@@ -200,7 +216,13 @@ export const sync = internalAction({
     } catch (error) {
       const message = (error as Error).message.slice(0, 300);
       if (ingestRunId) {
-        await ctx.runMutation(internal.ingest.store.finishRun, { runId: ingestRunId, status: "erro", fetched: 0, inserted: 0, error: message });
+        await ctx.runMutation(internal.ingest.store.finishRun, {
+          runId: ingestRunId,
+          status: "erro",
+          fetched: 0,
+          inserted: 0,
+          error: message,
+        });
       }
       await ctx.runMutation(internal.integrations.markSync, { businessId, provider: "instagram", error: message });
       await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: message });
@@ -262,7 +284,12 @@ export const saveSnapshot = internalMutation({
       const { id: _id, ...values } = m;
       void _id;
       await ctx.db.patch(p._id, {
-        metrics: { source: "instagram", ...values, whatsappClicks: p.metrics?.source === "instagram" ? p.metrics.whatsappClicks : 0, collectedAt: now },
+        metrics: {
+          source: "instagram",
+          ...values,
+          whatsappClicks: p.metrics?.source === "instagram" ? p.metrics.whatsappClicks : 0,
+          collectedAt: now,
+        },
       });
       updated++;
     }

@@ -1,6 +1,7 @@
 "use client";
 
-import { ConvexProvider, ConvexReactClient } from "convex/react";
+import { ConvexAuthProvider } from "@convex-dev/auth/react";
+import { ConvexReactClient } from "convex/react";
 import type { ReactNode } from "react";
 
 const url = process.env.NEXT_PUBLIC_CONVEX_URL;
@@ -17,5 +18,7 @@ export function ConvexClientProvider({ children }: { children: ReactNode }) {
       </div>
     );
   }
-  return <ConvexProvider client={convex}>{children}</ConvexProvider>;
+  // Só cliente (sem middleware do Next): o token fica no localStorage e o `?code=` do link mágico é
+  // trocado pela sessão aqui mesmo, em qualquer página.
+  return <ConvexAuthProvider client={convex}>{children}</ConvexAuthProvider>;
 }

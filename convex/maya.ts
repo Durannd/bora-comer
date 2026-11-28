@@ -2,10 +2,11 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { BusinessContext } from "./businesses";
-import { internalAction, mutation } from "./_generated/server";
+import { internalAction, internalMutation, type MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
+import { tenantMutation } from "./lib/tenancy";
 import { knowledgeBlock } from "./lib/learning";
 import { clampMinutes, ensureMetric, ensureWhy, normalizeSteps, parseDelegate, type DelegateAgent, type PlanStep } from "./lib/plan";
 import { goalFromText, humanizePrinciple, playbookBlock, principleById, selectPrinciples } from "./lib/playbook";
@@ -256,8 +257,8 @@ export const cycle = internalAction({
   },
 });
 
-export const startCycle = mutation({
-  args: { businessId: v.id("businesses") },
+export const startCycle = tenantMutation({
+  args: {},
   handler: async (ctx, { businessId }) => {
     // Trava: um ciclo por vez (o ciclo leva ~2 min; cliques repetidos não duplicam custo nem posts).
     const recent = await ctx.db
@@ -268,25 +269,24 @@ export const startCycle = mutation({
     if (recent.some((r) => r.agent === "maya" && r.status === "rodando" && r.task.startsWith("Coordenando"))) {
       throw new ConvexError("Os agentes já estão trabalhando — acompanhe no escritório virtual.");
     }
-    await consumeBudget(ctx, 10);
+    await consumeBudget(ctx, businessId, 10);
     await ctx.scheduler.runAfter(0, internal.maya.cycle, { businessId });
   },
 });
 
 /** Dispara um agente isolado pela UI. */
-export const runAgent = mutation({
-  args: {
-    businessId: v.id("businesses"),
-    agent: v.union(v.literal("lia"), v.literal("theo"), v.literal("davi"), v.literal("radar"), v.literal("maya")),
-  },
-  handler: async (ctx, { businessId, agent }) => {
+const agentArg = v.union(v.literal("lia"), v.literal("theo"), v.literal("davi"), v.literal("radar"), v.literal("maya"));
+type SoloAgent = "lia" | "theo" | "davi" | "radar" | "maya";
+
+async function runSoloAgent(ctx: MutationCtx, businessId: Id<"businesses">, agent: SoloAgent): Promise<void> {
+  {
     const recent = await ctx.db
       .query("agentRuns")
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
       .order("desc")
       .take(40);
     if (recent.some((r) => r.agent === agent && r.status === "rodando")) throw new ConvexError("Esse agente já está trabalhando.");
-    await consumeBudget(ctx, 2);
+    await consumeBudget(ctx, businessId, 2);
     const fn = {
       lia: internal.lia.run,
       theo: internal.theo.run,
@@ -295,5 +295,16 @@ export const runAgent = mutation({
       maya: internal.maya.plan,
     }[agent];
     await ctx.scheduler.runAfter(0, fn, { businessId });
-  },
+  }
+}
+
+export const runAgent = tenantMutation({
+  args: { agent: agentArg },
+  handler: async (ctx, { businessId, agent }) => runSoloAgent(ctx, businessId, agent),
+});
+
+/** "Fazer por mim" (actions.delegate) já verificou o tenant. */
+export const runAgentInternal = internalMutation({
+  args: { businessId: v.id("businesses"), agent: agentArg },
+  handler: async (ctx, { businessId, agent }) => runSoloAgent(ctx, businessId, agent),
 });

@@ -1,35 +1,52 @@
 // Chaves das fontes: primeiro a do cliente (cofre cifrado em `integrations`), depois a do servidor (env).
 // Compartilhado pela coleta (ingest/sync), pela publicação (posts) e pelo Analytics do Instagram.
+//
+// Multi-tenant: a chave do servidor do Instagram (IG_ACCESS_TOKEN + IG_USER_ID) é UMA conta real —
+// só o tenant da demo pode usá-la. Places/Apify/Firecrawl do servidor só consultam dados públicos
+// (custam, mas não misturam dados entre clientes), então continuam valendo para todos.
 import type { Doc } from "../_generated/dataModel";
-import { cipherContext, ENV_FALLBACK, type Provider } from "../integrations";
+import { cipherContext, envFallback, legacyCipherContext, type Provider } from "../integrations";
 import { decryptSecret } from "../lib/crypto";
 
 export type Rows = Doc<"integrations">[];
-type Business = Pick<Doc<"businesses">, "slug">;
+type Business = Pick<Doc<"businesses">, "_id" | "slug" | "isDemo">;
+
+export { envFallback };
 
 export async function secretFor(rows: Rows, business: Business, provider: Provider): Promise<string | null> {
   const row = rows.find((r) => r.provider === provider);
   if (row?.cipherText && row.iv) {
-    return decryptSecret({ cipherText: row.cipherText, iv: row.iv }, process.env.INTEGRATIONS_KEY, cipherContext(business.slug, provider));
+    const payload = { cipherText: row.cipherText, iv: row.iv };
+    try {
+      return await decryptSecret(payload, process.env.INTEGRATIONS_KEY, cipherContext(business._id, provider));
+    } catch (error) {
+      // Linhas gravadas antes do multi-tenant usavam o slug como dado autenticado.
+      try {
+        return await decryptSecret(payload, process.env.INTEGRATIONS_KEY, legacyCipherContext(business.slug, provider));
+      } catch {
+        throw error;
+      }
+    }
   }
-  const envName = ENV_FALLBACK[provider];
+  const envName = envFallback(provider, business);
   return (envName && process.env[envName]) || null;
 }
 
-export const hasSecret = (rows: Rows, provider: Provider) => {
-  const envName = ENV_FALLBACK[provider];
+export const hasSecret = (rows: Rows, provider: Provider, business: Pick<Doc<"businesses">, "isDemo">) => {
+  const envName = envFallback(provider, business);
   return Boolean(rows.find((r) => r.provider === provider)?.cipherText || (envName && process.env[envName]));
 };
 
 export const cfg = (rows: Rows, provider: Provider) => rows.find((r) => r.provider === provider)?.config ?? {};
 
-export const igUserIdOf = (rows: Rows) => cfg(rows, "instagram").igUserId ?? process.env.IG_USER_ID;
+export const igUserIdOf = (rows: Rows, business: Pick<Doc<"businesses">, "isDemo">) =>
+  cfg(rows, "instagram").igUserId ?? (business.isDemo ? process.env.IG_USER_ID : undefined);
 
 export type InstagramCreds = { token: string; igUserId: string; source: "cliente" | "servidor" };
 
 /**
  * Par coerente token + conta: o token colado pelo dono vai com o ID colado pelo dono; o token do
- * servidor (IG_ACCESS_TOKEN) com IG_USER_ID (ou o ID colado). Sem par completo → null (modo simulado).
+ * servidor (IG_ACCESS_TOKEN) com IG_USER_ID (ou o ID colado) — e só na demo. Sem par completo → null (modo simulado).
  */
 export async function instagramCreds(rows: Rows, business: Business): Promise<InstagramCreds | null> {
   const row = rows.find((r) => r.provider === "instagram");
@@ -39,14 +56,16 @@ export async function instagramCreds(rows: Rows, business: Business): Promise<In
     const token = await secretFor(rows, business, "instagram");
     return token ? { token, igUserId, source: "cliente" } : null;
   }
+  if (!business.isDemo) return null;
   const token = process.env.IG_ACCESS_TOKEN;
   const igUserId = row?.config?.igUserId ?? process.env.IG_USER_ID;
   return token && igUserId ? { token, igUserId, source: "servidor" } : null;
 }
 
 /** Só o booleano (sem decifrar): há credencial do Instagram para este negócio? */
-export function hasInstagram(rows: Rows): boolean {
+export function hasInstagram(rows: Rows, business: Pick<Doc<"businesses">, "isDemo">): boolean {
   const row = rows.find((r) => r.provider === "instagram");
   if (row?.cipherText) return Boolean(row.config?.igUserId);
+  if (!business.isDemo) return false;
   return Boolean(process.env.IG_ACCESS_TOKEN && (row?.config?.igUserId ?? process.env.IG_USER_ID));
 }

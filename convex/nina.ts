@@ -2,13 +2,14 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { BusinessContext } from "./businesses";
-import { action, internalAction, internalMutation, internalQuery } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { clichesIn, dishesWithoutMedia, inventedPromises } from "./lib/guards";
 import { knowledgeBlock, learnings, liftLabel } from "./lib/learning";
 import { goalFromText, playbookBlock, selectPrinciples, validPrincipleIds } from "./lib/playbook";
 import { consumeBudget, libraryProblem, toUserError } from "./lib/protect";
+import { tenantAction } from "./lib/tenancy";
 import { bestSlot, weekdayLabel } from "./lib/schedule";
 import { preferredHours } from "./lib/instagram";
 import { ctaPhone, cut, scrubPlaceholderPhones, stringList } from "./lib/text";
@@ -30,7 +31,20 @@ type Script = {
 
 const schema = {
   type: "OBJECT",
-  required: ["title", "format", "hook", "takes", "caption", "hashtags", "ctaChannel", "ctaText", "audioKind", "audioName", "rationale", "principios"],
+  required: [
+    "title",
+    "format",
+    "hook",
+    "takes",
+    "caption",
+    "hashtags",
+    "ctaChannel",
+    "ctaText",
+    "audioKind",
+    "audioName",
+    "rationale",
+    "principios",
+  ],
   properties: {
     title: { type: "STRING" },
     format: { type: "STRING", enum: ["reel", "carrossel", "foto"] },
@@ -281,13 +295,17 @@ export const libraryCounts = internalQuery({
 });
 
 /** Botão "Criar post" na UI. */
-export const createPost = action({
-  args: { businessId: v.id("businesses"), trendId: v.optional(v.id("trends")), insightId: v.optional(v.id("insights")) },
+export const createPost = tenantAction({
+  args: { trendId: v.optional(v.id("trends")), insightId: v.optional(v.id("insights")) },
   handler: async (ctx, args): Promise<Id<"posts">> => {
+    // Guarda de id cruzado: tendência/insight precisam ser do mesmo negócio.
+    if (args.trendId) await ctx.runQuery(internal.tenancy.assertOwned, { businessId: args.businessId, table: "trends", id: args.trendId });
+    if (args.insightId)
+      await ctx.runQuery(internal.tenancy.assertOwned, { businessId: args.businessId, table: "insights", id: args.insightId });
     // Confere a biblioteca ANTES de cobrar o orçamento: biblioteca vazia não gasta nada.
     const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId: args.businessId }));
     if (problem) throw new ConvexError(problem);
-    await ctx.runMutation(internal.nina.chargeBudget, {});
+    await ctx.runMutation(internal.nina.chargeBudget, { businessId: args.businessId });
     try {
       return await ctx.runAction(internal.nina.generate, args);
     } catch (error) {
@@ -297,6 +315,6 @@ export const createPost = action({
 });
 
 export const chargeBudget = internalMutation({
-  args: {},
-  handler: async (ctx) => consumeBudget(ctx, 2),
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }) => consumeBudget(ctx, businessId, 2),
 });

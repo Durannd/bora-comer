@@ -1,8 +1,8 @@
 // Ciclo de vida do post: rascunho → aprovação humana → agendado → publicado.
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import { internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
-import type { Doc } from "./_generated/dataModel";
+import { internalAction, internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
 import { instagramCreds, type Rows } from "./ingest/credentials";
 import { fetchJson } from "./ingest/http";
 import {
@@ -25,7 +25,7 @@ import {
 } from "./lib/instagram";
 import { bestSlot } from "./lib/schedule";
 import { engagementRate, learnings, simulateMetrics, type Metrics, type PostFeatures } from "./lib/learning";
-import { requireAdmin } from "./lib/protect";
+import { docMutation, STAFF, tenantQuery } from "./lib/tenancy";
 import { aspectValidator, LIMITS, normalizeSlides, parseHashtags, slideValidator, validateSlides } from "./lib/slides";
 
 const takeValidator = v.object({ mediaId: v.id("media"), start: v.number(), end: v.number(), overlay: v.string() });
@@ -51,58 +51,61 @@ export const insert = internalMutation({
   },
   handler: async (ctx, args) => {
     // A tendência pode ter sido apagada/recalculada pelo Radar entre o clique e a gravação.
-    if (args.trendId && (await ctx.db.get(args.trendId))) await ctx.db.patch(args.trendId, { status: "usada" });
+    // Ids de outro negócio são descartados (guarda de tenant também nas mutations internas).
+    const trend = args.trendId ? await ctx.db.get(args.trendId) : null;
+    if (trend && trend.businessId === args.businessId) await ctx.db.patch(trend._id, { status: "usada" });
     else args.trendId = undefined;
-    if (args.insightId && !(await ctx.db.get(args.insightId))) args.insightId = undefined;
+    const insight = args.insightId ? await ctx.db.get(args.insightId) : null;
+    if (!insight || insight.businessId !== args.businessId) args.insightId = undefined;
     return ctx.db.insert("posts", { ...args, status: "aprovacao", render: { status: "preview" }, createdAt: Date.now() });
   },
 });
 
-export const list = query({
-  args: { businessId: v.id("businesses") },
-  handler: async (ctx, { businessId }) => {
-    const posts = await ctx.db
-      .query("posts")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .order("desc")
-      .collect();
-    const mediaIds = [...new Set(posts.flatMap((p) => p.takes.map((t) => t.mediaId)))];
-    const media = new Map<string, { url: string | null; kind: Doc<"media">["kind"] }>();
-    for (const id of mediaIds) {
-      const m = await ctx.db.get(id);
-      if (m) media.set(id, { kind: m.kind, url: m.storageId ? await ctx.storage.getUrl(m.storageId) : (m.publicPath ?? null) });
-    }
-    return posts.map((p) => ({
-      ...p,
-      takes: p.takes.map((t) => ({ ...t, url: media.get(t.mediaId)?.url ?? null, kind: media.get(t.mediaId)?.kind ?? "image" })),
-    }));
-  },
+export async function listData(ctx: QueryCtx, businessId: Id<"businesses">) {
+  const posts = await ctx.db
+    .query("posts")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .order("desc")
+    .collect();
+  const mediaIds = [...new Set(posts.flatMap((p) => p.takes.map((t) => t.mediaId)))];
+  const media = new Map<string, { url: string | null; kind: Doc<"media">["kind"] }>();
+  for (const id of mediaIds) {
+    const m = await ctx.db.get(id);
+    if (m) media.set(id, { kind: m.kind, url: m.storageId ? await ctx.storage.getUrl(m.storageId) : (m.publicPath ?? null) });
+  }
+  return posts.map((p) => ({
+    ...p,
+    takes: p.takes.map((t) => ({ ...t, url: media.get(t.mediaId)?.url ?? null, kind: media.get(t.mediaId)?.kind ?? "image" })),
+  }));
+}
+
+export const list = tenantQuery({
+  args: {},
+  handler: async (ctx, { businessId }) => listData(ctx, businessId),
 });
 
-export const updateDraft = mutation({
-  args: { postId: v.id("posts"), caption: v.optional(v.string()), hook: v.optional(v.string()), scheduledFor: v.optional(v.number()) },
+const postMutation = docMutation("posts", "postId");
+
+export const updateDraft = postMutation({
+  args: { caption: v.optional(v.string()), hook: v.optional(v.string()), scheduledFor: v.optional(v.number()) },
   handler: async (ctx, { postId, ...patch }) => {
-    const post = await ctx.db.get(postId);
-    if (!post || post.status !== "aprovacao") throw new ConvexError("Só dá para editar posts aguardando aprovação.");
+    const post = ctx.doc;
+    if (post.status !== "aprovacao") throw new ConvexError("Só dá para editar posts aguardando aprovação.");
     const clean = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
     await ctx.db.patch(postId, clean);
   },
 });
 
 /** Editor do Estúdio: grava slides (foto real + textos), proporção e, opcionalmente, legenda/hashtags. */
-export const saveSlides = mutation({
+export const saveSlides = postMutation({
   args: {
-    postId: v.id("posts"),
     slides: v.array(slideValidator),
     aspect: aspectValidator,
     caption: v.optional(v.string()),
     hashtags: v.optional(v.array(v.string())),
-    adminToken: v.optional(v.string()),
   },
-  handler: async (ctx, { postId, slides, aspect, caption, hashtags, adminToken }) => {
-    requireAdmin(adminToken);
-    const post = await ctx.db.get(postId);
-    if (!post) throw new ConvexError("Post não encontrado.");
+  handler: async (ctx, { postId, slides, aspect, caption, hashtags }) => {
+    const post = ctx.doc;
     if (post.status !== "rascunho" && post.status !== "aprovacao") {
       throw new ConvexError("Só dá para editar posts em rascunho ou aguardando aprovação.");
     }
@@ -137,11 +140,10 @@ export const saveSlides = mutation({
   },
 });
 
-export const approve = mutation({
-  args: { postId: v.id("posts") },
+export const approve = postMutation({
+  args: {},
   handler: async (ctx, { postId }) => {
-    const post = await ctx.db.get(postId);
-    if (!post) throw new ConvexError("Post não encontrado.");
+    const post = ctx.doc;
     // Idempotente: um segundo clique em "Aprovar" não agenda outra publicação.
     if (post.status !== "aprovacao") return { scheduledFor: post.scheduledFor };
     // Horário sugerido já passou (post ficou parado na fila): recalcula sem empilhar com os já agendados.
@@ -175,11 +177,11 @@ export const approve = mutation({
   },
 });
 
-export const reject = mutation({
-  args: { postId: v.id("posts") },
+export const reject = postMutation({
+  args: {},
   handler: async (ctx, { postId }) => {
-    const post = await ctx.db.get(postId);
-    if (!post || post.status !== "aprovacao") return;
+    const post = ctx.doc;
+    if (post.status !== "aprovacao") return;
     // Os JPEGs dos slides nunca serão publicados: libera o storage.
     for (const id of post.slideImages ?? []) await ctx.storage.delete(id).catch(() => undefined);
     await ctx.db.patch(postId, { status: "rejeitado", slideImages: undefined });
@@ -191,12 +193,14 @@ export const reject = mutation({
   },
 });
 
-export const publishNow = mutation({
-  args: { postId: v.id("posts") },
+// Publicar de verdade (Instagram) é da equipe: o convidado da demo só aprova (agendamento simulado).
+export const publishNow = postMutation({
+  roles: STAFF,
+  args: {},
   handler: async (ctx, { postId }) => {
-    const post = await ctx.db.get(postId);
+    const post = ctx.doc;
     // Só antecipa o que já foi aprovado pelo dono.
-    if (!post || post.status !== "agendado") throw new ConvexError("Só dá para publicar agora posts já aprovados.");
+    if (post.status !== "agendado") throw new ConvexError("Só dá para publicar agora posts já aprovados.");
     await ctx.db.patch(postId, { scheduledFor: Date.now(), publishBlock: undefined });
     await ctx.scheduler.runAfter(0, internal.posts.publish, { postId, manual: true });
   },
@@ -206,12 +210,12 @@ export const publishNow = mutation({
  * Estúdio, ao aprovar um post com slides: o navegador gera um JPEG por slide (render-slide), sobe no
  * storage e grava aqui, ANTES do approve — assim a publicação nunca roda sem as imagens.
  */
-export const setSlideImages = mutation({
-  args: { postId: v.id("posts"), storageIds: v.array(v.id("_storage")), adminToken: v.optional(v.string()) },
-  handler: async (ctx, { postId, storageIds, adminToken }) => {
-    requireAdmin(adminToken);
-    const post = await ctx.db.get(postId);
-    if (!post) throw new ConvexError("Post não encontrado.");
+export const setSlideImages = postMutation({
+  args: { storageIds: v.array(v.id("_storage")) },
+  handler: async (ctx, { postId, storageIds }) => {
+    const post = ctx.doc;
+    for (const id of storageIds)
+      if (!(await ctx.db.system.get(id))) throw new ConvexError("Imagem não encontrada — tente aprovar de novo.");
     if (post.status !== "aprovacao") throw new ConvexError("Só dá para trocar as imagens antes de aprovar.");
     if (!post.slides?.length || storageIds.length !== post.slides.length) {
       throw new ConvexError("Número de imagens diferente do número de slides.");
@@ -542,7 +546,8 @@ export const publish = internalAction({
       }
       const caption = captionWithTags(post.caption, post.hashtags);
       const user = encodeURIComponent(creds.igUserId);
-      const waitFor = (id: string) => (plan.kind === "reel" ? waitContainer(base, id, creds.token, 20, 6000) : waitContainer(base, id, creds.token, 10, 3000));
+      const waitFor = (id: string) =>
+        plan.kind === "reel" ? waitContainer(base, id, creds.token, 20, 6000) : waitContainer(base, id, creds.token, 10, 3000);
       const contentKey = publishContentKey(caption, plan);
       let igMediaId: string | null | undefined;
       let creationId: string | undefined;
@@ -569,7 +574,11 @@ export const publish = internalAction({
             publishBlock: { reason: `Conferindo a publicação anterior: ${decision.reason}. Nova tentativa em 5 min.`, at: Date.now() },
           });
           await ctx.scheduler.runAfter(5 * 60 * 1000, internal.posts.publish, { postId, manual: true });
-          await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: `Aguardando para não publicar duas vezes (${decision.reason})` });
+          await ctx.runMutation(internal.runs.finish, {
+            runId,
+            status: "ok",
+            detail: `Aguardando para não publicar duas vezes (${decision.reason})`,
+          });
           return;
         }
         // "recreate": o container morreu (erro/expirado) — segue para criar outro.
@@ -596,7 +605,11 @@ export const publish = internalAction({
       await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: `Publicado no Instagram (${label})` });
     } catch (error) {
       const message = (error as Error).message.slice(0, 300);
-      await ctx.runMutation(internal.posts.patchInternal, { postId, status: "agendado", publishBlock: { reason: message, at: Date.now() } });
+      await ctx.runMutation(internal.posts.patchInternal, {
+        postId,
+        status: "agendado",
+        publishBlock: { reason: message, at: Date.now() },
+      });
       await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: message });
     }
   },
@@ -657,31 +670,33 @@ export const collectMetrics = internalAction({
 });
 
 /** O que funcionou até agora — alimenta a Nina e aparece no Estúdio. */
-export const learningsFor = query({
-  args: { businessId: v.id("businesses") },
-  handler: async (ctx, { businessId }) => {
-    const posts = await ctx.db
-      .query("posts")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .order("desc")
-      .take(60);
-    const measured = posts.filter((p) => p.metrics);
-    const items = learnings(measured.map((p) => ({ ...featuresOf(p), metrics: p.metrics! })));
-    const avgEr = measured.length ? measured.reduce((s, p) => s + engagementRate(p.metrics!), 0) / measured.length : 0;
-    // Horários que renderam no perfil real (Analytics do Instagram) — mesma regra usada pelo agendamento.
-    const snapshot = await ctx.db
-      .query("socialSnapshots")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .order("desc")
-      .first();
-    return {
-      bestHours: preferredHours(snapshot?.byHour),
-      items,
-      measured: measured.length,
-      simulated: measured.some((p) => p.metrics!.source === "simulado"),
-      avgEngagement: avgEr,
-      totalReach: measured.reduce((s, p) => s + p.metrics!.reach, 0),
-      whatsappClicks: measured.reduce((s, p) => s + p.metrics!.whatsappClicks, 0),
-    };
-  },
+export async function learningsForData(ctx: QueryCtx, businessId: Id<"businesses">) {
+  const posts = await ctx.db
+    .query("posts")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .order("desc")
+    .take(60);
+  const measured = posts.filter((p) => p.metrics);
+  const items = learnings(measured.map((p) => ({ ...featuresOf(p), metrics: p.metrics! })));
+  const avgEr = measured.length ? measured.reduce((s, p) => s + engagementRate(p.metrics!), 0) / measured.length : 0;
+  // Horários que renderam no perfil real (Analytics do Instagram) — mesma regra usada pelo agendamento.
+  const snapshot = await ctx.db
+    .query("socialSnapshots")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .order("desc")
+    .first();
+  return {
+    bestHours: preferredHours(snapshot?.byHour),
+    items,
+    measured: measured.length,
+    simulated: measured.some((p) => p.metrics!.source === "simulado"),
+    avgEngagement: avgEr,
+    totalReach: measured.reduce((s, p) => s + p.metrics!.reach, 0),
+    whatsappClicks: measured.reduce((s, p) => s + p.metrics!.whatsappClicks, 0),
+  };
+}
+
+export const learningsFor = tenantQuery({
+  args: {},
+  handler: async (ctx, { businessId }) => learningsForData(ctx, businessId),
 });

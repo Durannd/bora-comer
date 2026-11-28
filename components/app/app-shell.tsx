@@ -1,6 +1,7 @@
 "use client";
 
-import { useMutation, useQuery } from "convex/react";
+import { useAuthActions } from "@convex-dev/auth/react";
+import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import {
   Sparkles,
   Handshake,
@@ -10,23 +11,28 @@ import {
   Flame,
   LayoutDashboard,
   Loader2,
+  LogOut,
   MessageCircle,
   MoreHorizontal,
   Play,
+  Plus,
   Settings2,
   Store,
   Telescope,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { SignInScreen } from "@/components/app/sign-in-screen";
 import { CopilotLauncher } from "@/components/copilot/copilot-launcher";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { api } from "@/convex/_generated/api";
-import type { Doc } from "@/convex/_generated/dataModel";
-import { useBusiness } from "@/hooks/use-business";
+import type { Doc, Id } from "@/convex/_generated/dataModel";
+import { selectBusiness, useMembership, useMyBusinesses } from "@/hooks/use-business";
+import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -50,18 +56,34 @@ function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
 }
 
-export function AppShell({
-  title,
-  subtitle,
-  actions,
-  children,
-}: {
+type ShellProps = {
   title: string;
   subtitle?: string;
   actions?: ReactNode;
   children: (business: Doc<"businesses">) => ReactNode;
-}) {
-  const business = useBusiness();
+};
+
+/**
+ * Portão de login: nada que consulta dados do negócio monta antes da sessão existir (e tudo desmonta
+ * ao sair). Sem sessão, a própria página mostra a tela de entrada — inclusive enquanto o `?code=` do
+ * link mágico é trocado pela sessão, sem redirecionar no meio.
+ */
+export function AppShell(props: ShellProps) {
+  const { isAuthenticated, isLoading } = useConvexAuth();
+  if (isLoading) {
+    return (
+      <div className="text-muted-foreground flex min-h-screen items-center justify-center gap-2 text-sm">
+        <Loader2 className="size-4 animate-spin" /> Carregando…
+      </div>
+    );
+  }
+  if (!isAuthenticated) return <SignInScreen />;
+  return <AuthedShell {...props} />;
+}
+
+function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
+  const membership = useMembership();
+  const business = membership === undefined ? undefined : (membership?.business ?? null);
   const pathname = usePathname();
 
   return (
@@ -92,16 +114,18 @@ export function AppShell({
             );
           })}
         </nav>
-        {business && (
+        {business && membership && (
           <div className="border-sidebar-border mt-auto rounded-xl border p-3 text-xs">
             <div className="text-sidebar-foreground/60 mb-1 flex items-center gap-1.5">
-              <Store className="size-3.5" /> Cliente
+              <Store className="size-3.5" /> {business.isDemo ? "Demo" : "Seu negócio"}
             </div>
-            <div className="text-sm font-medium text-white">{business.name}</div>
+            <BusinessSwitcher current={business} />
             <div className="text-sidebar-foreground/60">
-              {business.niche} · {business.neighborhood}, {business.city}
+              {business.niche}
+              {business.neighborhood ? ` · ${business.neighborhood}` : ""}, {business.city}
             </div>
-            <div className="text-mustard mt-2">Demo · restaurante fictício</div>
+            {business.isDemo && <div className="text-mustard mt-2">Demo · restaurante fictício</div>}
+            <AccountActions isDemo={Boolean(business.isDemo)} />
           </div>
         )}
       </aside>
@@ -120,6 +144,7 @@ export function AppShell({
               <span className="truncate">{business.name}</span>
             </span>
           )}
+          <SignOutButton compact />
         </div>
         <header className="flex flex-wrap items-end justify-between gap-4 px-4 pt-6 pb-5 sm:px-6 md:pt-8 md:pb-6 lg:px-10">
           <div className="min-w-0">
@@ -138,7 +163,7 @@ export function AppShell({
               <Loader2 className="size-4 animate-spin" /> Carregando…
             </div>
           ) : business === null ? (
-            <EmptyDemo />
+            <NoBusiness />
           ) : (
             children(business)
           )}
@@ -232,26 +257,110 @@ function RunCycleButton({ businessId }: { businessId: Doc<"businesses">["_id"] }
   );
 }
 
-function EmptyDemo() {
-  const reset = useMutation(api.seed.resetDemo);
+/** Sem negócio: convidado entra na demo sozinho; conta real vai para o cadastro do negócio. */
+function NoBusiness() {
+  const me = useQuery(api.tenancy.me, {});
+  const joinDemo = useMutation(api.tenancy.joinDemo);
+  const { signOut } = useAuthActions();
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (!me || started.current) return;
+    started.current = true;
+    if (me.isAnonymous) {
+      joinDemo({}).catch((e) => setError(errorMessage(e, "Não deu para abrir a demo agora. Recarregue a página.")));
+    } else {
+      router.replace("/novo-negocio");
+    }
+  }, [me, joinDemo, router]);
+
+  if (error) {
+    return (
+      <div className="bg-card max-w-xl rounded-2xl border p-8">
+        <h2 className="font-display mb-2 text-2xl">Não deu para abrir</h2>
+        <p className="text-muted-foreground mb-5 text-sm">{error}</p>
+        <Button variant="outline" onClick={() => void signOut()}>
+          Sair
+        </Button>
+      </div>
+    );
+  }
+  if (me && !me.isAnonymous) {
+    return (
+      <div className="bg-card max-w-xl rounded-2xl border p-8">
+        <h2 className="font-display mb-2 text-2xl">Cadastre o seu negócio</h2>
+        <p className="text-muted-foreground mb-5 text-sm">Sua conta ainda não tem nenhum negócio.</p>
+        <Button asChild>
+          <Link href="/novo-negocio">Cadastrar negócio</Link>
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div className="text-muted-foreground flex items-center gap-2 text-sm">
+      <Loader2 className="size-4 animate-spin" /> Abrindo a demo…
+    </div>
+  );
+}
+
+/** Troca de negócio: só aparece com mais de um. */
+function BusinessSwitcher({ current }: { current: Doc<"businesses"> }) {
+  const list = useMyBusinesses();
+  if (!list || list.length < 2) return <div className="text-sm font-medium text-white">{current.name}</div>;
+  return (
+    <label className="mb-1 block">
+      <span className="sr-only">Negócio ativo</span>
+      <select
+        className="bg-sidebar-accent w-full rounded-md border-0 px-2 py-1 text-sm font-medium text-white"
+        value={current._id}
+        onChange={(e) => selectBusiness(e.target.value as Id<"businesses">)}
+      >
+        {list.map((m) => (
+          <option key={m.business._id} value={m.business._id}>
+            {m.business.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function AccountActions({ isDemo }: { isDemo: boolean }) {
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      {!isDemo && (
+        <Link href="/novo-negocio" className="text-sidebar-foreground/75 inline-flex items-center gap-1 hover:text-white">
+          <Plus className="size-3.5" aria-hidden="true" /> Novo negócio
+        </Link>
+      )}
+      <SignOutButton label={isDemo ? "Sair da demo" : "Sair"} />
+    </div>
+  );
+}
+
+function SignOutButton({ compact, label = "Sair" }: { compact?: boolean; label?: string }) {
+  const { signOut } = useAuthActions();
   const [busy, setBusy] = useState(false);
   return (
-    <div className="bg-card max-w-xl rounded-2xl border p-8">
-      <h2 className="font-display mb-2 text-2xl">Nenhum negócio ainda</h2>
-      <p className="text-muted-foreground mb-5 text-sm">
-        Crie o cenário de demonstração: o restaurante fictício <b>Bora Comer</b> (Curitiba), com avaliações sintéticas e três concorrentes
-        fictícios.
-      </p>
-      <Button
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          await reset({});
-          setBusy(false);
-        }}
-      >
-        {busy && <Loader2 className="animate-spin" />} Criar demo Bora Comer
-      </Button>
-    </div>
+    <button
+      type="button"
+      disabled={busy}
+      aria-label={label}
+      className={cn(
+        "text-sidebar-foreground/75 inline-flex items-center gap-1 hover:text-white disabled:opacity-60",
+        compact && "shrink-0 rounded-md p-1.5 md:hidden",
+      )}
+      onClick={async () => {
+        setBusy(true);
+        selectBusiness(null);
+        await signOut().catch(() => undefined);
+        setBusy(false);
+      }}
+    >
+      <LogOut className="size-3.5" aria-hidden="true" />
+      {!compact && label}
+    </button>
   );
 }

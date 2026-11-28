@@ -1,0 +1,124 @@
+"use client";
+
+import { useAuthActions } from "@convex-dev/auth/react";
+import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { Loader2, Store } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
+import { SignInScreen } from "@/components/app/sign-in-screen";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { api } from "@/convex/_generated/api";
+import { selectBusiness } from "@/hooks/use-business";
+import { errorMessage } from "@/lib/errors";
+
+/** Onboarding: conta real sem negócio cadastra o seu e vira dona. Nada de dado de exemplo. */
+export default function NovoNegocioPage() {
+  const { isAuthenticated, isLoading } = useConvexAuth();
+  const me = useQuery(api.tenancy.me, isAuthenticated ? {} : "skip");
+  const { signOut } = useAuthActions();
+
+  if (isLoading || (isAuthenticated && me === undefined)) {
+    return (
+      <div className="text-muted-foreground flex min-h-screen items-center justify-center gap-2 text-sm">
+        <Loader2 className="size-4 animate-spin" /> Carregando…
+      </div>
+    );
+  }
+  if (!isAuthenticated || !me) return <SignInScreen />;
+  if (me.isAnonymous) {
+    return (
+      <main className="mx-auto max-w-md px-4 py-16 text-sm">
+        <h1 className="font-display mb-2 text-2xl">Cadastre-se com seu e-mail</h1>
+        <p className="text-muted-foreground mb-5">
+          Você está na demo pública. Para cadastrar o seu negócio, saia da demo e entre com seu e-mail.
+        </p>
+        <Button onClick={() => void signOut()}>Sair da demo</Button>
+      </main>
+    );
+  }
+  return <OnboardingForm email={me.email} />;
+}
+
+function OnboardingForm({ email }: { email: string | null }) {
+  const create = useMutation(api.tenancy.createBusiness);
+  const router = useRouter();
+  const [form, setForm] = useState({ name: "", city: "", neighborhood: "", niche: "", tone: "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const id = await create({ ...form, tone: form.tone || undefined });
+      selectBusiness(id);
+      router.replace("/");
+    } catch (e) {
+      setError(errorMessage(e, "Não deu para cadastrar agora. Tente de novo."));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <main className="mx-auto max-w-lg px-4 py-10 sm:py-16">
+      <div className="mb-6 flex items-center gap-2">
+        <Store className="text-ember size-6" aria-hidden="true" />
+        <h1 className="font-display text-3xl tracking-tight">Seu negócio</h1>
+      </div>
+      <p className="text-muted-foreground mb-6 text-sm">
+        {email ? (
+          <>
+            Logado como <b>{email}</b>.{" "}
+          </>
+        ) : null}
+        Conte o básico. Os agentes usam isso para entender o seu público e o seu jeito de falar — dá para mudar depois em Negócio.
+      </p>
+      <form onSubmit={submit} className="bg-card flex flex-col gap-4 rounded-2xl border p-5">
+        <Field label="Nome do negócio">
+          <Input required maxLength={60} value={form.name} onChange={set("name")} placeholder="Ex.: Lanchonete da Rosa" />
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Cidade">
+            <Input required maxLength={60} value={form.city} onChange={set("city")} placeholder="Ex.: Curitiba, PR" />
+          </Field>
+          <Field label="Bairro">
+            <Input maxLength={60} value={form.neighborhood} onChange={set("neighborhood")} placeholder="Ex.: Mercês" />
+          </Field>
+        </div>
+        <Field label="Tipo de negócio (nicho)">
+          <Input required maxLength={80} value={form.niche} onChange={set("niche")} placeholder="Ex.: hamburgueria artesanal" />
+        </Field>
+        <Field label="Tom de voz (opcional)">
+          <Textarea
+            maxLength={200}
+            rows={2}
+            value={form.tone}
+            onChange={set("tone")}
+            placeholder="Ex.: descontraído, próximo, sem gírias forçadas"
+          />
+        </Field>
+        {error && (
+          <p role="alert" className="text-destructive text-sm">
+            {error}
+          </p>
+        )}
+        <Button type="submit" className="bg-ember hover:bg-ember/90 text-white" disabled={busy} aria-busy={busy}>
+          {busy && <Loader2 className="animate-spin" />} Criar meu negócio
+        </Button>
+      </form>
+    </main>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="text-sm">
+      <span className="text-muted-foreground mb-1 block text-xs">{label}</span>
+      {children}
+    </label>
+  );
+}

@@ -3,7 +3,7 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { action, internalAction, type ActionCtx } from "../_generated/server";
+import { internalAction, type ActionCtx } from "../_generated/server";
 import type { Provider } from "../integrations";
 import {
   apifyGoogleMapsReputation,
@@ -21,7 +21,7 @@ import {
   type PageSpeedSummary,
   type ReputationReading,
 } from "../lib/ingest";
-import { requireAdmin } from "../lib/protect";
+import { STAFF, tenantAction } from "../lib/tenancy";
 import { fetchGoogleMapsReviews } from "./apifyGoogleMaps";
 import { fetchIfood } from "./apifyIfood";
 import { fetchReclameAqui } from "./apifyReclameAqui";
@@ -72,22 +72,22 @@ const placeIdOf = (rows: Rows, business: Business) => cfg(rows, "google_places")
 /** O que falta para cada fonte rodar (null = pronta). */
 function missing(provider: IngestProvider, rows: Rows, business: Business): string | null {
   const cred = CREDENTIAL[provider];
-  if (!hasSecret(rows, cred)) return cred === "apify" ? "falta o token da Apify" : "falta a chave";
-  if (provider === "apify_google_maps" && !placeIdOf(rows, business) && !hasSecret(rows, "google_places"))
+  if (!hasSecret(rows, cred, business)) return cred === "apify" ? "falta o token da Apify" : "falta a chave";
+  if (provider === "apify_google_maps" && !placeIdOf(rows, business) && !hasSecret(rows, "google_places", business))
     return "falta o Place ID (ou a chave do Google Places para descobrir)";
   if (provider === "apify_reclameaqui" && !cfg(rows, "apify").reclameAquiSlug) return "falta o endereço da empresa no Reclame Aqui";
   if (provider === "apify_ifood" && !ifoodUrl(rows, business)) return "falta o link da loja no iFood";
-  if (provider === "instagram" && !igUserIdOf(rows)) return "falta o ID da conta do Instagram";
+  if (provider === "instagram" && !igUserIdOf(rows, business)) return "falta o ID da conta do Instagram";
   return null;
 }
 
 /** Google Places já cobre as 5 avaliações + SEO; a raspagem do Maps só entra se houver token Apify. */
 const ALL: IngestProvider[] = ["google_places", "apify_google_maps", "apify_reclameaqui", "apify_ifood", "instagram"];
 
-export const runAll = action({
-  args: { businessId: v.id("businesses"), adminToken: v.optional(v.string()) },
-  handler: async (ctx, { businessId, adminToken }): Promise<{ scheduled: string[]; skipped: Array<{ label: string; reason: string }> }> => {
-    requireAdmin(adminToken);
+export const runAll = tenantAction({
+  roles: STAFF,
+  args: {},
+  handler: async (ctx, { businessId }): Promise<{ scheduled: string[]; skipped: Array<{ label: string; reason: string }> }> => {
     const { business } = await ctx.runQuery(internal.ingest.store.context, { businessId });
     const rows: Rows = await ctx.runQuery(internal.integrations.rows, { businessId });
     const scheduled: string[] = [];
@@ -106,10 +106,10 @@ export const runAll = action({
   },
 });
 
-export const runProvider = action({
-  args: { businessId: v.id("businesses"), provider: ingestProviderValidator, adminToken: v.optional(v.string()) },
-  handler: async (ctx, { businessId, provider, adminToken }): Promise<{ scheduled: string }> => {
-    requireAdmin(adminToken);
+export const runProvider = tenantAction({
+  roles: STAFF,
+  args: { provider: ingestProviderValidator },
+  handler: async (ctx, { businessId, provider }): Promise<{ scheduled: string }> => {
     const { business } = await ctx.runQuery(internal.ingest.store.context, { businessId });
     const rows: Rows = await ctx.runQuery(internal.integrations.rows, { businessId });
     const reason = missing(provider, rows, business);
@@ -284,7 +284,7 @@ async function collect(
       };
     }
     case "instagram": {
-      const payload = await fetchInstagramComments(secret, igUserIdOf(rows)!);
+      const payload = await fetchInstagramComments(secret, igUserIdOf(rows, business)!);
       const signals = normalizeInstagramComments(payload);
       return { signals, reputation: null, collectedVia: "instagram_graph", fetched: signals.length };
     }

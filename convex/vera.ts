@@ -4,30 +4,34 @@
 // transforma as lacunas em tarefas para os outros agentes.
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import { internalAction, internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
+import { internalAction, internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { BusinessContext } from "./businesses";
 import { geminiGrounded, geminiJson, hasGemini } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
+import { docMutation, tenantMutation, tenantQuery } from "./lib/tenancy";
 import { cut } from "./lib/text";
 import { ensureWhy, normalizeSteps, parseDelegate } from "./lib/plan";
 import { buildPrompts, domainKind, mentions, summarize, type PromptResult, type VisibilitySummary } from "./lib/visibility";
 
 const SAMPLES = () => Math.min(5, Math.max(1, Number(process.env.VISIBILITY_SAMPLES ?? 2)));
 
-export const latest = query({
-  args: { businessId: v.id("businesses") },
-  handler: async (ctx, { businessId }) =>
-    ctx.db
-      .query("visibilityRuns")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .order("desc")
-      .take(6),
+export async function latestData(ctx: QueryCtx, businessId: Id<"businesses">) {
+  return ctx.db
+    .query("visibilityRuns")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .order("desc")
+    .take(6);
+}
+
+export const latest = tenantQuery({
+  args: {},
+  handler: async (ctx, { businessId }) => latestData(ctx, businessId),
 });
 
-export const start = mutation({
-  args: { businessId: v.id("businesses") },
-  handler: async (ctx, { businessId }) => {
+/** Abre uma medição da Vera (trava de execução + orçamento do negócio). */
+async function startVisibility(ctx: MutationCtx, businessId: Id<"businesses">): Promise<Id<"visibilityRuns">> {
+  {
     const running = await ctx.db
       .query("visibilityRuns")
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
@@ -36,7 +40,7 @@ export const start = mutation({
     if (running?.status === "rodando" && running.createdAt > Date.now() - 10 * 60000) {
       throw new ConvexError("A Vera já está medindo — acompanhe na tela.");
     }
-    await consumeBudget(ctx, 12);
+    await consumeBudget(ctx, businessId, 12);
     const runId = await ctx.db.insert("visibilityRuns", {
       businessId,
       engine: `Gemini + Google Search (${process.env.GEMINI_SEARCH_MODEL || process.env.GEMINI_MODEL || "gemini-3.1-flash-lite"})`,
@@ -47,7 +51,18 @@ export const start = mutation({
     });
     await ctx.scheduler.runAfter(0, internal.vera.run, { businessId, visibilityRunId: runId });
     return runId;
-  },
+  }
+}
+
+export const start = tenantMutation({
+  args: {},
+  handler: async (ctx, { businessId }) => startVisibility(ctx, businessId),
+});
+
+/** "Fazer por mim" (actions.delegate) já verificou o tenant. */
+export const startInternal = internalMutation({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }) => startVisibility(ctx, businessId),
 });
 
 export const patchRun = internalMutation({
@@ -88,12 +103,13 @@ export async function insertVisibilityAction(ctx: MutationCtx, run: Doc<"visibil
   return true;
 }
 
-export const addToPlan = mutation({
-  args: { visibilityRunId: v.id("visibilityRuns"), index: v.number() },
-  handler: async (ctx, { visibilityRunId, index }) => {
-    const run = await ctx.db.get(visibilityRunId);
-    if (!run) return;
-    await insertVisibilityAction(ctx, run, index);
+export const addToPlan = docMutation(
+  "visibilityRuns",
+  "visibilityRunId",
+)({
+  args: { index: v.number() },
+  handler: async (ctx, { index }) => {
+    await insertVisibilityAction(ctx, ctx.doc, index);
   },
 });
 

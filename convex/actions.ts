@@ -1,8 +1,10 @@
 import { ConvexError, v } from "convex/values";
-import { api, internal } from "./_generated/api";
-import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import { internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
 import { defaultDelegate, ensureWhy, type DelegateAgent } from "./lib/plan";
 import { libraryProblem, toUserError } from "./lib/protect";
+import { docAction, docMutation, tenantQuery } from "./lib/tenancy";
 
 const delegateValidator = v.union(
   v.literal("lia"),
@@ -29,9 +31,8 @@ const actionInput = v.object({
   delegateTo: v.optional(delegateValidator),
 });
 
-export const list = query({
-  args: { businessId: v.id("businesses") },
-  handler: async (ctx, { businessId }) => {
+export async function listActions(ctx: QueryCtx, businessId: Id<"businesses">) {
+  {
     const rows = await ctx.db
       .query("actions")
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
@@ -57,7 +58,12 @@ export const list = query({
         };
       }),
     );
-  },
+  }
+}
+
+export const list = tenantQuery({
+  args: {},
+  handler: async (ctx, { businessId }) => listActions(ctx, businessId),
 });
 
 export const replace = internalMutation({
@@ -75,11 +81,13 @@ export const replace = internalMutation({
   },
 });
 
-export const toggle = mutation({
-  args: { actionId: v.id("actions") },
+export const toggle = docMutation(
+  "actions",
+  "actionId",
+)({
+  args: {},
   handler: async (ctx, { actionId }) => {
-    const a = await ctx.db.get(actionId);
-    if (!a) return;
+    const a = ctx.doc;
     const done = a.status !== "feita";
     await ctx.db.patch(actionId, {
       status: done ? "feita" : "aberta",
@@ -91,11 +99,14 @@ export const toggle = mutation({
 });
 
 /** Marca/desmarca um passo do checklist da ação. */
-export const toggleStep = mutation({
-  args: { actionId: v.id("actions"), index: v.number() },
+export const toggleStep = docMutation(
+  "actions",
+  "actionId",
+)({
+  args: { index: v.number() },
   handler: async (ctx, { actionId, index }) => {
-    const a = await ctx.db.get(actionId);
-    if (!a?.steps?.[index]) return;
+    const a = ctx.doc;
+    if (!a.steps?.[index]) return;
     const steps = a.steps.map((s, i) => (i === index ? { ...s, done: !s.done } : s));
     // Desmarcar um passo de uma ação concluída a reabre.
     const reopen = a.status === "feita" && !steps[index].done;
@@ -128,9 +139,13 @@ const AGENT_DONE: Record<"davi" | "theo" | "radar", { message: string; href: str
 };
 
 /** "Fazer por mim": o agente certo executa a ação (respeita o orçamento diário da demo). */
-export const delegate = action({
-  args: { actionId: v.id("actions") },
+export const delegate = docAction(
+  "actions",
+  "actionId",
+)({
+  args: {},
   handler: async (ctx, { actionId }): Promise<DelegateResult> => {
+    // O wrapper já conferiu que a ação é de um negócio do usuário; relê para pegar o estado atual.
     const a = await ctx.runQuery(internal.actions.getInternal, { actionId });
     if (!a) throw new ConvexError("Ação não encontrada — o plano pode ter sido refeito.");
     if (a.status === "feita") throw new ConvexError("Essa ação já está concluída.");
@@ -144,17 +159,17 @@ export const delegate = action({
         // Biblioteca vazia: avisa sem cobrar o orçamento nem abrir execução.
         const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId }));
         if (problem) throw new ConvexError(problem);
-        await ctx.runMutation(internal.nina.chargeBudget, {});
+        await ctx.runMutation(internal.nina.chargeBudget, { businessId });
         await ctx.runAction(internal.nina.generate, { businessId, trendId: a.trendId, insightId: a.insightId });
         return { agent, message: "A Nina deixou o roteiro pronto para você aprovar no Estúdio.", href: "/estudio" };
       }
       if (agent === "vera") {
-        await ctx.runMutation(api.vera.start, { businessId });
+        await ctx.runMutation(internal.vera.startInternal, { businessId });
         return { agent, message: "A Vera está perguntando às IAs onde comer — veja em Visibilidade.", href: "/visibilidade" };
       }
       if (agent === "lia") {
         // Rascunha agora as negativas sem resposta e sem rascunho; o que chegou de novo a Lia lê em seguida.
-        await ctx.runMutation(internal.nina.chargeBudget, {});
+        await ctx.runMutation(internal.nina.chargeBudget, { businessId });
         const drafted: number = await ctx.runAction(internal.lia.draftPending, { businessId });
         if (!(await ctx.runQuery(internal.ingest.store.liaBusy, { businessId }))) {
           await ctx.scheduler.runAfter(0, internal.lia.run, { businessId });
@@ -167,7 +182,7 @@ export const delegate = action({
             : "Nenhuma avaliação negativa sem resposta agora. A Lia segue de olho no que chegar.";
         return { agent, message, href: "/escuta?filtro=pendentes" };
       }
-      await ctx.runMutation(api.maya.runAgent, { businessId, agent });
+      await ctx.runMutation(internal.maya.runAgentInternal, { businessId, agent });
       return { agent, ...AGENT_DONE[agent] };
     } catch (error) {
       throw toUserError(error, "Não deu para delegar agora. Tente de novo.");

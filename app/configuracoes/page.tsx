@@ -1,33 +1,20 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { CheckCircle2, CircleDashed, FlaskConical, Loader2, RotateCcw, Save } from "lucide-react";
+import { CheckCircle2, CircleDashed, Loader2, Save } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
 import { IntegrationsConnect } from "@/components/app/integrations-connect";
-import { AdminTokenField } from "@/components/app/admin-token-field";
 import { AutoPublishToggle } from "@/components/app/auto-publish-toggle";
 import { KnowledgeSection } from "@/components/app/knowledge-section";
 import { Section } from "@/components/app/ui-bits";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
-import { getAdminToken } from "@/lib/admin-token";
 
 export default function ConfigPage() {
   return (
@@ -53,7 +40,6 @@ const CONNECTOR_COPY: Record<string, { label: string; what: string }> = {
 
 function Config({ business }: { business: Doc<"businesses"> }) {
   const update = useMutation(api.businesses.update);
-  const reset = useMutation(api.seed.resetDemo);
   const integrations = useQuery(api.integrations.status, {});
   const [form, setForm] = useState({
     name: business.name,
@@ -66,7 +52,6 @@ function Config({ business }: { business: Doc<"businesses"> }) {
     menu: business.menuHighlights.join(", "),
     whatsapp: business.ctas.whatsapp ?? "",
   });
-  const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -109,7 +94,6 @@ function Config({ business }: { business: Doc<"businesses"> }) {
               setSaving(true);
               try {
                 await update({
-                  adminToken: getAdminToken(),
                   businessId: business._id,
                   patch: {
                     name: form.name,
@@ -177,59 +161,12 @@ function Config({ business }: { business: Doc<"businesses"> }) {
         </ul>
       </Section>
 
-      <div className="lg:col-span-2">
-        <AdminTokenField />
-      </div>
       <IntegrationsConnect businessId={business._id} className="lg:col-span-2" />
 
       <AutoPublishToggle businessId={business._id} />
 
       <KnowledgeSection businessId={business._id} />
 
-      <section aria-labelledby="zona-demo" className="rounded-2xl border border-dashed border-amber-300 bg-amber-50/50 p-5 lg:col-span-2">
-        <h2 id="zona-demo" className="font-display flex items-center gap-2 text-lg">
-          <FlaskConical className="size-4 text-amber-700" aria-hidden="true" /> Zona de demonstração
-        </h2>
-        <p className="text-muted-foreground mt-1 mb-4 max-w-2xl text-sm">
-          Volta o restaurante fictício ao estado inicial: apaga avaliações, plano, tendências e posts e recria tudo do zero. As fotos e
-          vídeos da biblioteca são mantidos.
-        </p>
-        <AlertDialog>
-          <AlertDialogTrigger asChild>
-            <Button variant="outline" disabled={busy} className="bg-white">
-              {busy ? <Loader2 className="animate-spin" /> : <RotateCcw />} Recriar demo
-            </Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Recriar a demonstração?</AlertDialogTitle>
-              <AlertDialogDescription>
-                Respostas aprovadas, posts, plano da semana e tendências serão apagados e recriados. A biblioteca de mídia fica. Não dá para
-                desfazer.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancelar</AlertDialogCancel>
-              <AlertDialogAction
-                className="bg-destructive hover:bg-destructive/90 text-white"
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    await reset({ adminToken: getAdminToken() });
-                    toast.success("Demo recriada (a biblioteca de mídia foi mantida)");
-                  } catch (error) {
-                    toast.error((error as Error).message);
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                Sim, recriar
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      </section>
     </div>
   );
 }

@@ -115,6 +115,8 @@ export const run = internalAction({
 
       // 3. Clima (Open-Meteo).
       try {
+        // Negócio recém-criado ainda sem coordenadas (geocodificação pendente): sem clima nesta rodada.
+        if (!business.latitude && !business.longitude) throw new Error("sem coordenadas da cidade");
         const triggers = weatherTriggers(await weatherForecast(business.latitude, business.longitude));
         await log(`Clima ${business.city}: ${triggers.map((t) => t.label).join(", ") || "sem gatilhos"}`);
         for (const t of triggers) {

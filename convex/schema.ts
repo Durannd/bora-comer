@@ -1,3 +1,4 @@
+import { authTables } from "@convex-dev/auth/server";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { aspectValidator, slideValidator } from "./lib/slides";
@@ -30,7 +31,30 @@ const take = v.object({
   overlay: v.string(),
 });
 
+export const roleValidator = v.union(v.literal("dono"), v.literal("equipe"), v.literal("convidado"));
+
 export default defineSchema({
+  // Convex Auth: users, sessões, contas, códigos de verificação, refresh tokens e rate limit.
+  ...authTables,
+
+  // Quem pode ver/mexer em qual negócio. Toda função pública passa por convex/lib/tenancy.
+  memberships: defineTable({
+    userId: v.id("users"),
+    businessId: v.id("businesses"),
+    role: roleValidator,
+    createdAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_business_user", ["businessId", "userId"]),
+
+  // Envios de link mágico (teto por e-mail e global — ver convex/authLimits).
+  authEmailSends: defineTable({
+    email: v.string(),
+    at: v.number(),
+  })
+    .index("by_email", ["email", "at"])
+    .index("by_at", ["at"]),
+
   businesses: defineTable({
     slug: v.string(),
     name: v.string(),
@@ -53,7 +77,13 @@ export default defineSchema({
     placeId: v.optional(v.string()),
     // Publicação automática no Instagram real ao chegar o horário (padrão desligado: o dono clica "Publicar agora").
     autoPublish: v.optional(v.boolean()),
-  }).index("by_slug", ["slug"]),
+    // Tenant da demo pública (só sessões anônimas entram; recriado por seed.resetDemo).
+    isDemo: v.optional(v.boolean()),
+    createdBy: v.optional(v.id("users")),
+    createdAt: v.optional(v.number()),
+  })
+    .index("by_slug", ["slug"])
+    .index("by_demo", ["isDemo"]),
 
   competitors: defineTable({
     businessId: v.id("businesses"),
@@ -148,15 +178,7 @@ export default defineSchema({
     why: v.optional(v.string()),
     expectedImpact: v.optional(v.string()),
     delegateTo: v.optional(
-      v.union(
-        v.literal("lia"),
-        v.literal("nina"),
-        v.literal("davi"),
-        v.literal("theo"),
-        v.literal("radar"),
-        v.literal("vera"),
-        v.null(),
-      ),
+      v.union(v.literal("lia"), v.literal("nina"), v.literal("davi"), v.literal("theo"), v.literal("radar"), v.literal("vera"), v.null()),
     ),
     completedAt: v.optional(v.number()),
   }).index("by_business", ["businessId", "priority"]),
@@ -177,7 +199,9 @@ export default defineSchema({
     scenes: v.optional(v.array(v.object({ start: v.number(), end: v.number(), description: v.string(), score: v.number() }))),
     error: v.optional(v.string()),
     createdAt: v.number(),
-  }).index("by_business", ["businessId", "createdAt"]),
+  })
+    .index("by_business", ["businessId", "createdAt"])
+    .index("by_storage", ["storageId"]),
 
   posts: defineTable({
     businessId: v.id("businesses"),
@@ -323,11 +347,15 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_business", ["businessId", "createdAt"]),
 
-  // Orçamento diário de chamadas caras (LLM/Firecrawl) — protege a demo pública.
+  // Orçamento diário de chamadas caras (LLM/Firecrawl) por negócio. Linhas antigas sem businessId
+  // (orçamento global de antes do multi-tenant) ficam inertes.
   usage: defineTable({
     day: v.string(),
     units: v.number(),
-  }).index("by_day", ["day"]),
+    businessId: v.optional(v.id("businesses")),
+  })
+    .index("by_day", ["day"])
+    .index("by_business_day", ["businessId", "day"]),
 
   reports: defineTable({
     businessId: v.id("businesses"),
@@ -340,13 +368,17 @@ export default defineSchema({
   }).index("by_business", ["businessId", "createdAt"]),
 
   // Copiloto Boca: conversas do dono com o assistente (function calling sobre os dados do app).
+  // Cada conversa é de um usuário dentro de um negócio (convidados da demo não leem a conversa uns dos outros).
   chatThreads: defineTable({
     businessId: v.id("businesses"),
+    userId: v.optional(v.id("users")),
     title: v.string(),
     summary: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_business", ["businessId", "updatedAt"]),
+  })
+    .index("by_business", ["businessId", "updatedAt"])
+    .index("by_business_user", ["businessId", "userId", "updatedAt"]),
 
   chatMessages: defineTable({
     threadId: v.id("chatThreads"),
@@ -393,13 +425,7 @@ export default defineSchema({
   // Chaves de API por negócio, cifradas com AES-GCM (INTEGRATIONS_KEY). Nunca voltam ao cliente.
   integrations: defineTable({
     businessId: v.id("businesses"),
-    provider: v.union(
-      v.literal("google_places"),
-      v.literal("apify"),
-      v.literal("instagram"),
-      v.literal("firecrawl"),
-      v.literal("ifood"),
-    ),
+    provider: v.union(v.literal("google_places"), v.literal("apify"), v.literal("instagram"), v.literal("firecrawl"), v.literal("ifood")),
     cipherText: v.optional(v.string()),
     iv: v.optional(v.string()),
     last4: v.optional(v.string()),

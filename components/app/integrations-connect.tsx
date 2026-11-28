@@ -13,7 +13,6 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { relativeTime } from "@/lib/agents";
 import { cn } from "@/lib/utils";
-import { getAdminToken } from "@/lib/admin-token";
 
 type Provider = "google_places" | "apify" | "instagram";
 type IngestProvider = "google_places" | "apify_google_maps" | "apify_reclameaqui" | "apify_ifood" | "instagram";
@@ -99,7 +98,7 @@ export function IntegrationsConnect({ businessId, className }: { businessId: Id<
           onClick={async () => {
             setSyncingAll(true);
             try {
-              const out = await runAll({ businessId, adminToken: getAdminToken() });
+              const out = await runAll({ businessId });
               toast.success(`Sincronizando: ${out.scheduled.join(", ")}`, {
                 description: out.skipped.length
                   ? `Fora desta rodada: ${out.skipped.map((s) => `${s.label} (${s.reason})`).join("; ")}`
@@ -256,7 +255,7 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
           onClick={async () => {
             setSaving(true);
             try {
-              await save({ businessId, provider: card.provider, secret: secret.trim() || undefined, config, adminToken: getAdminToken() });
+              await save({ businessId, provider: card.provider, secret: secret.trim() || undefined, config });
               setSecret("");
               setConfig({});
               toast.success(`${card.title}: salvo`);
@@ -279,7 +278,7 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
             onClick={async () => {
               setSyncing(s.provider);
               try {
-                await runProvider({ businessId, provider: s.provider, adminToken: getAdminToken() });
+                await runProvider({ businessId, provider: s.provider });
                 toast.success(`Sincronizando ${s.label} — a Lia lê o que chegar`);
               } catch (error) {
                 toast.error(errorText(error));
@@ -299,7 +298,7 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
             className={cn("text-muted-foreground touch-hit")}
             onClick={async () => {
               try {
-                await disconnect({ businessId, provider: card.provider, adminToken: getAdminToken() });
+                await disconnect({ businessId, provider: card.provider });
                 toast.success(`${card.title}: chave removida`);
               } catch (error) {
                 toast.error(errorText(error));

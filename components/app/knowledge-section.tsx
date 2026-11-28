@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
-import { getAdminToken } from "@/lib/admin-token";
 
 const KINDS: Array<{ key: Doc<"knowledge">["kind"]; label: string; hint: string; placeholder: string }> = [
   {
@@ -57,7 +56,7 @@ export function KnowledgeSection({ businessId }: { businessId: Id<"businesses"> 
                       aria-label={`Remover: ${i.text}`}
                       className="text-muted-foreground hover:text-destructive touch-hit rounded-md p-1"
                       onClick={() =>
-                        remove({ id: i._id, adminToken: getAdminToken() }).catch((e) =>
+                        remove({ id: i._id }).catch((e) =>
                           toast.error((e as { data?: string }).data ?? "Não foi possível remover"),
                         )
                       }
@@ -75,7 +74,7 @@ export function KnowledgeSection({ businessId }: { businessId: Id<"businesses"> 
                   const text = drafts[k.key]?.trim();
                   if (!text) return;
                   try {
-                    await add({ businessId, kind: k.key, text, adminToken: getAdminToken() });
+                    await add({ businessId, kind: k.key, text });
                     setDrafts((d) => ({ ...d, [k.key]: "" }));
                   } catch (error) {
                     toast.error((error as { data?: string }).data ?? (error as Error).message);

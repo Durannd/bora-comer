@@ -1,6 +1,8 @@
 // Registro das execuções dos agentes: alimenta o "escritório virtual" em tempo real.
 import { v } from "convex/values";
-import { internalMutation, query } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { internalMutation, type QueryCtx } from "./_generated/server";
+import { tenantQuery } from "./lib/tenancy";
 import { agentValidator } from "./schema";
 
 export const start = internalMutation({
@@ -24,12 +26,15 @@ export const finish = internalMutation({
   },
 });
 
-export const recent = query({
-  args: { businessId: v.id("businesses"), limit: v.optional(v.number()) },
-  handler: async (ctx, { businessId, limit }) =>
-    ctx.db
-      .query("agentRuns")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .order("desc")
-      .take(limit ?? 30),
+export async function recentData(ctx: QueryCtx, businessId: Id<"businesses">, limit?: number) {
+  return ctx.db
+    .query("agentRuns")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .order("desc")
+    .take(Math.min(100, Math.max(1, limit ?? 30)));
+}
+
+export const recent = tenantQuery({
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, { businessId, limit }) => recentData(ctx, businessId, limit),
 });

@@ -9,6 +9,7 @@ import { AppShell } from "@/components/app/app-shell";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
+import { useBusiness } from "@/hooks/use-business";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { formatDateTime, type AgentKey } from "@/lib/agents";
 import { cn } from "@/lib/utils";
@@ -41,7 +42,7 @@ export default function VisibilidadePage() {
 }
 
 function MeasureButton() {
-  const business = useQuery(api.businesses.bySlug, {});
+  const business = useBusiness();
   const start = useMutation(api.vera.start);
   const [busy, setBusy] = useState(false);
   if (!business) return null;

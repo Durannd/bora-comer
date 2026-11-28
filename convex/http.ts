@@ -2,6 +2,7 @@
 import { httpRouter } from "convex/server";
 import { auth } from "./auth";
 import { previewHttp, recordClickHttp } from "./linksHttp";
+import { whatsappVerifyHttp, whatsappWebhookHttp } from "./whatsappHttp";
 
 const http = httpRouter();
 
@@ -10,5 +11,9 @@ auth.addHttpRoutes(http);
 // Link de WhatsApp rastreado: só o route handler do Next (com LINKS_SECRET) chama estas rotas.
 http.route({ path: "/clicks/record", method: "POST", handler: recordClickHttp });
 http.route({ path: "/clicks/preview", method: "GET", handler: previewHttp });
+
+// Copiloto no WhatsApp (Meta Cloud API): GET = handshake (verify token), POST = eventos assinados (app secret).
+http.route({ path: "/whatsapp/webhook", method: "GET", handler: whatsappVerifyHttp });
+http.route({ path: "/whatsapp/webhook", method: "POST", handler: whatsappWebhookHttp });
 
 export default http;

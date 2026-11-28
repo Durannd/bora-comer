@@ -71,6 +71,7 @@ import type * as lib_text from "../lib/text.js";
 import type * as lib_trendScore from "../lib/trendScore.js";
 import type * as lib_triage from "../lib/triage.js";
 import type * as lib_visibility from "../lib/visibility.js";
+import type * as lib_whatsapp from "../lib/whatsapp.js";
 import type * as lib_workOrders from "../lib/workOrders.js";
 import type * as links from "../links.js";
 import type * as linksHttp from "../linksHttp.js";
@@ -91,6 +92,8 @@ import type * as tenancy from "../tenancy.js";
 import type * as theo from "../theo.js";
 import type * as trends from "../trends.js";
 import type * as vera from "../vera.js";
+import type * as whatsapp from "../whatsapp.js";
+import type * as whatsappHttp from "../whatsappHttp.js";
 import type * as workOrders from "../workOrders.js";
 
 import type {
@@ -163,6 +166,7 @@ declare const fullApi: ApiFromModules<{
   "lib/trendScore": typeof lib_trendScore;
   "lib/triage": typeof lib_triage;
   "lib/visibility": typeof lib_visibility;
+  "lib/whatsapp": typeof lib_whatsapp;
   "lib/workOrders": typeof lib_workOrders;
   links: typeof links;
   linksHttp: typeof linksHttp;
@@ -183,6 +187,8 @@ declare const fullApi: ApiFromModules<{
   theo: typeof theo;
   trends: typeof trends;
   vera: typeof vera;
+  whatsapp: typeof whatsapp;
+  whatsappHttp: typeof whatsappHttp;
   workOrders: typeof workOrders;
 }>;
 

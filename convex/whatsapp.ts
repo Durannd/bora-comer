@@ -1,0 +1,883 @@
+// Copiloto Boca no WhatsApp (WhatsApp Cloud API da Meta). O WhatsApp é só mais um CANAL do mesmo motor:
+// texto/áudio viram mensagem numa conversa do copiloto (chatThreads.channel = "whatsapp") e o mesmo
+// `copilot.respond` responde; ações de escrita viram botões que executam a mesma confirmação da web.
+//
+// Fluxo: webhook (convex/whatsappHttp) → `ingest` (idempotência por wamid + rate limit, atômico) →
+// `processInbound` (agendado) → copiloto/biblioteca → `deliverReply` (agendado por copilot.patchMessage).
+// Identidade: o telefone (wa_id) → memberships.by_phone → membershipOf (mesmas regras da web, inclusive
+// demo ↔ conta de demo). Só telefones cadastrados explicitamente na membership entram.
+// Tudo aqui é interno: nenhuma função pública nova (o único ponto de entrada é o webhook assinado).
+import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { resolvePendingAction, startTurn } from "./copilot";
+import { transcribeAudio } from "./diary";
+import { audioMime, MAX_AUDIO_BYTES } from "./lib/diary";
+import { hasGemini } from "./lib/gemini";
+import { can, deniedMessage, type Capability } from "./lib/permissions";
+import { consumeBudget } from "./lib/protect";
+import { membershipOf, visibleToViewer, type Tenant } from "./lib/tenancy";
+import {
+  clip,
+  command,
+  GRAPH_BASE,
+  graphPayload,
+  isMetaMediaUrl,
+  MAX_INBOUND_MEDIA_BYTES,
+  MAX_OUTBOUND_VIDEO_BYTES,
+  parseReplyId,
+  phoneVariants,
+  previewOf,
+  RATE_LIMIT,
+  replyId,
+  SERVICE_WINDOW_MS,
+  splitMessage,
+  toWhatsappText,
+  whatsappConfig,
+  type InboundPayload,
+  type OutboundMessage,
+  type WhatsappConfig,
+} from "./lib/whatsapp";
+import { insertLibraryMedia, siteBase } from "./media";
+import { approvePost, publishPostNow, rejectPost } from "./posts";
+
+type DbCtx = QueryCtx | MutationCtx;
+
+/** Uma conversa do WhatsApp continua a mesma enquanto houver troca; depois de 24h parada, começa outra. */
+const THREAD_IDLE_MS = 24 * 60 * 60 * 1000;
+
+export const UNKNOWN_PHONE_MESSAGE =
+  "Oi! Este número não está cadastrado no Boca a Boca. Peça ao dono do negócio para adicionar seu WhatsApp na tela Equipe e escreva de novo.";
+const LIMIT_MESSAGE = "Recebi muitas mensagens em pouco tempo. Espere uns minutos e tente de novo.";
+const HELP_MESSAGE =
+  "Sou o *Boca*, o copiloto do seu negócio. Por aqui você pode:\n• perguntar (texto ou áudio) sobre avaliações, posts e o plano\n• mandar fotos e vídeos para a biblioteca da Nina\n• confirmar ações pelos botões\n\nTem mais de um negócio? Escreva *trocar negócio*.";
+const UNSUPPORTED_MESSAGE = "Por aqui eu entendo texto, áudio, fotos e vídeos.";
+const GENERIC_ERROR = "Tive um problema agora. Tente de novo em instantes.";
+
+const payloadValidator = v.object({
+  text: v.optional(v.string()),
+  caption: v.optional(v.string()),
+  mediaId: v.optional(v.string()),
+  mimeType: v.optional(v.string()),
+  filename: v.optional(v.string()),
+  voice: v.optional(v.boolean()),
+  replyId: v.optional(v.string()),
+  replyTitle: v.optional(v.string()),
+});
+
+// ---------- Identidade ----------
+
+/** Negócios (e usuário em cada um) ligados a este telefone, já com as regras de acesso da web. */
+export async function candidatesFor(ctx: DbCtx, phone: string): Promise<Tenant[]> {
+  const out: Tenant[] = [];
+  const seen = new Set<string>();
+  for (const variant of phoneVariants(phone)) {
+    const rows = await ctx.db
+      .query("memberships")
+      .withIndex("by_phone", (q) => q.eq("phone", variant))
+      .take(20);
+    for (const m of rows) {
+      const key = `${m.businessId}:${m.userId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      // membershipOf: negócio existe, membership vale e a regra demo ↔ conta de demo.
+      const tenant = await membershipOf(ctx, m.userId, m.businessId);
+      if (tenant) out.push(tenant);
+    }
+  }
+  return out.sort((a, b) => a.business.name.localeCompare(b.business.name, "pt-BR"));
+}
+
+async function sessionOf(ctx: DbCtx, phone: string): Promise<Doc<"whatsappSessions"> | null> {
+  return ctx.db
+    .query("whatsappSessions")
+    .withIndex("by_phone", (q) => q.eq("phone", phone))
+    .unique();
+}
+
+/** Tenant atual do telefone: o único negócio, ou o escolhido na sessão. */
+function currentTenant(candidates: Tenant[], session: Doc<"whatsappSessions"> | null): Tenant | null {
+  if (candidates.length === 1) return candidates[0];
+  return candidates.find((c) => c.businessId === session?.businessId && c.userId === session?.userId) ?? null;
+}
+
+/** Tenant verificado para (telefone, negócio, usuário) — tudo revalidado no banco a cada clique/mensagem. */
+async function requirePhoneTenant(
+  ctx: DbCtx,
+  phone: string,
+  match: { businessId: Id<"businesses">; userId?: Id<"users"> },
+  cap?: Capability,
+): Promise<Tenant> {
+  const tenant = (await candidatesFor(ctx, phone)).find(
+    (c) => c.businessId === match.businessId && (!match.userId || c.userId === match.userId),
+  );
+  if (!tenant) throw new ConvexError("Item não encontrado.");
+  if (cap && !can(tenant.role, cap)) throw new ConvexError(deniedMessage(tenant.role, cap));
+  return tenant;
+}
+
+// ---------- Entrada (webhook) ----------
+
+/**
+ * Chamado pelo webhook com as mensagens já validadas pela assinatura. Na MESMA transação: ignora wamid
+ * repetido, aplica o rate limit por telefone, atualiza a janela de 24h e agenda o processamento.
+ */
+export const ingest = internalMutation({
+  args: {
+    messages: v.array(
+      v.object({ wamid: v.string(), from: v.string(), type: v.string(), timestamp: v.number(), payload: payloadValidator }),
+    ),
+  },
+  handler: async (ctx, { messages }): Promise<{ accepted: number; duplicates: number; limited: number }> => {
+    let accepted = 0;
+    let duplicates = 0;
+    let limited = 0;
+    const now = Date.now();
+    for (const m of messages) {
+      const dup = await ctx.db
+        .query("whatsappInbound")
+        .withIndex("by_wamid", (q) => q.eq("wamid", m.wamid))
+        .first();
+      if (dup) {
+        duplicates++;
+        continue;
+      }
+      const recent = await ctx.db
+        .query("whatsappInbound")
+        .withIndex("by_phone", (q) => q.eq("phone", m.from).gte("at", now - RATE_LIMIT.windowMs))
+        .take(RATE_LIMIT.max + 1);
+      const overLimit = recent.length >= RATE_LIMIT.max;
+      const inboundId = await ctx.db.insert("whatsappInbound", {
+        wamid: m.wamid,
+        phone: m.from,
+        type: m.type,
+        payload: overLimit ? undefined : JSON.stringify(m.payload),
+        status: overLimit ? "limitada" : "recebida",
+        at: now,
+      });
+      let session = await sessionOf(ctx, m.from);
+      if (!session) {
+        const id = await ctx.db.insert("whatsappSessions", { phone: m.from, lastInboundAt: now });
+        session = (await ctx.db.get(id))!;
+      } else {
+        await ctx.db.patch(session._id, { lastInboundAt: now });
+      }
+      if (overLimit) {
+        limited++;
+        // Um aviso por janela do rate limit (não responde a cada mensagem do flood).
+        if (!session.limitNoticeAt || now - session.limitNoticeAt > RATE_LIMIT.windowMs) {
+          await ctx.db.patch(session._id, { limitNoticeAt: now });
+          await ctx.scheduler.runAfter(0, internal.whatsapp.sendNotice, { phone: m.from, text: LIMIT_MESSAGE });
+        }
+        continue;
+      }
+      accepted++;
+      await ctx.scheduler.runAfter(0, internal.whatsapp.processInbound, { inboundId });
+    }
+    return { accepted, duplicates, limited };
+  },
+});
+
+type InboundContext = {
+  inbound: Doc<"whatsappInbound">;
+  payload: InboundPayload;
+  candidates: Array<{ businessId: Id<"businesses">; userId: Id<"users">; role: Tenant["role"]; name: string }>;
+  current: { businessId: Id<"businesses">; userId: Id<"users">; role: Tenant["role"]; name: string } | null;
+  unknownNoticeAt: number | null;
+};
+
+export const inboundContext = internalQuery({
+  args: { inboundId: v.id("whatsappInbound") },
+  handler: async (ctx, { inboundId }): Promise<InboundContext | null> => {
+    const inbound = await ctx.db.get(inboundId);
+    if (!inbound || inbound.status !== "recebida") return null;
+    const candidates = await candidatesFor(ctx, inbound.phone);
+    const session = await sessionOf(ctx, inbound.phone);
+    const slim = (t: Tenant) => ({ businessId: t.businessId, userId: t.userId, role: t.role, name: t.business.name });
+    const current = currentTenant(candidates, session);
+    let payload: InboundPayload = {};
+    try {
+      payload = JSON.parse(inbound.payload ?? "{}") as InboundPayload;
+    } catch {
+      payload = {};
+    }
+    return {
+      inbound,
+      payload,
+      candidates: candidates.map(slim),
+      current: current ? slim(current) : null,
+      unknownNoticeAt: session?.unknownNoticeAt ?? null,
+    };
+  },
+});
+
+/** Fim do processamento: a mensagem não guarda conteúdo depois de tratada (só o wamid para idempotência). */
+export const finishInbound = internalMutation({
+  args: { inboundId: v.id("whatsappInbound"), status: v.union(v.literal("processada"), v.literal("erro")) },
+  handler: async (ctx, { inboundId, status }): Promise<void> => {
+    const row = await ctx.db.get(inboundId);
+    if (row) await ctx.db.patch(inboundId, { status, payload: undefined });
+  },
+});
+
+/** Telefone desconhecido: um aviso por dia (sem vazar nada, sem gastar orçamento de negócio nenhum). */
+export const claimUnknownNotice = internalMutation({
+  args: { phone: v.string() },
+  handler: async (ctx, { phone }): Promise<boolean> => {
+    const session = await sessionOf(ctx, phone);
+    const now = Date.now();
+    if (session?.unknownNoticeAt && now - session.unknownNoticeAt < 24 * 3600000) return false;
+    if (session) await ctx.db.patch(session._id, { unknownNoticeAt: now });
+    else await ctx.db.insert("whatsappSessions", { phone, lastInboundAt: now, unknownNoticeAt: now });
+    return true;
+  },
+});
+
+/** Telefone em mais de um negócio: guarda a mensagem para depois da escolha (ou limpa, em "trocar negócio"). */
+export const askBusiness = internalMutation({
+  args: { phone: v.string(), inboundId: v.optional(v.id("whatsappInbound")) },
+  handler: async (ctx, { phone, inboundId }): Promise<void> => {
+    const session = await sessionOf(ctx, phone);
+    if (!session) return;
+    await ctx.db.patch(session._id, { businessId: undefined, userId: undefined, threadId: undefined, pendingInboundId: inboundId });
+  },
+});
+
+/** Escolha na lista: revalida que o negócio é deste telefone e reprocessa a mensagem que estava esperando. */
+export const chooseBusiness = internalMutation({
+  args: { phone: v.string(), businessId: v.string() },
+  handler: async (ctx, { phone, businessId }): Promise<{ name: string } | null> => {
+    const id = ctx.db.normalizeId("businesses", businessId);
+    const tenant = id ? (await candidatesFor(ctx, phone)).find((c) => c.businessId === id) : undefined;
+    const session = await sessionOf(ctx, phone);
+    if (!tenant || !session) return null;
+    const pending = session.pendingInboundId ? await ctx.db.get(session.pendingInboundId) : null;
+    await ctx.db.patch(session._id, {
+      businessId: tenant.businessId,
+      userId: tenant.userId,
+      threadId: undefined,
+      pendingInboundId: undefined,
+    });
+    if (pending && pending.phone === phone && pending.status === "recebida" && Date.now() - pending.at < 3600000) {
+      await ctx.scheduler.runAfter(0, internal.whatsapp.processInbound, { inboundId: pending._id });
+    }
+    return { name: tenant.business.name };
+  },
+});
+
+/** Texto (ou áudio transcrito, ou legenda) → pergunta na conversa de WhatsApp do usuário. */
+export const startWhatsappTurn = internalMutation({
+  args: { phone: v.string(), businessId: v.id("businesses"), userId: v.id("users"), text: v.string() },
+  handler: async (ctx, { phone, businessId, userId, text }): Promise<{ threadId: Id<"chatThreads">; messageId: Id<"chatMessages"> }> => {
+    const tenant = await requirePhoneTenant(ctx, phone, { businessId, userId }, "copiloto_usar");
+    const session = await sessionOf(ctx, phone);
+    const previous = session?.threadId ? await ctx.db.get(session.threadId) : null;
+    const reuse =
+      previous &&
+      previous.channel === "whatsapp" &&
+      previous.businessId === tenant.businessId &&
+      previous.userId === tenant.userId &&
+      Date.now() - previous.updatedAt < THREAD_IDLE_MS;
+    const result = await startTurn(ctx, {
+      businessId: tenant.businessId,
+      userId: tenant.userId,
+      threadId: reuse ? previous._id : undefined,
+      text,
+      channel: "whatsapp",
+    });
+    if (session) await ctx.db.patch(session._id, { threadId: result.threadId, businessId: tenant.businessId, userId: tenant.userId });
+    return result;
+  },
+});
+
+/** Botões ✅/✖️: mesma lógica do `copilot.confirmAction`, com a identidade vinda do telefone. */
+export const confirmFromWhatsapp = internalMutation({
+  args: { phone: v.string(), messageId: v.string(), accept: v.boolean() },
+  handler: async (ctx, { phone, messageId, accept }): Promise<{ ok: boolean; message: string }> => {
+    const id = ctx.db.normalizeId("chatMessages", messageId);
+    const msg = id ? await ctx.db.get(id) : null;
+    const thread = msg ? await ctx.db.get(msg.threadId) : null;
+    if (!msg || !thread?.userId) throw new ConvexError("Essa conversa não foi encontrada.");
+    // A conversa precisa ser do usuário ligado a ESTE telefone, com a membership ainda valendo.
+    const tenant = await requirePhoneTenant(ctx, phone, { businessId: thread.businessId, userId: thread.userId }, "copiloto_usar").catch(
+      () => {
+        throw new ConvexError("Essa conversa não foi encontrada.");
+      },
+    );
+    return resolvePendingAction(ctx, { msg, thread, tenant, accept });
+  },
+});
+
+/** Aprova carimbando também a publicação imediata (igual a Aprovar + Publicar agora no Estúdio). */
+export const postDecision = internalMutation({
+  args: {
+    phone: v.string(),
+    postId: v.string(),
+    decision: v.union(v.literal("aprovar_post"), v.literal("rejeitar_post")),
+  },
+  handler: async (ctx, { phone, postId, decision }): Promise<string> => {
+    const id = ctx.db.normalizeId("posts", postId);
+    const post = id ? await ctx.db.get(id) : null;
+    if (!post) throw new ConvexError("Post não encontrado.");
+    const session = await sessionOf(ctx, phone);
+    const tenant = await requirePhoneTenant(
+      ctx,
+      phone,
+      { businessId: post.businessId, userId: session?.businessId === post.businessId ? session.userId : undefined },
+      "conteudo_publicar",
+    );
+    if (!visibleToViewer(post.createdByUserId, tenant.userId)) throw new ConvexError("Post não encontrado.");
+    if (decision === "rejeitar_post") {
+      if (post.status !== "aprovacao") return "Esse post já saiu da fila de aprovação.";
+      await rejectPost(ctx, post);
+      return "Post rejeitado. Se veio de uma tendência, ela voltou para o radar.";
+    }
+    if (post.status === "aprovacao") {
+      // Exigências da publicação: o MP4 do Reel e os JPEGs dos slides são gerados no navegador (Estúdio).
+      if (post.format === "reel" && !(post.render.status === "pronto" && post.render.url))
+        return "O vídeo deste Reel ainda não foi gerado. Abra o Estúdio no app, gere o vídeo e aprove por lá (ou volte aqui depois).";
+      if (post.slides?.length && (post.slideImages?.length ?? 0) !== post.slides.length)
+        return "As imagens dos slides são geradas no app: abra o Estúdio e aprove este post por lá.";
+      await approvePost(ctx, post);
+    } else if (post.status !== "agendado") {
+      return post.status === "publicado" ? "Esse post já foi publicado." : "Esse post já saiu da fila de aprovação.";
+    }
+    const fresh = (await ctx.db.get(post._id))!;
+    await publishPostNow(ctx, fresh);
+    return tenant.business.isDemo
+      ? "Aprovado! Publicando agora (na demo a publicação pode ser simulada). Eu aviso no app quando sair."
+      : "Aprovado! Publicando agora no Instagram. Acompanhe no Estúdio.";
+  },
+});
+
+/** Mídia recebida → biblioteca: mesmo caminho do upload da web (tetos, orçamento, análise da Nina). */
+export const saveInboundMedia = internalMutation({
+  args: {
+    phone: v.string(),
+    businessId: v.id("businesses"),
+    userId: v.id("users"),
+    storageId: v.id("_storage"),
+    filename: v.string(),
+    contentType: v.string(),
+  },
+  handler: async (ctx, args): Promise<Id<"media">> => {
+    const tenant = await requirePhoneTenant(ctx, args.phone, { businessId: args.businessId, userId: args.userId }, "midia_enviar");
+    return insertLibraryMedia(ctx, tenant, { storageId: args.storageId, filename: args.filename, contentType: args.contentType });
+  },
+});
+
+/** Áudio custa uma unidade (a transcrição chama o Gemini), igual à URL de upload do diário. */
+export const chargeAudio = internalMutation({
+  args: { phone: v.string(), businessId: v.id("businesses"), userId: v.id("users") },
+  handler: async (ctx, args): Promise<void> => {
+    const tenant = await requirePhoneTenant(ctx, args.phone, { businessId: args.businessId, userId: args.userId }, "copiloto_usar");
+    await consumeBudget(ctx, tenant.businessId, 1);
+  },
+});
+
+// ---------- Processamento ----------
+
+const errorText = (error: unknown) => (error instanceof ConvexError ? String(error.data) : GENERIC_ERROR);
+
+export const processInbound = internalAction({
+  args: { inboundId: v.id("whatsappInbound") },
+  handler: async (ctx, { inboundId }): Promise<void> => {
+    const data = await ctx.runQuery(internal.whatsapp.inboundContext, { inboundId });
+    if (!data) return;
+    const { inbound, payload, candidates } = data;
+    const phone = inbound.phone;
+    const reply = (...messages: OutboundMessage[]) => sendMessages(ctx, phone, messages);
+    let keep = false;
+    let failed = false;
+    try {
+      if (!candidates.length) {
+        if (await ctx.runMutation(internal.whatsapp.claimUnknownNotice, { phone }))
+          await reply({ kind: "text", text: UNKNOWN_PHONE_MESSAGE });
+        return;
+      }
+      const action = inbound.type === "interactive" ? parseReplyId(payload.replyId) : null;
+      const cmd = inbound.type === "text" ? command(payload.text) : null;
+
+      // Escolha de negócio (lista) e "trocar negócio".
+      if (action?.kind === "negocio") {
+        const chosen = await ctx.runMutation(internal.whatsapp.chooseBusiness, { phone, businessId: action.businessId });
+        await reply({
+          kind: "text",
+          text: chosen ? `Pronto, agora falamos de *${chosen.name}*. Pode perguntar.` : "Não achei esse negócio. Escreva *trocar negócio*.",
+        });
+        return;
+      }
+      if (cmd === "ajuda") {
+        await reply({ kind: "text", text: HELP_MESSAGE });
+        return;
+      }
+      // Cliques em botões resolvem o negócio pelo próprio documento (revalidado na mutation).
+      if (action?.kind === "confirmar" || action?.kind === "cancelar") {
+        const out = await ctx.runMutation(internal.whatsapp.confirmFromWhatsapp, {
+          phone,
+          messageId: action.messageId,
+          accept: action.kind === "confirmar",
+        });
+        const text =
+          out.message === "Esta ação já foi resolvida."
+            ? out.message
+            : out.ok
+              ? action.kind === "confirmar"
+                ? `✅ Feito: ${out.message}.`
+                : "Cancelado."
+              : `Não deu: ${out.message}`;
+        await reply({ kind: "text", text });
+        return;
+      }
+      if (action?.kind === "aprovar_post" || action?.kind === "rejeitar_post") {
+        const text = await ctx.runMutation(internal.whatsapp.postDecision, { phone, postId: action.postId, decision: action.kind });
+        await reply({ kind: "text", text });
+        return;
+      }
+      if (action?.kind === "editar_post") {
+        const base = siteBase();
+        await reply({
+          kind: "text",
+          text: base ? `Abra o Estúdio para editar: ${base}/estudio` : "Abra o Estúdio no app para editar este post.",
+        });
+        return;
+      }
+
+      const current = data.current;
+      if (cmd === "trocar_negocio" || (!current && candidates.length > 1)) {
+        await ctx.runMutation(internal.whatsapp.askBusiness, { phone, inboundId: cmd ? undefined : inboundId });
+        keep = !cmd; // a mensagem espera a escolha e é processada depois
+        await reply({
+          kind: "list",
+          body: cmd ? "Com qual negócio você quer falar?" : "Seu número está em mais de um negócio. Com qual você quer falar?",
+          button: "Escolher negócio",
+          rows: candidates.map((c) => ({ id: replyId({ kind: "negocio", businessId: c.businessId }), title: c.name })),
+        });
+        return;
+      }
+      if (!current) {
+        await reply({ kind: "text", text: "Não achei esse negócio. Escreva *trocar negócio*." });
+        return;
+      }
+      const who = { phone, businessId: current.businessId, userId: current.userId };
+      const ask = async (text: string) => {
+        await ctx.runMutation(internal.whatsapp.startWhatsappTurn, { ...who, text });
+        await markRead(inbound.wamid);
+      };
+
+      switch (inbound.type) {
+        case "text":
+        case "button": {
+          if (!can(current.role, "copiloto_usar")) {
+            await reply({ kind: "text", text: deniedMessage(current.role, "copiloto_usar") });
+            return;
+          }
+          await ask(payload.text ?? "");
+          return;
+        }
+        case "audio": {
+          if (!can(current.role, "copiloto_usar")) {
+            await reply({ kind: "text", text: deniedMessage(current.role, "copiloto_usar") });
+            return;
+          }
+          if (!hasGemini()) {
+            await reply({ kind: "text", text: "Ainda não consigo ouvir áudios por aqui. Pode escrever?" });
+            return;
+          }
+          const mime = audioMime(payload.mimeType);
+          if (!mime || !payload.mediaId) {
+            await reply({ kind: "text", text: UNSUPPORTED_MESSAGE });
+            return;
+          }
+          await ctx.runMutation(internal.whatsapp.chargeAudio, who);
+          // Privacidade: o áudio fica só em memória (nunca vai para o storage), igual ao diário.
+          const file = await downloadMedia(payload.mediaId, MAX_AUDIO_BYTES, "Áudio longo demais (até 1 minuto).");
+          await ask(await transcribeAudio(file.bytes, mime));
+          return;
+        }
+        case "image":
+        case "video":
+        case "document": {
+          const mime = (payload.mimeType ?? "").split(";")[0].trim().toLowerCase();
+          if (!payload.mediaId || !/^(image|video)\//.test(mime)) {
+            await reply({ kind: "text", text: "Por aqui a biblioteca aceita só fotos e vídeos." });
+            return;
+          }
+          // Capacidade ANTES de baixar qualquer coisa (revalidada na mutation que cria a mídia).
+          if (!can(current.role, "midia_enviar")) {
+            await reply({ kind: "text", text: deniedMessage(current.role, "midia_enviar") });
+            return;
+          }
+          const file = await downloadMedia(payload.mediaId, MAX_INBOUND_MEDIA_BYTES, "Arquivo acima de 14 MB. Envie um corte menor.");
+          const storageId = await ctx.storage.store(new Blob([file.bytes], { type: mime }));
+          try {
+            await ctx.runMutation(internal.whatsapp.saveInboundMedia, {
+              ...who,
+              storageId,
+              filename: payload.filename ?? defaultFilename(mime, inbound.at),
+              contentType: mime,
+            });
+          } catch (error) {
+            await ctx.storage.delete(storageId).catch(() => undefined);
+            throw error;
+          }
+          const video = mime.startsWith("video/");
+          await reply({
+            kind: "text",
+            text: `Recebi ${video ? "o vídeo" : "a foto"}! Já está na biblioteca e a Nina está analisando…`,
+          });
+          // Legenda vira pergunta para o copiloto (se o papel conversa com ele).
+          if (payload.caption?.trim() && can(current.role, "copiloto_usar")) {
+            await ask(`Mandei ${video ? "um vídeo" : "uma foto"} pela biblioteca do WhatsApp com esta legenda: ${payload.caption.trim()}`);
+          }
+          return;
+        }
+        case "reaction":
+          return;
+        default:
+          await reply({ kind: "text", text: UNSUPPORTED_MESSAGE });
+      }
+    } catch (error) {
+      failed = !(error instanceof ConvexError);
+      if (failed) console.error("whatsapp.process", inbound.type, (error as Error).message);
+      await reply({ kind: "text", text: errorText(error) }).catch(() => undefined);
+    } finally {
+      if (!keep) await ctx.runMutation(internal.whatsapp.finishInbound, { inboundId, status: failed ? "erro" : "processada" });
+    }
+  },
+});
+
+function defaultFilename(mime: string, at: number): string {
+  const ext =
+    mime
+      .split("/")[1]
+      ?.replace("jpeg", "jpg")
+      .replace(/[^a-z0-9]/g, "") || "bin";
+  return `whatsapp-${new Date(at).toISOString().slice(0, 19).replace(/[:T]/g, "-")}.${ext}`;
+}
+
+// ---------- Saída ----------
+
+/** Resposta do copiloto terminou (agendado por copilot.patchMessage em conversas de WhatsApp). */
+export const replyContext = internalQuery({
+  args: { messageId: v.id("chatMessages") },
+  handler: async (
+    ctx,
+    { messageId },
+  ): Promise<{ phone: string; content: string; status: string; pending: { label: string } | null } | null> => {
+    const msg = await ctx.db.get(messageId);
+    const thread = msg ? await ctx.db.get(msg.threadId) : null;
+    if (!msg || !thread?.userId || thread.channel !== "whatsapp") return null;
+    const phone = await phoneFor(ctx, thread.businessId, thread.userId, thread._id);
+    if (!phone) return null;
+    return {
+      phone,
+      content: msg.content,
+      status: msg.status,
+      pending: msg.pendingAction && !msg.pendingAction.outcome ? { label: msg.pendingAction.label } : null,
+    };
+  },
+});
+
+/**
+ * Telefone para responder: o wa_id da sessão desta conversa (exatamente como o WhatsApp mandou) ou,
+ * sem sessão, o telefone cadastrado na membership.
+ */
+async function phoneFor(
+  ctx: DbCtx,
+  businessId: Id<"businesses">,
+  userId: Id<"users">,
+  threadId?: Id<"chatThreads">,
+): Promise<string | null> {
+  if (threadId) {
+    const byThread = await ctx.db
+      .query("whatsappSessions")
+      .withIndex("by_thread", (q) => q.eq("threadId", threadId))
+      .first();
+    if (byThread) return byThread.phone;
+  }
+  const membership = await ctx.db
+    .query("memberships")
+    .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", userId))
+    .unique();
+  if (!membership?.phone) return null;
+  for (const variant of phoneVariants(membership.phone)) {
+    const session = await sessionOf(ctx, variant);
+    if (session) return session.phone;
+  }
+  return membership.phone;
+}
+
+export const deliverReply = internalAction({
+  args: { messageId: v.id("chatMessages") },
+  handler: async (ctx, { messageId }): Promise<void> => {
+    const data = await ctx.runQuery(internal.whatsapp.replyContext, { messageId });
+    if (!data) return;
+    const text = toWhatsappText(data.content) || (data.status === "erro" ? GENERIC_ERROR : "");
+    const messages: OutboundMessage[] = splitMessage(text).map((t) => ({ kind: "text" as const, text: t }));
+    if (data.pending) {
+      messages.push({
+        kind: "buttons",
+        body: `*Confirma?*\n${toWhatsappText(data.pending.label)}`,
+        buttons: [
+          { id: replyId({ kind: "confirmar", messageId }), title: "✅ Confirmar" },
+          { id: replyId({ kind: "cancelar", messageId }), title: "✖️ Cancelar" },
+        ],
+      });
+    }
+    await sendMessages(ctx, data.phone, messages);
+  },
+});
+
+export const sendNotice = internalAction({
+  args: { phone: v.string(), text: v.string() },
+  handler: async (ctx, { phone, text }): Promise<void> => {
+    await sendMessages(ctx, phone, [{ kind: "text", text }]);
+  },
+});
+
+/** Para o agente principal: texto livre ao membro (respeita a janela de 24h; fora dela não envia). */
+export const sendText = internalAction({
+  args: { businessId: v.id("businesses"), userId: v.id("users"), text: v.string() },
+  handler: async (ctx, { businessId, userId, text }): Promise<SendResult> => {
+    const phone = await ctx.runQuery(internal.whatsapp.memberPhone, { businessId, userId });
+    if (!phone) return { sent: 0, skipped: 0, reason: "sem telefone cadastrado" };
+    return sendMessages(
+      ctx,
+      phone,
+      splitMessage(toWhatsappText(text)).map((t) => ({ kind: "text" as const, text: t })),
+    );
+  },
+});
+
+export const memberPhone = internalQuery({
+  args: { businessId: v.id("businesses"), userId: v.id("users") },
+  handler: async (ctx, { businessId, userId }): Promise<string | null> => {
+    if (!(await membershipOf(ctx, userId, businessId))) return null;
+    return phoneFor(ctx, businessId, userId);
+  },
+});
+
+type PreviewContext =
+  | { ok: false; reason: string }
+  | {
+      ok: true;
+      phone: string;
+      canPublish: boolean;
+      status: Doc<"posts">["status"];
+      format: Doc<"posts">["format"];
+      title: string;
+      caption: string;
+      videoUrl: string | null;
+      videoTooBig: boolean;
+      imageUrls: string[];
+    };
+
+export const previewContext = internalQuery({
+  args: { businessId: v.id("businesses"), userId: v.id("users"), postId: v.id("posts") },
+  handler: async (ctx, { businessId, userId, postId }): Promise<PreviewContext> => {
+    const tenant = await membershipOf(ctx, userId, businessId);
+    const post = await ctx.db.get(postId);
+    if (!tenant || !post || post.businessId !== businessId || !visibleToViewer(post.createdByUserId, userId))
+      return { ok: false, reason: "post não encontrado" };
+    const phone = await phoneFor(ctx, businessId, userId);
+    if (!phone) return { ok: false, reason: "sem telefone cadastrado" };
+    let videoUrl: string | null = null;
+    let videoTooBig = false;
+    if (post.format === "reel" && post.render.status === "pronto" && post.render.url) {
+      videoUrl = post.render.url;
+      // Vídeo gerado no navegador fica no storage: confere o tamanho (WhatsApp aceita até 16 MB).
+      const storageId =
+        post.render.provider === "navegador" && post.render.jobId ? ctx.db.system.normalizeId("_storage", post.render.jobId) : null;
+      const meta = storageId ? await ctx.db.system.get(storageId) : null;
+      if (meta && meta.size > MAX_OUTBOUND_VIDEO_BYTES) videoTooBig = true;
+    }
+    const slideUrls = (await Promise.all((post.slideImages ?? []).map((id) => ctx.storage.getUrl(id)))).filter((u): u is string =>
+      Boolean(u),
+    );
+    let imageUrls = slideUrls;
+    if (!imageUrls.length && !videoUrl) {
+      // Sem slides gerados: a primeira foto real dos cortes (mídia visível para este usuário).
+      for (const take of post.takes) {
+        const m = await ctx.db.get(take.mediaId);
+        if (m?.kind === "image" && m.storageId && visibleToViewer(m.uploaderUserId, userId)) {
+          const url = await ctx.storage.getUrl(m.storageId);
+          if (url) {
+            imageUrls = [url];
+            break;
+          }
+        }
+      }
+    }
+    const caption = [post.caption, post.hashtags.join(" ")].filter(Boolean).join("\n\n");
+    return {
+      ok: true,
+      phone,
+      canPublish: can(tenant.role, "conteudo_publicar"),
+      status: post.status,
+      format: post.format,
+      title: post.title,
+      caption,
+      videoUrl,
+      videoTooBig,
+      imageUrls: imageUrls.slice(0, 10),
+    };
+  },
+});
+
+/**
+ * Prévia de um post no WhatsApp: vídeo do Reel (render.url) ou imagens dos slides, a legenda e os botões
+ * "Aprovar e publicar" / "Editar no app" / "Rejeitar" (aprovar/rejeitar só para quem tem conteudo_publicar).
+ * O copiloto pode expor isto como ferramenta depois (o negócio e o usuário vêm da conversa verificada).
+ */
+export const sendPostPreview = internalAction({
+  args: { businessId: v.id("businesses"), userId: v.id("users"), postId: v.id("posts") },
+  handler: async (ctx, args): Promise<SendResult> => {
+    const p = await ctx.runQuery(internal.whatsapp.previewContext, args);
+    if (!p.ok) return { sent: 0, skipped: 0, reason: p.reason };
+    const header = `*${p.title}*`;
+    const messages: OutboundMessage[] = [];
+    if (p.videoUrl && !p.videoTooBig) {
+      messages.push({ kind: "video", link: p.videoUrl, caption: `${header}\n\n${p.caption}` });
+    } else if (p.imageUrls.length) {
+      p.imageUrls.forEach((link, i) =>
+        messages.push({ kind: "image", link, ...(i === 0 ? { caption: `${header}\n\n${p.caption}` } : {}) }),
+      );
+    } else {
+      messages.push({ kind: "text", text: `${header}\n\n${p.caption}` });
+    }
+    if (p.videoUrl && p.videoTooBig) messages.push({ kind: "text", text: `O vídeo é grande para o WhatsApp. Assista aqui: ${p.videoUrl}` });
+    if (p.format === "reel" && !p.videoUrl)
+      messages.push({ kind: "text", text: "O vídeo deste Reel ainda precisa ser gerado no Estúdio (no app)." });
+
+    const pendingDecision = p.status === "aprovacao" || p.status === "agendado";
+    const buttons = [
+      ...(p.canPublish && pendingDecision
+        ? [{ id: replyId({ kind: "aprovar_post", postId: args.postId }), title: "Aprovar e publicar" }]
+        : []),
+      { id: replyId({ kind: "editar_post", postId: args.postId }), title: "Editar no app" },
+      ...(p.canPublish && p.status === "aprovacao"
+        ? [{ id: replyId({ kind: "rejeitar_post", postId: args.postId }), title: "Rejeitar" }]
+        : []),
+    ];
+    messages.push({
+      kind: "buttons",
+      body: p.canPublish ? "O que faço com este post?" : "Seu papel não aprova posts; dá para ver e editar no app.",
+      buttons,
+    });
+    return sendMessages(ctx, p.phone, messages);
+  },
+});
+
+// ---------- Graph API ----------
+
+export type SendResult = { sent: number; skipped: number; reason?: string };
+
+export const windowFor = internalQuery({
+  args: { phone: v.string() },
+  handler: async (ctx, { phone }): Promise<number | null> => (await sessionOf(ctx, phone))?.lastInboundAt ?? null,
+});
+
+export const logOutbound = internalMutation({
+  args: {
+    rows: v.array(
+      v.object({
+        phone: v.string(),
+        kind: v.string(),
+        status: v.union(v.literal("enviada"), v.literal("fora_da_janela"), v.literal("erro"), v.literal("desligado")),
+        preview: v.string(),
+        wamid: v.optional(v.string()),
+        error: v.optional(v.string()),
+      }),
+    ),
+  },
+  handler: async (ctx, { rows }): Promise<void> => {
+    const at = Date.now();
+    for (const row of rows) await ctx.db.insert("whatsappOutbound", { ...row, at });
+  },
+});
+
+/**
+ * Envia em ordem. Sem configuração: registra "desligado". Fora da janela de 24h: registra "fora_da_janela"
+ * e não envia. TODO(templates): fora da janela, mandar um template aprovado pela Meta (ex.: "post pronto
+ * para aprovar") que reabre a conversa quando o usuário responde.
+ */
+async function sendMessages(ctx: ActionCtx, phone: string, messages: OutboundMessage[]): Promise<SendResult> {
+  if (!messages.length) return { sent: 0, skipped: 0 };
+  const cfg = whatsappConfig();
+  const lastInboundAt = await ctx.runQuery(internal.whatsapp.windowFor, { phone });
+  const inWindow = lastInboundAt !== null && Date.now() - lastInboundAt < SERVICE_WINDOW_MS;
+  const rows: Array<{
+    phone: string;
+    kind: string;
+    status: "enviada" | "fora_da_janela" | "erro" | "desligado";
+    preview: string;
+    wamid?: string;
+    error?: string;
+  }> = [];
+  let sent = 0;
+  for (const message of messages) {
+    const base = { phone, kind: message.kind, preview: previewOf(message) };
+    if (!cfg) {
+      rows.push({ ...base, status: "desligado" });
+      continue;
+    }
+    if (!inWindow) {
+      rows.push({ ...base, status: "fora_da_janela" });
+      continue;
+    }
+    try {
+      const out = await graphJson<{ messages?: Array<{ id?: string }> }>(cfg, `/${cfg.phoneNumberId}/messages`, {
+        method: "POST",
+        body: JSON.stringify(graphPayload(phone, message)),
+      });
+      rows.push({ ...base, status: "enviada", wamid: out.messages?.[0]?.id });
+      sent++;
+    } catch (error) {
+      rows.push({ ...base, status: "erro", error: clip((error as Error).message, 200) });
+    }
+  }
+  await ctx.runMutation(internal.whatsapp.logOutbound, { rows });
+  const skipped = messages.length - sent;
+  return { sent, skipped, ...(!cfg ? { reason: "integração desligada" } : !inWindow ? { reason: "fora da janela de 24h" } : {}) };
+}
+
+/** Chamada autenticada à Graph API. Erros nunca carregam o token (só status e a mensagem da Meta). */
+async function graphJson<T>(cfg: WhatsappConfig, path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(`${GRAPH_BASE}${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${cfg.token}`, "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(20000),
+  });
+  const body = (await res.json().catch(() => ({}))) as { error?: { message?: string; code?: number } } & T;
+  if (!res.ok)
+    throw new Error(`Graph ${res.status}${body.error?.code ? ` (${body.error.code})` : ""}: ${clip(body.error?.message ?? "erro", 160)}`);
+  return body;
+}
+
+/** Baixa a mídia recebida: GET /{media-id} → url (host da Meta) → download com o token. */
+async function downloadMedia(mediaId: string, maxBytes: number, tooBig: string): Promise<{ bytes: ArrayBuffer; mime: string }> {
+  const cfg = whatsappConfig();
+  if (!cfg) throw new ConvexError("O WhatsApp não está configurado.");
+  const meta = await graphJson<{ url?: string; mime_type?: string; file_size?: number }>(cfg, `/${encodeURIComponent(mediaId)}`);
+  if (Number(meta.file_size) > maxBytes) throw new ConvexError(tooBig);
+  if (!isMetaMediaUrl(meta.url)) throw new Error("URL de mídia inesperada");
+  const res = await fetch(meta.url!, { headers: { Authorization: `Bearer ${cfg.token}` }, signal: AbortSignal.timeout(60000) });
+  if (!res.ok) throw new Error(`download ${res.status}`);
+  if (Number(res.headers.get("content-length") ?? 0) > maxBytes) throw new ConvexError(tooBig);
+  const bytes = await res.arrayBuffer();
+  if (bytes.byteLength > maxBytes) throw new ConvexError(tooBig);
+  if (!bytes.byteLength) throw new Error("mídia vazia");
+  return { bytes, mime: meta.mime_type ?? "" };
+}
+
+/** "Visto" + digitando… enquanto o copiloto pensa (melhor esforço: falha aqui não atrapalha a resposta). */
+async function markRead(wamid: string): Promise<void> {
+  const cfg = whatsappConfig();
+  if (!cfg) return;
+  await graphJson(cfg, `/${cfg.phoneNumberId}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ messaging_product: "whatsapp", status: "read", message_id: wamid, typing_indicator: { type: "text" } }),
+  }).catch(() => undefined);
+}

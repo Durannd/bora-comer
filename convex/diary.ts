@@ -142,32 +142,41 @@ export const transcribe = tenantAction({
     const check = await ctx.runQuery(internal.diary.audioCheck, { storageId });
     if (!check.ok) throw new ConvexError(check.erro);
     try {
-      if (!hasGemini()) throw new ConvexError("A transcrição precisa do Gemini configurado. Digite o texto por enquanto.");
-      const blob = await ctx.storage.get(storageId);
+      const blob = await ctx.storage.get(storageId).catch(() => null);
       if (!blob) throw new ConvexError("Não achei o áudio. Grave de novo.");
-      const data = arrayBufferToBase64(await blob.arrayBuffer());
-      const out = await geminiJson<{ texto: string }>({
-        system: TRANSCRIBE_PROMPT,
-        parts: [{ inlineData: { mimeType: check.mime, data } }, { text: "Transcreva o áudio acima." }],
-        schema: TRANSCRIBE_SCHEMA,
-        temperature: 0,
-        maxOutputTokens: 1200,
-        timeoutMs: 45000,
-        retries: 1,
-      });
-      const text = cleanTranscript(out.texto);
-      if (!text) throw new ConvexError("Não entendi o áudio. Tente falar mais perto do microfone.");
-      return { text };
-    } catch (error) {
-      if (error instanceof ConvexError) throw error;
-      console.error("diary.transcribe", (error as Error).message);
-      throw new ConvexError("Não consegui transcrever agora. Tente de novo ou digite o texto.");
+      return { text: await transcribeAudio(await blob.arrayBuffer(), check.mime) };
     } finally {
       // Privacidade: o áudio cru nunca fica guardado.
       await ctx.storage.delete(storageId).catch(() => undefined);
     }
   },
 });
+
+/**
+ * Transcrição do áudio em memória (tela do copiloto e áudio do WhatsApp, que nunca vai para o storage).
+ * Erros sempre como ConvexError com texto amigável. O orçamento é consumido por quem chama.
+ */
+export async function transcribeAudio(bytes: ArrayBuffer, mime: string): Promise<string> {
+  if (!hasGemini()) throw new ConvexError("A transcrição precisa do Gemini configurado. Digite o texto por enquanto.");
+  try {
+    const out = await geminiJson<{ texto: string }>({
+      system: TRANSCRIBE_PROMPT,
+      parts: [{ inlineData: { mimeType: mime, data: arrayBufferToBase64(bytes) } }, { text: "Transcreva o áudio acima." }],
+      schema: TRANSCRIBE_SCHEMA,
+      temperature: 0,
+      maxOutputTokens: 1200,
+      timeoutMs: 45000,
+      retries: 1,
+    });
+    const text = cleanTranscript(out.texto);
+    if (!text) throw new ConvexError("Não entendi o áudio. Tente falar mais perto do microfone.");
+    return text;
+  } catch (error) {
+    if (error instanceof ConvexError) throw error;
+    console.error("diary.transcribe", (error as Error).message);
+    throw new ConvexError("Não consegui transcrever agora. Tente de novo ou digite o texto.");
+  }
+}
 
 // ---------- Internos ----------
 

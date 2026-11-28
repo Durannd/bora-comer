@@ -438,6 +438,8 @@ export default defineSchema({
     summary: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
+    // Canal da conversa: sem campo = web; "whatsapp" = a resposta também é entregue no WhatsApp (convex/whatsapp).
+    channel: v.optional(v.literal("whatsapp")),
   })
     .index("by_business", ["businessId", "updatedAt"])
     .index("by_business_user", ["businessId", "userId", "updatedAt"]),
@@ -483,6 +485,48 @@ export default defineSchema({
     suggestions: v.optional(v.array(v.string())),
     createdAt: v.number(),
   }).index("by_thread", ["threadId", "createdAt"]),
+
+  // Copiloto no WhatsApp (convex/whatsapp): cada mensagem recebida (idempotência pelo wamid e rate limit
+  // por telefone). Não guarda o conteúdo da mensagem, só o mínimo para o processamento agendado.
+  whatsappInbound: defineTable({
+    wamid: v.string(),
+    phone: v.string(), // wa_id exatamente como o WhatsApp mandou (a resposta vai para ele)
+    type: v.string(),
+    // Só o necessário para processar (texto/legenda/id da mídia/id do botão); apagado depois.
+    payload: v.optional(v.string()),
+    status: v.union(v.literal("recebida"), v.literal("processada"), v.literal("limitada"), v.literal("erro")),
+    at: v.number(),
+  })
+    .index("by_wamid", ["wamid"])
+    .index("by_phone", ["phone", "at"]),
+
+  // Sessão por telefone: qual negócio/usuário/conversa está ativo e quando o usuário escreveu por último
+  // (janela de 24h da Meta para mensagens livres).
+  whatsappSessions: defineTable({
+    phone: v.string(),
+    userId: v.optional(v.id("users")),
+    businessId: v.optional(v.id("businesses")),
+    threadId: v.optional(v.id("chatThreads")),
+    lastInboundAt: v.number(),
+    // Mensagem que chegou antes da escolha do negócio (reprocessada depois da escolha).
+    pendingInboundId: v.optional(v.id("whatsappInbound")),
+    // Avisos que não se repetem a cada mensagem (número não cadastrado, limite de mensagens).
+    unknownNoticeAt: v.optional(v.number()),
+    limitNoticeAt: v.optional(v.number()),
+  })
+    .index("by_phone", ["phone"])
+    .index("by_thread", ["threadId"]),
+
+  // Registro dos envios (sem o token; texto só como prévia curta). "fora_da_janela" = não enviado (24h).
+  whatsappOutbound: defineTable({
+    phone: v.string(),
+    kind: v.string(),
+    status: v.union(v.literal("enviada"), v.literal("fora_da_janela"), v.literal("erro"), v.literal("desligado")),
+    preview: v.string(),
+    wamid: v.optional(v.string()),
+    error: v.optional(v.string()),
+    at: v.number(),
+  }).index("by_phone", ["phone", "at"]),
 
   // Chaves de API por negócio, cifradas com AES-GCM (INTEGRATIONS_KEY). Nunca voltam ao cliente.
   integrations: defineTable({

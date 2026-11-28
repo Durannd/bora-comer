@@ -6,7 +6,16 @@ import { internalAction, internalMutation, internalQuery, type MutationCtx, type
 import { arrayBufferToBase64 } from "./lib/base64";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
-import { authedMutation, docMutation, guestOwnerOf, isDemoUser, tenantMutation, tenantQuery, visibleToViewer } from "./lib/tenancy";
+import {
+  authedMutation,
+  docMutation,
+  guestOwnerOf,
+  isDemoUser,
+  tenantMutation,
+  tenantQuery,
+  type Tenant,
+  visibleToViewer,
+} from "./lib/tenancy";
 import { cut, normalizeTag, stringList } from "./lib/text";
 import { DEMO_MEDIA, fallbackScenes, isDemoMediaPath, stockDescription } from "./lib/demoMedia";
 
@@ -81,41 +90,52 @@ export const create = tenantMutation({
     contentType: v.string(),
     durationSec: v.optional(v.number()),
   },
-  handler: async (ctx, args) => {
-    const kind = args.contentType.startsWith("video/") ? "video" : "image";
-    if (!args.contentType.startsWith("video/") && !args.contentType.startsWith("image/"))
-      throw new ConvexError("Envie apenas fotos ou vídeos.");
-    // O arquivo precisa existir e não pode já pertencer a outro negócio.
-    if (!(await ctx.db.system.get(args.storageId))) throw new ConvexError("Arquivo não encontrado — envie de novo.");
-    const reused = await ctx.db
-      .query("media")
-      .withIndex("by_storage", (q) => q.eq("storageId", args.storageId))
-      .first();
-    if (reused && (reused.businessId !== args.businessId || !visibleToViewer(reused.uploaderUserId, ctx.tenant.userId)))
-      throw new ConvexError("Arquivo não encontrado — envie de novo.");
-    // O mesmo arquivo não vira duas mídias (cada mídia custa uma análise do Gemini).
-    if (reused) return reused._id;
-    const isDemo = Boolean(ctx.tenant.business.isDemo);
-    const guest = guestOwnerOf(ctx.tenant);
-    const rows = await mediaRows(ctx, args.businessId, mediaCap(isDemo));
-    if (isDemo) assertDemoCaps(rows, guest);
-    else if (rows.length >= mediaCap(false)) throw new ConvexError(capMessage(false));
-    await consumeBudget(ctx, args.businessId, 1);
-    const mediaId = await ctx.db.insert("media", {
-      businessId: args.businessId,
-      storageId: args.storageId,
-      filename: args.filename.slice(0, 200),
-      contentType: args.contentType,
-      durationSec: args.durationSec,
-      kind,
-      status: "pendente",
-      createdAt: Date.now(),
-      uploaderUserId: guest,
-    });
-    await ctx.scheduler.runAfter(0, internal.media.analyze, { mediaId });
-    return mediaId;
-  },
+  handler: async (ctx, args) => insertLibraryMedia(ctx, ctx.tenant, args),
 });
+
+/**
+ * Arquivo já no storage → mídia da biblioteca (tela do Estúdio e WhatsApp): confere o arquivo, os tetos,
+ * o orçamento e agenda a análise da Nina. Quem chama já verificou a membership (e a capacidade).
+ */
+export async function insertLibraryMedia(
+  ctx: MutationCtx,
+  tenant: Tenant,
+  args: { storageId: Id<"_storage">; filename: string; contentType: string; durationSec?: number },
+): Promise<Id<"media">> {
+  const businessId = tenant.businessId;
+  const kind = args.contentType.startsWith("video/") ? "video" : "image";
+  if (!args.contentType.startsWith("video/") && !args.contentType.startsWith("image/"))
+    throw new ConvexError("Envie apenas fotos ou vídeos.");
+  // O arquivo precisa existir e não pode já pertencer a outro negócio.
+  if (!(await ctx.db.system.get(args.storageId))) throw new ConvexError("Arquivo não encontrado — envie de novo.");
+  const reused = await ctx.db
+    .query("media")
+    .withIndex("by_storage", (q) => q.eq("storageId", args.storageId))
+    .first();
+  if (reused && (reused.businessId !== businessId || !visibleToViewer(reused.uploaderUserId, tenant.userId)))
+    throw new ConvexError("Arquivo não encontrado — envie de novo.");
+  // O mesmo arquivo não vira duas mídias (cada mídia custa uma análise do Gemini).
+  if (reused) return reused._id;
+  const isDemo = Boolean(tenant.business.isDemo);
+  const guest = guestOwnerOf(tenant);
+  const rows = await mediaRows(ctx, businessId, mediaCap(isDemo));
+  if (isDemo) assertDemoCaps(rows, guest);
+  else if (rows.length >= mediaCap(false)) throw new ConvexError(capMessage(false));
+  await consumeBudget(ctx, businessId, 1);
+  const mediaId = await ctx.db.insert("media", {
+    businessId,
+    storageId: args.storageId,
+    filename: args.filename.slice(0, 200),
+    contentType: args.contentType,
+    durationSec: args.durationSec,
+    kind,
+    status: "pendente",
+    createdAt: Date.now(),
+    uploaderUserId: guest,
+  });
+  await ctx.scheduler.runAfter(0, internal.media.analyze, { mediaId });
+  return mediaId;
+}
 
 export const list = tenantQuery({
   args: {},

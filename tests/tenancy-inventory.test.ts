@@ -27,8 +27,17 @@ const RAW_ALLOWLIST = new Set([
 const HTTP_ALLOWLIST = new Set([
   "linksHttp.recordClickHttp", // POST /clicks/record: conta o clique do /r/<code> (visitante já vem em hash)
   "linksHttp.previewHttp", // GET /clicks/preview: nome público + mensagem, só para link ativo do tenant demo
+  // Webhook do WhatsApp (Meta): sem LINKS_SECRET, cada um tem a própria guarda (ver WEBHOOK_GUARDS).
+  "whatsappHttp.whatsappVerifyHttp", // GET /whatsapp/webhook: só devolve o hub.challenge com o verify token certo
+  "whatsappHttp.whatsappWebhookHttp", // POST /whatsapp/webhook: só aceita corpo assinado (X-Hub-Signature-256)
 ]);
-const HTTP_ROUTES = ["/clicks/record", "/clicks/preview"];
+// Rotas do router de topo (o webhook do WhatsApp tem GET e POST no mesmo caminho).
+const HTTP_ROUTES = ["/clicks/record", "/clicks/preview", "/whatsapp/webhook", "/whatsapp/webhook"];
+/** Guarda obrigatória no começo das HTTP actions que não usam o LINKS_SECRET. */
+const WEBHOOK_GUARDS: Record<string, string> = {
+  "whatsappHttp.whatsappVerifyHttp": "verifyHandshake(",
+  "whatsappHttp.whatsappWebhookHttp": "if (!(await verifySignature(raw",
+};
 
 import { ROLE_CAPABILITIES, type Capability } from "../convex/lib/permissions";
 
@@ -146,6 +155,8 @@ const CLASSIFICATION: Record<string, Access> = {
   "team.setPhone": "read", // handler: o próprio WhatsApp, ou o dono edita o de qualquer um
   "linksHttp.recordClickHttp": "http",
   "linksHttp.previewHttp": "http",
+  "whatsappHttp.whatsappVerifyHttp": "http",
+  "whatsappHttp.whatsappWebhookHttp": "http",
 };
 
 const TENANT_WRAPPERS = ["tenantQuery", "tenantMutation", "tenantAction", "docQuery", "docMutation", "docAction"];
@@ -203,8 +214,15 @@ describe("inventário multi-tenant das funções públicas", () => {
       const [mod, name] = key.split(".");
       const src = readFileSync(join(ROOT, `${mod}.ts`), "utf8");
       const body = src.slice(src.indexOf(`export const ${name} = httpAction(`));
-      // Toda HTTP action da allowlist passa pela checagem do segredo antes de qualquer coisa.
-      expect(body.slice(0, 200)).toContain("if (!authorized(req))");
+      // Toda HTTP action da allowlist passa pela checagem do segredo (ou da assinatura) antes de qualquer coisa.
+      if (WEBHOOK_GUARDS[key]) {
+        const head = body.slice(0, 500);
+        expect(head).toContain(WEBHOOK_GUARDS[key]);
+        // Nada de banco antes da guarda.
+        expect(head.indexOf("ctx.run")).toSatisfy((i: number) => i === -1 || i > head.indexOf(WEBHOOK_GUARDS[key]));
+      } else {
+        expect(body.slice(0, 200)).toContain("if (!authorized(req))");
+      }
     }
   });
 

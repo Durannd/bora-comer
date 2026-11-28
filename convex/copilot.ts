@@ -60,7 +60,18 @@ import {
   type GeminiContent,
 } from "./lib/copilot";
 import { consumeBudget, EMPTY_LIBRARY_MESSAGE, LIBRARY_ANALYZING_MESSAGE, libraryProblem } from "./lib/protect";
-import { authedMutation, docQuery, membershipOf, requireMember, STAFF, tenantMutation, tenantQuery, type Role, visibleToViewer } from "./lib/tenancy";
+import {
+  authedMutation,
+  docQuery,
+  membershipOf,
+  requireMember,
+  STAFF,
+  tenantMutation,
+  tenantQuery,
+  type Role,
+  type Tenant,
+  visibleToViewer,
+} from "./lib/tenancy";
 import { insertVisibilityAction } from "./vera";
 import { profileTextFor } from "./businesses";
 import { markApproved } from "./lib/approve";
@@ -103,43 +114,60 @@ export const messages = docQuery(
 export const send = tenantMutation({
   perm: "copiloto_usar",
   args: { threadId: v.optional(v.id("chatThreads")), text: v.string() },
-  handler: async (ctx, { businessId, threadId, text }): Promise<{ threadId: Id<"chatThreads">; messageId: Id<"chatMessages"> }> => {
-    const clean = text.trim();
-    if (!clean) throw new ConvexError("Escreva uma pergunta.");
-    if (clean.length > MAX_INPUT_CHARS) throw new ConvexError(`Mensagem longa demais (máximo de ${MAX_INPUT_CHARS} caracteres).`);
-    const { userId } = ctx.tenant;
-
-    const now = Date.now();
-    let id = threadId;
-    if (id) {
-      const thread = await ctx.db.get(id);
-      if (!thread || thread.businessId !== businessId || thread.userId !== userId) throw new ConvexError("Conversa não encontrada.");
-      const last = await ctx.db
-        .query("chatMessages")
-        .withIndex("by_thread", (q) => q.eq("threadId", thread._id))
-        .order("desc")
-        .first();
-      if (last?.status === "gerando" && now - last.createdAt < 120000) {
-        throw new ConvexError("Ainda estou respondendo a última mensagem.");
-      }
-      await ctx.db.patch(thread._id, { updatedAt: now });
-    } else {
-      id = await ctx.db.insert("chatThreads", { businessId, userId, title: threadTitle(clean), createdAt: now, updatedAt: now });
-    }
-    await consumeBudget(ctx, businessId, 1);
-    await ctx.db.insert("chatMessages", { threadId: id, role: "user", content: clean, status: "ok", createdAt: now });
-    const messageId = await ctx.db.insert("chatMessages", {
-      threadId: id,
-      role: "assistant",
-      content: "",
-      status: "gerando",
-      toolCalls: [],
-      createdAt: now + 1,
-    });
-    await ctx.scheduler.runAfter(0, internal.copilot.respond, { messageId });
-    return { threadId: id, messageId };
-  },
+  handler: async (ctx, { businessId, threadId, text }): Promise<{ threadId: Id<"chatThreads">; messageId: Id<"chatMessages"> }> =>
+    startTurn(ctx, { businessId, userId: ctx.tenant.userId, threadId, text }),
 });
+
+/**
+ * Uma pergunta nova na conversa (web ou outro canal, ex.: WhatsApp): cria/continua a conversa DO usuário,
+ * consome o orçamento e agenda `respond`. Quem chama já conferiu a membership (o usuário vem verificado).
+ */
+export async function startTurn(
+  ctx: MutationCtx,
+  args: { businessId: Id<"businesses">; userId: Id<"users">; threadId?: Id<"chatThreads">; text: string; channel?: "whatsapp" },
+): Promise<{ threadId: Id<"chatThreads">; messageId: Id<"chatMessages"> }> {
+  const { businessId, userId, threadId, channel } = args;
+  const clean = args.text.trim();
+  if (!clean) throw new ConvexError("Escreva uma pergunta.");
+  if (clean.length > MAX_INPUT_CHARS) throw new ConvexError(`Mensagem longa demais (máximo de ${MAX_INPUT_CHARS} caracteres).`);
+
+  const now = Date.now();
+  let id = threadId;
+  if (id) {
+    const thread = await ctx.db.get(id);
+    if (!thread || thread.businessId !== businessId || thread.userId !== userId) throw new ConvexError("Conversa não encontrada.");
+    const last = await ctx.db
+      .query("chatMessages")
+      .withIndex("by_thread", (q) => q.eq("threadId", thread._id))
+      .order("desc")
+      .first();
+    if (last?.status === "gerando" && now - last.createdAt < 120000) {
+      throw new ConvexError("Ainda estou respondendo a última mensagem.");
+    }
+    await ctx.db.patch(thread._id, { updatedAt: now });
+  } else {
+    id = await ctx.db.insert("chatThreads", {
+      businessId,
+      userId,
+      title: threadTitle(clean),
+      createdAt: now,
+      updatedAt: now,
+      ...(channel ? { channel } : {}),
+    });
+  }
+  await consumeBudget(ctx, businessId, 1);
+  await ctx.db.insert("chatMessages", { threadId: id, role: "user", content: clean, status: "ok", createdAt: now });
+  const messageId = await ctx.db.insert("chatMessages", {
+    threadId: id,
+    role: "assistant",
+    content: "",
+    status: "gerando",
+    toolCalls: [],
+    createdAt: now + 1,
+  });
+  await ctx.scheduler.runAfter(0, internal.copilot.respond, { messageId });
+  return { threadId: id, messageId };
+}
 
 /** Só a base de conhecimento é restrita à equipe (igual à tela Negócio); o resto segue a UI normal. */
 const STAFF_TOOLS = new Set(["adicionar_conhecimento"]);
@@ -157,43 +185,56 @@ export const confirmAction = authedMutation({
     // Mesma resposta para "não existe" e "não é seu": a conversa é do usuário que a abriu.
     if (!msg || !thread || thread.userId !== ctx.userId) throw new ConvexError("Conversa não encontrada.");
     const tenant = await requireMember(ctx, thread.businessId);
-    if (!msg.pendingAction) throw new ConvexError("Não há ação pendente nesta mensagem.");
-    if (msg.status === "gerando") throw new ConvexError("Espere eu terminar de responder para confirmar.");
-    const pending = msg.pendingAction;
-    if (pending.outcome) return { ok: pending.outcome.status !== "erro", message: "Esta ação já foi resolvida." };
-    const calls = msg.toolCalls ?? [];
-    const idx = calls.findIndex((c) => c.name === pending.tool && c.status === "aguardando_confirmacao");
-
-    const finish = async (status: "confirmada" | "recusada" | "erro", message: string, followUp: string) => {
-      const now = Date.now();
-      const toolCalls = calls.map((c, i) => (i === idx ? { ...c, status, resultSummary: short(message, 120) } : c));
-      await ctx.db.patch(messageId, {
-        toolCalls,
-        pendingAction: { ...pending, outcome: { status, message: short(message, 200), at: now } },
-      });
-      // Registro curto na conversa: o histórico (e o modelo, na próxima pergunta) sabe o que aconteceu.
-      await ctx.db.insert("chatMessages", { threadId: thread._id, role: "assistant", content: followUp, status: "ok", createdAt: now });
-      await ctx.db.patch(thread._id, { updatedAt: now });
-    };
-
-    if (!accept) {
-      await finish("recusada", "cancelada pelo dono", "Cancelado.");
-      return { ok: true, message: "Ação cancelada." };
-    }
-    let result: string;
-    try {
-      // Toda falha acontece ANTES da primeira escrita (validação, trava, orçamento): capturar é seguro.
-      if (STAFF_TOOLS.has(pending.tool) && !STAFF.includes(tenant.role)) throw new ConvexError(STAFF_ONLY_MESSAGE);
-      result = await executeWrite(ctx, tenant.businessId, tenant.role, pending.tool, parseArgs(pending.args), tenant.userId);
-    } catch (error) {
-      const reason = error instanceof ConvexError ? String(error.data) : "Não consegui concluir a ação agora. Tente de novo em instantes.";
-      await finish("erro", reason, `Não deu: ${reason}`);
-      return { ok: false, message: reason };
-    }
-    await finish("confirmada", result, `Feito: ${result}.`);
-    return { ok: true, message: result };
+    return resolvePendingAction(ctx, { msg, thread, tenant, accept });
   },
 });
+
+/**
+ * Confirma/recusa a ação pendente de uma mensagem (web e WhatsApp). Quem chama já conferiu que a conversa
+ * é de `tenant.userId` e que a membership vale. Nunca lança depois de validar: o resultado (ou o erro)
+ * fica gravado no próprio cartão e numa mensagem curta do assistente.
+ */
+export async function resolvePendingAction(
+  ctx: MutationCtx,
+  { msg, thread, tenant, accept }: { msg: Doc<"chatMessages">; thread: Doc<"chatThreads">; tenant: Tenant; accept: boolean },
+): Promise<{ ok: boolean; message: string }> {
+  const messageId = msg._id;
+  if (!msg.pendingAction) throw new ConvexError("Não há ação pendente nesta mensagem.");
+  if (msg.status === "gerando") throw new ConvexError("Espere eu terminar de responder para confirmar.");
+  const pending = msg.pendingAction;
+  if (pending.outcome) return { ok: pending.outcome.status !== "erro", message: "Esta ação já foi resolvida." };
+  const calls = msg.toolCalls ?? [];
+  const idx = calls.findIndex((c) => c.name === pending.tool && c.status === "aguardando_confirmacao");
+
+  const finish = async (status: "confirmada" | "recusada" | "erro", message: string, followUp: string) => {
+    const now = Date.now();
+    const toolCalls = calls.map((c, i) => (i === idx ? { ...c, status, resultSummary: short(message, 120) } : c));
+    await ctx.db.patch(messageId, {
+      toolCalls,
+      pendingAction: { ...pending, outcome: { status, message: short(message, 200), at: now } },
+    });
+    // Registro curto na conversa: o histórico (e o modelo, na próxima pergunta) sabe o que aconteceu.
+    await ctx.db.insert("chatMessages", { threadId: thread._id, role: "assistant", content: followUp, status: "ok", createdAt: now });
+    await ctx.db.patch(thread._id, { updatedAt: now });
+  };
+
+  if (!accept) {
+    await finish("recusada", "cancelada pelo dono", "Cancelado.");
+    return { ok: true, message: "Ação cancelada." };
+  }
+  let result: string;
+  try {
+    // Toda falha acontece ANTES da primeira escrita (validação, trava, orçamento): capturar é seguro.
+    if (STAFF_TOOLS.has(pending.tool) && !STAFF.includes(tenant.role)) throw new ConvexError(STAFF_ONLY_MESSAGE);
+    result = await executeWrite(ctx, tenant.businessId, tenant.role, pending.tool, parseArgs(pending.args), tenant.userId);
+  } catch (error) {
+    const reason = error instanceof ConvexError ? String(error.data) : "Não consegui concluir a ação agora. Tente de novo em instantes.";
+    await finish("erro", reason, `Não deu: ${reason}`);
+    return { ok: false, message: reason };
+  }
+  await finish("confirmada", result, `Feito: ${result}.`);
+  return { ok: true, message: result };
+}
 
 // ---------- Escrita (validação na proposta e execução na confirmação) ----------
 
@@ -613,6 +654,11 @@ export const patchMessage = internalMutation({
     if (!current || (current.status !== "gerando" && patch.status === undefined)) return;
     const clean = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
     await ctx.db.patch(messageId, clean);
+    // Canal externo: a resposta terminou (qualquer saída do respond passa por aqui) → entrega no WhatsApp.
+    if (current.status === "gerando" && (patch.status === "ok" || patch.status === "erro")) {
+      const thread = await ctx.db.get(current.threadId);
+      if (thread?.channel === "whatsapp") await ctx.scheduler.runAfter(0, internal.whatsapp.deliverReply, { messageId });
+    }
   },
 });
 

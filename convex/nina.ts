@@ -183,6 +183,7 @@ export const generate = internalAction({
       // Playbook: só os princípios que casam com o formato escolhido, o objetivo e a origem do post.
       const playbook = selectPrinciples({
         format: plan.format,
+        niche: business.niche,
         goal: goalFromText(business.goal, insight?.kind),
         trendKind: trend?.kind,
         insightKind: insight?.kind,

@@ -79,6 +79,7 @@ export const plan = internalAction({
       const playbook = playbookBlock(
         selectPrinciples({
           format: "plano",
+          niche: business.niche,
           goal: goalFromText(business.goal),
           insightKind: topInsights[0]?.kind,
           focus: ["reputacao_resposta", "horario_frequencia", "cta"],

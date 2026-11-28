@@ -1,5 +1,7 @@
-// Playbook de estratégia de conteúdo para food: neuromarketing/ciência comportamental aplicada
-// a restaurante pequeno. TS puro (sem Convex) — usado nos prompts e na UI (chips).
+// Playbook de estratégia de conteúdo para pequeno comércio local: neuromarketing/ciência comportamental
+// aplicada a negócio pequeno (comida, varejo, serviços). TS puro (sem Convex) — usado nos prompts e na UI (chips).
+// `escopo`: "comida" só entra para nicho de comida (vapor, chapa, combo…); "geral" é o equivalente para os
+// demais nichos; sem escopo vale para todos (e o texto do comoAplicar é neutro).
 // Cada princípio respeita as travas de lib/guards.ts: nada de escassez falsa, oferta inventada,
 // prova social fabricada ou pressão sobre público vulnerável.
 
@@ -26,17 +28,7 @@ export type Categoria =
 export type Formato = "reel" | "carrossel" | "foto" | "plano";
 export type Objetivo = "pedido" | "alcance" | "reputacao" | "salao" | "fidelizar";
 /** Tipos de tendência (trends.kind) e de insight (insights.kind) que tornam o princípio mais relevante. */
-export type Gatilho =
-  | "busca"
-  | "data"
-  | "clima"
-  | "evento"
-  | "nicho"
-  | "social"
-  | "gap"
-  | "forca"
-  | "oportunidade"
-  | "ameaca";
+export type Gatilho = "busca" | "data" | "clima" | "evento" | "nicho" | "social" | "gap" | "forca" | "oportunidade" | "ameaca";
 
 export type Principle = {
   id: string;
@@ -47,8 +39,10 @@ export type Principle = {
   /** Objetivos onde rende mais; vazio = qualquer objetivo. */
   objetivos: Objetivo[];
   gatilhos: Gatilho[];
-  /** 1–3: peso base no desempate (3 = fundamental para food). */
+  /** 1–3: peso base no desempate (3 = fundamental). */
   peso: number;
+  /** Só para nicho de comida ("comida") ou só para os demais ("geral"); ausente = qualquer nicho. Ids nunca mudam (ficam gravados nos posts). */
+  escopo?: "comida" | "geral";
   comoAplicar: string;
   exemplo: string;
   evitar: string;
@@ -63,7 +57,7 @@ export const PRINCIPLES: Principle[] = [
     objetivos: [],
     gatilhos: [],
     peso: 3,
-    comoAplicar: "Abra com o take mais forte já em movimento (queijo, corte, chama); nada de logo ou fachada no início.",
+    comoAplicar: "Abra com o take mais forte já em movimento (o produto em ação, o corte, a transformação); nada de logo no início.",
     exemplo: "Frame 1: o smash batendo na chapa, com o texto “Ouve esse barulho”.",
     evitar: "Gancho que promete algo que o vídeo não mostra.",
   },
@@ -87,9 +81,9 @@ export const PRINCIPLES: Principle[] = [
     objetivos: [],
     gatilhos: [],
     peso: 3,
-    comoAplicar: "Câmera a um palmo do prato, textura ocupando o quadro: crosta, gergelim, molho escorrendo.",
+    comoAplicar: "Câmera a um palmo do produto, textura ocupando o quadro: crosta, tecido, acabamento, detalhe do trabalho.",
     exemplo: "Macro da crosta caramelizada do smash.",
-    evitar: "Filtro que muda a cor real da comida.",
+    evitar: "Filtro que muda a cor real do produto.",
   },
   {
     id: "vapor_queijo",
@@ -98,6 +92,7 @@ export const PRINCIPLES: Principle[] = [
     formatos: ["reel", "foto"],
     objetivos: ["pedido", "alcance"],
     gatilhos: ["clima"],
+    escopo: "comida",
     peso: 3,
     comoAplicar: "Mostre calor e elasticidade: burger aberto ao meio, cheddar escorrendo, fumaça subindo.",
     exemplo: "Mão abrindo o duplo e o cheddar esticando em câmera lenta.",
@@ -111,7 +106,7 @@ export const PRINCIPLES: Principle[] = [
     objetivos: [],
     gatilhos: [],
     peso: 2,
-    comoAplicar: "Use o som da chapa e da crocância; deixe 1–2s sem música para o som aparecer.",
+    comoAplicar: "Use o som real do trabalho (chapa, tesoura, máquina, embalagem); deixe 1–2s sem música para ele aparecer.",
     exemplo: "Chiado do blend na chapa + crocância da batata.",
     evitar: "Efeito sonoro falso sobreposto.",
   },
@@ -123,7 +118,7 @@ export const PRINCIPLES: Principle[] = [
     objetivos: ["pedido"],
     gatilhos: [],
     peso: 2,
-    comoAplicar: "Mão pegando, apertando ou mordendo dá escala e faz o público se imaginar comendo.",
+    comoAplicar: "Mão pegando, usando ou experimentando dá escala e faz o público se imaginar com o produto.",
     exemplo: "Mão apertando o pão brioche até o molho escorrer.",
     evitar: "Mão de modelo com produto que não é o da casa.",
   },
@@ -135,7 +130,7 @@ export const PRINCIPLES: Principle[] = [
     objetivos: ["salao", "fidelizar", "reputacao"],
     gatilhos: ["forca"],
     peso: 2,
-    comoAplicar: "Dono ou chapeiro diz uma frase olhando para a câmera: rosto humano gera confiança.",
+    comoAplicar: "Dono ou alguém da equipe diz uma frase olhando para a câmera: rosto humano gera confiança.",
     exemplo: "Chapeiro: “O blend a gente mói aqui toda manhã.”",
     evitar: "Ator, cliente fictício ou frase que o dono não disse.",
   },
@@ -146,6 +141,7 @@ export const PRINCIPLES: Principle[] = [
     formatos: ["reel", "carrossel"],
     objetivos: ["fidelizar", "alcance"],
     gatilhos: ["nicho", "forca"],
+    escopo: "comida",
     peso: 2,
     comoAplicar: "Mostre o preparo real antes de abrir: moer carne, cortar batata, acender a chapa.",
     exemplo: "17h, a chapa esquentando e a equipe montando a linha.",
@@ -158,6 +154,7 @@ export const PRINCIPLES: Principle[] = [
     formatos: ["reel", "carrossel"],
     objetivos: ["alcance", "pedido"],
     gatilhos: [],
+    escopo: "comida",
     peso: 2,
     comoAplicar: "Do ingrediente cru ao prato pronto em 3–4 cortes rápidos (efeito transformação).",
     exemplo: "Bolinha de carne → smash na chapa → cheddar → burger montado.",
@@ -183,7 +180,7 @@ export const PRINCIPLES: Principle[] = [
     objetivos: ["salao"],
     gatilhos: ["evento"],
     peso: 1,
-    comoAplicar: "Mostre salão, fila ou chapa cheia reais no pico — movimento sinaliza que vale a pena.",
+    comoAplicar: "Mostre loja, fila ou agenda cheia reais no pico — movimento sinaliza que vale a pena.",
     exemplo: "Plano aberto do salão numa sexta às 20h.",
     evitar: "Figurantes ou imagem de outro dia apresentada como de hoje.",
   },
@@ -195,7 +192,7 @@ export const PRINCIPLES: Principle[] = [
     objetivos: ["pedido"],
     gatilhos: ["data", "evento"],
     peso: 1,
-    comoAplicar: "Só fale em “só hoje”/“até acabar” se for fato definido pelo dono (lote do dia, prato sazonal).",
+    comoAplicar: "Só fale em “só hoje”/“até acabar” se for fato definido pelo dono (lote do dia, item sazonal).",
     exemplo: "“O de costela é só às sextas.” (se o dono cadastrou isso)",
     evitar: "Contagem regressiva ou “últimas unidades” inventadas.",
   },
@@ -207,7 +204,7 @@ export const PRINCIPLES: Principle[] = [
     objetivos: ["pedido", "salao"],
     gatilhos: ["clima", "data", "evento"],
     peso: 2,
-    comoAplicar: "Ligue o prato a um momento real que passa: o frio de hoje, o jogo, o feriado.",
+    comoAplicar: "Ligue o produto a um momento real que passa: o frio de hoje, o jogo, o feriado.",
     exemplo: "“8°C em Curitiba pede um duplo com cheddar quente.”",
     evitar: "Medo, culpa ou pressão (“você vai se arrepender”).",
   },
@@ -218,6 +215,7 @@ export const PRINCIPLES: Principle[] = [
     formatos: ["carrossel", "foto"],
     objetivos: ["pedido"],
     gatilhos: [],
+    escopo: "comida",
     peso: 1,
     comoAplicar: "Mostre o combo completo e a porção (gramatura, batata cheia) antes de qualquer preço.",
     exemplo: "Slide com burger 180g + batata + bebida lado a lado.",
@@ -231,7 +229,7 @@ export const PRINCIPLES: Principle[] = [
     objetivos: [],
     gatilhos: [],
     peso: 2,
-    comoAplicar: "Feche com o melhor momento (a mordida, o queijo) colado no CTA: o fim é o que fica na memória.",
+    comoAplicar: "Feche com o melhor momento (a mordida, o resultado, o sorriso) colado no CTA: o fim é o que fica.",
     exemplo: "Último take: mordida em câmera lenta + “Chama no WhatsApp”.",
     evitar: "Terminar em tela de texto longa ou logo parado.",
   },
@@ -243,7 +241,7 @@ export const PRINCIPLES: Principle[] = [
     objetivos: ["alcance", "fidelizar"],
     gatilhos: ["busca"],
     peso: 1,
-    comoAplicar: "Entregue algo útil sem pedir nada em troca: dica de harmonização, como reaquecer o delivery.",
+    comoAplicar: "Entregue algo útil sem pedir nada em troca: dica de uso, cuidado, conservação ou combinação.",
     exemplo: "“Batata do delivery murchou? 3 min na airfryer a 200°C.”",
     evitar: "Brinde ou sorteio que o dono não autorizou.",
   },
@@ -267,7 +265,7 @@ export const PRINCIPLES: Principle[] = [
     objetivos: ["alcance"],
     gatilhos: ["busca", "social", "nicho"],
     peso: 1,
-    comoAplicar: "Lançamento, ingrediente novo ou assunto do momento ganham atenção: diga o que mudou.",
+    comoAplicar: "Lançamento, item ou serviço novo e assunto do momento ganham atenção: diga o que mudou.",
     exemplo: "“Chegou o pão de fermentação natural no clássico.”",
     evitar: "Chamar de novo o que já existia.",
   },
@@ -291,7 +289,7 @@ export const PRINCIPLES: Principle[] = [
     objetivos: ["pedido", "salao"],
     gatilhos: [],
     peso: 3,
-    comoAplicar: "Peça uma ação só, com o caminho exato (número do WhatsApp, nome no iFood).",
+    comoAplicar: "Peça uma ação só, com o caminho exato (número do WhatsApp, link de agendamento ou da loja).",
     exemplo: "“Chama no WhatsApp e já pede o seu.”",
     evitar: "Vários CTAs ou urgência falsa na chamada.",
   },
@@ -315,7 +313,7 @@ export const PRINCIPLES: Principle[] = [
     objetivos: [],
     gatilhos: [],
     peso: 3,
-    comoAplicar: "Slide 1 gancho visual; 2–4 valor (ingrediente, preparo); penúltimo prova real; último CTA.",
+    comoAplicar: "Slide 1 gancho visual; 2–4 valor (material, processo, detalhe); penúltimo prova real; último CTA.",
     exemplo: "Capa close → blend → cheddar → avaliação 5★ → WhatsApp.",
     evitar: "Slides repetidos sem informação nova.",
   },
@@ -327,7 +325,7 @@ export const PRINCIPLES: Principle[] = [
     objetivos: ["alcance"],
     gatilhos: [],
     peso: 2,
-    comoAplicar: "Capa com close do prato e até 6 palavras grandes; o 2º slide também precisa prender.",
+    comoAplicar: "Capa com close do produto e até 6 palavras grandes; o 2º slide também precisa prender.",
     exemplo: "Capa: “O duplo que virou fila” sobre o close do burger.",
     evitar: "Capa só com texto ou logo.",
   },
@@ -345,15 +343,15 @@ export const PRINCIPLES: Principle[] = [
   },
   {
     id: "luz_natural",
-    nome: "Luz natural, prato real",
+    nome: "Luz natural, produto real",
     categoria: "food_styling",
     formatos: ["foto", "carrossel"],
     objetivos: ["pedido", "reputacao"],
     gatilhos: ["gap"],
     peso: 2,
-    comoAplicar: "Luz lateral de janela, fundo limpo; mostre o prato como chega ao cliente.",
+    comoAplicar: "Luz lateral de janela, fundo limpo; mostre o produto como chega ao cliente.",
     exemplo: "Burger na bandeja de delivery, perto da janela.",
-    evitar: "Foto mais bonita que o prato real (frustra e vira avaliação ruim).",
+    evitar: "Foto mais bonita que o produto real (frustra e vira avaliação ruim).",
   },
   {
     id: "ugc_cliente",
@@ -386,6 +384,7 @@ export const PRINCIPLES: Principle[] = [
     formatos: ["reel", "carrossel", "foto", "plano"],
     objetivos: ["pedido"],
     gatilhos: [],
+    escopo: "comida",
     peso: 2,
     comoAplicar: "Publique 1–2h antes do pico (11h almoço, 17–18h jantar/delivery); qui–dom rendem mais.",
     exemplo: "Reel do duplo às 18h de sexta.",
@@ -435,9 +434,114 @@ export const PRINCIPLES: Principle[] = [
     objetivos: ["reputacao", "fidelizar"],
     gatilhos: ["gap"],
     peso: 1,
-    comoAplicar: "Depois de corrigir a reclamação recorrente, mostre a mudança (embalagem nova, ponto da carne).",
+    comoAplicar: "Depois de corrigir a reclamação recorrente, mostre a mudança (embalagem nova, prazo, processo).",
     exemplo: "“Vocês pediram, a gente mudou: embalagem que segura o calor.”",
     evitar: "Anunciar melhora que ainda não aconteceu.",
+  },
+  // ---- Equivalentes gerais (varejo e serviços) dos princípios de comida ----
+  {
+    id: "bastidores_servico",
+    nome: "Bastidores do serviço",
+    categoria: "pertencimento",
+    formatos: ["reel", "carrossel"],
+    objetivos: ["fidelizar", "alcance"],
+    gatilhos: ["nicho", "forca"],
+    escopo: "geral",
+    peso: 2,
+    comoAplicar: "Mostre o trabalho real por trás: preparar a bancada, separar o pedido, ajustar a peça, organizar a agenda.",
+    exemplo: "8h, a equipe montando a vitrine antes de abrir.",
+    evitar: "Encenar processo que não acontece.",
+  },
+  {
+    id: "antes_depois_resultado",
+    nome: "Antes e depois",
+    categoria: "formato_reels",
+    formatos: ["reel", "carrossel"],
+    objetivos: ["alcance", "pedido"],
+    gatilhos: [],
+    escopo: "geral",
+    peso: 2,
+    comoAplicar: "Do antes ao resultado em 3–4 cortes rápidos (corte de cabelo, conserto, look montado, ambiente arrumado).",
+    exemplo: "Cabelo antes → corte → finalização → cliente no espelho.",
+    evitar: "Resultado editado ou de outro cliente apresentado como deste.",
+  },
+  {
+    id: "demonstracao_produto",
+    nome: "Demonstração do produto",
+    categoria: "sensorial",
+    formatos: ["reel", "carrossel"],
+    objetivos: ["pedido", "alcance"],
+    gatilhos: ["clima", "busca"],
+    escopo: "geral",
+    peso: 3,
+    comoAplicar: "Mostre o produto ou serviço funcionando na mão de quem usa: como veste, protege do frio, limpa, resolve.",
+    exemplo: "Óculos novo: ajuste na armação e o cliente lendo de longe.",
+    evitar: "Prometer resultado que o produto não entrega.",
+  },
+  {
+    id: "depoimento_cliente",
+    nome: "Cliente real conta",
+    categoria: "prova_social",
+    formatos: ["reel", "carrossel"],
+    objetivos: ["reputacao", "pedido", "fidelizar"],
+    gatilhos: ["forca"],
+    escopo: "geral",
+    peso: 2,
+    comoAplicar: "Cliente real (com permissão) conta em uma frase o problema que tinha e como foi atendido.",
+    exemplo: "“Meu cachorro odiava banho; aqui ele sai abanando o rabo.”",
+    evitar: "Depoimento inventado, pago sem #publi ou editado.",
+  },
+  {
+    id: "unboxing",
+    nome: "Unboxing e chegada",
+    categoria: "sensorial",
+    formatos: ["reel", "foto"],
+    objetivos: ["pedido", "alcance"],
+    gatilhos: ["data"],
+    escopo: "geral",
+    peso: 2,
+    comoAplicar: "Mostre a embalagem abrindo e o produto aparecendo, com o som real; é a experiência de quem compra.",
+    exemplo: "Caixa da loja abrindo e a peça dobrada com o bilhete escrito à mão.",
+    evitar: "Embalagem especial que o cliente comum não recebe.",
+  },
+  {
+    id: "dia_a_dia_loja",
+    nome: "Dia a dia da loja",
+    categoria: "pertencimento",
+    formatos: ["reel", "foto", "carrossel"],
+    objetivos: ["salao", "fidelizar"],
+    gatilhos: ["evento", "clima"],
+    escopo: "geral",
+    peso: 1,
+    comoAplicar: "Um momento comum e verdadeiro do dia (abrir a porta, chegada de mercadoria, cliente fiel) cria familiaridade.",
+    exemplo: "Chegou a coleção de inverno: a equipe desembalando as caixas.",
+    evitar: "Rotina encenada ou cliente fictício.",
+  },
+  {
+    id: "ancoragem_pacote",
+    nome: "Ancoragem de valor",
+    categoria: "ancoragem_preco",
+    formatos: ["carrossel", "foto"],
+    objetivos: ["pedido"],
+    gatilhos: [],
+    escopo: "geral",
+    peso: 1,
+    comoAplicar: "Mostre tudo o que vem no pacote, kit ou serviço completo antes de qualquer preço.",
+    exemplo: "Slide com tudo o que entra na revisão: troca de óleo, filtros e checagem de freios.",
+    evitar: "Preço “de/por” ou valor que o dono não cadastrou.",
+  },
+  {
+    id: "horario_publico",
+    nome: "Postar quando o público olha",
+    categoria: "horario_frequencia",
+    formatos: ["reel", "carrossel", "foto", "plano"],
+    objetivos: ["pedido"],
+    gatilhos: [],
+    escopo: "geral",
+    peso: 2,
+    comoAplicar: "Publique 1–2h antes do pico de atenção do seu público (almoço, fim do expediente, fim de semana).",
+    exemplo: "Post da promoção de sábado às 18h de sexta.",
+    evitar: "Postar de madrugada só para “manter a frequência”.",
   },
 ];
 

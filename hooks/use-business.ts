@@ -1,5 +1,6 @@
 "use client";
 
+import { can as ROLE_CAN } from "@/convex/lib/permissions";
 import { useConvexAuth, useQuery } from "convex/react";
 import { createContext, createElement, useContext, useSyncExternalStore, type ReactNode } from "react";
 import { api } from "@/convex/_generated/api";
@@ -84,4 +85,10 @@ export function useMembership(): Membership | null | undefined {
 export function useBusiness(): Doc<"businesses"> | null | undefined {
   const m = useMembership();
   return m === undefined ? undefined : (m?.business ?? null);
+}
+
+/** O papel do usuário no negócio ativo permite esta capacidade? (O backend sempre confere de novo.) */
+export function useCan(cap: import("@/convex/lib/permissions").Capability): boolean {
+  const m = useMembership();
+  return Boolean(m && ROLE_CAN(m.role, cap));
 }

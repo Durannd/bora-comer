@@ -18,6 +18,7 @@ import {
   Play,
   Plus,
   Settings2,
+  Users,
   Store,
   Telescope,
   X,
@@ -64,7 +65,13 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   { label: "Assistente", items: [{ href: "/copiloto", label: "Copiloto", icon: MessageCircle }] },
-  { label: "Ajustes", items: [{ href: "/configuracoes", label: "Negócio", icon: Settings2 }] },
+  {
+    label: "Ajustes",
+    items: [
+      { href: "/configuracoes", label: "Negócio", icon: Settings2 },
+      { href: "/equipe", label: "Equipe", icon: Users },
+    ],
+  },
 ];
 const NAV = NAV_GROUPS.flatMap((g) => g.items);
 

@@ -44,6 +44,7 @@ import { errorMessage, UserError } from "@/lib/errors";
 import { plural } from "@/lib/plural";
 import { DiaryBadge } from "@/components/app/ui-bits";
 import { isDemoMediaPath } from "@/convex/lib/demoMedia";
+import { useCan } from "@/hooks/use-business";
 
 const DIARY_PREFIX = /^\s*📓\s*Baseado no diário de hoje\.?\s*/u;
 
@@ -362,6 +363,8 @@ function PostCard({
   );
   const reel = useReelRender(post._id, reelProps);
   const isReel = post.format === "reel";
+  const canPublish = useCan("conteudo_publicar");
+  const canCreate = useCan("conteudo_criar");
   const reelReady = isReel && post.render.status === "pronto" && Boolean(post.render.url);
   const publishNow = useMutation(api.posts.publishNow);
   const updateDraft = useMutation(api.posts.updateDraft);
@@ -540,7 +543,7 @@ function PostCard({
           </div>
         )}
         <div className="mt-4 flex flex-wrap gap-2">
-          {post.status === "aprovacao" && (
+          {post.status === "aprovacao" && canPublish && (
             <>
               <Button
                 className="bg-basil hover:bg-basil/90 text-white"
@@ -592,13 +595,17 @@ function PostCard({
               {business && <EditPostButton post={post} business={business} />}
             </>
           )}
-          {isReel && (post.status === "aprovacao" || post.status === "agendado") && (
+          {post.status === "aprovacao" && !canPublish && canCreate && business && <EditPostButton post={post} business={business} />}
+          {post.status === "aprovacao" && !canPublish && (
+            <p className="text-muted-foreground self-center text-xs">Aprovar e publicar fica com quem tem esse papel na equipe.</p>
+          )}
+          {isReel && canCreate && (post.status === "aprovacao" || post.status === "agendado") && (
             <Button size="sm" variant="outline" disabled={busy || reel.progress !== null} onClick={() => void reel.render()}>
               {reel.progress !== null ? <Loader2 className="animate-spin" /> : <Film />}
               {reel.progress !== null ? `Gerando ${Math.round(reel.progress * 100)}%` : reelReady ? "Gerar vídeo de novo" : "Gerar vídeo"}
             </Button>
           )}
-          {post.status === "agendado" && (
+          {post.status === "agendado" && canPublish && (
             <Button
               size="sm"
               variant="outline"

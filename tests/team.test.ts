@@ -46,7 +46,7 @@ describe("contrato de permissões", () => {
     expect(can("marketing", "conteudo_publicar")).toBe(true);
     expect(can("marketing", "avaliacoes_responder")).toBe(false);
     expect(can("atendimento", "avaliacoes_responder")).toBe(true);
-    expect(can("cozinha", "diario_escrever")).toBe(true);
+    expect(can("operacao", "diario_escrever")).toBe(true);
     expect(can("equipe", "integracoes_gerir")).toBe(false);
     expect(rolesWith("membros_gerir")).toEqual(["dono"]);
   });
@@ -79,7 +79,7 @@ describe("equipe", () => {
   it("dono convida por e-mail; no login a pessoa vira membro com papel e WhatsApp", async () => {
     const { t, ids, as } = await setup();
     const o = as(ids.owner);
-    expect(await o.mutation(api.team.invite, { businessId: ids.biz, email: "Cozinha@X.com ", role: "cozinha", phone: "(41) 98888-1111" })).toEqual({
+    expect(await o.mutation(api.team.invite, { businessId: ids.biz, email: "Cozinha@X.com ", role: "operacao", phone: "(41) 98888-1111" })).toEqual({
       status: "convidado",
     });
     const before = await o.query(api.team.list, { businessId: ids.biz });
@@ -87,10 +87,10 @@ describe("equipe", () => {
     const newUser = await t.run((ctx) => ctx.db.insert("users", { email: "cozinha@x.com" }));
     expect(await t.mutation(internal.team.acceptInvites, { userId: newUser })).toBe(1);
     const mine = await as(newUser).query(api.tenancy.myBusinesses, {});
-    expect(mine.map((m) => m.role)).toEqual(["cozinha"]);
+    expect(mine.map((m) => m.role)).toEqual(["operacao"]);
     const after = await o.query(api.team.list, { businessId: ids.biz });
     expect(after.invites).toHaveLength(0);
-    expect(after.members.find((m) => m.role === "cozinha")?.phone).toBe("5541988881111");
+    expect(after.members.find((m) => m.role === "operacao")?.phone).toBe("5541988881111");
   });
 
   it("telefone não se repete entre pessoas; cada um edita o próprio; dono não é removido", async () => {

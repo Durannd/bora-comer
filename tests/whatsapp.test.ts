@@ -88,7 +88,7 @@ async function setup() {
     const other = await ctx.db.insert("businesses", { ...base, slug: "outro", name: "Pizza Outra", isDemo: false });
     await ctx.db.insert("memberships", { userId: owner, businessId: real, role: "dono", createdAt: now, phone: OWNER_PHONE });
     await ctx.db.insert("memberships", { userId: reader, businessId: real, role: "leitura", createdAt: now, phone: READER_PHONE });
-    await ctx.db.insert("memberships", { userId: kitchen, businessId: real, role: "cozinha", createdAt: now, phone: KITCHEN_PHONE });
+    await ctx.db.insert("memberships", { userId: kitchen, businessId: real, role: "operacao", createdAt: now, phone: KITCHEN_PHONE });
     await ctx.db.insert("memberships", { userId: multi, businessId: real, role: "equipe", createdAt: now, phone: MULTI_PHONE });
     await ctx.db.insert("memberships", { userId: multi, businessId: other, role: "dono", createdAt: now, phone: MULTI_PHONE });
     return { owner, reader, kitchen, multi, real, other };

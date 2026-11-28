@@ -1,16 +1,17 @@
 // Papéis e permissões (RBAC) do Boca a Boca. Fonte única para o backend (wrappers de tenancy),
 // a tela de Equipe e o copiloto (web e WhatsApp): cada ferramenta exige uma capacidade.
 //
-// Papéis pensados para um pequeno negócio de comida:
+// Papéis pensados para qualquer pequeno comércio (comida, varejo, serviços):
 // - dono: tudo, inclusive chaves/conexões e quem entra na equipe.
 // - equipe (Gerente): opera o negócio inteiro, menos o cofre de chaves e a equipe.
 // - marketing (Social media): conteúdo de ponta a ponta — mídia, roteiros, edição, aprovação e publicação.
 // - atendimento: escuta e reputação — responde avaliações, cuida das ações e ordens de serviço.
-// - cozinha (Operação): diário do dia (o que tem/acabou), ordens de serviço e fotos/vídeos do preparo.
+// - operacao: quem faz o dia a dia acontecer (produção, estoque, loja, entrega): diário do dia (o que tem/acabou),
+//   ordens de serviço e fotos/vídeos dos bastidores.
 // - leitura (Sócio/consultor): vê tudo e conversa com o copiloto, sem alterar nada.
 // - convidado: visitante legado da demo anônima (mesmo acesso de antes).
 
-export type Role = "dono" | "equipe" | "marketing" | "atendimento" | "cozinha" | "leitura" | "convidado";
+export type Role = "dono" | "equipe" | "marketing" | "atendimento" | "operacao" | "leitura" | "convidado";
 
 export type Capability =
   | "dados_ver"
@@ -29,16 +30,16 @@ export type Capability =
   | "integracoes_gerir"
   | "membros_gerir";
 
-export const ROLES: Role[] = ["dono", "equipe", "marketing", "atendimento", "cozinha", "leitura", "convidado"];
+export const ROLES: Role[] = ["dono", "equipe", "marketing", "atendimento", "operacao", "leitura", "convidado"];
 /** Papéis que o dono pode atribuir na tela de Equipe (convidado é só da demo legada). */
-export const ASSIGNABLE_ROLES: Role[] = ["equipe", "marketing", "atendimento", "cozinha", "leitura"];
+export const ASSIGNABLE_ROLES: Role[] = ["equipe", "marketing", "atendimento", "operacao", "leitura"];
 
 export const ROLE_INFO: Record<Role, { label: string; description: string }> = {
   dono: { label: "Dono", description: "Tudo, inclusive chaves de API, conexões e quem faz parte da equipe." },
   equipe: { label: "Gerente", description: "Opera o negócio inteiro: conteúdo, reputação, plano, agentes e perfil. Não mexe em chaves nem na equipe." },
   marketing: { label: "Social media", description: "Sobe fotos e vídeos, pede roteiros, edita, aprova e publica posts." },
   atendimento: { label: "Atendimento", description: "Lê e responde avaliações, cuida das ações do plano e das ordens de serviço." },
-  cozinha: { label: "Cozinha / operação", description: "Anota o que tem e o que acabou, manda fotos do preparo e acompanha as ordens de serviço." },
+  operacao: { label: "Operação", description: "Quem faz o dia a dia acontecer: anota o que tem e o que acabou, manda fotos e vídeos dos bastidores e acompanha as ordens de serviço." },
   leitura: { label: "Só leitura", description: "Vê todos os dados e conversa com o copiloto, sem alterar nada." },
   convidado: { label: "Convidado da demo", description: "Visitante da demo pública." },
 };
@@ -75,7 +76,7 @@ export const ROLE_CAPABILITIES: Record<Role, ReadonlySet<Capability>> = {
     "diario_escrever",
   ]),
   atendimento: new Set<Capability>(["dados_ver", "copiloto_usar", "avaliacoes_responder", "acoes_gerir", "diario_escrever"]),
-  cozinha: new Set<Capability>(["dados_ver", "copiloto_usar", "midia_enviar", "acoes_gerir", "diario_escrever"]),
+  operacao: new Set<Capability>(["dados_ver", "copiloto_usar", "midia_enviar", "acoes_gerir", "diario_escrever"]),
   leitura: new Set<Capability>(["dados_ver", "copiloto_usar"]),
   // Mesmo acesso que a demo anônima sempre teve (sem publicar, sem cofre, sem perfil).
   convidado: new Set<Capability>([

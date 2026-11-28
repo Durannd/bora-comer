@@ -39,7 +39,7 @@ export const roleValidator = v.union(
   v.literal("equipe"),
   v.literal("marketing"),
   v.literal("atendimento"),
-  v.literal("cozinha"),
+  v.literal("operacao"),
   v.literal("leitura"),
   v.literal("convidado"),
 );

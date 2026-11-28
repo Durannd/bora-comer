@@ -9,11 +9,11 @@ import type { AgentState } from "@/components/three/office-3d";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { use3DSupport } from "@/hooks/use-3d-support";
 import { AGENTS, relativeTime, type AgentKey } from "@/lib/agents";
 import { cn } from "@/lib/utils";
+import { use3DSupport } from "@/hooks/use-3d-support";
 
-const Office3D = dynamic(() => import("@/components/three/office-3d"), {
+const OfficePixel = dynamic(() => import("@/components/three/office-pixel"), {
   ssr: false,
   loading: () => <SceneLoading />,
 });
@@ -102,7 +102,7 @@ export function OfficeSection({
     [runs, now],
   );
 
-  const use3d = mode === "3d" && support.ready && support.webgl;
+  const use3d = mode === "3d";
   const selectedRun = selected ? runs?.find((r) => r.agent === selected) : undefined;
   const working = agents.filter((a) => a.status === "rodando").length;
 
@@ -122,13 +122,12 @@ export function OfficeSection({
           <button
             onClick={() => setMode("3d")}
             aria-pressed={mode === "3d"}
-            disabled={support.ready && !support.webgl}
             className={cn(
               "flex min-h-11 items-center gap-1 rounded-md px-3 py-1 text-xs md:min-h-0 md:px-2.5",
               mode === "3d" ? "bg-foreground text-background" : "text-muted-foreground",
             )}
           >
-            <Box className="size-3.5" /> 3D
+              <Box className="size-3.5" /> Pixel Art
           </button>
           <button
             onClick={() => setMode("lista")}
@@ -144,10 +143,10 @@ export function OfficeSection({
       </div>
 
       {use3d ? (
-        <div className="relative h-[420px] overflow-hidden rounded-xl border bg-[#fbf7f2] sm:h-[480px]">
-          <Office3D agents={agents} selected={selected} onSelect={setSelected} reducedMotion={support.reducedMotion} />
+        <div className="relative h-[610px] overflow-hidden rounded-xl border bg-[#21283e] sm:h-[740px]">
+          <OfficePixel agents={agents} selected={selected} onSelect={setSelected} reducedMotion={support.reducedMotion} />
           <p className="text-muted-foreground pointer-events-none absolute bottom-2 left-3 text-[11px]">
-            Arraste para girar · aproxime com dois dedos ou a rodinha · toque num agente
+            Clique em um personagem para acompanhar ou iniciar uma tarefa
           </p>
 
           {selected && (

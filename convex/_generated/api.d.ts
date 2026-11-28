@@ -87,6 +87,7 @@ import type * as seed from "../seed.js";
 import type * as signals from "../signals.js";
 import type * as tables_growth from "../tables/growth.js";
 import type * as tables_ops from "../tables/ops.js";
+import type * as team from "../team.js";
 import type * as tenancy from "../tenancy.js";
 import type * as theo from "../theo.js";
 import type * as trends from "../trends.js";
@@ -179,6 +180,7 @@ declare const fullApi: ApiFromModules<{
   signals: typeof signals;
   "tables/growth": typeof tables_growth;
   "tables/ops": typeof tables_ops;
+  team: typeof team;
   tenancy: typeof tenancy;
   theo: typeof theo;
   trends: typeof trends;

@@ -57,6 +57,7 @@ async function startVisibility(ctx: MutationCtx, businessId: Id<"businesses">): 
 }
 
 export const start = tenantMutation({
+  perm: "agentes_rodar",
   args: {},
   handler: async (ctx, { businessId }) => startVisibility(ctx, businessId),
 });
@@ -135,6 +136,7 @@ export const addToPlan = docMutation(
   "visibilityRuns",
   "visibilityRunId",
 )({
+  perm: "acoes_gerir",
   args: { index: v.number() },
   handler: async (ctx, { index }) => {
     await insertVisibilityAction(ctx, ctx.doc, index);

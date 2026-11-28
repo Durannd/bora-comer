@@ -18,7 +18,7 @@ import {
   type MediaInsights,
   type RawMedia,
 } from "./lib/instagram";
-import { STAFF, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
+import { tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
 
 const DAY = 86400000;
 const LABEL = "Instagram Graph API";
@@ -61,7 +61,7 @@ export const latestInternal = internalQuery({
 });
 
 export const setAutoPublish = tenantMutation({
-  roles: STAFF,
+  perm: "conteudo_publicar",
   args: { enabled: v.boolean() },
   handler: async (ctx, { businessId, enabled }) => {
     await ctx.db.patch(businessId, { autoPublish: enabled });
@@ -70,7 +70,7 @@ export const setAutoPublish = tenantMutation({
 
 /** Botão "Atualizar agora" do painel. */
 export const syncNow = tenantAction({
-  roles: STAFF,
+  perm: "coleta_rodar",
   args: {},
   handler: async (ctx, { businessId }): Promise<{ scheduled: true }> => {
     const rows: Rows = await ctx.runQuery(internal.integrations.rows, { businessId });

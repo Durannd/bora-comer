@@ -353,6 +353,7 @@ export const libraryCounts = internalQuery({
 
 /** Botão "Criar post" na UI. */
 export const createPost = tenantAction({
+  perm: "conteudo_criar",
   args: { trendId: v.optional(v.id("trends")), insightId: v.optional(v.id("insights")) },
   handler: async (ctx, args): Promise<Id<"posts">> => {
     // Guarda de id cruzado: tendência/insight precisam ser do mesmo negócio.

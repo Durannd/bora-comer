@@ -150,8 +150,9 @@ describe("biblioteca por visitante", () => {
 
     expect((await a.query(api.posts.list, { businessId: ids.demo })).map((p) => p._id).sort()).toEqual([postA, shared].sort());
     expect((await b.query(api.posts.list, { businessId: ids.demo })).map((p) => p._id)).toEqual([shared]);
-    await expect(b.mutation(api.posts.approve, { postId: postA })).rejects.toThrow(/não encontrado/);
-    await expect(b.mutation(api.posts.reject, { postId: postA })).rejects.toThrow(/não encontrado/);
+    // (aprovar/rejeitar exigem conteudo_publicar, que o convidado não tem; editar ele tem)
+    await expect(b.mutation(api.posts.updateDraft, { postId: postA, caption: "x" })).rejects.toThrow(/não encontrado/);
+    await expect(b.mutation(api.posts.saveSlides, { postId: postA, slides: [], aspect: "4:5" })).rejects.toThrow(/não encontrado/);
   });
 
   it("post agendado (sem identidade) com a foto privada de A fica de A; B não vê nem a URL", async () => {

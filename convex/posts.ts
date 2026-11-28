@@ -26,7 +26,7 @@ import {
 import { bestSlot } from "./lib/schedule";
 import { linksByPost } from "./links";
 import { engagementRate, learnings, simulateMetrics, type Metrics, type PostFeatures } from "./lib/learning";
-import { docMutation, guestOwnerFromAuth, STAFF, tenantQuery, viewerOf, visibleToViewer, type Tenant } from "./lib/tenancy";
+import { docMutation, guestOwnerFromAuth, tenantQuery, viewerOf, visibleToViewer, type Tenant } from "./lib/tenancy";
 import { aspectValidator, LIMITS, normalizeSlides, parseHashtags, slideValidator, validateSlides } from "./lib/slides";
 import { publicMediaUrl } from "./media";
 
@@ -136,6 +136,7 @@ function assertPostVisible(ctx: { doc: Doc<"posts">; tenant: Tenant }): void {
 }
 
 export const updateDraft = postMutation({
+  perm: "conteudo_criar",
   args: { caption: v.optional(v.string()), hook: v.optional(v.string()), scheduledFor: v.optional(v.number()) },
   handler: async (ctx, { postId, ...patch }) => {
     assertPostVisible(ctx);
@@ -148,6 +149,7 @@ export const updateDraft = postMutation({
 
 /** Editor do Estúdio: grava slides (foto real + textos), proporção e, opcionalmente, legenda/hashtags. */
 export const saveSlides = postMutation({
+  perm: "conteudo_criar",
   args: {
     slides: v.array(slideValidator),
     aspect: aspectValidator,
@@ -196,6 +198,7 @@ export const saveSlides = postMutation({
 });
 
 export const approve = postMutation({
+  perm: "conteudo_publicar",
   args: {},
   handler: async (ctx, { postId }) => {
     assertPostVisible(ctx);
@@ -235,6 +238,7 @@ export const approve = postMutation({
 });
 
 export const reject = postMutation({
+  perm: "conteudo_publicar",
   args: {},
   handler: async (ctx, { postId }) => {
     assertPostVisible(ctx);
@@ -253,7 +257,7 @@ export const reject = postMutation({
 
 // Publicar de verdade (Instagram) é da equipe: o convidado da demo só aprova (agendamento simulado).
 export const publishNow = postMutation({
-  roles: STAFF,
+  perm: "conteudo_publicar",
   args: {},
   handler: async (ctx, { postId }) => {
     assertPostVisible(ctx);
@@ -270,6 +274,7 @@ export const publishNow = postMutation({
  * storage e grava aqui, ANTES do approve — assim a publicação nunca roda sem as imagens.
  */
 export const setSlideImages = postMutation({
+  perm: "conteudo_publicar",
   args: { storageIds: v.array(v.id("_storage")) },
   handler: async (ctx, { postId, storageIds }) => {
     assertPostVisible(ctx);
@@ -293,7 +298,7 @@ const MAX_REEL_BYTES = 120 * 1024 * 1024;
  * e subiu no storage. A URL pública vira o video_url da publicação — sem servidor de vídeo.
  */
 export const setVideoRender = postMutation({
-  roles: STAFF,
+  perm: "conteudo_criar",
   args: { storageId: v.id("_storage") },
   handler: async (ctx, { postId, storageId }) => {
     assertPostVisible(ctx);

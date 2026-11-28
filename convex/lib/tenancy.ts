@@ -15,7 +15,7 @@ import type { Doc, Id, TableNames } from "../_generated/dataModel";
 import { action, mutation, query, type ActionCtx, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { isDemoEmail } from "../../lib/demo-login";
 
-import { deniedMessage, type Capability, type Role } from "./permissions";
+import { deniedMessage, rolesWith, type Capability, type Role } from "./permissions";
 export type { Role };
 
 /** Qualquer membro (inclusive o convidado da demo): leitura e ações com orçamento. */
@@ -79,16 +79,21 @@ export async function membershipOf(ctx: DbCtx, userId: Id<"users">, businessId: 
 }
 
 /** Exige login + membership no negócio (e um dos papéis, se informado). */
-export async function requireMember(ctx: DbCtx, businessId: Id<"businesses">, roles?: Role[]): Promise<Tenant> {
+export async function requireMember(ctx: DbCtx, businessId: Id<"businesses">, roles?: Role[], perm?: Capability): Promise<Tenant> {
   const userId = await requireUser(ctx);
   const tenant = await membershipOf(ctx, userId, businessId);
   if (!tenant) throw new ConvexError(NO_ACCESS);
-  requireRole(tenant, roles);
+  requireRole(tenant, roles, perm);
   return tenant;
 }
 
-export function requireRole(tenant: Pick<Tenant, "role">, roles?: Role[]): void {
-  if (roles && !roles.includes(tenant.role)) throw new ConvexError(roleDenied(tenant.role, roles));
+/** Papéis exigidos: lista explícita, ou os que têm a capacidade (convex/lib/permissions). */
+export const rolesFor = (roles?: Role[], perm?: Capability): Role[] | undefined => roles ?? (perm ? rolesWith(perm) : undefined);
+
+export function requireRole(tenant: Pick<Tenant, "role">, roles?: Role[], perm?: Capability): void {
+  const allowed = rolesFor(roles, perm);
+  if (allowed && !allowed.includes(tenant.role))
+    throw new ConvexError(perm ? deniedMessage(tenant.role, perm) : roleDenied(tenant.role, allowed));
 }
 
 /** Guarda de id cruzado: o documento precisa existir e ser do negócio verificado. */
@@ -120,6 +125,7 @@ export async function requireDocAccess<T extends TenantTable>(
   table: T,
   id: Id<T>,
   roles?: Role[],
+  perm?: Capability,
 ): Promise<{ doc: Doc<T>; tenant: Tenant }> {
   const userId = await requireUser(ctx);
   const normalized = ctx.db.normalizeId(table, id);
@@ -128,18 +134,19 @@ export async function requireDocAccess<T extends TenantTable>(
   if (!doc) throw new ConvexError(NOT_FOUND);
   const tenant = await membershipOf(ctx, userId, (doc as unknown as { businessId: Id<"businesses"> }).businessId);
   if (!tenant) throw new ConvexError(NOT_FOUND);
-  requireRole(tenant, roles);
+  requireRole(tenant, roles, perm);
   return { doc: doc as Doc<T>, tenant };
 }
 
-type Extra = { roles?: Role[] };
+/** `perm`: capacidade exigida (preferível); `roles`: lista explícita de papéis (legado). */
+type Extra = { roles?: Role[]; perm?: Capability };
 
 // ---------- Wrappers por businessId ----------
 
 export const tenantQuery = customQuery(query, {
   args: { businessId: v.id("businesses") },
   input: async (ctx, { businessId }, extra: Extra) => {
-    const tenant = await requireMember(ctx, businessId, extra.roles);
+    const tenant = await requireMember(ctx, businessId, extra.roles, extra.perm);
     return { ctx: { tenant }, args: { businessId } };
   },
 });
@@ -147,7 +154,7 @@ export const tenantQuery = customQuery(query, {
 export const tenantMutation = customMutation(mutation, {
   args: { businessId: v.id("businesses") },
   input: async (ctx, { businessId }, extra: Extra) => {
-    const tenant = await requireMember(ctx, businessId, extra.roles);
+    const tenant = await requireMember(ctx, businessId, extra.roles, extra.perm);
     return { ctx: { tenant }, args: { businessId } };
   },
 });
@@ -156,7 +163,7 @@ export const tenantMutation = customMutation(mutation, {
 export const tenantAction = customAction(action, {
   args: { businessId: v.id("businesses") },
   input: async (ctx, { businessId }, extra: Extra) => {
-    const tenant: Tenant = await ctx.runQuery(internal.tenancy.check, { businessId, roles: extra.roles });
+    const tenant: Tenant = await ctx.runQuery(internal.tenancy.check, { businessId, roles: extra.roles, perm: extra.perm });
     return { ctx: { tenant }, args: { businessId } };
   },
 });
@@ -170,7 +177,7 @@ export function docQuery<T extends TenantTable, A extends string>(table: T, arg:
     args: { [arg]: v.id(table) } as DocArgs<T, A>,
     input: async (ctx, args, extra: Extra) => {
       const id = (args as Record<string, GenericId<T>>)[arg];
-      const { doc, tenant } = await requireDocAccess(ctx, table, id, extra.roles);
+      const { doc, tenant } = await requireDocAccess(ctx, table, id, extra.roles, extra.perm);
       return { ctx: { tenant, doc }, args: { [arg]: id } as Record<A, Id<T>> };
     },
   });
@@ -181,7 +188,7 @@ export function docMutation<T extends TenantTable, A extends string>(table: T, a
     args: { [arg]: v.id(table) } as DocArgs<T, A>,
     input: async (ctx, args, extra: Extra) => {
       const id = (args as Record<string, GenericId<T>>)[arg];
-      const { doc, tenant } = await requireDocAccess(ctx, table, id, extra.roles);
+      const { doc, tenant } = await requireDocAccess(ctx, table, id, extra.roles, extra.perm);
       return { ctx: { tenant, doc }, args: { [arg]: id } as Record<A, Id<T>> };
     },
   });
@@ -192,7 +199,7 @@ export function docAction<T extends TenantTable, A extends string>(table: T, arg
     args: { [arg]: v.id(table) } as DocArgs<T, A>,
     input: async (ctx, args, extra: Extra) => {
       const id = (args as Record<string, GenericId<T>>)[arg];
-      const { doc, tenant } = (await ctx.runQuery(internal.tenancy.checkDoc, { table, id, roles: extra.roles })) as unknown as {
+      const { doc, tenant } = (await ctx.runQuery(internal.tenancy.checkDoc, { table, id, roles: extra.roles, perm: extra.perm })) as unknown as {
         doc: Doc<T>;
         tenant: Tenant;
       };

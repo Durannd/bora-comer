@@ -102,6 +102,7 @@ export const today = tenantQuery({
 });
 
 export const add = tenantMutation({
+  perm: "diario_escrever",
   args: { text: v.string(), kind: kindArg },
   handler: async (ctx, { businessId, text, kind }) => insertDiaryEntry(ctx, { businessId, userId: ctx.tenant.userId, text, kind }),
 });
@@ -110,6 +111,7 @@ export const remove = docMutation(
   "diaryEntries",
   "entryId",
 )({
+  perm: "diario_escrever",
   args: {},
   handler: async (ctx) => {
     // Cada um apaga a própria anotação; num negócio real a equipe também apaga as dos outros.
@@ -121,6 +123,7 @@ export const remove = docMutation(
 
 /** URL de upload do áudio (uma unidade do orçamento: a transcrição chama o Gemini). */
 export const generateAudioUploadUrl = tenantMutation({
+  perm: "copiloto_usar",
   args: {},
   handler: async (ctx, { businessId }) => {
     await consumeBudget(ctx, businessId, 1);
@@ -133,6 +136,7 @@ export const generateAudioUploadUrl = tenantMutation({
  * O texto volta para o campo do copiloto: o dono revisa antes de enviar ou anotar no diário.
  */
 export const transcribe = tenantAction({
+  perm: "copiloto_usar",
   args: { storageId: v.id("_storage") },
   handler: async (ctx, { storageId }): Promise<{ text: string }> => {
     const check = await ctx.runQuery(internal.diary.audioCheck, { storageId });

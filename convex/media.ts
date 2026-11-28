@@ -6,7 +6,7 @@ import { internalAction, internalMutation, internalQuery, type MutationCtx, type
 import { arrayBufferToBase64 } from "./lib/base64";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
-import { authedMutation, docMutation, guestOwnerOf, isDemoUser, STAFF, tenantMutation, tenantQuery, visibleToViewer } from "./lib/tenancy";
+import { authedMutation, docMutation, guestOwnerOf, isDemoUser, tenantMutation, tenantQuery, visibleToViewer } from "./lib/tenancy";
 import { cut, normalizeTag, stringList } from "./lib/text";
 import { DEMO_MEDIA, fallbackScenes, isDemoMediaPath, stockDescription } from "./lib/demoMedia";
 
@@ -74,6 +74,7 @@ export const generateUploadUrl = authedMutation({
 });
 
 export const create = tenantMutation({
+  perm: "midia_enviar",
   args: {
     storageId: v.id("_storage"),
     filename: v.string(),
@@ -156,7 +157,7 @@ export const remove = docMutation(
   "media",
   "mediaId",
 )({
-  roles: STAFF,
+  perm: "midia_apagar",
   args: {},
   handler: async (ctx, { mediaId }) => {
     const m = ctx.doc;
@@ -169,6 +170,7 @@ export const reanalyze = docMutation(
   "media",
   "mediaId",
 )({
+  perm: "midia_enviar",
   args: {},
   handler: async (ctx, { mediaId }) => {
     if (!visibleToViewer(ctx.doc.uploaderUserId, ctx.tenant.userId)) throw new ConvexError("Item não encontrado.");

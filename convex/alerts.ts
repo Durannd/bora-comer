@@ -10,7 +10,7 @@ import { DEFAULT_AUTO_SYNC, DEMO_ALERT_PREFIX, emailDecision, isAlertWorthy } fr
 import { brDay } from "./lib/clicks";
 import { sendEmail } from "./lib/email";
 import { consumeBudget } from "./lib/protect";
-import { isDemoUser, OWNER, requireOwned, tenantMutation, tenantQuery } from "./lib/tenancy";
+import { isDemoUser, requireOwned, tenantMutation, tenantQuery } from "./lib/tenancy";
 
 const DEFAULT_QUIET = { start: 22, end: 7 };
 const SIMULATE_EVERY_MS = 3 * 60000;
@@ -86,6 +86,7 @@ export const open = tenantQuery({
 });
 
 export const dismiss = tenantMutation({
+  perm: "avaliacoes_responder",
   args: { alertId: v.id("alerts") },
   handler: async (ctx, { alertId }) => {
     const alert = await requireOwned(ctx, "alerts", alertId, ctx.tenant);
@@ -98,7 +99,7 @@ const autoSyncValue = v.union(v.literal("6h"), v.literal("24h"), v.literal("off"
 
 /** Configuração do dono logado (o e-mail é o da conta; não existe campo livre de destinatário). */
 export const getSettings = tenantQuery({
-  roles: OWNER,
+  perm: "integracoes_gerir",
   args: {},
   handler: async (ctx, { businessId }) => {
     const row = await ctx.db
@@ -117,7 +118,7 @@ export const getSettings = tenantQuery({
 });
 
 export const saveSettings = tenantMutation({
-  roles: OWNER,
+  perm: "integracoes_gerir",
   args: {
     emailNegative: v.boolean(),
     quietStart: v.number(),
@@ -143,6 +144,7 @@ export const saveSettings = tenantMutation({
  * 1 vez a cada 3 min por tenant, e consome o orçamento da demo (a Lia usa o Gemini).
  */
 export const simulateNegative = tenantMutation({
+  perm: "avaliacoes_responder",
   args: {},
   handler: async (ctx, { businessId }) => {
     if (!ctx.tenant.business.isDemo) throw new ConvexError("A simulação existe só no restaurante de exemplo.");

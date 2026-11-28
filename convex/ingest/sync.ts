@@ -22,7 +22,7 @@ import {
   type ReputationReading,
 } from "../lib/ingest";
 import type { AutoSyncKey } from "../lib/alerts";
-import { STAFF, tenantAction } from "../lib/tenancy";
+import { tenantAction } from "../lib/tenancy";
 import { fetchGoogleMapsReviews } from "./apifyGoogleMaps";
 import { fetchIfood } from "./apifyIfood";
 import { fetchReclameAqui } from "./apifyReclameAqui";
@@ -86,7 +86,7 @@ function missing(provider: IngestProvider, rows: Rows, business: Business): stri
 const ALL: IngestProvider[] = ["google_places", "apify_google_maps", "apify_reclameaqui", "apify_ifood", "instagram"];
 
 export const runAll = tenantAction({
-  roles: STAFF,
+  perm: "coleta_rodar",
   args: {},
   handler: async (ctx, { businessId }): Promise<{ scheduled: string[]; skipped: Array<{ label: string; reason: string }> }> => {
     const { business } = await ctx.runQuery(internal.ingest.store.context, { businessId });
@@ -108,7 +108,7 @@ export const runAll = tenantAction({
 });
 
 export const runProvider = tenantAction({
-  roles: STAFF,
+  perm: "coleta_rodar",
   args: { provider: ingestProviderValidator },
   handler: async (ctx, { businessId, provider }): Promise<{ scheduled: string }> => {
     const { business } = await ctx.runQuery(internal.ingest.store.context, { businessId });

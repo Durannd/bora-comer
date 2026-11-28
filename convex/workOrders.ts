@@ -55,7 +55,7 @@ export const get = docQuery(
 
 /** Cria a OS a partir de uma ação operacional (idempotente: se a ação já tem OS, devolve a existente). */
 export const createFromAction = tenantMutation({
-  roles: ANY_ROLE,
+  perm: "acoes_gerir",
   args: {
     actionId: v.id("actions"),
     owner: workOrderOwnerValidator,
@@ -145,7 +145,7 @@ export const setStatus = docMutation(
   "workOrders",
   "workOrderId",
 )({
-  roles: ANY_ROLE,
+  perm: "acoes_gerir",
   // A tela pede confirmação (no próprio cartão) antes de fechar uma OS sem nenhum passo marcado.
   args: { to: workOrderStatusValidator, confirmNoSteps: v.optional(v.boolean()) },
   handler: async (ctx, { workOrderId, to, confirmNoSteps }) => {
@@ -190,7 +190,7 @@ export const toggleStep = docMutation(
   "workOrders",
   "workOrderId",
 )({
-  roles: ANY_ROLE,
+  perm: "acoes_gerir",
   args: { index: v.number() },
   handler: async (ctx, { workOrderId, index }) => {
     const wo = ctx.doc;
@@ -250,7 +250,7 @@ export const reevaluateNow = docMutation(
   "workOrders",
   "workOrderId",
 )({
-  roles: ANY_ROLE,
+  perm: "agentes_rodar",
   args: {},
   handler: async (ctx) => {
     const wo = ctx.doc;

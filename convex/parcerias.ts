@@ -34,6 +34,7 @@ export const dismiss = docMutation(
   "creators",
   "id",
 )({
+  perm: "conteudo_criar",
   args: {},
   handler: async (ctx, { id }) => ctx.db.patch(id, { status: "descartado" }),
 });
@@ -43,6 +44,7 @@ export const restore = docMutation(
   "creators",
   "id",
 )({
+  perm: "conteudo_criar",
   args: {},
   handler: async (ctx, { id }) => {
     if (ctx.doc.status !== "descartado") return;
@@ -96,6 +98,7 @@ export const getCreator = internalMutation({
 });
 
 export const discover = tenantAction({
+  perm: "agentes_rodar",
   args: {},
   handler: async (ctx, { businessId }): Promise<number> => {
     await ctx.runMutation(internal.parcerias.charge, { businessId, units: 3 });
@@ -201,6 +204,7 @@ export const writeBrief = docAction(
   "creators",
   "creatorId",
 )({
+  perm: "conteudo_criar",
   args: {},
   handler: async (ctx, { creatorId }): Promise<string> => {
     await ctx.runMutation(internal.parcerias.charge, { businessId: ctx.tenant.businessId, units: 1 });

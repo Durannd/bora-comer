@@ -4,7 +4,7 @@ import type { GenericDatabaseReader } from "convex/server";
 import { internalQuery, query } from "./_generated/server";
 import type { DataModel, Doc, Id } from "./_generated/dataModel";
 import { profileTextOf } from "./lib/instagram";
-import { membershipOf, STAFF, tenantMutation, viewerOf, visibleToViewer } from "./lib/tenancy";
+import { membershipOf, tenantMutation, viewerOf, visibleToViewer } from "./lib/tenancy";
 
 export type BusinessContext = {
   business: Doc<"businesses">;
@@ -55,7 +55,7 @@ export const get = internalQuery({
 });
 
 export const update = tenantMutation({
-  roles: STAFF,
+  perm: "negocio_editar",
   args: {
     patch: v.object({
       name: v.optional(v.string()),

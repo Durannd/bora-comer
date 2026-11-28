@@ -113,6 +113,7 @@ export const approveReply = docMutation(
   "signals",
   "signalId",
 )({
+  perm: "avaliacoes_responder",
   args: { text: v.string() },
   handler: async (ctx, { text }) => {
     // Só avaliações do próprio negócio recebem resposta (as dos concorrentes ficam de fora).
@@ -131,6 +132,7 @@ const UNDO_WINDOW_MS = 10 * 60000;
  * com o motivo (nunca derruba o lote). Negativas nunca entram: são uma a uma.
  */
 export const approveBatch = tenantMutation({
+  perm: "avaliacoes_responder",
   args: { ids: v.array(v.id("signals")), source: v.optional(v.string()) },
   handler: async (ctx, { businessId, ids, source }) => {
     if (ids.length > BATCH_MAX) throw new ConvexError(`No máximo ${BATCH_MAX} por lote.`);
@@ -163,6 +165,7 @@ export const approveBatch = tenantMutation({
 
 /** Desfaz um lote em até 10 min (o autor ou o dono). Restaura rascunho e status anteriores exatamente. */
 export const undoBatch = tenantMutation({
+  perm: "avaliacoes_responder",
   args: { batchId: v.string() },
   handler: async (ctx, { businessId, batchId }) => {
     const batch = await ctx.db

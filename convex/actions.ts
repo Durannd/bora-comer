@@ -128,6 +128,7 @@ export const toggle = docMutation(
   "actions",
   "actionId",
 )({
+  perm: "acoes_gerir",
   args: {},
   handler: async (ctx, { actionId }) => {
     const a = ctx.doc;
@@ -146,6 +147,7 @@ export const toggleStep = docMutation(
   "actions",
   "actionId",
 )({
+  perm: "acoes_gerir",
   args: { index: v.number() },
   handler: async (ctx, { actionId, index }) => {
     const a = ctx.doc;
@@ -247,6 +249,7 @@ export const delegate = docAction(
   "actions",
   "actionId",
 )({
+  perm: "acoes_gerir",
   args: {},
   handler: async (ctx, { actionId }): Promise<DelegateResult> => {
     // O wrapper já conferiu que a ação é de um negócio do usuário; relê para pegar o estado atual.

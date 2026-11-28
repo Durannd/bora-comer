@@ -116,6 +116,7 @@ export const CAPABILITY_LABEL: Record<Capability, string> = {
 /** Mensagem de recusa (pt-BR) quando falta a capacidade. */
 export function deniedMessage(role: Role, cap: Capability): string {
   if (role === "convidado") return "Na demo pública isso fica bloqueado. Crie sua conta para usar com o seu negócio.";
+  if (rolesWith(cap).every((r) => r === "dono")) return "Só o dono do negócio pode fazer isso.";
   return `Seu papel (${ROLE_INFO[role].label}) não permite ${CAPABILITY_LABEL[cap]}. Peça ao dono do negócio.`;
 }
 

@@ -7,10 +7,13 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { DEMO_SLUG } from "./businesses";
 import { isDemoUser, membershipOf, requireDocAccess, requireMember, requireUser, type Role, type TenantTable } from "./lib/tenancy";
+import type { Capability } from "./lib/permissions";
 import { roleValidator } from "./schema";
 import { seedDemo } from "./seed";
 
 const rolesArg = v.optional(v.array(roleValidator));
+// Capacidade exigida (validada contra a lista de convex/lib/permissions).
+const permArg = v.optional(v.string());
 
 /** Usuário logado (ou null). Nunca devolve dados de outra pessoa. */
 export const me = query({
@@ -185,8 +188,8 @@ export const setCoordinates = internalMutation({
 // ---------- Verificações para actions (rodam com a identidade de quem chamou a action) ----------
 
 export const check = internalQuery({
-  args: { businessId: v.id("businesses"), roles: rolesArg },
-  handler: async (ctx, { businessId, roles }) => requireMember(ctx, businessId, roles),
+  args: { businessId: v.id("businesses"), roles: rolesArg, perm: permArg },
+  handler: async (ctx, { businessId, roles, perm }) => requireMember(ctx, businessId, roles, perm as Capability | undefined),
 });
 
 const DOC_TABLES = new Set<string>([
@@ -204,13 +207,13 @@ const DOC_TABLES = new Set<string>([
 ]);
 
 export const checkDoc = internalQuery({
-  args: { table: v.string(), id: v.string(), roles: rolesArg },
-  handler: async (ctx, { table, id, roles }) => {
+  args: { table: v.string(), id: v.string(), roles: rolesArg, perm: permArg },
+  handler: async (ctx, { table, id, roles, perm }) => {
     if (!DOC_TABLES.has(table)) throw new ConvexError("Tabela não permitida.");
     const t = table as TenantTable;
     const normalized = ctx.db.normalizeId(t, id);
     if (!normalized) throw new ConvexError("Item não encontrado.");
-    return requireDocAccess(ctx, t, normalized, roles);
+    return requireDocAccess(ctx, t, normalized, roles, perm as Capability | undefined);
   },
 });
 

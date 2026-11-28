@@ -8,6 +8,8 @@ import { ConvexError } from "convex/values";
 import { isDemoEmail } from "../lib/demo-login";
 import { safeRedirectPath } from "../lib/redirect";
 import { internal } from "./_generated/api";
+import type { MutationCtx } from "./_generated/server";
+import { acceptInvitesFor } from "./team";
 import { magicLinkHtml, magicLinkText } from "./lib/authEmail";
 
 /** O link vale 20 minutos (o padrão do Auth.js é 24 h — longo demais para um link que dá acesso). */
@@ -63,6 +65,10 @@ const DemoPassword = Password({
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
   providers: [MagicLink, DemoPassword],
   callbacks: {
+    // Convite da tela Equipe: quem entra com o e-mail convidado já vira membro, na mesma transação do login.
+    async afterUserCreatedOrUpdated(ctx, { userId }) {
+      await acceptInvitesFor(ctx as unknown as Pick<MutationCtx, "db">, userId);
+    },
     // O link mágico volta para a página em que a pessoa estava (ex.: /plano). Só caminho relativo do
     // próprio site (SITE_URL): qualquer outra coisa vira "/" — sem open redirect.
     async redirect({ redirectTo }) {

@@ -61,6 +61,7 @@ export const dismiss = docMutation(
   "trends",
   "trendId",
 )({
+  perm: "conteudo_criar",
   args: {},
   handler: async (ctx, { trendId }) => ctx.db.patch(trendId, { status: "descartada", dismissedByUser: true }),
 });
@@ -70,6 +71,7 @@ export const restore = docMutation(
   "trends",
   "trendId",
 )({
+  perm: "conteudo_criar",
   args: {},
   handler: async (ctx, { trendId }) => {
     if (!ctx.doc.dismissedByUser) return;

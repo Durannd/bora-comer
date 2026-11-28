@@ -101,6 +101,7 @@ export const messages = docQuery(
 });
 
 export const send = tenantMutation({
+  perm: "copiloto_usar",
   args: { threadId: v.optional(v.id("chatThreads")), text: v.string() },
   handler: async (ctx, { businessId, threadId, text }): Promise<{ threadId: Id<"chatThreads">; messageId: Id<"chatMessages"> }> => {
     const clean = text.trim();

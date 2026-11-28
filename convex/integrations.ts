@@ -3,7 +3,7 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { encryptSecret, last4, MISSING_KEY_MESSAGE } from "./lib/crypto";
-import { authedQuery, OWNER, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
+import { authedQuery, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
 
 /** Quais conectores estão ativos (só booleanos — nunca expõe as chaves). */
 export function integrationStatusList() {
@@ -102,7 +102,7 @@ const cleanConfig = (config: Record<string, string | undefined> | undefined) => 
 };
 
 export const saveCredential = tenantAction({
-  roles: OWNER,
+  perm: "integracoes_gerir",
   args: {
     provider: providerValidator,
     secret: v.optional(v.string()),
@@ -190,7 +190,7 @@ export const connections = tenantQuery({
 });
 
 export const disconnect = tenantMutation({
-  roles: OWNER,
+  perm: "integracoes_gerir",
   args: { provider: providerValidator },
   handler: async (ctx, { businessId, provider }) => {
     const row = await ctx.db

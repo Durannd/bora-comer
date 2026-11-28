@@ -2,7 +2,7 @@
 import { ConvexError, v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
-import { docMutation, STAFF, tenantMutation, tenantQuery } from "./lib/tenancy";
+import { docMutation, tenantMutation, tenantQuery } from "./lib/tenancy";
 
 const kind = v.union(v.literal("oferta"), v.literal("fato"), v.literal("nao_fazer"), v.literal("historia"));
 
@@ -19,7 +19,7 @@ export const list = tenantQuery({
 });
 
 export const add = tenantMutation({
-  roles: STAFF,
+  perm: "conhecimento_editar",
   args: { kind, text: v.string() },
   handler: async (ctx, { businessId, kind, text }) => {
     const clean = text.trim().slice(0, 240);
@@ -34,7 +34,7 @@ export const remove = docMutation(
   "knowledge",
   "id",
 )({
-  roles: STAFF,
+  perm: "conhecimento_editar",
   args: {},
   handler: async (ctx, { id }) => {
     await ctx.db.delete(id);

@@ -307,6 +307,7 @@ export const cycle = internalAction({
 });
 
 export const startCycle = tenantMutation({
+  perm: "agentes_rodar",
   args: {},
   handler: async (ctx, { businessId }) => {
     // Trava: um ciclo por vez (o ciclo leva ~2 min; cliques repetidos não duplicam custo nem posts).
@@ -349,6 +350,7 @@ async function runSoloAgent(ctx: MutationCtx, businessId: Id<"businesses">, agen
 }
 
 export const runAgent = tenantMutation({
+  perm: "agentes_rodar",
   args: { agent: agentArg },
   handler: async (ctx, { businessId, agent }) => runSoloAgent(ctx, businessId, agent, ctx.tenant.userId),
 });

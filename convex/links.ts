@@ -6,7 +6,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { inventedPromises } from "./lib/guards";
 import { brDay, CODE_RE, dailySeries, isBot, isPrefetch, linkMessage, newCode, shouldCount, waUrl } from "./lib/clicks";
-import { OWNER, requireOwned, tenantMutation, tenantQuery, type Tenant } from "./lib/tenancy";
+import { requireOwned, tenantMutation, tenantQuery, type Tenant } from "./lib/tenancy";
 import { isPlaceholderPhone } from "./lib/text";
 
 const DEMO_LINK_CAP = 10;
@@ -103,6 +103,7 @@ export async function ensureLinkForPost(ctx: MutationCtx, tenant: Pick<Tenant, "
 
 // Qualquer membro: o convidado só existe na demo (membershipOf), onde há teto de links.
 export const ensureForPost = tenantMutation({
+  perm: "conteudo_criar",
   args: { postId: v.id("posts") },
   handler: async (ctx, { postId }) => {
     const post = await requireOwned(ctx, "posts", postId, ctx.tenant);
@@ -111,6 +112,7 @@ export const ensureForPost = tenantMutation({
 });
 
 export const createForAction = tenantMutation({
+  perm: "acoes_gerir",
   args: { actionId: v.id("actions") },
   handler: async (ctx, { actionId }) => {
     const action = await requireOwned(ctx, "actions", actionId, ctx.tenant);
@@ -125,6 +127,7 @@ export const createForAction = tenantMutation({
 
 /** Link fixo da bio (QR do balcão e da embalagem). Dono; na demo (sem dono), o convidado também. */
 export const ensureBio = tenantMutation({
+  perm: "conteudo_criar",
   args: {},
   handler: async (ctx, { businessId }) => {
     if (!ctx.tenant.business.isDemo && ctx.tenant.role !== "dono") throw new ConvexError("Só o dono do negócio pode fazer isso.");
@@ -138,7 +141,7 @@ export const ensureBio = tenantMutation({
 });
 
 export const setActive = tenantMutation({
-  roles: OWNER,
+  perm: "integracoes_gerir",
   args: { linkId: v.id("trackedLinks"), active: v.boolean() },
   handler: async (ctx, { linkId, active }) => {
     await requireOwned(ctx, "trackedLinks", linkId, ctx.tenant);

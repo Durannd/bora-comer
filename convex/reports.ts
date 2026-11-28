@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { BusinessContext } from "./businesses";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
-import { STAFF, tenantAction, tenantQuery, viewerOf, visibleToViewer } from "./lib/tenancy";
+import { tenantAction, tenantQuery, viewerOf, visibleToViewer } from "./lib/tenancy";
 import type { Doc } from "./_generated/dataModel";
 import { computeStats } from "./lib/stats";
 import { reportHtml } from "./lib/reportHtml";
@@ -82,7 +82,7 @@ export const sendWeekly = internalAction({
 
 // Sem destinatário vindo do cliente: o e-mail vai só para o reportEmail cadastrado (evita relay de spam).
 export const sendNow = tenantAction({
-  roles: STAFF,
+  perm: "negocio_editar",
   args: {},
   handler: async (ctx, { businessId }): Promise<void> => {
     await ctx.runAction(internal.reports.sendWeekly, { businessId });

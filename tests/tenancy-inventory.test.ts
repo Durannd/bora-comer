@@ -30,7 +30,10 @@ const HTTP_ALLOWLIST = new Set([
 ]);
 const HTTP_ROUTES = ["/clicks/record", "/clicks/preview"];
 
-type Access = "read" | "write" | "staff" | "owner" | "authed" | "raw" | "http";
+import { ROLE_CAPABILITIES, type Capability } from "../convex/lib/permissions";
+
+/** read = qualquer membro (sem `perm`); uma capacidade = a função declara `perm: "<capacidade>"`. */
+type Access = "read" | Capability | "authed" | "raw" | "http";
 
 /**
  * Classificação de todas as funções públicas. read/write = qualquer membro (convidado da demo incluso;
@@ -39,69 +42,69 @@ type Access = "read" | "write" | "staff" | "owner" | "authed" | "raw" | "http";
  */
 const CLASSIFICATION: Record<string, Access> = {
   "businesses.bySlug": "raw",
-  "businesses.update": "staff",
+  "businesses.update": "negocio_editar",
   "knowledge.list": "read",
-  "knowledge.add": "staff",
-  "knowledge.remove": "staff",
+  "knowledge.add": "conhecimento_editar",
+  "knowledge.remove": "conhecimento_editar",
   "actions.list": "read",
-  "actions.toggle": "write",
-  "actions.toggleStep": "write",
-  "actions.delegate": "write",
+  "actions.toggle": "acoes_gerir",
+  "actions.toggleStep": "acoes_gerir",
+  "actions.delegate": "acoes_gerir",
   "competitors.list": "read",
-  "maya.startCycle": "write",
-  "maya.runAgent": "write",
-  "nina.createPost": "write",
+  "maya.startCycle": "agentes_rodar",
+  "maya.runAgent": "agentes_rodar",
+  "nina.createPost": "conteudo_criar",
   "media.generateUploadUrl": "authed",
-  "media.create": "write",
+  "media.create": "midia_enviar",
   "media.list": "read",
   "media.count": "read",
-  "media.remove": "staff",
-  "media.reanalyze": "write",
+  "media.remove": "midia_apagar",
+  "media.reanalyze": "midia_enviar",
   "signals.list": "read",
   "signals.stats": "read",
-  "signals.approveReply": "write",
+  "signals.approveReply": "avaliacoes_responder",
   "copilot.threads": "read",
   "copilot.messages": "read",
-  "copilot.send": "write",
+  "copilot.send": "copiloto_usar",
   "copilot.confirmAction": "authed",
   "ingest/store.reputation": "read",
   "ingest/store.recentRuns": "read",
   "ingest/store.latestSeo": "read",
   "trends.list": "read",
-  "trends.dismiss": "write",
-  "trends.restore": "write",
+  "trends.dismiss": "conteudo_criar",
+  "trends.restore": "conteudo_criar",
   "seed.resetDemo": "raw",
-  "ingest/sync.runAll": "staff",
-  "ingest/sync.runProvider": "staff",
+  "ingest/sync.runAll": "coleta_rodar",
+  "ingest/sync.runProvider": "coleta_rodar",
   "insights.list": "read",
   "impact.workSaved": "read",
   "instagram.latest": "read",
-  "instagram.setAutoPublish": "staff",
-  "instagram.syncNow": "staff",
+  "instagram.setAutoPublish": "conteudo_publicar",
+  "instagram.syncNow": "coleta_rodar",
   "parcerias.list": "read",
-  "parcerias.dismiss": "write",
-  "parcerias.restore": "write",
-  "parcerias.discover": "write",
-  "parcerias.writeBrief": "write",
+  "parcerias.dismiss": "conteudo_criar",
+  "parcerias.restore": "conteudo_criar",
+  "parcerias.discover": "agentes_rodar",
+  "parcerias.writeBrief": "conteudo_criar",
   "runs.recent": "read",
   "reports.list": "read",
-  "reports.sendNow": "staff",
+  "reports.sendNow": "negocio_editar",
   "posts.list": "read",
-  "posts.updateDraft": "write",
-  "posts.saveSlides": "write",
-  "posts.approve": "write",
-  "posts.reject": "write",
-  "posts.publishNow": "staff",
-  "posts.setSlideImages": "write",
-  "posts.setVideoRender": "staff",
+  "posts.updateDraft": "conteudo_criar",
+  "posts.saveSlides": "conteudo_criar",
+  "posts.approve": "conteudo_publicar",
+  "posts.reject": "conteudo_publicar",
+  "posts.publishNow": "conteudo_publicar",
+  "posts.setSlideImages": "conteudo_publicar",
+  "posts.setVideoRender": "conteudo_criar",
   "posts.learningsFor": "read",
   "integrations.status": "authed",
-  "integrations.saveCredential": "owner",
+  "integrations.saveCredential": "integracoes_gerir",
   "integrations.connections": "read",
-  "integrations.disconnect": "owner",
+  "integrations.disconnect": "integracoes_gerir",
   "vera.latest": "read",
-  "vera.start": "write",
-  "vera.addToPlan": "write",
+  "vera.start": "agentes_rodar",
+  "vera.addToPlan": "acoes_gerir",
   "tenancy.me": "raw",
   "tenancy.myBusinesses": "raw",
   "tenancy.joinDemo": "raw",
@@ -110,31 +113,37 @@ const CLASSIFICATION: Record<string, Access> = {
   // conferida no handler (canTransition: dono, ou convidado só na demo); reevaluateNow só roda na demo.
   "workOrders.list": "read",
   "workOrders.get": "read",
-  "workOrders.createFromAction": "write",
-  "workOrders.setStatus": "write",
-  "workOrders.toggleStep": "write",
-  "workOrders.reevaluateNow": "write",
-  "links.ensureForPost": "write",
-  "links.createForAction": "write",
-  "links.ensureBio": "write", // handler exige dono fora da demo (a demo não tem dono)
-  "links.setActive": "owner",
+  "workOrders.createFromAction": "acoes_gerir",
+  "workOrders.setStatus": "acoes_gerir",
+  "workOrders.toggleStep": "acoes_gerir",
+  "workOrders.reevaluateNow": "agentes_rodar",
+  "links.ensureForPost": "conteudo_criar",
+  "links.createForAction": "acoes_gerir",
+  "links.ensureBio": "conteudo_criar", // handler exige dono fora da demo (a demo não tem dono)
+  "links.setActive": "integracoes_gerir",
   "links.list": "read",
   "links.stats": "read",
-  "signals.approveBatch": "write",
-  "signals.undoBatch": "write", // handler: só o autor do lote ou o dono, em até 10 min
+  "signals.approveBatch": "avaliacoes_responder",
+  "signals.undoBatch": "avaliacoes_responder", // handler: só o autor do lote ou o dono, em até 10 min
   "signals.sla": "read",
   "alerts.open": "read",
-  "alerts.dismiss": "write",
-  "alerts.getSettings": "owner",
-  "alerts.saveSettings": "owner",
-  "alerts.simulateNegative": "write", // handler exige o tenant demo (isDemo) + 1 a cada 3 min
+  "alerts.dismiss": "avaliacoes_responder",
+  "alerts.getSettings": "integracoes_gerir",
+  "alerts.saveSettings": "integracoes_gerir",
+  "alerts.simulateNegative": "avaliacoes_responder", // handler exige o tenant demo (isDemo) + 1 a cada 3 min
   // Diário do dia (copiloto): qualquer membro anota; o convidado da demo só vê/apaga as próprias anotações
   // (filtro no handler). O áudio custa 1 unidade e é apagado logo depois da transcrição.
   "diary.today": "read",
-  "diary.add": "write",
-  "diary.remove": "write",
-  "diary.generateAudioUploadUrl": "write",
-  "diary.transcribe": "write",
+  "diary.add": "diario_escrever",
+  "diary.remove": "diario_escrever",
+  "diary.generateAudioUploadUrl": "copiloto_usar",
+  "diary.transcribe": "copiloto_usar",
+  "team.list": "read", // e-mails e telefones dos outros só para o dono
+  "team.invite": "membros_gerir",
+  "team.cancelInvite": "membros_gerir",
+  "team.setRole": "membros_gerir",
+  "team.remove": "membros_gerir",
+  "team.setPhone": "read", // handler: o próprio WhatsApp, ou o dono edita o de qualquer um
   "linksHttp.recordClickHttp": "http",
   "linksHttp.previewHttp": "http",
 };
@@ -152,7 +161,7 @@ function files(dir: string): string[] {
   });
 }
 
-type Found = { key: string; wrapper: string; roles: string | null };
+type Found = { key: string; wrapper: string; roles: string | null; perm: string | null };
 
 function scan(): Found[] {
   const out: Found[] = [];
@@ -169,7 +178,8 @@ function scan(): Found[] {
       // Papel exigido: `roles: X` logo no começo da definição (antes de `handler`).
       const body = src.slice(m.index!, src.indexOf("handler", m.index!));
       const roles = /roles:\s*(\w+)/.exec(body)?.[1] ?? null;
-      out.push({ key: `${mod}.${name}`, wrapper, roles });
+      const perm = /perm:\s*"(\w+)"/.exec(body)?.[1] ?? null;
+      out.push({ key: `${mod}.${name}`, wrapper, roles, perm });
     }
   }
   return out;
@@ -215,14 +225,18 @@ describe("inventário multi-tenant das funções públicas", () => {
             ? f.wrapper === "httpAction" && HTTP_ALLOWLIST.has(f.key)
             : access === "authed"
               ? AUTHED_WRAPPERS.includes(f.wrapper)
-              : access === "staff"
-                ? tenant && f.roles === "STAFF"
-                : access === "owner"
-                  ? tenant && f.roles === "OWNER"
-                  : tenant && (f.roles === null || f.roles === "ANY_ROLE");
+              : access === "read"
+                ? tenant && f.perm === null && (f.roles === null || f.roles === "ANY_ROLE")
+                : tenant && f.roles === null && f.perm === access;
       if (!ok) mismatches.push(`${f.key}: ${f.wrapper} roles=${f.roles} esperado=${access}`);
     }
     expect(mismatches).toEqual([]);
+  });
+
+  it("toda capacidade usada existe no contrato de permissões", () => {
+    const known = new Set(Object.values(ROLE_CAPABILITIES).flatMap((set) => [...set]));
+    const unknown = found.filter((f) => f.perm && !known.has(f.perm as Capability)).map((f) => `${f.key}: ${f.perm}`);
+    expect(unknown).toEqual([]);
   });
 
   it("só os módulos da allowlist importam os builders crus do Convex", () => {

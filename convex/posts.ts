@@ -224,7 +224,8 @@ export const approve = postMutation({
       );
     }
     await ctx.db.patch(postId, { status: "agendado", scheduledFor, publishBlock: undefined });
-    if (process.env.SHOTSTACK_API_KEY && post.format === "reel") {
+    // Shotstack só como reserva: Reel já renderizado no navegador não é refeito na nuvem.
+    if (process.env.SHOTSTACK_API_KEY && post.format === "reel" && post.render.status !== "pronto") {
       await ctx.db.patch(postId, { render: { status: "renderizando", provider: "shotstack" } });
       await ctx.scheduler.runAfter(0, internal.posts.render, { postId });
     }
@@ -281,6 +282,45 @@ export const setSlideImages = postMutation({
     }
     for (const id of post.slideImages ?? []) if (!storageIds.includes(id)) await ctx.storage.delete(id).catch(() => undefined);
     await ctx.db.patch(postId, { slideImages: storageIds });
+  },
+});
+
+/** Teto do MP4 gerado no navegador (Reel de até 60 s em 1080x1920 fica bem abaixo disso). */
+const MAX_REEL_BYTES = 120 * 1024 * 1024;
+
+/**
+ * Estúdio: o navegador gerou o MP4 do Reel com a MESMA composição do preview (Remotion, WebCodecs)
+ * e subiu no storage. A URL pública vira o video_url da publicação — sem servidor de vídeo.
+ */
+export const setVideoRender = postMutation({
+  roles: STAFF,
+  args: { storageId: v.id("_storage") },
+  handler: async (ctx, { postId, storageId }) => {
+    assertPostVisible(ctx);
+    const post = ctx.doc;
+    const drop = () => ctx.storage.delete(storageId).catch(() => undefined);
+    if (post.format !== "reel") {
+      await drop();
+      throw new ConvexError("Só Reels têm vídeo para gerar.");
+    }
+    if (post.status === "publicado" || post.status === "rejeitado") {
+      await drop();
+      throw new ConvexError("Este post já saiu da fila.");
+    }
+    const meta = await ctx.db.system.get(storageId);
+    if (!meta) throw new ConvexError("Vídeo não encontrado — gere de novo.");
+    if ((meta.contentType && !meta.contentType.startsWith("video/")) || meta.size > MAX_REEL_BYTES) {
+      await drop();
+      throw new ConvexError("Arquivo de vídeo inválido ou grande demais.");
+    }
+    const url = await ctx.storage.getUrl(storageId);
+    if (!url) throw new ConvexError("Não deu para ler o vídeo enviado.");
+    const previous = post.render.provider === "navegador" ? post.render.jobId : undefined;
+    if (previous && previous !== storageId) await ctx.storage.delete(previous as Id<"_storage">).catch(() => undefined);
+    await ctx.db.patch(postId, {
+      render: { status: "pronto", provider: "navegador", jobId: storageId, url },
+      publishBlock: undefined,
+    });
   },
 });
 

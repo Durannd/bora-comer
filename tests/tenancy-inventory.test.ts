@@ -93,6 +93,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "posts.reject": "write",
   "posts.publishNow": "staff",
   "posts.setSlideImages": "write",
+  "posts.setVideoRender": "staff",
   "posts.learningsFor": "read",
   "integrations.status": "authed",
   "integrations.saveCredential": "owner",

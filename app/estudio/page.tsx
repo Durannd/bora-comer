@@ -18,6 +18,7 @@ import {
   CalendarPlus,
   Download,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
@@ -27,6 +28,7 @@ import { PrincipleChips } from "@/components/app/principle-chips";
 import { ReelPlayer } from "@/components/app/reel-player";
 import { EditPostButton } from "@/components/studio/edit-post-button";
 import { renderAndUploadSlides } from "@/components/studio/publish-slides";
+import { reelTakes, useReelRender } from "@/components/studio/reel/use-reel-render";
 import type { MediaSource } from "@/components/studio/render-slide";
 import { SlideThumb } from "@/components/studio/slide-canvas";
 import { Section } from "@/components/app/ui-bits";
@@ -44,6 +46,12 @@ import { DiaryBadge } from "@/components/app/ui-bits";
 import { isDemoMediaPath } from "@/convex/lib/demoMedia";
 
 const DIARY_PREFIX = /^\s*📓\s*Baseado no diário de hoje\.?\s*/u;
+
+// Remotion só no navegador (Player usa APIs do DOM); o bundle pesado não entra no SSR.
+const ReelPreview = dynamic(() => import("@/components/studio/reel/reel-preview"), {
+  ssr: false,
+  loading: () => <div className="mx-auto aspect-[9/16] w-full max-w-[300px] animate-pulse rounded-2xl bg-black/80" />,
+});
 
 export default function EstudioPage() {
   return (
@@ -80,9 +88,16 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
           </p>
         ) : (
           <div className="space-y-6">
-            {pending.map((p) => (
+            {pending.map((p, i) => (
               // key com a legenda: depois de salvar no editor, o card remonta e não reverte a legenda ao aprovar.
-              <PostCard key={`${p._id}:${p.caption}`} post={p} handle={business.ctas.instagram} business={business} ig={ig} />
+              <PostCard
+                key={`${p._id}:${p.caption}`}
+                post={p}
+                handle={business.ctas.instagram}
+                business={business}
+                ig={ig}
+                autoPlay={i === 0}
+              />
             ))}
           </div>
         )}
@@ -318,8 +333,11 @@ function PostCard({
   handle,
   business,
   ig,
+  autoPlay,
 }: {
   post: PostRow;
+  /** Só o primeiro Reel da fila toca sozinho (vários players ao mesmo tempo pesam no aparelho). */
+  autoPlay?: boolean;
   compact?: boolean;
   handle?: string;
   business?: Doc<"businesses">;
@@ -338,6 +356,13 @@ function PostCard({
     return map;
   }, [media, post.takes]);
   const reject = useMutation(api.posts.reject);
+  const reelProps = useMemo(
+    () => ({ takes: reelTakes(post.takes), hook: post.hook, cta: post.cta.text, handle }),
+    [post.takes, post.hook, post.cta.text, handle],
+  );
+  const reel = useReelRender(post._id, reelProps);
+  const isReel = post.format === "reel";
+  const reelReady = isReel && post.render.status === "pronto" && Boolean(post.render.url);
   const publishNow = useMutation(api.posts.publishNow);
   const updateDraft = useMutation(api.posts.updateDraft);
   const [caption, setCaption] = useState(post.caption);
@@ -381,6 +406,8 @@ function PostCard({
           </div>
         ) : post.render.status === "pronto" && post.render.url ? (
           <video src={post.render.url} controls className="mx-auto aspect-[9/16] w-full max-w-[300px] rounded-2xl bg-black" />
+        ) : isReel ? (
+          <ReelPreview {...reelProps} compact={compact} autoPlay={autoPlay} />
         ) : (
           <ReelPlayer
             takes={post.takes}
@@ -522,6 +549,11 @@ function PostCard({
                   run(
                     async () => {
                       if (dirty) await updateDraft({ postId: post._id, caption });
+                      // Reel: gera o MP4 no navegador antes de aprovar (com Instagram conectado é obrigatório).
+                      if (isReel && !reelReady) {
+                        const ok = await reel.render();
+                        if (!ok && ig?.connected) throw new UserError("Sem o vídeo gerado o Reel não publica. Tente de novo ou use o Chrome do computador.");
+                      }
                       // Gera os JPEGs dos slides ANTES de aprovar: a publicação nunca roda sem as imagens.
                       if (feedSlides) {
                         try {
@@ -559,6 +591,12 @@ function PostCard({
               </Button>
               {business && <EditPostButton post={post} business={business} />}
             </>
+          )}
+          {isReel && (post.status === "aprovacao" || post.status === "agendado") && (
+            <Button size="sm" variant="outline" disabled={busy || reel.progress !== null} onClick={() => void reel.render()}>
+              {reel.progress !== null ? <Loader2 className="animate-spin" /> : <Film />}
+              {reel.progress !== null ? `Gerando ${Math.round(reel.progress * 100)}%` : reelReady ? "Gerar vídeo de novo" : "Gerar vídeo"}
+            </Button>
           )}
           {post.status === "agendado" && (
             <Button

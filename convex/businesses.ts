@@ -1,7 +1,9 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
+import type { GenericDatabaseReader } from "convex/server";
 import { internalQuery, query } from "./_generated/server";
-import type { Doc } from "./_generated/dataModel";
+import type { DataModel, Doc, Id } from "./_generated/dataModel";
+import { profileTextOf } from "./lib/instagram";
 import { membershipOf, STAFF, tenantMutation } from "./lib/tenancy";
 
 export type BusinessContext = {
@@ -16,6 +18,17 @@ export type BusinessContext = {
 };
 
 export const DEMO_SLUG = "bora-comer";
+
+/** Ofertas que o dono cadastrou (mesma fonte da Nina, da publicação e da trava do plano), lidas do banco. */
+export async function profileTextFor(db: GenericDatabaseReader<DataModel>, businessId: Id<"businesses">): Promise<string> {
+  const business = await db.get(businessId);
+  if (!business) return "";
+  const knowledge = await db
+    .query("knowledge")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .collect();
+  return profileTextOf(business, knowledge);
+}
 
 /** Negócio pelo slug (padrão: a demo) — só se quem pergunta for membro dele; senão null. */
 export const bySlug = query({

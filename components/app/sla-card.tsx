@@ -11,6 +11,12 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { formatHours } from "@/convex/lib/triage";
 import { cn } from "@/lib/utils";
 
+/** Atrasadas são um subconjunto do "precisa de você" (mesmo número do Painel): "3 das 16 … passaram do prazo". */
+function overdueText(overdue: number, pending: number): string {
+  if (overdue >= pending) return pending === 1 ? "A avaliação que precisa de você passou do prazo" : `As ${pending} que precisam de você passaram do prazo`;
+  return `${overdue} das ${pending} que precisam de você ${overdue === 1 ? "passou" : "passaram"} do prazo`;
+}
+
 export function SlaCard({ businessId, compact }: { businessId: Id<"businesses">; compact?: boolean }) {
   const sla = useQuery(api.signals.sla, { businessId, days: 30 });
   if (sla === undefined) return <Skeleton className={cn("w-full rounded-2xl", compact ? "h-16" : "h-28")} />;
@@ -48,8 +54,10 @@ export function SlaCard({ businessId, compact }: { businessId: Id<"businesses">;
       <p className="text-muted-foreground text-[11px]">
         {sla.overdue > 0 ? (
           <Link href="/escuta?filtro=atrasadas" className="text-destructive font-medium hover:underline">
-            {sla.overdue} {sla.overdue === 1 ? "pendente atrasada" : "pendentes atrasadas"}
+            {overdueText(sla.overdue, sla.pending)}
           </Link>
+        ) : sla.pending > 0 ? (
+          `Nada atrasado ${sla.pending === 1 ? "na avaliação que precisa" : `nas ${sla.pending} que precisam`} de você`
         ) : (
           "Nada atrasado"
         )}

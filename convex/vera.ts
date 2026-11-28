@@ -6,12 +6,13 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { BusinessContext } from "./businesses";
+import { profileTextFor, type BusinessContext } from "./businesses";
 import { geminiGrounded, geminiJson, hasGemini } from "./lib/gemini";
+import { guardPlanItem, type GuardablePlanItem } from "./lib/guards";
 import { consumeBudget } from "./lib/protect";
 import { docMutation, tenantMutation, tenantQuery } from "./lib/tenancy";
 import { cut } from "./lib/text";
-import { ensureWhy, normalizeSteps, parseDelegate } from "./lib/plan";
+import { ensureWhy, normalizeSteps, parseDelegate, type DelegateAgent, type PlanKind } from "./lib/plan";
 import { buildPrompts, domainKind, mentions, summarize, type PromptResult, type VisibilitySummary } from "./lib/visibility";
 
 const SAMPLES = () => Math.min(5, Math.max(1, Number(process.env.VISIBILITY_SAMPLES ?? 2)));
@@ -73,31 +74,47 @@ export const patchRun = internalMutation({
   handler: async (ctx, { visibilityRunId, patch }) => ctx.db.patch(visibilityRunId, patch as Partial<Doc<"visibilityRuns">>),
 });
 
-/** "Adicionar ao plano": a recomendação vira ação da semana. */
-/** Recomendação da Vera → ação do plano, com passos, motivo e quem pode fazer (UI e copiloto usam a mesma). */
+/**
+ * "Adicionar ao plano" (botão e copiloto): a recomendação da Vera vira ação da semana, com passos, motivo e
+ * quem pode fazer. Passa pela MESMA trava das ações da Maya (promessa fora das ofertas, tom) antes de gravar.
+ */
 export async function insertVisibilityAction(ctx: MutationCtx, run: Doc<"visibilityRuns">, index: number): Promise<boolean> {
   const rec = run.recommendations?.[index];
   if (!rec || rec.addedToPlan) return false;
-  const kind = rec.owner === "nina" ? "conteudo" : rec.owner === "lia" ? "reputacao" : "operacional";
+  const kind: PlanKind = rec.owner === "nina" ? "conteudo" : rec.owner === "lia" ? "reputacao" : "operacional";
   const score = typeof run.score === "number" ? Math.round(run.score) : null;
-  await ctx.db.insert("actions", {
-    businessId: run.businessId,
+  const base: GuardablePlanItem & { kind: PlanKind; priority: number; dueLabel: string; estMinutes: number; delegateTo: DelegateAgent | null } = {
     kind,
     title: rec.title,
     detail: `${rec.detail} (Visibilidade em IA)`,
     priority: Math.min(5, 2 + rec.impact),
     dueLabel: "esta semana",
-    status: "aberta",
     steps: normalizeSteps([], kind),
     estMinutes: Math.min(120, Math.max(10, rec.effort * 15)),
-    why: ensureWhy(
-      score !== null ? `Visibilidade em IA na última medição: ${score}/100` : "Recomendação da última medição de visibilidade em IA",
-      kind,
-    ),
+    why: score !== null ? `Visibilidade em IA na última medição: ${score}/100` : "Recomendação da última medição de visibilidade em IA",
     expectedImpact: "Mais chance de aparecer quando o cliente pergunta a uma IA onde comer",
     delegateTo: parseDelegate(rec.owner, kind),
-    createdAt: Date.now(),
-  });
+  };
+  const out = guardPlanItem(base, { profileText: await profileTextFor(ctx.db, run.businessId), agentName: "Vera" });
+  const now = Date.now();
+  const rows = out.extra ? [out.item, { ...out.extra, delegateTo: null }] : [out.item];
+  const open = out.extra
+    ? await ctx.db
+        .query("actions")
+        .withIndex("by_business", (q) => q.eq("businessId", run.businessId))
+        .collect()
+    : [];
+  for (const row of rows) {
+    // A decisão "Decidir se vale oferecer …" não duplica se já estiver aberta no plano.
+    if (row !== out.item && open.some((a) => a.status === "aberta" && a.title === row.title)) continue;
+    await ctx.db.insert("actions", {
+      businessId: run.businessId,
+      ...row,
+      why: ensureWhy(row.why, row.kind),
+      status: "aberta",
+      createdAt: now,
+    });
+  }
   const recommendations = run.recommendations!.map((r, i) => (i === index ? { ...r, addedToPlan: true } : r));
   await ctx.db.patch(run._id, { recommendations });
   return true;

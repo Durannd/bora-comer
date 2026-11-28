@@ -30,7 +30,7 @@ export function firstSeenAt(s: { date: number; _creationTime: number; collectedV
   return s.collectedVia === "seed" ? s.date : Math.max(s.date, s._creationTime);
 }
 
-/** Prazo para aprovar: negativa/cobrança/RA 24 h, neutra ou pergunta 48 h, elogio 72 h. */
+/** Prazo para aprovar: negativa/cobrança/RA 24 h, neutra ou pergunta 48 h (elogio 72 h, mas elogio não conta como atrasado). */
 export function slaHoursFor(s: TriageSignal): number {
   const u = signalUrgency(s);
   if (u <= 1 || u === 3) return 24;
@@ -47,9 +47,20 @@ type SlaSignal = TriageSignal & {
   approvedAt?: number;
 };
 
-/** Pendente (sem resposta aprovada) além do prazo. Devolve as horas de atraso, ou 0. */
+/**
+ * "Precisa de você": do próprio negócio, não é elogio e ainda não tem resposta aprovada. Regra ÚNICA:
+ * o contador do Painel/Escuta (lib/counters) e o SLA do servidor (slaStats) usam esta função.
+ */
+export function needsYouSignal(s: TriageSignal & { replyStatus?: string; competitorId?: unknown }): boolean {
+  return !s.competitorId && !isPraise(s) && s.replyStatus !== "aprovada";
+}
+
+/**
+ * Pendente que "precisa de você" além do prazo. Devolve as horas de atraso, ou 0. Elogio nunca atrasa
+ * (não entra no "precisa de você"), então as atrasadas são sempre um subconjunto das pendentes.
+ */
 export function overdueHours(s: SlaSignal, now: number): number {
-  if (s.competitorId || s.replyStatus === "aprovada") return 0;
+  if (!needsYouSignal(s)) return 0;
   if (s.kind === "mention" || s.kind === "page") return 0;
   const late = (now - firstSeenAt(s)) / H - slaHoursFor(s);
   return late > 0 ? late : 0;
@@ -101,6 +112,9 @@ export function slaStats(signals: SlaSignal[], now: number, days = 30) {
     current: windowStats(own, now - span, now + 1),
     previous: windowStats(own, now - 2 * span, now - span),
     measuringSince: measured.length ? Math.min(...measured.map((s) => s.approvedAt!)) : null,
+    /** Mesmo número do "precisa de você" do Painel. */
+    pending: own.filter(needsYouSignal).length,
+    /** Subconjunto de `pending` que passou do prazo. */
     overdue: own.filter((s) => isOverdue(s, now)).length,
   };
 }

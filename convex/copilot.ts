@@ -52,9 +52,9 @@ import {
 import { consumeBudget, libraryProblem } from "./lib/protect";
 import { authedMutation, docQuery, membershipOf, requireMember, STAFF, tenantMutation, tenantQuery, type Role } from "./lib/tenancy";
 import { insertVisibilityAction } from "./vera";
+import { profileTextFor } from "./businesses";
 import { markApproved } from "./lib/approve";
 import { accusatoryTerms, planPromises, publicReplyProblem } from "./lib/guards";
-import { profileTextOf } from "./lib/instagram";
 
 type ToolCall = NonNullable<Doc<"chatMessages">["toolCalls"]>[number];
 type PendingAction = NonNullable<Doc<"chatMessages">["pendingAction"]>;
@@ -202,16 +202,6 @@ const KNOWLEDGE_LABEL: Record<string, string> = { oferta: "oferta", fato: "fato"
 
 type DbReader = GenericDatabaseReader<DataModel>;
 
-/** Ofertas que o dono cadastrou (mesma fonte da Nina e da publicação) — sempre do negócio da conversa. */
-async function profileTextFor(db: DbReader, businessId: Id<"businesses">): Promise<string> {
-  const business = await db.get(businessId);
-  if (!business) return "";
-  const knowledge = await db
-    .query("knowledge")
-    .withIndex("by_business", (q) => q.eq("businessId", businessId))
-    .collect();
-  return profileTextOf(business, knowledge);
-}
 
 /** Confere a proposta contra o banco e devolve o rótulo construído pelo servidor (nunca texto do modelo). */
 async function describeWrite(

@@ -341,8 +341,28 @@ export function themeOfText(text: string): string | null {
   return THEME_WORDS.find(([, re]) => re.test(t))?.[0] ?? null;
 }
 
+/** Todos os temas citados num texto (título com dois temas, métrica, etc.). */
+export function themesOfText(text: string): string[] {
+  const t = normText(text);
+  return THEME_WORDS.filter(([, re]) => re.test(t)).map(([theme]) => theme);
+}
+
+/**
+ * A métrica é do mesmo assunto do insight? Métrica sem tema ("6 de 9 pedidos") vale para qualquer
+ * insight; métrica com tema ("100% das menções de cobrança…") só vale se o título cita esse tema.
+ * Ex.: "Uso do WhatsApp para pedidos diretos" + métrica de cobrança = métrica de outro insight.
+ */
+export function metricFitsInsight(metric: string, title: string): boolean {
+  const metricThemes = themesOfText(metric);
+  if (!metricThemes.length) return true;
+  const titleThemes = new Set(themesOfText(title));
+  return metricThemes.every((t) => titleThemes.has(t));
+}
+
 function equivalentOf<T extends GuardableInsight>(item: GuardableInsight, deterministic: T[]): T | undefined {
+  // Sem tema no título não há equivalente (null === null casaria um insight qualquer do mesmo tipo).
   const theme = themeOfText(item.title);
+  if (!theme) return undefined;
   return deterministic.find((d) => d.kind === item.kind && themeOfText(d.title) === theme);
 }
 
@@ -397,6 +417,18 @@ export function guardInsight<T extends GuardableInsight>(
       metric = equivalent.metric;
       bump("trocado");
     } else if (!useEquivalent) {
+      metric = undefined;
+      bump("removido");
+    }
+  }
+
+  // 4. Métrica de outro tema (o LLM colou o número de outro insight): troca pela do equivalente ou sai.
+  if (metric && !useEquivalent && !metricFitsInsight(metric, title)) {
+    flags.push("métrica de outro tema");
+    if (equivalent?.metric && metricFitsInsight(equivalent.metric, title)) {
+      metric = equivalent.metric;
+      bump("trocado");
+    } else {
       metric = undefined;
       bump("removido");
     }
@@ -482,7 +514,13 @@ export type GuardablePlanItem = {
   delegateTo?: string | null;
 };
 
-export type PlanGuardCtx = { profileText: string; trendLabel?: string | null; insightTitle?: string | null };
+export type PlanGuardCtx = {
+  profileText: string;
+  trendLabel?: string | null;
+  insightTitle?: string | null;
+  /** Quem sugeriu a ação (texto da decisão para o dono). Padrão: Maya. */
+  agentName?: string;
+};
 
 const PUBLIC_KINDS = new Set(["conteudo", "reputacao"]);
 
@@ -544,7 +582,7 @@ export function guardPlanItem<T extends GuardablePlanItem>(
       ...input,
       kind: "operacional",
       title: decisionTitle(offers),
-      detail: `A Maya pensou em ${offers.join(", ")}, mas isso não está nas suas ofertas cadastradas. Decida antes de prometer ao cliente; se for fazer, cadastre a oferta em Negócio.`,
+      detail: `A ${ctx.agentName ?? "Maya"} pensou em ${offers.join(", ")}, mas isso não está nas suas ofertas cadastradas. Decida antes de prometer ao cliente; se for fazer, cadastre a oferta em Negócio.`,
       steps: [
         { text: "Veja se a margem comporta a oferta", done: false },
         { text: "Se fizer sentido, cadastre a oferta em Negócio", done: false },

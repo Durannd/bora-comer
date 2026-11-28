@@ -51,7 +51,7 @@ export function useVoiceRecorder(onDone: (blob: Blob) => void) {
     if (r && r.state !== "inactive") r.stop();
   }, []);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (): Promise<boolean> => {
     setError(null);
     try {
       const media = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
@@ -97,11 +97,13 @@ export function useVoiceRecorder(onDone: (blob: Blob) => void) {
       rec.start(1000);
       setElapsed(0);
       setState("recording");
+      return true;
     } catch (e) {
       cleanup();
       const denied = e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "SecurityError");
       setError(denied ? "Permita o microfone no navegador para gravar." : "Não consegui abrir o microfone.");
       setState("error");
+      return false;
     }
   }, [cleanup, stop]);
 
@@ -121,20 +123,34 @@ export function useVoiceRecorder(onDone: (blob: Blob) => void) {
   return { state, elapsed, level, error, start, stop };
 }
 
-// ---------- Web Speech API (navegadores sem MediaRecorder) ----------
+// ---------- Web Speech API ----------
+// Dois usos: (1) transcrição LOCAL (Chrome 139+, `processLocally`): o áudio não sai do aparelho e não
+// custa nada — vira o caminho principal quando o idioma está instalado, com o Gemini de reserva;
+// (2) ditado do navegador quando não há MediaRecorder (pode usar o servidor do navegador).
 
 type SpeechResultEvent = { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> };
 type SpeechRecognitionLike = {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
+  processLocally?: boolean;
   onresult: ((e: SpeechResultEvent) => void) | null;
   onerror: ((e: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
 };
-type SpeechCtor = new () => SpeechRecognitionLike;
+type LocalOptions = { langs: string[]; processLocally: true };
+export type LocalSpeechStatus = "available" | "downloadable" | "downloading" | "unavailable";
+type SpeechCtor = (new () => SpeechRecognitionLike) & {
+  available?: (o: LocalOptions) => Promise<LocalSpeechStatus>;
+  install?: (o: LocalOptions) => Promise<boolean>;
+};
+
+const LANG = "pt-BR";
+const LOCAL: LocalOptions = { langs: [LANG], processLocally: true };
+/** Depois de parar, espera no máximo isto pelo resultado final do reconhecimento local. */
+const FINISH_TIMEOUT_MS = 2500;
 
 export function speechRecognitionCtor(): SpeechCtor | null {
   if (typeof window === "undefined") return null;
@@ -142,12 +158,39 @@ export function speechRecognitionCtor(): SpeechCtor | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
-/** Transcrição ao vivo do próprio navegador (fallback): o texto vai aparecendo no campo. */
+/** O reconhecimento no aparelho está pronto para pt-BR? ("downloadable": dá para instalar o idioma.) */
+export async function localSpeechStatus(): Promise<LocalSpeechStatus> {
+  const Ctor = speechRecognitionCtor();
+  if (!Ctor?.available) return "unavailable";
+  try {
+    return await Ctor.available(LOCAL);
+  } catch {
+    return "unavailable";
+  }
+}
+
+/** Pede ao navegador para baixar o pacote de pt-BR (precisa de um clique do usuário). */
+export async function installLocalSpeech(): Promise<boolean> {
+  const Ctor = speechRecognitionCtor();
+  if (!Ctor?.install) return false;
+  try {
+    return await Ctor.install(LOCAL);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Transcrição ao vivo do navegador: o texto vai aparecendo no campo. Com `local`, só no aparelho e em
+ * silêncio (sem toast: se falhar, o áudio gravado vai para o Gemini). `finish()` para e devolve o texto final.
+ */
 export function useLiveDictation(onText: (text: string) => void) {
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const rec = useRef<SpeechRecognitionLike | null>(null);
   const limit = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const text = useRef("");
+  const ended = useRef<Promise<void>>(Promise.resolve());
   const cb = useRef(onText);
   useEffect(() => {
     cb.current = onText;
@@ -159,15 +202,23 @@ export function useLiveDictation(onText: (text: string) => void) {
     rec.current?.stop();
   }, []);
 
-  const start = useCallback(() => {
+  const finish = useCallback(async (): Promise<string> => {
+    stop();
+    await Promise.race([ended.current, new Promise((r) => setTimeout(r, FINISH_TIMEOUT_MS))]);
+    return text.current.trim();
+  }, [stop]);
+
+  const start = useCallback((local = false) => {
     const Ctor = speechRecognitionCtor();
     if (!Ctor) return;
     setError(null);
     const r = new Ctor();
-    r.lang = "pt-BR";
+    r.lang = LANG;
     r.continuous = true;
     r.interimResults = true;
+    if (local) r.processLocally = true;
     let finalText = "";
+    text.current = "";
     r.onresult = (e) => {
       let interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -175,20 +226,33 @@ export function useLiveDictation(onText: (text: string) => void) {
         if (res.isFinal) finalText += `${res[0].transcript} `;
         else interim += res[0].transcript;
       }
-      cb.current(`${finalText}${interim}`.replace(/\s+/g, " ").trim());
+      text.current = `${finalText}${interim}`.replace(/\s+/g, " ").trim();
+      cb.current(text.current);
     };
-    r.onerror = (e) => setError(e.error === "not-allowed" ? "Permita o microfone no navegador para ditar." : "O ditado parou.");
-    r.onend = () => {
-      setListening(false);
-      rec.current = null;
+    r.onerror = (e) => {
+      if (local) return;
+      setError(e.error === "not-allowed" ? "Permita o microfone no navegador para ditar." : "O ditado parou.");
     };
+    ended.current = new Promise<void>((resolve) => {
+      r.onend = () => {
+        setListening(false);
+        if (rec.current === r) rec.current = null;
+        resolve();
+      };
+    });
     rec.current = r;
-    r.start();
+    try {
+      r.start();
+    } catch {
+      rec.current = null;
+      ended.current = Promise.resolve();
+      return;
+    }
     setListening(true);
     limit.current = setTimeout(() => r.stop(), MAX_RECORDING_MS);
   }, []);
 
   useEffect(() => () => stop(), [stop]);
 
-  return { listening, error, start, stop };
+  return { listening, error, start, stop, finish };
 }

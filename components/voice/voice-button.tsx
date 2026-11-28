@@ -2,14 +2,23 @@
 
 import { useAction, useMutation } from "convex/react";
 import { Loader2, Mic, Square } from "lucide-react";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
-import { canRecord, MAX_RECORDING_MS, speechRecognitionCtor, useLiveDictation, useVoiceRecorder } from "./use-voice-recorder";
+import {
+  canRecord,
+  installLocalSpeech,
+  localSpeechStatus,
+  MAX_RECORDING_MS,
+  speechRecognitionCtor,
+  useLiveDictation,
+  useVoiceRecorder,
+  type LocalSpeechStatus,
+} from "./use-voice-recorder";
 
 const subscribeNothing = () => () => {};
 type Mode = "gravar" | "ditar" | null;
@@ -21,9 +30,13 @@ const clock = (ms: number) => {
 };
 
 /**
- * Botão de microfone do campo do copiloto. Grava até 60 s, envia o áudio, o servidor transcreve com o
- * Gemini e apaga o arquivo; o texto volta para o campo (o dono revisa antes de enviar ou anotar no
- * diário). Sem MediaRecorder, usa o ditado do próprio navegador (Web Speech API).
+ * Botão de microfone do campo do copiloto. Grava até 60 s; o texto volta para o campo (o dono revisa
+ * antes de enviar ou anotar no diário).
+ * - Com reconhecimento no aparelho (Chrome 139+, pt-BR instalado): transcreve localmente enquanto grava,
+ *   sem custo e sem o áudio sair da máquina. Só se vier vazio ou falhar, o áudio vai para o Gemini.
+ * - Sem isso: envia o áudio, o servidor transcreve com o Gemini e apaga o arquivo. Se o pacote pt-BR
+ *   puder ser baixado, o primeiro clique pede a instalação (vale das próximas vezes).
+ * - Sem MediaRecorder: ditado do próprio navegador (Web Speech API).
  */
 export function VoiceButton({
   businessId,
@@ -40,12 +53,32 @@ export function VoiceButton({
   const uploadUrl = useMutation(api.diary.generateAudioUploadUrl);
   const transcribe = useAction(api.diary.transcribe);
   const [transcribing, setTranscribing] = useState(false);
+  const [local, setLocal] = useState<LocalSpeechStatus>("unavailable");
+  const localRun = useRef(false);
+  const finishLocal = useRef<() => Promise<string>>(async () => "");
+
+  useEffect(() => {
+    if (mode !== "gravar") return;
+    let alive = true;
+    void localSpeechStatus().then((s) => alive && setLocal(s));
+    return () => {
+      alive = false;
+    };
+  }, [mode]);
 
   const onAudio = useCallback(
     async (blob: Blob) => {
       setTranscribing(true);
       onBusyChange?.(true);
       try {
+        if (localRun.current) {
+          localRun.current = false;
+          const text = await finishLocal.current();
+          if (text) {
+            onTranscript(text, true);
+            return;
+          }
+        }
         const url = await uploadUrl({ businessId });
         const res = await fetch(url, { method: "POST", headers: { "Content-Type": blob.type || "audio/webm" }, body: blob });
         if (!res.ok) throw new Error("upload");
@@ -64,7 +97,10 @@ export function VoiceButton({
 
   const recorder = useVoiceRecorder(onAudio);
   const dictation = useLiveDictation((text) => onTranscript(text, false));
-  const recording = recorder.state === "recording" || dictation.listening;
+  useEffect(() => {
+    finishLocal.current = dictation.finish;
+  }, [dictation.finish]);
+  const recording = recorder.state === "recording" || (mode === "ditar" && dictation.listening);
   const error = recorder.error ?? dictation.error;
   useEffect(() => {
     if (error) toast.error(error);
@@ -78,8 +114,20 @@ export function VoiceButton({
       else dictation.stop();
       return;
     }
-    if (mode === "gravar") void recorder.start();
-    else dictation.start();
+    if (mode !== "gravar") {
+      dictation.start();
+      return;
+    }
+    if (local === "downloadable") {
+      // Clique do usuário: pede o pacote pt-BR; desta vez ainda vai pelo Gemini.
+      setLocal("downloading");
+      void installLocalSpeech().then((ok) => setLocal(ok ? "available" : "unavailable"));
+    }
+    void recorder.start().then((ok) => {
+      if (!ok || local !== "available") return;
+      localRun.current = true;
+      dictation.start(true);
+    });
   };
 
   return (
@@ -111,7 +159,7 @@ export function VoiceButton({
         disabled={(disabled && !recording) || transcribing}
         onClick={toggle}
         aria-label={transcribing ? "Transcrevendo o áudio" : recording ? "Parar e transcrever" : "Falar em vez de digitar"}
-        title={error ?? (recording ? "Parar" : "Falar (até 1 minuto)")}
+        title={error ?? (recording ? "Parar" : local === "available" ? "Falar (até 1 minuto, transcrito no aparelho)" : "Falar (até 1 minuto)")}
         className={cn("size-11 shrink-0", error && !recording && "text-destructive")}
       >
         {transcribing ? <Loader2 className="animate-spin" /> : recording ? <Square /> : <Mic />}

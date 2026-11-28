@@ -28,6 +28,7 @@ import { linksByPost } from "./links";
 import { engagementRate, learnings, simulateMetrics, type Metrics, type PostFeatures } from "./lib/learning";
 import { docMutation, guestOwnerFromAuth, STAFF, tenantQuery, viewerOf, visibleToViewer, type Tenant } from "./lib/tenancy";
 import { aspectValidator, LIMITS, normalizeSlides, parseHashtags, slideValidator, validateSlides } from "./lib/slides";
+import { publicMediaUrl } from "./media";
 
 const takeValidator = v.object({ mediaId: v.id("media"), start: v.number(), end: v.number(), overlay: v.string() });
 
@@ -299,7 +300,7 @@ export const getInternal = internalQuery({
     const takes = await Promise.all(
       post.takes.map(async (t) => {
         const m = await ctx.db.get(t.mediaId);
-        return { ...t, kind: m?.kind ?? "image", url: m?.storageId ? await ctx.storage.getUrl(m.storageId) : (m?.publicPath ?? null) };
+        return { ...t, kind: m?.kind ?? "image", url: m?.storageId ? await ctx.storage.getUrl(m.storageId) : m?.publicPath ? publicMediaUrl(m.publicPath) : null };
       }),
     );
     const slideImageUrls = await Promise.all((post.slideImages ?? []).map((id) => ctx.storage.getUrl(id)));

@@ -219,7 +219,7 @@ const schema = {
 };
 
 /** URL pública do site (de onde o Convex baixa a mídia do banco de imagens), ou null se não alcançável. */
-function siteBase(): string | null {
+export function siteBase(): string | null {
   const base = (process.env.APP_URL || process.env.SITE_URL || "").replace(/\/+$/, "");
   // O Convex roda na nuvem: localhost (dev) não é alcançável — cai no catálogo curado.
   if (!/^https:\/\//.test(base) || /\/\/(localhost|127\.|0\.0\.0\.0)/.test(base)) return null;
@@ -227,6 +227,12 @@ function siteBase(): string | null {
 }
 
 /** Baixa um arquivo de public/demo-media com teto de tamanho; null se não der (sem derrubar a análise). */
+/** Endereço absoluto de uma mídia do banco de imagens (Instagram e Shotstack não aceitam caminho relativo). */
+export function publicMediaUrl(publicPath: string): string | null {
+  const base = siteBase();
+  return base && isDemoMediaPath(publicPath) ? `${base}${publicPath}` : null;
+}
+
 async function fetchDemoFile(publicPath: string): Promise<ArrayBuffer | null> {
   const base = siteBase();
   if (!base || !isDemoMediaPath(publicPath)) return null;

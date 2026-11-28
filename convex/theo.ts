@@ -1,9 +1,10 @@
 // Theo · Mercado: pesquisa concorrentes locais em fontes públicas (Firecrawl).
-// Portado de lib/pesquisa-restaurante.ts (Tavily → Firecrawl), mantendo as travas anti-alucinação.
+// Portado de lib/pesquisa-restaurante.ts (protótipo; Tavily → Firecrawl), mantendo as travas anti-alucinação.
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { BusinessContext } from "./businesses";
 import { internalAction } from "./_generated/server";
+import { isFoodNiche } from "./lib/niche";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { firecrawlSearch, hasFirecrawl, type WebResult } from "./lib/sources";
 import { cut, stringList } from "./lib/text";
@@ -46,10 +47,12 @@ export const run = internalAction({
         await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: `${competitors.length} concorrentes de exemplo` });
         return 0;
       }
+      // Termos de busca do nicho: cardápio/delivery só para comida; para os demais, novidades e promoções.
+      const food = isFoodNiche(business.niche);
       const queries = [
         `melhores ${business.niche} ${business.neighborhood} ${business.city}`,
-        `${business.niche} ${business.city} novidades cardápio delivery 2026`,
-        ...competitors.slice(0, 2).map((c) => `${c.name} ${business.city} cardápio promoção`),
+        `${business.niche} ${business.city} ${food ? "novidades cardápio delivery" : "novidades serviços preços"} 2026`,
+        ...competitors.slice(0, 2).map((c) => `${c.name} ${business.city} ${food ? "cardápio" : "serviços"} promoção`),
       ];
       const results: WebResult[] = [];
       for (const q of queries) {
@@ -75,7 +78,7 @@ export const run = internalAction({
           sourceUrls: string[];
         }>;
       }>({
-        system: `Você é Theo, pesquisador de mercado. O cliente é ${business.name}, ${business.niche} em ${business.neighborhood}, ${business.city}. A partir APENAS das fontes fornecidas, identifique até 5 concorrentes diretos na mesma cidade e o que fazem bem (diferenciais de produto, preço, delivery, presença digital, formatos de conteúdo). Concorrentes já conhecidos: ${competitors.map((c) => c.name).join(", ") || "nenhum"} — enriqueça-os se aparecerem. Cada concorrente precisa de ao menos uma sourceUrl EXATA da lista. Não invente endereços, notas ou números. Não reproduza avaliações. Se algo não estiver nas fontes, omita. Não inclua o próprio ${business.name}.`,
+        system: `Você é Theo, pesquisador de mercado. O cliente é ${business.name}, ${business.niche} em ${business.neighborhood}, ${business.city}. A partir APENAS das fontes fornecidas, identifique até 5 concorrentes diretos na mesma cidade e o que fazem bem (diferenciais de produto ou serviço, preço, ${food ? "delivery" : "atendimento e entrega"}, presença digital, formatos de conteúdo). Concorrentes já conhecidos: ${competitors.map((c) => c.name).join(", ") || "nenhum"} — enriqueça-os se aparecerem. Cada concorrente precisa de ao menos uma sourceUrl EXATA da lista. Não invente endereços, notas ou números. Não reproduza avaliações. Se algo não estiver nas fontes, omita. Não inclua o próprio ${business.name}.`,
         parts: [{ text: JSON.stringify(unique.map((r, i) => ({ n: i + 1, titulo: r.title, url: r.url, trecho: r.snippet }))) }],
         schema,
         temperature: 0,

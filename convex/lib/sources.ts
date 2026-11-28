@@ -88,7 +88,7 @@ export async function weatherForecast(lat: number, lon: number): Promise<Weather
   }));
 }
 
-/** Gatilhos de clima relevantes para comida: frio, chuva, calor. */
+/** Gatilhos de clima que mudam o movimento do comércio local: frio, chuva, calor. */
 export function weatherTriggers(days: WeatherDay[]): Array<{ label: string; date: string; detail: string }> {
   const out: Array<{ label: string; date: string; detail: string }> = [];
   for (const d of days.slice(0, 5)) {

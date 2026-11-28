@@ -120,6 +120,12 @@ describe("agenda", () => {
     expect(bestSlot(NOW, deadline)).toBeLessThanOrEqual(deadline);
     expect(bestSlot(NOW, deadline)).toBeGreaterThan(NOW);
   });
+  it("fora de comida, posta de segunda a sábado (não espera a quinta)", () => {
+    const slot = bestSlot(NOW, undefined, [], [], false); // quarta 15h → quarta 18h
+    const d = new Date(slot - 3 * HOUR);
+    expect(d.getUTCDay()).toBe(3);
+    expect(d.getUTCHours()).toBe(18);
+  });
   it("calendário filtra por nicho e janela", () => {
     const labels = upcomingDates("hamburgueria artesanal", NOW).map((d) => d.label);
     expect(labels).toContain("Black Friday");
@@ -219,6 +225,12 @@ describe("visibilidade em IA", () => {
     const p = buildPrompts(biz);
     expect(p.map((x) => x.intent)).toEqual(["descoberta", "descoberta", "prato", "prato", "atributo", "marca"]);
     expect(p[2].prompt).toContain("smash duplo");
+  });
+  it("perguntas de outro comércio não falam em comer nem delivery quente", () => {
+    const p = buildPrompts({ ...biz, name: "Ótica Visão", niche: "ótica", menuHighlights: ["Óculos de grau", "Exame de vista"] });
+    expect(p.map((x) => x.intent)).toEqual(["descoberta", "descoberta", "prato", "prato", "atributo", "marca"]);
+    expect(p[2].prompt).toBe("Onde encontrar o melhor óculos de grau em Curitiba?");
+    for (const x of p) expect(x.prompt).not.toMatch(/comer|delivery|quente/);
   });
   it("detecta menção ignorando acento e caixa", () => {
     expect(mentions("Recomendo o BORA COMER no Mercês", "Bora Comer")).toBe(true);

@@ -5,6 +5,7 @@ import type { BusinessContext } from "./businesses";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { geminiJson, hasGemini } from "./lib/gemini";
+import { isFoodNiche } from "./lib/niche";
 import { clichesIn, dishesWithoutMedia, inventedPromises } from "./lib/guards";
 import { knowledgeBlock, learnings, liftLabel } from "./lib/learning";
 import { planFormat, type FormatPlan } from "./lib/formatPlan";
@@ -80,6 +81,7 @@ function fallbackScript(brief: string, media: Doc<"media">[], business: Doc<"bus
   const city = business.city.split(",")[0].toLowerCase().replace(/\s+/g, "");
   const niche = business.niche.split(" ")[0].toLowerCase();
   const format = plan.format;
+  const food = isFoodNiche(business.niche);
   return {
     title: cut(brief.split("—")[0].trim(), 70),
     format,
@@ -88,9 +90,9 @@ function fallbackScript(brief: string, media: Doc<"media">[], business: Doc<"bus
       media: i,
       start: m.scenes?.[0]?.start ?? 0,
       end: m.kind === "video" ? (m.scenes?.[0]?.end ?? 3) : 2.5,
-      overlay: i === 0 ? "Feito na hora" : "",
+      overlay: i === 0 ? (food ? "Feito na hora" : "Feito com cuidado") : "",
     })),
-    caption: `Do jeito de sempre, feito na hora aqui no ${business.neighborhood}.\n\nPeça pelo WhatsApp${ctaPhone(business.ctas.whatsapp) ? `: ${ctaPhone(business.ctas.whatsapp)}` : " do perfil"}`,
+    caption: `Do jeito de sempre, ${food ? "feito na hora" : "com o cuidado de sempre"} aqui no ${business.neighborhood}.\n\n${food ? "Peça" : "Chama"} pelo WhatsApp${ctaPhone(business.ctas.whatsapp) ? `: ${ctaPhone(business.ctas.whatsapp)}` : " do perfil"}`,
     hashtags: [`#${city}`, `#${niche}`, `#${business.neighborhood.toLowerCase().replace(/\s+/g, "")}`],
     ctaChannel: business.ctas.whatsapp ? "whatsapp" : business.ctas.ifood ? "ifood" : "visita",
     ctaText: business.ctas.whatsapp ? "Peça pelo WhatsApp" : "Vem pra cá",
@@ -152,7 +154,7 @@ export const generate = internalAction({
           ? `${insight.title} — ${insight.detail}`
           : highlight
             ? `Destaque do dia: ${highlight} (o dono anotou no diário que tem hoje)`
-            : "Post de destaque do prato mais elogiado";
+            : `Post de destaque do ${isFoodNiche(business.niche) ? "prato" : "produto ou serviço"} mais elogiado`;
       // O escritório virtual é do negócio todo: na demo, nada do diário (nem o brief tirado dele) vai para o log.
       const privateRun = Boolean(diary.guestUserId) && diary.count > 0;
       if (diary.count)
@@ -168,7 +170,7 @@ export const generate = internalAction({
 
       // Analytics real do Instagram (quando houver): os horários que mais engajaram no perfil têm prioridade.
       const social = await ctx.runQuery(internal.instagram.latestInternal, { businessId });
-      const slot = bestSlot(Date.now(), trend?.deadline, occupied, preferredHours(social?.byHour));
+      const slot = bestSlot(Date.now(), trend?.deadline, occupied, preferredHours(social?.byHour), isFoodNiche(business.niche));
       // Formato decidido ANTES da IA (funil por objetivo + mix da semana + o que a biblioteca permite).
       const weekAgo = Date.now() - 7 * 86400000;
       const plan = planFormat({
@@ -192,14 +194,15 @@ export const generate = internalAction({
       await ctx.runMutation(internal.runs.log, { runId, line: `Playbook: ${playbook.map((p) => p.nome).join(", ")}` });
       const gaps = insights.filter((i) => i.kind === "gap" || i.kind === "ameaca").map((i) => i.title);
       let script: Script | undefined;
+      const food = isFoodNiche(business.niche);
       if (hasGemini()) {
         try {
           script = await geminiJson<Script>({
             system: `Você é Nina, social media sênior do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). Público: ${business.audience}. Tom: ${business.tone}. Objetivo: ${business.goal}. CTAs disponíveis: ${JSON.stringify(business.ctas)}.
 REGRAS ANTI-SLOP: monte o conteúdo SOMENTE com as mídias da biblioteca (referencie pelo índice "media"); nunca proponha imagem ou vídeo gerado por IA; NUNCA prometa desconto, cupom, brinde, frete grátis ou prazo que não esteja no objetivo/CTAs do negócio; nada de "link na bio" se o CTA for WhatsApp (use o número); nada de clichês ("venha conferir", "não perca"). O gancho precisa funcionar nos 3 primeiros segundos e conversar com o público local.
 FORMATO OBRIGATÓRIO: ${plan.format} (objetivo: ${plan.objective}). ${plan.structure}
-Takes: use mídias DIFERENTES; o primeiro é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 2 e 3.5. overlay: texto curto na tela (até 6 palavras, pode ser vazio). caption: até 400 caracteres, com quebra de linha, termina com o CTA. hashtags: 3 a 6, locais e de nicho. CTA: priorize WhatsApp quando o objetivo for pedido direto; iFood se for conveniência; reserva/visita para salão. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (som da chapa/salão) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight, aos dados e ao princípio principal. principios: ids do PLAYBOOK que o roteiro realmente aplica (1 a 4).
-O post vai ao ar numa ${weekdayLabel(slot)} — não use "sextou"/"fim de semana" se não for o dia certo. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/pratos; não chame churrasqueira de chapa nem costela de smash). Regionalismo no máximo uma vez por legenda.
+Takes: use mídias DIFERENTES; o primeiro é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 2 e 3.5. overlay: texto curto na tela (até 6 palavras, pode ser vazio). caption: até 400 caracteres, com quebra de linha, termina com o CTA. hashtags: 3 a 6, locais e de nicho. CTA: priorize WhatsApp quando o objetivo for pedido direto${food ? "; iFood se for conveniência; reserva/visita para salão" : "; visita (ou reserva/agendamento) para ir até a loja"}. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (${food ? "som da chapa/salão" : "som real da loja ou do trabalho"}) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight, aos dados e ao princípio principal. principios: ids do PLAYBOOK que o roteiro realmente aplica (1 a 4).
+O post vai ao ar numa ${weekdayLabel(slot)} — não use "sextou"/"fim de semana" se não for o dia certo. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/itens; ${food ? "não chame churrasqueira de chapa nem costela de smash" : "não chame um produto ou serviço pelo nome de outro"}). Regionalismo no máximo uma vez por legenda.
 ${(() => {
   const ls = learnings(
     posts
@@ -222,7 +225,7 @@ ${(() => {
     : "";
 })()}${playbookBlock(playbook)}
 ${knowledgeBlock(knowledge)}
-${diaryContextBlock(diary.tags)}
+${diaryContextBlock(diary.tags, business.niche)}
 Referência de concorrentes (para se diferenciar, não copiar): ${competitors.map((c) => `${c.name}: ${c.topFormats.join(", ")}`).join(" | ")}.`,
             parts: [
               {
@@ -282,7 +285,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         .map((k) => k.text)
         .join(" ")}`;
       const promises = inventedPromises(`${script.caption} ${script.hook} ${script.takes.map((t) => t.overlay).join(" ")}`, profileText);
-      // Consistência: prato citado precisa aparecer em alguma mídia usada; clichês denunciam voz fraca.
+      // Consistência: destaque (prato, produto ou serviço) citado precisa aparecer em alguma mídia usada; clichês denunciam voz fraca.
       const usedMedia = takes.map((t) => library.find((m) => m._id === t.mediaId)).filter((m): m is Doc<"media"> => Boolean(m));
       const fullText = `${script.caption} ${script.hook} ${script.takes.map((t) => t.overlay).join(" ")}`;
       const missingDishes = dishesWithoutMedia(

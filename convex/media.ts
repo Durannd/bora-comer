@@ -5,6 +5,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { arrayBufferToBase64 } from "./lib/base64";
 import { geminiJson, hasGemini } from "./lib/gemini";
+import { isFoodNiche } from "./lib/niche";
 import { consumeBudget } from "./lib/protect";
 import {
   authedMutation,
@@ -284,6 +285,15 @@ function stockCatalogPatch(media: Doc<"media">) {
   };
 }
 
+/** Prompt de catalogação: exemplos de comida (chapa, queijo puxando) só para nicho de comida. */
+function catalogPrompt(food: boolean): string {
+  const tags = food
+    ? "chapa, smash, queijo derretendo, salão cheio, equipe, close, mãos, fachada, luz natural, bastidor"
+    : "produto em close, vitrine, equipe, atendimento, mãos, fachada, luz natural, bastidor, antes, depois";
+  const wow = food ? "queijo puxando" : "antes e depois, produto em ação";
+  return `Você é Nina, editora de vídeo de ${food ? "um restaurante" : "um pequeno negócio local"}. Analise a mídia REAL enviada pelo dono para catalogar a biblioteca. description: 1 frase objetiva do que aparece. tags: 5–10 tags curtas em português minúsculo (ex.: ${tags}). dishes: ${food ? "pratos/produtos" : "produtos ou serviços"} visíveis. quality: 0–10 considerando foco, luz, enquadramento vertical e ${food ? "apetite visual" : "apelo visual"}. scenes: para VÍDEO, liste de 2 a 6 trechos com start/end em segundos e score 0–1 de potencial para Reels (movimento, close, momento 'uau' como ${wow}); para FOTO, scenes = [].`;
+}
+
 export const analyze = internalAction({
   args: { mediaId: v.id("media") },
   handler: async (ctx, { mediaId }) => {
@@ -334,6 +344,8 @@ export const analyze = internalAction({
         bytes = await blob.arrayBuffer();
       }
       const data = arrayBufferToBase64(bytes);
+      const business = await ctx.runQuery(internal.businesses.get, { businessId: media.businessId }).catch(() => null);
+      const food = isFoodNiche(business?.niche);
       const out = await geminiJson<{
         description: string;
         tags: string[];
@@ -341,8 +353,7 @@ export const analyze = internalAction({
         quality: number;
         scenes: Array<{ start: number; end: number; description: string; score: number }>;
       }>({
-        system:
-          "Você é Nina, editora de vídeo de um restaurante. Analise a mídia REAL enviada pelo dono para catalogar a biblioteca. description: 1 frase objetiva do que aparece. tags: 5–10 tags curtas em português minúsculo (ex.: chapa, smash, queijo derretendo, salão cheio, equipe, close, mãos, fachada, luz natural, bastidor). dishes: pratos/produtos visíveis. quality: 0–10 considerando foco, luz, enquadramento vertical e apetite visual. scenes: para VÍDEO, liste de 2 a 6 trechos com start/end em segundos e score 0–1 de potencial para Reels (movimento, close, momento 'uau' como queijo puxando); para FOTO, scenes = [].",
+        system: catalogPrompt(food),
         parts: [{ inlineData: { mimeType: media.contentType, data } }, { text: `Arquivo: ${media.filename}. Tipo: ${media.kind}.` }],
         schema,
         temperature: 0.1,

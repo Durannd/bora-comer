@@ -23,6 +23,7 @@ import {
   reelPayload,
   type PublishPlan,
 } from "./lib/instagram";
+import { isFoodNiche } from "./lib/niche";
 import { bestSlot } from "./lib/schedule";
 import { linksByPost } from "./links";
 import { engagementRate, learnings, simulateMetrics, type Metrics, type PostFeatures } from "./lib/learning";
@@ -230,6 +231,7 @@ export async function approvePost(ctx: MutationCtx, post: Doc<"posts">): Promise
       post.deadline && post.deadline > Date.now() ? post.deadline : undefined,
       occupied,
       preferredHours(snapshot?.byHour),
+      isFoodNiche((await ctx.db.get(post.businessId))?.niche),
     );
   }
   await ctx.db.patch(postId, { status: "agendado", scheduledFor, publishBlock: undefined });

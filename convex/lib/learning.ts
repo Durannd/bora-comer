@@ -30,7 +30,7 @@ function seeded(id: string): () => number {
 
 const localHour = (ts: number) => new Date(ts - 3 * 3600000).getUTCHours();
 
-/** Simulação com efeitos plausíveis para food (Reels > carrossel > foto, som original, gancho curto, horário nobre). */
+/** Simulação com efeitos plausíveis para pequeno comércio (Reels > carrossel > foto, som original, gancho curto, horário nobre). */
 export function simulateMetrics(p: PostFeatures): Metrics {
   const rnd = seeded(p.id);
   let factor = { reel: 1.7, carrossel: 1.2, foto: 0.8 }[p.format];
@@ -76,7 +76,7 @@ export type Learning = { text: string; lift: number; n: number; positive: boolea
 const FEATURES: Array<{ label: (v: string) => string; get: (p: PostFeatures) => string }> = [
   { label: (v) => ({ reel: "Reels", carrossel: "Carrosséis", foto: "Fotos" })[v] ?? v, get: (p) => p.format },
   {
-    label: (v) => ({ em_alta: "Áudio em alta", original: "Som original da cozinha", royalty_free: "Música genérica" })[v] ?? v,
+    label: (v) => ({ em_alta: "Áudio em alta", original: "Som original do ambiente", royalty_free: "Música genérica" })[v] ?? v,
     get: (p) => p.audioKind,
   },
   {

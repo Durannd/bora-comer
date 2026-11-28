@@ -76,6 +76,11 @@ describe("diário: etiquetas", () => {
     expect(block).toContain("costela");
     expect(diaryContextBlock({ disponivel: [], acabou: [], eventos: [] })).toBe("");
   });
+  it("exemplo de clima segue o nicho", () => {
+    const t = { disponivel: [], acabou: [], eventos: [], clima: "chuva" };
+    expect(diaryContextBlock(t, "pizzaria")).toContain("chuva pede delivery");
+    expect(diaryContextBlock(t, "loja de roupas")).not.toMatch(/prato|delivery/);
+  });
   it("MIME do áudio sem codec; só áudio", () => {
     expect(audioMime("audio/webm;codecs=opus")).toBe("audio/webm");
     expect(audioMime("video/webm")).toBeNull();

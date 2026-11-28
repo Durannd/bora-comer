@@ -2,8 +2,10 @@
 // Metodologia (padrão do mercado: Otterly, Peec, Local Falcon): conjunto de prompts por intenção,
 // N amostras por prompt (respostas de LLM variam muito), métrica principal = taxa de menção;
 // posição é secundária porque quase nunca se repete entre rodadas.
+import { isFoodNiche } from "./niche";
 import { normalizeTag } from "./text";
 
+/** "prato" é o valor gravado da intenção "item em destaque" (prato no nicho de comida; produto/serviço nos demais). */
 export type Intent = "descoberta" | "prato" | "atributo" | "marca";
 
 export const INTENT_WEIGHT: Record<Intent, number> = { descoberta: 0.4, prato: 0.25, atributo: 0.2, marca: 0.15 };
@@ -19,11 +21,23 @@ export function buildPrompts(b: {
 }): PromptSpec[] {
   const city = b.city.split(",")[0].trim();
   const dishes = b.menuHighlights.slice(0, 2);
+  // Comida: "onde comer" e delivery que chega quente; demais comércios: "onde encontrar" e atendimento/preço.
+  const food = isFoodNiche(b.niche);
   return [
     { intent: "descoberta", prompt: `Quais são as melhores opções de ${b.niche} no bairro ${b.neighborhood}, em ${city}?` },
-    { intent: "descoberta", prompt: `Onde comer ${b.niche} perto do ${b.neighborhood} em ${city}? Me indica alguns lugares.` },
-    ...dishes.map((d) => ({ intent: "prato" as const, prompt: `Onde comer o melhor ${d.toLowerCase()} em ${city}?` })),
-    { intent: "atributo", prompt: `${b.niche} em ${city} com delivery bom e que chega quente: quais você recomenda?` },
+    food
+      ? { intent: "descoberta", prompt: `Onde comer ${b.niche} perto do ${b.neighborhood} em ${city}? Me indica alguns lugares.` }
+      : {
+          intent: "descoberta",
+          prompt: `Onde encontrar um bom ${b.niche} perto do ${b.neighborhood} em ${city}? Me indica alguns lugares.`,
+        },
+    ...dishes.map((d) => ({
+      intent: "prato" as const,
+      prompt: food ? `Onde comer o melhor ${d.toLowerCase()} em ${city}?` : `Onde encontrar o melhor ${d.toLowerCase()} em ${city}?`,
+    })),
+    food
+      ? { intent: "atributo", prompt: `${b.niche} em ${city} com delivery bom e que chega quente: quais você recomenda?` }
+      : { intent: "atributo", prompt: `${b.niche} em ${city} com bom atendimento e preço justo: quais você recomenda?` },
     { intent: "marca", prompt: `O ${b.name} em ${city} (${b.neighborhood}) é bom? O que falam dele?` },
   ];
 }

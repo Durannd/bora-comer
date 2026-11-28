@@ -881,3 +881,22 @@ async function markRead(wamid: string): Promise<void> {
     body: JSON.stringify({ messaging_product: "whatsapp", status: "read", message_id: wamid, typing_indicator: { type: "text" } }),
   }).catch(() => undefined);
 }
+
+/** Avisos de entrega da Meta: guarda o último estado (e o motivo da falha) no registro do envio. */
+export const recordStatuses = internalMutation({
+  args: { statuses: v.array(v.object({ wamid: v.string(), status: v.string(), error: v.optional(v.string()) })) },
+  handler: async (ctx, { statuses }) => {
+    for (const st of statuses) {
+      const row = await ctx.db
+        .query("whatsappOutbound")
+        .withIndex("by_wamid", (q) => q.eq("wamid", st.wamid))
+        .first();
+      if (!row) continue;
+      await ctx.db.patch(row._id, {
+        delivery: st.status,
+        ...(st.status === "failed" ? { status: "erro" as const, error: st.error ?? "falha na entrega (sem detalhe da Meta)" } : {}),
+      });
+      if (st.status === "failed") console.warn("whatsapp.delivery_failed", st.error ?? "sem detalhe");
+    }
+  },
+});

@@ -525,8 +525,12 @@ export default defineSchema({
     preview: v.string(),
     wamid: v.optional(v.string()),
     error: v.optional(v.string()),
+    // Último aviso da Meta: sent, delivered, read ou failed (com o motivo em `error`).
+    delivery: v.optional(v.string()),
     at: v.number(),
-  }).index("by_phone", ["phone", "at"]),
+  })
+    .index("by_phone", ["phone", "at"])
+    .index("by_wamid", ["wamid"]),
 
   // Chaves de API por negócio, cifradas com AES-GCM (INTEGRATIONS_KEY). Nunca voltam ao cliente.
   integrations: defineTable({

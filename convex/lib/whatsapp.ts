@@ -114,6 +114,37 @@ export function parseWebhook(body: unknown, phoneNumberId: string): InboundMessa
   return out;
 }
 
+export type DeliveryStatus = { wamid: string; status: string; error?: string };
+
+/** Avisos de entrega da Meta (sent/delivered/read/failed) das mensagens que NÓS mandamos. */
+export function parseStatuses(body: unknown, phoneNumberId: string): DeliveryStatus[] {
+  const out: DeliveryStatus[] = [];
+  if (obj(body).object !== "whatsapp_business_account") return out;
+  for (const entry of arr(obj(body).entry)) {
+    for (const change of arr(obj(entry).changes)) {
+      if (obj(change).field !== "messages") continue;
+      const value = obj(obj(change).value);
+      if (str(obj(value.metadata).phone_number_id) !== phoneNumberId) continue;
+      for (const raw of arr(value.statuses)) {
+        const s = obj(raw);
+        const wamid = str(s.id);
+        const status = str(s.status);
+        if (!wamid || !status || wamid.length > 200) continue;
+        const err = obj(arr(s.errors)[0]);
+        const detail = [
+          str(err.code as unknown as string) ?? (typeof err.code === "number" ? String(err.code) : undefined),
+          str(err.title),
+          str(obj(err.error_data).details),
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        out.push({ wamid, status: status.slice(0, 20), ...(detail ? { error: detail.slice(0, 300) } : {}) });
+      }
+    }
+  }
+  return out;
+}
+
 const dropUndefined = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, x]) => x !== undefined)) as T;
 
 function payloadOf(type: string, m: Obj): InboundPayload {

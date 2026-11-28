@@ -4,7 +4,7 @@
 // roda agendado (convex/whatsapp.ingest → processInbound).
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
-import { parseWebhook, verifyHandshake, verifySignature, whatsappConfig } from "./lib/whatsapp";
+import { parseStatuses, parseWebhook, verifyHandshake, verifySignature, whatsappConfig } from "./lib/whatsapp";
 
 export const whatsappVerifyHttp = httpAction(async (_ctx, req) => {
   const challenge = verifyHandshake(new URL(req.url).searchParams, whatsappConfig()?.verifyToken);
@@ -25,8 +25,10 @@ export const whatsappWebhookHttp = httpAction(async (ctx, req) => {
   } catch {
     return new Response("Bad request", { status: 400 });
   }
-  // Só "messages" do nosso número; statuses (entregue/lido) são ignorados.
+  // Mensagens recebidas viram trabalho; avisos de entrega (entregue/lido/falhou) atualizam o registro de envio.
   const messages = parseWebhook(body, cfg.phoneNumberId);
   if (messages.length) await ctx.runMutation(internal.whatsapp.ingest, { messages });
+  const statuses = parseStatuses(body, cfg.phoneNumberId);
+  if (statuses.length) await ctx.runMutation(internal.whatsapp.recordStatuses, { statuses });
   return new Response("OK", { status: 200 });
 });

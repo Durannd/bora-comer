@@ -5,6 +5,7 @@ import type { BusinessContext } from "./businesses";
 import { internalAction } from "./_generated/server";
 import { upcomingDates } from "./lib/calendar";
 import { geminiJson, hasGemini } from "./lib/gemini";
+import { isFoodNiche } from "./lib/niche";
 import { firecrawlSearch, googleTrendingNow, hasFirecrawl, weatherForecast, weatherTriggers, youtubeMostPopular } from "./lib/sources";
 import { clamp01, cut, normalizeTag, stringList } from "./lib/text";
 import { mediaFitScore, shelfLifeScore, trendScore, velocityFromTraffic } from "./lib/trendScore";
@@ -19,13 +20,29 @@ type Candidate = {
   evidence: Array<{ source: string; term: string; detail: string; url?: string }>;
 };
 
-// Prior de nicho (relatório iFood Move 2026 / WGSN): tendências de consumo de comida.
+// Prior de nicho para comida (relatório iFood Move 2026 / WGSN): tendências de consumo de comida.
 const FOOD_PRIOR = [
   { label: "Umami e sabores intensos", detail: "iFood Move 2026 (WGSN): umami em alta no delivery" },
   { label: "Premium acessível", detail: "iFood Move 2026: pequenos luxos com preço justo" },
   { label: "Bastidores reais da cozinha", detail: "Formato de maior retenção em Reels de food em 2026" },
   { label: "Pratos regionais e identidade local", detail: "iFood Move 2026: regionalidade ganha espaço" },
 ];
+
+// Prior geral para os demais comércios: ganchos perenes de comércio local, SEM fonte externa nem número
+// (não inventamos relatório nem estatística).
+const GENERAL_PRIOR = [
+  { label: "Bastidores reais do trabalho", detail: "Mostrar o processo real por trás do produto ou serviço" },
+  { label: "Antes e depois de verdade", detail: "Resultado real de um cliente, com permissão" },
+  { label: "Compra local e orgulho do bairro", detail: "O público do bairro se reconhece no comércio da vizinhança" },
+  { label: "Atendimento que lembra o cliente", detail: "Mostrar o cuidado no atendimento, sem prometer o que não existe" },
+];
+
+/** Prior de nicho: comida usa o relatório de consumo; os demais, ganchos gerais sem fonte. */
+export function nichePrior(niche: string): { source: string; items: Array<{ label: string; detail: string }> } {
+  return isFoodNiche(niche)
+    ? { source: "iFood/WGSN", items: FOOD_PRIOR }
+    : { source: "Prior geral (sem fonte externa)", items: GENERAL_PRIOR };
+}
 
 const HOUR = 3600000;
 // Prazo "redondo" (23h de Brasília) em vez de um horário arbitrário da execução.
@@ -133,7 +150,7 @@ export const run = internalAction({
         await log(`Clima indisponível: ${(error as Error).message}`);
       }
 
-      // 4. Eventos locais e buzz de food (Firecrawl em páginas públicas).
+      // 4. Eventos locais e buzz do nicho (Firecrawl em páginas públicas).
       if (hasFirecrawl()) {
         try {
           const city = business.city.split(",")[0];
@@ -171,14 +188,15 @@ export const run = internalAction({
       }
 
       // 6. Prior de nicho (sempre presente, baixa velocidade).
-      for (const p of FOOD_PRIOR) {
+      const prior = nichePrior(business.niche);
+      for (const p of prior.items) {
         candidates.push({
           key: `nicho:${normalizeTag(p.label)}`,
           label: p.label,
           kind: "nicho",
           velocity: 0.35,
           deadline: endOfDay(now + 14 * 24 * HOUR),
-          evidence: [{ source: "iFood/WGSN", term: p.label, detail: p.detail }],
+          evidence: [{ source: prior.source, term: p.label, detail: p.detail }],
         });
       }
 
@@ -189,10 +207,11 @@ export const run = internalAction({
       type Judgement = { index: number; relevance: number; safety: number; angle: string; rationale: string; keywords: string[] };
       let judged: Judgement[] = [];
       let llmOk = false;
+      const food = isFoodNiche(business.niche);
       if (hasGemini()) {
         try {
           const out = await geminiJson<{ items: Judgement[] }>({
-            system: `Você é o Radar de tendências do ${business.name}: ${business.niche} em ${business.neighborhood}, ${business.city}. Público: ${business.audience}. Tom: ${business.tone}. Cardápio: ${business.menuHighlights.join(", ")}. Responda um item para CADA candidato, usando o mesmo "index". Assuntos de clima, eventos ou notícias de OUTRAS cidades têm relevance 0. Se dois candidatos forem o mesmo assunto (ex.: chuva no Open-Meteo e alerta de chuva no Google Trends), dê relevance alta só ao mais local e 0 ao outro. Avalie: relevance (0–1: dá para a marca entrar nesse assunto de forma natural e útil para o público? futebol/novela/celebridade só se houver gancho real com comida/rolê), safety (0–1: 0 para tragédia, morte, política, crime, religião, polêmica, marca de terceiro; 1 para assunto leve), angle (como a marca entra no assunto em UMA frase, usando o cardápio real e gravações reais da cozinha/salão — nunca imagem gerada por IA), rationale (por que vale ou não, 1 frase), keywords (3–5 palavras do que precisaria aparecer no vídeo, ex.: "chapa", "smash", "batata", "salão cheio").`,
+            system: `Você é o Radar de tendências do ${business.name}: ${business.niche} em ${business.neighborhood}, ${business.city}. Público: ${business.audience}. Tom: ${business.tone}. ${food ? "Cardápio" : "Produtos/serviços em destaque"}: ${business.menuHighlights.join(", ")}. Responda um item para CADA candidato, usando o mesmo "index". Assuntos de clima, eventos ou notícias de OUTRAS cidades têm relevance 0. Se dois candidatos forem o mesmo assunto (ex.: chuva no Open-Meteo e alerta de chuva no Google Trends), dê relevance alta só ao mais local e 0 ao outro. Avalie: relevance (0–1: dá para a marca entrar nesse assunto de forma natural e útil para o público? futebol/novela/celebridade só se houver gancho real com ${food ? "comida/rolê" : `o que o negócio vende (${business.niche})`}), safety (0–1: 0 para tragédia, morte, política, crime, religião, polêmica, marca de terceiro; 1 para assunto leve), angle (como a marca entra no assunto em UMA frase, usando ${food ? "o cardápio real e gravações reais da cozinha/salão" : "os produtos/serviços reais e gravações reais da loja, do atendimento e da equipe"} — nunca imagem gerada por IA), rationale (por que vale ou não, 1 frase), keywords (3–5 palavras do que precisaria aparecer no vídeo, ex.: ${food ? '"chapa", "smash", "batata", "salão cheio"' : '"vitrine", "atendimento", "antes e depois", "equipe"'}).`,
             parts: [
               {
                 text: JSON.stringify(
@@ -223,7 +242,10 @@ export const run = internalAction({
           index,
           relevance: c.kind === "busca" || c.kind === "social" ? 0.15 : 0.7,
           safety: 0.9,
-          angle: c.kind === "data" ? (c.evidence[0].detail.split("·")[1]?.trim() ?? c.label) : `Conectar "${c.label}" ao cardápio da casa`,
+          angle:
+            c.kind === "data"
+              ? (c.evidence[0].detail.split("·")[1]?.trim() ?? c.label)
+              : `Conectar "${c.label}" ${food ? "ao cardápio da casa" : "aos produtos e serviços da casa"}`,
           rationale: "Classificação heurística (sem LLM).",
           keywords: business.menuHighlights.slice(0, 3).map((m) => normalizeTag(m)),
         }));

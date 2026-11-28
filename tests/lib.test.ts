@@ -125,6 +125,20 @@ describe("agenda", () => {
     expect(labels).toContain("Black Friday");
     expect(labels).not.toContain("Dia da Pizza");
   });
+  it("calendário: datas de comércio para qualquer nicho; as de comida só para comida", () => {
+    const food = upcomingDates("hamburgueria artesanal", NOW);
+    const shop = upcomingDates("loja de roupas", NOW);
+    expect(food.map((d) => d.label)).toContain("Confraternizações de fim de ano");
+    expect(shop.map((d) => d.label)).not.toContain("Confraternizações de fim de ano");
+    expect(shop.map((d) => d.label)).toEqual(expect.arrayContaining(["Black Friday", "Presentes de Natal e amigo secreto"]));
+    for (const d of shop) expect(d.angle).not.toMatch(/prato|card[aá]pio|chapa|queijo/i);
+    expect(food.find((d) => d.label.startsWith("Fim de mês"))!.angle).toContain("prato-assinatura");
+    // Padaria com acento e café também casam o Dia do Pão.
+    expect(upcomingDates("Café e padaria", NOW).map((d) => d.label)).toContain("Dia Mundial do Pão (antecipado: fornadas de fim de ano)");
+    const may = Date.parse("2027-05-01T12:00:00-03:00");
+    expect(upcomingDates("pet shop", may).map((d) => d.label)).toContain("Dia das Mães");
+    expect(upcomingDates("pet shop", may).map((d) => d.label)).not.toContain("Dia do Hambúrguer");
+  });
 });
 
 describe("relatório", () => {

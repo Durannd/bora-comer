@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { dishesWithoutMedia } from "../convex/lib/guards";
 import { isFoodNiche, normalizeNiche, offerNoun } from "../convex/lib/niche";
+import { nichePrior } from "../convex/radar";
 
 describe("nicho: isFoodNiche", () => {
   it("reconhece comida e bebida, com ou sem acento", () => {
@@ -56,5 +57,15 @@ describe("travas: destaque citado precisa aparecer na mídia (qualquer nicho)", 
     expect(dishesWithoutMedia("Corte degradê com navalha", ["Corte degradê", "Barba"], ["barba feita"])).toEqual(["Corte degradê"]);
     // Palavra genérica ("kit", "combo") não prova nem acusa nada.
     expect(dishesWithoutMedia("Leve o kit", ["Kit banho"], [])).toEqual([]);
+  });
+});
+
+describe("radar: prior de nicho", () => {
+  it("comida usa o relatório de consumo; outros nichos, ganchos gerais sem fonte inventada", () => {
+    expect(nichePrior("hamburgueria artesanal").source).toBe("iFood/WGSN");
+    const other = nichePrior("salão de beleza");
+    expect(other.source).not.toMatch(/ifood|wgsn/i);
+    expect(other.items.length).toBeGreaterThanOrEqual(3);
+    for (const p of other.items) expect(`${p.label} ${p.detail}`).not.toMatch(/\d|ifood|wgsn|cozinha|prato|comida/i);
   });
 });

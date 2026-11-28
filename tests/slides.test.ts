@@ -4,18 +4,30 @@ import {
   deriveSlides,
   duplicateSlide,
   historyOf,
+  imageLayer,
   LIMITS,
   moveItem,
+  normalizeRotation,
   normalizeSlides,
   parseHashtags,
   pushHistory,
   redo,
+  shapeLayer,
+  slideMediaIds,
+  slideTexts,
   snap,
+  stickerLayer,
   textLayer,
   undo,
   validateSlides,
   wrapLines,
+  type ImageLayer,
+  type Layer,
+  type ShapeKind,
+  type ShapeLayer,
   type Slide,
+  type StickerLayer,
+  type TextLayer,
 } from "../convex/lib/slides";
 
 const takes = [
@@ -30,8 +42,8 @@ describe("deriveSlides", () => {
     expect(aspect).toBe("4:5");
     expect(slides).toHaveLength(3);
     expect(slides[0].mediaId).toBe("m1");
-    expect(slides[0].layers[0].text).toBe("O smash que estala");
-    expect(slides[1].layers[0].text).toBe("Queijo puxando");
+    expect((slides[0].layers[0] as TextLayer).text).toBe("O smash que estala");
+    expect((slides[1].layers[0] as TextLayer).text).toBe("Queijo puxando");
     expect(slides[1].frameAt).toBe(2.5);
     expect(slides[2].layers).toHaveLength(0);
     expect(validateSlides(slides)).toBeNull();
@@ -41,7 +53,7 @@ describe("deriveSlides", () => {
     const { aspect, slides } = deriveSlides({ format: "reel", hook: "Fila na porta", takes });
     expect(aspect).toBe("9:16");
     expect(slides).toHaveLength(1);
-    expect(slides[0].layers[0].text).toBe("Fila na porta");
+    expect((slides[0].layers[0] as TextLayer).text).toBe("Fila na porta");
   });
 
   it("sem mídia usa fundo sólido e limita a 10 slides", () => {
@@ -57,8 +69,9 @@ describe("validateSlides / normalizeSlides", () => {
   it("rejeita excesso de slides, camadas e texto longo", () => {
     expect(validateSlides([])).toMatch(/pelo menos/);
     expect(validateSlides(Array.from({ length: 11 }, () => base))).toMatch(/10 slides/);
-    const layers = Array.from({ length: 7 }, (_, i) => textLayer("x", {}, `l${i}`));
-    expect(validateSlides([{ ...base, layers }])).toMatch(/6 textos/);
+    const layers = Array.from({ length: 13 }, (_, i) => textLayer("x", {}, `l${i}`));
+    expect(validateSlides([{ ...base, layers }])).toMatch(/12 elementos/);
+    expect(validateSlides([{ ...base, layers: layers.slice(0, 12) }])).toBeNull();
     expect(validateSlides([{ ...base, layers: [textLayer("a".repeat(221), {}, "a")] }])).toMatch(/220/);
   });
 
@@ -70,10 +83,75 @@ describe("validateSlides / normalizeSlides", () => {
 
   it("prende posição/tamanho nas faixas e não cria chaves undefined", () => {
     const [s] = normalizeSlides([{ mediaId: "m1", layers: [{ ...textLayer("x", {}, "a"), x: 2, y: -1, size: 1, weight: 900, maxWidth: undefined }] }]);
-    const l = s.layers[0];
+    const l = s.layers[0] as TextLayer;
     expect([l.x, l.y, l.size, l.weight]).toEqual([1, 0, 0.16, 800]);
     expect("maxWidth" in l).toBe(false);
     expect("frameAt" in s).toBe(false);
+  });
+
+  it("post antigo (só textos, sem rotation/font) continua válido e igual", () => {
+    const old = { mediaId: "m1", layers: [{ id: "a", kind: "texto" as const, text: "Oi", x: 0.5, y: 0.5, size: 0.06, weight: 800, color: "#ffffff", align: "center" as const }] };
+    const [s] = normalizeSlides([old]);
+    expect(s).toEqual(old);
+    expect(validateSlides([s])).toBeNull();
+  });
+});
+
+describe("camadas novas (forma, imagem, figurinha)", () => {
+  const slide = (layers: Layer[]): Slide => ({ bg: "#23170f", layers });
+
+  it("fábricas geram camadas válidas e a ordem do array é preservada", () => {
+    const layers = [shapeLayer("faixa", {}, "f"), imageLayer("m2", {}, "i"), stickerLayer("🔥", {}, "s"), textLayer("Oi", {}, "t")];
+    const [s] = normalizeSlides([slide(layers)]);
+    expect(s.layers.map((l) => l.kind)).toEqual(["forma", "imagem", "figurinha", "texto"]);
+    expect(validateSlides([s])).toBeNull();
+  });
+
+  it("normaliza giro, tamanhos e opacidade nas faixas", () => {
+    const [s] = normalizeSlides([
+      slide([
+        shapeLayer("circulo", { w: 9, h: 0, rotation: -90, opacity: 3, radius: 2 }, "f"),
+        imageLayer("m2", { w: 0.001, rotation: 725 }, "i"),
+        stickerLayer("  ⭐ ", { size: 5, rotation: 360 }, "s"),
+        textLayer("Oi", { rotation: 450 }, "t"),
+      ]),
+    ]);
+    const [f, i, st, t] = s.layers as [ShapeLayer, ImageLayer, StickerLayer, TextLayer];
+    expect([f.w, f.h, f.rotation, f.opacity, f.radius]).toEqual([1.6, 0.03, 270, 1, 0.5]);
+    expect([i.w, i.rotation]).toEqual([0.03, 5]);
+    expect([st.emoji, st.size, st.rotation]).toEqual(["⭐", 0.6, 0]);
+    expect(t.rotation).toBe(90);
+  });
+
+  it("remove campos de outro tipo (o validator do Convex recusaria) e chaves undefined", () => {
+    const dirty = { ...stickerLayer("🔥", {}, "s"), text: "intruso", w: 0.5, locked: false, rotation: undefined } as unknown as StickerLayer;
+    const [s] = normalizeSlides([slide([dirty])]);
+    expect(Object.keys(s.layers[0]).sort()).toEqual(["emoji", "id", "kind", "size", "x", "y"]);
+  });
+
+  it("rejeita cor de forma inválida, figurinha vazia e foto sem mídia", () => {
+    expect(validateSlides([slide([shapeLayer("selo", { fill: "laranja" }, "f")])])).toMatch(/cor/);
+    expect(validateSlides([slide([stickerLayer("  ", {}, "s")])])).toMatch(/figurinha/);
+    expect(validateSlides([slide([stickerLayer("x".repeat(17), {}, "s")])])).toMatch(/figurinha/);
+    expect(validateSlides([slide([imageLayer("", {}, "i")])])).toMatch(/mídia/);
+    expect(validateSlides([slide([shapeLayer("estrela" as ShapeKind, {}, "f")])])).toMatch(/forma/);
+  });
+
+  it("slideTexts só lê textos e slideMediaIds junta fundo + fotos sobrepostas", () => {
+    const s: Slide = { mediaId: "m1", layers: [stickerLayer("🔥", {}, "s"), textLayer("Oi", {}, "t"), imageLayer("m2", {}, "i"), imageLayer("m1", {}, "j")] };
+    expect(slideTexts(s)).toEqual(["Oi"]);
+    expect(slideMediaIds(s)).toEqual(["m1", "m2"]);
+  });
+
+  it("normalizeRotation fica em [0, 360)", () => {
+    expect([normalizeRotation(-45), normalizeRotation(360), normalizeRotation(359.999), normalizeRotation(Number.NaN)]).toEqual([315, 0, 0, 0]);
+  });
+
+  it("duplicateSlide copia todos os tipos com ids novos", () => {
+    let n = 0;
+    const copy = duplicateSlide(slide([shapeLayer("retangulo", {}, "a"), stickerLayer("🍔", {}, "b")]), () => `n${n++}`);
+    expect(copy.layers.map((l) => l.id)).toEqual(["n0", "n1"]);
+    expect(copy.layers[0].kind).toBe("forma");
   });
 });
 
@@ -111,7 +189,7 @@ describe("edição", () => {
     let n = 0;
     const copy = duplicateSlide({ mediaId: "m1", layers: [textLayer("x", {}, "a")] }, () => `n${n++}`);
     expect(copy.layers[0].id).toBe("n0");
-    expect(copy.layers[0].text).toBe("x");
+    expect((copy.layers[0] as TextLayer).text).toBe("x");
   });
 
   it("histórico desfaz e refaz; nova edição limpa o futuro", () => {

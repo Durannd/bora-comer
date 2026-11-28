@@ -3,7 +3,7 @@
 import { useMutation, useQuery } from "convex/react";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
-import { Box, Clock, CloudRain, ExternalLink, Flame, LayoutGrid, PartyPopper, Search, Sparkles, X } from "lucide-react";
+import { Box, ChevronDown, Clock, CloudRain, ExternalLink, Flame, LayoutGrid, PartyPopper, Search, Sparkles, X } from "lucide-react";
 import { AppShell } from "@/components/app/app-shell";
 import { CreatePostButton } from "@/components/app/create-post-button";
 import { ScoreBar, Section } from "@/components/app/ui-bits";
@@ -42,7 +42,7 @@ const KIND = {
 export default function TendenciasPage() {
   return (
     <AppShell
-      title="Radar de tendências"
+      title="Tendências"
       subtitle="Google Trends, datas comerciais, clima, eventos e o que está em alta no nicho. Cada tendência ganha uma nota de relevância, segurança de marca, encaixe com a sua mídia e prazo."
     >
       {(business) => <Radar business={business} />}
@@ -186,9 +186,13 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
       )}
 
       {active.length > 0 && (
-        <details className="bg-card text-muted-foreground rounded-2xl border px-4 py-2 text-xs" open={!touch || undefined}>
-          <summary className="text-foreground flex min-h-11 cursor-pointer items-center text-sm font-medium sm:min-h-8">
+        <details className="group bg-card text-muted-foreground rounded-2xl border px-4 py-2 text-xs" open={!touch || undefined}>
+          <summary className="text-foreground flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-medium sm:min-h-8 [&::-webkit-details-marker]:hidden">
             O que quer dizer cada nota
+            <ChevronDown
+              className="text-muted-foreground size-4 transition-transform group-open:rotate-180 motion-reduce:transition-none"
+              aria-hidden="true"
+            />
           </summary>
           <ul className="grid gap-x-6 gap-y-1 pb-2 sm:grid-cols-2 lg:grid-cols-3">
             {Object.values(SCORE_HELP).map(([label, help]) => (
@@ -262,7 +266,8 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
                 ) : (
                   <>
                     <button
-                      className="text-muted-foreground hover:text-foreground touch-hit rounded-md p-1"
+                      type="button"
+                      className="text-muted-foreground hover:text-foreground hover:bg-muted grid size-11 place-items-center rounded-md md:size-8"
                       title="Descartar"
                       aria-label={`Descartar tendência: ${t.label}`}
                       onClick={() => dismiss({ trendId: t._id })}

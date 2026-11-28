@@ -8,6 +8,7 @@ import { DEMO_SLUG } from "./businesses";
 import { pseudonymize } from "./lib/text";
 import { simulateMetrics } from "./lib/learning";
 import { endOfDayBrt, excerptOf, summaryText, verdict } from "./lib/workOrders";
+import { exampleCreators, exampleVisibilityRun } from "./lib/demoExamples";
 
 const DAY = 86400000;
 
@@ -361,6 +362,10 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
       });
     }
     await seedExampleWorkOrder(ctx, businessId, now, signalIds);
+    // Pilares que dependem de chave/medição não abrem vazios na demo: uma medição da Vera e 3 criadores,
+    // ambos rotulados "exemplo". Mídia e posts NÃO entram (a mídia é real, subida pelo time).
+    await ctx.db.insert("visibilityRuns", exampleVisibilityRun(businessId, fields, COMPETITORS, now - DAY));
+    for (const c of exampleCreators(businessId, now)) await ctx.db.insert("creators", c);
     return businessId;
   }
 }

@@ -1,12 +1,26 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { BellRing, Check, CheckCheck, ChevronDown, Clock, Copy, Loader2, MessageSquareReply, SlidersHorizontal, Star, Undo2 } from "lucide-react";
+import {
+  BellRing,
+  Check,
+  CheckCheck,
+  ChevronDown,
+  Clock,
+  Copy,
+  Loader2,
+  MessageSquareReply,
+  SlidersHorizontal,
+  Star,
+  Undo2,
+} from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
 import { AlertSettings } from "@/components/app/alert-settings";
+import { celebrate } from "@/components/plan/celebrate";
+import { prefersReducedMotion } from "@/components/plan/types";
 import { LocalSeoCard, OriginBadge, ReputationCard } from "@/components/app/reputation-card";
 import { SlaCard } from "@/components/app/sla-card";
 import { Section } from "@/components/app/ui-bits";
@@ -60,6 +74,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
   const [reviewed, setReviewed] = useState(false);
   const [lastBatch, setLastBatch] = useState<{ batchId: string; approved: number } | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  const approveAllRef = useRef<HTMLButtonElement>(null);
   // `?filtro=pendentes` (link do Painel) mostra só o que precisa de você.
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -123,6 +138,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
         skipped += res.skipped.length;
         if (res.batchId) last = { batchId: res.batchId, approved: res.approved };
       }
+      if (approved > 0) celebrate(approveAllRef.current);
       setConfirmOpen(false);
       setLastBatch(last);
       const sliced = praiseToApprove.length > BATCH_MAX;
@@ -228,13 +244,21 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
           <ReputationCard businessId={business._id} />
           <LocalSeoCard businessId={business._id} />
           <p className="text-muted-foreground px-1 text-[11px] leading-relaxed">
-            LGPD: guardamos só texto, nota e data. O autor vira um pseudônimo e não republicamos avaliações. Avaliações com o selo “exemplo”
-            são sintéticas; as demais vieram da fonte real.
+            LGPD: guardamos só texto, nota e data. O autor vira um pseudônimo e não republicamos avaliações.
+            {business.isDemo
+              ? " Na demonstração, as avaliações são sintéticas."
+              : " Avaliações com o selo “exemplo” são sintéticas; as demais vieram da fonte real."}
           </p>
         </div>
       </aside>
 
       <div className="min-w-0 space-y-6">
+        {business.isDemo && (
+          <p className="rounded-2xl border border-dashed border-amber-300 bg-amber-50/60 px-4 py-3 text-sm">
+            <b>Dados de demonstração.</b> O {business.name} é fictício e as avaliações abaixo são sintéticas (exemplo). Com o seu negócio,
+            elas chegam do Google, iFood, Instagram e Reclame Aqui.
+          </p>
+        )}
         <SlaCard businessId={business._id} compact />
         <div className="flex flex-wrap gap-2" role="group" aria-label="O que mostrar">
           <button
@@ -295,7 +319,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
               <section aria-labelledby="precisa-titulo" className="space-y-3">
                 <div>
                   <h2 id="precisa-titulo" className="font-display text-xl">
-                    Precisa de você ({pendingCount})
+                    Precisa de você (<AnimatedCount value={pendingCount} />)
                   </h2>
                   <p className="text-muted-foreground text-xs">
                     Ainda sem resposta aprovada{activeFilters ? ", com os filtros escolhidos" : ", entre todas as avaliações guardadas"}.
@@ -303,7 +327,14 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
                   </p>
                 </div>
                 {needsYou.map((s) => (
-                  <SignalCard key={s._id} signal={s} now={now} urgent={urgentIds.has(s._id)} highlighted={highlight === s._id} />
+                  <SignalCard
+                    key={s._id}
+                    signal={s}
+                    now={now}
+                    urgent={urgentIds.has(s._id)}
+                    highlighted={highlight === s._id}
+                    demo={Boolean(business.isDemo)}
+                  />
                 ))}
               </section>
             )}
@@ -319,7 +350,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
                   {praiseToApprove.length > 0 && (
                     <Button
                       size="sm"
-                      className="bg-basil hover:bg-basil/90 text-white"
+                      className="bg-basil hover:bg-basil/90 text-white max-md:min-h-11"
                       disabled={approvingAll}
                       onClick={() => {
                         setReviewed(false);
@@ -331,7 +362,14 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
                   )}
                 </div>
                 {praise.map((s) => (
-                  <SignalCard key={s._id} signal={s} now={now} urgent={urgentIds.has(s._id)} highlighted={highlight === s._id} />
+                  <SignalCard
+                    key={s._id}
+                    signal={s}
+                    now={now}
+                    urgent={urgentIds.has(s._id)}
+                    highlighted={highlight === s._id}
+                    demo={Boolean(business.isDemo)}
+                  />
                 ))}
               </section>
             )}
@@ -342,8 +380,8 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
         <DialogContent>
           <DialogTitle>{praiseLabel}?</DialogTitle>
           <DialogDescription>
-            Só elogios com resposta pronta{source ? ` do ${SOURCE_LABEL[source] ?? source}` : ""}. Reclamações nunca entram no lote: elas são
-            uma a uma. Dá para desfazer por 10 minutos.
+            Só elogios com resposta pronta{source ? ` do ${SOURCE_LABEL[source] ?? source}` : ""}. Reclamações nunca entram no lote: elas
+            são uma a uma. Dá para desfazer por 10 minutos.
           </DialogDescription>
           <ul className="space-y-2 text-sm">
             {praiseToApprove.slice(0, 3).map((s) => (
@@ -363,7 +401,12 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
             <Button variant="outline" disabled={approvingAll} onClick={() => setConfirmOpen(false)}>
               Cancelar
             </Button>
-            <Button className="bg-basil hover:bg-basil/90 text-white" disabled={approvingAll} onClick={approveAllPraise}>
+            <Button
+              ref={approveAllRef}
+              className="bg-basil hover:bg-basil/90 text-white max-md:min-h-11"
+              disabled={approvingAll}
+              onClick={approveAllPraise}
+            >
               {approvingAll ? <Loader2 className="animate-spin" /> : <CheckCheck />} Aprovar
             </Button>
           </DialogFooter>
@@ -408,123 +451,177 @@ function SignalCard({
   now,
   urgent,
   highlighted,
+  demo,
 }: {
   signal: Doc<"signals">;
   now: number;
   urgent?: boolean;
   highlighted?: boolean;
+  demo?: boolean;
 }) {
   const approve = useMutation(api.signals.approveReply);
   const late = overdueHours(signal, now);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(signal.replyDraft ?? "");
   const [busy, setBusy] = useState(false);
+  // Saída animada ao aprovar: o cartão encolhe e some antes de a lista reordenar (ou tirá-lo da vista).
+  const [leaving, setLeaving] = useState(false);
   const approved = signal.replyStatus === "aprovada";
   return (
-    <article
-      id={`sinal-${signal._id}`}
+    <div
       className={cn(
-        "bg-card rise-in min-w-0 scroll-mt-24 rounded-2xl border p-4",
-        urgent && "border-red-300",
-        highlighted && "ring-ember/60 ring-2 ring-offset-2",
+        "grid transition-[grid-template-rows,opacity,scale] duration-300 ease-out motion-reduce:transition-none",
+        leaving ? "grid-rows-[0fr] scale-[0.97] opacity-0" : "grid-rows-[1fr]",
       )}
     >
-      <header className="mb-2 flex flex-wrap items-center gap-2 text-xs">
-        {urgent && (
-          <span className="flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 font-semibold text-white">
-            <BellRing className="size-3" aria-hidden="true" /> Nova · urgente
-          </span>
+      <article
+        id={`sinal-${signal._id}`}
+        className={cn(
+          "bg-card rise-in min-h-0 min-w-0 scroll-mt-24 overflow-hidden rounded-2xl border p-4",
+          leaving && "pointer-events-none",
+          urgent && "border-red-300",
+          highlighted && "ring-ember/60 ring-2 ring-offset-2",
         )}
-        {late > 0 && (
-          <span className="flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2 py-0.5 font-medium text-red-800">
-            <Clock className="size-3" aria-hidden="true" /> {overdueLabel(late)}
-          </span>
-        )}
-        <span className="font-medium">{SOURCE_LABEL[signal.source]}</span>
-        <OriginBadge source={signal.source} collectedVia={signal.collectedVia} />
-        {typeof signal.rating === "number" && (
-          <span className="flex items-center gap-0.5 text-amber-600" role="img" aria-label={`Nota ${signal.rating} de 5`}>
-            {Array.from({ length: 5 }, (_, i) => (
-              <Star key={i} className={cn("size-3", i < signal.rating! ? "fill-current" : "opacity-25")} />
-            ))}
-          </span>
-        )}
-        <span className="text-muted-foreground">
-          {signal.author} · {relativeTime(signal.date)}
-        </span>
-        {signal.sentiment && <span className={cn("rounded-full px-2 py-0.5", SENTIMENT_STYLE[signal.sentiment])}>{signal.sentiment}</span>}
-        {signal.themes?.map((t) => (
-          <span key={t} className="text-muted-foreground rounded-full border px-2 py-0.5">
-            {THEME_LABEL[t] ?? t}
-          </span>
-        ))}
-      </header>
-      <p className="text-[15px] leading-relaxed break-words">{signal.text}</p>
-      {signal.replyDraft && (
-        <div
-          className={cn(
-            "mt-3 rounded-xl border-l-4 p-3 text-sm",
-            approved ? "border-basil bg-emerald-50/60" : "border-mustard bg-amber-50/60",
+      >
+        <header className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+          {urgent && (
+            <span className="flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 font-semibold text-white">
+              <BellRing className="size-3" aria-hidden="true" /> Nova · urgente
+            </span>
           )}
-        >
-          <p className="text-muted-foreground mb-1 flex items-center gap-1.5 text-xs">
-            <MessageSquareReply className="size-3.5" />
-            {approved ? <span className="text-basil font-medium">Aprovada · falta publicar</span> : "Rascunho da Lia"}
-          </p>
-          {editing ? (
-            <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} className="bg-white" rows={3} aria-label="Editar resposta" />
-          ) : (
-            <p>{signal.replyDraft}</p>
+          {late > 0 && (
+            <span className="flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2 py-0.5 font-medium text-red-800">
+              <Clock className="size-3" aria-hidden="true" /> {overdueLabel(late)}
+            </span>
           )}
-          {approved ? (
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <Button
-                size="sm"
-                variant="outline"
+          <span className="font-medium">{SOURCE_LABEL[signal.source]}</span>
+          {/* Na demo o aviso é um só, no topo da página (não um selo em cada cartão). */}
+          {!(demo && signal.collectedVia === "seed") && <OriginBadge source={signal.source} collectedVia={signal.collectedVia} />}
+          {typeof signal.rating === "number" && (
+            <span className="flex items-center gap-0.5 text-amber-600" role="img" aria-label={`Nota ${signal.rating} de 5`}>
+              {Array.from({ length: 5 }, (_, i) => (
+                <Star key={i} className={cn("size-3", i < signal.rating! ? "fill-current" : "opacity-25")} />
+              ))}
+            </span>
+          )}
+          <span className="text-muted-foreground">
+            {signal.author} · {relativeTime(signal.date)}
+          </span>
+          {signal.sentiment && (
+            <span className={cn("rounded-full px-2 py-0.5", SENTIMENT_STYLE[signal.sentiment])}>{signal.sentiment}</span>
+          )}
+          {signal.themes?.map((t) => (
+            <span key={t} className="text-muted-foreground rounded-full border px-2 py-0.5">
+              {THEME_LABEL[t] ?? t}
+            </span>
+          ))}
+        </header>
+        <p className="text-[15px] leading-relaxed break-words">{signal.text}</p>
+        {signal.replyDraft && (
+          <div
+            className={cn(
+              "mt-3 rounded-xl border-l-4 p-3 text-sm",
+              approved ? "border-basil bg-emerald-50/60" : "border-mustard bg-amber-50/60",
+            )}
+          >
+            <p className="text-muted-foreground mb-1 flex items-center gap-1.5 text-xs">
+              <MessageSquareReply className="size-3.5" />
+              {approved ? <span className="text-basil font-medium">Aprovada · falta publicar</span> : "Rascunho da Lia"}
+            </p>
+            {editing ? (
+              <Textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
                 className="bg-white"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(signal.replyDraft!);
-                    toast.success(`Resposta copiada — cole no ${SOURCE_LABEL[signal.source] ?? "app"}`);
-                  } catch {
-                    toast.error("Não deu para copiar. Selecione o texto e copie manualmente.");
-                  }
-                }}
-              >
-                <Copy /> Copiar resposta
-              </Button>
-              <span className="text-muted-foreground text-xs">
-                Publicar direto no {SOURCE_LABEL[signal.source] ?? "canal"} chega com a conexão oficial. Por enquanto, copie e cole.
-              </span>
-            </div>
-          ) : (
-            <div className="mt-2 flex gap-2">
-              <Button
-                size="sm"
-                className="bg-basil hover:bg-basil/90 text-white"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    await approve({ signalId: signal._id, text: editing ? draft : signal.replyDraft! });
-                    setEditing(false);
-                    toast.success("Resposta aprovada · falta publicar");
-                  } catch (error) {
-                    toast.error((error as Error).message);
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                {busy ? <Loader2 className="animate-spin" /> : <Check />} Aprovar
-              </Button>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditing(!editing)}>
-                {editing ? "Cancelar" : "Editar"}
-              </Button>
-            </div>
-          )}
-        </div>
+                rows={3}
+                aria-label="Editar resposta"
+                autoFocus
+                onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
+              />
+            ) : (
+              <p>{signal.replyDraft}</p>
+            )}
+            {approved ? (
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="bg-white"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(signal.replyDraft!);
+                      toast.success(`Resposta copiada — cole no ${SOURCE_LABEL[signal.source] ?? "app"}`);
+                    } catch {
+                      toast.error("Não deu para copiar. Selecione o texto e copie manualmente.");
+                    }
+                  }}
+                >
+                  <Copy /> Copiar resposta
+                </Button>
+                <span className="text-muted-foreground text-xs">
+                  Publicar direto no {SOURCE_LABEL[signal.source] ?? "canal"} chega com a conexão oficial. Por enquanto, copie e cole.
+                </span>
+              </div>
+            ) : (
+              <div className="mt-2 flex gap-2">
+                <Button
+                  size="sm"
+                  className="bg-basil hover:bg-basil/90 text-white max-md:min-h-11 max-md:px-4"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    if (!prefersReducedMotion()) {
+                      setLeaving(true);
+                      await new Promise((r) => setTimeout(r, 280));
+                    }
+                    try {
+                      await approve({ signalId: signal._id, text: editing ? draft : signal.replyDraft! });
+                      setEditing(false);
+                      toast.success("Resposta aprovada · falta publicar");
+                    } catch (error) {
+                      toast.error((error as Error).message);
+                    } finally {
+                      // Em "Tudo" o cartão continua na lista (já aprovado): volta a aparecer no novo estado.
+                      setLeaving(false);
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  {busy ? <Loader2 className="animate-spin" /> : <Check />} Aprovar
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="max-md:min-h-11 max-md:px-4"
+                  disabled={busy}
+                  onClick={() => setEditing(!editing)}
+                >
+                  {editing ? "Cancelar" : "Editar"}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </article>
+    </div>
+  );
+}
+
+/** Número que "rola" quando muda (o contador de pendentes descendo ao aprovar). */
+function AnimatedCount({ value }: { value: number }) {
+  // Guarda o valor anterior no estado (ajuste durante o render, sem efeito) para saber se desceu.
+  const [seen, setSeen] = useState({ value, down: false });
+  if (seen.value !== value) setSeen({ value, down: value < seen.value });
+  const down = seen.down;
+  return (
+    <span
+      key={value}
+      className={cn(
+        "inline-block tabular-nums",
+        down && "motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-2 motion-safe:duration-300",
       )}
-    </article>
+    >
+      {value}
+    </span>
   );
 }

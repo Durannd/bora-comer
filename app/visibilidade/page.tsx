@@ -6,11 +6,13 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { AgentAvatar } from "@/components/app/agent-office";
 import { AppShell } from "@/components/app/app-shell";
+import { CardSkeleton } from "@/components/app/page-skeleton";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { useBusiness } from "@/hooks/use-business";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { isExampleRun } from "@/convex/lib/demoExamples";
 import { formatDateTime, type AgentKey } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 
@@ -41,15 +43,17 @@ export default function VisibilidadePage() {
   );
 }
 
-function MeasureButton() {
+/** CTA principal desta página (no cabeçalho e no corpo): uma medição nova da Vera. */
+function MeasureButton({ className }: { className?: string }) {
   const business = useBusiness();
   const start = useMutation(api.vera.start);
   const [busy, setBusy] = useState(false);
   if (!business) return null;
   return (
     <Button
-      variant="outline"
+      className={cn("bg-ember hover:bg-ember/90 max-md:min-h-11 text-white", className)}
       disabled={busy}
+      aria-busy={busy}
       onClick={async () => {
         setBusy(true);
         try {
@@ -69,15 +73,10 @@ function MeasureButton() {
 
 function Visibility({ business }: { business: Doc<"businesses"> }) {
   const runs = useQuery(api.vera.latest, { businessId: business._id });
-  if (runs === undefined) return <div className="bg-muted h-64 animate-pulse rounded-2xl" />;
+  if (runs === undefined) return <CardSkeleton lines={5} label="Carregando visibilidade" />;
   const current = runs[0];
   const lastDone = runs.find((r) => r.status === "pronto");
-  if (!current)
-    return (
-      <Section title="Ainda não medimos" hint="Leva ~1–2 minutos e usa a busca do Google via Gemini.">
-        <Method />
-      </Section>
-    );
+  if (!current) return <EmptyVisibility business={business} />;
 
   return (
     <div className="space-y-6">
@@ -105,7 +104,7 @@ function Visibility({ business }: { business: Doc<"businesses"> }) {
           </div>
         </div>
       )}
-      {lastDone ? <Results run={lastDone} business={business} /> : current.status !== "rodando" && <Method />}
+      {lastDone ? <Results run={lastDone} business={business} /> : current.status !== "rodando" && <EmptyVisibility business={business} />}
     </div>
   );
 }
@@ -123,14 +122,27 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
   const leader = sov.find((s) => !s.own);
   const legacyRun = run.brandRecognition === undefined; // medições antigas incluíam a pergunta de marca no score
 
+  const example = isExampleRun(run);
+
   return (
     <>
+      {example && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-amber-300 bg-amber-50/60 p-4 text-sm">
+          <p className="min-w-0 flex-1">
+            <b>Medição de exemplo.</b> Os números e os concorrentes abaixo são fictícios, para mostrar como a Vera apresenta o resultado. Um
+            negócio que a IA não conhece aparece em 0% das respostas — é o esperado aqui. Clique em <b>Medir agora</b> para uma medição real
+            (~1–2 min).
+          </p>
+          <MeasureButton />
+        </div>
+      )}
       <p className="bg-card rounded-2xl border p-4 text-[15px] leading-relaxed">
         Quando alguém pergunta a uma IA onde comer {business.niche} na região, <b>{business.name}</b> apareceu em{" "}
         <b>
           {cited} de {answers}
         </b>{" "}
-        respostas <span className="text-muted-foreground text-sm">(última medição, {formatDateTime(run.createdAt)})</span>.
+        respostas{" "}
+        <span className="text-muted-foreground text-sm">({example ? "exemplo" : `última medição, ${formatDateTime(run.createdAt)}`})</span>.
         {leader && (
           <>
             {" "}
@@ -162,7 +174,8 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
           )}
           <details className="text-muted-foreground mt-3 text-[11px]">
             <summary className="cursor-pointer">Detalhes da medição</summary>
-            {run.engine} · {formatDateTime(run.createdAt)}. {answers} respostas de descoberta
+            {example ? "Medição de exemplo (dados fictícios)" : `${run.engine} · ${formatDateTime(run.createdAt)}`}. {answers} respostas de
+            descoberta
             {typeof run.brandRecognition === "number" ? " + as perguntas pelo nome (contadas à parte)" : ""}. Estimativa feita por API — o
             app que o cliente usa pode variar.
           </details>
@@ -378,6 +391,60 @@ function Gauge({ value }: { value: number }) {
         {v}
       </text>
     </svg>
+  );
+}
+
+/** Nunca medido: explica em 2 linhas, mostra uma prévia apagada (rotulada "exemplo") e um único CTA. */
+function EmptyVisibility({ business }: { business: Doc<"businesses"> }) {
+  const preview = [
+    { name: "Hamburgueria A", n: 6 },
+    { name: "Hamburgueria B", n: 4 },
+    { name: "Hamburgueria C", n: 2 },
+    { name: business.name, n: 0, own: true },
+  ];
+  return (
+    <div className="space-y-4">
+      <section className="bg-card flex flex-wrap items-center gap-4 rounded-2xl border p-5">
+        <div className="min-w-0 flex-1">
+          <h2 className="font-display text-xl">Ainda não medimos</h2>
+          <p className="text-muted-foreground mt-1 max-w-xl text-sm">
+            A Vera faz ao Gemini as perguntas que um cliente faria (“onde comer {business.niche} no {business.neighborhood || "bairro"}?”),
+            repete cada uma e conta em quantas respostas o {business.name} aparece. Leva ~1–2 minutos.
+          </p>
+        </div>
+        <MeasureButton />
+      </section>
+      <div className="relative" aria-hidden="true">
+        <span className="bg-background text-muted-foreground absolute top-3 right-3 z-10 rounded-full border border-dashed px-2 py-0.5 text-[11px]">
+          exemplo
+        </span>
+        <div className="pointer-events-none grid gap-4 opacity-50 select-none lg:grid-cols-[320px_1fr]">
+          <section className="bg-card flex flex-col items-center justify-center rounded-2xl border p-6 text-center">
+            <Gauge value={0} />
+            <p className="font-display text-destructive mt-2 text-xl">Invisível para a IA</p>
+            <p className="text-muted-foreground mt-1 text-sm">Citado em 0% das respostas de descoberta</p>
+          </section>
+          <section className="bg-card rounded-2xl border p-5">
+            <h3 className="font-display mb-3 text-lg">Quem a IA recomenda no seu lugar</h3>
+            <ul className="space-y-2">
+              {preview.map((s) => (
+                <li key={s.name} className="flex items-center gap-3 text-sm">
+                  <span className={cn("w-32 shrink-0 truncate sm:w-48", s.own && "text-ember font-semibold")}>{s.name}</span>
+                  <span className="bg-muted h-2.5 flex-1 overflow-hidden rounded-full">
+                    <span
+                      className={cn("block h-full rounded-full", s.own ? "bg-ember" : "bg-stone-400")}
+                      style={{ width: `${(s.n / 6) * 100}%` }}
+                    />
+                  </span>
+                  <span className="text-muted-foreground w-20 text-right text-xs tabular-nums">{s.n} citações</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      </div>
+      <Method />
+    </div>
   );
 }
 

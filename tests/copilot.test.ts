@@ -165,3 +165,14 @@ describe("dropPhantomCardMention", () => {
     expect(dropPhantomCardMention("Posso? Confirme no cartão abaixo.", true)).toBe("Posso? Confirme no cartão abaixo.");
   });
 });
+
+describe("copiloto não expõe números internos", () => {
+  it("prioridade/severidade viram palavras", async () => {
+    const { importanceLabel, buildSystemPrompt } = await import("../convex/lib/copilot");
+    expect(importanceLabel(5)).toBe("urgente");
+    expect(importanceLabel(3)).toBe("importante");
+    expect(importanceLabel(1)).toBe("pode esperar");
+    const prompt = buildSystemPrompt({ name: "X", niche: "hamburgueria", neighborhood: "Mercês", city: "Curitiba" });
+    expect(prompt).toMatch(/Nunca mostre números internos de prioridade/);
+  });
+});

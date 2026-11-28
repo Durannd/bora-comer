@@ -9,6 +9,7 @@ import { useMembership } from "@/hooks/use-business";
 import { toast } from "sonner";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
@@ -78,7 +79,11 @@ function OwnerSettings({ business }: { business: Doc<"businesses"> }) {
   if (!settings) {
     return (
       <Section title="Alertas e coleta automática">
-        <p className="text-muted-foreground text-xs">Carregando…</p>
+        <div className="space-y-3" role="status" aria-label="Carregando">
+          <Skeleton className="h-5 w-2/3" />
+          <Skeleton className="h-9 w-full" />
+          <Skeleton className="h-9 w-4/5" />
+        </div>
       </Section>
     );
   }

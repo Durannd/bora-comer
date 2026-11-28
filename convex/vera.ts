@@ -7,6 +7,7 @@ import { internal } from "./_generated/api";
 import { internalAction, internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { profileTextFor, type BusinessContext } from "./businesses";
+import { isExampleRun } from "./lib/demoExamples";
 import { geminiGrounded, geminiJson, hasGemini } from "./lib/gemini";
 import { guardPlanItem, type GuardablePlanItem } from "./lib/guards";
 import { consumeBudget } from "./lib/protect";
@@ -83,7 +84,13 @@ export async function insertVisibilityAction(ctx: MutationCtx, run: Doc<"visibil
   if (!rec || rec.addedToPlan) return false;
   const kind: PlanKind = rec.owner === "nina" ? "conteudo" : rec.owner === "lia" ? "reputacao" : "operacional";
   const score = typeof run.score === "number" ? Math.round(run.score) : null;
-  const base: GuardablePlanItem & { kind: PlanKind; priority: number; dueLabel: string; estMinutes: number; delegateTo: DelegateAgent | null } = {
+  const base: GuardablePlanItem & {
+    kind: PlanKind;
+    priority: number;
+    dueLabel: string;
+    estMinutes: number;
+    delegateTo: DelegateAgent | null;
+  } = {
     kind,
     title: rec.title,
     detail: `${rec.detail} (Visibilidade em IA)`,
@@ -91,7 +98,11 @@ export async function insertVisibilityAction(ctx: MutationCtx, run: Doc<"visibil
     dueLabel: "esta semana",
     steps: normalizeSteps([], kind),
     estMinutes: Math.min(120, Math.max(10, rec.effort * 15)),
-    why: score !== null ? `Visibilidade em IA na última medição: ${score}/100` : "Recomendação da última medição de visibilidade em IA",
+    why: isExampleRun(run)
+      ? "Recomendação da medição de exemplo (demonstração)"
+      : score !== null
+        ? `Visibilidade em IA na última medição: ${score}/100`
+        : "Recomendação da última medição de visibilidade em IA",
     expectedImpact: "Mais chance de aparecer quando o cliente pergunta a uma IA onde comer",
     delegateTo: parseDelegate(rec.owner, kind),
   };

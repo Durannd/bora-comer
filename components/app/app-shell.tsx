@@ -20,6 +20,8 @@ import {
   Settings2,
   Store,
   Telescope,
+  X,
+  type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -29,30 +31,52 @@ import { toast } from "sonner";
 import { SignInScreen } from "@/components/app/sign-in-screen";
 import { CopilotLauncher } from "@/components/copilot/copilot-launcher";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { PageSkeleton } from "@/components/app/page-skeleton";
+import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { selectBusiness, useMembership, useMyBusinesses } from "@/hooks/use-business";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
-const NAV = [
-  { href: "/", label: "Painel", icon: LayoutDashboard },
-  { href: "/escuta", label: "Escuta", icon: Ear },
-  { href: "/mercado", label: "Mercado", icon: Telescope },
-  { href: "/tendencias", label: "Tendências", icon: Flame },
-  { href: "/visibilidade", label: "Visibilidade em IA", icon: Sparkles },
-  { href: "/parcerias", label: "Parcerias", icon: Handshake },
-  { href: "/plano", label: "Plano da semana", icon: CalendarCheck },
-  { href: "/ordens", label: "Ordens", icon: ClipboardList },
-  { href: "/estudio", label: "Estúdio", icon: Clapperboard },
-  { href: "/copiloto", label: "Copiloto", icon: MessageCircle },
-  { href: "/configuracoes", label: "Negócio", icon: Settings2 },
-];
+type NavItem = { href: string; label: string; short?: string; icon: LucideIcon };
+type NavGroup = { label: string | null; items: NavItem[] };
 
-/** Barra inferior do celular: 4 telas do dia a dia + "Mais". */
+/** Menu na ordem da história do produto: escutar → entender → agir (+ assistente e ajustes). */
+const NAV_GROUPS: NavGroup[] = [
+  { label: null, items: [{ href: "/", label: "Painel", icon: LayoutDashboard }] },
+  { label: "Escutar", items: [{ href: "/escuta", label: "Escuta", icon: Ear }] },
+  {
+    label: "Entender",
+    items: [
+      { href: "/mercado", label: "Mercado", icon: Telescope },
+      { href: "/tendencias", label: "Tendências", icon: Flame },
+      { href: "/visibilidade", label: "Visibilidade em IA", icon: Sparkles },
+    ],
+  },
+  {
+    label: "Agir",
+    items: [
+      { href: "/plano", label: "Plano da semana", short: "Plano", icon: CalendarCheck },
+      { href: "/ordens", label: "Ordens", icon: ClipboardList },
+      { href: "/estudio", label: "Estúdio", icon: Clapperboard },
+      { href: "/parcerias", label: "Parcerias", icon: Handshake },
+    ],
+  },
+  { label: "Assistente", items: [{ href: "/copiloto", label: "Copiloto", icon: MessageCircle }] },
+  { label: "Ajustes", items: [{ href: "/configuracoes", label: "Negócio", icon: Settings2 }] },
+];
+const NAV = NAV_GROUPS.flatMap((g) => g.items);
+
+/** Barra inferior do celular: 4 telas do dia a dia (na ordem dos grupos) + "Mais" com o resto, agrupado. */
 const MOBILE_MAIN = ["/", "/escuta", "/plano", "/estudio"];
-const MOBILE_MORE = NAV.filter((item) => !MOBILE_MAIN.includes(item.href));
+const MOBILE_MORE_GROUPS = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !MOBILE_MAIN.includes(i.href)) })).filter(
+  (g) => g.items.length > 0,
+);
+const MOBILE_MORE = MOBILE_MORE_GROUPS.flatMap((g) => g.items);
+
+/** Rotas sem o botão flutuante do copiloto (o próprio copiloto e o plano, que tem "Perguntar ao copiloto"). */
+export const NO_LAUNCHER = ["/copiloto", "/plano"];
 
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -74,8 +98,8 @@ export function AppShell(props: ShellProps) {
   const { isAuthenticated, isLoading } = useConvexAuth();
   if (isLoading) {
     return (
-      <div className="text-muted-foreground flex min-h-screen items-center justify-center gap-2 text-sm">
-        <Loader2 className="size-4 animate-spin" /> Carregando…
+      <div className="text-muted-foreground flex min-h-screen items-center justify-center gap-2 text-sm" role="status">
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Abrindo o Boca a Boca…
       </div>
     );
   }
@@ -87,40 +111,63 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
   const membership = useMembership();
   const business = membership === undefined ? undefined : (membership?.business ?? null);
   const pathname = usePathname();
+  // Copiloto ocupa a altura da tela: mensagens rolam por dentro e o campo de texto fica sempre à vista.
+  const fill = pathname.startsWith("/copiloto");
+  // Visibilidade tem o próprio CTA principal ("Medir agora"): sem botão de ciclo concorrendo no topo.
+  const showCycle = !fill && !pathname.startsWith("/visibilidade");
+  const hasLauncher = Boolean(business) && !NO_LAUNCHER.some((p) => pathname.startsWith(p));
 
   return (
-    <div className="flex min-h-screen w-full max-w-full overflow-x-clip">
-      <aside className="bg-sidebar text-sidebar-foreground sticky top-0 hidden h-screen w-60 shrink-0 flex-col px-4 py-6 md:flex">
-        <Link href="/" className="mb-8 flex items-center gap-2 px-2">
-          <span className="bg-mustard text-sidebar-primary-foreground grid size-8 place-items-center rounded-full text-lg font-bold">
+    <div className={cn("flex w-full max-w-full overflow-x-clip", fill ? "h-dvh overflow-hidden" : "min-h-screen")}>
+      <a
+        href="#conteudo"
+        className="bg-card text-foreground sr-only z-[60] rounded-md border px-4 py-2 text-sm font-medium shadow-lg focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+      >
+        Pular para o conteúdo
+      </a>
+      <aside className="bg-sidebar text-sidebar-foreground sticky top-0 hidden h-screen w-60 shrink-0 flex-col px-4 py-5 md:flex">
+        <Link href="/" className="mb-5 flex items-center gap-2 px-2">
+          <span className="bg-mustard text-sidebar-primary-foreground grid size-8 place-items-center rounded-full text-lg font-bold" aria-hidden="true">
             “
           </span>
           <span className="font-display text-xl tracking-tight">Boca a Boca</span>
         </Link>
-        <nav className="flex flex-col gap-1">
-          {NAV.map((item) => {
-            const active = isActive(pathname, item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
-                  active ? "bg-sidebar-accent text-white" : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-white",
-                )}
-              >
-                <item.icon className="size-4" />
-                {item.label}
-                {item.href === "/escuta" && business && <AlertCount businessId={business._id} />}
-              </Link>
-            );
-          })}
+        <nav aria-label="Navegação principal" className="scrollbar-thin -mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.label ?? "inicio"} className="mb-3" role="group" aria-labelledby={group.label ? `nav-${group.label}` : undefined}>
+              {group.label && (
+                <p id={`nav-${group.label}`} className="text-sidebar-foreground/50 mb-1 px-3 text-[11px] font-semibold tracking-wider uppercase">
+                  {group.label}
+                </p>
+              )}
+              <ul className="flex flex-col gap-0.5">
+                {group.items.map((item) => {
+                  const active = isActive(pathname, item.href);
+                  return (
+                    <li key={item.href}>
+                      <Link
+                        href={item.href}
+                        aria-current={active ? "page" : undefined}
+                        className={cn(
+                          "flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm transition-colors",
+                          active ? "bg-sidebar-accent text-white" : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-white",
+                        )}
+                      >
+                        <item.icon className="size-4" aria-hidden="true" />
+                        {item.label}
+                        {item.href === "/escuta" && business && <AlertCount businessId={business._id} />}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
         </nav>
         {business && membership && (
-          <div className="border-sidebar-border mt-auto rounded-xl border p-3 text-xs">
+          <div className="border-sidebar-border mt-3 shrink-0 rounded-xl border p-3 text-xs">
             <div className="text-sidebar-foreground/60 mb-1 flex items-center gap-1.5">
-              <Store className="size-3.5" /> {business.isDemo ? "Demo" : "Seu negócio"}
+              <Store className="size-3.5" aria-hidden="true" /> {business.isDemo ? "Demo" : "Seu negócio"}
             </div>
             <BusinessSwitcher current={business} />
             <div className="text-sidebar-foreground/60">
@@ -133,10 +180,14 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
         )}
       </aside>
 
-      <main className="min-w-0 flex-1">
-        <div className="bg-sidebar text-sidebar-foreground flex items-center gap-2 px-4 py-2.5 md:hidden">
+      {/* No celular a coluna reserva a altura da barra inferior quando a página ocupa a tela toda. */}
+      <div className={cn("flex min-w-0 flex-1 flex-col", fill && "min-h-0 pb-14 md:pb-0")}>
+        <div className="bg-sidebar text-sidebar-foreground flex shrink-0 items-center gap-2 px-4 py-2.5 md:hidden">
           <Link href="/" className="flex min-w-0 items-center gap-2">
-            <span className="bg-mustard text-sidebar-primary-foreground grid size-7 shrink-0 place-items-center rounded-full text-base font-bold">
+            <span
+              className="bg-mustard text-sidebar-primary-foreground grid size-7 shrink-0 place-items-center rounded-full text-base font-bold"
+              aria-hidden="true"
+            >
               “
             </span>
             <span className="font-display shrink-0 text-lg tracking-tight">Boca a Boca</span>
@@ -147,33 +198,41 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
               <span className="truncate">{business.name}</span>
             </span>
           )}
-          <SignOutButton compact />
+          <SignOutButton compact label={business?.isDemo ? "Sair da demo" : "Sair"} />
         </div>
-        <header className="flex flex-wrap items-end justify-between gap-4 px-4 pt-6 pb-5 sm:px-6 md:pt-8 md:pb-6 lg:px-10">
-          <div className="min-w-0">
-            <h1 className="font-display text-3xl tracking-tight lg:text-4xl">{title}</h1>
-            {subtitle && <p className="text-muted-foreground mt-1 max-w-2xl text-sm">{subtitle}</p>}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {actions}
-            {business && <RunCycleButton businessId={business._id} />}
-          </div>
-        </header>
-        {/* No celular: espaço para a barra inferior (~56 px) + o botão flutuante do copiloto (~44 px, a 80 px do fundo). */}
-        <div className={cn("min-w-0 px-4 sm:px-6 md:pb-16 lg:px-10", pathname.startsWith("/copiloto") ? "pb-24" : "pb-40")}>
-          {business === undefined ? (
-            <div className="text-muted-foreground flex items-center gap-2 text-sm">
-              <Loader2 className="size-4 animate-spin" /> Carregando…
+
+        <main id="conteudo" tabIndex={-1} className={cn("min-w-0 flex-1 outline-none", fill && "flex min-h-0 flex-col")}>
+          <header
+            className={cn(
+              "flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-4 sm:px-6 lg:px-10",
+              fill ? "shrink-0 pt-4 pb-3 md:pt-6 md:pb-4" : "pt-6 pb-5 md:pt-8 md:pb-6",
+            )}
+          >
+            <div className="min-w-0 flex-1 basis-64">
+              <h1 className={cn("font-display tracking-tight", fill ? "text-2xl md:text-3xl lg:text-4xl" : "text-3xl lg:text-4xl")}>{title}</h1>
+              {subtitle && <p className={cn("text-muted-foreground mt-1 max-w-2xl text-sm", fill && "hidden sm:block")}>{subtitle}</p>}
             </div>
-          ) : business === null ? (
-            <NoBusiness />
-          ) : (
-            children(business)
-          )}
-        </div>
-      </main>
+            {(actions || (business && showCycle)) && (
+              <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+                {actions}
+                {/* Sempre o último à direita, igual em todas as telas. */}
+                {business && showCycle && <RunCycleButton businessId={business._id} />}
+              </div>
+            )}
+          </header>
+          {/* Fundo: barra inferior (~56 px) no celular + espaço para o botão flutuante não cobrir nada (~96 px). */}
+          <div
+            className={cn(
+              "min-w-0 px-4 sm:px-6 lg:px-10",
+              fill ? "flex min-h-0 flex-1 flex-col pb-2 md:pb-6" : hasLauncher ? "pb-40 md:pb-24" : "pb-24 md:pb-16",
+            )}
+          >
+            {business === undefined ? <PageSkeleton /> : business === null ? <NoBusiness /> : children(business)}
+          </div>
+        </main>
+      </div>
       <MobileNav pathname={pathname} businessId={business?._id} />
-      {business && <CopilotLauncher />}
+      {hasLauncher && <CopilotLauncher />}
     </div>
   );
 }
@@ -183,30 +242,33 @@ function AlertCount({ businessId, compact }: { businessId: Id<"businesses">; com
   const alerts = useQuery(api.alerts.open, { businessId });
   const n = alerts?.length ?? 0;
   if (!n) return null;
+  const text = `${n} ${n === 1 ? "alerta urgente" : "alertas urgentes"}`;
   return (
     <span
       className={cn(
         "rounded-full bg-red-600 font-semibold text-white tabular-nums",
-        compact ? "absolute -top-1 right-1/4 min-w-4 px-1 text-[10px] leading-4" : "ml-auto px-1.5 text-[11px]",
+        compact ? "absolute top-0.5 right-1/4 min-w-4 px-1 text-center text-[10px] leading-4" : "ml-auto px-1.5 text-[11px]",
       )}
-      aria-label={`${n} ${n === 1 ? "alerta urgente" : "alertas urgentes"}`}
+      title={text}
     >
-      {n}
+      <span aria-hidden="true">{n}</span>
+      <span className="sr-only">, {text}</span>
     </span>
   );
 }
 
 function MobileNav({ pathname, businessId }: { pathname: string; businessId?: Id<"businesses"> }) {
+  const [moreOpen, setMoreOpen] = useState(false);
   const moreActive = MOBILE_MORE.some((item) => isActive(pathname, item.href));
   const itemClass = (active: boolean) =>
     cn(
-      "flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 text-[11px] leading-none",
+      "flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] leading-none",
       active ? "text-mustard font-semibold" : "text-sidebar-foreground/80",
     );
   return (
     <nav
       aria-label="Navegação principal"
-      className="bg-sidebar border-sidebar-border fixed inset-x-0 bottom-0 z-40 flex border-t px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:hidden"
+      className="bg-sidebar border-sidebar-border fixed inset-x-0 bottom-0 z-40 flex h-[calc(3.5rem+env(safe-area-inset-bottom))] border-t px-1 pb-[env(safe-area-inset-bottom)] md:hidden"
     >
       {NAV.filter((item) => MOBILE_MAIN.includes(item.href)).map((item) => {
         const active = isActive(pathname, item.href);
@@ -214,31 +276,57 @@ function MobileNav({ pathname, businessId }: { pathname: string; businessId?: Id
           <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={cn(itemClass(active), "relative")}>
             {item.href === "/escuta" && businessId && <AlertCount businessId={businessId} compact />}
             <item.icon className="size-5" aria-hidden="true" />
-            <span className="truncate">{item.label}</span>
+            <span className="truncate">{item.short ?? item.label}</span>
           </Link>
         );
       })}
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          className={itemClass(moreActive)}
-          aria-label={`Mais telas: ${MOBILE_MORE.map((item) => item.label).join(", ")}`}
-        >
+      <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
+        <SheetTrigger className={itemClass(moreActive)} aria-label="Mais telas">
           <MoreHorizontal className="size-5" aria-hidden="true" />
           <span className="truncate">Mais</span>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="end" className="min-w-48">
-          {MOBILE_MORE.map((item) => {
-            const active = isActive(pathname, item.href);
-            return (
-              <DropdownMenuItem key={item.href} asChild>
-                <Link href={item.href} aria-current={active ? "page" : undefined} className={cn("py-2.5", active && "font-semibold")}>
-                  <item.icon aria-hidden="true" /> {item.label}
-                </Link>
-              </DropdownMenuItem>
-            );
-          })}
-        </DropdownMenuContent>
-      </DropdownMenu>
+        </SheetTrigger>
+        <SheetContent
+          side="bottom"
+          showCloseButton={false}
+          aria-describedby={undefined}
+          className="bg-sidebar text-sidebar-foreground border-sidebar-border max-h-[85dvh] gap-0 overflow-y-auto rounded-t-2xl px-3 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]"
+        >
+          <div className="mb-2 flex items-center justify-between px-2">
+            <SheetTitle className="font-display text-lg text-white">Mais telas</SheetTitle>
+            <SheetClose className="text-sidebar-foreground/80 grid size-11 place-items-center rounded-lg hover:text-white">
+              <X className="size-5" aria-hidden="true" />
+              <span className="sr-only">Fechar</span>
+            </SheetClose>
+          </div>
+          {MOBILE_MORE_GROUPS.map((group) => (
+            <div key={group.label ?? "inicio"} className="mb-3" role="group" aria-labelledby={`mais-${group.label}`}>
+              <p id={`mais-${group.label}`} className="text-sidebar-foreground/50 px-2 pb-1 text-[11px] font-semibold tracking-wider uppercase">
+                {group.label}
+              </p>
+              <ul className="grid grid-cols-2 gap-1">
+                {group.items.map((item) => {
+                  const active = isActive(pathname, item.href);
+                  return (
+                    <li key={item.href}>
+                      <Link
+                        href={item.href}
+                        aria-current={active ? "page" : undefined}
+                        onClick={() => setMoreOpen(false)}
+                        className={cn(
+                          "flex min-h-11 items-center gap-2.5 rounded-lg px-3 py-2 text-sm",
+                          active ? "bg-sidebar-accent text-mustard font-semibold" : "hover:bg-sidebar-accent/60 hover:text-white",
+                        )}
+                      >
+                        <item.icon className="size-4 shrink-0" aria-hidden="true" /> {item.label}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </SheetContent>
+      </Sheet>
     </nav>
   );
 }

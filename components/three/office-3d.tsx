@@ -3,8 +3,8 @@
 // Escritório virtual em 3D: cada agente numa mesa ao redor do "hub" da Maya.
 // O estado vem do Convex (agentRuns) em tempo real; a cena só reflete os dados.
 import { ContactShadows, OrbitControls, RoundedBox } from "@react-three/drei";
-import { Canvas, useFrame } from "@react-three/fiber";
-import { useMemo, useRef, useState } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { AGENTS, type AgentKey } from "@/lib/agents";
 import { ProjectedLabels, registerLabel, type Anchor } from "./projected-labels";
@@ -48,6 +48,9 @@ function Agent({
   const working = agent.status === "rodando";
   // Mesa olhando para o centro.
   const rotationY = Math.atan2(-position[0], -position[2]);
+  // Com frameloop "demand", hover/seleção/status pedem quadros até a animação assentar.
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => invalidate(), [hovered, selected, agent.status, invalidate]);
 
   useFrame((state, delta) => {
     const t = state.clock.elapsedTime;
@@ -56,6 +59,7 @@ function Agent({
       body.current.position.y = THREE.MathUtils.damp(body.current.position.y, bob, 8, delta);
       const target = hovered || selected ? 1.08 : 1;
       body.current.scale.setScalar(THREE.MathUtils.damp(body.current.scale.x, target, 10, delta));
+      if (Math.abs(body.current.scale.x - target) > 0.002 || Math.abs(body.current.position.y - bob) > 0.002) state.invalidate();
     }
     if (screen.current) {
       const flicker =
@@ -149,7 +153,9 @@ function Hub({ activity, reducedMotion }: { activity: number; reducedMotion: boo
     core.current.rotation.y += delta * speed;
     core.current.rotation.x += delta * speed * 0.4;
     core.current.position.y = 1.25 + (reducedMotion ? 0 : Math.sin(state.clock.elapsedTime * 1.5) * 0.06);
-    mat.current.emissiveIntensity = THREE.MathUtils.damp(mat.current.emissiveIntensity, activity > 0 ? 1.6 : 0.35, 4, delta);
+    const glow = activity > 0 ? 1.6 : 0.35;
+    mat.current.emissiveIntensity = THREE.MathUtils.damp(mat.current.emissiveIntensity, glow, 4, delta);
+    if (Math.abs(mat.current.emissiveIntensity - glow) > 0.01) state.invalidate();
   });
   return (
     <group>
@@ -203,6 +209,23 @@ function Packets({ sources, reducedMotion }: { sources: Array<[number, number, n
   );
 }
 
+/** Em telas estreitas (celular) abre o campo de visão para o disco caber na largura. */
+function ResponsiveFov() {
+  const get = useThree((s) => s.get);
+  const aspect = useThree((s) => s.size.width / Math.max(1, s.size.height));
+  useEffect(() => {
+    const { camera, invalidate } = get();
+    if (!(camera instanceof THREE.PerspectiveCamera)) return;
+    const BASE = 38;
+    const REF_ASPECT = 1.5;
+    const halfH = Math.atan(Math.tan(THREE.MathUtils.degToRad(BASE / 2)) * REF_ASPECT);
+    camera.fov = aspect >= REF_ASPECT ? BASE : Math.min(62, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(halfH) / aspect)));
+    camera.updateProjectionMatrix();
+    invalidate();
+  }, [get, aspect]);
+  return null;
+}
+
 export default function Office3D({
   agents,
   selected,
@@ -220,17 +243,31 @@ export default function Office3D({
   const activity = seats.filter((s) => s.agent.status === "rodando").length;
 
   const labelEls = useRef(new Map<string, HTMLElement>());
+  // Fora da tela, a cena para de desenhar; parada (ninguém trabalhando), só desenha quando algo muda.
+  const wrapper = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(true);
+  useEffect(() => {
+    const el = wrapper.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { rootMargin: "100px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  const animating = activity > 0 && !reducedMotion;
+  const frameloop = !visible ? "never" : animating ? "always" : "demand";
   const anchors: Anchor[] = seats.map((st) => {
     const r = Math.atan2(-st.position[0], -st.position[2]);
     return { id: st.agent.key, position: [st.position[0] + Math.sin(r) * 0.35, 2.0, st.position[2] + Math.cos(r) * 0.35] };
   });
 
   return (
-    <div className="relative h-full w-full overflow-hidden">
+    <div ref={wrapper} className="relative h-full w-full overflow-hidden">
       <Canvas
+        frameloop={frameloop}
         shadows="percentage"
         dpr={[1, 2]}
-        camera={{ position: [0, 7.2, 10.2], fov: 36 }}
+        // Câmera mais baixa e mais longe: o disco do chão cabe inteiro (antes a borda da frente era cortada).
+        camera={{ position: [0, 5.6, 13], fov: 38 }}
         onPointerMissed={() => onSelect(null)}
         aria-label="Escritório virtual em 3D com os agentes"
       >
@@ -245,6 +282,7 @@ export default function Office3D({
         </mesh>
         <ContactShadows position={[0, 0.005, 0]} opacity={0.35} scale={14} blur={2.4} far={4} />
 
+        <ResponsiveFov />
         <Hub activity={activity} reducedMotion={reducedMotion} />
         <Packets sources={active.map((s) => s.position)} reducedMotion={reducedMotion} />
         {seats.map((s) => (
@@ -265,9 +303,9 @@ export default function Office3D({
           maxDistance={16}
           minPolarAngle={0.35}
           maxPolarAngle={1.2}
-          autoRotate={!reducedMotion && activity === 0 && !selected}
-          autoRotateSpeed={0.35}
-          target={[0, 0.3, 0.6]}
+          // Sem giro automático: girar sozinho exigiria desenhar sem parar (a cena parada não gasta GPU).
+          autoRotate={false}
+          target={[0, 0.1, 0.8]}
         />
         <ProjectedLabels anchors={anchors} elements={labelEls} />
       </Canvas>

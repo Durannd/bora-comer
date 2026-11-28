@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 import { ArrowUp, Loader2, MessageSquarePlus, Sparkles } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { toast } from "sonner";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
@@ -89,22 +90,21 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
   };
 
   return (
-    <div className="grid min-w-0 gap-4 lg:grid-cols-[230px_minmax(0,1fr)]">
+    // Ocupa a altura que o shell reserva (/copiloto): mensagens rolam por dentro, o campo fica no fim.
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-3 lg:grid lg:grid-cols-[230px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-4">
       <ThreadList threads={threads} current={threadId} onSelect={setThreadId} />
 
       <section
         aria-label="Conversa com o copiloto"
-        className="bg-card flex h-[calc(100dvh-15.5rem)] min-h-[420px] min-w-0 flex-col overflow-hidden rounded-2xl border md:h-[calc(100dvh-12rem)]"
+        className="bg-card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border lg:h-full"
       >
         {threadId && messages === undefined ? (
-          <div className="text-muted-foreground flex flex-1 items-center justify-center gap-2 text-sm">
-            <Loader2 className="size-4 animate-spin" /> Carregando conversa…
-          </div>
+          <ConversationSkeleton />
         ) : !threadId || !messages?.length ? (
           <EmptyState onPick={(q) => void submit(q)} disabled={busy} />
         ) : (
           <MessageScrollerProvider autoScroll defaultScrollPosition="end">
-            <MessageScroller className="flex-1">
+            <MessageScroller className="min-h-0 flex-1">
               <MessageScrollerViewport className="px-3 py-4 sm:px-5">
                 <MessageScrollerContent className="gap-5">
                   {messages.map((m, i) => (
@@ -122,7 +122,7 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
           </MessageScrollerProvider>
         )}
 
-        <form onSubmit={onSubmit} className="border-t p-2 sm:p-3">
+        <form onSubmit={onSubmit} className="bg-card sticky bottom-0 shrink-0 border-t p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:p-3">
           <div className="focus-within:ring-ring/50 bg-background flex items-end gap-2 rounded-xl border p-1.5 focus-within:ring-3">
             <Textarea
               value={text}
@@ -132,9 +132,9 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
               maxLength={MAX}
               placeholder="Pergunte sobre avaliações, concorrentes, posts…"
               aria-label="Sua pergunta"
-              className="max-h-36 min-h-10 resize-none border-0 bg-transparent px-2 py-2 shadow-none focus-visible:ring-0 dark:bg-transparent"
+              className="max-h-36 min-h-11 resize-none border-0 bg-transparent px-2 py-2 shadow-none focus-visible:ring-0 dark:bg-transparent"
             />
-            <Button type="submit" size="icon" disabled={busy || !text.trim()} aria-label="Enviar" className="bg-ember hover:bg-ember/90 shrink-0 text-white">
+            <Button type="submit" size="icon" disabled={busy || !text.trim()} aria-label="Enviar" className="bg-ember hover:bg-ember/90 size-11 shrink-0 text-white">
               {busy ? <Loader2 className="animate-spin" /> : <ArrowUp />}
             </Button>
           </div>
@@ -160,10 +160,10 @@ function ThreadList({
   return (
     <>
       {/* Celular: seletor compacto. */}
-      <div className="flex min-w-0 items-center gap-2 lg:hidden">
+      <div className="flex min-w-0 shrink-0 items-center gap-2 lg:hidden">
         <NativeSelect
           aria-label="Conversas anteriores"
-          className="min-w-0 flex-1"
+          className="h-11 min-w-0 flex-1"
           value={current ?? ""}
           onChange={(e) => onSelect((e.target.value || null) as Id<"chatThreads"> | null)}
         >
@@ -174,17 +174,17 @@ function ThreadList({
             </NativeSelectOption>
           ))}
         </NativeSelect>
-        <Button variant="outline" size="icon" aria-label="Nova conversa" onClick={() => onSelect(null)}>
+        <Button variant="outline" size="icon" aria-label="Nova conversa" className="size-11" onClick={() => onSelect(null)}>
           <MessageSquarePlus />
         </Button>
       </div>
 
       {/* Desktop: lista lateral. */}
-      <aside className="hidden min-w-0 flex-col gap-2 lg:flex" aria-label="Conversas">
-        <Button variant="outline" className="justify-start" onClick={() => onSelect(null)}>
+      <aside className="hidden min-h-0 min-w-0 flex-col gap-2 lg:flex" aria-label="Conversas">
+        <Button variant="outline" className="h-11 justify-start" onClick={() => onSelect(null)}>
           <MessageSquarePlus /> Nova conversa
         </Button>
-        <nav className="flex max-h-[calc(100dvh-16rem)] flex-col gap-0.5 overflow-y-auto">
+        <nav aria-label="Conversas anteriores" className="scrollbar-thin flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
           {threads?.length === 0 && <p className="text-muted-foreground px-2 py-1 text-xs">Nenhuma conversa ainda.</p>}
           {threads?.map((t) => (
             <button
@@ -203,6 +203,24 @@ function ThreadList({
         </nav>
       </aside>
     </>
+  );
+}
+
+/** Esqueleto de conversa (no lugar de "Carregando conversa…"). */
+function ConversationSkeleton() {
+  return (
+    <div className="flex flex-1 flex-col gap-5 overflow-hidden px-3 py-4 sm:px-5" role="status" aria-label="Carregando a conversa">
+      <Skeleton className="ml-auto h-9 w-2/5 rounded-2xl" />
+      <div className="flex gap-2">
+        <Skeleton className="size-8 shrink-0 rounded-full" />
+        <Skeleton className="h-20 w-3/4 rounded-2xl" />
+      </div>
+      <Skeleton className="ml-auto h-9 w-1/3 rounded-2xl" />
+      <div className="flex gap-2">
+        <Skeleton className="size-8 shrink-0 rounded-full" />
+        <Skeleton className="h-14 w-2/3 rounded-2xl" />
+      </div>
+    </div>
   );
 }
 

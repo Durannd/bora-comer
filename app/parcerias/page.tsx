@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 
@@ -55,7 +56,11 @@ function Partners({ business }: { business: Doc<"businesses"> }) {
         }
       >
         {creators === undefined ? (
-          <div className="bg-muted h-40 animate-pulse rounded-xl" />
+          <div className="grid gap-4 md:grid-cols-2" aria-busy="true" aria-label="Carregando criadores">
+            {Array.from({ length: 2 }, (_, i) => (
+              <Skeleton key={i} className="h-40 rounded-xl" />
+            ))}
+          </div>
         ) : creators.length === 0 ? (
           <div className="text-muted-foreground grid place-items-center rounded-xl border-2 border-dashed py-10 text-center text-sm">
             <Users className="mb-2 size-6" />O Theo procura criadores de comida da sua cidade que falam com o seu público.

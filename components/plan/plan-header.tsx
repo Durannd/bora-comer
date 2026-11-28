@@ -6,10 +6,12 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { formatMinutes, type PlanProgress } from "@/convex/lib/plan";
 import { formatSaved } from "@/lib/counters";
+import { cn } from "@/lib/utils";
 
 /** Topo do plano: anel de progresso, XP, sequência semanal e tempo que os agentes pouparam. */
 export function PlanHeader({ businessId, progress, streak }: { businessId: Id<"businesses">; progress: PlanProgress; streak: number }) {
   const saved = useQuery(api.impact.workSaved, { businessId });
+  const fresh = progress.xp === 0 && streak === 0;
   return (
     <section
       className="bg-card rise-in flex flex-wrap items-center gap-x-5 gap-y-3 rounded-2xl border p-4"
@@ -28,13 +30,28 @@ export function PlanHeader({ businessId, progress, streak }: { businessId: Id<"b
           {progress.minutesLeft > 0 ? `Falta ≈ ${formatMinutes(progress.minutesLeft)} do seu tempo` : "Nada pendente para você"}
         </p>
       </div>
-      <dl className="grid w-full grid-cols-3 gap-2 sm:w-auto">
-        <Chip icon={<Zap className="text-mustard size-4" aria-hidden="true" />} label="XP" value={`${progress.xp}/${progress.xpTotal}`} />
-        <Chip
-          icon={<Flame className="text-ember size-4" aria-hidden="true" />}
-          label="Sequência"
-          value={`${streak} ${streak === 1 ? "semana" : "semanas"}`}
-        />
+      <dl className={cn("grid w-full gap-2 sm:w-auto", fresh ? "grid-cols-[1fr_auto]" : "grid-cols-3")}>
+        {fresh ? (
+          // XP 0 e sequência 0 só desanimam: até a primeira ação, um convite no lugar dos dois números.
+          <div className="bg-mustard/15 flex min-w-0 items-center gap-2 rounded-xl px-3 py-2">
+            <Zap className="text-mustard size-4 shrink-0" aria-hidden="true" />
+            <dt className="sr-only">Pontos</dt>
+            <dd className="text-sm font-medium">Comece por uma ação</dd>
+          </div>
+        ) : (
+          <>
+            <Chip
+              icon={<Zap className="text-mustard size-4" aria-hidden="true" />}
+              label="XP"
+              value={`${progress.xp}/${progress.xpTotal}`}
+            />
+            <Chip
+              icon={<Flame className="text-ember size-4" aria-hidden="true" />}
+              label="Sequência"
+              value={`${streak} ${streak === 1 ? "semana" : "semanas"}`}
+            />
+          </>
+        )}
         <Chip
           icon={<Timer className="text-basil size-4" aria-hidden="true" />}
           label="Poupado (total)"

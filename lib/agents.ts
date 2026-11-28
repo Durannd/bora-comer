@@ -28,7 +28,8 @@ export const AGENTS: Record<AgentKey, { name: string; role: string; initials: st
     name: "Radar",
     role: "Tendências",
     initials: "RA",
-    color: "#b7791f",
+    // Escuro o bastante para texto branco (5,9:1, WCAG AA); o mostarda antigo dava 3,6:1.
+    color: "#8a5a12",
     description: "Varre buscas em alta, datas, clima e eventos.",
   },
   vera: {

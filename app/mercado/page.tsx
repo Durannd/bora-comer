@@ -49,8 +49,8 @@ function Market({ business }: { business: Doc<"businesses"> }) {
         <p className={cn("rounded-2xl border p-4 text-sm", allExamples ? "border-dashed border-amber-300 bg-amber-50/60" : "bg-card")}>
           {allExamples ? (
             <>
-              <b>Estes concorrentes são exemplos fictícios da demonstração.</b> Com um negócio real, o Theo pesquisa os concorrentes do
-              bairro em páginas públicas e mostra de onde tirou cada informação.
+              <b>Dados de demonstração.</b> Estes concorrentes são fictícios. Com um negócio real, o Theo pesquisa os concorrentes do bairro
+              em páginas públicas e mostra de onde tirou cada informação.
             </>
           ) : (
             <>Pesquisado pelo Theo em páginas públicas e fontes oficiais. Cada cartão mostra os links de onde veio a informação.</>
@@ -73,7 +73,7 @@ function Market({ business }: { business: Doc<"businesses"> }) {
               <div key={r.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm sm:flex-nowrap">
                 <span className={cn("w-full min-w-0 break-words sm:w-44 sm:shrink-0", r.own && "text-ember font-semibold")}>
                   {r.name}
-                  {"example" in r && r.example && (
+                  {"example" in r && r.example && !allExamples && (
                     <span className="text-muted-foreground ml-1.5 rounded-full border border-dashed px-1.5 text-[10px] font-normal">
                       exemplo
                     </span>
@@ -86,11 +86,11 @@ function Market({ business }: { business: Doc<"businesses"> }) {
                   />
                 </span>
                 <span className="w-10 text-right tabular-nums">{formatDecimal(r.rating)}</span>
-                <span className={cn("w-24 text-right text-xs tabular-nums", r.count < 30 ? "text-amber-700" : "text-muted-foreground")}>
+                <span className={cn("w-24 text-right text-xs tabular-nums", r.count < 30 ? "text-amber-800" : "text-muted-foreground")}>
                   {r.count.toLocaleString("pt-BR")} aval.{r.count < 30 ? " ⚠" : ""}
                 </span>
                 <span className="text-muted-foreground hidden w-28 text-right text-xs sm:block">
-                  {r.postsPerWeek !== null ? `${r.postsPerWeek} posts/sem.` : ""}
+                  {r.postsPerWeek !== null ? `${r.postsPerWeek} posts/sem.` : <span title="Sem dado de frequência de posts">—</span>}
                 </span>
               </div>
             ))}
@@ -106,13 +106,14 @@ function Market({ business }: { business: Doc<"businesses"> }) {
               <div className="min-w-0">
                 <h3 className="font-display text-lg break-words">{c.name}</h3>
                 <p className="text-muted-foreground text-xs">
-                  {c.neighborhood} · {c.origin === "seed" ? "concorrente de exemplo" : `pesquisado ${relativeTime(c.updatedAt)}`}
+                  {c.neighborhood}
+                  {c.origin === "seed" ? (allExamples ? "" : " · concorrente de exemplo") : ` · pesquisado ${relativeTime(c.updatedAt)}`}
                 </p>
               </div>
               {c.rating > 0 && (
                 <span className="flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-sm text-amber-700">
                   <Star className="size-3.5 fill-current" /> {formatDecimal(c.rating)}
-                  <span className="text-xs text-amber-700/70">({c.reviewCount.toLocaleString("pt-BR")})</span>
+                  <span className="text-xs text-amber-800">({c.reviewCount.toLocaleString("pt-BR")})</span>
                 </span>
               )}
             </header>

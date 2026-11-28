@@ -1,18 +1,28 @@
 "use client";
 
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
-/** Negrito com **texto**; o resto é texto puro (sem HTML vindo do modelo). */
-function inline(text: string): ReactNode[] {
-  return text.split(/(\*\*[^*]+\*\*)/g).map((chunk, i) =>
-    chunk.startsWith("**") && chunk.endsWith("**") && chunk.length > 4 ? (
-      <strong key={i} className="font-semibold">
-        {chunk.slice(2, -2)}
-      </strong>
-    ) : (
-      <Fragment key={i}>{chunk.replace(/`([^`]+)`/g, "$1")}</Fragment>
-    ),
-  );
+// **negrito** primeiro; depois *itálico* (precisa de letra colada nos dois asteriscos, então "4 * 5" não casa).
+const INLINE = /(\*\*[^*\n]+?\*\*|\*[^*\s](?:[^*\n]*?[^*\s])?\*)/g;
+
+/** Texto puro sem asteriscos soltos (marcação incompleta durante a revelação ou mal fechada) nem crases. */
+const plain = (chunk: string) => chunk.replace(/`([^`]+)`/g, "$1").replace(/\*+/g, "");
+
+/** Negrito com **texto** e itálico com *texto*; o resto é texto puro (sem HTML vindo do modelo). */
+export function inline(text: string): ReactNode[] {
+  return text.split(INLINE).map((chunk, i) => {
+    if (chunk.length > 4 && chunk.startsWith("**") && chunk.endsWith("**")) {
+      return (
+        <strong key={i} className="font-semibold">
+          {plain(chunk.slice(2, -2))}
+        </strong>
+      );
+    }
+    if (chunk.length > 2 && chunk.startsWith("*") && chunk.endsWith("*") && !chunk.startsWith("**")) {
+      return <em key={i}>{plain(chunk.slice(1, -1))}</em>;
+    }
+    return <Fragment key={i}>{plain(chunk)}</Fragment>;
+  });
 }
 
 /** Markdown mínimo: parágrafos, listas com "-"/"*"/"1." e negrito. */
@@ -49,19 +59,40 @@ export function RichText({ text }: { text: string }) {
   return <div className="space-y-2 leading-relaxed">{blocks}</div>;
 }
 
+function subscribeVisibility(onChange: () => void) {
+  document.addEventListener("visibilitychange", onChange);
+  return () => document.removeEventListener("visibilitychange", onChange);
+}
+
+const REDUCED = "(prefers-reduced-motion: reduce)";
+function subscribeReducedMotion(onChange: () => void) {
+  const mql = window.matchMedia(REDUCED);
+  mql.addEventListener("change", onChange);
+  return () => mql.removeEventListener("change", onChange);
+}
+
 /**
  * Revela a resposta aos poucos quando ela chega durante a sessão (efeito de streaming).
- * Mensagens antigas aparecem inteiras.
+ * Mensagens antigas aparecem inteiras. Com a aba em segundo plano (o navegador pausa o
+ * requestAnimationFrame) ou com "reduzir movimento", mostra tudo de uma vez em vez de travar no meio.
  */
 export function RevealText({ text, live }: { text: string; live: boolean }) {
   const [shown, setShown] = useState(live ? 0 : Number.POSITIVE_INFINITY);
+  const hidden = useSyncExternalStore(subscribeVisibility, () => document.hidden, () => false);
+  const reduced = useSyncExternalStore(subscribeReducedMotion, () => window.matchMedia(REDUCED).matches, () => false);
+  const skip = hidden || reduced;
   useEffect(() => {
     if (!live || shown >= text.length) return;
+    if (skip) {
+      // Encerra a animação de vez: ao voltar para a aba o texto não "encolhe" e recomeça.
+      const timer = setTimeout(() => setShown(Number.POSITIVE_INFINITY), 0);
+      return () => clearTimeout(timer);
+    }
     const step = Math.max(3, Math.ceil(text.length / 90));
     const frame = requestAnimationFrame(() => setShown((s) => s + step));
     return () => cancelAnimationFrame(frame);
-  }, [live, shown, text.length]);
-  const done = shown >= text.length;
+  }, [live, shown, text.length, skip]);
+  const done = skip || shown >= text.length;
   return (
     <div aria-live="polite">
       <RichText text={done ? text : text.slice(0, shown)} />

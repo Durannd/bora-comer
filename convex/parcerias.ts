@@ -9,6 +9,7 @@ import { internalMutation, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { BusinessContext } from "./businesses";
 import { geminiJson, hasGemini } from "./lib/gemini";
+import { EXAMPLE_CREATORS } from "./lib/demoExamples";
 import { knowledgeBlock } from "./lib/learning";
 import { consumeBudget } from "./lib/protect";
 import { docAction, docMutation, tenantAction, tenantQuery } from "./lib/tenancy";
@@ -81,46 +82,6 @@ export const getCreator = internalMutation({
   handler: async (ctx, { id }) => ctx.db.get(id),
 });
 
-// Perfis FICTÍCIOS para a demo (nomes e @ inventados).
-const EXAMPLES = [
-  {
-    name: "Carol Come Curitiba",
-    handle: "@carolcomecwb.exemplo",
-    niche: "hambúrguer e lanches",
-    neighborhood: "Mercês / Bom Retiro",
-    followers: "18 mil",
-    fit: 0.92,
-    why: "Público do bairro, posta reviews honestos de hamburguerias toda semana",
-  },
-  {
-    name: "Rolê de Sexta",
-    handle: "@roledesexta.exemplo",
-    niche: "rolês e bares",
-    neighborhood: "Centro / São Francisco",
-    followers: "42 mil",
-    fit: 0.81,
-    why: "Audiência 20–30 anos que sai na sexta — o público do objetivo",
-  },
-  {
-    name: "Gordices do Pedro",
-    handle: "@gordicesdopedro.exemplo",
-    niche: "comfort food",
-    neighborhood: "Água Verde",
-    followers: "9 mil",
-    fit: 0.74,
-    why: "Microinfluenciador com engajamento alto e foco em delivery",
-  },
-  {
-    name: "Veggie CWB",
-    handle: "@veggiecwb.exemplo",
-    niche: "vegetariano",
-    neighborhood: "Curitiba",
-    followers: "12 mil",
-    fit: 0.63,
-    why: "Fala com o público que pede opção vegetariana (gap apontado pela Lia)",
-  },
-];
-
 export const discover = tenantAction({
   args: {},
   handler: async (ctx, { businessId }): Promise<number> => {
@@ -144,7 +105,7 @@ export const discover = tenantAction({
       origin: "exemplo" | "firecrawl";
       sourceUrl?: string;
     };
-    let items: Item[] = EXAMPLES.map((e) => ({ ...e, platform: "Instagram", origin: "exemplo" as const }));
+    let items: Item[] = EXAMPLE_CREATORS.map((e) => ({ ...e, platform: "Instagram", origin: "exemplo" as const }));
     if (hasFirecrawl() && hasGemini()) {
       try {
         const results = [

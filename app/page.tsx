@@ -5,7 +5,8 @@ import { ArrowRight, CalendarCheck, Clapperboard, Clock, MessageSquareWarning } 
 import Link from "next/link";
 import { ActivityFeed } from "@/components/app/agent-office";
 import { InstagramPanel } from "@/components/app/instagram-panel";
-import { OfficeSection } from "@/components/app/office-section";
+import { OfficeSection, useOfficeMode } from "@/components/app/office-section";
+import { CountUp } from "@/components/app/count-up";
 import { WorkSaved } from "@/components/app/work-saved";
 import { WhatsappClicksCard } from "@/components/app/whatsapp-clicks-card";
 import { UrgentAlertCard } from "@/components/app/urgent-alert";
@@ -41,6 +42,7 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
   const mainRating = rated.find((s) => s.source === "ifood") ?? rated[0];
   const otherRatings = rated.filter((s) => s !== mainRating);
   const activeTrends = trends?.filter((t) => t.status === "ativa") ?? [];
+  const [officeMode, setOfficeMode] = useOfficeMode();
 
   return (
     <div className="space-y-6">
@@ -48,15 +50,16 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
 
       <TodayCards business={business} />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      {/* Altura mínima fixa: os números chegam sem empurrar o resto da página. */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5 [&>*]:min-h-36">
         <Stat
           label="Score de reputação"
-          value={stats ? `${stats.score}` : "—"}
+          value={stats ? <CountUp value={stats.score} /> : "—"}
           hint={`0–100: nota, sentimento e respostas · ${SIGNALS_BASIS}`}
         />
         <Stat
           label={mainRating ? `Sua nota no ${SOURCE_LABEL[mainRating.source] ?? mainRating.source}` : "Sua nota"}
-          value={mainRating ? formatDecimal(mainRating.averageRating!) : "—"}
+          value={mainRating ? <CountUp value={mainRating.averageRating!} format={formatDecimal} /> : "—"}
           hint={
             <>
               {otherRatings.map((s) => `${SOURCE_LABEL[s.source] ?? s.source} ${formatDecimal(s.averageRating!)}`).join(" · ")}
@@ -75,19 +78,19 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
         />
         <Stat
           label="Clientes satisfeitos"
-          value={analyzed ? `${Math.round((stats!.sentiment.positivo / analyzed) * 100)}%` : "—"}
+          value={analyzed ? <CountUp value={Math.round((stats!.sentiment.positivo / analyzed) * 100)} format={pct} /> : "—"}
           hint={stats ? `${plural(stats.sentiment.negativo, "avaliação negativa", "avaliações negativas")} · ${SIGNALS_BASIS}` : undefined}
           tone="neutral"
         />
         <Stat
           label="Avaliações respondidas"
-          value={stats ? `${Math.round(stats.responseRate * 100)}%` : "—"}
+          value={stats ? <CountUp value={Math.round(stats.responseRate * 100)} format={pct} /> : "—"}
           hint={<span className="text-[11px]">{SIGNALS_BASIS} · restaurantes respondem em média 24% (estudo 2025)</span>}
           tone="neutral"
         />
         <Stat
           label="Avaliações e comentários"
-          value={stats?.total ?? "—"}
+          value={stats ? <CountUp value={stats.total} /> : "—"}
           hint={
             stats && (
               <>
@@ -105,10 +108,8 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
 
       <WorkSaved businessId={business._id} />
 
-      <InstagramPanel businessId={business._id} />
-
       <Section title="Escritório virtual" hint="Cada agente trabalha de verdade nos dados do negócio — a cena atualiza ao vivo.">
-        <OfficeSection businessId={business._id} />
+        <OfficeSection businessId={business._id} mode={officeMode} onModeChange={setOfficeMode} />
       </Section>
 
       <div className="grid gap-6 lg:grid-cols-3">
@@ -122,7 +123,9 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
             </Link>
           }
         >
-          {!insights?.length ? (
+          {insights === undefined ? (
+            <LinesSkeleton rows={4} />
+          ) : !insights.length ? (
             <p className="text-muted-foreground text-sm">Rode os agentes para gerar o diagnóstico.</p>
           ) : (
             <ul className="divide-y">
@@ -153,11 +156,13 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
           }
           action={
             <Link href="/tendencias" className="text-ember flex items-center gap-1 text-xs font-medium">
-              Radar <ArrowRight className="size-3" />
+              Tendências <ArrowRight className="size-3" />
             </Link>
           }
         >
-          {!activeTrends.length ? (
+          {trends === undefined ? (
+            <LinesSkeleton rows={3} />
+          ) : !activeTrends.length ? (
             <p className="text-muted-foreground text-sm">O Radar ainda não rodou.</p>
           ) : (
             <ul className="space-y-3">
@@ -178,9 +183,28 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
         </Section>
       </div>
 
-      <Section title="Atividade dos agentes">
+      {/* No celular, o modo Lista do escritório já mostra a mesma atividade: não repete. */}
+      <Section title="Atividade dos agentes" className={cn(officeMode === "lista" && "hidden md:block")}>
         <ActivityFeed businessId={business._id} />
       </Section>
+
+      {/* Instagram por último: sem conexão vira uma linha só e não toma o lugar do que pede ação. */}
+      <InstagramPanel businessId={business._id} />
+    </div>
+  );
+}
+
+const pct = (n: number) => `${Math.round(n)}%`;
+
+function LinesSkeleton({ rows }: { rows: number }) {
+  return (
+    <div className="space-y-4" aria-hidden="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="space-y-2">
+          <Skeleton className="h-4 w-2/3" />
+          <Skeleton className="h-3 w-full" />
+        </div>
+      ))}
     </div>
   );
 }

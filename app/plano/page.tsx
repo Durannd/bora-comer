@@ -36,11 +36,13 @@ function Plan({ business }: { business: Doc<"businesses"> }) {
     <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
       <PlanExperience businessId={business._id} actions={actions} />
 
-      <div className="min-w-0 space-y-4">
+      {/* Coluna da direita acompanha a rolagem: sem o vão vazio ao lado de um plano comprido. */}
+      <div className={cn("min-w-0 space-y-4", !preview && "lg:sticky lg:top-6 lg:self-start")}>
         <WorkOrdersSummary businessId={business._id} />
         <Section title="Resumo por e-mail" hint="Toda segunda às 8h, por e-mail">
           <Button
             variant="outline"
+            className="max-md:min-h-11"
             disabled={sending}
             onClick={async () => {
               setSending(true);

@@ -43,6 +43,7 @@ import type * as lib_calendar from "../lib/calendar.js";
 import type * as lib_clicks from "../lib/clicks.js";
 import type * as lib_copilot from "../lib/copilot.js";
 import type * as lib_crypto from "../lib/crypto.js";
+import type * as lib_demoExamples from "../lib/demoExamples.js";
 import type * as lib_email from "../lib/email.js";
 import type * as lib_gemini from "../lib/gemini.js";
 import type * as lib_guards from "../lib/guards.js";
@@ -128,6 +129,7 @@ declare const fullApi: ApiFromModules<{
   "lib/clicks": typeof lib_clicks;
   "lib/copilot": typeof lib_copilot;
   "lib/crypto": typeof lib_crypto;
+  "lib/demoExamples": typeof lib_demoExamples;
   "lib/email": typeof lib_email;
   "lib/gemini": typeof lib_gemini;
   "lib/guards": typeof lib_guards;

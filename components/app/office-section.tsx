@@ -31,15 +31,35 @@ function SceneLoading() {
 const RUNNABLE: AgentKey[] = ["lia", "theo", "davi", "radar", "maya"];
 const RECENT_MS = 3 * 60 * 1000;
 
-/** Escritório virtual: cena 3D interativa (padrão) ou lista acessível. */
-export function OfficeSection({ businessId }: { businessId: Id<"businesses"> }) {
-  const support = use3DSupport();
-  // No celular a lista é o padrão (mais leve e direta); o 3D fica a um toque.
-  const [mode, setMode] = useState<"3d" | "lista">("3d");
+export type OfficeMode = "3d" | "lista";
+
+/** Modo do escritório. No celular a lista é o padrão (mais leve e direta); o 3D fica a um toque. */
+export function useOfficeMode() {
+  const [mode, setMode] = useState<OfficeMode>("3d");
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- preferência inicial depende da tela (só no cliente)
     if (window.matchMedia("(max-width: 767px)").matches) setMode("lista");
   }, []);
+  return [mode, setMode] as const;
+}
+
+/**
+ * Escritório virtual: cena 3D interativa (padrão) ou lista acessível. O modo pode vir de fora
+ * (o Painel esconde a "Atividade dos agentes" no celular quando a lista já mostra o mesmo).
+ */
+export function OfficeSection({
+  businessId,
+  mode: controlledMode,
+  onModeChange,
+}: {
+  businessId: Id<"businesses">;
+  mode?: OfficeMode;
+  onModeChange?: (mode: OfficeMode) => void;
+}) {
+  const support = use3DSupport();
+  const [ownMode, setOwnMode] = useOfficeMode();
+  const mode = controlledMode ?? ownMode;
+  const setMode = onModeChange ?? setOwnMode;
   const [selected, setSelected] = useState<AgentKey | null>(null);
   const runs = useQuery(api.runs.recent, { businessId, limit: 60 });
   const runDetail = useRunDetail(businessId);

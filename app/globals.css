@@ -132,6 +132,27 @@ body {
 }
 html {
   scroll-behavior: smooth;
+  /* A largura não pula entre telas com e sem barra de rolagem. */
+  scrollbar-gutter: stable;
+}
+
+/*
+ * Foco de teclado visível em tudo que é clicável: contorno sólido de 2 px (o anel padrão era fino
+ * e a 50% de opacidade, quase invisível no fundo creme). Fora de camada de propósito, para valer
+ * também sobre os "outline-none" dos componentes. Campos de texto mantêm o próprio anel.
+ */
+:where(a[href], button, summary, select, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="switch"], [role="checkbox"], [role="radio"], input[type="checkbox"], input[type="radio"], [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+:where(.bg-sidebar) :focus-visible {
+  outline-color: var(--sidebar-ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
 }
 
 .font-display {

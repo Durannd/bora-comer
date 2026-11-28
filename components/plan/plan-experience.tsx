@@ -101,7 +101,7 @@ export function PlanExperience({ businessId, actions }: { businessId: Id<"busine
               onClick={() => (key === "foco" ? view !== "foco" && showFocus(0) : showBoard())}
               aria-pressed={view === key}
               className={cn(
-                "inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 text-sm transition-colors",
+                "inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-sm transition-colors md:min-h-9",
                 view === key ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -139,27 +139,40 @@ export function PlanExperience({ businessId, actions }: { businessId: Id<"busine
               ))}
             </CarouselContent>
             {open.length > 1 && (
-              <>
-                <CarouselPrevious className="-left-4 hidden lg:flex" />
-                <CarouselNext className="-right-4 hidden lg:flex" />
-              </>
+              // Setas na mesma linha dos pontos, dentro do carrossel: não cobrem o texto nem ficam cortadas na borda.
+              <div className="mt-2 flex items-center justify-center gap-1">
+                <CarouselPrevious aria-label="Ação anterior" className="static size-11 translate-x-0 translate-y-0 rotate-0 md:size-8" />
+                <div className="flex items-center justify-center" aria-hidden="true">
+                  {open.map((a, i) => (
+                    // O ponto é pequeno, mas a área de toque é o botão inteiro (≈ 44 px de altura).
+                    <button
+                      key={a._id}
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => carousel?.scrollTo(i)}
+                      className="group grid h-11 min-w-7 place-items-center px-1 md:h-8 md:min-w-5"
+                    >
+                      <span
+                        className={cn(
+                          "block h-1.5 rounded-full transition-all motion-reduce:transition-none",
+                          i === current ? "bg-ember w-6" : "bg-muted-foreground/30 group-hover:bg-muted-foreground/60 w-1.5",
+                        )}
+                      />
+                    </button>
+                  ))}
+                </div>
+                <CarouselNext aria-label="Próxima ação" className="static size-11 translate-x-0 translate-y-0 rotate-0 md:size-8" />
+              </div>
             )}
           </Carousel>
-          {open.length > 1 && (
-            <div className="flex items-center justify-center gap-1.5" aria-hidden="true">
-              {open.map((a, i) => (
-                <button
-                  key={a._id}
-                  type="button"
-                  tabIndex={-1}
-                  onClick={() => carousel?.scrollTo(i)}
-                  className={cn("h-1.5 rounded-full transition-all", i === current ? "bg-ember w-6" : "bg-muted-foreground/30 w-1.5")}
-                />
-              ))}
-            </div>
-          )}
           <p className="text-muted-foreground text-center text-xs">
-            {open.length > 1 ? "Arraste para o lado ou use ← → para ver as próximas." : "Última ação da semana — bora!"}
+            {open.length > 1 ? (
+              <>
+                Arraste para o lado<span className="hidden pointer-fine:inline"> ou use ← →</span> para ver as próximas.
+              </>
+            ) : (
+              "Última ação da semana — bora!"
+            )}
           </p>
         </div>
       )}

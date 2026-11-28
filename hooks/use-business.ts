@@ -1,7 +1,7 @@
 "use client";
 
 import { useConvexAuth, useQuery } from "convex/react";
-import { useSyncExternalStore } from "react";
+import { createContext, createElement, useContext, useSyncExternalStore, type ReactNode } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 
@@ -40,10 +40,35 @@ export function selectBusiness(id: Id<"businesses"> | null) {
 
 export type Membership = { business: Doc<"businesses">; role: "dono" | "equipe" | "convidado" };
 
-/** Negócios a que o usuário logado tem acesso (undefined enquanto carrega ou sem login). */
-export function useMyBusinesses(): Membership[] | undefined {
+// A assinatura mora no layout raiz (BusinessProvider): cada página monta o próprio AppShell, e sem
+// isso a lista voltava a `undefined` a cada troca de rota (cartão "Cliente", nome no topo e o botão
+// do copiloto piscavam). Continua sendo uma assinatura viva: ao sair da conta cai para "skip".
+const NO_PROVIDER = Symbol("sem BusinessProvider");
+const BusinessesContext = createContext<Membership[] | undefined | typeof NO_PROVIDER>(NO_PROVIDER);
+
+function useBusinessesQuery(): Membership[] | undefined {
   const { isAuthenticated } = useConvexAuth();
   return useQuery(api.tenancy.myBusinesses, isAuthenticated ? {} : "skip");
+}
+
+/** Mantém as consultas do "chrome" do app vivas entre as rotas (fica no layout raiz). */
+export function BusinessProvider({ children }: { children: ReactNode }) {
+  const list = useBusinessesQuery();
+  const selected = useSyncExternalStore(subscribe, readSelected, () => null);
+  const active = list?.length ? (list.find((m) => m.business._id === selected) ?? list[0]) : undefined;
+  // Contagem de alertas (badge da Escuta) e execuções recentes (botão "Atualizar análise"): mantidas
+  // assinadas aqui para o shell remontado já nascer com o valor em cache.
+  useQuery(api.alerts.open, active ? { businessId: active.business._id } : "skip");
+  useQuery(api.runs.recent, active ? { businessId: active.business._id, limit: 20 } : "skip");
+  return createElement(BusinessesContext.Provider, { value: list }, children);
+}
+
+/** Negócios a que o usuário logado tem acesso (undefined enquanto carrega ou sem login). */
+export function useMyBusinesses(): Membership[] | undefined {
+  const fromProvider = useContext(BusinessesContext);
+  const { isAuthenticated } = useConvexAuth();
+  const own = useQuery(api.tenancy.myBusinesses, fromProvider === NO_PROVIDER && isAuthenticated ? {} : "skip");
+  return fromProvider === NO_PROVIDER ? own : fromProvider;
 }
 
 /** Negócio ativo + papel do usuário nele (null quando não há nenhum). */

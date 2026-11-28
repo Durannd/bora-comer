@@ -31,6 +31,7 @@ import type { MediaSource } from "@/components/studio/render-slide";
 import { SlideThumb } from "@/components/studio/slide-canvas";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { formatDateTime, formatDecimal } from "@/lib/agents";
@@ -54,8 +55,14 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
   const ig = useQuery(api.instagram.latest, { businessId: business._id });
   const pending = posts?.filter((p) => p.status === "aprovacao") ?? [];
   const others = posts?.filter((p) => (p.status === "agendado" || p.status === "publicado") && p.takes.length > 0) ?? [];
+  const mediaCount = useQuery(api.media.count, { businessId: business._id });
+  // Biblioteca vazia: ela vem primeiro (sem mídia real a Nina não roteiriza nada). A ordem é decidida
+  // uma vez, na primeira leitura: mudar no meio do envio remontaria a biblioteca e perderia o progresso.
+  const [libraryFirst, setLibraryFirst] = useState<boolean | null>(null);
+  if (libraryFirst === null && mediaCount !== undefined) setLibraryFirst(mediaCount.total === 0);
   return (
     <div className="space-y-6">
+      {libraryFirst === true && <Library business={business} />}
       <Section
         title="Aguardando sua aprovação"
         hint="Roteiros da Nina a partir de tendências e insights"
@@ -63,7 +70,7 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
       >
         {pending.length === 0 ? (
           <p className="text-muted-foreground text-sm">
-            Nenhum post esperando. Escolha uma tendência no Radar ou uma ação de conteúdo no Plano.
+            Nenhum post esperando. Escolha uma tendência em Tendências ou uma ação de conteúdo no Plano.
           </p>
         ) : (
           <div className="space-y-6">
@@ -75,7 +82,7 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
         )}
       </Section>
       <LearningsCard businessId={business._id} />
-      <Library business={business} />
+      {libraryFirst === false && <Library business={business} />}
       {others.length > 0 && (
         <Section title="Calendário" hint="Agendados e publicados">
           <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
@@ -88,6 +95,16 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
     </div>
   );
 }
+
+/** O que filmar primeiro: o mínimo para a Nina montar Reels e carrosséis da semana. */
+const SHOT_LIST = [
+  { label: "Close do burger", hint: "foto, luz natural", icon: ImageIcon },
+  { label: "Chapa", hint: "vídeo de 10 s, com som", icon: Film },
+  { label: "Batata", hint: "foto saindo da fritura", icon: ImageIcon },
+  { label: "Bastidor", hint: "vídeo de 10 s da montagem", icon: Film },
+  { label: "Fachada", hint: "foto de dia", icon: ImageIcon },
+  { label: "Equipe", hint: "foto com autorização", icon: ImageIcon },
+] as const;
 
 async function videoDuration(file: File): Promise<number | undefined> {
   return new Promise((resolve) => {
@@ -152,20 +169,53 @@ function Library({ business }: { business: Doc<"businesses"> }) {
         </>
       }
     >
-      {media?.length === 0 ? (
-        <button
-          onClick={() => input.current?.click()}
+      {media === undefined ? (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6" aria-busy="true" aria-label="Carregando biblioteca">
+          {Array.from({ length: 6 }, (_, i) => (
+            <Skeleton key={i} className="aspect-[4/5] rounded-xl" />
+          ))}
+        </div>
+      ) : media.length === 0 ? (
+        <div
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
             void upload(e.dataTransfer.files);
           }}
-          className="hover:bg-muted/50 grid w-full place-items-center rounded-xl border-2 border-dashed py-12 text-center text-sm"
+          className="rounded-xl border-2 border-dashed p-5 sm:p-6"
         >
-          <Upload className="text-muted-foreground mb-2 size-6" />
-          Arraste fotos e vídeos da cozinha, do salão e dos pratos
-          <span className="text-muted-foreground text-xs">Vertical, até 18 MB por arquivo · gravações de celular são perfeitas</span>
-        </button>
+          <div className="flex flex-wrap items-start gap-4">
+            <span className="bg-ember-soft text-ember grid size-11 shrink-0 place-items-center rounded-full" aria-hidden="true">
+              <Upload className="size-5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h3 className="font-display text-lg leading-tight">Comece com 6 fotos e 2 vídeos curtos</h3>
+              <p className="text-muted-foreground mt-1 text-sm">
+                Gravado no celular, na vertical, já serve. A Nina só usa mídia real da casa: nada de comida feita por IA.
+              </p>
+            </div>
+            <Button
+              className="bg-ember hover:bg-ember/90 w-full text-white max-md:min-h-11 sm:w-auto"
+              onClick={() => input.current?.click()}
+              disabled={uploading > 0}
+            >
+              {uploading > 0 ? <Loader2 className="animate-spin" /> : <Upload />}{" "}
+              {uploading > 0 ? `Enviando ${uploading}…` : "Escolher fotos e vídeos"}
+            </Button>
+          </div>
+          <ul className="mt-4 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3 lg:grid-cols-6">
+            {SHOT_LIST.map(({ label, hint, icon: Icon }) => (
+              <li key={label} className="bg-muted/50 flex items-start gap-2 rounded-lg px-3 py-2">
+                <Icon className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <span className="min-w-0">
+                  <span className="block font-medium">{label}</span>
+                  <span className="text-muted-foreground block text-xs">{hint}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="text-muted-foreground mt-3 text-xs">Ou arraste os arquivos para cá · até 18 MB por arquivo.</p>
+        </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           {media?.map((m) => (

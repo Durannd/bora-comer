@@ -25,7 +25,7 @@ export const KIND_COLOR: Record<RadarTrend["kind"], string> = {
   clima: "#1d6fa5",
   evento: "#9f1239",
   busca: "#6b3fa0",
-  social: "#b7791f",
+  social: "#8a5a12",
   nicho: "#2f7d4f",
 };
 export const KIND_SHORT: Record<RadarTrend["kind"], string> = {

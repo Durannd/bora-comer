@@ -78,29 +78,30 @@ export function InstagramPanel({ businessId }: { businessId: Id<"businesses"> })
 
   const s = data.latest;
   if (!s) {
+    // Sem números ainda: uma linha só, para não ocupar o Painel com um cartão vazio.
     return (
-      <Section title="Instagram" hint="Seguidores, alcance e o que mais engaja no seu perfil — direto do Instagram." action={action}>
-        <div className="flex flex-col gap-3 rounded-xl border border-dashed p-4 text-sm sm:flex-row sm:items-center">
-          <div className="flex min-w-0 flex-1 items-start gap-3">
-            <Camera className="text-muted-foreground mt-0.5 size-5 shrink-0" aria-hidden="true" />
-            {data.connected ? (
-              <p className="min-w-0 flex-1">
-                Instagram conectado. Clique em Atualizar para puxar os primeiros números (depois atualiza todo dia).
-              </p>
-            ) : (
-              <p className="min-w-0 flex-1">
-                <span className="font-medium">Conecte o Instagram</span> para ver seguidores, alcance e os melhores horários do seu perfil.
-                Sem conexão não mostramos número nenhum aqui.
-              </p>
-            )}
-          </div>
-          {!data.connected && (
-            <Button asChild variant="outline" className="min-h-11 self-start sm:self-center">
-              <Link href="/configuracoes">Conectar agora</Link>
-            </Button>
+      <section
+        aria-label="Instagram"
+        className="bg-card flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-dashed px-4 py-3 text-sm"
+      >
+        <Camera className="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
+        <p className="min-w-0 flex-1">
+          {data.connected ? (
+            <>
+              <span className="font-medium">Instagram conectado.</span> Atualize para puxar os primeiros números.
+            </>
+          ) : (
+            <>
+              <span className="font-medium">Instagram não conectado:</span> conecte para ver seguidores, alcance e melhores horários.
+            </>
           )}
-        </div>
-      </Section>
+        </p>
+        {action ?? (
+          <Button asChild variant="outline" size="sm" className="min-h-11 sm:min-h-8">
+            <Link href="/configuracoes">Conectar</Link>
+          </Button>
+        )}
+      </section>
     );
   }
 

@@ -4,7 +4,7 @@
 
 O Boca a Boca liga as fontes onde o negócio já existe: avaliações do Google, iFood, Reclame Aqui e Instagram, analytics da conta, tendências, clima e calendário. Tudo vira uma fila de trabalho única. Agentes de IA fazem a parte repetitiva: classificam, respondem, diagnosticam, planejam a semana e montam posts com a mídia real da casa. O dono só aprova. Nada sai para o público sem o "ok" dele, e cada número na tela diz de onde veio: dado real, exemplo ou simulado.
 
-**Para quem:** qualquer comércio local que vive de reputação e de boca a boca: restaurante, padaria, café, loja de roupas, salão de beleza, pet shop, academia, ótica, oficina, clínica. Comida é o primeiro segmento (e o da demo), não o limite. O nicho cadastrado ajusta os prompts dos agentes, o playbook de conteúdo, o calendário de datas, as perguntas da Vera e os rótulos da tela; exemplos de cardápio, chapa e iFood só aparecem para negócios de comida (`convex/lib/niche.ts`).
+**Para quem:** qualquer comércio local que vive de reputação e de boca a boca: restaurante, padaria, café, loja de roupas, salão de beleza, pet shop, academia, ótica, oficina, clínica. Comida é o primeiro segmento (e o da demo), não o limite. O nicho cadastrado ajusta os prompts dos agentes, o playbook de conteúdo, o calendário de datas, as perguntas da Vera e os rótulos da tela; exemplos de cardápio e chapa só aparecem para negócios de comida, e o iFood só é sugerido a eles (`convex/lib/niche.ts`).
 
 > **Hack Brasil 2026 · Trilha Logística & automação.** O projeto move *informação e trabalho*. Ele integra fontes diferentes por conectores autorizados, normaliza e pseudonimiza os dados e automatiza o fluxo até a ação: resposta, plano, post agendado e publicado. Também mede o trabalho poupado.
 >

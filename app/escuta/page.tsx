@@ -41,7 +41,7 @@ export default function EscutaPage() {
   return (
     <AppShell
       title="Escuta"
-      subtitle="Google, iFood, Instagram e Reclame Aqui numa caixa só. A Lia classifica tudo e deixa a resposta pronta — você só aprova."
+      subtitle="Google, Instagram, Reclame Aqui (e iFood, para quem vende por lá) numa caixa só. A Lia classifica tudo e deixa a resposta pronta — você só aprova."
     >
       {(business) => (
         <Suspense fallback={null}>

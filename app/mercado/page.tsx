@@ -41,7 +41,7 @@ function Market({ business }: { business: Doc<"businesses"> }) {
   ].sort((a, b) => b.rating - a.rating);
   const loading = competitors === undefined || stats === undefined;
   const allExamples = Boolean(competitors?.length) && competitors!.every((c) => c.origin === "seed");
-  // Notas de restaurante ficam quase todas entre 3 e 5: a barra começa em 3,0 para a diferença aparecer.
+  // Notas de comércio local ficam quase todas entre 3 e 5: a barra começa em 3,0 para a diferença aparecer.
   const barWidth = (rating: number) => `${Math.max(4, Math.min(100, ((rating - 3) / 2) * 100))}%`;
 
   return (

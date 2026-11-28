@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
+import { NICHE_SUGGESTIONS } from "@/convex/lib/niche";
 import { selectBusiness } from "@/hooks/use-business";
 import { errorMessage } from "@/lib/errors";
 
@@ -79,7 +80,7 @@ function OnboardingForm({ email }: { email: string | null }) {
       </p>
       <form onSubmit={submit} className="bg-card flex flex-col gap-4 rounded-2xl border p-5">
         <Field label="Nome do negócio">
-          <Input required maxLength={60} value={form.name} onChange={set("name")} placeholder="Ex.: Lanchonete da Rosa" />
+          <Input required maxLength={60} value={form.name} onChange={set("name")} placeholder="Ex.: Ateliê da Rosa" />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Cidade">
@@ -89,8 +90,20 @@ function OnboardingForm({ email }: { email: string | null }) {
             <Input maxLength={60} value={form.neighborhood} onChange={set("neighborhood")} placeholder="Ex.: Mercês" />
           </Field>
         </div>
-        <Field label="Tipo de negócio (nicho)">
-          <Input required maxLength={80} value={form.niche} onChange={set("niche")} placeholder="Ex.: hamburgueria artesanal" />
+        <Field label="Tipo de negócio (qualquer comércio local)">
+          <Input
+            required
+            maxLength={80}
+            value={form.niche}
+            onChange={set("niche")}
+            list="niche-suggestions"
+            placeholder="Ex.: padaria, salão de beleza, pet shop, oficina"
+          />
+          <datalist id="niche-suggestions">
+            {NICHE_SUGGESTIONS.map((n) => (
+              <option key={n} value={n} />
+            ))}
+          </datalist>
         </Field>
         <Field label="Tom de voz (opcional)">
           <Textarea

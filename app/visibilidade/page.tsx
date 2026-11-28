@@ -15,14 +15,24 @@ import type { Doc } from "@/convex/_generated/dataModel";
 import { isExampleRun } from "@/convex/lib/demoExamples";
 import { formatDateTime, type AgentKey } from "@/lib/agents";
 import { cn } from "@/lib/utils";
+import { isFoodNiche } from "@/convex/lib/niche";
 import { errorMessage } from "@/lib/errors";
 
-const INTENT_LABEL: Record<string, string> = {
-  descoberta: "“Onde comer… no bairro?”",
-  prato: "“Onde comer o melhor [prato]?”",
-  atributo: "“Com delivery bom…”",
-  marca: "A IA sabe quem você é?",
-};
+// Rótulos das intenções conforme o nicho (as perguntas da Vera também mudam: lib/visibility.buildPrompts).
+const intentLabel = (food: boolean): Record<string, string> =>
+  food
+    ? {
+        descoberta: "“Onde comer… no bairro?”",
+        prato: "“Onde comer o melhor [prato]?”",
+        atributo: "“Com delivery bom…”",
+        marca: "A IA sabe quem você é?",
+      }
+    : {
+        descoberta: "“Onde encontrar… no bairro?”",
+        prato: "“Onde encontrar o melhor [produto/serviço]?”",
+        atributo: "“Com bom atendimento e preço justo…”",
+        marca: "A IA sabe quem você é?",
+      };
 const OWNER: Record<string, { label: string; agent?: AgentKey }> = {
   dono: { label: "Você" },
   lia: { label: "Lia", agent: "lia" },
@@ -36,7 +46,7 @@ export default function VisibilidadePage() {
   return (
     <AppShell
       title="Visibilidade em IA"
-      subtitle="Quando alguém pergunta ao Gemini “onde comer no bairro”, o seu negócio aparece? A Vera pergunta como um cliente faria, várias vezes, e mostra quem a IA recomenda no seu lugar e por quê — sem precisar mexer no seu site."
+      subtitle="Quando alguém pergunta ao Gemini quem indicar no bairro, o seu negócio aparece? A Vera pergunta como um cliente faria, várias vezes, e mostra quem a IA recomenda no seu lugar e por quê — sem precisar mexer no seu site."
       actions={<MeasureButton />}
     >
       {(business) => <Visibility business={business} />}
@@ -115,6 +125,7 @@ function Visibility({ business }: { business: Doc<"businesses"> }) {
 }
 
 function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<"businesses"> }) {
+  const food = isFoodNiche(business.niche);
   const addToPlan = useMutation(api.vera.addToPlan);
   const score = run.score ?? 0;
   const tone = score >= 60 ? "text-basil" : score >= 25 ? "text-amber-600" : "text-destructive";
@@ -142,7 +153,8 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
         </div>
       )}
       <p className="bg-card rounded-2xl border p-4 text-[15px] leading-relaxed">
-        Quando alguém pergunta a uma IA onde comer {business.niche} na região, <b>{business.name}</b> apareceu em{" "}
+        Quando alguém pergunta a uma IA {food ? "onde comer" : "onde encontrar"} {business.niche} na região, <b>{business.name}</b> apareceu
+        em{" "}
         <b>
           {cited} de {answers}
         </b>{" "}
@@ -188,7 +200,7 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
 
         <Section
           title="Quem a IA recomenda no seu lugar"
-          hint={`Quantas das ${answers} respostas citaram cada lugar (perguntas de bairro, prato e delivery)`}
+          hint={`Quantas das ${answers} respostas citaram cada lugar (perguntas de bairro, ${food ? "prato e delivery" : "destaques e atendimento"})`}
         >
           {sov.length === 0 ? (
             <p className="text-muted-foreground text-sm">Nenhum estabelecimento identificado nas respostas.</p>
@@ -219,7 +231,7 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
             {(run.byIntent ?? []).map((i) => (
               <li key={i.intent}>
                 <div className="mb-1 flex justify-between text-sm">
-                  <span>{INTENT_LABEL[i.intent] ?? i.intent}</span>
+                  <span>{intentLabel(food)[i.intent] ?? i.intent}</span>
                   <span className="tabular-nums">{pct(i.rate)}</span>
                 </div>
                 <span className="bg-muted block h-2 overflow-hidden rounded-full">
@@ -325,7 +337,7 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
           </div>
         )}
       </Section>
-      <Method />
+      <Method food={food} />
     </>
   );
 }
@@ -401,10 +413,11 @@ function Gauge({ value }: { value: number }) {
 
 /** Nunca medido: explica em 2 linhas, mostra uma prévia apagada (rotulada "exemplo") e um único CTA. */
 function EmptyVisibility({ business }: { business: Doc<"businesses"> }) {
+  const food = isFoodNiche(business.niche);
   const preview = [
-    { name: "Hamburgueria A", n: 6 },
-    { name: "Hamburgueria B", n: 4 },
-    { name: "Hamburgueria C", n: 2 },
+    { name: "Concorrente A", n: 6 },
+    { name: "Concorrente B", n: 4 },
+    { name: "Concorrente C", n: 2 },
     { name: business.name, n: 0, own: true },
   ];
   return (
@@ -413,8 +426,9 @@ function EmptyVisibility({ business }: { business: Doc<"businesses"> }) {
         <div className="min-w-0 flex-1">
           <h2 className="font-display text-xl">Ainda não medimos</h2>
           <p className="text-muted-foreground mt-1 max-w-xl text-sm">
-            A Vera faz ao Gemini as perguntas que um cliente faria (“onde comer {business.niche} no {business.neighborhood || "bairro"}?”),
-            repete cada uma e conta em quantas respostas o {business.name} aparece. Leva ~1–2 minutos.
+            A Vera faz ao Gemini as perguntas que um cliente faria (“{food ? "onde comer" : "onde encontrar"} {business.niche} no{" "}
+            {business.neighborhood || "bairro"}?”), repete cada uma e conta em quantas respostas o {business.name} aparece. Leva ~1–2
+            minutos.
           </p>
         </div>
         <MeasureButton />
@@ -448,20 +462,23 @@ function EmptyVisibility({ business }: { business: Doc<"businesses"> }) {
           </section>
         </div>
       </div>
-      <Method />
+      <Method food={food} />
     </div>
   );
 }
 
-function Method() {
+function Method({ food }: { food: boolean }) {
   return (
     <details className="bg-card text-muted-foreground rounded-2xl border p-4 text-xs">
       <summary className="text-foreground cursor-pointer text-sm font-medium">Como a Vera mede</summary>
       <ul className="mt-2 list-disc space-y-1 pl-4">
-        <li>Monta perguntas como um cliente faria: descoberta no bairro, prato, atributo (delivery) e a própria marca.</li>
+        <li>
+          Monta perguntas como um cliente faria: descoberta no bairro,{" "}
+          {food ? "prato, atributo (delivery)" : "produto ou serviço em destaque, atributo (atendimento e preço)"} e a própria marca.
+        </li>
         <li>Pergunta ao Gemini com busca do Google ativada, várias vezes por pergunta — respostas de IA mudam a cada rodada.</li>
         <li>Métrica principal: em quantas respostas você é citado (com faixa de confiança). Posição é secundária.</li>
-        <li>Lê as fontes que a IA usou (Google, listas, imprensa, iFood…) para dizer onde agir.</li>
+        <li>Lê as fontes que a IA usou (Google, listas, imprensa{food ? ", iFood" : ", guias do segmento"}…) para dizer onde agir.</li>
         <li>Sem acesso ao seu site: as ações são no Perfil da Empresa no Google, avaliações, listas locais e conteúdo.</li>
       </ul>
     </details>

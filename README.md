@@ -1,6 +1,10 @@
 # Boca a Boca
 
+> **Boca a Boca = social media + influencer numa plataforma só.** O social media escuta, responde, planeja e posta com a mídia real da casa; o influencer (em breve, um personagem digital do próprio negócio) dá cara e voz a isso. Não é ERP de restaurante: operação fica com o dono. E GEO/AEO só entra porque a plataforma **faz por você** — publica a página que o Google e as IAs leem (`/n/<slug>`, com FAQ, JSON-LD e `llms.txt`), em vez de só medir.
+
 **Conector e orquestrador do trabalho digital de pequenos comércios locais: integrações → fila única → aprovação humana → ação.**
+
+**Uma tela por tarefa, seis no menu:** **Hoje** (o que fazer agora, plano da semana, fila de aprovação e o que a plataforma fez sozinha) · **Reputação** (`/escuta`) · **Estúdio** (conteúdo, parcerias e, em breve, o personagem) · **Inteligência** (oportunidades de tendências, concorrentes e IAs, cada uma com o botão que resolve) · **Copiloto** · **Ajustes** (negócio, equipe e agentes). As rotas antigas (`/plano`, `/mercado`, `/visibilidade`, `/tendencias`, `/parcerias`, `/equipe`, `/agentes`, `/ordens`) redirecionam para o lugar novo (`lib/nav.ts`).
 
 O Boca a Boca liga as fontes onde o negócio já existe: avaliações do Google, iFood, Reclame Aqui e Instagram, analytics da conta, tendências, clima e calendário. Tudo vira uma fila de trabalho única. Agentes de IA fazem a parte repetitiva: classificam, respondem, diagnosticam, planejam a semana e montam posts com a mídia real da casa. O dono só aprova. Nada sai para o público sem o "ok" dele, e cada número na tela diz de onde veio: dado real, exemplo ou simulado.
 
@@ -21,9 +25,9 @@ O Boca a Boca liga as fontes onde o negócio já existe: avaliações do Google,
 
 | Pilar | O que o produto faz | Agentes e telas |
 |---|---|---|
-| **1. Posição no mercado:** centralização dos feedbacks da marca + SEO local/GEO | Conectores de avaliações (Places API, Apify para Google Maps, Reclame Aqui e iFood, comentários do Instagram) caem numa fila única, já pseudonimizados. Painel de reputação por canal e comparação justa de notas (Google com Google). SEO local com PageSpeed. Medição de visibilidade em respostas de IA. | **Lia** · Escuta (`/escuta`) · **Theo** · Mercado (`/mercado`) · **Vera** · Visibilidade em IA (`/visibilidade`) |
+| **1. Posição no mercado:** centralização dos feedbacks da marca + SEO local/GEO | Conectores de avaliações (Places API, Apify para Google Maps, Reclame Aqui e iFood, comentários do Instagram) caem numa fila única, já pseudonimizados. Painel de reputação por canal e comparação justa de notas (Google com Google). SEO local com PageSpeed. Medição de visibilidade em respostas de IA. | **Lia** · Reputação (`/escuta`) · **Theo** · Inteligência → Concorrentes · **Vera** · Inteligência → Nas IAs + página pública (`/n/<slug>`) |
 | **2. Análise das redes sociais:** ingestão de analytics | Sync diário do Instagram Graph API: seguidores, alcance em 28 dias, desempenho por formato, melhores horários e top posts. Também atualiza as métricas dos posts publicados pelo Boca. Com amostra mínima, vira loop de aprendizado. | Painel (`/`) · **Davi** · Diagnóstico |
-| **3. Ações automáticas de diferentes tipos** | Respostas de avaliação, plano da semana com "Fazer por mim", roteiro de Reels, carrossel editável, post agendado e publicado, convite de collab e relatório semanal por e-mail. Crons, scheduler, retry e idempotência. | **Maya** · Plano (`/plano`) · **Nina** · Estúdio (`/estudio`) · **Radar** · Tendências (`/tendencias`) · Parcerias (`/parcerias`) |
+| **3. Ações automáticas de diferentes tipos** | Respostas de avaliação, plano da semana com "Fazer por mim", roteiro de Reels, carrossel editável, post agendado e publicado, convite de collab e relatório semanal por e-mail. Crons, scheduler, retry e idempotência. | **Maya** · Hoje → Plano da semana (`/`) · **Nina** · Estúdio (`/estudio`) · **Radar** · Inteligência → Tendências · Estúdio → Parcerias |
 | **4. Copiloto de social media/influencer** | Chat em linguagem natural com *tool calling* sobre os dados do negócio. As leituras rodam direto. As escritas viram um cartão que o dono confirma. | **Copiloto Boca** (`/copiloto` e o botão flutuante) |
 
 ### Agentes
@@ -50,6 +54,7 @@ O Boca a Boca liga as fontes onde o negócio já existe: avaliações do Google,
 - **Base de conhecimento do dono**: ofertas vigentes, fatos, o que nunca dizer e a história da casa. Tudo isso entra nos prompts.
 
 ### Visibilidade em IA (GEO/AEO) sem acesso ao site
+- **A plataforma publica por você:** cada negócio ganha uma página pública `/n/<slug>` (sem login, SSR) com nome, nicho, bairro, horário, destaques, ofertas, FAQ (as respostas da Vera, depois do "Publicar FAQ", mais perguntas geradas só do que está cadastrado), avaliações positivas sem autor e o botão de WhatsApp rastreado. Vem com JSON-LD (`Restaurant`/`LocalBusiness` pelo nicho, `Menu`, `FAQPage` e `AggregateRating` só com avaliações reais), `/n/<slug>/llms.txt` e entrada no `sitemap.xml`. A demo fica com `noindex`, sem nota agregada e fora do sitemap, porque os dados são fictícios. Lógica pura em `convex/lib/publicPage.ts`.
 - Perguntas por intenção: descoberta, prato e atributo. O score usa só perguntas em que o cliente **não** cita o nome do negócio.
 - A pergunta de marca é um indicador à parte. Ela só conta se a IA citar um destaque real do negócio (prato, produto ou serviço), o que funciona como checagem contra alucinação.
 - O motor é Gemini com Google Search grounding, com as Search Suggestions exigidas pelos termos. Se a cota de busca acabar, mede a **memória do modelo** e mostra esse rótulo na tela.
@@ -69,7 +74,7 @@ flowchart LR
   end
 
   subgraph Front["Next.js 16 na Vercel"]
-    UI["Telas: Painel, Escuta, Mercado, Tendências, Visibilidade, Plano, Estúdio"]
+    UI["Telas: Hoje, Reputação, Estúdio, Inteligência, Copiloto, Ajustes + página pública /n/slug"]
     CP["Copiloto Boca (chat)"]
     ED["Editor de carrossel (JPEG no navegador)"]
   end

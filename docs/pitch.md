@@ -2,6 +2,10 @@
 
 Hack Brasil 2026 · Trilha Logística & automação · Demo: https://boca-a-boca-ten.vercel.app
 
+> **Pilar: Boca a Boca = social media + influencer numa plataforma só.** Social media que escuta, responde, planeja e posta com a mídia real da casa; influencer (em breve, um personagem digital do próprio negócio) que dá cara e voz a isso. Não é ERP de restaurante. GEO/AEO só entra porque a plataforma faz por você: publica a página que o Google e as IAs leem.
+>
+> Menu enxuto, seis telas: **Hoje · Reputação · Estúdio · Inteligência · Copiloto · Ajustes.**
+
 Frase-guia: **"Conector e orquestrador do trabalho digital: integrações → fila única → aprovação humana → ação."**
 
 Posicionamento: **para pequenos comércios locais** (comida, varejo e serviços). Comida é o primeiro segmento e o exemplo da demo, não o limite: padaria, loja, salão, pet shop e oficina usam os mesmos agentes, ajustados ao nicho.
@@ -35,11 +39,11 @@ Posicionamento: **para pequenos comércios locais** (comida, varejo e serviços)
 ## Slide 3 · A demo em 90 segundos
 **Título:** Do "batata murcha" ao post aprovado
 
-- Escuta: reclamação do iFood → resposta da Lia → aprovar
-- Diagnóstico com evidência clicável → plano da semana → "Fazer por mim"
+- Reputação: reclamação do iFood → resposta da Lia → aprovar
+- Diagnóstico com evidência clicável → plano da semana (no Hoje) → "Fazer por mim"
 - Copiloto: "o que tão reclamando de mim?" → chips de ferramenta → cartão de confirmação
 - Estúdio: mídia real + editor de carrossel + princípios de neuromarketing + trava anti-promessa
-- Visibilidade em IA: Gemini com busca nomeia as hamburguerias reais de Curitiba que aparecem no lugar
+- Inteligência → Nas IAs: Gemini com busca nomeia as hamburguerias reais de Curitiba que aparecem no lugar → conteúdo-resposta + página pública /n/bora-comer que a IA lê
 
 **Notas do apresentador:** O restaurante é fictício, e as avaliações são de exemplo, com selo na tela. Reparem no copiloto: cada chip é uma consulta real ao banco. Quando peço uma ação, ele só propõe. E no fim, a Vera: o Bora Comer aparece em zero por cento das respostas de IA, o que está correto, e vemos quem aparece no lugar.
 

@@ -6,19 +6,22 @@ Hack Brasil 2026 · Trilha Logística & automação · Demo: https://boca-a-boca
 
 **Tom:** conversa de colega, frases curtas, sem jargão. Diga sempre "exemplo" quando o dado for de exemplo.
 
+**Fio da história:** Boca a Boca = social media + influencer numa plataforma só. O menu tem seis telas — **Hoje, Reputação, Estúdio, Inteligência, Copiloto, Ajustes** — e o vídeo passa por elas nessa ordem de importância, sem abrir telas antigas (`/plano`, `/visibilidade` etc. só redirecionam).
+
 ---
 
 ## Checklist antes de gravar
 
-- [ ] **Resetar a demo**: em Negócio, colar o token de admin e clicar em **Criar demo Bora Comer** (recria tudo do zero).
+- [ ] **Resetar a demo**: em Ajustes → Negócio, colar o token de admin e clicar em **Criar demo Bora Comer** (recria tudo do zero).
 - [ ] **Token de admin no navegador**: confirmar que o campo "Token de administrador" está preenchido nesta aba, senão recriar demo e subir mídia falham.
 - [ ] **Subir mídia real de comida** no Estúdio: pelo menos 6 fotos e 2 vídeos curtos de hambúrguer, batata e salão. Esperar a análise da Nina terminar (status "pronto").
-- [ ] **Rodar um ciclo**: clicar em **Atualizar análise** e esperar o escritório ficar ocioso. Depois, abrir Plano da semana e conferir que há ações.
-- [ ] **Medir a visibilidade**: clicar em **Visibilidade em IA → Medir agora** antes de gravar. Anotar os números reais e preencher os `[colchetes]` deste roteiro.
+- [ ] **Rodar um ciclo**: clicar em **Atualizar análise** e esperar o escritório ficar ocioso. Depois, conferir no **Hoje** que o Plano da semana tem ações.
+- [ ] **Medir a visibilidade**: clicar em **Inteligência → Nas IAs → Medir agora** antes de gravar. Anotar os números reais e preencher os `[colchetes]` deste roteiro.
+- [ ] **Página pública no ar**: abrir `/n/bora-comer` numa aba anônima e conferir que carrega (destaques, FAQ, avaliações). Se houver FAQ em rascunho, clicar em **Publicar FAQ** em Inteligência antes de gravar.
 - [ ] **Testar a pergunta do copiloto** uma vez ("o que tão reclamando de mim?") e clicar em **Nova conversa** antes de gravar.
 - [ ] **Não configurar `IG_USER_ID`/`IG_ACCESS_TOKEN`** no Convex. Assim a publicação e as métricas ficam simuladas e rotuladas, como o vídeo diz.
 - [ ] **Conferir o orçamento do dia**: o ensaio gasta unidades. Se precisar, gravar num dia "limpo" ou subir `DAILY_BUDGET_UNITS` temporariamente.
-- [ ] **Fechar as outras abas e apps**: o escritório 3D pesa, e notificações aparecem na gravação.
+- [ ] **Fechar as outras abas e apps**: o escritório 3D (Ajustes → Agentes) pesa, e notificações aparecem na gravação.
 - [ ] Navegador em 1440×900, zoom 100%, modo claro, sem extensões visíveis. Microfone testado.
 
 ---
@@ -26,7 +29,7 @@ Hack Brasil 2026 · Trilha Logística & automação · Demo: https://boca-a-boca
 ## Cenas
 
 ### 1 · 0:00–0:20 · A dor
-**Tela:** Painel com o Bora Comer carregado. Câmera lenta passando pelos cartões de reputação (Google, iFood, Reclame Aqui, Instagram).
+**Tela:** **Hoje** com o Bora Comer carregado. Câmera lenta passando por "O que fazer agora" e pelos números de reputação (Google, iFood, Reclame Aqui, Instagram).
 
 **Narração (≈45 palavras):**
 > Em seis de cada dez pequenos negócios, uma pessoa só cuida de todo o digital. As avaliações chegam no Google, no iFood, no Reclame Aqui e no Instagram. E restaurante responde só uma em cada quatro. Não falta vontade. Falta tempo.
@@ -35,8 +38,8 @@ Hack Brasil 2026 · Trilha Logística & automação · Demo: https://boca-a-boca
 
 ---
 
-### 2 · 0:20–0:45 · Integrações → fila única (Escuta)
-**Tela:** Abrir **Escuta**. Mostrar a lista unificada com o canal de cada avaliação e o selo "exemplo". Clicar numa reclamação de iFood ("batata murcha") e mostrar o rascunho de resposta da Lia. Clicar em **Aprovar**.
+### 2 · 0:20–0:45 · Integrações → fila única (Reputação)
+**Tela:** Abrir **Reputação**. Mostrar a lista unificada com o canal de cada avaliação e o selo "exemplo". Clicar numa reclamação de iFood ("batata murcha") e mostrar o rascunho de resposta da Lia. Clicar em **Aprovar**.
 
 **Narração (≈60 palavras):**
 > O Boca a Boca é um conector e orquestrador do trabalho digital de qualquer comércio local. Ele puxa tudo para uma fila única. Aqui, a Lia já leu cada avaliação, separou os temas e escreveu a resposta. Eu só aprovo. Este restaurante é fictício, então as avaliações são de exemplo. Com um negócio real, entram pela API do Google e por conectores autorizados.
@@ -45,8 +48,8 @@ Hack Brasil 2026 · Trilha Logística & automação · Demo: https://boca-a-boca
 
 ---
 
-### 3 · 0:45–1:15 · Diagnóstico + plano imersivo
-**Tela:** Painel → cartão do diagnóstico do Davi. Clicar em **Por quê?** para mostrar as avaliações que viraram evidência. Ir para **Plano da semana** (checklist imersivo, um cartão por vez). Num cartão, clicar em **Fazer por mim** e mostrar o agente trabalhando. Marcar uma ação como feita para ver a comemoração.
+### 3 · 0:45–1:15 · Diagnóstico + plano, tudo no Hoje
+**Tela:** **Hoje** → cartão do diagnóstico do Davi. Clicar em **Por quê?** para mostrar as avaliações que viraram evidência. Rolar até o **Plano da semana**, na mesma tela (checklist imersivo, um cartão por vez). Num cartão, clicar em **Fazer por mim** e mostrar o agente trabalhando. Marcar uma ação como feita para ver a comemoração.
 
 **Narração (≈65 palavras):**
 > O Davi transforma reclamação em diagnóstico. As contas são feitas em código, não pela IA, e cada ação mostra a evidência. Se a reclamação é batata murcha, isso vira tarefa de cozinha, não de marketing. A Maya monta o plano da semana com prazo realista. Quando dá para delegar, eu clico em "Fazer por mim" e o agente faz.
@@ -77,23 +80,23 @@ Hack Brasil 2026 · Trilha Logística & automação · Demo: https://boca-a-boca
 
 ---
 
-### 6 · 2:15–2:45 · Visibilidade em IA (o "uau")
-**Tela:** **Visibilidade em IA** com a medição já feita. Mostrar a taxa de menção do Bora Comer (**0%**) e a lista de **quem aparece no lugar**: hamburguerias reais de Curitiba citadas pelo Gemini. Abrir as **fontes citadas** e deixar as **Search Suggestions do Google** visíveis na tela. Rolar até as recomendações e clicar em **adicionar ao plano** numa delas.
+### 6 · 2:15–2:45 · Inteligência: ser encontrado pelas IAs (o "uau")
+**Tela:** **Inteligência → Nas IAs** com a medição já feita. Mostrar a taxa de menção do Bora Comer (**0%**) e a lista de **quem aparece no lugar**: hamburguerias reais de Curitiba citadas pelo Gemini. Abrir as **fontes citadas** e deixar as **Search Suggestions do Google** visíveis na tela. Clicar em **Gerar conteúdo-resposta** e, no cartão **Sua página para IA e Google**, abrir `/n/bora-comer` (a página que a plataforma publicou, com FAQ e dados estruturados).
 
 **Narração (≈70 palavras):**
-> Agora, a pergunta que quase ninguém faz: quando o cliente pergunta a uma IA onde comer, você aparece? A Vera pergunta ao Gemini com busca do Google, várias vezes. O Bora Comer aparece em zero por cento, e está certo, porque ele não existe. Mas olha quem aparece: [N] hamburguerias reais de Curitiba e as fontes que a IA usou. Isso vira tarefa no plano.
+> Agora, a pergunta que quase ninguém faz: quando o cliente pergunta a uma IA onde comer, você aparece? A Vera pergunta ao Gemini com busca do Google, várias vezes. O Bora Comer aparece em zero por cento, e está certo, porque ele não existe. Mas olha quem aparece: [N] hamburguerias reais de Curitiba e as fontes que a IA usou. E a plataforma não só mede: ela escreve a resposta e publica a página que a IA lê.
 
-**Legendas:** "Gemini + Google Search: [0 de N] respostas citam o Bora Comer" · "Quem aparece no seu lugar" · "Ações fora do site"
+**Legendas:** "Gemini + Google Search: [0 de N] respostas citam o Bora Comer" · "Quem aparece no seu lugar" · "A plataforma publica por você"
 
 > Se a cota de busca tiver acabado, a tela mostra "memória do modelo". Nesse caso, diga isso na narração ou meça de novo antes de gravar.
 
 ---
 
 ### 7 · 2:45–3:00 · Fechamento
-**Tela:** Voltar ao Painel com o escritório 3D dos agentes trabalhando e o cartão de **trabalho poupado**. Fechar com o logo e a URL.
+**Tela:** Voltar ao **Hoje**, no bloco **O que a plataforma fez sozinha** (trabalho poupado + agentes agora). Fechar com o logo e a URL.
 
 **Narração (≈35 palavras):**
-> Boca a Boca: integrações, fila única, aprovação humana, ação. Gemini, tendências, clima e busca já são reais. Google, Instagram e iFood estão prontos, só falta a chave do dono. E tudo que é exemplo vem marcado.
+> Boca a Boca: social media e influencer numa plataforma só. Integrações, fila única, aprovação humana, ação. Gemini, tendências, clima e busca já são reais. Google, Instagram e iFood estão prontos, só falta a chave do dono. E tudo que é exemplo vem marcado.
 
 **Legendas:** "Integrações → fila única → aprovação humana → ação" · "Real hoje: Gemini · Trends · Open-Meteo · Vera com busca · copiloto" · "Pronto com chave: Places · Apify · Instagram" · boca-a-boca-ten.vercel.app
 

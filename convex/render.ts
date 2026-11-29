@@ -29,7 +29,8 @@ import {
   type SlideMediaInput,
   type SlidesInputProps,
 } from "./lib/render";
-import { deriveSlides, normalizeSlides, validateSlides, type Slide } from "./lib/slides";
+import { deriveStyledSlides } from "./lib/looks";
+import { normalizeSlides, validateSlides, type Slide } from "./lib/slides";
 import { narrationVoice } from "./lib/narration";
 import { loadCharacter, planNarration, reelCharacterInput, reelNarrationInput } from "./lib/reelCharacter";
 
@@ -226,7 +227,8 @@ export const ensureSlides = internalMutation({
       const takes = await Promise.all(
         post.takes.map(async (t) => ({ ...t, kind: (await ctx.db.get(t.mediaId))?.kind === "video" ? ("video" as const) : ("image" as const) })),
       );
-      const derived = deriveSlides({ ...post, takes });
+      // E2: com o estilo do post (o mesmo que o editor abre).
+      const derived = deriveStyledSlides({ ...post, takes });
       const clean = normalizeSlides(derived.slides);
       const error = validateSlides(clean);
       if (error) throw new ConvexError(error);

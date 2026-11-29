@@ -1,5 +1,6 @@
 "use client";
 
+import { ReelLookChips } from "./look-picker";
 import { AlertCircle, AlertTriangle, CalendarClock, CalendarPlus, Check, Download, Film, Loader2, Music2, Send, X } from "lucide-react";
 import { useId, useState } from "react";
 import { PrincipleChips } from "@/components/app/principle-chips";
@@ -225,6 +226,7 @@ export function PostDetails({ a, business, profileText }: { a: PostActions; busi
       </div>
 
       {post.formatPlan && <FormatWhy plan={post.formatPlan} />}
+      {post.format === "reel" && <ReelLookChips post={post} />}
       <PrincipleChips ids={post.principles} />
 
       <div className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">

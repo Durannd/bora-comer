@@ -347,6 +347,8 @@ export async function reelCharacterInput(
 export async function reelExtrasFor(ctx: QueryCtx, post: Doc<"posts">): Promise<ReelExtras> {
   const business = await ctx.db.get(post.businessId);
   const out: ReelExtras = {};
+  // E2: estilo visual do post (o Clássico não precisa ir no inputProps).
+  if (post.look && post.look.id !== "classico") out.look = post.look.id;
   if (business) {
     out.brandName = business.name;
     const link = ctaLink(post.cta.channel, business.ctas);

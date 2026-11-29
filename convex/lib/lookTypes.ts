@@ -1,0 +1,64 @@
+// Tipos e validators dos "estilos visuais" (looks) dos posts. Arquivo sem dependências de slides.ts para
+// não criar import circular (slides.ts usa o validator; looks.ts usa os dois).
+import { v } from "convex/values";
+
+export const LOOK_IDS = ["classico", "editorial", "recorte", "risografia", "colagem", "rabisco", "bloco", "comanda", "quadro"] as const;
+export type LookId = (typeof LOOK_IDS)[number];
+export type LookPart = "capa" | "miolo" | "cta";
+
+/** Papel de um texto derivado da Nina: o estilo reposiciona/retipografa cada papel. */
+export type TextRole = "titulo" | "corpo" | "numero" | "arrasta" | "cta" | "apoio";
+/** Formas que o estilo Clássico usa (véu escuro e fio do CTA); os outros estilos desenham as suas. */
+export type ShapeRole = "veu" | "fio";
+
+/** Estilo gravado em CADA slide (o desenho do editor, a exportação e o servidor leem só o slide). */
+export type SlideLook = {
+  id: LookId;
+  part?: LookPart;
+  /** Número do slide (1…) e total, para o "Nº 01" do cabeçalho. */
+  n?: number;
+  total?: number;
+  /** Cor da marca (#rrggbb); sem ela, a "Brasa". */
+  accent?: string;
+  /** Nome do negócio (cabeçalho do Editorial e da Comanda). Vocabulário fixo: nunca é promessa. */
+  brand?: string;
+};
+
+export const lookIdValidator = v.union(
+  v.literal("classico"),
+  v.literal("editorial"),
+  v.literal("recorte"),
+  v.literal("risografia"),
+  v.literal("colagem"),
+  v.literal("rabisco"),
+  v.literal("bloco"),
+  v.literal("comanda"),
+  v.literal("quadro"),
+);
+export const lookPartValidator = v.union(v.literal("capa"), v.literal("miolo"), v.literal("cta"));
+export const textRoleValidator = v.union(
+  v.literal("titulo"),
+  v.literal("corpo"),
+  v.literal("numero"),
+  v.literal("arrasta"),
+  v.literal("cta"),
+  v.literal("apoio"),
+);
+export const shapeRoleValidator = v.union(v.literal("veu"), v.literal("fio"));
+export const slideLookValidator = v.object({
+  id: lookIdValidator,
+  part: v.optional(lookPartValidator),
+  n: v.optional(v.number()),
+  total: v.optional(v.number()),
+  accent: v.optional(v.string()),
+  brand: v.optional(v.string()),
+});
+/** Estilo do post (carrossel e Reel): quem escolheu e por quê. */
+export const postLookValidator = v.object({
+  id: lookIdValidator,
+  reason: v.string(),
+  by: v.union(v.literal("nina"), v.literal("dono")),
+  at: v.number(),
+  /** Nome do negócio no momento da escolha (cabeçalho do Editorial/Comanda), igual no app e no servidor. */
+  brand: v.optional(v.string()),
+});

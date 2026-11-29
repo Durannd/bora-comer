@@ -135,6 +135,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "posts.list": "read",
   "posts.updateDraft": "conteudo_criar",
   "posts.saveSlides": "conteudo_criar",
+  "posts.setLook": "conteudo_criar",
   "posts.approve": "conteudo_publicar",
   "posts.approveWith": "conteudo_publicar",
   "posts.approvalOptions": "conteudo_publicar",

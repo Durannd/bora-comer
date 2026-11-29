@@ -2,6 +2,7 @@
 // (app/api/render), pelo Convex (convex/render.ts) e pelo Estúdio. Nada aqui faz I/O.
 import type { CharacterConfig, CharacterLine, FaceKit, NarrationBlock, PortraitKey } from "./contracts/character";
 import { buildReelTimeline, REEL_FPS, type ReelTimeline } from "./reel";
+import type { LookId } from "./lookTypes";
 import type { Aspect, Slide } from "./slides";
 import { isPlaceholderPhone } from "./text";
 
@@ -71,6 +72,8 @@ export type ReelInputProps = {
   character?: ReelCharacterInput;
   /** (V1) Narração contínua: lê a tela quando o personagem não fala. Só blocos com áudio. */
   narration?: ReelNarrationBlock[];
+  /** (E2) Estilo visual do post (convex/lib/looks): gancho, acabamento e cartão final. Sem ele: Clássico. */
+  look?: LookId;
 };
 
 /**
@@ -80,7 +83,7 @@ export type ReelInputProps = {
  */
 export type ReelNarrationBlock = Omit<NarrationBlock, "audioStorageId"> & { audioUrl: string; audioMs: number; startMs?: number };
 
-export type ReelExtras = Pick<ReelInputProps, "brandName" | "brandColor" | "ctaUrl" | "character" | "narration">;
+export type ReelExtras = Pick<ReelInputProps, "brandName" | "brandColor" | "ctaUrl" | "character" | "narration" | "look">;
 
 /** Uma mídia da biblioteca resolvida para URL (fundo do slide ou foto sobreposta). */
 export type SlideMediaInput = { url: string | null; kind: "image" | "video" };

@@ -174,6 +174,7 @@ function modelArgs(ids: Ids): Record<string, Array<Record<string, unknown>>> {
     publicar_agora: [{ post_id: ids.scheduledPost }],
     rejeitar_post: [{ post_id: ids.pendingPost }],
     editar_legenda: [{ post_id: ids.pendingPost, legenda: "Smash duplo saindo agora, chega mais!" }],
+    mudar_estilo: [{ post_id: ids.pendingPost, estilo: "comanda" }, { post_id: ids.pendingPost, estilo: "proximo", pedido: "deixa mais moderno" }],
     reagendar_post: [{ post_id: ids.scheduledPost, quando: brtIn(3) }],
     gerar_link_whatsapp: [{ post_id: ids.scheduledPost }],
     mover_ordem_servico: [{ os_id: ids.workOrderId, status: "em_andamento" }],

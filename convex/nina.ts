@@ -27,6 +27,7 @@ import { PEDIDO_OF, recommendFormat } from "./lib/formatAdvice"; // S1
 import { isExampleOrigin } from "./lib/copilot";
 import type { Etapa } from "./lib/nurture";
 import { contentKind, planCharacterScript, reelExtrasFor } from "./lib/reelCharacter";
+import { LOOKS, pickLook } from "./lib/looks";
 import type { ReelExtras } from "./lib/render";
 import { characterScriptValidator } from "./lib/reelValidators";
 import {
@@ -507,7 +508,24 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
           line: privateRun ? `Trava: ${warnings.length} ajuste(s) no texto` : `Trava: ${warnings.join("; ")}`,
         });
 
+      // E2: estilo visual pelo objetivo, nicho e conteúdo (oferta → comanda, bastidor → colagem…), com o motivo.
+      const lookPick = pickLook({
+        objective: plan.objective,
+        kind: contentKind({
+          trend: Boolean(trend),
+          sourceKind: source?.kind,
+          etapa: source?.kind === "nutricao" ? source.etapa : undefined,
+          text: `${brief} ${script.hook} ${takes.map((t) => t.overlay).join(" ")}`,
+          mediaText: usedMedia.map(mediaText).join(" "),
+        }),
+        etapa: source?.kind === "nutricao" ? source.etapa : undefined,
+        niche: business.niche,
+        format: script.format,
+        text: `${script.hook} ${takes.map((t) => t.overlay).join(" ")} ${script.ctaText}`,
+        seed: `${script.title}:${slot}`,
+      });
       const postId = await ctx.runMutation(internal.posts.insert, {
+        look: { ...lookPick, by: "nina", at: Date.now(), brand: business.name.slice(0, 60) },
         businessId,
         origin: trend ? "tendencia" : insight ? "insight" : "manual",
         trendId: trend?._id,
@@ -528,6 +546,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         ...(diary.guestUserId ? { createdByUserId: diary.guestUserId } : {}),
       });
       if (usedDiary) await ctx.runMutation(internal.nina.markUsedDiary, { postId });
+      await ctx.runMutation(internal.runs.log, { runId, line: `Estilo: ${LOOKS[lookPick.id].label} — ${cut(lookPick.reason, 120)}` });
       if (doubts.length) await ctx.runMutation(internal.posts.setPromiseReview, { postId, textKey: textKey(gated()), notes: doubts });
       await ctx.runMutation(internal.nina.annotate, {
         postId,

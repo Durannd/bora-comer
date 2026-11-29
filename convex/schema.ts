@@ -3,6 +3,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { publishBlockValidator, publishRequestValidator } from "./lib/promiseGuard";
 import { characterScriptValidator, mouthCuesValidator } from "./lib/reelValidators";
+import { postLookValidator } from "./lib/lookTypes";
 import { aspectValidator, slideValidator } from "./lib/slides";
 import { growthTables } from "./tables/growth";
 import { opsTables } from "./tables/ops";
@@ -324,6 +325,8 @@ export default defineSchema({
     // Editor do Estúdio: slides com foto real + camadas de texto (convex/lib/slides).
     slides: v.optional(v.array(slideValidator)),
     aspect: v.optional(aspectValidator),
+    // E2: estilo visual do post (carrossel e Reel): qual, quem escolheu (Nina/dono) e por quê.
+    look: v.optional(postLookValidator),
     // Desempenho pós-publicação: Instagram Insights (real) ou simulado na demo, sempre rotulado.
     metrics: v.optional(
       v.object({

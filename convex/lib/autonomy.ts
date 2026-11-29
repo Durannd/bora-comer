@@ -152,6 +152,46 @@ export const clampHour = (h: unknown): number | null => {
   return Number.isInteger(n) && n >= 0 && n <= 23 ? n : null;
 };
 
+export type DigestData = {
+  businessName: string;
+  autoReplies: number;
+  autoPublished: string[];
+  jobsDone: string[];
+  upcoming: Array<{ title: string; when: string }>;
+  awaitingOk: number;
+  negativesOpen: number;
+  followers: number | null;
+  reach: number | null;
+  rating: number | null;
+  score: number | null;
+};
+
+const ptInt = (n: number) => n.toLocaleString("pt-BR");
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** Resumo do dia no WhatsApp: o que foi feito sozinho, o que vem e os números (curto, em tópicos). */
+export function digestText(d: DigestData): string {
+  const done: string[] = [];
+  if (d.autoReplies) done.push(`${plural(d.autoReplies, "resposta aprovada", "respostas aprovadas")} sozinho`);
+  for (const t of d.autoPublished.slice(0, 3)) done.push(`publiquei “${t}”`);
+  for (const j of d.jobsDone.slice(0, 3)) done.push(j);
+  const next: string[] = d.upcoming.slice(0, 3).map((u) => `“${u.title}” ${u.when}`);
+  if (d.awaitingOk) next.push(`${plural(d.awaitingOk, "post espera", "posts esperam")} o seu OK`);
+  if (d.negativesOpen) next.push(`${plural(d.negativesOpen, "reclamação sem resposta", "reclamações sem resposta")}`);
+  const nums: string[] = [];
+  if (d.followers !== null) nums.push(`${ptInt(d.followers)} seguidores`);
+  if (d.reach !== null) nums.push(`alcance ${ptInt(d.reach)} (28 dias)`);
+  if (d.rating !== null) nums.push(`nota ${d.rating.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`);
+  if (d.score !== null) nums.push(`reputação ${d.score}/100`);
+  return [
+    `*Resumo do dia · ${d.businessName}*`,
+    `✅ Feito: ${done.length ? done.join("; ") : "nada sozinho hoje"}.`,
+    `📅 Vem aí: ${next.length ? next.join("; ") : "nada agendado"}.`,
+    ...(nums.length ? [`📊 ${nums.join(" · ")}.`] : []),
+    "Quer mudar algo? É só me dizer.",
+  ].join("\n");
+}
+
 // ---------- Prompt: preferências do dono ----------
 
 export type OwnerPrefsLike = {
@@ -181,6 +221,41 @@ export function prefsPromptLine(prefs: OwnerPrefsLike | null, autoPublish?: bool
     `${notices[0].toUpperCase()}${notices.slice(1)}.`,
     ...(learned.length ? [`Preferências aprendidas: ${learned.join("; ")}.`] : []),
   ].join(" ");
+}
+
+// ---------- Respostas a avaliações no automático ----------
+
+export type AutoReplySignal = {
+  competitorId?: unknown;
+  kind: string;
+  replyDraft?: string;
+  replyStatus?: string;
+  alertEligible?: boolean;
+  _creationTime: number;
+  sentiment?: string;
+  rating?: number;
+};
+
+/**
+ * Aprovar sozinho a resposta? Só avaliação do próprio negócio, com rascunho, que chegou DEPOIS de a
+ * autonomia ser ligada (nada de aprovar o acervo da primeira coleta), com o modo do tipo no automático e
+ * sem problema na trava (promessa fora das ofertas, tom acusatório). Neutra nunca vai sozinha.
+ * `praise`: é elogio (lib/triage.isPraise). Devolve o tipo aprovado ou null.
+ */
+export function autoReplyDecision(
+  s: AutoReplySignal,
+  praise: boolean,
+  mode: (t: AutonomyType) => { mode: AutonomyMode; since?: number },
+  guardProblem: string | null,
+): AutonomyType | null {
+  if (s.competitorId || s.kind !== "review" || s.replyStatus === "aprovada" || !s.replyDraft?.trim()) return null;
+  if (s.alertEligible === false) return null;
+  const negative = s.sentiment === "negativo" || (typeof s.rating === "number" && s.rating <= 2);
+  const type: AutonomyType | null = praise ? "resposta_positiva" : negative ? "resposta_negativa" : null;
+  if (!type) return null;
+  const m = mode(type);
+  if (m.mode !== "automatico" || !m.since || s._creationTime < m.since) return null;
+  return guardProblem ? null : type;
 }
 
 /** Junta uma preferência nova (sem repetir, mais recentes primeiro, até MAX_LEARNED). */

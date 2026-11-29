@@ -3,6 +3,8 @@
 import { describe, expect, it } from "vitest";
 import {
   addLearned,
+  autoReplyDecision,
+  digestText,
   autoPublishFrom,
   autonomyTypeOfFormat,
   batchLabel,
@@ -179,5 +181,45 @@ describe("webhook: anti-replay e botões", () => {
     };
     expect(payload.template.name).toBe("resumo_diario");
     expect(payload.template.components[0].parameters[0].text).toBe("a · b");
+  });
+});
+
+describe("respostas no automático", () => {
+  const base = { kind: "review", replyDraft: "Obrigado!", _creationTime: 200, sentiment: "positivo", rating: 5, alertEligible: true };
+  const on = () => ({ mode: "automatico" as const, since: 100 });
+  it("elogio novo vai sozinho; antigo, de concorrente, da 1ª coleta ou com trava não", () => {
+    expect(autoReplyDecision(base, true, on, null)).toBe("resposta_positiva");
+    expect(autoReplyDecision({ ...base, _creationTime: 50 }, true, on, null)).toBeNull();
+    expect(autoReplyDecision({ ...base, competitorId: "c" }, true, on, null)).toBeNull();
+    expect(autoReplyDecision({ ...base, alertEligible: false }, true, on, null)).toBeNull();
+    expect(autoReplyDecision(base, true, on, "a resposta promete desconto")).toBeNull();
+    expect(autoReplyDecision(base, true, () => ({ mode: "so_com_ok" }), null)).toBeNull();
+  });
+  it("reclamação só no modo dela; neutra nunca", () => {
+    const neg = { ...base, sentiment: "negativo", rating: 2 };
+    const mode = (t: string) => (t === "resposta_negativa" ? on() : { mode: "so_com_ok" as const });
+    expect(autoReplyDecision(neg, false, mode, null)).toBe("resposta_negativa");
+    expect(autoReplyDecision({ ...base, sentiment: "neutro", rating: 3 }, false, on, null)).toBeNull();
+  });
+});
+
+describe("texto do resumo diário", () => {
+  it("feito sozinho, o que vem e números em pt-BR", () => {
+    const text = digestText({
+      businessName: "Burger Real",
+      autoReplies: 2,
+      autoPublished: ["Brunch de domingo"],
+      jobsDone: [],
+      upcoming: [{ title: "Noite do burger", when: "sex., 19:00" }],
+      awaitingOk: 1,
+      negativesOpen: 0,
+      followers: 1234,
+      reach: 5600,
+      rating: 4.6,
+      score: 82,
+    });
+    expect(text).toContain("2 respostas aprovadas sozinho; publiquei “Brunch de domingo”");
+    expect(text).toContain("“Noite do burger” sex., 19:00; 1 post espera o seu OK");
+    expect(text).toContain("1.234 seguidores · alcance 5.600 (28 dias) · nota 4,6 · reputação 82/100");
   });
 });

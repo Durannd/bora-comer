@@ -16,6 +16,9 @@ crons.interval("coleta-avaliacoes", { hours: 6 }, internal.scheduled.ingestAll, 
 // Retenção: cliques do link rastreado e alertas fechados com mais de 90 dias (4h de Brasília).
 crons.daily("limpeza-retencao", { hourUTC: 7, minuteUTC: 0 }, internal.scheduled.purgeOld, {});
 
+// Avisos do copiloto no WhatsApp: resumo diário na hora de cada um (padrão 19h) e pedidos de OK.
+crons.interval("avisos-copiloto", { minutes: 15 }, internal.scheduled.noticesTick, {});
+
 crons.interval("vigia-execucoes", { minutes: 10 }, internal.scheduled.watchdog, {});
 
 export default crons;

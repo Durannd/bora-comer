@@ -13,13 +13,15 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { actionsOf, activeThreadFor, channelOf, resolvePendingAction, startTurn, threadBusy } from "./copilot";
 import { MAX_INPUT_CHARS, parseArgs } from "./lib/copilot";
-import { isIrreversible } from "./lib/autonomy";
+import { brDayKey, digestText, isIrreversible, type DigestData } from "./lib/autonomy";
 import { transcribeAudio } from "./diary";
 import { audioMime, MAX_AUDIO_BYTES } from "./lib/diary";
 import { hasGemini } from "./lib/gemini";
 import { can, deniedMessage, type Capability } from "./lib/permissions";
 import { consumeBudget } from "./lib/protect";
-import { membershipOf, visibleToViewer, type Tenant } from "./lib/tenancy";
+import { isDemoUser, membershipOf, visibleToViewer, type Tenant } from "./lib/tenancy";
+import { sendEmail } from "./lib/email";
+import { computeStats } from "./lib/stats";
 import {
   clip,
   command,
@@ -1030,5 +1032,267 @@ export const recordStatuses = internalMutation({
       });
       if (st.status === "failed") console.warn("whatsapp.delivery_failed", st.error ?? "sem detalhe");
     }
+  },
+});
+
+// ---------- Avisos proativos: urgentes, pedido de OK, "feito sozinho" e resumo diário ----------
+// O aviso entra na conversa ativa do membro (a mesma da web: ele responde ali mesmo, com contexto) e vai
+// pelo WhatsApp. Fora da janela de 24h da Meta: template WHATSAPP_TEMPLATE_RESUMO, se houver; senão e-mail
+// (Resend), como os alertas — menos para avaliação negativa, cujo e-mail o alerts.notify já manda.
+
+type NoticeKind = "urgente" | "ok" | "auto" | "resumo";
+
+/** Quem recebe cada aviso: membros com telefone e a capacidade certa ("auto" só para quem pediu "tudo"). */
+export const noticeRecipients = internalQuery({
+  args: { businessId: v.id("businesses"), kind: v.union(v.literal("urgente"), v.literal("ok"), v.literal("auto")) },
+  handler: async (ctx, { businessId, kind }): Promise<Id<"users">[]> => {
+    const members = await ctx.db
+      .query("memberships")
+      .withIndex("by_business_user", (q) => q.eq("businessId", businessId))
+      .take(50);
+    const out: Id<"users">[] = [];
+    for (const m of members) {
+      if (!m.phone) continue;
+      if (kind === "urgente" && !can(m.role, "avaliacoes_responder")) continue;
+      if (kind === "ok" && !can(m.role, "conteudo_publicar")) continue;
+      if (kind === "auto") {
+        const prefs = await ctx.db
+          .query("ownerPrefs")
+          .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", m.userId))
+          .unique();
+        if (prefs?.notices?.mode !== "tudo") continue;
+      }
+      out.push(m.userId);
+    }
+    return out;
+  },
+});
+
+/** Para onde vai o aviso: telefone (e se está na janela de 24h) e o e-mail para o plano B. */
+export const noticeTarget = internalQuery({
+  args: { businessId: v.id("businesses"), userId: v.id("users") },
+  handler: async (ctx, { businessId, userId }) => {
+    const tenant = await membershipOf(ctx, userId, businessId);
+    if (!tenant) return null;
+    const phone = await phoneFor(ctx, businessId, userId);
+    const session = phone ? await sessionOf(ctx, phone) : null;
+    const user = await ctx.db.get(userId);
+    return {
+      phone,
+      inWindow: Boolean(session && Date.now() - session.lastInboundAt < SERVICE_WINDOW_MS),
+      email: user?.email && !isDemoUser(user) && !tenant.business.isDemo ? user.email : null,
+      businessName: tenant.business.name,
+    };
+  },
+});
+
+/** Grava o aviso na conversa ativa do membro (abre uma, herdando o resumo, se a última já esqueceu). */
+export const postNotice = internalMutation({
+  args: {
+    businessId: v.id("businesses"),
+    userId: v.id("users"),
+    text: v.string(),
+    channel: v.union(v.literal("web"), v.literal("whatsapp")),
+  },
+  handler: async (ctx, { businessId, userId, text, channel }): Promise<Id<"chatMessages"> | null> => {
+    if (!(await membershipOf(ctx, userId, businessId))) return null;
+    const now = Date.now();
+    let thread = await activeThreadFor(ctx, businessId, userId, now);
+    if (!thread) {
+      const id = await ctx.db.insert("chatThreads", { businessId, userId, title: "Avisos do Boca", createdAt: now, updatedAt: now });
+      thread = (await ctx.db.get(id))!;
+    }
+    // Aviso não conta como troca (não mexe em lastUserAt/userTurns): a janela de memória é das perguntas.
+    const messageId = await ctx.db.insert("chatMessages", {
+      threadId: thread._id,
+      role: "assistant",
+      content: text,
+      status: "ok",
+      createdAt: now,
+      channel,
+    });
+    await ctx.db.patch(thread._id, { updatedAt: now });
+    return messageId;
+  },
+});
+
+async function deliverNotice(
+  ctx: ActionCtx,
+  args: { businessId: Id<"businesses">; userId: Id<"users">; text: string; kind: NoticeKind; postId?: Id<"posts"> },
+): Promise<"whatsapp" | "template" | "email" | "nada"> {
+  const target = await ctx.runQuery(internal.whatsapp.noticeTarget, { businessId: args.businessId, userId: args.userId });
+  if (!target) return "nada";
+  const cfg = whatsappConfig();
+  if (target.phone && cfg && target.inWindow) {
+    const messageId = await ctx.runMutation(internal.whatsapp.postNotice, { ...pick(args), channel: "whatsapp" });
+    if (messageId)
+      await ctx.scheduler.runAfter(0, internal.whatsapp.deliverReply, {
+        messageId,
+        ...(args.postId ? { previewPostId: args.postId } : {}),
+      });
+    return "whatsapp";
+  }
+  // Fora da janela: fica registrado na conversa (aparece no app) e sai pelo template ou pelo e-mail.
+  await ctx.runMutation(internal.whatsapp.postNotice, { ...pick(args), channel: "web" });
+  const template = process.env.WHATSAPP_TEMPLATE_RESUMO?.trim();
+  if (target.phone && cfg && template) {
+    const res = await sendMessages(ctx, target.phone, [
+      { kind: "template", name: template, language: process.env.WHATSAPP_TEMPLATE_LANG?.trim() || "pt_BR", bodyText: args.text },
+    ]);
+    if (res.sent) return "template";
+  }
+  // Avaliação negativa já tem e-mail próprio (alerts.notify, com opt-in e horário silencioso).
+  if (args.kind === "urgente" || !target.email) return "nada";
+  const subject = args.kind === "resumo" ? `Resumo do dia · ${target.businessName}` : `Boca a Boca · ${target.businessName}`;
+  const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;white-space:pre-wrap">${escapeHtml(
+    toWhatsappText(args.text).replace(/\*/g, ""),
+  )}</div>`;
+  const result = await sendEmail({ to: target.email, subject, html });
+  await ctx.runMutation(internal.reports.save, {
+    businessId: args.businessId,
+    to: target.email,
+    subject: `[boca] ${subject}`,
+    html,
+    status: result.status,
+    error: result.error,
+  });
+  return "email";
+}
+
+const pick = (a: { businessId: Id<"businesses">; userId: Id<"users">; text: string }) => ({
+  businessId: a.businessId,
+  userId: a.userId,
+  text: a.text,
+});
+const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** Evento do negócio (publicado sozinho, resposta automática, post esperando OK) para quem deve saber. */
+export const notifyEvent = internalAction({
+  args: {
+    businessId: v.id("businesses"),
+    kind: v.union(v.literal("ok"), v.literal("auto")),
+    text: v.string(),
+    postId: v.optional(v.id("posts")),
+  },
+  handler: async (ctx, { businessId, kind, text, postId }): Promise<void> => {
+    const users = await ctx.runQuery(internal.whatsapp.noticeRecipients, { businessId, kind });
+    for (const userId of users) await deliverNotice(ctx, { businessId, userId, text, kind, postId });
+  },
+});
+
+export const reviewsForNotice = internalQuery({
+  args: { businessId: v.id("businesses"), signalIds: v.array(v.id("signals")) },
+  handler: async (ctx, { businessId, signalIds }) => {
+    const out: Array<{ source: string; rating?: number; text: string; draft?: string }> = [];
+    for (const id of signalIds) {
+      const s = await ctx.db.get(id);
+      if (s && s.businessId === businessId && s.replyStatus !== "aprovada")
+        out.push({ source: s.source, rating: s.rating, text: s.text, draft: s.replyDraft });
+    }
+    return out;
+  },
+});
+
+/** Urgente: avaliação negativa nova vai na hora, com o rascunho, para quem responde avaliações. */
+export const urgentReviews = internalAction({
+  args: { businessId: v.id("businesses"), signalIds: v.array(v.id("signals")) },
+  handler: async (ctx, { businessId, signalIds }): Promise<void> => {
+    const reviews = await ctx.runQuery(internal.whatsapp.reviewsForNotice, { businessId, signalIds });
+    if (!reviews.length) return;
+    const lines = reviews.map(
+      (r, i) =>
+        `${reviews.length > 1 ? `${i + 1}. ` : ""}${r.rating ? `${r.rating}★ ` : ""}no ${r.source}: “${clip(r.text.replace(/\s+/g, " "), 160)}”${r.draft ? `\nRascunho: “${clip(r.draft, 200)}”` : ""}`,
+    );
+    const text = [
+      `⚠️ *${reviews.length > 1 ? `${reviews.length} avaliações negativas novas` : "Avaliação negativa nova"}*`,
+      ...lines,
+      'Responda "aprova a resposta" ou me diga o que mudar.',
+    ].join("\n");
+    const users = await ctx.runQuery(internal.whatsapp.noticeRecipients, { businessId, kind: "urgente" });
+    for (const userId of users) await deliverNotice(ctx, { businessId, userId, text, kind: "urgente" });
+  },
+});
+
+/** Pedido de OK: posts que a Nina deixou na fila fora do copiloto (ciclo, botão) — o copiloto já manda os dele. */
+export const okRequests = internalAction({
+  args: { businessId: v.id("businesses"), userId: v.id("users"), postIds: v.array(v.id("posts")) },
+  handler: async (ctx, { businessId, userId, postIds }): Promise<void> => {
+    for (const postId of postIds.slice(0, 2)) {
+      const p = await ctx.runQuery(internal.whatsapp.previewContext, { businessId, userId, postId });
+      if (!p.ok || p.status !== "aprovacao") continue;
+      await deliverNotice(ctx, {
+        businessId,
+        userId,
+        kind: "ok",
+        text: `📝 A Nina deixou um post esperando o seu OK: *“${p.title}”*. Veja a prévia e decida pelos botões.`,
+        postId,
+      });
+    }
+  },
+});
+
+export const digestContext = internalQuery({
+  args: { businessId: v.id("businesses"), userId: v.id("users") },
+  handler: async (ctx, { businessId, userId }): Promise<DigestData | null> => {
+    const tenant = await membershipOf(ctx, userId, businessId);
+    if (!tenant) return null;
+    const now = Date.now();
+    const since = now - 24 * 3600000;
+    const autoReplies = await ctx.db
+      .query("signals")
+      .withIndex("by_business_batch", (q) => q.eq("businessId", businessId).eq("approvalBatchId", `auto-${brDayKey(now)}`))
+      .take(200);
+    const posts = await ctx.db
+      .query("posts")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .take(80);
+    const visible = posts.filter((p) => visibleToViewer(p.createdByUserId, userId));
+    const jobs = await ctx.db
+      .query("copilotJobs")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId).gte("createdAt", since))
+      .take(50);
+    const snapshot = await ctx.db
+      .query("socialSnapshots")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .first();
+    const signals = await ctx.db
+      .query("signals")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .take(500);
+    const own = signals.filter((s) => !s.competitorId);
+    const stats = computeStats(own);
+    const when = (ms: number) =>
+      new Date(ms).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "short", hour: "2-digit", minute: "2-digit" });
+    return {
+      businessName: tenant.business.name,
+      autoReplies: autoReplies.length,
+      autoPublished: visible
+        .filter((p) => p.status === "publicado" && (p.publishedAt ?? 0) >= since && p.publishMode === "instagram")
+        .map((p) => clip(p.title, 60)),
+      jobsDone: jobs.filter((j) => j.userId === userId && j.status === "ok").map((j) => clip(j.label, 60)),
+      upcoming: visible
+        .filter((p) => p.status === "agendado" && p.scheduledFor >= now && p.scheduledFor < now + 36 * 3600000)
+        .sort((a, b) => a.scheduledFor - b.scheduledFor)
+        .map((p) => ({ title: clip(p.title, 60), when: when(p.scheduledFor) })),
+      awaitingOk: visible.filter((p) => p.status === "aprovacao").length,
+      negativesOpen: own.filter((s) => s.sentiment === "negativo" && s.replyStatus !== "aprovada" && s.date >= now - 30 * 86400000).length,
+      followers: snapshot?.followers ?? null,
+      reach: snapshot?.reach ?? null,
+      rating: stats.averageRating,
+      score: own.length ? stats.score : null,
+    };
+  },
+});
+
+/** Resumo diário (cron de hora em hora decide quem está na hora: scheduled.noticesTick). */
+export const sendDigest = internalAction({
+  args: { businessId: v.id("businesses"), userId: v.id("users") },
+  handler: async (ctx, { businessId, userId }): Promise<void> => {
+    const data = await ctx.runQuery(internal.whatsapp.digestContext, { businessId, userId });
+    if (!data) return;
+    await deliverNotice(ctx, { businessId, userId, text: digestText(data), kind: "resumo" });
   },
 });

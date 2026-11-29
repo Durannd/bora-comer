@@ -7,6 +7,7 @@ import { AGENTS, friendlyDetail, relativeTime, type AgentKey } from "@/lib/agent
 import { plural, trendCounts } from "@/lib/counters";
 import { plainText } from "@/lib/plain-text";
 import { cn } from "@/lib/utils";
+import { PixelSpriteShape } from "@/components/three/pixel-sprite";
 
 /**
  * Texto de conclusão de um run em linguagem de dono. Para a Lia, mostra o mesmo número do Painel
@@ -26,19 +27,23 @@ export function useRunDetail(businessId: Id<"businesses">) {
   };
 }
 
+/** Rosto pixel art do agente (o mesmo personagem do escritório), no lugar das antigas iniciais. */
 export function AgentAvatar({ agent, working, size = "md" }: { agent: AgentKey; working?: boolean; size?: "sm" | "md" }) {
   const a = AGENTS[agent];
   return (
     <span
       className={cn(
-        "grid shrink-0 place-items-center rounded-full font-semibold text-white",
-        size === "sm" ? "size-7 text-[10px]" : "size-10 text-xs",
+        "relative grid shrink-0 place-items-center overflow-hidden rounded-full",
+        size === "sm" ? "size-7" : "size-10",
         working && "agent-working",
       )}
-      style={{ background: a.color }}
+      style={{ background: `${a.color}1f`, boxShadow: `inset 0 0 0 1.5px ${a.color}66` }}
+      role="img"
       aria-label={a.name}
     >
-      {a.initials}
+      <svg viewBox="-17 -53 34 34" className="size-[88%]" style={{ imageRendering: "pixelated" }} aria-hidden="true">
+        <PixelSpriteShape agent={agent} />
+      </svg>
     </span>
   );
 }

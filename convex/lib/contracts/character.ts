@@ -1,0 +1,57 @@
+/**
+ * Contrato do personagem/influencer digital da marca (Onda 2: criador D + Reel E).
+ * O criador grava `CharacterConfig`; a Nina grava `CharacterScript` no post; o Reel lê os dois.
+ * Mudanças aqui só por adição.
+ */
+
+export type CharacterStyle = "estilizado" | "mascote" | "realista";
+export type CharacterVoice =
+  | { kind: "nenhuma" } // fala vira legenda palavra a palavra
+  | { kind: "gemini"; voiceName: string; stylePrompt?: string };
+
+export type CharacterAppearances = {
+  gancho: boolean; // abre o vídeo falando o gancho (≤3s)
+  pip: boolean; // pequeno no canto comentando
+  cta: boolean; // fecha chamando para a ação
+  ninaDecide: boolean; // a Nina liga/desliga por formato/objetivo
+};
+
+export type CharacterConfig = {
+  name: string; // ex.: "Seu Zé", "Bora"
+  style: CharacterStyle;
+  /** Base 3D: id de um modelo do catálogo (public/characters/<id>.vrm) ou storageId de GLB/VRM próprio (realista). */
+  baseModel: string;
+  /** Sliders 0..1 (morphs de corpo/rosto), por nome livre definido pelo criador. */
+  morphs: Record<string, number>;
+  /** Peças trocáveis por slot (cabelo, roupa, avental, acessório...): id da peça. */
+  parts: Record<string, string>;
+  /** Cores por slot (pele, cabelo, roupa, olhos...) em hex. */
+  colors: Record<string, string>;
+  personality: { bordoes: string[]; tom: string };
+  voice: CharacterVoice;
+  appearances: CharacterAppearances;
+  /** Miniatura PNG renderizada no criador (storageId), para cards e WhatsApp. */
+  thumbnailStorageId?: string;
+};
+
+export type CharacterLine = {
+  /** Em que momento: gancho (início), pip (durante o take `takeIndex`), cta (cartão final). */
+  slot: "gancho" | "pip" | "cta";
+  takeIndex?: number;
+  text: string; // ≤ ~12 palavras
+  expression?: "feliz" | "surpreso" | "piscadinha" | "neutro";
+  /** Áudio TTS gerado (storageId) e duração em ms; ausente quando voz = nenhuma. */
+  audioStorageId?: string;
+  audioMs?: number;
+};
+
+export type CharacterScript = {
+  characterId: string;
+  lines: CharacterLine[];
+  /** Por que a Nina pôs (ou tirou) o personagem neste formato. */
+  reason: string;
+};
+
+/** Regras anti-pitoresco que o Reel deve respeitar. */
+export const CHARACTER_MAX_SCREEN_SHARE = 0.35;
+export const CHARACTER_HOOK_MAX_MS = 3000;

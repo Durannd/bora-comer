@@ -8,7 +8,7 @@ import { geminiJson, hasGemini } from "./lib/gemini";
 import { isFoodNiche } from "./lib/niche";
 import { clichesIn, dishesWithoutMedia, inventedPromises } from "./lib/guards";
 import { knowledgeBlock, learnings, liftLabel } from "./lib/learning";
-import { planFormat, STRUCTURE, type FormatPlan } from "./lib/formatPlan";
+import { OBJECTIVE_LABEL, planFormat, STRUCTURE, type FormatPlan } from "./lib/formatPlan";
 import { goalFromText, playbookBlock, selectPrinciples, validPrincipleIds } from "./lib/playbook";
 import { consumeBudget, libraryProblem, toUserError } from "./lib/protect";
 import { tenantAction, tenantQuery } from "./lib/tenancy";
@@ -117,8 +117,14 @@ export function applyFormatChoice(
   mediaCount: number,
 ): FormatPlan {
   const fits = (f: Formato) => (f === "reel" ? mediaCount >= 3 : f === "carrossel" ? mediaCount >= 2 : mediaCount >= 1);
+  // O motivo do funil ("Objetivo: vender hoje → carrossel: …") contradiz o formato pedido: não vai junto.
   if (forced && forced !== plan.format && fits(forced))
-    return { ...plan, format: forced, structure: STRUCTURE[forced], reason: `Formato pedido: ${FORMAT_NAME[forced]}. ${plan.reason}` };
+    return {
+      ...plan,
+      format: forced,
+      structure: STRUCTURE[forced],
+      reason: `Formato pedido: ${FORMAT_NAME[forced]} (para ${OBJECTIVE_LABEL[plan.objective]}, o plano sugeria ${FORMAT_NAME[plan.format]}).`,
+    };
   if (!forced && best && best.ratio >= 1.5 && best.format !== plan.format && fits(best.format))
     return {
       ...plan,

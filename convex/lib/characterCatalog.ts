@@ -31,7 +31,9 @@ export const BASE_MODELS: BaseModel[] = [
 ];
 
 export function baseModelOf(id: string): BaseModel {
-  return BASE_MODELS.find((m) => m.id === id) ?? { id, style: "realista", kind: "proprio", label: "Meu avatar (selfie)", hint: "GLB próprio" };
+  return (
+    BASE_MODELS.find((m) => m.id === id) ?? { id, style: "realista", kind: "proprio", label: "Meu avatar (selfie)", hint: "GLB próprio" }
+  );
 }
 
 // ---------- Sliders (0..1, 0.5 = padrão) ----------
@@ -166,7 +168,19 @@ export const COLOR_SLOTS: Array<{ key: ColorSlot; label: string; def: string }> 
 
 /** Tons de pele brasileiros, do mais claro ao mais escuro. */
 export const SKIN_TONES = ["#f6dcc8", "#efc6a5", "#e2aa84", "#c68863", "#a96d48", "#8a5233", "#6b3c24", "#4a2817"];
-export const HAIR_COLORS = ["#16110e", "#2b1d16", "#4b2e1f", "#7a4b2a", "#b07a45", "#d9b27c", "#a5432a", "#9a9a9a", "#e8e4de", "#6b3fa0", "#1d6fa5"];
+export const HAIR_COLORS = [
+  "#16110e",
+  "#2b1d16",
+  "#4b2e1f",
+  "#7a4b2a",
+  "#b07a45",
+  "#d9b27c",
+  "#a5432a",
+  "#9a9a9a",
+  "#e8e4de",
+  "#6b3fa0",
+  "#1d6fa5",
+];
 export const EYE_COLORS = ["#2a1a10", "#4a2f1d", "#7a5426", "#5c7a3a", "#3f6f9a", "#6f7c86"];
 export const CLOTH_COLORS = ["#c2410c", "#e9a23b", "#2f7d4f", "#1d6fa5", "#9f1239", "#6b3fa0", "#1f2937", "#f5efe6", "#ffffff", "#f472b6"];
 
@@ -273,7 +287,10 @@ export function normalizeConfig(input: unknown): CharacterConfig {
 
   const aIn = isObj(input.appearances) ? input.appearances : {};
   const appearances = Object.fromEntries(
-    (Object.keys(DEFAULT_APPEARANCES) as Array<keyof CharacterAppearances>).map((k) => [k, typeof aIn[k] === "boolean" ? aIn[k] : DEFAULT_APPEARANCES[k]]),
+    (Object.keys(DEFAULT_APPEARANCES) as Array<keyof CharacterAppearances>).map((k) => [
+      k,
+      typeof aIn[k] === "boolean" ? aIn[k] : DEFAULT_APPEARANCES[k],
+    ]),
   ) as CharacterAppearances;
 
   const out: CharacterConfig = {
@@ -331,9 +348,39 @@ export function demoConfig(): CharacterConfig {
   return normalizeConfig({
     name: "Seu Bora",
     baseModel: "boneco",
-    morphs: { altura: 0.45, corpo: 0.62, barriga: 0.6, cabeca: 0.62, rostoLargura: 0.7, olhosTamanho: 0.6, sobrancelhas: 0.7, nariz: 0.55, bochechas: 0.65, sorriso: 0.85 },
-    parts: { cabelo: "topete", barba: "bigode", oculos: "nenhum", chapeu: "nenhum", roupa: "avental", acessorio: "lapis", especie: "coxinha" },
-    colors: { pele: "#c68863", cabelo: "#2b1d16", olhos: "#4a2f1d", roupa: "#f5efe6", avental: "#c2410c", detalhe: "#e9a23b", calca: "#2f3542", sapato: "#3b2a20", chapeu: "#ffffff", fundo: "#fde8da" },
+    morphs: {
+      altura: 0.45,
+      corpo: 0.62,
+      barriga: 0.6,
+      cabeca: 0.62,
+      rostoLargura: 0.7,
+      olhosTamanho: 0.6,
+      sobrancelhas: 0.7,
+      nariz: 0.55,
+      bochechas: 0.65,
+      sorriso: 0.85,
+    },
+    parts: {
+      cabelo: "topete",
+      barba: "bigode",
+      oculos: "nenhum",
+      chapeu: "nenhum",
+      roupa: "avental",
+      acessorio: "lapis",
+      especie: "coxinha",
+    },
+    colors: {
+      pele: "#c68863",
+      cabelo: "#2b1d16",
+      olhos: "#4a2f1d",
+      roupa: "#f5efe6",
+      avental: "#c2410c",
+      detalhe: "#e9a23b",
+      calca: "#2f3542",
+      sapato: "#3b2a20",
+      chapeu: "#ffffff",
+      fundo: "#fde8da",
+    },
     personality: { bordoes: ["Bora comer?", "Saiu quentinho agora!", "Aqui é tudo feito na hora, meu povo"], tom: "animado" },
     voice: { kind: "gemini", voiceName: "Achird", stylePrompt: "animado e caloroso, como quem chama o cliente no balcão" },
     appearances: { ...DEFAULT_APPEARANCES },

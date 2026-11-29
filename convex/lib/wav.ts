@@ -41,7 +41,11 @@ export function readWav(bytes: Uint8Array): { sampleRate: number; channels: numb
     const id = tag(bytes, at);
     let size = view.getUint32(at + 4, true);
     if (id === "fmt " && at + 24 <= bytes.byteLength) {
-      fmt = { channels: view.getUint16(at + 10, true), sampleRate: view.getUint32(at + 12, true), bitsPerSample: view.getUint16(at + 22, true) };
+      fmt = {
+        channels: view.getUint16(at + 10, true),
+        sampleRate: view.getUint32(at + 12, true),
+        bitsPerSample: view.getUint16(at + 22, true),
+      };
     } else if (id === "data" && fmt) {
       // Streaming às vezes grava 0 ou 0xFFFFFFFF no tamanho: usa o que sobrou do arquivo.
       if (size === 0 || size === 0xffffffff || at + 8 + size > bytes.byteLength) size = bytes.byteLength - at - 8;

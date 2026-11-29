@@ -89,7 +89,8 @@ const pick = <T extends string>(values: readonly T[], v: unknown, def: T): T => 
 /** Sanitiza a resposta do modelo (campos fora do enum caem no padrão). */
 export function cleanTraits(raw: unknown): SelfieTraits {
   const r = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
-  const hex = typeof r.corCabeloHex === "string" && /^#[0-9a-f]{6}$/i.test(r.corCabeloHex.trim()) ? r.corCabeloHex.trim().toLowerCase() : undefined;
+  const hex =
+    typeof r.corCabeloHex === "string" && /^#[0-9a-f]{6}$/i.test(r.corCabeloHex.trim()) ? r.corCabeloHex.trim().toLowerCase() : undefined;
   return {
     rostoDetectado: r.rostoDetectado !== false,
     tomPele: pick(TOM_PELE, r.tomPele, "medio"),

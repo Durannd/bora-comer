@@ -781,4 +781,16 @@ export default defineSchema({
   })
     .index("by_business_day", ["businessId", "day", "createdAt"])
     .index("by_business_expires", ["businessId", "expiresAt"]),
+
+  // Personagem/influencer digital da marca (frente D). `config` segue CharacterConfig
+  // (convex/lib/contracts/character.ts), sempre normalizado por convex/lib/characterCatalog. Um ativo por negócio.
+  characters: defineTable({
+    businessId: v.id("businesses"),
+    config: v.any(),
+    active: v.boolean(),
+    createdBy: v.optional(v.id("users")),
+    updatedAt: v.number(),
+  })
+    .index("by_business", ["businessId", "updatedAt"])
+    .index("by_business_active", ["businessId", "active"]),
 });

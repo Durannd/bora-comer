@@ -80,7 +80,7 @@ const PATTERNS: Pattern[] = [
   { label: "preço", re: /a partir de r\$|r\$ ?\d/, hard: false },
   {
     label: "horário",
-    re: /(abert[oa]s?|abre|abrimos|funciona\w*|fecha\w*) (ate |das |a partir d[ae]s? |as |hoje ate )?\d{1,2} ?(h|:\d{2})/,
+    re: /(abert[oa]s?|abre|abrimos|funciona\w*|fecha\w*) (ate (as )?|das |a partir d[ae]s? |as |hoje ate (as )?)?\d{1,2} ?(h|:\d{2})/,
     hard: false,
   },
 ];

@@ -29,10 +29,10 @@ import { engagementRate, learnings, simulateMetrics, type Metrics, type PostFeat
 import { docMutation, guestOwnerFromAuth, tenantQuery, viewerOf, visibleToViewer, type Tenant } from "./lib/tenancy";
 import { aspectValidator, LIMITS, normalizeSlides, parseHashtags, slideValidator, validateSlides } from "./lib/slides";
 import { markMediaUsed, publicMediaUrl } from "./media";
-import { geminiJson, hasGemini } from "./lib/gemini";
+import { hasGemini } from "./lib/gemini";
+import { judgeWithGemini } from "./lib/promiseJudge";
 import { can } from "./lib/permissions";
 import {
-  applyJudge,
   blockReason,
   cacheKey,
   deterministicCheck,
@@ -40,9 +40,6 @@ import {
   guardProfileOf,
   hashKey,
   isPromiseBlockReason,
-  JUDGE_SCHEMA,
-  JUDGE_SYSTEM,
-  judgePrompt,
   needsJudge,
   offerTextOf,
   publishBlockValidator,
@@ -960,23 +957,10 @@ export async function checkPromises(
   const key = cacheKey(text, profile);
   const cached = await ctx.runQuery(internal.posts.promiseCacheGet, { businessId, key });
   if (cached) return summarize(cached, true);
-  try {
-    const raw = await geminiJson<unknown>({
-      system: JUDGE_SYSTEM,
-      parts: [{ text: judgePrompt(text, base, profile) }],
-      schema: JUDGE_SCHEMA as unknown as Record<string, unknown>,
-      temperature: 0,
-      maxOutputTokens: 800,
-      timeoutMs: 20000,
-      retries: 0,
-    });
-    const judged = applyJudge(base, raw, profile);
-    if (!judged) return summarize(base, false);
-    await ctx.runMutation(internal.posts.promiseCacheSet, { businessId, key, findings: judged });
-    return summarize(judged, true);
-  } catch {
-    return summarize(base, false);
-  }
+  const judged = await judgeWithGemini(text, base, profile);
+  if (!judged) return summarize(base, false);
+  await ctx.runMutation(internal.posts.promiseCacheSet, { businessId, key, findings: judged });
+  return summarize(judged, true);
 }
 
 /** Bloqueio de promessa (novo ou da trava antiga, que só tinha o motivo). */

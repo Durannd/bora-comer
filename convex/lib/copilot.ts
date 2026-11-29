@@ -5,7 +5,7 @@ import { isMessagingChannel, PROVIDER_LABEL } from "./messaging/types";
 import { isCompetitorSentence, promisesIn } from "./guards";
 import { can, ROLE_INFO, type Capability, type Role } from "./permissions";
 import { EMPTY_LIBRARY_MESSAGE, LIBRARY_ANALYZING_MESSAGE } from "./protect";
-import { CLARIFY_RULES, isBareConfirm } from "./ambiguity";
+import { CLARIFY_RULES, isBareConfirm, isBareNegative } from "./ambiguity";
 
 const ROLE_LABEL = Object.fromEntries(Object.entries(ROLE_INFO).map(([k, v]) => [k, v.label])) as Record<Role, string>;
 
@@ -439,6 +439,15 @@ export function buildFunctionDeclarations(tools: ToolDef[] = TOOLS) {
   ];
 }
 
+// QA-T4 · fluxo de postagem: casos em que o modelo real dava uma volta a mais ou respondia outra coisa.
+const POST_FLOW_RULES = [
+  'Fluxo de post: "me mostra/manda o post X" = chame enviar_previa_whatsapp na hora (sem perguntar "quer ver?"); com dois parecidos, mostre o que ainda espera aprovação.',
+  '"Link do post": publicado = o link que posts_e_metricas trouxe; agendado ou esperando OK = diga que ainda não saiu e quando sai (dia e hora), e que o link chega aqui quando publicar. gerar_link_whatsapp é só para "link de WhatsApp/rastreado".',
+  '"Como tão meus posts?", "o que tem agendado?" = estado de cada um com posts_e_metricas: esperando seu OK (nomes), agendados (nome + dia e hora) e publicados recentes; métricas só se ele pedir.',
+  '"ok", "blz", "pode" logo depois de uma prévia ou de um aviso de post esperando OK = chame aprovar_post desse post (sem quando): o cartão pergunta quando publicar.',
+  "aprovar_post ou publicar_agora com erro de bloqueio (promessa fora das ofertas): uma frase curta dizendo o termo; no Telegram/WhatsApp as 3 saídas vão nos botões logo abaixo (não liste opções em texto).",
+].join(" ");
+
 export function buildSystemPrompt(
   business: { name: string; niche: string; neighborhood: string; city: string },
   context: { recentWork?: string; diary?: string; role?: Role; channel?: string; prefs?: string; now?: number; lastTurn?: string } = {},
@@ -486,6 +495,8 @@ export function buildSystemPrompt(
     'Formato do post: passe em `formato` exatamente o que o dono pediu (story, reel, carrossel, post), mesmo achando que outro renderia mais: se os dados apontarem outro formato, o próprio sistema sugere com os números. Nunca sugira formato por conta própria nem diga que criou ou publicou um story (story sai como Reel curto ou post de foto, para repostar nos Stories).',
     // QA-P1: aprovar pergunta quando publicar (o bot não escolhe o horário sozinho).
     'Aprovar post: "aprova", "pode postar" (sem dizer quando) = chame aprovar_post SÓ com post_id: o cartão pergunta ao dono quando publicar (agora, agendar ou horário sugerido); não pergunte em texto nem escolha o horário. Se ele já disse quando ("pode postar agora", "agenda pra sexta à noite", "amanhã 12h"), passe isso em `quando` do aprovar_post (post ainda na fila: nunca publicar_agora nem reagendar_post, que são para post já agendado). Diga o nome do post na pergunta curta.',
+    // QA-T4: fluxo de postagem pelo chat (eval tests/eval/post-flow): passo a passo sem volta a mais.
+    POST_FLOW_RULES,
     ...(context.prefs ? [`Preferências do dono (configuração do app, valem sempre): ${context.prefs}`] : []),
     ...(context.recentWork ? [`Feito recentemente: ${wrapUntrusted("feito_recentemente", short(context.recentWork, 600))}`] : []),
     ...(context.diary ? [`Diário de hoje (anotado pelo dono): ${wrapUntrusted("diario", short(context.diary, 400))}`] : []),
@@ -1067,11 +1078,22 @@ export const UNBACKED_DONE_MESSAGE =
  */
 export function dropUnbackedDone(text: string, question: string): string {
   if (!ACTION_REQUEST.test(question) && !isBareConfirm(question)) return text;
-  const sentences = text.split(/(?<=[.!?…])[ \t]+/);
-  const kept = sentences.filter((s) => !UNBACKED_DONE.some((re) => re.test(s)));
+  // QA-T4: item de lista ("3. Ver o post agendado da sexta") é opção, não alegação: fica inteiro. Antes
+  // o item sumia e o aviso honesto entrava no lugar dele, virando uma "opção 3" sem sentido.
+  const lines = text.split("\n");
+  const isOption = (l: string) => /^\s*(?:\d+[.)]|[-•*])\s/.test(l);
+  const sentences = lines.flatMap((l, i) => [...(isOption(l) ? [l] : l.split(/(?<=[.!?…])[ \t]+/)).map((s) => ({ s, i, opt: isOption(l) }))]);
+  const kept = sentences.filter((x) => x.opt || !UNBACKED_DONE.some((re) => re.test(x.s)));
   if (kept.length === sentences.length) return text;
-  const rest = kept.join(" ").trim();
-  return rest.split(/\s+/).filter(Boolean).length <= 3 ? UNBACKED_DONE_MESSAGE : `${rest} ${UNBACKED_DONE_MESSAGE}`;
+  const rest = lines
+    .map((_, i) => kept.filter((x) => x.i === i).map((x) => x.s).join(" ").trim())
+    .filter(Boolean)
+    .join("\n")
+    .trim();
+  if (rest.split(/\s+/).filter(Boolean).length <= 3) return UNBACKED_DONE_MESSAGE;
+  // Sobrou uma pergunta ao dono (opções, "qual?"): ela já é o próximo passo; o aviso seria um 2º pedido.
+  if (/\?\s*$/.test(rest) || kept.some((x) => x.opt)) return rest;
+  return `${rest} ${UNBACKED_DONE_MESSAGE}`;
 }
 
 // ---------- Pedido sensível (segredo / injeção): responde sem ferramentas ----------
@@ -1259,4 +1281,31 @@ export function libraryHint(message: string, channel?: string): string {
   if (message === LIBRARY_ANALYZING_MESSAGE)
     return "Suas fotos e vídeos ainda estão sendo analisados. Me peça o post de novo daqui a um minuto.";
   return text;
+}
+
+// ---------- QA-T4 · "cancela" por escrito com um cartão esperando ----------
+
+const CANCEL_WORDS =
+  /^(?:(?:ok|ah|n[ãa]o|nao|deixa|pera|melhor|pode)[\s,.!]+)*(?:cancela(?:r)?|cancele|cancelado|esquece|esque[çc]a|desiste|desisti|deixa\s+(?:pra|para)\s+l[áa]|deixa\s+quieto|n[ãa]o\s+(?:precisa|quero\s+mais|faz|faça)|melhor\s+n[ãa]o|para\s+tudo)(?:\s+(?:isso|esse|essa|o\s+pedido|a[íi]|tudo|por\s+enquanto|ent[ãa]o))*[\s.!]*$/i;
+
+/**
+ * "deixa, cancela", "esquece", "não precisa": cancela o cartão que está esperando (antes o modelo dizia
+ * "cancelei" e o ✅ Confirmar do cartão seguia valendo: um toque depois rodava o pedido "cancelado").
+ */
+export function isCancelText(text: string): boolean {
+  const t = text.trim();
+  return t.length <= 40 && (isBareNegative(t) || CANCEL_WORDS.test(t));
+}
+
+// ---------- QA-T4 · Aviso da Nina com o que revisar ----------
+
+/**
+ * "⚠️ Revise: o texto usa clichê (x); fala de y…. <motivo>" → "Confira antes de aprovar: o texto usa
+ * clichê (x); fala de y…." (o que conferir, sem o motivo do roteiro), em até ~180 caracteres.
+ */
+export function reviseNote(rationale: string): string {
+  const what = /^⚠️ Revise:\s*(.+?)\.(?:\s|$)/.exec(rationale)?.[1]?.trim();
+  if (!what) return "Confira o texto antes de aprovar.";
+  const clipped = what.length > 180 ? `${what.slice(0, 177).replace(/\s+\S*$/, "")}…` : what;
+  return `Confira antes de aprovar: ${clipped}.`;
 }

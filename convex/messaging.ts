@@ -39,6 +39,7 @@ import {
   businessListMessage,
   captionQuestion,
   confirmMessages,
+  type ConfirmOutcome,
   defaultFilename,
   GENERIC_ERROR,
   HELP_MESSAGE,
@@ -661,7 +662,7 @@ async function queuedTurn(ctx: MutationCtx, provider: Provider, address: string)
 export async function confirmFromChannelHandler(
   ctx: MutationCtx,
   args: { provider: Provider; address: string; messageId: string; accept: boolean; final?: boolean },
-): Promise<{ ok: boolean; message: string; needsFinal?: boolean; batch?: boolean; already?: boolean }> {
+): Promise<ConfirmOutcome> {
   const { provider, address, messageId, accept, final } = args;
   const id = ctx.db.normalizeId("chatMessages", messageId);
   const msg = id ? await ctx.db.get(id) : null;
@@ -677,7 +678,15 @@ export async function confirmFromChannelHandler(
   ).catch(() => {
     throw new ConvexError("Essa conversa não foi encontrada.");
   });
-  return resolvePendingAction(ctx, { msg, thread, tenant, accept, final, channel: provider, ...originOf(provider, address) });
+  const out = await resolvePendingAction(ctx, { msg, thread, tenant, accept, final, channel: provider, ...originOf(provider, address) });
+  // QA-T4: legenda/estilo trocados com o post ainda esperando OK: o próximo passo (Aprovar) vem junto.
+  const items = actionsOf(msg);
+  if (accept && out.ok && !out.already && !out.needsFinal && items.length === 1 && /^(?:editar_legenda|mudar_estilo)$/.test(items[0].tool)) {
+    const pid = ctx.db.normalizeId("posts", String((parseArgs(items[0].args) as { post_id?: unknown }).post_id ?? ""));
+    const post = pid ? await ctx.db.get(pid) : null;
+    if (post?.status === "aprovacao" && can(tenant.role, "conteudo_publicar")) return { ...out, nextPost: { postId: post._id, title: post.title } };
+  }
+  return out;
 }
 
 export const confirmFromChannel = internalMutation({
@@ -1158,7 +1167,10 @@ export const deliverReply = internalAction({
     const data = await ctx.runQuery(internal.messaging.replyContext, { messageId });
     if (!data) return;
     const io = providerOf(data.provider);
-    await io.send(ctx, data.to, replyMessages(data, messageId, data.provider));
+    // QA-T4: "posta o X" com o post barrado pela trava: no lugar das 3 saídas em texto (sem botão), o
+    // cartão do bloqueio com os 3 botões. Já avisado a esta conta: segue o texto do modelo.
+    const block: OutMsg[] | null = data.pending ? null : await ctx.runMutation(internal.messaging.blockCardForReply, { messageId });
+    await io.send(ctx, data.to, block?.length ? block : replyMessages(data, messageId, data.provider));
     if (previewPostId)
       await sendPreview(ctx, {
         businessId: data.businessId,
@@ -1727,6 +1739,29 @@ async function blockedTapMessages(
   if (!(await claimBlockNotice(ctx, fresh, `${provider}:${address}`))) return [];
   return blockCardMessages(blockCardOf(fresh, tenant.role), provider);
 }
+
+/**
+ * QA-T4: a resposta do copiloto tentou aprovar/publicar e a trava barrou (ferramenta com erro): o cartão
+ * do bloqueio (uma vez por post + motivo + conta), para o dono escolher pelos botões. null = não é o caso.
+ */
+export const blockCardForReply = internalMutation({
+  args: { messageId: v.id("chatMessages") },
+  handler: async (ctx, { messageId }): Promise<OutMsg[] | null> => {
+    const msg = await ctx.db.get(messageId);
+    const thread = msg ? await ctx.db.get(msg.threadId) : null;
+    if (!msg || !thread?.userId) return null;
+    const call = (msg.toolCalls ?? []).find((c) => (c.name === "aprovar_post" || c.name === "publicar_agora") && c.status === "erro");
+    if (!call) return null;
+    const postId = ctx.db.normalizeId("posts", String((parseArgs(call.args ?? "") as { post_id?: unknown }).post_id ?? ""));
+    const post = postId ? await ctx.db.get(postId) : null;
+    const channel = channelOf(msg, thread);
+    if (!post || post.businessId !== thread.businessId || !isMessagingChannel(channel)) return null;
+    const tenant = await membershipOf(ctx, thread.userId, thread.businessId);
+    const address = await addressFor(ctx, channel, thread.businessId, thread.userId, thread._id);
+    if (!tenant || !address || !can(tenant.role, "conteudo_publicar")) return null;
+    return blockedTapMessages(ctx, post, tenant, channel, address);
+  },
+});
 
 export const blockActionFromChannel = internalMutation({
   args: {

@@ -143,7 +143,16 @@ export function businessListMessage(byCommand: boolean, candidates: Array<{ busi
   };
 }
 
-export type ConfirmOutcome = { ok: boolean; message: string; needsFinal?: boolean; batch?: boolean; already?: boolean };
+export type ConfirmOutcome = {
+  ok: boolean;
+  message: string;
+  needsFinal?: boolean;
+  batch?: boolean;
+  already?: boolean;
+  cancelled?: boolean;
+  /** QA-T4: post que segue esperando OK depois da troca (legenda/estilo): o botão Aprovar vem junto. */
+  nextPost?: { postId: string; title: string };
+};
 
 /**
  * Resultado do botão ✅/✖️: o 2º toque (irreversível) ou o texto do resultado. Cartão já resolvido (toque
@@ -153,6 +162,9 @@ export function confirmMessages(
   out: ConfirmOutcome,
   route: { kind: "confirmar" | "cancelar" | "confirmar_final"; messageId: string },
 ): OutMsg[] {
+  // QA-T4: ✅ num cartão já cancelado: diz que não vale mais (o 2º ✖️ segue em silêncio).
+  if (out.already && out.cancelled && route.kind !== "cancelar")
+    return [{ kind: "text", text: "Esse pedido foi cancelado. Se quiser, é só me pedir de novo." }];
   if (out.already) return [];
   if (out.needsFinal)
     return [
@@ -172,6 +184,17 @@ export function confirmMessages(
         ? `✅ Feito: ${out.message}.`
         : "Cancelado."
       : `Não deu: ${out.message}`;
+  if (out.nextPost)
+    return [
+      {
+        kind: "buttons",
+        body: `${text}\n\n*${out.nextPost.title}* segue esperando o seu OK.`,
+        buttons: [
+          { id: replyId({ kind: "aprovar_post", postId: out.nextPost.postId }), title: "Aprovar e publicar" },
+          { id: replyId({ kind: "editar_post", postId: out.nextPost.postId }), title: "Editar no app" },
+        ],
+      },
+    ];
   return [{ kind: "text", text }];
 }
 
@@ -287,13 +310,11 @@ export function previewMessages(p: PreviewData, postId: string, link: string, pr
   }
   if (p.videoUrl && p.videoTooBig)
     messages.push({ kind: "text", text: `O vídeo é grande para o ${PROVIDER_LABEL[provider]}. Assista aqui: ${p.videoUrl}` });
-  messages.push({
-    kind: "text",
-    text:
-      p.format === "reel" && !p.videoUrl
-        ? `🎬 *Veja o Reel* e toque em *Gerar vídeo* (abre no celular, vale 48 h):\n${link}\n\nAssim que o vídeo ficar pronto, eu mando ele aqui.`
-        : `👀 Prévia completa, do jeito que vai para o Instagram (vale 48 h):\n${link}`,
-  });
+  // QA-T4: o link vai junto da pergunta com os botões (uma mensagem a menos por prévia).
+  const linkText =
+    p.format === "reel" && !p.videoUrl
+      ? `🎬 *Veja o Reel* e toque em *Gerar vídeo* (abre no celular, vale 48 h):\n${link}\n\nAssim que o vídeo ficar pronto, eu mando ele aqui.`
+      : `👀 Prévia completa, do jeito que vai para o Instagram (vale 48 h):\n${link}`;
   // QA-C: "Aprovar e publicar" só com o post esperando OK. Agendado já foi aprovado: publicar antes do
   // horário é o "publica agora" do copiloto (com a confirmação dupla), não um toque no cartão.
   const buttons = [
@@ -303,7 +324,17 @@ export function previewMessages(p: PreviewData, postId: string, link: string, pr
   ];
   messages.push({
     kind: "buttons",
-    body: p.canPublish ? "O que faço com este post?" : "Seu papel não aprova posts; dá para ver e editar no app.",
+    body: `${linkText}\n\n${
+      !p.canPublish
+        ? "Seu papel não aprova posts; dá para ver e editar no app."
+        : p.status === "aprovacao"
+          ? "O que faço com este post?"
+          : p.status === "agendado"
+            ? "Já está agendado. Para mudar o horário, é só me dizer."
+            : p.status === "publicado"
+              ? "Esse post já foi publicado."
+              : "Para mudar algo, abra no app."
+    }`,
     buttons,
   });
   return messages;

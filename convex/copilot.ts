@@ -54,6 +54,8 @@ import {
   buildSystemPrompt,
   emptyAnswerFallback,
   dropUnbackedDone,
+  reviseNote,
+  isCancelText,
   writeErrorHint,
   importanceLabel,
   compactReviews,
@@ -323,6 +325,8 @@ export async function startTurn(
     if (await threadBusy(ctx, thread._id, now)) throw new ConvexError("Ainda estou respondendo a última mensagem.");
     id = thread._id;
     await ctx.db.patch(id, { updatedAt: now, lastUserAt: now, userTurns: (thread.userTurns ?? 0) + 1 });
+    // QA-T4: "deixa, cancela" com um cartão esperando cancela o cartão de verdade (o modelo responde em cima).
+    if (isCancelText(clean)) await cancelOpenCard(ctx, thread, { channel, phone: args.phone, telegramUserId: args.telegramUserId });
   } else {
     id = await openThread(ctx, { businessId, userId, title: threadTitle(clean), channel, now, tgUserId: args.threadTgUserId });
     await ctx.db.patch(id, { lastUserAt: now, userTurns: 1 });
@@ -377,7 +381,7 @@ export function actionsOf(msg: Pick<Doc<"chatMessages">, "pendingAction" | "pend
 }
 
 /** `already`: o cartão já tinha sido resolvido (2º toque/callback repetido): o canal não responde nada. */
-export type ConfirmResult = { ok: boolean; message: string; needsFinal?: boolean; batch?: boolean; already?: boolean };
+export type ConfirmResult = { ok: boolean; message: string; needsFinal?: boolean; batch?: boolean; already?: boolean; cancelled?: boolean };
 
 /**
  * O dono confirma (ou recusa) a(s) ação(ões) proposta(s) pelo copiloto. Nunca lança depois de validar:
@@ -395,6 +399,27 @@ export const confirmAction = authedMutation({
     return resolvePendingAction(ctx, { msg, thread, tenant, accept, final, channel: "web" });
   },
 });
+
+/** QA-T4: recusa o cartão ainda aberto da última resposta (o "cancela" por escrito). Nunca lança. */
+async function cancelOpenCard(
+  ctx: MutationCtx,
+  thread: Doc<"chatThreads">,
+  who: { channel: Channel; phone?: string; telegramUserId?: string },
+): Promise<void> {
+  const last = await ctx.db
+    .query("chatMessages")
+    .withIndex("by_thread", (q) => q.eq("threadId", thread._id))
+    .order("desc")
+    .first();
+  if (!last || last.role !== "assistant" || last.status !== "ok" || !actionsOf(last).some((a) => !a.outcome) || !thread.userId) return;
+  const tenant = await membershipOf(ctx, thread.userId, thread.businessId);
+  if (!tenant) return;
+  try {
+    await resolvePendingAction(ctx, { msg: last, thread, tenant, accept: false, ...who });
+  } catch {
+    // Cartão de outra pessoa/conta: fica como está (o modelo responde normalmente).
+  }
+}
 
 /**
  * Confirma/recusa as ações pendentes de uma mensagem (web e WhatsApp). Quem chama já conferiu que a
@@ -437,7 +462,9 @@ export async function resolvePendingAction(
   if (denied) throw new ConvexError(denied);
   if (items.every((i) => i.outcome)) {
     const failed = items.every((i) => i.outcome?.status === "erro");
-    return { ok: !failed, message: "Esta ação já foi resolvida.", already: true };
+    // QA-T4: cartão cancelado (botão ou "cancela" por escrito): o toque no ✅ antigo diz isso, sem silêncio.
+    const cancelled = items.every((i) => i.outcome?.status === "recusada");
+    return { ok: !failed, message: "Esta ação já foi resolvida.", already: true, ...(cancelled ? { cancelled } : {}) };
   }
   const now = Date.now();
   const open = items.map((item, index) => ({ item, index })).filter(({ item }) => !item.outcome);
@@ -1747,7 +1774,8 @@ function jobSuccessText(
     const notes: string[] = [];
     if (/roteiro base/i.test(post.rationale))
       notes.push("A IA estava fora do ar, então é um roteiro base: revise o texto antes de aprovar.");
-    else if (post.rationale.startsWith("⚠️ Revise")) notes.push("Ela deixou um alerta para você revisar o texto antes de aprovar.");
+    // QA-T4: diz O QUE conferir ("o texto usa clichê (…)"); "deixou um alerta" sozinho não dizia nada.
+    else if (post.rationale.startsWith("⚠️ Revise")) notes.push(reviseNote(post.rationale));
     if (post.format === "reel" && !whatsapp) notes.push("É um Reel: gere o vídeo no Estúdio antes de aprovar.");
     return [
       `A Nina terminou: **“${short(post.title, 90)}”** está na fila de aprovação${whatsapp ? ". Mando a prévia aqui embaixo." : " no Estúdio."}`,

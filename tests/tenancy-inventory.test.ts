@@ -78,6 +78,11 @@ const CLASSIFICATION: Record<string, Access> = {
   "copilot.threads": "read",
   "copilot.messages": "read",
   "copilot.send": "copiloto_usar",
+  "copilot.activeThread": "read",
+  "copilot.prefs": "read",
+  // Autonomia e avisos do próprio usuário; tipos de post/resposta conferem a capacidade dentro.
+  "copilot.setAutonomy": "copiloto_usar",
+  "copilot.setNotices": "copiloto_usar",
   "copilot.confirmAction": "authed",
   "ingest/store.reputation": "read",
   "ingest/store.recentRuns": "read",

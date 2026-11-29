@@ -124,7 +124,8 @@ export default defineSchema({
     topFormats: v.array(v.string()),
     strengths: v.array(v.string()),
     notes: v.string(),
-    origin: v.union(v.literal("seed"), v.literal("firecrawl"), v.literal("places")),
+    // "manual": cadastrado pelo dono (copiloto `adicionar_concorrente`); nota/volume ficam 0 até a Places preencher.
+    origin: v.union(v.literal("seed"), v.literal("firecrawl"), v.literal("places"), v.literal("manual")),
     sources: v.array(v.object({ title: v.string(), url: v.string() })),
     updatedAt: v.number(),
   }).index("by_business", ["businessId"]),
@@ -438,8 +439,14 @@ export default defineSchema({
     summary: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
-    // Canal da conversa: sem campo = web; "whatsapp" = a resposta também é entregue no WhatsApp (convex/whatsapp).
+    // Canal em que a conversa NASCEU (sem campo = web). A conversa é uma só para web e WhatsApp: o canal
+    // de cada resposta vem de chatMessages.channel (este campo só vale para mensagens antigas, sem canal).
     channel: v.optional(v.literal("whatsapp")),
+    // Janela de memória (lib/autonomy.threadExpired): última pergunta do usuário e quantas trocas houve.
+    lastUserAt: v.optional(v.number()),
+    userTurns: v.optional(v.number()),
+    // Conversa anterior (o resumo dela foi herdado quando esta abriu).
+    previousThreadId: v.optional(v.id("chatThreads")),
   })
     .index("by_business", ["businessId", "updatedAt"])
     .index("by_business_user", ["businessId", "userId", "updatedAt"]),
@@ -481,6 +488,34 @@ export default defineSchema({
         ),
       }),
     ),
+    // Várias ações num turno ("Vou fazer 3 coisas…"): um cartão/botão confirma o lote. Com uma só ação,
+    // pendingAction (acima) é igual ao primeiro item; com duas ou mais, pendingAction é o primeiro e o lote
+    // inteiro está aqui (cada item com o próprio resultado).
+    pendingActions: v.optional(
+      v.array(
+        v.object({
+          tool: v.string(),
+          args: v.string(),
+          label: v.string(),
+          outcome: v.optional(
+            v.object({
+              status: v.union(v.literal("confirmada"), v.literal("recusada"), v.literal("erro")),
+              message: v.string(),
+              at: v.number(),
+            }),
+          ),
+        }),
+      ),
+    ),
+    // Ação irreversível (publicar agora, convidar, autonomia automática): o 1º clique repete o resumo e
+    // arma; só o 2º clique (até 10 min depois) executa.
+    armedAt: v.optional(v.number()),
+    // Canal desta mensagem (sem campo = canal da conversa). A resposta vai para o canal da pergunta.
+    channel: v.optional(v.union(v.literal("web"), v.literal("whatsapp"))),
+    // Quem originou o turno: a confirmação só vale do mesmo usuário (e, no WhatsApp, do mesmo telefone).
+    origin: v.optional(v.object({ userId: v.id("users"), phone: v.optional(v.string()) })),
+    // Ações que a autonomia executou sozinha neste turno (para o resumo e para a tela).
+    autoDone: v.optional(v.array(v.object({ tool: v.string(), label: v.string(), result: v.string() }))),
     // Perguntas de continuação clicáveis (determinísticas, a partir das ferramentas usadas).
     suggestions: v.optional(v.array(v.string())),
     createdAt: v.number(),
@@ -504,6 +539,13 @@ export default defineSchema({
     postId: v.optional(v.id("posts")),
     createdAt: v.number(),
     finishedAt: v.optional(v.number()),
+    // Retentativa (lib/autonomy.retryDelayMs): tentativas feitas, quando a atual começou/começa e o último erro.
+    attempts: v.optional(v.number()),
+    nextRunAt: v.optional(v.number()),
+    lastError: v.optional(v.string()),
+    // Canal para onde vai o aviso de "terminou" (sem campo = canal da conversa) e o telefone que pediu.
+    channel: v.optional(v.union(v.literal("web"), v.literal("whatsapp"))),
+    originPhone: v.optional(v.string()),
   })
     .index("by_business", ["businessId", "createdAt"])
     .index("by_thread", ["threadId", "createdAt"]),
@@ -667,6 +709,32 @@ export default defineSchema({
 
   // Diário do dia (convex/diary): o que o dono contou hoje (voz ou texto) alimenta Nina, Maya e o copiloto.
   // Nunca guarda áudio: o arquivo é apagado logo depois da transcrição. Convidado da demo: só ele vê as dele.
+  // Preferências do dono no copiloto (por negócio + usuário), sempre no prompt do sistema: autonomia por
+  // tipo (o que o Boca faz sozinho), avisos (resumo diário ou tudo, e a hora) e preferências curtas aprendidas.
+  ownerPrefs: defineTable({
+    businessId: v.id("businesses"),
+    userId: v.id("users"),
+    autonomy: v.optional(
+      v.object({
+        post: v.optional(v.union(v.literal("automatico"), v.literal("so_com_ok"))),
+        reel: v.optional(v.union(v.literal("automatico"), v.literal("so_com_ok"))),
+        carrossel: v.optional(v.union(v.literal("automatico"), v.literal("so_com_ok"))),
+        resposta_positiva: v.optional(v.union(v.literal("automatico"), v.literal("so_com_ok"))),
+        resposta_negativa: v.optional(v.union(v.literal("automatico"), v.literal("so_com_ok"))),
+      }),
+    ),
+    notices: v.optional(v.object({ mode: v.union(v.literal("resumo_diario"), v.literal("tudo")), hour: v.number() })),
+    learned: v.optional(v.array(v.object({ text: v.string(), at: v.number() }))),
+    // Controle dos avisos: dia (Brasília) do último resumo e corte do último "pedido de OK" enviado.
+    lastDigestDay: v.optional(v.string()),
+    okNoticeAt: v.optional(v.number()),
+    // Quando a autonomia de respostas foi ligada: só avaliações que chegarem depois são aprovadas sozinhas.
+    autonomySince: v.optional(v.number()),
+    updatedAt: v.number(),
+  })
+    .index("by_business_user", ["businessId", "userId"])
+    .index("by_business", ["businessId"]),
+
   diaryEntries: defineTable({
     businessId: v.id("businesses"),
     userId: v.id("users"),

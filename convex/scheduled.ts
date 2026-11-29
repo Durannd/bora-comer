@@ -1,6 +1,7 @@
 import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
-import { finishJobDoc, JOB_STALE_MS } from "./copilot";
+import { attemptStart, finishJobDoc, JOB_STALE_MS, retryOrFail } from "./copilot";
+import { MAX_JOB_ATTEMPTS } from "./lib/autonomy";
 import { AUTO_MIN_UNITS, autoKeyOf } from "./ingest/sync";
 import { consecutiveErrorsByKey, providersDue } from "./lib/alerts";
 import { brDay } from "./lib/clicks";
@@ -66,14 +67,19 @@ export const watchdog = internalMutation({
       for (const m of media)
         if ((m.status === "analisando" || m.status === "pendente") && m.createdAt < cutoff)
           await ctx.db.patch(m._id, { status: "erro", error: "A análise não terminou — clique em reanalisar" });
-      // Pedido do copiloto cuja action morreu: a conversa que pediu recebe o aviso (nunca fica em silêncio).
+      // Pedido do copiloto cuja tentativa morreu (action morta): tenta de novo com espera crescente; sem
+      // tentativas sobrando, a conversa que pediu recebe o aviso (nunca fica em silêncio).
       const jobs = await ctx.db
         .query("copilotJobs")
         .withIndex("by_business", (q) => q.eq("businessId", b._id).gte("createdAt", Date.now() - 24 * 3600000))
         .collect();
-      for (const j of jobs)
-        if (j.status === "rodando" && j.createdAt < Date.now() - JOB_STALE_MS)
+      for (const j of jobs) {
+        if (j.status !== "rodando" || attemptStart(j) >= Date.now() - JOB_STALE_MS) continue;
+        const attempt = j.attempts ?? 1;
+        if (attempt >= MAX_JOB_ATTEMPTS)
           await finishJobDoc(ctx, { jobId: j._id, ok: false, error: "Demorou demais e parou no meio. Pode pedir de novo." });
+        else await retryOrFail(ctx, j._id, attempt, "a tentativa anterior parou no meio");
+      }
     }
   },
 });

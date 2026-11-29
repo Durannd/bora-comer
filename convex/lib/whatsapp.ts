@@ -7,6 +7,8 @@ export const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
 
 /** Janela de atendimento da Meta: mensagem livre só até 24h depois da última mensagem do usuário. */
 export const SERVICE_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** Anti-replay: mensagem do webhook com timestamp mais velho que isso (ou no futuro além disso) é descartada. */
+export const MAX_MESSAGE_AGE_MS = 5 * 60 * 1000;
 /** Rate limit simples por telefone (mensagens recebidas). */
 export const RATE_LIMIT = { max: 20, windowMs: 10 * 60 * 1000 };
 /** Limite de texto do WhatsApp é 4096; deixamos folga. */
@@ -107,11 +109,21 @@ export function parseWebhook(body: unknown, phoneNumberId: string): InboundMessa
         const from = str(m.from)?.replace(/\D/g, "");
         const type = str(m.type);
         if (!wamid || !from || !type || wamid.length > 200) continue;
-        out.push({ wamid, from, type, timestamp: Number(m.timestamp) * 1000 || Date.now(), payload: dropUndefined(payloadOf(type, m)) });
+        // Sem timestamp válido fica 0: o anti-replay (isFreshMessage) descarta.
+        out.push({ wamid, from, type, timestamp: Number(m.timestamp) * 1000 || 0, payload: dropUndefined(payloadOf(type, m)) });
       }
     }
   }
   return out;
+}
+
+/**
+ * Anti-replay: só vale mensagem com timestamp da Meta nos últimos 5 min (tolerância igual para relógio
+ * adiantado). Um corpo assinado capturado e reenviado depois disso é ignorado.
+ */
+export function isFreshMessage(timestampMs: number, now = Date.now(), maxAgeMs = MAX_MESSAGE_AGE_MS): boolean {
+  if (!Number.isFinite(timestampMs) || timestampMs <= 0) return false;
+  return now - timestampMs <= maxAgeMs && timestampMs - now <= maxAgeMs;
 }
 
 export type DeliveryStatus = { wamid: string; status: string; error?: string };
@@ -212,13 +224,14 @@ export function command(text: string | undefined): "trocar_negocio" | "ajuda" | 
 // ---------- Botões e listas (ids carregam a intenção + o id do documento) ----------
 
 export type ReplyAction =
-  | { kind: "confirmar" | "cancelar"; messageId: string }
+  | { kind: "confirmar" | "cancelar" | "confirmar_final"; messageId: string }
   | { kind: "negocio"; businessId: string }
   | { kind: "aprovar_post" | "editar_post" | "rejeitar_post"; postId: string };
 
 const PREFIX: Record<ReplyAction["kind"], string> = {
   confirmar: "ok",
   cancelar: "no",
+  confirmar_final: "fin",
   negocio: "biz",
   aprovar_post: "pub",
   editar_post: "edit",
@@ -237,7 +250,7 @@ export function parseReplyId(raw: string | undefined): ReplyAction | null {
   const [, prefix, id] = m;
   const kind = (Object.keys(PREFIX) as ReplyAction["kind"][]).find((k) => PREFIX[k] === prefix);
   if (!kind) return null;
-  if (kind === "confirmar" || kind === "cancelar") return { kind, messageId: id };
+  if (kind === "confirmar" || kind === "cancelar" || kind === "confirmar_final") return { kind, messageId: id };
   if (kind === "negocio") return { kind, businessId: id };
   return { kind, postId: id };
 }
@@ -285,7 +298,9 @@ export type OutboundMessage =
   | { kind: "text"; text: string }
   | { kind: "buttons"; body: string; buttons: Array<{ id: string; title: string }> }
   | { kind: "list"; body: string; button: string; rows: Array<{ id: string; title: string; description?: string }> }
-  | { kind: "image" | "video"; link: string; caption?: string };
+  | { kind: "image" | "video"; link: string; caption?: string }
+  // Template aprovado pela Meta: o único que sai FORA da janela de 24h (um parâmetro de texto no corpo).
+  | { kind: "template"; name: string; language: string; bodyText: string };
 
 /** Corpo JSON da Graph API, já dentro dos limites (corpo 1024, botão 20, até 3 botões, lista até 10 linhas). */
 export function graphPayload(to: string, message: OutboundMessage): Record<string, unknown> {
@@ -312,6 +327,16 @@ export function graphPayload(to: string, message: OutboundMessage): Record<strin
               .slice(0, 3)
               .map((b) => ({ type: "reply", reply: { id: b.id.slice(0, 256), title: clip(b.title, 20) } })),
           },
+        },
+      };
+    case "template":
+      return {
+        ...base,
+        type: "template",
+        template: {
+          name: message.name,
+          language: { code: message.language },
+          components: [{ type: "body", parameters: [{ type: "text", text: templateParam(message.bodyText) }] }],
         },
       };
     case "list":
@@ -347,9 +372,23 @@ export function previewOf(message: OutboundMessage): string {
     case "buttons":
     case "list":
       return clip(message.body, 80);
+    case "template":
+      return clip(`[${message.name}] ${message.bodyText}`, 80);
     default:
       return clip(message.caption ?? message.kind, 80);
   }
+}
+
+/** Parâmetro de template: a Meta recusa quebra de linha, tab e mais de 4 espaços seguidos (e corta em 1024). */
+export function templateParam(text: string): string {
+  return clip(
+    text
+      .replace(/[\r\n\t]+/g, " · ")
+      .replace(/ {4,}/g, "   ")
+      .replace(/(?: · ){2,}/g, " · ")
+      .trim(),
+    1000,
+  );
 }
 
 /** URL de download da mídia só de host da Meta (o token vai junto no cabeçalho). */

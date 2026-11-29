@@ -28,6 +28,7 @@ import {
   toolsFor,
   compactJobs,
   compactRecentWork,
+  dropFakeButtons,
   dropPhantomProgress,
   dropPrematureDone,
   duplicatePostNotice,
@@ -418,8 +419,11 @@ export async function resolvePendingAction(
         });
         outcomes.set(index, { status: "confirmada", message: result });
       } catch (error) {
+        // QA-A: biblioteca vazia no Telegram/WhatsApp ensina a mandar as fotos ali mesmo (não "suba no Estúdio").
         const reason =
-          error instanceof ConvexError ? String(error.data) : "Não consegui concluir a ação agora. Tente de novo em instantes.";
+          error instanceof ConvexError
+            ? libraryHint(String(error.data), channel)
+            : "Não consegui concluir a ação agora. Tente de novo em instantes.";
         outcomes.set(index, { status: "erro", message: reason });
       }
     }
@@ -500,6 +504,10 @@ const FORMAT_OF: Record<string, "reel" | "carrossel" | "foto" | undefined> = { r
 const KNOWLEDGE_LABEL: Record<string, string> = { oferta: "oferta", fato: "fato", nao_fazer: "o que nunca dizer", historia: "história" };
 
 type DbReader = GenericDatabaseReader<DataModel>;
+
+/** Começo do erro de Reel sem vídeo (aprovar/publicar): no canal vira a prévia que gera o vídeo (QA-A). */
+const REEL_VIDEO_MISSING = "o vídeo do Reel ainda não foi gerado";
+const REEL_RENDER_REQUESTED = "esse Reel ainda não tinha vídeo, então pedi para gerar agora";
 
 /** Confere a proposta contra o banco e devolve o rótulo construído pelo servidor (nunca texto do modelo). */
 async function describeWrite(
@@ -688,7 +696,7 @@ async function describeWrite(
       const reelNotReady = p.format === "reel" && (p.render.status !== "pronto" || !p.render.url);
       if (tool === "aprovar_post") {
         if (p.status !== "aprovacao") return { erro: `esse post não está aguardando aprovação (status: ${p.status})` };
-        if (reelNotReady) return { erro: "o vídeo do Reel ainda não foi gerado: abra o Estúdio e clique em Gerar vídeo antes de aprovar" };
+        if (reelNotReady) return { erro: `${REEL_VIDEO_MISSING}: abra o Estúdio e clique em Gerar vídeo antes de aprovar` };
         return {
           label: `Aprovar e agendar ${title} (${whenBr(p.scheduledFor)})`,
           args: { post_id: p._id },
@@ -697,7 +705,7 @@ async function describeWrite(
       }
       if (tool === "publicar_agora") {
         if (p.status !== "agendado") return { erro: "só dá para publicar agora um post já aprovado (agendado)" };
-        if (reelNotReady) return { erro: "o vídeo do Reel ainda não foi gerado: gere no Estúdio primeiro" };
+        if (reelNotReady) return { erro: `${REEL_VIDEO_MISSING}: gere no Estúdio primeiro` };
         return { label: `Publicar AGORA no Instagram (não dá para desfazer): ${title}`, args: { post_id: p._id } };
       }
       if (tool === "rejeitar_post") {
@@ -812,7 +820,7 @@ async function describeWrite(
         ...(modo ? [modo === "tudo" ? "avisar tudo na hora" : "um resumo por dia (urgências na hora)"] : []),
         ...(hora !== null ? [`resumo às ${hora}h`] : []),
       ];
-      return { label: `Avisos no WhatsApp: ${parts.join(", ")}`, args: { ...(modo ? { modo } : {}), ...(hora !== null ? { hora } : {}) } };
+      return { label: `Avisos: ${parts.join(", ")}`, args: { ...(modo ? { modo } : {}), ...(hora !== null ? { hora } : {}) } };
     }
     case "definir_canal": {
       const canal = s("canal");
@@ -993,7 +1001,8 @@ async function executeWrite(
       const business = (await ctx.db.get(businessId))!;
       if (!userId) throw new ConvexError("entre na sua conta para criar o link");
       const link = await ensureLinkForPost(ctx, { business, userId }, (await ctx.db.get(args.post_id as Id<"posts">))!);
-      const site = (process.env.SITE_URL ?? "").replace(/\/+$/, "");
+      // QA-A: o /r/ mora no site público (APP_URL); SITE_URL é o do Convex Auth (localhost no dev).
+      const site = (process.env.APP_URL || process.env.SITE_URL || "").replace(/\/+$/, "");
       return `link rastreado pronto: ${site}/r/${link.code}`;
     }
     case "mover_ordem_servico": {
@@ -1984,6 +1993,8 @@ async function runReadTool(
       return {
         comparacao_justa: fairRatingComparison(business?.name ?? "Seu negócio", st.bySource, rows),
         itens: rows.slice(0, 12).map((c) => ({
+          // QA-A: sem o id, gerar_contra_ataque ("use um id de concorrentes") nunca podia ser chamado.
+          id: c._id,
           nome: c.name,
           bairro: c.neighborhood,
           posts_por_semana: c.postsPerWeek,
@@ -2552,7 +2563,7 @@ export const respond = internalAction({
       const polish = (text: string) =>
         fixStrayDecimals(
           dropPhantomProgress(
-            dropPrematureDone(dropPhantomCardMention(unbacked(stripIds(text)), Boolean(pending)), Boolean(pending)),
+            dropPrematureDone(dropPhantomCardMention(unbacked(dropFakeButtons(stripIds(text))), Boolean(pending)), Boolean(pending)),
             Boolean(pending) || autoDone.length > 0 || context.runningJobs > 0 || context.runningAgents > 0,
           ),
         );
@@ -2656,6 +2667,25 @@ export const respond = internalAction({
             args: JSON.stringify(args),
           });
           if ("erro" in checked) {
+            // QA-A: no Telegram/WhatsApp não existe "Gerar vídeo no Estúdio". Reel sem vídeo: manda a prévia
+            // (o servidor gera o MP4 e ele volta aqui com o botão Aprovar e publicar) e encerra com isso.
+            if (
+              isMessagingChannel(context.channel) &&
+              (name === "aprovar_post" || name === "publicar_agora") &&
+              checked.erro.startsWith(REEL_VIDEO_MISSING)
+            ) {
+              const sent = (await runReadTool(ctx, context.threadId, "enviar_previa_whatsapp", { post_id: args.post_id }, context).catch(
+                () => ({ erro: "falha" }),
+              )) as { ok?: boolean };
+              if (sent.ok) {
+                responses[k] = {
+                  response: wrap({ status: REEL_RENDER_REQUESTED }),
+                  call: { name: "enviar_previa_whatsapp", args: JSON.stringify(args).slice(0, 500), status: "ok", resultSummary: "vídeo do Reel sendo gerado" },
+                  stop: REEL_RENDER_REQUESTED,
+                };
+                continue;
+              }
+            }
             lastWriteError = { tool: name, erro: checked.erro };
             responses[k] = {
               response: wrap({ erro: checked.erro, ...writeErrorHint(name, Date.now()) }),

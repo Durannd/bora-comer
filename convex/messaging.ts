@@ -55,6 +55,7 @@ import {
 } from "./lib/messaging/types";
 import { can, deniedMessage, type Capability } from "./lib/permissions";
 import { consumeBudget } from "./lib/protect";
+import { renderEndpoint } from "./lib/render";
 import { computeStats } from "./lib/stats";
 import { hasAnyChannel, membershipsOfTelegram, telegramsOfMembership } from "./lib/telegramLinks";
 import { isDemoUser, membershipOf, visibleToViewer, type Tenant } from "./lib/tenancy";
@@ -662,6 +663,11 @@ export const postDecision = internalMutation({
       const missingVideo = post.format === "reel" && !(post.render.status === "pronto" && post.render.url);
       const missingSlides = Boolean(post.slides?.length) && (post.slideImages?.length ?? 0) !== post.slides!.length;
       if (missingVideo || missingSlides) {
+        // QA-A: sem o render do servidor configurado, "eu mando aqui quando ficar pronto" nunca chegaria.
+        if (!renderEndpoint({ RENDER_API_URL: process.env.RENDER_API_URL, APP_URL: process.env.APP_URL, SITE_URL: process.env.SITE_URL, RENDER_SECRET: process.env.RENDER_SECRET }))
+          return missingVideo
+            ? "Este Reel ainda não tem vídeo. Abra a prévia pelo link que mandei e toque em Gerar vídeo: o vídeo volta aqui e aí é só tocar em Aprovar."
+            : "As imagens dos slides ainda não foram geradas. Abra a prévia pelo link que mandei (ou o Estúdio no app) para gerar e aprovar.";
         if (post.serverRender?.status !== "erro" && tenant.userId)
           await ctx.scheduler.runAfter(0, internal.render.requestRenderForPost, {
             postId: post._id,
@@ -685,9 +691,10 @@ export const postDecision = internalMutation({
     }
     const fresh = (await ctx.db.get(post._id))!;
     await publishPostNow(ctx, fresh);
+    // QA-A: sem promessa de aviso que não existe; diz onde ver o resultado.
     return tenant.business.isDemo
-      ? "Aprovado! Publicando agora (na demo a publicação pode ser simulada). Eu aviso no app quando sair."
-      : "Aprovado! Publicando agora no Instagram. Acompanhe no Estúdio.";
+      ? "Aprovado! Publicando agora (na demo é simulado): em instantes o post aparece como publicado no Estúdio."
+      : "Aprovado! Publicando agora no Instagram. Se algo travar a publicação, eu aviso aqui; o resultado aparece no Estúdio.";
   },
 });
 

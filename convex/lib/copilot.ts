@@ -566,6 +566,12 @@ export function reviewsNotice(rows: Array<{ collectedVia?: string }>): string | 
     : `${sample} de ${rows.length} avaliações são de exemplo (sintéticas).`;
 }
 
+/** Sentimento pela nota, para avaliação ainda sem análise: 4–5 positivo, 3 neutro, 1–2 negativo. */
+export function sentimentFromRating(rating: number | undefined): "positivo" | "neutro" | "negativo" | undefined {
+  if (typeof rating !== "number") return undefined;
+  return rating >= 4 ? "positivo" : rating <= 2 ? "negativo" : "neutro";
+}
+
 export function filterReviews<T extends ReviewLike>(rows: T[], args: Record<string, unknown>, now = Date.now()): T[] {
   const fonte = typeof args.fonte === "string" ? args.fonte : "";
   const sentimento = typeof args.sentimento === "string" ? args.sentimento : "";
@@ -575,7 +581,8 @@ export function filterReviews<T extends ReviewLike>(rows: T[], args: Record<stri
   const dias = args.dias === undefined ? undefined : clampInt(args.dias, 1, 3650, 30);
   return rows
     .filter((s) => !fonte || s.source === fonte)
-    .filter((s) => !sentimento || s.sentiment === sentimento)
+    // QA-A: avaliação que a Lia ainda não analisou (sem sentimento) não some do filtro: vale a nota.
+    .filter((s) => !sentimento || (s.sentiment ?? sentimentFromRating(s.rating)) === sentimento)
     .filter((s) => !tema || (s.themes ?? []).some((t) => t.toLowerCase() === tema))
     .filter((s) => !texto || s.text.toLowerCase().includes(texto))
     .filter((s) => notaMax === undefined || (typeof s.rating === "number" && s.rating <= notaMax))
@@ -594,7 +601,7 @@ export function compactReviews(rows: ReviewLike[], args: Record<string, unknown>
       id: s._id,
       fonte: s.source,
       nota: s.rating ?? null,
-      sentimento: s.sentiment ?? null,
+      sentimento: s.sentiment ?? sentimentFromRating(s.rating) ?? null,
       temas: s.themes ?? [],
       data: new Date(s.date).toISOString().slice(0, 10),
       texto: short(s.text),
@@ -840,6 +847,16 @@ export function trimToLastSentence(text: string): string {
   return cut > t.length * 0.4 ? t.slice(0, cut + 1) : `${t}…`;
 }
 
+/**
+ * QA-A: o modelo às vezes escreve um "botão" no texto ("[Confirmar criação do link]"). Botão de verdade só
+ * o do cartão/canal: tira os de mentira (texto entre colchetes com verbo de botão).
+ */
+export function dropFakeButtons(text: string): string {
+  return text
+    .replace(/\s*\[(?:✅\s*|✖️\s*)?(?:confirmar|cancelar|aprovar|rejeitar|publicar|sim|n[ãa]o)\b[^\]\n]{0,40}\]/gi, "")
+    .trim();
+}
+
 /** Remove a menção a um cartão de confirmação quando nenhuma ação foi proposta de fato. */
 export function dropPhantomCardMention(text: string, hasPending: boolean): string {
   if (hasPending) return text;
@@ -915,6 +932,11 @@ const PREMATURE_DONE = [
   // "Marquei a ação como feita." no começo da frase, com o cartão ainda esperando.
   /^\s*(?:marquei|aprovei|adicionei|registrei|coloquei|criei|rodei|iniciei|publiquei|agendei|reagendei|rejeitei|convidei|anotei|gerei|pedi|mudei|ajustei|salvei|deixei|liguei|desliguei|respondi|tirei|dispensei)\b/i,
   /\b(?:a\s+nina|o\s+agente|a\s+maya|a\s+lia)\s+j[áa]\s+(?:come[çc]ou|est[áa]\s+trabalhando)\b/i,
+  // QA-A (eval com o modelo real, cartão ainda esperando): "Preparei um rascunho de Reel…", "Combinado,
+  // voltei a pedir seu OK…", "A Nina preparou um rascunho…", "Aqui está o link rastreado…".
+  /^\s*(?:(?:combinado|entendido|beleza|perfeito|ok|certo)\s*[!,.]\s*)?(?:j[áa]\s+)?(?:preparei|montei|fiz|enviei|troquei|atualizei|alterei|cadastrei|configurei|voltei|ativei|desativei|marquei|aprovei|agendei|reagendei|antecipei|publiquei|rejeitei|anotei|registrei|criei|gerei|mudei|ajustei|deixei|liguei|desliguei)\b/i,
+  /\b(?:a\s+nina|a\s+vera|o\s+theo|a\s+lia|a\s+maya)\s+(?:j[áa]\s+)?(?:preparou|fez|montou|criou|gerou|escreveu|terminou)\b/i,
+  /^\s*aqui\s+(?:est[áa]|est[ãa]o|vai|v[ãa]o)(?![\wÀ-ú])/i,
 ];
 
 /**
@@ -922,13 +944,21 @@ const PREMATURE_DONE = [
  * esperando a confirmação. Sem cartão, só tira o "Feito!/Pronto!" do começo de frase (nada foi executado
  * nesta resposta: execução só acontece no clique, com mensagem própria).
  */
+// QA-A: "Post do smash aprovado e agendado para amanhã." com o cartão ainda esperando (visto no eval com o
+// modelo real). Particípio de ação concluída numa afirmação, sem pergunta nem futuro/condição.
+const DONE_PARTICIPLE =
+  /\b(?:aprovad|agendad|reagendad|antecipad|publicad|rejeitad|cadastrad|anotad|registrad|alterad|trocad|atualizad|ativad|desativad|configurad|ajustad|salv|criad|gerad)[oa]s?\b/i;
+const NOT_A_CLAIM = /\?|\b(?:vou|vai|vamos|posso|podemos|pode|quer|querem|deseja|ser[áa]|ficar[áa]|ficaria|seria|assim que|depois que|quando|ao confirmar|se)(?![\wÀ-ú])/i;
+const claimsDone = (sentence: string) => DONE_PARTICIPLE.test(sentence) && !NOT_A_CLAIM.test(sentence);
+
 export function dropPrematureDone(text: string, hasPending: boolean): string {
   const sentences = text.split(/(?<=[.!?…])[ \t]+/);
   const kept = sentences
     .map((s) => {
       // "Certo, vou pedir à Nina." é só confirmação de entendimento: some a palavra, fica a frase.
       const t = hasPending ? s.replace(/^\s*(?:tudo certo|certo)\s*[!,:]\s*/i, "") : s;
-      if (hasPending) return PREMATURE_DONE.some((re) => re.test(t)) ? "" : t.charAt(0).toUpperCase() + t.slice(1);
+      if (hasPending)
+        return PREMATURE_DONE.some((re) => re.test(t)) || claimsDone(t) ? "" : t.charAt(0).toUpperCase() + t.slice(1);
       return s.replace(/^\s*(?:pronto|feito)\s*!\s*/i, "");
     })
     .filter((s) => s.trim());

@@ -83,6 +83,7 @@ function Cutout({
   t: number;
   shadow?: boolean;
 }) {
+  const [broken, setBroken] = useState(false);
   const { fps } = useVideoConfig();
   const sec = t / fps;
   const breathe = Math.sin(sec * Math.PI * 0.9);
@@ -95,14 +96,13 @@ function Cutout({
   const k = Math.min(1, 420 / width);
   const tilt =
     k * (sway * 1.3 + (expression === "piscadinha" ? -2.5 : expression === "surpreso" ? 1.5 : 0) + mouth * Math.sin(sec * 9) * 0.8);
-  // Miniatura "feliz" por cima: nos picos da fala (boca aberta com dentes) e nas piscadas (olho apertado).
-  const alt = character.thumbnailAltUrl
-    ? Math.max(
-        interpolate(mouth, [0.42, 0.62], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }),
-        blinkAt(t, fps) >= 1 ? 1 : 0,
-      )
-    : 0;
+  // Miniatura "feliz" no lugar da neutra: nos picos da fala (boca aberta com dentes) e nas piscadas (olho
+  // apertado, 4 quadros). Troca seca, sem meio-termo: a pose das duas difere um tico (cabeça e braços) e uma
+  // mistura desenharia contorno duplo.
+  const alt = Boolean(character.thumbnailAltUrl) && (mouth >= 0.62 || blinkAt(t, fps) >= 0.4);
   const img = { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" } as const;
+  // Miniatura que não carrega (404, site fora do ar) não derruba o render: o personagem só não aparece.
+  if (broken) return null;
   return (
     <div
       style={{
@@ -115,8 +115,10 @@ function Cutout({
         filter: shadow ? `drop-shadow(0 ${width * 0.02}px ${width * 0.035}px rgba(0,0,0,0.45))` : undefined,
       }}
     >
-      <Img src={character.thumbnailUrl!} style={img} />
-      {character.thumbnailAltUrl ? <Img src={character.thumbnailAltUrl} style={{ ...img, opacity: alt }} /> : null}
+      <Img src={character.thumbnailUrl!} style={{ ...img, opacity: alt ? 0 : 1 }} onError={() => setBroken(true)} />
+      {character.thumbnailAltUrl ? (
+        <Img src={character.thumbnailAltUrl} style={{ ...img, opacity: alt ? 1 : 0 }} onError={() => setBroken(true)} />
+      ) : null}
     </div>
   );
 }

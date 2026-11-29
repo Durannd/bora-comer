@@ -272,14 +272,16 @@ export function thumbVariant(path: string | undefined): string | undefined {
 
 /**
  * URL absoluta para o render no servidor: URL do storage passa direto; caminho público ("/characters/...")
- * ganha a base do site (APP_URL/SITE_URL). Sem base válida, undefined (o Reel sai sem o personagem).
+ * ganha a base do site (APP_URL/SITE_URL, só https público). Sem base válida, undefined (o Reel sai sem o personagem).
  */
 export function absoluteThumbUrl(pathOrUrl: string | null | undefined, base: string | undefined): string | undefined {
   if (!pathOrUrl) return undefined;
   if (/^https?:\/\//.test(pathOrUrl)) return pathOrUrl;
   if (!pathOrUrl.startsWith("/") || !base) return undefined;
   const b = base.trim().replace(/\/+$/, "");
-  return /^https?:\/\/[^/]+$/.test(b) ? `${b}${pathOrUrl}` : undefined;
+  // Mesma regra do banco de imagens (media.siteBase): só https público; localhost não é alcançável do servidor.
+  if (!/^https:\/\/[^/]+$/.test(b) || /\/\/(localhost|127\.|0\.0\.0\.0)/.test(b)) return undefined;
+  return `${b}${pathOrUrl}`;
 }
 
 /** Algo que muda a aparência mudou? (a miniatura pronta deixa de valer). */

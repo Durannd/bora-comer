@@ -161,6 +161,8 @@ describe("miniatura pronta (public/characters/thumbs)", () => {
     expect(absoluteThumbUrl(DEMO_THUMB, "https://boca.app/")).toBe(`https://boca.app${DEMO_THUMB}`);
     expect(absoluteThumbUrl(DEMO_THUMB, undefined)).toBeUndefined();
     expect(absoluteThumbUrl(DEMO_THUMB, "boca.app")).toBeUndefined();
+    expect(absoluteThumbUrl(DEMO_THUMB, "http://boca.app")).toBeUndefined();
+    expect(absoluteThumbUrl(DEMO_THUMB, "https://localhost:3000")).toBeUndefined();
     expect(absoluteThumbUrl(null, "https://boca.app")).toBeUndefined();
     expect(thumbVariant(DEMO_THUMB)).toBe(DEMO_THUMB_FELIZ);
     expect(thumbVariant("/characters/thumbs/outro.png")).toBeUndefined();

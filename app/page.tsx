@@ -5,7 +5,6 @@ import { ArrowRight, CalendarCheck, Clapperboard, Clock, MessageSquareWarning } 
 import Link from "next/link";
 import { ActivityFeed } from "@/components/app/agent-office";
 import { InstagramPanel } from "@/components/app/instagram-panel";
-import { OfficeSection, useOfficeMode } from "@/components/app/office-section";
 import { CountUp } from "@/components/app/count-up";
 import { WorkSaved } from "@/components/app/work-saved";
 import { WhatsappClicksCard } from "@/components/app/whatsapp-clicks-card";
@@ -44,7 +43,6 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
   const mainRating = rated.find((s) => s.source === (isFoodNiche(business.niche) ? "ifood" : "google")) ?? rated[0];
   const otherRatings = rated.filter((s) => s !== mainRating);
   const activeTrends = trends?.filter((t) => t.status === "ativa") ?? [];
-  const [officeMode, setOfficeMode] = useOfficeMode();
 
   return (
     <div className="space-y-6">
@@ -117,9 +115,6 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
 
       <WorkSaved businessId={business._id} />
 
-      <Section title="Escritório virtual" hint="Cada agente trabalha de verdade nos dados do negócio — a cena atualiza ao vivo.">
-        <OfficeSection businessId={business._id} mode={officeMode} onModeChange={setOfficeMode} />
-      </Section>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Section
@@ -192,8 +187,7 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
         </Section>
       </div>
 
-      {/* No celular, o modo Lista do escritório já mostra a mesma atividade: não repete. */}
-      <Section title="Atividade dos agentes" className={cn(officeMode === "lista" && "hidden md:block")}>
+      <Section title="Atividade dos agentes">
         <ActivityFeed businessId={business._id} />
       </Section>
 

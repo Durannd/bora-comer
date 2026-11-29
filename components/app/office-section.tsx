@@ -1,45 +1,50 @@
 "use client";
 
+// Tela Agentes: o escritório pixel art (cena) e a lista da equipe mostram a MESMA coisa, sincronizadas.
+// Clicar num agente (na cena ou na lista) abre o que ele fez e, quando o papel permite, "Rodar agora".
 import { useMutation, useQuery } from "convex/react";
-import { Box, CheckCircle2, CircleAlert, LayoutGrid, Loader2, Play, X } from "lucide-react";
+import { ArrowRight, Box, CheckCircle2, CircleAlert, LayoutGrid, Loader2, Play } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { AgentAvatar, AgentOffice, useRunDetail } from "@/components/app/agent-office";
-import type { AgentState } from "@/components/three/office-3d";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { useRunDetail } from "@/components/app/agent-office";
+import { PixelAvatar } from "@/components/three/pixel-sprite";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
-import type { Id } from "@/convex/_generated/dataModel";
-import { AGENTS, relativeTime, type AgentKey } from "@/lib/agents";
-import { cn } from "@/lib/utils";
+import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { use3DSupport } from "@/hooks/use-3d-support";
+import { useCan } from "@/hooks/use-business";
+import { deriveAllAgents, phaseLabel, type AgentPhase, type AgentStatus } from "@/lib/agent-status";
+import { AGENTS, relativeTime, type AgentKey } from "@/lib/agents";
+import { errorMessage } from "@/lib/errors";
+import { plural } from "@/lib/counters";
+import { cn } from "@/lib/utils";
 
 const OfficePixel = dynamic(() => import("@/components/three/office-pixel"), {
   ssr: false,
-  loading: () => <SceneLoading />,
+  loading: () => <Skeleton className="aspect-[4/3] w-full rounded-none" />,
 });
 
-function SceneLoading() {
-  return (
-    <div className="text-muted-foreground grid h-full place-items-center text-sm">
-      <span className="flex items-center gap-2">
-        <Loader2 className="size-4 animate-spin" /> Montando o escritório…
-      </span>
-    </div>
-  );
-}
-
-const RUNNABLE: AgentKey[] = ["lia", "theo", "davi", "radar", "maya"];
-const RECENT_MS = 3 * 60 * 1000;
+type Run = Doc<"agentRuns">;
+type Runnable = "lia" | "theo" | "davi" | "radar" | "maya";
+const RUNNABLE = new Set<AgentKey>(["lia", "theo", "davi", "radar", "maya"]);
+/** Vera e Nina não rodam sozinhas daqui: dizemos onde elas trabalham. */
+const RUNS_ELSEWHERE: Partial<Record<AgentKey, { text: string; href: string; cta: string }>> = {
+  vera: { text: "A Vera roda na página Visibilidade, quando você pede uma nova medição.", href: "/visibilidade", cta: "Ir para Visibilidade" },
+  nina: { text: "A Nina trabalha quando você pede um post a partir de uma tendência.", href: "/tendencias", cta: "Escolher tendência" },
+};
 
 export type OfficeMode = "3d" | "lista";
 
-/** Modo do escritório. No celular a lista é o padrão (mais leve e direta); o 3D fica a um toque. */
+/** Modo da tela. No celular a lista é o padrão (mais leve e direta); a cena fica a um toque. */
 const OFFICE_MODE_KEY = "boca:escritorio:modo";
 
 export function useOfficeMode() {
   const [mode, setModeState] = useState<OfficeMode>("3d");
   useEffect(() => {
-    // A escolha 3D/Lista fica lembrada neste navegador (sem storage, vale o padrão da tela).
+    // A escolha Escritório/Lista fica lembrada neste navegador (sem storage, vale o padrão da tela).
     let saved: string | null = null;
     try {
       saved = window.localStorage.getItem(OFFICE_MODE_KEY);
@@ -61,157 +66,303 @@ export function useOfficeMode() {
   return [mode, setMode] as const;
 }
 
-/**
- * Escritório virtual: cena 3D interativa (padrão) ou lista acessível. O modo pode vir de fora
- * (o Painel esconde a "Atividade dos agentes" no celular quando a lista já mostra o mesmo).
- */
-export function OfficeSection({
-  businessId,
-  mode: controlledMode,
-  onModeChange,
-}: {
-  businessId: Id<"businesses">;
-  mode?: OfficeMode;
-  onModeChange?: (mode: OfficeMode) => void;
-}) {
-  const support = use3DSupport();
-  const [ownMode, setOwnMode] = useOfficeMode();
-  const mode = controlledMode ?? ownMode;
-  const setMode = onModeChange ?? setOwnMode;
-  const [selected, setSelected] = useState<AgentKey | null>(null);
-  const runs = useQuery(api.runs.recent, { businessId, limit: 60 });
-  const runDetail = useRunDetail(businessId);
-  const runAgent = useMutation(api.maya.runAgent);
+/** Relógio de 15 s: "terminou há X" esfria para "em espera" sem depender de dados novos. */
+function useNow(intervalMs = 15000) {
   const [now, setNow] = useState(() => Date.now());
-
-  // Relógio para "esfriar" o status ok → idle sem depender de novos dados.
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 15000);
+    const id = setInterval(() => setNow(Date.now()), intervalMs);
     return () => clearInterval(id);
+  }, [intervalMs]);
+  return now;
+}
+
+const PHASE_STYLE: Record<AgentPhase, string> = {
+  trabalhando: "bg-mustard/20 text-[#7a4f0f] border-mustard/60",
+  terminou: "bg-basil/10 text-basil border-basil/30",
+  nao_terminou: "bg-amber-50 text-amber-900 border-amber-200",
+  espera: "bg-muted text-muted-foreground border-transparent",
+};
+const PHASE_SHORT: Record<AgentPhase, string> = {
+  trabalhando: "Trabalhando",
+  terminou: "Terminou",
+  nao_terminou: "Não terminou",
+  espera: "Em espera",
+};
+
+export function OfficeSection({ businessId }: { businessId: Id<"businesses"> }) {
+  const support = use3DSupport();
+  const [mode, setMode] = useOfficeMode();
+  const [selected, setSelected] = useState<AgentKey | null>(null);
+  const runs = useQuery(api.runs.recent, { businessId, limit: 80 });
+  const now = useNow();
+  const statuses = useMemo(() => deriveAllAgents<Run>(runs ?? [], now), [runs, now]);
+  const rowRefs = useRef<Partial<Record<AgentKey, HTMLLIElement | null>>>({});
+
+  const working = statuses.filter((s) => s.phase === "trabalhando");
+  const done = statuses.filter((s) => s.phase === "terminou");
+  const sceneAgents = useMemo(() => statuses.map((s) => ({ key: s.key, phase: s.phase, label: phaseLabel(s, now) })), [statuses, now]);
+
+  const toggle = useCallback((key: AgentKey) => setSelected((cur) => (cur === key ? null : key)), []);
+  const selectFromScene = useCallback((key: AgentKey) => {
+    setSelected(key);
+    // A lista pode estar abaixo da cena (celular/tablet): leva o olho até o detalhe.
+    requestAnimationFrame(() => rowRefs.current[key]?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
   }, []);
 
-  const agents: AgentState[] = useMemo(
-    () =>
-      (Object.keys(AGENTS) as AgentKey[]).map((key) => {
-        const latest = runs?.find((r) => r.agent === key);
-        if (!latest) return { key, status: "idle" };
-        const recent = now - (latest.finishedAt ?? latest.startedAt) < RECENT_MS;
-        const status = latest.status === "rodando" ? "rodando" : recent ? latest.status : "idle";
-        return { key, status, task: latest.task, line: latest.logs.at(-1) };
-      }),
-    [runs, now],
-  );
-
-  const use3d = mode === "3d";
-  const selectedRun = selected ? runs?.find((r) => r.agent === selected) : undefined;
-  const working = agents.filter((a) => a.status === "rodando").length;
+  const showScene = mode === "3d";
 
   return (
-    <div>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <p className="text-muted-foreground text-xs" aria-live="polite">
-          {working > 0 ? (
-            <span className="text-foreground flex items-center gap-1.5 font-medium">
-              <span className="bg-mustard size-2 animate-pulse rounded-full" /> {working} agente{working > 1 ? "s" : ""} trabalhando agora
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="min-w-0 flex-1 text-sm" aria-live="polite">
+          {runs === undefined ? (
+            <span className="text-muted-foreground">Carregando a equipe…</span>
+          ) : working.length > 0 ? (
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
+              <span className="bg-mustard size-2.5 shrink-0 animate-pulse rounded-full motion-reduce:animate-none" aria-hidden="true" />
+              {working.map((s) => AGENTS[s.key].name).join(", ")} {working.length > 1 ? "estão trabalhando" : "está trabalhando"} agora
+            </span>
+          ) : done.length > 0 ? (
+            <span>
+              Ninguém trabalhando agora · {done.map((s) => AGENTS[s.key].name).join(", ")}{" "}
+              {done.length > 1 ? "terminaram" : "terminou"} há pouco
             </span>
           ) : (
-            "Todos os agentes em espera. Clique num agente para ver o que ele fez."
+            <span className="text-muted-foreground">Todos em espera. Toque num agente para ver o que ele já fez.</span>
           )}
         </p>
-        <div className="ml-auto flex rounded-lg border p-0.5" role="group" aria-label="Modo de visualização">
-          <button
-            onClick={() => setMode("3d")}
-            aria-pressed={mode === "3d"}
-            className={cn(
-              "flex min-h-11 items-center gap-1 rounded-md px-3 py-1 text-xs md:min-h-0 md:px-2.5",
-              mode === "3d" ? "bg-foreground text-background" : "text-muted-foreground",
-            )}
-          >
-              <Box className="size-3.5" /> Pixel Art
-          </button>
-          <button
-            onClick={() => setMode("lista")}
-            aria-pressed={mode === "lista"}
-            className={cn(
-              "flex min-h-11 items-center gap-1 rounded-md px-3 py-1 text-xs md:min-h-0 md:px-2.5",
-              mode === "lista" ? "bg-foreground text-background" : "text-muted-foreground",
-            )}
-          >
-            <LayoutGrid className="size-3.5" /> Lista
-          </button>
+        <div className="flex rounded-lg border p-0.5" role="group" aria-label="Como ver a equipe">
+          <ModeButton active={mode === "3d"} onClick={() => setMode("3d")} icon={Box}>
+            Escritório
+          </ModeButton>
+          <ModeButton active={mode === "lista"} onClick={() => setMode("lista")} icon={LayoutGrid}>
+            Lista
+          </ModeButton>
         </div>
       </div>
 
-      {use3d ? (
-        <div className="relative h-[610px] overflow-hidden rounded-xl border bg-[#21283e] sm:h-[740px]">
-          <OfficePixel agents={agents} selected={selected} onSelect={setSelected} reducedMotion={support.reducedMotion} />
-          <p className="text-muted-foreground pointer-events-none absolute bottom-2 left-3 text-[11px]">
-            Clique em um personagem para acompanhar ou iniciar uma tarefa
-          </p>
+      {runs !== undefined && runs.length === 0 && (
+        <p className="bg-card rounded-2xl border border-dashed p-4 text-sm">
+          <span className="font-medium">Os agentes ainda não trabalharam neste negócio.</span>{" "}
+          <span className="text-muted-foreground">
+            Use “Atualizar análise”, no topo, para a equipe toda rodar, ou rode um agente pela lista abaixo.
+          </span>
+        </p>
+      )}
 
-          {selected && (
-            <aside className="bg-card/95 rise-in absolute top-3 right-3 w-[min(320px,calc(100%-24px))] rounded-xl border p-4 shadow-lg backdrop-blur">
-              <div className="mb-2 flex items-center gap-2.5">
-                <AgentAvatar agent={selected} working={selectedRun?.status === "rodando"} />
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium">{AGENTS[selected].name}</p>
-                  <p className="text-muted-foreground text-xs">{AGENTS[selected].role}</p>
-                </div>
-                <button
-                  onClick={() => setSelected(null)}
-                  aria-label="Fechar"
-                  className="text-muted-foreground hover:text-foreground -m-2 grid size-11 place-items-center rounded-md md:-m-1 md:size-7"
+      <div className={cn("grid gap-4", showScene && "lg:grid-cols-[minmax(0,1fr)_minmax(320px,380px)] lg:items-start")}>
+        {showScene && (
+          <figure className="overflow-hidden rounded-2xl border bg-[#21283e] lg:sticky lg:top-4">
+            {runs === undefined ? (
+              <Skeleton className="aspect-[4/3] w-full rounded-none" />
+            ) : (
+              <OfficePixel agents={sceneAgents} selected={selected} onSelect={selectFromScene} reducedMotion={support.reducedMotion} />
+            )}
+            <figcaption className="flex flex-wrap gap-x-4 gap-y-1 bg-[#222b43] px-4 py-2 text-xs text-white/85">
+              <span className="flex items-center gap-1.5">
+                <span className="inline-block size-2.5 bg-[#ffd36b]" aria-hidden="true" /> Na mesa, monitor aceso: trabalhando
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="bg-basil inline-block size-2.5" aria-hidden="true" /> ✓ terminou há pouco
+              </span>
+              <span>Na copa: em espera</span>
+            </figcaption>
+          </figure>
+        )}
+
+        <ol className={cn("grid gap-2", !showScene && "sm:grid-cols-2 xl:grid-cols-3 sm:items-start")} aria-label="Equipe de agentes">
+          {runs === undefined
+            ? Array.from({ length: 7 }, (_, i) => (
+                <li key={i} className="bg-card flex items-center gap-3 rounded-2xl border p-3" aria-hidden="true">
+                  <Skeleton className="size-11 rounded-xl" />
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-4 w-1/2" />
+                    <Skeleton className="h-3 w-4/5" />
+                  </div>
+                </li>
+              ))
+            : statuses.map((s) => (
+                <li
+                  key={s.key}
+                  ref={(el) => {
+                    rowRefs.current[s.key] = el;
+                  }}
+                  className={cn(
+                    "bg-card min-w-0 scroll-mt-4 rounded-2xl border transition-shadow",
+                    s.phase === "trabalhando" && "border-mustard/70",
+                    selected === s.key && "ring-ember/40 shadow-md ring-2",
+                  )}
                 >
-                  <X className="size-4" />
-                </button>
-              </div>
-              <p className="text-muted-foreground mb-3 text-sm">{AGENTS[selected].description}</p>
-              {selectedRun ? (
-                <>
-                  <p className="flex items-center gap-1.5 text-sm font-medium">
-                    {selectedRun.status === "rodando" ? (
-                      <Loader2 className="text-mustard size-3.5 animate-spin" />
-                    ) : selectedRun.status === "ok" ? (
-                      <CheckCircle2 className="text-basil size-3.5" />
-                    ) : (
-                      <CircleAlert className="text-destructive size-3.5" />
+                  <AgentRow status={s} now={now} businessId={businessId} open={selected === s.key} onToggle={() => toggle(s.key)} />
+                  {selected === s.key && <AgentDetail status={s} businessId={businessId} now={now} />}
+                </li>
+              ))}
+        </ol>
+      </div>
+    </div>
+  );
+}
+
+function ModeButton({
+  active,
+  onClick,
+  icon: Icon,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: React.ComponentType<{ className?: string }>;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        "focus-visible:ring-ember/50 flex min-h-11 items-center gap-1.5 rounded-md px-3 text-xs outline-none focus-visible:ring-2 md:min-h-8",
+        active ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground",
+      )}
+    >
+      <Icon className="size-3.5" /> {children}
+    </button>
+  );
+}
+
+function AgentRow({
+  status: s,
+  now,
+  businessId,
+  open,
+  onToggle,
+}: {
+  status: AgentStatus<Run>;
+  now: number;
+  businessId: Id<"businesses">;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const a = AGENTS[s.key];
+  const runDetail = useRunDetail(businessId);
+  // O que está acontecendo, numa linha: a linha de log ao vivo, ou o resultado da última execução.
+  const what =
+    s.phase === "trabalhando"
+      ? `${s.latest!.task}${s.line ? ` — ${s.line}` : "…"}`
+      : s.latest
+        ? `${s.latest.task}${s.latest.detail ? ` · ${runDetail(s.latest)}` : ""}`
+        : a.description;
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      className="focus-visible:ring-ember/50 flex min-h-16 w-full items-start gap-3 rounded-2xl p-3 text-left outline-none focus-visible:ring-2"
+    >
+      <PixelAvatar agent={s.key} working={s.phase === "trabalhando"} />
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="font-semibold">{a.name}</span>
+          <span className="text-muted-foreground text-xs">{a.role}</span>
+          <span className={cn("ml-auto rounded-full border px-2 py-0.5 text-[11px] font-medium", PHASE_STYLE[s.phase])}>
+            {PHASE_SHORT[s.phase]}
+          </span>
+        </span>
+        <span className="mt-0.5 line-clamp-2 block text-sm">{what}</span>
+        <span className="text-muted-foreground mt-0.5 block text-xs">
+          {s.phase === "trabalhando" ? `começou ${relativeTime(s.latest!.startedAt, now)}` : phaseLabel(s, now)}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function AgentDetail({ status: s, businessId, now }: { status: AgentStatus<Run>; businessId: Id<"businesses">; now: number }) {
+  const a = AGENTS[s.key];
+  const canRun = useCan("agentes_rodar");
+  const runAgent = useMutation(api.maya.runAgent);
+  const runDetail = useRunDetail(businessId);
+  const [starting, setStarting] = useState(false);
+  const elsewhere = RUNS_ELSEWHERE[s.key];
+  const busy = s.phase === "trabalhando" || starting;
+
+  async function run() {
+    setStarting(true);
+    try {
+      await runAgent({ businessId, agent: s.key as Runnable });
+      toast.success(`${a.name} começou. Acompanhe aqui.`);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3 border-t px-3 pt-3 pb-4">
+      <p className="text-muted-foreground text-sm">{a.description}</p>
+
+      {RUNNABLE.has(s.key) ? (
+        canRun ? (
+          <Button onClick={run} disabled={busy} className="min-h-11 w-full sm:w-auto md:min-h-9">
+            {busy ? <Loader2 className="animate-spin" /> : <Play />}
+            {s.phase === "trabalhando" ? `${a.name} está trabalhando` : `Rodar ${a.name} agora`}
+          </Button>
+        ) : (
+          <p className="text-muted-foreground text-xs">Seu papel na equipe não permite rodar agentes. Peça ao dono ou ao gerente.</p>
+        )
+      ) : elsewhere ? (
+        <p className="text-sm">
+          {elsewhere.text}{" "}
+          <Link href={elsewhere.href} className="text-ember inline-flex min-h-11 items-center gap-1 font-medium md:min-h-0">
+            {elsewhere.cta} <ArrowRight className="size-3.5" />
+          </Link>
+        </p>
+      ) : null}
+
+      <div>
+        <h3 className="mb-1.5 text-xs font-medium tracking-wide uppercase">O que fez por último</h3>
+        {s.history.length === 0 ? (
+          <p className="text-muted-foreground text-sm">Ainda não trabalhou neste negócio.</p>
+        ) : (
+          <ol className="space-y-1.5">
+            {s.history.map((r, i) => (
+              <li key={r._id}>
+                <details open={i === 0 && r.status === "rodando"} className="group rounded-lg border">
+                  <summary className="focus-visible:ring-ember/50 flex min-h-11 cursor-pointer list-none items-start gap-2 rounded-lg px-2.5 py-2 text-sm outline-none focus-visible:ring-2">
+                    <RunIcon status={r.status} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium">{r.task}</span>
+                      <span className="text-muted-foreground block text-xs">
+                        {relativeTime(r.finishedAt ?? r.startedAt, now)}
+                        {r.status !== "rodando" && r.detail ? ` · ${runDetail(r)}` : ""}
+                      </span>
+                    </span>
+                    {r.logs.length > 0 && (
+                      <span className="text-muted-foreground shrink-0 text-[11px] group-open:hidden">
+                        {plural(r.logs.length, "registro", "registros")}
+                      </span>
                     )}
-                    {selectedRun.task}
-                  </p>
-                  <p className="text-muted-foreground mb-2 text-xs">
-                    {relativeTime(selectedRun.startedAt)}
-                    {selectedRun.detail ? ` · ${runDetail(selectedRun)}` : ""}
-                  </p>
-                  {selectedRun.logs.length > 0 && (
-                    <ol className="bg-muted/60 max-h-32 space-y-0.5 overflow-auto rounded-lg p-2 font-mono text-[11px]">
-                      {selectedRun.logs.slice(-8).map((l, i) => (
-                        <li key={i} className="truncate">
+                  </summary>
+                  {r.logs.length > 0 && (
+                    <ol className="bg-muted/60 mx-2.5 mb-2.5 max-h-40 space-y-0.5 overflow-auto rounded-md p-2 font-mono text-[11px]">
+                      {r.logs.slice(-10).map((l, j) => (
+                        <li key={j} className="break-words">
                           {l}
                         </li>
                       ))}
                     </ol>
                   )}
-                </>
-              ) : (
-                <p className="text-muted-foreground text-xs">Ainda não trabalhou neste negócio.</p>
-              )}
-              {RUNNABLE.includes(selected) && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="mt-3 w-full"
-                  disabled={selectedRun?.status === "rodando"}
-                  onClick={() => runAgent({ businessId, agent: selected as "lia" | "theo" | "davi" | "radar" | "maya" })}
-                >
-                  <Play /> Rodar {AGENTS[selected].name}
-                </Button>
-              )}
-            </aside>
-          )}
-        </div>
-      ) : (
-        <AgentOffice businessId={businessId} />
-      )}
+                </details>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
     </div>
   );
+}
+
+function RunIcon({ status }: { status: Run["status"] }) {
+  if (status === "rodando") return <Loader2 className="text-mustard mt-0.5 size-4 shrink-0 animate-spin" aria-label="trabalhando" />;
+  if (status === "ok") return <CheckCircle2 className="text-basil mt-0.5 size-4 shrink-0" aria-label="concluído" />;
+  return <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-700" aria-label="não terminou" />;
 }

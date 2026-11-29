@@ -245,7 +245,8 @@ export function ActionCard({
       {steps.length > 0 && (
         <fieldset>
           <legend className="text-muted-foreground mb-2 text-xs font-medium">
-            Passo a passo{a.workOrderNumber !== null ? ` (mesmos da ordem de serviço #${a.workOrderNumber})` : ""} · {stepsDone}/{steps.length}
+            Passo a passo{a.workOrderNumber !== null ? ` (mesmos da ordem de serviço #${a.workOrderNumber})` : ""} · {stepsDone}/
+            {steps.length}
           </legend>
           <ul className="space-y-1">
             {steps.map((s, i) => {

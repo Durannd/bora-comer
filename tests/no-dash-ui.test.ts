@@ -48,7 +48,7 @@ describe("textos sem travessão", () => {
   it("nenhuma string de UI, mensagem ou prompt usa — ou –", () => {
     const all = DIRS.flatMap((d) => files(path.join(ROOT, d))).flatMap(dashedStrings);
     expect(all).toEqual([]);
-  });
+  }, 60_000); // lê ~400 arquivos com o parser do TypeScript: com a suíte inteira em paralelo passa de 5 s
 });
 
 describe("plainText: texto da IA mostrado ao dono", () => {

@@ -12,8 +12,18 @@ import { errorMessage } from "@/lib/errors";
 type Tipo = "post" | "reel" | "carrossel" | "resposta_positiva" | "resposta_negativa";
 
 const ROWS: Array<{ tipo: Tipo; label: string; on: string; off: string; replies?: boolean }> = [
-  { tipo: "reel", label: "Publicar vídeos curtos (Reels)", on: "Saem sozinhos no horário agendado e eu te aviso.", off: "No horário, esperam você publicar." },
-  { tipo: "carrossel", label: "Publicar álbuns de fotos (carrosséis)", on: "Saem sozinhos no horário agendado.", off: "No horário, esperam você publicar." },
+  {
+    tipo: "reel",
+    label: "Publicar vídeos curtos (Reels)",
+    on: "Saem sozinhos no horário agendado e eu te aviso.",
+    off: "No horário, esperam você publicar.",
+  },
+  {
+    tipo: "carrossel",
+    label: "Publicar álbuns de fotos (carrosséis)",
+    on: "Saem sozinhos no horário agendado.",
+    off: "No horário, esperam você publicar.",
+  },
   { tipo: "post", label: "Publicar fotos", on: "Saem sozinhos no horário agendado.", off: "No horário, esperam você publicar." },
   {
     tipo: "resposta_positiva",

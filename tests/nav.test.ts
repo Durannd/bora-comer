@@ -30,7 +30,8 @@ describe("sectionFor: rota (+ ?aba=) → item do menu e aba ativa", () => {
   });
 
   it("fora do app não há seção (sem abas nem item ativo)", () => {
-    for (const p of ["/entrar", "/novo-negocio", "/r/abc123", "/n/bora-comer", "/escutas", "/inteligencias"]) expect(sectionFor(p)).toBeNull();
+    for (const p of ["/entrar", "/novo-negocio", "/r/abc123", "/n/bora-comer", "/escutas", "/inteligencias"])
+      expect(sectionFor(p)).toBeNull();
   });
 
   it("menu enxuto: 6 seções", () => {

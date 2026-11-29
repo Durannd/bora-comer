@@ -104,7 +104,12 @@ function Indicators({ business }: { business: Doc<"businesses"> }) {
         Como você está
       </h2>
       {/* Quatro números que importam (revisão da Hanna). Altura mínima igual: chegam sem empurrar o resto. */}
-      <div className={cn("stagger grid grid-cols-2 gap-3 [&>*]:min-h-40", instagram?.connected ? "md:grid-cols-3 xl:grid-cols-5" : "xl:grid-cols-4")}>
+      <div
+        className={cn(
+          "stagger grid grid-cols-2 gap-3 [&>*]:min-h-40",
+          instagram?.connected ? "md:grid-cols-3 xl:grid-cols-5" : "xl:grid-cols-4",
+        )}
+      >
         <Indicator
           label="Nota geral do negócio"
           loading={loading}
@@ -191,7 +196,9 @@ function Happening({ business }: { business: Doc<"businesses"> }) {
           {insights === undefined ? (
             <LinesSkeleton rows={3} />
           ) : !insights.length ? (
-            <p className="text-muted-foreground text-sm">Nada por aqui ainda. Toque em “Atualizar dados”, no topo, e os agentes leem tudo de novo.</p>
+            <p className="text-muted-foreground text-sm">
+              Nada por aqui ainda. Toque em “Atualizar dados”, no topo, e os agentes leem tudo de novo.
+            </p>
           ) : (
             <>
               <ul className="divide-y" id="diagnostico-lista">
@@ -224,8 +231,16 @@ function Happening({ business }: { business: Doc<"businesses"> }) {
 
         <Section
           title="Ideias para aproveitar agora"
-          hint={activeTrends.length ? `${plural(activeTrends.length, "assunto em alta", "assuntos em alta")}, com prazo` : "Assuntos em alta, com prazo"}
-          action={<MoreLink href="/inteligencia?aba=tendencias">{activeTrends.length > 3 ? `Ver as ${activeTrends.length} ideias` : "Ver ideias"}</MoreLink>}
+          hint={
+            activeTrends.length
+              ? `${plural(activeTrends.length, "assunto em alta", "assuntos em alta")}, com prazo`
+              : "Assuntos em alta, com prazo"
+          }
+          action={
+            <MoreLink href="/inteligencia?aba=tendencias">
+              {activeTrends.length > 3 ? `Ver as ${activeTrends.length} ideias` : "Ver ideias"}
+            </MoreLink>
+          }
         >
           {trends === undefined ? (
             <LinesSkeleton rows={3} />
@@ -237,7 +252,10 @@ function Happening({ business }: { business: Doc<"businesses"> }) {
                 <li key={t._id} className="py-3 first:pt-0 last:pb-0">
                   <div className="flex items-start justify-between gap-3">
                     <p className="font-medium">{t.label}</p>
-                    <span className="text-ember shrink-0 text-sm font-semibold tabular-nums" title="Nota da ideia (0 a 100): quanto maior, mais vale postar">
+                    <span
+                      className="text-ember shrink-0 text-sm font-semibold tabular-nums"
+                      title="Nota da ideia (0 a 100): quanto maior, mais vale postar"
+                    >
                       {Math.round(t.score * 100)}
                     </span>
                   </div>
@@ -344,7 +362,9 @@ function NeedsYou({ business }: { business: Doc<"businesses"> }) {
     });
   }
   const pending = (unanswered > 0 ? 1 : 0) + late.length + waiting.length;
-  const today = capitalize(new Date(now).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "2-digit", month: "2-digit" }));
+  const today = capitalize(
+    new Date(now).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "2-digit", month: "2-digit" }),
+  );
 
   return (
     <section aria-labelledby="hoje-titulo">
@@ -411,7 +431,10 @@ function NeedItem({ n, row, primary }: { n: number; row: NeedRow; primary: boole
       <Button
         asChild
         variant={primary ? "default" : "outline"}
-        className={cn("min-h-11 shrink-0 max-sm:w-full md:min-h-9", primary ? "bg-ember hover:bg-ember/90 text-white" : "text-ember border-ember/60")}
+        className={cn(
+          "min-h-11 shrink-0 max-sm:w-full md:min-h-9",
+          primary ? "bg-ember hover:bg-ember/90 text-white" : "text-ember border-ember/60",
+        )}
       >
         <Link href={row.href}>{row.cta}</Link>
       </Button>

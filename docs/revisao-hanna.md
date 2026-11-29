@@ -59,11 +59,11 @@ Ordem nova: Precisa de você agora, Plano da semana, Como você está, O que est
 
 Números (strings de UI, mensagens do bot, e-mails e prompts em app/, components/, lib/, hooks/ e convex/, sem contar comentários):
 
-- **350 textos alterados** no total.
+- **Cerca de 300 textos visíveis alterados** no total (311 strings diferentes da base, contando as que saíram com os cartões antigos do Hoje).
 - **123 textos tinham travessão (— ou –); agora 0.** Faixas numéricas viraram "1 a 2". O teste `tests/no-dash-ui.test.ts` lê as strings com o compilador do TypeScript e falha se um travessão voltar (um "—" sozinho, usado como "sem valor" num número, é permitido).
 - **77 referências a nomes antigos de tela** atualizadas (Estúdio, Reputação, Inteligência, Escuta, Painel, Mercado, Visibilidade, Copiloto, Atualizar análise).
 - **Cerca de 100 trocas de jargão**: engajamento, score, gaps, insight, render, contra-ataque, conteúdo-resposta, prova social, nutrição, benchmark, lote, OS, sintético, pseudônimo, token de insights, ciclo, GEO/AEO.
-- **Prompts**: regra única de estilo em `convex/lib/writingStyle.ts`, colada no GUARDRAIL de todos os agentes (convex/lib/gemini.ts) e no prompt do copiloto. Pede frases curtas, "você", nada de travessão, nada de jargão e nada de clichê de IA. `lib/plain-text.ts` também troca travessão e "gaps" no texto da IA mostrado na tela.
+- **Prompts**: regra única de estilo em `convex/lib/writingStyle.ts`, colada no GUARDRAIL de todos os agentes (convex/lib/gemini.ts) e no prompt do copiloto. Pede frases curtas e "você" para o dono; para clientes (respostas e legendas), o tom do negócio com a mesma simplicidade; nada de travessão, nada de jargão e nada de clichê de IA. `lib/plain-text.ts` também troca travessão e "gaps" no texto da IA mostrado na tela.
 
 Exemplos antes → depois:
 

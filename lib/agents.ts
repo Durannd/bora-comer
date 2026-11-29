@@ -23,7 +23,13 @@ export const AGENTS: Record<AgentKey, { name: string; role: string; initials: st
     color: "#1d4e89",
     description: "Pesquisa concorrentes em páginas públicas.",
   },
-  davi: { name: "Davi", role: "Diagnóstico", initials: "DA", color: "#6b3fa0", description: "Cruza os números e aponta o que mais pesa no negócio, com provas." },
+  davi: {
+    name: "Davi",
+    role: "Diagnóstico",
+    initials: "DA",
+    color: "#6b3fa0",
+    description: "Cruza os números e aponta o que mais pesa no negócio, com provas.",
+  },
   radar: {
     name: "Radar",
     role: "Assuntos em alta",
@@ -39,7 +45,13 @@ export const AGENTS: Record<AgentKey, { name: string; role: string; initials: st
     color: "#0f766e",
     description: "Pergunta às IAs quem elas indicam no bairro e mede se o negócio aparece.",
   },
-  nina: { name: "Nina", role: "Posts", initials: "NI", color: "#9f1239", description: "Escreve e monta os posts com as fotos e vídeos reais do negócio." },
+  nina: {
+    name: "Nina",
+    role: "Posts",
+    initials: "NI",
+    color: "#9f1239",
+    description: "Escreve e monta os posts com as fotos e vídeos reais do negócio.",
+  },
 };
 
 export const SOURCE_LABEL: Record<string, string> = {

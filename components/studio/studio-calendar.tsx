@@ -97,7 +97,7 @@ export function StudioCalendar({ posts, business, ig, profileText, openPostId, o
             <p className="text-muted-foreground text-sm">Aprove um post da fila e ele aparece aqui no dia e horário marcados.</p>
           </div>
           <Button variant="outline" onClick={onGoToQueue} className="max-md:min-h-11">
-            Ver a fila
+            Ver os posts esperando você
           </Button>
         </div>
       ) : (

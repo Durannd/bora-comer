@@ -28,7 +28,7 @@ export function MediaPicker({
       </p>
     );
   const usable = media.filter((m) => m.url && m.status !== "erro" && (!onlyImages || m.kind === "image"));
-  if (!usable.length) return <p className="text-muted-foreground text-sm">Suba fotos na Biblioteca da casa para usar aqui.</p>;
+  if (!usable.length) return <p className="text-muted-foreground text-sm">Suba fotos em Posts, na aba Fotos e vídeos, para usar aqui.</p>;
   return (
     <div className="rounded-lg border p-2">
       <p className="text-muted-foreground mb-2 text-xs">{title}</p>

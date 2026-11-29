@@ -110,8 +110,8 @@ export function LearningsCard({ businessId }: { businessId: Id<"businesses"> }) 
       )}
       {data.bestHours.length > 0 && (
         <p className="text-muted-foreground mt-3 text-xs">
-          Instagram real: seus posts das {data.bestHours.map((h) => `${h}h`).join(" e ")} recebem mais curtidas e comentários. Os próximos posts saem nesses
-          horários.
+          Instagram real: seus posts das {data.bestHours.map((h) => `${h}h`).join(" e ")} recebem mais curtidas e comentários. Os próximos
+          posts saem nesses horários.
         </p>
       )}
     </Section>

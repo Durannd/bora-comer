@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  choiceButtons,
-  insistsOnFormat,
-  parseFormatChoice,
-  recommendFormat,
-  suggestionText,
-} from "../convex/lib/formatAdvice";
+import { choiceButtons, insistsOnFormat, parseFormatChoice, recommendFormat, suggestionText } from "../convex/lib/formatAdvice";
 import type { Dossie } from "../convex/lib/dossie";
 import { replyMessages, routeEvent } from "../convex/lib/messaging/core";
 
@@ -50,7 +44,14 @@ describe("recommendFormat (S1)", () => {
   });
 
   it("dados fracos (diferença pequena, poucos posts) → não sugere", () => {
-    const weak: View = { ...empty, instagram: ig([["carrossel", 3, 1100], ["foto", 3, 1000], ["reel", 1, 5000]]) };
+    const weak: View = {
+      ...empty,
+      instagram: ig([
+        ["carrossel", 3, 1100],
+        ["foto", 3, 1000],
+        ["reel", 1, 5000],
+      ]),
+    };
     const r = recommendFormat(weak, { formato: "post" }, lib);
     expect(r.alternativaAoPedido).toBeUndefined();
     expect(r.recomendado).toBe("foto");
@@ -69,11 +70,16 @@ describe("recommendFormat (S1)", () => {
     };
     expect(recommendFormat(v, { formato: "post" }, lib, new Set(["c1"])).motivos.join(" ")).not.toMatch(/Brasa/);
     const weakIg: View = { ...v, instagram: null };
-    expect(recommendFormat(weakIg, { formato: "post" }, lib, new Set(["c1"])).motivos).toContain("Brasa Burger (exemplo) se destaca com carrosséis");
+    expect(recommendFormat(weakIg, { formato: "post" }, lib, new Set(["c1"])).motivos).toContain(
+      "Brasa Burger (exemplo) se destaca com carrosséis",
+    );
   });
 
   it("concorrente com Reels sozinho (sem número) não basta", () => {
-    const v: View = { ...empty, concorrentes: [{ id: "c", name: "Burger X", forcas: [], formatos: ["Reels de bastidor"], pontoFraco: null, notas: "" }] };
+    const v: View = {
+      ...empty,
+      concorrentes: [{ id: "c", name: "Burger X", forcas: [], formatos: ["Reels de bastidor"], pontoFraco: null, notas: "" }],
+    };
     const r = recommendFormat(v, { formato: "carrossel" }, lib);
     expect(r.alternativaAoPedido).toBeUndefined();
   });
@@ -85,14 +91,27 @@ describe("recommendFormat (S1)", () => {
   });
 
   it("dados a favor do Reel e pedido de Reel → cria direto", () => {
-    const v: View = { ...empty, instagram: ig([["reel", 4, 3000], ["carrossel", 4, 1000]]) };
+    const v: View = {
+      ...empty,
+      instagram: ig([
+        ["reel", 4, 3000],
+        ["carrossel", 4, 1000],
+      ]),
+    };
     const r = recommendFormat(v, { formato: "reel" }, lib);
     expect(r).toMatchObject({ recomendado: "reel", confianca: "media" });
     expect(r.alternativaAoPedido).toBeUndefined();
   });
 
   it("biblioteca sem vídeo → não recomenda Reel (nem sugere trocar um Reel pedido)", () => {
-    const v: View = { ...empty, instagram: ig([["reel", 4, 3000], ["carrossel", 4, 1000], ["foto", 3, 900]]) };
+    const v: View = {
+      ...empty,
+      instagram: ig([
+        ["reel", 4, 3000],
+        ["carrossel", 4, 1000],
+        ["foto", 3, 900],
+      ]),
+    };
     const noVideo = { images: 6, videos: 0 };
     const r = recommendFormat(v, { formato: "post" }, noVideo);
     expect(r.recomendado).not.toBe("reel");
@@ -143,7 +162,12 @@ describe("resposta à sugestão e insistência (S1)", () => {
 describe("botões da sugestão no canal (S1)", () => {
   it("a pergunta leva os botões Fazer/Manter, e o clique vira o texto da escolha", () => {
     const out = replyMessages(
-      { content: "Posso fazer o story, sim! Qual prefere?", status: "ok", pending: null, formatChoice: { pedido: "story", recomendado: "carrossel" } },
+      {
+        content: "Posso fazer o story, sim! Qual prefere?",
+        status: "ok",
+        pending: null,
+        formatChoice: { pedido: "story", recomendado: "carrossel" },
+      },
       "m1",
       "telegram",
     );
@@ -155,6 +179,8 @@ describe("botões da sugestão no canal (S1)", () => {
     const route = routeEvent({ kind: "button", payload: { replyId: msg.buttons[1].id } }, { candidates: 1, hasCurrent: true });
     expect(route).toEqual({ type: "text", text: "Manter story" });
     expect(parseFormatChoice("Manter story", { pedido: "story", recomendado: "carrossel" })).toBe("pedido");
-    expect(routeEvent({ kind: "button", payload: { replyId: "fz:hack" } }, { candidates: 1, hasCurrent: true })).toEqual({ type: "stale_button" });
+    expect(routeEvent({ kind: "button", payload: { replyId: "fz:hack" } }, { candidates: 1, hasCurrent: true })).toEqual({
+      type: "stale_button",
+    });
   });
 });

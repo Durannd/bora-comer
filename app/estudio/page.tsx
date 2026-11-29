@@ -28,10 +28,7 @@ export default function EstudioPage({ searchParams }: { searchParams: Promise<{ 
   if (aba === "parcerias") return <ParceriasPage />;
   if (aba === "personagem") return <PersonagemPage />;
   return (
-    <AppShell
-      title="Posts"
-      subtitle="Feitos com as suas fotos e vídeos reais. Nada sai sem a sua aprovação."
-    >
+    <AppShell title="Posts" subtitle="Feitos com as suas fotos e vídeos reais. Nada sai sem a sua aprovação.">
       {(business) => (
         // useSearchParams (?aba=, ?post=) pede Suspense para a página poder ser pré-renderizada.
         <Suspense fallback={null}>
@@ -85,7 +82,13 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
     <Tabs value={tab} onValueChange={(v) => isTab(v) && setTab(v)} className="gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <TabsList aria-label="Seções de Posts" className="h-auto w-full sm:w-fit">
-          <StudioTab value="fila" icon={<Inbox />} label="Esperando você" count={posts === undefined ? undefined : pending.length} highlight />
+          <StudioTab
+            value="fila"
+            icon={<Inbox />}
+            label="Esperando você"
+            count={posts === undefined ? undefined : pending.length}
+            highlight
+          />
           <StudioTab value="calendario" icon={<CalendarDays />} label="Agenda" count={posts === undefined ? undefined : thisWeek} />
           <StudioTab value="biblioteca" icon={<ImagePlus />} label="Fotos e vídeos" count={mediaCount?.total} />
         </TabsList>

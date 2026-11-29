@@ -698,8 +698,14 @@ async function describeWrite(
         return { label: `Trocar a legenda de ${title}`, args: { post_id: p._id, legenda } };
       }
       if (tool === "reagendar_post") {
+        // Na proposta vem texto do modelo; na revalidação do clique, o número já gravado no cartão.
         const q = s("quando");
-        const at = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(q) ? Date.parse(`${q}:00-03:00`) : NaN;
+        const at =
+          typeof args.quando === "number"
+            ? args.quando
+            : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(q)
+              ? Date.parse(`${q}:00-03:00`)
+              : NaN;
         if (!Number.isFinite(at)) return { erro: "use o formato AAAA-MM-DDTHH:MM (horário de Brasília)" };
         if (at < Date.now() + 5 * 60000 || at > Date.now() + 60 * 86400000)
           return { erro: "escolha um horário entre daqui a 5 minutos e os próximos 60 dias" };

@@ -924,7 +924,7 @@ export function compactJobs(jobs: JobLike[], runningAgents: string[], now = Date
 // ---------- "Está trabalhando… te aviso" sem nada disparado ----------
 
 const PHANTOM_PROGRESS = [
-  /\b(?:a\s+nina|a\s+maya|a\s+lia|a\s+vera|o\s+theo|o\s+davi|o\s+radar|o\s+agente|ela|ele)\s+(?:j[áa]\s+)?(?:est[áa]|continua|segue)\s+(?:finalizando|trabalhando|preparando|montando|gerando|terminando|criando|fazendo|roteirizando|produzindo)\b/i,
+  /\b(?:a\s+nina|a\s+maya|a\s+lia|a\s+vera|o\s+theo|o\s+davi|o\s+radar|o\s+agente)\s+(?:j[áa]\s+)?(?:est[áa]|continua|segue)\s+(?:finalizando|trabalhando|preparando|montando|gerando|terminando|criando|fazendo|roteirizando|produzindo)\b/i,
   /\b(?:te|lhe)\s+aviso\b|\bvou\s+(?:te\s+|lhe\s+)?avisar\b|\b(?:eu\s+)?aviso\s+(?:aqui|voc[êe])\b/i,
   /\bassim\s+que\s+(?:ela|ele|a\s+nina|o\s+agente|estiver|ficar|terminar|liberar)\b[^.!?]*\b(?:aviso|avisar|mando|mandar|envio|enviar|peço|pedir)\b/i,
 ];

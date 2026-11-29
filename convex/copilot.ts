@@ -898,6 +898,14 @@ export const loadContext = internalQuery({
           .withIndex("by_business", (q) => q.eq("businessId", business._id).gte("createdAt", Date.now() - JOB_STALE_MS))
           .collect()
       ).filter((j) => j.userId === thread.userId && j.status === "rodando").length,
+      // Agente rodando por fora do copiloto (botão Criar post, cron, outro membro): aí "a Nina está preparando" é verdade.
+      runningAgents: (
+        await ctx.db
+          .query("agentRuns")
+          .withIndex("by_business", (q) => q.eq("businessId", business._id))
+          .order("desc")
+          .take(30)
+      ).filter((r) => r.status === "rodando" && r.startedAt > Date.now() - 12 * 60000).length,
     };
   },
 });
@@ -1728,7 +1736,7 @@ export const respond = internalAction({
         fixStrayDecimals(
           dropPhantomProgress(
             dropPrematureDone(dropPhantomCardMention(stripIds(text), Boolean(pending)), Boolean(pending)),
-            Boolean(pending) || context.runningJobs > 0,
+            Boolean(pending) || context.runningJobs > 0 || context.runningAgents > 0,
           ),
         );
 

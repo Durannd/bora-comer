@@ -154,6 +154,9 @@ describe('copiloto: nada de "está trabalhando… te aviso" sem pedido disparado
     expect(dropPhantomProgress(past, false)).toBe(past);
     const mixed = "Seu último post teve 120 curtidas (simulado). A Nina está preparando outro agora. Quer ver a prévia?";
     expect(dropPhantomProgress(mixed, false)).toBe("Seu último post teve 120 curtidas (simulado). Quer ver a prévia?");
+    // Concorrente/criador não é agente: "ele está fazendo muitos Reels" é dado, não promessa.
+    const rival = "O Brasa Burger (exemplo) posta 5 vezes por semana. Ele está fazendo muitos Reels de bastidor.";
+    expect(dropPhantomProgress(rival, false)).toBe(rival);
   });
   it("pedidos recentes: status em palavras de dono e o post criado", () => {
     const out = compactJobs(

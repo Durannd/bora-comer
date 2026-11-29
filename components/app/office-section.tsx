@@ -266,9 +266,16 @@ function AgentRow({
             {PHASE_SHORT[s.phase]}
           </span>
         </span>
-        <span className="mt-0.5 line-clamp-2 block text-sm">{what}</span>
+        <span className={cn("mt-0.5 block text-sm", open ? "" : "line-clamp-1")} title={what}>
+          {what}
+        </span>
         <span className="text-muted-foreground mt-0.5 block text-xs">
-          {s.phase === "trabalhando" ? `começou ${relativeTime(s.latest!.startedAt, now)}` : phaseLabel(s, now)}
+          {/* O selo já diz o status: aqui vai só o tempo. */}
+          {s.phase === "trabalhando"
+            ? `começou ${relativeTime(s.latest!.startedAt, now)}`
+            : s.at
+              ? `${s.phase === "espera" ? "última vez" : PHASE_SHORT[s.phase].toLowerCase()} ${relativeTime(s.at, now)}`
+              : "ainda não trabalhou"}
         </span>
       </span>
     </button>
@@ -298,7 +305,8 @@ function AgentDetail({ status: s, businessId, now }: { status: AgentStatus<Run>;
 
   return (
     <div className="space-y-3 border-t px-3 pt-3 pb-4">
-      <p className="text-muted-foreground text-sm">{a.description}</p>
+      {/* Sem execução, a linha do agente já mostra a descrição: não repete. */}
+      {s.latest && <p className="text-muted-foreground text-sm">{a.description}</p>}
 
       {RUNNABLE.has(s.key) ? (
         canRun ? (
@@ -310,12 +318,15 @@ function AgentDetail({ status: s, businessId, now }: { status: AgentStatus<Run>;
           <p className="text-muted-foreground text-xs">Seu papel na equipe não permite rodar agentes. Peça ao dono ou ao gerente.</p>
         )
       ) : elsewhere ? (
-        <p className="text-sm">
-          {elsewhere.text}{" "}
-          <Link href={elsewhere.href} className="text-ember inline-flex min-h-11 items-center gap-1 font-medium md:min-h-0">
-            {elsewhere.cta} <ArrowRight className="size-3.5" />
+        <div className="text-sm">
+          <p>{elsewhere.text}</p>
+          <Link
+            href={elsewhere.href}
+            className="text-ember focus-visible:ring-ember/50 flex min-h-11 w-fit items-center gap-1 rounded-md font-medium outline-none focus-visible:ring-2 md:min-h-8"
+          >
+            {elsewhere.cta} <ArrowRight className="size-3.5" aria-hidden="true" />
           </Link>
-        </p>
+        </div>
       ) : null}
 
       <div>

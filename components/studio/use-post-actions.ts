@@ -1,0 +1,122 @@
+"use client";
+
+import { useMutation, useQuery } from "convex/react";
+import { useCallback, useMemo, useState } from "react";
+import { toast } from "sonner";
+import { api } from "@/convex/_generated/api";
+import { useCan } from "@/hooks/use-business";
+import { formatDateTime } from "@/lib/agents";
+import { errorMessage, UserError } from "@/lib/errors";
+import type { IgState, PostRow } from "./post-meta";
+import { renderAndUploadSlides } from "./publish-slides";
+import { reelTakes, useReelRender } from "./reel/use-reel-render";
+import type { MediaSource } from "./render-slide";
+
+/**
+ * Estado e ações de um post do Estúdio. Uma instância por post: o card compacto e a gaveta de
+ * detalhes leem a mesma (legenda editada, progresso do vídeo e "ocupado" são compartilhados).
+ */
+export function usePostActions(post: PostRow, { ig, handle }: { ig: IgState; handle?: string }) {
+  const approveMut = useMutation(api.posts.approve);
+  const setSlideImages = useMutation(api.posts.setSlideImages);
+  const generateUploadUrl = useMutation(api.media.generateUploadUrl);
+  const rejectMut = useMutation(api.posts.reject);
+  const publishNowMut = useMutation(api.posts.publishNow);
+  const updateDraft = useMutation(api.posts.updateDraft);
+  const media = useQuery(api.media.list, post.slides?.length ? { businessId: post.businessId } : "skip");
+  // Feed (foto/carrossel) com slides do editor: publica as imagens dos slides; Reel segue no vídeo.
+  const feedSlides = post.format !== "reel" && post.slides?.length ? post.slides : null;
+  const sources = useMemo(() => {
+    const map = new Map<string, MediaSource>();
+    for (const t of post.takes) map.set(t.mediaId, { url: t.url, kind: t.kind });
+    for (const m of media ?? []) map.set(m._id, { url: m.url, kind: m.kind });
+    return map;
+  }, [media, post.takes]);
+  const resolveMedia = useCallback((id: string) => sources.get(id), [sources]);
+  const reelProps = useMemo(
+    () => ({ takes: reelTakes(post.takes), hook: post.hook, cta: post.cta.text, handle }),
+    [post.takes, post.hook, post.cta.text, handle],
+  );
+  const reel = useReelRender(post._id, reelProps);
+  const isReel = post.format === "reel";
+  const canPublish = useCan("conteudo_publicar");
+  const canCreate = useCan("conteudo_criar");
+  const reelReady = isReel && post.render.status === "pronto" && Boolean(post.render.url);
+
+  // Legenda local: quando a legenda salva muda (editor ou "Salvar legenda"), recomeça dela, senão
+  // aprovar regravaria a versão antiga por cima.
+  const [caption, setCaption] = useState(post.caption);
+  const [savedCaption, setSavedCaption] = useState(post.caption);
+  if (savedCaption !== post.caption) {
+    setSavedCaption(post.caption);
+    setCaption(post.caption);
+  }
+  const dirty = caption !== post.caption;
+  const [busy, setBusy] = useState(false);
+  const [mountedAt] = useState(() => Date.now());
+
+  async function run(task: () => Promise<unknown>, success?: string) {
+    setBusy(true);
+    try {
+      await task();
+      if (success) toast.success(success);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const approve = () =>
+    run(
+      async () => {
+        if (dirty) await updateDraft({ postId: post._id, caption });
+        // Reel: gera o MP4 no navegador antes de aprovar (com Instagram conectado é obrigatório).
+        if (isReel && !reelReady) {
+          const ok = await reel.render();
+          if (!ok && ig?.connected)
+            throw new UserError("Sem o vídeo gerado o Reel não publica. Tente de novo ou use o Chrome do computador.");
+        }
+        // Gera os JPEGs dos slides ANTES de aprovar: a publicação nunca roda sem as imagens.
+        if (feedSlides) {
+          try {
+            const ids = await renderAndUploadSlides(feedSlides, post.aspect ?? "4:5", resolveMedia, () => generateUploadUrl());
+            await setSlideImages({ postId: post._id, storageIds: ids });
+          } catch {
+            if (ig?.connected) throw new UserError("Não consegui gerar as imagens dos slides. Tente aprovar de novo.");
+            toast.warning("Imagens dos slides não geradas (só importa ao publicar no Instagram real).");
+          }
+        }
+        await approveMut({ postId: post._id });
+      },
+      `Aprovado e agendado para ${formatDateTime(post.scheduledFor)}`,
+    );
+
+  return {
+    post,
+    handle,
+    ig,
+    feedSlides,
+    resolveMedia,
+    reelProps,
+    reel,
+    isReel,
+    reelReady,
+    canPublish,
+    canCreate,
+    caption,
+    setCaption,
+    dirty,
+    busy,
+    mountedAt,
+    approve,
+    saveCaption: () => run(() => updateDraft({ postId: post._id, caption }), "Legenda salva"),
+    reject: () => run(() => rejectMut({ postId: post._id }), "Post rejeitado"),
+    publishNow: () => run(() => publishNowMut({ postId: post._id }), "Publicação enviada"),
+    renderVideo: () => void reel.render(),
+    /** Horário passou, Instagram conectado e publicação automática desligada: precisa do clique. */
+    overdueManual: post.status === "agendado" && Boolean(ig?.connected) && !ig?.autoPublish && post.scheduledFor < mountedAt,
+  };
+}
+
+export type PostActions = ReturnType<typeof usePostActions>;

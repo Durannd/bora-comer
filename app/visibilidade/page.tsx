@@ -1,7 +1,8 @@
 "use client";
 
-import { useMutation, useQuery } from "convex/react";
-import { Check, ChevronDown, CircleAlert, ExternalLink, Loader2, Plus, Radar, X } from "lucide-react";
+import { useAction, useMutation, useQuery } from "convex/react";
+import { Check, ChevronDown, CircleAlert, ExternalLink, Loader2, MessageCircleQuestion, Plus, Radar, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { AgentAvatar } from "@/components/app/agent-office";
@@ -135,6 +136,41 @@ function Visibility({ business }: { business: Doc<"businesses"> }) {
         </div>
       )}
       {lastDone ? <Results run={lastDone} business={business} /> : current.status !== "rodando" && <EmptyVisibility business={business} />}
+    </div>
+  );
+}
+
+/** Pergunta em que a IA não cita a casa → resposta (FAQ em rascunho) + post-resposta da Nina no Estúdio. */
+function AnswerContentButton({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<"businesses"> }) {
+  const answer = useAction(api.vera.answerContent);
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const missing = run.prompts.find((p) => p.intent !== "marca" && p.samples.length > 0 && p.samples.every((s) => !s.mentioned));
+  if (!missing || isExampleRun(run)) return null;
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-dashed p-3 text-sm">
+      <p className="min-w-0 flex-1">
+        A IA não cita {business.name} em <b>“{missing.prompt}”</b>. A Nina pode responder essa pergunta num post.
+      </p>
+      <Button
+        size="sm"
+        className="bg-ember hover:bg-ember/90 text-white"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            await answer({ businessId: business._id, question: missing.prompt });
+            toast.success("Conteúdo-resposta pronto para aprovação no Estúdio");
+            router.push("/estudio");
+          } catch (error) {
+            toast.error(errorMessage(error));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? <Loader2 className="animate-spin" /> : <MessageCircleQuestion />} {busy ? "Nina roteirizando…" : "Gerar conteúdo-resposta"}
+      </Button>
     </div>
   );
 }
@@ -283,6 +319,7 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
         title="O que fazer para aparecer"
         hint="Tudo fora do site: perfil no Google, avaliações, listas locais e conteúdo. Cada ação já tem dono."
       >
+        <AnswerContentButton run={run} business={business} />
         <div className="grid gap-3 md:grid-cols-2">
           {(run.recommendations ?? []).map((r, i) => {
             const owner = OWNER[r.owner] ?? OWNER.dono;

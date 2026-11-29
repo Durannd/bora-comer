@@ -118,6 +118,7 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
             {plural(counts.active, "tendência para aproveitar agora", "tendências para aproveitar agora")} · {counts.evaluated} avaliadas no
             total
           </p>
+          <NurtureButton businessId={business._id} />
           {can3d && (
             <div className="ml-auto flex rounded-lg border p-0.5" role="group" aria-label="Modo de visualização">
               {(
@@ -348,6 +349,33 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
         </Section>
       )}
     </div>
+  );
+}
+
+/** Série de nutrição da semana (descoberta → educação → prova social → oferta) direto no plano. */
+function NurtureButton({ businessId }: { businessId: Id<"businesses"> }) {
+  const start = useMutation(api.maya.startNurture);
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      title="A Maya monta 4 posts da semana para nutrir seus seguidores, com base nas tendências, benchmarks e avaliações"
+      className="hover:bg-muted flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium disabled:opacity-60 md:min-h-8"
+      onClick={async () => {
+        setBusy(true);
+        try {
+          await start({ businessId });
+          toast.success("A Maya está montando a série da semana. Veja no Plano.");
+        } catch (error) {
+          toast.error(errorMessage(error));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <Sparkles className="size-3.5" /> {busy ? "Montando…" : "Montar série da semana"}
+    </button>
   );
 }
 

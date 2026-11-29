@@ -4,7 +4,7 @@
 // transforma as lacunas em tarefas para os outros agentes.
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import { internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { profileTextFor, type BusinessContext } from "./businesses";
 import { isExampleRun } from "./lib/demoExamples";
@@ -131,16 +131,14 @@ export function fallbackAnswer(business: Doc<"businesses">): string {
  * "Gerar conteúdo-resposta" (Visibilidade): pega uma pergunta em que a IA não cita a casa, escreve a
  * resposta só com fatos do perfil (vira FAQ em rascunho) e pede à Nina um post-resposta.
  */
-export const answerContent = tenantAction({
-  perm: "conteudo_criar",
-  args: { question: v.optional(v.string()) },
-  handler: async (ctx, { businessId, question }): Promise<{ postId: Id<"posts">; faqId: Id<"faqEntries">; question: string }> => {
+/** Corpo compartilhado: a tela (tenantAction) e o copiloto/WhatsApp (internalAction) chamam o mesmo. */
+async function answerContentImpl(ctx: ActionCtx, businessId: Id<"businesses">, userId: Id<"users"> | undefined, question: string | undefined): Promise<{ postId: Id<"posts">; faqId: Id<"faqEntries">; question: string }> {
     const missing: string[] = await ctx.runQuery(internal.vera.missingQuestions, { businessId });
     const asked = question?.trim().slice(0, 200);
     // Só perguntas medidas pela Vera (o FAQ vai para a página pública: texto livre do cliente não entra).
     const q = (asked && missing.find((m) => m.toLowerCase() === asked.toLowerCase())) || missing[0];
     if (!q) throw new ConvexError("A IA já cita a casa em todas as perguntas da última medição. Meça de novo para achar novas lacunas.");
-    const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId, userId: ctx.tenant.userId }));
+    const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId, userId: userId }));
     if (problem) throw new ConvexError(problem);
     await ctx.runMutation(internal.nina.chargeBudget, { businessId });
     try {
@@ -171,7 +169,7 @@ export const answerContent = tenantAction({
       const faqId: Id<"faqEntries"> = await ctx.runMutation(internal.vera.upsertFaq, { businessId, question: q, answer });
       const postId: Id<"posts"> = await ctx.runAction(internal.nina.generate, {
         businessId,
-        userId: ctx.tenant.userId,
+        userId: userId,
         source: { kind: "vera", question: q },
         objetivo: `Responder a pergunta "${q}" com esta resposta da casa: ${answer}`,
       });
@@ -180,7 +178,18 @@ export const answerContent = tenantAction({
     } catch (error) {
       throw toUserError(error, "Não deu para gerar o conteúdo-resposta agora. Tente de novo em instantes.");
     }
-  },
+}
+
+export const answerContent = tenantAction({
+  perm: "conteudo_criar",
+  args: { question: v.optional(v.string()) },
+  handler: async (ctx, { businessId, question }): Promise<{ postId: Id<"posts">; faqId: Id<"faqEntries">; question: string }> => answerContentImpl(ctx, businessId, ctx.tenant.userId, question),
+});
+
+/** Mesmo fluxo, chamado pelo copiloto (job): userId de quem pediu. */
+export const answerContentFor = internalAction({
+  args: { businessId: v.id("businesses"), userId: v.optional(v.id("users")), question: v.optional(v.string()) },
+  handler: async (ctx, { businessId, userId, question }): Promise<{ postId: Id<"posts">; faqId: Id<"faqEntries">; question: string }> => answerContentImpl(ctx, businessId, userId, question),
 });
 
 export const patchRun = internalMutation({

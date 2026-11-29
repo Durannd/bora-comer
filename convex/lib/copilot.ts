@@ -275,6 +275,22 @@ export const TOOLS: ToolDef[] = [
     perm: "agentes_rodar",
   },
   {
+    name: "gerar_contra_ataque",
+    description:
+      "Contra-ataque a um concorrente: a Nina pega o que funciona para ele + o ponto fraco dele + a sua força e monta um post/Reel para a casa se destacar. Chame quando o dono pedir algo como 'o que eu faço contra o X?', 'quero bater o concorrente'. Use um id de concorrentes.",
+    parameters: obj({ concorrente_id: str("id do concorrente (de concorrentes).") }, ["concorrente_id"]),
+    write: true,
+    perm: "conteudo_criar",
+  },
+  {
+    name: "responder_pergunta_ia",
+    description:
+      "Conteúdo-resposta da Vera: pega uma pergunta em que as IAs (ChatGPT, Gemini) não citam a casa, escreve a resposta oficial (vai para o FAQ da página pública) e pede à Nina um post respondendo. Chame quando o dono quiser 'aparecer no ChatGPT', 'ser indicado pela IA' ou melhorar a visibilidade.",
+    parameters: obj({ pergunta: str("Pergunta medida pela Vera (opcional; sem ela usa a primeira lacuna).") }),
+    write: true,
+    perm: "conteudo_criar",
+  },
+  {
     name: "dispensar_tendencia",
     description: "Tira uma tendência do radar (não vai virar post).",
     parameters: obj({ tendencia_id: str("id da tendência.") }, ["tendencia_id"]),

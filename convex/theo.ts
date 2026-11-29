@@ -3,7 +3,7 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { BusinessContext } from "./businesses";
-import { internalAction } from "./_generated/server";
+import { internalAction, type ActionCtx } from "./_generated/server";
 import { isFoodNiche } from "./lib/niche";
 import type { Id } from "./_generated/dataModel";
 import type { DossieResult } from "./dossie";
@@ -131,12 +131,10 @@ export function formatFromText(text: string | undefined): Formato | undefined {
  * "Contra-atacar" (card do concorrente em Mercado): o que funciona para ele + o ponto fraco dele + a
  * força do negócio viram um roteiro da Nina, com o motivo "por que isso te destaca".
  */
-export const counterAttack = tenantAction({
-  perm: "conteudo_criar",
-  args: { competitorId: v.id("competitors") },
-  handler: async (ctx, { businessId, competitorId }): Promise<Id<"posts">> => {
+/** Corpo compartilhado: a tela (tenantAction) e o copiloto/WhatsApp (internalAction) chamam o mesmo. */
+async function counterAttackImpl(ctx: ActionCtx, businessId: Id<"businesses">, userId: Id<"users"> | undefined, competitorId: Id<"competitors">): Promise<Id<"posts">> {
     await ctx.runQuery(internal.tenancy.assertOwned, { businessId, table: "competitors", id: competitorId });
-    const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId, userId: ctx.tenant.userId }));
+    const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId, userId: userId }));
     if (problem) throw new ConvexError(problem);
     await ctx.runMutation(internal.nina.chargeBudget, { businessId });
     try {
@@ -157,7 +155,7 @@ export const counterAttack = tenantAction({
         .join(" ");
       return await ctx.runAction(internal.nina.generate, {
         businessId,
-        userId: ctx.tenant.userId,
+        userId: userId,
         source: { kind: "contra_ataque", competitorId },
         objetivo,
         ...(format ? { format } : {}),
@@ -165,5 +163,16 @@ export const counterAttack = tenantAction({
     } catch (error) {
       throw toUserError(error, "Não deu para montar o contra-ataque agora. Tente de novo em instantes.");
     }
-  },
+}
+
+export const counterAttack = tenantAction({
+  perm: "conteudo_criar",
+  args: { competitorId: v.id("competitors") },
+  handler: async (ctx, { businessId, competitorId }): Promise<Id<"posts">> => counterAttackImpl(ctx, businessId, ctx.tenant.userId, competitorId),
+});
+
+/** Mesmo fluxo, chamado pelo copiloto (job): userId de quem pediu. */
+export const counterAttackFor = internalAction({
+  args: { businessId: v.id("businesses"), userId: v.optional(v.id("users")), competitorId: v.id("competitors") },
+  handler: async (ctx, { businessId, userId, competitorId }): Promise<Id<"posts">> => counterAttackImpl(ctx, businessId, userId, competitorId),
 });

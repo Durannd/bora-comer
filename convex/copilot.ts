@@ -546,7 +546,7 @@ async function describeWrite(
         label += `: “${tema}”`;
       }
       // Pedido detalhado (formato, fotos, objetivo, personagem): guardado em `extras` com os nomes que a
-      // Nina vai aceitar (format, mediaIds, objetivo, comPersonagem). TODO(frente B): ligar no nina.generate.
+      // Nina aceita format, mediaIds e objetivo direto (runJob); o resto vai no brief.
       const extras: Record<string, unknown> = {};
       const formato = s("formato");
       if (formato && !["reel", "carrossel", "post", "story"].includes(formato))
@@ -718,6 +718,20 @@ async function describeWrite(
     }
     case "medir_visibilidade_ia":
       return { label: "Medir de novo se o negócio aparece nas respostas das IAs (Vera)", args: {} };
+    case "gerar_contra_ataque": {
+      const id = db.normalizeId("competitors", s("concorrente_id"));
+      const c = id ? await db.get(id) : null;
+      if (!c || c.businessId !== businessId) return { erro: "concorrente não encontrado; use um id de concorrentes" };
+      return { label: `Montar um contra-ataque a ${short(c.name, 60)} (Nina)`, args: { concorrente_id: c._id }, type: "post" };
+    }
+    case "responder_pergunta_ia": {
+      const pergunta = s("pergunta").slice(0, 200);
+      return {
+        label: pergunta ? `Responder “${short(pergunta, 80)}” no FAQ e num post (Vera + Nina)` : "Gerar conteúdo-resposta para uma pergunta em que a IA não cita a casa (Vera + Nina)",
+        args: pergunta ? { pergunta } : {},
+        type: "post",
+      };
+    }
     case "dispensar_tendencia": {
       const id = db.normalizeId("trends", s("tendencia_id"));
       const t = id ? await db.get(id) : null;
@@ -932,6 +946,14 @@ async function executeWrite(
       await job("medição da Vera (visibilidade em IA)", { visibilityRunId });
       return "a Vera começou a medir; leva uns minutos e eu aviso aqui quando terminar";
     }
+    case "gerar_contra_ataque":
+      await consumeBudget(ctx, businessId, 2);
+      await job("contra-ataque da Nina", args);
+      return "a Nina começou o contra-ataque; eu aviso aqui quando ficar pronto";
+    case "responder_pergunta_ia":
+      await consumeBudget(ctx, businessId, 2);
+      await job("conteúdo-resposta (Vera + Nina)", args);
+      return "a Vera está escrevendo a resposta e a Nina o post; eu aviso aqui quando ficar pronto";
     case "dispensar_tendencia":
       await ctx.db.patch(args.tendencia_id as Id<"trends">, { status: "descartada", dismissedByUser: true });
       return "tendência tirada do radar";
@@ -1022,6 +1044,8 @@ const AGENT_OF_TOOL: Record<string, (args: Record<string, unknown>) => string> =
   rodar_agente: (a) => String(a.agente),
   coletar_avaliacoes: () => "lia",
   medir_visibilidade_ia: () => "vera",
+  gerar_contra_ataque: () => "nina",
+  responder_pergunta_ia: () => "nina",
 };
 const WHO: Record<string, string> = {
   nina: "A Nina",
@@ -1085,14 +1109,19 @@ export const runJob = internalAction({
     try {
       switch (job.tool) {
         case "criar_rascunho_post": {
-          // TODO(frente B): passar `format`, `mediaIds` e `objetivo` de args.extras quando o nina.generate
-          // aceitar (o validador do Convex rejeita campo desconhecido). Por ora o pedido vai no brief.
+          // Pedido dirigido: formato, fotos (ids já validados na proposta) e objetivo vão direto à Nina;
+          // o resto (descrição livre das fotos, personagem) segue no brief.
+          const extras = args.extras as Record<string, unknown> | undefined;
+          const fmt = extras?.format;
           postId = await ctx.runAction(internal.nina.generate, {
             businessId,
             trendId: (args.tendencia_id as Id<"trends">) || undefined,
             insightId: (args.insight_id as Id<"insights">) || undefined,
-            brief: briefWithExtras(args.tema as string | undefined, args.extras as Record<string, unknown> | undefined),
+            brief: briefWithExtras(args.tema as string | undefined, extras),
             userId,
+            format: fmt === "reel" || fmt === "carrossel" || fmt === "foto" ? fmt : undefined,
+            mediaIds: Array.isArray(extras?.mediaIds) && extras.mediaIds.length ? (extras.mediaIds as Id<"media">[]) : undefined,
+            objetivo: typeof extras?.objetivo === "string" ? extras.objetivo : undefined,
           });
           break;
         }
@@ -1116,6 +1145,22 @@ export const runJob = internalAction({
             provider: args.fonte as "google_places" | "instagram" | "apify_google_maps" | "apify_reclameaqui" | "apify_ifood",
           });
           break;
+        case "gerar_contra_ataque":
+          postId = await ctx.runAction(internal.theo.counterAttackFor, {
+            businessId,
+            userId,
+            competitorId: args.concorrente_id as Id<"competitors">,
+          });
+          break;
+        case "responder_pergunta_ia": {
+          const out = await ctx.runAction(internal.vera.answerContentFor, {
+            businessId,
+            userId,
+            question: (args.pergunta as string | undefined) || undefined,
+          });
+          postId = out.postId;
+          break;
+        }
         case "medir_visibilidade_ia":
           await ctx.runAction(internal.vera.run, { businessId, visibilityRunId: args.visibilityRunId as Id<"visibilityRuns"> });
           break;
@@ -1240,7 +1285,7 @@ function jobSuccessText(
   post: Doc<"posts"> | null,
   channel: string,
 ): string {
-  if (job.tool === "criar_rascunho_post" || (job.tool === "rodar_agente" && agent === "nina")) {
+  if (job.tool === "criar_rascunho_post" || agent === "nina") {
     if (!post) return "A Nina terminou o roteiro: está na fila de aprovação do Estúdio.";
     const whatsapp = channel === "whatsapp";
     const notes: string[] = [];
@@ -1268,7 +1313,7 @@ function ownerReason(detail: string | undefined): string | null {
 function jobFailureText(tool: string, agent: string | undefined, detail: string | undefined, channel: string): string {
   const reason = ownerReason(detail);
   const retry = "Deu um erro do meu lado. Pode pedir de novo daqui a pouco.";
-  if (tool === "criar_rascunho_post" || (tool === "rodar_agente" && agent === "nina"))
+  if (tool === "criar_rascunho_post" || agent === "nina")
     return `A Nina não conseguiu montar o post. ${reason ? libraryHint(reason, channel) : retry}`;
   const who = WHO[agent ?? ""] ?? "O agente";
   return `${who} não conseguiu terminar. ${reason ? reason.replace(/([^.!?])$/, "$1.") : retry}`;

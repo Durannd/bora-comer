@@ -75,7 +75,7 @@ import { hasAnyChannel, membershipsOfTelegram, telegramsOfMembership } from "./l
 import { isDemoUser, membershipOf, visibleToViewer, type Tenant } from "./lib/tenancy";
 import { clip, phoneVariants, RATE_LIMIT, toWhatsappText, type InboundPayload } from "./lib/whatsapp";
 import { insertLibraryMedia, siteBase } from "./media";
-import { publishPostNow, rejectPost, suggestedSlot } from "./posts";
+import { publishIsSimulated, publishPostNow, rejectPost, suggestedSlot } from "./posts";
 
 type DbCtx = QueryCtx | MutationCtx;
 
@@ -790,8 +790,8 @@ export const postDecision = internalMutation({
     if (owner) await ctx.db.patch(post._id, { ownerChoice: { at: Date.now(), threadId: owner._id, channel: provider } });
     const fresh = (await ctx.db.get(post._id))!;
     await publishPostNow(ctx, fresh);
-    return tenant.business.isDemo
-      ? `Publicando agora (na demo é simulado).${owner ? " Eu aviso aqui quando sair, com o link." : " O resultado aparece no Estúdio."}`
+    return (await publishIsSimulated(ctx, tenant.business))
+      ? `Publicando agora (simulado: sem Instagram conectado).${owner ? " Eu aviso aqui quando sair, com o link." : " O resultado aparece no Estúdio."}`
       : `Publicando agora no Instagram.${owner ? " Eu aviso aqui quando sair, com o link." : " O resultado aparece no Estúdio."}`;
   },
 });
@@ -1480,7 +1480,7 @@ export const notifyPublished = internalMutation({
     } else if (post.publishMode === "instagram") {
       text = `✅ Saiu no Instagram: *“${post.title}”*.${permalink ? `\nVeja o post: ${permalink}` : ""}`;
     } else {
-      // Demo (sem Instagram conectado): simulado, e o link mostra o post como ficou.
+      // Publicação simulada (sem Instagram conectado): o link mostra o post como ficou.
       const token = await previewToken(ctx, {
         businessId: post.businessId,
         userId: thread.userId,
@@ -1488,7 +1488,7 @@ export const notifyPublished = internalMutation({
         ...(thread.tgUserId ? { telegramUserId: thread.tgUserId } : {}),
       });
       const site = (process.env.APP_URL || process.env.SITE_URL || "").replace(/\/+$/, "");
-      text = `✅ Publicado: *“${post.title}”* (na demo a publicação é simulada).\nVeja como ficou: ${site}/previa/${token}`;
+      text = `✅ Publicado: *“${post.title}”* (simulado: sem Instagram conectado).\nVeja como ficou: ${site}/previa/${token}`;
     }
     const channel = target.channel ?? "web";
     const now = Date.now();

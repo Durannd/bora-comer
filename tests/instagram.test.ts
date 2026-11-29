@@ -24,7 +24,7 @@ const fixture = <T = unknown>(name: string): T => JSON.parse(readFileSync(new UR
 
 describe("parsing de insights", () => {
   it("lê insights da conta no formato total_value", () => {
-    expect(parseAccountInsights(fixture("instagram-account-insights.json"))).toEqual({ reach: 12840, engaged: 932, interactions: 2104 });
+    expect(parseAccountInsights(fixture("instagram-account-insights.json"))).toEqual({ reach: 12840, engaged: 932, interactions: 2104, views: 0 });
   });
 
   it("lê insights da mídia no formato values[] e mapeia saved → saves", () => {
@@ -40,7 +40,7 @@ describe("parsing de insights", () => {
   });
 
   it("resposta vazia ou estranha vira zeros (nunca lança)", () => {
-    expect(parseAccountInsights(null)).toEqual({ reach: 0, engaged: 0, interactions: 0 });
+    expect(parseAccountInsights(null)).toEqual({ reach: 0, engaged: 0, interactions: 0, views: 0 });
     const m = parseMediaInsights({ data: [{ name: "likes", total_value: { value: 5 } }, { name: "comments", values: [{ value: "x" }] }] });
     expect(m.likes).toBe(5);
     expect(m.comments).toBe(0);

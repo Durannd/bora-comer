@@ -7,7 +7,8 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { isFoodNiche } from "./lib/niche";
 import { clichesIn, dishesWithoutMedia, inventedPromises } from "./lib/guards";
-import { knowledgeBlock, learnings, liftLabel } from "./lib/learning";
+import { knowledgeBlock, liftLabel } from "./lib/learning";
+import { summarizeLearnings } from "./lib/metricsSource";
 import { OBJECTIVE_LABEL, planFormat, STRUCTURE, type FormatPlan } from "./lib/formatPlan";
 import { goalFromText, playbookBlock, selectPrinciples, validPrincipleIds } from "./lib/playbook";
 import { consumeBudget, libraryProblem, toUserError } from "./lib/protect";
@@ -338,7 +339,8 @@ DOSSIÊ DO NEGÓCIO (dados reais de Instagram, IA, concorrentes, avaliações, t
 ${dossie.texto || "sem dados ainda"}
 O post vai ao ar numa ${weekdayLabel(slot)} — não use "sextou"/"fim de semana" se não for o dia certo. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/itens; ${food ? "não chame churrasqueira de chapa nem costela de smash" : "não chame um produto ou serviço pelo nome de outro"}). Regionalismo no máximo uma vez por legenda.
 ${(() => {
-  const ls = learnings(
+  // Real e simulado nunca se misturam; conclusão do histórico simulado vai rotulada.
+  const { items: ls, itemsSource } = summarizeLearnings(
     posts
       .filter((p) => p.metrics)
       .map((p) => ({
@@ -355,7 +357,7 @@ ${(() => {
       })),
   );
   return ls.length
-    ? `O QUE JÁ FUNCIONOU NESTE PERFIL (use para decidir formato, áudio, gancho e horário):\n${ls.map((l) => `- ${l.text} (${liftLabel(l.lift)})`).join("\n")}\n`
+    ? `${itemsSource === "simulado" ? "TENDÊNCIAS DO HISTÓRICO SIMULADO DA DEMO (não são dados reais; use só como palpite e nunca cite os números)" : "O QUE JÁ FUNCIONOU NESTE PERFIL (dados reais do Instagram; use para decidir formato, áudio, gancho e horário)"}:\n${ls.map((l) => `- ${l.text} (${liftLabel(l.lift)})`).join("\n")}\n`
     : "";
 })()}${playbookBlock(playbook)}
 ${knowledgeBlock(knowledge)}

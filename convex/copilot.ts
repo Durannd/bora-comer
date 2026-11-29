@@ -96,7 +96,7 @@ import {
   visibleToViewer,
 } from "./lib/tenancy";
 import { insertVisibilityAction, startVisibility } from "./vera";
-import { approveWithChoice, publishPostNow, rejectPost, reschedulePost, suggestedOnDay, suggestedSlot, type ApprovalChoice } from "./posts";
+import { approveWithChoice, publishIsSimulated, publishPostNow, rejectPost, reschedulePost, suggestedOnDay, suggestedSlot, type ApprovalChoice } from "./posts";
 import { ASK_WHEN_TEXT, brtHour, formatWhenBr, MAX_AHEAD_MS, MIN_LEAD_MS, parseWhenPtBr, whenRetryText, type WhenResult } from "./lib/schedule";
 import { moveWorkOrder } from "./workOrders";
 import { libraryRows } from "./media";
@@ -1259,7 +1259,7 @@ async function executeWrite(
       const post = (await ctx.db.get(args.post_id as Id<"posts">))!;
       const choice: ApprovalChoice = typeof args.quando === "number" || args.quando === "agora" ? args.quando : "sugerido";
       const business = await ctx.db.get(businessId);
-      return approveWithChoice(ctx, post, choice, { threadId, channel: origin.channel }, Boolean(business?.isDemo));
+      return approveWithChoice(ctx, post, choice, { threadId, channel: origin.channel }, business ? await publishIsSimulated(ctx, business) : true);
     }
     case "publicar_agora": {
       // P1: o aviso de "publicado" (com o link) volta para esta conversa, no canal do pedido.
@@ -2408,11 +2408,28 @@ async function runReadTool(
       const l = await read("learnings");
       return {
         fonte: l.simulated ? "simulado" : "instagram",
-        ...(l.simulated ? { aviso: 'métricas SIMULADAS (Instagram não conectado): diga "simulado" ao citar' } : {}),
+        ...(l.simulated ? { aviso: `métricas SIMULADAS (${l.simulatedReason}): diga "simulado" ao citar` } : {}),
         posts_medidos: l.measured,
         engajamento_medio_pct: Math.round(l.avgEngagement * 10000) / 100,
         alcance_total: l.totalReach,
         cliques_whatsapp: l.whatsappClicks,
+        // Real e parcial (sem permissão de insights): curtidas/comentários reais dos nossos posts no Instagram.
+        ...(l.realBasic.posts
+          ? { instagram_real: { fonte: "instagram", posts: l.realBasic.posts, curtidas: l.realBasic.likes, comentarios: l.realBasic.comments } }
+          : {}),
+        ...(l.simulated || !l.showDemo
+          ? {}
+          : {
+              historico_demo: {
+                fonte: "simulado",
+                aviso: 'histórico de demonstração SIMULADO: diga "simulado" ao citar',
+                posts: l.demo.measured,
+                engajamento_medio_pct: Math.round(l.demo.avgEngagement * 10000) / 100,
+                alcance_total: l.demo.totalReach,
+              },
+            }),
+        cliques_whatsapp_reais_link: l.realWhatsappClicks,
+        fonte_das_conclusoes: l.itemsSource,
         // Variação já em texto (0,3 → "≈70% abaixo da média"): o modelo não recalcula porcentagem.
         itens: l.items
           .slice(0, 6)
@@ -2435,6 +2452,7 @@ async function runReadTool(
             ? {
                 metricas_dos_posts: {
                   fonte: l.simulated ? "simulado" : "instagram",
+                  ...(l.simulated ? { aviso: `SIMULADO (${l.simulatedReason}): diga "simulado" ao citar` } : {}),
                   posts_medidos: l.measured,
                   engajamento_medio_pct: Math.round(l.avgEngagement * 10000) / 100,
                   alcance_total: l.totalReach,
@@ -2452,7 +2470,7 @@ async function runReadTool(
         variacao_seguidores: first && first.at < s.at ? { desde: iso(first.at), diferenca: s.followers - first.followers } : null,
         ultimos_28_dias: s.accountInsightsOk
           ? { alcance: s.reach, contas_engajadas: s.engaged, interacoes: s.interactions }
-          : "insights da conta indisponíveis (permissão instagram_manage_insights)",
+          : "insights da conta indisponíveis: o token não tem a permissão instagram_manage_insights (seguidores, curtidas e comentários continuam reais)",
         posts_analisados: s.mediaAnalyzed,
         por_formato: s.byFormat,
         melhores_horarios: [...s.byHour]

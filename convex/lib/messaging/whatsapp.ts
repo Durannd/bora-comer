@@ -1,7 +1,15 @@
 // Adaptador WhatsApp (parte pura): a mensagem gravada pelo webhook (convex/whatsappHttp → whatsappInbound)
 // vira o evento normalizado, e a saída normalizada vira as mensagens da Graph API (lib/whatsapp.graphPayload).
-import type { InboundPayload, OutboundMessage } from "../whatsapp";
-import type { InboundEvent, OutMsg } from "./types";
+import { splitMessage, type InboundPayload, type OutboundMessage } from "../whatsapp";
+import { LIMITS, type InboundEvent, type OutMsg } from "./types";
+
+/** QA-C: legenda acima de 1024 (a da Meta) não é cortada: a mídia vai sem ela e o texto inteiro logo depois. */
+function captioned(media: OutboundMessage[], caption: string | undefined): OutboundMessage[] {
+  const c = caption?.trim();
+  if (!c || c.length <= LIMITS.whatsapp.maxCaption) return media;
+  const bare = media.map((m) => ("caption" in m ? { ...m, caption: undefined } : m)) as OutboundMessage[];
+  return [...bare, ...splitMessage(c, LIMITS.whatsapp.maxText).map((text) => ({ kind: "text" as const, text }))];
+}
 
 /** whatsappInbound (tipo cru + payload mínimo) → evento normalizado. */
 export function whatsappEvent(row: { wamid: string; phone: string; type: string; at: number }, payload: InboundPayload): InboundEvent {
@@ -38,11 +46,17 @@ export function whatsappEvent(row: { wamid: string; phone: string; type: string;
 export function whatsappMessages(message: OutMsg): OutboundMessage[] {
   switch (message.kind) {
     case "images":
-      return message.links.map((link, i) => ({
-        kind: "image" as const,
-        link,
-        ...(i === 0 && message.caption ? { caption: message.caption } : {}),
-      }));
+      return captioned(
+        message.links.map((link, i) => ({
+          kind: "image" as const,
+          link,
+          ...(i === 0 && message.caption ? { caption: message.caption } : {}),
+        })),
+        message.caption,
+      );
+    case "image":
+    case "video":
+      return captioned([message], message.caption);
     case "audio":
       return [{ kind: "text", text: message.link }];
     case "contact_request":

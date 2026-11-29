@@ -319,7 +319,9 @@ describe("limites e erros da Bot API no envio", () => {
     const { t, ids } = await setup();
     const w = mockWorld();
     const long = Array.from({ length: 700 }, (_, i) => `Item ${i} do relatório`).join("\n");
-    await t.action(internal.messaging.sendText, { businessId: ids.real, userId: ids.owner, text: long });
+    // sendNotice manda um texto só (sem o splitMessage do núcleo): antes era cortado em 4096.
+    await t.action(internal.messaging.sendNotice, { provider: "telegram", to: String(OWNER), text: long });
+    expect(ids.real).toBeTruthy();
     const out = w.texts(OWNER);
     expect(out.length).toBeGreaterThan(1);
     expect(out.every((x) => x.length <= 4096)).toBe(true);
@@ -472,8 +474,18 @@ describe("comandos", () => {
     await send(t, msg(STRANGER, { text: "/start abc" }));
     await drain(t);
     expect(w.texts(STRANGER).at(-1)).toContain("Esse código não vale mais");
-    const { link } = await t.withIdentity({ subject: `${ids.owner}|s` }).mutation(api.telegram.createLinkCode, { businessId: ids.real });
-    const code = new URL(link).searchParams.get("start")!;
+    const newCode = async () =>
+      new URL(
+        (await t.withIdentity({ subject: `${ids.owner}|s` }).mutation(api.telegram.createLinkCode, { businessId: ids.real })).link,
+      ).searchParams.get("start")!;
+    // Já usado: o dono usa, um estranho tenta o mesmo código.
+    const used = await newCode();
+    await send(t, msg(OWNER, { text: `/start ${used}` }));
+    await drain(t);
+    await send(t, msg(STRANGER, { text: `/start ${used}` }));
+    await drain(t);
+    expect(w.texts(STRANGER).at(-1)).toContain("Esse código não vale mais");
+    const code = await newCode();
     vi.advanceTimersByTime(16 * 60 * 1000); // vence (15 min)
     await send(t, msg(STRANGER, { text: `/start ${code}` }));
     await drain(t);
@@ -548,7 +560,7 @@ describe("concorrência", () => {
     expect(w.texts(OWNER).length).toBeGreaterThan(0);
   });
 
-  it("passa: clique no cartão enquanto outra resposta é gerada — os dois saem", async () => {
+  it("corrigido: clique no cartão enquanto outra resposta é gerada — os dois saem (antes, no mesmo ms, a resposta caía)", async () => {
     const { t, ids } = await setup();
     const w = mockWorld([() => [text("Resposta da pergunta nova.")]]);
     const card = await pendingCard(t, ids);
@@ -630,6 +642,22 @@ describe("prévia e render", () => {
 });
 
 describe("avisos", () => {
+  it("corrigido: o tick do resumo (com post esperando OK) rodando duas vezes manda UM resumo, sem duplicar ownerPrefs", async () => {
+    const d = new Date();
+    d.setUTCHours(22, 0, 0, 0); // 19h em Brasília (hora padrão do resumo do dono)
+    vi.setSystemTime(d);
+    const { t } = await setup(); // post em aprovação criado às 19h00
+    const w = mockWorld();
+    vi.setSystemTime(d.getTime() + 10 * 60000); // 19h10: o post já espera o OK há mais de 5 min
+    await t.mutation(internal.scheduled.noticesTick, {});
+    await drain(t);
+    await t.mutation(internal.scheduled.noticesTick, {});
+    await drain(t);
+    expect(w.texts(OWNER).filter((x) => x.includes("Resumo do dia"))).toHaveLength(1);
+    // O post em aprovação (criado há mais de 5 min) também marcou o pedido de OK no mesmo tick.
+    expect(await t.run((ctx) => ctx.db.query("ownerPrefs").collect())).toHaveLength(1);
+  });
+
   it("passa: aviso vai pelo Telegram vinculado, uma vez; depois do /sair não vai mais", async () => {
     const { t, ids } = await setup();
     const w = mockWorld();
@@ -645,7 +673,7 @@ describe("avisos", () => {
     expect(w.tg.length).toBe(before);
   });
 
-  it("passa: resumo da demo vai para cada Telegram vinculado uma vez; o bloqueado fica de fora", async () => {
+  it("corrigido: resumo da demo vai para cada Telegram vinculado uma vez; o bloqueado fica de fora", async () => {
     const { t, ids } = await setup();
     const w = mockWorld();
     await linkDemo(t, ids, ANA);

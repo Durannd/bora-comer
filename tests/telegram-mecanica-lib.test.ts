@@ -20,6 +20,7 @@ import {
   waToTelegramHtml,
 } from "../convex/lib/messaging/telegram";
 import { utf8Bytes } from "../convex/lib/messaging/types";
+import { whatsappMessages } from "../convex/lib/messaging/whatsapp";
 import { replyId } from "../convex/lib/whatsapp";
 
 const ME = 42;
@@ -138,6 +139,13 @@ describe("limites da Bot API", () => {
       expect(rest.map((r) => r.method)).toEqual(["sendMessage"]);
       expect(String(rest[0].body.text)).toContain("#hashtag");
     }
+    // WhatsApp (mesma regra, limite da Meta também 1024): mídia sem legenda + texto inteiro.
+    const wa = whatsappMessages({ kind: "images", links: ["https://x/a.jpg", "https://x/b.jpg"], caption });
+    expect(wa.map((m) => m.kind)).toEqual(["image", "image", "text"]);
+    expect(wa.some((m) => "caption" in m && m.caption)).toBe(false);
+    expect(whatsappMessages({ kind: "video", link: "https://x/v.mp4", caption: "curta" })).toEqual([
+      { kind: "video", link: "https://x/v.mp4", caption: "curta" },
+    ]);
     // Curta: continua na própria mídia.
     expect(telegramRequests("1", { kind: "image", link: "https://x/a.jpg", caption: "curta" })).toHaveLength(1);
   });
@@ -225,6 +233,11 @@ describe("formatação HTML com texto do LLM", () => {
     const url = "https://site.com/_promo_/a*b*?x=1&y=2";
     expect(waToTelegramHtml(`Veja ${url} hoje`)).toBe("Veja https://site.com/_promo_/a*b*?x=1&amp;y=2 hoje");
     expect(stripMarkup(`Veja ${url} _já_`)).toBe(`Veja ${url} já`);
+    // Marcação e pontuação coladas no fim ficam fora do link.
+    expect(waToTelegramHtml("*Veja https://x.com/a*")).toBe("<b>Veja https://x.com/a</b>");
+    expect(waToTelegramHtml("*Cardápio (https://x.com/menu)*, veja.")).toBe("<b>Cardápio (https://x.com/menu)</b>, veja.");
+    expect(waToTelegramHtml("Wiki https://w.org/A_(b) ok")).toBe("Wiki https://w.org/A_(b) ok");
+    expect(stripMarkup("*Veja https://x.com/a*")).toBe("Veja https://x.com/a");
   });
 });
 
@@ -235,6 +248,7 @@ describe("comandos e menu", () => {
     expect(isSlashCommand("/start a b")).toBe(true);
     expect(isSlashCommand("/menu@BocaBot")).toBe(true);
     expect(isSlashCommand("1/2 do pão")).toBe(false);
+    expect(isSlashCommand("/2 pães")).toBe(false);
     expect(isSlashCommand("/ isso não")).toBe(false);
   });
 

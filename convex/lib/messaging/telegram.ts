@@ -218,7 +218,7 @@ export function telegramCommand(text: string | undefined): { cmd: "start" | "sai
 }
 
 /** Texto com cara de comando (/algo) que não é um dos nossos: responde curto, sem gastar o copiloto. */
-export const isSlashCommand = (text: string | undefined) => /^\/[A-Za-z0-9_]{1,32}(?:@[A-Za-z0-9_]+)?(?:\s|$)/.test((text ?? "").trim());
+export const isSlashCommand = (text: string | undefined) => /^\/[A-Za-z][A-Za-z0-9_]{0,31}(?:@[A-Za-z0-9_]+)?(?:\s|$)/.test((text ?? "").trim());
 
 /** Menu de comandos do bot (setMyCommands): nome 1-32 em minúsculas/dígitos/_, descrição 1-256. */
 export const BOT_COMMANDS = [
@@ -271,6 +271,25 @@ export function ownContactPhone(event: Pick<InboundEvent, "kind" | "externalUser
 export const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /**
+ * Troca cada URL por um marcador (para a marcação não mexer nela). Pontuação e marcação coladas no fim
+ * (`*`, `_`, `~`, `.`, `,`, `)` sem `(` na URL...) ficam FORA: `*veja https://x.com*` continua negrito.
+ */
+function maskUrls(text: string, urls: string[]): string {
+  return text.replace(/https?:\/\/[^\s<>]+/g, (raw) => {
+    let url = raw;
+    let tail = "";
+    for (;;) {
+      const last = url.at(-1) ?? "";
+      if (/[*_~.,;:!?]/.test(last) || (last === ")" && !url.includes("("))) {
+        tail = last + tail;
+        url = url.slice(0, -1);
+      } else break;
+    }
+    return `\u0000${urls.push(url) - 1}\u0000${tail}`;
+  });
+}
+
+/**
  * Converte o texto (já na marcação do WhatsApp: *negrito*, _itálico_, ~riscado~) para o HTML do Telegram.
  * Escapa TUDO primeiro: nada que veio do modelo ou do usuário vira tag; só as nossas <b>, <i> e <s>,
  * sempre em par e dentro de uma linha (o conteúdo não atravessa outra tag).
@@ -278,7 +297,7 @@ export const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, 
 export function waToTelegramHtml(text: string): string {
   // Links ficam intactos: um `_x_` ou `*` dentro da URL não pode virar tag (o link quebraria).
   const urls: string[] = [];
-  const masked = escapeHtml(text).replace(/https?:\/\/[^\s<>]+/g, (u) => `\u0000${urls.push(u) - 1}\u0000`);
+  const masked = maskUrls(escapeHtml(text), urls);
   return masked
     .replace(/(^|[^\w*])\*([^*\n<>]+?)\*(?=[^\w*]|$)/g, "$1<b>$2</b>")
     .replace(/(^|[^\w_])_([^_\n<>]+?)_(?=[^\w_]|$)/g, "$1<i>$2</i>")
@@ -292,8 +311,7 @@ export const toTelegramHtml = (markdown: string) => waToTelegramHtml(toWhatsappT
 /** Sem formatação: para o reenvio quando o Telegram recusa o HTML (400 "can't parse entities"). */
 export function stripMarkup(text: string): string {
   const urls: string[] = [];
-  return text
-    .replace(/https?:\/\/[^\s<>]+/g, (u) => `\u0000${urls.push(u) - 1}\u0000`)
+  return maskUrls(text, urls)
     .replace(/(^|[^\w])[*_~]([^*_~\n]+)[*_~](?=[^\w]|$)/g, "$1$2")
     .replace(/\u0000(\d+)\u0000/g, (_, i: string) => urls[Number(i)]);
 }

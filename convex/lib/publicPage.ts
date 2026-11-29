@@ -203,7 +203,6 @@ export function jsonLd(page: PublicPage, url: string): Record<string, unknown>[]
       "@type": "PostalAddress",
       addressLocality: page.city.split(",")[0]?.trim() || page.city,
       ...(page.city.includes(",") ? { addressRegion: page.city.split(",").pop()!.trim() } : {}),
-      ...(page.neighborhood ? { streetAddress: page.neighborhood } : {}),
       addressCountry: "BR",
     },
   };

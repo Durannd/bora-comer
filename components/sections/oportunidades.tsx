@@ -37,6 +37,8 @@ function Opportunities({ business }: { business: Doc<"businesses"> }) {
   const activeTrends = (trends ?? []).filter((t) => t.status === "ativa").slice(0, 3);
   const rivals = (competitors ?? []).filter((c) => c.rating > 0).slice(0, 2);
   const lastRun = runs?.find((r) => r.status === "pronto");
+  // Mesma regra do AnswerContentButton: pergunta de descoberta em que nenhuma resposta cita a casa.
+  const gap = lastRun?.prompts.some((p) => p.intent !== "marca" && p.samples.length > 0 && p.samples.every((s) => !s.mentioned));
   const loading = trends === undefined || competitors === undefined || runs === undefined;
 
   return (
@@ -97,7 +99,7 @@ function Opportunities({ business }: { business: Doc<"businesses"> }) {
           </Group>
 
           <Group title="O que as IAs ainda não sabem de você" more={{ href: "/inteligencia?aba=ias", label: "Ver a medição completa" }}>
-            {lastRun ? (
+            {lastRun && gap ? (
               <div className="md:col-span-2 xl:col-span-3">
                 <AnswerContentButton run={lastRun} business={business} />
                 <p className="text-muted-foreground text-sm">
@@ -107,9 +109,13 @@ function Opportunities({ business }: { business: Doc<"businesses"> }) {
             ) : (
               <Card
                 icon={<MessageCircleQuestion className="size-4" />}
-                eyebrow="Ainda sem medição"
-                title="Você aparece quando pedem indicação a uma IA?"
-                detail="A Vera pergunta ao Gemini como um cliente faria e mostra onde você falta."
+                eyebrow={lastRun ? "Última medição sem lacuna" : "Ainda sem medição"}
+                title={lastRun ? "As IAs já citam você nas perguntas medidas" : "Você aparece quando pedem indicação a uma IA?"}
+                detail={
+                  lastRun
+                    ? "Meça de novo de tempos em tempos: as respostas mudam e a concorrência também publica."
+                    : "A Vera pergunta ao Gemini como um cliente faria e mostra onde você falta."
+                }
                 action={<MeasureButton />}
               />
             )}

@@ -187,8 +187,9 @@ export const publicPage = query({
       niche: business.niche,
       neighborhood: business.neighborhood,
       city: business.city,
-      latitude: Number.isFinite(business.latitude) && business.latitude !== 0 ? business.latitude : null,
-      longitude: Number.isFinite(business.longitude) && business.longitude !== 0 ? business.longitude : null,
+      // Coordenada só de quem já é ficha pública no Google (placeId): muito MEI trabalha em casa.
+      latitude: business.placeId && Number.isFinite(business.latitude) && business.latitude !== 0 ? business.latitude : null,
+      longitude: business.placeId && Number.isFinite(business.longitude) && business.longitude !== 0 ? business.longitude : null,
       isDemo: Boolean(business.isDemo),
       food: isFoodNiche(business.niche),
       about,

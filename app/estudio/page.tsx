@@ -4,10 +4,12 @@ import { useQuery } from "convex/react";
 import { CalendarDays, Clapperboard, ImagePlus, Inbox, Lightbulb } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, use, useState } from "react";
 import { AppShell } from "@/components/app/app-shell";
 import { CreatePostButton } from "@/components/app/create-post-button";
 import { LearningsCard } from "@/components/app/learnings-card";
+import { ParceriasPage } from "@/components/sections/parcerias";
+import { PersonagemPage } from "@/components/sections/personagem";
 import { useProfileText } from "@/components/studio/guard-chips";
 import { PostItem } from "@/components/studio/post-card";
 import type { IgState, PostRow } from "@/components/studio/post-meta";
@@ -20,7 +22,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 
-export default function EstudioPage() {
+/** Estúdio = Conteúdo (fila, calendário, biblioteca) + as abas Parcerias e Personagem (`?aba=`). */
+export default function EstudioPage({ searchParams }: { searchParams: Promise<{ aba?: string | string[] }> }) {
+  const { aba } = use(searchParams);
+  if (aba === "parcerias") return <ParceriasPage />;
+  if (aba === "personagem") return <PersonagemPage />;
   return (
     <AppShell
       title="Estúdio"
@@ -222,7 +228,7 @@ function Queue({
                 <CreatePostButton businessId={business._id} label="Pedir um post à Nina" size="default" />
               )}
               <Button variant="outline" asChild>
-                <Link href="/tendencias">
+                <Link href="/inteligencia?aba=tendencias">
                   <Lightbulb /> Ver ideias
                 </Link>
               </Button>

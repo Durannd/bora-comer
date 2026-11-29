@@ -1,0 +1,158 @@
+"use client";
+
+import { useQuery } from "convex/react";
+import { ArrowRight, Clock, Flame, MessageCircleQuestion, Swords, TrendingUp } from "lucide-react";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { AppShell } from "@/components/app/app-shell";
+import { CreatePostButton } from "@/components/app/create-post-button";
+import { PublicPageCard } from "@/components/app/public-page-card";
+import { CounterAttackButton } from "@/components/sections/mercado";
+import { NurtureButton } from "@/components/sections/tendencias";
+import { AnswerContentButton, MeasureButton } from "@/components/sections/visibilidade";
+import { Skeleton } from "@/components/ui/skeleton";
+import { api } from "@/convex/_generated/api";
+import type { Doc } from "@/convex/_generated/dataModel";
+import { formatDateTime, formatDecimal } from "@/lib/agents";
+
+/**
+ * Inteligência → Oportunidades: Concorrentes, Nas IAs e Tendências viram uma lista curta do que dá para
+ * fazer agora — cada cartão com o botão que já resolve (a plataforma faz; você aprova no Estúdio).
+ */
+export function OportunidadesPage() {
+  return (
+    <AppShell
+      title="Oportunidades"
+      subtitle="O que está em alta, onde a concorrência deixa espaço e o que as IAs ainda não sabem de você — cada uma com o botão que já resolve."
+    >
+      {(business) => <Opportunities business={business} />}
+    </AppShell>
+  );
+}
+
+function Opportunities({ business }: { business: Doc<"businesses"> }) {
+  const trends = useQuery(api.trends.list, { businessId: business._id });
+  const competitors = useQuery(api.competitors.list, { businessId: business._id });
+  const runs = useQuery(api.vera.latest, { businessId: business._id });
+  const activeTrends = (trends ?? []).filter((t) => t.status === "ativa").slice(0, 3);
+  const rivals = (competitors ?? []).filter((c) => c.rating > 0).slice(0, 2);
+  const lastRun = runs?.find((r) => r.status === "pronto");
+  const loading = trends === undefined || competitors === undefined || runs === undefined;
+
+  return (
+    <div className="space-y-8">
+      <PublicPageCard business={business} className="max-w-3xl" />
+
+      {loading ? (
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label="Carregando oportunidades">
+          {Array.from({ length: 3 }, (_, i) => (
+            <Skeleton key={i} className="h-44 rounded-2xl" />
+          ))}
+        </div>
+      ) : (
+        <>
+          <Group title="Para surfar agora" more={{ href: "/inteligencia?aba=tendencias", label: "Ver todas as tendências" }}>
+            {activeTrends.length ? (
+              activeTrends.map((t) => (
+                <Card
+                  key={t._id}
+                  icon={<TrendingUp className="size-4" />}
+                  eyebrow={
+                    <>
+                      <Clock className="size-3" aria-hidden="true" /> até {formatDateTime(t.deadline)}
+                    </>
+                  }
+                  title={t.label}
+                  detail={t.angle}
+                  action={<CreatePostButton businessId={business._id} trendId={t._id} label="Criar post" />}
+                />
+              ))
+            ) : (
+              <Empty>O Radar ainda não encontrou tendências. Use “Atualizar análise”, no topo.</Empty>
+            )}
+            <Card
+              icon={<Flame className="size-4" />}
+              eyebrow="Série da semana"
+              title="4 posts para nutrir quem segue vocês"
+              detail="Descoberta, bastidor, prova social e oferta — montados com as tendências e as avaliações. Entram no plano da semana."
+              action={<NurtureButton businessId={business._id} />}
+            />
+          </Group>
+
+          <Group title="Onde a concorrência deixa espaço" more={{ href: "/inteligencia?aba=concorrentes", label: "Ver concorrentes" }}>
+            {rivals.length ? (
+              rivals.map((c) => (
+                <Card
+                  key={c._id}
+                  icon={<Swords className="size-4" />}
+                  eyebrow={`${c.neighborhood || "Concorrente"} · nota ${formatDecimal(c.rating)}${c.origin === "seed" ? " · exemplo" : ""}`}
+                  title={c.name}
+                  detail={c.strengths.length ? `Funciona para eles: ${c.strengths.slice(0, 2).join("; ")}. A Nina faz a sua versão com o que vocês têm de melhor.` : c.notes}
+                  action={<CounterAttackButton businessId={business._id} competitorId={c._id} name={c.name} />}
+                />
+              ))
+            ) : (
+              <Empty>O Theo ainda não mapeou concorrentes. Use “Atualizar análise”, no topo.</Empty>
+            )}
+          </Group>
+
+          <Group title="O que as IAs ainda não sabem de você" more={{ href: "/inteligencia?aba=ias", label: "Ver a medição completa" }}>
+            {lastRun ? (
+              <div className="md:col-span-2 xl:col-span-3">
+                <AnswerContentButton run={lastRun} business={business} />
+                <p className="text-muted-foreground text-sm">
+                  Quando o Gemini indica lugares no seu bairro, cada resposta que a Nina cria vira post e pergunta da sua FAQ.
+                </p>
+              </div>
+            ) : (
+              <Card
+                icon={<MessageCircleQuestion className="size-4" />}
+                eyebrow="Ainda sem medição"
+                title="Você aparece quando pedem indicação a uma IA?"
+                detail="A Vera pergunta ao Gemini como um cliente faria e mostra onde você falta."
+                action={<MeasureButton />}
+              />
+            )}
+          </Group>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Group({ title, more, children }: { title: string; more: { href: string; label: string }; children: ReactNode }) {
+  return (
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-display text-xl tracking-tight">{title}</h2>
+        <Link
+          href={more.href}
+          className="text-ember -my-2 flex min-h-11 items-center gap-1 text-xs font-medium hover:underline md:min-h-8"
+        >
+          {more.label} <ArrowRight className="size-3" aria-hidden="true" />
+        </Link>
+      </div>
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{children}</div>
+    </section>
+  );
+}
+
+function Card({ icon, eyebrow, title, detail, action }: { icon: ReactNode; eyebrow: ReactNode; title: string; detail: string; action: ReactNode }) {
+  return (
+    <article className="bg-card flex min-w-0 flex-col rounded-2xl border p-4">
+      <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
+        <span className="text-[color:var(--area)]" aria-hidden="true">
+          {icon}
+        </span>
+        {eyebrow}
+      </p>
+      <h3 className="mt-1 font-semibold leading-snug">{title}</h3>
+      <p className="text-muted-foreground mt-1 line-clamp-3 flex-1 text-sm">{detail}</p>
+      <div className="mt-3 max-md:[&_button]:min-h-11 [&_button]:mt-0">{action}</div>
+    </article>
+  );
+}
+
+function Empty({ children }: { children: ReactNode }) {
+  return <p className="text-muted-foreground bg-card rounded-2xl border border-dashed p-4 text-sm">{children}</p>;
+}

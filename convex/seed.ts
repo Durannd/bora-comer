@@ -205,6 +205,9 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
     const fields = {
       slug: DEMO_SLUG,
       isDemo: true,
+      // Página pública /n/bora-comer no ar desde o começo (mostra o GEO/AEO na demo; fora do sitemap e com noindex).
+      publicSlug: DEMO_SLUG,
+      publicPageActive: true,
       createdAt: now,
       name: "Bora Comer",
       niche: "hamburgueria artesanal",

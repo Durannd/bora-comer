@@ -3,7 +3,6 @@
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import {
-  CalendarCheck,
   Clapperboard,
   Loader2,
   LogOut,
@@ -41,9 +40,8 @@ import { cn } from "@/lib/utils";
 const SECTION_ICON: Record<SectionKey, LucideIcon> = {
   hoje: Sun,
   reputacao: Star,
-  conteudo: Clapperboard,
-  encontrado: Sparkles,
-  plano: CalendarCheck,
+  estudio: Clapperboard,
+  inteligencia: Sparkles,
   copiloto: MessageCircle,
   ajustes: Settings2,
 };
@@ -251,7 +249,7 @@ function AlertCount({ businessId, compact }: { businessId: Id<"businesses">; com
 
 function MobileNav({ pathname, businessId }: { pathname: string; businessId?: Id<"businesses"> }) {
   const [moreOpen, setMoreOpen] = useState(false);
-  // Ativo por seção: /tendencias acende Conteúdo, /ordens acende Plano, /mercado acende "Mais".
+  // Ativo por seção: /estudio?aba=parcerias acende Estúdio, /ordens/<id> acende Hoje, /configuracoes acende "Mais".
   const activeSection = sectionFor(pathname)?.section.key;
   const moreActive = MOBILE_MORE.some((s) => s.key === activeSection);
   const itemClass = (active: boolean) =>

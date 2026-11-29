@@ -1,10 +1,23 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import type { GenericDatabaseReader } from "convex/server";
 import { internalQuery, query } from "./_generated/server";
 import type { DataModel, Doc, Id } from "./_generated/dataModel";
 import { profileTextOf } from "./lib/instagram";
-import { membershipOf, tenantMutation, viewerOf, visibleToViewer } from "./lib/tenancy";
+import { isFoodNiche } from "./lib/niche";
+import { can } from "./lib/permissions";
+import {
+  aggregateRating,
+  buildFaq,
+  instagramUrl,
+  PUBLIC_SLUG_RE,
+  publicKnowledge,
+  publicReviews,
+  safeHttpsUrl,
+  slugify,
+  type PublicPage,
+} from "./lib/publicPage";
+import { membershipOf, tenantMutation, tenantQuery, viewerOf, visibleToViewer } from "./lib/tenancy";
 
 export type BusinessContext = {
   business: Doc<"businesses">;
@@ -132,5 +145,151 @@ export const context = internalQuery({
       .take(40)
       .then((rows) => rows.filter((p) => visibleToViewer(p.createdByUserId, viewer)));
     return { business, competitors, signals, insights, trends, media, knowledge, posts };
+  },
+});
+
+// ---------- Página pública /n/<slug> (GEO/AEO) ----------
+
+/**
+ * Dados da página pública, SEM login. Só responde para página ativada pelo negócio e devolve uma lista
+ * fechada de campos públicos (lib/publicPage): nada de telefone cru (só o código do link rastreado da bio),
+ * "não fazer", fatos internos, autores de avaliação ou avaliações de concorrentes.
+ */
+export const publicPage = query({
+  args: { slug: v.string() },
+  handler: async (ctx, { slug }): Promise<PublicPage | null> => {
+    if (!PUBLIC_SLUG_RE.test(slug)) return null;
+    const business = await ctx.db
+      .query("businesses")
+      .withIndex("by_public_slug", (q) => q.eq("publicSlug", slug))
+      .first();
+    if (!business || business.publicPageActive !== true) return null;
+    const businessId = business._id;
+    const [knowledge, signals, faqRows, bio] = await Promise.all([
+      ctx.db.query("knowledge").withIndex("by_business", (q) => q.eq("businessId", businessId)).take(100),
+      ctx.db.query("signals").withIndex("by_business", (q) => q.eq("businessId", businessId)).order("desc").take(400),
+      ctx.db.query("faqEntries").withIndex("by_business", (q) => q.eq("businessId", businessId)).order("desc").take(50),
+      ctx.db
+        .query("trackedLinks")
+        .withIndex("by_business_origin", (q) => q.eq("businessId", businessId).eq("origin", "bio"))
+        .first(),
+    ]);
+    const { offers, hours, about } = publicKnowledge(knowledge);
+    const whatsappOk = Boolean(bio?.active && (bio.target === "exemplo" || business.ctas.whatsapp));
+    const instagram = instagramUrl(business.ctas.instagram);
+    const ifoodUrl = safeHttpsUrl(business.ctas.ifood);
+    const highlights = business.menuHighlights.slice(0, 12);
+    const published = faqRows.filter((f) => f.status === "publicada").map((f) => ({ question: f.question, answer: f.answer }));
+    const lastFaq = faqRows.find((f) => f.status === "publicada")?.updatedAt ?? 0;
+    return {
+      slug,
+      name: business.name,
+      niche: business.niche,
+      neighborhood: business.neighborhood,
+      city: business.city,
+      latitude: Number.isFinite(business.latitude) && business.latitude !== 0 ? business.latitude : null,
+      longitude: Number.isFinite(business.longitude) && business.longitude !== 0 ? business.longitude : null,
+      isDemo: Boolean(business.isDemo),
+      food: isFoodNiche(business.niche),
+      about,
+      hours,
+      highlights,
+      offers,
+      faq: buildFaq({
+        published,
+        name: business.name,
+        niche: business.niche,
+        neighborhood: business.neighborhood,
+        city: business.city,
+        highlights,
+        offers,
+        hours,
+        hasWhatsapp: whatsappOk,
+        instagram: business.ctas.instagram?.trim() || null,
+        hasIfood: Boolean(ifoodUrl),
+      }),
+      reviews: publicReviews(signals),
+      rating: business.isDemo ? null : aggregateRating(signals),
+      whatsappPath: whatsappOk && bio ? `/r/${bio.code}` : null,
+      instagramUrl: instagram,
+      ifoodUrl,
+      updatedAt: Math.max(business._creationTime, lastFaq),
+    };
+  },
+});
+
+/** Páginas públicas ativas para o sitemap (só slug; a demo fica de fora: dados fictícios não vão para o Google). */
+export const publicPages = query({
+  args: {},
+  handler: async (ctx): Promise<Array<{ slug: string }>> => {
+    const rows = await ctx.db.query("businesses").withIndex("by_public_slug", (q) => q.gt("publicSlug", "")).take(500);
+    return rows.filter((b) => b.publicPageActive === true && !b.isDemo && b.publicSlug).map((b) => ({ slug: b.publicSlug! }));
+  },
+});
+
+/** Estado da página pública no painel: link, se está no ar e quantas perguntas da FAQ esperam publicação. */
+export const publicPageStatus = tenantQuery({
+  args: {},
+  handler: async (ctx, { businessId }) => {
+    const faq = await ctx.db.query("faqEntries").withIndex("by_business", (q) => q.eq("businessId", businessId)).take(100);
+    const bio = await ctx.db
+      .query("trackedLinks")
+      .withIndex("by_business_origin", (q) => q.eq("businessId", businessId).eq("origin", "bio"))
+      .first();
+    const business = ctx.tenant.business;
+    return {
+      whatsappLink: Boolean(bio?.active),
+      hasWhatsapp: Boolean(business.ctas.whatsapp),
+      slug: business.publicSlug ?? null,
+      active: business.publicPageActive === true,
+      faqDraft: faq.filter((f) => f.status === "rascunho").length,
+      faqPublished: faq.filter((f) => f.status === "publicada").length,
+    };
+  },
+});
+
+/**
+ * Gera o slug (do nome, único) e liga/desliga a página. Fora da demo exige "negocio_editar" (o convidado da
+ * demo pode ligar a página do negócio de exemplo).
+ */
+export const setPublicPage = tenantMutation({
+  perm: "conteudo_criar",
+  args: { active: v.boolean() },
+  handler: async (ctx, { businessId, active }) => {
+    const business = ctx.tenant.business;
+    if (!business.isDemo && !can(ctx.tenant.role, "negocio_editar")) throw new ConvexError("Só quem edita o negócio pode publicar a página.");
+    // A demo é compartilhada entre visitantes: um não desliga a página dos outros.
+    if (business.isDemo && !active) throw new ConvexError("Na demo a página fica sempre no ar.");
+    let slug = business.publicSlug;
+    if (!slug) {
+      const base = slugify(business.name);
+      // Primeiro livre entre base, base-2, base-3… (confere direto no índice).
+      for (let i = 1; !slug && i <= 50; i++) {
+        const candidate = i === 1 ? base : `${base}-${i}`;
+        const owner = await ctx.db
+          .query("businesses")
+          .withIndex("by_public_slug", (q) => q.eq("publicSlug", candidate))
+          .first();
+        if (!owner || owner._id === businessId) slug = candidate;
+      }
+      slug ??= `${base}-${Date.now().toString(36)}`;
+    }
+    await ctx.db.patch(businessId, { publicSlug: slug, publicPageActive: active });
+    return { slug, active };
+  },
+});
+
+/** "Publicar FAQ": as respostas em rascunho (da Vera) passam a aparecer na página pública. */
+export const publishFaq = tenantMutation({
+  perm: "conteudo_criar",
+  args: {},
+  handler: async (ctx, { businessId }) => {
+    if (!ctx.tenant.business.isDemo && !can(ctx.tenant.role, "conteudo_publicar")) throw new ConvexError("Só quem publica conteúdo pode publicar a FAQ.");
+    const drafts = (await ctx.db.query("faqEntries").withIndex("by_business", (q) => q.eq("businessId", businessId)).take(100)).filter(
+      (f) => f.status === "rascunho",
+    );
+    const now = Date.now();
+    for (const f of drafts) await ctx.db.patch(f._id, { status: "publicada", updatedAt: now });
+    return { published: drafts.length };
   },
 });

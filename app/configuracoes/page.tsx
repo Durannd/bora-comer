@@ -2,13 +2,15 @@
 
 import { useMutation, useQuery } from "convex/react";
 import { CheckCircle2, CircleDashed, Loader2, Save } from "lucide-react";
-import { useState } from "react";
+import { use, useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
 import { IntegrationsConnect } from "@/components/app/integrations-connect";
 import { AlertSettings } from "@/components/app/alert-settings";
 import { AutoPublishToggle } from "@/components/app/auto-publish-toggle";
 import { KnowledgeSection } from "@/components/app/knowledge-section";
+import { AgentesPage } from "@/components/sections/agentes";
+import { EquipePage } from "@/components/sections/equipe";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -19,7 +21,11 @@ import { isFoodNiche } from "@/convex/lib/niche";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { errorMessage } from "@/lib/errors";
 
-export default function ConfigPage() {
+/** Ajustes = Negócio + as abas Equipe e Agentes (`?aba=`). */
+export default function ConfigPage({ searchParams }: { searchParams: Promise<{ aba?: string | string[] }> }) {
+  const { aba } = use(searchParams);
+  if (aba === "equipe") return <EquipePage />;
+  if (aba === "agentes") return <AgentesPage />;
   return (
     <AppShell title="Negócio" subtitle="O que os agentes sabem do seu negócio, o que está conectado e como você quer ser avisado.">
       {(business) => <Config business={business} />}

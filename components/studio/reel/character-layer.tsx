@@ -91,7 +91,10 @@ function Cutout({
   const bounce = mouth * width * 0.022;
   const squashY = 1 + breathe * 0.007 + mouth * 0.032;
   const squashX = 1 - mouth * 0.016 - breathe * 0.003;
-  const tilt = sway * 1.3 + (expression === "piscadinha" ? -2.5 : expression === "surpreso" ? 1.5 : 0) + mouth * Math.sin(sec * 9) * 0.8;
+  // Inclinação em graus pesa mais num recorte grande (gancho): limita pelo tamanho.
+  const k = Math.min(1, 420 / width);
+  const tilt =
+    k * (sway * 1.3 + (expression === "piscadinha" ? -2.5 : expression === "surpreso" ? 1.5 : 0) + mouth * Math.sin(sec * 9) * 0.8);
   // Miniatura "feliz" por cima: nos picos da fala (boca aberta com dentes) e nas piscadas (olho apertado).
   const alt = character.thumbnailAltUrl
     ? Math.max(

@@ -65,6 +65,7 @@ import type * as lib_faceFrame from "../lib/faceFrame.js";
 import type * as lib_faceKit from "../lib/faceKit.js";
 import type * as lib_faceKitGen from "../lib/faceKitGen.js";
 import type * as lib_faceKitPrompt from "../lib/faceKitPrompt.js";
+import type * as lib_formatAdvice from "../lib/formatAdvice.js";
 import type * as lib_formatPlan from "../lib/formatPlan.js";
 import type * as lib_gemini from "../lib/gemini.js";
 import type * as lib_guards from "../lib/guards.js";
@@ -209,6 +210,7 @@ declare const fullApi: ApiFromModules<{
   "lib/faceKit": typeof lib_faceKit;
   "lib/faceKitGen": typeof lib_faceKitGen;
   "lib/faceKitPrompt": typeof lib_faceKitPrompt;
+  "lib/formatAdvice": typeof lib_formatAdvice;
   "lib/formatPlan": typeof lib_formatPlan;
   "lib/gemini": typeof lib_gemini;
   "lib/guards": typeof lib_guards;

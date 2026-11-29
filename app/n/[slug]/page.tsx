@@ -48,9 +48,9 @@ export default async function PublicBusinessPage({ params }: Props) {
         </p>
       )}
 
-      <header className="relative overflow-hidden bg-[var(--p)] px-4 pt-10 pb-12 text-white sm:pt-16 sm:pb-16">
+      <header className="relative overflow-hidden bg-[var(--p)] pt-10 pb-12 text-white sm:pt-16 sm:pb-16">
         <div aria-hidden="true" className="absolute -top-24 -right-20 size-72 rounded-full bg-[var(--a)] opacity-30 blur-3xl" />
-        <div className="relative mx-auto max-w-2xl">
+        <div className="relative mx-auto max-w-2xl px-4">
           <p className="text-xs font-semibold tracking-widest text-white/80 uppercase">{page.niche}</p>
           <h1 className="font-display mt-2 text-4xl leading-tight tracking-tight sm:text-5xl">{page.name}</h1>
           <p className="mt-2 text-white/90">{place}</p>

@@ -34,6 +34,8 @@ const sandbox = await createSandbox({
   onProgress: ({ progress, message }) => console.log(`[render-snapshot] ${message} (${Math.round(progress * 100)}%)`),
 });
 try {
+  // O addBundleToSandbox cria as subpastas mas não a raiz "remotion-bundle" (o mkdir do sandbox não é -p).
+  await sandbox.mkDir("remotion-bundle").catch(() => undefined);
   await addBundleToSandbox({ sandbox, bundleDir: path.relative(process.cwd(), bundleDir) });
   console.log("[render-snapshot] Tirando o snapshot…");
   const { snapshotId } = await sandbox.snapshot({ expiration: 0 });

@@ -159,7 +159,9 @@ export type Slot = {
 };
 
 /** Largura média de caractere por família (fração do tamanho) para a quebra balanceada. */
-const CHAR_W: Record<Face, number> = { sans: 0.58, display: 0.56, impact: 0.6, mono: 0.62, hand: 0.44 };
+const CHAR_W: Record<Face, number> = { sans: 0.58, display: 0.56, impact: 0.64, mono: 0.62, hand: 0.44 };
+/** Caixa alta é mais larga que a média com minúsculas. */
+const UPPER_W = 1.1;
 
 /** Fator de encolhimento do título pelo comprimento: curto = enorme. */
 const bySize = (text: string, base: number) => {
@@ -171,6 +173,35 @@ type SlotSet = Partial<Record<TextRole, Slot>>;
 
 /** Posições e tipografia dos textos de cada papel. `text` decide o tamanho do título. */
 export function lookSlots(id: LookId, part: LookPart, p: LookPalette, text = ""): SlotSet {
+  const slots = rawSlots(id, part, p, text);
+  // Palavra mais longa sempre cabe na largura (senão o canvas quebra a palavra no meio: "EXPERIMENT/E").
+  const longest = Math.max(1, ...text.split(/\s+/).map((w) => w.length));
+  for (const role of ["titulo", "corpo", "cta"] as const) {
+    const slot = slots[role];
+    if (!slot) continue;
+    const fit = (slot.maxWidth * 0.94) / (longest * CHAR_W[slot.face] * (slot.upper ? UPPER_W : 1));
+    let size = Math.min(slot.size, fit);
+    // Teto de linhas do estilo (o título não invade a foto): encolhe até caber.
+    const max = MAX_LINES[id]?.[role];
+    if (max && text.trim())
+      for (let i = 0; i < 8 && balancedFor(text, size, slot.maxWidth, slot.face, slot.upper).split("\n").length > max; i++) size *= 0.92;
+    if (size !== slot.size) slots[role] = { ...slot, size: Math.round(size * 1000) / 1000 };
+  }
+  return slots;
+}
+
+const MAX_LINES: Partial<Record<LookId, Partial<Record<TextRole, number>>>> = {
+  recorte: { titulo: 2, corpo: 2, cta: 3 },
+  rabisco: { titulo: 2, corpo: 2 },
+  quadro: { titulo: 2, corpo: 2, cta: 3 },
+  colagem: { titulo: 3, corpo: 2 },
+  editorial: { titulo: 3, corpo: 3 },
+  risografia: { titulo: 3, corpo: 3 },
+  bloco: { titulo: 3, corpo: 3 },
+  comanda: { titulo: 3, corpo: 3, cta: 4 },
+};
+
+function rawSlots(id: LookId, part: LookPart, p: LookPalette, text: string): SlotSet {
   const s = (o: Partial<Slot> & Pick<Slot, "y">): Slot => ({ x: 0.5, size: 0.04, maxWidth: 0.86, align: "left", color: p.text, face: "sans", weight: 700, ...o });
   const small = (o: Partial<Slot> & Pick<Slot, "y">) => s({ size: 0.03, weight: 700, ...o });
   switch (id) {
@@ -180,8 +211,8 @@ export function lookSlots(id: LookId, part: LookPart, p: LookPalette, text = "")
         corpo: s({ y: 0.8, size: bySize(text, 0.072), face: "display", weight: 700, maxWidth: 0.87 }),
         numero: small({ x: 0.84, y: 0.048, maxWidth: 0.2, align: "right", size: 0.026, weight: 700 }),
         arrasta: small({ x: 0.7, y: 0.955, maxWidth: 0.46, align: "right", size: 0.028 }),
-        cta: s({ y: 0.45, size: bySize(text, 0.11), face: "display", weight: 800, align: "left", maxWidth: 0.87 }),
-        apoio: small({ y: 0.66, size: 0.034, weight: 500, maxWidth: 0.87 }),
+        cta: s({ y: 0.5, size: bySize(text, 0.11), face: "display", weight: 800, align: "left", maxWidth: 0.87 }),
+        apoio: small({ y: 0.7, size: 0.034, weight: 500, maxWidth: 0.87 }),
       };
     case "recorte":
       return {
@@ -195,7 +226,7 @@ export function lookSlots(id: LookId, part: LookPart, p: LookPalette, text = "")
     case "risografia":
       return {
         titulo: s({ y: 0.8, size: bySize(text, 0.112), face: "impact", weight: 800, maxWidth: 0.86, upper: true }),
-        corpo: s({ y: 0.8, size: bySize(text, 0.07), face: "impact", weight: 800, maxWidth: 0.86 }),
+        corpo: s({ y: 0.8, size: bySize(text, 0.088), face: "impact", weight: 800, maxWidth: 0.86 }),
         numero: small({ x: 0.85, y: 0.95, maxWidth: 0.2, align: "right", face: "mono", size: 0.026 }),
         arrasta: small({ x: 0.72, y: 0.95, maxWidth: 0.46, align: "right", face: "mono", size: 0.026 }),
         cta: s({ y: 0.42, size: bySize(text, 0.13), face: "impact", weight: 800, align: "center", maxWidth: 0.86, upper: true }),
@@ -221,8 +252,8 @@ export function lookSlots(id: LookId, part: LookPart, p: LookPalette, text = "")
       };
     case "bloco":
       return {
-        titulo: s({ y: 0.8, size: bySize(text, 0.1), face: "impact", weight: 800, maxWidth: 0.86, color: PAPER }),
-        corpo: s({ y: 0.82, size: bySize(text, 0.068), face: "impact", weight: 800, maxWidth: 0.86, color: PAPER }),
+        titulo: s({ y: 0.815, size: bySize(text, 0.1), face: "impact", weight: 800, maxWidth: 0.9, color: PAPER }),
+        corpo: s({ y: 0.82, size: bySize(text, 0.072), face: "impact", weight: 800, maxWidth: 0.9, color: PAPER }),
         numero: small({ x: 0.14, y: 0.05, maxWidth: 0.2, align: "left", face: "impact", weight: 800, color: p.onAccent }),
         arrasta: small({ x: 0.72, y: 0.955, maxWidth: 0.46, align: "right", face: "impact", weight: 800, color: PAPER }),
         cta: s({ y: 0.6, size: bySize(text, 0.12), face: "impact", weight: 800, align: "left", maxWidth: 0.86, color: PAPER, upper: true }),
@@ -416,8 +447,8 @@ export function photoBox(id: LookId, part: LookPart, W: number, H: number): { x:
     case "editorial":
       return box(0.065, 0.1, 0.87, part === "capa" ? 0.53 : 0.55);
     case "recorte": {
-      const d = (part === "capa" ? 0.76 : 0.66) * W;
-      const cy = (part === "capa" ? 0.6 : 0.44) * H;
+      const d = (part === "capa" ? 0.72 : 0.66) * W;
+      const cy = (part === "capa" ? 0.585 : 0.44) * H;
       return { x: W / 2 - d / 2, y: cy - d / 2, w: d, h: d, rot: -4 };
     }
     case "risografia":
@@ -427,7 +458,7 @@ export function photoBox(id: LookId, part: LookPart, W: number, H: number): { x:
     case "rabisco":
       return box(0, 0, 1, 0.67);
     case "bloco":
-      return box(0.4, 0.09, 0.53, 0.52, 3);
+      return box(0.4, 0.08, 0.53, 0.5, 3);
     case "comanda":
       return part === "cta" ? null : box(0.18, 0.165, 0.64, 0.39);
     case "quadro":
@@ -466,8 +497,8 @@ export function lookScene({ look, W, H, title = "", titleBox, hasPhoto }: SceneI
       photo();
       if (box) under.push({ t: "rect", x: mx, y: box.y + box.h + 0.022 * H, w: 0.12 * W, h: 0.008 * W, fill: p.pop });
       if (part === "cta") {
-        under.push({ t: "rect", x: mx, y: 0.3 * H, w: 0.12 * W, h: 0.008 * W, fill: p.pop });
-        under.push({ t: "rect", x: mx, y: 0.58 * H, w: W - mx * 2, h: 2, fill: p.text });
+        under.push({ t: "rect", x: mx, y: 0.36 * H, w: 0.12 * W, h: 0.008 * W, fill: p.pop });
+        under.push({ t: "rect", x: mx, y: 0.645 * H, w: W - mx * 2, h: 2, fill: p.text });
       }
       under.push({ t: "rect", x: mx, y: 0.925 * H, w: W - mx * 2, h: 2, fill: p.text });
       grain(0.07);
@@ -562,7 +593,7 @@ export function lookScene({ look, W, H, title = "", titleBox, hasPhoto }: SceneI
     }
     case "bloco": {
       bg(p.accent);
-      const split = (part === "cta" ? 0.4 : 0.66) * H;
+      const split = (part === "cta" ? 0.4 : 0.62) * H;
       under.push({ t: "rect", x: 0, y: split, w: W, h: H - split, fill: INK });
       // Palavra gigante vazada atrás da foto (a palavra-chave do próprio título).
       const words = title.replace(/\n/g, " ").split(/\s+/).filter(Boolean);
@@ -716,7 +747,7 @@ export function restyleSlides(slides: Slide[], id: LookId, opts: RestyleOptions 
       const wrapped =
         l.role === "numero" || l.role === "arrasta" || l.role === "apoio"
           ? l.text
-          : balancedFor(text, slot.size, slot.maxWidth, slot.face);
+          : balancedFor(text, slot.size, slot.maxWidth, slot.face, slot.upper);
       const place = l.locked ? {} : { x: slot.x, y: slot.y, size: slot.size, maxWidth: slot.maxWidth };
       return setPatch(l, {
         ...place,
@@ -748,8 +779,9 @@ export function restyleSlides(slides: Slide[], id: LookId, opts: RestyleOptions 
 }
 
 /** Quebra balanceada com a largura média de caractere da família do estilo. */
-export function balancedFor(text: string, size: number, maxWidth: number, face: Face): string {
-  const perLine = Math.max(5, Math.floor(maxWidth / (size * CHAR_W[face])) - 1);
+export function balancedFor(text: string, size: number, maxWidth: number, face: Face, upper = false): string {
+  // Caixa alta é ~20% mais larga que a média com minúsculas.
+  const perLine = Math.max(5, Math.floor(maxWidth / (size * CHAR_W[face] * (upper ? UPPER_W : 1))) - 1);
   return fitLines(text, perLine)
     .map((l) => l.join(" "))
     .join("\n");

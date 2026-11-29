@@ -221,7 +221,7 @@ function LookTitle({ text, slot, look, accent, W, H, delay = 3 }: { text: string
   const { fps } = useVideoConfig();
   const size = slot.size * W;
   const shown = slot.upper ? text.toLocaleUpperCase("pt-BR") : text;
-  const lines = balancedFor(shown, slot.size, slot.maxWidth, slot.face).split("\n");
+  const lines = balancedFor(shown, slot.size, slot.maxWidth, slot.face, slot.upper).split("\n");
   const fx = lookTextFx({ id: look, accent }, "titulo");
   const total = lines.join(" ").split(" ").length;
   const step = Math.min(3, 14 / Math.max(1, total));
@@ -283,7 +283,7 @@ export function LookHook({ look, hook, take, brandName, accent, frames }: { look
   const H = CARD_H;
   const p = lookPalette(look, accent);
   const slot = lookSlots(look, "capa", p, hook).titulo;
-  const lines = slot ? balancedFor(slot.upper ? hook.toUpperCase() : hook, slot.size, slot.maxWidth, slot.face).split("\n").length : 1;
+  const lines = slot ? balancedFor(hook, slot.size, slot.maxWidth, slot.face, slot.upper).split("\n").length : 1;
   const titleBox = slot ? { y: slot.y * H, h: lines * slot.size * W * 1.12 } : undefined;
   const scene = lookScene({ look: { id: look, part: "capa", n: 1, ...(accent && { accent }), ...(brandName && { brand: brandName }) }, W, H, title: hook, titleBox, hasPhoto: Boolean(take) });
   // Rabiscos se desenham um depois do outro a partir de ~0,4 s.
@@ -319,8 +319,12 @@ export function LookCtaBackdrop({ look, accent, brandName, cta }: { look: LookId
   const p = lookPalette(look, accent);
   const scene = lookScene({ look: { id: look, part: "cta", n: 1, ...(accent && { accent }), ...(brandName && { brand: brandName }) }, W, H, title: cta, titleBox: { y: 0.52 * H, h: 0.3 * H }, hasPhoto: false });
   // Tira as marcas que disputam com o conteúdo do cartão (fios e rabiscos no meio): fica o "papel".
+  // Fica o "papel": fundos, molduras grandes e texturas; fios, rótulos e rabiscos disputariam com o cartão.
   const keep = scene.under.filter(
-    (m) => (m.t === "rect" && !(look === "bloco" && m.fill === INK) && m.h > 0) || m.t === "tex" || (m.t === "path" && m.closed && !m.draw && look !== "colagem"),
+    (m) =>
+      (m.t === "rect" && !(look === "bloco" && m.fill === INK) && m.w >= 0.5 * W && m.h >= 0.3 * H) ||
+      m.t === "tex" ||
+      (m.t === "path" && m.closed && !m.draw && look !== "colagem"),
   );
   return (
     <AbsoluteFill style={{ background: look === "bloco" ? p.bg : outerBg(look, p.bg) }}>

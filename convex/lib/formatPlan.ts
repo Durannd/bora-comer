@@ -57,7 +57,7 @@ export function objectiveOf(input: Pick<FormatInput, "origin" | "insightKind" | 
   return "alcance";
 }
 
-const STRUCTURE: Record<Format, string> = {
+export const STRUCTURE: Record<Format, string> = {
   reel:
     "Reel vertical 9:16 de 15 a 30 segundos (abaixo de 15 s costuma alcançar menos): take 1 é o gancho visual em até 2 s com texto curto na tela; depois preparo/detalhe; o resultado pronto (o prato, o produto, o serviço feito); fecha com CTA de envio (\"manda pra quem vai dividir\") ou de pedido. Com só fotos, 5 a 8 fotos de 2 a 3,5 s cada viram um slideshow com movimento.",
   carrossel:

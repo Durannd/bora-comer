@@ -32,7 +32,9 @@ function Tabs({ className, aba }: { className?: string; aba: string | null }) {
   const { section, tab } = current;
   return (
     <nav aria-label={`Telas de ${section.label}`} data-section={section.key} className={cn("min-w-0", className)}>
-      <ul className="scrollbar-thin flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--border)]">
+      {/* No celular as 4 abas de Inteligência cortavam "Tendências" com uma barra de rolagem cinza embaixo:
+          menos respiro e fonte 13 px fazem caber em 390 px; em telas menores rola sem a barra. */}
+      <ul className="max-sm:scrollbar-none scrollbar-thin flex overflow-x-auto shadow-[inset_0_-1px_0_var(--border)] sm:gap-1">
         {section.tabs.map((t) => {
           const active = tab?.href === t.href;
           return (
@@ -42,7 +44,7 @@ function Tabs({ className, aba }: { className?: string; aba: string | null }) {
                 scroll={false}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "focus-visible:ring-ring/50 flex min-h-11 items-center rounded-t-lg border-b-2 px-3 text-sm whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:outline-none md:min-h-10",
+                  "focus-visible:ring-ring/50 flex min-h-11 items-center rounded-t-lg border-b-2 px-1.5 text-[13px] whitespace-nowrap sm:px-3 sm:text-sm transition-colors focus-visible:ring-3 focus-visible:outline-none md:min-h-10",
                   active
                     ? "text-foreground border-[color:var(--area)] font-semibold"
                     : "text-muted-foreground hover:text-foreground hover:border-border border-transparent",

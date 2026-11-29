@@ -35,6 +35,11 @@ describe("planFormat (funil: Reels alcançam, carrossel/foto engajam)", () => {
     expect(planFormat({ ...base, origin: "tendencia", media: photos(1) }).format).toBe("foto");
   });
 
+  it("explicação do mix concorda em número (1 carrossel, não \"1 carrosséis\")", () => {
+    const p = planFormat({ ...base, origin: "insight", insightKind: "gap", weekFormats: ["carrossel"] });
+    expect(p.reason).toMatch(/já saiu 1 carrossel nesta semana/);
+  });
+
   it("mix da semana: Reels acima da meta cedem lugar ao carrossel", () => {
     const p = planFormat({ ...base, origin: "tendencia", weekFormats: ["reel", "reel", "reel"] });
     expect(p.format).toBe("carrossel");

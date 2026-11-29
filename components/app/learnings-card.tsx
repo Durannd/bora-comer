@@ -39,7 +39,7 @@ export function LearningsCard({ businessId }: { businessId: Id<"businesses"> }) 
             <p className="font-display text-2xl">{data.whatsappClicks.toLocaleString("pt-BR")}</p>
             <p className="text-muted-foreground text-xs">cliques no WhatsApp{data.simulated ? " (simulado)" : ""}</p>
             {/* Medido no link rastreado: nunca somado ao número acima. */}
-            <p className="text-basil mt-1 text-[11px] font-medium">{data.realWhatsappClicks.toLocaleString("pt-BR")} cliques reais (link rastreado)</p>
+            <p className="text-basil mt-1 text-[11px] font-medium">{data.realWhatsappClicks.toLocaleString("pt-BR")} {data.realWhatsappClicks === 1 ? "clique real" : "cliques reais"} (link rastreado)</p>
           </div>
         </div>
       )}

@@ -8,7 +8,7 @@ import { formatDateTime } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 import { guardSummary } from "./guard-chips";
 import { guardTextOf, PostActionButtons, PostDetails } from "./post-details";
-import { ObjectiveBadge, rationaleOf, StatusBadge, type IgState, type PostRow } from "./post-meta";
+import { FORMAT_LABEL, ObjectiveBadge, rationaleOf, StatusBadge, type IgState, type PostRow } from "./post-meta";
 import { PostPreview, PostThumb } from "./post-media";
 import { usePostActions, type PostActions } from "./use-post-actions";
 
@@ -114,7 +114,8 @@ function PostCardView({
           type="button"
           onClick={onOpen}
           className="focus-visible:ring-ring/60 self-start overflow-hidden rounded-xl outline-none focus-visible:ring-2"
-          aria-label={`Ver detalhes de ${post.title}`}
+          // O nome acessível começa pelo texto visível do selo ("Reel", "Foto"…), como pede o WCAG 2.5.3.
+          aria-label={`${FORMAT_LABEL[post.format] ?? post.format}: ver detalhes de ${post.title}`}
         >
           <PostThumb a={a} className="w-full sm:max-h-80" />
         </button>

@@ -11,6 +11,9 @@ export async function GET() {
     "",
     "> Social media + influencer numa plataforma só, para pequenos comércios locais: escuta o que falam do negócio, produz conteúdo com a mídia real da casa e publica a página que o Google e as IAs leem.",
     "",
+    // Sempre há ao menos um link: sem nenhum, o Lighthouse (agentic browsing) reprova o arquivo.
+    `- [Entrar ou testar a demonstração](${origin}/entrar)`,
+    "",
     "## Páginas dos negócios",
     "",
     ...(slugs.length ? slugs.map((s) => `- [${s}](${origin}/n/${s}): página pública ([texto](${origin}/n/${s}/llms.txt))`) : ["- Nenhuma página pública ainda."]),

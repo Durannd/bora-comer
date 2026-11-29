@@ -226,6 +226,8 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
         </details>
       )}
 
+      {/* Os cards são h3: sem este h2 a página pulava de h1 direto para h3. */}
+      <h2 className="sr-only">Tendências ativas</h2>
       <div className="grid gap-4 lg:grid-cols-2">
         {active.map((t) => {
           const K = KIND[t.kind];

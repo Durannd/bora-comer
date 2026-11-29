@@ -155,6 +155,12 @@ html {
   /* A largura não pula entre telas com e sem barra de rolagem. */
   scrollbar-gutter: stable;
 }
+/* No celular a barra inferior fixa (3.5rem) cobria o elemento focado por teclado ou rolado até a vista. */
+@media (max-width: 767px) {
+  html {
+    scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+}
 
 /*
  * Foco de teclado visível em tudo que é clicável: contorno sólido de 2 px (o anel padrão era fino

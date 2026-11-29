@@ -5,6 +5,17 @@ import { useId } from "react";
 import { PrincipleChips } from "@/components/app/principle-chips";
 import { TrackedLinkButton } from "@/components/app/tracked-link";
 import { DiaryBadge } from "@/components/app/ui-bits";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { formatDateTime, formatDecimal } from "@/lib/agents";
@@ -59,14 +70,50 @@ export function PostActionButtons({
       )}
       {pending && (canPublish || canCreate) && <EditPostButton post={post} business={business} />}
       {post.status === "agendado" && canPublish && (
-        <Button variant="outline" disabled={busy} onClick={() => void a.publishNow()}>
-          {busy ? <Loader2 className="animate-spin" /> : <Send />} Publicar agora
-        </Button>
+        // Publicar é público e não tem volta: um clique perdido no celular não pode ir direto para o Instagram.
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button variant="outline" disabled={busy}>
+              {busy ? <Loader2 className="animate-spin" /> : <Send />} Publicar agora
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Publicar agora?</AlertDialogTitle>
+              <AlertDialogDescription>
+                “{post.title}” sai agora no Instagram, em vez de {formatDateTime(post.scheduledFor)}. Depois de publicado, só dá para apagar
+                pelo app do Instagram.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Voltar</AlertDialogCancel>
+              <AlertDialogAction onClick={() => void a.publishNow()}>
+                <Send /> Publicar agora
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       )}
       {full && pending && canPublish && (
-        <Button variant="ghost" disabled={busy} onClick={() => void a.reject()}>
-          <X /> Rejeitar
-        </Button>
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button variant="ghost" disabled={busy}>
+              <X /> Rejeitar
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Rejeitar este post?</AlertDialogTitle>
+              <AlertDialogDescription>“{post.title}” sai da fila e não será publicado.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Voltar</AlertDialogCancel>
+              <AlertDialogAction variant="destructive" onClick={() => void a.reject()}>
+                <X /> Rejeitar
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       )}
       {full && pending && !canPublish && (
         <p className="text-muted-foreground self-center text-xs">Aprovar e publicar fica com quem tem esse papel na equipe.</p>

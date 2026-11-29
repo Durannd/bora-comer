@@ -89,7 +89,7 @@ export function InstagramPanel({ businessId }: { businessId: Id<"businesses"> })
         className="bg-card flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-dashed px-4 py-3 text-sm"
       >
         <Camera className="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
-        <p className="min-w-0 flex-1">
+        <p className="min-w-[min(100%,14rem)] flex-1">
           {data.connected ? (
             <>
               <span className="font-medium">Instagram conectado.</span> Atualize para puxar os primeiros números.

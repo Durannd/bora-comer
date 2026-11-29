@@ -843,15 +843,16 @@ function Swatches({ label, value, palette, onPick }: { label: string; value: str
         </label>
       </div>
       <div className="flex flex-wrap gap-1.5">
-        {palette.map((hex) => (
+        {palette.map((hex, i) => (
           <button
             key={hex}
             type="button"
-            aria-label={`${label}: ${hex}`}
+            // Leitor de tela não diz nada útil com "#e2aa84": vai a posição na paleta.
+            aria-label={`${label}: opção ${i + 1} de ${palette.length}`}
             aria-pressed={value === hex}
             onClick={() => onPick(hex)}
             className={cn(
-              "size-9 rounded-full border shadow-inner transition",
+              "size-11 rounded-full border shadow-inner transition sm:size-9",
               value === hex ? "ring-ember ring-2 ring-offset-2" : "hover:scale-105",
             )}
             style={{ background: hex }}

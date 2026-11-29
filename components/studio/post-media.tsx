@@ -35,7 +35,8 @@ function FormatBadge({ post, count }: { post: PostRow; count?: number }) {
   const Icon = post.format === "reel" ? Film : post.format === "carrossel" ? GalleryHorizontal : ImageIcon;
   return (
     <>
-      <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white">
+      {/* Embaixo: no topo ele cobria o gancho que o Reel escreve na tela. */}
+      <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white">
         <Icon className="size-3" aria-hidden="true" /> {FORMAT_LABEL[post.format] ?? post.format}
       </span>
       {count !== undefined && count > 1 && (

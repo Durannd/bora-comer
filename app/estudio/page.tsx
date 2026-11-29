@@ -30,7 +30,7 @@ export default function EstudioPage({ searchParams }: { searchParams: Promise<{ 
   return (
     <AppShell
       title="Estúdio"
-      subtitle="Nada gerado por IA. Você sobe fotos e vídeos reais da casa; a Nina assiste, cataloga, escolhe os melhores trechos, roteiriza, legenda e agenda. Nada sai sem a sua aprovação."
+      subtitle="Nenhuma imagem gerada por IA. Você sobe fotos e vídeos reais da casa; a Nina assiste, cataloga, escolhe os melhores trechos, roteiriza, legenda e agenda. Nada sai sem a sua aprovação."
     >
       {(business) => (
         // useSearchParams (?aba=, ?post=) pede Suspense para a página poder ser pré-renderizada.
@@ -137,7 +137,8 @@ function StudioTab({
   highlight?: boolean;
 }) {
   return (
-    <TabsTrigger value={value} className="min-h-11 px-3 sm:min-h-8">
+    // No celular os três gatilhos com ícone passavam de 390 px e cortavam "Fila" e "Biblioteca": sem ícone, cabem.
+    <TabsTrigger value={value} className="min-h-11 px-3 max-sm:px-2 sm:min-h-8 max-sm:[&>svg]:hidden">
       {icon}
       {label}
       {count !== undefined && (

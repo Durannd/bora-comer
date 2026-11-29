@@ -152,7 +152,8 @@ export function AnswerContentButton({ run, business }: { run: Doc<"visibilityRun
   if (!missing) return null;
   return (
     <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-dashed p-3 text-sm">
-      <p className="min-w-0 flex-1">
+      {/* Base mínima: com flex-1 (base 0) o texto nunca quebrava para cima do botão e virava uma palavra por linha no celular. */}
+      <p className="min-w-[min(100%,16rem)] flex-1">
         A IA não cita {business.name} em <b>“{missing.prompt}”</b>. A Nina pode responder essa pergunta num post.
       </p>
       <Button
@@ -198,7 +199,7 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
     <>
       {example && (
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-amber-300 bg-amber-50/60 p-4 text-sm">
-          <p className="min-w-0 flex-1">
+          <p className="min-w-[min(100%,16rem)] flex-1">
             <b>Medição de exemplo.</b> Os números e os concorrentes abaixo são fictícios, para mostrar como a Vera apresenta o resultado. Um
             negócio que a IA não conhece aparece em 0% das respostas — é o esperado aqui. Clique em <b>Medir agora</b> para uma medição real
             (~1–2 min).

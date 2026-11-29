@@ -71,7 +71,7 @@ export function WorkOrderSheet({
   const submit = async () => {
     setSaving(true);
     try {
-      await create({
+      const workOrderId = await create({
         businessId,
         actionId: a._id,
         owner,
@@ -83,7 +83,7 @@ export function WorkOrderSheet({
       });
       toast.success("Ordem de serviço criada", {
         description: "Mande para a equipe pelo WhatsApp ou imprima para o mural.",
-        action: { label: "Ver ordens", onClick: () => router.push("/ordens") },
+        action: { label: "Ver a OS", onClick: () => router.push(`/ordens/${workOrderId}/imprimir`) },
       });
       onOpenChange(false);
     } catch (error) {

@@ -9,6 +9,8 @@ import { InstagramIndicator } from "@/components/app/instagram-panel";
 import { CountUp } from "@/components/app/count-up";
 import { Indicator } from "@/components/app/indicator";
 import { WhatsappClicksIndicator } from "@/components/app/whatsapp-clicks-card";
+import { WorkSaved } from "@/components/app/work-saved";
+import { PlanSection } from "@/components/sections/plano";
 import { UrgentAlertCard } from "@/components/app/urgent-alert";
 import { AppShell } from "@/components/app/app-shell";
 import { KindBadge, Section } from "@/components/app/ui-bits";
@@ -25,30 +27,45 @@ import { GuardBadge } from "@/components/app/guard-badge";
 
 export default function DashboardPage() {
   return (
-    <AppShell title="Hoje" subtitle="Tudo o que falam do seu negócio, o que está em alta e o que fazer agora — num lugar só.">
+    <AppShell title="Hoje" subtitle="O que fazer agora, o que espera o seu OK e o que a plataforma já fez sozinha — numa tela só.">
       {(business) => <Dashboard business={business} />}
     </AppShell>
   );
 }
 
 /**
- * Painel ("Hoje", aba Resumo): o que fazer hoje, os números que importam, o que está acontecendo (resumo, com
- * "ver tudo") e o que os agentes acabaram de fazer. O escritório dos agentes mora em /agentes.
+ * Hoje: a tela única. Em ordem: o que fazer agora (com a fila de aprovação), o plano da semana (a antiga
+ * /plano redireciona para cá, em #plano), o que a plataforma fez sozinha, os números e o que está acontecendo.
  */
 function Dashboard({ business }: { business: Doc<"businesses"> }) {
   return (
     <div className="space-y-8">
       <UrgentAlertCard business={business} />
       <TodayCards business={business} />
+      <section id="plano" aria-labelledby="plano-titulo" className="scroll-mt-6">
+        <h2 id="plano-titulo" className="font-display mb-1 text-xl tracking-tight">
+          Plano da semana
+        </h2>
+        <p className="text-muted-foreground mb-3 text-sm">
+          Poucas ações por semana, em ordem de importância. A operação é com você; o conteúdo, a Nina produz.
+        </p>
+        <PlanSection business={business} />
+      </section>
+      <section aria-labelledby="sozinha-titulo" className="space-y-4">
+        <h2 id="sozinha-titulo" className="font-display text-xl tracking-tight">
+          O que a plataforma fez sozinha
+        </h2>
+        <WorkSaved businessId={business._id} />
+        <Section
+          title="Agentes agora"
+          hint="O que a equipe de IA acabou de fazer no seu negócio"
+          action={<MoreLink href="/configuracoes?aba=agentes">Ver os agentes trabalhando</MoreLink>}
+        >
+          <ActivityFeed businessId={business._id} limit={5} />
+        </Section>
+      </section>
       <Indicators business={business} />
       <Happening business={business} />
-      <Section
-        title="Agentes agora"
-        hint="O que a equipe de IA acabou de fazer no seu negócio"
-        action={<MoreLink href="/agentes">Ver os agentes trabalhando</MoreLink>}
-      >
-        <ActivityFeed businessId={business._id} limit={5} />
-      </Section>
     </div>
   );
 }
@@ -176,7 +193,7 @@ function Happening({ business }: { business: Doc<"businesses"> }) {
         <Section
           title="O que pesa no seu negócio"
           hint="Diagnóstico do Davi, com evidência dos clientes"
-          action={<MoreLink href="/plano">Ver o plano</MoreLink>}
+          action={<MoreLink href="#plano">Ver o plano</MoreLink>}
         >
           {insights === undefined ? (
             <LinesSkeleton rows={3} />
@@ -215,7 +232,7 @@ function Happening({ business }: { business: Doc<"businesses"> }) {
         <Section
           title="Para surfar agora"
           hint={activeTrends.length ? `${plural(activeTrends.length, "tendência ativa", "tendências ativas")}, com prazo` : "Tendências com prazo"}
-          action={<MoreLink href="/tendencias">{activeTrends.length > 3 ? `Ver todas (${activeTrends.length})` : "Ver tendências"}</MoreLink>}
+          action={<MoreLink href="/inteligencia?aba=tendencias">{activeTrends.length > 3 ? `Ver todas (${activeTrends.length})` : "Ver tendências"}</MoreLink>}
         >
           {trends === undefined ? (
             <LinesSkeleton rows={3} />
@@ -272,12 +289,12 @@ function TodayCards({ business }: { business: Doc<"businesses"> }) {
   return (
     <section aria-labelledby="hoje-titulo">
       <h2 id="hoje-titulo" className="font-display mb-3 text-2xl tracking-tight">
-        Hoje: 3 coisas
+        O que fazer agora
       </h2>
       <ol className="grid gap-3 md:grid-cols-3">
         <TodayCard
           n={1}
-          href="/plano"
+          href="#plano"
           icon={CalendarCheck}
           loading={actions === undefined}
           eyebrow={nextAction ? `Faça primeiro · ${nextAction.dueLabel}` : "Plano da semana"}
@@ -290,7 +307,7 @@ function TodayCards({ business }: { business: Doc<"businesses"> }) {
           icon={MessageSquareWarning}
           loading={counters.replies === undefined}
           tone={unanswered > 0 ? "alert" : "ok"}
-          eyebrow="Clientes esperando resposta"
+          eyebrow="Fila de aprovação · respostas"
           title={
             unanswered > 0 ? `${plural(unanswered, "avaliação precisa", "avaliações precisam")} de você` : "Nada esperando sua resposta"
           }
@@ -301,7 +318,7 @@ function TodayCards({ business }: { business: Doc<"businesses"> }) {
           href="/estudio"
           icon={Clapperboard}
           loading={posts === undefined}
-          eyebrow="Post esperando seu OK"
+          eyebrow="Fila de aprovação · posts"
           title={
             waiting.length === 0
               ? "Nenhum post para aprovar"

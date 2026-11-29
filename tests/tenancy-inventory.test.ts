@@ -16,6 +16,8 @@ const RAW_ALLOWLIST = new Set([
   "tenancy.joinDemo",
   "tenancy.createBusiness",
   "businesses.bySlug", // devolve o negócio só para membros (null caso contrário)
+  "businesses.publicPage", // página pública /n/<slug>: só página ativada, lista fechada de campos públicos (lib/publicPage)
+  "businesses.publicPages", // sitemap: só os slugs das páginas ativas (sem a demo)
   "seed.resetDemo", // ops: ADMIN_TOKEN obrigatório (falha fechada)
   "preview.get", // link de prévia do WhatsApp: o token aleatório (48 h) é a permissão, só daquele post
   "preview.uploadUrl", // idem + teto de envios por link + orçamento do dia
@@ -55,6 +57,11 @@ type Access = "read" | Capability | "authed" | "raw" | "http";
 const CLASSIFICATION: Record<string, Access> = {
   "businesses.bySlug": "raw",
   "businesses.update": "negocio_editar",
+  "businesses.publicPage": "raw",
+  "businesses.publicPages": "raw",
+  "businesses.publicPageStatus": "read",
+  "businesses.setPublicPage": "conteudo_criar", // handler exige negocio_editar fora da demo (a demo não tem dono)
+  "businesses.publishFaq": "conteudo_criar", // handler exige conteudo_publicar fora da demo
   "knowledge.list": "read",
   "knowledge.add": "conhecimento_editar",
   "knowledge.remove": "conhecimento_editar",

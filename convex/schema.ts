@@ -116,9 +116,13 @@ export default defineSchema({
     isDemo: v.optional(v.boolean()),
     createdBy: v.optional(v.id("users")),
     createdAt: v.optional(v.number()),
+    // Página pública /n/<publicSlug> (GEO/AEO): slug gerado do nome, único; só aparece com publicPageActive.
+    publicSlug: v.optional(v.string()),
+    publicPageActive: v.optional(v.boolean()),
   })
     .index("by_slug", ["slug"])
-    .index("by_demo", ["isDemo"]),
+    .index("by_demo", ["isDemo"])
+    .index("by_public_slug", ["publicSlug"]),
 
   competitors: defineTable({
     businessId: v.id("businesses"),

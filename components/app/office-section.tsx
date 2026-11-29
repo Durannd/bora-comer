@@ -32,8 +32,8 @@ type Runnable = "lia" | "theo" | "davi" | "radar" | "maya";
 const RUNNABLE = new Set<AgentKey>(["lia", "theo", "davi", "radar", "maya"]);
 /** Vera e Nina não rodam sozinhas daqui: dizemos onde elas trabalham. */
 const RUNS_ELSEWHERE: Partial<Record<AgentKey, { text: string; href: string; cta: string }>> = {
-  vera: { text: "A Vera roda na página Visibilidade, quando você pede uma nova medição.", href: "/visibilidade", cta: "Ir para Visibilidade" },
-  nina: { text: "A Nina trabalha quando você pede um post a partir de uma tendência.", href: "/tendencias", cta: "Escolher tendência" },
+  vera: { text: "A Vera roda na Inteligência (aba Nas IAs), quando você pede uma nova medição.", href: "/inteligencia?aba=ias", cta: "Ir para Nas IAs" },
+  nina: { text: "A Nina trabalha quando você pede um post a partir de uma tendência.", href: "/inteligencia?aba=tendencias", cta: "Escolher tendência" },
 };
 
 export type OfficeMode = "3d" | "lista";

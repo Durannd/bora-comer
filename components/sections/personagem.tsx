@@ -16,7 +16,7 @@ export function PersonagemPage() {
     // Sem o botão flutuante do copiloto: ele cobria o "Salvar" da barra fixa do criador.
     <AppShell
       title="Personagem"
-      subtitle="A cara e a voz do seu negócio nas redes, aparecendo todo dia sem você precisar gravar."
+      subtitle="Um personagem que apresenta o seu negócio nas redes sem você precisar gravar."
       noLauncher
     >
       {(business) => <CharacterCreator business={business} />}

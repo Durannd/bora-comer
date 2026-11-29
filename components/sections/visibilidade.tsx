@@ -100,7 +100,7 @@ export function MeasureButton({ className }: { className?: string }) {
         }
       }}
     >
-      {busy || running ? <Loader2 className="animate-spin" /> : <Radar />} {running ? "Medindo…" : "Medir agora"}
+      {busy || running ? <Loader2 className="animate-spin" /> : <Radar />} {running ? "Medindo…" : "Testar de novo"}
     </Button>
   );
 }
@@ -164,7 +164,7 @@ export function AnswerContentButton({ run, business }: { run: Doc<"visibilityRun
           setBusy(true);
           try {
             await answer({ businessId: business._id, question: missing.prompt });
-            toast.success("Conteúdo-resposta pronto para aprovação em Posts");
+            toast.success("Post que responde a pergunta está pronto para aprovar em Posts");
             router.push("/estudio");
           } catch (error) {
             toast.error(errorMessage(error));
@@ -173,7 +173,7 @@ export function AnswerContentButton({ run, business }: { run: Doc<"visibilityRun
           }
         }}
       >
-        {busy ? <Loader2 className="animate-spin" /> : <MessageCircleQuestion />} {busy ? "Nina roteirizando…" : "Gerar conteúdo-resposta"}
+        {busy ? <Loader2 className="animate-spin" /> : <MessageCircleQuestion />} {busy ? "Nina roteirizando…" : "Criar post que responde essa pergunta"}
       </Button>
     </div>
   );
@@ -201,7 +201,7 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-amber-300 bg-amber-50/60 p-4 text-sm">
           <p className="min-w-[min(100%,16rem)] flex-1">
             <b>Medição de exemplo.</b> Os números e os concorrentes abaixo são fictícios, para mostrar como a Vera apresenta o resultado. Um
-            negócio que a IA não conhece aparece em 0% das respostas. É o esperado aqui. Clique em <b>Medir agora</b> para uma medição real
+            negócio que a IA não conhece aparece em 0% das respostas. É o esperado aqui. Clique em <b>Testar de novo</b> para uma medição real
             (~1 a 2 min).
           </p>
           <MeasureButton />

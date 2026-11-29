@@ -121,7 +121,7 @@ export function dossieInsights(d: Pick<Dossie, "visibilidade" | "instagram" | "f
     out.push({
       kind: "oportunidade",
       title: "A IA não cita a casa numa pergunta que o cliente faz",
-      detail: `Quando perguntam "${q.question}", as IAs indicam ${q.quemAparece.slice(0, 2).join(", ") || "outros lugares"}. Um conteúdo-resposta (post + FAQ) ajuda a virar a resposta.`,
+      detail: `Quando perguntam "${q.question}", as IAs indicam ${q.quemAparece.slice(0, 2).join(", ") || "outros lugares"}. Um post que responde essa pergunta (e entra nas perguntas frequentes da sua página) ajuda a mudar isso.`,
       severity: 3,
       evidence: [],
     });

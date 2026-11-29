@@ -1098,14 +1098,14 @@ async function describeWrite(
       const id = db.normalizeId("competitors", s("concorrente_id"));
       const c = id ? await db.get(id) : null;
       if (!c || c.businessId !== businessId) return { erro: "concorrente não encontrado; use um id de concorrentes" };
-      return { label: `Montar um contra-ataque a ${short(c.name, 60)} (Nina)`, args: { concorrente_id: c._id }, type: "post" };
+      return { label: `Criar um post com o seu diferencial frente a ${short(c.name, 60)} (Nina)`, args: { concorrente_id: c._id }, type: "post" };
     }
     case "responder_pergunta_ia": {
       const pergunta = s("pergunta").slice(0, 200);
       return {
         label: pergunta
           ? `Responder “${short(pergunta, 80)}” no FAQ e num post (Vera + Nina)`
-          : "Gerar conteúdo-resposta para uma pergunta em que a IA não cita a casa (Vera + Nina)",
+          : "Criar um post que responde uma pergunta em que a IA não cita a casa (Vera + Nina)",
         args: pergunta ? { pergunta } : {},
         type: "post",
       };
@@ -1383,11 +1383,11 @@ async function executeWrite(
     }
     case "gerar_contra_ataque":
       await consumeBudget(ctx, businessId, 2);
-      await job("contra-ataque da Nina", args);
-      return "a Nina começou o contra-ataque; eu aviso aqui quando ficar pronto";
+      await job("post com o seu diferencial", args);
+      return "a Nina começou o post com o seu diferencial; eu aviso aqui quando ficar pronto";
     case "responder_pergunta_ia":
       await consumeBudget(ctx, businessId, 2);
-      await job("conteúdo-resposta (Vera + Nina)", args);
+      await job("post que responde a pergunta (Vera + Nina)", args);
       return "a Vera está escrevendo a resposta e a Nina o post; eu aviso aqui quando ficar pronto";
     case "dispensar_tendencia":
       await ctx.db.patch(args.tendencia_id as Id<"trends">, { status: "descartada", dismissedByUser: true });
@@ -1460,7 +1460,7 @@ async function executeWrite(
         postsPerWeek: 0,
         topFormats: [],
         strengths: [],
-        notes: "Cadastrado pelo dono no copiloto.",
+        notes: "Cadastrado pelo dono no Assistente.",
         origin: "manual",
         sources: [],
         updatedAt: Date.now(),
@@ -2601,7 +2601,7 @@ async function runReadTool(
         return {
           conectado: data.connected,
           observacao: data.connected
-            ? "Instagram conectado, mas ainda sem sincronização (Painel → Instagram → Atualizar)."
+            ? "Instagram conectado, mas ainda sem sincronização (Hoje → Instagram → Atualizar)."
             : "Instagram não conectado: não há números reais da conta (Negócio → Conectar fontes).",
           ...(l.measured
             ? {
@@ -2649,7 +2649,7 @@ async function runReadTool(
       const run = runs.find((r) => r.status === "pronto");
       if (!run)
         return {
-          observacao: runs[0]?.status === "rodando" ? "medição em andamento" : "nenhuma medição ainda (Visibilidade em IA → Medir agora)",
+          observacao: runs[0]?.status === "rodando" ? "medição em andamento" : "nenhuma medição ainda (Oportunidades → Presença nas IAs → Testar de novo)",
         };
       return {
         medicao_id: run._id,
@@ -2746,7 +2746,7 @@ async function runReadTool(
       const tags = mergeTags(rows);
       return {
         anotacoes: rows.length,
-        ...(rows.length ? {} : { observacao: "nada anotado hoje; o dono pode falar ou digitar no diário (botão no campo do copiloto)" }),
+        ...(rows.length ? {} : { observacao: "nada anotado hoje; o dono pode falar ou digitar no diário (botão no campo do Assistente)" }),
         disponivel: tags.disponivel,
         acabou: tags.acabou,
         eventos: tags.eventos,
@@ -3429,7 +3429,7 @@ export const threadForSummary = internalQuery({
       lines: rows
         .reverse()
         .filter((m) => m.role !== "tool" && m.status === "ok")
-        .map((m) => `${m.role === "user" ? "Dono" : "Copiloto"}: ${short(m.content, 300)}`),
+        .map((m) => `${m.role === "user" ? "Dono" : "Assistente"}: ${short(m.content, 300)}`),
     };
   },
 });

@@ -162,7 +162,7 @@ async function counterAttackImpl(ctx: ActionCtx, businessId: Id<"businesses">, u
         ...(format ? { format } : {}),
       });
     } catch (error) {
-      throw toUserError(error, "Não deu para montar o contra-ataque agora. Tente de novo em instantes.");
+      throw toUserError(error, "Não deu para criar o post agora. Tente de novo em instantes.");
     }
 }
 

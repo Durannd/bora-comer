@@ -57,8 +57,8 @@ export function AlertSettings({ business }: { business: Doc<"businesses"> }) {
     return (
       <Section title="Alertas" hint="No negócio real, o dono recebe e-mail quando chega nota ruim e a coleta roda sozinha.">
         <p className="text-muted-foreground text-xs">
-          Restaurante de exemplo: a coleta automática não roda aqui. Para ver um alerta chegar, use “Simular avaliação ruim” na
-          Reputação.
+          Restaurante de exemplo: a coleta automática não roda aqui. Para ver um alerta chegar, use “Simular avaliação ruim” em
+          Avaliações.
         </p>
       </Section>
     );

@@ -56,7 +56,7 @@ export function nurtureSeries(d: Dossie, business: { name: string; menuHighlight
         : `Explique o preparo e o que faz o ${prato} ser assim${b.postsPorSemanaConcorrentes ? `; os concorrentes postam ${String(b.postsPorSemanaConcorrentes).replace(".", ",")}x por semana` : ""}.`,
       priority: 3,
       dueLabel: "quarta",
-      steps: ["Pedir o conteúdo-resposta para a Nina", "Conferir se a resposta é verdadeira", "Aprovar em Posts"],
+      steps: ["Pedir à Nina o post que responde a pergunta", "Conferir se a resposta é verdadeira", "Aprovar em Posts"],
       estMinutes: 15,
       why: pergunta ? `A Vera mediu: a IA não cita a casa em "${pergunta.question}"`.slice(0, 220) : "Seguidor que entende o produto compra com mais confiança",
       expectedImpact: "Seguidor mais perto de pedir; mais chance de aparecer nas respostas de IA",

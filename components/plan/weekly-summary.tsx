@@ -32,7 +32,7 @@ export function WeeklySummary({
       <p className="text-background/70 mt-1 text-sm">
         {[
           byKind.operacional && `${byKind.operacional} na operação`,
-          byKind.reputacao && `${byKind.reputacao} de reputação`,
+          byKind.reputacao && `${byKind.reputacao} de avaliações`,
           byKind.conteudo && `${byKind.conteudo} de conteúdo`,
         ]
           .filter(Boolean)

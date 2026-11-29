@@ -67,7 +67,7 @@ const KIND_LABEL: Record<string, string> = {
   oportunidade: "Dá para ganhar",
   forca: "Ponto forte",
   operacional: "Operação",
-  reputacao: "Reputação",
+  reputacao: "Avaliações",
   conteudo: "Conteúdo",
 };
 

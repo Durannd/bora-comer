@@ -36,21 +36,21 @@ export function CounterAttackButton({ businessId, competitorId, name }: { busine
       variant="outline"
       className="mt-3"
       disabled={busy}
-      aria-label={`Contra-atacar ${name}`}
+      aria-label={`Criar post com o seu diferencial frente a ${name}`}
       onClick={async () => {
         setBusy(true);
         try {
           await run({ businessId, competitorId });
-          toast.success("Contra-ataque pronto para aprovação em Posts");
+          toast.success("Post com o seu diferencial pronto para aprovar em Posts");
           router.push("/estudio");
         } catch (error) {
-          toast.error(errorMessage(error, "Não deu para montar o contra-ataque agora. Tente de novo."));
+          toast.error(errorMessage(error, "Não deu para criar o post agora. Tente de novo."));
         } finally {
           setBusy(false);
         }
       }}
     >
-      {busy ? <Loader2 className="animate-spin" /> : <Swords />} {busy ? "Nina roteirizando…" : "Contra-atacar"}
+      {busy ? <Loader2 className="animate-spin" /> : <Swords />} {busy ? "A Nina está escrevendo…" : "Criar post com meu diferencial"}
     </Button>
   );
 }

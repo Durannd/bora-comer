@@ -298,7 +298,7 @@ export const generate = internalAction({
           privateRun && brief.startsWith("Destaque do dia")
             ? "Brief: destaque do dia (diário)"
             : diary.guestUserId && asked
-              ? "Brief: pedido de quem conversou com o copiloto"
+              ? "Brief: pedido de quem conversou com o Assistente"
               : `Brief: ${cut(brief, 140)}`,
       });
       const used = library.filter((m) => (m.usageCount ?? 0) > 0).length;

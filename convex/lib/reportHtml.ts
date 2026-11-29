@@ -35,6 +35,6 @@ ${li(input.actions.slice(0, 5).map((a) => `<li>${esc(a.title)} <span style="colo
 ${li(input.trends.slice(0, 3).map((t) => `<li><b>${esc(t.label)}</b>: ${esc(t.angle)} <span style="color:#777">· até ${new Date(t.deadline).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}</span></li>`))}
 <h2 style="font-size:16px">Posts</h2>
 ${li(input.posts.slice(0, 5).map((p) => `<li>${esc(p.title)} · <i>${esc(p.status)}</i></li>`))}
-<p style="margin-top:22px"><a href="${esc(input.appUrl)}" style="background:#c2410c;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Aprovar no painel</a></p>
+<p style="margin-top:22px"><a href="${esc(input.appUrl)}" style="background:#c2410c;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Abrir o app e aprovar</a></p>
 </div></body></html>`;
 }

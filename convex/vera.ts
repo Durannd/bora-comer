@@ -177,7 +177,7 @@ async function answerContentImpl(ctx: ActionCtx, businessId: Id<"businesses">, u
       await ctx.runMutation(internal.vera.upsertFaq, { businessId, question: q, answer, postId });
       return { postId, faqId, question: q };
     } catch (error) {
-      throw toUserError(error, "Não deu para gerar o conteúdo-resposta agora. Tente de novo em instantes.");
+      throw toUserError(error, "Não deu para criar o post agora. Tente de novo em instantes.");
     }
 }
 
@@ -456,7 +456,7 @@ export const run = internalAction({
       let recommendations = ruleRecommendations({ ...summary, topDomains }, business, recentReviews);
       try {
         const out = await geminiJson<{ items: Rec[] }>({
-          system: `Você é Vera, especialista em visibilidade local em buscas e IAs (GEO/AEO) para pequenos comércios locais no Brasil. O negócio NÃO tem acesso a mexer em site: recomende só alavancas fora do site (Perfil da Empresa no Google, avaliações e respostas, listas e blogs locais, imprensa, ${isFoodNiche(business.niche) ? "iFood/TripAdvisor/Instagram" : "Instagram e guias do segmento"} consistentes, vídeos curtos, YouTube Shorts). Gere de 4 a 6 ações concretas para ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}) com base na medição. owner: dono, lia (avaliações), theo (pesquisa/listas/parcerias), nina (conteúdo), maya (plano). impact e effort de 1 a 3. Nada de avaliações falsas, pagas ou incentivadas. Cite os concorrentes e fontes reais da medição quando ajudar.`,
+          system: `Você é Vera, especialista em fazer pequenos comércios do Brasil aparecerem nas buscas e nas respostas das IAs. O negócio NÃO tem acesso a mexer em site: recomende só ações fora do site (Perfil da Empresa no Google, avaliações e respostas, listas e blogs locais, imprensa, ${isFoodNiche(business.niche) ? "iFood/TripAdvisor/Instagram" : "Instagram e guias do segmento"} consistentes, vídeos curtos, YouTube Shorts). Gere de 4 a 6 ações concretas para ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}) com base na medição. owner: dono, lia (avaliações), theo (pesquisa/listas/parcerias), nina (conteúdo), maya (plano). impact e effort de 1 a 3. Nada de avaliações falsas, pagas ou incentivadas. Cite os concorrentes e fontes reais da medição quando ajudar.`,
           parts: [
             {
               text: JSON.stringify({

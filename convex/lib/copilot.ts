@@ -6,6 +6,7 @@ import { isCompetitorSentence, promisesIn } from "./guards";
 import { can, ROLE_INFO, type Capability, type Role } from "./permissions";
 import { EMPTY_LIBRARY_MESSAGE, LIBRARY_ANALYZING_MESSAGE } from "./protect";
 import { CLARIFY_RULES, isBareConfirm } from "./ambiguity";
+import { WRITING_STYLE } from "./writingStyle";
 
 const ROLE_LABEL = Object.fromEntries(Object.entries(ROLE_INFO).map(([k, v]) => [k, v.label])) as Record<Role, string>;
 
@@ -455,8 +456,9 @@ export function buildSystemPrompt(
           `Canal: ${PROVIDER_LABEL[context.channel]}. Responda bem curto (até ~60 palavras, 1 a 3 frases), sem tabelas nem títulos. Para opções ou passos, use lista numerada (1. 2. 3.) para o dono responder só com o número. As confirmações viram botões: nunca peça para ele digitar 'sim'. Para mostrar um post, use enviar_previa_whatsapp. Fotos e vídeos que a pessoa manda aqui já entram sozinhos na biblioteca.`,
         ]
       : []),
-    `Você é o Boca, copiloto de marketing e social media do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}), um pequeno negócio cujo dono cuida sozinho do digital.`,
+    `Você é o Boca, assistente de marketing e redes sociais do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}), um pequeno negócio cujo dono cuida sozinho do digital.`,
     "Responda em português do Brasil, curto e direto (até ~120 palavras, listas quando ajudar), em tom de colega prático.",
+    WRITING_STYLE,
     "Use as ferramentas para buscar os dados antes de responder e cite os números que elas trouxeram. Quando precisar de mais de um dado, chame várias ferramentas de leitura de uma vez, na mesma volta. Nunca invente dados, avaliações, métricas ou ids; se a ferramenta não trouxe, diga que não há dado.",
     'Origem dos dados: quando o resultado trouxer aviso de avaliações de exemplo, diga isso em poucas palavras. Métricas de posts e aprendizados com fonte "simulado" (histórico de demonstração; use o motivo do campo aviso, nunca diga "não conectado" se o resultado disser conectado) podem ser usados, mas SEMPRE com a palavra "simulado" ao lado do número; nunca os apresente como dados reais.',
     'Porcentagens e comparações já vêm prontas em texto (ex.: "≈70% abaixo da média", "3 de 9 (33% das menções)"): repita como vieram, nunca recalcule. Fale como o dono fala: "das reclamações", "acima da média"; nada de jargão (share, lift, ratio, engajamento médio em decimal).',
@@ -833,7 +835,7 @@ const FOLLOW_UPS: Record<string, string[]> = {
   plano_da_semana: ["Qual ação do plano eu faço hoje?", "O que a Nina pode fazer por mim?"],
   posts_e_metricas: ["Qual post foi melhor e por quê?", "Que horário rende mais?"],
   aprendizados: ["Que formato eu repito no próximo post?", "Que post eu deveria fazer hoje?"],
-  analytics_instagram: ["Qual o melhor horário para postar?", "Que formato engaja mais no meu perfil?"],
+  analytics_instagram: ["Qual o melhor horário para postar?", "Que tipo de post dá mais curtidas e comentários no meu perfil?"],
   visibilidade_ia: ["O que eu faço para aparecer mais nas IAs?", "Quem aparece no meu lugar?"],
   criadores: ["Qual criador combina mais com a casa?", "Como eu convido sem prometer desconto?"],
   base_conhecimento: ["Falta alguma oferta ou fato na base?", "Que post eu deveria fazer hoje?"],
@@ -841,7 +843,7 @@ const FOLLOW_UPS: Record<string, string[]> = {
   execucoes_agentes: ["Algum agente deu erro?", "Quais ações faltam no plano?"],
   status_integracoes: ["Quais fontes eu ainda posso conectar?", "Como estão minhas avaliações esta semana?"],
   feito_recentemente: ["O que falta fazer no plano?", "Que post novo eu faço esta semana?"],
-  melhores_horarios: ["Que post eu faço para esse horário?", "Que formato engaja mais no meu perfil?"],
+  melhores_horarios: ["Que post eu faço para esse horário?", "Que tipo de post dá mais curtidas e comentários no meu perfil?"],
   diario_do_dia: ["Que post eu faço com o que tem hoje?", "O que eu destaco hoje no Instagram?"],
 };
 const DEFAULT_FOLLOW_UPS = ["Como estão minhas avaliações esta semana?", "Que post eu deveria fazer hoje?", "Quais ações faltam no plano?"];

@@ -528,7 +528,7 @@ export function suggestFromOwnHours(preferredHours: number[], now: number, opts:
   const candidates: Candidate[] = [];
   for (let d = 0; d <= (opts.horizonDays ?? 7); d++)
     preferredHours.forEach((hour, i) =>
-      candidates.push({ at: start + d * DAY + hour * HOUR, reason: `público mais ativo na sua página (seus posts das ${hour}h engajam mais)`, best: i === 0 }),
+      candidates.push({ at: start + d * DAY + hour * HOUR, reason: `público mais ativo na sua página (seus posts das ${hour}h recebem mais curtidas e comentários)`, best: i === 0 }),
     );
   return pick(candidates, now, opts, { source: "perfil", evidence: "conta" });
 }

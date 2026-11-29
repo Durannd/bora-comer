@@ -7,7 +7,7 @@ export const ETAPAS: Etapa[] = ["descoberta", "educacao", "prova_social", "ofert
 export const ETAPA_LABEL: Record<Etapa, string> = {
   descoberta: "Descoberta",
   educacao: "Educação",
-  prova_social: "Prova social",
+  prova_social: "O que os clientes dizem",
   oferta: "Chamado para pedir",
 };
 
@@ -64,7 +64,7 @@ export function nurtureSeries(d: Dossie, business: { name: string; menuHighlight
     {
       etapa: "prova_social",
       kind: "conteudo",
-      title: elogio ? `Série 3/4 · Prova social: clientes elogiam o ${elogio.tema}`.slice(0, 90) : "Série 3/4 · Prova social: o que os clientes dizem",
+      title: elogio ? `Série 3/4 · O que os clientes dizem: elogios ao ${elogio.tema}`.slice(0, 90) : "Série 3/4 · O que os clientes dizem",
       detail: `Use avaliações reais (com autorização, sem editar o sentido) sobre ${elogio ? `o ${elogio.tema}` : "a casa"}, com a foto do prato citado.`,
       priority: 3,
       dueLabel: "sexta",

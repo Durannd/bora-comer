@@ -8,6 +8,10 @@ const REPLACEMENTS: Array<[RegExp, string]> = [
   [/\bgrounding\b/gi, "busca do Google"],
   [/\bO dono executa\b/g, "Você executa"],
   [/\bo dono executa\b/g, "você executa"],
+  [/\b([oO])s gaps\b/g, "$1s pontos a melhorar"],
+  [/\bgaps\b/gi, "pontos a melhorar"],
+  // Travessão no meio da frase vira vírgula; o dono lê melhor e o app inteiro já escreve assim.
+  [/\s+[—–]\s+/g, ", "],
 ];
 
 export function plainText(text: string | undefined | null): string {

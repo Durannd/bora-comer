@@ -80,6 +80,6 @@ export function simulatedReason(status: IgStatus, username?: string): string {
   const conta = username ? `@${username}` : "a conta";
   if (status === "nao_conectado") return "Instagram não conectado";
   if (status === "sem_insights")
-    return `Instagram conectado (${conta}), mas o token não tem permissão de insights: alcance e salvamentos reais ainda não chegam`;
+    return `Instagram conectado (${conta}), mas a conexão do Instagram não tem a permissão de números detalhados: alcance e salvamentos reais ainda não chegam`;
   return `poucos posts com métricas reais de ${conta} ainda`;
 }

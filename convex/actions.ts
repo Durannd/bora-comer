@@ -203,7 +203,7 @@ export const pendingReplies = internalQuery({
 type DelegateResult = { agent: DelegateAgent; message: string; href: string };
 
 const AGENT_DONE: Record<"davi" | "theo" | "radar", { message: string; href: string }> = {
-  davi: { message: "O Davi está refazendo o diagnóstico. Os gaps aparecem na tela Hoje.", href: "/" },
+  davi: { message: "O Davi está refazendo o diagnóstico. Os pontos a melhorar aparecem na tela Hoje.", href: "/" },
   theo: { message: "O Theo está olhando os concorrentes. Acompanhe em Concorrentes.", href: "/mercado" },
   radar: { message: "O Radar está varrendo tendências. Veja em Assuntos em alta.", href: "/tendencias" },
 };

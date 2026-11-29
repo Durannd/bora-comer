@@ -50,3 +50,11 @@ describe("textos sem travessão", () => {
     expect(all).toEqual([]);
   });
 });
+
+describe("plainText: texto da IA mostrado ao dono", () => {
+  it("troca travessão por vírgula e gap por pontos a melhorar", async () => {
+    const { plainText } = await import("../lib/plain-text");
+    expect(plainText("Entrega atrasa — e isso pesa")).toBe("Entrega atrasa, e isso pesa");
+    expect(plainText("Os gaps da casa")).toBe("Os pontos a melhorar da casa");
+  });
+});

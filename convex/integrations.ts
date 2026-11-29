@@ -28,7 +28,7 @@ export function integrationStatusList() {
       key: "shotstack",
       label: "Shotstack",
       connected: Boolean(process.env.SHOTSTACK_API_KEY),
-      note: "Render MP4 9:16; sem ele, preview no navegador",
+      note: "Gera o vídeo MP4 em pé (9:16); sem ele, a prévia fica só no navegador",
     },
     {
       key: "instagram",

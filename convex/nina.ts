@@ -74,10 +74,10 @@ const ETAPA_FONTE: Record<Etapa, Fato["fonte"]> = {
   oferta: "links",
 };
 const ETAPA_BRIEF: Record<Etapa, string> = {
-  descoberta: "Série de nutrição · descoberta: conteúdo para chegar em quem ainda não segue (tendência ou bastidor real)",
-  educacao: "Série de nutrição · educação: explique o que faz o produto ser diferente (preparo, ingrediente, como pedir)",
-  prova_social: "Série de nutrição · prova social: mostre o que os clientes elogiam nas avaliações reais (sem inventar depoimento)",
-  oferta: "Série de nutrição · fechamento: chamado direto para pedir pelo WhatsApp, com o carro-chefe da casa como motivo",
+  descoberta: "Série da semana · para gente nova: conteúdo para chegar em quem ainda não segue (tendência ou bastidor real)",
+  educacao: "Série da semana · explicar: explique o que faz o produto ser diferente (preparo, ingrediente, como pedir)",
+  prova_social: "Série da semana · o que os clientes dizem: mostre o que os clientes elogiam nas avaliações reais (sem inventar depoimento)",
+  oferta: "Série da semana · chamada para pedir: chamado direto para pedir pelo WhatsApp, com o carro-chefe da casa como motivo",
 };
 
 const schema = {

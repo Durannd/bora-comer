@@ -188,7 +188,7 @@ export function buildDossie(input: DossieInput): Dossie {
         fonte: "instagram",
       });
     if (melhoresHoras.length)
-      fatos.push({ texto: `seus posts engajam mais às ${melhoresHoras.map((h) => `${h}h`).join(" e ")}`, meta: "engajamento", fonte: "instagram" });
+      fatos.push({ texto: `seus posts recebem mais curtidas e comentários às ${melhoresHoras.map((h) => `${h}h`).join(" e ")}`, meta: "engajamento", fonte: "instagram" });
     if (followersDelta !== null && followersDelta !== 0)
       fatos.push({
         texto: `a página ${followersDelta > 0 ? "ganhou" : "perdeu"} ${Math.abs(followersDelta)} seguidores desde a última medição`,

@@ -230,7 +230,7 @@ export function publishPlan(post: {
 }): PublishPlan {
   if (post.format === "reel") {
     if (post.render.status === "pronto" && isPublicUrl(post.render.url)) return { kind: "reel", videoUrl: post.render.url };
-    return { kind: "none", reason: "o vídeo do Reel ainda não foi renderizado (precisa do Shotstack)" };
+    return { kind: "none", reason: "o vídeo do Reel ainda não foi gerado (precisa do Shotstack)" };
   }
   let urls: string[];
   if (post.slides?.length) {

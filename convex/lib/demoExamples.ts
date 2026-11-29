@@ -139,7 +139,7 @@ export const EXAMPLE_CREATORS = [
     neighborhood: "Água Verde",
     followers: "9 mil",
     fit: 0.74,
-    why: "Microinfluenciador com engajamento alto e foco em delivery",
+    why: "Criador de conteúdo com público que curte e comenta muito, foco em delivery",
   },
   {
     name: "Veggie CWB",
@@ -148,7 +148,7 @@ export const EXAMPLE_CREATORS = [
     neighborhood: "Curitiba",
     followers: "12 mil",
     fit: 0.63,
-    why: "Fala com o público que pede opção vegetariana (gap apontado pela Lia)",
+    why: "Fala com o público que pede opção vegetariana (ponto fraco apontado pela Lia)",
   },
 ] as const;
 

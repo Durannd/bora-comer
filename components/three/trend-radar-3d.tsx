@@ -280,7 +280,7 @@ function Tooltip({ trend, x, y }: { trend: RadarTrend; x: number; y: number }) {
         {dropped ? " · ignorada" : urgent ? ` · vence em ${Math.max(1, Math.round(trend.hoursLeft))}h` : ""}
       </p>
       <p className="text-sm leading-tight font-semibold text-stone-900">{trend.label}</p>
-      {!dropped && <p className="mt-0.5 text-xs font-semibold text-orange-700">score {Math.round(trend.score * 100)} · clique para ver</p>}
+      {!dropped && <p className="mt-0.5 text-xs font-semibold text-orange-700">nota {Math.round(trend.score * 100)} · clique para ver</p>}
     </div>
   );
 }

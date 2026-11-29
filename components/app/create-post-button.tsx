@@ -108,7 +108,7 @@ export function CreatePostButton({
           <Lightbulb className="text-ember mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <div className="space-y-1.5">
             <p>
-              Dica dos seus dados: um <strong>{FORMAT_LABEL[tip.recomendado]}</strong> tende a render mais.{" "}
+              Dica dos seus dados: um <strong>{FORMAT_LABEL[tip.recomendado]}</strong> costuma dar mais resultado.{" "}
               {tip.motivos.map((m) => `${m.charAt(0).toUpperCase()}${m.slice(1)}.`).join(" ")}
             </p>
             <Button size="sm" variant="outline" className="h-7" onClick={() => setFormat(tip.recomendado)}>

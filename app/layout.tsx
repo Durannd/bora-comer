@@ -10,7 +10,7 @@ const fraunces = Fraunces({ subsets: ["latin"], variable: "--font-fraunces", axe
 export const metadata: Metadata = {
   title: "Boca a Boca: agentes que escutam e movimentam o seu negócio",
   description:
-    "Agentes de IA para pequenos comércios locais (restaurantes, lojas, salões, serviços): juntam o feedback espalhado na internet, mostram os gaps do negócio, acompanham tendências e produzem conteúdo com a mídia real da marca.",
+    "Agentes de IA para pequenos comércios locais (restaurantes, lojas, salões, serviços): juntam o feedback espalhado na internet, mostram o que melhorar no negócio, acompanham tendências e produzem conteúdo com a mídia real da marca.",
   icons: { icon: "/favicon.svg" },
 };
 

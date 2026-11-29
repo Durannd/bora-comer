@@ -75,7 +75,7 @@ function Opportunities({ business }: { business: Doc<"businesses"> }) {
             <Card
               icon={<Flame className="size-4" />}
               eyebrow="Série da semana"
-              title="4 posts para nutrir quem segue vocês"
+              title="4 posts para quem já segue você"
               detail="Quatro posts: um para gente nova conhecer você, um de bastidores, um com o que os clientes dizem e uma oferta. Feitos com os assuntos em alta e as avaliações; entram no plano da semana."
               action={<NurtureButton businessId={business._id} />}
             />

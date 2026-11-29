@@ -137,14 +137,14 @@ export function InstagramPanel({ businessId }: { businessId: Id<"businesses"> })
           </div>
         </Tile>
         <Tile label="Alcance (28 dias)" value={s.accountInsightsOk ? n(s.reach) : "—"} />
-        <Tile label="Contas engajadas (28 dias)" value={s.accountInsightsOk ? n(s.engaged) : "—"} />
+        <Tile label="Pessoas que curtiram ou comentaram (28 dias)" value={s.accountInsightsOk ? n(s.engaged) : "—"} />
         <Tile label="Interações (28 dias)" value={s.accountInsightsOk ? n(s.interactions) : "—"} />
         <Tile label="Visualizações (28 dias)" value={s.accountInsightsOk && s.views !== undefined ? n(s.views) : "—"} />
       </div>
 
       <div className="mt-5 grid gap-5 lg:grid-cols-3">
         <div>
-          <h3 className="mb-2 text-sm font-medium">Engajamento por formato</h3>
+          <h3 className="mb-2 text-sm font-medium">Curtidas e comentários por tipo de post</h3>
           {formats.length === 0 ? (
             <p className="text-muted-foreground text-xs">Sem posts recentes.</p>
           ) : (

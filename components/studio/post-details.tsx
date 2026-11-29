@@ -156,7 +156,7 @@ export function PostAlerts({ a }: { a: PostActions }) {
       )}
       {post.render.status !== "preview" && (
         <p className={cn("text-xs", post.render.status === "erro" ? "text-destructive" : "text-muted-foreground")}>
-          Render {post.render.provider}: {post.render.status} {post.render.error}
+          Vídeo ({post.render.provider}): {post.render.status} {post.render.error}
         </p>
       )}
     </>
@@ -253,7 +253,7 @@ export function PostDetails({ a, business, profileText }: { a: PostActions; busi
           <dt className="text-muted-foreground">Comentários</dt>
           <dd className="text-right tabular-nums">{post.igBasic.comments.toLocaleString("pt-BR")}</dd>
           <dd className="text-muted-foreground col-span-2 text-xs">
-            reais, do Instagram · alcance e salvamentos chegam quando o token tiver permissão de insights
+            reais, do Instagram · alcance e salvamentos aparecem quando a conexão do Instagram tiver essa permissão
           </dd>
         </dl>
       )}

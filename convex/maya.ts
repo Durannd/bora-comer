@@ -343,7 +343,7 @@ export const cycle = internalAction({
         await ctx.runMutation(internal.runs.log, { runId, line: "Nina aguardando mídia na biblioteca para roteirizar" });
       }
     }
-    await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Ciclo concluído. Veja o plano da semana" });
+    await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Tudo atualizado. Veja o plano da semana" });
   },
 });
 

@@ -21,11 +21,11 @@ export function reportHtml(input: {
 <p style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#c2410c;margin:0">Boca a Boca · resumo da semana</p>
 <h1 style="font-size:22px;margin:6px 0 18px">${esc(input.businessName)}</h1>
 <table style="width:100%;border-collapse:collapse;margin-bottom:18px"><tr>
-<td style="background:#fff3e8;border-radius:10px;padding:12px;text-align:center"><b style="font-size:24px">${input.score}</b><br><span style="font-size:12px">score de reputação</span></td>
+<td style="background:#fff3e8;border-radius:10px;padding:12px;text-align:center"><b style="font-size:24px">${input.score}</b><br><span style="font-size:12px">nota geral (0 a 100)</span></td>
 <td style="width:8px"></td>
 <td style="background:#fff3e8;border-radius:10px;padding:12px;text-align:center"><b style="font-size:24px">${input.averageRating ?? "—"}</b><br><span style="font-size:12px">nota média</span></td>
 <td style="width:8px"></td>
-<td style="background:#fff3e8;border-radius:10px;padding:12px;text-align:center"><b style="font-size:24px">${input.totalSignals}</b><br><span style="font-size:12px">feedbacks lidos</span></td>
+<td style="background:#fff3e8;border-radius:10px;padding:12px;text-align:center"><b style="font-size:24px">${input.totalSignals}</b><br><span style="font-size:12px">avaliações e comentários lidos</span></td>
 </tr></table>
 <h2 style="font-size:16px">O que os clientes estão dizendo</h2>
 ${li(input.insights.slice(0, 4).map((i) => `<li><b>${esc(i.title)}</b>: ${esc(i.detail)}</li>`))}

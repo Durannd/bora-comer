@@ -446,7 +446,8 @@ export async function planCharacterScript(
   // (V1) Narração contínua na MESMA voz do personagem (voz "nenhuma": sem narração). Vale também quando
   // ele fica fora da tela neste post: a voz dele segue lendo o texto (narrationVoice documenta a regra).
   const { voice: narrator } = narrationVoice(config);
-  const screen = { hook: input.hook, overlays: input.overlays, cta: input.cta.text };
+  // Mesmo corte que o post grava (nina.ts: cut(hook, 140), cut(ctaText, 80)): o `source` bate com a tela.
+  const screen = { hook: input.hook.trim().slice(0, 140), overlays: input.overlays, cta: input.cta.text.trim().slice(0, 80) };
   const narrate = () => (input.format === "reel" && narrator ? planNarration(ctx, input.businessId, narrator, screen) : Promise.resolve(undefined));
   if (!slots.length) return scriptOf(active.id, [], reason, await narrate());
   const fallback = fallbackLines({ hook: input.hook, cta: input.cta.text, overlays: input.overlays, bordoes: config.personality.bordoes, allowed: slots });

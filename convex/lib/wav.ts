@@ -77,3 +77,48 @@ export function rateFromMime(mime: string | undefined): number {
   const n = m ? Number(m[1]) : TTS_SAMPLE_RATE;
   return Number.isFinite(n) && n > 0 ? n : TTS_SAMPLE_RATE;
 }
+
+/** Início e tamanho do bloco "data" de um WAV PCM 16-bit mono (null para outros formatos). */
+function monoPcm16(bytes: Uint8Array): { at: number; size: number; sampleRate: number } | null {
+  const info = readWav(bytes);
+  if (!info || info.bitsPerSample !== 16 || info.channels !== 1) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let at = 12;
+  while (at + 8 <= bytes.byteLength) {
+    const size = view.getUint32(at + 4, true);
+    if (tag(bytes, at) === "data") return { at: at + 8, size: info.dataBytes - (info.dataBytes % 2), sampleRate: info.sampleRate };
+    at += 8 + size + (size % 2);
+  }
+  return null;
+}
+
+/**
+ * (V1) Corta o silêncio do começo e do fim da fala do TTS (mantém `keepMs` de margem): a pausa entre blocos
+ * da narração passa a ser a que a linha do tempo planejou, sem somar o silêncio que o modelo devolve.
+ * Fora de PCM 16-bit mono, ou sem nada acima do limiar, devolve o WAV como veio.
+ */
+export function trimWavSilence(bytes: Uint8Array, keepMs = 60, threshold = 300): { wav: Uint8Array; ms: number } {
+  const pcm = monoPcm16(bytes);
+  if (!pcm) return ensureWav(bytes);
+  const view = new DataView(bytes.buffer, bytes.byteOffset + pcm.at, pcm.size);
+  const n = pcm.size / 2;
+  let first = -1;
+  let last = -1;
+  for (let i = 0; i < n; i++)
+    if (Math.abs(view.getInt16(i * 2, true)) > threshold) {
+      first = i;
+      break;
+    }
+  for (let i = n - 1; i >= 0; i--)
+    if (Math.abs(view.getInt16(i * 2, true)) > threshold) {
+      last = i;
+      break;
+    }
+  if (first < 0) return ensureWav(bytes);
+  const keep = Math.round((keepMs / 1000) * pcm.sampleRate);
+  const from = Math.max(0, first - keep);
+  const to = Math.min(n, last + 1 + keep);
+  if (from === 0 && to === n) return ensureWav(bytes);
+  const out = bytes.slice(pcm.at + from * 2, pcm.at + to * 2);
+  return { wav: pcmToWav(out, pcm.sampleRate), ms: pcmDurationMs(out.byteLength, pcm.sampleRate) };
+}

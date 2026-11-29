@@ -13,7 +13,7 @@ import { tenantAction } from "./lib/tenancy";
 import type { MouthCue } from "./lib/contracts/character";
 import { mouthCuesValidator } from "./lib/reelValidators";
 import { mouthCuesFromWav } from "./lib/visemes";
-import { ensureWav, rateFromMime } from "./lib/wav";
+import { ensureWav, rateFromMime, trimWavSilence } from "./lib/wav";
 
 const SAMPLE_TTL_MS = 30 * 60000;
 const LEGACY_TTS_MODEL = "gemini-3.1-flash-tts-preview";
@@ -173,7 +173,8 @@ async function synthesizeWith(
   await ctx.runMutation(internal.tts.charge, { businessId });
   let out: { wav: Uint8Array; ms: number };
   try {
-    out = await speak(line, voiceName, style);
+    // Sem o silêncio que o modelo põe antes/depois: a pausa entre falas é a que o Reel planejou.
+    out = trimWavSilence((await speak(line, voiceName, style)).wav);
   } catch (error) {
     console.error("tts.synthesize", (error as Error).message);
     throw new ConvexError("Não consegui gerar a voz agora. Tente de novo em instantes.");

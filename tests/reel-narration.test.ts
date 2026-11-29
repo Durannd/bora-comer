@@ -16,6 +16,7 @@ import {
   type TimelineTake,
 } from "../convex/lib/reel";
 import { reelInputProps } from "../convex/lib/render";
+import { pcmToWav, trimWavSilence } from "../convex/lib/wav";
 
 const voice = (v: CharacterConfig["voice"]) => ({ voice: v }) as Pick<CharacterConfig, "voice">;
 
@@ -198,6 +199,39 @@ describe("linha do tempo com narração", () => {
     expect(duckVolume(10, w)).toBe(1);
     expect(duckVolume(28, w)).toBeGreaterThan(DUCK_VOLUME);
     expect(duckVolume(28, w)).toBeLessThan(1);
+  });
+});
+
+describe("Reel curto com personagem", () => {
+  it("narração encurta o Reel: o personagem pode perder a fala do CTA (35%), e a mesma voz cobre o trecho", () => {
+    const takes = [img("Smash na chapa"), img("Queijo derretendo"), img("Batata crocante")];
+    const lines = [line("gancho", "Olha esse smash", { audioMs: 1500 }), line("cta", "Chama no zap", { audioMs: 1200 })];
+    const narration = [
+      narr("corte", "Smash na chapa", 1200, 0),
+      narr("corte", "Queijo derretendo", 1100, 1),
+      narr("corte", "Batata crocante", 1000, 2),
+      narr("cta", "Peça no WhatsApp", 1300),
+    ];
+    const tl = buildReelTimeline({ takes, hook: "Olha esse smash", cta: "Peça no WhatsApp", lines, narration });
+    expect(tl.ctaLine).toBeNull();
+    expect(tl.narration.some((w) => w.slot === "cta")).toBe(true);
+    expectNoOverlap(tl);
+  });
+});
+
+describe("silêncio do TTS", () => {
+  const wavOf = (samples: number[]) => {
+    const pcm = new Uint8Array(samples.length * 2);
+    const view = new DataView(pcm.buffer);
+    samples.forEach((s, i) => view.setInt16(i * 2, s, true));
+    return pcmToWav(pcm, 1000);
+  };
+  it("corta o silêncio da ponta e mantém a margem; sem som, devolve como veio", () => {
+    // 1000 Hz: 200 ms de silêncio + 300 ms de voz + 500 ms de silêncio.
+    const samples = [...Array(200).fill(0), ...Array(300).fill(4000), ...Array(500).fill(10)];
+    const out = trimWavSilence(wavOf(samples), 60);
+    expect(out.ms).toBe(60 + 300 + 60);
+    expect(trimWavSilence(wavOf(Array(400).fill(0))).ms).toBe(400);
   });
 });
 

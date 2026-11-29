@@ -30,7 +30,8 @@ import {
   type SlidesInputProps,
 } from "./lib/render";
 import { deriveSlides, normalizeSlides, validateSlides, type Slide } from "./lib/slides";
-import { reelCharacterInput, reelNarrationInput } from "./lib/reelCharacter";
+import { narrationVoice } from "./lib/narration";
+import { loadCharacter, planNarration, reelCharacterInput, reelNarrationInput } from "./lib/reelCharacter";
 
 type Loaded = {
   post: Doc<"posts">;
@@ -397,5 +398,57 @@ export const requestSlidesRender = internalAction({
     } catch (error) {
       await failWith(ctx, postId, (error as Error).message);
     }
+  },
+});
+
+// ---------- (V1) narração contínua em Reels já existentes ----------
+
+/** Reels do negócio que ainda não foram ao ar (rascunho, aprovação, agendado). */
+export const pendingReels = internalQuery({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }): Promise<Array<Id<"posts">>> => {
+    const posts = await ctx.db
+      .query("posts")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .take(200);
+    return posts.filter((p) => p.format === "reel" && ["rascunho", "aprovacao", "agendado"].includes(p.status)).map((p) => p._id);
+  },
+});
+
+/**
+ * (Re)gera a narração de um Reel com o texto ATUAL da tela, na voz do personagem ativo (regra em
+ * lib/narration). Serve para Reels criados antes da narração e para texto editado depois da voz (bloco
+ * velho fica mudo). Blocos iguais saem do cache, sem custo. Pós-deploy:
+ *   npx convex run render:narrateReel '{"postId":"..."}'
+ *   npx convex run render:narrateBusinessReels '{"businessId":"..."}'
+ */
+export const narrateReel = internalAction({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }): Promise<{ ok: boolean; blocks: number; reason: string }> => {
+    const data: Loaded = await ctx.runQuery(internal.render.loadForRender, { postId });
+    if (!data || data.post.format !== "reel") return { ok: false, blocks: 0, reason: "não é Reel" };
+    const active = await loadCharacter(ctx, data.post.businessId);
+    const { voice, reason } = narrationVoice(active?.config);
+    if (!active || !voice) return { ok: false, blocks: 0, reason };
+    const narration = await planNarration(ctx, data.post.businessId, voice, {
+      hook: data.post.hook,
+      overlays: data.post.takes.map((t) => t.overlay),
+      cta: data.post.cta.text,
+    });
+    const script = data.post.characterScript ?? { characterId: active.id, lines: [], reason: "Personagem fora deste post; a voz dele narra o texto." };
+    await ctx.runMutation(internal.nina.setCharacterScript, { postId, characterScript: { ...script, narration } });
+    const withAudio = narration.filter((b) => b.audioStorageId).length;
+    return { ok: withAudio > 0, blocks: withAudio, reason: `${withAudio}/${narration.length} trecho(s) com voz` };
+  },
+});
+
+/** Narração em todos os Reels pendentes do negócio (um de cada vez, 5 s entre eles: o TTS tem cota). */
+export const narrateBusinessReels = internalAction({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }): Promise<{ scheduled: number }> => {
+    const ids: Array<Id<"posts">> = await ctx.runQuery(internal.render.pendingReels, { businessId });
+    for (const [i, postId] of ids.entries()) await ctx.scheduler.runAfter(i * 5000, internal.render.narrateReel, { postId });
+    return { scheduled: ids.length };
   },
 });

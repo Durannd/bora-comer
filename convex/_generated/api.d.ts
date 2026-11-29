@@ -73,6 +73,8 @@ import type * as lib_heuristics from "../lib/heuristics.js";
 import type * as lib_ingest from "../lib/ingest.js";
 import type * as lib_instagram from "../lib/instagram.js";
 import type * as lib_learning from "../lib/learning.js";
+import type * as lib_lookTypes from "../lib/lookTypes.js";
+import type * as lib_looks from "../lib/looks.js";
 import type * as lib_messaging_core from "../lib/messaging/core.js";
 import type * as lib_messaging_telegram from "../lib/messaging/telegram.js";
 import type * as lib_messaging_types from "../lib/messaging/types.js";
@@ -219,6 +221,8 @@ declare const fullApi: ApiFromModules<{
   "lib/ingest": typeof lib_ingest;
   "lib/instagram": typeof lib_instagram;
   "lib/learning": typeof lib_learning;
+  "lib/lookTypes": typeof lib_lookTypes;
+  "lib/looks": typeof lib_looks;
   "lib/messaging/core": typeof lib_messaging_core;
   "lib/messaging/telegram": typeof lib_messaging_telegram;
   "lib/messaging/types": typeof lib_messaging_types;

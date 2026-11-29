@@ -313,6 +313,20 @@ describe("telegram ponta a ponta (cenários de 29/11)", () => {
     expect((await t.run((ctx) => ctx.db.get(ids.scheduled)))?.status).toBe("agendado");
   });
 
+  it("publicar agora (post agendado): Confirmar → Sim, pode → publica e o aviso com link chega (P1)", async () => {
+    const { t, ids } = await setup();
+    const w = mockWorld([() => [call("publicar_agora", { post_id: ids.scheduled })], () => [text("Publico agora?")]]);
+    await linkAsGuest(t, ids);
+    await send(t, msg({ text: "publica agora a noite do hambúrguer" }));
+    await drain(t);
+    await send(t, click(w.confirmData()!));
+    await drain(t);
+    await send(t, click(w.confirmData()!));
+    await drain(t);
+    expect((await t.run((ctx) => ctx.db.get(ids.scheduled)))?.status).toBe("publicado");
+    expect(w.texts().find((x) => /^✅ Publicado: <b>“Noite do hambúrguer”<\/b>/.test(x))).toMatch(/\/previa\/[a-f0-9]{40}/);
+  });
+
   it('"Aprovar e publicar" da prévia tocado duas vezes: UM cartão "quando publicar?", nada publicado (sem loop)', async () => {
     const { t, ids } = await setup();
     const w = mockWorld([]);

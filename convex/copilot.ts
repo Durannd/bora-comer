@@ -696,7 +696,7 @@ function brtNowIso(now: number): string {
 async function modelWhen(text: string, nowLabel: string): Promise<string> {
   try {
     const out = await geminiJson<{ quando?: string }>({
-      system: `[quando-publicar] Converta o pedido de horário de publicação em data e hora de Brasília. Agora é ${nowLabel}. Responda {"quando":"AAAA-MM-DDTHH:MM"}; se não houver data/hora clara, {"quando":""}. Sem hora: 18:00.`,
+      system: `[quando-publicar] Converta o pedido de horário de publicação em data e hora de Brasília. Agora é ${nowLabel}. Responda {"quando":"AAAA-MM-DDTHH:MM"}. Sem data concreta (feriado, depois do jogo, qualquer dia, mais pra frente): {"quando":""}, nunca invente. Sem hora: 18:00.`,
       parts: [{ text: text.slice(0, 300) }],
       schema: { type: "object", properties: { quando: { type: "string" } }, required: ["quando"] },
       temperature: 0,
@@ -1253,9 +1253,13 @@ async function executeWrite(
       const business = await ctx.db.get(businessId);
       return approveWithChoice(ctx, post, choice, { threadId, channel: origin.channel }, Boolean(business?.isDemo));
     }
-    case "publicar_agora":
-      await publishPostNow(ctx, (await ctx.db.get(args.post_id as Id<"posts">))!);
-      return "publicação enviada ao Instagram; o resultado aparece no Estúdio em instantes";
+    case "publicar_agora": {
+      // P1: o aviso de "publicado" (com o link) volta para esta conversa, no canal do pedido.
+      const id = args.post_id as Id<"posts">;
+      await ctx.db.patch(id, { ownerChoice: { at: Date.now(), threadId, channel: origin.channel } });
+      await publishPostNow(ctx, (await ctx.db.get(id))!);
+      return "publicação enviada; eu aviso aqui quando sair, com o link";
+    }
     case "rejeitar_post":
       await rejectPost(ctx, (await ctx.db.get(args.post_id as Id<"posts">))!);
       return "post rejeitado";

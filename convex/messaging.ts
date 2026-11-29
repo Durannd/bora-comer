@@ -785,12 +785,14 @@ export const postDecision = internalMutation({
         minute: "2-digit",
       })}. Para publicar antes, peça "publica agora".`;
     }
+    // P1: o aviso de "publicado" volta para a conversa deste canal (a do Telegram da demo, se for o caso).
+    const owner = await activeThreadFor(ctx, post.businessId, tenant.userId, Date.now(), threadScope(tenant, provider, address));
+    if (owner) await ctx.db.patch(post._id, { ownerChoice: { at: Date.now(), threadId: owner._id, channel: provider } });
     const fresh = (await ctx.db.get(post._id))!;
     await publishPostNow(ctx, fresh);
-    // QA-A: sem promessa de aviso que não existe; diz onde ver o resultado.
     return tenant.business.isDemo
-      ? "Aprovado! Publicando agora (na demo é simulado): em instantes o post aparece como publicado no Estúdio."
-      : "Aprovado! Publicando agora no Instagram. Se algo travar a publicação, eu aviso aqui; o resultado aparece no Estúdio.";
+      ? `Publicando agora (na demo é simulado).${owner ? " Eu aviso aqui quando sair, com o link." : " O resultado aparece no Estúdio."}`
+      : `Publicando agora no Instagram.${owner ? " Eu aviso aqui quando sair, com o link." : " O resultado aparece no Estúdio."}`;
   },
 });
 

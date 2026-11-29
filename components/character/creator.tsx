@@ -22,7 +22,7 @@ import {
   Zap,
 } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -135,14 +135,23 @@ async function uploadBlob(url: string, blob: Blob, type: string): Promise<Id<"_s
 }
 
 /** PNG reduzido do canvas do palco (preserveDrawingBuffer ligado no <Canvas>). */
-async function snapshot(canvas: HTMLCanvasElement | null): Promise<Blob | null> {
+async function snapshot(canvas: HTMLCanvasElement | null, fundo: string): Promise<Blob | null> {
   if (!canvas || !canvas.width) return null;
   const w = 480;
   const h = Math.round((canvas.height / canvas.width) * w);
   const out = document.createElement("canvas");
   out.width = w;
   out.height = h;
-  out.getContext("2d")?.drawImage(canvas, 0, 0, w, h);
+  const ctx = out.getContext("2d");
+  if (!ctx) return null;
+  // Fundo opaco (o gradiente do palco é CSS): miniatura boa no WhatsApp e nos cards.
+  const g = ctx.createRadialGradient(w / 2, h * 0.28, 0, w / 2, h * 0.28, Math.max(w, h));
+  g.addColorStop(0, "#ffffff");
+  g.addColorStop(0.5, fundo);
+  g.addColorStop(1, fundo);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(canvas, 0, 0, w, h);
   return new Promise((resolve) => out.toBlob((b) => resolve(b), "image/png"));
 }
 
@@ -166,6 +175,8 @@ export default function CharacterCreator({ business }: { business: Doc<"business
   const [caption, setCaption] = useState<string | null>(null);
   const [busy, setBusy] = useState<null | "salvar" | "selfie" | "voz" | "avatar">(null);
   const [avaturnOpen, setAvaturnOpen] = useState(false);
+  // O palco recebe a versão adiada: arrastar slider não trava a interface reconstruindo a cena a cada pixel.
+  const stageConfig = useDeferredValue(config);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const level = useRef(0);
   const talkTimer = useRef<number | undefined>(undefined);
@@ -289,7 +300,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
     setBusy("salvar");
     try {
       let thumbnailStorageId: Id<"_storage"> | undefined;
-      const png = await snapshot(canvasRef.current);
+      const png = await snapshot(canvasRef.current, normalizeConfig(config).colors.fundo);
       if (png) thumbnailStorageId = await uploadBlob(await uploadUrl({ businessId: business._id, purpose: "miniatura" }), png, "image/png");
       const id = await save({
         businessId: business._id,
@@ -323,7 +334,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
         <div className="bg-card relative overflow-hidden rounded-3xl border max-lg:sticky max-lg:top-0 max-lg:z-20 lg:sticky lg:top-4">
           <div className="h-[44dvh] min-h-[280px] lg:h-[min(680px,calc(100dvh-180px))]">
             <CharacterStage
-              config={config}
+              config={stageConfig ?? config}
               modelUrl={modelUrl}
               expression={expression}
               talking={talking}

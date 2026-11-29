@@ -106,7 +106,9 @@ export function CharacterRig({ config, modelUrl, expression, weights, mouthOpen 
   // Suavização (só no modo interativo): expressões e boca entram/saem com amortecimento.
   const cur = useRef<ExpressionWeights>({ feliz: 0, surpreso: 0, piscadinha: 0 });
   const mouth = useRef(0);
-  const born = useRef<{ model: CharacterModel | null; at: number }>({ model: null, at: 0 });
+  // "Pulinho" só quando troca o tipo de personagem (não a cada ajuste de slider/cor).
+  const born = useRef<{ key: string; at: number }>({ key: "", at: 0 });
+  const introKey = `${config.baseModel}:${config.parts?.especie ?? ""}`;
 
   const target = weights ?? expressionWeights(expression);
   const deterministic = time !== undefined;
@@ -129,7 +131,7 @@ export function CharacterRig({ config, modelUrl, expression, weights, mouthOpen 
     const raw = talking ? talkCurve(t) : (mouthSource?.() ?? mouthOpen);
     mouth.current += (raw - mouth.current) * (1 - Math.exp(-dt * 22));
     // Entrada com "pulinho" quando o modelo troca.
-    if (born.current.model !== model) born.current = { model, at: t };
+    if (born.current.key !== introKey) born.current = { key: introKey, at: t };
     const age = Math.min(1, (t - born.current.at) / 0.45);
     scaleModel(model, (0.92 + 0.08 * age) * (1 + Math.sin(age * Math.PI) * 0.06 * (1 - age)));
     applyPose(model, { t, weights: c, mouthOpen: mouth.current, dt: Math.min(dt, 1 / 20) });

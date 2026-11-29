@@ -12,7 +12,18 @@ import {
   thumbVariant,
 } from "../convex/lib/characterCatalog";
 import { drawableCharacter } from "../convex/lib/render";
-import { cleanTraits, hairPart, MAX_SELFIE_AGE_MS, MAX_SELFIE_BYTES, selfieVerdict, traitsToConfig } from "../convex/lib/characterSelfie";
+import {
+  characterUploadProblem,
+  cleanTraits,
+  hairPart,
+  MAX_MODEL_AGE_MS,
+  MAX_MODEL_BYTES,
+  MAX_SELFIE_AGE_MS,
+  MAX_SELFIE_BYTES,
+  MAX_THUMB_AGE_MS,
+  selfieVerdict,
+  traitsToConfig,
+} from "../convex/lib/characterSelfie";
 import { ensureWav, pcmDurationMs, pcmToWav, rateFromMime, readWav } from "../convex/lib/wav";
 
 describe("normalizeConfig", () => {
@@ -195,5 +206,26 @@ describe("selfieVerdict", () => {
 
   it("foto recém-enviada grande demais é recusada e apagada", () => {
     expect(selfieVerdict({ ...foto, size: MAX_SELFIE_BYTES + 1 }, false, now)).toMatchObject({ ok: false, apagar: true });
+  });
+});
+
+describe("characterUploadProblem", () => {
+  const now = 1_000_000_000;
+  const glb = { contentType: "model/gltf-binary", size: 5_000_000, createdAt: now - 60_000 };
+  const png = { contentType: "image/png", size: 100_000, createdAt: now - 60_000 };
+
+  it("aceita miniatura e GLB recém-enviados", () => {
+    expect(characterUploadProblem(png, "imagem", false, now)).toBeNull();
+    expect(characterUploadProblem(glb, "modelo", false, now)).toBeNull();
+  });
+
+  it("recusa arquivo antigo, de outro tipo ou da biblioteca (storageId alheio não vira avatar)", () => {
+    expect(characterUploadProblem({ ...glb, contentType: "video/mp4" }, "modelo", false, now)).not.toBeNull();
+    expect(characterUploadProblem({ ...glb, createdAt: now - MAX_MODEL_AGE_MS - 1 }, "modelo", false, now)).not.toBeNull();
+    expect(characterUploadProblem({ ...glb, size: MAX_MODEL_BYTES + 1 }, "modelo", false, now)).not.toBeNull();
+    expect(characterUploadProblem({ ...png, createdAt: now - MAX_THUMB_AGE_MS - 1 }, "imagem", false, now)).not.toBeNull();
+    expect(characterUploadProblem({ ...png, contentType: "audio/wav" }, "imagem", false, now)).not.toBeNull();
+    expect(characterUploadProblem(png, "imagem", true, now)).not.toBeNull();
+    expect(characterUploadProblem(null, "modelo", false, now)).not.toBeNull();
   });
 });

@@ -7,6 +7,37 @@ import type { CharacterConfig } from "./contracts/character";
 export const MAX_SELFIE_BYTES = 6 * 1024 * 1024;
 export const MAX_SELFIE_AGE_MS = 10 * 60000;
 
+export const MAX_THUMB_BYTES = 2 * 1024 * 1024;
+export const MAX_MODEL_BYTES = 40 * 1024 * 1024;
+/** A miniatura sobe logo antes de salvar; o GLB do Avaturn pode esperar a pessoa ajustar o resto. */
+export const MAX_THUMB_AGE_MS = 30 * 60000;
+export const MAX_MODEL_AGE_MS = 24 * 3600000;
+const MODEL_MIME = /^(model\/gltf-binary|model\/vrm|application\/octet-stream)$/;
+
+/**
+ * Arquivo NOVO do personagem (miniatura ou GLB próprio) vindo do cliente: precisa ser recém-enviado, do tipo e
+ * tamanho certos e fora da biblioteca. Sem isso o storageId de outro arquivo (vídeo renderizado, áudio, avatar
+ * de outro negócio) viraria "avatar" — com URL devolvida no `list` e apagado no `remove`. Null = ok.
+ */
+export function characterUploadProblem(
+  meta: { contentType?: string; size: number; createdAt: number } | null,
+  kind: "imagem" | "modelo",
+  inLibrary: boolean,
+  now: number,
+): string | null {
+  if (!meta) return kind === "imagem" ? "Não achei a miniatura. Salve de novo." : "Não achei o avatar enviado. Gere de novo.";
+  const mime = (meta.contentType ?? "").split(";")[0].trim().toLowerCase();
+  if (inLibrary) return "Arquivo inválido.";
+  if (kind === "imagem") {
+    if (!mime.startsWith("image/") || meta.size > MAX_THUMB_BYTES || now - meta.createdAt > MAX_THUMB_AGE_MS) return "Miniatura inválida. Salve de novo.";
+    return null;
+  }
+  if (!MODEL_MIME.test(mime)) return "Avatar inválido. Gere de novo.";
+  if (meta.size > MAX_MODEL_BYTES) return "Avatar grande demais (até 40 MB).";
+  if (now - meta.createdAt > MAX_MODEL_AGE_MS) return "Esse avatar expirou. Gere de novo.";
+  return null;
+}
+
 export type SelfieVerdict = { ok: true; mime: string } | { ok: false; erro: string; apagar: boolean };
 
 /**

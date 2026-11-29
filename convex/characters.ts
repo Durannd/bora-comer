@@ -18,6 +18,7 @@ import {
   thumbVariant,
 } from "./lib/characterCatalog";
 import {
+  characterUploadProblem,
   cleanTraits,
   SELFIE_PROMPT,
   SELFIE_SCHEMA,
@@ -33,8 +34,6 @@ import { docMutation, requireOwned, tenantAction, tenantMutation, tenantQuery } 
 
 /** Personagens por negócio (a demo pública recicla os mais antigos inativos). */
 export const MAX_CHARACTERS = 8;
-const MAX_THUMB_BYTES = 2 * 1024 * 1024;
-const MAX_MODEL_BYTES = 40 * 1024 * 1024;
 
 export type CharacterRow = {
   _id: Id<"characters">;
@@ -110,21 +109,19 @@ async function dropStorage(ctx: MutationCtx, before: CharacterConfig, after: Cha
   }
 }
 
-/** Confere que o storageId existe, é recente o bastante e do tipo/tamanho esperado. */
+/** Confere que o storageId existe, é recente o bastante, do tipo/tamanho esperado e fora da biblioteca. */
 async function checkUpload(ctx: MutationCtx | QueryCtx, id: string, kind: "imagem" | "modelo"): Promise<Id<"_storage">> {
   const sid = ctx.db.system.normalizeId("_storage", id);
   const meta = sid ? await ctx.db.system.get(sid) : null;
-  if (!sid || !meta)
-    throw new ConvexError(kind === "imagem" ? "Não achei a miniatura. Salve de novo." : "Não achei o avatar enviado. Gere de novo.");
-  if (kind === "imagem" && (!(meta.contentType ?? "").startsWith("image/") || meta.size > MAX_THUMB_BYTES))
-    throw new ConvexError("Miniatura inválida.");
-  if (kind === "modelo" && meta.size > MAX_MODEL_BYTES) throw new ConvexError("Avatar grande demais (até 40 MB).");
   // Não deixa apontar para mídia da biblioteca de ninguém.
-  const media = await ctx.db
-    .query("media")
-    .withIndex("by_storage", (q) => q.eq("storageId", sid))
-    .first();
-  if (media) throw new ConvexError("Arquivo inválido.");
+  const media = sid
+    ? await ctx.db
+        .query("media")
+        .withIndex("by_storage", (q) => q.eq("storageId", sid))
+        .first()
+    : null;
+  const problem = characterUploadProblem(meta ? { contentType: meta.contentType, size: meta.size, createdAt: meta._creationTime } : null, kind, Boolean(media), Date.now());
+  if (problem || !sid) throw new ConvexError(problem ?? "Arquivo inválido.");
   return sid;
 }
 
@@ -164,13 +161,19 @@ export const save = tenantMutation({
     const config = normalizeConfig(raw);
     // A miniatura pronta (public/) só vem do servidor (seedDemo/backfill), nunca do cliente.
     delete config.thumbnailUrl;
-    if (thumbnailStorageId) config.thumbnailStorageId = await checkUpload(ctx, thumbnailStorageId, "imagem");
-    if (baseModelOf(config.baseModel).kind === "proprio") config.baseModel = await checkUpload(ctx, config.baseModel, "modelo");
+    // A miniatura própria só entra pelo argumento `thumbnailStorageId` (conferido) ou vem do salvo; nunca do config cru.
+    delete config.thumbnailStorageId;
+    // Arquivos do próprio personagem que já estavam salvos passam direto; só o que é novo é conferido.
+    const doc = characterId ? await requireOwned(ctx, "characters", characterId, ctx.tenant) : null;
+    const before = doc ? normalizeConfig(doc.config) : null;
+    if (thumbnailStorageId && thumbnailStorageId !== before?.thumbnailStorageId)
+      config.thumbnailStorageId = await checkUpload(ctx, thumbnailStorageId, "imagem");
+    else if (thumbnailStorageId) config.thumbnailStorageId = thumbnailStorageId;
+    if (baseModelOf(config.baseModel).kind === "proprio" && config.baseModel !== before?.baseModel)
+      config.baseModel = await checkUpload(ctx, config.baseModel, "modelo");
     const now = Date.now();
     let id: Id<"characters">;
-    if (characterId) {
-      const doc = await requireOwned(ctx, "characters", characterId, ctx.tenant);
-      const before = normalizeConfig(doc.config);
+    if (doc && before) {
       if (!thumbnailStorageId && before.thumbnailStorageId) config.thumbnailStorageId = before.thumbnailStorageId;
       // Sem miniatura nova e com a mesma cara, a pronta continua valendo.
       if (!config.thumbnailStorageId && before.thumbnailUrl && !lookChanged(before, config)) config.thumbnailUrl = before.thumbnailUrl;

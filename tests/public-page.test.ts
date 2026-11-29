@@ -40,6 +40,10 @@ describe("publicKnowledge: só o que é público", () => {
     expect(k.about).toBe("Começou como food truck");
     expect(JSON.stringify(k)).not.toMatch(/prometer|fornecedor/);
   });
+  it("a história também sai sem telefone e e-mail (vai para a meta description)", () => {
+    const k = publicKnowledge([{ kind: "historia" as const, text: "Começou em casa, pedidos no (11) 98765-4321 ou ana@exemplo.com" }]);
+    expect(k.about).not.toMatch(/98765|ana@/);
+  });
 });
 
 describe("publicReviews / aggregateRating", () => {

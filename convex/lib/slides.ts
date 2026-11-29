@@ -2,6 +2,7 @@
 // segunda foto, figurinha). A ordem do array é a ordem de desenho: a última camada fica por cima.
 // Lógica pura, compartilhada pelo editor (navegador), pela exportação em PNG e pela mutation.
 import { v } from "convex/values";
+import { fitLines } from "./reelStyle";
 
 export type Aspect = "1:1" | "4:5" | "9:16";
 export type Align = "left" | "center" | "right";
@@ -313,12 +314,47 @@ type DerivablePost = {
   format: "reel" | "carrossel" | "foto";
   hook: string;
   takes: Array<{ mediaId: string; start: number; overlay: string; kind?: "image" | "video" }>;
+  /** Chamada do post: vira o último slide do carrossel. */
+  cta?: { text: string };
 };
 
-/** Slides iniciais a partir do roteiro da Nina: carrossel = 1 slide por corte; reel = capa com o gancho. */
+/** Fundo escuro translúcido das pílulas de texto (padrão dos slides derivados). */
+const INK_PILL = "#23170fd9";
+const BRAND_PILL = "#c2410cf2";
+/**
+ * Quebra balanceada (sem palavra órfã na última linha) estimando quantos caracteres cabem por linha
+ * pela fonte e pela largura da caixa. O Konva respeita o "\n"; o dono pode editar depois.
+ */
+export function balanced(text: string, size: number, maxWidth = DEFAULT_MAX_WIDTH, display = false): string {
+  if (text.includes("\n")) return text;
+  const perLine = Math.max(6, Math.floor(maxWidth / (size * (display ? 0.56 : 0.58))) - 1);
+  return fitLines(text, perLine)
+    .map((l) => l.join(" "))
+    .join("\n");
+}
+
+/** Texto sem pílula (sobre fundo já escurecido): sem a chave bgColor, nem como undefined. */
+const noPill = (layer: TextLayer): TextLayer => {
+  const { bgColor: _bg, ...rest } = layer;
+  void _bg;
+  return rest;
+};
+
+/**
+ * Slides iniciais a partir do roteiro da Nina (o dono edita depois no Estúdio).
+ * - carrossel: capa com título forte (Fraunces) + "arrasta" ; 1 slide por corte com o texto embaixo e a
+ *   numeração no canto; último slide com a chamada (CTA) sobre a 1ª foto escurecida. Até 10 slides.
+ * - foto: só a capa (sem numeração/CTA: 2+ imagens virariam carrossel).
+ * - reel: capa 9:16 com o gancho.
+ * Ids de camada determinísticos (`l<slide>-<n>`): derivar de novo dá o mesmo resultado.
+ */
 export function deriveSlides(post: DerivablePost): { aspect: Aspect; slides: Slide[] } {
   const frame = (t: DerivablePost["takes"][number]) => (t.kind === "video" ? { frameAt: Math.max(0, t.start) } : {});
   const hook = post.hook.trim().slice(0, LIMITS.text);
+  const title = (text: string, id: string, patch: Partial<TextLayer> = {}) => {
+    const size = patch.size ?? (text.length > 48 ? 0.078 : text.length > 26 ? 0.092 : 0.11);
+    return textLayer(balanced(text, size, DEFAULT_MAX_WIDTH, true), { font: "display", weight: 800, bgColor: INK_PILL, align: "left", x: 0.5, y: 0.7, ...patch, size }, id);
+  };
   if (post.format === "reel") {
     const first = post.takes[0];
     return {
@@ -326,25 +362,46 @@ export function deriveSlides(post: DerivablePost): { aspect: Aspect; slides: Sli
       slides: [
         {
           ...(first ? { mediaId: first.mediaId, ...frame(first) } : { bg: "#23170f" }),
-          layers: hook ? [textLayer(hook, { y: 0.42, size: 0.085 }, "l0-0")] : [],
+          layers: hook ? [title(hook, "l0-0", { align: "center", y: 0.42, size: hook.length > 40 ? 0.085 : 0.1 })] : [],
         },
       ],
     };
   }
-  const takes = post.takes.slice(0, LIMITS.slides);
-  if (!takes.length) return { aspect: "4:5", slides: [{ bg: "#23170f", layers: hook ? [textLayer(hook, {}, "l0-0")] : [] }] };
-  return {
-    aspect: "4:5",
-    slides: takes.map((t, i) => {
-      // O 1º slide é a capa: sem texto de corte, usa o gancho.
-      const text = (t.overlay.trim() || (i === 0 ? hook : "")).slice(0, LIMITS.text);
-      return {
-        mediaId: t.mediaId,
-        ...frame(t),
-        layers: text ? [textLayer(text, i === 0 ? { y: 0.5, size: 0.08 } : { y: 0.82, size: 0.06 }, `l${i}-0`)] : [],
-      };
-    }),
-  };
+  const cta = post.format === "carrossel" ? (post.cta?.text.trim() ?? "").slice(0, LIMITS.text) : "";
+  const takes = post.takes.slice(0, cta ? LIMITS.slides - 1 : LIMITS.slides);
+  if (!takes.length) return { aspect: "4:5", slides: [{ bg: "#23170f", layers: hook ? [title(hook, "l0-0", { align: "center", y: 0.5 })] : [] }] };
+  const many = post.format === "carrossel" && takes.length > 1;
+  const total = takes.length + (cta && many ? 1 : 0);
+  const slides: Slide[] = takes.map((t, i) => {
+    if (i === 0) {
+      // Capa: o gancho é o título (o texto do corte só entra se não houver gancho).
+      const text = (hook || t.overlay.trim()).slice(0, LIMITS.text);
+      const layers: Layer[] = text ? [title(text, "l0-0")] : [];
+      if (many) layers.push(textLayer("Arrasta pro lado →", { size: 0.036, weight: 700, bgColor: BRAND_PILL, align: "right", x: 0.69, y: 0.92, maxWidth: 0.5 }, "l0-1"));
+      return { mediaId: t.mediaId, ...frame(t), layers };
+    }
+    const text = t.overlay.trim().slice(0, LIMITS.text);
+    const layers: Layer[] = text ? [textLayer(balanced(text, 0.064), { size: 0.064, weight: 800, bgColor: INK_PILL, align: "left", x: 0.5, y: 0.84 }, `l${i}-0`)] : [];
+    if (many) layers.push(textLayer(`${i + 1}/${total}`, { size: 0.032, weight: 700, bgColor: INK_PILL, x: 0.885, y: 0.055, maxWidth: 0.2 }, `l${i}-1`));
+    return { mediaId: t.mediaId, ...frame(t), layers };
+  });
+  if (cta && many) {
+    const first = takes[0];
+    const i = slides.length;
+    slides.push({
+      mediaId: first.mediaId,
+      ...frame(first),
+      layers: [
+        // Foto da capa escurecida por inteiro (sem bordas de faixa) + chamada grande no centro.
+        shapeLayer("retangulo", { x: 0.5, y: 0.5, w: 1.02, h: 1.02, fill: "#23170f", opacity: 0.74, radius: 0 }, `l${i}-0`),
+        noPill(textLayer(balanced(cta, cta.length > 30 ? 0.085 : 0.105, 0.86, true), { font: "display", size: cta.length > 30 ? 0.085 : 0.105, weight: 800, y: 0.46, maxWidth: 0.86 }, `l${i}-1`)),
+        shapeLayer("retangulo", { x: 0.5, y: 0.6, w: 0.16, h: 0.008, fill: "#e9a23b", radius: 0.5 }, `l${i}-2`),
+        noPill(textLayer("Salva este post pra não esquecer", { size: 0.036, weight: 700, color: "#fbf7f2", y: 0.67, maxWidth: 0.8 }, `l${i}-3`)),
+        textLayer(`${total}/${total}`, { size: 0.032, weight: 700, bgColor: INK_PILL, x: 0.885, y: 0.055, maxWidth: 0.2 }, `l${i}-4`),
+      ],
+    });
+  }
+  return { aspect: "4:5", slides };
 }
 
 const defined = <T extends object>(o: T): T =>

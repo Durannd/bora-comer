@@ -2,12 +2,14 @@
 
 import { Player } from "@remotion/player";
 import { ReelComposition, type ReelProps } from "./reel-composition";
-import { buildTimeline, REEL_FPS, REEL_HEIGHT, REEL_WIDTH } from "./timeline";
+import { REEL_FPS, REEL_HEIGHT, REEL_WIDTH, reelTimeline } from "./timeline";
 
 /** Preview do Reel com a mesma composição que gera o MP4 (o que você vê é o que publica). */
 export default function ReelPreview(props: ReelProps & { compact?: boolean; autoPlay?: boolean }) {
-  const { total } = buildTimeline(props.takes);
-  if (!props.takes.length)
+  const { compact, autoPlay, ...reel } = props;
+  const inputProps: ReelProps = compact ? { ...reel, hook: "" } : reel;
+  const { total } = reelTimeline(inputProps);
+  if (!reel.takes.length)
     return (
       <div className="mx-auto grid aspect-[9/16] w-full max-w-[300px] place-items-center rounded-2xl bg-black text-xs text-white/70">
         Sem mídia
@@ -17,14 +19,14 @@ export default function ReelPreview(props: ReelProps & { compact?: boolean; auto
     <div className="mx-auto w-full max-w-[300px] overflow-hidden rounded-2xl bg-black shadow-lg">
       <Player
         component={ReelComposition}
-        inputProps={{ takes: props.takes, hook: props.compact ? "" : props.hook, cta: props.cta, handle: props.handle }}
+        inputProps={inputProps}
         durationInFrames={total}
         compositionWidth={REEL_WIDTH}
         compositionHeight={REEL_HEIGHT}
         fps={REEL_FPS}
-        controls={!props.compact}
+        controls={!compact}
         loop
-        autoPlay={props.autoPlay ?? false}
+        autoPlay={autoPlay ?? false}
         clickToPlay
         initiallyMuted
         acknowledgeRemotionLicense

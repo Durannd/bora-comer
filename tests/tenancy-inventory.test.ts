@@ -84,6 +84,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "theo.counterAttack": "conteudo_criar", // contra-ataque: roteiro da Nina (orçamento da Nina)
   "vera.answerContent": "conteudo_criar", // conteúdo-resposta + FAQ em rascunho (orçamento da Nina)
   "nina.createPost": "conteudo_criar",
+  "nina.reelExtras": "read",
   "media.generateUploadUrl": "authed",
   "media.create": "midia_enviar",
   "media.list": "read",

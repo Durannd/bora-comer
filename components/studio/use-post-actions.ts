@@ -12,6 +12,7 @@ import { deriveSlides } from "@/convex/lib/slides";
 import { errorMessage, UserError } from "@/lib/errors";
 import type { IgState, PostRow } from "./post-meta";
 import { renderAndUploadSlides } from "./publish-slides";
+import { useReelExtras } from "./reel/use-reel-extras";
 import { useReelRender } from "./reel/use-reel-render";
 import type { MediaSource } from "./render-slide";
 
@@ -45,7 +46,8 @@ export function usePostActions(post: PostRow, { ig, handle }: { ig: IgState; han
   }, [media, post.takes]);
   const resolveMedia = useCallback((id: string) => sources.get(id), [sources]);
   // Mesma montagem do render no servidor (convex/lib/render): o que se vê aqui é o que sai de lá.
-  const reelProps = useMemo(() => reelInputProps(post, handle), [post, handle]);
+  const reelExtras = useReelExtras(post);
+  const reelProps = useMemo(() => reelInputProps(post, handle, reelExtras), [post, handle, reelExtras]);
   const reel = useReelRender(post._id, reelProps);
   const isReel = post.format === "reel";
   const canPublish = useCan("conteudo_publicar");

@@ -1,29 +1,91 @@
 // Render no servidor (Remotion no Vercel Sandbox): lógica pura compartilhada pela rota do Next
 // (app/api/render), pelo Convex (convex/render.ts) e pelo Estúdio. Nada aqui faz I/O.
+import type { CharacterConfig, CharacterLine } from "./contracts/character";
 import type { Aspect, Slide } from "./slides";
+import { isPlaceholderPhone } from "./text";
 
 export type RenderKind = "reel" | "slides";
 
 /** Corte do Reel como a composição (components/studio/reel) espera: `src` já é uma URL pública. */
-export type ReelTakeInput = { src: string; kind: "image" | "video"; start: number; end: number; overlay: string };
-export type ReelInputProps = { takes: ReelTakeInput[]; hook: string; cta: string; handle?: string };
+export type ReelTakeInput = {
+  src: string;
+  kind: "image" | "video";
+  start: number;
+  end: number;
+  overlay: string;
+  /** Descrição da mídia: dica de onde está o produto (o PiP do personagem vai para o outro lado). */
+  hint?: string;
+};
+
+/** Fala do roteiro do personagem com o áudio já resolvido para URL pública. */
+export type ReelCharacterLine = CharacterLine & { audioUrl?: string };
+
+/** Personagem no Reel: dados serializáveis (vão no inputProps do render no servidor). */
+export type ReelCharacterInput = {
+  name: string;
+  /** Miniatura PNG do criador (URL): base do personagem 2D enquanto o palco 3D não está ligado. */
+  thumbnailUrl?: string;
+  /** Config completa (o palco 3D da frente D desenha a partir dela). */
+  config?: CharacterConfig;
+  /** GLB/VRM próprio (estilo realista); null/ausente para os modelos do catálogo. */
+  modelUrl?: string;
+  /** "2d" força a miniatura animada (sem WebGL); padrão: 3D quando há config. */
+  mode?: "3d" | "2d";
+  lines: ReelCharacterLine[];
+};
+
+export type ReelInputProps = {
+  takes: ReelTakeInput[];
+  hook: string;
+  cta: string;
+  handle?: string;
+  /** Nome do negócio (cartão final). */
+  brandName?: string;
+  /** Cor da marca (#rrggbb); sem ela, a "Brasa" da paleta. */
+  brandColor?: string;
+  /** Link do CTA (wa.me, iFood...): vira QR no cartão final. */
+  ctaUrl?: string;
+  character?: ReelCharacterInput;
+};
+
+export type ReelExtras = Pick<ReelInputProps, "brandName" | "brandColor" | "ctaUrl" | "character">;
 
 /** Uma mídia da biblioteca resolvida para URL (fundo do slide ou foto sobreposta). */
 export type SlideMediaInput = { url: string | null; kind: "image" | "video" };
 export type SlideInputProps = { slide: Slide; aspect: Aspect; media: Record<string, SlideMediaInput> };
 export type SlidesInputProps = { aspect: Aspect; slides: Slide[]; media: Record<string, SlideMediaInput> };
 
-type TakeWithUrl = { url: string | null; kind: "image" | "video"; start: number; end: number; overlay: string };
+type TakeWithUrl = { url: string | null; kind: "image" | "video"; start: number; end: number; overlay: string; hint?: string };
 
 /**
  * Props do Reel a partir do post — a MESMA montagem do preview/render no navegador (cortes sem URL
- * ficam de fora). O Estúdio (use-reel-render) e o servidor usam esta função.
+ * ficam de fora). O Estúdio (use-reel-render) e o servidor usam esta função. `extras` (marca, link do
+ * CTA, personagem) só entra quando existe, para o inputProps continuar enxuto.
  */
-export function reelInputProps(post: { takes: TakeWithUrl[]; hook: string; cta: { text: string } }, handle?: string | null): ReelInputProps {
+export function reelInputProps(
+  post: { takes: TakeWithUrl[]; hook: string; cta: { text: string } },
+  handle?: string | null,
+  extras: ReelExtras = {},
+): ReelInputProps {
   const takes = post.takes
     .filter((t): t is TakeWithUrl & { url: string } => Boolean(t.url))
-    .map(({ url, kind, start, end, overlay }) => ({ src: url, kind, start, end, overlay }));
-  return { takes, hook: post.hook, cta: post.cta.text, ...(handle ? { handle } : {}) };
+    .map(({ url, kind, start, end, overlay, hint }) => ({ src: url, kind, start, end, overlay, ...(hint ? { hint: hint.slice(0, 200) } : {}) }));
+  const clean = Object.fromEntries(Object.entries(extras).filter(([, value]) => value !== undefined && value !== "")) as ReelExtras;
+  // Personagem sem nenhuma fala não entra (nada a desenhar).
+  if (clean.character && !clean.character.lines.length) delete clean.character;
+  return { takes, hook: post.hook, cta: post.cta.text, ...(handle ? { handle } : {}), ...clean };
+}
+
+/** Link do CTA a partir dos canais do negócio (vira QR no cartão final do Reel). */
+export function ctaLink(channel: string, ctas: { whatsapp?: string; ifood?: string; instagram?: string }): string | undefined {
+  const c = channel.toLowerCase();
+  // Número de exemplo (seed/demo) não vira QR: levaria a um WhatsApp que não existe.
+  if (c.includes("whats") && ctas.whatsapp && !isPlaceholderPhone(ctas.whatsapp)) {
+    const digits = ctas.whatsapp.replace(/\D/g, "");
+    if (digits.length >= 10) return `https://wa.me/${digits.length <= 11 ? `55${digits}` : digits}`;
+  }
+  if (c.includes("ifood") && ctas.ifood && /^https?:\/\//.test(ctas.ifood)) return ctas.ifood;
+  return undefined;
 }
 
 /** Ids de mídia que um conjunto de slides precisa (fundo + fotos sobrepostas), sem repetição. */

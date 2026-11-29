@@ -42,11 +42,33 @@ describe("deriveSlides", () => {
     expect(aspect).toBe("4:5");
     expect(slides).toHaveLength(3);
     expect(slides[0].mediaId).toBe("m1");
-    expect((slides[0].layers[0] as TextLayer).text).toBe("O smash que estala");
+    // Título quebrado em linhas balanceadas ("\n"); o texto é o mesmo.
+    expect((slides[0].layers[0] as TextLayer).text.replace(/\n/g, " ")).toBe("O smash que estala");
     expect((slides[1].layers[0] as TextLayer).text).toBe("Queijo puxando");
     expect(slides[1].frameAt).toBe(2.5);
-    expect(slides[2].layers).toHaveLength(0);
+    // Sem texto do corte: só a numeração.
+    expect(slides[2].layers.map((l) => (l as TextLayer).text)).toEqual(["3/3"]);
     expect(validateSlides(slides)).toBeNull();
+  });
+
+  it("carrossel com chamada: capa com 'arrasta', numeração e último slide de CTA, até 10 slides", () => {
+    const { slides } = deriveSlides({ format: "carrossel", hook: "O smash que estala", takes, cta: { text: "Peça no WhatsApp" } });
+    expect(slides).toHaveLength(4);
+    expect(slides[0].layers.map((l) => (l as TextLayer).text)).toContain("Arrasta pro lado →");
+    expect(slides[1].layers.map((l) => (l as TextLayer).text)).toContain("2/4");
+    const last = slides[3].layers.filter((l): l is TextLayer => l.kind === "texto").map((l) => l.text.replace(/\n/g, " "));
+    expect(last).toContain("Peça no WhatsApp");
+    expect(last).toContain("4/4");
+    expect(validateSlides(normalizeSlides(slides))).toBeNull();
+    expect(JSON.stringify(slides)).not.toContain("null");
+    const many = Array.from({ length: 14 }, (_, i) => ({ mediaId: `m${i}`, start: 0, overlay: "x" }));
+    expect(deriveSlides({ format: "carrossel", hook: "", takes: many, cta: { text: "Peça" } }).slides).toHaveLength(LIMITS.slides);
+  });
+
+  it("foto: só a capa, sem numeração nem slide de CTA (2+ imagens virariam carrossel)", () => {
+    const { slides } = deriveSlides({ format: "foto", hook: "Fila na porta", takes: takes.slice(0, 1), cta: { text: "Peça" } });
+    expect(slides).toHaveLength(1);
+    expect(slides[0].layers).toHaveLength(1);
   });
 
   it("reel: só a capa 9:16 com o gancho", () => {

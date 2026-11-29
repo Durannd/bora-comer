@@ -5,11 +5,11 @@
  *
  * API
  * - `isProcedural(config)`: true para "boneco" e "mascote" (montados na hora, síncronos).
- * - `buildCharacter(config)`: CharacterModel síncrono (boneco/mascote). Para VRM/GLB use `loadCharacterModel`.
+ * - `buildCharacter(config)`: CharacterModel síncrono (boneco/mascote). Para o GLB use `loadCharacterModel`.
  * - `loadCharacterModel(config, modelUrl?)`: Promise<CharacterModel> para qualquer estilo
- *   (VRM do catálogo em /characters/*.vrm, GLB próprio do Avaturn via `modelUrl`). No Remotion, envolva em delayRender.
+ *   (GLB próprio do Avaturn via `modelUrl`). No Remotion, envolva em delayRender.
  * - `applyPose(model, { t, weights, mouthOpen, dt, look })`: respiração, balanço de peso, piscar, olhar, expressões e
- *   boca. Pura em `t` (exceto `dt`, usado só pelas molas de cabelo do VRM; passe 1/fps no Remotion).
+ *   boca. Pura em `t` (`dt` é aceito por compatibilidade; passe 1/fps no Remotion).
  * - `expressionWeights(expr)`: pesos-alvo {feliz, surpreso, piscadinha} de uma expressão do contrato.
  * - `talkCurve(t)`: abertura de boca "falando" (0..1) para fala sem áudio (legenda) e a "fala teste".
  * - `disposeCharacter(model)`: libera geometrias/materiais/texturas.
@@ -65,20 +65,12 @@ type Handles = {
   irisShift?: number;
 };
 
-type VrmLike = {
-  scene: THREE.Object3D;
-  update: (dt: number) => void;
-  expressionManager?: { setValue: (name: string, v: number) => void; getExpression: (name: string) => unknown };
-  humanoid?: { getNormalizedBoneNode: (name: string) => THREE.Object3D | null };
-};
-
 export type CharacterModel = {
   group: THREE.Group;
-  kind: "boneco" | "mascote" | "vrm" | "proprio";
+  kind: "boneco" | "mascote" | "proprio";
   height: number;
   headY: number;
   handles?: Handles;
-  vrm?: VrmLike;
   morphMeshes?: THREE.Mesh[];
   bones?: { head?: THREE.Object3D; neck?: THREE.Object3D; spine?: THREE.Object3D; armL?: THREE.Object3D; armR?: THREE.Object3D };
   /**
@@ -2209,54 +2201,10 @@ export function isProcedural(config: CharacterConfig): boolean {
   return k === "boneco" || k === "mascote";
 }
 
-/** Monta o boneco/mascote na hora (síncrono). VRM/GLB caem no boneco: use `loadCharacterModel`. */
+/** Monta o boneco/mascote na hora (síncrono). O GLB cai no boneco: use `loadCharacterModel`. */
 export function buildCharacter(input: CharacterConfig): CharacterModel {
   const config = normalizeConfig(input);
   return baseModelOf(config.baseModel).kind === "mascote" ? buildMascote(config) : buildBoneco(config);
-}
-
-/** Matiz suave sobre a textura do VRM (multiplicar a cor pura escurece demais). */
-const tint = (hex: string) => new THREE.Color("#ffffff").lerp(new THREE.Color(hex), 0.65);
-
-function tintVrm(root: THREE.Object3D, c: CharacterConfig) {
-  root.traverse((o) => {
-    const meshO = o as THREE.Mesh;
-    if (!meshO.isMesh) return;
-    const mats = Array.isArray(meshO.material) ? meshO.material : [meshO.material];
-    for (const mm of mats) {
-      const name = mm.name ?? "";
-      const colorOf = /HAIR/i.test(name)
-        ? c.colors.cabelo
-        : /Tops/i.test(name)
-          ? c.colors.roupa
-          : /Bottoms/i.test(name)
-            ? c.colors.calca
-            : /Shoes/i.test(name)
-              ? c.colors.sapato
-              : /SKIN/i.test(name)
-                ? c.colors.pele
-                : /EyeIris/i.test(name)
-                  ? c.colors.olhos
-                  : null;
-      const target = (mm as THREE.MeshStandardMaterial).color;
-      if (colorOf && target)
-        target.copy(/SKIN/i.test(name) ? new THREE.Color("#ffffff").lerp(new THREE.Color(colorOf), 0.35) : tint(colorOf));
-      o.castShadow = true;
-    }
-  });
-}
-
-function scaleBones(get: (n: string) => THREE.Object3D | null | undefined, m: Record<string, number>) {
-  const hips = get("hips");
-  if (hips) hips.scale.setScalar(0.92 + 0.16 * m.altura);
-  const head = get("head");
-  if (head) head.scale.setScalar(0.9 + 0.25 * m.cabeca);
-  const chest = get("chest") ?? get("spine");
-  if (chest) chest.scale.set(0.9 + 0.2 * m.corpo, 1, 0.92 + 0.18 * m.corpo);
-  for (const n of ["leftShoulder", "rightShoulder"]) {
-    const b = get(n);
-    if (b) b.scale.setScalar(0.9 + 0.2 * m.ombros);
-  }
 }
 
 /** Avatar em T: gira o osso do braço (no espaço do mundo) até apontar para baixo, levemente aberto. */
@@ -2272,45 +2220,13 @@ function lowerArm(bone: THREE.Object3D) {
   bone.updateMatrixWorld(true);
 }
 
-/** Qualquer estilo → CharacterModel. VRM do catálogo ou GLB próprio (Avaturn) carregam pela rede. */
+/** Qualquer estilo → CharacterModel. O GLB próprio (Avaturn) carrega pela rede. */
 export async function loadCharacterModel(input: CharacterConfig, modelUrl?: string | null): Promise<CharacterModel> {
   const config = normalizeConfig(input);
   const base = baseModelOf(config.baseModel);
   if (base.kind === "boneco" || base.kind === "mascote") return buildCharacter(config);
   const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
   const loader = new GLTFLoader();
-  if (base.kind === "vrm") {
-    const { VRMLoaderPlugin, VRMUtils } = await import("@pixiv/three-vrm");
-    loader.register((parser) => new VRMLoaderPlugin(parser));
-    const gltf: GLTF = await loader.loadAsync(base.file ?? "");
-    const vrm = gltf.userData.vrm as VrmLike & Parameters<typeof VRMUtils.rotateVRM0>[0];
-    VRMUtils.removeUnnecessaryVertices(gltf.scene);
-    VRMUtils.rotateVRM0(vrm);
-    tintVrm(vrm.scene, config);
-    const get = (n: string) => vrm.humanoid?.getNormalizedBoneNode(n);
-    scaleBones(get, config.morphs);
-    const group = new THREE.Group();
-    group.add(vrm.scene);
-    const box = new THREE.Box3().setFromObject(vrm.scene);
-    const headNode = get("head");
-    const headY = headNode ? headNode.getWorldPosition(new THREE.Vector3()).y : box.max.y * 0.9;
-    // Normaliza a altura para ~1.25 (mesma escala do boneco).
-    const k = 1.25 / Math.max(0.5, box.max.y);
-    group.scale.setScalar(k);
-    return {
-      group,
-      kind: "vrm",
-      height: box.max.y * k,
-      headY: headY * k,
-      vrm,
-      bones: {
-        head: get("head") ?? undefined,
-        spine: get("spine") ?? undefined,
-        armL: get("leftUpperArm") ?? undefined,
-        armR: get("rightUpperArm") ?? undefined,
-      },
-    };
-  }
   if (!modelUrl) throw new Error("Avatar próprio sem arquivo.");
   const gltf: GLTF = await loader.loadAsync(modelUrl);
   return prepareGlb(gltf.scene);
@@ -2618,17 +2534,6 @@ export function applyPose(model: CharacterModel, pose: Pose) {
     return;
   }
 
-  if (model.vrm) {
-    const em = model.vrm.expressionManager;
-    if (em) {
-      em.setValue("blink", Math.max(0, blink - w.piscadinha) * (1 - w.feliz * 0.7));
-      em.setValue("blinkLeft", w.piscadinha);
-      em.setValue("happy", Math.max(w.feliz, w.piscadinha * 0.6) * 0.9);
-      em.setValue("surprised", w.surpreso);
-      em.setValue("aa", clamp(open * 0.9 + w.surpreso * 0.3));
-      em.setValue("oh", w.surpreso * 0.4);
-    }
-  }
   if (model.morphMeshes?.length) {
     // Boca por formas contínuas (as mesmas do kit de rosto) → ARKit/visemas; ver convex/lib/characterMouth.ts.
     const shapes = pose.mouthShapes ?? shapesFromOpen(open, t);
@@ -2657,14 +2562,10 @@ export function applyPose(model: CharacterModel, pose: Pose) {
   }
   const b = model.bones;
   if (b) {
-    // VRM normalizado (após rotateVRM0): girar +Z abaixa o braço esquerdo. (GLB próprio já foi abaixado no load.)
-    if (model.vrm && b.armL) b.armL.rotation.z = 1.25 + Math.sin(t * 1.1) * 0.03;
-    if (model.vrm && b.armR) b.armR.rotation.z = -1.25 - Math.sin(t * 1.1) * 0.03;
     if (b.head)
       rotateFromRest(b.head, Math.sin(t * 0.8 + 1) * 0.04 - look.y * 0.12, sway * 0.08 + look.x * 0.25, Math.sin(t * 0.5) * 0.03 + w.piscadinha * 0.1);
     if (b.spine) rotateFromRest(b.spine, breath * 0.015, 0, weight * 0.01);
   }
-  model.vrm?.update(pose.dt ?? 1 / 30);
 }
 
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BASE_MODELS, baseModelOf, defaultConfig, normalizeConfig } from "../convex/lib/characterCatalog";
 import { frameCharacter, headFromBone, safeMeasures } from "../convex/lib/characterFraming";
 import { bindMorphs, morphWeights, mouthRigOf, normMorph, shapesFromOpen } from "../convex/lib/characterMouth";
 
@@ -122,5 +123,18 @@ describe("visemas → morphs", () => {
 
   it("é determinística em t (Remotion renderiza fora de ordem)", () => {
     expect(shapesFromOpen(0.7, 2.345)).toEqual(shapesFromOpen(0.7, 2.345));
+  });
+});
+
+describe("estilos anime aposentados", () => {
+  it("personagem salvo com VRoid abre como boneco, sem virar GLB próprio", () => {
+    expect(BASE_MODELS.some((m) => m.id.startsWith("vroid"))).toBe(false);
+    for (const id of ["vroid-shibu", "vroid-fumiriya"]) {
+      expect(baseModelOf(id).kind).toBe("boneco");
+      const c = normalizeConfig({ ...defaultConfig(), baseModel: id, colors: { ...defaultConfig().colors, cabelo: "#a5432a" } });
+      expect(c.baseModel).toBe("boneco");
+      expect(c.style).toBe("estilizado");
+      expect(c.colors.cabelo).toBe("#a5432a");
+    }
   });
 });

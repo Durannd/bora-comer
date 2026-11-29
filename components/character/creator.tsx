@@ -99,7 +99,6 @@ const CATEGORIES: Array<{ id: Category; label: string }> = [
 
 function categoriesFor(kind: ReturnType<typeof baseModelOf>["kind"]): Category[] {
   if (kind === "proprio") return ["estilo", "personalidade", "voz", "aparicoes"];
-  if (kind === "vrm") return ["estilo", "corpo", "cores", "personalidade", "voz", "aparicoes"];
   if (kind === "mascote") return ["estilo", "corpo", "rosto", "roupa", "acessorios", "cores", "personalidade", "voz", "aparicoes"];
   return CATEGORIES.map((c) => c.id);
 }
@@ -483,10 +482,9 @@ export default function CharacterCreator({ business }: { business: Doc<"business
             )}
             {activeCategory === "corpo" && (
               <Sliders
-                defs={MORPHS.filter((m) => m.group === "corpo" && (kind !== "vrm" || m.vrm))}
+                defs={MORPHS.filter((m) => m.group === "corpo")}
                 values={config.morphs}
                 onChange={setMorph}
-                note={kind === "vrm" ? "Modelos anime aceitam altura, porte, ombros e cabeça." : undefined}
               />
             )}
             {activeCategory === "rosto" && (
@@ -529,9 +527,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
               </>
             )}
             {activeCategory === "cores" &&
-              COLOR_SLOTS.filter(
-                (s) => kind !== "vrm" || ["pele", "cabelo", "olhos", "roupa", "calca", "sapato", "fundo"].includes(s.key),
-              ).map((s) => (
+              COLOR_SLOTS.map((s) => (
                 <Swatches
                   key={s.key}
                   label={s.label}

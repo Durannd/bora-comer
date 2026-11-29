@@ -19,7 +19,7 @@ export type CharacterAppearances = {
 export type CharacterConfig = {
   name: string; // ex.: "Seu Zé", "Bora"
   style: CharacterStyle;
-  /** Base 3D: id de um modelo do catálogo (public/characters/<id>.vrm) ou storageId de GLB/VRM próprio (realista). */
+  /** Base 3D: id do catálogo ("boneco", "mascote") ou storageId de GLB próprio (realista, Avaturn). */
   baseModel: string;
   /** Sliders 0..1 (morphs de corpo/rosto), por nome livre definido pelo criador. */
   morphs: Record<string, number>;

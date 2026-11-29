@@ -1,6 +1,6 @@
 // Personagem 3D da marca (criador da frente D) dentro do Reel: o MESMO rig do Estúdio, com pose
 // determinística por quadro (time = frame/fps) num <ThreeCanvas> do Remotion. O quadro só é capturado
-// depois que o modelo (VRM/GLB pela rede) carrega. Plano médio: rosto + ombros, câmera fixa.
+// depois que o modelo (GLB pela rede) carrega. Plano médio: rosto + ombros, câmera fixa.
 import { ThreeCanvas } from "@remotion/three";
 import { useLayoutEffect, useRef, useState } from "react";
 import { continueRender, delayRender, useCurrentFrame, useVideoConfig } from "remotion";

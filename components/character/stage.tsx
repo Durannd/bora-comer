@@ -11,7 +11,7 @@
  * - `<CharacterRig config ... time />`: só o personagem, SEM canvas — para usar dentro de outro <Canvas> ou do
  *   `<ThreeCanvas>` do @remotion/three. Com `time` (segundos = frame/fps) a pose é determinística e os pesos de
  *   expressão (`weights`) são usados como vieram (sem suavização). Junte com `<CharacterLights />`.
- *   VRM/GLB carregam pela rede: no Remotion, segure o frame com delayRender até `onReady`.
+ *   O GLB realista carrega pela rede: no Remotion, segure o frame com delayRender até `onReady`.
  * - Lógica pura (config → cena, pose por t) em ./rig.ts.
  */
 import { ContactShadows, Environment, Lightformer, OrbitControls } from "@react-three/drei";

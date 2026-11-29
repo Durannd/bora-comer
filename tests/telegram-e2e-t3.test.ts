@@ -208,6 +208,10 @@ describe("telegram ponta a ponta (cenários de 29/11)", () => {
     // P1: o bot não decide sozinho: pergunta com as 3 opções.
     expect(w.texts().join("\n")).toContain("quando publicar?");
     expect(w.buttons()).toEqual(expect.arrayContaining(["Publicar agora", "Agendar", expect.stringMatching(/^No horário sugerido \(/)]));
+    // Sem dados próprios do Instagram: a tabela do nicho (hamburgueria), com o motivo curto no botão.
+    expect(w.buttons().find((b) => b.startsWith("No horário sugerido"))).toMatch(
+      /^No horário sugerido \((dom|seg|ter|qua|qui|sex|sáb)\., \d{1,2}h(\d{2})?, [a-zà-ú :]+\)$/,
+    );
     const data = w.buttonData(/^No horário sugerido/)!;
     await send(t, click(data));
     await drain(t);

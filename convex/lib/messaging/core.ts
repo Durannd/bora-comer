@@ -170,7 +170,7 @@ export type ReplyData = {
   status: string;
   pending: { label: string; count: number; irreversible: boolean } | null;
   /** P1: cartão de aprovação sem horário → as 3 opções (horário sugerido já formatado). */
-  approvalChoice?: { suggested: string; suggestedShort: string; reason?: string } | null;
+  approvalChoice?: { suggested: string; suggestedShort: string; suggestedDayTime?: string; reason?: string } | null;
 };
 
 /**
@@ -193,7 +193,10 @@ export function approvalChoiceMessage(
       { id: replyId({ kind: "quando_agendar", messageId }), title: "Agendar" },
       {
         id: replyId({ kind: "quando_sugerido", messageId }),
-        title: provider === "whatsapp" ? `Sugerido: ${c.suggestedShort}` : `No horário sugerido (${c.suggested})`,
+        title:
+          provider === "whatsapp"
+            ? `Sugerido: ${c.suggestedShort}`
+            : `No horário sugerido (${c.suggestedDayTime ?? c.suggested}${c.reason ? `, ${c.reason}` : ""})`,
       },
     ],
   };

@@ -25,6 +25,7 @@ import {
 } from "./lib/instagram";
 import { isFoodNiche } from "./lib/niche";
 import { bestSlot, formatWhenBr, MAX_AHEAD_MS, MIN_LEAD_MS, slotReason } from "./lib/schedule";
+import { hasOwnHourData, postingPlan, suggestSlots } from "./lib/postingTimes";
 import { linksByPost } from "./links";
 import { engagementRate, learnings, simulateMetrics, type Metrics, type PostFeatures } from "./lib/learning";
 import { docMutation, docQuery, guestOwnerFromAuth, tenantQuery, viewerOf, visibleToViewer, type Tenant } from "./lib/tenancy";
@@ -218,28 +219,69 @@ export const approve = postMutation({
   },
 });
 
-/** Horário sugerido para publicar: o da Nina (scheduledFor) ou, se já passou, o próximo melhor livre. */
+/** Motivo curto de uma janela do nicho: "melhor horário para hamburguerias: decisão do jantar*" → "decisão do jantar". */
+const shortReason = (reason: string) =>
+  reason
+    .replace(/^[^:]*:\s*/, "")
+    .replace(/\*/g, "")
+    .split(":")[0]
+    .trim();
+
+/** Distância mínima entre posts agendados nas sugestões do nicho (evita dois posts colados). */
+const NICHE_GAP_MS = 3 * 3600000;
+
+/**
+ * Horário sugerido para publicar (P1). Conta com dados próprios do Instagram (lib/postingTimes.hasOwnHourData):
+ * o horário da Nina (bestSlot com as horas da página) ou, se já passou, o próximo melhor livre. Sem dados:
+ * a tabela do nicho (lib/postingTimes.suggestSlots), com o motivo curto ("decisão do jantar").
+ */
 export async function suggestedSlot(ctx: Pick<QueryCtx, "db">, post: Doc<"posts">): Promise<{ at: number; reason?: string }> {
-  // Com Analytics real do Instagram, os horários que mais renderam no perfil têm prioridade.
   const snapshot = await ctx.db
     .query("socialSnapshots")
     .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
     .order("desc")
     .first();
   const preferred = preferredHours(snapshot?.byHour);
-  const food = isFoodNiche((await ctx.db.get(post.businessId))?.niche);
-  let at = post.scheduledFor;
-  if (at < Date.now() + 10 * 60000) {
-    // Horário sugerido já passou (post ficou parado na fila): recalcula sem empilhar com os já agendados.
-    const others = await ctx.db
-      .query("posts")
-      .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
-      .collect();
-    const occupied = others.filter((o) => o._id !== post._id && o.status === "agendado").map((o) => o.scheduledFor);
-    at = bestSlot(Date.now(), post.deadline && post.deadline > Date.now() ? post.deadline : undefined, occupied, preferred, food);
+  const business = await ctx.db.get(post.businessId);
+  const food = isFoodNiche(business?.niche);
+  const now = Date.now();
+  const deadline = post.deadline && post.deadline > now ? post.deadline : undefined;
+  const others = await ctx.db
+    .query("posts")
+    .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
+    .collect();
+  const occupied = others.filter((o) => o._id !== post._id && o.status === "agendado").map((o) => o.scheduledFor);
+  if (!hasOwnHourData(preferred, snapshot?.mediaAnalyzed)) {
+    const [slot] = suggestSlots(business?.niche, now, { count: 1, minLeadMin: 10, occupied, minGapMs: NICHE_GAP_MS, deadline, horizonDays: 14 });
+    if (slot) return { at: slot.at, reason: shortReason(slot.reason) };
   }
+  let at = post.scheduledFor;
+  // Horário sugerido já passou (post ficou parado na fila): recalcula sem empilhar com os já agendados.
+  if (at < now + 10 * 60000) at = bestSlot(now, deadline, occupied, preferred, food);
   const reason = slotReason(at, preferred, food);
   return { at, ...(reason ? { reason } : {}) };
+}
+
+/**
+ * "amanhã" sem hora (P1): o horário sugerido DAQUELE dia, pelo mesmo critério do suggestedSlot (dados
+ * da página ou tabela do nicho). Sem janela naquele dia: null (fica a hora padrão do parser).
+ */
+export async function suggestedOnDay(ctx: Pick<QueryCtx, "db">, post: Doc<"posts">, dayTs: number): Promise<number | null> {
+  const snapshot = await ctx.db
+    .query("socialSnapshots")
+    .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
+    .order("desc")
+    .first();
+  const business = await ctx.db.get(post.businessId);
+  const local = new Date(dayTs - 3 * 3600000);
+  const midnight = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) + 3 * 3600000;
+  const from = Math.max(Date.now(), midnight);
+  const plan = postingPlan(
+    { niche: business?.niche, now: from, preferredHours: preferredHours(snapshot?.byHour), mediaAnalyzed: snapshot?.mediaAnalyzed },
+    { count: 8, minLeadMin: from === midnight ? 0 : 10, horizonDays: 0 },
+  );
+  const sameDay = plan.slots.filter((x) => x.at >= midnight && x.at < midnight + 86400000);
+  return (sameDay.find((x) => x.best) ?? sameDay[0])?.at ?? null;
 }
 
 /** Quem escolheu o horário e para onde vai o aviso de "publicado" (P1). */

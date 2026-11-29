@@ -1,6 +1,6 @@
 // P1 · "quando publicar?" em pt-BR: parser determinístico com o "agora" fixo (dom., 29/11/2026, 10:00 BRT).
 import { describe, expect, it } from "vitest";
-import { formatWhenBr, parseWhenPtBr, shortWhenBr, slotReason, whenRetryText } from "../convex/lib/schedule";
+import { dayTimeBr, formatWhenBr, parseWhenPtBr, shortWhenBr, slotReason, whenRetryText } from "../convex/lib/schedule";
 
 const NOW = Date.parse("2026-11-29T10:00:00-03:00"); // domingo
 const at = (iso: string) => Date.parse(`${iso}:00-03:00`);
@@ -76,6 +76,7 @@ describe("parseWhenPtBr", () => {
   it("formata em pt-BR no fuso de Brasília", () => {
     expect(formatWhenBr(at("2026-12-04T19:00"))).toBe("sex., 04/12, 19:00");
     expect(shortWhenBr(at("2026-11-30T18:30"))).toBe("seg 18h30");
+    expect(dayTimeBr(at("2026-12-03T17:30"))).toBe("qui., 17h30");
     expect(slotReason(at("2026-11-30T19:00"), [19])).toBe("seu público mais ativo");
     expect(slotReason(at("2026-11-30T18:00"), [])).toBe("pico antes do jantar");
   });

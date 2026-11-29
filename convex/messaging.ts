@@ -24,7 +24,7 @@ import {
   startTurn,
   threadBusy,
 } from "./copilot";
-import { formatWhenBr, shortWhenBr } from "./lib/schedule";
+import { dayTimeBr, formatWhenBr, shortWhenBr } from "./lib/schedule";
 import { previewToken } from "./preview";
 import { transcribeAudio } from "./diary";
 import { brDayKey, digestText, isIrreversible, type DigestData } from "./lib/autonomy";
@@ -1045,7 +1045,7 @@ export const replyContext = internalQuery({
     content: string;
     status: string;
     pending: { label: string; count: number; irreversible: boolean } | null;
-    approvalChoice: { suggested: string; suggestedShort: string; reason?: string } | null;
+    approvalChoice: { suggested: string; suggestedShort: string; suggestedDayTime: string; reason?: string } | null;
     businessId: Id<"businesses">;
     userId: Id<"users">;
   } | null> => {
@@ -1073,7 +1073,12 @@ export const replyContext = internalQuery({
       approvalChoice: (() => {
         const c = approvalChoiceOf(msg);
         if (!c?.suggestedAt) return null;
-        return { suggested: formatWhenBr(c.suggestedAt), suggestedShort: shortWhenBr(c.suggestedAt), ...(c.reason ? { reason: c.reason } : {}) };
+        return {
+          suggested: formatWhenBr(c.suggestedAt),
+          suggestedShort: shortWhenBr(c.suggestedAt),
+          suggestedDayTime: dayTimeBr(c.suggestedAt),
+          ...(c.reason ? { reason: c.reason } : {}),
+        };
       })(),
       businessId: thread.businessId,
       userId: thread.userId,

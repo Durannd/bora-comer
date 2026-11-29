@@ -96,7 +96,7 @@ import {
   visibleToViewer,
 } from "./lib/tenancy";
 import { insertVisibilityAction, startVisibility } from "./vera";
-import { approveWithChoice, publishPostNow, rejectPost, reschedulePost, suggestedSlot, type ApprovalChoice } from "./posts";
+import { approveWithChoice, publishPostNow, rejectPost, reschedulePost, suggestedOnDay, suggestedSlot, type ApprovalChoice } from "./posts";
 import { ASK_WHEN_TEXT, brtHour, formatWhenBr, MAX_AHEAD_MS, MIN_LEAD_MS, parseWhenPtBr, whenRetryText, type WhenResult } from "./lib/schedule";
 import { moveWorkOrder } from "./workOrders";
 import { libraryRows } from "./media";
@@ -654,6 +654,10 @@ export async function scheduleStepHandler(
     content,
     pendingAction: { tool, args: JSON.stringify({ post_id: post._id, ...args }), label },
   });
+  if (when.kind === "at" && !when.hasTime) {
+    const day = await suggestedOnDay(ctx, post, when.at);
+    if (day && day >= now + MIN_LEAD_MS) when = { ...when, at: day };
+  }
   if (when.kind === "at") {
     await clear();
     const label = `${tool === "aprovar_post" ? "Aprovar e agendar" : "Reagendar"} ${title} para ${formatWhenBr(when.at)}`;
@@ -953,8 +957,10 @@ async function describeWrite(
         // (o dono já disse), é um cartão de confirmação daquele horário.
         const slot = await suggestedSlot({ db }, p);
         const type = autonomyTypeOfFormat(p.format);
-        const when = whenOf(args.quando, brtHour(slot.at));
+        let when = whenOf(args.quando, brtHour(slot.at));
         if (!when) return { ...approvalChoiceCard(p, slot), type };
+        // "amanhã" sem hora: o horário sugerido daquele dia (mesmo critério do botão sugerido).
+        if (when.kind === "at" && !when.hasTime) when = { ...when, at: (await suggestedOnDay({ db }, p, when.at)) ?? when.at };
         if (when.kind === "agora")
           // "Agora" nunca roda sozinho pela autonomia: o dono confirma com um toque.
           return { label: `Aprovar e publicar AGORA ${title}`, args: { post_id: p._id, quando: "agora" }, type: null };

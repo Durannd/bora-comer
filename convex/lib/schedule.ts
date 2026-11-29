@@ -227,6 +227,12 @@ export function formatWhenBr(ts: number): string {
   return `${WD_SHORT[b.wd]}, ${p2(b.d)}/${p2(b.m + 1)}, ${p2(b.h)}:${p2(b.mi)}`;
 }
 
+/** "qui., 17h30" (botão do Telegram: dia da semana + hora). */
+export function dayTimeBr(ts: number): string {
+  const b = brt(ts);
+  return `${WD_SHORT[b.wd]}, ${b.h}h${b.mi ? p2(b.mi) : ""}`;
+}
+
 /** Curto (botão do WhatsApp, até 20 caracteres): "sex 19h", "dom 18h30". */
 export function shortWhenBr(ts: number): string {
   const b = brt(ts);

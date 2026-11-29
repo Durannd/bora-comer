@@ -26,7 +26,9 @@ import {
   buildFunctionDeclarations,
   toolPerm,
   toolsFor,
+  compactJobs,
   compactRecentWork,
+  dropPhantomProgress,
   dropPrematureDone,
   duplicatePostNotice,
   fixStrayDecimals,
@@ -883,6 +885,13 @@ export const loadContext = internalQuery({
       // Contexto curto no sistema: o que já foi feito (evita propor de novo) e o diário de hoje.
       recentWork: recentWorkLine(await recentWorkData(ctx, business._id, thread.userId)),
       diary: diarySummary(mergeTags(await diaryFor(ctx, business._id, { userId: thread.userId, role: tenant.role }))),
+      // Há pedido de quem conversa rodando? Sem isso, "está trabalhando… te aviso" é invenção (dropPhantomProgress).
+      runningJobs: (
+        await ctx.db
+          .query("copilotJobs")
+          .withIndex("by_business", (q) => q.eq("businessId", business._id).gte("createdAt", Date.now() - JOB_STALE_MS))
+          .collect()
+      ).filter((j) => j.userId === thread.userId && j.status === "rodando").length,
     };
   },
 });
@@ -939,6 +948,31 @@ async function recentWorkData(ctx: QueryCtx, businessId: Id<"businesses">, viewe
   };
 }
 
+/** Pedidos do copiloto de quem conversa (últimas 48 h, web e WhatsApp) e agentes rodando agora no negócio. */
+async function jobsData(ctx: QueryCtx, businessId: Id<"businesses">, viewer: Id<"users">) {
+  const jobs = (
+    await ctx.db
+      .query("copilotJobs")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId).gte("createdAt", Date.now() - 48 * 3600000))
+      .order("desc")
+      .take(40)
+  ).filter((j) => j.userId === viewer);
+  const runs = await ctx.db
+    .query("agentRuns")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .order("desc")
+    .take(30);
+  return {
+    jobs: await Promise.all(
+      jobs.map(async (j) => {
+        const post = j.postId ? await ctx.db.get(j.postId) : null;
+        return { ...j, post: post ? { title: post.title, status: post.status } : null };
+      }),
+    ),
+    runningAgents: [...new Set(runs.filter((r) => r.status === "rodando").map((r) => r.agent))],
+  };
+}
+
 /** Proposta de escrita: o negócio e o papel vêm da conversa verificada, nunca dos argumentos do modelo. */
 export const proposeWrite = internalQuery({
   args: { threadId: v.id("chatThreads"), tool: v.string(), args: v.string() },
@@ -987,6 +1021,7 @@ const READERS = {
   runs: (ctx: QueryCtx, b: Id<"businesses">) => recentRuns(ctx, b, 40),
   workSaved: (ctx: QueryCtx, b: Id<"businesses">) => workSavedData(ctx, b),
   recentWork: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => recentWorkData(ctx, b, v.userId),
+  jobs: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => jobsData(ctx, b, v.userId),
   diary: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => diaryFor(ctx, b, v),
   media: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => libraryRows(ctx, b, v.userId),
   workOrders: (ctx: QueryCtx, b: Id<"businesses">) =>
@@ -1369,6 +1404,10 @@ async function runReadTool(
       const data: RecentWorkInput = await read("recentWork");
       return compactRecentWork(data);
     }
+    case "pedidos_recentes": {
+      const data = await read("jobs");
+      return compactJobs(data.jobs, data.runningAgents);
+    }
     case "diario_do_dia": {
       const rows: Doc<"diaryEntries">[] = await read("diary");
       const tags = mergeTags(rows);
@@ -1680,7 +1719,12 @@ export const respond = internalAction({
       let finalText: string | undefined;
       // Mesmo pós-processamento no parcial e no final: "Feito!" e "4.31" nunca piscam na tela.
       const polish = (text: string) =>
-        fixStrayDecimals(dropPrematureDone(dropPhantomCardMention(stripIds(text), Boolean(pending)), Boolean(pending)));
+        fixStrayDecimals(
+          dropPhantomProgress(
+            dropPrematureDone(dropPhantomCardMention(stripIds(text), Boolean(pending)), Boolean(pending)),
+            Boolean(pending) || context.runningJobs > 0,
+          ),
+        );
 
       // Streaming: grava o texto parcial no máximo a cada 250 ms (a tela atualiza sozinha).
       let lastPatch = 0;

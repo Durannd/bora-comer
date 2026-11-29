@@ -35,13 +35,15 @@ const HTTP_ALLOWLIST = new Set([
   // Webhook do WhatsApp (Meta): sem LINKS_SECRET, cada um tem a própria guarda (ver WEBHOOK_GUARDS).
   "whatsappHttp.whatsappVerifyHttp", // GET /whatsapp/webhook: só devolve o hub.challenge com o verify token certo
   "whatsappHttp.whatsappWebhookHttp", // POST /whatsapp/webhook: só aceita corpo assinado (X-Hub-Signature-256)
+  "telegramHttp.telegramWebhookHttp", // POST /telegram/webhook: só com X-Telegram-Bot-Api-Secret-Token certo
 ]);
 // Rotas do router de topo (o webhook do WhatsApp tem GET e POST no mesmo caminho).
-const HTTP_ROUTES = ["/clicks/record", "/clicks/preview", "/whatsapp/webhook", "/whatsapp/webhook"];
+const HTTP_ROUTES = ["/clicks/record", "/clicks/preview", "/whatsapp/webhook", "/whatsapp/webhook", "/telegram/webhook"];
 /** Guarda obrigatória no começo das HTTP actions que não usam o LINKS_SECRET. */
 const WEBHOOK_GUARDS: Record<string, string> = {
   "whatsappHttp.whatsappVerifyHttp": "verifyHandshake(",
   "whatsappHttp.whatsappWebhookHttp": "if (!(await verifySignature(raw",
+  "telegramHttp.telegramWebhookHttp": "if (!verifySecretToken(",
 };
 
 import { ROLE_CAPABILITIES, type Capability } from "../convex/lib/permissions";
@@ -103,6 +105,7 @@ const CLASSIFICATION: Record<string, Access> = {
   // Autonomia e avisos do próprio usuário; tipos de post/resposta conferem a capacidade dentro.
   "copilot.setAutonomy": "copiloto_usar",
   "copilot.setNotices": "copiloto_usar",
+  "copilot.setNoticeChannel": "copiloto_usar", // só um canal que a pessoa tem (conferido no handler)
   "copilot.confirmAction": "authed",
   "ingest/store.reputation": "read",
   "ingest/store.recentRuns": "read",
@@ -188,6 +191,11 @@ const CLASSIFICATION: Record<string, Access> = {
   "linksHttp.previewHttp": "http",
   "whatsappHttp.whatsappVerifyHttp": "http",
   "whatsappHttp.whatsappWebhookHttp": "http",
+  "telegramHttp.telegramWebhookHttp": "http",
+  // Telegram do próprio usuário (Ajustes): qualquer membro conecta/desconecta a própria conta.
+  "telegram.linkStatus": "read",
+  "telegram.createLinkCode": "copiloto_usar",
+  "telegram.unlink": "copiloto_usar",
 };
 
 const TENANT_WRAPPERS = ["tenantQuery", "tenantMutation", "tenantAction", "docQuery", "docMutation", "docAction"];

@@ -1,5 +1,6 @@
 // Copiloto Boca: lógica pura (sem I/O) do chat com function calling — declarações de ferramentas,
 // compactação dos resultados, janela de histórico e embrulho anti-injeção. Testado em tests/copilot.test.ts.
+import { isMessagingChannel, PROVIDER_LABEL } from "./messaging/types";
 import { isCompetitorSentence, promisesIn } from "./guards";
 import { can, ROLE_INFO, type Capability, type Role } from "./permissions";
 import { EMPTY_LIBRARY_MESSAGE, LIBRARY_ANALYZING_MESSAGE } from "./protect";
@@ -348,6 +349,15 @@ export const TOOLS: ToolDef[] = [
     perm: "diario_escrever",
   },
   {
+    name: "definir_canal",
+    description:
+      "Escolhe por onde vão os avisos, o resumo diário e as prévias de post: whatsapp, telegram ou automatico (o último canal que a pessoa usou). Chame quando ela disser 'me avisa pelo Telegram', 'manda o resumo no Zap'.",
+    parameters: obj({ canal: str("Canal dos avisos.", ["whatsapp", "telegram", "automatico"]) }, ["canal"]),
+    write: true,
+    // Preferência pessoal: quem escreve no dia a dia (só leitura não altera nada).
+    perm: "diario_escrever",
+  },
+  {
     name: "lembrar_preferencia",
     description:
       "Guarda uma preferência curta do dono para as próximas conversas (ex.: 'não gosta de emoji', 'posts sempre com o preço', 'chama os clientes de vizinhos'). Executa direto. Chame quando ele disser 'lembra que…', 'sempre…', 'nunca…' sobre o jeito de trabalhar.",
@@ -405,9 +415,9 @@ export function buildSystemPrompt(
           `Quem está conversando tem o papel "${ROLE_LABEL[context.role]}". Você só recebe as ferramentas que esse papel pode usar; se pedirem algo fora disso, diga que o papel não permite e quem pode fazer (o dono ou o gerente).`,
         ]
       : []),
-    ...(context.channel === "whatsapp"
+    ...(isMessagingChannel(context.channel)
       ? [
-          "Canal: WhatsApp. Responda bem curto (até ~60 palavras, 1 a 3 frases), sem tabelas nem títulos. Para opções ou passos, use lista numerada (1. 2. 3.) para o dono responder só com o número. As confirmações viram botões: nunca peça para ele digitar 'sim'. Para mostrar um post, use enviar_previa_whatsapp. Fotos e vídeos que a pessoa manda aqui já entram sozinhos na biblioteca.",
+          `Canal: ${PROVIDER_LABEL[context.channel]}. Responda bem curto (até ~60 palavras, 1 a 3 frases), sem tabelas nem títulos. Para opções ou passos, use lista numerada (1. 2. 3.) para o dono responder só com o número. As confirmações viram botões: nunca peça para ele digitar 'sim'. Para mostrar um post, use enviar_previa_whatsapp. Fotos e vídeos que a pessoa manda aqui já entram sozinhos na biblioteca.`,
         ]
       : []),
     `Você é o Boca, copiloto de marketing e social media do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}), um pequeno negócio cujo dono cuida sozinho do digital.`,
@@ -1036,7 +1046,7 @@ export function dropPhantomProgress(text: string, active: boolean): string {
  */
 export function libraryHint(message: string, channel?: string): string {
   const text = message.trim().replace(/([^.!?])$/, "$1.");
-  if (channel !== "whatsapp") return text;
+  if (!isMessagingChannel(channel)) return text;
   if (message === EMPTY_LIBRARY_MESSAGE)
     return "Sua biblioteca está vazia: mande aqui mesmo fotos e vídeos reais do seu negócio (eles entram na biblioteca) e me peça o post de novo.";
   if (message === LIBRARY_ANALYZING_MESSAGE)

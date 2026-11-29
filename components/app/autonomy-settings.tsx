@@ -70,7 +70,7 @@ export function AutonomySettings({ businessId }: { businessId: Id<"businesses"> 
     <>
       <Section
         title="O que o Boca faz sozinho"
-        hint="Ligado = faz e te avisa; desligado = espera o seu OK. Dá para mudar falando com o Boca no WhatsApp. A trava de promessas roda sempre."
+        hint="Ligado = faz e te avisa; desligado = espera o seu OK. Dá para mudar falando com o Boca no WhatsApp ou no Telegram. A trava de promessas roda sempre."
       >
         <ul className="divide-y">
           {ROWS.map((row) => {
@@ -107,7 +107,7 @@ export function AutonomySettings({ businessId }: { businessId: Id<"businesses"> 
         {!!data?.learned.length && <p className="text-muted-foreground mt-3 text-xs">O Boca lembra: {data.learned.join(" · ")}</p>}
       </Section>
 
-      <Section title="Avisos no WhatsApp" hint="Avaliação negativa nova e post esperando seu OK chegam sempre na hora.">
+      <Section title="Avisos" hint="Avaliação negativa nova e post esperando seu OK chegam sempre na hora.">
         {data ? (
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <NativeSelect

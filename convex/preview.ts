@@ -119,7 +119,7 @@ export const saveVideo = mutation({
       throw new ConvexError("Este link de prévia expirou. Peça de novo no WhatsApp.");
     }
     await applyVideoRender(ctx, r.post, storageId);
-    await ctx.scheduler.runAfter(0, internal.whatsapp.sendPostPreview, {
+    await ctx.scheduler.runAfter(0, internal.messaging.sendPostPreview, {
       businessId: r.link.businessId,
       userId: r.link.userId,
       postId: r.post._id,

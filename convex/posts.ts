@@ -675,7 +675,7 @@ export const publish = internalAction({
           detail: "Horário chegou, mas a publicação automática está desligada — use “Publicar agora” no Estúdio",
         });
         // Pedido de OK: o dono fica sabendo na hora (WhatsApp) que o post espera o clique.
-        await ctx.scheduler.runAfter(0, internal.whatsapp.notifyEvent, {
+        await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {
           businessId: post.businessId,
           kind: "ok",
           text: `⏰ Chegou a hora do post *“${post.title}”*, mas ele espera o seu OK para sair. Toque em *Aprovar e publicar* na prévia ou me diga "publica agora".`,
@@ -767,7 +767,7 @@ export const publish = internalAction({
       await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: `Publicado no Instagram (${label})` });
       // Feito sozinho (autonomia): entra no resumo do dia; quem pediu "avisa tudo" recebe na hora.
       if (!manual)
-        await ctx.scheduler.runAfter(0, internal.whatsapp.notifyEvent, {
+        await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {
           businessId: post.businessId,
           kind: "auto",
           text: `✅ Publiquei sozinho no Instagram: *“${post.title}”* (${label}).`,

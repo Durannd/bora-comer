@@ -1,0 +1,1266 @@
+// Núcleo ÚNICO dos canais de mensagem do copiloto (WhatsApp, Telegram): identificação → tenant → fila →
+// copiloto → confirmações → prévia → avisos. Cada provedor é só um adaptador (convex/channels/*): parse do
+// webhook, envio, download e "digitando". O que muda entre eles são as tabelas (whatsapp* / telegram*),
+// os limites (lib/messaging/types.LIMITS) e o passo de identidade do Telegram (código/contato/sair).
+//
+// Fluxo: webhook → `ingestRows` (idempotência + rate limit, atômico) → `processInbound` (agendado) →
+// copiloto/biblioteca → `deliverReply` (agendado por copilot.patchMessage). Tudo aqui é interno.
+import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { telegramProvider } from "./channels/telegram";
+import type { MessagingProvider } from "./channels/provider";
+import { whatsappProvider } from "./channels/whatsapp";
+import { actionsOf, activeThreadFor, channelOf, openThread, resolvePendingAction, startTurn, threadBusy } from "./copilot";
+import { transcribeAudio } from "./diary";
+import { brDayKey, digestText, isIrreversible, type DigestData } from "./lib/autonomy";
+import { parseArgs } from "./lib/copilot";
+import { audioMime, MAX_AUDIO_BYTES } from "./lib/diary";
+import { sendEmail } from "./lib/email";
+import { hasGemini } from "./lib/gemini";
+import {
+  BUSINESS_NOT_FOUND,
+  businessListMessage,
+  captionQuestion,
+  confirmMessages,
+  defaultFilename,
+  GENERIC_ERROR,
+  HELP_MESSAGE,
+  joinTexts,
+  LIMIT_MESSAGE,
+  libraryMime,
+  MEDIA_ONLY_MESSAGE,
+  mediaReceivedText,
+  mediaTooBigText,
+  NO_AUDIO_MESSAGE,
+  previewMessages,
+  renderingText,
+  replyMessages,
+  routeEvent,
+  textMessages,
+  UNKNOWN_MESSAGE,
+  UNSUPPORTED_MESSAGE,
+} from "./lib/messaging/core";
+import { whatsappEvent } from "./lib/messaging/whatsapp";
+import { inServiceWindow, isMessagingChannel, LIMITS, PROVIDERS, type InboundEvent, type OutMsg, type Provider, type SendResult } from "./lib/messaging/types";
+import { can, deniedMessage, type Capability } from "./lib/permissions";
+import { consumeBudget } from "./lib/protect";
+import { computeStats } from "./lib/stats";
+import { isDemoUser, membershipOf, visibleToViewer, type Tenant } from "./lib/tenancy";
+import { clip, phoneVariants, RATE_LIMIT, toWhatsappText, type InboundPayload } from "./lib/whatsapp";
+import { insertLibraryMedia, siteBase } from "./media";
+import { approvePost, publishPostNow, rejectPost } from "./posts";
+
+type DbCtx = QueryCtx | MutationCtx;
+
+export const providerValidator = v.union(v.literal("whatsapp"), v.literal("telegram"));
+
+export function providerOf(provider: Provider): MessagingProvider {
+  return provider === "whatsapp" ? whatsappProvider : telegramProvider;
+}
+
+// ---------- Armazenamento por provedor (tabelas whatsapp* / telegram*) ----------
+
+type Session = {
+  _id: string;
+  lastInboundAt: number;
+  userId?: Id<"users">;
+  businessId?: Id<"businesses">;
+  threadId?: Id<"chatThreads">;
+  pendingInboundId?: string;
+  unknownNoticeAt?: number;
+  limitNoticeAt?: number;
+};
+type SessionPatch = Partial<Omit<Session, "_id">>;
+
+export type InboundRow = {
+  _id: string;
+  address: string;
+  key: string;
+  type: string;
+  payload?: string;
+  status: Doc<"whatsappInbound">["status"];
+  at: number;
+};
+
+export async function sessionOf(ctx: DbCtx, provider: Provider, address: string): Promise<Session | null> {
+  if (provider === "whatsapp")
+    return ctx.db
+      .query("whatsappSessions")
+      .withIndex("by_phone", (q) => q.eq("phone", address))
+      .unique();
+  return ctx.db
+    .query("telegramSessions")
+    .withIndex("by_user", (q) => q.eq("tgUserId", address))
+    .unique();
+}
+
+async function patchSession(ctx: MutationCtx, provider: Provider, id: string, patch: SessionPatch): Promise<void> {
+  const { pendingInboundId, ...rest } = patch;
+  const has = "pendingInboundId" in patch;
+  if (provider === "whatsapp")
+    await ctx.db.patch(id as Id<"whatsappSessions">, {
+      ...rest,
+      ...(has ? { pendingInboundId: pendingInboundId as Id<"whatsappInbound"> | undefined } : {}),
+    });
+  else
+    await ctx.db.patch(id as Id<"telegramSessions">, {
+      ...rest,
+      ...(has ? { pendingInboundId: pendingInboundId as Id<"telegramInbound"> | undefined } : {}),
+    });
+}
+
+async function insertSession(ctx: MutationCtx, provider: Provider, address: string, fields: { lastInboundAt: number; unknownNoticeAt?: number }) {
+  if (provider === "whatsapp") return (await ctx.db.insert("whatsappSessions", { phone: address, ...fields })) as string;
+  return (await ctx.db.insert("telegramSessions", { tgUserId: address, ...fields })) as string;
+}
+
+async function getInbound(ctx: DbCtx, provider: Provider, inboundId: string): Promise<InboundRow | null> {
+  if (provider === "whatsapp") {
+    const id = ctx.db.normalizeId("whatsappInbound", inboundId);
+    const row = id ? await ctx.db.get(id) : null;
+    return row ? { _id: row._id, address: row.phone, key: row.wamid, type: row.type, payload: row.payload, status: row.status, at: row.at } : null;
+  }
+  const id = ctx.db.normalizeId("telegramInbound", inboundId);
+  const row = id ? await ctx.db.get(id) : null;
+  return row ? { _id: row._id, address: row.tgUserId, key: row.updateId, type: row.kind, payload: row.payload, status: row.status, at: row.at } : null;
+}
+
+async function patchInbound(ctx: MutationCtx, provider: Provider, id: string, patch: { status: InboundRow["status"]; payload: string | undefined }) {
+  if (provider === "whatsapp") await ctx.db.patch(id as Id<"whatsappInbound">, patch);
+  else await ctx.db.patch(id as Id<"telegramInbound">, patch);
+}
+
+/** Mensagens deste endereço que esperam a vez (mais antigas primeiro). */
+async function queuedInbound(ctx: DbCtx, provider: Provider, address: string): Promise<InboundRow[]> {
+  const since = Date.now() - 3600000;
+  const rows =
+    provider === "whatsapp"
+      ? (
+          await ctx.db
+            .query("whatsappInbound")
+            .withIndex("by_phone", (q) => q.eq("phone", address).gte("at", since))
+            .collect()
+        ).map((r) => ({ _id: r._id as string, address: r.phone, key: r.wamid, type: r.type, payload: r.payload, status: r.status, at: r.at }))
+      : (
+          await ctx.db
+            .query("telegramInbound")
+            .withIndex("by_user", (q) => q.eq("tgUserId", address).gte("at", since))
+            .collect()
+        ).map((r) => ({ _id: r._id as string, address: r.tgUserId, key: r.updateId, type: r.kind, payload: r.payload, status: r.status, at: r.at }));
+  return rows.filter((m) => m.status === "na_fila");
+}
+
+/** Linha gravada → evento normalizado (o WhatsApp guarda o tipo cru da Meta; o Telegram, o já normalizado). */
+function eventOf(provider: Provider, row: InboundRow): InboundEvent {
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = JSON.parse(row.payload ?? "{}") as Record<string, unknown>;
+  } catch {
+    payload = {};
+  }
+  if (provider === "whatsapp") return whatsappEvent({ wamid: row.key, phone: row.address, type: row.type, at: row.at }, payload as InboundPayload);
+  return {
+    provider,
+    externalUserId: row.address,
+    chatId: row.address,
+    messageId: row.key,
+    timestamp: row.at,
+    kind: row.type as InboundEvent["kind"],
+    payload: payload as InboundEvent["payload"],
+  };
+}
+
+// ---------- Identidade ----------
+
+/** Negócios (e usuário em cada um) ligados a este endereço, já com as regras de acesso da web. */
+export async function candidatesFor(ctx: DbCtx, provider: Provider, address: string): Promise<Tenant[]> {
+  const out: Tenant[] = [];
+  const seen = new Set<string>();
+  const rows: Doc<"memberships">[] = [];
+  if (provider === "whatsapp") {
+    for (const variant of phoneVariants(address))
+      rows.push(
+        ...(await ctx.db
+          .query("memberships")
+          .withIndex("by_phone", (q) => q.eq("phone", variant))
+          .take(20)),
+      );
+  } else if (address) {
+    rows.push(
+      ...(await ctx.db
+        .query("memberships")
+        .withIndex("by_telegram_user", (q) => q.eq("telegramUserId", address))
+        .take(20)),
+    );
+  }
+  for (const m of rows) {
+    const key = `${m.businessId}:${m.userId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    // membershipOf: negócio existe, membership vale e a regra demo ↔ conta de demo.
+    const tenant = await membershipOf(ctx, m.userId, m.businessId);
+    if (tenant) out.push(tenant);
+  }
+  return out.sort((a, b) => a.business.name.localeCompare(b.business.name, "pt-BR"));
+}
+
+/** Tenant atual do endereço: o único negócio, ou o escolhido na sessão. */
+function currentTenant(candidates: Tenant[], session: Session | null): Tenant | null {
+  if (candidates.length === 1) return candidates[0];
+  return candidates.find((c) => c.businessId === session?.businessId && c.userId === session?.userId) ?? null;
+}
+
+/** Tenant verificado para (endereço, negócio, usuário) — tudo revalidado no banco a cada clique/mensagem. */
+async function requireChannelTenant(
+  ctx: DbCtx,
+  provider: Provider,
+  address: string,
+  match: { businessId: Id<"businesses">; userId?: Id<"users"> },
+  cap?: Capability,
+): Promise<Tenant> {
+  const tenant = (await candidatesFor(ctx, provider, address)).find(
+    (c) => c.businessId === match.businessId && (!match.userId || c.userId === match.userId),
+  );
+  if (!tenant) throw new ConvexError("Item não encontrado.");
+  if (cap && !can(tenant.role, cap)) throw new ConvexError(deniedMessage(tenant.role, cap));
+  return tenant;
+}
+
+/**
+ * Endereço para responder a um membro. WhatsApp: o wa_id da sessão desta conversa (exatamente como o
+ * WhatsApp mandou) ou o telefone da membership. Telegram: só a conta vinculada AGORA na membership
+ * (depois de /sair ou de um novo vínculo, a conta antiga não recebe mais nada).
+ */
+export async function addressFor(
+  ctx: DbCtx,
+  provider: Provider,
+  businessId: Id<"businesses">,
+  userId: Id<"users">,
+  threadId?: Id<"chatThreads">,
+): Promise<string | null> {
+  if (provider === "whatsapp" && threadId) {
+    const byThread = await ctx.db
+      .query("whatsappSessions")
+      .withIndex("by_thread", (q) => q.eq("threadId", threadId))
+      .first();
+    if (byThread) return byThread.phone;
+  }
+  const membership = await ctx.db
+    .query("memberships")
+    .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", userId))
+    .unique();
+  if (provider === "telegram") return membership?.telegramUserId ?? null;
+  if (!membership?.phone) return null;
+  for (const variant of phoneVariants(membership.phone)) {
+    const session = await sessionOf(ctx, "whatsapp", variant);
+    if (session) return (session as Doc<"whatsappSessions">).phone;
+  }
+  return membership.phone;
+}
+
+/**
+ * Canal de um membro para avisos, resumo e prévias: o escolhido (ownerPrefs.noticeChannel), senão o
+ * último usado (mensagem recebida mais recente), senão o único que ele tem. Prefere os configurados.
+ */
+export async function preferredChannel(
+  ctx: DbCtx,
+  businessId: Id<"businesses">,
+  userId: Id<"users">,
+): Promise<{ provider: Provider; to: string; lastInboundAt: number | null } | null> {
+  const options: Array<{ provider: Provider; to: string; lastInboundAt: number | null }> = [];
+  for (const provider of PROVIDERS) {
+    const to = await addressFor(ctx, provider, businessId, userId);
+    if (to) options.push({ provider, to, lastInboundAt: (await sessionOf(ctx, provider, to))?.lastInboundAt ?? null });
+  }
+  if (!options.length) return null;
+  const live = options.filter((o) => providerOf(o.provider).configured());
+  const pool = live.length ? live : options;
+  const prefs = await ctx.db
+    .query("ownerPrefs")
+    .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", userId))
+    .unique();
+  const chosen = pool.find((o) => o.provider === prefs?.noticeChannel);
+  if (chosen) return chosen;
+  return [...pool].sort((a, b) => (b.lastInboundAt ?? 0) - (a.lastInboundAt ?? 0))[0];
+}
+
+// ---------- Entrada (webhook) ----------
+
+export type IngestRow = { key: string; address: string; type: string; payload: string };
+
+/**
+ * Chamado pelo webhook com as mensagens já validadas (assinatura/segredo). Na MESMA transação: ignora id
+ * repetido, aplica o rate limit por endereço, atualiza a sessão (janela) e agenda o processamento.
+ */
+export async function ingestRows(
+  ctx: MutationCtx,
+  provider: Provider,
+  rows: IngestRow[],
+): Promise<{ accepted: number; duplicates: number; limited: number }> {
+  let accepted = 0;
+  let duplicates = 0;
+  let limited = 0;
+  const now = Date.now();
+  for (const m of rows) {
+    const dup =
+      provider === "whatsapp"
+        ? await ctx.db
+            .query("whatsappInbound")
+            .withIndex("by_wamid", (q) => q.eq("wamid", m.key))
+            .first()
+        : await ctx.db
+            .query("telegramInbound")
+            .withIndex("by_update", (q) => q.eq("updateId", m.key))
+            .first();
+    if (dup) {
+      duplicates++;
+      continue;
+    }
+    const recent =
+      provider === "whatsapp"
+        ? await ctx.db
+            .query("whatsappInbound")
+            .withIndex("by_phone", (q) => q.eq("phone", m.address).gte("at", now - RATE_LIMIT.windowMs))
+            .take(RATE_LIMIT.max + 1)
+        : await ctx.db
+            .query("telegramInbound")
+            .withIndex("by_user", (q) => q.eq("tgUserId", m.address).gte("at", now - RATE_LIMIT.windowMs))
+            .take(RATE_LIMIT.max + 1);
+    const overLimit = recent.length >= RATE_LIMIT.max;
+    const row = { payload: overLimit ? undefined : m.payload, status: overLimit ? ("limitada" as const) : ("recebida" as const), at: now };
+    const inboundId: string =
+      provider === "whatsapp"
+        ? await ctx.db.insert("whatsappInbound", { wamid: m.key, phone: m.address, type: m.type, ...row })
+        : await ctx.db.insert("telegramInbound", { updateId: m.key, tgUserId: m.address, kind: m.type, ...row });
+    let session = await sessionOf(ctx, provider, m.address);
+    if (!session) {
+      await insertSession(ctx, provider, m.address, { lastInboundAt: now });
+      session = (await sessionOf(ctx, provider, m.address))!;
+    } else {
+      await patchSession(ctx, provider, session._id, { lastInboundAt: now });
+    }
+    if (overLimit) {
+      limited++;
+      // Um aviso por janela do rate limit (não responde a cada mensagem do flood).
+      if (!session.limitNoticeAt || now - session.limitNoticeAt > RATE_LIMIT.windowMs) {
+        await patchSession(ctx, provider, session._id, { limitNoticeAt: now });
+        await ctx.scheduler.runAfter(0, internal.messaging.sendNotice, { provider, to: m.address, text: LIMIT_MESSAGE });
+      }
+      continue;
+    }
+    accepted++;
+    await ctx.scheduler.runAfter(0, internal.messaging.processInbound, { provider, inboundId });
+  }
+  return { accepted, duplicates, limited };
+}
+
+type Slim = { businessId: Id<"businesses">; userId: Id<"users">; role: Tenant["role"]; name: string };
+type InboundContext = { inboundId: string; at: number; event: InboundEvent; candidates: Slim[]; current: Slim | null };
+
+export const inboundContext = internalQuery({
+  args: { provider: providerValidator, inboundId: v.string() },
+  handler: async (ctx, { provider, inboundId }): Promise<InboundContext | null> => {
+    const inbound = await getInbound(ctx, provider, inboundId);
+    if (!inbound || inbound.status !== "recebida") return null;
+    const candidates = await candidatesFor(ctx, provider, inbound.address);
+    const session = await sessionOf(ctx, provider, inbound.address);
+    const slim = (t: Tenant): Slim => ({ businessId: t.businessId, userId: t.userId, role: t.role, name: t.business.name });
+    const current = currentTenant(candidates, session);
+    return {
+      inboundId: inbound._id,
+      at: inbound.at,
+      event: eventOf(provider, inbound),
+      candidates: candidates.map(slim),
+      current: current ? slim(current) : null,
+    };
+  },
+});
+
+/** Fim do processamento: a mensagem não guarda conteúdo depois de tratada (só o id para idempotência). */
+export const finishInbound = internalMutation({
+  args: { provider: providerValidator, inboundId: v.string(), status: v.union(v.literal("processada"), v.literal("erro")) },
+  handler: async (ctx, { provider, inboundId, status }): Promise<void> => {
+    const row = await getInbound(ctx, provider, inboundId);
+    if (row) await patchInbound(ctx, provider, row._id, { status, payload: undefined });
+  },
+});
+
+/** Endereço desconhecido: um aviso por dia (sem vazar nada, sem gastar orçamento de negócio nenhum). */
+export const claimUnknownNotice = internalMutation({
+  args: { provider: providerValidator, address: v.string() },
+  handler: async (ctx, { provider, address }): Promise<boolean> => {
+    const session = await sessionOf(ctx, provider, address);
+    const now = Date.now();
+    if (session?.unknownNoticeAt && now - session.unknownNoticeAt < 24 * 3600000) return false;
+    if (session) await patchSession(ctx, provider, session._id, { unknownNoticeAt: now });
+    else await insertSession(ctx, provider, address, { lastInboundAt: now, unknownNoticeAt: now });
+    return true;
+  },
+});
+
+/** Endereço em mais de um negócio: guarda a mensagem para depois da escolha (ou limpa, em "trocar negócio"). */
+export const askBusiness = internalMutation({
+  args: { provider: providerValidator, address: v.string(), inboundId: v.optional(v.string()) },
+  handler: async (ctx, { provider, address, inboundId }): Promise<void> => {
+    const session = await sessionOf(ctx, provider, address);
+    if (!session) return;
+    await patchSession(ctx, provider, session._id, {
+      businessId: undefined,
+      userId: undefined,
+      threadId: undefined,
+      pendingInboundId: inboundId,
+    });
+  },
+});
+
+/** Escolha na lista: revalida que o negócio é deste endereço e reprocessa a mensagem que estava esperando. */
+export const chooseBusiness = internalMutation({
+  args: { provider: providerValidator, address: v.string(), businessId: v.string() },
+  handler: async (ctx, { provider, address, businessId }): Promise<{ name: string } | null> => {
+    const id = ctx.db.normalizeId("businesses", businessId);
+    const tenant = id ? (await candidatesFor(ctx, provider, address)).find((c) => c.businessId === id) : undefined;
+    const session = await sessionOf(ctx, provider, address);
+    if (!tenant || !session) return null;
+    const pending = session.pendingInboundId ? await getInbound(ctx, provider, session.pendingInboundId) : null;
+    await patchSession(ctx, provider, session._id, {
+      businessId: tenant.businessId,
+      userId: tenant.userId,
+      threadId: undefined,
+      pendingInboundId: undefined,
+    });
+    if (pending && pending.address === address && pending.status === "recebida" && Date.now() - pending.at < 3600000) {
+      await ctx.scheduler.runAfter(0, internal.messaging.processInbound, { provider, inboundId: pending._id });
+    }
+    return { name: tenant.business.name };
+  },
+});
+
+const queuedText = (m: InboundRow): string => {
+  try {
+    return String((JSON.parse(m.payload ?? "{}") as { text?: unknown }).text ?? "").trim();
+  } catch {
+    return "";
+  }
+};
+
+/** Identidade do turno no canal: o telefone (WhatsApp) ou a conta (Telegram) que fez o pedido. */
+const originOf = (provider: Provider, address: string) => (provider === "whatsapp" ? { phone: address } : { telegramUserId: address });
+
+/** Abre a vez: junta o que estava na fila com o texto novo, limpa a fila e agenda a resposta. */
+async function runTurn(ctx: MutationCtx, provider: Provider, address: string, tenant: Tenant, text: string, queued: InboundRow[]) {
+  const session = await sessionOf(ctx, provider, address);
+  for (const q of queued) await patchInbound(ctx, provider, q._id, { status: "processada", payload: undefined });
+  // Sem threadId: startTurn usa a conversa ativa (a mesma da web) ou abre outra herdando o resumo.
+  const result = await startTurn(ctx, {
+    businessId: tenant.businessId,
+    userId: tenant.userId,
+    text: joinTexts([...queued.map(queuedText), text]),
+    channel: provider,
+    ...originOf(provider, address),
+  });
+  if (session)
+    await patchSession(ctx, provider, session._id, { threadId: result.threadId, businessId: tenant.businessId, userId: tenant.userId });
+  return result;
+}
+
+/**
+ * Texto (ou áudio transcrito, ou legenda) → pergunta na conversa do usuário. Se o copiloto ainda está
+ * respondendo a anterior, a mensagem entra na fila (nada se perde): ela é respondida, junto com as outras
+ * que chegarem, quando a resposta atual sair.
+ */
+export async function startChannelTurnHandler(
+  ctx: MutationCtx,
+  args: { provider: Provider; address: string; businessId: Id<"businesses">; userId: Id<"users">; text: string; inboundId?: string },
+): Promise<{ queued: true } | { queued: false; threadId: Id<"chatThreads">; messageId: Id<"chatMessages"> }> {
+  const { provider, address, businessId, userId, text, inboundId } = args;
+  const tenant = await requireChannelTenant(ctx, provider, address, { businessId, userId }, "copiloto_usar");
+  const thread = await activeThreadFor(ctx, tenant.businessId, tenant.userId);
+  if (inboundId && text.trim() && thread && (await threadBusy(ctx, thread._id))) {
+    const row = await getInbound(ctx, provider, inboundId);
+    if (row) {
+      await patchInbound(ctx, provider, row._id, { status: "na_fila", payload: JSON.stringify({ text: text.trim() }) });
+      return { queued: true };
+    }
+  }
+  // O que ficou na fila (ex.: a resposta anterior caiu sem terminar) vai junto, antes do texto novo.
+  return { queued: false, ...(await runTurn(ctx, provider, address, tenant, text, await queuedInbound(ctx, provider, address))) };
+}
+
+export const startChannelTurn = internalMutation({
+  args: {
+    provider: providerValidator,
+    address: v.string(),
+    businessId: v.id("businesses"),
+    userId: v.id("users"),
+    text: v.string(),
+    inboundId: v.optional(v.string()),
+  },
+  handler: (ctx, args) => startChannelTurnHandler(ctx, args),
+});
+
+/** Resposta entregue: a próxima da fila (todas as que chegaram, juntas) vira a pergunta seguinte. */
+export const startQueuedTurn = internalMutation({
+  args: { provider: providerValidator, address: v.string() },
+  handler: async (ctx, { provider, address }): Promise<boolean> => queuedTurn(ctx, provider, address),
+});
+
+/** Conversa única: uma resposta terminou — as mensagens dos canais que esperavam por ela ganham a vez. */
+export const drainQueueFor = internalMutation({
+  args: { businessId: v.id("businesses"), userId: v.id("users") },
+  handler: async (ctx, { businessId, userId }): Promise<boolean> => {
+    let started = false;
+    for (const provider of PROVIDERS) {
+      if (started) break; // uma vez por resposta: a próxima resposta drena o resto
+      const address = await addressFor(ctx, provider, businessId, userId);
+      if (address) started = await queuedTurn(ctx, provider, address);
+    }
+    return started;
+  },
+});
+
+async function queuedTurn(ctx: MutationCtx, provider: Provider, address: string): Promise<boolean> {
+  const queued = await queuedInbound(ctx, provider, address);
+  if (!queued.length) return false;
+  const session = await sessionOf(ctx, provider, address);
+  const tenant = currentTenant(await candidatesFor(ctx, provider, address), session);
+  if (!tenant || !can(tenant.role, "copiloto_usar")) {
+    for (const q of queued) await patchInbound(ctx, provider, q._id, { status: "erro", payload: undefined });
+    return false;
+  }
+  const thread = await activeThreadFor(ctx, tenant.businessId, tenant.userId);
+  if (thread && (await threadBusy(ctx, thread._id))) return false; // a vez chega no fim desta resposta
+  await runTurn(ctx, provider, address, tenant, "", queued);
+  return true;
+}
+
+/**
+ * Botões ✅/✖️: mesma lógica do `copilot.confirmAction`, com a identidade vinda do canal. Só vale do mesmo
+ * usuário (e do mesmo telefone/conta) que fez o pedido; ação irreversível pede o 2º toque (`final`).
+ */
+export async function confirmFromChannelHandler(
+  ctx: MutationCtx,
+  args: { provider: Provider; address: string; messageId: string; accept: boolean; final?: boolean },
+): Promise<{ ok: boolean; message: string; needsFinal?: boolean; batch?: boolean }> {
+  const { provider, address, messageId, accept, final } = args;
+  const id = ctx.db.normalizeId("chatMessages", messageId);
+  const msg = id ? await ctx.db.get(id) : null;
+  const thread = msg ? await ctx.db.get(msg.threadId) : null;
+  if (!msg || !thread?.userId) throw new ConvexError("Essa conversa não foi encontrada.");
+  // A conversa precisa ser do usuário ligado a ESTE endereço, com a membership ainda valendo.
+  const tenant = await requireChannelTenant(ctx, provider, address, { businessId: thread.businessId, userId: thread.userId }, "copiloto_usar").catch(
+    () => {
+      throw new ConvexError("Essa conversa não foi encontrada.");
+    },
+  );
+  return resolvePendingAction(ctx, { msg, thread, tenant, accept, final, channel: provider, ...originOf(provider, address) });
+}
+
+export const confirmFromChannel = internalMutation({
+  args: { provider: providerValidator, address: v.string(), messageId: v.string(), accept: v.boolean(), final: v.optional(v.boolean()) },
+  handler: (ctx, args) => confirmFromChannelHandler(ctx, args),
+});
+
+/** Aprova carimbando também a publicação imediata (igual a Aprovar + Publicar agora no Estúdio). */
+export const postDecision = internalMutation({
+  args: {
+    provider: providerValidator,
+    address: v.string(),
+    postId: v.string(),
+    decision: v.union(v.literal("aprovar_post"), v.literal("rejeitar_post")),
+  },
+  handler: async (ctx, { provider, address, postId, decision }): Promise<string> => {
+    const id = ctx.db.normalizeId("posts", postId);
+    const post = id ? await ctx.db.get(id) : null;
+    if (!post) throw new ConvexError("Post não encontrado.");
+    const session = await sessionOf(ctx, provider, address);
+    const tenant = await requireChannelTenant(
+      ctx,
+      provider,
+      address,
+      { businessId: post.businessId, userId: session?.businessId === post.businessId ? session.userId : undefined },
+      "conteudo_publicar",
+    );
+    if (!visibleToViewer(post.createdByUserId, tenant.userId)) throw new ConvexError("Post não encontrado.");
+    if (decision === "rejeitar_post") {
+      if (post.status !== "aprovacao") return "Esse post já saiu da fila de aprovação.";
+      await rejectPost(ctx, post);
+      return "Post rejeitado. Se veio de uma tendência, ela voltou para o radar.";
+    }
+    if (post.status === "aprovacao") {
+      // Exigências da publicação: o MP4 do Reel e os JPEGs dos slides. Faltando, o servidor gera e manda aqui.
+      const missingVideo = post.format === "reel" && !(post.render.status === "pronto" && post.render.url);
+      const missingSlides = Boolean(post.slides?.length) && (post.slideImages?.length ?? 0) !== post.slides!.length;
+      if (missingVideo || missingSlides) {
+        if (post.serverRender?.status !== "erro" && tenant.userId)
+          await ctx.scheduler.runAfter(0, internal.render.requestRenderForPost, { postId: post._id, notifyUserId: tenant.userId });
+        return post.serverRender?.status === "erro"
+          ? "Não consegui gerar o vídeo/as imagens por aqui. Abra a prévia pelo link que mandei ou o Estúdio no app."
+          : missingVideo
+            ? "O vídeo deste Reel ainda está sendo gerado. Eu mando aqui quando ficar pronto e aí é só tocar em Aprovar."
+            : "As imagens dos slides estão sendo montadas. Eu mando aqui quando ficarem prontas e aí é só tocar em Aprovar.";
+      }
+      await approvePost(ctx, post);
+    } else if (post.status !== "agendado") {
+      return post.status === "publicado" ? "Esse post já foi publicado." : "Esse post já saiu da fila de aprovação.";
+    }
+    const fresh = (await ctx.db.get(post._id))!;
+    await publishPostNow(ctx, fresh);
+    return tenant.business.isDemo
+      ? "Aprovado! Publicando agora (na demo a publicação pode ser simulada). Eu aviso no app quando sair."
+      : "Aprovado! Publicando agora no Instagram. Acompanhe no Estúdio.";
+  },
+});
+
+/** Mídia recebida → biblioteca: mesmo caminho do upload da web (tetos, orçamento, análise da Nina). */
+export const saveInboundMedia = internalMutation({
+  args: {
+    provider: providerValidator,
+    address: v.string(),
+    businessId: v.id("businesses"),
+    userId: v.id("users"),
+    storageId: v.id("_storage"),
+    filename: v.string(),
+    contentType: v.string(),
+  },
+  handler: async (ctx, args): Promise<Id<"media">> => {
+    const tenant = await requireChannelTenant(ctx, args.provider, args.address, { businessId: args.businessId, userId: args.userId }, "midia_enviar");
+    return insertLibraryMedia(ctx, tenant, { storageId: args.storageId, filename: args.filename, contentType: args.contentType });
+  },
+});
+
+/** Áudio custa uma unidade (a transcrição chama o Gemini), igual à URL de upload do diário. */
+export const chargeAudio = internalMutation({
+  args: { provider: providerValidator, address: v.string(), businessId: v.id("businesses"), userId: v.id("users") },
+  handler: async (ctx, args): Promise<void> => {
+    const tenant = await requireChannelTenant(ctx, args.provider, args.address, { businessId: args.businessId, userId: args.userId }, "copiloto_usar");
+    await consumeBudget(ctx, tenant.businessId, 1);
+  },
+});
+
+// ---------- Processamento ----------
+
+const errorText = (error: unknown) => (error instanceof ConvexError ? String(error.data) : GENERIC_ERROR);
+
+export const processInbound = internalAction({
+  args: { provider: providerValidator, inboundId: v.string() },
+  handler: async (ctx, { provider, inboundId }): Promise<void> => {
+    const data = await ctx.runQuery(internal.messaging.inboundContext, { provider, inboundId });
+    if (!data) return;
+    const { event, candidates } = data;
+    const io = providerOf(provider);
+    const address = event.externalUserId;
+    const reply = (...messages: OutMsg[]) => io.send(ctx, address, messages);
+    let keep = false;
+    let failed = false;
+    try {
+      // Clique de botão: o Telegram para de girar o relógio já (o resultado vem como mensagem).
+      if (event.kind === "button") await io.acknowledge(event);
+      if (io.identity && (await io.identity(ctx, event, candidates.length > 0))) return;
+      const route = routeEvent(event, { candidates: candidates.length, hasCurrent: Boolean(data.current) });
+      switch (route.type) {
+        case "unknown":
+          if (await ctx.runMutation(internal.messaging.claimUnknownNotice, { provider, address }))
+            await reply(
+              provider === "telegram"
+                ? { kind: "contact_request", body: UNKNOWN_MESSAGE.telegram, button: "📱 Compartilhar meu número" }
+                : { kind: "text", text: UNKNOWN_MESSAGE.whatsapp },
+            );
+          return;
+        case "choose_business": {
+          const chosen = await ctx.runMutation(internal.messaging.chooseBusiness, { provider, address, businessId: route.businessId });
+          await reply({
+            kind: "text",
+            text: chosen ? `Pronto, agora falamos de *${chosen.name}*. Pode perguntar.` : BUSINESS_NOT_FOUND,
+          });
+          return;
+        }
+        case "help":
+          await reply({ kind: "text", text: HELP_MESSAGE[provider] });
+          return;
+        case "confirm": {
+          // Cliques em botões resolvem o negócio pelo próprio documento (revalidado na mutation).
+          const out = await ctx.runMutation(internal.messaging.confirmFromChannel, {
+            provider,
+            address,
+            messageId: route.messageId,
+            accept: route.accept,
+            final: route.final,
+          });
+          await reply(...confirmMessages(out, route));
+          return;
+        }
+        case "post_decision": {
+          const text = await ctx.runMutation(internal.messaging.postDecision, { provider, address, postId: route.postId, decision: route.decision });
+          await reply({ kind: "text", text });
+          return;
+        }
+        case "edit_post": {
+          const base = siteBase();
+          await reply({ kind: "text", text: base ? `Abra o Estúdio para editar: ${base}/estudio` : "Abra o Estúdio no app para editar este post." });
+          return;
+        }
+        case "ask_business":
+          await ctx.runMutation(internal.messaging.askBusiness, { provider, address, inboundId: route.byCommand ? undefined : inboundId });
+          keep = !route.byCommand; // a mensagem espera a escolha e é processada depois
+          await reply(businessListMessage(route.byCommand, candidates));
+          return;
+        case "no_current":
+          await reply({ kind: "text", text: BUSINESS_NOT_FOUND });
+          return;
+        case "ignore":
+          return;
+        case "unsupported":
+          await reply({ kind: "text", text: UNSUPPORTED_MESSAGE });
+          return;
+      }
+      const current = data.current!;
+      const who = { provider, address, businessId: current.businessId, userId: current.userId };
+      const ask = async (text: string) => {
+        const turn = await ctx.runMutation(internal.messaging.startChannelTurn, { ...who, text, inboundId });
+        if (turn.queued) keep = true; // fica na fila com o texto; respondida quando a resposta atual sair
+        await io.typing(event);
+      };
+      switch (route.type) {
+        case "text":
+          if (!can(current.role, "copiloto_usar")) {
+            await reply({ kind: "text", text: deniedMessage(current.role, "copiloto_usar") });
+            return;
+          }
+          await ask(route.text);
+          return;
+        case "audio": {
+          if (!can(current.role, "copiloto_usar")) {
+            await reply({ kind: "text", text: deniedMessage(current.role, "copiloto_usar") });
+            return;
+          }
+          if (!hasGemini()) {
+            await reply({ kind: "text", text: NO_AUDIO_MESSAGE });
+            return;
+          }
+          const mime = audioMime(event.payload.mimeType);
+          if (!mime || !event.payload.mediaRef) {
+            await reply({ kind: "text", text: UNSUPPORTED_MESSAGE });
+            return;
+          }
+          await ctx.runMutation(internal.messaging.chargeAudio, who);
+          // Privacidade: o áudio fica só em memória (nunca vai para o storage), igual ao diário.
+          const file = await io.download(event.payload.mediaRef, MAX_AUDIO_BYTES, "Áudio longo demais (até 1 minuto).");
+          await ask(await transcribeAudio(file.bytes, mime));
+          return;
+        }
+        case "media": {
+          const mime = libraryMime(event);
+          if (!mime) {
+            await reply({ kind: "text", text: MEDIA_ONLY_MESSAGE });
+            return;
+          }
+          // Capacidade ANTES de baixar qualquer coisa (revalidada na mutation que cria a mídia).
+          if (!can(current.role, "midia_enviar")) {
+            await reply({ kind: "text", text: deniedMessage(current.role, "midia_enviar") });
+            return;
+          }
+          const max = io.limits.maxInboundMediaBytes;
+          const file = await io.download(event.payload.mediaRef!, max, mediaTooBigText(max));
+          const storageId = await ctx.storage.store(new Blob([file.bytes], { type: mime }));
+          try {
+            await ctx.runMutation(internal.messaging.saveInboundMedia, {
+              ...who,
+              storageId,
+              filename: event.payload.filename ?? defaultFilename(provider, mime, data.at),
+              contentType: mime,
+            });
+          } catch (error) {
+            await ctx.storage.delete(storageId).catch(() => undefined);
+            throw error;
+          }
+          const video = mime.startsWith("video/");
+          await reply({ kind: "text", text: mediaReceivedText(video) });
+          // Legenda vira pergunta para o copiloto (se o papel conversa com ele).
+          const caption = event.payload.caption?.trim();
+          if (caption && can(current.role, "copiloto_usar")) await ask(captionQuestion(provider, video, caption));
+          return;
+        }
+      }
+    } catch (error) {
+      failed = !(error instanceof ConvexError);
+      if (failed) console.error(`${provider}.process`, event.kind, (error as Error).message);
+      await reply({ kind: "text", text: errorText(error) }).catch(() => undefined);
+    } finally {
+      if (!keep) await ctx.runMutation(internal.messaging.finishInbound, { provider, inboundId, status: failed ? "erro" : "processada" });
+    }
+  },
+});
+
+// ---------- Saída ----------
+
+/** Resposta do copiloto terminou (agendado por copilot.patchMessage em mensagens de canal). */
+export const replyContext = internalQuery({
+  args: { messageId: v.id("chatMessages") },
+  handler: async (
+    ctx,
+    { messageId },
+  ): Promise<{
+    provider: Provider;
+    to: string;
+    content: string;
+    status: string;
+    pending: { label: string; count: number; irreversible: boolean } | null;
+    businessId: Id<"businesses">;
+    userId: Id<"users">;
+  } | null> => {
+    const msg = await ctx.db.get(messageId);
+    const thread = msg ? await ctx.db.get(msg.threadId) : null;
+    // Conversa única: só vai para o canal o que é dele (a pergunta veio de lá, ou o aviso é para lá).
+    const channel = msg ? channelOf(msg, thread) : "web";
+    if (!msg || !thread?.userId || !isMessagingChannel(channel)) return null;
+    const to = await addressFor(ctx, channel, thread.businessId, thread.userId, thread._id);
+    if (!to) return null;
+    return {
+      provider: channel,
+      to,
+      content: msg.content,
+      status: msg.status,
+      pending: (() => {
+        const open = actionsOf(msg).filter((a) => !a.outcome);
+        if (!open.length || !msg.pendingAction) return null;
+        return {
+          label: msg.pendingAction.label,
+          count: open.length,
+          irreversible: open.some((a) => isIrreversible(a.tool, parseArgs(a.args))),
+        };
+      })(),
+      businessId: thread.businessId,
+      userId: thread.userId,
+    };
+  },
+});
+
+export const deliverReply = internalAction({
+  // previewPostId: retorno de um pedido do copiloto (a Nina terminou) — o texto e, logo depois, a prévia.
+  args: { messageId: v.id("chatMessages"), previewPostId: v.optional(v.id("posts")) },
+  handler: async (ctx, { messageId, previewPostId }): Promise<void> => {
+    const data = await ctx.runQuery(internal.messaging.replyContext, { messageId });
+    if (!data) return;
+    const io = providerOf(data.provider);
+    await io.send(ctx, data.to, replyMessages(data, messageId, data.provider));
+    if (previewPostId)
+      await sendPreview(ctx, { businessId: data.businessId, userId: data.userId, postId: previewPostId, provider: data.provider });
+    // Mensagens que chegaram enquanto esta resposta era gerada: agora é a vez delas (primeiro as deste
+    // canal; senão as do outro canal, que esperavam a mesma conversa).
+    const started = await ctx.runMutation(internal.messaging.startQueuedTurn, { provider: data.provider, address: data.to });
+    if (!started) await ctx.runMutation(internal.messaging.drainQueueFor, { businessId: data.businessId, userId: data.userId });
+  },
+});
+
+export const sendNotice = internalAction({
+  args: { provider: providerValidator, to: v.string(), text: v.string() },
+  handler: async (ctx, { provider, to, text }): Promise<void> => {
+    await providerOf(provider).send(ctx, to, [{ kind: "text", text }]);
+  },
+});
+
+export const channelTarget = internalQuery({
+  args: { businessId: v.id("businesses"), userId: v.id("users"), provider: v.optional(providerValidator) },
+  handler: async (ctx, { businessId, userId, provider }): Promise<{ provider: Provider; to: string } | null> => {
+    if (!(await membershipOf(ctx, userId, businessId))) return null;
+    if (provider) {
+      const to = await addressFor(ctx, provider, businessId, userId);
+      return to ? { provider, to } : null;
+    }
+    const best = await preferredChannel(ctx, businessId, userId);
+    return best ? { provider: best.provider, to: best.to } : null;
+  },
+});
+
+/** Para o agente principal: texto livre ao membro no canal dele (no WhatsApp, só dentro da janela de 24h). */
+export async function sendTextTo(
+  ctx: ActionCtx,
+  args: { businessId: Id<"businesses">; userId: Id<"users">; text: string },
+): Promise<SendResult> {
+  const target = await ctx.runQuery(internal.messaging.channelTarget, { businessId: args.businessId, userId: args.userId });
+  if (!target) return { sent: 0, skipped: 0, reason: "sem telefone cadastrado" };
+  return providerOf(target.provider).send(ctx, target.to, textMessages(args.text, target.provider));
+}
+
+export const sendText = internalAction({
+  args: { businessId: v.id("businesses"), userId: v.id("users"), text: v.string() },
+  handler: (ctx, args): Promise<SendResult> => sendTextTo(ctx, args),
+});
+
+type PreviewContext =
+  | { ok: false; reason: string }
+  | {
+      ok: true;
+      provider: Provider;
+      to: string;
+      canPublish: boolean;
+      status: Doc<"posts">["status"];
+      format: Doc<"posts">["format"];
+      title: string;
+      caption: string;
+      videoUrl: string | null;
+      videoTooBig: boolean;
+      imageUrls: string[];
+      /** Falta o MP4 do Reel ou os JPEGs dos slides: o servidor pode gerar antes de mandar a prévia. */
+      needsRender: boolean;
+      renderStatus: NonNullable<Doc<"posts">["serverRender"]>["status"] | null;
+    };
+
+export const previewContext = internalQuery({
+  args: { businessId: v.id("businesses"), userId: v.id("users"), postId: v.id("posts"), provider: v.optional(providerValidator) },
+  handler: async (ctx, { businessId, userId, postId, provider }): Promise<PreviewContext> => {
+    const tenant = await membershipOf(ctx, userId, businessId);
+    const post = await ctx.db.get(postId);
+    if (!tenant || !post || post.businessId !== businessId || !visibleToViewer(post.createdByUserId, userId))
+      return { ok: false, reason: "post não encontrado" };
+    const target = provider
+      ? await addressFor(ctx, provider, businessId, userId).then((to) => (to ? { provider, to } : null))
+      : await preferredChannel(ctx, businessId, userId);
+    if (!target) return { ok: false, reason: "sem telefone cadastrado" };
+    let videoUrl: string | null = null;
+    let videoTooBig = false;
+    if (post.format === "reel" && post.render.status === "pronto" && post.render.url) {
+      videoUrl = post.render.url;
+      // Vídeo gerado no navegador fica no storage: confere o tamanho contra o limite do canal.
+      const storageId =
+        post.render.provider === "navegador" && post.render.jobId ? ctx.db.system.normalizeId("_storage", post.render.jobId) : null;
+      const meta = storageId ? await ctx.db.system.get(storageId) : null;
+      if (meta && meta.size > LIMITS[target.provider].maxOutboundVideoBytes) videoTooBig = true;
+    }
+    const slideUrls = (await Promise.all((post.slideImages ?? []).map((id) => ctx.storage.getUrl(id)))).filter((u): u is string =>
+      Boolean(u),
+    );
+    let imageUrls = slideUrls;
+    if (!imageUrls.length && !videoUrl) {
+      // Sem slides gerados: a primeira foto real dos cortes (mídia visível para este usuário).
+      for (const take of post.takes) {
+        const m = await ctx.db.get(take.mediaId);
+        if (m?.kind === "image" && (m.storageId || m.publicPath) && visibleToViewer(m.uploaderUserId, userId)) {
+          // Foto do banco de imagens da demo mora no site (public/demo-media): endereço absoluto.
+          const site = (process.env.APP_URL || process.env.SITE_URL || "").replace(/\/+$/, "");
+          const url = m.storageId ? await ctx.storage.getUrl(m.storageId) : site ? `${site}${m.publicPath}` : null;
+          if (url) {
+            imageUrls = [url];
+            break;
+          }
+        }
+      }
+    }
+    const caption = [post.caption, post.hashtags.join(" ")].filter(Boolean).join("\n\n");
+    return {
+      ok: true,
+      provider: target.provider,
+      to: target.to,
+      canPublish: can(tenant.role, "conteudo_publicar"),
+      status: post.status,
+      format: post.format,
+      title: post.title,
+      caption,
+      videoUrl,
+      videoTooBig,
+      imageUrls: imageUrls.slice(0, 10),
+      needsRender:
+        (post.format === "reel" && !videoUrl) ||
+        (post.format !== "reel" && (post.slides?.length ?? 0) > 0 && slideUrls.length !== post.slides!.length) ||
+        (post.format !== "reel" && !post.slides?.length && Boolean(post.hook || post.cta)),
+      renderStatus: post.serverRender?.status ?? null,
+    };
+  },
+});
+
+/**
+ * Prévia de um post no canal do membro (o pedido: o canal da conversa; senão o preferido): vídeo do Reel
+ * ou imagens dos slides, a legenda e os botões "Aprovar e publicar" / "Editar no app" / "Rejeitar".
+ */
+export const sendPostPreview = internalAction({
+  args: { businessId: v.id("businesses"), userId: v.id("users"), postId: v.id("posts"), provider: v.optional(providerValidator) },
+  handler: async (ctx, args): Promise<SendResult> => sendPreview(ctx, args),
+});
+
+async function sendPreview(
+  ctx: ActionCtx,
+  args: { businessId: Id<"businesses">; userId: Id<"users">; postId: Id<"posts">; provider?: Provider },
+): Promise<SendResult> {
+  const p = await ctx.runQuery(internal.messaging.previewContext, args);
+  if (!p.ok) return { sent: 0, skipped: 0, reason: p.reason };
+  const io = providerOf(p.provider);
+  // Sem vídeo/slides ainda: o servidor gera e a prévia completa chega sozinha quando ficar pronto
+  // (render.done → sendPostPreview). Se o servidor não estiver configurado ou já falhou, segue o link /previa.
+  if (p.needsRender && p.renderStatus !== "erro" && p.renderStatus !== "pronto") {
+    const r: { ok: boolean } = await ctx.runAction(internal.render.requestRenderForPost, { postId: args.postId, notifyUserId: args.userId });
+    if (r.ok) return io.send(ctx, p.to, [{ kind: "text", text: renderingText(p) }]);
+  }
+  // Link da prévia completa (vale 48 h): Reel sem vídeo toca no celular e gera o MP4 lá (o vídeo volta
+  // neste chat); foto/carrossel mostra as imagens como vão para o Instagram.
+  const token: string = await ctx.runMutation(internal.preview.createLink, {
+    businessId: args.businessId,
+    userId: args.userId,
+    postId: args.postId,
+  });
+  const site = (process.env.APP_URL || process.env.SITE_URL || "").replace(/\/+$/, "");
+  return io.send(ctx, p.to, previewMessages(p, args.postId, `${site}/previa/${token}`, p.provider));
+}
+
+// ---------- Avisos proativos: urgentes, pedido de OK, "feito sozinho" e resumo diário ----------
+// O aviso entra na conversa ativa do membro (a mesma da web: ele responde ali mesmo, com contexto) e vai
+// pelo canal preferido dele. WhatsApp fora da janela de 24h: template WHATSAPP_TEMPLATE_RESUMO, se houver;
+// senão e-mail (Resend), como os alertas — menos para avaliação negativa, cujo e-mail o alerts.notify já manda.
+
+type NoticeKind = "urgente" | "ok" | "auto" | "resumo";
+
+/** Quem recebe cada aviso: membros com canal (telefone ou Telegram) e a capacidade certa. */
+export const noticeRecipients = internalQuery({
+  args: { businessId: v.id("businesses"), kind: v.union(v.literal("urgente"), v.literal("ok"), v.literal("auto")) },
+  handler: async (ctx, { businessId, kind }): Promise<Id<"users">[]> => {
+    const members = await ctx.db
+      .query("memberships")
+      .withIndex("by_business_user", (q) => q.eq("businessId", businessId))
+      .take(50);
+    const out: Id<"users">[] = [];
+    for (const m of members) {
+      if (!m.phone && !m.telegramUserId) continue;
+      if (kind === "urgente" && !can(m.role, "avaliacoes_responder")) continue;
+      if (kind === "ok" && !can(m.role, "conteudo_publicar")) continue;
+      if (kind === "auto") {
+        const prefs = await ctx.db
+          .query("ownerPrefs")
+          .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", m.userId))
+          .unique();
+        if (prefs?.notices?.mode !== "tudo") continue;
+      }
+      out.push(m.userId);
+    }
+    return out;
+  },
+});
+
+/** Para onde vai o aviso: canal + endereço (e se está na janela) e o e-mail para o plano B. */
+export const noticeTarget = internalQuery({
+  args: { businessId: v.id("businesses"), userId: v.id("users") },
+  handler: async (ctx, { businessId, userId }) => {
+    const tenant = await membershipOf(ctx, userId, businessId);
+    if (!tenant) return null;
+    const best = await preferredChannel(ctx, businessId, userId);
+    const user = await ctx.db.get(userId);
+    return {
+      provider: best?.provider ?? null,
+      to: best?.to ?? null,
+      inWindow: Boolean(best && inServiceWindow(best.provider, best.lastInboundAt)),
+      email: user?.email && !isDemoUser(user) && !tenant.business.isDemo ? user.email : null,
+      businessName: tenant.business.name,
+    };
+  },
+});
+
+/** Grava o aviso na conversa ativa do membro (abre uma, herdando o resumo, se a última já esqueceu). */
+export async function postNoticeHandler(
+  ctx: MutationCtx,
+  { businessId, userId, text, channel }: { businessId: Id<"businesses">; userId: Id<"users">; text: string; channel: "web" | Provider },
+): Promise<Id<"chatMessages"> | null> {
+  if (!(await membershipOf(ctx, userId, businessId))) return null;
+  const now = Date.now();
+  let thread = await activeThreadFor(ctx, businessId, userId, now);
+  if (!thread) {
+    // Mesma regra das perguntas: a conversa nova herda o resumo da anterior (o dono responde com contexto).
+    const id = await openThread(ctx, { businessId, userId, title: "Avisos do Boca", channel, now });
+    thread = (await ctx.db.get(id))!;
+  }
+  // Aviso não conta como troca (não mexe em lastUserAt/userTurns): a janela de memória é das perguntas.
+  const messageId = await ctx.db.insert("chatMessages", {
+    threadId: thread._id,
+    role: "assistant",
+    content: text,
+    status: "ok",
+    createdAt: now,
+    channel,
+  });
+  await ctx.db.patch(thread._id, { updatedAt: now });
+  return messageId;
+}
+
+export const channelValidator = v.union(v.literal("web"), v.literal("whatsapp"), v.literal("telegram"));
+
+export const postNotice = internalMutation({
+  args: { businessId: v.id("businesses"), userId: v.id("users"), text: v.string(), channel: channelValidator },
+  handler: (ctx, args) => postNoticeHandler(ctx, args),
+});
+
+async function deliverNotice(
+  ctx: ActionCtx,
+  args: { businessId: Id<"businesses">; userId: Id<"users">; text: string; kind: NoticeKind; postId?: Id<"posts"> },
+): Promise<Provider | "template" | "email" | "nada"> {
+  const target = await ctx.runQuery(internal.messaging.noticeTarget, { businessId: args.businessId, userId: args.userId });
+  if (!target) return "nada";
+  const base = { businessId: args.businessId, userId: args.userId, text: args.text };
+  if (target.provider && target.to && providerOf(target.provider).configured() && target.inWindow) {
+    const messageId = await ctx.runMutation(internal.messaging.postNotice, { ...base, channel: target.provider });
+    if (messageId)
+      await ctx.scheduler.runAfter(0, internal.messaging.deliverReply, {
+        messageId,
+        ...(args.postId ? { previewPostId: args.postId } : {}),
+      });
+    return target.provider;
+  }
+  // Fora da janela: fica registrado na conversa (aparece no app) e sai pelo template ou pelo e-mail.
+  await ctx.runMutation(internal.messaging.postNotice, { ...base, channel: "web" });
+  const template = process.env.WHATSAPP_TEMPLATE_RESUMO?.trim();
+  if (target.provider === "whatsapp" && target.to && whatsappProvider.configured() && template) {
+    const res = await whatsappProvider.send(ctx, target.to, [
+      { kind: "template", name: template, language: process.env.WHATSAPP_TEMPLATE_LANG?.trim() || "pt_BR", bodyText: args.text },
+    ]);
+    if (res.sent) return "template";
+  }
+  // Avaliação negativa já tem e-mail próprio (alerts.notify, com opt-in e horário silencioso).
+  if (args.kind === "urgente" || !target.email) return "nada";
+  const subject = args.kind === "resumo" ? `Resumo do dia · ${target.businessName}` : `Boca a Boca · ${target.businessName}`;
+  const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;white-space:pre-wrap">${escapeHtml(
+    toWhatsappText(args.text).replace(/\*/g, ""),
+  )}</div>`;
+  const result = await sendEmail({ to: target.email, subject, html });
+  await ctx.runMutation(internal.reports.save, {
+    businessId: args.businessId,
+    to: target.email,
+    subject: `[boca] ${subject}`,
+    html,
+    status: result.status,
+    error: result.error,
+  });
+  return "email";
+}
+
+const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** Evento do negócio (publicado sozinho, resposta automática, post esperando OK) para quem deve saber. */
+export const notifyEvent = internalAction({
+  args: {
+    businessId: v.id("businesses"),
+    kind: v.union(v.literal("ok"), v.literal("auto")),
+    text: v.string(),
+    postId: v.optional(v.id("posts")),
+  },
+  handler: async (ctx, { businessId, kind, text, postId }): Promise<void> => {
+    const users = await ctx.runQuery(internal.messaging.noticeRecipients, { businessId, kind });
+    for (const userId of users) await deliverNotice(ctx, { businessId, userId, text, kind, postId });
+  },
+});
+
+export const reviewsForNotice = internalQuery({
+  args: { businessId: v.id("businesses"), signalIds: v.array(v.id("signals")) },
+  handler: async (ctx, { businessId, signalIds }) => {
+    const out: Array<{ source: string; rating?: number; text: string; draft?: string }> = [];
+    for (const id of signalIds) {
+      const s = await ctx.db.get(id);
+      if (s && s.businessId === businessId && s.replyStatus !== "aprovada")
+        out.push({ source: s.source, rating: s.rating, text: s.text, draft: s.replyDraft });
+    }
+    return out;
+  },
+});
+
+/** Urgente: avaliação negativa nova vai na hora, com o rascunho, para quem responde avaliações. */
+export const urgentReviews = internalAction({
+  args: { businessId: v.id("businesses"), signalIds: v.array(v.id("signals")) },
+  handler: async (ctx, { businessId, signalIds }): Promise<void> => {
+    const reviews = await ctx.runQuery(internal.messaging.reviewsForNotice, { businessId, signalIds });
+    if (!reviews.length) return;
+    const lines = reviews.map(
+      (r, i) =>
+        `${reviews.length > 1 ? `${i + 1}. ` : ""}${r.rating ? `${r.rating}★ ` : ""}no ${r.source}: “${clip(r.text.replace(/\s+/g, " "), 160)}”${r.draft ? `\nRascunho: “${clip(r.draft, 200)}”` : ""}`,
+    );
+    const text = [
+      `⚠️ *${reviews.length > 1 ? `${reviews.length} avaliações negativas novas` : "Avaliação negativa nova"}*`,
+      ...lines,
+      'Responda "aprova a resposta" ou me diga o que mudar.',
+    ].join("\n");
+    const users = await ctx.runQuery(internal.messaging.noticeRecipients, { businessId, kind: "urgente" });
+    for (const userId of users) await deliverNotice(ctx, { businessId, userId, text, kind: "urgente" });
+  },
+});
+
+/** Pedido de OK: posts que a Nina deixou na fila fora do copiloto (ciclo, botão) — o copiloto já manda os dele. */
+export const okRequests = internalAction({
+  args: { businessId: v.id("businesses"), userId: v.id("users"), postIds: v.array(v.id("posts")) },
+  handler: async (ctx, { businessId, userId, postIds }): Promise<void> => {
+    for (const postId of postIds.slice(0, 2)) {
+      const p = await ctx.runQuery(internal.messaging.previewContext, { businessId, userId, postId });
+      if (!p.ok || p.status !== "aprovacao") continue;
+      await deliverNotice(ctx, {
+        businessId,
+        userId,
+        kind: "ok",
+        text: `📝 A Nina deixou um post esperando o seu OK: *“${p.title}”*. Veja a prévia e decida pelos botões.`,
+        postId,
+      });
+    }
+  },
+});
+
+export const digestContext = internalQuery({
+  args: { businessId: v.id("businesses"), userId: v.id("users") },
+  handler: async (ctx, { businessId, userId }): Promise<DigestData | null> => {
+    const tenant = await membershipOf(ctx, userId, businessId);
+    if (!tenant) return null;
+    const now = Date.now();
+    const since = now - 24 * 3600000;
+    const autoReplies = await ctx.db
+      .query("signals")
+      .withIndex("by_business_batch", (q) => q.eq("businessId", businessId).eq("approvalBatchId", `auto-${brDayKey(now)}`))
+      .take(200);
+    const posts = await ctx.db
+      .query("posts")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .take(80);
+    const visible = posts.filter((p) => visibleToViewer(p.createdByUserId, userId));
+    const jobs = await ctx.db
+      .query("copilotJobs")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId).gte("createdAt", since))
+      .take(50);
+    const snapshot = await ctx.db
+      .query("socialSnapshots")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .first();
+    const signals = await ctx.db
+      .query("signals")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .take(500);
+    const own = signals.filter((s) => !s.competitorId);
+    const stats = computeStats(own);
+    const when = (ms: number) =>
+      new Date(ms).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "short", hour: "2-digit", minute: "2-digit" });
+    return {
+      businessName: tenant.business.name,
+      autoReplies: autoReplies.length,
+      autoPublished: visible
+        .filter((p) => p.status === "publicado" && (p.publishedAt ?? 0) >= since && p.publishMode === "instagram")
+        .map((p) => clip(p.title, 60)),
+      jobsDone: jobs.filter((j) => j.userId === userId && j.status === "ok").map((j) => clip(j.label, 60)),
+      upcoming: visible
+        .filter((p) => p.status === "agendado" && p.scheduledFor >= now && p.scheduledFor < now + 36 * 3600000)
+        .sort((a, b) => a.scheduledFor - b.scheduledFor)
+        .map((p) => ({ title: clip(p.title, 60), when: when(p.scheduledFor) })),
+      awaitingOk: visible.filter((p) => p.status === "aprovacao").length,
+      negativesOpen: own.filter((s) => s.sentiment === "negativo" && s.replyStatus !== "aprovada" && s.date >= now - 30 * 86400000).length,
+      followers: snapshot?.followers ?? null,
+      reach: snapshot?.reach ?? null,
+      rating: stats.averageRating,
+      score: own.length ? stats.score : null,
+    };
+  },
+});
+
+export async function sendDigestTo(ctx: ActionCtx, args: { businessId: Id<"businesses">; userId: Id<"users"> }): Promise<void> {
+  const data = await ctx.runQuery(internal.messaging.digestContext, args);
+  if (!data) return;
+  await deliverNotice(ctx, { ...args, text: digestText(data), kind: "resumo" });
+}
+
+/** Resumo diário (cron decide quem está na hora: scheduled.noticesTick). */
+export const sendDigest = internalAction({
+  args: { businessId: v.id("businesses"), userId: v.id("users") },
+  handler: (ctx, args): Promise<void> => sendDigestTo(ctx, args),
+});

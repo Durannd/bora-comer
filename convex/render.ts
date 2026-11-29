@@ -142,7 +142,7 @@ export const fail = internalMutation({
       await patchState(ctx, post, next);
       // Falhou de vez: quem pediu pelo WhatsApp recebe a prévia mesmo assim (link /previa que gera no celular).
       if (post.serverRender.notifyUserId)
-        await ctx.scheduler.runAfter(0, internal.whatsapp.sendPostPreview, {
+        await ctx.scheduler.runAfter(0, internal.messaging.sendPostPreview, {
           businessId: post.businessId,
           userId: post.serverRender.notifyUserId,
           postId: post._id,
@@ -156,7 +156,7 @@ async function done(ctx: MutationCtx, post: Doc<"posts">) {
   if (!state) return;
   await patchState(ctx, post, { ...state, status: "pronto", progress: 1, error: undefined, finishedAt: Date.now() });
   if (state.notifyUserId)
-    await ctx.scheduler.runAfter(0, internal.whatsapp.sendPostPreview, { businessId: post.businessId, userId: state.notifyUserId, postId: post._id });
+    await ctx.scheduler.runAfter(0, internal.messaging.sendPostPreview, { businessId: post.businessId, userId: state.notifyUserId, postId: post._id });
 }
 
 /** MP4 do servidor no MESMO fluxo do navegador (posts.applyVideoRender → render.url do Reel). */

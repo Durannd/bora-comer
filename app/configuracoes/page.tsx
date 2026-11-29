@@ -8,6 +8,7 @@ import { AppShell } from "@/components/app/app-shell";
 import { IntegrationsConnect } from "@/components/app/integrations-connect";
 import { AlertSettings } from "@/components/app/alert-settings";
 import { AutonomySettings } from "@/components/app/autonomy-settings";
+import { ChannelSettings } from "@/components/app/channel-settings";
 import { KnowledgeSection } from "@/components/app/knowledge-section";
 import { AgentesPage } from "@/components/sections/agentes";
 import { EquipePage } from "@/components/sections/equipe";
@@ -220,9 +221,10 @@ function Config({ business }: { business: Doc<"businesses"> }) {
         <Block
           id="publicacao"
           title="Autonomia e avisos"
-          hint="O que o Boca faz sozinho (posts e respostas) e como ele te avisa no WhatsApp."
+          hint="O que o Boca faz sozinho (posts e respostas) e como ele te avisa no WhatsApp ou no Telegram."
         >
           <AutonomySettings businessId={business._id} />
+          <ChannelSettings businessId={business._id} />
         </Block>
 
         <Block id="alertas" title="Alertas e notificações" hint="Quando avisar você e de quanto em quanto tempo buscar avaliações novas.">

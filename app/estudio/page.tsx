@@ -90,7 +90,7 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
           <StudioTab value="biblioteca" icon={<ImagePlus />} label="Biblioteca" count={mediaCount?.total} />
         </TabsList>
         <div className="ml-auto max-sm:w-full max-sm:[&_button]:min-h-11 max-sm:[&_button]:w-full">
-          <CreatePostButton businessId={business._id} label="Novo post" size="default" />
+          <CreatePostButton businessId={business._id} label="Novo post" size="default" pickFormat />
         </div>
       </div>
 

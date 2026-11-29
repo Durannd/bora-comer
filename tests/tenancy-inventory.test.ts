@@ -89,6 +89,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "vera.answerContent": "conteudo_criar", // conteúdo-resposta + FAQ em rascunho (orçamento da Nina)
   "nina.createPost": "conteudo_criar",
   "nina.reelExtras": "read",
+  "nina.formatAdvice": "conteudo_criar", // S1: dica de formato no Estúdio (só leitura do dossiê)
   "media.generateUploadUrl": "authed",
   "media.create": "midia_enviar",
   "media.list": "read",

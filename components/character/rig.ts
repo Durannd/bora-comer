@@ -117,17 +117,18 @@ type MatKind = "skin" | "cloth" | "hair" | "glossy" | "eye" | "plain" | "metal" 
 function mat(color: THREE.ColorRepresentation, kind: MatKind, extra: Partial<THREE.MeshPhysicalMaterialParameters> = {}) {
   const tint = new THREE.Color(color);
   const base: Record<MatKind, Partial<THREE.MeshPhysicalMaterialParameters>> = {
-    // Pele de animação: difusa e macia, com "pêssego" (sheen) quente e um brilho bem leve.
+    // Pele de animação: difusa e macia. O "pêssego" (sheen) vem do próprio tom de pele e é discreto: forte e
+    // rosado, deixava cara de boneco de plástico (D4). Brilho especular quase nenhum.
     skin: {
-      roughness: 0.62,
-      clearcoat: 0.08,
-      clearcoatRoughness: 0.6,
-      sheen: 0.5,
-      sheenRoughness: 0.55,
-      sheenColor: new THREE.Color("#ffc9b0"),
+      roughness: 0.66,
+      clearcoat: 0.03,
+      clearcoatRoughness: 0.75,
+      sheen: 0.28,
+      sheenRoughness: 0.65,
+      sheenColor: tint.clone().lerp(new THREE.Color("#ffd6c2"), 0.45),
     },
     cloth: { roughness: 0.92, sheen: 0.85, sheenRoughness: 0.8, sheenColor: tint.clone().lerp(new THREE.Color("#ffffff"), 0.55) },
-    hair: { roughness: 0.48, sheen: 0.7, sheenRoughness: 0.35, sheenColor: tint.clone().lerp(new THREE.Color("#ffffff"), 0.22) },
+    hair: { roughness: 0.56, sheen: 0.6, sheenRoughness: 0.35, sheenColor: tint.clone().lerp(new THREE.Color("#ffffff"), 0.22) },
     fur: { roughness: 0.78, sheen: 1, sheenRoughness: 0.6, sheenColor: tint.clone().lerp(new THREE.Color("#ffffff"), 0.6) },
     glossy: { roughness: 0.32, clearcoat: 0.5, clearcoatRoughness: 0.25 },
     rubber: { roughness: 0.7 },
@@ -1613,7 +1614,8 @@ function buildBoneco(c: CharacterConfig): CharacterModel {
 
   // ---- pescoço e cabeça (a cabeça gira no alto do pescoço) ----
   torso.add(mesh(smoothNormals(new THREE.CylinderGeometry(neckR, neckR * 1.12, 0.09, 32)), skin, [0, torsoH * 1.06, 0]));
-  const R = 0.2 * (0.84 + 0.36 * m.cabeca);
+  // Cabeça um tico menor que a do "cabeçudo" de antes (D4): proporção de personagem de animação, não de chaveiro.
+  const R = 0.2 * (0.79 + 0.33 * m.cabeca);
   const h: Head = {
     R,
     sx: 1.02 + (m.rostoLargura - 0.5) * 0.16,

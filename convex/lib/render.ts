@@ -1,6 +1,6 @@
 // Render no servidor (Remotion no Vercel Sandbox): lógica pura compartilhada pela rota do Next
 // (app/api/render), pelo Convex (convex/render.ts) e pelo Estúdio. Nada aqui faz I/O.
-import type { CharacterConfig, CharacterLine } from "./contracts/character";
+import type { CharacterConfig, CharacterLine, PortraitKey } from "./contracts/character";
 import type { Aspect, Slide } from "./slides";
 import { isPlaceholderPhone } from "./text";
 
@@ -33,6 +33,11 @@ export type ReelCharacterInput = {
   modelUrl?: string;
   /** "2d" força a miniatura animada (sem WebGL); padrão: 3D quando há config. */
   mode?: "3d" | "2d";
+  /**
+   * (D4) Retratos de estúdio (URLs; neutro obrigatório): quando existem, o Reel usa SEMPRE o 2D com eles
+   * (navegador e servidor) — boca alterna neutro/falando pela voz, pisca, respira. Vencem o 3D e a miniatura.
+   */
+  portraits?: { neutro: string } & Partial<Record<Exclude<PortraitKey, "neutro">, string>>;
   lines: ReelCharacterLine[];
 };
 
@@ -42,7 +47,7 @@ export type ReelCharacterInput = {
  */
 export function drawableCharacter(c: ReelCharacterInput | undefined): ReelCharacterInput | undefined {
   if (!c) return undefined;
-  if (c.thumbnailUrl) return c;
+  if (c.portraits?.neutro || c.thumbnailUrl) return c;
   return c.mode !== "2d" && c.config ? c : undefined;
 }
 

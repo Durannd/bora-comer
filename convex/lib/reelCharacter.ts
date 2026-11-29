@@ -5,7 +5,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { ActionCtx, QueryCtx } from "../_generated/server";
 import { absoluteThumbUrl, baseModelOf, normalizeConfig, thumbVariant } from "./characterCatalog";
-import type { CharacterAppearances, CharacterConfig, CharacterLine, CharacterScript } from "./contracts/character";
+import type { CharacterAppearances, CharacterConfig, CharacterLine, CharacterScript, PortraitKey } from "./contracts/character";
 import { geminiJson } from "./gemini";
 import { ctaLink, type ReelCharacterInput, type ReelExtras } from "./render";
 import { wordsOf } from "./reel";
@@ -162,7 +162,30 @@ REGRAS: gancho = até 12 palavras, abre o vídeo em até 3 segundos, puxa a aten
 
 // ---------- ligação com o criador (frente D) ----------
 
-export type ActiveCharacter = { id: string; config: CharacterConfig; thumbnailUrl?: string; thumbnailAltUrl?: string; modelUrl?: string };
+export type ActiveCharacter = {
+  id: string;
+  config: CharacterConfig;
+  thumbnailUrl?: string;
+  thumbnailAltUrl?: string;
+  modelUrl?: string;
+  portraits?: ReelCharacterInput["portraits"];
+};
+
+/** Retratos (URL do storage ou caminho público) → URLs que o destino alcança; sem o neutro, nada. */
+export function resolvePortraits(
+  urls: Partial<Record<PortraitKey, string | null | undefined>> | null | undefined,
+  resolve: (u: string) => string | undefined,
+): ReelCharacterInput["portraits"] {
+  if (!urls?.neutro) return undefined;
+  const neutro = resolve(urls.neutro);
+  if (!neutro) return undefined;
+  const out: NonNullable<ReelCharacterInput["portraits"]> = { neutro };
+  for (const k of ["feliz", "falando", "piscando"] as const) {
+    const u = urls[k] ? resolve(urls[k]!) : undefined;
+    if (u) out[k] = u;
+  }
+  return out;
+}
 
 /** Base pública do site (de onde o render no servidor baixa as miniaturas prontas de public/). */
 const siteBase = () => process.env.APP_URL || process.env.SITE_URL || undefined;
@@ -174,7 +197,9 @@ export async function loadCharacter(ctx: Pick<ActionCtx, "runQuery">, businessId
     if (!row?.config) return null;
     const thumbnailUrl = absoluteThumbUrl(row.thumbnailUrl, siteBase());
     const thumbnailAltUrl = thumbnailUrl ? absoluteThumbUrl(row.thumbnailAltUrl, siteBase()) : undefined;
+    const portraits = resolvePortraits(row.portraitUrls, (u) => absoluteThumbUrl(u, siteBase()));
     return {
+      ...(portraits ? { portraits } : {}),
       id: String(row._id),
       config: row.config,
       ...(thumbnailUrl ? { thumbnailUrl } : {}),
@@ -246,6 +271,7 @@ export async function reelCharacterInput(
     ...(active.thumbnailUrl ? { thumbnailUrl: active.thumbnailUrl } : {}),
     ...(active.thumbnailAltUrl ? { thumbnailAltUrl: active.thumbnailAltUrl } : {}),
     ...(active.modelUrl ? { modelUrl: active.modelUrl } : {}),
+    ...(active.portraits ? { portraits: active.portraits } : {}),
   };
 }
 
@@ -288,7 +314,13 @@ export async function reelExtrasFor(ctx: QueryCtx, post: Doc<"posts">): Promise<
   const thumbnailUrl = stored ?? config.thumbnailUrl;
   const thumbnailAltUrl = stored ? undefined : thumbVariant(config.thumbnailUrl);
   const modelUrl = baseModelOf(config.baseModel).kind === "proprio" ? await url(config.baseModel) : undefined;
+  // Retratos de estúdio: storage → URL; caminho público (demo) fica relativo (aqui é o navegador).
+  const p = config.portraits;
+  const portraitUrls: Partial<Record<PortraitKey, string | undefined>> = {};
+  if (p) for (const [k, v] of Object.entries(p) as Array<[PortraitKey, string]>) portraitUrls[k] = v.startsWith("/") ? v : await url(v);
+  const portraits = resolvePortraits(portraitUrls, (u) => u);
   out.character = {
+    ...(portraits ? { portraits } : {}),
     name: config.name,
     config,
     lines,

@@ -42,6 +42,7 @@ import {
   EXPRESSIONS,
   EYE_COLORS,
   HAIR_COLORS,
+  lookChanged,
   MORPHS,
   normalizeConfig,
   PARTS,
@@ -54,10 +55,11 @@ import {
   type Expression,
   type PartSlot,
 } from "@/convex/lib/characterCatalog";
-import type { CharacterAppearances, CharacterConfig } from "@/convex/lib/contracts/character";
+import type { CharacterAppearances, CharacterConfig, PortraitKey } from "@/convex/lib/contracts/character";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { AvaturnDialog } from "./avaturn-dialog";
+import { PortraitPanel } from "./portrait-panel";
 import type { StageFocus } from "./stage";
 
 const CharacterStage = dynamic(() => import("./stage"), {
@@ -75,6 +77,7 @@ type Row = {
   active: boolean;
   thumbnailUrl: string | null;
   modelUrl: string | null;
+  portraitUrls: Partial<Record<PortraitKey, string>> | null;
 };
 
 type Category = "estilo" | "corpo" | "rosto" | "cabelo" | "roupa" | "acessorios" | "cores" | "personalidade" | "voz" | "aparicoes";
@@ -297,8 +300,8 @@ export default function CharacterCreator({ business }: { business: Doc<"business
     });
   }
 
-  async function onSave(makeActive: boolean) {
-    if (!config) return;
+  async function onSave(makeActive: boolean): Promise<Id<"characters"> | null> {
+    if (!config) return null;
     setBusy("salvar");
     try {
       let thumbnailStorageId: Id<"_storage"> | undefined;
@@ -314,8 +317,10 @@ export default function CharacterCreator({ business }: { business: Doc<"business
       setEditingId(id);
       setDirty(false);
       toast.success(makeActive ? `${config.name} é o rosto da marca agora.` : "Personagem salvo.");
+      return id;
     } catch (error) {
       toast.error(errorMessage(error, "Não deu para salvar agora."));
+      return null;
     } finally {
       setBusy(null);
     }
@@ -571,6 +576,16 @@ export default function CharacterCreator({ business }: { business: Doc<"business
         </div>
       </div>
 
+      {/* Sem `key`: salvar um personagem novo no meio da geração não pode remontar o painel ocupado. */}
+      <PortraitPanel
+        businessId={business._id}
+        config={config}
+        portraitUrls={editingRow && !lookChanged(editingRow.config, config) ? editingRow.portraitUrls : null}
+        disabled={busy !== null}
+        // Gera a partir do que está salvo: com mudança pendente (ou personagem novo), salva antes.
+        ensureSaved={async () => (!dirty && editingId ? editingId : onSave(Boolean(editingRow?.active)))}
+      />
+
       {editingRow && (
         <div className="flex flex-wrap gap-2">
           {!editingRow.active && (
@@ -655,9 +670,9 @@ function SavedStrip({
           )}
         >
           <span className="grid size-11 place-items-center overflow-hidden rounded-xl" style={{ background: r.config.colors.fundo }}>
-            {r.thumbnailUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element -- miniatura do storage do Convex
-              <img src={r.thumbnailUrl} alt="" className="size-full object-cover object-top" />
+            {(r.portraitUrls?.neutro ?? r.thumbnailUrl) ? (
+              // eslint-disable-next-line @next/next/no-img-element -- retrato/miniatura do storage do Convex
+              <img src={(r.portraitUrls?.neutro ?? r.thumbnailUrl)!} alt="" className="size-full object-cover object-top" />
             ) : (
               <User className="size-5 opacity-60" />
             )}
@@ -727,8 +742,8 @@ function StylePanel({
             current.kind === "proprio" ? "border-ember bg-ember/5 ring-ember/30 ring-2" : "hover:bg-muted",
           )}
         >
-          <span className="block text-sm font-semibold">Realista (selfie)</span>
-          <span className="text-muted-foreground block text-xs">Seu rosto em 3D, gerado no Avaturn</span>
+          <span className="block text-sm font-semibold">Avatar 3D (Avaturn)</span>
+          <span className="text-muted-foreground block text-xs">Seu rosto em 3D no Avaturn (pede conta lá)</span>
         </button>
       </div>
 
@@ -738,6 +753,7 @@ function StylePanel({
         <p className="text-sm font-semibold">Faça o personagem com o seu rosto</p>
         <p className="text-muted-foreground text-xs">
           A IA lê tom de pele, cabelo, barba, óculos e formato do rosto e monta o boneco estilizado. A foto é apagada logo depois.
+          Quer foto realista no Reel? Em &quot;Ver como fica no Reel&quot;, escolha Foto realista e toque em Com o meu rosto.
         </p>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" className="min-h-10" onClick={onSelfie} disabled={busy !== null}>

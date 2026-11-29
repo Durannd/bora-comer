@@ -9,12 +9,14 @@ import { DEMO_SLUG } from "./businesses";
 import { arrayBufferToBase64 } from "./lib/base64";
 import {
   baseModelOf,
+  DEMO_PORTRAITS,
   DEMO_THUMB,
   defaultConfig,
   demoConfig,
   lookChanged,
   mergeConfigPatch,
   normalizeConfig,
+  portraitStorageIds,
   thumbVariant,
 } from "./lib/characterCatalog";
 import {
@@ -27,7 +29,7 @@ import {
   type SelfieTraits,
   type SelfieVerdict,
 } from "./lib/characterSelfie";
-import type { CharacterConfig } from "./lib/contracts/character";
+import type { CharacterConfig, CharacterPortraits, PortraitKey, PortraitStyle } from "./lib/contracts/character";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
 import { docMutation, requireOwned, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
@@ -46,6 +48,8 @@ export type CharacterRow = {
   thumbnailAltUrl: string | null;
   /** URL do GLB/VRM próprio (estilo realista); null para os modelos do catálogo. */
   modelUrl: string | null;
+  /** (D4) Retratos de estúdio em URL (storage) ou caminho público (demo); null sem retrato. */
+  portraitUrls: Partial<Record<PortraitKey, string>> | null;
 };
 
 async function storageUrl(ctx: QueryCtx | MutationCtx, id: string | undefined): Promise<string | null> {
@@ -61,6 +65,17 @@ async function thumbsOf(ctx: QueryCtx | MutationCtx, config: CharacterConfig): P
   return { thumbnailUrl: config.thumbnailUrl ?? null, thumbnailAltUrl: thumbVariant(config.thumbnailUrl) ?? null };
 }
 
+/** Retratos → URLs (storage) ou caminho público (demo). Sem o neutro resolvido, null. */
+async function portraitUrlsOf(ctx: QueryCtx | MutationCtx, p: CharacterPortraits | undefined): Promise<CharacterRow["portraitUrls"]> {
+  if (!p) return null;
+  const out: Partial<Record<PortraitKey, string>> = {};
+  for (const [k, v] of Object.entries(p) as Array<[PortraitKey, string]>) {
+    const url = v.startsWith("/") ? v : await storageUrl(ctx, v);
+    if (url) out[k] = url;
+  }
+  return out.neutro ? out : null;
+}
+
 async function toRow(ctx: QueryCtx | MutationCtx, doc: Doc<"characters">): Promise<CharacterRow> {
   const config = normalizeConfig(doc.config);
   return {
@@ -70,6 +85,7 @@ async function toRow(ctx: QueryCtx | MutationCtx, doc: Doc<"characters">): Promi
     updatedAt: doc.updatedAt,
     ...(await thumbsOf(ctx, config)),
     modelUrl: baseModelOf(config.baseModel).kind === "proprio" ? await storageUrl(ctx, config.baseModel) : null,
+    portraitUrls: await portraitUrlsOf(ctx, config.portraits),
   };
 }
 
@@ -98,10 +114,14 @@ async function activate(ctx: MutationCtx, businessId: Id<"businesses">, id: Id<"
   await ctx.db.patch(id, { active: true });
 }
 
-/** Arquivos próprios de um config (miniatura e GLB próprio) que deixaram de ser usados. */
+/** Arquivos próprios de um config (miniatura, GLB próprio e retratos) que deixaram de ser usados. */
 async function dropStorage(ctx: MutationCtx, before: CharacterConfig, after: CharacterConfig | null) {
-  const old = [before.thumbnailStorageId, baseModelOf(before.baseModel).kind === "proprio" ? before.baseModel : undefined];
-  const keep = new Set(after ? [after.thumbnailStorageId, after.baseModel] : []);
+  const old = [
+    before.thumbnailStorageId,
+    baseModelOf(before.baseModel).kind === "proprio" ? before.baseModel : undefined,
+    ...portraitStorageIds(before.portraits),
+  ];
+  const keep = new Set(after ? [after.thumbnailStorageId, after.baseModel, ...portraitStorageIds(after.portraits)] : []);
   for (const id of old) {
     if (!id || keep.has(id)) continue;
     const sid = ctx.db.system.normalizeId("_storage", id);
@@ -123,6 +143,16 @@ async function checkUpload(ctx: MutationCtx | QueryCtx, id: string, kind: "image
   const problem = characterUploadProblem(meta ? { contentType: meta.contentType, size: meta.size, createdAt: meta._creationTime } : null, kind, Boolean(media), Date.now());
   if (problem || !sid) throw new ConvexError(problem ?? "Arquivo inválido.");
   return sid;
+}
+
+/**
+ * Retratos continuam valendo enquanto a cara não muda (nome, voz, falas não mexem no retrato). Mudou a cara:
+ * saem (o storage é apagado por dropStorage) e o Reel volta para a miniatura até gerar de novo.
+ */
+function keepPortraits(before: CharacterConfig, after: CharacterConfig) {
+  if (!before.portraits || lookChanged(before, after)) return;
+  after.portraits = before.portraits;
+  if (before.portraitStyle) after.portraitStyle = before.portraitStyle;
 }
 
 // ---------- API pública (criador do Estúdio) ----------
@@ -163,6 +193,9 @@ export const save = tenantMutation({
     delete config.thumbnailUrl;
     // A miniatura própria só entra pelo argumento `thumbnailStorageId` (conferido) ou vem do salvo; nunca do config cru.
     delete config.thumbnailStorageId;
+    // Retratos só vêm do servidor (ação de gerar / demo); do salvo, enquanto a cara não muda.
+    delete config.portraits;
+    delete config.portraitStyle;
     // Arquivos do próprio personagem que já estavam salvos passam direto; só o que é novo é conferido.
     const doc = characterId ? await requireOwned(ctx, "characters", characterId, ctx.tenant) : null;
     const before = doc ? normalizeConfig(doc.config) : null;
@@ -177,6 +210,7 @@ export const save = tenantMutation({
       if (!thumbnailStorageId && before.thumbnailStorageId) config.thumbnailStorageId = before.thumbnailStorageId;
       // Sem miniatura nova e com a mesma cara, a pronta continua valendo.
       if (!config.thumbnailStorageId && before.thumbnailUrl && !lookChanged(before, config)) config.thumbnailUrl = before.thumbnailUrl;
+      keepPortraits(before, config);
       await dropStorage(ctx, before, config);
       await ctx.db.patch(doc._id, { config, updatedAt: now });
       id = doc._id;
@@ -316,8 +350,12 @@ export const patchConfig = internalMutation({
     // Miniatura pronta só enquanto a cara não muda ("deixa o avental verde" invalida a foto laranja).
     if (before.thumbnailUrl && !lookChanged(before, config)) config.thumbnailUrl = before.thumbnailUrl;
     else delete config.thumbnailUrl;
+    delete config.portraits;
+    delete config.portraitStyle;
+    keepPortraits(before, config);
     const now = Date.now();
     if (doc) {
+      await dropStorage(ctx, before, config);
       await ctx.db.patch(doc._id, { config, updatedAt: now });
       return { characterId: doc._id, config };
     }
@@ -342,13 +380,14 @@ export const seedDemo = internalMutation({
       .withIndex("by_business", (q) => q.eq("businessId", business._id))
       .first();
     if (existing) return existing._id;
-    return ctx.db.insert("characters", { businessId: business._id, config: { ...demoConfig(), thumbnailUrl: DEMO_THUMB }, active: true, updatedAt: Date.now() });
+    return ctx.db.insert("characters", { businessId: business._id, config: { ...demoConfig(), thumbnailUrl: DEMO_THUMB, portraits: DEMO_PORTRAITS, portraitStyle: "estilizado" }, active: true, updatedAt: Date.now() });
   },
 });
 
 /**
- * Migração (idempotente): põe a miniatura pronta no "Seu Bora" já semeado da demo, se ele ainda tem a cara do
- * exemplo e não tem miniatura própria. `npx convex run characters:backfillDemoThumb`.
+ * Migração (idempotente): põe a miniatura pronta (sem miniatura própria) e os retratos de estúdio (sem
+ * retrato) no "Seu Bora" já semeado da demo, se ele ainda tem a cara do exemplo.
+ * `npx convex run characters:backfillDemoThumb`.
  */
 export const backfillDemoThumb = internalMutation({
   args: { businessId: v.optional(v.id("businesses")) },
@@ -365,10 +404,60 @@ export const backfillDemoThumb = internalMutation({
     let updated = 0;
     for (const doc of rows) {
       const config = normalizeConfig(doc.config);
-      if (config.thumbnailStorageId || config.thumbnailUrl === DEMO_THUMB || lookChanged(config, demo)) continue;
-      await ctx.db.patch(doc._id, { config: { ...config, thumbnailUrl: DEMO_THUMB } });
+      if (lookChanged(config, demo)) continue;
+      const next = { ...config };
+      // Miniatura pronta: só sem miniatura própria. Retratos de estúdio (D4): só sem retrato nenhum.
+      if (!config.thumbnailStorageId && config.thumbnailUrl !== DEMO_THUMB) next.thumbnailUrl = DEMO_THUMB;
+      if (!config.portraits) Object.assign(next, { portraits: DEMO_PORTRAITS, portraitStyle: "estilizado" as const });
+      if (next.thumbnailUrl === config.thumbnailUrl && next.portraits === config.portraits) continue;
+      await ctx.db.patch(doc._id, { config: next });
       updated++;
     }
     return { updated, checked: rows.length };
+  },
+});
+
+// ---------- Retratos de estúdio (D4; a ação fica em portraitsNode.ts, runtime Node) ----------
+
+/** Cobra o conjunto de retratos do orçamento do dia (antes de chamar o gerador). */
+export const chargePortraits = internalMutation({
+  args: { businessId: v.id("businesses"), units: v.number() },
+  handler: async (ctx, { businessId, units }) => consumeBudget(ctx, businessId, units),
+});
+
+/** Grava os retratos gerados no personagem (apaga os anteriores do storage). */
+export const attachPortraits = internalMutation({
+  args: {
+    businessId: v.id("businesses"),
+    characterId: v.id("characters"),
+    portraits: v.object({
+      neutro: v.id("_storage"),
+      feliz: v.optional(v.id("_storage")),
+      falando: v.optional(v.id("_storage")),
+      piscando: v.optional(v.id("_storage")),
+    }),
+    style: v.union(v.literal("estilizado"), v.literal("realista"), v.literal("mascote")),
+  },
+  handler: async (ctx, { businessId, characterId, portraits, style }): Promise<boolean> => {
+    const doc = await ctx.db.get(characterId);
+    const ids = Object.values(portraits).filter(Boolean) as Id<"_storage">[];
+    // Personagem apagado (ou de outro negócio) no meio da geração: joga fora o que foi gerado.
+    if (!doc || doc.businessId !== businessId) {
+      for (const id of ids) await ctx.storage.delete(id).catch(() => undefined);
+      return false;
+    }
+    const before = normalizeConfig(doc.config);
+    const next: CharacterConfig = { ...before, portraits: portraits as CharacterPortraits, portraitStyle: style as PortraitStyle };
+    await dropStorage(ctx, before, next);
+    await ctx.db.patch(doc._id, { config: next, updatedAt: Date.now() });
+    return true;
+  },
+});
+
+/** Apaga arquivos temporários (selfie usada no retrato, sobras de uma geração que falhou). */
+export const discardFiles = internalMutation({
+  args: { storageIds: v.array(v.id("_storage")) },
+  handler: async (ctx, { storageIds }) => {
+    for (const id of storageIds) await ctx.storage.delete(id).catch(() => undefined);
   },
 });

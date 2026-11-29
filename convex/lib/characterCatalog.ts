@@ -1,7 +1,15 @@
 // Catálogo do personagem/influencer digital (lógica pura, sem I/O): modelos-base, sliders, peças,
 // paletas, vozes e a normalização do `CharacterConfig`. Fonte única para o criador (components/character),
 // o backend (convex/characters.ts), o copiloto (patchConfig) e o Reel. Testado em tests/character.test.ts.
-import type { CharacterAppearances, CharacterConfig, CharacterStyle, CharacterVoice } from "./contracts/character";
+import type {
+  CharacterAppearances,
+  CharacterConfig,
+  CharacterPortraits,
+  CharacterStyle,
+  CharacterVoice,
+  PortraitKey,
+  PortraitStyle,
+} from "./contracts/character";
 
 // ---------- Modelos-base ----------
 
@@ -270,6 +278,44 @@ export function thumbVariant(path: string | undefined): string | undefined {
   return path ? THUMB_VARIANTS[path] : undefined;
 }
 
+// ---------- retratos de estúdio (frente D4) ----------
+
+export const PORTRAIT_KEYS_ALL: PortraitKey[] = ["neutro", "feliz", "falando", "piscando"];
+export const PORTRAIT_STYLES: PortraitStyle[] = ["estilizado", "realista", "mascote"];
+/** Conjunto pronto do "Seu Bora" (public/characters/portraits/seu-bora/*.png), gerado com o mesmo pipeline. */
+export const DEMO_PORTRAITS: CharacterPortraits = {
+  neutro: "/characters/portraits/seu-bora/neutro.png",
+  feliz: "/characters/portraits/seu-bora/feliz.png",
+  falando: "/characters/portraits/seu-bora/falando.png",
+  piscando: "/characters/portraits/seu-bora/piscando.png",
+};
+
+/** Caminho público de retrato pronto (nada de URL externa vinda do cliente). */
+export function isPublicPortrait(path: unknown): path is string {
+  return typeof path === "string" && /^\/characters\/portraits\/[a-z0-9-]+\/(neutro|feliz|falando|piscando)\.png$/.test(path);
+}
+const STORAGE_ID = /^[a-z0-9]{16,64}$/i;
+
+/** Retratos válidos (storageId ou caminho público); sem neutro, nada. */
+export function normalizePortraits(input: unknown): CharacterPortraits | undefined {
+  if (!isObj(input)) return undefined;
+  const ok = (v: unknown): v is string => typeof v === "string" && (STORAGE_ID.test(v) || isPublicPortrait(v));
+  if (!ok(input.neutro)) return undefined;
+  const out: CharacterPortraits = { neutro: input.neutro };
+  for (const k of ["feliz", "falando", "piscando"] as const) if (ok(input[k])) out[k] = input[k];
+  return out;
+}
+
+/** storageIds dos retratos (os caminhos públicos da demo ficam de fora: não são do storage). */
+export function portraitStorageIds(p: CharacterPortraits | undefined): string[] {
+  return p ? Object.values(p).filter((v): v is string => typeof v === "string" && !v.startsWith("/")) : [];
+}
+
+/** Estilo padrão do retrato pelo modelo-base (o dono pode escolher outro ao gerar). */
+export function defaultPortraitStyle(config: CharacterConfig): PortraitStyle {
+  return config.style === "mascote" ? "mascote" : config.style === "realista" ? "realista" : "estilizado";
+}
+
 /**
  * URL absoluta para o render no servidor: URL do storage passa direto; caminho público ("/characters/...")
  * ganha a base do site (APP_URL/SITE_URL, só https público). Sem base válida, undefined (o Reel sai sem o personagem).
@@ -355,6 +401,9 @@ export function normalizeConfig(input: unknown): CharacterConfig {
   if (isPublicThumb(pub)) out.thumbnailUrl = pub;
   const logo = str(input.logoText, 18);
   if (logo) out.logoText = logo;
+  const portraits = normalizePortraits(input.portraits);
+  if (portraits) out.portraits = portraits;
+  if (portraits && PORTRAIT_STYLES.includes(input.portraitStyle as PortraitStyle)) out.portraitStyle = input.portraitStyle as PortraitStyle;
   return out;
 }
 

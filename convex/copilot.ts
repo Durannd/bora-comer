@@ -46,6 +46,9 @@ import {
   parseSse,
   reviewsNotice,
   buildSystemPrompt,
+  emptyAnswerFallback,
+  dropUnbackedDone,
+  writeErrorHint,
   importanceLabel,
   compactReviews,
   isWriteTool,
@@ -284,7 +287,11 @@ export async function startTurn(
     toolCalls: [],
     createdAt: now + 1,
     channel,
-    origin: { userId, ...(args.phone ? { phone: args.phone } : {}), ...(args.telegramUserId ? { telegramUserId: args.telegramUserId } : {}) },
+    origin: {
+      userId,
+      ...(args.phone ? { phone: args.phone } : {}),
+      ...(args.telegramUserId ? { telegramUserId: args.telegramUserId } : {}),
+    },
   });
   await ctx.scheduler.runAfter(0, internal.copilot.respond, { messageId });
   return { threadId: id, messageId };
@@ -319,7 +326,8 @@ export function actionsOf(msg: Pick<Doc<"chatMessages">, "pendingAction" | "pend
   return msg.pendingAction ? [msg.pendingAction] : [];
 }
 
-export type ConfirmResult = { ok: boolean; message: string; needsFinal?: boolean; batch?: boolean };
+/** `already`: o cartão já tinha sido resolvido (2º toque/callback repetido): o canal não responde nada. */
+export type ConfirmResult = { ok: boolean; message: string; needsFinal?: boolean; batch?: boolean; already?: boolean };
 
 /**
  * O dono confirma (ou recusa) a(s) ação(ões) proposta(s) pelo copiloto. Nunca lança depois de validar:
@@ -379,7 +387,7 @@ export async function resolvePendingAction(
   if (denied) throw new ConvexError(denied);
   if (items.every((i) => i.outcome)) {
     const failed = items.every((i) => i.outcome?.status === "erro");
-    return { ok: !failed, message: "Esta ação já foi resolvida." };
+    return { ok: !failed, message: "Esta ação já foi resolvida.", already: true };
   }
   const now = Date.now();
   const open = items.map((item, index) => ({ item, index })).filter(({ item }) => !item.outcome);
@@ -564,7 +572,10 @@ async function describeWrite(
       // Pedido detalhado (formato, fotos, objetivo, personagem): guardado em `extras` com os nomes que a
       // Nina aceita format, mediaIds e objetivo direto (runJob); o resto vai no brief.
       const extras: Record<string, unknown> = {};
-      const formato = s("formato");
+      // Revalidação no clique: chegam os args já montados (com `extras`), e não os do modelo.
+      const prev = args.extras && typeof args.extras === "object" ? (args.extras as Record<string, unknown>) : {};
+      const prevText = (k: string) => (typeof prev[k] === "string" ? (prev[k] as string).trim() : "");
+      const formato = s("formato") || prevText("formatoPedido");
       if (formato && !["reel", "carrossel", "post", "story"].includes(formato))
         return { erro: "formato inválido (reel, carrossel, post ou story)" };
       if (formato) {
@@ -572,7 +583,11 @@ async function describeWrite(
         if (FORMAT_OF[formato]) extras.format = FORMAT_OF[formato];
         label += ` · ${formato === "post" ? "post de foto" : formato}`;
       }
-      const fotos = s("fotos").slice(0, 400);
+      const fotos = (
+        s("fotos") ||
+        (Array.isArray(prev.mediaIds) ? prev.mediaIds.filter((x) => typeof x === "string").join(" ") : "") ||
+        prevText("fotosDescricao")
+      ).slice(0, 400);
       if (fotos) {
         const visible = new Set(media.map((m) => m._id as string));
         const ids = fotos
@@ -587,12 +602,12 @@ async function describeWrite(
           label += ` · fotos: “${short(extras.fotosDescricao, 60)}”`;
         }
       }
-      const objetivo = s("objetivo");
+      const objetivo = s("objetivo") || prevText("objetivo");
       if (objetivo && ["alcance", "engajamento", "venda"].includes(objetivo)) {
         extras.objetivo = objetivo;
         label += ` · objetivo: ${objetivo}`;
       }
-      if (args.com_personagem === true) {
+      if (args.com_personagem === true || prev.comPersonagem === true) {
         extras.comPersonagem = true;
         label += " · com gente aparecendo";
       }
@@ -698,8 +713,10 @@ async function describeWrite(
         return { label: `Trocar a legenda de ${title}`, args: { post_id: p._id, legenda } };
       }
       if (tool === "reagendar_post") {
+        // Na proposta vem texto do modelo; na revalidação do clique, o número já gravado no cartão.
         const q = s("quando");
-        const at = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(q) ? Date.parse(`${q}:00-03:00`) : NaN;
+        const at =
+          typeof args.quando === "number" ? args.quando : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(q) ? Date.parse(`${q}:00-03:00`) : NaN;
         if (!Number.isFinite(at)) return { erro: "use o formato AAAA-MM-DDTHH:MM (horário de Brasília)" };
         if (at < Date.now() + 5 * 60000 || at > Date.now() + 60 * 86400000)
           return { erro: "escolha um horário entre daqui a 5 minutos e os próximos 60 dias" };
@@ -743,7 +760,9 @@ async function describeWrite(
     case "responder_pergunta_ia": {
       const pergunta = s("pergunta").slice(0, 200);
       return {
-        label: pergunta ? `Responder “${short(pergunta, 80)}” no FAQ e num post (Vera + Nina)` : "Gerar conteúdo-resposta para uma pergunta em que a IA não cita a casa (Vera + Nina)",
+        label: pergunta
+          ? `Responder “${short(pergunta, 80)}” no FAQ e num post (Vera + Nina)`
+          : "Gerar conteúdo-resposta para uma pergunta em que a IA não cita a casa (Vera + Nina)",
         args: pergunta ? { pergunta } : {},
         type: "post",
       };
@@ -870,7 +889,17 @@ async function executeWrite(
 ): Promise<string> {
   // Trabalho assíncrono: ligado à conversa que pediu (o resultado ou a falha volta como mensagem, no canal do pedido).
   const job = (label: string, jobArgs: Record<string, unknown>) =>
-    startJob(ctx, { businessId, userId, threadId, tool, args: jobArgs, label, channel: origin.channel, phone: origin.phone, telegramUserId: origin.telegramUserId });
+    startJob(ctx, {
+      businessId,
+      userId,
+      threadId,
+      tool,
+      args: jobArgs,
+      label,
+      channel: origin.channel,
+      phone: origin.phone,
+      telegramUserId: origin.telegramUserId,
+    });
   // Revalida (ids do mesmo negócio, papel, estado): o estado pode ter mudado entre a proposta e o clique.
   const checked = await describeWrite(ctx.db, businessId, role, tool, raw, userId);
   if ("erro" in checked) throw new ConvexError(checked.erro);
@@ -1528,7 +1557,9 @@ export const setNoticeChannel = tenantMutation({
   args: { channel: v.union(v.literal("whatsapp"), v.literal("telegram"), v.null()) },
   handler: async (ctx, { businessId, channel }): Promise<void> => {
     if (channel && !(await hasChannel(ctx, businessId, ctx.tenant.userId, channel)))
-      throw new ConvexError(channel === "telegram" ? "Conecte o Telegram antes de escolher." : "Cadastre seu WhatsApp na tela Equipe antes de escolher.");
+      throw new ConvexError(
+        channel === "telegram" ? "Conecte o Telegram antes de escolher." : "Cadastre seu WhatsApp na tela Equipe antes de escolher.",
+      );
     await setNoticeChannelFor(ctx, businessId, ctx.tenant.userId, channel);
   },
 });
@@ -2498,6 +2529,7 @@ export const respond = internalAction({
                 role: context.role,
                 channel: context.channel,
                 prefs: context.prefs,
+                now: started,
               }),
             },
           ],
@@ -2509,13 +2541,18 @@ export const respond = internalAction({
       const proposals: PendingAction[] = [];
       const autoDone: Array<{ tool: string; label: string; result: string }> = [];
       let pending: PendingAction | undefined;
+      // Último erro de ferramenta de escrita: vira a resposta se as voltas acabarem sem texto.
+      let lastWriteError: { tool: string; erro: string } | undefined;
       let answer = "";
       let finalText: string | undefined;
       // Mesmo pós-processamento no parcial e no final: "Feito!" e "4.31" nunca piscam na tela.
+      // Ação alegada sem nenhuma ferramenta de escrita no turno ("Post aprovado." sem cartão nem execução).
+      const unbacked = (text: string) =>
+        pending || autoDone.length || toolCalls.some((c) => isWriteTool(c.name)) ? text : dropUnbackedDone(text, question);
       const polish = (text: string) =>
         fixStrayDecimals(
           dropPhantomProgress(
-            dropPrematureDone(dropPhantomCardMention(stripIds(text), Boolean(pending)), Boolean(pending)),
+            dropPrematureDone(dropPhantomCardMention(unbacked(stripIds(text)), Boolean(pending)), Boolean(pending)),
             Boolean(pending) || autoDone.length > 0 || context.runningJobs > 0 || context.runningAgents > 0,
           ),
         );
@@ -2555,7 +2592,8 @@ export const respond = internalAction({
         }
         const calls = result.parts.filter((p) => p.functionCall);
         timing.push(`r${i}:${mode}:${Date.now() - t0}ms:${calls.length ? calls.map((c) => c.functionCall!.name).join("+") : "texto"}`);
-        if (!calls.length || sensitive) {
+        // Última volta (modo NONE) que ainda assim chamou ferramenta: não executa nada; vale o texto, se houver.
+        if (!calls.length || sensitive || last) {
           answer = textOf(result.parts);
           if (answer && result.finishReason === "MAX_TOKENS") answer = trimToLastSentence(answer);
           if (sensitive && !answer)
@@ -2618,8 +2656,9 @@ export const respond = internalAction({
             args: JSON.stringify(args),
           });
           if ("erro" in checked) {
+            lastWriteError = { tool: name, erro: checked.erro };
             responses[k] = {
-              response: wrap({ erro: checked.erro }),
+              response: wrap({ erro: checked.erro, ...writeErrorHint(name, Date.now()) }),
               call: { name, args: JSON.stringify(args).slice(0, 500), status: "erro", resultSummary: short(checked.erro, 100) },
               ...(checked.final ? { stop: checked.erro } : {}),
             };
@@ -2633,6 +2672,7 @@ export const respond = internalAction({
           if (checked.auto) {
             const out = await ctx.runMutation(internal.copilot.executeAuto, { messageId, tool: name, args: argsJson });
             if (out.ok) autoDone.push({ tool: name, label: checked.label, result: out.message });
+            else lastWriteError = { tool: name, erro: out.message };
             responses[k] = {
               response: wrap(
                 out.ok
@@ -2684,10 +2724,7 @@ export const respond = internalAction({
 
       await inflight;
       if (finalText !== undefined) answer = finalText;
-      if (!answer)
-        answer = pending
-          ? "Posso fazer isso por você? Confirme no cartão abaixo."
-          : "Não consegui montar uma resposta agora. Pode reformular?";
+      if (!answer) answer = emptyAnswerFallback(Boolean(pending), lastWriteError);
       const suggestions = pending
         ? []
         : followUpSuggestions(

@@ -7,6 +7,7 @@
 import type { GenericDatabaseReader } from "convex/server";
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { DEMO_LOGIN } from "../../lib/demo-login";
 import { phoneVariants } from "./whatsapp";
 
 type DbCtx = { db: GenericDatabaseReader<DataModel> };
@@ -145,6 +146,26 @@ export async function membershipsOfTelegram(ctx: DbCtx, tgUserId: string): Promi
   return rows;
 }
 
+/**
+ * Demo: a membership principal, a da conta compartilhada (demo@bocaaboca.app, papel equipe). Todo Telegram
+ * da demo age como essa mesma entidade, mesmo que o código tenha sido gerado numa sessão de convidado
+ * (visitante anônimo legado), que não aprova nem publica. Null se a conta ainda não entrou na demo.
+ */
+export async function demoPrincipalMembership(ctx: DbCtx, businessId: Id<"businesses">): Promise<Doc<"memberships"> | null> {
+  const users = await ctx.db
+    .query("users")
+    .withIndex("email", (q) => q.eq("email", DEMO_LOGIN.email))
+    .take(5);
+  for (const u of users) {
+    const m = await ctx.db
+      .query("memberships")
+      .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", u._id))
+      .unique();
+    if (m) return m;
+  }
+  return null;
+}
+
 /** Demo: liga mais um Telegram à membership (sem derrubar os outros; acima do limite sai o mais antigo). */
 export async function addDemoLink(ctx: MutationCtx, membership: Doc<"memberships">, tgUserId: string, now: number): Promise<void> {
   // Vínculo de antes desta regra (no campo): vira linha da tabela, como o mais antigo.
@@ -182,7 +203,8 @@ export async function removeTelegram(
   tgUserId: string,
   filter: { onlyUser?: Id<"users">; exceptUser?: Id<"users"> } = {},
 ): Promise<{ left: boolean }> {
-  const hit = (userId: Id<"users">) => (!filter.onlyUser || userId === filter.onlyUser) && (!filter.exceptUser || userId !== filter.exceptUser);
+  const hit = (userId: Id<"users">) =>
+    (!filter.onlyUser || userId === filter.onlyUser) && (!filter.exceptUser || userId !== filter.exceptUser);
   let left = false;
   const rows = await ctx.db
     .query("memberships")

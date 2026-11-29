@@ -65,7 +65,8 @@ export function routeEvent(event: Pick<InboundEvent, "kind" | "payload">, who: {
   if (action?.kind === "aprovar_post" || action?.kind === "rejeitar_post")
     return { type: "post_decision", postId: action.postId, decision: action.kind };
   if (action?.kind === "editar_post") return { type: "edit_post" };
-  if (cmd === "trocar_negocio" || (!who.hasCurrent && who.candidates > 1)) return { type: "ask_business", byCommand: cmd === "trocar_negocio" };
+  if (cmd === "trocar_negocio" || (!who.hasCurrent && who.candidates > 1))
+    return { type: "ask_business", byCommand: cmd === "trocar_negocio" };
   if (!who.hasCurrent) return { type: "no_current" };
   switch (event.kind) {
     case "text":
@@ -104,7 +105,8 @@ export function defaultFilename(provider: Provider, mime: string, at: number): s
   return `${provider}-${new Date(at).toISOString().slice(0, 19).replace(/[:T]/g, "-")}.${ext}`;
 }
 
-export const mediaReceivedText = (video: boolean) => `Recebi ${video ? "o vídeo" : "a foto"}! Já está na biblioteca e a Nina está analisando…`;
+export const mediaReceivedText = (video: boolean) =>
+  `Recebi ${video ? "o vídeo" : "a foto"}! Já está na biblioteca e a Nina está analisando…`;
 export const captionQuestion = (provider: Provider, video: boolean, caption: string) =>
   `Mandei ${video ? "um vídeo" : "uma foto"} pela biblioteca do ${PROVIDER_LABEL[provider]} com esta legenda: ${caption}`;
 export const mediaTooBigText = (maxBytes: number) => `Arquivo acima de ${Math.round(maxBytes / (1024 * 1024))} MB. Envie um corte menor.`;
@@ -120,10 +122,17 @@ export function businessListMessage(byCommand: boolean, candidates: Array<{ busi
   };
 }
 
-export type ConfirmOutcome = { ok: boolean; message: string; needsFinal?: boolean; batch?: boolean };
+export type ConfirmOutcome = { ok: boolean; message: string; needsFinal?: boolean; batch?: boolean; already?: boolean };
 
-/** Resultado do botão ✅/✖️: o 2º toque (irreversível) ou o texto do resultado. */
-export function confirmMessages(out: ConfirmOutcome, route: { kind: "confirmar" | "cancelar" | "confirmar_final"; messageId: string }): OutMsg[] {
+/**
+ * Resultado do botão ✅/✖️: o 2º toque (irreversível) ou o texto do resultado. Cartão já resolvido (toque
+ * duplo, callback repetido): nada; o resultado do 1º toque já foi mandado e o clique já foi respondido.
+ */
+export function confirmMessages(
+  out: ConfirmOutcome,
+  route: { kind: "confirmar" | "cancelar" | "confirmar_final"; messageId: string },
+): OutMsg[] {
+  if (out.already) return [];
   if (out.needsFinal)
     return [
       {
@@ -135,16 +144,13 @@ export function confirmMessages(out: ConfirmOutcome, route: { kind: "confirmar" 
         ],
       },
     ];
-  const text =
-    out.message === "Esta ação já foi resolvida."
-      ? out.message
-      : out.batch
-        ? toWhatsappText(out.message)
-        : out.ok
-          ? route.kind !== "cancelar"
-            ? `✅ Feito: ${out.message}.`
-            : "Cancelado."
-          : `Não deu: ${out.message}`;
+  const text = out.batch
+    ? toWhatsappText(out.message)
+    : out.ok
+      ? route.kind !== "cancelar"
+        ? `✅ Feito: ${out.message}.`
+        : "Cancelado."
+      : `Não deu: ${out.message}`;
   return [{ kind: "text", text }];
 }
 
@@ -201,7 +207,11 @@ export function previewMessages(p: PreviewData, postId: string, link: string, pr
   if (p.videoUrl && !p.videoTooBig) {
     messages.push({ kind: "video", link: p.videoUrl, caption: `${header}\n\n${p.caption}` });
   } else if (p.imageUrls.length) {
-    messages.push({ kind: "images", links: p.imageUrls.slice(0, LIMITS[provider].maxImagesPerGroup), caption: `${header}\n\n${p.caption}` });
+    messages.push({
+      kind: "images",
+      links: p.imageUrls.slice(0, LIMITS[provider].maxImagesPerGroup),
+      caption: `${header}\n\n${p.caption}`,
+    });
   } else {
     messages.push({ kind: "text", text: `${header}\n\n${p.caption}` });
   }
@@ -227,4 +237,3 @@ export function previewMessages(p: PreviewData, postId: string, link: string, pr
   });
   return messages;
 }
-

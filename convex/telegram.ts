@@ -22,7 +22,15 @@ import {
   TELEGRAM_API,
   telegramConfig,
 } from "./lib/messaging/telegram";
-import { addDemoLink, DEMO_TELEGRAM_LIMIT, removeAllDemoLinks, removeTelegram, telegramsOfMembership } from "./lib/telegramLinks";
+import {
+  addDemoLink,
+  DEMO_TELEGRAM_LIMIT,
+  demoPrincipalMembership,
+  planDemoLink,
+  removeAllDemoLinks,
+  removeTelegram,
+  telegramsOfMembership,
+} from "./lib/telegramLinks";
 import { tenantMutation, tenantQuery, membershipOf } from "./lib/tenancy";
 import { phoneVariants } from "./lib/whatsapp";
 
@@ -86,7 +94,9 @@ async function bumpAttempts(ctx: MutationCtx, session: Doc<"telegramSessions">, 
 }
 
 const overLimit = (session: Doc<"telegramSessions">, now: number) =>
-  session.linkAttemptsAt !== undefined && now - session.linkAttemptsAt < LINK_ATTEMPTS.windowMs && (session.linkAttempts ?? 0) >= LINK_ATTEMPTS.max;
+  session.linkAttemptsAt !== undefined &&
+  now - session.linkAttemptsAt < LINK_ATTEMPTS.windowMs &&
+  (session.linkAttempts ?? 0) >= LINK_ATTEMPTS.max;
 
 /** /start com formato de código inválido: conta como tentativa errada. */
 export const failLinkAttempt = internalMutation({
@@ -117,11 +127,17 @@ export const linkByCode = internalMutation({
       .unique();
     if (!row || !linkCodeUsable(row, now)) return bumpAttempts(ctx, session, now);
     await ctx.db.patch(row._id, { usedAt: now });
-    const membership = await ctx.db.get(row.membershipId);
-    const tenant = membership ? await membershipOf(ctx, row.userId, row.businessId) : null;
-    if (!membership || !tenant || membership.userId !== row.userId || membership.businessId !== row.businessId)
+    const source = await ctx.db.get(row.membershipId);
+    const sourceTenant = source ? await membershipOf(ctx, row.userId, row.businessId) : null;
+    if (!source || !sourceTenant || source.userId !== row.userId || source.businessId !== row.businessId)
       return bumpAttempts(ctx, session, now);
-    await removeTelegram(ctx, tgUserId, { exceptUser: row.userId });
+    // Demo: o Telegram age sempre como a conta compartilhada (papel equipe), nunca como o convidado que
+    // gerou o código. Sem a conta principal na demo, fica a membership do código (como antes).
+    const principal = sourceTenant.business.isDemo ? await demoPrincipalMembership(ctx, row.businessId) : null;
+    const principalTenant = principal ? await membershipOf(ctx, principal.userId, principal.businessId) : null;
+    const membership = principal && principalTenant ? principal : source;
+    const tenant = principal && principalTenant ? principalTenant : sourceTenant;
+    await removeTelegram(ctx, tgUserId, { exceptUser: membership.userId });
     if (tenant.business.isDemo) await addDemoLink(ctx, membership, tgUserId, now);
     else await ctx.db.patch(membership._id, { telegramUserId: tgUserId });
     await ctx.db.patch(session._id, {
@@ -183,6 +199,100 @@ async function unlinkAll(ctx: MutationCtx, tgUserId: string, onlyUser?: Id<"user
 export const unlinkAccount = internalMutation({
   args: { tgUserId: v.string() },
   handler: (ctx, { tgUserId }) => unlinkAll(ctx, tgUserId),
+});
+
+/**
+ * Migração (idempotente; rodar uma vez pós-deploy, `dryRun: true` só conta): vínculos de Telegram da demo
+ * feitos numa sessão de convidado passam para a membership principal (conta compartilhada, papel equipe),
+ * mantendo a data do vínculo; as sessões dessas contas passam a agir como a conta principal (a conversa
+ * recomeça, já que a antiga é do convidado). Acima do limite saem os vínculos mais antigos.
+ */
+export const migrateDemoGuestLinks = internalMutation({
+  args: { dryRun: v.optional(v.boolean()) },
+  handler: async (ctx, { dryRun }) => {
+    const report = { moved: 0, merged: 0, sessions: 0, evicted: 0, semPrincipal: 0 };
+    const demos = (await ctx.db.query("businesses").collect()).filter((b) => b.isDemo);
+    for (const business of demos) {
+      const principal = await demoPrincipalMembership(ctx, business._id);
+      const members = await ctx.db
+        .query("memberships")
+        .withIndex("by_business_user", (q) => q.eq("businessId", business._id))
+        .collect();
+      // Contas do Telegram que estão em memberships que não são a principal (tabela + campo antigo).
+      const moving = new Map<string, number>();
+      for (const m of members) {
+        if (principal && m._id === principal._id) continue;
+        if (m.telegramUserId) {
+          if (!moving.has(m.telegramUserId)) moving.set(m.telegramUserId, 0);
+          if (principal && !dryRun) await ctx.db.patch(m._id, { telegramUserId: undefined });
+        }
+        const links = await ctx.db
+          .query("telegramLinks")
+          .withIndex("by_membership", (q) => q.eq("membershipId", m._id))
+          .collect();
+        for (const l of links) {
+          moving.set(l.telegramUserId, Math.max(moving.get(l.telegramUserId) ?? 0, l.linkedAt));
+          if (principal && !dryRun) await ctx.db.delete(l._id);
+        }
+      }
+      if (!moving.size) continue;
+      if (!principal) {
+        report.semPrincipal += moving.size;
+        continue;
+      }
+      const existing = await ctx.db
+        .query("telegramLinks")
+        .withIndex("by_membership", (q) => q.eq("membershipId", principal._id))
+        .collect();
+      const have = new Map(existing.map((l) => [l.telegramUserId, l]));
+      if (principal.telegramUserId && !have.has(principal.telegramUserId)) moving.set(principal.telegramUserId, 0);
+      for (const [tg, linkedAt] of moving) {
+        const same = have.get(tg);
+        if (same) {
+          report.merged++;
+          if (!dryRun && linkedAt > same.linkedAt) await ctx.db.patch(same._id, { linkedAt });
+        } else {
+          report.moved++;
+          if (!dryRun)
+            await ctx.db.insert("telegramLinks", {
+              membershipId: principal._id,
+              businessId: business._id,
+              userId: principal.userId,
+              telegramUserId: tg,
+              linkedAt,
+            });
+        }
+        const session = await ctx.db
+          .query("telegramSessions")
+          .withIndex("by_user", (q) => q.eq("tgUserId", tg))
+          .unique();
+        if (session && session.userId !== principal.userId && (!session.businessId || session.businessId === business._id)) {
+          report.sessions++;
+          if (!dryRun)
+            await ctx.db.patch(session._id, {
+              businessId: business._id,
+              userId: principal.userId,
+              threadId: undefined,
+              pendingInboundId: undefined,
+            });
+        }
+      }
+      if (dryRun) continue;
+      if (principal.telegramUserId) await ctx.db.patch(principal._id, { telegramUserId: undefined });
+      // Limite de Telegrams da demo: os mais antigos saem (mesma regra do vínculo novo).
+      const all = await ctx.db
+        .query("telegramLinks")
+        .withIndex("by_membership", (q) => q.eq("membershipId", principal._id))
+        .collect();
+      const newest = [...all].sort((a, b) => b.linkedAt - a.linkedAt)[0];
+      if (newest) {
+        const { evict } = planDemoLink(all, newest.telegramUserId, DEMO_TELEGRAM_LIMIT);
+        for (const l of evict) await ctx.db.delete(l._id);
+        report.evicted += evict.length;
+      }
+    }
+    return report;
+  },
 });
 
 // ---------- Ajustes (app) ----------

@@ -204,6 +204,9 @@ export function publishPlan(post: {
   aspect?: string;
   slideImageUrls?: Array<string | null>;
   imageTakeUrls?: Array<string | null>;
+  /** Gancho e textos dos cortes: se houver texto, foto crua (sem o texto gravado) nunca vai ao ar. */
+  hook?: string;
+  takes?: Array<{ overlay: string }>;
 }): PublishPlan {
   if (post.format === "reel") {
     if (post.render.status === "pronto" && isPublicUrl(post.render.url)) return { kind: "reel", videoUrl: post.render.url };
@@ -218,6 +221,8 @@ export function publishPlan(post: {
     }
     urls = images as string[];
   } else {
+    // Post de feed sem slides gerados: as fotos cruas perderiam o gancho e os textos que a prévia mostra.
+    if (feedHasText(post)) return { kind: "none", reason: "as imagens com o texto ainda não foram geradas — aprove de novo no Estúdio" };
     urls = (post.imageTakeUrls ?? []).filter(isPublicUrl);
     if (!urls.length) return { kind: "none", reason: "nenhuma imagem pública para publicar" };
   }
@@ -225,11 +230,26 @@ export function publishPlan(post: {
   return urls.length === 1 ? { kind: "image", imageUrl: urls[0] } : { kind: "carousel", imageUrls: urls };
 }
 
+/** O post tem texto para aparecer por cima das fotos (gancho ou texto de algum corte)? */
+export function feedHasText(post: { hook?: string; takes?: Array<{ overlay: string }> }): boolean {
+  return Boolean(post.hook?.trim()) || (post.takes ?? []).some((t) => t.overlay.trim());
+}
+
 export const captionWithTags = (caption: string, hashtags: string[]) => (hashtags.length ? `${caption}\n\n${hashtags.join(" ")}` : caption);
 
 /** Corpos dos POSTs em /{ig-user}/media. Filhos do carrossel não levam legenda. */
 export const imagePayload = (imageUrl: string, caption: string) => ({ image_url: imageUrl, caption });
-export const reelPayload = (videoUrl: string, caption: string) => ({ media_type: "REELS", video_url: videoUrl, caption });
+/**
+ * Capa do Reel (grade do perfil): o quadro 0 é o começo da animação do gancho, ainda sem texto. Em 1,2 s
+ * o gancho e o texto do 1º corte já estão inteiros na tela (composição do Estúdio).
+ */
+export const REEL_COVER_MS = 1200;
+export const reelPayload = (videoUrl: string, caption: string) => ({
+  media_type: "REELS",
+  video_url: videoUrl,
+  caption,
+  thumb_offset: String(REEL_COVER_MS),
+});
 export const carouselChildPayload = (imageUrl: string) => ({ image_url: imageUrl, is_carousel_item: true });
 export function carouselPayload(childIds: string[], caption: string) {
   if (childIds.length < 2) throw new Error("Carrossel precisa de pelo menos 2 imagens.");

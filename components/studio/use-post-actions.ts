@@ -4,12 +4,15 @@ import { useMutation, useQuery } from "convex/react";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
+import type { Doc } from "@/convex/_generated/dataModel";
 import { useCan } from "@/hooks/use-business";
 import { formatDateTime } from "@/lib/agents";
+import { reelInputProps } from "@/convex/lib/render";
+import { deriveSlides } from "@/convex/lib/slides";
 import { errorMessage, UserError } from "@/lib/errors";
 import type { IgState, PostRow } from "./post-meta";
 import { renderAndUploadSlides } from "./publish-slides";
-import { reelTakes, useReelRender } from "./reel/use-reel-render";
+import { useReelRender } from "./reel/use-reel-render";
 import type { MediaSource } from "./render-slide";
 
 /**
@@ -23,9 +26,17 @@ export function usePostActions(post: PostRow, { ig, handle }: { ig: IgState; han
   const rejectMut = useMutation(api.posts.reject);
   const publishNowMut = useMutation(api.posts.publishNow);
   const updateDraft = useMutation(api.posts.updateDraft);
+  const saveSlides = useMutation(api.posts.saveSlides);
   const media = useQuery(api.media.list, post.slides?.length ? { businessId: post.businessId } : "skip");
-  // Feed (foto/carrossel) com slides do editor: publica as imagens dos slides; Reel segue no vídeo.
-  const feedSlides = post.format !== "reel" && post.slides?.length ? post.slides : null;
+  // Feed (foto/carrossel): publica as imagens dos slides; Reel segue no vídeo. Post da Nina ainda sem
+  // slides usa os slides derivados do roteiro (gancho + texto de cada corte), os MESMOS que o editor
+  // abre — senão a foto crua iria ao ar sem o texto que a prévia mostra.
+  const derived = useMemo(
+    () => (post.format !== "reel" && !post.slides?.length && post.takes.length ? deriveSlides(post) : null),
+    [post],
+  );
+  const feedSlides = post.format !== "reel" ? (post.slides?.length ? post.slides : (derived?.slides ?? null)) : null;
+  const feedAspect = post.slides?.length ? (post.aspect ?? "4:5") : (derived?.aspect ?? post.aspect ?? "4:5");
   const sources = useMemo(() => {
     const map = new Map<string, MediaSource>();
     for (const t of post.takes) map.set(t.mediaId, { url: t.url, kind: t.kind });
@@ -33,10 +44,8 @@ export function usePostActions(post: PostRow, { ig, handle }: { ig: IgState; han
     return map;
   }, [media, post.takes]);
   const resolveMedia = useCallback((id: string) => sources.get(id), [sources]);
-  const reelProps = useMemo(
-    () => ({ takes: reelTakes(post.takes), hook: post.hook, cta: post.cta.text, handle }),
-    [post.takes, post.hook, post.cta.text, handle],
-  );
+  // Mesma montagem do render no servidor (convex/lib/render): o que se vê aqui é o que sai de lá.
+  const reelProps = useMemo(() => reelInputProps(post, handle), [post, handle]);
   const reel = useReelRender(post._id, reelProps);
   const isReel = post.format === "reel";
   const canPublish = useCan("conteudo_publicar");
@@ -79,8 +88,10 @@ export function usePostActions(post: PostRow, { ig, handle }: { ig: IgState; han
         }
         // Gera os JPEGs dos slides ANTES de aprovar: a publicação nunca roda sem as imagens.
         if (feedSlides) {
+          // Slides derivados viram slides de verdade antes de gerar as imagens (setSlideImages exige o par).
+          if (!post.slides?.length) await saveSlides({ postId: post._id, slides: feedSlides as NonNullable<Doc<"posts">["slides"]>, aspect: feedAspect });
           try {
-            const ids = await renderAndUploadSlides(feedSlides, post.aspect ?? "4:5", resolveMedia, () => generateUploadUrl());
+            const ids = await renderAndUploadSlides(feedSlides, feedAspect, resolveMedia, () => generateUploadUrl());
             await setSlideImages({ postId: post._id, storageIds: ids });
           } catch {
             if (ig?.connected) throw new UserError("Não consegui gerar as imagens dos slides. Tente aprovar de novo.");
@@ -97,6 +108,7 @@ export function usePostActions(post: PostRow, { ig, handle }: { ig: IgState; han
     handle,
     ig,
     feedSlides,
+    feedAspect,
     resolveMedia,
     reelProps,
     reel,

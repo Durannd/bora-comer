@@ -14,6 +14,7 @@ import {
   profileTextOf,
   publishGate,
   publishPlan,
+  reelPayload,
   toMediaStat,
   type MediaStat,
 } from "../convex/lib/instagram";
@@ -141,6 +142,20 @@ describe("montagem da publicação", () => {
       reason: expect.stringContaining("9:16"),
     });
     expect(publishPlan({ ...base, format: "foto", imageTakeUrls: ["/demo/burger.jpg"] }).kind).toBe("none");
+  });
+
+  it("capa do Reel sai de um quadro com o texto já na tela (não do quadro 0)", () => {
+    expect(reelPayload("https://cdn/x.mp4", "oi")).toMatchObject({ media_type: "REELS", thumb_offset: "1200" });
+  });
+
+  it("feed sem slides gerados não publica a foto crua quando há texto (gancho ou texto do corte)", () => {
+    const photo = "https://cdn/burger.jpg";
+    expect(publishPlan({ ...base, format: "foto", imageTakeUrls: [photo], hook: "Hoje tem!", takes: [{ overlay: "" }] })).toMatchObject({
+      kind: "none",
+      reason: expect.stringContaining("texto"),
+    });
+    expect(publishPlan({ ...base, format: "foto", imageTakeUrls: [photo], hook: " ", takes: [{ overlay: "Batata nova" }] }).kind).toBe("none");
+    expect(publishPlan({ ...base, format: "foto", imageTakeUrls: [photo], hook: "", takes: [{ overlay: " " }] })).toEqual({ kind: "image", imageUrl: photo });
   });
 
   it("Reel usa o MP4 renderizado e nunca os slides", () => {

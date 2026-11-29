@@ -49,3 +49,6 @@ yarn-error.log*
 
 # Worktrees de agentes
 /.claude/worktrees/
+
+# Bundle do Remotion para o render no servidor (scripts/render-snapshot.mjs)
+/.remotion

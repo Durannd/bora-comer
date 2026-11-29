@@ -6,13 +6,6 @@ import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ReelProps } from "./reel-composition";
-import type { ReelTake } from "./timeline";
-
-type PostTake = { url: string | null; kind: "image" | "video"; start: number; end: number; overlay: string };
-
-export function reelTakes(takes: PostTake[]): ReelTake[] {
-  return takes.filter((t): t is PostTake & { url: string } => Boolean(t.url)).map((t) => ({ ...t, src: t.url }));
-}
 
 /**
  * Gera o MP4 do Reel no navegador e grava no post (posts.setVideoRender). O módulo pesado

@@ -52,7 +52,7 @@ function FormatBadge({ post, count }: { post: PostRow; count?: number }) {
  * Player do Remotion nem a moldura do Reel com o botão de chamada.
  */
 export function PostThumb({ a, className, badge = true }: { a: PostActions; className?: string; badge?: boolean }) {
-  const { post, feedSlides, resolveMedia } = a;
+  const { post, feedSlides, feedAspect, resolveMedia } = a;
   const firstTake = post.takes.find((t) => t.url);
   let content: React.ReactNode;
   if (feedSlides) {
@@ -62,7 +62,7 @@ export function PostThumb({ a, className, badge = true }: { a: PostActions; clas
         // eslint-disable-next-line @next/next/no-img-element
         <img src={bg.url} alt="" loading="lazy" className="h-full w-full object-cover" />
       ) : (
-        <SlideThumb slide={feedSlides[0]} aspect={post.aspect ?? "4:5"} resolve={resolveMedia} className="h-full w-full" />
+        <SlideThumb slide={feedSlides[0]} aspect={feedAspect} resolve={resolveMedia} className="h-full w-full" />
       );
   } else if (post.render.status === "pronto" && post.render.url) {
     content = (
@@ -96,7 +96,7 @@ export function PostThumb({ a, className, badge = true }: { a: PostActions; clas
 
 /** Prévia completa (gaveta ou destaque): vídeo pronto com capa, Reel ao vivo, ou as fotos do feed. */
 export function PostPreview({ a, autoPlay }: { a: PostActions; autoPlay?: boolean }) {
-  const { post, feedSlides, resolveMedia, reelProps, isReel } = a;
+  const { post, feedSlides, feedAspect, resolveMedia, reelProps, isReel } = a;
   if (feedSlides) {
     return (
       <Strip label={`${feedSlides.length} slides`}>
@@ -104,7 +104,7 @@ export function PostPreview({ a, autoPlay }: { a: PostActions; autoPlay?: boolea
           <SlideThumb
             key={i}
             slide={slide}
-            aspect={post.aspect ?? "4:5"}
+            aspect={feedAspect}
             resolve={resolveMedia}
             className={cn("rounded-2xl", feedSlides.length > 1 ? "w-[78%] shrink-0 snap-center" : "w-full")}
           />

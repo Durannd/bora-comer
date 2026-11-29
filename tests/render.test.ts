@@ -105,6 +105,30 @@ describe("render no servidor", () => {
     expect((await postOf(t, ids.post)).serverRender).toBeUndefined();
   });
 
+  it("post já publicado: fallback com o motivo limpo (sem 'Uncaught' nem stack)", async () => {
+    mockFetch(() => Response.json({ ok: true }));
+    const { t, ids } = await setup("carrossel");
+    await t.run((ctx) => ctx.db.patch(ids.post, { status: "publicado" }));
+    expect(await t.action(internal.render.requestRenderForPost, { postId: ids.post })).toEqual({
+      ok: false,
+      fallback: "previa",
+      reason: "Este post já saiu da fila.",
+    });
+  });
+
+  it("Reel sem nenhuma mídia com endereço público: vai para erro (com 1 retentativa), sem chamar o render", async () => {
+    const calls = mockFetch(() => Response.json({ ok: true }));
+    const { t, ids } = await setup("reel");
+    await t.run(async (ctx) => {
+      for (const m of await ctx.db.query("media").collect()) await ctx.db.delete(m._id);
+    });
+    expect(await t.action(internal.render.requestRenderForPost, { postId: ids.post })).toMatchObject({ ok: true, kind: "reel" });
+    await drain(t);
+    const post = await postOf(t, ids.post);
+    expect(post.serverRender).toMatchObject({ status: "erro", error: expect.stringContaining("mídia com endereço público") });
+    expect(calls.filter((c) => c.body)).toEqual([]);
+  });
+
   it("carrossel da Nina: deriva os slides com o texto e grava um JPEG por slide", async () => {
     const calls = mockFetch((url, init) => {
       if (url === BASE && (!init?.method || init.method === "GET")) return Response.json({ ok: true });

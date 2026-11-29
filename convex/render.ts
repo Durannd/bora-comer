@@ -298,7 +298,8 @@ export const requestRenderForPost = internalAction({
       await ctx.scheduler.runAfter(0, r.kind === "reel" ? internal.render.requestReelRender : internal.render.requestSlidesRender, { postId });
       return { ok: true, kind: r.kind, status: "fila" };
     } catch (error) {
-      return { ok: false, fallback: "previa", reason: (error as Error).message };
+      // ConvexError do begin ("Este post já saiu da fila."): só a mensagem, sem "Uncaught ConvexError" e stack.
+      return { ok: false, fallback: "previa", reason: error instanceof ConvexError ? String(error.data) : (error as Error).message };
     }
   },
 });

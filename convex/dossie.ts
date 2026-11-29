@@ -90,7 +90,7 @@ export async function dossieInput(ctx: QueryCtx, businessId: Id<"businesses">, n
     })),
     signals: signals
       .filter((s) => s.analyzed)
-      .map((s) => ({ competitorId: s.competitorId, rating: s.rating, sentiment: s.sentiment, themes: s.themes, date: s.date })),
+      .map((s) => ({ competitorId: s.competitorId, source: s.source, rating: s.rating, sentiment: s.sentiment, themes: s.themes, date: s.date })),
     trends: trends.map((t) => ({ label: t.label, angle: t.angle, score: t.score, status: t.status, deadline: t.deadline })),
     // Posts de convidados da demo também contam para a frequência (só números, nada do conteúdo).
     posts: posts.map((p) => ({ status: p.status, publishedAt: p.publishedAt, scheduledFor: p.scheduledFor })),

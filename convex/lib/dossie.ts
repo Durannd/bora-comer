@@ -38,7 +38,7 @@ export type DossieInput = {
     notes: string;
   }>;
   /** Sinais analisados (próprios e de concorrentes: `competitorId`). */
-  signals: Array<{ competitorId?: string; rating?: number; sentiment?: "positivo" | "neutro" | "negativo"; themes?: string[]; date: number }>;
+  signals: Array<{ competitorId?: string; source?: string; rating?: number; sentiment?: "positivo" | "neutro" | "negativo"; themes?: string[]; date: number }>;
   trends: Array<{ label: string; angle: string; score: number; status: string; deadline: number }>;
   /** Posts do negócio (para frequência): status + quando foi/vai ao ar. */
   posts: Array<{ status: string; publishedAt?: number; scheduledFor: number }>;
@@ -236,7 +236,7 @@ export function buildDossie(input: DossieInput): Dossie {
   }
 
   // Concorrentes (Theo) + ponto fraco tirado das avaliações deles.
-  const concorrentes = input.competitors.slice(0, 5).map((c) => ({
+  const concorrentes = input.competitors.map((c) => ({
     id: c.id,
     name: c.name,
     forcas: c.strengths.slice(0, 3),
@@ -267,7 +267,7 @@ export function buildDossie(input: DossieInput): Dossie {
   if (tendencias[0]) fatos.push({ texto: `"${tendencias[0].label}" está em alta agora`, meta: "alcance", fonte: "tendencias" });
 
   // Benchmarks: nota e frequência vs concorrentes (0 = desconhecido, fica fora da média).
-  const ownRatings = input.signals.filter((x) => !x.competitorId && typeof x.rating === "number").map((x) => x.rating!);
+  const ownRatings = input.signals.filter((x) => !x.competitorId && (x.source === undefined || x.source === "google") && typeof x.rating === "number").map((x) => x.rating!);
   const nota = ownRatings.length ? round1(avg(ownRatings)!) : null;
   const rated = input.competitors.filter((c) => c.rating > 0);
   const notaMediaConcorrentes = rated.length ? round1(avg(rated.map((c) => c.rating))!) : null;
@@ -323,7 +323,7 @@ export function dossieToPrompt(d: Dossie, max = 2500): string {
     );
   if (d.concorrentes.length)
     lines.push(
-      `CONCORRENTES: ${d.concorrentes
+      `CONCORRENTES: ${d.concorrentes.slice(0, 5)
         .map((c) => `${c.name}: forte em ${c.forcas.slice(0, 2).join(", ") || "—"}; formatos ${c.formatos.join(", ") || "—"}${c.pontoFraco ? `; fraco: ${c.pontoFraco}` : ""}`)
         .join(" | ")}`,
     );

@@ -52,7 +52,7 @@ const ETAPA_BRIEF: Record<Etapa, string> = {
   descoberta: "Série de nutrição · descoberta: conteúdo para chegar em quem ainda não segue (tendência ou bastidor real)",
   educacao: "Série de nutrição · educação: explique o que faz o produto ser diferente (preparo, ingrediente, como pedir)",
   prova_social: "Série de nutrição · prova social: mostre o que os clientes elogiam nas avaliações reais (sem inventar depoimento)",
-  oferta: "Série de nutrição · oferta: chamado direto para pedir pelo WhatsApp (sem desconto que não esteja cadastrado)",
+  oferta: "Série de nutrição · fechamento: chamado direto para pedir pelo WhatsApp, com o prato da casa como motivo",
 };
 
 const schema = {

@@ -146,7 +146,7 @@ function AnswerContentButton({ run, business }: { run: Doc<"visibilityRuns">; bu
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const missing = run.prompts.find((p) => p.intent !== "marca" && p.samples.length > 0 && p.samples.every((s) => !s.mentioned));
-  if (!missing || isExampleRun(run)) return null;
+  if (!missing) return null;
   return (
     <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-dashed p-3 text-sm">
       <p className="min-w-0 flex-1">

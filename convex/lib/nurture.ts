@@ -8,7 +8,7 @@ export const ETAPA_LABEL: Record<Etapa, string> = {
   descoberta: "Descoberta",
   educacao: "Educação",
   prova_social: "Prova social",
-  oferta: "Oferta",
+  oferta: "Chamado para pedir",
 };
 
 export type NurtureItem = {
@@ -76,8 +76,8 @@ export function nurtureSeries(d: Dossie, business: { name: string; menuHighlight
     {
       etapa: "oferta",
       kind: "conteudo",
-      title: `Série 4/4 · Oferta: peça o ${prato} pelo WhatsApp`.slice(0, 90),
-      detail: `Fecha a semana com um chamado direto para pedir, usando o link rastreado /r/ (sem desconto que você não cadastrou). Assim dá para ver quantos clientes vieram da série.`,
+      title: `Série 4/4 · Chamado: peça o ${prato} pelo WhatsApp`.slice(0, 90),
+      detail: `Fecha a semana com um chamado direto para pedir, usando o link rastreado /r/. Assim dá para ver quantos clientes vieram da série.`,
       priority: 4,
       dueLabel: "sábado",
       steps: ["Gerar o link rastreado desta ação", "Pedir o post para a Nina com o link", "Aprovar no Estúdio"],

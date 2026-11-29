@@ -82,6 +82,8 @@ export const startInternal = internalMutation({
 export const startForCycle = internalMutation({
   args: { businessId: v.id("businesses") },
   handler: async (ctx, { businessId }): Promise<boolean> => {
+    // Sem chave do Gemini a medição falharia de qualquer jeito: não gasta orçamento.
+    if (!hasGemini()) return false;
     const runs = await latestData(ctx, businessId);
     if (runs.some((r) => r.status === "pronto" && r.createdAt > Date.now() - 6 * 86400000)) return false;
     await startVisibility(ctx, businessId);
@@ -135,7 +137,8 @@ export const answerContent = tenantAction({
   handler: async (ctx, { businessId, question }): Promise<{ postId: Id<"posts">; faqId: Id<"faqEntries">; question: string }> => {
     const missing: string[] = await ctx.runQuery(internal.vera.missingQuestions, { businessId });
     const asked = question?.trim().slice(0, 200);
-    const q = asked || missing[0];
+    // Só perguntas medidas pela Vera (o FAQ vai para a página pública: texto livre do cliente não entra).
+    const q = (asked && missing.find((m) => m.toLowerCase() === asked.toLowerCase())) || missing[0];
     if (!q) throw new ConvexError("A IA já cita a casa em todas as perguntas da última medição. Meça de novo para achar novas lacunas.");
     const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId, userId: ctx.tenant.userId }));
     if (problem) throw new ConvexError(problem);

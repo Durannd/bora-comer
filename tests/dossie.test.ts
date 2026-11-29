@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildDossie, compareFormats, dossieToPrompt, pickFato, reviewThemes, type DossieInput } from "../convex/lib/dossie";
+import { guardPlanItem } from "../convex/lib/guards";
 import { nurtureSeries } from "../convex/lib/nurture";
 import { rankForRotation, rotationScore, usageFromPosts, usagePenalty } from "../convex/lib/rotation";
 
@@ -136,7 +137,17 @@ describe("dossiê: Vera, prompt e fato escolhido", () => {
     const s = nurtureSeries(d, { name: "Bora Comer", menuHighlights: ["smash duplo"] });
     expect(s.map((i) => i.etapa)).toEqual(["descoberta", "educacao", "prova_social", "oferta"]);
     expect(s[1].title).toContain("Onde comer smash com delivery");
-    expect(s[3].detail).not.toMatch(/desconto de|cupom|grátis/i);
+    expect(s[3].detail).not.toMatch(/desconto|cupom|grátis/i);
+  });
+
+  it("série passa pela trava do plano sem ajuste (sem oferta cadastrada) e mantém o prefixo da etapa", () => {
+    const s = nurtureSeries(d, { name: "Bora Comer", menuHighlights: ["smash duplo"] });
+    for (const item of s) {
+      const out = guardPlanItem({ ...item, steps: item.steps.map((text) => ({ text, done: false })), delegateTo: "nina" }, { profileText: "" });
+      expect(out.guard, item.title).toBeUndefined();
+      expect(out.extra, item.title).toBeUndefined();
+      expect(out.item.title).toMatch(/^Série \d\/4 · /);
+    }
   });
 });
 

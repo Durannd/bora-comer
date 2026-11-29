@@ -329,7 +329,7 @@ export const cycle = internalAction({
     // Vera só agenda a medição (roda em paralelo, com o orçamento do negócio) se a última tiver mais de 6 dias.
     await step("Vera confere a visibilidade em IA", async () => {
       const started = await ctx.runMutation(internal.vera.startForCycle, { businessId });
-      if (!started) await ctx.runMutation(internal.runs.log, { runId, line: "Vera: medição recente, fica para a próxima semana" });
+      if (!started) await ctx.runMutation(internal.runs.log, { runId, line: "Vera: medição recente (ou IA não configurada), fica para depois" });
     });
     await step("Davi diagnostica", () => ctx.runAction(internal.davi.run, { businessId }));
     await step("Radar varre tendências", () => ctx.runAction(internal.radar.run, { businessId }));

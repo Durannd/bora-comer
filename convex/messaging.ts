@@ -847,8 +847,10 @@ export const deliverReply = internalAction({
     await io.send(ctx, data.to, replyMessages(data, messageId, data.provider));
     if (previewPostId)
       await sendPreview(ctx, { businessId: data.businessId, userId: data.userId, postId: previewPostId, provider: data.provider });
-    // Mensagens que chegaram enquanto esta resposta era gerada: agora é a vez delas.
-    await ctx.runMutation(internal.messaging.startQueuedTurn, { provider: data.provider, address: data.to });
+    // Mensagens que chegaram enquanto esta resposta era gerada: agora é a vez delas (primeiro as deste
+    // canal; senão as do outro canal, que esperavam a mesma conversa).
+    const started = await ctx.runMutation(internal.messaging.startQueuedTurn, { provider: data.provider, address: data.to });
+    if (!started) await ctx.runMutation(internal.messaging.drainQueueFor, { businessId: data.businessId, userId: data.userId });
   },
 });
 

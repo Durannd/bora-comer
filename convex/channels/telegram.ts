@@ -191,7 +191,7 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
     return true;
   }
   const result = isLinkCodeShape(cmd.arg)
-    ? await ctx.runMutation(internal.telegram.linkByCode, { tgUserId: to, codeHash: await hashLinkCode(cmd.arg) })
+    ? await ctx.runMutation(internal.telegram.linkByCode, { tgUserId: to, codeHash: hashLinkCode(cmd.arg) })
     : await ctx.runMutation(internal.telegram.failLinkAttempt, { tgUserId: to });
   if (result.ok) await reply({ kind: "text", text: welcomeText(result.names), removeKeyboard: true });
   else if (result.reason === "limite") await reply({ kind: "text", text: "Muitas tentativas. Espere uns minutos e gere um novo código no app." });

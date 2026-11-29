@@ -155,7 +155,8 @@ export const linkByPhone = internalMutation({
         if (seen.has(m._id)) continue;
         seen.add(m._id);
         const tenant = await membershipOf(ctx, m.userId, m.businessId);
-        if (!tenant) continue;
+        // Demo: só pelo código de Ajustes (cada visitante é um usuário; nada de um telefone valer por vários).
+        if (!tenant || tenant.business.isDemo) continue;
         await ctx.db.patch(m._id, { telegramUserId: tgUserId });
         names.push(tenant.business.name);
       }
@@ -220,6 +221,7 @@ export const linkStatus = tenantQuery({
  * link t.me/<bot>?start=<código>. Gerar um novo invalida o anterior; até 5 por 15 min.
  */
 export const createLinkCode = tenantMutation({
+  perm: "copiloto_usar",
   args: {},
   handler: async (ctx, { businessId }): Promise<{ link: string; expiresAt: number }> => {
     const username = botUsername(process.env.TELEGRAM_BOT_USERNAME);
@@ -239,7 +241,7 @@ export const createLinkCode = tenantMutation({
     const code = newLinkCode();
     const expiresAt = now + LINK_CODE_TTL_MS;
     await ctx.db.insert("telegramLinkCodes", {
-      codeHash: await hashLinkCode(code),
+      codeHash: hashLinkCode(code),
       businessId,
       userId: ctx.tenant.userId,
       membershipId: membership._id,
@@ -252,6 +254,7 @@ export const createLinkCode = tenantMutation({
 
 /** Desconecta o Telegram do usuário (em todos os negócios dele; outras pessoas não são afetadas). */
 export const unlink = tenantMutation({
+  perm: "copiloto_usar",
   args: {},
   handler: async (ctx, { businessId }): Promise<void> => {
     const membership = await ctx.db

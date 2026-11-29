@@ -126,9 +126,10 @@ describe("telegram: segredo, código e contato", () => {
     expect(newLinkCode()).not.toBe(code);
     expect(isLinkCodeShape("curto")).toBe(false);
     expect(isLinkCodeShape(`${"a".repeat(31)}!`)).toBe(false);
-    const hash = await hashLinkCode(code);
+    const hash = hashLinkCode(code);
     expect(hash).toMatch(/^[0-9a-f]{64}$/);
-    expect(await hashLinkCode(code)).toBe(hash);
+    expect(hashLinkCode(code)).toBe(hash);
+    expect(hashLinkCode("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     expect(linkCodeUsable({ expiresAt: now + 1 }, now)).toBe(true);
     expect(linkCodeUsable({ expiresAt: now }, now)).toBe(false);
     expect(linkCodeUsable({ expiresAt: now + 1, usedAt: now - 1 }, now)).toBe(false);

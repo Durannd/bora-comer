@@ -1,6 +1,7 @@
 // Telegram Bot API: lógica pura do adaptador — configuração, segredo do webhook, leitura do update,
 // formatação (HTML escapado), payloads de envio, códigos de vínculo e validação do contato.
 // O token NUNCA sai daqui a não ser na URL da Bot API (e nunca vai para log ou mensagem de erro).
+import { sha256 } from "@oslojs/crypto/sha2";
 import { clip, toWhatsappText } from "../whatsapp";
 import { LIMITS, utf8Bytes, type InboundEvent, type OutMsg } from "./types";
 
@@ -173,10 +174,12 @@ export function newLinkCode(): string {
 
 export const isLinkCodeShape = (code: string | undefined): code is string => typeof code === "string" && /^[A-Za-z0-9_-]{32}$/.test(code);
 
-/** O banco guarda só o SHA-256 do código (quem lê o banco não consegue vincular). */
-export async function hashLinkCode(code: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+/**
+ * O banco guarda só o SHA-256 do código (quem lê o banco não consegue vincular). SHA-256 síncrono
+ * (@oslojs, o mesmo do Convex Auth): roda dentro de mutation, sem depender do crypto.subtle.
+ */
+export function hashLinkCode(code: string): string {
+  return [...sha256(new TextEncoder().encode(code))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /** Código ainda vale? Não usado e não vencido (15 min). */

@@ -21,6 +21,7 @@
     "@base-ui/react": "^1.7.0",
     "@convex-dev/auth": "0.0.98",
     "@hookform/resolvers": "^5.7.1",
+    "@oslojs/crypto": "^1.0.1",
     "@pixiv/three-vrm": "^3.5.5",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",

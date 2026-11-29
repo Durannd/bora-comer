@@ -565,7 +565,10 @@ async function describeWrite(
       // Pedido detalhado (formato, fotos, objetivo, personagem): guardado em `extras` com os nomes que a
       // Nina aceita format, mediaIds e objetivo direto (runJob); o resto vai no brief.
       const extras: Record<string, unknown> = {};
-      const formato = s("formato");
+      // Revalidação no clique: chegam os args já montados (com `extras`), e não os do modelo.
+      const prev = args.extras && typeof args.extras === "object" ? (args.extras as Record<string, unknown>) : {};
+      const prevText = (k: string) => (typeof prev[k] === "string" ? (prev[k] as string).trim() : "");
+      const formato = s("formato") || prevText("formatoPedido");
       if (formato && !["reel", "carrossel", "post", "story"].includes(formato))
         return { erro: "formato inválido (reel, carrossel, post ou story)" };
       if (formato) {
@@ -573,7 +576,11 @@ async function describeWrite(
         if (FORMAT_OF[formato]) extras.format = FORMAT_OF[formato];
         label += ` · ${formato === "post" ? "post de foto" : formato}`;
       }
-      const fotos = s("fotos").slice(0, 400);
+      const fotos = (
+        s("fotos") ||
+        (Array.isArray(prev.mediaIds) ? prev.mediaIds.filter((x) => typeof x === "string").join(" ") : "") ||
+        prevText("fotosDescricao")
+      ).slice(0, 400);
       if (fotos) {
         const visible = new Set(media.map((m) => m._id as string));
         const ids = fotos
@@ -588,12 +595,12 @@ async function describeWrite(
           label += ` · fotos: “${short(extras.fotosDescricao, 60)}”`;
         }
       }
-      const objetivo = s("objetivo");
+      const objetivo = s("objetivo") || prevText("objetivo");
       if (objetivo && ["alcance", "engajamento", "venda"].includes(objetivo)) {
         extras.objetivo = objetivo;
         label += ` · objetivo: ${objetivo}`;
       }
-      if (args.com_personagem === true) {
+      if (args.com_personagem === true || prev.comPersonagem === true) {
         extras.comPersonagem = true;
         label += " · com gente aparecendo";
       }

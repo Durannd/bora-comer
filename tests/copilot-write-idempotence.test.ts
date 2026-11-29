@@ -1,0 +1,225 @@
+// @vitest-environment edge-runtime
+/// <reference types="vite/client" />
+// Toda ferramenta de escrita do copiloto passa duas vezes por describeWrite: na proposta (args do modelo)
+// e no clique (args já montados no cartão). Se a proposta transforma os args e a revalidação não aceita o
+// próprio resultado, o clique falha ou perde o pedido (casos reais: reagendar_post com `quando` já em
+// número; "faz um Reel" virando roteiro genérico porque o formato estava em `extras`).
+import { convexTest } from "convex-test";
+import { describe, expect, it } from "vitest";
+import { internal } from "../convex/_generated/api";
+import type { Id } from "../convex/_generated/dataModel";
+import schema from "../convex/schema";
+import { WRITE_TOOLS } from "../convex/lib/copilot";
+
+const modules = import.meta.glob("../convex/**/*.ts");
+
+/** "AAAA-MM-DDTHH:MM" em Brasília, daqui a `hours` horas. */
+const brtIn = (hours: number) => new Date(Date.now() + hours * 3600000 - 3 * 3600000).toISOString().slice(0, 16);
+
+async function setup() {
+  const t = convexTest(schema, modules);
+  const ids = await t.run(async (ctx) => {
+    const now = Date.now();
+    const owner = await ctx.db.insert("users", { email: "dono@exemplo.com" });
+    const businessId = await ctx.db.insert("businesses", {
+      slug: "real",
+      name: "Burger Real",
+      niche: "hamburgueria",
+      city: "Curitiba, PR",
+      neighborhood: "Centro",
+      latitude: -25.4,
+      longitude: -49.2,
+      audience: "",
+      tone: "",
+      menuHighlights: [],
+      ctas: {},
+      goal: "",
+      isDemo: false,
+    });
+    await ctx.db.insert("memberships", { userId: owner, businessId, role: "dono", createdAt: now });
+    const threadId = await ctx.db.insert("chatThreads", { businessId, userId: owner, title: "t", createdAt: now, updatedAt: now });
+    const actionId = await ctx.db.insert("actions", {
+      businessId,
+      kind: "operacional",
+      title: "Trocar a embalagem",
+      detail: "",
+      priority: 3,
+      dueLabel: "hoje",
+      status: "aberta",
+      steps: [{ text: "passo", done: false }],
+      createdAt: now,
+    });
+    const signalId = await ctx.db.insert("signals", {
+      businessId,
+      source: "google",
+      kind: "review",
+      author: "x",
+      rating: 5,
+      text: "Lanche ótimo",
+      date: now,
+      analyzed: true,
+      replyDraft: "Obrigado pela visita!",
+    });
+    const trendId = await ctx.db.insert("trends", {
+      businessId,
+      label: "chuva",
+      kind: "clima",
+      evidence: [],
+      scores: { velocity: 1, relevance: 1, mediaFit: 1, shelfLife: 1, safety: 1 },
+      score: 1,
+      deadline: now + 86400000,
+      angle: "",
+      rationale: "",
+      status: "ativa",
+      createdAt: now,
+    });
+    const mediaId = await ctx.db.insert("media", {
+      businessId,
+      filename: "a.jpg",
+      contentType: "image/jpeg",
+      kind: "image",
+      status: "pronto",
+      createdAt: now,
+    });
+    for (let i = 0; i < 3; i++)
+      await ctx.db.insert("media", { businessId, filename: `b${i}.jpg`, contentType: "image/jpeg", kind: "image", status: "pronto", createdAt: now });
+    const post = (status: "aprovacao" | "agendado") =>
+      ctx.db.insert("posts", {
+        businessId,
+        origin: "manual",
+        title: `post ${status}`,
+        format: "foto",
+        hook: "",
+        takes: [],
+        caption: "",
+        hashtags: [],
+        cta: { channel: "whatsapp", text: "" },
+        audio: { kind: "original", name: "" },
+        scheduledFor: now + 86400000,
+        rationale: "",
+        status,
+        render: { status: "preview" },
+        createdAt: now,
+      });
+    const pendingPost = await post("aprovacao");
+    const scheduledPost = await post("agendado");
+    const runId = await ctx.db.insert("visibilityRuns", {
+      businessId,
+      engine: "x",
+      status: "pronto",
+      samplesPerPrompt: 1,
+      prompts: [],
+      recommendations: [{ title: "Responder dúvidas no FAQ", detail: "", owner: "nina", impact: 1, effort: 1 }],
+      createdAt: now,
+    });
+    const win = { from: now, to: now, reviews: 0, mentions: 0, complaints: 0 };
+    const workOrderId = await ctx.db.insert("workOrders", {
+      businessId,
+      number: 1,
+      title: "Batata murcha",
+      detail: "",
+      steps: [],
+      owner: "cozinha",
+      shift: "todos",
+      dueAt: now,
+      theme: "comida",
+      evidence: [],
+      why: "",
+      status: "aberta",
+      history: [],
+      reevaluateDays: 7,
+      baseline: win,
+      retries: 0,
+      createdAt: now,
+    });
+    const competitorId = await ctx.db.insert("competitors", {
+      businessId,
+      name: "Smash do Largo",
+      neighborhood: "Largo",
+      rating: 4.5,
+      reviewCount: 100,
+      postsPerWeek: 4,
+      topFormats: [],
+      strengths: [],
+      notes: "",
+      origin: "seed",
+      sources: [],
+      updatedAt: now,
+    });
+    await ctx.db.insert("integrations", { businessId, provider: "google_places", cipherText: "x", status: "ok", updatedAt: now });
+    return { threadId, actionId, signalId, trendId, mediaId, pendingPost, scheduledPost, runId, workOrderId, competitorId };
+  });
+  return { t, ids };
+}
+
+type Ids = Awaited<ReturnType<typeof setup>>["ids"];
+
+/** Args como o modelo manda (texto), um caso por ferramenta de escrita. */
+function modelArgs(ids: Ids): Record<string, Array<Record<string, unknown>>> {
+  return {
+    marcar_acao_feita: [{ acao_id: ids.actionId }],
+    aprovar_resposta: [{ avaliacao_id: ids.signalId }, { avaliacao_id: ids.signalId, texto: "Valeu demais, volte sempre!" }],
+    criar_rascunho_post: [
+      {},
+      { tema: "noite de tecnologia", formato: "reel" },
+      { tendencia_id: ids.trendId, formato: "carrossel", objetivo: "venda", com_personagem: true },
+      { formato: "post", fotos: `${ids.mediaId}` },
+      { formato: "story", fotos: "as fotos do balcão" },
+    ],
+    registrar_no_diario: [{ texto: "Acabou a costela" }],
+    rodar_agente: [{ agente: "lia" }],
+    adicionar_conhecimento: [{ tipo: "fato", texto: "Abre às 18h" }],
+    adicionar_ao_plano: [{ medicao_id: ids.runId, indice: 0 }],
+    aprovar_post: [{ post_id: ids.pendingPost }],
+    publicar_agora: [{ post_id: ids.scheduledPost }],
+    rejeitar_post: [{ post_id: ids.pendingPost }],
+    editar_legenda: [{ post_id: ids.pendingPost, legenda: "Smash duplo saindo agora, chega mais!" }],
+    reagendar_post: [{ post_id: ids.scheduledPost, quando: brtIn(3) }],
+    gerar_link_whatsapp: [{ post_id: ids.scheduledPost }],
+    mover_ordem_servico: [{ os_id: ids.workOrderId, status: "em_andamento" }],
+    coletar_avaliacoes: [{ fonte: "google_places" }],
+    medir_visibilidade_ia: [{}],
+    gerar_contra_ataque: [{ concorrente_id: ids.competitorId }],
+    responder_pergunta_ia: [{ pergunta: "Onde comer hambúrguer no Centro?" }, {}],
+    dispensar_tendencia: [{ tendencia_id: ids.trendId }],
+    convidar_pessoa: [{ email: "Cozinha@Exemplo.com", papel: "operacao", whatsapp: "(41) 99999-0000" }],
+    definir_autonomia: [{ tipo: "post", modo: "automatico" }],
+    ajustar_avisos: [{ modo: "resumo_diario", hora: "19" }, { hora: 8 }],
+    definir_canal: [{ canal: "automatico" }],
+    lembrar_preferencia: [{ texto: "Nunca postar antes das 10h" }],
+    adicionar_concorrente: [{ nome: "Brasa Burger", instagram: "@brasa.burger", site: "brasaburger.com.br" }],
+  };
+}
+
+describe("ferramentas de escrita: a revalidação do clique aceita os args do cartão", () => {
+  it("cobre toda ferramenta de escrita", async () => {
+    const { ids } = await setup();
+    expect(Object.keys(modelArgs(ids)).sort()).toEqual([...WRITE_TOOLS].sort());
+  });
+
+  it("proposta → ok → mesma proposta com os args do cartão → mesmo rótulo e mesmos args", async () => {
+    const { t, ids } = await setup();
+    for (const [tool, cases] of Object.entries(modelArgs(ids))) {
+      for (const args of cases) {
+        const first = await t.query(internal.copilot.proposeWrite, { threadId: ids.threadId, tool, args: JSON.stringify(args) });
+        expect(first, `${tool} ${JSON.stringify(args)}`).not.toHaveProperty("erro");
+        if ("erro" in first) continue;
+        const again = await t.query(internal.copilot.proposeWrite, { threadId: ids.threadId, tool, args: JSON.stringify(first.args) });
+        expect(again, `${tool} (clique) ${JSON.stringify(first.args)}`).not.toHaveProperty("erro");
+        if ("erro" in again) continue;
+        expect(again.label, tool).toBe(first.label);
+        expect(again.args, tool).toEqual(first.args);
+      }
+    }
+  });
+
+  it("pedido de Reel com fotos escolhidas mantém formato e fotos no clique", async () => {
+    const { t, ids } = await setup();
+    const first = await t.query(internal.copilot.proposeWrite, {
+      threadId: ids.threadId,
+      tool: "criar_rascunho_post",
+      args: JSON.stringify({ formato: "reel", fotos: ids.mediaId as Id<"media"> }),
+    });
+    expect(first).toMatchObject({ args: { extras: { format: "reel", formatoPedido: "reel", mediaIds: [ids.mediaId] } } });
+  });
+});

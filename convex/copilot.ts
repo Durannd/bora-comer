@@ -94,7 +94,7 @@ import {
   visibleToViewer,
 } from "./lib/tenancy";
 import { insertVisibilityAction, startVisibility } from "./vera";
-import { approvePost, publishPostNow, rejectPost } from "./posts";
+import { approvePost, notePublishRequest, publishPostNow, rejectPost } from "./posts";
 import { moveWorkOrder } from "./workOrders";
 import { libraryRows } from "./media";
 import { ensureLinkForPost } from "./links";
@@ -898,6 +898,14 @@ const whenBr = (ms: number) =>
     minute: "2-digit",
   });
 
+// QA-F1: quem pediu a publicação pelo copiloto (o aviso de bloqueio vai só para essa conversa/canal).
+const requesterOf = (userId: Id<"users">, origin: { channel: Channel; phone?: string; telegramUserId?: string }) =>
+  origin.channel === "telegram" && origin.telegramUserId
+    ? { userId, provider: "telegram" as const, address: origin.telegramUserId }
+    : origin.channel === "whatsapp" && origin.phone
+      ? { userId, provider: "whatsapp" as const, address: origin.phone }
+      : { userId };
+
 async function executeWrite(
   ctx: MutationCtx,
   businessId: Id<"businesses">,
@@ -990,10 +998,12 @@ async function executeWrite(
       return "anotado no diário de hoje; a Nina e a Maya usam isso nos próximos posts e no plano";
     }
     case "aprovar_post": {
+      await notePublishRequest(ctx, args.post_id as Id<"posts">, requesterOf(userId, origin)); // QA-F1
       const { scheduledFor } = await approvePost(ctx, (await ctx.db.get(args.post_id as Id<"posts">))!);
       return `post aprovado e agendado para ${whenBr(scheduledFor)}`;
     }
     case "publicar_agora":
+      await notePublishRequest(ctx, args.post_id as Id<"posts">, requesterOf(userId, origin)); // QA-F1
       await publishPostNow(ctx, (await ctx.db.get(args.post_id as Id<"posts">))!);
       return "publicação enviada ao Instagram; o resultado aparece no Estúdio em instantes";
     case "rejeitar_post":

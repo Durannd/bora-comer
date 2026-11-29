@@ -20,6 +20,8 @@ import { audioMime, MAX_AUDIO_BYTES } from "./lib/diary";
 import { sendEmail } from "./lib/email";
 import { hasGemini } from "./lib/gemini";
 import {
+  blockActionOf,
+  blockCardMessages,
   BUSINESS_NOT_FOUND,
   businessListMessage,
   captionQuestion,
@@ -34,6 +36,7 @@ import {
   mediaReceivedText,
   mediaTooBigText,
   NO_AUDIO_MESSAGE,
+  overrideConfirmMessages,
   previewMessages,
   renderingText,
   replyMessages,
@@ -62,7 +65,16 @@ import { hasAnyChannel, membershipsOfTelegram, telegramsOfMembership } from "./l
 import { isDemoUser, membershipOf, visibleToViewer, type Tenant } from "./lib/tenancy";
 import { clip, phoneVariants, RATE_LIMIT, toWhatsappText, type InboundPayload } from "./lib/whatsapp";
 import { insertLibraryMedia, siteBase } from "./media";
-import { approvePost, publishPostNow, rejectPost } from "./posts";
+import {
+  approvePost,
+  blockStillApplies,
+  claimBlockNotice,
+  isPromiseBlocked,
+  notePublishRequest,
+  publishPostNow,
+  rejectPost,
+  resolvePromiseBlockFor,
+} from "./posts";
 
 type DbCtx = QueryCtx | MutationCtx;
 
@@ -654,7 +666,7 @@ export const postDecision = internalMutation({
     postId: v.string(),
     decision: v.union(v.literal("aprovar_post"), v.literal("rejeitar_post")),
   },
-  handler: async (ctx, { provider, address, postId, decision }): Promise<string> => {
+  handler: async (ctx, { provider, address, postId, decision }): Promise<string | OutMsg[]> => {
     const id = ctx.db.normalizeId("posts", postId);
     const post = id ? await ctx.db.get(id) : null;
     if (!post) throw new ConvexError("Post não encontrado.");
@@ -667,6 +679,13 @@ export const postDecision = internalMutation({
       "conteudo_publicar",
     );
     if (!visibleToViewer(post.createdByUserId, tenant.userId)) throw new ConvexError("Post não encontrado.");
+    // QA-F1: post bloqueado pela trava não tenta publicar de novo a cada toque. O cartão com o motivo e as
+    // saídas vai UMA vez para quem tocou; toque repetido no mesmo estado = silêncio (o clique já foi respondido).
+    if (decision === "aprovar_post") {
+      const blocked = await blockedTapMessages(ctx, post, tenant, provider, address);
+      if (blocked) return blocked;
+      await notePublishRequest(ctx, post._id, { userId: tenant.userId, provider, address });
+    }
     if (decision === "rejeitar_post") {
       if (post.status !== "aprovacao") return "Esse post já saiu da fila de aprovação.";
       await rejectPost(ctx, post);
@@ -818,13 +837,25 @@ export const processInbound = internalAction({
           return;
         }
         case "post_decision": {
-          const text = await ctx.runMutation(internal.messaging.postDecision, {
+          const out = await ctx.runMutation(internal.messaging.postDecision, {
             provider,
             address,
             postId: route.postId,
             decision: route.decision,
           });
-          await reply({ kind: "text", text });
+          const msgs: OutMsg[] = typeof out === "string" ? [{ kind: "text", text: out }] : out;
+          if (msgs.length) await reply(...msgs);
+          return;
+        }
+        case "block_action": {
+          // QA-F1: saídas do post bloqueado (cadastrar oferta, Nina reescreve, publicar mesmo assim).
+          const msgs = await ctx.runMutation(internal.messaging.blockActionFromChannel, {
+            provider,
+            address,
+            postId: route.postId,
+            action: route.action,
+          });
+          if (msgs.length) await reply(...msgs);
           return;
         }
         case "edit_post": {
@@ -1489,4 +1520,131 @@ export async function sendDigestTo(ctx: ActionCtx, args: { businessId: Id<"busin
 export const sendDigest = internalAction({
   args: { businessId: v.id("businesses"), userId: v.id("users") },
   handler: (ctx, args): Promise<void> => sendDigestTo(ctx, args),
+});
+
+// ---------------------------------------------------------------------------------------------
+// QA-F1 · Post bloqueado pela trava anti-promessa: aviso só para quem pediu, uma vez, com as 3 saídas.
+// ---------------------------------------------------------------------------------------------
+
+/** Termos do bloqueio (o antigo só tinha o motivo: lê os termos entre aspas). */
+const blockLabels = (block: Doc<"posts">["publishBlock"]): string[] =>
+  block?.terms?.length ? [...new Set(block.terms.map((t) => t.label))] : [...(block?.reason ?? "").matchAll(/"([^"]{1,40})"/g)].map((m) => m[1]);
+
+const blockCardOf = (post: Doc<"posts">, role: Tenant["role"]) => ({
+  postId: post._id as string,
+  title: post.title,
+  reason: post.publishBlock?.reason ?? "",
+  labels: blockLabels(post.publishBlock),
+  promise: isPromiseBlocked(post),
+  canOverride: can(role, "negocio_editar"),
+});
+
+/** null = não está bloqueado (segue o fluxo normal); [] = já avisado (silêncio); senão, o cartão. */
+async function blockedTapMessages(
+  ctx: MutationCtx,
+  post: Doc<"posts">,
+  tenant: Tenant,
+  provider: Provider,
+  address: string,
+): Promise<OutMsg[] | null> {
+  if (!isPromiseBlocked(post)) return null;
+  if (!blockStillApplies(post)) {
+    // O texto mudou desde o bloqueio (editado): a publicação confere de novo.
+    await ctx.db.patch(post._id, { publishBlock: undefined });
+    return null;
+  }
+  if (!(await claimBlockNotice(ctx, post, `${provider}:${address}`))) return [];
+  return blockCardMessages(blockCardOf(post, tenant.role), provider);
+}
+
+export const blockActionFromChannel = internalMutation({
+  args: {
+    provider: providerValidator,
+    address: v.string(),
+    postId: v.string(),
+    action: v.union(v.literal("oferta_post"), v.literal("reescrever_post"), v.literal("forcar_post"), v.literal("forcar_post_final")),
+  },
+  handler: async (ctx, { provider, address, postId, action }): Promise<OutMsg[]> => {
+    const id = ctx.db.normalizeId("posts", postId);
+    const post = id ? await ctx.db.get(id) : null;
+    if (!post) throw new ConvexError("Post não encontrado.");
+    const session = await sessionOf(ctx, provider, address);
+    const tenant = await requireChannelTenant(
+      ctx,
+      provider,
+      address,
+      { businessId: post.businessId, userId: session?.businessId === post.businessId ? session.userId : undefined },
+      "conteudo_publicar",
+    );
+    if (!visibleToViewer(post.createdByUserId, tenant.userId)) throw new ConvexError("Post não encontrado.");
+    const out = await resolvePromiseBlockFor(ctx, post, tenant, blockActionOf(action), { who: `${provider}:${address}`, provider, address });
+    if (out.silent) return [];
+    if (out.confirm) return overrideConfirmMessages(blockCardOf(post, tenant.role), provider);
+    return out.text ? [{ kind: "text", text: out.text }] : [];
+  },
+});
+
+type BlockTarget = { who: string; userId: Id<"users">; role: Tenant["role"]; provider?: Provider; address?: string };
+
+/**
+ * Para quem vai o aviso do bloqueio: quem pediu a publicação, no canal em que pediu (Telegram/WhatsApp) ou
+ * na conversa do app (web). Sem pedido registrado (publicação automática): quem aprova posts, cada um no
+ * canal preferido — nunca para todos os vínculos da demo.
+ */
+export const blockNoticeTargets = internalQuery({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }) => {
+    const post = await ctx.db.get(postId);
+    if (!post?.publishBlock) return null;
+    const business = await ctx.db.get(post.businessId);
+    const req = post.publishRequest;
+    const targets: BlockTarget[] = [];
+    if (req?.provider && req.address) {
+      const tenant = (await candidatesFor(ctx, req.provider, req.address)).find(
+        (c) => c.businessId === post.businessId && (!req.userId || c.userId === req.userId),
+      );
+      if (tenant) targets.push({ who: `${req.provider}:${req.address}`, userId: tenant.userId, role: tenant.role, provider: req.provider, address: req.address });
+    } else if (req?.userId) {
+      const tenant = await membershipOf(ctx, req.userId, post.businessId);
+      if (tenant) targets.push({ who: `web:${req.userId}`, userId: req.userId, role: tenant.role });
+    } else {
+      const members = await ctx.db
+        .query("memberships")
+        .withIndex("by_business_user", (q) => q.eq("businessId", post.businessId))
+        .take(50);
+      for (const m of members) {
+        if (!can(m.role, "conteudo_publicar") || !visibleToViewer(post.createdByUserId, m.userId)) continue;
+        const best = await preferredChannel(ctx, post.businessId, m.userId);
+        targets.push(
+          best
+            ? { who: `${best.provider}:${best.to}`, userId: m.userId, role: m.role, provider: best.provider, address: best.to }
+            : { who: `web:${m.userId}`, userId: m.userId, role: m.role },
+        );
+      }
+    }
+    return { businessId: post.businessId, demo: Boolean(business?.isDemo), post, targets };
+  },
+});
+
+export const notifyPublishBlock = internalAction({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }): Promise<void> => {
+    const data = await ctx.runQuery(internal.messaging.blockNoticeTargets, { postId });
+    if (!data) return;
+    for (const target of data.targets) {
+      // Uma vez por post + motivo + pessoa (nova tentativa do mesmo bloqueio não repete o aviso).
+      if (!(await ctx.runMutation(internal.posts.claimBlockNoticeInternal, { postId, who: target.who }))) continue;
+      const msgs = blockCardMessages(blockCardOf(data.post, target.role), target.provider ?? "telegram");
+      const body = msgs.map((m) => (m.kind === "buttons" ? m.body : m.kind === "text" ? m.text : "")).join("\n");
+      await ctx.runMutation(internal.messaging.postNotice, {
+        businessId: data.businessId,
+        userId: target.userId,
+        text: body,
+        channel: target.provider ?? "web",
+        ...(target.provider === "telegram" && data.demo && target.address ? { tgUserId: target.address } : {}),
+      });
+      if (target.provider && target.address && providerOf(target.provider).configured())
+        await providerOf(target.provider).send(ctx, target.address, msgs);
+    }
+  },
 });

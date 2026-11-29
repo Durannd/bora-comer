@@ -61,6 +61,7 @@ import { cn } from "@/lib/utils";
 import { AvaturnDialog } from "./avaturn-dialog";
 import { PortraitPanel } from "./portrait-panel";
 import type { StageFocus } from "./stage";
+import type { CharacterModel } from "./rig";
 
 const CharacterStage = dynamic(() => import("./stage"), {
   ssr: false,
@@ -162,6 +163,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
   const [expression, setExpression] = useState<Expression>("neutro");
   const [focus, setFocus] = useState<StageFocus>("corpo");
   const [talking, setTalking] = useState(false);
+  const [mouthRig, setMouthRig] = useState<CharacterModel["mouthRig"] | null>(null);
   const [caption, setCaption] = useState<string | null>(null);
   const [busy, setBusy] = useState<null | "salvar" | "selfie" | "voz" | "avatar">(null);
   const [avaturnOpen, setAvaturnOpen] = useState(false);
@@ -364,6 +366,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
               focus={focus}
               interactive
               size="fill"
+              onModel={(m) => setMouthRig(m.kind === "proprio" ? (m.mouthRig ?? "nenhuma") : null)}
             />
           </div>
           <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
@@ -387,6 +390,11 @@ export default function CharacterCreator({ business }: { business: Doc<"business
               {config.name}
             </Badge>
           </div>
+          {kind === "proprio" && (mouthRig === "queixo" || mouthRig === "nenhuma") && (
+            <p className="bg-background/85 text-muted-foreground pointer-events-none absolute inset-x-3 top-14 mx-auto max-w-sm rounded-xl px-3 py-2 text-center text-xs shadow-sm backdrop-blur">
+              Este avatar não tem boca animável. Aqui o queixo acompanha a fala; no Reel ele fala pelos retratos de estúdio (gere em Retratos).
+            </p>
+          )}
           {caption && (
             <div className="pointer-events-none absolute inset-x-6 bottom-20 text-center">
               <span className="bg-foreground/85 text-background inline-block rounded-2xl px-4 py-2 text-sm font-semibold shadow-lg">

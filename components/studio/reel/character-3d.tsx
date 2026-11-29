@@ -7,24 +7,22 @@ import { continueRender, delayRender, useCurrentFrame, useVideoConfig } from "re
 import { useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import type { CharacterConfig } from "../../../convex/lib/contracts/character";
-import { CharacterLights, CharacterRig } from "../../character/stage";
+import { cameraFor, CharacterLights, CharacterRig } from "../../character/stage";
 import type { CharacterModel } from "../../character/rig";
 import type { CharacterExpression } from "./character-layer";
 
-/** Enquadramento fixo (sem animação de câmera): mesmo plano no gancho, no PiP e no cartão final. */
+/**
+ * Enquadramento fixo (sem animação de câmera): mesmo plano no gancho, no PiP e no cartão final. Mira a cabeça
+ * medida no modelo (osso Head do GLB realista; cabeça do boneco/mascote): rosto e ombros, nunca a barriga.
+ */
 function Framing({ model }: { model: CharacterModel | null }) {
   const camera = useThree((s) => s.camera);
-  const headY = model?.headY ?? 1;
-  const height = model?.height ?? 1.25;
-  const realistic = model?.kind === "vrm" || model?.kind === "proprio";
   useLayoutEffect(() => {
-    // Gente de verdade (VRM/GLB) tem cabeça pequena: chega mais perto. Boneco/mascote têm cabeção.
-    const target = new THREE.Vector3(0, headY - (realistic ? 0.14 : height * 0.1), 0);
-    const dist = realistic ? 1.15 : Math.max(1.4, height * 1.3);
-    camera.position.set(0.18, target.y + 0.08, dist);
-    camera.lookAt(target);
+    const f = cameraFor(model, "reel", (camera as THREE.PerspectiveCamera).fov ?? 30, 1);
+    camera.position.copy(f.position);
+    camera.lookAt(f.target);
     camera.updateProjectionMatrix();
-  }, [camera, headY, height, realistic]);
+  }, [camera, model]);
   return null;
 }
 

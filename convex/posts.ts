@@ -326,34 +326,40 @@ const MAX_REEL_BYTES = 120 * 1024 * 1024;
 export const setVideoRender = postMutation({
   perm: "conteudo_criar",
   args: { storageId: v.id("_storage") },
-  handler: async (ctx, { postId, storageId }) => {
+  handler: async (ctx, { storageId }) => {
     assertPostVisible(ctx);
-    const post = ctx.doc;
-    const drop = () => ctx.storage.delete(storageId).catch(() => undefined);
-    if (post.format !== "reel") {
-      await drop();
-      throw new ConvexError("Só Reels têm vídeo para gerar.");
-    }
-    if (post.status === "publicado" || post.status === "rejeitado") {
-      await drop();
-      throw new ConvexError("Este post já saiu da fila.");
-    }
-    const meta = await ctx.db.system.get(storageId);
-    if (!meta) throw new ConvexError("Vídeo não encontrado — gere de novo.");
-    if ((meta.contentType && !meta.contentType.startsWith("video/")) || meta.size > MAX_REEL_BYTES) {
-      await drop();
-      throw new ConvexError("Arquivo de vídeo inválido ou grande demais.");
-    }
-    const url = await ctx.storage.getUrl(storageId);
-    if (!url) throw new ConvexError("Não deu para ler o vídeo enviado.");
-    const previous = post.render.provider === "navegador" ? post.render.jobId : undefined;
-    if (previous && previous !== storageId) await ctx.storage.delete(previous as Id<"_storage">).catch(() => undefined);
-    await ctx.db.patch(postId, {
-      render: { status: "pronto", provider: "navegador", jobId: storageId, url },
-      publishBlock: undefined,
-    });
+    await applyVideoRender(ctx, ctx.doc, storageId);
   },
 });
+
+/** Grava o MP4 gerado no navegador como o vídeo do Reel (Estúdio e link de prévia do WhatsApp). */
+export async function applyVideoRender(ctx: MutationCtx, post: Doc<"posts">, storageId: Id<"_storage">): Promise<string> {
+  const postId = post._id;
+  const drop = () => ctx.storage.delete(storageId).catch(() => undefined);
+  if (post.format !== "reel") {
+    await drop();
+    throw new ConvexError("Só Reels têm vídeo para gerar.");
+  }
+  if (post.status === "publicado" || post.status === "rejeitado") {
+    await drop();
+    throw new ConvexError("Este post já saiu da fila.");
+  }
+  const meta = await ctx.db.system.get(storageId);
+  if (!meta) throw new ConvexError("Vídeo não encontrado — gere de novo.");
+  if ((meta.contentType && !meta.contentType.startsWith("video/")) || meta.size > MAX_REEL_BYTES) {
+    await drop();
+    throw new ConvexError("Arquivo de vídeo inválido ou grande demais.");
+  }
+  const url = await ctx.storage.getUrl(storageId);
+  if (!url) throw new ConvexError("Não deu para ler o vídeo enviado.");
+  const previous = post.render.provider === "navegador" ? post.render.jobId : undefined;
+  if (previous && previous !== storageId) await ctx.storage.delete(previous as Id<"_storage">).catch(() => undefined);
+  await ctx.db.patch(postId, {
+    render: { status: "pronto", provider: "navegador", jobId: storageId, url },
+    publishBlock: undefined,
+  });
+  return url;
+}
 
 /** Claim atômico: só uma execução de publish passa de "agendado" para "publicando". */
 export const claimPublish = internalMutation({

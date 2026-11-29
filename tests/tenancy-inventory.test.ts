@@ -17,6 +17,9 @@ const RAW_ALLOWLIST = new Set([
   "tenancy.createBusiness",
   "businesses.bySlug", // devolve o negócio só para membros (null caso contrário)
   "seed.resetDemo", // ops: ADMIN_TOKEN obrigatório (falha fechada)
+  "preview.get", // link de prévia do WhatsApp: o token aleatório (48 h) é a permissão, só daquele post
+  "preview.uploadUrl", // idem + teto de envios por link + orçamento do dia
+  "preview.saveVideo", // idem: só grava o vídeo do Reel daquele post
 ]);
 
 /**
@@ -153,6 +156,9 @@ const CLASSIFICATION: Record<string, Access> = {
   "team.setRole": "membros_gerir",
   "team.remove": "membros_gerir",
   "team.setPhone": "read", // handler: o próprio WhatsApp, ou o dono edita o de qualquer um
+  "preview.get": "raw",
+  "preview.uploadUrl": "raw",
+  "preview.saveVideo": "raw",
   "linksHttp.recordClickHttp": "http",
   "linksHttp.previewHttp": "http",
   "whatsappHttp.whatsappVerifyHttp": "http",
@@ -258,7 +264,7 @@ describe("inventário multi-tenant das funções públicas", () => {
   });
 
   it("só os módulos da allowlist importam os builders crus do Convex", () => {
-    const allowed = new Set(["tenancy.ts", "businesses.ts", "seed.ts", "lib/tenancy.ts"]);
+    const allowed = new Set(["tenancy.ts", "businesses.ts", "seed.ts", "preview.ts", "lib/tenancy.ts"]);
     const all = (dir: string): string[] =>
       readdirSync(dir).flatMap((name) => {
         const full = join(dir, name);

@@ -502,6 +502,20 @@ export default defineSchema({
 
   // Sessão por telefone: qual negócio/usuário/conversa está ativo e quando o usuário escreveu por último
   // (janela de 24h da Meta para mensagens livres).
+  // Link de prévia que o WhatsApp manda: abre o Reel no celular (sem login) e deixa gerar o MP4 lá.
+  // O token é o segredo (aleatório, 48 h); só dá acesso a UM post e a enviar o vídeo dele.
+  previewLinks: defineTable({
+    token: v.string(),
+    businessId: v.id("businesses"),
+    postId: v.id("posts"),
+    userId: v.id("users"),
+    expiresAt: v.number(),
+    uploads: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_token", ["token"])
+    .index("by_post_user", ["postId", "userId"]),
+
   whatsappSessions: defineTable({
     phone: v.string(),
     userId: v.optional(v.id("users")),

@@ -81,6 +81,7 @@ import type * as media from "../media.js";
 import type * as nina from "../nina.js";
 import type * as parcerias from "../parcerias.js";
 import type * as posts from "../posts.js";
+import type * as preview from "../preview.js";
 import type * as radar from "../radar.js";
 import type * as reports from "../reports.js";
 import type * as runs from "../runs.js";
@@ -178,6 +179,7 @@ declare const fullApi: ApiFromModules<{
   nina: typeof nina;
   parcerias: typeof parcerias;
   posts: typeof posts;
+  preview: typeof preview;
   radar: typeof radar;
   reports: typeof reports;
   runs: typeof runs;

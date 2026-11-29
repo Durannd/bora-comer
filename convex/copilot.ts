@@ -199,7 +199,7 @@ export async function activeThreadFor(
  * Abre a conversa nova herdando o resumo da anterior (o detalhe "esquece", o essencial fica). O resumo
  * herdado é refeito em segundo plano a partir das últimas mensagens da anterior (summarize → intoThreadId).
  */
-async function openThread(
+export async function openThread(
   ctx: MutationCtx,
   args: { businessId: Id<"businesses">; userId: Id<"users">; title: string; channel?: "web" | "whatsapp"; now: number },
 ): Promise<Id<"chatThreads">> {
@@ -1325,10 +1325,13 @@ export async function businessAutonomy(
   ctx: QueryCtx | MutationCtx,
   businessId: Id<"businesses">,
   type: AutonomyType,
+  // explicitOnly: ações do copiloto (criar/aprovar no chat) só rodam sozinhas com ownerPrefs explícito; o
+  // autoPublish legado só significava "o publicador publica no horário".
+  { explicitOnly = false }: { explicitOnly?: boolean } = {},
 ): Promise<{ mode: AutonomyMode; since?: number }> {
   const business = await ctx.db.get(businessId);
   const rows = (await businessPrefsRows(ctx, businessId)).filter((r) => can(r.role, AUTONOMY_CAP(type)));
-  const mode = resolveAutonomy(type, rows, business?.autoPublish);
+  const mode = resolveAutonomy(type, rows, explicitOnly ? false : business?.autoPublish);
   const definers = rows.filter((r) => r.autonomy?.[type]).sort((a, b) => b.updatedAt - a.updatedAt);
   const chosen = definers.find((r) => r.role === "dono") ?? definers[0];
   return { mode, ...(chosen?.autonomySince ? { since: chosen.autonomySince } : {}) };
@@ -1596,7 +1599,7 @@ export const proposeWrite = internalQuery({
       };
     // Autonomia: o tipo da ação está no automático para o negócio? Então roda sem cartão (e avisa).
     const modes = new Map<AutonomyType, AutonomyMode>();
-    for (const t of AUTONOMY_TYPES) modes.set(t, (await businessAutonomy(ctx, tenant.businessId, t)).mode);
+    for (const t of AUTONOMY_TYPES) modes.set(t, (await businessAutonomy(ctx, tenant.businessId, t, { explicitOnly: true })).mode);
     const auto = canAutoExecute(tool, checked.type ?? null, (t) => modes.get(t) ?? "so_com_ok");
     return { label: checked.label, args: checked.args, auto };
   },
@@ -1619,7 +1622,7 @@ export const executeAuto = internalMutation({
     const checked = await describeWrite(ctx.db, tenant.businessId, tenant.role, tool, parseArgs(args), tenant.userId);
     if ("erro" in checked) return { ok: false, message: checked.erro };
     const type = checked.type ?? null;
-    const mode = type ? (await businessAutonomy(ctx, tenant.businessId, type)).mode : "so_com_ok";
+    const mode = type ? (await businessAutonomy(ctx, tenant.businessId, type, { explicitOnly: true })).mode : "so_com_ok";
     if (!canAutoExecute(tool, type, () => mode)) return { ok: false, message: "essa ação precisa da confirmação do dono" };
     try {
       const message = await executeWrite(ctx, tenant.businessId, tenant.role, tool, checked.args, tenant.userId, thread._id, {
@@ -1750,8 +1753,11 @@ export const patchMessage = internalMutation({
     // Canal externo: a resposta terminou (qualquer saída do respond passa por aqui) → entrega no WhatsApp.
     if (current.status === "gerando" && (patch.status === "ok" || patch.status === "erro")) {
       const thread = await ctx.db.get(current.threadId);
-      // Conversa única: entrega no WhatsApp só a resposta a uma pergunta que veio de lá.
+      // Conversa única: entrega no WhatsApp só a resposta a uma pergunta que veio de lá. Resposta da web
+      // libera a conversa: mensagens do Zap que esperavam na fila (por causa dela) ganham a vez.
       if (channelOf(current, thread) === "whatsapp") await ctx.scheduler.runAfter(0, internal.whatsapp.deliverReply, { messageId });
+      else if (thread?.userId)
+        await ctx.scheduler.runAfter(0, internal.whatsapp.drainQueueFor, { businessId: thread.businessId, userId: thread.userId });
     }
   },
 });

@@ -269,6 +269,66 @@ describe("conversa única web + WhatsApp", () => {
     const fresh = (await t.run((ctx) => ctx.db.query("chatThreads").collect())).find((x) => x._id !== old);
     expect(fresh).toMatchObject({ previousThreadId: old, summary: "Dono quer mais Reels.", userTurns: 1 });
   });
+
+  it("aviso depois de 6 h abre conversa com o resumo herdado, e a resposta do dono cai nela", async () => {
+    const { t, ids } = await setup();
+    mockGraph();
+    const old = await t.run(async (ctx) => {
+      const at = Date.now() - 7 * 3600000;
+      return ctx.db.insert("chatThreads", {
+        businessId: ids.businessId,
+        userId: ids.owner,
+        title: "velha",
+        summary: "Dono quer mais Reels.",
+        createdAt: at,
+        updatedAt: at,
+        lastUserAt: at,
+        userTurns: 4,
+      });
+    });
+    await t.mutation(internal.whatsapp.postNotice, {
+      businessId: ids.businessId,
+      userId: ids.owner,
+      text: "Resumo do dia",
+      channel: "whatsapp",
+    });
+    await post(t, webhookBody({ type: "text", text: { body: "valeu" } }));
+    await drain(t);
+    const threads = await t.run((ctx) => ctx.db.query("chatThreads").collect());
+    expect(threads).toHaveLength(2);
+    const fresh = threads.find((x) => x._id !== old)!;
+    expect(fresh).toMatchObject({ previousThreadId: old, summary: "Dono quer mais Reels." });
+    const msgs = await t.run((ctx) => ctx.db.query("chatMessages").collect());
+    expect(msgs.find((m) => m.role === "user")?.threadId).toBe(fresh._id);
+  });
+
+  it("mensagem do Zap que esperou uma resposta da WEB é respondida quando a da web termina", async () => {
+    const { t, ids } = await setup();
+    const sent = mockGraph();
+    const webMsg = await t.run(async (ctx) => {
+      const now = Date.now();
+      const threadId = await ctx.db.insert("chatThreads", {
+        businessId: ids.businessId,
+        userId: ids.owner,
+        title: "web",
+        createdAt: now,
+        updatedAt: now,
+        lastUserAt: now,
+        userTurns: 1,
+      });
+      return ctx.db.insert("chatMessages", { threadId, role: "assistant", content: "", status: "gerando", channel: "web", createdAt: now });
+    });
+    await post(t, webhookBody({ type: "text", text: { body: "e o post de hoje?" } }));
+    vi.advanceTimersByTime(1);
+    await t.finishInProgressScheduledFunctions();
+    expect((await t.run((ctx) => ctx.db.query("whatsappInbound").collect()))[0].status).toBe("na_fila");
+    await t.mutation(internal.copilot.patchMessage, { messageId: webMsg, status: "ok", content: "Resposta da web." });
+    await drain(t);
+    const msgs = await t.run((ctx) => ctx.db.query("chatMessages").collect());
+    expect(msgs.find((m) => m.role === "user")).toMatchObject({ channel: "whatsapp", content: "e o post de hoje?" });
+    // Sem Gemini, o respond devolve o aviso padrão — entregue no WhatsApp (a web não vai para o Zap).
+    expect(sent.filter((s) => s.type === "text").map((s) => s.text)).toEqual([expect.stringContaining("GEMINI_API_KEY")]);
+  });
 });
 
 describe("autonomia de respostas", () => {

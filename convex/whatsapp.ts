@@ -11,7 +11,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { actionsOf, activeThreadFor, channelOf, resolvePendingAction, startTurn, threadBusy } from "./copilot";
+import { actionsOf, activeThreadFor, channelOf, openThread, resolvePendingAction, startTurn, threadBusy } from "./copilot";
 import { MAX_INPUT_CHARS, parseArgs } from "./lib/copilot";
 import { brDayKey, digestText, isIrreversible, type DigestData } from "./lib/autonomy";
 import { transcribeAudio } from "./diary";
@@ -342,21 +342,32 @@ export const startWhatsappTurn = internalMutation({
 /** Resposta entregue: a próxima da fila (todas as que chegaram, juntas) vira a pergunta seguinte. */
 export const startQueuedTurn = internalMutation({
   args: { phone: v.string() },
-  handler: async (ctx, { phone }): Promise<boolean> => {
-    const queued = await queuedInbound(ctx, phone);
-    if (!queued.length) return false;
-    const session = await sessionOf(ctx, phone);
-    const tenant = currentTenant(await candidatesFor(ctx, phone), session);
-    if (!tenant || !can(tenant.role, "copiloto_usar")) {
-      for (const q of queued) await ctx.db.patch(q._id, { status: "erro", payload: undefined });
-      return false;
-    }
-    const thread = await activeThread(ctx, tenant);
-    if (thread && (await threadBusy(ctx, thread._id))) return false; // a vez chega no fim desta resposta
-    await runTurn(ctx, phone, tenant, "", queued);
-    return true;
+  handler: async (ctx, { phone }): Promise<boolean> => queuedTurn(ctx, phone),
+});
+
+/** Conversa única: a resposta da WEB terminou — as mensagens do Zap que esperavam por ela ganham a vez. */
+export const drainQueueFor = internalMutation({
+  args: { businessId: v.id("businesses"), userId: v.id("users") },
+  handler: async (ctx, { businessId, userId }): Promise<boolean> => {
+    const phone = await phoneFor(ctx, businessId, userId);
+    return phone ? queuedTurn(ctx, phone) : false;
   },
 });
+
+async function queuedTurn(ctx: MutationCtx, phone: string): Promise<boolean> {
+  const queued = await queuedInbound(ctx, phone);
+  if (!queued.length) return false;
+  const session = await sessionOf(ctx, phone);
+  const tenant = currentTenant(await candidatesFor(ctx, phone), session);
+  if (!tenant || !can(tenant.role, "copiloto_usar")) {
+    for (const q of queued) await ctx.db.patch(q._id, { status: "erro", payload: undefined });
+    return false;
+  }
+  const thread = await activeThread(ctx, tenant);
+  if (thread && (await threadBusy(ctx, thread._id))) return false; // a vez chega no fim desta resposta
+  await runTurn(ctx, phone, tenant, "", queued);
+  return true;
+}
 
 /**
  * Botões ✅/✖️: mesma lógica do `copilot.confirmAction`, com a identidade vinda do telefone. Só vale do
@@ -1099,7 +1110,8 @@ export const postNotice = internalMutation({
     const now = Date.now();
     let thread = await activeThreadFor(ctx, businessId, userId, now);
     if (!thread) {
-      const id = await ctx.db.insert("chatThreads", { businessId, userId, title: "Avisos do Boca", createdAt: now, updatedAt: now });
+      // Mesma regra das perguntas: a conversa nova herda o resumo da anterior (o dono responde com contexto).
+      const id = await openThread(ctx, { businessId, userId, title: "Avisos do Boca", channel, now });
       thread = (await ctx.db.get(id))!;
     }
     // Aviso não conta como troca (não mexe em lastUserAt/userTurns): a janela de memória é das perguntas.

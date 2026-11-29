@@ -225,21 +225,32 @@ export function command(text: string | undefined): "trocar_negocio" | "ajuda" | 
 
 export type ReplyAction =
   | { kind: "confirmar" | "cancelar" | "confirmar_final"; messageId: string }
+  // P1: as 3 opções do cartão de aprovação (quando publicar).
+  | { kind: "quando_agora" | "quando_sugerido" | "quando_agendar"; messageId: string }
   | { kind: "negocio"; businessId: string }
   | { kind: "aprovar_post" | "editar_post" | "rejeitar_post"; postId: string }
   // S1: resposta à sugestão de formato (o id é o próprio formato: vira o texto "Fazer carrossel"/"Manter story").
-  | { kind: "formato_fazer" | "formato_manter"; format: string };
+  | { kind: "formato_fazer" | "formato_manter"; format: string }
+  // QA-F1: saídas do post bloqueado pela trava anti-promessa.
+  | { kind: "oferta_post" | "reescrever_post" | "forcar_post" | "forcar_post_final"; postId: string };
 
 const PREFIX: Record<ReplyAction["kind"], string> = {
   confirmar: "ok",
   cancelar: "no",
   confirmar_final: "fin",
+  quando_agora: "qag",
+  quando_sugerido: "qsg",
+  quando_agendar: "qad",
   negocio: "biz",
   aprovar_post: "pub",
   editar_post: "edit",
   rejeitar_post: "rej",
   formato_fazer: "fz",
   formato_manter: "mt",
+  oferta_post: "pof",
+  reescrever_post: "prw",
+  forcar_post: "pov",
+  forcar_post_final: "povf",
 };
 const FORMAT_IDS = ["reel", "carrossel", "foto", "post", "story"];
 
@@ -256,7 +267,15 @@ export function parseReplyId(raw: string | undefined): ReplyAction | null {
   const [, prefix, id] = m;
   const kind = (Object.keys(PREFIX) as ReplyAction["kind"][]).find((k) => PREFIX[k] === prefix);
   if (!kind) return null;
-  if (kind === "confirmar" || kind === "cancelar" || kind === "confirmar_final") return { kind, messageId: id };
+  if (
+    kind === "confirmar" ||
+    kind === "cancelar" ||
+    kind === "confirmar_final" ||
+    kind === "quando_agora" ||
+    kind === "quando_sugerido" ||
+    kind === "quando_agendar"
+  )
+    return { kind, messageId: id };
   if (kind === "negocio") return { kind, businessId: id };
   if (kind === "formato_fazer" || kind === "formato_manter") return FORMAT_IDS.includes(id) ? { kind, format: id } : null;
   return { kind, postId: id };

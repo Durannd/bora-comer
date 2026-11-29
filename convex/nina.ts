@@ -14,7 +14,8 @@ import { consumeBudget, libraryProblem, toUserError } from "./lib/protect";
 import { tenantAction, tenantQuery, visibleToViewer } from "./lib/tenancy";
 import { libraryRows } from "./media";
 import { bestSlot, weekdayLabel } from "./lib/schedule";
-import { preferredHours } from "./lib/instagram";
+import { preferredHours, publishTextOf } from "./lib/instagram";
+import { hasOwnHourData, slotLabel, suggestSlots } from "./lib/postingTimes";
 import { ctaPhone, cut, scrubPlaceholderPhones, stringList } from "./lib/text";
 import { diaryContextBlock, soldOutLast, soldOutMentions, usesDiary } from "./lib/diary";
 import { pickFato, ratioLabel, stripFactRefs, type Dossie, type Fato, type Formato, type Meta } from "./lib/dossie";
@@ -27,6 +28,23 @@ import type { Etapa } from "./lib/nurture";
 import { contentKind, planCharacterScript, reelExtrasFor } from "./lib/reelCharacter";
 import type { ReelExtras } from "./lib/render";
 import { characterScriptValidator } from "./lib/reelValidators";
+import {
+  applyRewrite,
+  blockReason,
+  doubtNotes,
+  guardProfileOf,
+  piecesWith,
+  profileVersion,
+  REWRITE_SCHEMA,
+  REWRITE_SYSTEM,
+  rewritePrompt,
+  stripBlocked,
+  textKey,
+  type GuardProfile,
+  type Piece,
+  type PromiseFinding,
+} from "./lib/promiseGuard";
+import { checkPromises } from "./posts";
 
 type Script = {
   title: string;
@@ -291,7 +309,16 @@ export const generate = internalAction({
 
       // Analytics real do Instagram (quando houver): os horários que mais engajaram no perfil têm prioridade.
       const social = await ctx.runQuery(internal.instagram.latestInternal, { businessId });
-      const slot = bestSlot(Date.now(), trend?.deadline, occupied, preferredHours(social?.byHour), isFoodNiche(business.niche));
+      // Sem volume próprio suficiente, vale a tabela de horários do nicho (convex/lib/postingTimes).
+      const ownHours = preferredHours(social?.byHour);
+      const ownData = hasOwnHourData(ownHours, social?.mediaAnalyzed);
+      const slotNow = Date.now();
+      const nicheSlot = ownData
+        ? undefined
+        : suggestSlots(business.niche, slotNow, { count: 1, occupied, minGapMs: 20 * 3600000, deadline: trend?.deadline, horizonDays: 13 })[0];
+      const slot = nicheSlot?.at ?? bestSlot(slotNow, trend?.deadline, occupied, ownHours, isFoodNiche(business.niche));
+      const slotReason = nicheSlot?.reason ?? (ownData ? "público mais ativo na sua página" : "prazo curto ou agenda cheia: primeiro horário livre");
+      await ctx.runMutation(internal.runs.log, { runId, line: `Horário: ${slotLabel(slot, slotNow)} — ${slotReason}` });
       // Formato decidido ANTES da IA (funil por objetivo + mix da semana + o que a biblioteca permite).
       const weekAgo = Date.now() - 7 * 86400000;
       const funnel = planFormat({
@@ -430,7 +457,27 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         .filter((k) => k.kind === "oferta")
         .map((k) => k.text)
         .join(" ")}`;
-      const promises = inventedPromises(`${script.caption} ${script.hook} ${script.takes.map((t) => t.overlay).join(" ")}`, profileText);
+      // QA-F1: a MESMA trava da publicação (regra → cadastro/canal → juiz), sobre o texto como vai ser gravado.
+      // Promessa inventada: a Nina reescreve a frase (uma tentativa) antes de pôr na fila — o dono não recebe
+      // um post que vai ser bloqueado. O veredito fica no cache e a publicação reaproveita.
+      script.caption = scrubPlaceholderPhones(cut(script.caption, 900));
+      script.hook = cut(script.hook, 140);
+      const hashtags = stringList(script.hashtags, 6, 40).map((h) => (h.startsWith("#") ? h : `#${h}`));
+      const guardProfile = guardProfileOf(business, knowledge);
+      const gated = () => publishTextOf({ caption: script.caption, hook: script.hook, hashtags, takes });
+      let check = await checkPromises(ctx, businessId, gated(), guardProfile);
+      if (check.blocked.length) {
+        const before = check.blocked.map((f) => f.label);
+        const fixed = await rewritePieces(piecesOfDraft(script.caption, script.hook, takes), check.blocked, guardProfile);
+        applyDraftPieces(fixed, script, takes);
+        check = await checkPromises(ctx, businessId, gated(), guardProfile);
+        await ctx.runMutation(internal.runs.log, {
+          runId,
+          line: `Trava: reescrevi a frase com ${before.join(", ")}${check.blocked.length ? " (ainda precisa de revisão)" : ""}`,
+        });
+      }
+      const promises = check.blocked.map((f) => f.label);
+      const doubts = doubtNotes(check.doubts);
       // Consistência: destaque (prato, produto ou serviço) citado precisa aparecer em alguma mídia usada; clichês denunciam voz fraca.
       const usedMedia = takes.map((t) => library.find((m) => m._id === t.mediaId)).filter((m): m is Doc<"media"> => Boolean(m));
       const fullText = `${script.caption} ${script.hook} ${script.takes.map((t) => t.overlay).join(" ")}`;
@@ -445,6 +492,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       const warnings = [
         soldOut.length ? `fala de ${soldOut.join(", ")}, que o diário de hoje diz que acabou` : "",
         promises.length ? `cita ${promises.map((p) => `"${p}"`).join(", ")}, que não está nas ofertas cadastradas pelo dono` : "",
+        doubts.length ? `confira ${doubts.join("; ")}` : "",
         missingDishes.length ? `fala de ${missingDishes.join(", ")}, mas nenhuma imagem usada mostra isso` : "",
         cliches.length ? `usa clichê (${cliches.join(", ")})` : "",
       ].filter(Boolean);
@@ -466,8 +514,8 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         format: script.format,
         hook: cut(script.hook, 140),
         takes,
-        caption: scrubPlaceholderPhones(cut(script.caption, 900)),
-        hashtags: stringList(script.hashtags, 6, 40).map((h) => (h.startsWith("#") ? h : `#${h}`)),
+        caption: script.caption,
+        hashtags,
         cta: { channel: script.ctaChannel, text: cut(script.ctaText, 80) },
         audio: { kind: script.audioKind, name: cut(script.audioName, 100) },
         scheduledFor: slot,
@@ -478,6 +526,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         ...(diary.guestUserId ? { createdByUserId: diary.guestUserId } : {}),
       });
       if (usedDiary) await ctx.runMutation(internal.nina.markUsedDiary, { postId });
+      if (doubts.length) await ctx.runMutation(internal.posts.setPromiseReview, { postId, textKey: textKey(gated()), notes: doubts });
       await ctx.runMutation(internal.nina.annotate, {
         postId,
         rationaleData: { dado: cut(fato?.texto ?? "", 200), porque: cut(porque, 300), metaAfetada },
@@ -637,4 +686,166 @@ export const setCharacterScript = internalMutation({
 export const chargeBudget = internalMutation({
   args: { businessId: v.id("businesses") },
   handler: async (ctx, { businessId }) => consumeBudget(ctx, businessId, 2),
+});
+
+// ---------------------------------------------------------------------------------------------
+// QA-F1 · Reescrita da promessa inventada (na geração e no botão "Pedir à Nina para reescrever").
+// ---------------------------------------------------------------------------------------------
+
+/** Uma tentativa: o Gemini reescreve só as peças com a frase bloqueada; sem modelo (ou resposta ruim), corta a frase. */
+async function rewritePieces(pieces: Piece[], blocked: PromiseFinding[], profile: GuardProfile): Promise<Piece[]> {
+  const touched = piecesWith(pieces, blocked);
+  if (!touched.length) return pieces;
+  let fixed: Piece[] | null = null;
+  if (hasGemini())
+    try {
+      fixed = applyRewrite(
+        touched,
+        await geminiJson<unknown>({
+          system: REWRITE_SYSTEM,
+          parts: [{ text: rewritePrompt(touched, blocked, profile) }],
+          schema: REWRITE_SCHEMA as unknown as Record<string, unknown>,
+          temperature: 0.3,
+          maxOutputTokens: 1500,
+          timeoutMs: 30000,
+          retries: 0,
+        }),
+      );
+    } catch {
+      fixed = null;
+    }
+  const out = new Map((fixed ?? stripBlocked(touched, blocked)).map((p) => [p.id, p.text]));
+  return pieces.map((p) => ({ id: p.id, text: out.get(p.id) ?? p.text }));
+}
+
+type DraftTake = { overlay: string };
+const layerText = (l: object): string | undefined => ("text" in l && typeof l.text === "string" ? l.text : undefined);
+const piecesOfDraft = (caption: string, hook: string, takes: DraftTake[]): Piece[] => [
+  { id: "legenda", text: caption },
+  { id: "gancho", text: hook },
+  ...takes.map((t, i) => ({ id: `corte${i}`, text: t.overlay })),
+];
+function applyDraftPieces(pieces: Piece[], script: { caption: string; hook: string }, takes: DraftTake[]): void {
+  const get = (id: string) => pieces.find((p) => p.id === id)?.text;
+  script.caption = cut(get("legenda") || script.caption, 900);
+  // Gancho/texto de corte não ficam vazios: sem a frase, fica o que sobrou ou o original.
+  script.hook = cut(get("gancho") || script.hook, 140);
+  takes.forEach((t, i) => {
+    t.overlay = cut(get(`corte${i}`) ?? t.overlay, 60);
+  });
+}
+
+/** Post já na fila: peças dos slides (quando houver) ou do gancho/cortes, como a publicação lê. */
+function piecesOfPost(post: Doc<"posts">): Piece[] {
+  const base: Piece[] = [{ id: "legenda", text: post.caption }];
+  if (post.slides?.length)
+    return [
+      ...base,
+      ...post.slides.flatMap((s, i) => s.layers.flatMap((l, j) => {
+        const text = layerText(l);
+        return text === undefined ? [] : [{ id: `slide${i}_${j}`, text }];
+      })),
+    ];
+  return [...base, ...piecesOfDraft("", post.hook, post.takes).slice(1)];
+}
+
+export const applyRewriteToPost = internalMutation({
+  args: {
+    postId: v.id("posts"),
+    pieces: v.array(v.object({ id: v.string(), text: v.string() })),
+    stillBlocked: v.optional(
+      v.object({ reason: v.string(), terms: v.array(v.object({ label: v.string(), sentence: v.string() })), textKey: v.string(), profileKey: v.string() }),
+    ),
+  },
+  handler: async (ctx, { postId, pieces, stillBlocked }) => {
+    const post = await ctx.db.get(postId);
+    if (!post || post.status !== "aprovacao") return;
+    const get = (id: string) => pieces.find((p) => p.id === id)?.text;
+    const slides = post.slides?.map((s, i) => ({
+      ...s,
+      layers: s.layers.map((l, j) => (layerText(l) === undefined ? l : ({ ...l, text: get(`slide${i}_${j}`) || layerText(l) }) as typeof l)),
+    }));
+    await ctx.db.patch(postId, {
+      caption: cut(get("legenda") || post.caption, 2200),
+      hook: cut(get("gancho") || post.hook, 140),
+      takes: post.takes.map((t, i) => ({ ...t, overlay: cut(get(`corte${i}`) ?? t.overlay, 60) })),
+      ...(slides ? { slides } : {}),
+      // Imagens dos slides foram geradas com o texto antigo: precisam ser refeitas na aprovação.
+      ...(slides && post.slideImages?.length ? { slideImages: undefined } : {}),
+      publishBlock: stillBlocked ? { reason: stillBlocked.reason, at: Date.now(), kind: "promessa" as const, terms: stillBlocked.terms, textKey: stillBlocked.textKey, profileKey: stillBlocked.profileKey } : undefined,
+    });
+  },
+});
+
+/**
+ * Botão "Pedir à Nina para reescrever": tira a promessa inventada do post bloqueado (uma tentativa),
+ * confere de novo e manda a prévia nova só para quem pediu.
+ */
+export const rewriteBlocked = internalAction({
+  args: {
+    postId: v.id("posts"),
+    notify: v.optional(
+      v.object({
+        userId: v.id("users"),
+        provider: v.optional(v.union(v.literal("whatsapp"), v.literal("telegram"))),
+        address: v.optional(v.string()),
+      }),
+    ),
+  },
+  handler: async (ctx, { postId, notify }): Promise<void> => {
+    const post = await ctx.runQuery(internal.posts.getInternal, { postId });
+    if (!post || post.status !== "aprovacao") return;
+    const { business, knowledge } = await ctx.runQuery(internal.posts.publishContext, { businessId: post.businessId });
+    const profile = guardProfileOf(business, knowledge);
+    const doc = post as unknown as Doc<"posts">;
+    const before = await checkPromises(ctx, post.businessId, publishTextOf(doc), profile);
+    const blocked: PromiseFinding[] = before.blocked.length
+      ? before.blocked
+      : (post.publishBlock?.terms ?? []).map((t) => ({ ...t, hard: true, verdict: "inventada" as const, why: "", source: "regra" as const }));
+    const pieces = await rewritePieces(piecesOfPost(doc), blocked, profile);
+    const get = (id: string) => pieces.find((p) => p.id === id)?.text;
+    const draft = {
+      ...doc,
+      caption: get("legenda") || doc.caption,
+      hook: get("gancho") || doc.hook,
+      takes: doc.takes.map((t, i) => ({ ...t, overlay: get(`corte${i}`) ?? t.overlay })),
+      slides: doc.slides?.map((s, i) => ({
+        ...s,
+        layers: s.layers.map((l, j) => (layerText(l) === undefined ? l : ({ ...l, text: get(`slide${i}_${j}`) || layerText(l) }) as typeof l)),
+      })),
+    };
+    const after = await checkPromises(ctx, post.businessId, publishTextOf(draft), profile);
+    await ctx.runMutation(internal.nina.applyRewriteToPost, {
+      postId,
+      pieces,
+      ...(after.blocked.length
+        ? {
+            stillBlocked: {
+              reason: blockReason(after.blocked),
+              terms: after.blocked.map((f) => ({ label: f.label, sentence: f.sentence.slice(0, 300) })),
+              textKey: textKey(publishTextOf(draft)),
+              profileKey: profileVersion(profile),
+            },
+          }
+        : {}),
+    });
+    if (!after.blocked.length)
+      await ctx.runMutation(internal.posts.setPromiseReview, { postId, textKey: textKey(publishTextOf(draft)), notes: doubtNotes(after.doubts) });
+    if (!notify) return;
+    const changed = pieces.filter((p, i) => p.text !== piecesOfPost(doc)[i]?.text).map((p) => p.text);
+    const text = after.blocked.length
+      ? `✍️ Tentei reescrever *“${post.title}”*, mas ainda sobrou ${after.blocked.map((f) => `“${f.label}”`).join(", ")}. Edite no Estúdio ou cadastre a oferta.`
+      : `✍️ A Nina reescreveu *“${post.title}”* sem a promessa${changed[0] ? `: “${cut(changed[0], 160)}”` : ""}. Veja a prévia e aprove de novo.`;
+    if (notify.provider && notify.address) {
+      await ctx.runAction(internal.messaging.sendNotice, { provider: notify.provider, to: notify.address, text });
+      if (!after.blocked.length)
+        await ctx.runAction(internal.messaging.sendPostPreview, {
+          businessId: post.businessId,
+          userId: notify.userId,
+          postId,
+          provider: notify.provider,
+          to: notify.address,
+        });
+    } else await ctx.runMutation(internal.messaging.postNotice, { businessId: post.businessId, userId: notify.userId, text, channel: "web" });
+  },
 });

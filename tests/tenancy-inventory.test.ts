@@ -109,6 +109,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "copilot.setNotices": "copiloto_usar",
   "copilot.setNoticeChannel": "copiloto_usar", // só um canal que a pessoa tem (conferido no handler)
   "copilot.confirmAction": "authed",
+  "copilot.chooseApproval": "authed", // P1: mesma checagem do confirmAction (conversa do usuário + papel)
   "ingest/store.reputation": "read",
   "ingest/store.recentRuns": "read",
   "ingest/store.latestSeo": "read",
@@ -135,8 +136,11 @@ const CLASSIFICATION: Record<string, Access> = {
   "posts.updateDraft": "conteudo_criar",
   "posts.saveSlides": "conteudo_criar",
   "posts.approve": "conteudo_publicar",
+  "posts.approveWith": "conteudo_publicar",
+  "posts.approvalOptions": "conteudo_publicar",
   "posts.reject": "conteudo_publicar",
   "posts.publishNow": "conteudo_publicar",
+  "posts.resolvePromiseBlock": "conteudo_publicar",
   "posts.setSlideImages": "conteudo_publicar",
   "posts.setVideoRender": "conteudo_criar",
   "posts.learningsFor": "read",
@@ -203,7 +207,7 @@ const CLASSIFICATION: Record<string, Access> = {
 const TENANT_WRAPPERS = ["tenantQuery", "tenantMutation", "tenantAction", "docQuery", "docMutation", "docAction"];
 const AUTHED_WRAPPERS = ["authedQuery", "authedMutation"];
 // Wrapper local derivado de docMutation (posts.ts): `const postMutation = docMutation("posts", "postId")`.
-const LOCAL_ALIASES: Record<string, string> = { postMutation: "docMutation" };
+const LOCAL_ALIASES: Record<string, string> = { postMutation: "docMutation", postQuery: "docQuery" };
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

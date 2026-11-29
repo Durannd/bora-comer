@@ -5,14 +5,15 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { internalAction, internalMutation, type ActionCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type ActionCtx } from "./_generated/server";
 import { MAX_STYLE_CHARS, MAX_TTS_CHARS, TTS_MODEL_DEFAULT, TTS_VOICE_NAMES } from "./lib/characterCatalog";
 import { GeminiError, hasGemini, isRetryable } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
 import { tenantAction } from "./lib/tenancy";
 import type { MouthCue } from "./lib/contracts/character";
+import { mouthCuesValidator } from "./lib/reelValidators";
 import { mouthCuesFromWav } from "./lib/visemes";
-import { ensureWav, rateFromMime } from "./lib/wav";
+import { ensureWav, rateFromMime, trimWavSilence } from "./lib/wav";
 
 const SAMPLE_TTL_MS = 30 * 60000;
 const LEGACY_TTS_MODEL = "gemini-3.1-flash-tts-preview";
@@ -128,6 +129,8 @@ const synthArgs = {
   text: v.string(),
   voiceName: v.string(),
   stylePrompt: v.optional(v.string()),
+  /** (V1) Reaproveita o WAV de (texto, voz) já gerado para o negócio, sem cobrar de novo. */
+  cache: v.optional(v.boolean()),
 };
 
 /**
@@ -139,18 +142,39 @@ export const synthesize = internalAction({
   handler: async (ctx, args): Promise<{ storageId: Id<"_storage">; ms: number; mouthCues?: MouthCue[] }> => synthesizeWith(ctx, args),
 });
 
+/** Chave do cache da voz: SHA-256 de voz|estilo|texto (o texto já normalizado). */
+export async function ttsCacheKey(voiceName: string, style: string, line: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${voiceName}|${style}|${line}`));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 async function synthesizeWith(
   ctx: ActionCtx,
-  { businessId, text, voiceName, stylePrompt }: { businessId: Id<"businesses">; text: string; voiceName: string; stylePrompt?: string },
+  {
+    businessId,
+    text,
+    voiceName,
+    stylePrompt,
+    cache,
+  }: { businessId: Id<"businesses">; text: string; voiceName: string; stylePrompt?: string; cache?: boolean },
 ): Promise<{ storageId: Id<"_storage">; ms: number; mouthCues?: MouthCue[] }> {
   const line = clean(text, MAX_TTS_CHARS);
   if (!line) throw new ConvexError("Escreva o que o personagem vai falar.");
   if (!TTS_VOICE_NAMES.includes(voiceName)) throw new ConvexError("Voz desconhecida.");
+  const style = clean(stylePrompt, MAX_STYLE_CHARS);
+  // Cache por (texto, voz): o WAV já existe → devolve sem chamar o Gemini nem cobrar. A amostra do criador
+  // não usa (o WAV dela é apagado em 30 min).
+  const key = cache ? await ttsCacheKey(voiceName, style, line) : null;
+  if (key) {
+    const hit = await ctx.runQuery(internal.tts.cached, { businessId, key });
+    if (hit) return { storageId: hit.storageId, ms: hit.ms, ...(hit.mouthCues?.length ? { mouthCues: hit.mouthCues } : {}) };
+  }
   if (!hasGemini()) throw new ConvexError("A voz precisa do Gemini configurado. Use legenda por enquanto.");
   await ctx.runMutation(internal.tts.charge, { businessId });
   let out: { wav: Uint8Array; ms: number };
   try {
-    out = await speak(line, voiceName, clean(stylePrompt, MAX_STYLE_CHARS));
+    // Sem o silêncio que o modelo põe antes/depois: a pausa entre falas é a que o Reel planejou.
+    out = trimWavSilence((await speak(line, voiceName, style)).wav);
   } catch (error) {
     console.error("tts.synthesize", (error as Error).message);
     throw new ConvexError("Não consegui gerar a voz agora. Tente de novo em instantes.");
@@ -163,8 +187,34 @@ async function synthesizeWith(
   } catch (error) {
     console.warn("tts.mouthCues", (error as Error).message);
   }
+  if (key) await ctx.runMutation(internal.tts.remember, { businessId, key, storageId, ms: out.ms, ...(mouthCues.length ? { mouthCues } : {}) });
   return mouthCues.length ? { storageId, ms: out.ms, mouthCues } : { storageId, ms: out.ms };
 }
+
+/** WAV já gerado para (texto, voz) neste negócio, se o arquivo ainda existe no storage. */
+export const cached = internalQuery({
+  args: { businessId: v.id("businesses"), key: v.string() },
+  handler: async (ctx, { businessId, key }) => {
+    const row = await ctx.db
+      .query("ttsCache")
+      .withIndex("by_business_key", (q) => q.eq("businessId", businessId).eq("key", key))
+      .first();
+    if (!row || !(await ctx.db.system.get(row.storageId))) return null;
+    return { storageId: row.storageId, ms: row.ms, ...(row.mouthCues ? { mouthCues: row.mouthCues } : {}) };
+  },
+});
+
+export const remember = internalMutation({
+  args: { businessId: v.id("businesses"), key: v.string(), storageId: v.id("_storage"), ms: v.number(), mouthCues: v.optional(mouthCuesValidator) },
+  handler: async (ctx, args) => {
+    const old = await ctx.db
+      .query("ttsCache")
+      .withIndex("by_business_key", (q) => q.eq("businessId", args.businessId).eq("key", args.key))
+      .first();
+    if (old) await ctx.db.patch(old._id, { storageId: args.storageId, ms: args.ms, mouthCues: args.mouthCues, createdAt: Date.now() });
+    else await ctx.db.insert("ttsCache", { ...args, createdAt: Date.now() });
+  },
+});
 
 export const charge = internalMutation({
   args: { businessId: v.id("businesses") },

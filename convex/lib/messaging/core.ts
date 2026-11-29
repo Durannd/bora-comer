@@ -36,6 +36,8 @@ export type Route =
   | { type: "help" }
   | { type: "confirm"; messageId: string; accept: boolean; final: boolean; kind: "confirmar" | "cancelar" | "confirmar_final" }
   | { type: "post_decision"; postId: string; decision: "aprovar_post" | "rejeitar_post" }
+  | { type: "block_action"; postId: string; action: BlockButton }
+  | { type: "approval_choice"; messageId: string; choice: "agora" | "sugerido" | "agendar" }
   | { type: "edit_post" }
   | { type: "ask_business"; byCommand: boolean }
   | { type: "no_current" }
@@ -65,9 +67,16 @@ export function routeEvent(event: Pick<InboundEvent, "kind" | "payload">, who: {
       final: action.kind === "confirmar_final",
       kind: action.kind,
     };
+  if (action?.kind === "quando_agora" || action?.kind === "quando_sugerido" || action?.kind === "quando_agendar")
+    return {
+      type: "approval_choice",
+      messageId: action.messageId,
+      choice: action.kind === "quando_agora" ? "agora" : action.kind === "quando_sugerido" ? "sugerido" : "agendar",
+    };
   if (action?.kind === "aprovar_post" || action?.kind === "rejeitar_post")
     return { type: "post_decision", postId: action.postId, decision: action.kind };
   if (action?.kind === "editar_post") return { type: "edit_post" };
+  if (action && action.kind in BLOCK_ACTION) return { type: "block_action", postId: (action as { postId: string }).postId, action: action.kind as BlockButton };
   if (cmd === "trocar_negocio" || (!who.hasCurrent && who.candidates > 1))
     return { type: "ask_business", byCommand: cmd === "trocar_negocio" };
   if (!who.hasCurrent) return { type: "no_current" };
@@ -172,7 +181,38 @@ export type ReplyData = {
   pending: { label: string; count: number; irreversible: boolean } | null;
   /** S1: sugestão de formato sem resposta: os botões "Fazer X" / "Manter Y". */
   formatChoice?: { pedido: string; recomendado: string } | null;
+  /** P1: cartão de aprovação sem horário → as 3 opções (horário sugerido já formatado). */
+  approvalChoice?: { suggested: string; suggestedShort: string; suggestedDayTime?: string; reason?: string } | null;
 };
+
+/**
+ * P1 · "quando publicar?": Publicar agora / Agendar / No horário sugerido. O WhatsApp corta o botão em
+ * 20 caracteres: lá o horário completo vai no corpo e o botão fica curto ("Sugerido: dom 19h").
+ */
+export function approvalChoiceMessage(
+  c: NonNullable<ReplyData["approvalChoice"]>,
+  label: string,
+  messageId: string,
+  provider: Provider,
+): OutMsg {
+  const why = c.reason ? `, ${c.reason}` : "";
+  const title = toWhatsappText(label.split("\n\n")[0]);
+  return {
+    kind: "buttons",
+    body: `*${title}*\nSugestão da Nina: ${c.suggested}${why}.`,
+    buttons: [
+      { id: replyId({ kind: "quando_agora", messageId }), title: "Publicar agora" },
+      { id: replyId({ kind: "quando_agendar", messageId }), title: "Agendar" },
+      {
+        id: replyId({ kind: "quando_sugerido", messageId }),
+        title:
+          provider === "whatsapp"
+            ? `Sugerido: ${c.suggestedShort}`
+            : `No horário sugerido (${c.suggestedDayTime ?? c.suggested}${c.reason ? `, ${c.reason}` : ""})`,
+      },
+    ],
+  };
+}
 
 /** Resposta do copiloto: o texto (em pedaços) e, se houver ação pendente, os botões Confirmar/Cancelar. */
 export function replyMessages(data: ReplyData, messageId: string, provider: Provider): OutMsg[] {
@@ -192,7 +232,9 @@ export function replyMessages(data: ReplyData, messageId: string, provider: Prov
       ],
     });
   }
-  if (data.pending) {
+  if (data.pending && data.approvalChoice) {
+    messages.push(approvalChoiceMessage(data.approvalChoice, data.pending.label, messageId, provider));
+  } else if (data.pending) {
     const warn = data.pending.irreversible ? "\n\n⚠️ Tem coisa que não dá para desfazer: vou repetir o resumo antes." : "";
     messages.push({
       kind: "buttons",
@@ -265,4 +307,60 @@ export function previewMessages(p: PreviewData, postId: string, link: string, pr
     buttons,
   });
   return messages;
+}
+
+// ---------- QA-F1 · Post bloqueado pela trava anti-promessa ----------
+
+export type BlockButton = "oferta_post" | "reescrever_post" | "forcar_post" | "forcar_post_final";
+const BLOCK_ACTION: Record<BlockButton, "oferta" | "reescrever" | "forcar" | "forcar_final"> = {
+  oferta_post: "oferta",
+  reescrever_post: "reescrever",
+  forcar_post: "forcar",
+  forcar_post_final: "forcar_final",
+};
+export const blockActionOf = (b: BlockButton) => BLOCK_ACTION[b];
+
+export type BlockCard = { postId: string; title: string; reason: string; labels: string[]; promise: boolean; canOverride: boolean };
+
+const quoteLabels = (labels: string[]) => [...new Set(labels)].map((l) => `“${l}”`).join(", ");
+
+/**
+ * O aviso do post bloqueado: motivo + as 3 saídas (cadastrar a oferta, pedir à Nina, publicar mesmo assim).
+ * WhatsApp aceita até 3 botões de 20 caracteres; no Telegram o texto do botão diz o termo.
+ */
+export function blockCardMessages(card: BlockCard, provider: Provider): OutMsg[] {
+  const reason = card.reason.replace(/[.!]+$/, "");
+  if (!card.promise)
+    return [{ kind: "text", text: `⚠️ O post *“${card.title}”* não saiu: ${reason}. Ele voltou para a fila de aprovação.` }];
+  const terms = quoteLabels(card.labels) || "uma promessa";
+  const tg = provider === "telegram";
+  const buttons = [
+    { id: replyId({ kind: "oferta_post", postId: card.postId }), title: tg ? `Cadastrar ${terms} como oferta` : "Cadastrar oferta" },
+    { id: replyId({ kind: "reescrever_post", postId: card.postId }), title: tg ? "Pedir à Nina para reescrever" : "Nina reescreve" },
+    ...(card.canOverride
+      ? [{ id: replyId({ kind: "forcar_post", postId: card.postId }), title: tg ? "Publicar mesmo assim" : "Publicar assim" }]
+      : []),
+  ];
+  return [
+    {
+      kind: "buttons",
+      body: `⚠️ O post *“${card.title}”* não saiu: o texto cita ${terms}, que não está nas ofertas cadastradas.\n\nSe é verdade, cadastre como oferta e eu publico. Se não, a Nina reescreve o trecho.`,
+      buttons,
+    },
+  ];
+}
+
+/** 2º passo do "Publicar mesmo assim": confirmação reforçada (fica registrado quem e quando). */
+export function overrideConfirmMessages(card: Pick<BlockCard, "postId" | "title" | "labels">, provider: Provider): OutMsg[] {
+  const tg = provider === "telegram";
+  return [
+    {
+      kind: "buttons",
+      body: `Tem certeza? O post *“${card.title}”* vai ao ar prometendo ${quoteLabels(card.labels) || "algo"} sem estar nas ofertas cadastradas. Se um cliente cobrar, vale o que está no post. Fica registrado que foi você, agora.`,
+      buttons: [
+        { id: replyId({ kind: "forcar_post_final", postId: card.postId }), title: tg ? "Sim, publicar mesmo assim" : "Sim, publicar" },
+        { id: replyId({ kind: "reescrever_post", postId: card.postId }), title: tg ? "Pedir à Nina para reescrever" : "Nina reescreve" },
+      ],
+    },
+  ];
 }

@@ -1,7 +1,7 @@
 // Ciclo de vida do post: rascunho → aprovação humana → agendado → publicado.
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import { internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { instagramCreds, type Rows } from "./ingest/credentials";
 import { fetchJson } from "./ingest/http";
@@ -17,19 +17,40 @@ import {
   parseMediaInsights,
   parsePublishingLimit,
   preferredHours,
-  profileTextOf,
-  publishGate,
   publishPlan,
+  publishTextOf,
   reelPayload,
   type PublishPlan,
 } from "./lib/instagram";
 import { isFoodNiche } from "./lib/niche";
-import { bestSlot } from "./lib/schedule";
+import { bestSlot, formatWhenBr, MAX_AHEAD_MS, MIN_LEAD_MS, slotReason } from "./lib/schedule";
+import { hasOwnHourData, postingPlan, suggestSlots } from "./lib/postingTimes";
 import { linksByPost } from "./links";
 import { engagementRate, learnings, simulateMetrics, type Metrics, type PostFeatures } from "./lib/learning";
-import { docMutation, guestOwnerFromAuth, tenantQuery, viewerOf, visibleToViewer, type Tenant } from "./lib/tenancy";
+import { docMutation, docQuery, guestOwnerFromAuth, tenantQuery, viewerOf, visibleToViewer, type Tenant } from "./lib/tenancy";
 import { aspectValidator, LIMITS, normalizeSlides, parseHashtags, slideValidator, validateSlides } from "./lib/slides";
 import { markMediaUsed, publicMediaUrl } from "./media";
+import { hasGemini } from "./lib/gemini";
+import { judgeWithGemini } from "./lib/promiseJudge";
+import { can } from "./lib/permissions";
+import {
+  blockReason,
+  cacheKey,
+  deterministicCheck,
+  doubtNotes,
+  guardProfileOf,
+  hashKey,
+  isPromiseBlockReason,
+  needsJudge,
+  offerTextOf,
+  profileVersion,
+  publishBlockValidator,
+  summarize,
+  textKey,
+  type GuardProfile,
+  type PromiseCheck,
+  type PromiseFinding,
+} from "./lib/promiseGuard";
 
 const takeValidator = v.object({ mediaId: v.id("media"), start: v.number(), end: v.number(), overlay: v.string() });
 
@@ -130,6 +151,7 @@ export const list = tenantQuery({
 });
 
 const postMutation = docMutation("posts", "postId");
+const postQuery = docQuery("posts", "postId");
 
 /** Post de outro visitante é "não encontrado" (mesmo erro de id cruzado: não vaza a existência). */
 function assertPostVisible(ctx: { doc: Doc<"posts">; tenant: Tenant }): void {
@@ -213,47 +235,194 @@ export const approve = postMutation({
   args: {},
   handler: async (ctx) => {
     assertPostVisible(ctx);
-    return approvePost(ctx, ctx.doc);
+    // F1: post bloqueado pela trava não volta a tentar por aqui: as saídas são as 3 do aviso.
+    const verdict = ctx.doc.status === "aprovacao" ? await ensurePromiseBlock(ctx, ctx.doc) : null;
+    if (verdict) throw new ConvexError(blockedApproveMessage(verdict.reason));
+    await notePublishRequest(ctx, ctx.doc._id, { userId: ctx.tenant.userId }); // F1: aviso de bloqueio só para quem pediu
+    return approvePost(ctx, (await ctx.db.get(ctx.doc._id))!);
   },
 });
 
-/** Aprovação (Estúdio e WhatsApp): agenda no melhor horário. Quem chama já conferiu acesso e visibilidade. */
-export async function approvePost(ctx: MutationCtx, post: Doc<"posts">): Promise<{ scheduledFor: number }> {
+/** Motivo curto de uma janela do nicho: "melhor horário para hamburguerias: decisão do jantar*" → "decisão do jantar". */
+const shortReason = (reason: string) =>
+  reason
+    .replace(/^[^:]*:\s*/, "")
+    .replace(/\*/g, "")
+    .split(":")[0]
+    .trim();
+
+/** Distância mínima entre posts agendados nas sugestões do nicho (evita dois posts colados). */
+const NICHE_GAP_MS = 3 * 3600000;
+
+/**
+ * Horário sugerido para publicar (P1). Conta com dados próprios do Instagram (lib/postingTimes.hasOwnHourData):
+ * o horário da Nina (bestSlot com as horas da página) ou, se já passou, o próximo melhor livre. Sem dados:
+ * a tabela do nicho (lib/postingTimes.suggestSlots), com o motivo curto ("decisão do jantar").
+ */
+export async function suggestedSlot(ctx: Pick<QueryCtx, "db">, post: Doc<"posts">): Promise<{ at: number; reason?: string }> {
+  const snapshot = await ctx.db
+    .query("socialSnapshots")
+    .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
+    .order("desc")
+    .first();
+  const preferred = preferredHours(snapshot?.byHour);
+  const business = await ctx.db.get(post.businessId);
+  const food = isFoodNiche(business?.niche);
+  const now = Date.now();
+  const deadline = post.deadline && post.deadline > now ? post.deadline : undefined;
+  const others = await ctx.db
+    .query("posts")
+    .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
+    .collect();
+  const occupied = others.filter((o) => o._id !== post._id && o.status === "agendado").map((o) => o.scheduledFor);
+  if (!hasOwnHourData(preferred, snapshot?.mediaAnalyzed)) {
+    const [slot] = suggestSlots(business?.niche, now, { count: 1, minLeadMin: 10, occupied, minGapMs: NICHE_GAP_MS, deadline, horizonDays: 14 });
+    if (slot) return { at: slot.at, reason: shortReason(slot.reason) };
+  }
+  let at = post.scheduledFor;
+  // Horário sugerido já passou (post ficou parado na fila): recalcula sem empilhar com os já agendados.
+  if (at < now + 10 * 60000) at = bestSlot(now, deadline, occupied, preferred, food);
+  const reason = slotReason(at, preferred, food);
+  return { at, ...(reason ? { reason } : {}) };
+}
+
+/**
+ * "amanhã" sem hora (P1): o horário sugerido DAQUELE dia, pelo mesmo critério do suggestedSlot (dados
+ * da página ou tabela do nicho). Sem janela naquele dia: null (fica a hora padrão do parser).
+ */
+export async function suggestedOnDay(ctx: Pick<QueryCtx, "db">, post: Doc<"posts">, dayTs: number): Promise<number | null> {
+  const snapshot = await ctx.db
+    .query("socialSnapshots")
+    .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
+    .order("desc")
+    .first();
+  const business = await ctx.db.get(post.businessId);
+  const local = new Date(dayTs - 3 * 3600000);
+  const midnight = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) + 3 * 3600000;
+  const from = Math.max(Date.now(), midnight);
+  const plan = postingPlan(
+    { niche: business?.niche, now: from, preferredHours: preferredHours(snapshot?.byHour), mediaAnalyzed: snapshot?.mediaAnalyzed },
+    { count: 8, minLeadMin: from === midnight ? 0 : 10, horizonDays: 0 },
+  );
+  const sameDay = plan.slots.filter((x) => x.at >= midnight && x.at < midnight + 86400000);
+  return (sameDay.find((x) => x.best) ?? sameDay[0])?.at ?? null;
+}
+
+/** Quem escolheu o horário e para onde vai o aviso de "publicado" (P1). */
+export type OwnerChoiceTarget = { threadId?: Id<"chatThreads">; channel?: "web" | "whatsapp" | "telegram" };
+
+/**
+ * Aprovação (Estúdio, chat e canais): agenda no horário sugerido, ou em `at` (o dono escolheu), ou publica
+ * já (`now`). `owner`: a escolha foi do dono (vale como o OK na hora de publicar e define o aviso).
+ * Quem chama já conferiu acesso e visibilidade.
+ */
+export async function approvePost(
+  ctx: MutationCtx,
+  post: Doc<"posts">,
+  opts: { at?: number; now?: boolean; owner?: OwnerChoiceTarget } = {},
+): Promise<{ scheduledFor: number }> {
   const postId = post._id;
   // Idempotente: um segundo clique em "Aprovar" não agenda outra publicação.
   if (post.status !== "aprovacao") return { scheduledFor: post.scheduledFor };
-  // Horário sugerido já passou (post ficou parado na fila): recalcula sem empilhar com os já agendados.
-  let scheduledFor = post.scheduledFor;
-  if (scheduledFor < Date.now() + 10 * 60000) {
-    const others = await ctx.db
-      .query("posts")
-      .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
-      .collect();
-    const occupied = others.filter((o) => o._id !== postId && o.status === "agendado").map((o) => o.scheduledFor);
-    // Com Analytics real do Instagram, os horários que mais renderam no perfil têm prioridade.
-    const snapshot = await ctx.db
-      .query("socialSnapshots")
-      .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
-      .order("desc")
-      .first();
-    scheduledFor = bestSlot(
-      Date.now(),
-      post.deadline && post.deadline > Date.now() ? post.deadline : undefined,
-      occupied,
-      preferredHours(snapshot?.byHour),
-      isFoodNiche((await ctx.db.get(post.businessId))?.niche),
-    );
-  }
-  await ctx.db.patch(postId, { status: "agendado", scheduledFor, publishBlock: undefined });
+  const scheduledFor = opts.now ? Date.now() : (opts.at ?? (await suggestedSlot(ctx, post)).at);
+  await ctx.db.patch(postId, {
+    status: "agendado",
+    scheduledFor,
+    publishBlock: undefined,
+    ...(opts.owner ? { ownerChoice: { at: scheduledFor, ...opts.owner } } : {}),
+  });
   await markMediaUsed(ctx, post);
   // Shotstack só como reserva: Reel já renderizado no navegador não é refeito na nuvem.
   if (process.env.SHOTSTACK_API_KEY && post.format === "reel" && post.render.status !== "pronto") {
     await ctx.db.patch(postId, { render: { status: "renderizando", provider: "shotstack" } });
     await ctx.scheduler.runAfter(0, internal.posts.render, { postId });
   }
-  await ctx.scheduler.runAt(Math.max(Date.now(), scheduledFor), internal.posts.publish, { postId });
+  // "Publicar agora": um disparo só, manual (o claimPublish é atômico: nunca publica duas vezes).
+  if (opts.now) await ctx.scheduler.runAfter(0, internal.posts.publish, { postId, manual: true });
+  else await ctx.scheduler.runAt(Math.max(Date.now(), scheduledFor), internal.posts.publish, { postId });
   return { scheduledFor };
 }
+
+/** Escolha do dono ao aprovar: publicar já, no horário sugerido ou num horário dele (ms). */
+export type ApprovalChoice = "agora" | "sugerido" | number;
+
+/**
+ * Um caminho só para "quando publicar?" (botões do Telegram/WhatsApp, cartão do chat e diálogo do site).
+ * Post na fila: aprova conforme a escolha. Já agendado: "agora" antecipa e um horário reagenda (cartão
+ * velho ou o "reagenda" do dono). Devolve o texto do resultado (curto, sem ponto final).
+ */
+export async function approveWithChoice(
+  ctx: MutationCtx,
+  post: Doc<"posts">,
+  choice: ApprovalChoice,
+  owner: OwnerChoiceTarget,
+  demo: boolean,
+): Promise<string> {
+  if (typeof choice === "number" && (choice < Date.now() + MIN_LEAD_MS || choice > Date.now() + MAX_AHEAD_MS))
+    throw new ConvexError("Escolha um horário entre daqui a 5 minutos e os próximos 60 dias.");
+  const nowText = demo
+    ? "publicando agora (na demo é simulado); eu aviso aqui quando sair, com o link"
+    : "publicando agora no Instagram; eu aviso aqui quando sair, com o link";
+  if (post.status === "aprovacao") {
+    // QA-F1: a trava vem ANTES: post bloqueado nunca vira "aprovado e publicando" (as saídas são as 3 do aviso).
+    const verdict = await ensurePromiseBlock(ctx, post);
+    if (verdict) throw new ConvexError(blockedApproveMessage(verdict.reason));
+    post = (await ctx.db.get(post._id))!;
+    if (choice === "agora") {
+      await approvePost(ctx, post, { now: true, owner });
+      return `aprovado e ${nowText}`;
+    }
+    const { scheduledFor } = await approvePost(ctx, post, { ...(typeof choice === "number" ? { at: choice } : {}), owner });
+    return `aprovado e agendado para ${formatWhenBr(scheduledFor)}; eu aviso aqui quando sair`;
+  }
+  if (post.status === "publicando") throw new ConvexError("Esse post já está saindo agora.");
+  if (post.status !== "agendado") throw new ConvexError(post.status === "publicado" ? "Esse post já foi publicado." : "Esse post já saiu da fila.");
+  if (choice === "agora") {
+    // Trava contra duplicidade: o disparo de agora há pouco ainda vale (o claimPublish é atômico).
+    if (post.scheduledFor <= Date.now() && Date.now() - post.scheduledFor < 5 * 60000 && !post.publishBlock)
+      throw new ConvexError("Esse post já está saindo agora.");
+    await ctx.db.patch(post._id, { ownerChoice: { at: Date.now(), ...owner } });
+    await publishPostNow(ctx, (await ctx.db.get(post._id))!);
+    return nowText;
+  }
+  if (choice === "sugerido") return `esse post já está agendado para ${formatWhenBr(post.scheduledFor)}`;
+  await reschedulePost(ctx, post, choice, owner);
+  return `reagendado para ${formatWhenBr(choice)}; eu aviso aqui quando sair`;
+}
+
+/** Muda o horário de um post (agendado: novo disparo; o antigo vê o horário mudado e não publica). */
+export async function reschedulePost(ctx: MutationCtx, post: Doc<"posts">, at: number, owner?: OwnerChoiceTarget): Promise<void> {
+  await ctx.db.patch(post._id, {
+    scheduledFor: at,
+    publishBlock: undefined,
+    ...(owner && post.status === "agendado" ? { ownerChoice: { at, ...owner } } : {}),
+  });
+  if (post.status === "agendado") await ctx.scheduler.runAt(at, internal.posts.publish, { postId: post._id });
+}
+
+/** Site (Estúdio e Hoje): o diálogo "quando publicar?" lê o horário sugerido daqui. */
+export const approvalOptions = postQuery({
+  perm: "conteudo_publicar",
+  args: {},
+  handler: async (ctx) => {
+    if (!visibleToViewer(ctx.doc.createdByUserId, ctx.tenant.userId)) throw new ConvexError("Item não encontrado.");
+    const slot = await suggestedSlot(ctx, ctx.doc);
+    return { suggestedAt: slot.at, reason: slot.reason ?? null, label: formatWhenBr(slot.at), status: ctx.doc.status };
+  },
+});
+
+/**
+ * Site: aprovar com a escolha do diálogo (o mesmo approveWithChoice dos canais). `quando`: "agora",
+ * "sugerido" ou o instante (ms) que o dono escreveu (parseWhenPtBr no navegador) ou escolheu no seletor.
+ */
+export const approveWith = postMutation({
+  perm: "conteudo_publicar",
+  args: { quando: v.union(v.literal("agora"), v.literal("sugerido"), v.number()) },
+  handler: async (ctx, { quando }) => {
+    assertPostVisible(ctx);
+    return approveWithChoice(ctx, ctx.doc, quando, { channel: "web" }, Boolean(ctx.tenant.business.isDemo));
+  },
+});
 
 export const reject = postMutation({
   perm: "conteudo_publicar",
@@ -284,7 +453,8 @@ export const publishNow = postMutation({
   args: {},
   handler: async (ctx) => {
     assertPostVisible(ctx);
-    await publishPostNow(ctx, ctx.doc);
+    await notePublishRequest(ctx, ctx.doc._id, { userId: ctx.tenant.userId }); // F1: aviso de bloqueio só para quem pediu
+    await publishPostNow(ctx, (await ctx.db.get(ctx.doc._id))!);
   },
 });
 
@@ -402,7 +572,7 @@ export const patchInternal = internalMutation({
   args: {
     postId: v.id("posts"),
     status: v.optional(v.union(v.literal("aprovacao"), v.literal("agendado"), v.literal("publicado"), v.literal("rejeitado"))),
-    publishBlock: v.optional(v.object({ reason: v.string(), at: v.number() })),
+    publishBlock: v.optional(publishBlockValidator),
     render: v.optional(
       v.object({
         status: v.union(v.literal("preview"), v.literal("renderizando"), v.literal("pronto"), v.literal("erro")),
@@ -625,7 +795,7 @@ export const recordPublishAttempt = internalMutation({
  */
 export const publish = internalAction({
   args: { postId: v.id("posts"), manual: v.optional(v.boolean()) },
-  handler: async (ctx, { postId, manual }) => {
+  handler: async (ctx, { postId, manual }): Promise<void> => {
     const post: PostWithUrls | null = await ctx.runQuery(internal.posts.getInternal, { postId });
     if (!post || post.status !== "agendado") return;
     // Reagendamentos antigos (o dono mudou o horário ou já clicou em publicar): não antecipa.
@@ -642,22 +812,33 @@ export const publish = internalAction({
       agent: "maya",
       task: `Publicando "${post.title}"`,
     });
-    const block = async (reason: string) => {
-      await ctx.runMutation(internal.posts.patchInternal, { postId, status: "aprovacao", publishBlock: { reason, at: Date.now() } });
+    const block = async (reason: string, promise?: { terms: Array<{ label: string; sentence: string }>; textKey: string; profileKey: string }) => {
+      // F1: o aviso vai SÓ para quem pediu a publicação (nunca para todos os vínculos) e uma vez por post + motivo.
+      const notify = await ctx.runMutation(internal.posts.setPublishBlock, { postId, reason, ...(promise ? { promise } : {}) });
       await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: reason.slice(0, 300) });
-      // QA-A: quem aprovou (no app, Telegram ou WhatsApp) precisa saber que o post não saiu e por quê;
-      // a prévia volta com os botões para decidir de novo.
-      await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {
-        businessId: post.businessId,
-        kind: "ok",
-        text: `⚠️ O post *“${post.title}”* não saiu: ${reason.replace(/[.!]+$/, "")}. Ele voltou para a fila de aprovação.`,
-        postId,
-      });
+      if (notify) await ctx.scheduler.runAfter(0, internal.messaging.notifyPublishBlock, { postId });
     };
+    // P1: quem escolheu o horário (chat, Telegram, WhatsApp) recebe o "saiu" na conversa em que escolheu.
+    const tellOwner = (outcome: "publicado" | "falhou", extra: { permalink?: string; reason?: string } = {}) =>
+      post.ownerChoice?.threadId
+        ? ctx.runMutation(internal.messaging.notifyPublished, { postId, outcome, ...extra })
+        : Promise.resolve(null);
     try {
       const { business, knowledge, rows } = await ctx.runQuery(internal.posts.publishContext, { businessId: post.businessId });
-      const gate = publishGate(post, profileTextOf(business, knowledge));
-      if (gate) return await block(gate);
+      // F1: trava em duas etapas (regra → cadastro/canal → juiz). "Publicar mesmo assim" vale só para este texto.
+      const text = publishTextOf(post);
+      const key = textKey(text);
+      if (post.promiseOverride?.textKey !== key) {
+        const profile = guardProfileOf(business, knowledge);
+        const check = await checkPromises(ctx, post.businessId, text, profile);
+        if (check.blocked.length)
+          return await block(blockReason(check.blocked), {
+            terms: check.blocked.map((f) => ({ label: f.label, sentence: f.sentence.slice(0, 300) })),
+            textKey: key,
+            profileKey: profileVersion(profile),
+          });
+        await ctx.runMutation(internal.posts.setPromiseReview, { postId, textKey: key, notes: doubtNotes(check.doubts) });
+      }
 
       const creds = await instagramCreds(rows as Rows, business);
       if (!creds) {
@@ -670,12 +851,15 @@ export const publish = internalAction({
         // Demo: métricas simuladas chegam em segundos para mostrar o loop de aprendizado.
         await ctx.scheduler.runAfter(15000, internal.posts.collectMetrics, { postId });
         await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Publicação simulada (sem conta Instagram conectada)" });
+        await tellOwner("publicado");
         return;
       }
       const autonomy = manual
         ? null
         : await ctx.runQuery(internal.copilot.autonomyFor, { businessId: post.businessId, format: post.format });
-      if (!manual && autonomy !== "automatico") {
+      // O horário que o próprio dono escolheu (P1) já é o OK dele: publica sem pedir de novo.
+      const ownerOk = post.ownerChoice !== undefined && post.ownerChoice.at === post.scheduledFor;
+      if (!manual && autonomy !== "automatico" && !ownerOk) {
         await ctx.runMutation(internal.posts.patchInternal, { postId, status: "agendado" });
         await ctx.runMutation(internal.runs.finish, {
           runId,
@@ -773,8 +957,21 @@ export const publish = internalAction({
       await ctx.scheduler.runAfter(60 * 60 * 1000, internal.posts.collectMetrics, { postId });
       const label = plan.kind === "carousel" ? `carrossel de ${plan.imageUrls.length}` : plan.kind === "image" ? "foto" : "Reel";
       await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: `Publicado no Instagram (${label})` });
+      // Link do post no Instagram (melhor esforço: sem ele, o aviso sai sem link).
+      const permalink =
+        igMediaId && post.ownerChoice?.threadId
+          ? await fetchJson<{ permalink?: string }>(
+              `${base}/${encodeURIComponent(igMediaId)}?${new URLSearchParams({ fields: "permalink", access_token: creds.token })}`,
+              {},
+              15000,
+              "Instagram",
+            )
+              .then((r) => r.permalink)
+              .catch(() => undefined)
+          : undefined;
+      if (post.ownerChoice?.threadId) await tellOwner("publicado", permalink ? { permalink } : {});
       // Feito sozinho (autonomia): entra no resumo do dia; quem pediu "avisa tudo" recebe na hora.
-      if (!manual)
+      else if (!manual)
         await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {
           businessId: post.businessId,
           kind: "auto",
@@ -788,6 +985,7 @@ export const publish = internalAction({
         publishBlock: { reason: message, at: Date.now() },
       });
       await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: message });
+      await tellOwner("falhou", { reason: message.slice(0, 160) }).catch(() => undefined);
     }
   },
 });
@@ -878,4 +1076,368 @@ export async function learningsForData(ctx: QueryCtx, businessId: Id<"businesses
 export const learningsFor = tenantQuery({
   args: {},
   handler: async (ctx, { businessId }) => learningsForData(ctx, businessId),
+});
+
+// ---------------------------------------------------------------------------------------------
+// F1 · Trava anti-promessa em duas etapas (lib/promiseGuard) e a saída do post bloqueado.
+// ---------------------------------------------------------------------------------------------
+
+const findingValidator = v.object({
+  label: v.string(),
+  sentence: v.string(),
+  hard: v.boolean(),
+  verdict: v.union(v.literal("inventada"), v.literal("verdadeira"), v.literal("duvidosa")),
+  why: v.string(),
+  source: v.union(v.literal("cadastro"), v.literal("canal"), v.literal("regra"), v.literal("juiz")),
+});
+
+export const promiseCacheGet = internalQuery({
+  args: { businessId: v.id("businesses"), key: v.string() },
+  handler: async (ctx, { businessId, key }): Promise<PromiseFinding[] | null> => {
+    const row = await ctx.db
+      .query("promiseChecks")
+      .withIndex("by_business_key", (q) => q.eq("businessId", businessId).eq("key", key))
+      .first();
+    return row?.findings ?? null;
+  },
+});
+
+export const promiseCacheSet = internalMutation({
+  args: { businessId: v.id("businesses"), key: v.string(), findings: v.array(findingValidator) },
+  handler: async (ctx, { businessId, key, findings }) => {
+    const row = await ctx.db
+      .query("promiseChecks")
+      .withIndex("by_business_key", (q) => q.eq("businessId", businessId).eq("key", key))
+      .first();
+    if (row) await ctx.db.patch(row._id, { findings, createdAt: Date.now() });
+    else await ctx.db.insert("promiseChecks", { businessId, key, findings, createdAt: Date.now() });
+  },
+});
+
+/**
+ * A trava, para actions (publicação, Nina, migração): regra → cadastro/canal → juiz LLM (só se sobrou
+ * candidata que a regra bloquearia ou duvidaria). Juiz com cache por (texto, versão do perfil), sem
+ * retry e com fallback para a regra: o publish nunca trava por causa do modelo.
+ */
+export async function checkPromises(
+  ctx: ActionCtx,
+  businessId: Id<"businesses">,
+  text: string,
+  profile: GuardProfile,
+): Promise<PromiseCheck> {
+  const base = deterministicCheck(text, profile);
+  if (!needsJudge(base) || !hasGemini()) return summarize(base, false);
+  const key = cacheKey(text, profile);
+  const cached = await ctx.runQuery(internal.posts.promiseCacheGet, { businessId, key });
+  if (cached) return summarize(cached, true);
+  const judged = await judgeWithGemini(text, base, profile);
+  if (!judged) return summarize(base, false);
+  await ctx.runMutation(internal.posts.promiseCacheSet, { businessId, key, findings: judged });
+  return summarize(judged, true);
+}
+
+/** Bloqueio de promessa (novo ou da trava antiga, que só tinha o motivo). */
+export const isPromiseBlocked = (post: Pick<Doc<"posts">, "status" | "publishBlock">): boolean =>
+  post.status === "aprovacao" &&
+  Boolean(post.publishBlock && (post.publishBlock.kind === "promessa" || isPromiseBlockReason(post.publishBlock.reason)));
+
+export type PromiseVerdictNow = { reason: string; terms: Array<{ label: string; sentence: string }>; textKey: string; profileKey: string };
+
+/**
+ * A trava ANTES de aprovar (mutations/queries, sem LLM): o post publicaria agora ou seria bloqueado?
+ * - bloqueio vigente (mesmo texto e mesmo perfil) continua valendo;
+ * - texto ou perfil mudou (editou / cadastrou a oferta no app), ou bloqueio antigo só com o motivo: refaz;
+ * - refazer = regra (cadastro + canal) e, havendo veredito do juiz em cache para (texto, perfil), ele decide.
+ *   Sem cache vale a regra conservadora (a Nina já deixa o veredito em cache ao gerar o post).
+ * "Publicar mesmo assim" para este texto: nunca bloqueia.
+ */
+export async function promiseVerdictNow(ctx: { db: QueryCtx["db"] }, post: Doc<"posts">): Promise<PromiseVerdictNow | null> {
+  const text = publishTextOf(post);
+  const tKey = textKey(text);
+  if (post.promiseOverride?.textKey === tKey) return null;
+  const business = await ctx.db.get(post.businessId);
+  if (!business) return null;
+  const knowledge = await ctx.db
+    .query("knowledge")
+    .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
+    .collect();
+  const profile = guardProfileOf(business, knowledge);
+  const pKey = profileVersion(profile);
+  const block = post.publishBlock;
+  if (block?.kind === "promessa" && block.textKey === tKey && block.profileKey === pKey && block.terms?.length)
+    return { reason: block.reason, terms: block.terms, textKey: tKey, profileKey: pKey };
+  let invented = deterministicCheck(text, profile).filter((f) => f.verdict === "inventada");
+  if (!invented.length) return null;
+  const cached = await ctx.db
+    .query("promiseChecks")
+    .withIndex("by_business_key", (q) => q.eq("businessId", post.businessId).eq("key", cacheKey(text, profile)))
+    .first();
+  if (cached) invented = cached.findings.filter((f) => f.verdict === "inventada");
+  if (!invented.length) return null;
+  return {
+    reason: blockReason(invented),
+    terms: invented.map((f) => ({ label: f.label, sentence: f.sentence.slice(0, 300) })),
+    textKey: tKey,
+    profileKey: pKey,
+  };
+}
+
+export const promiseBlockApplies = async (ctx: { db: QueryCtx["db"] }, post: Doc<"posts">): Promise<boolean> =>
+  (await promiseVerdictNow(ctx, post)) !== null;
+
+/** Grava (ou limpa, se não vale mais) o bloqueio de promessa conforme a trava de agora. Devolve o veredito. */
+export async function ensurePromiseBlock(ctx: MutationCtx, post: Doc<"posts">): Promise<PromiseVerdictNow | null> {
+  const verdict = await promiseVerdictNow(ctx, post);
+  const block = post.publishBlock;
+  if (!verdict) {
+    if (isPromiseBlocked(post)) await ctx.db.patch(post._id, { publishBlock: undefined });
+    return null;
+  }
+  if (!(block?.kind === "promessa" && block.textKey === verdict.textKey && block.profileKey === verdict.profileKey && block.reason === verdict.reason))
+    await ctx.db.patch(post._id, {
+      publishBlock: { reason: verdict.reason, at: Date.now(), kind: "promessa", terms: verdict.terms, textKey: verdict.textKey, profileKey: verdict.profileKey },
+    });
+  return verdict;
+}
+
+/** Mensagem para quem tenta aprovar um post bloqueado por fora das 3 saídas (Estúdio, copiloto). */
+export const blockedApproveMessage = (reason: string) =>
+  `${reason.split(". ")[0]}. Use as opções do aviso: cadastrar como oferta, pedir à Nina para reescrever ou publicar mesmo assim.`;
+
+/**
+ * Grava o bloqueio e devolve se há o que avisar. Mesmo post + mesmo motivo + mesmo texto: mantém quem já
+ * foi avisado (o aviso sai uma vez por post + motivo, ver claimBlockNotice).
+ */
+export const setPublishBlock = internalMutation({
+  args: {
+    postId: v.id("posts"),
+    reason: v.string(),
+    promise: v.optional(
+      v.object({ terms: v.array(v.object({ label: v.string(), sentence: v.string() })), textKey: v.string(), profileKey: v.optional(v.string()) }),
+    ),
+  },
+  handler: async (ctx, { postId, reason, promise }): Promise<boolean> => {
+    const post = await ctx.db.get(postId);
+    if (!post) return false;
+    await ctx.db.patch(postId, {
+      status: "aprovacao",
+      publishBlock: {
+        reason,
+        at: Date.now(),
+        ...(promise
+          ? { kind: "promessa" as const, terms: promise.terms, textKey: promise.textKey, ...(promise.profileKey ? { profileKey: promise.profileKey } : {}) }
+          : {}),
+      },
+    });
+    return true;
+  },
+});
+
+export const setPromiseReview = internalMutation({
+  args: { postId: v.id("posts"), textKey: v.string(), notes: v.array(v.string()) },
+  handler: async (ctx, { postId, textKey: key, notes }) => {
+    await ctx.db.patch(postId, { promiseReview: notes.length ? { textKey: key, notes: notes.slice(0, 5), at: Date.now() } : undefined });
+  },
+});
+
+/** Chave do bloqueio: post + motivo + texto (o mesmo bloqueio refeito por uma nova tentativa tem a mesma chave). */
+export const blockKeyOf = (block: NonNullable<Doc<"posts">["publishBlock"]>) =>
+  hashKey(`${block.reason}|${block.textKey ?? ""}|${block.profileKey ?? ""}`);
+
+/** Marca que `who` recebeu o aviso deste bloqueio. true = primeira vez (manda); false = já recebeu (silêncio). */
+export async function claimBlockNotice(ctx: MutationCtx, post: Doc<"posts">, who: string): Promise<boolean> {
+  if (!post.publishBlock) return false;
+  const key = `${blockKeyOf(post.publishBlock)}:${who}`;
+  const fresh = (await ctx.db.get(post._id)) ?? post;
+  if (fresh.blockNotices?.includes(key)) return false;
+  await ctx.db.patch(post._id, { blockNotices: [...(fresh.blockNotices ?? []), key].slice(-40) });
+  return true;
+}
+
+export const claimBlockNoticeInternal = internalMutation({
+  args: { postId: v.id("posts"), who: v.string() },
+  handler: async (ctx, { postId, who }): Promise<boolean> => {
+    const post = await ctx.db.get(postId);
+    return post ? claimBlockNotice(ctx, post, who) : false;
+  },
+});
+
+/** Quem pediu a publicação (Telegram/WhatsApp/web): o aviso de bloqueio vai só para essa pessoa. */
+export async function notePublishRequest(
+  ctx: MutationCtx,
+  postId: Id<"posts">,
+  who: { userId?: Id<"users">; provider?: "whatsapp" | "telegram"; address?: string },
+): Promise<void> {
+  await ctx.db.patch(postId, {
+    publishRequest: {
+      at: Date.now(),
+      ...(who.userId ? { userId: who.userId } : {}),
+      ...(who.provider && who.address ? { provider: who.provider, address: who.address } : {}),
+    },
+  });
+}
+
+export type BlockAction = "oferta" | "reescrever" | "forcar" | "forcar_final";
+export type BlockOutcome = { text: string; silent?: boolean; confirm?: boolean; ok?: boolean };
+
+/** Trechos que bloquearam (bloqueio antigo sem `terms`: recalcula pela regra). */
+async function blockedTerms(ctx: MutationCtx, post: Doc<"posts">): Promise<Array<{ label: string; sentence: string }>> {
+  if (post.publishBlock?.terms?.length) return post.publishBlock.terms;
+  const business = (await ctx.db.get(post.businessId))!;
+  const knowledge = await ctx.db
+    .query("knowledge")
+    .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
+    .collect();
+  return deterministicCheck(publishTextOf(post), guardProfileOf(business, knowledge))
+    .filter((f) => f.verdict === "inventada")
+    .map((f) => ({ label: f.label, sentence: f.sentence }));
+}
+
+/**
+ * As 3 saídas do post bloqueado (Telegram, WhatsApp e Estúdio), idempotentes:
+ * - oferta: cadastra o trecho como oferta na base de conhecimento e manda publicar;
+ * - reescrever: a Nina reescreve o trecho (uma vez) e manda a prévia nova para quem pediu;
+ * - forcar → forcar_final: "Publicar mesmo assim" (dono/gerente), com a 2ª confirmação; registra quem e quando.
+ * Post que já não está bloqueado: silêncio (o resultado do 1º toque já foi mandado).
+ */
+export async function resolvePromiseBlockFor(
+  ctx: MutationCtx,
+  post: Doc<"posts">,
+  tenant: { userId?: Id<"users">; role: Tenant["role"] },
+  action: BlockAction,
+  via: { who: string; provider?: "whatsapp" | "telegram"; address?: string },
+): Promise<BlockOutcome> {
+  if (!isPromiseBlocked(post)) return { text: "Esse post não está mais bloqueado.", silent: true };
+  const denied = (cap: Parameters<typeof can>[1], what: string): BlockOutcome | null =>
+    can(tenant.role, cap) ? null : { text: `Seu papel não permite ${what}. Peça ao dono ou ao gerente.` };
+  const release = async () => {
+    await ctx.db.patch(post._id, { publishBlock: undefined });
+    if (tenant.userId || via.address)
+      await notePublishRequest(ctx, post._id, { userId: tenant.userId, provider: via.provider, address: via.address });
+    await approvePost(ctx, (await ctx.db.get(post._id))!, { now: true });
+  };
+  const labels = (terms: Array<{ label: string }>) => [...new Set(terms.map((t) => `“${t.label}”`))].join(", ");
+  switch (action) {
+    case "oferta": {
+      const no = denied("conhecimento_editar", "editar a base de conhecimento");
+      if (no) return no;
+      const terms = await blockedTerms(ctx, post);
+      const text = offerTextOf(terms);
+      if (!text) return { text: "Não achei o trecho para cadastrar. Edite o post no Estúdio." };
+      const count = (
+        await ctx.db
+          .query("knowledge")
+          .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
+          .collect()
+      ).length;
+      if (count >= 40) return { text: "A base de conhecimento já tem 40 itens. Apague um no app e tente de novo." };
+      await ctx.db.insert("knowledge", { businessId: post.businessId, kind: "oferta", text, createdAt: Date.now() });
+      await release();
+      return {
+        ok: true,
+        text: `Cadastrei ${labels(terms)} como oferta (“${text}”) e mandei publicar. Dá para editar na Base de conhecimento do negócio.`,
+      };
+    }
+    case "reescrever": {
+      const no = denied("conteudo_criar", "editar posts");
+      if (no) return no;
+      const block = post.publishBlock!;
+      if (block.rewriteAt && Date.now() - block.rewriteAt < 10 * 60000) return { text: "A Nina já está reescrevendo esse post.", silent: true };
+      await ctx.db.patch(post._id, { publishBlock: { ...block, rewriteAt: Date.now() } });
+      await ctx.scheduler.runAfter(0, internal.nina.rewriteBlocked, {
+        postId: post._id,
+        ...(tenant.userId
+          ? { notify: { userId: tenant.userId, ...(via.provider && via.address ? { provider: via.provider, address: via.address } : {}) } }
+          : {}),
+      });
+      return { ok: true, text: "Pedi à Nina para reescrever o trecho sem a promessa. A prévia nova chega em instantes." };
+    }
+    case "forcar": {
+      const no = denied("negocio_editar", "publicar passando por cima da trava");
+      if (no) return no;
+      if (!(await claimBlockNotice(ctx, post, `forcar:${via.who}`))) return { text: "", silent: true };
+      return { confirm: true, text: "" };
+    }
+    case "forcar_final": {
+      const no = denied("negocio_editar", "publicar passando por cima da trava");
+      if (no) return no;
+      if (!tenant.userId) return { text: "Entre na sua conta para publicar mesmo assim." };
+      const key = post.publishBlock!.textKey ?? textKey(publishTextOf(post));
+      await ctx.db.patch(post._id, { promiseOverride: { userId: tenant.userId, at: Date.now(), textKey: key, via: via.who } });
+      await release();
+      return { ok: true, text: "Publicando mesmo assim. Fica registrado que foi você, agora." };
+    }
+  }
+}
+
+// Estúdio: as 3 ações do card do post bloqueado ("forcar" aqui já é o 2º passo: o diálogo do site é a confirmação reforçada).
+export const resolvePromiseBlock = postMutation({
+  perm: "conteudo_publicar",
+  args: { action: v.union(v.literal("oferta"), v.literal("reescrever"), v.literal("forcar")) },
+  handler: async (ctx, { action }): Promise<BlockOutcome> => {
+    assertPostVisible(ctx);
+    return resolvePromiseBlockFor(ctx, ctx.doc, ctx.tenant, action === "forcar" ? "forcar_final" : action, {
+      who: `web:${ctx.tenant.userId}`,
+    });
+  },
+});
+
+/**
+ * Migração idempotente: reavalia com a trava nova os posts em aprovação com bloqueio de promessa e libera
+ * os falsos positivos (tira o bloqueio; o post fica na fila para o dono aprovar, nunca publica sozinho).
+ * `dryRun` só lista. Rodar de novo não muda nada.
+ *   npx convex run --prod posts:reevaluatePromiseBlocks '{"dryRun": true}'   (depois sem dryRun)
+ */
+export const reevaluatePromiseBlocks = internalAction({
+  args: { dryRun: v.optional(v.boolean()) },
+  handler: async (ctx, { dryRun }): Promise<{ checked: number; released: string[]; kept: string[] }> => {
+    const blocked: Doc<"posts">[] = await ctx.runQuery(internal.posts.promiseBlockedPosts, {});
+    const released: string[] = [];
+    const kept: string[] = [];
+    for (const post of blocked) {
+      const { business, knowledge } = await ctx.runQuery(internal.posts.publishContext, { businessId: post.businessId });
+      const text = publishTextOf(post);
+      const check = await checkPromises(ctx, post.businessId, text, guardProfileOf(business, knowledge));
+      const label = `${post.title} (${post._id})`;
+      if (check.blocked.length) {
+        kept.push(`${label}: ${check.blocked.map((f) => f.label).join(", ")}`);
+        if (!dryRun)
+          await ctx.runMutation(internal.posts.setPublishBlock, {
+            postId: post._id,
+            reason: blockReason(check.blocked),
+            promise: {
+              terms: check.blocked.map((f) => ({ label: f.label, sentence: f.sentence.slice(0, 300) })),
+              textKey: textKey(text),
+              profileKey: profileVersion(guardProfileOf(business, knowledge)),
+            },
+          });
+        continue;
+      }
+      released.push(label);
+      if (!dryRun) {
+        await ctx.runMutation(internal.posts.clearPromiseBlock, { postId: post._id });
+        await ctx.runMutation(internal.posts.setPromiseReview, { postId: post._id, textKey: textKey(text), notes: doubtNotes(check.doubts) });
+      }
+    }
+    return { checked: blocked.length, released, kept };
+  },
+});
+
+export const promiseBlockedPosts = internalQuery({
+  args: {},
+  handler: async (ctx): Promise<Doc<"posts">[]> => {
+    const rows = await ctx.db
+      .query("posts")
+      .filter((q) => q.eq(q.field("status"), "aprovacao"))
+      .take(2000);
+    return rows.filter(isPromiseBlocked);
+  },
+});
+
+export const clearPromiseBlock = internalMutation({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }) => {
+    const post = await ctx.db.get(postId);
+    if (post && isPromiseBlocked(post)) await ctx.db.patch(postId, { publishBlock: undefined });
+  },
 });

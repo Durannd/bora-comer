@@ -1,7 +1,8 @@
 import { authTables } from "@convex-dev/auth/server";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { characterScriptValidator } from "./lib/reelValidators";
+import { publishBlockValidator, publishRequestValidator } from "./lib/promiseGuard";
+import { characterScriptValidator, mouthCuesValidator } from "./lib/reelValidators";
 import { aspectValidator, slideValidator } from "./lib/slides";
 import { growthTables } from "./tables/growth";
 import { opsTables } from "./tables/ops";
@@ -340,10 +341,29 @@ export default defineSchema({
     // JPEGs dos slides gerados no navegador ao aprovar (1 → IMAGE, 2+ → CAROUSEL na Graph API).
     slideImages: v.optional(v.array(v.id("_storage"))),
     // Trava de publicação (lib/guards): motivo mostrado no card; o post volta para aprovação.
-    publishBlock: v.optional(v.object({ reason: v.string(), at: v.number() })),
+    publishBlock: v.optional(publishBlockValidator),
+    // F1: quem pediu a publicação (aviso de bloqueio vai SÓ para essa pessoa, nesse canal).
+    publishRequest: v.optional(publishRequestValidator),
+    // F1: "Publicar mesmo assim" (dono/gerente) — vale só para o texto que estava bloqueado.
+    promiseOverride: v.optional(v.object({ userId: v.id("users"), at: v.number(), textKey: v.string(), via: v.string() })),
+    // F1: avisos de bloqueio já entregues ("<chave do bloqueio>:<quem>", ex. "k1:telegram:123"): uma vez por
+    // post + motivo + pessoa; toque repetido no mesmo estado = silêncio.
+    blockNotices: v.optional(v.array(v.string())),
+    // F1: trechos "duvidosos" da trava (aviso "revise: …", não bloqueia).
+    promiseReview: v.optional(v.object({ textKey: v.string(), notes: v.array(v.string()), at: v.number() })),
     // Idempotência: container criado na Graph API ANTES do media_publish. Numa nova tentativa, confere
     // se ele já foi publicado (status + mídias recentes) em vez de publicar de novo.
     publishAttempt: v.optional(v.object({ key: v.string(), at: v.number(), creationId: v.string(), contentKey: v.optional(v.string()) })),
+    // P1: o dono escolheu QUANDO publicar (agora, horário sugerido ou um horário dele) pelo chat, canal ou site.
+    // `at` igual ao scheduledFor vale como o OK do dono na hora da publicação (passa pela autonomia
+    // "só com OK"); `threadId`/`channel`: para onde vai o aviso de "publicado" (ou do que travou).
+    ownerChoice: v.optional(
+      v.object({
+        at: v.number(),
+        threadId: v.optional(v.id("chatThreads")),
+        channel: v.optional(v.union(v.literal("web"), v.literal("whatsapp"), v.literal("telegram"))),
+      }),
+    ),
     // Biblioteca por visitante: post criado por convidado da demo só aparece para ele.
     createdByUserId: v.optional(v.id("users")),
     // Diário do dia (convex/diary): o roteiro usou o que o dono anotou hoje → "baseado no diário de hoje".
@@ -405,6 +425,23 @@ export default defineSchema({
     text: v.string(),
     createdAt: v.number(),
   }).index("by_business", ["businessId", "createdAt"]),
+
+  // F1: cache do juiz da trava anti-promessa por (texto, versão do perfil) — não chama o modelo a cada publish.
+  promiseChecks: defineTable({
+    businessId: v.id("businesses"),
+    key: v.string(),
+    findings: v.array(
+      v.object({
+        label: v.string(),
+        sentence: v.string(),
+        hard: v.boolean(),
+        verdict: v.union(v.literal("inventada"), v.literal("verdadeira"), v.literal("duvidosa")),
+        why: v.string(),
+        source: v.union(v.literal("cadastro"), v.literal("canal"), v.literal("regra"), v.literal("juiz")),
+      }),
+    ),
+    createdAt: v.number(),
+  }).index("by_business_key", ["businessId", "key"]),
 
   // Microinfluenciadores locais sugeridos (feature leve; dados de exemplo sem Firecrawl).
   creators: defineTable({
@@ -509,6 +546,9 @@ export default defineSchema({
     // Demo com vários Telegrams (telegramLinks): a conversa é DESTA conta do Telegram (cada pessoa tem a
     // sua, todas no mesmo negócio). Sem campo = a conversa única do usuário (web, WhatsApp, Telegram).
     tgUserId: v.optional(v.string()),
+    // P1: o dono tocou em "Agendar" e o bot perguntou "Quando?": a próxima mensagem desta conversa é lida
+    // como data/hora (lib/schedule.parseWhenPtBr) até `expiresAt`. `messageId`: o cartão da escolha.
+    scheduleFlow: v.optional(v.object({ postId: v.id("posts"), messageId: v.id("chatMessages"), expiresAt: v.number() })),
   })
     .index("by_business", ["businessId", "updatedAt"])
     .index("by_business_user", ["businessId", "userId", "updatedAt"])
@@ -905,4 +945,14 @@ export default defineSchema({
   })
     .index("by_business", ["businessId", "updatedAt"])
     .index("by_business_active", ["businessId", "active"]),
+  // (V1) Cache da voz (convex/tts): mesma fala + mesma voz = mesmo WAV, sem cobrar o orçamento de novo.
+  // `key` = SHA-256 de voz|estilo|texto. Os WAVs nunca são apagados (as falas dos posts apontam para eles).
+  ttsCache: defineTable({
+    businessId: v.id("businesses"),
+    key: v.string(),
+    storageId: v.id("_storage"),
+    ms: v.number(),
+    mouthCues: v.optional(mouthCuesValidator),
+    createdAt: v.number(),
+  }).index("by_business_key", ["businessId", "key"]),
 });

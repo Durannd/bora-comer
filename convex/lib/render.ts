@@ -1,6 +1,7 @@
 // Render no servidor (Remotion no Vercel Sandbox): lógica pura compartilhada pela rota do Next
 // (app/api/render), pelo Convex (convex/render.ts) e pelo Estúdio. Nada aqui faz I/O.
-import type { CharacterConfig, CharacterLine, FaceKit, PortraitKey } from "./contracts/character";
+import type { CharacterConfig, CharacterLine, FaceKit, NarrationBlock, PortraitKey } from "./contracts/character";
+import { buildReelTimeline, REEL_FPS, type ReelTimeline } from "./reel";
 import type { Aspect, Slide } from "./slides";
 import { isPlaceholderPhone } from "./text";
 
@@ -68,9 +69,18 @@ export type ReelInputProps = {
   /** Link do CTA (wa.me, iFood...): vira QR no cartão final. */
   ctaUrl?: string;
   character?: ReelCharacterInput;
+  /** (V1) Narração contínua: lê a tela quando o personagem não fala. Só blocos com áudio. */
+  narration?: ReelNarrationBlock[];
 };
 
-export type ReelExtras = Pick<ReelInputProps, "brandName" | "brandColor" | "ctaUrl" | "character">;
+/**
+ * (V1) Bloco da narração no inputProps: URL do áudio + duração + texto (falado e o da tela). `takeIndex` é o
+ * índice em `takes` DESTE inputProps. `startMs` é informativo (a composição recalcula pela mesma
+ * reelTimeline, para preview, MP4 no navegador e servidor nunca divergirem).
+ */
+export type ReelNarrationBlock = Omit<NarrationBlock, "audioStorageId"> & { audioUrl: string; audioMs: number; startMs?: number };
+
+export type ReelExtras = Pick<ReelInputProps, "brandName" | "brandColor" | "ctaUrl" | "character" | "narration">;
 
 /** Uma mídia da biblioteca resolvida para URL (fundo do slide ou foto sobreposta). */
 export type SlideMediaInput = { url: string | null; kind: "image" | "video" };
@@ -89,13 +99,42 @@ export function reelInputProps(
   handle?: string | null,
   extras: ReelExtras = {},
 ): ReelInputProps {
+  // Índice no post → índice no inputProps (cortes sem URL saem e os seguintes sobem).
+  const indexMap = new Map<number, number>();
+  post.takes.forEach((t, i) => {
+    if (t.url) indexMap.set(i, indexMap.size);
+  });
   const takes = post.takes
     .filter((t): t is TakeWithUrl & { url: string } => Boolean(t.url))
     .map(({ url, kind, start, end, overlay, hint }) => ({ src: url, kind, start, end, overlay, ...(hint ? { hint: hint.slice(0, 200) } : {}) }));
   const clean = Object.fromEntries(Object.entries(extras).filter(([, value]) => value !== undefined && value !== "")) as ReelExtras;
   // Personagem sem nenhuma fala não entra (nada a desenhar).
   if (clean.character && !clean.character.lines.length) delete clean.character;
-  return { takes, hook: post.hook, cta: post.cta.text, ...(handle ? { handle } : {}), ...clean };
+  if (clean.narration) {
+    const narration = clean.narration.flatMap((b) => {
+      if (!b.audioUrl || !(b.audioMs > 0)) return [];
+      if (b.slot !== "corte") return [b];
+      const ti = b.takeIndex === undefined ? undefined : indexMap.get(b.takeIndex);
+      return ti === undefined ? [] : [{ ...b, takeIndex: ti }];
+    });
+    if (narration.length) clean.narration = narration;
+    else delete clean.narration;
+  }
+  const props: ReelInputProps = { takes, hook: post.hook, cta: post.cta.text, ...(handle ? { handle } : {}), ...clean };
+  if (props.narration) {
+    // Início de cada bloco (informativo) pela MESMA linha do tempo da composição; bloco que não toca sai.
+    const tl = reelTimelineOf(props);
+    const start = new Map(tl.narration.map((w) => [w.blockIndex, Math.round((w.from / REEL_FPS) * 1000)]));
+    const playing = props.narration.flatMap((b, i) => (start.has(i) ? [{ ...b, startMs: start.get(i)! }] : []));
+    if (playing.length) props.narration = playing;
+    else delete props.narration;
+  }
+  return props;
+}
+
+/** Linha do tempo de um inputProps do Reel (a composição, o Player, o MP4 e a rota usam esta). */
+export function reelTimelineOf(props: Pick<ReelInputProps, "takes" | "cta" | "hook" | "character" | "narration">, fps = REEL_FPS): ReelTimeline {
+  return buildReelTimeline({ takes: props.takes, cta: props.cta, hook: props.hook, lines: drawableCharacter(props.character)?.lines, narration: props.narration }, fps);
 }
 
 /** Link do CTA a partir dos canais do negócio (vira QR no cartão final do Reel). */

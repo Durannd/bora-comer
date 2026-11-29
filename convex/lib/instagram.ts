@@ -269,16 +269,25 @@ export function profileTextOf(business: { goal: string; ctas: unknown }, knowled
  * Trava final antes de publicar: promessa comercial que o dono não cadastrou bloqueia.
  * (Clichê é só aviso no editor; não impede a publicação.)
  */
-export function publishGate(
-  post: { caption: string; hook: string; hashtags: string[]; takes: Array<{ overlay: string }>; slides?: Array<{ layers: Array<{ kind?: string; text?: string }> }> },
-  profileText: string,
-): string | null {
-  // Só o que vai ao ar: post com slides publica legenda + textos dos slides; senão, legenda + gancho + textos dos cortes.
+type GatedPost = {
+  caption: string;
+  hook: string;
+  hashtags: string[];
+  takes: Array<{ overlay: string }>;
+  slides?: Array<{ layers: Array<{ kind?: string; text?: string }> }>;
+};
+
+/** Só o que vai ao ar: post com slides publica legenda + textos dos slides; senão, legenda + gancho + textos dos cortes. */
+export function publishTextOf(post: GatedPost): string {
   const visual = post.slides?.length
     ? post.slides.flatMap((s) => s.layers.flatMap((l) => (l.text === undefined ? [] : [l.text])))
     : [post.hook, ...post.takes.map((t) => t.overlay)];
-  const text = [post.caption, post.hashtags.join(" "), ...visual].join(" ");
-  const promises = inventedPromises(text, profileText);
+  // Uma linha por peça: a trava lê frase a frase e não junta o fim da legenda com o gancho.
+  return [post.caption, post.hashtags.join(" "), ...visual].join("\n");
+}
+
+export function publishGate(post: GatedPost, profileText: string): string | null {
+  const promises = inventedPromises(publishTextOf(post), profileText);
   return promises.length
     ? `Publicação bloqueada: o texto cita ${promises.map((p) => `"${p}"`).join(", ")}, que não está nas ofertas cadastradas. Edite ou cadastre a oferta e aprove de novo.`
     : null;

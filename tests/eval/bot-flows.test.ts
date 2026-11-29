@@ -123,8 +123,11 @@ run("QA-A: caminhos felizes no Telegram (modelo real)", () => {
     const preview = await w.renderReelDone(postId);
     check(w, "prévia com o vídeo", preview.some((o) => o.method === "sendVideo"));
     check(w, "prévia com botão Aprovar", preview.some((o) => o.buttons.some((b) => /Aprovar/.test(b.text))));
-    const approved = await w.click(/Aprovar/);
-    check(w, "Aprovar respondeu", /Aprovado/.test(joined(approved ?? [])));
+    // P1: Aprovar pergunta quando publicar; "Publicar agora" publica e avisa.
+    const asked = await w.click(/Aprovar/);
+    check(w, "Aprovar perguntou quando", (asked ?? []).some((o) => o.buttons.some((b) => b.text === "Publicar agora")));
+    const approved = await w.click(/^Publicar agora$/);
+    check(w, "Publicar agora respondeu", /Feito: aprovado e publicando/.test(joined(approved ?? [])));
     const final = await w.post(postId);
     check(w, `post publicado (status: ${final?.status})`, final?.status === "publicado");
     noDeadEnds(w, approved ?? []);
@@ -144,7 +147,11 @@ run("QA-A: caminhos felizes no Telegram (modelo real)", () => {
 
   it("aprova o post", { timeout: 120_000 }, async () => {
     const w = await boot("aprova o post X");
-    const { after } = await askAndConfirm(w, "aprova o post do smash duplo", "aprovar_post");
+    // P1: o cartão pergunta quando (sem Confirmar); "No horário sugerido" agenda.
+    const outs = await w.say("aprova o post do smash duplo");
+    check(w, "chamou aprovar_post", (await w.toolNames()).includes("aprovar_post"));
+    check(w, "perguntou quando publicar", outs.some((o) => o.buttons.some((b) => /^No horário sugerido/.test(b.text))));
+    const after = (await w.click(/^No horário sugerido/)) ?? [];
     check(w, "virou agendado", (await w.post(w.ids.smashFoto))?.status === "agendado");
     check(w, "disse quando sai", /Feito.*(agend|\d{2}h|\d{1,2}:\d{2}|\/)/i.test(joined(after)));
     noDeadEnds(w, after);

@@ -41,8 +41,18 @@ export const characterLineValidator = v.object({
   mouthCues: v.optional(mouthCuesValidator),
   acting: v.optional(actingValidator),
 });
+/** (V1) Narração contínua (contracts/character: NarrationBlock). */
+export const narrationBlockValidator = v.object({
+  slot: v.union(v.literal("gancho"), v.literal("corte"), v.literal("cta")),
+  takeIndex: v.optional(v.number()),
+  source: v.string(),
+  text: v.string(),
+  audioStorageId: v.optional(v.string()),
+  audioMs: v.optional(v.number()),
+});
 export const characterScriptValidator = v.object({
   characterId: v.string(),
   lines: v.array(characterLineValidator),
   reason: v.string(),
+  narration: v.optional(v.array(narrationBlockValidator)),
 });

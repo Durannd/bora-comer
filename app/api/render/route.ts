@@ -67,6 +67,17 @@ const character = z.object({
   config: z.record(z.unknown()).optional(),
   lines: z.array(characterLine).max(6),
 });
+// (V1) Narração contínua: blocos com o áudio (URL), a duração e o texto (falado + o da tela). `startMs` é
+// informativo; a composição recalcula o início pela mesma linha do tempo.
+const narrationBlock = z.object({
+  slot: z.enum(["gancho", "corte", "cta"]),
+  takeIndex: z.number().int().min(0).max(30).optional(),
+  source: z.string().max(500),
+  text: z.string().max(500),
+  audioUrl: url,
+  audioMs: z.number().positive().max(30_000),
+  startMs: z.number().min(0).max(120_000).optional(),
+});
 const reelBody = z.object({
   kind: z.literal("reel"),
   inputProps: z.object({
@@ -78,6 +89,7 @@ const reelBody = z.object({
     brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
     ctaUrl: url.optional(),
     character: character.optional(),
+    narration: z.array(narrationBlock).max(34).optional(),
   }),
 });
 const slidesBody = z.object({

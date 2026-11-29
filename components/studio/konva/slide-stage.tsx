@@ -232,15 +232,17 @@ function StickerNode({ layer, ...c }: NodeCommon & { layer: StickerLayer }) {
   const box = layerBox(layer, c.W, c.H);
   return (
     <Group {...groupProps(layer, box, c)}>
+      {/* Sem `height` fixo e sem quebra: com altura fixa o Konva descarta a linha cujo glifo (emoji é
+          mais alto que o fontSize) não cabe na caixa, e a figurinha some. Centraliza na mão. */}
       <KText
         width={box.w}
-        height={box.h}
+        y={(box.h - layer.size * c.W * 1.2) / 2}
         text={layer.emoji}
         fontSize={layer.size * c.W}
         fontFamily={EMOJI_FONT}
-        lineHeight={1}
+        lineHeight={1.2}
+        wrap="none"
         align="center"
-        verticalAlign="middle"
       />
     </Group>
   );

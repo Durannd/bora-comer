@@ -142,3 +142,18 @@ export function renderEndpoint(env: { RENDER_API_URL?: string; APP_URL?: string;
   if (!secret || !/^https?:\/\//.test(base)) return null;
   return { url: base.replace(/\/+$/, ""), secret };
 }
+
+/** Áudio do MP4 do servidor (kbps). */
+export const REEL_AUDIO_KBPS = 128;
+/** Alvo de tamanho: o WhatsApp aceita vídeo até 16 MB (sobra margem para o contêiner). */
+export const REEL_TARGET_BYTES = 13 * 1024 * 1024;
+
+/**
+ * Bitrate de vídeo do Reel no servidor para caber no WhatsApp: (alvo − áudio) / duração, com teto de
+ * 6 Mbps (Reel curto não precisa de mais) e piso de 1,2 Mbps (abaixo disso 1080x1920 borra demais).
+ */
+export function reelVideoBitrate(seconds: number): `${number}k` {
+  const s = Math.max(1, seconds);
+  const kbps = Math.floor((REEL_TARGET_BYTES * 8) / 1000 / s) - REEL_AUDIO_KBPS;
+  return `${Math.min(6000, Math.max(1200, kbps))}k` as const;
+}

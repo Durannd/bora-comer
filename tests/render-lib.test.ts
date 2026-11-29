@@ -8,6 +8,7 @@ import {
   pollStep,
   reelInputProps,
   renderEndpoint,
+  reelVideoBitrate,
   renderInFlight,
   RENDER_TIMEOUT_MS,
   slideStillProps,
@@ -115,5 +116,15 @@ describe("endereço da rota", () => {
     expect(renderEndpoint({ RENDER_API_URL: "https://r.x/api/render/", APP_URL: "https://app.x", RENDER_SECRET: "s" })?.url).toBe("https://r.x/api/render");
     expect(renderEndpoint({ APP_URL: "https://app.x" })).toBeNull();
     expect(renderEndpoint({ RENDER_SECRET: "s" })).toBeNull();
+  });
+});
+
+describe("bitrate do Reel", () => {
+  it("Reel longo cabe em ~13 MB; curto fica no teto de 6 Mbps; nunca abaixo do piso", () => {
+    const sizeMb = (s: number) => ((parseInt(reelVideoBitrate(s)) + 128) * 1000 * s) / 8 / 1024 / 1024;
+    expect(sizeMb(60)).toBeLessThanOrEqual(13.1);
+    expect(sizeMb(30)).toBeLessThanOrEqual(13.1);
+    expect(reelVideoBitrate(6)).toBe("6000k");
+    expect(reelVideoBitrate(600)).toBe("1200k");
   });
 });

@@ -5,7 +5,8 @@
 // Protegido por `Authorization: Bearer <RENDER_SECRET>`. Progresso do Reel em GET /api/render/[id].
 import { renderMediaOnVercel, renderStillOnVercel, uploadToVercelBlob } from "@remotion/vercel";
 import { z } from "zod";
-import { encodeJobId, slideStillProps } from "@/convex/lib/render";
+import { buildTimeline, REEL_FPS } from "@/components/studio/reel/timeline";
+import { encodeJobId, REEL_AUDIO_KBPS, reelVideoBitrate, slideStillProps } from "@/convex/lib/render";
 import { LIMITS } from "@/convex/lib/slides";
 import { authorized, CHROMIUM_OPTIONS, errorText, json, missingConfig, remotionLicense, restoreSandbox, SANDBOX_TIMEOUT_MS, snapshotId } from "./sandbox";
 
@@ -57,6 +58,8 @@ export async function POST(req: Request) {
   }
 
   if (parsed.data.kind === "reel") {
+    // Duração real da composição (mesma linha do tempo do preview) → bitrate que cabe no WhatsApp.
+    const seconds = buildTimeline(parsed.data.inputProps.takes).total / REEL_FPS;
     try {
       const { sandboxId, cmdId } = await renderMediaOnVercel({
         sandbox,
@@ -67,6 +70,8 @@ export async function POST(req: Request) {
         detachedSandboxTimeoutInMilliseconds: SANDBOX_TIMEOUT_MS,
         codec: "h264",
         audioCodec: "aac",
+        videoBitrate: reelVideoBitrate(seconds),
+        audioBitrate: `${REEL_AUDIO_KBPS}k` as const,
         chromiumOptions: CHROMIUM_OPTIONS,
         licenseKey: remotionLicense(),
       });

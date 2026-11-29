@@ -92,6 +92,8 @@ export const begin = internalMutation({
     if (!post) throw new ConvexError("Post não encontrado.");
     if (post.status === "publicado" || post.status === "rejeitado") throw new ConvexError("Este post já saiu da fila.");
     const kind = kindOf(post);
+    // As imagens dos slides só entram antes de aprovar (mesma regra de posts.setSlideImages).
+    if (kind === "slides" && post.status !== "aprovacao") throw new ConvexError("Os slides só são gerados com o post aguardando aprovação.");
     const now = Date.now();
     const current = post.serverRender;
     if (!retry && renderInFlight(current, now)) {
@@ -242,7 +244,9 @@ async function callRender<T>(path: string, init: RequestInit & { timeoutMs: numb
 async function download(url: string, contentType: string, timeoutMs: number): Promise<Blob> {
   const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw new Error(`Não consegui baixar o arquivo renderizado (HTTP ${res.status}).`);
-  return new Blob([await res.arrayBuffer()], { type: contentType });
+  // Sem cópia extra em memória: só troca o tipo (o applyVideoRender exige video/*).
+  const blob = await res.blob();
+  return blob.type === contentType ? blob : blob.slice(0, blob.size, contentType);
 }
 
 /** Estado sem o notifyUserId (o validador do `update` só aceita os campos da máquina de estados). */

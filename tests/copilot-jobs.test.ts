@@ -178,7 +178,7 @@ describe("copiloto · retorno do pedido à Nina", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("vigia: job cuja action morreu vira falha explicada na conversa (nunca silêncio)", async () => {
+  it("vigia: tentativa cuja action morreu é reagendada (com espera), não dada como falha", async () => {
     const { t, ids } = await setup({ channel: "web" });
     mockGraph();
     await t.run((ctx) =>
@@ -191,11 +191,39 @@ describe("copiloto · retorno do pedido à Nina", () => {
         label: "Davi (diagnóstico)",
         status: "rodando",
         createdAt: Date.now() - 20 * 60000,
+        attempts: 1,
+      }),
+    );
+    await t.mutation(internal.scheduled.watchdog, {});
+    const job = (await t.run((ctx) => ctx.db.query("copilotJobs").collect()))[0];
+    expect(job).toMatchObject({ status: "rodando", attempts: 2, lastError: "a tentativa anterior parou no meio" });
+    expect(job.nextRunAt).toBeGreaterThan(Date.now());
+    const scheduled = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    expect(scheduled.some((s) => s.name.includes("runJob") && (s.args[0] as { attempt?: number }).attempt === 2)).toBe(true);
+  });
+
+  it("vigia: na 3ª tentativa perdida vira falha explicada na conversa (nunca silêncio)", async () => {
+    const { t, ids } = await setup({ channel: "web" });
+    mockGraph();
+    await t.run((ctx) =>
+      ctx.db.insert("copilotJobs", {
+        businessId: ids.businessId,
+        userId: ids.owner,
+        threadId: ids.threadId,
+        tool: "rodar_agente",
+        args: JSON.stringify({ agente: "davi" }),
+        label: "Davi (diagnóstico)",
+        status: "rodando",
+        createdAt: Date.now() - 60 * 60000,
+        attempts: 3,
+        nextRunAt: Date.now() - 20 * 60000,
       }),
     );
     await t.mutation(internal.scheduled.watchdog, {});
     const job = (await t.run((ctx) => ctx.db.query("copilotJobs").collect()))[0];
     expect(job.status).toBe("erro");
-    expect((await assistantTexts(t, ids.threadId)).at(-1)).toBe("O Davi não conseguiu terminar. Demorou demais e parou no meio. Pode pedir de novo.");
+    expect((await assistantTexts(t, ids.threadId)).at(-1)).toBe(
+      "O Davi não conseguiu terminar. Demorou demais e parou no meio. Pode pedir de novo.",
+    );
   });
 });

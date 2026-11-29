@@ -1,6 +1,9 @@
 import { internal } from "./_generated/api";
-import { internalMutation } from "./_generated/server";
-import { finishJobDoc, JOB_STALE_MS } from "./copilot";
+import type { Id } from "./_generated/dataModel";
+import { internalMutation, type MutationCtx } from "./_generated/server";
+import { attemptStart, finishJobDoc, JOB_STALE_MS, retryOrFail } from "./copilot";
+import { brDayKey, digestDue, MAX_JOB_ATTEMPTS } from "./lib/autonomy";
+import { can } from "./lib/permissions";
 import { AUTO_MIN_UNITS, autoKeyOf } from "./ingest/sync";
 import { consecutiveErrorsByKey, providersDue } from "./lib/alerts";
 import { brDay } from "./lib/clicks";
@@ -66,14 +69,19 @@ export const watchdog = internalMutation({
       for (const m of media)
         if ((m.status === "analisando" || m.status === "pendente") && m.createdAt < cutoff)
           await ctx.db.patch(m._id, { status: "erro", error: "A análise não terminou — clique em reanalisar" });
-      // Pedido do copiloto cuja action morreu: a conversa que pediu recebe o aviso (nunca fica em silêncio).
+      // Pedido do copiloto cuja tentativa morreu (action morta): tenta de novo com espera crescente; sem
+      // tentativas sobrando, a conversa que pediu recebe o aviso (nunca fica em silêncio).
       const jobs = await ctx.db
         .query("copilotJobs")
         .withIndex("by_business", (q) => q.eq("businessId", b._id).gte("createdAt", Date.now() - 24 * 3600000))
         .collect();
-      for (const j of jobs)
-        if (j.status === "rodando" && j.createdAt < Date.now() - JOB_STALE_MS)
+      for (const j of jobs) {
+        if (j.status !== "rodando" || attemptStart(j) >= Date.now() - JOB_STALE_MS) continue;
+        const attempt = j.attempts ?? 1;
+        if (attempt >= MAX_JOB_ATTEMPTS)
           await finishJobDoc(ctx, { jobId: j._id, ok: false, error: "Demorou demais e parou no meio. Pode pedir de novo." });
+        else await retryOrFail(ctx, j._id, attempt, "a tentativa anterior parou no meio");
+      }
     }
   },
 });
@@ -134,6 +142,75 @@ export const ingestAll = internalMutation({
     }
   },
 });
+
+/**
+ * Avisos do copiloto no WhatsApp (cron a cada 15 min): o resumo diário de quem está na hora escolhida
+ * (padrão 19h de Brasília, uma vez por dia) e o "pedido de OK" dos posts que a Nina deixou na fila fora do
+ * copiloto (ciclo semanal, botão Criar post) — os pedidos do copiloto já mandam a prévia sozinhos.
+ */
+export const noticesTick = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    let i = 0;
+    for (const b of await ctx.db.query("businesses").collect()) {
+      const members = (
+        await ctx.db
+          .query("memberships")
+          .withIndex("by_business_user", (q) => q.eq("businessId", b._id))
+          .take(50)
+      ).filter((m) => m.phone);
+      if (!members.length) continue;
+      let pendingPosts: Array<{ _id: Id<"posts">; createdAt: number; createdByUserId?: Id<"users"> }> | null = null;
+      for (const m of members) {
+        const prefs = await ctx.db
+          .query("ownerPrefs")
+          .withIndex("by_business_user", (q) => q.eq("businessId", b._id).eq("userId", m.userId))
+          .unique();
+        // Resumo: o dono sempre (padrão 19h); os outros só se ajustaram os avisos.
+        if ((m.role === "dono" || prefs?.notices) && digestDue(prefs, now)) {
+          await upsertNoticeMark(ctx, b._id, m.userId, prefs?._id, { lastDigestDay: brDayKey(now) });
+          await ctx.scheduler.runAfter(i++ * 5000, internal.whatsapp.sendDigest, { businessId: b._id, userId: m.userId });
+        }
+        if (!can(m.role, "conteudo_publicar")) continue;
+        if (pendingPosts === null) {
+          const recent = await ctx.db
+            .query("posts")
+            .withIndex("by_business", (q) => q.eq("businessId", b._id).gte("createdAt", now - 6 * 3600000))
+            .collect();
+          const jobs = await ctx.db
+            .query("copilotJobs")
+            .withIndex("by_business", (q) => q.eq("businessId", b._id).gte("createdAt", now - 24 * 3600000))
+            .collect();
+          const fromCopilot = new Set(jobs.map((j) => j.postId).filter(Boolean));
+          // 5 min de folga: o pedido do copiloto grava o postId logo depois de a Nina terminar.
+          pendingPosts = recent.filter((p) => p.status === "aprovacao" && p.createdAt < now - 5 * 60000 && !fromCopilot.has(p._id));
+        }
+        const cut = Math.max(prefs?.okNoticeAt ?? 0, now - 6 * 3600000);
+        const fresh = pendingPosts.filter((p) => p.createdAt > cut && (!p.createdByUserId || p.createdByUserId === m.userId));
+        if (!fresh.length) continue;
+        await upsertNoticeMark(ctx, b._id, m.userId, prefs?._id, { okNoticeAt: now });
+        await ctx.scheduler.runAfter(i++ * 5000, internal.whatsapp.okRequests, {
+          businessId: b._id,
+          userId: m.userId,
+          postIds: fresh.map((p) => p._id),
+        });
+      }
+    }
+  },
+});
+
+/** Controle de envio dos avisos (não mexe em updatedAt, que decide qual autonomia vale). */
+async function upsertNoticeMark(
+  ctx: MutationCtx,
+  businessId: Id<"businesses">,
+  userId: Id<"users">,
+  prefsId: Id<"ownerPrefs"> | undefined,
+  patch: { lastDigestDay?: string; okNoticeAt?: number },
+) {
+  if (prefsId) await ctx.db.patch(prefsId, patch);
+  else await ctx.db.insert("ownerPrefs", { businessId, userId, ...patch, updatedAt: 0 });
+}
 
 /** Retenção (LGPD): cliques individuais e alertas fechados com mais de 90 dias. */
 export const purgeOld = internalMutation({

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { ArrowUp, Loader2, MessageSquarePlus, NotebookPen, Sparkles } from "lucide-react";
+import { ArrowUp, Loader2, MessageCircle, MessageSquarePlus, NotebookPen, Sparkles } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { toast } from "sonner";
@@ -39,7 +39,16 @@ export const SUGGESTIONS = [
 
 export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
   const threads = useQuery(api.copilot.threads, { businessId });
-  const [threadId, setThreadId] = useState<Id<"chatThreads"> | null>(null);
+  // Conversa única com o WhatsApp: sem escolha explícita, abre a conversa ativa (a mesma do Zap).
+  const active = useQuery(api.copilot.activeThread, { businessId });
+  const [picked, setPicked] = useState<Id<"chatThreads"> | null>(null);
+  // "Nova conversa": a próxima pergunta abre outra (que passa a ser a ativa também no WhatsApp).
+  const [fresh, setFresh] = useState(false);
+  const threadId = picked ?? (fresh ? null : (active ?? null));
+  const select = (id: Id<"chatThreads"> | null) => {
+    setPicked(id);
+    setFresh(id === null);
+  };
   const messages = useQuery(api.copilot.messages, threadId ? { threadId } : "skip");
   const send = useMutation(api.copilot.send);
   const [text, setText] = useState("");
@@ -82,8 +91,15 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
     setText("");
     setFromVoice(false);
     try {
-      const res = await send({ businessId, threadId: threadId ?? undefined, text: clean });
-      setThreadId(res.threadId);
+      const res = await send({
+        businessId,
+        threadId: threadId ?? undefined,
+        text: clean,
+        ...(fresh && !threadId ? { newThread: true } : {}),
+      });
+      // A conversa pode ter "virado" (6 h parada ou 20 trocas): segue a que recebeu a pergunta.
+      setPicked(res.threadId);
+      setFresh(false);
     } catch (error) {
       setText(clean);
       toast.error(errorMessage(error, "Não consegui enviar agora. Tente de novo."));
@@ -121,7 +137,7 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
   return (
     // Ocupa a altura que o shell reserva (/copiloto): mensagens rolam por dentro, o campo fica no fim.
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-3 lg:grid lg:grid-cols-[230px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-4">
-      <ThreadList threads={threads} current={threadId} onSelect={setThreadId} />
+      <ThreadList threads={threads} current={threadId} onSelect={select} />
 
       <section
         aria-label="Conversa com o copiloto"
@@ -191,7 +207,7 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
           </div>
           <div className="text-muted-foreground mt-1 flex justify-between px-1 text-[11px]">
             <span>
-              Ações que mudam algo pedem sua confirmação.
+              Ações que mudam algo pedem sua confirmação (ou rodam sozinhas, se você ligou a autonomia). A conversa é a mesma do WhatsApp.
               {!!diary?.entries.length && (
                 <>
                   {" "}
@@ -269,6 +285,15 @@ function ThreadList({
   );
 }
 
+/** Selo das mensagens trocadas pelo WhatsApp (a conversa é a mesma nos dois canais). */
+function ViaWhatsapp({ className }: { className?: string }) {
+  return (
+    <span className={cn("text-muted-foreground inline-flex items-center gap-1 text-[11px]", className)}>
+      <MessageCircle className="size-3 text-emerald-600" aria-hidden="true" /> via WhatsApp
+    </span>
+  );
+}
+
 /** Esqueleto de conversa (no lugar de "Carregando conversa…"). */
 function ConversationSkeleton() {
   return (
@@ -325,6 +350,7 @@ function ChatMessage({ message, onPick }: { message: Doc<"chatMessages">; onPick
           <Bubble align="end" variant="default">
             <BubbleContent className="whitespace-pre-wrap">{message.content}</BubbleContent>
           </Bubble>
+          {message.channel === "whatsapp" && <ViaWhatsapp className="self-end" />}
         </MessageContent>
       </Message>
     );
@@ -353,6 +379,7 @@ function ChatMessage({ message, onPick }: { message: Doc<"chatMessages">; onPick
             </BubbleContent>
           </Bubble>
         )}
+        {message.channel === "whatsapp" && message.status !== "gerando" && <ViaWhatsapp />}
         {message.pendingAction && <ConfirmCard message={message} />}
         {/* Sugestões só depois de o texto terminar de aparecer. */}
         {onPick && message.status === "ok" && reveal.done && !!message.suggestions?.length && (

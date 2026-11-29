@@ -386,7 +386,11 @@ export const getInternal = internalQuery({
     const takes = await Promise.all(
       post.takes.map(async (t) => {
         const m = await ctx.db.get(t.mediaId);
-        return { ...t, kind: m?.kind ?? "image", url: m?.storageId ? await ctx.storage.getUrl(m.storageId) : m?.publicPath ? publicMediaUrl(m.publicPath) : null };
+        return {
+          ...t,
+          kind: m?.kind ?? "image",
+          url: m?.storageId ? await ctx.storage.getUrl(m.storageId) : m?.publicPath ? publicMediaUrl(m.publicPath) : null,
+        };
       }),
     );
     const slideImageUrls = await Promise.all((post.slideImages ?? []).map((id) => ctx.storage.getUrl(id)));
@@ -605,7 +609,8 @@ export const recordPublishAttempt = internalMutation({
 
 /**
  * Publicação. Sempre passa pela trava de promessas (lib/guards) antes. Com Instagram conectado
- * (chave do cliente ou do servidor), publica de verdade — automático só com businesses.autoPublish;
+ * (chave do cliente ou do servidor), publica de verdade — automático só com a autonomia do formato no
+ * automático (ownerPrefs do dono; sem preferência, businesses.autoPublish — copilot.autonomyFor);
  * senão espera o dono clicar em "Publicar agora". Sem Instagram, simula (rotulado como simulado).
  */
 export const publish = internalAction({
@@ -649,12 +654,22 @@ export const publish = internalAction({
         await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Publicação simulada (sem conta Instagram conectada)" });
         return;
       }
-      if (!manual && !business.autoPublish) {
+      const autonomy = manual
+        ? null
+        : await ctx.runQuery(internal.copilot.autonomyFor, { businessId: post.businessId, format: post.format });
+      if (!manual && autonomy !== "automatico") {
         await ctx.runMutation(internal.posts.patchInternal, { postId, status: "agendado" });
         await ctx.runMutation(internal.runs.finish, {
           runId,
           status: "ok",
           detail: "Horário chegou, mas a publicação automática está desligada — use “Publicar agora” no Estúdio",
+        });
+        // Pedido de OK: o dono fica sabendo na hora (WhatsApp) que o post espera o clique.
+        await ctx.scheduler.runAfter(0, internal.whatsapp.notifyEvent, {
+          businessId: post.businessId,
+          kind: "ok",
+          text: `⏰ Chegou a hora do post *“${post.title}”*, mas ele espera o seu OK para sair. Toque em *Aprovar e publicar* na prévia ou me diga "publica agora".`,
+          postId,
         });
         return;
       }
@@ -740,6 +755,13 @@ export const publish = internalAction({
       await ctx.scheduler.runAfter(60 * 60 * 1000, internal.posts.collectMetrics, { postId });
       const label = plan.kind === "carousel" ? `carrossel de ${plan.imageUrls.length}` : plan.kind === "image" ? "foto" : "Reel";
       await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: `Publicado no Instagram (${label})` });
+      // Feito sozinho (autonomia): entra no resumo do dia; quem pediu "avisa tudo" recebe na hora.
+      if (!manual)
+        await ctx.scheduler.runAfter(0, internal.whatsapp.notifyEvent, {
+          businessId: post.businessId,
+          kind: "auto",
+          text: `✅ Publiquei sozinho no Instagram: *“${post.title}”* (${label}).`,
+        });
     } catch (error) {
       const message = (error as Error).message.slice(0, 300);
       await ctx.runMutation(internal.posts.patchInternal, {

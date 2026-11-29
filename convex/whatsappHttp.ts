@@ -4,7 +4,7 @@
 // roda agendado (convex/whatsapp.ingest → processInbound).
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
-import { parseStatuses, parseWebhook, verifyHandshake, verifySignature, whatsappConfig } from "./lib/whatsapp";
+import { isFreshMessage, parseStatuses, parseWebhook, verifyHandshake, verifySignature, whatsappConfig } from "./lib/whatsapp";
 
 export const whatsappVerifyHttp = httpAction(async (_ctx, req) => {
   const challenge = verifyHandshake(new URL(req.url).searchParams, whatsappConfig()?.verifyToken);
@@ -26,7 +26,11 @@ export const whatsappWebhookHttp = httpAction(async (ctx, req) => {
     return new Response("Bad request", { status: 400 });
   }
   // Mensagens recebidas viram trabalho; avisos de entrega (entregue/lido/falhou) atualizam o registro de envio.
-  const messages = parseWebhook(body, cfg.phoneNumberId);
+  // Anti-replay: mensagem com timestamp da Meta fora dos últimos 5 min é ignorada (o wamid cobre o resto).
+  const now = Date.now();
+  const all = parseWebhook(body, cfg.phoneNumberId);
+  const messages = all.filter((m) => isFreshMessage(m.timestamp, now));
+  if (messages.length < all.length) console.warn("whatsapp.replay_ignored", all.length - messages.length);
   if (messages.length) await ctx.runMutation(internal.whatsapp.ingest, { messages });
   const statuses = parseStatuses(body, cfg.phoneNumberId);
   if (statuses.length) await ctx.runMutation(internal.whatsapp.recordStatuses, { statuses });

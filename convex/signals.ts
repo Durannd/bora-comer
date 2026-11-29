@@ -3,7 +3,12 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { maybeCreateAlert } from "./alerts";
 import { markApproved } from "./lib/approve";
-import { internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
+import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { businessAutonomy } from "./copilot";
+import { profileTextFor } from "./businesses";
+import { autoReplyDecision, brDayKey, type AutonomyMode, type AutonomyType } from "./lib/autonomy";
+import { publicReplyProblem } from "./lib/guards";
+import { isPraise } from "./lib/triage";
 import { computeStats } from "./lib/stats";
 import { newCode } from "./lib/clicks";
 import { docMutation, tenantMutation, tenantQuery } from "./lib/tenancy";
@@ -65,6 +70,7 @@ export const saveAnalysis = internalMutation({
   },
   handler: async (ctx, { items }) => {
     const alerted = new Set<Id<"businesses">>();
+    const urgent = new Map<Id<"businesses">, Id<"signals">[]>();
     for (const item of items) {
       await ctx.db.patch(item.id, {
         sentiment: item.sentiment,
@@ -74,9 +80,16 @@ export const saveAnalysis = internalMutation({
       });
       // Avaliação negativa nova e elegível vira alerta (regras contra tempestade em lib/alerts).
       const signal = await ctx.db.get(item.id);
-      if (signal && (await maybeCreateAlert(ctx, signal))) alerted.add(signal.businessId);
+      if (signal && (await maybeCreateAlert(ctx, signal))) {
+        alerted.add(signal.businessId);
+        urgent.set(signal.businessId, [...(urgent.get(signal.businessId) ?? []), signal._id]);
+      }
+      if (item.replyDraft) await autoApprove(ctx, item.id);
     }
     for (const businessId of alerted) await ctx.scheduler.runAfter(0, internal.alerts.notify, { businessId });
+    // Urgente: avaliação negativa nova vai na hora para o WhatsApp de quem responde avaliações.
+    for (const [businessId, signalIds] of urgent)
+      await ctx.scheduler.runAfter(0, internal.whatsapp.urgentReviews, { businessId, signalIds: signalIds.slice(0, 3) });
   },
 });
 
@@ -105,9 +118,33 @@ export const saveDrafts = internalMutation({
       const s = await ctx.db.get(item.id);
       if (!s || s.replyStatus === "aprovada" || !item.replyDraft.trim()) continue;
       await ctx.db.patch(item.id, { replyDraft: item.replyDraft.trim(), replyStatus: "rascunho" });
+      await autoApprove(ctx, item.id);
     }
   },
 });
+
+/**
+ * Autonomia de respostas (ownerPrefs): elogio e, se o dono deixou, reclamação são aprovados sozinhos
+ * assim que o rascunho existe — só avaliação nova, sem promessa fora das ofertas nem tom acusatório
+ * (lib/autonomy.autoReplyDecision). Marca o lote "auto-<dia>" (o resumo diário conta por ele).
+ */
+async function autoApprove(ctx: MutationCtx, signalId: Id<"signals">): Promise<void> {
+  const signal = await ctx.db.get(signalId);
+  if (!signal?.replyDraft) return;
+  const modes = new Map<AutonomyType, { mode: AutonomyMode; since?: number }>();
+  for (const t of ["resposta_positiva", "resposta_negativa"] as const) modes.set(t, await businessAutonomy(ctx, signal.businessId, t));
+  // Barato primeiro: sem nenhuma resposta no automático, não lê o perfil.
+  if (![...modes.values()].some((m) => m.mode === "automatico")) return;
+  const problem = publicReplyProblem(signal.replyDraft, await profileTextFor(ctx.db, signal.businessId));
+  const type = autoReplyDecision(signal, isPraise(signal), (t) => modes.get(t) ?? { mode: "so_com_ok" }, problem);
+  if (!type) return;
+  await markApproved(ctx, signal, signal.replyDraft, undefined, `auto-${brDayKey(Date.now())}`);
+  await ctx.scheduler.runAfter(0, internal.whatsapp.notifyEvent, {
+    businessId: signal.businessId,
+    kind: "auto",
+    text: `✅ Respondi sozinho ${type === "resposta_positiva" ? "um elogio" : "uma reclamação"}${signal.rating ? ` (${signal.rating}★ no ${signal.source})` : ""}: “${signal.replyDraft.slice(0, 160)}”`,
+  });
+}
 
 export const approveReply = docMutation(
   "signals",
@@ -173,7 +210,8 @@ export const undoBatch = tenantMutation({
       .withIndex("by_business_batch", (q) => q.eq("businessId", businessId).eq("batchId", batchId))
       .unique();
     if (!batch) throw new ConvexError("Item não encontrado.");
-    if (batch.userId !== ctx.tenant.userId && ctx.tenant.role !== "dono") throw new ConvexError("Só quem aprovou (ou o dono) pode desfazer.");
+    if (batch.userId !== ctx.tenant.userId && ctx.tenant.role !== "dono")
+      throw new ConvexError("Só quem aprovou (ou o dono) pode desfazer.");
     if (batch.undoneAt) return { restored: 0 };
     if (Date.now() - batch.at > UNDO_WINDOW_MS) throw new ConvexError("Passou o prazo para desfazer. Edite uma a uma.");
     const signals = await ctx.db

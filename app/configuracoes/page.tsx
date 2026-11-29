@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
 import { IntegrationsConnect } from "@/components/app/integrations-connect";
 import { AlertSettings } from "@/components/app/alert-settings";
-import { AutoPublishToggle } from "@/components/app/auto-publish-toggle";
+import { AutonomySettings } from "@/components/app/autonomy-settings";
 import { KnowledgeSection } from "@/components/app/knowledge-section";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
@@ -210,8 +210,12 @@ function Config({ business }: { business: Doc<"businesses"> }) {
           <IntegrationsConnect businessId={business._id} showIfood={showIfood} />
         </Block>
 
-        <Block id="publicacao" title="Publicação" hint="Se o post aprovado sai sozinho no Instagram.">
-          <AutoPublishToggle businessId={business._id} />
+        <Block
+          id="publicacao"
+          title="Autonomia e avisos"
+          hint="O que o Boca faz sozinho (posts e respostas) e como ele te avisa no WhatsApp."
+        >
+          <AutonomySettings businessId={business._id} />
         </Block>
 
         <Block id="alertas" title="Alertas e notificações" hint="Quando avisar você e de quanto em quanto tempo buscar avaliações novas.">

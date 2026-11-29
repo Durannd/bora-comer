@@ -1,0 +1,267 @@
+// Copiloto "faz tudo pelo WhatsApp": lógica pura (sem I/O) da memória da conversa única (web + Zap),
+// da autonomia por tipo (ownerPrefs x businesses.autoPublish), do lote de ações, da retentativa dos
+// pedidos e do horário do resumo diário. Testado em tests/autonomy.test.ts.
+
+// ---------- Memória: uma conversa ativa por (usuário, negócio) ----------
+
+/** O detalhe da conversa "esquece" depois de 6 h parada OU 20 trocas; a nova herda o resumo da anterior. */
+export const THREAD_IDLE_MS = 6 * 60 * 60 * 1000;
+export const THREAD_MAX_TURNS = 20;
+
+export type ThreadWindow = { lastUserAt?: number; updatedAt: number; createdAt?: number; userTurns?: number };
+
+/** A conversa ainda vale para a próxima pergunta? (sem `lastUserAt`, conversa antiga: vale `updatedAt`). */
+export function threadExpired(thread: ThreadWindow, now = Date.now()): boolean {
+  const last = thread.lastUserAt ?? thread.updatedAt;
+  if (now - last > THREAD_IDLE_MS) return true;
+  return (thread.userTurns ?? 0) >= THREAD_MAX_TURNS;
+}
+
+// ---------- Autonomia ----------
+
+export const AUTONOMY_TYPES = ["post", "reel", "carrossel", "resposta_positiva", "resposta_negativa"] as const;
+export type AutonomyType = (typeof AUTONOMY_TYPES)[number];
+export type AutonomyMode = "automatico" | "so_com_ok";
+export type Autonomy = Partial<Record<AutonomyType, AutonomyMode>>;
+
+export const AUTONOMY_LABEL: Record<AutonomyType, string> = {
+  post: "posts de foto",
+  reel: "Reels",
+  carrossel: "carrosséis",
+  resposta_positiva: "respostas a elogios",
+  resposta_negativa: "respostas a reclamações",
+};
+export const MODE_LABEL: Record<AutonomyMode, string> = { automatico: "automático", so_com_ok: "só com o seu OK" };
+
+/** Tipo de autonomia de um formato de post (posts.format: reel | carrossel | foto). */
+export function autonomyTypeOfFormat(format: string | undefined): AutonomyType {
+  if (format === "reel") return "reel";
+  if (format === "carrossel") return "carrossel";
+  return "post";
+}
+
+export const isPostType = (t: AutonomyType) => t === "post" || t === "reel" || t === "carrossel";
+
+/** "todos" → os cinco tipos; um tipo válido → ele; senão vazio. */
+export function expandAutonomyTarget(tipo: string): AutonomyType[] {
+  if (tipo === "todos") return [...AUTONOMY_TYPES];
+  return (AUTONOMY_TYPES as readonly string[]).includes(tipo) ? [tipo as AutonomyType] : [];
+}
+
+export type PrefsRow = { autonomy?: Autonomy; updatedAt: number; role?: string };
+
+/**
+ * Modo de um tipo para o NEGÓCIO (publicador agendado, aprovação automática de respostas): vale a
+ * preferência do dono (papel "dono") atualizada por último que define esse tipo; sem dono que defina,
+ * a de outro membro que possa decidir (as linhas já chegam filtradas por capacidade); sem nenhuma,
+ * o legado: posts seguem `businesses.autoPublish`, respostas ficam "só com o seu OK".
+ */
+export function resolveAutonomy(type: AutonomyType, rows: PrefsRow[], autoPublish?: boolean): AutonomyMode {
+  const defining = rows.filter((r) => r.autonomy?.[type]).sort((a, b) => b.updatedAt - a.updatedAt);
+  const owner = defining.find((r) => r.role === "dono");
+  const chosen = owner ?? defining[0];
+  if (chosen) return chosen.autonomy![type]!;
+  if (isPostType(type)) return autoPublish ? "automatico" : "so_com_ok";
+  return "so_com_ok";
+}
+
+/** businesses.autoPublish espelhado a partir da autonomia de posts (compatibilidade com o Estúdio). */
+export function autoPublishFrom(autonomy: Autonomy, previous?: boolean): boolean {
+  const types: AutonomyType[] = ["post", "reel", "carrossel"];
+  const defined = types.filter((t) => autonomy[t]);
+  if (!defined.length) return Boolean(previous);
+  return defined.some((t) => autonomy[t] === "automatico");
+}
+
+// ---------- Ações do copiloto: o que pode rodar sozinho e o que pede confirmação dupla ----------
+
+/** Nunca executam sozinhas, seja qual for a autonomia (irreversíveis ou configuração). */
+export const NEVER_AUTO = new Set(["publicar_agora", "convidar_pessoa", "definir_autonomia", "ajustar_avisos"]);
+/** Só mudam a memória do próprio copiloto: executam direto e avisam. */
+export const ALWAYS_AUTO = new Set(["lembrar_preferencia"]);
+
+/** Irreversível: a confirmação repete o resumo e pede um segundo toque. */
+export function isIrreversible(tool: string, args: Record<string, unknown>): boolean {
+  if (tool === "publicar_agora" || tool === "convidar_pessoa") return true;
+  return tool === "definir_autonomia" && args.modo === "automatico";
+}
+
+/**
+ * Ação proposta pode rodar sem cartão? `type` é o tipo de autonomia que a ação toca (ou null quando
+ * a ação não tem tipo, ex.: marcar ação feita): sem tipo, só as ALWAYS_AUTO.
+ */
+export function canAutoExecute(tool: string, type: AutonomyType | null, mode: (t: AutonomyType) => AutonomyMode): boolean {
+  if (NEVER_AUTO.has(tool)) return false;
+  if (ALWAYS_AUTO.has(tool)) return true;
+  return type !== null && mode(type) === "automatico";
+}
+
+export const MAX_ACTIONS_PER_TURN = 5;
+
+/** Rótulo do cartão do lote: uma ação → o rótulo dela; várias → "Vou fazer N coisas: 1) … 2) …". */
+export function batchLabel(labels: string[]): string {
+  if (labels.length <= 1) return labels[0] ?? "";
+  const first = (l: string) => l.split("\n\n")[0];
+  return [`Vou fazer ${labels.length} coisas:`, ...labels.map((l, i) => `${i + 1}) ${first(l)}`)].join("\n");
+}
+
+/** Resumo repetido no 2º toque das ações irreversíveis. */
+export function irreversibleSummary(labels: string[]): string {
+  const items = labels.map((l) => `• ${l.split("\n\n")[0]}`).join("\n");
+  return `⚠️ Isto não dá para desfazer:\n${items}\n\nToque em *Sim, pode fazer* para confirmar de vez.`;
+}
+
+/** O 2º toque só vale até 10 min depois do 1º. */
+export const ARM_WINDOW_MS = 10 * 60 * 1000;
+
+// ---------- Pedidos longos (copilotJobs): retentativa com espera crescente ----------
+
+export const MAX_JOB_ATTEMPTS = 3;
+const RETRY_DELAYS_MS = [30_000, 2 * 60_000, 8 * 60_000];
+
+/** Espera antes da tentativa `attempt + 1` (attempt = tentativas já feitas, 1..). */
+export function retryDelayMs(attempt: number): number {
+  const i = Math.min(Math.max(1, Math.floor(attempt)), RETRY_DELAYS_MS.length) - 1;
+  return RETRY_DELAYS_MS[i];
+}
+
+/** Tenta de novo? Só erro técnico (o de linguagem de dono, ex.: biblioteca vazia, é definitivo). */
+export function shouldRetry(attempts: number, retryable: boolean): boolean {
+  return retryable && attempts < MAX_JOB_ATTEMPTS;
+}
+
+// ---------- Avisos: resumo diário ----------
+
+export const DEFAULT_DIGEST_HOUR = 19;
+const BRT_OFFSET_MS = 3 * 3600000; // Brasília sem horário de verão (desde 2019)
+
+/** Hora (0–23) em Brasília. */
+export const brHour = (now: number) => new Date(now - BRT_OFFSET_MS).getUTCHours();
+/** "2026-11-29" em Brasília. */
+export const brDayKey = (now: number) => new Date(now - BRT_OFFSET_MS).toISOString().slice(0, 10);
+
+/** Hora de mandar o resumo: chegou a hora escolhida (padrão 19h) e ainda não foi hoje. */
+export function digestDue(prefs: { notices?: { hour: number }; lastDigestDay?: string } | null, now = Date.now()): boolean {
+  const hour = prefs?.notices?.hour ?? DEFAULT_DIGEST_HOUR;
+  if (brHour(now) !== hour) return false;
+  return prefs?.lastDigestDay !== brDayKey(now);
+}
+
+export const clampHour = (h: unknown): number | null => {
+  const n = typeof h === "number" ? h : Number(h);
+  return Number.isInteger(n) && n >= 0 && n <= 23 ? n : null;
+};
+
+export type DigestData = {
+  businessName: string;
+  autoReplies: number;
+  autoPublished: string[];
+  jobsDone: string[];
+  upcoming: Array<{ title: string; when: string }>;
+  awaitingOk: number;
+  negativesOpen: number;
+  followers: number | null;
+  reach: number | null;
+  rating: number | null;
+  score: number | null;
+};
+
+const ptInt = (n: number) => n.toLocaleString("pt-BR");
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** Resumo do dia no WhatsApp: o que foi feito sozinho, o que vem e os números (curto, em tópicos). */
+export function digestText(d: DigestData): string {
+  const done: string[] = [];
+  if (d.autoReplies) done.push(`${plural(d.autoReplies, "resposta aprovada", "respostas aprovadas")} sozinho`);
+  for (const t of d.autoPublished.slice(0, 3)) done.push(`publiquei “${t}”`);
+  for (const j of d.jobsDone.slice(0, 3)) done.push(j);
+  const next: string[] = d.upcoming.slice(0, 3).map((u) => `“${u.title}” ${u.when}`);
+  if (d.awaitingOk) next.push(`${plural(d.awaitingOk, "post espera", "posts esperam")} o seu OK`);
+  if (d.negativesOpen) next.push(`${plural(d.negativesOpen, "reclamação sem resposta", "reclamações sem resposta")}`);
+  const nums: string[] = [];
+  if (d.followers !== null) nums.push(`${ptInt(d.followers)} seguidores`);
+  if (d.reach !== null) nums.push(`alcance ${ptInt(d.reach)} (28 dias)`);
+  if (d.rating !== null) nums.push(`nota ${d.rating.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`);
+  if (d.score !== null) nums.push(`reputação ${d.score}/100`);
+  return [
+    `*Resumo do dia · ${d.businessName}*`,
+    `✅ Feito: ${done.length ? done.join("; ") : "nada sozinho hoje"}.`,
+    `📅 Vem aí: ${next.length ? next.join("; ") : "nada agendado"}.`,
+    ...(nums.length ? [`📊 ${nums.join(" · ")}.`] : []),
+    "Quer mudar algo? É só me dizer.",
+  ].join("\n");
+}
+
+// ---------- Prompt: preferências do dono ----------
+
+export type OwnerPrefsLike = {
+  autonomy?: Autonomy;
+  notices?: { mode: "resumo_diario" | "tudo"; hour: number };
+  learned?: Array<{ text: string }>;
+};
+
+export const MAX_LEARNED = 10;
+export const MAX_LEARNED_CHARS = 140;
+
+/** Linha das preferências para o prompt do sistema (sempre presente: o modelo sabe o que pode fazer sozinho). */
+export function prefsPromptLine(prefs: OwnerPrefsLike | null, autoPublish?: boolean): string {
+  const rows = prefs ? [{ autonomy: prefs.autonomy, updatedAt: 0, role: "dono" }] : [];
+  const auto = AUTONOMY_TYPES.filter((t) => resolveAutonomy(t, rows, autoPublish) === "automatico");
+  const autonomy = auto.length
+    ? `faz sozinho (e avisa): ${auto.map((t) => AUTONOMY_LABEL[t]).join(", ")}; o resto só com o OK do dono`
+    : "nada sozinho: tudo com o OK do dono";
+  const notices = prefs?.notices
+    ? prefs.notices.mode === "tudo"
+      ? `avisos: tudo na hora, resumo às ${prefs.notices.hour}h`
+      : `avisos: resumo diário às ${prefs.notices.hour}h (urgências na hora)`
+    : `avisos: resumo diário às ${DEFAULT_DIGEST_HOUR}h (urgências na hora)`;
+  const learned = (prefs?.learned ?? []).map((l) => l.text).filter(Boolean);
+  return [
+    `Autonomia: ${autonomy}.`,
+    `${notices[0].toUpperCase()}${notices.slice(1)}.`,
+    ...(learned.length ? [`Preferências aprendidas: ${learned.join("; ")}.`] : []),
+  ].join(" ");
+}
+
+// ---------- Respostas a avaliações no automático ----------
+
+export type AutoReplySignal = {
+  competitorId?: unknown;
+  kind: string;
+  replyDraft?: string;
+  replyStatus?: string;
+  alertEligible?: boolean;
+  _creationTime: number;
+  sentiment?: string;
+  rating?: number;
+};
+
+/**
+ * Aprovar sozinho a resposta? Só avaliação do próprio negócio, com rascunho, que chegou DEPOIS de a
+ * autonomia ser ligada (nada de aprovar o acervo da primeira coleta), com o modo do tipo no automático e
+ * sem problema na trava (promessa fora das ofertas, tom acusatório). Neutra nunca vai sozinha.
+ * `praise`: é elogio (lib/triage.isPraise). Devolve o tipo aprovado ou null.
+ */
+export function autoReplyDecision(
+  s: AutoReplySignal,
+  praise: boolean,
+  mode: (t: AutonomyType) => { mode: AutonomyMode; since?: number },
+  guardProblem: string | null,
+): AutonomyType | null {
+  if (s.competitorId || s.kind !== "review" || s.replyStatus === "aprovada" || !s.replyDraft?.trim()) return null;
+  if (s.alertEligible === false) return null;
+  const negative = s.sentiment === "negativo" || (typeof s.rating === "number" && s.rating <= 2);
+  const type: AutonomyType | null = praise ? "resposta_positiva" : negative ? "resposta_negativa" : null;
+  if (!type) return null;
+  const m = mode(type);
+  if (m.mode !== "automatico" || !m.since || s._creationTime < m.since) return null;
+  return guardProblem ? null : type;
+}
+
+/** Junta uma preferência nova (sem repetir, mais recentes primeiro, até MAX_LEARNED). */
+export function addLearned(list: Array<{ text: string; at: number }>, text: string, now = Date.now()): Array<{ text: string; at: number }> {
+  const clean = text.replace(/\s+/g, " ").trim().slice(0, MAX_LEARNED_CHARS);
+  if (!clean) return list;
+  const rest = list.filter((l) => l.text.toLowerCase() !== clean.toLowerCase());
+  return [{ text: clean, at: now }, ...rest].slice(0, MAX_LEARNED);
+}

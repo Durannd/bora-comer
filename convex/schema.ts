@@ -370,6 +370,8 @@ export default defineSchema({
         finishedAt: v.optional(v.number()),
         // Quem pediu pelo WhatsApp: recebe a prévia (vídeo/imagens) quando ficar pronto.
         notifyUserId: v.optional(v.id("users")),
+        // Demo: o Telegram exato que pediu (a conta é compartilhada; a prévia vai só para ele).
+        notifyTelegramUserId: v.optional(v.string()),
       }),
     ),
   }).index("by_business", ["businessId", "createdAt"]),
@@ -504,9 +506,13 @@ export default defineSchema({
     userTurns: v.optional(v.number()),
     // Conversa anterior (o resumo dela foi herdado quando esta abriu).
     previousThreadId: v.optional(v.id("chatThreads")),
+    // Demo com vários Telegrams (telegramLinks): a conversa é DESTA conta do Telegram (cada pessoa tem a
+    // sua, todas no mesmo negócio). Sem campo = a conversa única do usuário (web, WhatsApp, Telegram).
+    tgUserId: v.optional(v.string()),
   })
     .index("by_business", ["businessId", "updatedAt"])
-    .index("by_business_user", ["businessId", "userId", "updatedAt"]),
+    .index("by_business_user", ["businessId", "userId", "updatedAt"])
+    .index("by_business_user_tg", ["businessId", "userId", "tgUserId", "updatedAt"]),
 
   chatMessages: defineTable({
     threadId: v.id("chatThreads"),
@@ -633,6 +639,8 @@ export default defineSchema({
     businessId: v.id("businesses"),
     postId: v.id("posts"),
     userId: v.id("users"),
+    // Demo: o Telegram que recebeu o link (o vídeo gerado no celular volta só para ele).
+    telegramUserId: v.optional(v.string()),
     expiresAt: v.number(),
     uploads: v.number(),
     createdAt: v.number(),
@@ -709,6 +717,18 @@ export default defineSchema({
     error: v.optional(v.string()),
     at: v.number(),
   }).index("by_user", ["tgUserId", "at"]),
+
+  // Demo (business.isDemo): a conta é compartilhada, então a membership aceita VÁRIOS Telegrams (até 10;
+  // o mais antigo sai). Fora da demo não se usa: vale memberships.telegramUserId (convex/lib/telegramLinks).
+  telegramLinks: defineTable({
+    membershipId: v.id("memberships"),
+    businessId: v.id("businesses"),
+    userId: v.id("users"),
+    telegramUserId: v.string(),
+    linkedAt: v.number(),
+  })
+    .index("by_telegram_user", ["telegramUserId"])
+    .index("by_membership", ["membershipId", "linkedAt"]),
 
   // Código de vínculo do botão "Conectar Telegram" (Ajustes): uso único, 15 min, ligado à membership e ao
   // usuário. Só o SHA-256 do código fica no banco.

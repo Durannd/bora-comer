@@ -87,17 +87,37 @@ const stateValidator = v.object({
   finishedAt: v.optional(v.number()),
 });
 
-/** Grava o estado preservando quem pediu (notifyUserId). */
+type Notify = Pick<NonNullable<Doc<"posts">["serverRender"]>, "notifyUserId" | "notifyTelegramUserId">;
+
+/** Quem pediu (usuário e, na demo, a conta exata do Telegram), sem campos vazios. */
+const notifyOf = (n: Notify | undefined): Notify => ({
+  ...(n?.notifyUserId ? { notifyUserId: n.notifyUserId } : {}),
+  ...(n?.notifyTelegramUserId ? { notifyTelegramUserId: n.notifyTelegramUserId } : {}),
+});
+
+/** Para onde vai a prévia pronta: o usuário (canal preferido) ou, na demo, o Telegram exato que pediu. */
+const previewTarget = (post: Doc<"posts">, n: Notify) => ({
+  businessId: post.businessId,
+  userId: n.notifyUserId!,
+  postId: post._id,
+  ...(n.notifyTelegramUserId ? { provider: "telegram" as const, to: n.notifyTelegramUserId } : {}),
+});
+
+/** Grava o estado preservando quem pediu (notifyUserId e notifyTelegramUserId). */
 async function patchState(ctx: MutationCtx, post: Doc<"posts">, next: ServerRender) {
   const clean = Object.fromEntries(Object.entries(next).filter(([, value]) => value !== undefined)) as ServerRender;
-  const notifyUserId = post.serverRender?.notifyUserId;
-  await ctx.db.patch(post._id, { serverRender: { ...clean, ...(notifyUserId ? { notifyUserId } : {}) } });
+  await ctx.db.patch(post._id, { serverRender: { ...clean, ...notifyOf(post.serverRender) } });
 }
 
 /** Abre uma tentativa. `retry` = retentativa automática (soma 1); senão não empilha sobre um render andando. */
 export const begin = internalMutation({
-  args: { postId: v.id("posts"), notifyUserId: v.optional(v.id("users")), retry: v.optional(v.boolean()) },
-  handler: async (ctx, { postId, notifyUserId, retry }): Promise<Begin> => {
+  args: {
+    postId: v.id("posts"),
+    notifyUserId: v.optional(v.id("users")),
+    notifyTelegramUserId: v.optional(v.string()),
+    retry: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { postId, notifyUserId, notifyTelegramUserId, retry }): Promise<Begin> => {
     const post = await ctx.db.get(postId);
     if (!post) throw new ConvexError("Post não encontrado.");
     if (post.status === "publicado" || post.status === "rejeitado") throw new ConvexError("Este post já saiu da fila.");
@@ -106,15 +126,15 @@ export const begin = internalMutation({
     if (kind === "slides" && post.status !== "aprovacao") throw new ConvexError("Os slides só são gerados com o post aguardando aprovação.");
     const now = Date.now();
     const current = post.serverRender;
+    // Quem pede agora passa a ser avisado (o Telegram da demo vai junto; sem ele, vale o canal do usuário).
+    const notify = notifyUserId ? notifyOf({ notifyUserId, notifyTelegramUserId }) : notifyOf(current);
     if (!retry && renderInFlight(current, now)) {
       // Já está andando: só acrescenta quem quer ser avisado.
-      if (notifyUserId && current) await ctx.db.patch(postId, { serverRender: { ...current, notifyUserId } });
+      if (notifyUserId && current) await ctx.db.patch(postId, { serverRender: { ...bare(current), ...notify } });
       return { started: false, kind, status: current!.status };
     }
     const next = startAttempt(kind, now, current, retry);
-    await ctx.db.patch(postId, {
-      serverRender: { ...next, ...((notifyUserId ?? current?.notifyUserId) ? { notifyUserId: notifyUserId ?? current?.notifyUserId } : {}) },
-    });
+    await ctx.db.patch(postId, { serverRender: { ...next, ...notify } });
     return { started: true, kind, status: next.status };
   },
 });
@@ -142,11 +162,7 @@ export const fail = internalMutation({
       await patchState(ctx, post, next);
       // Falhou de vez: quem pediu pelo WhatsApp recebe a prévia mesmo assim (link /previa que gera no celular).
       if (post.serverRender.notifyUserId)
-        await ctx.scheduler.runAfter(0, internal.messaging.sendPostPreview, {
-          businessId: post.businessId,
-          userId: post.serverRender.notifyUserId,
-          postId: post._id,
-        });
+        await ctx.scheduler.runAfter(0, internal.messaging.sendPostPreview, previewTarget(post, post.serverRender));
     }
   },
 });
@@ -155,8 +171,7 @@ async function done(ctx: MutationCtx, post: Doc<"posts">) {
   const state = post.serverRender;
   if (!state) return;
   await patchState(ctx, post, { ...state, status: "pronto", progress: 1, error: undefined, finishedAt: Date.now() });
-  if (state.notifyUserId)
-    await ctx.scheduler.runAfter(0, internal.messaging.sendPostPreview, { businessId: post.businessId, userId: state.notifyUserId, postId: post._id });
+  if (state.notifyUserId) await ctx.scheduler.runAfter(0, internal.messaging.sendPostPreview, previewTarget(post, state));
 }
 
 /** MP4 do servidor no MESMO fluxo do navegador (posts.applyVideoRender → render.url do Reel). */
@@ -286,13 +301,13 @@ async function failWith(ctx: ActionCtx, postId: Id<"posts">, error: string): Pro
  * { ok: false, fallback: "previa" } sem lançar — quem chamou manda o link /previa.
  */
 export const requestRenderForPost = internalAction({
-  args: { postId: v.id("posts"), notifyUserId: v.optional(v.id("users")) },
-  handler: async (ctx, { postId, notifyUserId }): Promise<RenderRequestResult> => {
+  args: { postId: v.id("posts"), notifyUserId: v.optional(v.id("users")), notifyTelegramUserId: v.optional(v.string()) },
+  handler: async (ctx, { postId, notifyUserId, notifyTelegramUserId }): Promise<RenderRequestResult> => {
     if (!endpoint()) return { ok: false, fallback: "previa", reason: "render no servidor não configurado" };
     const health: CallResult<{ ok: boolean }> = await callRender<{ ok: boolean }>("", { method: "GET", timeoutMs: 15_000 });
     if (!health.ok) return { ok: false, fallback: "previa", reason: health.error };
     try {
-      const r: Begin = await ctx.runMutation(internal.render.begin, { postId, notifyUserId });
+      const r: Begin = await ctx.runMutation(internal.render.begin, { postId, notifyUserId, notifyTelegramUserId });
       if (r.status === "pronto" || r.status === "erro") return { ok: false, fallback: "previa", reason: "estado inesperado" };
       if (!r.started) return { ok: true, kind: r.kind, status: r.status, already: true };
       await ctx.scheduler.runAfter(0, r.kind === "reel" ? internal.render.requestReelRender : internal.render.requestSlidesRender, { postId });

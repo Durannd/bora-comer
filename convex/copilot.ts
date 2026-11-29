@@ -127,7 +127,7 @@ import {
   type AutonomyType,
   type PrefsRow,
 } from "./lib/autonomy";
-import { phoneVariants } from "./lib/whatsapp";
+import { confirmDenied, telegramsOfMembership } from "./lib/telegramLinks";
 import { isMessagingChannel, type Channel } from "./lib/messaging/types";
 import { isPraise } from "./lib/triage";
 
@@ -182,18 +182,27 @@ export const send = tenantMutation({
     startTurn(ctx, { businessId, userId: ctx.tenant.userId, threadId, text, channel: "web", newThread }),
 });
 
-/** Última conversa do usuário no negócio, se ainda vale (não passou 6 h parada nem 20 trocas). */
+/**
+ * Última conversa do usuário, de um escopo: sem `tgUserId`, a conversa única (web/WhatsApp/Telegram);
+ * com ele (só demo), a conversa daquela conta do Telegram. Fora da demo nenhuma conversa tem escopo.
+ */
+async function lastThreadFor(ctx: QueryCtx | MutationCtx, businessId: Id<"businesses">, userId: Id<"users">, tgUserId?: string) {
+  return ctx.db
+    .query("chatThreads")
+    .withIndex("by_business_user_tg", (q) => q.eq("businessId", businessId).eq("userId", userId).eq("tgUserId", tgUserId))
+    .order("desc")
+    .first();
+}
+
+/** Última conversa do usuário no negócio (do escopo), se ainda vale (não passou 6 h parada nem 20 trocas). */
 export async function activeThreadFor(
   ctx: QueryCtx | MutationCtx,
   businessId: Id<"businesses">,
   userId: Id<"users">,
   now = Date.now(),
+  tgUserId?: string,
 ): Promise<Doc<"chatThreads"> | null> {
-  const last = await ctx.db
-    .query("chatThreads")
-    .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", userId))
-    .order("desc")
-    .first();
+  const last = await lastThreadFor(ctx, businessId, userId, tgUserId);
   return last && !threadExpired(last, now) ? last : null;
 }
 
@@ -203,13 +212,10 @@ export async function activeThreadFor(
  */
 export async function openThread(
   ctx: MutationCtx,
-  args: { businessId: Id<"businesses">; userId: Id<"users">; title: string; channel?: Channel; now: number },
+  args: { businessId: Id<"businesses">; userId: Id<"users">; title: string; channel?: Channel; now: number; tgUserId?: string },
 ): Promise<Id<"chatThreads">> {
-  const previous = await ctx.db
-    .query("chatThreads")
-    .withIndex("by_business_user", (q) => q.eq("businessId", args.businessId).eq("userId", args.userId))
-    .order("desc")
-    .first();
+  // Herda só do mesmo escopo (na demo, uma pessoa não herda o resumo da conversa de outra).
+  const previous = await lastThreadFor(ctx, args.businessId, args.userId, args.tgUserId);
   const id = await ctx.db.insert("chatThreads", {
     businessId: args.businessId,
     userId: args.userId,
@@ -217,6 +223,7 @@ export async function openThread(
     createdAt: args.now,
     updatedAt: args.now,
     ...(isMessagingChannel(args.channel) ? { channel: args.channel } : {}),
+    ...(args.tgUserId ? { tgUserId: args.tgUserId } : {}),
     ...(previous ? { previousThreadId: previous._id, ...(previous.summary ? { summary: previous.summary } : {}) } : {}),
   });
   if (previous) await ctx.scheduler.runAfter(0, internal.copilot.summarize, { threadId: previous._id, intoThreadId: id });
@@ -237,6 +244,8 @@ export async function startTurn(
     channel?: Channel;
     phone?: string;
     telegramUserId?: string;
+    /** Demo: a conversa é desta conta do Telegram (chatThreads.tgUserId). */
+    threadTgUserId?: string;
     newThread?: boolean;
   },
 ): Promise<{ threadId: Id<"chatThreads">; messageId: Id<"chatMessages"> }> {
@@ -252,15 +261,17 @@ export async function startTurn(
     if (!thread || thread.businessId !== businessId || thread.userId !== userId) throw new ConvexError("Conversa não encontrada.");
     // Conversa antiga aberta na tela: a pergunta vai para a conversa ativa (a mesma do WhatsApp).
     if (threadExpired(thread, now)) thread = null;
+    // Conversa de outro escopo (na demo, a de um Telegram): a pergunta vai para a conversa deste.
+    else if (thread.tgUserId !== args.threadTgUserId) thread = null;
   }
-  if (!thread && !args.newThread) thread = await activeThreadFor(ctx, businessId, userId, now);
+  if (!thread && !args.newThread) thread = await activeThreadFor(ctx, businessId, userId, now, args.threadTgUserId);
   let id: Id<"chatThreads">;
   if (thread) {
     if (await threadBusy(ctx, thread._id, now)) throw new ConvexError("Ainda estou respondendo a última mensagem.");
     id = thread._id;
     await ctx.db.patch(id, { updatedAt: now, lastUserAt: now, userTurns: (thread.userTurns ?? 0) + 1 });
   } else {
-    id = await openThread(ctx, { businessId, userId, title: threadTitle(clean), channel, now });
+    id = await openThread(ctx, { businessId, userId, title: threadTitle(clean), channel, now, tgUserId: args.threadTgUserId });
     await ctx.db.patch(id, { lastUserAt: now, userTurns: 1 });
   }
   await consumeBudget(ctx, businessId, 1);
@@ -307,11 +318,6 @@ export function actionsOf(msg: Pick<Doc<"chatMessages">, "pendingAction" | "pend
   if (msg.pendingActions?.length) return msg.pendingActions;
   return msg.pendingAction ? [msg.pendingAction] : [];
 }
-
-const samePhone = (a: string, b: string) => {
-  const va = phoneVariants(a);
-  return phoneVariants(b).some((x) => va.includes(x));
-};
 
 export type ConfirmResult = { ok: boolean; message: string; needsFinal?: boolean; batch?: boolean };
 
@@ -364,11 +370,13 @@ export async function resolvePendingAction(
   const items = actionsOf(msg);
   if (!items.length) throw new ConvexError("Não há ação pendente nesta mensagem.");
   if (msg.status === "gerando") throw new ConvexError("Espere eu terminar de responder para confirmar.");
-  if (msg.origin && msg.origin.userId !== tenant.userId) throw new ConvexError("Essa conversa não foi encontrada.");
-  if (phone && msg.origin?.phone && !samePhone(phone, msg.origin.phone))
-    throw new ConvexError("Essa confirmação só vale do mesmo número que fez o pedido.");
-  if (telegramUserId && msg.origin?.telegramUserId && telegramUserId !== msg.origin.telegramUserId)
-    throw new ConvexError("Essa confirmação só vale da mesma conta do Telegram que fez o pedido.");
+  // Mesmo usuário + mesmo telefone/conta; na demo (usuário compartilhado), a MESMA conta do Telegram.
+  const denied = confirmDenied(
+    msg.origin,
+    { userId: tenant.userId, channel, phone, telegramUserId },
+    { demo: Boolean(tenant.business.isDemo), threadTgUserId: thread.tgUserId },
+  );
+  if (denied) throw new ConvexError(denied);
   if (items.every((i) => i.outcome)) {
     const failed = items.every((i) => i.outcome?.status === "erro");
     return { ok: !failed, message: "Esta ação já foi resolvida." };
@@ -1530,7 +1538,7 @@ async function hasChannel(db: { db: DbReader }, businessId: Id<"businesses">, us
     .query("memberships")
     .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", userId))
     .unique();
-  return channel === "telegram" ? Boolean(m?.telegramUserId) : Boolean(m?.phone);
+  return channel === "telegram" ? (await telegramsOfMembership(db, m)).length > 0 : Boolean(m?.phone);
 }
 
 /** Para os avisos (convex/whatsapp e scheduled): preferências cruas de um membro e o controle de envio. */
@@ -1593,6 +1601,8 @@ export const loadContext = internalQuery({
       userId: thread.userId,
       // Conversa única: o canal é o da pergunta desta vez (web ou WhatsApp), não o da conversa.
       channel: channelOf(msg, thread),
+      // Quem pediu no Telegram (na demo a conta é compartilhada: a prévia vai só para esta conta).
+      telegramUserId: msg.origin?.telegramUserId,
       // Sempre no prompt: o que o Boca pode fazer sozinho, como avisar e o que aprendeu do dono.
       prefs: prefsPromptLine(prefs, business.autoPublish),
       business: { name: business.name, niche: business.niche, neighborhood: business.neighborhood, city: business.city },
@@ -1899,7 +1909,7 @@ export const saveSummary = internalMutation({
 
 const iso = (ms?: number) => (ms ? new Date(ms).toISOString().slice(0, 10) : null);
 
-type ToolContext = { businessId: Id<"businesses">; userId: Id<"users"> | null; role: string; channel?: string };
+type ToolContext = { businessId: Id<"businesses">; userId: Id<"users"> | null; role: string; channel?: string; telegramUserId?: string };
 
 async function runReadTool(
   ctx: ActionCtx,
@@ -2311,6 +2321,7 @@ async function runReadTool(
         userId: context.userId,
         postId: p._id,
         ...(isMessagingChannel(context.channel) ? { provider: context.channel } : {}),
+        ...(context.channel === "telegram" && context.telegramUserId ? { to: context.telegramUserId } : {}),
       });
       return res.sent > 0
         ? { ok: true, aviso: `prévia enviada no ${context.channel === "telegram" ? "Telegram" : "WhatsApp"} de quem está conversando` }

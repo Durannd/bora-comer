@@ -385,3 +385,150 @@ describe("telegram · copiloto", () => {
   });
 });
 
+
+describe("telegram · demo com vários Telegrams", () => {
+  const HANNA = 710001;
+  const BIA = 710002;
+  const DONO = 710003;
+
+  async function setupDemo() {
+    const { t, ids, as } = await setup();
+    const demo = await t.run(async (ctx) => {
+      const now = Date.now();
+      const user = await ctx.db.insert("users", { email: "demo@bocaaboca.app" });
+      const business = await ctx.db.insert("businesses", {
+        niche: "hamburgueria",
+        city: "Curitiba, PR",
+        neighborhood: "Centro",
+        latitude: -25.4,
+        longitude: -49.2,
+        audience: "",
+        tone: "",
+        menuHighlights: [],
+        ctas: {},
+        goal: "",
+        slug: "bora-comer",
+        name: "Bora Comer",
+        isDemo: true,
+      });
+      const membership = await ctx.db.insert("memberships", { userId: user, businessId: business, role: "equipe", createdAt: now });
+      return { user, business, membership };
+    });
+    const linkDemo = async (tg: number) => {
+      const { link } = await as(demo.user).mutation(api.telegram.createLinkCode, { businessId: demo.business });
+      await post(t, message(tg, { text: `/start ${codeOf(link)}` }));
+      await drain(t);
+    };
+    return { t, ids, as, demo, linkDemo };
+  }
+
+  it("três pessoas vinculam a mesma conta da demo, cada uma com a sua conversa; /sair tira só aquela", async () => {
+    const { t, as, demo, linkDemo } = await setupDemo();
+    const { texts } = mockTelegram();
+    for (const tg of [HANNA, BIA, DONO]) await linkDemo(tg);
+    expect(texts(HANNA).at(-1)).toContain("Esta conversa é só sua");
+    const links = await t.run((ctx) => ctx.db.query("telegramLinks").collect());
+    expect(links.map((l) => l.telegramUserId).sort()).toEqual([String(HANNA), String(BIA), String(DONO)].sort());
+    expect((await t.run((ctx) => ctx.db.get(demo.membership)))?.telegramUserId).toBeUndefined();
+    const status = await as(demo.user).query(api.telegram.linkStatus, { businessId: demo.business });
+    expect(status).toMatchObject({ linked: true, demo: true, linkedCount: 3, canUnlink: false });
+    expect(JSON.stringify(status)).not.toContain(String(HANNA));
+
+    await post(t, message(HANNA, { text: "Como foi a semana?" }));
+    await post(t, message(BIA, { text: "Tem avaliação nova?" }));
+    await drain(t);
+    const threads = await t.run((ctx) => ctx.db.query("chatThreads").collect());
+    expect(threads.map((th) => th.tgUserId).sort()).toEqual([String(HANNA), String(BIA)].sort());
+    expect(threads.every((th) => th.userId === demo.user && th.businessId === demo.business)).toBe(true);
+    // Cada resposta voltou para quem perguntou (sem GEMINI: a mensagem de configuração).
+    expect(texts(HANNA).at(-1)).toContain("GEMINI_API_KEY");
+    expect(texts(BIA).at(-1)).toContain("GEMINI_API_KEY");
+    // A web da demo não "pega" a conversa de um Telegram como a ativa.
+    expect(await as(demo.user).query(api.copilot.activeThread, { businessId: demo.business })).toBeNull();
+
+    // Desconectar pelo app na demo: só o dono (aqui é equipe) — cada um sai pelo /sair.
+    await expect(as(demo.user).mutation(api.telegram.unlink, { businessId: demo.business })).rejects.toThrow(/\/sair/);
+    await post(t, message(BIA, { text: "/sair" }));
+    await drain(t);
+    const left = await t.run((ctx) => ctx.db.query("telegramLinks").collect());
+    expect(left.map((l) => l.telegramUserId).sort()).toEqual([String(HANNA), String(DONO)].sort());
+    expect((await as(demo.user).query(api.telegram.linkStatus, { businessId: demo.business })).linkedCount).toBe(2);
+  });
+
+  it("dois códigos gerados em seguida na demo valem os dois (um não cancela o da outra pessoa)", async () => {
+    const { t, as, demo } = await setupDemo();
+    mockTelegram();
+    const first = await as(demo.user).mutation(api.telegram.createLinkCode, { businessId: demo.business });
+    const second = await as(demo.user).mutation(api.telegram.createLinkCode, { businessId: demo.business });
+    await post(t, message(HANNA, { text: `/start ${codeOf(first.link)}` }));
+    await post(t, message(BIA, { text: `/start ${codeOf(second.link)}` }));
+    await drain(t);
+    const links = await t.run((ctx) => ctx.db.query("telegramLinks").collect());
+    expect(links.map((l) => l.telegramUserId).sort()).toEqual([String(HANNA), String(BIA)].sort());
+    // Uso único continua: o mesmo código por outra conta não vincula.
+    await post(t, message(DONO, { text: `/start ${codeOf(first.link)}` }));
+    await drain(t);
+    expect(await t.run((ctx) => ctx.db.query("telegramLinks").collect())).toHaveLength(2);
+  });
+
+  it("botão do cartão só vale do Telegram que fez o pedido", async () => {
+    const { t, demo, linkDemo } = await setupDemo();
+    const { texts } = mockTelegram();
+    await linkDemo(HANNA);
+    await linkDemo(BIA);
+    const messageId = await t.run(async (ctx) => {
+      const now = Date.now();
+      const threadId = await ctx.db.insert("chatThreads", {
+        businessId: demo.business,
+        userId: demo.user,
+        title: "x",
+        createdAt: now,
+        updatedAt: now,
+        tgUserId: String(HANNA),
+      });
+      return ctx.db.insert("chatMessages", {
+        threadId,
+        role: "assistant",
+        content: "Posso anotar?",
+        status: "ok",
+        channel: "telegram",
+        origin: { userId: demo.user, telegramUserId: String(HANNA) },
+        toolCalls: [{ name: "registrar_no_diario", args: '{"texto":"Acabou o pão"}', status: "aguardando_confirmacao" }],
+        pendingAction: { tool: "registrar_no_diario", args: '{"texto":"Acabou o pão"}', label: "Anotar no diário de hoje" },
+        createdAt: now,
+      });
+    });
+    await post(t, callback(BIA, `ok:${messageId}`));
+    await drain(t);
+    expect(await t.run((ctx) => ctx.db.query("diaryEntries").collect())).toEqual([]);
+    expect(texts(BIA).at(-1)).toContain("mesma conta do Telegram");
+    await post(t, callback(HANNA, `ok:${messageId}`));
+    await drain(t);
+    expect(await t.run((ctx) => ctx.db.query("diaryEntries").collect())).toHaveLength(1);
+  });
+
+  it("aviso (resumo do dia) vai para todos os Telegrams da demo, cada um na sua conversa", async () => {
+    const { t, demo, linkDemo } = await setupDemo();
+    const { texts } = mockTelegram();
+    await linkDemo(HANNA);
+    await linkDemo(BIA);
+    const before = { h: texts(HANNA).length, b: texts(BIA).length };
+    await t.action(internal.messaging.sendDigest, { businessId: demo.business, userId: demo.user });
+    await drain(t);
+    expect(texts(HANNA).length).toBeGreaterThan(before.h);
+    expect(texts(BIA).length).toBeGreaterThan(before.b);
+    expect(texts(HANNA).at(-1)).toContain("Bora Comer");
+    const notices = await t.run((ctx) => ctx.db.query("chatThreads").collect());
+    expect(notices.map((th) => th.tgUserId).sort()).toEqual([String(HANNA), String(BIA)].sort());
+  });
+
+  it("um Telegram é de uma pessoa: vincular à conta real tira o vínculo da demo", async () => {
+    const { t, ids, as, linkDemo } = await setupDemo();
+    mockTelegram();
+    await linkDemo(OWNER_TG);
+    expect(await t.run((ctx) => ctx.db.query("telegramLinks").collect())).toHaveLength(1);
+    await linkOwner(t, as, ids.owner, ids.real);
+    expect(await t.run((ctx) => ctx.db.query("telegramLinks").collect())).toEqual([]);
+    expect((await t.run((ctx) => ctx.db.get(ids.ownerM)))?.telegramUserId).toBe(String(OWNER_TG));
+  });
+});

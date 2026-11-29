@@ -52,7 +52,9 @@ export function ChannelSettings({ businessId }: { businessId: Id<"businesses"> }
   const qr = useQr(link?.link ?? null);
   const minutes = useMinutesLeft(link?.expiresAt ?? null);
   const expired = minutes === 0;
-  const shown = status?.linked ? null : link;
+  // Demo: conta compartilhada, então o botão segue gerando códigos (cada pessoa conecta o seu Telegram).
+  const multi = Boolean(status?.demo);
+  const shown = status?.linked && !multi ? null : link;
 
   async function connect() {
     setBusy("link");
@@ -70,7 +72,7 @@ export function ChannelSettings({ businessId }: { businessId: Id<"businesses"> }
     try {
       await unlink({ businessId });
       setLink(null);
-      toast.success("Telegram desconectado.");
+      toast.success(multi ? "Todos os Telegrams foram desconectados." : "Telegram desconectado.");
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
@@ -95,12 +97,16 @@ export function ChannelSettings({ businessId }: { businessId: Id<"businesses"> }
   return (
     <Section
       title="Telegram e canal dos avisos"
-      hint="O Boca no Telegram é o mesmo do WhatsApp e do app: a conversa é uma só. Avisos, resumo diário e prévias vão para o canal escolhido."
+      hint={
+        multi
+          ? "Na demo, até 10 pessoas podem usar o Boca no Telegram ao mesmo tempo, no mesmo negócio e cada uma na sua conversa. O resumo diário vai para todas; a prévia de um post, só para quem pediu."
+          : "O Boca no Telegram é o mesmo do WhatsApp e do app: a conversa é uma só. Avisos, resumo diário e prévias vão para o canal escolhido."
+      }
     >
       <div className="grid gap-4 text-sm">
         {!status.configured ? (
           <p className="text-muted-foreground">O Telegram ainda não está configurado neste ambiente.</p>
-        ) : status.linked ? (
+        ) : status.linked && !multi ? (
           <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-1.5 font-medium">
               <CheckCircle2 className="text-basil size-4" aria-hidden="true" /> Telegram conectado
@@ -122,12 +128,33 @@ export function ChannelSettings({ businessId }: { businessId: Id<"businesses"> }
           </div>
         ) : (
           <div className="grid gap-3">
+            {multi && (
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  {status.linkedCount > 0 && <CheckCircle2 className="text-basil size-4" aria-hidden="true" />}
+                  {status.linkedCount === 0
+                    ? "Nenhum Telegram conectado"
+                    : status.linkedCount === 1
+                      ? "1 pessoa conectada"
+                      : `${status.linkedCount} pessoas conectadas`}
+                </span>
+                {status.linkedCount > 0 && status.canUnlink && (
+                  <Button variant="outline" size="sm" onClick={() => void disconnect()} disabled={busy !== null}>
+                    {busy === "unlink" && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
+                    Desconectar todos
+                  </Button>
+                )}
+                {status.linkedCount > 0 && <span className="text-muted-foreground text-xs">Para sair, mande /sair no próprio Telegram.</span>}
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-3">
               <Button onClick={() => void connect()} disabled={busy !== null}>
                 {busy === "link" ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Send className="size-4" aria-hidden="true" />}
-                {shown ? "Gerar outro código" : "Conectar Telegram"}
+                {shown ? "Gerar outro código" : multi && status.linked ? "Conectar mais um Telegram" : "Conectar Telegram"}
               </Button>
-              <span className="text-muted-foreground text-xs">Ou mande /start para @{status.botUsername} e compartilhe seu número.</span>
+              {!multi && (
+                <span className="text-muted-foreground text-xs">Ou mande /start para @{status.botUsername} e compartilhe seu número.</span>
+              )}
             </div>
             {shown && (
               <div className="flex flex-wrap items-center gap-4 rounded-xl border p-3">

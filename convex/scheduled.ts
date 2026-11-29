@@ -8,6 +8,7 @@ import { AUTO_MIN_UNITS, autoKeyOf } from "./ingest/sync";
 import { consecutiveErrorsByKey, providersDue } from "./lib/alerts";
 import { brDay } from "./lib/clicks";
 import { dailyLimit } from "./lib/protect";
+import { hasAnyChannel } from "./lib/telegramLinks";
 
 export const radarAll = internalMutation({
   args: {},
@@ -154,12 +155,13 @@ export const noticesTick = internalMutation({
     const now = Date.now();
     let i = 0;
     for (const b of await ctx.db.query("businesses").collect()) {
-      const members = (
-        await ctx.db
-          .query("memberships")
-          .withIndex("by_business_user", (q) => q.eq("businessId", b._id))
-          .take(50)
-      ).filter((m) => m.phone || m.telegramUserId);
+      const members = [];
+      // Com canal: telefone ou Telegram (na demo, os vínculos de telegramLinks).
+      for (const m of await ctx.db
+        .query("memberships")
+        .withIndex("by_business_user", (q) => q.eq("businessId", b._id))
+        .take(50))
+        if (await hasAnyChannel(ctx, m)) members.push(m);
       if (!members.length) continue;
       let pendingPosts: Array<{ _id: Id<"posts">; createdAt: number; createdByUserId?: Id<"users"> }> | null = null;
       for (const m of members) {

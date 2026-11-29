@@ -1,7 +1,8 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import { CalendarDays, Clapperboard, ImagePlus, Inbox, Lightbulb } from "lucide-react";
+import { CalendarDays, Clapperboard, ImagePlus, Inbox, Lightbulb, Smile } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, use, useState } from "react";
@@ -42,7 +43,13 @@ export default function EstudioPage({ searchParams }: { searchParams: Promise<{ 
   );
 }
 
-const TABS = ["fila", "calendario", "biblioteca"] as const;
+// Criador do personagem (three.js): só baixa quando a aba abre.
+const CharacterCreator = dynamic(() => import("@/components/character/creator"), {
+  ssr: false,
+  loading: () => <Skeleton className="h-[60dvh] rounded-3xl" />,
+});
+
+const TABS = ["fila", "calendario", "biblioteca", "personagem"] as const;
 type Tab = (typeof TABS)[number];
 const isTab = (v: string | null): v is Tab => TABS.includes(v as Tab);
 
@@ -88,6 +95,7 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
           <StudioTab value="fila" icon={<Inbox />} label="Fila" count={posts === undefined ? undefined : pending.length} highlight />
           <StudioTab value="calendario" icon={<CalendarDays />} label="Calendário" count={posts === undefined ? undefined : thisWeek} />
           <StudioTab value="biblioteca" icon={<ImagePlus />} label="Biblioteca" count={mediaCount?.total} />
+          <StudioTab value="personagem" icon={<Smile />} label="Personagem" />
         </TabsList>
         <div className="ml-auto max-sm:w-full max-sm:[&_button]:min-h-11 max-sm:[&_button]:w-full">
           <CreatePostButton businessId={business._id} label="Novo post" size="default" />
@@ -118,6 +126,8 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
       <TabsContent value="biblioteca" forceMount className="data-[state=inactive]:hidden">
         <StudioLibrary business={business} />
       </TabsContent>
+
+      <TabsContent value="personagem">{tab === "personagem" && <CharacterCreator business={business} />}</TabsContent>
     </Tabs>
   );
 }

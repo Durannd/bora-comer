@@ -32,6 +32,8 @@ export type CharacterConfig = {
   appearances: CharacterAppearances;
   /** Miniatura PNG renderizada no criador (storageId), para cards e WhatsApp. */
   thumbnailStorageId?: string;
+  /** (Adição D) Texto bordado no peito do avental/camisa (nome ou sigla da marca). */
+  logoText?: string;
 };
 
 export type CharacterLine = {

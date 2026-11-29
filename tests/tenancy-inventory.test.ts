@@ -62,6 +62,14 @@ const CLASSIFICATION: Record<string, Access> = {
   "businesses.publicPageStatus": "read",
   "businesses.setPublicPage": "conteudo_criar", // handler exige negocio_editar fora da demo (a demo não tem dono)
   "businesses.publishFaq": "conteudo_criar", // handler exige conteudo_publicar fora da demo
+  // Personagem da marca (aba Personagem do Estúdio): selfie e amostra de voz consomem o orçamento.
+  "characters.list": "read",
+  "characters.generateUploadUrl": "conteudo_criar",
+  "characters.save": "conteudo_criar",
+  "characters.setActive": "conteudo_criar",
+  "characters.remove": "conteudo_criar",
+  "characters.analyzeSelfie": "conteudo_criar",
+  "tts.sample": "conteudo_criar",
   "knowledge.list": "read",
   "knowledge.add": "conhecimento_editar",
   "knowledge.remove": "conhecimento_editar",

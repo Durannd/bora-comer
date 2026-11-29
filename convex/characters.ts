@@ -1,0 +1,320 @@
+// Personagem/influencer digital da marca: o criador do Estúdio (aba Personagem) grava aqui o CharacterConfig
+// (convex/lib/contracts/character.ts) + miniatura; vários por negócio, um ativo. A Nina e o Reel leem o ativo
+// por `activeFor`; o copiloto ajusta por `patchConfig`. Selfie: só para extrair traços e apagada na hora.
+import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { DEMO_SLUG } from "./businesses";
+import { arrayBufferToBase64 } from "./lib/base64";
+import { baseModelOf, defaultConfig, demoConfig, mergeConfigPatch, normalizeConfig } from "./lib/characterCatalog";
+import {
+  cleanTraits,
+  MAX_SELFIE_AGE_MS,
+  MAX_SELFIE_BYTES,
+  SELFIE_PROMPT,
+  SELFIE_SCHEMA,
+  traitsToConfig,
+  type SelfieTraits,
+} from "./lib/characterSelfie";
+import type { CharacterConfig } from "./lib/contracts/character";
+import { geminiJson, hasGemini } from "./lib/gemini";
+import { consumeBudget } from "./lib/protect";
+import { docMutation, requireOwned, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
+
+/** Personagens por negócio (a demo pública recicla os mais antigos inativos). */
+export const MAX_CHARACTERS = 8;
+const MAX_THUMB_BYTES = 2 * 1024 * 1024;
+const MAX_MODEL_BYTES = 40 * 1024 * 1024;
+
+export type CharacterRow = {
+  _id: Id<"characters">;
+  config: CharacterConfig;
+  active: boolean;
+  updatedAt: number;
+  thumbnailUrl: string | null;
+  /** URL do GLB/VRM próprio (estilo realista); null para os modelos do catálogo. */
+  modelUrl: string | null;
+};
+
+async function storageUrl(ctx: QueryCtx | MutationCtx, id: string | undefined): Promise<string | null> {
+  if (!id) return null;
+  const sid = ctx.db.system.normalizeId("_storage", id);
+  return sid ? ctx.storage.getUrl(sid) : null;
+}
+
+async function toRow(ctx: QueryCtx | MutationCtx, doc: Doc<"characters">): Promise<CharacterRow> {
+  const config = normalizeConfig(doc.config);
+  return {
+    _id: doc._id,
+    config,
+    active: doc.active,
+    updatedAt: doc.updatedAt,
+    thumbnailUrl: await storageUrl(ctx, config.thumbnailStorageId),
+    modelUrl: baseModelOf(config.baseModel).kind === "proprio" ? await storageUrl(ctx, config.baseModel) : null,
+  };
+}
+
+async function rowsOf(ctx: QueryCtx | MutationCtx, businessId: Id<"businesses">) {
+  return ctx.db
+    .query("characters")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .order("desc")
+    .take(MAX_CHARACTERS * 2);
+}
+
+async function activeDoc(ctx: QueryCtx | MutationCtx, businessId: Id<"businesses">) {
+  return ctx.db
+    .query("characters")
+    .withIndex("by_business_active", (q) => q.eq("businessId", businessId).eq("active", true))
+    .first();
+}
+
+/** Deixa só `id` ativo no negócio. */
+async function activate(ctx: MutationCtx, businessId: Id<"businesses">, id: Id<"characters">) {
+  const actives = await ctx.db
+    .query("characters")
+    .withIndex("by_business_active", (q) => q.eq("businessId", businessId).eq("active", true))
+    .take(20);
+  for (const a of actives) if (a._id !== id) await ctx.db.patch(a._id, { active: false });
+  await ctx.db.patch(id, { active: true });
+}
+
+/** Arquivos próprios de um config (miniatura e GLB próprio) que deixaram de ser usados. */
+async function dropStorage(ctx: MutationCtx, before: CharacterConfig, after: CharacterConfig | null) {
+  const old = [before.thumbnailStorageId, baseModelOf(before.baseModel).kind === "proprio" ? before.baseModel : undefined];
+  const keep = new Set(after ? [after.thumbnailStorageId, after.baseModel] : []);
+  for (const id of old) {
+    if (!id || keep.has(id)) continue;
+    const sid = ctx.db.system.normalizeId("_storage", id);
+    if (sid) await ctx.storage.delete(sid).catch(() => undefined);
+  }
+}
+
+/** Confere que o storageId existe, é recente o bastante e do tipo/tamanho esperado. */
+async function checkUpload(ctx: MutationCtx | QueryCtx, id: string, kind: "imagem" | "modelo"): Promise<Id<"_storage">> {
+  const sid = ctx.db.system.normalizeId("_storage", id);
+  const meta = sid ? await ctx.db.system.get(sid) : null;
+  if (!sid || !meta)
+    throw new ConvexError(kind === "imagem" ? "Não achei a miniatura. Salve de novo." : "Não achei o avatar enviado. Gere de novo.");
+  if (kind === "imagem" && (!(meta.contentType ?? "").startsWith("image/") || meta.size > MAX_THUMB_BYTES))
+    throw new ConvexError("Miniatura inválida.");
+  if (kind === "modelo" && meta.size > MAX_MODEL_BYTES) throw new ConvexError("Avatar grande demais (até 40 MB).");
+  // Não deixa apontar para mídia da biblioteca de ninguém.
+  const media = await ctx.db
+    .query("media")
+    .withIndex("by_storage", (q) => q.eq("storageId", sid))
+    .first();
+  if (media) throw new ConvexError("Arquivo inválido.");
+  return sid;
+}
+
+// ---------- API pública (criador do Estúdio) ----------
+
+export const list = tenantQuery({
+  args: {},
+  handler: async (ctx, { businessId }): Promise<CharacterRow[]> => {
+    const rows = await rowsOf(ctx, businessId);
+    return Promise.all(rows.slice(0, MAX_CHARACTERS).map((r) => toRow(ctx, r)));
+  },
+});
+
+/** URL de envio: miniatura (PNG do canvas), GLB do avatar realista ou selfie (1 unidade: a análise chama o Gemini). */
+export const generateUploadUrl = tenantMutation({
+  perm: "conteudo_criar",
+  args: { purpose: v.union(v.literal("miniatura"), v.literal("modelo"), v.literal("selfie")) },
+  handler: async (ctx, { businessId, purpose }) => {
+    if (purpose === "selfie") {
+      if (!hasGemini()) throw new ConvexError("A leitura da selfie precisa do Gemini configurado. Monte o personagem nos controles.");
+      await consumeBudget(ctx, businessId, 1);
+    }
+    return ctx.storage.generateUploadUrl();
+  },
+});
+
+/** Grava (cria ou atualiza) um personagem. O primeiro do negócio já nasce ativo. */
+export const save = tenantMutation({
+  perm: "conteudo_criar",
+  args: {
+    characterId: v.optional(v.id("characters")),
+    config: v.any(),
+    thumbnailStorageId: v.optional(v.id("_storage")),
+    makeActive: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { businessId, characterId, config: raw, thumbnailStorageId, makeActive }): Promise<Id<"characters">> => {
+    const config = normalizeConfig(raw);
+    if (thumbnailStorageId) config.thumbnailStorageId = await checkUpload(ctx, thumbnailStorageId, "imagem");
+    if (baseModelOf(config.baseModel).kind === "proprio") config.baseModel = await checkUpload(ctx, config.baseModel, "modelo");
+    const now = Date.now();
+    let id: Id<"characters">;
+    if (characterId) {
+      const doc = await requireOwned(ctx, "characters", characterId, ctx.tenant);
+      const before = normalizeConfig(doc.config);
+      if (!thumbnailStorageId && before.thumbnailStorageId) config.thumbnailStorageId = before.thumbnailStorageId;
+      await dropStorage(ctx, before, config);
+      await ctx.db.patch(doc._id, { config, updatedAt: now });
+      id = doc._id;
+    } else {
+      const rows = await rowsOf(ctx, businessId);
+      if (rows.length >= MAX_CHARACTERS) {
+        // Demo pública: recicla o inativo mais antigo; negócio real: pede para apagar um.
+        const oldest = [...rows].reverse().find((r) => !r.active);
+        if (!ctx.tenant.business.isDemo || !oldest)
+          throw new ConvexError(`Limite de ${MAX_CHARACTERS} personagens. Apague um para criar outro.`);
+        await dropStorage(ctx, normalizeConfig(oldest.config), null);
+        await ctx.db.delete(oldest._id);
+      }
+      id = await ctx.db.insert("characters", { businessId, config, active: false, createdBy: ctx.tenant.userId, updatedAt: now });
+    }
+    if (makeActive || !(await activeDoc(ctx, businessId))) await activate(ctx, businessId, id);
+    return id;
+  },
+});
+
+export const setActive = docMutation(
+  "characters",
+  "characterId",
+)({
+  perm: "conteudo_criar",
+  args: {},
+  handler: async (ctx) => activate(ctx, ctx.doc.businessId, ctx.doc._id),
+});
+
+export const remove = docMutation(
+  "characters",
+  "characterId",
+)({
+  perm: "conteudo_criar",
+  args: {},
+  handler: async (ctx) => {
+    await dropStorage(ctx, normalizeConfig(ctx.doc.config), null);
+    await ctx.db.delete(ctx.doc._id);
+    if (ctx.doc.active) {
+      const next = (await rowsOf(ctx, ctx.doc.businessId))[0];
+      if (next) await activate(ctx, ctx.doc.businessId, next._id);
+    }
+  },
+});
+
+/**
+ * Selfie → traços (Gemini visão) → config estilizado. A selfie é APAGADA sempre, mesmo se a análise falhar
+ * (o estilo realista usa a câmera dentro do Avaturn, então nunca precisamos guardá-la).
+ */
+export const analyzeSelfie = tenantAction({
+  perm: "conteudo_criar",
+  args: { storageId: v.id("_storage"), current: v.any() },
+  handler: async (ctx, { storageId, current }): Promise<{ config: CharacterConfig; traits: SelfieTraits }> => {
+    try {
+      const check = await ctx.runQuery(internal.characters.selfieCheck, { storageId });
+      if (!check.ok) throw new ConvexError(check.erro);
+      const blob = await ctx.storage.get(storageId).catch(() => null);
+      if (!blob) throw new ConvexError("Não achei a selfie. Tire de novo.");
+      if (!hasGemini()) throw new ConvexError("A leitura da selfie precisa do Gemini configurado.");
+      let raw: unknown;
+      try {
+        raw = await geminiJson<unknown>({
+          system: SELFIE_PROMPT,
+          parts: [
+            { inlineData: { mimeType: check.mime, data: arrayBufferToBase64(await blob.arrayBuffer()) } },
+            { text: "Descreva os traços da selfie acima." },
+          ],
+          schema: SELFIE_SCHEMA,
+          temperature: 0.1,
+          maxOutputTokens: 600,
+          timeoutMs: 45000,
+          retries: 1,
+        });
+      } catch (error) {
+        console.error("characters.analyzeSelfie", (error as Error).message);
+        throw new ConvexError("Não consegui ler a selfie agora. Tente de novo ou monte nos controles.");
+      }
+      const traits = cleanTraits(raw);
+      if (!traits.rostoDetectado) throw new ConvexError("Não achei um rosto nítido. Tente uma foto de frente, com boa luz.");
+      return { config: traitsToConfig(traits, normalizeConfig(current)), traits };
+    } finally {
+      await ctx.storage.delete(storageId).catch(() => undefined);
+    }
+  },
+});
+
+// ---------- Internos (Nina, Reel, copiloto, seed) ----------
+
+/** Só imagem recém-enviada e pequena, que não é mídia da biblioteca. */
+export const selfieCheck = internalQuery({
+  args: { storageId: v.id("_storage") },
+  handler: async (ctx, { storageId }): Promise<{ ok: true; mime: string } | { ok: false; erro: string }> => {
+    const meta = await ctx.db.system.get(storageId);
+    if (!meta) return { ok: false, erro: "Não achei a selfie. Tire de novo." };
+    const mime = (meta.contentType ?? "").split(";")[0].trim().toLowerCase();
+    if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(mime)) return { ok: false, erro: "Envie uma foto (JPG, PNG ou WebP)." };
+    if (meta.size > MAX_SELFIE_BYTES) return { ok: false, erro: "Foto grande demais (até 6 MB)." };
+    if (Date.now() - meta._creationTime > MAX_SELFIE_AGE_MS) return { ok: false, erro: "Essa foto expirou. Envie de novo." };
+    const media = await ctx.db
+      .query("media")
+      .withIndex("by_storage", (q) => q.eq("storageId", storageId))
+      .first();
+    if (media) return { ok: false, erro: "Arquivo inválido." };
+    return { ok: true, mime };
+  },
+});
+
+/** Personagem ativo do negócio (config normalizado + URLs), ou null. Usado pela Nina e pelo Reel. */
+export const activeFor = internalQuery({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }): Promise<CharacterRow | null> => {
+    const doc = await activeDoc(ctx, businessId);
+    return doc ? toRow(ctx, doc) : null;
+  },
+});
+
+export const get = internalQuery({
+  args: { characterId: v.id("characters") },
+  handler: async (ctx, { characterId }): Promise<(CharacterRow & { businessId: Id<"businesses"> }) | null> => {
+    const doc = await ctx.db.get(characterId);
+    return doc ? { ...(await toRow(ctx, doc)), businessId: doc.businessId } : null;
+  },
+});
+
+/**
+ * Ajuste parcial do personagem ATIVO (copiloto/WhatsApp: "deixa o avental verde", "desliga o PiP").
+ * Sem personagem, cria um a partir do padrão. Devolve o config resultante.
+ */
+export const patchConfig = internalMutation({
+  args: { businessId: v.id("businesses"), patch: v.any() },
+  handler: async (ctx, { businessId, patch }): Promise<{ characterId: Id<"characters">; config: CharacterConfig }> => {
+    const doc = await activeDoc(ctx, businessId);
+    const before = doc ? normalizeConfig(doc.config) : defaultConfig();
+    const config = mergeConfigPatch(before, patch);
+    // O copiloto não troca o GLB próprio nem a miniatura por texto.
+    config.baseModel = baseModelOf(config.baseModel).kind === "proprio" ? before.baseModel : config.baseModel;
+    if (before.thumbnailStorageId) config.thumbnailStorageId = before.thumbnailStorageId;
+    else delete config.thumbnailStorageId;
+    const now = Date.now();
+    if (doc) {
+      await ctx.db.patch(doc._id, { config, updatedAt: now });
+      return { characterId: doc._id, config };
+    }
+    const characterId = await ctx.db.insert("characters", { businessId, config, active: true, updatedAt: now });
+    return { characterId, config };
+  },
+});
+
+/** Demo Bora Comer: cria o "Seu Bora" se o negócio ainda não tem personagem. `npx convex run characters:seedDemo`. */
+export const seedDemo = internalMutation({
+  args: { businessId: v.optional(v.id("businesses")) },
+  handler: async (ctx, { businessId }): Promise<Id<"characters"> | null> => {
+    const business = businessId
+      ? await ctx.db.get(businessId)
+      : await ctx.db
+          .query("businesses")
+          .withIndex("by_slug", (q) => q.eq("slug", DEMO_SLUG))
+          .unique();
+    if (!business) return null;
+    const existing = await ctx.db
+      .query("characters")
+      .withIndex("by_business", (q) => q.eq("businessId", business._id))
+      .first();
+    if (existing) return existing._id;
+    return ctx.db.insert("characters", { businessId: business._id, config: demoConfig(), active: true, updatedAt: Date.now() });
+  },
+});

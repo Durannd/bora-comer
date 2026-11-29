@@ -73,6 +73,14 @@
   --mustard: #e9a23b;
   --basil: #2f7d4f;
   --paper: #fbf7f2;
+  /* Cor de cada área do app (ícone, selo, filete): ajuda a saber onde se está. */
+  --area-hoje: #23170f;
+  --area-reputacao: #c2410c;
+  --area-conteudo: #d08a1e;
+  --area-encontrado: #2f7d4f;
+  --area-plano: #6d4fc2;
+  --area-copiloto: #b4235a;
+  --area-ajustes: #6b5d52;
 }
 
 @theme inline {
@@ -118,6 +126,13 @@
   --color-mustard: var(--mustard);
   --color-basil: var(--basil);
   --color-paper: var(--paper);
+  --color-area-hoje: var(--area-hoje);
+  --color-area-reputacao: var(--area-reputacao);
+  --color-area-conteudo: var(--area-conteudo);
+  --color-area-encontrado: var(--area-encontrado);
+  --color-area-plano: var(--area-plano);
+  --color-area-copiloto: var(--area-copiloto);
+  --color-area-ajustes: var(--area-ajustes);
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
@@ -141,7 +156,22 @@ html {
  * e a 50% de opacidade, quase invisível no fundo creme). Fora de camada de propósito, para valer
  * também sobre os "outline-none" dos componentes. Campos de texto mantêm o próprio anel.
  */
-:where(a[href], button, summary, select, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="switch"], [role="checkbox"], [role="radio"], input[type="checkbox"], input[type="radio"], [tabindex]:not([tabindex="-1"])):focus-visible {
+:where(
+  a[href],
+  button,
+  summary,
+  select,
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  [role="option"],
+  [role="switch"],
+  [role="checkbox"],
+  [role="radio"],
+  input[type="checkbox"],
+  input[type="radio"],
+  [tabindex]:not([tabindex="-1"])
+):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
@@ -210,5 +240,36 @@ html {
 @layer base {
   * {
     @apply border-border outline-ring/50;
+  }
+}
+
+/* Entrada em sequência dos filhos (cards de uma grade); some com "reduzir movimento". */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.stagger > * {
+  animation: rise-in 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.stagger > *:nth-child(2) {
+  animation-delay: 40ms;
+}
+.stagger > *:nth-child(3) {
+  animation-delay: 80ms;
+}
+.stagger > *:nth-child(4) {
+  animation-delay: 120ms;
+}
+.stagger > *:nth-child(5) {
+  animation-delay: 160ms;
+}
+.stagger > *:nth-child(n + 6) {
+  animation-delay: 200ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .stagger > * {
+    animation: none;
   }
 }

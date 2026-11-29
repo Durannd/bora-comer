@@ -230,7 +230,7 @@ function Queue({
           </div>
         ) : (
           // Só o primeiro (destaque) monta a prévia ao vivo e toca sozinho; os outros são miniaturas estáticas.
-          <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="stagger grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {pending.map((p, i) => item(p, i === 0 ? "featured" : "card"))}
           </div>
         )}

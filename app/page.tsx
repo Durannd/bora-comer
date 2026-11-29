@@ -25,7 +25,7 @@ import { GuardBadge } from "@/components/app/guard-badge";
 
 export default function DashboardPage() {
   return (
-    <AppShell title="Painel" subtitle="Tudo o que falam do seu negócio, o que está em alta e o que fazer agora — num lugar só.">
+    <AppShell title="Hoje" subtitle="Tudo o que falam do seu negócio, o que está em alta e o que fazer agora — num lugar só.">
       {(business) => <Dashboard business={business} />}
     </AppShell>
   );
@@ -82,7 +82,7 @@ function Indicators({ business }: { business: Doc<"businesses"> }) {
         Seus números
       </h2>
       {/* Altura mínima igual: os números chegam sem empurrar o resto da página. */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6 [&>*]:min-h-40">
+      <div className="stagger grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6 [&>*]:min-h-40">
         <Indicator
           label="Score de reputação"
           loading={loading}

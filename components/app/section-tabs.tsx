@@ -28,7 +28,7 @@ export function SectionTabs({ className }: { className?: string }) {
                 className={cn(
                   "focus-visible:ring-ring/50 flex min-h-11 items-center rounded-t-lg border-b-2 px-3 text-sm whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:outline-none md:min-h-10",
                   active
-                    ? "border-ember text-foreground font-semibold"
+                    ? "text-foreground border-[color:var(--area)] font-semibold"
                     : "text-muted-foreground hover:text-foreground hover:border-border border-transparent",
                 )}
               >

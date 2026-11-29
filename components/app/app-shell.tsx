@@ -89,7 +89,8 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
   const fill = pathname.startsWith("/copiloto");
   // Uma ação principal por página: a da própria página ou, nas telas de análise, "Atualizar análise".
   const showCycle = !fill && !actions && showsCycle(pathname);
-  const activeSection = sectionFor(pathname)?.section.key;
+  const currentSection = sectionFor(pathname)?.section;
+  const activeSection = currentSection?.key;
   const hasLauncher = Boolean(business) && launcherOn(pathname);
 
   return (
@@ -123,12 +124,13 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
                     data-section={section.key}
                     className={cn(
                       "focus-visible:ring-sidebar-ring flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none",
+                      "relative",
                       active
-                        ? "bg-sidebar-accent font-medium text-white"
+                        ? "bg-sidebar-accent font-medium text-white before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-full before:bg-[color:var(--area-bright)]"
                         : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-white",
                     )}
                   >
-                    <Icon className="size-4" aria-hidden="true" />
+                    <Icon className="size-4 text-[color:var(--area-bright)]" aria-hidden="true" />
                     {section.label}
                     {section.key === "reputacao" && business && <AlertCount businessId={business._id} />}
                   </Link>
@@ -179,7 +181,12 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
           <SignOutButton compact label={business?.isDemo ? "Sair da demo" : "Sair"} />
         </div>
 
-        <main id="conteudo" tabIndex={-1} className={cn("min-w-0 flex-1 outline-none", fill && "flex min-h-0 flex-col")}>
+        <main
+          id="conteudo"
+          tabIndex={-1}
+          data-section={currentSection?.key}
+          className={cn("min-w-0 flex-1 outline-none", fill && "flex min-h-0 flex-col")}
+        >
           <header
             className={cn(
               "flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-4 sm:px-6 lg:px-10",
@@ -187,6 +194,12 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
             )}
           >
             <div className="min-w-0 flex-1 basis-64">
+              {currentSection && currentSection.label !== title && (
+                <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-[color:var(--area)] uppercase">
+                  <span className="size-1.5 rounded-full bg-[color:var(--area)]" aria-hidden="true" />
+                  {currentSection.label}
+                </p>
+              )}
               <h1 className={cn("font-display tracking-tight", fill ? "text-2xl md:text-3xl lg:text-4xl" : "text-3xl lg:text-4xl")}>
                 {title}
               </h1>
@@ -263,7 +276,7 @@ function MobileNav({ pathname, businessId }: { pathname: string; businessId?: Id
             className={cn(itemClass(active), "relative")}
           >
             {section.key === "reputacao" && businessId && <AlertCount businessId={businessId} compact />}
-            <Icon className="size-5" aria-hidden="true" />
+            <Icon className={cn("size-5", active && "text-[color:var(--area-bright)]")} aria-hidden="true" />
             <span className="truncate">{section.short ?? section.label}</span>
           </Link>
         );

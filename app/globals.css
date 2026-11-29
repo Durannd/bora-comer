@@ -73,14 +73,22 @@
   --mustard: #e9a23b;
   --basil: #2f7d4f;
   --paper: #fbf7f2;
-  /* Cor de cada área do app (ícone, selo, filete): ajuda a saber onde se está. */
-  --area-hoje: #23170f;
+  /* Cor de cada área do app (ícone, aba ativa, etiqueta do título): ajuda a saber onde se está.
+     --area-*: sobre fundo claro (contraste AA); --area-*-bright: sobre a lateral escura. */
+  --area-hoje: #a16207;
+  --area-hoje-bright: #f2c14e;
   --area-reputacao: #c2410c;
-  --area-conteudo: #d08a1e;
+  --area-reputacao-bright: #f0794a;
+  --area-conteudo: #be185d;
+  --area-conteudo-bright: #f472b6;
   --area-encontrado: #2f7d4f;
+  --area-encontrado-bright: #4cc383;
   --area-plano: #6d4fc2;
-  --area-copiloto: #b4235a;
+  --area-plano-bright: #a78bfa;
+  --area-copiloto: #1d6fa5;
+  --area-copiloto-bright: #60b4ec;
   --area-ajustes: #6b5d52;
+  --area-ajustes-bright: #b9aca1;
 }
 
 @theme inline {
@@ -272,4 +280,34 @@ html {
   .stagger > * {
     animation: none;
   }
+}
+
+/* Cada área do app expõe --area/--area-bright para quem estiver dentro dela (menu, abas, título). */
+[data-section="hoje"] {
+  --area: var(--area-hoje);
+  --area-bright: var(--area-hoje-bright);
+}
+[data-section="reputacao"] {
+  --area: var(--area-reputacao);
+  --area-bright: var(--area-reputacao-bright);
+}
+[data-section="conteudo"] {
+  --area: var(--area-conteudo);
+  --area-bright: var(--area-conteudo-bright);
+}
+[data-section="encontrado"] {
+  --area: var(--area-encontrado);
+  --area-bright: var(--area-encontrado-bright);
+}
+[data-section="plano"] {
+  --area: var(--area-plano);
+  --area-bright: var(--area-plano-bright);
+}
+[data-section="copiloto"] {
+  --area: var(--area-copiloto);
+  --area-bright: var(--area-copiloto-bright);
+}
+[data-section="ajustes"] {
+  --area: var(--area-ajustes);
+  --area-bright: var(--area-ajustes-bright);
 }

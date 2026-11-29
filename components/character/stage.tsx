@@ -224,8 +224,9 @@ function CameraRig({ model, focus }: { model: CharacterModel | null; focus: Stag
       g.target.set(0, headY - (headR ? headR * 0.18 : 0), 0);
       g.dist = realistic ? 0.95 : headR ? headR * 8.2 : 1.75;
     } else {
-      g.target.set(0, height * 0.5, 0);
-      g.dist = Math.max(2.4, height * 2.35);
+      // Corpo: um pouco acima do centro, para os pés não ficarem atrás dos botões de expressão.
+      g.target.set(0, height * 0.46, 0);
+      g.dist = Math.max(2.4, height * 2.45);
     }
     g.active = true;
   }, [focus, height, headY, headR, realistic]);

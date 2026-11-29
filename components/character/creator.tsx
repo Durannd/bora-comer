@@ -45,9 +45,11 @@ import {
   MORPHS,
   normalizeConfig,
   PARTS,
+  partAllowed,
   SKIN_TONES,
   TONES,
   TTS_VOICES,
+  type BaseModelKind,
   type ColorSlot,
   type Expression,
   type PartSlot,
@@ -375,14 +377,20 @@ export default function CharacterCreator({ business }: { business: Doc<"business
               </span>
             </div>
           )}
-          <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-center justify-center gap-1.5 p-3">
+          {/* Expressões: uma linha só; no celular vira carrossel horizontal (não cobre o personagem). */}
+          <div
+            className="absolute inset-x-0 bottom-0 flex snap-x snap-mandatory items-center gap-1.5 overflow-x-auto p-3 [scrollbar-width:none] sm:justify-center [&::-webkit-scrollbar]:hidden"
+            role="group"
+            aria-label="Expressões do personagem"
+          >
             {EXPRESSIONS.map((e) => (
               <Button
                 key={e.id}
                 type="button"
                 size="sm"
+                aria-pressed={expression === e.id}
                 variant={expression === e.id ? "default" : "secondary"}
-                className="bg-background/85 text-foreground data-[on=true]:bg-foreground data-[on=true]:text-background min-h-9 rounded-full shadow-sm backdrop-blur"
+                className="bg-background/85 text-foreground data-[on=true]:bg-foreground data-[on=true]:text-background min-h-9 shrink-0 snap-start rounded-full shadow-sm backdrop-blur"
                 data-on={expression === e.id}
                 onClick={() => setExpression(e.id)}
               >
@@ -393,7 +401,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
             <Button
               type="button"
               size="sm"
-              className="bg-ember hover:bg-ember/90 min-h-9 rounded-full text-white shadow-sm"
+              className="bg-ember hover:bg-ember/90 min-h-9 shrink-0 snap-start rounded-full text-white shadow-sm"
               onClick={() => sayTest()}
             >
               <MessageCircle /> Fala teste
@@ -492,7 +500,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
               <>
                 <Options slot="chapeu" value={config.parts.chapeu} onPick={setPart} />
                 <Options slot="oculos" value={config.parts.oculos} onPick={setPart} />
-                <Options slot="acessorio" value={config.parts.acessorio} onPick={setPart} />
+                <Options slot="acessorio" value={config.parts.acessorio} onPick={setPart} kind={kind === "mascote" ? "mascote" : "boneco"} />
               </>
             )}
             {activeCategory === "cores" &&
@@ -771,20 +779,34 @@ function Sliders({
   );
 }
 
-function Options({ slot, value, onPick }: { slot: PartSlot; value: string; onPick: (slot: PartSlot, id: string) => void }) {
+function Options({
+  slot,
+  value,
+  onPick,
+  kind,
+}: {
+  slot: PartSlot;
+  value: string;
+  onPick: (slot: PartSlot, id: string) => void;
+  /** Esconde peças que não existem neste modelo (ex.: lápis na orelha no mascote). */
+  kind?: BaseModelKind;
+}) {
+  const options = PARTS[slot].options.filter((o) => !kind || partAllowed(slot, o.id, kind));
+  // Valor salvo que não vale neste modelo aparece como o padrão (é o que o palco desenha).
+  const shown = options.some((o) => o.id === value) ? value : PARTS[slot].options[0].id;
   return (
     <fieldset className="space-y-2">
       <legend className="mb-2 text-sm font-medium">{PARTS[slot].label}</legend>
       <div className="flex flex-wrap gap-1.5">
-        {PARTS[slot].options.map((o) => (
+        {options.map((o) => (
           <button
             key={o.id}
             type="button"
-            aria-pressed={value === o.id}
+            aria-pressed={shown === o.id}
             onClick={() => onPick(slot, o.id)}
             className={cn(
               "min-h-10 rounded-xl border px-3 text-sm transition",
-              value === o.id ? "border-ember bg-ember text-white" : "hover:bg-muted",
+              shown === o.id ? "border-ember bg-ember text-white" : "hover:bg-muted",
             )}
           >
             {o.label}

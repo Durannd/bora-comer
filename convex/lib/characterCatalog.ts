@@ -61,7 +61,8 @@ export const MORPH_KEYS = MORPHS.map((m) => m.key);
 
 // ---------- Peças por slot ----------
 
-export type PartOption = { id: string; label: string };
+/** `kinds` (adição D2): em quais modelos-base a peça existe; ausente = em todos. Ex.: lápis na orelha só no boneco. */
+export type PartOption = { id: string; label: string; kinds?: BaseModelKind[] };
 export type PartSlot = "cabelo" | "barba" | "oculos" | "chapeu" | "roupa" | "acessorio" | "especie";
 
 export const PARTS: Record<PartSlot, { label: string; options: PartOption[]; def: string }> = {
@@ -132,8 +133,8 @@ export const PARTS: Record<PartSlot, { label: string; options: PartOption[]; def
       { id: "nenhum", label: "Nada" },
       { id: "gravata", label: "Gravata-borboleta" },
       { id: "flor", label: "Flor no cabelo" },
-      { id: "colher", label: "Colher de pau" },
-      { id: "lapis", label: "Lápis na orelha" },
+      { id: "colher", label: "Colher de pau", kinds: ["boneco"] },
+      { id: "lapis", label: "Lápis na orelha", kinds: ["boneco"] },
     ],
   },
   especie: {
@@ -149,6 +150,12 @@ export const PARTS: Record<PartSlot, { label: string; options: PartOption[]; def
   },
 };
 export const PART_SLOTS = Object.keys(PARTS) as PartSlot[];
+
+/** A peça aparece neste modelo-base? (O valor salvo fica no config; só não é desenhado nem oferecido.) */
+export function partAllowed(slot: PartSlot, id: string, kind: BaseModelKind): boolean {
+  const opt = PARTS[slot].options.find((o) => o.id === id);
+  return !!opt && (!opt.kinds || opt.kinds.includes(kind));
+}
 
 // ---------- Cores ----------
 

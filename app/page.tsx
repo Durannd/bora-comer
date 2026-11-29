@@ -1,17 +1,17 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import { ArrowRight, CalendarCheck, Clapperboard, Clock, MessageSquareWarning } from "lucide-react";
+import { ArrowRight, CalendarCheck, ChevronDown, Clapperboard, Clock, MessageSquareWarning } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 import { ActivityFeed } from "@/components/app/agent-office";
-import { InstagramPanel } from "@/components/app/instagram-panel";
+import { InstagramIndicator } from "@/components/app/instagram-panel";
 import { CountUp } from "@/components/app/count-up";
-import { WorkSaved } from "@/components/app/work-saved";
-import { WhatsappClicksCard } from "@/components/app/whatsapp-clicks-card";
+import { Indicator } from "@/components/app/indicator";
+import { WhatsappClicksIndicator } from "@/components/app/whatsapp-clicks-card";
 import { UrgentAlertCard } from "@/components/app/urgent-alert";
-import { SlaCard } from "@/components/app/sla-card";
 import { AppShell } from "@/components/app/app-shell";
-import { KindBadge, Section, Stat } from "@/components/app/ui-bits";
+import { KindBadge, Section } from "@/components/app/ui-bits";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -31,42 +31,78 @@ export default function DashboardPage() {
   );
 }
 
+/**
+ * Painel ("Hoje", aba Resumo): o que fazer hoje, os números que importam, o que está acontecendo (resumo, com
+ * "ver tudo") e o que os agentes acabaram de fazer. O escritório dos agentes mora em /agentes.
+ */
 function Dashboard({ business }: { business: Doc<"businesses"> }) {
+  return (
+    <div className="space-y-8">
+      <UrgentAlertCard business={business} />
+      <TodayCards business={business} />
+      <Indicators business={business} />
+      <Happening business={business} />
+      <Section
+        title="Agentes agora"
+        hint="O que a equipe de IA acabou de fazer no seu negócio"
+        action={<MoreLink href="/agentes">Ver os agentes trabalhando</MoreLink>}
+      >
+        <ActivityFeed businessId={business._id} limit={5} />
+      </Section>
+    </div>
+  );
+}
+
+function MoreLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <Link
+      href={href}
+      className="text-ember focus-visible:ring-ember/50 -my-2 flex min-h-11 shrink-0 items-center gap-1 rounded-md text-xs font-medium outline-none focus-visible:ring-2 md:min-h-8"
+    >
+      {children} <ArrowRight className="size-3" aria-hidden="true" />
+    </Link>
+  );
+}
+
+function Indicators({ business }: { business: Doc<"businesses"> }) {
   const stats = useQuery(api.signals.stats, { businessId: business._id });
-  const insights = useQuery(api.insights.list, { businessId: business._id });
-  const trends = useQuery(api.trends.list, { businessId: business._id });
   const competitors = useQuery(api.competitors.list, { businessId: business._id });
+  const instagram = useQuery(api.instagram.latest, { businessId: business._id });
   const best = competitors?.filter((c) => c.rating > 0)[0];
   const analyzed = stats ? stats.sentiment.positivo + stats.sentiment.neutro + stats.sentiment.negativo : 0;
   const rated = stats?.bySource.filter((s) => s.averageRating !== null) ?? [];
   // Nota principal: iFood para comida (onde o pedido acontece); nos demais, a primeira fonte com nota (Google).
   const mainRating = rated.find((s) => s.source === (isFoodNiche(business.niche) ? "ifood" : "google")) ?? rated[0];
   const otherRatings = rated.filter((s) => s !== mainRating);
-  const activeTrends = trends?.filter((t) => t.status === "ativa") ?? [];
+  const loading = stats === undefined;
 
   return (
-    <div className="space-y-6">
-      <UrgentAlertCard business={business} />
-
-      <TodayCards business={business} />
-
-      {/* Altura mínima fixa: os números chegam sem empurrar o resto da página. */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5 [&>*]:min-h-36">
-        <Stat
+    <section aria-labelledby="numeros-titulo">
+      <h2 id="numeros-titulo" className="font-display mb-3 text-xl tracking-tight">
+        Seus números
+      </h2>
+      {/* Altura mínima igual: os números chegam sem empurrar o resto da página. */}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6 [&>*]:min-h-40">
+        <Indicator
           label="Score de reputação"
+          loading={loading}
           value={stats ? <CountUp value={stats.score} /> : "—"}
-          hint={`0–100: nota, sentimento e respostas · ${SIGNALS_BASIS}`}
+          hint={stats && `de 0 a 100 · ${plural(stats.total, "avaliação e comentário", "avaliações e comentários")}`}
         />
-        <Stat
+        <Indicator
           label={mainRating ? `Sua nota no ${SOURCE_LABEL[mainRating.source] ?? mainRating.source}` : "Sua nota"}
+          loading={loading}
           value={mainRating ? <CountUp value={mainRating.averageRating!} format={formatDecimal} /> : "—"}
           hint={
             <>
-              {otherRatings.map((s) => `${SOURCE_LABEL[s.source] ?? s.source} ${formatDecimal(s.averageRating!)}`).join(" · ")}
-              {stats?.averageRating != null && <span className="block">Média geral: {formatDecimal(stats.averageRating)}</span>}
+              {otherRatings.length > 0 && (
+                <span className="block">
+                  {otherRatings.map((s) => `${SOURCE_LABEL[s.source] ?? s.source} ${formatDecimal(s.averageRating!)}`).join(" · ")}
+                </span>
+              )}
               {best && (
                 <span className={cn("block", mainRating && best.rating > mainRating.averageRating! ? "text-destructive" : "text-basil")}>
-                  {best.name} (Google): {formatDecimal(best.rating)}
+                  {best.name}: {formatDecimal(best.rating)}
                   {best.origin === "seed" && (
                     <span className="text-muted-foreground ml-1 rounded-full border border-dashed px-1.5 text-[10px]">exemplo</span>
                   )}
@@ -74,111 +110,130 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
               )}
             </>
           }
-          tone="neutral"
         />
-        <Stat
+        <Indicator
           label="Clientes satisfeitos"
+          loading={loading}
           value={analyzed ? <CountUp value={Math.round((stats!.sentiment.positivo / analyzed) * 100)} format={pct} /> : "—"}
-          hint={stats ? `${plural(stats.sentiment.negativo, "avaliação negativa", "avaliações negativas")} · ${SIGNALS_BASIS}` : undefined}
-          tone="neutral"
+          hint={stats && plural(stats.sentiment.negativo, "avaliação negativa", "avaliações negativas")}
         />
-        <Stat
+        <Indicator
           label="Avaliações respondidas"
+          loading={loading}
           value={stats ? <CountUp value={Math.round(stats.responseRate * 100)} format={pct} /> : "—"}
-          hint={
-            <span className="text-[11px]">
-              {/* Mesma base do percentual: só avaliações com nota (o total ao lado inclui comentários). */}
-              {stats ? `${stats.answered} de ${plural(stats.rated, "avaliação com nota", "avaliações com nota")}` : SIGNALS_BASIS}
-              {/* Referência de mercado só existe para restaurantes: nos demais nichos não inventamos média. */}
-              {isFoodNiche(business.niche) && " · restaurantes respondem em média 24% (estudo 2025)"}
-            </span>
-          }
-          tone="neutral"
-        />
-        <Stat
-          label="Avaliações e comentários"
-          value={stats ? <CountUp value={stats.total} /> : "—"}
           hint={
             stats && (
               <>
-                {SIGNALS_BASIS}
-                <span className="block">{stats.bySource.map((s) => `${SOURCE_LABEL[s.source] ?? s.source} ${s.total}`).join(" · ")}</span>
+                {/* Mesma base do percentual: só avaliações com nota (o total inclui comentários). */}
+                {stats.answered} de {plural(stats.rated, "avaliação com nota", "avaliações com nota")}
+                {/* Referência de mercado só existe para restaurantes: nos demais nichos não inventamos média. */}
+                {isFoodNiche(business.niche) && <span className="block">restaurantes respondem em média 24%</span>}
               </>
             )
           }
         />
+        <WhatsappClicksIndicator business={business} />
+        {instagram?.connected ? (
+          <InstagramIndicator businessId={business._id} />
+        ) : (
+          <Indicator
+            label="Avaliações e comentários"
+            loading={loading || instagram === undefined}
+            value={stats ? <CountUp value={stats.total} /> : "—"}
+            hint={stats && stats.bySource.map((s) => `${SOURCE_LABEL[s.source] ?? s.source} ${s.total}`).join(" · ")}
+            extra={
+              <Link
+                href="/configuracoes"
+                className="text-ember focus-visible:ring-ember/50 -mx-1 flex min-h-11 items-center gap-1 rounded-md px-1 text-xs font-medium outline-none focus-visible:ring-2 md:min-h-7"
+              >
+                Conectar o Instagram <ArrowRight className="size-3" aria-hidden="true" />
+              </Link>
+            }
+          />
+        )}
       </div>
+      <p className="text-muted-foreground mt-2 text-[11px]">Avaliações e notas: {SIGNALS_BASIS}.</p>
+    </section>
+  );
+}
 
-      <WhatsappClicksCard business={business} />
+/** "O que está acontecendo": top 3 do diagnóstico e top 3 tendências. Nada de repetir a lista inteira. */
+function Happening({ business }: { business: Doc<"businesses"> }) {
+  const insights = useQuery(api.insights.list, { businessId: business._id });
+  const trends = useQuery(api.trends.list, { businessId: business._id });
+  const [allInsights, setAllInsights] = useState(false);
+  // As duas listas já chegam ordenadas do servidor (gravidade; ativas por score).
+  const activeTrends = trends?.filter((t) => t.status === "ativa") ?? [];
+  const shownInsights = insights ? (allInsights ? insights : insights.slice(0, 3)) : [];
+  const hiddenInsights = insights ? insights.length - 3 : 0;
 
-      <SlaCard businessId={business._id} compact />
-
-      <WorkSaved businessId={business._id} />
-
-
-      <div className="grid gap-6 lg:grid-cols-3">
+  return (
+    <section aria-labelledby="acontecendo-titulo">
+      <h2 id="acontecendo-titulo" className="font-display mb-3 text-xl tracking-tight">
+        O que está acontecendo
+      </h2>
+      <div className="grid gap-4 lg:grid-cols-2">
         <Section
-          className="lg:col-span-2"
-          title="O que está pesando no seu negócio"
-          hint="Diagnóstico do Davi com evidências reais dos clientes"
-          action={
-            <Link href="/plano" className="text-ember flex items-center gap-1 text-xs font-medium">
-              Ver plano <ArrowRight className="size-3" />
-            </Link>
-          }
+          title="O que pesa no seu negócio"
+          hint="Diagnóstico do Davi, com evidência dos clientes"
+          action={<MoreLink href="/plano">Ver o plano</MoreLink>}
         >
           {insights === undefined ? (
-            <LinesSkeleton rows={4} />
+            <LinesSkeleton rows={3} />
           ) : !insights.length ? (
-            <p className="text-muted-foreground text-sm">Rode os agentes para gerar o diagnóstico.</p>
+            <p className="text-muted-foreground text-sm">Ainda sem diagnóstico. Use “Atualizar análise”, no topo, para os agentes rodarem.</p>
           ) : (
-            <ul className="divide-y">
-              {insights.slice(0, 6).map((i) => (
-                <li key={i._id} className="flex gap-3 py-3 first:pt-0 last:pb-0">
-                  <div className="w-24 shrink-0 pt-0.5">
-                    <KindBadge kind={i.kind} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-medium">{plainText(i.title)}</p>
-                    <p className="text-muted-foreground text-sm">{plainText(i.detail)}</p>
+            <>
+              <ul className="divide-y" id="diagnostico-lista">
+                {shownInsights.map((i) => (
+                  <li key={i._id} className="py-3 first:pt-0 last:pb-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <KindBadge kind={i.kind} />
+                      {i.metric && <span className="text-muted-foreground text-xs">{plainText(i.metric)}</span>}
+                    </div>
+                    <p className="mt-1 font-medium">{plainText(i.title)}</p>
+                    <p className="text-muted-foreground line-clamp-2 text-sm">{plainText(i.detail)}</p>
                     <GuardBadge guard={i.guard} className="mt-1" />
-                    {i.metric && <p className="text-muted-foreground mt-0.5 text-xs sm:hidden">{plainText(i.metric)}</p>}
-                  </div>
-                  {i.metric && <span className="text-muted-foreground hidden shrink-0 text-xs sm:block">{plainText(i.metric)}</span>}
-                </li>
-              ))}
-            </ul>
+                  </li>
+                ))}
+              </ul>
+              {hiddenInsights > 0 && (
+                <button
+                  onClick={() => setAllInsights(!allInsights)}
+                  aria-expanded={allInsights}
+                  aria-controls="diagnostico-lista"
+                  className="text-ember focus-visible:ring-ember/50 mt-2 flex min-h-11 items-center gap-1 rounded-md text-xs font-medium outline-none focus-visible:ring-2 md:min-h-8"
+                >
+                  {allInsights ? "Mostrar só os 3 principais" : `Ver todos os ${insights.length} pontos`}
+                  <ChevronDown className={cn("size-3.5 transition-transform", allInsights && "rotate-180")} aria-hidden="true" />
+                </button>
+              )}
+            </>
           )}
         </Section>
 
         <Section
           title="Para surfar agora"
-          hint={
-            activeTrends.length
-              ? `${plural(activeTrends.length, "tendência ativa", "tendências ativas")} agora, com prazo`
-              : "Tendências com prazo"
-          }
-          action={
-            <Link href="/tendencias" className="text-ember flex items-center gap-1 text-xs font-medium">
-              Tendências <ArrowRight className="size-3" />
-            </Link>
-          }
+          hint={activeTrends.length ? `${plural(activeTrends.length, "tendência ativa", "tendências ativas")}, com prazo` : "Tendências com prazo"}
+          action={<MoreLink href="/tendencias">{activeTrends.length > 3 ? `Ver todas (${activeTrends.length})` : "Ver tendências"}</MoreLink>}
         >
           {trends === undefined ? (
             <LinesSkeleton rows={3} />
           ) : !activeTrends.length ? (
-            <p className="text-muted-foreground text-sm">O Radar ainda não rodou.</p>
+            <p className="text-muted-foreground text-sm">O Radar ainda não encontrou tendências. Use “Atualizar análise”, no topo.</p>
           ) : (
-            <ul className="space-y-3">
-              {activeTrends.slice(0, 4).map((t) => (
-                <li key={t._id} className="rounded-xl border p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-medium">{t.label}</p>
-                    <span className="text-ember text-xs font-semibold tabular-nums">{Math.round(t.score * 100)}</span>
+            <ul className="divide-y">
+              {activeTrends.slice(0, 3).map((t) => (
+                <li key={t._id} className="py-3 first:pt-0 last:pb-0">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="font-medium">{t.label}</p>
+                    <span className="text-ember shrink-0 text-sm font-semibold tabular-nums" title="Força da tendência (0 a 100)">
+                      {Math.round(t.score * 100)}
+                    </span>
                   </div>
-                  <p className="text-muted-foreground mt-0.5 line-clamp-2 text-xs">{t.angle}</p>
-                  <p className="text-muted-foreground mt-1 flex items-center gap-1 text-[11px]">
-                    <Clock className="size-3" /> até {formatDateTime(t.deadline)}
+                  <p className="text-muted-foreground line-clamp-2 text-sm">{t.angle}</p>
+                  <p className="text-muted-foreground mt-1 flex items-center gap-1 text-xs">
+                    <Clock className="size-3" aria-hidden="true" /> até {formatDateTime(t.deadline)}
                   </p>
                 </li>
               ))}
@@ -186,14 +241,7 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
           )}
         </Section>
       </div>
-
-      <Section title="Atividade dos agentes">
-        <ActivityFeed businessId={business._id} />
-      </Section>
-
-      {/* Instagram por último: sem conexão vira uma linha só e não toma o lugar do que pede ação. */}
-      <InstagramPanel businessId={business._id} />
-    </div>
+    </section>
   );
 }
 

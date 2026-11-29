@@ -12,6 +12,9 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { formatDateTime } from "@/lib/agents";
 import { errorMessage } from "@/lib/errors";
+import { cn } from "@/lib/utils";
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Indicator } from "./indicator";
 
 const FORMAT_LABEL = { reel: "Reels", carrossel: "Carrosséis", foto: "Fotos" } as const;
 const n = (x: number) => x.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
@@ -220,5 +223,56 @@ export function InstagramPanel({ businessId }: { businessId: Id<"businesses"> })
         </ul>
       ) : null}
     </Section>
+  );
+}
+
+/**
+ * Indicador do Painel: seguidores (e a variação) com o detalhe completo a um toque, num diálogo.
+ * Só entra com o Instagram conectado: sem conexão o Painel mostra outro indicador no lugar.
+ */
+export function InstagramIndicator({ businessId }: { businessId: Id<"businesses"> }) {
+  const data = useQuery(api.instagram.latest, { businessId });
+  const s = data?.latest;
+  const followers = data?.history.map((h) => h.followers) ?? [];
+  const delta = followers.length > 1 ? followers[followers.length - 1] - followers[0] : 0;
+  return (
+    <Indicator
+      label={s?.username ? `Seguidores · @${s.username}` : "Seguidores no Instagram"}
+      icon={<Camera className="size-3.5 shrink-0" aria-hidden="true" />}
+      loading={data === undefined}
+      value={s ? n(s.followers) : "—"}
+      hint={
+        s ? (
+          <>
+            {followers.length > 1 && (
+              <span className={cn("font-medium", delta >= 0 ? "text-basil" : "text-destructive")}>
+                {delta >= 0 ? "+" : ""}
+                {n(delta)} no período ·{" "}
+              </span>
+            )}
+            {s.accountInsightsOk ? `alcance de ${n(s.reach)} em 28 dias` : `atualizado ${formatDateTime(s.at)}`}
+          </>
+        ) : (
+          "Conectado: os números chegam na próxima leitura"
+        )
+      }
+      extra={
+        <div className="space-y-2">
+          <Sparkline points={followers} />
+          <Dialog>
+            <DialogTrigger asChild>
+              <button className="text-ember focus-visible:ring-ember/50 -mx-1 flex min-h-11 text-left items-center gap-1 rounded-md px-1 text-xs font-medium outline-none focus-visible:ring-2 md:min-h-7">
+                Ver detalhes do Instagram
+              </button>
+            </DialogTrigger>
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
+              <DialogTitle className="sr-only">Instagram</DialogTitle>
+              <DialogDescription className="sr-only">Seguidores, alcance, formatos, melhores horários e top posts</DialogDescription>
+              <InstagramPanel businessId={businessId} />
+            </DialogContent>
+          </Dialog>
+        </div>
+      }
+    />
   );
 }

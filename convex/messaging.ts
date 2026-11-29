@@ -565,7 +565,7 @@ async function queuedTurn(ctx: MutationCtx, provider: Provider, address: string)
 export async function confirmFromChannelHandler(
   ctx: MutationCtx,
   args: { provider: Provider; address: string; messageId: string; accept: boolean; final?: boolean },
-): Promise<{ ok: boolean; message: string; needsFinal?: boolean; batch?: boolean }> {
+): Promise<{ ok: boolean; message: string; needsFinal?: boolean; batch?: boolean; already?: boolean }> {
   const { provider, address, messageId, accept, final } = args;
   const id = ctx.db.normalizeId("chatMessages", messageId);
   const msg = id ? await ctx.db.get(id) : null;
@@ -584,6 +584,8 @@ export const confirmFromChannel = internalMutation({
   args: { provider: providerValidator, address: v.string(), messageId: v.string(), accept: v.boolean(), final: v.optional(v.boolean()) },
   handler: (ctx, args) => confirmFromChannelHandler(ctx, args),
 });
+
+const ALREADY_PUBLISHING = "Esse post já está saindo agora. Acompanhe no Estúdio.";
 
 /** Aprova carimbando também a publicação imediata (igual a Aprovar + Publicar agora no Estúdio). */
 export const postDecision = internalMutation({
@@ -630,7 +632,11 @@ export const postDecision = internalMutation({
       }
       await approvePost(ctx, post);
     } else if (post.status !== "agendado") {
+      if (post.status === "publicando") return ALREADY_PUBLISHING;
       return post.status === "publicado" ? "Esse post já foi publicado." : "Esse post já saiu da fila de aprovação.";
+    } else if (post.scheduledFor <= Date.now() && !post.publishBlock) {
+      // 2º toque em "Aprovar e publicar": o 1º já carimbou a publicação imediata; não agenda outra.
+      return ALREADY_PUBLISHING;
     }
     const fresh = (await ctx.db.get(post._id))!;
     await publishPostNow(ctx, fresh);

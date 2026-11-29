@@ -319,7 +319,8 @@ export function actionsOf(msg: Pick<Doc<"chatMessages">, "pendingAction" | "pend
   return msg.pendingAction ? [msg.pendingAction] : [];
 }
 
-export type ConfirmResult = { ok: boolean; message: string; needsFinal?: boolean; batch?: boolean };
+/** `already`: o cartão já tinha sido resolvido (2º toque/callback repetido): o canal não responde nada. */
+export type ConfirmResult = { ok: boolean; message: string; needsFinal?: boolean; batch?: boolean; already?: boolean };
 
 /**
  * O dono confirma (ou recusa) a(s) ação(ões) proposta(s) pelo copiloto. Nunca lança depois de validar:
@@ -379,7 +380,7 @@ export async function resolvePendingAction(
   if (denied) throw new ConvexError(denied);
   if (items.every((i) => i.outcome)) {
     const failed = items.every((i) => i.outcome?.status === "erro");
-    return { ok: !failed, message: "Esta ação já foi resolvida." };
+    return { ok: !failed, message: "Esta ação já foi resolvida.", already: true };
   }
   const now = Date.now();
   const open = items.map((item, index) => ({ item, index })).filter(({ item }) => !item.outcome);

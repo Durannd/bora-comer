@@ -63,11 +63,11 @@ export function FaceKitLive({ neutro, kit, text, alt }: { neutro: string; kit: F
       ))}
       {MOUTH_ORDER.filter((k) => kit.mouth[k]).map((k) => (
         // eslint-disable-next-line @next/next/no-img-element
-        <img key={`m-${k}`} src={kit.mouth[k]!.src} alt="" aria-hidden className={img} style={{ ...pct(kit.mouth[k]!.box, kit.size), opacity: ff.mouthOpacity[k] ?? 0, zIndex: 2 }} />
+        <img key={`m-${k}`} src={kit.mouth[k]!.src} alt="" aria-hidden className={img} style={{ ...pct(kit.mouth[k]!.box, kit.size), opacity: ff.mouthOpacity[k] ?? 0, zIndex: 3 }} />
       ))}
       {kit.upper.semicerrado ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={kit.upper.semicerrado.src} alt="" aria-hidden className={img} style={{ ...pct(kit.upper.semicerrado.box, kit.size), opacity: ff.blinkSemi, zIndex: 3 }} />
+        <img src={kit.upper.semicerrado.src} alt="" aria-hidden className={img} style={{ ...pct(kit.upper.semicerrado.box, kit.size), opacity: ff.blinkSemi, zIndex: 2 }} />
       ) : null}
       {kit.blink ? (
         // eslint-disable-next-line @next/next/no-img-element

@@ -103,13 +103,13 @@ export function KitFace({
         <Img
           key={`m-${k}`}
           src={kit.mouth[k]!.src}
-          style={{ position: "absolute", ...pct(kit.mouth[k]!.box, kit.size), opacity: ff.mouthOpacity[k] ?? 0, zIndex: 2 }}
+          style={{ position: "absolute", ...pct(kit.mouth[k]!.box, kit.size), opacity: ff.mouthOpacity[k] ?? 0, zIndex: 3 }}
           onError={miss(`m:${k}`)}
         />
       ))}
       {/* Piscada: pálpebra a meio (semicerrado, opaco) e olhos fechados por cima de toda a parte de cima. */}
       {semi ? (
-        <Img src={semi.src} style={{ position: "absolute", ...pct(semi.box, kit.size), opacity: ff.blinkSemi, zIndex: 3 }} />
+        <Img src={semi.src} style={{ position: "absolute", ...pct(semi.box, kit.size), opacity: ff.blinkSemi, zIndex: 2 }} />
       ) : null}
       {kit.blink ? (
         <Img

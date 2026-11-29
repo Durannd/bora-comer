@@ -173,6 +173,8 @@ function PortraitCutout({
   onBroken: () => void;
 }) {
   const { fps } = useVideoConfig();
+  // Variação que não carrega (ex.: regerada no meio de um render) sai da troca; sem o neutro, o personagem some.
+  const [missing, setMissing] = useState<ReadonlySet<string>>(() => new Set());
   const sec = t / fps;
   const breathe = Math.sin(sec * Math.PI * 0.8);
   const sway = Math.sin(sec * Math.PI * 0.37);
@@ -185,11 +187,15 @@ function PortraitCutout({
     frame: local,
     blink: blinkAt(t, fps),
     expression,
-    has: { feliz: Boolean(portraits.feliz), falando: Boolean(portraits.falando), piscando: Boolean(portraits.piscando) },
+    has: {
+      feliz: Boolean(portraits.feliz) && !missing.has("feliz"),
+      falando: Boolean(portraits.falando) && !missing.has("falando"),
+      piscando: Boolean(portraits.piscando) && !missing.has("piscando"),
+    },
   });
   const img = { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" } as const;
   // Todos montados (pré-carregados); só o do quadro aparece. Os quadros são ao pixel: troca seca, sem contorno duplo.
-  const entries = (["neutro", "falando", "feliz", "piscando"] as const).filter((k2) => portraits[k2]);
+  const entries = (["neutro", "falando", "feliz", "piscando"] as const).filter((k2) => portraits[k2] && !missing.has(k2));
   return (
     <div
       style={{
@@ -206,7 +212,8 @@ function PortraitCutout({
           key={k2}
           src={portraits[k2]!}
           style={{ ...img, opacity: k2 === key ? 1 : 0 }}
-          onError={k2 === "neutro" ? onBroken : undefined}
+          // Sempre com onError: sem ele, o <Img> do Remotion cancela o render inteiro.
+          onError={k2 === "neutro" ? onBroken : () => setMissing((m) => new Set([...m, k2]))}
         />
       ))}
     </div>

@@ -576,8 +576,8 @@ export default function CharacterCreator({ business }: { business: Doc<"business
         </div>
       </div>
 
+      {/* Sem `key`: salvar um personagem novo no meio da geração não pode remontar o painel ocupado. */}
       <PortraitPanel
-        key={editingId ?? "novo"}
         businessId={business._id}
         config={config}
         portraitUrls={editingRow && !lookChanged(editingRow.config, config) ? editingRow.portraitUrls : null}
@@ -670,9 +670,9 @@ function SavedStrip({
           )}
         >
           <span className="grid size-11 place-items-center overflow-hidden rounded-xl" style={{ background: r.config.colors.fundo }}>
-            {r.thumbnailUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element -- miniatura do storage do Convex
-              <img src={r.thumbnailUrl} alt="" className="size-full object-cover object-top" />
+            {(r.portraitUrls?.neutro ?? r.thumbnailUrl) ? (
+              // eslint-disable-next-line @next/next/no-img-element -- retrato/miniatura do storage do Convex
+              <img src={(r.portraitUrls?.neutro ?? r.thumbnailUrl)!} alt="" className="size-full object-cover object-top" />
             ) : (
               <User className="size-5 opacity-60" />
             )}

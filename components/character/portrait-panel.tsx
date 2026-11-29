@@ -49,7 +49,8 @@ export function PortraitPanel({
 }) {
   const generate = useAction(api.portraitsNode.generate);
   const uploadUrl = useMutation(api.characters.generateUploadUrl);
-  const [style, setStyle] = useState<PortraitStyle>(config.portraitStyle ?? defaultPortraitStyle(config));
+  const [picked, setStyle] = useState<PortraitStyle | null>(null);
+  const style = picked ?? config.portraitStyle ?? defaultPortraitStyle(config);
   const [busy, setBusy] = useState(false);
   const [shown, setShown] = useState<PortraitKey>("neutro");
   const selfieInput = useRef<HTMLInputElement>(null);
@@ -156,7 +157,7 @@ export function PortraitPanel({
           </Button>
         </div>
         <p className="text-muted-foreground text-xs">
-          Gasta 4 créditos de IA do dia (4 expressões). Com o seu rosto, a foto só serve de referência e é apagada logo depois.
+          Gasta 4 créditos de IA do dia (4 expressões); com o seu rosto, 5. A foto só serve de referência e é apagada logo depois.
         </p>
       </div>
       <input

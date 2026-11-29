@@ -65,6 +65,9 @@ const CLASSIFICATION: Record<string, Access> = {
   "competitors.list": "read",
   "maya.startCycle": "agentes_rodar",
   "maya.runAgent": "agentes_rodar",
+  "maya.startNurture": "agentes_rodar", // série de nutrição no plano (sem LLM, 1 unidade do orçamento)
+  "theo.counterAttack": "conteudo_criar", // contra-ataque: roteiro da Nina (orçamento da Nina)
+  "vera.answerContent": "conteudo_criar", // conteúdo-resposta + FAQ em rascunho (orçamento da Nina)
   "nina.createPost": "conteudo_criar",
   "media.generateUploadUrl": "authed",
   "media.create": "midia_enviar",

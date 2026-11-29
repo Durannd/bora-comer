@@ -4,14 +4,15 @@
 // transforma as lacunas em tarefas para os outros agentes.
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import { internalAction, internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { profileTextFor, type BusinessContext } from "./businesses";
 import { isExampleRun } from "./lib/demoExamples";
 import { geminiGrounded, geminiJson, hasGemini } from "./lib/gemini";
-import { guardPlanItem, type GuardablePlanItem } from "./lib/guards";
-import { consumeBudget } from "./lib/protect";
-import { docMutation, tenantMutation, tenantQuery } from "./lib/tenancy";
+import { guardPlanItem, inventedPromises, type GuardablePlanItem } from "./lib/guards";
+import { profileTextOf } from "./lib/instagram";
+import { consumeBudget, libraryProblem, toUserError } from "./lib/protect";
+import { docMutation, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
 import { isFoodNiche, offerNoun } from "./lib/niche";
 import { cut } from "./lib/text";
 import { ensureWhy, normalizeSteps, parseDelegate, type DelegateAgent, type PlanKind } from "./lib/plan";
@@ -72,6 +73,114 @@ export const start = tenantMutation({
 export const startInternal = internalMutation({
   args: { businessId: v.id("businesses") },
   handler: async (ctx, { businessId }) => startVisibility(ctx, businessId),
+});
+
+/**
+ * Ciclo da Maya: mede de novo só se a última medição pronta tiver mais de 6 dias (respeita a cota).
+ * Agenda a Vera (não espera: o ciclo tem teto de tempo). Devolve false quando pulou.
+ */
+export const startForCycle = internalMutation({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }): Promise<boolean> => {
+    // Sem chave do Gemini a medição falharia de qualquer jeito: não gasta orçamento.
+    if (!hasGemini()) return false;
+    const runs = await latestData(ctx, businessId);
+    if (runs.some((r) => r.status === "pronto" && r.createdAt > Date.now() - 6 * 86400000)) return false;
+    await startVisibility(ctx, businessId);
+    return true;
+  },
+});
+
+/** Perguntas da última medição pronta em que a marca não apareceu (mais a pedida, se for uma delas). */
+export const missingQuestions = internalQuery({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }): Promise<string[]> => {
+    const run = (await latestData(ctx, businessId)).find((r) => r.status === "pronto");
+    if (!run) return [];
+    return run.prompts.filter((p) => p.intent !== "marca" && p.samples.length && p.samples.every((s) => !s.mentioned)).map((p) => p.prompt);
+  },
+});
+
+/** FAQ da casa (Vera → página pública): uma linha por pergunta; refazer só atualiza a resposta. */
+export const upsertFaq = internalMutation({
+  args: { businessId: v.id("businesses"), question: v.string(), answer: v.string(), postId: v.optional(v.id("posts")) },
+  handler: async (ctx, { businessId, question, answer, postId }): Promise<Id<"faqEntries">> => {
+    const rows = await ctx.db
+      .query("faqEntries")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .collect();
+    const found = rows.find((r) => r.question.trim().toLowerCase() === question.trim().toLowerCase());
+    const patch = { answer, updatedAt: Date.now(), ...(postId ? { postId } : {}) };
+    if (found) {
+      // Resposta já publicada pelo dono não volta a rascunho sozinha: só ganha o post novo.
+      await ctx.db.patch(found._id, found.status === "publicada" ? { updatedAt: patch.updatedAt, ...(postId ? { postId } : {}) } : patch);
+      return found._id;
+    }
+    return ctx.db.insert("faqEntries", { businessId, question, source: "vera", status: "rascunho", ...patch });
+  },
+});
+
+/** Resposta de FAQ sem IA: só fatos do perfil (bairro, pratos, como pedir). */
+export function fallbackAnswer(business: Doc<"businesses">): string {
+  const dishes = business.menuHighlights.slice(0, 3).join(", ");
+  const how = business.ctas.whatsapp ? "Peça pelo WhatsApp da casa" : business.ctas.ifood ? "Peça pelo iFood" : "Venha conhecer";
+  return `${business.name} é ${business.niche} no ${business.neighborhood}, ${business.city}.${dishes ? ` Destaques: ${dishes}.` : ""} ${how}.`;
+}
+
+/**
+ * "Gerar conteúdo-resposta" (Visibilidade): pega uma pergunta em que a IA não cita a casa, escreve a
+ * resposta só com fatos do perfil (vira FAQ em rascunho) e pede à Nina um post-resposta.
+ */
+export const answerContent = tenantAction({
+  perm: "conteudo_criar",
+  args: { question: v.optional(v.string()) },
+  handler: async (ctx, { businessId, question }): Promise<{ postId: Id<"posts">; faqId: Id<"faqEntries">; question: string }> => {
+    const missing: string[] = await ctx.runQuery(internal.vera.missingQuestions, { businessId });
+    const asked = question?.trim().slice(0, 200);
+    // Só perguntas medidas pela Vera (o FAQ vai para a página pública: texto livre do cliente não entra).
+    const q = (asked && missing.find((m) => m.toLowerCase() === asked.toLowerCase())) || missing[0];
+    if (!q) throw new ConvexError("A IA já cita a casa em todas as perguntas da última medição. Meça de novo para achar novas lacunas.");
+    const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId, userId: ctx.tenant.userId }));
+    if (problem) throw new ConvexError(problem);
+    await ctx.runMutation(internal.nina.chargeBudget, { businessId });
+    try {
+      const { business, knowledge }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
+      let answer = fallbackAnswer(business);
+      if (hasGemini()) {
+        try {
+          const out = await geminiJson<{ answer: string }>({
+            system: `Você escreve a resposta oficial de ${business.name} para uma pergunta que clientes fazem a IAs. Responda em até 3 frases, em português simples, SOMENTE com os fatos fornecidos (perfil, pratos, CTAs e base de conhecimento). Cite o bairro e pelo menos um prato quando fizer sentido. Não invente horário, preço, prazo, desconto ou atributo (ex.: delivery) que não esteja nos fatos; se o fato não existir, diga como perguntar à casa.`,
+            parts: [
+              {
+                text: JSON.stringify({
+                  pergunta: q,
+                  perfil: { nome: business.name, nicho: business.niche, bairro: business.neighborhood, cidade: business.city, pratos: business.menuHighlights, ctas: business.ctas },
+                  conhecimento: knowledge.slice(0, 20).map((k) => ({ tipo: k.kind, texto: cut(k.text, 200) })),
+                }),
+              },
+            ],
+            schema: { type: "OBJECT", required: ["answer"], properties: { answer: { type: "STRING" } } },
+            temperature: 0.2,
+          });
+          // Mesma trava das ações: nada de oferta que o dono não cadastrou.
+          if (out.answer && !inventedPromises(out.answer, profileTextOf(business, knowledge)).length) answer = cut(out.answer, 500);
+        } catch {
+          // Fica a resposta por regra.
+        }
+      }
+      const faqId: Id<"faqEntries"> = await ctx.runMutation(internal.vera.upsertFaq, { businessId, question: q, answer });
+      const postId: Id<"posts"> = await ctx.runAction(internal.nina.generate, {
+        businessId,
+        userId: ctx.tenant.userId,
+        source: { kind: "vera", question: q },
+        objetivo: `Responder a pergunta "${q}" com esta resposta da casa: ${answer}`,
+      });
+      await ctx.runMutation(internal.vera.upsertFaq, { businessId, question: q, answer, postId });
+      return { postId, faqId, question: q };
+    } catch (error) {
+      throw toUserError(error, "Não deu para gerar o conteúdo-resposta agora. Tente de novo em instantes.");
+    }
+  },
 });
 
 export const patchRun = internalMutation({

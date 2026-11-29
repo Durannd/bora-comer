@@ -1,10 +1,15 @@
 // Theo · Mercado: pesquisa concorrentes locais em fontes públicas (Firecrawl).
 // Portado de lib/pesquisa-restaurante.ts (protótipo; Tavily → Firecrawl), mantendo as travas anti-alucinação.
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { BusinessContext } from "./businesses";
 import { internalAction } from "./_generated/server";
 import { isFoodNiche } from "./lib/niche";
+import type { Id } from "./_generated/dataModel";
+import type { DossieResult } from "./dossie";
+import type { Formato } from "./lib/dossie";
+import { libraryProblem, toUserError } from "./lib/protect";
+import { tenantAction } from "./lib/tenancy";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { firecrawlSearch, hasFirecrawl, type WebResult } from "./lib/sources";
 import { cut, stringList } from "./lib/text";
@@ -109,6 +114,56 @@ export const run = internalAction({
     } catch (error) {
       await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: (error as Error).message });
       return 0;
+    }
+  },
+});
+
+/** Formato citado pelo concorrente ("Reels de bastidor", "carrossel de cardápio") → formato do post. */
+export function formatFromText(text: string | undefined): Formato | undefined {
+  if (!text) return undefined;
+  if (/carross/i.test(text)) return "carrossel";
+  if (/reel|v[ií]deo|tiktok|shorts/i.test(text)) return "reel";
+  if (/foto|imagem|post est[áa]tico/i.test(text)) return "foto";
+  return undefined;
+}
+
+/**
+ * "Contra-atacar" (card do concorrente em Mercado): o que funciona para ele + o ponto fraco dele + a
+ * força do negócio viram um roteiro da Nina, com o motivo "por que isso te destaca".
+ */
+export const counterAttack = tenantAction({
+  perm: "conteudo_criar",
+  args: { competitorId: v.id("competitors") },
+  handler: async (ctx, { businessId, competitorId }): Promise<Id<"posts">> => {
+    await ctx.runQuery(internal.tenancy.assertOwned, { businessId, table: "competitors", id: competitorId });
+    const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId, userId: ctx.tenant.userId }));
+    if (problem) throw new ConvexError(problem);
+    await ctx.runMutation(internal.nina.chargeBudget, { businessId });
+    try {
+      const dossie: DossieResult = await ctx.runQuery(internal.dossie.get, { businessId });
+      const rival = dossie.concorrentes.find((c) => c.id === competitorId);
+      if (!rival) throw new ConvexError("Concorrente não encontrado. Rode o Theo de novo.");
+      const forca = dossie.avaliacoes.elogios[0];
+      const works = rival.formatos[0] ?? rival.forcas[0];
+      // Formato: o que funciona para ele (se der para traduzir); senão o que mais rende na sua página.
+      const format = formatFromText(rival.formatos[0]) ?? dossie.instagram?.melhorFormato?.format;
+      const objetivo = [
+        works ? `O que funciona para ${rival.name}: ${works}.` : "",
+        rival.pontoFraco ? `Ponto fraco deles: ${rival.pontoFraco}.` : "",
+        forca ? `Sua força: ${forca.count} avaliações elogiam o ${forca.tema}.` : "",
+        `Por que isso te destaca: mostre${forca ? ` o ${forca.tema}` : " o que a casa faz melhor"}${rival.pontoFraco ? " justamente onde o concorrente é criticado" : ""}, sem citar o nome dele nem prometer o que não está cadastrado.`,
+      ]
+        .filter(Boolean)
+        .join(" ");
+      return await ctx.runAction(internal.nina.generate, {
+        businessId,
+        userId: ctx.tenant.userId,
+        source: { kind: "contra_ataque", competitorId },
+        objetivo,
+        ...(format ? { format } : {}),
+      });
+    } catch (error) {
+      throw toUserError(error, "Não deu para montar o contra-ataque agora. Tente de novo em instantes.");
     }
   },
 });

@@ -1,7 +1,13 @@
 "use client";
 
-import { useQuery } from "convex/react";
-import { ExternalLink, Star } from "lucide-react";
+import { useAction, useQuery } from "convex/react";
+import { ExternalLink, Loader2, Star, Swords } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import type { Id } from "@/convex/_generated/dataModel";
+import { errorMessage } from "@/lib/errors";
 import { AppShell } from "@/components/app/app-shell";
 import { Section } from "@/components/app/ui-bits";
 import { api } from "@/convex/_generated/api";
@@ -16,6 +22,36 @@ export default function MercadoPage() {
     <AppShell title="Concorrentes" subtitle="O que os concorrentes da região fazem melhor — para aprender com eles sem copiar.">
       {(business) => <Market business={business} />}
     </AppShell>
+  );
+}
+
+/** O que funciona para o concorrente + o ponto fraco dele + a sua força → roteiro da Nina no Estúdio. */
+function CounterAttackButton({ businessId, competitorId, name }: { businessId: Id<"businesses">; competitorId: Id<"competitors">; name: string }) {
+  const run = useAction(api.theo.counterAttack);
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      className="mt-3"
+      disabled={busy}
+      aria-label={`Contra-atacar ${name}`}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          await run({ businessId, competitorId });
+          toast.success("Contra-ataque pronto para aprovação no Estúdio");
+          router.push("/estudio");
+        } catch (error) {
+          toast.error(errorMessage(error, "Não deu para montar o contra-ataque agora. Tente de novo."));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {busy ? <Loader2 className="animate-spin" /> : <Swords />} {busy ? "Nina roteirizando…" : "Contra-atacar"}
+    </Button>
   );
 }
 
@@ -140,6 +176,7 @@ function Market({ business }: { business: Doc<"businesses"> }) {
               </>
             )}
             {c.notes && <p className="text-muted-foreground text-sm">{c.notes}</p>}
+            <CounterAttackButton businessId={business._id} competitorId={c._id} name={c.name} />
             {c.sources.length > 0 && (
               <ul className="mt-3 space-y-1 border-t pt-3">
                 {c.sources.slice(0, 3).map((s) => (

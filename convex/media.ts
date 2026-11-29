@@ -19,6 +19,7 @@ import {
 } from "./lib/tenancy";
 import { cut, normalizeTag, stringList } from "./lib/text";
 import { DEMO_MEDIA, fallbackScenes, isDemoMediaPath, stockDescription } from "./lib/demoMedia";
+import { usageFromPosts } from "./lib/rotation";
 
 // base64 cresce ~33% e o Gemini aceita ~20 MB por request inline → ~14 MB de arquivo.
 const MAX_INLINE_BYTES = 14 * 1024 * 1024;
@@ -172,6 +173,49 @@ export const count = tenantQuery({
 export const libraryFor = internalQuery({
   args: { businessId: v.id("businesses"), userId: v.optional(v.id("users")) },
   handler: async (ctx, { businessId, userId }): Promise<Doc<"media">[]> => libraryRows(ctx, businessId, userId),
+});
+
+/**
+ * Rodízio: o post foi aprovado → cada mídia usada conta +1 e ganha a data de uso (uma vez por post).
+ * Chamado por posts.approve (que só passa por aqui na transição aprovacao → agendado).
+ */
+export async function markMediaUsed(ctx: MutationCtx, post: Pick<Doc<"posts">, "businessId" | "takes">, at = Date.now()): Promise<void> {
+  for (const mediaId of new Set(post.takes.map((t) => t.mediaId))) {
+    const m = await ctx.db.get(mediaId);
+    if (!m || m.businessId !== post.businessId) continue;
+    await ctx.db.patch(mediaId, { usageCount: (m.usageCount ?? 0) + 1, lastUsedAt: Math.max(m.lastUsedAt ?? 0, at) });
+  }
+}
+
+/**
+ * Backfill do rodízio a partir dos posts aprovados/publicados (idempotente: recalcula do zero).
+ * `npx convex run media:backfillUsage '{"businessId":"..."}'` (sem businessId: todos os negócios).
+ */
+export const backfillUsage = internalMutation({
+  args: { businessId: v.optional(v.id("businesses")) },
+  handler: async (ctx, { businessId }) => {
+    const businesses = businessId ? [businessId] : (await ctx.db.query("businesses").collect()).map((b) => b._id);
+    let updated = 0;
+    for (const id of businesses) {
+      const posts = await ctx.db
+        .query("posts")
+        .withIndex("by_business", (q) => q.eq("businessId", id))
+        .collect();
+      const usage = usageFromPosts(posts, Date.now());
+      const media = await ctx.db
+        .query("media")
+        .withIndex("by_business", (q) => q.eq("businessId", id))
+        .collect();
+      for (const m of media) {
+        const u = usage.get(m._id);
+        const next = { usageCount: u?.usageCount ?? 0, lastUsedAt: u?.lastUsedAt };
+        if ((m.usageCount ?? 0) === next.usageCount && m.lastUsedAt === next.lastUsedAt) continue;
+        await ctx.db.patch(m._id, next);
+        updated++;
+      }
+    }
+    return { businesses: businesses.length, updated };
+  },
 });
 
 export const remove = docMutation(

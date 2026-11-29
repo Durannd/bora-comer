@@ -29,7 +29,7 @@ import { linksByPost } from "./links";
 import { engagementRate, learnings, simulateMetrics, type Metrics, type PostFeatures } from "./lib/learning";
 import { docMutation, guestOwnerFromAuth, tenantQuery, viewerOf, visibleToViewer, type Tenant } from "./lib/tenancy";
 import { aspectValidator, LIMITS, normalizeSlides, parseHashtags, slideValidator, validateSlides } from "./lib/slides";
-import { publicMediaUrl } from "./media";
+import { markMediaUsed, publicMediaUrl } from "./media";
 
 const takeValidator = v.object({ mediaId: v.id("media"), start: v.number(), end: v.number(), overlay: v.string() });
 
@@ -245,6 +245,7 @@ export async function approvePost(ctx: MutationCtx, post: Doc<"posts">): Promise
     );
   }
   await ctx.db.patch(postId, { status: "agendado", scheduledFor, publishBlock: undefined });
+  await markMediaUsed(ctx, post);
   // Shotstack só como reserva: Reel já renderizado no navegador não é refeito na nuvem.
   if (process.env.SHOTSTACK_API_KEY && post.format === "reel" && post.render.status !== "pronto") {
     await ctx.db.patch(postId, { render: { status: "renderizando", provider: "shotstack" } });

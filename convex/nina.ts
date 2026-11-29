@@ -380,7 +380,13 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       // O dado que motivou: sempre um fato do dossiê (índice validado), nunca número livre do modelo.
       const fato = pickFato(dossie, script.dadoIndice, preferFonte);
       const metaAfetada = METAS.includes(script.metaAfetada as Meta) ? script.metaAfetada! : (fato?.meta ?? "engajamento");
-      const porque = script.rationale;
+      // O índice do fato é interno: "O dado [5] mostra que…" não vai para o dono.
+      const porque = script.rationale
+        .replace(/\b(?:o |os )?(?:dados?|fatos?)\s*\[\d+\](?:\s*(?:e|,)\s*\[\d+\])*\s*(?:mostra(?:m)?|indica(?:m)?|diz(?:em)?)?\s*(?:que\s*)?/gi, "")
+        .replace(/\s*\[\d+\]/g, "")
+        .replace(/^\s*,\s*(?:então\s*)?/i, "")
+        .replace(/^./, (c) => c.toUpperCase());
+      script.rationale = porque;
       // O dado vem na frente (depois só dos prefixos de aviso/diário): o corte de 400 caracteres come o fim, não ele.
       if (fato && !porque.toLowerCase().includes(fato.texto.slice(0, 24).toLowerCase()))
         script.rationale = porque.startsWith("⚠️") ? `${porque} Dado: ${fato.texto}.` : `Dado: ${fato.texto}. ${porque}`;

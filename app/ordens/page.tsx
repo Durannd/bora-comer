@@ -1,8 +1,6 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
 import { useState } from "react";
 import { AppShell } from "@/components/app/app-shell";
 import { WorkOrderCard } from "@/components/ops/work-order-card";
@@ -19,7 +17,7 @@ export default function OrdensPage() {
   return (
     <AppShell
       title="Ordens de serviço"
-      subtitle="O que o plano pediu para a equipe (operação, entrega e atendimento): com responsável, prazo e, depois, a conferência se as reclamações caíram."
+      subtitle="O que o plano pediu para a equipe, com responsável e prazo — e depois a conferência se as reclamações caíram."
     >
       {(business) => <Board business={business} />}
     </AppShell>
@@ -47,9 +45,6 @@ function Board({ business }: { business: Doc<"businesses"> }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3 text-sm">
-        <Link href="/plano" className="text-ember inline-flex items-center gap-1 hover:underline">
-          <ArrowLeft className="size-4" aria-hidden="true" /> Plano da semana
-        </Link>
         <span className="text-muted-foreground">
           {orders.length} {orders.length === 1 ? "ordem" : "ordens"}
           {overdue > 0 && (

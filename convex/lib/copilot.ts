@@ -220,8 +220,16 @@ export const TOOLS: ToolDef[] = [
   {
     name: "aprovar_post",
     description:
-      "Aprova e agenda um post no horário sugerido. Reel precisa do vídeo gerado. Chame quando o dono disser 'aprova', 'pode postar'.",
-    parameters: obj({ post_id: str("id do post.") }, ["post_id"]),
+      "Aprova um post da fila. Sem `quando`, o cartão PERGUNTA ao dono quando publicar (Publicar agora / Agendar / No horário sugerido). Com `quando` (o dono já disse), confirma aquele horário. Reel precisa do vídeo gerado. Chame quando o dono disser 'aprova', 'pode postar', 'agenda pra sexta'.",
+    parameters: obj(
+      {
+        post_id: str("id do post."),
+        quando: str(
+          "Só se o dono disse quando: 'agora', 'sugerido' (tanto faz/quando for melhor) ou o texto dele como veio (ex.: 'sexta à noite', 'amanhã 12h'); omita se ele só aprovou.",
+        ),
+      },
+      ["post_id"],
+    ),
     write: true,
     perm: "conteudo_publicar",
   },
@@ -251,7 +259,10 @@ export const TOOLS: ToolDef[] = [
     description:
       'Muda o horário de publicação de um post não publicado (antecipar ou adiar). Calcule a data a partir de "Agora é …" das instruções: "hoje às 19h" = a data de hoje com T19:00.',
     parameters: obj(
-      { post_id: str("id do post."), quando: str("Data e hora no fuso de Brasília, formato AAAA-MM-DDTHH:MM (ex.: 2026-12-01T19:30).") },
+      {
+        post_id: str("id do post."),
+        quando: str("Data e hora no fuso de Brasília: AAAA-MM-DDTHH:MM (ex.: 2026-12-01T19:30) ou o texto do dono (ex.: 'sexta à noite')."),
+      },
       ["post_id", "quando"],
     ),
     write: true,
@@ -455,6 +466,8 @@ export function buildSystemPrompt(
     ...(context.lastTurn ? [`Sua última resposta: ${wrapUntrusted("ultima_resposta", short(context.lastTurn, 900))}`] : []),
     // QA-A: pedidos que o modelo real respondia só com texto/oferta (eval tests/eval/bot-flows), sem cartão.
     'Pedidos que viram ação direto, sem oferecer antes: "responde as avaliações (boas/de elogio)" = busque as sem resposta e chame aprovar_resposta para até 5 delas na mesma volta, escrevendo o `texto` curto e caloroso de cada uma quando não houver rascunho (vira um cartão de lote); "quero aparecer no ChatGPT/nas IAs" = chame responder_pergunta_ia (pode citar o número da visibilidade_ia na mesma resposta). Se faltar mídia do assunto pedido, chame criar_rascunho_post mesmo assim com o tema e diga em uma frase que a Nina usa as fotos mais próximas.',
+    // QA-P1: aprovar pergunta quando publicar (o bot não escolhe o horário sozinho).
+    'Aprovar post: "aprova", "pode postar" (sem dizer quando) = chame aprovar_post SÓ com post_id: o cartão pergunta ao dono quando publicar (agora, agendar ou horário sugerido); não pergunte em texto nem escolha o horário. Se ele já disse quando ("pode postar agora", "agenda pra sexta à noite", "amanhã 12h"), passe isso em `quando` do aprovar_post (post ainda na fila: nunca publicar_agora nem reagendar_post, que são para post já agendado). Diga o nome do post na pergunta curta.',
     ...(context.prefs ? [`Preferências do dono (configuração do app, valem sempre): ${context.prefs}`] : []),
     ...(context.recentWork ? [`Feito recentemente: ${wrapUntrusted("feito_recentemente", short(context.recentWork, 600))}`] : []),
     ...(context.diary ? [`Diário de hoje (anotado pelo dono): ${wrapUntrusted("diario", short(context.diary, 400))}`] : []),

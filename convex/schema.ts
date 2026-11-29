@@ -344,6 +344,16 @@ export default defineSchema({
     // Idempotência: container criado na Graph API ANTES do media_publish. Numa nova tentativa, confere
     // se ele já foi publicado (status + mídias recentes) em vez de publicar de novo.
     publishAttempt: v.optional(v.object({ key: v.string(), at: v.number(), creationId: v.string(), contentKey: v.optional(v.string()) })),
+    // P1: o dono escolheu QUANDO publicar (agora, horário sugerido ou um horário dele) pelo chat, canal ou site.
+    // `at` igual ao scheduledFor vale como o OK do dono na hora da publicação (passa pela autonomia
+    // "só com OK"); `threadId`/`channel`: para onde vai o aviso de "publicado" (ou do que travou).
+    ownerChoice: v.optional(
+      v.object({
+        at: v.number(),
+        threadId: v.optional(v.id("chatThreads")),
+        channel: v.optional(v.union(v.literal("web"), v.literal("whatsapp"), v.literal("telegram"))),
+      }),
+    ),
     // Biblioteca por visitante: post criado por convidado da demo só aparece para ele.
     createdByUserId: v.optional(v.id("users")),
     // Diário do dia (convex/diary): o roteiro usou o que o dono anotou hoje → "baseado no diário de hoje".
@@ -509,6 +519,9 @@ export default defineSchema({
     // Demo com vários Telegrams (telegramLinks): a conversa é DESTA conta do Telegram (cada pessoa tem a
     // sua, todas no mesmo negócio). Sem campo = a conversa única do usuário (web, WhatsApp, Telegram).
     tgUserId: v.optional(v.string()),
+    // P1: o dono tocou em "Agendar" e o bot perguntou "Quando?": a próxima mensagem desta conversa é lida
+    // como data/hora (lib/schedule.parseWhenPtBr) até `expiresAt`. `messageId`: o cartão da escolha.
+    scheduleFlow: v.optional(v.object({ postId: v.id("posts"), messageId: v.id("chatMessages"), expiresAt: v.number() })),
   })
     .index("by_business", ["businessId", "updatedAt"])
     .index("by_business_user", ["businessId", "userId", "updatedAt"])

@@ -1,11 +1,12 @@
 "use client";
 
 import { useMutation } from "convex/react";
-import { AlertTriangle, Ban, Check, CheckCircle2, CircleAlert, Loader2, ShieldCheck, X } from "lucide-react";
+import { AlertTriangle, Ban, CalendarClock, Check, CheckCircle2, CircleAlert, Clock, Loader2, Send, ShieldCheck, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { formatWhenBr } from "@/convex/lib/schedule";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
@@ -17,6 +18,7 @@ type Item = NonNullable<Doc<"chatMessages">["pendingAction"]>;
  */
 export function ConfirmCard({ message }: { message: Doc<"chatMessages"> }) {
   const confirm = useMutation(api.copilot.confirmAction);
+  const choose = useMutation(api.copilot.chooseApproval);
   const [busy, setBusy] = useState<"sim" | "nao" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [finalStep, setFinalStep] = useState<string | null>(null);
@@ -28,6 +30,21 @@ export function ConfirmCard({ message }: { message: Doc<"chatMessages"> }) {
   const [title, ...rest] = batch ? [`Vou fazer ${items.length} coisas:`] : pending.label.split("\n\n");
   const resolved = items.every((i) => i.outcome);
   const outcome = batch ? undefined : pending.outcome;
+
+  // P1: aprovar sem horário → as 3 opções (Publicar agora / Agendar / No horário sugerido).
+  const choice = !batch && !resolved ? approvalChoice(pending) : null;
+  const pick = async (c: "agora" | "sugerido" | "agendar") => {
+    setBusy("sim");
+    setError(null);
+    try {
+      const res = await choose({ messageId: message._id, choice: c });
+      if (!res.ok) setError(res.message);
+    } catch (e) {
+      setError(errorMessage(e, "Não foi possível concluir a ação."));
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const run = async (accept: boolean, final = false) => {
     setBusy(accept ? "sim" : "nao");
@@ -107,7 +124,25 @@ export function ConfirmCard({ message }: { message: Doc<"chatMessages"> }) {
           <p className="mt-1 whitespace-pre-wrap">{finalStep.replace(/\*/g, "").replace(/\n\nToque em [\s\S]*$/, "")}</p>
         </div>
       )}
-      {!resolved && (
+      {choice && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button size="sm" disabled={busy !== null} onClick={() => void pick("agora")} className="bg-ember hover:bg-ember/90 text-white">
+            {busy ? <Loader2 className="animate-spin" /> : <Send />} Publicar agora
+          </Button>
+          <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void pick("agendar")}>
+            <CalendarClock /> Agendar
+          </Button>
+          {choice.suggestedAt !== undefined && (
+            <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void pick("sugerido")}>
+              <Clock /> No horário sugerido ({formatWhenBr(choice.suggestedAt)})
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => run(false)}>
+            <X /> Cancelar
+          </Button>
+        </div>
+      )}
+      {!resolved && !choice && (
         <div className="mt-3 flex gap-2">
           <Button
             size="sm"
@@ -125,6 +160,18 @@ export function ConfirmCard({ message }: { message: Doc<"chatMessages"> }) {
       )}
     </div>
   );
+}
+
+/** Cartão de aprovação ainda sem horário (aprovar_post sem `quando`): mesma regra de convex/copilot.approvalChoiceOf. */
+function approvalChoice(item: Item): { suggestedAt?: number } | null {
+  if (item.tool !== "aprovar_post" || item.outcome) return null;
+  try {
+    const args = JSON.parse(item.args) as { quando?: unknown; sugerido?: unknown };
+    if (args.quando !== undefined) return null;
+    return typeof args.sugerido === "number" ? { suggestedAt: args.sugerido } : {};
+  } catch {
+    return null;
+  }
 }
 
 function ItemOutcome({ outcome }: { outcome: NonNullable<Item["outcome"]> }) {

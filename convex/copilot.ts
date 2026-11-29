@@ -128,6 +128,7 @@ import {
   type PrefsRow,
 } from "./lib/autonomy";
 import { phoneVariants } from "./lib/whatsapp";
+import { isMessagingChannel, type Channel } from "./lib/messaging/types";
 import { isPraise } from "./lib/triage";
 
 type ToolCall = NonNullable<Doc<"chatMessages">["toolCalls"]>[number];
@@ -202,7 +203,7 @@ export async function activeThreadFor(
  */
 export async function openThread(
   ctx: MutationCtx,
-  args: { businessId: Id<"businesses">; userId: Id<"users">; title: string; channel?: "web" | "whatsapp"; now: number },
+  args: { businessId: Id<"businesses">; userId: Id<"users">; title: string; channel?: Channel; now: number },
 ): Promise<Id<"chatThreads">> {
   const previous = await ctx.db
     .query("chatThreads")
@@ -215,7 +216,7 @@ export async function openThread(
     title: args.title,
     createdAt: args.now,
     updatedAt: args.now,
-    ...(args.channel === "whatsapp" ? { channel: "whatsapp" as const } : {}),
+    ...(isMessagingChannel(args.channel) ? { channel: args.channel } : {}),
     ...(previous ? { previousThreadId: previous._id, ...(previous.summary ? { summary: previous.summary } : {}) } : {}),
   });
   if (previous) await ctx.scheduler.runAfter(0, internal.copilot.summarize, { threadId: previous._id, intoThreadId: id });
@@ -233,8 +234,9 @@ export async function startTurn(
     userId: Id<"users">;
     threadId?: Id<"chatThreads">;
     text: string;
-    channel?: "web" | "whatsapp";
+    channel?: Channel;
     phone?: string;
+    telegramUserId?: string;
     newThread?: boolean;
   },
 ): Promise<{ threadId: Id<"chatThreads">; messageId: Id<"chatMessages"> }> {
@@ -271,7 +273,7 @@ export async function startTurn(
     toolCalls: [],
     createdAt: now + 1,
     channel,
-    origin: { userId, ...(args.phone ? { phone: args.phone } : {}) },
+    origin: { userId, ...(args.phone ? { phone: args.phone } : {}), ...(args.telegramUserId ? { telegramUserId: args.telegramUserId } : {}) },
   });
   await ctx.scheduler.runAfter(0, internal.copilot.respond, { messageId });
   return { threadId: id, messageId };
@@ -345,6 +347,7 @@ export async function resolvePendingAction(
     accept,
     final,
     phone,
+    telegramUserId,
     channel,
   }: {
     msg: Doc<"chatMessages">;
@@ -353,7 +356,8 @@ export async function resolvePendingAction(
     accept: boolean;
     final?: boolean;
     phone?: string;
-    channel: "web" | "whatsapp";
+    telegramUserId?: string;
+    channel: Channel;
   },
 ): Promise<ConfirmResult> {
   const messageId = msg._id;
@@ -363,6 +367,8 @@ export async function resolvePendingAction(
   if (msg.origin && msg.origin.userId !== tenant.userId) throw new ConvexError("Essa conversa não foi encontrada.");
   if (phone && msg.origin?.phone && !samePhone(phone, msg.origin.phone))
     throw new ConvexError("Essa confirmação só vale do mesmo número que fez o pedido.");
+  if (telegramUserId && msg.origin?.telegramUserId && telegramUserId !== msg.origin.telegramUserId)
+    throw new ConvexError("Essa confirmação só vale da mesma conta do Telegram que fez o pedido.");
   if (items.every((i) => i.outcome)) {
     const failed = items.every((i) => i.outcome?.status === "erro");
     return { ok: !failed, message: "Esta ação já foi resolvida." };
@@ -392,6 +398,7 @@ export async function resolvePendingAction(
         const result = await executeWrite(ctx, tenant.businessId, tenant.role, item.tool, parseArgs(item.args), tenant.userId, thread._id, {
           channel,
           phone: phone ?? msg.origin?.phone,
+          telegramUserId: telegramUserId ?? msg.origin?.telegramUserId,
         });
         outcomes.set(index, { status: "confirmada", message: result });
       } catch (error) {
@@ -830,11 +837,11 @@ async function executeWrite(
   raw: Record<string, unknown>,
   userId: Id<"users">,
   threadId: Id<"chatThreads">,
-  origin: { channel: "web" | "whatsapp"; phone?: string } = { channel: "web" },
+  origin: { channel: Channel; phone?: string; telegramUserId?: string } = { channel: "web" },
 ): Promise<string> {
   // Trabalho assíncrono: ligado à conversa que pediu (o resultado ou a falha volta como mensagem, no canal do pedido).
   const job = (label: string, jobArgs: Record<string, unknown>) =>
-    startJob(ctx, { businessId, userId, threadId, tool, args: jobArgs, label, channel: origin.channel, phone: origin.phone });
+    startJob(ctx, { businessId, userId, threadId, tool, args: jobArgs, label, channel: origin.channel, phone: origin.phone, telegramUserId: origin.telegramUserId });
   // Revalida (ids do mesmo negócio, papel, estado): o estado pode ter mudado entre a proposta e o clique.
   const checked = await describeWrite(ctx.db, businessId, role, tool, raw, userId);
   if ("erro" in checked) throw new ConvexError(checked.erro);
@@ -1069,8 +1076,9 @@ async function startJob(
     tool: string;
     args: Record<string, unknown>;
     label: string;
-    channel?: "web" | "whatsapp";
+    channel?: Channel;
     phone?: string;
+    telegramUserId?: string;
   },
 ): Promise<Id<"copilotJobs">> {
   const now = Date.now();
@@ -1087,6 +1095,7 @@ async function startJob(
     nextRunAt: now,
     ...(job.channel ? { channel: job.channel } : {}),
     ...(job.phone ? { originPhone: job.phone } : {}),
+    ...(job.telegramUserId ? { originTelegramUserId: job.telegramUserId } : {}),
   });
   await ctx.scheduler.runAfter(0, internal.copilot.runJob, { jobId, attempt: 1 });
   return jobId;
@@ -1283,9 +1292,9 @@ export async function finishJobDoc(
     channel,
   });
   await ctx.db.patch(thread._id, { updatedAt: now });
-  // A entrega do WhatsApp só dispara sozinha na transição gerando→ok: aqui é explícita (texto e depois a prévia).
-  if (channel === "whatsapp")
-    await ctx.scheduler.runAfter(0, internal.whatsapp.deliverReply, { messageId, ...(post ? { previewPostId: post._id } : {}) });
+  // A entrega no canal só dispara sozinha na transição gerando→ok: aqui é explícita (texto e depois a prévia).
+  if (isMessagingChannel(channel))
+    await ctx.scheduler.runAfter(0, internal.messaging.deliverReply, { messageId, ...(post ? { previewPostId: post._id } : {}) });
 }
 
 function jobSuccessText(
@@ -1297,7 +1306,7 @@ function jobSuccessText(
 ): string {
   if (job.tool === "criar_rascunho_post" || agent === "nina") {
     if (!post) return "A Nina terminou o roteiro: está na fila de aprovação do Estúdio.";
-    const whatsapp = channel === "whatsapp";
+    const whatsapp = isMessagingChannel(channel);
     const notes: string[] = [];
     if (/roteiro base/i.test(post.rationale))
       notes.push("A IA estava fora do ar, então é um roteiro base: revise o texto antes de aprovar.");
@@ -1682,6 +1691,7 @@ export const executeAuto = internalMutation({
       const message = await executeWrite(ctx, tenant.businessId, tenant.role, tool, checked.args, tenant.userId, thread._id, {
         channel: channelOf(msg, thread),
         phone: msg.origin?.phone,
+        telegramUserId: msg.origin?.telegramUserId,
       });
       return { ok: true, message };
     } catch (error) {
@@ -1809,9 +1819,9 @@ export const patchMessage = internalMutation({
       const thread = await ctx.db.get(current.threadId);
       // Conversa única: entrega no WhatsApp só a resposta a uma pergunta que veio de lá. Resposta da web
       // libera a conversa: mensagens do Zap que esperavam na fila (por causa dela) ganham a vez.
-      if (channelOf(current, thread) === "whatsapp") await ctx.scheduler.runAfter(0, internal.whatsapp.deliverReply, { messageId });
+      if (isMessagingChannel(channelOf(current, thread))) await ctx.scheduler.runAfter(0, internal.messaging.deliverReply, { messageId });
       else if (thread?.userId)
-        await ctx.scheduler.runAfter(0, internal.whatsapp.drainQueueFor, { businessId: thread.businessId, userId: thread.userId });
+        await ctx.scheduler.runAfter(0, internal.messaging.drainQueueFor, { businessId: thread.businessId, userId: thread.userId });
     }
   },
 });
@@ -1825,7 +1835,7 @@ export const saveSummary = internalMutation({
 
 const iso = (ms?: number) => (ms ? new Date(ms).toISOString().slice(0, 10) : null);
 
-type ToolContext = { businessId: Id<"businesses">; userId: Id<"users"> | null; role: string };
+type ToolContext = { businessId: Id<"businesses">; userId: Id<"users"> | null; role: string; channel?: string };
 
 async function runReadTool(
   ctx: ActionCtx,
@@ -2231,13 +2241,15 @@ async function runReadTool(
       const p = rows.find((x) => x._id === args.post_id);
       if (!p) return { erro: "post não encontrado; use um id de posts_e_metricas" };
       if (!context.userId) return { erro: "conversa sem usuário" };
-      const res = await ctx.runAction(internal.whatsapp.sendPostPreview, {
+      // Pergunta veio de um canal: a prévia vai para ele; do app: para o canal preferido da pessoa.
+      const res = await ctx.runAction(internal.messaging.sendPostPreview, {
         businessId: context.businessId,
         userId: context.userId,
         postId: p._id,
+        ...(isMessagingChannel(context.channel) ? { provider: context.channel } : {}),
       });
       return res.sent > 0
-        ? { ok: true, aviso: "prévia enviada no WhatsApp de quem está conversando" }
+        ? { ok: true, aviso: `prévia enviada no ${context.channel === "telegram" ? "Telegram" : "WhatsApp"} de quem está conversando` }
         : {
             erro:
               res.reason ??
@@ -2584,8 +2596,8 @@ export const respond = internalAction({
           const library = stop === EMPTY_LIBRARY_MESSAGE || stop === LIBRARY_ANALYZING_MESSAGE;
           const sentence = `${stop.charAt(0).toUpperCase()}${stop.slice(1)}`.replace(/([^.!?])$/, "$1.");
           finalText = library
-            ? context.channel === "whatsapp"
-              ? libraryHint(stop, "whatsapp")
+            ? isMessagingChannel(context.channel)
+              ? libraryHint(stop, context.channel)
               : `${stop} Quando tiver fotos e vídeos de verdade no Estúdio, eu peço o roteiro à Nina.`
             : sentence;
           break;

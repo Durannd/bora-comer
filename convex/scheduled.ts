@@ -159,7 +159,7 @@ export const noticesTick = internalMutation({
           .query("memberships")
           .withIndex("by_business_user", (q) => q.eq("businessId", b._id))
           .take(50)
-      ).filter((m) => m.phone);
+      ).filter((m) => m.phone || m.telegramUserId);
       if (!members.length) continue;
       let pendingPosts: Array<{ _id: Id<"posts">; createdAt: number; createdByUserId?: Id<"users"> }> | null = null;
       for (const m of members) {
@@ -170,7 +170,7 @@ export const noticesTick = internalMutation({
         // Resumo: o dono sempre (padrão 19h); os outros só se ajustaram os avisos.
         if ((m.role === "dono" || prefs?.notices) && digestDue(prefs, now)) {
           await upsertNoticeMark(ctx, b._id, m.userId, prefs?._id, { lastDigestDay: brDayKey(now) });
-          await ctx.scheduler.runAfter(i++ * 5000, internal.whatsapp.sendDigest, { businessId: b._id, userId: m.userId });
+          await ctx.scheduler.runAfter(i++ * 5000, internal.messaging.sendDigest, { businessId: b._id, userId: m.userId });
         }
         if (!can(m.role, "conteudo_publicar")) continue;
         if (pendingPosts === null) {
@@ -190,7 +190,7 @@ export const noticesTick = internalMutation({
         const fresh = pendingPosts.filter((p) => p.createdAt > cut && (!p.createdByUserId || p.createdByUserId === m.userId));
         if (!fresh.length) continue;
         await upsertNoticeMark(ctx, b._id, m.userId, prefs?._id, { okNoticeAt: now });
-        await ctx.scheduler.runAfter(i++ * 5000, internal.whatsapp.okRequests, {
+        await ctx.scheduler.runAfter(i++ * 5000, internal.messaging.okRequests, {
           businessId: b._id,
           userId: m.userId,
           postIds: fresh.map((p) => p._id),

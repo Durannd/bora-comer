@@ -1,0 +1,230 @@
+// Núcleo do comportamento dos canais de mensagem (puro, igual para WhatsApp e Telegram): para onde vai
+// cada evento recebido e quais mensagens saem em cada passo (resposta, confirmação, prévia de post).
+// O que é do banco/rede fica em convex/messaging.ts; o que é de cada API fica nos adaptadores.
+import { MAX_INPUT_CHARS } from "../copilot";
+import { command, parseReplyId, replyId, splitMessage, toWhatsappText, type ReplyAction } from "../whatsapp";
+import { LIMITS, PROVIDER_LABEL, type InboundEvent, type OutMsg, type Provider } from "./types";
+
+// ---------- Textos ----------
+
+export const UNKNOWN_MESSAGE: Record<Provider, string> = {
+  whatsapp:
+    "Oi! Este número não está cadastrado no Boca a Boca. Peça ao dono do negócio para adicionar seu WhatsApp na tela Equipe e escreva de novo.",
+  telegram:
+    "Oi! Não reconheci sua conta no Boca a Boca. Conecte pelo app (Ajustes → Conectar Telegram) ou toque em *Compartilhar meu número*: vale o mesmo número cadastrado na tela Equipe.",
+};
+export const LIMIT_MESSAGE = "Recebi muitas mensagens em pouco tempo. Espere uns minutos e tente de novo.";
+const HELP_BODY =
+  'Sou o *Boca*, o copiloto do seu negócio. Por aqui dá para fazer tudo:\n1. Perguntar (texto ou áudio): avaliações, posts, plano, números\n2. Pedir: "faz um reel do brunch", "aprova a resposta", "roda a Lia" (várias coisas numa mensagem só)\n3. Mandar fotos e vídeos: entram na biblioteca da Nina\n4. Dizer o que posso fazer sozinho: "pode responder os elogios sem me perguntar"\n5. Avisos: "me manda o resumo às 21h"\n\nA conversa é a mesma do app. Tem mais de um negócio? Escreva *trocar negócio*.';
+export const HELP_MESSAGE: Record<Provider, string> = {
+  whatsapp: HELP_BODY,
+  telegram: `${HELP_BODY}\nPara desconectar este Telegram, mande /sair.`,
+};
+export const UNSUPPORTED_MESSAGE = "Por aqui eu entendo texto, áudio, fotos e vídeos.";
+export const GENERIC_ERROR = "Tive um problema agora. Tente de novo em instantes.";
+export const BUSINESS_NOT_FOUND = "Não achei esse negócio. Escreva *trocar negócio*.";
+export const MEDIA_ONLY_MESSAGE = "Por aqui a biblioteca aceita só fotos e vídeos.";
+export const NO_AUDIO_MESSAGE = "Ainda não consigo ouvir áudios por aqui. Pode escrever?";
+
+// ---------- Roteamento do evento ----------
+
+export type Route =
+  | { type: "unknown" }
+  | { type: "choose_business"; businessId: string }
+  | { type: "help" }
+  | { type: "confirm"; messageId: string; accept: boolean; final: boolean; kind: "confirmar" | "cancelar" | "confirmar_final" }
+  | { type: "post_decision"; postId: string; decision: "aprovar_post" | "rejeitar_post" }
+  | { type: "edit_post" }
+  | { type: "ask_business"; byCommand: boolean }
+  | { type: "no_current" }
+  | { type: "text"; text: string }
+  | { type: "audio" }
+  | { type: "media" }
+  | { type: "ignore" }
+  | { type: "unsupported" };
+
+/**
+ * Para onde vai o evento, na MESMA ordem para todos os provedores: identidade → botões (que resolvem o
+ * negócio pelo próprio documento) → escolha de negócio → conteúdo. Nada aqui é permissão: cada passo
+ * revalida papel e capacidade no banco.
+ */
+export function routeEvent(event: Pick<InboundEvent, "kind" | "payload">, who: { candidates: number; hasCurrent: boolean }): Route {
+  if (!who.candidates) return { type: "unknown" };
+  const action: ReplyAction | null = event.kind === "button" ? parseReplyId(event.payload.replyId) : null;
+  const cmd = event.kind === "text" && !event.payload.noCommand ? command(event.payload.text) : null;
+  if (action?.kind === "negocio") return { type: "choose_business", businessId: action.businessId };
+  if (cmd === "ajuda") return { type: "help" };
+  if (action?.kind === "confirmar" || action?.kind === "cancelar" || action?.kind === "confirmar_final")
+    return {
+      type: "confirm",
+      messageId: action.messageId,
+      accept: action.kind !== "cancelar",
+      final: action.kind === "confirmar_final",
+      kind: action.kind,
+    };
+  if (action?.kind === "aprovar_post" || action?.kind === "rejeitar_post")
+    return { type: "post_decision", postId: action.postId, decision: action.kind };
+  if (action?.kind === "editar_post") return { type: "edit_post" };
+  if (cmd === "trocar_negocio" || (!who.hasCurrent && who.candidates > 1)) return { type: "ask_business", byCommand: cmd === "trocar_negocio" };
+  if (!who.hasCurrent) return { type: "no_current" };
+  switch (event.kind) {
+    case "text":
+      return { type: "text", text: event.payload.text ?? "" };
+    case "audio":
+      return { type: "audio" };
+    case "image":
+    case "video":
+      return { type: "media" };
+    case "other":
+      if (event.payload.rawType === "document") return { type: "media" };
+      return event.payload.rawType === "reaction" ? { type: "ignore" } : { type: "unsupported" };
+    default:
+      return { type: "unsupported" };
+  }
+}
+
+/** Mídia aceita na biblioteca: só foto e vídeo com referência no provedor. Devolve o mime limpo. */
+export function libraryMime(event: Pick<InboundEvent, "payload">): string | null {
+  const mime = (event.payload.mimeType ?? "").split(";")[0].trim().toLowerCase();
+  return event.payload.mediaRef && /^(image|video)\//.test(mime) ? mime : null;
+}
+
+/** Várias mensagens seguidas viram uma pergunta só (as mais recentes, se passar do limite). */
+export function joinTexts(texts: string[]): string {
+  const joined = texts.filter(Boolean).join("\n");
+  return joined.length > MAX_INPUT_CHARS ? joined.slice(-MAX_INPUT_CHARS) : joined;
+}
+
+export function defaultFilename(provider: Provider, mime: string, at: number): string {
+  const ext =
+    mime
+      .split("/")[1]
+      ?.replace("jpeg", "jpg")
+      .replace(/[^a-z0-9]/g, "") || "bin";
+  return `${provider}-${new Date(at).toISOString().slice(0, 19).replace(/[:T]/g, "-")}.${ext}`;
+}
+
+export const mediaReceivedText = (video: boolean) => `Recebi ${video ? "o vídeo" : "a foto"}! Já está na biblioteca e a Nina está analisando…`;
+export const captionQuestion = (provider: Provider, video: boolean, caption: string) =>
+  `Mandei ${video ? "um vídeo" : "uma foto"} pela biblioteca do ${PROVIDER_LABEL[provider]} com esta legenda: ${caption}`;
+export const mediaTooBigText = (maxBytes: number) => `Arquivo acima de ${Math.round(maxBytes / (1024 * 1024))} MB. Envie um corte menor.`;
+
+// ---------- Mensagens de cada passo ----------
+
+export function businessListMessage(byCommand: boolean, candidates: Array<{ businessId: string; name: string }>): OutMsg {
+  return {
+    kind: "list",
+    body: byCommand ? "Com qual negócio você quer falar?" : "Seu número está em mais de um negócio. Com qual você quer falar?",
+    button: "Escolher negócio",
+    rows: candidates.map((c) => ({ id: replyId({ kind: "negocio", businessId: c.businessId }), title: c.name })),
+  };
+}
+
+export type ConfirmOutcome = { ok: boolean; message: string; needsFinal?: boolean; batch?: boolean };
+
+/** Resultado do botão ✅/✖️: o 2º toque (irreversível) ou o texto do resultado. */
+export function confirmMessages(out: ConfirmOutcome, route: { kind: "confirmar" | "cancelar" | "confirmar_final"; messageId: string }): OutMsg[] {
+  if (out.needsFinal)
+    return [
+      {
+        kind: "buttons",
+        body: out.message,
+        buttons: [
+          { id: replyId({ kind: "confirmar_final", messageId: route.messageId }), title: "Sim, pode fazer" },
+          { id: replyId({ kind: "cancelar", messageId: route.messageId }), title: "✖️ Cancelar" },
+        ],
+      },
+    ];
+  const text =
+    out.message === "Esta ação já foi resolvida."
+      ? out.message
+      : out.batch
+        ? toWhatsappText(out.message)
+        : out.ok
+          ? route.kind !== "cancelar"
+            ? `✅ Feito: ${out.message}.`
+            : "Cancelado."
+          : `Não deu: ${out.message}`;
+  return [{ kind: "text", text }];
+}
+
+export type ReplyData = {
+  content: string;
+  status: string;
+  pending: { label: string; count: number; irreversible: boolean } | null;
+};
+
+/** Resposta do copiloto: o texto (em pedaços) e, se houver ação pendente, os botões Confirmar/Cancelar. */
+export function replyMessages(data: ReplyData, messageId: string, provider: Provider): OutMsg[] {
+  const text = toWhatsappText(data.content) || (data.status === "erro" ? GENERIC_ERROR : "");
+  const messages: OutMsg[] = splitMessage(text, LIMITS[provider].maxText).map((t) => ({ kind: "text" as const, text: t }));
+  if (data.pending) {
+    const warn = data.pending.irreversible ? "\n\n⚠️ Tem coisa que não dá para desfazer: vou repetir o resumo antes." : "";
+    messages.push({
+      kind: "buttons",
+      body: `*Confirma?*\n${toWhatsappText(data.pending.label)}${warn}`,
+      buttons: [
+        { id: replyId({ kind: "confirmar", messageId }), title: data.pending.count > 1 ? "✅ Confirmar tudo" : "✅ Confirmar" },
+        { id: replyId({ kind: "cancelar", messageId }), title: "✖️ Cancelar" },
+      ],
+    });
+  }
+  return messages;
+}
+
+export const textMessages = (markdown: string, provider: Provider): OutMsg[] =>
+  splitMessage(toWhatsappText(markdown), LIMITS[provider].maxText).map((t) => ({ kind: "text" as const, text: t }));
+
+export type PreviewData = {
+  canPublish: boolean;
+  status: string;
+  format: string;
+  title: string;
+  caption: string;
+  videoUrl: string | null;
+  videoTooBig: boolean;
+  imageUrls: string[];
+};
+
+export const renderingText = (p: Pick<PreviewData, "format" | "title">) =>
+  p.format === "reel"
+    ? `🎬 *${p.title}*: estou gerando o vídeo agora. Em 1 ou 2 minutos eu mando aqui para você aprovar.`
+    : `🖼️ *${p.title}*: estou montando as imagens. Em instantes eu mando aqui para você aprovar.`;
+
+/**
+ * Prévia de um post: vídeo do Reel ou as imagens (carrossel/álbum), a legenda, o link da prévia completa
+ * e os botões "Aprovar e publicar" / "Editar no app" / "Rejeitar" (decisão só com conteudo_publicar).
+ */
+export function previewMessages(p: PreviewData, postId: string, link: string, provider: Provider): OutMsg[] {
+  const header = `*${p.title}*`;
+  const messages: OutMsg[] = [];
+  if (p.videoUrl && !p.videoTooBig) {
+    messages.push({ kind: "video", link: p.videoUrl, caption: `${header}\n\n${p.caption}` });
+  } else if (p.imageUrls.length) {
+    messages.push({ kind: "images", links: p.imageUrls.slice(0, LIMITS[provider].maxImagesPerGroup), caption: `${header}\n\n${p.caption}` });
+  } else {
+    messages.push({ kind: "text", text: `${header}\n\n${p.caption}` });
+  }
+  if (p.videoUrl && p.videoTooBig)
+    messages.push({ kind: "text", text: `O vídeo é grande para o ${PROVIDER_LABEL[provider]}. Assista aqui: ${p.videoUrl}` });
+  messages.push({
+    kind: "text",
+    text:
+      p.format === "reel" && !p.videoUrl
+        ? `🎬 *Veja o Reel* e toque em *Gerar vídeo* (abre no celular, vale 48 h):\n${link}\n\nAssim que o vídeo ficar pronto, eu mando ele aqui.`
+        : `👀 Prévia completa, do jeito que vai para o Instagram (vale 48 h):\n${link}`,
+  });
+  const pendingDecision = p.status === "aprovacao" || p.status === "agendado";
+  const buttons = [
+    ...(p.canPublish && pendingDecision ? [{ id: replyId({ kind: "aprovar_post", postId }), title: "Aprovar e publicar" }] : []),
+    { id: replyId({ kind: "editar_post", postId }), title: "Editar no app" },
+    ...(p.canPublish && p.status === "aprovacao" ? [{ id: replyId({ kind: "rejeitar_post", postId }), title: "Rejeitar" }] : []),
+  ];
+  messages.push({
+    kind: "buttons",
+    body: p.canPublish ? "O que faço com este post?" : "Seu papel não aprova posts; dá para ver e editar no app.",
+    buttons,
+  });
+  return messages;
+}
+

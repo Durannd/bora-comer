@@ -286,10 +286,12 @@ function ThreadList({
 }
 
 /** Selo das mensagens trocadas pelo WhatsApp (a conversa é a mesma nos dois canais). */
-function ViaWhatsapp({ className }: { className?: string }) {
+function ViaChannel({ channel, className }: { channel?: string; className?: string }) {
+  if (channel !== "whatsapp" && channel !== "telegram") return null;
   return (
     <span className={cn("text-muted-foreground inline-flex items-center gap-1 text-[11px]", className)}>
-      <MessageCircle className="size-3 text-emerald-600" aria-hidden="true" /> via WhatsApp
+      <MessageCircle className={cn("size-3", channel === "telegram" ? "text-sky-600" : "text-emerald-600")} aria-hidden="true" />
+      {channel === "telegram" ? "via Telegram" : "via WhatsApp"}
     </span>
   );
 }
@@ -350,7 +352,7 @@ function ChatMessage({ message, onPick }: { message: Doc<"chatMessages">; onPick
           <Bubble align="end" variant="default">
             <BubbleContent className="whitespace-pre-wrap">{message.content}</BubbleContent>
           </Bubble>
-          {message.channel === "whatsapp" && <ViaWhatsapp className="self-end" />}
+          <ViaChannel channel={message.channel} className="self-end" />
         </MessageContent>
       </Message>
     );
@@ -379,7 +381,7 @@ function ChatMessage({ message, onPick }: { message: Doc<"chatMessages">; onPick
             </BubbleContent>
           </Bubble>
         )}
-        {message.channel === "whatsapp" && message.status !== "gerando" && <ViaWhatsapp />}
+        {message.status !== "gerando" && <ViaChannel channel={message.channel} />}
         {message.pendingAction && <ConfirmCard message={message} />}
         {/* Sugestões só depois de o texto terminar de aparecer. */}
         {onPick && message.status === "ok" && reveal.done && !!message.suggestions?.length && (

@@ -1,0 +1,290 @@
+// Telegram: identidade (vínculo pelo app com código de uso único, ou pelo contato compartilhado), registro
+// dos envios e o setup do webhook. O comportamento do copiloto é o MESMO do WhatsApp (convex/messaging).
+//
+// Identidade segura: o Telegram não entrega o telefone. A conta (from.id) só vira membro por
+//  (a) /start <código> gerado em Ajustes (uso único, 15 min, ligado à membership + usuário; só o hash no
+//      banco; até 5 tentativas erradas por conta em 10 min), ou
+//  (b) contato compartilhado que é o PRÓPRIO número (contact.user_id === from.id) e bate com
+//      memberships.phone (mesma normalização do WhatsApp).
+// Papel e capacidade são reconferidos a cada passo (candidatesFor → membershipOf). /sair desvincula.
+import { ConvexError, v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internalAction, internalMutation, type MutationCtx } from "./_generated/server";
+import { ingestRows, preferredChannel } from "./messaging";
+import {
+  botUsername,
+  deepLink,
+  hashLinkCode,
+  LINK_ATTEMPTS,
+  LINK_CODE_TTL_MS,
+  linkCodeUsable,
+  newLinkCode,
+  TELEGRAM_API,
+  telegramConfig,
+} from "./lib/messaging/telegram";
+import { tenantMutation, tenantQuery, membershipOf } from "./lib/tenancy";
+import { phoneVariants } from "./lib/whatsapp";
+
+const eventValidator = v.object({
+  updateId: v.string(),
+  tgUserId: v.string(),
+  kind: v.string(),
+  payload: v.string(),
+});
+
+/** Webhook (convex/telegramHttp) → mesma ingestão do WhatsApp: idempotência por update_id, rate limit, fila. */
+export const ingest = internalMutation({
+  args: { events: v.array(eventValidator) },
+  handler: (ctx, { events }) =>
+    ingestRows(
+      ctx,
+      "telegram",
+      events.map((e) => ({ key: e.updateId, address: e.tgUserId, type: e.kind, payload: e.payload })),
+    ),
+});
+
+export const logOutbound = internalMutation({
+  args: {
+    rows: v.array(
+      v.object({
+        tgUserId: v.string(),
+        kind: v.string(),
+        status: v.union(v.literal("enviada"), v.literal("erro"), v.literal("desligado")),
+        preview: v.string(),
+        messageId: v.optional(v.string()),
+        error: v.optional(v.string()),
+      }),
+    ),
+  },
+  handler: async (ctx, { rows }): Promise<void> => {
+    const at = Date.now();
+    for (const row of rows) await ctx.db.insert("telegramOutbound", { ...row, at });
+  },
+});
+
+// ---------- Vínculo ----------
+
+async function sessionOf(ctx: MutationCtx, tgUserId: string): Promise<Doc<"telegramSessions">> {
+  const found = await ctx.db
+    .query("telegramSessions")
+    .withIndex("by_user", (q) => q.eq("tgUserId", tgUserId))
+    .unique();
+  if (found) return found;
+  const id = await ctx.db.insert("telegramSessions", { tgUserId, lastInboundAt: Date.now() });
+  return (await ctx.db.get(id))!;
+}
+
+type LinkResult = { ok: true; names: string[] } | { ok: false; reason: "invalido" | "limite" };
+
+/** Conta tentativa errada (e diz se passou do limite). */
+async function bumpAttempts(ctx: MutationCtx, session: Doc<"telegramSessions">, now: number): Promise<LinkResult> {
+  const inWindow = session.linkAttemptsAt !== undefined && now - session.linkAttemptsAt < LINK_ATTEMPTS.windowMs;
+  const attempts = (inWindow ? (session.linkAttempts ?? 0) : 0) + 1;
+  await ctx.db.patch(session._id, { linkAttempts: attempts, linkAttemptsAt: inWindow ? session.linkAttemptsAt : now });
+  return { ok: false, reason: attempts > LINK_ATTEMPTS.max ? "limite" : "invalido" };
+}
+
+const overLimit = (session: Doc<"telegramSessions">, now: number) =>
+  session.linkAttemptsAt !== undefined && now - session.linkAttemptsAt < LINK_ATTEMPTS.windowMs && (session.linkAttempts ?? 0) >= LINK_ATTEMPTS.max;
+
+/** /start com formato de código inválido: conta como tentativa errada. */
+export const failLinkAttempt = internalMutation({
+  args: { tgUserId: v.string() },
+  handler: async (ctx, { tgUserId }): Promise<LinkResult> => {
+    const session = await sessionOf(ctx, tgUserId);
+    const now = Date.now();
+    if (overLimit(session, now)) return { ok: false, reason: "limite" };
+    return bumpAttempts(ctx, session, now);
+  },
+});
+
+/**
+ * /start <código>: consome o código (uma vez, dentro de 15 min) e liga a conta à membership de quem o
+ * gerou. Uma conta do Telegram é de UMA pessoa: vínculos dela com memberships de outro usuário caem.
+ */
+export const linkByCode = internalMutation({
+  args: { tgUserId: v.string(), codeHash: v.string() },
+  handler: async (ctx, { tgUserId, codeHash }): Promise<LinkResult> => {
+    const session = await sessionOf(ctx, tgUserId);
+    const now = Date.now();
+    if (overLimit(session, now)) return { ok: false, reason: "limite" };
+    const row = await ctx.db
+      .query("telegramLinkCodes")
+      .withIndex("by_hash", (q) => q.eq("codeHash", codeHash))
+      .unique();
+    if (!row || !linkCodeUsable(row, now)) return bumpAttempts(ctx, session, now);
+    await ctx.db.patch(row._id, { usedAt: now });
+    const membership = await ctx.db.get(row.membershipId);
+    const tenant = membership ? await membershipOf(ctx, row.userId, row.businessId) : null;
+    if (!membership || !tenant || membership.userId !== row.userId || membership.businessId !== row.businessId)
+      return bumpAttempts(ctx, session, now);
+    const others = await ctx.db
+      .query("memberships")
+      .withIndex("by_telegram_user", (q) => q.eq("telegramUserId", tgUserId))
+      .take(50);
+    for (const m of others) if (m.userId !== row.userId) await ctx.db.patch(m._id, { telegramUserId: undefined });
+    await ctx.db.patch(membership._id, { telegramUserId: tgUserId });
+    await ctx.db.patch(session._id, {
+      businessId: tenant.businessId,
+      userId: tenant.userId,
+      threadId: undefined,
+      pendingInboundId: undefined,
+      linkAttempts: undefined,
+      linkAttemptsAt: undefined,
+      unknownNoticeAt: undefined,
+    });
+    return { ok: true, names: [tenant.business.name] };
+  },
+});
+
+/**
+ * Contato compartilhado (já conferido: é o número da própria conta). Liga a conta a TODAS as memberships
+ * com esse telefone, como o WhatsApp reconhece o número. Nenhuma: null (mensagem fixa de "não reconhecido").
+ */
+export const linkByPhone = internalMutation({
+  args: { tgUserId: v.string(), phone: v.string() },
+  handler: async (ctx, { tgUserId, phone }): Promise<string[] | null> => {
+    const names: string[] = [];
+    const seen = new Set<string>();
+    for (const variant of phoneVariants(phone)) {
+      const rows = await ctx.db
+        .query("memberships")
+        .withIndex("by_phone", (q) => q.eq("phone", variant))
+        .take(20);
+      for (const m of rows) {
+        if (seen.has(m._id)) continue;
+        seen.add(m._id);
+        const tenant = await membershipOf(ctx, m.userId, m.businessId);
+        if (!tenant) continue;
+        await ctx.db.patch(m._id, { telegramUserId: tgUserId });
+        names.push(tenant.business.name);
+      }
+    }
+    if (!names.length) return null;
+    const session = await sessionOf(ctx, tgUserId);
+    await ctx.db.patch(session._id, { businessId: undefined, userId: undefined, threadId: undefined, unknownNoticeAt: undefined });
+    return [...new Set(names)].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  },
+});
+
+async function unlinkAll(ctx: MutationCtx, tgUserId: string, onlyUser?: Id<"users">): Promise<void> {
+  const rows = await ctx.db
+    .query("memberships")
+    .withIndex("by_telegram_user", (q) => q.eq("telegramUserId", tgUserId))
+    .take(50);
+  for (const m of rows) if (!onlyUser || m.userId === onlyUser) await ctx.db.patch(m._id, { telegramUserId: undefined });
+  const left = rows.some((m) => onlyUser && m.userId !== onlyUser);
+  if (!left) {
+    const session = await ctx.db
+      .query("telegramSessions")
+      .withIndex("by_user", (q) => q.eq("tgUserId", tgUserId))
+      .unique();
+    if (session) await ctx.db.delete(session._id);
+  }
+}
+
+/** /sair: a conta deixa de ser reconhecida em todos os negócios. */
+export const unlinkAccount = internalMutation({
+  args: { tgUserId: v.string() },
+  handler: (ctx, { tgUserId }) => unlinkAll(ctx, tgUserId),
+});
+
+// ---------- Ajustes (app) ----------
+
+/** Estado do Telegram do usuário neste negócio (e do canal dos avisos). */
+export const linkStatus = tenantQuery({
+  args: {},
+  handler: async (ctx, { businessId }) => {
+    const membership = await ctx.db
+      .query("memberships")
+      .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", ctx.tenant.userId))
+      .unique();
+    const prefs = await ctx.db
+      .query("ownerPrefs")
+      .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", ctx.tenant.userId))
+      .unique();
+    const effective = await preferredChannel(ctx, businessId, ctx.tenant.userId);
+    return {
+      configured: telegramConfig() !== null && botUsername(process.env.TELEGRAM_BOT_USERNAME) !== null,
+      botUsername: botUsername(process.env.TELEGRAM_BOT_USERNAME),
+      linked: Boolean(membership?.telegramUserId),
+      hasWhatsapp: Boolean(membership?.phone),
+      noticeChannel: prefs?.noticeChannel ?? null,
+      effectiveChannel: effective?.provider ?? null,
+    };
+  },
+});
+
+/**
+ * "Conectar Telegram": código de uso único (15 min) ligado a esta membership e a este usuário, e o deep
+ * link t.me/<bot>?start=<código>. Gerar um novo invalida o anterior; até 5 por 15 min.
+ */
+export const createLinkCode = tenantMutation({
+  args: {},
+  handler: async (ctx, { businessId }): Promise<{ link: string; expiresAt: number }> => {
+    const username = botUsername(process.env.TELEGRAM_BOT_USERNAME);
+    if (!username || !telegramConfig()) throw new ConvexError("O Telegram ainda não está configurado neste ambiente.");
+    const membership = await ctx.db
+      .query("memberships")
+      .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", ctx.tenant.userId))
+      .unique();
+    if (!membership) throw new ConvexError("Sem acesso a este negócio.");
+    const now = Date.now();
+    const recent = await ctx.db
+      .query("telegramLinkCodes")
+      .withIndex("by_membership", (q) => q.eq("membershipId", membership._id).gte("createdAt", now - LINK_CODE_TTL_MS))
+      .collect();
+    if (recent.length >= 5) throw new ConvexError("Muitos códigos em pouco tempo. Espere uns minutos.");
+    for (const r of recent) if (r.usedAt === undefined) await ctx.db.patch(r._id, { usedAt: now });
+    const code = newLinkCode();
+    const expiresAt = now + LINK_CODE_TTL_MS;
+    await ctx.db.insert("telegramLinkCodes", {
+      codeHash: await hashLinkCode(code),
+      businessId,
+      userId: ctx.tenant.userId,
+      membershipId: membership._id,
+      expiresAt,
+      createdAt: now,
+    });
+    return { link: deepLink(username, code), expiresAt };
+  },
+});
+
+/** Desconecta o Telegram do usuário (em todos os negócios dele; outras pessoas não são afetadas). */
+export const unlink = tenantMutation({
+  args: {},
+  handler: async (ctx, { businessId }): Promise<void> => {
+    const membership = await ctx.db
+      .query("memberships")
+      .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", ctx.tenant.userId))
+      .unique();
+    if (membership?.telegramUserId) await unlinkAll(ctx, membership.telegramUserId, ctx.tenant.userId);
+  },
+});
+
+// ---------- Setup ----------
+
+/**
+ * `npx convex run telegram:setupWebhook`: registra o webhook com as envs (TELEGRAM_BOT_TOKEN,
+ * TELEGRAM_WEBHOOK_SECRET) em <CONVEX_SITE_URL>/telegram/webhook, só com message e callback_query.
+ * Devolve só o resultado (nunca o token nem o segredo).
+ */
+export const setupWebhook = internalAction({
+  args: {},
+  handler: async (): Promise<{ ok: boolean; url: string; description?: string }> => {
+    const cfg = telegramConfig();
+    if (!cfg) throw new Error("Defina TELEGRAM_BOT_TOKEN e TELEGRAM_WEBHOOK_SECRET (A-Z, a-z, 0-9, _ e -) no Convex.");
+    const site = (process.env.CONVEX_SITE_URL ?? "").replace(/\/+$/, "");
+    if (!/^https:\/\//.test(site)) throw new Error("CONVEX_SITE_URL ausente ou sem https.");
+    const url = `${site}/telegram/webhook`;
+    const res = await fetch(`${TELEGRAM_API}/bot${cfg.token}/setWebhook`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, secret_token: cfg.secret, allowed_updates: ["message", "callback_query"], drop_pending_updates: true }),
+      signal: AbortSignal.timeout(20000),
+    });
+    const out = (await res.json().catch(() => ({}))) as { ok?: boolean; description?: string };
+    const description = out.description?.split(cfg.token).join("<token>").split(cfg.secret).join("<segredo>");
+    return { ok: Boolean(out.ok), url, ...(description ? { description } : {}) };
+  },
+});

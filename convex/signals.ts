@@ -89,7 +89,7 @@ export const saveAnalysis = internalMutation({
     for (const businessId of alerted) await ctx.scheduler.runAfter(0, internal.alerts.notify, { businessId });
     // Urgente: avaliação negativa nova vai na hora para o WhatsApp de quem responde avaliações.
     for (const [businessId, signalIds] of urgent)
-      await ctx.scheduler.runAfter(0, internal.whatsapp.urgentReviews, { businessId, signalIds: signalIds.slice(0, 3) });
+      await ctx.scheduler.runAfter(0, internal.messaging.urgentReviews, { businessId, signalIds: signalIds.slice(0, 3) });
   },
 });
 
@@ -139,7 +139,7 @@ async function autoApprove(ctx: MutationCtx, signalId: Id<"signals">): Promise<v
   const type = autoReplyDecision(signal, isPraise(signal), (t) => modes.get(t) ?? { mode: "so_com_ok" }, problem);
   if (!type) return;
   await markApproved(ctx, signal, signal.replyDraft, undefined, `auto-${brDayKey(Date.now())}`);
-  await ctx.scheduler.runAfter(0, internal.whatsapp.notifyEvent, {
+  await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {
     businessId: signal.businessId,
     kind: "auto",
     text: `✅ Respondi sozinho ${type === "resposta_positiva" ? "um elogio" : "uma reclamação"}${signal.rating ? ` (${signal.rating}★ no ${signal.source})` : ""}: “${signal.replyDraft.slice(0, 160)}”`,

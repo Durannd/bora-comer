@@ -65,10 +65,14 @@ export default defineSchema({
     createdAt: v.number(),
     // WhatsApp do membro (E.164 só dígitos, ex.: 5541999990000): o copiloto no WhatsApp reconhece a pessoa por ele.
     phone: v.optional(v.string()),
+    // Telegram do membro (from.id do Bot API, em texto): vinculado pelo código de Ajustes ou pelo contato
+    // compartilhado que bate com `phone` (convex/telegram). Sem campo = Telegram não conectado.
+    telegramUserId: v.optional(v.string()),
   })
     .index("by_user", ["userId"])
     .index("by_business_user", ["businessId", "userId"])
-    .index("by_phone", ["phone"]),
+    .index("by_phone", ["phone"])
+    .index("by_telegram_user", ["telegramUserId"]),
 
   // Convites da tela Equipe: quem entrar pelo link mágico com este e-mail vira membro com o papel indicado.
   invites: defineTable({
@@ -494,7 +498,7 @@ export default defineSchema({
     updatedAt: v.number(),
     // Canal em que a conversa NASCEU (sem campo = web). A conversa é uma só para web e WhatsApp: o canal
     // de cada resposta vem de chatMessages.channel (este campo só vale para mensagens antigas, sem canal).
-    channel: v.optional(v.literal("whatsapp")),
+    channel: v.optional(v.union(v.literal("whatsapp"), v.literal("telegram"))),
     // Janela de memória (lib/autonomy.threadExpired): última pergunta do usuário e quantas trocas houve.
     lastUserAt: v.optional(v.number()),
     userTurns: v.optional(v.number()),
@@ -564,9 +568,10 @@ export default defineSchema({
     // arma; só o 2º clique (até 10 min depois) executa.
     armedAt: v.optional(v.number()),
     // Canal desta mensagem (sem campo = canal da conversa). A resposta vai para o canal da pergunta.
-    channel: v.optional(v.union(v.literal("web"), v.literal("whatsapp"))),
-    // Quem originou o turno: a confirmação só vale do mesmo usuário (e, no WhatsApp, do mesmo telefone).
-    origin: v.optional(v.object({ userId: v.id("users"), phone: v.optional(v.string()) })),
+    channel: v.optional(v.union(v.literal("web"), v.literal("whatsapp"), v.literal("telegram"))),
+    // Quem originou o turno: a confirmação só vale do mesmo usuário (e, no WhatsApp, do mesmo telefone;
+    // no Telegram, da mesma conta).
+    origin: v.optional(v.object({ userId: v.id("users"), phone: v.optional(v.string()), telegramUserId: v.optional(v.string()) })),
     // Ações que a autonomia executou sozinha neste turno (para o resumo e para a tela).
     autoDone: v.optional(v.array(v.object({ tool: v.string(), label: v.string(), result: v.string() }))),
     // Perguntas de continuação clicáveis (determinísticas, a partir das ferramentas usadas).
@@ -597,8 +602,9 @@ export default defineSchema({
     nextRunAt: v.optional(v.number()),
     lastError: v.optional(v.string()),
     // Canal para onde vai o aviso de "terminou" (sem campo = canal da conversa) e o telefone que pediu.
-    channel: v.optional(v.union(v.literal("web"), v.literal("whatsapp"))),
+    channel: v.optional(v.union(v.literal("web"), v.literal("whatsapp"), v.literal("telegram"))),
     originPhone: v.optional(v.string()),
+    originTelegramUserId: v.optional(v.string()),
   })
     .index("by_business", ["businessId", "createdAt"])
     .index("by_thread", ["threadId", "createdAt"]),
@@ -663,6 +669,60 @@ export default defineSchema({
   })
     .index("by_phone", ["phone", "at"])
     .index("by_wamid", ["wamid"]),
+
+  // Copiloto no Telegram (convex/telegram + convex/messaging): espelho das tabelas do WhatsApp.
+  // Cada update recebido (idempotência pelo update_id, rate limit por conta). Conteúdo apagado depois.
+  telegramInbound: defineTable({
+    updateId: v.string(),
+    tgUserId: v.string(), // from.id (chat privado: é também o chat_id da resposta)
+    kind: v.string(),
+    payload: v.optional(v.string()),
+    status: v.union(v.literal("recebida"), v.literal("processada"), v.literal("limitada"), v.literal("erro"), v.literal("na_fila")),
+    at: v.number(),
+  })
+    .index("by_update", ["updateId"])
+    .index("by_user", ["tgUserId", "at"]),
+
+  // Sessão por conta do Telegram: negócio/usuário/conversa ativos (sem janela de 24h no Telegram).
+  telegramSessions: defineTable({
+    tgUserId: v.string(),
+    userId: v.optional(v.id("users")),
+    businessId: v.optional(v.id("businesses")),
+    threadId: v.optional(v.id("chatThreads")),
+    lastInboundAt: v.number(),
+    pendingInboundId: v.optional(v.id("telegramInbound")),
+    unknownNoticeAt: v.optional(v.number()),
+    limitNoticeAt: v.optional(v.number()),
+    // /start com código errado: tentativas na janela (trava força bruta).
+    linkAttempts: v.optional(v.number()),
+    linkAttemptsAt: v.optional(v.number()),
+  })
+    .index("by_user", ["tgUserId"])
+    .index("by_thread", ["threadId"]),
+
+  telegramOutbound: defineTable({
+    tgUserId: v.string(),
+    kind: v.string(),
+    status: v.union(v.literal("enviada"), v.literal("erro"), v.literal("desligado")),
+    preview: v.string(),
+    messageId: v.optional(v.string()),
+    error: v.optional(v.string()),
+    at: v.number(),
+  }).index("by_user", ["tgUserId", "at"]),
+
+  // Código de vínculo do botão "Conectar Telegram" (Ajustes): uso único, 15 min, ligado à membership e ao
+  // usuário. Só o SHA-256 do código fica no banco.
+  telegramLinkCodes: defineTable({
+    codeHash: v.string(),
+    businessId: v.id("businesses"),
+    userId: v.id("users"),
+    membershipId: v.id("memberships"),
+    expiresAt: v.number(),
+    usedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_hash", ["codeHash"])
+    .index("by_membership", ["membershipId", "createdAt"]),
 
   // Chaves de API por negócio, cifradas com AES-GCM (INTEGRATIONS_KEY). Nunca voltam ao cliente.
   integrations: defineTable({
@@ -783,6 +843,8 @@ export default defineSchema({
     okNoticeAt: v.optional(v.number()),
     // Quando a autonomia de respostas foi ligada: só avaliações que chegarem depois são aprovadas sozinhas.
     autonomySince: v.optional(v.number()),
+    // Canal dos avisos, do resumo diário e das prévias (sem campo = o último canal usado; com um só, esse).
+    noticeChannel: v.optional(v.union(v.literal("whatsapp"), v.literal("telegram"))),
     updatedAt: v.number(),
   })
     .index("by_business_user", ["businessId", "userId"])

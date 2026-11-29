@@ -44,7 +44,7 @@ type Handles = {
   smileBase: number;
   cheekBase: number;
   /** (D2) Pálpebras (giram para piscar), íris (seguem o olhar), cotovelos e quadril (balanço de peso). */
-  lids?: Array<{ obj: THREE.Object3D; open: number; closed: number }>;
+  lids?: Array<{ obj: THREE.Object3D; open: number; closed: number; low?: THREE.Object3D; glints?: THREE.Object3D }>;
   irises?: THREE.Object3D[];
   elbows?: THREE.Object3D[];
   hips?: THREE.Object3D;
@@ -387,7 +387,7 @@ function headGeometry(h: Head): THREE.BufferGeometry {
 
 // ---------- olhos, sobrancelhas, boca, bochechas ----------
 
-type EyeParts = { group: THREE.Group; lid: THREE.Object3D; iris: THREE.Object3D };
+type EyeParts = { group: THREE.Group; lid: THREE.Object3D; lowLid: THREE.Object3D; iris: THREE.Object3D; glints: THREE.Object3D };
 
 /**
  * Olho embutido: esclera, íris com anel, pupila, dois reflexos, pálpebra (casca que gira) e linha de cílios.
@@ -402,36 +402,41 @@ function buildEye(size: number, iris: string, lidColor: string, lashColor: strin
   const irisG = new THREE.Group();
   g.add(irisG);
   const glint = new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false });
+  const glints = new THREE.Group();
+  g.add(glints);
   if (toon) {
     // Bichinho: o "olho" é a própria íris escura; brilho grande + pequeno.
     const hi1 = mesh(sphere(size * 0.3, 20, 14), glint, [size * 0.3, size * 0.36, size * 0.92], [1, 1, 0.35]);
     const hi2 = mesh(sphere(size * 0.13, 16, 10), glint, [-size * 0.28, -size * 0.32, size * 0.94], [1, 1, 0.35]);
     for (const m of [hi1, hi2]) m.castShadow = false;
-    g.add(hi1, hi2);
+    glints.add(hi1, hi2);
   } else {
-    const ring = mesh(sphere(size * 0.68, 40, 28), mat(shade(iris, 0.5), "eye"), [0, 0, size * 0.83], [1, 1, 0.42]);
-    const irisM = mesh(sphere(size * 0.6, 40, 28), mat(shade(iris, 1.15), "eye"), [0, 0, size * 0.87], [1, 1, 0.42]);
-    const pupil = mesh(sphere(size * 0.3, 28, 18), mat("#0b0705", "eye"), [0, 0, size * 1.0], [1, 1, 0.38]);
-    const hi1 = mesh(sphere(size * 0.17, 20, 14), glint, [size * 0.2, size * 0.24, size * 1.12], [1, 1, 0.3]);
-    const hi2 = mesh(sphere(size * 0.07, 16, 10), glint, [-size * 0.18, -size * 0.2, size * 1.12], [1, 1, 0.3]);
+    const ring = mesh(sphere(size * 0.68, 40, 28), mat(shade(iris, 0.5), "eye"), [0, 0, size * 0.72], [1, 1, 0.42]);
+    const irisM = mesh(sphere(size * 0.6, 40, 28), mat(shade(iris, 1.15), "eye"), [0, 0, size * 0.78], [1, 1, 0.42]);
+    const pupil = mesh(sphere(size * 0.3, 28, 18), mat("#0b0705", "eye"), [0, 0, size * 0.95], [1, 1, 0.38]);
+    const hi1 = mesh(sphere(size * 0.17, 20, 14), glint, [size * 0.2, size * 0.24, size * 1.09], [1, 1, 0.3]);
+    const hi2 = mesh(sphere(size * 0.07, 16, 10), glint, [-size * 0.18, -size * 0.2, size * 1.09], [1, 1, 0.3]);
     for (const m of [ring, irisM, pupil, hi1, hi2]) m.castShadow = false;
     irisG.add(ring, irisM, pupil);
-    g.add(hi1, hi2);
+    glints.add(hi1, hi2);
   }
   // Pálpebra superior: meia casca da cor da pele que gira em x para fechar.
   const lid = new THREE.Group();
-  const lidMesh = mesh(new THREE.SphereGeometry(size * 1.17, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2), mat(lidColor, toon ? "fur" : "skin"));
+  // Pálpebra fosca (sem o "pêssego" do sheen, que a deixava parecendo bolha de vidro).
+  const lidMat = mat(lidColor, "skin", { sheen: 0.15, clearcoat: 0, roughness: 0.7 });
+  const lidMesh = mesh(new THREE.SphereGeometry(size * 1.22, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2), lidMat);
   lidMesh.castShadow = false;
   lid.add(lidMesh);
-  if (lashes > 0) {
+  {
+    const lw = Math.max(lashes, 0.35);
     // Linha de cílios na borda da pálpebra (meia volta da frente), mais grossa no canto de fora.
     const pts: THREE.Vector3[] = [];
     for (let k = 0; k <= 16; k++) {
       const a = Math.PI * (0.06 + 0.88 * (k / 16));
-      pts.push(new THREE.Vector3(Math.cos(a) * size * 1.18, 0, Math.sin(a) * size * 1.18));
+      pts.push(new THREE.Vector3(Math.cos(a) * size * 1.23, 0, Math.sin(a) * size * 1.23));
     }
     const lash = mesh(
-      sweep(pts, (t) => size * (0.05 + 0.07 * lashes * smooth(0.2, 1, Math.abs(t - 0.5) * 2) + 0.03 * lashes), {
+      sweep(pts, (t) => size * (0.04 + 0.07 * lw * smooth(0.2, 1, Math.abs(t - 0.5) * 2) + 0.03 * lw), {
         ref: new THREE.Vector3(0, 1, 0),
         flat: 0.6,
         radial: 10,
@@ -443,7 +448,14 @@ function buildEye(size: number, iris: string, lidColor: string, lashColor: strin
     lid.add(lash);
   }
   g.add(lid);
-  return { group: g, lid, iris: irisG };
+  // Pálpebra de baixo: sobe no sorriso (olho em meia-lua) sem "fechar de sono".
+  const lowLid = new THREE.Group();
+  const lowMesh = mesh(new THREE.SphereGeometry(size * 1.19, 48, 24, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), lidMat);
+  lowMesh.castShadow = false;
+  lowLid.add(lowMesh);
+  lowLid.rotation.x = LOW_OPEN;
+  g.add(lowLid);
+  return { group: g, lid, lowLid, iris: irisG, glints };
 }
 
 type FaceOpts = {
@@ -468,7 +480,10 @@ type FaceOpts = {
 };
 
 const LID_OPEN = -1.12;
-const LID_CLOSED = 1.5;
+const LID_CLOSED = 0.22;
+const LOW_OPEN = 1.3;
+const LOW_HAPPY = 0.42;
+const LOW_CLOSED = 0.2;
 
 function buildFace(group: THREE.Object3D, o: FaceOpts) {
   const { h, morphs } = o;
@@ -490,7 +505,7 @@ function buildFace(group: THREE.Object3D, o: FaceOpts) {
     pivot.add(eye.group);
     group.add(pivot);
     eyes.push(eye.group);
-    lids.push({ obj: eye.lid, open: LID_OPEN, closed: LID_CLOSED });
+    lids.push({ obj: eye.lid, open: LID_OPEN, closed: LID_CLOSED, low: eye.lowLid, glints: eye.glints });
     irises.push(eye.iris);
 
     if (o.browScale === 0) continue;
@@ -729,6 +744,9 @@ function addHair(head: THREE.Object3D, h: Head, style: string, hairM: THREE.Mate
   };
   const R = h.R;
   switch (style) {
+    case "sobChapeu":
+      add(hairShell(h, { front: 0.3, side: 0.46, back: 0.62, thick: 0.06, edge: 0.3, ridges: 30, ridgeDepth: 0.012 }));
+      break;
     case "raspado": {
       const buzz = mat(mix(colors.cabelo, colors.pele, 0.35), "fur", { roughness: 0.95, sheen: 0.4 });
       add(hairShell(h, { front: 0.26, side: 0.46, back: 0.6, thick: 0.025, edgeThick: 0.006, edge: 0.15 }), buzz);
@@ -755,22 +773,18 @@ function addHair(head: THREE.Object3D, h: Head, style: string, hairM: THREE.Mate
     }
     case "cacheado": {
       add(hairShell(h, { front: 0.28, side: 0.48, back: 0.64, thick: 0.12, edge: 0.3, bumps: 0.04, puff: 0.08 }));
-      // Cachos: anéis pequenos sobre a casca (distribuição de Fibonacci, determinística).
-      const ring = new THREE.TorusGeometry(R * 0.085, R * 0.045, 12, 24);
-      for (let i = 0; i < 90; i++) {
-        const y = 1 - (i / 89) * 1.25;
+      // Cachos: bolinhas de tamanhos variados sobre a casca (distribuição de Fibonacci, determinística).
+      const ball = sphere(R * 0.1, 20, 14);
+      for (let i = 0; i < 110; i++) {
+        const y = 1 - (i / 109) * 1.25;
         const az = (i * 2.39996) % (Math.PI * 2);
         const cz = Math.cos(az);
         const limit = (cz >= 0 ? lerp(0.48, 0.28, cz ** 1.5) : lerp(0.48, 0.64, (-cz) ** 1.2)) * Math.PI;
         const th = Math.acos(clamp(y, -1, 1));
-        if (th > limit * 0.97) continue;
-        const { p, n } = onHead(h, az, Math.PI / 2 - th, R * (0.13 + 0.06 * Math.sin(th * 2)));
-        const curl = mesh(ring, hairM);
-        curl.position.copy(p);
-        curl.lookAt(p.clone().add(n));
-        curl.rotateX(0.6 + hash(i) * 1.2);
-        curl.rotateZ(hash(i + 3) * Math.PI);
-        curl.scale.setScalar(0.85 + hash(i + 9) * 0.45);
+        if (th > limit * 0.98) continue;
+        const { p } = onHead(h, az, Math.PI / 2 - th, R * (0.1 + 0.04 * Math.sin(th * 2)));
+        const curl = mesh(ball, hairM, p.toArray() as [number, number, number]);
+        curl.scale.setScalar(0.8 + hash(i + 9) * 0.55);
         head.add(curl);
       }
       break;
@@ -788,7 +802,7 @@ function addHair(head: THREE.Object3D, h: Head, style: string, hairM: THREE.Mate
           edge: 0.12,
           edgeThick: 0.05,
           drop: true,
-          flare: 0.18,
+          flare: 0.08,
           ridges: 30,
           ridgeDepth: 0.025,
           scallop: 0.03,
@@ -942,44 +956,44 @@ function addHat(head: THREE.Object3D, h: Head, kind: string, color: string, logo
   const w = R * h.sx;
   if (kind === "chef") {
     const white = mat(color, "cloth");
-    const band = mesh(new THREE.CylinderGeometry(w * 0.9, w * 0.9, R * 0.42, 64, 1, true), white, [0, R * 0.66, -R * 0.02]);
+    const band = mesh(new THREE.CylinderGeometry(w * 0.98, w * 1.02, R * 0.42, 64, 1, true), white, [0, R * 0.68, -R * 0.02]);
     (band.material as THREE.MeshPhysicalMaterial).side = THREE.DoubleSide;
     head.add(band);
     // Copa bufante: várias "nuvens" que se fundem.
     for (const [x, y, z, s] of [
-      [0, 1.2, 0, 0.66],
-      [0.44, 1.08, 0.08, 0.46],
-      [-0.44, 1.08, 0.08, 0.46],
-      [0, 1.08, -0.42, 0.5],
-      [0, 1.06, 0.4, 0.46],
-      [0.3, 1.04, -0.3, 0.42],
-      [-0.3, 1.04, -0.3, 0.42],
+      [0, 1.24, 0, 0.7],
+      [0.48, 1.1, 0.08, 0.5],
+      [-0.48, 1.1, 0.08, 0.5],
+      [0, 1.1, -0.46, 0.54],
+      [0, 1.08, 0.44, 0.5],
+      [0.34, 1.06, -0.32, 0.46],
+      [-0.34, 1.06, -0.32, 0.46],
     ] as const)
       head.add(mesh(sphere(R * s), white, [x * R, y * R, z * R]));
     if (logo) {
       const tag = new THREE.Mesh(
-        new THREE.CylinderGeometry(w * 0.905, w * 0.905, R * 0.26, 48, 1, true, -0.55, 1.1),
+        new THREE.CylinderGeometry(w * 0.99, w * 1.01, R * 0.26, 48, 1, true, -0.55, 1.1),
         new THREE.MeshStandardMaterial({ map: logo, transparent: true, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2 }),
       );
-      tag.position.set(0, R * 0.66, -R * 0.02);
+      tag.position.set(0, R * 0.68, -R * 0.02);
       head.add(tag);
     }
     return;
   }
   if (kind === "bone") {
     const cap = mat(color, "cloth");
-    head.add(mesh(hairShell(h, { front: 0.34, side: 0.4, back: 0.46, thick: 0.1, edge: 0.1, edgeThick: 0.06, ridges: 6, ridgeDepth: 0.02 }), cap));
-    const visor = mesh(new THREE.CylinderGeometry(R * 0.66, R * 0.66, R * 0.05, 48, 1, false, -Math.PI / 2, Math.PI), cap);
-    visor.position.set(0, R * 0.5, R * h.sz * 0.72);
+    head.add(mesh(hairShell(h, { front: 0.34, side: 0.42, back: 0.48, thick: 0.17, edge: 0.1, edgeThick: 0.13, ridges: 6, ridgeDepth: 0.02 }), cap));
+    const visor = mesh(new THREE.CylinderGeometry(R * 0.7, R * 0.7, R * 0.05, 48, 1, false, -Math.PI / 2, Math.PI), cap);
+    visor.position.set(0, R * 0.52, R * h.sz * 0.8);
     visor.rotation.x = 0.18;
     visor.scale.set(1.0 * h.sx, 1, 0.85);
     head.add(visor);
-    head.add(mesh(sphere(R * 0.07), cap, [0, R * h.sy * 1.1, 0]));
+    head.add(mesh(sphere(R * 0.07), cap, [0, R * h.sy * 1.17, 0]));
     return;
   }
   if (kind === "bandana") {
     const cloth = mat(color, "cloth");
-    head.add(mesh(hairShell(h, { front: 0.3, side: 0.44, back: 0.55, thick: 0.08, edge: 0.15, edgeThick: 0.05 }), cloth));
+    head.add(mesh(hairShell(h, { front: 0.3, side: 0.45, back: 0.56, thick: 0.15, edge: 0.15, edgeThick: 0.12 }), cloth));
     const knot = mesh(sphere(R * 0.12), cloth, [0, R * 0.12, -R * h.sz * 1.04], [1.3, 0.8, 0.7]);
     head.add(knot);
     for (const s of [1, -1]) {
@@ -991,9 +1005,9 @@ function addHat(head: THREE.Object3D, h: Head, kind: string, color: string, logo
   }
   if (kind === "touca") {
     const knit = mat(color, "cloth", { roughness: 0.97 });
-    head.add(mesh(hairShell(h, { front: 0.33, side: 0.44, back: 0.52, thick: 0.16, edge: 0.08, edgeThick: 0.12, ridges: 40, ridgeDepth: 0.03 }), knit));
-    const fold = mesh(new THREE.TorusGeometry(R * 1.04, R * 0.1, 14, 64), knit, [0, R * 0.42, -R * 0.05]);
-    fold.rotation.x = Math.PI / 2 + 0.22;
+    head.add(mesh(hairShell(h, { front: 0.33, side: 0.45, back: 0.53, thick: 0.2, edge: 0.08, edgeThick: 0.16, ridges: 40, ridgeDepth: 0.03 }), knit));
+    const fold = mesh(new THREE.TorusGeometry(R * 1.06, R * 0.12, 14, 64), knit, [0, R * 0.2, -R * 0.02]);
+    fold.rotation.x = Math.PI / 2 - 0.29;
     fold.scale.set(h.sx * 1.02, h.sz * 1.02, 1);
     head.add(fold);
     head.add(mesh(sphere(R * 0.2, 24, 18), knit, [0, R * h.sy * 1.24, -R * 0.05]));
@@ -1002,7 +1016,7 @@ function addHat(head: THREE.Object3D, h: Head, kind: string, color: string, logo
   if (kind === "palha") {
     const straw = mat(color === "#ffffff" ? "#e8c77a" : color, "cloth", { roughness: 0.9 });
     head.add(mesh(new THREE.CylinderGeometry(w * 0.82, w * 0.98, R * 0.5, 48), straw, [0, R * 0.84, 0]));
-    head.add(mesh(new THREE.CylinderGeometry(R * 1.9, R * 1.95, R * 0.035, 64), straw, [0, R * 0.62, 0]));
+    head.add(mesh(new THREE.CylinderGeometry(R * 1.55, R * 1.6, R * 0.035, 64), straw, [0, R * 0.62, 0]));
     const ribbon = mesh(new THREE.TorusGeometry(w * 0.97, R * 0.05, 8, 48), mat("#9f1239", "cloth"), [0, R * 0.68, 0]);
     ribbon.rotation.x = Math.PI / 2;
     head.add(ribbon);
@@ -1098,12 +1112,14 @@ type ApronOpts = {
   flare: number;
   folds: number;
   lift: number;
+  /** Raio mínimo por baixo (cós da calça), para o pano nunca afundar nele. */
+  under?: (y: number) => number;
 };
 
 /** Avental (ou peitilho de jardineira): peitilho estreito, saia larga que cai com pregas; UV em comprimento de arco. */
 function apronSurface(b: Body, o: ApronOpts) {
   const half = (y: number) => lerp(o.skirt, o.bib, smooth(o.yWaist - 0.02, o.yWaist + 0.05, y));
-  const rEff = (y: number) => (y >= o.hipY ? b.r(y) : o.hipR + (o.hipY - y) * o.flare);
+  const rEff = (y: number) => Math.max(y >= o.hipY ? b.r(y) : o.hipR + (o.hipY - y) * o.flare, o.under?.(y) ?? 0);
   let sMax = 0;
   for (let k = 0; k <= 40; k++) {
     const y = lerp(o.yBottom, o.yTop, k / 40);
@@ -1369,6 +1385,7 @@ function buildBoneco(c: CharacterConfig): CharacterModel {
       flare: 0.22,
       folds: 0.006,
       lift: 0.008,
+      under: (y) => (y > torsoH * 0.22 ? 0 : waist.r(y) + 0.003),
     };
     const a = apronSurface(body, ao);
     const tex = apronTexture(col.avental, col.detalhe, c.logoText, a, ao, true);
@@ -1644,7 +1661,10 @@ function buildBoneco(c: CharacterConfig): CharacterModel {
   }
 
   const hairCol = hairMaterial(col.cabelo);
-  addHair(head, h, hair, hairCol, col);
+  // Com chapéu, cabelo volumoso vira um curtinho por baixo (não atravessa o chapéu); compridos mantêm o caimento.
+  const hat = c.parts.chapeu;
+  const bulky = hair === "topete" || hair === "black" || hair === "cacheado" || hair === "coque" || hair === "curto";
+  addHair(head, h, hat !== "nenhum" && bulky ? "sobChapeu" : hair, hairCol, col);
 
   // Barba.
   const beard = c.parts.barba;
@@ -1681,8 +1701,8 @@ function buildBoneco(c: CharacterConfig): CharacterModel {
   }
   if (beard === "cavanhaque") {
     const goatee = mesh(sphere(R * 0.13, 32, 20), hairCol);
-    place(goatee, h, 0, face.mouthPhi - 0.28, R * 0.02);
-    goatee.scale.set(1.0, 0.85, 0.5);
+    place(goatee, h, 0, face.mouthPhi - 0.36, R * 0.01);
+    goatee.scale.set(0.8, 1.1, 0.45);
     head.add(goatee);
   }
 
@@ -2379,15 +2399,21 @@ export function applyPose(model: CharacterModel, pose: Pose) {
       hd.tail.rotation.z = Math.sin(t * 1.2) * 0.08;
     }
 
-    // Olhos: pálpebras piscam; feliz aperta; surpreso arregala; piscadinha fecha o esquerdo.
-    const happy = w.feliz * 0.3 + w.piscadinha * 0.15;
+    // Olhos: pálpebras piscam; feliz sobe a pálpebra de baixo (meia-lua); surpreso arregala; piscadinha fecha o esquerdo.
+    const happy = clamp(w.feliz + w.piscadinha * 0.6);
     hd.eyes.forEach((eye, i) => {
       const closed = Math.max(blink * (1 - w.surpreso), i === 0 ? w.piscadinha : 0);
-      const sy = hd.lids ? 1 - happy * 0.55 + w.surpreso * 0.12 : Math.max(0.06, (1 - closed) * (1 - happy) * (1 + w.surpreso * 0.18));
       const base = (eye.userData.baseScale as THREE.Vector3 | undefined) ?? (eye.userData.baseScale = eye.scale.clone());
-      eye.scale.set(base.x * (1 + w.surpreso * 0.08), base.y * sy, base.z);
-      const lid = hd.lids?.[i];
-      if (lid) lid.obj.rotation.x = lerp(lid.open - w.surpreso * 0.25, lid.closed, clamp(Math.max(closed, happy * 0.55)));
+      if (hd.lids) {
+        eye.scale.set(base.x * (1 + w.surpreso * 0.08), base.y * (1 + w.surpreso * 0.1), base.z * (1 - closed * 0.12));
+        const lid = hd.lids[i];
+        lid.obj.rotation.x = lerp(lid.open - w.surpreso * 0.22 + happy * 0.12, lid.closed, clamp(closed));
+        if (lid.low) lid.low.rotation.x = lerp(lerp(LOW_OPEN, LOW_HAPPY, happy), LOW_CLOSED, clamp(closed));
+        if (lid.glints) lid.glints.visible = closed < 0.55;
+      } else {
+        const sy = Math.max(0.06, (1 - closed) * (1 - happy * 0.3) * (1 + w.surpreso * 0.18));
+        eye.scale.set(base.x * (1 + w.surpreso * 0.1), base.y * sy, base.z);
+      }
       const iris = hd.irises?.[i];
       if (iris && hd.irisShift) {
         const base0 = (iris.userData.base as THREE.Vector3 | undefined) ?? (iris.userData.base = iris.position.clone());
@@ -2404,12 +2430,12 @@ export function applyPose(model: CharacterModel, pose: Pose) {
     });
 
     const smile = clamp(hd.smileBase * (1 - w.surpreso) + w.feliz * 0.6 + w.piscadinha * 0.4);
-    const mouthOpen = clamp(Math.max(open, w.surpreso * 0.55, w.feliz * 0.3));
+    const mouthOpen = clamp(Math.max(open, w.surpreso * 0.55, w.feliz * 0.45));
     const oShape = w.surpreso > 0.5 && open < 0.3;
     hd.smile.visible = mouthOpen < 0.08;
     hd.smile.scale.set(0.75 + smile * 0.45, 0.4 + smile * 1.0, 1);
     hd.mouth.visible = mouthOpen >= 0.04 && !oShape;
-    const wide = 1 + smile * 0.3 - w.surpreso * 0.3;
+    const wide = 1 + smile * 0.3 + w.feliz * 0.25 - w.surpreso * 0.3;
     hd.mouth.scale.set(wide, 0.12 + mouthOpen * 0.95, 1);
     if (hd.mouthO) {
       hd.mouthO.visible = oShape;

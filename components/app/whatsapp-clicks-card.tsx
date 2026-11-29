@@ -90,7 +90,7 @@ export function WhatsappClicksCard({ business }: { business: Doc<"businesses"> }
                   <DialogTitle className="font-display text-2xl">Aponte a câmera do celular</DialogTitle>
                   <DialogDescription>
                     {business.isDemo
-                      ? "Restaurante de exemplo: abre uma página de exemplo e o clique conta no Painel."
+                      ? "Restaurante de exemplo: abre uma página de exemplo e o clique conta em Hoje."
                       : "Abre o WhatsApp da casa com a mensagem pronta e o código do link."}
                   </DialogDescription>
                   <QrImage url={shortUrl(bio.code)} className="mx-auto aspect-square w-full max-w-md" label={`QR do link ${shortUrl(bio.code)}`} />

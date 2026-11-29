@@ -47,11 +47,11 @@ const errorText = (error: unknown) => errorMessage(error);
 /** Rótulo do "Fazer por mim" depois que o agente entregou, pelo destino do resultado. */
 function delegatedLabel(href: string): string {
   if (href.startsWith("/estudio")) return "Roteiro pronto → ver no Estúdio";
-  if (href.startsWith("/escuta")) return "Respostas prontas → ver na Escuta";
+  if (href.startsWith("/escuta")) return "Respostas prontas → ver na Reputação";
   if (href.startsWith("/visibilidade")) return "Medição pedida → ver em Visibilidade";
   if (href.startsWith("/mercado")) return "Pedido feito → ver em Mercado";
-  if (href.startsWith("/tendencias")) return "Pedido feito → ver em Tendências";
-  return "Pronto → ver no Painel";
+  if (href.startsWith("/tendencias")) return "Pedido feito → ver em Ideias";
+  return "Pronto → ver em Hoje";
 }
 
 /** Cartão do modo foco: por quê, passos, tempo, impacto e os três caminhos (fazer por mim, perguntar, concluir). */
@@ -222,7 +222,7 @@ export function ActionCard({
               <div className="mt-2 flex flex-wrap gap-3 text-xs">
                 {a.evidence.length > 0 && (
                   <Link href="/escuta" className="text-ember inline-flex items-center gap-1 hover:underline">
-                    Abrir na Escuta <ArrowRight className="size-3" aria-hidden="true" />
+                    Abrir na Reputação <ArrowRight className="size-3" aria-hidden="true" />
                   </Link>
                 )}
                 {a.insightTitle && (

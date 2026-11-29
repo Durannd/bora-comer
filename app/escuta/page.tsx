@@ -170,7 +170,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
         </div>
       )}
       <div className="grid gap-4 lg:grid-cols-[260px_1fr] lg:gap-6">
-        <aside className="min-w-0 space-y-4 lg:sticky lg:top-6 lg:self-start" aria-label="Filtros e temas">
+        <aside className="scrollbar-thin min-w-0 space-y-4 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:self-start lg:overflow-y-auto" aria-label="Filtros e temas">
           {/* No celular o painel fica no topo, recolhido: antes ele ficava embaixo de dezenas de cartões. */}
           <button
             type="button"

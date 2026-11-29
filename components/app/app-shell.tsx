@@ -216,7 +216,7 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
   );
 }
 
-/** Alertas de avaliação negativa abertos (badge no item Escuta). */
+/** Alertas de avaliação negativa abertos (badge no item Reputação). */
 function AlertCount({ businessId, compact }: { businessId: Id<"businesses">; compact?: boolean }) {
   const alerts = useQuery(api.alerts.open, { businessId });
   const n = alerts?.length ?? 0;

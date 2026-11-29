@@ -9,8 +9,8 @@ import { cn } from "@/lib/utils";
 
 /**
  * Botão flutuante para abrir o copiloto de qualquer tela. Para não cobrir botões no meio da página:
- * no topo é a pílula "Perguntar ao Boca"; depois de rolar vira só o ícone (e some enquanto a pessoa rola
- * para baixo). O fim da página tem espaço reservado no AppShell. Não aparece no copiloto nem no plano.
+ * no topo é a pílula "Perguntar ao Boca"; no meio da página some ao rolar para baixo e volta como ícone ao
+ * rolar para cima; no fim (espaço reservado no AppShell) reaparece. Não aparece no copiloto nem no plano.
  */
 export function CopilotLauncher() {
   const pathname = usePathname();
@@ -19,21 +19,19 @@ export function CopilotLauncher() {
 
   useEffect(() => {
     let lastY = window.scrollY;
-    let idle: ReturnType<typeof setTimeout> | undefined;
     const onScroll = () => {
       const y = window.scrollY;
+      const root = document.documentElement;
+      // Perto do fim a página tem espaço reservado (padding do AppShell): ali o botão não cobre nada.
+      const nearEnd = y + window.innerHeight >= root.scrollHeight - 160;
       setCompact(y > 80);
-      // Rolando para baixo (fora do topo): esconde; para cima: mostra. Parado por 1,2 s: volta (como ícone).
-      if (Math.abs(y - lastY) > 6) setHidden(y > lastY && y > 80);
+      // No meio da página: rolar para baixo esconde, rolar para cima mostra (sem voltar sozinho por cima de um botão).
+      if (y <= 80 || nearEnd) setHidden(false);
+      else if (Math.abs(y - lastY) > 6) setHidden(y > lastY);
       lastY = y;
-      clearTimeout(idle);
-      idle = setTimeout(() => setHidden(false), 1200);
     };
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      clearTimeout(idle);
-    };
+    return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
   if (!hasLauncher(pathname)) return null;

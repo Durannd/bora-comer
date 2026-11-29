@@ -17,6 +17,12 @@ function assignable(role: Role): void {
 }
 
 /** Telefone opcional: vazio limpa; inválido recusa; já usado por OUTRA pessoa recusa (o WhatsApp identifica pelo número). */
+/** "+4917659803977" → "+49 ••••••• 77": mostra que existe sem expor o número. */
+export function maskPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  return digits.length < 6 ? "cadastrado" : `+${digits.slice(0, 2)} ${"•".repeat(Math.max(3, digits.length - 4))} ${digits.slice(-2)}`;
+}
+
 async function phoneFor(ctx: MutationCtx, raw: string | undefined, userId?: Id<"users">): Promise<string | undefined> {
   if (raw === undefined || !raw.trim()) return undefined;
   const phone = normalizePhone(raw);
@@ -34,6 +40,8 @@ export const list = tenantQuery({
   args: {},
   handler: async (ctx, { businessId }) => {
     const manager = ctx.tenant.role === "dono";
+    // Demo compartilhada: todos os visitantes entram na mesma conta; o WhatsApp dela é de uma pessoa real.
+    const isDemo = Boolean((await ctx.db.get(businessId))?.isDemo);
     const rows = await ctx.db
       .query("memberships")
       .withIndex("by_business_user", (q) => q.eq("businessId", businessId))
@@ -50,7 +58,7 @@ export const list = tenantQuery({
             self,
             name: user?.name ?? null,
             email: manager || self ? (user?.email ?? null) : null,
-            phone: manager || self ? (m.phone ?? null) : m.phone ? "cadastrado" : null,
+            phone: isDemo ? (m.phone ? maskPhone(m.phone) : null) : manager || self ? (m.phone ?? null) : m.phone ? "cadastrado" : null,
             since: m.createdAt,
           };
         }),
@@ -180,6 +188,7 @@ export const setPhone = tenantMutation({
   args: { membershipId: v.id("memberships"), phone: v.string() },
   handler: async (ctx, { businessId, membershipId, phone }) => {
     const m = await memberOf(ctx, businessId, membershipId);
+    if ((await ctx.db.get(businessId))?.isDemo) throw new ConvexError("Na demo o WhatsApp é fixo. Crie seu negócio para cadastrar o seu número.");
     if (m.userId !== ctx.tenant.userId && ctx.tenant.role !== "dono") throw new ConvexError("Só o dono edita o WhatsApp de outra pessoa.");
     const normalized = await phoneFor(ctx, phone, m.userId);
     await ctx.db.patch(membershipId, { phone: normalized });

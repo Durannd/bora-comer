@@ -26,7 +26,7 @@ export type NurtureItem = {
 
 /** Os 4 posts da semana. Sem promessa comercial: a oferta é "peça pelo WhatsApp" com link rastreado. */
 export function nurtureSeries(d: Dossie, business: { name: string; menuHighlights: string[] }): NurtureItem[] {
-  const prato = business.menuHighlights[0] ?? "o prato da casa";
+  const prato = business.menuHighlights[0] ?? "o carro-chefe da casa";
   const trend = d.tendencias[0];
   const pergunta = d.visibilidade?.perguntasSemMarca[0];
   const elogio = d.avaliacoes.elogios[0];

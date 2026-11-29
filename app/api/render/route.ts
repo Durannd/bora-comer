@@ -5,8 +5,8 @@
 // Protegido por `Authorization: Bearer <RENDER_SECRET>`. Progresso do Reel em GET /api/render/[id].
 import { renderMediaOnVercel, renderStillOnVercel, uploadToVercelBlob } from "@remotion/vercel";
 import { z } from "zod";
-import { buildTimeline, REEL_FPS } from "@/components/studio/reel/timeline";
-import { encodeJobId, REEL_AUDIO_KBPS, reelVideoBitrate, slideStillProps } from "@/convex/lib/render";
+import { REEL_FPS, reelTimeline } from "@/components/studio/reel/timeline";
+import { encodeJobId, REEL_AUDIO_KBPS, reelVideoBitrate, slideStillProps, type ReelInputProps } from "@/convex/lib/render";
 import { LIMITS } from "@/convex/lib/slides";
 import { authorized, CHROMIUM_OPTIONS, errorText, json, missingConfig, remotionLicense, restoreSandbox, SANDBOX_TIMEOUT_MS, snapshotId } from "./sandbox";
 
@@ -15,10 +15,43 @@ export const runtime = "nodejs";
 export const maxDuration = 300;
 
 const url = z.string().url().max(2048);
-const take = z.object({ src: url, kind: z.enum(["image", "video"]), start: z.number().min(0), end: z.number().min(0), overlay: z.string().max(500) });
+const take = z.object({
+  src: url,
+  kind: z.enum(["image", "video"]),
+  start: z.number().min(0),
+  end: z.number().min(0),
+  overlay: z.string().max(500),
+  hint: z.string().max(300).optional(),
+});
+// Personagem no Reel (convex/lib/reelCharacter → ReelCharacterInput). `config` segue como veio (o palco
+// 3D lê); aqui só o tamanho do pedido e os campos que a linha do tempo usa.
+const characterLine = z.object({
+  slot: z.enum(["gancho", "pip", "cta"]),
+  takeIndex: z.number().int().min(0).max(30).optional(),
+  text: z.string().max(200),
+  expression: z.enum(["feliz", "surpreso", "piscadinha", "neutro"]).optional(),
+  audioStorageId: z.string().max(200).optional(),
+  audioMs: z.number().min(0).max(15_000).optional(),
+  audioUrl: url.optional(),
+});
+const character = z.object({
+  name: z.string().max(80),
+  thumbnailUrl: url.optional(),
+  config: z.record(z.unknown()).optional(),
+  lines: z.array(characterLine).max(6),
+});
 const reelBody = z.object({
   kind: z.literal("reel"),
-  inputProps: z.object({ takes: z.array(take).min(1).max(30), hook: z.string().max(500), cta: z.string().max(200), handle: z.string().max(100).optional() }),
+  inputProps: z.object({
+    takes: z.array(take).min(1).max(30),
+    hook: z.string().max(500),
+    cta: z.string().max(200),
+    handle: z.string().max(100).optional(),
+    brandName: z.string().max(120).optional(),
+    brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+    ctaUrl: url.optional(),
+    character: character.optional(),
+  }),
 });
 const slidesBody = z.object({
   kind: z.literal("slides"),
@@ -59,7 +92,8 @@ export async function POST(req: Request) {
 
   if (parsed.data.kind === "reel") {
     // Duração real da composição (mesma linha do tempo do preview) → bitrate que cabe no WhatsApp.
-    const seconds = buildTimeline(parsed.data.inputProps.takes).total / REEL_FPS;
+    // Inclui o cartão final e o tempo das falas do personagem (a composição usa a mesma função).
+    const seconds = reelTimeline(parsed.data.inputProps as ReelInputProps).total / REEL_FPS;
     try {
       const { sandboxId, cmdId } = await renderMediaOnVercel({
         sandbox,

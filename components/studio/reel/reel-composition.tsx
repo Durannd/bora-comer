@@ -27,7 +27,19 @@ const ENTERS: Enter[] = ["zoom", "deslize", "chicote", "afasta"];
 /** Tratamento de cor leve (comida mais apetitosa sem ficar "filtro de app"). */
 const GRADE = "contrast(1.07) saturate(1.14) brightness(1.02)";
 
-function TakeMedia({ take, index, frames, enter }: { take: ReelTake; index: number; frames: number; enter: Enter }) {
+/**
+ * Trecho do vídeo com a "cauda" da transição (o próximo corte entra por cima): a cauda vem ANTES do
+ * início pedido quando dá (nunca lê além do fim do arquivo, que pode ser o fim do corte); só em corte
+ * que começa no 0 ela vai depois do fim.
+ */
+function videoWindow(take: ReelTake, fps: number, tail: number): { from: number; to: number } {
+  const from = Math.round(take.start * fps);
+  const to = Math.round(take.end * fps);
+  if (!tail) return { from, to };
+  return from >= tail ? { from: from - tail, to } : { from, to: to + tail };
+}
+
+function TakeMedia({ take, index, frames, enter, tail }: { take: ReelTake; index: number; frames: number; enter: Enter; tail: number }) {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   const s = spring({ frame, fps, config: { damping: 18, stiffness: 190, mass: 0.7 } });
@@ -53,15 +65,18 @@ function TakeMedia({ take, index, frames, enter }: { take: ReelTake; index: numb
   const zoom = index % 2 === 0 ? 1.04 + 0.1 * p : 1.14 - 0.1 * p;
   const drift = (index % 3 === 0 ? -1 : 1) * 14 * p;
   const fill = { width: "100%", height: "100%", objectFit: "cover" as const };
+  const win = videoWindow(take, fps, tail);
   return (
     <AbsoluteFill style={{ opacity, transform, filter, overflow: "hidden" }}>
       {take.kind === "video" ? (
         <Video
           src={take.src}
-          trimBefore={Math.round(take.start * fps)}
-          trimAfter={Math.round(take.end * fps) + TRANSITION_FRAMES}
+          trimBefore={win.from}
+          trimAfter={win.to}
           objectFit="cover"
-          muted
+          // Som original do corte (chapa, salão) só no tempo do próprio corte: na sobreposição da
+          // transição quem soa é o próximo, sem dois áudios ao mesmo tempo.
+          volume={(f) => (f < frames ? 1 : 0)}
           style={fill}
         />
       ) : (
@@ -333,7 +348,7 @@ export function ReelComposition(props: ReelProps) {
         const tail = i < tl.items.length - 1 || tl.cta.frames ? TRANSITION_FRAMES : 0;
         return (
           <Sequence key={i} from={it.from} durationInFrames={it.frames + tail} premountFor={fps}>
-            <TakeMedia take={takes[i]} index={i} frames={it.frames} enter={enter} />
+            <TakeMedia take={takes[i]} index={i} frames={it.frames} enter={enter} tail={tail} />
             {enter === "zoom" && <Flash />}
           </Sequence>
         );

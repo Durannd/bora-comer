@@ -154,10 +154,13 @@ export function ReputationStrip({ businessId }: { businessId: Id<"businesses"> }
                   <Sparkline points={c.history.map((h) => h.rating)} scale={c.official?.scale ?? 5} />
                 </span>
               </div>
-              <p className="text-muted-foreground mt-1.5 truncate text-[11px]">
+              {/* Quebra em vez de cortar: no celular o "· N negativas" sumia atrás das reticências. */}
+              <p className="text-muted-foreground mt-1.5 text-[11px] leading-snug">
                 {c.official
                   ? `${c.official.count.toLocaleString("pt-BR")} avaliações · ${relativeTime(c.official.at)}`
-                  : `média de ${c.stored} guardada${c.stored === 1 ? "" : "s"}`}
+                  : rating === null
+                    ? `${c.stored} guardada${c.stored === 1 ? "" : "s"}, sem nota`
+                    : `média de ${c.stored} guardada${c.stored === 1 ? "" : "s"}`}
                 {c.negative ? ` · ${c.negative} negativa${c.negative === 1 ? "" : "s"}` : ""}
               </p>
             </li>

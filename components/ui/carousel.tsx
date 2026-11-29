@@ -171,7 +171,7 @@ function CarouselPrevious({ className, variant = "outline", size = "icon", ...pr
       {...props}
     >
       <ArrowLeft />
-      <span className="sr-only">Previous slide</span>
+      <span className="sr-only">Anterior</span>
     </Button>
   );
 }
@@ -194,7 +194,7 @@ function CarouselNext({ className, variant = "outline", size = "icon", ...props 
       {...props}
     >
       <ArrowRight />
-      <span className="sr-only">Next slide</span>
+      <span className="sr-only">Próximo</span>
     </Button>
   );
 }

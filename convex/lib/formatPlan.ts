@@ -85,7 +85,10 @@ export function planFormat(input: FormatInput): FormatPlan {
   if (done(format) >= targets[format]) {
     const deficit = (["reel", "carrossel", "foto"] as Format[]).find((f) => f !== format && done(f) < targets[f]);
     if (deficit) {
-      why.push(`já saíram ${done(format)} ${format === "reel" ? "Reels" : format === "carrossel" ? "carrosséis" : "fotos"} nesta semana, então vai ${deficit === "reel" ? "Reel" : deficit} para equilibrar`);
+      const n = done(format);
+      const name =
+        format === "reel" ? (n === 1 ? "Reel" : "Reels") : format === "carrossel" ? (n === 1 ? "carrossel" : "carrosséis") : n === 1 ? "foto" : "fotos";
+      why.push(`já ${n === 1 ? "saiu" : "saíram"} ${n} ${name} nesta semana, então vai ${deficit === "reel" ? "Reel" : deficit} para equilibrar`);
       format = deficit;
     }
   }

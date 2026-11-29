@@ -474,7 +474,8 @@ function SignOutButton({ compact, label = "Sair" }: { compact?: boolean; label?:
       aria-label={label}
       className={cn(
         "text-sidebar-foreground/75 inline-flex items-center gap-1 hover:text-white disabled:opacity-60",
-        compact && "shrink-0 rounded-md p-1.5 md:hidden",
+        // Área de toque de 44 px no celular sem engordar a barra do topo (margem negativa).
+        compact && "-my-2 -mr-2 grid size-11 shrink-0 place-items-center rounded-md md:hidden",
       )}
       onClick={async () => {
         setBusy(true);
@@ -483,7 +484,7 @@ function SignOutButton({ compact, label = "Sair" }: { compact?: boolean; label?:
         setBusy(false);
       }}
     >
-      <LogOut className="size-3.5" aria-hidden="true" />
+      <LogOut className={compact ? "size-4" : "size-3.5"} aria-hidden="true" />
       {!compact && label}
     </button>
   );

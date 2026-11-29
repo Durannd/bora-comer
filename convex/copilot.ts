@@ -1615,7 +1615,9 @@ export const loadContext = internalQuery({
         .take(40)
     )
       .reverse()
-      .filter((m) => m._id !== messageId && m.createdAt <= msg.createdAt)
+      // QA-C: ordem de inserção (_creationTime), não o relógio: o "Feito" de um clique gravado no mesmo
+      // milissegundo da resposta em geração não pode entrar depois da pergunta (quebrava a resposta).
+      .filter((m) => m._id !== messageId && m._creationTime < msg._creationTime)
       .map((m) => ({ role: m.role, content: m.content, status: m.status }));
     const userTurns = (
       await ctx.db

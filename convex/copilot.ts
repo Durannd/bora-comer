@@ -10,6 +10,8 @@ import { listData as listCompetitors } from "./competitors";
 import { workSavedData } from "./impact";
 import { listData as listInsights } from "./insights";
 import { latestData as instagramLatest } from "./instagram";
+import { preferredHours } from "./lib/instagram";
+import { NICHE_TIMES, postingPlan } from "./lib/postingTimes";
 import { integrationStatusList } from "./integrations";
 import { listKnowledge } from "./knowledge";
 import { listData as listCreators } from "./parcerias";
@@ -1990,6 +1992,8 @@ export const saveSummary = internalMutation({
 // ---------- Ferramentas de leitura ----------
 
 const iso = (ms?: number) => (ms ? new Date(ms).toISOString().slice(0, 10) : null);
+/** AAAA-MM-DDTHH:MM no fuso de Brasília (o formato que o reagendar_post espera). */
+const brIso = (ms: number) => new Date(ms - 3 * 3600000).toISOString().slice(0, 16);
 
 type ToolContext = { businessId: Id<"businesses">; userId: Id<"users"> | null; role: string; channel?: string; telegramUserId?: string };
 
@@ -2274,6 +2278,25 @@ async function runReadTool(
     case "pedidos_recentes": {
       const data = await read("jobs");
       return compactJobs(data.jobs, data.runningAgents);
+    }
+    case "melhores_horarios": {
+      const [business, insta] = await Promise.all([read("business"), read("instagram")]);
+      const snap = insta.latest;
+      const plan = postingPlan({
+        niche: business?.niche,
+        now: Date.now(),
+        preferredHours: preferredHours(snap?.byHour),
+        mediaAnalyzed: snap?.mediaAnalyzed,
+      });
+      return {
+        fonte: plan.source === "perfil" ? "dados da sua página no Instagram" : `tabela do nicho (${NICHE_TIMES[plan.category].plural})`,
+        nicho: plan.category,
+        evidencia: plan.evidence,
+        ...(plan.evidence === "geral"
+          ? { observacao: "sem estudo do setor: janelas derivadas do uso geral do Instagram no Brasil e do hábito de compra do nicho" }
+          : {}),
+        sugestoes: plan.slots.map((s) => ({ quando: s.label, data_hora: brIso(s.at), motivo: s.reason, formato: s.format ?? null, melhor_do_dia: s.best })),
+      };
     }
     case "diario_do_dia": {
       const rows: Doc<"diaryEntries">[] = await read("diary");

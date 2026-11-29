@@ -1178,6 +1178,8 @@ export const deliverReply = internalAction({
         postId: previewPostId,
         provider: data.provider,
         to: data.to,
+        // QA-T4: o texto acima já diz que a prévia vem; "estou montando as imagens" seria um 2º aviso.
+        quietRender: true,
       });
     // Mensagens que chegaram enquanto esta resposta era gerada: agora é a vez delas (primeiro as deste
     // canal; senão as do outro canal, que esperavam a mesma conversa).
@@ -1333,9 +1335,10 @@ export const sendPostPreview = internalAction({
 
 async function sendPreview(
   ctx: ActionCtx,
-  args: { businessId: Id<"businesses">; userId: Id<"users">; postId: Id<"posts">; provider?: Provider; to?: string },
+  args: { businessId: Id<"businesses">; userId: Id<"users">; postId: Id<"posts">; provider?: Provider; to?: string; quietRender?: boolean },
 ): Promise<SendResult> {
-  const p = await ctx.runQuery(internal.messaging.previewContext, args);
+  const { quietRender, ...ctxArgs } = args;
+  const p = await ctx.runQuery(internal.messaging.previewContext, ctxArgs);
   if (!p.ok) return { sent: 0, skipped: 0, reason: p.reason };
   // Demo: sem a conta exata de quem pediu (ex.: pedido feito na web), a prévia não vai para "algum" Telegram.
   if (p.demo && p.provider === "telegram" && !args.to)
@@ -1353,6 +1356,8 @@ async function sendPreview(
     });
     // Já estava gerando (outro pedido avisou): não repete o aviso; a prévia chega sozinha quando ficar pronta.
     if (r.ok && r.already) return { sent: 0, skipped: 0, reason: "render já em andamento (aviso já enviado)" };
+    // Imagens saem em segundos: com o aviso já dado, só a prévia. Reel (1 a 2 min) avisa sempre.
+    if (r.ok && quietRender && p.format !== "reel") return { sent: 0, skipped: 0, reason: "render rápido; a prévia chega em seguida" };
     if (r.ok) return io.send(ctx, p.to, [{ kind: "text", text: renderingText(p) }]);
   }
   // Link da prévia completa (vale 48 h): Reel sem vídeo toca no celular e gera o MP4 lá (o vídeo volta

@@ -2576,8 +2576,10 @@ async function runReadTool(
           gancho: short(p.hook, 140),
           // QA-B: "aquele de ontem" precisa da data de criação ("hoje", "ontem", "há 3 dias").
           criado_em: whenLabel(p.createdAt),
-          agendado_para: iso(p.scheduledFor),
-          publicado_em: iso(p.publishedAt),
+          // QA-T4: dia da semana e hora de Brasília ("sex., 04/12, 19:00"): "agendado para 01/12" sem hora
+          // não respondia "quando sai?" (e a data em UTC virava o dia seguinte depois das 21h).
+          agendado_para: p.scheduledFor ? formatWhenBr(p.scheduledFor) : null,
+          publicado_em: p.publishedAt ? formatWhenBr(p.publishedAt) : null,
           metricas: p.metrics
             ? {
                 fonte: metricSource(p.metrics.source),
@@ -3275,7 +3277,11 @@ export const respond = internalAction({
             continue;
           }
           // QA-T4: "me manda o link do post" é o link do Instagram (ou quando sai), não o link rastreado.
-          if (name === "gerar_link_whatsapp" && !asksTrackedLink(question)) {
+          if (
+            name === "gerar_link_whatsapp" &&
+            !asksTrackedLink(question) &&
+            !(isBareConfirm(question) && asksTrackedLink(context.lastAssistantText))
+          ) {
             responses[k] = {
               response: wrap({
                 erro: "o dono pediu o link do post, não o link de WhatsApp: se publicado, mande o link de posts_e_metricas; se não, diga que ainda não saiu, quando sai (dia e hora) e que o link chega aqui quando publicar",

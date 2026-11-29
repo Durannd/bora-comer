@@ -4,13 +4,14 @@
 // falhas das conversas reais de 29/11 e do eval com o modelo real (tests/eval/post-flow.test.ts).
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "../convex/_generated/api";
+import { api, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
 
 const modules = import.meta.glob("../convex/**/*.ts");
 const TOKEN = "123456:token-de-teste_TG";
 const SECRET = "segredo_de-teste-42";
 const YUKI = 720001;
+const BIA = 720002;
 
 type Part = Record<string, unknown>;
 /** Uma volta do modelo: recebe o corpo do pedido (para ler os resultados das ferramentas) e devolve as partes. */
@@ -18,6 +19,11 @@ type Turn = (body: { contents: Array<{ role: string; parts: Part[] }> }) => Part
 
 const call = (name: string, args: Record<string, unknown>): Part => ({ functionCall: { name, args } });
 const text = (t: string): Part => ({ text: t });
+/** Resultados das ferramentas na última mensagem (o que o modelo recebeu de volta). */
+const lastResults = (body: Parameters<Turn>[0]) =>
+  (body.contents.at(-1)?.parts ?? []).map(
+    (p) => (p.functionResponse as { response?: { resultado?: string } } | undefined)?.response?.resultado ?? "",
+  );
 function mockWorld(script: Turn[]) {
   const tg: Array<{ method: string; body: Record<string, unknown> }> = [];
   const gemini: Array<Parameters<Turn>[0]> = [];
@@ -46,7 +52,10 @@ function mockWorld(script: Turn[]) {
     }),
   );
   const sent = () => tg.filter((c) => c.method === "sendMessage");
-  const texts = () => sent().map((c) => String(c.body.text));
+  const texts = (chat?: number) =>
+    sent()
+      .filter((c) => chat === undefined || String(c.body.chat_id) === String(chat))
+      .map((c) => String(c.body.text));
   /** callback_data do último botão "Confirmar" enviado. */
   const confirmData = () => {
     const kb = sent()
@@ -73,22 +82,22 @@ function mockWorld(script: Turn[]) {
 
 let seq = 5000;
 const nowSec = () => Math.floor(Date.now() / 1000);
-const msg = (extra: Record<string, unknown>) => ({
+const msg = (extra: Record<string, unknown>, who = YUKI) => ({
   update_id: ++seq,
   message: {
     message_id: seq,
-    from: { id: YUKI, is_bot: false, first_name: "Yuki" },
-    chat: { id: YUKI, type: "private" },
+    from: { id: who, is_bot: false, first_name: "Yuki" },
+    chat: { id: who, type: "private" },
     date: nowSec(),
     ...extra,
   },
 });
-const click = (data: string) => ({
+const click = (data: string, who = YUKI) => ({
   update_id: ++seq,
   callback_query: {
     id: `cb-${seq}`,
-    from: { id: YUKI, is_bot: false, first_name: "Yuki" },
-    message: { message_id: 1, chat: { id: YUKI, type: "private" }, date: nowSec() },
+    from: { id: who, is_bot: false, first_name: "Yuki" },
+    message: { message_id: 1, chat: { id: who, type: "private" }, date: nowSec() },
     data,
   },
 });
@@ -165,11 +174,11 @@ const send = (t: T, body: unknown) =>
 const drain = (t: T) => t.finishAllScheduledFunctions(() => vi.runAllTimers());
 
 /** Yuki vincula o Telegram com um código gerado na sessão de CONVIDADO (o caso real). */
-async function linkAsGuest(t: T, ids: Awaited<ReturnType<typeof setup>>["ids"]) {
+async function linkAsGuest(t: T, ids: Awaited<ReturnType<typeof setup>>["ids"], who = YUKI) {
   const { link } = await t
     .withIdentity({ subject: `${ids.guest}|sessao-guest` })
     .mutation(api.telegram.createLinkCode, { businessId: ids.business });
-  await send(t, msg({ text: `/start ${new URL(link).searchParams.get("start")}` }));
+  await send(t, msg({ text: `/start ${new URL(link).searchParams.get("start")}` }, who));
   await drain(t);
 }
 
@@ -241,5 +250,79 @@ describe("T4: fluxo de postagem no Telegram", () => {
     expect((await t.run((ctx) => ctx.db.get(ids.pending)))?.caption).toMatch(/11h30/);
     expect(w.texts().at(-1)).toMatch(/Feito: legenda trocada[\s\S]*esperando o seu OK/);
     expect(w.buttons()).toContain("Aprovar e publicar");
+  });
+
+  it("agendado com promessa chega na hora: 1 aviso só, com os 3 botões, mesmo com a publicação tentada 2 vezes", async () => {
+    const { t, ids } = await setup();
+    await t.run((ctx) => ctx.db.patch(ids.scheduled, { caption: "Noite do hambúrguer com frete grátis!", scheduledFor: Date.now() - 1000 }));
+    const w = mockWorld([]);
+    await linkAsGuest(t, ids);
+    await t.action(internal.posts.publish, { postId: ids.scheduled });
+    await drain(t);
+    await t.action(internal.posts.publish, { postId: ids.scheduled });
+    await drain(t);
+    const notices = w.texts().filter((x) => /não saiu/.test(x));
+    expect(notices).toHaveLength(1);
+    expect(w.buttons()).toEqual(expect.arrayContaining([expect.stringMatching(/oferta/), "Pedir à Nina para reescrever"]));
+    expect(w.texts().some((x) => /Feito/.test(x))).toBe(false);
+    expect(w.tg.filter((c) => c.method === "sendMessage" && !String(c.body.text ?? "").trim())).toHaveLength(0);
+    expect((await t.run((ctx) => ctx.db.get(ids.scheduled)))?.status).not.toBe("publicado");
+  });
+
+  it("2 pessoas na demo: o cartão de uma não chega à outra e o toque da outra não executa", async () => {
+    const { t, ids } = await setup();
+    const w = mockWorld([() => [call("rejeitar_post", { post_id: ids.pending })], () => [text("Posso descartar o Smash da semana?")]]);
+    await linkAsGuest(t, ids, YUKI);
+    await linkAsGuest(t, ids, BIA);
+    const biaBefore = w.texts(BIA).length;
+    await send(t, msg({ text: "descarta o smash" }, YUKI));
+    await drain(t);
+    const data = w.confirmData()!;
+    expect(w.texts(BIA).length).toBe(biaBefore);
+    await send(t, click(data, BIA));
+    await drain(t);
+    expect((await t.run((ctx) => ctx.db.get(ids.pending)))?.status).toBe("aprovacao");
+    expect(w.texts(BIA).some((x) => /Feito/.test(x))).toBe(false);
+    await send(t, click(data, YUKI));
+    await drain(t);
+    expect((await t.run((ctx) => ctx.db.get(ids.pending)))?.status).toBe("rejeitado");
+  });
+
+  it('"sim" depois de oferecer o link rastreado: o link sai; "me manda o link do post" não o propõe', async () => {
+    const { t, ids } = await setup();
+    const w = mockWorld([
+      () => [call("gerar_link_whatsapp", { post_id: ids.scheduled })],
+      (body) => {
+        expect(lastResults(body)[0]).toMatch(/não o link de WhatsApp/);
+        return [text("Ainda não saiu. Quer que eu gere o link rastreado de WhatsApp?")];
+      },
+      () => [call("gerar_link_whatsapp", { post_id: ids.scheduled })],
+      () => [text("Posso criar o link?")],
+    ]);
+    await linkAsGuest(t, ids);
+    await send(t, msg({ text: "me manda o link da noite do hambúrguer" }));
+    await drain(t);
+    expect(w.confirmData()).toBeUndefined();
+    await send(t, msg({ text: "sim" }));
+    await drain(t);
+    expect(w.confirmData()).toBeTruthy();
+  });
+
+  it("posts_e_metricas traz dia da semana e hora do agendado (para responder \"quando sai?\")", async () => {
+    const { t, ids } = await setup();
+    const at = Date.UTC(2026, 11, 4, 22, 0); // sex., 04/12, 19:00 em Brasília
+    await t.run((ctx) => ctx.db.patch(ids.scheduled, { scheduledFor: at }));
+    let seen = "";
+    mockWorld([
+      () => [call("posts_e_metricas", {})],
+      (body) => {
+        seen = lastResults(body)[0];
+        return [text("Sai sexta às 19h.")];
+      },
+    ]);
+    await linkAsGuest(t, ids);
+    await send(t, msg({ text: "qnd sai a noite do hamburguer?" }));
+    await drain(t);
+    expect(seen).toContain("sex., 04/12, 19:00");
   });
 });

@@ -161,28 +161,25 @@ REGRAS: gancho = até 12 palavras, abre o vídeo em até 3 segundos, puxa a aten
 
 // ---------- ligação com o criador (frente D) ----------
 
-export type ActiveCharacter = { id: string; config: CharacterConfig };
+export type ActiveCharacter = { id: string; config: CharacterConfig; thumbnailUrl?: string; modelUrl?: string };
 
-/**
- * Personagem ativo do negócio. TODO(merge frente D): `internal.characters.activeFor({ businessId })`
- * devolve o doc com `config` (ou null). Enquanto o módulo não existe, a chamada falha e volta null.
- */
+/** Personagem ativo do negócio (criador da frente D), com miniatura e modelo próprio já em URL. */
 export async function loadCharacter(ctx: Pick<ActionCtx, "runQuery">, businessId: Id<"businesses">): Promise<ActiveCharacter | null> {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const ref = (internal as any).characters?.activeFor;
-    if (!ref) return null;
-    const doc = (await ctx.runQuery(ref, { businessId })) as { _id: string; config: CharacterConfig } | null;
-    return doc?.config ? { id: String(doc._id), config: doc.config } : null;
+    const row = await ctx.runQuery(internal.characters.activeFor, { businessId });
+    if (!row?.config) return null;
+    return {
+      id: String(row._id),
+      config: row.config,
+      ...(row.thumbnailUrl ? { thumbnailUrl: row.thumbnailUrl } : {}),
+      ...(row.modelUrl ? { modelUrl: row.modelUrl } : {}),
+    };
   } catch {
     return null;
   }
 }
 
-/**
- * Voz da fala (Gemini TTS). TODO(merge frente D): `internal.tts.synthesize({ businessId, text, voiceName,
- * stylePrompt })` → { storageId, ms }. Sem o módulo (ou com erro), a fala segue sem áudio (legenda).
- */
+/** Voz da fala (Gemini TTS da frente D). Com erro, a fala segue sem áudio (legenda palavra a palavra). */
 export async function synthesizeLine(
   ctx: Pick<ActionCtx, "runAction">,
   businessId: Id<"businesses">,
@@ -190,13 +187,12 @@ export async function synthesizeLine(
   voice: { voiceName: string; stylePrompt?: string },
 ): Promise<{ storageId: string; ms: number } | null> {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const ref = (internal as any).tts?.synthesize;
-    if (!ref) return null;
-    const out = (await ctx.runAction(ref, { businessId, text, voiceName: voice.voiceName, stylePrompt: voice.stylePrompt })) as {
-      storageId: string;
-      ms: number;
-    } | null;
+    const out = await ctx.runAction(internal.tts.synthesize, {
+      businessId,
+      text,
+      voiceName: voice.voiceName,
+      ...(voice.stylePrompt ? { stylePrompt: voice.stylePrompt } : {}),
+    });
     return out?.storageId && out.ms > 0 ? { storageId: String(out.storageId), ms: out.ms } : null;
   } catch {
     return null;
@@ -236,8 +232,13 @@ export async function reelCharacterInput(
       return { ...l, audioUrl };
     }),
   );
-  const thumbnailUrl = await url(active.config.thumbnailStorageId);
-  return { name: active.config.name, config: active.config, lines, ...(thumbnailUrl ? { thumbnailUrl } : {}) };
+  return {
+    name: active.config.name,
+    config: active.config,
+    lines,
+    ...(active.thumbnailUrl ? { thumbnailUrl: active.thumbnailUrl } : {}),
+    ...(active.modelUrl ? { modelUrl: active.modelUrl } : {}),
+  };
 }
 
 /** Script final (com ou sem falas): o `reason` aparece para o dono no post. */

@@ -27,6 +27,7 @@
     "@remotion/google-fonts": "4.0.547",
     "@remotion/media": "4.0.547",
     "@remotion/player": "4.0.547",
+    "@remotion/three": "4.0.547",
     "@remotion/vercel": "4.0.547",
     "@remotion/web-renderer": "4.0.547",
     "@shadcn/react": "^0.3.0",

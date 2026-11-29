@@ -27,6 +27,10 @@ export type ReelCharacterInput = {
   thumbnailUrl?: string;
   /** Config completa (o palco 3D da frente D desenha a partir dela). */
   config?: CharacterConfig;
+  /** GLB/VRM próprio (estilo realista); null/ausente para os modelos do catálogo. */
+  modelUrl?: string;
+  /** "2d" força a miniatura animada (sem WebGL); padrão: 3D quando há config. */
+  mode?: "3d" | "2d";
   lines: ReelCharacterLine[];
 };
 

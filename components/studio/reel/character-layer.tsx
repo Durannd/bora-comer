@@ -1,7 +1,7 @@
 // Personagem/influencer da marca no Reel: gancho em tela cheia, PiP no canto e cartão final.
 // ÚNICO ponto de dependência com o criador 3D (frente D): `renderCharacter`. Sem ele, o personagem é a
 // miniatura PNG do criador animada em 2D (respiração, balanço, squash na fala, sombra, aro na cor da marca).
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Audio } from "@remotion/media";
 import { AbsoluteFill, Img, interpolate, Sequence, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { CharacterConfig, CharacterLine } from "../../../convex/lib/contracts/character";
@@ -9,12 +9,15 @@ import { blinkAt, mouthFromWords, SAFE, wordTimings, type CharacterWindow, type 
 import type { ReelCharacterInput, ReelCharacterLine } from "../../../convex/lib/render";
 import { withAlpha, type ReelTheme } from "../../../convex/lib/reelStyle";
 import { mouthFromEnvelope, useAudioEnvelope } from "./audio-envelope";
+import { Character3D } from "./character-3d";
 import { SANS } from "./fonts";
 import { Karaoke } from "./karaoke";
 
 export type CharacterExpression = NonNullable<CharacterLine["expression"]>;
 export type CharacterRenderProps = {
   config?: CharacterConfig;
+  modelUrl?: string | null;
+  onFail?: () => void;
   expression: CharacterExpression;
   /** 0 = boca fechada, 1 = aberta (lip-sync). */
   mouthOpen: number;
@@ -26,13 +29,12 @@ export type CharacterRenderProps = {
 };
 export type RenderCharacter = (p: CharacterRenderProps) => ReactNode;
 
-// TODO(merge frente D): ligar o palco 3D AQUI e só aqui. Ex.:
-//   import { CharacterStage } from "@/components/character/stage";
-//   export const renderCharacter: RenderCharacter | undefined = (p) =>
-//     p.config ? <CharacterStage config={p.config} expression={p.expression} mouthOpen={p.mouthOpen} size={p.size} /> : null;
-// O palco precisa ser determinístico por quadro (sem relógio próprio: tudo a partir de useCurrentFrame,
-// p.ex. <ThreeCanvas> do @remotion/three) e esperar o modelo com delayRender, senão o render pisca.
-export const renderCharacter: RenderCharacter | undefined = undefined;
+// Palco 3D do criador (frente D) — o ÚNICO ponto de ligação com ele. Sem `config` (ou se o modelo não
+// carrega), o personagem é a miniatura PNG animada em 2D. `character.mode = "2d"` força a miniatura
+// (ex.: render no servidor, onde o WebGL é por software).
+export const renderCharacter: RenderCharacter | undefined = (p) =>
+  p.config ? <Character3D config={p.config} modelUrl={p.modelUrl} expression={p.expression} mouthOpen={p.mouthOpen} size={p.size} onFail={p.onFail} /> : null;
+
 
 /** Boca da fala: envelope do áudio quando há voz; sem voz, segue as palavras da legenda. */
 function useMouth(line: ReelCharacterLine, speechFrames: number, frame: number): number {
@@ -68,16 +70,12 @@ function Figure({
   const breathe = Math.sin((t / fps) * Math.PI * 0.9);
   const sway = Math.sin((t / fps) * Math.PI * 0.45);
   const talking = mouth > 0.05;
-  if (renderCharacter) {
-    return (
-      <div style={{ width: size, height: size, transform: `translateY(${breathe * size * 0.006}px)` }}>
-        {renderCharacter({ config: character.config, expression, mouthOpen: mouth, blink, size, talking })}
-      </div>
-    );
-  }
+  const [failed3d, setFailed3d] = useState(false);
+  // 3D: o rig já respira, pisca e mexe a boca; o recorte (aro, sombra) é o mesmo do 2D.
+  const use3d = Boolean(renderCharacter && character.config && character.mode !== "2d" && !failed3d);
   // 2D digno: respira (escala vertical sutil), balança, "fala com o corpo" (squash/stretch pela boca).
-  const squashY = 1 + breathe * 0.008 + mouth * 0.035;
-  const squashX = 1 - mouth * 0.018;
+  const squashY = 1 + (use3d ? 0 : breathe * 0.008 + mouth * 0.035);
+  const squashX = 1 - (use3d ? 0 : mouth * 0.018);
   const tilt = sway * 1.6 + (expression === "piscadinha" ? -4 : expression === "surpreso" ? 2 : 0);
   const radius = shape === "circulo" ? "50%" : "46% 54% 50% 50% / 52% 48% 52% 48%";
   const ring = Math.max(6, Math.round(size * 0.028));
@@ -126,7 +124,18 @@ function Figure({
               background: `linear-gradient(180deg, #fff6ec 0%, ${withAlpha(theme.accent, 0.3)} 100%)`,
             }}
           >
-            {character.thumbnailUrl ? (
+            {use3d ? (
+              renderCharacter!({
+                config: character.config,
+                modelUrl: character.modelUrl,
+                expression,
+                mouthOpen: mouth,
+                blink,
+                size: size - ring * 2,
+                talking,
+                onFail: () => setFailed3d(true),
+              })
+            ) : character.thumbnailUrl ? (
               <Img
                 src={character.thumbnailUrl}
                 style={{

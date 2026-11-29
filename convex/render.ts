@@ -316,7 +316,9 @@ export const requestReelRender = internalAction({
     const inputProps = reelInputProps({ takes: data.takes, hook: data.post.hook, cta: data.post.cta }, data.handle, {
       brandName: data.brandName,
       ctaUrl: data.ctas ? ctaLink(data.post.cta.channel, data.ctas) : undefined,
-      character,
+      // No sandbox o WebGL é por software (swangle): o 3D custou vários segundos por quadro no teste
+      // local, além do teto de 10 min. No servidor vai a miniatura 2D animada; o 3D fica no navegador.
+      character: character ? { ...character, mode: "2d" } : undefined,
     });
     if (!inputProps.takes.length) return await failWith(ctx, postId, "O Reel não tem mídia com endereço público.");
     const res: CallResult<{ id: string }> = await callRender<{ id: string }>("", { method: "POST", body: JSON.stringify({ kind: "reel", inputProps }), timeoutMs: 120_000 });

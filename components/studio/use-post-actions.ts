@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { useCan } from "@/hooks/use-business";
-import { formatDateTime } from "@/lib/agents";
 import { reelInputProps } from "@/convex/lib/render";
 import { deriveSlides } from "@/convex/lib/slides";
 import { errorMessage, UserError } from "@/lib/errors";
@@ -21,7 +20,9 @@ import type { MediaSource } from "./render-slide";
  * detalhes leem a mesma (legenda editada, progresso do vídeo e "ocupado" são compartilhados).
  */
 export function usePostActions(post: PostRow, { ig, handle }: { ig: IgState; handle?: string }) {
-  const approveMut = useMutation(api.posts.approve);
+  // P1: aprovar sempre com a escolha do dono (agora, horário sugerido ou um horário dele): o mesmo
+  // approveWithChoice do Telegram/WhatsApp e do chat.
+  const approveMut = useMutation(api.posts.approveWith);
   const setSlideImages = useMutation(api.posts.setSlideImages);
   const generateUploadUrl = useMutation(api.media.generateUploadUrl);
   const rejectMut = useMutation(api.posts.reject);
@@ -78,7 +79,7 @@ export function usePostActions(post: PostRow, { ig, handle }: { ig: IgState; han
     }
   }
 
-  const approve = () =>
+  const approve = (quando: "agora" | "sugerido" | number) =>
     run(
       async () => {
         if (dirty) await updateDraft({ postId: post._id, caption });
@@ -100,9 +101,9 @@ export function usePostActions(post: PostRow, { ig, handle }: { ig: IgState; han
             toast.warning("Imagens dos slides não geradas (só importa ao publicar no Instagram real).");
           }
         }
-        await approveMut({ postId: post._id });
+        const result = await approveMut({ postId: post._id, quando });
+        toast.success(`${result.charAt(0).toUpperCase()}${result.slice(1).replace(/; eu aviso aqui[^;]*$/, "")}`);
       },
-      `Aprovado e agendado para ${formatDateTime(post.scheduledFor)}`,
     );
 
   return {

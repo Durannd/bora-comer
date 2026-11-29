@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertCircle, AlertTriangle, CalendarClock, CalendarPlus, Check, Download, Film, Loader2, Music2, Send, X } from "lucide-react";
-import { useId } from "react";
+import { useId, useState } from "react";
 import { PrincipleChips } from "@/components/app/principle-chips";
 import { TrackedLinkButton } from "@/components/app/tracked-link";
 import { DiaryBadge } from "@/components/app/ui-bits";
@@ -22,6 +22,7 @@ import { formatDateTime, formatDecimal } from "@/lib/agents";
 import { downloadPostIcs, downloadPostText } from "@/lib/export-post";
 import { plural } from "@/lib/plural";
 import { cn } from "@/lib/utils";
+import { ApproveDialog } from "./approve-dialog";
 import { EditPostButton } from "./edit-post-button";
 import { GuardChips } from "./guard-chips";
 import { CHANNEL_LABEL, FORMAT_LABEL, ObjectiveBadge, ORIGIN_LABEL, rationaleOf, StatusBadge, type PostRow } from "./post-meta";
@@ -50,12 +51,17 @@ export function PostActionButtons({
 }) {
   const { post, busy, canPublish, canCreate, isReel, reel, reelReady } = a;
   const pending = post.status === "aprovacao";
+  const [approving, setApproving] = useState(false);
   return (
     <div className={cn("flex flex-wrap gap-2 [&_button]:max-md:min-h-11", className)}>
       {pending && canPublish && (
-        <Button className="bg-basil hover:bg-basil/90 text-white max-sm:w-full" disabled={busy} onClick={() => void a.approve()}>
-          {busy ? <Loader2 className="animate-spin" /> : <Check />} Aprovar e agendar
-        </Button>
+        <>
+          {/* P1: aprovar pergunta quando publicar (agora, agendar ou horário sugerido). */}
+          <Button className="bg-basil hover:bg-basil/90 text-white max-sm:w-full" disabled={busy} onClick={() => setApproving(true)}>
+            {busy ? <Loader2 className="animate-spin" /> : <Check />} Aprovar
+          </Button>
+          <ApproveDialog a={a} open={approving} onOpenChange={setApproving} />
+        </>
       )}
       {full && pending && canPublish && a.dirty && (
         <Button variant="outline" disabled={busy} onClick={() => void a.saveCaption()}>

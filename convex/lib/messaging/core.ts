@@ -36,6 +36,7 @@ export type Route =
   | { type: "help" }
   | { type: "confirm"; messageId: string; accept: boolean; final: boolean; kind: "confirmar" | "cancelar" | "confirmar_final" }
   | { type: "post_decision"; postId: string; decision: "aprovar_post" | "rejeitar_post" }
+  | { type: "approval_choice"; messageId: string; choice: "agora" | "sugerido" | "agendar" }
   | { type: "edit_post" }
   | { type: "ask_business"; byCommand: boolean }
   | { type: "no_current" }
@@ -64,6 +65,12 @@ export function routeEvent(event: Pick<InboundEvent, "kind" | "payload">, who: {
       accept: action.kind !== "cancelar",
       final: action.kind === "confirmar_final",
       kind: action.kind,
+    };
+  if (action?.kind === "quando_agora" || action?.kind === "quando_sugerido" || action?.kind === "quando_agendar")
+    return {
+      type: "approval_choice",
+      messageId: action.messageId,
+      choice: action.kind === "quando_agora" ? "agora" : action.kind === "quando_sugerido" ? "sugerido" : "agendar",
     };
   if (action?.kind === "aprovar_post" || action?.kind === "rejeitar_post")
     return { type: "post_decision", postId: action.postId, decision: action.kind };
@@ -162,13 +169,43 @@ export type ReplyData = {
   content: string;
   status: string;
   pending: { label: string; count: number; irreversible: boolean } | null;
+  /** P1: cartão de aprovação sem horário → as 3 opções (horário sugerido já formatado). */
+  approvalChoice?: { suggested: string; suggestedShort: string; reason?: string } | null;
 };
+
+/**
+ * P1 · "quando publicar?": Publicar agora / Agendar / No horário sugerido. O WhatsApp corta o botão em
+ * 20 caracteres: lá o horário completo vai no corpo e o botão fica curto ("Sugerido: dom 19h").
+ */
+export function approvalChoiceMessage(
+  c: NonNullable<ReplyData["approvalChoice"]>,
+  label: string,
+  messageId: string,
+  provider: Provider,
+): OutMsg {
+  const why = c.reason ? `, ${c.reason}` : "";
+  const title = toWhatsappText(label.split("\n\n")[0]);
+  return {
+    kind: "buttons",
+    body: `*${title}*\nSugestão da Nina: ${c.suggested}${why}.`,
+    buttons: [
+      { id: replyId({ kind: "quando_agora", messageId }), title: "Publicar agora" },
+      { id: replyId({ kind: "quando_agendar", messageId }), title: "Agendar" },
+      {
+        id: replyId({ kind: "quando_sugerido", messageId }),
+        title: provider === "whatsapp" ? `Sugerido: ${c.suggestedShort}` : `No horário sugerido (${c.suggested})`,
+      },
+    ],
+  };
+}
 
 /** Resposta do copiloto: o texto (em pedaços) e, se houver ação pendente, os botões Confirmar/Cancelar. */
 export function replyMessages(data: ReplyData, messageId: string, provider: Provider): OutMsg[] {
   const text = toWhatsappText(data.content) || (data.status === "erro" ? GENERIC_ERROR : "");
   const messages: OutMsg[] = splitMessage(text, LIMITS[provider].maxText).map((t) => ({ kind: "text" as const, text: t }));
-  if (data.pending) {
+  if (data.pending && data.approvalChoice) {
+    messages.push(approvalChoiceMessage(data.approvalChoice, data.pending.label, messageId, provider));
+  } else if (data.pending) {
     const warn = data.pending.irreversible ? "\n\n⚠️ Tem coisa que não dá para desfazer: vou repetir o resumo antes." : "";
     messages.push({
       kind: "buttons",

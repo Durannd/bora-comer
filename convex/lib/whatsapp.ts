@@ -225,6 +225,8 @@ export function command(text: string | undefined): "trocar_negocio" | "ajuda" | 
 
 export type ReplyAction =
   | { kind: "confirmar" | "cancelar" | "confirmar_final"; messageId: string }
+  // P1: as 3 opções do cartão de aprovação (quando publicar).
+  | { kind: "quando_agora" | "quando_sugerido" | "quando_agendar"; messageId: string }
   | { kind: "negocio"; businessId: string }
   | { kind: "aprovar_post" | "editar_post" | "rejeitar_post"; postId: string };
 
@@ -232,6 +234,9 @@ const PREFIX: Record<ReplyAction["kind"], string> = {
   confirmar: "ok",
   cancelar: "no",
   confirmar_final: "fin",
+  quando_agora: "qag",
+  quando_sugerido: "qsg",
+  quando_agendar: "qad",
   negocio: "biz",
   aprovar_post: "pub",
   editar_post: "edit",
@@ -250,7 +255,15 @@ export function parseReplyId(raw: string | undefined): ReplyAction | null {
   const [, prefix, id] = m;
   const kind = (Object.keys(PREFIX) as ReplyAction["kind"][]).find((k) => PREFIX[k] === prefix);
   if (!kind) return null;
-  if (kind === "confirmar" || kind === "cancelar" || kind === "confirmar_final") return { kind, messageId: id };
+  if (
+    kind === "confirmar" ||
+    kind === "cancelar" ||
+    kind === "confirmar_final" ||
+    kind === "quando_agora" ||
+    kind === "quando_sugerido" ||
+    kind === "quando_agendar"
+  )
+    return { kind, messageId: id };
   if (kind === "negocio") return { kind, businessId: id };
   return { kind, postId: id };
 }

@@ -24,10 +24,10 @@ import {
   type PublishPlan,
 } from "./lib/instagram";
 import { isFoodNiche } from "./lib/niche";
-import { bestSlot } from "./lib/schedule";
+import { bestSlot, formatWhenBr, MAX_AHEAD_MS, MIN_LEAD_MS, slotReason } from "./lib/schedule";
 import { linksByPost } from "./links";
 import { engagementRate, learnings, simulateMetrics, type Metrics, type PostFeatures } from "./lib/learning";
-import { docMutation, guestOwnerFromAuth, tenantQuery, viewerOf, visibleToViewer, type Tenant } from "./lib/tenancy";
+import { docMutation, docQuery, guestOwnerFromAuth, tenantQuery, viewerOf, visibleToViewer, type Tenant } from "./lib/tenancy";
 import { aspectValidator, LIMITS, normalizeSlides, parseHashtags, slideValidator, validateSlides } from "./lib/slides";
 import { markMediaUsed, publicMediaUrl } from "./media";
 
@@ -130,6 +130,7 @@ export const list = tenantQuery({
 });
 
 const postMutation = docMutation("posts", "postId");
+const postQuery = docQuery("posts", "postId");
 
 /** Post de outro visitante é "não encontrado" (mesmo erro de id cruzado: não vaza a existência). */
 function assertPostVisible(ctx: { doc: Doc<"posts">; tenant: Tenant }): void {
@@ -217,43 +218,141 @@ export const approve = postMutation({
   },
 });
 
-/** Aprovação (Estúdio e WhatsApp): agenda no melhor horário. Quem chama já conferiu acesso e visibilidade. */
-export async function approvePost(ctx: MutationCtx, post: Doc<"posts">): Promise<{ scheduledFor: number }> {
-  const postId = post._id;
-  // Idempotente: um segundo clique em "Aprovar" não agenda outra publicação.
-  if (post.status !== "aprovacao") return { scheduledFor: post.scheduledFor };
-  // Horário sugerido já passou (post ficou parado na fila): recalcula sem empilhar com os já agendados.
-  let scheduledFor = post.scheduledFor;
-  if (scheduledFor < Date.now() + 10 * 60000) {
+/** Horário sugerido para publicar: o da Nina (scheduledFor) ou, se já passou, o próximo melhor livre. */
+export async function suggestedSlot(ctx: Pick<QueryCtx, "db">, post: Doc<"posts">): Promise<{ at: number; reason?: string }> {
+  // Com Analytics real do Instagram, os horários que mais renderam no perfil têm prioridade.
+  const snapshot = await ctx.db
+    .query("socialSnapshots")
+    .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
+    .order("desc")
+    .first();
+  const preferred = preferredHours(snapshot?.byHour);
+  const food = isFoodNiche((await ctx.db.get(post.businessId))?.niche);
+  let at = post.scheduledFor;
+  if (at < Date.now() + 10 * 60000) {
+    // Horário sugerido já passou (post ficou parado na fila): recalcula sem empilhar com os já agendados.
     const others = await ctx.db
       .query("posts")
       .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
       .collect();
-    const occupied = others.filter((o) => o._id !== postId && o.status === "agendado").map((o) => o.scheduledFor);
-    // Com Analytics real do Instagram, os horários que mais renderam no perfil têm prioridade.
-    const snapshot = await ctx.db
-      .query("socialSnapshots")
-      .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
-      .order("desc")
-      .first();
-    scheduledFor = bestSlot(
-      Date.now(),
-      post.deadline && post.deadline > Date.now() ? post.deadline : undefined,
-      occupied,
-      preferredHours(snapshot?.byHour),
-      isFoodNiche((await ctx.db.get(post.businessId))?.niche),
-    );
+    const occupied = others.filter((o) => o._id !== post._id && o.status === "agendado").map((o) => o.scheduledFor);
+    at = bestSlot(Date.now(), post.deadline && post.deadline > Date.now() ? post.deadline : undefined, occupied, preferred, food);
   }
-  await ctx.db.patch(postId, { status: "agendado", scheduledFor, publishBlock: undefined });
+  const reason = slotReason(at, preferred, food);
+  return { at, ...(reason ? { reason } : {}) };
+}
+
+/** Quem escolheu o horário e para onde vai o aviso de "publicado" (P1). */
+export type OwnerChoiceTarget = { threadId?: Id<"chatThreads">; channel?: "web" | "whatsapp" | "telegram" };
+
+/**
+ * Aprovação (Estúdio, chat e canais): agenda no horário sugerido, ou em `at` (o dono escolheu), ou publica
+ * já (`now`). `owner`: a escolha foi do dono (vale como o OK na hora de publicar e define o aviso).
+ * Quem chama já conferiu acesso e visibilidade.
+ */
+export async function approvePost(
+  ctx: MutationCtx,
+  post: Doc<"posts">,
+  opts: { at?: number; now?: boolean; owner?: OwnerChoiceTarget } = {},
+): Promise<{ scheduledFor: number }> {
+  const postId = post._id;
+  // Idempotente: um segundo clique em "Aprovar" não agenda outra publicação.
+  if (post.status !== "aprovacao") return { scheduledFor: post.scheduledFor };
+  const scheduledFor = opts.now ? Date.now() : (opts.at ?? (await suggestedSlot(ctx, post)).at);
+  await ctx.db.patch(postId, {
+    status: "agendado",
+    scheduledFor,
+    publishBlock: undefined,
+    ...(opts.owner ? { ownerChoice: { at: scheduledFor, ...opts.owner } } : {}),
+  });
   await markMediaUsed(ctx, post);
   // Shotstack só como reserva: Reel já renderizado no navegador não é refeito na nuvem.
   if (process.env.SHOTSTACK_API_KEY && post.format === "reel" && post.render.status !== "pronto") {
     await ctx.db.patch(postId, { render: { status: "renderizando", provider: "shotstack" } });
     await ctx.scheduler.runAfter(0, internal.posts.render, { postId });
   }
-  await ctx.scheduler.runAt(Math.max(Date.now(), scheduledFor), internal.posts.publish, { postId });
+  // "Publicar agora": um disparo só, manual (o claimPublish é atômico: nunca publica duas vezes).
+  if (opts.now) await ctx.scheduler.runAfter(0, internal.posts.publish, { postId, manual: true });
+  else await ctx.scheduler.runAt(Math.max(Date.now(), scheduledFor), internal.posts.publish, { postId });
   return { scheduledFor };
 }
+
+/** Escolha do dono ao aprovar: publicar já, no horário sugerido ou num horário dele (ms). */
+export type ApprovalChoice = "agora" | "sugerido" | number;
+
+/**
+ * Um caminho só para "quando publicar?" (botões do Telegram/WhatsApp, cartão do chat e diálogo do site).
+ * Post na fila: aprova conforme a escolha. Já agendado: "agora" antecipa e um horário reagenda (cartão
+ * velho ou o "reagenda" do dono). Devolve o texto do resultado (curto, sem ponto final).
+ */
+export async function approveWithChoice(
+  ctx: MutationCtx,
+  post: Doc<"posts">,
+  choice: ApprovalChoice,
+  owner: OwnerChoiceTarget,
+  demo: boolean,
+): Promise<string> {
+  if (typeof choice === "number" && (choice < Date.now() + MIN_LEAD_MS || choice > Date.now() + MAX_AHEAD_MS))
+    throw new ConvexError("Escolha um horário entre daqui a 5 minutos e os próximos 60 dias.");
+  const nowText = demo
+    ? "publicando agora (na demo é simulado); eu aviso aqui quando sair, com o link"
+    : "publicando agora no Instagram; eu aviso aqui quando sair, com o link";
+  if (post.status === "aprovacao") {
+    if (choice === "agora") {
+      await approvePost(ctx, post, { now: true, owner });
+      return `aprovado e ${nowText}`;
+    }
+    const { scheduledFor } = await approvePost(ctx, post, { ...(typeof choice === "number" ? { at: choice } : {}), owner });
+    return `aprovado e agendado para ${formatWhenBr(scheduledFor)}; eu aviso aqui quando sair`;
+  }
+  if (post.status === "publicando") throw new ConvexError("Esse post já está saindo agora.");
+  if (post.status !== "agendado") throw new ConvexError(post.status === "publicado" ? "Esse post já foi publicado." : "Esse post já saiu da fila.");
+  if (choice === "agora") {
+    // Trava contra duplicidade: o disparo de agora há pouco ainda vale (o claimPublish é atômico).
+    if (post.scheduledFor <= Date.now() && Date.now() - post.scheduledFor < 5 * 60000 && !post.publishBlock)
+      throw new ConvexError("Esse post já está saindo agora.");
+    await ctx.db.patch(post._id, { ownerChoice: { at: Date.now(), ...owner } });
+    await publishPostNow(ctx, (await ctx.db.get(post._id))!);
+    return nowText;
+  }
+  if (choice === "sugerido") return `esse post já está agendado para ${formatWhenBr(post.scheduledFor)}`;
+  await reschedulePost(ctx, post, choice, owner);
+  return `reagendado para ${formatWhenBr(choice)}; eu aviso aqui quando sair`;
+}
+
+/** Muda o horário de um post (agendado: novo disparo; o antigo vê o horário mudado e não publica). */
+export async function reschedulePost(ctx: MutationCtx, post: Doc<"posts">, at: number, owner?: OwnerChoiceTarget): Promise<void> {
+  await ctx.db.patch(post._id, {
+    scheduledFor: at,
+    publishBlock: undefined,
+    ...(owner && post.status === "agendado" ? { ownerChoice: { at, ...owner } } : {}),
+  });
+  if (post.status === "agendado") await ctx.scheduler.runAt(at, internal.posts.publish, { postId: post._id });
+}
+
+/** Site (Estúdio e Hoje): o diálogo "quando publicar?" lê o horário sugerido daqui. */
+export const approvalOptions = postQuery({
+  perm: "conteudo_publicar",
+  args: {},
+  handler: async (ctx) => {
+    if (!visibleToViewer(ctx.doc.createdByUserId, ctx.tenant.userId)) throw new ConvexError("Item não encontrado.");
+    const slot = await suggestedSlot(ctx, ctx.doc);
+    return { suggestedAt: slot.at, reason: slot.reason ?? null, label: formatWhenBr(slot.at), status: ctx.doc.status };
+  },
+});
+
+/**
+ * Site: aprovar com a escolha do diálogo (o mesmo approveWithChoice dos canais). `quando`: "agora",
+ * "sugerido" ou o instante (ms) que o dono escreveu (parseWhenPtBr no navegador) ou escolheu no seletor.
+ */
+export const approveWith = postMutation({
+  perm: "conteudo_publicar",
+  args: { quando: v.union(v.literal("agora"), v.literal("sugerido"), v.number()) },
+  handler: async (ctx, { quando }) => {
+    assertPostVisible(ctx);
+    return approveWithChoice(ctx, ctx.doc, quando, { channel: "web" }, Boolean(ctx.tenant.business.isDemo));
+  },
+});
 
 export const reject = postMutation({
   perm: "conteudo_publicar",
@@ -654,6 +753,11 @@ export const publish = internalAction({
         postId,
       });
     };
+    // P1: quem escolheu o horário (chat, Telegram, WhatsApp) recebe o "saiu" na conversa em que escolheu.
+    const tellOwner = (outcome: "publicado" | "falhou", extra: { permalink?: string; reason?: string } = {}) =>
+      post.ownerChoice?.threadId
+        ? ctx.runMutation(internal.messaging.notifyPublished, { postId, outcome, ...extra })
+        : Promise.resolve(null);
     try {
       const { business, knowledge, rows } = await ctx.runQuery(internal.posts.publishContext, { businessId: post.businessId });
       const gate = publishGate(post, profileTextOf(business, knowledge));
@@ -670,12 +774,15 @@ export const publish = internalAction({
         // Demo: métricas simuladas chegam em segundos para mostrar o loop de aprendizado.
         await ctx.scheduler.runAfter(15000, internal.posts.collectMetrics, { postId });
         await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Publicação simulada (sem conta Instagram conectada)" });
+        await tellOwner("publicado");
         return;
       }
       const autonomy = manual
         ? null
         : await ctx.runQuery(internal.copilot.autonomyFor, { businessId: post.businessId, format: post.format });
-      if (!manual && autonomy !== "automatico") {
+      // O horário que o próprio dono escolheu (P1) já é o OK dele: publica sem pedir de novo.
+      const ownerOk = post.ownerChoice !== undefined && post.ownerChoice.at === post.scheduledFor;
+      if (!manual && autonomy !== "automatico" && !ownerOk) {
         await ctx.runMutation(internal.posts.patchInternal, { postId, status: "agendado" });
         await ctx.runMutation(internal.runs.finish, {
           runId,
@@ -773,8 +880,21 @@ export const publish = internalAction({
       await ctx.scheduler.runAfter(60 * 60 * 1000, internal.posts.collectMetrics, { postId });
       const label = plan.kind === "carousel" ? `carrossel de ${plan.imageUrls.length}` : plan.kind === "image" ? "foto" : "Reel";
       await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: `Publicado no Instagram (${label})` });
+      // Link do post no Instagram (melhor esforço: sem ele, o aviso sai sem link).
+      const permalink =
+        igMediaId && post.ownerChoice?.threadId
+          ? await fetchJson<{ permalink?: string }>(
+              `${base}/${encodeURIComponent(igMediaId)}?${new URLSearchParams({ fields: "permalink", access_token: creds.token })}`,
+              {},
+              15000,
+              "Instagram",
+            )
+              .then((r) => r.permalink)
+              .catch(() => undefined)
+          : undefined;
+      if (post.ownerChoice?.threadId) await tellOwner("publicado", permalink ? { permalink } : {});
       // Feito sozinho (autonomia): entra no resumo do dia; quem pediu "avisa tudo" recebe na hora.
-      if (!manual)
+      else if (!manual)
         await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {
           businessId: post.businessId,
           kind: "auto",
@@ -788,6 +908,7 @@ export const publish = internalAction({
         publishBlock: { reason: message, at: Date.now() },
       });
       await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: message });
+      await tellOwner("falhou", { reason: message.slice(0, 160) }).catch(() => undefined);
     }
   },
 });

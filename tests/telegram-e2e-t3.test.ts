@@ -64,7 +64,20 @@ function mockWorld(script: Turn[]) {
       .at(-1);
     return kb?.inline_keyboard?.flat().find((b) => b.text.includes("Confirmar") || b.text.includes("Sim, pode"))?.callback_data;
   };
-  return { tg, gemini, texts, confirmData };
+  /** callback_data do último botão cujo texto bate (P1: as opções do cartão de aprovação). */
+  const buttonData = (re: RegExp) => {
+    for (const c of [...sent()].reverse()) {
+      const kb = (c.body.reply_markup as { inline_keyboard?: Array<Array<{ text: string; callback_data: string }>> } | undefined)?.inline_keyboard;
+      const b = kb?.flat().find((x) => re.test(x.text));
+      if (b) return b.callback_data;
+    }
+    return undefined;
+  };
+  const buttons = () =>
+    sent().flatMap((c) =>
+      ((c.body.reply_markup as { inline_keyboard?: Array<Array<{ text: string }>> } | undefined)?.inline_keyboard ?? []).flat().map((b) => b.text),
+    );
+  return { tg, gemini, texts, confirmData, buttonData, buttons };
 }
 
 let seq = 5000;
@@ -186,14 +199,16 @@ afterEach(() => {
 });
 
 describe("telegram ponta a ponta (cenários de 29/11)", () => {
-  it("aprovar: cartão → Confirmar → agendado; 2º toque não manda nada", async () => {
+  it("aprovar: cartão pergunta quando → No horário sugerido → agendado; 2º toque não manda nada", async () => {
     const { t, ids } = await setup();
     const w = mockWorld([() => [call("aprovar_post", { post_id: ids.pending })], () => [text("Posso aprovar o Smash da semana?")]]);
     await linkAsGuest(t, ids);
     await send(t, msg({ text: "Aprovado" }));
     await drain(t);
-    expect(w.texts().join("\n")).toContain("Aprovar e agendar");
-    const data = w.confirmData()!;
+    // P1: o bot não decide sozinho: pergunta com as 3 opções.
+    expect(w.texts().join("\n")).toContain("quando publicar?");
+    expect(w.buttons()).toEqual(expect.arrayContaining(["Publicar agora", "Agendar", expect.stringMatching(/^No horário sugerido \(/)]));
+    const data = w.buttonData(/^No horário sugerido/)!;
     await send(t, click(data));
     await drain(t);
     // Os timers falsos também rodam a publicação agendada (simulada na demo): saiu da fila de aprovação.
@@ -224,7 +239,7 @@ describe("telegram ponta a ponta (cenários de 29/11)", () => {
       (body) => {
         // O prompt traz a hora de agora (o modelo precisa dela para "hoje às 19h").
         expect(JSON.stringify(body)).toMatch(/Agora é .*\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
-        return [call("reagendar_post", { post_id: ids.scheduled, quando: "hoje às 19h" })];
+        return [call("reagendar_post", { post_id: ids.scheduled, quando: "qualquer dia desses" })];
       },
       (body) => {
         const r = lastResults(body)[0];
@@ -242,14 +257,15 @@ describe("telegram ponta a ponta (cenários de 29/11)", () => {
     expect(w.texts().join("\n")).toContain("Reagendar");
     await send(t, click(w.confirmData()!));
     await drain(t);
-    expect(w.texts().at(-1)).toMatch(/^✅ Feito/);
+    // Os timers falsos rodam a publicação no horário novo: depois do "Feito" vem o aviso de publicado (P1).
+    expect(w.texts().find((x) => x.startsWith("✅ Feito"))).toBeTruthy();
     const p = await t.run((ctx) => ctx.db.get(ids.scheduled));
     expect(p!.scheduledFor).toBeLessThan(Date.now() + 4 * 3600000);
   });
 
   it('reagendar com erro em todas as voltas: a resposta explica o erro, não "não consegui montar"', async () => {
     const { t, ids } = await setup();
-    const bad = () => [call("reagendar_post", { post_id: ids.scheduled, quando: "hoje" })];
+    const bad = () => [call("reagendar_post", { post_id: ids.scheduled, quando: "qualquer dia" })];
     const w = mockWorld([bad, bad, bad, bad]);
     await linkAsGuest(t, ids);
     await send(t, msg({ text: "Pode antecipar" }));
@@ -297,9 +313,9 @@ describe("telegram ponta a ponta (cenários de 29/11)", () => {
     expect((await t.run((ctx) => ctx.db.get(ids.scheduled)))?.status).toBe("agendado");
   });
 
-  it('"Aprovar e publicar" da prévia tocado duas vezes agenda UMA publicação', async () => {
+  it('"Aprovar e publicar" da prévia tocado duas vezes: UM cartão "quando publicar?", nada publicado (sem loop)', async () => {
     const { t, ids } = await setup();
-    mockWorld([]);
+    const w = mockWorld([]);
     await linkAsGuest(t, ids);
     const tap = () =>
       t.mutation(internal.messaging.postDecision, {
@@ -315,10 +331,15 @@ describe("telegram ponta a ponta (cenários de 29/11)", () => {
             (f) => f.name.includes("posts") && f.name.includes("publish"),
           ).length,
       );
-    expect(await tap()).toMatch(/^Aprovado! Publicando agora/);
-    const afterFirst = await publishes();
-    expect(await tap()).toMatch(/já está saindo agora/);
-    expect(await publishes()).toBe(afterFirst);
+    expect(await tap()).toBe("");
+    await drain(t);
+    expect(w.buttons().filter((b) => b === "Publicar agora")).toHaveLength(1);
+    // 2º toque com o cartão aberto: silêncio (nenhum cartão novo, nenhuma publicação).
+    expect(await tap()).toBe("");
+    await drain(t);
+    expect(w.buttons().filter((b) => b === "Publicar agora")).toHaveLength(1);
+    expect(await publishes()).toBe(0);
+    expect((await t.run((ctx) => ctx.db.get(ids.pending)))?.status).toBe("aprovacao");
   });
 
   it("duas mensagens em sequência: a 2ª espera na fila e também é respondida", async () => {
@@ -351,5 +372,99 @@ describe("telegram ponta a ponta (cenários de 29/11)", () => {
     await send(t, msg({ voice: { file_id: "v1", file_unique_id: "u1", duration: 3, mime_type: "audio/ogg", file_size: 4 } }));
     await drain(t);
     expect(w.texts().join("\n")).toContain("Anotar no diário");
+  });
+});
+
+// P1 · máquina de estados do "quando publicar?": aprovar → escolher → data inválida → data válida →
+// confirmar → agendado (e as saídas: publicar agora com aviso, mensagem que não é data, toque repetido).
+describe("P1 · aprovar pergunta quando publicar (Telegram)", () => {
+  const tapPreview = (t: T, postId: string) =>
+    t.mutation(internal.messaging.postDecision, { provider: "telegram", address: String(YUKI), postId, decision: "aprovar_post" });
+  const thread = (t: T) => t.run(async (ctx) => (await ctx.db.query("chatThreads").collect()).find((x) => x.scheduleFlow) ?? null);
+
+  it("Agendar → 'ontem' (já passou) → 'sexta à noite' → Confirmar → agendado na sexta 19h, com o OK do dono", async () => {
+    const { t, ids } = await setup();
+    const w = mockWorld([]); // nenhum turno do modelo: o fluxo inteiro é determinístico
+    await linkAsGuest(t, ids);
+    await tapPreview(t, ids.pending);
+    await drain(t);
+    await send(t, click(w.buttonData(/^Agendar$/)!));
+    await drain(t);
+    expect(w.texts().at(-1)).toMatch(/^Quando\? Ex\.:/);
+    expect(await thread(t)).toMatchObject({ scheduleFlow: { postId: ids.pending } });
+    // 2º toque em Agendar: o cartão já foi resolvido → silêncio (nunca a mesma pergunta em loop).
+    const n = w.texts().length;
+    await send(t, click(w.buttonData(/^Agendar$/)!));
+    await drain(t);
+    expect(w.texts().length).toBe(n);
+
+    await send(t, msg({ text: "ontem" }));
+    await drain(t);
+    expect(w.texts().at(-1)).toMatch(/já passou/);
+    expect(await thread(t)).not.toBeNull(); // continua esperando
+
+    await send(t, msg({ text: "sexta à noite" }));
+    await drain(t);
+    expect(w.texts().join("\n")).toMatch(/Agendar para sex\., \d{2}\/\d{2}, 19:00\?/);
+    expect(await thread(t)).toBeNull(); // saiu do fluxo: agora é o cartão
+    await send(t, click(w.confirmData()!));
+    await drain(t);
+    expect(w.texts().find((x) => /^✅ Feito: aprovado e agendado para sex\./.test(x))).toBeTruthy();
+    const p = (await t.run((ctx) => ctx.db.get(ids.pending)))!;
+    expect(["agendado", "publicado"]).toContain(p.status);
+    expect(new Date(p.scheduledFor - 3 * 3600000).getUTCDay()).toBe(5);
+    expect(new Date(p.scheduledFor - 3 * 3600000).getUTCHours()).toBe(19);
+    expect(p.ownerChoice?.at).toBe(p.scheduledFor);
+    expect(w.gemini).toHaveLength(0);
+  });
+
+  it("Publicar agora → publica (simulado na demo) e o aviso com o link chega no Telegram", async () => {
+    const { t, ids } = await setup();
+    const w = mockWorld([]);
+    await linkAsGuest(t, ids);
+    await tapPreview(t, ids.pending);
+    await drain(t);
+    await send(t, click(w.buttonData(/^Publicar agora$/)!));
+    await drain(t);
+    expect(w.texts().join("\n")).toMatch(/✅ Feito: aprovado e publicando agora/);
+    const p = (await t.run((ctx) => ctx.db.get(ids.pending)))!;
+    expect(p.status).toBe("publicado");
+    expect(w.texts().find((x) => /^✅ Publicado: <b>“Smash da semana”<\/b>/.test(x))).toMatch(/\/previa\/[a-f0-9]{40}/);
+  });
+
+  it("mensagem que não é data durante a espera sai do fluxo e vai para o copiloto", async () => {
+    const { t, ids } = await setup();
+    const w = mockWorld([() => [text("Você tem 12 avaliações.")]]);
+    await linkAsGuest(t, ids);
+    await tapPreview(t, ids.pending);
+    await drain(t);
+    await send(t, click(w.buttonData(/^Agendar$/)!));
+    await drain(t);
+    await send(t, msg({ text: "quantas avaliações eu tenho?" }));
+    await drain(t);
+    expect(w.texts().at(-1)).toBe("Você tem 12 avaliações.");
+    expect(await thread(t)).toBeNull();
+    expect((await t.run((ctx) => ctx.db.get(ids.pending)))?.status).toBe("aprovacao");
+  });
+
+  it("'sei lá, quando for melhor' → horário sugerido; 'amanhã' sem hora usa a hora do sugerido", async () => {
+    const { t, ids } = await setup();
+    const w = mockWorld([]);
+    await linkAsGuest(t, ids);
+    await tapPreview(t, ids.pending);
+    await drain(t);
+    await send(t, click(w.buttonData(/^Agendar$/)!));
+    await drain(t);
+    await send(t, msg({ text: "sei lá, quando for melhor" }));
+    await drain(t);
+    expect(w.texts().join("\n")).toMatch(/No horário sugerido, então/);
+
+    await tapPreview(t, ids.pending2);
+    await drain(t);
+    await send(t, click(w.buttonData(/^Agendar$/)!));
+    await drain(t);
+    await send(t, msg({ text: "amanhã" }));
+    await drain(t);
+    expect(w.texts().join("\n")).toMatch(/Agendar para .*\? \(usei a hora do horário sugerido/);
   });
 });

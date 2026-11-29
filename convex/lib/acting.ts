@@ -214,45 +214,51 @@ const smooth = (x: number) => {
   const t = Math.min(1, Math.max(0, x));
   return t * t * (3 - 2 * t);
 };
+/** Ease mais macio (velocidade e aceleração zero nas pontas): movimento de cabeça. */
+const smoother = (x: number) => {
+  const t = Math.min(1, Math.max(0, x));
+  return t * t * t * (t * (6 * t - 15) + 10);
+};
 
-/** Quadros de crossfade entre expressões da parte de cima. */
-export const UPPER_XFADE = 4;
+/** Aceno: desce e volta em ~0,45 s (sin², sem tranco no começo nem no fim). */
+export const NOD_S = 0.45;
+/** Entrada/saída da inclinação de cabeça na pergunta. */
+export const TILT_RAMP_S = 0.45;
 
-/**
- * Parte de cima no quadro `frame` (quadros desde o início da fala, a `fps`): estado atual, anterior e a
- * mistura (0..1, smoothstep) do crossfade. Sem estado → "N".
- */
-export function upperAt(track: ActingTrack["track"], frame: number, fps: number): { cur: UpperState; prev: UpperState; blend: number } {
-  const ms = (frame * 1000) / fps;
-  let i = -1;
-  for (let k = 0; k < track.length && track[k].t <= ms; k++) i = k;
-  if (i < 0) return { cur: "N", prev: "N", blend: 1 };
-  const since = frame - (track[i].t * fps) / 1000;
-  return { cur: track[i].s, prev: i > 0 ? track[i - 1].s : "N", blend: smooth((since + 1) / UPPER_XFADE) };
-}
-
-/** Aceno (0..1) e inclinação (0..1) no quadro. */
+/** Aceno (0..1) e inclinação (0..1) no quadro, com curvas suaves (derivada zero nas pontas). */
 export function headAt(acting: ActingTrack, frame: number, fps: number): { nod: number; tilt: number } {
   const f = (ms: number) => (ms * fps) / 1000;
+  const nodLen = NOD_S * fps;
   let nod = 0;
   for (const n of acting.nods) {
     const d = frame - f(n);
-    if (d >= 0 && d < 12) nod = Math.max(nod, Math.sin((Math.PI * d) / 12));
+    if (d > 0 && d < nodLen) nod = Math.max(nod, Math.sin((Math.PI * d) / nodLen) ** 2);
   }
+  const ramp = TILT_RAMP_S * fps;
+  const lead = 0.27 * fps;
   let tilt = 0;
   for (const { a, b } of acting.tilts) {
-    const fa = f(a);
-    const fb = f(b);
-    if (frame >= fa - 8 && frame < fb + 8) tilt = Math.max(tilt, Math.min(smooth((frame - fa + 8) / 10), smooth((fb + 8 - frame) / 10)));
+    const fa = f(a) - lead;
+    const fb = f(b) + lead;
+    if (frame > fa && frame < fb) tilt = Math.max(tilt, Math.min(smoother((frame - fa) / ramp), smoother((fb - frame) / ramp)));
   }
   return { nod, tilt };
 }
 
-/** Piscada da trilha (0, 0,5 meio-fechado, 1 fechado) em 4 quadros. */
+/** Piscada (0 aberto … 1 fechado) `d` quadros depois do início: fecha em 2, fica 1 fechado e abre em 3, com ease. */
+export function blinkCurve(d: number): number {
+  if (d < 0) return 0;
+  if (d < 2) return smooth((d + 1) / 2);
+  if (d < 3) return 1;
+  return 1 - smooth((d - 2) / 3);
+}
+
+/** Piscada da trilha (0..1, blinkCurve) no quadro. */
 export function actingBlinkAt(acting: ActingTrack, frame: number, fps: number): number {
+  let v = 0;
   for (const b of acting.blinks) {
     const d = Math.floor(frame - (b * fps) / 1000);
-    if (d >= 0 && d < 4) return [0.5, 1, 1, 0.5][d];
+    if (d >= 0 && d < 6) v = Math.max(v, blinkCurve(d));
   }
-  return 0;
+  return v;
 }

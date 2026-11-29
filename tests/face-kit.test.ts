@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { actingBlinkAt, buildActing, headAt, MIN_HOLD, upperAt } from "../convex/lib/acting";
+import { actingBlinkAt, blinkCurve, buildActing, headAt, MIN_HOLD } from "../convex/lib/acting";
 import { normalizeFaceKit } from "../convex/lib/characterCatalog";
-import { faceFrame } from "../convex/lib/faceFrame";
+import { blinkLayers, layerWeights, MOUTH_ORDER, mouthWeights, stackOpacities, UPPER_ORDER, upperWeights, type Weights } from "../convex/lib/faceFrame";
 import { bestShift, compositePatch, extractPatch, faceKitKind } from "../convex/lib/faceKit";
 import { patchesFromVariants } from "../convex/lib/faceKitGen";
 import type { Rgba } from "../convex/lib/portraitImage";
@@ -100,21 +100,128 @@ describe("quadro do rosto (kit)", () => {
     hasMouth: (s: string) => s !== "repouso" && s !== "fv",
     hasUpper: (s: string) => s !== "N" && s !== "pergunta",
     hasBlink: true,
-    baseBlink: 0,
   };
+  const sum = (w: Weights<string>) => Object.values(w).reduce((s: number, x) => s + (x ?? 0), 0);
+  const maxStep = (a: Weights<string>, b: Weights<string>) =>
+    Math.max(0, ...[...new Set([...Object.keys(a), ...Object.keys(b)])].map((k) => Math.abs((a[k] ?? 0) - (b[k] ?? 0))));
+
   it("olhar de lado troca seco (sem íris em dobro) e o que falta no kit cai no mais próximo", () => {
     const acting = { track: [{ t: 0, s: "N" as const }, { t: 1000, s: "olharE" as const }, { t: 2000, s: "pergunta" as const }], nods: [], tilts: [], blinks: [] };
-    const ff = faceFrame({ ...base, acting, frame: 30, shapeAt: () => "fv" });
-    expect(ff.upper).toEqual([{ k: "olharE", o: 1 }]);
-    expect(ff.mouth).toEqual([{ k: "entreaberta", o: 1 }]);
-    const q = faceFrame({ ...base, acting, frame: 70, shapeAt: () => "repouso" });
-    expect(q.upper.map((l) => l.k)).toEqual(["sobrancelhas"]);
-    expect(q.mouth).toEqual([]);
+    const ff = layerWeights({ ...base, acting, frame: 31, shapeAt: () => "fv" });
+    expect(ff.upper).toEqual({ olharE: 1 });
+    expect(ff.mouth).toEqual({ entreaberta: 1 });
+    const q = layerWeights({ ...base, acting, frame: 80, shapeAt: () => "repouso" });
+    expect(Object.keys(q.upper)).toEqual(["sobrancelhas"]);
+    expect(q.mouth).toEqual({});
   });
+
   it("depois da fala, volta a piscada de base (cartão final)", () => {
     const acting = { track: [{ t: 0, s: "N" as const }], nods: [], tilts: [], blinks: [500] };
-    expect(faceFrame({ ...base, acting, frame: 200, shapeAt: () => "repouso", baseBlink: 1 }).blink).toBe("fechado");
-    expect(faceFrame({ ...base, acting, frame: 30, shapeAt: () => "repouso", baseBlink: 1 }).blink).toBeNull();
+    const baseBlinkAt = (f: number) => (f >= 199 && f < 203 ? 1 : 0);
+    expect(layerWeights({ ...base, acting, frame: 200, shapeAt: () => "repouso", baseBlinkAt }).blinkClosed).toBe(1);
+    expect(layerWeights({ ...base, acting, frame: 30, shapeAt: () => "repouso", baseBlinkAt: () => 1 }).blinkClosed).toBe(0);
+  });
+
+  it("troca de expressão passa por estados intermediários, com ease e sem degrau", () => {
+    const track = [
+      { t: 0, s: "N" as const },
+      { t: 1000, s: "sorriso" as const },
+      { t: 2000, s: "franzir" as const },
+      { t: 3000, s: "N" as const },
+    ];
+    const ws = Array.from({ length: 120 }, (_, f) => upperWeights(track, f, 30));
+    for (let f = 1; f < ws.length; f++) expect(maxStep(ws[f], ws[f - 1])).toBeLessThan(0.2);
+    // Entrada do sorriso: vários quadros a meio caminho; metade na marca da trilha.
+    const mid = ws.slice(20, 40).filter((w) => (w.sorriso ?? 0) > 0.1 && (w.sorriso ?? 0) < 0.9);
+    expect(mid.length).toBeGreaterThanOrEqual(6);
+    expect(ws[29].sorriso).toBeLessThan(0.5);
+    expect(ws[30].sorriso).toBeGreaterThan(0.5);
+    // Sorriso → franzir: um desce enquanto o outro sobe, sem passar pelo neutro.
+    expect((ws[60].sorriso ?? 0) + (ws[60].franzir ?? 0)).toBeCloseTo(1, 5);
+    expect(ws[60].sorriso).toBeGreaterThan(0.3);
+    expect(ws[60].franzir).toBeGreaterThan(0.3);
+    // Pausa no fim: neutro.
+    expect(ws[110]).toEqual({});
+  });
+
+  it("pesos contínuos numa fala real: parte de cima < 0,2 e boca < 0,45 por quadro; soma ≤ 1", () => {
+    const text = "Zero fila? Saiu quentinho agora, uma delícia! Passa aqui, tá?";
+    const durationMs = 4200;
+    const cues = mouthCuesFromText(text, durationMs);
+    const acting = buildActing({ text, durationMs, cues, expression: "feliz" });
+    const shapeAt = (f: number) => (f < 0 ? "repouso" : shapeAtMs(cues, (f * 1000) / 30));
+    const frames = Array.from({ length: 140 }, (_, f) => layerWeights({ ...base, acting, frame: f, shapeAt }));
+    const glance = (w: Weights<string>) => Object.keys(w).some((k) => k.startsWith("olhar"));
+    let changes = 0;
+    for (let f = 1; f < frames.length; f++) {
+      const [a, b] = [frames[f - 1], frames[f]];
+      if (!glance(a.upper) && !glance(b.upper)) expect(maxStep(a.upper, b.upper)).toBeLessThan(0.2);
+      expect(maxStep(a.mouth, b.mouth)).toBeLessThan(0.45);
+      if (maxStep(a.mouth, b.mouth) > 0) changes++;
+      expect(sum(b.upper)).toBeLessThanOrEqual(1 + 1e-9);
+      expect(sum(b.mouth)).toBeLessThanOrEqual(1 + 1e-9);
+    }
+    expect(changes).toBeGreaterThan(30);
+    // Coarticulação: há quadros com duas formas de boca ao mesmo tempo.
+    expect(frames.some((x) => Object.keys(x.mouth).length >= 2)).toBe(true);
+  });
+
+  it("boca: a próxima forma sobe enquanto a anterior desce e a pausa volta ao neutro", () => {
+    const cues = [
+      { t: 0, s: "aberta" as const },
+      { t: 300, s: "o" as const },
+      { t: 600, s: "repouso" as const },
+    ];
+    const at = (f: number) => mouthWeights((g) => shapeAtMs(cues, (g * 1000) / 30), f, 30);
+    expect(at(4)).toEqual({ aberta: 1 });
+    const x = at(8); // troca no quadro 9 (1 quadro de antecipação)
+    expect(x.aberta).toBeGreaterThan(0.1);
+    expect(x.o).toBeGreaterThan(0.1);
+    expect((x.aberta ?? 0) + (x.o ?? 0)).toBeCloseTo(1, 9);
+    expect(at(25)).toEqual({});
+  });
+
+  it("alfa acumulado: empilhar com 'over' dá exatamente a média ponderada", () => {
+    // Cada camada é um vetor-base (canal próprio); o neutro é o canal 0.
+    const order = ["a", "b", "c"] as const;
+    for (const w of [{ a: 0.2, b: 0.5, c: 0.3 }, { a: 0.6, c: 0.1 }, { b: 1 }, { a: 0.33, b: 0.33, c: 0.2 }] as Array<Weights<"a" | "b" | "c">>) {
+      const op = stackOpacities(order, w);
+      let px = [1, 0, 0, 0];
+      order.forEach((k, i) => {
+        const o = op[k] ?? 0;
+        const layer = [0, 0, 0, 0];
+        layer[i + 1] = 1;
+        px = px.map((v, j) => o * layer[j] + (1 - o) * v);
+      });
+      const want = [1 - sum(w), w.a ?? 0, w.b ?? 0, w.c ?? 0];
+      px.forEach((v, j) => expect(v).toBeCloseTo(want[j], 9));
+    }
+    expect(UPPER_ORDER.length).toBe(8);
+    expect(MOUTH_ORDER.length).toBe(6);
+  });
+
+  it("piscar: fecha em 2 quadros, fica 1 fechado, abre em 3, sem íris através da pálpebra", () => {
+    const b = Array.from({ length: 7 }, (_, d) => blinkCurve(d));
+    expect(b[0]).toBeCloseTo(0.5);
+    expect(b.slice(1, 3)).toEqual([1, 1]);
+    expect(b[3]).toBeGreaterThan(b[4]);
+    expect(b[4]).toBeGreaterThan(0);
+    expect(b[5]).toBe(0);
+    for (const v of b) {
+      const l = blinkLayers(v, true);
+      if (l.closed > 0) expect(l.semi).toBe(1); // olhos fechados só por cima da pálpebra a meio, opaca
+    }
+  });
+
+  it("aceno e inclinação começam e terminam parados (sem tranco)", () => {
+    const a = { track: [{ t: 0, s: "N" as const }], nods: [500], tilts: [{ a: 1500, b: 2500 }], blinks: [] };
+    const h = Array.from({ length: 120 }, (_, f) => headAt(a, f, 30));
+    for (let f = 1; f < h.length; f++) {
+      expect(Math.abs(h[f].nod - h[f - 1].nod)).toBeLessThan(0.25);
+      expect(Math.abs(h[f].tilt - h[f - 1].tilt)).toBeLessThan(0.2);
+    }
+    expect(h[16].nod).toBeLessThan(0.06); // primeiro quadro do aceno: quase parado
+    expect(Math.max(...h.map((x) => x.nod))).toBeGreaterThan(0.95);
   });
 });
 
@@ -162,16 +269,6 @@ describe("direção de atuação", () => {
     expect(a.blinks.some((b) => b >= 900 && b <= 1000)).toBe(true);
     const f = Math.round((a.blinks[0] * 30) / 1000) + 1;
     expect(actingBlinkAt(a, f, 30)).toBeGreaterThan(0);
-  });
-
-  it("crossfade da parte de cima vai de 0 a 1 em poucos quadros", () => {
-    const track = [
-      { t: 0, s: "N" as const },
-      { t: 1000, s: "sorriso" as const },
-    ];
-    expect(upperAt(track, 30, 30)).toMatchObject({ cur: "sorriso", prev: "N" });
-    expect(upperAt(track, 30, 30).blend).toBeLessThan(0.5);
-    expect(upperAt(track, 35, 30).blend).toBe(1);
   });
 });
 

@@ -349,3 +349,20 @@ export function pickFato(d: Pick<Dossie, "fatos">, index: number | undefined, pr
   if (typeof index === "number" && Number.isInteger(index) && d.fatos[index]) return d.fatos[index];
   return (prefer && d.fatos.find((f) => f.fonte === prefer)) || d.fatos[0] || null;
 }
+
+// Referência interna a um ou mais fatos numerados: "[5]", "[0, 1]", "[2] e [3]".
+const REF = String.raw`\[\d+(?:\s*,\s*\d+)*\]`;
+const LEAD_IN = new RegExp(
+  String.raw`\b(?:o |os )?(?:dados?|fatos?)\s*${REF}(?:\s*(?:e|,)\s*${REF})*\s*(?:mostra(?:m)?|indica(?:m)?|diz(?:em)?)?\s*(?:que\s*)?`,
+  "gi",
+);
+const BARE_REF = new RegExp(String.raw`\s*${REF}`, "g");
+
+/** O índice do fato é interno: "O dado [5] mostra que…" e "a IA não nos cita [0, 1]" não vão para o dono. */
+export function stripFactRefs(text: string): string {
+  return text
+    .replace(LEAD_IN, "")
+    .replace(BARE_REF, "")
+    .replace(/^\s*,\s*(?:então\s*)?/i, "")
+    .replace(/^./, (c) => c.toUpperCase());
+}

@@ -17,8 +17,8 @@ import { bestSlot, weekdayLabel } from "./lib/schedule";
 import { preferredHours } from "./lib/instagram";
 import { ctaPhone, cut, scrubPlaceholderPhones, stringList } from "./lib/text";
 import { diaryContextBlock, soldOutLast, soldOutMentions, usesDiary } from "./lib/diary";
-import { pickFato, ratioLabel, type Dossie, type Fato, type Formato, type Meta } from "./lib/dossie";
-import { daysSinceUse, rankForRotation } from "./lib/rotation";
+import { pickFato, ratioLabel, stripFactRefs, type Dossie, type Fato, type Formato, type Meta } from "./lib/dossie";
+import { daysSinceUse, rankForRotation, withQueuedUse } from "./lib/rotation";
 import { postSourceValidator } from "./schema";
 import type { DossieResult } from "./dossie";
 import type { Etapa } from "./lib/nurture";
@@ -205,7 +205,11 @@ export const generate = internalAction({
       const mediaText = (m: Doc<"media">) => `${m.description ?? ""} ${(m.tags ?? []).join(" ")} ${(m.dishes ?? []).join(" ")}`;
       // Rodízio: score = qualidade − uso/recência (foto que já cansou desce); depois o que acabou hoje vai pro fim.
       const now = Date.now();
-      const ready = media.filter((m) => m.status === "pronto");
+      // Posts ainda na fila contam no rodízio (sem isso, 5 gerações seguidas repetiam a mesma foto).
+      const ready = withQueuedUse(
+        media.filter((m) => m.status === "pronto"),
+        recent,
+      );
       // Mídias escolhidas a dedo (copiloto/botão): só as que esta biblioteca já permite (nunca id cru de outro negócio).
       const chosen = mediaIds?.length ? ready.filter((m) => mediaIds.includes(m._id)) : [];
       const library = (chosen.length ? chosen : soldOutLast(rankForRotation(ready, now), acabou, mediaText)).slice(0, 24);
@@ -383,12 +387,8 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       // O dado que motivou: sempre um fato do dossiê (índice validado), nunca número livre do modelo.
       const fato = pickFato(dossie, script.dadoIndice, preferFonte);
       const metaAfetada = METAS.includes(script.metaAfetada as Meta) ? script.metaAfetada! : (fato?.meta ?? "engajamento");
-      // O índice do fato é interno: "O dado [5] mostra que…" não vai para o dono.
-      const porque = script.rationale
-        .replace(/\b(?:o |os )?(?:dados?|fatos?)\s*\[\d+\](?:\s*(?:e|,)\s*\[\d+\])*\s*(?:mostra(?:m)?|indica(?:m)?|diz(?:em)?)?\s*(?:que\s*)?/gi, "")
-        .replace(/\s*\[\d+\]/g, "")
-        .replace(/^\s*,\s*(?:então\s*)?/i, "")
-        .replace(/^./, (c) => c.toUpperCase());
+      // O índice do fato é interno: "O dado [5] mostra que…" e "[0, 1]" não vão para o dono.
+      const porque = stripFactRefs(script.rationale);
       script.rationale = porque;
       // O dado vem na frente (depois só dos prefixos de aviso/diário): o corte de 400 caracteres come o fim, não ele.
       if (fato && !porque.toLowerCase().includes(fato.texto.slice(0, 24).toLowerCase()))

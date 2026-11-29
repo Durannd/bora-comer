@@ -44,8 +44,8 @@ const KIND = {
 export function TendenciasPage() {
   return (
     <AppShell
-      title="Tendências"
-      subtitle="O que está em alta agora (buscas, datas, clima, eventos) e vale virar post — com prazo e nota."
+      title="Assuntos em alta"
+      subtitle="Assuntos do momento (buscas, datas, clima, eventos) que podem virar post, com prazo e nota."
     >
       {(business) => <Radar business={business} />}
     </AppShell>
@@ -161,7 +161,7 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
               <h2 className="font-display mb-2 text-lg">Como ler o radar</h2>
               <ul className="text-muted-foreground space-y-1.5 text-xs">
                 <li>
-                  <b className="text-foreground">Mais perto do centro</b> = maior score, vale mais a pena postar.
+                  <b className="text-foreground">Mais perto do centro</b> = nota maior, vale mais a pena postar.
                 </li>
                 <li>
                   <b className="text-foreground">Mais alto</b> = mais relevante para o seu público.
@@ -184,10 +184,10 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
                 ))}
               </div>
               <details className="text-muted-foreground mt-4 text-xs">
-                <summary className="text-foreground cursor-pointer font-medium">Como calculamos o score?</summary>
+                <summary className="text-foreground cursor-pointer font-medium">Como a nota é calculada?</summary>
                 <p className="mt-1.5">
-                  score = segurança × (0,30·velocidade + 0,30·relevância + 0,25·encaixe com a sua mídia + 0,15·prazo). Abaixo de 70% de
-                  segurança (tragédia, política, polêmica, marca de terceiro) a tendência é descartada.
+                  Nota de 0 a 100 que soma: quanto o assunto cresce (30%), quanto combina com o seu público (30%), se você tem fotos e vídeos que servem (25%) e o prazo (15%). Assunto delicado perde nota; abaixo de 70% de
+                  segurança (tragédia, política, polêmica, marca de terceiro) o assunto é descartado.
                 </p>
               </details>
             </div>
@@ -204,7 +204,7 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
       )}
 
       {trends !== undefined && active.length === 0 && (
-        <p className="text-muted-foreground text-sm">O Radar ainda não rodou. Clique em “Atualizar análise”.</p>
+        <p className="text-muted-foreground text-sm">O Radar ainda não rodou. Clique em “Atualizar dados”.</p>
       )}
 
       {active.length > 0 && (
@@ -251,7 +251,7 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
                 </div>
                 <div className="text-right">
                   <p className="font-display text-ember text-3xl leading-none">{Math.round(t.score * 100)}</p>
-                  <p className="text-muted-foreground text-[10px]">score</p>
+                  <p className="text-muted-foreground text-[10px]">nota</p>
                 </div>
               </header>
               <p className="mb-1 text-[15px]">{t.angle}</p>
@@ -362,7 +362,7 @@ export function NurtureButton({ businessId }: { businessId: Id<"businesses"> }) 
     <button
       type="button"
       disabled={busy}
-      title="A Maya monta 4 posts da semana para nutrir seus seguidores, com base nas tendências, benchmarks e avaliações"
+      title="A Maya monta 4 posts da semana para quem já segue você, com base nos assuntos em alta, nos concorrentes e nas avaliações"
       className="hover:bg-muted flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium disabled:opacity-60 md:min-h-8"
       onClick={async () => {
         setBusy(true);

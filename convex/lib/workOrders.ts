@@ -157,7 +157,7 @@ export function summaryText(theme: string, before: Counts, after: Counts, v: Ver
   } else {
     text = `Reclamações de ${label}: ${before.complaints} de ${before.reviews} (${pct(before)}) antes → ${after.complaints} de ${after.reviews} (${pct(after)}) depois da mudança.`;
     if (v === "igual") text += " Ainda sem diferença clara.";
-    if (v === "piorou") text += " Subiu: vale reabrir a OS e conversar com o copiloto.";
+    if (v === "piorou") text += " Subiu: vale reabrir a ordem de serviço e conversar com o Assistente.";
   }
   if (willRetryInDays) text += ` Reavaliamos de novo em ${willRetryInDays} dias.`;
   return softenTone(text).text;

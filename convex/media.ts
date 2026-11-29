@@ -109,13 +109,13 @@ export async function insertLibraryMedia(
   if (!args.contentType.startsWith("video/") && !args.contentType.startsWith("image/"))
     throw new ConvexError("Envie apenas fotos ou vídeos.");
   // O arquivo precisa existir e não pode já pertencer a outro negócio.
-  if (!(await ctx.db.system.get(args.storageId))) throw new ConvexError("Arquivo não encontrado — envie de novo.");
+  if (!(await ctx.db.system.get(args.storageId))) throw new ConvexError("Arquivo não encontrado. Envie de novo.");
   const reused = await ctx.db
     .query("media")
     .withIndex("by_storage", (q) => q.eq("storageId", args.storageId))
     .first();
   if (reused && (reused.businessId !== businessId || !visibleToViewer(reused.uploaderUserId, tenant.userId)))
-    throw new ConvexError("Arquivo não encontrado — envie de novo.");
+    throw new ConvexError("Arquivo não encontrado. Envie de novo.");
   // O mesmo arquivo não vira duas mídias (cada mídia custa uma análise do Gemini).
   if (reused) return reused._id;
   const isDemo = Boolean(tenant.business.isDemo);
@@ -335,7 +335,7 @@ function catalogPrompt(food: boolean): string {
     ? "chapa, smash, queijo derretendo, salão cheio, equipe, close, mãos, fachada, luz natural, bastidor"
     : "produto em close, vitrine, equipe, atendimento, mãos, fachada, luz natural, bastidor, antes, depois";
   const wow = food ? "queijo puxando" : "antes e depois, produto em ação";
-  return `Você é Nina, editora de vídeo de ${food ? "um restaurante" : "um pequeno negócio local"}. Analise a mídia REAL enviada pelo dono para catalogar a biblioteca. description: 1 frase objetiva do que aparece. tags: 5–10 tags curtas em português minúsculo (ex.: ${tags}). dishes: ${food ? "pratos/produtos" : "produtos ou serviços"} visíveis. quality: 0–10 considerando foco, luz, enquadramento vertical e ${food ? "apetite visual" : "apelo visual"}. scenes: para VÍDEO, liste de 2 a 6 trechos com start/end em segundos e score 0–1 de potencial para Reels (movimento, close, momento 'uau' como ${wow}); para FOTO, scenes = [].`;
+  return `Você é Nina, editora de vídeo de ${food ? "um restaurante" : "um pequeno negócio local"}. Analise a mídia REAL enviada pelo dono para catalogar a biblioteca. description: 1 frase objetiva do que aparece. tags: 5 a 10 tags curtas em português minúsculo (ex.: ${tags}). dishes: ${food ? "pratos/produtos" : "produtos ou serviços"} visíveis. quality: 0 a 10 considerando foco, luz, enquadramento vertical e ${food ? "apetite visual" : "apelo visual"}. scenes: para VÍDEO, liste de 2 a 6 trechos com start/end em segundos e score 0 a 1 de potencial para Reels (movimento, close, momento 'uau' como ${wow}); para FOTO, scenes = [].`;
 }
 
 export const analyze = internalAction({
@@ -384,7 +384,7 @@ export const analyze = internalAction({
       if (!bytes) {
         const blob = media.storageId ? await ctx.storage.get(media.storageId) : null;
         if (!blob) throw new Error("Arquivo não encontrado no storage.");
-        if (blob.size > MAX_INLINE_BYTES) throw new Error("Arquivo acima de 14 MB — envie um corte menor do vídeo.");
+        if (blob.size > MAX_INLINE_BYTES) throw new Error("Arquivo acima de 14 MB. Envie um corte menor do vídeo.");
         bytes = await blob.arrayBuffer();
       }
       const data = arrayBufferToBase64(bytes);

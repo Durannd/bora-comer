@@ -93,7 +93,7 @@ export function deterministicInsights(stats: ReputationStats, own: Doc<"signals"
     out.push({
       kind: "forca",
       title: `Clientes amam o ${THEME_LABEL[praised.theme] ?? praised.theme}`,
-      detail: `${praised.positive} menções positivas — é o que o conteúdo deve mostrar.`,
+      detail: `${praised.positive} menções positivas. É o que o conteúdo deve mostrar.`,
       severity: 3,
       evidence: own
         .filter((s) => s.sentiment === "positivo" && s.themes?.includes(praised.theme))
@@ -121,7 +121,7 @@ export function dossieInsights(d: Pick<Dossie, "visibilidade" | "instagram" | "f
     out.push({
       kind: "oportunidade",
       title: "A IA não cita a casa numa pergunta que o cliente faz",
-      detail: `Quando perguntam "${q.question}", as IAs indicam ${q.quemAparece.slice(0, 2).join(", ") || "outros lugares"}. Um conteúdo-resposta (post + FAQ) ajuda a virar a resposta.`,
+      detail: `Quando perguntam "${q.question}", as IAs indicam ${q.quemAparece.slice(0, 2).join(", ") || "outros lugares"}. Um post que responde essa pergunta (e entra nas perguntas frequentes da sua página) ajuda a mudar isso.`,
       severity: 3,
       evidence: [],
     });
@@ -145,7 +145,7 @@ export const run = internalAction({
     const runId = await ctx.runMutation(internal.runs.start, {
       businessId,
       agent: "davi",
-      task: "Diagnosticando gaps e comparando com concorrentes",
+      task: "Procurando pontos a melhorar e comparando com os concorrentes",
     });
     try {
       const { business, competitors, signals, knowledge }: BusinessContext = await ctx.runQuery(internal.businesses.context, {
@@ -252,7 +252,7 @@ export const run = internalAction({
         } catch (error) {
           await ctx.runMutation(internal.runs.log, {
             runId,
-            line: `LLM indisponível (${(error as Error).message.slice(0, 120)}) — usando modo determinístico`,
+            line: `LLM indisponível (${(error as Error).message.slice(0, 120)}). Usando modo determinístico`,
           });
         }
       }

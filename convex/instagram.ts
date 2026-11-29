@@ -79,7 +79,7 @@ export const syncNow = tenantAction({
   handler: async (ctx, { businessId }): Promise<{ scheduled: true }> => {
     const rows: Rows = await ctx.runQuery(internal.integrations.rows, { businessId });
     if (!hasInstagram(rows, ctx.tenant.business))
-      throw new ConvexError("Conecte o Instagram (token + ID da conta) em Negócio → Conectar fontes.");
+      throw new ConvexError("Conecte o Instagram (token + ID da conta) em Ajustes → Meu negócio → Conectar fontes.");
     await ctx.scheduler.runAfter(0, internal.instagram.sync, { businessId });
     return { scheduled: true };
   },
@@ -107,7 +107,7 @@ const graphGet = <T>(base: string, path: string, params: Record<string, string>,
 export const sync = internalAction({
   args: { businessId: v.id("businesses") },
   handler: async (ctx, { businessId }): Promise<{ ok: boolean }> => {
-    const runId = await ctx.runMutation(internal.runs.start, { businessId, agent: "lia", task: "Lendo o Analytics do Instagram" });
+    const runId = await ctx.runMutation(internal.runs.start, { businessId, agent: "lia", task: "Lendo os números do Instagram" });
     const log = (line: string) => ctx.runMutation(internal.runs.log, { runId, line });
     let ingestRunId: Id<"ingestRuns"> | null = null;
     try {

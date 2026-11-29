@@ -46,12 +46,12 @@ const errorText = (error: unknown) => errorMessage(error);
 
 /** Rótulo do "Fazer por mim" depois que o agente entregou, pelo destino do resultado. */
 function delegatedLabel(href: string): string {
-  if (href.startsWith("/estudio")) return "Roteiro pronto → ver no Estúdio";
-  if (href.startsWith("/escuta")) return "Respostas prontas → ver na Reputação";
+  if (href.startsWith("/estudio")) return "Post pronto → ver em Posts";
+  if (href.startsWith("/escuta")) return "Respostas prontas → ver em Avaliações";
   // Hrefs antigos (/visibilidade, /mercado, /tendencias) seguem no banco: redirecionam para a Inteligência.
-  if (href.startsWith("/visibilidade") || href.startsWith("/inteligencia?aba=ias")) return "Medição pedida → ver em Inteligência";
+  if (href.startsWith("/visibilidade") || href.startsWith("/inteligencia?aba=ias")) return "Teste pedido → ver em Oportunidades";
   if (href.startsWith("/mercado") || href.startsWith("/inteligencia?aba=concorrentes")) return "Pedido feito → ver em Concorrentes";
-  if (href.startsWith("/tendencias") || href.startsWith("/inteligencia")) return "Pedido feito → ver em Tendências";
+  if (href.startsWith("/tendencias") || href.startsWith("/inteligencia")) return "Pedido feito → ver em Assuntos em alta";
   return "Pronto → ver em Hoje";
 }
 
@@ -223,7 +223,7 @@ export function ActionCard({
               <div className="mt-2 flex flex-wrap gap-3 text-xs">
                 {a.evidence.length > 0 && (
                   <Link href="/escuta" className="text-ember inline-flex items-center gap-1 hover:underline">
-                    Abrir na Reputação <ArrowRight className="size-3" aria-hidden="true" />
+                    Abrir em Avaliações <ArrowRight className="size-3" aria-hidden="true" />
                   </Link>
                 )}
                 {a.insightTitle && (
@@ -245,7 +245,8 @@ export function ActionCard({
       {steps.length > 0 && (
         <fieldset>
           <legend className="text-muted-foreground mb-2 text-xs font-medium">
-            Passo a passo{a.workOrderNumber !== null ? ` (mesmos da OS #${a.workOrderNumber})` : ""} · {stepsDone}/{steps.length}
+            Passo a passo{a.workOrderNumber !== null ? ` (mesmos da ordem de serviço #${a.workOrderNumber})` : ""} · {stepsDone}/
+            {steps.length}
           </legend>
           <ul className="space-y-1">
             {steps.map((s, i) => {
@@ -318,7 +319,7 @@ export function ActionCard({
           <span className="hidden sm:block" />
         )}
         <Button variant="outline" onClick={askCopilot} className="min-h-11">
-          <MessageCircle /> Perguntar ao copiloto
+          <MessageCircle /> Perguntar ao Assistente
         </Button>
         <Button
           ref={doneRef}
@@ -361,7 +362,7 @@ function AgentLog({
       <button
         type="button"
         onClick={onClose}
-        aria-label="Fechar o registro do agente"
+        aria-label="Fechar o que o agente fez"
         className="text-background/60 hover:text-background absolute top-1.5 right-1.5 grid size-7 place-items-center"
       >
         <X className="size-3.5" aria-hidden="true" />

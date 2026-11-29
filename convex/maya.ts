@@ -136,7 +136,7 @@ export const plan = internalAction({
       if (hasGemini()) {
         try {
           const out = await geminiJson<{ items: PlanItem[] }>({
-            system: `Você é Maya, gerente geral do ${business.name}. O dono tem POUCO tempo. Monte o plano desta semana com 5 a 8 ações priorizadas (priority 1–5, 5 = fazer hoje), misturando: operacional (o que mudar na ${food ? "cozinha" : "operação"}/entrega/atendimento para corrigir os gaps — concreto, barato, com dono claro), reputacao (responder avaliações, pedir avaliação para clientes satisfeitos) e conteudo (posts a partir das tendências e forças). Cada ação: title até 70 caracteres no imperativo, detail com o passo a passo em até 2 frases e o resultado esperado, dueLabel curto e realista a partir de "hoje" informado ("hoje", "até sexta", "esta semana"); mudança de ${food ? "cardápio" : "produto, serviço ou processo"} nunca é para o mesmo dia. Também: steps = 2 a 4 passos concretos e curtos (até 12 palavras); minutos = tempo do dono; porque = 1 frase com o número real do insight (métrica/avaliações) ou da tendência; impacto = resultado esperado em 1 frase curta, sem inventar números; agente = quem pode fazer por ele (nina p/ conteúdo, lia p/ respostas, vera p/ visibilidade em IA, nenhum se for operação do dono). Ligue cada ação ao índice do insight e/ou da tendência que a motivou. Objetivo do dono: ${business.goal}. Tom: descreva o que os clientes disseram, com contagem ("4 de 9 avaliações citam…"), sem julgar pessoas (nada de "péssimo", "descaso", "culpa da ${food ? "cozinha" : "equipe"}") e sem causalidade sem dado. Ações de conteúdo NÃO podem pressupor desconto, cupom ou brinde: se uma oferta fizer sentido, crie antes uma ação operacional para o dono decidir a oferta (a menos que já exista nas ofertas vigentes). Use o playbook abaixo para justificar a prioridade: quando uma ação aplicar um princípio, termine o detail com "(princípio: <id>)". Português simples para o dono: copie as métricas como vieram (não recalcule porcentagens) e nunca use jargão como "share", "share negativo", "lift" ou "ratio" (diga "das reclamações", "acima da média").
+            system: `Você é Maya, gerente geral do ${business.name}. O dono tem POUCO tempo. Monte o plano desta semana com 5 a 8 ações priorizadas (priority 1 a 5, 5 = fazer hoje), misturando: operacional (o que mudar na ${food ? "cozinha" : "operação"}/entrega/atendimento para corrigir os pontos fracos: concreto, barato, com dono claro), reputacao (responder avaliações, pedir avaliação para clientes satisfeitos) e conteudo (posts a partir das tendências e forças). Cada ação: title até 70 caracteres no imperativo, detail com o passo a passo em até 2 frases e o resultado esperado, dueLabel curto e realista a partir de "hoje" informado ("hoje", "até sexta", "esta semana"); mudança de ${food ? "cardápio" : "produto, serviço ou processo"} nunca é para o mesmo dia. Também: steps = 2 a 4 passos concretos e curtos (até 12 palavras); minutos = tempo do dono; porque = 1 frase com o número real do insight (métrica/avaliações) ou da tendência; impacto = resultado esperado em 1 frase curta, sem inventar números; agente = quem pode fazer por ele (nina p/ conteúdo, lia p/ respostas, vera p/ visibilidade em IA, nenhum se for operação do dono). Ligue cada ação ao índice do insight e/ou da tendência que a motivou. Objetivo do dono: ${business.goal}. Tom: descreva o que os clientes disseram, com contagem ("4 de 9 avaliações citam…"), sem julgar pessoas (nada de "péssimo", "descaso", "culpa da ${food ? "cozinha" : "equipe"}") e sem causalidade sem dado. Ações de conteúdo NÃO podem pressupor desconto, cupom ou brinde: se uma oferta fizer sentido, crie antes uma ação operacional para o dono decidir a oferta (a menos que já exista nas ofertas vigentes). Use o playbook abaixo para justificar a prioridade: quando uma ação aplicar um princípio, termine o detail com "(princípio: <id>)". Português simples para o dono: copie as métricas como vieram (não recalcule porcentagens) e nunca use jargão como "share", "share negativo", "lift" ou "ratio" (diga "das reclamações", "acima da média").
 A série de nutrição dos seguidores (4 posts: descoberta, educação, prova social, oferta) já entra no plano à parte: gere no máximo 2 ações de conteudo fora dela. Use o DOSSIÊ para priorizar e cite os fatos dele no porque (copie o texto do fato; não invente número).
 DOSSIÊ:
 ${dossie.texto || "sem dados ainda"}
@@ -203,7 +203,7 @@ ${playbook}${knowledgeBlock(knowledge)}${diaryBlock ? `\n${diaryBlock}\nUse o co
         } catch (error) {
           await ctx.runMutation(internal.runs.log, {
             runId,
-            line: `LLM indisponível (${(error as Error).message.slice(0, 120)}) — usando modo determinístico`,
+            line: `LLM indisponível (${(error as Error).message.slice(0, 120)}). Usando modo determinístico`,
           });
         }
       }
@@ -231,13 +231,13 @@ ${playbook}${knowledgeBlock(knowledge)}${diaryBlock ? `\n${diaryBlock}\nUse o co
           {
             kind: "reputacao" as const,
             title: "Aprovar respostas às avaliações negativas",
-            detail: `A Lia deixou rascunhos na aba Escuta — revise e aprove (princípio: ${principleById("responder_avaliacao")?.nome ?? "responder avaliações"}).`,
+            detail: `A Lia deixou rascunhos na tela Avaliações. Revise e aprove (princípio: ${principleById("responder_avaliacao")?.nome ?? "responder avaliações"}).`,
             priority: 4,
             dueLabel: "hoje",
             steps: normalizeSteps([], "reputacao"),
             estMinutes: 15,
             why: "Avaliação negativa sem resposta pesa para quem está decidindo onde pedir",
-            expectedImpact: "Cliente insatisfeito vê que você ouviu — e quem lê as avaliações também",
+            expectedImpact: "Cliente insatisfeito vê que você ouviu, e quem lê as avaliações também",
             delegateTo: "lia" as const,
           },
           ...activeTrends.slice(0, 2).map((t) => ({
@@ -314,7 +314,7 @@ export const cycle = internalAction({
     const runId = await ctx.runMutation(internal.runs.start, {
       businessId,
       agent: "maya",
-      task: "Coordenando o ciclo semanal dos agentes",
+      task: "Organizando a semana dos agentes",
     });
     const step = async (label: string, fn: () => Promise<unknown>) => {
       await ctx.runMutation(internal.runs.log, { runId, line: `→ ${label}` });
@@ -343,7 +343,7 @@ export const cycle = internalAction({
         await ctx.runMutation(internal.runs.log, { runId, line: "Nina aguardando mídia na biblioteca para roteirizar" });
       }
     }
-    await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Ciclo concluído — veja o plano da semana" });
+    await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Tudo atualizado. Veja o plano da semana" });
   },
 });
 
@@ -358,7 +358,7 @@ export const startCycle = tenantMutation({
       .order("desc")
       .take(40);
     if (recent.some((r) => r.agent === "maya" && r.status === "rodando" && r.task.startsWith("Coordenando"))) {
-      throw new ConvexError("Os agentes já estão trabalhando — acompanhe no escritório virtual.");
+      throw new ConvexError("Os agentes já estão trabalhando. Acompanhe no escritório virtual.");
     }
     await consumeBudget(ctx, businessId, 10);
     await ctx.scheduler.runAfter(0, internal.maya.cycle, { businessId, userId: ctx.tenant.userId });
@@ -461,7 +461,7 @@ export const replaceSeries = internalMutation({
 export const nurture = internalAction({
   args: { businessId: v.id("businesses") },
   handler: async (ctx, { businessId }): Promise<number> => {
-    const runId = await ctx.runMutation(internal.runs.start, { businessId, agent: "maya", task: "Montando a série de nutrição da semana" });
+    const runId = await ctx.runMutation(internal.runs.start, { businessId, agent: "maya", task: "Montando os posts da semana para quem já segue você" });
     try {
       const { business, knowledge }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
       const dossie: DossieResult = await ctx.runQuery(internal.dossie.get, { businessId });

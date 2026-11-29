@@ -106,7 +106,7 @@ export const discover = tenantAction({
     const runId: Id<"agentRuns"> = await ctx.runMutation(internal.runs.start, {
       businessId,
       agent: "theo",
-      task: "Procurando microinfluenciadores locais",
+      task: "Procurando criadores de conteúdo do bairro",
     });
     const { business }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
     const city = business.city.split(",")[0];
@@ -192,7 +192,7 @@ export const discover = tenantAction({
       } catch (error) {
         await ctx.runMutation(internal.runs.log, {
           runId,
-          line: `Busca web falhou: ${(error as Error).message.slice(0, 100)} — usando exemplos`,
+          line: `Busca web falhou: ${(error as Error).message.slice(0, 100)}. Usando exemplos`,
         });
       }
     }

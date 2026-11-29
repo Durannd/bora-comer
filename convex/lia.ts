@@ -58,7 +58,7 @@ export const run = internalAction({
     const runId = await ctx.runMutation(internal.runs.start, {
       businessId,
       agent: "lia",
-      task: "Escutando avaliações, comentários e menções",
+      task: "Lendo avaliações, comentários e menções",
     });
     try {
       const { business, knowledge }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
@@ -86,7 +86,7 @@ export const run = internalAction({
             const out = await geminiJson<{
               items: Array<{ index: number; sentiment: "positivo" | "neutro" | "negativo"; themes: string[]; replyDraft?: string }>;
             }>({
-              system: `Você é Lia, analista de escuta do negócio ${business.name} (${business.niche}, ${business.city}). Classifique cada sinal por sentimento e temas.${themeHint(business.niche)} Para avaliações e comentários do PRÓPRIO negócio (sem "concorrente": true) escreva replyDraft — ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp, niche: business.niche })}
+              system: `Você é Lia, analista de escuta do negócio ${business.name} (${business.niche}, ${business.city}). Classifique cada sinal por sentimento e temas.${themeHint(business.niche)} Para avaliações e comentários do PRÓPRIO negócio (sem "concorrente": true) escreva replyDraft. ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp, niche: business.niche })}
 Para concorrentes, sem replyDraft.${knowledgeBlock(knowledge)}`,
               parts: [
                 {
@@ -162,7 +162,7 @@ export const draftPending = internalAction({
   handler: async (ctx, { businessId }): Promise<number> => {
     const batch: Doc<"signals">[] = await ctx.runQuery(internal.signals.needingDraft, { businessId, limit: 20 });
     if (!batch.length) return 0;
-    const runId = await ctx.runMutation(internal.runs.start, { businessId, agent: "lia", task: "Rascunhando respostas pendentes" });
+    const runId = await ctx.runMutation(internal.runs.start, { businessId, agent: "lia", task: "Escrevendo as respostas que faltam" });
     try {
       const { business, knowledge }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
       const input = (s: Doc<"signals">) => ({ source: s.source, text: s.text, rating: s.rating, themes: s.themes, sentiment: s.sentiment });
@@ -170,7 +170,7 @@ export const draftPending = internalAction({
       const { value: drafts, usedLlm } = await withFallback(
         async () => {
           const out = await geminiJson<{ items: Array<{ index: number; replyDraft: string }> }>({
-            system: `Você é Lia, do negócio ${business.name} (${business.niche}, ${business.city}). Para cada avaliação negativa do próprio negócio escreva replyDraft — ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp, niche: business.niche })}${knowledgeBlock(knowledge)}`,
+            system: `Você é Lia, do negócio ${business.name} (${business.niche}, ${business.city}). Para cada avaliação negativa do próprio negócio escreva replyDraft. ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp, niche: business.niche })}${knowledgeBlock(knowledge)}`,
             parts: [{ text: JSON.stringify(batch.map((s, index) => ({ index, fonte: s.source, nota: s.rating ?? null, texto: cut(s.text, 600) }))) }],
             schema: {
               type: "OBJECT",

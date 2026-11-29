@@ -28,7 +28,7 @@ export default function ConfigPage({ searchParams }: { searchParams: Promise<{ a
   if (aba === "equipe") return <EquipePage />;
   if (aba === "agentes") return <AgentesPage />;
   return (
-    <AppShell title="Negócio" subtitle="O que os agentes sabem do seu negócio, o que está conectado e como você quer ser avisado.">
+    <AppShell title="Meu negócio" subtitle="Informações do negócio, contas conectadas, ações automáticas e avisos.">
       {(business) => <Config business={business} />}
     </AppShell>
   );
@@ -156,7 +156,7 @@ function Config({ business }: { business: Doc<"businesses"> }) {
                         ctas: { ...business.ctas, whatsapp: form.whatsapp || undefined },
                       },
                     });
-                    toast.success("Perfil salvo — os próximos ciclos usam esse contexto");
+                    toast.success("Dados salvos. Os agentes usam na próxima atualização");
                   } catch (error) {
                     toast.error(errorMessage(error));
                   } finally {

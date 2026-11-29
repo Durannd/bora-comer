@@ -79,7 +79,7 @@ export const run = internalAction({
     const runId = await ctx.runMutation(internal.runs.start, {
       businessId,
       agent: "radar",
-      task: "Varrendo tendências, datas, clima e eventos",
+      task: "Procurando assuntos em alta, datas, clima e eventos",
     });
     const log = (line: string) => ctx.runMutation(internal.runs.log, { runId, line });
     try {
@@ -211,7 +211,7 @@ export const run = internalAction({
       if (hasGemini()) {
         try {
           const out = await geminiJson<{ items: Judgement[] }>({
-            system: `Você é o Radar de tendências do ${business.name}: ${business.niche} em ${business.neighborhood}, ${business.city}. Público: ${business.audience}. Tom: ${business.tone}. ${food ? "Cardápio" : "Produtos/serviços em destaque"}: ${business.menuHighlights.join(", ")}. Responda um item para CADA candidato, usando o mesmo "index". Assuntos de clima, eventos ou notícias de OUTRAS cidades têm relevance 0. Se dois candidatos forem o mesmo assunto (ex.: chuva no Open-Meteo e alerta de chuva no Google Trends), dê relevance alta só ao mais local e 0 ao outro. Avalie: relevance (0–1: dá para a marca entrar nesse assunto de forma natural e útil para o público? futebol/novela/celebridade só se houver gancho real com ${food ? "comida/rolê" : `o que o negócio vende (${business.niche})`}), safety (0–1: 0 para tragédia, morte, política, crime, religião, polêmica, marca de terceiro; 1 para assunto leve), angle (como a marca entra no assunto em UMA frase, usando ${food ? "o cardápio real e gravações reais da cozinha/salão" : "os produtos/serviços reais e gravações reais da loja, do atendimento e da equipe"} — nunca imagem gerada por IA), rationale (por que vale ou não, 1 frase), keywords (3–5 palavras do que precisaria aparecer no vídeo, ex.: ${food ? '"chapa", "smash", "batata", "salão cheio"' : '"vitrine", "atendimento", "antes e depois", "equipe"'}).`,
+            system: `Você é o Radar de tendências do ${business.name}: ${business.niche} em ${business.neighborhood}, ${business.city}. Público: ${business.audience}. Tom: ${business.tone}. ${food ? "Cardápio" : "Produtos/serviços em destaque"}: ${business.menuHighlights.join(", ")}. Responda um item para CADA candidato, usando o mesmo "index". Assuntos de clima, eventos ou notícias de OUTRAS cidades têm relevance 0. Se dois candidatos forem o mesmo assunto (ex.: chuva no Open-Meteo e alerta de chuva no Google Trends), dê relevance alta só ao mais local e 0 ao outro. Avalie: relevance (0 a 1: dá para a marca entrar nesse assunto de forma natural e útil para o público? futebol/novela/celebridade só se houver gancho real com ${food ? "comida/rolê" : `o que o negócio vende (${business.niche})`}), safety (0 a 1: 0 para tragédia, morte, política, crime, religião, polêmica, marca de terceiro; 1 para assunto leve), angle (como a marca entra no assunto em UMA frase, usando ${food ? "o cardápio real e gravações reais da cozinha/salão" : "os produtos/serviços reais e gravações reais da loja, do atendimento e da equipe"}; nunca imagem gerada por IA), rationale (por que vale ou não, 1 frase), keywords (3 a 5 palavras do que precisaria aparecer no vídeo, ex.: ${food ? '"chapa", "smash", "batata", "salão cheio"' : '"vitrine", "atendimento", "antes e depois", "equipe"'}).`,
             parts: [
               {
                 text: JSON.stringify(
@@ -233,7 +233,7 @@ export const run = internalAction({
         } catch (error) {
           await ctx.runMutation(internal.runs.log, {
             runId,
-            line: `LLM indisponível (${(error as Error).message.slice(0, 120)}) — usando modo determinístico`,
+            line: `LLM indisponível (${(error as Error).message.slice(0, 120)}). Usando modo determinístico`,
           });
         }
       }

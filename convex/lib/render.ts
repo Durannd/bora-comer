@@ -207,11 +207,11 @@ export type JobStatus =
 /** Traduz o RenderProgress do @remotion/vercel (done/error/expired/etapas) para o nosso estado. */
 export function jobStatusFromProgress(p: { stage: string; overallProgress?: number; url?: string; size?: number; message?: string }): JobStatus {
   if (p.stage === "done") {
-    if (!p.url) return { status: "erro", error: "Render terminou sem URL do vídeo." };
+    if (!p.url) return { status: "erro", error: "O vídeo terminou, mas sem o link do arquivo. Tente gerar de novo." };
     return { status: "pronto", progress: 1, url: p.url, size: p.size ?? 0 };
   }
-  if (p.stage === "error") return { status: "erro", error: (p.message || "Falha no render.").slice(0, 300) };
-  if (p.stage === "expired") return { status: "erro", error: "O sandbox do render expirou antes de terminar." };
+  if (p.stage === "error") return { status: "erro", error: (p.message || "Não consegui gerar o vídeo. Tente de novo.").slice(0, 300) };
+  if (p.stage === "expired") return { status: "erro", error: "A geração do vídeo demorou demais e parou. Tente de novo." };
   return { status: "renderizando", progress: Math.min(0.99, Math.max(0, p.overallProgress ?? 0)) };
 }
 

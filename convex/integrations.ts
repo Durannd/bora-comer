@@ -28,7 +28,7 @@ export function integrationStatusList() {
       key: "shotstack",
       label: "Shotstack",
       connected: Boolean(process.env.SHOTSTACK_API_KEY),
-      note: "Render MP4 9:16; sem ele, preview no navegador",
+      note: "Gera o vídeo MP4 em pé (9:16); sem ele, a prévia fica só no navegador",
     },
     {
       key: "instagram",
@@ -110,7 +110,7 @@ export const saveCredential = tenantAction({
   },
   handler: async (ctx, { businessId, provider, secret, config }): Promise<{ ok: true }> => {
     const trimmed = (secret ?? "").trim();
-    if (trimmed.length > 4000) throw new ConvexError("Chave grande demais — confira se colou só a chave.");
+    if (trimmed.length > 4000) throw new ConvexError("Chave grande demais. Confira se colou só a chave.");
     let sealed: { cipherText: string; iv: string; last4: string } | undefined;
     if (trimmed) {
       if (!process.env.INTEGRATIONS_KEY) throw new ConvexError(MISSING_KEY_MESSAGE);

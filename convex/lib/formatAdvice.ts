@@ -156,7 +156,7 @@ export function recommendFormat(
   if (pedido.objetivo === "alcance")
     add({ format: "reel", texto: "para alcançar gente nova, Reel é o que o Instagram mais mostra para quem não segue", peso: 1, numerico: false });
   else if (pedido.objetivo === "engajamento")
-    add({ format: "carrossel", texto: "para engajar quem já segue, carrossel gera mais salvamentos", peso: 1, numerico: false });
+    add({ format: "carrossel", texto: "para conversar com quem já segue, carrossel é mais salvo", peso: 1, numerico: false });
 
   // Escolha: o de maior pontuação que a biblioteca permite; empate fica com o pedido.
   const candidates = FORMATS.filter((f) => allowed.has(f));
@@ -213,7 +213,7 @@ export function suggestionText(rec: Recomendacao, pedido: { formato: PedidoForma
       : `Posso fazer o ${PEDIDO_NAME[pedido.formato]}, sim!`;
   const motivos = rec.motivos.slice(0, 3);
   const what = `Um ${FORMAT_NAME[rec.recomendado]}${tema ? ` de “${tema}”` : ""}`;
-  return `${opener} Só uma ideia: ${joinPt(motivos)}. ${what} tende a render mais. Qual prefere?`;
+  return `${opener} Só uma ideia: ${joinPt(motivos)}. ${what} costuma dar mais resultado. Qual prefere?`;
 }
 
 const NAMES: Record<PedidoFormato, RegExp> = {

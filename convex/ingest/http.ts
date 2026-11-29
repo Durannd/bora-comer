@@ -22,9 +22,9 @@ export async function fetchJson<T = unknown>(url: string, init: RequestInit = {}
     const body = await res.text().catch(() => "");
     const hint =
       res.status === 401 || res.status === 403
-        ? " — chave inválida, sem permissão ou API não ativada no projeto"
+        ? " (chave inválida, sem permissão ou API não ativada no projeto)"
         : res.status === 429
-          ? " — limite de uso da API atingido"
+          ? " (limite de uso da API atingido)"
           : "";
     throw new Error(`${label} HTTP ${res.status}${hint}: ${redact(body)}`);
   }

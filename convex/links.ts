@@ -11,7 +11,7 @@ import { isPlaceholderPhone } from "./lib/text";
 
 const DEMO_LINK_CAP = 10;
 const RETENTION_MS = 90 * 86400000;
-const NO_WHATSAPP = "Cadastre o WhatsApp da casa em Negócio para gerar o link.";
+const NO_WHATSAPP = "Cadastre o WhatsApp da casa em Ajustes para gerar o link.";
 
 async function profileText(ctx: QueryCtx, business: Doc<"businesses">): Promise<string> {
   const knowledge = await ctx.db

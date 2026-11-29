@@ -47,7 +47,7 @@ export async function startVisibility(
       .order("desc")
       .first();
     if (running?.status === "rodando" && running.createdAt > Date.now() - 10 * 60000) {
-      throw new ConvexError("A Vera já está medindo — acompanhe na tela.");
+      throw new ConvexError("A Vera já está medindo. Acompanhe na tela.");
     }
     await consumeBudget(ctx, businessId, 12);
     const runId = await ctx.db.insert("visibilityRuns", {
@@ -177,7 +177,7 @@ async function answerContentImpl(ctx: ActionCtx, businessId: Id<"businesses">, u
       await ctx.runMutation(internal.vera.upsertFaq, { businessId, question: q, answer, postId });
       return { postId, faqId, question: q };
     } catch (error) {
-      throw toUserError(error, "Não deu para gerar o conteúdo-resposta agora. Tente de novo em instantes.");
+      throw toUserError(error, "Não deu para criar o post agora. Tente de novo em instantes.");
     }
 }
 
@@ -363,7 +363,7 @@ export function ruleRecommendations(
     });
   recs.push({
     title: `Responder avaliações citando ${offer.singular} e bairro`,
-    detail: `Ex.: "Que bom que curtiu o ${business.menuHighlights[0] ?? `nosso ${food ? "prato" : "atendimento"}`} aqui no ${business.neighborhood}!" — reforça o que a IA associa à casa.`,
+    detail: `Ex.: "Que bom que curtiu o ${business.menuHighlights[0] ?? `nosso ${food ? "prato" : "atendimento"}`} aqui no ${business.neighborhood}!". Reforça o que a IA associa à casa.`,
     owner: "lia",
     impact: 1,
     effort: 1,
@@ -394,10 +394,10 @@ export const run = internalAction({
       } catch (error) {
         if (!/429|cota|quota|PERMISSION|403/i.test((error as Error).message)) throw error;
         useSearch = false;
-        await log("Cota de busca do Google esgotada — medindo o que o modelo sabe sem busca");
+        await log("Cota de busca do Google esgotada. Medindo o que o modelo sabe sem busca");
         await ctx.runMutation(internal.vera.patchRun, {
           visibilityRunId,
-          patch: { engine: `Gemini sem busca — memória do modelo (${process.env.GEMINI_MODEL || "gemini-3.1-flash-lite"})` },
+          patch: { engine: `Gemini sem busca. Memória do modelo (${process.env.GEMINI_MODEL || "gemini-3.1-flash-lite"})` },
         });
       }
 
@@ -423,7 +423,7 @@ export const run = internalAction({
           });
           extracted = out.samples;
         } catch (error) {
-          await log(`Extração falhou (${(error as Error).message.slice(0, 80)}) — usando detecção por nome`);
+          await log(`Extração falhou (${(error as Error).message.slice(0, 80)}). Usando detecção por nome`);
         }
         const samples = answers.map((a, i) => {
           const ex = extracted.find((e) => e.index === i);
@@ -456,7 +456,7 @@ export const run = internalAction({
       let recommendations = ruleRecommendations({ ...summary, topDomains }, business, recentReviews);
       try {
         const out = await geminiJson<{ items: Rec[] }>({
-          system: `Você é Vera, especialista em visibilidade local em buscas e IAs (GEO/AEO) para pequenos comércios locais no Brasil. O negócio NÃO tem acesso a mexer em site: recomende só alavancas fora do site (Perfil da Empresa no Google, avaliações e respostas, listas e blogs locais, imprensa, ${isFoodNiche(business.niche) ? "iFood/TripAdvisor/Instagram" : "Instagram e guias do segmento"} consistentes, vídeos curtos, YouTube Shorts). Gere de 4 a 6 ações concretas para ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}) com base na medição. owner: dono, lia (avaliações), theo (pesquisa/listas/parcerias), nina (conteúdo), maya (plano). impact e effort de 1 a 3. Nada de avaliações falsas, pagas ou incentivadas. Cite os concorrentes e fontes reais da medição quando ajudar.`,
+          system: `Você é Vera, especialista em fazer pequenos comércios do Brasil aparecerem nas buscas e nas respostas das IAs. O negócio NÃO tem acesso a mexer em site: recomende só ações fora do site (Perfil da Empresa no Google, avaliações e respostas, listas e blogs locais, imprensa, ${isFoodNiche(business.niche) ? "iFood/TripAdvisor/Instagram" : "Instagram e guias do segmento"} consistentes, vídeos curtos, YouTube Shorts). Gere de 4 a 6 ações concretas para ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}) com base na medição. owner: dono, lia (avaliações), theo (pesquisa/listas/parcerias), nina (conteúdo), maya (plano). impact e effort de 1 a 3. Nada de avaliações falsas, pagas ou incentivadas. Cite os concorrentes e fontes reais da medição quando ajudar.`,
           parts: [
             {
               text: JSON.stringify({

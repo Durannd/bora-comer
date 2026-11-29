@@ -175,7 +175,9 @@ export function WorkOrderSheet({
                   </label>
                 );
               })}
-              <span className="text-muted-foreground text-[11px]">A OS guarda só um trecho curto e a fonte, nunca o nome do cliente.</span>
+              <span className="text-muted-foreground text-[11px]">
+                A ordem de serviço guarda só um trecho curto e o site de origem, nunca o nome do cliente.
+              </span>
             </fieldset>
           )}
           <label className={field}>

@@ -12,27 +12,37 @@ import { errorMessage } from "@/lib/errors";
 type Tipo = "post" | "reel" | "carrossel" | "resposta_positiva" | "resposta_negativa";
 
 const ROWS: Array<{ tipo: Tipo; label: string; on: string; off: string; replies?: boolean }> = [
-  { tipo: "reel", label: "Reels", on: "Saem sozinhos no horário agendado e eu te aviso.", off: "No horário, esperam você publicar." },
-  { tipo: "carrossel", label: "Carrosséis", on: "Saem sozinhos no horário agendado.", off: "No horário, esperam você publicar." },
-  { tipo: "post", label: "Posts de foto", on: "Saem sozinhos no horário agendado.", off: "No horário, esperam você publicar." },
+  {
+    tipo: "reel",
+    label: "Publicar vídeos curtos (Reels)",
+    on: "Saem sozinhos no horário agendado e eu te aviso.",
+    off: "No horário, esperam você publicar.",
+  },
+  {
+    tipo: "carrossel",
+    label: "Publicar álbuns de fotos (carrosséis)",
+    on: "Saem sozinhos no horário agendado.",
+    off: "No horário, esperam você publicar.",
+  },
+  { tipo: "post", label: "Publicar fotos", on: "Saem sozinhos no horário agendado.", off: "No horário, esperam você publicar." },
   {
     tipo: "resposta_positiva",
-    label: "Respostas a elogios",
+    label: "Responder elogios",
     on: "Aprovo sozinho o rascunho das avaliações novas.",
-    off: "Cada resposta espera seu OK.",
+    off: "Cada resposta espera a sua aprovação.",
     replies: true,
   },
   {
     tipo: "resposta_negativa",
-    label: "Respostas a reclamações",
-    on: "Aprovo sozinho só quando a trava de promessas não acusa nada.",
-    off: "Cada resposta espera seu OK.",
+    label: "Responder reclamações",
+    on: "Aprovo sozinho só quando a resposta não promete nada que não está cadastrado.",
+    off: "Cada resposta espera a sua aprovação.",
     replies: true,
   },
 ];
 
 /**
- * O que o Boca faz sozinho (a mesma chave que o dono liga falando no WhatsApp: "pode postar os reels sem
+ * O que pode ser feito sem perguntar (a mesma chave que o dono liga falando no WhatsApp: "pode postar os reels sem
  * me perguntar") e como ele avisa (resumo diário ou tudo na hora).
  */
 export function AutonomySettings({ businessId }: { businessId: Id<"businesses"> }) {
@@ -69,8 +79,8 @@ export function AutonomySettings({ businessId }: { businessId: Id<"businesses"> 
   return (
     <>
       <Section
-        title="O que o Boca faz sozinho"
-        hint="Ligado = faz e te avisa; desligado = espera o seu OK. Dá para mudar falando com o Boca no WhatsApp ou no Telegram. A trava de promessas roda sempre."
+        title="O que pode ser feito sem perguntar"
+        hint="Desligado: o app espera a sua aprovação. Ligado: faz e avisa você. Dá para mudar também pelo WhatsApp ou Telegram. Promessas e ofertas são sempre conferidas."
       >
         <ul className="divide-y">
           {ROWS.map((row) => {
@@ -107,7 +117,7 @@ export function AutonomySettings({ businessId }: { businessId: Id<"businesses"> 
         {!!data?.learned.length && <p className="text-muted-foreground mt-3 text-xs">O Boca lembra: {data.learned.join(" · ")}</p>}
       </Section>
 
-      <Section title="Avisos" hint="Avaliação negativa nova e post esperando seu OK chegam sempre na hora.">
+      <Section title="Avisos" hint="Avaliação negativa nova e post esperando aprovação avisam na hora.">
         {data ? (
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <NativeSelect

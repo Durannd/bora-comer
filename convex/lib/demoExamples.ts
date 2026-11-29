@@ -5,7 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { buildPrompts, domainKind, summarize, type PromptResult } from "./visibility";
 
 /** Prefixo do `engine` que marca a medição de exemplo (a tabela não tem campo próprio para isso). */
-export const EXAMPLE_ENGINE = "Exemplo da demonstração — não é uma medição real";
+export const EXAMPLE_ENGINE = "Exemplo da demonstração, não é uma medição real";
 
 export function isExampleRun(run: { engine?: string }): boolean {
   return run.engine?.startsWith("Exemplo") === true;
@@ -130,7 +130,7 @@ export const EXAMPLE_CREATORS = [
     neighborhood: "Centro / São Francisco",
     followers: "42 mil",
     fit: 0.81,
-    why: "Audiência 20–30 anos que sai na sexta — o público do objetivo",
+    why: "Público de 20 a 30 anos que sai na sexta, o mesmo do seu objetivo",
   },
   {
     name: "Gordices do Pedro",
@@ -139,7 +139,7 @@ export const EXAMPLE_CREATORS = [
     neighborhood: "Água Verde",
     followers: "9 mil",
     fit: 0.74,
-    why: "Microinfluenciador com engajamento alto e foco em delivery",
+    why: "Criador de conteúdo com público que curte e comenta muito, foco em delivery",
   },
   {
     name: "Veggie CWB",
@@ -148,7 +148,7 @@ export const EXAMPLE_CREATORS = [
     neighborhood: "Curitiba",
     followers: "12 mil",
     fit: 0.63,
-    why: "Fala com o público que pede opção vegetariana (gap apontado pela Lia)",
+    why: "Fala com o público que pede opção vegetariana (ponto fraco apontado pela Lia)",
   },
 ] as const;
 

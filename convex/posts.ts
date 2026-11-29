@@ -231,7 +231,7 @@ export const saveSlides = postMutation({
     const chosen = slidesLook(resolved);
     const lookPatch =
       chosen !== (post.look?.id ?? "classico")
-        ? { look: { id: chosen, reason: `Escolhido no Estúdio: ${LOOKS[chosen].label}.`, by: "dono" as const, at: Date.now(), ...(post.look?.brand && { brand: post.look.brand }) } }
+        ? { look: { id: chosen, reason: `Escolhido em Posts: ${LOOKS[chosen].label}.`, by: "dono" as const, at: Date.now(), ...(post.look?.brand && { brand: post.look.brand }) } }
         : {};
     await ctx.db.patch(postId, {
       ...lookPatch,
@@ -267,7 +267,7 @@ export const setLook = postMutation({
   args: { look: lookIdValidator },
   handler: async (ctx, { look }) => {
     assertPostVisible(ctx);
-    await applyLook(ctx, ctx.doc, look, "dono", `Escolhido no Estúdio: ${LOOKS[look].label}.`);
+    await applyLook(ctx, ctx.doc, look, "dono", `Escolhido em Posts: ${LOOKS[look].label}.`);
   },
 });
 
@@ -527,7 +527,7 @@ export const setSlideImages = postMutation({
     assertPostVisible(ctx);
     const post = ctx.doc;
     for (const id of storageIds)
-      if (!(await ctx.db.system.get(id))) throw new ConvexError("Imagem não encontrada — tente aprovar de novo.");
+      if (!(await ctx.db.system.get(id))) throw new ConvexError("Imagem não encontrada. Tente aprovar de novo.");
     if (post.status !== "aprovacao") throw new ConvexError("Só dá para trocar as imagens antes de aprovar.");
     if (!post.slides?.length || storageIds.length !== post.slides.length) {
       throw new ConvexError("Número de imagens diferente do número de slides.");
@@ -566,7 +566,7 @@ export async function applyVideoRender(ctx: MutationCtx, post: Doc<"posts">, sto
     throw new ConvexError("Este post já saiu da fila.");
   }
   const meta = await ctx.db.system.get(storageId);
-  if (!meta) throw new ConvexError("Vídeo não encontrado — gere de novo.");
+  if (!meta) throw new ConvexError("Vídeo não encontrado. Gere de novo.");
   if ((meta.contentType && !meta.contentType.startsWith("video/")) || meta.size > MAX_REEL_BYTES) {
     await drop();
     throw new ConvexError("Arquivo de vídeo inválido ou grande demais.");
@@ -796,7 +796,7 @@ async function waitContainer(base: string, id: string, token: string, tries: num
     if (st.status_code === "ERROR" || st.status_code === "EXPIRED") throw new Error(`Instagram recusou a mídia (${st.status_code})`);
     await new Promise((r) => setTimeout(r, delayMs));
   }
-  throw new Error("O Instagram ainda está processando a mídia — tente publicar de novo em alguns minutos.");
+  throw new Error("O Instagram ainda está processando a mídia. Tente publicar de novo em alguns minutos.");
 }
 
 /** Cria o(s) container(s) conforme o plano e devolve o id do container final (ainda NÃO publicado). */
@@ -916,7 +916,7 @@ export const publish = internalAction({
         await ctx.runMutation(internal.runs.finish, {
           runId,
           status: "ok",
-          detail: "Horário chegou, mas a publicação automática está desligada — use “Publicar agora” no Estúdio",
+          detail: "Horário chegou, mas a publicação automática está desligada. Use “Publicar agora” em Posts",
         });
         // Pedido de OK: o dono fica sabendo na hora (WhatsApp) que o post espera o clique.
         await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {

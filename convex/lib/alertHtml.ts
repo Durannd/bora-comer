@@ -44,6 +44,6 @@ ${i.draft ? `<p style="margin:0 0 4px;font-size:12px;color:#777">Resposta que a 
 <h1 style="font-size:20px;margin:6px 0 4px">${esc(input.businessName)}</h1>
 <p style="margin:0;color:#555">${input.items.length > 1 ? `${input.items.length} avaliações negativas chegaram.` : "Chegou uma avaliação negativa."} Responder em poucas horas muda a percepção de quem lê.</p>
 ${blocks}
-<p style="font-size:11px;color:#999;margin-top:18px">O botão abre o app (é preciso entrar na sua conta). Nada é publicado sem a sua aprovação. Para parar estes e-mails, desligue o alerta na Escuta.</p>
+<p style="font-size:11px;color:#999;margin-top:18px">O botão abre o app (é preciso entrar na sua conta). Nada é publicado sem a sua aprovação. Para parar estes e-mails, desligue o alerta em Avaliações.</p>
 </div></body></html>`;
 }

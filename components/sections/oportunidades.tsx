@@ -23,7 +23,7 @@ export function OportunidadesPage() {
   return (
     <AppShell
       title="Oportunidades"
-      subtitle="O que está em alta, onde a concorrência deixa espaço e o que as IAs ainda não sabem de você — cada uma com o botão que já resolve."
+      subtitle="Ideias para atrair mais clientes. Cada uma vem com o botão que resolve."
     >
       {(business) => <Opportunities business={business} />}
     </AppShell>
@@ -70,13 +70,13 @@ function Opportunities({ business }: { business: Doc<"businesses"> }) {
                 />
               ))
             ) : (
-              <Empty>O Radar ainda não encontrou tendências. Use “Atualizar análise”, no topo.</Empty>
+              <Empty>O Radar ainda não encontrou tendências. Use “Atualizar dados”, no topo.</Empty>
             )}
             <Card
               icon={<Flame className="size-4" />}
               eyebrow="Série da semana"
-              title="4 posts para nutrir quem segue vocês"
-              detail="Descoberta, bastidor, prova social e oferta — montados com as tendências e as avaliações. Entram no plano da semana."
+              title="4 posts para quem já segue você"
+              detail="Quatro posts: um para gente nova conhecer você, um de bastidores, um com o que os clientes dizem e uma oferta. Feitos com os assuntos em alta e as avaliações; entram no plano da semana."
               action={<NurtureButton businessId={business._id} />}
             />
           </Group>
@@ -94,7 +94,7 @@ function Opportunities({ business }: { business: Doc<"businesses"> }) {
                 />
               ))
             ) : (
-              <Empty>O Theo ainda não mapeou concorrentes. Use “Atualizar análise”, no topo.</Empty>
+              <Empty>O Theo ainda não mapeou concorrentes. Use “Atualizar dados”, no topo.</Empty>
             )}
           </Group>
 

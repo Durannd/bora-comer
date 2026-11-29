@@ -28,10 +28,7 @@ export default function EstudioPage({ searchParams }: { searchParams: Promise<{ 
   if (aba === "parcerias") return <ParceriasPage />;
   if (aba === "personagem") return <PersonagemPage />;
   return (
-    <AppShell
-      title="Estúdio"
-      subtitle="Nenhuma imagem gerada por IA. Você sobe fotos e vídeos reais da casa; a Nina assiste, cataloga, escolhe os melhores trechos, roteiriza, legenda e agenda. Nada sai sem a sua aprovação."
-    >
+    <AppShell title="Posts" subtitle="Feitos com as suas fotos e vídeos reais. Nada sai sem a sua aprovação.">
       {(business) => (
         // useSearchParams (?aba=, ?post=) pede Suspense para a página poder ser pré-renderizada.
         <Suspense fallback={null}>
@@ -84,10 +81,16 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
   return (
     <Tabs value={tab} onValueChange={(v) => isTab(v) && setTab(v)} className="gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <TabsList aria-label="Seções do Estúdio" className="h-auto w-full sm:w-fit">
-          <StudioTab value="fila" icon={<Inbox />} label="Fila" count={posts === undefined ? undefined : pending.length} highlight />
-          <StudioTab value="calendario" icon={<CalendarDays />} label="Calendário" count={posts === undefined ? undefined : thisWeek} />
-          <StudioTab value="biblioteca" icon={<ImagePlus />} label="Biblioteca" count={mediaCount?.total} />
+        <TabsList aria-label="Seções de Posts" className="h-auto w-full sm:w-fit">
+          <StudioTab
+            value="fila"
+            icon={<Inbox />}
+            label="Esperando você"
+            count={posts === undefined ? undefined : pending.length}
+            highlight
+          />
+          <StudioTab value="calendario" icon={<CalendarDays />} label="Agenda" count={posts === undefined ? undefined : thisWeek} />
+          <StudioTab value="biblioteca" icon={<ImagePlus />} label="Fotos e vídeos" count={mediaCount?.total} />
         </TabsList>
         <div className="ml-auto max-sm:w-full max-sm:[&_button]:min-h-11 max-sm:[&_button]:w-full">
           <CreatePostButton businessId={business._id} label="Novo post" size="default" pickFormat />
@@ -213,7 +216,7 @@ function Queue({
               <Clapperboard className="size-6" />
             </span>
             <div className="max-w-md">
-              <p className="font-display text-lg">Nenhum post na fila — peça um à Nina</p>
+              <p className="font-display text-lg">Nenhum post na fila. Peça um à Nina</p>
               <p className="text-muted-foreground mt-1 text-sm">
                 {libraryEmpty
                   ? "Primeiro suba algumas fotos e vídeos reais da casa. A Nina monta o roteiro só com o que você enviar."

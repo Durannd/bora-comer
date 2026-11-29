@@ -39,7 +39,7 @@ import { cn } from "@/lib/utils";
 
 export default function EscutaPage() {
   return (
-    <AppShell title="Reputação" subtitle="Todas as avaliações numa caixa só. A Lia deixa a resposta pronta; você só aprova.">
+    <AppShell title="Avaliações" subtitle="Veja e responda o que os clientes dizem sobre você. A Lia deixa a resposta pronta; você aprova.">
       {(business) => (
         <Suspense fallback={null}>
           <Inbox business={business} />
@@ -141,8 +141,8 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
       const sliced = praiseToApprove.length > BATCH_MAX;
       toast.success(`${approved} ${approved === 1 ? "resposta aprovada" : "respostas aprovadas"} · falta publicar`, {
         description: [
-          skipped ? `${skipped} pulada${skipped === 1 ? "" : "s"} (o servidor conferiu cada uma)` : "",
-          sliced && last ? `Desfazer vale para a última fatia (${last.approved}).` : "",
+          skipped ? `${skipped} pulada${skipped === 1 ? "" : "s"} (conferimos cada uma)` : "",
+          sliced && last ? `Desfazer vale para o último grupo (${last.approved}).` : "",
         ]
           .filter(Boolean)
           .join(" "),
@@ -164,7 +164,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
         // Um aviso curto só: o selo "Demo" do menu já marca o negócio inteiro como exemplo.
         <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
           <p className="min-w-0 flex-1 basis-60">
-            Avaliações sintéticas de exemplo. No seu negócio, elas chegam do Google, iFood, Instagram e Reclame Aqui.
+            Avaliações inventadas, de exemplo. No seu negócio, elas chegam do Google, iFood, Instagram e Reclame Aqui.
           </p>
           <SimulateNegativeButton business={business} />
         </div>
@@ -249,8 +249,8 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
               </ul>
             </Section>
             <p className="text-muted-foreground px-1 text-[11px] leading-relaxed">
-              LGPD: guardamos só texto, nota e data. O autor vira um pseudônimo e não republicamos avaliações.
-              {business.isDemo ? "" : " Avaliações com o selo “exemplo” são sintéticas; as demais vieram da fonte real."}
+              Privacidade (LGPD): guardamos só texto, nota e data. O nome do autor vira um código e não republicamos avaliações.
+              {business.isDemo ? "" : " Avaliações com o selo “exemplo” são inventadas; as demais vieram do site de verdade."}
             </p>
           </div>
         </aside>
@@ -312,7 +312,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
             </button>
             {lastBatch && (
               <Button variant="outline" className="min-h-11 rounded-full" onClick={() => undo(lastBatch.batchId)}>
-                <Undo2 /> Desfazer último lote ({lastBatch.approved})
+                <Undo2 /> Desfazer o último grupo ({lastBatch.approved})
               </Button>
             )}
           </div>
@@ -383,7 +383,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
           <DialogContent>
             <DialogTitle>{praiseLabel}?</DialogTitle>
             <DialogDescription>
-              Só elogios com resposta pronta{source ? ` do ${SOURCE_LABEL[source] ?? source}` : ""}. Reclamações nunca entram no lote: elas
+              Só elogios com resposta pronta{source ? ` do ${SOURCE_LABEL[source] ?? source}` : ""}. Reclamações nunca entram no grupo: elas
               são uma a uma. Dá para desfazer por 10 minutos.
             </DialogDescription>
             <ul className="space-y-2 text-sm">
@@ -398,7 +398,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
             </ul>
             {praiseToApprove.length > 3 && <p className="text-muted-foreground text-xs">e mais {praiseToApprove.length - 3}.</p>}
             <label className="flex items-center gap-2 text-sm">
-              <Checkbox checked={reviewed} onCheckedChange={(c) => setReviewed(c === true)} /> Revisei por amostragem (opcional)
+              <Checkbox checked={reviewed} onCheckedChange={(c) => setReviewed(c === true)} /> Li algumas antes de aprovar (opcional)
             </label>
             <DialogFooter>
               <Button variant="outline" disabled={approvingAll} onClick={() => setConfirmOpen(false)}>
@@ -568,7 +568,7 @@ function SignalCard({
                   onClick={async () => {
                     try {
                       await navigator.clipboard.writeText(signal.replyDraft!);
-                      toast.success(`Resposta copiada — cole no ${SOURCE_LABEL[signal.source] ?? "app"}`);
+                      toast.success(`Resposta copiada. Cole no ${SOURCE_LABEL[signal.source] ?? "app"}`);
                     } catch {
                       toast.error("Não deu para copiar. Selecione o texto e copie manualmente.");
                     }

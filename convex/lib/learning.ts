@@ -80,7 +80,7 @@ const FEATURES: Array<{ label: (v: string) => string; get: (p: PostFeatures) => 
     get: (p) => p.audioKind,
   },
   {
-    label: (v) => ({ tendencia: "Posts de tendência", insight: "Posts a partir de feedback", manual: "Posts livres" })[v] ?? v,
+    label: (v) => ({ tendencia: "Posts de tendência", insight: "Posts a partir das avaliações", manual: "Posts livres" })[v] ?? v,
     get: (p) => p.origin,
   },
   {
@@ -112,7 +112,7 @@ export function learnings(posts: Array<PostFeatures & { metrics: Metrics }>): Le
       const lift = rs.reduce((a, b) => a + b, 0) / rs.length / avg;
       if (lift >= 1.15 || lift <= 0.85)
         out.push({
-          text: `${f.label(value)}: engajamento ${lift.toFixed(1).replace(".", ",")}x ${lift >= 1 ? "acima da" : "da"} média (${rs.length} ${rs.length === 1 ? "post" : "posts"})`,
+          text: `${f.label(value)}: curtidas e comentários ${lift.toFixed(1).replace(".", ",")}x ${lift >= 1 ? "acima da" : "da"} média (${rs.length} ${rs.length === 1 ? "post" : "posts"})`,
           lift: Math.round(lift * 100) / 100,
           n: rs.length,
           positive: lift >= 1,
@@ -148,7 +148,7 @@ export function principleLearnings(posts: Array<PostFeatures & { metrics: Metric
     const lift = rs.reduce((a, b) => a + b, 0) / rs.length / avg;
     if (lift >= 1.15 || lift <= 0.85)
       out.push({
-        text: `Posts com "${principle.nome}": engajamento ${lift.toFixed(1).replace(".", ",")}x ${lift >= 1 ? "acima da" : "da"} média (${rs.length} posts)`,
+        text: `Posts com "${principle.nome}": curtidas e comentários ${lift.toFixed(1).replace(".", ",")}x ${lift >= 1 ? "acima da" : "da"} média (${rs.length} posts)`,
         lift: Math.round(lift * 100) / 100,
         n: rs.length,
         positive: lift >= 1,

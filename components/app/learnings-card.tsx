@@ -48,7 +48,7 @@ export function LearningsCard({ businessId }: { businessId: Id<"businesses"> }) 
             {data.real.measured > 0 ? (
               <>
                 <Tile value={n(data.real.totalReach)} label="pessoas alcançadas" />
-                <Tile value={pct(data.real.avgEngagement)} label="engajamento médio" />
+                <Tile value={pct(data.real.avgEngagement)} label="curtidas e comentários (média)" />
               </>
             ) : (
               <>
@@ -60,7 +60,7 @@ export function LearningsCard({ businessId }: { businessId: Id<"businesses"> }) 
           </div>
           {data.igStatus === "sem_insights" && (
             <p className="text-muted-foreground mt-2 text-[11px]">
-              Alcance, salvamentos e visualizações reais precisam da permissão de insights no token do Instagram. Curtidas e comentários
+              Alcance, salvamentos e visualizações reais precisam de uma permissão a mais na conexão do Instagram. Curtidas e comentários
               acima já são reais.
             </p>
           )}
@@ -73,7 +73,7 @@ export function LearningsCard({ businessId }: { businessId: Id<"businesses"> }) 
           </p>
           <div className="grid grid-cols-3 gap-3 text-center">
             <Tile value={n(data.demo.totalReach)} label="alcance (simulado)" />
-            <Tile value={pct(data.demo.avgEngagement)} label="engajamento (simulado)" />
+            <Tile value={pct(data.demo.avgEngagement)} label="curtidas e comentários (simulado)" />
             <Tile value={n(data.demo.whatsappClicks)} label="cliques no WhatsApp (simulado)" extra={hasReal ? undefined : realClicks} />
           </div>
         </div>
@@ -110,8 +110,8 @@ export function LearningsCard({ businessId }: { businessId: Id<"businesses"> }) 
       )}
       {data.bestHours.length > 0 && (
         <p className="text-muted-foreground mt-3 text-xs">
-          Instagram real: seus posts das {data.bestHours.map((h) => `${h}h`).join(" e ")} engajam mais — o agendamento prioriza esses
-          horários.
+          Instagram real: seus posts das {data.bestHours.map((h) => `${h}h`).join(" e ")} recebem mais curtidas e comentários. Os próximos
+          posts saem nesses horários.
         </p>
       )}
     </Section>

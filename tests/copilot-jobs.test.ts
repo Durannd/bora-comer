@@ -174,7 +174,7 @@ describe("copiloto · retorno do pedido à Nina", () => {
     await drain(t);
     const texts = await assistantTexts(t, ids.threadId);
     expect(texts.some((c) => /^Feito: a Nina começou o roteiro; eu aviso aqui/.test(c))).toBe(true);
-    expect(texts.at(-1)).toMatch(/^A Nina terminou: \*\*“noite de tecnologia no salão”\*\* está na fila de aprovação no Estúdio\./);
+    expect(texts.at(-1)).toMatch(/^A Nina terminou: \*\*“noite de tecnologia no salão”\*\* está na fila de aprovação em Posts\./);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

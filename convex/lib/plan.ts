@@ -173,7 +173,7 @@ export const FALLBACK_STEPS: Record<PlanKind, string[]> = {
     "Combine a mudança com a equipe no próximo turno",
     "Confira no fim da semana se as reclamações caíram",
   ],
-  conteudo: ["Peça à Nina o roteiro com a sua mídia", "Revise o texto e aprove no Estúdio", "Publique no horário sugerido"],
+  conteudo: ["Peça à Nina o roteiro com a sua mídia", "Revise o texto e aprove em Posts", "Publique no horário sugerido"],
   reputacao: ["Abra a Escuta e leia os rascunhos da Lia", "Ajuste o tom se precisar e aprove", "Peça avaliação a 3 clientes satisfeitos"],
 };
 

@@ -16,13 +16,13 @@ export type NavSection = {
 
 export const SECTIONS: NavSection[] = [
   { key: "hoje", href: "/", label: "Hoje", tabs: [], also: ["/ordens"] },
-  { key: "reputacao", href: "/escuta", label: "Reputação", tabs: [] },
+  { key: "reputacao", href: "/escuta", label: "Avaliações", tabs: [] },
   {
     key: "estudio",
     href: "/estudio",
-    label: "Estúdio",
+    label: "Posts",
     tabs: [
-      { href: "/estudio", label: "Conteúdo" },
+      { href: "/estudio", label: "Seus posts" },
       { href: "/estudio?aba=parcerias", label: "Parcerias" },
       { href: "/estudio?aba=personagem", label: "Personagem" },
     ],
@@ -30,23 +30,23 @@ export const SECTIONS: NavSection[] = [
   {
     key: "inteligencia",
     href: "/inteligencia",
-    label: "Inteligência",
+    label: "Oportunidades",
     tabs: [
-      { href: "/inteligencia", label: "Oportunidades" },
-      { href: "/inteligencia?aba=ias", label: "Nas IAs" },
+      { href: "/inteligencia", label: "Resumo" },
+      { href: "/inteligencia?aba=ias", label: "Presença nas IAs" },
       { href: "/inteligencia?aba=concorrentes", label: "Concorrentes" },
-      { href: "/inteligencia?aba=tendencias", label: "Tendências" },
+      { href: "/inteligencia?aba=tendencias", label: "Assuntos em alta" },
     ],
   },
-  { key: "copiloto", href: "/copiloto", label: "Copiloto", tabs: [] },
+  { key: "copiloto", href: "/copiloto", label: "Assistente", tabs: [] },
   {
     key: "ajustes",
     href: "/configuracoes",
     label: "Ajustes",
     tabs: [
-      { href: "/configuracoes", label: "Negócio" },
+      { href: "/configuracoes", label: "Meu negócio" },
       { href: "/configuracoes?aba=equipe", label: "Equipe" },
-      { href: "/configuracoes?aba=agentes", label: "Agentes" },
+      { href: "/configuracoes?aba=agentes", label: "Agentes de IA" },
     ],
   },
 ];

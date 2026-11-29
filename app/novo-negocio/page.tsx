@@ -76,7 +76,7 @@ function OnboardingForm({ email }: { email: string | null }) {
             Logado como <b>{email}</b>.{" "}
           </>
         ) : null}
-        Conte o básico. Os agentes usam isso para entender o seu público e o seu jeito de falar — dá para mudar depois em Negócio.
+        Conte o básico. Os agentes usam isso para entender o seu público e o seu jeito de falar. Dá para mudar depois em Ajustes.
       </p>
       <form onSubmit={submit} className="bg-card flex flex-col gap-4 rounded-2xl border p-5">
         <Field label="Nome do negócio">

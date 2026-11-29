@@ -588,10 +588,10 @@ export function guardPlanItem<T extends GuardablePlanItem>(
       ...input,
       kind: "operacional",
       title: decisionTitle(offers),
-      detail: `A ${ctx.agentName ?? "Maya"} pensou em ${offers.join(", ")}, mas isso não está nas suas ofertas cadastradas. Decida antes de prometer ao cliente; se for fazer, cadastre a oferta em Negócio.`,
+      detail: `A ${ctx.agentName ?? "Maya"} pensou em ${offers.join(", ")}, mas isso não está nas suas ofertas cadastradas. Decida antes de prometer ao cliente; se for fazer, cadastre a oferta em Ajustes.`,
       steps: [
         { text: "Veja se a margem comporta a oferta", done: false },
-        { text: "Se fizer sentido, cadastre a oferta em Negócio", done: false },
+        { text: "Se fizer sentido, cadastre a oferta em Ajustes", done: false },
         { text: "Só depois peça o post à Nina", done: false },
       ],
       expectedImpact: "Você decide a oferta antes de ela ir para o público",
@@ -627,7 +627,7 @@ export function guardPlanItem<T extends GuardablePlanItem>(
 function defaultSteps(kind: GuardablePlanItem["kind"], current: Array<{ text: string }>) {
   const base =
     kind === "conteudo"
-      ? ["Peça à Nina o roteiro com a sua mídia", "Revise o texto e aprove no Estúdio"]
+      ? ["Peça à Nina o roteiro com a sua mídia", "Revise o texto e aprove em Posts"]
       : ["Abra a Escuta e leia os rascunhos da Lia", "Ajuste o tom se precisar e aprove"];
   return base
     .filter((t) => !current.some((c) => c.text === t))

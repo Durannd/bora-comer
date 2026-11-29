@@ -43,12 +43,12 @@ export const run = internalAction({
     const runId = await ctx.runMutation(internal.runs.start, {
       businessId,
       agent: "theo",
-      task: "Mapeando concorrentes e o que eles fazem melhor",
+      task: "Vendo o que os concorrentes fazem bem",
     });
     try {
       const { business, competitors }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
       if (!hasFirecrawl() || !hasGemini()) {
-        await ctx.runMutation(internal.runs.log, { runId, line: "Sem pesquisa web configurada — usando os concorrentes de exemplo." });
+        await ctx.runMutation(internal.runs.log, { runId, line: "Sem pesquisa web configurada. Usando os concorrentes de exemplo." });
         await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: `${competitors.length} concorrentes de exemplo` });
         return 0;
       }
@@ -83,7 +83,7 @@ export const run = internalAction({
           sourceUrls: string[];
         }>;
       }>({
-        system: `Você é Theo, pesquisador de mercado. O cliente é ${business.name}, ${business.niche} em ${business.neighborhood}, ${business.city}. A partir APENAS das fontes fornecidas, identifique até 5 concorrentes diretos na mesma cidade e o que fazem bem (diferenciais de produto ou serviço, preço, ${food ? "delivery" : "atendimento e entrega"}, presença digital, formatos de conteúdo). Concorrentes já conhecidos: ${competitors.map((c) => c.name).join(", ") || "nenhum"} — enriqueça-os se aparecerem. Cada concorrente precisa de ao menos uma sourceUrl EXATA da lista. Não invente endereços, notas ou números. Não reproduza avaliações. Se algo não estiver nas fontes, omita. Não inclua o próprio ${business.name}.`,
+        system: `Você é Theo, pesquisador de mercado. O cliente é ${business.name}, ${business.niche} em ${business.neighborhood}, ${business.city}. A partir APENAS das fontes fornecidas, identifique até 5 concorrentes diretos na mesma cidade e o que fazem bem (diferenciais de produto ou serviço, preço, ${food ? "delivery" : "atendimento e entrega"}, presença digital, formatos de conteúdo). Concorrentes já conhecidos: ${competitors.map((c) => c.name).join(", ") || "nenhum"}. Enriqueça-os se aparecerem. Cada concorrente precisa de ao menos uma sourceUrl EXATA da lista. Não invente endereços, notas ou números. Não reproduza avaliações. Se algo não estiver nas fontes, omita. Não inclua o próprio ${business.name}.`,
         parts: [{ text: JSON.stringify(unique.map((r, i) => ({ n: i + 1, titulo: r.title, url: r.url, trecho: r.snippet }))) }],
         schema,
         temperature: 0,
@@ -162,7 +162,7 @@ async function counterAttackImpl(ctx: ActionCtx, businessId: Id<"businesses">, u
         ...(format ? { format } : {}),
       });
     } catch (error) {
-      throw toUserError(error, "Não deu para montar o contra-ataque agora. Tente de novo em instantes.");
+      throw toUserError(error, "Não deu para criar o post agora. Tente de novo em instantes.");
     }
 }
 

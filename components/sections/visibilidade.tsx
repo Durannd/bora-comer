@@ -48,8 +48,8 @@ const pct = (n: number) => `${Math.round(n * 100)}%`;
 export function VisibilidadePage() {
   return (
     <AppShell
-      title="Visibilidade nas IAs"
-      subtitle="Quando alguém pede indicação ao Gemini no seu bairro, você aparece? A Vera pergunta como um cliente faria."
+      title="Presença nas IAs"
+      subtitle="Veja se as IAs (como o Gemini) indicam o seu negócio quando alguém pede uma dica no bairro."
       actions={<MeasureButton />}
     >
       {(business) => (
@@ -87,7 +87,7 @@ export function MeasureButton({ className }: { className?: string }) {
       className={cn("bg-ember hover:bg-ember/90 max-md:min-h-11 text-white", className)}
       disabled={busy || running}
       aria-busy={busy || running}
-      title={running ? "A Vera ainda está medindo — espere terminar" : undefined}
+      title={running ? "A Vera ainda está medindo. Espere terminar" : undefined}
       onClick={async () => {
         setBusy(true);
         try {
@@ -100,14 +100,14 @@ export function MeasureButton({ className }: { className?: string }) {
         }
       }}
     >
-      {busy || running ? <Loader2 className="animate-spin" /> : <Radar />} {running ? "Medindo…" : "Medir agora"}
+      {busy || running ? <Loader2 className="animate-spin" /> : <Radar />} {running ? "Medindo…" : "Testar de novo"}
     </Button>
   );
 }
 
 function Visibility({ business }: { business: Doc<"businesses"> }) {
   const runs = useQuery(api.vera.latest, { businessId: business._id });
-  if (runs === undefined) return <CardSkeleton lines={5} label="Carregando visibilidade" />;
+  if (runs === undefined) return <CardSkeleton lines={5} label="Carregando presença nas IAs" />;
   const current = runs[0];
   const lastDone = runs.find((r) => r.status === "pronto");
   if (!current) return <EmptyVisibility business={business} />;
@@ -164,7 +164,7 @@ export function AnswerContentButton({ run, business }: { run: Doc<"visibilityRun
           setBusy(true);
           try {
             await answer({ businessId: business._id, question: missing.prompt });
-            toast.success("Conteúdo-resposta pronto para aprovação no Estúdio");
+            toast.success("Post que responde a pergunta está pronto para aprovar em Posts");
             router.push("/estudio");
           } catch (error) {
             toast.error(errorMessage(error));
@@ -173,7 +173,8 @@ export function AnswerContentButton({ run, business }: { run: Doc<"visibilityRun
           }
         }}
       >
-        {busy ? <Loader2 className="animate-spin" /> : <MessageCircleQuestion />} {busy ? "Nina roteirizando…" : "Gerar conteúdo-resposta"}
+        {busy ? <Loader2 className="animate-spin" /> : <MessageCircleQuestion />}{" "}
+        {busy ? "Nina roteirizando…" : "Criar post que responde essa pergunta"}
       </Button>
     </div>
   );
@@ -201,8 +202,8 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-amber-300 bg-amber-50/60 p-4 text-sm">
           <p className="min-w-[min(100%,16rem)] flex-1">
             <b>Medição de exemplo.</b> Os números e os concorrentes abaixo são fictícios, para mostrar como a Vera apresenta o resultado. Um
-            negócio que a IA não conhece aparece em 0% das respostas — é o esperado aqui. Clique em <b>Medir agora</b> para uma medição real
-            (~1–2 min).
+            negócio que a IA não conhece aparece em 0% das respostas. É o esperado aqui. Clique em <b>Testar de novo</b> para uma medição
+            real (~1 a 2 min).
           </p>
           <MeasureButton />
         </div>
@@ -222,7 +223,7 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
           </>
         )}{" "}
         Veja abaixo o que fazer para entrar nessa lista.
-        {legacyRun && <span className="text-muted-foreground block text-xs">Medição antiga — meça de novo para o cálculo atualizado.</span>}
+        {legacyRun && <span className="text-muted-foreground block text-xs">Medição antiga. Meça de novo para o cálculo atualizado.</span>}
       </p>
       <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
         <section className="bg-card flex flex-col items-center justify-center rounded-2xl border p-6 text-center">
@@ -248,7 +249,7 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
             <summary className="cursor-pointer">Detalhes da medição</summary>
             {example ? "Medição de exemplo (dados fictícios)" : `${run.engine} · ${formatDateTime(run.createdAt)}`}. {answers} respostas de
             descoberta
-            {typeof run.brandRecognition === "number" ? " + as perguntas pelo nome (contadas à parte)" : ""}. Estimativa feita por API — o
+            {typeof run.brandRecognition === "number" ? " + as perguntas pelo nome (contadas à parte)" : ""}. Estimativa feita por API. O
             app que o cliente usa pode variar.
           </details>
         </section>
@@ -298,7 +299,7 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
         </Section>
         <Section
           title="De onde a IA tira as respostas"
-          hint="Sites que a IA consultou na busca do Google para responder — é aqui que dá para agir"
+          hint="Sites que a IA consultou na busca do Google para responder. É aqui que dá para agir"
         >
           {(run.topDomains ?? []).length === 0 && (
             <p className="text-muted-foreground text-sm">
@@ -372,7 +373,7 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
 
       <Section
         title="As perguntas e o que a IA respondeu"
-        hint={`${run.samplesPerPrompt} respostas por pergunta — respostas de IA variam a cada vez, por isso repetimos`}
+        hint={`${run.samplesPerPrompt} respostas por pergunta. Respostas de IA variam a cada vez, por isso repetimos`}
       >
         <ul className="divide-y">
           {run.prompts.map((p) => (
@@ -483,7 +484,7 @@ function EmptyVisibility({ business }: { business: Doc<"businesses"> }) {
           <h2 className="font-display text-xl">Ainda não medimos</h2>
           <p className="text-muted-foreground mt-1 max-w-xl text-sm">
             A Vera faz ao Gemini as perguntas que um cliente faria (“{food ? "onde comer" : "onde encontrar"} {business.niche} no{" "}
-            {business.neighborhood || "bairro"}?”), repete cada uma e conta em quantas respostas o {business.name} aparece. Leva ~1–2
+            {business.neighborhood || "bairro"}?”), repete cada uma e conta em quantas respostas o {business.name} aparece. Leva ~1 a 2
             minutos.
           </p>
         </div>
@@ -532,7 +533,7 @@ function Method({ food }: { food: boolean }) {
           Monta perguntas como um cliente faria: descoberta no bairro,{" "}
           {food ? "prato, atributo (delivery)" : "produto ou serviço em destaque, atributo (atendimento e preço)"} e a própria marca.
         </li>
-        <li>Pergunta ao Gemini com busca do Google ativada, várias vezes por pergunta — respostas de IA mudam a cada rodada.</li>
+        <li>Pergunta ao Gemini com busca do Google ativada, várias vezes por pergunta. Respostas de IA mudam a cada rodada.</li>
         <li>Métrica principal: em quantas respostas você é citado (com faixa de confiança). Posição é secundária.</li>
         <li>Lê as fontes que a IA usou (Google, listas, imprensa{food ? ", iFood" : ", guias do segmento"}…) para dizer onde agir.</li>
         <li>Sem acesso ao seu site: as ações são no Perfil da Empresa no Google, avaliações, listas locais e conteúdo.</li>

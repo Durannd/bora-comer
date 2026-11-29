@@ -149,7 +149,7 @@ function CreatorCard({ creator }: { creator: Doc<"creators"> }) {
             className="touch-hit mt-2"
             onClick={async () => {
               await navigator.clipboard.writeText(creator.brief!);
-              toast.success("Convite copiado — envie pelo direct do criador");
+              toast.success("Convite copiado. Envie pelo direct do criador");
             }}
           >
             <Copy /> Copiar convite

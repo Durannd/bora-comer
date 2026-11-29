@@ -8,7 +8,7 @@
 // - atendimento: escuta e reputação — responde avaliações, cuida das ações e ordens de serviço.
 // - operacao: quem faz o dia a dia acontecer (produção, estoque, loja, entrega): diário do dia (o que tem/acabou),
 //   ordens de serviço e fotos/vídeos dos bastidores.
-// - leitura (Sócio/consultor): vê tudo e conversa com o copiloto, sem alterar nada.
+// - leitura (Sócio/consultor): vê tudo e conversa com o Assistente, sem alterar nada.
 // - convidado: visitante legado da demo anônima (mesmo acesso de antes).
 
 export type Role = "dono" | "equipe" | "marketing" | "atendimento" | "operacao" | "leitura" | "convidado";
@@ -40,7 +40,7 @@ export const ROLE_INFO: Record<Role, { label: string; description: string }> = {
   marketing: { label: "Social media", description: "Sobe fotos e vídeos, pede roteiros, edita, aprova e publica posts." },
   atendimento: { label: "Atendimento", description: "Lê e responde avaliações, cuida das ações do plano e das ordens de serviço." },
   operacao: { label: "Operação", description: "Quem faz o dia a dia acontecer: anota o que tem e o que acabou, manda fotos e vídeos dos bastidores e acompanha as ordens de serviço." },
-  leitura: { label: "Só leitura", description: "Vê todos os dados e conversa com o copiloto, sem alterar nada." },
+  leitura: { label: "Só leitura", description: "Vê todos os dados e conversa com o Assistente, sem alterar nada." },
   convidado: { label: "Convidado da demo", description: "Visitante da demo pública." },
 };
 
@@ -98,7 +98,7 @@ export const rolesWith = (cap: Capability): Role[] => ROLES.filter((r) => can(r,
 
 export const CAPABILITY_LABEL: Record<Capability, string> = {
   dados_ver: "ver os dados do negócio",
-  copiloto_usar: "conversar com o copiloto",
+  copiloto_usar: "conversar com o Assistente",
   agentes_rodar: "rodar os agentes",
   midia_enviar: "enviar fotos e vídeos",
   midia_apagar: "apagar mídia da biblioteca",

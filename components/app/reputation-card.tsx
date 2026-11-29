@@ -51,7 +51,7 @@ function Sparkline({ points, scale }: { points: number[]; scale: number }) {
 export function ReputationCard({ businessId }: { businessId: Id<"businesses"> }) {
   const channels = useQuery(api.ingest.store.reputation, { businessId });
   return (
-    <Section title="Reputação por canal" hint="Nota oficial de cada canal a cada coleta. Sem coleta, a média das avaliações guardadas.">
+    <Section title="Nota em cada site" hint="Nota oficial de cada canal a cada coleta. Sem coleta, a média das avaliações guardadas.">
       {channels === undefined ? (
         <div className="space-y-2" aria-busy="true">
           {Array.from({ length: 4 }, (_, i) => (

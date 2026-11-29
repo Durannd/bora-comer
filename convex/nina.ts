@@ -74,10 +74,10 @@ const ETAPA_FONTE: Record<Etapa, Fato["fonte"]> = {
   oferta: "links",
 };
 const ETAPA_BRIEF: Record<Etapa, string> = {
-  descoberta: "Série de nutrição · descoberta: conteúdo para chegar em quem ainda não segue (tendência ou bastidor real)",
-  educacao: "Série de nutrição · educação: explique o que faz o produto ser diferente (preparo, ingrediente, como pedir)",
-  prova_social: "Série de nutrição · prova social: mostre o que os clientes elogiam nas avaliações reais (sem inventar depoimento)",
-  oferta: "Série de nutrição · fechamento: chamado direto para pedir pelo WhatsApp, com o carro-chefe da casa como motivo",
+  descoberta: "Série da semana · para gente nova: conteúdo para chegar em quem ainda não segue (tendência ou bastidor real)",
+  educacao: "Série da semana · explicar: explique o que faz o produto ser diferente (preparo, ingrediente, como pedir)",
+  prova_social: "Série da semana · o que os clientes dizem: mostre o que os clientes elogiam nas avaliações reais (sem inventar depoimento)",
+  oferta: "Série da semana · chamada para pedir: chamado direto para pedir pelo WhatsApp, com o carro-chefe da casa como motivo",
 };
 
 const schema = {
@@ -217,7 +217,7 @@ export const generate = internalAction({
     const runId = await ctx.runMutation(internal.runs.start, {
       businessId,
       agent: "nina",
-      task: "Roteirizando conteúdo com a mídia real do dono",
+      task: "Escrevendo um post com as suas fotos e vídeos",
     });
     try {
       const { business, trends, insights, competitors, knowledge, posts }: BusinessContext = await ctx.runQuery(
@@ -298,7 +298,7 @@ export const generate = internalAction({
           privateRun && brief.startsWith("Destaque do dia")
             ? "Brief: destaque do dia (diário)"
             : diary.guestUserId && asked
-              ? "Brief: pedido de quem conversou com o copiloto"
+              ? "Brief: pedido de quem conversou com o Assistente"
               : `Brief: ${cut(brief, 140)}`,
       });
       const used = library.filter((m) => (m.usageCount ?? 0) > 0).length;
@@ -357,7 +357,7 @@ dadoIndice: o número [n] do FATO do dossiê que mais justifica o formato e o â
 RODÍZIO: evite mídias com "usos" alto ou "usadaHaDias" pequeno; prefira as nunca usadas quando servirem ao brief. Não repita a mesma mídia em dois takes.
 DOSSIÊ DO NEGÓCIO (dados reais de Instagram, IA, concorrentes, avaliações, tendências e cliques):
 ${dossie.texto || "sem dados ainda"}
-O post vai ao ar numa ${weekdayLabel(slot)} — não use "sextou"/"fim de semana" se não for o dia certo. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/itens; ${food ? "não chame churrasqueira de chapa nem costela de smash" : "não chame um produto ou serviço pelo nome de outro"}). Regionalismo no máximo uma vez por legenda.
+O post vai ao ar numa ${weekdayLabel(slot)}. Não use "sextou"/"fim de semana" se não for o dia certo. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/itens; ${food ? "não chame churrasqueira de chapa nem costela de smash" : "não chame um produto ou serviço pelo nome de outro"}). Regionalismo no máximo uma vez por legenda.
 ${(() => {
   // Real e simulado nunca se misturam; conclusão do histórico simulado vai rotulada.
   const { items: ls, itemsSource } = summarizeLearnings(
@@ -425,7 +425,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         } catch (error) {
           await ctx.runMutation(internal.runs.log, {
             runId,
-            line: `LLM indisponível (${(error as Error).message.slice(0, 120)}) — usando modo determinístico`,
+            line: `LLM indisponível (${(error as Error).message.slice(0, 120)}). Usando modo determinístico`,
           });
         }
       }
@@ -855,7 +855,7 @@ export const rewriteBlocked = internalAction({
     if (!notify) return;
     const changed = pieces.filter((p, i) => p.text !== piecesOfPost(doc)[i]?.text).map((p) => p.text);
     const text = after.blocked.length
-      ? `✍️ Tentei reescrever *“${post.title}”*, mas ainda sobrou ${after.blocked.map((f) => `“${f.label}”`).join(", ")}. Edite no Estúdio ou cadastre a oferta.`
+      ? `✍️ Tentei reescrever *“${post.title}”*, mas ainda sobrou ${after.blocked.map((f) => `“${f.label}”`).join(", ")}. Edite em Posts ou cadastre a oferta.`
       : `✍️ A Nina reescreveu *“${post.title}”* sem a promessa${changed[0] ? `: “${cut(changed[0], 160)}”` : ""}. Veja a prévia e aprove de novo.`;
     if (notify.provider && notify.address) {
       await ctx.runAction(internal.messaging.sendNotice, { provider: notify.provider, to: notify.address, text });

@@ -21,20 +21,20 @@ export function reportHtml(input: {
 <p style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#c2410c;margin:0">Boca a Boca · resumo da semana</p>
 <h1 style="font-size:22px;margin:6px 0 18px">${esc(input.businessName)}</h1>
 <table style="width:100%;border-collapse:collapse;margin-bottom:18px"><tr>
-<td style="background:#fff3e8;border-radius:10px;padding:12px;text-align:center"><b style="font-size:24px">${input.score}</b><br><span style="font-size:12px">score de reputação</span></td>
+<td style="background:#fff3e8;border-radius:10px;padding:12px;text-align:center"><b style="font-size:24px">${input.score}</b><br><span style="font-size:12px">nota geral (0 a 100)</span></td>
 <td style="width:8px"></td>
 <td style="background:#fff3e8;border-radius:10px;padding:12px;text-align:center"><b style="font-size:24px">${input.averageRating ?? "—"}</b><br><span style="font-size:12px">nota média</span></td>
 <td style="width:8px"></td>
-<td style="background:#fff3e8;border-radius:10px;padding:12px;text-align:center"><b style="font-size:24px">${input.totalSignals}</b><br><span style="font-size:12px">feedbacks lidos</span></td>
+<td style="background:#fff3e8;border-radius:10px;padding:12px;text-align:center"><b style="font-size:24px">${input.totalSignals}</b><br><span style="font-size:12px">avaliações e comentários lidos</span></td>
 </tr></table>
 <h2 style="font-size:16px">O que os clientes estão dizendo</h2>
-${li(input.insights.slice(0, 4).map((i) => `<li><b>${esc(i.title)}</b> — ${esc(i.detail)}</li>`))}
+${li(input.insights.slice(0, 4).map((i) => `<li><b>${esc(i.title)}</b>: ${esc(i.detail)}</li>`))}
 <h2 style="font-size:16px">Seu plano desta semana</h2>
 ${li(input.actions.slice(0, 5).map((a) => `<li>${esc(a.title)} <span style="color:#c2410c">(${esc(a.dueLabel)})</span></li>`))}
 <h2 style="font-size:16px">Tendências para surfar</h2>
 ${li(input.trends.slice(0, 3).map((t) => `<li><b>${esc(t.label)}</b>: ${esc(t.angle)} <span style="color:#777">· até ${new Date(t.deadline).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}</span></li>`))}
 <h2 style="font-size:16px">Posts</h2>
-${li(input.posts.slice(0, 5).map((p) => `<li>${esc(p.title)} — <i>${esc(p.status)}</i></li>`))}
-<p style="margin-top:22px"><a href="${esc(input.appUrl)}" style="background:#c2410c;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Aprovar no painel</a></p>
+${li(input.posts.slice(0, 5).map((p) => `<li>${esc(p.title)} · <i>${esc(p.status)}</i></li>`))}
+<p style="margin-top:22px"><a href="${esc(input.appUrl)}" style="background:#c2410c;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Abrir o app e aprovar</a></p>
 </div></body></html>`;
 }

@@ -57,7 +57,7 @@ export function PlanHeader({ businessId, progress, streak }: { businessId: Id<"b
           icon={<Timer className="text-basil size-4" aria-hidden="true" />}
           label="Poupado (total)"
           value={saved ? formatSaved(saved.totalMinutes) : "…"}
-          title="Tempo que os agentes trabalharam por você desde o início (estimativa — veja a conta em Hoje)"
+          title="Tempo que os agentes trabalharam por você desde o início (é uma estimativa; a conta está em Hoje)"
         />
       </dl>
     </section>

@@ -13,13 +13,13 @@ export const STATUS_LABEL: Record<string, string> = {
   rascunho: "Rascunho",
 };
 
-export const ORIGIN_LABEL: Record<string, string> = { tendencia: "Tendência", insight: "Insight", manual: "Livre" };
+export const ORIGIN_LABEL: Record<string, string> = { tendencia: "Tendência", insight: "Diagnóstico", manual: "Livre" };
 export const FORMAT_LABEL: Record<string, string> = { reel: "Reel", carrossel: "Carrossel", foto: "Foto" };
 export const CHANNEL_LABEL: Record<string, string> = { whatsapp: "WhatsApp", ifood: "iFood", instagram: "Instagram" };
 
 export const OBJECTIVE_BADGE: Record<string, { label: string; short: string; cls: string }> = {
   alcance: { label: "Alcançar gente nova", short: "Alcance", cls: "bg-orange-50 text-orange-900" },
-  engajamento: { label: "Engajar quem já segue", short: "Engajamento", cls: "bg-fuchsia-50 text-fuchsia-900" },
+  engajamento: { label: "Conversar com quem já segue", short: "Curtidas e comentários", cls: "bg-fuchsia-50 text-fuchsia-900" },
   venda: { label: "Vender hoje", short: "Venda", cls: "bg-emerald-50 text-emerald-900" },
 };
 

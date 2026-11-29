@@ -50,7 +50,7 @@ export function AutoPublishToggle({ businessId }: { businessId: Id<"businesses">
           <span className="text-muted-foreground block text-xs">
             {on
               ? "Posts que você aprovar vão para o Instagram sozinhos no horário agendado."
-              : "Posts aprovados ficam agendados; no horário, você clica em “Publicar agora” no Estúdio."}{" "}
+              : "Posts aprovados ficam agendados; no horário, você clica em “Publicar agora” em Posts."}{" "}
             Antes de publicar, a trava de promessas sempre roda: oferta que não está cadastrada bloqueia o post e volta para sua aprovação.
             {data && !data.connected && " Instagram ainda não conectado."}
           </span>

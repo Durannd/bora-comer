@@ -140,7 +140,7 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
       <ThreadList threads={threads} current={threadId} onSelect={select} />
 
       <section
-        aria-label="Conversa com o copiloto"
+        aria-label="Conversa com o Assistente"
         className="bg-card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border lg:h-full"
       >
         {threadId && messages === undefined ? (

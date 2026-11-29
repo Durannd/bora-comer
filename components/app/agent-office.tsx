@@ -51,7 +51,7 @@ export function AgentAvatar({ agent, working, size = "md" }: { agent: AgentKey; 
 export function ActivityFeed({ businessId, limit = 14 }: { businessId: Id<"businesses">; limit?: number }) {
   const runs = useQuery(api.runs.recent, { businessId, limit: 24 });
   const runDetail = useRunDetail(businessId);
-  if (!runs?.length) return <p className="text-muted-foreground text-sm">Nenhuma atividade ainda. Clique em “Atualizar análise”.</p>;
+  if (!runs?.length) return <p className="text-muted-foreground text-sm">Nenhuma atividade ainda. Clique em “Atualizar dados”.</p>;
   // Itens seguidos iguais (mesmo agente, tarefa, status e resultado) viram uma linha só com "×N".
   const rows: Array<{ run: (typeof runs)[number]; text: string; count: number }> = [];
   for (const r of runs) {
@@ -68,7 +68,7 @@ export function ActivityFeed({ businessId, limit = 14 }: { businessId: Id<"busin
           <AgentAvatar agent={r.agent} size="sm" working={r.status === "rodando"} />
           <div className="min-w-0">
             <p className="truncate">
-              <b className="font-medium">{AGENTS[r.agent].name}</b> · {r.task}
+              <b className="font-medium">{AGENTS[r.agent].role}</b> ({AGENTS[r.agent].name}) · {r.task}
               {count > 1 && <span className="text-muted-foreground ml-1 text-xs">×{count}</span>}
             </p>
             <p className={cn("truncate text-xs", r.status === "erro" ? "text-destructive" : "text-muted-foreground")}>

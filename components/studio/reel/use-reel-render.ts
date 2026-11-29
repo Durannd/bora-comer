@@ -36,7 +36,7 @@ export function useReelRender(postId: Id<"posts">, props: ReelProps) {
       toast.loading("Enviando o vídeo…", { id: toastId });
       const storageId = await mod.uploadReel(blob, () => generateUploadUrl());
       await setVideoRender({ postId, storageId });
-      toast.success(`Vídeo pronto (${(blob.size / 1024 / 1024).toFixed(1)} MB) — é ele que vai para o Instagram`, { id: toastId });
+      toast.success(`Vídeo pronto (${(blob.size / 1024 / 1024).toFixed(1)} MB). É ele que vai para o Instagram`, { id: toastId });
       return true;
     } catch (error) {
       console.error("reel.render", error);

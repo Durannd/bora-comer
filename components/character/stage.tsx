@@ -260,7 +260,8 @@ export function CharacterStage({
       style={{ position: "relative", width: "100%", height, background: bg, borderRadius: "inherit", overflow: "hidden" }}
     >
       <Canvas
-        shadows
+        // PCFSoftShadowMap saiu do three: "percentage" (PCF) evita o aviso no console, como no escritório 3D.
+        shadows="percentage"
         dpr={[1, 2]}
         camera={{ fov: 30, position: [0.35, 0.9, 3.2], near: 0.05, far: 50 }}
         gl={{

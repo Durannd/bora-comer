@@ -531,19 +531,23 @@ export default function CharacterCreator({ business }: { business: Doc<"business
               </div>
             )}
           </div>
-          <div className="bg-card/95 sticky bottom-0 mt-auto flex flex-wrap items-center gap-2 rounded-b-3xl border-t p-3 backdrop-blur">
+          <div className="bg-card/95 sticky bottom-0 mt-auto flex max-md:bottom-[calc(3.5rem+env(safe-area-inset-bottom))] flex-wrap items-center gap-2 rounded-b-3xl border-t p-3 backdrop-blur">
             <span className="text-muted-foreground mr-auto text-xs">
               {dirty ? "Mudanças não salvas" : editingRow?.active ? "Rosto da marca" : "Salvo"}
             </span>
-            <Button variant="outline" className="min-h-11 sm:min-h-9" disabled={busy !== null} onClick={() => onSave(false)}>
-              {busy === "salvar" ? <Loader2 className="animate-spin" /> : <Check />} Salvar
-            </Button>
+            {/* No celular a barra fica acima da navegação inferior fixa (3.5rem). Já é o rosto da marca: um "Salvar" só (antes apareciam dois botões iguais). */}
+            {!editingRow?.active && (
+              <Button variant="outline" className="min-h-11 sm:min-h-9" disabled={busy !== null} onClick={() => onSave(false)}>
+                {busy === "salvar" ? <Loader2 className="animate-spin" /> : <Check />} Salvar
+              </Button>
+            )}
             <Button
               className="bg-ember hover:bg-ember/90 min-h-11 text-white sm:min-h-9"
               disabled={busy !== null}
               onClick={() => onSave(true)}
             >
-              <Sparkles /> {editingRow?.active ? "Salvar" : "Salvar e usar nos Reels"}
+              {busy === "salvar" ? <Loader2 className="animate-spin" /> : <Sparkles />}{" "}
+              {editingRow?.active ? "Salvar" : "Salvar e usar nos Reels"}
             </Button>
           </div>
         </div>

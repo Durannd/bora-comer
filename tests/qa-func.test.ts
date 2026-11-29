@@ -312,15 +312,14 @@ describe("avisos sem token do WhatsApp", () => {
     return ids;
   }
   const at19 = () => {
-    const d = new Date();
-    d.setUTCHours(22, 5, 0, 0); // 19h05 em Brasília
-    vi.setSystemTime(d);
+    // Data fixa: com "hoje" do relógio real o teste dependia da hora em que rodava.
+    vi.setSystemTime(new Date("2026-11-28T22:05:00Z")); // 19h05 em Brasília
   };
 
   it("resumo: fica registrado na conversa e o tick do mesmo dia não manda de novo", async () => {
+    at19();
     const t = convexTest(schema, modules);
     const ids = await ownerWithPhone(t, null);
-    at19();
     await t.mutation(internal.scheduled.noticesTick, {});
     await drain(t);
     await t.mutation(internal.scheduled.noticesTick, {});

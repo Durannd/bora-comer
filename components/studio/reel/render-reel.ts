@@ -59,7 +59,9 @@ async function localize(props: ReelProps): Promise<{ props: ReelProps; urls: str
           lines: await Promise.all(c.lines.map(async (l) => (l.audioUrl ? { ...l, audioUrl: await local(l.audioUrl) } : l))),
         }
       : undefined;
-    return { props: { ...props, takes, ...(character ? { character } : {}) }, urls };
+    // (V1) Narração: o áudio também vira blob local (senão o MP4 do navegador sai mudo nesses trechos).
+    const narration = props.narration ? await Promise.all(props.narration.map(async (b) => ({ ...b, audioUrl: await local(b.audioUrl) }))) : undefined;
+    return { props: { ...props, takes, ...(character ? { character } : {}), ...(narration ? { narration } : {}) }, urls };
   } catch (error) {
     for (const u of urls) URL.revokeObjectURL(u);
     throw error;

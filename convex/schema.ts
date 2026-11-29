@@ -2,7 +2,7 @@ import { authTables } from "@convex-dev/auth/server";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { publishBlockValidator, publishRequestValidator } from "./lib/promiseGuard";
-import { characterScriptValidator } from "./lib/reelValidators";
+import { characterScriptValidator, mouthCuesValidator } from "./lib/reelValidators";
 import { aspectValidator, slideValidator } from "./lib/slides";
 import { growthTables } from "./tables/growth";
 import { opsTables } from "./tables/ops";
@@ -942,4 +942,14 @@ export default defineSchema({
   })
     .index("by_business", ["businessId", "updatedAt"])
     .index("by_business_active", ["businessId", "active"]),
+  // (V1) Cache da voz (convex/tts): mesma fala + mesma voz = mesmo WAV, sem cobrar o orçamento de novo.
+  // `key` = SHA-256 de voz|estilo|texto. Os WAVs nunca são apagados (as falas dos posts apontam para eles).
+  ttsCache: defineTable({
+    businessId: v.id("businesses"),
+    key: v.string(),
+    storageId: v.id("_storage"),
+    ms: v.number(),
+    mouthCues: v.optional(mouthCuesValidator),
+    createdAt: v.number(),
+  }).index("by_business_key", ["businessId", "key"]),
 });

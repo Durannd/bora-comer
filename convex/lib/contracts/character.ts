@@ -113,11 +113,30 @@ export type CharacterLine = {
   acting?: ActingTrack;
 };
 
+/**
+ * (V1) Bloco da narração contínua: a MESMA voz do personagem lê o texto que está na tela quando ele não
+ * está falando (gancho sem personagem, texto de cada corte, chamada final). `source` é o texto da tela
+ * de onde a fala saiu: se o dono mudar o texto depois, o bloco não bate mais e aquele trecho fica mudo
+ * (nunca narra algo diferente da tela).
+ */
+export type NarrationBlock = {
+  slot: "gancho" | "corte" | "cta";
+  /** Corte (índice em post.takes) quando slot = "corte". */
+  takeIndex?: number;
+  source: string;
+  /** Texto falado: o da tela adaptado para a fala (sem hashtag/emoji, números por extenso). */
+  text: string;
+  audioStorageId?: string;
+  audioMs?: number;
+};
+
 export type CharacterScript = {
   characterId: string;
   lines: CharacterLine[];
   /** Por que a Nina pôs (ou tirou) o personagem neste formato. */
   reason: string;
+  /** (V1) Narração contínua na voz do personagem (ausente: voz "nenhuma" ou roteiro antigo). */
+  narration?: NarrationBlock[];
 };
 
 /** Regras anti-pitoresco que o Reel deve respeitar. */

@@ -16,7 +16,7 @@ export default function ParceriasPage() {
   return (
     <AppShell
       title="Parcerias locais"
-      subtitle="Microinfluenciadores do seu bairro e nicho, e um convite de collab pronto: experiência real na casa, #publi visível e só as ofertas que você cadastrou."
+      subtitle="Criadores de conteúdo do seu bairro que combinam com você, com um convite pronto para mandar."
     >
       {(business) => <Partners business={business} />}
     </AppShell>

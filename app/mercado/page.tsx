@@ -13,7 +13,7 @@ import { plural } from "@/lib/plural";
 
 export default function MercadoPage() {
   return (
-    <AppShell title="Mercado" subtitle="O que os concorrentes da região fazem melhor. Aprender com eles sem copiar.">
+    <AppShell title="Concorrentes" subtitle="O que os concorrentes da região fazem melhor — para aprender com eles sem copiar.">
       {(business) => <Market business={business} />}
     </AppShell>
   );
@@ -47,15 +47,10 @@ function Market({ business }: { business: Doc<"businesses"> }) {
   return (
     <div className="space-y-6">
       {competitors !== undefined && (
-        <p className={cn("rounded-2xl border p-4 text-sm", allExamples ? "border-dashed border-amber-300 bg-amber-50/60" : "bg-card")}>
-          {allExamples ? (
-            <>
-              <b>Dados de demonstração.</b> Estes concorrentes são fictícios. Com um negócio real, o Theo pesquisa os concorrentes do bairro
-              em páginas públicas e mostra de onde tirou cada informação.
-            </>
-          ) : (
-            <>Pesquisado pelo Theo em páginas públicas e fontes oficiais. Cada cartão mostra os links de onde veio a informação.</>
-          )}
+        <p className="text-muted-foreground text-xs">
+          {allExamples
+            ? "Concorrentes fictícios de exemplo. No seu negócio, o Theo pesquisa os do bairro em páginas públicas e mostra a fonte."
+            : "Pesquisado pelo Theo em páginas públicas e fontes oficiais. Cada cartão mostra de onde veio a informação."}
         </p>
       )}
       <Section

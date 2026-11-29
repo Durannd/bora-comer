@@ -122,7 +122,8 @@ function Figure({
               height: size - ring * 2,
               borderRadius: radius,
               overflow: "hidden",
-              background: `radial-gradient(circle at 50% 35%, #fff6ec, ${withAlpha(theme.accent, 0.35)})`,
+              // Degradê linear: o render no navegador não desenha radial com posição ("circle at").
+              background: `linear-gradient(180deg, #fff6ec 0%, ${withAlpha(theme.accent, 0.3)} 100%)`,
             }}
           >
             {character.thumbnailUrl ? (

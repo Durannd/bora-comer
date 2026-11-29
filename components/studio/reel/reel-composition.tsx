@@ -13,7 +13,7 @@ import QRCode from "qrcode";
 import { useMemo } from "react";
 import { AbsoluteFill, Img, interpolate, Sequence, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { SAFE, speechMs, TRANSITION_FRAMES, type CharacterWindow } from "../../../convex/lib/reel";
-import type { ReelInputProps } from "../../../convex/lib/render";
+import { drawableCharacter, type ReelInputProps } from "../../../convex/lib/render";
 import { fitLines, hookFontSize, keywordIndex, monogram, reelTheme, withAlpha, type ReelTheme } from "../../../convex/lib/reelStyle";
 import { CharacterLayer, CtaCharacter } from "./character-layer";
 import { DISPLAY, IMPACT, SANS } from "./fonts";
@@ -329,7 +329,9 @@ function ProgressBar({ total, theme }: { total: number; theme: ReelTheme }) {
   );
 }
 
-export function ReelComposition(props: ReelProps) {
+export function ReelComposition(input: ReelProps) {
+  // Personagem sem 3D e sem miniatura não aparece (nada de letra no lugar do rosto).
+  const props: ReelProps = { ...input, character: drawableCharacter(input.character) };
   const { takes, hook } = props;
   const { fps } = useVideoConfig();
   const theme = reelTheme(props.brandColor);

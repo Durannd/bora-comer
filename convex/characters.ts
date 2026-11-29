@@ -7,7 +7,16 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { DEMO_SLUG } from "./businesses";
 import { arrayBufferToBase64 } from "./lib/base64";
-import { baseModelOf, defaultConfig, demoConfig, mergeConfigPatch, normalizeConfig } from "./lib/characterCatalog";
+import {
+  baseModelOf,
+  DEMO_THUMB,
+  defaultConfig,
+  demoConfig,
+  lookChanged,
+  mergeConfigPatch,
+  normalizeConfig,
+  thumbVariant,
+} from "./lib/characterCatalog";
 import {
   cleanTraits,
   MAX_SELFIE_AGE_MS,
@@ -32,7 +41,10 @@ export type CharacterRow = {
   config: CharacterConfig;
   active: boolean;
   updatedAt: number;
+  /** Miniatura: URL do storage (criador) ou, sem ela, o caminho público da miniatura pronta (relativo ao site). */
   thumbnailUrl: string | null;
+  /** Versão "feliz" da miniatura pronta (caminho público), quando existe. */
+  thumbnailAltUrl: string | null;
   /** URL do GLB/VRM próprio (estilo realista); null para os modelos do catálogo. */
   modelUrl: string | null;
 };
@@ -43,6 +55,13 @@ async function storageUrl(ctx: QueryCtx | MutationCtx, id: string | undefined): 
   return sid ? ctx.storage.getUrl(sid) : null;
 }
 
+/** Miniatura do storage (salva no criador) vence a pronta de public/ (que só vale sem ela). */
+async function thumbsOf(ctx: QueryCtx | MutationCtx, config: CharacterConfig): Promise<Pick<CharacterRow, "thumbnailUrl" | "thumbnailAltUrl">> {
+  const stored = await storageUrl(ctx, config.thumbnailStorageId);
+  if (stored) return { thumbnailUrl: stored, thumbnailAltUrl: null };
+  return { thumbnailUrl: config.thumbnailUrl ?? null, thumbnailAltUrl: thumbVariant(config.thumbnailUrl) ?? null };
+}
+
 async function toRow(ctx: QueryCtx | MutationCtx, doc: Doc<"characters">): Promise<CharacterRow> {
   const config = normalizeConfig(doc.config);
   return {
@@ -50,7 +69,7 @@ async function toRow(ctx: QueryCtx | MutationCtx, doc: Doc<"characters">): Promi
     config,
     active: doc.active,
     updatedAt: doc.updatedAt,
-    thumbnailUrl: await storageUrl(ctx, config.thumbnailStorageId),
+    ...(await thumbsOf(ctx, config)),
     modelUrl: baseModelOf(config.baseModel).kind === "proprio" ? await storageUrl(ctx, config.baseModel) : null,
   };
 }
@@ -143,6 +162,8 @@ export const save = tenantMutation({
   },
   handler: async (ctx, { businessId, characterId, config: raw, thumbnailStorageId, makeActive }): Promise<Id<"characters">> => {
     const config = normalizeConfig(raw);
+    // A miniatura pronta (public/) só vem do servidor (seedDemo/backfill), nunca do cliente.
+    delete config.thumbnailUrl;
     if (thumbnailStorageId) config.thumbnailStorageId = await checkUpload(ctx, thumbnailStorageId, "imagem");
     if (baseModelOf(config.baseModel).kind === "proprio") config.baseModel = await checkUpload(ctx, config.baseModel, "modelo");
     const now = Date.now();
@@ -151,6 +172,8 @@ export const save = tenantMutation({
       const doc = await requireOwned(ctx, "characters", characterId, ctx.tenant);
       const before = normalizeConfig(doc.config);
       if (!thumbnailStorageId && before.thumbnailStorageId) config.thumbnailStorageId = before.thumbnailStorageId;
+      // Sem miniatura nova e com a mesma cara, a pronta continua valendo.
+      if (!config.thumbnailStorageId && before.thumbnailUrl && !lookChanged(before, config)) config.thumbnailUrl = before.thumbnailUrl;
       await dropStorage(ctx, before, config);
       await ctx.db.patch(doc._id, { config, updatedAt: now });
       id = doc._id;
@@ -289,6 +312,9 @@ export const patchConfig = internalMutation({
     config.baseModel = baseModelOf(config.baseModel).kind === "proprio" ? before.baseModel : config.baseModel;
     if (before.thumbnailStorageId) config.thumbnailStorageId = before.thumbnailStorageId;
     else delete config.thumbnailStorageId;
+    // Miniatura pronta só enquanto a cara não muda ("deixa o avental verde" invalida a foto laranja).
+    if (before.thumbnailUrl && !lookChanged(before, config)) config.thumbnailUrl = before.thumbnailUrl;
+    else delete config.thumbnailUrl;
     const now = Date.now();
     if (doc) {
       await ctx.db.patch(doc._id, { config, updatedAt: now });
@@ -315,6 +341,33 @@ export const seedDemo = internalMutation({
       .withIndex("by_business", (q) => q.eq("businessId", business._id))
       .first();
     if (existing) return existing._id;
-    return ctx.db.insert("characters", { businessId: business._id, config: demoConfig(), active: true, updatedAt: Date.now() });
+    return ctx.db.insert("characters", { businessId: business._id, config: { ...demoConfig(), thumbnailUrl: DEMO_THUMB }, active: true, updatedAt: Date.now() });
+  },
+});
+
+/**
+ * Migração (idempotente): põe a miniatura pronta no "Seu Bora" já semeado da demo, se ele ainda tem a cara do
+ * exemplo e não tem miniatura própria. `npx convex run characters:backfillDemoThumb`.
+ */
+export const backfillDemoThumb = internalMutation({
+  args: { businessId: v.optional(v.id("businesses")) },
+  handler: async (ctx, { businessId }): Promise<{ updated: number; checked: number }> => {
+    const business = businessId
+      ? await ctx.db.get(businessId)
+      : await ctx.db
+          .query("businesses")
+          .withIndex("by_slug", (q) => q.eq("slug", DEMO_SLUG))
+          .unique();
+    if (!business) return { updated: 0, checked: 0 };
+    const demo = demoConfig();
+    const rows = await rowsOf(ctx, business._id);
+    let updated = 0;
+    for (const doc of rows) {
+      const config = normalizeConfig(doc.config);
+      if (config.thumbnailStorageId || config.thumbnailUrl === DEMO_THUMB || lookChanged(config, demo)) continue;
+      await ctx.db.patch(doc._id, { config: { ...config, thumbnailUrl: DEMO_THUMB } });
+      updated++;
+    }
+    return { updated, checked: rows.length };
   },
 });

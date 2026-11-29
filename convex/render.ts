@@ -15,6 +15,7 @@ import { publicMediaUrl } from "./media";
 import {
   afterFailure,
   ctaLink,
+  drawableCharacter,
   pollStep,
   POLL_INTERVAL_MS,
   reelInputProps,
@@ -318,7 +319,8 @@ export const requestReelRender = internalAction({
       ctaUrl: data.ctas ? ctaLink(data.post.cta.channel, data.ctas) : undefined,
       // No sandbox o WebGL é por software (swangle): o 3D custou vários segundos por quadro no teste
       // local, além do teto de 10 min. No servidor vai a miniatura 2D animada; o 3D fica no navegador.
-      character: character ? { ...character, mode: "2d" } : undefined,
+      // Sem miniatura (ou sem APP_URL para a pronta de public/), o Reel sai sem o personagem.
+      character: drawableCharacter(character ? { ...character, mode: "2d" } : undefined),
     });
     if (!inputProps.takes.length) return await failWith(ctx, postId, "O Reel não tem mídia com endereço público.");
     const res: CallResult<{ id: string }> = await callRender<{ id: string }>("", { method: "POST", body: JSON.stringify({ kind: "reel", inputProps }), timeoutMs: 120_000 });

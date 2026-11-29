@@ -11,6 +11,8 @@ import { cut } from "./lib/text";
 import { shareLabel } from "./lib/learning";
 import { allowedNumbers, guardInsights, type GuardInfo } from "./lib/guards";
 import { profileTextOf } from "./lib/instagram";
+import type { DossieResult } from "./dossie";
+import type { Dossie } from "./lib/dossie";
 
 type Insight = {
   kind: "gap" | "forca" | "oportunidade" | "ameaca";
@@ -111,6 +113,32 @@ export function deterministicInsights(stats: ReputationStats, own: Doc<"signals"
   return out;
 }
 
+/** Insights que só o dossiê enxerga: lacuna nas respostas de IA e formato que rende mais na página. */
+export function dossieInsights(d: Pick<Dossie, "visibilidade" | "instagram" | "fatos">): Insight[] {
+  const out: Insight[] = [];
+  const q = d.visibilidade?.perguntasSemMarca[0];
+  if (q)
+    out.push({
+      kind: "oportunidade",
+      title: "A IA não cita a casa numa pergunta que o cliente faz",
+      detail: `Quando perguntam "${q.question}", as IAs indicam ${q.quemAparece.slice(0, 2).join(", ") || "outros lugares"}. Um conteúdo-resposta (post + FAQ) ajuda a virar a resposta.`,
+      severity: 3,
+      evidence: [],
+    });
+  const best = d.instagram?.melhorFormato;
+  const fato = d.fatos.find((f) => f.fonte === "instagram" && f.meta === best?.metric);
+  if (best && fato)
+    out.push({
+      kind: "forca",
+      title: `${best.format === "reel" ? "Reel" : best.format === "carrossel" ? "Carrossel" : "Foto"} é o que mais rende na sua página`,
+      detail: `${fato.texto[0].toUpperCase()}${fato.texto.slice(1)}. Vale priorizar esse formato nos próximos posts.`,
+      severity: 2,
+      evidence: [],
+      metric: `${String(best.ratio).replace(".", ",")}x`,
+    });
+  return out;
+}
+
 export const run = internalAction({
   args: { businessId: v.id("businesses") },
   handler: async (ctx, { businessId }): Promise<number> => {
@@ -129,7 +157,9 @@ export const run = internalAction({
         runId,
         line: `Nota média ${stats.averageRating ?? "—"} · score ${stats.score}/100 · ${stats.total} sinais`,
       });
-      const deterministic = deterministicInsights(stats, own, competitors);
+      // Dossiê: Instagram por formato, perguntas em que a IA não cita a casa, benchmarks e cliques /r/.
+      const dossie: DossieResult = await ctx.runQuery(internal.dossie.get, { businessId });
+      const deterministic = [...deterministicInsights(stats, own, competitors), ...dossieInsights(dossie)];
       let items: Insight[] = deterministic;
       // Trava: mesma fonte de ofertas da Nina e da publicação; números permitidos = os que o código calculou.
       const guardCtx = {
@@ -138,6 +168,7 @@ export const run = internalAction({
         allowed: allowedNumbers(stats, [
           ...deterministic.flatMap((d) => [d.title, d.detail, d.metric]),
           ...competitors.flatMap((c) => [...c.strengths, c.notes, ...c.topFormats]),
+          ...dossie.fatos.map((f) => f.texto),
         ]),
         deterministic,
       };
@@ -180,6 +211,8 @@ export const run = internalAction({
                     diferenciais: c.strengths,
                     notas: c.notes,
                   })),
+                  // Fatos já calculados (Instagram, IA, benchmarks, cliques): use-os como vieram.
+                  dossie: dossie.texto,
                   sinais: recent.map((s, i) => ({
                     i,
                     fonte: s.source,
@@ -207,7 +240,8 @@ export const run = internalAction({
           }));
           if (llm.length >= 3) {
             const guarded = guardInsights<Insight>(llm, guardCtx);
-            items = guarded.items;
+            // Os do dossiê (IA/Instagram) entram sempre: o modelo costuma olhar só para as avaliações.
+            items = [...guarded.items, ...dossieInsights(dossie)].slice(0, 9);
             if (guarded.adjusted) {
               await ctx.runMutation(internal.runs.log, {
                 runId,

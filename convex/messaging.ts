@@ -722,7 +722,7 @@ export const approvalChoiceFromChannel = internalMutation({
   },
 });
 
-const ALREADY_PUBLISHING = "Esse post já está saindo agora. Acompanhe no Estúdio.";
+const ALREADY_PUBLISHING = "Esse post já está saindo agora. Acompanhe em Posts.";
 
 /** Aprova carimbando também a publicação imediata (igual a Aprovar + Publicar agora no Estúdio). */
 export const postDecision = internalMutation({
@@ -766,7 +766,7 @@ export const postDecision = internalMutation({
         if (!renderEndpoint({ RENDER_API_URL: process.env.RENDER_API_URL, APP_URL: process.env.APP_URL, SITE_URL: process.env.SITE_URL, RENDER_SECRET: process.env.RENDER_SECRET }))
           return missingVideo
             ? "Este Reel ainda não tem vídeo. Abra a prévia pelo link que mandei e toque em Gerar vídeo: o vídeo volta aqui e aí é só tocar em Aprovar."
-            : "As imagens dos slides ainda não foram geradas. Abra a prévia pelo link que mandei (ou o Estúdio no app) para gerar e aprovar.";
+            : "As imagens dos slides ainda não foram geradas. Abra a prévia pelo link que mandei (ou a tela Posts no app) para gerar e aprovar.";
         if (post.serverRender?.status !== "erro" && tenant.userId)
           await ctx.scheduler.runAfter(0, internal.render.requestRenderForPost, {
             postId: post._id,
@@ -774,7 +774,7 @@ export const postDecision = internalMutation({
             ...(threadScope(tenant, provider, address) ? { notifyTelegramUserId: address } : {}),
           });
         return post.serverRender?.status === "erro"
-          ? "Não consegui gerar o vídeo/as imagens por aqui. Abra a prévia pelo link que mandei ou o Estúdio no app."
+          ? "Não consegui gerar o vídeo/as imagens por aqui. Abra a prévia pelo link que mandei ou a tela Posts no app."
           : missingVideo
             ? "O vídeo deste Reel ainda está sendo gerado. Eu mando aqui quando ficar pronto e aí é só tocar em Aprovar."
             : "As imagens dos slides estão sendo montadas. Eu mando aqui quando ficarem prontas e aí é só tocar em Aprovar.";
@@ -837,8 +837,8 @@ export const postDecision = internalMutation({
     const fresh = (await ctx.db.get(post._id))!;
     await publishPostNow(ctx, fresh);
     return (await publishIsSimulated(ctx, tenant.business))
-      ? `Publicando agora (simulado: sem Instagram conectado).${owner ? " Eu aviso aqui quando sair, com o link." : " O resultado aparece no Estúdio."}`
-      : `Publicando agora no Instagram.${owner ? " Eu aviso aqui quando sair, com o link." : " O resultado aparece no Estúdio."}`;
+      ? `Publicando agora (simulado: sem Instagram conectado).${owner ? " Eu aviso aqui quando sair, com o link." : " O resultado aparece em Posts."}`
+      : `Publicando agora no Instagram.${owner ? " Eu aviso aqui quando sair, com o link." : " O resultado aparece em Posts."}`;
   },
 });
 
@@ -1541,7 +1541,7 @@ export const notifyPublished = internalMutation({
     if (!post || !target || !thread?.userId || thread.businessId !== post.businessId) return null;
     let text: string;
     if (outcome === "falhou") {
-      text = `⚠️ O post *“${post.title}”* não saiu: ${(reason ?? "erro na publicação").replace(/[.!]+$/, "")}. Ele continua agendado; me peça "publica agora" para tentar de novo ou veja no Estúdio.`;
+      text = `⚠️ O post *“${post.title}”* não saiu: ${(reason ?? "erro na publicação").replace(/[.!]+$/, "")}. Ele continua agendado; me peça "publica agora" para tentar de novo ou veja em Posts.`;
     } else if (post.publishMode === "instagram") {
       text = `✅ Saiu no Instagram: *“${post.title}”*.${permalink ? `\nVeja o post: ${permalink}` : ""}`;
     } else {

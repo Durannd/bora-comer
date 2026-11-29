@@ -19,7 +19,7 @@ import { plural } from "@/lib/plural";
 
 export function MercadoPage() {
   return (
-    <AppShell title="Concorrentes" subtitle="O que os concorrentes da região fazem melhor — para aprender com eles sem copiar.">
+    <AppShell title="Concorrentes" subtitle="Veja o que os concorrentes da região fazem bem, para aprender sem copiar.">
       {(business) => <Market business={business} />}
     </AppShell>
   );
@@ -41,7 +41,7 @@ export function CounterAttackButton({ businessId, competitorId, name }: { busine
         setBusy(true);
         try {
           await run({ businessId, competitorId });
-          toast.success("Contra-ataque pronto para aprovação no Estúdio");
+          toast.success("Contra-ataque pronto para aprovação em Posts");
           router.push("/estudio");
         } catch (error) {
           toast.error(errorMessage(error, "Não deu para montar o contra-ataque agora. Tente de novo."));

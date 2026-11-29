@@ -44,8 +44,8 @@ const KIND = {
 export function TendenciasPage() {
   return (
     <AppShell
-      title="Tendências"
-      subtitle="O que está em alta agora (buscas, datas, clima, eventos) e vale virar post — com prazo e nota."
+      title="Assuntos em alta"
+      subtitle="Assuntos do momento (buscas, datas, clima, eventos) que podem virar post, com prazo e nota."
     >
       {(business) => <Radar business={business} />}
     </AppShell>
@@ -204,7 +204,7 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
       )}
 
       {trends !== undefined && active.length === 0 && (
-        <p className="text-muted-foreground text-sm">O Radar ainda não rodou. Clique em “Atualizar análise”.</p>
+        <p className="text-muted-foreground text-sm">O Radar ainda não rodou. Clique em “Atualizar dados”.</p>
       )}
 
       {active.length > 0 && (

@@ -46,7 +46,7 @@ export function requireOpsToken(token: string | undefined): void {
 }
 
 /** Mensagem da biblioteca vazia (Nina, copiloto e "Fazer por mim" usam a mesma). */
-export const EMPTY_LIBRARY_MESSAGE = "Sua biblioteca está vazia — suba fotos e vídeos reais no Estúdio.";
+export const EMPTY_LIBRARY_MESSAGE = "Sua biblioteca está vazia — suba fotos e vídeos reais em Posts.";
 export const LIBRARY_ANALYZING_MESSAGE = "Suas fotos e vídeos ainda estão sendo analisados — tente de novo em um minuto.";
 
 /** Mensagem certa para a biblioteca, ou null quando há mídia pronta. */

@@ -231,7 +231,7 @@ export const saveSlides = postMutation({
     const chosen = slidesLook(resolved);
     const lookPatch =
       chosen !== (post.look?.id ?? "classico")
-        ? { look: { id: chosen, reason: `Escolhido no Estúdio: ${LOOKS[chosen].label}.`, by: "dono" as const, at: Date.now(), ...(post.look?.brand && { brand: post.look.brand }) } }
+        ? { look: { id: chosen, reason: `Escolhido em Posts: ${LOOKS[chosen].label}.`, by: "dono" as const, at: Date.now(), ...(post.look?.brand && { brand: post.look.brand }) } }
         : {};
     await ctx.db.patch(postId, {
       ...lookPatch,
@@ -267,7 +267,7 @@ export const setLook = postMutation({
   args: { look: lookIdValidator },
   handler: async (ctx, { look }) => {
     assertPostVisible(ctx);
-    await applyLook(ctx, ctx.doc, look, "dono", `Escolhido no Estúdio: ${LOOKS[look].label}.`);
+    await applyLook(ctx, ctx.doc, look, "dono", `Escolhido em Posts: ${LOOKS[look].label}.`);
   },
 });
 
@@ -916,7 +916,7 @@ export const publish = internalAction({
         await ctx.runMutation(internal.runs.finish, {
           runId,
           status: "ok",
-          detail: "Horário chegou, mas a publicação automática está desligada — use “Publicar agora” no Estúdio",
+          detail: "Horário chegou, mas a publicação automática está desligada — use “Publicar agora” em Posts",
         });
         // Pedido de OK: o dono fica sabendo na hora (WhatsApp) que o post espera o clique.
         await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {

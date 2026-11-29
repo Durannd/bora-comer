@@ -15,7 +15,7 @@ import { errorMessage } from "@/lib/errors";
 type PostFormat = "reel" | "carrossel" | "foto";
 const FORMAT_LABEL: Record<PostFormat, string> = { reel: "Reel", carrossel: "carrossel", foto: "post de foto" };
 
-export const EMPTY_LIBRARY_TEXT = "Sua biblioteca está vazia — suba fotos e vídeos reais no Estúdio.";
+export const EMPTY_LIBRARY_TEXT = "Sua biblioteca está vazia — suba fotos e vídeos reais em Posts.";
 
 export function CreatePostButton({
   businessId,
@@ -55,7 +55,7 @@ export function CreatePostButton({
     return (
       <Button size={size} variant="outline" asChild title={hint}>
         <Link href="/estudio" aria-label={hint}>
-          <ImagePlus /> {analyzing ? "Mídias em análise" : "Suba fotos no Estúdio"}
+          <ImagePlus /> {analyzing ? "Mídias em análise" : "Suba fotos em Posts"}
         </Link>
       </Button>
     );
@@ -70,11 +70,11 @@ export function CreatePostButton({
         setBusy(true);
         try {
           await create({ businessId, trendId, insightId, ...(pickFormat && format ? { format } : {}) });
-          toast.success("Roteiro pronto para aprovação no Estúdio");
+          toast.success("Roteiro pronto para aprovação em Posts");
           router.push("/estudio");
         } catch (error) {
           const message = errorMessage(error, "A Nina não conseguiu montar o roteiro agora. Tente de novo.");
-          toast.error(message, /biblioteca/i.test(message) ? { action: { label: "Abrir Estúdio", onClick: () => router.push("/estudio") } } : undefined);
+          toast.error(message, /biblioteca/i.test(message) ? { action: { label: "Abrir Posts", onClick: () => router.push("/estudio") } } : undefined);
         } finally {
           setBusy(false);
         }

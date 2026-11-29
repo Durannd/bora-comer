@@ -855,7 +855,7 @@ export const rewriteBlocked = internalAction({
     if (!notify) return;
     const changed = pieces.filter((p, i) => p.text !== piecesOfPost(doc)[i]?.text).map((p) => p.text);
     const text = after.blocked.length
-      ? `✍️ Tentei reescrever *“${post.title}”*, mas ainda sobrou ${after.blocked.map((f) => `“${f.label}”`).join(", ")}. Edite no Estúdio ou cadastre a oferta.`
+      ? `✍️ Tentei reescrever *“${post.title}”*, mas ainda sobrou ${after.blocked.map((f) => `“${f.label}”`).join(", ")}. Edite em Posts ou cadastre a oferta.`
       : `✍️ A Nina reescreveu *“${post.title}”* sem a promessa${changed[0] ? `: “${cut(changed[0], 160)}”` : ""}. Veja a prévia e aprove de novo.`;
     if (notify.provider && notify.address) {
       await ctx.runAction(internal.messaging.sendNotice, { provider: notify.provider, to: notify.address, text });

@@ -248,7 +248,7 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
     if (linked) await reply({ kind: "text", text: HELP_MESSAGE.telegram });
     else
       await askContact(
-        "Oi! Eu sou o *Boca*, o copiloto do seu negócio. Para começar, toque em *Compartilhar meu número* (o mesmo cadastrado na tela Equipe) ou conecte pelo app em Ajustes → Conectar Telegram.",
+        "Oi! Eu sou o *Boca*, o assistente do seu negócio. Para começar, toque em *Compartilhar meu número* (o mesmo cadastrado na tela Equipe) ou conecte pelo app em Ajustes → Conectar Telegram.",
       );
     return true;
   }

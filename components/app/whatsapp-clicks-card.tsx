@@ -81,7 +81,7 @@ function LinkDialog({ business, top }: { business: Doc<"businesses">; top: Array
         ) : (
           <div className="rounded-xl border border-dashed p-4 text-sm">
             <p className="font-medium">Você ainda não tem o link da bio</p>
-            <p className="text-muted-foreground mt-1 text-xs">Um link fixo com QR. Cada clique real aparece no Painel.</p>
+            <p className="text-muted-foreground mt-1 text-xs">Um link fixo com QR. Cada clique real aparece na tela Hoje.</p>
             <Button
               size="sm"
               className="mt-3 min-h-11 md:min-h-8"

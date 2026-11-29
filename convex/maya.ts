@@ -231,7 +231,7 @@ ${playbook}${knowledgeBlock(knowledge)}${diaryBlock ? `\n${diaryBlock}\nUse o co
           {
             kind: "reputacao" as const,
             title: "Aprovar respostas às avaliações negativas",
-            detail: `A Lia deixou rascunhos na aba Escuta — revise e aprove (princípio: ${principleById("responder_avaliacao")?.nome ?? "responder avaliações"}).`,
+            detail: `A Lia deixou rascunhos na tela Avaliações — revise e aprove (princípio: ${principleById("responder_avaliacao")?.nome ?? "responder avaliações"}).`,
             priority: 4,
             dueLabel: "hoje",
             steps: normalizeSteps([], "reputacao"),

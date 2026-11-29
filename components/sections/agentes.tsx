@@ -6,7 +6,7 @@ import { WorkSaved } from "@/components/app/work-saved";
 
 export function AgentesPage() {
   return (
-    <AppShell title="Agentes" subtitle="Quem é quem na sua equipe de IA, o que cada um está fazendo agora e o que já fez.">
+    <AppShell title="Agentes de IA" subtitle="O que cada agente de IA faz por você e o que já fez.">
       {(business) => (
         <div className="space-y-6">
           <WorkSaved businessId={business._id} />

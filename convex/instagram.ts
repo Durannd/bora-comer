@@ -79,7 +79,7 @@ export const syncNow = tenantAction({
   handler: async (ctx, { businessId }): Promise<{ scheduled: true }> => {
     const rows: Rows = await ctx.runQuery(internal.integrations.rows, { businessId });
     if (!hasInstagram(rows, ctx.tenant.business))
-      throw new ConvexError("Conecte o Instagram (token + ID da conta) em Negócio → Conectar fontes.");
+      throw new ConvexError("Conecte o Instagram (token + ID da conta) em Ajustes → Meu negócio → Conectar fontes.");
     await ctx.scheduler.runAfter(0, internal.instagram.sync, { businessId });
     return { scheduled: true };
   },

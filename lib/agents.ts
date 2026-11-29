@@ -4,29 +4,29 @@ export type AgentKey = "maya" | "theo" | "lia" | "davi" | "nina" | "radar" | "ve
 export const AGENTS: Record<AgentKey, { name: string; role: string; initials: string; color: string; description: string }> = {
   maya: {
     name: "Maya",
-    role: "Gerente geral",
+    role: "Coordenação",
     initials: "MA",
     color: "#c2410c",
     description: "Coordena os agentes e prioriza o plano da semana.",
   },
   lia: {
     name: "Lia",
-    role: "Escuta",
+    role: "Avaliações",
     initials: "LI",
     color: "#2f7d4f",
     description: "Lê avaliações, comentários e menções em todos os canais.",
   },
   theo: {
     name: "Theo",
-    role: "Mercado",
+    role: "Concorrentes",
     initials: "TH",
     color: "#1d4e89",
     description: "Pesquisa concorrentes em páginas públicas.",
   },
-  davi: { name: "Davi", role: "Diagnóstico", initials: "DA", color: "#6b3fa0", description: "Cruza métricas e aponta gaps com evidência." },
+  davi: { name: "Davi", role: "Diagnóstico", initials: "DA", color: "#6b3fa0", description: "Cruza os números e aponta o que mais pesa no negócio, com provas." },
   radar: {
     name: "Radar",
-    role: "Tendências",
+    role: "Assuntos em alta",
     initials: "RA",
     // Escuro o bastante para texto branco (5,9:1, WCAG AA); o mostarda antigo dava 3,6:1.
     color: "#8a5a12",
@@ -34,12 +34,12 @@ export const AGENTS: Record<AgentKey, { name: string; role: string; initials: st
   },
   vera: {
     name: "Vera",
-    role: "Visibilidade",
+    role: "Presença nas IAs",
     initials: "VE",
     color: "#0f766e",
     description: "Pergunta às IAs quem elas indicam no bairro e mede se o negócio aparece.",
   },
-  nina: { name: "Nina", role: "Estúdio", initials: "NI", color: "#9f1239", description: "Roteiriza e edita com a mídia real do negócio." },
+  nina: { name: "Nina", role: "Posts", initials: "NI", color: "#9f1239", description: "Escreve e monta os posts com as fotos e vídeos reais do negócio." },
 };
 
 export const SOURCE_LABEL: Record<string, string> = {
@@ -92,9 +92,9 @@ export function formatDateTime(ts: number): string {
 export function friendlyDetail(detail?: string): string {
   const d = (detail ?? "").replace(/concorrentes \(seed\)/g, "concorrentes de exemplo").replace(/\s*\(seed\)/g, " (de exemplo)");
   // Erro técnico não aparece para o dono: vira uma frase simples.
-  if (/429|cota|quota/i.test(d)) return "A IA está ocupada agora — tentamos de novo mais tarde";
+  if (/429|cota|quota/i.test(d)) return "A IA está ocupada agora. Tentamos de novo mais tarde";
   if (/HTTP \d{3}|Uncaught|TypeError|fetch failed|GEMINI_API_KEY|timeout|demorou demais/i.test(d))
-    return "Não consegui terminar agora — tentamos de novo mais tarde";
+    return "Não consegui terminar agora. Tentamos de novo mais tarde";
   return d;
 }
 

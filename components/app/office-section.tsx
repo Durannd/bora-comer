@@ -32,7 +32,7 @@ type Runnable = "lia" | "theo" | "davi" | "radar" | "maya";
 const RUNNABLE = new Set<AgentKey>(["lia", "theo", "davi", "radar", "maya"]);
 /** Vera e Nina não rodam sozinhas daqui: dizemos onde elas trabalham. */
 const RUNS_ELSEWHERE: Partial<Record<AgentKey, { text: string; href: string; cta: string }>> = {
-  vera: { text: "A Vera roda na Inteligência (aba Nas IAs), quando você pede uma nova medição.", href: "/inteligencia?aba=ias", cta: "Ir para Nas IAs" },
+  vera: { text: "A Vera roda em Oportunidades (aba Presença nas IAs), quando você pede uma nova medição.", href: "/inteligencia?aba=ias", cta: "Ir para Presença nas IAs" },
   nina: { text: "A Nina trabalha quando você pede um post a partir de uma tendência.", href: "/inteligencia?aba=tendencias", cta: "Escolher tendência" },
 };
 
@@ -145,7 +145,7 @@ export function OfficeSection({ businessId }: { businessId: Id<"businesses"> }) 
         <p className="bg-card rounded-2xl border border-dashed p-4 text-sm">
           <span className="font-medium">Os agentes ainda não trabalharam neste negócio.</span>{" "}
           <span className="text-muted-foreground">
-            Use “Atualizar análise”, no topo, para a equipe toda rodar, ou rode um agente pela lista abaixo.
+            Use “Atualizar dados”, no topo, para a equipe toda rodar, ou rode um agente pela lista abaixo.
           </span>
         </p>
       )}

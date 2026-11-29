@@ -230,7 +230,7 @@ export function WorkOrderCard({ wo, role, isDemo }: { wo: WorkOrderRow; role: Ro
               router.push("/copiloto");
             }}
           >
-            <MessageCircle /> Perguntar ao copiloto
+            <MessageCircle /> Perguntar ao Assistente
           </Button>
         )}
         <Button size="sm" variant="outline" asChild>

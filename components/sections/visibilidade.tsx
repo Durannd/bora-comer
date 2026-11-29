@@ -48,8 +48,8 @@ const pct = (n: number) => `${Math.round(n * 100)}%`;
 export function VisibilidadePage() {
   return (
     <AppShell
-      title="Visibilidade nas IAs"
-      subtitle="Quando alguém pede indicação ao Gemini no seu bairro, você aparece? A Vera pergunta como um cliente faria."
+      title="Presença nas IAs"
+      subtitle="Veja se as IAs (como o Gemini) indicam o seu negócio quando alguém pede uma dica no bairro."
       actions={<MeasureButton />}
     >
       {(business) => (
@@ -107,7 +107,7 @@ export function MeasureButton({ className }: { className?: string }) {
 
 function Visibility({ business }: { business: Doc<"businesses"> }) {
   const runs = useQuery(api.vera.latest, { businessId: business._id });
-  if (runs === undefined) return <CardSkeleton lines={5} label="Carregando visibilidade" />;
+  if (runs === undefined) return <CardSkeleton lines={5} label="Carregando presença nas IAs" />;
   const current = runs[0];
   const lastDone = runs.find((r) => r.status === "pronto");
   if (!current) return <EmptyVisibility business={business} />;
@@ -164,7 +164,7 @@ export function AnswerContentButton({ run, business }: { run: Doc<"visibilityRun
           setBusy(true);
           try {
             await answer({ businessId: business._id, question: missing.prompt });
-            toast.success("Conteúdo-resposta pronto para aprovação no Estúdio");
+            toast.success("Conteúdo-resposta pronto para aprovação em Posts");
             router.push("/estudio");
           } catch (error) {
             toast.error(errorMessage(error));

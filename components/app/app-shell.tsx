@@ -376,7 +376,7 @@ function RunCycleButton({ businessId }: { businessId: Doc<"businesses">["_id"] }
         }
       }}
     >
-      {busy ? <Loader2 className="animate-spin" /> : <Play />} {busy ? "Atualizando…" : "Atualizar análise"}
+      {busy ? <Loader2 className="animate-spin" /> : <Play />} {busy ? "Atualizando…" : "Atualizar dados"}
     </Button>
   );
 }

@@ -90,7 +90,7 @@ export function PlanExperience({ businessId, actions }: { businessId: Id<"busine
     );
   }
   if (week.length === 0) {
-    return <p className="text-muted-foreground text-sm">Sem plano ainda. Clique em “Atualizar análise”.</p>;
+    return <p className="text-muted-foreground text-sm">Sem plano ainda. Clique em “Atualizar dados”.</p>;
   }
 
   const allDone = open.length === 0;

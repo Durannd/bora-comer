@@ -237,12 +237,12 @@ export function publishPlan(post: {
     if (!feedAspectOk(post.aspect)) return { kind: "none", reason: "slides em 9:16 não entram no feed — troque para 4:5 ou 1:1 no editor" };
     const images = post.slideImageUrls ?? [];
     if (images.length !== post.slides.length || !images.every(isPublicUrl)) {
-      return { kind: "none", reason: "as imagens dos slides não foram geradas — abra no Estúdio e aprove de novo" };
+      return { kind: "none", reason: "as imagens dos slides não foram geradas — abra em Posts e aprove de novo" };
     }
     urls = images as string[];
   } else {
     // Post de feed sem slides gerados: as fotos cruas perderiam o gancho e os textos que a prévia mostra.
-    if (feedHasText(post)) return { kind: "none", reason: "as imagens com o texto ainda não foram geradas — aprove de novo no Estúdio" };
+    if (feedHasText(post)) return { kind: "none", reason: "as imagens com o texto ainda não foram geradas — aprove de novo em Posts" };
     urls = (post.imageTakeUrls ?? []).filter(isPublicUrl);
     if (!urls.length) return { kind: "none", reason: "nenhuma imagem pública para publicar" };
   }

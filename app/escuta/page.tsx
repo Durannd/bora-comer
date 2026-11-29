@@ -39,7 +39,7 @@ import { cn } from "@/lib/utils";
 
 export default function EscutaPage() {
   return (
-    <AppShell title="Reputação" subtitle="Todas as avaliações numa caixa só. A Lia deixa a resposta pronta; você só aprova.">
+    <AppShell title="Avaliações" subtitle="Veja e responda o que os clientes dizem sobre você. A Lia deixa a resposta pronta; você aprova.">
       {(business) => (
         <Suspense fallback={null}>
           <Inbox business={business} />

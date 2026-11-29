@@ -26,10 +26,10 @@ const KEYS = Object.keys(PLACES) as AgentKey[];
 
 /** Salas com nome claro (e acento): o que se faz ali. */
 const ROOMS: Array<{ x: number; y: number; label: string; who: AgentKey[] }> = [
-  { x: 64, y: 72, label: "ESCUTA E MERCADO", who: ["lia", "theo"] },
+  { x: 64, y: 72, label: "AVALIAÇÕES E CONCORRENTES", who: ["lia", "theo"] },
   { x: 516, y: 72, label: "DIAGNÓSTICO E TENDÊNCIAS", who: ["davi", "radar"] },
-  { x: 64, y: 398, label: "VISIBILIDADE E ESTÚDIO", who: ["vera", "nina"] },
-  { x: 520, y: 398, label: "GERÊNCIA", who: ["maya"] },
+  { x: 64, y: 398, label: "PRESENÇA NAS IAS E POSTS", who: ["vera", "nina"] },
+  { x: 520, y: 398, label: "COORDENAÇÃO", who: ["maya"] },
 ];
 
 const PIXEL_FONT = "'Courier New', monospace";
@@ -169,7 +169,7 @@ function Character({
         outline: "none",
       }}
     >
-      <title>{`${a.name} (${a.role}) — ${agent.label}`}</title>
+      <title>{`${a.name} (${a.role}): ${agent.label}`}</title>
       {/* Área de toque maior que o desenho. */}
       <rect x="-26" y="-84" width="52" height="92" fill="transparent" />
       <g className={busy && atDesk && !walking && !reducedMotion ? "pixel-working" : walking ? "pixel-walk" : ""}>

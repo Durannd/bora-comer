@@ -133,7 +133,7 @@ describe("copiloto: o que já foi feito", () => {
       },
       NOW,
     );
-    expect(line).toMatch(/1 roteiro da Nina \(último: “Smash de sexta”, ontem, esperando sua aprovação no Estúdio\)/);
+    expect(line).toMatch(/1 roteiro da Nina \(último: “Smash de sexta”, ontem, esperando sua aprovação em Posts\)/);
     expect(line).toMatch(/1 ação concluída/);
     expect(line).toMatch(/3 respostas aprovadas/);
     expect(recentWorkLine({ actionsDone: [], workOrders: [], posts: [], repliesApproved: 0 }, NOW)).toBe("");
@@ -178,7 +178,7 @@ describe('copiloto: nada de "está trabalhando… te aviso" sem pedido disparado
     expect(out.pedidos[0]).toMatchObject({
       status: "pronto",
       quando: "hoje",
-      post: { titulo: "Tech Night", status: "esperando sua aprovação no Estúdio" },
+      post: { titulo: "Tech Night", status: "esperando sua aprovação em Posts" },
     });
     expect(out.pedidos[1]).toMatchObject({ status: "em andamento" });
     expect(out.agentes_trabalhando_agora).toEqual(["lia"]);

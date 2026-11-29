@@ -27,7 +27,7 @@ import { GuardBadge } from "@/components/app/guard-badge";
 
 export default function DashboardPage() {
   return (
-    <AppShell title="Hoje" subtitle="O que fazer agora, o que espera o seu OK e o que a plataforma já fez sozinha — numa tela só.">
+    <AppShell title="Hoje" subtitle="O que precisa de você, o plano da semana e o que a plataforma já fez sozinha.">
       {(business) => <Dashboard business={business} />}
     </AppShell>
   );
@@ -101,7 +101,7 @@ function Indicators({ business }: { business: Doc<"businesses"> }) {
       {/* Altura mínima igual: os números chegam sem empurrar o resto da página. */}
       <div className="stagger grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6 [&>*]:min-h-40">
         <Indicator
-          label="Score de reputação"
+          label="Nota geral do negócio"
           loading={loading}
           value={stats ? <CountUp value={stats.score} /> : "—"}
           hint={stats && `de 0 a 100 · ${plural(stats.total, "avaliação e comentário", "avaliações e comentários")}`}
@@ -198,7 +198,7 @@ function Happening({ business }: { business: Doc<"businesses"> }) {
           {insights === undefined ? (
             <LinesSkeleton rows={3} />
           ) : !insights.length ? (
-            <p className="text-muted-foreground text-sm">Ainda sem diagnóstico. Use “Atualizar análise”, no topo, para os agentes rodarem.</p>
+            <p className="text-muted-foreground text-sm">Ainda sem diagnóstico. Use “Atualizar dados”, no topo, para os agentes rodarem.</p>
           ) : (
             <>
               <ul className="divide-y" id="diagnostico-lista">
@@ -237,7 +237,7 @@ function Happening({ business }: { business: Doc<"businesses"> }) {
           {trends === undefined ? (
             <LinesSkeleton rows={3} />
           ) : !activeTrends.length ? (
-            <p className="text-muted-foreground text-sm">O Radar ainda não encontrou tendências. Use “Atualizar análise”, no topo.</p>
+            <p className="text-muted-foreground text-sm">O Radar ainda não encontrou tendências. Use “Atualizar dados”, no topo.</p>
           ) : (
             <ul className="divide-y">
               {activeTrends.slice(0, 3).map((t) => (
@@ -300,7 +300,7 @@ function TodayCards({ business }: { business: Doc<"businesses"> }) {
           loading={actions === undefined}
           eyebrow={nextAction ? `Faça primeiro · ${nextAction.dueLabel}` : "Plano da semana"}
           title={nextAction ? nextAction.title : "Nenhuma tarefa aberta no plano"}
-          detail={nextAction ? "Ver o plano da semana" : "Clique em “Atualizar análise” para montar o plano"}
+          detail={nextAction ? "Ver o plano da semana" : "Clique em “Atualizar dados” para montar o plano"}
         />
         <TodayCard
           n={2}

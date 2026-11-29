@@ -1742,15 +1742,15 @@ function jobSuccessText(
   channel: string,
 ): string {
   if (job.tool === "criar_rascunho_post" || agent === "nina") {
-    if (!post) return "A Nina terminou o roteiro: está na fila de aprovação do Estúdio.";
+    if (!post) return "A Nina terminou o roteiro: está na fila de aprovação em Posts.";
     const whatsapp = isMessagingChannel(channel);
     const notes: string[] = [];
     if (/roteiro base/i.test(post.rationale))
       notes.push("A IA estava fora do ar, então é um roteiro base: revise o texto antes de aprovar.");
     else if (post.rationale.startsWith("⚠️ Revise")) notes.push("Ela deixou um alerta para você revisar o texto antes de aprovar.");
-    if (post.format === "reel" && !whatsapp) notes.push("É um Reel: gere o vídeo no Estúdio antes de aprovar.");
+    if (post.format === "reel" && !whatsapp) notes.push("É um Reel: gere o vídeo em Posts antes de aprovar.");
     return [
-      `A Nina terminou: **“${short(post.title, 90)}”** está na fila de aprovação${whatsapp ? ". Mando a prévia aqui embaixo." : " no Estúdio."}`,
+      `A Nina terminou: **“${short(post.title, 90)}”** está na fila de aprovação${whatsapp ? ". Mando a prévia aqui embaixo." : " em Posts."}`,
       ...notes,
     ].join(" ");
   }
@@ -3045,7 +3045,7 @@ export const respond = internalAction({
       await patch({
         status: "ok",
         content:
-          "O copiloto precisa do Gemini configurado (GEMINI_API_KEY) para conversar. Enquanto isso, os dados estão nas telas Escuta, Mercado e Plano.",
+          "O Assistente precisa do Gemini configurado (GEMINI_API_KEY) para conversar. Enquanto isso, os dados estão nas telas Avaliações, Oportunidades e Hoje.",
       });
       return;
     }
@@ -3337,7 +3337,7 @@ export const respond = internalAction({
           finalText = library
             ? isMessagingChannel(context.channel)
               ? libraryHint(stop, context.channel)
-              : `${stop} Quando tiver fotos e vídeos de verdade no Estúdio, eu peço o roteiro à Nina.`
+              : `${stop} Quando tiver fotos e vídeos de verdade em Posts, eu peço o roteiro à Nina.`
             : sentence;
           break;
         }

@@ -151,7 +151,7 @@ export function PostAlerts({ a }: { a: PostActions }) {
       )}
       {a.overdueManual && (
         <p className="text-xs text-amber-800">
-          O horário chegou e a publicação automática está desligada: clique em “Publicar agora” (ou ligue em Negócio).
+          O horário chegou e a publicação automática está desligada: clique em “Publicar agora” (ou ligue em Ajustes).
         </p>
       )}
       {post.render.status !== "preview" && (

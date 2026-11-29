@@ -10,21 +10,21 @@ describe("sectionFor: rota (+ ?aba=) → item do menu e aba ativa", () => {
   it.each([
     ["/", null, "Hoje", null],
     ["/ordens/abc/imprimir", null, "Hoje", null],
-    ["/escuta", null, "Reputação", null],
-    ["/estudio", null, "Estúdio", "Conteúdo"],
-    ["/estudio", "biblioteca", "Estúdio", "Conteúdo"],
-    ["/estudio", "parcerias", "Estúdio", "Parcerias"],
-    ["/estudio", "personagem", "Estúdio", "Personagem"],
-    ["/estudio/biblioteca", null, "Estúdio", "Conteúdo"],
-    ["/inteligencia", null, "Inteligência", "Oportunidades"],
-    ["/inteligencia", "ias", "Inteligência", "Nas IAs"],
-    ["/inteligencia", "concorrentes", "Inteligência", "Concorrentes"],
-    ["/inteligencia", "tendencias", "Inteligência", "Tendências"],
-    ["/inteligencia", "qualquer", "Inteligência", "Oportunidades"],
-    ["/copiloto", null, "Copiloto", null],
-    ["/configuracoes", null, "Ajustes", "Negócio"],
+    ["/escuta", null, "Avaliações", null],
+    ["/estudio", null, "Posts", "Seus posts"],
+    ["/estudio", "biblioteca", "Posts", "Seus posts"],
+    ["/estudio", "parcerias", "Posts", "Parcerias"],
+    ["/estudio", "personagem", "Posts", "Personagem"],
+    ["/estudio/biblioteca", null, "Posts", "Seus posts"],
+    ["/inteligencia", null, "Oportunidades", "Resumo"],
+    ["/inteligencia", "ias", "Oportunidades", "Presença nas IAs"],
+    ["/inteligencia", "concorrentes", "Oportunidades", "Concorrentes"],
+    ["/inteligencia", "tendencias", "Oportunidades", "Assuntos em alta"],
+    ["/inteligencia", "qualquer", "Oportunidades", "Resumo"],
+    ["/copiloto", null, "Assistente", null],
+    ["/configuracoes", null, "Ajustes", "Meu negócio"],
     ["/configuracoes", "equipe", "Ajustes", "Equipe"],
-    ["/configuracoes", "agentes", "Ajustes", "Agentes"],
+    ["/configuracoes", "agentes", "Ajustes", "Agentes de IA"],
   ])("%s ?aba=%s → %s / %s", (path, aba, section, tab) => {
     expect(at(path, aba)).toEqual({ section, tab });
   });
@@ -34,7 +34,7 @@ describe("sectionFor: rota (+ ?aba=) → item do menu e aba ativa", () => {
   });
 
   it("menu enxuto: 6 seções", () => {
-    expect(SECTIONS.map((s) => s.label)).toEqual(["Hoje", "Reputação", "Estúdio", "Inteligência", "Copiloto", "Ajustes"]);
+    expect(SECTIONS.map((s) => s.label)).toEqual(["Hoje", "Avaliações", "Posts", "Oportunidades", "Assistente", "Ajustes"]);
   });
 });
 
@@ -49,11 +49,11 @@ describe("rotas antigas redirecionam para um lugar que existe no menu", () => {
       return sectionFor(url.pathname, url.searchParams.get("aba"))?.tab?.label;
     };
     expect(tab("/mercado")).toBe("Concorrentes");
-    expect(tab("/visibilidade")).toBe("Nas IAs");
-    expect(tab("/tendencias")).toBe("Tendências");
+    expect(tab("/visibilidade")).toBe("Presença nas IAs");
+    expect(tab("/tendencias")).toBe("Assuntos em alta");
     expect(tab("/parcerias")).toBe("Parcerias");
     expect(tab("/equipe")).toBe("Equipe");
-    expect(tab("/agentes")).toBe("Agentes");
+    expect(tab("/agentes")).toBe("Agentes de IA");
   });
 });
 

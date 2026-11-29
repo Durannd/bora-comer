@@ -203,9 +203,9 @@ export const pendingReplies = internalQuery({
 type DelegateResult = { agent: DelegateAgent; message: string; href: string };
 
 const AGENT_DONE: Record<"davi" | "theo" | "radar", { message: string; href: string }> = {
-  davi: { message: "O Davi está refazendo o diagnóstico — os gaps aparecem no Painel.", href: "/" },
-  theo: { message: "O Theo está olhando os concorrentes — acompanhe em Mercado.", href: "/mercado" },
-  radar: { message: "O Radar está varrendo tendências — veja em Tendências.", href: "/tendencias" },
+  davi: { message: "O Davi está refazendo o diagnóstico — os gaps aparecem na tela Hoje.", href: "/" },
+  theo: { message: "O Theo está olhando os concorrentes — acompanhe em Concorrentes.", href: "/mercado" },
+  radar: { message: "O Radar está varrendo tendências — veja em Assuntos em alta.", href: "/tendencias" },
 };
 
 /** Executa o agente da ação e diz onde ver o resultado. */
@@ -220,11 +220,11 @@ async function runDelegate(ctx: ActionCtx, agent: DelegateAgent, a: Doc<"actions
     // Ação da série de nutrição: a Nina escreve na etapa do funil certa.
     const source = a.etapa ? { kind: "nutricao" as const, etapa: a.etapa } : undefined;
     await ctx.runAction(internal.nina.generate, { businessId, trendId: a.trendId, insightId: a.insightId, userId, source });
-    return { agent, message: "A Nina deixou o roteiro pronto para você aprovar no Estúdio.", href: "/estudio" };
+    return { agent, message: "A Nina deixou o roteiro pronto para você aprovar em Posts.", href: "/estudio" };
   }
   if (agent === "vera") {
     await ctx.runMutation(internal.vera.startInternal, { businessId });
-    return { agent, message: "A Vera está perguntando às IAs quem elas indicam no bairro — veja em Visibilidade.", href: "/visibilidade" };
+    return { agent, message: "A Vera está perguntando às IAs quem elas indicam no bairro — veja em Presença nas IAs.", href: "/visibilidade" };
   }
   if (agent === "lia") {
     // Rascunha agora as negativas sem resposta e sem rascunho; o que chegou de novo a Lia lê em seguida.
@@ -261,12 +261,12 @@ export const delegate = docAction(
     const agent = a.delegateTo === undefined ? defaultDelegate(a.kind) : a.delegateTo;
     if (!agent) {
       throw new ConvexError(
-        "Essa é com você: é mudança na operação. Use “Virar ordem de serviço” para passar à equipe, ou pergunte ao copiloto.",
+        "Essa é com você: é mudança na operação. Use “Virar ordem de serviço” para passar à equipe, ou pergunte ao Assistente.",
       );
     }
     // Repetir só é bloqueado para quem já recebeu o roteiro (na demo, o de outro convidado é privado dele).
     if (agent === "nina" && a.delegatedAt && visibleToViewer(a.delegatedByUserId, ctx.tenant.userId))
-      throw new ConvexError("A Nina já deixou o roteiro desta ação pronto — veja no Estúdio.");
+      throw new ConvexError("A Nina já deixou o roteiro desta ação pronto — veja em Posts.");
     try {
       const result = await runDelegate(ctx, agent, a, ctx.tenant.userId);
       // Entregou: o passo que o agente cumpriu fica marcado e o botão vira o link para o resultado.

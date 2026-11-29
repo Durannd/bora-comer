@@ -6,6 +6,7 @@ import {
   buildReelTimeline,
   duckVolume,
   DUCK_VOLUME,
+  narrationTail,
   readingFloorFrames,
   REEL_FPS,
   REEL_MAX_SECONDS,
@@ -123,7 +124,7 @@ describe("linha do tempo com narração", () => {
     expect(tl.narration.map((w) => w.blockIndex)).toEqual([0, 1, 2, 3, 4]);
     expectNoOverlap(tl);
     // Foto narrada dura a fala (com o mínimo de leitura), não os 3 s fixos.
-    expect(tl.items[1].frames).toBe(Math.max(readingFloorFrames("Queijo derretendo"), 4 + 33 + 3));
+    expect(tl.items[1].frames).toBe(Math.max(readingFloorFrames("Queijo derretendo"), 4 + 33 + narrationTail(4)));
     // Maior pausa entre blocos ≤ 0,6 s.
     const w = voiceWindows(tl);
     for (let i = 1; i < w.length; i++) expect(w[i].from - (w[i - 1].from + w[i - 1].frames)).toBeLessThanOrEqual(0.6 * REEL_FPS);
@@ -152,6 +153,9 @@ describe("linha do tempo com narração", () => {
     const w = tl.narration.find((n) => n.takeIndex === 1)!;
     expect(w.from).toBe(pip.from + pip.frames + VOICE_PAUSE_FRAMES);
     expect(w.from + w.frames).toBeLessThanOrEqual(tl.items[1].from + tl.items[1].frames);
+    // Antes do PiP o respiro não soma com a entrada dele (0,35 s): pausa ≤ 0,4 s.
+    const before = tl.narration.find((n) => n.takeIndex === 0)!;
+    expect(pip.from - (before.from + before.frames)).toBeLessThanOrEqual(0.4 * REEL_FPS);
     expectNoOverlap(tl);
   });
 
@@ -164,7 +168,7 @@ describe("linha do tempo com narração", () => {
   it("vídeo narrado nunca encolhe; fala longa estica", () => {
     const vids: TimelineTake[] = [{ start: 0, end: 4, overlay: "Smash na chapa", kind: "video" }];
     expect(buildReelTimeline({ takes: vids, narration: [narr("corte", "Smash na chapa", 1000, 0)] }).items[0].frames).toBe(120);
-    expect(buildReelTimeline({ takes: vids, narration: [narr("corte", "Smash na chapa", 5000, 0)] }).items[0].frames).toBe(4 + 150 + 3);
+    expect(buildReelTimeline({ takes: vids, narration: [narr("corte", "Smash na chapa", 5000, 0)] }).items[0].frames).toBe(4 + 150 + narrationTail(4));
   });
 
   it("teto de 60 s: sai a narração dos últimos cortes primeiro, gancho e chamada ficam", () => {

@@ -179,8 +179,12 @@ const msToFrames = (ms: number, fps: number) => Math.round((ms / 1000) * fps);
 export const VOICE_PAUSE_FRAMES = 6;
 /** A narração do corte começa este tanto depois do corte (junto com a legenda). */
 export const NARRATION_LEAD_FRAMES = 4;
-/** Respiro depois da narração antes do próximo corte (com o LEAD do próximo: ≈ 230 ms de pausa). */
-export const NARRATION_TAIL_FRAMES = 3;
+/**
+ * Respiro depois da narração antes do próximo corte: o que faltar para a pausa mínima (+1 quadro) depois
+ * do atraso de quem fala no próximo corte (narração: 4 quadros → 3 de respiro ≈ 230 ms no total; PiP ou
+ * fala do CTA, que entram a 0,35 s: nenhum, ≈ 370 ms no total).
+ */
+export const narrationTail = (nextLead: number) => Math.max(0, VOICE_PAUSE_FRAMES + 1 - nextLead);
 /** Narração da chamada final mais longa que isso não toca (o cartão final é curto). */
 export const CTA_NARRATION_MAX_MS = 5000;
 /** Volume do som original dos vídeos enquanto alguém fala (ducking). */
@@ -260,7 +264,11 @@ export function buildReelTimeline({ takes, cta = "", hook = "", lines = [], narr
       return from + narrFrames[bi];
     };
     let from = 0;
-    for (const [i, it] of base.items.slice(0, maxItems).entries()) {
+    const count = Math.min(maxItems, base.items.length);
+    // Atraso de quem fala primeiro no corte seguinte (ou no cartão final).
+    const nextLead = (i: number) =>
+      i + 1 < count ? (pips.some((p) => p.takeIndex === i + 1) ? pipLead : NARRATION_LEAD_FRAMES) : ctaSpeaks ? pipLead : NARRATION_LEAD_FRAMES;
+    for (const [i, it] of base.items.slice(0, count).entries()) {
       let floor = 0;
       // Gancho: a foto do 1º corte aparece por pelo menos 1,2 s depois da fala.
       if (i === 0 && hookFrames) floor = Math.max(floor, hookFrames + Math.round(1.2 * fps));
@@ -280,7 +288,7 @@ export function buildReelTimeline({ takes, cta = "", hook = "", lines = [], narr
       if (bi !== undefined && !off.has(bi)) voiceEnd = push(bi, cursor);
       let frames = Math.max(it.frames, floor);
       if (voiceEnd) {
-        const need = voiceEnd - from + NARRATION_TAIL_FRAMES;
+        const need = voiceEnd - from + narrationTail(nextLead(i));
         const reading = readingFloorFrames(takes[i]?.overlay ?? "", fps);
         // Foto narrada segue a fala (sem buraco mudo); vídeo nunca encolhe.
         frames = takes[i]?.kind === "image" ? Math.max(need, reading, floor) : Math.max(frames, need);

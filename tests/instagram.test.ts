@@ -143,6 +143,16 @@ describe("montagem da publicação", () => {
     expect(publishPlan({ ...base, format: "foto", imageTakeUrls: ["/demo/burger.jpg"] }).kind).toBe("none");
   });
 
+  it("feed sem slides gerados não publica a foto crua quando há texto (gancho ou texto do corte)", () => {
+    const photo = "https://cdn/burger.jpg";
+    expect(publishPlan({ ...base, format: "foto", imageTakeUrls: [photo], hook: "Hoje tem!", takes: [{ overlay: "" }] })).toMatchObject({
+      kind: "none",
+      reason: expect.stringContaining("texto"),
+    });
+    expect(publishPlan({ ...base, format: "foto", imageTakeUrls: [photo], hook: " ", takes: [{ overlay: "Batata nova" }] }).kind).toBe("none");
+    expect(publishPlan({ ...base, format: "foto", imageTakeUrls: [photo], hook: "", takes: [{ overlay: " " }] })).toEqual({ kind: "image", imageUrl: photo });
+  });
+
   it("Reel usa o MP4 renderizado e nunca os slides", () => {
     expect(publishPlan({ format: "reel", render: { status: "pronto", url: "https://cdn/x.mp4" }, slides: [{}] })).toEqual({
       kind: "reel",

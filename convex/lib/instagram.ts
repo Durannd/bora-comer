@@ -204,6 +204,9 @@ export function publishPlan(post: {
   aspect?: string;
   slideImageUrls?: Array<string | null>;
   imageTakeUrls?: Array<string | null>;
+  /** Gancho e textos dos cortes: se houver texto, foto crua (sem o texto gravado) nunca vai ao ar. */
+  hook?: string;
+  takes?: Array<{ overlay: string }>;
 }): PublishPlan {
   if (post.format === "reel") {
     if (post.render.status === "pronto" && isPublicUrl(post.render.url)) return { kind: "reel", videoUrl: post.render.url };
@@ -218,11 +221,18 @@ export function publishPlan(post: {
     }
     urls = images as string[];
   } else {
+    // Post de feed sem slides gerados: as fotos cruas perderiam o gancho e os textos que a prévia mostra.
+    if (feedHasText(post)) return { kind: "none", reason: "as imagens com o texto ainda não foram geradas — aprove de novo no Estúdio" };
     urls = (post.imageTakeUrls ?? []).filter(isPublicUrl);
     if (!urls.length) return { kind: "none", reason: "nenhuma imagem pública para publicar" };
   }
   urls = urls.slice(0, CAROUSEL_MAX);
   return urls.length === 1 ? { kind: "image", imageUrl: urls[0] } : { kind: "carousel", imageUrls: urls };
+}
+
+/** O post tem texto para aparecer por cima das fotos (gancho ou texto de algum corte)? */
+export function feedHasText(post: { hook?: string; takes?: Array<{ overlay: string }> }): boolean {
+  return Boolean(post.hook?.trim()) || (post.takes ?? []).some((t) => t.overlay.trim());
 }
 
 export const captionWithTags = (caption: string, hashtags: string[]) => (hashtags.length ? `${caption}\n\n${hashtags.join(" ")}` : caption);

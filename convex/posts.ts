@@ -469,8 +469,18 @@ export const render = internalAction({
             ? [{ asset: { type: "title", text: t.overlay, style: "future", size: "medium", position: "bottom" }, start, length }]
             : [];
         });
+      // Mesmo texto da composição do Estúdio: gancho no topo do 1º corte e chamada nos 2 s finais.
+      const total = cursor;
+      const firstLen = clips[0]?.length ?? 0;
+      const hook = post.hook.trim()
+        ? [{ asset: { type: "title", text: post.hook.trim(), style: "future", size: "large", position: "top" }, start: 0, length: Math.min(total, firstLen + 1) }]
+        : [];
+      const ctaLen = Math.min(total, 2);
+      const cta = post.cta.text.trim()
+        ? [{ asset: { type: "title", text: post.cta.text.trim(), style: "future", size: "medium", position: "center" }, start: total - ctaLen, length: ctaLen }]
+        : [];
       const body = {
-        timeline: { background: "#000000", tracks: [{ clips: overlays }, { clips }] },
+        timeline: { background: "#000000", tracks: [{ clips: [...hook, ...cta] }, { clips: overlays }, { clips }] },
         output: { format: "mp4", size: { width: 1080, height: 1920 } },
       };
       const res = await fetch(`${SHOTSTACK()}/render`, {

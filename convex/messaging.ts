@@ -39,6 +39,7 @@ import {
   businessListMessage,
   captionQuestion,
   confirmMessages,
+  type ConfirmOutcome,
   defaultFilename,
   GENERIC_ERROR,
   HELP_MESSAGE,
@@ -661,7 +662,7 @@ async function queuedTurn(ctx: MutationCtx, provider: Provider, address: string)
 export async function confirmFromChannelHandler(
   ctx: MutationCtx,
   args: { provider: Provider; address: string; messageId: string; accept: boolean; final?: boolean },
-): Promise<{ ok: boolean; message: string; needsFinal?: boolean; batch?: boolean; already?: boolean }> {
+): Promise<ConfirmOutcome> {
   const { provider, address, messageId, accept, final } = args;
   const id = ctx.db.normalizeId("chatMessages", messageId);
   const msg = id ? await ctx.db.get(id) : null;
@@ -677,7 +678,15 @@ export async function confirmFromChannelHandler(
   ).catch(() => {
     throw new ConvexError("Essa conversa não foi encontrada.");
   });
-  return resolvePendingAction(ctx, { msg, thread, tenant, accept, final, channel: provider, ...originOf(provider, address) });
+  const out = await resolvePendingAction(ctx, { msg, thread, tenant, accept, final, channel: provider, ...originOf(provider, address) });
+  // QA-T4: legenda/estilo trocados com o post ainda esperando OK: o próximo passo (Aprovar) vem junto.
+  const items = actionsOf(msg);
+  if (accept && out.ok && !out.already && !out.needsFinal && items.length === 1 && /^(?:editar_legenda|mudar_estilo)$/.test(items[0].tool)) {
+    const pid = ctx.db.normalizeId("posts", String((parseArgs(items[0].args) as { post_id?: unknown }).post_id ?? ""));
+    const post = pid ? await ctx.db.get(pid) : null;
+    if (post?.status === "aprovacao" && can(tenant.role, "conteudo_publicar")) return { ...out, nextPost: { postId: post._id, title: post.title } };
+  }
+  return out;
 }
 
 export const confirmFromChannel = internalMutation({
@@ -1158,7 +1167,10 @@ export const deliverReply = internalAction({
     const data = await ctx.runQuery(internal.messaging.replyContext, { messageId });
     if (!data) return;
     const io = providerOf(data.provider);
-    await io.send(ctx, data.to, replyMessages(data, messageId, data.provider));
+    // QA-T4: "posta o X" com o post barrado pela trava: no lugar das 3 saídas em texto (sem botão), o
+    // cartão do bloqueio com os 3 botões. Já avisado a esta conta: segue o texto do modelo.
+    const block: OutMsg[] | null = data.pending ? null : await ctx.runMutation(internal.messaging.blockCardForReply, { messageId });
+    await io.send(ctx, data.to, block?.length ? block : replyMessages(data, messageId, data.provider));
     if (previewPostId)
       await sendPreview(ctx, {
         businessId: data.businessId,
@@ -1166,6 +1178,8 @@ export const deliverReply = internalAction({
         postId: previewPostId,
         provider: data.provider,
         to: data.to,
+        // QA-T4: o texto acima já diz que a prévia vem; "estou montando as imagens" seria um 2º aviso.
+        quietRender: true,
       });
     // Mensagens que chegaram enquanto esta resposta era gerada: agora é a vez delas (primeiro as deste
     // canal; senão as do outro canal, que esperavam a mesma conversa).
@@ -1321,9 +1335,10 @@ export const sendPostPreview = internalAction({
 
 async function sendPreview(
   ctx: ActionCtx,
-  args: { businessId: Id<"businesses">; userId: Id<"users">; postId: Id<"posts">; provider?: Provider; to?: string },
+  args: { businessId: Id<"businesses">; userId: Id<"users">; postId: Id<"posts">; provider?: Provider; to?: string; quietRender?: boolean },
 ): Promise<SendResult> {
-  const p = await ctx.runQuery(internal.messaging.previewContext, args);
+  const { quietRender, ...ctxArgs } = args;
+  const p = await ctx.runQuery(internal.messaging.previewContext, ctxArgs);
   if (!p.ok) return { sent: 0, skipped: 0, reason: p.reason };
   // Demo: sem a conta exata de quem pediu (ex.: pedido feito na web), a prévia não vai para "algum" Telegram.
   if (p.demo && p.provider === "telegram" && !args.to)
@@ -1341,6 +1356,8 @@ async function sendPreview(
     });
     // Já estava gerando (outro pedido avisou): não repete o aviso; a prévia chega sozinha quando ficar pronta.
     if (r.ok && r.already) return { sent: 0, skipped: 0, reason: "render já em andamento (aviso já enviado)" };
+    // Imagens saem em segundos: com o aviso já dado, só a prévia. Reel (1 a 2 min) avisa sempre.
+    if (r.ok && quietRender && p.format !== "reel") return { sent: 0, skipped: 0, reason: "render rápido; a prévia chega em seguida" };
     if (r.ok) return io.send(ctx, p.to, [{ kind: "text", text: renderingText(p) }]);
   }
   // Link da prévia completa (vale 48 h): Reel sem vídeo toca no celular e gera o MP4 lá (o vídeo volta
@@ -1727,6 +1744,29 @@ async function blockedTapMessages(
   if (!(await claimBlockNotice(ctx, fresh, `${provider}:${address}`))) return [];
   return blockCardMessages(blockCardOf(fresh, tenant.role), provider);
 }
+
+/**
+ * QA-T4: a resposta do copiloto tentou aprovar/publicar e a trava barrou (ferramenta com erro): o cartão
+ * do bloqueio (uma vez por post + motivo + conta), para o dono escolher pelos botões. null = não é o caso.
+ */
+export const blockCardForReply = internalMutation({
+  args: { messageId: v.id("chatMessages") },
+  handler: async (ctx, { messageId }): Promise<OutMsg[] | null> => {
+    const msg = await ctx.db.get(messageId);
+    const thread = msg ? await ctx.db.get(msg.threadId) : null;
+    if (!msg || !thread?.userId) return null;
+    const call = (msg.toolCalls ?? []).find((c) => (c.name === "aprovar_post" || c.name === "publicar_agora") && c.status === "erro");
+    if (!call) return null;
+    const postId = ctx.db.normalizeId("posts", String((parseArgs(call.args ?? "") as { post_id?: unknown }).post_id ?? ""));
+    const post = postId ? await ctx.db.get(postId) : null;
+    const channel = channelOf(msg, thread);
+    if (!post || post.businessId !== thread.businessId || !isMessagingChannel(channel)) return null;
+    const tenant = await membershipOf(ctx, thread.userId, thread.businessId);
+    const address = await addressFor(ctx, channel, thread.businessId, thread.userId, thread._id);
+    if (!tenant || !address || !can(tenant.role, "conteudo_publicar")) return null;
+    return blockedTapMessages(ctx, post, tenant, channel, address);
+  },
+});
 
 export const blockActionFromChannel = internalMutation({
   args: {

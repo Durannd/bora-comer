@@ -13,6 +13,7 @@ import {
   wordTimings,
 } from "../convex/lib/reel";
 import { balanceLines, contrast, fitLines, hexToRgb, keywordIndex, monogram, reelTheme } from "../convex/lib/reelStyle";
+import { characterSlots, clampLine, contentKind, fallbackLines, sanitizeLines } from "../convex/lib/reelCharacter";
 import { ctaLink, reelInputProps } from "../convex/lib/render";
 
 const takes = (n: number, s = 3) => Array.from({ length: n }, () => ({ start: 0, end: s }));
@@ -160,6 +161,51 @@ describe("estilo do Reel", () => {
     expect(keywordIndex("e o da")).toBe(-1);
     expect(monogram("Bora Comer")).toBe("BC");
     expect(monogram("Padaria do Zé")).toBe("PZ");
+  });
+});
+
+describe("Nina: quando o personagem aparece e o que ele fala", () => {
+  const all = { gancho: true, pip: true, cta: true, ninaDecide: true };
+
+  it("Nina decide: fora da vitrine pura; dentro de bastidores/educativo/tendência; só em Reel", () => {
+    expect(characterSlots(all, "reel", "vitrine").slots).toEqual([]);
+    expect(characterSlots(all, "reel", "bastidores").slots).toEqual(["gancho", "pip", "cta"]);
+    expect(characterSlots({ ...all, ninaDecide: false }, "reel", "vitrine").slots).toEqual(["gancho", "pip", "cta"]);
+    expect(characterSlots({ ...all, pip: false }, "reel", "tendencia").slots).toEqual(["gancho", "cta"]);
+    expect(characterSlots(all, "carrossel", "bastidores").slots).toEqual([]);
+    expect(characterSlots(all, "reel", "vitrine").reason).toMatch(/vitrine/i);
+  });
+
+  it("tipo de conteúdo pelo pedido, pelo texto e pelas mídias", () => {
+    expect(contentKind({ sourceKind: "vera", text: "", mediaText: "" })).toBe("educativo");
+    expect(contentKind({ text: "O smash mais crocante", mediaText: "cozinha bastidor, chapa quente" })).toBe("bastidores");
+    expect(contentKind({ trend: true, text: "Trend do momento", mediaText: "burger no prato" })).toBe("tendencia");
+    expect(contentKind({ text: "Combo da semana", mediaText: "burger no prato" })).toBe("vitrine");
+  });
+
+  it("falas da IA: limite de palavras, slots permitidos, PiP em corte válido, trava troca pela reserva", () => {
+    const fallback = fallbackLines({ hook: "Olha o smash saindo 🔥", cta: "Peça no WhatsApp", overlays: ["a", "Crosta crocante", "b c"], bordoes: ["bora!"], allowed: ["gancho", "pip", "cta"] });
+    expect(fallback.map((l) => l.slot)).toEqual(["gancho", "pip", "cta"]);
+    expect(fallback[0].text).toBe("Olha o smash saindo");
+    expect(fallback[2].text).toBe("Peça no WhatsApp, bora!");
+    const lines = sanitizeLines(
+      [
+        { slot: "gancho", text: "um dois três quatro cinco seis sete oito nove dez onze doze treze catorze", expression: "surpreso" },
+        { slot: "pip", text: "No primeiro corte não pode", takeIndex: 0 },
+        { slot: "pip", text: "Olha essa crosta aqui", takeIndex: 1, expression: "bravo" },
+        { slot: "pip", text: "Repetiu o mesmo corte", takeIndex: 1 },
+        { slot: "cta", text: "Venha conferir com desconto" },
+      ],
+      ["gancho", "pip", "cta"],
+      3,
+      fallback,
+      (t) => /venha conferir|desconto/i.test(t),
+    );
+    expect(lines[0]).toEqual({ slot: "gancho", text: "um dois três quatro cinco seis sete oito nove dez onze doze", expression: "surpreso" });
+    expect(lines.filter((l) => l.slot === "pip")).toEqual([{ slot: "pip", text: "Olha essa crosta aqui", takeIndex: 1 }]);
+    expect(lines.find((l) => l.slot === "cta")!.text).toBe("Peça no WhatsApp, bora!");
+    expect(sanitizeLines([{ slot: "pip", text: "fala boa aqui", takeIndex: 1 }], ["gancho"], 3, [], () => false)).toEqual([]);
+    expect(clampLine("a b c d e f g h i j k l", "cta").split(" ")).toHaveLength(10);
   });
 });
 

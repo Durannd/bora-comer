@@ -14,6 +14,7 @@ import { applyVideoRender } from "./posts";
 import { publicMediaUrl } from "./media";
 import {
   afterFailure,
+  ctaLink,
   pollStep,
   POLL_INTERVAL_MS,
   reelInputProps,
@@ -28,11 +29,14 @@ import {
   type SlidesInputProps,
 } from "./lib/render";
 import { deriveSlides, normalizeSlides, validateSlides, type Slide } from "./lib/slides";
+import { reelCharacterInput } from "./lib/reelCharacter";
 
 type Loaded = {
   post: Doc<"posts">;
-  takes: Array<Doc<"posts">["takes"][number] & { kind: "image" | "video"; url: string | null }>;
+  takes: Array<Doc<"posts">["takes"][number] & { kind: "image" | "video"; url: string | null; hint?: string }>;
   handle: string | null;
+  brandName?: string;
+  ctas?: Doc<"businesses">["ctas"];
 } | null;
 type Begin = { started: boolean; kind: RenderKind; status: ServerRender["status"] };
 
@@ -59,10 +63,15 @@ export const loadForRender = internalQuery({
     const takes = await Promise.all(
       post.takes.map(async (t) => {
         const m = await ctx.db.get(t.mediaId);
-        return { ...t, kind: m?.kind === "video" ? ("video" as const) : ("image" as const), url: await mediaUrl(ctx, m) };
+        return {
+          ...t,
+          kind: m?.kind === "video" ? ("video" as const) : ("image" as const),
+          url: await mediaUrl(ctx, m),
+          ...(m?.description ? { hint: m.description } : {}),
+        };
       }),
     );
-    return { post, takes, handle: business?.ctas.instagram ?? null };
+    return { post, takes, handle: business?.ctas.instagram ?? null, brandName: business?.name, ctas: business?.ctas };
   },
 });
 
@@ -295,7 +304,13 @@ export const requestReelRender = internalAction({
     if (!data.post.serverRender) await ctx.runMutation(internal.render.begin, { postId });
     const fresh: Loaded = await ctx.runQuery(internal.render.loadForRender, { postId });
     const state = bare(fresh!.post.serverRender!);
-    const inputProps = reelInputProps({ takes: data.takes, hook: data.post.hook, cta: data.post.cta }, data.handle);
+    // Marca, QR do CTA e personagem (falas + miniatura + áudio em URL pública) vão junto para o servidor.
+    const character = await reelCharacterInput(ctx, data.post.businessId, data.post.characterScript);
+    const inputProps = reelInputProps({ takes: data.takes, hook: data.post.hook, cta: data.post.cta }, data.handle, {
+      brandName: data.brandName,
+      ctaUrl: data.ctas ? ctaLink(data.post.cta.channel, data.ctas) : undefined,
+      character,
+    });
     if (!inputProps.takes.length) return await failWith(ctx, postId, "O Reel não tem mídia com endereço público.");
     const res: CallResult<{ id: string }> = await callRender<{ id: string }>("", { method: "POST", body: JSON.stringify({ kind: "reel", inputProps }), timeoutMs: 120_000 });
     if (!res.ok) return await failWith(ctx, postId, res.error);

@@ -22,6 +22,8 @@ import { daysSinceUse, rankForRotation } from "./lib/rotation";
 import { postSourceValidator } from "./schema";
 import type { DossieResult } from "./dossie";
 import type { Etapa } from "./lib/nurture";
+import { contentKind, planCharacterScript } from "./lib/reelCharacter";
+import { characterScriptValidator } from "./lib/reelValidators";
 
 type Script = {
   title: string;
@@ -463,6 +465,37 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         rationaleData: { dado: cut(fato?.texto ?? "", 200), porque: cut(porque, 300), metaAfetada },
         ...(source ? { sourceRef: source } : {}),
       });
+      // Personagem da marca (quando houver): falas curtas por aparição + motivo. Nunca derruba o post.
+      if (script.format === "reel") {
+        try {
+          const characterScript = await planCharacterScript(ctx, {
+            businessId,
+            business,
+            format: script.format,
+            kind: contentKind({
+              trend: Boolean(trend),
+              sourceKind: source?.kind,
+              etapa: source?.kind === "nutricao" ? source.etapa : undefined,
+              text: `${brief} ${script.hook} ${takes.map((t) => t.overlay).join(" ")}`,
+              mediaText: usedMedia.map(mediaText).join(" "),
+            }),
+            hook: script.hook,
+            cta: { channel: script.ctaChannel, text: script.ctaText },
+            overlays: takes.map((t) => t.overlay),
+            rejected: (text) => inventedPromises(text, profileText).length > 0 || clichesIn(text).length > 0 || soldOutMentions(text, acabou).length > 0,
+            useLlm: hasGemini(),
+          });
+          if (characterScript) {
+            await ctx.runMutation(internal.nina.setCharacterScript, { postId, characterScript });
+            await ctx.runMutation(internal.runs.log, {
+              runId,
+              line: `Personagem: ${characterScript.lines.length ? `${characterScript.lines.length} fala(s)` : "fora deste post"} — ${cut(characterScript.reason, 120)}`,
+            });
+          }
+        } catch (error) {
+          await ctx.runMutation(internal.runs.log, { runId, line: `Personagem ficou de fora (${(error as Error).message.slice(0, 100)})` });
+        }
+      }
       await ctx.runMutation(internal.runs.finish, {
         runId,
         status: "ok",
@@ -533,6 +566,16 @@ export const annotate = internalMutation({
       if (!c || c.businessId !== post.businessId) ref = undefined;
     }
     await ctx.db.patch(postId, { rationaleData, ...(ref ? { sourceRef: ref } : {}) });
+  },
+});
+
+/** Roteiro do personagem no Reel (falas, áudio e motivo). Só antes de publicar. */
+export const setCharacterScript = internalMutation({
+  args: { postId: v.id("posts"), characterScript: characterScriptValidator },
+  handler: async (ctx, { postId, characterScript }) => {
+    const post = await ctx.db.get(postId);
+    if (!post || post.status === "publicado" || post.status === "publicando") return;
+    await ctx.db.patch(postId, { characterScript });
   },
 });
 

@@ -1,6 +1,7 @@
 import { authTables } from "@convex-dev/auth/server";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { characterScriptValidator } from "./lib/reelValidators";
 import { aspectValidator, slideValidator } from "./lib/slides";
 import { growthTables } from "./tables/growth";
 import { opsTables } from "./tables/ops";
@@ -344,6 +345,9 @@ export default defineSchema({
     rationaleData: v.optional(v.object({ dado: v.string(), porque: v.string(), metaAfetada: v.string() })),
     // De onde veio o pedido além de tendência/insight: contra-ataque a concorrente, resposta à Vera, série de nutrição.
     sourceRef: v.optional(postSourceValidator),
+    // Personagem/influencer da marca no Reel (convex/lib/reelCharacter): falas da Nina por aparição
+    // (gancho, PiP, CTA), áudio TTS opcional e o motivo de aparecer (ou não) neste formato.
+    characterScript: v.optional(characterScriptValidator),
     // Render no servidor (convex/render.ts → Remotion no Vercel Sandbox). O resultado cai nos MESMOS
     // campos do render no navegador (render.url do Reel, slideImages do feed); aqui só o andamento.
     serverRender: v.optional(

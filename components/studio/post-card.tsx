@@ -10,6 +10,7 @@ import { guardSummary } from "./guard-chips";
 import { guardTextOf, PostActionButtons, PostDetails } from "./post-details";
 import { FORMAT_LABEL, ObjectiveBadge, rationaleOf, StatusBadge, type IgState, type PostRow } from "./post-meta";
 import { PostPreview, PostThumb } from "./post-media";
+import { isPromiseBlockedPost, PromiseBlockActions } from "./promise-block-actions";
 import { usePostActions, type PostActions } from "./use-post-actions";
 
 type ItemProps = {
@@ -69,8 +70,11 @@ function GuardLine({ a, profileText }: { a: PostActions; profileText: string }) 
   const { post } = a;
   const { warning, warningText } = rationaleOf(post);
   const guards = post.status === "aprovacao" ? guardSummary(guardTextOf(post, a.caption), profileText) : null;
-  const block = post.publishBlock?.reason;
-  const text = block ?? (warning ? warningText : guards ? `Confira: ${guards}` : a.overdueManual ? "Horário passou: publique agora" : null);
+  // F1: bloqueio da trava anti-promessa tem cartão próprio (motivo + 3 ações) logo abaixo.
+  const block = isPromiseBlockedPost(post) ? undefined : post.publishBlock?.reason;
+  const review = post.promiseReview?.notes.length ? `Revise: ${post.promiseReview.notes.join("; ")}` : null;
+  const text =
+    block ?? (warning ? warningText : review ?? (guards ? `Confira: ${guards}` : a.overdueManual ? "Horário passou: publique agora" : null));
   if (!text) return null;
   const danger = Boolean(block);
   const Icon = danger ? AlertCircle : AlertTriangle;
@@ -134,6 +138,7 @@ function PostCardView({
             : formatDateTime(post.scheduledFor)}
         </p>
         <GuardLine a={a} profileText={profileText} />
+        <PromiseBlockActions post={post} compact />
         <div className="mt-auto flex flex-wrap gap-2 pt-1">
           <PostActionButtons a={a} business={business} className="w-full" />
           <Button variant="ghost" onClick={onOpen} className="max-md:min-h-11">

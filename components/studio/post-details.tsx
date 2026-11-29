@@ -26,6 +26,7 @@ import { EditPostButton } from "./edit-post-button";
 import { GuardChips } from "./guard-chips";
 import { CHANNEL_LABEL, FORMAT_LABEL, ObjectiveBadge, ORIGIN_LABEL, rationaleOf, StatusBadge, type PostRow } from "./post-meta";
 import { PostPreview } from "./post-media";
+import { isPromiseBlockedPost, PromiseBlockActions } from "./promise-block-actions";
 import type { PostActions } from "./use-post-actions";
 
 /** Texto que passa pelas travas (promessa não cadastrada e clichê). */
@@ -128,7 +129,8 @@ export function PostAlerts({ a }: { a: PostActions }) {
   const { warning, warningText } = rationaleOf(post);
   return (
     <>
-      {post.publishBlock && (
+      {isPromiseBlockedPost(post) && <PromiseBlockActions post={post} />}
+      {post.publishBlock && !isPromiseBlockedPost(post) && (
         <div role="alert" className="flex gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
           <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <p>{post.publishBlock.reason}</p>

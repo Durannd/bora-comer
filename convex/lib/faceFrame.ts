@@ -43,7 +43,9 @@ export function faceFrame(p: {
 }): FaceFrame {
   const { frame, fps } = p;
   // Parte de cima: atual por cima da anterior, entrando com smoothstep.
-  const u = upperAt(p.acting.track, frame, fps);
+  const raw = upperAt(p.acting.track, frame, fps);
+  // Olhar de lado é troca seca (sacada): com crossfade, a íris apareceria em dobro.
+  const u = raw.cur.startsWith("olhar") || raw.prev.startsWith("olhar") ? { ...raw, blend: 1 } : raw;
   const cur = availableUpper(u.cur, p.hasUpper);
   const prev = availableUpper(u.prev, p.hasUpper);
   const upper: FaceFrame["upper"] = [];
@@ -57,7 +59,10 @@ export function faceFrame(p: {
   if (mp !== m && mp !== "repouso") mouth.push({ k: mp, o: m === "repouso" ? 0.5 : 1 });
   if (m !== "repouso") mouth.push({ k: m, o: mp !== m ? 0.5 : 1 });
   // Piscada: a da trilha (pausas e ritmo) na fala; a de base fora dela.
-  const b = Math.max(actingBlinkAt(p.acting, frame, fps), p.acting.blinks.length ? 0 : p.baseBlink);
+  // Depois da última piscada da trilha (+1,5 s, ex.: o personagem fica no cartão final), volta a de base.
+  const lastBlink = p.acting.blinks.length ? p.acting.blinks[p.acting.blinks.length - 1] : -Infinity;
+  const past = (frame * 1000) / fps > Math.max(lastBlink + 1500, p.acting.track[p.acting.track.length - 1]?.t ?? 0);
+  const b = Math.max(actingBlinkAt(p.acting, frame, fps), !p.acting.blinks.length || past ? p.baseBlink : 0);
   const blink = !p.hasBlink ? null : b >= 0.9 ? "fechado" : b >= 0.4 ? (p.hasUpper("semicerrado") ? "meio" : "fechado") : null;
   const { nod, tilt } = headAt(p.acting, frame, fps);
   return { upper, mouth, blink, nod, tilt };

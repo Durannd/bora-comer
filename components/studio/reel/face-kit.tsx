@@ -15,11 +15,13 @@ export type FaceDrive = { shapeAt: (frame: number) => MouthShape; acting: Acting
 
 /** Monta o FaceDrive de uma fala (puro a partir do texto/cues; `env` = envelope do áudio por quadro). */
 export function useFaceDrive(line: ReelCharacterLine, speechFrames: number, fps: number, env: number[] | null): FaceDrive {
-  const durationMs = line.audioMs && line.audioMs > 0 ? line.audioMs : (speechFrames * 1000) / fps;
+  const durationMs = line.audioUrl && line.audioMs && line.audioMs > 0 ? line.audioMs : (speechFrames * 1000) / fps;
   const textCues = useMemo(() => mouthCuesFromText(line.text, durationMs), [line.text, durationMs]);
+  // Trilha guardada só vale com a voz (a duração é a do áudio); sem voz, a fala dura o que a linha do tempo
+  // deu (gancho ≤ 3 s, às vezes menos) e a trilha é refeita nessa duração.
   const acting = useMemo(
     () =>
-      line.acting ??
+      (line.audioUrl ? line.acting : undefined) ??
       buildActing({ text: line.text, durationMs, cues: line.mouthCues ?? (line.audioUrl ? undefined : textCues), expression: line.expression }),
     [line.acting, line.text, line.mouthCues, line.audioUrl, line.expression, durationMs, textCues],
   );

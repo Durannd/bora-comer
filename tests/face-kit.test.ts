@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { actingBlinkAt, buildActing, headAt, MIN_HOLD, upperAt } from "../convex/lib/acting";
 import { normalizeFaceKit } from "../convex/lib/characterCatalog";
+import { faceFrame } from "../convex/lib/faceFrame";
 import { bestShift, compositePatch, extractPatch, faceKitKind } from "../convex/lib/faceKit";
 import { patchesFromVariants } from "../convex/lib/faceKitGen";
 import type { Rgba } from "../convex/lib/portraitImage";
@@ -90,6 +91,30 @@ describe("visemas (PCM → formas de boca)", () => {
 
   it("features ignoram cauda menor que uma janela", () => {
     expect(visemeFeatures(new Float32Array(100), RATE)).toEqual([]);
+  });
+});
+
+describe("quadro do rosto (kit)", () => {
+  const base = {
+    fps: 30,
+    hasMouth: (s: string) => s !== "repouso" && s !== "fv",
+    hasUpper: (s: string) => s !== "N" && s !== "pergunta",
+    hasBlink: true,
+    baseBlink: 0,
+  };
+  it("olhar de lado troca seco (sem íris em dobro) e o que falta no kit cai no mais próximo", () => {
+    const acting = { track: [{ t: 0, s: "N" as const }, { t: 1000, s: "olharE" as const }, { t: 2000, s: "pergunta" as const }], nods: [], tilts: [], blinks: [] };
+    const ff = faceFrame({ ...base, acting, frame: 30, shapeAt: () => "fv" });
+    expect(ff.upper).toEqual([{ k: "olharE", o: 1 }]);
+    expect(ff.mouth).toEqual([{ k: "entreaberta", o: 1 }]);
+    const q = faceFrame({ ...base, acting, frame: 70, shapeAt: () => "repouso" });
+    expect(q.upper.map((l) => l.k)).toEqual(["sobrancelhas"]);
+    expect(q.mouth).toEqual([]);
+  });
+  it("depois da fala, volta a piscada de base (cartão final)", () => {
+    const acting = { track: [{ t: 0, s: "N" as const }], nods: [], tilts: [], blinks: [500] };
+    expect(faceFrame({ ...base, acting, frame: 200, shapeAt: () => "repouso", baseBlink: 1 }).blink).toBe("fechado");
+    expect(faceFrame({ ...base, acting, frame: 30, shapeAt: () => "repouso", baseBlink: 1 }).blink).toBeNull();
   });
 });
 

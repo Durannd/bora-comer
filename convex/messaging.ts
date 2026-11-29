@@ -1032,6 +1032,9 @@ async function sendPreview(
 ): Promise<SendResult> {
   const p = await ctx.runQuery(internal.messaging.previewContext, args);
   if (!p.ok) return { sent: 0, skipped: 0, reason: p.reason };
+  // Demo: sem a conta exata de quem pediu (ex.: pedido feito na web), a prévia não vai para "algum" Telegram.
+  if (p.demo && p.provider === "telegram" && !args.to)
+    return { sent: 0, skipped: 0, reason: "na demo a prévia vai só para o Telegram de quem pediu: peça por lá" };
   const io = providerOf(p.provider);
   // Demo no Telegram: quem pediu é a conta, não o usuário (compartilhado) — ela segue junto no render/link.
   const tg = p.demo && p.provider === "telegram" ? p.to : undefined;

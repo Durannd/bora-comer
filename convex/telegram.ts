@@ -22,7 +22,7 @@ import {
   TELEGRAM_API,
   telegramConfig,
 } from "./lib/messaging/telegram";
-import { addDemoLink, removeAllDemoLinks, removeTelegram, telegramsOfMembership } from "./lib/telegramLinks";
+import { addDemoLink, DEMO_TELEGRAM_LIMIT, removeAllDemoLinks, removeTelegram, telegramsOfMembership } from "./lib/telegramLinks";
 import { tenantMutation, tenantQuery, membershipOf } from "./lib/tenancy";
 import { phoneVariants } from "./lib/whatsapp";
 
@@ -220,6 +220,8 @@ export const linkStatus = tenantQuery({
 /**
  * "Conectar Telegram": código de uso único (15 min) ligado a esta membership e a este usuário, e o deep
  * link t.me/<bot>?start=<código>. Gerar um novo invalida o anterior; até 5 por 15 min.
+ * Demo: a membership é compartilhada (várias pessoas gerando ao mesmo tempo), então um código novo NÃO
+ * invalida o de outra pessoa; o teto sobe para 2× o limite de Telegrams. Uso único e 15 min continuam.
  */
 export const createLinkCode = tenantMutation({
   perm: "copiloto_usar",
@@ -237,8 +239,9 @@ export const createLinkCode = tenantMutation({
       .query("telegramLinkCodes")
       .withIndex("by_membership", (q) => q.eq("membershipId", membership._id).gte("createdAt", now - LINK_CODE_TTL_MS))
       .collect();
-    if (recent.length >= 5) throw new ConvexError("Muitos códigos em pouco tempo. Espere uns minutos.");
-    for (const r of recent) if (r.usedAt === undefined) await ctx.db.patch(r._id, { usedAt: now });
+    const demo = Boolean(ctx.tenant.business.isDemo);
+    if (recent.length >= (demo ? 2 * DEMO_TELEGRAM_LIMIT : 5)) throw new ConvexError("Muitos códigos em pouco tempo. Espere uns minutos.");
+    if (!demo) for (const r of recent) if (r.usedAt === undefined) await ctx.db.patch(r._id, { usedAt: now });
     const code = newLinkCode();
     const expiresAt = now + LINK_CODE_TTL_MS;
     await ctx.db.insert("telegramLinkCodes", {

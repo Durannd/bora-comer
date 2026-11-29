@@ -455,6 +455,22 @@ describe("telegram · demo com vários Telegrams", () => {
     expect((await as(demo.user).query(api.telegram.linkStatus, { businessId: demo.business })).linkedCount).toBe(2);
   });
 
+  it("dois códigos gerados em seguida na demo valem os dois (um não cancela o da outra pessoa)", async () => {
+    const { t, as, demo } = await setupDemo();
+    mockTelegram();
+    const first = await as(demo.user).mutation(api.telegram.createLinkCode, { businessId: demo.business });
+    const second = await as(demo.user).mutation(api.telegram.createLinkCode, { businessId: demo.business });
+    await post(t, message(HANNA, { text: `/start ${codeOf(first.link)}` }));
+    await post(t, message(BIA, { text: `/start ${codeOf(second.link)}` }));
+    await drain(t);
+    const links = await t.run((ctx) => ctx.db.query("telegramLinks").collect());
+    expect(links.map((l) => l.telegramUserId).sort()).toEqual([String(HANNA), String(BIA)].sort());
+    // Uso único continua: o mesmo código por outra conta não vincula.
+    await post(t, message(DONO, { text: `/start ${codeOf(first.link)}` }));
+    await drain(t);
+    expect(await t.run((ctx) => ctx.db.query("telegramLinks").collect())).toHaveLength(2);
+  });
+
   it("botão do cartão só vale do Telegram que fez o pedido", async () => {
     const { t, demo, linkDemo } = await setupDemo();
     const { texts } = mockTelegram();

@@ -701,8 +701,10 @@ export const previewContext = internalQuery({
       // Sem slides gerados: a primeira foto real dos cortes (mídia visível para este usuário).
       for (const take of post.takes) {
         const m = await ctx.db.get(take.mediaId);
-        if (m?.kind === "image" && m.storageId && visibleToViewer(m.uploaderUserId, userId)) {
-          const url = await ctx.storage.getUrl(m.storageId);
+        if (m?.kind === "image" && (m.storageId || m.publicPath) && visibleToViewer(m.uploaderUserId, userId)) {
+          // Foto do banco de imagens da demo mora no site (public/demo-media): endereço absoluto.
+          const site = (process.env.APP_URL || process.env.SITE_URL || "").replace(/\/+$/, "");
+          const url = m.storageId ? await ctx.storage.getUrl(m.storageId) : site ? `${site}${m.publicPath}` : null;
           if (url) {
             imageUrls = [url];
             break;
@@ -748,13 +750,18 @@ export const sendPostPreview = internalAction({
       messages.push({ kind: "text", text: `${header}\n\n${p.caption}` });
     }
     if (p.videoUrl && p.videoTooBig) messages.push({ kind: "text", text: `O vídeo é grande para o WhatsApp. Assista aqui: ${p.videoUrl}` });
-    if (p.format === "reel" && !p.videoUrl) {
-      // Sem vídeo ainda: link de prévia que toca o Reel no celular e gera o MP4 lá; o vídeo volta neste chat.
+    {
+      // Link da prévia completa (vale 48 h): Reel sem vídeo toca no celular e gera o MP4 lá (o vídeo volta
+      // neste chat); foto/carrossel mostra as imagens como vão para o Instagram.
       const token: string = await ctx.runMutation(internal.preview.createLink, args);
       const site = (process.env.APP_URL || process.env.SITE_URL || "").replace(/\/+$/, "");
+      const link = `${site}/previa/${token}`;
       messages.push({
         kind: "text",
-        text: `🎬 *Veja o Reel* e toque em *Gerar vídeo* (abre no celular, vale 48 h):\n${site}/previa/${token}\n\nAssim que o vídeo ficar pronto, eu mando ele aqui.`,
+        text:
+          p.format === "reel" && !p.videoUrl
+            ? `🎬 *Veja o Reel* e toque em *Gerar vídeo* (abre no celular, vale 48 h):\n${link}\n\nAssim que o vídeo ficar pronto, eu mando ele aqui.`
+            : `👀 Prévia completa, do jeito que vai para o Instagram (vale 48 h):\n${link}`,
       });
     }
 

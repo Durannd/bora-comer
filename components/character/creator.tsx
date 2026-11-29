@@ -742,8 +742,8 @@ function StylePanel({
             current.kind === "proprio" ? "border-ember bg-ember/5 ring-ember/30 ring-2" : "hover:bg-muted",
           )}
         >
-          <span className="block text-sm font-semibold">Realista (selfie)</span>
-          <span className="text-muted-foreground block text-xs">Seu rosto em 3D, gerado no Avaturn</span>
+          <span className="block text-sm font-semibold">Avatar 3D (Avaturn)</span>
+          <span className="text-muted-foreground block text-xs">Seu rosto em 3D no Avaturn (pede conta lá)</span>
         </button>
       </div>
 
@@ -753,6 +753,7 @@ function StylePanel({
         <p className="text-sm font-semibold">Faça o personagem com o seu rosto</p>
         <p className="text-muted-foreground text-xs">
           A IA lê tom de pele, cabelo, barba, óculos e formato do rosto e monta o boneco estilizado. A foto é apagada logo depois.
+          Quer foto realista no Reel? Em &quot;Ver como fica no Reel&quot;, escolha Foto realista e toque em Com o meu rosto.
         </p>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" className="min-h-10" onClick={onSelfie} disabled={busy !== null}>

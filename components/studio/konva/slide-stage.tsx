@@ -21,7 +21,9 @@ import {
   type StickerLayer,
   type TextLayer,
 } from "@/convex/lib/slides";
+import { lookScene, lookTextFx, lookUpper, type SlideLook } from "@/convex/lib/looks";
 import type { MediaSource } from "../render-slide";
+import { LookMarks } from "./look-scene";
 import { brandFonts, EMOJI_FONT, familyOf, loadSlideFonts, type BrandFonts } from "./fonts";
 import { coverCrop, layerBox, ROTATION_SNAPS, transformToPatch } from "./geometry";
 import { drawableSize, loadMedia, mediaKey, type Drawable } from "./media-cache";
@@ -104,12 +106,15 @@ function useFontsVersion(slide: Slide) {
 
 type TextMetrics = { boxW: number; height: number; padX: number; fontSize: number; lines: Array<{ width: number; text: string }> };
 
-function measureText(layer: TextLayer, W: number, family: string): TextMetrics {
+/** Texto como aparece no slide (o estilo pode pôr em caixa alta sem mudar o texto do dono). */
+const shownText = (layer: TextLayer, look?: SlideLook) => (lookUpper(look, layer.role) ? layer.text.toLocaleUpperCase("pt-BR") : layer.text) || " ";
+
+function measureText(layer: TextLayer, W: number, family: string, look?: SlideLook): TextMetrics {
   const fontSize = layer.size * W;
   const boxW = (layer.maxWidth ?? DEFAULT_MAX_WIDTH) * W;
   const padX = layer.bgColor ? PILL_PAD.x * fontSize : 0;
   const t = new Konva.Text({
-    text: layer.text || " ",
+    text: shownText(layer, look),
     fontSize,
     fontFamily: family,
     fontStyle: String(layer.weight),
@@ -148,9 +153,17 @@ function groupProps(layer: Layer, box: { w: number; h: number }, c: NodeCommon) 
   };
 }
 
-function TextNode({ layer, fonts, hidden, onEdit, ...c }: NodeCommon & { layer: TextLayer; fonts: BrandFonts; hidden: boolean; onEdit?: (id: string) => void }) {
-  const family = familyOf(fonts, layer);
-  const m = useMemo(() => measureText(layer, c.W, family), [layer, c.W, family]);
+function TextNode({
+  layer,
+  fonts,
+  hidden,
+  onEdit,
+  look,
+  ...c
+}: NodeCommon & { layer: TextLayer; fonts: BrandFonts; hidden: boolean; onEdit?: (id: string) => void; look?: SlideLook }) {
+  const family = familyOf(fonts, layer, look);
+  const m = useMemo(() => measureText(layer, c.W, family, look), [layer, c.W, family, look]);
+  const fx = lookTextFx(look, layer.role);
   const lineH = m.fontSize * LINE_HEIGHT;
   const pillPadY = PILL_PAD.y * m.fontSize;
   return (
@@ -181,7 +194,7 @@ function TextNode({ layer, fonts, hidden, onEdit, ...c }: NodeCommon & { layer: 
       <KText
         x={m.padX}
         width={Math.max(1, m.boxW - m.padX * 2)}
-        text={layer.text || " "}
+        text={shownText(layer, look)}
         fontSize={m.fontSize}
         fontFamily={family}
         fontStyle={String(layer.weight)}
@@ -189,7 +202,17 @@ function TextNode({ layer, fonts, hidden, onEdit, ...c }: NodeCommon & { layer: 
         align={layer.align}
         wrap="word"
         fill={layer.color}
-        {...(!layer.bgColor && { shadowColor: "black", shadowOpacity: 0.45, shadowBlur: m.fontSize * 0.25, shadowEnabled: true })}
+        {...(!layer.bgColor && fx?.kind === "sombra" && { shadowColor: "black", shadowOpacity: 0.45, shadowBlur: m.fontSize * 0.25, shadowEnabled: true })}
+        {...(!layer.bgColor &&
+          fx?.kind === "registro" && {
+            // Registro deslocado da risografia: a "segunda chapa" na cor da marca, sem desfoque.
+            shadowColor: fx.color,
+            shadowOpacity: 1,
+            shadowBlur: 0,
+            shadowOffsetX: fx.dx * c.W,
+            shadowOffsetY: fx.dy * c.W,
+            shadowEnabled: true,
+          })}
       />
     </Group>
   );
@@ -279,6 +302,14 @@ export function SlideStage({ slide, aspect, width, resolve, images, stageRef, ed
   const bgSource = slide.mediaId ? resolve(slide.mediaId) : undefined;
   const bg = drawable(bgSource?.url ? mediaKey(bgSource, slide.frameAt) : undefined);
   const bgSize = bg ? drawableSize(bg) : null;
+  const styled = slide.look && slide.look.id !== "classico" ? slide.look : undefined;
+  const scene = useMemo(() => {
+    if (!styled) return null;
+    // Caixa do texto principal (a faixa de papel da Colagem e o sublinhado acompanham o tamanho real).
+    const main = slide.layers.find((l): l is TextLayer => l.kind === "texto" && (l.role === "titulo" || l.role === "corpo" || l.role === "cta"));
+    const titleBox = main ? { y: main.y * H, h: main.text.split("\n").length * main.size * W * LINE_HEIGHT } : undefined;
+    return lookScene({ look: styled, W, H, title: main?.text ?? "", titleBox, hasPhoto: Boolean(slide.mediaId) });
+  }, [styled, slide.layers, slide.mediaId, W, H]);
 
   const common: NodeCommon = {
     W,
@@ -355,7 +386,11 @@ export function SlideStage({ slide, aspect, width, resolve, images, stageRef, ed
         <KLayer listening={editable}>
           <Group x={margin} y={margin} scaleX={scale} scaleY={scale} {...(margin && { clipX: 0, clipY: 0, clipWidth: W, clipHeight: H })}>
             <Rect name="bg" width={W} height={H} fill={slide.bg ?? "#23170f"} />
-            {bg && bgSize?.w && bgSize.h ? (
+            {scene ? (
+              <Group listening={false}>
+                <LookMarks marks={scene.under} photo={bg} fonts={fonts} />
+              </Group>
+            ) : bg && bgSize?.w && bgSize.h ? (
               <KImage name="bg" image={bg} width={W} height={H} crop={coverCrop(bgSize.w, bgSize.h, W, H)} />
             ) : null}
             {slide.layers.map((layer) => {
@@ -368,6 +403,7 @@ export function SlideStage({ slide, aspect, width, resolve, images, stageRef, ed
                       fonts={fonts}
                       hidden={edit?.editingId === layer.id}
                       onEdit={edit && !layer.locked ? edit.onEditText : undefined}
+                      look={slide.look}
                       {...common}
                     />
                   );
@@ -381,6 +417,11 @@ export function SlideStage({ slide, aspect, width, resolve, images, stageRef, ed
                   return <StickerNode key={layer.id} layer={layer} {...common} />;
               }
             })}
+            {scene && (
+              <Group listening={false}>
+                <LookMarks marks={scene.over} fonts={fonts} />
+              </Group>
+            )}
             {guides.x && <Line points={[W / 2, 0, W / 2, H]} stroke={GUIDE} strokeWidth={2 / scale} listening={false} />}
             {guides.y && <Line points={[0, H / 2, W, H / 2]} stroke={GUIDE} strokeWidth={2 / scale} listening={false} />}
           </Group>
@@ -415,7 +456,7 @@ export function SlideStage({ slide, aspect, width, resolve, images, stageRef, ed
           W={W}
           H={H}
           scale={scale}
-          family={familyOf(fonts, editingLayer)}
+          family={familyOf(fonts, editingLayer, slide.look)}
           onChange={(text) => edit.onChange(editingLayer.id, { text }, `text:${editingLayer.id}`)}
           onDone={() => edit.onEditText(null)}
         />

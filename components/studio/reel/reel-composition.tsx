@@ -18,6 +18,7 @@ import { fitLines, hookFontSize, keywordIndex, monogram, reelTheme, withAlpha, t
 import { CharacterLayer, CtaCharacter } from "./character-layer";
 import { DISPLAY, IMPACT, SANS } from "./fonts";
 import { Karaoke } from "./karaoke";
+import { lookCtaInk, LookCtaBackdrop, LookFinish, LookHook } from "./look-layer";
 import { reelTimeline, type ReelTake } from "./timeline";
 
 export type ReelProps = ReelInputProps;
@@ -237,17 +238,29 @@ function CtaCard({
   const name = props.brandName?.trim();
   const local = ctaLine;
   const showChar = Boolean(local && props.character);
+  // (E2) Estilo: o cartão usa o fundo do estilo; sobre a cor da marca, botão e selo invertem (contraste).
+  const look = props.look && props.look !== "classico" ? props.look : null;
+  const ink = look ? lookCtaInk(look, props.brandColor) : { text: "#ffffff", muted: withAlpha("#ffffff", 0.8) };
+  const onBrandBg = look === "recorte" || look === "bloco";
+  const btnBg = onBrandBg ? ink.text : theme.accent;
+  const btnInk = onBrandBg ? theme.accent : theme.onAccent;
   return (
     <AbsoluteFill style={{ opacity: interpolate(frame, [0, 5], [0, 1], { extrapolateRight: "clamp" }) }}>
-      {bgImage ? (
-        <Img src={bgImage} style={{ width: "100%", height: "100%", objectFit: "cover", filter: "blur(40px) saturate(1.3)", transform: "scale(1.25)" }} />
-      ) : null}
-      <AbsoluteFill
-        style={{
-          background: `linear-gradient(170deg, ${withAlpha(theme.deep, 0.7)} 0%, ${withAlpha(theme.ink, 0.82)} 55%, ${withAlpha(theme.ink, 0.95)} 100%)`,
-        }}
-      />
-      <AbsoluteFill style={{ background: `radial-gradient(circle at 50% 30%, ${withAlpha(theme.accent, 0.35)}, rgba(0,0,0,0) 60%)` }} />
+      {look ? (
+        <LookCtaBackdrop look={look} accent={props.brandColor} brandName={name} cta={props.cta} />
+      ) : (
+        <>
+          {bgImage ? (
+            <Img src={bgImage} style={{ width: "100%", height: "100%", objectFit: "cover", filter: "blur(40px) saturate(1.3)", transform: "scale(1.25)" }} />
+          ) : null}
+          <AbsoluteFill
+            style={{
+              background: `linear-gradient(170deg, ${withAlpha(theme.deep, 0.7)} 0%, ${withAlpha(theme.ink, 0.82)} 55%, ${withAlpha(theme.ink, 0.95)} 100%)`,
+            }}
+          />
+          <AbsoluteFill style={{ background: `radial-gradient(circle at 50% 30%, ${withAlpha(theme.accent, 0.35)}, rgba(0,0,0,0) 60%)` }} />
+        </>
+      )}
       <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", padding: `${SAFE.top}px ${SAFE.side}px ${SAFE.bottom}px` }}>
         {/* Marca */}
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", transform: `translateY(${(1 - enter) * -50}px)`, opacity: enter }}>
@@ -256,8 +269,8 @@ function CtaCard({
               width: 170,
               height: 170,
               borderRadius: "50%",
-              background: theme.accent,
-              color: theme.onAccent,
+              background: btnBg,
+              color: btnInk,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -276,17 +289,17 @@ function CtaCard({
                 fontFamily: DISPLAY,
                 fontWeight: 700,
                 fontSize: (name || props.handle || "").length > 20 ? 60 : 76,
-                color: "#ffffff",
+                color: ink.text,
                 textAlign: "center",
                 lineHeight: 1.05,
-                textShadow: "0 6px 24px rgba(0,0,0,0.4)",
+                textShadow: look ? undefined : "0 6px 24px rgba(0,0,0,0.4)",
               }}
             >
               {name || props.handle}
             </div>
           )}
           {name && props.handle && (
-            <div style={{ marginTop: 14, fontFamily: SANS, fontWeight: 600, fontSize: 38, color: withAlpha("#ffffff", 0.8) }}>{props.handle}</div>
+            <div style={{ marginTop: 14, fontFamily: SANS, fontWeight: 600, fontSize: 38, color: ink.muted }}>{props.handle}</div>
           )}
         </div>
         {/* Fala do personagem */}
@@ -308,8 +321,8 @@ function CtaCard({
             style={{
               transform: `translateY(${(1 - btn) * 90}px) scale(${(0.85 + 0.15 * btn) * pulse})`,
               opacity: Math.min(1, btn * 1.5),
-              background: theme.accent,
-              color: theme.onAccent,
+              background: btnBg,
+              color: btnInk,
               fontFamily: IMPACT,
               fontWeight: 800,
               fontSize: props.cta.length > 22 ? 56 : 68,
@@ -318,7 +331,7 @@ function CtaCard({
               textAlign: "center",
               padding: "30px 52px 34px",
               borderRadius: 999,
-              boxShadow: `0 22px 50px ${withAlpha(theme.accent, 0.45)}, 0 8px 20px rgba(0,0,0,0.35)`,
+              boxShadow: look ? "0 10px 0 rgba(0,0,0,0.25)" : `0 22px 50px ${withAlpha(theme.accent, 0.45)}, 0 8px 20px rgba(0,0,0,0.35)`,
             }}
           >
             {props.cta}
@@ -340,7 +353,7 @@ function CtaCard({
             <div style={{ borderRadius: 16, overflow: "hidden" }}>
               <QrCode url={props.ctaUrl} size={showChar ? 170 : 210} />
             </div>
-            <div style={{ fontFamily: SANS, fontWeight: 600, fontSize: 32, color: "#ffffff", lineHeight: 1.2, paddingRight: 12 }}>
+            <div style={{ fontFamily: SANS, fontWeight: 600, fontSize: 32, color: ink.text, lineHeight: 1.2, paddingRight: 12 }}>
               Aponte a<br />câmera
             </div>
           </div>
@@ -367,6 +380,7 @@ export function ReelComposition(input: ReelProps) {
   const { takes, hook } = props;
   const { fps } = useVideoConfig();
   const theme = reelTheme(props.brandColor);
+  const look = props.look && props.look !== "classico" ? props.look : null;
   const tl = reelTimeline(props, fps);
   const images = takes.filter((t) => t.kind === "image").map((t) => t.src);
   const firstImage = takes[0]?.kind === "image" ? takes[0].src : images[0];
@@ -395,6 +409,7 @@ export function ReelComposition(input: ReelProps) {
       <AbsoluteFill
         style={{ background: "linear-gradient(180deg, rgba(0,0,0,0.5) 0%, rgba(0,0,0,0) 32%, rgba(0,0,0,0) 52%, rgba(0,0,0,0.62) 100%)" }}
       />
+      {look && <LookFinish look={look} />}
       {tl.items.map((it, i) => {
         const text = takes[i].overlay.trim();
         if (!text) return null;
@@ -412,7 +427,12 @@ export function ReelComposition(input: ReelProps) {
       })}
       {hook.trim() && !charHook && tl.items[0] && (
         <Sequence from={0} durationInFrames={Math.min(tl.items[0].frames + Math.round(fps * 0.5), takesEnd)}>
-          <HookTitle text={hook.trim()} theme={theme} frames={Math.min(tl.items[0].frames + Math.round(fps * 0.5), takesEnd)} />
+          {look ? (
+            // (E2) Gancho como a capa desenhada do estilo, com o 1º corte na moldura.
+            <LookHook look={look} hook={hook.trim()} take={takes[0]} brandName={props.brandName} accent={props.brandColor} frames={Math.min(tl.items[0].frames + Math.round(fps * 0.5), takesEnd)} />
+          ) : (
+            <HookTitle text={hook.trim()} theme={theme} frames={Math.min(tl.items[0].frames + Math.round(fps * 0.5), takesEnd)} />
+          )}
         </Sequence>
       )}
       {props.character && (

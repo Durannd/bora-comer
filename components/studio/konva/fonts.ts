@@ -1,6 +1,8 @@
 // Fontes da marca para o canvas. O next/font gera nomes com hash ("__Inter_abc123"); lemos o valor real
 // das variáveis CSS (--font-inter / --font-fraunces) no <html> e garantimos que os pesos usados carregaram.
+import { lookFace, type SlideLook } from "@/convex/lib/looks";
 import type { Slide, TextLayer } from "@/convex/lib/slides";
+import { LOOK_FAMILIES, lookFontsReady } from "../looks/fonts";
 
 export const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
 
@@ -17,14 +19,19 @@ export function brandFonts(): BrandFonts {
   };
 }
 
-export const familyOf = (fonts: BrandFonts, layer: Pick<TextLayer, "font">) => (layer.font === "display" ? fonts.display : fonts.sans);
+/** Família do texto: a do estilo do slide (impacto, mono, mão) ou a da marca (Inter/Fraunces). */
+export function familyOf(fonts: BrandFonts, layer: Pick<TextLayer, "font" | "role">, look?: SlideLook): string {
+  const face = lookFace(look, layer);
+  return face === "display" ? fonts.display : face === "sans" ? fonts.sans : LOOK_FAMILIES[face];
+}
 
 /** Espera as fontes (e os pesos) que os textos dos slides usam. Nunca rejeita: na pior hipótese usa o fallback. */
 export async function loadSlideFonts(slides: Slide[], fonts = brandFonts()): Promise<void> {
   if (typeof document === "undefined" || !document.fonts) return;
   const wanted = new Set<string>();
   for (const s of slides)
-    for (const l of s.layers) if (l.kind === "texto" && l.text.trim()) wanted.add(`${l.weight} 40px ${familyOf(fonts, l)}`);
+    for (const l of s.layers) if (l.kind === "texto" && l.text.trim()) wanted.add(`${l.weight} 40px ${familyOf(fonts, l, s.look)}`);
+  if (slides.some((s) => s.look)) await lookFontsReady();
   await Promise.all([...wanted].map((font) => document.fonts.load(font).catch(() => undefined)));
   await document.fonts.ready;
 }

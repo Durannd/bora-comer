@@ -2,6 +2,7 @@
 // segunda foto, figurinha). A ordem do array é a ordem de desenho: a última camada fica por cima.
 // Lógica pura, compartilhada pelo editor (navegador), pela exportação em PNG e pela mutation.
 import { v } from "convex/values";
+import { shapeRoleValidator, slideLookValidator, textRoleValidator, type ShapeRole, type SlideLook, type TextRole } from "./lookTypes";
 import { fitLines } from "./reelStyle";
 
 export type Aspect = "1:1" | "4:5" | "9:16";
@@ -29,6 +30,8 @@ export type TextLayer = {
   font?: "sans" | "display";
   /** Travada: não arrasta, não redimensiona e não apaga pelo teclado. */
   locked?: boolean;
+  /** Papel do texto derivado da Nina (título, número…): o estilo visual reposiciona por papel. */
+  role?: TextRole;
 };
 
 export type ShapeKind = "retangulo" | "circulo" | "selo" | "faixa";
@@ -48,6 +51,7 @@ export type ShapeLayer = {
   /** Cantos arredondados como fração do lado menor (0–0.5). Só no retângulo. */
   radius?: number;
   locked?: boolean;
+  role?: ShapeRole;
 };
 
 /** Segunda foto da biblioteca por cima do fundo (ex.: outro prato), recortada como object-fit: cover. */
@@ -90,6 +94,8 @@ export type Slide = {
   frameAt?: number;
   /** Cor de fundo quando não há foto (ou enquanto carrega). */
   bg?: string;
+  /** Estilo visual (fundo, moldura da foto, tipografia). Sem ele: o Clássico (foto inteira + pílulas). */
+  look?: SlideLook;
   layers: Layer[];
 };
 
@@ -159,6 +165,7 @@ export const textLayerValidator = v.object({
   rotation: v.optional(v.number()),
   font: v.optional(v.union(v.literal("sans"), v.literal("display"))),
   locked: v.optional(v.boolean()),
+  role: v.optional(textRoleValidator),
 });
 export const shapeLayerValidator = v.object({
   id: v.string(),
@@ -173,6 +180,7 @@ export const shapeLayerValidator = v.object({
   opacity: v.optional(v.number()),
   radius: v.optional(v.number()),
   locked: v.optional(v.boolean()),
+  role: v.optional(shapeRoleValidator),
 });
 export const imageLayerValidator = v.object({
   id: v.string(),
@@ -202,6 +210,7 @@ export const slideValidator = v.object({
   publicPath: v.optional(v.string()),
   frameAt: v.optional(v.number()),
   bg: v.optional(v.string()),
+  look: v.optional(slideLookValidator),
   layers: v.array(layerValidator),
 });
 
@@ -284,6 +293,7 @@ export function normalizeLayer<L extends Layer>(layer: L): L {
         ...(l.bgColor !== undefined && { bgColor: l.bgColor }),
         ...(l.maxWidth !== undefined && { maxWidth: clamp(l.maxWidth, 0.2, 1) }),
         ...(l.font === "display" && { font: "display" as const }),
+        ...(l.role && { role: l.role }),
       };
       break;
     case "forma":
@@ -295,6 +305,7 @@ export function normalizeLayer<L extends Layer>(layer: L): L {
         fill: l.fill,
         ...(l.opacity !== undefined && { opacity: clamp(l.opacity, 0.05, 1) }),
         ...radius(l.radius),
+        ...(l.role && { role: l.role }),
       };
       break;
     case "imagem":
@@ -353,7 +364,7 @@ export function deriveSlides(post: DerivablePost): { aspect: Aspect; slides: Sli
   const hook = post.hook.trim().slice(0, LIMITS.text);
   const title = (text: string, id: string, patch: Partial<TextLayer> = {}) => {
     const size = patch.size ?? (text.length > 48 ? 0.078 : text.length > 26 ? 0.092 : 0.11);
-    return textLayer(balanced(text, size, DEFAULT_MAX_WIDTH, true), { font: "display", weight: 800, bgColor: INK_PILL, align: "left", x: 0.5, y: 0.7, ...patch, size }, id);
+    return textLayer(balanced(text, size, DEFAULT_MAX_WIDTH, true), { font: "display", weight: 800, bgColor: INK_PILL, align: "left", x: 0.5, y: 0.7, role: "titulo", ...patch, size }, id);
   };
   if (post.format === "reel") {
     const first = post.takes[0];
@@ -377,12 +388,12 @@ export function deriveSlides(post: DerivablePost): { aspect: Aspect; slides: Sli
       // Capa: o gancho é o título (o texto do corte só entra se não houver gancho).
       const text = (hook || t.overlay.trim()).slice(0, LIMITS.text);
       const layers: Layer[] = text ? [title(text, "l0-0")] : [];
-      if (many) layers.push(textLayer("Arrasta pro lado →", { size: 0.036, weight: 700, bgColor: BRAND_PILL, align: "right", x: 0.69, y: 0.92, maxWidth: 0.5 }, "l0-1"));
+      if (many) layers.push(textLayer("Arrasta pro lado →", { size: 0.036, weight: 700, bgColor: BRAND_PILL, align: "right", x: 0.69, y: 0.92, maxWidth: 0.5, role: "arrasta" }, "l0-1"));
       return { mediaId: t.mediaId, ...frame(t), layers };
     }
     const text = t.overlay.trim().slice(0, LIMITS.text);
-    const layers: Layer[] = text ? [textLayer(balanced(text, 0.064), { size: 0.064, weight: 800, bgColor: INK_PILL, align: "left", x: 0.5, y: 0.84 }, `l${i}-0`)] : [];
-    if (many) layers.push(textLayer(`${i + 1}/${total}`, { size: 0.032, weight: 700, bgColor: INK_PILL, x: 0.885, y: 0.055, maxWidth: 0.2 }, `l${i}-1`));
+    const layers: Layer[] = text ? [textLayer(balanced(text, 0.064), { size: 0.064, weight: 800, bgColor: INK_PILL, align: "left", x: 0.5, y: 0.84, role: "corpo" }, `l${i}-0`)] : [];
+    if (many) layers.push(textLayer(`${i + 1}/${total}`, { size: 0.032, weight: 700, bgColor: INK_PILL, x: 0.885, y: 0.055, maxWidth: 0.2, role: "numero" }, `l${i}-1`));
     return { mediaId: t.mediaId, ...frame(t), layers };
   });
   if (cta && many) {
@@ -393,11 +404,11 @@ export function deriveSlides(post: DerivablePost): { aspect: Aspect; slides: Sli
       ...frame(first),
       layers: [
         // Foto da capa escurecida por inteiro (sem bordas de faixa) + chamada grande no centro.
-        shapeLayer("retangulo", { x: 0.5, y: 0.5, w: 1.02, h: 1.02, fill: "#23170f", opacity: 0.74, radius: 0 }, `l${i}-0`),
-        noPill(textLayer(balanced(cta, cta.length > 30 ? 0.085 : 0.105, 0.86, true), { font: "display", size: cta.length > 30 ? 0.085 : 0.105, weight: 800, y: 0.46, maxWidth: 0.86 }, `l${i}-1`)),
-        shapeLayer("retangulo", { x: 0.5, y: 0.6, w: 0.16, h: 0.008, fill: "#e9a23b", radius: 0.5 }, `l${i}-2`),
-        noPill(textLayer("Salva este post pra não esquecer", { size: 0.036, weight: 700, color: "#fbf7f2", y: 0.67, maxWidth: 0.8 }, `l${i}-3`)),
-        textLayer(`${total}/${total}`, { size: 0.032, weight: 700, bgColor: INK_PILL, x: 0.885, y: 0.055, maxWidth: 0.2 }, `l${i}-4`),
+        shapeLayer("retangulo", { x: 0.5, y: 0.5, w: 1.02, h: 1.02, fill: "#23170f", opacity: 0.74, radius: 0, role: "veu" }, `l${i}-0`),
+        noPill(textLayer(balanced(cta, cta.length > 30 ? 0.085 : 0.105, 0.86, true), { font: "display", size: cta.length > 30 ? 0.085 : 0.105, weight: 800, y: 0.46, maxWidth: 0.86, role: "cta" }, `l${i}-1`)),
+        shapeLayer("retangulo", { x: 0.5, y: 0.6, w: 0.16, h: 0.008, fill: "#e9a23b", radius: 0.5, role: "fio" }, `l${i}-2`),
+        noPill(textLayer("Salva este post pra não esquecer", { size: 0.036, weight: 700, color: "#fbf7f2", y: 0.67, maxWidth: 0.8, role: "apoio" }, `l${i}-3`)),
+        textLayer(`${total}/${total}`, { size: 0.032, weight: 700, bgColor: INK_PILL, x: 0.885, y: 0.055, maxWidth: 0.2, role: "numero" }, `l${i}-4`),
       ],
     });
   }

@@ -2,109 +2,117 @@
 
 Hack Brasil 2026 · Trilha Logística & automação · Demo: https://boca-a-boca-ten.vercel.app
 
-**Ritmo:** a narração em pt-BR corre a uns 2,5 palavras por segundo, então o roteiro todo tem **cerca de 380 palavras de narração (uns 2:30 falados, com folga para as pausas)**. Se uma cena estourar, corte a última frase da narração dela.
+**Ritmo:** a narração em pt-BR corre a uns 2,5 palavras por segundo. O roteiro tem **cerca de 390 palavras de narração**, o que dá uns 2:35 falados e deixa folga para as pausas. Se uma cena estourar, corte a última frase da narração dela.
 
-**Tom:** conversa de colega, frases curtas, sem jargão. Diga sempre "exemplo" quando o dado for de exemplo.
+**Tom:** conversa de colega, frases curtas, sem jargão. Quando o dado for de exemplo, diga "exemplo".
 
-**Fio da história:** Boca a Boca = social media + influencer numa plataforma só. O menu tem seis telas — **Hoje, Reputação, Estúdio, Inteligência, Copiloto, Ajustes** — e o vídeo passa por elas nessa ordem de importância, sem abrir telas antigas (`/plano`, `/visibilidade` etc. só redirecionam).
+**Fio da história:** Boca a Boca é **social media + influencer numa plataforma só**. O dono não precisa abrir o app: ele fala com a plataforma pelo **WhatsApp**, e ela cria, publica e responde sozinha, decidindo **com base nos dados do próprio negócio**. Quem aparece nos vídeos é o **personagem da marca**, que pode ser o próprio dono. Telas do app: **Hoje, Reputação, Estúdio, Inteligência, Copiloto, Ajustes**.
 
 ---
 
 ## Checklist antes de gravar
 
-- [ ] **Resetar a demo**: em Ajustes → Negócio, colar o token de admin e clicar em **Criar demo Bora Comer** (recria tudo do zero).
-- [ ] **Token de admin no navegador**: confirmar que o campo "Token de administrador" está preenchido nesta aba, senão recriar demo e subir mídia falham.
-- [ ] **Subir mídia real de comida** no Estúdio: pelo menos 6 fotos e 2 vídeos curtos de hambúrguer, batata e salão. Esperar a análise da Nina terminar (status "pronto").
-- [ ] **Rodar um ciclo**: clicar em **Atualizar análise** e esperar o escritório ficar ocioso. Depois, conferir no **Hoje** que o Plano da semana tem ações.
-- [ ] **Medir a visibilidade**: clicar em **Inteligência → Nas IAs → Medir agora** antes de gravar. Anotar os números reais e preencher os `[colchetes]` deste roteiro.
-- [ ] **Página pública no ar**: abrir `/n/bora-comer` numa aba anônima e conferir que carrega (destaques, FAQ, avaliações). Se houver FAQ em rascunho, clicar em **Publicar FAQ** em Inteligência antes de gravar.
-- [ ] **Testar a pergunta do copiloto** uma vez ("o que tão reclamando de mim?") e clicar em **Nova conversa** antes de gravar.
-- [ ] **Não configurar `IG_USER_ID`/`IG_ACCESS_TOKEN`** no Convex. Assim a publicação e as métricas ficam simuladas e rotuladas, como o vídeo diz.
-- [ ] **Conferir o orçamento do dia**: o ensaio gasta unidades. Se precisar, gravar num dia "limpo" ou subir `DAILY_BUDGET_UNITS` temporariamente.
-- [ ] **Fechar as outras abas e apps**: o escritório 3D (Ajustes → Agentes) pesa, e notificações aparecem na gravação.
-- [ ] Navegador em 1440×900, zoom 100%, modo claro, sem extensões visíveis. Microfone testado.
+- [ ] **WhatsApp com token válido.** Sem token o Zap não responde. Gere o token antes, em developers.facebook.com → app Boca a Boca → WhatsApp → Configuração da API → Gerar token. Ele vale 24 h. Grave a cena do Zap logo depois.
+- [ ] **Telefone do WhatsApp de teste na equipe da demo.** O número de teste da Meta não entrega mensagem para +55. Use um telefone estrangeiro cadastrado (hoje o da Yuki) ou o número próprio +55, se já estiver ligado.
+- [ ] **Resetar a demo:** em Ajustes → Negócio, colar o token de admin e clicar em **Criar demo Bora Comer**. Isso recria o personagem "Seu Bora" e a página pública.
+- [ ] **Mídia real de comida no Estúdio:** pelo menos 6 fotos e 2 vídeos curtos. Espere o status "pronto".
+- [ ] **Rodar um ciclo:** clicar em **Atualizar análise** e esperar o escritório ficar ocioso.
+- [ ] **Medir a visibilidade:** Inteligência → Nas IAs → **Medir agora**. Anote os números reais e preencha os `[colchetes]`.
+- [ ] **Deixar um Reel pronto** com o personagem, como plano B se o Zap falhar: peça "faz um Reel do smash com o Seu Bora" no Copiloto e gere o vídeo no Estúdio.
+- [ ] **Publicação é real:** a demo publica de verdade no Instagram @boracomer.demo. Só aprove o que pode ir ao ar.
+- [ ] Navegador em 1440×900, zoom 100%, modo claro, sem notificações. Celular com o WhatsApp espelhado ou gravado à parte, na vertical.
 
 ---
 
 ## Cenas
 
-### 1 · 0:00–0:20 · A dor
-**Tela:** **Hoje** com o Bora Comer carregado. Câmera lenta passando por "O que fazer agora" e pelos números de reputação (Google, iFood, Reclame Aqui, Instagram).
+### 1 · 0:00–0:15 · A dor e a promessa
+**Tela:** close no celular com o WhatsApp aberto e, ao lado, o **Hoje** do Bora Comer.
 
-**Narração (≈45 palavras):**
-> Em seis de cada dez pequenos negócios, uma pessoa só cuida de todo o digital. As avaliações chegam no Google, no iFood, no Reclame Aqui e no Instagram. E restaurante responde só uma em cada quatro. Não falta vontade. Falta tempo.
+**Narração (≈40 palavras):**
+> Dono de comércio pequeno não tem tempo de ser social media, nem coragem de virar influencer. O Boca a Boca faz as duas coisas por ele. E faz pelo lugar onde ele já está o dia inteiro: o WhatsApp.
 
-**Legendas:** "1 pessoa · 4 canais" → "Restaurantes respondem 24% das avaliações"
-
----
-
-### 2 · 0:20–0:45 · Integrações → fila única (Reputação)
-**Tela:** Abrir **Reputação**. Mostrar a lista unificada com o canal de cada avaliação e o selo "exemplo". Clicar numa reclamação de iFood ("batata murcha") e mostrar o rascunho de resposta da Lia. Clicar em **Aprovar**.
-
-**Narração (≈60 palavras):**
-> O Boca a Boca é um conector e orquestrador do trabalho digital de qualquer comércio local. Ele puxa tudo para uma fila única. Aqui, a Lia já leu cada avaliação, separou os temas e escreveu a resposta. Eu só aprovo. Este restaurante é fictício, então as avaliações são de exemplo. Com um negócio real, entram pela API do Google e por conectores autorizados.
-
-**Legendas:** "Integrações → fila única → aprovação humana → ação" · selo "exemplo" destacado
+**Legendas:** "Social media + influencer numa plataforma só"
 
 ---
 
-### 3 · 0:45–1:15 · Diagnóstico + plano, tudo no Hoje
-**Tela:** **Hoje** → cartão do diagnóstico do Davi. Clicar em **Por quê?** para mostrar as avaliações que viraram evidência. Rolar até o **Plano da semana**, na mesma tela (checklist imersivo, um cartão por vez). Num cartão, clicar em **Fazer por mim** e mostrar o agente trabalhando. Marcar uma ação como feita para ver a comemoração.
+### 2 · 0:15–0:50 · Tudo pelo WhatsApp (o coração)
+**Tela:** no celular, o dono manda **"faz um Reel do smash e responde as avaliações boas"**.
+1. O agente responde com a lista "Vou fazer 2 coisas… Confirma?" e o dono toca em ✅.
+2. Mensagens curtas avisam o andamento de cada tarefa.
+3. Cerca de 1 minuto depois, **o vídeo do Reel chega no próprio Zap** com o botão **Aprovar e publicar**.
+4. Corte para o dono escrevendo **"pode publicar sozinho daqui pra frente"** e o agente confirmando que guardou a preferência.
+
+**Narração (≈80 palavras):**
+> Ele pede do jeito que fala. Dois pedidos numa mensagem viram duas tarefas, com uma confirmação só. Se alguma falhar, a plataforma tenta de novo sozinha. Em um minuto, o Reel chega pronto aqui no Zap, já renderizado, para aprovar com um toque. E se o dono não quiser aprovar toda vez, é só dizer. A plataforma lembra. Só o número cadastrado manda, e a conversa é a mesma do app.
+
+**Legendas:** "Vários pedidos, uma confirmação" · "Reel renderizado no servidor" · "Autonomia por fala" · "Só o número cadastrado"
+
+> Plano B, se o Zap falhar: grave a mesma conversa no **Copiloto** do app e mostre o selo "via WhatsApp" de uma conversa anterior.
+
+---
+
+### 3 · 0:50–1:20 · Conteúdo que nasce dos dados (Estúdio)
+**Tela:** **Estúdio → Conteúdo**. Abra o post que a Nina acabou de criar e dê zoom no motivo, que começa com **"Dado: …"** (por exemplo, "6 avaliações elogiam o sabor" ou "carrossel rende mais que Reel na sua página"). Dê play no Reel: gancho com palavra destacada, legenda karaokê e cartão final com QR do WhatsApp.
 
 **Narração (≈65 palavras):**
-> O Davi transforma reclamação em diagnóstico. As contas são feitas em código, não pela IA, e cada ação mostra a evidência. Se a reclamação é batata murcha, isso vira tarefa de cozinha, não de marketing. A Maya monta o plano da semana com prazo realista. Quando dá para delegar, eu clico em "Fazer por mim" e o agente faz.
+> A Nina não posta no escuro. Ela cruza o Instagram, as avaliações, os concorrentes e o que as IAs falam da casa, e escolhe o formato pelo dado. Ela mostra o porquê. Usa só fotos e vídeos reais, e não repete a mesma foto toda hora. O Reel sai pronto: gancho, legenda e o caminho até o WhatsApp.
 
-**Legendas:** "Métricas calculadas em código" · "Evidência clicável" · "Fazer por mim"
-
----
-
-### 4 · 1:15–1:45 · Copiloto em linguagem natural (melhor momento)
-**Tela:** Abrir o **Copiloto**. Digitar devagar: **"o que tão reclamando de mim?"**. Dar zoom nos chips de ferramenta que aparecem (por exemplo `buscar_avaliacoes`, `resumo_avaliacoes`) e depois na resposta com números e o aviso de avaliações de exemplo. Em seguida, pedir **"aprova a resposta da batata"** e mostrar o **cartão de confirmação**, sem clicar ainda.
-
-**Narração (≈70 palavras):**
-> E se eu só quiser perguntar? O copiloto entende português de gente. Olha os chips: ele está consultando os dados de verdade do negócio, não inventando. A resposta vem com números, e ele avisa quando a avaliação é de exemplo. Quando eu peço para fazer alguma coisa, ele não faz sozinho. Aparece um cartão, e nada muda até eu confirmar.
-
-**Legendas:** "Tool calling sobre os seus dados" · "Escrita só com a sua confirmação"
-
-> Os nomes exatos dos chips dependem da pergunta. Grave o que aparecer, sem forçar.
+**Legendas:** "Cada post cita o dado que o motivou" · "Só mídia real, sem repetir"
 
 ---
 
-### 5 · 1:45–2:15 · Estúdio: mídia real + editor + neuromarketing
-**Tela:** **Estúdio** → biblioteca com as fotos reais que você subiu. Abrir um post da Nina e mostrar o roteiro e os **chips de princípio** (por exemplo, prova social ou ancoragem), com a explicação. Abrir o **editor de carrossel**, mexer num texto sobre a foto real e trocar o alinhamento. Mostrar a trava barrando uma oferta inventada (digitar "cupom 50% off" na legenda e ver o alerta).
+### 4 · 1:20–1:55 · O influencer da marca (Personagem)
+**Tela:** **Estúdio → Personagem**.
+1. Gire o "Seu Bora" e troque cabelo, avental e cor da marca.
+2. Mostre um mascote, a coxinha ou o gato.
+3. Clique em **Escanear meu rosto** e use uma selfie de alguém da equipe.
+4. Escolha uma voz e toque em **Ouvir amostra**.
+5. Corte para o Reel com o personagem **abrindo o vídeo**, depois **no cantinho comentando** e por fim **chamando para o Zap** no final.
 
-**Narração (≈70 palavras):**
-> No Estúdio, nada de comida feita por IA. A Nina assiste às fotos e vídeos reais da casa e monta o roteiro ou o carrossel. Cada escolha segue um princípio de neuromarketing, e ela mostra qual e por quê. Eu ajusto no editor. E se alguém inventar um cupom que não existe, a trava barra antes de publicar.
+**Narração (≈75 palavras):**
+> Faltava o que cria conexão: um rosto. Todo comércio ganha o seu influencer digital, como a Lu do Magalu. Dá para montar estilo The Sims, escolher um mascote ou escanear o rosto do dono, porque muito dono é a alma da loja. Ele ganha voz e aparece nos Reels na medida certa: abre o vídeo, comenta no canto e chama para o pedido. Nunca toma a tela do produto.
 
-**Legendas:** "Só mídia real" · "Princípios de neuromarketing explicados" · "Trava anti-promessa"
-
----
-
-### 6 · 2:15–2:45 · Inteligência: ser encontrado pelas IAs (o "uau")
-**Tela:** **Inteligência → Nas IAs** com a medição já feita. Mostrar a taxa de menção do Bora Comer (**0%**) e a lista de **quem aparece no lugar**: hamburguerias reais de Curitiba citadas pelo Gemini. Abrir as **fontes citadas** e deixar as **Search Suggestions do Google** visíveis na tela. Clicar em **Gerar conteúdo-resposta** e, no cartão **Sua página para IA e Google**, abrir `/n/bora-comer` (a página que a plataforma publicou, com FAQ e dados estruturados).
-
-**Narração (≈70 palavras):**
-> Agora, a pergunta que quase ninguém faz: quando o cliente pergunta a uma IA onde comer, você aparece? A Vera pergunta ao Gemini com busca do Google, várias vezes. O Bora Comer aparece em zero por cento, e está certo, porque ele não existe. Mas olha quem aparece: [N] hamburguerias reais de Curitiba e as fontes que a IA usou. E a plataforma não só mede: ela escreve a resposta e publica a página que a IA lê.
-
-**Legendas:** "Gemini + Google Search: [0 de N] respostas citam o Bora Comer" · "Quem aparece no seu lugar" · "A plataforma publica por você"
-
-> Se a cota de busca tiver acabado, a tela mostra "memória do modelo". Nesse caso, diga isso na narração ou meça de novo antes de gravar.
+**Legendas:** "Personalização estilo The Sims" · "Rosto do dono por selfie" · "Voz por IA" · "Aparece no máximo 35% do vídeo"
 
 ---
 
-### 7 · 2:45–3:00 · Fechamento
-**Tela:** Voltar ao **Hoje**, no bloco **O que a plataforma fez sozinha** (trabalho poupado + agentes agora). Fechar com o logo e a URL.
+### 5 · 1:55–2:30 · Inteligência que vira ação
+**Tela:** **Inteligência**.
+1. Em **Concorrentes**, clique em **Contra-atacar** num concorrente e mostre o post gerado com "por que isso te destaca".
+2. Em **Nas IAs**, mostre a taxa de menção de **0%** e quem aparece no lugar.
+3. Clique em **Gerar conteúdo-resposta** e abra **/n/bora-comer**, a página que a plataforma publicou para o Google e as IAs lerem.
+
+**Narração (≈75 palavras):**
+> Dado solto não serve para nada, então aqui tudo vira ação. O concorrente bomba com Reel de bastidor e leva crítica na entrega? A plataforma monta o contra-ataque. Quando perguntam ao Gemini onde comer no bairro, o Bora Comer aparece em zero de [N] respostas. Faz sentido, porque ele é fictício. A plataforma não só mede: escreve a resposta, publica a página que a IA lê e transforma a pergunta em post.
+
+**Legendas:** "Concorrente → contra-ataque" · "Gemini + Google Search: 0 de [N]" · "Página para IA publicada por você"
+
+---
+
+### 6 · 2:30–2:48 · Reputação e o "fez sozinho"
+**Tela:** **Reputação**, com a fila única de avaliações de Google, iFood e Instagram, os rascunhos da Lia e o selo "exemplo". Volte ao **Hoje**, no bloco **O que a plataforma fez sozinha**.
 
 **Narração (≈35 palavras):**
-> Boca a Boca: social media e influencer numa plataforma só. Integrações, fila única, aprovação humana, ação. Gemini, tendências, clima e busca já são reais. Google, Instagram e iFood estão prontos, só falta a chave do dono. E tudo que é exemplo vem marcado.
+> As avaliações chegam numa fila só, já com resposta escrita. Avaliação ruim vira alerta na hora no WhatsApp. No fim do dia, o dono recebe um resumo do que foi feito sozinho.
 
-**Legendas:** "Integrações → fila única → aprovação humana → ação" · "Real hoje: Gemini · Trends · Open-Meteo · Vera com busca · copiloto" · "Pronto com chave: Places · Apify · Instagram" · boca-a-boca-ten.vercel.app
+**Legendas:** "Fila única" · "Alerta na hora" · "Resumo diário no Zap"
+
+---
+
+### 7 · 2:48–3:00 · Fechamento
+**Tela:** logo, URL e o personagem acenando.
+
+**Narração (≈20 palavras):**
+> Boca a Boca: social media e influencer numa plataforma só. O dono fala no Zap, e o comércio aparece todo dia.
+
+**Legendas:** boca-a-boca-ten.vercel.app
 
 ---
 
 ## Notas de honestidade (não negociáveis)
 
-- Nunca diga que as avaliações, os concorrentes ou os criadores da demo são reais. São **exemplo**.
-- Nunca diga que o post "foi publicado no Instagram". Sem conta conectada, a publicação é **simulada**, e as métricas também.
-- Os números da Vera precisam vir da medição real feita antes de gravar. Não reaproveite números de outro dia.
-- Não abra o vídeo com GEO nem com Parcerias. O "uau" da Vera fica para o fim.
+- Avaliações, concorrentes e criadores da demo são **exemplo**. Nunca diga que são reais.
+- O post publicado vai de verdade para a conta de teste @boracomer.demo. Não diga que foi para o perfil de um restaurante real.
+- Os números da Vera precisam vir da medição feita antes de gravar. Não reaproveite números de outro dia.
+- O WhatsApp usa o número de teste da Meta. Se perguntarem, o número +55 próprio é a próxima etapa.

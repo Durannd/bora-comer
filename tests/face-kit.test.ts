@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { actingBlinkAt, buildActing, headAt, MIN_HOLD, upperAt } from "../convex/lib/acting";
 import { normalizeFaceKit } from "../convex/lib/characterCatalog";
 import { bestShift, compositePatch, extractPatch, faceKitKind } from "../convex/lib/faceKit";
+import { patchesFromVariants } from "../convex/lib/faceKitGen";
 import type { Rgba } from "../convex/lib/portraitImage";
 import { pcmToWav } from "../convex/lib/wav";
 import { classifyWindow, CUE_MIN_MS, enforceMinimum, mouthCuesFromText, mouthCuesFromWav, shapeAtMs, voiceRange, visemeFeatures } from "../convex/lib/visemes";
@@ -209,6 +210,28 @@ describe("recorte por diferença", () => {
     expect(extractPatch(base, base)).toBeNull();
     const all = img(W, W, (x, y) => (tex(x, y)[3] ? [20, 200, 20, 255] : [0, 0, 0, 0]));
     expect(extractPatch(base, all)).toBeNull();
+  });
+
+  it("boca que mexeu nos olhos é recortada da linha da boca para baixo; a parte de cima não pega a boca", () => {
+    const paint = (rects: Array<[number, number, number, number, [number, number, number]]>) =>
+      img(W, W, (x, y) => {
+        const t = tex(x, y);
+        if (!t[3]) return t;
+        for (const [x0, y0, x1, y1, c] of rects) if (x >= x0 && x < x1 && y >= y0 && y < y1) return [...c, 255];
+        return t;
+      });
+    const MOUTH: [number, number, number, number, [number, number, number]] = [100, 160, 160, 190, [40, 20, 20]];
+    const EYES: [number, number, number, number, [number, number, number]] = [90, 80, 170, 100, [250, 250, 250]];
+    const out = patchesFromVariants(base, {
+      mouth: { fechada: paint([MOUTH]), o: paint([[110, 165, 150, 195, [60, 20, 30]]]), aberta: paint([[100, 160, 160, 200, [30, 10, 10]], EYES]) },
+      upper: { sobrancelhas: paint([EYES, [100, 170, 160, 185, [0, 0, 0]]]) },
+    });
+    expect(out.rejected).toEqual([]);
+    // A boca aberta não leva os olhos junto.
+    expect(out.mouth.aberta!.box[1]).toBeGreaterThan(120);
+    // A parte de cima não leva a boca.
+    expect(out.upper.sobrancelhas!.box[3]).toBeLessThan(190);
+    expect(out.upper.sobrancelhas!.box[1]).toBeLessThanOrEqual(80);
   });
 
   it("tipo do personagem para os prompts", () => {

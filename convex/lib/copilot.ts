@@ -1,5 +1,6 @@
 // Copiloto Boca: lógica pura (sem I/O) do chat com function calling — declarações de ferramentas,
 // compactação dos resultados, janela de histórico e embrulho anti-injeção. Testado em tests/copilot.test.ts.
+import { LOOK_IDS } from "./lookTypes";
 import { isMessagingChannel, PROVIDER_LABEL } from "./messaging/types";
 import { isCompetitorSentence, promisesIn } from "./guards";
 import { can, ROLE_INFO, type Capability, type Role } from "./permissions";
@@ -251,6 +252,21 @@ export const TOOLS: ToolDef[] = [
     name: "editar_legenda",
     description: "Troca a legenda de um post que ainda não foi publicado. Escreva a legenda inteira, sem prometer ofertas não cadastradas.",
     parameters: obj({ post_id: str("id do post."), legenda: str("Legenda nova completa (até 2200 caracteres).") }, ["post_id", "legenda"]),
+    write: true,
+    perm: "conteudo_criar",
+  },
+  {
+    name: "mudar_estilo",
+    description:
+      'Troca o estilo visual de um post não publicado (carrossel e Reel): fundo, moldura da foto e tipografia. Use quando o dono pedir "muda o estilo", "deixa mais moderno", "mais elegante", "cara de cardápio". Estilos: classico, editorial (revista, educativo), recorte (foto em adesivo, produto), risografia (papel com grão, pôster), colagem (polaroide e fita, bastidor), rabisco (anotações à mão), bloco (blocos de cor, alcance), comanda (oferta e preço), quadro (lousa, cardápio do dia). Sem estilo claro, use "proximo" e passe o pedido do dono.',
+    parameters: obj(
+      {
+        post_id: str("id do post."),
+        estilo: str("Estilo novo, ou proximo para a Nina escolher pelo pedido.", [...LOOK_IDS, "proximo"]),
+        pedido: str("O que o dono pediu, nas palavras dele (ex.: 'deixa mais moderno')."),
+      },
+      ["post_id", "estilo"],
+    ),
     write: true,
     perm: "conteudo_criar",
   },
@@ -526,6 +542,7 @@ const WRITE_FAIL_LABEL: Record<string, string> = {
   publicar_agora: "publicar o post",
   rejeitar_post: "rejeitar o post",
   editar_legenda: "trocar a legenda",
+  mudar_estilo: "trocar o estilo do post",
   reagendar_post: "reagendar o post",
   criar_rascunho_post: "pedir o post à Nina",
 };

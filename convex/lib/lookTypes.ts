@@ -59,4 +59,6 @@ export const postLookValidator = v.object({
   reason: v.string(),
   by: v.union(v.literal("nina"), v.literal("dono")),
   at: v.number(),
+  /** Nome do negócio no momento da escolha (cabeçalho do Editorial/Comanda), igual no app e no servidor. */
+  brand: v.optional(v.string()),
 });

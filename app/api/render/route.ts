@@ -3,6 +3,7 @@
 //   POST /api/render          → { kind: "reel", inputProps }   → dispara o MP4 (detached) e devolve { id }
 //                               { kind: "slides", inputProps } → gera um JPEG por slide e devolve { urls }
 // Protegido por `Authorization: Bearer <RENDER_SECRET>`. Progresso do Reel em GET /api/render/[id].
+import { LOOK_IDS } from "@/convex/lib/lookTypes";
 import { renderMediaOnVercel, renderStillOnVercel, uploadToVercelBlob } from "@remotion/vercel";
 import { z } from "zod";
 import { REEL_FPS, reelTimeline } from "@/components/studio/reel/timeline";
@@ -90,6 +91,8 @@ const reelBody = z.object({
     ctaUrl: url.optional(),
     character: character.optional(),
     narration: z.array(narrationBlock).max(34).optional(),
+    // E2: estilo visual (sem ele o zod descartaria a chave e o servidor sairia no Clássico).
+    look: z.enum(LOOK_IDS).optional(),
   }),
 });
 const slidesBody = z.object({

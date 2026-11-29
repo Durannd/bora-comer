@@ -1,5 +1,7 @@
 // Copiloto Boca: chat do dono com function calling (Gemini) sobre os dados do app.
 // Leitura executa direto; escrita só vira proposta (cartão) e executa em confirmAction.
+import { LOOK_IDS } from "./lib/lookTypes";
+import { LOOKS, nextLook, type LookId } from "./lib/looks";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
@@ -98,6 +100,7 @@ import {
 } from "./lib/tenancy";
 import { insertVisibilityAction, startVisibility } from "./vera";
 import {
+  applyLook,
   approveWithChoice,
   blockedApproveMessage,
   notePublishRequest,
@@ -982,6 +985,7 @@ async function describeWrite(
     case "publicar_agora":
     case "rejeitar_post":
     case "editar_legenda":
+    case "mudar_estilo":
     case "reagendar_post":
     case "gerar_link_whatsapp": {
       const pid = db.normalizeId("posts", s("post_id"));
@@ -1037,6 +1041,15 @@ async function describeWrite(
         const promises = inventedPromises(legenda, await profileTextFor(db, businessId));
         if (promises.length) return { erro: `a legenda promete ${promises.join(", ")}, que não está nas ofertas cadastradas` };
         return { label: `Trocar a legenda de ${title}`, args: { post_id: p._id, legenda } };
+      }
+      if (tool === "mudar_estilo") {
+        // E2: "deixa mais moderno" / "muda o estilo": estilo dito ou o próximo pelo pedido.
+        if (p.status !== "aprovacao" && p.status !== "rascunho") return { erro: "só dá para mudar o estilo antes de aprovar" };
+        const current = p.look?.id ?? "classico";
+        const asked = s("estilo");
+        const id = (LOOK_IDS as readonly string[]).includes(asked) ? (asked as LookId) : nextLook(current, s("pedido"));
+        if (id === current) return { erro: `o post já está no estilo ${LOOKS[id].label}` };
+        return { label: `Trocar o estilo de ${title} para ${LOOKS[id].label} (${LOOKS[id].hint.toLowerCase()})`, args: { post_id: p._id, estilo: id } };
       }
       if (tool === "reagendar_post") {
         // P1: post ainda na fila não é "reagendado" (só mudaria o horário, sem aprovar nem publicar nunca).
@@ -1327,6 +1340,14 @@ async function executeWrite(
     case "editar_legenda":
       await ctx.db.patch(args.post_id as Id<"posts">, { caption: args.legenda as string });
       return "legenda trocada";
+    case "mudar_estilo": {
+      const post = (await ctx.db.get(args.post_id as Id<"posts">))!;
+      const id = args.estilo as LookId;
+      await applyLook(ctx, post, id, "dono", `Pedido no chat: ${LOOKS[id].label}.`);
+      return post.format === "reel"
+        ? `estilo trocado para ${LOOKS[id].label}; gere o vídeo de novo no Estúdio para o MP4 sair no estilo novo`
+        : `estilo trocado para ${LOOKS[id].label} em todos os slides`;
+    }
     case "reagendar_post": {
       const id = args.post_id as Id<"posts">;
       const post = (await ctx.db.get(id))!;

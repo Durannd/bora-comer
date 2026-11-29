@@ -755,14 +755,14 @@ export function balancedFor(text: string, size: number, maxWidth: number, face: 
     .join("\n");
 }
 
-type StyledPost = Parameters<typeof deriveSlides>[0] & { look?: { id: LookId } | null };
+type StyledPost = Parameters<typeof deriveSlides>[0] & { look?: { id: LookId; brand?: string } | null };
 
 /** Slides derivados do roteiro já com o estilo do post (Clássico quando não há). */
 export function deriveStyledSlides(post: StyledPost, opts: RestyleOptions = {}) {
   const derived = deriveSlides(post);
   const id = post.look?.id;
   if (!id || id === "classico") return derived;
-  return { ...derived, slides: restyleSlides(derived.slides, id, opts) };
+  return { ...derived, slides: restyleSlides(derived.slides, id, { brand: post.look?.brand, ...opts }) };
 }
 
 /** Estilo atual dos slides (o do primeiro), ou Clássico. */

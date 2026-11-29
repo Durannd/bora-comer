@@ -9,7 +9,7 @@
 // <Img>, SVG simples (path, text) e filtros CSS comuns. Nada de mix-blend, máscara ou clip-path.
 import { Video } from "@remotion/media";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { AbsoluteFill, cancelRender, continueRender, delayRender, Img, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, continueRender, delayRender, Img, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import {
   balancedFor,
   INK,

@@ -40,7 +40,6 @@ import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { errorMessage } from "@/lib/errors";
 import {
   ASPECTS,
-  deriveSlides,
   duplicateSlide,
   historyOf,
   imageLayer,
@@ -77,6 +76,8 @@ import {
   type StickerLayer,
   type TextLayer,
 } from "@/convex/lib/slides";
+import { deriveStyledSlides, restyleSlides, slidesLook, type LookId } from "@/convex/lib/looks";
+import { LookPicker } from "./look-picker";
 import { cn } from "@/lib/utils";
 import { GuardChips, useProfileText } from "./guard-chips";
 import { MediaPicker } from "./media-picker";
@@ -93,6 +94,8 @@ export type EditablePost = {
   hashtags: string[];
   slides?: Slide[];
   aspect?: Aspect;
+  /** E2: estilo visual do post (a Nina escolhe; o dono troca no seletor "Estilo"). */
+  look?: { id: LookId; brand?: string; reason?: string; by?: "nina" | "dono" } | null;
   takes: Array<{ mediaId: Id<"media">; start: number; end: number; overlay: string; url: string | null; kind: "image" | "video" }>;
 };
 
@@ -113,7 +116,7 @@ const slug = (s: string) =>
     .slice(0, 40) || "post";
 
 function initialDraft(post: EditablePost): Draft {
-  const derived = post.slides?.length ? { slides: post.slides, aspect: post.aspect ?? "4:5" } : deriveSlides(post);
+  const derived = post.slides?.length ? { slides: post.slides, aspect: post.aspect ?? "4:5" } : deriveStyledSlides(post);
   return { aspect: post.aspect ?? derived.aspect, slides: derived.slides, caption: post.caption, hashtags: post.hashtags.join(" ") };
 }
 
@@ -403,6 +406,16 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
               Slide {active + 1}/{draft.slides.length}
             </span>
           </div>
+
+          <LookPicker
+            slides={draft.slides}
+            aspect={draft.aspect}
+            resolve={resolve}
+            value={slidesLook(draft.slides)}
+            brand={post.look?.brand}
+            reason={post.look?.by === "nina" && post.look.id === slidesLook(draft.slides) ? `A Nina escolheu: ${post.look.reason}` : undefined}
+            onChange={(id) => apply((d) => ({ ...d, slides: restyleSlides(d.slides, id, { brand: post.look?.brand }) }))}
+          />
 
           <div className="flex flex-wrap justify-center gap-1.5" role="toolbar" aria-label="Adicionar ao slide">
             <Button size="sm" variant="outline" className={TAP} onClick={addText} disabled={full}>

@@ -7,7 +7,7 @@ import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { useCan } from "@/hooks/use-business";
 import { reelInputProps } from "@/convex/lib/render";
-import { deriveSlides } from "@/convex/lib/slides";
+import { deriveStyledSlides } from "@/convex/lib/looks";
 import { errorMessage, UserError } from "@/lib/errors";
 import type { IgState, PostRow } from "./post-meta";
 import { renderAndUploadSlides } from "./publish-slides";
@@ -34,7 +34,7 @@ export function usePostActions(post: PostRow, { ig, handle }: { ig: IgState; han
   // slides usa os slides derivados do roteiro (gancho + texto de cada corte), os MESMOS que o editor
   // abre — senão a foto crua iria ao ar sem o texto que a prévia mostra.
   const derived = useMemo(
-    () => (post.format !== "reel" && !post.slides?.length && post.takes.length ? deriveSlides(post) : null),
+    () => (post.format !== "reel" && !post.slides?.length && post.takes.length ? deriveStyledSlides(post) : null),
     [post],
   );
   const feedSlides = post.format !== "reel" ? (post.slides?.length ? post.slides : (derived?.slides ?? null)) : null;

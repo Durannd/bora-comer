@@ -28,7 +28,9 @@ import { hasOwnHourData, postingPlan, suggestSlots } from "./lib/postingTimes";
 import { linksByPost } from "./links";
 import { engagementRate, learnings, simulateMetrics, type Metrics, type PostFeatures } from "./lib/learning";
 import { docMutation, docQuery, guestOwnerFromAuth, tenantQuery, viewerOf, visibleToViewer, type Tenant } from "./lib/tenancy";
-import { aspectValidator, LIMITS, normalizeSlides, parseHashtags, slideValidator, validateSlides } from "./lib/slides";
+import { aspectValidator, LIMITS, normalizeSlides, parseHashtags, slideValidator, validateSlides, type Slide } from "./lib/slides";
+import { lookIdValidator, postLookValidator } from "./lib/lookTypes";
+import { LOOKS, restyleSlides, slidesLook, type LookId } from "./lib/looks";
 import { markMediaUsed, publicMediaUrl } from "./media";
 import { hasGemini } from "./lib/gemini";
 import { judgeWithGemini } from "./lib/promiseJudge";
@@ -82,6 +84,8 @@ export const insert = internalMutation({
     ),
     // Biblioteca por visitante: quem pediu o post (convidado da demo). Sem ele, vale a identidade da chamada.
     createdByUserId: v.optional(v.id("users")),
+    // E2: estilo visual escolhido pela Nina (com o motivo).
+    look: v.optional(postLookValidator),
   },
   handler: async (ctx, args) => {
     // A tendência pode ter sido apagada/recalculada pelo Radar entre o clique e a gravação.
@@ -220,13 +224,47 @@ export const saveSlides = postMutation({
     }
     // Slides mudaram: os JPEGs gerados na aprovação anterior ficam velhos e nunca podem ser publicados.
     for (const id of post.slideImages ?? []) await ctx.storage.delete(id).catch(() => undefined);
+    // E2: o dono trocou o estilo no Estúdio (vale para todos os slides): registra quem escolheu.
+    const chosen = slidesLook(resolved);
+    const lookPatch =
+      chosen !== (post.look?.id ?? "classico")
+        ? { look: { id: chosen, reason: `Escolhido no Estúdio: ${LOOKS[chosen].label}.`, by: "dono" as const, at: Date.now(), ...(post.look?.brand && { brand: post.look.brand }) } }
+        : {};
     await ctx.db.patch(postId, {
+      ...lookPatch,
       slides: resolved,
       slideImages: undefined,
       aspect,
       ...(caption !== undefined && { caption }),
       ...(hashtags !== undefined && { hashtags: parseHashtags(hashtags.join(" ")) }),
     });
+  },
+});
+
+/**
+ * E2: troca o estilo visual do post (carrossel e Reel). Slides já existentes são reestilizados (textos do
+ * dono intactos); JPEGs antigos saem; Reel já gerado volta para prévia (o vídeo novo sai com o estilo novo).
+ */
+export async function applyLook(ctx: MutationCtx, post: Doc<"posts">, id: LookId, by: "nina" | "dono", reason: string): Promise<void> {
+  if (post.status !== "rascunho" && post.status !== "aprovacao") throw new ConvexError("Só dá para mudar o estilo antes de aprovar.");
+  const business = await ctx.db.get(post.businessId);
+  const brand = post.look?.brand ?? business?.name;
+  const slides = post.slides?.length ? restyleSlides(post.slides as Slide[], id, { brand }) : undefined;
+  for (const sid of post.slideImages ?? []) await ctx.storage.delete(sid).catch(() => undefined);
+  const videoStale = post.format === "reel" && post.render.status === "pronto" && (post.look?.id ?? "classico") !== id;
+  await ctx.db.patch(post._id, {
+    look: { id, reason: reason.slice(0, 300), by, at: Date.now(), ...(brand && { brand }) },
+    ...(slides && { slides: slides as NonNullable<Doc<"posts">["slides"]>, slideImages: undefined }),
+    ...(videoStale && { render: { status: "preview" as const } }),
+  });
+}
+
+export const setLook = postMutation({
+  perm: "conteudo_criar",
+  args: { look: lookIdValidator },
+  handler: async (ctx, { look }) => {
+    assertPostVisible(ctx);
+    await applyLook(ctx, ctx.doc, look, "dono", `Escolhido no Estúdio: ${LOOKS[look].label}.`);
   },
 });
 

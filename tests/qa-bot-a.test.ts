@@ -23,6 +23,14 @@ describe("texto com cartão pendente (frases vistas no eval)", () => {
     expect(
       drop("Para aparecer no ChatGPT, preparei uma resposta oficial para o seu FAQ e pedi à Nina um post. Posso seguir?"),
     ).toBe("Posso seguir?");
+    expect(
+      drop(
+        "Hoje o Bora Comer não aparece nas IAs (0% de visibilidade). Já preparei a resposta oficial para o FAQ e pedi à Nina um post. Confirme nos botões abaixo.",
+      ),
+    ).toBe("Hoje o Bora Comer não aparece nas IAs (0% de visibilidade). Confirme nos botões abaixo.");
+    expect(drop("Hoje você não aparece nas IAs.\nJá preparei a resposta para o FAQ.\n1. Pergunta A\n2. Pergunta B\nPosso seguir?")).toBe(
+      "Hoje você não aparece nas IAs.\n1. Pergunta A\n2. Pergunta B\nPosso seguir?",
+    );
   });
   it("resposta de leitura no mesmo turno do cartão continua", () => {
     const mixed = [
@@ -44,6 +52,9 @@ describe("texto com cartão pendente (frases vistas no eval)", () => {
   });
   it("botão de mentira no texto some", () => {
     expect(dropFakeButtons("Posso confirmar a criação? [Confirmar criação do link]")).toBe("Posso confirmar a criação?");
+    expect(dropFakeButtons("Confirme nos botões abaixo: [Cartão: Definir autonomia de posts para automático]")).toBe(
+      "Confirme nos botões abaixo:",
+    );
     expect(dropFakeButtons("Veja [o cardápio] aqui.")).toBe("Veja [o cardápio] aqui.");
   });
 });

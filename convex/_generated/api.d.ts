@@ -76,6 +76,7 @@ import type * as lib_messaging_core from "../lib/messaging/core.js";
 import type * as lib_messaging_telegram from "../lib/messaging/telegram.js";
 import type * as lib_messaging_types from "../lib/messaging/types.js";
 import type * as lib_messaging_whatsapp from "../lib/messaging/whatsapp.js";
+import type * as lib_narration from "../lib/narration.js";
 import type * as lib_niche from "../lib/niche.js";
 import type * as lib_nurture from "../lib/nurture.js";
 import type * as lib_permissions from "../lib/permissions.js";
@@ -219,6 +220,7 @@ declare const fullApi: ApiFromModules<{
   "lib/messaging/telegram": typeof lib_messaging_telegram;
   "lib/messaging/types": typeof lib_messaging_types;
   "lib/messaging/whatsapp": typeof lib_messaging_whatsapp;
+  "lib/narration": typeof lib_narration;
   "lib/niche": typeof lib_niche;
   "lib/nurture": typeof lib_nurture;
   "lib/permissions": typeof lib_permissions;

@@ -243,6 +243,18 @@ export function PostDetails({ a, business, profileText }: { a: PostActions; busi
       </div>
 
       {post.metrics && <Metrics metrics={post.metrics} realClicks={post.realWhatsappClicks} />}
+      {!post.metrics && post.igBasic && (
+        // Real, mas parcial: sem a permissão de insights a API só devolve curtidas e comentários.
+        <dl className="bg-muted/40 grid grid-cols-2 gap-x-3 gap-y-1 rounded-xl p-3 text-sm">
+          <dt className="text-muted-foreground">Curtidas</dt>
+          <dd className="text-right tabular-nums">{post.igBasic.likes.toLocaleString("pt-BR")}</dd>
+          <dt className="text-muted-foreground">Comentários</dt>
+          <dd className="text-right tabular-nums">{post.igBasic.comments.toLocaleString("pt-BR")}</dd>
+          <dd className="text-muted-foreground col-span-2 text-xs">
+            reais, do Instagram · alcance e salvamentos chegam quando o token tiver permissão de insights
+          </dd>
+        </dl>
+      )}
 
       {(post.status === "agendado" || post.status === "publicado") && post.cta.channel.toLowerCase() === "whatsapp" && (
         <TrackedLinkButton businessId={post.businessId} postId={post._id} existing={post.trackedLink} />
@@ -276,17 +288,28 @@ function Metrics({ metrics, realClicks }: { metrics: NonNullable<PostRow["metric
       <dd className="text-right tabular-nums">{metrics.likes.toLocaleString("pt-BR")}</dd>
       <dt className="text-muted-foreground">Salvamentos</dt>
       <dd className="text-right tabular-nums">{metrics.saves.toLocaleString("pt-BR")}</dd>
-      <dt className="text-muted-foreground">Cliques no WhatsApp{metrics.source === "simulado" ? " (simulado)" : ""}</dt>
-      <dd className="text-right tabular-nums">{metrics.whatsappClicks.toLocaleString("pt-BR")}</dd>
+      {/* O Instagram não mede cliques no WhatsApp: no post real vale só o link rastreado (abaixo). */}
+      {metrics.source === "simulado" && (
+        <>
+          <dt className="text-muted-foreground">Cliques no WhatsApp (simulado)</dt>
+          <dd className="text-right tabular-nums">{metrics.whatsappClicks.toLocaleString("pt-BR")}</dd>
+        </>
+      )}
       {realClicks !== null && (
         <>
           <dt className="text-basil font-medium">Cliques reais (link)</dt>
           <dd className="text-basil text-right font-medium tabular-nums">{realClicks.toLocaleString("pt-BR")}</dd>
         </>
       )}
-      {metrics.source === "simulado" && (
-        <dd className="text-muted-foreground col-span-2 text-xs">métricas simuladas · Instagram não conectado</dd>
+      {metrics.views !== undefined && metrics.source === "instagram" && (
+        <>
+          <dt className="text-muted-foreground">Visualizações</dt>
+          <dd className="text-right tabular-nums">{metrics.views.toLocaleString("pt-BR")}</dd>
+        </>
       )}
+      <dd className="text-muted-foreground col-span-2 text-xs">
+        {metrics.source === "simulado" ? "métricas simuladas · post de demonstração, não foi ao Instagram" : "métricas reais do Instagram"}
+      </dd>
     </dl>
   );
 }

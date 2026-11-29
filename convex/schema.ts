@@ -334,9 +334,14 @@ export default defineSchema({
         saves: v.number(),
         shares: v.number(),
         whatsappClicks: v.number(),
+        // Visualizações (Insights `views`, substituto de plays/impressions). Só real.
+        views: v.optional(v.number()),
         collectedAt: v.number(),
       }),
     ),
+    // Curtidas e comentários REAIS do post no Instagram (lista de mídias, sem permissão de insights).
+    // Separado de `metrics` porque não tem alcance: não entra no engajamento nem nas conclusões.
+    igBasic: v.optional(v.object({ likes: v.number(), comments: v.number(), collectedAt: v.number() })),
     createdAt: v.number(),
     // JPEGs dos slides gerados no navegador ao aprovar (1 → IMAGE, 2+ → CAROUSEL na Graph API).
     slideImages: v.optional(v.array(v.id("_storage"))),
@@ -857,6 +862,8 @@ export default defineSchema({
     reach: v.number(),
     engaged: v.number(),
     interactions: v.number(),
+    // Visualizações em 28 dias (`views`, substituto de impressions, descontinuado em abr/2025).
+    views: v.optional(v.number()),
     // false quando a API não liberou os insights da conta (permissão instagram_manage_insights): números acima ficam 0 e a tela mostra "—".
     accountInsightsOk: v.boolean(),
     mediaAnalyzed: v.number(),

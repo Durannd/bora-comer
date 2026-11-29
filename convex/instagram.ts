@@ -8,8 +8,12 @@ import { hasInstagram, instagramCreds, type Rows } from "./ingest/credentials";
 import { fetchJson } from "./ingest/http";
 import {
   ACCOUNT_METRICS,
+  ACCOUNT_VIEWS_METRIC,
   aggregateMedia,
+  basicCounts,
   graphBase,
+  INSIGHTS_PERMISSION_WARNING,
+  isInsightsPermissionError,
   MAX_SYNC_MEDIA,
   MEDIA_METRICS,
   parseAccountInsights,
@@ -126,7 +130,7 @@ export const sync = internalAction({
       // Janela de 28 dias (o endpoint aceita até 30 entre since/until).
       const until = Math.floor(Date.now() / 1000);
       const since = until - 28 * 86400;
-      let insights = { reach: 0, engaged: 0, interactions: 0 };
+      let insights = { reach: 0, engaged: 0, interactions: 0, views: 0 };
       let accountInsightsOk = true;
       try {
         insights = parseAccountInsights(
@@ -139,7 +143,25 @@ export const sync = internalAction({
         );
       } catch (error) {
         accountInsightsOk = false;
-        warnings.push(`Insights da conta indisponíveis (${(error as Error).message.slice(0, 120)})`);
+        const message = (error as Error).message;
+        warnings.push(
+          isInsightsPermissionError(message) ? INSIGHTS_PERMISSION_WARNING : `Insights da conta indisponíveis (${message.slice(0, 120)})`,
+        );
+      }
+      let views: number | undefined;
+      if (accountInsightsOk) {
+        try {
+          views = parseAccountInsights(
+            await graphGet(
+              base,
+              `${encodeURIComponent(creds.igUserId)}/insights`,
+              { metric: ACCOUNT_VIEWS_METRIC, period: "day", metric_type: "total_value", since: String(since), until: String(until) },
+              creds.token,
+            ),
+          ).views;
+        } catch {
+          views = undefined; // sem views a tela mostra "—"; o resto dos insights segue valendo
+        }
       }
 
       const mediaRes = await graphGet<{ data?: RawMedia[] }>(
@@ -151,19 +173,28 @@ export const sync = internalAction({
       const media = (mediaRes.data ?? []).filter((m) => m?.id).slice(0, MAX_SYNC_MEDIA);
       const perMedia: Array<{ id: string; insights: MediaInsights | null }> = [];
       let failed = 0;
+      let denied = false;
       for (const m of media) {
+        // Token sem permissão de insights: não adianta tentar mídia por mídia (todas dão #10).
+        if (denied) {
+          failed++;
+          perMedia.push({ id: m.id, insights: null });
+          continue;
+        }
         try {
           // Uma métrica inválida derruba a chamada inteira; MEDIA_METRICS vale para FEED e REELS.
           perMedia.push({
             id: m.id,
             insights: parseMediaInsights(await graphGet(base, `${m.id}/insights`, { metric: MEDIA_METRICS.join(",") }, creds.token)),
           });
-        } catch {
+        } catch (error) {
           failed++;
           perMedia.push({ id: m.id, insights: null });
+          if (isInsightsPermissionError((error as Error).message)) denied = true;
         }
       }
-      if (failed) warnings.push(`${failed} de ${media.length} posts sem insights (antigos, de álbum ou sem permissão)`);
+      if (denied && !warnings.includes(INSIGHTS_PERMISSION_WARNING)) warnings.push(INSIGHTS_PERMISSION_WARNING);
+      if (failed && !denied) warnings.push(`${failed} de ${media.length} posts sem insights (antigos ou de álbum)`);
       const stats = media.map((m, i) => toMediaStat(m, perMedia[i].insights));
       const { byFormat, byHour, topMedia } = aggregateMedia(stats);
 
@@ -172,7 +203,10 @@ export const sync = internalAction({
         snapshot: {
           ...(account.username ? { username: account.username } : {}),
           followers: account.followers_count ?? 0,
-          ...insights,
+          reach: insights.reach,
+          engaged: insights.engaged,
+          interactions: insights.interactions,
+          ...(views !== undefined ? { views } : {}),
           accountInsightsOk,
           mediaAnalyzed: media.length,
           byFormat,
@@ -198,10 +232,13 @@ export const sync = internalAction({
                   comments: p.insights.comments,
                   saves: p.insights.saves,
                   shares: p.insights.shares,
+                  views: p.insights.views,
                 },
               ]
             : [],
         ),
+        // Curtidas e comentários públicos (sem insights): reais, mesmo sem a permissão de insights.
+        mediaBasic: media.map((m) => ({ id: m.id, ...basicCounts(m) })),
       });
       await ctx.runMutation(internal.ingest.store.finishRun, {
         runId: ingestRunId,
@@ -240,6 +277,7 @@ export const saveSnapshot = internalMutation({
       reach: v.number(),
       engaged: v.number(),
       interactions: v.number(),
+      views: v.optional(v.number()),
       accountInsightsOk: v.boolean(),
       mediaAnalyzed: v.number(),
       byFormat: v.object({ reel: formatStat, carrossel: formatStat, foto: formatStat }),
@@ -258,10 +296,19 @@ export const saveSnapshot = internalMutation({
       warnings: v.optional(v.array(v.string())),
     }),
     mediaMetrics: v.array(
-      v.object({ id: v.string(), reach: v.number(), likes: v.number(), comments: v.number(), saves: v.number(), shares: v.number() }),
+      v.object({
+        id: v.string(),
+        reach: v.number(),
+        likes: v.number(),
+        comments: v.number(),
+        saves: v.number(),
+        shares: v.number(),
+        views: v.optional(v.number()),
+      }),
     ),
+    mediaBasic: v.optional(v.array(v.object({ id: v.string(), likes: v.number(), comments: v.number() }))),
   },
-  handler: async (ctx, { businessId, snapshot, mediaMetrics }) => {
+  handler: async (ctx, { businessId, snapshot, mediaMetrics, mediaBasic }) => {
     const now = Date.now();
     await ctx.db.insert("socialSnapshots", { businessId, at: now, ...snapshot });
     // Mantém ~90 dias de histórico.
@@ -272,15 +319,21 @@ export const saveSnapshot = internalMutation({
     for (const s of old) await ctx.db.delete(s._id);
     // Posts publicados por nós: métricas reais substituem qualquer coisa anterior.
     const byId = new Map(mediaMetrics.map((m) => [m.id, m]));
-    if (!byId.size) return 0;
+    const basicById = new Map((mediaBasic ?? []).map((m) => [m.id, m]));
+    if (!byId.size && !basicById.size) return 0;
     const posts = await ctx.db
       .query("posts")
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
       .collect();
     let updated = 0;
     for (const p of posts) {
+      const basic = p.igMediaId ? basicById.get(p.igMediaId) : undefined;
+      if (basic) await ctx.db.patch(p._id, { igBasic: { likes: basic.likes, comments: basic.comments, collectedAt: now } });
       const m = p.igMediaId ? byId.get(p.igMediaId) : undefined;
-      if (!m) continue;
+      if (!m) {
+        if (basic) updated++;
+        continue;
+      }
       const { id: _id, ...values } = m;
       void _id;
       await ctx.db.patch(p._id, {

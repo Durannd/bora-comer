@@ -56,6 +56,8 @@ export type Dossie = {
     melhorFormato: { format: Formato; vs: Formato; ratio: number; metric: "alcance" | "engajamento" } | null;
     topPosts: Array<{ caption: string; format: Formato; reach: number }>;
     melhoresHoras: number[];
+    /** false: token sem permissão de insights — alcance desconhecido (não zero); interações são curtidas + comentários reais. */
+    insightsOk?: boolean;
   } | null;
   visibilidade: {
     score: number | null;
@@ -177,6 +179,7 @@ export function buildDossie(input: DossieInput): Dossie {
       melhorFormato,
       topPosts: s.topMedia.slice(0, 3).map((m) => ({ caption: m.caption.slice(0, 80), format: m.format, reach: m.reach })),
       melhoresHoras,
+      insightsOk: s.accountInsightsOk,
     };
     if (melhorFormato)
       fatos.push({
@@ -313,9 +316,15 @@ export function dossieToPrompt(d: Dossie, max = 2500): string {
   }
   if (d.instagram) {
     const ig = d.instagram;
-    const fmt = ig.formatos.map((f) => `${FORMAT_LABEL[f.format]} ${f.count} posts, alcance médio ${f.avgReach}`).join("; ");
-    lines.push(`INSTAGRAM: ${ig.followers} seguidores${ig.followersDelta !== null ? ` (${ig.followersDelta >= 0 ? "+" : ""}${ig.followersDelta})` : ""}. ${fmt}.`);
-    if (ig.topPosts.length) lines.push(`Top posts: ${ig.topPosts.map((p) => `${FORMAT_LABEL[p.format]} "${p.caption.slice(0, 50)}" (${p.reach})`).join(" | ")}`);
+    const noReach = ig.insightsOk === false;
+    const fmt = ig.formatos
+      .map((f) => `${FORMAT_LABEL[f.format]} ${f.count} posts, ${noReach ? `${f.avgInteractions} curtidas+comentários em média` : `alcance médio ${f.avgReach}`}`)
+      .join("; ");
+    lines.push(
+      `INSTAGRAM: ${ig.followers} seguidores${ig.followersDelta !== null ? ` (${ig.followersDelta >= 0 ? "+" : ""}${ig.followersDelta})` : ""}. ${fmt}.${noReach ? " (alcance indisponível: token sem permissão de insights; não cite alcance)" : ""}`,
+    );
+    if (ig.topPosts.length && !noReach)
+      lines.push(`Top posts: ${ig.topPosts.map((p) => `${FORMAT_LABEL[p.format]} "${p.caption.slice(0, 50)}" (${p.reach})`).join(" | ")}`);
   }
   if (d.visibilidade?.perguntasSemMarca.length)
     lines.push(

@@ -124,7 +124,7 @@ export function InstagramPanel({ businessId }: { businessId: Id<"businesses"> })
       hint={`Dados reais do Instagram · atualizado ${formatDateTime(s.at)} · ${s.mediaAnalyzed} posts analisados`}
       action={action}
     >
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Tile label="Seguidores" value={n(s.followers)}>
           <div className="mt-1 flex items-center gap-2">
             <Sparkline points={followers} />
@@ -139,6 +139,7 @@ export function InstagramPanel({ businessId }: { businessId: Id<"businesses"> })
         <Tile label="Alcance (28 dias)" value={s.accountInsightsOk ? n(s.reach) : "—"} />
         <Tile label="Contas engajadas (28 dias)" value={s.accountInsightsOk ? n(s.engaged) : "—"} />
         <Tile label="Interações (28 dias)" value={s.accountInsightsOk ? n(s.interactions) : "—"} />
+        <Tile label="Visualizações (28 dias)" value={s.accountInsightsOk && s.views !== undefined ? n(s.views) : "—"} />
       </div>
 
       <div className="mt-5 grid gap-5 lg:grid-cols-3">
@@ -155,7 +156,9 @@ export function InstagramPanel({ businessId }: { businessId: Id<"businesses"> })
                       {FORMAT_LABEL[f]} <span className="text-muted-foreground">({s.byFormat[f].count})</span>
                     </span>
                     <span className="tabular-nums">
-                      {n(s.byFormat[f].avgInteractions)} interações · {n(s.byFormat[f].avgReach)} alcance
+                      {n(s.byFormat[f].avgInteractions)} interações
+                      {/* Sem insights o alcance é desconhecido (não zero). */}
+                      {s.accountInsightsOk ? ` · ${n(s.byFormat[f].avgReach)} alcance` : ""}
                     </span>
                   </div>
                   <span className="bg-muted mt-1 block h-1.5 overflow-hidden rounded-full">

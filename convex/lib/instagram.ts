@@ -28,6 +28,8 @@ export function graphBase(token: string): string {
 }
 
 export const ACCOUNT_METRICS = ["reach", "accounts_engaged", "total_interactions"] as const;
+/** Pedido à parte: se a API recusar `views`, o alcance (pedido acima) não se perde. */
+export const ACCOUNT_VIEWS_METRIC = "views";
 export const MEDIA_METRICS = ["reach", "likes", "comments", "saved", "shares", "total_interactions", "views"] as const;
 
 type InsightItem = { name?: string; values?: Array<{ value?: unknown }>; total_value?: { value?: unknown } };
@@ -46,11 +48,11 @@ export function insightValues(res: unknown): Record<string, number> {
   return out;
 }
 
-export type AccountInsights = { reach: number; engaged: number; interactions: number };
+export type AccountInsights = { reach: number; engaged: number; interactions: number; views: number };
 
 export function parseAccountInsights(res: unknown): AccountInsights {
   const v = insightValues(res);
-  return { reach: v.reach ?? 0, engaged: v.accounts_engaged ?? 0, interactions: v.total_interactions ?? 0 };
+  return { reach: v.reach ?? 0, engaged: v.accounts_engaged ?? 0, interactions: v.total_interactions ?? 0, views: v.views ?? 0 };
 }
 
 export type MediaInsights = {
@@ -173,6 +175,24 @@ export function preferredHours(byHour: HourStat[] | undefined, minCount = 3): nu
     .slice(0, 2)
     .map((h) => h.hour);
 }
+
+/**
+ * Erro #10 ("Application does not have permission") nos insights = o token não tem a permissão de
+ * insights (Facebook Login: instagram_manage_insights + pages_read_engagement; Instagram Login:
+ * instagram_business_manage_insights). Não é post antigo nem álbum: é o token.
+ */
+export function isInsightsPermissionError(message: string): boolean {
+  return /\(#10\)|"code":\s*10\b|does not have permission/i.test(message);
+}
+
+export const INSIGHTS_PERMISSION_WARNING =
+  "Token do Instagram sem permissão de insights (instagram_manage_insights + pages_read_engagement; no Instagram Login, instagram_business_manage_insights): alcance, salvamentos e visualizações reais não chegam. Curtidas e comentários reais, sim.";
+
+/** Curtidas e comentários públicos da mídia (campos like_count/comments_count, só instagram_basic). */
+export const basicCounts = (m: Pick<RawMedia, "like_count" | "comments_count">) => ({
+  likes: num(m.like_count),
+  comments: num(m.comments_count),
+});
 
 // ---------- Publicação ----------
 

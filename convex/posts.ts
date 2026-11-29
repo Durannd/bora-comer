@@ -3,7 +3,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { instagramCreds, type Rows } from "./ingest/credentials";
+import { hasInstagram, instagramCreds, type Rows } from "./ingest/credentials";
 import { fetchJson } from "./ingest/http";
 import {
   captionWithTags,
@@ -20,13 +20,16 @@ import {
   publishPlan,
   publishTextOf,
   reelPayload,
+  basicCounts,
   type PublishPlan,
+  type RawMedia,
 } from "./lib/instagram";
+import { igStatus, simulatedReason, summarizeLearnings } from "./lib/metricsSource";
 import { isFoodNiche } from "./lib/niche";
 import { bestSlot, formatWhenBr, MAX_AHEAD_MS, MIN_LEAD_MS, slotReason } from "./lib/schedule";
 import { hasOwnHourData, postingPlan, suggestSlots } from "./lib/postingTimes";
 import { linksByPost } from "./links";
-import { engagementRate, learnings, simulateMetrics, type Metrics, type PostFeatures } from "./lib/learning";
+import { simulateMetrics, type Metrics, type PostFeatures } from "./lib/learning";
 import { docMutation, docQuery, guestOwnerFromAuth, tenantQuery, viewerOf, visibleToViewer, type Tenant } from "./lib/tenancy";
 import { aspectValidator, LIMITS, normalizeSlides, parseHashtags, slideValidator, validateSlides } from "./lib/slides";
 import { markMediaUsed, publicMediaUrl } from "./media";
@@ -356,12 +359,12 @@ export async function approveWithChoice(
   post: Doc<"posts">,
   choice: ApprovalChoice,
   owner: OwnerChoiceTarget,
-  demo: boolean,
+  simulated: boolean,
 ): Promise<string> {
   if (typeof choice === "number" && (choice < Date.now() + MIN_LEAD_MS || choice > Date.now() + MAX_AHEAD_MS))
     throw new ConvexError("Escolha um horário entre daqui a 5 minutos e os próximos 60 dias.");
-  const nowText = demo
-    ? "publicando agora (na demo é simulado); eu aviso aqui quando sair, com o link"
+  const nowText = simulated
+    ? "publicando agora (simulado: sem Instagram conectado); eu aviso aqui quando sair, com o link"
     : "publicando agora no Instagram; eu aviso aqui quando sair, com o link";
   if (post.status === "aprovacao") {
     // QA-F1: a trava vem ANTES: post bloqueado nunca vira "aprovado e publicando" (as saídas são as 3 do aviso).
@@ -420,7 +423,7 @@ export const approveWith = postMutation({
   args: { quando: v.union(v.literal("agora"), v.literal("sugerido"), v.number()) },
   handler: async (ctx, { quando }) => {
     assertPostVisible(ctx);
-    return approveWithChoice(ctx, ctx.doc, quando, { channel: "web" }, Boolean(ctx.tenant.business.isDemo));
+    return approveWithChoice(ctx, ctx.doc, quando, { channel: "web" }, await publishIsSimulated(ctx, ctx.tenant.business));
   },
 });
 
@@ -459,6 +462,15 @@ export const publishNow = postMutation({
 });
 
 /** Antecipa a publicação de um post já aprovado (Estúdio e WhatsApp). */
+/** A publicação deste negócio é simulada? Só quando não há Instagram (a demo com a conta do servidor publica de verdade). */
+export async function publishIsSimulated(ctx: QueryCtx, business: Doc<"businesses">): Promise<boolean> {
+  const rows = await ctx.db
+    .query("integrations")
+    .withIndex("by_business", (q) => q.eq("businessId", business._id))
+    .collect();
+  return !hasInstagram(rows, business);
+}
+
 export async function publishPostNow(ctx: MutationCtx, post: Doc<"posts">): Promise<void> {
   // Só antecipa o que já foi aprovado pelo dono.
   if (post.status !== "agendado") throw new ConvexError("Só dá para publicar agora posts já aprovados.");
@@ -594,9 +606,11 @@ export const patchInternal = internalMutation({
         saves: v.number(),
         shares: v.number(),
         whatsappClicks: v.number(),
+        views: v.optional(v.number()),
         collectedAt: v.number(),
       }),
     ),
+    igBasic: v.optional(v.object({ likes: v.number(), comments: v.number(), collectedAt: v.number() })),
   },
   handler: async (ctx, { postId, ...patch }) => {
     const clean = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
@@ -1008,25 +1022,35 @@ export const collectMetrics = internalAction({
   handler: async (ctx, { postId }) => {
     const post = await ctx.runQuery(internal.posts.getInternal, { postId });
     if (!post || post.status !== "publicado") return;
-    let metrics: Metrics & { source: "instagram" | "simulado" };
+    let metrics: Metrics & { source: "instagram" | "simulado"; views?: number };
     if (post.publishMode === "instagram") {
       // Post real nunca recebe número simulado: sem credencial, espera o próximo sync do Analytics.
       if (!post.igMediaId) return;
       const { business, rows } = await ctx.runQuery(internal.posts.publishContext, { businessId: post.businessId });
       const creds = await instagramCreds(rows as Rows, business).catch(() => null);
       if (!creds) return;
+      const base = graphBase(creds.token);
       let m;
       try {
         m = parseMediaInsights(
           await fetchJson(
-            `${graphBase(creds.token)}/${post.igMediaId}/insights?${new URLSearchParams({ metric: MEDIA_METRICS.join(","), access_token: creds.token })}`,
+            `${base}/${post.igMediaId}/insights?${new URLSearchParams({ metric: MEDIA_METRICS.join(","), access_token: creds.token })}`,
             {},
             20000,
             "Instagram Insights",
           ),
         );
       } catch {
-        return; // insights ainda indisponíveis (post muito novo): o sync diário do Analytics completa depois
+        // Sem insights (token sem permissão ou post muito novo): guarda o que é real e público —
+        // curtidas e comentários — e o sync diário do Analytics completa depois.
+        const raw = await fetchJson<RawMedia>(
+          `${base}/${post.igMediaId}?${new URLSearchParams({ fields: "like_count,comments_count", access_token: creds.token })}`,
+          {},
+          15000,
+          "Instagram",
+        ).catch(() => null);
+        if (raw) await ctx.runMutation(internal.posts.patchInternal, { postId, igBasic: { ...basicCounts(raw), collectedAt: Date.now() } });
+        return;
       }
       metrics = {
         source: "instagram",
@@ -1035,6 +1059,7 @@ export const collectMetrics = internalAction({
         comments: m.comments,
         saves: m.saves,
         shares: m.shares,
+        views: m.views,
         whatsappClicks: post.metrics?.whatsappClicks ?? 0,
       };
     } else {
@@ -1051,23 +1076,44 @@ export async function learningsForData(ctx: QueryCtx, businessId: Id<"businesses
     .withIndex("by_business", (q) => q.eq("businessId", businessId))
     .order("desc")
     .take(60);
-  const measured = posts.filter((p) => p.metrics);
-  const items = learnings(measured.map((p) => ({ ...featuresOf(p), metrics: p.metrics! })));
-  const avgEr = measured.length ? measured.reduce((s, p) => s + engagementRate(p.metrics!), 0) / measured.length : 0;
+  // Real (Instagram) e simulado (histórico da demo) separados: nunca somados nem comparados juntos.
+  const summary = summarizeLearnings(
+    posts
+      .filter((p) => p.metrics || p.igBasic)
+      .map((p) => ({ ...featuresOf(p), metrics: p.metrics, igBasic: p.igBasic })),
+  );
   // Horários que renderam no perfil real (Analytics do Instagram) — mesma regra usada pelo agendamento.
   const snapshot = await ctx.db
     .query("socialSnapshots")
     .withIndex("by_business", (q) => q.eq("businessId", businessId))
     .order("desc")
     .first();
+  const business = await ctx.db.get(businessId);
+  const rows = await ctx.db
+    .query("integrations")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .collect();
+  const status = igStatus(business ? hasInstagram(rows, business) : false, snapshot);
+  // Bloco principal: o real quando existe; senão o simulado (rotulado).
+  const primary = summary.real.measured ? summary.real : summary.demo;
+  const simulated = !summary.real.measured && summary.demo.measured > 0;
   return {
     bestHours: preferredHours(snapshot?.byHour),
-    items,
-    measured: measured.length,
-    simulated: measured.some((p) => p.metrics!.source === "simulado"),
-    avgEngagement: avgEr,
-    totalReach: measured.reduce((s, p) => s + p.metrics!.reach, 0),
-    whatsappClicks: measured.reduce((s, p) => s + p.metrics!.whatsappClicks, 0),
+    items: summary.items,
+    itemsSource: summary.itemsSource,
+    igStatus: status,
+    igUsername: snapshot?.username ?? null,
+    /** Motivo verdadeiro do rótulo "simulado" (não conectado ≠ conectado sem permissão de insights). */
+    simulatedReason: simulatedReason(status, snapshot?.username),
+    real: summary.real,
+    realBasic: summary.realBasic,
+    demo: summary.demo,
+    showDemo: summary.showDemo,
+    measured: primary.measured,
+    simulated,
+    avgEngagement: primary.avgEngagement,
+    totalReach: primary.totalReach,
+    whatsappClicks: primary.whatsappClicks,
     // Medido de verdade (link rastreado); nunca somado ao whatsappClicks acima, que pode ser simulado.
     realWhatsappClicks: [...(await linksByPost(ctx, businessId)).values()].reduce((a, b) => a + b.clicks, 0),
   };

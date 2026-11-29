@@ -35,7 +35,8 @@ function mockTelegram() {
     if (!m || m[1] !== TOKEN) return Response.json({ ok: false, error_code: 401, description: "Unauthorized" }, { status: 401 });
     const body = JSON.parse(String(init?.body ?? "{}"));
     calls.push({ method: m[2], body });
-    if (m[2] === "getFile") return Response.json({ ok: true, result: { file_id: body.file_id, file_size: 4, file_path: "photos/file_1.jpg" } });
+    if (m[2] === "getFile")
+      return Response.json({ ok: true, result: { file_id: body.file_id, file_size: 4, file_path: "photos/file_1.jpg" } });
     if (m[2] === "sendMediaGroup") return Response.json({ ok: true, result: [{ message_id: calls.length }] });
     return Response.json({ ok: true, result: { message_id: calls.length } });
   });
@@ -64,7 +65,13 @@ async function setup() {
     const owner = await ctx.db.insert("users", { email: "dono@exemplo.com" });
     const kitchen = await ctx.db.insert("users", { email: "cozinha@exemplo.com" });
     const real = await ctx.db.insert("businesses", { ...base, slug: "real", name: "Burger Real", isDemo: false });
-    const ownerM = await ctx.db.insert("memberships", { userId: owner, businessId: real, role: "dono", createdAt: now, phone: OWNER_PHONE });
+    const ownerM = await ctx.db.insert("memberships", {
+      userId: owner,
+      businessId: real,
+      role: "dono",
+      createdAt: now,
+      phone: OWNER_PHONE,
+    });
     const kitchenM = await ctx.db.insert("memberships", {
       userId: kitchen,
       businessId: real,
@@ -280,7 +287,13 @@ describe("telegram · copiloto", () => {
     await drain(t);
     const messageId = await t.run(async (ctx) => {
       const now = Date.now();
-      const threadId = await ctx.db.insert("chatThreads", { businessId: ids.real, userId: ids.owner, title: "x", createdAt: now, updatedAt: now });
+      const threadId = await ctx.db.insert("chatThreads", {
+        businessId: ids.real,
+        userId: ids.owner,
+        title: "x",
+        createdAt: now,
+        updatedAt: now,
+      });
       return ctx.db.insert("chatMessages", {
         threadId,
         role: "assistant",
@@ -312,7 +325,13 @@ describe("telegram · copiloto", () => {
     await linkOwner(t, as, ids.owner, ids.real);
     const messageId = await t.run(async (ctx) => {
       const now = Date.now();
-      const threadId = await ctx.db.insert("chatThreads", { businessId: ids.real, userId: ids.owner, title: "x", createdAt: now, updatedAt: now });
+      const threadId = await ctx.db.insert("chatThreads", {
+        businessId: ids.real,
+        userId: ids.owner,
+        title: "x",
+        createdAt: now,
+        updatedAt: now,
+      });
       return ctx.db.insert("chatMessages", {
         threadId,
         role: "assistant",
@@ -384,7 +403,6 @@ describe("telegram · copiloto", () => {
     );
   });
 });
-
 
 describe("telegram · demo com vários Telegrams", () => {
   const HANNA = 710001;
@@ -520,6 +538,83 @@ describe("telegram · demo com vários Telegrams", () => {
     expect(texts(HANNA).at(-1)).toContain("Bora Comer");
     const notices = await t.run((ctx) => ctx.db.query("chatThreads").collect());
     expect(notices.map((th) => th.tgUserId).sort()).toEqual([String(HANNA), String(BIA)].sort());
+  });
+
+  // Caso real (29/11): a prévia no Telegram dizia "Seu papel não aprova posts" porque o código foi gerado
+  // numa sessão de convidado (visitante anônimo legado). Na demo, todo Telegram age como a conta principal.
+  it("código gerado por convidado da demo vincula à conta principal (equipe), não ao convidado", async () => {
+    const { t, as, demo } = await setupDemo();
+    mockTelegram();
+    const guest = await t.run(async (ctx) => {
+      const user = await ctx.db.insert("users", { isAnonymous: true });
+      await ctx.db.insert("memberships", { userId: user, businessId: demo.business, role: "convidado", createdAt: Date.now() });
+      return user;
+    });
+    const { link } = await as(guest).mutation(api.telegram.createLinkCode, { businessId: demo.business });
+    await post(t, message(HANNA, { text: `/start ${codeOf(link)}` }));
+    await drain(t);
+    const links = await t.run((ctx) => ctx.db.query("telegramLinks").collect());
+    expect(links).toHaveLength(1);
+    expect(links[0]).toMatchObject({ membershipId: demo.membership, userId: demo.user, telegramUserId: String(HANNA) });
+    const session = await t.run((ctx) =>
+      ctx.db
+        .query("telegramSessions")
+        .withIndex("by_user", (q) => q.eq("tgUserId", String(HANNA)))
+        .unique(),
+    );
+    expect(session).toMatchObject({ businessId: demo.business, userId: demo.user });
+  });
+
+  it("migração: vínculos e sessões de convidado na demo passam para a conta principal (idempotente)", async () => {
+    const { t, demo } = await setupDemo();
+    const ids = await t.run(async (ctx) => {
+      const now = Date.now();
+      const guest = await ctx.db.insert("users", { isAnonymous: true });
+      const guestM = await ctx.db.insert("memberships", {
+        userId: guest,
+        businessId: demo.business,
+        role: "convidado",
+        createdAt: now,
+        telegramUserId: String(BIA),
+      });
+      await ctx.db.insert("telegramLinks", {
+        membershipId: guestM,
+        businessId: demo.business,
+        userId: guest,
+        telegramUserId: String(HANNA),
+        linkedAt: now - 1000,
+      });
+      const thread = await ctx.db.insert("chatThreads", {
+        businessId: demo.business,
+        userId: guest,
+        title: "x",
+        createdAt: now,
+        updatedAt: now,
+      });
+      const session = await ctx.db.insert("telegramSessions", {
+        tgUserId: String(HANNA),
+        businessId: demo.business,
+        userId: guest,
+        threadId: thread,
+        lastInboundAt: now,
+      });
+      return { guestM, session };
+    });
+    expect(await t.mutation(internal.telegram.migrateDemoGuestLinks, { dryRun: true })).toMatchObject({ moved: 2, sessions: 1 });
+    expect(await t.run((ctx) => ctx.db.query("telegramLinks").collect())).toHaveLength(1);
+    expect(await t.mutation(internal.telegram.migrateDemoGuestLinks, {})).toMatchObject({ moved: 2, sessions: 1 });
+    const links = await t.run((ctx) => ctx.db.query("telegramLinks").collect());
+    expect(links.map((l) => [l.membershipId, l.telegramUserId]).sort()).toEqual(
+      [
+        [demo.membership, String(HANNA)],
+        [demo.membership, String(BIA)],
+      ].sort(),
+    );
+    expect((await t.run((ctx) => ctx.db.get(ids.guestM)))?.telegramUserId).toBeUndefined();
+    const session = await t.run((ctx) => ctx.db.get(ids.session));
+    expect(session).toMatchObject({ userId: demo.user, businessId: demo.business });
+    expect(session?.threadId).toBeUndefined();
+    expect(await t.mutation(internal.telegram.migrateDemoGuestLinks, {})).toMatchObject({ moved: 0, merged: 0, sessions: 0 });
   });
 
   it("um Telegram é de uma pessoa: vincular à conta real tira o vínculo da demo", async () => {

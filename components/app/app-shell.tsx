@@ -58,6 +58,8 @@ type ShellProps = {
    * (regra em lib/nav: showsCycle); passando uma, ela ocupa esse lugar.
    */
   actions?: ReactNode;
+  /** Esconde o botão flutuante do copiloto (telas com barra de ações fixa embaixo, como o Personagem). */
+  noLauncher?: boolean;
   children: (business: Doc<"businesses">) => ReactNode;
 };
 
@@ -79,7 +81,7 @@ export function AppShell(props: ShellProps) {
   return <AuthedShell {...props} />;
 }
 
-function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
+function AuthedShell({ title, subtitle, actions, noLauncher, children }: ShellProps) {
   const membership = useMembership();
   const business = membership === undefined ? undefined : (membership?.business ?? null);
   const pathname = usePathname();
@@ -89,7 +91,7 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
   const showCycle = !fill && !actions && showsCycle(pathname);
   const currentSection = sectionFor(pathname)?.section;
   const activeSection = currentSection?.key;
-  const hasLauncher = Boolean(business) && launcherOn(pathname);
+  const hasLauncher = Boolean(business) && !noLauncher && launcherOn(pathname);
 
   return (
     <div className={cn("flex w-full max-w-full overflow-x-clip", fill ? "h-dvh overflow-hidden" : "min-h-screen")}>

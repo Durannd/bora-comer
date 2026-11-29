@@ -182,18 +182,20 @@ function CameraRig({ model, focus }: { model: CharacterModel | null; focus: Stag
   });
   const height = model?.height ?? 1.25;
   const headY = model?.headY ?? 1;
+  const realistic = model?.kind === "vrm" || model?.kind === "proprio";
 
   useEffect(() => {
     const g = goal.current;
     if (focus === "rosto") {
       g.target.set(0, headY, 0);
-      g.dist = Math.max(1.2, height * 1.05);
+      // Boneco e mascote têm cabeção (proporção chibi); VRM/GLB têm cabeça "de gente".
+      g.dist = realistic ? 0.95 : 1.75;
     } else {
       g.target.set(0, height * 0.5, 0);
-      g.dist = height * 2.45;
+      g.dist = Math.max(2.5, height * 2.45);
     }
     g.active = true;
-  }, [focus, height, headY]);
+  }, [focus, height, headY, realistic]);
 
   useFrame((_, dt) => {
     const g = goal.current;

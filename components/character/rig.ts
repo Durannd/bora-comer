@@ -944,7 +944,7 @@ function buildMascote(c: CharacterConfig): CharacterModel {
     hatAnchor.scale.setScalar(0.55);
     head.add(hatAnchor);
     addHat(hatAnchor, { R: bodyW * 1.1, sx: 1, sy: 1, sz: 1 }, c.parts.chapeu, col.chapeu, null);
-    addMascotOutfit(head, c, bodyW * 1.12, H * 0.08, H * 0.2);
+    addMascotOutfit(head, c, bodyW * 1.2 * (1 + 0.15 * m.barriga), H * 0.08, H * 0.2);
     return {
       group: root,
       kind: "mascote",
@@ -1419,9 +1419,9 @@ export function applyPose(model: CharacterModel, pose: Pose) {
   }
   const b = model.bones;
   if (b) {
-    // VRM normalizado: braço esquerdo aponta para +X; girar -Z abaixa. (GLB próprio já foi abaixado no load.)
-    if (model.vrm && b.armL) b.armL.rotation.z = -1.2 - Math.sin(t * 1.1) * 0.03;
-    if (model.vrm && b.armR) b.armR.rotation.z = 1.2 + Math.sin(t * 1.1) * 0.03;
+    // VRM normalizado (após rotateVRM0): girar +Z abaixa o braço esquerdo. (GLB próprio já foi abaixado no load.)
+    if (model.vrm && b.armL) b.armL.rotation.z = 1.25 + Math.sin(t * 1.1) * 0.03;
+    if (model.vrm && b.armR) b.armR.rotation.z = -1.25 - Math.sin(t * 1.1) * 0.03;
     if (b.head) rotateFromRest(b.head, Math.sin(t * 0.8 + 1) * 0.04, sway * 0.08, Math.sin(t * 0.5) * 0.03 + w.piscadinha * 0.1);
     if (b.spine) rotateFromRest(b.spine, breath * 0.015, 0, 0);
   }

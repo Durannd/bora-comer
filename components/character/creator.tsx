@@ -55,7 +55,7 @@ import {
   type Expression,
   type PartSlot,
 } from "@/convex/lib/characterCatalog";
-import type { CharacterAppearances, CharacterConfig, PortraitKey } from "@/convex/lib/contracts/character";
+import type { CharacterAppearances, CharacterConfig, FaceKit, PortraitKey } from "@/convex/lib/contracts/character";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { AvaturnDialog } from "./avaturn-dialog";
@@ -78,6 +78,8 @@ type Row = {
   thumbnailUrl: string | null;
   modelUrl: string | null;
   portraitUrls: Partial<Record<PortraitKey, string>> | null;
+  /** (D5) Kit de rosto com os recortes em URL; ausente/null sem kit. */
+  faceKit?: FaceKit | null;
 };
 
 type Category = "estilo" | "corpo" | "rosto" | "cabelo" | "roupa" | "acessorios" | "cores" | "personalidade" | "voz" | "aparicoes";
@@ -581,6 +583,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
         businessId={business._id}
         config={config}
         portraitUrls={editingRow && !lookChanged(editingRow.config, config) ? editingRow.portraitUrls : null}
+        faceKit={editingRow && !lookChanged(editingRow.config, config) ? editingRow.faceKit : null}
         disabled={busy !== null}
         // Gera a partir do que está salvo: com mudança pendente (ou personagem novo), salva antes.
         ensureSaved={async () => (!dirty && editingId ? editingId : onSave(Boolean(editingRow?.active)))}

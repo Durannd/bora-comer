@@ -340,3 +340,103 @@ export function CharacterStage({
 }
 
 export default CharacterStage;
+
+// ---------- retrato (miniatura) ----------
+
+/** Pose fixa do retrato: olhos abertos, cabeça quase de frente (o neutro e o "feliz" batem quadro a quadro). */
+export const PORTRAIT_TIME = 2.6;
+
+/**
+ * Enquadramento de plano médio (cabeça e tronco) a partir das medidas do modelo: o MESMO no criador e nas
+ * miniaturas prontas de public/characters/thumbs. Câmera um tico acima do centro, lente fechada (pouca distorção).
+ */
+export function portraitFraming(model: Pick<CharacterModel, "height" | "kind">, fov = PORTRAIT_FOV) {
+  const realistic = model.kind === "vrm" || model.kind === "proprio";
+  // Respiro acima do cabelo (o topo do modelo é o crânio) e corte na cintura.
+  const top = model.height * (realistic ? 1.05 : 1.13);
+  const bottom = model.height * (realistic ? 0.52 : 0.3);
+  const span = top - bottom;
+  const dist = (span / 2 / Math.tan(((fov / 2) * Math.PI) / 180)) * 1.02;
+  const y = (top + bottom) / 2;
+  // Levemente de três-quartos (volume no rosto) e na altura do peito, olhando um tico para cima.
+  return { target: new THREE.Vector3(0, y, 0), position: new THREE.Vector3(dist * 0.16, y + span * 0.04, dist) };
+}
+
+const PORTRAIT_FOV = 24;
+
+function PortraitCamera({ model, onShot }: { model: CharacterModel | null; onShot?: (canvas: HTMLCanvasElement) => void }) {
+  const camera = useThree((s) => s.camera);
+  const canvas = useThree((s) => s.gl.domElement);
+  const frames = useRef(-1);
+  const done = useRef(false);
+  useLayoutEffect(() => {
+    if (!model) return;
+    const f = portraitFraming(model);
+    camera.position.copy(f.position);
+    camera.lookAt(f.target);
+    camera.updateProjectionMatrix();
+    frames.current = 0;
+  }, [model, camera]);
+  // Espera uns quadros (ambiente e sombras assentam) e entrega o canvas para a captura.
+  useFrame(() => {
+    if (!model || done.current || frames.current < 0) return;
+    frames.current++;
+    if (frames.current >= 4) {
+      done.current = true;
+      onShot?.(canvas);
+    }
+  });
+  return null;
+}
+
+export type CharacterPortraitProps = {
+  config: CharacterConfig;
+  modelUrl?: string | null;
+  expression?: Expression;
+  /** Lado do quadrado em px de CSS (o canvas sai em `size * dpr`). */
+  size: number;
+  dpr?: number;
+  /** Canvas pronto (fundo transparente, plano médio, pose fixa): leia com toBlob/toDataURL. */
+  onShot?: (canvas: HTMLCanvasElement) => void;
+  onStatus?: (status: CharacterStatus) => void;
+};
+
+/**
+ * Retrato do personagem para miniatura: fundo TRANSPARENTE (sem gradiente nem sombra de chão), plano médio,
+ * luz de estúdio e pose fixa. Usado pelo criador ao salvar e para gerar as miniaturas prontas da demo.
+ */
+export function CharacterPortrait({ config, modelUrl, expression = "neutro", size, dpr = 1, onShot, onStatus }: CharacterPortraitProps) {
+  const [model, setModel] = useState<CharacterModel | null>(null);
+  const avental = normalizeConfig(config).colors.avental;
+  return (
+    <div style={{ width: size, height: size, background: "transparent" }}>
+      <Canvas
+        shadows="percentage"
+        dpr={dpr}
+        camera={{ fov: PORTRAIT_FOV, position: [0, 1, 4], near: 0.05, far: 50 }}
+        gl={{
+          antialias: true,
+          alpha: true,
+          preserveDrawingBuffer: true,
+          toneMapping: THREE.ACESFilmicToneMapping,
+          toneMappingExposure: 1.08,
+        }}
+        onCreated={({ gl }) => gl.setClearColor(0x000000, 0)}
+        style={{ background: "transparent" }}
+      >
+        <CharacterLights rim={lighten(avental, 0.35)} />
+        <CharacterRig
+          config={config}
+          modelUrl={modelUrl}
+          expression={expression}
+          time={PORTRAIT_TIME}
+          onStatus={(s, m) => {
+            if (m) setModel(m);
+            onStatus?.(s);
+          }}
+        />
+        <PortraitCamera model={model} onShot={onShot} />
+      </Canvas>
+    </div>
+  );
+}

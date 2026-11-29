@@ -64,6 +64,10 @@ const CharacterStage = dynamic(() => import("./stage"), {
   ssr: false,
   loading: () => <div className="text-muted-foreground grid h-full place-items-center text-sm">Acendendo o estúdio…</div>,
 });
+const CharacterPortrait = dynamic(() => import("./stage").then((m) => m.CharacterPortrait), { ssr: false });
+
+/** Lado da miniatura (PNG transparente em plano médio): nítida no gancho do Reel em tela cheia. */
+const PORTRAIT_SIZE = 1024;
 
 type Row = {
   _id: Id<"characters">;
@@ -136,27 +140,6 @@ async function uploadBlob(url: string, blob: Blob, type: string): Promise<Id<"_s
   return storageId;
 }
 
-/** PNG reduzido do canvas do palco (preserveDrawingBuffer ligado no <Canvas>). */
-async function snapshot(canvas: HTMLCanvasElement | null, fundo: string): Promise<Blob | null> {
-  if (!canvas || !canvas.width) return null;
-  const w = 480;
-  const h = Math.round((canvas.height / canvas.width) * w);
-  const out = document.createElement("canvas");
-  out.width = w;
-  out.height = h;
-  const ctx = out.getContext("2d");
-  if (!ctx) return null;
-  // Fundo opaco (o gradiente do palco é CSS): miniatura boa no WhatsApp e nos cards.
-  const g = ctx.createRadialGradient(w / 2, h * 0.28, 0, w / 2, h * 0.28, Math.max(w, h));
-  g.addColorStop(0, "#ffffff");
-  g.addColorStop(0.5, fundo);
-  g.addColorStop(1, fundo);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, w, h);
-  ctx.drawImage(canvas, 0, 0, w, h);
-  return new Promise((resolve) => out.toBlob((b) => resolve(b), "image/png"));
-}
-
 export default function CharacterCreator({ business }: { business: Doc<"businesses"> }) {
   const rows = useQuery(api.characters.list, { businessId: business._id }) as Row[] | undefined;
   const save = useMutation(api.characters.save);
@@ -179,7 +162,8 @@ export default function CharacterCreator({ business }: { business: Doc<"business
   const [avaturnOpen, setAvaturnOpen] = useState(false);
   // O palco recebe a versão adiada: arrastar slider não trava a interface reconstruindo a cena a cada pixel.
   const stageConfig = useDeferredValue(config);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  // Retrato montado só na hora de salvar (fundo transparente, plano médio, pose fixa): vira a miniatura.
+  const [portrait, setPortrait] = useState<{ config: CharacterConfig; modelUrl: string | null; done: (b: Blob | null) => void } | null>(null);
   const level = useRef(0);
   const talkTimer = useRef<number | undefined>(undefined);
   const selfieInput = useRef<HTMLInputElement>(null);
@@ -297,12 +281,28 @@ export default function CharacterCreator({ business }: { business: Doc<"business
     }
   }
 
+  /** Renderiza o retrato fora da tela e devolve o PNG (null se o 3D não carregar em ~15 s). */
+  function capturePortrait(c: CharacterConfig): Promise<Blob | null> {
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (b: Blob | null) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        setPortrait(null);
+        resolve(b);
+      };
+      const timer = window.setTimeout(() => done(null), 15_000);
+      setPortrait({ config: c, modelUrl, done });
+    });
+  }
+
   async function onSave(makeActive: boolean) {
     if (!config) return;
     setBusy("salvar");
     try {
       let thumbnailStorageId: Id<"_storage"> | undefined;
-      const png = await snapshot(canvasRef.current, normalizeConfig(config).colors.fundo);
+      const png = await capturePortrait(config);
       if (png) thumbnailStorageId = await uploadBlob(await uploadUrl({ businessId: business._id, purpose: "miniatura" }), png, "image/png");
       const id = await save({
         businessId: business._id,
@@ -329,6 +329,19 @@ export default function CharacterCreator({ business }: { business: Doc<"business
 
   return (
     <div className="space-y-4">
+      {portrait && (
+        // Fora da tela e invisível para leitores de tela: só existe para gerar o PNG da miniatura.
+        // Sem transform no pai: o canvas mede o próprio tamanho na tela (escala encolheria o PNG).
+        <div aria-hidden className="pointer-events-none fixed top-0" style={{ left: -PORTRAIT_SIZE * 2, width: PORTRAIT_SIZE, height: PORTRAIT_SIZE }}>
+          <CharacterPortrait
+            config={portrait.config}
+            modelUrl={portrait.modelUrl}
+            size={PORTRAIT_SIZE}
+            onShot={(c) => c.toBlob((b) => portrait.done(b), "image/png")}
+            onStatus={(st) => st === "error" && portrait.done(null)}
+          />
+        </div>
+      )}
       <SavedStrip rows={rows} editingId={editingId} dirty={dirty} onOpen={open} onNew={startNew} />
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
@@ -344,9 +357,6 @@ export default function CharacterCreator({ business }: { business: Doc<"business
               focus={focus}
               interactive
               size="fill"
-              onCanvas={(c) => {
-                canvasRef.current = c;
-              }}
             />
           </div>
           <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">

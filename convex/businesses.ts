@@ -1,7 +1,7 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 import type { GenericDatabaseReader } from "convex/server";
-import { internalQuery, query } from "./_generated/server";
+import { internalMutation, internalQuery, query } from "./_generated/server";
 import type { DataModel, Doc, Id } from "./_generated/dataModel";
 import { profileTextOf } from "./lib/instagram";
 import { isFoodNiche } from "./lib/niche";
@@ -292,5 +292,20 @@ export const publishFaq = tenantMutation({
     const now = Date.now();
     for (const f of drafts) await ctx.db.patch(f._id, { status: "publicada", updatedAt: now });
     return { published: drafts.length };
+  },
+});
+
+/** Migração: a demo já semeada ganha a página pública (o seed novo já nasce assim). Idempotente. */
+export const ensureDemoPublicPage = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const demo = await ctx.db
+      .query("businesses")
+      .withIndex("by_slug", (q) => q.eq("slug", DEMO_SLUG))
+      .first();
+    if (!demo) return "sem demo";
+    if (demo.publicSlug === DEMO_SLUG && demo.publicPageActive) return "já ativa";
+    await ctx.db.patch(demo._id, { publicSlug: DEMO_SLUG, publicPageActive: true });
+    return "ativada";
   },
 });

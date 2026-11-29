@@ -67,6 +67,7 @@ import type * as lib_plan from "../lib/plan.js";
 import type * as lib_playbook_catalog from "../lib/playbook/catalog.js";
 import type * as lib_playbook_index from "../lib/playbook/index.js";
 import type * as lib_protect from "../lib/protect.js";
+import type * as lib_publicPage from "../lib/publicPage.js";
 import type * as lib_render from "../lib/render.js";
 import type * as lib_reportHtml from "../lib/reportHtml.js";
 import type * as lib_rotation from "../lib/rotation.js";
@@ -173,6 +174,7 @@ declare const fullApi: ApiFromModules<{
   "lib/playbook/catalog": typeof lib_playbook_catalog;
   "lib/playbook/index": typeof lib_playbook_index;
   "lib/protect": typeof lib_protect;
+  "lib/publicPage": typeof lib_publicPage;
   "lib/render": typeof lib_render;
   "lib/reportHtml": typeof lib_reportHtml;
   "lib/rotation": typeof lib_rotation;

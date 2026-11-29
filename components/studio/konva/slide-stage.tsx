@@ -21,7 +21,7 @@ import {
   type StickerLayer,
   type TextLayer,
 } from "@/convex/lib/slides";
-import { lookScene, lookTextFx, lookUpper, type SlideLook } from "@/convex/lib/looks";
+import { INK, lookCard, lookPalette, lookScene, lookTextFx, lookUpper, type SlideLook } from "@/convex/lib/looks";
 import type { MediaSource } from "../render-slide";
 import { LookMarks } from "./look-scene";
 import { brandFonts, EMOJI_FONT, familyOf, loadSlideFonts, type BrandFonts } from "./fonts";
@@ -307,9 +307,13 @@ export function SlideStage({ slide, aspect, width, resolve, images, stageRef, ed
     if (!styled) return null;
     // Caixa do texto principal (a faixa de papel da Colagem e o sublinhado acompanham o tamanho real).
     const main = slide.layers.find((l): l is TextLayer => l.kind === "texto" && (l.role === "titulo" || l.role === "corpo" || l.role === "cta"));
-    const titleBox = main ? { y: main.y * H, h: main.text.split("\n").length * main.size * W * LINE_HEIGHT } : undefined;
-    return lookScene({ look: styled, W, H, title: main?.text ?? "", titleBox, hasPhoto: Boolean(slide.mediaId) });
-  }, [styled, slide.layers, slide.mediaId, W, H]);
+    const card = lookCard(aspect);
+    const cardH = card.h * H;
+    const top = card.top * H;
+    const titleBox = main ? { y: main.y * H - top, h: main.text.split("\n").length * main.size * W * LINE_HEIGHT } : undefined;
+    const p = lookPalette(styled.id, styled.accent);
+    return { top, cardH, bg: p.bg, ...lookScene({ look: styled, W, H: cardH, title: main?.text ?? "", titleBox, hasPhoto: Boolean(slide.mediaId) }) };
+  }, [styled, slide.layers, slide.mediaId, W, H, aspect]);
 
   const common: NodeCommon = {
     W,
@@ -388,7 +392,12 @@ export function SlideStage({ slide, aspect, width, resolve, images, stageRef, ed
             <Rect name="bg" width={W} height={H} fill={slide.bg ?? "#23170f"} />
             {scene ? (
               <Group listening={false}>
-                <LookMarks marks={scene.under} photo={bg} fonts={fonts} />
+                {/* Fora da capa (9:16): continua o fundo do estilo; no Bloco, a metade de baixo é o bloco escuro. */}
+                {scene.top > 0 && <Rect width={W} height={H} fill={scene.bg} />}
+                {scene.top > 0 && styled?.id === "bloco" && <Rect y={H / 2} width={W} height={H / 2} fill={INK} />}
+                <Group y={scene.top}>
+                  <LookMarks marks={scene.under} photo={bg} fonts={fonts} />
+                </Group>
               </Group>
             ) : bg && bgSize?.w && bgSize.h ? (
               <KImage name="bg" image={bg} width={W} height={H} crop={coverCrop(bgSize.w, bgSize.h, W, H)} />
@@ -418,7 +427,7 @@ export function SlideStage({ slide, aspect, width, resolve, images, stageRef, ed
               }
             })}
             {scene && (
-              <Group listening={false}>
+              <Group listening={false} y={scene.top}>
                 <LookMarks marks={scene.over} fonts={fonts} />
               </Group>
             )}

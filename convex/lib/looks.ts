@@ -18,7 +18,20 @@ export const PAPER = "#fbf7f2";
 
 export type LookMeta = { label: string; hint: string; when: string };
 
-/** Catálogo (seletor "Estilo" do Estúdio, ferramenta da Nina e o motivo registrado). */
+/**
+ * Catálogo (seletor "Estilo" do Estúdio, ferramenta da Nina e o motivo registrado).
+ * Pesquisa (nov/2026): o "anti-template" de 2025–26 é imperfeição tátil — grão/papel, colagem com fita e
+ * polaroide, marcas à mão como acento (seta, sublinhado), color blocking com a paleta, adesivos e selos.
+ * Canva Design Trends 2026 "Imperfect by Design" (colagem/DIY +90%, texturas táteis +30%):
+ *   https://www.creativebloq.com/design/canvas-2026-trend-predictions-have-filled-me-with-hope
+ * Texture/tactile 2026: https://www.creativebloq.com/design/graphic-design/texture-warmth-and-tactile-rebellion-the-big-graphic-design-trends-for-2026
+ * Colagem e rabisco como acento: https://www.manypixels.co/blog/graphic-design/trends
+ * Scrapbook (polaroide, washi tape, grão): https://pixlr.com/blog/handmade-scrapbooked-and-dopamine-bright-the-design-trend-bringing-back-the-human-touch/
+ * Color blocking, papel rasgado, selos/adesivos: https://www.shopify.com/blog/graphic-design-trends
+ *   e https://www.adobe.com/express/learn/blog/summer-creative-design-trends
+ * Comanda e Quadro-negro vêm de templates de cardápio/recibo (sem relatório de tendência por trás):
+ *   https://picsart.com/flow/templates/7709947f4d5379fefb13345a76b3c44e45f5cdc78bfdb91430c7c7da6701f55e
+ */
 export const LOOKS: Record<LookId, LookMeta> = {
   classico: { label: "Clássico", hint: "Foto inteira com texto em pílula", when: "quando a foto sozinha já vende" },
   editorial: { label: "Editorial", hint: "Grid de revista, serifada grande e fio fino", when: "conteúdo educativo, lista e passo a passo" },
@@ -716,7 +729,15 @@ export function lookTextFx(
   return null;
 }
 
-export type RestyleOptions = { accent?: string; brand?: string };
+export type RestyleOptions = { accent?: string; brand?: string; aspect?: "1:1" | "4:5" | "9:16" };
+
+/**
+ * Área da "capa" do estilo dentro do slide (frações da altura). No 9:16 a cena 4:5 fica centrada: é o
+ * recorte da grade do perfil e o título fica fora da zona da legenda/botões do Instagram.
+ */
+export function lookCard(aspect?: string): { top: number; h: number } {
+  return aspect === "9:16" ? { top: 285 / 1920, h: 1350 / 1920 } : { top: 0, h: 1 };
+}
 
 /**
  * Aplica o estilo a todos os slides: grava `look` em cada um e reposiciona/retipografa só os textos com
@@ -748,7 +769,8 @@ export function restyleSlides(slides: Slide[], id: LookId, opts: RestyleOptions 
         l.role === "numero" || l.role === "arrasta" || l.role === "apoio"
           ? l.text
           : balancedFor(text, slot.size, slot.maxWidth, slot.face, slot.upper);
-      const place = l.locked ? {} : { x: slot.x, y: slot.y, size: slot.size, maxWidth: slot.maxWidth };
+      const card = lookCard(opts.aspect);
+      const place = l.locked ? {} : { x: slot.x, y: Math.round((card.top + slot.y * card.h) * 10000) / 10000, size: slot.size, maxWidth: slot.maxWidth };
       return setPatch(l, {
         ...place,
         text: wrapped,
@@ -794,7 +816,7 @@ export function deriveStyledSlides(post: StyledPost, opts: RestyleOptions = {}) 
   const derived = deriveSlides(post);
   const id = post.look?.id;
   if (!id || id === "classico") return derived;
-  return { ...derived, slides: restyleSlides(derived.slides, id, { brand: post.look?.brand, ...opts }) };
+  return { ...derived, slides: restyleSlides(derived.slides, id, { brand: post.look?.brand, aspect: derived.aspect, ...opts }) };
 }
 
 /** Estilo atual dos slides (o do primeiro), ou Clássico. */

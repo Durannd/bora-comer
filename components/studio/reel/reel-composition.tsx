@@ -306,7 +306,7 @@ function CtaCard({
         {showChar && local && (
           <Sequence from={local.from} layout="none">
             <div style={{ marginTop: 70, width: "100%" }}>
-              <Karaoke text={local.line.text} theme={theme} speechFrames={local.frames} fontSize={60} maxChars={20} />
+              <Karaoke text={local.line.text} theme={theme} speechFrames={local.frames} fontSize={60} maxChars={20} ink={look ? ink.text : undefined} />
             </div>
           </Sequence>
         )}

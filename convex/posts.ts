@@ -249,7 +249,7 @@ export async function applyLook(ctx: MutationCtx, post: Doc<"posts">, id: LookId
   if (post.status !== "rascunho" && post.status !== "aprovacao") throw new ConvexError("Só dá para mudar o estilo antes de aprovar.");
   const business = await ctx.db.get(post.businessId);
   const brand = post.look?.brand ?? business?.name;
-  const slides = post.slides?.length ? restyleSlides(post.slides as Slide[], id, { brand }) : undefined;
+  const slides = post.slides?.length ? restyleSlides(post.slides as Slide[], id, { brand, aspect: post.aspect }) : undefined;
   for (const sid of post.slideImages ?? []) await ctx.storage.delete(sid).catch(() => undefined);
   const videoStale = post.format === "reel" && post.render.status === "pronto" && (post.look?.id ?? "classico") !== id;
   await ctx.db.patch(post._id, {

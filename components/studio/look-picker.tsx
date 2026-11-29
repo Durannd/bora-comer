@@ -34,8 +34,8 @@ export function LookPicker({
 }) {
   const cover = slides[0];
   const previews = useMemo(
-    () => (cover ? LOOK_IDS.map((id) => ({ id, slide: restyleSlides([cover], id, { brand })[0] })) : []),
-    [cover, brand],
+    () => (cover ? LOOK_IDS.map((id) => ({ id, slide: restyleSlides([cover], id, { brand, aspect })[0] })) : []),
+    [cover, brand, aspect],
   );
   if (!cover) return null;
   return (

@@ -20,9 +20,11 @@ type Props = {
   mode?: "marca" | "chave";
   align?: "center" | "left";
   style?: CSSProperties;
+  /** (E2) Cor do texto sobre fundo sólido do estilo (sem sombra); padrão: branco sobre o vídeo. */
+  ink?: string;
 };
 
-export function Karaoke({ text, theme, speechFrames, delay = 0, fontSize = 76, maxChars = 18, mode = "marca", align = "center", style }: Props) {
+export function Karaoke({ text, theme, speechFrames, delay = 0, fontSize = 76, maxChars = 18, mode = "marca", align = "center", style, ink }: Props) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const lines = fitLines(text, maxChars);
@@ -63,13 +65,13 @@ export function Karaoke({ text, theme, speechFrames, delay = 0, fontSize = 76, m
                   fontSize,
                   lineHeight: 1.02,
                   letterSpacing: "-0.02em",
-                  color: current ? theme.onAccent : "#ffffff",
+                  color: current ? theme.onAccent : (ink ?? "#ffffff"),
                   background: current ? theme.accent : "transparent",
                   padding: `${fontSize * 0.04}px ${fontSize * 0.14}px ${fontSize * 0.1}px`,
                   margin: `0 ${-fontSize * 0.1}px`,
                   borderRadius: fontSize * 0.16,
                   transform: `scale(${current ? 1.06 * hit : 1}) rotate(${current ? -1.5 : 0}deg)`,
-                  textShadow: current ? "none" : "0 3px 0 rgba(0,0,0,0.35), 0 6px 22px rgba(0,0,0,0.55)",
+                  textShadow: current || ink ? "none" : "0 3px 0 rgba(0,0,0,0.35), 0 6px 22px rgba(0,0,0,0.55)",
                   boxShadow: current ? "0 10px 28px rgba(0,0,0,0.35)" : "none",
                   opacity: past || spoken < 0 || current || mode === "chave" ? 1 : 0.92,
                 }}

@@ -392,7 +392,13 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
                 key={a}
                 role="radio"
                 aria-checked={draft.aspect === a}
-                onClick={() => apply((d) => ({ ...d, aspect: a }))}
+                onClick={() =>
+                  apply((d) => {
+                    // Com estilo, a cena se reorganiza para a proporção nova (no 9:16 a capa 4:5 fica centrada).
+                    const look = slidesLook(d.slides);
+                    return { ...d, aspect: a, slides: look === "classico" ? d.slides : restyleSlides(d.slides, look, { brand: post.look?.brand, aspect: a }) };
+                  })
+                }
                 className={cn(
                   "rounded-full border px-2.5 py-1 text-xs",
                   TAP,
@@ -414,7 +420,7 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
             value={slidesLook(draft.slides)}
             brand={post.look?.brand}
             reason={post.look?.by === "nina" && post.look.id === slidesLook(draft.slides) ? `A Nina escolheu: ${post.look.reason}` : undefined}
-            onChange={(id) => apply((d) => ({ ...d, slides: restyleSlides(d.slides, id, { brand: post.look?.brand }) }))}
+            onChange={(id) => apply((d) => ({ ...d, slides: restyleSlides(d.slides, id, { brand: post.look?.brand, aspect: d.aspect }) }))}
           />
 
           <div className="flex flex-wrap justify-center gap-1.5" role="toolbar" aria-label="Adicionar ao slide">

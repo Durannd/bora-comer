@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const SUBDOMAIN = process.env.NEXT_PUBLIC_AVATURN_SUBDOMAIN || "demo";
+const AVATURN_ORIGIN = `https://${SUBDOMAIN}.avaturn.dev`;
 
 export function AvaturnDialog({
   open,
@@ -30,6 +31,17 @@ export function AvaturnDialog({
     if (!open) return;
     let destroyed = false;
     let sdk: { destroy: () => void } | null = null;
+    // O SDK do Avaturn não confere quem mandou o postMessage: qualquer janela com referência a esta (um
+    // window.opener, outro iframe) poderia forjar o "export" com um GLB qualquer. Barra antes do SDK (captura)
+    // tudo que se diz do Avaturn mas não vem do iframe dele (a origem não basta: o editor pode navegar entre
+    // subdomínios deles; o `source` é a janela do próprio iframe, que outra página não consegue imitar).
+    const guard = (event: MessageEvent) => {
+      const claimsAvaturn = typeof event.data === "object" && event.data !== null && "source" in event.data;
+      if (!claimsAvaturn) return;
+      const frame = container.current?.querySelector("iframe")?.contentWindow ?? null;
+      if (!frame || event.source !== frame || !event.origin.startsWith("https://")) event.stopImmediatePropagation();
+    };
+    window.addEventListener("message", guard, { capture: true });
     // O Radix monta o conteúdo no próximo frame: espera o container existir.
     const start = window.setTimeout(async () => {
       const el = container.current;
@@ -38,7 +50,7 @@ export function AvaturnDialog({
         const { AvaturnSDK } = await import("@avaturn/sdk");
         const instance = new AvaturnSDK();
         sdk = instance;
-        await instance.init(el, { url: `https://${SUBDOMAIN}.avaturn.dev`, iframeClassName: "size-full border-0" });
+        await instance.init(el, { url: AVATURN_ORIGIN, iframeClassName: "size-full border-0" });
         if (destroyed) return instance.destroy();
         setState("pronto");
         instance.on("export", async (data) => {
@@ -60,6 +72,7 @@ export function AvaturnDialog({
       destroyed = true;
       window.clearTimeout(start);
       sdk?.destroy();
+      window.removeEventListener("message", guard, { capture: true });
     };
   }, [open]);
 

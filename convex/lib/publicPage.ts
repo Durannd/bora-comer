@@ -67,10 +67,12 @@ const HOURS_RE = /\b(hor[aá]rio|abre|abrimos|aberto|funciona|funcionamos|fecha|
 /** Só os blocos públicos da base de conhecimento: ofertas, horário e a história. */
 export function publicKnowledge(rows: KnowledgeRow[]): { offers: string[]; hours: string[]; about: string | null } {
   const clean = (t: string) => scrubPersonalData(t.trim()).slice(0, 280);
+  const about = rows.find((r) => r.kind === "historia")?.text;
   return {
     offers: rows.filter((r) => r.kind === "oferta").map((r) => clean(r.text)).slice(0, 6),
     hours: rows.filter((r) => r.kind === "fato" && HOURS_RE.test(r.text)).map((r) => clean(r.text)).slice(0, 3),
-    about: rows.find((r) => r.kind === "historia")?.text.trim().slice(0, 400) ?? null,
+    // A história também vai para a meta description: limpa como o resto.
+    about: about ? scrubPersonalData(about.trim()).slice(0, 400) : null,
   };
 }
 

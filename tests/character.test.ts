@@ -12,7 +12,18 @@ import {
   thumbVariant,
 } from "../convex/lib/characterCatalog";
 import { drawableCharacter } from "../convex/lib/render";
-import { cleanTraits, hairPart, traitsToConfig } from "../convex/lib/characterSelfie";
+import {
+  characterUploadProblem,
+  cleanTraits,
+  hairPart,
+  MAX_MODEL_AGE_MS,
+  MAX_MODEL_BYTES,
+  MAX_SELFIE_AGE_MS,
+  MAX_SELFIE_BYTES,
+  MAX_THUMB_AGE_MS,
+  selfieVerdict,
+  traitsToConfig,
+} from "../convex/lib/characterSelfie";
 import { ensureWav, pcmDurationMs, pcmToWav, rateFromMime, readWav } from "../convex/lib/wav";
 
 describe("normalizeConfig", () => {
@@ -175,5 +186,46 @@ describe("miniatura pronta (public/characters/thumbs)", () => {
     expect(drawableCharacter({ ...base, mode: "2d", thumbnailUrl: "https://a/b.png" })?.name).toBe("Seu Bora");
     expect(drawableCharacter({ ...base, config: demoConfig() })?.name).toBe("Seu Bora");
     expect(drawableCharacter(undefined)).toBeUndefined();
+  });
+});
+
+describe("selfieVerdict", () => {
+  const now = 1_000_000_000;
+  const foto = { contentType: "image/jpeg", size: 1000, createdAt: now - 1000 };
+
+  it("aceita foto recém-enviada e pequena", () => {
+    expect(selfieVerdict(foto, false, now)).toEqual({ ok: true, mime: "image/jpeg" });
+  });
+
+  it("nunca apaga mídia da biblioteca, arquivo antigo ou que não é foto (o id vem do cliente)", () => {
+    expect(selfieVerdict(foto, true, now)).toMatchObject({ ok: false, apagar: false });
+    expect(selfieVerdict({ ...foto, createdAt: now - MAX_SELFIE_AGE_MS - 1 }, false, now)).toMatchObject({ ok: false, apagar: false });
+    expect(selfieVerdict({ ...foto, contentType: "video/mp4" }, false, now)).toMatchObject({ ok: false, apagar: false });
+    expect(selfieVerdict(null, false, now)).toMatchObject({ ok: false, apagar: false });
+  });
+
+  it("foto recém-enviada grande demais é recusada e apagada", () => {
+    expect(selfieVerdict({ ...foto, size: MAX_SELFIE_BYTES + 1 }, false, now)).toMatchObject({ ok: false, apagar: true });
+  });
+});
+
+describe("characterUploadProblem", () => {
+  const now = 1_000_000_000;
+  const glb = { contentType: "model/gltf-binary", size: 5_000_000, createdAt: now - 60_000 };
+  const png = { contentType: "image/png", size: 100_000, createdAt: now - 60_000 };
+
+  it("aceita miniatura e GLB recém-enviados", () => {
+    expect(characterUploadProblem(png, "imagem", false, now)).toBeNull();
+    expect(characterUploadProblem(glb, "modelo", false, now)).toBeNull();
+  });
+
+  it("recusa arquivo antigo, de outro tipo ou da biblioteca (storageId alheio não vira avatar)", () => {
+    expect(characterUploadProblem({ ...glb, contentType: "video/mp4" }, "modelo", false, now)).not.toBeNull();
+    expect(characterUploadProblem({ ...glb, createdAt: now - MAX_MODEL_AGE_MS - 1 }, "modelo", false, now)).not.toBeNull();
+    expect(characterUploadProblem({ ...glb, size: MAX_MODEL_BYTES + 1 }, "modelo", false, now)).not.toBeNull();
+    expect(characterUploadProblem({ ...png, createdAt: now - MAX_THUMB_AGE_MS - 1 }, "imagem", false, now)).not.toBeNull();
+    expect(characterUploadProblem({ ...png, contentType: "audio/wav" }, "imagem", false, now)).not.toBeNull();
+    expect(characterUploadProblem(png, "imagem", true, now)).not.toBeNull();
+    expect(characterUploadProblem(null, "modelo", false, now)).not.toBeNull();
   });
 });

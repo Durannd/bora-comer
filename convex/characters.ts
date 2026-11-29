@@ -18,13 +18,14 @@ import {
   thumbVariant,
 } from "./lib/characterCatalog";
 import {
+  characterUploadProblem,
   cleanTraits,
-  MAX_SELFIE_AGE_MS,
-  MAX_SELFIE_BYTES,
   SELFIE_PROMPT,
   SELFIE_SCHEMA,
+  selfieVerdict,
   traitsToConfig,
   type SelfieTraits,
+  type SelfieVerdict,
 } from "./lib/characterSelfie";
 import type { CharacterConfig } from "./lib/contracts/character";
 import { geminiJson, hasGemini } from "./lib/gemini";
@@ -33,8 +34,6 @@ import { docMutation, requireOwned, tenantAction, tenantMutation, tenantQuery } 
 
 /** Personagens por negócio (a demo pública recicla os mais antigos inativos). */
 export const MAX_CHARACTERS = 8;
-const MAX_THUMB_BYTES = 2 * 1024 * 1024;
-const MAX_MODEL_BYTES = 40 * 1024 * 1024;
 
 export type CharacterRow = {
   _id: Id<"characters">;
@@ -110,21 +109,19 @@ async function dropStorage(ctx: MutationCtx, before: CharacterConfig, after: Cha
   }
 }
 
-/** Confere que o storageId existe, é recente o bastante e do tipo/tamanho esperado. */
+/** Confere que o storageId existe, é recente o bastante, do tipo/tamanho esperado e fora da biblioteca. */
 async function checkUpload(ctx: MutationCtx | QueryCtx, id: string, kind: "imagem" | "modelo"): Promise<Id<"_storage">> {
   const sid = ctx.db.system.normalizeId("_storage", id);
   const meta = sid ? await ctx.db.system.get(sid) : null;
-  if (!sid || !meta)
-    throw new ConvexError(kind === "imagem" ? "Não achei a miniatura. Salve de novo." : "Não achei o avatar enviado. Gere de novo.");
-  if (kind === "imagem" && (!(meta.contentType ?? "").startsWith("image/") || meta.size > MAX_THUMB_BYTES))
-    throw new ConvexError("Miniatura inválida.");
-  if (kind === "modelo" && meta.size > MAX_MODEL_BYTES) throw new ConvexError("Avatar grande demais (até 40 MB).");
   // Não deixa apontar para mídia da biblioteca de ninguém.
-  const media = await ctx.db
-    .query("media")
-    .withIndex("by_storage", (q) => q.eq("storageId", sid))
-    .first();
-  if (media) throw new ConvexError("Arquivo inválido.");
+  const media = sid
+    ? await ctx.db
+        .query("media")
+        .withIndex("by_storage", (q) => q.eq("storageId", sid))
+        .first()
+    : null;
+  const problem = characterUploadProblem(meta ? { contentType: meta.contentType, size: meta.size, createdAt: meta._creationTime } : null, kind, Boolean(media), Date.now());
+  if (problem || !sid) throw new ConvexError(problem ?? "Arquivo inválido.");
   return sid;
 }
 
@@ -164,13 +161,19 @@ export const save = tenantMutation({
     const config = normalizeConfig(raw);
     // A miniatura pronta (public/) só vem do servidor (seedDemo/backfill), nunca do cliente.
     delete config.thumbnailUrl;
-    if (thumbnailStorageId) config.thumbnailStorageId = await checkUpload(ctx, thumbnailStorageId, "imagem");
-    if (baseModelOf(config.baseModel).kind === "proprio") config.baseModel = await checkUpload(ctx, config.baseModel, "modelo");
+    // A miniatura própria só entra pelo argumento `thumbnailStorageId` (conferido) ou vem do salvo; nunca do config cru.
+    delete config.thumbnailStorageId;
+    // Arquivos do próprio personagem que já estavam salvos passam direto; só o que é novo é conferido.
+    const doc = characterId ? await requireOwned(ctx, "characters", characterId, ctx.tenant) : null;
+    const before = doc ? normalizeConfig(doc.config) : null;
+    if (thumbnailStorageId && thumbnailStorageId !== before?.thumbnailStorageId)
+      config.thumbnailStorageId = await checkUpload(ctx, thumbnailStorageId, "imagem");
+    else if (thumbnailStorageId) config.thumbnailStorageId = thumbnailStorageId;
+    if (baseModelOf(config.baseModel).kind === "proprio" && config.baseModel !== before?.baseModel)
+      config.baseModel = await checkUpload(ctx, config.baseModel, "modelo");
     const now = Date.now();
     let id: Id<"characters">;
-    if (characterId) {
-      const doc = await requireOwned(ctx, "characters", characterId, ctx.tenant);
-      const before = normalizeConfig(doc.config);
+    if (doc && before) {
       if (!thumbnailStorageId && before.thumbnailStorageId) config.thumbnailStorageId = before.thumbnailStorageId;
       // Sem miniatura nova e com a mesma cara, a pronta continua valendo.
       if (!config.thumbnailStorageId && before.thumbnailUrl && !lookChanged(before, config)) config.thumbnailUrl = before.thumbnailUrl;
@@ -220,15 +223,19 @@ export const remove = docMutation(
 });
 
 /**
- * Selfie → traços (Gemini visão) → config estilizado. A selfie é APAGADA sempre, mesmo se a análise falhar
- * (o estilo realista usa a câmera dentro do Avaturn, então nunca precisamos guardá-la).
+ * Selfie → traços (Gemini visão) → config estilizado. A selfie é APAGADA mesmo se a análise falhar (o estilo
+ * realista usa a câmera dentro do Avaturn, então nunca precisamos guardá-la) — mas só quando o arquivo é mesmo
+ * uma foto recém-enviada fora da biblioteca (lib/characterSelfie.selfieVerdict).
  */
 export const analyzeSelfie = tenantAction({
   perm: "conteudo_criar",
   args: { storageId: v.id("_storage"), current: v.any() },
   handler: async (ctx, { storageId, current }): Promise<{ config: CharacterConfig; traits: SelfieTraits }> => {
+    // Só apaga o que passou pela checagem (foto recém-enviada, fora da biblioteca): o id vem do cliente.
+    let deletable = false;
     try {
       const check = await ctx.runQuery(internal.characters.selfieCheck, { storageId });
+      deletable = check.ok || check.apagar;
       if (!check.ok) throw new ConvexError(check.erro);
       const blob = await ctx.storage.get(storageId).catch(() => null);
       if (!blob) throw new ConvexError("Não achei a selfie. Tire de novo.");
@@ -255,29 +262,23 @@ export const analyzeSelfie = tenantAction({
       if (!traits.rostoDetectado) throw new ConvexError("Não achei um rosto nítido. Tente uma foto de frente, com boa luz.");
       return { config: traitsToConfig(traits, normalizeConfig(current)), traits };
     } finally {
-      await ctx.storage.delete(storageId).catch(() => undefined);
+      if (deletable) await ctx.storage.delete(storageId).catch(() => undefined);
     }
   },
 });
 
 // ---------- Internos (Nina, Reel, copiloto, seed) ----------
 
-/** Só imagem recém-enviada e pequena, que não é mídia da biblioteca. */
+/** Só imagem recém-enviada e pequena, que não é mídia da biblioteca (e se dá para apagá-la). */
 export const selfieCheck = internalQuery({
   args: { storageId: v.id("_storage") },
-  handler: async (ctx, { storageId }): Promise<{ ok: true; mime: string } | { ok: false; erro: string }> => {
+  handler: async (ctx, { storageId }): Promise<SelfieVerdict> => {
     const meta = await ctx.db.system.get(storageId);
-    if (!meta) return { ok: false, erro: "Não achei a selfie. Tire de novo." };
-    const mime = (meta.contentType ?? "").split(";")[0].trim().toLowerCase();
-    if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(mime)) return { ok: false, erro: "Envie uma foto (JPG, PNG ou WebP)." };
-    if (meta.size > MAX_SELFIE_BYTES) return { ok: false, erro: "Foto grande demais (até 6 MB)." };
-    if (Date.now() - meta._creationTime > MAX_SELFIE_AGE_MS) return { ok: false, erro: "Essa foto expirou. Envie de novo." };
     const media = await ctx.db
       .query("media")
       .withIndex("by_storage", (q) => q.eq("storageId", storageId))
       .first();
-    if (media) return { ok: false, erro: "Arquivo inválido." };
-    return { ok: true, mime };
+    return selfieVerdict(meta ? { contentType: meta.contentType, size: meta.size, createdAt: meta._creationTime } : null, Boolean(media), Date.now());
   },
 });
 

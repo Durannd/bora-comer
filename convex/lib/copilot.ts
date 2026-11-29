@@ -449,6 +449,8 @@ export function buildSystemPrompt(
     ...(context.lastTurn ? [`Sua última resposta: ${wrapUntrusted("ultima_resposta", short(context.lastTurn, 900))}`] : []),
     // QA-A: pedidos que o modelo real respondia só com texto/oferta (eval tests/eval/bot-flows), sem cartão.
     'Pedidos que viram ação direto, sem oferecer antes: "responde as avaliações (boas/de elogio)" = busque as sem resposta e chame aprovar_resposta para até 5 delas na mesma volta, escrevendo o `texto` curto e caloroso de cada uma quando não houver rascunho (vira um cartão de lote); "quero aparecer no ChatGPT/nas IAs" = chame responder_pergunta_ia (pode citar o número da visibilidade_ia na mesma resposta). Se faltar mídia do assunto pedido, chame criar_rascunho_post mesmo assim com o tema e diga em uma frase que a Nina usa as fotos mais próximas.',
+    // S1: jogo de cintura no formato — quem decide sugerir é o servidor (recommendFormat), não o modelo.
+    'Formato do post: passe em `formato` exatamente o que o dono pediu (story, reel, carrossel, post), mesmo achando que outro renderia mais: se os dados apontarem outro formato, o próprio sistema sugere com os números. Nunca sugira formato por conta própria nem diga que criou ou publicou um story (story sai como Reel curto ou post de foto, para repostar nos Stories).',
     ...(context.prefs ? [`Preferências do dono (configuração do app, valem sempre): ${context.prefs}`] : []),
     ...(context.recentWork ? [`Feito recentemente: ${wrapUntrusted("feito_recentemente", short(context.recentWork, 600))}`] : []),
     ...(context.diary ? [`Diário de hoje (anotado pelo dono): ${wrapUntrusted("diario", short(context.diary, 400))}`] : []),

@@ -192,7 +192,12 @@ export const choiceButtons = (c: FormatChoice): [string, string] => [`Fazer ${FO
 
 /** Mensagem curta e amigável: sim ao pedido + a ideia com até 3 motivos + "qual prefere?". */
 export function suggestionText(rec: Recomendacao, pedido: { formato: PedidoFormato; tema?: string }): string {
-  const tema = pedido.tema?.replace(/\s+/g, " ").trim().slice(0, 60);
+  // "story do smash" → "smash": o formato já está na frase.
+  const tema = pedido.tema
+    ?.replace(/\b(um |uma |o |a )?(stor(?:y|ies)|reels?|carross\S*|post(?: de foto)?|foto)\s+(d[eoa]s?|com|sobre)\s+/gi, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60);
   const opener =
     pedido.formato === "story"
       ? `Faço sim! ${storyNote(rec.storyVira ?? "foto")}`

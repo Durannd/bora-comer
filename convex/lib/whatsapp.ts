@@ -226,7 +226,9 @@ export function command(text: string | undefined): "trocar_negocio" | "ajuda" | 
 export type ReplyAction =
   | { kind: "confirmar" | "cancelar" | "confirmar_final"; messageId: string }
   | { kind: "negocio"; businessId: string }
-  | { kind: "aprovar_post" | "editar_post" | "rejeitar_post"; postId: string };
+  | { kind: "aprovar_post" | "editar_post" | "rejeitar_post"; postId: string }
+  // S1: resposta à sugestão de formato (o id é o próprio formato: vira o texto "Fazer carrossel"/"Manter story").
+  | { kind: "formato_fazer" | "formato_manter"; format: string };
 
 const PREFIX: Record<ReplyAction["kind"], string> = {
   confirmar: "ok",
@@ -236,10 +238,14 @@ const PREFIX: Record<ReplyAction["kind"], string> = {
   aprovar_post: "pub",
   editar_post: "edit",
   rejeitar_post: "rej",
+  formato_fazer: "fz",
+  formato_manter: "mt",
 };
+const FORMAT_IDS = ["reel", "carrossel", "foto", "post", "story"];
 
 export function replyId(action: ReplyAction): string {
-  const id = "messageId" in action ? action.messageId : "businessId" in action ? action.businessId : action.postId;
+  const id =
+    "messageId" in action ? action.messageId : "businessId" in action ? action.businessId : "format" in action ? action.format : action.postId;
   return `${PREFIX[action.kind]}:${id}`;
 }
 
@@ -252,6 +258,7 @@ export function parseReplyId(raw: string | undefined): ReplyAction | null {
   if (!kind) return null;
   if (kind === "confirmar" || kind === "cancelar" || kind === "confirmar_final") return { kind, messageId: id };
   if (kind === "negocio") return { kind, businessId: id };
+  if (kind === "formato_fazer" || kind === "formato_manter") return FORMAT_IDS.includes(id) ? { kind, format: id } : null;
   return { kind, postId: id };
 }
 

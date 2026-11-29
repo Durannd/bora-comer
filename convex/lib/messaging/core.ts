@@ -71,6 +71,9 @@ export function routeEvent(event: Pick<InboundEvent, "kind" | "payload">, who: {
   if (cmd === "trocar_negocio" || (!who.hasCurrent && who.candidates > 1))
     return { type: "ask_business", byCommand: cmd === "trocar_negocio" };
   if (!who.hasCurrent) return { type: "no_current" };
+  // S1: "Fazer carrossel" / "Manter story" é uma resposta em texto ao copiloto (ele lê a sugestão guardada).
+  if (action?.kind === "formato_fazer" || action?.kind === "formato_manter")
+    return { type: "text", text: formatChoiceText(action.kind, action.format) };
   if (event.kind === "button") return { type: "stale_button" };
   switch (event.kind) {
     case "text":
@@ -87,6 +90,11 @@ export function routeEvent(event: Pick<InboundEvent, "kind" | "payload">, who: {
       return { type: "unsupported" };
   }
 }
+
+// S1: nome do formato nos botões e no texto que o clique vira.
+const FORMAT_BUTTON_NAME: Record<string, string> = { reel: "Reel", carrossel: "carrossel", foto: "post de foto", post: "post", story: "story" };
+export const formatChoiceText = (kind: "formato_fazer" | "formato_manter", format: string) =>
+  `${kind === "formato_fazer" ? "Fazer" : "Manter"} ${FORMAT_BUTTON_NAME[format] ?? format}`;
 
 /** Mídia aceita na biblioteca: só foto e vídeo com referência no provedor. Devolve o mime limpo. */
 export function libraryMime(event: Pick<InboundEvent, "payload">): string | null {
@@ -162,12 +170,28 @@ export type ReplyData = {
   content: string;
   status: string;
   pending: { label: string; count: number; irreversible: boolean } | null;
+  /** S1: sugestão de formato sem resposta: os botões "Fazer X" / "Manter Y". */
+  formatChoice?: { pedido: string; recomendado: string } | null;
 };
 
 /** Resposta do copiloto: o texto (em pedaços) e, se houver ação pendente, os botões Confirmar/Cancelar. */
 export function replyMessages(data: ReplyData, messageId: string, provider: Provider): OutMsg[] {
   const text = toWhatsappText(data.content) || (data.status === "erro" ? GENERIC_ERROR : "");
   const messages: OutMsg[] = splitMessage(text, LIMITS[provider].maxText).map((t) => ({ kind: "text" as const, text: t }));
+  // S1: a própria pergunta ("Qual prefere?") leva os dois botões.
+  const choice = data.formatChoice;
+  const last = messages.at(-1);
+  if (choice && !data.pending && last?.kind === "text") {
+    messages.pop();
+    messages.push({
+      kind: "buttons",
+      body: last.text,
+      buttons: [
+        { id: replyId({ kind: "formato_fazer", format: choice.recomendado }), title: formatChoiceText("formato_fazer", choice.recomendado) },
+        { id: replyId({ kind: "formato_manter", format: choice.pedido }), title: formatChoiceText("formato_manter", choice.pedido) },
+      ],
+    });
+  }
   if (data.pending) {
     const warn = data.pending.irreversible ? "\n\n⚠️ Tem coisa que não dá para desfazer: vou repetir o resumo antes." : "";
     messages.push({

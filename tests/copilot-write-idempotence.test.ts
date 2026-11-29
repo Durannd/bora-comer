@@ -203,10 +203,10 @@ describe("ferramentas de escrita: a revalidação do clique aceita os args do ca
       for (const args of cases) {
         const first = await t.query(internal.copilot.proposeWrite, { threadId: ids.threadId, tool, args: JSON.stringify(args) });
         expect(first, `${tool} ${JSON.stringify(args)}`).not.toHaveProperty("erro");
-        if ("erro" in first) continue;
+        if ("erro" in first || "sugestao" in first) continue;
         const again = await t.query(internal.copilot.proposeWrite, { threadId: ids.threadId, tool, args: JSON.stringify(first.args) });
         expect(again, `${tool} (clique) ${JSON.stringify(first.args)}`).not.toHaveProperty("erro");
-        if ("erro" in again) continue;
+        if ("erro" in again || "sugestao" in again) continue;
         expect(again.label, tool).toBe(first.label);
         expect(again.args, tool).toEqual(first.args);
       }

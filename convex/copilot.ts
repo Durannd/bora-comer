@@ -147,6 +147,22 @@ import {
 import { confirmDenied, telegramsOfMembership } from "./lib/telegramLinks";
 import { isMessagingChannel, type Channel } from "./lib/messaging/types";
 import { isPraise } from "./lib/triage";
+// S1: jogo de cintura na escolha do formato.
+import { dossieFor } from "./dossie";
+import {
+  choiceButtons,
+  FORMAT_NAME,
+  insistsOnFormat,
+  isPedidoFormato,
+  PEDIDO_OF,
+  parseFormatChoice,
+  recommendFormat,
+  storyNote,
+  storyTarget,
+  suggestionText,
+  type Biblioteca,
+  type FormatChoice,
+} from "./lib/formatAdvice";
 
 type ToolCall = NonNullable<Doc<"chatMessages">["toolCalls"]>[number];
 type PendingAction = NonNullable<Doc<"chatMessages">["pendingAction"]>;
@@ -514,6 +530,11 @@ const AGENT_LABEL: Record<AgentName, string> = {
 const isAgent = (a: string): a is AgentName => (AGENTS as readonly string[]).includes(a);
 /** Formato pedido no copiloto → formato do post (posts.format). Story ainda não existe: segue nos extras. */
 const FORMAT_OF: Record<string, "reel" | "carrossel" | "foto" | undefined> = { reel: "reel", carrossel: "carrossel", post: "foto" };
+/** S1: mídias PRONTAS que quem pediu enxerga, por tipo (o que a biblioteca permite fazer). */
+const libraryOf = (media: Array<Pick<Doc<"media">, "kind" | "status">>): Biblioteca => {
+  const ready = media.filter((m) => m.status === "pronto");
+  return { images: ready.filter((m) => m.kind !== "video").length, videos: ready.filter((m) => m.kind === "video").length };
+};
 const KNOWLEDGE_LABEL: Record<string, string> = { oferta: "oferta", fato: "fato", nao_fazer: "o que nunca dizer", historia: "história" };
 
 type DbReader = GenericDatabaseReader<DataModel>;
@@ -602,7 +623,13 @@ async function describeWrite(
       if (formato) {
         extras.formatoPedido = formato;
         if (FORMAT_OF[formato]) extras.format = FORMAT_OF[formato];
-        label += ` · ${formato === "post" ? "post de foto" : formato}`;
+        // S1: story não é formato de post. Vira o mais perto que a biblioteca permite (Reel curto com
+        // vídeo, senão post de foto), e o cartão diz isso (nunca "criei o story").
+        if (formato === "story") extras.format = storyTarget(libraryOf(media));
+        label +=
+          formato === "story"
+            ? ` · story → ${extras.format === "reel" ? "Reel curto vertical, para compartilhar nos Stories" : "post de foto, para repostar nos Stories"}`
+            : ` · ${formato === "post" ? "post de foto" : formato}`;
       }
       const fotos = (
         s("fotos") ||
@@ -1281,6 +1308,9 @@ export const runJob = internalAction({
 function briefWithExtras(tema: string | undefined, extras: Record<string, unknown> | undefined): string | undefined {
   const notes: string[] = [];
   if (extras?.formatoPedido) notes.push(`formato pedido: ${String(extras.formatoPedido)}`);
+  // S1: story vira Reel curto (até 15 s, vertical) ou post de foto para repostar nos Stories.
+  if (extras?.formatoPedido === "story")
+    notes.push(extras.format === "reel" ? "story: Reel curto de até 15 s, vertical, para repostar nos Stories" : "story: post de foto para repostar nos Stories");
   if (extras?.objetivo) notes.push(`objetivo: ${String(extras.objetivo)}`);
   if (extras?.fotosDescricao) notes.push(`usar as fotos: ${String(extras.fotosDescricao)}`);
   if (Array.isArray(extras?.mediaIds) && extras.mediaIds.length)
@@ -1694,6 +1724,8 @@ export const loadContext = internalQuery({
       history,
       lastTurn,
       lastAssistantText: lastAssistant?.content ?? "",
+      // S1: a última resposta sugeriu outro formato? A resposta do dono ("Fazer carrossel", "mantém") resolve.
+      lastFormatChoice: lastFormatChoiceOf(lastAssistant),
       lastCardPending: lastActions.some((a) => !a.outcome),
       lastCardLabel: lastAssistant?.pendingAction?.label ?? lastActions[0]?.label,
       userTurns,
@@ -1796,10 +1828,17 @@ async function jobsData(ctx: QueryCtx, businessId: Id<"businesses">, viewer: Id<
   };
 }
 
+/** S1: sugestão de formato pronta para o dono (texto do servidor + botões + o pedido original). */
+type FormatOffer = { texto: string; buttons: [string, string]; choice: FormatChoice; args: string };
+type ProposeResult =
+  | { erro: string; final?: boolean }
+  | { sugestao: FormatOffer }
+  | { label: string; args: Record<string, unknown>; auto: boolean };
+
 /** Proposta de escrita: o negócio e o papel vêm da conversa verificada, nunca dos argumentos do modelo. */
 export const proposeWrite = internalQuery({
   args: { threadId: v.id("chatThreads"), tool: v.string(), args: v.string() },
-  handler: async (ctx, { threadId, tool, args }) => {
+  handler: async (ctx, { threadId, tool, args }): Promise<ProposeResult> => {
     const thread = await ctx.db.get(threadId);
     const tenant = thread?.userId ? await membershipOf(ctx, thread.userId, thread.businessId) : null;
     if (!tenant) return { erro: "conversa sem acesso a este negócio", final: true };
@@ -1816,6 +1855,11 @@ export const proposeWrite = internalQuery({
       return {
         erro: "essa mesma proposta já está num cartão acima, esperando a confirmação do dono; lembre-o disso em vez de propor de novo",
       };
+    // S1: pediu um formato e os dados apontam outro com folga? Sugere (uma vez por pedido) antes do cartão.
+    if (tool === "criar_rascunho_post") {
+      const sugestao = await formatSuggestionFor(ctx, tenant.businessId, tenant.userId, parseArgs(args), recent);
+      if (sugestao) return { sugestao };
+    }
     // Autonomia: o tipo da ação está no automático para o negócio? Então roda sem cartão (e avisa).
     const modes = new Map<AutonomyType, AutonomyMode>();
     for (const t of AUTONOMY_TYPES) modes.set(t, (await businessAutonomy(ctx, tenant.businessId, t, { explicitOnly: true })).mode);
@@ -1823,6 +1867,52 @@ export const proposeWrite = internalQuery({
     return { label: checked.label, args: checked.args, auto };
   },
 });
+
+/** S1: aviso honesto quando o pedido de story virou outro formato (args já validados do cartão). */
+function storyLineOf(args: Record<string, unknown>): string | undefined {
+  const extras = args.extras as Record<string, unknown> | undefined;
+  if (extras?.formatoPedido !== "story") return undefined;
+  return storyNote(extras.format === "reel" ? "reel" : "foto");
+}
+
+/** S1: sugestão de formato ainda sem resposta na última mensagem do assistente. */
+function lastFormatChoiceOf(msg: Doc<"chatMessages"> | undefined): (FormatChoice & { args: string }) | undefined {
+  const c = msg?.formatChoice;
+  if (!c || !isPedidoFormato(c.pedido) || !["reel", "carrossel", "foto"].includes(c.recomendado)) return undefined;
+  return { pedido: c.pedido, recomendado: c.recomendado as FormatChoice["recomendado"], args: c.args };
+}
+
+/**
+ * S1: sugestão de formato para um pedido de post, ou null (cria o que foi pedido). A decisão é de
+ * recommendFormat (dados do dossiê + biblioteca), nunca do modelo. Não sugere quando: não pediu formato,
+ * a escolha já foi feita (`formato_decidido`), a última resposta já sugeriu (uma vez por pedido) ou o
+ * dono cravou o formato ("só story", "story mesmo").
+ */
+async function formatSuggestionFor(
+  ctx: QueryCtx,
+  businessId: Id<"businesses">,
+  userId: Id<"users">,
+  raw: Record<string, unknown>,
+  recent: Doc<"chatMessages">[],
+): Promise<FormatOffer | null> {
+  const formato = typeof raw.formato === "string" ? raw.formato.trim() : "";
+  if (!isPedidoFormato(formato) || raw.formato_decidido === true) return null;
+  if (recent.find((m) => m.role === "assistant" && m.status === "ok")?.formatChoice) return null;
+  const question = recent.find((m) => m.role === "user")?.content ?? "";
+  if (insistsOnFormat(question, formato)) return null;
+  const media = await libraryRows(ctx, businessId, userId);
+  const tema = typeof raw.tema === "string" ? raw.tema : undefined;
+  const rec = recommendFormat(
+    await dossieFor(ctx, businessId),
+    { formato, tema, objetivo: typeof raw.objetivo === "string" ? raw.objetivo : undefined },
+    libraryOf(media),
+  );
+  if (!rec.alternativaAoPedido) return null;
+  const choice: FormatChoice = { pedido: formato, recomendado: rec.recomendado };
+  const { formato_decidido: _skip, ...pedidoArgs } = raw;
+  void _skip;
+  return { texto: suggestionText(rec, { formato, tema }), buttons: choiceButtons(choice), choice, args: JSON.stringify(pedidoArgs).slice(0, 1500) };
+}
 
 /**
  * Ação que a autonomia do dono permite: executa no meio da resposta, com o negócio e o papel da conversa
@@ -1963,6 +2053,7 @@ export const patchMessage = internalMutation({
     pendingActions: v.optional(v.array(v.object({ tool: v.string(), args: v.string(), label: v.string() }))),
     autoDone: v.optional(v.array(v.object({ tool: v.string(), label: v.string(), result: v.string() }))),
     suggestions: v.optional(v.array(v.string())),
+    formatChoice: v.optional(v.object({ pedido: v.string(), recomendado: v.string(), args: v.string() })), // S1
   },
   handler: async (ctx, { messageId, ...patch }) => {
     // Streaming: a resposta já concluída nunca é sobrescrita por um pedaço atrasado.
@@ -2555,6 +2646,7 @@ export const respond = internalAction({
       pendingActions?: PendingAction[];
       autoDone?: Array<{ tool: string; label: string; result: string }>;
       suggestions?: string[];
+      formatChoice?: { pedido: string; recomendado: string; args: string };
     }) => ctx.runMutation(internal.copilot.patchMessage, { messageId, toolCalls: [...toolCalls], ...p });
 
     if (!hasGemini()) {
@@ -2602,6 +2694,9 @@ export const respond = internalAction({
       let lastWriteError: { tool: string; erro: string } | undefined;
       let answer = "";
       let finalText: string | undefined;
+      // S1: sugestão de formato desta resposta (vira botões) e o aviso honesto de story.
+      let formatOffer: FormatOffer | undefined;
+      let storyLine: string | undefined;
       // Mesmo pós-processamento no parcial e no final: "Feito!" e "4.31" nunca piscam na tela.
       // Ação alegada sem nenhuma ferramenta de escrita no turno ("Post aprovado." sem cartão nem execução).
       // Escrita que deu erro (ex.: proposta repetida) não conta: "foi aprovado" continua sem respaldo.
@@ -2625,7 +2720,44 @@ export const respond = internalAction({
         inflight = inflight.then(() => ctx.runMutation(internal.copilot.patchMessage, { messageId, content })).catch(() => undefined);
       };
 
-      for (let i = 0; i < MAX_ITERATIONS; i++) {
+      // S1: resposta à sugestão de formato ("Fazer carrossel", "Manter story", "1", "mantém"): segue direto
+      // para o cartão (ou para a geração, se a autonomia permitir) com o pedido guardado, sem o modelo.
+      const pick = context.lastFormatChoice ? parseFormatChoice(question, context.lastFormatChoice) : null;
+      if (pick && context.lastFormatChoice) {
+        const c = context.lastFormatChoice;
+        const formato = pick === "recomendado" ? PEDIDO_OF[c.recomendado] : c.pedido;
+        const args = { ...parseArgs(context.lastFormatChoice.args), formato, formato_decidido: true };
+        const name = "criar_rascunho_post";
+        const checked = await ctx.runQuery(internal.copilot.proposeWrite, { threadId: context.threadId, tool: name, args: JSON.stringify(args) });
+        const chosen = pick === "recomendado" ? FORMAT_NAME[c.recomendado] : c.pedido === "post" ? "post de foto" : c.pedido;
+        if ("erro" in checked) {
+          lastWriteError = { tool: name, erro: checked.erro };
+          toolCalls.push({ name, args: JSON.stringify(args).slice(0, 500), status: "erro", resultSummary: short(checked.erro, 100) });
+          answer = `${checked.erro.charAt(0).toUpperCase()}${checked.erro.slice(1)}`.replace(/([^.!?])$/, "$1.");
+        } else if ("sugestao" in checked) {
+          answer = checked.sugestao.texto; // não acontece (formato_decidido), mas nunca fica sem resposta
+        } else {
+          const argsJson = JSON.stringify(checked.args);
+          storyLine = storyLineOf(checked.args);
+          if (checked.auto) {
+            const out = await ctx.runMutation(internal.copilot.executeAuto, { messageId, tool: name, args: argsJson });
+            if (out.ok) autoDone.push({ tool: name, label: checked.label, result: out.message });
+            else lastWriteError = { tool: name, erro: out.message };
+            toolCalls.push({ name, args: argsJson, status: out.ok ? "confirmada" : "erro", resultSummary: short(out.message, 120) });
+            answer = out.ok ? (storyLine ? `Fechado! ${storyLine}` : `Fechado, vai de ${chosen}!`) : "";
+          } else {
+            proposals.push({ tool: name, args: argsJson, label: checked.label });
+            pending = proposals[0];
+            toolCalls.push({ name, args: argsJson, status: "aguardando_confirmacao", resultSummary: "aguardando sua confirmação" });
+            answer = storyLine
+              ? `Fechado! ${storyLine} Confirma no cartão que eu peço o roteiro à Nina?`
+              : `Fechado, vai de ${chosen}! Confirma no cartão que eu peço o roteiro à Nina?`;
+          }
+        }
+        timing.push(`s1:escolha:${pick}`);
+      }
+
+      for (let i = 0; !pick && i < MAX_ITERATIONS; i++) {
         const t0 = Date.now();
         const last = i === MAX_ITERATIONS - 1;
         // 1ª volta: obriga a consultar ferramentas (o modelo leve tende a "responder de cabeça"), sem streaming.
@@ -2714,6 +2846,22 @@ export const respond = internalAction({
             tool: name,
             args: JSON.stringify(args),
           });
+          // S1: os dados apontam outro formato. A resposta é a sugestão montada no servidor (números do
+          // dossiê, nada do modelo) com os botões "Fazer X" / "Manter Y"; nada é criado ainda.
+          if ("sugestao" in checked) {
+            formatOffer = checked.sugestao;
+            responses[k] = {
+              response: wrap({ status: "sugestão de formato mostrada ao dono; NADA foi criado ainda" }),
+              call: {
+                name,
+                args: JSON.stringify(args).slice(0, 500),
+                status: "ok",
+                resultSummary: `sugeri ${FORMAT_NAME[checked.sugestao.choice.recomendado]} no lugar de ${checked.sugestao.choice.pedido}`,
+              },
+              stop: checked.sugestao.texto,
+            };
+            continue;
+          }
           if ("erro" in checked) {
             // QA-A: no Telegram/WhatsApp não existe "Gerar vídeo no Estúdio". Reel sem vídeo: manda a prévia
             // (o servidor gera o MP4 e ele volta aqui com o botão Aprovar e publicar) e encerra com isso.
@@ -2748,6 +2896,7 @@ export const respond = internalAction({
             continue;
           }
           if (checked.auto) {
+            if (name === "criar_rascunho_post") storyLine = storyLineOf(checked.args) ?? storyLine; // S1
             const out = await ctx.runMutation(internal.copilot.executeAuto, { messageId, tool: name, args: argsJson });
             if (out.ok) autoDone.push({ tool: name, label: checked.label, result: out.message });
             else lastWriteError = { tool: name, erro: out.message };
@@ -2772,6 +2921,8 @@ export const respond = internalAction({
           }
           proposals.push({ tool: name, args: argsJson, label: checked.label });
           pending = proposals[0];
+          // S1: pedido de story vira Reel curto/post de foto: o dono fica sabendo (nunca "criei o story").
+          if (name === "criar_rascunho_post") storyLine = storyLineOf(checked.args) ?? storyLine;
           responses[k] = {
             response: wrap({
               status: "proposta mostrada ao dono num cartão de confirmação; NADA foi feito ainda",
@@ -2828,7 +2979,11 @@ export const respond = internalAction({
         if (!/cart[ãa]o|confirm/i.test(answer)) answer = PENDING_CARD_REMINDER(context.lastCardLabel);
       if (!answer) answer = emptyAnswerFallback(Boolean(pending), lastWriteError);
       answer = ensureCardAsk(answer, Boolean(pending));
-      const suggestions = pending
+      // S1: o aviso de story é do servidor (o modelo pode esquecer ou dizer que "criou o story").
+      if (storyLine && !answer.includes(storyLine)) answer = answer ? `${storyLine}\n\n${answer}` : storyLine;
+      const suggestions = formatOffer
+        ? [...formatOffer.buttons] // S1: no app, as duas escolhas viram chips clicáveis
+        : pending
         ? []
         : followUpSuggestions(
             toolCalls.map((c) => c.name),
@@ -2845,6 +3000,7 @@ export const respond = internalAction({
         pendingAction: card,
         ...(proposals.length ? { pendingActions: proposals } : {}),
         ...(autoDone.length ? { autoDone } : {}),
+        ...(formatOffer ? { formatChoice: { ...formatOffer.choice, args: formatOffer.args } } : {}),
         suggestions,
       });
       console.log(`copilot.timing total=${Date.now() - started}ms ${timing.join(" ")}`);

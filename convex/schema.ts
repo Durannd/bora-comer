@@ -582,6 +582,9 @@ export default defineSchema({
     autoDone: v.optional(v.array(v.object({ tool: v.string(), label: v.string(), result: v.string() }))),
     // Perguntas de continuação clicáveis (determinísticas, a partir das ferramentas usadas).
     suggestions: v.optional(v.array(v.string())),
+    // S1: o dono pediu um formato e os dados dele apontam outro: a resposta sugeriu (botões "Fazer X" /
+    // "Manter Y"). `args` = pedido original de criar_rascunho_post (JSON); a escolha segue direto ao cartão.
+    formatChoice: v.optional(v.object({ pedido: v.string(), recomendado: v.string(), args: v.string() })),
     createdAt: v.number(),
   }).index("by_thread", ["threadId", "createdAt"]),
 

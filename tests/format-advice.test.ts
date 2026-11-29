@@ -7,6 +7,7 @@ import {
   suggestionText,
 } from "../convex/lib/formatAdvice";
 import type { Dossie } from "../convex/lib/dossie";
+import { replyMessages, routeEvent } from "../convex/lib/messaging/core";
 
 type View = Pick<Dossie, "instagram" | "avaliacoes" | "concorrentes">;
 const ig = (rows: Array<["reel" | "carrossel" | "foto", number, number]>): View["instagram"] => ({
@@ -41,7 +42,8 @@ describe("recommendFormat (S1)", () => {
     const r = recommendFormat(strongCarrossel, { formato: "story" }, lib);
     expect(r).toMatchObject({ recomendado: "carrossel", alternativaAoPedido: true, storyVira: "reel" });
     expect(r.motivos.join(" ")).not.toMatch(/stor/i);
-    const text = suggestionText(r, { formato: "story", tema: "smash" });
+    const text = suggestionText(r, { formato: "story", tema: "story do smash" });
+    expect(text).toMatch(/Um carrossel de “smash” tende/);
     expect(text).toMatch(/^Faço sim! Story eu ainda não publico por aqui/);
     expect(text).toMatch(/Qual prefere\?$/);
     expect(choiceButtons({ pedido: "story", recomendado: r.recomendado })).toEqual(["Fazer carrossel", "Manter story"]);
@@ -122,5 +124,24 @@ describe("resposta à sugestão e insistência (S1)", () => {
   ])("insiste? %s → %s", (text, want) => {
     const formato = /reel/i.test(text) ? "reel" : "story";
     expect(insistsOnFormat(text, formato)).toBe(want);
+  });
+});
+
+describe("botões da sugestão no canal (S1)", () => {
+  it("a pergunta leva os botões Fazer/Manter, e o clique vira o texto da escolha", () => {
+    const out = replyMessages(
+      { content: "Posso fazer o story, sim! Qual prefere?", status: "ok", pending: null, formatChoice: { pedido: "story", recomendado: "carrossel" } },
+      "m1",
+      "telegram",
+    );
+    expect(out).toHaveLength(1);
+    const msg = out[0];
+    if (msg.kind !== "buttons") throw new Error("sem botões");
+    expect(msg.body).toMatch(/Qual prefere/);
+    expect(msg.buttons.map((b) => b.title)).toEqual(["Fazer carrossel", "Manter story"]);
+    const route = routeEvent({ kind: "button", payload: { replyId: msg.buttons[1].id } }, { candidates: 1, hasCurrent: true });
+    expect(route).toEqual({ type: "text", text: "Manter story" });
+    expect(parseFormatChoice("Manter story", { pedido: "story", recomendado: "carrossel" })).toBe("pedido");
+    expect(routeEvent({ kind: "button", payload: { replyId: "fz:hack" } }, { candidates: 1, hasCurrent: true })).toEqual({ type: "stale_button" });
   });
 });

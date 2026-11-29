@@ -19,7 +19,7 @@ export default function EquipePage() {
   return (
     <AppShell
       title="Equipe"
-      subtitle="Quem trabalha no negócio, o que cada pessoa pode fazer e o WhatsApp de cada uma para conversar com o copiloto."
+      subtitle="Quem trabalha com você, o que cada pessoa pode fazer e o WhatsApp de cada uma."
     >
       {(business) => <Team business={business} />}
     </AppShell>

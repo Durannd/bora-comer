@@ -44,8 +44,8 @@ const KIND = {
 export default function TendenciasPage() {
   return (
     <AppShell
-      title="Tendências"
-      subtitle="Google Trends, datas comerciais, clima, eventos e o que está em alta no nicho. Cada tendência ganha uma nota de relevância, segurança de marca, encaixe com a sua mídia e prazo."
+      title="Ideias"
+      subtitle="O que está em alta agora (buscas, datas, clima, eventos) e vale virar post — com prazo e nota."
     >
       {(business) => <Radar business={business} />}
     </AppShell>
@@ -74,14 +74,13 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
     }
   };
   const support = use3DSupport();
-  // No celular os rótulos do 3D ficam cortados: a lista é o padrão e o radar fica a um toque.
-  const [view, setView] = useState<"3d" | "lista" | null>(null);
+  // A lista é o padrão (cada ideia com "Criar post"); o radar 3D é opcional, a um toque (e lembrado se a pessoa escolher).
+  const [view, setView] = useState<"3d" | "lista">("lista");
   const [touch, setTouch] = useState(false);
   useEffect(() => {
-    const small = window.matchMedia("(max-width: 767px)").matches;
     const saved = readView();
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- preferência inicial depende da tela (só no cliente)
-    setView((v) => v ?? saved ?? (small ? "lista" : "3d"));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- preferência salva só existe no cliente
+    if (saved) setView(saved);
     setTouch(window.matchMedia("(pointer: coarse)").matches);
   }, []);
   const [selected, setSelected] = useState<string | null>(null);
@@ -123,8 +122,8 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
             <div className="ml-auto flex rounded-lg border p-0.5" role="group" aria-label="Modo de visualização">
               {(
                 [
-                  ["3d", "Radar 3D", Box],
                   ["lista", "Lista", LayoutGrid],
+                  ["3d", "Radar 3D", Box],
                 ] as const
               ).map(([key, label, Icon]) => (
                 <button
@@ -151,7 +150,7 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
       {can3d && view === "3d" && (
         <section className="bg-card overflow-hidden rounded-2xl border">
           <div className="grid lg:grid-cols-[1fr_260px]">
-            <div className="relative h-[380px] sm:h-[440px]">
+            <div className="relative h-[300px] sm:h-[340px]">
               <TrendRadar3D trends={radarTrends} selected={selected} onSelect={setSelected} reducedMotion={support.reducedMotion} />
               <p className="text-muted-foreground pointer-events-none absolute bottom-2 left-3 text-[11px]">
                 {touch ? "Arraste para girar · toque num ponto" : "Arraste para girar · passe o mouse ou clique num ponto"}
@@ -208,7 +207,7 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
       )}
 
       {active.length > 0 && (
-        <details className="group bg-card text-muted-foreground rounded-2xl border px-4 py-2 text-xs" open={!touch || undefined}>
+        <details className="group bg-card text-muted-foreground rounded-2xl border px-4 py-2 text-xs">
           <summary className="text-foreground flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-medium sm:min-h-8 [&::-webkit-details-marker]:hidden">
             O que quer dizer cada nota
             <ChevronDown
@@ -254,11 +253,18 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
               </header>
               <p className="mb-1 text-[15px]">{t.angle}</p>
               <p className="text-muted-foreground mb-3 text-sm">{t.rationale}</p>
-              <div className="mb-3 space-y-1">
-                {(Object.keys(SCORE_HELP) as Array<keyof typeof SCORE_HELP>).map((k) => (
-                  <ScoreBar key={k} label={SCORE_HELP[k][0]} hint={SCORE_HELP[k][1]} value={t.scores[k]} />
-                ))}
-              </div>
+              {/* As 5 notas ficam a um toque: o cartão mostra a ideia, o porquê e a ação. */}
+              <details className="group mb-3">
+                <summary className="text-muted-foreground hover:text-foreground flex min-h-11 cursor-pointer list-none items-center gap-1 text-xs font-medium md:min-h-7 [&::-webkit-details-marker]:hidden">
+                  Ver as notas
+                  <ChevronDown className="size-3.5 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+                </summary>
+                <div className="space-y-1 pt-1">
+                  {(Object.keys(SCORE_HELP) as Array<keyof typeof SCORE_HELP>).map((k) => (
+                    <ScoreBar key={k} label={SCORE_HELP[k][0]} hint={SCORE_HELP[k][1]} value={t.scores[k]} />
+                  ))}
+                </div>
+              </details>
               <ul className="text-muted-foreground mb-4 space-y-0.5 text-xs">
                 {t.evidence.map((e, i) => (
                   <li key={i} className="flex gap-1">
@@ -296,7 +302,7 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
                     >
                       <X className="size-4" />
                     </button>
-                    <CreatePostButton businessId={business._id} trendId={t._id} />
+                    <CreatePostButton businessId={business._id} trendId={t._id} label="Criar post" />
                   </>
                 )}
               </footer>

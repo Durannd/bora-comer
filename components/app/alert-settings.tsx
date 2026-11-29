@@ -1,7 +1,8 @@
 "use client";
 
-// "Alertas e coleta automática": opt-in de e-mail (só o dono; o e-mail é o da conta), horário silencioso e
-// frequência da coleta automática por fonte. Na demo (sem dono), só o botão de simular uma avaliação negativa.
+// "Alertas e coleta automática" (em Ajustes → Negócio): opt-in de e-mail (só o dono; o e-mail é o da conta),
+// horário silencioso e frequência da coleta automática por fonte. Na demo (sem dono), só a explicação; o botão
+// de simular uma avaliação negativa fica na Reputação, onde o alerta aparece.
 import { useMutation, useQuery } from "convex/react";
 import { BellRing, Loader2, Save } from "lucide-react";
 import { useState } from "react";
@@ -31,12 +32,13 @@ export function SimulateNegativeButton({ business }: { business: Doc<"businesses
     <Button
       size="sm"
       variant="outline"
+      className="h-auto min-h-11 whitespace-normal md:min-h-8"
       disabled={busy}
       onClick={async () => {
         setBusy(true);
         try {
           await simulate({ businessId: business._id });
-          toast.success("Avaliação 1★ de exemplo chegou. Em alguns segundos a Lia escreve a resposta e o alerta aparece no Painel.");
+          toast.success("Avaliação 1★ de exemplo chegou. Em alguns segundos a Lia escreve a resposta e o alerta aparece em Hoje.");
         } catch (error) {
           toast.error(errorMessage(error));
         } finally {
@@ -44,7 +46,7 @@ export function SimulateNegativeButton({ business }: { business: Doc<"businesses
         }
       }}
     >
-      {busy ? <Loader2 className="animate-spin" /> : <BellRing />} Simular avaliação negativa (exemplo)
+      {busy ? <Loader2 className="animate-spin" /> : <BellRing />} Simular avaliação ruim
     </Button>
   );
 }
@@ -54,10 +56,10 @@ export function AlertSettings({ business }: { business: Doc<"businesses"> }) {
   if (business.isDemo) {
     return (
       <Section title="Alertas" hint="No negócio real, o dono recebe e-mail quando chega nota ruim e a coleta roda sozinha.">
-        <p className="text-muted-foreground mb-3 text-xs">
-          Restaurante de exemplo: a coleta automática não roda aqui. Simule uma avaliação negativa para ver o alerta chegar.
+        <p className="text-muted-foreground text-xs">
+          Restaurante de exemplo: a coleta automática não roda aqui. Para ver um alerta chegar, use “Simular avaliação ruim” na
+          Reputação.
         </p>
-        <SimulateNegativeButton business={business} />
       </Section>
     );
   }

@@ -102,12 +102,87 @@ export function ReputationCard({ businessId }: { businessId: Id<"businesses"> })
   );
 }
 
-export function LocalSeoCard({ businessId }: { businessId: Id<"businesses"> }) {
+/**
+ * Faixa de indicadores no topo da Reputação: a nota de cada canal num cartão pequeno (número em destaque,
+ * variação desde a coleta anterior e a linha do histórico). Mesmos dados do ReputationCard.
+ */
+export function ReputationStrip({ businessId }: { businessId: Id<"businesses"> }) {
+  const channels = useQuery(api.ingest.store.reputation, { businessId });
+  if (channels === undefined) {
+    return (
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" aria-busy="true" aria-label="Carregando notas por canal">
+        {Array.from({ length: 4 }, (_, i) => (
+          <Skeleton key={i} className="h-24 w-full rounded-2xl" />
+        ))}
+      </div>
+    );
+  }
+  const shown = channels.filter((c) => c.official || c.stored > 0);
+  if (!shown.length) return null;
+  return (
+    <section aria-label="Nota por canal" data-area="reputacao">
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))]">
+        {shown.map((c) => {
+          const prev = c.history.length >= 2 ? c.history[c.history.length - 2].rating : null;
+          const delta = c.official && prev !== null ? c.official.rating - prev : null;
+          const rating = c.official?.rating ?? c.avgStored;
+          return (
+            <li key={c.source} className="bg-card min-w-0 rounded-2xl border p-3.5">
+              <p className="text-muted-foreground truncate text-xs font-medium">{SOURCE_LABEL[c.source] ?? c.source}</p>
+              <div className="mt-1 flex items-end gap-2">
+                {rating !== null ? (
+                  <span className="font-display text-3xl leading-none tracking-tight tabular-nums">
+                    {fmt(rating)}
+                    {c.official && <span className="text-muted-foreground text-sm">/{c.official.scale}</span>}
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground text-sm">sem nota</span>
+                )}
+                {delta !== null && Math.abs(delta) >= 0.05 && (
+                  <span className={cn("mb-0.5 flex items-center text-xs", delta > 0 ? "text-basil" : "text-destructive")}>
+                    {delta > 0 ? (
+                      <TrendingUp className="size-3" aria-hidden="true" />
+                    ) : (
+                      <TrendingDown className="size-3" aria-hidden="true" />
+                    )}
+                    <span className="sr-only">{delta > 0 ? "subiu" : "caiu"} </span>
+                    {delta > 0 ? "+" : ""}
+                    {fmt(delta)}
+                  </span>
+                )}
+                <span className="ml-auto hidden sm:block">
+                  <Sparkline points={c.history.map((h) => h.rating)} scale={c.official?.scale ?? 5} />
+                </span>
+              </div>
+              <p className="text-muted-foreground mt-1.5 truncate text-[11px]">
+                {c.official
+                  ? `${c.official.count.toLocaleString("pt-BR")} avaliações · ${relativeTime(c.official.at)}`
+                  : `média de ${c.stored} guardada${c.stored === 1 ? "" : "s"}`}
+                {c.negative ? ` · ${c.negative} negativa${c.negative === 1 ? "" : "s"}` : ""}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+export function LocalSeoCard({
+  businessId,
+  title = "SEO local",
+  className,
+}: {
+  businessId: Id<"businesses">;
+  title?: string;
+  className?: string;
+}) {
   const seo = useQuery(api.ingest.store.latestSeo, { businessId });
-  if (seo === undefined) return <Skeleton className="h-32 w-full rounded-2xl" />;
+  if (seo === undefined) return <Skeleton className={cn("h-32 w-full rounded-2xl", className)} />;
   return (
     <Section
-      title="SEO local"
+      className={className}
+      title={title}
       hint={
         seo
           ? `Perfil do Google ${seo.score}% completo · ${relativeTime(seo.createdAt)}`
@@ -116,7 +191,7 @@ export function LocalSeoCard({ businessId }: { businessId: Id<"businesses"> }) {
     >
       {!seo ? (
         <p className="text-muted-foreground text-xs">
-          Conecte o Google em Negócio → Conectar fontes e clique em “Google + SEO” para checar horário, fotos, site, categoria e nota.
+          Conecte o Google em Ajustes → Negócio → Integrações e clique em “Google + SEO” para checar horário, fotos, site, categoria e nota.
         </p>
       ) : (
         <>

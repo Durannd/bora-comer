@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { AgentAvatar } from "@/components/app/agent-office";
 import { AppShell } from "@/components/app/app-shell";
 import { CardSkeleton } from "@/components/app/page-skeleton";
+import { LocalSeoCard } from "@/components/app/reputation-card";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
@@ -45,11 +46,25 @@ const pct = (n: number) => `${Math.round(n * 100)}%`;
 export default function VisibilidadePage() {
   return (
     <AppShell
-      title="Visibilidade em IA"
-      subtitle="Quando alguém pergunta ao Gemini quem indicar no bairro, o seu negócio aparece? A Vera pergunta como um cliente faria, várias vezes, e mostra quem a IA recomenda no seu lugar e por quê — sem precisar mexer no seu site."
+      title="Visibilidade nas IAs"
+      subtitle="Quando alguém pede indicação ao Gemini no seu bairro, você aparece? A Vera pergunta como um cliente faria."
       actions={<MeasureButton />}
     >
-      {(business) => <Visibility business={business} />}
+      {(business) => (
+        <div className="space-y-10">
+          <Visibility business={business} />
+          {/* Ser encontrado também é o Google: o checklist do perfil saiu da Reputação e mora aqui. */}
+          <section aria-labelledby="seo-local-titulo" className="space-y-4">
+            <div>
+              <h2 id="seo-local-titulo" className="font-display text-2xl tracking-tight">
+                Google / SEO local
+              </h2>
+              <p className="text-muted-foreground text-sm">O que falta no seu perfil do Google para aparecer quando procuram por perto.</p>
+            </div>
+            <LocalSeoCard businessId={business._id} title="Perfil no Google" className="max-w-3xl" />
+          </section>
+        </div>
+      )}
     </AppShell>
   );
 }

@@ -130,6 +130,13 @@ export const fail = internalMutation({
       await ctx.scheduler.runAfter(POLL_INTERVAL_MS, fn, { postId });
     } else {
       await patchState(ctx, post, next);
+      // Falhou de vez: quem pediu pelo WhatsApp recebe a prévia mesmo assim (link /previa que gera no celular).
+      if (post.serverRender.notifyUserId)
+        await ctx.scheduler.runAfter(0, internal.whatsapp.sendPostPreview, {
+          businessId: post.businessId,
+          userId: post.serverRender.notifyUserId,
+          postId: post._id,
+        });
     }
   },
 });

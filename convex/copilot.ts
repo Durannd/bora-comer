@@ -171,9 +171,13 @@ export const messages = docQuery(
 
 export const send = tenantMutation({
   perm: "copiloto_usar",
-  args: { threadId: v.optional(v.id("chatThreads")), text: v.string() },
-  handler: async (ctx, { businessId, threadId, text }): Promise<{ threadId: Id<"chatThreads">; messageId: Id<"chatMessages"> }> =>
-    startTurn(ctx, { businessId, userId: ctx.tenant.userId, threadId, text, channel: "web" }),
+  // newThread: botão "Nova conversa" (sem ele, a pergunta vai para a conversa ativa, a mesma do WhatsApp).
+  args: { threadId: v.optional(v.id("chatThreads")), text: v.string(), newThread: v.optional(v.boolean()) },
+  handler: async (
+    ctx,
+    { businessId, threadId, text, newThread },
+  ): Promise<{ threadId: Id<"chatThreads">; messageId: Id<"chatMessages"> }> =>
+    startTurn(ctx, { businessId, userId: ctx.tenant.userId, threadId, text, channel: "web", newThread }),
 });
 
 /** Última conversa do usuário no negócio, se ainda vale (não passou 6 h parada nem 20 trocas). */
@@ -230,6 +234,7 @@ export async function startTurn(
     text: string;
     channel?: "web" | "whatsapp";
     phone?: string;
+    newThread?: boolean;
   },
 ): Promise<{ threadId: Id<"chatThreads">; messageId: Id<"chatMessages"> }> {
   const { businessId, userId, channel = "web" } = args;
@@ -245,7 +250,7 @@ export async function startTurn(
     // Conversa antiga aberta na tela: a pergunta vai para a conversa ativa (a mesma do WhatsApp).
     if (threadExpired(thread, now)) thread = null;
   }
-  thread ??= await activeThreadFor(ctx, businessId, userId, now);
+  if (!thread && !args.newThread) thread = await activeThreadFor(ctx, businessId, userId, now);
   let id: Id<"chatThreads">;
   if (thread) {
     if (await threadBusy(ctx, thread._id, now)) throw new ConvexError("Ainda estou respondendo a última mensagem.");

@@ -7,7 +7,7 @@ const securityHeaders = [
   { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "X-Content-Type-Options", value: "nosniff" },
-  { key: "Permissions-Policy", value: "microphone=(self), camera=(), geolocation=(), payment=(), usb=(), browsing-topics=()" },
+  { key: "Permissions-Policy", value: 'microphone=(self), camera=(self "https://*.avaturn.dev" "https://*.avaturn.me"), geolocation=(), payment=(), usb=(), browsing-topics=()' },
 ];
 
 const nextConfig: NextConfig = {

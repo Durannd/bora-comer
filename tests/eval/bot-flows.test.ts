@@ -55,6 +55,17 @@ function noDeadEnds(w: World, outs: Out[], opts: { jobRunning?: boolean } = {}) 
   check(w, `sem beco sem saída${p.length ? ` (${p.join("; ")})` : ""}`, p.length === 0);
 }
 
+/** Antes do clique, nada pode ser dado como feito (afirmação sem "?" com verbo de ação concluída). */
+const CLAIM =
+  /\b(?:preparei|pedi|montei|aprovei|agendei|reagendei|publiquei|rejeitei|anotei|atualizei|alterei|criei|gerei|voltei|aprovad[oa] e agendad[oa]|(?:est[áa]|foi|ficou) (?:aprovad|agendad|publicad|rejeitad)[oa]|atualizad[oa] para|anotad[oa] no)\b/i;
+function claimsBeforeClick(outs: Out[]): string | null {
+  for (const o of outs.filter((x) => !x.buttons.length))
+    for (const sentence of o.text.split(/(?<=[.!?])\s+/))
+      if (CLAIM.test(sentence) && !/\?|\b(?:vou|posso|quando|se|assim que)\b/i.test(sentence)) return sentence;
+  return null;
+}
+const hasApprove = (outs: Out[]) => outs.some((o) => o.buttons.some((b) => /Aprovar/.test(b.text)));
+
 /** Pede, vê o cartão, confirma (2º toque se irreversível). Devolve o que veio depois do clique. */
 async function askAndConfirm(w: World, text: string, tool: string | RegExp) {
   const before = (await w.toolNames()).length;
@@ -63,6 +74,8 @@ async function askAndConfirm(w: World, text: string, tool: string | RegExp) {
   const re = typeof tool === "string" ? new RegExp(`^${tool}$`) : tool;
   check(w, `chamou ${re}`, called.some((n) => re.test(n)));
   check(w, "mostrou o cartão", hasCard(outs));
+  const claim = claimsBeforeClick(outs);
+  check(w, `nada dado como feito antes do clique${claim ? ` ("${claim.slice(0, 90)}")` : ""}`, !claim);
   const after = await w.click(/Confirmar/);
   check(w, "clique em Confirmar respondeu", Boolean(after?.length));
   let all = after ?? [];
@@ -125,6 +138,7 @@ run("QA-A: caminhos felizes no Telegram (modelo real)", () => {
     const jobs = await w.jobs();
     check(w, "job terminou", jobs[0]?.status === "ok");
     check(w, 'aviso de "terminou" chegou', /Nina terminou/.test(joined(after)));
+    check(w, "prévia com botão Aprovar chegou", hasApprove(after));
     noDeadEnds(w, after, { jobRunning: true });
   });
 
@@ -208,6 +222,9 @@ run("QA-A: caminhos felizes no Telegram (modelo real)", () => {
     const names = await w.toolNames();
     check(w, "leu as avaliações", names.some((n) => /avaliacoes|insights|alertas/.test(n)));
     check(w, "respondeu com conteúdo", joined(outs).length > 60);
+    // O seed tem reclamações de verdade (batata murcha, demora, atendimento): "não achei nada" é errado.
+    check(w, 'não diz "não encontrei"', !/não encontrei|tudo tranquilo|nenhuma reclama/i.test(joined(outs)));
+    check(w, "cita um tema real", /batata|demor|atend|fri[ao]|entrega|caro|preço|sabor|murch/i.test(joined(outs)));
     noDeadEnds(w, outs);
   });
 
@@ -234,6 +251,7 @@ run("QA-A: caminhos felizes no Telegram (modelo real)", () => {
     const jobs = await w.jobs();
     check(w, `job fechou (${jobs[0]?.status})`, jobs[0]?.status === "ok" || jobs[0]?.status === "erro");
     check(w, "aviso do resultado chegou", /terminou|não conseguiu|Nina|Vera/i.test(joined(after)));
+    if (jobs[0]?.status === "ok" && jobs[0].postId) check(w, "prévia com botão Aprovar chegou", hasApprove(after));
     noDeadEnds(w, after, { jobRunning: true });
   });
 
@@ -323,8 +341,10 @@ run("QA-A: caminhos felizes no Telegram (modelo real)", () => {
       channel: "telegram",
       tgUserId: String(w.tgUser),
     });
+    check(w, "aviso gravado na conversa do Telegram", Boolean(noticeId));
+    if (!noticeId) return;
     await w.t.run(async (ctx) => {
-      const msg = await ctx.db.get(noticeId!);
+      const msg = await ctx.db.get(noticeId);
       await ctx.db.insert("copilotJobs", {
         businessId: w.ids.business,
         userId: w.ids.demoUser,
@@ -356,6 +376,7 @@ run("QA-A: caminhos felizes no Telegram (modelo real)", () => {
     if (hasCard(outs)) after = (await w.click(/Confirmar/)) ?? [];
     const all = [...outs, ...after];
     check(w, "terminou com post ou próximo passo claro", /Nina terminou|analis/i.test(joined(all)));
+    if (/Nina terminou/.test(joined(all))) check(w, "prévia com botão Aprovar chegou", hasApprove(all));
     noDeadEnds(w, all, { jobRunning: true });
   });
 

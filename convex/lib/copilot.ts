@@ -936,21 +936,26 @@ const PREMATURE_DONE = [
   // voltei a pedir seu OK…", "A Nina preparou um rascunho…", "Aqui está o link rastreado…".
   /^\s*(?:(?:combinado|entendido|beleza|perfeito|ok|certo)\s*[!,.]\s*)?(?:j[áa]\s+)?(?:preparei|montei|fiz|enviei|troquei|atualizei|alterei|cadastrei|configurei|voltei|ativei|desativei|marquei|aprovei|agendei|reagendei|antecipei|publiquei|rejeitei|anotei|registrei|criei|gerei|mudei|ajustei|deixei|liguei|desliguei)\b/i,
   /\b(?:a\s+nina|a\s+vera|o\s+theo|a\s+lia|a\s+maya)\s+(?:j[áa]\s+)?(?:preparou|fez|montou|criou|gerou|escreveu|terminou)\b/i,
-  /^\s*aqui\s+(?:est[áa]|est[ãa]o|vai|v[ãa]o)(?![\wÀ-ú])/i,
+  /^\s*aqui\s+(?:est[áa]|vai)\s+(?:o\s+|a\s+|seu\s+|sua\s+)?(?:link|pr[ée]via|rascunho|roteiro|legenda|post|reel|carrossel)\b/i,
 ];
+
+// QA-A: "Post do smash aprovado e agendado para amanhã." / "…preparei uma resposta e pedi à Nina um post."
+// com o cartão ainda esperando (eval com o modelo real). Afirmação (sem pergunta, futuro ou condição) com
+// particípio de ação no singular ou verbo na 1ª pessoa do passado em qualquer ponto da frase. Frases de
+// leitura ("Você tem 2 posts agendados", "Os posts que tiveram…") ficam: plural e "tem/há/teve" não contam.
+const DONE_PARTICIPLE =
+  /\b(?:aprovad|agendad|reagendad|antecipad|publicad|rejeitad|cadastrad|anotad|registrad|alterad|trocad|atualizad|ativad|desativad|configurad|ajustad)[oa]\b/i;
+const FIRST_PERSON_PAST =
+  /\b(?:preparei|montei|fiz|enviei|troquei|atualizei|alterei|cadastrei|configurei|ativei|desativei|aprovei|agendei|reagendei|antecipei|publiquei|rejeitei|anotei|registrei|criei|gerei|mudei|ajustei|liguei|desliguei|pedi)\b/i;
+const NOT_A_CLAIM =
+  /\?|\b(?:vou|vai|vamos|posso|podemos|pode|quer|querem|deseja|ser[áa]|ficar[áa]|ficaria|seria|assim que|depois que|quando|ao confirmar|se|tem|t[êe]m|h[áa]|teve|tiveram|tinha|n[ãa]o)(?![\wÀ-ú])/i;
+const claimsDone = (sentence: string) => (DONE_PARTICIPLE.test(sentence) || FIRST_PERSON_PAST.test(sentence)) && !NOT_A_CLAIM.test(sentence);
 
 /**
  * Tira frases que dão a ação como concluída ("Feito!", "Pronto, já marquei…") quando ainda há um cartão
  * esperando a confirmação. Sem cartão, só tira o "Feito!/Pronto!" do começo de frase (nada foi executado
  * nesta resposta: execução só acontece no clique, com mensagem própria).
  */
-// QA-A: "Post do smash aprovado e agendado para amanhã." com o cartão ainda esperando (visto no eval com o
-// modelo real). Particípio de ação concluída numa afirmação, sem pergunta nem futuro/condição.
-const DONE_PARTICIPLE =
-  /\b(?:aprovad|agendad|reagendad|antecipad|publicad|rejeitad|cadastrad|anotad|registrad|alterad|trocad|atualizad|ativad|desativad|configurad|ajustad|salv|criad|gerad)[oa]s?\b/i;
-const NOT_A_CLAIM = /\?|\b(?:vou|vai|vamos|posso|podemos|pode|quer|querem|deseja|ser[áa]|ficar[áa]|ficaria|seria|assim que|depois que|quando|ao confirmar|se)(?![\wÀ-ú])/i;
-const claimsDone = (sentence: string) => DONE_PARTICIPLE.test(sentence) && !NOT_A_CLAIM.test(sentence);
-
 export function dropPrematureDone(text: string, hasPending: boolean): string {
   const sentences = text.split(/(?<=[.!?…])[ \t]+/);
   const kept = sentences

@@ -20,6 +20,18 @@ describe("texto com cartão pendente (frases vistas no eval)", () => {
     expect(drop('Aqui está o link rastreado para o post "Smash". Posso gerar?')).toBe("Posso gerar?");
     expect(drop("Aprovado! Confirme nos botões abaixo para finalizar.")).toBe("Confirme nos botões abaixo para finalizar.");
     expect(drop('Anotado no diário: "Acabou o pão". Posso anotar?')).toBe("Posso anotar?");
+    expect(
+      drop("Para aparecer no ChatGPT, preparei uma resposta oficial para o seu FAQ e pedi à Nina um post. Posso seguir?"),
+    ).toBe("Posso seguir?");
+  });
+  it("resposta de leitura no mesmo turno do cartão continua", () => {
+    const mixed = [
+      "Aqui estão as 3 reclamações: batata murcha, demora e preço.",
+      "Você tem 2 posts agendados para amanhã.",
+      "Os posts com bastidor tiveram 300 curtidas (simulado).",
+      "Ainda não aprovei nada.",
+    ];
+    for (const t of mixed) expect(dropPrematureDone(`${t} Posso aprovar a resposta?`, true)).toBe(`${t} Posso aprovar a resposta?`);
   });
   it("mantém pergunta, futuro e condição", () => {
     const keep = [
@@ -253,6 +265,38 @@ describe("QA-A: fluxos do Telegram que terminavam no vazio", () => {
     await send(click(w.confirmData()!));
     await drain();
     expect(w.texts().at(-1)).toMatch(/https:\/\/boca\.qa\.test\/r\/\w+/);
+  });
+
+  it("job que quebra com erro técnico: tenta de novo e, sem tentativas, avisa no Telegram (nunca silêncio)", async () => {
+    const { t, ids, send, drain, link } = await setup();
+    const w = mockWorld([() => [text("Oi! Em que posso ajudar?")]]);
+    await link();
+    await send(msg("oi"));
+    await drain();
+    const jobId = await t.run(async (ctx) => {
+      const thread = (await ctx.db.query("chatThreads").collect()).at(-1)!;
+      return ctx.db.insert("copilotJobs", {
+        businessId: ids.business,
+        userId: thread.userId!,
+        threadId: thread._id,
+        tool: "criar_rascunho_post",
+        // id inválido: a chamada à Nina falha na validação (erro técnico, não ConvexError).
+        args: JSON.stringify({ tema: "smash", extras: { mediaIds: ["nao-e-um-id"] } }),
+        label: "roteiro da Nina",
+        status: "rodando",
+        createdAt: Date.now(),
+        attempts: 1,
+        nextRunAt: Date.now(),
+        channel: "telegram",
+        originTelegramUserId: String(YUKI),
+      });
+    });
+    await t.action(internal.copilot.runJob, { jobId, attempt: 1 });
+    await drain();
+    const job = await t.run((ctx) => ctx.db.get(jobId));
+    expect(job?.status).toBe("erro");
+    expect(job?.attempts).toBeGreaterThan(1);
+    expect(w.texts().at(-1)).toMatch(/Nina não conseguiu montar o post/);
   });
 
   it("Aprovar na prévia de Reel sem render no servidor não promete o vídeo", async () => {

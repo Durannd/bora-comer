@@ -645,6 +645,14 @@ export const publish = internalAction({
     const block = async (reason: string) => {
       await ctx.runMutation(internal.posts.patchInternal, { postId, status: "aprovacao", publishBlock: { reason, at: Date.now() } });
       await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: reason.slice(0, 300) });
+      // QA-A: quem aprovou (no app, Telegram ou WhatsApp) precisa saber que o post não saiu e por quê;
+      // a prévia volta com os botões para decidir de novo.
+      await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {
+        businessId: post.businessId,
+        kind: "ok",
+        text: `⚠️ O post *“${post.title}”* não saiu: ${reason.replace(/[.!]+$/, "")}. Ele voltou para a fila de aprovação.`,
+        postId,
+      });
     };
     try {
       const { business, knowledge, rows } = await ctx.runQuery(internal.posts.publishContext, { businessId: post.businessId });

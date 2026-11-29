@@ -447,6 +447,8 @@ export function buildSystemPrompt(
     // QA-B: mensagens ambíguas — esclarecer, resolver referência pela última resposta, fora do escopo.
     CLARIFY_RULES,
     ...(context.lastTurn ? [`Sua última resposta: ${wrapUntrusted("ultima_resposta", short(context.lastTurn, 900))}`] : []),
+    // QA-A: pedidos que o modelo real respondia só com texto/oferta (eval tests/eval/bot-flows), sem cartão.
+    'Pedidos que viram ação direto, sem oferecer antes: "responde as avaliações (boas/de elogio)" = busque as sem resposta e chame aprovar_resposta para até 5 delas na mesma volta, escrevendo o `texto` curto e caloroso de cada uma quando não houver rascunho (vira um cartão de lote); "quero aparecer no ChatGPT/nas IAs" = chame responder_pergunta_ia (pode citar o número da visibilidade_ia na mesma resposta). Se faltar mídia do assunto pedido, chame criar_rascunho_post mesmo assim com o tema e diga em uma frase que a Nina usa as fotos mais próximas.',
     ...(context.prefs ? [`Preferências do dono (configuração do app, valem sempre): ${context.prefs}`] : []),
     ...(context.recentWork ? [`Feito recentemente: ${wrapUntrusted("feito_recentemente", short(context.recentWork, 600))}`] : []),
     ...(context.diary ? [`Diário de hoje (anotado pelo dono): ${wrapUntrusted("diario", short(context.diary, 400))}`] : []),
@@ -570,6 +572,12 @@ export function reviewsNotice(rows: Array<{ collectedVia?: string }>): string | 
     : `${sample} de ${rows.length} avaliações são de exemplo (sintéticas).`;
 }
 
+/** Sentimento pela nota, para avaliação ainda sem análise: 4–5 positivo, 3 neutro, 1–2 negativo. */
+export function sentimentFromRating(rating: number | undefined): "positivo" | "neutro" | "negativo" | undefined {
+  if (typeof rating !== "number") return undefined;
+  return rating >= 4 ? "positivo" : rating <= 2 ? "negativo" : "neutro";
+}
+
 export function filterReviews<T extends ReviewLike>(rows: T[], args: Record<string, unknown>, now = Date.now()): T[] {
   const fonte = typeof args.fonte === "string" ? args.fonte : "";
   const sentimento = typeof args.sentimento === "string" ? args.sentimento : "";
@@ -579,7 +587,8 @@ export function filterReviews<T extends ReviewLike>(rows: T[], args: Record<stri
   const dias = args.dias === undefined ? undefined : clampInt(args.dias, 1, 3650, 30);
   return rows
     .filter((s) => !fonte || s.source === fonte)
-    .filter((s) => !sentimento || s.sentiment === sentimento)
+    // QA-A: avaliação que a Lia ainda não analisou (sem sentimento) não some do filtro: vale a nota.
+    .filter((s) => !sentimento || (s.sentiment ?? sentimentFromRating(s.rating)) === sentimento)
     .filter((s) => !tema || (s.themes ?? []).some((t) => t.toLowerCase() === tema))
     .filter((s) => !texto || s.text.toLowerCase().includes(texto))
     .filter((s) => notaMax === undefined || (typeof s.rating === "number" && s.rating <= notaMax))
@@ -598,7 +607,7 @@ export function compactReviews(rows: ReviewLike[], args: Record<string, unknown>
       id: s._id,
       fonte: s.source,
       nota: s.rating ?? null,
-      sentimento: s.sentiment ?? null,
+      sentimento: s.sentiment ?? sentimentFromRating(s.rating) ?? null,
       temas: s.themes ?? [],
       data: new Date(s.date).toISOString().slice(0, 10),
       texto: short(s.text),
@@ -844,6 +853,16 @@ export function trimToLastSentence(text: string): string {
   return cut > t.length * 0.4 ? t.slice(0, cut + 1) : `${t}…`;
 }
 
+/**
+ * QA-A: o modelo às vezes escreve um "botão" no texto ("[Confirmar criação do link]"). Botão de verdade só
+ * o do cartão/canal: tira os de mentira (texto entre colchetes com verbo de botão).
+ */
+export function dropFakeButtons(text: string): string {
+  return text
+    .replace(/\s*\[(?:✅\s*|✖️\s*)?(?:confirmar|cancelar|aprovar|rejeitar|publicar|sim|n[ãa]o|cart[ãa]o|bot[ãa]o)(?![\wÀ-ú])[^\]\n]{0,80}\]/gi, "")
+    .trim();
+}
+
 /** Remove a menção a um cartão de confirmação quando nenhuma ação foi proposta de fato. */
 export function dropPhantomCardMention(text: string, hasPending: boolean): string {
   if (hasPending) return text;
@@ -924,7 +943,24 @@ const PREMATURE_DONE = [
   // "Marquei a ação como feita." no começo da frase, com o cartão ainda esperando.
   /^\s*(?:marquei|aprovei|adicionei|registrei|coloquei|criei|rodei|iniciei|publiquei|agendei|reagendei|rejeitei|convidei|anotei|gerei|pedi|mudei|ajustei|salvei|deixei|liguei|desliguei|respondi|tirei|dispensei)\b/i,
   /\b(?:a\s+nina|o\s+agente|a\s+maya|a\s+lia)\s+j[áa]\s+(?:come[çc]ou|est[áa]\s+trabalhando)\b/i,
+  // QA-A (eval com o modelo real, cartão ainda esperando): "Preparei um rascunho de Reel…", "Combinado,
+  // voltei a pedir seu OK…", "A Nina preparou um rascunho…", "Aqui está o link rastreado…".
+  /^\s*(?:(?:combinado|entendido|beleza|perfeito|ok|certo)\s*[!,.]\s*)?(?:j[áa]\s+)?(?:preparei|montei|fiz|enviei|troquei|atualizei|alterei|cadastrei|configurei|voltei|ativei|desativei|marquei|aprovei|agendei|reagendei|antecipei|publiquei|rejeitei|anotei|registrei|criei|gerei|mudei|ajustei|deixei|liguei|desliguei)\b/i,
+  /\b(?:a\s+nina|a\s+vera|o\s+theo|a\s+lia|a\s+maya)\s+(?:j[áa]\s+)?(?:preparou|fez|montou|criou|gerou|escreveu|terminou)\b/i,
+  /^\s*aqui\s+(?:est[áa]|vai)\s+(?:o\s+|a\s+|seu\s+|sua\s+)?(?:link|pr[ée]via|rascunho|roteiro|legenda|post|reel|carrossel)\b/i,
 ];
+
+// QA-A: "Post do smash aprovado e agendado para amanhã." / "…preparei uma resposta e pedi à Nina um post."
+// com o cartão ainda esperando (eval com o modelo real). Afirmação (sem pergunta, futuro ou condição) com
+// particípio de ação no singular ou verbo na 1ª pessoa do passado em qualquer ponto da frase. Frases de
+// leitura ("Você tem 2 posts agendados", "Os posts que tiveram…") ficam: plural e "tem/há/teve" não contam.
+const DONE_PARTICIPLE =
+  /\b(?:aprovad|agendad|reagendad|antecipad|publicad|rejeitad|cadastrad|anotad|registrad|alterad|trocad|atualizad|ativad|desativad|configurad|ajustad)[oa]\b/i;
+const FIRST_PERSON_PAST =
+  /\b(?:preparei|montei|fiz|enviei|troquei|atualizei|alterei|cadastrei|configurei|ativei|desativei|aprovei|agendei|reagendei|antecipei|publiquei|rejeitei|anotei|registrei|criei|gerei|mudei|ajustei|liguei|desliguei|pedi)\b/i;
+const NOT_A_CLAIM =
+  /\?|\b(?:vou|vai|vamos|posso|podemos|pode|quer|querem|deseja|ser[áa]|ficar[áa]|ficaria|seria|assim que|depois que|quando|ao confirmar|se|tem|t[êe]m|h[áa]|teve|tiveram|tinha|n[ãa]o)(?![\wÀ-ú])/i;
+const claimsDone = (sentence: string) => (DONE_PARTICIPLE.test(sentence) || FIRST_PERSON_PAST.test(sentence)) && !NOT_A_CLAIM.test(sentence);
 
 /**
  * Tira frases que dão a ação como concluída ("Feito!", "Pronto, já marquei…") quando ainda há um cartão
@@ -932,31 +968,37 @@ const PREMATURE_DONE = [
  * nesta resposta: execução só acontece no clique, com mensagem própria).
  */
 export function dropPrematureDone(text: string, hasPending: boolean): string {
-  const inLine = (line: string) =>
-    line
-      .split(/(?<=[.!?…])[ \t]+/)
-      .map((s) => {
-        // "Certo, vou pedir à Nina." é só confirmação de entendimento: some a palavra, fica a frase.
-        const t = hasPending ? s.replace(/^\s*(?:tudo certo|certo)\s*[!,:]\s*/i, "") : s;
-        if (hasPending) return PREMATURE_DONE.some((re) => re.test(t)) ? "" : t.charAt(0).toUpperCase() + t.slice(1);
-        return s.replace(/^\s*(?:pronto|feito)\s*!\s*/i, "");
-      })
-      .filter((s) => s.trim())
-      .join(" ");
-  // QA-B: frase por linha. Sem isso, "Anotado no diário…\n\nSobre as avaliações, nota 3,7…" era UMA
-  // frase e o parágrafo das avaliações sumia junto com o "Anotado".
-  const out = text
-    .split("\n")
-    .flatMap((line) => {
-      if (!line.trim()) return [""];
-      const kept = inLine(line);
-      return kept.trim() ? [kept] : [];
-    })
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  // QA-A: frase depois de quebra de linha ("…visibilidade).\nJá preparei…") é analisada sozinha; cada
+  // linha mantém a própria quebra (listas continuam listas).
+  if (text.includes("\n")) {
+    const lines = text.split("\n").map((l) => (l.trim() ? dropPrematureDoneLine(l, hasPending) : l));
+    const out = lines
+      .filter((l, i) => l.trim() || !text.split("\n")[i].trim())
+      .join("\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    if (!out && hasPending) return "Posso fazer isso por você? Confirme no cartão abaixo.";
+    return out || text;
+  }
+  const out = dropPrematureDoneLine(text, hasPending);
   if (!out && hasPending) return "Posso fazer isso por você? Confirme no cartão abaixo.";
   return out || text;
+}
+
+function dropPrematureDoneLine(text: string, hasPending: boolean): string {
+  const sentences = text.split(/(?<=[.!?…])[ \t]+/);
+  const kept = sentences
+    .map((s) => {
+      // "Certo, vou pedir à Nina." é só confirmação de entendimento: some a palavra, fica a frase.
+      const t = hasPending ? s.replace(/^\s*(?:tudo certo|certo)\s*[!,:]\s*/i, "") : s;
+      if (hasPending)
+        return PREMATURE_DONE.some((re) => re.test(t)) || claimsDone(t) ? "" : t.charAt(0).toUpperCase() + t.slice(1);
+      return s.replace(/^\s*(?:pronto|feito)\s*!\s*/i, "");
+    })
+    .filter((s) => s.trim());
+  const out = kept.join(" ").trim();
+  // Sem cartão, linha que só tinha "Feito!" não some do texto (nada a tirar além da palavra).
+  return out || (hasPending ? "" : text);
 }
 
 // ---------- Ação alegada sem ferramenta ----------

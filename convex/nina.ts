@@ -137,6 +137,14 @@ export function applyFormatChoice(
 }
 
 /** Roteiro base quando a IA está indisponível: neutro, sem nenhuma promessa comercial. */
+function fallbackTitle(brief: string): string {
+  const t = brief
+    .split("—")[0]
+    .replace(/\s\((?:formato pedido|objetivo|usar as|com gente)[\s\S]*$/, "")
+    .trim();
+  return t || brief.trim();
+}
+
 function fallbackScript(brief: string, media: Doc<"media">[], business: Doc<"businesses">, plan: FormatPlan): Script {
   const picks = media.slice(0, plan.format === "foto" ? 1 : plan.format === "reel" ? 6 : 5);
   const city = business.city.split(",")[0].toLowerCase().replace(/\s+/g, "");
@@ -144,7 +152,8 @@ function fallbackScript(brief: string, media: Doc<"media">[], business: Doc<"bus
   const format = plan.format;
   const food = isFoodNiche(business.niche);
   return {
-    title: cut(brief.split("—")[0].trim(), 70),
+    // QA-A: as notas do pedido (copilot.briefWithExtras) não entram no título ("smash (formato pedido: reel)").
+    title: cut(fallbackTitle(brief), 70),
     format,
     hook: "Feito aqui, agora 👀",
     takes: picks.map((m, i) => ({

@@ -47,6 +47,7 @@ import { inServiceWindow, isMessagingChannel, LIMITS, PROVIDERS, type InboundEve
 import { can, deniedMessage, type Capability } from "./lib/permissions";
 import { consumeBudget } from "./lib/protect";
 import { computeStats } from "./lib/stats";
+import { hasAnyChannel, membershipsOfTelegram, telegramsOfMembership } from "./lib/telegramLinks";
 import { isDemoUser, membershipOf, visibleToViewer, type Tenant } from "./lib/tenancy";
 import { clip, phoneVariants, RATE_LIMIT, toWhatsappText, type InboundPayload } from "./lib/whatsapp";
 import { insertLibraryMedia, siteBase } from "./media";
@@ -188,12 +189,8 @@ export async function candidatesFor(ctx: DbCtx, provider: Provider, address: str
           .take(20)),
       );
   } else if (address) {
-    rows.push(
-      ...(await ctx.db
-        .query("memberships")
-        .withIndex("by_telegram_user", (q) => q.eq("telegramUserId", address))
-        .take(20)),
-    );
+    // O campo da membership e, na demo, os vínculos de telegramLinks (vários Telegrams na mesma conta).
+    rows.push(...(await membershipsOfTelegram(ctx, address)));
   }
   for (const m of rows) {
     const key = `${m.businessId}:${m.userId}`;
@@ -232,6 +229,9 @@ async function requireChannelTenant(
  * Endereço para responder a um membro. WhatsApp: o wa_id da sessão desta conversa (exatamente como o
  * WhatsApp mandou) ou o telefone da membership. Telegram: só a conta vinculada AGORA na membership
  * (depois de /sair ou de um novo vínculo, a conta antiga não recebe mais nada).
+ * Demo (vários Telegrams na mesma conta): a conversa diz de quem é (chatThreads.tgUserId), e só vai para
+ * essa conta se ela ainda estiver vinculada; conversa sem dono no Telegram não vai para ninguém. Sem
+ * conversa: o vínculo mais novo (quem precisa de todos usa `addressesFor`).
  */
 export async function addressFor(
   ctx: DbCtx,
@@ -251,7 +251,13 @@ export async function addressFor(
     .query("memberships")
     .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", userId))
     .unique();
-  if (provider === "telegram") return membership?.telegramUserId ?? null;
+  if (provider === "telegram") {
+    const business = membership ? await ctx.db.get(membership.businessId) : null;
+    const linked = await telegramsOfMembership(ctx, membership, business);
+    if (!business?.isDemo || !threadId) return linked[0] ?? null;
+    const thread = await ctx.db.get(threadId);
+    return thread?.tgUserId && linked.includes(thread.tgUserId) ? thread.tgUserId : null;
+  }
   if (!membership?.phone) return null;
   for (const variant of phoneVariants(membership.phone)) {
     const session = await sessionOf(ctx, "whatsapp", variant);
@@ -259,6 +265,25 @@ export async function addressFor(
   }
   return membership.phone;
 }
+
+/** Todos os endereços do membro no canal (Telegram na demo: um por pessoa vinculada; senão, um só). */
+export async function addressesFor(ctx: DbCtx, provider: Provider, businessId: Id<"businesses">, userId: Id<"users">): Promise<string[]> {
+  if (provider === "telegram") return telegramsOfMembershipOf(ctx, businessId, userId);
+  const to = await addressFor(ctx, provider, businessId, userId);
+  return to ? [to] : [];
+}
+
+async function telegramsOfMembershipOf(ctx: DbCtx, businessId: Id<"businesses">, userId: Id<"users">): Promise<string[]> {
+  const membership = await ctx.db
+    .query("memberships")
+    .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", userId))
+    .unique();
+  return telegramsOfMembership(ctx, membership);
+}
+
+/** Demo + Telegram: a conversa é por conta do Telegram (chatThreads.tgUserId). Fora disso: a conversa única. */
+const threadScope = (tenant: Pick<Tenant, "business">, provider: Provider, address: string): string | undefined =>
+  tenant.business.isDemo && provider === "telegram" ? address : undefined;
 
 /**
  * Canal de um membro para avisos, resumo e prévias: o escolhido (ownerPrefs.noticeChannel), senão o
@@ -270,10 +295,9 @@ export async function preferredChannel(
   userId: Id<"users">,
 ): Promise<{ provider: Provider; to: string; lastInboundAt: number | null } | null> {
   const options: Array<{ provider: Provider; to: string; lastInboundAt: number | null }> = [];
-  for (const provider of PROVIDERS) {
-    const to = await addressFor(ctx, provider, businessId, userId);
-    if (to) options.push({ provider, to, lastInboundAt: (await sessionOf(ctx, provider, to))?.lastInboundAt ?? null });
-  }
+  for (const provider of PROVIDERS)
+    for (const to of await addressesFor(ctx, provider, businessId, userId))
+      options.push({ provider, to, lastInboundAt: (await sessionOf(ctx, provider, to))?.lastInboundAt ?? null });
   if (!options.length) return null;
   const live = options.filter((o) => providerOf(o.provider).configured());
   const pool = live.length ? live : options;
@@ -459,6 +483,7 @@ async function runTurn(ctx: MutationCtx, provider: Provider, address: string, te
     text: joinTexts([...queued.map(queuedText), text]),
     channel: provider,
     ...originOf(provider, address),
+    threadTgUserId: threadScope(tenant, provider, address),
   });
   if (session)
     await patchSession(ctx, provider, session._id, { threadId: result.threadId, businessId: tenant.businessId, userId: tenant.userId });
@@ -476,7 +501,7 @@ export async function startChannelTurnHandler(
 ): Promise<{ queued: true } | { queued: false; threadId: Id<"chatThreads">; messageId: Id<"chatMessages"> }> {
   const { provider, address, businessId, userId, text, inboundId } = args;
   const tenant = await requireChannelTenant(ctx, provider, address, { businessId, userId }, "copiloto_usar");
-  const thread = await activeThreadFor(ctx, tenant.businessId, tenant.userId);
+  const thread = await activeThreadFor(ctx, tenant.businessId, tenant.userId, Date.now(), threadScope(tenant, provider, address));
   if (inboundId && text.trim() && thread && (await threadBusy(ctx, thread._id))) {
     const row = await getInbound(ctx, provider, inboundId);
     if (row) {
@@ -510,13 +535,10 @@ export const startQueuedTurn = internalMutation({
 export const drainQueueFor = internalMutation({
   args: { businessId: v.id("businesses"), userId: v.id("users") },
   handler: async (ctx, { businessId, userId }): Promise<boolean> => {
-    let started = false;
-    for (const provider of PROVIDERS) {
-      if (started) break; // uma vez por resposta: a próxima resposta drena o resto
-      const address = await addressFor(ctx, provider, businessId, userId);
-      if (address) started = await queuedTurn(ctx, provider, address);
-    }
-    return started;
+    for (const provider of PROVIDERS)
+      for (const address of await addressesFor(ctx, provider, businessId, userId))
+        if (await queuedTurn(ctx, provider, address)) return true; // uma vez por resposta: a próxima drena o resto
+    return false;
   },
 });
 
@@ -529,7 +551,7 @@ async function queuedTurn(ctx: MutationCtx, provider: Provider, address: string)
     for (const q of queued) await patchInbound(ctx, provider, q._id, { status: "erro", payload: undefined });
     return false;
   }
-  const thread = await activeThreadFor(ctx, tenant.businessId, tenant.userId);
+  const thread = await activeThreadFor(ctx, tenant.businessId, tenant.userId, Date.now(), threadScope(tenant, provider, address));
   if (thread && (await threadBusy(ctx, thread._id))) return false; // a vez chega no fim desta resposta
   await runTurn(ctx, provider, address, tenant, "", queued);
   return true;
@@ -537,7 +559,8 @@ async function queuedTurn(ctx: MutationCtx, provider: Provider, address: string)
 
 /**
  * Botões ✅/✖️: mesma lógica do `copilot.confirmAction`, com a identidade vinda do canal. Só vale do mesmo
- * usuário (e do mesmo telefone/conta) que fez o pedido; ação irreversível pede o 2º toque (`final`).
+ * usuário (e do mesmo telefone/conta) que fez o pedido; na demo (usuário compartilhado), só da MESMA conta
+ * do Telegram que recebeu o cartão (lib/telegramLinks.confirmDenied). Irreversível pede o 2º toque (`final`).
  */
 export async function confirmFromChannelHandler(
   ctx: MutationCtx,
@@ -594,7 +617,11 @@ export const postDecision = internalMutation({
       const missingSlides = Boolean(post.slides?.length) && (post.slideImages?.length ?? 0) !== post.slides!.length;
       if (missingVideo || missingSlides) {
         if (post.serverRender?.status !== "erro" && tenant.userId)
-          await ctx.scheduler.runAfter(0, internal.render.requestRenderForPost, { postId: post._id, notifyUserId: tenant.userId });
+          await ctx.scheduler.runAfter(0, internal.render.requestRenderForPost, {
+            postId: post._id,
+            notifyUserId: tenant.userId,
+            ...(threadScope(tenant, provider, address) ? { notifyTelegramUserId: address } : {}),
+          });
         return post.serverRender?.status === "erro"
           ? "Não consegui gerar o vídeo/as imagens por aqui. Abra a prévia pelo link que mandei ou o Estúdio no app."
           : missingVideo
@@ -846,7 +873,7 @@ export const deliverReply = internalAction({
     const io = providerOf(data.provider);
     await io.send(ctx, data.to, replyMessages(data, messageId, data.provider));
     if (previewPostId)
-      await sendPreview(ctx, { businessId: data.businessId, userId: data.userId, postId: previewPostId, provider: data.provider });
+      await sendPreview(ctx, { businessId: data.businessId, userId: data.userId, postId: previewPostId, provider: data.provider, to: data.to });
     // Mensagens que chegaram enquanto esta resposta era gerada: agora é a vez delas (primeiro as deste
     // canal; senão as do outro canal, que esperavam a mesma conversa).
     const started = await ctx.runMutation(internal.messaging.startQueuedTurn, { provider: data.provider, address: data.to });
@@ -895,6 +922,8 @@ type PreviewContext =
       ok: true;
       provider: Provider;
       to: string;
+      /** Demo: a prévia (e o render/vídeo que ela pedir) é só deste Telegram. */
+      demo: boolean;
       canPublish: boolean;
       status: Doc<"posts">["status"];
       format: Doc<"posts">["format"];
@@ -908,16 +937,33 @@ type PreviewContext =
       renderStatus: NonNullable<Doc<"posts">["serverRender"]>["status"] | null;
     };
 
+const previewArgs = {
+  businessId: v.id("businesses"),
+  userId: v.id("users"),
+  postId: v.id("posts"),
+  provider: v.optional(providerValidator),
+  // Demo: a conta do Telegram que pediu (a conta do app é compartilhada; a prévia vai só para ela).
+  to: v.optional(v.string()),
+};
+
 export const previewContext = internalQuery({
-  args: { businessId: v.id("businesses"), userId: v.id("users"), postId: v.id("posts"), provider: v.optional(providerValidator) },
-  handler: async (ctx, { businessId, userId, postId, provider }): Promise<PreviewContext> => {
+  args: previewArgs,
+  handler: async (ctx, { businessId, userId, postId, provider, to }): Promise<PreviewContext> => {
     const tenant = await membershipOf(ctx, userId, businessId);
     const post = await ctx.db.get(postId);
     if (!tenant || !post || post.businessId !== businessId || !visibleToViewer(post.createdByUserId, userId))
       return { ok: false, reason: "post não encontrado" };
-    const target = provider
-      ? await addressFor(ctx, provider, businessId, userId).then((to) => (to ? { provider, to } : null))
-      : await preferredChannel(ctx, businessId, userId);
+    const demo = Boolean(tenant.business.isDemo);
+    // Demo + Telegram com a conta de quem pediu: só ela, e só se ainda estiver vinculada. Sem ela, a
+    // prévia não vai para "algum" dos Telegrams da demo.
+    const demoTg = demo && provider === "telegram";
+    const target = demoTg
+      ? to && (await addressesFor(ctx, "telegram", businessId, userId)).includes(to)
+        ? { provider: "telegram" as const, to }
+        : null
+      : provider
+        ? await addressFor(ctx, provider, businessId, userId).then((to) => (to ? { provider, to } : null))
+        : await preferredChannel(ctx, businessId, userId);
     if (!target) return { ok: false, reason: "sem telefone cadastrado" };
     let videoUrl: string | null = null;
     let videoTooBig = false;
@@ -953,6 +999,7 @@ export const previewContext = internalQuery({
       ok: true,
       provider: target.provider,
       to: target.to,
+      demo,
       canPublish: can(tenant.role, "conteudo_publicar"),
       status: post.status,
       format: post.format,
@@ -975,21 +1022,27 @@ export const previewContext = internalQuery({
  * ou imagens dos slides, a legenda e os botões "Aprovar e publicar" / "Editar no app" / "Rejeitar".
  */
 export const sendPostPreview = internalAction({
-  args: { businessId: v.id("businesses"), userId: v.id("users"), postId: v.id("posts"), provider: v.optional(providerValidator) },
+  args: previewArgs,
   handler: async (ctx, args): Promise<SendResult> => sendPreview(ctx, args),
 });
 
 async function sendPreview(
   ctx: ActionCtx,
-  args: { businessId: Id<"businesses">; userId: Id<"users">; postId: Id<"posts">; provider?: Provider },
+  args: { businessId: Id<"businesses">; userId: Id<"users">; postId: Id<"posts">; provider?: Provider; to?: string },
 ): Promise<SendResult> {
   const p = await ctx.runQuery(internal.messaging.previewContext, args);
   if (!p.ok) return { sent: 0, skipped: 0, reason: p.reason };
   const io = providerOf(p.provider);
+  // Demo no Telegram: quem pediu é a conta, não o usuário (compartilhado) — ela segue junto no render/link.
+  const tg = p.demo && p.provider === "telegram" ? p.to : undefined;
   // Sem vídeo/slides ainda: o servidor gera e a prévia completa chega sozinha quando ficar pronto
   // (render.done → sendPostPreview). Se o servidor não estiver configurado ou já falhou, segue o link /previa.
   if (p.needsRender && p.renderStatus !== "erro" && p.renderStatus !== "pronto") {
-    const r: { ok: boolean } = await ctx.runAction(internal.render.requestRenderForPost, { postId: args.postId, notifyUserId: args.userId });
+    const r: { ok: boolean } = await ctx.runAction(internal.render.requestRenderForPost, {
+      postId: args.postId,
+      notifyUserId: args.userId,
+      ...(tg ? { notifyTelegramUserId: tg } : {}),
+    });
     if (r.ok) return io.send(ctx, p.to, [{ kind: "text", text: renderingText(p) }]);
   }
   // Link da prévia completa (vale 48 h): Reel sem vídeo toca no celular e gera o MP4 lá (o vídeo volta
@@ -998,6 +1051,7 @@ async function sendPreview(
     businessId: args.businessId,
     userId: args.userId,
     postId: args.postId,
+    ...(tg ? { telegramUserId: tg } : {}),
   });
   const site = (process.env.APP_URL || process.env.SITE_URL || "").replace(/\/+$/, "");
   return io.send(ctx, p.to, previewMessages(p, args.postId, `${site}/previa/${token}`, p.provider));
@@ -1020,7 +1074,7 @@ export const noticeRecipients = internalQuery({
       .take(50);
     const out: Id<"users">[] = [];
     for (const m of members) {
-      if (!m.phone && !m.telegramUserId) continue;
+      if (!(await hasAnyChannel(ctx, m))) continue;
       if (kind === "urgente" && !can(m.role, "avaliacoes_responder")) continue;
       if (kind === "ok" && !can(m.role, "conteudo_publicar")) continue;
       if (kind === "auto") {
@@ -1044,9 +1098,15 @@ export const noticeTarget = internalQuery({
     if (!tenant) return null;
     const best = await preferredChannel(ctx, businessId, userId);
     const user = await ctx.db.get(userId);
+    // Demo no Telegram: o aviso vai para cada Telegram vinculado (o escolhido primeiro), cada um na sua conversa.
+    const fanout =
+      tenant.business.isDemo && best?.provider === "telegram"
+        ? [best.to, ...(await addressesFor(ctx, "telegram", businessId, userId)).filter((a) => a !== best.to)]
+        : null;
     return {
       provider: best?.provider ?? null,
       to: best?.to ?? null,
+      fanout,
       inWindow: Boolean(best && inServiceWindow(best.provider, best.lastInboundAt)),
       email: user?.email && !isDemoUser(user) && !tenant.business.isDemo ? user.email : null,
       businessName: tenant.business.name,
@@ -1054,17 +1114,28 @@ export const noticeTarget = internalQuery({
   },
 });
 
-/** Grava o aviso na conversa ativa do membro (abre uma, herdando o resumo, se a última já esqueceu). */
+/**
+ * Grava o aviso na conversa ativa do membro (abre uma, herdando o resumo, se a última já esqueceu).
+ * `tgUserId` (demo): na conversa daquela conta do Telegram, que precisa estar vinculada.
+ */
 export async function postNoticeHandler(
   ctx: MutationCtx,
-  { businessId, userId, text, channel }: { businessId: Id<"businesses">; userId: Id<"users">; text: string; channel: "web" | Provider },
+  {
+    businessId,
+    userId,
+    text,
+    channel,
+    tgUserId,
+  }: { businessId: Id<"businesses">; userId: Id<"users">; text: string; channel: "web" | Provider; tgUserId?: string },
 ): Promise<Id<"chatMessages"> | null> {
-  if (!(await membershipOf(ctx, userId, businessId))) return null;
+  const tenant = await membershipOf(ctx, userId, businessId);
+  if (!tenant) return null;
+  if (tgUserId && !(tenant.business.isDemo && (await addressesFor(ctx, "telegram", businessId, userId)).includes(tgUserId))) return null;
   const now = Date.now();
-  let thread = await activeThreadFor(ctx, businessId, userId, now);
+  let thread = await activeThreadFor(ctx, businessId, userId, now, tgUserId);
   if (!thread) {
     // Mesma regra das perguntas: a conversa nova herda o resumo da anterior (o dono responde com contexto).
-    const id = await openThread(ctx, { businessId, userId, title: "Avisos do Boca", channel, now });
+    const id = await openThread(ctx, { businessId, userId, title: "Avisos do Boca", channel, now, tgUserId });
     thread = (await ctx.db.get(id))!;
   }
   // Aviso não conta como troca (não mexe em lastUserAt/userTurns): a janela de memória é das perguntas.
@@ -1083,7 +1154,7 @@ export async function postNoticeHandler(
 export const channelValidator = v.union(v.literal("web"), v.literal("whatsapp"), v.literal("telegram"));
 
 export const postNotice = internalMutation({
-  args: { businessId: v.id("businesses"), userId: v.id("users"), text: v.string(), channel: channelValidator },
+  args: { businessId: v.id("businesses"), userId: v.id("users"), text: v.string(), channel: channelValidator, tgUserId: v.optional(v.string()) },
   handler: (ctx, args) => postNoticeHandler(ctx, args),
 });
 
@@ -1094,6 +1165,21 @@ async function deliverNotice(
   const target = await ctx.runQuery(internal.messaging.noticeTarget, { businessId: args.businessId, userId: args.userId });
   if (!target) return "nada";
   const base = { businessId: args.businessId, userId: args.userId, text: args.text };
+  if (target.fanout && telegramProvider.configured()) {
+    // Demo: o texto (resumo, urgente, pedido de OK) vai para todos; a prévia do post, só para o primeiro
+    // (o canal escolhido/o mais recente) — nada de mandar o mesmo vídeo para a equipe inteira.
+    let first = true;
+    for (const tgUserId of target.fanout) {
+      const messageId = await ctx.runMutation(internal.messaging.postNotice, { ...base, channel: "telegram", tgUserId });
+      if (!messageId) continue;
+      await ctx.scheduler.runAfter(0, internal.messaging.deliverReply, {
+        messageId,
+        ...(args.postId && first ? { previewPostId: args.postId } : {}),
+      });
+      first = false;
+    }
+    return "telegram";
+  }
   if (target.provider && target.to && providerOf(target.provider).configured() && target.inWindow) {
     const messageId = await ctx.runMutation(internal.messaging.postNotice, { ...base, channel: target.provider });
     if (messageId)

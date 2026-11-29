@@ -22,6 +22,7 @@ import {
   TELEGRAM_API,
   telegramConfig,
 } from "./lib/messaging/telegram";
+import { addDemoLink, removeAllDemoLinks, removeTelegram, telegramsOfMembership } from "./lib/telegramLinks";
 import { tenantMutation, tenantQuery, membershipOf } from "./lib/tenancy";
 import { phoneVariants } from "./lib/whatsapp";
 
@@ -74,7 +75,7 @@ async function sessionOf(ctx: MutationCtx, tgUserId: string): Promise<Doc<"teleg
   return (await ctx.db.get(id))!;
 }
 
-type LinkResult = { ok: true; names: string[] } | { ok: false; reason: "invalido" | "limite" };
+type LinkResult = { ok: true; names: string[]; demo?: boolean } | { ok: false; reason: "invalido" | "limite" };
 
 /** Conta tentativa errada (e diz se passou do limite). */
 async function bumpAttempts(ctx: MutationCtx, session: Doc<"telegramSessions">, now: number): Promise<LinkResult> {
@@ -101,6 +102,8 @@ export const failLinkAttempt = internalMutation({
 /**
  * /start <código>: consome o código (uma vez, dentro de 15 min) e liga a conta à membership de quem o
  * gerou. Uma conta do Telegram é de UMA pessoa: vínculos dela com memberships de outro usuário caem.
+ * Demo: a membership compartilhada ganha MAIS um Telegram (os outros continuam; até 10, sai o mais antigo).
+ * Fora da demo: o novo substitui o anterior (um Telegram por membership).
  */
 export const linkByCode = internalMutation({
   args: { tgUserId: v.string(), codeHash: v.string() },
@@ -118,12 +121,9 @@ export const linkByCode = internalMutation({
     const tenant = membership ? await membershipOf(ctx, row.userId, row.businessId) : null;
     if (!membership || !tenant || membership.userId !== row.userId || membership.businessId !== row.businessId)
       return bumpAttempts(ctx, session, now);
-    const others = await ctx.db
-      .query("memberships")
-      .withIndex("by_telegram_user", (q) => q.eq("telegramUserId", tgUserId))
-      .take(50);
-    for (const m of others) if (m.userId !== row.userId) await ctx.db.patch(m._id, { telegramUserId: undefined });
-    await ctx.db.patch(membership._id, { telegramUserId: tgUserId });
+    await removeTelegram(ctx, tgUserId, { exceptUser: row.userId });
+    if (tenant.business.isDemo) await addDemoLink(ctx, membership, tgUserId, now);
+    else await ctx.db.patch(membership._id, { telegramUserId: tgUserId });
     await ctx.db.patch(session._id, {
       businessId: tenant.businessId,
       userId: tenant.userId,
@@ -133,7 +133,7 @@ export const linkByCode = internalMutation({
       linkAttemptsAt: undefined,
       unknownNoticeAt: undefined,
     });
-    return { ok: true, names: [tenant.business.name] };
+    return { ok: true, names: [tenant.business.name], ...(tenant.business.isDemo ? { demo: true } : {}) };
   },
 });
 
@@ -169,12 +169,7 @@ export const linkByPhone = internalMutation({
 });
 
 async function unlinkAll(ctx: MutationCtx, tgUserId: string, onlyUser?: Id<"users">): Promise<void> {
-  const rows = await ctx.db
-    .query("memberships")
-    .withIndex("by_telegram_user", (q) => q.eq("telegramUserId", tgUserId))
-    .take(50);
-  for (const m of rows) if (!onlyUser || m.userId === onlyUser) await ctx.db.patch(m._id, { telegramUserId: undefined });
-  const left = rows.some((m) => onlyUser && m.userId !== onlyUser);
+  const { left } = await removeTelegram(ctx, tgUserId, { onlyUser });
   if (!left) {
     const session = await ctx.db
       .query("telegramSessions")
@@ -184,7 +179,7 @@ async function unlinkAll(ctx: MutationCtx, tgUserId: string, onlyUser?: Id<"user
   }
 }
 
-/** /sair: a conta deixa de ser reconhecida em todos os negócios. */
+/** /sair: a conta deixa de ser reconhecida em todos os negócios (na demo, sai só ESTE Telegram). */
 export const unlinkAccount = internalMutation({
   args: { tgUserId: v.string() },
   handler: (ctx, { tgUserId }) => unlinkAll(ctx, tgUserId),
@@ -205,10 +200,16 @@ export const linkStatus = tenantQuery({
       .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", ctx.tenant.userId))
       .unique();
     const effective = await preferredChannel(ctx, businessId, ctx.tenant.userId);
+    const telegrams = await telegramsOfMembership(ctx, membership, ctx.tenant.business);
+    const demo = Boolean(ctx.tenant.business.isDemo);
     return {
       configured: telegramConfig() !== null && botUsername(process.env.TELEGRAM_BOT_USERNAME) !== null,
       botUsername: botUsername(process.env.TELEGRAM_BOT_USERNAME),
-      linked: Boolean(membership?.telegramUserId),
+      linked: telegrams.length > 0,
+      // Demo: quantas pessoas estão no bot pela conta compartilhada (só o número, nunca ids).
+      demo,
+      linkedCount: telegrams.length,
+      canUnlink: !demo || ctx.tenant.role === "dono",
       hasWhatsapp: Boolean(membership?.phone),
       noticeChannel: prefs?.noticeChannel ?? null,
       effectiveChannel: effective?.provider ?? null,
@@ -252,7 +253,11 @@ export const createLinkCode = tenantMutation({
   },
 });
 
-/** Desconecta o Telegram do usuário (em todos os negócios dele; outras pessoas não são afetadas). */
+/**
+ * Desconecta o Telegram do usuário (em todos os negócios dele; outras pessoas não são afetadas).
+ * Demo: o app não sabe qual dos Telegrams é "o seu", então aqui só existe "Desconectar todos", e só para
+ * o dono; cada pessoa sai sozinha mandando /sair no bot.
+ */
 export const unlink = tenantMutation({
   perm: "copiloto_usar",
   args: {},
@@ -261,7 +266,13 @@ export const unlink = tenantMutation({
       .query("memberships")
       .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", ctx.tenant.userId))
       .unique();
-    if (membership?.telegramUserId) await unlinkAll(ctx, membership.telegramUserId, ctx.tenant.userId);
+    if (!membership) return;
+    if (ctx.tenant.business.isDemo) {
+      if (ctx.tenant.role !== "dono") throw new ConvexError("Na demo, mande /sair no próprio Telegram para desconectar só ele.");
+      for (const tg of await removeAllDemoLinks(ctx, membership)) await unlinkAll(ctx, tg, ctx.tenant.userId);
+      return;
+    }
+    if (membership.telegramUserId) await unlinkAll(ctx, membership.telegramUserId, ctx.tenant.userId);
   },
 });
 

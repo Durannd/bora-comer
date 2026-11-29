@@ -193,14 +193,16 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
   const result = isLinkCodeShape(cmd.arg)
     ? await ctx.runMutation(internal.telegram.linkByCode, { tgUserId: to, codeHash: hashLinkCode(cmd.arg) })
     : await ctx.runMutation(internal.telegram.failLinkAttempt, { tgUserId: to });
-  if (result.ok) await reply({ kind: "text", text: welcomeText(result.names), removeKeyboard: true });
+  if (result.ok) await reply({ kind: "text", text: welcomeText(result.names, result.demo), removeKeyboard: true });
   else if (result.reason === "limite") await reply({ kind: "text", text: "Muitas tentativas. Espere uns minutos e gere um novo código no app." });
   else await askContact("Esse código não vale mais (ele expira em 15 min e só funciona uma vez). Gere outro no app ou compartilhe seu número.");
   return true;
 }
 
-const welcomeText = (names: string[]) =>
-  `Pronto! Conectei seu Telegram a *${names.join("*, *")}*. A conversa é a mesma do app: pode perguntar, mandar áudio, fotos e vídeos. Para desconectar, mande /sair.`;
+const welcomeText = (names: string[], demo?: boolean) =>
+  demo
+    ? `Pronto! Conectei seu Telegram à demo *${names.join("*, *")}*. Esta conversa é só sua (a equipe usa o mesmo negócio, cada um no seu chat): pode perguntar, mandar áudio, fotos e vídeos. Para sair, mande /sair.`
+    : `Pronto! Conectei seu Telegram a *${names.join("*, *")}*. A conversa é a mesma do app: pode perguntar, mandar áudio, fotos e vídeos. Para desconectar, mande /sair.`;
 
 export const telegramProvider: MessagingProvider = {
   id: "telegram",

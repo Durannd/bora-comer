@@ -36,17 +36,27 @@ async function resolve(ctx: QueryCtx | MutationCtx, token: string) {
 
 /** O agente cria (ou reaproveita) o link de prévia de um post para quem pediu no WhatsApp. */
 export const createLink = internalMutation({
-  args: { businessId: v.id("businesses"), userId: v.id("users"), postId: v.id("posts") },
-  handler: async (ctx, { businessId, userId, postId }): Promise<string> => {
+  // telegramUserId (demo): o link é daquela conta do Telegram; o vídeo gerado volta só para ela.
+  args: { businessId: v.id("businesses"), userId: v.id("users"), postId: v.id("posts"), telegramUserId: v.optional(v.string()) },
+  handler: async (ctx, { businessId, userId, postId, telegramUserId }): Promise<string> => {
     const now = Date.now();
     const existing = await ctx.db
       .query("previewLinks")
       .withIndex("by_post_user", (q) => q.eq("postId", postId).eq("userId", userId))
       .order("desc")
       .first();
-    if (existing && existing.expiresAt > now + 3600 * 1000) return existing.token;
+    if (existing && existing.expiresAt > now + 3600 * 1000 && existing.telegramUserId === telegramUserId) return existing.token;
     const token = randomToken();
-    await ctx.db.insert("previewLinks", { token, businessId, postId, userId, expiresAt: now + TTL_MS, uploads: 0, createdAt: now });
+    await ctx.db.insert("previewLinks", {
+      token,
+      businessId,
+      postId,
+      userId,
+      ...(telegramUserId ? { telegramUserId } : {}),
+      expiresAt: now + TTL_MS,
+      uploads: 0,
+      createdAt: now,
+    });
     return token;
   },
 });
@@ -123,6 +133,7 @@ export const saveVideo = mutation({
       businessId: r.link.businessId,
       userId: r.link.userId,
       postId: r.post._id,
+      ...(r.link.telegramUserId ? { provider: "telegram" as const, to: r.link.telegramUserId } : {}),
     });
     return { ok: true };
   },

@@ -42,6 +42,7 @@ import {
   isPromiseBlockReason,
   needsJudge,
   offerTextOf,
+  profileVersion,
   publishBlockValidator,
   summarize,
   textKey,
@@ -232,6 +233,8 @@ export const approve = postMutation({
   args: {},
   handler: async (ctx) => {
     assertPostVisible(ctx);
+    // F1: post bloqueado pela trava não volta a tentar por aqui: as saídas são as 3 do aviso.
+    if (await promiseBlockApplies(ctx, ctx.doc)) throw new ConvexError(blockedApproveMessage(ctx.doc));
     await notePublishRequest(ctx, ctx.doc._id, { userId: ctx.tenant.userId }); // F1: aviso de bloqueio só para quem pediu
     return approvePost(ctx, (await ctx.db.get(ctx.doc._id))!);
   },
@@ -663,7 +666,7 @@ export const publish = internalAction({
       agent: "maya",
       task: `Publicando "${post.title}"`,
     });
-    const block = async (reason: string, promise?: { terms: Array<{ label: string; sentence: string }>; textKey: string }) => {
+    const block = async (reason: string, promise?: { terms: Array<{ label: string; sentence: string }>; textKey: string; profileKey: string }) => {
       // F1: o aviso vai SÓ para quem pediu a publicação (nunca para todos os vínculos) e uma vez por post + motivo.
       const notify = await ctx.runMutation(internal.posts.setPublishBlock, { postId, reason, ...(promise ? { promise } : {}) });
       await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: reason.slice(0, 300) });
@@ -675,11 +678,13 @@ export const publish = internalAction({
       const text = publishTextOf(post);
       const key = textKey(text);
       if (post.promiseOverride?.textKey !== key) {
-        const check = await checkPromises(ctx, post.businessId, text, guardProfileOf(business, knowledge));
+        const profile = guardProfileOf(business, knowledge);
+        const check = await checkPromises(ctx, post.businessId, text, profile);
         if (check.blocked.length)
           return await block(blockReason(check.blocked), {
             terms: check.blocked.map((f) => ({ label: f.label, sentence: f.sentence.slice(0, 300) })),
             textKey: key,
+            profileKey: profileVersion(profile),
           });
         await ctx.runMutation(internal.posts.setPromiseReview, { postId, textKey: key, notes: doubtNotes(check.doubts) });
       }
@@ -968,9 +973,30 @@ export const isPromiseBlocked = (post: Pick<Doc<"posts">, "status" | "publishBlo
   post.status === "aprovacao" &&
   Boolean(post.publishBlock && (post.publishBlock.kind === "promessa" || isPromiseBlockReason(post.publishBlock.reason)));
 
-/** O bloqueio ainda vale para o texto atual? (Editou a legenda → não; a publicação confere de novo.) */
-export const blockStillApplies = (post: Doc<"posts">): boolean =>
-  isPromiseBlocked(post) && (!post.publishBlock!.textKey || post.publishBlock!.textKey === textKey(publishTextOf(post)));
+/**
+ * O bloqueio ainda vale? Não vale se o texto mudou (editado) ou se o perfil mudou (o dono cadastrou a oferta
+ * no app): a publicação confere de novo. Bloqueio antigo (só o motivo): refaz a regra com o cadastro de hoje —
+ * o juiz só libera, então sem "inventada" na regra não há bloqueio.
+ */
+export async function promiseBlockApplies(ctx: { db: QueryCtx["db"] }, post: Doc<"posts">): Promise<boolean> {
+  if (!isPromiseBlocked(post)) return false;
+  const block = post.publishBlock!;
+  const text = publishTextOf(post);
+  if (block.textKey && block.textKey !== textKey(text)) return false;
+  const business = await ctx.db.get(post.businessId);
+  if (!business) return false;
+  const knowledge = await ctx.db
+    .query("knowledge")
+    .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
+    .collect();
+  const profile = guardProfileOf(business, knowledge);
+  if (block.profileKey) return block.profileKey === profileVersion(profile);
+  return deterministicCheck(text, profile).some((f) => f.verdict === "inventada");
+}
+
+/** Mensagem para quem tenta aprovar um post bloqueado por fora das 3 saídas (Estúdio, copiloto). */
+export const blockedApproveMessage = (post: Doc<"posts">) =>
+  `${post.publishBlock?.reason.split(". ")[0]}. Use as opções do aviso: cadastrar como oferta, pedir à Nina para reescrever ou publicar mesmo assim.`;
 
 /**
  * Grava o bloqueio e devolve se há o que avisar. Mesmo post + mesmo motivo + mesmo texto: mantém quem já
@@ -980,7 +1006,9 @@ export const setPublishBlock = internalMutation({
   args: {
     postId: v.id("posts"),
     reason: v.string(),
-    promise: v.optional(v.object({ terms: v.array(v.object({ label: v.string(), sentence: v.string() })), textKey: v.string() })),
+    promise: v.optional(
+      v.object({ terms: v.array(v.object({ label: v.string(), sentence: v.string() })), textKey: v.string(), profileKey: v.optional(v.string()) }),
+    ),
   },
   handler: async (ctx, { postId, reason, promise }): Promise<boolean> => {
     const post = await ctx.db.get(postId);
@@ -990,7 +1018,9 @@ export const setPublishBlock = internalMutation({
       publishBlock: {
         reason,
         at: Date.now(),
-        ...(promise ? { kind: "promessa" as const, terms: promise.terms, textKey: promise.textKey } : {}),
+        ...(promise
+          ? { kind: "promessa" as const, terms: promise.terms, textKey: promise.textKey, ...(promise.profileKey ? { profileKey: promise.profileKey } : {}) }
+          : {}),
       },
     });
     return true;
@@ -1005,7 +1035,8 @@ export const setPromiseReview = internalMutation({
 });
 
 /** Chave do bloqueio: post + motivo + texto (o mesmo bloqueio refeito por uma nova tentativa tem a mesma chave). */
-export const blockKeyOf = (block: NonNullable<Doc<"posts">["publishBlock"]>) => hashKey(`${block.reason}|${block.textKey ?? ""}`);
+export const blockKeyOf = (block: NonNullable<Doc<"posts">["publishBlock"]>) =>
+  hashKey(`${block.reason}|${block.textKey ?? ""}|${block.profileKey ?? ""}`);
 
 /** Marca que `who` recebeu o aviso deste bloqueio. true = primeira vez (manda); false = já recebeu (silêncio). */
 export async function claimBlockNotice(ctx: MutationCtx, post: Doc<"posts">, who: string): Promise<boolean> {
@@ -1127,7 +1158,7 @@ export async function resolvePromiseBlockFor(
       if (no) return no;
       if (!tenant.userId) return { text: "Entre na sua conta para publicar mesmo assim." };
       const key = post.publishBlock!.textKey ?? textKey(publishTextOf(post));
-      await ctx.db.patch(post._id, { promiseOverride: { userId: tenant.userId, at: Date.now(), textKey: key, via: via.who.split(":")[0] } });
+      await ctx.db.patch(post._id, { promiseOverride: { userId: tenant.userId, at: Date.now(), textKey: key, via: via.who } });
       await release();
       return { ok: true, text: "Publicando mesmo assim. Fica registrado que foi você, agora." };
     }
@@ -1169,7 +1200,11 @@ export const reevaluatePromiseBlocks = internalAction({
           await ctx.runMutation(internal.posts.setPublishBlock, {
             postId: post._id,
             reason: blockReason(check.blocked),
-            promise: { terms: check.blocked.map((f) => ({ label: f.label, sentence: f.sentence.slice(0, 300) })), textKey: textKey(text) },
+            promise: {
+              terms: check.blocked.map((f) => ({ label: f.label, sentence: f.sentence.slice(0, 300) })),
+              textKey: textKey(text),
+              profileKey: profileVersion(guardProfileOf(business, knowledge)),
+            },
           });
         continue;
       }

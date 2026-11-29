@@ -31,6 +31,7 @@ import {
   doubtNotes,
   guardProfileOf,
   piecesWith,
+  profileVersion,
   REWRITE_SCHEMA,
   REWRITE_SYSTEM,
   rewritePrompt,
@@ -715,7 +716,9 @@ export const applyRewriteToPost = internalMutation({
   args: {
     postId: v.id("posts"),
     pieces: v.array(v.object({ id: v.string(), text: v.string() })),
-    stillBlocked: v.optional(v.object({ reason: v.string(), terms: v.array(v.object({ label: v.string(), sentence: v.string() })), textKey: v.string() })),
+    stillBlocked: v.optional(
+      v.object({ reason: v.string(), terms: v.array(v.object({ label: v.string(), sentence: v.string() })), textKey: v.string(), profileKey: v.string() }),
+    ),
   },
   handler: async (ctx, { postId, pieces, stillBlocked }) => {
     const post = await ctx.db.get(postId);
@@ -732,7 +735,7 @@ export const applyRewriteToPost = internalMutation({
       ...(slides ? { slides } : {}),
       // Imagens dos slides foram geradas com o texto antigo: precisam ser refeitas na aprovação.
       ...(slides && post.slideImages?.length ? { slideImages: undefined } : {}),
-      publishBlock: stillBlocked ? { reason: stillBlocked.reason, at: Date.now(), kind: "promessa" as const, terms: stillBlocked.terms, textKey: stillBlocked.textKey } : undefined,
+      publishBlock: stillBlocked ? { reason: stillBlocked.reason, at: Date.now(), kind: "promessa" as const, terms: stillBlocked.terms, textKey: stillBlocked.textKey, profileKey: stillBlocked.profileKey } : undefined,
     });
   },
 });
@@ -784,6 +787,7 @@ export const rewriteBlocked = internalAction({
               reason: blockReason(after.blocked),
               terms: after.blocked.map((f) => ({ label: f.label, sentence: f.sentence.slice(0, 300) })),
               textKey: textKey(publishTextOf(draft)),
+              profileKey: profileVersion(profile),
             },
           }
         : {}),

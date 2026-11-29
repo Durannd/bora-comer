@@ -94,7 +94,7 @@ import {
   visibleToViewer,
 } from "./lib/tenancy";
 import { insertVisibilityAction, startVisibility } from "./vera";
-import { approvePost, notePublishRequest, publishPostNow, rejectPost } from "./posts";
+import { approvePost, blockedApproveMessage, notePublishRequest, promiseBlockApplies, publishPostNow, rejectPost } from "./posts";
 import { moveWorkOrder } from "./workOrders";
 import { libraryRows } from "./media";
 import { ensureLinkForPost } from "./links";
@@ -710,6 +710,8 @@ async function describeWrite(
       if (tool === "aprovar_post") {
         if (p.status !== "aprovacao") return { erro: `esse post não está aguardando aprovação (status: ${p.status})` };
         if (reelNotReady) return { erro: `${REEL_VIDEO_MISSING}: abra o Estúdio e clique em Gerar vídeo antes de aprovar` };
+        // QA-F1: bloqueado pela trava anti-promessa: aprovar de novo só repetiria o bloqueio.
+        if (await promiseBlockApplies({ db }, p)) return { erro: blockedApproveMessage(p) };
         return {
           label: `Aprovar e agendar ${title} (${whenBr(p.scheduledFor)})`,
           args: { post_id: p._id },

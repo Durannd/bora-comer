@@ -16,6 +16,8 @@ export const publishBlockValidator = v.object({
   kind: v.optional(v.literal("promessa")),
   terms: v.optional(v.array(v.object({ label: v.string(), sentence: v.string() }))),
   textKey: v.optional(v.string()),
+  // Versão do perfil (ofertas, fatos, CTAs) no momento do bloqueio: o dono cadastrou a oferta → não vale mais.
+  profileKey: v.optional(v.string()),
   // "Pedir à Nina para reescrever" já tocado (toque repetido = silêncio).
   rewriteAt: v.optional(v.number()),
 });

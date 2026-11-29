@@ -67,10 +67,10 @@ import { clip, phoneVariants, RATE_LIMIT, toWhatsappText, type InboundPayload } 
 import { insertLibraryMedia, siteBase } from "./media";
 import {
   approvePost,
-  blockStillApplies,
   claimBlockNotice,
   isPromiseBlocked,
   notePublishRequest,
+  promiseBlockApplies,
   publishPostNow,
   rejectPost,
   resolvePromiseBlockFor,
@@ -1548,8 +1548,8 @@ async function blockedTapMessages(
   address: string,
 ): Promise<OutMsg[] | null> {
   if (!isPromiseBlocked(post)) return null;
-  if (!blockStillApplies(post)) {
-    // O texto mudou desde o bloqueio (editado): a publicação confere de novo.
+  if (!(await promiseBlockApplies(ctx, post))) {
+    // O texto ou o cadastro mudou desde o bloqueio (editou / cadastrou a oferta no app): a publicação confere de novo.
     await ctx.db.patch(post._id, { publishBlock: undefined });
     return null;
   }

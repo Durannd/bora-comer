@@ -1,15 +1,19 @@
 "use client";
 
 import { useAction, useQuery } from "convex/react";
-import { ImagePlus, Loader2, WandSparkles } from "lucide-react";
+import { ImagePlus, Lightbulb, Loader2, WandSparkles } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { errorMessage } from "@/lib/errors";
+
+type PostFormat = "reel" | "carrossel" | "foto";
+const FORMAT_LABEL: Record<PostFormat, string> = { reel: "Reel", carrossel: "carrossel", foto: "post de foto" };
 
 export const EMPTY_LIBRARY_TEXT = "Sua biblioteca está vazia — suba fotos e vídeos reais no Estúdio.";
 
@@ -19,15 +23,20 @@ export function CreatePostButton({
   insightId,
   label = "Criar post com a Nina",
   size = "sm",
+  pickFormat = false,
 }: {
   businessId: Id<"businesses">;
   trendId?: Id<"trends">;
   insightId?: Id<"insights">;
   label?: string;
   size?: "sm" | "default";
+  /** S1: pedido manual no Estúdio: o dono escolhe o formato e vê a dica dos dados (sem bloquear). */
+  pickFormat?: boolean;
 }) {
   const create = useAction(api.nina.createPost);
   const library = useQuery(api.media.count, { businessId });
+  const [format, setFormat] = useState<PostFormat | "">("");
+  const advice = useQuery(api.nina.formatAdvice, pickFormat && format ? { businessId, format } : "skip");
   const router = useRouter();
   const pathname = usePathname();
   const [busy, setBusy] = useState(false);
@@ -52,7 +61,7 @@ export function CreatePostButton({
     );
   }
 
-  return (
+  const button = (
     <Button
       size={size}
       className="bg-ember hover:bg-ember/90 text-white"
@@ -60,7 +69,7 @@ export function CreatePostButton({
       onClick={async () => {
         setBusy(true);
         try {
-          await create({ businessId, trendId, insightId });
+          await create({ businessId, trendId, insightId, ...(pickFormat && format ? { format } : {}) });
           toast.success("Roteiro pronto para aprovação no Estúdio");
           router.push("/estudio");
         } catch (error) {
@@ -73,5 +82,41 @@ export function CreatePostButton({
     >
       {busy ? <Loader2 className="animate-spin" /> : <WandSparkles />} {busy ? "Nina roteirizando…" : label}
     </Button>
+  );
+  if (!pickFormat) return button;
+  // S1: dica inline quando os dados apontam outro formato (o dono decide; nada é bloqueado).
+  const tip = format && advice?.alternativa && advice.recomendado !== format ? advice : null;
+  return (
+    <div className="flex flex-col gap-2 sm:items-end">
+      <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
+        <NativeSelect
+          size={size === "sm" ? "sm" : "default"}
+          aria-label="Formato do post"
+          value={format}
+          onChange={(e) => setFormat(e.target.value as PostFormat | "")}
+          disabled={busy}
+        >
+          <NativeSelectOption value="">Formato: a Nina escolhe</NativeSelectOption>
+          <NativeSelectOption value="reel">Reel</NativeSelectOption>
+          <NativeSelectOption value="carrossel">Carrossel</NativeSelectOption>
+          <NativeSelectOption value="foto">Post de foto</NativeSelectOption>
+        </NativeSelect>
+        {button}
+      </div>
+      {tip && (
+        <div role="status" className="bg-ember-soft/40 border-ember/30 flex max-w-md items-start gap-2 rounded-md border p-2.5 text-xs">
+          <Lightbulb className="text-ember mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <div className="space-y-1.5">
+            <p>
+              Dica dos seus dados: um <strong>{FORMAT_LABEL[tip.recomendado]}</strong> tende a render mais.{" "}
+              {tip.motivos.map((m) => `${m.charAt(0).toUpperCase()}${m.slice(1)}.`).join(" ")}
+            </p>
+            <Button size="sm" variant="outline" className="h-7" onClick={() => setFormat(tip.recomendado)}>
+              Usar {FORMAT_LABEL[tip.recomendado]}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

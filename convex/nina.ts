@@ -21,7 +21,9 @@ import { diaryContextBlock, soldOutLast, soldOutMentions, usesDiary } from "./li
 import { pickFato, ratioLabel, stripFactRefs, type Dossie, type Fato, type Formato, type Meta } from "./lib/dossie";
 import { daysSinceUse, rankForRotation, withQueuedUse } from "./lib/rotation";
 import { postSourceValidator } from "./schema";
-import type { DossieResult } from "./dossie";
+import { dossieFor, type DossieResult } from "./dossie";
+import { PEDIDO_OF, recommendFormat } from "./lib/formatAdvice"; // S1
+import { isExampleOrigin } from "./lib/copilot";
 import type { Etapa } from "./lib/nurture";
 import { contentKind, planCharacterScript, reelExtrasFor } from "./lib/reelCharacter";
 import type { ReelExtras } from "./lib/render";
@@ -587,7 +589,12 @@ export const libraryCounts = internalQuery({
 /** Botão "Criar post" na UI. */
 export const createPost = tenantAction({
   perm: "conteudo_criar",
-  args: { trendId: v.optional(v.id("trends")), insightId: v.optional(v.id("insights")) },
+  // S1: formato escolhido no Estúdio (pedido manual): vai direto à Nina.
+  args: {
+    trendId: v.optional(v.id("trends")),
+    insightId: v.optional(v.id("insights")),
+    format: v.optional(v.union(v.literal("reel"), v.literal("carrossel"), v.literal("foto"))),
+  },
   handler: async (ctx, args): Promise<Id<"posts">> => {
     // Guarda de id cruzado: tendência/insight precisam ser do mesmo negócio.
     if (args.trendId) await ctx.runQuery(internal.tenancy.assertOwned, { businessId: args.businessId, table: "trends", id: args.trendId });
@@ -604,6 +611,26 @@ export const createPost = tenantAction({
     } catch (error) {
       throw toUserError(error, "A Nina não conseguiu montar o roteiro agora. Tente de novo em instantes.");
     }
+  },
+});
+
+/**
+ * S1: dica de formato no Estúdio (pedido manual à Nina). Mesma regra do copiloto (recommendFormat):
+ * só há `alternativa` com dado numérico forte a favor de outro formato que a biblioteca permite.
+ */
+export const formatAdvice = tenantQuery({
+  perm: "conteudo_criar",
+  args: { format: v.union(v.literal("reel"), v.literal("carrossel"), v.literal("foto")) },
+  handler: async (ctx, { businessId, format }) => {
+    const ready = (await libraryRows(ctx, businessId, ctx.tenant.userId)).filter((m) => m.status === "pronto");
+    const lib = { images: ready.filter((m) => m.kind !== "video").length, videos: ready.filter((m) => m.kind === "video").length };
+    const competitors = await ctx.db
+      .query("competitors")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .take(50);
+    const exemplos = new Set(competitors.filter((c) => isExampleOrigin(c.origin)).map((c) => c._id as string));
+    const rec = recommendFormat(await dossieFor(ctx, businessId), { formato: PEDIDO_OF[format] }, lib, exemplos);
+    return { recomendado: rec.recomendado, motivos: rec.motivos, alternativa: Boolean(rec.alternativaAoPedido) };
   },
 });
 

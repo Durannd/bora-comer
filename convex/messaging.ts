@@ -1106,6 +1106,7 @@ export const replyContext = internalQuery({
     content: string;
     status: string;
     pending: { label: string; count: number; irreversible: boolean } | null;
+    formatChoice: { pedido: string; recomendado: string } | null;
     approvalChoice: { suggested: string; suggestedShort: string; suggestedDayTime: string; reason?: string } | null;
     businessId: Id<"businesses">;
     userId: Id<"users">;
@@ -1131,6 +1132,8 @@ export const replyContext = internalQuery({
           irreversible: open.some((a) => isIrreversible(a.tool, parseArgs(a.args))),
         };
       })(),
+      // S1: sugestão de formato desta resposta (botões "Fazer X" / "Manter Y").
+      formatChoice: msg.formatChoice ? { pedido: msg.formatChoice.pedido, recomendado: msg.formatChoice.recomendado } : null,
       approvalChoice: (() => {
         const c = approvalChoiceOf(msg);
         if (!c?.suggestedAt) return null;

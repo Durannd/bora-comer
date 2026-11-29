@@ -2,11 +2,12 @@
 // de falas (curto, com expressão), a trava das falas e o ÚNICO ponto de ligação com o criador (frente D):
 // `loadCharacter` e `synthesizeLine`. O resto é lógica pura, testável.
 import { internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
-import type { ActionCtx } from "../_generated/server";
+import type { Doc, Id } from "../_generated/dataModel";
+import type { ActionCtx, QueryCtx } from "../_generated/server";
+import { baseModelOf, normalizeConfig } from "./characterCatalog";
 import type { CharacterAppearances, CharacterConfig, CharacterLine, CharacterScript } from "./contracts/character";
 import { geminiJson } from "./gemini";
-import type { ReelCharacterInput } from "./render";
+import { ctaLink, type ReelCharacterInput, type ReelExtras } from "./render";
 import { wordsOf } from "./reel";
 
 // ---------- quando aparece ----------
@@ -239,6 +240,46 @@ export async function reelCharacterInput(
     ...(active.thumbnailUrl ? { thumbnailUrl: active.thumbnailUrl } : {}),
     ...(active.modelUrl ? { modelUrl: active.modelUrl } : {}),
   };
+}
+
+/**
+ * Marca, link do CTA e personagem do Reel lidos direto do banco (query pública do Estúdio): a MESMA
+ * montagem do render no servidor (convex/render.ts), para o preview e o MP4 no navegador baterem.
+ */
+export async function reelExtrasFor(ctx: QueryCtx, post: Doc<"posts">): Promise<ReelExtras> {
+  const business = await ctx.db.get(post.businessId);
+  const out: ReelExtras = {};
+  if (business) {
+    out.brandName = business.name;
+    const link = ctaLink(post.cta.channel, business.ctas);
+    if (link) out.ctaUrl = link;
+  }
+  const script = post.characterScript;
+  if (post.format !== "reel" || !script?.lines.length) return out;
+  const doc = await ctx.db
+    .query("characters")
+    .withIndex("by_business_active", (q) => q.eq("businessId", post.businessId).eq("active", true))
+    .first();
+  if (!doc) return out;
+  const config = normalizeConfig(doc.config);
+  const url = async (id: string | undefined) => {
+    const sid = id ? ctx.db.system.normalizeId("_storage", id) : null;
+    return sid ? ((await ctx.storage.getUrl(sid)) ?? undefined) : undefined;
+  };
+  const lines = await Promise.all(
+    script.lines.map(async (l) => {
+      const audioUrl = await url(l.audioStorageId);
+      if (audioUrl) return { ...l, audioUrl };
+      const { audioStorageId: _id, audioMs: _ms, ...rest } = l;
+      void _id;
+      void _ms;
+      return rest;
+    }),
+  );
+  const thumbnailUrl = await url(config.thumbnailStorageId);
+  const modelUrl = baseModelOf(config.baseModel).kind === "proprio" ? await url(config.baseModel) : undefined;
+  out.character = { name: config.name, config, lines, ...(thumbnailUrl ? { thumbnailUrl } : {}), ...(modelUrl ? { modelUrl } : {}) };
+  return out;
 }
 
 /** Script final (com ou sem falas): o `reason` aparece para o dono no post. */

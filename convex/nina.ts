@@ -11,7 +11,7 @@ import { knowledgeBlock, learnings, liftLabel } from "./lib/learning";
 import { planFormat, STRUCTURE, type FormatPlan } from "./lib/formatPlan";
 import { goalFromText, playbookBlock, selectPrinciples, validPrincipleIds } from "./lib/playbook";
 import { consumeBudget, libraryProblem, toUserError } from "./lib/protect";
-import { tenantAction } from "./lib/tenancy";
+import { tenantAction, tenantQuery } from "./lib/tenancy";
 import { libraryRows } from "./media";
 import { bestSlot, weekdayLabel } from "./lib/schedule";
 import { preferredHours } from "./lib/instagram";
@@ -22,7 +22,8 @@ import { daysSinceUse, rankForRotation } from "./lib/rotation";
 import { postSourceValidator } from "./schema";
 import type { DossieResult } from "./dossie";
 import type { Etapa } from "./lib/nurture";
-import { contentKind, planCharacterScript } from "./lib/reelCharacter";
+import { contentKind, planCharacterScript, reelExtrasFor } from "./lib/reelCharacter";
+import type { ReelExtras } from "./lib/render";
 import { characterScriptValidator } from "./lib/reelValidators";
 
 type Script = {
@@ -566,6 +567,16 @@ export const annotate = internalMutation({
       if (!c || c.businessId !== post.businessId) ref = undefined;
     }
     await ctx.db.patch(postId, { rationaleData, ...(ref ? { sourceRef: ref } : {}) });
+  },
+});
+
+/** Extras do Reel para o preview/MP4 no navegador: marca, QR do CTA e personagem (falas com áudio em URL). */
+export const reelExtras = tenantQuery({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { businessId, postId }): Promise<ReelExtras> => {
+    const post = await ctx.db.get(postId);
+    if (!post || post.businessId !== businessId) return {};
+    return reelExtrasFor(ctx, post);
   },
 });
 

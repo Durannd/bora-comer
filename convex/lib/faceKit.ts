@@ -68,27 +68,33 @@ export function shiftRgba(img: Rgba, dx: number, dy: number): Rgba {
   return { data: out, width: w, height: h };
 }
 
-/** Mapa de mudança 0..1 (diferença de cor e de alpha, borrada, com rampa entre 0,5·limiar e o limiar). */
+/**
+ * Mapa de mudança 0..1. Borra cada imagem ANTES de comparar (o gerador redesenha textura — pelo, poro, tecido —
+ * com ruído fino que não é mudança de forma) e compara cor (pré-multiplicada) e alpha, com rampa entre
+ * 0,5·limiar e o limiar.
+ */
 export function changeMap(base: Rgba, variant: Rgba, threshold = 18): Float32Array {
   const { width: w, height: h } = base;
   const n = w * h;
+  const r = Math.max(2, Math.round(w / 170));
+  const chan = (img: Rgba, c: number) => {
+    const out = new Float32Array(n);
+    for (let p = 0; p < n; p++) out[p] = c === 3 ? img.data[p * 4 + 3] : (img.data[p * 4 + c] * img.data[p * 4 + 3]) / 255;
+    return boxBlur(out, w, h, r);
+  };
   const diff = new Float32Array(n);
-  for (let p = 0; p < n; p++) {
-    const i = p * 4;
-    const aB = base.data[i + 3] / 255;
-    const aV = variant.data[i + 3] / 255;
-    const rgb = (Math.abs(base.data[i] - variant.data[i]) + Math.abs(base.data[i + 1] - variant.data[i + 1]) + Math.abs(base.data[i + 2] - variant.data[i + 2])) / 3;
-    diff[p] = Math.max(rgb * Math.min(aB, aV), Math.abs(aB - aV) * 255);
+  for (let c = 0; c < 4; c++) {
+    const a = chan(base, c);
+    const b = chan(variant, c);
+    for (let p = 0; p < n; p++) diff[p] = Math.max(diff[p], Math.abs(a[p] - b[p]) * (c === 3 ? 1 : 1));
   }
-  const b = boxBlur(diff, w, h, Math.max(2, Math.round(w / 256)));
   const lo = threshold * 0.5;
-  for (let p = 0; p < n; p++) b[p] = b[p] >= threshold ? 1 : b[p] <= lo ? 0 : (b[p] - lo) / (threshold - lo);
-  return b;
+  for (let p = 0; p < n; p++) diff[p] = diff[p] >= threshold ? 1 : diff[p] <= lo ? 0 : (diff[p] - lo) / (threshold - lo);
+  return diff;
 }
 
 /**
- * Caixa da região que mudou: células de `cell` px com mudança média ≥ 15%, componentes 8-conexos (com 1
- * célula de folga); fica a maior e, com `secondary`, as que somam ≥ 25% dela (ex.: as duas orelhas do pet).
+ * Caixa da região que mudou: células de `cell` px com mudança média ≥ 15%, componentes 8-conexos; fica a maior e, com `secondary`, as que somam ≥ 25% dela (ex.: as duas orelhas do pet).
  */
 export function changedBox(map: Float32Array, w: number, h: number, opts: { cell?: number; secondary?: boolean; exclude?: KitBox[] } = {}): KitBox | null {
   const cell = opts.cell ?? Math.max(8, Math.round(w / 64));
@@ -118,8 +124,8 @@ export function changedBox(map: Float32Array, w: number, h: number, opts: { cell
       comp.y0 = Math.min(comp.y0, qy);
       comp.x1 = Math.max(comp.x1, qx);
       comp.y1 = Math.max(comp.y1, qy);
-      for (let oy = -2; oy <= 2; oy++)
-        for (let ox = -2; ox <= 2; ox++) {
+      for (let oy = -1; oy <= 1; oy++)
+        for (let ox = -1; ox <= 1; ox++) {
           const nx = qx + ox;
           const ny = qy + oy;
           if (nx < 0 || ny < 0 || nx >= cw || ny >= ch) continue;
@@ -160,7 +166,8 @@ export function extractPatch(
   const { width: w, height: h } = base;
   if (variant.width !== w || variant.height !== h) return null;
   const shift = bestShift(base, variant, opts.maxShift ?? 4);
-  const v = shiftRgba(variant, shift.dx, shift.dy);
+  // O gerador muda de leve a luz/cor do quadro todo: casa média e desvio por canal antes de comparar.
+  const v = matchColors(base, shiftRgba(variant, shift.dx, shift.dy));
   const map = changeMap(base, v, opts.threshold ?? 18);
   const region = changedBox(map, w, h, { secondary: opts.secondary, exclude: opts.exclude });
   if (!region) return null;
@@ -169,7 +176,11 @@ export function extractPatch(
   // Máscara: mudança dentro da região, dilatada e suavizada (feather).
   const r = Math.max(3, Math.round(w / 128));
   const m0 = new Float32Array(w * h);
-  for (let y = region[1]; y < region[3]; y++) for (let x = region[0]; x < region[2]; x++) m0[y * w + x] = map[y * w + x];
+  for (let y = region[1]; y < region[3]; y++)
+    for (let x = region[0]; x < region[2]; x++) {
+      if (opts.exclude?.some(([x0, y0, x1, y1]) => x >= x0 && x < x1 && y >= y0 && y < y1)) continue;
+      m0[y * w + x] = map[y * w + x];
+    }
   const soft = boxBlur(dilate(m0, w, h, r), w, h, r * 2);
   // Contorno do neutro (erodido e suavizado): o recorte não pinta fora do personagem.
   const outside = new Float32Array(w * h);
@@ -222,6 +233,39 @@ export function extractPatch(
       data[o + 3] = Math.round(mask[p] * v.data[i + 3]);
     }
   return { box, patch: { data, width: pw, height: ph }, fraction, shift };
+}
+
+/** Variação com média e desvio de cada canal iguais aos do neutro (onde os dois são opacos). */
+export function matchColors(base: Rgba, variant: Rgba): Rgba {
+  const n = base.width * base.height;
+  const sb = [0, 0, 0];
+  const sv = [0, 0, 0];
+  const qb = [0, 0, 0];
+  const qv = [0, 0, 0];
+  let cnt = 0;
+  for (let p = 0; p < n; p += 2) {
+    const i = p * 4;
+    if (base.data[i + 3] < 250 || variant.data[i + 3] < 250) continue;
+    for (let c = 0; c < 3; c++) {
+      sb[c] += base.data[i + c];
+      sv[c] += variant.data[i + c];
+      qb[c] += base.data[i + c] ** 2;
+      qv[c] += variant.data[i + c] ** 2;
+    }
+    cnt++;
+  }
+  if (cnt < 100) return variant;
+  const gain = [0, 1, 2].map((c) => {
+    const vb = Math.sqrt(Math.max(1, qb[c] / cnt - (sb[c] / cnt) ** 2));
+    const vv = Math.sqrt(Math.max(1, qv[c] / cnt - (sv[c] / cnt) ** 2));
+    return Math.min(1.25, Math.max(0.8, vb / vv));
+  });
+  const out = new Uint8ClampedArray(variant.data);
+  for (let p = 0; p < n; p++) {
+    const i = p * 4;
+    for (let c = 0; c < 3; c++) out[i + c] = (variant.data[i + c] - sv[c] / cnt) * gain[c] + sb[c] / cnt;
+  }
+  return { data: out, width: variant.width, height: variant.height };
 }
 
 /** Compõe um recorte sobre o retrato (prévia, testes e conferência). */

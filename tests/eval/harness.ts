@@ -74,7 +74,8 @@ export async function bootWorld(name: string, opts: { tgUser?: number } = {}) {
       const url = String(input instanceof Request ? input.url : input);
       if (url.startsWith("https://generativelanguage.googleapis.com/")) {
         const body = JSON.parse(String(init?.body ?? "{}")) as Json;
-        const isCopilot = Boolean(body.tools);
+        // P1: a 2ª tentativa do "Quando?" (copilot.modelWhen) também vai ao modelo real (conta como copiloto).
+        const isCopilot = Boolean(body.tools) || JSON.stringify(body.systemInstruction ?? "").includes("[quando-publicar]");
         const raw = JSON.stringify(body.contents ?? []);
         // Transcrição do áudio: simulada (o texto vem do cenário).
         if (!isCopilot && /"mimeType":"audio\//.test(raw))

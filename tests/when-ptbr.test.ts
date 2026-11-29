@@ -36,6 +36,8 @@ const cases: Array<[string, string]> = [
   ["em 30 min", "2026-11-29T10:30"],
   ["daqui a meia hora", "2026-11-29T10:30"],
   ["agenda pra sexta à noite", "2026-12-04T19:00"],
+  ["quinta lá pelas oito da noite", "2026-12-03T20:00"],
+  ["no fim de semana de tarde", "2026-12-05T15:00"],
 ];
 
 describe("parseWhenPtBr", () => {

@@ -69,6 +69,20 @@ const WEEKDAY_RE: Array<[RegExp, number]> = [
   [/\bsexta(?:-feira| feira)?\b/, 5],
   [/\bsabado\b/, 6],
 ];
+const HOUR_WORDS: Record<string, number> = {
+  uma: 1,
+  duas: 2,
+  tres: 3,
+  quatro: 4,
+  cinco: 5,
+  seis: 6,
+  sete: 7,
+  oito: 8,
+  nove: 9,
+  dez: 10,
+  onze: 11,
+  doze: 12,
+};
 const NUM_WORDS: Record<string, number> = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, meia: 0.5 };
 
 const NOW_RE =
@@ -123,7 +137,16 @@ function periodHour(t: string): number | null {
  */
 export function parseWhenPtBr(text: string, now: number, opts: { defaultHour?: number } = {}): WhenResult {
   // "mais tarde" não é "à tarde" (15h): fica vago (o modelo tenta).
-  const t = norm(text).replace(/\bmais tarde\b/g, "mais_tarde");
+  const t = norm(text)
+    .replace(/\bmais tarde\b/g, "mais_tarde")
+    // Hora por extenso: "às oito", "oito da noite" → dígitos.
+    .replace(
+      /\b(as|pelas|pras|a) (uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)\b/g,
+      (_, p: string, n: string) => `${p} ${HOUR_WORDS[n]}`,
+    )
+    .replace(/\b(uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze) (da|de) (noite|tarde|manha)\b/g, (_, n: string, d: string, q: string) => `${HOUR_WORDS[n]} ${d} ${q}`)
+    // "fim de semana" = o sábado que vem.
+    .replace(/\b(?:no |neste |nesse |este |esse )?fim de semana\b/g, "sabado");
   if (!t) return { kind: "nao_entendi", dateLike: false };
   if (SUGGESTED_RE.test(t)) return { kind: "sugerido" };
   if (NOW_RE.test(t)) return { kind: "agora" };

@@ -217,7 +217,9 @@ async function runDelegate(ctx: ActionCtx, agent: DelegateAgent, a: Doc<"actions
     if (problem) throw new ConvexError(problem);
     await ctx.runMutation(internal.nina.chargeBudget, { businessId });
     // userId: o diário de hoje de quem pediu entra no roteiro, e o post (de convidado) fica só dele.
-    await ctx.runAction(internal.nina.generate, { businessId, trendId: a.trendId, insightId: a.insightId, userId });
+    // Ação da série de nutrição: a Nina escreve na etapa do funil certa.
+    const source = a.etapa ? { kind: "nutricao" as const, etapa: a.etapa } : undefined;
+    await ctx.runAction(internal.nina.generate, { businessId, trendId: a.trendId, insightId: a.insightId, userId, source });
     return { agent, message: "A Nina deixou o roteiro pronto para você aprovar no Estúdio.", href: "/estudio" };
   }
   if (agent === "vera") {

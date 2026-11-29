@@ -35,6 +35,8 @@ import {
 
 export type CharacterStatus = "loading" | "ready" | "error";
 
+const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
+
 type RigProps = {
   config: CharacterConfig;
   modelUrl?: string | null;
@@ -46,6 +48,8 @@ type RigProps = {
   talking?: boolean;
   /** Tempo em segundos (Remotion). Sem ele, usa o relógio do canvas. */
   time?: number;
+  /** Olha de leve para o cursor (só no modo interativo, sem `time`). */
+  followPointer?: boolean;
   onStatus?: (status: CharacterStatus, model?: CharacterModel) => void;
 };
 
@@ -62,7 +66,18 @@ function sceneKey(config: CharacterConfig, modelUrl?: string | null): string {
   });
 }
 
-export function CharacterRig({ config, modelUrl, expression, weights, mouthOpen = 0, mouthSource, talking, time, onStatus }: RigProps) {
+export function CharacterRig({
+  config,
+  modelUrl,
+  expression,
+  weights,
+  mouthOpen = 0,
+  mouthSource,
+  talking,
+  time,
+  followPointer,
+  onStatus,
+}: RigProps) {
   const key = sceneKey(config, modelUrl);
   const procedural = useMemo(() => {
     const k = JSON.parse(key) as { modelUrl: string } & Partial<CharacterConfig>;
@@ -106,6 +121,7 @@ export function CharacterRig({ config, modelUrl, expression, weights, mouthOpen 
   // Suavização (só no modo interativo): expressões e boca entram/saem com amortecimento.
   const cur = useRef<ExpressionWeights>({ feliz: 0, surpreso: 0, piscadinha: 0 });
   const mouth = useRef(0);
+  const look = useRef({ x: 0, y: 0 });
   // "Pulinho" só quando troca o tipo de personagem (não a cada ajuste de slider/cor).
   const born = useRef<{ key: string; at: number }>({ key: "", at: 0 });
   const introKey = `${config.baseModel}:${config.parts?.especie ?? ""}`;
@@ -134,38 +150,52 @@ export function CharacterRig({ config, modelUrl, expression, weights, mouthOpen 
     if (born.current.key !== introKey) born.current = { key: introKey, at: t };
     const age = Math.min(1, (t - born.current.at) / 0.45);
     scaleModel(model, (0.92 + 0.08 * age) * (1 + Math.sin(age * Math.PI) * 0.06 * (1 - age)));
-    applyPose(model, { t, weights: c, mouthOpen: mouth.current, dt: Math.min(dt, 1 / 20) });
+    // Olhar segue o cursor devagar (amortecido); sem cursor, volta ao centro.
+    const lk = look.current;
+    const px = followPointer ? clamp(state.pointer.x, -1, 1) : 0;
+    const py = followPointer ? clamp(state.pointer.y, -1, 1) : 0;
+    const kl = 1 - Math.exp(-dt * 3);
+    lk.x += (px * 0.6 - lk.x) * kl;
+    lk.y += (py * 0.45 - lk.y) * kl;
+    applyPose(model, { t, weights: c, mouthOpen: mouth.current, dt: Math.min(dt, 1 / 20), look: lk });
   });
 
   return model ? <primitive object={model.group} /> : null;
 }
 
-/** Luz de estúdio: key quente, fill fria, dois rims e um ambiente suave sem HDR externo. */
-export function CharacterLights({ shadows = true }: { shadows?: boolean }) {
+/**
+ * Luz de estúdio em três pontos: key quente alta à direita (com sombra), fill fria baixa à esquerda (rosto sem
+ * "queixo escuro"), rebote quente do chão, dois rims atrás (um na cor da marca, `rim`) e um ambiente de softboxes
+ * (Lightformers) para reflexos suaves na pele e nos olhos, sem HDR externo.
+ */
+export function CharacterLights({ shadows = true, rim = "#ffd2b0" }: { shadows?: boolean; rim?: string }) {
   return (
     <>
-      <hemisphereLight args={["#fff6ec", "#c9b8a6", 0.45]} />
+      <hemisphereLight args={["#fff4ea", "#e9c9ae", 0.7]} />
       <directionalLight
-        position={[2.2, 3.6, 3]}
-        intensity={2.3}
-        color="#fff0de"
+        position={[1.8, 2.6, 3.2]}
+        intensity={2.1}
+        color="#fff1e2"
         castShadow={shadows}
         shadow-mapSize={[1024, 1024]}
         shadow-bias={-0.0004}
-        shadow-normalBias={0.02}
+        shadow-normalBias={0.025}
+        shadow-radius={6}
         shadow-camera-left={-1.2}
         shadow-camera-right={1.2}
         shadow-camera-top={2}
         shadow-camera-bottom={-0.5}
       />
-      <directionalLight position={[-3, 1.8, 2]} intensity={0.7} color="#dce8ff" />
-      <directionalLight position={[-1.8, 2.6, -3]} intensity={2.2} color="#ffffff" />
-      <directionalLight position={[2, 2, -2.5]} intensity={1.2} color="#ffe2c4" />
+      <directionalLight position={[-2.6, 0.9, 2.6]} intensity={0.95} color="#e8efff" />
+      <directionalLight position={[0, -1.2, 2]} intensity={0.35} color="#ffd9bd" />
+      <directionalLight position={[-1.9, 2.4, -2.6]} intensity={1.9} color="#ffffff" />
+      <directionalLight position={[2.2, 1.6, -2.4]} intensity={1.7} color={rim} />
       <Environment resolution={128} frames={1}>
-        <Lightformer form="rect" intensity={1.6} position={[0, 2.5, 3]} scale={[4, 2, 1]} color="#fff4e8" />
-        <Lightformer form="rect" intensity={0.9} position={[-3, 1, 0]} rotation-y={Math.PI / 2} scale={[3, 2, 1]} color="#e3edff" />
-        <Lightformer form="rect" intensity={1.2} position={[3, 1, -1]} rotation-y={-Math.PI / 2} scale={[3, 2, 1]} color="#ffe6cc" />
-        <Lightformer form="ring" intensity={1.4} position={[0, 4, -2]} scale={2} color="#ffffff" />
+        <Lightformer form="rect" intensity={1.3} position={[0.6, 1.6, 3]} scale={[3.2, 2.2, 1]} color="#fff4e8" />
+        <Lightformer form="rect" intensity={0.7} position={[-3, 1, 0.5]} rotation-y={Math.PI / 2} scale={[3, 2, 1]} color="#e3edff" />
+        <Lightformer form="rect" intensity={1.0} position={[3, 1, -1]} rotation-y={-Math.PI / 2} scale={[3, 2, 1]} color={rim} />
+        <Lightformer form="ring" intensity={1.2} position={[0, 4, -2]} scale={2} color="#ffffff" />
+        <Lightformer form="rect" intensity={0.5} position={[0, -1.5, 1]} rotation-x={-Math.PI / 2} scale={[4, 4, 1]} color="#ffe2cc" />
       </Environment>
     </>
   );
@@ -184,20 +214,22 @@ function CameraRig({ model, focus }: { model: CharacterModel | null; focus: Stag
   });
   const height = model?.height ?? 1.25;
   const headY = model?.headY ?? 1;
+  const headR = model?.headR;
   const realistic = model?.kind === "vrm" || model?.kind === "proprio";
 
   useEffect(() => {
     const g = goal.current;
     if (focus === "rosto") {
-      g.target.set(0, headY, 0);
-      // Boneco e mascote têm cabeção (proporção chibi); VRM/GLB têm cabeça "de gente".
-      g.dist = realistic ? 0.95 : 1.75;
+      // Rosto: cabeça inteira com um respiro e um pedaço dos ombros. Boneco/mascote: pelo raio da cabeça.
+      g.target.set(0, headY - (headR ? headR * 0.18 : 0), 0);
+      g.dist = realistic ? 0.95 : headR ? headR * 8.2 : 1.75;
     } else {
-      g.target.set(0, height * 0.5, 0);
-      g.dist = Math.max(2.5, height * 2.45);
+      // Corpo: um pouco acima do centro, para os pés não ficarem atrás dos botões de expressão.
+      g.target.set(0, height * 0.46, 0);
+      g.dist = Math.max(2.4, height * 2.45);
     }
     g.active = true;
-  }, [focus, height, headY, realistic]);
+  }, [focus, height, headY, headR, realistic]);
 
   useFrame((_, dt) => {
     const g = goal.current;
@@ -273,8 +305,9 @@ export function CharacterStage({
         }}
         onCreated={({ gl }) => onCanvas?.(gl.domElement)}
       >
-        <CharacterLights />
+        <CharacterLights rim={lighten(normalizeConfig(rig.config).colors.avental, 0.35)} />
         <CharacterRig
+          followPointer={interactive}
           {...rig}
           onStatus={(s, m) => {
             setStatus(s);
@@ -282,7 +315,7 @@ export function CharacterStage({
             onStatus?.(s);
           }}
         />
-        <ContactShadows position={[0, 0.001, 0]} opacity={0.42} scale={3} blur={2.4} far={1.4} resolution={512} color="#3b2414" />
+        <ContactShadows position={[0, 0.001, 0]} opacity={0.5} scale={2.4} blur={2.2} far={1.2} resolution={512} color="#3b2414" />
         {interactive && (
           <OrbitControls
             makeDefault

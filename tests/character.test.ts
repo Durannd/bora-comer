@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultConfig, demoConfig, mergeConfigPatch, normalizeConfig } from "../convex/lib/characterCatalog";
+import { defaultConfig, demoConfig, mergeConfigPatch, normalizeConfig, partAllowed } from "../convex/lib/characterCatalog";
 import { cleanTraits, hairPart, traitsToConfig } from "../convex/lib/characterSelfie";
 import { ensureWav, pcmDurationMs, pcmToWav, rateFromMime, readWav } from "../convex/lib/wav";
 
@@ -114,5 +114,17 @@ describe("PCM → WAV", () => {
     expect(raw.ms).toBe(100);
     expect(rateFromMime("audio/L16;codec=pcm;rate=16000")).toBe(16000);
     expect(rateFromMime(undefined)).toBe(24000);
+  });
+});
+
+describe("partAllowed", () => {
+  it("lápis e colher só no boneco; o valor salvo continua no config do mascote", () => {
+    expect(partAllowed("acessorio", "lapis", "boneco")).toBe(true);
+    expect(partAllowed("acessorio", "lapis", "mascote")).toBe(false);
+    expect(partAllowed("acessorio", "colher", "mascote")).toBe(false);
+    expect(partAllowed("acessorio", "flor", "mascote")).toBe(true);
+    expect(partAllowed("acessorio", "inventado", "boneco")).toBe(false);
+    const c = normalizeConfig({ baseModel: "mascote", parts: { acessorio: "lapis" } });
+    expect(c.parts.acessorio).toBe("lapis");
   });
 });

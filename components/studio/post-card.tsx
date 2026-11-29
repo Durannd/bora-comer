@@ -1,0 +1,167 @@
+"use client";
+
+import { AlertCircle, AlertTriangle, CalendarClock, PanelRightOpen, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import type { Doc } from "@/convex/_generated/dataModel";
+import { formatDateTime } from "@/lib/agents";
+import { cn } from "@/lib/utils";
+import { guardSummary } from "./guard-chips";
+import { guardTextOf, PostActionButtons, PostDetails } from "./post-details";
+import { ObjectiveBadge, rationaleOf, StatusBadge, type IgState, type PostRow } from "./post-meta";
+import { PostPreview, PostThumb } from "./post-media";
+import { usePostActions, type PostActions } from "./use-post-actions";
+
+type ItemProps = {
+  post: PostRow;
+  business: Doc<"businesses">;
+  ig: IgState;
+  profileText: string;
+  /** Gaveta controlada pela página (?post=): sobrevive a remontagens e o calendário abre a mesma. */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** card: grade da fila · featured: primeiro da fila, com a prévia ao vivo · chip: calendário. */
+  variant: "card" | "featured" | "chip";
+};
+
+/** Um post do Estúdio: o card (ou o chip do calendário) e a gaveta de detalhes, com o mesmo estado. */
+export function PostItem({ post, business, ig, profileText, open, onOpenChange, variant }: ItemProps) {
+  const a = usePostActions(post, { ig, handle: business.ctas.instagram });
+  return (
+    <>
+      {variant === "chip" ? (
+        <PostChip a={a} onOpen={() => onOpenChange(true)} />
+      ) : (
+        <PostCardView
+          a={a}
+          business={business}
+          profileText={profileText}
+          featured={variant === "featured"}
+          onOpen={() => onOpenChange(true)}
+        />
+      )}
+      <Sheet open={open} onOpenChange={onOpenChange}>
+        <SheetContent side="right" showCloseButton={false} className="w-full gap-0 overflow-y-auto sm:max-w-xl">
+          <SheetHeader className="bg-background/95 sticky top-0 z-10 flex-row items-start gap-3 border-b backdrop-blur">
+            <div className="min-w-0 flex-1">
+              <SheetTitle className="font-display text-xl leading-tight">{post.title}</SheetTitle>
+              <SheetDescription>
+                {post.status === "publicado" && post.publishedAt
+                  ? `Publicado ${formatDateTime(post.publishedAt)}`
+                  : `${post.status === "agendado" ? "Agendado" : "Previsto"} para ${formatDateTime(post.scheduledFor)}`}
+              </SheetDescription>
+            </div>
+            <SheetClose asChild>
+              <Button variant="ghost" size="icon" className="size-11 shrink-0" aria-label="Fechar detalhes">
+                <X />
+              </Button>
+            </SheetClose>
+          </SheetHeader>
+          <div className="p-4 sm:p-5">{open && <PostDetails a={a} business={business} profileText={profileText} />}</div>
+        </SheetContent>
+      </Sheet>
+    </>
+  );
+}
+
+/** Um aviso por vez, em uma linha: bloqueio de publicação > alerta da Nina > travas da legenda. */
+function GuardLine({ a, profileText }: { a: PostActions; profileText: string }) {
+  const { post } = a;
+  const { warning, warningText } = rationaleOf(post);
+  const guards = post.status === "aprovacao" ? guardSummary(guardTextOf(post, a.caption), profileText) : null;
+  const block = post.publishBlock?.reason;
+  const text = block ?? (warning ? warningText : guards ? `Confira: ${guards}` : a.overdueManual ? "Horário passou: publique agora" : null);
+  if (!text) return null;
+  const danger = Boolean(block);
+  const Icon = danger ? AlertCircle : AlertTriangle;
+  return (
+    <p className={cn("flex items-center gap-1.5 text-xs", danger ? "text-red-800" : "text-amber-900")} title={text}>
+      <Icon className={cn("size-3.5 shrink-0", danger ? "text-red-600" : "text-amber-600")} aria-hidden="true" />
+      <span className="truncate">{text}</span>
+    </p>
+  );
+}
+
+function PostCardView({
+  a,
+  business,
+  profileText,
+  featured,
+  onOpen,
+}: {
+  a: PostActions;
+  business: Doc<"businesses">;
+  profileText: string;
+  featured: boolean;
+  onOpen: () => void;
+}) {
+  const { post } = a;
+  const { rationale, warning } = rationaleOf(post);
+  return (
+    <article
+      className={cn(
+        "bg-card grid min-w-0 gap-3 rounded-2xl border p-3",
+        featured ? "sm:col-span-2 sm:grid-cols-[minmax(0,220px)_1fr] sm:gap-5 sm:p-4" : "grid-cols-[6.5rem_1fr] sm:grid-cols-1",
+      )}
+    >
+      {featured ? (
+        // Só o destaque monta a prévia ao vivo (e só ele toca sozinho); os demais são imagem estática.
+        <div className="mx-auto w-full max-w-[220px]">
+          <PostPreview a={a} autoPlay />
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={onOpen}
+          className="focus-visible:ring-ring/60 self-start overflow-hidden rounded-xl outline-none focus-visible:ring-2"
+          aria-label={`Ver detalhes de ${post.title}`}
+        >
+          <PostThumb a={a} className="w-full sm:max-h-80" />
+        </button>
+      )}
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <StatusBadge post={post} />
+          {post.formatPlan && <ObjectiveBadge objective={post.formatPlan.objective} short />}
+        </div>
+        <h3 className={cn("font-display leading-tight", featured ? "text-xl" : "line-clamp-2 text-base")}>{post.title}</h3>
+        {featured && !warning && rationale && <p className="text-muted-foreground line-clamp-3 text-sm italic">“{rationale}”</p>}
+        <p className="text-muted-foreground flex items-center gap-1 text-xs">
+          <CalendarClock className="size-3.5 shrink-0" aria-hidden="true" />
+          {post.status === "publicado" && post.publishedAt
+            ? `publicado ${formatDateTime(post.publishedAt)}`
+            : formatDateTime(post.scheduledFor)}
+        </p>
+        <GuardLine a={a} profileText={profileText} />
+        <div className="mt-auto flex flex-wrap gap-2 pt-1">
+          <PostActionButtons a={a} business={business} className="w-full" />
+          <Button variant="ghost" onClick={onOpen} className="max-md:min-h-11">
+            <PanelRightOpen /> Detalhes
+          </Button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+/** Cartão pequeno do calendário: miniatura, horário, título e status. */
+function PostChip({ a, onOpen }: { a: PostActions; onOpen: () => void }) {
+  const { post } = a;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className={cn(
+        "bg-card hover:bg-muted/60 focus-visible:ring-ring/60 flex w-full min-w-0 items-center gap-2 rounded-xl border p-1.5 text-left outline-none focus-visible:ring-2",
+        post.status === "publicado" ? "border-l-4 border-l-emerald-500" : "border-l-4 border-l-sky-500",
+      )}
+      aria-label={`${post.title}, ${post.status === "publicado" ? "publicado" : "agendado"}. Ver detalhes`}
+    >
+      <PostThumb a={a} badge={false} className="w-10 shrink-0 rounded-md" />
+      <span className="min-w-0 flex-1">
+        <span className="line-clamp-2 text-xs leading-snug font-medium">{post.title}</span>
+        <StatusBadge post={post} className="mt-1 inline-block px-1.5 text-[10px]" />
+      </span>
+    </button>
+  );
+}

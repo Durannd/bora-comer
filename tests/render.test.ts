@@ -108,7 +108,7 @@ describe("render no servidor", () => {
   it("carrossel da Nina: deriva os slides com o texto e grava um JPEG por slide", async () => {
     const calls = mockFetch((url, init) => {
       if (url === BASE && (!init?.method || init.method === "GET")) return Response.json({ ok: true });
-      if (url === BASE && init?.method === "POST") return Response.json({ status: "pronto", urls: ["https://blob/1.jpg", "https://blob/2.jpg"] });
+      if (url === BASE && init?.method === "POST") return Response.json({ status: "pronto", urls: ["https://blob/1.jpg", "https://blob/2.jpg", "https://blob/3.jpg"] });
       if (url.startsWith("https://blob/")) return new Response(new Blob(["jpeg"], { type: "image/jpeg" }));
       return new Response("?", { status: 404 });
     });
@@ -116,8 +116,10 @@ describe("render no servidor", () => {
     expect(await t.action(internal.render.requestRenderForPost, { postId: ids.post })).toEqual({ ok: true, kind: "slides", status: "fila" });
     await drain(t);
     const post = await postOf(t, ids.post);
-    expect(post.slides!.map((s) => s.layers.map((l) => ("text" in l ? l.text : null)))).toEqual([["Gancho do dia"], ["Texto do corte"]]);
-    expect(post.slideImages).toHaveLength(2);
+    // Capa (gancho + "arrasta"), corte numerado e o slide final com a chamada.
+    const texts = post.slides!.map((s) => s.layers.flatMap((l) => ("text" in l ? [l.text.replace(/\n/g, " ")] : [])));
+    expect(texts).toEqual([["Gancho do dia", "Arrasta pro lado →"], ["Texto do corte", "2/3"], ["Peça", "Salva este post pra não esquecer", "3/3"]]);
+    expect(post.slideImages).toHaveLength(3);
     expect(post.serverRender).toMatchObject({ kind: "slides", status: "pronto", attempts: 1 });
     const sent = calls.find((c) => c.body)?.body as { kind: string; inputProps: { slides: unknown[]; media: Record<string, { url: string }> } };
     expect(sent.kind).toBe("slides");

@@ -4,6 +4,17 @@ import { useMutation, useQuery } from "convex/react";
 import { AlertCircle, Film, ImageIcon, Loader2, RotateCw, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
@@ -260,7 +271,8 @@ function MediaTile({ m, onReanalyze, onRemove }: { m: MediaRow; onReanalyze: () 
         )}
         {isDemoMediaPath(m.publicPath) && (
           <span
-            className="bg-mustard absolute bottom-1.5 left-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-medium text-stone-900"
+            // No topo, abaixo do tipo: embaixo ele ficava sob os botões de reanalisar/remover no celular.
+            className="bg-mustard absolute top-7 left-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-medium text-stone-900"
             title="Foto real de banco de imagens aberto (não é do negócio). Créditos em /demo-media/CREDITS.md"
           >
             Banco de imagens
@@ -275,21 +287,37 @@ function MediaTile({ m, onReanalyze, onRemove }: { m: MediaRow; onReanalyze: () 
         )}
         <div className="absolute right-1.5 bottom-1.5 flex gap-1 group-focus-within:flex sm:hidden sm:group-hover:flex">
           <button
-            className="grid size-9 place-items-center rounded-full bg-black/60 text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
+            className="grid size-11 place-items-center rounded-full bg-black/60 text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none sm:size-9"
             title="Reanalisar"
             aria-label={`Pedir para a Nina reanalisar ${m.filename}`}
             onClick={onReanalyze}
           >
             <RotateCw className="size-3.5" />
           </button>
-          <button
-            className="grid size-9 place-items-center rounded-full bg-black/60 text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
-            title="Remover"
-            aria-label={`Remover ${m.filename}`}
-            onClick={onRemove}
-          >
-            <Trash2 className="size-3.5" />
-          </button>
+          {/* No celular os botões ficam sempre à mostra: um toque perdido não pode apagar a mídia. */}
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <button
+                className="grid size-11 place-items-center rounded-full bg-black/60 text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none sm:size-9"
+                title="Remover"
+                aria-label={`Remover ${m.filename}`}
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+            </AlertDialogTrigger>
+            <AlertDialogContent size="sm">
+              <AlertDialogHeader>
+                <AlertDialogTitle>Remover da biblioteca?</AlertDialogTitle>
+                <AlertDialogDescription>A Nina deixa de usar {m.kind === "video" ? "este vídeo" : "esta foto"} nos próximos posts.</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Voltar</AlertDialogCancel>
+                <AlertDialogAction variant="destructive" onClick={onRemove}>
+                  Remover
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </div>
       </div>
       <figcaption className="p-2 text-[11px]">

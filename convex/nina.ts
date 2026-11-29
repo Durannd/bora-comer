@@ -158,8 +158,8 @@ export const generate = internalAction({
           : asked
             ? asked
             : highlight
-            ? `Destaque do dia: ${highlight} (o dono anotou no diário que tem hoje)`
-            : `Post de destaque do ${isFoodNiche(business.niche) ? "prato" : "produto ou serviço"} mais elogiado`;
+              ? `Destaque do dia: ${highlight} (o dono anotou no diário que tem hoje)`
+              : `Post de destaque do ${isFoodNiche(business.niche) ? "prato" : "produto ou serviço"} mais elogiado`;
       // O escritório virtual é do negócio todo: na demo, nada do diário (nem o brief tirado dele) vai para o log.
       const privateRun = Boolean(diary.guestUserId) && diary.count > 0;
       if (diary.count)
@@ -250,7 +250,10 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
                     : insight
                       ? { tipo: "insight", metrica: insight.metric }
                       : asked
-                        ? { tipo: "pedido do dono", regra: "o roteiro é sobre o que o dono pediu; escolha as mídias que combinam com o pedido" }
+                        ? {
+                            tipo: "pedido do dono",
+                            regra: "o roteiro é sobre o que o dono pediu; escolha as mídias que combinam com o pedido",
+                          }
                         : { tipo: "manual" },
                   biblioteca: library.map((m, i) => ({
                     media: i,
@@ -377,7 +380,9 @@ export const createPost = tenantAction({
     if (args.insightId)
       await ctx.runQuery(internal.tenancy.assertOwned, { businessId: args.businessId, table: "insights", id: args.insightId });
     // Confere a biblioteca ANTES de cobrar o orçamento: biblioteca vazia não gasta nada.
-    const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId: args.businessId, userId: ctx.tenant.userId }));
+    const problem = libraryProblem(
+      await ctx.runQuery(internal.nina.libraryCounts, { businessId: args.businessId, userId: ctx.tenant.userId }),
+    );
     if (problem) throw new ConvexError(problem);
     await ctx.runMutation(internal.nina.chargeBudget, { businessId: args.businessId });
     try {

@@ -2,6 +2,7 @@
 // compactação dos resultados, janela de histórico e embrulho anti-injeção. Testado em tests/copilot.test.ts.
 import { isCompetitorSentence, promisesIn } from "./guards";
 import { can, ROLE_INFO, type Capability, type Role } from "./permissions";
+import { EMPTY_LIBRARY_MESSAGE, LIBRARY_ANALYZING_MESSAGE } from "./protect";
 
 const ROLE_LABEL = Object.fromEntries(Object.entries(ROLE_INFO).map(([k, v]) => [k, v.label])) as Record<Role, string>;
 
@@ -882,4 +883,20 @@ export function duplicatePostNotice(
   );
   if (!same) return null;
   return `A Nina já preparou um roteiro assim ${whenLabel(same.createdAt, now)}: “${short(same.title, 70)}” (${POST_STATUS[same.status] ?? same.status}). Quer ver a prévia dele, ou me diz o assunto e eu peço um novo à Nina?`;
+}
+
+// ---------- Biblioteca vazia: o próximo passo depende do canal ----------
+
+/**
+ * No WhatsApp, "suba no Estúdio" não ajuda: a pessoa pode mandar as fotos ali mesmo (entram na biblioteca).
+ * Outros motivos passam como vieram (com ponto final).
+ */
+export function libraryHint(message: string, channel?: string): string {
+  const text = message.trim().replace(/([^.!?])$/, "$1.");
+  if (channel !== "whatsapp") return text;
+  if (message === EMPTY_LIBRARY_MESSAGE)
+    return "Sua biblioteca está vazia: mande aqui mesmo fotos e vídeos reais do seu negócio (eles entram na biblioteca) e me peça o post de novo.";
+  if (message === LIBRARY_ANALYZING_MESSAGE)
+    return "Suas fotos e vídeos ainda estão sendo analisados. Me peça o post de novo daqui a um minuto.";
+  return text;
 }

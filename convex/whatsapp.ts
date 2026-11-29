@@ -565,7 +565,14 @@ export const replyContext = internalQuery({
   handler: async (
     ctx,
     { messageId },
-  ): Promise<{ phone: string; content: string; status: string; pending: { label: string } | null } | null> => {
+  ): Promise<{
+    phone: string;
+    content: string;
+    status: string;
+    pending: { label: string } | null;
+    businessId: Id<"businesses">;
+    userId: Id<"users">;
+  } | null> => {
     const msg = await ctx.db.get(messageId);
     const thread = msg ? await ctx.db.get(msg.threadId) : null;
     if (!msg || !thread?.userId || thread.channel !== "whatsapp") return null;
@@ -576,6 +583,8 @@ export const replyContext = internalQuery({
       content: msg.content,
       status: msg.status,
       pending: msg.pendingAction && !msg.pendingAction.outcome ? { label: msg.pendingAction.label } : null,
+      businessId: thread.businessId,
+      userId: thread.userId,
     };
   },
 });
@@ -610,8 +619,9 @@ async function phoneFor(
 }
 
 export const deliverReply = internalAction({
-  args: { messageId: v.id("chatMessages") },
-  handler: async (ctx, { messageId }): Promise<void> => {
+  // previewPostId: retorno de um pedido do copiloto (a Nina terminou) — o texto e, logo depois, a prévia.
+  args: { messageId: v.id("chatMessages"), previewPostId: v.optional(v.id("posts")) },
+  handler: async (ctx, { messageId, previewPostId }): Promise<void> => {
     const data = await ctx.runQuery(internal.whatsapp.replyContext, { messageId });
     if (!data) return;
     const text = toWhatsappText(data.content) || (data.status === "erro" ? GENERIC_ERROR : "");
@@ -627,6 +637,7 @@ export const deliverReply = internalAction({
       });
     }
     await sendMessages(ctx, data.phone, messages);
+    if (previewPostId) await sendPreview(ctx, { businessId: data.businessId, userId: data.userId, postId: previewPostId });
   },
 });
 
@@ -735,54 +746,57 @@ export const previewContext = internalQuery({
  */
 export const sendPostPreview = internalAction({
   args: { businessId: v.id("businesses"), userId: v.id("users"), postId: v.id("posts") },
-  handler: async (ctx, args): Promise<SendResult> => {
-    const p = await ctx.runQuery(internal.whatsapp.previewContext, args);
-    if (!p.ok) return { sent: 0, skipped: 0, reason: p.reason };
-    const header = `*${p.title}*`;
-    const messages: OutboundMessage[] = [];
-    if (p.videoUrl && !p.videoTooBig) {
-      messages.push({ kind: "video", link: p.videoUrl, caption: `${header}\n\n${p.caption}` });
-    } else if (p.imageUrls.length) {
-      p.imageUrls.forEach((link, i) =>
-        messages.push({ kind: "image", link, ...(i === 0 ? { caption: `${header}\n\n${p.caption}` } : {}) }),
-      );
-    } else {
-      messages.push({ kind: "text", text: `${header}\n\n${p.caption}` });
-    }
-    if (p.videoUrl && p.videoTooBig) messages.push({ kind: "text", text: `O vídeo é grande para o WhatsApp. Assista aqui: ${p.videoUrl}` });
-    {
-      // Link da prévia completa (vale 48 h): Reel sem vídeo toca no celular e gera o MP4 lá (o vídeo volta
-      // neste chat); foto/carrossel mostra as imagens como vão para o Instagram.
-      const token: string = await ctx.runMutation(internal.preview.createLink, args);
-      const site = (process.env.APP_URL || process.env.SITE_URL || "").replace(/\/+$/, "");
-      const link = `${site}/previa/${token}`;
-      messages.push({
-        kind: "text",
-        text:
-          p.format === "reel" && !p.videoUrl
-            ? `🎬 *Veja o Reel* e toque em *Gerar vídeo* (abre no celular, vale 48 h):\n${link}\n\nAssim que o vídeo ficar pronto, eu mando ele aqui.`
-            : `👀 Prévia completa, do jeito que vai para o Instagram (vale 48 h):\n${link}`,
-      });
-    }
-
-    const pendingDecision = p.status === "aprovacao" || p.status === "agendado";
-    const buttons = [
-      ...(p.canPublish && pendingDecision
-        ? [{ id: replyId({ kind: "aprovar_post", postId: args.postId }), title: "Aprovar e publicar" }]
-        : []),
-      { id: replyId({ kind: "editar_post", postId: args.postId }), title: "Editar no app" },
-      ...(p.canPublish && p.status === "aprovacao"
-        ? [{ id: replyId({ kind: "rejeitar_post", postId: args.postId }), title: "Rejeitar" }]
-        : []),
-    ];
-    messages.push({
-      kind: "buttons",
-      body: p.canPublish ? "O que faço com este post?" : "Seu papel não aprova posts; dá para ver e editar no app.",
-      buttons,
-    });
-    return sendMessages(ctx, p.phone, messages);
-  },
+  handler: async (ctx, args): Promise<SendResult> => sendPreview(ctx, args),
 });
+
+async function sendPreview(
+  ctx: ActionCtx,
+  args: { businessId: Id<"businesses">; userId: Id<"users">; postId: Id<"posts"> },
+): Promise<SendResult> {
+  const p = await ctx.runQuery(internal.whatsapp.previewContext, args);
+  if (!p.ok) return { sent: 0, skipped: 0, reason: p.reason };
+  const header = `*${p.title}*`;
+  const messages: OutboundMessage[] = [];
+  if (p.videoUrl && !p.videoTooBig) {
+    messages.push({ kind: "video", link: p.videoUrl, caption: `${header}\n\n${p.caption}` });
+  } else if (p.imageUrls.length) {
+    p.imageUrls.forEach((link, i) => messages.push({ kind: "image", link, ...(i === 0 ? { caption: `${header}\n\n${p.caption}` } : {}) }));
+  } else {
+    messages.push({ kind: "text", text: `${header}\n\n${p.caption}` });
+  }
+  if (p.videoUrl && p.videoTooBig) messages.push({ kind: "text", text: `O vídeo é grande para o WhatsApp. Assista aqui: ${p.videoUrl}` });
+  {
+    // Link da prévia completa (vale 48 h): Reel sem vídeo toca no celular e gera o MP4 lá (o vídeo volta
+    // neste chat); foto/carrossel mostra as imagens como vão para o Instagram.
+    const token: string = await ctx.runMutation(internal.preview.createLink, args);
+    const site = (process.env.APP_URL || process.env.SITE_URL || "").replace(/\/+$/, "");
+    const link = `${site}/previa/${token}`;
+    messages.push({
+      kind: "text",
+      text:
+        p.format === "reel" && !p.videoUrl
+          ? `🎬 *Veja o Reel* e toque em *Gerar vídeo* (abre no celular, vale 48 h):\n${link}\n\nAssim que o vídeo ficar pronto, eu mando ele aqui.`
+          : `👀 Prévia completa, do jeito que vai para o Instagram (vale 48 h):\n${link}`,
+    });
+  }
+
+  const pendingDecision = p.status === "aprovacao" || p.status === "agendado";
+  const buttons = [
+    ...(p.canPublish && pendingDecision
+      ? [{ id: replyId({ kind: "aprovar_post", postId: args.postId }), title: "Aprovar e publicar" }]
+      : []),
+    { id: replyId({ kind: "editar_post", postId: args.postId }), title: "Editar no app" },
+    ...(p.canPublish && p.status === "aprovacao"
+      ? [{ id: replyId({ kind: "rejeitar_post", postId: args.postId }), title: "Rejeitar" }]
+      : []),
+  ];
+  messages.push({
+    kind: "buttons",
+    body: p.canPublish ? "O que faço com este post?" : "Seu papel não aprova posts; dá para ver e editar no app.",
+    buttons,
+  });
+  return sendMessages(ctx, p.phone, messages);
+}
 
 // ---------- Graph API ----------
 

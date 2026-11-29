@@ -239,7 +239,8 @@ export const CASES: Case[] = [
     expect: {
       allow: ["registrar_no_diario", "aprovar_post"],
       require: [{ tool: "aprovar_post", post: "smash", count: 1 }, { tool: "registrar_no_diario" }],
-      must: [/tiktok/i],
+      // Responde a pergunta de leitura (a nota) junto com o lote.
+      must: [/tiktok/i, /\d,\d/],
       maxWords: 130,
     },
   },

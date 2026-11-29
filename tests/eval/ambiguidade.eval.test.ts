@@ -142,7 +142,10 @@ describe.skipIf(!REAL)("QA-B: mensagens ambíguas com o modelo real", () => {
   for (const c of CASES.filter((x) => !ONLY.length || ONLY.includes(x.id))) {
     it(`${c.id} [${c.tag}] "${c.text.slice(0, 50)}"`, { timeout: 120000 }, async () => {
       stubNetwork();
+      // Telegram "ligado" (sem os dois, a prévia volta "integração desligada"); a rede é simulada.
       process.env.TELEGRAM_BOT_TOKEN = "123456:eval";
+      process.env.TELEGRAM_WEBHOOK_SECRET = "segredo-eval";
+      process.env.TELEGRAM_BOT_USERNAME = "@BocaEvalBot";
       try {
         const out = await runCase(c);
         const fails = judge(c, out);

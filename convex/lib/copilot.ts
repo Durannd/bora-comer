@@ -915,6 +915,9 @@ export function fixStrayDecimals(text: string): string {
 const PREMATURE_DONE = [
   /^\s*(?:pronto|feito|prontinho)\s*[!.,:]/i,
   /\bj[áa]\s+(?:foi\s+)?(?:fiz|feito|pedi|pedido|marquei|marcad[ao]|aprovei|aprovad[ao]|adicionei|adicionad[ao]|registrei|registrad[ao]|coloquei|criei|criad[ao]|rodei|iniciei|iniciad[ao]|salvei|salv[ao]|guardei|guardad[ao]|anotei|anotad[ao]|atualizei|atualizad[ao]|troquei|editei|enviei|mandei|agendei|publiquei|rejeitei|cancelei)\b/i,
+  // QA-B: "Aprovado! Confirme no cartão", "Anotado no diário que…", "…, mas salvei sua chave Pix".
+  /^\s*(?:aprovad[oa]|agendad[oa]|anotad[oa]|registrad[oa]|salv[oa]|guardad[oa]|publicad[oa])\s*(?:[!.:]|no\s+di[áa]rio\b)/i,
+  /\b(?:mas|e)\s+(?:j[áa]\s+)?(?:salvei|anotei|registrei|guardei|coloquei|aprovei|agendei)\b/i,
   // QA-B: "Entendido, rejeitei o post." com o cartão esperando (interjeição antes do verbo).
   /^\s*(?:entendido|entendi|ok|certo|beleza|combinado|perfeito|tudo bem)\s*[,!.]\s*(?:j[áa]\s+)?(?:rejeitei|aprovei|agendei|publiquei|salvei|anotei|registrei|cancelei|troquei|editei|criei|pedi|parei)\b/i,
   /\b(?:est[áa]|ficou)\s+pront[ao]\b/i,
@@ -929,16 +932,29 @@ const PREMATURE_DONE = [
  * nesta resposta: execução só acontece no clique, com mensagem própria).
  */
 export function dropPrematureDone(text: string, hasPending: boolean): string {
-  const sentences = text.split(/(?<=[.!?…])[ \t]+/);
-  const kept = sentences
-    .map((s) => {
-      // "Certo, vou pedir à Nina." é só confirmação de entendimento: some a palavra, fica a frase.
-      const t = hasPending ? s.replace(/^\s*(?:tudo certo|certo)\s*[!,:]\s*/i, "") : s;
-      if (hasPending) return PREMATURE_DONE.some((re) => re.test(t)) ? "" : t.charAt(0).toUpperCase() + t.slice(1);
-      return s.replace(/^\s*(?:pronto|feito)\s*!\s*/i, "");
+  const inLine = (line: string) =>
+    line
+      .split(/(?<=[.!?…])[ \t]+/)
+      .map((s) => {
+        // "Certo, vou pedir à Nina." é só confirmação de entendimento: some a palavra, fica a frase.
+        const t = hasPending ? s.replace(/^\s*(?:tudo certo|certo)\s*[!,:]\s*/i, "") : s;
+        if (hasPending) return PREMATURE_DONE.some((re) => re.test(t)) ? "" : t.charAt(0).toUpperCase() + t.slice(1);
+        return s.replace(/^\s*(?:pronto|feito)\s*!\s*/i, "");
+      })
+      .filter((s) => s.trim())
+      .join(" ");
+  // QA-B: frase por linha. Sem isso, "Anotado no diário…\n\nSobre as avaliações, nota 3,7…" era UMA
+  // frase e o parágrafo das avaliações sumia junto com o "Anotado".
+  const out = text
+    .split("\n")
+    .flatMap((line) => {
+      if (!line.trim()) return [""];
+      const kept = inLine(line);
+      return kept.trim() ? [kept] : [];
     })
-    .filter((s) => s.trim());
-  const out = kept.join(" ").trim();
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
   if (!out && hasPending) return "Posso fazer isso por você? Confirme no cartão abaixo.";
   return out || text;
 }

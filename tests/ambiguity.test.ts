@@ -73,3 +73,15 @@ describe("cartão sem pergunta e alegações", () => {
     expect(dropPrematureDone("Entendido, rejeitei o post. Confirme no cartão abaixo.", true)).toBe("Confirme no cartão abaixo.");
   });
 });
+
+describe("alegações com cartão esperando (2ª rodada do eval)", () => {
+  it('"Aprovado!", "Anotado no diário…" e "mas salvei" saem', () => {
+    expect(dropPrematureDone("Aprovado! Confirme no cartão abaixo, por favor.", true)).toBe("Confirme no cartão abaixo, por favor.");
+    expect(dropPrematureDone("Anotado no diário que o pão acabou. Posso aprovar o Smash?", true)).toBe("Posso aprovar o Smash?");
+    expect(dropPrematureDone("Não consigo editar a bio, mas salvei sua chave Pix aqui. Quer um post?", true)).toBe("Quer um post?");
+    // Parágrafo seguinte (a resposta de leitura) fica.
+    expect(dropPrematureDone("Anotado no diário que o pão acabou.\n\nSua nota média é 3,7.", true)).toBe("Sua nota média é 3,7.");
+    // Sem cartão, frase de leitura fica.
+    expect(dropPrematureDone("Agendado para quarta às 19h.", false)).toBe("Agendado para quarta às 19h.");
+  });
+});

@@ -43,7 +43,16 @@ import {
   UNSUPPORTED_MESSAGE,
 } from "./lib/messaging/core";
 import { whatsappEvent } from "./lib/messaging/whatsapp";
-import { inServiceWindow, isMessagingChannel, LIMITS, PROVIDERS, type InboundEvent, type OutMsg, type Provider, type SendResult } from "./lib/messaging/types";
+import {
+  inServiceWindow,
+  isMessagingChannel,
+  LIMITS,
+  PROVIDERS,
+  type InboundEvent,
+  type OutMsg,
+  type Provider,
+  type SendResult,
+} from "./lib/messaging/types";
 import { can, deniedMessage, type Capability } from "./lib/permissions";
 import { consumeBudget } from "./lib/protect";
 import { computeStats } from "./lib/stats";
@@ -112,7 +121,12 @@ async function patchSession(ctx: MutationCtx, provider: Provider, id: string, pa
     });
 }
 
-async function insertSession(ctx: MutationCtx, provider: Provider, address: string, fields: { lastInboundAt: number; unknownNoticeAt?: number }) {
+async function insertSession(
+  ctx: MutationCtx,
+  provider: Provider,
+  address: string,
+  fields: { lastInboundAt: number; unknownNoticeAt?: number },
+) {
   if (provider === "whatsapp") return (await ctx.db.insert("whatsappSessions", { phone: address, ...fields })) as string;
   return (await ctx.db.insert("telegramSessions", { tgUserId: address, ...fields })) as string;
 }
@@ -121,14 +135,23 @@ async function getInbound(ctx: DbCtx, provider: Provider, inboundId: string): Pr
   if (provider === "whatsapp") {
     const id = ctx.db.normalizeId("whatsappInbound", inboundId);
     const row = id ? await ctx.db.get(id) : null;
-    return row ? { _id: row._id, address: row.phone, key: row.wamid, type: row.type, payload: row.payload, status: row.status, at: row.at } : null;
+    return row
+      ? { _id: row._id, address: row.phone, key: row.wamid, type: row.type, payload: row.payload, status: row.status, at: row.at }
+      : null;
   }
   const id = ctx.db.normalizeId("telegramInbound", inboundId);
   const row = id ? await ctx.db.get(id) : null;
-  return row ? { _id: row._id, address: row.tgUserId, key: row.updateId, type: row.kind, payload: row.payload, status: row.status, at: row.at } : null;
+  return row
+    ? { _id: row._id, address: row.tgUserId, key: row.updateId, type: row.kind, payload: row.payload, status: row.status, at: row.at }
+    : null;
 }
 
-async function patchInbound(ctx: MutationCtx, provider: Provider, id: string, patch: { status: InboundRow["status"]; payload: string | undefined }) {
+async function patchInbound(
+  ctx: MutationCtx,
+  provider: Provider,
+  id: string,
+  patch: { status: InboundRow["status"]; payload: string | undefined },
+) {
   if (provider === "whatsapp") await ctx.db.patch(id as Id<"whatsappInbound">, patch);
   else await ctx.db.patch(id as Id<"telegramInbound">, patch);
 }
@@ -143,13 +166,29 @@ async function queuedInbound(ctx: DbCtx, provider: Provider, address: string): P
             .query("whatsappInbound")
             .withIndex("by_phone", (q) => q.eq("phone", address).gte("at", since))
             .collect()
-        ).map((r) => ({ _id: r._id as string, address: r.phone, key: r.wamid, type: r.type, payload: r.payload, status: r.status, at: r.at }))
+        ).map((r) => ({
+          _id: r._id as string,
+          address: r.phone,
+          key: r.wamid,
+          type: r.type,
+          payload: r.payload,
+          status: r.status,
+          at: r.at,
+        }))
       : (
           await ctx.db
             .query("telegramInbound")
             .withIndex("by_user", (q) => q.eq("tgUserId", address).gte("at", since))
             .collect()
-        ).map((r) => ({ _id: r._id as string, address: r.tgUserId, key: r.updateId, type: r.kind, payload: r.payload, status: r.status, at: r.at }));
+        ).map((r) => ({
+          _id: r._id as string,
+          address: r.tgUserId,
+          key: r.updateId,
+          type: r.kind,
+          payload: r.payload,
+          status: r.status,
+          at: r.at,
+        }));
   return rows.filter((m) => m.status === "na_fila");
 }
 
@@ -161,7 +200,8 @@ function eventOf(provider: Provider, row: InboundRow): InboundEvent {
   } catch {
     payload = {};
   }
-  if (provider === "whatsapp") return whatsappEvent({ wamid: row.key, phone: row.address, type: row.type, at: row.at }, payload as InboundPayload);
+  if (provider === "whatsapp")
+    return whatsappEvent({ wamid: row.key, phone: row.address, type: row.type, at: row.at }, payload as InboundPayload);
   return {
     provider,
     externalUserId: row.address,
@@ -572,11 +612,15 @@ export async function confirmFromChannelHandler(
   const thread = msg ? await ctx.db.get(msg.threadId) : null;
   if (!msg || !thread?.userId) throw new ConvexError("Essa conversa não foi encontrada.");
   // A conversa precisa ser do usuário ligado a ESTE endereço, com a membership ainda valendo.
-  const tenant = await requireChannelTenant(ctx, provider, address, { businessId: thread.businessId, userId: thread.userId }, "copiloto_usar").catch(
-    () => {
-      throw new ConvexError("Essa conversa não foi encontrada.");
-    },
-  );
+  const tenant = await requireChannelTenant(
+    ctx,
+    provider,
+    address,
+    { businessId: thread.businessId, userId: thread.userId },
+    "copiloto_usar",
+  ).catch(() => {
+    throw new ConvexError("Essa conversa não foi encontrada.");
+  });
   return resolvePendingAction(ctx, { msg, thread, tenant, accept, final, channel: provider, ...originOf(provider, address) });
 }
 
@@ -634,8 +678,9 @@ export const postDecision = internalMutation({
     } else if (post.status !== "agendado") {
       if (post.status === "publicando") return ALREADY_PUBLISHING;
       return post.status === "publicado" ? "Esse post já foi publicado." : "Esse post já saiu da fila de aprovação.";
-    } else if (post.scheduledFor <= Date.now() && !post.publishBlock) {
-      // 2º toque em "Aprovar e publicar": o 1º já carimbou a publicação imediata; não agenda outra.
+    } else if (post.scheduledFor <= Date.now() && Date.now() - post.scheduledFor < 5 * 60000 && !post.publishBlock) {
+      // 2º toque em "Aprovar e publicar" (até 5 min): o 1º já carimbou a publicação imediata; não agenda
+      // outra. Depois disso deixa reagendar (claimPublish é atômico: nunca publica duas vezes).
       return ALREADY_PUBLISHING;
     }
     const fresh = (await ctx.db.get(post._id))!;
@@ -658,7 +703,13 @@ export const saveInboundMedia = internalMutation({
     contentType: v.string(),
   },
   handler: async (ctx, args): Promise<Id<"media">> => {
-    const tenant = await requireChannelTenant(ctx, args.provider, args.address, { businessId: args.businessId, userId: args.userId }, "midia_enviar");
+    const tenant = await requireChannelTenant(
+      ctx,
+      args.provider,
+      args.address,
+      { businessId: args.businessId, userId: args.userId },
+      "midia_enviar",
+    );
     return insertLibraryMedia(ctx, tenant, { storageId: args.storageId, filename: args.filename, contentType: args.contentType });
   },
 });
@@ -667,7 +718,13 @@ export const saveInboundMedia = internalMutation({
 export const chargeAudio = internalMutation({
   args: { provider: providerValidator, address: v.string(), businessId: v.id("businesses"), userId: v.id("users") },
   handler: async (ctx, args): Promise<void> => {
-    const tenant = await requireChannelTenant(ctx, args.provider, args.address, { businessId: args.businessId, userId: args.userId }, "copiloto_usar");
+    const tenant = await requireChannelTenant(
+      ctx,
+      args.provider,
+      args.address,
+      { businessId: args.businessId, userId: args.userId },
+      "copiloto_usar",
+    );
     await consumeBudget(ctx, tenant.businessId, 1);
   },
 });
@@ -725,13 +782,21 @@ export const processInbound = internalAction({
           return;
         }
         case "post_decision": {
-          const text = await ctx.runMutation(internal.messaging.postDecision, { provider, address, postId: route.postId, decision: route.decision });
+          const text = await ctx.runMutation(internal.messaging.postDecision, {
+            provider,
+            address,
+            postId: route.postId,
+            decision: route.decision,
+          });
           await reply({ kind: "text", text });
           return;
         }
         case "edit_post": {
           const base = siteBase();
-          await reply({ kind: "text", text: base ? `Abra o Estúdio para editar: ${base}/estudio` : "Abra o Estúdio no app para editar este post." });
+          await reply({
+            kind: "text",
+            text: base ? `Abra o Estúdio para editar: ${base}/estudio` : "Abra o Estúdio no app para editar este post.",
+          });
           return;
         }
         case "ask_business":
@@ -879,7 +944,13 @@ export const deliverReply = internalAction({
     const io = providerOf(data.provider);
     await io.send(ctx, data.to, replyMessages(data, messageId, data.provider));
     if (previewPostId)
-      await sendPreview(ctx, { businessId: data.businessId, userId: data.userId, postId: previewPostId, provider: data.provider, to: data.to });
+      await sendPreview(ctx, {
+        businessId: data.businessId,
+        userId: data.userId,
+        postId: previewPostId,
+        provider: data.provider,
+        to: data.to,
+      });
     // Mensagens que chegaram enquanto esta resposta era gerada: agora é a vez delas (primeiro as deste
     // canal; senão as do outro canal, que esperavam a mesma conversa).
     const started = await ctx.runMutation(internal.messaging.startQueuedTurn, { provider: data.provider, address: data.to });
@@ -1163,7 +1234,13 @@ export async function postNoticeHandler(
 export const channelValidator = v.union(v.literal("web"), v.literal("whatsapp"), v.literal("telegram"));
 
 export const postNotice = internalMutation({
-  args: { businessId: v.id("businesses"), userId: v.id("users"), text: v.string(), channel: channelValidator, tgUserId: v.optional(v.string()) },
+  args: {
+    businessId: v.id("businesses"),
+    userId: v.id("users"),
+    text: v.string(),
+    channel: channelValidator,
+    tgUserId: v.optional(v.string()),
+  },
   handler: (ctx, args) => postNoticeHandler(ctx, args),
 });
 

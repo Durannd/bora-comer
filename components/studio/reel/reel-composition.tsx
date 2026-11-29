@@ -8,11 +8,11 @@
 // Linguagem visual: gancho que "bate" na tela nos primeiros 0,5 s, cortes no ritmo com entrada por zoom,
 // deslize ou chicote, cor levemente tratada + vinheta, legenda karaokê com marca-texto na cor da marca,
 // tudo dentro das zonas seguras do Instagram, barra de progresso fina e cartão final com a marca.
-import { Video } from "@remotion/media";
+import { Audio, Video } from "@remotion/media";
 import QRCode from "qrcode";
 import { useMemo } from "react";
 import { AbsoluteFill, Img, interpolate, Sequence, spring, useCurrentFrame, useVideoConfig } from "remotion";
-import { SAFE, speechMs, TRANSITION_FRAMES, type CharacterWindow } from "../../../convex/lib/reel";
+import { duckVolume, SAFE, speechMs, TRANSITION_FRAMES, voiceWindows, type CharacterWindow, type NarrationWindow, type VoiceWindow } from "../../../convex/lib/reel";
 import { drawableCharacter, type ReelInputProps } from "../../../convex/lib/render";
 import { fitLines, hookFontSize, keywordIndex, monogram, reelTheme, withAlpha, type ReelTheme } from "../../../convex/lib/reelStyle";
 import { CharacterLayer, CtaCharacter } from "./character-layer";
@@ -39,7 +39,24 @@ function videoWindow(take: ReelTake, fps: number, tail: number): { from: number;
   return from >= tail ? { from: from - tail, to } : { from, to: to + tail };
 }
 
-function TakeMedia({ take, index, frames, enter, tail }: { take: ReelTake; index: number; frames: number; enter: Enter; tail: number }) {
+function TakeMedia({
+  take,
+  index,
+  frames,
+  enter,
+  tail,
+  from,
+  voices,
+}: {
+  take: ReelTake;
+  index: number;
+  frames: number;
+  enter: Enter;
+  tail: number;
+  /** Início do corte no Reel e trechos com voz: o som do vídeo abaixa enquanto alguém fala. */
+  from: number;
+  voices: VoiceWindow[];
+}) {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   const s = spring({ frame, fps, config: { damping: 18, stiffness: 190, mass: 0.7 } });
@@ -75,8 +92,10 @@ function TakeMedia({ take, index, frames, enter, tail }: { take: ReelTake; index
           trimAfter={win.to}
           objectFit="cover"
           // Som original do corte (chapa, salão) só no tempo do próprio corte: na sobreposição da
-          // transição quem soa é o próximo, sem dois áudios ao mesmo tempo.
-          volume={(f) => (f < frames ? 1 : 0)}
+          // transição quem soa é o próximo, sem dois áudios ao mesmo tempo. Com voz, abaixa (ducking).
+          volume={(f) => (f < frames ? duckVolume(from + f, voices) : 0)}
+          // Corte esticado para caber a fala: o trecho volta do começo em vez de acabar antes do corte.
+          loop={frames > win.to - win.from}
           style={fill}
         />
       ) : (
@@ -146,10 +165,23 @@ function HookTitle({ text, theme, frames }: { text: string; theme: ReelTheme; fr
 }
 
 /** Texto do corte: karaokê na parte de baixo (ou no alto, quando o personagem está no canto). */
-function TakeCaption({ text, theme, frames, top }: { text: string; theme: ReelTheme; frames: number; top: boolean }) {
+function TakeCaption({
+  text,
+  theme,
+  frames,
+  top,
+  voice,
+}: {
+  text: string;
+  theme: ReelTheme;
+  frames: number;
+  top: boolean;
+  /** (V1) Narração deste texto (quadros relativos ao início da legenda): o marca-texto segue a voz. */
+  voice?: { delay: number; frames: number };
+}) {
   const frame = useCurrentFrame();
   const exit = interpolate(frame, [frames - 6, frames], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
-  const speech = Math.min(Math.round(frames * 0.75), Math.round((speechMs({ text }) / 1000) * 30 * 1.1));
+  const speech = voice ? voice.frames : Math.min(Math.round(frames * 0.75), Math.round((speechMs({ text }) / 1000) * 30 * 1.1));
   return (
     <AbsoluteFill
       style={{
@@ -159,7 +191,7 @@ function TakeCaption({ text, theme, frames, top }: { text: string; theme: ReelTh
         opacity: exit,
       }}
     >
-      <Karaoke text={text} theme={theme} speechFrames={speech} delay={2} fontSize={text.length > 38 ? 64 : 74} maxChars={text.length > 38 ? 22 : 18} />
+      <Karaoke text={text} theme={theme} speechFrames={speech} delay={voice ? voice.delay : 2} fontSize={text.length > 38 ? 64 : 74} maxChars={text.length > 38 ? 22 : 18} />
     </AbsoluteFill>
   );
 }
@@ -342,6 +374,9 @@ export function ReelComposition(input: ReelProps) {
   const charHook = props.character ? tl.hook : null;
   const pipTakes = new Set(tl.pips.map((p) => p.takeIndex));
   const takesEnd = tl.cta.from;
+  const voices = voiceWindows(tl);
+  const narration = props.narration ?? [];
+  const takeVoice = new Map<number, NarrationWindow>(tl.narration.filter((w) => w.slot === "corte" && w.takeIndex !== undefined).map((w) => [w.takeIndex!, w]));
   return (
     <AbsoluteFill style={{ backgroundColor: theme.ink }}>
       {tl.items.map((it, i) => {
@@ -350,7 +385,7 @@ export function ReelComposition(input: ReelProps) {
         const tail = i < tl.items.length - 1 || tl.cta.frames ? TRANSITION_FRAMES : 0;
         return (
           <Sequence key={i} from={it.from} durationInFrames={it.frames + tail} premountFor={fps}>
-            <TakeMedia take={takes[i]} index={i} frames={it.frames} enter={enter} tail={tail} />
+            <TakeMedia take={takes[i]} index={i} frames={it.frames} enter={enter} tail={tail} from={it.from} voices={voices} />
             {enter === "zoom" && <Flash />}
           </Sequence>
         );
@@ -367,9 +402,11 @@ export function ReelComposition(input: ReelProps) {
         const offset = i === 0 && charHook ? charHook.frames + 6 : 4;
         const frames = it.frames - offset;
         if (frames < 12) return null;
+        const w = takeVoice.get(i);
+        const voice = w ? { delay: w.from - (it.from + offset), frames: w.frames } : undefined;
         return (
           <Sequence key={`o${i}`} from={it.from + offset} durationInFrames={frames}>
-            <TakeCaption text={text} theme={theme} frames={frames} top={pipTakes.has(i)} />
+            <TakeCaption text={text} theme={theme} frames={frames} top={pipTakes.has(i)} voice={voice} />
           </Sequence>
         );
       })}
@@ -391,6 +428,16 @@ export function ReelComposition(input: ReelProps) {
           />
         </Sequence>
       )}
+      {/* (V1) Narração contínua: a voz lê a tela quando o personagem não fala (em fila, sem sobrepor). */}
+      {tl.narration.map((w) => {
+        const block = narration[w.blockIndex];
+        if (!block?.audioUrl) return null;
+        return (
+          <Sequence key={`n${w.blockIndex}`} from={w.from} durationInFrames={w.frames + 2} layout="none">
+            <Audio src={block.audioUrl} />
+          </Sequence>
+        );
+      })}
       <ProgressBar total={tl.total} theme={theme} />
     </AbsoluteFill>
   );

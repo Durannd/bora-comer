@@ -6,9 +6,10 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { ActionCtx, QueryCtx } from "../_generated/server";
 import { buildActing } from "./acting";
 import { absoluteThumbUrl, baseModelOf, normalizeConfig, resolveFaceKit, thumbVariant } from "./characterCatalog";
-import type { CharacterAppearances, CharacterConfig, CharacterLine, CharacterScript, FaceKit, MouthCue, PortraitKey } from "./contracts/character";
+import type { CharacterAppearances, CharacterConfig, CharacterLine, CharacterScript, FaceKit, MouthCue, NarrationBlock, PortraitKey } from "./contracts/character";
 import { geminiJson } from "./gemini";
-import { ctaLink, type ReelCharacterInput, type ReelExtras } from "./render";
+import { narrationTargets, narrationVoice, type NarrationVoice } from "./narration";
+import { ctaLink, type ReelCharacterInput, type ReelExtras, type ReelNarrationBlock } from "./render";
 import { speechMs, wordsOf } from "./reel";
 
 // ---------- quando aparece ----------
@@ -228,12 +229,70 @@ export async function synthesizeLine(
       text,
       voiceName: voice.voiceName,
       ...(voice.stylePrompt ? { stylePrompt: voice.stylePrompt } : {}),
+      cache: true,
     });
     if (!out?.storageId || !(out.ms > 0)) return null;
     return { storageId: String(out.storageId), ms: out.ms, ...(out.mouthCues?.length ? { mouthCues: out.mouthCues } : {}) };
   } catch {
     return null;
   }
+}
+
+// ---------- (V1) narração contínua ----------
+
+/** Roda `fn` em cada item com no máximo `limit` ao mesmo tempo (o TTS do Gemini devolve 429 em rajada). */
+async function pool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]);
+      }
+    }),
+  );
+  return out;
+}
+
+/**
+ * Narração do Reel: a voz lê o gancho, o texto de cada corte e a chamada (texto da tela adaptado para a
+ * fala). Um TTS por bloco, 2 de cada vez, com cache por (texto, voz) e cobrança no orçamento; bloco que
+ * falhar fica sem áudio (aquele trecho sai mudo, o Reel segue). A linha do tempo escolhe quais tocam.
+ */
+export async function planNarration(
+  ctx: Pick<ActionCtx, "runAction">,
+  businessId: Id<"businesses">,
+  voice: NarrationVoice,
+  screen: { hook: string; overlays: string[]; cta: string },
+): Promise<NarrationBlock[]> {
+  const targets = narrationTargets(screen);
+  return pool(targets, 2, async (b) => {
+    const audio = await synthesizeLine(ctx, businessId, b.text, voice);
+    return audio ? { ...b, audioStorageId: audio.storageId, audioMs: audio.ms } : b;
+  });
+}
+
+/** Blocos da narração com o áudio em URL (sem áudio, ou áudio que sumiu do storage: fica de fora). */
+export async function narrationInput(
+  script: Pick<CharacterScript, "narration"> | undefined,
+  url: (id: string) => Promise<string | undefined>,
+): Promise<ReelNarrationBlock[] | undefined> {
+  if (!script?.narration?.length) return undefined;
+  const blocks = await Promise.all(
+    script.narration.map(async ({ audioStorageId, audioMs, ...b }) => {
+      if (!audioStorageId || !audioMs) return null;
+      const audioUrl = await url(audioStorageId).catch(() => undefined);
+      return audioUrl ? { ...b, audioUrl, audioMs } : null;
+    }),
+  );
+  const ok = blocks.filter((b): b is ReelNarrationBlock => b !== null);
+  return ok.length ? ok : undefined;
+}
+
+/** Narração para o render no servidor (URL pública do storage). */
+export async function reelNarrationInput(ctx: Pick<ActionCtx, "storage">, script: CharacterScript | undefined): Promise<ReelNarrationBlock[] | undefined> {
+  return narrationInput(script, async (id) => (await ctx.storage.getUrl(id as Id<"_storage">)) ?? undefined);
 }
 
 /**
@@ -294,7 +353,14 @@ export async function reelExtrasFor(ctx: QueryCtx, post: Doc<"posts">): Promise<
     if (link) out.ctaUrl = link;
   }
   const script = post.characterScript;
-  if (post.format !== "reel" || !script?.lines.length) return out;
+  if (post.format !== "reel") return out;
+  // (V1) Narração: independe de o personagem aparecer (o Nina pode tirá-lo da tela e a voz seguir lendo).
+  const narration = await narrationInput(script, async (id) => {
+    const sid = ctx.db.system.normalizeId("_storage", id);
+    return sid ? ((await ctx.storage.getUrl(sid)) ?? undefined) : undefined;
+  });
+  if (narration) out.narration = narration;
+  if (!script?.lines.length) return out;
   const doc = await ctx.db
     .query("characters")
     .withIndex("by_business_active", (q) => q.eq("businessId", post.businessId).eq("active", true))
@@ -345,7 +411,12 @@ export function withActing(line: CharacterLine, seed = 0): CharacterLine {
 }
 
 /** Script final (com ou sem falas): o `reason` aparece para o dono no post. */
-export const scriptOf = (characterId: string, lines: CharacterLine[], reason: string): CharacterScript => ({ characterId, lines, reason });
+export const scriptOf = (characterId: string, lines: CharacterLine[], reason: string, narration?: NarrationBlock[]): CharacterScript => ({
+  characterId,
+  lines,
+  reason,
+  ...(narration?.length ? { narration } : {}),
+});
 
 // ---------- roteiro completo (chamado pela Nina depois de gravar o post) ----------
 
@@ -372,7 +443,12 @@ export async function planCharacterScript(
   if (!active) return null;
   const { config } = active;
   const { slots, reason } = characterSlots(config.appearances, input.format, input.kind);
-  if (!slots.length) return scriptOf(active.id, [], reason);
+  // (V1) Narração contínua na MESMA voz do personagem (voz "nenhuma": sem narração). Vale também quando
+  // ele fica fora da tela neste post: a voz dele segue lendo o texto (narrationVoice documenta a regra).
+  const { voice: narrator } = narrationVoice(config);
+  const screen = { hook: input.hook, overlays: input.overlays, cta: input.cta.text };
+  const narrate = () => (input.format === "reel" && narrator ? planNarration(ctx, input.businessId, narrator, screen) : Promise.resolve(undefined));
+  if (!slots.length) return scriptOf(active.id, [], reason, await narrate());
   const fallback = fallbackLines({ hook: input.hook, cta: input.cta.text, overlays: input.overlays, bordoes: config.personality.bordoes, allowed: slots });
   let drafts: DraftLine[] = [];
   if (input.useLlm) {
@@ -411,5 +487,7 @@ export async function planCharacterScript(
   }
   // (D5) Direção de atuação por regras do texto (e das pausas da voz, quando há).
   lines = lines.map((l, i) => withActing(l, i));
-  return scriptOf(active.id, lines, lines.length ? reason : "O personagem ficou de fora: nenhuma fala passou na trava do texto.");
+  // Depois das falas: o gancho/CTA da narração costuma repetir a fala de reserva e sai do cache.
+  const narration = await narrate();
+  return scriptOf(active.id, lines, lines.length ? reason : "O personagem ficou de fora: nenhuma fala passou na trava do texto.", narration);
 }

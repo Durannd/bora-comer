@@ -48,7 +48,7 @@ export function PostItem({ post, business, ig, profileText, open, onOpenChange, 
               <SheetDescription>
                 {post.status === "publicado" && post.publishedAt
                   ? `Publicado ${formatDateTime(post.publishedAt)}`
-                  : `Agendado para ${formatDateTime(post.scheduledFor)}`}
+                  : `${post.status === "agendado" ? "Agendado" : "Previsto"} para ${formatDateTime(post.scheduledFor)}`}
               </SheetDescription>
             </div>
             <SheetClose asChild>
@@ -134,7 +134,7 @@ function PostCardView({
         </p>
         <GuardLine a={a} profileText={profileText} />
         <div className="mt-auto flex flex-wrap gap-2 pt-1">
-          <PostActionButtons a={a} business={business} />
+          <PostActionButtons a={a} business={business} className="w-full" />
           <Button variant="ghost" onClick={onOpen} className="max-md:min-h-11">
             <PanelRightOpen /> Detalhes
           </Button>

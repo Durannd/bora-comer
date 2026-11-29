@@ -39,7 +39,9 @@ function FormatBadge({ post, count }: { post: PostRow; count?: number }) {
         <Icon className="size-3" aria-hidden="true" /> {FORMAT_LABEL[post.format] ?? post.format}
       </span>
       {count !== undefined && count > 1 && (
-        <span className="absolute top-2 right-2 rounded-full bg-black/65 px-2 py-0.5 text-[11px] text-white tabular-nums">1/{count}</span>
+        <span className="absolute right-2 bottom-2 rounded-full bg-black/65 px-2 py-0.5 text-[11px] text-white tabular-nums">
+          1/{count}
+        </span>
       )}
     </>
   );

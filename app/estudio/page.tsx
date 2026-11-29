@@ -13,6 +13,7 @@ import { PostItem } from "@/components/studio/post-card";
 import type { IgState, PostRow } from "@/components/studio/post-meta";
 import { StudioCalendar } from "@/components/studio/studio-calendar";
 import { StudioLibrary } from "@/components/studio/studio-library";
+import { bucketWeek, weekStart } from "@/components/studio/week-grid";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -69,6 +70,9 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
   const pending = posts?.filter((p) => p.status === "aprovacao") ?? [];
   const scheduled = (posts?.filter((p) => p.status === "agendado") ?? []).sort((a, b) => a.scheduledFor - b.scheduledFor);
   const calendarPosts = posts?.filter((p) => p.status === "agendado" || p.status === "publicado") ?? [];
+  // Contagem do Calendário: posts desta semana (agendados e publicados), como a grade abre.
+  const [now] = useState(() => Date.now());
+  const thisWeek = bucketWeek(calendarPosts, weekStart(now)).reduce((s, d) => s + d.items.length, 0);
   const shared = { business, ig, profileText, openPostId, onOpenPost: openPost };
 
   return (
@@ -76,12 +80,7 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
       <div className="flex flex-wrap items-center gap-3">
         <TabsList aria-label="Seções do Estúdio" className="h-auto w-full sm:w-fit">
           <StudioTab value="fila" icon={<Inbox />} label="Fila" count={posts === undefined ? undefined : pending.length} highlight />
-          <StudioTab
-            value="calendario"
-            icon={<CalendarDays />}
-            label="Calendário"
-            count={posts === undefined ? undefined : scheduled.length}
-          />
+          <StudioTab value="calendario" icon={<CalendarDays />} label="Calendário" count={posts === undefined ? undefined : thisWeek} />
           <StudioTab value="biblioteca" icon={<ImagePlus />} label="Biblioteca" count={mediaCount?.total} />
         </TabsList>
         <div className="ml-auto max-sm:w-full max-sm:[&_button]:min-h-11 max-sm:[&_button]:w-full">

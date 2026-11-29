@@ -26,11 +26,21 @@ export function guardTextOf(post: PostRow, caption: string): string {
  * Ações do post. `full` (gaveta) inclui salvar legenda e rejeitar; o card mostra só o essencial.
  * Sem permissão, o botão nem aparece (useCan), igual ao card antigo.
  */
-export function PostActionButtons({ a, business, full }: { a: PostActions; business: Doc<"businesses">; full?: boolean }) {
+export function PostActionButtons({
+  a,
+  business,
+  full,
+  className,
+}: {
+  a: PostActions;
+  business: Doc<"businesses">;
+  full?: boolean;
+  className?: string;
+}) {
   const { post, busy, canPublish, canCreate, isReel, reel, reelReady } = a;
   const pending = post.status === "aprovacao";
   return (
-    <div className="flex flex-wrap gap-2 [&_button]:max-md:min-h-11">
+    <div className={cn("flex flex-wrap gap-2 [&_button]:max-md:min-h-11", className)}>
       {pending && canPublish && (
         <Button className="bg-basil hover:bg-basil/90 text-white max-sm:w-full" disabled={busy} onClick={() => void a.approve()}>
           {busy ? <Loader2 className="animate-spin" /> : <Check />} Aprovar e agendar

@@ -314,7 +314,7 @@ export const cycle = internalAction({
     const runId = await ctx.runMutation(internal.runs.start, {
       businessId,
       agent: "maya",
-      task: "Coordenando o ciclo semanal dos agentes",
+      task: "Organizando a semana dos agentes",
     });
     const step = async (label: string, fn: () => Promise<unknown>) => {
       await ctx.runMutation(internal.runs.log, { runId, line: `→ ${label}` });
@@ -461,7 +461,7 @@ export const replaceSeries = internalMutation({
 export const nurture = internalAction({
   args: { businessId: v.id("businesses") },
   handler: async (ctx, { businessId }): Promise<number> => {
-    const runId = await ctx.runMutation(internal.runs.start, { businessId, agent: "maya", task: "Montando a série de nutrição da semana" });
+    const runId = await ctx.runMutation(internal.runs.start, { businessId, agent: "maya", task: "Montando os posts da semana para quem já segue você" });
     try {
       const { business, knowledge }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
       const dossie: DossieResult = await ctx.runQuery(internal.dossie.get, { businessId });

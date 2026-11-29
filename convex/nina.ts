@@ -217,7 +217,7 @@ export const generate = internalAction({
     const runId = await ctx.runMutation(internal.runs.start, {
       businessId,
       agent: "nina",
-      task: "Roteirizando conteúdo com a mídia real do dono",
+      task: "Escrevendo um post com as suas fotos e vídeos",
     });
     try {
       const { business, trends, insights, competitors, knowledge, posts }: BusinessContext = await ctx.runQuery(

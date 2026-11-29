@@ -79,7 +79,7 @@ export const run = internalAction({
     const runId = await ctx.runMutation(internal.runs.start, {
       businessId,
       agent: "radar",
-      task: "Varrendo tendências, datas, clima e eventos",
+      task: "Procurando assuntos em alta, datas, clima e eventos",
     });
     const log = (line: string) => ctx.runMutation(internal.runs.log, { runId, line });
     try {

@@ -68,7 +68,7 @@ export function ActivityFeed({ businessId, limit = 14 }: { businessId: Id<"busin
           <AgentAvatar agent={r.agent} size="sm" working={r.status === "rodando"} />
           <div className="min-w-0">
             <p className="truncate">
-              <b className="font-medium">{AGENTS[r.agent].name}</b> · {r.task}
+              <b className="font-medium">{AGENTS[r.agent].role}</b> ({AGENTS[r.agent].name}) · {r.task}
               {count > 1 && <span className="text-muted-foreground ml-1 text-xs">×{count}</span>}
             </p>
             <p className={cn("truncate text-xs", r.status === "erro" ? "text-destructive" : "text-muted-foreground")}>

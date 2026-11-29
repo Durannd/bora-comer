@@ -58,7 +58,7 @@ export const run = internalAction({
     const runId = await ctx.runMutation(internal.runs.start, {
       businessId,
       agent: "lia",
-      task: "Escutando avaliações, comentários e menções",
+      task: "Lendo avaliações, comentários e menções",
     });
     try {
       const { business, knowledge }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
@@ -162,7 +162,7 @@ export const draftPending = internalAction({
   handler: async (ctx, { businessId }): Promise<number> => {
     const batch: Doc<"signals">[] = await ctx.runQuery(internal.signals.needingDraft, { businessId, limit: 20 });
     if (!batch.length) return 0;
-    const runId = await ctx.runMutation(internal.runs.start, { businessId, agent: "lia", task: "Rascunhando respostas pendentes" });
+    const runId = await ctx.runMutation(internal.runs.start, { businessId, agent: "lia", task: "Escrevendo as respostas que faltam" });
     try {
       const { business, knowledge }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
       const input = (s: Doc<"signals">) => ({ source: s.source, text: s.text, rating: s.rating, themes: s.themes, sentiment: s.sentiment });

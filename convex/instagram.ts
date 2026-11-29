@@ -107,7 +107,7 @@ const graphGet = <T>(base: string, path: string, params: Record<string, string>,
 export const sync = internalAction({
   args: { businessId: v.id("businesses") },
   handler: async (ctx, { businessId }): Promise<{ ok: boolean }> => {
-    const runId = await ctx.runMutation(internal.runs.start, { businessId, agent: "lia", task: "Lendo o Analytics do Instagram" });
+    const runId = await ctx.runMutation(internal.runs.start, { businessId, agent: "lia", task: "Lendo os números do Instagram" });
     const log = (line: string) => ctx.runMutation(internal.runs.log, { runId, line });
     let ingestRunId: Id<"ingestRuns"> | null = null;
     try {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import { ArrowRight, CalendarCheck, ChevronDown, Clapperboard, Clock, MessageSquareWarning } from "lucide-react";
+import { ArrowRight, ChevronDown, Clapperboard, Clock, MessageSquareWarning } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { ActivityFeed } from "@/components/app/agent-office";
@@ -24,6 +24,10 @@ import { plainText } from "@/lib/plain-text";
 import { cn } from "@/lib/utils";
 import { isFoodNiche } from "@/convex/lib/niche";
 import { GuardBadge } from "@/components/app/guard-badge";
+import { Button } from "@/components/ui/button";
+import { guardSummary, useProfileText } from "@/components/studio/guard-chips";
+import { guardTextOf } from "@/components/studio/post-details";
+import { rationaleOf, type PostRow } from "@/components/studio/post-meta";
 
 export default function DashboardPage() {
   return (
@@ -38,34 +42,36 @@ export default function DashboardPage() {
  * /plano redireciona para cá, em #plano), o que a plataforma fez sozinha, os números e o que está acontecendo.
  */
 function Dashboard({ business }: { business: Doc<"businesses"> }) {
+  // Ordem da revisão da Hanna: o que espera o dono, o plano, como ele está, o que está acontecendo e,
+  // por último, o que a plataforma já fez sozinha.
   return (
     <div className="space-y-8">
       <UrgentAlertCard business={business} />
-      <TodayCards business={business} />
+      <NeedsYou business={business} />
       <section id="plano" aria-labelledby="plano-titulo" className="scroll-mt-6">
         <h2 id="plano-titulo" className="font-display mb-1 text-xl tracking-tight">
           Plano da semana
         </h2>
         <p className="text-muted-foreground mb-3 text-sm">
-          Poucas ações por semana, em ordem de importância. A operação é com você; o conteúdo, a Nina produz.
+          Poucas ações por semana, da mais importante para a menos. As de operação são com você; os posts, a Nina prepara.
         </p>
         <PlanSection business={business} />
       </section>
+      <Indicators business={business} />
+      <Happening business={business} />
       <section aria-labelledby="sozinha-titulo" className="space-y-4">
         <h2 id="sozinha-titulo" className="font-display text-xl tracking-tight">
           O que a plataforma fez sozinha
         </h2>
         <WorkSaved businessId={business._id} />
         <Section
-          title="Agentes agora"
-          hint="O que a equipe de IA acabou de fazer no seu negócio"
-          action={<MoreLink href="/configuracoes?aba=agentes">Ver os agentes trabalhando</MoreLink>}
+          title="Últimas tarefas dos agentes de IA"
+          hint="Cada agente cuida de uma parte do seu negócio"
+          action={<MoreLink href="/configuracoes?aba=agentes">Ver histórico completo</MoreLink>}
         >
           <ActivityFeed businessId={business._id} limit={5} />
         </Section>
       </section>
-      <Indicators business={business} />
-      <Happening business={business} />
     </div>
   );
 }
@@ -86,7 +92,6 @@ function Indicators({ business }: { business: Doc<"businesses"> }) {
   const competitors = useQuery(api.competitors.list, { businessId: business._id });
   const instagram = useQuery(api.instagram.latest, { businessId: business._id });
   const best = competitors?.filter((c) => c.rating > 0)[0];
-  const analyzed = stats ? stats.sentiment.positivo + stats.sentiment.neutro + stats.sentiment.negativo : 0;
   const rated = stats?.bySource.filter((s) => s.averageRating !== null) ?? [];
   // Nota principal: iFood para comida (onde o pedido acontece); nos demais, a primeira fonte com nota (Google).
   const mainRating = rated.find((s) => s.source === (isFoodNiche(business.niche) ? "ifood" : "google")) ?? rated[0];
@@ -96,10 +101,10 @@ function Indicators({ business }: { business: Doc<"businesses"> }) {
   return (
     <section aria-labelledby="numeros-titulo">
       <h2 id="numeros-titulo" className="font-display mb-3 text-xl tracking-tight">
-        Seus números
+        Como você está
       </h2>
-      {/* Altura mínima igual: os números chegam sem empurrar o resto da página. */}
-      <div className="stagger grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6 [&>*]:min-h-40">
+      {/* Quatro números que importam (revisão da Hanna). Altura mínima igual: chegam sem empurrar o resto. */}
+      <div className={cn("stagger grid grid-cols-2 gap-3 [&>*]:min-h-40", instagram?.connected ? "md:grid-cols-3 xl:grid-cols-5" : "xl:grid-cols-4")}>
         <Indicator
           label="Nota geral do negócio"
           loading={loading}
@@ -129,12 +134,6 @@ function Indicators({ business }: { business: Doc<"businesses"> }) {
           }
         />
         <Indicator
-          label="Clientes satisfeitos"
-          loading={loading}
-          value={analyzed ? <CountUp value={Math.round((stats!.sentiment.positivo / analyzed) * 100)} format={pct} /> : "—"}
-          hint={stats && plural(stats.sentiment.negativo, "avaliação negativa", "avaliações negativas")}
-        />
-        <Indicator
           label="Avaliações respondidas"
           loading={loading}
           value={stats ? <CountUp value={Math.round(stats.responseRate * 100)} format={pct} /> : "—"}
@@ -150,25 +149,19 @@ function Indicators({ business }: { business: Doc<"businesses"> }) {
           }
         />
         <WhatsappClicksIndicator business={business} />
-        {instagram?.connected ? (
-          <InstagramIndicator businessId={business._id} />
-        ) : (
-          <Indicator
-            label="Avaliações e comentários"
-            loading={loading || instagram === undefined}
-            value={stats ? <CountUp value={stats.total} /> : "—"}
-            hint={stats && stats.bySource.map((s) => `${SOURCE_LABEL[s.source] ?? s.source} ${s.total}`).join(" · ")}
-            extra={
-              <Link
-                href="/configuracoes"
-                className="text-ember focus-visible:ring-ember/50 -mx-1 flex min-h-11 items-center gap-1 rounded-md px-1 text-xs font-medium outline-none focus-visible:ring-2 md:min-h-7"
-              >
-                Conectar o Instagram <ArrowRight className="size-3" aria-hidden="true" />
-              </Link>
-            }
-          />
-        )}
+        {instagram?.connected && <InstagramIndicator businessId={business._id} />}
       </div>
+      {instagram && !instagram.connected && (
+        <p className="text-muted-foreground mt-2 flex flex-wrap items-center gap-x-1 text-sm">
+          Os dados do Instagram ainda não aparecem.
+          <Link
+            href="/configuracoes"
+            className="text-ember focus-visible:ring-ember/50 inline-flex min-h-11 items-center gap-1 rounded-md font-medium outline-none focus-visible:ring-2 md:min-h-7"
+          >
+            Conectar o Instagram <ArrowRight className="size-3" aria-hidden="true" />
+          </Link>
+        </p>
+      )}
       <p className="text-muted-foreground mt-2 text-[11px]">Avaliações e notas: {SIGNALS_BASIS}.</p>
     </section>
   );
@@ -192,13 +185,13 @@ function Happening({ business }: { business: Doc<"businesses"> }) {
       <div className="grid gap-4 lg:grid-cols-2">
         <Section
           title="O que pesa no seu negócio"
-          hint="Diagnóstico do Davi, com evidência dos clientes"
+          hint="O que o Davi achou nas avaliações, com o que os clientes disseram"
           action={<MoreLink href="#plano">Ver o plano</MoreLink>}
         >
           {insights === undefined ? (
             <LinesSkeleton rows={3} />
           ) : !insights.length ? (
-            <p className="text-muted-foreground text-sm">Ainda sem diagnóstico. Use “Atualizar dados”, no topo, para os agentes rodarem.</p>
+            <p className="text-muted-foreground text-sm">Nada por aqui ainda. Toque em “Atualizar dados”, no topo, e os agentes leem tudo de novo.</p>
           ) : (
             <>
               <ul className="divide-y" id="diagnostico-lista">
@@ -230,21 +223,21 @@ function Happening({ business }: { business: Doc<"businesses"> }) {
         </Section>
 
         <Section
-          title="Para surfar agora"
-          hint={activeTrends.length ? `${plural(activeTrends.length, "tendência ativa", "tendências ativas")}, com prazo` : "Tendências com prazo"}
-          action={<MoreLink href="/inteligencia?aba=tendencias">{activeTrends.length > 3 ? `Ver todas (${activeTrends.length})` : "Ver tendências"}</MoreLink>}
+          title="Ideias para aproveitar agora"
+          hint={activeTrends.length ? `${plural(activeTrends.length, "assunto em alta", "assuntos em alta")}, com prazo` : "Assuntos em alta, com prazo"}
+          action={<MoreLink href="/inteligencia?aba=tendencias">{activeTrends.length > 3 ? `Ver as ${activeTrends.length} ideias` : "Ver ideias"}</MoreLink>}
         >
           {trends === undefined ? (
             <LinesSkeleton rows={3} />
           ) : !activeTrends.length ? (
-            <p className="text-muted-foreground text-sm">O Radar ainda não encontrou tendências. Use “Atualizar dados”, no topo.</p>
+            <p className="text-muted-foreground text-sm">O Radar ainda não achou assuntos em alta. Toque em “Atualizar dados”, no topo.</p>
           ) : (
             <ul className="divide-y">
               {activeTrends.slice(0, 3).map((t) => (
                 <li key={t._id} className="py-3 first:pt-0 last:pb-0">
                   <div className="flex items-start justify-between gap-3">
                     <p className="font-medium">{t.label}</p>
-                    <span className="text-ember shrink-0 text-sm font-semibold tabular-nums" title="Força da tendência (0 a 100)">
+                    <span className="text-ember shrink-0 text-sm font-semibold tabular-nums" title="Nota da ideia (0 a 100): quanto maior, mais vale postar">
                       {Math.round(t.score * 100)}
                     </span>
                   </div>
@@ -277,119 +270,151 @@ function LinesSkeleton({ rows }: { rows: number }) {
   );
 }
 
-function TodayCards({ business }: { business: Doc<"businesses"> }) {
-  const actions = useQuery(api.actions.list, { businessId: business._id });
+/** Pendência do dono: uma linha, um motivo, um botão. */
+type NeedRow = {
+  key: string;
+  tone: "alert" | "warn" | "normal";
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  detail: string;
+  extra?: string;
+  cta: string;
+  href: string;
+};
+
+/** O problema de um post esperando aprovação, em uma frase (mesma ordem do card em Posts). */
+function postIssue(post: PostRow, profileText: string): string | null {
+  const { warning, warningText } = rationaleOf(post);
+  if (post.publishBlock?.reason) return post.publishBlock.reason;
+  if (warning) return warningText;
+  if (post.promiseReview?.notes.length) return post.promiseReview.notes.join("; ");
+  const guards = guardSummary(guardTextOf(post, post.caption), profileText);
+  return guards ? `O texto tem ${guards}.` : null;
+}
+
+const capitalize = (t: string) => t.charAt(0).toLocaleUpperCase("pt-BR") + t.slice(1);
+
+/**
+ * "Precisa de você agora": só o que espera o dono, numerado, cada linha com o botão que resolve. Vem das
+ * mesmas consultas de Avaliações e Posts (nada novo no servidor); o botão leva para a tela onde se resolve.
+ */
+function NeedsYou({ business }: { business: Doc<"businesses"> }) {
   const counters = useCounters(business._id);
   const posts = useQuery(api.posts.list, { businessId: business._id });
+  const ig = useQuery(api.instagram.latest, { businessId: business._id });
+  const profileText = useProfileText(business);
+  const [now] = useState(() => Date.now());
+  const loading = counters.replies === undefined || posts === undefined;
 
-  const nextAction = actions?.find((a) => a.status === "aberta");
   const unanswered = counters.replies?.needsYou ?? 0;
-  const waiting = posts?.filter((p) => p.status === "aprovacao") ?? [];
+  const late = (posts ?? []).filter((p) => p.status === "agendado" && ig?.connected && !ig.autoPublish && p.scheduledFor < now);
+  const waiting = (posts ?? []).filter((p) => p.status === "aprovacao");
+  const rows: NeedRow[] = [];
+  if (unanswered > 0)
+    rows.push({
+      key: "respostas",
+      tone: "alert",
+      icon: MessageSquareWarning,
+      title: plural(unanswered, "avaliação sem resposta", "avaliações sem resposta"),
+      detail: "Reclamações, perguntas e notas baixas. A Lia já deixou as respostas prontas.",
+      cta: "Revisar respostas",
+      href: "/escuta?filtro=pendentes",
+    });
+  for (const p of late.slice(0, 2))
+    rows.push({
+      key: p._id,
+      tone: "warn",
+      icon: Clock,
+      title: `Post atrasado: “${p.title}”`,
+      detail: `Era para sair ${formatDateTime(p.scheduledFor)}. A publicação automática está desligada.`,
+      cta: "Publicar agora",
+      href: `/estudio?aba=fila&post=${p._id}`,
+    });
+  for (const p of waiting.slice(0, 3)) {
+    const issue = postIssue(p, profileText);
+    rows.push({
+      key: p._id,
+      tone: issue ? "warn" : "normal",
+      icon: Clapperboard,
+      title: issue ? `Revisar antes de aprovar: “${p.title}”` : `Post para aprovar: “${p.title}”`,
+      detail: issue ?? "Veja a prévia, ajuste o texto se quiser e aprove.",
+      extra: p.scheduledFor ? `Horário sugerido: ${formatDateTime(p.scheduledFor)}` : undefined,
+      cta: issue ? "Corrigir post" : "Revisar post",
+      href: `/estudio?aba=fila&post=${p._id}`,
+    });
+  }
+  const pending = (unanswered > 0 ? 1 : 0) + late.length + waiting.length;
+  const today = capitalize(new Date(now).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "2-digit", month: "2-digit" }));
 
   return (
     <section aria-labelledby="hoje-titulo">
-      <h2 id="hoje-titulo" className="font-display mb-3 text-2xl tracking-tight">
-        O que fazer agora
-      </h2>
-      {/* Três colunas só a partir de lg: em 768 px a barra lateral já aparece e sobram ~530 px, que espremiam os cards. */}
-      <ol className="grid gap-3 lg:grid-cols-3">
-        <TodayCard
-          n={1}
-          href="#plano"
-          icon={CalendarCheck}
-          loading={actions === undefined}
-          eyebrow={nextAction ? `Faça primeiro · ${nextAction.dueLabel}` : "Plano da semana"}
-          title={nextAction ? nextAction.title : "Nenhuma tarefa aberta no plano"}
-          detail={nextAction ? "Ver o plano da semana" : "Clique em “Atualizar dados” para montar o plano"}
-        />
-        <TodayCard
-          n={2}
-          href={unanswered > 0 ? "/escuta?filtro=pendentes" : "/escuta"}
-          icon={MessageSquareWarning}
-          loading={counters.replies === undefined}
-          tone={unanswered > 0 ? "alert" : "ok"}
-          eyebrow="Fila de aprovação · respostas"
-          title={
-            unanswered > 0 ? `${plural(unanswered, "avaliação precisa", "avaliações precisam")} de você` : "Nada esperando sua resposta"
-          }
-          detail={unanswered > 0 ? "Reclamações, perguntas e notas baixas. A Lia já deixou a resposta pronta" : "Ver o que estão falando"}
-        />
-        <TodayCard
-          n={3}
-          href="/estudio"
-          icon={Clapperboard}
-          loading={posts === undefined}
-          eyebrow="Fila de aprovação · posts"
-          title={
-            waiting.length === 0
-              ? "Nenhum post para aprovar"
-              : waiting.length === 1
-                ? waiting[0].title
-                : `${waiting.length} posts para aprovar`
-          }
-          detail={waiting.length > 0 ? "Assista, ajuste a legenda e aprove" : "Escolha uma tendência para a Nina produzir"}
-        />
-      </ol>
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id="hoje-titulo" className="font-display text-2xl tracking-tight">
+          Precisa de você agora
+        </h2>
+        <p className="text-muted-foreground text-sm">
+          {today}
+          {!loading && ` · ${pending ? plural(pending, "pendência esperando você", "pendências esperando você") : "nada pendente"}`}
+        </p>
+      </div>
+      {loading ? (
+        <div className="bg-card space-y-3 rounded-2xl border p-4" aria-hidden="true">
+          <Skeleton className="h-5 w-2/3" />
+          <Skeleton className="h-4 w-1/2" />
+          <Skeleton className="h-5 w-3/5" />
+        </div>
+      ) : !rows.length ? (
+        <div className="bg-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4">
+          <p className="text-sm">
+            <span className="font-medium">Nada esperando você agora.</span>{" "}
+            <span className="text-muted-foreground">Quando chegar avaliação ou post para aprovar, aparece aqui.</span>
+          </p>
+          <MoreLink href="#plano">Ver o plano da semana</MoreLink>
+        </div>
+      ) : (
+        <ol className="bg-card divide-y overflow-hidden rounded-2xl border">
+          {rows.map((r, i) => (
+            <NeedItem key={r.key} n={i + 1} row={r} primary={i === 0} />
+          ))}
+        </ol>
+      )}
+      {waiting.length > 3 && (
+        <div className="mt-2">
+          <MoreLink href="/estudio?aba=fila">Ver os {waiting.length} posts esperando você</MoreLink>
+        </div>
+      )}
     </section>
   );
 }
 
-function TodayCard({
-  n,
-  href,
-  icon: Icon,
-  eyebrow,
-  title,
-  detail,
-  loading,
-  tone,
-}: {
-  n: number;
-  href: string;
-  icon: React.ComponentType<{ className?: string }>;
-  eyebrow: string;
-  title: string;
-  detail: string;
-  loading?: boolean;
-  tone?: "alert" | "ok";
-}) {
+function NeedItem({ n, row, primary }: { n: number; row: NeedRow; primary: boolean }) {
+  const Icon = row.icon;
   return (
-    <li className="min-w-0">
-      <Link
-        href={href}
+    <li className={cn("flex flex-wrap items-center gap-x-4 gap-y-3 p-4", row.tone === "alert" && "bg-red-50/60")}>
+      <span
         className={cn(
-          "bg-card group focus-visible:ring-ember/50 flex h-full min-h-28 gap-3 rounded-2xl border p-4 transition-shadow outline-none hover:shadow-md focus-visible:ring-2",
-          tone === "alert" && "border-red-200 bg-red-50/60",
+          "grid size-8 shrink-0 place-items-center rounded-full text-sm font-semibold",
+          row.tone === "alert" ? "bg-red-800 text-white" : "bg-ember-soft text-ember",
         )}
+        aria-hidden="true"
       >
-        <span
-          className={cn(
-            "grid size-10 shrink-0 place-items-center rounded-full",
-            tone === "alert" ? "bg-red-100 text-red-800" : "bg-ember-soft text-ember",
-          )}
-        >
-          <Icon className="size-5" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="text-muted-foreground block text-xs">
-            <span className="sr-only">Item {n}: </span>
-            {eyebrow}
-          </span>
-          {loading ? (
-            <>
-              <Skeleton className="mt-1.5 h-5 w-4/5" />
-              <Skeleton className="mt-2 h-3 w-3/5" />
-            </>
-          ) : (
-            <>
-              <span className="mt-0.5 block text-lg leading-snug font-semibold">{title}</span>
-              <span className="text-muted-foreground mt-1 flex items-center gap-1 text-sm">
-                {detail} <ArrowRight className="size-3.5 shrink-0 transition-transform group-hover:translate-x-0.5" />
-              </span>
-            </>
-          )}
-        </span>
-      </Link>
+        {n}
+      </span>
+      <div className="min-w-0 flex-[1_1_16rem]">
+        <p className="flex items-start gap-1.5 font-semibold">
+          <Icon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 break-words">{row.title}</span>
+        </p>
+        <p className={cn("mt-0.5 text-sm", row.tone === "normal" ? "text-muted-foreground" : "text-red-900/90")}>{row.detail}</p>
+        {row.extra && <p className="text-muted-foreground text-xs">{row.extra}</p>}
+      </div>
+      <Button
+        asChild
+        variant={primary ? "default" : "outline"}
+        className={cn("min-h-11 shrink-0 max-sm:w-full md:min-h-9", primary ? "bg-ember hover:bg-ember/90 text-white" : "text-ember border-ember/60")}
+      >
+        <Link href={row.href}>{row.cta}</Link>
+      </Button>
     </li>
   );
 }

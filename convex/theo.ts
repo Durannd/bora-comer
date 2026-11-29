@@ -43,7 +43,7 @@ export const run = internalAction({
     const runId = await ctx.runMutation(internal.runs.start, {
       businessId,
       agent: "theo",
-      task: "Mapeando concorrentes e o que eles fazem melhor",
+      task: "Vendo o que os concorrentes fazem bem",
     });
     try {
       const { business, competitors }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });

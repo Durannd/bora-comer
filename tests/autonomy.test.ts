@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addLearned,
+  applyAutonomyChange,
   autoReplyDecision,
   digestText,
   autoPublishFrom,
@@ -221,5 +222,27 @@ describe("texto do resumo diário", () => {
     expect(text).toContain("2 respostas aprovadas sozinho; publiquei “Brunch de domingo”");
     expect(text).toContain("“Noite do burger” sex., 19:00; 1 post espera o seu OK");
     expect(text).toContain("1.234 seguidores · alcance 5.600 (28 dias) · nota 4,6 · reputação 82/100");
+  });
+});
+
+describe("mudar a autonomia de um tipo de post", () => {
+  it("'Reels no automático' não leva foto e carrossel junto pelo autoPublish legado", () => {
+    const next = applyAutonomyChange({}, ["reel"], "automatico", false);
+    expect(next).toEqual({ reel: "automatico", post: "so_com_ok", carrossel: "so_com_ok" });
+    // O espelho liga (há um tipo no automático), mas foto/carrossel já têm escolha explícita.
+    const autoPublish = autoPublishFrom(next, false);
+    expect(autoPublish).toBe(true);
+    const rows = [{ autonomy: next, updatedAt: 1, role: "dono" }];
+    expect(resolveAutonomy("post", rows, autoPublish)).toBe("so_com_ok");
+    expect(resolveAutonomy("carrossel", rows, autoPublish)).toBe("so_com_ok");
+    expect(resolveAutonomy("reel", rows, autoPublish)).toBe("automatico");
+  });
+
+  it("quem já publicava no automático (legado) mantém foto/carrossel ao desligar só o Reel; respostas não mexem em posts", () => {
+    expect(applyAutonomyChange({}, ["reel"], "so_com_ok", true)).toEqual({ reel: "so_com_ok", post: "automatico", carrossel: "automatico" });
+    expect(applyAutonomyChange({ reel: "automatico" }, ["resposta_positiva"], "automatico", true)).toEqual({
+      reel: "automatico",
+      resposta_positiva: "automatico",
+    });
   });
 });

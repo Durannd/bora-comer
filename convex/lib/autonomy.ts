@@ -65,6 +65,20 @@ export function resolveAutonomy(type: AutonomyType, rows: PrefsRow[], autoPublis
   return "so_com_ok";
 }
 
+const POST_TYPES: AutonomyType[] = ["post", "reel", "carrossel"];
+
+/**
+ * Nova autonomia de quem muda a chave. Ao escolher um tipo de post, os outros tipos de post sem escolha
+ * ficam explícitos no modo que já valia (o autoPublish legado): senão "Reels no automático" ligava o
+ * espelho autoPublish e foto/carrossel, sem escolha, herdavam o automático pelo legado.
+ */
+export function applyAutonomyChange(current: Autonomy, types: AutonomyType[], mode: AutonomyMode, legacyAutoPublish?: boolean): Autonomy {
+  const next: Autonomy = { ...current };
+  if (types.some(isPostType)) for (const t of POST_TYPES) next[t] ??= legacyAutoPublish ? "automatico" : "so_com_ok";
+  for (const t of types) next[t] = mode;
+  return next;
+}
+
 /** businesses.autoPublish espelhado a partir da autonomia de posts (compatibilidade com o Estúdio). */
 export function autoPublishFrom(autonomy: Autonomy, previous?: boolean): boolean {
   const types: AutonomyType[] = ["post", "reel", "carrossel"];

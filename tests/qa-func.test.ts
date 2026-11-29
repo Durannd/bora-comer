@@ -342,6 +342,58 @@ describe("avisos sem token do WhatsApp", () => {
   });
 });
 
+describe("autonomia e rodízio na aprovação", () => {
+  it("setAutonomy por tipo: autonomyFor muda só o tipo pedido e espelha autoPublish", async () => {
+    const t = convexTest(schema, modules);
+    const ids = await seedBusiness(t);
+    const as = t.withIdentity({ subject: `${ids.owner}|sessao` });
+    const mode = (format: string) => t.query(internal.copilot.autonomyFor, { businessId: ids.businessId, format });
+    expect(await mode("reel")).toBe("so_com_ok");
+
+    await as.mutation(api.copilot.setAutonomy, { businessId: ids.businessId, tipo: "reel", modo: "automatico" });
+    expect(await mode("reel")).toBe("automatico");
+    expect(await mode("carrossel")).toBe("so_com_ok");
+    expect(await mode("foto")).toBe("so_com_ok");
+    expect((await t.run((ctx) => ctx.db.get(ids.businessId)))?.autoPublish).toBe(true);
+
+    await as.mutation(api.copilot.setAutonomy, { businessId: ids.businessId, tipo: "todos", modo: "so_com_ok" });
+    expect(await mode("reel")).toBe("so_com_ok");
+    expect((await t.run((ctx) => ctx.db.get(ids.businessId)))?.autoPublish).toBe(false);
+  });
+
+  it("aprovar soma 1 uso por mídia (uma vez por post, mesmo repetida) e o 2º clique não soma de novo", async () => {
+    const t = convexTest(schema, modules);
+    const ids = await seedBusiness(t);
+    const [m0, m1] = await t.run((ctx) => ctx.db.query("media").collect());
+    const postId = await t.run((ctx) =>
+      ctx.db.insert("posts", {
+        businessId: ids.businessId,
+        origin: "manual",
+        title: "Post",
+        format: "carrossel",
+        hook: "Gancho",
+        takes: [m0._id, m0._id, m1._id].map((mediaId) => ({ mediaId, start: 0, end: 2, overlay: "" })),
+        caption: "Legenda",
+        hashtags: [],
+        cta: { channel: "whatsapp", text: "Peça" },
+        audio: { kind: "original", name: "-" },
+        scheduledFor: Date.now() + 86400000,
+        rationale: "",
+        status: "aprovacao",
+        render: { status: "preview" },
+        createdAt: Date.now(),
+      }),
+    );
+    const as = t.withIdentity({ subject: `${ids.owner}|sessao` });
+    await as.mutation(api.posts.approve, { postId });
+    await as.mutation(api.posts.approve, { postId });
+    const media = await t.run((ctx) => ctx.db.query("media").collect());
+    expect(media.find((m) => m._id === m0._id)?.usageCount).toBe(1);
+    expect(media.find((m) => m._id === m1._id)?.usageCount).toBe(1);
+    expect(media.filter((m) => m._id !== m0._id && m._id !== m1._id).every((m) => !m.usageCount)).toBe(true);
+  });
+});
+
 describe("Maya · série de nutrição", () => {
   it("rodar duas vezes troca a série: continua com 4 etapas abertas, na ordem do funil", async () => {
     const t = convexTest(schema, modules);

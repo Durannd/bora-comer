@@ -105,6 +105,7 @@ import {
   AUTONOMY_LABEL,
   AUTONOMY_TYPES,
   autonomyTypeOfFormat,
+  applyAutonomyChange,
   autoPublishFrom,
   batchLabel,
   canAutoExecute,
@@ -975,15 +976,14 @@ async function executeWrite(
       const types = expandAutonomyTarget(String(args.tipo));
       const modo = args.modo as AutonomyMode;
       const prefs = await prefsRow(ctx, businessId, userId);
-      const autonomy: Autonomy = { ...(prefs?.autonomy ?? {}) };
-      for (const t of types) autonomy[t] = modo;
+      const business = await ctx.db.get(businessId);
+      const autonomy: Autonomy = applyAutonomyChange(prefs?.autonomy ?? {}, types, modo, business?.autoPublish);
       const now = Date.now();
       // Respostas no automático só valem para avaliações que chegarem DEPOIS (nada de aprovar o acervo antigo).
       const repliesOn = types.some((t) => !isPostType(t)) && modo === "automatico";
       await upsertPrefs(ctx, businessId, userId, prefs, { autonomy, ...(repliesOn ? { autonomySince: now } : {}) });
       // Compatibilidade: o Estúdio e o publicador antigo leem businesses.autoPublish.
       if (types.some(isPostType) && can(role, "conteudo_publicar")) {
-        const business = await ctx.db.get(businessId);
         const next = autoPublishFrom(autonomy, business?.autoPublish);
         if (business && Boolean(business.autoPublish) !== next) await ctx.db.patch(businessId, { autoPublish: next });
       }
@@ -1437,8 +1437,7 @@ export const setAutonomy = tenantMutation({
     for (const t of types)
       if (!can(ctx.tenant.role, AUTONOMY_CAP(t))) throw new ConvexError(deniedMessage(ctx.tenant.role, AUTONOMY_CAP(t)));
     const current = await prefsRow(ctx, businessId, ctx.tenant.userId);
-    const autonomy: Autonomy = { ...(current?.autonomy ?? {}) };
-    for (const t of types) autonomy[t] = modo;
+    const autonomy: Autonomy = applyAutonomyChange(current?.autonomy ?? {}, types, modo, ctx.tenant.business.autoPublish);
     const repliesOn = types.some((t) => !isPostType(t)) && modo === "automatico";
     await upsertPrefs(ctx, businessId, ctx.tenant.userId, current, { autonomy, ...(repliesOn ? { autonomySince: Date.now() } : {}) });
     if (types.some(isPostType)) {

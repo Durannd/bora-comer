@@ -1,0 +1,351 @@
+// Dossiê do negócio: junta, num só lugar, o que cada agente mediu (Instagram, Vera, Theo, Lia, Radar, links)
+// e devolve fatos prontos para citar. Puro e testável: quem lê o banco é convex/dossie.ts.
+// Regra anti-alucinação: todo número que a Nina/Maya/Davi citam sai de `fatos` (o modelo escolhe pelo índice).
+
+export type Formato = "reel" | "carrossel" | "foto";
+type FormatStat = { count: number; avgReach: number; avgInteractions: number };
+
+export type DossieInput = {
+  now: number;
+  business: { name: string };
+  social?: {
+    at: number;
+    followers: number;
+    reach: number;
+    engaged: number;
+    accountInsightsOk: boolean;
+    byFormat: Record<Formato, FormatStat>;
+    byHour: Array<{ hour: number; avgInteractions: number; count: number }>;
+    topMedia: Array<{ caption: string; format: Formato; reach: number; interactions: number }>;
+  } | null;
+  /** Seguidores em snapshots anteriores (qualquer ordem). */
+  followersHistory?: Array<{ at: number; followers: number }>;
+  visibility?: {
+    createdAt: number;
+    score?: number;
+    mentionRate?: number;
+    shareOfVoice?: Array<{ name: string; share: number; own: boolean }>;
+    prompts: Array<{ prompt: string; intent: string; samples: Array<{ mentioned: boolean; restaurants: Array<{ name: string }> }> }>;
+  } | null;
+  competitors: Array<{
+    id: string;
+    name: string;
+    rating: number;
+    reviewCount: number;
+    postsPerWeek: number;
+    topFormats: string[];
+    strengths: string[];
+    notes: string;
+  }>;
+  /** Sinais analisados (próprios e de concorrentes: `competitorId`). */
+  signals: Array<{ competitorId?: string; rating?: number; sentiment?: "positivo" | "neutro" | "negativo"; themes?: string[]; date: number }>;
+  trends: Array<{ label: string; angle: string; score: number; status: string; deadline: number }>;
+  /** Posts do negócio (para frequência): status + quando foi/vai ao ar. */
+  posts: Array<{ status: string; publishedAt?: number; scheduledFor: number }>;
+  links: Array<{ label: string; origin: string; clicks30d: number }>;
+};
+
+export type Fato = { texto: string; meta: Meta; fonte: "instagram" | "vera" | "concorrentes" | "avaliacoes" | "tendencias" | "benchmarks" | "links" };
+export type Meta = "alcance" | "engajamento" | "seguidores" | "cliques_whatsapp" | "visibilidade_ia" | "reputacao" | "frequencia";
+
+export type Dossie = {
+  instagram: {
+    followers: number;
+    followersDelta: number | null;
+    formatos: Array<{ format: Formato; count: number; avgReach: number; avgInteractions: number }>;
+    melhorFormato: { format: Formato; vs: Formato; ratio: number; metric: "alcance" | "engajamento" } | null;
+    topPosts: Array<{ caption: string; format: Formato; reach: number }>;
+    melhoresHoras: number[];
+  } | null;
+  visibilidade: {
+    score: number | null;
+    mentionRate: number | null;
+    /** Perguntas em que a marca não apareceu em nenhuma resposta (e quem apareceu no lugar). */
+    perguntasSemMarca: Array<{ question: string; intent: string; quemAparece: string[] }>;
+    shareOfVoice: Array<{ name: string; share: number; own: boolean }>;
+  } | null;
+  concorrentes: Array<{ id: string; name: string; forcas: string[]; formatos: string[]; pontoFraco: string | null; notas: string }>;
+  avaliacoes: { elogios: Array<{ tema: string; count: number }>; reclamacoes: Array<{ tema: string; count: number }>; total: number };
+  tendencias: Array<{ label: string; angle: string; score: number }>;
+  benchmarks: {
+    nota: number | null;
+    notaMediaConcorrentes: number | null;
+    postsPorSemana: number;
+    postsPorSemanaConcorrentes: number | null;
+  };
+  links: { clicks30d: number; top: Array<{ label: string; clicks: number }> };
+  fatos: Fato[];
+};
+
+const DAY = 86400000;
+const FORMAT_LABEL: Record<Formato, string> = { reel: "Reel", carrossel: "carrossel", foto: "foto" };
+export const THEME_LABEL: Record<string, string> = {
+  entrega: "entrega",
+  atendimento: "atendimento",
+  sabor: "sabor",
+  preco: "preço",
+  porcao: "porção",
+  ambiente: "ambiente",
+  tempo_espera: "tempo de espera",
+  cardapio: "cardápio",
+  embalagem: "embalagem",
+  cobranca: "cobrança",
+  horario: "horário",
+  geral: "geral",
+};
+const themeLabel = (t: string) => THEME_LABEL[t] ?? t.replace(/_/g, " ");
+const INTENT_LABEL: Record<string, string> = { descoberta: "onde comer", prato: "prato", atributo: "atributo", marca: "marca" };
+
+/** "2,1" no padrão brasileiro. */
+export const ratioLabel = (n: number) => n.toFixed(1).replace(".", ",");
+const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+/** Formato que rende mais na página, comparado ao que rende menos (só com 2+ posts de cada e base > 0). */
+export function compareFormats(
+  byFormat: Record<Formato, FormatStat>,
+  metric: "alcance" | "engajamento" = "alcance",
+): { format: Formato; vs: Formato; ratio: number; metric: "alcance" | "engajamento" } | null {
+  const key = metric === "alcance" ? "avgReach" : "avgInteractions";
+  const rows = (Object.keys(byFormat) as Formato[])
+    .map((f) => ({ f, n: byFormat[f].count, v: byFormat[f][key] }))
+    .filter((r) => r.n >= 2 && r.v > 0)
+    .sort((a, b) => b.v - a.v);
+  if (rows.length < 2) return null;
+  const best = rows[0];
+  const worst = rows[rows.length - 1];
+  const ratio = round1(best.v / worst.v);
+  return ratio >= 1.2 ? { format: best.f, vs: worst.f, ratio, metric } : null;
+}
+
+/** Temas recorrentes nas avaliações: elogios (2+ positivas) e reclamações (2+ negativas). */
+export function reviewThemes(signals: DossieInput["signals"]): Dossie["avaliacoes"] {
+  const pos = new Map<string, number>();
+  const neg = new Map<string, number>();
+  let total = 0;
+  for (const s of signals) {
+    if (s.competitorId || !s.sentiment) continue;
+    total++;
+    const bucket = s.sentiment === "positivo" ? pos : s.sentiment === "negativo" ? neg : null;
+    if (!bucket) continue;
+    for (const t of new Set(s.themes ?? [])) if (t !== "geral") bucket.set(t, (bucket.get(t) ?? 0) + 1);
+  }
+  const top = (m: Map<string, number>) =>
+    [...m.entries()]
+      .filter(([, c]) => c >= 2)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 3)
+      .map(([tema, count]) => ({ tema: themeLabel(tema), count }));
+  return { elogios: top(pos), reclamacoes: top(neg), total };
+}
+
+/** Ponto fraco do concorrente: tema com mais reclamações nas avaliações DELE (2+), ou null. */
+function competitorWeakness(id: string, signals: DossieInput["signals"]): string | null {
+  const neg = new Map<string, number>();
+  for (const s of signals) {
+    if (s.competitorId !== id || s.sentiment !== "negativo") continue;
+    for (const t of new Set(s.themes ?? [])) if (t !== "geral") neg.set(t, (neg.get(t) ?? 0) + 1);
+  }
+  const worst = [...neg.entries()].sort((a, b) => b[1] - a[1])[0];
+  return worst && worst[1] >= 2 ? `${worst[1]} reclamações de ${themeLabel(worst[0])} nas avaliações` : null;
+}
+
+export function buildDossie(input: DossieInput): Dossie {
+  const { now } = input;
+  const fatos: Fato[] = [];
+
+  // Instagram (só números reais: sem insights da conta, alcance/engajamento ficam de fora).
+  let instagram: Dossie["instagram"] = null;
+  const s = input.social;
+  if (s) {
+    const formatos = (Object.keys(s.byFormat) as Formato[])
+      .map((f) => ({ format: f, ...s.byFormat[f] }))
+      .filter((f) => f.count > 0)
+      .map((f) => ({ format: f.format, count: f.count, avgReach: Math.round(f.avgReach), avgInteractions: Math.round(f.avgInteractions) }));
+    const melhorFormato = compareFormats(s.byFormat, "alcance") ?? compareFormats(s.byFormat, "engajamento");
+    const older = (input.followersHistory ?? []).filter((h) => h.at < s.at - 5 * DAY).sort((a, b) => b.at - a.at)[0];
+    const followersDelta = older ? s.followers - older.followers : null;
+    const melhoresHoras = [...s.byHour]
+      .filter((h) => h.count >= 2 && h.avgInteractions > 0)
+      .sort((a, b) => b.avgInteractions - a.avgInteractions)
+      .slice(0, 2)
+      .map((h) => h.hour);
+    instagram = {
+      followers: s.followers,
+      followersDelta,
+      formatos,
+      melhorFormato,
+      topPosts: s.topMedia.slice(0, 3).map((m) => ({ caption: m.caption.slice(0, 80), format: m.format, reach: m.reach })),
+      melhoresHoras,
+    };
+    if (melhorFormato)
+      fatos.push({
+        texto: `${FORMAT_LABEL[melhorFormato.format]} tem ${ratioLabel(melhorFormato.ratio)}x o ${melhorFormato.metric} de ${FORMAT_LABEL[melhorFormato.vs]} na sua página`,
+        meta: melhorFormato.metric === "alcance" ? "alcance" : "engajamento",
+        fonte: "instagram",
+      });
+    if (melhoresHoras.length)
+      fatos.push({ texto: `seus posts engajam mais às ${melhoresHoras.map((h) => `${h}h`).join(" e ")}`, meta: "engajamento", fonte: "instagram" });
+    if (followersDelta !== null && followersDelta !== 0)
+      fatos.push({
+        texto: `a página ${followersDelta > 0 ? "ganhou" : "perdeu"} ${Math.abs(followersDelta)} seguidores desde a última medição`,
+        meta: "seguidores",
+        fonte: "instagram",
+      });
+  }
+
+  // Vera: perguntas em que a IA não cita a marca.
+  let visibilidade: Dossie["visibilidade"] = null;
+  const vr = input.visibility;
+  if (vr) {
+    const perguntasSemMarca = vr.prompts
+      .filter((p) => p.intent !== "marca" && p.samples.length > 0 && p.samples.every((x) => !x.mentioned))
+      .map((p) => {
+        const names = new Map<string, number>();
+        for (const x of p.samples) for (const r of x.restaurants) names.set(r.name, (names.get(r.name) ?? 0) + 1);
+        return {
+          question: p.prompt,
+          intent: p.intent,
+          quemAparece: [...names.entries()]
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 3)
+            .map(([n]) => n),
+        };
+      })
+      .slice(0, 4);
+    visibilidade = {
+      score: typeof vr.score === "number" ? Math.round(vr.score) : null,
+      mentionRate: typeof vr.mentionRate === "number" ? vr.mentionRate : null,
+      perguntasSemMarca,
+      shareOfVoice: (vr.shareOfVoice ?? []).slice(0, 4),
+    };
+    for (const q of perguntasSemMarca.slice(0, 2))
+      fatos.push({
+        texto: `a IA não cita ${input.business.name} quando perguntam "${q.question}"${q.quemAparece.length ? ` (cita ${q.quemAparece.slice(0, 2).join(", ")})` : ""}`,
+        meta: "visibilidade_ia",
+        fonte: "vera",
+      });
+    const own = visibilidade.shareOfVoice.find((x) => x.own);
+    const leader = visibilidade.shareOfVoice.find((x) => !x.own);
+    if (leader && (!own || leader.share > own.share))
+      fatos.push({
+        texto: `${leader.name} aparece em ${Math.round(leader.share * 100)}% das citações das IAs, você em ${Math.round((own?.share ?? 0) * 100)}%`,
+        meta: "visibilidade_ia",
+        fonte: "vera",
+      });
+  }
+
+  // Concorrentes (Theo) + ponto fraco tirado das avaliações deles.
+  const concorrentes = input.competitors.slice(0, 5).map((c) => ({
+    id: c.id,
+    name: c.name,
+    forcas: c.strengths.slice(0, 3),
+    formatos: c.topFormats.slice(0, 3),
+    pontoFraco: competitorWeakness(c.id, input.signals),
+    notas: c.notes.slice(0, 160),
+  }));
+  for (const c of concorrentes.filter((c) => c.formatos.length).slice(0, 2))
+    fatos.push({ texto: `${c.name} se destaca com ${c.formatos[0]}`, meta: "alcance", fonte: "concorrentes" });
+
+  // Avaliações (Lia): elogios e reclamações recorrentes.
+  const avaliacoes = reviewThemes(input.signals);
+  for (const e of avaliacoes.elogios.slice(0, 2))
+    fatos.push({ texto: `${e.count} avaliações elogiam o ${e.tema}`, meta: "reputacao", fonte: "avaliacoes" });
+  if (avaliacoes.reclamacoes[0])
+    fatos.push({
+      texto: `${avaliacoes.reclamacoes[0].count} avaliações reclamam de ${avaliacoes.reclamacoes[0].tema}`,
+      meta: "reputacao",
+      fonte: "avaliacoes",
+    });
+
+  // Tendências ativas (Radar).
+  const tendencias = input.trends
+    .filter((t) => t.status === "ativa" && t.deadline > now)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3)
+    .map((t) => ({ label: t.label, angle: t.angle.slice(0, 140), score: Math.round(t.score * 100) / 100 }));
+  if (tendencias[0]) fatos.push({ texto: `"${tendencias[0].label}" está em alta agora`, meta: "alcance", fonte: "tendencias" });
+
+  // Benchmarks: nota e frequência vs concorrentes (0 = desconhecido, fica fora da média).
+  const ownRatings = input.signals.filter((x) => !x.competitorId && typeof x.rating === "number").map((x) => x.rating!);
+  const nota = ownRatings.length ? round1(avg(ownRatings)!) : null;
+  const rated = input.competitors.filter((c) => c.rating > 0);
+  const notaMediaConcorrentes = rated.length ? round1(avg(rated.map((c) => c.rating))!) : null;
+  const recentPosts = input.posts.filter((p) => {
+    const at = p.publishedAt ?? p.scheduledFor;
+    return ["agendado", "publicando", "publicado"].includes(p.status) && at > now - 28 * DAY && at <= now + 7 * DAY;
+  }).length;
+  const postsPorSemana = round1(recentPosts / 4);
+  const freq = input.competitors.filter((c) => c.postsPerWeek > 0);
+  const postsPorSemanaConcorrentes = freq.length ? round1(avg(freq.map((c) => c.postsPerWeek))!) : null;
+  const benchmarks = { nota, notaMediaConcorrentes, postsPorSemana, postsPorSemanaConcorrentes };
+  if (nota !== null && notaMediaConcorrentes !== null && nota !== notaMediaConcorrentes)
+    fatos.push({
+      texto: `sua nota é ${ratioLabel(nota)}, a média dos concorrentes é ${ratioLabel(notaMediaConcorrentes)}`,
+      meta: "reputacao",
+      fonte: "benchmarks",
+    });
+  if (postsPorSemanaConcorrentes !== null && postsPorSemana < postsPorSemanaConcorrentes)
+    fatos.push({
+      texto: `você posta ${ratioLabel(postsPorSemana)} vezes por semana, os concorrentes ${ratioLabel(postsPorSemanaConcorrentes)}`,
+      meta: "frequencia",
+      fonte: "benchmarks",
+    });
+
+  // Cliques reais nos links /r/.
+  const clicks30d = input.links.reduce((a, l) => a + l.clicks30d, 0);
+  const top = input.links
+    .filter((l) => l.clicks30d > 0)
+    .sort((a, b) => b.clicks30d - a.clicks30d)
+    .slice(0, 3)
+    .map((l) => ({ label: l.label.slice(0, 60), clicks: l.clicks30d }));
+  if (top[0]) fatos.push({ texto: `"${top[0].label}" levou ${top[0].clicks} cliques no WhatsApp em 30 dias`, meta: "cliques_whatsapp", fonte: "links" });
+
+  return { instagram, visibilidade, concorrentes, avaliacoes, tendencias, benchmarks, links: { clicks30d, top }, fatos };
+}
+
+/** Texto curto para prompt (≤ ~2.500 caracteres): fatos numerados primeiro, depois o resto. */
+export function dossieToPrompt(d: Dossie, max = 2500): string {
+  const lines: string[] = [];
+  if (d.fatos.length) {
+    lines.push("FATOS (cite pelo número; não invente outros números):");
+    d.fatos.forEach((f, i) => lines.push(`[${i}] ${f.texto} (meta: ${f.meta})`));
+  }
+  if (d.instagram) {
+    const ig = d.instagram;
+    const fmt = ig.formatos.map((f) => `${FORMAT_LABEL[f.format]} ${f.count} posts, alcance médio ${f.avgReach}`).join("; ");
+    lines.push(`INSTAGRAM: ${ig.followers} seguidores${ig.followersDelta !== null ? ` (${ig.followersDelta >= 0 ? "+" : ""}${ig.followersDelta})` : ""}. ${fmt}.`);
+    if (ig.topPosts.length) lines.push(`Top posts: ${ig.topPosts.map((p) => `${FORMAT_LABEL[p.format]} "${p.caption.slice(0, 50)}" (${p.reach})`).join(" | ")}`);
+  }
+  if (d.visibilidade?.perguntasSemMarca.length)
+    lines.push(
+      `IA NÃO CITA A MARCA EM: ${d.visibilidade.perguntasSemMarca.map((q) => `"${q.question}" (${INTENT_LABEL[q.intent] ?? q.intent})`).join("; ")}`,
+    );
+  if (d.concorrentes.length)
+    lines.push(
+      `CONCORRENTES: ${d.concorrentes
+        .map((c) => `${c.name}: forte em ${c.forcas.slice(0, 2).join(", ") || "—"}; formatos ${c.formatos.join(", ") || "—"}${c.pontoFraco ? `; fraco: ${c.pontoFraco}` : ""}`)
+        .join(" | ")}`,
+    );
+  if (d.avaliacoes.elogios.length || d.avaliacoes.reclamacoes.length)
+    lines.push(
+      `AVALIAÇÕES: elogios ${d.avaliacoes.elogios.map((e) => `${e.tema} (${e.count})`).join(", ") || "—"}; reclamações ${d.avaliacoes.reclamacoes.map((e) => `${e.tema} (${e.count})`).join(", ") || "—"}`,
+    );
+  if (d.tendencias.length) lines.push(`TENDÊNCIAS: ${d.tendencias.map((t) => `${t.label} — ${t.angle}`).join(" | ")}`);
+  const b = d.benchmarks;
+  lines.push(
+    `BENCHMARK: nota ${b.nota ?? "—"} vs concorrentes ${b.notaMediaConcorrentes ?? "—"}; posts/semana ${b.postsPorSemana} vs ${b.postsPorSemanaConcorrentes ?? "—"}; cliques WhatsApp 30d ${d.links.clicks30d}`,
+  );
+  let out = "";
+  for (const l of lines) {
+    if (out.length + l.length + 1 > max) break;
+    out += `${l}\n`;
+  }
+  return out.trimEnd();
+}
+
+/** Fato escolhido pelo modelo (índice), com limite; fora da lista cai no primeiro da meta pedida ou no primeiro. */
+export function pickFato(d: Pick<Dossie, "fatos">, index: number | undefined, prefer?: Fato["fonte"]): Fato | null {
+  if (typeof index === "number" && Number.isInteger(index) && d.fatos[index]) return d.fatos[index];
+  return (prefer && d.fatos.find((f) => f.fonte === prefer)) || d.fatos[0] || null;
+}

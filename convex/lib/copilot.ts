@@ -832,6 +832,8 @@ const PREMATURE_DONE = [
   /^\s*(?:pronto|feito|prontinho)\s*[!.,:]/i,
   /\bj[áa]\s+(?:foi\s+)?(?:fiz|feito|pedi|pedido|marquei|marcad[ao]|aprovei|aprovad[ao]|adicionei|adicionad[ao]|registrei|registrad[ao]|coloquei|criei|criad[ao]|rodei|iniciei|iniciad[ao])\b/i,
   /\b(?:est[áa]|ficou)\s+pront[ao]\b/i,
+  // "Marquei a ação como feita." no começo da frase, com o cartão ainda esperando.
+  /^\s*(?:marquei|aprovei|adicionei|registrei|coloquei|criei|rodei|iniciei|publiquei|agendei|reagendei|rejeitei|convidei|anotei|gerei|pedi|mudei|ajustei|salvei|deixei|liguei|desliguei|respondi|tirei|dispensei)\b/i,
   /\b(?:a\s+nina|o\s+agente|a\s+maya|a\s+lia)\s+j[áa]\s+(?:come[çc]ou|est[áa]\s+trabalhando)\b/i,
 ];
 

@@ -49,6 +49,8 @@ describe("copiloto: 'Feito!' antes da confirmação", () => {
   it("com cartão pendente, tira as frases que dão a ação como feita", () => {
     expect(dropPrematureDone("Feito! Já pedi à Nina o roteiro. Confirme no cartão abaixo.", true)).toBe("Confirme no cartão abaixo.");
     expect(dropPrematureDone("Pronto, está pronto.", true)).toBe("Posso fazer isso por você? Confirme no cartão abaixo.");
+    expect(dropPrematureDone("Marquei a ação como feita. Confirme no cartão abaixo.", true)).toBe("Confirme no cartão abaixo.");
+    expect(dropPrematureDone("Marquei a ação como feita.", false)).toBe("Marquei a ação como feita.");
     expect(dropPrematureDone("Posso pedir à Nina? Confirme no cartão abaixo.", true)).toBe(
       "Posso pedir à Nina? Confirme no cartão abaixo.",
     );

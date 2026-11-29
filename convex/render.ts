@@ -1,0 +1,353 @@
+// Render NO SERVIDOR, sem ninguém abrir o navegador: o Convex monta as props (a mesma montagem do
+// Estúdio), chama a rota do Next (app/api/render → Remotion no Vercel Sandbox), acompanha e grava o
+// resultado nos MESMOS campos do render no navegador: MP4 do Reel via applyVideoRender (render.url) e
+// JPEGs do feed em slideImages. Sem a rota configurada, `requestRenderForPost` devolve
+// { ok: false, fallback: "previa" } e o fluxo do WhatsApp manda o link /previa (render no celular).
+//
+// API para o WhatsApp/copiloto: internal.render.requestRenderForPost({ postId, notifyUserId? }).
+// Com notifyUserId, quem pediu recebe a prévia pronta (whatsapp.sendPostPreview) no fim.
+import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { applyVideoRender } from "./posts";
+import { publicMediaUrl } from "./media";
+import {
+  afterFailure,
+  pollStep,
+  POLL_INTERVAL_MS,
+  reelInputProps,
+  renderEndpoint,
+  renderInFlight,
+  slidesMediaIds,
+  startAttempt,
+  type JobStatus,
+  type RenderKind,
+  type ServerRender,
+  type SlideMediaInput,
+  type SlidesInputProps,
+} from "./lib/render";
+import { deriveSlides, normalizeSlides, validateSlides, type Slide } from "./lib/slides";
+
+type Loaded = {
+  post: Doc<"posts">;
+  takes: Array<Doc<"posts">["takes"][number] & { kind: "image" | "video"; url: string | null }>;
+  handle: string | null;
+} | null;
+type Begin = { started: boolean; kind: RenderKind; status: ServerRender["status"] };
+
+export type RenderRequestResult =
+  | { ok: true; kind: RenderKind; status: "fila" | "renderizando"; already?: boolean }
+  | { ok: false; fallback: "previa"; reason: string };
+
+const kindOf = (post: Pick<Doc<"posts">, "format">): RenderKind => (post.format === "reel" ? "reel" : "slides");
+
+async function mediaUrl(ctx: QueryCtx | MutationCtx, media: Doc<"media"> | null): Promise<string | null> {
+  if (!media) return null;
+  if (media.storageId) return await ctx.storage.getUrl(media.storageId);
+  return media.publicPath ? publicMediaUrl(media.publicPath) : null;
+}
+
+// ---------- leitura / estado ----------
+
+export const loadForRender = internalQuery({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }): Promise<Loaded> => {
+    const post = await ctx.db.get(postId);
+    if (!post) return null;
+    const business = await ctx.db.get(post.businessId);
+    const takes = await Promise.all(
+      post.takes.map(async (t) => {
+        const m = await ctx.db.get(t.mediaId);
+        return { ...t, kind: m?.kind === "video" ? ("video" as const) : ("image" as const), url: await mediaUrl(ctx, m) };
+      }),
+    );
+    return { post, takes, handle: business?.ctas.instagram ?? null };
+  },
+});
+
+const stateValidator = v.object({
+  kind: v.union(v.literal("reel"), v.literal("slides")),
+  status: v.union(v.literal("fila"), v.literal("renderizando"), v.literal("pronto"), v.literal("erro")),
+  jobId: v.optional(v.string()),
+  error: v.optional(v.string()),
+  progress: v.optional(v.number()),
+  attempts: v.number(),
+  startedAt: v.number(),
+  finishedAt: v.optional(v.number()),
+});
+
+/** Grava o estado preservando quem pediu (notifyUserId). */
+async function patchState(ctx: MutationCtx, post: Doc<"posts">, next: ServerRender) {
+  const clean = Object.fromEntries(Object.entries(next).filter(([, value]) => value !== undefined)) as ServerRender;
+  const notifyUserId = post.serverRender?.notifyUserId;
+  await ctx.db.patch(post._id, { serverRender: { ...clean, ...(notifyUserId ? { notifyUserId } : {}) } });
+}
+
+/** Abre uma tentativa. `retry` = retentativa automática (soma 1); senão não empilha sobre um render andando. */
+export const begin = internalMutation({
+  args: { postId: v.id("posts"), notifyUserId: v.optional(v.id("users")), retry: v.optional(v.boolean()) },
+  handler: async (ctx, { postId, notifyUserId, retry }): Promise<Begin> => {
+    const post = await ctx.db.get(postId);
+    if (!post) throw new ConvexError("Post não encontrado.");
+    if (post.status === "publicado" || post.status === "rejeitado") throw new ConvexError("Este post já saiu da fila.");
+    const kind = kindOf(post);
+    const now = Date.now();
+    const current = post.serverRender;
+    if (!retry && renderInFlight(current, now)) {
+      // Já está andando: só acrescenta quem quer ser avisado.
+      if (notifyUserId && current) await ctx.db.patch(postId, { serverRender: { ...current, notifyUserId } });
+      return { started: false, kind, status: current!.status };
+    }
+    const next = startAttempt(kind, now, current, retry);
+    await ctx.db.patch(postId, {
+      serverRender: { ...next, ...((notifyUserId ?? current?.notifyUserId) ? { notifyUserId: notifyUserId ?? current?.notifyUserId } : {}) },
+    });
+    return { started: true, kind, status: next.status };
+  },
+});
+
+export const update = internalMutation({
+  args: { postId: v.id("posts"), state: stateValidator },
+  handler: async (ctx, { postId, state }) => {
+    const post = await ctx.db.get(postId);
+    if (post) await patchState(ctx, post, state);
+  },
+});
+
+/** Falhou: uma retentativa automática; depois "erro" (o fluxo cai no link /previa). */
+export const fail = internalMutation({
+  args: { postId: v.id("posts"), error: v.string() },
+  handler: async (ctx, { postId, error }) => {
+    const post = await ctx.db.get(postId);
+    if (!post?.serverRender) return;
+    const { next, retry } = afterFailure(post.serverRender, error, Date.now());
+    if (retry) {
+      await patchState(ctx, post, { ...next, attempts: next.attempts + 1, startedAt: Date.now() });
+      const fn = next.kind === "reel" ? internal.render.requestReelRender : internal.render.requestSlidesRender;
+      await ctx.scheduler.runAfter(POLL_INTERVAL_MS, fn, { postId });
+    } else {
+      await patchState(ctx, post, next);
+    }
+  },
+});
+
+async function done(ctx: MutationCtx, post: Doc<"posts">) {
+  const state = post.serverRender;
+  if (!state) return;
+  await patchState(ctx, post, { ...state, status: "pronto", progress: 1, error: undefined, finishedAt: Date.now() });
+  if (state.notifyUserId)
+    await ctx.scheduler.runAfter(0, internal.whatsapp.sendPostPreview, { businessId: post.businessId, userId: state.notifyUserId, postId: post._id });
+}
+
+/** MP4 do servidor no MESMO fluxo do navegador (posts.applyVideoRender → render.url do Reel). */
+export const finishReel = internalMutation({
+  args: { postId: v.id("posts"), storageId: v.id("_storage") },
+  handler: async (ctx, { postId, storageId }) => {
+    const post = await ctx.db.get(postId);
+    if (!post) {
+      await ctx.storage.delete(storageId).catch(() => undefined);
+      return;
+    }
+    await applyVideoRender(ctx, post, storageId);
+    await done(ctx, (await ctx.db.get(postId))!);
+  },
+});
+
+/** JPEGs dos slides com as mesmas regras de posts.setSlideImages (antes de aprovar, 1 por slide). */
+export const finishSlides = internalMutation({
+  args: { postId: v.id("posts"), storageIds: v.array(v.id("_storage")) },
+  handler: async (ctx, { postId, storageIds }) => {
+    const post = await ctx.db.get(postId);
+    const drop = () => Promise.all(storageIds.map((id) => ctx.storage.delete(id).catch(() => undefined)));
+    if (!post || post.status !== "aprovacao") {
+      await drop();
+      throw new ConvexError("Só dá para trocar as imagens antes de aprovar.");
+    }
+    if (!post.slides?.length || storageIds.length !== post.slides.length) {
+      await drop();
+      throw new ConvexError("Número de imagens diferente do número de slides.");
+    }
+    for (const id of post.slideImages ?? []) if (!storageIds.includes(id)) await ctx.storage.delete(id).catch(() => undefined);
+    await ctx.db.patch(postId, { slideImages: storageIds });
+    await done(ctx, (await ctx.db.get(postId))!);
+  },
+});
+
+/**
+ * Slides do post para renderizar. Post da Nina sem slides recebe os derivados do roteiro (gancho + texto
+ * de cada corte) — os mesmos que o editor abriria — e eles passam a ser os slides do post.
+ */
+export const ensureSlides = internalMutation({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }): Promise<SlidesInputProps> => {
+    const post = await ctx.db.get(postId);
+    if (!post) throw new ConvexError("Post não encontrado.");
+    let slides = post.slides as Slide[] | undefined;
+    let aspect = post.aspect ?? "4:5";
+    if (!slides?.length) {
+      if (post.status !== "rascunho" && post.status !== "aprovacao") throw new ConvexError("Só dá para gerar slides antes de aprovar.");
+      // O tipo da mídia decide o quadro do vídeo (frameAt), como no Estúdio.
+      const takes = await Promise.all(
+        post.takes.map(async (t) => ({ ...t, kind: (await ctx.db.get(t.mediaId))?.kind === "video" ? ("video" as const) : ("image" as const) })),
+      );
+      const derived = deriveSlides({ ...post, takes });
+      const clean = normalizeSlides(derived.slides);
+      const error = validateSlides(clean);
+      if (error) throw new ConvexError(error);
+      const resolved = [];
+      for (const s of clean) {
+        const media = s.mediaId ? await ctx.db.get(s.mediaId as Id<"media">) : null;
+        resolved.push(media?.publicPath ? { ...s, publicPath: media.publicPath } : s);
+      }
+      for (const id of post.slideImages ?? []) await ctx.storage.delete(id).catch(() => undefined);
+      await ctx.db.patch(postId, { slides: resolved as NonNullable<Doc<"posts">["slides"]>, aspect: derived.aspect, slideImages: undefined });
+      slides = resolved;
+      aspect = derived.aspect;
+    }
+    const media: Record<string, SlideMediaInput> = {};
+    for (const id of slidesMediaIds(slides)) {
+      const m = await ctx.db.get(id as Id<"media">);
+      if (m && m.businessId === post.businessId) media[id] = { url: await mediaUrl(ctx, m), kind: m.kind === "video" ? "video" : "image" };
+    }
+    return { aspect, slides, media };
+  },
+});
+
+// ---------- chamadas à rota do Next ----------
+
+function endpoint() {
+  const e = process.env;
+  return renderEndpoint({ RENDER_API_URL: e.RENDER_API_URL, APP_URL: e.APP_URL, SITE_URL: e.SITE_URL, RENDER_SECRET: e.RENDER_SECRET });
+}
+
+type CallResult<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
+
+async function callRender<T>(path: string, init: RequestInit & { timeoutMs: number }): Promise<CallResult<T>> {
+  const ep = endpoint();
+  if (!ep) return { ok: false, status: 0, error: "render no servidor não configurado (RENDER_SECRET/APP_URL)" };
+  try {
+    const res = await fetch(`${ep.url}${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${ep.secret}`, "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(init.timeoutMs),
+    });
+    const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+    return res.ok ? { ok: true, data } : { ok: false, status: res.status, error: data.error || `HTTP ${res.status}` };
+  } catch (error) {
+    return { ok: false, status: 0, error: (error as Error).message };
+  }
+}
+
+async function download(url: string, contentType: string, timeoutMs: number): Promise<Blob> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+  if (!res.ok) throw new Error(`Não consegui baixar o arquivo renderizado (HTTP ${res.status}).`);
+  return new Blob([await res.arrayBuffer()], { type: contentType });
+}
+
+/** Estado sem o notifyUserId (o validador do `update` só aceita os campos da máquina de estados). */
+function bare(state: NonNullable<Doc<"posts">["serverRender"]>): ServerRender {
+  const { kind, status, jobId, error, progress, attempts, startedAt, finishedAt } = state;
+  return Object.fromEntries(
+    Object.entries({ kind, status, jobId, error, progress, attempts, startedAt, finishedAt }).filter(([, value]) => value !== undefined),
+  ) as ServerRender;
+}
+
+async function failWith(ctx: ActionCtx, postId: Id<"posts">, error: string): Promise<void> {
+  await ctx.runMutation(internal.render.fail, { postId, error });
+}
+
+// ---------- API ----------
+
+/**
+ * Pede o render do post no servidor (Reel → MP4; foto/carrossel → JPEG por slide) e volta logo; o
+ * resultado chega sozinho nos campos do post. Sem a rota pronta (env, Blob ou snapshot), devolve
+ * { ok: false, fallback: "previa" } sem lançar — quem chamou manda o link /previa.
+ */
+export const requestRenderForPost = internalAction({
+  args: { postId: v.id("posts"), notifyUserId: v.optional(v.id("users")) },
+  handler: async (ctx, { postId, notifyUserId }): Promise<RenderRequestResult> => {
+    if (!endpoint()) return { ok: false, fallback: "previa", reason: "render no servidor não configurado" };
+    const health: CallResult<{ ok: boolean }> = await callRender<{ ok: boolean }>("", { method: "GET", timeoutMs: 15_000 });
+    if (!health.ok) return { ok: false, fallback: "previa", reason: health.error };
+    try {
+      const r: Begin = await ctx.runMutation(internal.render.begin, { postId, notifyUserId });
+      if (r.status === "pronto" || r.status === "erro") return { ok: false, fallback: "previa", reason: "estado inesperado" };
+      if (!r.started) return { ok: true, kind: r.kind, status: r.status, already: true };
+      await ctx.scheduler.runAfter(0, r.kind === "reel" ? internal.render.requestReelRender : internal.render.requestSlidesRender, { postId });
+      return { ok: true, kind: r.kind, status: "fila" };
+    } catch (error) {
+      return { ok: false, fallback: "previa", reason: (error as Error).message };
+    }
+  },
+});
+
+/** Dispara o MP4 do Reel (detached) e agenda o acompanhamento a cada ~10 s (máx. ~10 min). */
+export const requestReelRender = internalAction({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }): Promise<void> => {
+    const data: Loaded = await ctx.runQuery(internal.render.loadForRender, { postId });
+    if (!data || data.post.format !== "reel") return;
+    if (!data.post.serverRender) await ctx.runMutation(internal.render.begin, { postId });
+    const fresh: Loaded = await ctx.runQuery(internal.render.loadForRender, { postId });
+    const state = bare(fresh!.post.serverRender!);
+    const inputProps = reelInputProps({ takes: data.takes, hook: data.post.hook, cta: data.post.cta }, data.handle);
+    if (!inputProps.takes.length) return await failWith(ctx, postId, "O Reel não tem mídia com endereço público.");
+    const res: CallResult<{ id: string }> = await callRender<{ id: string }>("", { method: "POST", body: JSON.stringify({ kind: "reel", inputProps }), timeoutMs: 120_000 });
+    if (!res.ok) return await failWith(ctx, postId, res.error);
+    await ctx.runMutation(internal.render.update, { postId, state: { ...state, status: "renderizando", jobId: res.data.id, progress: 0 } });
+    await ctx.scheduler.runAfter(POLL_INTERVAL_MS, internal.render.pollReel, { postId, jobId: res.data.id });
+  },
+});
+
+export const pollReel = internalAction({
+  args: { postId: v.id("posts"), jobId: v.string() },
+  handler: async (ctx, { postId, jobId }): Promise<void> => {
+    const data: Loaded = await ctx.runQuery(internal.render.loadForRender, { postId });
+    const state: ServerRender | undefined = data?.post.serverRender ? bare(data.post.serverRender) : undefined;
+    // Outro render começou por cima (ou o post sumiu): este acompanhamento para aqui.
+    if (!state || state.jobId !== jobId || state.status !== "renderizando") return;
+    const res: CallResult<JobStatus> = await callRender<JobStatus>(`/${encodeURIComponent(jobId)}`, { method: "GET", timeoutMs: 30_000 });
+    // Falha só de consulta (rede/502): conta como "ainda renderizando" até o teto de tempo.
+    const job: JobStatus = res.ok ? res.data : { status: "renderizando", progress: state.progress ?? 0 };
+    const step = pollStep(job, state.startedAt, Date.now());
+    if (step === "esperar") {
+      if (job.status === "renderizando" && job.progress !== state.progress)
+        await ctx.runMutation(internal.render.update, { postId, state: { ...state, progress: job.progress } });
+      await ctx.scheduler.runAfter(POLL_INTERVAL_MS, internal.render.pollReel, { postId, jobId });
+      return;
+    }
+    if (step === "falhou" || step === "estourou")
+      return await failWith(ctx, postId, job.status === "erro" ? job.error : "O render passou de 10 minutos.");
+    if (job.status !== "pronto") return;
+    try {
+      const storageId = await ctx.storage.store(await download(job.url, "video/mp4", 120_000));
+      await ctx.runMutation(internal.render.finishReel, { postId, storageId });
+    } catch (error) {
+      await failWith(ctx, postId, (error as Error).message);
+    }
+  },
+});
+
+/** Gera os JPEGs dos slides (síncrono na rota, até ~5 min) e grava em slideImages. */
+export const requestSlidesRender = internalAction({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }): Promise<void> => {
+    const data: Loaded = await ctx.runQuery(internal.render.loadForRender, { postId });
+    if (!data || data.post.format === "reel") return;
+    if (!data.post.serverRender) await ctx.runMutation(internal.render.begin, { postId });
+    const fresh: Loaded = await ctx.runQuery(internal.render.loadForRender, { postId });
+    const state = bare(fresh!.post.serverRender!);
+    try {
+      const inputProps: SlidesInputProps = await ctx.runMutation(internal.render.ensureSlides, { postId });
+      await ctx.runMutation(internal.render.update, { postId, state: { ...state, status: "renderizando", progress: 0 } });
+      const res: CallResult<{ urls: string[] }> = await callRender<{ urls: string[] }>("", { method: "POST", body: JSON.stringify({ kind: "slides", inputProps }), timeoutMs: 330_000 });
+      if (!res.ok) return await failWith(ctx, postId, res.error);
+      const storageIds: Id<"_storage">[] = [];
+      for (const url of res.data.urls) storageIds.push(await ctx.storage.store(await download(url, "image/jpeg", 60_000)));
+      await ctx.runMutation(internal.render.finishSlides, { postId, storageIds });
+    } catch (error) {
+      await failWith(ctx, postId, (error as Error).message);
+    }
+  },
+});

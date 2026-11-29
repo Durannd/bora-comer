@@ -325,6 +325,22 @@ export default defineSchema({
     createdByUserId: v.optional(v.id("users")),
     // Diário do dia (convex/diary): o roteiro usou o que o dono anotou hoje → "baseado no diário de hoje".
     usedDiary: v.optional(v.boolean()),
+    // Render no servidor (convex/render.ts → Remotion no Vercel Sandbox). O resultado cai nos MESMOS
+    // campos do render no navegador (render.url do Reel, slideImages do feed); aqui só o andamento.
+    serverRender: v.optional(
+      v.object({
+        kind: v.union(v.literal("reel"), v.literal("slides")),
+        status: v.union(v.literal("fila"), v.literal("renderizando"), v.literal("pronto"), v.literal("erro")),
+        jobId: v.optional(v.string()),
+        error: v.optional(v.string()),
+        progress: v.optional(v.number()),
+        attempts: v.number(),
+        startedAt: v.number(),
+        finishedAt: v.optional(v.number()),
+        // Quem pediu pelo WhatsApp: recebe a prévia (vídeo/imagens) quando ficar pronto.
+        notifyUserId: v.optional(v.id("users")),
+      }),
+    ),
   }).index("by_business", ["businessId", "createdAt"]),
 
   agentRuns: defineTable({

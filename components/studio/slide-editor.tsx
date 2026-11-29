@@ -78,7 +78,7 @@ import {
   type TextLayer,
 } from "@/convex/lib/slides";
 import { cn } from "@/lib/utils";
-import { GuardChips } from "./guard-chips";
+import { GuardChips, useProfileText } from "./guard-chips";
 import { MediaPicker } from "./media-picker";
 import { downloadBlob, pause, renderSlide, type MediaSource, type ResolveMedia } from "./render-slide";
 import { SlideCanvas, SlideThumb } from "./slide-canvas";
@@ -624,15 +624,6 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
       </div>
     </div>
   );
-}
-
-/** Mesmo texto de perfil que a Nina usa na trava anti-promessa (objetivo, canais e ofertas cadastradas). */
-function useProfileText(business: Doc<"businesses">): string {
-  const knowledge = useQuery(api.knowledge.list, { businessId: business._id });
-  return `${business.goal} ${JSON.stringify(business.ctas)} ${(knowledge ?? [])
-    .filter((k) => k.kind === "oferta")
-    .map((k) => k.text)
-    .join(" ")}`;
 }
 
 function SlideStrip({

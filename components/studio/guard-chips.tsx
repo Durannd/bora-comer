@@ -1,7 +1,30 @@
 "use client";
 
+import { useQuery } from "convex/react";
 import { AlertTriangle } from "lucide-react";
+import { api } from "@/convex/_generated/api";
+import type { Doc } from "@/convex/_generated/dataModel";
 import { clichesIn, inventedPromises } from "@/convex/lib/guards";
+
+/** Mesmo texto de perfil que a Nina usa na trava anti-promessa (objetivo, canais e ofertas cadastradas). */
+export function useProfileText(business: Doc<"businesses">): string {
+  const knowledge = useQuery(api.knowledge.list, { businessId: business._id });
+  return `${business.goal} ${JSON.stringify(business.ctas)} ${(knowledge ?? [])
+    .filter((k) => k.kind === "oferta")
+    .map((k) => k.text)
+    .join(" ")}`;
+}
+
+/** Resumo de uma linha das travas para o card compacto (o detalhe fica na gaveta). */
+export function guardSummary(text: string, profileText: string): string | null {
+  const promises = inventedPromises(text, profileText).length;
+  const cliches = clichesIn(text).length;
+  const parts = [
+    promises && `${promises} ${promises === 1 ? "promessa não cadastrada" : "promessas não cadastradas"}`,
+    cliches && `${cliches} ${cliches === 1 ? "clichê" : "clichês"}`,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
+}
 
 /** Mesmas travas da Nina (convex/lib/guards), rodando no navegador enquanto o dono edita. */
 export function GuardChips({ text, profileText }: { text: string; profileText: string }) {

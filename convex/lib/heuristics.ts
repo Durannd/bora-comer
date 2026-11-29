@@ -93,7 +93,7 @@ export function heuristicReply(r: ReplyInput, whatsapp?: string | null): string 
       : `Sentimos muito pelo transtorno. Por favor, nos chame no ${contato} com o número do pedido para conferirmos e resolvermos isso.`;
   }
   const theme = (r.themes ?? ["geral"])[0] ?? "geral";
-  return `Obrigado por contar como foi — ${theme === "geral" ? "isso" : theme.replace("_", " ")} não é o padrão que queremos. Já passamos para a equipe e vamos ajustar.`;
+  return `Obrigado por contar como foi. ${theme === "geral" ? "Isso" : theme.charAt(0).toUpperCase() + theme.slice(1).replace("_", " ")} não é o padrão que queremos. Já passamos para a equipe e vamos ajustar.`;
 }
 
 /** Regras de resposta pública para o prompt da Lia. */

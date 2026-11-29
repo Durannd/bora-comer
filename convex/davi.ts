@@ -93,7 +93,7 @@ export function deterministicInsights(stats: ReputationStats, own: Doc<"signals"
     out.push({
       kind: "forca",
       title: `Clientes amam o ${THEME_LABEL[praised.theme] ?? praised.theme}`,
-      detail: `${praised.positive} menções positivas — é o que o conteúdo deve mostrar.`,
+      detail: `${praised.positive} menções positivas. É o que o conteúdo deve mostrar.`,
       severity: 3,
       evidence: own
         .filter((s) => s.sentiment === "positivo" && s.themes?.includes(praised.theme))
@@ -252,7 +252,7 @@ export const run = internalAction({
         } catch (error) {
           await ctx.runMutation(internal.runs.log, {
             runId,
-            line: `LLM indisponível (${(error as Error).message.slice(0, 120)}) — usando modo determinístico`,
+            line: `LLM indisponível (${(error as Error).message.slice(0, 120)}). Usando modo determinístico`,
           });
         }
       }

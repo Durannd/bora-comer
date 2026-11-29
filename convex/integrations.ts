@@ -110,7 +110,7 @@ export const saveCredential = tenantAction({
   },
   handler: async (ctx, { businessId, provider, secret, config }): Promise<{ ok: true }> => {
     const trimmed = (secret ?? "").trim();
-    if (trimmed.length > 4000) throw new ConvexError("Chave grande demais — confira se colou só a chave.");
+    if (trimmed.length > 4000) throw new ConvexError("Chave grande demais. Confira se colou só a chave.");
     let sealed: { cipherText: string; iv: string; last4: string } | undefined;
     if (trimmed) {
       if (!process.env.INTEGRATIONS_KEY) throw new ConvexError(MISSING_KEY_MESSAGE);

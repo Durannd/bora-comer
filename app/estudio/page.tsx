@@ -213,7 +213,7 @@ function Queue({
               <Clapperboard className="size-6" />
             </span>
             <div className="max-w-md">
-              <p className="font-display text-lg">Nenhum post na fila — peça um à Nina</p>
+              <p className="font-display text-lg">Nenhum post na fila. Peça um à Nina</p>
               <p className="text-muted-foreground mt-1 text-sm">
                 {libraryEmpty
                   ? "Primeiro suba algumas fotos e vídeos reais da casa. A Nina monta o roteiro só com o que você enviar."

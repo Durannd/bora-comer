@@ -58,7 +58,7 @@ export function InstagramPanel({ businessId }: { businessId: Id<"businesses"> })
     setBusy(true);
     try {
       await syncNow({ businessId });
-      toast.success("Lendo o Instagram — os números chegam em instantes");
+      toast.success("Lendo o Instagram. Os números chegam em instantes");
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {

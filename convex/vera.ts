@@ -47,7 +47,7 @@ export async function startVisibility(
       .order("desc")
       .first();
     if (running?.status === "rodando" && running.createdAt > Date.now() - 10 * 60000) {
-      throw new ConvexError("A Vera já está medindo — acompanhe na tela.");
+      throw new ConvexError("A Vera já está medindo. Acompanhe na tela.");
     }
     await consumeBudget(ctx, businessId, 12);
     const runId = await ctx.db.insert("visibilityRuns", {
@@ -363,7 +363,7 @@ export function ruleRecommendations(
     });
   recs.push({
     title: `Responder avaliações citando ${offer.singular} e bairro`,
-    detail: `Ex.: "Que bom que curtiu o ${business.menuHighlights[0] ?? `nosso ${food ? "prato" : "atendimento"}`} aqui no ${business.neighborhood}!" — reforça o que a IA associa à casa.`,
+    detail: `Ex.: "Que bom que curtiu o ${business.menuHighlights[0] ?? `nosso ${food ? "prato" : "atendimento"}`} aqui no ${business.neighborhood}!". Reforça o que a IA associa à casa.`,
     owner: "lia",
     impact: 1,
     effort: 1,
@@ -394,10 +394,10 @@ export const run = internalAction({
       } catch (error) {
         if (!/429|cota|quota|PERMISSION|403/i.test((error as Error).message)) throw error;
         useSearch = false;
-        await log("Cota de busca do Google esgotada — medindo o que o modelo sabe sem busca");
+        await log("Cota de busca do Google esgotada. Medindo o que o modelo sabe sem busca");
         await ctx.runMutation(internal.vera.patchRun, {
           visibilityRunId,
-          patch: { engine: `Gemini sem busca — memória do modelo (${process.env.GEMINI_MODEL || "gemini-3.1-flash-lite"})` },
+          patch: { engine: `Gemini sem busca. Memória do modelo (${process.env.GEMINI_MODEL || "gemini-3.1-flash-lite"})` },
         });
       }
 
@@ -423,7 +423,7 @@ export const run = internalAction({
           });
           extracted = out.samples;
         } catch (error) {
-          await log(`Extração falhou (${(error as Error).message.slice(0, 80)}) — usando detecção por nome`);
+          await log(`Extração falhou (${(error as Error).message.slice(0, 80)}). Usando detecção por nome`);
         }
         const samples = answers.map((a, i) => {
           const ex = extracted.find((e) => e.index === i);

@@ -206,7 +206,7 @@ export function PlanExperience({ businessId, actions }: { businessId: Id<"busine
                 Arraste para o lado<span className="hidden pointer-fine:inline"> ou use ← →</span> para ver as próximas.
               </>
             ) : (
-              "Última ação da semana — bora!"
+              "Última ação da semana. Bora!"
             )}
           </p>
         </div>

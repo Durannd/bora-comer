@@ -215,7 +215,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
   }
 
   function sayTest(text?: string) {
-    const line = text || config?.personality.bordoes.find((b) => b.trim()) || `Oi! Eu sou ${config?.name ?? "o personagem"} — bora?`;
+    const line = text || config?.personality.bordoes.find((b) => b.trim()) || `Oi! Eu sou ${config?.name ?? "o personagem"}. Bora?`;
     setCaption(line);
     setTalking(true);
     setFocus("rosto");
@@ -263,7 +263,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
       setDirty(true);
       setFocus("rosto");
       setExpression("feliz");
-      toast.success("Pronto! Montei o boneco pela sua foto — ajuste o que quiser. A foto já foi apagada.");
+      toast.success("Pronto! Montei o boneco pela sua foto. Ajuste o que quiser. A foto já foi apagada.");
     } catch (error) {
       toast.error(errorMessage(error, "Não consegui ler a foto agora."));
     } finally {

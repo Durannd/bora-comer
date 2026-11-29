@@ -15,7 +15,7 @@ import { errorMessage } from "@/lib/errors";
 type PostFormat = "reel" | "carrossel" | "foto";
 const FORMAT_LABEL: Record<PostFormat, string> = { reel: "Reel", carrossel: "carrossel", foto: "post de foto" };
 
-export const EMPTY_LIBRARY_TEXT = "Sua biblioteca está vazia — suba fotos e vídeos reais em Posts.";
+export const EMPTY_LIBRARY_TEXT = "Sua biblioteca está vazia. Suba fotos e vídeos reais em Posts.";
 
 export function CreatePostButton({
   businessId,
@@ -44,7 +44,7 @@ export function CreatePostButton({
   // Biblioteca sem mídia pronta: em vez de gastar uma chamada, leva o dono para subir fotos reais.
   if (library && !library.hasMedia) {
     const analyzing = library.total > 0;
-    const hint = analyzing ? "Suas mídias ainda estão sendo analisadas — já já dá para criar o post." : EMPTY_LIBRARY_TEXT;
+    const hint = analyzing ? "Suas mídias ainda estão sendo analisadas. Já já dá para criar o post." : EMPTY_LIBRARY_TEXT;
     if (pathname.startsWith("/estudio")) {
       return (
         <Button size={size} variant="outline" disabled title={hint} aria-label={`${label}: ${hint}`}>

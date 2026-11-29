@@ -40,7 +40,7 @@ export const watchdog = internalMutation({
         .take(100);
       for (const r of runs)
         if (r.status === "rodando" && r.startedAt < cutoff)
-          await ctx.db.patch(r._id, { status: "erro", detail: "Tempo esgotado — tente de novo", finishedAt: Date.now() });
+          await ctx.db.patch(r._id, { status: "erro", detail: "Tempo esgotado. Tente de novo", finishedAt: Date.now() });
       // Coletas de avaliações (Apify/Places/Instagram) presas também liberam a trava de execução duplicada.
       const ingest = await ctx.db
         .query("ingestRuns")
@@ -49,7 +49,7 @@ export const watchdog = internalMutation({
         .take(50);
       for (const r of ingest)
         if (r.status === "rodando" && r.startedAt < cutoff)
-          await ctx.db.patch(r._id, { status: "erro", error: "Tempo esgotado — tente coletar de novo", finishedAt: Date.now() });
+          await ctx.db.patch(r._id, { status: "erro", error: "Tempo esgotado. Tente coletar de novo", finishedAt: Date.now() });
       // Publicação interrompida (action morta no meio): volta para "agendado" com aviso; quem clicar em
       // "Publicar agora" passa pela conferência de idempotência (nunca publica sozinho daqui).
       const posts = await ctx.db
@@ -61,7 +61,7 @@ export const watchdog = internalMutation({
         if (p.status === "publicando" && (p.publishAttempt?.at ?? p.scheduledFor) < cutoff)
           await ctx.db.patch(p._id, {
             status: "agendado",
-            publishBlock: { reason: "A publicação foi interrompida — clique em Publicar agora para conferir.", at: Date.now() },
+            publishBlock: { reason: "A publicação foi interrompida. Clique em Publicar agora para conferir.", at: Date.now() },
           });
       const media = await ctx.db
         .query("media")
@@ -69,7 +69,7 @@ export const watchdog = internalMutation({
         .collect();
       for (const m of media)
         if ((m.status === "analisando" || m.status === "pendente") && m.createdAt < cutoff)
-          await ctx.db.patch(m._id, { status: "erro", error: "A análise não terminou — clique em reanalisar" });
+          await ctx.db.patch(m._id, { status: "erro", error: "A análise não terminou. Clique em reanalisar" });
       // Pedido do copiloto cuja tentativa morreu (action morta): tenta de novo com espera crescente; sem
       // tentativas sobrando, a conversa que pediu recebe o aviso (nunca fica em silêncio).
       const jobs = await ctx.db

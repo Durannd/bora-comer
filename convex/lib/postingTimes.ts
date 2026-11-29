@@ -60,27 +60,27 @@ export type NicheProfile = {
 /** Fontes citadas na tabela (detalhes e ano em docs/horarios-por-nicho.md). */
 export const SOURCES: Record<string, string> = {
   sprout_ig_2026:
-    "Sprout Social, Best times to post on Instagram (2026; setores Food & Beverage, Retail, Healthcare) — https://sproutsocial.com/insights/best-time-to-post-on-instagram/",
-  sprout_tiktok_2026: "Sprout Social, Best times to post on TikTok (2026) — https://sproutsocial.com/insights/best-times-to-post-on-tiktok/",
+    "Sprout Social, Best times to post on Instagram (2026; setores Food & Beverage, Retail, Healthcare): https://sproutsocial.com/insights/best-time-to-post-on-instagram/",
+  sprout_tiktok_2026: "Sprout Social, Best times to post on TikTok (2026): https://sproutsocial.com/insights/best-times-to-post-on-tiktok/",
   hootsuite_ig_2025:
-    "Hootsuite, Best time to post on Instagram (nov/2025; dining/hospitality, retail) — https://blog.hootsuite.com/best-time-to-post-on-instagram/",
-  later_shopify: "Later via Shopify: varejo às 12h e 19h — https://www.shopify.com/blog/time-post-instagram",
-  buffer_2026: "Buffer pt-BR, Melhor horário para postar no Instagram (jan/2026) — https://buffer.com/pt/resources/melhor-horario-para-postar-no-instagram",
-  metricool_2026: "Metricool pt, Melhor horário para postar no Instagram (jul/2026) — https://metricool.com/pt/melhor-horario-para-postar-instagram/",
+    "Hootsuite, Best time to post on Instagram (nov/2025; dining/hospitality, retail): https://blog.hootsuite.com/best-time-to-post-on-instagram/",
+  later_shopify: "Later via Shopify: varejo às 12h e 19h: https://www.shopify.com/blog/time-post-instagram",
+  buffer_2026: "Buffer pt-BR, Melhor horário para postar no Instagram (jan/2026): https://buffer.com/pt/resources/melhor-horario-para-postar-no-instagram",
+  metricool_2026: "Metricool pt, Melhor horário para postar no Instagram (jul/2026): https://metricool.com/pt/melhor-horario-para-postar-instagram/",
   mlabs_2026:
-    "mLabs/Kiso Insights (fev/2026): 27% dos brasileiros acessam o Instagram das 20h à 0h — https://www.mlabs.com.br/blog/melhores-horarios-para-postar-nas-redes-sociais/",
-  opinionbox_stone: "Opinion Box via Stone: ~47% usam o Instagram das 18h à 0h — https://conteudo.stone.com.br/melhor-horario-para-postar-no-instagram/",
+    "mLabs/Kiso Insights (fev/2026): 27% dos brasileiros acessam o Instagram das 20h à 0h: https://www.mlabs.com.br/blog/melhores-horarios-para-postar-nas-redes-sociais/",
+  opinionbox_stone: "Opinion Box via Stone: ~47% usam o Instagram das 18h à 0h: https://conteudo.stone.com.br/melhor-horario-para-postar-no-instagram/",
   ifood_2026:
-    "iFood (2024–2026): jantar é 43,7% dos pedidos; sexta a domingo ~37% acima dos outros dias — https://centraldovarejo.com.br/habitos-de-consumo-no-delivery-mudam-no-brasil-aponta-ifood/",
+    "iFood (2024 a 2026): jantar é 43,7% dos pedidos; sexta a domingo ~37% acima dos outros dias: https://centraldovarejo.com.br/habitos-de-consumo-no-delivery-mudam-no-brasil-aponta-ifood/",
   ifood_goiania:
-    "iFood Goiânia: 46,6% dos pedidos das 18h às 22h, pico 20h — https://www.maisgoias.com.br/cidades/sem-louca-suja-saiba-o-horario-em-que-o-goianiense-prefere-pedir-comida-por-aplicativo/",
+    "iFood Goiânia: 46,6% dos pedidos das 18h às 22h, pico 20h: https://www.maisgoias.com.br/cidades/sem-louca-suja-saiba-o-horario-em-que-o-goianiense-prefere-pedir-comida-por-aplicativo/",
   ifood_pizza:
-    "iFood (2026): sábado tem mais de 21% das pizzas da semana — https://www.tribunadosertao.com.br/financas/2026/07/10/937347-ifood-entrega-cerca-de-195-pizzas-por-minuto-no-primeiro-semestre-deste-ano",
+    "iFood (2026): sábado tem mais de 21% das pizzas da semana: https://www.tribunadosertao.com.br/financas/2026/07/10/937347-ifood-entrega-cerca-de-195-pizzas-por-minuto-no-primeiro-semestre-deste-ano",
   abrasel_2025:
-    "Abrasel (2025): datas fortes de bares e restaurantes — https://mercadoeconsumo.com.br/23/05/2025/foodservice/dia-dos-namorados-8-em-cada-10-bares-e-restaurantes-esperam-aumento-de-faturamento/amp/",
-  booking_beleza: "Estudo de agendamento online de beleza (set/2026, fonte promocional): 44–51% à noite ou no domingo — https://www.uai.com.br/?p=174745",
+    "Abrasel (2025): datas fortes de bares e restaurantes: https://mercadoeconsumo.com.br/23/05/2025/foodservice/dia-dos-namorados-8-em-cada-10-bares-e-restaurantes-esperam-aumento-de-faturamento/amp/",
+  booking_beleza: "Estudo de agendamento online de beleza (set/2026, fonte promocional): 44 a 51% à noite ou no domingo: https://www.uai.com.br/?p=174745",
   ibraflor:
-    "Ibraflor (2025–2026): Dia das Mães ~16% e Namorados ~10% do ano, compra de última hora — https://www.band.com.br/agro/noticias/vendas-de-flores-no-dia-das-maes-devem-aumentar-10-em-2025-orquideas-e-rosas-sao-destaques-202505021050",
+    "Ibraflor (2025 a 2026): Dia das Mães ~16% e Namorados ~10% do ano, compra de última hora: https://www.band.com.br/agro/noticias/vendas-de-flores-no-dia-das-maes-devem-aumentar-10-em-2025-orquideas-e-rosas-sao-destaques-202505021050",
 };
 
 const SEG_QUI = [1, 2, 3, 4];

@@ -192,7 +192,7 @@ export const discover = tenantAction({
       } catch (error) {
         await ctx.runMutation(internal.runs.log, {
           runId,
-          line: `Busca web falhou: ${(error as Error).message.slice(0, 100)} — usando exemplos`,
+          line: `Busca web falhou: ${(error as Error).message.slice(0, 100)}. Usando exemplos`,
         });
       }
     }

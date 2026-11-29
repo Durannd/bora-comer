@@ -27,7 +27,7 @@ export const startRun = internalMutation({
       .withIndex("by_business", (q) => q.eq("businessId", businessId).gt("startedAt", Date.now() - 5 * 60000))
       .collect();
     if (recent.some((r) => r.provider === provider && r.status === "rodando")) {
-      throw new ConvexError("Essa fonte já está sincronizando — aguarde terminar.");
+      throw new ConvexError("Essa fonte já está sincronizando. Aguarde terminar.");
     }
     await consumeBudget(ctx, businessId, units);
     return ctx.db.insert("ingestRuns", { businessId, provider, status: "rodando", fetched: 0, inserted: 0, startedAt: Date.now() });

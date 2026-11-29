@@ -357,7 +357,7 @@ dadoIndice: o número [n] do FATO do dossiê que mais justifica o formato e o â
 RODÍZIO: evite mídias com "usos" alto ou "usadaHaDias" pequeno; prefira as nunca usadas quando servirem ao brief. Não repita a mesma mídia em dois takes.
 DOSSIÊ DO NEGÓCIO (dados reais de Instagram, IA, concorrentes, avaliações, tendências e cliques):
 ${dossie.texto || "sem dados ainda"}
-O post vai ao ar numa ${weekdayLabel(slot)} — não use "sextou"/"fim de semana" se não for o dia certo. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/itens; ${food ? "não chame churrasqueira de chapa nem costela de smash" : "não chame um produto ou serviço pelo nome de outro"}). Regionalismo no máximo uma vez por legenda.
+O post vai ao ar numa ${weekdayLabel(slot)}. Não use "sextou"/"fim de semana" se não for o dia certo. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/itens; ${food ? "não chame churrasqueira de chapa nem costela de smash" : "não chame um produto ou serviço pelo nome de outro"}). Regionalismo no máximo uma vez por legenda.
 ${(() => {
   // Real e simulado nunca se misturam; conclusão do histórico simulado vai rotulada.
   const { items: ls, itemsSource } = summarizeLearnings(
@@ -425,7 +425,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         } catch (error) {
           await ctx.runMutation(internal.runs.log, {
             runId,
-            line: `LLM indisponível (${(error as Error).message.slice(0, 120)}) — usando modo determinístico`,
+            line: `LLM indisponível (${(error as Error).message.slice(0, 120)}). Usando modo determinístico`,
           });
         }
       }

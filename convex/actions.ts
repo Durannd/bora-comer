@@ -203,9 +203,9 @@ export const pendingReplies = internalQuery({
 type DelegateResult = { agent: DelegateAgent; message: string; href: string };
 
 const AGENT_DONE: Record<"davi" | "theo" | "radar", { message: string; href: string }> = {
-  davi: { message: "O Davi está refazendo o diagnóstico — os gaps aparecem na tela Hoje.", href: "/" },
-  theo: { message: "O Theo está olhando os concorrentes — acompanhe em Concorrentes.", href: "/mercado" },
-  radar: { message: "O Radar está varrendo tendências — veja em Assuntos em alta.", href: "/tendencias" },
+  davi: { message: "O Davi está refazendo o diagnóstico. Os gaps aparecem na tela Hoje.", href: "/" },
+  theo: { message: "O Theo está olhando os concorrentes. Acompanhe em Concorrentes.", href: "/mercado" },
+  radar: { message: "O Radar está varrendo tendências. Veja em Assuntos em alta.", href: "/tendencias" },
 };
 
 /** Executa o agente da ação e diz onde ver o resultado. */
@@ -224,7 +224,7 @@ async function runDelegate(ctx: ActionCtx, agent: DelegateAgent, a: Doc<"actions
   }
   if (agent === "vera") {
     await ctx.runMutation(internal.vera.startInternal, { businessId });
-    return { agent, message: "A Vera está perguntando às IAs quem elas indicam no bairro — veja em Presença nas IAs.", href: "/visibilidade" };
+    return { agent, message: "A Vera está perguntando às IAs quem elas indicam no bairro. Veja em Presença nas IAs.", href: "/visibilidade" };
   }
   if (agent === "lia") {
     // Rascunha agora as negativas sem resposta e sem rascunho; o que chegou de novo a Lia lê em seguida.
@@ -256,7 +256,7 @@ export const delegate = docAction(
   handler: async (ctx, { actionId }): Promise<DelegateResult> => {
     // O wrapper já conferiu que a ação é de um negócio do usuário; relê para pegar o estado atual.
     const a = await ctx.runQuery(internal.actions.getInternal, { actionId });
-    if (!a) throw new ConvexError("Ação não encontrada — o plano pode ter sido refeito.");
+    if (!a) throw new ConvexError("Ação não encontrada. O plano pode ter sido refeito.");
     if (a.status === "feita") throw new ConvexError("Essa ação já está concluída.");
     const agent = a.delegateTo === undefined ? defaultDelegate(a.kind) : a.delegateTo;
     if (!agent) {
@@ -266,7 +266,7 @@ export const delegate = docAction(
     }
     // Repetir só é bloqueado para quem já recebeu o roteiro (na demo, o de outro convidado é privado dele).
     if (agent === "nina" && a.delegatedAt && visibleToViewer(a.delegatedByUserId, ctx.tenant.userId))
-      throw new ConvexError("A Nina já deixou o roteiro desta ação pronto — veja em Posts.");
+      throw new ConvexError("A Nina já deixou o roteiro desta ação pronto. Veja em Posts.");
     try {
       const result = await runDelegate(ctx, agent, a, ctx.tenant.userId);
       // Entregou: o passo que o agente cumpriu fica marcado e o botão vira o link para o resultado.

@@ -187,7 +187,7 @@ export function normalizeApifyReclameAqui(items: unknown[]): NormalizedSignal[] 
         source: "reclameaqui",
         kind: "review",
         authorRaw: str(first(r, ["userName", "consumerName", "author"])),
-        textRaw: [title, body].filter(Boolean).join(" — ") + (solved ? " (marcada como resolvida)" : ""),
+        textRaw: [title, body].filter(Boolean).map((t, i, all) => (i < all.length - 1 && !/[.!?]$/.test(t) ? `${t}.` : t)).join(" ") + (solved ? " (marcada como resolvida)" : ""),
         rating: rating5(first(r, ["score", "evaluation", "rating"])),
         url: safeUrl(first(r, ["url", "link", "complaintUrl"])),
         date: parseDate(date),
@@ -335,7 +335,7 @@ export function seoChecklist(input: { place: PlaceDetails | null; competitorRati
     "fotos",
     "Fotos (10+)",
     photos >= 10,
-    `${photos}${photos >= 10 ? "+" : ""} fotos visíveis pela API${photos < 10 ? " — suba fotos reais dos produtos ou serviços e da fachada" : ""}`,
+    `${photos}${photos >= 10 ? "+" : ""} fotos visíveis pela API${photos < 10 ? ". Suba fotos reais dos produtos ou serviços e da fachada" : ""}`,
     1.5,
   );
   const generic = !p.primaryType || ["point_of_interest", "establishment", "store", "food"].includes(p.primaryType);

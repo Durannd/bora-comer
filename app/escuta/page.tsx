@@ -568,7 +568,7 @@ function SignalCard({
                   onClick={async () => {
                     try {
                       await navigator.clipboard.writeText(signal.replyDraft!);
-                      toast.success(`Resposta copiada — cole no ${SOURCE_LABEL[signal.source] ?? "app"}`);
+                      toast.success(`Resposta copiada. Cole no ${SOURCE_LABEL[signal.source] ?? "app"}`);
                     } catch {
                       toast.error("Não deu para copiar. Selecione o texto e copie manualmente.");
                     }

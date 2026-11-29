@@ -156,7 +156,7 @@ function Config({ business }: { business: Doc<"businesses"> }) {
                         ctas: { ...business.ctas, whatsapp: form.whatsapp || undefined },
                       },
                     });
-                    toast.success("Perfil salvo — os próximos ciclos usam esse contexto");
+                    toast.success("Perfil salvo. Os próximos ciclos usam esse contexto");
                   } catch (error) {
                     toast.error(errorMessage(error));
                   } finally {

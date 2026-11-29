@@ -83,7 +83,7 @@ describe("normalização das fontes", () => {
     const items = fixture<unknown[]>("apify-reclameaqui.json");
     const rows = normalizeApifyReclameAqui(items);
     expect(rows).toHaveLength(2);
-    expect(rows[0].text).toMatch(/^Cobrança duplicada da taxa de entrega — /);
+    expect(rows[0].text).toMatch(/^Cobrança duplicada da taxa de entrega\. /);
     expect(rows[0].text).toContain("[telefone]");
     expect(rows[0].externalId).toBe("ra:Xyz123AbC");
     expect(rows[1].text).toContain("resolvida");

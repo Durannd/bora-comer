@@ -107,7 +107,7 @@ export function planFormat(input: FormatInput): FormatPlan {
     suggestions.push(
       ownAny
         ? "Grave 10 s do preparo ou do trabalho em andamento: Reel com vídeo próprio tende a ser mais recomendado para quem não segue"
-        : "Este Reel usa imagens de banco: para alcançar gente nova, o Instagram favorece conteúdo original — grave vídeos do seu dia a dia",
+        : "Este Reel usa imagens de banco: para alcançar gente nova, o Instagram favorece conteúdo original. Grave vídeos do seu dia a dia",
     );
   if (objective === "venda") suggestions.push("Repita nos Stories hoje com figurinha de link do WhatsApp ou enquete (feito no app)");
   if (objective === "engajamento" && (input.followers ?? 0) >= 1000)

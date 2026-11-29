@@ -281,10 +281,10 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
     // Base de conhecimento do dono (o que os agentes podem afirmar).
     const knowledge: Array<{ kind: "oferta" | "fato" | "nao_fazer" | "historia"; text: string }> = [
       { kind: "oferta", text: "Terça do smash: smash duplo + batata rústica por R$ 39, só pelo WhatsApp" },
-      { kind: "fato", text: "Abre de terça a domingo, 18h às 23h30; sábado e domingo também no almoço (11h30–15h)" },
+      { kind: "fato", text: "Abre de terça a domingo, 18h às 23h30; sábado e domingo também no almoço (11h30 a 15h)" },
       { kind: "fato", text: "Pão brioche feito na casa todo dia; carne moída na hora" },
       { kind: "fato", text: "Tem 1 burger vegetariano (grão-de-bico), que esgota cedo no fim de semana" },
-      { kind: "nao_fazer", text: "Não prometer tempo de entrega — o delivery é por app terceirizado" },
+      { kind: "nao_fazer", text: "Não prometer tempo de entrega. O delivery é por app terceirizado" },
       { kind: "nao_fazer", text: "Não falar mal de concorrentes nem de outros bairros" },
       { kind: "historia", text: "Começou em 2022 como food truck na Praça 29 de Março, no Mercês" },
     ];
@@ -368,7 +368,7 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
         format: h.format,
         hook: h.hook,
         takes: [],
-        caption: "(post anterior — histórico de demonstração)",
+        caption: "(post anterior, do histórico de demonstração)",
         hashtags: [],
         cta: { channel: "whatsapp", text: "Peça pelo WhatsApp" },
         audio: {

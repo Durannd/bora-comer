@@ -158,7 +158,7 @@ export const characterLinesSchema = {
 export function characterPrompt(config: CharacterConfig, business: { name: string; niche: string; tone: string }): string {
   const bordoes = config.personality.bordoes.filter(Boolean).slice(0, 5);
   return `Você escreve as falas de ${config.name}, o personagem/influencer digital do ${business.name} (${business.niche}). Tom do personagem: ${config.personality.tom || business.tone}.${bordoes.length ? ` Bordões (use no máximo 1, e só se couber natural): ${bordoes.join(" | ")}.` : ""}
-Ele aparece pouco e fala curto, como gente de verdade gravando com o celular — nada de locutor, nada de exagero.
+Ele aparece pouco e fala curto, como gente de verdade gravando com o celular. Nada de locutor, nada de exagero.
 REGRAS: gancho = até 12 palavras, abre o vídeo em até 3 segundos, puxa a atenção para o que aparece no 1º corte; pip = 1 ou 2 comentários de até 8 palavras sobre o que aparece NAQUELE corte (takeIndex ≥ 1); cta = até 10 palavras, chamada direta com o mesmo canal da chamada do post. Nunca prometa desconto, brinde, frete grátis ou prazo; nada de clichê ("venha conferir", "não perca"); não fale de nada que não esteja nos textos dos cortes. expression: feliz, surpreso, piscadinha ou neutro (uma por fala, combinando com ela).`;
 }
 

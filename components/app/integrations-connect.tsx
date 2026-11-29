@@ -303,7 +303,7 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
               setSyncing(s.provider);
               try {
                 await runProvider({ businessId, provider: s.provider });
-                toast.success(`Sincronizando ${s.label} — a Lia lê o que chegar`);
+                toast.success(`Sincronizando ${s.label}. A Lia lê o que chegar`);
               } catch (error) {
                 toast.error(errorText(error));
               } finally {

@@ -349,6 +349,15 @@ export const TOOLS: ToolDef[] = [
     perm: "diario_escrever",
   },
   {
+    name: "definir_canal",
+    description:
+      "Escolhe por onde vão os avisos, o resumo diário e as prévias de post: whatsapp, telegram ou automatico (o último canal que a pessoa usou). Chame quando ela disser 'me avisa pelo Telegram', 'manda o resumo no Zap'.",
+    parameters: obj({ canal: str("Canal dos avisos.", ["whatsapp", "telegram", "automatico"]) }, ["canal"]),
+    write: true,
+    // Preferência pessoal: quem escreve no dia a dia (só leitura não altera nada).
+    perm: "diario_escrever",
+  },
+  {
     name: "lembrar_preferencia",
     description:
       "Guarda uma preferência curta do dono para as próximas conversas (ex.: 'não gosta de emoji', 'posts sempre com o preço', 'chama os clientes de vizinhos'). Executa direto. Chame quando ele disser 'lembra que…', 'sempre…', 'nunca…' sobre o jeito de trabalhar.",

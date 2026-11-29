@@ -104,6 +104,7 @@ const CLASSIFICATION: Record<string, Access> = {
   // Autonomia e avisos do próprio usuário; tipos de post/resposta conferem a capacidade dentro.
   "copilot.setAutonomy": "copiloto_usar",
   "copilot.setNotices": "copiloto_usar",
+  "copilot.setNoticeChannel": "copiloto_usar", // só um canal que a pessoa tem (conferido no handler)
   "copilot.confirmAction": "authed",
   "ingest/store.reputation": "read",
   "ingest/store.recentRuns": "read",

@@ -787,6 +787,27 @@ async function describeWrite(
       ];
       return { label: `Avisos no WhatsApp: ${parts.join(", ")}`, args: { ...(modo ? { modo } : {}), ...(hora !== null ? { hora } : {}) } };
     }
+    case "definir_canal": {
+      const canal = s("canal");
+      if (canal !== "whatsapp" && canal !== "telegram" && canal !== "automatico")
+        return { erro: "canal inválido (whatsapp, telegram ou automatico)" };
+      if (canal !== "automatico") {
+        if (!userId) return { erro: "conversa sem usuário" };
+        if (!(await hasChannel({ db }, businessId, userId, canal)))
+          return {
+            erro:
+              canal === "telegram"
+                ? "seu Telegram ainda não está conectado: em Ajustes, toque em Conectar Telegram"
+                : "seu WhatsApp não está cadastrado: peça ao dono para adicionar na tela Equipe",
+            final: true,
+          };
+      }
+      const label =
+        canal === "automatico"
+          ? "Avisos, resumo e prévias pelo último canal que você usar"
+          : `Avisos, resumo e prévias pelo ${canal === "telegram" ? "Telegram" : "WhatsApp"}`;
+      return { label, args: { canal } };
+    }
     case "lembrar_preferencia": {
       const texto = s("texto").replace(/\s+/g, " ").slice(0, 140);
       if (texto.length < 3) return { erro: "texto vazio: guarde só o que o dono disse" };
@@ -1007,6 +1028,13 @@ async function executeWrite(
       return notices.mode === "tudo"
         ? `vou te avisar de tudo na hora (e o resumo às ${notices.hour}h)`
         : `resumo diário às ${notices.hour}h; urgências eu aviso na hora`;
+    }
+    case "definir_canal": {
+      const canal = String(args.canal) as "whatsapp" | "telegram" | "automatico";
+      await setNoticeChannelFor(ctx, businessId, userId, canal === "automatico" ? null : canal);
+      return canal === "automatico"
+        ? "avisos, resumo e prévias vão pelo último canal que você usar"
+        : `avisos, resumo e prévias agora vão pelo ${canal === "telegram" ? "Telegram" : "WhatsApp"}`;
     }
     case "lembrar_preferencia": {
       const prefs = await prefsRow(ctx, businessId, userId);
@@ -1359,6 +1387,22 @@ async function upsertPrefs(
   else await ctx.db.insert("ownerPrefs", { businessId, userId, ...patch, updatedAt: now });
 }
 
+/**
+ * Canal dos avisos/resumo/prévias (null = o último usado). Não mexe em updatedAt: ele decide qual
+ * autonomia vale entre os membros, e o canal é só preferência de entrega.
+ */
+async function setNoticeChannelFor(
+  ctx: MutationCtx,
+  businessId: Id<"businesses">,
+  userId: Id<"users">,
+  channel: "whatsapp" | "telegram" | null,
+): Promise<void> {
+  const current = await prefsRow(ctx, businessId, userId);
+  const patch = { noticeChannel: channel ?? undefined };
+  if (current) await ctx.db.patch(current._id, patch);
+  else if (channel) await ctx.db.insert("ownerPrefs", { businessId, userId, ...patch, updatedAt: 0 });
+}
+
 /** Capacidade de quem decide cada tipo (as preferências de quem não pode decidir não contam para o negócio). */
 const AUTONOMY_CAP = (t: AutonomyType) =>
   (isPostType(t) ? "conteudo_publicar" : "avaliacoes_responder") as "conteudo_publicar" | "avaliacoes_responder";
@@ -1420,6 +1464,7 @@ export const prefs = tenantQuery({
       autonomy: mine?.autonomy ?? {},
       effective,
       notices: mine?.notices ?? { mode: "resumo_diario" as const, hour: DEFAULT_DIGEST_HOUR },
+      noticeChannel: mine?.noticeChannel ?? null,
       learned: (mine?.learned ?? []).map((l) => l.text),
       canPosts: can(ctx.tenant.role, "conteudo_publicar"),
       canReplies: can(ctx.tenant.role, "avaliacoes_responder"),
@@ -1468,6 +1513,25 @@ export const setNotices = tenantMutation({
     await upsertPrefs(ctx, businessId, ctx.tenant.userId, current, { notices: { mode, hour: h } });
   },
 });
+
+/** Canal dos avisos em /configuracoes (a mesma da ferramenta definir_canal). */
+export const setNoticeChannel = tenantMutation({
+  perm: "copiloto_usar",
+  args: { channel: v.union(v.literal("whatsapp"), v.literal("telegram"), v.null()) },
+  handler: async (ctx, { businessId, channel }): Promise<void> => {
+    if (channel && !(await hasChannel(ctx, businessId, ctx.tenant.userId, channel)))
+      throw new ConvexError(channel === "telegram" ? "Conecte o Telegram antes de escolher." : "Cadastre seu WhatsApp na tela Equipe antes de escolher.");
+    await setNoticeChannelFor(ctx, businessId, ctx.tenant.userId, channel);
+  },
+});
+
+async function hasChannel(db: { db: DbReader }, businessId: Id<"businesses">, userId: Id<"users">, channel: "whatsapp" | "telegram") {
+  const m = await db.db
+    .query("memberships")
+    .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", userId))
+    .unique();
+  return channel === "telegram" ? Boolean(m?.telegramUserId) : Boolean(m?.phone);
+}
 
 /** Para os avisos (convex/whatsapp e scheduled): preferências cruas de um membro e o controle de envio. */
 export const prefsInternal = internalQuery({

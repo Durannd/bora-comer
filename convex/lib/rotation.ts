@@ -48,3 +48,31 @@ export function usageFromPosts(
   }
   return out;
 }
+
+/** Quantas gerações recentes entram no rodízio antes de o dono aprovar. */
+export const QUEUE_WINDOW = 5;
+
+/**
+ * Posts ainda na fila (rascunho/aprovação) não passaram por markMediaUsed, então a próxima geração via a
+ * mesma foto "nunca usada" e repetia. Entre os `QUEUE_WINDOW` posts mais recentes, cada um na fila conta
+ * como 1 uso (uma vez por post) e data de uso = criação. Os aprovados já estão em usageCount.
+ */
+export function withQueuedUse<T extends RotationMedia & { _id: string }>(
+  media: T[],
+  recentPosts: Array<{ status: string; createdAt: number; takes: Array<{ mediaId: string }> }>,
+): T[] {
+  const queued = new Map<string, { uses: number; at: number }>();
+  const latest = [...recentPosts].sort((a, b) => b.createdAt - a.createdAt).slice(0, QUEUE_WINDOW);
+  for (const p of latest) {
+    if (p.status !== "aprovacao" && p.status !== "rascunho") continue;
+    for (const id of new Set(p.takes.map((t) => t.mediaId))) {
+      const prev = queued.get(id);
+      queued.set(id, { uses: (prev?.uses ?? 0) + 1, at: Math.max(prev?.at ?? 0, p.createdAt) });
+    }
+  }
+  if (!queued.size) return media;
+  return media.map((m) => {
+    const q = queued.get(m._id);
+    return q ? { ...m, usageCount: (m.usageCount ?? 0) + q.uses, lastUsedAt: Math.max(m.lastUsedAt ?? 0, q.at) } : m;
+  });
+}

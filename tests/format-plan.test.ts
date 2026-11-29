@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { objectiveOf, planFormat, type FormatInput } from "../convex/lib/formatPlan";
+import { applyFormatChoice } from "../convex/nina";
 
 const photos = (n: number, own = true) => Array.from({ length: n }, () => ({ kind: "image" as const, own }));
 const base: FormatInput = { origin: "manual", businessGoal: "alcance", media: photos(6), weekFormats: [] };
@@ -45,5 +46,20 @@ describe("planFormat (funil: Reels alcançam, carrossel/foto engajam)", () => {
     expect(planFormat({ ...base, origin: "tendencia", followers: 2500 }).trialReel).toBe(true);
     const stock = planFormat({ ...base, origin: "tendencia", media: photos(6, false) });
     expect(stock.suggestions.join(" ")).toMatch(/banco/);
+  });
+});
+
+describe("applyFormatChoice (formato pedido pelo dono)", () => {
+  it("o motivo não contradiz o formato pedido (caso do dev: Reel pedido, motivo dizia carrossel)", () => {
+    const plan = planFormat({ ...base, origin: "diario" });
+    expect(plan.format).toBe("carrossel");
+    const forced = applyFormatChoice(plan, "reel", undefined, 6);
+    expect(forced.format).toBe("reel");
+    expect(forced.reason).toBe("Formato pedido: Reel (para vender hoje, o plano sugeria carrossel).");
+  });
+
+  it("pedido que a biblioteca não comporta fica no plano", () => {
+    const plan = planFormat({ ...base, origin: "diario", media: photos(1) });
+    expect(applyFormatChoice(plan, "reel", undefined, 1)).toBe(plan);
   });
 });

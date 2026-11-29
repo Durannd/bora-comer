@@ -212,7 +212,8 @@ describe("whatsapp · lote e irreversíveis", () => {
     await click(t, `fin:${messageId}`);
     await drain(t);
     const prefs = (await t.run((ctx) => ctx.db.query("ownerPrefs").collect()))[0];
-    expect(prefs.autonomy).toEqual({ reel: "automatico" });
+    // Foto e carrossel ficam explícitos no modo que valia: o autoPublish espelhado não os liga junto.
+    expect(prefs.autonomy).toEqual({ reel: "automatico", post: "so_com_ok", carrossel: "so_com_ok" });
     // Compatibilidade: o Estúdio lê businesses.autoPublish.
     expect((await t.run((ctx) => ctx.db.get(ids.businessId)))?.autoPublish).toBe(true);
     expect(sent.at(-1)?.text).toMatch(/^✅ Feito: Reels no automático/);

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { buildDossie, compareFormats, dossieToPrompt, pickFato, reviewThemes, type DossieInput } from "../convex/lib/dossie";
+import { buildDossie, compareFormats, dossieToPrompt, pickFato, reviewThemes, stripFactRefs, type DossieInput } from "../convex/lib/dossie";
 import { guardPlanItem } from "../convex/lib/guards";
 import { nurtureSeries } from "../convex/lib/nurture";
-import { rankForRotation, rotationScore, usageFromPosts, usagePenalty } from "../convex/lib/rotation";
+import { rankForRotation, rotationScore, usageFromPosts, usagePenalty, withQueuedUse, type RotationMedia } from "../convex/lib/rotation";
 
 const NOW = Date.UTC(2026, 10, 29, 15);
 const DAY = 86400000;
@@ -176,5 +176,63 @@ describe("rodízio de fotos", () => {
     );
     expect(m.get("x")).toEqual({ usageCount: 2, lastUsedAt: NOW });
     expect(m.get("y")).toEqual({ usageCount: 1, lastUsedAt: NOW - 5 * DAY });
+  });
+});
+
+describe("rodízio: posts ainda na fila contam", () => {
+  type P = { status: string; createdAt: number; takes: Array<{ mediaId: string }> };
+  // 15 fotos boas (qualidade 9 → 5,5) e 3 por post: dá para 5 gerações sem repetir nenhuma.
+  const lib: Array<RotationMedia & { _id: string }> = Array.from({ length: 15 }, (_, i) => ({ _id: `m${i}`, quality: 9 - i * 0.25 }));
+  // A geração "pega" as 3 melhores do ranking (a Nina recebe a biblioteca já nessa ordem).
+  const generate = (posts: P[], at: number) =>
+    rankForRotation(withQueuedUse(lib, posts), at)
+      .slice(0, 3)
+      .map((m) => ({ mediaId: m._id }));
+
+  it("5 gerações seguidas sem aprovar não repetem foto", () => {
+    const posts: P[] = [];
+    for (let i = 0; i < 5; i++) {
+      const at = NOW + i * 60000;
+      posts.push({ status: "aprovacao", createdAt: at, takes: generate(posts, at) });
+    }
+    const used = posts.flatMap((p) => p.takes.map((t) => t.mediaId));
+    expect(new Set(used).size).toBe(used.length);
+    // Sem contar a fila (o comportamento antigo), todas as gerações abriam com a mesma foto.
+    expect(generate([], NOW)[0].mediaId).toBe(generate([], NOW + 60000)[0].mediaId);
+  });
+
+  it("aprovado já está em usageCount (não conta 2x); rejeitado e fora da janela não contam", () => {
+    const posts: P[] = [
+      { status: "agendado", createdAt: NOW, takes: [{ mediaId: "m0" }] },
+      { status: "rejeitado", createdAt: NOW, takes: [{ mediaId: "m1" }] },
+      { status: "aprovacao", createdAt: NOW - 1, takes: [{ mediaId: "m2" }, { mediaId: "m2" }] },
+    ];
+    const out = withQueuedUse(lib, posts);
+    expect(out.find((m) => m._id === "m0")?.usageCount).toBeUndefined();
+    expect(out.find((m) => m._id === "m1")?.usageCount).toBeUndefined();
+    expect(out.find((m) => m._id === "m2")).toMatchObject({ usageCount: 1, lastUsedAt: NOW - 1 });
+    // Só as 5 gerações mais recentes contam: m3 ficou para trás.
+    const older: P[] = [
+      ...Array.from({ length: 5 }, (_, i) => ({ status: "publicado", createdAt: NOW + 10 + i, takes: [{ mediaId: "m7" }] })),
+      { status: "aprovacao", createdAt: NOW - 99, takes: [{ mediaId: "m3" }] },
+    ];
+    expect(withQueuedUse(lib, older).find((m) => m._id === "m3")?.usageCount).toBeUndefined();
+  });
+});
+
+describe("motivo do post sem o índice interno do fato", () => {
+  it("tira [n] e [n, m] (casos reais do dev, 29/11)", () => {
+    expect(
+      stripFactRefs("O Smash do Largo se destaca com Reels de bastidor da chapa, e como a IA não nos cita [0, 1], este post ataca esse gap."),
+    ).toBe("O Smash do Largo se destaca com Reels de bastidor da chapa, e como a IA não nos cita, este post ataca esse gap.");
+    expect(stripFactRefs("O dado [5] mostra que o sabor é nossa maior força, então atacamos o gap.")).toBe(
+      "O sabor é nossa maior força, então atacamos o gap.",
+    );
+  });
+
+  it("variações: 'e' entre índices, plural, sem espaço depois da vírgula", () => {
+    expect(stripFactRefs("Os fatos [2] e [3] indicam que o Reel rende mais.")).toBe("O Reel rende mais.");
+    expect(stripFactRefs("Carrossel rende 2x [0,1] na sua página.")).toBe("Carrossel rende 2x na sua página.");
+    expect(stripFactRefs("Sem índice nenhum aqui.")).toBe("Sem índice nenhum aqui.");
   });
 });

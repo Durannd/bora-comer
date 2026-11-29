@@ -19,12 +19,12 @@ import {
 } from "./lib/characterCatalog";
 import {
   cleanTraits,
-  MAX_SELFIE_AGE_MS,
-  MAX_SELFIE_BYTES,
   SELFIE_PROMPT,
   SELFIE_SCHEMA,
+  selfieVerdict,
   traitsToConfig,
   type SelfieTraits,
+  type SelfieVerdict,
 } from "./lib/characterSelfie";
 import type { CharacterConfig } from "./lib/contracts/character";
 import { geminiJson, hasGemini } from "./lib/gemini";
@@ -220,15 +220,19 @@ export const remove = docMutation(
 });
 
 /**
- * Selfie → traços (Gemini visão) → config estilizado. A selfie é APAGADA sempre, mesmo se a análise falhar
- * (o estilo realista usa a câmera dentro do Avaturn, então nunca precisamos guardá-la).
+ * Selfie → traços (Gemini visão) → config estilizado. A selfie é APAGADA mesmo se a análise falhar (o estilo
+ * realista usa a câmera dentro do Avaturn, então nunca precisamos guardá-la) — mas só quando o arquivo é mesmo
+ * uma foto recém-enviada fora da biblioteca (lib/characterSelfie.selfieVerdict).
  */
 export const analyzeSelfie = tenantAction({
   perm: "conteudo_criar",
   args: { storageId: v.id("_storage"), current: v.any() },
   handler: async (ctx, { storageId, current }): Promise<{ config: CharacterConfig; traits: SelfieTraits }> => {
+    // Só apaga o que passou pela checagem (foto recém-enviada, fora da biblioteca): o id vem do cliente.
+    let deletable = false;
     try {
       const check = await ctx.runQuery(internal.characters.selfieCheck, { storageId });
+      deletable = check.ok || check.apagar;
       if (!check.ok) throw new ConvexError(check.erro);
       const blob = await ctx.storage.get(storageId).catch(() => null);
       if (!blob) throw new ConvexError("Não achei a selfie. Tire de novo.");
@@ -255,29 +259,23 @@ export const analyzeSelfie = tenantAction({
       if (!traits.rostoDetectado) throw new ConvexError("Não achei um rosto nítido. Tente uma foto de frente, com boa luz.");
       return { config: traitsToConfig(traits, normalizeConfig(current)), traits };
     } finally {
-      await ctx.storage.delete(storageId).catch(() => undefined);
+      if (deletable) await ctx.storage.delete(storageId).catch(() => undefined);
     }
   },
 });
 
 // ---------- Internos (Nina, Reel, copiloto, seed) ----------
 
-/** Só imagem recém-enviada e pequena, que não é mídia da biblioteca. */
+/** Só imagem recém-enviada e pequena, que não é mídia da biblioteca (e se dá para apagá-la). */
 export const selfieCheck = internalQuery({
   args: { storageId: v.id("_storage") },
-  handler: async (ctx, { storageId }): Promise<{ ok: true; mime: string } | { ok: false; erro: string }> => {
+  handler: async (ctx, { storageId }): Promise<SelfieVerdict> => {
     const meta = await ctx.db.system.get(storageId);
-    if (!meta) return { ok: false, erro: "Não achei a selfie. Tire de novo." };
-    const mime = (meta.contentType ?? "").split(";")[0].trim().toLowerCase();
-    if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(mime)) return { ok: false, erro: "Envie uma foto (JPG, PNG ou WebP)." };
-    if (meta.size > MAX_SELFIE_BYTES) return { ok: false, erro: "Foto grande demais (até 6 MB)." };
-    if (Date.now() - meta._creationTime > MAX_SELFIE_AGE_MS) return { ok: false, erro: "Essa foto expirou. Envie de novo." };
     const media = await ctx.db
       .query("media")
       .withIndex("by_storage", (q) => q.eq("storageId", storageId))
       .first();
-    if (media) return { ok: false, erro: "Arquivo inválido." };
-    return { ok: true, mime };
+    return selfieVerdict(meta ? { contentType: meta.contentType, size: meta.size, createdAt: meta._creationTime } : null, Boolean(media), Date.now());
   },
 });
 

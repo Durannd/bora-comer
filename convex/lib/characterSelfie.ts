@@ -7,6 +7,26 @@ import type { CharacterConfig } from "./contracts/character";
 export const MAX_SELFIE_BYTES = 6 * 1024 * 1024;
 export const MAX_SELFIE_AGE_MS = 10 * 60000;
 
+export type SelfieVerdict = { ok: true; mime: string } | { ok: false; erro: string; apagar: boolean };
+
+/**
+ * A selfie enviada serve para a análise? E, se não servir, dá para apagar? `apagar` só vale para uma foto
+ * recém-enviada que não é da biblioteca: o storageId vem do cliente, e a análise não pode virar um jeito de
+ * apagar arquivo dos outros (mídia da biblioteca, vídeo renderizado, avatar já salvo).
+ */
+export function selfieVerdict(meta: { contentType?: string; size: number; createdAt: number } | null, inLibrary: boolean, now: number): SelfieVerdict {
+  if (!meta) return { ok: false, erro: "Não achei a selfie. Tire de novo.", apagar: false };
+  const mime = (meta.contentType ?? "").split(";")[0].trim().toLowerCase();
+  const image = /^image\/(jpeg|png|webp|heic|heif)$/.test(mime);
+  const fresh = now - meta.createdAt <= MAX_SELFIE_AGE_MS;
+  const apagar = image && fresh && !inLibrary;
+  if (inLibrary) return { ok: false, erro: "Arquivo inválido.", apagar };
+  if (!image) return { ok: false, erro: "Envie uma foto (JPG, PNG ou WebP).", apagar };
+  if (!fresh) return { ok: false, erro: "Essa foto expirou. Envie de novo.", apagar };
+  if (meta.size > MAX_SELFIE_BYTES) return { ok: false, erro: "Foto grande demais (até 6 MB).", apagar };
+  return { ok: true, mime };
+}
+
 const TOM_PELE = ["muito_claro", "claro", "medio_claro", "medio", "moreno", "escuro", "muito_escuro"] as const;
 const COR_CABELO = ["preto", "castanho_escuro", "castanho", "castanho_claro", "loiro", "ruivo", "grisalho", "branco", "colorido"] as const;
 const COMPRIMENTO = ["careca", "raspado", "curto", "medio", "longo"] as const;

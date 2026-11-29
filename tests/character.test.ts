@@ -12,7 +12,7 @@ import {
   thumbVariant,
 } from "../convex/lib/characterCatalog";
 import { drawableCharacter } from "../convex/lib/render";
-import { cleanTraits, hairPart, traitsToConfig } from "../convex/lib/characterSelfie";
+import { cleanTraits, hairPart, MAX_SELFIE_AGE_MS, MAX_SELFIE_BYTES, selfieVerdict, traitsToConfig } from "../convex/lib/characterSelfie";
 import { ensureWav, pcmDurationMs, pcmToWav, rateFromMime, readWav } from "../convex/lib/wav";
 
 describe("normalizeConfig", () => {
@@ -175,5 +175,25 @@ describe("miniatura pronta (public/characters/thumbs)", () => {
     expect(drawableCharacter({ ...base, mode: "2d", thumbnailUrl: "https://a/b.png" })?.name).toBe("Seu Bora");
     expect(drawableCharacter({ ...base, config: demoConfig() })?.name).toBe("Seu Bora");
     expect(drawableCharacter(undefined)).toBeUndefined();
+  });
+});
+
+describe("selfieVerdict", () => {
+  const now = 1_000_000_000;
+  const foto = { contentType: "image/jpeg", size: 1000, createdAt: now - 1000 };
+
+  it("aceita foto recém-enviada e pequena", () => {
+    expect(selfieVerdict(foto, false, now)).toEqual({ ok: true, mime: "image/jpeg" });
+  });
+
+  it("nunca apaga mídia da biblioteca, arquivo antigo ou que não é foto (o id vem do cliente)", () => {
+    expect(selfieVerdict(foto, true, now)).toMatchObject({ ok: false, apagar: false });
+    expect(selfieVerdict({ ...foto, createdAt: now - MAX_SELFIE_AGE_MS - 1 }, false, now)).toMatchObject({ ok: false, apagar: false });
+    expect(selfieVerdict({ ...foto, contentType: "video/mp4" }, false, now)).toMatchObject({ ok: false, apagar: false });
+    expect(selfieVerdict(null, false, now)).toMatchObject({ ok: false, apagar: false });
+  });
+
+  it("foto recém-enviada grande demais é recusada e apagada", () => {
+    expect(selfieVerdict({ ...foto, size: MAX_SELFIE_BYTES + 1 }, false, now)).toMatchObject({ ok: false, apagar: true });
   });
 });

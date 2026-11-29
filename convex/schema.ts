@@ -43,6 +43,14 @@ export const roleValidator = v.union(
   v.literal("leitura"),
   v.literal("convidado"),
 );
+export const etapaValidator = v.union(v.literal("descoberta"), v.literal("educacao"), v.literal("prova_social"), v.literal("oferta"));
+
+export const postSourceValidator = v.union(
+  v.object({ kind: v.literal("contra_ataque"), competitorId: v.id("competitors") }),
+  v.object({ kind: v.literal("vera"), question: v.string() }),
+  v.object({ kind: v.literal("nutricao"), etapa: etapaValidator }),
+);
+
 
 export default defineSchema({
   // Convex Auth: users, sessões, contas, códigos de verificação, refresh tokens e rate limit.
@@ -228,6 +236,8 @@ export default defineSchema({
     usedDiary: v.optional(v.boolean()),
     // "Fazer por mim" de um convidado da demo (roteiro privado dele): o link só aparece para ele.
     delegatedByUserId: v.optional(v.id("users")),
+    // Nutrição dos seguidores (convex/lib/nurture): etapa do funil da série semanal.
+    etapa: v.optional(etapaValidator),
   }).index("by_business", ["businessId", "priority"]),
 
   media: defineTable({
@@ -248,6 +258,9 @@ export default defineSchema({
     createdAt: v.number(),
     // Biblioteca por visitante: só quando quem subiu é convidado da demo (mídia privada dele).
     uploaderUserId: v.optional(v.id("users")),
+    // Rodízio (convex/lib/rotation): quantos posts aprovados usaram esta mídia e quando foi a última vez.
+    usageCount: v.optional(v.number()),
+    lastUsedAt: v.optional(v.number()),
   })
     .index("by_business", ["businessId", "createdAt"])
     .index("by_storage", ["storageId"]),
@@ -325,7 +338,23 @@ export default defineSchema({
     createdByUserId: v.optional(v.id("users")),
     // Diário do dia (convex/diary): o roteiro usou o que o dono anotou hoje → "baseado no diário de hoje".
     usedDiary: v.optional(v.boolean()),
+    // Motivo estruturado da Nina (o texto de `rationale` continua sendo o que aparece): o dado do dossiê
+    // que motivou formato/ângulo, o porquê e a meta que o post quer mexer.
+    rationaleData: v.optional(v.object({ dado: v.string(), porque: v.string(), metaAfetada: v.string() })),
+    // De onde veio o pedido além de tendência/insight: contra-ataque a concorrente, resposta à Vera, série de nutrição.
+    sourceRef: v.optional(postSourceValidator),
   }).index("by_business", ["businessId", "createdAt"]),
+
+  // Perguntas que as IAs fazem sobre o negócio e a resposta da casa (Vera → página pública).
+  faqEntries: defineTable({
+    businessId: v.id("businesses"),
+    question: v.string(),
+    answer: v.string(),
+    source: v.literal("vera"),
+    status: v.union(v.literal("rascunho"), v.literal("publicada")),
+    postId: v.optional(v.id("posts")),
+    updatedAt: v.number(),
+  }).index("by_business", ["businessId", "updatedAt"]),
 
   agentRuns: defineTable({
     businessId: v.id("businesses"),

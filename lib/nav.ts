@@ -86,3 +86,9 @@ const CYCLE_ROUTES = ["/", "/agentes", "/escuta", "/mercado", "/tendencias", "/p
 export function showsCycle(pathname: string): boolean {
   return CYCLE_ROUTES.some((r) => matchesRoute(pathname, r));
 }
+
+/** Botão flutuante do copiloto: não no próprio copiloto nem no plano (que tem "Perguntar ao copiloto"). */
+const NO_LAUNCHER = ["/copiloto", "/plano"];
+export function hasLauncher(pathname: string): boolean {
+  return !NO_LAUNCHER.some((r) => matchesRoute(pathname, r));
+}

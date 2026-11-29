@@ -3,14 +3,8 @@
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import {
-  Sparkles,
-  Handshake,
   CalendarCheck,
-  ClipboardList,
   Clapperboard,
-  Ear,
-  Flame,
-  LayoutDashboard,
   Loader2,
   LogOut,
   MessageCircle,
@@ -18,9 +12,10 @@ import {
   Play,
   Plus,
   Settings2,
-  Users,
+  Sparkles,
+  Star,
   Store,
-  Telescope,
+  Sun,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -33,65 +28,37 @@ import { SignInScreen } from "@/components/app/sign-in-screen";
 import { CopilotLauncher } from "@/components/copilot/copilot-launcher";
 import { Button } from "@/components/ui/button";
 import { PageSkeleton } from "@/components/app/page-skeleton";
+import { SectionTabs } from "@/components/app/section-tabs";
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { selectBusiness, useMembership, useMyBusinesses } from "@/hooks/use-business";
 import { errorMessage } from "@/lib/errors";
+import { hasLauncher as launcherOn, MOBILE_MAIN, SECTIONS, sectionFor, showsCycle, type SectionKey } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
-type NavItem = { href: string; label: string; short?: string; icon: LucideIcon };
-type NavGroup = { label: string | null; items: NavItem[] };
+/** Ícone de cada seção do menu (o mapa de rotas e abas mora em lib/nav, sem React). */
+const SECTION_ICON: Record<SectionKey, LucideIcon> = {
+  hoje: Sun,
+  reputacao: Star,
+  conteudo: Clapperboard,
+  encontrado: Sparkles,
+  plano: CalendarCheck,
+  copiloto: MessageCircle,
+  ajustes: Settings2,
+};
 
-/** Menu na ordem da história do produto: escutar → entender → agir (+ assistente e ajustes). */
-const NAV_GROUPS: NavGroup[] = [
-  { label: null, items: [{ href: "/", label: "Painel", icon: LayoutDashboard }] },
-  { label: "Escutar", items: [{ href: "/escuta", label: "Escuta", icon: Ear }] },
-  {
-    label: "Entender",
-    items: [
-      { href: "/mercado", label: "Mercado", icon: Telescope },
-      { href: "/tendencias", label: "Tendências", icon: Flame },
-      { href: "/visibilidade", label: "Visibilidade em IA", icon: Sparkles },
-    ],
-  },
-  {
-    label: "Agir",
-    items: [
-      { href: "/plano", label: "Plano da semana", short: "Plano", icon: CalendarCheck },
-      { href: "/ordens", label: "Ordens", icon: ClipboardList },
-      { href: "/estudio", label: "Estúdio", icon: Clapperboard },
-      { href: "/parcerias", label: "Parcerias", icon: Handshake },
-    ],
-  },
-  { label: "Assistente", items: [{ href: "/copiloto", label: "Copiloto", icon: MessageCircle }] },
-  {
-    label: "Ajustes",
-    items: [
-      { href: "/configuracoes", label: "Negócio", icon: Settings2 },
-      { href: "/equipe", label: "Equipe", icon: Users },
-    ],
-  },
-];
-const NAV = NAV_GROUPS.flatMap((g) => g.items);
-
-/** Barra inferior do celular: 4 telas do dia a dia (na ordem dos grupos) + "Mais" com o resto, agrupado. */
-const MOBILE_MAIN = ["/", "/escuta", "/plano", "/estudio"];
-const MOBILE_MORE_GROUPS = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !MOBILE_MAIN.includes(i.href)) })).filter(
-  (g) => g.items.length > 0,
-);
-const MOBILE_MORE = MOBILE_MORE_GROUPS.flatMap((g) => g.items);
-
-/** Rotas sem o botão flutuante do copiloto (o próprio copiloto e o plano, que tem "Perguntar ao copiloto"). */
-export const NO_LAUNCHER = ["/copiloto", "/plano"];
-
-function isActive(pathname: string, href: string) {
-  return href === "/" ? pathname === "/" : pathname.startsWith(href);
-}
+const MOBILE_MORE = SECTIONS.filter((s) => !MOBILE_MAIN.includes(s.key));
 
 type ShellProps = {
+  /** Título da página (Fraunces). */
   title: string;
+  /** Uma linha de contexto: o que a pessoa encontra aqui. */
   subtitle?: string;
+  /**
+   * A ação principal da página (uma só). Sem ela, as telas de análise mostram "Atualizar análise"
+   * (regra em lib/nav: showsCycle); passando uma, ela ocupa esse lugar.
+   */
   actions?: ReactNode;
   children: (business: Doc<"businesses">) => ReactNode;
 };
@@ -120,9 +87,10 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
   const pathname = usePathname();
   // Copiloto ocupa a altura da tela: mensagens rolam por dentro e o campo de texto fica sempre à vista.
   const fill = pathname.startsWith("/copiloto");
-  // Visibilidade tem o próprio CTA principal ("Medir agora"): sem botão de ciclo concorrendo no topo.
-  const showCycle = !fill && !pathname.startsWith("/visibilidade");
-  const hasLauncher = Boolean(business) && !NO_LAUNCHER.some((p) => pathname.startsWith(p));
+  // Uma ação principal por página: a da própria página ou, nas telas de análise, "Atualizar análise".
+  const showCycle = !fill && !actions && showsCycle(pathname);
+  const activeSection = sectionFor(pathname)?.section.key;
+  const hasLauncher = Boolean(business) && launcherOn(pathname);
 
   return (
     <div className={cn("flex w-full max-w-full overflow-x-clip", fill ? "h-dvh overflow-hidden" : "min-h-screen")}>
@@ -143,58 +111,47 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
           <span className="font-display text-xl tracking-tight">Boca a Boca</span>
         </Link>
         <nav aria-label="Navegação principal" className="scrollbar-thin -mx-1 min-h-0 flex-1 overflow-y-auto px-1">
-          {NAV_GROUPS.map((group) => (
-            <div
-              key={group.label ?? "inicio"}
-              className="mb-3"
-              role="group"
-              aria-labelledby={group.label ? `nav-${group.label}` : undefined}
-            >
-              {group.label && (
-                <p
-                  id={`nav-${group.label}`}
-                  className="text-sidebar-foreground/50 mb-1 px-3 text-[11px] font-semibold tracking-wider uppercase"
-                >
-                  {group.label}
-                </p>
-              )}
-              <ul className="flex flex-col gap-0.5">
-                {group.items.map((item) => {
-                  const active = isActive(pathname, item.href);
-                  return (
-                    <li key={item.href}>
-                      <Link
-                        href={item.href}
-                        aria-current={active ? "page" : undefined}
-                        className={cn(
-                          "flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm transition-colors",
-                          active
-                            ? "bg-sidebar-accent text-white"
-                            : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-white",
-                        )}
-                      >
-                        <item.icon className="size-4" aria-hidden="true" />
-                        {item.label}
-                        {item.href === "/escuta" && business && <AlertCount businessId={business._id} />}
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
+          <ul className="flex flex-col gap-0.5">
+            {SECTIONS.map((section) => {
+              const active = activeSection === section.key;
+              const Icon = SECTION_ICON[section.key];
+              return (
+                <li key={section.key}>
+                  <Link
+                    href={section.href}
+                    aria-current={active ? "page" : undefined}
+                    data-section={section.key}
+                    className={cn(
+                      "focus-visible:ring-sidebar-ring flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none",
+                      active
+                        ? "bg-sidebar-accent font-medium text-white"
+                        : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-white",
+                    )}
+                  >
+                    <Icon className="size-4" aria-hidden="true" />
+                    {section.label}
+                    {section.key === "reputacao" && business && <AlertCount businessId={business._id} />}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
         </nav>
         {business && membership && (
           <div className="border-sidebar-border mt-3 shrink-0 rounded-xl border p-3 text-xs">
             <div className="text-sidebar-foreground/60 mb-1 flex items-center gap-1.5">
-              <Store className="size-3.5" aria-hidden="true" /> {business.isDemo ? "Demo" : "Seu negócio"}
+              <Store className="size-3.5" aria-hidden="true" /> {business.isDemo ? "Negócio de exemplo" : "Seu negócio"}
             </div>
             <BusinessSwitcher current={business} />
             <div className="text-sidebar-foreground/60">
               {business.niche}
               {business.neighborhood ? ` · ${business.neighborhood}` : ""}, {business.city}
             </div>
-            {business.isDemo && <div className="text-mustard mt-2">Demo · restaurante fictício</div>}
+            {business.isDemo && (
+              <div className="mt-2">
+                <DemoSeal long />
+              </div>
+            )}
             <AccountActions isDemo={Boolean(business.isDemo)} />
           </div>
         )}
@@ -216,6 +173,7 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
             <span className="text-sidebar-foreground/75 ml-auto flex min-w-0 items-center gap-1 text-xs">
               <Store className="size-3.5 shrink-0" aria-hidden="true" />
               <span className="truncate">{business.name}</span>
+              {business.isDemo && <DemoSeal />}
             </span>
           )}
           <SignOutButton compact label={business?.isDemo ? "Sair da demo" : "Sair"} />
@@ -225,7 +183,7 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
           <header
             className={cn(
               "flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-4 sm:px-6 lg:px-10",
-              fill ? "shrink-0 pt-4 pb-3 md:pt-6 md:pb-4" : "pt-6 pb-5 md:pt-8 md:pb-6",
+              fill ? "shrink-0 pt-4 pb-3 md:pt-6 md:pb-4" : "pt-6 pb-4 md:pt-8 md:pb-5",
             )}
           >
             <div className="min-w-0 flex-1 basis-64">
@@ -236,12 +194,11 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
             </div>
             {(actions || (business && showCycle)) && (
               <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
-                {actions}
-                {/* Sempre o último à direita, igual em todas as telas. */}
-                {business && showCycle && <RunCycleButton businessId={business._id} />}
+                {actions ?? (business && <RunCycleButton businessId={business._id} />)}
               </div>
             )}
           </header>
+          <SectionTabs className={cn("px-4 sm:px-6 lg:px-10", fill ? "shrink-0 pb-3" : "pb-5 md:pb-6")} />
           {/* Fundo: barra inferior (~56 px) no celular + espaço para o botão flutuante não cobrir nada (~96 px). */}
           <div
             className={cn(
@@ -281,10 +238,12 @@ function AlertCount({ businessId, compact }: { businessId: Id<"businesses">; com
 
 function MobileNav({ pathname, businessId }: { pathname: string; businessId?: Id<"businesses"> }) {
   const [moreOpen, setMoreOpen] = useState(false);
-  const moreActive = MOBILE_MORE.some((item) => isActive(pathname, item.href));
+  // Ativo por seção: /tendencias acende Conteúdo, /ordens acende Plano, /mercado acende "Mais".
+  const activeSection = sectionFor(pathname)?.section.key;
+  const moreActive = MOBILE_MORE.some((s) => s.key === activeSection);
   const itemClass = (active: boolean) =>
     cn(
-      "flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] leading-none",
+      "focus-visible:ring-sidebar-ring flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] leading-none focus-visible:ring-2 focus-visible:outline-none",
       active ? "text-mustard font-semibold" : "text-sidebar-foreground/80",
     );
   return (
@@ -292,13 +251,20 @@ function MobileNav({ pathname, businessId }: { pathname: string; businessId?: Id
       aria-label="Navegação principal"
       className="bg-sidebar border-sidebar-border fixed inset-x-0 bottom-0 z-40 flex h-[calc(3.5rem+env(safe-area-inset-bottom))] border-t px-1 pb-[env(safe-area-inset-bottom)] md:hidden"
     >
-      {NAV.filter((item) => MOBILE_MAIN.includes(item.href)).map((item) => {
-        const active = isActive(pathname, item.href);
+      {SECTIONS.filter((s) => MOBILE_MAIN.includes(s.key)).map((section) => {
+        const active = activeSection === section.key;
+        const Icon = SECTION_ICON[section.key];
         return (
-          <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={cn(itemClass(active), "relative")}>
-            {item.href === "/escuta" && businessId && <AlertCount businessId={businessId} compact />}
-            <item.icon className="size-5" aria-hidden="true" />
-            <span className="truncate">{item.short ?? item.label}</span>
+          <Link
+            key={section.key}
+            href={section.href}
+            aria-current={active ? "page" : undefined}
+            data-section={section.key}
+            className={cn(itemClass(active), "relative")}
+          >
+            {section.key === "reputacao" && businessId && <AlertCount businessId={businessId} compact />}
+            <Icon className="size-5" aria-hidden="true" />
+            <span className="truncate">{section.short ?? section.label}</span>
           </Link>
         );
       })}
@@ -320,39 +286,49 @@ function MobileNav({ pathname, businessId }: { pathname: string; businessId?: Id
               <span className="sr-only">Fechar</span>
             </SheetClose>
           </div>
-          {MOBILE_MORE_GROUPS.map((group) => (
-            <div key={group.label ?? "inicio"} className="mb-3" role="group" aria-labelledby={`mais-${group.label}`}>
-              <p
-                id={`mais-${group.label}`}
-                className="text-sidebar-foreground/50 px-2 pb-1 text-[11px] font-semibold tracking-wider uppercase"
-              >
-                {group.label}
-              </p>
-              <ul className="grid grid-cols-2 gap-1">
-                {group.items.map((item) => {
-                  const active = isActive(pathname, item.href);
-                  return (
-                    <li key={item.href}>
-                      <Link
-                        href={item.href}
-                        aria-current={active ? "page" : undefined}
-                        onClick={() => setMoreOpen(false)}
-                        className={cn(
-                          "flex min-h-11 items-center gap-2.5 rounded-lg px-3 py-2 text-sm",
-                          active ? "bg-sidebar-accent text-mustard font-semibold" : "hover:bg-sidebar-accent/60 hover:text-white",
-                        )}
-                      >
-                        <item.icon className="size-4 shrink-0" aria-hidden="true" /> {item.label}
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
+          <ul className="flex flex-col gap-1">
+            {MOBILE_MORE.map((section) => {
+              const active = activeSection === section.key;
+              const Icon = SECTION_ICON[section.key];
+              return (
+                <li key={section.key}>
+                  <Link
+                    href={section.href}
+                    aria-current={active ? "page" : undefined}
+                    data-section={section.key}
+                    onClick={() => setMoreOpen(false)}
+                    className={cn(
+                      "flex min-h-12 items-center gap-3 rounded-lg px-3 py-2",
+                      active ? "bg-sidebar-accent text-mustard" : "hover:bg-sidebar-accent/60 hover:text-white",
+                    )}
+                  >
+                    <Icon className="size-5 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0">
+                      <span className={cn("block text-sm", active && "font-semibold")}>{section.label}</span>
+                      {section.tabs.length > 1 && (
+                        <span className="text-sidebar-foreground/60 block text-xs">{section.tabs.map((t) => t.label).join(" · ")}</span>
+                      )}
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
         </SheetContent>
       </Sheet>
     </nav>
+  );
+}
+
+/** Selo único de demonstração (junto ao nome do negócio): substitui os avisos repetidos em cada página. */
+function DemoSeal({ long }: { long?: boolean }) {
+  return (
+    <span
+      className="border-mustard/50 text-mustard shrink-0 rounded-full border px-1.5 py-px text-[10px] font-semibold tracking-wide uppercase"
+      title="Restaurante fictício com dados de exemplo"
+    >
+      {long ? "Demo · dados de exemplo" : "Demo"}
+    </span>
   );
 }
 

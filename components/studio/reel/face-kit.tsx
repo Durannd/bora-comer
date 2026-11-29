@@ -5,10 +5,10 @@
 import { useMemo, useState } from "react";
 import { Img } from "remotion";
 import { buildActing } from "../../../convex/lib/acting";
-import type { ActingTrack, FaceKit, KitBox, MouthShape, UpperState } from "../../../convex/lib/contracts/character";
-import { faceFrame } from "../../../convex/lib/faceFrame";
+import type { ActingTrack, FaceKit, KitBox, MouthShape } from "../../../convex/lib/contracts/character";
+import { layerWeights, mouthWeights, MOUTH_ORDER, UPPER_ORDER } from "../../../convex/lib/faceFrame";
 import type { ReelCharacterLine } from "../../../convex/lib/render";
-import { mouthCuesFromText, shapeAtMs, shapeFromEnvelope } from "../../../convex/lib/visemes";
+import { mouthCuesFromText, SHAPE_OPEN, shapeAtMs, shapeFromEnvelope } from "../../../convex/lib/visemes";
 
 /** O que move o rosto numa fala: forma da boca por quadro e a trilha de atuação. */
 export type FaceDrive = { shapeAt: (frame: number) => MouthShape; acting: ActingTrack };
@@ -38,6 +38,12 @@ export function useFaceDrive(line: ReelCharacterLine, speechFrames: number, fps:
   return { shapeAt, acting };
 }
 
+/** Abertura 0..1 da boca do kit no quadro (pesos contínuos × abertura de cada forma). */
+export function mouthOpenAt(drive: FaceDrive, kit: FaceKit, frame: number, fps: number): number {
+  const w = mouthWeights(drive.shapeAt, frame, fps, (s) => s !== "repouso" && Boolean(kit.mouth[s]));
+  return (Object.keys(w) as Array<keyof typeof w>).reduce((s, k) => s + (w[k] ?? 0) * SHAPE_OPEN[k], 0);
+}
+
 const pct = (b: KitBox, size: number) => ({
   left: `${(b[0] / size) * 100}%`,
   top: `${(b[1] / size) * 100}%`,
@@ -47,7 +53,8 @@ const pct = (b: KitBox, size: number) => ({
 
 /**
  * Camadas do rosto dentro do quadrado do retrato (o pai cuida de respiração, balanço e sombra). Todos os
- * recortes ficam montados (pré-carregados); só os do quadro aparecem. Recorte que falha sai da troca.
+ * recortes ficam montados (pré-carregados) na ordem de desenho; cada um aparece com a opacidade do seu peso (D6: pesos contínuos com
+ * alfa acumulado, na ordem fixa de convex/lib/faceFrame). Recorte que falha sai da troca.
  */
 export function KitFace({
   neutro,
@@ -55,7 +62,7 @@ export function KitFace({
   drive,
   frame,
   fps,
-  baseBlink,
+  baseBlinkAt,
   onBroken,
 }: {
   neutro: string;
@@ -63,11 +70,12 @@ export function KitFace({
   drive: FaceDrive;
   frame: number;
   fps: number;
-  baseBlink: number;
+  /** Piscada de base por quadro da fala (0..1). */
+  baseBlinkAt?: (frame: number) => number;
   onBroken: () => void;
 }) {
   const [missing, setMissing] = useState<ReadonlySet<string>>(() => new Set());
-  const ff = faceFrame({
+  const ff = layerWeights({
     shapeAt: drive.shapeAt,
     acting: drive.acting,
     frame,
@@ -75,41 +83,38 @@ export function KitFace({
     hasMouth: (s) => s !== "repouso" && Boolean(kit.mouth[s]) && !missing.has(`m:${s}`),
     hasUpper: (s) => s !== "N" && Boolean(kit.upper[s]) && !missing.has(`u:${s}`),
     hasBlink: Boolean(kit.blink) && !missing.has("b"),
-    baseBlink,
+    baseBlinkAt,
   });
   const full = { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" } as const;
-  const up = new Map(ff.upper.map((l) => [l.k, l.o]));
-  const mo = new Map(ff.mouth.map((l) => [l.k, l.o]));
   const miss = (key: string) => () => setMissing((m) => new Set([...m, key]));
-  // Meia piscada: o semicerrado por cima de tudo da parte de cima (opaco: sem íris através da pálpebra).
-  if (ff.blink === "meio") up.set("semicerrado", 1);
-  const upperKeys = Object.keys(kit.upper) as Array<Exclude<UpperState, "N">>;
-  const mouthKeys = Object.keys(kit.mouth) as Array<Exclude<MouthShape, "repouso">>;
-  // Ordem de desenho da parte de cima: a camada que entra fica por cima da que sai.
-  const order = (k: string) => (ff.upper.length === 2 && ff.upper[1].k === k ? 2 : k === "semicerrado" && ff.blink === "meio" ? 3 : 1);
+  const semi = kit.upper.semicerrado;
   return (
     <>
       <Img src={neutro} style={full} onError={onBroken} />
-      {upperKeys.map((k) => (
+      {UPPER_ORDER.filter((k) => kit.upper[k]).map((k) => (
         <Img
           key={`u-${k}`}
           src={kit.upper[k]!.src}
-          style={{ position: "absolute", ...pct(kit.upper[k]!.box, kit.size), opacity: up.get(k) ?? 0, zIndex: order(k) }}
+          style={{ position: "absolute", ...pct(kit.upper[k]!.box, kit.size), opacity: ff.upperOpacity[k] ?? 0, zIndex: 1 }}
           onError={miss(`u:${k}`)}
         />
       ))}
-      {mouthKeys.map((k) => (
+      {MOUTH_ORDER.filter((k) => kit.mouth[k]).map((k) => (
         <Img
           key={`m-${k}`}
           src={kit.mouth[k]!.src}
-          style={{ position: "absolute", ...pct(kit.mouth[k]!.box, kit.size), opacity: mo.get(k) ?? 0, zIndex: 4 }}
+          style={{ position: "absolute", ...pct(kit.mouth[k]!.box, kit.size), opacity: ff.mouthOpacity[k] ?? 0, zIndex: 2 }}
           onError={miss(`m:${k}`)}
         />
       ))}
+      {/* Piscada: pálpebra a meio (semicerrado, opaco) e olhos fechados por cima de toda a parte de cima. */}
+      {semi ? (
+        <Img src={semi.src} style={{ position: "absolute", ...pct(semi.box, kit.size), opacity: ff.blinkSemi, zIndex: 3 }} />
+      ) : null}
       {kit.blink ? (
         <Img
           src={kit.blink.src}
-          style={{ position: "absolute", ...pct(kit.blink.box, kit.size), opacity: ff.blink === "fechado" ? 1 : 0, zIndex: 5 }}
+          style={{ position: "absolute", ...pct(kit.blink.box, kit.size), opacity: ff.blinkClosed, zIndex: 4 }}
           onError={miss("b")}
         />
       ) : null}

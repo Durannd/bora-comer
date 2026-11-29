@@ -14,7 +14,7 @@ import type { ReelCharacterInput, ReelCharacterLine } from "../../../convex/lib/
 import { withAlpha, type ReelTheme } from "../../../convex/lib/reelStyle";
 import { mouthFromEnvelope, useAudioEnvelope } from "./audio-envelope";
 import { Character3D } from "./character-3d";
-import { KitFace, useFaceDrive, type FaceDrive } from "./face-kit";
+import { KitFace, mouthOpenAt, useFaceDrive, type FaceDrive } from "./face-kit";
 import { SANS } from "./fonts";
 import { Karaoke } from "./karaoke";
 
@@ -157,6 +157,11 @@ function Cutout({
   );
 }
 
+const easeIn = (x: number) => {
+  const t = Math.min(1, Math.max(0, x));
+  return t * t * (3 - 2 * t);
+};
+
 /**
  * Retrato de estúdio (D4): neutro/falando/feliz/piscando alinhados ao pixel, trocados por quadro (portraitAt:
  * boca pela voz com histerese, piscadas). Movimento discreto de gente — respira, balança de leve, sobe um
@@ -194,10 +199,14 @@ function PortraitCutout({
   const breathe = Math.sin(sec * Math.PI * 0.8);
   const sway = Math.sin(sec * Math.PI * 0.37);
   const k = Math.min(1, 420 / width);
-  const lift = mouth * width * 0.006 + breathe * width * 0.002;
-  // (D5) Kit de rosto: aceno na ênfase e inclinação na pergunta, da trilha de atuação.
+  // (D5/D6) Kit de rosto: aceno na ênfase e inclinação na pergunta, da trilha de atuação (curvas suaves); a
+  // subida na sílaba vem da abertura ponderada da boca (contínua), não do degrau da forma.
   const head = face && faceKit ? headAt(face.acting, local, fps) : { nod: 0, tilt: 0 };
-  const tilt = k * (sway * 0.9 + (expression === "piscadinha" ? -1.2 : expression === "surpreso" ? 0.8 : 0) + head.tilt * 2.6);
+  const open = face && faceKit ? mouthOpenAt(face, faceKit, local, fps) : mouth;
+  const lift = open * width * 0.006 + breathe * width * 0.002;
+  // A pose da expressão da fala entra com ease no começo da cena (sem salto de ângulo).
+  const pose = (expression === "piscadinha" ? -1.2 : expression === "surpreso" ? 0.8 : 0) * easeIn(local / (0.5 * fps));
+  const tilt = k * (sway * 0.9 + pose + head.tilt * 2.6);
   const scale = 1 + breathe * 0.004 - head.nod * 0.004;
   const nodY = head.nod * width * 0.008;
   const key = portraitAt({
@@ -226,7 +235,15 @@ function PortraitCutout({
       }}
     >
       {face && faceKit ? (
-        <KitFace neutro={portraits.neutro} kit={faceKit} drive={face} frame={local} fps={fps} baseBlink={blinkAt(t, fps)} onBroken={onBroken} />
+        <KitFace
+          neutro={portraits.neutro}
+          kit={faceKit}
+          drive={face}
+          frame={local}
+          fps={fps}
+          baseBlinkAt={(f) => blinkAt(t - local + f, fps)}
+          onBroken={onBroken}
+        />
       ) : null}
       {(face && faceKit ? [] : entries).map((k2) => (
         <Img

@@ -132,11 +132,12 @@ export function formatFromText(text: string | undefined): Formato | undefined {
  * força do negócio viram um roteiro da Nina, com o motivo "por que isso te destaca".
  */
 /** Corpo compartilhado: a tela (tenantAction) e o copiloto/WhatsApp (internalAction) chamam o mesmo. */
-async function counterAttackImpl(ctx: ActionCtx, businessId: Id<"businesses">, userId: Id<"users"> | undefined, competitorId: Id<"competitors">): Promise<Id<"posts">> {
+// `charge`: a tela cobra aqui; o copiloto já cobrou ao confirmar (executeWrite) e não cobra de novo.
+async function counterAttackImpl(ctx: ActionCtx, businessId: Id<"businesses">, userId: Id<"users"> | undefined, competitorId: Id<"competitors">, charge: boolean): Promise<Id<"posts">> {
     await ctx.runQuery(internal.tenancy.assertOwned, { businessId, table: "competitors", id: competitorId });
     const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId, userId: userId }));
     if (problem) throw new ConvexError(problem);
-    await ctx.runMutation(internal.nina.chargeBudget, { businessId });
+    if (charge) await ctx.runMutation(internal.nina.chargeBudget, { businessId });
     try {
       const dossie: DossieResult = await ctx.runQuery(internal.dossie.get, { businessId });
       const rival = dossie.concorrentes.find((c) => c.id === competitorId);
@@ -168,11 +169,11 @@ async function counterAttackImpl(ctx: ActionCtx, businessId: Id<"businesses">, u
 export const counterAttack = tenantAction({
   perm: "conteudo_criar",
   args: { competitorId: v.id("competitors") },
-  handler: async (ctx, { businessId, competitorId }): Promise<Id<"posts">> => counterAttackImpl(ctx, businessId, ctx.tenant.userId, competitorId),
+  handler: async (ctx, { businessId, competitorId }): Promise<Id<"posts">> => counterAttackImpl(ctx, businessId, ctx.tenant.userId, competitorId, true),
 });
 
-/** Mesmo fluxo, chamado pelo copiloto (job): userId de quem pediu. */
+/** Mesmo fluxo, chamado pelo copiloto (job): userId de quem pediu; o orçamento já saiu na confirmação. */
 export const counterAttackFor = internalAction({
   args: { businessId: v.id("businesses"), userId: v.optional(v.id("users")), competitorId: v.id("competitors") },
-  handler: async (ctx, { businessId, userId, competitorId }): Promise<Id<"posts">> => counterAttackImpl(ctx, businessId, userId, competitorId),
+  handler: async (ctx, { businessId, userId, competitorId }): Promise<Id<"posts">> => counterAttackImpl(ctx, businessId, userId, competitorId, false),
 });

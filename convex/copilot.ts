@@ -1106,6 +1106,7 @@ export const runJob = internalAction({
     const { businessId, userId } = job;
     const args = parseArgs(job.args);
     let postId: Id<"posts"> | undefined;
+    let note: string | undefined;
     try {
       switch (job.tool) {
         case "criar_rascunho_post": {
@@ -1153,12 +1154,12 @@ export const runJob = internalAction({
           });
           break;
         case "responder_pergunta_ia": {
-          const out = await ctx.runAction(internal.vera.answerContentFor, {
-            businessId,
-            userId,
-            question: (args.pergunta as string | undefined) || undefined,
-          });
+          const asked = (args.pergunta as string | undefined)?.trim() || undefined;
+          const out = await ctx.runAction(internal.vera.answerContentFor, { businessId, userId, question: asked });
           postId = out.postId;
+          // Só perguntas medidas pela Vera vão ao FAQ: se a pedida não é uma delas, o dono precisa saber qual foi.
+          if (asked && out.question.toLowerCase() !== asked.toLowerCase().slice(0, 200))
+            note = `A pergunta que você mandou não está entre as que a Vera mediu, então respondi “${short(out.question, 140)}” (lá a IA não cita a casa).`;
           break;
         }
         case "medir_visibilidade_ia":
@@ -1176,7 +1177,7 @@ export const runJob = internalAction({
       }
       return;
     }
-    await ctx.runMutation(internal.copilot.finishJob, { jobId, ok: true, ...(postId ? { postId } : {}) });
+    await ctx.runMutation(internal.copilot.finishJob, { jobId, ok: true, ...(postId ? { postId } : {}), ...(note ? { note } : {}) });
   },
 });
 
@@ -1225,14 +1226,23 @@ export async function retryOrFail(
 }
 
 export const finishJob = internalMutation({
-  args: { jobId: v.id("copilotJobs"), ok: v.boolean(), postId: v.optional(v.id("posts")), error: v.optional(v.string()) },
+  args: {
+    jobId: v.id("copilotJobs"),
+    ok: v.boolean(),
+    postId: v.optional(v.id("posts")),
+    error: v.optional(v.string()),
+    note: v.optional(v.string()),
+  },
   handler: async (ctx, args) => finishJobDoc(ctx, args),
 });
 
-/** Fecha o job (uma vez só) e manda o resultado para a conversa que pediu. Usado também pelo vigia. */
+/**
+ * Fecha o job (uma vez só) e manda o resultado para a conversa que pediu. Usado também pelo vigia.
+ * `note`: frase extra no sucesso (ex.: a pergunta respondida não foi a pedida).
+ */
 export async function finishJobDoc(
   ctx: MutationCtx,
-  { jobId, ok, postId, error }: { jobId: Id<"copilotJobs">; ok: boolean; postId?: Id<"posts">; error?: string },
+  { jobId, ok, postId, error, note }: { jobId: Id<"copilotJobs">; ok: boolean; postId?: Id<"posts">; error?: string; note?: string },
 ): Promise<void> {
   const job = await ctx.db.get(jobId);
   if (!job || job.status !== "rodando") return;
@@ -1255,7 +1265,7 @@ export async function finishJobDoc(
   const post = !failed && postId ? await ctx.db.get(postId) : null;
   const content = failed
     ? jobFailureText(job.tool, agent, error ?? (run?.status === "erro" ? run.detail : undefined), channel)
-    : jobSuccessText(job, agent, run?.detail, post, channel);
+    : [jobSuccessText(job, agent, run?.detail, post, channel), note].filter(Boolean).join(" ");
   const now = Date.now();
   await ctx.db.patch(job._id, {
     status: failed ? "erro" : "ok",

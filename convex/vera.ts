@@ -132,7 +132,8 @@ export function fallbackAnswer(business: Doc<"businesses">): string {
  * resposta só com fatos do perfil (vira FAQ em rascunho) e pede à Nina um post-resposta.
  */
 /** Corpo compartilhado: a tela (tenantAction) e o copiloto/WhatsApp (internalAction) chamam o mesmo. */
-async function answerContentImpl(ctx: ActionCtx, businessId: Id<"businesses">, userId: Id<"users"> | undefined, question: string | undefined): Promise<{ postId: Id<"posts">; faqId: Id<"faqEntries">; question: string }> {
+// `charge`: a tela cobra aqui; o copiloto já cobrou ao confirmar (executeWrite) e não cobra de novo.
+async function answerContentImpl(ctx: ActionCtx, businessId: Id<"businesses">, userId: Id<"users"> | undefined, question: string | undefined, charge: boolean): Promise<{ postId: Id<"posts">; faqId: Id<"faqEntries">; question: string }> {
     const missing: string[] = await ctx.runQuery(internal.vera.missingQuestions, { businessId });
     const asked = question?.trim().slice(0, 200);
     // Só perguntas medidas pela Vera (o FAQ vai para a página pública: texto livre do cliente não entra).
@@ -140,7 +141,7 @@ async function answerContentImpl(ctx: ActionCtx, businessId: Id<"businesses">, u
     if (!q) throw new ConvexError("A IA já cita a casa em todas as perguntas da última medição. Meça de novo para achar novas lacunas.");
     const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId, userId: userId }));
     if (problem) throw new ConvexError(problem);
-    await ctx.runMutation(internal.nina.chargeBudget, { businessId });
+    if (charge) await ctx.runMutation(internal.nina.chargeBudget, { businessId });
     try {
       const { business, knowledge }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
       let answer = fallbackAnswer(business);
@@ -183,13 +184,13 @@ async function answerContentImpl(ctx: ActionCtx, businessId: Id<"businesses">, u
 export const answerContent = tenantAction({
   perm: "conteudo_criar",
   args: { question: v.optional(v.string()) },
-  handler: async (ctx, { businessId, question }): Promise<{ postId: Id<"posts">; faqId: Id<"faqEntries">; question: string }> => answerContentImpl(ctx, businessId, ctx.tenant.userId, question),
+  handler: async (ctx, { businessId, question }): Promise<{ postId: Id<"posts">; faqId: Id<"faqEntries">; question: string }> => answerContentImpl(ctx, businessId, ctx.tenant.userId, question, true),
 });
 
-/** Mesmo fluxo, chamado pelo copiloto (job): userId de quem pediu. */
+/** Mesmo fluxo, chamado pelo copiloto (job): userId de quem pediu; o orçamento já saiu na confirmação. */
 export const answerContentFor = internalAction({
   args: { businessId: v.id("businesses"), userId: v.optional(v.id("users")), question: v.optional(v.string()) },
-  handler: async (ctx, { businessId, userId, question }): Promise<{ postId: Id<"posts">; faqId: Id<"faqEntries">; question: string }> => answerContentImpl(ctx, businessId, userId, question),
+  handler: async (ctx, { businessId, userId, question }): Promise<{ postId: Id<"posts">; faqId: Id<"faqEntries">; question: string }> => answerContentImpl(ctx, businessId, userId, question, false),
 });
 
 export const patchRun = internalMutation({

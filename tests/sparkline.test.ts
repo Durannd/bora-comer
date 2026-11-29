@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sparkPath } from "../components/design/kpi";
+import { sparkPath } from "../lib/sparkline";
 
 describe("minigráfico", () => {
   it("menos de 2 pontos não desenha", () => {

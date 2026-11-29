@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "convex:dev": "convex dev",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "render:snapshot": "node scripts/render-snapshot.mjs"
   },
   "dependencies": {
     "@auth/core": "0.41.1",
@@ -21,10 +22,14 @@
     "@hookform/resolvers": "^5.7.1",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
+    "@remotion/google-fonts": "4.0.547",
     "@remotion/media": "4.0.547",
     "@remotion/player": "4.0.547",
+    "@remotion/vercel": "4.0.547",
     "@remotion/web-renderer": "4.0.547",
     "@shadcn/react": "^0.3.0",
+    "@vercel/blob": "2.9.0",
+    "@vercel/sandbox": "1.6.0",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "cmdk": "^1.1.1",
@@ -55,6 +60,7 @@
   },
   "devDependencies": {
     "@edge-runtime/vm": "5.0.0",
+    "@remotion/bundler": "4.0.547",
     "@tailwindcss/postcss": "4.2.1",
     "@types/node": "22.19.19",
     "@types/qrcode": "^1.5.5",

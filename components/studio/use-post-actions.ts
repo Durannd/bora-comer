@@ -7,11 +7,12 @@ import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { useCan } from "@/hooks/use-business";
 import { formatDateTime } from "@/lib/agents";
+import { reelInputProps } from "@/convex/lib/render";
 import { deriveSlides } from "@/convex/lib/slides";
 import { errorMessage, UserError } from "@/lib/errors";
 import type { IgState, PostRow } from "./post-meta";
 import { renderAndUploadSlides } from "./publish-slides";
-import { reelTakes, useReelRender } from "./reel/use-reel-render";
+import { useReelRender } from "./reel/use-reel-render";
 import type { MediaSource } from "./render-slide";
 
 /**
@@ -43,10 +44,8 @@ export function usePostActions(post: PostRow, { ig, handle }: { ig: IgState; han
     return map;
   }, [media, post.takes]);
   const resolveMedia = useCallback((id: string) => sources.get(id), [sources]);
-  const reelProps = useMemo(
-    () => ({ takes: reelTakes(post.takes), hook: post.hook, cta: post.cta.text, handle }),
-    [post.takes, post.hook, post.cta.text, handle],
-  );
+  // Mesma montagem do render no servidor (convex/lib/render): o que se vê aqui é o que sai de lá.
+  const reelProps = useMemo(() => reelInputProps(post, handle), [post, handle]);
   const reel = useReelRender(post._id, reelProps);
   const isReel = post.format === "reel";
   const canPublish = useCan("conteudo_publicar");

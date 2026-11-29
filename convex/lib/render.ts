@@ -1,0 +1,144 @@
+// Render no servidor (Remotion no Vercel Sandbox): lógica pura compartilhada pela rota do Next
+// (app/api/render), pelo Convex (convex/render.ts) e pelo Estúdio. Nada aqui faz I/O.
+import type { Aspect, Slide } from "./slides";
+
+export type RenderKind = "reel" | "slides";
+
+/** Corte do Reel como a composição (components/studio/reel) espera: `src` já é uma URL pública. */
+export type ReelTakeInput = { src: string; kind: "image" | "video"; start: number; end: number; overlay: string };
+export type ReelInputProps = { takes: ReelTakeInput[]; hook: string; cta: string; handle?: string };
+
+/** Uma mídia da biblioteca resolvida para URL (fundo do slide ou foto sobreposta). */
+export type SlideMediaInput = { url: string | null; kind: "image" | "video" };
+export type SlideInputProps = { slide: Slide; aspect: Aspect; media: Record<string, SlideMediaInput> };
+export type SlidesInputProps = { aspect: Aspect; slides: Slide[]; media: Record<string, SlideMediaInput> };
+
+type TakeWithUrl = { url: string | null; kind: "image" | "video"; start: number; end: number; overlay: string };
+
+/**
+ * Props do Reel a partir do post — a MESMA montagem do preview/render no navegador (cortes sem URL
+ * ficam de fora). O Estúdio (use-reel-render) e o servidor usam esta função.
+ */
+export function reelInputProps(post: { takes: TakeWithUrl[]; hook: string; cta: { text: string } }, handle?: string | null): ReelInputProps {
+  const takes = post.takes
+    .filter((t): t is TakeWithUrl & { url: string } => Boolean(t.url))
+    .map(({ url, kind, start, end, overlay }) => ({ src: url, kind, start, end, overlay }));
+  return { takes, hook: post.hook, cta: post.cta.text, ...(handle ? { handle } : {}) };
+}
+
+/** Ids de mídia que um conjunto de slides precisa (fundo + fotos sobrepostas), sem repetição. */
+export function slidesMediaIds(slides: Slide[]): string[] {
+  const ids = new Set<string>();
+  for (const s of slides) {
+    if (s.mediaId) ids.add(s.mediaId);
+    for (const l of s.layers) if (l.kind === "imagem") ids.add(l.mediaId);
+  }
+  return [...ids];
+}
+
+/** O que cada still do carrossel recebe: o slide + só as mídias que ele usa. */
+export function slideStillProps(input: SlidesInputProps): SlideInputProps[] {
+  return input.slides.map((slide) => {
+    const media: Record<string, SlideMediaInput> = {};
+    for (const id of slidesMediaIds([slide])) if (input.media[id]) media[id] = input.media[id];
+    return { slide, aspect: input.aspect, media };
+  });
+}
+
+// ---------- id do job (sandbox + comando) ----------
+
+export type RenderJob = { sandboxId: string; cmdId: string };
+
+const toB64Url = (s: string) => btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const fromB64Url = (s: string) => atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4));
+
+/** Id opaco do render detached: o GET /api/render/[id] volta a achar o sandbox e o comando. */
+export function encodeJobId(job: RenderJob): string {
+  return toB64Url(JSON.stringify([job.sandboxId, job.cmdId]));
+}
+
+export function decodeJobId(id: string): RenderJob | null {
+  if (!/^[A-Za-z0-9_-]{4,400}$/.test(id)) return null;
+  try {
+    const raw: unknown = JSON.parse(fromB64Url(id));
+    if (!Array.isArray(raw) || raw.length !== 2) return null;
+    const [sandboxId, cmdId] = raw;
+    const ok = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{1,120}$/.test(v);
+    return ok(sandboxId) && ok(cmdId) ? { sandboxId, cmdId } : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------- progresso ----------
+
+/** Estado devolvido pelo GET /api/render/[id] (independente do formato do @remotion/vercel). */
+export type JobStatus =
+  | { status: "renderizando"; progress: number }
+  | { status: "pronto"; progress: 1; url: string; size: number }
+  | { status: "erro"; error: string };
+
+/** Traduz o RenderProgress do @remotion/vercel (done/error/expired/etapas) para o nosso estado. */
+export function jobStatusFromProgress(p: { stage: string; overallProgress?: number; url?: string; size?: number; message?: string }): JobStatus {
+  if (p.stage === "done") {
+    if (!p.url) return { status: "erro", error: "Render terminou sem URL do vídeo." };
+    return { status: "pronto", progress: 1, url: p.url, size: p.size ?? 0 };
+  }
+  if (p.stage === "error") return { status: "erro", error: (p.message || "Falha no render.").slice(0, 300) };
+  if (p.stage === "expired") return { status: "erro", error: "O sandbox do render expirou antes de terminar." };
+  return { status: "renderizando", progress: Math.min(0.99, Math.max(0, p.overallProgress ?? 0)) };
+}
+
+// ---------- máquina de estados do render no servidor (campo posts.serverRender) ----------
+
+export type ServerRenderStatus = "fila" | "renderizando" | "pronto" | "erro";
+export type ServerRender = {
+  kind: RenderKind;
+  status: ServerRenderStatus;
+  jobId?: string;
+  error?: string;
+  progress?: number;
+  /** Tentativas já iniciadas (1 = primeira). Uma retentativa automática. */
+  attempts: number;
+  startedAt: number;
+  finishedAt?: number;
+};
+
+export const MAX_ATTEMPTS = 2;
+export const POLL_INTERVAL_MS = 10_000;
+/** Teto de espera do Reel (polling) e de uma tentativa travada em "fila"/"renderizando". */
+export const RENDER_TIMEOUT_MS = 10 * 60_000;
+
+/** Já tem render andando para este post (não dispara outro por cima)? */
+export function renderInFlight(current: ServerRender | undefined, now: number): boolean {
+  return Boolean(current && (current.status === "fila" || current.status === "renderizando") && now - current.startedAt < RENDER_TIMEOUT_MS + 2 * 60_000);
+}
+
+/** Nova tentativa: a primeira zera o contador; retentativa soma 1. */
+export function startAttempt(kind: RenderKind, now: number, previous?: ServerRender, retry = false): ServerRender {
+  return { kind, status: "fila", attempts: retry && previous ? previous.attempts + 1 : 1, startedAt: now };
+}
+
+/** Falhou: tenta de novo uma vez; depois fica em "erro" com o motivo (o fluxo cai no link /previa). */
+export function afterFailure(current: ServerRender, error: string, now: number): { next: ServerRender; retry: boolean } {
+  const retry = current.attempts < MAX_ATTEMPTS;
+  return {
+    next: { ...current, status: retry ? "fila" : "erro", error: error.slice(0, 300), jobId: undefined, ...(retry ? {} : { finishedAt: now }) },
+    retry,
+  };
+}
+
+/** Próximo passo do polling do Reel a partir do que o GET devolveu. */
+export function pollStep(job: JobStatus, startedAt: number, now: number): "pronto" | "falhou" | "esperar" | "estourou" {
+  if (job.status === "pronto") return "pronto";
+  if (job.status === "erro") return "falhou";
+  return now - startedAt > RENDER_TIMEOUT_MS ? "estourou" : "esperar";
+}
+
+/** Endereço e segredo da rota de render (Convex → Vercel). Sem os dois, o fluxo cai no link /previa. */
+export function renderEndpoint(env: { RENDER_API_URL?: string; APP_URL?: string; SITE_URL?: string; RENDER_SECRET?: string }): { url: string; secret: string } | null {
+  const secret = env.RENDER_SECRET?.trim();
+  const base = (env.RENDER_API_URL || (env.APP_URL || env.SITE_URL ? `${(env.APP_URL || env.SITE_URL)!.replace(/\/+$/, "")}/api/render` : "")).trim();
+  if (!secret || !/^https?:\/\//.test(base)) return null;
+  return { url: base.replace(/\/+$/, ""), secret };
+}

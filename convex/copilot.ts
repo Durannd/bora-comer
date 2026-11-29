@@ -63,11 +63,24 @@ import {
   summarizeResult,
   threadTitle,
   TOOL_NAMES,
+  whenLabel,
   windowHistory,
   wrapUntrusted,
   type GeminiContent,
 } from "./lib/copilot";
 import { consumeBudget, EMPTY_LIBRARY_MESSAGE, LIBRARY_ANALYZING_MESSAGE, libraryProblem } from "./lib/protect";
+import {
+  ambiguousBatchQuestion,
+  ensureCardAsk,
+  isBareConfirm,
+  isBareNegative,
+  isVagueMessage,
+  lastTurnLine,
+  NEGATIVE_ACK,
+  PENDING_CARD_REMINDER,
+  shownInText,
+  type CardState,
+} from "./lib/ambiguity";
 import {
   authedMutation,
   docQuery,
@@ -1607,7 +1620,7 @@ export const loadContext = internalQuery({
     const tenant = await membershipOf(ctx, thread.userId, thread.businessId);
     if (!tenant) return null;
     const business = tenant.business;
-    const history = (
+    const rows = (
       await ctx.db
         .query("chatMessages")
         .withIndex("by_thread", (q) => q.eq("threadId", thread._id))
@@ -1615,8 +1628,31 @@ export const loadContext = internalQuery({
         .take(40)
     )
       .reverse()
-      .filter((m) => m._id !== messageId && m.createdAt <= msg.createdAt)
-      .map((m) => ({ role: m.role, content: m.content, status: m.status }));
+      .filter((m) => m._id !== messageId && m.createdAt <= msg.createdAt);
+    const history = rows.map((m) => ({ role: m.role, content: m.content, status: m.status }));
+    // QA-B: o que a última resposta mostrou (posts citados, com id) e o estado do cartão dela, para
+    // "o primeiro", "o outro", "sim" e "não" chegarem ao modelo com o contexto certo.
+    const lastAssistant = rows.filter((m) => m.role === "assistant" && m.status === "ok").at(-1);
+    const lastActions = lastAssistant ? actionsOf(lastAssistant) : [];
+    let lastTurn: string | undefined;
+    if (lastAssistant) {
+      const posts = await ctx.db
+        .query("posts")
+        .withIndex("by_business", (q) => q.eq("businessId", business._id))
+        .order("desc")
+        .take(80);
+      const shown = shownInText(
+        lastAssistant.content,
+        posts.filter((p) => !p.createdByUserId || p.createdByUserId === thread.userId).map((p) => ({ id: p._id, title: p.title })),
+      );
+      const card: CardState | undefined = lastActions.length
+        ? {
+            label: lastAssistant.pendingAction?.label ?? lastActions[0].label,
+            state: lastActions.some((a) => !a.outcome) ? "esperando" : (lastActions[0].outcome?.status ?? "confirmada"),
+          }
+        : undefined;
+      lastTurn = lastTurnLine(shown, card);
+    }
     const userTurns = (
       await ctx.db
         .query("chatMessages")
@@ -1645,6 +1681,10 @@ export const loadContext = internalQuery({
           .take(50)
       ).map((c) => c.name),
       history,
+      lastTurn,
+      lastAssistantText: lastAssistant?.content ?? "",
+      lastCardPending: lastActions.some((a) => !a.outcome),
+      lastCardLabel: lastAssistant?.pendingAction?.label ?? lastActions[0]?.label,
       userTurns,
       // Contexto curto no sistema: o que já foi feito (evita propor de novo) e o diário de hoje.
       recentWork: recentWorkLine(await recentWorkData(ctx, business._id, thread.userId)),
@@ -2059,6 +2099,8 @@ async function runReadTool(
           formato: p.format,
           status: p.status,
           gancho: short(p.hook, 140),
+          // QA-B: "aquele de ontem" precisa da data de criação ("hoje", "ontem", "há 3 dias").
+          criado_em: whenLabel(p.createdAt),
           agendado_para: iso(p.scheduledFor),
           publicado_em: iso(p.publishedAt),
           metricas: p.metrics
@@ -2516,6 +2558,7 @@ export const respond = internalAction({
     const question = [...context.history].reverse().find((m) => m.role === "user")?.content ?? "";
     // Pedido de chave/prompt/injeção: responde direto, sem consultar dado nenhum.
     const sensitive = isSensitiveRequest(question);
+    const vague = isVagueMessage(question);
     try {
       const contents: GeminiContent[] = windowHistory(context.history, undefined, context.summary);
       if (!contents.length || contents[contents.length - 1].role !== "user") throw new Error("Histórico sem pergunta do usuário.");
@@ -2530,6 +2573,7 @@ export const respond = internalAction({
                 channel: context.channel,
                 prefs: context.prefs,
                 now: started,
+                lastTurn: context.lastTurn,
               }),
             },
           ],
@@ -2547,8 +2591,8 @@ export const respond = internalAction({
       let finalText: string | undefined;
       // Mesmo pós-processamento no parcial e no final: "Feito!" e "4.31" nunca piscam na tela.
       // Ação alegada sem nenhuma ferramenta de escrita no turno ("Post aprovado." sem cartão nem execução).
-      const unbacked = (text: string) =>
-        pending || autoDone.length || toolCalls.some((c) => isWriteTool(c.name)) ? text : dropUnbackedDone(text, question);
+      // Escrita que deu erro (ex.: proposta repetida) não conta: "foi aprovado" continua sem respaldo.
+      const unbacked = (text: string) => (pending || autoDone.length ? text : dropUnbackedDone(text, question));
       const polish = (text: string) =>
         fixStrayDecimals(
           dropPhantomProgress(
@@ -2573,7 +2617,9 @@ export const respond = internalAction({
         const last = i === MAX_ITERATIONS - 1;
         // 1ª volta: obriga a consultar ferramentas (o modelo leve tende a "responder de cabeça"), sem streaming.
         // Última volta: só texto. Nas outras, o modelo decide e o texto já sai em streaming.
-        const mode = sensitive ? "NONE" : i === 0 ? "ANY" : last ? "NONE" : "AUTO";
+        // QA-B: mensagem vaga ("oi", "kkk", "ok", "sim") não força ferramenta na 1ª volta: forçar empurra o
+        // modelo a chutar uma ação ou despejar dados que ninguém pediu.
+        const mode = sensitive ? "NONE" : i === 0 ? (vague ? "AUTO" : "ANY") : last ? "NONE" : "AUTO";
         const body = { ...base, contents, toolConfig: { functionCallingConfig: { mode } } };
         let result: ChatResult;
         if (i === 0 && !sensitive) {
@@ -2724,7 +2770,32 @@ export const respond = internalAction({
 
       await inflight;
       if (finalText !== undefined) answer = finalText;
+      // QA-B: travas de intenção. "Não/para" nunca vira escrita; "sim/aprova" solto que virou 2+ propostas
+      // sem a oferta do lote vira pergunta numerada; "sim" com o cartão anterior esperando lembra do botão.
+      const dropProposals = (why: string) => {
+        for (const c of toolCalls)
+          if (c.status === "aguardando_confirmacao") Object.assign(c, { status: "recusada", resultSummary: why });
+        proposals.length = 0;
+        pending = undefined;
+      };
+      if (isBareNegative(question) && proposals.length) {
+        dropProposals("“não” não é pedido de ação");
+        answer = NEGATIVE_ACK(context.lastCardPending ? context.lastCardLabel : undefined);
+      } else if (proposals.length >= 2) {
+        const ask = ambiguousBatchQuestion(
+          question,
+          context.lastAssistantText,
+          proposals.map((p) => p.label),
+        );
+        if (ask) {
+          dropProposals("ambíguo: perguntei qual");
+          answer = ask;
+        }
+      }
+      if (!proposals.length && !autoDone.length && context.lastCardPending && context.lastCardLabel && isBareConfirm(question))
+        if (!/cart[ãa]o|confirm/i.test(answer)) answer = PENDING_CARD_REMINDER(context.lastCardLabel);
       if (!answer) answer = emptyAnswerFallback(Boolean(pending), lastWriteError);
+      answer = ensureCardAsk(answer, Boolean(pending));
       const suggestions = pending
         ? []
         : followUpSuggestions(

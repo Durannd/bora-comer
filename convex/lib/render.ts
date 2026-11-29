@@ -1,6 +1,6 @@
 // Render no servidor (Remotion no Vercel Sandbox): lógica pura compartilhada pela rota do Next
 // (app/api/render), pelo Convex (convex/render.ts) e pelo Estúdio. Nada aqui faz I/O.
-import type { CharacterConfig, CharacterLine, PortraitKey } from "./contracts/character";
+import type { CharacterConfig, CharacterLine, FaceKit, PortraitKey } from "./contracts/character";
 import type { Aspect, Slide } from "./slides";
 import { isPlaceholderPhone } from "./text";
 
@@ -38,6 +38,11 @@ export type ReelCharacterInput = {
    * (navegador e servidor) — boca alterna neutro/falando pela voz, pisca, respira. Vencem o 3D e a miniatura.
    */
   portraits?: { neutro: string } & Partial<Record<Exclude<PortraitKey, "neutro">, string>>;
+  /**
+   * (D5) Kit de rosto com os recortes em URL: com ele (e os retratos), o Reel compõe neutro + parte de cima +
+   * boca + piscar pela trilha de atuação e pelas cues da fala. Sem ele, o comportamento D4 acima.
+   */
+  faceKit?: FaceKit;
   lines: ReelCharacterLine[];
 };
 

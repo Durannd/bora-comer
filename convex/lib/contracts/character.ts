@@ -48,6 +48,49 @@ export type CharacterConfig = {
   portraits?: CharacterPortraits;
   /** (Adição D4) Estilo com que os retratos foram gerados. */
   portraitStyle?: PortraitStyle;
+  /**
+   * (Adição D5) Kit de rosto: recortes (patches) do neutro com a boca em cada forma, a parte de cima em cada
+   * expressão e os olhos fechados. O Reel compõe neutro + cima + boca + piscar. Só existe junto com `portraits`
+   * (os recortes são do neutro). Só o servidor grava.
+   */
+  faceKit?: FaceKit;
+};
+
+/** Formas de boca do lip-sync (visemas simplificados). "repouso" = boca do neutro (sem recorte). */
+export type MouthShape = "repouso" | "fechada" | "entreaberta" | "aberta" | "o" | "ei" | "fv";
+export const MOUTH_SHAPES: Exclude<MouthShape, "repouso">[] = ["fechada", "entreaberta", "aberta", "o", "ei", "fv"];
+/**
+ * Estados da parte de cima do rosto (sobrancelhas/olhos/testa; no pet, orelhas). "N" = neutro (sem recorte).
+ * Os de olhar (olharE/olharD/olharCima) são opcionais: só existem quando o kit traz.
+ */
+export type UpperState = "N" | "sobrancelhas" | "pergunta" | "franzir" | "sorriso" | "semicerrado" | "olharE" | "olharD" | "olharCima";
+export const UPPER_STATES: Exclude<UpperState, "N">[] = ["sobrancelhas", "pergunta", "franzir", "sorriso", "semicerrado", "olharE", "olharD", "olharCima"];
+/** Caixa [x0, y0, x1, y1] em px do retrato (lado `FaceKit.size`). */
+export type KitBox = [number, number, number, number];
+/** Recorte: storageId ou, só na demo, caminho de public/characters/portraits/<id>/kit/. */
+export type KitPatch = { src: string; box: KitBox };
+export type FaceKitKind = "humano" | "mascote" | "objeto";
+export type FaceKit = {
+  /** Lado do retrato a que as caixas se referem (1024). */
+  size: number;
+  kind?: FaceKitKind;
+  mouth: Partial<Record<Exclude<MouthShape, "repouso">, KitPatch>>;
+  upper: Partial<Record<Exclude<UpperState, "N">, KitPatch>>;
+  /** Olhos fechados (piscar). */
+  blink?: KitPatch;
+};
+
+/** Boca por fala: forma a partir de `t` ms (do início do áudio/fala), em ordem. */
+export type MouthCue = { t: number; s: MouthShape };
+/**
+ * (D5) Direção de atuação da fala, em ms do início da fala: trilha da parte de cima do rosto, acenos
+ * (ênfase), inclinações de cabeça (pergunta) e piscadas (pausas e ritmo).
+ */
+export type ActingTrack = {
+  track: Array<{ t: number; s: UpperState }>;
+  nods: number[];
+  tilts: Array<{ a: number; b: number }>;
+  blinks: number[];
 };
 
 export type PortraitStyle = "estilizado" | "realista" | "mascote";
@@ -64,6 +107,10 @@ export type CharacterLine = {
   /** Áudio TTS gerado (storageId) e duração em ms; ausente quando voz = nenhuma. */
   audioStorageId?: string;
   audioMs?: number;
+  /** (D5) Boca pela voz (visemas do PCM do TTS). Ausente: o Reel deriva do envelope ou das palavras. */
+  mouthCues?: MouthCue[];
+  /** (D5) Atuação gerada pelas regras do texto (lib/acting). Ausente: o Reel gera na hora. */
+  acting?: ActingTrack;
 };
 
 export type CharacterScript = {

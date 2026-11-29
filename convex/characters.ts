@@ -9,14 +9,18 @@ import { DEMO_SLUG } from "./businesses";
 import { arrayBufferToBase64 } from "./lib/base64";
 import {
   baseModelOf,
+  DEMO_FACE_KIT,
   DEMO_PORTRAITS,
   DEMO_THUMB,
   defaultConfig,
   demoConfig,
+  faceKitStorageIds,
   lookChanged,
   mergeConfigPatch,
   normalizeConfig,
+  normalizeFaceKit,
   portraitStorageIds,
+  resolveFaceKit,
   thumbVariant,
 } from "./lib/characterCatalog";
 import {
@@ -29,7 +33,7 @@ import {
   type SelfieTraits,
   type SelfieVerdict,
 } from "./lib/characterSelfie";
-import type { CharacterConfig, CharacterPortraits, PortraitKey, PortraitStyle } from "./lib/contracts/character";
+import type { CharacterConfig, CharacterPortraits, FaceKit, PortraitKey, PortraitStyle } from "./lib/contracts/character";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
 import { docMutation, requireOwned, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
@@ -50,6 +54,8 @@ export type CharacterRow = {
   modelUrl: string | null;
   /** (D4) Retratos de estúdio em URL (storage) ou caminho público (demo); null sem retrato. */
   portraitUrls: Partial<Record<PortraitKey, string>> | null;
+  /** (D5) Kit de rosto com os recortes em URL (storage) ou caminho público (demo); null sem kit. */
+  faceKit: FaceKit | null;
 };
 
 async function storageUrl(ctx: QueryCtx | MutationCtx, id: string | undefined): Promise<string | null> {
@@ -86,6 +92,7 @@ async function toRow(ctx: QueryCtx | MutationCtx, doc: Doc<"characters">): Promi
     ...(await thumbsOf(ctx, config)),
     modelUrl: baseModelOf(config.baseModel).kind === "proprio" ? await storageUrl(ctx, config.baseModel) : null,
     portraitUrls: await portraitUrlsOf(ctx, config.portraits),
+    faceKit: (await resolveFaceKit(config.faceKit, async (v) => (v.startsWith("/") ? v : ((await storageUrl(ctx, v)) ?? undefined)))) ?? null,
   };
 }
 
@@ -120,8 +127,11 @@ async function dropStorage(ctx: MutationCtx, before: CharacterConfig, after: Cha
     before.thumbnailStorageId,
     baseModelOf(before.baseModel).kind === "proprio" ? before.baseModel : undefined,
     ...portraitStorageIds(before.portraits),
+    ...faceKitStorageIds(before.faceKit),
   ];
-  const keep = new Set(after ? [after.thumbnailStorageId, after.baseModel, ...portraitStorageIds(after.portraits)] : []);
+  const keep = new Set(
+    after ? [after.thumbnailStorageId, after.baseModel, ...portraitStorageIds(after.portraits), ...faceKitStorageIds(after.faceKit)] : [],
+  );
   for (const id of old) {
     if (!id || keep.has(id)) continue;
     const sid = ctx.db.system.normalizeId("_storage", id);
@@ -153,6 +163,7 @@ function keepPortraits(before: CharacterConfig, after: CharacterConfig) {
   if (!before.portraits || lookChanged(before, after)) return;
   after.portraits = before.portraits;
   if (before.portraitStyle) after.portraitStyle = before.portraitStyle;
+  if (before.faceKit) after.faceKit = before.faceKit;
 }
 
 // ---------- API pública (criador do Estúdio) ----------
@@ -196,6 +207,7 @@ export const save = tenantMutation({
     // Retratos só vêm do servidor (ação de gerar / demo); do salvo, enquanto a cara não muda.
     delete config.portraits;
     delete config.portraitStyle;
+    delete config.faceKit;
     // Arquivos do próprio personagem que já estavam salvos passam direto; só o que é novo é conferido.
     const doc = characterId ? await requireOwned(ctx, "characters", characterId, ctx.tenant) : null;
     const before = doc ? normalizeConfig(doc.config) : null;
@@ -352,6 +364,7 @@ export const patchConfig = internalMutation({
     else delete config.thumbnailUrl;
     delete config.portraits;
     delete config.portraitStyle;
+    delete config.faceKit;
     keepPortraits(before, config);
     const now = Date.now();
     if (doc) {
@@ -380,13 +393,13 @@ export const seedDemo = internalMutation({
       .withIndex("by_business", (q) => q.eq("businessId", business._id))
       .first();
     if (existing) return existing._id;
-    return ctx.db.insert("characters", { businessId: business._id, config: { ...demoConfig(), thumbnailUrl: DEMO_THUMB, portraits: DEMO_PORTRAITS, portraitStyle: "estilizado" }, active: true, updatedAt: Date.now() });
+    return ctx.db.insert("characters", { businessId: business._id, config: { ...demoConfig(), thumbnailUrl: DEMO_THUMB, portraits: DEMO_PORTRAITS, portraitStyle: "estilizado", faceKit: DEMO_FACE_KIT }, active: true, updatedAt: Date.now() });
   },
 });
 
 /**
- * Migração (idempotente): põe a miniatura pronta (sem miniatura própria) e os retratos de estúdio (sem
- * retrato) no "Seu Bora" já semeado da demo, se ele ainda tem a cara do exemplo.
+ * Migração (idempotente): põe a miniatura pronta (sem miniatura própria), os retratos de estúdio (sem
+ * retrato) e o kit de rosto (D5, sobre os retratos da demo) no "Seu Bora" já semeado, se ele ainda tem a cara do exemplo.
  * `npx convex run characters:backfillDemoThumb`.
  */
 export const backfillDemoThumb = internalMutation({
@@ -409,7 +422,9 @@ export const backfillDemoThumb = internalMutation({
       // Miniatura pronta: só sem miniatura própria. Retratos de estúdio (D4): só sem retrato nenhum.
       if (!config.thumbnailStorageId && config.thumbnailUrl !== DEMO_THUMB) next.thumbnailUrl = DEMO_THUMB;
       if (!config.portraits) Object.assign(next, { portraits: DEMO_PORTRAITS, portraitStyle: "estilizado" as const });
-      if (next.thumbnailUrl === config.thumbnailUrl && next.portraits === config.portraits) continue;
+      // Kit de rosto (D5): só sobre os retratos da demo (os recortes são daquele neutro) e sem kit ainda.
+      if (next.portraits?.neutro === DEMO_PORTRAITS.neutro && !config.faceKit) next.faceKit = DEMO_FACE_KIT;
+      if (next.thumbnailUrl === config.thumbnailUrl && next.portraits === config.portraits && next.faceKit === config.faceKit) continue;
       await ctx.db.patch(doc._id, { config: next });
       updated++;
     }
@@ -447,7 +462,35 @@ export const attachPortraits = internalMutation({
       return false;
     }
     const before = normalizeConfig(doc.config);
-    const next: CharacterConfig = { ...before, portraits: portraits as CharacterPortraits, portraitStyle: style as PortraitStyle };
+    // Retrato novo: o kit antigo era do neutro anterior (sai; o novo é gerado em seguida).
+    const { faceKit: _old, ...rest } = before;
+    void _old;
+    const next: CharacterConfig = { ...rest, portraits: portraits as CharacterPortraits, portraitStyle: style as PortraitStyle };
+    await dropStorage(ctx, before, next);
+    await ctx.db.patch(doc._id, { config: next, updatedAt: Date.now() });
+    return true;
+  },
+});
+
+/**
+ * (D5) Grava o kit de rosto gerado. Só vale se o neutro ainda é o mesmo de quando o kit foi gerado (o dono
+ * pode ter regerado o retrato no meio): senão, os recortes vão para o lixo.
+ */
+export const attachFaceKit = internalMutation({
+  args: { businessId: v.id("businesses"), characterId: v.id("characters"), neutro: v.string(), kit: v.any() },
+  handler: async (ctx, { businessId, characterId, neutro, kit }): Promise<boolean> => {
+    const doc = await ctx.db.get(characterId);
+    const faceKit = normalizeFaceKit(kit);
+    const fresh = faceKitStorageIds(faceKit);
+    const before = doc ? normalizeConfig(doc.config) : null;
+    if (!doc || doc.businessId !== businessId || !before || before.portraits?.neutro !== neutro || !faceKit) {
+      for (const id of fresh) {
+        const sid = ctx.db.system.normalizeId("_storage", id);
+        if (sid) await ctx.storage.delete(sid).catch(() => undefined);
+      }
+      return false;
+    }
+    const next: CharacterConfig = { ...before, faceKit };
     await dropStorage(ctx, before, next);
     await ctx.db.patch(doc._id, { config: next, updatedAt: Date.now() });
     return true;

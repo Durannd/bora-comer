@@ -33,6 +33,26 @@ const characterLine = z.object({
   audioStorageId: z.string().max(200).optional(),
   audioMs: z.number().min(0).max(15_000).optional(),
   audioUrl: url.optional(),
+  // (D5) Boca pela voz e atuação da fala (ms do início da fala).
+  mouthCues: z.array(z.object({ t: z.number().min(0).max(20_000), s: z.enum(["repouso", "fechada", "entreaberta", "aberta", "o", "ei", "fv"]) })).max(600).optional(),
+  acting: z
+    .object({
+      track: z.array(z.object({ t: z.number().min(0).max(20_000), s: z.enum(["N", "sobrancelhas", "pergunta", "franzir", "sorriso", "semicerrado", "olharE", "olharD", "olharCima"]) })).max(200),
+      nods: z.array(z.number().min(0).max(20_000)).max(100),
+      tilts: z.array(z.object({ a: z.number().min(0).max(20_000), b: z.number().min(0).max(20_000) })).max(50),
+      blinks: z.array(z.number().min(0).max(20_000)).max(100),
+    })
+    .optional(),
+});
+// (D5) Kit de rosto: recortes em URL com a caixa em px do retrato.
+const kitBox = z.tuple([z.number().int().min(0).max(4096), z.number().int().min(0).max(4096), z.number().int().min(0).max(4096), z.number().int().min(0).max(4096)]);
+const kitPatch = z.object({ src: url, box: kitBox });
+const faceKit = z.object({
+  size: z.number().int().min(64).max(4096),
+  kind: z.enum(["humano", "mascote", "objeto"]).optional(),
+  mouth: z.record(kitPatch),
+  upper: z.record(kitPatch),
+  blink: kitPatch.optional(),
 });
 const character = z.object({
   name: z.string().max(80),
@@ -43,6 +63,7 @@ const character = z.object({
   portraits: z
     .object({ neutro: url, feliz: url.optional(), falando: url.optional(), piscando: url.optional() })
     .optional(),
+  faceKit: faceKit.optional(),
   config: z.record(z.unknown()).optional(),
   lines: z.array(characterLine).max(6),
 });

@@ -2,17 +2,20 @@
 
 // "Ver como fica no Reel": o retrato de estúdio (frente D4) gerado por IA de imagem a partir do boneco 3D
 // (e da selfie, se o dono quiser). É o que aparece no Reel; o 3D continua sendo a ferramenta de montar.
+// (D5) Com o kit de rosto, a aba "Ao vivo" mostra o personagem falando (boca, expressões e piscar).
 import { useAction, useMutation } from "convex/react";
-import { Camera, Loader2, RefreshCw, Sparkles } from "lucide-react";
+import { Camera, Loader2, RefreshCw, Smile, Sparkles } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { defaultPortraitStyle } from "@/convex/lib/characterCatalog";
-import type { CharacterConfig, PortraitKey, PortraitStyle } from "@/convex/lib/contracts/character";
+import type { CharacterConfig, FaceKit, PortraitKey, PortraitStyle } from "@/convex/lib/contracts/character";
+import { FACE_KIT_BUDGET_UNITS } from "@/convex/lib/faceKitPrompt";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { FaceKitLive } from "./face-kit-live";
 
 const STYLES: Array<{ id: PortraitStyle; label: string; hint: string }> = [
   { id: "estilizado", label: "Animação", hint: "Personagem de filme animado" },
@@ -36,6 +39,7 @@ export function PortraitPanel({
   businessId,
   config,
   portraitUrls,
+  faceKit,
   disabled,
   ensureSaved,
 }: {
@@ -43,16 +47,22 @@ export function PortraitPanel({
   config: CharacterConfig;
   /** Retratos salvos (URLs); null sem retrato ou quando a cara mudou desde a geração. */
   portraitUrls: Partial<Record<PortraitKey, string>> | null;
+  /** (D5) Kit de rosto (recortes em URL) do retrato salvo; null sem kit. */
+  faceKit?: FaceKit | null;
   disabled: boolean;
   /** Salva o personagem (com a miniatura 3D atual) e devolve o id; null se não deu. */
   ensureSaved: () => Promise<Id<"characters"> | null>;
 }) {
   const generate = useAction(api.portraitsNode.generate);
+  const generateKit = useAction(api.portraitsNode.generateKit);
   const uploadUrl = useMutation(api.characters.generateUploadUrl);
   const [picked, setStyle] = useState<PortraitStyle | null>(null);
   const style = picked ?? config.portraitStyle ?? defaultPortraitStyle(config);
   const [busy, setBusy] = useState(false);
-  const [shown, setShown] = useState<PortraitKey>("neutro");
+  const [picked2, setShown] = useState<PortraitKey | "vivo" | null>(null);
+  const live = Boolean(faceKit && portraitUrls?.neutro);
+  const shown: PortraitKey | "vivo" = picked2 === "vivo" && !live ? "neutro" : (picked2 ?? (live ? "vivo" : "neutro"));
+  const [kitBusy, setKitBusy] = useState(false);
   const selfieInput = useRef<HTMLInputElement>(null);
 
   async function run(selfie?: File) {
@@ -67,7 +77,7 @@ export function PortraitPanel({
         selfieStorageId = await upload(await uploadUrl({ businessId, purpose: "selfie" }), selfie);
       }
       const out = await generate({ businessId, characterId, style, ...(selfieStorageId ? { selfieStorageId } : {}) });
-      setShown("neutro");
+      setShown(null);
       toast.success(
         out.missing.length
           ? "Retrato pronto! Algumas expressões não vieram; o Reel usa o rosto neutro no lugar."
@@ -81,12 +91,34 @@ export function PortraitPanel({
     }
   }
 
-  const current = portraitUrls?.[shown] ?? portraitUrls?.neutro ?? null;
+  async function runKit() {
+    setKitBusy(true);
+    try {
+      const characterId = await ensureSaved();
+      if (!characterId) return;
+      const out = await generateKit({ businessId, characterId });
+      setShown("vivo");
+      toast.success(
+        out.failed.length
+          ? `Expressões prontas (${out.mouth} bocas, ${out.upper} expressões). Algumas não vieram; o Reel usa a mais parecida.`
+          : `Expressões prontas! ${config.name} agora fala, levanta a sobrancelha e pisca no Reel.`,
+      );
+    } catch (error) {
+      toast.error(errorMessage(error, "Não deu para gerar as expressões agora."));
+    } finally {
+      setKitBusy(false);
+    }
+  }
+
+  const sample = config.personality.bordoes.find((b) => b.trim()) ?? `Oi! Eu sou ${config.name}. Bora?`;
+  const current = shown === "vivo" ? null : (portraitUrls?.[shown] ?? portraitUrls?.neutro ?? null);
   return (
     <section className="bg-card grid gap-4 rounded-3xl border p-4 sm:grid-cols-[220px_minmax(0,1fr)]" aria-labelledby="retrato-titulo">
       <div className="space-y-2">
         <div className="relative aspect-square overflow-hidden rounded-2xl bg-[linear-gradient(160deg,#f97316_0%,#7c2d12_100%)]">
-          {current ? (
+          {shown === "vivo" && faceKit && portraitUrls?.neutro ? (
+            <FaceKitLive neutro={portraitUrls.neutro} kit={faceKit} text={sample} alt={`${config.name} falando`} />
+          ) : current ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={current} alt={`Retrato de ${config.name} (${shown})`} className="absolute inset-0 size-full object-contain" />
           ) : (
@@ -102,7 +134,7 @@ export function PortraitPanel({
         </div>
         {portraitUrls && (
           <div className="flex gap-1" role="group" aria-label="Expressões do retrato">
-            {EXPR.filter((e) => portraitUrls[e.id]).map((e) => (
+            {[...(live ? [{ id: "vivo" as const, label: "Ao vivo" }] : []), ...EXPR.filter((e) => portraitUrls[e.id])].map((e) => (
               <button
                 key={e.id}
                 type="button"
@@ -155,9 +187,16 @@ export function PortraitPanel({
           <Button variant="outline" className="min-h-11 sm:min-h-9" disabled={disabled || busy} onClick={() => selfieInput.current?.click()}>
             <Camera /> Com o meu rosto
           </Button>
+          {portraitUrls && (
+            <Button variant="outline" className="min-h-11 sm:min-h-9" disabled={disabled || busy || kitBusy} onClick={() => void runKit()}>
+              {kitBusy ? <Loader2 className="animate-spin" /> : <Smile />}
+              {faceKit ? "Refazer expressões" : "Gerar expressões"}
+            </Button>
+          )}
         </div>
         <p className="text-muted-foreground text-xs">
-          Gasta 4 créditos de IA do dia (4 expressões); com o seu rosto, 5. A foto só serve de referência e é apagada logo depois.
+          Gasta 4 créditos de IA do dia (4 expressões); com o seu rosto, 5. Depois, as expressões do rosto (bocas, sobrancelhas, olhos)
+          saem sozinhas: mais {FACE_KIT_BUDGET_UNITS}. A foto só serve de referência e é apagada logo depois.
         </p>
       </div>
       <input

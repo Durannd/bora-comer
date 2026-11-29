@@ -72,6 +72,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "characters.remove": "conteudo_criar",
   "characters.analyzeSelfie": "conteudo_criar",
   "portraitsNode.generate": "conteudo_criar",
+  "portraitsNode.generateKit": "conteudo_criar",
   "tts.sample": "conteudo_criar",
   "knowledge.list": "read",
   "knowledge.add": "conhecimento_editar",

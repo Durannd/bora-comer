@@ -528,9 +528,9 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
               size="sm"
               variant="ghost"
               className={TAP}
-              aria-label="Mover slide para a esquerda"
+              aria-label="Slide anterior"
               disabled={active === 0}
-              onClick={() => reorder(active, active - 1)}
+              onClick={() => goTo(active - 1)}
             >
               <ArrowLeft />
             </Button>
@@ -538,9 +538,9 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
               size="sm"
               variant="ghost"
               className={TAP}
-              aria-label="Mover slide para a direita"
+              aria-label="Próximo slide"
               disabled={active === draft.slides.length - 1}
-              onClick={() => reorder(active, active + 1)}
+              onClick={() => goTo(active + 1)}
             >
               <ArrowRight />
             </Button>
@@ -643,7 +643,7 @@ function SlideStrip({
 }) {
   const dragFrom = useRef<number | null>(null);
   return (
-    <ol className="flex gap-2 overflow-x-auto pb-1" aria-label="Slides">
+    <ol className="flex shrink-0 gap-2 overflow-x-auto p-1.5" aria-label="Slides (arraste para reordenar)">
       {slides.map((s, i) => (
         <li
           key={i}

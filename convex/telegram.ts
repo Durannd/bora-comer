@@ -8,12 +8,15 @@
 //      memberships.phone (mesma normalização do WhatsApp).
 // Papel e capacidade são reconferidos a cada passo (candidatesFor → membershipOf). /sair desvincula.
 import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, type MutationCtx } from "./_generated/server";
 import { ingestRows, preferredChannel } from "./messaging";
 import {
+  BOT_COMMANDS,
   botUsername,
   deepLink,
+  GROUP_NOTICE,
   hashLinkCode,
   LINK_ATTEMPTS,
   LINK_CODE_TTL_MS,
@@ -44,12 +47,71 @@ const eventValidator = v.object({
 /** Webhook (convex/telegramHttp) → mesma ingestão do WhatsApp: idempotência por update_id, rate limit, fila. */
 export const ingest = internalMutation({
   args: { events: v.array(eventValidator) },
-  handler: (ctx, { events }) =>
-    ingestRows(
+  handler: async (ctx, { events }) => {
+    const out = await ingestRows(
       ctx,
       "telegram",
       events.map((e) => ({ key: e.updateId, address: e.tgUserId, type: e.kind, payload: e.payload })),
-    ),
+    );
+    // Escreveu de novo: não está mais bloqueado (a resposta e os avisos voltam a ir).
+    for (const e of events) await setBlocked(ctx, e.tgUserId, false);
+    return out;
+  },
+});
+
+async function setBlocked(ctx: MutationCtx, tgUserId: string, blocked: boolean): Promise<void> {
+  const session = await ctx.db
+    .query("telegramSessions")
+    .withIndex("by_user", (q) => q.eq("tgUserId", tgUserId))
+    .unique();
+  if (blocked) {
+    if (session && !session.blockedAt) await ctx.db.patch(session._id, { blockedAt: Date.now() });
+    else if (!session) await ctx.db.insert("telegramSessions", { tgUserId, lastInboundAt: 0, blockedAt: Date.now() });
+  } else if (session?.blockedAt) await ctx.db.patch(session._id, { blockedAt: undefined });
+}
+
+/**
+ * my_chat_member (webhook): bloqueio/desbloqueio no privado marca a conta; o bot posto num GRUPO avisa
+ * uma vez que só conversa no privado e sai (nada do negócio vai para o grupo). Idempotente pelo update_id.
+ */
+export const memberUpdate = internalMutation({
+  args: {
+    updateId: v.string(),
+    kind: v.union(v.literal("blocked"), v.literal("unblocked"), v.literal("group_added")),
+    tgUserId: v.optional(v.string()),
+    chatId: v.optional(v.string()),
+  },
+  handler: async (ctx, { updateId, kind, tgUserId, chatId }): Promise<boolean> => {
+    const dup = await ctx.db
+      .query("telegramInbound")
+      .withIndex("by_update", (q) => q.eq("updateId", updateId))
+      .first();
+    if (dup) return false;
+    const who = tgUserId ?? chatId ?? "";
+    await ctx.db.insert("telegramInbound", { updateId, tgUserId: who, kind: `my_chat_member:${kind}`, status: "processada", at: Date.now() });
+    if (kind === "group_added") {
+      if (chatId) await ctx.scheduler.runAfter(0, internal.telegram.leaveGroup, { chatId });
+    } else if (tgUserId) await setBlocked(ctx, tgUserId, kind === "blocked");
+    return true;
+  },
+});
+
+/** Bot num grupo: uma mensagem fixa (nenhum dado do negócio) e sai. */
+export const leaveGroup = internalAction({
+  args: { chatId: v.string() },
+  handler: async (_ctx, { chatId }): Promise<void> => {
+    const cfg = telegramConfig();
+    if (!cfg) return;
+    const call = (method: string, body: Record<string, unknown>) =>
+      fetch(`${TELEGRAM_API}/bot${cfg.token}/${method}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(20000),
+      }).catch(() => undefined);
+    await call("sendMessage", { chat_id: chatId, text: GROUP_NOTICE });
+    await call("leaveChat", { chat_id: chatId });
+  },
 });
 
 export const logOutbound = internalMutation({
@@ -64,10 +126,13 @@ export const logOutbound = internalMutation({
         error: v.optional(v.string()),
       }),
     ),
+    /** O envio levou 403 (bot bloqueado): marca a conta para os avisos pararem. */
+    blocked: v.optional(v.boolean()),
   },
-  handler: async (ctx, { rows }): Promise<void> => {
+  handler: async (ctx, { rows, blocked }): Promise<void> => {
     const at = Date.now();
     for (const row of rows) await ctx.db.insert("telegramOutbound", { ...row, at });
+    if (blocked && rows[0]) await setBlocked(ctx, rows[0].tgUserId, true);
   },
 });
 
@@ -393,12 +458,13 @@ export const unlink = tenantMutation({
 
 /**
  * `npx convex run telegram:setupWebhook`: registra o webhook com as envs (TELEGRAM_BOT_TOKEN,
- * TELEGRAM_WEBHOOK_SECRET) em <CONVEX_SITE_URL>/telegram/webhook, só com message e callback_query.
+ * TELEGRAM_WEBHOOK_SECRET) em <CONVEX_SITE_URL>/telegram/webhook (message, callback_query e my_chat_member)
+ * e o menu de comandos (setMyCommands: /start, /ajuda, /sair).
  * Devolve só o resultado (nunca o token nem o segredo).
  */
 export const setupWebhook = internalAction({
   args: {},
-  handler: async (): Promise<{ ok: boolean; url: string; description?: string }> => {
+  handler: async (): Promise<{ ok: boolean; url: string; commands: boolean; description?: string }> => {
     const cfg = telegramConfig();
     if (!cfg) throw new Error("Defina TELEGRAM_BOT_TOKEN e TELEGRAM_WEBHOOK_SECRET (A-Z, a-z, 0-9, _ e -) no Convex.");
     const site = (process.env.CONVEX_SITE_URL ?? "").replace(/\/+$/, "");
@@ -407,11 +473,26 @@ export const setupWebhook = internalAction({
     const res = await fetch(`${TELEGRAM_API}/bot${cfg.token}/setWebhook`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url, secret_token: cfg.secret, allowed_updates: ["message", "callback_query"], drop_pending_updates: true }),
+      body: JSON.stringify({
+        url,
+        secret_token: cfg.secret,
+        // my_chat_member: bloqueio/desbloqueio no privado e o bot posto num grupo (sai na hora).
+        allowed_updates: ["message", "callback_query", "my_chat_member"],
+        drop_pending_updates: true,
+      }),
       signal: AbortSignal.timeout(20000),
     });
     const out = (await res.json().catch(() => ({}))) as { ok?: boolean; description?: string };
     const description = out.description?.split(cfg.token).join("<token>").split(cfg.secret).join("<segredo>");
-    return { ok: Boolean(out.ok), url, ...(description ? { description } : {}) };
+    // Menu de comandos (o "/" do app do Telegram): só nos chats privados, onde o bot conversa.
+    const menu = await fetch(`${TELEGRAM_API}/bot${cfg.token}/setMyCommands`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ commands: BOT_COMMANDS, scope: { type: "all_private_chats" } }),
+      signal: AbortSignal.timeout(20000),
+    })
+      .then((r) => r.json() as Promise<{ ok?: boolean }>)
+      .catch(() => ({ ok: false }));
+    return { ok: Boolean(out.ok), url, commands: Boolean(menu.ok), ...(description ? { description } : {}) };
   },
 });

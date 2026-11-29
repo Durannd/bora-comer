@@ -704,6 +704,9 @@ export default defineSchema({
     // /start com código errado: tentativas na janela (trava força bruta).
     linkAttempts: v.optional(v.number()),
     linkAttemptsAt: v.optional(v.number()),
+    // A pessoa bloqueou o bot (403 no envio ou my_chat_member "kicked"): avisos param de ir para esta
+    // conta até ela escrever de novo ou desbloquear.
+    blockedAt: v.optional(v.number()),
   })
     .index("by_user", ["tgUserId"])
     .index("by_thread", ["threadId"]),

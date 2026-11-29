@@ -26,6 +26,8 @@ export type EventPayload = {
   filename?: string;
   fileSize?: number;
   voice?: boolean;
+  /** Duração (s) informada pelo provedor (voz/áudio/vídeo do Telegram): barra o que passa do teto antes de baixar. */
+  durationSec?: number;
   /** Botão clicado: o id que nós mesmos geramos (lib/whatsapp.replyId) — dado do usuário, sempre revalidado. */
   replyId?: string;
   replyTitle?: string;

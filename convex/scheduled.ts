@@ -210,7 +210,17 @@ async function upsertNoticeMark(
   prefsId: Id<"ownerPrefs"> | undefined,
   patch: { lastDigestDay?: string; okNoticeAt?: number },
 ) {
-  if (prefsId) await ctx.db.patch(prefsId, patch);
+  // QA-C: relê a linha (o resumo e o pedido de OK marcam no MESMO tick; com o id antigo vazio, eram
+  // duas linhas de ownerPrefs e todo `.unique()` seguinte quebrava os avisos desse membro).
+  const id =
+    prefsId ??
+    (
+      await ctx.db
+        .query("ownerPrefs")
+        .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", userId))
+        .unique()
+    )?._id;
+  if (id) await ctx.db.patch(id, patch);
   else await ctx.db.insert("ownerPrefs", { businessId, userId, ...patch, updatedAt: 0 });
 }
 

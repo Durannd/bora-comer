@@ -1,0 +1,160 @@
+"use client";
+
+import { useQuery } from "convex/react";
+import { CalendarClock, Check, Clock, Loader2, Send } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { api } from "@/convex/_generated/api";
+import { brtHour, formatWhenBr, parseWhenPtBr, whenRetryText, MAX_AHEAD_MS, MIN_LEAD_MS } from "@/convex/lib/schedule";
+import type { PostActions } from "./use-post-actions";
+
+type Step = { kind: "escolher" } | { kind: "agendar" } | { kind: "confirmar"; quando: "agora" | "sugerido" | number; label: string };
+
+/** "AAAA-MM-DDTHH:MM" (datetime-local) no fuso de Brasília → ms. */
+const fromLocalInput = (value: string) => (value ? Date.parse(`${value}:00-03:00`) : NaN);
+
+/**
+ * P1 · "quando publicar?" no site: as mesmas 3 opções do Telegram/WhatsApp e do chat (Publicar agora /
+ * Agendar / No horário sugerido). Agendar aceita linguagem natural (o mesmo parseWhenPtBr do bot, com a
+ * prévia ao vivo) ou o seletor de data e hora. Tudo termina numa confirmação e no posts.approveWith.
+ */
+export function ApproveDialog({ a, open, onOpenChange }: { a: PostActions; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { post, busy } = a;
+  const options = useQuery(api.posts.approvalOptions, open ? { postId: post._id } : "skip");
+  const [step, setStep] = useState<Step>({ kind: "escolher" });
+  const [text, setText] = useState("");
+  const [picked, setPicked] = useState("");
+  // "Agora" da prévia: atualizado a cada tecla (render puro).
+  const [now, setNow] = useState(() => Date.now());
+
+  const close = (next: boolean) => {
+    onOpenChange(next);
+    if (!next) {
+      setStep({ kind: "escolher" });
+      setText("");
+      setPicked("");
+    }
+  };
+  const suggested = options ? `${options.label}${options.reason ? ` (${options.reason})` : ""}` : "…";
+
+  // Prévia ao vivo do texto (ou do seletor, se preenchido).
+  const fromPicker = fromLocalInput(picked);
+  const parsed = text.trim() ? parseWhenPtBr(text, now, { defaultHour: options ? brtHour(options.suggestedAt) : 18 }) : null;
+  let chosen: { quando: "agora" | "sugerido" | number; label: string } | null = null;
+  let problem: string | null = null;
+  if (Number.isFinite(fromPicker)) {
+    if (fromPicker < now + MIN_LEAD_MS) problem = "Esse horário já passou.";
+    else if (fromPicker > now + MAX_AHEAD_MS) problem = "Dá para agendar até 60 dias pra frente.";
+    else chosen = { quando: fromPicker, label: `Agendar para ${formatWhenBr(fromPicker)}` };
+  } else if (parsed) {
+    if (parsed.kind === "at") chosen = { quando: parsed.at, label: `Agendar para ${formatWhenBr(parsed.at)}` };
+    else if (parsed.kind === "agora") chosen = { quando: "agora", label: "Publicar agora" };
+    else if (parsed.kind === "sugerido") chosen = { quando: "sugerido", label: `No horário sugerido (${suggested})` };
+    else problem = whenRetryText(parsed).replace(/\*/g, "");
+  }
+
+  const confirm = async (quando: "agora" | "sugerido" | number) => {
+    await a.approve(quando);
+    close(false);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={close}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Quando publicar?</DialogTitle>
+          <DialogDescription>“{post.title}”</DialogDescription>
+        </DialogHeader>
+
+        {step.kind === "escolher" && (
+          <div className="grid gap-2">
+            <Button
+              variant="outline"
+              className="justify-start"
+              disabled={busy}
+              onClick={() => setStep({ kind: "confirmar", quando: "agora", label: "Publicar agora" })}
+            >
+              <Send /> Publicar agora
+            </Button>
+            <Button variant="outline" className="justify-start" disabled={busy} onClick={() => setStep({ kind: "agendar" })}>
+              <CalendarClock /> Agendar
+            </Button>
+            <Button
+              className="bg-basil hover:bg-basil/90 h-auto justify-start py-2 text-left whitespace-normal text-white"
+              disabled={busy || !options}
+              onClick={() => void confirm("sugerido")}
+            >
+              {busy ? <Loader2 className="animate-spin" /> : <Clock />} No horário sugerido ({suggested})
+            </Button>
+          </div>
+        )}
+
+        {step.kind === "agendar" && (
+          <div className="grid gap-3">
+            <div className="grid gap-1.5">
+              <Label htmlFor={`quando-${post._id}`}>Quando?</Label>
+              <Input
+                id={`quando-${post._id}`}
+                autoFocus
+                placeholder="hoje 19h, amanhã às 12h, sexta à noite"
+                value={text}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  setPicked("");
+                  setNow(Date.now());
+                }}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor={`quando-data-${post._id}`} className="text-muted-foreground text-xs">
+                ou escolha a data e a hora (Brasília)
+              </Label>
+              <Input
+                id={`quando-data-${post._id}`}
+                type="datetime-local"
+                value={picked}
+                onChange={(e) => {
+                  setPicked(e.target.value);
+                  setText("");
+                  setNow(Date.now());
+                }}
+              />
+            </div>
+            <p className={problem ? "text-destructive text-sm" : "text-muted-foreground text-sm"} role="status" aria-live="polite">
+              {problem ?? (chosen ? chosen.label.replace(/^Agendar para /, "→ ") : "Escreva do seu jeito; eu mostro aqui a data que entendi.")}
+            </p>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setStep({ kind: "escolher" })}>
+                Voltar
+              </Button>
+              <Button disabled={!chosen} onClick={() => chosen && setStep({ kind: "confirmar", ...chosen })}>
+                Continuar
+              </Button>
+            </DialogFooter>
+          </div>
+        )}
+
+        {step.kind === "confirmar" && (
+          <div className="grid gap-3">
+            <p className="text-sm">
+              {step.quando === "agora"
+                ? "O post sai agora no Instagram. Depois de publicado, só dá para apagar pelo app do Instagram."
+                : `${step.label}?`}
+            </p>
+            <DialogFooter>
+              <Button variant="ghost" disabled={busy} onClick={() => setStep({ kind: "escolher" })}>
+                Voltar
+              </Button>
+              <Button className="bg-basil hover:bg-basil/90 text-white" disabled={busy} onClick={() => void confirm(step.quando)}>
+                {busy ? <Loader2 className="animate-spin" /> : <Check />} {step.quando === "agora" ? "Publicar agora" : "Confirmar"}
+              </Button>
+            </DialogFooter>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

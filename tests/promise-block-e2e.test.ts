@@ -152,6 +152,8 @@ describe("F1 · post bloqueado pela trava (Telegram da demo com 2 vínculos)", (
     const w = mockWorld();
     await linkBoth(t, ids);
     await tap(t, ANA, `pub:${ids.post}`);
+    // P1: "Aprovar e publicar" pergunta quando; a trava não barra o pedido direto pelo Zap.
+    await tap(t, ANA, w.button(ANA, /Publicar agora/)!);
     const post = await getPost(t, ids.post);
     expect(post?.status).toBe("publicado");
     expect(post?.publishBlock).toBeUndefined();
@@ -225,7 +227,7 @@ describe("F1 · post bloqueado pela trava (Telegram da demo com 2 vínculos)", (
     await tap(t, ANA, w.button(ANA, /Sim, publicar/)!);
     const post = await getPost(t, ids.post);
     expect(post?.status).toBe("publicado");
-    expect(post?.promiseOverride).toMatchObject({ userId: ids.demoUser, via: "telegram" });
+    expect(post?.promiseOverride).toMatchObject({ userId: ids.demoUser, via: `telegram:${ANA}` });
     expect(post?.promiseOverride?.at).toBeGreaterThan(0);
   });
 
@@ -242,6 +244,29 @@ describe("F1 · post bloqueado pela trava (Telegram da demo com 2 vínculos)", (
     expect(post?.status).toBe("aprovacao");
     expect(w.texts(ANA).join("\n")).toMatch(/reescreveu/);
     expect(w.sent(BIA).length).toBe(biaBefore);
+  });
+});
+
+describe("F1 × P1 · cartão \"quando publicar?\" com post que a trava barra", () => {
+  it('"Publicar agora" num post bloqueado: nunca "Feito: aprovado e publicando"; 1 cartão só para quem tocou', async () => {
+    const { t, ids } = await setup("Smash duplo na brasa.");
+    const w = mockWorld();
+    await linkBoth(t, ids);
+    await tap(t, ANA, `pub:${ids.post}`);
+    const now = w.button(ANA, /Publicar agora/)!;
+    expect(now).toBeTruthy();
+    // O texto mudou depois do cartão (ex.: editado no app) e agora promete frete grátis.
+    await t.run((ctx) => ctx.db.patch(ids.post, { caption: "Smash duplo na brasa. Frete grátis no Centro!" }));
+    const before = { ana: w.sent(ANA).length, bia: w.sent(BIA).length };
+    for (let i = 0; i < 3; i++) await tap(t, ANA, now);
+    const ana = w.texts(ANA).slice(before.ana);
+    expect(ana).toHaveLength(1);
+    expect(ana[0]).toMatch(/não saiu/);
+    expect(ana.join("\n")).not.toMatch(/Feito|publicando/i);
+    expect(w.sent(BIA).length).toBe(before.bia);
+    expect((await getPost(t, ids.post))?.status).toBe("aprovacao");
+    // Nenhuma mensagem vazia saiu.
+    expect(w.tg.filter((c) => c.method === "sendMessage" && !String(c.body.text ?? "").trim())).toEqual([]);
   });
 });
 

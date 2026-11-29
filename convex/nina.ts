@@ -15,6 +15,7 @@ import { tenantAction, tenantQuery, visibleToViewer } from "./lib/tenancy";
 import { libraryRows } from "./media";
 import { bestSlot, weekdayLabel } from "./lib/schedule";
 import { preferredHours, publishTextOf } from "./lib/instagram";
+import { hasOwnHourData, slotLabel, suggestSlots } from "./lib/postingTimes";
 import { ctaPhone, cut, scrubPlaceholderPhones, stringList } from "./lib/text";
 import { diaryContextBlock, soldOutLast, soldOutMentions, usesDiary } from "./lib/diary";
 import { pickFato, ratioLabel, stripFactRefs, type Dossie, type Fato, type Formato, type Meta } from "./lib/dossie";
@@ -306,7 +307,16 @@ export const generate = internalAction({
 
       // Analytics real do Instagram (quando houver): os horários que mais engajaram no perfil têm prioridade.
       const social = await ctx.runQuery(internal.instagram.latestInternal, { businessId });
-      const slot = bestSlot(Date.now(), trend?.deadline, occupied, preferredHours(social?.byHour), isFoodNiche(business.niche));
+      // Sem volume próprio suficiente, vale a tabela de horários do nicho (convex/lib/postingTimes).
+      const ownHours = preferredHours(social?.byHour);
+      const ownData = hasOwnHourData(ownHours, social?.mediaAnalyzed);
+      const slotNow = Date.now();
+      const nicheSlot = ownData
+        ? undefined
+        : suggestSlots(business.niche, slotNow, { count: 1, occupied, minGapMs: 20 * 3600000, deadline: trend?.deadline, horizonDays: 13 })[0];
+      const slot = nicheSlot?.at ?? bestSlot(slotNow, trend?.deadline, occupied, ownHours, isFoodNiche(business.niche));
+      const slotReason = nicheSlot?.reason ?? (ownData ? "público mais ativo na sua página" : "prazo curto ou agenda cheia: primeiro horário livre");
+      await ctx.runMutation(internal.runs.log, { runId, line: `Horário: ${slotLabel(slot, slotNow)} — ${slotReason}` });
       // Formato decidido ANTES da IA (funil por objetivo + mix da semana + o que a biblioteca permite).
       const weekAgo = Date.now() - 7 * 86400000;
       const funnel = planFormat({

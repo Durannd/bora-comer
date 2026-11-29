@@ -10,6 +10,8 @@ import { listData as listCompetitors } from "./competitors";
 import { workSavedData } from "./impact";
 import { listData as listInsights } from "./insights";
 import { latestData as instagramLatest } from "./instagram";
+import { preferredHours } from "./lib/instagram";
+import { NICHE_TIMES, postingPlan } from "./lib/postingTimes";
 import { integrationStatusList } from "./integrations";
 import { listKnowledge } from "./knowledge";
 import { listData as listCreators } from "./parcerias";
@@ -94,7 +96,19 @@ import {
   visibleToViewer,
 } from "./lib/tenancy";
 import { insertVisibilityAction, startVisibility } from "./vera";
-import { approvePost, blockedApproveMessage, notePublishRequest, promiseBlockApplies, publishPostNow, rejectPost } from "./posts";
+import {
+  approveWithChoice,
+  blockedApproveMessage,
+  notePublishRequest,
+  promiseVerdictNow,
+  publishPostNow,
+  rejectPost,
+  reschedulePost,
+  suggestedOnDay,
+  suggestedSlot,
+  type ApprovalChoice,
+} from "./posts";
+import { ASK_WHEN_TEXT, brtHour, formatWhenBr, MAX_AHEAD_MS, MIN_LEAD_MS, parseWhenPtBr, whenRetryText, type WhenResult } from "./lib/schedule";
 import { moveWorkOrder } from "./workOrders";
 import { libraryRows } from "./media";
 import { ensureLinkForPost } from "./links";
@@ -498,6 +512,221 @@ export async function resolvePendingAction(
   return result;
 }
 
+// ---------- P1: "quando publicar?" ao aprovar ----------
+
+/** Expiração do "Quando?" (a próxima mensagem é lida como data/hora até lá). */
+export const SCHEDULE_FLOW_MS = 30 * 60 * 1000;
+
+/** Cartão "quando publicar?" (sem `quando`): o mesmo do copiloto e do botão Aprovar da prévia no canal. */
+export function approvalChoiceCard(p: Pick<Doc<"posts">, "_id" | "title">, slot: { at: number; reason?: string }) {
+  return {
+    label: `Aprovar “${short(p.title, 90)}”: quando publicar?\n\nHorário sugerido pela Nina: ${formatWhenBr(slot.at)}${slot.reason ? ` (${slot.reason})` : ""}`,
+    args: { post_id: p._id, sugerido: slot.at, ...(slot.reason ? { motivo: slot.reason } : {}) } as Record<string, unknown>,
+  };
+}
+
+/** Cartão de escolha: um único aprovar_post aberto, ainda sem `quando` (lib/messaging e o cartão da web). */
+export function approvalChoiceOf(msg: Pick<Doc<"chatMessages">, "pendingAction" | "pendingActions">): {
+  postId: string;
+  suggestedAt?: number;
+  reason?: string;
+} | null {
+  const items = actionsOf(msg);
+  if (items.length !== 1 || items[0].tool !== "aprovar_post" || items[0].outcome) return null;
+  const args = parseArgs(items[0].args);
+  if (args.quando !== undefined) return null;
+  return {
+    postId: String(args.post_id),
+    ...(typeof args.sugerido === "number" ? { suggestedAt: args.sugerido } : {}),
+    ...(typeof args.motivo === "string" ? { reason: args.motivo } : {}),
+  };
+}
+
+export type ApprovalChoiceKind = "agora" | "sugerido" | "agendar";
+
+/**
+ * Toque numa das 3 opções do cartão de aprovação (web, Telegram, WhatsApp). "Agora"/"No horário
+ * sugerido": executam o cartão com essa escolha (resolvePendingAction: mesmas travas e registro).
+ * "Agendar": fecha o cartão (um toque velho nele nunca publica depois) e pergunta "Quando?"; a próxima
+ * mensagem da conversa é lida como data/hora (scheduleStep). Cartão já resolvido: `already` (silêncio),
+ * nunca a mesma pergunta de novo.
+ */
+export async function resolveApprovalChoice(
+  ctx: MutationCtx,
+  args: {
+    msg: Doc<"chatMessages">;
+    thread: Doc<"chatThreads">;
+    tenant: Tenant;
+    choice: ApprovalChoiceKind;
+    phone?: string;
+    telegramUserId?: string;
+    channel: Channel;
+  },
+): Promise<ConfirmResult & { ask?: boolean }> {
+  const { msg, thread, tenant, choice, channel } = args;
+  const items = actionsOf(msg);
+  if (items.length && items.every((i) => i.outcome)) return { ok: true, message: "Esta ação já foi resolvida.", already: true };
+  const card = approvalChoiceOf(msg);
+  if (!card) throw new ConvexError("Esse botão não vale mais. Me diga por escrito o que você quer fazer.");
+  if (msg.status === "gerando") throw new ConvexError("Espere eu terminar de responder para confirmar.");
+  const denied = confirmDenied(
+    msg.origin,
+    { userId: tenant.userId, channel, phone: args.phone, telegramUserId: args.telegramUserId },
+    { demo: Boolean(tenant.business.isDemo), threadTgUserId: thread.tgUserId },
+  );
+  if (denied) throw new ConvexError(denied);
+  const roleDenied = toolDenied(tenant.role, "aprovar_post");
+  if (roleDenied) throw new ConvexError(roleDenied);
+  if (choice !== "agendar") {
+    // A escolha entra no próprio cartão e ele é confirmado como qualquer outro.
+    const withChoice = (a: PendingAction): PendingAction => ({ ...a, args: JSON.stringify({ ...parseArgs(a.args), quando: choice }) });
+    await ctx.db.patch(msg._id, {
+      ...(msg.pendingAction ? { pendingAction: withChoice(msg.pendingAction) } : {}),
+      ...(msg.pendingActions?.length ? { pendingActions: msg.pendingActions.map(withChoice) } : {}),
+    });
+    const fresh = (await ctx.db.get(msg._id))!;
+    return resolvePendingAction(ctx, { ...args, msg: fresh, accept: true });
+  }
+  const now = Date.now();
+  const outcome = { status: "confirmada" as const, message: "você escolhe o horário", at: now };
+  await ctx.db.patch(msg._id, {
+    ...(msg.pendingAction ? { pendingAction: { ...msg.pendingAction, outcome } } : {}),
+    ...(msg.pendingActions?.length ? { pendingActions: msg.pendingActions.map((a) => ({ ...a, outcome })) } : {}),
+    toolCalls: (msg.toolCalls ?? []).map((c) =>
+      c.status === "aguardando_confirmacao" ? { ...c, status: "confirmada" as const, resultSummary: "escolhendo o horário" } : c,
+    ),
+  });
+  const postId = ctx.db.normalizeId("posts", card.postId);
+  if (!postId) throw new ConvexError("Post não encontrado.");
+  await ctx.db.patch(thread._id, { scheduleFlow: { postId, messageId: msg._id, expiresAt: now + SCHEDULE_FLOW_MS }, updatedAt: now });
+  await ctx.db.insert("chatMessages", { threadId: thread._id, role: "assistant", content: ASK_WHEN_TEXT, status: "ok", createdAt: now, channel });
+  return { ok: true, message: ASK_WHEN_TEXT, ask: true };
+}
+
+/** Web: as 3 opções do cartão de aprovação. */
+export const chooseApproval = authedMutation({
+  args: { messageId: v.id("chatMessages"), choice: v.union(v.literal("agora"), v.literal("sugerido"), v.literal("agendar")) },
+  handler: async (ctx, { messageId, choice }): Promise<ConfirmResult & { ask?: boolean }> => {
+    const msg = await ctx.db.get(messageId);
+    const thread = msg ? await ctx.db.get(msg.threadId) : null;
+    if (!msg || !thread || thread.userId !== ctx.userId) throw new ConvexError("Conversa não encontrada.");
+    const tenant = await requireMember(ctx, thread.businessId);
+    return resolveApprovalChoice(ctx, { msg, thread, tenant, choice, channel: "web" });
+  },
+});
+
+/** O que o passo do "Quando?" fez com a mensagem do dono (respond usa para responder sem o modelo). */
+export type ScheduleStep =
+  | { handled: false; askModel?: { text: string; nowLabel: string } }
+  | { handled: true; content: string; pendingAction?: PendingAction };
+
+/**
+ * A conversa espera "Quando?" (scheduleFlow): lê a última mensagem do dono como data/hora.
+ * - entendeu (ou "agora"/"sugerido"): cartão "Agendar para sex., 05/12, 19:00?" (confirma com ✅);
+ * - passado, longe demais ou parece data mas não fechou: pede de novo dizendo o porquê (o estado
+ *   segue; `modelIso`: a 2ª tentativa, do modelo, quando o parser não fechou);
+ * - não parece data: sai do fluxo e a mensagem vai para o copiloto normal (o agendamento é esquecido).
+ */
+export async function scheduleStepHandler(
+  ctx: MutationCtx,
+  { messageId, modelIso, modelTried }: { messageId: Id<"chatMessages">; modelIso?: string; modelTried?: boolean },
+): Promise<ScheduleStep> {
+  const msg = await ctx.db.get(messageId);
+  const thread = msg ? await ctx.db.get(msg.threadId) : null;
+  const flow = thread?.scheduleFlow;
+  if (!msg || !thread || !flow) return { handled: false };
+  const now = Date.now();
+  const clear = () => ctx.db.patch(thread._id, { scheduleFlow: undefined });
+  const post = await ctx.db.get(flow.postId);
+  if (flow.expiresAt < now || !post || post.businessId !== thread.businessId || (post.status !== "aprovacao" && post.status !== "agendado")) {
+    await clear();
+    return { handled: false };
+  }
+  const recent = await ctx.db
+    .query("chatMessages")
+    .withIndex("by_thread", (q) => q.eq("threadId", thread._id))
+    .order("desc")
+    .take(4);
+  const text = recent.find((m) => m.role === "user" && m.createdAt <= msg.createdAt)?.content ?? "";
+  const slot = await suggestedSlot(ctx, post);
+  let when = parseWhenPtBr(text, now, { defaultHour: brtHour(slot.at) });
+  if (modelIso && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(modelIso)) when = whenOf(Date.parse(`${modelIso}:00-03:00`), 18) ?? when;
+  if (when.kind === "nao_entendi") {
+    if (!when.dateLike) {
+      await clear();
+      return { handled: false };
+    }
+    if (!modelTried) return { handled: false, askModel: { text, nowLabel: brtNowIso(now) } };
+  }
+  const title = `“${short(post.title, 90)}”`;
+  const tool = post.status === "aprovacao" ? "aprovar_post" : "reagendar_post";
+  const card = (args: Record<string, unknown>, label: string, content: string): ScheduleStep => ({
+    handled: true,
+    content,
+    pendingAction: { tool, args: JSON.stringify({ post_id: post._id, ...args }), label },
+  });
+  if (when.kind === "at" && !when.hasTime) {
+    const day = await suggestedOnDay(ctx, post, when.at);
+    if (day && day >= now + MIN_LEAD_MS) when = { ...when, at: day };
+  }
+  if (when.kind === "at") {
+    await clear();
+    const label = `${tool === "aprovar_post" ? "Aprovar e agendar" : "Reagendar"} ${title} para ${formatWhenBr(when.at)}`;
+    const note = when.hasTime ? "" : " (usei a hora do horário sugerido; se quiser outra, é só dizer)";
+    return card({ quando: when.at }, label, `Agendar para ${formatWhenBr(when.at)}?${note}`);
+  }
+  if (when.kind === "sugerido" || (when.kind === "agora" && tool === "reagendar_post")) {
+    await clear();
+    if (tool === "reagendar_post")
+      return {
+        handled: true,
+        content: `Combinado: ele continua agendado para ${formatWhenBr(post.scheduledFor)}. Para publicar já, me diga "publica agora".`,
+      };
+    return card(
+      { quando: "sugerido" },
+      `Aprovar e agendar ${title} no horário sugerido (${formatWhenBr(slot.at)})`,
+      `No horário sugerido, então: ${formatWhenBr(slot.at)}${slot.reason ? ` (${slot.reason})` : ""}. Confirma?`,
+    );
+  }
+  if (when.kind === "agora") {
+    await clear();
+    return card({ quando: "agora" }, `Aprovar e publicar AGORA ${title}`, "Publicar agora, então?");
+  }
+  // Inválido ou não entendido (mesmo depois do modelo): pede de novo dizendo o porquê; o prazo renova.
+  await ctx.db.patch(thread._id, { scheduleFlow: { ...flow, expiresAt: now + SCHEDULE_FLOW_MS } });
+  return { handled: true, content: whenRetryText(when) };
+}
+
+export const scheduleStep = internalMutation({
+  args: { messageId: v.id("chatMessages"), modelIso: v.optional(v.string()), modelTried: v.optional(v.boolean()) },
+  handler: (ctx, args): Promise<ScheduleStep> => scheduleStepHandler(ctx, args),
+});
+
+/** "AAAA-MM-DDTHH:MM (dia da semana)" de agora, em Brasília: o modelo calcula a data a partir disso. */
+function brtNowIso(now: number): string {
+  const d = new Date(now - 3 * 3600000);
+  const wd = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"][d.getUTCDay()];
+  return `${d.toISOString().slice(0, 16)} (${wd})`;
+}
+
+/** 2ª tentativa do "Quando?": o modelo converte o texto em AAAA-MM-DDTHH:MM (ou vazio). Nunca lança. */
+async function modelWhen(text: string, nowLabel: string): Promise<string> {
+  try {
+    const out = await geminiJson<{ quando?: string }>({
+      system: `[quando-publicar] Converta o pedido de horário de publicação em data e hora de Brasília. Agora é ${nowLabel}. Responda {"quando":"AAAA-MM-DDTHH:MM"}. Sem data concreta (feriado, depois do jogo, qualquer dia, mais pra frente): {"quando":""}, nunca invente. Sem hora: 18:00.`,
+      parts: [{ text: text.slice(0, 300) }],
+      schema: { type: "object", properties: { quando: { type: "string" } }, required: ["quando"] },
+      temperature: 0,
+      maxOutputTokens: 60,
+      timeoutMs: 15000,
+      retries: 0,
+    });
+    return typeof out.quando === "string" ? out.quando.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
 // ---------- Escrita (validação na proposta e execução na confirmação) ----------
 
 const AGENTS = ["lia", "theo", "davi", "radar", "maya", "nina", "vera"] as const;
@@ -521,6 +750,31 @@ type DbReader = GenericDatabaseReader<DataModel>;
 /** Começo do erro de Reel sem vídeo (aprovar/publicar): no canal vira a prévia que gera o vídeo (QA-A). */
 const REEL_VIDEO_MISSING = "o vídeo do Reel ainda não foi gerado";
 const REEL_RENDER_REQUESTED = "esse Reel ainda não tinha vídeo, então pedi para gerar agora";
+
+/**
+ * P1: `quando` do aprovar_post/reagendar_post → escolha. Número (já gravado no cartão), "agora",
+ * "sugerido", ISO "AAAA-MM-DDTHH:MM" ou linguagem natural (lib/schedule.parseWhenPtBr). Vazio: null.
+ */
+function whenOf(raw: unknown, defaultHour: number): WhenResult | null {
+  const now = Date.now();
+  if (typeof raw === "number")
+    return raw < now + MIN_LEAD_MS || raw > now + MAX_AHEAD_MS
+      ? { kind: "invalido", reason: raw < now ? "passado" : "longe", at: raw }
+      : { kind: "at", at: raw, hasTime: true };
+  const q = typeof raw === "string" ? raw.trim() : "";
+  if (!q) return null;
+  if (q === "agora" || q === "sugerido") return { kind: q };
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(q)) return whenOf(Date.parse(`${q}:00-03:00`), defaultHour);
+  return parseWhenPtBr(q, now, { defaultHour });
+}
+
+function whenError(w: WhenResult): string {
+  if (w.kind === "invalido")
+    return w.reason === "passado"
+      ? "esse horário já passou; diga isso ao dono e pergunte outro (ex.: amanhã 19h)"
+      : "dá para agendar só até 60 dias; pergunte uma data mais perto";
+  return "não entendi o horário; chame aprovar_post SEM quando (o dono escolhe nos botões) ou use AAAA-MM-DDTHH:MM";
+}
 
 /** Confere a proposta contra o banco e devolve o rótulo construído pelo servidor (nunca texto do modelo). */
 async function describeWrite(
@@ -711,12 +965,32 @@ async function describeWrite(
         if (p.status !== "aprovacao") return { erro: `esse post não está aguardando aprovação (status: ${p.status})` };
         if (reelNotReady) return { erro: `${REEL_VIDEO_MISSING}: abra o Estúdio e clique em Gerar vídeo antes de aprovar` };
         // QA-F1: bloqueado pela trava anti-promessa: aprovar de novo só repetiria o bloqueio.
-        if (await promiseBlockApplies({ db }, p)) return { erro: blockedApproveMessage(p) };
-        return {
-          label: `Aprovar e agendar ${title} (${whenBr(p.scheduledFor)})`,
-          args: { post_id: p._id },
-          type: autonomyTypeOfFormat(p.format),
-        };
+        const verdict = await promiseVerdictNow({ db }, p);
+        if (verdict) return { erro: blockedApproveMessage(verdict.reason) };
+        // P1: sem `quando`, o cartão PERGUNTA (Publicar agora / Agendar / No horário sugerido); com `quando`
+        // (o dono já disse), é um cartão de confirmação daquele horário.
+        const slot = await suggestedSlot({ db }, p);
+        const type = autonomyTypeOfFormat(p.format);
+        let when = whenOf(args.quando, brtHour(slot.at));
+        if (!when) return { ...approvalChoiceCard(p, slot), type };
+        // "amanhã" sem hora: o horário sugerido daquele dia (mesmo critério do botão sugerido).
+        if (when.kind === "at" && !when.hasTime) when = { ...when, at: (await suggestedOnDay({ db }, p, when.at)) ?? when.at };
+        if (when.kind === "agora")
+          // "Agora" nunca roda sozinho pela autonomia: o dono confirma com um toque.
+          return { label: `Aprovar e publicar AGORA ${title}`, args: { post_id: p._id, quando: "agora" }, type: null };
+        if (when.kind === "sugerido")
+          return {
+            label: `Aprovar e agendar ${title} no horário sugerido (${formatWhenBr(slot.at)})`,
+            args: { post_id: p._id, quando: "sugerido" },
+            type,
+          };
+        if (when.kind === "at")
+          return {
+            label: `Aprovar e agendar ${title} para ${formatWhenBr(when.at)}${when.hasTime ? "" : " (a hora do horário sugerido)"}`,
+            args: { post_id: p._id, quando: when.at },
+            type,
+          };
+        return { erro: whenError(when) };
       }
       if (tool === "publicar_agora") {
         if (p.status !== "agendado") return { erro: "só dá para publicar agora um post já aprovado (agendado)" };
@@ -736,13 +1010,16 @@ async function describeWrite(
         return { label: `Trocar a legenda de ${title}`, args: { post_id: p._id, legenda } };
       }
       if (tool === "reagendar_post") {
-        // Na proposta vem texto do modelo; na revalidação do clique, o número já gravado no cartão.
-        const q = s("quando");
-        const at =
-          typeof args.quando === "number" ? args.quando : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(q) ? Date.parse(`${q}:00-03:00`) : NaN;
-        if (!Number.isFinite(at)) return { erro: "use o formato AAAA-MM-DDTHH:MM (horário de Brasília)" };
-        if (at < Date.now() + 5 * 60000 || at > Date.now() + 60 * 86400000)
-          return { erro: "escolha um horário entre daqui a 5 minutos e os próximos 60 dias" };
+        // P1: post ainda na fila não é "reagendado" (só mudaria o horário, sem aprovar nem publicar nunca).
+        if (p.status === "aprovacao")
+          return { erro: "esse post ainda não foi aprovado: chame aprovar_post com `quando` (o horário que o dono pediu)" };
+        // Na proposta vem texto do modelo (ISO ou linguagem natural); na revalidação do clique, o número já gravado.
+        const when = whenOf(args.quando, brtHour(p.scheduledFor));
+        if (!when || when.kind === "nao_entendi") return { erro: "use o formato AAAA-MM-DDTHH:MM (horário de Brasília)" };
+        if (when.kind === "agora") return { erro: "para publicar já, chame publicar_agora" };
+        if (when.kind === "sugerido") return { erro: `o post já está no horário sugerido (${whenBr(p.scheduledFor)})` };
+        if (when.kind === "invalido") return { erro: "escolha um horário entre daqui a 5 minutos e os próximos 60 dias" };
+        const at = when.at;
         return { label: `Reagendar ${title} para ${whenBr(at)}`, args: { post_id: p._id, quando: at } };
       }
       return { label: `Criar o link rastreado de WhatsApp de ${title}`, args: { post_id: p._id } };
@@ -1000,14 +1277,21 @@ async function executeWrite(
       return "anotado no diário de hoje; a Nina e a Maya usam isso nos próximos posts e no plano";
     }
     case "aprovar_post": {
+      // Sem `quando` (autonomia "publica sozinho"): no horário sugerido, como sempre.
       await notePublishRequest(ctx, args.post_id as Id<"posts">, requesterOf(userId, origin)); // QA-F1
-      const { scheduledFor } = await approvePost(ctx, (await ctx.db.get(args.post_id as Id<"posts">))!);
-      return `post aprovado e agendado para ${whenBr(scheduledFor)}`;
+      const post = (await ctx.db.get(args.post_id as Id<"posts">))!;
+      const choice: ApprovalChoice = typeof args.quando === "number" || args.quando === "agora" ? args.quando : "sugerido";
+      const business = await ctx.db.get(businessId);
+      return approveWithChoice(ctx, post, choice, { threadId, channel: origin.channel }, Boolean(business?.isDemo));
     }
-    case "publicar_agora":
-      await notePublishRequest(ctx, args.post_id as Id<"posts">, requesterOf(userId, origin)); // QA-F1
-      await publishPostNow(ctx, (await ctx.db.get(args.post_id as Id<"posts">))!);
-      return "publicação enviada ao Instagram; o resultado aparece no Estúdio em instantes";
+    case "publicar_agora": {
+      // P1: o aviso de "publicado" (com o link) volta para esta conversa, no canal do pedido.
+      const id = args.post_id as Id<"posts">;
+      await notePublishRequest(ctx, id, requesterOf(userId, origin)); // QA-F1
+      await ctx.db.patch(id, { ownerChoice: { at: Date.now(), threadId, channel: origin.channel } });
+      await publishPostNow(ctx, (await ctx.db.get(id))!);
+      return "publicação enviada; eu aviso aqui quando sair, com o link";
+    }
     case "rejeitar_post":
       await rejectPost(ctx, (await ctx.db.get(args.post_id as Id<"posts">))!);
       return "post rejeitado";
@@ -1017,9 +1301,9 @@ async function executeWrite(
     case "reagendar_post": {
       const id = args.post_id as Id<"posts">;
       const post = (await ctx.db.get(id))!;
-      await ctx.db.patch(id, { scheduledFor: args.quando as number, publishBlock: undefined });
       // Agendado: novo disparo no horário novo (o antigo, se vier antes, vê o horário mudado e não publica).
-      if (post.status === "agendado") await ctx.scheduler.runAt(args.quando as number, internal.posts.publish, { postId: id });
+      // O horário é do dono (P1): vale como o OK na hora e o aviso de "publicado" volta para esta conversa.
+      await reschedulePost(ctx, post, args.quando as number, { threadId, channel: origin.channel });
       return `post reagendado para ${whenBr(args.quando as number)}`;
     }
     case "gerar_link_whatsapp": {
@@ -2002,6 +2286,8 @@ export const saveSummary = internalMutation({
 // ---------- Ferramentas de leitura ----------
 
 const iso = (ms?: number) => (ms ? new Date(ms).toISOString().slice(0, 10) : null);
+/** AAAA-MM-DDTHH:MM no fuso de Brasília (o formato que o reagendar_post espera). */
+const brIso = (ms: number) => new Date(ms - 3 * 3600000).toISOString().slice(0, 16);
 
 type ToolContext = { businessId: Id<"businesses">; userId: Id<"users"> | null; role: string; channel?: string; telegramUserId?: string };
 
@@ -2287,6 +2573,25 @@ async function runReadTool(
       const data = await read("jobs");
       return compactJobs(data.jobs, data.runningAgents);
     }
+    case "melhores_horarios": {
+      const [business, insta] = await Promise.all([read("business"), read("instagram")]);
+      const snap = insta.latest;
+      const plan = postingPlan({
+        niche: business?.niche,
+        now: Date.now(),
+        preferredHours: preferredHours(snap?.byHour),
+        mediaAnalyzed: snap?.mediaAnalyzed,
+      });
+      return {
+        fonte: plan.source === "perfil" ? "dados da sua página no Instagram" : `tabela do nicho (${NICHE_TIMES[plan.category].plural})`,
+        nicho: plan.category,
+        evidencia: plan.evidence,
+        ...(plan.evidence === "geral"
+          ? { observacao: "sem estudo do setor: janelas derivadas do uso geral do Instagram no Brasil e do hábito de compra do nicho" }
+          : {}),
+        sugestoes: plan.slots.map((s) => ({ quando: s.label, data_hora: brIso(s.at), motivo: s.reason, formato: s.format ?? null, melhor_do_dia: s.best })),
+      };
+    }
     case "diario_do_dia": {
       const rows: Doc<"diaryEntries">[] = await read("diary");
       const tags = mergeTags(rows);
@@ -2568,6 +2873,23 @@ export const respond = internalAction({
       autoDone?: Array<{ tool: string; label: string; result: string }>;
       suggestions?: string[];
     }) => ctx.runMutation(internal.copilot.patchMessage, { messageId, toolCalls: [...toolCalls], ...p });
+
+    // P1: a conversa espera "Quando?" (o dono tocou em Agendar): a mensagem é lida como data/hora, sem o
+    // modelo; só se o parser não fechar e parecer data, o modelo tenta converter (2ª tentativa).
+    let step: ScheduleStep = await ctx.runMutation(internal.copilot.scheduleStep, { messageId });
+    if (!step.handled && step.askModel) {
+      const iso = hasGemini() ? await modelWhen(step.askModel.text, step.askModel.nowLabel) : "";
+      step = await ctx.runMutation(internal.copilot.scheduleStep, { messageId, modelTried: true, ...(iso ? { modelIso: iso } : {}) });
+    }
+    if (step.handled) {
+      if (step.pendingAction) toolCalls.push({ name: step.pendingAction.tool, args: step.pendingAction.args, status: "aguardando_confirmacao" });
+      await patch({
+        status: "ok",
+        content: step.content,
+        ...(step.pendingAction ? { pendingAction: step.pendingAction, pendingActions: [step.pendingAction] } : {}),
+      });
+      return;
+    }
 
     if (!hasGemini()) {
       await patch({

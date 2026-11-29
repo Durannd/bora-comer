@@ -38,7 +38,15 @@ async function resolve(ctx: QueryCtx | MutationCtx, token: string) {
 export const createLink = internalMutation({
   // telegramUserId (demo): o link é daquela conta do Telegram; o vídeo gerado volta só para ela.
   args: { businessId: v.id("businesses"), userId: v.id("users"), postId: v.id("posts"), telegramUserId: v.optional(v.string()) },
-  handler: async (ctx, { businessId, userId, postId, telegramUserId }): Promise<string> => {
+  handler: (ctx, args): Promise<string> => previewToken(ctx, args),
+});
+
+/** Link de prévia (cria ou reaproveita): também o "veja como ficou" do aviso de publicado (P1). */
+export async function previewToken(
+  ctx: MutationCtx,
+  { businessId, userId, postId, telegramUserId }: { businessId: Id<"businesses">; userId: Id<"users">; postId: Id<"posts">; telegramUserId?: string },
+): Promise<string> {
+  {
     const now = Date.now();
     const existing = await ctx.db
       .query("previewLinks")
@@ -58,8 +66,8 @@ export const createLink = internalMutation({
       createdAt: now,
     });
     return token;
-  },
-});
+  }
+}
 
 type Take = { src: string; kind: "image" | "video"; start: number; end: number; overlay: string };
 

@@ -239,11 +239,11 @@ function beardShell(h: Head, thick: number, full: boolean) {
 function buildEye(size: number, iris: string): THREE.Group {
   const g = new THREE.Group();
   const white = mesh(sphere(size, 32, 24), mat("#fbfaf7", "eye"), [0, 0, 0], [0.86, 1.05, 0.42]);
-  const irisM = mesh(sphere(size * 0.7, 32, 24), mat(iris, "eye"), [0, -size * 0.04, size * 0.2], [0.9, 1, 0.32]);
-  const pupil = mesh(sphere(size * 0.38, 24, 16), mat("#0d0907", "eye"), [0, -size * 0.04, size * 0.3], [0.9, 1, 0.3]);
+  const irisM = mesh(sphere(size * 0.7, 32, 24), mat(iris, "eye"), [0, -size * 0.04, size * 0.27], [0.9, 1, 0.3]);
+  const pupil = mesh(sphere(size * 0.38, 24, 16), mat("#0d0907", "eye"), [0, -size * 0.04, size * 0.36], [0.9, 1, 0.3]);
   const glint = new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false });
-  const hi1 = mesh(sphere(size * 0.17, 16, 12), glint, [size * 0.24, size * 0.27, size * 0.42], [1, 1, 0.4]);
-  const hi2 = mesh(sphere(size * 0.08, 12, 8), glint, [-size * 0.2, -size * 0.26, size * 0.42], [1, 1, 0.4]);
+  const hi1 = mesh(sphere(size * 0.17, 16, 12), glint, [size * 0.24, size * 0.27, size * 0.5], [1, 1, 0.4]);
+  const hi2 = mesh(sphere(size * 0.08, 12, 8), glint, [-size * 0.2, -size * 0.26, size * 0.48], [1, 1, 0.4]);
   for (const m of [hi1, hi2]) m.castShadow = false;
   g.add(white, irisM, pupil, hi1, hi2);
   return g;
@@ -340,7 +340,7 @@ function addGlasses(head: THREE.Object3D, h: Head, kind: string, eyeSize: number
     kind === "sol"
       ? mat("#141414", "glossy", { transparent: true, opacity: 0.82 })
       : mat("#dfefff", "glossy", { transparent: true, opacity: 0.12, depthWrite: false });
-  const r = eyeSize * 1.32;
+  const r = eyeSize * (kind === "quadrado" ? 1.05 : 1.32);
   for (const side of [1, -1]) {
     const rim = new THREE.Group();
     place(rim, h, side * spread, -0.04, r * 0.55);
@@ -397,9 +397,9 @@ function addHat(head: THREE.Object3D, h: Head, kind: string, color: string, logo
   if (kind === "bone") {
     const cap = mat(color, "cloth");
     head.add(mesh(hairShell(h, { front: 0.36, side: 0.42, back: 0.48, thick: 1.09, edge: 0.12 }), cap));
-    const visor = mesh(new THREE.CylinderGeometry(R * 0.62, R * 0.62, R * 0.04, 40, 1, false, -Math.PI / 2, Math.PI), cap);
+    const visor = mesh(new THREE.CylinderGeometry(R * 0.62, R * 0.62, R * 0.06, 40, 1, false, -Math.PI / 2, Math.PI), cap);
     visor.position.set(0, R * 0.48, R * h.sz * 0.72);
-    visor.rotation.x = 0.12;
+    visor.rotation.x = 0.22;
     visor.scale.set(1.05 * h.sx, 1, 0.9);
     head.add(visor);
     head.add(mesh(sphere(R * 0.07), cap, [0, R * h.sy * 1.09, 0]));
@@ -559,23 +559,29 @@ function buildBoneco(c: CharacterConfig): CharacterModel {
     ),
   );
 
-  const frontZ = (y: number) => {
-    // raio aproximado do torno na altura y (para colar peças na frente)
-    let best = torsoPts[0];
-    for (const p of torsoPts) if (Math.abs(p.y - y) < Math.abs(best.y - y)) best = p;
-    return best.x;
+  /** Raio do torno na altura y (interpolado), para colar roupas e botões no tronco. */
+  const rawZ = (y: number) => {
+    if (y <= torsoPts[0].y) return 0;
+    for (let i = 1; i < torsoPts.length; i++) {
+      const a = torsoPts[i - 1];
+      const b = torsoPts[i];
+      if (y <= b.y) return lerp(a.x, b.x, (y - a.y) / Math.max(1e-6, b.y - a.y));
+    }
+    return torsoPts[torsoPts.length - 1].x;
   };
+  const frontZ = (y: number) => Math.max(rawZ(y), y < torsoH * 0.25 ? bodyW * (0.98 + Math.min(0.2, Math.max(0, -y)) * 0.5) : 0);
 
-  // Roupas sobre o tronco.
-  const overlay = (pts: Array<[number, number]>, phi: number, material: THREE.Material, grow = 1.03) => {
-    const geo = new THREE.LatheGeometry(
-      profile(pts).map((p) => new THREE.Vector2(p.x * grow, p.y)),
-      48,
-      -phi,
-      phi * 2,
-    );
+  // Roupas sobre o tronco: seguem o próprio perfil do tronco, um pouco por fora.
+  const overlay = (y0: number, y1: number, phi: number, material: THREE.Material, grow = 1.035) => {
+    const pts: THREE.Vector2[] = [];
+    for (let i = 0; i <= 24; i++) {
+      const y = lerp(y0, y1, i / 24);
+      pts.push(new THREE.Vector2(frontZ(y) * grow + 0.002, y));
+    }
+    const geo = new THREE.LatheGeometry(pts, 48, -phi, phi * 2);
     bulge(geo, belly * grow, torsoH * 0.38, torsoH * 0.28);
     const o = mesh(geo, material);
+    o.receiveShadow = false;
     (o.material as THREE.MeshPhysicalMaterial).side = THREE.DoubleSide;
     torso.add(o);
     return o;
@@ -584,16 +590,7 @@ function buildBoneco(c: CharacterConfig): CharacterModel {
   if (outfit === "avental" || outfit === "jardineira") {
     const apronMat = mat(col.avental, "cloth");
     if (outfit === "avental") {
-      overlay(
-        [
-          [bodyW * 0.95, -0.17],
-          [bodyW * 1.04, torsoH * 0.1],
-          [bodyW * (1.01 + 0.06 * m.barriga), torsoH * 0.45],
-          [shoulderW * 0.9, torsoH * 0.78],
-        ],
-        0.95,
-        apronMat,
-      );
+      overlay(-0.17, torsoH * 0.8, 0.95, apronMat);
       // Alça do pescoço e laço da cintura.
       const strap = mesh(new THREE.TorusGeometry(0.085, 0.012, 8, 32, Math.PI), apronMat, [0, torsoH * 0.95, 0.02]);
       strap.rotation.x = -0.35;
@@ -606,20 +603,12 @@ function buildBoneco(c: CharacterConfig): CharacterModel {
       torso.add(
         mesh(new THREE.BoxGeometry(bodyW * 0.9, 0.06, 0.01), mat(shade(col.avental, 0.85), "cloth"), [
           0,
-          torsoH * 0.06,
-          bodyW * 1.12 + belly * 0.2,
+          torsoH * 0.04,
+          frontZ(torsoH * 0.04) * 1.05 + belly * Math.exp(-(((torsoH * 0.04 - torsoH * 0.38) / (torsoH * 0.28)) ** 2)) + 0.006,
         ]),
       );
     } else {
-      overlay(
-        [
-          [bodyW * 1.0, torsoH * 0.12],
-          [bodyW * (1.0 + 0.06 * m.barriga), torsoH * 0.45],
-          [shoulderW * 0.92, torsoH * 0.76],
-        ],
-        0.6,
-        apronMat,
-      );
+      overlay(torsoH * 0.1, torsoH * 0.76, 0.62, apronMat);
       for (const s of [1, -1]) {
         const strap = mesh(new THREE.BoxGeometry(0.03, torsoH * 0.5, 0.012), apronMat, [s * shoulderW * 0.42, torsoH * 0.84, 0]);
         strap.scale.z = 1;
@@ -661,13 +650,13 @@ function buildBoneco(c: CharacterConfig): CharacterModel {
     torso.add(ring);
   }
   if (logo) {
-    const y = outfit === "avental" ? torsoH * 0.6 : chestY;
+    const y = outfit === "avental" ? torsoH * 0.5 : outfit === "jardineira" ? torsoH * 0.52 : chestY;
     const z =
       frontZ(y) * (outfit === "avental" || outfit === "jardineira" ? 1.04 : 1.0) +
       belly * Math.exp(-(((y - torsoH * 0.38) / (torsoH * 0.28)) ** 2)) +
       0.006;
     const badge = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.15, 0.075),
+      new THREE.PlaneGeometry(0.2, 0.1),
       new THREE.MeshStandardMaterial({ map: logo, transparent: true, roughness: 0.85 }),
     );
     badge.position.set(outfit === "avental" || outfit === "jardineira" ? 0 : -bodyW * 0.42, y, z);
@@ -790,7 +779,7 @@ function buildBoneco(c: CharacterConfig): CharacterModel {
       break;
     }
     case "black":
-      shell({ front: 0.3, side: 0.55, back: 0.66, thick: 1.42, edge: 0.32, bumps: 0.025 });
+      shell({ front: 0.32, side: 0.6, back: 0.7, thick: 1.6, edge: 0.42, bumps: 0.02 });
       break;
     case "chanel":
       shell({ front: 0.26, side: 0.66, back: 0.68, thick: 1.12, edge: 0.18 });
@@ -922,8 +911,8 @@ function buildMascote(c: CharacterConfig): CharacterModel {
     head.position.y = 0.06;
     head.add(mesh(geo, fur));
     // Rosto na parte larga.
-    const R = bodyW * 1.25;
-    h = { R, sx: 1, sy: 1.05, sz: 1 };
+    const R = bodyW * 1.3 * (1 + 0.15 * m.barriga);
+    h = { R, sx: 1, sy: 1.05, sz: 1.06 };
     const face = new THREE.Group();
     face.position.y = H * 0.36;
     head.add(face);
@@ -949,13 +938,13 @@ function buildMascote(c: CharacterConfig): CharacterModel {
     };
     const armL = arm(1);
     const armR = arm(-1);
-    addGlasses(face, h, c.parts.oculos, h.R * (0.15 + 0.11 * m.olhosTamanho) * 1.05, 0.3 + (m.olhosDistancia - 0.5) * 0.18);
+    addGlasses(face, h, c.parts.oculos, h.R * (0.15 + 0.11 * m.olhosTamanho) * 0.85, 0.3 + (m.olhosDistancia - 0.5) * 0.18);
     const hatAnchor = new THREE.Group();
     hatAnchor.position.y = H * 0.78;
     hatAnchor.scale.setScalar(0.55);
     head.add(hatAnchor);
     addHat(hatAnchor, { R: bodyW * 1.1, sx: 1, sy: 1, sz: 1 }, c.parts.chapeu, col.chapeu, null);
-    addMascotOutfit(head, c, bodyW * 1.3, H * 0.12, H * 0.22);
+    addMascotOutfit(head, c, bodyW * 1.12, H * 0.08, H * 0.2);
     return {
       group: root,
       kind: "mascote",
@@ -977,20 +966,15 @@ function buildMascote(c: CharacterConfig): CharacterModel {
   ]);
   torso.position.y = 0.05;
   torso.add(mesh(new THREE.LatheGeometry(bodyPts, 64), fur));
-  const bellyGeo = new THREE.LatheGeometry(
-    bodyPts.map((p) => new THREE.Vector2(p.x * 1.012, p.y)),
-    40,
-    -0.75,
-    1.5,
-  );
-  const bm = mesh(bellyGeo, belly);
-  bm.scale.set(0.9, 0.82, 1);
-  bm.position.y = bodyH * 0.06;
-  torso.add(bm);
+  // Barriga clarinha: oval achatado colado na frente do corpo.
+  const bodyR = bodyW * (1.08 + 0.12 * m.barriga);
+  const bellyR = bodyW * 0.56;
+  if (c.parts.roupa !== "avental")
+    torso.add(mesh(sphere(bellyR, 40, 28), belly, [0, bodyH * 0.38, bodyR - bellyR * 0.4 + 0.002], [1, 1.2, 0.4]));
 
   const R = 0.25 * (0.85 + 0.35 * m.cabeca);
   h = { R, sx: 1.05 + (m.rostoLargura - 0.5) * 0.2, sy: 0.95, sz: 0.95 };
-  head.position.y = bodyH + R * 0.7;
+  head.position.y = bodyH + R * 0.5;
   torso.add(head);
   headY = 0.05 + head.position.y;
   head.add(mesh(sphere(R, 64, 48), fur, [0, 0, 0], [h.sx, h.sy, h.sz]));
@@ -1041,11 +1025,13 @@ function buildMascote(c: CharacterConfig): CharacterModel {
     for (const s of [1, -1]) {
       const ear = new THREE.Group();
       const size = R * (0.28 + 0.14 * m.orelhas);
-      ear.add(mesh(new THREE.ConeGeometry(size * 0.55, size, 4), fur));
-      ear.add(mesh(new THREE.ConeGeometry(size * 0.32, size * 0.62, 4), mat("#f6a7b4", "skin"), [0, -size * 0.08, size * 0.12]));
+      ear.add(mesh(new THREE.ConeGeometry(size * 0.55, size, 28), fur, [0, 0, 0], [1, 1, 0.55]));
+      ear.add(
+        mesh(new THREE.ConeGeometry(size * 0.34, size * 0.66, 28), mat("#f6a7b4", "skin"), [0, -size * 0.1, size * 0.13], [1, 1, 0.3]),
+      );
       place(ear, h, s * 0.55, 0.72, -size * 0.1);
-      ear.rotateX(-Math.PI / 2);
-      ear.rotateY(Math.PI / 4);
+      ear.rotateX(Math.PI / 2);
+      ear.rotateZ(-s * 0.15);
       head.add(ear);
     }
   } else if (sp === "cachorro") {

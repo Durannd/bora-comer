@@ -187,7 +187,7 @@ function CameraRig({ model, focus }: { model: CharacterModel | null; focus: Stag
     const g = goal.current;
     if (focus === "rosto") {
       g.target.set(0, headY, 0);
-      g.dist = Math.max(0.75, height * 0.68);
+      g.dist = Math.max(1.2, height * 1.05);
     } else {
       g.target.set(0, height * 0.5, 0);
       g.dist = height * 2.45;

@@ -42,6 +42,7 @@ import {
   EXPRESSIONS,
   EYE_COLORS,
   HAIR_COLORS,
+  lookChanged,
   MORPHS,
   normalizeConfig,
   PARTS,
@@ -54,10 +55,11 @@ import {
   type Expression,
   type PartSlot,
 } from "@/convex/lib/characterCatalog";
-import type { CharacterAppearances, CharacterConfig } from "@/convex/lib/contracts/character";
+import type { CharacterAppearances, CharacterConfig, PortraitKey } from "@/convex/lib/contracts/character";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { AvaturnDialog } from "./avaturn-dialog";
+import { PortraitPanel } from "./portrait-panel";
 import type { StageFocus } from "./stage";
 
 const CharacterStage = dynamic(() => import("./stage"), {
@@ -75,6 +77,7 @@ type Row = {
   active: boolean;
   thumbnailUrl: string | null;
   modelUrl: string | null;
+  portraitUrls: Partial<Record<PortraitKey, string>> | null;
 };
 
 type Category = "estilo" | "corpo" | "rosto" | "cabelo" | "roupa" | "acessorios" | "cores" | "personalidade" | "voz" | "aparicoes";
@@ -297,8 +300,8 @@ export default function CharacterCreator({ business }: { business: Doc<"business
     });
   }
 
-  async function onSave(makeActive: boolean) {
-    if (!config) return;
+  async function onSave(makeActive: boolean): Promise<Id<"characters"> | null> {
+    if (!config) return null;
     setBusy("salvar");
     try {
       let thumbnailStorageId: Id<"_storage"> | undefined;
@@ -314,8 +317,10 @@ export default function CharacterCreator({ business }: { business: Doc<"business
       setEditingId(id);
       setDirty(false);
       toast.success(makeActive ? `${config.name} é o rosto da marca agora.` : "Personagem salvo.");
+      return id;
     } catch (error) {
       toast.error(errorMessage(error, "Não deu para salvar agora."));
+      return null;
     } finally {
       setBusy(null);
     }
@@ -570,6 +575,16 @@ export default function CharacterCreator({ business }: { business: Doc<"business
           </div>
         </div>
       </div>
+
+      <PortraitPanel
+        key={editingId ?? "novo"}
+        businessId={business._id}
+        config={config}
+        portraitUrls={editingRow && !lookChanged(editingRow.config, config) ? editingRow.portraitUrls : null}
+        disabled={busy !== null}
+        // Gera a partir do que está salvo: com mudança pendente (ou personagem novo), salva antes.
+        ensureSaved={async () => (!dirty && editingId ? editingId : onSave(Boolean(editingRow?.active)))}
+      />
 
       {editingRow && (
         <div className="flex flex-wrap gap-2">

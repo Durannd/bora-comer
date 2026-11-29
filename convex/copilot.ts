@@ -157,14 +157,7 @@ export async function startTurn(
   if (id) {
     const thread = await ctx.db.get(id);
     if (!thread || thread.businessId !== businessId || thread.userId !== userId) throw new ConvexError("Conversa não encontrada.");
-    const last = await ctx.db
-      .query("chatMessages")
-      .withIndex("by_thread", (q) => q.eq("threadId", thread._id))
-      .order("desc")
-      .first();
-    if (last?.status === "gerando" && now - last.createdAt < 120000) {
-      throw new ConvexError("Ainda estou respondendo a última mensagem.");
-    }
+    if (await threadBusy(ctx, thread._id, now)) throw new ConvexError("Ainda estou respondendo a última mensagem.");
     await ctx.db.patch(thread._id, { updatedAt: now });
   } else {
     id = await ctx.db.insert("chatThreads", {
@@ -188,6 +181,19 @@ export async function startTurn(
   });
   await ctx.scheduler.runAfter(0, internal.copilot.respond, { messageId });
   return { threadId: id, messageId };
+}
+
+/**
+ * Uma resposta ainda está sendo gerada nesta conversa? Olha as últimas mensagens (não só a última): o
+ * aviso de um pedido que terminou pode entrar depois do "gerando" e não pode liberar uma resposta paralela.
+ */
+export async function threadBusy(ctx: QueryCtx | MutationCtx, threadId: Id<"chatThreads">, now = Date.now()): Promise<boolean> {
+  const recent = await ctx.db
+    .query("chatMessages")
+    .withIndex("by_thread", (q) => q.eq("threadId", threadId))
+    .order("desc")
+    .take(6);
+  return recent.some((m) => m.status === "gerando" && now - m.createdAt < 120000);
 }
 
 /** Cada ferramenta exige uma capacidade do papel (convex/lib/permissions); conferida na proposta E na confirmação. */

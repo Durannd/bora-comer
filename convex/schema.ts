@@ -516,7 +516,8 @@ export default defineSchema({
     type: v.string(),
     // Só o necessário para processar (texto/legenda/id da mídia/id do botão); apagado depois.
     payload: v.optional(v.string()),
-    status: v.union(v.literal("recebida"), v.literal("processada"), v.literal("limitada"), v.literal("erro")),
+    // na_fila: chegou enquanto o copiloto ainda respondia a anterior; o payload guarda só o texto até a vez dela.
+    status: v.union(v.literal("recebida"), v.literal("processada"), v.literal("limitada"), v.literal("erro"), v.literal("na_fila")),
     at: v.number(),
   })
     .index("by_wamid", ["wamid"])

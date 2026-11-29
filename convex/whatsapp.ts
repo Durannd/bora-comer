@@ -11,7 +11,8 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { resolvePendingAction, startTurn } from "./copilot";
+import { resolvePendingAction, startTurn, threadBusy } from "./copilot";
+import { MAX_INPUT_CHARS } from "./lib/copilot";
 import { transcribeAudio } from "./diary";
 import { audioMime, MAX_AUDIO_BYTES } from "./lib/diary";
 import { hasGemini } from "./lib/gemini";
@@ -266,28 +267,106 @@ export const chooseBusiness = internalMutation({
   },
 });
 
-/** Texto (ou áudio transcrito, ou legenda) → pergunta na conversa de WhatsApp do usuário. */
+/** Conversa de WhatsApp que continua (mesmo negócio e usuário, sem 24 h parada), ou null para abrir outra. */
+async function activeThread(
+  ctx: DbCtx,
+  session: Doc<"whatsappSessions"> | null,
+  tenant: { businessId: Id<"businesses">; userId: Id<"users"> },
+): Promise<Doc<"chatThreads"> | null> {
+  const previous = session?.threadId ? await ctx.db.get(session.threadId) : null;
+  return previous &&
+    previous.channel === "whatsapp" &&
+    previous.businessId === tenant.businessId &&
+    previous.userId === tenant.userId &&
+    Date.now() - previous.updatedAt < THREAD_IDLE_MS
+    ? previous
+    : null;
+}
+
+/** Mensagens deste telefone que esperam a vez (mais antigas primeiro). */
+async function queuedInbound(ctx: DbCtx, phone: string): Promise<Doc<"whatsappInbound">[]> {
+  return (
+    await ctx.db
+      .query("whatsappInbound")
+      .withIndex("by_phone", (q) => q.eq("phone", phone).gte("at", Date.now() - 3600000))
+      .collect()
+  ).filter((m) => m.status === "na_fila");
+}
+
+const queuedText = (m: Doc<"whatsappInbound">): string => {
+  try {
+    return String((JSON.parse(m.payload ?? "{}") as { text?: unknown }).text ?? "").trim();
+  } catch {
+    return "";
+  }
+};
+
+/** Várias mensagens seguidas viram uma pergunta só (as mais recentes, se passar do limite). */
+function joinTexts(texts: string[]): string {
+  const joined = texts.filter(Boolean).join("\n");
+  return joined.length > MAX_INPUT_CHARS ? joined.slice(-MAX_INPUT_CHARS) : joined;
+}
+
+/** Abre a vez: junta o que estava na fila com o texto novo, limpa a fila e agenda a resposta. */
+async function runTurn(ctx: MutationCtx, phone: string, tenant: Tenant, text: string, queued: Doc<"whatsappInbound">[]) {
+  const session = await sessionOf(ctx, phone);
+  const thread = await activeThread(ctx, session, tenant);
+  for (const q of queued) await ctx.db.patch(q._id, { status: "processada", payload: undefined });
+  const result = await startTurn(ctx, {
+    businessId: tenant.businessId,
+    userId: tenant.userId,
+    threadId: thread?._id,
+    text: joinTexts([...queued.map(queuedText), text]),
+    channel: "whatsapp",
+  });
+  if (session) await ctx.db.patch(session._id, { threadId: result.threadId, businessId: tenant.businessId, userId: tenant.userId });
+  return result;
+}
+
+/**
+ * Texto (ou áudio transcrito, ou legenda) → pergunta na conversa de WhatsApp do usuário. Se o copiloto
+ * ainda está respondendo a anterior, a mensagem entra na fila (nada de "Ainda estou respondendo" e a
+ * mensagem perdida): ela é respondida, junto com as outras que chegarem, quando a resposta atual sair.
+ */
 export const startWhatsappTurn = internalMutation({
-  args: { phone: v.string(), businessId: v.id("businesses"), userId: v.id("users"), text: v.string() },
-  handler: async (ctx, { phone, businessId, userId, text }): Promise<{ threadId: Id<"chatThreads">; messageId: Id<"chatMessages"> }> => {
+  args: {
+    phone: v.string(),
+    businessId: v.id("businesses"),
+    userId: v.id("users"),
+    text: v.string(),
+    inboundId: v.optional(v.id("whatsappInbound")),
+  },
+  handler: async (
+    ctx,
+    { phone, businessId, userId, text, inboundId },
+  ): Promise<{ queued: true } | { queued: false; threadId: Id<"chatThreads">; messageId: Id<"chatMessages"> }> => {
     const tenant = await requirePhoneTenant(ctx, phone, { businessId, userId }, "copiloto_usar");
+    const thread = await activeThread(ctx, await sessionOf(ctx, phone), tenant);
+    if (inboundId && text.trim() && thread && (await threadBusy(ctx, thread._id))) {
+      await ctx.db.patch(inboundId, { status: "na_fila", payload: JSON.stringify({ text: text.trim() }) });
+      return { queued: true };
+    }
+    // O que ficou na fila (ex.: a resposta anterior caiu sem terminar) vai junto, antes do texto novo.
+    return { queued: false, ...(await runTurn(ctx, phone, tenant, text, await queuedInbound(ctx, phone))) };
+  },
+});
+
+/** Resposta entregue: a próxima da fila (todas as que chegaram, juntas) vira a pergunta seguinte. */
+export const startQueuedTurn = internalMutation({
+  args: { phone: v.string() },
+  handler: async (ctx, { phone }): Promise<boolean> => {
+    const queued = await queuedInbound(ctx, phone);
+    if (!queued.length) return false;
     const session = await sessionOf(ctx, phone);
-    const previous = session?.threadId ? await ctx.db.get(session.threadId) : null;
-    const reuse =
-      previous &&
-      previous.channel === "whatsapp" &&
-      previous.businessId === tenant.businessId &&
-      previous.userId === tenant.userId &&
-      Date.now() - previous.updatedAt < THREAD_IDLE_MS;
-    const result = await startTurn(ctx, {
-      businessId: tenant.businessId,
-      userId: tenant.userId,
-      threadId: reuse ? previous._id : undefined,
-      text,
-      channel: "whatsapp",
-    });
-    if (session) await ctx.db.patch(session._id, { threadId: result.threadId, businessId: tenant.businessId, userId: tenant.userId });
-    return result;
+    const tenant = currentTenant(await candidatesFor(ctx, phone), session);
+    if (!tenant || !can(tenant.role, "copiloto_usar")) {
+      for (const q of queued) await ctx.db.patch(q._id, { status: "erro", payload: undefined });
+      return false;
+    }
+    const thread = await activeThread(ctx, session, tenant);
+    if (thread && (await threadBusy(ctx, thread._id))) return false; // a vez chega no fim desta resposta
+    await runTurn(ctx, phone, tenant, "", queued);
+    return true;
   },
 });
 
@@ -462,7 +541,8 @@ export const processInbound = internalAction({
       }
       const who = { phone, businessId: current.businessId, userId: current.userId };
       const ask = async (text: string) => {
-        await ctx.runMutation(internal.whatsapp.startWhatsappTurn, { ...who, text });
+        const turn = await ctx.runMutation(internal.whatsapp.startWhatsappTurn, { ...who, text, inboundId });
+        if (turn.queued) keep = true; // fica na fila com o texto; respondida quando a resposta atual sair
         await markRead(inbound.wamid);
       };
 
@@ -638,6 +718,8 @@ export const deliverReply = internalAction({
     }
     await sendMessages(ctx, data.phone, messages);
     if (previewPostId) await sendPreview(ctx, { businessId: data.businessId, userId: data.userId, postId: previewPostId });
+    // Mensagens que chegaram enquanto esta resposta era gerada: agora é a vez delas.
+    await ctx.runMutation(internal.whatsapp.startQueuedTurn, { phone: data.phone });
   },
 });
 

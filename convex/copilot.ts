@@ -2398,7 +2398,8 @@ async function runReadTool(
                 comentarios: p.metrics.comments,
                 salvos: p.metrics.saves,
                 compartilhamentos: p.metrics.shares,
-                cliques_whatsapp: p.metrics.whatsappClicks,
+                // O Instagram não mede cliques no WhatsApp: no real, o número é o do link rastreado.
+                ...(p.metrics.source === "simulado" ? { cliques_whatsapp: p.metrics.whatsappClicks } : {}),
               }
             : null,
         })),
@@ -2430,6 +2431,10 @@ async function runReadTool(
             }),
         cliques_whatsapp_reais_link: l.realWhatsappClicks,
         fonte_das_conclusoes: l.itemsSource,
+        // Vale mesmo com posts reais: enquanto houver < 5, as conclusões vêm do histórico simulado.
+        ...(l.itemsSource === "simulado"
+          ? { aviso_conclusoes: 'as conclusões em itens vêm do histórico SIMULADO da demo: diga "simulado" ao citar qualquer uma' }
+          : {}),
         // Variação já em texto (0,3 → "≈70% abaixo da média"): o modelo não recalcula porcentagem.
         itens: l.items
           .slice(0, 6)

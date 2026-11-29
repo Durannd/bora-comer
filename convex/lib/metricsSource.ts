@@ -1,6 +1,7 @@
 // De onde vêm os números do "O que aprendemos" e do Analytics: real (Instagram) ou simulado (demo).
 // Regra de honestidade: número real nunca é chamado de simulado, simulado nunca aparece sem rótulo, e o
 // motivo do simulado é o verdadeiro (não conectado ≠ conectado sem permissão de insights).
+import { INSIGHTS_PERMISSION_WARNING } from "./instagram";
 import { engagementRate, learnings, type Learning, type Metrics, type PostFeatures } from "./learning";
 
 /**
@@ -11,9 +12,10 @@ import { engagementRate, learnings, type Learning, type Metrics, type PostFeatur
  */
 export type IgStatus = "nao_conectado" | "sem_insights" | "real";
 
-export function igStatus(connected: boolean, snapshot: { accountInsightsOk: boolean } | null): IgStatus {
+export function igStatus(connected: boolean, snapshot: { warnings?: string[] } | null): IgStatus {
   if (!connected) return "nao_conectado";
-  if (snapshot && !snapshot.accountInsightsOk) return "sem_insights";
+  // Só culpa a permissão quando a API disse isso (erro #10); outra falha não vira "sem permissão".
+  if (snapshot?.warnings?.includes(INSIGHTS_PERMISSION_WARNING)) return "sem_insights";
   return "real";
 }
 

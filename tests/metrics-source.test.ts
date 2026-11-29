@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { igStatus, simulatedReason, summarizeLearnings, type MeasuredPost } from "../convex/lib/metricsSource";
-import { basicCounts, isInsightsPermissionError } from "../convex/lib/instagram";
+import { basicCounts, INSIGHTS_PERMISSION_WARNING, isInsightsPermissionError } from "../convex/lib/instagram";
 import { simulateMetrics } from "../convex/lib/learning";
 
 const base = (i: number, over: Partial<MeasuredPost> = {}): MeasuredPost => ({
@@ -26,9 +26,11 @@ const real = (i: number, reach: number): MeasuredPost => ({
 describe("igStatus", () => {
   it("distingue não conectado de conectado sem permissão de insights", () => {
     expect(igStatus(false, null)).toBe("nao_conectado");
-    expect(igStatus(false, { accountInsightsOk: true })).toBe("nao_conectado");
-    expect(igStatus(true, { accountInsightsOk: false })).toBe("sem_insights");
-    expect(igStatus(true, { accountInsightsOk: true })).toBe("real");
+    expect(igStatus(false, { warnings: [INSIGHTS_PERMISSION_WARNING] })).toBe("nao_conectado");
+    expect(igStatus(true, { warnings: [INSIGHTS_PERMISSION_WARNING] })).toBe("sem_insights");
+    // Outra falha (rede, métrica) não é culpa da permissão.
+    expect(igStatus(true, { warnings: ["Insights da conta indisponíveis (timeout)"] })).toBe("real");
+    expect(igStatus(true, {})).toBe("real");
     expect(igStatus(true, null)).toBe("real");
   });
 
@@ -63,6 +65,13 @@ describe("summarizeLearnings", () => {
     expect(s.demo.totalReach).toBe([0, 1, 2].map(sim).reduce((a, p) => a + p.metrics!.reach, 0));
     expect(s.realBasic.likes).toBe(80);
     expect(s.showDemo).toBe(true);
+  });
+
+  it("com 1 a 4 posts reais, as conclusões ainda vêm do simulado e saem rotuladas assim", () => {
+    const s = summarizeLearnings([real(20, 400), real(21, 900), ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map(sim)]);
+    expect(s.real.measured).toBe(2);
+    expect(s.showDemo).toBe(true);
+    if (s.items.length) expect(s.itemsSource).toBe("simulado");
   });
 
   it("com 5+ posts reais, as conclusões vêm só deles e o simulado some", () => {

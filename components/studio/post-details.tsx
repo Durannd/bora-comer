@@ -286,8 +286,13 @@ function Metrics({ metrics, realClicks }: { metrics: NonNullable<PostRow["metric
       <dd className="text-right tabular-nums">{metrics.likes.toLocaleString("pt-BR")}</dd>
       <dt className="text-muted-foreground">Salvamentos</dt>
       <dd className="text-right tabular-nums">{metrics.saves.toLocaleString("pt-BR")}</dd>
-      <dt className="text-muted-foreground">Cliques no WhatsApp{metrics.source === "simulado" ? " (simulado)" : ""}</dt>
-      <dd className="text-right tabular-nums">{metrics.whatsappClicks.toLocaleString("pt-BR")}</dd>
+      {/* O Instagram não mede cliques no WhatsApp: no post real vale só o link rastreado (abaixo). */}
+      {metrics.source === "simulado" && (
+        <>
+          <dt className="text-muted-foreground">Cliques no WhatsApp (simulado)</dt>
+          <dd className="text-right tabular-nums">{metrics.whatsappClicks.toLocaleString("pt-BR")}</dd>
+        </>
+      )}
       {realClicks !== null && (
         <>
           <dt className="text-basil font-medium">Cliques reais (link)</dt>

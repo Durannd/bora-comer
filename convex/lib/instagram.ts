@@ -27,7 +27,9 @@ export function graphBase(token: string): string {
   return /^IG/.test(token.trim()) ? `https://graph.instagram.com/${GRAPH_VERSION}` : `https://graph.facebook.com/${GRAPH_VERSION}`;
 }
 
-export const ACCOUNT_METRICS = ["reach", "accounts_engaged", "total_interactions", "views"] as const;
+export const ACCOUNT_METRICS = ["reach", "accounts_engaged", "total_interactions"] as const;
+/** Pedido à parte: se a API recusar `views`, o alcance (pedido acima) não se perde. */
+export const ACCOUNT_VIEWS_METRIC = "views";
 export const MEDIA_METRICS = ["reach", "likes", "comments", "saved", "shares", "total_interactions", "views"] as const;
 
 type InsightItem = { name?: string; values?: Array<{ value?: unknown }>; total_value?: { value?: unknown } };

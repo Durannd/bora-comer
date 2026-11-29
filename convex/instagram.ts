@@ -8,6 +8,7 @@ import { hasInstagram, instagramCreds, type Rows } from "./ingest/credentials";
 import { fetchJson } from "./ingest/http";
 import {
   ACCOUNT_METRICS,
+  ACCOUNT_VIEWS_METRIC,
   aggregateMedia,
   basicCounts,
   graphBase,
@@ -147,6 +148,21 @@ export const sync = internalAction({
           isInsightsPermissionError(message) ? INSIGHTS_PERMISSION_WARNING : `Insights da conta indisponíveis (${message.slice(0, 120)})`,
         );
       }
+      let views: number | undefined;
+      if (accountInsightsOk) {
+        try {
+          views = parseAccountInsights(
+            await graphGet(
+              base,
+              `${encodeURIComponent(creds.igUserId)}/insights`,
+              { metric: ACCOUNT_VIEWS_METRIC, period: "day", metric_type: "total_value", since: String(since), until: String(until) },
+              creds.token,
+            ),
+          ).views;
+        } catch {
+          views = undefined; // sem views a tela mostra "—"; o resto dos insights segue valendo
+        }
+      }
 
       const mediaRes = await graphGet<{ data?: RawMedia[] }>(
         base,
@@ -187,7 +203,10 @@ export const sync = internalAction({
         snapshot: {
           ...(account.username ? { username: account.username } : {}),
           followers: account.followers_count ?? 0,
-          ...insights,
+          reach: insights.reach,
+          engaged: insights.engaged,
+          interactions: insights.interactions,
+          ...(views !== undefined ? { views } : {}),
           accountInsightsOk,
           mediaAnalyzed: media.length,
           byFormat,

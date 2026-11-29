@@ -32,8 +32,10 @@ Testado contra a Graph API com o token do Convex DEV (conta @boracomer.demo, 7 m
 - `post-details`: mostra curtidas e comentários reais, "métricas reais do Instagram" ou
   "post de demonstração, não foi ao Instagram". Passou a mostrar `views` quando houver.
 - Sync: o erro #10 vira um aviso claro da permissão que falta, e o sync para de bater mídia por mídia.
-  O painel mostra "—" no alcance por formato quando não há insights (antes mostrava 0). Os insights da conta agora pedem também
-  `views` (substituto de `impressions`).
+  O painel mostra "—" no alcance por formato quando não há insights (antes mostrava 0). Os insights da conta pedem também
+  `views` (substituto de `impressions`), numa chamada separada para não derrubar o alcance. O rótulo "sem permissão" só aparece
+  quando a API devolveu o erro #10.
+- Cliques no WhatsApp de post real não aparecem mais como 0 "real" (o Instagram não mede): vale o link rastreado.
 - Dossiê: sem insights, o dossiê não cita alcance 0 como dado real.
 - Nina: as conclusões do histórico simulado vão rotuladas como palpite, e não como "o que já funcionou neste perfil".
 - Copiloto: o motivo do "simulado" vem do status. Inclui `instagram_real` (curtidas e comentários) e os cliques reais do link.
@@ -81,7 +83,7 @@ Testado contra a Graph API com o token do Convex DEV (conta @boracomer.demo, 7 m
 ## Depois do deploy
 
 1. Regerar um token de longa duração com `instagram_manage_insights` e `pages_read_engagement` (mais o que já tem) e gravar sem
-   imprimir: `npx convex env set IG_ACCESS_TOKEN --prod` (valor colado no prompt).
+   imprimir: `npx convex env set IG_ACCESS_TOKEN --prod` sem o valor (ele pede interativamente ou lê do stdin).
 2. Rodar a coleta: `npx convex run instagram:syncAll --prod`. Ele agenda `instagram:sync` para a demo e para cada negócio conectado,
    e preenche o snapshot, `posts.metrics` (com insights) ou `posts.igBasic` (sem insights).
 3. Conferir no Estúdio: bloco "REAL · @boracomer.demo" no "O que aprendemos" e, no painel do Instagram, o aviso de permissão sumindo.

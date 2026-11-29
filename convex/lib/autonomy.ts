@@ -68,13 +68,15 @@ export function resolveAutonomy(type: AutonomyType, rows: PrefsRow[], autoPublis
 const POST_TYPES: AutonomyType[] = ["post", "reel", "carrossel"];
 
 /**
- * Nova autonomia de quem muda a chave. Ao escolher um tipo de post, os outros tipos de post sem escolha
- * ficam explícitos no modo que já valia (o autoPublish legado): senão "Reels no automático" ligava o
- * espelho autoPublish e foto/carrossel, sem escolha, herdavam o automático pelo legado.
+ * Nova autonomia de quem muda a chave. Com o autoPublish legado desligado, ao escolher um tipo de post os
+ * outros tipos de post sem escolha ficam explícitos em "só com OK": senão "Reels no automático" ligava o
+ * espelho autoPublish e foto/carrossel, sem escolha, herdavam o automático pelo legado. Com o legado
+ * ligado, nada é preenchido: "automatico" explícito valeria também para as ações do copiloto
+ * (businessAutonomy explicitOnly), e o legado só autorizava o publicador.
  */
 export function applyAutonomyChange(current: Autonomy, types: AutonomyType[], mode: AutonomyMode, legacyAutoPublish?: boolean): Autonomy {
   const next: Autonomy = { ...current };
-  if (types.some(isPostType)) for (const t of POST_TYPES) next[t] ??= legacyAutoPublish ? "automatico" : "so_com_ok";
+  if (!legacyAutoPublish && types.some(isPostType)) for (const t of POST_TYPES) next[t] ??= "so_com_ok";
   for (const t of types) next[t] = mode;
   return next;
 }

@@ -238,8 +238,8 @@ describe("mudar a autonomia de um tipo de post", () => {
     expect(resolveAutonomy("reel", rows, autoPublish)).toBe("automatico");
   });
 
-  it("quem já publicava no automático (legado) mantém foto/carrossel ao desligar só o Reel; respostas não mexem em posts", () => {
-    expect(applyAutonomyChange({}, ["reel"], "so_com_ok", true)).toEqual({ reel: "so_com_ok", post: "automatico", carrossel: "automatico" });
+  it("com o legado ligado nada vira 'automatico' explícito (não vale como OK para o copiloto); respostas não mexem em posts", () => {
+    expect(applyAutonomyChange({}, ["reel"], "automatico", true)).toEqual({ reel: "automatico" });
     expect(applyAutonomyChange({ reel: "automatico" }, ["resposta_positiva"], "automatico", true)).toEqual({
       reel: "automatico",
       resposta_positiva: "automatico",

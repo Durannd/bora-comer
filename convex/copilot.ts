@@ -337,6 +337,12 @@ async function describeWrite(
         out.insight_id = i._id;
         label += ` a partir do insight “${short(i.title, 80)}”`;
       }
+      // Assunto que o dono pediu (vira o brief da Nina): sem ele, o pedido "genérico" de hoje vira repetição.
+      const tema = s("tema").replace(/\s+/g, " ").slice(0, 200);
+      if (tema) {
+        out.tema = tema;
+        label += `: “${tema}”`;
+      }
       // Já feito: roteiro da mesma tendência/insight nos últimos dias não vira outro cartão.
       const recentPosts = await db
         .query("posts")
@@ -347,9 +353,10 @@ async function describeWrite(
           .filter((p) => !p.createdByUserId || p.createdByUserId === userId)
           // Histórico de demonstração (seed, sem takes) não é roteiro da Nina.
           .map((p) => ({ ...p, history: p.takes.length === 0 })),
-        { trendId: out.tendencia_id as string | undefined, insightId: out.insight_id as string | undefined },
+        { trendId: out.tendencia_id as string | undefined, insightId: out.insight_id as string | undefined, tema },
       );
-      if (dup) return { erro: dup };
+      // Final: o aviso é a resposta ao dono (o modelo não improvisa "a Nina está finalizando").
+      if (dup) return { erro: dup, final: true };
       return { label, args: out };
     }
     case "registrar_no_diario": {
@@ -527,6 +534,7 @@ async function executeWrite(
         businessId,
         trendId: args.tendencia_id as Id<"trends"> | undefined,
         insightId: args.insight_id as Id<"insights"> | undefined,
+        brief: args.tema as string | undefined,
         userId,
       });
       return "a Nina começou o roteiro; ele aparece no Estúdio para aprovação";

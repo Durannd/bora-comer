@@ -108,10 +108,12 @@ export const generate = internalAction({
     businessId: v.id("businesses"),
     trendId: v.optional(v.id("trends")),
     insightId: v.optional(v.id("insights")),
+    // Assunto pedido pelo dono no copiloto ("noite de tecnologia no salão"): vira o brief do roteiro.
+    brief: v.optional(v.string()),
     // Quem pediu (copiloto, botão "Criar post", ciclo): define o diário de hoje que entra no roteiro.
     userId: v.optional(v.id("users")),
   },
-  handler: async (ctx, { businessId, trendId, insightId, userId }): Promise<Id<"posts">> => {
+  handler: async (ctx, { businessId, trendId, insightId, brief: request, userId }): Promise<Id<"posts">> => {
     // Biblioteca vazia: avisa antes de abrir uma execução (o escritório não mostra a Nina "falhando").
     const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId, userId }));
     if (problem) throw new ConvexError(problem);
@@ -148,11 +150,14 @@ export const generate = internalAction({
       ).slice(0, 24);
       if (!library.length) throw new ConvexError(libraryProblem({ total: media.length, ready: 0 })!);
       const highlight = diary.tags.disponivel[0];
+      const asked = request?.replace(/\s+/g, " ").trim().slice(0, 200) || undefined;
       const brief = trend
-        ? `${trend.label} — ${trend.angle}`
+        ? `${trend.label} — ${trend.angle}${asked ? ` (pedido do dono: ${asked})` : ""}`
         : insight
-          ? `${insight.title} — ${insight.detail}`
-          : highlight
+          ? `${insight.title} — ${insight.detail}${asked ? ` (pedido do dono: ${asked})` : ""}`
+          : asked
+            ? asked
+            : highlight
             ? `Destaque do dia: ${highlight} (o dono anotou no diário que tem hoje)`
             : `Post de destaque do ${isFoodNiche(business.niche) ? "prato" : "produto ou serviço"} mais elogiado`;
       // O escritório virtual é do negócio todo: na demo, nada do diário (nem o brief tirado dele) vai para o log.
@@ -164,7 +169,12 @@ export const generate = internalAction({
         });
       await ctx.runMutation(internal.runs.log, {
         runId,
-        line: privateRun && brief.startsWith("Destaque do dia") ? "Brief: destaque do dia (diário)" : `Brief: ${cut(brief, 140)}`,
+        line:
+          privateRun && brief.startsWith("Destaque do dia")
+            ? "Brief: destaque do dia (diário)"
+            : diary.guestUserId && asked
+              ? "Brief: pedido de quem conversou com o copiloto"
+              : `Brief: ${cut(brief, 140)}`,
       });
       await ctx.runMutation(internal.runs.log, { runId, line: `${library.length} mídias disponíveis` });
 
@@ -174,7 +184,7 @@ export const generate = internalAction({
       // Formato decidido ANTES da IA (funil por objetivo + mix da semana + o que a biblioteca permite).
       const weekAgo = Date.now() - 7 * 86400000;
       const plan = planFormat({
-        origin: trend ? "tendencia" : insight ? "insight" : highlight ? "diario" : "manual",
+        origin: trend ? "tendencia" : insight ? "insight" : highlight && !asked ? "diario" : "manual",
         insightKind: insight?.kind,
         businessGoal: goalFromText(business.goal),
         followers: social?.followers || undefined,
@@ -239,7 +249,9 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
                       }
                     : insight
                       ? { tipo: "insight", metrica: insight.metric }
-                      : { tipo: "manual" },
+                      : asked
+                        ? { tipo: "pedido do dono", regra: "o roteiro é sobre o que o dono pediu; escolha as mídias que combinam com o pedido" }
+                        : { tipo: "manual" },
                   biblioteca: library.map((m, i) => ({
                     media: i,
                     tipo: m.kind,

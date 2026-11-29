@@ -84,10 +84,23 @@ describe("copiloto: o que já foi feito", () => {
   });
   it("roteiro da mesma tendência nos últimos 7 dias bloqueia o cartão repetido", () => {
     const posts = [{ title: "Dia do Hambúrguer", status: "aprovacao", createdAt: NOW - DAY, trendId: "t1" }];
-    expect(duplicatePostNotice(posts, { trendId: "t1" }, NOW)).toMatch(/já preparou esse roteiro ontem/);
+    expect(duplicatePostNotice(posts, { trendId: "t1" }, NOW)).toMatch(/já preparou um roteiro assim ontem: “Dia do Hambúrguer”/);
     expect(duplicatePostNotice(posts, { trendId: "t2" }, NOW)).toBeNull();
     expect(duplicatePostNotice([{ ...posts[0], status: "rejeitado" }], { trendId: "t1" }, NOW)).toBeNull();
     expect(duplicatePostNotice([{ ...posts[0], createdAt: NOW - 8 * DAY }], { trendId: "t1" }, NOW)).toBeNull();
+  });
+  it("pedido manual: sem tema, o roteiro de hoje bloqueia; com tema próprio (outro assunto), nunca bloqueia", () => {
+    // Caso real (WhatsApp, 28/11): "Destaque do nosso campeão" de hoje bloqueava o pedido de um post sobre
+    // a comunidade de tecnologia, e o modelo inventou que "a Nina está finalizando".
+    const posts = [{ title: "Destaque do nosso campeão", status: "aprovacao", createdAt: NOW - 3600000 }];
+    const generic = duplicatePostNotice(posts, {}, NOW);
+    expect(generic).toMatch(/^A Nina já preparou um roteiro assim hoje: “Destaque do nosso campeão”/);
+    expect(generic).toMatch(/me diz o assunto/);
+    expect(duplicatePostNotice(posts, { tema: "noite de tecnologia no salão" }, NOW)).toBeNull();
+    expect(duplicatePostNotice(posts, { tema: "   " }, NOW)).not.toBeNull();
+    // Tema não fura a trava da MESMA tendência.
+    const trendPosts = [{ ...posts[0], trendId: "t1" }];
+    expect(duplicatePostNotice(trendPosts, { trendId: "t1", tema: "outro" }, NOW)).not.toBeNull();
   });
   it("linha curta do contexto", () => {
     const line = recentWorkLine(

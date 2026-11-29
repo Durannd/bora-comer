@@ -62,6 +62,16 @@ describe("recommendFormat (S1)", () => {
     expect(r.alternativaAoPedido).toBeUndefined();
   });
 
+  it("motivo de concorrente só entra sem 2 fatos numéricos, e o exemplo da demo é marcado", () => {
+    const v: View = {
+      ...strongCarrossel,
+      concorrentes: [{ id: "c1", name: "Brasa Burger", forcas: [], formatos: ["Carrossel de lançamento"], pontoFraco: null, notas: "" }],
+    };
+    expect(recommendFormat(v, { formato: "post" }, lib, new Set(["c1"])).motivos.join(" ")).not.toMatch(/Brasa/);
+    const weakIg: View = { ...v, instagram: null };
+    expect(recommendFormat(weakIg, { formato: "post" }, lib, new Set(["c1"])).motivos).toContain("Brasa Burger (exemplo) se destaca com carrosséis");
+  });
+
   it("concorrente com Reels sozinho (sem número) não basta", () => {
     const v: View = { ...empty, concorrentes: [{ id: "c", name: "Burger X", forcas: [], formatos: ["Reels de bastidor"], pontoFraco: null, notas: "" }] };
     const r = recommendFormat(v, { formato: "carrossel" }, lib);
@@ -110,6 +120,9 @@ describe("resposta à sugestão e insistência (S1)", () => {
     ["não, quero story", "pedido"],
     ["não quero carrossel", "pedido"],
     ["sim", null],
+    ["faz um carrossel do brunch", null],
+    ["quero um story do brunch", null],
+    ["pode ser carrossel com as fotos de ontem", null],
     ["e as avaliações de ontem?", null],
   ])("%s → %s", (text, want) => {
     expect(parseFormatChoice(text, c)).toBe(want);

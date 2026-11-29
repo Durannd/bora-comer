@@ -22,6 +22,7 @@ import { daysSinceUse, rankForRotation, withQueuedUse } from "./lib/rotation";
 import { postSourceValidator } from "./schema";
 import { dossieFor, type DossieResult } from "./dossie";
 import { PEDIDO_OF, recommendFormat } from "./lib/formatAdvice"; // S1
+import { isExampleOrigin } from "./lib/copilot";
 import type { Etapa } from "./lib/nurture";
 import { contentKind, planCharacterScript, reelExtrasFor } from "./lib/reelCharacter";
 import type { ReelExtras } from "./lib/render";
@@ -574,7 +575,12 @@ export const formatAdvice = tenantQuery({
   handler: async (ctx, { businessId, format }) => {
     const ready = (await libraryRows(ctx, businessId, ctx.tenant.userId)).filter((m) => m.status === "pronto");
     const lib = { images: ready.filter((m) => m.kind !== "video").length, videos: ready.filter((m) => m.kind === "video").length };
-    const rec = recommendFormat(await dossieFor(ctx, businessId), { formato: PEDIDO_OF[format] }, lib);
+    const competitors = await ctx.db
+      .query("competitors")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .take(50);
+    const exemplos = new Set(competitors.filter((c) => isExampleOrigin(c.origin)).map((c) => c._id as string));
+    const rec = recommendFormat(await dossieFor(ctx, businessId), { formato: PEDIDO_OF[format] }, lib, exemplos);
     return { recomendado: rec.recomendado, motivos: rec.motivos, alternativa: Boolean(rec.alternativaAoPedido) };
   },
 });

@@ -23,6 +23,7 @@ import type { ReputationStats } from "./lib/stats";
 import { liftLabel } from "./lib/learning";
 import {
   annotatePromises,
+  isExampleOrigin,
   buildFunctionDeclarations,
   toolPerm,
   toolsFor,
@@ -160,6 +161,7 @@ import {
   storyNote,
   storyTarget,
   suggestionText,
+  temaSemFormato,
   type Biblioteca,
   type FormatChoice,
 } from "./lib/formatAdvice";
@@ -1902,10 +1904,21 @@ async function formatSuggestionFor(
   if (insistsOnFormat(question, formato)) return null;
   const media = await libraryRows(ctx, businessId, userId);
   const tema = typeof raw.tema === "string" ? raw.tema : undefined;
+  const exemplos = new Set(
+    (
+      await ctx.db
+        .query("competitors")
+        .withIndex("by_business", (q) => q.eq("businessId", businessId))
+        .take(50)
+    )
+      .filter((c) => isExampleOrigin(c.origin))
+      .map((c) => c._id as string),
+  );
   const rec = recommendFormat(
     await dossieFor(ctx, businessId),
     { formato, tema, objetivo: typeof raw.objetivo === "string" ? raw.objetivo : undefined },
     libraryOf(media),
+    exemplos,
   );
   if (!rec.alternativaAoPedido) return null;
   const choice: FormatChoice = { pedido: formato, recomendado: rec.recomendado };
@@ -2726,7 +2739,10 @@ export const respond = internalAction({
       if (pick && context.lastFormatChoice) {
         const c = context.lastFormatChoice;
         const formato = pick === "recomendado" ? PEDIDO_OF[c.recomendado] : c.pedido;
-        const args = { ...parseArgs(context.lastFormatChoice.args), formato, formato_decidido: true };
+        const stored = parseArgs(context.lastFormatChoice.args);
+        // "story do smash" escolhido como carrossel: o brief da Nina não pode continuar dizendo "story".
+        const tema = typeof stored.tema === "string" ? temaSemFormato(stored.tema) : undefined;
+        const args = { ...stored, ...(tema ? { tema } : {}), formato, formato_decidido: true };
         const name = "criar_rascunho_post";
         const checked = await ctx.runQuery(internal.copilot.proposeWrite, { threadId: context.threadId, tool: name, args: JSON.stringify(args) });
         const chosen = pick === "recomendado" ? FORMAT_NAME[c.recomendado] : c.pedido === "post" ? "post de foto" : c.pedido;

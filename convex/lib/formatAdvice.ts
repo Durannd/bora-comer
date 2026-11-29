@@ -79,7 +79,13 @@ const metricOf = (f: { avgReach: number; avgInteractions: number }, m: "avgReach
  * o dono pediu um formato, o recomendado é outro, a confiança é alta/média, há fato numérico e o
  * recomendado ganha do pedido com folga (2+ pontos). A biblioteca limita o que se recomenda.
  */
-export function recommendFormat(dossie: DossieView, pedido: Pedido, lib: Biblioteca): Recomendacao {
+export function recommendFormat(
+  dossie: DossieView,
+  pedido: Pedido,
+  lib: Biblioteca,
+  /** Ids dos concorrentes de exemplo (demo): citados com "(exemplo)". */
+  exemplos: ReadonlySet<string> = new Set(),
+): Recomendacao {
   const allowed = allowedFormats(lib);
   const asked = pedidoFormat(pedido.formato, lib);
   const score: Record<Formato, number> = { reel: 0, carrossel: 0, foto: 0 };
@@ -143,7 +149,7 @@ export function recommendFormat(dossie: DossieView, pedido: Pedido, lib: Bibliot
     ["carrossel", /carross/i],
   ] as Array<[Formato, RegExp]>) {
     const c = dossie.concorrentes.find((x) => x.formatos.slice(0, 2).some((f) => re.test(f)));
-    if (c) add({ format, texto: `${c.name} se destaca com ${format === "reel" ? "Reels" : "carrosséis"}`, peso: 1, numerico: false });
+    if (c) add({ format, texto: `${c.name}${exemplos.has(c.id) ? " (exemplo)" : ""} se destaca com ${format === "reel" ? "Reels" : "carrosséis"}`, peso: 1, numerico: false });
   }
 
   // 4. Objetivo dito pelo dono.
@@ -168,7 +174,8 @@ export function recommendFormat(dossie: DossieView, pedido: Pedido, lib: Bibliot
   return {
     recomendado,
     confianca,
-    motivos: mine.slice(0, 3).map((m) => m.texto),
+    // Curto: com 2 fatos numéricos, o apoio sem número fica de fora.
+    motivos: (mine.filter((m) => m.numerico).length >= 2 ? mine.filter((m) => m.numerico) : mine).slice(0, 3).map((m) => m.texto),
     ...(alternativaAoPedido ? { alternativaAoPedido: true } : {}),
     ...(pedido.formato === "story" ? { storyVira: storyTarget(lib) } : {}),
   };
@@ -190,14 +197,16 @@ export type FormatChoice = { pedido: PedidoFormato; recomendado: Formato };
 /** Botões da sugestão: [Fazer recomendado, Manter pedido] (cabem nos 20 caracteres do WhatsApp). */
 export const choiceButtons = (c: FormatChoice): [string, string] => [`Fazer ${FORMAT_NAME[c.recomendado]}`, `Manter ${PEDIDO_NAME[c.pedido]}`];
 
+/** Tema sem o formato ("story do smash" → "smash"): o formato vem à parte (e pode ter mudado). */
+export const temaSemFormato = (tema: string) =>
+  tema
+    .replace(/\b(um |uma |o |a )?(stor(?:y|ies)|reels?|carross\S*|post(?: de foto)?|foto)\s+(d[eoa]s?|com|sobre)\s+/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
 /** Mensagem curta e amigável: sim ao pedido + a ideia com até 3 motivos + "qual prefere?". */
 export function suggestionText(rec: Recomendacao, pedido: { formato: PedidoFormato; tema?: string }): string {
-  // "story do smash" → "smash": o formato já está na frase.
-  const tema = pedido.tema
-    ?.replace(/\b(um |uma |o |a )?(stor(?:y|ies)|reels?|carross\S*|post(?: de foto)?|foto)\s+(d[eoa]s?|com|sobre)\s+/gi, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 60);
+  const tema = pedido.tema ? temaSemFormato(pedido.tema).slice(0, 60) : undefined;
   const opener =
     pedido.formato === "story"
       ? `Faço sim! ${storyNote(rec.storyVira ?? "foto")}`
@@ -215,6 +224,15 @@ const NAMES: Record<PedidoFormato, RegExp> = {
 };
 const nameRe = (f: Formato | PedidoFormato) => NAMES[f === "foto" ? "post" : f];
 
+const CHOICE_WORDS = new Set(
+  (
+    "1 2 1) 2) opção opcao primeira segunda fazer faz faça faca fazê fazer pode ser vai vamos bora de o a os as um uma " +
+    "manter mantém mantem mantenha manteria quero prefiro melhor então entao sim não nao mesmo esse essa este esta isso " +
+    "deixa como assim fica com no na segue do da jeito que eu pedi em vez ao invés inves lugar ok beleza fechado " +
+    "né ne por favor pfv pf mesmo"
+  ).split(" "),
+);
+
 /**
  * Resposta do dono à sugestão: "1", "Fazer carrossel", "pode ser carrossel" → recomendado; "2", "Manter
  * story", "mantém", "não, quero story" → pedido. Ambíguo ou outro assunto → null (segue o modelo).
@@ -222,6 +240,10 @@ const nameRe = (f: Formato | PedidoFormato) => NAMES[f === "foto" ? "post" : f];
 export function parseFormatChoice(text: string, c: FormatChoice): "recomendado" | "pedido" | null {
   const t = text.trim().toLowerCase().replace(/[!.?]+$/g, "");
   if (!t || t.length > 160) return null;
+  // Só resposta "pura" (número, verbo de escolha, nome do formato): "faz um carrossel do brunch" é um
+  // pedido novo (outro assunto) e vai para o modelo.
+  const words = t.split(/[\s,;:]+/).filter(Boolean);
+  if (words.some((w) => !CHOICE_WORDS.has(w) && !Object.values(NAMES).some((re) => re.test(w)))) return null;
   if (/^(1|1\)|op[cç][aã]o 1|a primeira|primeira)$/.test(t)) return "recomendado";
   if (/^(2|2\)|op[cç][aã]o 2|a segunda|segunda)$/.test(t)) return "pedido";
   const rec = nameRe(c.recomendado).test(t);

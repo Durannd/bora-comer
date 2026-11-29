@@ -11,7 +11,7 @@ import { knowledgeBlock, learnings, liftLabel } from "./lib/learning";
 import { planFormat, STRUCTURE, type FormatPlan } from "./lib/formatPlan";
 import { goalFromText, playbookBlock, selectPrinciples, validPrincipleIds } from "./lib/playbook";
 import { consumeBudget, libraryProblem, toUserError } from "./lib/protect";
-import { tenantAction, tenantQuery } from "./lib/tenancy";
+import { tenantAction, tenantQuery, visibleToViewer } from "./lib/tenancy";
 import { libraryRows } from "./media";
 import { bestSlot, weekdayLabel } from "./lib/schedule";
 import { preferredHours } from "./lib/instagram";
@@ -576,6 +576,8 @@ export const reelExtras = tenantQuery({
   handler: async (ctx, { businessId, postId }): Promise<ReelExtras> => {
     const post = await ctx.db.get(postId);
     if (!post || post.businessId !== businessId) return {};
+    // Post de convidado na demo compartilhada: só quem criou vê o roteiro (mesma regra da lista de posts).
+    if (!visibleToViewer(post.createdByUserId, ctx.tenant.userId)) return {};
     return reelExtrasFor(ctx, post);
   },
 });

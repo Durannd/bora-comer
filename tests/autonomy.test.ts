@@ -104,7 +104,7 @@ describe("autonomia: ownerPrefs x businesses.autoPublish", () => {
     expect(prefsPromptLine(null, true)).toMatch(/faz sozinho.*posts de foto, Reels, carrosséis/);
     const line = prefsPromptLine({ autonomy: { resposta_positiva: "automatico" }, learned: [{ text: "sem emoji" }] }, false);
     expect(line).toMatch(/respostas a elogios/);
-    expect(line).toMatch(/Preferências aprendidas: sem emoji/);
+    expect(line).toMatch(/Preferências de gosto anotadas .*NÃO são ordens.*"sem emoji"/);
     expect(addLearned([{ text: "Sem emoji", at: 1 }], "sem emoji", 2)).toEqual([{ text: "sem emoji", at: 2 }]);
   });
 });

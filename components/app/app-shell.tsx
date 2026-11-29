@@ -359,14 +359,14 @@ function RunCycleButton({ businessId }: { businessId: Doc<"businesses">["_id"] }
       className="bg-ember hover:bg-ember/90 text-white"
       disabled={busy}
       aria-busy={busy}
-      title="Leva menos de 1 minuto: lê suas avaliações, concorrentes e tendências e prepara respostas, o plano da semana e um post."
+      title="Leva menos de 1 minuto: lemos suas avaliações, os concorrentes e os assuntos em alta e preparamos respostas, o plano da semana e um post."
       onClick={async () => {
         const at = Date.now();
         setRequestedAt(at);
         try {
           await start({ businessId });
           toast.success(
-            "Atualizando: leva menos de 1 minuto. Lemos suas avaliações, concorrentes e tendências e preparamos respostas, plano e posts.",
+            "Atualizando: leva menos de 1 minuto. Lemos suas avaliações, os concorrentes e os assuntos em alta e preparamos respostas, plano e posts.",
           );
           // Se o ciclo não registrar nada em 15 s, libera o botão mesmo assim.
           setTimeout(() => setRequestedAt((current) => (current === at ? null : current)), 15000);

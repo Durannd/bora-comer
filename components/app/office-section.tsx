@@ -32,8 +32,8 @@ type Runnable = "lia" | "theo" | "davi" | "radar" | "maya";
 const RUNNABLE = new Set<AgentKey>(["lia", "theo", "davi", "radar", "maya"]);
 /** Vera e Nina não rodam sozinhas daqui: dizemos onde elas trabalham. */
 const RUNS_ELSEWHERE: Partial<Record<AgentKey, { text: string; href: string; cta: string }>> = {
-  vera: { text: "A Vera roda em Oportunidades (aba Presença nas IAs), quando você pede uma nova medição.", href: "/inteligencia?aba=ias", cta: "Ir para Presença nas IAs" },
-  nina: { text: "A Nina trabalha quando você pede um post a partir de uma tendência.", href: "/inteligencia?aba=tendencias", cta: "Escolher tendência" },
+  vera: { text: "A Vera trabalha em Oportunidades (aba Presença nas IAs), quando você pede um novo teste.", href: "/inteligencia?aba=ias", cta: "Ir para Presença nas IAs" },
+  nina: { text: "A Nina trabalha quando você pede um post a partir de um assunto em alta.", href: "/inteligencia?aba=tendencias", cta: "Escolher tendência" },
 };
 
 export type OfficeMode = "3d" | "lista";
@@ -145,7 +145,7 @@ export function OfficeSection({ businessId }: { businessId: Id<"businesses"> }) 
         <p className="bg-card rounded-2xl border border-dashed p-4 text-sm">
           <span className="font-medium">Os agentes ainda não trabalharam neste negócio.</span>{" "}
           <span className="text-muted-foreground">
-            Use “Atualizar dados”, no topo, para a equipe toda rodar, ou rode um agente pela lista abaixo.
+            Toque em “Atualizar dados”, no topo, para todos trabalharem, ou chame um agente pela lista abaixo.
           </span>
         </p>
       )}
@@ -315,7 +315,7 @@ function AgentDetail({ status: s, businessId, now }: { status: AgentStatus<Run>;
             {s.phase === "trabalhando" ? `${a.name} está trabalhando` : `Rodar ${a.name} agora`}
           </Button>
         ) : (
-          <p className="text-muted-foreground text-xs">Seu papel na equipe não permite rodar agentes. Peça ao dono ou ao gerente.</p>
+          <p className="text-muted-foreground text-xs">Seu papel na equipe não permite chamar os agentes. Peça ao dono ou ao gerente.</p>
         )
       ) : elsewhere ? (
         <div className="text-sm">

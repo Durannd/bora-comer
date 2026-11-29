@@ -37,6 +37,7 @@ const characterLine = z.object({
 const character = z.object({
   name: z.string().max(80),
   thumbnailUrl: url.optional(),
+  thumbnailAltUrl: url.optional(),
   modelUrl: url.optional(),
   mode: z.enum(["3d", "2d"]).optional(),
   config: z.record(z.unknown()).optional(),

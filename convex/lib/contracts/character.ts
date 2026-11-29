@@ -32,6 +32,11 @@ export type CharacterConfig = {
   appearances: CharacterAppearances;
   /** Miniatura PNG renderizada no criador (storageId), para cards e WhatsApp. */
   thumbnailStorageId?: string;
+  /**
+   * (Adição D3) Miniatura pronta em public/ (caminho público, ex.: "/characters/thumbs/seu-bora.png"): PNG com
+   * fundo transparente, plano médio. Usada quando não há `thumbnailStorageId` (personagem exemplo da demo).
+   */
+  thumbnailUrl?: string;
   /** (Adição D) Texto bordado no peito do avental/camisa (nome ou sigla da marca). */
   logoText?: string;
 };

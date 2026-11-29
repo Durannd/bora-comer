@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { defaultConfig, demoConfig, mergeConfigPatch, normalizeConfig, partAllowed } from "../convex/lib/characterCatalog";
+import {
+  absoluteThumbUrl,
+  DEMO_THUMB,
+  DEMO_THUMB_FELIZ,
+  defaultConfig,
+  demoConfig,
+  lookChanged,
+  mergeConfigPatch,
+  normalizeConfig,
+  partAllowed,
+  thumbVariant,
+} from "../convex/lib/characterCatalog";
+import { drawableCharacter } from "../convex/lib/render";
 import { cleanTraits, hairPart, traitsToConfig } from "../convex/lib/characterSelfie";
 import { ensureWav, pcmDurationMs, pcmToWav, rateFromMime, readWav } from "../convex/lib/wav";
 
@@ -126,5 +138,42 @@ describe("partAllowed", () => {
     expect(partAllowed("acessorio", "inventado", "boneco")).toBe(false);
     const c = normalizeConfig({ baseModel: "mascote", parts: { acessorio: "lapis" } });
     expect(c.parts.acessorio).toBe("lapis");
+  });
+});
+
+describe("miniatura pronta (public/characters/thumbs)", () => {
+  it("normalizeConfig só aceita caminho de public/characters/thumbs", () => {
+    expect(normalizeConfig({ ...demoConfig(), thumbnailUrl: DEMO_THUMB }).thumbnailUrl).toBe(DEMO_THUMB);
+    expect(normalizeConfig({ thumbnailUrl: "https://mal.example/x.png" }).thumbnailUrl).toBeUndefined();
+    expect(normalizeConfig({ thumbnailUrl: "/characters/thumbs/../../x.png" }).thumbnailUrl).toBeUndefined();
+    // Patch do copiloto preserva o campo (quem decide se ainda vale é o servidor, por lookChanged).
+    expect(mergeConfigPatch({ ...demoConfig(), thumbnailUrl: DEMO_THUMB }, { name: "Bora" }).thumbnailUrl).toBe(DEMO_THUMB);
+  });
+
+  it("lookChanged: cor/peça muda a cara; nome e voz não", () => {
+    const d = demoConfig();
+    expect(lookChanged(d, mergeConfigPatch(d, { name: "Seu Zé", personality: { tom: "calmo" } }))).toBe(false);
+    expect(lookChanged(d, mergeConfigPatch(d, { colors: { avental: "#2f7d4f" } }))).toBe(true);
+  });
+
+  it("absoluteThumbUrl: storage passa direto, caminho público ganha a base do site", () => {
+    expect(absoluteThumbUrl("https://x.convex.cloud/api/storage/abc", undefined)).toBe("https://x.convex.cloud/api/storage/abc");
+    expect(absoluteThumbUrl(DEMO_THUMB, "https://boca.app/")).toBe(`https://boca.app${DEMO_THUMB}`);
+    expect(absoluteThumbUrl(DEMO_THUMB, undefined)).toBeUndefined();
+    expect(absoluteThumbUrl(DEMO_THUMB, "boca.app")).toBeUndefined();
+    expect(absoluteThumbUrl(DEMO_THUMB, "http://boca.app")).toBeUndefined();
+    expect(absoluteThumbUrl(DEMO_THUMB, "https://localhost:3000")).toBeUndefined();
+    expect(absoluteThumbUrl(null, "https://boca.app")).toBeUndefined();
+    expect(thumbVariant(DEMO_THUMB)).toBe(DEMO_THUMB_FELIZ);
+    expect(thumbVariant("/characters/thumbs/outro.png")).toBeUndefined();
+  });
+
+  it("drawableCharacter: sem 3D e sem miniatura, o Reel sai sem personagem", () => {
+    const base = { name: "Seu Bora", lines: [] };
+    expect(drawableCharacter({ ...base, mode: "2d" })).toBeUndefined();
+    expect(drawableCharacter({ ...base, mode: "2d", config: demoConfig() })).toBeUndefined();
+    expect(drawableCharacter({ ...base, mode: "2d", thumbnailUrl: "https://a/b.png" })?.name).toBe("Seu Bora");
+    expect(drawableCharacter({ ...base, config: demoConfig() })?.name).toBe("Seu Bora");
+    expect(drawableCharacter(undefined)).toBeUndefined();
   });
 });

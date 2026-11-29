@@ -4,7 +4,7 @@
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { ActionCtx, QueryCtx } from "../_generated/server";
-import { baseModelOf, normalizeConfig } from "./characterCatalog";
+import { absoluteThumbUrl, baseModelOf, normalizeConfig, thumbVariant } from "./characterCatalog";
 import type { CharacterAppearances, CharacterConfig, CharacterLine, CharacterScript } from "./contracts/character";
 import { geminiJson } from "./gemini";
 import { ctaLink, type ReelCharacterInput, type ReelExtras } from "./render";
@@ -162,17 +162,23 @@ REGRAS: gancho = até 12 palavras, abre o vídeo em até 3 segundos, puxa a aten
 
 // ---------- ligação com o criador (frente D) ----------
 
-export type ActiveCharacter = { id: string; config: CharacterConfig; thumbnailUrl?: string; modelUrl?: string };
+export type ActiveCharacter = { id: string; config: CharacterConfig; thumbnailUrl?: string; thumbnailAltUrl?: string; modelUrl?: string };
 
-/** Personagem ativo do negócio (criador da frente D), com miniatura e modelo próprio já em URL. */
+/** Base pública do site (de onde o render no servidor baixa as miniaturas prontas de public/). */
+const siteBase = () => process.env.APP_URL || process.env.SITE_URL || undefined;
+
+/** Personagem ativo do negócio (criador da frente D), com miniatura (URL absoluta) e modelo próprio em URL. */
 export async function loadCharacter(ctx: Pick<ActionCtx, "runQuery">, businessId: Id<"businesses">): Promise<ActiveCharacter | null> {
   try {
     const row = await ctx.runQuery(internal.characters.activeFor, { businessId });
     if (!row?.config) return null;
+    const thumbnailUrl = absoluteThumbUrl(row.thumbnailUrl, siteBase());
+    const thumbnailAltUrl = thumbnailUrl ? absoluteThumbUrl(row.thumbnailAltUrl, siteBase()) : undefined;
     return {
       id: String(row._id),
       config: row.config,
-      ...(row.thumbnailUrl ? { thumbnailUrl: row.thumbnailUrl } : {}),
+      ...(thumbnailUrl ? { thumbnailUrl } : {}),
+      ...(thumbnailAltUrl ? { thumbnailAltUrl } : {}),
       ...(row.modelUrl ? { modelUrl: row.modelUrl } : {}),
     };
   } catch {
@@ -238,6 +244,7 @@ export async function reelCharacterInput(
     config: active.config,
     lines,
     ...(active.thumbnailUrl ? { thumbnailUrl: active.thumbnailUrl } : {}),
+    ...(active.thumbnailAltUrl ? { thumbnailAltUrl: active.thumbnailAltUrl } : {}),
     ...(active.modelUrl ? { modelUrl: active.modelUrl } : {}),
   };
 }
@@ -276,9 +283,19 @@ export async function reelExtrasFor(ctx: QueryCtx, post: Doc<"posts">): Promise<
       return rest;
     }),
   );
-  const thumbnailUrl = await url(config.thumbnailStorageId);
+  // Miniatura do criador (storage) ou, sem ela, a pronta de public/ (caminho relativo: aqui é o navegador).
+  const stored = await url(config.thumbnailStorageId);
+  const thumbnailUrl = stored ?? config.thumbnailUrl;
+  const thumbnailAltUrl = stored ? undefined : thumbVariant(config.thumbnailUrl);
   const modelUrl = baseModelOf(config.baseModel).kind === "proprio" ? await url(config.baseModel) : undefined;
-  out.character = { name: config.name, config, lines, ...(thumbnailUrl ? { thumbnailUrl } : {}), ...(modelUrl ? { modelUrl } : {}) };
+  out.character = {
+    name: config.name,
+    config,
+    lines,
+    ...(thumbnailUrl ? { thumbnailUrl } : {}),
+    ...(thumbnailAltUrl ? { thumbnailAltUrl } : {}),
+    ...(modelUrl ? { modelUrl } : {}),
+  };
   return out;
 }
 

@@ -1,7 +1,7 @@
 // Linha do tempo do Reel: a lógica pura mora em convex/lib/reel (testável no vitest). Preview, MP4 no
 // navegador e render no servidor pedem a duração SEMPRE por `reelTimeline`, para nunca divergirem.
 import { buildReelTimeline, REEL_FPS, type ReelTimeline } from "../../../convex/lib/reel";
-import type { ReelInputProps } from "../../../convex/lib/render";
+import { drawableCharacter, type ReelInputProps } from "../../../convex/lib/render";
 
 export {
   buildTimeline,
@@ -17,5 +17,5 @@ export {
 export type ReelTake = ReelInputProps["takes"][number];
 
 export function reelTimeline(props: Pick<ReelInputProps, "takes" | "cta" | "character">, fps = REEL_FPS): ReelTimeline {
-  return buildReelTimeline({ takes: props.takes, cta: props.cta, lines: props.character?.lines }, fps);
+  return buildReelTimeline({ takes: props.takes, cta: props.cta, lines: drawableCharacter(props.character)?.lines }, fps);
 }

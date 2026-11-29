@@ -25,6 +25,8 @@ export type ReelCharacterInput = {
   name: string;
   /** Miniatura PNG do criador (URL): base do personagem 2D enquanto o palco 3D não está ligado. */
   thumbnailUrl?: string;
+  /** Segunda miniatura (expressão "feliz") da mesma pose: o 2D alterna entre as duas para sorrir/piscar. */
+  thumbnailAltUrl?: string;
   /** Config completa (o palco 3D da frente D desenha a partir dela). */
   config?: CharacterConfig;
   /** GLB/VRM próprio (estilo realista); null/ausente para os modelos do catálogo. */
@@ -33,6 +35,16 @@ export type ReelCharacterInput = {
   mode?: "3d" | "2d";
   lines: ReelCharacterLine[];
 };
+
+/**
+ * Personagem que dá para desenhar: 3D (com config, fora do modo "2d") ou 2D com miniatura. Sem nenhum dos
+ * dois, o Reel sai sem ele (legenda e CTA normais) — nunca uma letra no lugar do rosto.
+ */
+export function drawableCharacter(c: ReelCharacterInput | undefined): ReelCharacterInput | undefined {
+  if (!c) return undefined;
+  if (c.thumbnailUrl) return c;
+  return c.mode !== "2d" && c.config ? c : undefined;
+}
 
 export type ReelInputProps = {
   takes: ReelTakeInput[];

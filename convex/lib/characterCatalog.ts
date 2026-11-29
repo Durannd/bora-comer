@@ -252,6 +252,44 @@ const clamp01 = (n: unknown, def: number) => (typeof n === "number" && Number.is
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+// ---------- miniaturas prontas (public/characters/thumbs) ----------
+
+/** Miniatura pronta do "Seu Bora" (PNG transparente, plano médio, gerada com o palco 3D) e a versão "feliz". */
+export const DEMO_THUMB = "/characters/thumbs/seu-bora.png";
+export const DEMO_THUMB_FELIZ = "/characters/thumbs/seu-bora-feliz.png";
+/** Variação de expressão de cada miniatura pronta (o Reel 2D troca entre as duas para piscar/sorrir). */
+const THUMB_VARIANTS: Record<string, string> = { [DEMO_THUMB]: DEMO_THUMB_FELIZ };
+
+/** Só caminhos de public/characters/thumbs (nada de URL externa vinda do cliente). */
+export function isPublicThumb(path: unknown): path is string {
+  return typeof path === "string" && /^\/characters\/thumbs\/[a-z0-9-]+\.png$/.test(path);
+}
+
+/** Versão "feliz" de uma miniatura pronta, se existir. */
+export function thumbVariant(path: string | undefined): string | undefined {
+  return path ? THUMB_VARIANTS[path] : undefined;
+}
+
+/**
+ * URL absoluta para o render no servidor: URL do storage passa direto; caminho público ("/characters/...")
+ * ganha a base do site (APP_URL/SITE_URL, só https público). Sem base válida, undefined (o Reel sai sem o personagem).
+ */
+export function absoluteThumbUrl(pathOrUrl: string | null | undefined, base: string | undefined): string | undefined {
+  if (!pathOrUrl) return undefined;
+  if (/^https?:\/\//.test(pathOrUrl)) return pathOrUrl;
+  if (!pathOrUrl.startsWith("/") || !base) return undefined;
+  const b = base.trim().replace(/\/+$/, "");
+  // Mesma regra do banco de imagens (media.siteBase): só https público; localhost não é alcançável do servidor.
+  if (!/^https:\/\/[^/]+$/.test(b) || /\/\/(localhost|127\.|0\.0\.0\.0)/.test(b)) return undefined;
+  return `${b}${pathOrUrl}`;
+}
+
+/** Algo que muda a aparência mudou? (a miniatura pronta deixa de valer). */
+export function lookChanged(a: CharacterConfig, b: CharacterConfig): boolean {
+  const look = (c: CharacterConfig) => JSON.stringify([c.baseModel, c.morphs, c.parts, c.colors, c.logoText ?? ""]);
+  return look(a) !== look(b);
+}
+
 function normalizeVoice(v: unknown): CharacterVoice {
   if (!isObj(v) || v.kind !== "gemini") return { kind: "nenhuma" };
   const voiceName = TTS_VOICE_NAMES.includes(v.voiceName as string) ? (v.voiceName as string) : TTS_VOICES[0].name;
@@ -313,6 +351,8 @@ export function normalizeConfig(input: unknown): CharacterConfig {
   };
   const thumb = str(input.thumbnailStorageId, 80);
   if (thumb) out.thumbnailStorageId = thumb;
+  const pub = str(input.thumbnailUrl, 120);
+  if (isPublicThumb(pub)) out.thumbnailUrl = pub;
   const logo = str(input.logoText, 18);
   if (logo) out.logoText = logo;
   return out;

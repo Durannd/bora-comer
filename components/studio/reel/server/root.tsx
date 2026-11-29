@@ -4,7 +4,7 @@ import { Composition, Still } from "remotion";
 import { ASPECTS, type Aspect } from "../../../../convex/lib/slides";
 import type { SlideInputProps } from "../../../../convex/lib/render";
 import { ReelComposition, type ReelProps } from "../reel-composition";
-import { buildTimeline, REEL_FPS, REEL_HEIGHT, REEL_WIDTH } from "../timeline";
+import { REEL_FPS, REEL_HEIGHT, REEL_WIDTH, reelTimeline } from "../timeline";
 import { SlideStill } from "./slide-still";
 
 export const REEL_COMPOSITION_ID = "reel";
@@ -24,7 +24,7 @@ export function RenderRoot() {
         fps={REEL_FPS}
         durationInFrames={1}
         defaultProps={emptyReel}
-        calculateMetadata={({ props }) => ({ durationInFrames: buildTimeline(props.takes).total })}
+        calculateMetadata={({ props }) => ({ durationInFrames: reelTimeline(props).total })}
       />
       <Still
         id={SLIDE_COMPOSITION_ID}

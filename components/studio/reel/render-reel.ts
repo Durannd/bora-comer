@@ -47,6 +47,13 @@ async function localize(props: ReelProps): Promise<{ props: ReelProps; urls: str
           ...c,
           ...(c.thumbnailUrl ? { thumbnailUrl: await local(c.thumbnailUrl) } : {}),
           ...(c.thumbnailAltUrl ? { thumbnailAltUrl: await local(c.thumbnailAltUrl) } : {}),
+          ...(c.portraits
+            ? {
+                portraits: Object.fromEntries(
+                  await Promise.all(Object.entries(c.portraits).map(async ([k, u]) => [k, u ? await local(u) : u])),
+                ) as typeof c.portraits,
+              }
+            : {}),
           lines: await Promise.all(c.lines.map(async (l) => (l.audioUrl ? { ...l, audioUrl: await local(l.audioUrl) } : l))),
         }
       : undefined;

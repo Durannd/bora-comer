@@ -40,6 +40,9 @@ const character = z.object({
   thumbnailAltUrl: url.optional(),
   modelUrl: url.optional(),
   mode: z.enum(["3d", "2d"]).optional(),
+  portraits: z
+    .object({ neutro: url, feliz: url.optional(), falando: url.optional(), piscando: url.optional() })
+    .optional(),
   config: z.record(z.unknown()).optional(),
   lines: z.array(characterLine).max(6),
 });

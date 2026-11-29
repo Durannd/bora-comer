@@ -39,7 +39,21 @@ export type CharacterConfig = {
   thumbnailUrl?: string;
   /** (Adição D) Texto bordado no peito do avental/camisa (nome ou sigla da marca). */
   logoText?: string;
+  /**
+   * (Adição D4) Retrato de estúdio gerado por IA de imagem a partir do 3D (e da selfie, se houver): PNGs
+   * transparentes 1024px, plano médio, mesmo enquadramento, ao pixel. É o que o Reel mostra (2D animado).
+   * Cada valor é um storageId ou, só no exemplo da demo, um caminho de public/characters/portraits/.
+   * Só o servidor grava (a ação de gerar ou a migração da demo).
+   */
+  portraits?: CharacterPortraits;
+  /** (Adição D4) Estilo com que os retratos foram gerados. */
+  portraitStyle?: PortraitStyle;
 };
+
+export type PortraitStyle = "estilizado" | "realista" | "mascote";
+export type PortraitKey = "neutro" | "feliz" | "falando" | "piscando";
+/** neutro é obrigatório; sem as outras, o Reel usa o neutro e anima só o corpo. */
+export type CharacterPortraits = { neutro: string } & Partial<Record<Exclude<PortraitKey, "neutro">, string>>;
 
 export type CharacterLine = {
   /** Em que momento: gancho (início), pip (durante o take `takeIndex`), cta (cartão final). */

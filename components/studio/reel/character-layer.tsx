@@ -7,6 +7,7 @@ import { useState, type ReactNode } from "react";
 import { Audio } from "@remotion/media";
 import { AbsoluteFill, Img, interpolate, Sequence, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { CharacterConfig, CharacterLine } from "../../../convex/lib/contracts/character";
+import { portraitAt } from "../../../convex/lib/portraitFrame";
 import { blinkAt, mouthFromWords, SAFE, wordTimings, type CharacterWindow, type PipWindow } from "../../../convex/lib/reel";
 import type { ReelCharacterInput, ReelCharacterLine } from "../../../convex/lib/render";
 import { withAlpha, type ReelTheme } from "../../../convex/lib/reelStyle";
@@ -46,17 +47,20 @@ export const renderCharacter: RenderCharacter | undefined = (p) =>
     />
   ) : null;
 
-/** Boca da fala: envelope do áudio quando há voz; sem voz, segue as palavras da legenda. */
-function useMouth(line: ReelCharacterLine, speechFrames: number, frame: number): number {
+/** Boca da fala por quadro: envelope do áudio quando há voz; sem voz, segue as palavras da legenda. */
+function useMouthAt(line: ReelCharacterLine, speechFrames: number): (frame: number) => number {
   const { fps } = useVideoConfig();
   const env = useAudioEnvelope(line.audioUrl, fps);
-  if (env) return mouthFromEnvelope(env, frame);
-  return mouthFromWords(wordTimings(line.text, speechFrames), frame);
+  if (env) return (f) => (f < 0 ? 0 : mouthFromEnvelope(env, f));
+  const timings = wordTimings(line.text, speechFrames);
+  return (f) => (f < 0 ? 0 : mouthFromWords(timings, f));
 }
 
 /** 3D quando dá (navegador com config); se o 3D falha, cai para a miniatura; sem ela, nada. */
 function useRenderMode(character: ReelCharacterInput): { mode: "3d" | "2d" | null; onFail: () => void } {
   const [failed3d, setFailed3d] = useState(false);
+  // Retrato de estúdio (D4) vence o 3D: é o que fica bonito no Reel, no navegador e no servidor.
+  if (character.portraits?.neutro) return { mode: "2d", onFail: () => setFailed3d(true) };
   const can3d = Boolean(renderCharacter && character.config && character.mode !== "2d" && !failed3d);
   return { mode: can3d ? "3d" : character.thumbnailUrl ? "2d" : null, onFail: () => setFailed3d(true) };
 }
@@ -73,6 +77,8 @@ function Cutout({
   width,
   expression,
   mouth,
+  mouthAt,
+  local,
   t,
   shadow = true,
 }: {
@@ -80,11 +86,28 @@ function Cutout({
   width: number;
   expression: CharacterExpression;
   mouth: number;
+  /** Boca por quadro da cena (histerese do retrato) e o quadro local da cena. */
+  mouthAt: (frame: number) => number;
+  local: number;
   t: number;
   shadow?: boolean;
 }) {
   const [broken, setBroken] = useState(false);
   const { fps } = useVideoConfig();
+  if (character.portraits?.neutro && !broken)
+    return (
+      <PortraitCutout
+        portraits={character.portraits}
+        width={width}
+        expression={expression}
+        mouth={mouth}
+        mouthAt={mouthAt}
+        local={local}
+        t={t}
+        shadow={shadow}
+        onBroken={() => setBroken(true)}
+      />
+    );
   const sec = t / fps;
   const breathe = Math.sin(sec * Math.PI * 0.9);
   const sway = Math.sin(sec * Math.PI * 0.45);
@@ -102,7 +125,7 @@ function Cutout({
   const alt = Boolean(character.thumbnailAltUrl) && (mouth >= 0.62 || blinkAt(t, fps) >= 0.4);
   const img = { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" } as const;
   // Miniatura que não carrega (404, site fora do ar) não derruba o render: o personagem só não aparece.
-  if (broken) return null;
+  if (broken || !character.thumbnailUrl) return null;
   return (
     <div
       style={{
@@ -124,6 +147,73 @@ function Cutout({
 }
 
 /**
+ * Retrato de estúdio (D4): neutro/falando/feliz/piscando alinhados ao pixel, trocados por quadro (portraitAt:
+ * boca pela voz com histerese, piscadas). Movimento discreto de gente — respira, balança de leve, sobe um
+ * tico na sílaba — sem o "amassa e estica" do boneco (num retrato bonito, isso deforma o rosto).
+ */
+function PortraitCutout({
+  portraits,
+  width,
+  expression,
+  mouth,
+  mouthAt,
+  local,
+  t,
+  shadow,
+  onBroken,
+}: {
+  portraits: NonNullable<ReelCharacterInput["portraits"]>;
+  width: number;
+  expression: CharacterExpression;
+  mouth: number;
+  mouthAt: (frame: number) => number;
+  local: number;
+  t: number;
+  shadow: boolean;
+  onBroken: () => void;
+}) {
+  const { fps } = useVideoConfig();
+  const sec = t / fps;
+  const breathe = Math.sin(sec * Math.PI * 0.8);
+  const sway = Math.sin(sec * Math.PI * 0.37);
+  const k = Math.min(1, 420 / width);
+  const lift = mouth * width * 0.006 + breathe * width * 0.002;
+  const tilt = k * (sway * 0.9 + (expression === "piscadinha" ? -1.2 : expression === "surpreso" ? 0.8 : 0));
+  const scale = 1 + breathe * 0.004;
+  const key = portraitAt({
+    mouthAt,
+    frame: local,
+    blink: blinkAt(t, fps),
+    expression,
+    has: { feliz: Boolean(portraits.feliz), falando: Boolean(portraits.falando), piscando: Boolean(portraits.piscando) },
+  });
+  const img = { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" } as const;
+  // Todos montados (pré-carregados); só o do quadro aparece. Os quadros são ao pixel: troca seca, sem contorno duplo.
+  const entries = (["neutro", "falando", "feliz", "piscando"] as const).filter((k2) => portraits[k2]);
+  return (
+    <div
+      style={{
+        position: "relative",
+        width,
+        height: width,
+        transformOrigin: "50% 100%",
+        transform: `translateY(${-lift}px) rotate(${tilt}deg) scale(${scale})`,
+        filter: shadow ? `drop-shadow(0 ${width * 0.018}px ${width * 0.03}px rgba(0,0,0,0.42))` : undefined,
+      }}
+    >
+      {entries.map((k2) => (
+        <Img
+          key={k2}
+          src={portraits[k2]!}
+          style={{ ...img, opacity: k2 === key ? 1 : 0 }}
+          onError={k2 === "neutro" ? onBroken : undefined}
+        />
+      ))}
+    </div>
+  );
+}
+
+/**
  * Personagem "saltando" de um disco na cor da marca (PiP e CTA): o corpo some na borda de baixo do disco e a
  * cabeça passa por cima da borda de cima — recorte suave, sem moldura quadrada.
  */
@@ -133,6 +223,8 @@ function PopOut({
   size,
   expression,
   mouth,
+  mouthAt,
+  local,
   t,
 }: {
   character: ReelCharacterInput;
@@ -140,6 +232,8 @@ function PopOut({
   size: number;
   expression: CharacterExpression;
   mouth: number;
+  mouthAt: (frame: number) => number;
+  local: number;
   t: number;
 }) {
   const { fps } = useVideoConfig();
@@ -177,7 +271,7 @@ function PopOut({
         }}
       >
         <div style={{ position: "absolute", left: (size - fig) / 2, bottom: -size * 0.25 }}>
-          <Cutout character={character} width={fig} expression={expression} mouth={mouth} t={t} />
+          <Cutout character={character} width={fig} expression={expression} mouth={mouth} mouthAt={mouthAt} local={local} t={t} />
         </div>
       </div>
     </div>
@@ -269,6 +363,8 @@ function Badge({
   size,
   expression,
   mouth,
+  mouthAt,
+  local,
   t,
   shape,
 }: {
@@ -277,6 +373,8 @@ function Badge({
   size: number;
   expression: CharacterExpression;
   mouth: number;
+  mouthAt: (frame: number) => number;
+  local: number;
   t: number;
   shape: "circulo" | "blob";
 }) {
@@ -285,7 +383,9 @@ function Badge({
     return (
       <Figure3D character={character} theme={theme} size={size} expression={expression} mouth={mouth} t={t} shape={shape} onFail={onFail} />
     );
-  if (mode === "2d") return <PopOut character={character} theme={theme} size={size} expression={expression} mouth={mouth} t={t} />;
+  if (mode === "2d") return (
+      <PopOut character={character} theme={theme} size={size} expression={expression} mouth={mouth} mouthAt={mouthAt} local={local} t={t} />
+    );
   return null;
 }
 
@@ -369,7 +469,8 @@ function HookCutout({
   const { frame, enter, exit } = useEnterExit(win.frames + 6, 10);
   const { fps, width } = useVideoConfig();
   const line = win.line as ReelCharacterLine;
-  const mouth = useMouth(line, win.frames, frame);
+  const mouthAt = useMouthAt(line, win.frames);
+  const mouth = mouthAt(frame);
   const fig = Math.round(width * 1.12);
   const veil = interpolate(frame, [win.frames - 4, win.frames + 6], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   // Sobe com mola (passa um tico e assenta); na saída, desce de volta.
@@ -398,7 +499,15 @@ function HookCutout({
       )}
       {figure && (
         <div style={{ position: "absolute", left: (width - fig) / 2, bottom: -fig * 0.1, transform: `translateY(${dy}px)` }}>
-          <Cutout character={character} width={fig} expression={line.expression ?? "feliz"} mouth={mouth} t={frame} />
+          <Cutout
+            character={character}
+            width={fig}
+            expression={line.expression ?? "feliz"}
+            mouth={mouth}
+            mouthAt={mouthAt}
+            local={frame}
+            t={frame}
+          />
         </div>
       )}
       <AbsoluteFill
@@ -436,7 +545,8 @@ function Hook3D({
 }) {
   const { frame, enter, exit } = useEnterExit(win.frames + 6, 10);
   const line = win.line as ReelCharacterLine;
-  const mouth = useMouth(line, win.frames, frame);
+  const mouthAt = useMouthAt(line, win.frames);
+  const mouth = mouthAt(frame);
   const size = 600;
   const veil = interpolate(frame, [win.frames - 4, win.frames + 6], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   return (
@@ -496,7 +606,8 @@ export function PipCharacter({ win, character, theme }: { win: PipWindow; charac
   const { frame, enter, exit } = useEnterExit(win.frames + 10, 9);
   const { width } = useVideoConfig();
   const line = win.line as ReelCharacterLine;
-  const mouth = useMouth(line, win.frames, frame);
+  const mouthAt = useMouthAt(line, win.frames);
+  const mouth = mouthAt(frame);
   const size = 300;
   const right = win.side === "direita";
   const dx = (right ? 1 : -1) * (1 - enter) * (size + SAFE.side);
@@ -523,6 +634,8 @@ export function PipCharacter({ win, character, theme }: { win: PipWindow; charac
             size={size}
             expression={line.expression ?? "feliz"}
             mouth={mouth}
+            mouthAt={mouthAt}
+            local={frame}
             t={frame + win.from}
             shape="circulo"
           />
@@ -569,7 +682,8 @@ export function CtaCharacter({
 }) {
   const { frame, enter } = useEnterExit(win.frames + 200, 1);
   const line = win.line as ReelCharacterLine;
-  const mouth = useMouth(line, win.frames, frame);
+  const mouthAt = useMouthAt(line, win.frames);
+  const mouth = mouthAt(frame);
   return (
     <div
       style={{
@@ -585,6 +699,8 @@ export function CtaCharacter({
         size={size}
         expression={line.expression ?? "piscadinha"}
         mouth={mouth}
+        mouthAt={mouthAt}
+        local={frame}
         t={frame + win.from}
         shape="blob"
       />

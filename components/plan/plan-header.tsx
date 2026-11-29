@@ -18,7 +18,8 @@ export function PlanHeader({ businessId, progress, streak }: { businessId: Id<"b
       aria-label="Progresso da semana"
     >
       <ProgressRing pct={progress.pct} />
-      <div className="min-w-0 flex-1">
+      {/* Base mínima: com base 0 o título virava uma palavra por linha quando faltava espaço (tablet). */}
+      <div className="min-w-[min(100%,12rem)] flex-1">
         <p className="font-display text-xl leading-tight">
           {progress.total === 0
             ? "Sem ações nesta semana"

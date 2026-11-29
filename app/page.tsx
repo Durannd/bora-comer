@@ -291,7 +291,8 @@ function TodayCards({ business }: { business: Doc<"businesses"> }) {
       <h2 id="hoje-titulo" className="font-display mb-3 text-2xl tracking-tight">
         O que fazer agora
       </h2>
-      <ol className="grid gap-3 md:grid-cols-3">
+      {/* Três colunas só a partir de lg: em 768 px a barra lateral já aparece e sobram ~530 px, que espremiam os cards. */}
+      <ol className="grid gap-3 lg:grid-cols-3">
         <TodayCard
           n={1}
           href="#plano"

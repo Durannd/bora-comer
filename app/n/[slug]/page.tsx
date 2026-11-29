@@ -51,9 +51,9 @@ export default async function PublicBusinessPage({ params }: Props) {
       <header className="relative overflow-hidden bg-[var(--p)] pt-10 pb-12 text-white sm:pt-16 sm:pb-16">
         <div aria-hidden="true" className="absolute -top-24 -right-20 size-72 rounded-full bg-[var(--a)] opacity-30 blur-3xl" />
         <div className="relative mx-auto max-w-2xl px-4">
-          <p className="text-xs font-semibold tracking-widest text-white/80 uppercase">{page.niche}</p>
+          <p className="text-xs font-semibold tracking-widest text-white/95 uppercase">{page.niche}</p>
           <h1 className="font-display mt-2 text-4xl leading-tight tracking-tight sm:text-5xl">{page.name}</h1>
-          <p className="mt-2 text-white/90">{place}</p>
+          <p className="mt-2 text-white">{place}</p>
           {page.rating && (
             <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-sm">
               <span className="text-[var(--a)]" aria-hidden="true">
@@ -162,7 +162,7 @@ export default async function PublicBusinessPage({ params }: Props) {
                     <span className="opacity-25">{"★".repeat(5 - Math.round(r.rating))}</span>
                   </p>
                   <blockquote className="mt-2 text-[15px] leading-relaxed">“{r.text}”</blockquote>
-                  <p className="mt-2 text-xs opacity-60">Cliente · {SOURCE[r.source] ?? r.source}</p>
+                  <p className="mt-2 text-xs opacity-75">Cliente · {SOURCE[r.source] ?? r.source}</p>
                 </li>
               ))}
             </ul>
@@ -191,7 +191,7 @@ export default async function PublicBusinessPage({ params }: Props) {
         )}
       </main>
 
-      <footer className="mx-auto max-w-2xl px-4 pb-10 text-xs opacity-60">
+      <footer className="mx-auto max-w-2xl px-4 pb-10 text-xs opacity-75">
         <p>
           Página mantida com o Boca a Boca ·{" "}
           <a href={`/n/${page.slug}/llms.txt`} className="underline">

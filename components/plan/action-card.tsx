@@ -290,7 +290,8 @@ export function ActionCard({
         <AgentLog businessId={businessId} agent={agent} since={watchSince} onClose={() => setWatchSince(null)} />
       )}
 
-      <div className="mt-auto grid gap-2 sm:grid-cols-3">
+      {/* auto-fit: 3 colunas só quando cabem; no tablet com a barra lateral o texto saía do botão. */}
+      <div className="mt-auto grid grid-cols-[repeat(auto-fit,minmax(12.5rem,1fr))] gap-2">
         {agent && !done && a.delegatedAt && a.delegateHref ? (
           // Já entregue: o botão vira o link para o resultado (não dá para pedir de novo sem querer).
           <Button variant="outline" asChild className="min-h-11 border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100">

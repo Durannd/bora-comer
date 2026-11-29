@@ -58,7 +58,16 @@ export function ConfirmCard({ message }: { message: Doc<"chatMessages"> }) {
     >
       <div className="text-muted-foreground mb-1 flex items-center gap-1.5 text-xs font-medium">
         <ShieldCheck className="size-3.5" aria-hidden="true" />
-        {resolved ? (batch ? "Lote resolvido" : "Ação resolvida") : "Precisa da sua confirmação"}
+        {/* "Ação resolvida" num pedido cancelado soava como feito: o cabeçalho diz o que aconteceu. */}
+        {!resolved
+          ? "Precisa da sua confirmação"
+          : outcome?.status === "recusada"
+            ? batch
+              ? "Lote cancelado"
+              : "Ação cancelada"
+            : batch
+              ? "Lote resolvido"
+              : "Ação resolvida"}
       </div>
       <p className={cn("font-medium", resolved && "text-muted-foreground")}>{title}</p>
       {rest.length > 0 && <p className="bg-background/70 mt-2 rounded-lg p-2 text-xs whitespace-pre-wrap">{rest.join("\n\n")}</p>}

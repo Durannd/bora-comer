@@ -25,7 +25,7 @@ export function PlanBoard({ actions, onOpen }: { actions: PlanAction[]; onOpen: 
   const groups: Array<[Group, PlanAction[]]> = [...(Object.keys(buckets) as Bucket[]).map((b) => [b, buckets[b]] as [Group, PlanAction[]])];
   if (finished.length) groups.push(["feitas", finished]);
   return (
-    <div className="grid gap-3 md:grid-cols-3">
+    <div className="grid gap-3 lg:grid-cols-3">
       {groups.map(([group, items]) => {
         const minutes = items.reduce((s, a) => s + actionMinutes(a), 0);
         return (
@@ -44,7 +44,7 @@ export function PlanBoard({ actions, onOpen }: { actions: PlanAction[]; onOpen: 
               </span>
             </header>
             {items.length === 0 && <p className="text-muted-foreground px-1 py-3 text-sm">Nada aqui.</p>}
-            <ul className={cn("space-y-2", group === "feitas" && "md:grid md:grid-cols-3 md:gap-2 md:space-y-0")}>
+            <ul className={cn("space-y-2", group === "feitas" && "lg:grid lg:grid-cols-3 lg:gap-2 lg:space-y-0")}>
               {items.map((a) => {
                 const Icon = KIND_ICON[a.kind];
                 const done = a.status === "feita";

@@ -77,13 +77,14 @@ function Config({ business }: { business: Doc<"businesses"> }) {
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[190px_1fr]">
+    // grid-cols-1 = minmax(0, 1fr): sem ele a coluna implícita crescia com o conteúdo e cortava a tela no celular.
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[190px_1fr]">
       {/* Âncoras, não abas: o formulário do perfil guarda edições não salvas e não pode desmontar. */}
       <nav
         aria-label="Partes desta página"
         className="bg-background sticky top-0 z-10 -mx-4 px-4 py-2 sm:-mx-6 sm:px-6 lg:top-6 lg:mx-0 lg:self-start lg:px-0 lg:py-0"
       >
-        <ul className="scrollbar-thin flex gap-1.5 overflow-x-auto lg:flex-col lg:gap-0.5">
+        <ul className="max-sm:scrollbar-none scrollbar-thin flex gap-1.5 overflow-x-auto lg:flex-col lg:gap-0.5">
           {BLOCKS.map((b) => (
             <li key={b.id} className="shrink-0">
               <a

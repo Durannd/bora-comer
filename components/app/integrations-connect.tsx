@@ -140,13 +140,13 @@ export function IntegrationsConnect({
       }
     >
       {connections === undefined ? (
-        <div className="grid gap-3 md:grid-cols-3" aria-busy="true">
+        <div className="grid gap-3 lg:grid-cols-3" aria-busy="true">
           {CARDS.map((c) => (
             <Skeleton key={c.provider} className="h-64 w-full rounded-xl" />
           ))}
         </div>
       ) : (
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 lg:grid-cols-3">
           {cards.map((card) => (
             <ProviderCard
               key={card.provider}

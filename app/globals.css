@@ -79,12 +79,10 @@
   --area-hoje-bright: #f2c14e;
   --area-reputacao: #c2410c;
   --area-reputacao-bright: #f0794a;
-  --area-conteudo: #be185d;
-  --area-conteudo-bright: #f472b6;
-  --area-encontrado: #2f7d4f;
-  --area-encontrado-bright: #4cc383;
-  --area-plano: #6d4fc2;
-  --area-plano-bright: #a78bfa;
+  --area-estudio: #be185d;
+  --area-estudio-bright: #f472b6;
+  --area-inteligencia: #2f7d4f;
+  --area-inteligencia-bright: #4cc383;
   --area-copiloto: #1d6fa5;
   --area-copiloto-bright: #60b4ec;
   --area-ajustes: #6b5d52;
@@ -136,9 +134,8 @@
   --color-paper: var(--paper);
   --color-area-hoje: var(--area-hoje);
   --color-area-reputacao: var(--area-reputacao);
-  --color-area-conteudo: var(--area-conteudo);
-  --color-area-encontrado: var(--area-encontrado);
-  --color-area-plano: var(--area-plano);
+  --color-area-estudio: var(--area-estudio);
+  --color-area-inteligencia: var(--area-inteligencia);
   --color-area-copiloto: var(--area-copiloto);
   --color-area-ajustes: var(--area-ajustes);
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
@@ -291,17 +288,13 @@ html {
   --area: var(--area-reputacao);
   --area-bright: var(--area-reputacao-bright);
 }
-[data-section="conteudo"] {
-  --area: var(--area-conteudo);
-  --area-bright: var(--area-conteudo-bright);
+[data-section="estudio"] {
+  --area: var(--area-estudio);
+  --area-bright: var(--area-estudio-bright);
 }
-[data-section="encontrado"] {
-  --area: var(--area-encontrado);
-  --area-bright: var(--area-encontrado-bright);
-}
-[data-section="plano"] {
-  --area: var(--area-plano);
-  --area-bright: var(--area-plano-bright);
+[data-section="inteligencia"] {
+  --area: var(--area-inteligencia);
+  --area-bright: var(--area-inteligencia-bright);
 }
 [data-section="copiloto"] {
   --area: var(--area-copiloto);

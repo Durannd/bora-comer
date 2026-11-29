@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import { defaultConfig, demoConfig, mergeConfigPatch, normalizeConfig } from "../convex/lib/characterCatalog";
+import { cleanTraits, hairPart, traitsToConfig } from "../convex/lib/characterSelfie";
+import { ensureWav, pcmDurationMs, pcmToWav, rateFromMime, readWav } from "../convex/lib/wav";
+
+describe("normalizeConfig", () => {
+  it("preenche o que falta, prende sliders e descarta peças/cores inválidas", () => {
+    const c = normalizeConfig({
+      name: "  Dona   Cida  ",
+      morphs: { altura: 3, corpo: -1, inventado: 0.2 },
+      parts: { cabelo: "moicano", barba: "cheia" },
+      colors: { pele: "#ABC", cabelo: "vermelho" },
+      voice: { kind: "gemini", voiceName: "Inexistente", stylePrompt: "  animada  " },
+    });
+    expect(c.name).toBe("Dona Cida");
+    expect(c.morphs.altura).toBe(1);
+    expect(c.morphs.corpo).toBe(0);
+    expect(c.morphs).not.toHaveProperty("inventado");
+    expect(c.parts.cabelo).toBe("curto");
+    expect(c.parts.barba).toBe("cheia");
+    expect(c.colors.pele).toBe("#aabbcc");
+    expect(c.colors.cabelo).toBe(defaultConfig().colors.cabelo);
+    expect(c.voice).toEqual({ kind: "gemini", voiceName: "Puck", stylePrompt: "animada" });
+    expect(normalizeConfig(c)).toEqual(c);
+  });
+
+  it("estilo vem do modelo-base: id fora do catálogo é GLB próprio (realista)", () => {
+    expect(normalizeConfig({ baseModel: "mascote" }).style).toBe("mascote");
+    expect(normalizeConfig({ baseModel: "kg2abc123storage" }).style).toBe("realista");
+    expect(normalizeConfig(null).baseModel).toBe("boneco");
+  });
+
+  it("mergeConfigPatch mescla em profundidade e normaliza", () => {
+    const base = demoConfig();
+    const next = mergeConfigPatch(base, { colors: { avental: "#2f7d4f" }, appearances: { pip: false }, personality: { tom: "engraçado" } });
+    expect(next.colors.avental).toBe("#2f7d4f");
+    expect(next.colors.pele).toBe(base.colors.pele);
+    expect(next.appearances).toEqual({ ...base.appearances, pip: false });
+    expect(next.personality.bordoes).toEqual(base.personality.bordoes);
+    expect(next.personality.tom).toBe("engraçado");
+    expect(mergeConfigPatch(base, "lixo")).toEqual(base);
+  });
+});
+
+describe("selfie → personagem", () => {
+  it("escolhe a peça de cabelo pelo comprimento/textura/preso", () => {
+    expect(hairPart({ comprimentoCabelo: "careca", texturaCabelo: "crespo", cabeloPreso: "solto" })).toBe("careca");
+    expect(hairPart({ comprimentoCabelo: "longo", texturaCabelo: "liso", cabeloPreso: "rabo" })).toBe("rabo");
+    expect(hairPart({ comprimentoCabelo: "medio", texturaCabelo: "crespo", cabeloPreso: "solto" })).toBe("black");
+    expect(hairPart({ comprimentoCabelo: "curto", texturaCabelo: "cacheado", cabeloPreso: "solto" })).toBe("cacheado");
+    expect(hairPart({ comprimentoCabelo: "medio", texturaCabelo: "liso", cabeloPreso: "solto" })).toBe("chanel");
+  });
+
+  it("mapeia traços para peças, cores e sliders mantendo nome e voz", () => {
+    const current = demoConfig();
+    const traits = cleanTraits({
+      tomPele: "escuro",
+      corCabelo: "grisalho",
+      comprimentoCabelo: "curto",
+      texturaCabelo: "crespo",
+      cabeloPreso: "solto",
+      barba: "cheia",
+      oculos: "grau",
+      formatoRosto: "quadrado",
+      faixaEtaria: "idoso",
+      corOlhos: "mel",
+      sobrancelhas: "grossas",
+      sorrindo: true,
+      chapeu: "inventado",
+    });
+    expect(traits.chapeu).toBe("nenhum");
+    const c = traitsToConfig(traits, current);
+    expect(c.name).toBe(current.name);
+    expect(c.voice).toEqual(current.voice);
+    expect(c.baseModel).toBe("boneco");
+    expect(c.parts).toMatchObject({ cabelo: "cacheado", barba: "cheia", oculos: "redondo", chapeu: "nenhum" });
+    expect(c.colors.pele).toBe("#8a5233");
+    expect(c.colors.cabelo).toBe("#9a9a9a");
+    expect(c.morphs.queixo).toBeGreaterThan(0.7);
+    expect(c.morphs.sobrancelhas).toBeGreaterThan(0.7);
+    expect(c.morphs.sorriso).toBeGreaterThan(0.7);
+  });
+
+  it("usa o hex do cabelo quando o modelo estima um válido", () => {
+    const c = traitsToConfig(cleanTraits({ corCabelo: "loiro", corCabeloHex: "#C9A06B" }), defaultConfig());
+    expect(c.colors.cabelo).toBe("#c9a06b");
+    expect(traitsToConfig(cleanTraits({ corCabelo: "loiro", corCabeloHex: "amarelo" }), defaultConfig()).colors.cabelo).toBe("#d9b27c");
+  });
+});
+
+describe("PCM → WAV", () => {
+  it("monta o cabeçalho RIFF certo e mede a duração", () => {
+    const pcm = new Uint8Array(48000); // 1 s de 24 kHz mono 16-bit
+    const wav = pcmToWav(pcm);
+    expect(wav.byteLength).toBe(48044);
+    const view = new DataView(wav.buffer);
+    expect(String.fromCharCode(...wav.subarray(0, 4))).toBe("RIFF");
+    expect(view.getUint32(4, true)).toBe(48036);
+    expect(view.getUint32(24, true)).toBe(24000);
+    expect(view.getUint32(28, true)).toBe(48000);
+    expect(view.getUint16(32, true)).toBe(2);
+    expect(view.getUint32(40, true)).toBe(48000);
+    expect(readWav(wav)).toEqual({ sampleRate: 24000, channels: 1, bitsPerSample: 16, dataBytes: 48000 });
+    expect(pcmDurationMs(12000)).toBe(250);
+  });
+
+  it("ensureWav passa WAV direto e embrulha PCM cru (descartando byte ímpar)", () => {
+    const wav = pcmToWav(new Uint8Array(24000), 16000);
+    const same = ensureWav(wav);
+    expect(same.wav).toBe(wav);
+    expect(same.ms).toBe(750);
+    const raw = ensureWav(new Uint8Array(4801));
+    expect(raw.wav.byteLength).toBe(44 + 4800);
+    expect(raw.ms).toBe(100);
+    expect(rateFromMime("audio/L16;codec=pcm;rate=16000")).toBe(16000);
+    expect(rateFromMime(undefined)).toBe(24000);
+  });
+});

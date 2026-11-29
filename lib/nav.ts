@@ -1,49 +1,41 @@
-// Mapa de navegação do app: 7 seções por tarefa, cada uma com as suas abas (rotas). Puro, sem React:
-// menu lateral, barra do celular, "Mais" e abas de seção leem daqui. As rotas antigas continuam valendo;
-// só mudou onde cada uma aparece.
+// Mapa de navegação do app: 6 seções, cada uma com as suas abas. Puro, sem React: menu lateral, barra do
+// celular, "Mais" e abas de seção leem daqui. Aba pode ser uma rota (`/estudio`) ou a rota com `?aba=`
+// (`/estudio?aba=parcerias`). As rotas antigas continuam valendo: redirecionam para o lugar novo (OLD_ROUTES).
 
-export type SectionKey = "hoje" | "reputacao" | "conteudo" | "encontrado" | "plano" | "copiloto" | "ajustes";
+export type SectionKey = "hoje" | "reputacao" | "estudio" | "inteligencia" | "copiloto" | "ajustes";
 export type NavTab = { href: string; label: string };
-export type NavSection = { key: SectionKey; href: string; label: string; short?: string; tabs: NavTab[] };
+export type NavSection = {
+  key: SectionKey;
+  href: string;
+  label: string;
+  short?: string;
+  tabs: NavTab[];
+  /** Rotas fora do menu que ainda acendem a seção (ex.: a ficha de uma ordem de serviço). */
+  also?: string[];
+};
 
 export const SECTIONS: NavSection[] = [
-  {
-    key: "hoje",
-    href: "/",
-    label: "Hoje",
-    tabs: [
-      { href: "/", label: "Resumo" },
-      { href: "/agentes", label: "Agentes" },
-    ],
-  },
+  { key: "hoje", href: "/", label: "Hoje", tabs: [], also: ["/ordens"] },
   { key: "reputacao", href: "/escuta", label: "Reputação", tabs: [] },
   {
-    key: "conteudo",
+    key: "estudio",
     href: "/estudio",
-    label: "Conteúdo",
+    label: "Estúdio",
     tabs: [
-      { href: "/estudio", label: "Estúdio" },
-      { href: "/tendencias", label: "Ideias" },
-      { href: "/parcerias", label: "Parcerias" },
+      { href: "/estudio", label: "Conteúdo" },
+      { href: "/estudio?aba=parcerias", label: "Parcerias" },
+      { href: "/estudio?aba=personagem", label: "Personagem" },
     ],
   },
   {
-    key: "encontrado",
-    href: "/visibilidade",
-    label: "Ser encontrado",
-    short: "Encontrado",
+    key: "inteligencia",
+    href: "/inteligencia",
+    label: "Inteligência",
     tabs: [
-      { href: "/visibilidade", label: "Nas IAs" },
-      { href: "/mercado", label: "Concorrentes" },
-    ],
-  },
-  {
-    key: "plano",
-    href: "/plano",
-    label: "Plano",
-    tabs: [
-      { href: "/plano", label: "Semana" },
-      { href: "/ordens", label: "Ordens de serviço" },
+      { href: "/inteligencia", label: "Oportunidades" },
+      { href: "/inteligencia?aba=ias", label: "Nas IAs" },
+      { href: "/inteligencia?aba=concorrentes", label: "Concorrentes" },
+      { href: "/inteligencia?aba=tendencias", label: "Tendências" },
     ],
   },
   { key: "copiloto", href: "/copiloto", label: "Copiloto", tabs: [] },
@@ -53,10 +45,26 @@ export const SECTIONS: NavSection[] = [
     label: "Ajustes",
     tabs: [
       { href: "/configuracoes", label: "Negócio" },
-      { href: "/equipe", label: "Equipe" },
+      { href: "/configuracoes?aba=equipe", label: "Equipe" },
+      { href: "/configuracoes?aba=agentes", label: "Agentes" },
     ],
   },
 ];
+
+/**
+ * Rotas antigas → lugar novo (cada app/<rota>/page.tsx antiga só redireciona). Links já salvos no banco,
+ * em e-mails e no copiloto continuam funcionando.
+ */
+export const OLD_ROUTES = {
+  "/plano": "/#plano",
+  "/ordens": "/",
+  "/mercado": "/inteligencia?aba=concorrentes",
+  "/visibilidade": "/inteligencia?aba=ias",
+  "/tendencias": "/inteligencia?aba=tendencias",
+  "/parcerias": "/estudio?aba=parcerias",
+  "/equipe": "/configuracoes?aba=equipe",
+  "/agentes": "/configuracoes?aba=agentes",
+} as const;
 
 /** `/` só casa com `/`; as demais casam com a própria rota e sub-rotas (`/estudio/x`), nunca com prefixo solto (`/estudiox`). */
 export function matchesRoute(pathname: string, href: string): boolean {
@@ -64,31 +72,49 @@ export function matchesRoute(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** Seção e aba ativas para a rota atual. Fora do app (login, link curto, cadastro) devolve null. */
-export function sectionFor(pathname: string): { section: NavSection; tab: NavTab | null } | null {
+/** Separa `/estudio?aba=parcerias` em rota e aba. */
+export function splitTab(href: string): { path: string; aba: string | null } {
+  const [path, query] = href.split("?");
+  return { path, aba: query ? new URLSearchParams(query).get("aba") : null };
+}
+
+/**
+ * Seção e aba ativas para a rota atual. Aba com `?aba=x` acende só com aquele `aba`; a aba sem `aba`
+ * (a primeira) acende com qualquer outro valor — inclusive as abas internas da página (Estúdio: fila,
+ * calendário, biblioteca). Fora do app (login, link curto, página pública) devolve null.
+ */
+export function sectionFor(pathname: string, aba?: string | null): { section: NavSection; tab: NavTab | null } | null {
   for (const section of SECTIONS) {
-    const routes = section.tabs.length ? section.tabs.map((t) => t.href) : [section.href];
-    const tab = section.tabs.find((t) => matchesRoute(pathname, t.href)) ?? null;
-    if (tab || routes.some((r) => matchesRoute(pathname, r))) return { section, tab };
+    const routes = [section.href, ...(section.also ?? [])];
+    if (!section.tabs.length) {
+      if (routes.some((r) => matchesRoute(pathname, r))) return { section, tab: null };
+      continue;
+    }
+    const parsed = section.tabs.map((t) => ({ tab: t, ...splitTab(t.href) }));
+    const own = new Set(parsed.map((p) => p.aba).filter(Boolean));
+    const current = aba && own.has(aba) ? aba : null;
+    const hit = parsed.find((p) => matchesRoute(pathname, p.path) && p.aba === current);
+    if (hit) return { section, tab: hit.tab };
+    if (routes.some((r) => matchesRoute(pathname, r))) return { section, tab: null };
   }
   return null;
 }
 
-/** Celular: 4 seções na barra de baixo; o resto fica em "Mais". */
-export const MOBILE_MAIN: SectionKey[] = ["hoje", "reputacao", "conteudo", "plano"];
+/** Celular: 4 seções na barra de baixo; o resto (Copiloto, Ajustes) fica em "Mais". */
+export const MOBILE_MAIN: SectionKey[] = ["hoje", "reputacao", "estudio", "inteligencia"];
 
 /**
  * Onde o botão "Atualizar análise" (ciclo da Maya) faz sentido: telas que mostram o resultado da análise.
- * Ajustes, equipe, copiloto, ordens e parcerias não ganham nada com ele. Página que passa a própria ação
- * principal (ex.: "Medir agora" na Visibilidade) não mostra o ciclo — uma ação principal por página.
+ * Ajustes e copiloto não ganham nada com ele. Página que passa a própria ação principal (ex.: "Medir agora"
+ * na aba Nas IAs) não mostra o ciclo — uma ação principal por página.
  */
-const CYCLE_ROUTES = ["/", "/agentes", "/escuta", "/mercado", "/tendencias", "/plano", "/estudio"];
+const CYCLE_ROUTES = ["/", "/escuta", "/inteligencia", "/estudio"];
 export function showsCycle(pathname: string): boolean {
   return CYCLE_ROUTES.some((r) => matchesRoute(pathname, r));
 }
 
-/** Botão flutuante do copiloto: não no próprio copiloto nem no plano (que tem "Perguntar ao copiloto"). */
-const NO_LAUNCHER = ["/copiloto", "/plano"];
+/** Botão flutuante do copiloto: não no próprio copiloto. */
+const NO_LAUNCHER = ["/copiloto"];
 export function hasLauncher(pathname: string): boolean {
   return !NO_LAUNCHER.some((r) => matchesRoute(pathname, r));
 }

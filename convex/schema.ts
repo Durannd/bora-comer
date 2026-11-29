@@ -117,9 +117,13 @@ export default defineSchema({
     isDemo: v.optional(v.boolean()),
     createdBy: v.optional(v.id("users")),
     createdAt: v.optional(v.number()),
+    // Página pública /n/<publicSlug> (GEO/AEO): slug gerado do nome, único; só aparece com publicPageActive.
+    publicSlug: v.optional(v.string()),
+    publicPageActive: v.optional(v.boolean()),
   })
     .index("by_slug", ["slug"])
-    .index("by_demo", ["isDemo"]),
+    .index("by_demo", ["isDemo"])
+    .index("by_public_slug", ["publicSlug"]),
 
   competitors: defineTable({
     businessId: v.id("businesses"),
@@ -801,4 +805,16 @@ export default defineSchema({
   })
     .index("by_business_day", ["businessId", "day", "createdAt"])
     .index("by_business_expires", ["businessId", "expiresAt"]),
+
+  // Personagem/influencer digital da marca (frente D). `config` segue CharacterConfig
+  // (convex/lib/contracts/character.ts), sempre normalizado por convex/lib/characterCatalog. Um ativo por negócio.
+  characters: defineTable({
+    businessId: v.id("businesses"),
+    config: v.any(),
+    active: v.boolean(),
+    createdBy: v.optional(v.id("users")),
+    updatedAt: v.number(),
+  })
+    .index("by_business", ["businessId", "updatedAt"])
+    .index("by_business_active", ["businessId", "active"]),
 });

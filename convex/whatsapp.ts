@@ -419,10 +419,18 @@ export const postDecision = internalMutation({
     }
     if (post.status === "aprovacao") {
       // Exigências da publicação: o MP4 do Reel e os JPEGs dos slides são gerados no navegador (Estúdio).
-      if (post.format === "reel" && !(post.render.status === "pronto" && post.render.url))
-        return "O vídeo deste Reel ainda não foi gerado. Abra o Estúdio no app, gere o vídeo e aprove por lá (ou volte aqui depois).";
-      if (post.slides?.length && (post.slideImages?.length ?? 0) !== post.slides.length)
-        return "As imagens dos slides são geradas no app: abra o Estúdio e aprove este post por lá.";
+      // Exigências da publicação: o MP4 do Reel e os JPEGs dos slides. Faltando, o servidor gera e manda aqui.
+      const missingVideo = post.format === "reel" && !(post.render.status === "pronto" && post.render.url);
+      const missingSlides = Boolean(post.slides?.length) && (post.slideImages?.length ?? 0) !== post.slides!.length;
+      if (missingVideo || missingSlides) {
+        if (post.serverRender?.status !== "erro" && tenant.userId)
+          await ctx.scheduler.runAfter(0, internal.render.requestRenderForPost, { postId: post._id, notifyUserId: tenant.userId });
+        return post.serverRender?.status === "erro"
+          ? "Não consegui gerar o vídeo/as imagens por aqui. Abra a prévia pelo link que mandei ou o Estúdio no app."
+          : missingVideo
+            ? "O vídeo deste Reel ainda está sendo gerado. Eu mando aqui quando ficar pronto e aí é só tocar em Aprovar."
+            : "As imagens dos slides estão sendo montadas. Eu mando aqui quando ficarem prontas e aí é só tocar em Aprovar.";
+      }
       await approvePost(ctx, post);
     } else if (post.status !== "agendado") {
       return post.status === "publicado" ? "Esse post já foi publicado." : "Esse post já saiu da fila de aprovação.";
@@ -795,6 +803,9 @@ type PreviewContext =
       videoUrl: string | null;
       videoTooBig: boolean;
       imageUrls: string[];
+      /** Falta o MP4 do Reel ou os JPEGs dos slides: o servidor pode gerar antes de mandar a prévia. */
+      needsRender: boolean;
+      renderStatus: NonNullable<Doc<"posts">["serverRender"]>["status"] | null;
     };
 
 export const previewContext = internalQuery({
@@ -847,6 +858,11 @@ export const previewContext = internalQuery({
       videoUrl,
       videoTooBig,
       imageUrls: imageUrls.slice(0, 10),
+      needsRender:
+        (post.format === "reel" && !videoUrl) ||
+        (post.format !== "reel" && (post.slides?.length ?? 0) > 0 && slideUrls.length !== post.slides!.length) ||
+        (post.format !== "reel" && !post.slides?.length && Boolean(post.hook || post.cta)),
+      renderStatus: post.serverRender?.status ?? null,
     };
   },
 });
@@ -867,6 +883,21 @@ async function sendPreview(
 ): Promise<SendResult> {
   const p = await ctx.runQuery(internal.whatsapp.previewContext, args);
   if (!p.ok) return { sent: 0, skipped: 0, reason: p.reason };
+  // Sem vídeo/slides ainda: o servidor gera e a prévia completa chega sozinha quando ficar pronto
+  // (render.done → sendPostPreview). Se o servidor não estiver configurado ou já falhou, segue o link /previa.
+  if (p.needsRender && p.renderStatus !== "erro" && p.renderStatus !== "pronto") {
+    const r: { ok: boolean } = await ctx.runAction(internal.render.requestRenderForPost, { postId: args.postId, notifyUserId: args.userId });
+    if (r.ok)
+      return sendMessages(ctx, p.phone, [
+        {
+          kind: "text",
+          text:
+            p.format === "reel"
+              ? `🎬 *${p.title}*: estou gerando o vídeo agora. Em 1 ou 2 minutos eu mando aqui para você aprovar.`
+              : `🖼️ *${p.title}*: estou montando as imagens. Em instantes eu mando aqui para você aprovar.`,
+        },
+      ]);
+  }
   const header = `*${p.title}*`;
   const messages: OutboundMessage[] = [];
   if (p.videoUrl && !p.videoTooBig) {

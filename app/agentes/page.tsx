@@ -1,18 +1,7 @@
-"use client";
+import { redirect } from "next/navigation";
+import { OLD_ROUTES } from "@/lib/nav";
 
-import { AppShell } from "@/components/app/app-shell";
-import { OfficeSection } from "@/components/app/office-section";
-import { WorkSaved } from "@/components/app/work-saved";
-
-export default function AgentesPage() {
-  return (
-    <AppShell title="Agentes" subtitle="Quem é quem na sua equipe de IA, o que cada um está fazendo agora e o que já fez.">
-      {(business) => (
-        <div className="space-y-6">
-          <WorkSaved businessId={business._id} />
-          <OfficeSection businessId={business._id} />
-        </div>
-      )}
-    </AppShell>
-  );
+// Rota antiga: a tela agora mora em outro lugar (ver OLD_ROUTES em lib/nav). O link continua valendo.
+export default function Page() {
+  redirect(OLD_ROUTES["/agentes"]);
 }

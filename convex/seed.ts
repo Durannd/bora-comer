@@ -135,6 +135,7 @@ export const resetDemoOps = internalMutation({
 
 /** Tabelas apagadas no reset da demo (todas indexadas por businessId). */
 const DEMO_TABLES = [
+  "characters",
   "competitors",
   "signals",
   "insights",
@@ -205,6 +206,9 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
     const fields = {
       slug: DEMO_SLUG,
       isDemo: true,
+      // Página pública /n/bora-comer no ar desde o começo (mostra o GEO/AEO na demo; fora do sitemap e com noindex).
+      publicSlug: DEMO_SLUG,
+      publicPageActive: true,
       createdAt: now,
       name: "Bora Comer",
       niche: "hamburgueria artesanal",
@@ -225,6 +229,8 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
     } else {
       businessId = await ctx.db.insert("businesses", fields);
     }
+    // Personagem exemplo (influencer digital da casa) para a aba Personagem e os Reels.
+    await ctx.scheduler.runAfter(0, internal.characters.seedDemo, { businessId });
 
     const signalIds = new Map<string, Id<"signals">>();
     for (const r of OWN_REVIEWS) {

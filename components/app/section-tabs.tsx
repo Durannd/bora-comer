@@ -1,18 +1,33 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import { sectionFor } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
 /**
- * Abas da seção atual (ex.: Conteúdo → Estúdio · Ideias · Parcerias), lidas do pathname — a página não
- * passa nada. Seção sem abas (Reputação, Copiloto) não mostra nada. `data-section` é o ponto de encaixe
- * para a cor de cada área.
+ * Abas da seção atual (ex.: Estúdio → Conteúdo · Parcerias · Personagem), lidas do pathname e do `?aba=` —
+ * a página não passa nada. Seção sem abas (Hoje, Reputação, Copiloto) não mostra nada. `data-section` é o
+ * ponto de encaixe para a cor de cada área.
  */
 export function SectionTabs({ className }: { className?: string }) {
+  // useSearchParams pede Suspense para a página poder ser pré-renderizada; até lá, abas sem `?aba=`.
+  return (
+    <Suspense fallback={<Tabs className={className} aba={null} />}>
+      <TabsWithQuery className={className} />
+    </Suspense>
+  );
+}
+
+function TabsWithQuery({ className }: { className?: string }) {
+  const aba = useSearchParams().get("aba");
+  return <Tabs className={className} aba={aba} />;
+}
+
+function Tabs({ className, aba }: { className?: string; aba: string | null }) {
   const pathname = usePathname();
-  const current = sectionFor(pathname);
+  const current = sectionFor(pathname, aba);
   if (!current || current.section.tabs.length < 2) return null;
   const { section, tab } = current;
   return (
@@ -24,6 +39,7 @@ export function SectionTabs({ className }: { className?: string }) {
             <li key={t.href} className="shrink-0">
               <Link
                 href={t.href}
+                scroll={false}
                 aria-current={active ? "page" : undefined}
                 className={cn(
                   "focus-visible:ring-ring/50 flex min-h-11 items-center rounded-t-lg border-b-2 px-3 text-sm whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:outline-none md:min-h-10",

@@ -38,8 +38,8 @@ function PrintOrder({ id }: { id: Id<"workOrders"> }) {
         <Button onClick={() => window.print()} className="min-h-11">
           <Printer /> Imprimir
         </Button>
-        <Link href="/ordens" className="text-ember text-sm hover:underline">
-          Voltar às ordens
+        <Link href="/#plano" className="text-ember text-sm hover:underline">
+          Voltar ao plano
         </Link>
       </div>
       <p className="text-base font-semibold tracking-wide uppercase">

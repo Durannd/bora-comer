@@ -1,13 +1,16 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import { CalendarDays, Clapperboard, ImagePlus, Inbox, Lightbulb } from "lucide-react";
+import { CalendarDays, Clapperboard, ImagePlus, Inbox, Lightbulb, Smile } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, use, useState } from "react";
 import { AppShell } from "@/components/app/app-shell";
 import { CreatePostButton } from "@/components/app/create-post-button";
 import { LearningsCard } from "@/components/app/learnings-card";
+import { ParceriasPage } from "@/components/sections/parcerias";
+import { PersonagemPage } from "@/components/sections/personagem";
 import { useProfileText } from "@/components/studio/guard-chips";
 import { PostItem } from "@/components/studio/post-card";
 import type { IgState, PostRow } from "@/components/studio/post-meta";
@@ -20,7 +23,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 
-export default function EstudioPage() {
+/** Estúdio = Conteúdo (fila, calendário, biblioteca) + as abas Parcerias e Personagem (`?aba=`). */
+export default function EstudioPage({ searchParams }: { searchParams: Promise<{ aba?: string | string[] }> }) {
+  const { aba } = use(searchParams);
+  if (aba === "parcerias") return <ParceriasPage />;
+  if (aba === "personagem") return <PersonagemPage />;
   return (
     <AppShell
       title="Estúdio"
@@ -36,7 +43,13 @@ export default function EstudioPage() {
   );
 }
 
-const TABS = ["fila", "calendario", "biblioteca"] as const;
+// Criador do personagem (three.js): só baixa quando a aba abre.
+const CharacterCreator = dynamic(() => import("@/components/character/creator"), {
+  ssr: false,
+  loading: () => <Skeleton className="h-[60dvh] rounded-3xl" />,
+});
+
+const TABS = ["fila", "calendario", "biblioteca", "personagem"] as const;
 type Tab = (typeof TABS)[number];
 const isTab = (v: string | null): v is Tab => TABS.includes(v as Tab);
 
@@ -82,6 +95,7 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
           <StudioTab value="fila" icon={<Inbox />} label="Fila" count={posts === undefined ? undefined : pending.length} highlight />
           <StudioTab value="calendario" icon={<CalendarDays />} label="Calendário" count={posts === undefined ? undefined : thisWeek} />
           <StudioTab value="biblioteca" icon={<ImagePlus />} label="Biblioteca" count={mediaCount?.total} />
+          <StudioTab value="personagem" icon={<Smile />} label="Personagem" />
         </TabsList>
         <div className="ml-auto max-sm:w-full max-sm:[&_button]:min-h-11 max-sm:[&_button]:w-full">
           <CreatePostButton businessId={business._id} label="Novo post" size="default" />
@@ -112,6 +126,8 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
       <TabsContent value="biblioteca" forceMount className="data-[state=inactive]:hidden">
         <StudioLibrary business={business} />
       </TabsContent>
+
+      <TabsContent value="personagem">{tab === "personagem" && <CharacterCreator business={business} />}</TabsContent>
     </Tabs>
   );
 }
@@ -222,7 +238,7 @@ function Queue({
                 <CreatePostButton businessId={business._id} label="Pedir um post à Nina" size="default" />
               )}
               <Button variant="outline" asChild>
-                <Link href="/tendencias">
+                <Link href="/inteligencia?aba=tendencias">
                   <Lightbulb /> Ver ideias
                 </Link>
               </Button>

@@ -48,9 +48,10 @@ const errorText = (error: unknown) => errorMessage(error);
 function delegatedLabel(href: string): string {
   if (href.startsWith("/estudio")) return "Roteiro pronto → ver no Estúdio";
   if (href.startsWith("/escuta")) return "Respostas prontas → ver na Reputação";
-  if (href.startsWith("/visibilidade")) return "Medição pedida → ver em Visibilidade";
-  if (href.startsWith("/mercado")) return "Pedido feito → ver em Mercado";
-  if (href.startsWith("/tendencias")) return "Pedido feito → ver em Ideias";
+  // Hrefs antigos (/visibilidade, /mercado, /tendencias) seguem no banco: redirecionam para a Inteligência.
+  if (href.startsWith("/visibilidade") || href.startsWith("/inteligencia?aba=ias")) return "Medição pedida → ver em Inteligência";
+  if (href.startsWith("/mercado") || href.startsWith("/inteligencia?aba=concorrentes")) return "Pedido feito → ver em Concorrentes";
+  if (href.startsWith("/tendencias") || href.startsWith("/inteligencia")) return "Pedido feito → ver em Tendências";
   return "Pronto → ver em Hoje";
 }
 
@@ -231,7 +232,7 @@ export function ActionCard({
                   </Link>
                 )}
                 {a.trendLabel && (
-                  <Link href="/tendencias" className="text-ember inline-flex items-center gap-1 hover:underline">
+                  <Link href="/inteligencia?aba=tendencias" className="text-ember inline-flex items-center gap-1 hover:underline">
                     Tendência: {a.trendLabel} <ArrowRight className="size-3" aria-hidden="true" />
                   </Link>
                 )}
@@ -304,7 +305,7 @@ export function ActionCard({
           </Button>
         ) : a.kind === "operacional" && a.workOrderNumber !== null ? (
           <Button variant="outline" asChild className="min-h-11">
-            <Link href="/ordens">
+            <Link href={a.workOrderId ? `/ordens/${a.workOrderId}/imprimir` : "/"}>
               <ClipboardList /> Ver OS #{a.workOrderNumber}
             </Link>
           </Button>

@@ -102,6 +102,32 @@ export function chromaKey(img: Rgba, opts: KeyOptions = {}): Rgba {
     out[i + 1] = clamp255(ng);
     out[i + 2] = nb;
   }
+  // Perto do contorno (luz de recorte no cabelo e nos ombros), o reflexo do verde é mais forte e o limite
+  // "max(R,B)" deixa um tom oliva: lá o verde vai até a média de R e B (no miolo, preserva amarelos/dourados).
+  if (greenKey) {
+    const near = boxBlur(alpha, width, height, Math.max(2, Math.round(width / 160)));
+    for (let p = 0; p < n; p++) {
+      const w = Math.min(1, (1 - near[p]) * 3);
+      if (w <= 0 || alpha[p] <= 0) continue;
+      const i = p * 4;
+      const r = out[i];
+      const b = out[i + 2];
+      const limit = Math.max(r, b) - (Math.max(r, b) - (r + b) / 2) * w;
+      if (out[i + 1] > limit) out[i + 1] = limit;
+    }
+  }
+  // Pixels bem transparentes da borda: a desmistura amplifica o ruído do JPEG (pontinhos rosa/verdes).
+  // Puxa a cor para o cinza de mesma luminância — no contorno fino só a luz importa.
+  for (let p = 0; p < n; p++) {
+    const a = alpha[p];
+    if (a <= 0 || a >= 0.6) continue;
+    const i = p * 4;
+    const t = 1 - a / 0.6;
+    const yv = 0.299 * out[i] + 0.587 * out[i + 1] + 0.114 * out[i + 2];
+    out[i] += (yv - out[i]) * t;
+    out[i + 1] += (yv - out[i + 1]) * t;
+    out[i + 2] += (yv - out[i + 2]) * t;
+  }
   // Suaviza o alpha só onde ele muda (borda): média 3x3.
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {

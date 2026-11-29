@@ -1,7 +1,7 @@
 // T4 · fluxo de postagem pelo Telegram: lógica pura das correções (conversas reais de 29/11 e eval).
 import { describe, expect, it } from "vitest";
-import { dropUnbackedDone, isCancelText, reviseNote, UNBACKED_DONE_MESSAGE } from "../convex/lib/copilot";
-import { confirmMessages, previewMessages } from "../convex/lib/messaging/core";
+import { asksTrackedLink, dropUnbackedDone, isCancelText, okToPostHint, reviseNote, UNBACKED_DONE_MESSAGE } from "../convex/lib/copilot";
+import { confirmMessages, noDash, previewMessages, replyMessages } from "../convex/lib/messaging/core";
 
 describe("T4: aviso honesto não vira opção de lista", () => {
   it('"ok" com opções numeradas: o item citando "post agendado" fica, sem o aviso no lugar dele', () => {
@@ -67,5 +67,37 @@ describe("T4: o aviso da Nina diz o que revisar", () => {
       "Confira antes de aprovar: o texto usa clichê (imperdível).",
     );
     expect(reviseNote("⚠️ Revise")).toBe("Confira o texto antes de aprovar.");
+  });
+});
+
+describe('T4: "ok" ao aviso de post esperando OK', () => {
+  const notice = "📝 A Nina deixou um post esperando o seu OK: *“Smash duplo”*. Veja a prévia e decida pelos botões.";
+  const shown = [{ id: "p1", title: "Smash duplo" }];
+  it("vira orientação de aprovar_post daquele post", () => {
+    expect(okToPostHint("ok", notice, shown)).toMatch(/aprovar_post com post_id=p1/);
+    expect(okToPostHint("👍", notice, shown)).toBeTruthy();
+  });
+  it("fora desse caso, nada", () => {
+    expect(okToPostHint("como foi a semana?", notice, shown)).toBeNull();
+    expect(okToPostHint("ok", "Seu resumo do dia: 3 avaliações novas.", shown)).toBeNull();
+    expect(okToPostHint("ok", notice, [...shown, { id: "p2", title: "Brunch" }])).toBeNull();
+  });
+});
+
+describe("T4: sem travessão no canal", () => {
+  it("vira vírgula; intervalo sem espaço fica", () => {
+    expect(noDash("não tenho o link agora — ele chega aqui")).toBe("não tenho o link agora, ele chega aqui");
+    expect(noDash("das 11h–15h")).toBe("das 11h–15h");
+    const [m] = replyMessages({ content: "Agendado — sexta 19h.", status: "ok", pending: null }, "m", "telegram");
+    expect(m).toEqual({ kind: "text", text: "Agendado, sexta 19h." });
+  });
+});
+
+describe("T4: link do post não vira link rastreado", () => {
+  it("só com WhatsApp/rastreado no pedido", () => {
+    expect(asksTrackedLink("me manda o link da noite do hambúrguer")).toBe(false);
+    expect(asksTrackedLink("Me manda o link da publicação")).toBe(false);
+    expect(asksTrackedLink("gera o link de whatsapp do smash")).toBe(true);
+    expect(asksTrackedLink("quero o link rastreado")).toBe(true);
   });
 });

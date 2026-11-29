@@ -56,6 +56,8 @@ import {
   dropUnbackedDone,
   reviseNote,
   isCancelText,
+  okToPostHint,
+  asksTrackedLink,
   writeErrorHint,
   importanceLabel,
   compactReviews,
@@ -1776,6 +1778,10 @@ function jobSuccessText(
       notes.push("A IA estava fora do ar, então é um roteiro base: revise o texto antes de aprovar.");
     // QA-T4: diz O QUE conferir ("o texto usa clichê (…)"); "deixou um alerta" sozinho não dizia nada.
     else if (post.rationale.startsWith("⚠️ Revise")) notes.push(reviseNote(post.rationale));
+    // QA-T4: pediu Reel e veio outro formato (Reel precisa de 3+ fotos/vídeos): o dono fica sabendo por quê.
+    const asked = ((parseArgs(job.args) as { extras?: { format?: unknown } }).extras ?? {}).format;
+    if (asked === "reel" && post.format !== "reel")
+      notes.push(`Saiu como ${post.format === "carrossel" ? "carrossel" : "post de foto"}: o Reel precisa de pelo menos 3 fotos ou vídeos do assunto. Mande mais aqui e me peça o Reel de novo.`);
     if (post.format === "reel" && !whatsapp) notes.push("É um Reel: gere o vídeo no Estúdio antes de aprovar.");
     return [
       `A Nina terminou: **“${short(post.title, 90)}”** está na fila de aprovação${whatsapp ? ". Mando a prévia aqui embaixo." : " no Estúdio."}`,
@@ -2041,6 +2047,10 @@ export const loadContext = internalQuery({
           }
         : undefined;
       lastTurn = lastTurnLine(shown, card);
+      // QA-T4: "ok" ao aviso "post esperando o seu OK" é o OK daquele post (antes virava "Como posso ajudar?").
+      const question = rows.filter((m) => m.role === "user").at(-1)?.content ?? "";
+      const hint = !card ? okToPostHint(question, lastAssistant.content, shown) : null;
+      if (hint) lastTurn = [lastTurn, hint].filter(Boolean).join(" ");
     }
     const userTurns = (
       await ctx.db
@@ -3262,6 +3272,15 @@ export const respond = internalAction({
           const wrap = (result: unknown) => ({ functionResponse: { name, response: { resultado: wrapUntrusted(name, result) } } });
           if (proposals.length + autoDone.length >= MAX_ACTIONS_PER_TURN) {
             responses[k] = { response: wrap({ erro: `no máximo ${MAX_ACTIONS_PER_TURN} ações por mensagem; peça o resto depois` }) };
+            continue;
+          }
+          // QA-T4: "me manda o link do post" é o link do Instagram (ou quando sai), não o link rastreado.
+          if (name === "gerar_link_whatsapp" && !asksTrackedLink(question)) {
+            responses[k] = {
+              response: wrap({
+                erro: "o dono pediu o link do post, não o link de WhatsApp: se publicado, mande o link de posts_e_metricas; se não, diga que ainda não saiu, quando sai (dia e hora) e que o link chega aqui quando publicar",
+              }),
+            };
             continue;
           }
           const checked = await ctx.runQuery(internal.copilot.proposeWrite, {

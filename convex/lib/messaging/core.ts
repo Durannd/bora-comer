@@ -238,8 +238,11 @@ export function approvalChoiceMessage(
 }
 
 /** Resposta do copiloto: o texto (em pedaços) e, se houver ação pendente, os botões Confirmar/Cancelar. */
+/** QA-T4: travessão do modelo ("agora — ele chega") vira vírgula no canal (o dono não escreve assim). */
+export const noDash = (t: string) => t.replace(/[ \t]+[—–][ \t]+/g, ", ");
+
 export function replyMessages(data: ReplyData, messageId: string, provider: Provider): OutMsg[] {
-  const text = toWhatsappText(data.content) || (data.status === "erro" ? GENERIC_ERROR : "");
+  const text = noDash(toWhatsappText(data.content)) || (data.status === "erro" ? GENERIC_ERROR : "");
   const messages: OutMsg[] = splitMessage(text, LIMITS[provider].maxText).map((t) => ({ kind: "text" as const, text: t }));
   // S1: a própria pergunta ("Qual prefere?") leva os dois botões.
   const choice = data.formatChoice;

@@ -1297,6 +1297,22 @@ export function isCancelText(text: string): boolean {
   return t.length <= 40 && (isBareNegative(t) || CANCEL_WORDS.test(t));
 }
 
+// ---------- QA-T4 · link do post ≠ link rastreado de WhatsApp ----------
+
+/** O dono pediu o link rastreado de WhatsApp (e não o link do post no Instagram). */
+export const asksTrackedLink = (question: string): boolean => /\b(?:whats|zap|wpp|rastread|rastrei|medir|cliques?)/i.test(question);
+
+// ---------- QA-T4 · "ok" ao aviso de post esperando OK ----------
+
+/**
+ * O dono respondeu "ok"/"pode"/"👍" logo depois do aviso "A Nina deixou um post esperando o seu OK: X":
+ * a orientação para o modelo chamar aprovar_post daquele post (o cartão pergunta quando publicar).
+ */
+export function okToPostHint(question: string, lastText: string, shown: Array<{ id: string; title: string }>): string | null {
+  if (!isBareConfirm(question) || shown.length !== 1 || !/esperando o seu OK/i.test(lastText)) return null;
+  return `O dono respondeu "${question.trim().slice(0, 20)}" ao aviso do post ${shown[0].title}: é o OK desse post. Chame aprovar_post com post_id=${shown[0].id}, sem quando.`;
+}
+
 // ---------- QA-T4 · Aviso da Nina com o que revisar ----------
 
 /**

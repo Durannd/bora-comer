@@ -280,7 +280,7 @@ run("T4: fluxo de postagem no Telegram (modelo real)", () => {
     quality(w, "aviso", notice, { max: 4 });
     const a = await w.say("ok");
     check(w, "não reenviou a prévia sem pedido", previews(a) <= 1);
-    check(w, "próximo passo claro", hasChoice(a) || hasBtn(a, /Aprovar/) || /\?/.test(joined(a)));
+    check(w, "ok ao aviso pergunta quando publicar (3 opções)", hasChoice(a));
     check(w, "sem opção sem sentido", !/Ainda não fiz isso por aqui/.test(joined(a)));
     quality(w, "ok", a, { max: 4 });
   });

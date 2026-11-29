@@ -38,6 +38,7 @@ import {
   renderingText,
   replyMessages,
   routeEvent,
+  STALE_BUTTON_MESSAGE,
   textMessages,
   UNKNOWN_MESSAGE,
   UNSUPPORTED_MESSAGE,
@@ -293,7 +294,7 @@ export async function addressFor(
     .unique();
   if (provider === "telegram") {
     const business = membership ? await ctx.db.get(membership.businessId) : null;
-    const linked = await telegramsOfMembership(ctx, membership, business);
+    const linked = await unblockedTelegrams(ctx, await telegramsOfMembership(ctx, membership, business));
     if (!business?.isDemo || !threadId) return linked[0] ?? null;
     const thread = await ctx.db.get(threadId);
     return thread?.tgUserId && linked.includes(thread.tgUserId) ? thread.tgUserId : null;
@@ -318,7 +319,20 @@ async function telegramsOfMembershipOf(ctx: DbCtx, businessId: Id<"businesses">,
     .query("memberships")
     .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", userId))
     .unique();
-  return telegramsOfMembership(ctx, membership);
+  return unblockedTelegrams(ctx, await telegramsOfMembership(ctx, membership));
+}
+
+/** Contas do Telegram que NÃO bloquearam o bot (403/my_chat_member): só essas recebem envio do nosso lado. */
+async function unblockedTelegrams(ctx: DbCtx, tgUserIds: string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const tg of tgUserIds) {
+    const session = await ctx.db
+      .query("telegramSessions")
+      .withIndex("by_user", (q) => q.eq("tgUserId", tg))
+      .unique();
+    if (!session?.blockedAt) out.push(tg);
+  }
+  return out;
 }
 
 /** Demo + Telegram: a conversa é por conta do Telegram (chatThreads.tgUserId). Fora disso: a conversa única. */
@@ -682,6 +696,17 @@ export const postDecision = internalMutation({
       // 2º toque em "Aprovar e publicar" (até 5 min): o 1º já carimbou a publicação imediata; não agenda
       // outra. Depois disso deixa reagendar (claimPublish é atômico: nunca publica duas vezes).
       return ALREADY_PUBLISHING;
+    } else if (post.scheduledFor > Date.now()) {
+      // QA-C: cartão velho — o post já foi aprovado (no app ou por outra pessoa) e está agendado. O clique
+      // não passa por cima do horário nem pula a confirmação dupla do "publicar agora".
+      return `Esse post já foi aprovado e está agendado para ${new Date(post.scheduledFor).toLocaleString("pt-BR", {
+        timeZone: "America/Sao_Paulo",
+        weekday: "short",
+        day: "2-digit",
+        month: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      })}. Para publicar antes, peça "publica agora".`;
     }
     const fresh = (await ctx.db.get(post._id))!;
     await publishPostNow(ctx, fresh);
@@ -730,6 +755,10 @@ export const chargeAudio = internalMutation({
 });
 
 // ---------- Processamento ----------
+
+/** Voz pelo canal: até 3 min (o teto em bytes do diário continua valendo). */
+const MAX_CHANNEL_AUDIO_SECONDS = 180;
+const AUDIO_TOO_LONG = "Áudio longo demais (até 3 minutos). Pode mandar em partes ou escrever?";
 
 const errorText = (error: unknown) => (error instanceof ConvexError ? String(error.data) : GENERIC_ERROR);
 
@@ -809,6 +838,9 @@ export const processInbound = internalAction({
           return;
         case "ignore":
           return;
+        case "stale_button":
+          await reply({ kind: "text", text: STALE_BUTTON_MESSAGE });
+          return;
         case "unsupported":
           await reply({ kind: "text", text: UNSUPPORTED_MESSAGE });
           return;
@@ -842,9 +874,17 @@ export const processInbound = internalAction({
             await reply({ kind: "text", text: UNSUPPORTED_MESSAGE });
             return;
           }
+          // Teto ANTES de cobrar e de baixar (o Telegram informa tamanho e duração no próprio update).
+          if (
+            (event.payload.fileSize ?? 0) > MAX_AUDIO_BYTES ||
+            (event.payload.durationSec ?? 0) > MAX_CHANNEL_AUDIO_SECONDS
+          ) {
+            await reply({ kind: "text", text: AUDIO_TOO_LONG });
+            return;
+          }
           await ctx.runMutation(internal.messaging.chargeAudio, who);
           // Privacidade: o áudio fica só em memória (nunca vai para o storage), igual ao diário.
-          const file = await io.download(event.payload.mediaRef, MAX_AUDIO_BYTES, "Áudio longo demais (até 1 minuto).");
+          const file = await io.download(event.payload.mediaRef, MAX_AUDIO_BYTES, AUDIO_TOO_LONG);
           await ask(await transcribeAudio(file.bytes, mime));
           return;
         }
@@ -860,6 +900,11 @@ export const processInbound = internalAction({
             return;
           }
           const max = io.limits.maxInboundMediaBytes;
+          // Tamanho vem no update (Telegram): acima do teto nem chama o getFile (que não baixa > 20 MB).
+          if ((event.payload.fileSize ?? 0) > max) {
+            await reply({ kind: "text", text: mediaTooBigText(max) });
+            return;
+          }
           const file = await io.download(event.payload.mediaRef!, max, mediaTooBigText(max));
           const storageId = await ctx.storage.store(new Blob([file.bytes], { type: mime }));
           try {
@@ -1118,11 +1163,13 @@ async function sendPreview(
   // Sem vídeo/slides ainda: o servidor gera e a prévia completa chega sozinha quando ficar pronto
   // (render.done → sendPostPreview). Se o servidor não estiver configurado ou já falhou, segue o link /previa.
   if (p.needsRender && p.renderStatus !== "erro" && p.renderStatus !== "pronto") {
-    const r: { ok: boolean } = await ctx.runAction(internal.render.requestRenderForPost, {
+    const r: { ok: boolean; already?: boolean } = await ctx.runAction(internal.render.requestRenderForPost, {
       postId: args.postId,
       notifyUserId: args.userId,
       ...(tg ? { notifyTelegramUserId: tg } : {}),
     });
+    // Já estava gerando (outro pedido avisou): não repete o aviso; a prévia chega sozinha quando ficar pronta.
+    if (r.ok && r.already) return { sent: 0, skipped: 0, reason: "render já em andamento (aviso já enviado)" };
     if (r.ok) return io.send(ctx, p.to, [{ kind: "text", text: renderingText(p) }]);
   }
   // Link da prévia completa (vale 48 h): Reel sem vídeo toca no celular e gera o MP4 lá (o vídeo volta

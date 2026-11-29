@@ -21,6 +21,8 @@ export const HELP_MESSAGE: Record<Provider, string> = {
   telegram: `${HELP_BODY}\nPara desconectar este Telegram, mande /sair.`,
 };
 export const UNSUPPORTED_MESSAGE = "Por aqui eu entendo texto, áudio, fotos e vídeos.";
+/** Clique num botão que não é (mais) nosso: id inválido, cortado ou de uma versão antiga do cartão. */
+export const STALE_BUTTON_MESSAGE = "Esse botão não vale mais. Me diga por escrito o que você quer fazer.";
 export const GENERIC_ERROR = "Tive um problema agora. Tente de novo em instantes.";
 export const BUSINESS_NOT_FOUND = "Não achei esse negócio. Escreva *trocar negócio*.";
 export const MEDIA_ONLY_MESSAGE = "Por aqui a biblioteca aceita só fotos e vídeos.";
@@ -41,6 +43,7 @@ export type Route =
   | { type: "audio" }
   | { type: "media" }
   | { type: "ignore" }
+  | { type: "stale_button" }
   | { type: "unsupported" };
 
 /**
@@ -68,6 +71,7 @@ export function routeEvent(event: Pick<InboundEvent, "kind" | "payload">, who: {
   if (cmd === "trocar_negocio" || (!who.hasCurrent && who.candidates > 1))
     return { type: "ask_business", byCommand: cmd === "trocar_negocio" };
   if (!who.hasCurrent) return { type: "no_current" };
+  if (event.kind === "button") return { type: "stale_button" };
   switch (event.kind) {
     case "text":
       return { type: "text", text: event.payload.text ?? "" };
@@ -78,7 +82,7 @@ export function routeEvent(event: Pick<InboundEvent, "kind" | "payload">, who: {
       return { type: "media" };
     case "other":
       if (event.payload.rawType === "document") return { type: "media" };
-      return event.payload.rawType === "reaction" ? { type: "ignore" } : { type: "unsupported" };
+      return event.payload.rawType === "reaction" || event.payload.rawType === "service" ? { type: "ignore" } : { type: "unsupported" };
     default:
       return { type: "unsupported" };
   }
@@ -224,9 +228,10 @@ export function previewMessages(p: PreviewData, postId: string, link: string, pr
         ? `🎬 *Veja o Reel* e toque em *Gerar vídeo* (abre no celular, vale 48 h):\n${link}\n\nAssim que o vídeo ficar pronto, eu mando ele aqui.`
         : `👀 Prévia completa, do jeito que vai para o Instagram (vale 48 h):\n${link}`,
   });
-  const pendingDecision = p.status === "aprovacao" || p.status === "agendado";
+  // QA-C: "Aprovar e publicar" só com o post esperando OK. Agendado já foi aprovado: publicar antes do
+  // horário é o "publica agora" do copiloto (com a confirmação dupla), não um toque no cartão.
   const buttons = [
-    ...(p.canPublish && pendingDecision ? [{ id: replyId({ kind: "aprovar_post", postId }), title: "Aprovar e publicar" }] : []),
+    ...(p.canPublish && p.status === "aprovacao" ? [{ id: replyId({ kind: "aprovar_post", postId }), title: "Aprovar e publicar" }] : []),
     { id: replyId({ kind: "editar_post", postId }), title: "Editar no app" },
     ...(p.canPublish && p.status === "aprovacao" ? [{ id: replyId({ kind: "rejeitar_post", postId }), title: "Rejeitar" }] : []),
   ];

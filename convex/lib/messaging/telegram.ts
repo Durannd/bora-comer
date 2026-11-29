@@ -2,7 +2,7 @@
 // formatação (HTML escapado), payloads de envio, códigos de vínculo e validação do contato.
 // O token NUNCA sai daqui a não ser na URL da Bot API (e nunca vai para log ou mensagem de erro).
 import { sha256 } from "@oslojs/crypto/sha2";
-import { clip, toWhatsappText } from "../whatsapp";
+import { clip, splitMessage, toWhatsappText } from "../whatsapp";
 import { LIMITS, utf8Bytes, type InboundEvent, type OutMsg } from "./types";
 
 export const TELEGRAM_API = "https://api.telegram.org";
@@ -118,6 +118,7 @@ export function parseUpdate(body: unknown): InboundEvent | null {
       mimeType: cut(mime, 100),
       fileSize: int(f.file_size),
       filename: cut(str(f.file_name), 200),
+      durationSec: int(f.duration),
       caption,
       ...extra,
     });
@@ -136,14 +137,67 @@ export function parseUpdate(body: unknown): InboundEvent | null {
     const f = obj(m.video);
     return { ...base, kind: "video", payload: file(f, str(f.mime_type) ?? "video/mp4") };
   }
+  // GIF: o Telegram manda `animation` E `document` (video/mp4). GIF da busca não é mídia do negócio.
+  if (Object.keys(obj(m.animation)).length) return { ...base, kind: "other", payload: { rawType: "animation" } };
   if (Object.keys(obj(m.document)).length) {
     const f = obj(m.document);
     const mime = (str(f.mime_type) ?? "").toLowerCase();
     const kind = mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : "other";
     return { ...base, kind, payload: { ...file(f, mime || undefined), rawType: "document" } };
   }
-  return { ...base, kind: "other", payload: { rawType: Object.keys(m).find((k) => !["message_id", "from", "chat", "date"].includes(k)) } };
+  const rawType = Object.keys(m).find((k) => !IGNORED_FIELDS.has(k));
+  // Mensagem de serviço (fixada, timer, permissão do web app...): silêncio, não é o usuário falando.
+  return { ...base, kind: "other", payload: { rawType: rawType && SERVICE_FIELDS.has(rawType) ? "service" : rawType } };
 }
+
+/** Campos de toda mensagem (ou de contexto: resposta, encaminhada, entidades) que não dizem o tipo. */
+const IGNORED_FIELDS = new Set([
+  "message_id", "message_thread_id", "from", "sender_chat", "chat", "date", "edit_date", "forward_origin", "is_automatic_forward",
+  "reply_to_message", "external_reply", "quote", "via_bot", "has_protected_content", "author_signature", "entities",
+  "caption_entities", "link_preview_options", "reply_markup", "show_caption_above_media", "has_media_spoiler", "effect_id",
+  "business_connection_id", "sender_business_bot", "sender_boost_count", "is_from_offline",
+]);
+const SERVICE_FIELDS = new Set([
+  "new_chat_members", "left_chat_member", "new_chat_title", "new_chat_photo", "delete_chat_photo", "group_chat_created",
+  "supergroup_chat_created", "channel_chat_created", "message_auto_delete_timer_changed", "migrate_to_chat_id",
+  "migrate_from_chat_id", "pinned_message", "write_access_allowed", "users_shared", "chat_shared", "connected_website",
+  "proximity_alert_triggered", "boost_added", "chat_background_set", "forum_topic_created", "forum_topic_edited",
+  "forum_topic_closed", "forum_topic_reopened", "video_chat_scheduled", "video_chat_started", "video_chat_ended",
+  "video_chat_participants_invited", "web_app_data", "gift", "unique_gift", "paid_message_price_changed",
+]);
+
+/**
+ * my_chat_member: o status do PRÓPRIO bot mudou num chat. No privado só chega quando a pessoa bloqueia
+ * (kicked) ou desbloqueia (member); em grupo/canal, quando alguém põe ou tira o bot de lá.
+ */
+export type ChatMemberEvent =
+  | { kind: "blocked" | "unblocked"; updateId: string; tgUserId: string }
+  | { kind: "group_added"; updateId: string; chatId: string; byUserId: string | null };
+
+export function parseChatMember(body: unknown): ChatMemberEvent | null {
+  const update = obj(body);
+  const updateId = int(update.update_id);
+  const cm = obj(update.my_chat_member);
+  if (updateId === undefined || updateId < 0 || !Object.keys(cm).length) return null;
+  const chat = obj(cm.chat);
+  const chatId = int(chat.id);
+  const fromId = int(obj(cm.from).id);
+  const status = str(obj(cm.new_chat_member).status);
+  if (chatId === undefined || !status) return null;
+  if (chat.type === "private") {
+    if (fromId !== chatId) return null;
+    if (status === "kicked") return { kind: "blocked", updateId: String(updateId), tgUserId: String(chatId) };
+    if (status === "member") return { kind: "unblocked", updateId: String(updateId), tgUserId: String(chatId) };
+    return null;
+  }
+  if ((chat.type === "group" || chat.type === "supergroup" || chat.type === "channel") && (status === "member" || status === "administrator"))
+    return { kind: "group_added", updateId: String(updateId), chatId: String(chatId), byUserId: fromId === undefined ? null : String(fromId) };
+  return null;
+}
+
+/** Aviso único ao ser posto num grupo: o bot sai logo depois (nada do negócio aparece para o grupo). */
+export const GROUP_NOTICE =
+  "Oi! Eu sou o Boca, o copiloto do Boca a Boca. Eu só converso no privado, porque falo dos dados do seu negócio. Vou sair do grupo: me chame direto em uma conversa comigo.";
 
 /** Foto: o Telegram manda vários tamanhos; fica o maior que cabe no teto (ou o menor, se nenhum couber). */
 export function pickPhoto(sizes: unknown[], maxBytes: number): Obj {
@@ -162,6 +216,16 @@ export function telegramCommand(text: string | undefined): { cmd: "start" | "sai
   const cmd = name === "start" ? "start" : name === "sair" || name === "stop" ? "sair" : name === "ajuda" || name === "help" ? "ajuda" : null;
   return cmd ? { cmd, arg: m[2] ?? "" } : null;
 }
+
+/** Texto com cara de comando (/algo) que não é um dos nossos: responde curto, sem gastar o copiloto. */
+export const isSlashCommand = (text: string | undefined) => /^\/[A-Za-z0-9_]{1,32}(?:@[A-Za-z0-9_]+)?(?:\s|$)/.test((text ?? "").trim());
+
+/** Menu de comandos do bot (setMyCommands): nome 1-32 em minúsculas/dígitos/_, descrição 1-256. */
+export const BOT_COMMANDS = [
+  { command: "start", description: "Começar ou conectar com o código do app" },
+  { command: "ajuda", description: "O que eu sei fazer por aqui" },
+  { command: "sair", description: "Desconectar este Telegram" },
+] as const;
 
 // ---------- Identidade: código de vínculo e contato ----------
 
@@ -212,17 +276,27 @@ export const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, 
  * sempre em par e dentro de uma linha (o conteúdo não atravessa outra tag).
  */
 export function waToTelegramHtml(text: string): string {
-  return escapeHtml(text)
+  // Links ficam intactos: um `_x_` ou `*` dentro da URL não pode virar tag (o link quebraria).
+  const urls: string[] = [];
+  const masked = escapeHtml(text).replace(/https?:\/\/[^\s<>]+/g, (u) => `\u0000${urls.push(u) - 1}\u0000`);
+  return masked
     .replace(/(^|[^\w*])\*([^*\n<>]+?)\*(?=[^\w*]|$)/g, "$1<b>$2</b>")
     .replace(/(^|[^\w_])_([^_\n<>]+?)_(?=[^\w_]|$)/g, "$1<i>$2</i>")
-    .replace(/(^|[^\w~])~([^~\n<>]+?)~(?=[^\w~]|$)/g, "$1<s>$2</s>");
+    .replace(/(^|[^\w~])~([^~\n<>]+?)~(?=[^\w~]|$)/g, "$1<s>$2</s>")
+    .replace(/\u0000(\d+)\u0000/g, (_, i: string) => urls[Number(i)]);
 }
 
 /** Markdown do copiloto → HTML do Telegram (o mesmo caminho do WhatsApp, depois o escape). */
 export const toTelegramHtml = (markdown: string) => waToTelegramHtml(toWhatsappText(markdown));
 
 /** Sem formatação: para o reenvio quando o Telegram recusa o HTML (400 "can't parse entities"). */
-export const stripMarkup = (text: string) => text.replace(/(^|[^\w])[*_~]([^*_~\n]+)[*_~](?=[^\w]|$)/g, "$1$2");
+export function stripMarkup(text: string): string {
+  const urls: string[] = [];
+  return text
+    .replace(/https?:\/\/[^\s<>]+/g, (u) => `\u0000${urls.push(u) - 1}\u0000`)
+    .replace(/(^|[^\w])[*_~]([^*_~\n]+)[*_~](?=[^\w]|$)/g, "$1$2")
+    .replace(/\u0000(\d+)\u0000/g, (_, i: string) => urls[Number(i)]);
+}
 
 // ---------- Payloads da Bot API ----------
 
@@ -237,9 +311,30 @@ export function inlineKeyboard(buttons: Array<{ id: string; title: string }>, ma
   return { inline_keyboard: rows };
 }
 
-const html = (text: string, max: number) => ({ text: waToTelegramHtml(clip(text, max)), parse_mode: "HTML" });
-const caption = (text: string | undefined) =>
-  text ? { caption: waToTelegramHtml(clip(text, LIMITS.telegram.maxCaption)), parse_mode: "HTML" } : {};
+/** Texto da Bot API: 1-4096 caracteres DEPOIS do parse (o escape não conta). Acima disso, divide. */
+const MAX_TEXT = 4096;
+const html = (text: string) => ({ text: waToTelegramHtml(text), parse_mode: "HTML" });
+
+/** Texto longo em várias sendMessage; o teclado (se houver) vai só na última. */
+function textChunks(chat_id: string, text: string, extra: Record<string, unknown> = {}, last: Record<string, unknown> = {}): TelegramRequest[] {
+  const parts = splitMessage(text, MAX_TEXT);
+  if (!parts.length) parts.push(text.trim() || "…");
+  return parts.map((part, i) => ({
+    method: "sendMessage",
+    body: { chat_id, ...html(part), ...extra, ...(i === parts.length - 1 ? last : {}) },
+  }));
+}
+
+/**
+ * Legenda de mídia: 0-1024 caracteres depois do parse. Cabe: vai na mídia. Não cabe: a mídia sai sem
+ * legenda e o texto inteiro vem logo depois em mensagem(ns) própria(s) (nada é cortado).
+ */
+function withCaption(chat_id: string, text: string | undefined, media: (cap: Record<string, unknown>) => TelegramRequest): TelegramRequest[] {
+  const t = text?.trim();
+  if (!t) return [media({})];
+  if (t.length <= LIMITS.telegram.maxCaption) return [media({ caption: waToTelegramHtml(t), parse_mode: "HTML" })];
+  return [media({}), ...textChunks(chat_id, t, { link_preview_options: { is_disabled: true } })];
+}
 
 /** Uma mensagem normalizada → chamadas da Bot API, na ordem. */
 export function telegramRequests(chatId: string, message: OutMsg): TelegramRequest[] {
@@ -247,62 +342,93 @@ export function telegramRequests(chatId: string, message: OutMsg): TelegramReque
   const L = LIMITS.telegram;
   switch (message.kind) {
     case "text":
-      return [
-        {
-          method: "sendMessage",
-          body: {
-            chat_id,
-            ...html(message.text, 4096),
-            link_preview_options: { is_disabled: true },
-            ...(message.removeKeyboard ? { reply_markup: { remove_keyboard: true } } : {}),
-          },
-        },
-      ];
+      return textChunks(
+        chat_id,
+        message.text,
+        { link_preview_options: { is_disabled: true } },
+        message.removeKeyboard ? { reply_markup: { remove_keyboard: true } } : {},
+      );
     case "buttons":
-      return [{ method: "sendMessage", body: { chat_id, ...html(message.body, 4096), reply_markup: inlineKeyboard(message.buttons) } }];
+      return textChunks(chat_id, message.body, {}, { reply_markup: inlineKeyboard(message.buttons) });
     case "list":
-      return [
-        {
-          method: "sendMessage",
-          body: { chat_id, ...html(message.body, 4096), reply_markup: inlineKeyboard(message.rows, L.maxChoices) },
-        },
-      ];
+      return textChunks(chat_id, message.body, {}, { reply_markup: inlineKeyboard(message.rows, L.maxChoices) });
     case "image":
-      return [{ method: "sendPhoto", body: { chat_id, photo: message.link, ...caption(message.caption) } }];
+      return withCaption(chat_id, message.caption, (cap) => ({ method: "sendPhoto", body: { chat_id, photo: message.link, ...cap } }));
     case "video":
-      return [{ method: "sendVideo", body: { chat_id, video: message.link, supports_streaming: true, ...caption(message.caption) } }];
+      return withCaption(chat_id, message.caption, (cap) => ({
+        method: "sendVideo",
+        body: { chat_id, video: message.link, supports_streaming: true, ...cap },
+      }));
     case "audio":
       return [{ method: "sendAudio", body: { chat_id, audio: message.link } }];
     case "images": {
+      // Álbum: 2-10 itens (acima de 10, ficam os 10 primeiros; 1 vira foto; nenhum, só o texto).
       const links = message.links.slice(0, L.maxImagesPerGroup);
       if (!links.length) return message.caption ? telegramRequests(chatId, { kind: "text", text: message.caption }) : [];
       if (links.length === 1) return telegramRequests(chatId, { kind: "image", link: links[0], caption: message.caption });
-      return [
-        {
-          method: "sendMediaGroup",
-          body: { chat_id, media: links.map((media, i) => ({ type: "photo", media, ...(i === 0 ? caption(message.caption) : {}) })) },
-        },
-      ];
+      return withCaption(chat_id, message.caption, (cap) => ({
+        method: "sendMediaGroup",
+        body: { chat_id, media: links.map((media, i) => ({ type: "photo", media, ...(i === 0 ? cap : {}) })) },
+      }));
     }
     case "contact_request":
-      return [
+      return textChunks(
+        chat_id,
+        message.body,
+        {},
         {
-          method: "sendMessage",
-          body: {
-            chat_id,
-            ...html(message.body, 4096),
-            reply_markup: {
-              keyboard: [[{ text: clip(message.button, 64), request_contact: true }]],
-              one_time_keyboard: true,
-              resize_keyboard: true,
-            },
+          reply_markup: {
+            keyboard: [[{ text: clip(message.button, 64), request_contact: true }]],
+            one_time_keyboard: true,
+            resize_keyboard: true,
           },
         },
-      ];
+      );
     case "template": // sem janela de 24h no Telegram: vai como texto
       return telegramRequests(chatId, { kind: "text", text: message.bodyText });
   }
 }
+
+/** Mídia recusada pelo Telegram (URL inacessível, foto > 5 MB, vídeo > 20 MB): vira texto com o link. */
+export function mediaFallback(req: TelegramRequest): TelegramRequest | null {
+  const b = req.body;
+  const links =
+    req.method === "sendVideo"
+      ? [b.video]
+      : req.method === "sendPhoto"
+        ? [b.photo]
+        : req.method === "sendMediaGroup" && Array.isArray(b.media)
+          ? (b.media as Array<Record<string, unknown>>).map((m) => m.media)
+          : null;
+  if (!links) return null;
+  const caption = req.method === "sendMediaGroup" ? (b.media as Array<Record<string, unknown>>)[0]?.caption : b.caption;
+  const label = req.method === "sendVideo" ? "🎬 Vídeo" : req.method === "sendPhoto" ? "🖼️ Imagem" : "🖼️ Imagens";
+  const text = [typeof caption === "string" ? caption : "", `${label}: ${links.filter((l): l is string => typeof l === "string").map(escapeHtml).join("\n")}`]
+    .filter(Boolean)
+    .join("\n\n");
+  return { method: "sendMessage", body: { chat_id: b.chat_id, text, parse_mode: "HTML" } };
+}
+
+/**
+ * Espera do 429 (parameters.retry_after, em segundos). Só re-tenta uma vez e só se a espera for curta
+ * (a action não fica presa); acima disso, o envio fica como erro no registro.
+ */
+export function retryDelayMs(code: number, retryAfterSec: number | undefined, maxWaitMs = 5000): number | null {
+  if (code !== 429) return null;
+  const ms = Math.max(0, Math.ceil((retryAfterSec ?? 1) * 1000));
+  return ms <= maxWaitMs ? ms : null;
+}
+
+/** 400 que não é falha de verdade: editar com o mesmo conteúdo ou responder clique velho (sem efeito). */
+export const isHarmless400 = (code: number, description: string) =>
+  code === 400 && /message is not modified|query is too old|query ID is invalid/i.test(description);
+
+/** O bot foi bloqueado (ou a conta sumiu): 403 do sendMessage. Para de mandar para essa conta. */
+export const isBlocked403 = (code: number, description: string) =>
+  code === 403 && /blocked by the user|user is deactivated|bot can't initiate/i.test(description);
+
+/** getFile acima de 20 MB: o Telegram recusa ("file is too big") — é mídia grande, não erro nosso. */
+export const isFileTooBig = (code: number, description: string) => code === 400 && /file is too big/i.test(description);
 
 /** Prévia curta para o registro de envios (nunca o token; texto cortado). */
 export function telegramPreview(message: OutMsg): string {

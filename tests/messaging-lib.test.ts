@@ -299,7 +299,7 @@ describe("núcleo: mesma sequência de mensagens, mesmo comportamento no Zap e n
       "confirm",
       "post_decision",
       "edit_post",
-      "unsupported",
+      "stale_button", // botão com id que não é nosso: "esse botão não vale mais" (QA-C)
       "media",
       "audio",
       "unsupported",

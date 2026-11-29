@@ -8,8 +8,14 @@ import type { ActionCtx } from "../_generated/server";
 import { HELP_MESSAGE, UNKNOWN_MESSAGE } from "../lib/messaging/core";
 import {
   hashLinkCode,
+  isBlocked403,
+  isFileTooBig,
+  isHarmless400,
   isLinkCodeShape,
   isSafeFilePath,
+  isSlashCommand,
+  mediaFallback,
+  retryDelayMs,
   ownContactPhone,
   stripMarkup,
   TELEGRAM_API,
@@ -24,14 +30,26 @@ import { clip } from "../lib/whatsapp";
 import type { MessagingProvider } from "./provider";
 
 const CONTACT_BUTTON = "📱 Compartilhar meu número";
+export const UNKNOWN_COMMAND_MESSAGE = "Não conheço esse comando. Use /ajuda para ver o que eu faço, /start para conectar ou /sair para desconectar.";
+export const OTHER_CONTACT_MESSAGE =
+  "Recebi um contato, mas por aqui eu só uso o *seu* número, para conectar a conta. Pode me perguntar o que quiser em texto ou áudio.";
 
 /** Remove o token de qualquer texto (mensagem de erro de rede pode citar a URL). */
 const scrub = (text: string, cfg: TelegramConfig | null) => (cfg ? text.split(cfg.token).join("<token>") : text);
 
-type ApiResult<T> = { ok: boolean; result?: T; description?: string; error_code?: number };
+type ApiResult<T> = { ok: boolean; result?: T; description?: string; error_code?: number; parameters?: { retry_after?: number } };
 
-/** Chamada à Bot API. Erro: "Telegram <código>: <descrição>" (nunca o token). */
-export async function telegramApi<T = unknown>(cfg: TelegramConfig, method: string, body: Record<string, unknown>): Promise<T> {
+/**
+ * Chamada à Bot API. Erro: "Telegram <código>: <descrição>" (nunca o token). 429 com espera curta
+ * (parameters.retry_after) re-tenta UMA vez; 400 inofensivo ("message is not modified", clique velho)
+ * conta como feito.
+ */
+export async function telegramApi<T = unknown>(
+  cfg: TelegramConfig,
+  method: string,
+  body: Record<string, unknown>,
+  retried = false,
+): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${TELEGRAM_API}/bot${cfg.token}/${method}`, {
@@ -44,14 +62,22 @@ export async function telegramApi<T = unknown>(cfg: TelegramConfig, method: stri
     throw new Error(scrub(`Telegram ${method}: ${(error as Error).message}`, cfg));
   }
   const out = (await res.json().catch(() => ({}))) as ApiResult<T>;
-  if (!res.ok || !out.ok) throw new TelegramError(out.error_code ?? res.status, scrub(clip(out.description ?? "erro", 160), cfg));
-  return out.result as T;
+  if (res.ok && out.ok) return out.result as T;
+  const code = out.error_code ?? res.status;
+  const description = scrub(clip(out.description ?? "erro", 160), cfg);
+  const wait = retried ? null : retryDelayMs(code, out.parameters?.retry_after);
+  if (wait !== null) {
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    return telegramApi<T>(cfg, method, body, true);
+  }
+  if (isHarmless400(code, description)) return undefined as T;
+  throw new TelegramError(code, description);
 }
 
-class TelegramError extends Error {
+export class TelegramError extends Error {
   constructor(
     readonly code: number,
-    description: string,
+    readonly description: string,
   ) {
     super(`Telegram ${code}: ${description}`);
   }
@@ -82,38 +108,59 @@ function plain(body: Record<string, unknown>): Record<string, unknown> {
 }
 
 type LogRow = { tgUserId: string; kind: string; status: "enviada" | "erro" | "desligado"; preview: string; messageId?: string; error?: string };
+type Sent = { message_id?: number } | Array<{ message_id?: number }> | undefined;
 
-/** Envia em ordem (sem janela no Telegram). Sem configuração: registra "desligado" e não envia nada. */
+/** Uma chamada com os planos B: HTML recusado → texto puro; mídia recusada (400) → texto com o link. */
+async function sendRequest(cfg: TelegramConfig, req: { method: string; body: Record<string, unknown> }): Promise<Sent> {
+  try {
+    return await telegramApi<Sent>(cfg, req.method, req.body);
+  } catch (error) {
+    if (isParseError(error)) return telegramApi<Sent>(cfg, req.method, plain(req.body));
+    const fallback = error instanceof TelegramError && error.code === 400 ? mediaFallback(req) : null;
+    if (!fallback) throw error;
+    return telegramApi<Sent>(cfg, fallback.method, fallback.body).catch((e: unknown) => {
+      if (isParseError(e)) return telegramApi<Sent>(cfg, fallback.method, plain(fallback.body));
+      throw e;
+    });
+  }
+}
+
+/**
+ * Envia em ordem (sem janela no Telegram). Sem configuração: registra "desligado" e não envia nada.
+ * 403 (bot bloqueado): marca a conta e para (o resto não é tentado; avisos deixam de ir para ela até a
+ * pessoa escrever ou desbloquear).
+ */
 async function send(ctx: ActionCtx, to: string, messages: OutMsg[]): Promise<SendResult> {
   if (!messages.length) return { sent: 0, skipped: 0 };
   const cfg = telegramConfig();
   const rows: LogRow[] = [];
   let sent = 0;
+  let blocked = false;
   for (const message of messages) {
     const base = { tgUserId: to, kind: message.kind, preview: telegramPreview(message) };
     if (!cfg) {
       rows.push({ ...base, status: "desligado" });
       continue;
     }
+    if (blocked) {
+      rows.push({ ...base, status: "erro", error: "não enviada: bot bloqueado" });
+      continue;
+    }
     try {
       let lastId: string | undefined;
       for (const req of telegramRequests(to, message)) {
-        const result = await telegramApi<{ message_id?: number } | Array<{ message_id?: number }>>(cfg, req.method, req.body).catch(
-          (error: unknown) => {
-            if (isParseError(error)) return telegramApi<{ message_id?: number }>(cfg, req.method, plain(req.body));
-            throw error;
-          },
-        );
+        const result = await sendRequest(cfg, req);
         const first = Array.isArray(result) ? result[0] : result;
         if (first?.message_id !== undefined) lastId = String(first.message_id);
       }
       rows.push({ ...base, status: "enviada", ...(lastId ? { messageId: lastId } : {}) });
       sent++;
     } catch (error) {
+      if (error instanceof TelegramError && isBlocked403(error.code, error.description)) blocked = true;
       rows.push({ ...base, status: "erro", error: clip(scrub((error as Error).message, cfg), 200) });
     }
   }
-  await ctx.runMutation(internal.telegram.logOutbound, { rows });
+  await ctx.runMutation(internal.telegram.logOutbound, { rows, ...(blocked ? { blocked: true } : {}) });
   const skipped = messages.length - sent;
   return { sent, skipped, ...(!cfg ? { reason: "integração desligada" } : {}) };
 }
@@ -122,7 +169,12 @@ async function send(ctx: ActionCtx, to: string, messages: OutMsg[]): Promise<Sen
 async function download(fileId: string, maxBytes: number, tooBig: string): Promise<{ bytes: ArrayBuffer; mime: string }> {
   const cfg = telegramConfig();
   if (!cfg) throw new ConvexError("O Telegram não está configurado.");
-  const file = await telegramApi<{ file_path?: string; file_size?: number }>(cfg, "getFile", { file_id: fileId });
+  const file = await telegramApi<{ file_path?: string; file_size?: number }>(cfg, "getFile", { file_id: fileId }).catch((error: unknown) => {
+    // Acima de 20 MB o getFile nem devolve o caminho: é o aviso de "grande demais", não erro genérico.
+    if (error instanceof TelegramError && isFileTooBig(error.code, error.description)) throw new ConvexError(tooBig);
+    throw error;
+  });
+  if (!file) throw new Error("getFile sem resultado");
   // O bot só baixa até 20 MB; o nosso teto (14 MB) é menor.
   if (Number(file.file_size) > maxBytes) throw new ConvexError(tooBig);
   if (!isSafeFilePath(file.file_path)) throw new Error("caminho de arquivo inesperado");
@@ -164,6 +216,11 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
 
   if (event.kind === "contact") {
     const phone = ownContactPhone(event);
+    // Já vinculado e mandou o contato de OUTRA pessoa: não é pedido de vínculo (e não diz nada do número).
+    if (!phone && linked) {
+      await reply({ kind: "text", text: OTHER_CONTACT_MESSAGE, removeKeyboard: true });
+      return true;
+    }
     const linkedTo = phone ? await ctx.runMutation(internal.telegram.linkByPhone, { tgUserId: to, phone }) : null;
     if (!linkedTo) await reply({ kind: "text", text: UNKNOWN_MESSAGE.telegram, removeKeyboard: true });
     else await reply({ kind: "text", text: welcomeText(linkedTo), removeKeyboard: true });
@@ -171,7 +228,12 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
   }
   if (event.kind !== "text") return false;
   const cmd = telegramCommand(event.payload.text);
-  if (!cmd) return false;
+  if (!cmd) {
+    // /comando que não é nosso (ou /start com sobra): resposta fixa, sem gastar o copiloto.
+    if (!isSlashCommand(event.payload.text)) return false;
+    await reply({ kind: "text", text: UNKNOWN_COMMAND_MESSAGE });
+    return true;
+  }
   if (cmd.cmd === "sair") {
     await ctx.runMutation(internal.telegram.unlinkAccount, { tgUserId: to });
     await reply({

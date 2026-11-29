@@ -4,7 +4,7 @@
 // roda agendado (telegram.ingest → messaging.processInbound), com idempotência pelo update_id.
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
-import { parseUpdate, telegramConfig, verifySecretToken } from "./lib/messaging/telegram";
+import { parseChatMember, parseUpdate, telegramConfig, verifySecretToken } from "./lib/messaging/telegram";
 import { isFreshMessage } from "./lib/whatsapp";
 
 /** Update do Telegram é pequeno (texto, ids); corpo maior que isso é recusado antes do parse. */
@@ -23,6 +23,17 @@ export const telegramWebhookHttp = httpAction(async (ctx, req) => {
   } catch {
     return new Response("Bad request", { status: 400 });
   }
+  // Bloqueio/desbloqueio no privado e o bot posto num grupo (avisa e sai). Nada vai para o copiloto.
+  const member = parseChatMember(body);
+  if (member) {
+    await ctx.runMutation(internal.telegram.memberUpdate, {
+      updateId: member.updateId,
+      kind: member.kind,
+      ...(member.kind === "group_added" ? { chatId: member.chatId } : { tgUserId: member.tgUserId }),
+    });
+    return new Response("OK", { status: 200 });
+  }
+  // Tipos que não tratamos (edição, canal, enquete, reação...) e qualquer coisa fora do privado: 200 e silêncio.
   const event = parseUpdate(body);
   if (!event) return new Response("OK", { status: 200 });
   // Anti-replay: mensagem com `date` fora dos últimos 5 min é ignorada. Clique de botão não tem hora

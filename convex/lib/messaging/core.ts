@@ -36,6 +36,7 @@ export type Route =
   | { type: "help" }
   | { type: "confirm"; messageId: string; accept: boolean; final: boolean; kind: "confirmar" | "cancelar" | "confirmar_final" }
   | { type: "post_decision"; postId: string; decision: "aprovar_post" | "rejeitar_post" }
+  | { type: "block_action"; postId: string; action: BlockButton }
   | { type: "approval_choice"; messageId: string; choice: "agora" | "sugerido" | "agendar" }
   | { type: "edit_post" }
   | { type: "ask_business"; byCommand: boolean }
@@ -75,6 +76,7 @@ export function routeEvent(event: Pick<InboundEvent, "kind" | "payload">, who: {
   if (action?.kind === "aprovar_post" || action?.kind === "rejeitar_post")
     return { type: "post_decision", postId: action.postId, decision: action.kind };
   if (action?.kind === "editar_post") return { type: "edit_post" };
+  if (action && action.kind in BLOCK_ACTION) return { type: "block_action", postId: (action as { postId: string }).postId, action: action.kind as BlockButton };
   if (cmd === "trocar_negocio" || (!who.hasCurrent && who.candidates > 1))
     return { type: "ask_business", byCommand: cmd === "trocar_negocio" };
   if (!who.hasCurrent) return { type: "no_current" };
@@ -281,4 +283,60 @@ export function previewMessages(p: PreviewData, postId: string, link: string, pr
     buttons,
   });
   return messages;
+}
+
+// ---------- QA-F1 · Post bloqueado pela trava anti-promessa ----------
+
+export type BlockButton = "oferta_post" | "reescrever_post" | "forcar_post" | "forcar_post_final";
+const BLOCK_ACTION: Record<BlockButton, "oferta" | "reescrever" | "forcar" | "forcar_final"> = {
+  oferta_post: "oferta",
+  reescrever_post: "reescrever",
+  forcar_post: "forcar",
+  forcar_post_final: "forcar_final",
+};
+export const blockActionOf = (b: BlockButton) => BLOCK_ACTION[b];
+
+export type BlockCard = { postId: string; title: string; reason: string; labels: string[]; promise: boolean; canOverride: boolean };
+
+const quoteLabels = (labels: string[]) => [...new Set(labels)].map((l) => `“${l}”`).join(", ");
+
+/**
+ * O aviso do post bloqueado: motivo + as 3 saídas (cadastrar a oferta, pedir à Nina, publicar mesmo assim).
+ * WhatsApp aceita até 3 botões de 20 caracteres; no Telegram o texto do botão diz o termo.
+ */
+export function blockCardMessages(card: BlockCard, provider: Provider): OutMsg[] {
+  const reason = card.reason.replace(/[.!]+$/, "");
+  if (!card.promise)
+    return [{ kind: "text", text: `⚠️ O post *“${card.title}”* não saiu: ${reason}. Ele voltou para a fila de aprovação.` }];
+  const terms = quoteLabels(card.labels) || "uma promessa";
+  const tg = provider === "telegram";
+  const buttons = [
+    { id: replyId({ kind: "oferta_post", postId: card.postId }), title: tg ? `Cadastrar ${terms} como oferta` : "Cadastrar oferta" },
+    { id: replyId({ kind: "reescrever_post", postId: card.postId }), title: tg ? "Pedir à Nina para reescrever" : "Nina reescreve" },
+    ...(card.canOverride
+      ? [{ id: replyId({ kind: "forcar_post", postId: card.postId }), title: tg ? "Publicar mesmo assim" : "Publicar assim" }]
+      : []),
+  ];
+  return [
+    {
+      kind: "buttons",
+      body: `⚠️ O post *“${card.title}”* não saiu: o texto cita ${terms}, que não está nas ofertas cadastradas.\n\nSe é verdade, cadastre como oferta e eu publico. Se não, a Nina reescreve o trecho.`,
+      buttons,
+    },
+  ];
+}
+
+/** 2º passo do "Publicar mesmo assim": confirmação reforçada (fica registrado quem e quando). */
+export function overrideConfirmMessages(card: Pick<BlockCard, "postId" | "title" | "labels">, provider: Provider): OutMsg[] {
+  const tg = provider === "telegram";
+  return [
+    {
+      kind: "buttons",
+      body: `Tem certeza? O post *“${card.title}”* vai ao ar prometendo ${quoteLabels(card.labels) || "algo"} sem estar nas ofertas cadastradas. Se um cliente cobrar, vale o que está no post. Fica registrado que foi você, agora.`,
+      buttons: [
+        { id: replyId({ kind: "forcar_post_final", postId: card.postId }), title: tg ? "Sim, publicar mesmo assim" : "Sim, publicar" },
+        { id: replyId({ kind: "reescrever_post", postId: card.postId }), title: tg ? "Pedir à Nina para reescrever" : "Nina reescreve" },
+      ],
+    },
+  ];
 }

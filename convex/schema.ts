@@ -1,6 +1,7 @@
 import { authTables } from "@convex-dev/auth/server";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { publishBlockValidator, publishRequestValidator } from "./lib/promiseGuard";
 import { characterScriptValidator } from "./lib/reelValidators";
 import { aspectValidator, slideValidator } from "./lib/slides";
 import { growthTables } from "./tables/growth";
@@ -340,7 +341,16 @@ export default defineSchema({
     // JPEGs dos slides gerados no navegador ao aprovar (1 → IMAGE, 2+ → CAROUSEL na Graph API).
     slideImages: v.optional(v.array(v.id("_storage"))),
     // Trava de publicação (lib/guards): motivo mostrado no card; o post volta para aprovação.
-    publishBlock: v.optional(v.object({ reason: v.string(), at: v.number() })),
+    publishBlock: v.optional(publishBlockValidator),
+    // F1: quem pediu a publicação (aviso de bloqueio vai SÓ para essa pessoa, nesse canal).
+    publishRequest: v.optional(publishRequestValidator),
+    // F1: "Publicar mesmo assim" (dono/gerente) — vale só para o texto que estava bloqueado.
+    promiseOverride: v.optional(v.object({ userId: v.id("users"), at: v.number(), textKey: v.string(), via: v.string() })),
+    // F1: avisos de bloqueio já entregues ("<chave do bloqueio>:<quem>", ex. "k1:telegram:123"): uma vez por
+    // post + motivo + pessoa; toque repetido no mesmo estado = silêncio.
+    blockNotices: v.optional(v.array(v.string())),
+    // F1: trechos "duvidosos" da trava (aviso "revise: …", não bloqueia).
+    promiseReview: v.optional(v.object({ textKey: v.string(), notes: v.array(v.string()), at: v.number() })),
     // Idempotência: container criado na Graph API ANTES do media_publish. Numa nova tentativa, confere
     // se ele já foi publicado (status + mídias recentes) em vez de publicar de novo.
     publishAttempt: v.optional(v.object({ key: v.string(), at: v.number(), creationId: v.string(), contentKey: v.optional(v.string()) })),
@@ -415,6 +425,23 @@ export default defineSchema({
     text: v.string(),
     createdAt: v.number(),
   }).index("by_business", ["businessId", "createdAt"]),
+
+  // F1: cache do juiz da trava anti-promessa por (texto, versão do perfil) — não chama o modelo a cada publish.
+  promiseChecks: defineTable({
+    businessId: v.id("businesses"),
+    key: v.string(),
+    findings: v.array(
+      v.object({
+        label: v.string(),
+        sentence: v.string(),
+        hard: v.boolean(),
+        verdict: v.union(v.literal("inventada"), v.literal("verdadeira"), v.literal("duvidosa")),
+        why: v.string(),
+        source: v.union(v.literal("cadastro"), v.literal("canal"), v.literal("regra"), v.literal("juiz")),
+      }),
+    ),
+    createdAt: v.number(),
+  }).index("by_business_key", ["businessId", "key"]),
 
   // Microinfluenciadores locais sugeridos (feature leve; dados de exemplo sem Firecrawl).
   creators: defineTable({

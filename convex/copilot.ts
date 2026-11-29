@@ -96,7 +96,18 @@ import {
   visibleToViewer,
 } from "./lib/tenancy";
 import { insertVisibilityAction, startVisibility } from "./vera";
-import { approveWithChoice, publishPostNow, rejectPost, reschedulePost, suggestedOnDay, suggestedSlot, type ApprovalChoice } from "./posts";
+import {
+  approveWithChoice,
+  blockedApproveMessage,
+  notePublishRequest,
+  promiseVerdictNow,
+  publishPostNow,
+  rejectPost,
+  reschedulePost,
+  suggestedOnDay,
+  suggestedSlot,
+  type ApprovalChoice,
+} from "./posts";
 import { ASK_WHEN_TEXT, brtHour, formatWhenBr, MAX_AHEAD_MS, MIN_LEAD_MS, parseWhenPtBr, whenRetryText, type WhenResult } from "./lib/schedule";
 import { moveWorkOrder } from "./workOrders";
 import { libraryRows } from "./media";
@@ -953,6 +964,9 @@ async function describeWrite(
       if (tool === "aprovar_post") {
         if (p.status !== "aprovacao") return { erro: `esse post não está aguardando aprovação (status: ${p.status})` };
         if (reelNotReady) return { erro: `${REEL_VIDEO_MISSING}: abra o Estúdio e clique em Gerar vídeo antes de aprovar` };
+        // QA-F1: bloqueado pela trava anti-promessa: aprovar de novo só repetiria o bloqueio.
+        const verdict = await promiseVerdictNow({ db }, p);
+        if (verdict) return { erro: blockedApproveMessage(verdict.reason) };
         // P1: sem `quando`, o cartão PERGUNTA (Publicar agora / Agendar / No horário sugerido); com `quando`
         // (o dono já disse), é um cartão de confirmação daquele horário.
         const slot = await suggestedSlot({ db }, p);
@@ -1163,6 +1177,14 @@ const whenBr = (ms: number) =>
     minute: "2-digit",
   });
 
+// QA-F1: quem pediu a publicação pelo copiloto (o aviso de bloqueio vai só para essa conversa/canal).
+const requesterOf = (userId: Id<"users">, origin: { channel: Channel; phone?: string; telegramUserId?: string }) =>
+  origin.channel === "telegram" && origin.telegramUserId
+    ? { userId, provider: "telegram" as const, address: origin.telegramUserId }
+    : origin.channel === "whatsapp" && origin.phone
+      ? { userId, provider: "whatsapp" as const, address: origin.phone }
+      : { userId };
+
 async function executeWrite(
   ctx: MutationCtx,
   businessId: Id<"businesses">,
@@ -1256,6 +1278,7 @@ async function executeWrite(
     }
     case "aprovar_post": {
       // Sem `quando` (autonomia "publica sozinho"): no horário sugerido, como sempre.
+      await notePublishRequest(ctx, args.post_id as Id<"posts">, requesterOf(userId, origin)); // QA-F1
       const post = (await ctx.db.get(args.post_id as Id<"posts">))!;
       const choice: ApprovalChoice = typeof args.quando === "number" || args.quando === "agora" ? args.quando : "sugerido";
       const business = await ctx.db.get(businessId);
@@ -1264,6 +1287,7 @@ async function executeWrite(
     case "publicar_agora": {
       // P1: o aviso de "publicado" (com o link) volta para esta conversa, no canal do pedido.
       const id = args.post_id as Id<"posts">;
+      await notePublishRequest(ctx, id, requesterOf(userId, origin)); // QA-F1
       await ctx.db.patch(id, { ownerChoice: { at: Date.now(), threadId, channel: origin.channel } });
       await publishPostNow(ctx, (await ctx.db.get(id))!);
       return "publicação enviada; eu aviso aqui quando sair, com o link";

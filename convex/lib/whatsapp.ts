@@ -228,7 +228,9 @@ export type ReplyAction =
   // P1: as 3 opções do cartão de aprovação (quando publicar).
   | { kind: "quando_agora" | "quando_sugerido" | "quando_agendar"; messageId: string }
   | { kind: "negocio"; businessId: string }
-  | { kind: "aprovar_post" | "editar_post" | "rejeitar_post"; postId: string };
+  | { kind: "aprovar_post" | "editar_post" | "rejeitar_post"; postId: string }
+  // QA-F1: saídas do post bloqueado pela trava anti-promessa.
+  | { kind: "oferta_post" | "reescrever_post" | "forcar_post" | "forcar_post_final"; postId: string };
 
 const PREFIX: Record<ReplyAction["kind"], string> = {
   confirmar: "ok",
@@ -241,6 +243,10 @@ const PREFIX: Record<ReplyAction["kind"], string> = {
   aprovar_post: "pub",
   editar_post: "edit",
   rejeitar_post: "rej",
+  oferta_post: "pof",
+  reescrever_post: "prw",
+  forcar_post: "pov",
+  forcar_post_final: "povf",
 };
 
 export function replyId(action: ReplyAction): string {

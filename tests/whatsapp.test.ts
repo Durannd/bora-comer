@@ -417,3 +417,79 @@ describe("whatsapp · mídia", () => {
     expect(sent.at(-1)?.text).toMatch(/não permite enviar fotos e vídeos/);
   });
 });
+
+describe("whatsapp · mensagens em sequência", () => {
+  /** Conversa do dono com uma resposta ainda sendo gerada (o copiloto está ocupado). */
+  async function busyThread(t: T, ids: Awaited<ReturnType<typeof setup>>["ids"]) {
+    return t.run(async (ctx) => {
+      const now = Date.now();
+      const threadId = await ctx.db.insert("chatThreads", {
+        businessId: ids.real,
+        userId: ids.owner,
+        title: "x",
+        createdAt: now,
+        updatedAt: now,
+        channel: "whatsapp",
+      });
+      await ctx.db.insert("whatsappSessions", {
+        phone: OWNER_PHONE,
+        userId: ids.owner,
+        businessId: ids.real,
+        threadId,
+        lastInboundAt: now,
+      });
+      await ctx.db.insert("chatMessages", { threadId, role: "user", content: "faz um post", status: "ok", createdAt: now });
+      const generating = await ctx.db.insert("chatMessages", {
+        threadId,
+        role: "assistant",
+        content: "",
+        status: "gerando",
+        toolCalls: [],
+        createdAt: now + 1,
+      });
+      return { threadId, generating };
+    });
+  }
+
+  it("mensagens que chegam enquanto o copiloto responde entram na fila e viram UMA pergunta depois (nada se perde)", async () => {
+    const { t, ids } = await setup();
+    const { sent } = mockGraph();
+    const { threadId, generating } = await busyThread(t, ids);
+
+    await post(t, webhookBody(OWNER_PHONE, { type: "text", text: { body: "pode sim" } }));
+    await post(t, webhookBody(OWNER_PHONE, { type: "text", text: { body: "usa as fotos que mandei" } }));
+    await drain(t);
+    // Antes: "Ainda estou respondendo a última mensagem." e a mensagem descartada.
+    expect(sent.some((s) => /Ainda estou respondendo/.test(s.text ?? ""))).toBe(false);
+    const inbound = await t.run((ctx) => ctx.db.query("whatsappInbound").collect());
+    expect(inbound.map((i) => i.status)).toEqual(["na_fila", "na_fila"]);
+
+    // A resposta atual termina e é entregue: a fila vira a próxima pergunta (as duas juntas, em ordem).
+    await t.mutation(internal.copilot.patchMessage, { messageId: generating, status: "ok", content: "Resposta da primeira" });
+    await drain(t);
+    const msgs = (await t.run((ctx) => ctx.db.query("chatMessages").collect())).filter((m) => m.threadId === threadId);
+    expect(msgs.filter((m) => m.role === "user").map((m) => m.content)).toEqual(["faz um post", "pode sim\nusa as fotos que mandei"]);
+    expect(msgs.filter((m) => m.role === "assistant").every((m) => m.status === "ok")).toBe(true);
+    const texts = sent.filter((s) => s.type === "text").map((s) => s.text ?? "");
+    expect(texts[0]).toBe("Resposta da primeira");
+    expect(texts.at(-1)).toContain("GEMINI_API_KEY"); // a pergunta da fila foi respondida (sem Gemini, o aviso padrão)
+    const after = await t.run((ctx) => ctx.db.query("whatsappInbound").collect());
+    expect(after.every((i) => i.status === "processada" && i.payload === undefined)).toBe(true);
+  });
+
+  it("resposta anterior que caiu sem terminar não prende a fila: a próxima mensagem leva as que esperavam", async () => {
+    const { t, ids } = await setup();
+    mockGraph();
+    const { threadId } = await busyThread(t, ids);
+    await post(t, webhookBody(OWNER_PHONE, { type: "text", text: { body: "primeira" } }));
+    await drain(t);
+    // 2 minutos depois, o "gerando" é dado como perdido; a mensagem nova leva a que estava na fila.
+    vi.advanceTimersByTime(121000);
+    await post(t, webhookBody(OWNER_PHONE, { type: "text", text: { body: "segunda" } }));
+    await drain(t);
+    const users = (await t.run((ctx) => ctx.db.query("chatMessages").collect())).filter(
+      (m) => m.threadId === threadId && m.role === "user",
+    );
+    expect(users.map((m) => m.content)).toEqual(["faz um post", "primeira\nsegunda"]);
+  });
+});

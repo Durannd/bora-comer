@@ -33,7 +33,12 @@ export const latest = tenantQuery({
 });
 
 /** Abre uma medição da Vera (trava de execução + orçamento do negócio). */
-export async function startVisibility(ctx: MutationCtx, businessId: Id<"businesses">): Promise<Id<"visibilityRuns">> {
+/** `schedule: false`: quem chama roda a Vera (ex.: job do copiloto, que devolve o resultado na conversa). */
+export async function startVisibility(
+  ctx: MutationCtx,
+  businessId: Id<"businesses">,
+  { schedule = true }: { schedule?: boolean } = {},
+): Promise<Id<"visibilityRuns">> {
   {
     const running = await ctx.db
       .query("visibilityRuns")
@@ -52,7 +57,7 @@ export async function startVisibility(ctx: MutationCtx, businessId: Id<"business
       prompts: [],
       createdAt: Date.now(),
     });
-    await ctx.scheduler.runAfter(0, internal.vera.run, { businessId, visibilityRunId: runId });
+    if (schedule) await ctx.scheduler.runAfter(0, internal.vera.run, { businessId, visibilityRunId: runId });
     return runId;
   }
 }

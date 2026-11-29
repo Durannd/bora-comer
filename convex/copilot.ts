@@ -26,7 +26,9 @@ import {
   buildFunctionDeclarations,
   toolPerm,
   toolsFor,
+  compactJobs,
   compactRecentWork,
+  dropPhantomProgress,
   dropPrematureDone,
   duplicatePostNotice,
   fixStrayDecimals,
@@ -47,6 +49,7 @@ import {
   importanceLabel,
   compactReviews,
   isWriteTool,
+  libraryHint,
   MAX_INPUT_CHARS,
   MAX_ITERATIONS,
   paginate,
@@ -154,14 +157,7 @@ export async function startTurn(
   if (id) {
     const thread = await ctx.db.get(id);
     if (!thread || thread.businessId !== businessId || thread.userId !== userId) throw new ConvexError("Conversa não encontrada.");
-    const last = await ctx.db
-      .query("chatMessages")
-      .withIndex("by_thread", (q) => q.eq("threadId", thread._id))
-      .order("desc")
-      .first();
-    if (last?.status === "gerando" && now - last.createdAt < 120000) {
-      throw new ConvexError("Ainda estou respondendo a última mensagem.");
-    }
+    if (await threadBusy(ctx, thread._id, now)) throw new ConvexError("Ainda estou respondendo a última mensagem.");
     await ctx.db.patch(thread._id, { updatedAt: now });
   } else {
     id = await ctx.db.insert("chatThreads", {
@@ -185,6 +181,19 @@ export async function startTurn(
   });
   await ctx.scheduler.runAfter(0, internal.copilot.respond, { messageId });
   return { threadId: id, messageId };
+}
+
+/**
+ * Uma resposta ainda está sendo gerada nesta conversa? Olha as últimas mensagens (não só a última): o
+ * aviso de um pedido que terminou pode entrar depois do "gerando" e não pode liberar uma resposta paralela.
+ */
+export async function threadBusy(ctx: QueryCtx | MutationCtx, threadId: Id<"chatThreads">, now = Date.now()): Promise<boolean> {
+  const recent = await ctx.db
+    .query("chatMessages")
+    .withIndex("by_thread", (q) => q.eq("threadId", threadId))
+    .order("desc")
+    .take(6);
+  return recent.some((m) => m.status === "gerando" && now - m.createdAt < 120000);
 }
 
 /** Cada ferramenta exige uma capacidade do papel (convex/lib/permissions); conferida na proposta E na confirmação. */
@@ -247,7 +256,7 @@ export async function resolvePendingAction(
     // Toda falha acontece ANTES da primeira escrita (validação, trava, orçamento): capturar é seguro.
     const denied = toolDenied(tenant.role, pending.tool);
     if (denied) throw new ConvexError(denied);
-    result = await executeWrite(ctx, tenant.businessId, tenant.role, pending.tool, parseArgs(pending.args), tenant.userId);
+    result = await executeWrite(ctx, tenant.businessId, tenant.role, pending.tool, parseArgs(pending.args), tenant.userId, thread._id);
   } catch (error) {
     const reason = error instanceof ConvexError ? String(error.data) : "Não consegui concluir a ação agora. Tente de novo em instantes.";
     await finish("erro", reason, `Não deu: ${reason}`);
@@ -337,6 +346,12 @@ async function describeWrite(
         out.insight_id = i._id;
         label += ` a partir do insight “${short(i.title, 80)}”`;
       }
+      // Assunto que o dono pediu (vira o brief da Nina): sem ele, o pedido "genérico" de hoje vira repetição.
+      const tema = s("tema").replace(/\s+/g, " ").slice(0, 200);
+      if (tema) {
+        out.tema = tema;
+        label += `: “${tema}”`;
+      }
       // Já feito: roteiro da mesma tendência/insight nos últimos dias não vira outro cartão.
       const recentPosts = await db
         .query("posts")
@@ -347,9 +362,10 @@ async function describeWrite(
           .filter((p) => !p.createdByUserId || p.createdByUserId === userId)
           // Histórico de demonstração (seed, sem takes) não é roteiro da Nina.
           .map((p) => ({ ...p, history: p.takes.length === 0 })),
-        { trendId: out.tendencia_id as string | undefined, insightId: out.insight_id as string | undefined },
+        { trendId: out.tendencia_id as string | undefined, insightId: out.insight_id as string | undefined, tema },
       );
-      if (dup) return { erro: dup };
+      // Final: o aviso é a resposta ao dono (o modelo não improvisa "a Nina está finalizando").
+      if (dup) return { erro: dup, final: true };
       return { label, args: out };
     }
     case "registrar_no_diario": {
@@ -499,8 +515,12 @@ async function executeWrite(
   role: Role,
   tool: string,
   raw: Record<string, unknown>,
-  userId?: Id<"users">,
+  userId: Id<"users">,
+  threadId: Id<"chatThreads">,
 ): Promise<string> {
+  // Trabalho assíncrono: ligado à conversa que pediu (o resultado ou a falha volta como mensagem).
+  const job = (label: string, jobArgs: Record<string, unknown>) =>
+    startJob(ctx, { businessId, userId, threadId, tool, args: jobArgs, label });
   // Revalida (ids do mesmo negócio, papel, estado): o estado pode ter mudado entre a proposta e o clique.
   const checked = await describeWrite(ctx.db, businessId, role, tool, raw, userId);
   if ("erro" in checked) throw new ConvexError(checked.erro);
@@ -523,13 +543,8 @@ async function executeWrite(
       return "resposta aprovada";
     case "criar_rascunho_post":
       await consumeBudget(ctx, businessId, 2);
-      await ctx.scheduler.runAfter(0, internal.nina.generate, {
-        businessId,
-        trendId: args.tendencia_id as Id<"trends"> | undefined,
-        insightId: args.insight_id as Id<"insights"> | undefined,
-        userId,
-      });
-      return "a Nina começou o roteiro; ele aparece no Estúdio para aprovação";
+      await job(args.tema ? `roteiro da Nina: “${short(args.tema, 80)}”` : "roteiro da Nina", args);
+      return "a Nina começou o roteiro; eu aviso aqui quando ficar pronto (costuma levar menos de um minuto)";
     case "rodar_agente": {
       const agente = args.agente as keyof typeof AGENT_FN;
       const recent = await ctx.db
@@ -539,10 +554,8 @@ async function executeWrite(
         .take(40);
       if (recent.some((r) => r.agent === agente && r.status === "rodando")) throw new ConvexError("esse agente já está trabalhando");
       await consumeBudget(ctx, businessId, 2);
-      // A Maya lê o diário de hoje de quem pediu.
-      if (agente === "maya") await ctx.scheduler.runAfter(0, internal.maya.plan, { businessId, userId });
-      else await ctx.scheduler.runAfter(0, AGENT_FN[agente], { businessId });
-      return `${AGENT_LABEL[agente]} começou a trabalhar`;
+      await job(AGENT_LABEL[agente], args);
+      return `${AGENT_LABEL[agente]} começou a trabalhar; eu aviso aqui quando terminar`;
     }
     case "adicionar_conhecimento": {
       const count = (
@@ -606,14 +619,14 @@ async function executeWrite(
       return `OS #${wo.number} agora está ${String(args.status).replace("_", " ")}`;
     }
     case "coletar_avaliacoes":
-      await ctx.scheduler.runAfter(0, internal.ingest.sync.syncProvider, {
-        businessId,
-        provider: args.fonte as "google_places" | "instagram" | "apify_google_maps" | "apify_reclameaqui" | "apify_ifood",
-      });
-      return "a Lia começou a coletar; as avaliações novas aparecem na Escuta em instantes";
-    case "medir_visibilidade_ia":
-      await startVisibility(ctx, businessId);
-      return "a Vera começou a medir; leva uns minutos";
+      await job(`coleta de avaliações (${String(args.fonte).replace(/_/g, " ")})`, args);
+      return "a Lia começou a coletar; eu aviso aqui quando terminar";
+    case "medir_visibilidade_ia": {
+      // A Vera roda pelo job (não se agenda sozinha) para o resultado voltar a esta conversa.
+      const visibilityRunId = await startVisibility(ctx, businessId, { schedule: false });
+      await job("medição da Vera (visibilidade em IA)", { visibilityRunId });
+      return "a Vera começou a medir; leva uns minutos e eu aviso aqui quando terminar";
+    }
     case "dispensar_tendencia":
       await ctx.db.patch(args.tendencia_id as Id<"trends">, { status: "descartada", dismissedByUser: true });
       return "tendência tirada do radar";
@@ -634,6 +647,199 @@ async function executeWrite(
     default:
       throw new ConvexError("ferramenta desconhecida");
   }
+}
+
+// ---------- Trabalho assíncrono do copiloto (jobs) ----------
+// A confirmação só agenda; quando a Nina/o agente/a coleta termina (ou falha), o resultado volta como
+// mensagem do assistente NA conversa que pediu — no WhatsApp, com a prévia do post e os botões.
+
+/** Tempo depois do qual um job "rodando" é dado como perdido (action morta): o teto de uma action é 10 min. */
+export const JOB_STALE_MS = 15 * 60 * 1000;
+
+const AGENT_OF_TOOL: Record<string, (args: Record<string, unknown>) => string> = {
+  rodar_agente: (a) => String(a.agente),
+  coletar_avaliacoes: () => "lia",
+  medir_visibilidade_ia: () => "vera",
+};
+const WHO: Record<string, string> = {
+  nina: "A Nina",
+  lia: "A Lia",
+  theo: "O Theo",
+  davi: "O Davi",
+  radar: "O Radar",
+  maya: "A Maya",
+  vera: "A Vera",
+};
+
+async function startJob(
+  ctx: MutationCtx,
+  job: {
+    businessId: Id<"businesses">;
+    userId: Id<"users">;
+    threadId: Id<"chatThreads">;
+    tool: string;
+    args: Record<string, unknown>;
+    label: string;
+  },
+): Promise<Id<"copilotJobs">> {
+  const jobId = await ctx.db.insert("copilotJobs", {
+    businessId: job.businessId,
+    userId: job.userId,
+    threadId: job.threadId,
+    tool: job.tool,
+    args: JSON.stringify(job.args),
+    label: job.label,
+    status: "rodando",
+    createdAt: Date.now(),
+  });
+  await ctx.scheduler.runAfter(0, internal.copilot.runJob, { jobId });
+  return jobId;
+}
+
+export const jobById = internalQuery({
+  args: { jobId: v.id("copilotJobs") },
+  handler: async (ctx, { jobId }) => ctx.db.get(jobId),
+});
+
+export const runJob = internalAction({
+  args: { jobId: v.id("copilotJobs") },
+  handler: async (ctx, { jobId }): Promise<void> => {
+    const job = await ctx.runQuery(internal.copilot.jobById, { jobId });
+    if (!job || job.status !== "rodando") return;
+    const { businessId, userId } = job;
+    const args = parseArgs(job.args);
+    let postId: Id<"posts"> | undefined;
+    try {
+      switch (job.tool) {
+        case "criar_rascunho_post":
+          postId = await ctx.runAction(internal.nina.generate, {
+            businessId,
+            trendId: (args.tendencia_id as Id<"trends">) || undefined,
+            insightId: (args.insight_id as Id<"insights">) || undefined,
+            brief: (args.tema as string) || undefined,
+            userId,
+          });
+          break;
+        case "rodar_agente": {
+          const agente = String(args.agente);
+          // A Maya lê o diário de hoje de quem pediu.
+          if (agente === "maya") await ctx.runAction(internal.maya.plan, { businessId, userId });
+          else if (agente === "lia") await ctx.runAction(internal.lia.run, { businessId });
+          else if (agente === "theo") await ctx.runAction(internal.theo.run, { businessId });
+          else if (agente === "davi") await ctx.runAction(internal.davi.run, { businessId });
+          else if (agente === "radar") await ctx.runAction(internal.radar.run, { businessId });
+          else throw new ConvexError("agente inválido");
+          break;
+        }
+        case "coletar_avaliacoes":
+          await ctx.runAction(internal.ingest.sync.syncProvider, {
+            businessId,
+            provider: args.fonte as "google_places" | "instagram" | "apify_google_maps" | "apify_reclameaqui" | "apify_ifood",
+          });
+          break;
+        case "medir_visibilidade_ia":
+          await ctx.runAction(internal.vera.run, { businessId, visibilityRunId: args.visibilityRunId as Id<"visibilityRuns"> });
+          break;
+        default:
+          throw new ConvexError("pedido desconhecido");
+      }
+    } catch (error) {
+      // ConvexError já vem em linguagem de dono (biblioteca vazia, orçamento, trava); o resto vira genérico.
+      await ctx.runMutation(internal.copilot.finishJob, {
+        jobId,
+        ok: false,
+        ...(error instanceof ConvexError ? { error: String(error.data) } : {}),
+      });
+      return;
+    }
+    await ctx.runMutation(internal.copilot.finishJob, { jobId, ok: true, ...(postId ? { postId } : {}) });
+  },
+});
+
+export const finishJob = internalMutation({
+  args: { jobId: v.id("copilotJobs"), ok: v.boolean(), postId: v.optional(v.id("posts")), error: v.optional(v.string()) },
+  handler: async (ctx, args) => finishJobDoc(ctx, args),
+});
+
+/** Fecha o job (uma vez só) e manda o resultado para a conversa que pediu. Usado também pelo vigia. */
+export async function finishJobDoc(
+  ctx: MutationCtx,
+  { jobId, ok, postId, error }: { jobId: Id<"copilotJobs">; ok: boolean; postId?: Id<"posts">; error?: string },
+): Promise<void> {
+  const job = await ctx.db.get(jobId);
+  if (!job || job.status !== "rodando") return;
+  const thread = await ctx.db.get(job.threadId);
+  const channel = thread?.channel ?? "web";
+  const args = parseArgs(job.args);
+  // Agentes gravam a própria execução: é ela que diz se deu certo (alguns marcam erro sem lançar).
+  const agent = AGENT_OF_TOOL[job.tool]?.(args);
+  const run = agent
+    ? (
+        await ctx.db
+          .query("agentRuns")
+          .withIndex("by_business", (q) => q.eq("businessId", job.businessId))
+          .order("desc")
+          .take(30)
+      ).find((r) => r.agent === agent && r.startedAt >= job.createdAt - 1000)
+    : undefined;
+  const failed = !ok || run?.status === "erro";
+  const post = !failed && postId ? await ctx.db.get(postId) : null;
+  const content = failed
+    ? jobFailureText(job.tool, agent, error ?? (run?.status === "erro" ? run.detail : undefined), channel)
+    : jobSuccessText(job, agent, run?.detail, post, channel);
+  const now = Date.now();
+  await ctx.db.patch(job._id, {
+    status: failed ? "erro" : "ok",
+    result: short(content, 300),
+    finishedAt: now,
+    ...(post ? { postId: post._id } : {}),
+  });
+  if (!thread) return;
+  const messageId = await ctx.db.insert("chatMessages", { threadId: thread._id, role: "assistant", content, status: "ok", createdAt: now });
+  await ctx.db.patch(thread._id, { updatedAt: now });
+  // A entrega do WhatsApp só dispara sozinha na transição gerando→ok: aqui é explícita (texto e depois a prévia).
+  if (channel === "whatsapp")
+    await ctx.scheduler.runAfter(0, internal.whatsapp.deliverReply, { messageId, ...(post ? { previewPostId: post._id } : {}) });
+}
+
+function jobSuccessText(
+  job: Doc<"copilotJobs">,
+  agent: string | undefined,
+  detail: string | undefined,
+  post: Doc<"posts"> | null,
+  channel: string,
+): string {
+  if (job.tool === "criar_rascunho_post") {
+    if (!post) return "A Nina terminou o roteiro: está na fila de aprovação do Estúdio.";
+    const whatsapp = channel === "whatsapp";
+    const notes: string[] = [];
+    if (/roteiro base/i.test(post.rationale))
+      notes.push("A IA estava fora do ar, então é um roteiro base: revise o texto antes de aprovar.");
+    else if (post.rationale.startsWith("⚠️ Revise")) notes.push("Ela deixou um alerta para você revisar o texto antes de aprovar.");
+    if (post.format === "reel" && !whatsapp) notes.push("É um Reel: gere o vídeo no Estúdio antes de aprovar.");
+    return [
+      `A Nina terminou: **“${short(post.title, 90)}”** está na fila de aprovação${whatsapp ? ". Mando a prévia aqui embaixo." : " no Estúdio."}`,
+      ...notes,
+    ].join(" ");
+  }
+  const who = WHO[agent ?? ""] ?? "O agente";
+  const what = detail ? `: ${short(detail, 200).replace(/[.!]+$/, "")}.` : ".";
+  return `${who} terminou${what}`;
+}
+
+/** Erro técnico (HTTP, chave, stack) não vai para o dono; mensagem de trava/orçamento/biblioteca vai. */
+function ownerReason(detail: string | undefined): string | null {
+  const d = (detail ?? "").trim();
+  if (!d || /https?:|\bHTTP\b|\b[45]\d\d\b|fetch|json|undefined|null|timeout|ECONN|stack|api[_ ]?key|token|Error\b/i.test(d)) return null;
+  return d;
+}
+
+function jobFailureText(tool: string, agent: string | undefined, detail: string | undefined, channel: string): string {
+  const reason = ownerReason(detail);
+  const retry = "Deu um erro do meu lado. Pode pedir de novo daqui a pouco.";
+  if (tool === "criar_rascunho_post") return `A Nina não conseguiu montar o post. ${reason ? libraryHint(reason, channel) : retry}`;
+  const who = WHO[agent ?? ""] ?? "O agente";
+  return `${who} não conseguiu terminar. ${reason ? reason.replace(/([^.!?])$/, "$1.") : retry}`;
 }
 
 // ---------- Internos do loop ----------
@@ -685,6 +891,21 @@ export const loadContext = internalQuery({
       // Contexto curto no sistema: o que já foi feito (evita propor de novo) e o diário de hoje.
       recentWork: recentWorkLine(await recentWorkData(ctx, business._id, thread.userId)),
       diary: diarySummary(mergeTags(await diaryFor(ctx, business._id, { userId: thread.userId, role: tenant.role }))),
+      // Há pedido de quem conversa rodando? Sem isso, "está trabalhando… te aviso" é invenção (dropPhantomProgress).
+      runningJobs: (
+        await ctx.db
+          .query("copilotJobs")
+          .withIndex("by_business", (q) => q.eq("businessId", business._id).gte("createdAt", Date.now() - JOB_STALE_MS))
+          .collect()
+      ).filter((j) => j.userId === thread.userId && j.status === "rodando").length,
+      // Agente rodando por fora do copiloto (botão Criar post, cron, outro membro): aí "a Nina está preparando" é verdade.
+      runningAgents: (
+        await ctx.db
+          .query("agentRuns")
+          .withIndex("by_business", (q) => q.eq("businessId", business._id))
+          .order("desc")
+          .take(30)
+      ).filter((r) => r.status === "rodando" && r.startedAt > Date.now() - 12 * 60000).length,
     };
   },
 });
@@ -741,6 +962,31 @@ async function recentWorkData(ctx: QueryCtx, businessId: Id<"businesses">, viewe
   };
 }
 
+/** Pedidos do copiloto de quem conversa (últimas 48 h, web e WhatsApp) e agentes rodando agora no negócio. */
+async function jobsData(ctx: QueryCtx, businessId: Id<"businesses">, viewer: Id<"users">) {
+  const jobs = (
+    await ctx.db
+      .query("copilotJobs")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId).gte("createdAt", Date.now() - 48 * 3600000))
+      .order("desc")
+      .take(40)
+  ).filter((j) => j.userId === viewer);
+  const runs = await ctx.db
+    .query("agentRuns")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .order("desc")
+    .take(30);
+  return {
+    jobs: await Promise.all(
+      jobs.map(async (j) => {
+        const post = j.postId ? await ctx.db.get(j.postId) : null;
+        return { ...j, post: post ? { title: post.title, status: post.status } : null };
+      }),
+    ),
+    runningAgents: [...new Set(runs.filter((r) => r.status === "rodando").map((r) => r.agent))],
+  };
+}
+
 /** Proposta de escrita: o negócio e o papel vêm da conversa verificada, nunca dos argumentos do modelo. */
 export const proposeWrite = internalQuery({
   args: { threadId: v.id("chatThreads"), tool: v.string(), args: v.string() },
@@ -789,6 +1035,7 @@ const READERS = {
   runs: (ctx: QueryCtx, b: Id<"businesses">) => recentRuns(ctx, b, 40),
   workSaved: (ctx: QueryCtx, b: Id<"businesses">) => workSavedData(ctx, b),
   recentWork: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => recentWorkData(ctx, b, v.userId),
+  jobs: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => jobsData(ctx, b, v.userId),
   diary: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => diaryFor(ctx, b, v),
   media: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => libraryRows(ctx, b, v.userId),
   workOrders: (ctx: QueryCtx, b: Id<"businesses">) =>
@@ -1171,6 +1418,10 @@ async function runReadTool(
       const data: RecentWorkInput = await read("recentWork");
       return compactRecentWork(data);
     }
+    case "pedidos_recentes": {
+      const data = await read("jobs");
+      return compactJobs(data.jobs, data.runningAgents);
+    }
     case "diario_do_dia": {
       const rows: Doc<"diaryEntries">[] = await read("diary");
       const tags = mergeTags(rows);
@@ -1482,7 +1733,12 @@ export const respond = internalAction({
       let finalText: string | undefined;
       // Mesmo pós-processamento no parcial e no final: "Feito!" e "4.31" nunca piscam na tela.
       const polish = (text: string) =>
-        fixStrayDecimals(dropPrematureDone(dropPhantomCardMention(stripIds(text), Boolean(pending)), Boolean(pending)));
+        fixStrayDecimals(
+          dropPhantomProgress(
+            dropPrematureDone(dropPhantomCardMention(stripIds(text), Boolean(pending)), Boolean(pending)),
+            Boolean(pending) || context.runningJobs > 0 || context.runningAgents > 0,
+          ),
+        );
 
       // Streaming: grava o texto parcial no máximo a cada 250 ms (a tela atualiza sozinha).
       let lastPatch = 0;
@@ -1609,7 +1865,11 @@ export const respond = internalAction({
           // Ex.: biblioteca vazia — a resposta é o aviso, sem gastar outra volta nem propor outra ação.
           const library = stop === EMPTY_LIBRARY_MESSAGE || stop === LIBRARY_ANALYZING_MESSAGE;
           const sentence = `${stop.charAt(0).toUpperCase()}${stop.slice(1)}`.replace(/([^.!?])$/, "$1.");
-          finalText = library ? `${stop} Quando tiver fotos e vídeos de verdade no Estúdio, eu peço o roteiro à Nina.` : sentence;
+          finalText = library
+            ? context.channel === "whatsapp"
+              ? libraryHint(stop, "whatsapp")
+              : `${stop} Quando tiver fotos e vídeos de verdade no Estúdio, eu peço o roteiro à Nina.`
+            : sentence;
           break;
         }
         contents.push({ role: "user", parts: responses.map((r) => r.response) });

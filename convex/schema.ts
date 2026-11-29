@@ -486,6 +486,28 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_thread", ["threadId", "createdAt"]),
 
+  // Trabalho assíncrono disparado por uma confirmação no copiloto (Nina, agente, coleta, Vera): liga o
+  // pedido à conversa para o resultado (ou a falha) voltar como mensagem do assistente, e responde
+  // "e aí, ficou pronto?" pelo estado real (ferramenta pedidos_recentes).
+  copilotJobs: defineTable({
+    businessId: v.id("businesses"),
+    userId: v.id("users"),
+    threadId: v.id("chatThreads"),
+    // Ferramenta confirmada e os argumentos já validados (JSON).
+    tool: v.string(),
+    args: v.string(),
+    // Para o dono: "roteiro da Nina: “noite de tecnologia”", "Lia (escuta)".
+    label: v.string(),
+    status: v.union(v.literal("rodando"), v.literal("ok"), v.literal("erro")),
+    // Resultado em linguagem de dono (o mesmo texto da mensagem de retorno).
+    result: v.optional(v.string()),
+    postId: v.optional(v.id("posts")),
+    createdAt: v.number(),
+    finishedAt: v.optional(v.number()),
+  })
+    .index("by_business", ["businessId", "createdAt"])
+    .index("by_thread", ["threadId", "createdAt"]),
+
   // Copiloto no WhatsApp (convex/whatsapp): cada mensagem recebida (idempotência pelo wamid e rate limit
   // por telefone). Não guarda o conteúdo da mensagem, só o mínimo para o processamento agendado.
   whatsappInbound: defineTable({
@@ -494,7 +516,8 @@ export default defineSchema({
     type: v.string(),
     // Só o necessário para processar (texto/legenda/id da mídia/id do botão); apagado depois.
     payload: v.optional(v.string()),
-    status: v.union(v.literal("recebida"), v.literal("processada"), v.literal("limitada"), v.literal("erro")),
+    // na_fila: chegou enquanto o copiloto ainda respondia a anterior; o payload guarda só o texto até a vez dela.
+    status: v.union(v.literal("recebida"), v.literal("processada"), v.literal("limitada"), v.literal("erro"), v.literal("na_fila")),
     at: v.number(),
   })
     .index("by_wamid", ["wamid"])

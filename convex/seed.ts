@@ -151,6 +151,7 @@ const DEMO_TABLES = [
   "seoChecks",
   "socialSnapshots",
   "workOrders",
+  "copilotJobs",
 ] as const;
 
 export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {

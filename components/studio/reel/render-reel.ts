@@ -2,6 +2,7 @@
 // preview e sobe para o storage do Convex: a URL pública vira o video_url da publicação no Instagram.
 import { canRenderMediaOnWeb, renderMediaOnWeb } from "@remotion/web-renderer";
 import type { Id } from "@/convex/_generated/dataModel";
+import { resolveFaceKit } from "@/convex/lib/characterCatalog";
 import { ReelComposition, type ReelProps } from "./reel-composition";
 import { REEL_FPS, REEL_HEIGHT, REEL_WIDTH, reelTimeline } from "./timeline";
 
@@ -54,6 +55,7 @@ async function localize(props: ReelProps): Promise<{ props: ReelProps; urls: str
                 ) as typeof c.portraits,
               }
             : {}),
+          ...(c.faceKit ? { faceKit: await resolveFaceKit(c.faceKit, local) } : {}),
           lines: await Promise.all(c.lines.map(async (l) => (l.audioUrl ? { ...l, audioUrl: await local(l.audioUrl) } : l))),
         }
       : undefined;

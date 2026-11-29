@@ -4,11 +4,12 @@
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { ActionCtx, QueryCtx } from "../_generated/server";
-import { absoluteThumbUrl, baseModelOf, normalizeConfig, thumbVariant } from "./characterCatalog";
-import type { CharacterAppearances, CharacterConfig, CharacterLine, CharacterScript, PortraitKey } from "./contracts/character";
+import { buildActing } from "./acting";
+import { absoluteThumbUrl, baseModelOf, normalizeConfig, resolveFaceKit, thumbVariant } from "./characterCatalog";
+import type { CharacterAppearances, CharacterConfig, CharacterLine, CharacterScript, FaceKit, MouthCue, PortraitKey } from "./contracts/character";
 import { geminiJson } from "./gemini";
 import { ctaLink, type ReelCharacterInput, type ReelExtras } from "./render";
-import { wordsOf } from "./reel";
+import { speechMs, wordsOf } from "./reel";
 
 // ---------- quando aparece ----------
 
@@ -169,6 +170,7 @@ export type ActiveCharacter = {
   thumbnailAltUrl?: string;
   modelUrl?: string;
   portraits?: ReelCharacterInput["portraits"];
+  faceKit?: FaceKit;
 };
 
 /** Retratos (URL do storage ou caminho público) → URLs que o destino alcança; sem o neutro, nada. */
@@ -198,8 +200,10 @@ export async function loadCharacter(ctx: Pick<ActionCtx, "runQuery">, businessId
     const thumbnailUrl = absoluteThumbUrl(row.thumbnailUrl, siteBase());
     const thumbnailAltUrl = thumbnailUrl ? absoluteThumbUrl(row.thumbnailAltUrl, siteBase()) : undefined;
     const portraits = resolvePortraits(row.portraitUrls, (u) => absoluteThumbUrl(u, siteBase()));
+    const faceKit = portraits ? await resolveFaceKit(row.faceKit ?? undefined, (u) => absoluteThumbUrl(u, siteBase())) : undefined;
     return {
       ...(portraits ? { portraits } : {}),
+      ...(faceKit ? { faceKit } : {}),
       id: String(row._id),
       config: row.config,
       ...(thumbnailUrl ? { thumbnailUrl } : {}),
@@ -217,7 +221,7 @@ export async function synthesizeLine(
   businessId: Id<"businesses">,
   text: string,
   voice: { voiceName: string; stylePrompt?: string },
-): Promise<{ storageId: string; ms: number } | null> {
+): Promise<{ storageId: string; ms: number; mouthCues?: MouthCue[] } | null> {
   try {
     const out = await ctx.runAction(internal.tts.synthesize, {
       businessId,
@@ -225,7 +229,8 @@ export async function synthesizeLine(
       voiceName: voice.voiceName,
       ...(voice.stylePrompt ? { stylePrompt: voice.stylePrompt } : {}),
     });
-    return out?.storageId && out.ms > 0 ? { storageId: String(out.storageId), ms: out.ms } : null;
+    if (!out?.storageId || !(out.ms > 0)) return null;
+    return { storageId: String(out.storageId), ms: out.ms, ...(out.mouthCues?.length ? { mouthCues: out.mouthCues } : {}) };
   } catch {
     return null;
   }
@@ -256,9 +261,9 @@ export async function reelCharacterInput(
       const audioUrl = await url(l.audioStorageId);
       // Áudio que sumiu do storage: a fala volta a ser só legenda (sem audioMs, o tempo vem das palavras).
       if (!audioUrl) {
-        const { audioStorageId: _id, audioMs: _ms, ...rest } = l;
-        void _id;
-        void _ms;
+        // Cues e atuação eram do áudio: o Reel refaz pelas palavras.
+        const { audioStorageId: _id, audioMs: _ms, mouthCues: _c, acting: _a, ...rest } = l;
+        void [_id, _ms, _c, _a];
         return rest;
       }
       return { ...l, audioUrl };
@@ -272,6 +277,7 @@ export async function reelCharacterInput(
     ...(active.thumbnailAltUrl ? { thumbnailAltUrl: active.thumbnailAltUrl } : {}),
     ...(active.modelUrl ? { modelUrl: active.modelUrl } : {}),
     ...(active.portraits ? { portraits: active.portraits } : {}),
+    ...(active.faceKit ? { faceKit: active.faceKit } : {}),
   };
 }
 
@@ -303,9 +309,8 @@ export async function reelExtrasFor(ctx: QueryCtx, post: Doc<"posts">): Promise<
     script.lines.map(async (l) => {
       const audioUrl = await url(l.audioStorageId);
       if (audioUrl) return { ...l, audioUrl };
-      const { audioStorageId: _id, audioMs: _ms, ...rest } = l;
-      void _id;
-      void _ms;
+      const { audioStorageId: _id, audioMs: _ms, mouthCues: _c, acting: _a, ...rest } = l;
+      void [_id, _ms, _c, _a];
       return rest;
     }),
   );
@@ -319,8 +324,10 @@ export async function reelExtrasFor(ctx: QueryCtx, post: Doc<"posts">): Promise<
   const portraitUrls: Partial<Record<PortraitKey, string | undefined>> = {};
   if (p) for (const [k, v] of Object.entries(p) as Array<[PortraitKey, string]>) portraitUrls[k] = v.startsWith("/") ? v : await url(v);
   const portraits = resolvePortraits(portraitUrls, (u) => u);
+  const faceKit = portraits ? await resolveFaceKit(config.faceKit, (v) => (v.startsWith("/") ? v : url(v))) : undefined;
   out.character = {
     ...(portraits ? { portraits } : {}),
+    ...(faceKit ? { faceKit } : {}),
     name: config.name,
     config,
     lines,
@@ -329,6 +336,12 @@ export async function reelExtrasFor(ctx: QueryCtx, post: Doc<"posts">): Promise<
     ...(modelUrl ? { modelUrl } : {}),
   };
   return out;
+}
+
+/** Fala com a trilha de atuação (sobrancelhas, acenos, piscadas) gerada pelas regras de lib/acting. */
+export function withActing(line: CharacterLine, seed = 0): CharacterLine {
+  const acting = buildActing({ text: line.text, durationMs: speechMs(line), cues: line.mouthCues, expression: line.expression, seed });
+  return { ...line, acting };
 }
 
 /** Script final (com ou sem falas): o `reason` aparece para o dono no post. */
@@ -392,9 +405,11 @@ export async function planCharacterScript(
     lines = await Promise.all(
       lines.map(async (l) => {
         const audio = await synthesizeLine(ctx, input.businessId, l.text, { voiceName: voice.voiceName, stylePrompt: voice.stylePrompt });
-        return audio ? { ...l, audioStorageId: audio.storageId, audioMs: audio.ms } : l;
+        return audio ? { ...l, audioStorageId: audio.storageId, audioMs: audio.ms, ...(audio.mouthCues ? { mouthCues: audio.mouthCues } : {}) } : l;
       }),
     );
   }
+  // (D5) Direção de atuação por regras do texto (e das pausas da voz, quando há).
+  lines = lines.map((l, i) => withActing(l, i));
   return scriptOf(active.id, lines, lines.length ? reason : "O personagem ficou de fora: nenhuma fala passou na trava do texto.");
 }

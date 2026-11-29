@@ -10,6 +10,8 @@ import { MAX_STYLE_CHARS, MAX_TTS_CHARS, TTS_MODEL_DEFAULT, TTS_VOICE_NAMES } fr
 import { GeminiError, hasGemini, isRetryable } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
 import { tenantAction } from "./lib/tenancy";
+import type { MouthCue } from "./lib/contracts/character";
+import { mouthCuesFromWav } from "./lib/visemes";
 import { ensureWav, rateFromMime } from "./lib/wav";
 
 const SAMPLE_TTL_MS = 30 * 60000;
@@ -134,13 +136,13 @@ const synthArgs = {
  */
 export const synthesize = internalAction({
   args: synthArgs,
-  handler: async (ctx, args): Promise<{ storageId: Id<"_storage">; ms: number }> => synthesizeWith(ctx, args),
+  handler: async (ctx, args): Promise<{ storageId: Id<"_storage">; ms: number; mouthCues?: MouthCue[] }> => synthesizeWith(ctx, args),
 });
 
 async function synthesizeWith(
   ctx: ActionCtx,
   { businessId, text, voiceName, stylePrompt }: { businessId: Id<"businesses">; text: string; voiceName: string; stylePrompt?: string },
-): Promise<{ storageId: Id<"_storage">; ms: number }> {
+): Promise<{ storageId: Id<"_storage">; ms: number; mouthCues?: MouthCue[] }> {
   const line = clean(text, MAX_TTS_CHARS);
   if (!line) throw new ConvexError("Escreva o que o personagem vai falar.");
   if (!TTS_VOICE_NAMES.includes(voiceName)) throw new ConvexError("Voz desconhecida.");
@@ -154,7 +156,14 @@ async function synthesizeWith(
     throw new ConvexError("Não consegui gerar a voz agora. Tente de novo em instantes.");
   }
   const storageId = await ctx.storage.store(new Blob([out.wav as Uint8Array<ArrayBuffer>], { type: "audio/wav" }));
-  return { storageId, ms: out.ms };
+  // (D5) Boca pela voz: visemas do PCM, em código puro (sem Rhubarb). Falhou: o Reel usa o envelope.
+  let mouthCues: MouthCue[] = [];
+  try {
+    mouthCues = mouthCuesFromWav(out.wav);
+  } catch (error) {
+    console.warn("tts.mouthCues", (error as Error).message);
+  }
+  return mouthCues.length ? { storageId, ms: out.ms, mouthCues } : { storageId, ms: out.ms };
 }
 
 export const charge = internalMutation({

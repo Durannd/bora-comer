@@ -201,7 +201,7 @@ export function changedFraction(base: Rgba, variant: Rgba, threshold = 22): numb
   return c / n;
 }
 
-function boxBlur(src: Float32Array, w: number, h: number, r: number): Float32Array {
+export function boxBlur(src: Float32Array, w: number, h: number, r: number): Float32Array {
   const tmp = new Float32Array(w * h);
   const out = new Float32Array(w * h);
   const win = 2 * r + 1;
@@ -225,7 +225,7 @@ function boxBlur(src: Float32Array, w: number, h: number, r: number): Float32Arr
   return out;
 }
 
-function dilate(src: Float32Array, w: number, h: number, r: number): Float32Array {
+export function dilate(src: Float32Array, w: number, h: number, r: number): Float32Array {
   const tmp = new Float32Array(w * h);
   const out = new Float32Array(w * h);
   for (let y = 0; y < h; y++)

@@ -1,14 +1,19 @@
 // Catálogo do personagem/influencer digital (lógica pura, sem I/O): modelos-base, sliders, peças,
 // paletas, vozes e a normalização do `CharacterConfig`. Fonte única para o criador (components/character),
 // o backend (convex/characters.ts), o copiloto (patchConfig) e o Reel. Testado em tests/character.test.ts.
-import type {
-  CharacterAppearances,
-  CharacterConfig,
-  CharacterPortraits,
-  CharacterStyle,
-  CharacterVoice,
-  PortraitKey,
-  PortraitStyle,
+import {
+  MOUTH_SHAPES,
+  UPPER_STATES,
+  type CharacterAppearances,
+  type CharacterConfig,
+  type CharacterPortraits,
+  type CharacterStyle,
+  type CharacterVoice,
+  type FaceKit,
+  type KitBox,
+  type KitPatch,
+  type PortraitKey,
+  type PortraitStyle,
 } from "./contracts/character";
 
 // ---------- Modelos-base ----------
@@ -311,6 +316,90 @@ export function portraitStorageIds(p: CharacterPortraits | undefined): string[] 
   return p ? Object.values(p).filter((v): v is string => typeof v === "string" && !v.startsWith("/")) : [];
 }
 
+// ---------- kit de rosto (frente D5) ----------
+
+/** Kit pronto do "Seu Bora" (public/characters/portraits/seu-bora/kit/): os recortes do vídeo de demo, mesmo neutro. */
+const KIT = "/characters/portraits/seu-bora/kit";
+const MOUTH_BOX: KitBox = [362, 314, 669, 551];
+const UPPER_BOX: KitBox = [343, 134, 689, 391];
+export const DEMO_FACE_KIT: FaceKit = {
+  size: 1024,
+  kind: "humano",
+  mouth: Object.fromEntries(MOUTH_SHAPES.map((k) => [k, { src: `${KIT}/mouth-${k}.png`, box: MOUTH_BOX }])),
+  upper: Object.fromEntries(UPPER_STATES.map((k) => [k, { src: `${KIT}/upper-${k}.png`, box: UPPER_BOX }])),
+  blink: { src: `${KIT}/blink.png`, box: [376, 242, 655, 339] },
+};
+
+/** Caminho público de recorte de kit pronto. */
+export function isPublicKitPatch(path: unknown): path is string {
+  return typeof path === "string" && /^\/characters\/portraits\/[a-z0-9-]+\/kit\/[a-z0-9-]+\.png$/i.test(path);
+}
+
+function normalizePatch(input: unknown, size: number): KitPatch | undefined {
+  if (!isObj(input) || !Array.isArray(input.box) || input.box.length !== 4) return undefined;
+  const src = input.src;
+  if (typeof src !== "string" || !(STORAGE_ID.test(src) || isPublicKitPatch(src))) return undefined;
+  const box = input.box.map((n) => (typeof n === "number" && Number.isFinite(n) ? Math.round(n) : NaN)) as KitBox;
+  if (box.some((n) => Number.isNaN(n) || n < 0 || n > size) || box[2] <= box[0] || box[3] <= box[1]) return undefined;
+  return { src, box };
+}
+
+/** Kit válido (recortes conferidos); sem nenhuma boca, nada (o Reel usa o comportamento antigo). */
+export function normalizeFaceKit(input: unknown): FaceKit | undefined {
+  if (!isObj(input)) return undefined;
+  const size = typeof input.size === "number" && input.size >= 64 && input.size <= 4096 ? Math.round(input.size) : 1024;
+  const pick = <K extends string>(src: unknown, keys: readonly K[]) => {
+    const out: Partial<Record<K, KitPatch>> = {};
+    if (isObj(src)) for (const k of keys) {
+      const p = normalizePatch(src[k], size);
+      if (p) out[k] = p;
+    }
+    return out;
+  };
+  const mouth = pick(input.mouth, MOUTH_SHAPES);
+  if (!Object.keys(mouth).length) return undefined;
+  const kit: FaceKit = { size, mouth, upper: pick(input.upper, UPPER_STATES) };
+  if (input.kind === "humano" || input.kind === "mascote" || input.kind === "objeto") kit.kind = input.kind;
+  const blink = normalizePatch(input.blink, size);
+  if (blink) kit.blink = blink;
+  return kit;
+}
+
+/** Todos os recortes do kit (para resolver URL ou apagar do storage). */
+export function faceKitPatches(kit: FaceKit | undefined): KitPatch[] {
+  if (!kit) return [];
+  return [...Object.values(kit.mouth), ...Object.values(kit.upper), ...(kit.blink ? [kit.blink] : [])].filter((p): p is KitPatch => Boolean(p));
+}
+
+/** storageIds dos recortes do kit (os caminhos públicos da demo ficam de fora). */
+export function faceKitStorageIds(kit: FaceKit | undefined): string[] {
+  return faceKitPatches(kit)
+    .map((p) => p.src)
+    .filter((v) => !v.startsWith("/"));
+}
+
+/** Kit com cada `src` trocado pelo que `resolve` devolver; recorte sem URL sai. */
+export async function resolveFaceKit(kit: FaceKit | undefined, resolve: (src: string) => Promise<string | undefined> | string | undefined): Promise<FaceKit | undefined> {
+  if (!kit) return undefined;
+  const map = async <K extends string>(rec: Partial<Record<K, KitPatch>>) => {
+    const out: Partial<Record<K, KitPatch>> = {};
+    for (const [k, p] of Object.entries(rec) as Array<[K, KitPatch]>) {
+      const src = await resolve(p.src);
+      if (src) out[k] = { src, box: p.box };
+    }
+    return out;
+  };
+  const mouth = await map(kit.mouth);
+  if (!Object.keys(mouth).length) return undefined;
+  const out: FaceKit = { size: kit.size, mouth, upper: await map(kit.upper) };
+  if (kit.kind) out.kind = kit.kind;
+  if (kit.blink) {
+    const src = await resolve(kit.blink.src);
+    if (src) out.blink = { src, box: kit.blink.box };
+  }
+  return out;
+}
+
 /** Estilo padrão do retrato pelo modelo-base (o dono pode escolher outro ao gerar). */
 export function defaultPortraitStyle(config: CharacterConfig): PortraitStyle {
   return config.style === "mascote" ? "mascote" : config.style === "realista" ? "realista" : "estilizado";
@@ -404,6 +493,9 @@ export function normalizeConfig(input: unknown): CharacterConfig {
   const portraits = normalizePortraits(input.portraits);
   if (portraits) out.portraits = portraits;
   if (portraits && PORTRAIT_STYLES.includes(input.portraitStyle as PortraitStyle)) out.portraitStyle = input.portraitStyle as PortraitStyle;
+  // Kit de rosto só junto dos retratos (os recortes são do neutro).
+  const faceKit = portraits ? normalizeFaceKit(input.faceKit) : undefined;
+  if (faceKit) out.faceKit = faceKit;
   return out;
 }
 

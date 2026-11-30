@@ -1881,7 +1881,9 @@ function jobSuccessText(
     if (asked === "reel" && post.format !== "reel")
       notes.push(`Saiu como ${post.format === "carrossel" ? "carrossel" : "post de foto"}: o Reel precisa de pelo menos 3 fotos ou vídeos do assunto. Mande mais aqui e me peça o Reel de novo.`);
     if (post.format === "reel" && !whatsapp)
-      notes.push(serverRenderConfigured() ? "É um Reel: ao aprovar, eu gero o vídeo e deixo agendado." : "É um Reel: gere o vídeo em Posts antes de aprovar.");
+      notes.push(serverRenderConfigured()
+          ? "É um Reel: ao aprovar em Posts, o vídeo é gerado no servidor e o post fica agendado."
+          : "É um Reel: gere o vídeo em Posts antes de aprovar.");
     return [
       `A Nina terminou: **“${short(post.title, 90)}”** está na fila de aprovação${whatsapp ? ". Mando a prévia aqui embaixo." : " em Posts."}`,
       ...notes,

@@ -6,7 +6,7 @@
 export type KnowledgeAudience = "publico" | "atendimento";
 
 const SERVICE_RE =
-  /\b(cortesia|compensa\w*|reembols\w*|estorn\w*)\b|(tiveram|teve|tiver|tenha|tenham) (algum )?problema|reclama\w*|pedido errado|insatisfeit\w*|quem (se )?(queixou|reclamou)|para clientes que/i;
+  /\b(cortesia|compensa\w*|reembols\w*|estorn\w*)\b|(tiveram|teve|tiver|tenha|tenham) (algum )?problema|reclama\w*|pedido errado|insatisfeit\w*|quem (se )?(queixou|reclamou)/i;
 
 /** A linha da base é regra de atendimento (não vai a público)? */
 export function isServiceRule(row: { kind: string; text: string; audience?: KnowledgeAudience }): boolean {

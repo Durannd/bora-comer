@@ -172,6 +172,9 @@ describe("tema pedido (puro, L01)", () => {
     expect(mentionsTheme("Pão de queijo quentinho saindo agora", "quero um post do pão de queijo")).toBe(true);
     expect(mentionsTheme("Nossos smashes na chapa", "post do smash")).toBe(true);
     expect(themeWords("faz um post bonito pra sexta")).toEqual([]);
+    // Nome genérico do item é opcional: "hambúrguer de costela" ≈ "burger de costela".
+    expect(mentionsTheme("Burger de costela desfiada com rúcula", "quero um post do hambúrguer de costela")).toBe(true);
+    expect(mentionsTheme("Smash duplo na chapa", "quero um post do hambúrguer de costela")).toBe(false);
     expect(mentionsTheme("Noite de tecnologia lotou o salão", "noite de tecnologia no salão com as fotos do evento")).toBe(true);
   });
 

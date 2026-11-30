@@ -35,6 +35,7 @@ describe("oferta pública x regra de atendimento (W11)", () => {
     expect(isServiceRule(rows[1])).toBe(true);
     expect(isServiceRule(rows[2])).toBe(true);
     expect(isServiceRule(rows[3])).toBe(false);
+    expect(isServiceRule({ kind: "oferta", text: "10% para clientes que pedem pelo WhatsApp" })).toBe(false);
     expect(publicKnowledge(rows).offers).toEqual([rows[0].text, rows[3].text]);
     expect(guardProfileOf({ goal: "", ctas: {} }, rows).offers).toEqual([rows[0].text, rows[3].text]);
   });

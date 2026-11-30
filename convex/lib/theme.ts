@@ -46,8 +46,13 @@ const singular = (w: string) => {
  * O texto fala do assunto? Até 3 palavras: todas, perto umas das outras (janela curta, para "pão de
  * batata… queijo cheddar" não passar por "pão de queijo"). Assunto longo: pelo menos metade das palavras.
  */
+// Nome genérico do item ("hambúrguer de costela" ≈ "burger de costela"): opcional quando há palavra específica.
+const GENERIC_ITEM = new Set(["hamburguer", "burger", "burguer", "lanche", "sanduiche", "prato", "combo", "porcao", "item", "produto"]);
+
 export function mentionsTheme(text: string, asked: string): boolean {
-  const words = themeWords(asked).map(singular);
+  const all = themeWords(asked).map(singular);
+  const specific = all.filter((w) => !GENERIC_ITEM.has(w));
+  const words = specific.length ? specific : all;
   if (!words.length) return true;
   const tokens = norm(text).split(" ").map(singular);
   const positions = words.map((w) => tokens.flatMap((t, i) => (t === w ? [i] : [])));

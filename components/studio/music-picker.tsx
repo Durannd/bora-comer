@@ -87,6 +87,7 @@ export function MusicPicker({ post, canEdit }: { post: Pick<Doc<"posts">, "_id" 
     video.addEventListener("ended", onPause);
     video.addEventListener("seeked", onSeek);
     return () => {
+      video.volume = 1;
       video.removeEventListener("play", onPlay);
       video.removeEventListener("pause", onPause);
       video.removeEventListener("ended", onPause);
@@ -159,12 +160,15 @@ export function MusicPicker({ post, canEdit }: { post: Pick<Doc<"posts">, "_id" 
       ) : (
         <p className="flex items-center gap-2">
           <VolumeX className="text-muted-foreground size-4" aria-hidden="true" />
-          {audio.off ? "Sem música: o Reel sai com o som original do vídeo." : `${audio.kind === "original" ? "Som original" : audio.name || "Som original"}`}
+          {audio.off ? "Sem música: o Reel sai com o som original do vídeo." : "Som original do vídeo"}
         </p>
       )}
 
       {track && audio.reason && <p className="text-muted-foreground text-xs">{audio.reason}</p>}
       {track && audio.voice && <p className="text-muted-foreground text-xs">Com o personagem falando, a música fica baixinha por baixo da voz.</p>}
+      {audio.pickError && !track && (
+        <p className="text-xs text-amber-800">Não consegui buscar as músicas no Instagram agora. Confira a conexão da Página em Ajustes.</p>
+      )}
       {audio.droppedAt && <p className="text-xs text-amber-800">O Instagram não aceitou esta música na publicação, então o Reel saiu sem ela.</p>}
       {!track && !options.length && status && !status.connected && <p className="text-muted-foreground text-xs">{MUSIC_CONNECT_HINT}</p>}
       {!track && !options.length && status?.connected && editable && (

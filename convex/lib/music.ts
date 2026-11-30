@@ -13,6 +13,9 @@
 //   ajuste dos cortes à batida é "melhor esforço" (docs/musica-instagram.md).
 // - Stories não aparecem na doc: música só em Reel.
 
+import type { CharacterLine, NarrationBlock } from "./contracts/character";
+import { buildReelTimeline } from "./reel";
+
 export type Mood = "animada" | "calma" | "emotiva";
 export const MOODS: readonly Mood[] = ["animada", "calma", "emotiva"];
 export const MOOD_LABEL: Record<Mood, string> = { animada: "animada", calma: "calma", emotiva: "emotiva" };
@@ -389,6 +392,25 @@ export function voicedTakes(script: {
   return out;
 }
 
+/**
+ * Ajuste à batida que não custa nenhuma fala: encurtar o Reel diminui o teto de 35% do personagem e a linha
+ * do tempo poderia tirar um PiP ou a fala do CTA. Monta a linha do tempo antes e depois (a MESMA do preview e
+ * do render) e só devolve os cortes novos se gancho, PiPs, fala do CTA e narração continuarem iguais.
+ */
+export function beatSnapKeepingVoice<T extends BeatTake & { overlay: string }>(
+  takes: T[],
+  bpm: number,
+  reel: { hook: string; cta: string; lines?: CharacterLine[]; narration?: Array<Pick<NarrationBlock, "slot" | "takeIndex" | "source"> & { audioMs?: number }> },
+): T[] | null {
+  const snapped = snapTakesToBeat(takes, bpm);
+  if (snapped.every((t, i) => t.end === takes[i].end)) return null;
+  const shape = (ts: T[]) => {
+    const tl = buildReelTimeline({ takes: ts.map((t) => ({ start: t.start, end: t.end, overlay: t.overlay, kind: t.kind })), ...reel });
+    return `${tl.items.length}|${Boolean(tl.hook)}|${tl.pips.map((p) => `${p.lineIndex}@${p.takeIndex}`).join(",")}|${Boolean(tl.ctaLine)}|${tl.narration.map((n) => n.blockIndex).join(",")}`;
+  };
+  return shape(snapped) === shape(takes) ? snapped : null;
+}
+
 // ---------- Credencial do Facebook Login ----------
 
 export type FbCreds = { token: string; igUserId: string; source: "cliente" | "servidor" };
@@ -439,8 +461,11 @@ export async function searchIgAudio(creds: Pick<FbCreds, "token" | "igUserId">, 
 }
 
 /** GET /{ig-audio-id}: renova a prévia (download_url expira em ~1,5 dia). */
+export const IG_AUDIO_FIELDS =
+  "audio_id,title,display_artist,duration_in_ms,audio_type,download_url,on_platform_audio_preview_link,cover_artwork_thumbnail_uri,is_ads_eligible";
+
 export async function fetchIgAudio(creds: Pick<FbCreds, "token">, audioId: string, mood: Mood): Promise<Candidate | null> {
-  const res = await getJson(`${FB_GRAPH}/${encodeURIComponent(audioId)}?${new URLSearchParams({ access_token: creds.token })}`);
+  const res = await getJson(`${FB_GRAPH}/${encodeURIComponent(audioId)}?${new URLSearchParams({ fields: IG_AUDIO_FIELDS, access_token: creds.token })}`);
   return parseIgAudio(res, { trending: false, mood })[0] ?? null;
 }
 
@@ -491,7 +516,7 @@ export function musicDecision(
     if (track.audioId === current) return { kind: "erro", erro: `o post já está com “${track.title}”` };
     return { kind: "option", track };
   }
-  if (request === "sem_musica") return audio.off ? { kind: "erro", erro: "o post já está sem música" } : { kind: "off" };
+  if (request === "sem_musica") return audio.off || !audio.ig ? { kind: "erro", erro: "o post já está sem música" } : { kind: "off" };
   if (!options.length) return { kind: "erro", erro: "a Nina ainda não escolheu as músicas deste Reel" };
   if ((MOODS as readonly string[]).includes(request)) {
     const mood = request as Mood;
@@ -521,6 +546,15 @@ export function publishVia(input: { hasMusic: boolean; fbAvailable: boolean; pre
 /** O container com música foi recusado de forma explícita (status ERROR)? "Ainda processando" não conta. */
 export function isAudioRefusal(message: string): boolean {
   return /recusou a m[ií]dia \(ERROR\)/.test(message);
+}
+
+/**
+ * Criar o container com música falhou porque o Graph RECUSOU (erro 4xx com corpo, ou sem id)? Tempo esgotado,
+ * falha de rede, limite (429) e erro 5xx não contam: nesses casos tenta de novo depois, com a música.
+ */
+export function isCreateRejection(message: string): boolean {
+  if (/tempo esgotado|falha de rede|HTTP 429|HTTP 5\d\d/i.test(message)) return false;
+  return /HTTP 4\d\d|não devolveu o id/i.test(message);
 }
 
 export const AUDIO_DROPPED_NOTE = (title: string) => `🎵 O Instagram não aceitou a música de “${title}”, então o Reel saiu sem ela.`;

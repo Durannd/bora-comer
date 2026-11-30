@@ -1418,6 +1418,7 @@ async function executeWrite(
         await applyMusicChoice(ctx, post, null);
         return "música tirada; o Reel sai com o som original do vídeo";
       }
+      await consumeBudget(ctx, businessId, 1);
       await ctx.scheduler.runAfter(0, internal.music.pickForPost, { postId: post._id, mood: args.clima as Mood });
       return `a Nina está procurando uma música mais ${String(args.clima)}; aparece na prévia em instantes`;
     }

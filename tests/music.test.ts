@@ -2,14 +2,16 @@
 // conexão (só demo usa a do servidor) e o caminho sem credencial (nada é buscado, o Reel segue sem música).
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { internal } from "../convex/_generated/api";
+import { api, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
 import { envFallback } from "../convex/integrations";
 import {
   audioConfiguration,
+  beatSnapKeepingVoice,
   cutStepSec,
   gatherCandidates,
   isAudioRefusal,
+  isCreateRejection,
   moodFor,
   musicDecision,
   parseIgAudio,
@@ -26,6 +28,8 @@ import {
   type Candidate,
   type IgTrack,
 } from "../convex/lib/music";
+
+import { buildReelTimeline } from "../convex/lib/reel";
 
 const modules = import.meta.glob("../convex/**/*.ts");
 
@@ -169,6 +173,29 @@ describe("ritmo", () => {
   });
 });
 
+describe("ritmo sem perder fala", () => {
+  // Reel de 4 fotos com gancho, PiP e fala no CTA: encurtar os cortes livres derruba a fala do CTA pelo teto de 35%.
+  const lines = [
+    { slot: "gancho" as const, text: "Olha só isso aqui hoje", audioMs: 2500, audioStorageId: "s" },
+    { slot: "pip" as const, text: "Muito bom mesmo gente", takeIndex: 1, audioMs: 2500, audioStorageId: "s" },
+    { slot: "cta" as const, text: "Chama no zap", audioMs: 1500, audioStorageId: "s" },
+  ];
+  const takes = Array.from({ length: 4 }, (_, i) => ({ kind: "image" as const, start: 0, end: 2.4, overlay: "x", locked: i < 2 }));
+
+  it("o ajuste puro mudaria as falas; o ajuste seguro desiste", () => {
+    const before = buildReelTimeline({ takes, hook: "h", cta: "c", lines });
+    const raw = buildReelTimeline({ takes: snapTakesToBeat(takes, 78), hook: "h", cta: "c", lines });
+    expect(Boolean(raw.ctaLine) === Boolean(before.ctaLine) && raw.pips.length === before.pips.length).toBe(false);
+    expect(beatSnapKeepingVoice(takes, 78, { hook: "h", cta: "c", lines })).toBeNull();
+  });
+
+  it("sem risco para as falas, ajusta", () => {
+    const out = beatSnapKeepingVoice(takes, 120, { hook: "h", cta: "c", lines });
+    expect(out).not.toBeNull();
+    expect(out![0]).toBe(takes[0]);
+  });
+});
+
 describe("pedido do chat", () => {
   const t = (id: string, mood: IgTrack["mood"]): IgTrack => ({ audioId: id, title: `T${id}`, artist: "A", trending: false, mood });
   const audio = { ig: t("1", "calma"), options: [t("1", "calma"), t("2", "calma"), t("3", "animada")] };
@@ -197,6 +224,15 @@ describe("publicação", () => {
     // Tentativa anterior pelo Instagram Login: não troca para o Facebook no meio (o container é de lá).
     expect(publishVia({ hasMusic: true, fbAvailable: true, previous: {} })).toBe("instagram");
     expect(publishVia({ hasMusic: false, fbAvailable: true, previous: { via: "facebook" } })).toBe("facebook");
+  });
+
+  it("criar com música: só recusa do Graph (4xx) tira a música; rede, tempo e 5xx não", () => {
+    expect(isCreateRejection("Instagram HTTP 400: {\"error\":{\"message\":\"Invalid audio_id\"}}")).toBe(true);
+    expect(isCreateRejection("Instagram não devolveu o id do container")).toBe(true);
+    expect(isCreateRejection("Instagram: tempo esgotado (60s)")).toBe(false);
+    expect(isCreateRejection("Instagram: falha de rede")).toBe(false);
+    expect(isCreateRejection("Instagram HTTP 500: oops")).toBe(false);
+    expect(isCreateRejection("Instagram HTTP 429 (limite de uso da API atingido): x")).toBe(false);
   });
 
   it("só recusa explícita tira a música; demora não", () => {
@@ -306,5 +342,59 @@ describe("conexão da Página do Facebook", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     const post = await t.run((ctx) => ctx.db.get(postId));
     expect(post?.audio).toEqual({ kind: "original", name: "Som da chapa" });
+  });
+
+  it("a prévia troca a música entre as opções e tira a música", async () => {
+    const t = convexTest(schema, modules);
+    const track = (n: number) => ({ audioId: `a${n}`, title: `Faixa ${n}`, artist: "A", trending: n === 1, mood: "animada" as const });
+    const { businessId, postId, userId } = await t.run(async (ctx) => {
+      const userId = await ctx.db.insert("users", { email: "dono@exemplo.com" });
+      const businessId = await ctx.db.insert("businesses", {
+        slug: "c",
+        name: "C",
+        niche: "Café",
+        city: "Curitiba, PR",
+        neighborhood: "Centro",
+        latitude: -25.4,
+        longitude: -49.2,
+        audience: "",
+        tone: "",
+        menuHighlights: [],
+        ctas: {},
+        goal: "",
+        isDemo: false,
+      });
+      await ctx.db.insert("memberships", { userId, businessId, role: "dono", createdAt: Date.now() });
+      const postId = await ctx.db.insert("posts", {
+        businessId,
+        origin: "manual",
+        title: "Reel",
+        format: "reel",
+        hook: "",
+        takes: [],
+        caption: "",
+        hashtags: [],
+        cta: { channel: "whatsapp", text: "" },
+        audio: { kind: "em_alta", name: "Faixa 1 · A", ig: track(1), options: [track(1), track(2), track(3)] },
+        scheduledFor: Date.now() + 86400000,
+        rationale: "",
+        status: "agendado",
+        render: { status: "pronto", url: "https://x/v.mp4" },
+        createdAt: Date.now(),
+      });
+      return { businessId, postId, userId };
+    });
+    const owner = t.withIdentity({ subject: `${userId}|s` });
+    await owner.mutation(api.music.choose, { businessId, postId, audioId: "a2" });
+    let post = await t.run((ctx) => ctx.db.get(postId));
+    expect(post?.audio).toMatchObject({ kind: "royalty_free", ig: { audioId: "a2" } });
+    // Trocar a música não mexe no vídeo pronto (o Instagram mistura na publicação).
+    expect(post?.render).toEqual({ status: "pronto", url: "https://x/v.mp4" });
+    await owner.mutation(api.music.choose, { businessId, postId, audioId: null });
+    post = await t.run((ctx) => ctx.db.get(postId));
+    expect(post?.audio.off).toBe(true);
+    expect(post?.audio.ig).toBeUndefined();
+    expect(post?.audio.options).toHaveLength(3);
+    await expect(owner.mutation(api.music.choose, { businessId, postId, audioId: "inventada" })).rejects.toThrow();
   });
 });

@@ -39,4 +39,6 @@ export const postAudioValidator = v.object({
   beatSyncedFor: v.optional(v.string()),
   /** A publicação saiu sem a música porque o Instagram recusou o áudio. */
   droppedAt: v.optional(v.number()),
+  /** A última busca falhou (token vencido, Instagram fora): uma frase para a prévia. */
+  pickError: v.optional(v.string()),
 });

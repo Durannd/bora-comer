@@ -4,7 +4,7 @@ import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { hasInstagram, instagramCreds, instagramFbCreds, type Rows } from "./ingest/credentials";
-import { activeTrack, AUDIO_DROPPED_NOTE, audioConfiguration, isAudioRefusal, publishVia, reelHasVoice } from "./lib/music";
+import { activeTrack, AUDIO_DROPPED_NOTE, audioConfiguration, isAudioRefusal, isCreateRejection, publishVia, reelHasVoice } from "./lib/music";
 import { fetchJson } from "./ingest/http";
 import {
   captionWithTags,
@@ -957,7 +957,7 @@ export const publish = internalAction({
       const via = publishVia({ hasMusic: Boolean(track), fbAvailable: Boolean(fb), previous: post.publishAttempt });
       const pub = via === "facebook" && fb ? fb : creds;
       let audioConfig =
-        via === "facebook" && track ? audioConfiguration(track.audioId, post.audio.voice ?? reelHasVoice(post.characterScript)) : undefined;
+        via === "facebook" && track ? audioConfiguration(track.audioId, post.characterScript ? reelHasVoice(post.characterScript) : Boolean(post.audio.voice)) : undefined;
       let audioDropped = false;
       const base = graphBase(pub.token);
       // Limite de publicações por 24h (content_publishing_limit). Carrossel conta como 1.
@@ -1034,7 +1034,8 @@ export const publish = internalAction({
             createdWithAudio = Boolean(audioConfig);
             creationId = await createContainer(base, pub.igUserId, pub.token, plan, caption, audioConfig);
           } catch (error) {
-            if (!audioConfig) throw error;
+            // Só recusa do Graph (4xx) tira a música; tempo esgotado ou rede caída tentam de novo depois com ela.
+            if (!audioConfig || !isCreateRejection((error as Error).message)) throw error;
             await dropAudio((error as Error).message);
             createdWithAudio = false;
             creationId = await createContainer(base, pub.igUserId, pub.token, plan, caption);

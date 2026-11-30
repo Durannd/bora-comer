@@ -8,6 +8,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { hasInstagramFb, instagramFbCreds, type Rows } from "./ingest/credentials";
 import { geminiJson, hasGemini } from "./lib/gemini";
+import { consumeBudget } from "./lib/protect";
 import {
   fetchIgAudio,
   gatherCandidates,
@@ -19,7 +20,7 @@ import {
   reelHasVoice,
   sanitizeBpm,
   searchQueries,
-  snapTakesToBeat,
+  beatSnapKeepingVoice,
   toTrack,
   trackName,
   voicedTakes,
@@ -81,7 +82,7 @@ function musicContextOf(c: Loaded): MusicContext {
 async function listen(track: Candidate): Promise<{ bpm?: number; instrumental?: boolean; mood?: Mood } | null> {
   if (!hasGemini() || !track.previewUrl) return null;
   try {
-    const res = await fetch(track.previewUrl);
+    const res = await fetch(track.previewUrl, { signal: AbortSignal.timeout(15000) });
     if (!res.ok) return null;
     const buf = await res.arrayBuffer();
     if (!buf.byteLength || buf.byteLength > LISTEN_MAX_BYTES) return null;
@@ -134,7 +135,14 @@ export const pickForPost = internalAction({
     const mc = musicContextOf(c);
     const mood = forced ?? moodFor(mc);
     const { candidates, errors } = await gatherCandidates(creds, searchQueries(mc, mood));
-    if (!candidates.length) return { ok: false, reason: errors[0] ?? "o Instagram não devolveu músicas" };
+    if (!candidates.length) {
+      const reason = errors[0] ?? "o Instagram não devolveu músicas";
+      // Token vencido (60 dias) ou Instagram fora: aparece em Conectar fontes e na prévia, nunca em silêncio.
+      await ctx.runMutation(internal.music.setPickError, { postId, error: reason });
+      if (errors.length && creds.source === "cliente")
+        await ctx.runMutation(internal.integrations.markSync, { businessId: c.post.businessId, provider: "instagram_fb", error: reason });
+      return { ok: false, reason };
+    }
     const scoredCtx = { ...mc, mood };
     let picked = pickOptions(candidates, scoredCtx);
     // Ouve as finalistas (BPM, letra, clima) e refaz a nota com o que ouviu.
@@ -167,12 +175,21 @@ function selectedAudio(post: Doc<"posts">, track: IgTrack | null): Doc<"posts">[
 function beatPatch(post: Doc<"posts">, track: IgTrack, takeMedia: Array<{ kind: "image" | "video"; durationSec?: number }>) {
   if (!track.bpm || post.render.status !== "preview" || post.serverRender || post.audio.beatSyncedFor) return null;
   const locked = voicedTakes(post.characterScript);
-  const snapped = snapTakesToBeat(
+  const snapped = beatSnapKeepingVoice(
     post.takes.map((t, i) => ({ ...t, kind: takeMedia[i]?.kind ?? "image", durationSec: takeMedia[i]?.durationSec, locked: locked.has(i) })),
     track.bpm,
+    { hook: post.hook, cta: post.cta.text, lines: post.characterScript?.lines, narration: post.characterScript?.narration },
   );
-  return snapped.map(({ mediaId, start, end, overlay }) => ({ mediaId, start, end, overlay }));
+  return snapped ? snapped.map(({ mediaId, start, end, overlay }) => ({ mediaId, start, end, overlay })) : null;
 }
+
+export const setPickError = internalMutation({
+  args: { postId: v.id("posts"), error: v.string() },
+  handler: async (ctx, { postId, error }) => {
+    const post = await ctx.db.get(postId);
+    if (post && editable(post)) await ctx.db.patch(postId, { audio: { ...post.audio, pickError: error.slice(0, 160) } });
+  },
+});
 
 export const saveOptions = internalMutation({
   args: { postId: v.id("posts"), options: v.array(igTrackValidator), reason: v.string(), voice: v.boolean() },
@@ -187,7 +204,15 @@ export const saveOptions = internalMutation({
       media.map((m) => ({ kind: m?.kind ?? "image", durationSec: m?.durationSec })),
     );
     await ctx.db.patch(postId, {
-      audio: { ...selectedAudio(post, track), options, reason: reason.slice(0, 240), fetchedAt: Date.now(), voice, ...(takes ? { beatSyncedFor: track.audioId } : {}) },
+      audio: {
+        ...selectedAudio(post, track),
+        options,
+        reason: reason.slice(0, 240),
+        fetchedAt: Date.now(),
+        voice,
+        pickError: undefined,
+        ...(takes ? { beatSyncedFor: track.audioId } : {}),
+      },
       ...(takes ? { takes } : {}),
     });
   },
@@ -241,6 +266,8 @@ export const suggestAgain = tenantMutation({
   handler: async (ctx, { businessId, postId, mood }) => {
     const post = await ownPost(ctx, businessId, postId);
     if (post.format !== "reel" || !editable(post)) throw new ConvexError("Música só em Reel que ainda não saiu.");
+    // Busca nova pode ouvir 3 prévias com o Gemini: conta no orçamento do dia (convidado da demo incluso).
+    await consumeBudget(ctx, businessId, 1);
     await ctx.scheduler.runAfter(0, internal.music.pickForPost, { postId, ...(mood ? { mood } : {}) });
   },
 });
@@ -270,7 +297,8 @@ export const refreshPreviews = tenantAction({
     const options = c.post.audio.options.map((o, i) => {
       const f = fresh[i];
       // Prévia nova (ou nenhuma: a antiga já expirou e a tela mostra "ouvir no Instagram").
-      return { ...o, previewUrl: f?.previewUrl, ...(f?.coverUrl ? { coverUrl: f.coverUrl } : {}), ...(f?.permalink ? { permalink: f.permalink } : {}) };
+      // Sem resposta nova, fica a prévia antiga (a tela cai no "Ouvir no Instagram" se ela não tocar).
+      return { ...o, ...(f?.previewUrl ? { previewUrl: f.previewUrl } : {}), ...(f?.coverUrl ? { coverUrl: f.coverUrl } : {}), ...(f?.permalink ? { permalink: f.permalink } : {}) };
     });
     await ctx.runMutation(internal.music.savePreviews, { postId, options });
     return { ok: true };

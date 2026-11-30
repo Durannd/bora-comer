@@ -31,6 +31,7 @@ import { igStatus, simulatedReason, summarizeLearnings } from "./lib/metricsSour
 import { isFoodNiche } from "./lib/niche";
 import { bestSlot, formatWhenBr, keepsSlot, MAX_AHEAD_MS, MIN_LEAD_MS, slotReason, unscheduleError } from "./lib/schedule";
 import { fitsOpeningHours, openingHoursFromFacts, type OpeningHours } from "./lib/openingHours";
+import { duplicateTitleOf, nextPacedTime, paceProblem, paceWarning, takenTimes } from "./lib/publishPace";
 import { renderEndpoint, renderInFlight, startAttempt } from "./lib/render";
 
 /** Render do servidor (Vercel) configurado? (mesmas variáveis do convex/render.ts) */
@@ -327,6 +328,25 @@ export async function businessHours(ctx: Pick<QueryCtx, "db">, businessId: Id<"b
  * próprios do Instagram (lib/postingTimes.hasOwnHourData) ou a tabela do nicho, sempre no horário da casa.
  */
 export async function suggestedSlot(ctx: Pick<QueryCtx, "db">, post: Doc<"posts">): Promise<{ at: number; reason?: string }> {
+  const others = await ctx.db
+    .query("posts")
+    .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
+    .collect();
+  // F5: nunca no mesmo horário de outro post (agendado, publicado ou sugerido) e no máximo 3 por dia.
+  const taken = takenTimes(others, post._id, { queue: true });
+  const committed = takenTimes(others, post._id).concat(others.filter((o) => o._id !== post._id && o.status === "agendado").map((o) => o.scheduledFor));
+  const raw = await rawSuggestedSlot(ctx, post, others, taken);
+  const hours = await businessHours(ctx, post.businessId);
+  const at = nextPacedTime(raw.at, taken, { committed, isOpen: (t) => fitsOpeningHours(t, hours) });
+  return at === raw.at ? raw : { at, reason: "próximo horário livre, com 3 h entre os posts" };
+}
+
+async function rawSuggestedSlot(
+  ctx: Pick<QueryCtx, "db">,
+  post: Doc<"posts">,
+  others: Doc<"posts">[],
+  occupied: number[],
+): Promise<{ at: number; reason?: string }> {
   const snapshot = await ctx.db
     .query("socialSnapshots")
     .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
@@ -338,11 +358,6 @@ export async function suggestedSlot(ctx: Pick<QueryCtx, "db">, post: Doc<"posts"
   const food = isFoodNiche(business?.niche);
   const now = Date.now();
   const deadline = post.deadline && post.deadline > now ? post.deadline : undefined;
-  const others = await ctx.db
-    .query("posts")
-    .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
-    .collect();
-  const occupied = others.filter((o) => o._id !== post._id && o.status === "agendado").map((o) => o.scheduledFor);
   const ownData = hasOwnHourData(preferred, snapshot?.mediaAnalyzed);
   const nicheReason = (at: number) => {
     const match = suggestSlots(business?.niche, now, { count: 60, minLeadMin: 0, horizonDays: 14, hours }).find((x) => x.at === at);
@@ -466,6 +481,26 @@ export async function approvePost(
   return { scheduledFor };
 }
 
+const recentOfBusiness = (ctx: Pick<QueryCtx, "db">, businessId: Id<"businesses">) =>
+  ctx.db
+    .query("posts")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .order("desc")
+    .take(200);
+
+/**
+ * F5: "Publicar agora" é do dono e passa por cima do ritmo (3 h entre posts, 3 por dia) e do título repetido,
+ * mas ele fica sabendo. Devolve "; atenção: …" para somar à resposta (vazio = tudo certo).
+ */
+export async function publishPaceNote(ctx: Pick<QueryCtx, "db">, post: Doc<"posts">): Promise<string> {
+  const others = await recentOfBusiness(ctx, post.businessId);
+  const now = Date.now();
+  const warning = paceWarning(now, takenTimes(others, post._id));
+  const dup = duplicateTitleOf(post, others, now);
+  const notes = [warning ?? "", dup ? `o título é igual ao de "${dup.title}", publicado há menos de 48 h` : ""].filter(Boolean);
+  return notes.length ? `; atenção: ${notes.join("; ")}` : "";
+}
+
 /** Escolha do dono ao aprovar: publicar já, no horário sugerido ou num horário dele (ms). */
 export type ApprovalChoice = "agora" | "sugerido" | number;
 
@@ -492,8 +527,9 @@ export async function approveWithChoice(
     if (verdict) throw new ConvexError(blockedApproveMessage(verdict.reason));
     post = (await ctx.db.get(post._id))!;
     if (choice === "agora") {
+      const pace = await publishPaceNote(ctx, post);
       await approvePost(ctx, post, { now: true, owner });
-      return `aprovado e ${nowText}`;
+      return `aprovado e ${nowText}${pace}`;
     }
     const { scheduledFor } = await approvePost(ctx, post, { ...(typeof choice === "number" ? { at: choice } : {}), owner });
     // M10: horário escolhido pelo dono com a casa fechada não é bloqueado, mas o retorno avisa.
@@ -507,8 +543,9 @@ export async function approveWithChoice(
     if (post.scheduledFor <= Date.now() && Date.now() - post.scheduledFor < 5 * 60000 && !post.publishBlock)
       throw new ConvexError("Esse post já está saindo agora.");
     await ctx.db.patch(post._id, { ownerChoice: { at: Date.now(), ...owner } });
+    const pace = await publishPaceNote(ctx, post);
     await publishPostNow(ctx, (await ctx.db.get(post._id))!);
-    return nowText;
+    return `${nowText}${pace}`;
   }
   if (choice === "sugerido") return `esse post já está agendado para ${formatWhenBr(post.scheduledFor)}`;
   await reschedulePost(ctx, post, choice, owner);
@@ -713,11 +750,42 @@ export async function applyVideoRender(ctx: MutationCtx, post: Doc<"posts">, sto
 
 /** Claim atômico: só uma execução de publish passa de "agendado" para "publicando". */
 export const claimPublish = internalMutation({
-  args: { postId: v.id("posts") },
-  handler: async (ctx, { postId }) => {
+  args: { postId: v.id("posts"), manual: v.optional(v.boolean()) },
+  handler: async (ctx, { postId, manual }) => {
     const post = await ctx.db.get(postId);
     if (!post || post.status !== "agendado") return false;
-    await ctx.db.patch(postId, { status: "publicando" });
+    // F5: disparo automático (horário sugerido, chat, autonomia) respeita o ritmo e não repete título.
+    // "Publicar agora" (manual) é o dono pedindo: passa, e o aviso foi dado na hora (publishPaceNote).
+    if (!manual) {
+      const now = Date.now();
+      const others = await recentOfBusiness(ctx, post.businessId);
+      const dup = duplicateTitleOf(post, others, now);
+      if (dup) {
+        await ctx.db.patch(postId, {
+          publishBlock: {
+            reason: `Título igual ao de “${dup.title}”, publicado há menos de 48 h. Mude o título ou toque em Publicar agora para confirmar.`,
+            at: now,
+          },
+        });
+        return false;
+      }
+      const taken = takenTimes(others, post._id);
+      if (paceProblem(now, taken)) {
+        const hours = await businessHours(ctx, post.businessId);
+        const next = nextPacedTime(now, taken, { isOpen: (t) => fitsOpeningHours(t, hours) });
+        await ctx.db.patch(postId, {
+          scheduledFor: next,
+          publishBlock: {
+            reason: `Remarquei para ${formatWhenBr(next)}: outro post saiu há pouco (3 h entre posts, até 3 por dia). Publicar agora passa na frente.`,
+            at: now,
+          },
+        });
+        await ctx.scheduler.runAt(next, internal.posts.publish, { postId });
+        return false;
+      }
+    }
+    // O aviso de ritmo/título já cumpriu o papel; a trava de promessa (se houver) fica para o publish conferir.
+    await ctx.db.patch(postId, { status: "publicando", ...(post.publishBlock && !isPromiseBlocked(post) ? { publishBlock: undefined } : {}) });
     return true;
   },
 });
@@ -1001,7 +1069,7 @@ export const publish = internalAction({
     if (!post || post.status !== "agendado") return;
     // Reagendamentos antigos (o dono mudou o horário ou já clicou em publicar): não antecipa.
     if (!manual && post.scheduledFor > Date.now() + 60000) return;
-    if (!(await ctx.runMutation(internal.posts.claimPublish, { postId }))) return;
+    if (!(await ctx.runMutation(internal.posts.claimPublish, { postId, manual }))) return;
     // Com render externo em andamento (Shotstack ou o MP4 do servidor, L20), espera o vídeo ficar pronto (até ~10 min).
     const reelPending = post.format === "reel" && post.render.status !== "pronto" && renderInFlight(post.serverRender, Date.now());
     // A10: idem para os JPEGs do feed gerados no servidor depois de aprovar fora do site.

@@ -19,7 +19,8 @@ import { libraryRows } from "./media";
 import { bestSlot, weekdayLabel } from "./lib/schedule";
 import { preferredHours, publishTextOf } from "./lib/instagram";
 import { hasOwnHourData, slotLabel, suggestSlots } from "./lib/postingTimes";
-import { openingHoursFromFacts } from "./lib/openingHours";
+import { fitsOpeningHours, openingHoursFromFacts } from "./lib/openingHours";
+import { nextPacedTime, takenTimes } from "./lib/publishPace";
 import { mentionsTheme, themeAskText, themeCore } from "./lib/theme";
 import { publicOffers } from "./lib/serviceRule";
 import { noDashes } from "./lib/writingStyle";
@@ -303,7 +304,8 @@ export const generate = internalAction({
         },
       );
       const recent: Doc<"posts">[] = await ctx.runQuery(internal.reports.recentPosts, { businessId });
-      const occupied = recent.filter((p) => p.status === "aprovacao" || p.status === "agendado").map((p) => p.scheduledFor);
+      // F5: horário ocupado = agendados, publicados e os sugeridos na fila (dos últimos 40, não só 8).
+      const occupied = takenTimes(posts, "", { queue: true });
       const trend = trendId ? trends.find((t) => t._id === trendId) : undefined;
       const insight = insightId ? insights.find((i) => i._id === insightId) : undefined;
       // Diário do dia: o que tem/acabou hoje, eventos e clima (só o que quem pediu pode ver).
@@ -413,8 +415,13 @@ export const generate = internalAction({
       const nicheSlot = ownData
         ? undefined
         : suggestSlots(business.niche, slotNow, { count: 1, occupied, minGapMs: 20 * 3600000, deadline: trend?.deadline, horizonDays: 13, hours })[0];
-      const slot = nicheSlot?.at ?? bestSlot(slotNow, trend?.deadline, occupied, ownHours, isFoodNiche(business.niche), hours);
-      const slotReason = nicheSlot?.reason ?? (ownData ? "público mais ativo na sua página" : "prazo curto ou agenda cheia: primeiro horário livre");
+      const rawSlot = nicheSlot?.at ?? bestSlot(slotNow, trend?.deadline, occupied, ownHours, isFoodNiche(business.niche), hours);
+      // F5: nunca no mesmo horário de outro post e no máximo 3 por dia (o teto conta só o que já está marcado).
+      const slot = nextPacedTime(rawSlot, occupied, {
+        committed: takenTimes(posts, "").concat(posts.filter((p) => p.status === "agendado").map((p) => p.scheduledFor)),
+        isOpen: (t) => fitsOpeningHours(t, hours),
+      });
+      const slotReason = slot !== rawSlot ? "próximo horário livre, com 3 h entre os posts" : nicheSlot?.reason ?? (ownData ? "público mais ativo na sua página" : "prazo curto ou agenda cheia: primeiro horário livre");
       await ctx.runMutation(internal.runs.log, { runId, line: `Horário: ${slotLabel(slot, slotNow)}, ${slotReason}` });
       // Formato decidido ANTES da IA (funil por objetivo + mix da semana + o que a biblioteca permite).
       const weekAgo = Date.now() - 7 * 86400000;

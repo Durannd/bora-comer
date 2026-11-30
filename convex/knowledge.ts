@@ -20,13 +20,14 @@ export const list = tenantQuery({
 
 export const add = tenantMutation({
   perm: "conhecimento_editar",
-  args: { kind, text: v.string() },
-  handler: async (ctx, { businessId, kind, text }) => {
+  // W11: `audience` opcional ("atendimento" = regra interna, fora da página pública e dos posts).
+  args: { kind, text: v.string(), audience: v.optional(v.union(v.literal("publico"), v.literal("atendimento"))) },
+  handler: async (ctx, { businessId, kind, text, audience }) => {
     const clean = text.trim().slice(0, 240);
     if (!clean) return;
     const count = (await listKnowledge(ctx, businessId)).length;
     if (count >= 40) throw new ConvexError("Limite de 40 itens na base de conhecimento.");
-    await ctx.db.insert("knowledge", { businessId, kind, text: clean, createdAt: Date.now() });
+    await ctx.db.insert("knowledge", { businessId, kind, text: clean, ...(audience ? { audience } : {}), createdAt: Date.now() });
   },
 });
 

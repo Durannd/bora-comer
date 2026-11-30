@@ -9,7 +9,8 @@ import { profileTextFor } from "./businesses";
 import { autoReplyDecision, brDayKey, type AutonomyMode, type AutonomyType } from "./lib/autonomy";
 import { publicReplyProblem } from "./lib/guards";
 import { isPraise } from "./lib/triage";
-import { computeStats } from "./lib/stats";
+import { computeStats, withOfficialRatings } from "./lib/stats";
+import { isFoodNiche } from "./lib/niche";
 import { newCode } from "./lib/clicks";
 import { docMutation, tenantMutation, tenantQuery } from "./lib/tenancy";
 import { BATCH_MAX, selectBatch, slaStats } from "./lib/triage";
@@ -36,7 +37,14 @@ export async function signalStats(ctx: QueryCtx, businessId: Id<"businesses">) {
     .query("signals")
     .withIndex("by_business", (q) => q.eq("businessId", businessId))
     .collect();
-  return computeStats(rows);
+  // Fonte única da nota: a oficial de cada canal (última coleta) + a média das guardadas como reserva.
+  const snaps = await ctx.db
+    .query("reputationSnapshots")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .order("desc")
+    .take(100);
+  const business = await ctx.db.get(businessId);
+  return withOfficialRatings(computeStats(rows), snaps, isFoodNiche(business?.niche));
 }
 
 export const list = tenantQuery({

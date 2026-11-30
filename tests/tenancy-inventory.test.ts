@@ -17,7 +17,7 @@ const RAW_ALLOWLIST = new Set([
   "tenancy.createBusiness",
   "businesses.bySlug", // devolve o negócio só para membros (null caso contrário)
   "businesses.publicPage", // página pública /n/<slug>: só página ativada, lista fechada de campos públicos (lib/publicPage)
-  "businesses.publicPages", // sitemap: só os slugs das páginas ativas (sem a demo)
+  "businesses.publicPages", // sitemap e llms.txt: slug, nome e se é a demo das páginas ativas
   "seed.resetDemo", // ops: ADMIN_TOKEN obrigatório (falha fechada)
   "preview.get", // link de prévia do WhatsApp: o token aleatório (48 h) é a permissão, só daquele post
   "preview.uploadUrl", // idem + teto de envios por link + orçamento do dia

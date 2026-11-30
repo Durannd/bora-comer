@@ -9,11 +9,12 @@ import { can } from "./lib/permissions";
 import {
   aggregateRating,
   buildFaq,
+  ifoodStoreUrl,
   instagramUrl,
+  publicInstagramHandle,
   PUBLIC_SLUG_RE,
   publicKnowledge,
   publicReviews,
-  safeHttpsUrl,
   slugify,
   type PublicPage,
 } from "./lib/publicPage";
@@ -165,7 +166,7 @@ export const publicPage = query({
       .first();
     if (!business || business.publicPageActive !== true) return null;
     const businessId = business._id;
-    const [knowledge, signals, faqRows, bio] = await Promise.all([
+    const [knowledge, signals, faqRows, bio, social] = await Promise.all([
       ctx.db.query("knowledge").withIndex("by_business", (q) => q.eq("businessId", businessId)).take(100),
       ctx.db.query("signals").withIndex("by_business", (q) => q.eq("businessId", businessId)).order("desc").take(400),
       ctx.db.query("faqEntries").withIndex("by_business", (q) => q.eq("businessId", businessId)).order("desc").take(50),
@@ -173,11 +174,17 @@ export const publicPage = query({
         .query("trackedLinks")
         .withIndex("by_business_origin", (q) => q.eq("businessId", businessId).eq("origin", "bio"))
         .first(),
+      ctx.db
+        .query("socialSnapshots")
+        .withIndex("by_business", (q) => q.eq("businessId", businessId))
+        .order("desc")
+        .first(),
     ]);
     const { offers, hours, about } = publicKnowledge(knowledge);
+    const handle = publicInstagramHandle(social?.username, business.ctas.instagram);
     const whatsappOk = Boolean(bio?.active && (bio.target === "exemplo" || business.ctas.whatsapp));
-    const instagram = instagramUrl(business.ctas.instagram);
-    const ifoodUrl = safeHttpsUrl(business.ctas.ifood);
+    const instagram = instagramUrl(handle);
+    const ifoodUrl = ifoodStoreUrl(business.ctas.ifood);
     const highlights = business.menuHighlights.slice(0, 12);
     const published = faqRows.filter((f) => f.status === "publicada").map((f) => ({ question: f.question, answer: f.answer }));
     const lastFaq = faqRows.find((f) => f.status === "publicada")?.updatedAt ?? 0;
@@ -206,7 +213,7 @@ export const publicPage = query({
         offers,
         hours,
         hasWhatsapp: whatsappOk,
-        instagram: business.ctas.instagram?.trim() || null,
+        instagram: handle,
         hasIfood: Boolean(ifoodUrl),
       }),
       reviews: publicReviews(signals),
@@ -222,9 +229,13 @@ export const publicPage = query({
 /** Páginas públicas ativas para o sitemap (só slug; a demo fica de fora: dados fictícios não vão para o Google). */
 export const publicPages = query({
   args: {},
-  handler: async (ctx): Promise<Array<{ slug: string }>> => {
+  // W04/W05: a demo também vem (marcada): o llms.txt da raiz lista todas as páginas no ar; o sitemap só as
+  // indexáveis (a da demo é noindex, dados fictícios).
+  handler: async (ctx): Promise<Array<{ slug: string; name: string; demo: boolean }>> => {
     const rows = await ctx.db.query("businesses").withIndex("by_public_slug", (q) => q.gt("publicSlug", "")).take(500);
-    return rows.filter((b) => b.publicPageActive === true && !b.isDemo && b.publicSlug).map((b) => ({ slug: b.publicSlug! }));
+    return rows
+      .filter((b) => b.publicPageActive === true && b.publicSlug)
+      .map((b) => ({ slug: b.publicSlug!, name: b.name, demo: Boolean(b.isDemo) }));
   },
 });
 

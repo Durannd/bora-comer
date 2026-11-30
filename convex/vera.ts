@@ -17,6 +17,7 @@ import { isFoodNiche, offerNoun } from "./lib/niche";
 import { cut } from "./lib/text";
 import { ensureWhy, normalizeSteps, parseDelegate, type DelegateAgent, type PlanKind } from "./lib/plan";
 import { buildPrompts, domainKind, mentions, summarize, type PromptResult, type VisibilitySummary } from "./lib/visibility";
+import { plural } from "../lib/plural";
 
 const SAMPLES = () => Math.min(5, Math.max(1, Number(process.env.VISIBILITY_SAMPLES ?? 2)));
 
@@ -348,7 +349,7 @@ export function ruleRecommendations(
   if (recentReviews < 8)
     recs.push({
       title: `Pedir avaliações que citem o ${business.menuHighlights[0] ?? `${offer.singular} principal`} e o bairro`,
-      detail: `Só ${recentReviews} avaliações nos últimos 30 dias. Recência e menções a ${offer.plural}/bairro alimentam as respostas de IA. A Lia manda o pedido a clientes satisfeitos (sem incentivo).`,
+      detail: `Só ${plural(recentReviews, "avaliação", "avaliações")} nos últimos 30 dias. Recência e menções a ${offer.plural}/bairro alimentam as respostas de IA. A Lia manda o pedido a clientes satisfeitos (sem incentivo).`,
       owner: "lia",
       impact: 2,
       effort: 1,

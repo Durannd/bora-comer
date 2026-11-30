@@ -22,12 +22,13 @@ export function isPraise(s: TriageSignal): boolean {
 const H = 3600000;
 
 /**
- * Quando o sinal entrou na fila (derivado, não gravado): o exemplo (seed) usa a data da avaliação, que já
- * tem atrasos realistas; o importado usa max(data, chegada), porque avaliação antiga importada agora entra
- * na fila agora (sem isso o SLA daria anos).
+ * Quando o sinal entrou na fila (derivado, não gravado): max(data, chegada ao app) para todos. Avaliação
+ * antiga importada agora entra na fila agora (sem isso o SLA daria anos). F2a (L05): o exemplo (seed) segue
+ * a mesma regra; antes ele usava a data da avaliação e mostrava "atrasada · 5 dias" num app "medindo desde"
+ * dois dias atrás, enquanto uma avaliação real de 3 dias dizia "atrasada · 13 h".
  */
 export function firstSeenAt(s: { date: number; _creationTime: number; collectedVia?: string }): number {
-  return s.collectedVia === "seed" ? s.date : Math.max(s.date, s._creationTime);
+  return Math.max(s.date, s._creationTime);
 }
 
 /** Prazo para aprovar: negativa/cobrança/RA 24 h, neutra ou pergunta 48 h (elogio 72 h, mas elogio não conta como atrasado). */

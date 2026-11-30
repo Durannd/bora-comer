@@ -32,6 +32,14 @@ export function overdue<T extends CounterSignal & { date: number; _creationTime:
   return signals.filter((s) => isOverdue(s, now));
 }
 
+/**
+ * "N pendências esperando você" (Hoje): cada avaliação sem resposta e cada post conta 1, igual à lista
+ * e às telas de Avaliações e Posts (antes as avaliações viravam 1 linha só: 15 + 12 aparecia como 13).
+ */
+export function pendingCount(input: { needsYou: number; latePosts: number; waitingPosts: number }): number {
+  return Math.max(0, input.needsYou) + Math.max(0, input.latePosts) + Math.max(0, input.waitingPosts);
+}
+
 export function approvedReplies<T extends CounterSignal>(signals: T[]): T[] {
   return signals.filter((s) => !s.competitorId && s.replyStatus === "aprovada");
 }

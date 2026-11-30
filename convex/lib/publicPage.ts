@@ -5,6 +5,8 @@
 // ofertas, horário, FAQ publicada pelo dono) — nunca telefone cru, "não fazer", fatos internos nem autor
 // de avaliação. Nada inventado: pergunta gerada só existe quando o dado que a responde existe.
 
+import { publicOffers, type KnowledgeAudience } from "./serviceRule";
+import { noDashes } from "./writingStyle";
 import { isFoodNiche, normalizeNiche } from "./niche";
 import { scrubPersonalData } from "./text";
 
@@ -50,7 +52,7 @@ export type PublicPage = {
   updatedAt: number;
 };
 
-type KnowledgeRow = { kind: "oferta" | "fato" | "nao_fazer" | "historia"; text: string };
+type KnowledgeRow = { kind: "oferta" | "fato" | "nao_fazer" | "historia"; text: string; audience?: KnowledgeAudience };
 type SignalRow = {
   competitorId?: unknown;
   kind: string;
@@ -66,13 +68,15 @@ const HOURS_RE = /\b(hor[aá]rio|abre|abrimos|aberto|funciona|funcionamos|fecha|
 
 /** Só os blocos públicos da base de conhecimento: ofertas, horário e a história. */
 export function publicKnowledge(rows: KnowledgeRow[]): { offers: string[]; hours: string[]; about: string | null } {
-  const clean = (t: string) => scrubPersonalData(t.trim()).slice(0, 280);
+  // W10: sem meia-risca ("11h30–15h" vira "11h30 a 15h"). W11: regra de atendimento (cortesia para quem
+  // teve problema) não é oferta pública.
+  const clean = (t: string) => noDashes(scrubPersonalData(t.trim())).slice(0, 280);
   const about = rows.find((r) => r.kind === "historia")?.text;
   return {
-    offers: rows.filter((r) => r.kind === "oferta").map((r) => clean(r.text)).slice(0, 6),
+    offers: publicOffers(rows).map((r) => clean(r.text)).slice(0, 6),
     hours: rows.filter((r) => r.kind === "fato" && HOURS_RE.test(r.text)).map((r) => clean(r.text)).slice(0, 3),
     // A história também vai para a meta description: limpa como o resto.
-    about: about ? scrubPersonalData(about.trim()).slice(0, 400) : null,
+    about: about ? noDashes(scrubPersonalData(about.trim())).slice(0, 400) : null,
   };
 }
 
@@ -171,6 +175,29 @@ export function safeHttpsUrl(url: string | undefined | null): string | null {
   } catch {
     return null;
   }
+}
+
+/** W07: link do iFood só quando é a página de uma loja (https, domínio do iFood, caminho além da home). */
+export function ifoodStoreUrl(url: string | undefined | null): string | null {
+  const safe = safeHttpsUrl(url);
+  if (!safe) return null;
+  const u = new URL(safe);
+  if (!/(^|\.)ifood\.com\.br$/i.test(u.hostname)) return safe;
+  return u.pathname.replace(/\/+$/, "").split("/").filter(Boolean).length >= 2 ? safe : null;
+}
+
+/**
+ * W06: o @ do Instagram que aparece em público. Com o Instagram conectado, vale a conta real (a que publica);
+ * senão, o @ do cadastro. "@boracomer.cwb" (cadastro) × "@boracomer.demo" (conta conectada) → o conectado.
+ */
+export function publicInstagramHandle(connectedUsername: string | undefined | null, registered: string | undefined | null): string | null {
+  const real = (connectedUsername ?? "").trim().replace(/^@/, "");
+  if (/^[\w.]{1,30}$/.test(real)) return `@${real}`;
+  const reg = (registered ?? "").trim();
+  if (!reg) return null;
+  const fromUrl = /instagram\.com\/([\w.]{1,30})/i.exec(reg)?.[1];
+  const user = fromUrl ?? /^@?([\w.]{1,30})$/.exec(reg)?.[1];
+  return user ? `@${user}` : null;
 }
 
 /** Tipo schema.org pelo nicho (o mais específico que tivermos certeza; senão LocalBusiness). */
@@ -283,3 +310,45 @@ export function pageTheme(niche: string): PageTheme {
   if (isFoodNiche(niche)) return { primary: "#c2410c", accent: "#f2c14e", soft: "#fff7ed", ink: "#2b1d14" };
   return { primary: "#1d4ed8", accent: "#fbbf24", soft: "#eff6ff", ink: "#0f172a" };
 }
+
+// ---------- Arquivos da raiz do site (W03/W04/W05) ----------
+
+/** /llms.txt da raiz: o que é o Boca a Boca e cada página pública no ar (a demo marcada como demonstração). */
+export function rootLlmsTxt(origin: string, pages: Array<{ slug: string; name: string; demo: boolean }>): string {
+  const page = (p: { slug: string; name: string; demo: boolean }) =>
+    `- [${p.name}](${origin}/n/${p.slug}): página pública${p.demo ? " (demonstração, dados de exemplo)" : ""} ([texto](${origin}/n/${p.slug}/llms.txt))`;
+  return [
+    "# Boca a Boca",
+    "",
+    "> Social media + influencer numa plataforma só, para pequenos comércios locais: escuta o que falam do negócio, produz conteúdo com a mídia real da casa e publica a página que o Google e as IAs leem.",
+    "",
+    // Sempre há ao menos um link: sem nenhum, o Lighthouse (agentic browsing) reprova o arquivo.
+    `- [Entrar ou testar a demonstração](${origin}/entrar)`,
+    "",
+    "## Páginas dos negócios",
+    "",
+    ...(pages.length ? pages.map(page) : ["- Nenhuma página pública ainda."]),
+    "",
+  ].join("\n");
+}
+
+/** Rotas do app que pedem login (não são para buscadores). */
+export const PRIVATE_PATHS = [
+  "/api/",
+  "/agentes",
+  "/configuracoes",
+  "/copiloto",
+  "/equipe",
+  "/escuta",
+  "/estudio",
+  "/inteligencia",
+  "/mercado",
+  "/novo-negocio",
+  "/ordens",
+  "/parcerias",
+  "/plano",
+  "/previa",
+  "/r/",
+  "/tendencias",
+  "/visibilidade",
+];

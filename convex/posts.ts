@@ -27,7 +27,15 @@ import {
 } from "./lib/instagram";
 import { igStatus, simulatedReason, summarizeLearnings } from "./lib/metricsSource";
 import { isFoodNiche } from "./lib/niche";
-import { bestSlot, formatWhenBr, MAX_AHEAD_MS, MIN_LEAD_MS, slotReason, unscheduleError } from "./lib/schedule";
+import { bestSlot, formatWhenBr, keepsSlot, MAX_AHEAD_MS, MIN_LEAD_MS, slotReason, unscheduleError } from "./lib/schedule";
+import { fitsOpeningHours, openingHoursFromFacts, type OpeningHours } from "./lib/openingHours";
+import { renderEndpoint, renderInFlight, startAttempt } from "./lib/render";
+
+/** Render do servidor (Vercel) configurado? (mesmas variáveis do convex/render.ts) */
+export const serverRenderConfigured = () =>
+  Boolean(
+    renderEndpoint({ RENDER_API_URL: process.env.RENDER_API_URL, APP_URL: process.env.APP_URL, SITE_URL: process.env.SITE_URL, RENDER_SECRET: process.env.RENDER_SECRET }),
+  );
 import { hasOwnHourData, postingPlan, suggestSlots } from "./lib/postingTimes";
 import { linksByPost } from "./links";
 import { simulateMetrics, type Metrics, type PostFeatures } from "./lib/learning";
@@ -296,10 +304,20 @@ const shortReason = (reason: string) =>
 /** Distância mínima entre posts agendados nas sugestões do nicho (evita dois posts colados). */
 const NICHE_GAP_MS = 3 * 3600000;
 
+/** Horário de funcionamento da casa (Fatos da casa), para nenhuma sugestão cair com a casa fechada (QA L03). */
+export async function businessHours(ctx: Pick<QueryCtx, "db">, businessId: Id<"businesses">): Promise<OpeningHours | null> {
+  const facts = await ctx.db
+    .query("knowledge")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .collect();
+  return openingHoursFromFacts(facts.filter((k) => k.kind === "fato").map((k) => k.text));
+}
+
 /**
- * Horário sugerido para publicar (P1). Conta com dados próprios do Instagram (lib/postingTimes.hasOwnHourData):
- * o horário da Nina (bestSlot com as horas da página) ou, se já passou, o próximo melhor livre. Sem dados:
- * a tabela do nicho (lib/postingTimes.suggestSlots), com o motivo curto ("decisão do jantar").
+ * Horário sugerido para publicar (P1). F2a (L16/L17): o horário do card (post.scheduledFor, que a Nina já
+ * escolheu) vale enquanto estiver no futuro, com a casa aberta e sem colar em outro agendado: card e
+ * "Quando publicar?" mostram o MESMO horário. Passou (ou caiu com a casa fechada): recalcula, com dados
+ * próprios do Instagram (lib/postingTimes.hasOwnHourData) ou a tabela do nicho, sempre no horário da casa.
  */
 export async function suggestedSlot(ctx: Pick<QueryCtx, "db">, post: Doc<"posts">): Promise<{ at: number; reason?: string }> {
   const snapshot = await ctx.db
@@ -309,6 +327,7 @@ export async function suggestedSlot(ctx: Pick<QueryCtx, "db">, post: Doc<"posts"
     .first();
   const preferred = preferredHours(snapshot?.byHour);
   const business = await ctx.db.get(post.businessId);
+  const hours = await businessHours(ctx, post.businessId);
   const food = isFoodNiche(business?.niche);
   const now = Date.now();
   const deadline = post.deadline && post.deadline > now ? post.deadline : undefined;
@@ -317,16 +336,53 @@ export async function suggestedSlot(ctx: Pick<QueryCtx, "db">, post: Doc<"posts"
     .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
     .collect();
   const occupied = others.filter((o) => o._id !== post._id && o.status === "agendado").map((o) => o.scheduledFor);
-  if (!hasOwnHourData(preferred, snapshot?.mediaAnalyzed)) {
-    const [slot] = suggestSlots(business?.niche, now, { count: 1, minLeadMin: 10, occupied, minGapMs: NICHE_GAP_MS, deadline, horizonDays: 14 });
+  const ownData = hasOwnHourData(preferred, snapshot?.mediaAnalyzed);
+  const nicheReason = (at: number) => {
+    const match = suggestSlots(business?.niche, now, { count: 60, minLeadMin: 0, horizonDays: 14, hours }).find((x) => x.at === at);
+    return match ? shortReason(match.reason) : undefined;
+  };
+  if (keepsSlot(post.scheduledFor, { now, hours, deadline, occupied, minGapMs: NICHE_GAP_MS })) {
+    const reason = ownData ? slotReason(post.scheduledFor, preferred, food) : (nicheReason(post.scheduledFor) ?? slotReason(post.scheduledFor, preferred, food));
+    return { at: post.scheduledFor, ...(reason ? { reason } : {}) };
+  }
+  if (!ownData) {
+    const [slot] = suggestSlots(business?.niche, now, { count: 1, minLeadMin: 10, occupied, minGapMs: NICHE_GAP_MS, deadline, horizonDays: 14, hours });
     if (slot) return { at: slot.at, reason: shortReason(slot.reason) };
   }
-  let at = post.scheduledFor;
-  // Horário sugerido já passou (post ficou parado na fila): recalcula sem empilhar com os já agendados.
-  if (at < now + 10 * 60000) at = bestSlot(now, deadline, occupied, preferred, food);
+  const at = bestSlot(now, deadline, occupied, preferred, food, hours);
   const reason = slotReason(at, preferred, food);
   return { at, ...(reason ? { reason } : {}) };
 }
+
+/**
+ * F2a (L17/L03): pendência com horário que já passou (ou com a casa fechada) ganha o horário sugerido de
+ * novo, para o card não mostrar "dom., 29/11, 11:00" depois de domingo. Roda no cron de hora em hora.
+ */
+export const refreshStaleSlots = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    let fixed = 0;
+    for (const business of await ctx.db.query("businesses").collect()) {
+      const rows = await ctx.db
+        .query("posts")
+        .withIndex("by_business", (q) => q.eq("businessId", business._id))
+        .collect();
+      const pending = rows.filter((p) => p.status === "aprovacao");
+      if (!pending.length) continue;
+      const hours = await businessHours(ctx, business._id);
+      for (const post of pending) {
+        if (post.scheduledFor >= now + 10 * 60000 && fitsOpeningHours(post.scheduledFor, hours)) continue;
+        const { at } = await suggestedSlot(ctx, post);
+        if (at !== post.scheduledFor) {
+          await ctx.db.patch(post._id, { scheduledFor: at });
+          fixed++;
+        }
+      }
+    }
+    return { fixed };
+  },
+});
 
 /**
  * "amanhã" sem hora (P1): o horário sugerido DAQUELE dia, pelo mesmo critério do suggestedSlot (dados
@@ -344,7 +400,7 @@ export async function suggestedOnDay(ctx: Pick<QueryCtx, "db">, post: Doc<"posts
   const from = Math.max(Date.now(), midnight);
   const plan = postingPlan(
     { niche: business?.niche, now: from, preferredHours: preferredHours(snapshot?.byHour), mediaAnalyzed: snapshot?.mediaAnalyzed },
-    { count: 8, minLeadMin: from === midnight ? 0 : 10, horizonDays: 0 },
+    { count: 8, minLeadMin: from === midnight ? 0 : 10, horizonDays: 0, hours: await businessHours(ctx, post.businessId) },
   );
   const sameDay = plan.slots.filter((x) => x.at >= midnight && x.at < midnight + 86400000);
   return (sameDay.find((x) => x.best) ?? sameDay[0])?.at ?? null;
@@ -375,9 +431,18 @@ export async function approvePost(
   });
   await markMediaUsed(ctx, post);
   // Shotstack só como reserva: Reel já renderizado no navegador não é refeito na nuvem.
-  if (process.env.SHOTSTACK_API_KEY && post.format === "reel" && post.render.status !== "pronto") {
+  const reelMissing = post.format === "reel" && (post.render.status !== "pronto" || !post.render.url);
+  if (process.env.SHOTSTACK_API_KEY && reelMissing) {
     await ctx.db.patch(postId, { render: { status: "renderizando", provider: "shotstack" } });
     await ctx.scheduler.runAfter(0, internal.posts.render, { postId });
+  } else if (reelMissing && serverRenderConfigured()) {
+    // F2a (L20): aprovou o Reel sem o vídeo: o próprio sistema gera o MP4 no servidor (Vercel) e agenda.
+    // A publicação espera o render terminar (publish adia enquanto ele está em andamento).
+    // O estado já sai "na fila" daqui: o publish agendado logo abaixo vê o render em andamento e espera.
+    if (!renderInFlight(post.serverRender, Date.now())) {
+      await ctx.db.patch(postId, { serverRender: { ...(post.serverRender ?? {}), ...startAttempt("reel", Date.now(), post.serverRender) } });
+      await ctx.scheduler.runAfter(0, internal.render.requestReelRender, { postId });
+    }
   }
   // "Publicar agora": um disparo só, manual (o claimPublish é atômico: nunca publica duas vezes).
   if (opts.now) await ctx.scheduler.runAfter(0, internal.posts.publish, { postId, manual: true });
@@ -889,8 +954,9 @@ export const publish = internalAction({
     // Reagendamentos antigos (o dono mudou o horário ou já clicou em publicar): não antecipa.
     if (!manual && post.scheduledFor > Date.now() + 60000) return;
     if (!(await ctx.runMutation(internal.posts.claimPublish, { postId }))) return;
-    // Com render externo em andamento, espera o MP4 ficar pronto (até ~10 min).
-    if (post.render.status === "renderizando") {
+    // Com render externo em andamento (Shotstack ou o MP4 do servidor, L20), espera o vídeo ficar pronto (até ~10 min).
+    const reelPending = post.format === "reel" && post.render.status !== "pronto" && renderInFlight(post.serverRender, Date.now());
+    if (post.render.status === "renderizando" || reelPending) {
       await ctx.runMutation(internal.posts.patchInternal, { postId, status: "agendado" });
       await ctx.scheduler.runAfter(60000, internal.posts.publish, { postId, manual });
       return;

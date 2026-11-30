@@ -1,6 +1,8 @@
 // Melhor horário de postagem: 18h (12h nos dias úteis, 11h no fim de semana como segunda opção), sem
 // ultrapassar o prazo da tendência e sem empilhar posts no mesmo horário. Comida: quinta a domingo (pico
 // pré-jantar/delivery); demais comércios: segunda a sábado.
+import { fitsOpeningHours, preOpeningSlots, type OpeningHours } from "./openingHours";
+
 const HOUR = 3600000;
 const TZ_OFFSET = -3 * HOUR; // Brasília
 const MIN_GAP = 20 * HOUR; // no máximo ~1 post por dia
@@ -15,7 +17,14 @@ export function weekdayLabel(ts: number): string {
  * `preferredHours`: horários que o Instagram REAL do negócio mostrou render mais (socialSnapshots.byHour,
  * via lib/instagram.preferredHours). Sem dado real, vale a regra padrão (de comida, se `food`).
  */
-export function bestSlot(now: number, deadline?: number, occupied: number[] = [], preferredHours: number[] = [], food = true): number {
+export function bestSlot(
+  now: number,
+  deadline?: number,
+  occupied: number[] = [],
+  preferredHours: number[] = [],
+  food = true,
+  openHours?: OpeningHours | null,
+): number {
   const free = (slot: number) => occupied.every((o) => Math.abs(o - slot) >= MIN_GAP);
   const urgent = deadline !== undefined && deadline - now < 72 * HOUR;
   for (let d = 0; d < 14; d++) {
@@ -25,12 +34,31 @@ export function bestSlot(now: number, deadline?: number, occupied: number[] = []
     for (const hour of hours) {
       const slot = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate(), hour, 0, 0) - TZ_OFFSET;
       const goodDay = (food ? [0, 4, 5, 6] : [1, 2, 3, 4, 5, 6]).includes(day) || urgent;
-      if (slot > now + HOUR && goodDay && (deadline === undefined || slot <= deadline) && free(slot)) return slot;
+      if (slot > now + HOUR && goodDay && fitsOpeningHours(slot, openHours) && (deadline === undefined || slot <= deadline) && free(slot)) return slot;
     }
+  }
+  // Casa com horário cadastrado e nenhum horário padrão cabendo: 1 h antes da próxima abertura livre.
+  if (openHours) {
+    const open = preOpeningSlots(openHours, now, 13).find((x) => x.at > now + HOUR && (deadline === undefined || x.at <= deadline) && free(x.at));
+    if (open) return open.at;
   }
   // Prazo curto: posta assim que possível, 1h antes do prazo, nunca no passado.
   if (deadline !== undefined) return Math.max(now + HOUR, deadline - HOUR);
   return now + 24 * HOUR;
+}
+
+/**
+ * O horário que o post já tem continua valendo? (F2a L16/L17): no futuro (10 min de folga), com a casa
+ * aberta, antes do prazo e sem colar num post já agendado. Senão, quem chama recalcula.
+ */
+export function keepsSlot(
+  at: number,
+  opts: { now: number; hours?: OpeningHours | null; deadline?: number; occupied?: number[]; minGapMs?: number },
+): boolean {
+  if (at < opts.now + 10 * 60000) return false;
+  if (opts.deadline !== undefined && at > opts.deadline) return false;
+  if (!fitsOpeningHours(at, opts.hours)) return false;
+  return (opts.occupied ?? []).every((o) => Math.abs(o - at) >= (opts.minGapMs ?? 0));
 }
 
 // ---------- P1: "quando publicar?" em linguagem natural (pt-BR, horário de Brasília) ----------

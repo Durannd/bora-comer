@@ -18,6 +18,10 @@ import { libraryRows } from "./media";
 import { bestSlot, weekdayLabel } from "./lib/schedule";
 import { preferredHours, publishTextOf } from "./lib/instagram";
 import { hasOwnHourData, slotLabel, suggestSlots } from "./lib/postingTimes";
+import { openingHoursFromFacts } from "./lib/openingHours";
+import { mentionsTheme, themeAskText, themeCore } from "./lib/theme";
+import { publicOffers } from "./lib/serviceRule";
+import { noDashes } from "./lib/writingStyle";
 import { ctaPhone, cut, scrubPlaceholderPhones, stringList } from "./lib/text";
 import { diaryContextBlock, soldOutLast, soldOutMentions, usesDiary } from "./lib/diary";
 import { pickFato, ratioLabel, stripFactRefs, type Dossie, type Fato, type Formato, type Meta } from "./lib/dossie";
@@ -41,6 +45,10 @@ import {
   REWRITE_SCHEMA,
   REWRITE_SYSTEM,
   rewritePrompt,
+  mergeFindings,
+  offersPromptBlock,
+  strictFindings,
+  strictFindingsIn,
   stripBlocked,
   textKey,
   type GuardProfile,
@@ -65,6 +73,8 @@ type Script = {
   /** Índice do fato do dossiê que motivou formato/ângulo (a Nina não escreve número livre). */
   dadoIndice?: number;
   metaAfetada?: string;
+  /** Pedido com tema (L01): a biblioteca tem mídia (ou item do cardápio) que sirva ao assunto? */
+  temaAtendido?: boolean;
 };
 
 const METAS: Meta[] = ["alcance", "engajamento", "seguidores", "cliques_whatsapp", "visibilidade_ia", "reputacao", "frequencia"];
@@ -129,6 +139,14 @@ const FALLBACK_PRINCIPLES = { reel: ["gancho_1_5s", "asmr_som", "cta_unico"], ou
 
 const FORMAT_NAME: Record<Formato, string> = { reel: "Reel", carrossel: "carrossel", foto: "foto" };
 
+export type FormatChooser = "dono" | "contra_ataque" | "vera" | "nutricao";
+const CHOOSER_LABEL: Record<FormatChooser, string> = {
+  dono: "Formato pedido por você",
+  contra_ataque: "Formato escolhido pelo contra-ataque (o que funciona para o concorrente)",
+  vera: "Formato escolhido pela Vera (conteúdo-resposta)",
+  nutricao: "Formato escolhido pela série de nutrição",
+};
+
 /**
  * Formato final: pedido explícito (contra-ataque, copiloto) > o que mais rende NESTA página (dossiê, 1,5x+)
  * > plano do funil. Sempre dentro do que a biblioteca permite (Reel 3+ mídias, carrossel 2+).
@@ -138,6 +156,8 @@ export function applyFormatChoice(
   forced: Formato | undefined,
   best: NonNullable<Dossie["instagram"]>["melhorFormato"] | undefined,
   mediaCount: number,
+  /** Quem escolheu o formato (L25): o dono, ou o fluxo que pediu o post (contra-ataque, Vera, série). */
+  chooser: FormatChooser = "dono",
 ): FormatPlan {
   const fits = (f: Formato) => (f === "reel" ? mediaCount >= 3 : f === "carrossel" ? mediaCount >= 2 : mediaCount >= 1);
   // O motivo do funil ("Objetivo: vender hoje → carrossel: …") contradiz o formato pedido: não vai junto.
@@ -146,7 +166,7 @@ export function applyFormatChoice(
       ...plan,
       format: forced,
       structure: STRUCTURE[forced],
-      reason: `Formato pedido: ${FORMAT_NAME[forced]} (para ${OBJECTIVE_LABEL[plan.objective]}, o plano sugeria ${FORMAT_NAME[plan.format]}).`,
+      reason: `${CHOOSER_LABEL[chooser]}: ${FORMAT_NAME[forced]} (para ${OBJECTIVE_LABEL[plan.objective]}, o plano sugeria ${FORMAT_NAME[plan.format]}).`,
     };
   if (!forced && best && best.ratio >= 1.5 && best.format !== plan.format && fits(best.format))
     return {
@@ -275,6 +295,9 @@ export const generate = internalAction({
               : highlight
                 ? `Destaque do dia: ${highlight} (o dono anotou no diário que tem hoje)`
                 : `Post de destaque do ${isFoodNiche(business.niche) ? "prato" : "produto ou serviço"} mais elogiado`;
+      // F2a (L01): o tema pedido manda. Sem mídia nem item do cardápio que sirva, a Nina pergunta em vez de
+      // trocar o assunto em silêncio ("pão de queijo" virava "Terça do Smash").
+      const themeAsked = asked && !directed && !trend && !insight && !chosen.length ? themeCore(asked) : undefined;
       const preferFonte: Fato["fonte"] | undefined = rival
         ? "concorrentes"
         : source?.kind === "vera"
@@ -314,14 +337,16 @@ export const generate = internalAction({
       const social = await ctx.runQuery(internal.instagram.latestInternal, { businessId });
       // Sem volume próprio suficiente, vale a tabela de horários do nicho (convex/lib/postingTimes).
       const ownHours = preferredHours(social?.byHour);
+      // F2a (L03): horário de funcionamento (Fatos da casa); nenhuma sugestão com a casa fechada.
+      const hours = openingHoursFromFacts(knowledge.filter((k) => k.kind === "fato").map((k) => k.text));
       const ownData = hasOwnHourData(ownHours, social?.mediaAnalyzed);
       const slotNow = Date.now();
       const nicheSlot = ownData
         ? undefined
-        : suggestSlots(business.niche, slotNow, { count: 1, occupied, minGapMs: 20 * 3600000, deadline: trend?.deadline, horizonDays: 13 })[0];
-      const slot = nicheSlot?.at ?? bestSlot(slotNow, trend?.deadline, occupied, ownHours, isFoodNiche(business.niche));
+        : suggestSlots(business.niche, slotNow, { count: 1, occupied, minGapMs: 20 * 3600000, deadline: trend?.deadline, horizonDays: 13, hours })[0];
+      const slot = nicheSlot?.at ?? bestSlot(slotNow, trend?.deadline, occupied, ownHours, isFoodNiche(business.niche), hours);
       const slotReason = nicheSlot?.reason ?? (ownData ? "público mais ativo na sua página" : "prazo curto ou agenda cheia: primeiro horário livre");
-      await ctx.runMutation(internal.runs.log, { runId, line: `Horário: ${slotLabel(slot, slotNow)} — ${slotReason}` });
+      await ctx.runMutation(internal.runs.log, { runId, line: `Horário: ${slotLabel(slot, slotNow)}, ${slotReason}` });
       // Formato decidido ANTES da IA (funil por objetivo + mix da semana + o que a biblioteca permite).
       const weekAgo = Date.now() - 7 * 86400000;
       const funnel = planFormat({
@@ -332,7 +357,9 @@ export const generate = internalAction({
         media: library.map((m) => ({ kind: m.kind === "video" ? "video" : "image", own: Boolean(m.storageId) && !m.publicPath })),
         weekFormats: recent.filter((p) => p.createdAt >= weekAgo && p.status !== "rejeitado").map((p) => p.format),
       });
-      const plan = applyFormatChoice(funnel, format, dossie.instagram?.melhorFormato, library.length);
+      const chooser: FormatChooser =
+        source?.kind === "contra_ataque" ? "contra_ataque" : source?.kind === "vera" ? "vera" : source?.kind === "nutricao" ? "nutricao" : "dono";
+      const plan = applyFormatChoice(funnel, format, dossie.instagram?.melhorFormato, library.length, chooser);
       await ctx.runMutation(internal.runs.log, { runId, line: `Formato: ${plan.reason}` });
       // Playbook: só os princípios que casam com o formato escolhido, o objetivo e a origem do post.
       const playbook = selectPrinciples({
@@ -351,11 +378,13 @@ export const generate = internalAction({
         try {
           script = await geminiJson<Script>({
             system: `Você é Nina, social media sênior do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). Público: ${business.audience}. Tom: ${business.tone}. Objetivo: ${business.goal}.${objetivo ? ` Objetivo DESTE post: ${cut(objetivo, 300)}.` : ""} CTAs disponíveis: ${JSON.stringify(business.ctas)}.
-REGRAS ANTI-SLOP: monte o conteúdo SOMENTE com as mídias da biblioteca (referencie pelo índice "media"); nunca proponha imagem ou vídeo gerado por IA; NUNCA prometa desconto, cupom, brinde, frete grátis ou prazo que não esteja no objetivo/CTAs do negócio; nada de "link na bio" se o CTA for WhatsApp (use o número); nada de clichês ("venha conferir", "não perca"). O gancho precisa funcionar nos 3 primeiros segundos e conversar com o público local.
-FORMATO OBRIGATÓRIO: ${plan.format} (objetivo: ${plan.objective}). ${plan.structure}
+REGRAS ANTI-SLOP: monte o conteúdo SOMENTE com as mídias da biblioteca (referencie pelo índice "media"); nunca proponha imagem ou vídeo gerado por IA; NUNCA prometa desconto, cupom, brinde, frete grátis, "sem taxa"/"sem comissão" ou prazo que não esteja nas OFERTAS VIGENTES abaixo; nada de "link na bio" se o CTA for WhatsApp (use o número); nada de clichês ("venha conferir", "não perca"). O gancho precisa funcionar nos 3 primeiros segundos e conversar com o público local.
+${themeAsked ? `TEMA PEDIDO PELO DONO (manda): "${cut(themeAsked, 120)}". Título, gancho e legenda são sobre esse assunto, com essas palavras; NUNCA troque por outro prato, produto ou oferta. temaAtendido: true se alguma mídia da biblioteca (descrição, tags ou itens) ou item do cardápio serve a esse assunto; false se não há nada que mostre isso (o sistema pergunta ao dono se ele quer mandar uma foto ou trocar de tema).
+` : ""}FORMATO OBRIGATÓRIO: ${plan.format} (objetivo: ${plan.objective}). ${plan.structure}
 Takes: use mídias DIFERENTES; o primeiro é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 2 e 3.5. overlay: texto curto na tela (até 6 palavras, pode ser vazio). caption: até 400 caracteres, com quebra de linha, termina com o CTA. hashtags: 3 a 6, locais e de nicho. CTA: priorize WhatsApp quando o objetivo for pedido direto${food ? "; iFood se for conveniência; reserva/visita para salão" : "; visita (ou reserva/agendamento) para ir até a loja"}. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (${food ? "som da chapa/salão" : "som real da loja ou do trabalho"}) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight, aos dados e ao princípio principal. principios: ids do PLAYBOOK que o roteiro realmente aplica (1 a 4).
 dadoIndice: o número [n] do FATO do dossiê que mais justifica o formato e o ângulo (ex.: "carrossel tem 2x o alcance de Reel na sua página", "a IA não cita seu delivery"); o rationale precisa citar esse fato com as palavras dele e dizer por que o post ataca esse gap; metaAfetada: a meta que o post quer mexer. Sem fatos, dadoIndice = -1.
 RODÍZIO: evite mídias com "usos" alto ou "usadaHaDias" pequeno; prefira as nunca usadas quando servirem ao brief. Não repita a mesma mídia em dois takes.
+${offersPromptBlock(guardProfileOf(business, knowledge))}
 DOSSIÊ DO NEGÓCIO (dados reais de Instagram, IA, concorrentes, avaliações, tendências e cliques):
 ${dossie.texto || "sem dados ainda"}
 O post vai ao ar numa ${weekdayLabel(slot)}. Não use "sextou"/"fim de semana" se não for o dia certo. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/itens; ${food ? "não chame churrasqueira de chapa nem costela de smash" : "não chame um produto ou serviço pelo nome de outro"}). Regionalismo no máximo uma vez por legenda.
@@ -423,7 +452,15 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
                 }),
               },
             ],
-            schema: { ...schema, properties: { ...schema.properties, format: { type: "STRING", enum: [plan.format] } } },
+            schema: {
+              ...schema,
+              required: themeAsked ? [...schema.required, "temaAtendido"] : schema.required,
+              properties: {
+                ...schema.properties,
+                format: { type: "STRING", enum: [plan.format] },
+                ...(themeAsked ? { temaAtendido: { type: "BOOLEAN" } } : {}),
+              },
+            },
             temperature: 0.6,
           });
         } catch (error) {
@@ -431,6 +468,16 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
             runId,
             line: `LLM indisponível (${(error as Error).message.slice(0, 120)}). Usando modo determinístico`,
           });
+        }
+      }
+      if (script && themeAsked) {
+        const said = `${script.title} ${script.hook} ${script.caption} ${(script.takes ?? []).map((t) => t.overlay).join(" ")}`;
+        if (script.temaAtendido === false || !mentionsTheme(said, themeAsked)) {
+          await ctx.runMutation(internal.runs.log, {
+            runId,
+            line: script.temaAtendido === false ? "Tema pedido sem mídia na biblioteca: pergunto ao dono" : `Roteiro fugiu do tema ("${cut(script.title, 60)}"): pergunto ao dono`,
+          });
+          throw new ConvexError(themeAskText(themeAsked));
         }
       }
       if (!script) script = fallbackScript(brief, library, business, plan);
@@ -460,8 +507,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       if (!takes.length) throw new ConvexError("O roteiro não usou nenhuma mídia válida da biblioteca. Tente de novo.");
 
       // Trava anti-promessa: oferta/prazo citado na legenda precisa existir no perfil do negócio.
-      const profileText = `${business.goal} ${JSON.stringify(business.ctas)} ${knowledge
-        .filter((k) => k.kind === "oferta")
+      const profileText = `${business.goal} ${JSON.stringify(business.ctas)} ${publicOffers(knowledge)
         .map((k) => k.text)
         .join(" ")}`;
       // QA-F1: a MESMA trava da publicação (regra → cadastro/canal → juiz), sobre o texto como vai ser gravado.
@@ -472,18 +518,32 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       const hashtags = stringList(script.hashtags, 6, 40).map((h) => (h.startsWith("#") ? h : `#${h}`));
       const guardProfile = guardProfileOf(business, knowledge);
       const gated = () => publishTextOf({ caption: script.caption, hook: script.hook, hashtags, takes });
+      // F2a (L04): além da trava da publicação, a régua estrita da tela (só as ofertas cadastradas; o objetivo
+      // "sem comissão" não libera "sem taxa"), sobre o texto que o card mostra (legenda, gancho e CTA).
+      const shown = () => [...piecesOfDraft(script.caption, script.hook, takes), { id: "cta", text: script.ctaText }];
       let check = await checkPromises(ctx, businessId, gated(), guardProfile);
-      if (check.blocked.length) {
-        const before = check.blocked.map((f) => f.label);
-        const fixed = await rewritePieces(piecesOfDraft(script.caption, script.hook, takes), check.blocked, guardProfile);
+      let pending = mergeFindings(check.blocked, strictFindingsIn(shown(), guardProfile));
+      if (pending.length) {
+        const before = [...new Set(pending.map((f) => f.label))];
+        const fixed = await rewritePieces(shown(), pending, guardProfile);
         applyDraftPieces(fixed, script, takes);
+        script.ctaText = cut(fixed.find((p) => p.id === "cta")?.text || script.ctaText, 80);
+        // Uma retentativa só: o que ainda sobrar da régua estrita sai no corte determinístico (a frase vai embora).
+        const left = strictFindingsIn(shown(), guardProfile);
+        if (left.length) {
+          const cutPieces = stripBlocked(shown(), left);
+          applyDraftPieces(cutPieces, script, takes);
+          const cta = cutPieces.find((p) => p.id === "cta")?.text;
+          script.ctaText = cut(cta && !strictFindings(cta, guardProfile).length ? cta : "Chama no WhatsApp", 80);
+        }
         check = await checkPromises(ctx, businessId, gated(), guardProfile);
+        pending = mergeFindings(check.blocked, strictFindingsIn(shown(), guardProfile));
         await ctx.runMutation(internal.runs.log, {
           runId,
-          line: `Trava: reescrevi a frase com ${before.join(", ")}${check.blocked.length ? " (ainda precisa de revisão)" : ""}`,
+          line: `Trava: reescrevi a frase com ${before.join(", ")}${pending.length ? " (ainda precisa de revisão)" : ""}`,
         });
       }
-      const promises = check.blocked.map((f) => f.label);
+      const promises = [...new Set(pending.map((f) => f.label))];
       const doubts = doubtNotes(check.doubts);
       // Consistência: destaque (prato, produto ou serviço) citado precisa aparecer em alguma mídia usada; clichês denunciam voz fraca.
       const usedMedia = takes.map((t) => library.find((m) => m._id === t.mediaId)).filter((m): m is Doc<"media"> => Boolean(m));
@@ -544,13 +604,13 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         audio: { kind: script.audioKind, name: cut(script.audioName, 100) },
         scheduledFor: slot,
         deadline: trend?.deadline,
-        rationale: cut(rationale, 400),
+        rationale: cut(noDashes(rationale), 400),
         principles: validPrincipleIds(script.principios, 4),
         formatPlan: { objective: plan.objective, reason: plan.reason, suggestions: plan.suggestions, trialReel: plan.trialReel },
         ...(diary.guestUserId ? { createdByUserId: diary.guestUserId } : {}),
       });
       if (usedDiary) await ctx.runMutation(internal.nina.markUsedDiary, { postId });
-      await ctx.runMutation(internal.runs.log, { runId, line: `Estilo: ${LOOKS[lookPick.id].label} — ${cut(lookPick.reason, 120)}` });
+      await ctx.runMutation(internal.runs.log, { runId, line: `Estilo: ${LOOKS[lookPick.id].label}: ${cut(lookPick.reason, 120)}` });
       if (doubts.length) await ctx.runMutation(internal.posts.setPromiseReview, { postId, textKey: textKey(gated()), notes: doubts });
       await ctx.runMutation(internal.nina.annotate, {
         postId,
@@ -584,7 +644,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
             await ctx.runMutation(internal.nina.setCharacterScript, { postId, characterScript });
             await ctx.runMutation(internal.runs.log, {
               runId,
-              line: `Personagem: ${characterScript.lines.length ? `${characterScript.lines.length} fala(s)` : "fora deste post"} — ${cut(characterScript.reason, 120)}`,
+              line: `Personagem: ${characterScript.lines.length ? `${characterScript.lines.length} fala(s)` : "fora deste post"}: ${cut(characterScript.reason, 120)}`,
             });
           }
         } catch (error) {

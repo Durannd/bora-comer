@@ -1,6 +1,7 @@
 // Nutrição dos seguidores: série semanal de conteúdo em funil, montada a partir do dossiê.
 // descoberta (tendência) → educação (benchmark/IA) → prova social (avaliações) → oferta (link /r/ rastreado).
 import type { Dossie } from "./dossie";
+import { plural } from "../../lib/plural";
 
 export type Etapa = "descoberta" | "educacao" | "prova_social" | "oferta";
 export const ETAPAS: Etapa[] = ["descoberta", "educacao", "prova_social", "oferta"];
@@ -70,7 +71,7 @@ export function nurtureSeries(d: Dossie, business: { name: string; menuHighlight
       dueLabel: "sexta",
       steps: ["Escolher 2 a 3 avaliações reais em Avaliações", "Pedir o carrossel para a Nina", "Aprovar em Posts"],
       estMinutes: 15,
-      why: elogio ? `${elogio.count} avaliações elogiam o ${elogio.tema}` : "Opinião de cliente convence mais que a da casa",
+      why: elogio ? `${plural(elogio.count, "avaliação elogia", "avaliações elogiam")} o ${elogio.tema}` : "Opinião de cliente convence mais que a da casa",
       expectedImpact: "Mais confiança de quem está decidindo",
     },
     {
@@ -82,7 +83,7 @@ export function nurtureSeries(d: Dossie, business: { name: string; menuHighlight
       dueLabel: "sábado",
       steps: ["Gerar o link rastreado desta ação", "Pedir o post para a Nina com o link", "Aprovar em Posts"],
       estMinutes: 10,
-      why: top ? `"${top.label}" já levou ${top.clicks} cliques no WhatsApp em 30 dias`.slice(0, 220) : "Sem chamado claro, o seguidor nutrido não vira pedido",
+      why: top ? `"${top.label}" já levou ${plural(top.clicks, "clique", "cliques")} no WhatsApp em 30 dias`.slice(0, 220) : "Sem chamado claro, o seguidor nutrido não vira pedido",
       expectedImpact: "Cliques reais no WhatsApp, medidos pelo link /r/",
     },
   ];

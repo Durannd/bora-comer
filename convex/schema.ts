@@ -446,6 +446,8 @@ export default defineSchema({
     businessId: v.id("businesses"),
     kind: v.union(v.literal("oferta"), v.literal("fato"), v.literal("nao_fazer"), v.literal("historia")),
     text: v.string(),
+    // W11: oferta pública (página e posts) x regra de atendimento (só a Lia usa). Sem o campo, lib/serviceRule decide pelo texto.
+    audience: v.optional(v.union(v.literal("publico"), v.literal("atendimento"))),
     createdAt: v.number(),
   }).index("by_business", ["businessId", "createdAt"]),
 

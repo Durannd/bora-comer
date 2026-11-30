@@ -97,7 +97,7 @@ export function heuristicReply(r: ReplyInput, whatsapp?: string | null): string 
 }
 
 /** Regras de resposta pública para o prompt da Lia. */
-export function replyRules(opts: { tone: string; menu: string[]; whatsapp?: string | null; niche?: string }): string {
+export function replyRules(opts: { tone: string; menu: string[]; whatsapp?: string | null; niche?: string; name?: string }): string {
   const contato = whatsappRef(opts.whatsapp);
   // Sem nicho informado, mantém o texto de comida (compatível com quem ainda não passa o nicho).
   const food = opts.niche === undefined || isFoodNiche(opts.niche);
@@ -111,16 +111,72 @@ export function replyRules(opts: { tone: string; menu: string[]; whatsapp?: stri
 - Fonte Google ou iFood não tem "direct": não mande ninguém para o direct; use o WhatsApp. Instagram pode usar direct.
 - Nunca prometa brinde, desconto ou cupom; reembolso só como "estorno conforme a política", depois de conferir.
 - Nunca escreva números de telefone além do que está nestas regras.
-- Elogio: agradecimento curto e caloroso, citando o ${food ? "prato" : "produto ou serviço"} mencionado.`;
+- Elogio: agradecimento curto e caloroso, citando o ${food ? "prato" : "produto ou serviço"} mencionado.
+- Toda resposta cita o ${food ? "prato" : "produto ou serviço"} ou o problema concreto que a pessoa escreveu, com as palavras dela (ex.: "o bacon que faltou no seu smash")${opts.name ? `, e fala como a equipe do ${opts.name} (o nome da casa aparece uma vez)` : ""}.
+- Proibido texto genérico de IA: ${REPLY_CLICHE_EXAMPLES.join(", ")}.`;
+}
+
+// ---------- L13: resposta que cita o caso concreto, sem clichê ----------
+
+const REPLY_CLICHE_EXAMPLES = [
+  '"vamos levar em consideração"',
+  '"futuras melhorias"',
+  '"estamos trabalhando para melhorar"',
+  '"sua opinião é muito importante"',
+  '"agradecemos o feedback"',
+  '"lamentamos o ocorrido"',
+  '"sua experiência"',
+];
+const REPLY_CLICHES =
+  /levar(emos)? (isso )?em considera|futuras melhorias|estamos trabalhando (para|pra) melhorar|sua opini[aã]o [eé] (muito )?(importante|valiosa)|agradecemos (o|seu|pelo) (feedback|retorno)|lamentamos o ocorrido|sua experi[eê]ncia|nossa log[ií]stica|sempre buscando melhorar|feedback [eé] (muito )?importante/i;
+
+const REPLY_STOP = new Set(
+  "muito mais para pela pelo como quando sempre aqui esse essa isso dessa desse demais tudo nada todo toda foram estava estavam achei acho gostei adorei amei pedido pedi veio chegou sabor bom boa otimo otima melhor".split(" "),
+);
+const words = (t: string) =>
+  normalizeTag(t)
+    .replace(/[^a-z0-9 ]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 5 && !REPLY_STOP.has(w));
+
+export type ReplyIssue = "cliche" | "sem_caso_concreto" | "sem_nome";
+
+/** O rascunho cita o caso (prato do cardápio ou palavra da avaliação), sem clichê e com o nome da casa? */
+export function replyIssues(draft: string, r: ReplyInput, opts: { name?: string; menu?: string[] } = {}): ReplyIssue[] {
+  const d = normalizeTag(draft);
+  const out: ReplyIssue[] = [];
+  if (REPLY_CLICHES.test(draft)) out.push("cliche");
+  const menuHit = (opts.menu ?? []).some((m) => words(m).some((w) => d.includes(w)) && normalizeTag(r.text).includes(words(m)[0] ?? "\u0000"));
+  const reviewHit =
+    words(r.text).some((w) => d.includes(w.slice(0, Math.max(5, w.length - 2)))) ||
+    (r.themes ?? []).some((th) => (THEMES[th] ?? []).some((k) => k.length >= 4 && d.includes(k) && normalizeTag(r.text).includes(k)));
+  if (!menuHit && !reviewHit) out.push("sem_caso_concreto");
+  if (opts.name && !d.includes(normalizeTag(opts.name))) out.push("sem_nome");
+  return out;
 }
 
 /**
- * Trava pós-LLM: troca telefone de exemplo e, em cobrança, rejeita rascunho que invente valor/prazo
- * ou convide a voltar (cai no texto determinístico).
+ * Trava pós-LLM (L13): tira as frases-clichê ("Vamos levar em consideração para futuras melhorias") e
+ * garante o nome da casa. Citar o caso concreto fica com o prompt (replyRules): frase inventada aqui soava
+ * pior que o clichê. Sem nada além do clichê, fica o texto original (quem chama cai no determinístico).
  */
-export function sanitizeReply(draft: string, r: ReplyInput, whatsapp?: string | null): string {
+export function polishReply(draft: string, r: ReplyInput, opts: { name?: string; menu?: string[] } = {}): string {
+  const kept = draft
+    .split(/(?<=[.!?])\s+/)
+    .filter((s) => !REPLY_CLICHES.test(s))
+    .join(" ")
+    .trim();
+  let out = kept || draft.trim();
+  const positive = r.sentiment === "positivo" || (typeof r.rating === "number" && r.rating >= 4);
+  if (opts.name && out && !normalizeTag(out).includes(normalizeTag(opts.name)))
+    out = `${out} ${positive ? `Abraço da equipe ${opts.name}!` : `Equipe ${opts.name}.`}`;
+  return out;
+}
+
+export function sanitizeReply(draft: string, r: ReplyInput, whatsapp?: string | null, polish?: { name?: string; menu?: string[] }): string {
   let out = scrubPlaceholderPhones(draft.trim());
   if (!out) return out;
+  if (polish) out = polishReply(out, r, polish);
   if (isBillingComplaint(r)) {
     const reviewMoney = /r\$\s*\d/i.test(r.text);
     const invented = (!reviewMoney && /r\$\s*\d|\d+\s*%/i.test(out)) || /\b\d+\s*(dias?|horas?)\s+(u|ú)teis|\bem até \d+/i.test(out);

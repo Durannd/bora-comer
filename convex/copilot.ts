@@ -16,16 +16,19 @@ import { listData as listInsights } from "./insights";
 import { latestData as instagramLatest } from "./instagram";
 import { preferredHours } from "./lib/instagram";
 import { NICHE_TIMES, postingPlan } from "./lib/postingTimes";
+import { openingHoursFromFacts } from "./lib/openingHours";
+import { noDashes } from "./lib/writingStyle";
+import { plural } from "../lib/plural";
 import { integrationStatusList } from "./integrations";
 import { listKnowledge } from "./knowledge";
 import { listData as listCreators } from "./parcerias";
-import { learningsForData, listData as listPosts } from "./posts";
+import { learningsForData, listData as listPosts, serverRenderConfigured } from "./posts";
 import { recentData as recentRuns } from "./runs";
 import { listSignals, signalStats } from "./signals";
 import { listData as listTrends } from "./trends";
 import { latestData as veraLatest } from "./vera";
 import { GEMINI_MODEL, GeminiError, geminiJson, hasGemini, isRetryable } from "./lib/gemini";
-import type { ReputationStats } from "./lib/stats";
+import { weekComparison, type StatsWithRatings as ReputationStats } from "./lib/stats";
 import { liftLabel } from "./lib/learning";
 import {
   annotatePromises,
@@ -174,7 +177,7 @@ import {
 } from "./lib/autonomy";
 import { confirmDenied, telegramsOfMembership } from "./lib/telegramLinks";
 import { isMessagingChannel, type Channel } from "./lib/messaging/types";
-import { isPraise } from "./lib/triage";
+import { isPraise, needsYouSignal } from "./lib/triage";
 // S1: jogo de cintura na escolha do formato.
 import { dossieFor } from "./dossie";
 import {
@@ -1154,7 +1157,13 @@ async function describeWrite(
       const reelNotReady = p.format === "reel" && (p.render.status !== "pronto" || !p.render.url);
       if (tool === "aprovar_post") {
         if (p.status !== "aprovacao") return { erro: `esse post não está aguardando aprovação (status: ${p.status})` };
-        if (reelNotReady) return { erro: `${REEL_VIDEO_MISSING}: abra o Estúdio e clique em Gerar vídeo antes de aprovar` };
+        // F2a (L20): no canal, a prévia gera o MP4 (abaixo); no site, o Aprovar de Posts já gera o vídeo e agenda.
+        if (reelNotReady)
+          return {
+            erro: serverRenderConfigured()
+              ? `${REEL_VIDEO_MISSING}: em Posts, toque em Aprovar no Reel que eu gero o vídeo e deixo agendado`
+              : `${REEL_VIDEO_MISSING}: abra o Estúdio e clique em Gerar vídeo antes de aprovar`,
+          };
         // QA-F1: bloqueado pela trava anti-promessa: aprovar de novo só repetiria o bloqueio.
         const verdict = await promiseVerdictNow({ db }, p);
         if (verdict) return { erro: blockedApproveMessage(verdict.reason) };
@@ -2199,7 +2208,10 @@ function jobSuccessText(
     const asked = ((parseArgs(job.args) as { extras?: { format?: unknown } }).extras ?? {}).format;
     if (asked === "reel" && post.format !== "reel")
       notes.push(`Saiu como ${post.format === "carrossel" ? "carrossel" : "post de foto"}: o Reel precisa de pelo menos 3 fotos ou vídeos do assunto. Mande mais aqui e me peça o Reel de novo.`);
-    if (post.format === "reel" && !whatsapp) notes.push("É um Reel: gere o vídeo em Posts antes de aprovar.");
+    if (post.format === "reel" && !whatsapp)
+      notes.push(serverRenderConfigured()
+          ? "É um Reel: ao aprovar em Posts, o vídeo é gerado no servidor e o post fica agendado."
+          : "É um Reel: gere o vídeo em Posts antes de aprovar.");
     return [
       `A Nina terminou: **“${short(post.title, 90)}”** está na fila de aprovação${whatsapp ? ". Mando a prévia aqui embaixo." : " em Posts."}`,
       ...notes,
@@ -2904,7 +2916,10 @@ export const patchMessage = internalMutation({
     // Streaming: a resposta já concluída nunca é sobrescrita por um pedaço atrasado.
     const current = await ctx.db.get(messageId);
     if (!current || (current.status !== "gerando" && patch.status === undefined)) return;
-    const clean = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
+    // F2a (L29): resposta sem travessão nem meia-risca ("0%–28%" → "0% a 28%").
+    const clean = Object.fromEntries(
+      Object.entries({ ...patch, ...(patch.content !== undefined ? { content: noDashes(patch.content) } : {}) }).filter(([, value]) => value !== undefined),
+    );
     await ctx.db.patch(messageId, clean);
     // Canal externo: a resposta terminou (qualquer saída do respond passa por aqui) → entrega no WhatsApp.
     if (current.status === "gerando" && (patch.status === "ok" || patch.status === "erro")) {
@@ -2950,8 +2965,13 @@ async function runReadTool(
       return {
         ...(aviso ? { aviso } : {}),
         total: st.total,
-        nota_media_todos_os_canais: st.averageRating,
-        por_canal: st.bySource.map((b) => ({ canal: b.source, nota: b.averageRating, avaliacoes: b.total })),
+        // F2a (L05/L18): a mesma nota das telas (oficial do canal; reserva: média das guardadas), de 0 a 5.
+        nota_principal: st.headline
+          ? `${st.headline.rating.toLocaleString("pt-BR", { minimumFractionDigits: 1 })} de 5 no ${st.headline.source}${st.headline.official ? "" : " (média das avaliações guardadas)"}`
+          : null,
+        por_canal: st.bySource.map((b) => ({ canal: b.source, nota_de_0_a_5: b.rating, nota_oficial: Boolean(b.official), avaliacoes: b.total })),
+        sem_resposta: rows.filter(needsYouSignal).length,
+        semana: weekComparison(rows),
         sentimento: st.sentiment,
         temas: st.themes.slice(0, 6).map((t) => ({
           tema: t.theme,
@@ -2959,9 +2979,7 @@ async function runReadTool(
           reclamacoes: `${t.negative} de ${t.total} (${Math.round(t.negativeShare * 100)}% das menções)`,
         })),
         taxa_resposta: `${Math.round(st.responseRate * 100)}% das avaliações com resposta aprovada`,
-        score_reputacao: st.score,
-        tendencia_30d: st.trend30d,
-        regra: "para comparar com concorrentes use comparacao_justa (ferramenta concorrentes), não a média de todos os canais",
+        regra: "cite a nota de 0 a 5 com vírgula (4,3) e variação em % com seta; nunca cite score nem número cru; para comparar com concorrentes use comparacao_justa (ferramenta concorrentes), não a média de todos os canais",
       };
     }
     case "concorrentes": {
@@ -3079,6 +3097,8 @@ async function runReadTool(
         posts_medidos: l.measured,
         engajamento_medio_pct: Math.round(l.avgEngagement * 10000) / 100,
         alcance_total: l.totalReach,
+        // F2a (L18): número já pronto para gente ("alcance médio por post: 32 pessoas"); o modelo não divide.
+        ...(l.measured ? { alcance_medio_por_post: `${plural(Math.round(l.totalReach / l.measured), "pessoa", "pessoas")}` } : {}),
         cliques_whatsapp: l.whatsappClicks,
         // Real e parcial (sem permissão de insights): curtidas/comentários reais dos nossos posts no Instagram.
         ...(l.realBasic.posts
@@ -3241,14 +3261,19 @@ async function runReadTool(
       return compactJobs(data.jobs, data.runningAgents);
     }
     case "melhores_horarios": {
-      const [business, insta] = await Promise.all([read("business"), read("instagram")]);
+      const [business, insta, knowledge] = await Promise.all([read("business"), read("instagram"), read("knowledge")]);
       const snap = insta.latest;
-      const plan = postingPlan({
-        niche: business?.niche,
-        now: Date.now(),
-        preferredHours: preferredHours(snap?.byHour),
-        mediaAnalyzed: snap?.mediaAnalyzed,
-      });
+      // F2a (L03): só horários com a casa aberta (Fatos da casa).
+      const hours = openingHoursFromFacts((knowledge as Array<{ kind: string; text: string }>).filter((k) => k.kind === "fato").map((k) => k.text));
+      const plan = postingPlan(
+        {
+          niche: business?.niche,
+          now: Date.now(),
+          preferredHours: preferredHours(snap?.byHour),
+          mediaAnalyzed: snap?.mediaAnalyzed,
+        },
+        { hours },
+      );
       return {
         fonte: plan.source === "perfil" ? "dados da sua página no Instagram" : `tabela do nicho (${NICHE_TIMES[plan.category].plural})`,
         nicho: plan.category,

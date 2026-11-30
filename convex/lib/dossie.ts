@@ -3,6 +3,7 @@
 // Regra anti-alucinação: todo número que a Nina/Maya/Davi citam sai de `fatos` (o modelo escolhe pelo índice).
 
 export type Formato = "reel" | "carrossel" | "foto";
+import { plural } from "../../lib/plural";
 type FormatStat = { count: number; avgReach: number; avgInteractions: number };
 
 export type DossieInput = {
@@ -99,7 +100,8 @@ const themeLabel = (t: string) => THEME_LABEL[t] ?? t.replace(/_/g, " ");
 const INTENT_LABEL: Record<string, string> = { descoberta: "onde comer", prato: "prato", atributo: "atributo", marca: "marca" };
 
 /** "2,1" no padrão brasileiro. */
-export const ratioLabel = (n: number) => n.toFixed(1).replace(".", ",");
+// Razão absurda (base minúscula: "106,0x o alcance de foto") vira "mais de 10".
+export const ratioLabel = (n: number) => (n >= 10 ? "mais de 10" : n.toFixed(1).replace(".", ","));
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -253,10 +255,10 @@ export function buildDossie(input: DossieInput): Dossie {
   // Avaliações (Lia): elogios e reclamações recorrentes.
   const avaliacoes = reviewThemes(input.signals);
   for (const e of avaliacoes.elogios.slice(0, 2))
-    fatos.push({ texto: `${e.count} avaliações elogiam o ${e.tema}`, meta: "reputacao", fonte: "avaliacoes" });
+    fatos.push({ texto: `${plural(e.count, "avaliação elogia", "avaliações elogiam")} o ${e.tema}`, meta: "reputacao", fonte: "avaliacoes" });
   if (avaliacoes.reclamacoes[0])
     fatos.push({
-      texto: `${avaliacoes.reclamacoes[0].count} avaliações reclamam de ${avaliacoes.reclamacoes[0].tema}`,
+      texto: `${plural(avaliacoes.reclamacoes[0].count, "avaliação reclama", "avaliações reclamam")} de ${avaliacoes.reclamacoes[0].tema}`,
       meta: "reputacao",
       fonte: "avaliacoes",
     });
@@ -302,7 +304,7 @@ export function buildDossie(input: DossieInput): Dossie {
     .sort((a, b) => b.clicks30d - a.clicks30d)
     .slice(0, 3)
     .map((l) => ({ label: l.label.slice(0, 60), clicks: l.clicks30d }));
-  if (top[0]) fatos.push({ texto: `"${top[0].label}" levou ${top[0].clicks} cliques no WhatsApp em 30 dias`, meta: "cliques_whatsapp", fonte: "links" });
+  if (top[0]) fatos.push({ texto: `"${top[0].label}" levou ${plural(top[0].clicks, "clique", "cliques")} no WhatsApp em 30 dias`, meta: "cliques_whatsapp", fonte: "links" });
 
   return { instagram, visibilidade, concorrentes, avaliacoes, tendencias, benchmarks, links: { clicks30d, top }, fatos };
 }
@@ -318,7 +320,7 @@ export function dossieToPrompt(d: Dossie, max = 2500): string {
     const ig = d.instagram;
     const noReach = ig.insightsOk === false;
     const fmt = ig.formatos
-      .map((f) => `${FORMAT_LABEL[f.format]} ${f.count} posts, ${noReach ? `${f.avgInteractions} curtidas+comentários em média` : `alcance médio ${f.avgReach}`}`)
+      .map((f) => `${FORMAT_LABEL[f.format]} ${plural(f.count, "post", "posts")}, ${noReach ? `${f.avgInteractions} curtidas+comentários em média` : `alcance médio ${f.avgReach}`}`)
       .join("; ");
     lines.push(
       `INSTAGRAM: ${ig.followers} seguidores${ig.followersDelta !== null ? ` (${ig.followersDelta >= 0 ? "+" : ""}${ig.followersDelta})` : ""}. ${fmt}.${noReach ? " (alcance indisponível: token sem permissão de insights; não cite alcance)" : ""}`,
@@ -372,6 +374,10 @@ export function stripFactRefs(text: string): string {
   return text
     .replace(LEAD_IN, "")
     .replace(BARE_REF, "")
+    // Citação que ficou vazia sem o índice: "como aponta “[3]”." → "como aponta .”" (QA L04).
+    .replace(/["“”'‘’]\s*["“”'‘’]/g, "")
+    .replace(/,?\s*(?:como|conforme)\s+(?:aponta|mostra|indica|diz)(?:m)?(?:\s+(?:o|os)\s+(?:dados?|fatos?))?\s*(?=[.!?;,]|$)/gi, "")
+    .replace(/\s+([.!?;,])/g, "$1")
     .replace(/^\s*,\s*(?:então\s*)?/i, "")
     .replace(/^./, (c) => c.toUpperCase());
 }

@@ -5,6 +5,7 @@
 // Regras dos dados: o Instagram só mede reel/carrossel/foto (não há números de Stories) e o snapshot cobre
 // os últimos posts sincronizados (não um período): nada de "Stories" nem "últimas 4 semanas" nos motivos.
 import { ratioLabel, type Dossie, type Formato } from "./dossie";
+import { plural } from "../../lib/plural";
 
 export type PedidoFormato = "reel" | "carrossel" | "post" | "story";
 export type Pedido = { formato?: PedidoFormato | string; tema?: string; objetivo?: string };
@@ -135,12 +136,12 @@ export function recommendFormat(
   const elogio = dossie.avaliacoes.elogios.find((e) => e.count >= 3 && PRAISE_FORMAT[e.tema]);
   if (elogio) {
     const m = PRAISE_FORMAT[elogio.tema];
-    add({ format: m.format, texto: `${elogio.count} avaliações elogiam o ${elogio.tema}: ${m.why}`, peso: 1, numerico: true });
+    add({ format: m.format, texto: `${plural(elogio.count, "avaliação elogia", "avaliações elogiam")} o ${elogio.tema}: ${m.why}`, peso: 1, numerico: true });
   }
   const queixa = dossie.avaliacoes.reclamacoes.find((e) => e.count >= 3 && COMPLAINT_FORMAT[e.tema]);
   if (queixa) {
     const m = COMPLAINT_FORMAT[queixa.tema];
-    add({ format: m.format, texto: `${queixa.count} avaliações reclamam de ${queixa.tema}: ${m.why}`, peso: 1, numerico: true });
+    add({ format: m.format, texto: `${plural(queixa.count, "avaliação reclama", "avaliações reclamam")} de ${queixa.tema}: ${m.why}`, peso: 1, numerico: true });
   }
 
   // 3. Concorrentes que se destacam com o formato (sem número: só apoio, nunca decide sozinho).

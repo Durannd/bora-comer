@@ -8,6 +8,7 @@
 // determinística do canal. Puro: roda nas actions e nos testes.
 
 import { v } from "convex/values";
+import { inventedPromises } from "./guards";
 
 // F1 · trava anti-promessa: bloqueio da publicação com o que bloqueou e quem já viu o aviso.
 export const publishBlockValidator = v.object({
@@ -383,3 +384,45 @@ export function stripBlocked(pieces: Piece[], blocked: Array<Pick<PromiseFinding
 /** Peças que contêm alguma frase bloqueada. */
 export const piecesWith = (pieces: Piece[], blocked: Array<Pick<PromiseFinding, "sentence">>) =>
   pieces.filter((p) => blocked.some((b) => p.text.includes(b.sentence)));
+
+// ---------- F2a (L04): a geração só cita as ofertas cadastradas ----------
+
+/** Texto das ofertas e canais (sem o objetivo: "pedidos diretos (sem comissão)" é meta do dono, não oferta). */
+export function offersOnlyText(profile: GuardProfile): string {
+  return `${JSON.stringify(profile.ctas)} ${profile.offers.join(" ")}`;
+}
+
+/**
+ * Frases com promessa que a trava da tela ("Confira: promessa não cadastrada", guards.inventedPromises)
+ * acusaria contra as ofertas cadastradas. Na geração vale esta régua estrita (nem o objetivo nem o "fato do
+ * canal" liberam "sem taxa"): o post novo não pode sair com o aviso que a própria Nina provocou.
+ */
+export function strictFindings(text: string, profile: GuardProfile): PromiseFinding[] {
+  const offers = offersOnlyText(profile);
+  const out: PromiseFinding[] = [];
+  for (const sentence of splitSentences(text))
+    for (const label of inventedPromises(sentence, offers))
+      if (!out.some((f) => f.label === label && f.sentence === sentence))
+        out.push({ label, sentence, hard: true, verdict: "inventada", why: "não está nas ofertas cadastradas", source: "regra" });
+  return out;
+}
+
+/** Régua estrita peça a peça (legenda, gancho, CTA…): a frase achada existe inteira na peça e o corte a encontra. */
+export function strictFindingsIn(pieces: Piece[], profile: GuardProfile): PromiseFinding[] {
+  return pieces.flatMap((p) => strictFindings(p.text, profile));
+}
+
+/** Bloqueios da publicação + achados estritos, sem repetir a mesma frase com o mesmo rótulo. */
+export function mergeFindings(a: PromiseFinding[], b: PromiseFinding[]): PromiseFinding[] {
+  const out = [...a];
+  for (const f of b) if (!out.some((o) => o.sentence === f.sentence && o.label === f.label)) out.push(f);
+  return out;
+}
+
+/** Bloco do prompt da Nina: as únicas ofertas que podem ser citadas. */
+export function offersPromptBlock(profile: GuardProfile): string {
+  const list = profile.offers.length ? profile.offers.map((o) => `- ${o}`).join("\n") : "(nenhuma oferta cadastrada)";
+  return `OFERTAS VIGENTES (as ÚNICAS condições comerciais que podem aparecer no post, com as mesmas palavras e números):
+${list}
+O objetivo do negócio NÃO é oferta: não escreva "sem taxa", "sem comissão", "frete grátis", desconto, cupom, brinde, cortesia, "grátis", preço promocional nem prazo de entrega se não estiver nessa lista. Para chamar o pedido direto, diga só como pedir (ex.: "chama no WhatsApp").`;
+}

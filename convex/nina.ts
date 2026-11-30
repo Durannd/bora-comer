@@ -41,6 +41,10 @@ import {
   REWRITE_SCHEMA,
   REWRITE_SYSTEM,
   rewritePrompt,
+  mergeFindings,
+  offersPromptBlock,
+  strictFindings,
+  strictFindingsIn,
   stripBlocked,
   textKey,
   type GuardProfile,
@@ -351,11 +355,12 @@ export const generate = internalAction({
         try {
           script = await geminiJson<Script>({
             system: `Você é Nina, social media sênior do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). Público: ${business.audience}. Tom: ${business.tone}. Objetivo: ${business.goal}.${objetivo ? ` Objetivo DESTE post: ${cut(objetivo, 300)}.` : ""} CTAs disponíveis: ${JSON.stringify(business.ctas)}.
-REGRAS ANTI-SLOP: monte o conteúdo SOMENTE com as mídias da biblioteca (referencie pelo índice "media"); nunca proponha imagem ou vídeo gerado por IA; NUNCA prometa desconto, cupom, brinde, frete grátis ou prazo que não esteja no objetivo/CTAs do negócio; nada de "link na bio" se o CTA for WhatsApp (use o número); nada de clichês ("venha conferir", "não perca"). O gancho precisa funcionar nos 3 primeiros segundos e conversar com o público local.
+REGRAS ANTI-SLOP: monte o conteúdo SOMENTE com as mídias da biblioteca (referencie pelo índice "media"); nunca proponha imagem ou vídeo gerado por IA; NUNCA prometa desconto, cupom, brinde, frete grátis, "sem taxa"/"sem comissão" ou prazo que não esteja nas OFERTAS VIGENTES abaixo; nada de "link na bio" se o CTA for WhatsApp (use o número); nada de clichês ("venha conferir", "não perca"). O gancho precisa funcionar nos 3 primeiros segundos e conversar com o público local.
 FORMATO OBRIGATÓRIO: ${plan.format} (objetivo: ${plan.objective}). ${plan.structure}
 Takes: use mídias DIFERENTES; o primeiro é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 2 e 3.5. overlay: texto curto na tela (até 6 palavras, pode ser vazio). caption: até 400 caracteres, com quebra de linha, termina com o CTA. hashtags: 3 a 6, locais e de nicho. CTA: priorize WhatsApp quando o objetivo for pedido direto${food ? "; iFood se for conveniência; reserva/visita para salão" : "; visita (ou reserva/agendamento) para ir até a loja"}. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (${food ? "som da chapa/salão" : "som real da loja ou do trabalho"}) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight, aos dados e ao princípio principal. principios: ids do PLAYBOOK que o roteiro realmente aplica (1 a 4).
 dadoIndice: o número [n] do FATO do dossiê que mais justifica o formato e o ângulo (ex.: "carrossel tem 2x o alcance de Reel na sua página", "a IA não cita seu delivery"); o rationale precisa citar esse fato com as palavras dele e dizer por que o post ataca esse gap; metaAfetada: a meta que o post quer mexer. Sem fatos, dadoIndice = -1.
 RODÍZIO: evite mídias com "usos" alto ou "usadaHaDias" pequeno; prefira as nunca usadas quando servirem ao brief. Não repita a mesma mídia em dois takes.
+${offersPromptBlock(guardProfileOf(business, knowledge))}
 DOSSIÊ DO NEGÓCIO (dados reais de Instagram, IA, concorrentes, avaliações, tendências e cliques):
 ${dossie.texto || "sem dados ainda"}
 O post vai ao ar numa ${weekdayLabel(slot)}. Não use "sextou"/"fim de semana" se não for o dia certo. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/itens; ${food ? "não chame churrasqueira de chapa nem costela de smash" : "não chame um produto ou serviço pelo nome de outro"}). Regionalismo no máximo uma vez por legenda.
@@ -472,18 +477,32 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       const hashtags = stringList(script.hashtags, 6, 40).map((h) => (h.startsWith("#") ? h : `#${h}`));
       const guardProfile = guardProfileOf(business, knowledge);
       const gated = () => publishTextOf({ caption: script.caption, hook: script.hook, hashtags, takes });
+      // F2a (L04): além da trava da publicação, a régua estrita da tela (só as ofertas cadastradas; o objetivo
+      // "sem comissão" não libera "sem taxa"), sobre o texto que o card mostra (legenda, gancho e CTA).
+      const shown = () => [...piecesOfDraft(script.caption, script.hook, takes), { id: "cta", text: script.ctaText }];
       let check = await checkPromises(ctx, businessId, gated(), guardProfile);
-      if (check.blocked.length) {
-        const before = check.blocked.map((f) => f.label);
-        const fixed = await rewritePieces(piecesOfDraft(script.caption, script.hook, takes), check.blocked, guardProfile);
+      let pending = mergeFindings(check.blocked, strictFindingsIn(shown(), guardProfile));
+      if (pending.length) {
+        const before = [...new Set(pending.map((f) => f.label))];
+        const fixed = await rewritePieces(shown(), pending, guardProfile);
         applyDraftPieces(fixed, script, takes);
+        script.ctaText = cut(fixed.find((p) => p.id === "cta")?.text || script.ctaText, 80);
+        // Uma retentativa só: o que ainda sobrar da régua estrita sai no corte determinístico (a frase vai embora).
+        const left = strictFindingsIn(shown(), guardProfile);
+        if (left.length) {
+          const cutPieces = stripBlocked(shown(), left);
+          applyDraftPieces(cutPieces, script, takes);
+          const cta = cutPieces.find((p) => p.id === "cta")?.text;
+          script.ctaText = cut(cta && !strictFindings(cta, guardProfile).length ? cta : "Chama no WhatsApp", 80);
+        }
         check = await checkPromises(ctx, businessId, gated(), guardProfile);
+        pending = mergeFindings(check.blocked, strictFindingsIn(shown(), guardProfile));
         await ctx.runMutation(internal.runs.log, {
           runId,
-          line: `Trava: reescrevi a frase com ${before.join(", ")}${check.blocked.length ? " (ainda precisa de revisão)" : ""}`,
+          line: `Trava: reescrevi a frase com ${before.join(", ")}${pending.length ? " (ainda precisa de revisão)" : ""}`,
         });
       }
-      const promises = check.blocked.map((f) => f.label);
+      const promises = [...new Set(pending.map((f) => f.label))];
       const doubts = doubtNotes(check.doubts);
       // Consistência: destaque (prato, produto ou serviço) citado precisa aparecer em alguma mídia usada; clichês denunciam voz fraca.
       const usedMedia = takes.map((t) => library.find((m) => m._id === t.mediaId)).filter((m): m is Doc<"media"> => Boolean(m));

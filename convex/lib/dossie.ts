@@ -99,7 +99,8 @@ const themeLabel = (t: string) => THEME_LABEL[t] ?? t.replace(/_/g, " ");
 const INTENT_LABEL: Record<string, string> = { descoberta: "onde comer", prato: "prato", atributo: "atributo", marca: "marca" };
 
 /** "2,1" no padrão brasileiro. */
-export const ratioLabel = (n: number) => n.toFixed(1).replace(".", ",");
+// Razão absurda (base minúscula: "106,0x o alcance de foto") vira "mais de 10".
+export const ratioLabel = (n: number) => (n >= 10 ? "mais de 10" : n.toFixed(1).replace(".", ","));
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -372,6 +373,10 @@ export function stripFactRefs(text: string): string {
   return text
     .replace(LEAD_IN, "")
     .replace(BARE_REF, "")
+    // Citação que ficou vazia sem o índice: "como aponta “[3]”." → "como aponta .”" (QA L04).
+    .replace(/["“”'‘’]\s*["“”'‘’]/g, "")
+    .replace(/,?\s*(?:como|conforme)\s+(?:aponta|mostra|indica|diz)(?:m)?(?:\s+(?:o|os)\s+(?:dados?|fatos?))?\s*(?=[.!?;,]|$)/gi, "")
+    .replace(/\s+([.!?;,])/g, "$1")
     .replace(/^\s*,\s*(?:então\s*)?/i, "")
     .replace(/^./, (c) => c.toUpperCase());
 }

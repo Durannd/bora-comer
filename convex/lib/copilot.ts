@@ -1355,7 +1355,7 @@ const CALL_OBJECT: Record<string, RegExp> = {
 
 /** Frase que dá uma ação como feita: 1ª pessoa do passado ou particípio de ação, sem negação/condição. */
 const ACTION_CLAIM =
-  /\b(?:adicionei|coloquei|pus|inclu[íi]|acrescentei|tirei|removi|troquei|mudei|alterei|atualizei|editei|ajustei|inverti|deixei|apliquei|cadastrei|aprovei|agendei|reagendei|publiquei|rejeitei|respondi|criei|gerei|preparei|montei|fiz|configurei|liguei|desliguei|ativei)\b|\b(?:adicionad|colocad|inclu[íi]d|acrescentad|alterad|atualizad|trocad|aplicad|cadastrad|aprovad|agendad|publicad|rejeitad|respondid)[oa]\b|^\s*(?:pronto|feito|prontinho)\b/i;
+  /\b(?:adicionei|coloquei|pus|inclu[íi]|acrescentei|tirei|removi|troquei|mudei|alterei|atualizei|editei|ajustei|inverti|deixei|apliquei|melhorei|cadastrei|aprovei|agendei|reagendei|publiquei|rejeitei|respondi|criei|gerei|preparei|montei|fiz|configurei|liguei|desliguei|ativei)\b|\b(?:adicionad|colocad|inclu[íi]d|acrescentad|alterad|atualizad|trocad|aplicad|cadastrad|aprovad|agendad|publicad|rejeitad|respondid)[oa]\b|^\s*(?:pronto|feito|prontinho)\b/i;
 /** Negação/condição ANTES do verbo ("Não consegui adicionar", "Se quiser, coloco", "Quer que eu…?"). */
 const CLAIM_NEGATED = /(?:^|[^\p{L}])(?:n[ãa]o|nem|se|quando|assim que|depois|antes|posso|quer|vou|vai|ser[áa]|consegui)(?![\p{L}])/iu;
 

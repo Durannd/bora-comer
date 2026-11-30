@@ -124,6 +124,8 @@ describe("nota técnica e escolha da Nina", () => {
     ];
     expect(preferEnhanced(rows).map((r) => r._id)).toEqual(["b", "d"]);
     expect(preferEnhanced(rows, ["c"]).map((r) => r._id)).toEqual(["b", "c", "d"]);
+    // Original escolhida a dedo continua (ex.: "mesmas fotos" ao mudar o formato).
+    expect(preferEnhanced(rows, ["a"]).map((r) => r._id)).toEqual(["a", "b", "d"]);
   });
 
   it('o "por quê" avisa a cena com foto ruim', () => {

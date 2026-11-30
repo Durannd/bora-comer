@@ -93,6 +93,8 @@ export const prepare = internalQuery({
       if (post.status !== "rascunho" && post.status !== "aprovacao" && post.status !== "agendado")
         throw new ConvexError("Esse post já saiu da fila: não dá para trocar a foto dele.");
       if (a.take !== undefined && !post.takes[a.take]) throw new ConvexError("Não achei essa cena no post.");
+      // Mesma regra do editor: a imagem do visitante da demo só entra em post criado por ele.
+      if (guest && post.createdByUserId !== guest) throw new ConvexError("Na demo, só dá para trocar fotos nos posts que você criou.");
     }
 
     const library = await ctx.db
@@ -118,6 +120,7 @@ export const prepare = internalQuery({
       return {
         mode: "melhorar" as const,
         isDemo,
+        owner: guest ?? null,
         source: {
           _id: src._id,
           storageId: src.storageId ?? null,
@@ -308,7 +311,8 @@ export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promis
       shots: s.shots,
       // Mesma foto com luz e nitidez melhores: a Nina passa a preferir esta à original.
       quality: Math.min(10, Math.max(7, (s.quality ?? 5) + 2)),
-      ...(s.uploaderUserId ? { uploaderUserId: s.uploaderUserId } : {}),
+      // Visitante da demo: a versão melhorada é só dele (senão substituiria a foto compartilhada para todos).
+      ...((prep.owner ?? s.uploaderUserId) ? { uploaderUserId: (prep.owner ?? s.uploaderUserId)! } : {}),
     };
   } else {
     await ctx.runMutation(internal.imageAi.charge, { businessId: input.businessId });

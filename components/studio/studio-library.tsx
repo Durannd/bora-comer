@@ -167,8 +167,8 @@ export function StudioLibrary({ business }: { business: Doc<"businesses"> }) {
             <div className="min-w-0 flex-1">
               <h3 className="font-display text-lg leading-tight">Comece com 6 fotos e 2 vídeos curtos</h3>
               <p className="text-muted-foreground mt-1 text-sm">
-                Gravado no celular, na vertical, já serve. A Nina só usa mídia real da casa: nada {food ? "de comida feita" : "gerado"} por
-                IA.
+                Gravado no celular, na vertical, já serve. A Nina só usa mídia real da casa: {food ? "a comida" : "o produto"} nunca é
+                gerado por IA.
               </p>
             </div>
             <Button

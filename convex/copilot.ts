@@ -1056,9 +1056,11 @@ async function describeImageAi(
       ? recent.find((m) => m._id === id) ?? null
       : post && take !== undefined
         ? (recent.find((m) => m._id === post.takes[take!].mediaId) ?? null)
-        : (recent.find((m) => m.kind === "image" && m.derivation !== "arte_ia") ?? null);
+        : // "Essa foto" = a última foto original (melhorar de novo a já melhorada só duplicava e cobrava outra vez).
+          (recent.find((m) => m.kind === "image" && !m.derivation && !m.excluded) ?? null);
     const verdict = enhancePolicy(picked);
     if (!verdict.ok) return { erro: verdict.message, final: true };
+    if (picked!.status === "erro") return { erro: "essa foto não abriu na análise; mande de novo que eu melhoro", final: true };
     if (picked!.status !== "pronto") return { erro: "a Nina ainda está olhando essa foto; peça de novo em um minuto", final: true };
     const what = short(picked!.description ?? picked!.filename, 80);
     return {

@@ -285,7 +285,8 @@ type LibraryRow = { _id: string; kind: string; derivation?: string; sourceMediaI
  */
 export function preferEnhanced<T extends LibraryRow>(rows: T[], chosenIds: readonly string[] = []): T[] {
   const enhanced = new Set(rows.filter((m) => m.derivation === "melhorada_ia" && m.sourceMediaId).map((m) => m.sourceMediaId!));
-  return rows.filter((m) => (m.derivation === "arte_ia" ? chosenIds.includes(m._id) : !enhanced.has(m._id)));
+  // Original escolhida a dedo fica (o dono quis aquela).
+  return rows.filter((m) => (m.derivation === "arte_ia" || enhanced.has(m._id) ? chosenIds.includes(m._id) : true));
 }
 
 /** Rótulo da origem no que a Nina lê (undefined = foto original). */

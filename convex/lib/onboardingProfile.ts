@@ -204,10 +204,22 @@ export function parseSpokenHours(text: string): OpeningHours | null {
 
 export function hoursToRows(hours: OpeningHours | null): HourRow[] {
   if (!hours) return [];
-  return Object.entries(hours)
-    .flatMap(([day, ranges]) => ranges.map((r) => ({ day: Number(day), open: r.open, close: r.close })))
-    .filter((r) => r.day >= 0 && r.day <= 6 && r.open >= 0 && r.open < 1440 && r.close > r.open && r.close <= 2880)
-    .slice(0, 21);
+  const out: HourRow[] = [];
+  for (const [day, ranges] of Object.entries(hours)) {
+    // Faixas que se sobrepõem viram uma só ("18h às 23h" + "sexta até meia-noite" = 18h às 24h).
+    const sorted = ranges
+      .filter((r) => r.open >= 0 && r.open < 1440 && r.close > r.open && r.close <= 2880)
+      .sort((a, b) => a.open - b.open);
+    const merged: Array<{ open: number; close: number }> = [];
+    for (const r of sorted) {
+      const last = merged[merged.length - 1];
+      if (last && r.open <= last.close) last.close = Math.max(last.close, r.close);
+      else merged.push({ ...r });
+    }
+    const d = Number(day);
+    if (d >= 0 && d <= 6) out.push(...merged.map((r) => ({ day: d, ...r })));
+  }
+  return out.slice(0, 21);
 }
 
 export function rowsToHours(rows: HourRow[]): OpeningHours {
@@ -349,89 +361,95 @@ export function brandColorsFrom(colors: string[]): BrandColors | null {
 
 // ---------- resposta do Gemini ----------
 
-/** Campos que o modelo devolve (todos opcionais na prática; o saneamento cuida do resto). */
-export type ExtractionField<T> = { valor?: T; certeza?: "dito" | "deduzido" };
+/**
+ * O que o modelo devolve: campos planos (string vazia / lista vazia = não sabe) e a lista dos que foram só
+ * DEDUZIDOS. Formato plano porque o modelo leve pulava campos no formato { valor, certeza }.
+ */
 export type Extraction = {
-  nome?: ExtractionField<string>;
-  nicho?: ExtractionField<string>;
-  cidade?: ExtractionField<string>;
-  bairro?: ExtractionField<string>;
-  endereco?: ExtractionField<string>;
-  horario?: ExtractionField<string>;
-  produtos?: ExtractionField<string[]>;
-  ofertas?: ExtractionField<string[]>;
-  diferenciais?: ExtractionField<string[]>;
-  publico?: ExtractionField<string>;
-  tom?: ExtractionField<string>;
-  whatsapp?: ExtractionField<string>;
-  instagram?: ExtractionField<string>;
-  ifood?: ExtractionField<string>;
-  site?: ExtractionField<string>;
-  concorrentes?: ExtractionField<string[]>;
-  cores?: ExtractionField<string[]>;
-  estilo?: ExtractionField<string>;
+  nome?: string;
+  nicho?: string;
+  cidade?: string;
+  bairro?: string;
+  endereco?: string;
+  horario?: string;
+  produtos?: string[];
+  ofertas?: string[];
+  diferenciais?: string[];
+  publico?: string;
+  tom?: string;
+  whatsapp?: string;
+  instagram?: string;
+  ifood?: string;
+  site?: string;
+  concorrentes?: string[];
+  cores?: string[];
+  estilo?: string;
+  deduzidos?: string[];
   perguntas?: Array<{ campo?: string; pergunta?: string; opcoes?: string[]; palpite?: string }>;
 };
 
-const strField = { type: "OBJECT", properties: { valor: { type: "STRING" }, certeza: { type: "STRING", enum: ["dito", "deduzido"] } } };
-const listField = {
-  type: "OBJECT",
-  properties: { valor: { type: "ARRAY", items: { type: "STRING" } }, certeza: { type: "STRING", enum: ["dito", "deduzido"] } },
+/** Chave da resposta do modelo → campo do cartão. */
+export const EXTRACTION_KEYS: Record<Exclude<keyof Extraction, "deduzidos" | "perguntas">, FieldKey> = {
+  nome: "name",
+  nicho: "niche",
+  cidade: "city",
+  bairro: "neighborhood",
+  endereco: "address",
+  horario: "hours",
+  produtos: "menu",
+  ofertas: "offers",
+  diferenciais: "differentials",
+  publico: "audience",
+  tom: "tone",
+  whatsapp: "whatsapp",
+  instagram: "instagram",
+  ifood: "ifood",
+  site: "site",
+  concorrentes: "competitors",
+  cores: "colors",
+  estilo: "style",
 };
+const LIST_FIELDS = new Set(["produtos", "ofertas", "diferenciais", "concorrentes", "cores"]);
+const FIELD_NAMES = Object.keys(EXTRACTION_KEYS);
 
 export const EXTRACTION_SCHEMA = {
   type: "OBJECT",
   properties: {
-    nome: strField,
-    nicho: strField,
-    cidade: strField,
-    bairro: strField,
-    endereco: strField,
-    horario: strField,
-    produtos: listField,
-    ofertas: listField,
-    diferenciais: listField,
-    publico: strField,
-    tom: strField,
-    whatsapp: strField,
-    instagram: strField,
-    ifood: strField,
-    site: strField,
-    concorrentes: listField,
-    cores: listField,
-    estilo: strField,
+    ...Object.fromEntries(FIELD_NAMES.map((k) => [k, LIST_FIELDS.has(k) ? { type: "ARRAY", items: { type: "STRING" } } : { type: "STRING" }])),
+    deduzidos: { type: "ARRAY", items: { type: "STRING", enum: FIELD_NAMES } },
     perguntas: {
       type: "ARRAY",
       items: {
         type: "OBJECT",
         properties: {
-          campo: { type: "STRING", enum: [...FIELD_KEYS] },
+          campo: { type: "STRING", enum: FIELD_NAMES },
           pergunta: { type: "STRING" },
           opcoes: { type: "ARRAY", items: { type: "STRING" } },
           palpite: { type: "STRING" },
         },
+        required: ["campo", "pergunta", "opcoes", "palpite"],
       },
     },
   },
+  required: [...FIELD_NAMES, "deduzidos", "perguntas"],
+  propertyOrdering: [...FIELD_NAMES, "deduzidos", "perguntas"],
 };
 
-export const EXTRACTION_PROMPT = `Você monta o perfil de um pequeno comércio local brasileiro a partir do que o DONO contou do jeito dele (texto ou áudio transcrito), e de dados públicos de apoio (site, Google, Instagram oficial).
-Para cada campo devolva { valor, certeza }: certeza "dito" quando o dono (ou a fonte) disse claramente; "deduzido" quando você inferiu com boa base. Não sabe: omita o campo. Nunca invente telefone, endereço, preço, link ou nome de concorrente.
+export const EXTRACTION_PROMPT = `Você monta o perfil de um pequeno comércio local brasileiro a partir do que o DONO contou do jeito dele (texto ou áudio transcrito) e de dados públicos de apoio (site, Google, Instagram oficial).
+Preencha TODOS os campos que der para tirar da fala, com atenção: quase toda fala traz nome, tipo de negócio, cidade, o que vende e algo de horário, público ou promoção. Campo que não dá para saber: string vazia ou lista vazia. Nunca invente telefone, endereço, preço, link ou nome de concorrente.
 Campos:
-- nome: nome do negócio. nicho: tipo de comércio em poucas palavras (ex.: "hamburgueria artesanal", "salão de beleza", "loja de roupas femininas").
-- cidade: "Cidade, UF" quando der. bairro. endereco: rua e número se ditos.
-- horario: em texto simples no formato "terça a domingo, 18h às 23h; sábado também 11h30 às 15h". Use dias por extenso e horas com h. Fechado em algum dia: "fechado segunda".
+- nome: nome do negócio. nicho: tipo de comércio em poucas palavras, minúsculo (ex.: "hamburgueria artesanal", "salão de beleza", "loja de roupas femininas"). Pode deduzir do que ele vende.
+- cidade: "Cidade, UF" (complete a UF quando a cidade for conhecida). bairro. endereco: rua e número se ditos.
+- horario: texto simples no formato "terça a domingo, 18h às 23h; sexta e sábado, 18h às 24h". Dias por extenso, horas com h. Fechado em algum dia: "fechado segunda".
 - produtos: até 8 itens que o negócio vende ou faz (pratos, serviços, peças), curtos.
-- ofertas: promoções e condições de agora (ex.: "Terça: segundo hambúrguer pela metade"). Até 3. Só o que foi dito.
-- diferenciais: até 4 frases curtas do que faz a casa ser escolhida.
-- publico: quem compra, em uma frase. tom: jeito de falar com o cliente, em uma frase (deduza do jeito do dono quando fizer sentido).
-- whatsapp: número com DDD. instagram: "@perfil". ifood: link. site: link.
-- concorrentes: nomes citados pelo dono. cores: cores da marca citadas (nome ou hex). estilo: estilo visual citado (ex.: "rústico, madeira e luz quente").
-- perguntas: para até 5 campos IMPORTANTES que ficaram faltando ou só deduzidos (prioridade: nome, cidade, nicho, horario, produtos, whatsapp, publico, ofertas, tom, diferenciais), escreva uma pergunta curta e calorosa em linguagem de dono leigo (sem jargão de marketing, sem falar de IA, sem travessão), 3 ou 4 opções de resposta prontas e plausíveis PARA ESTE NICHO (curtas, até 50 caracteres), e um palpite (a opção mais provável, usado se o dono disser "não sei").
+- ofertas: promoções e condições comerciais ditas (ex.: "Terça: segundo hambúrguer pela metade", "10% de desconto no Pix", "Até 6x sem juros"). Até 3.
+- diferenciais: até 4 frases curtas do que faz a casa ser escolhida (ex.: "Pão de fermentação natural feito na casa").
+- publico: quem compra, em uma frase. tom: jeito de falar com o cliente, em uma frase (pode deduzir do jeito do dono).
+- whatsapp: número com DDD. instagram: "@perfil". ifood: link. site: link ou domínio.
+- concorrentes: nomes de outros negócios citados como concorrentes. cores: cores da marca ou da loja citadas (nome em português ou hex). estilo: estilo visual citado (ex.: "delicado, rosa e dourado").
+- deduzidos: nomes dos campos que você DEDUZIU (não foram ditos com todas as letras).
+- perguntas: para até 5 campos importantes que ficaram VAZIOS ou só deduzidos (prioridade: nome, cidade, nicho, horario, produtos, whatsapp, publico, ofertas, tom, diferenciais), uma pergunta curta (até 90 caracteres) e calorosa, em linguagem de dono leigo (sem jargão de marketing, sem falar de IA, sem travessão); 3 ou 4 opções de resposta prontas e plausíveis PARA ESTE NICHO (até 45 caracteres cada; para whatsapp e endereço deixe opcoes vazia); palpite = a opção mais provável, usada se o dono disser "não sei".
 Escreva em português do Brasil, frases curtas, sem travessão.`;
-
-/** Rótulo de quem respondeu primeiro/de uma fonte: não sobrescreve o que o dono disse. */
-const asStatus = (certeza: string | undefined): FieldStatus => (certeza === "deduzido" ? "a_confirmar" : "entendido");
 
 export type Question = { field: FieldKey; question: string; options: string[]; guess: string };
 
@@ -439,18 +457,20 @@ export type Question = { field: FieldKey; question: string; options: string[]; g
 export function fromExtraction(raw: Extraction): { state: ProfileState; questions: Question[] } {
   const state = emptyState();
   const p = state.profile;
-  const setStr = (key: FieldKey, field: ExtractionField<string> | undefined, max: number, map?: (s: string) => string) => {
-    const value = clip(field?.valor, max);
-    const out = value && map ? map(value) : value;
+  const inferred = new Set((raw.deduzidos ?? []).map((k) => EXTRACTION_KEYS[k as keyof typeof EXTRACTION_KEYS]).filter(Boolean));
+  const statusOf = (key: FieldKey): FieldStatus => (inferred.has(key) ? "a_confirmar" : "entendido");
+  const setStr = (key: FieldKey, value: unknown, max: number, map?: (s: string) => string) => {
+    const clean = clip(value, max);
+    const out = clean && map ? map(clean) : clean;
     if (!out) return;
     (p as Record<string, unknown>)[key] = out;
-    state.status[key] = asStatus(field?.certeza);
+    state.status[key] = statusOf(key);
   };
-  const setList = (key: FieldKey, field: ExtractionField<string[]> | undefined, maxItems: number, maxLen: number) => {
-    const list = cleanList(field?.valor, maxItems, maxLen);
+  const setList = (key: FieldKey, value: unknown, maxItems: number, maxLen: number) => {
+    const list = cleanList(value, maxItems, maxLen);
     if (!list.length) return;
     (p as Record<string, unknown>)[key] = list;
-    state.status[key] = asStatus(field?.certeza);
+    state.status[key] = statusOf(key);
   };
   setStr("name", raw.nome, 60);
   setStr("niche", raw.nicho, 80, (s) => s.toLowerCase());
@@ -460,8 +480,11 @@ export function fromExtraction(raw: Extraction): { state: ProfileState; question
   setStr("audience", raw.publico, 300);
   setStr("tone", raw.tom, 200);
   setStr("whatsapp", raw.whatsapp, 30, (s) => (/\d{10,}/.test(s.replace(/\D/g, "")) ? formatPhone(s) : ""));
-  setStr("instagram", raw.instagram, 40, (s) => {
-    const h = s.replace(/^https?:\/\/(www\.)?instagram\.com\//i, "").replace(/[/?].*$/, "").replace(/^@?/, "@");
+  setStr("instagram", raw.instagram, 60, (s) => {
+    const h = s
+      .replace(/^https?:\/\/(www\.)?instagram\.com\//i, "")
+      .replace(/[/?].*$/, "")
+      .replace(/^@?/, "@");
     return /^@[a-z0-9._]{2,30}$/i.test(h) ? h : "";
   });
   setStr("ifood", raw.ifood, 300, (s) => (classifyLink(s)?.kind === "ifood" ? classifyLink(s)!.url : ""));
@@ -471,20 +494,20 @@ export function fromExtraction(raw: Extraction): { state: ProfileState; question
   setList("offers", raw.ofertas, 3, 240);
   setList("differentials", raw.diferenciais, 4, 160);
   setList("competitors", raw.concorrentes, 5, 80);
-  const colors = cleanColors(raw.cores?.valor);
+  const colors = cleanColors(raw.cores);
   if (colors.length) {
     p.colors = colors;
-    state.status.colors = asStatus(raw.cores?.certeza);
+    state.status.colors = statusOf("colors");
   }
-  const hours = hoursToRows(parseSpokenHours(clip(raw.horario?.valor, 300)));
+  const hours = hoursToRows(parseSpokenHours(clip(raw.horario, 300)));
   if (hours.length) {
     p.hours = hours;
-    state.status.hours = asStatus(raw.horario?.certeza);
+    state.status.hours = statusOf("hours");
   }
   const questions: Question[] = [];
   for (const q of raw.perguntas ?? []) {
-    const field = FIELD_KEYS.find((k) => k === q.campo);
-    const question = clip(q.pergunta, 160);
+    const field = EXTRACTION_KEYS[q.campo as keyof typeof EXTRACTION_KEYS] ?? FIELD_KEYS.find((k) => k === q.campo);
+    const question = clip(q.pergunta, 140);
     if (!field || !question || questions.some((x) => x.field === field)) continue;
     const options = cleanList(q.opcoes, 4, 60);
     questions.push({ field, question, options, guess: clip(q.palpite, 120) || options[0] || "" });
@@ -624,16 +647,21 @@ export function nextQuestion(state: ProfileState, suggested: Question[], asked: 
   const seg = segmentOf(state.profile.niche);
   for (const field of QUESTION_PRIORITY) {
     if (asked.includes(field)) continue;
-    const missing = isEmpty(state.profile[field]) || state.status[field] === "faltando";
-    // Deduzido em campo obrigatório também vale a pergunta (é o que cria o negócio).
-    const weak = REQUIRED_FIELDS.includes(field) && state.status[field] === "a_confirmar";
-    if (!missing && !weak) continue;
+    // Deduzido não vira pergunta: aparece "a confirmar" no cartão e o dono revisa no fim.
+    if (!isEmpty(state.profile[field]) && state.status[field] !== "faltando") continue;
     const fromModel = suggested.find((q) => q.field === field);
     const preset = PRESETS[field][seg] ?? PRESETS[field]["*"];
     if (!fromModel && !preset) continue;
     const options = (fromModel?.options.length ? fromModel.options : preset?.options ?? []).slice(0, 4);
     const guess = fromModel?.guess || GUESSES[field]?.[seg] || GUESSES[field]?.["*"] || "";
     return { field, question: fromModel?.question || preset!.q, options, guess };
+  }
+  // Fora da lista principal: o que o modelo achou que vale perguntar (endereço, Instagram, estilo...).
+  for (const q of suggested) {
+    if (asked.includes(q.field) || QUESTION_PRIORITY.includes(q.field)) continue;
+    if (!isEmpty(state.profile[q.field]) && state.status[q.field] !== "faltando") continue;
+    if (!["address", "instagram", "style", "colors", "site", "ifood"].includes(q.field)) continue;
+    return q;
   }
   return null;
 }
@@ -644,7 +672,8 @@ export const NOT_SURE = "Não sei";
 export function applyAnswer(state: ProfileState, q: Question, answer: string): ProfileState {
   const notSure = norm(answer) === norm(NOT_SURE);
   const text = clip(notSure ? q.guess : answer, 300);
-  if (!text || /^nenhuma agora$/i.test(text)) return state;
+  // "Nenhuma agora", "Não faço promoção", "Ainda não tenho": nada a gravar.
+  if (!text || /^(nenhum|nenhuma|n[aã]o (tenho|fa[cç]o|temos|uso)|ainda n[aã]o|sem )/i.test(text)) return state;
   const status: FieldStatus = notSure ? "a_confirmar" : "entendido";
   const next = emptyState();
   const P = next.profile as Record<string, unknown>;
@@ -670,6 +699,25 @@ export function applyAnswer(state: ProfileState, q: Question, answer: string): P
     case "niche":
       P.niche = text.toLowerCase().slice(0, 80);
       break;
+    case "instagram": {
+      const handle = /@([a-z0-9._]{2,30})/i.exec(text)?.[1] ?? classifyLink(text)?.handle?.slice(1);
+      if (!handle) return state;
+      P.instagram = `@${handle.replace(/\.$/, "")}`;
+      break;
+    }
+    case "colors": {
+      const colors = cleanColors(text.split(/[,;\n]| e /));
+      if (!colors.length) return state;
+      P.colors = colors;
+      break;
+    }
+    case "site":
+    case "ifood": {
+      const link = classifyLink(text);
+      if (link?.kind !== q.field) return state;
+      P[q.field] = link.url;
+      break;
+    }
     default:
       P[q.field] = text;
   }

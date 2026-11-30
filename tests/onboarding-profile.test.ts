@@ -86,17 +86,19 @@ describe("cores", () => {
 
 describe("JSON do Gemini → cartão", () => {
   const raw = {
-    nome: { valor: "Burger do Zé", certeza: "dito" as const },
-    nicho: { valor: "Hamburgueria Artesanal", certeza: "dito" as const },
-    cidade: { valor: "Curitiba, PR", certeza: "dito" as const },
-    horario: { valor: "terça a domingo, 18h às 23h", certeza: "dito" as const },
-    ofertas: { valor: ["Terça: 2 por 1", "Terça: 2 por 1", "Combo com refri", "Pix 5%", "Quarto"], certeza: "dito" as const },
-    tom: { valor: "Descontraído — jovem", certeza: "deduzido" as const },
-    whatsapp: { valor: "41 99999-0000" },
-    instagram: { valor: "https://instagram.com/burgerdoze" },
-    site: { valor: "https://www.ifood.com.br/x" },
-    cores: { valor: ["vermelho", "preto", "xyz"] },
-    perguntas: [{ campo: "audience", pergunta: "Quem mais compra?", opcoes: ["Jovens", "Famílias"], palpite: "Jovens" }, { campo: "inventado", pergunta: "x" }],
+    nome: "Burger do Zé",
+    nicho: "Hamburgueria Artesanal",
+    cidade: "Curitiba, PR",
+    bairro: "",
+    horario: "terça a domingo, 18h às 23h",
+    ofertas: ["Terça: 2 por 1", "Terça: 2 por 1", "Combo com refri", "Pix 5%", "Quarto"],
+    tom: "Descontraído — jovem",
+    whatsapp: "41 99999-0000",
+    instagram: "https://instagram.com/burgerdoze",
+    site: "https://www.ifood.com.br/x",
+    cores: ["vermelho", "preto", "xyz"],
+    deduzidos: ["tom"],
+    perguntas: [{ campo: "publico", pergunta: "Quem mais compra?", opcoes: ["Jovens", "Famílias"], palpite: "Jovens" }, { campo: "inventado", pergunta: "x" }],
   };
 
   it("saneia, deduplica, limita e marca certeza", () => {
@@ -119,9 +121,10 @@ describe("JSON do Gemini → cartão", () => {
   it("mesclar: vazio não apaga, deduzido não troca o que foi dito, listas somam", () => {
     const first = fromExtraction(raw).state;
     const second = fromExtraction({
-      nome: { valor: "Outro Nome", certeza: "deduzido" },
-      ofertas: { valor: ["Sexta: batata grátis"] },
-      publico: { valor: "Jovens do bairro" },
+      nome: "Outro Nome",
+      deduzidos: ["nome"],
+      ofertas: ["Sexta: batata grátis"],
+      publico: "Jovens do bairro",
     }).state;
     const merged = mergeStates(first, second);
     expect(merged.profile.name).toBe("Burger do Zé");
@@ -133,16 +136,40 @@ describe("JSON do Gemini → cartão", () => {
 
 describe("entrevistador", () => {
   it("pergunta só o que falta, na ordem, até 5", () => {
-    const { state } = fromExtraction({ nome: { valor: "Studio Bela" }, nicho: { valor: "salão de beleza" }, cidade: { valor: "Recife, PE" } });
+    const { state } = fromExtraction({ nome: "Studio Bela", nicho: "salão de beleza", cidade: "Recife, PE" });
     const q = nextQuestion(state, [], []);
     expect(q?.field).toBe("hours");
     expect(q?.options[0]).toContain("9h");
     expect(nextQuestion(state, [], ["hours", "menu", "whatsapp", "audience", "offers"])).toBeNull();
   });
 
-  it("nicho só deduzido ainda vira pergunta (cria o negócio)", () => {
-    const { state } = fromExtraction({ nome: { valor: "X" }, cidade: { valor: "Y" }, nicho: { valor: "loja", certeza: "deduzido" } });
-    expect(nextQuestion(state, [], [])?.field).toBe("niche");
+  it("deduzido não vira pergunta; depois da lista principal vêm as sugestões do modelo", () => {
+    const { state } = fromExtraction({
+      nome: "X",
+      cidade: "Curitiba, PR",
+      nicho: "hamburgueria",
+      deduzidos: ["cidade", "nicho"],
+      horario: "terça a domingo, 18h às 23h",
+      produtos: ["Smash"],
+      whatsapp: "41 99999-0000",
+      publico: "Jovens",
+      ofertas: ["Combo"],
+      tom: "Direto",
+      diferenciais: ["Brasa"],
+      bairro: "Batel",
+    });
+    const suggested: Question[] = [{ field: "instagram", question: "Tem Instagram?", options: ["Ainda não tenho"], guess: "" }];
+    expect(nextQuestion(state, suggested, [])?.field).toBe("instagram");
+    expect(nextQuestion(state, suggested, ["instagram"])).toBeNull();
+    // Resposta negativa não grava nada.
+    expect(applyAnswer(state, suggested[0], "Ainda não tenho").profile.instagram).toBe("");
+    expect(applyAnswer(state, suggested[0], "é @burgerdoze").profile.instagram).toBe("@burgerdoze");
+  });
+
+  it("faixas sobrepostas do mesmo dia viram uma só", () => {
+    const { state } = fromExtraction({ horario: "terça a domingo, 18h às 23h; sexta e sábado, 18h às 0h" });
+    expect(state.profile.hours.filter((r) => r.day === 5)).toEqual([{ day: 5, open: 1080, close: 1440 }]);
+    expect(state.profile.hours.filter((r) => r.day === 2)).toEqual([{ day: 2, open: 1080, close: 1380 }]);
   });
 
   it("'não sei' usa o palpite e marca a confirmar; resposta do dono vale", () => {
@@ -160,7 +187,7 @@ describe("entrevistador", () => {
 
 describe("o que gravar", () => {
   it("não repete o que já existe", () => {
-    const s = fromExtraction({ ofertas: { valor: ["Combo com refri"] }, endereco: { valor: "Rua A, 10" } }).state;
+    const s = fromExtraction({ ofertas: ["Combo com refri"], endereco: "Rua A, 10" }).state;
     expect(knowledgeRows(s.profile, ["combo com REFRI"])).toEqual([{ kind: "fato", text: "Endereço: Rua A, 10" }]);
   });
 });

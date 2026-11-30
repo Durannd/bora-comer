@@ -42,6 +42,8 @@ export function CountUp({
     return () => cancelAnimationFrame(frame);
   }, [value, duration]);
 
+  // L31: parado, um texto só (antes o valor saía duas vezes ao copiar ou ler a página como texto).
+  if (display === null) return <span className="tabular-nums">{format(value)}</span>;
   return (
     <>
       <span aria-hidden="true" className="tabular-nums">

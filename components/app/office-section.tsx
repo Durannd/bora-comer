@@ -17,7 +17,7 @@ import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { use3DSupport } from "@/hooks/use-3d-support";
 import { useCan } from "@/hooks/use-business";
 import { deriveAllAgents, phaseLabel, type AgentPhase, type AgentStatus } from "@/lib/agent-status";
-import { AGENTS, relativeTime, type AgentKey } from "@/lib/agents";
+import { AGENTS, agentLabel, relativeTime, type AgentKey } from "@/lib/agents";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/counters";
 import { cn } from "@/lib/utils";
@@ -120,11 +120,11 @@ export function OfficeSection({ businessId }: { businessId: Id<"businesses"> }) 
           ) : working.length > 0 ? (
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
               <span className="bg-mustard size-2.5 shrink-0 animate-pulse rounded-full motion-reduce:animate-none" aria-hidden="true" />
-              {working.map((s) => AGENTS[s.key].name).join(", ")} {working.length > 1 ? "estão trabalhando" : "está trabalhando"} agora
+              {working.map((s) => agentLabel(s.key)).join(", ")} {working.length > 1 ? "estão trabalhando" : "está trabalhando"} agora
             </span>
           ) : done.length > 0 ? (
             <span>
-              Ninguém trabalhando agora · {done.map((s) => AGENTS[s.key].name).join(", ")}{" "}
+              Ninguém trabalhando agora · {done.map((s) => agentLabel(s.key)).join(", ")}{" "}
               {done.length > 1 ? "terminaram" : "terminou"} há pouco
             </span>
           ) : (
@@ -260,8 +260,8 @@ function AgentRow({
       <PixelAvatar agent={s.key} working={s.phase === "trabalhando"} />
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span className="font-semibold">{a.name}</span>
-          <span className="text-muted-foreground text-xs">{a.role}</span>
+          <span className="font-semibold">{a.role}</span>
+          <span className="text-muted-foreground text-xs">({a.name})</span>
           <span className={cn("ml-auto rounded-full border px-2 py-0.5 text-[11px] font-medium", PHASE_STYLE[s.phase])}>
             {PHASE_SHORT[s.phase]}
           </span>

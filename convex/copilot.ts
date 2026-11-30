@@ -1,5 +1,6 @@
 // Copiloto Boca: chat do dono com function calling (Gemini) sobre os dados do app.
 // Leitura executa direto; escrita só vira proposta (cartão) e executa em confirmAction.
+import { GIFT_PROMISE } from "./lib/giftPromise";
 import { LOOK_IDS } from "./lib/lookTypes";
 import { LOOKS, nextLook, type LookId } from "./lib/looks";
 import { musicDecision, type Mood } from "./lib/music";
@@ -2773,7 +2774,6 @@ async function jobsData(ctx: QueryCtx, businessId: Id<"businesses">, viewer: Id<
 
 /** S1: sugestão de formato pronta para o dono (texto do servidor + botões + o pedido original). */
 /** QA-T7 · C06: brinde dito de outro jeito (a trava de ofertas pega "grátis"/"cortesia", não estes). */
-const GIFT_PROMISE = /\b(?:por nossa conta|por conta da casa|na faixa|sem custo|a gente paga|n[óo]s pagamos)\b/i;
 
 /** QA-T7 · C18: resposta da ferramenta quando o modelo tenta "pôr narração" mudando o texto do post. */
 const NARRATION_NOT_EDIT =

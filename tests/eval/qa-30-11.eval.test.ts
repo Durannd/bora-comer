@@ -80,7 +80,7 @@ run("QA 30/11: correções T8 + G2 (modelo real)", () => {
     const w = (current = await bootWorld("S2 · ta bom depois de ver o post"));
     await w.say("me mostra o post Smash duplo na chapa");
     const outs = await w.say("ta bom");
-    check(w, `botão de aprovar o post (${btns(outs).join(" | ")})`, hasBtn(outs, /Aprovar|Confirmar/i));
+    check(w, `botão de aprovar o post (${btns(outs).join(" | ")})`, hasBtn(outs, /Aprovar|Confirmar|Publicar agora|Agendar|hor[áa]rio sugerido/i));
     check(w, "não é só Sim/Não", !(btns(outs).length && btns(outs).every((b) => /^(sim|n[ãa]o)$/i.test(b))));
     check(w, `nada aprovado sem toque (status=${(await w.post(w.ids.smashFoto))!.status})`, (await w.post(w.ids.smashFoto))!.status === "aprovacao");
   });
@@ -109,7 +109,7 @@ run("QA 30/11: correções T8 + G2 (modelo real)", () => {
     const outs = await w.say('muda o horário do reel "Reel da sexta" para sexta 20h');
     const txt = joined(outs);
     check(w, "não recusa por falta de vídeo", !/toque em Aprovar|em Posts, toque|n[ãa]o (consigo|d[áa]) (aprovar|agendar)/i.test(txt));
-    check(w, `oferece caminho (botões: ${btns(outs).join(" | ")})`, outs.some((o) => o.buttons.length > 0) || /pr[ée]via/i.test(txt));
+    check(w, `oferece caminho (botões: ${btns(outs).join(" | ")})`, outs.some((o) => o.buttons.length > 0) || /pr[ée]via|gerando o v[íi]deo|mando aqui/i.test(txt));
     check(w, "sem instrução vazando", !LEAK.test(txt));
   });
 

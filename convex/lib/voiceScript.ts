@@ -50,6 +50,9 @@ export type VoiceScriptInput = {
   slots: Array<CharacterLine["slot"]>;
 };
 
+/** Texto da tela sem a pontuação final ("piá!" e "piá" são o mesmo texto). */
+const bare = (s: string) => speakableText(s).replace(/[.!?…]+$/, "");
+
 /** Slot de frase do roteiro: o que precisa ser dito, onde e com quantas palavras. */
 export type VoiceSlot = { role: VoiceRole; takeIndex?: number; source: string; maxWords: number; speaker: VoiceSpeaker };
 
@@ -65,7 +68,7 @@ export function voiceSlots(input: VoiceScriptInput): VoiceSlot[] {
   let pips = 0;
   input.overlays.forEach((overlay, takeIndex) => {
     if (!overlay.trim()) return;
-    if (takeIndex === 0 && sameScreenText(speakableText(overlay), speakableText(input.hook))) return;
+    if (takeIndex === 0 && sameScreenText(bare(overlay), bare(input.hook))) return;
     if (takeIndex >= 1 && input.slots.includes("pip") && pips < 2) {
       pips++;
       out.push({ role: "pip", takeIndex, source: overlay, maxWords: ROLE_MAX_WORDS.pip, speaker: "personagem" });
@@ -207,6 +210,7 @@ export function voiceScriptPrompt(p: { business: { name: string; niche: string; 
   return `Você escreve a locução de um Reel do ${p.business.name} (${p.business.niche}), falada por ${who}. Tom: ${p.tom || p.business.tone}.${bordoes.length ? ` Bordões (no máximo 1, só se couber natural): ${bordoes.join(" | ")}.` : ""}
 É UMA fala corrida, como uma pessoa contando para um amigo: cada frase continua a anterior, com conectivo natural quando couber ("e olha só", "e o melhor:", "então", "aqui", "sabe aquele"). Nada de locutor, nada de frase solta de legenda.
 Você recebe os slots na ordem em que são falados. Escreva exatamente uma frase por slot, com no máximo "max_palavras" palavras (conte!). A frase de cada corte fala do que aparece NAQUELE corte (texto da tela e mídia). "pip" é um comentário curto do personagem sobre o corte, antes da frase do corte: as duas não podem dizer a mesma coisa. O gancho abre e prende; a chamada (cta) fecha com o mesmo canal da chamada do post. Não repita o que já foi dito.
+Use só o que está no texto da tela, na legenda, na chamada e na descrição da mídia: não invente cheiro, sabor, textura, temperatura, ingrediente ou lugar que não esteja lá.
 PROIBIDO: acrescentar fato, preço, número, horário, promessa, oferta, brinde, desconto ou prazo que não esteja no post; "venha conferir", "não perca"; travessão; jargão; emoji; hashtag. Escreva números com algarismos só se estiverem no post.
 expressao (só para gancho, pip e cta): feliz, surpreso, piscadinha ou neutro.
 ${WRITING_STYLE}`;

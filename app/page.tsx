@@ -13,6 +13,7 @@ import { WorkSaved } from "@/components/app/work-saved";
 import { PlanSection } from "@/components/sections/plano";
 import { UrgentAlertCard } from "@/components/app/urgent-alert";
 import { AppShell } from "@/components/app/app-shell";
+import { Landing } from "@/components/app/landing";
 import { KindBadge, Section } from "@/components/app/ui-bits";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
@@ -31,7 +32,11 @@ import { rationaleOf, type PostRow } from "@/components/studio/post-meta";
 
 export default function DashboardPage() {
   return (
-    <AppShell title="Hoje" subtitle="O que precisa de você, o plano da semana e o que a plataforma já fez sozinha.">
+    <AppShell
+      title="Hoje"
+      subtitle="O que precisa de você, o plano da semana e o que a plataforma já fez sozinha."
+      signedOut={<Landing />}
+    >
       {(business) => <Dashboard business={business} />}
     </AppShell>
   );

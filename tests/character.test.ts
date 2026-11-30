@@ -31,7 +31,7 @@ describe("normalizeConfig", () => {
     const c = normalizeConfig({
       name: "  Dona   Cida  ",
       morphs: { altura: 3, corpo: -1, inventado: 0.2 },
-      parts: { cabelo: "moicano", barba: "cheia" },
+      parts: { cabelo: "arco-iris", barba: "cheia" },
       colors: { pele: "#ABC", cabelo: "vermelho" },
       voice: { kind: "gemini", voiceName: "Inexistente", stylePrompt: "  animada  " },
     });

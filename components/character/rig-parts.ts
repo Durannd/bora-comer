@@ -724,6 +724,8 @@ export type ShellOpts = {
   puffFront?: number;
   /** Desloca a risca (rad). */
   part?: number;
+  /** (D8) Ondas no caimento (× R): cabelo ondulado. */
+  wave?: number;
 };
 
 /** Casca de cabelo paramétrica sobre a cabeça (sem costura), com mechas, franja e caimento. */
@@ -753,6 +755,7 @@ export function hairShell(h: Head, o: ShellOpts): THREE.BufferGeometry {
         p.x *= k;
         p.z *= k;
         n.set(Math.sin(az), 0, Math.cos(az));
+        if (o.wave) p.addScaledVector(n, o.wave * h.R * Math.sin(below * 7 + az * 2.5) * smooth(0, 0.3, below));
       }
       let fa = 0;
       if (o.puffFront) fa = Math.exp(-((Math.atan2(Math.sin(az), c) / 1.0) ** 4));
@@ -969,6 +972,208 @@ export function addHair(head: THREE.Object3D, h: Head, style: string, hairM: THR
       head.add(tie);
       break;
     }
+    case "crespo": {
+      // Crespo curtinho (TWA): casca fofa + molinhas pequenas bem juntas.
+      const cm = curlyMaterial(colors.cabelo);
+      add(hairShell(h, { front: 0.28, side: 0.47, back: 0.63, thick: 0.11, edge: 0.3, bumps: 0.035, edgeThick: 0.03 }), cm);
+      const ball = sphere(R * 0.065, 14, 10);
+      for (let i = 0; i < 190; i++) {
+        const y = 1 - (i / 189) * 1.2;
+        const az = (i * 2.39996) % (Math.PI * 2);
+        const cz = Math.cos(az);
+        const limit = (cz >= 0 ? lerp(0.46, 0.27, cz ** 1.5) : lerp(0.46, 0.62, (-cz) ** 1.2)) * Math.PI;
+        const th = Math.acos(clamp(y, -1, 1));
+        if (th > limit * 0.97) continue;
+        const { p } = onHead(h, az, Math.PI / 2 - th, R * 0.1);
+        const curl = mesh(ball, cm, p.toArray() as [number, number, number]);
+        curl.scale.setScalar(0.8 + hash(i + 3) * 0.5);
+        curl.castShadow = false;
+        head.add(curl);
+      }
+      break;
+    }
+    case "blackFaixa": {
+      add(hairShell(h, { front: 0.31, side: 0.47, back: 0.68, thick: 0.34, edge: 0.45, puff: 0.62, bumps: 0.06, edgeThick: 0.03 }), curlyMaterial(colors.cabelo));
+      // Faixa larga na testa, presa por baixo do volume.
+      const band = mat(colors.avental ?? colors.detalhe, "cloth", { side: THREE.DoubleSide });
+      add(
+        gridGeometry(
+          120,
+          6,
+          (u, v) => {
+            const az = u * Math.PI * 2;
+            const c = Math.cos(az);
+            const elev = lerp(0.62, 0.7, (1 - c) / 2) + (v - 0.5) * 0.3;
+            const { p, n } = onHead(h, az, elev);
+            const k = lerp(0.075, 0.42, smooth(-0.2, 1, (1 - c) / 2)) + 0.025 * Math.sin(v * Math.PI);
+            return p.addScaledVector(n, R * k);
+          },
+          { wrap: true, flip: true },
+        ),
+        band,
+      );
+      break;
+    }
+    case "franja":
+    case "longoFranja":
+    case "ondulado": {
+      const long = style !== "franja";
+      const g = add(
+        hairShell(h, {
+          front: style === "ondulado" ? 0.25 : 0.4,
+          side: long ? 0.7 : 0.72,
+          back: long ? 1.05 : 0.76,
+          thick: 0.1,
+          edge: 0.1,
+          edgeThick: 0.05,
+          drop: true,
+          flare: long ? 0.12 : 0.06,
+          ridges: style === "ondulado" ? 24 : 34,
+          ridgeDepth: 0.03,
+          scallop: style === "ondulado" ? 0.035 : 0.025,
+          scallopN: style === "ondulado" ? 9 : 16,
+          part: style === "ondulado" ? 0.3 : 0,
+          wave: style === "ondulado" ? 0.07 : 0,
+          bumps: style === "ondulado" ? 0.015 : 0,
+        }),
+      );
+      (g.material as THREE.MeshPhysicalMaterial).side = THREE.DoubleSide;
+      break;
+    }
+    case "pixie": {
+      add(hairShell(h, { front: 0.3, side: 0.44, back: 0.58, thick: 0.08, edge: 0.28, ridges: 34, ridgeDepth: 0.02, scallop: 0.05, scallopN: 11, part: 0.6 }));
+      for (let k = 0; k < 5; k++) {
+        const th = -0.7 + k * 0.28;
+        add(
+          lock(h, th, 0.7, [
+            [Math.sin(th + 0.45) * 0.92, 0.62 - k * 0.03, Math.cos(th + 0.1) * 0.9],
+            [Math.sin(th + 0.75) * 0.98, 0.42 - k * 0.02, Math.cos(th + 0.35) * 0.92],
+          ], 0.1, 0.45),
+        );
+      }
+      break;
+    }
+    case "degrade":
+    case "undercut":
+    case "moicano": {
+      // Laterais raspadas (degradê) e o volume só em cima.
+      const buzz = mat(mix(colors.cabelo, colors.pele, 0.3), "fur", { roughness: 0.95, sheen: 0.4 });
+      add(hairShell(h, { front: 0.26, side: 0.46, back: 0.6, thick: 0.018, edgeThick: 0.004, edge: 0.3 }), buzz);
+      if (style === "degrade")
+        add(hairShell(h, { front: 0.26, side: 0.3, back: 0.38, thick: 0.09, edge: 0.35, edgeThick: 0.02, ridges: 30, ridgeDepth: 0.015, scallop: 0.02, scallopN: 9 }));
+      if (style === "undercut") {
+        add(hairShell(h, { front: 0.24, side: 0.29, back: 0.4, thick: 0.12, edge: 0.3, edgeThick: 0.03, ridges: 26, ridgeDepth: 0.025, puffFront: 0.3, part: 0.7 }));
+        for (let k = 0; k < 3; k++) {
+          const th = -0.35 + k * 0.3;
+          add(
+            lock(h, th, 0.85, [
+              [Math.sin(th - 0.4) * 0.6, 1.12, Math.cos(th) * 0.55],
+              [Math.sin(th - 0.9) * 0.9, 0.95, Math.cos(th) * 0.2],
+            ], 0.11, 0.5),
+          );
+        }
+      }
+      if (style === "moicano") {
+        // Crista de pontas no meio, da testa até a nuca (elevação de 0,9 a ~2,5 rad passando pelo alto).
+        for (let k = 0; k < 9; k++) {
+          const a = lerp(0.95, Math.PI - 0.7, k / 8);
+          const az = a <= Math.PI / 2 ? 0 : Math.PI;
+          const elev = a <= Math.PI / 2 ? a : Math.PI - a;
+          const { p, n } = onHead(h, az, elev, R * 0.02);
+          const tall = R * (0.34 - Math.abs(k - 3) * 0.03);
+          const spike = mesh(new THREE.ConeGeometry(R * 0.16, tall * 1.25, 16), hairM);
+          spike.position.copy(p.addScaledVector(n, tall * 0.4));
+          spike.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n.clone().add(new THREE.Vector3(0, 0, -0.35)).normalize());
+          spike.scale.set(0.8, 1, 1);
+          head.add(spike);
+        }
+      }
+      break;
+    }
+    case "raboAlto": {
+      add(hairShell(h, { front: 0.26, side: 0.47, back: 0.6, thick: 0.07, edge: 0.25, ridges: 26, ridgeDepth: 0.025 }));
+      const base = new THREE.Vector3(0, R * h.sy * 0.82, -R * h.sz * 0.62);
+      const tie = mesh(new THREE.TorusGeometry(R * 0.1, R * 0.045, 14, 32), mat(colors.detalhe, "glossy"), base.toArray() as [number, number, number]);
+      tie.rotation.x = 0.35;
+      head.add(tie);
+      add(
+        sweep(
+          [
+            base.clone().add(new THREE.Vector3(0, -R * 0.02, R * 0.1)),
+            base.clone().add(new THREE.Vector3(0, R * 0.12, -R * 0.12)),
+            base.clone().add(new THREE.Vector3(0, -R * 0.2, -R * 0.42)),
+            base.clone().add(new THREE.Vector3(R * 0.03, -R * 0.75, -R * 0.4)),
+            base.clone().add(new THREE.Vector3(-R * 0.02, -R * 1.15, -R * 0.26)),
+          ],
+          (t) => R * (0.15 + 0.06 * Math.sin(t * Math.PI * 1.1)) * (1 - smooth(0.6, 1, t) * 0.85),
+          { ref: new THREE.Vector3(1, 0, 0), flat: 0.85, seg: 40 },
+        ),
+      );
+      break;
+    }
+    case "coqueSamurai": {
+      add(hairShell(h, { front: 0.25, side: 0.46, back: 0.62, thick: 0.06, edge: 0.25, ridges: 40, ridgeDepth: 0.02 }));
+      const c0 = new THREE.Vector3(0, R * h.sy * 1.0, -R * 0.3);
+      head.add(mesh(sphere(R * 0.17, 32, 24), hairM, c0.toArray() as [number, number, number], [1, 0.85, 1.15]));
+      const tie = mesh(new THREE.TorusGeometry(R * 0.1, R * 0.035, 12, 28), mat(colors.detalhe, "glossy"), [0, c0.y - R * 0.1, c0.z + R * 0.04]);
+      tie.rotation.x = Math.PI / 2 + 0.5;
+      head.add(tie);
+      break;
+    }
+    case "trancas":
+    case "dreads":
+    case "duasTrancas": {
+      const dread = style === "dreads";
+      const strandM = dread ? curlyMaterial(colors.cabelo) : hairM;
+      add(
+        hairShell(h, {
+          front: 0.27,
+          side: 0.5,
+          back: 0.66,
+          thick: dread ? 0.1 : 0.06,
+          edge: 0.25,
+          ridges: style === "duasTrancas" ? 2 : 36,
+          ridgeDepth: dread ? 0.04 : 0.025,
+          bumps: dread ? 0.03 : 0,
+          edgeThick: 0.02,
+        }),
+        strandM,
+      );
+      const strand = (az: number, elev: number, len: number, r: number, swing: number, forward = 0) => {
+        const { p, n } = onHead(h, az, elev, R * 0.04);
+        const out = new THREE.Vector3(Math.sin(az), 0, Math.cos(az));
+        const pts = [
+          p,
+          p.clone().addScaledVector(n, R * 0.1).add(new THREE.Vector3(0, -R * 0.12, 0)),
+          p.clone().addScaledVector(out, R * 0.16).add(new THREE.Vector3(0, -len * 0.5, R * forward * 0.5)),
+          p.clone().addScaledVector(out, R * (0.14 + swing)).add(new THREE.Vector3(0, -len, R * forward)),
+        ];
+        const radius = dread
+          ? (t: number) => r * (0.92 + 0.1 * Math.sin(t * 23)) * (1 - 0.2 * t)
+          : (t: number) => r * (0.78 + 0.26 * Math.abs(Math.sin(t * 26))) * (1 - 0.35 * smooth(0.8, 1, t));
+        return mesh(sweep(pts, radius, { seg: 64, radial: 10 }), strandM);
+      };
+      if (style === "duasTrancas") {
+        for (const s of [1, -1]) {
+          head.add(strand(s * 1.95, -0.05, R * 1.45, R * 0.11, 0.06, 0.5));
+          const tip = mesh(new THREE.TorusGeometry(R * 0.07, R * 0.03, 10, 24), mat(colors.detalhe, "glossy"));
+          const { p } = onHead(h, s * 1.95, -0.05, R * 0.04);
+          tip.position.copy(p.add(new THREE.Vector3(Math.sin(s * 1.95) * R * 0.2, -R * 1.3, R * 0.45)));
+          tip.rotation.x = Math.PI / 2;
+          head.add(tip);
+        }
+      } else {
+        // Tranças/dreads soltas da nuca e das laterais de trás (atrás das orelhas, nunca no rosto).
+        const n = dread ? 9 : 12;
+        for (const row of dread ? [0.2] : [0.25, -0.05])
+          for (let k = 0; k < n; k++) {
+            const az = Math.PI + (k / (n - 1) - 0.5) * 2 * (Math.PI - 1.8);
+            const len = R * (dread ? 1.15 : 1.5) * (0.9 + 0.15 * hash(k * 7 + row * 13));
+            head.add(strand(az + row * 0.08, row, len, R * (dread ? 0.085 : 0.05), 0.04 * hash(k + 1)));
+          }
+      }
+      break;
+    }
     default:
       break;
   }
@@ -998,17 +1203,35 @@ export function beardShell(h: Head, thick: number, full: boolean, mouthPhi: numb
 
 export function addGlasses(head: THREE.Object3D, h: Head, kind: string, eyeSize: number, spread: number, eyePhi: number) {
   if (kind === "nenhum") return;
-  const frame = mat(kind === "sol" ? "#1a1a1a" : "#3a2a22", "glossy");
+  const frame = mat(kind === "sol" || kind === "gatinho" || kind === "grandao" ? "#1a1a1a" : "#3a2a22", "glossy");
   const lensMat =
     kind === "sol"
       ? mat("#141414", "glossy", { transparent: true, opacity: 0.85 })
       : mat("#dfefff", "glossy", { transparent: true, opacity: 0.1, depthWrite: false });
-  const r = eyeSize * (kind === "quadrado" ? 1.25 : 1.4);
+  const r = eyeSize * (kind === "quadrado" ? 1.25 : kind === "gatinho" ? 1.3 : kind === "grandao" ? 1.72 : 1.4);
+  const tube = h.R * (kind === "grandao" ? 0.026 : 0.016);
   for (const side of [1, -1]) {
     const rim = new THREE.Group();
     place(rim, h, side * spread, eyePhi, r * 0.5);
     const ring =
-      kind === "quadrado"
+      kind === "gatinho"
+        ? mesh(
+            sweep(
+              Array.from({ length: 33 }, (_, k) => {
+                const a = (k / 32) * Math.PI * 2;
+                const cx = Math.cos(a);
+                const cy = Math.sin(a);
+                const sq = (q: number) => Math.sign(q) * Math.abs(q) ** 0.6;
+                // Canto de fora puxado para cima: o "gatinho".
+                const lift = Math.max(0, cx * side) * Math.max(0, cy) * 0.55;
+                return new THREE.Vector3(sq(cx) * r * 1.12, (sq(cy) * 0.78 + lift) * r, 0);
+              }),
+              () => tube * 1.2,
+              { radial: 8, seg: 64 },
+            ),
+            frame,
+          )
+        : kind === "quadrado"
         ? mesh(
             sweep(
               Array.from({ length: 33 }, (_, k) => {
@@ -1023,7 +1246,7 @@ export function addGlasses(head: THREE.Object3D, h: Head, kind: string, eyeSize:
             ),
             frame,
           )
-        : mesh(new THREE.TorusGeometry(r, h.R * 0.016, 10, 48), frame);
+        : mesh(new THREE.TorusGeometry(r, tube, 10, 48), frame);
     const lens = new THREE.Mesh(new THREE.CircleGeometry(r * (kind === "quadrado" ? 0.95 : 1), kind === "quadrado" ? 4 : 40), lensMat);
     if (kind === "quadrado") {
       lens.rotation.z = Math.PI / 4;
@@ -1074,6 +1297,22 @@ export function addHat(head: THREE.Object3D, h: Head, kind: string, color: strin
       tag.position.set(0, R * 0.68, -R * 0.02);
       head.add(tag);
     }
+    return;
+  }
+  if (kind === "boneTras") {
+    // Boné virado: copa rente na testa (sem cobrir as sobrancelhas) e a aba na nuca.
+    const cap = mat(color, "cloth");
+    head.add(mesh(hairShell(h, { front: 0.3, side: 0.42, back: 0.4, thick: 0.17, edge: 0.1, edgeThick: 0.13, ridges: 6, ridgeDepth: 0.02 }), cap));
+    const visor = mesh(new THREE.CylinderGeometry(R * 0.62, R * 0.62, R * 0.05, 48, 1, false, Math.PI / 2, Math.PI), cap);
+    visor.position.set(0, R * 0.3, -R * h.sz * 0.88);
+    visor.rotation.x = 0.35;
+    visor.scale.set(0.9 * h.sx, 1, 0.7);
+    head.add(visor);
+    head.add(mesh(sphere(R * 0.07), cap, [0, R * h.sy * 1.17, 0]));
+    // Ajuste traseiro (a abertura com a fivela) acima da testa.
+    const strap = mesh(new THREE.TorusGeometry(R * 0.2, R * 0.03, 8, 24, Math.PI), mat(shade(color, 0.7).getStyle(), "plain"), [0, R * h.sy * 0.62, R * h.sz * 0.78]);
+    strap.rotation.x = -0.6;
+    head.add(strap);
     return;
   }
   if (kind === "bone") {

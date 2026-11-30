@@ -13,7 +13,18 @@ import { tenantAction } from "./lib/tenancy";
 import type { MouthCue } from "./lib/contracts/character";
 import { mouthCuesValidator } from "./lib/reelValidators";
 import { mouthCuesFromWav } from "./lib/visemes";
-import { ensureWav, rateFromMime, trimWavSilence } from "./lib/wav";
+import { ensureWav, rateFromMime, splitSpeech, trimWavSilence } from "./lib/wav";
+import {
+  CONTINUOUS_STYLE,
+  joinForSpeech,
+  parseTimings,
+  SCRIPT_STYLE_MAX,
+  SCRIPT_TTS_MAX_CHARS,
+  sentenceWeights,
+  TIMING_MODEL_DEFAULT,
+  timingPrompt,
+  timingSchema,
+} from "./lib/voiceScript";
 
 const SAMPLE_TTL_MS = 30 * 60000;
 const LEGACY_TTS_MODEL = "gemini-3.1-flash-tts-preview";
@@ -118,7 +129,8 @@ export async function speak(text: string, voice: string, style: string): Promise
       await new Promise((r) => setTimeout(r, 1500));
     }
   }
-  if (lastError instanceof GeminiError && /HTTP (400|404)/.test(lastError.message)) {
+  // Pedido recusado (4xx) ou cota do modelo atual estourada (429): o modelo legado tem cota própria.
+  if (lastError instanceof GeminiError && /HTTP (400|404|429)/.test(lastError.message)) {
     return ensureWav(await viaGenerateContent(process.env.GEMINI_TTS_LEGACY_MODEL || LEGACY_TTS_MODEL, text, voice, style));
   }
   throw lastError instanceof Error ? lastError : new Error("Falha no TTS.");
@@ -190,6 +202,92 @@ async function synthesizeWith(
   if (key) await ctx.runMutation(internal.tts.remember, { businessId, key, storageId, ms: out.ms, ...(mouthCues.length ? { mouthCues } : {}) });
   return mouthCues.length ? { storageId, ms: out.ms, mouthCues } : { storageId, ms: out.ms };
 }
+
+// ---------- (V2) locução inteira numa chamada só ----------
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/** Fim de cada frase (ms) segundo o Gemini ouvindo a locução; null se não der (a divisão usa a proporção do texto). */
+async function heardEnds(wav: Uint8Array, sentences: string[]): Promise<number[] | null> {
+  if (sentences.length < 2) return [];
+  const model = process.env.GEMINI_TIMING_MODEL || TIMING_MODEL_DEFAULT;
+  try {
+    const response = await post(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        contents: [{ role: "user", parts: [{ inlineData: { mimeType: "audio/wav", data: bytesToBase64(wav) } }, { text: timingPrompt(sentences) }] }],
+        generationConfig: { temperature: 0, responseMimeType: "application/json", responseSchema: timingSchema },
+      },
+      45000,
+    );
+    if (!response.ok) return null;
+    const data = (await response.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+    const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+    return parseTimings(JSON.parse(text), sentences.length);
+  } catch {
+    return null;
+  }
+}
+
+type ScriptPart = { storageId: Id<"_storage">; ms: number; mouthCues?: MouthCue[] };
+
+/**
+ * (V2) Locução do Reel numa chamada só de TTS (a entonação flui de uma frase para a outra), com pausa
+ * marcada entre as frases; o WAV é dividido nos silêncios (lib/wav: splitSpeech, guiado pelos tempos que
+ * o Gemini ouve) e cada frase vira um WAV próprio com a boca calculada sobre o trecho. Cobra 1 unidade.
+ * `parts: null` = a divisão não ficou confiável (ou o texto passou do teto): quem chama sintetiza frase a
+ * frase. Erro do TTS (cota, rede) sobe como ConvexError: repetir N chamadas bateria na mesma parede.
+ */
+export const synthesizeScript = internalAction({
+  args: { businessId: v.id("businesses"), sentences: v.array(v.string()), voiceName: v.string(), stylePrompt: v.optional(v.string()) },
+  handler: async (ctx, args): Promise<{ parts: ScriptPart[] | null; how: string }> => {
+    const sentences = args.sentences.map((s) => clean(s, MAX_TTS_CHARS)).filter(Boolean);
+    if (!sentences.length || sentences.length !== args.sentences.length) return { parts: null, how: "frase vazia" };
+    if (!TTS_VOICE_NAMES.includes(args.voiceName)) throw new ConvexError("Voz desconhecida.");
+    const text = joinForSpeech(sentences);
+    if (text.length > SCRIPT_TTS_MAX_CHARS) return { parts: null, how: "locução longa demais" };
+    const style = clean(`${CONTINUOUS_STYLE} ${clean(args.stylePrompt, MAX_STYLE_CHARS)}`, SCRIPT_STYLE_MAX);
+    const key = await ttsCacheKey(args.voiceName, style, text);
+    const hits = await Promise.all(sentences.map((_, i) => ctx.runQuery(internal.tts.cached, { businessId: args.businessId, key: `${key}#${i}` })));
+    if (hits.every(Boolean))
+      return { parts: hits.map((h) => ({ storageId: h!.storageId, ms: h!.ms, ...(h!.mouthCues?.length ? { mouthCues: h!.mouthCues } : {}) })), how: "cache" };
+    if (!hasGemini()) throw new ConvexError("A voz precisa do Gemini configurado. Use legenda por enquanto.");
+    await ctx.runMutation(internal.tts.charge, { businessId: args.businessId });
+    let wav: Uint8Array;
+    try {
+      wav = trimWavSilence((await speak(text, args.voiceName, style)).wav).wav;
+    } catch (error) {
+      console.error("tts.synthesizeScript", (error as Error).message);
+      throw new ConvexError("Não consegui gerar a voz agora. Tente de novo em instantes.");
+    }
+    const ends = await heardEnds(wav, sentences);
+    const pieces = splitSpeech(wav, sentenceWeights(sentences), ends ?? undefined);
+    if (!pieces) return { parts: null, how: "divisão por silêncio falhou" };
+    const parts: ScriptPart[] = [];
+    for (const [i, piece] of pieces.entries()) {
+      const storageId = await ctx.storage.store(new Blob([piece.wav as Uint8Array<ArrayBuffer>], { type: "audio/wav" }));
+      let mouthCues: MouthCue[] = [];
+      try {
+        mouthCues = mouthCuesFromWav(piece.wav);
+      } catch {
+        mouthCues = [];
+      }
+      await ctx.runMutation(internal.tts.remember, {
+        businessId: args.businessId,
+        key: `${key}#${i}`,
+        storageId,
+        ms: piece.ms,
+        ...(mouthCues.length ? { mouthCues } : {}),
+      });
+      parts.push({ storageId, ms: piece.ms, ...(mouthCues.length ? { mouthCues } : {}) });
+    }
+    return { parts, how: ends ? "silêncio + tempos ouvidos" : "silêncio + proporção do texto" };
+  },
+});
 
 /** WAV já gerado para (texto, voz) neste negócio, se o arquivo ainda existe no storage. */
 export const cached = internalQuery({

@@ -1,6 +1,8 @@
 // (V1) Narração contínua do Reel, lado puro (testável): quem fala (regra da voz), o que fala (o texto da
-// tela adaptado para a fala) e quais blocos ainda batem com a tela. A síntese mora em reelCharacter
-// (planNarration) e o encaixe na linha do tempo em reel.ts (buildReelTimeline).
+// tela adaptado para a fala) e quais blocos ainda batem com a tela. (V2) O roteiro falado agora vem de
+// lib/voiceScript (fala corrida, uma frase por corte); `speakableText` segue como a forma de dizer cada
+// frase e como reserva, e `narrationTargets` é o método V1 (texto de tela por bloco), mantido como
+// referência e para a medição antes/depois. Encaixe na linha do tempo: reel.ts (buildReelTimeline).
 //
 // REGRA DA VOZ
 // - Personagem ativo com voz Gemini → a narração usa a MESMA voz (voiceName + stylePrompt): uma pessoa só.

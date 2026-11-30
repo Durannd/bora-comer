@@ -122,3 +122,165 @@ export function trimWavSilence(bytes: Uint8Array, keepMs = 60, threshold = 300):
   const out = bytes.slice(pcm.at + from * 2, pcm.at + to * 2);
   return { wav: pcmToWav(out, pcm.sampleRate), ms: pcmDurationMs(out.byteLength, pcm.sampleRate) };
 }
+
+// ---------- (V2) locução numa chamada só: silêncios, fronteiras e fatias ----------
+
+export type Silence = { fromMs: number; toMs: number };
+
+/**
+ * Trechos de silêncio do WAV (PCM 16-bit mono): janelas de `windowMs` com RMS abaixo de `threshold`,
+ * agrupadas; só conta silêncio de pelo menos `minMs`. Fora de PCM 16-bit mono: lista vazia.
+ */
+export function findSilences(bytes: Uint8Array, { minMs = 110, windowMs = 10, threshold = 450 } = {}): Silence[] {
+  const pcm = monoPcm16(bytes);
+  if (!pcm) return [];
+  const view = new DataView(bytes.buffer, bytes.byteOffset + pcm.at, pcm.size);
+  const n = pcm.size / 2;
+  const win = Math.max(1, Math.round((windowMs / 1000) * pcm.sampleRate));
+  const out: Silence[] = [];
+  let start = -1;
+  const msOf = (i: number) => Math.round((i / pcm.sampleRate) * 1000);
+  for (let i = 0; i < n; i += win) {
+    const end = Math.min(n, i + win);
+    let sum = 0;
+    for (let j = i; j < end; j++) {
+      const s = view.getInt16(j * 2, true);
+      sum += s * s;
+    }
+    const quiet = Math.sqrt(sum / (end - i)) < threshold;
+    if (quiet && start < 0) start = i;
+    if (!quiet && start >= 0) {
+      if (msOf(i - start) >= minMs) out.push({ fromMs: msOf(start), toMs: msOf(i) });
+      start = -1;
+    }
+  }
+  if (start >= 0 && msOf(n - start) >= minMs) out.push({ fromMs: msOf(start), toMs: msOf(n) });
+  return out;
+}
+
+/**
+ * Onde cortar a locução em `weights.length` frases: escolhe `weights.length - 1` silêncios internos que
+ * maximizam (tamanho do silêncio) − (distância até o ponto esperado), em ordem. O ponto esperado vem de
+ * `expectedMs` (fim de cada frase segundo o Gemini ouvindo o áudio) ou, sem ele, da proporção de texto:
+ * só o tamanho do silêncio não basta (a vírgula de "olha só, ..." às vezes pausa mais que o fim da frase).
+ * O ponto de corte é o meio do silêncio. Devolve null quando não há silêncios suficientes ou quando
+ * algum trecho sai muito fora do esperado (aí quem chama usa o fallback de uma síntese por frase).
+ */
+export function sentenceBoundaries(
+  silences: Silence[],
+  totalMs: number,
+  weights: number[],
+  { minRatio = 0.35, maxRatio = 2.6, expectedMs }: { minRatio?: number; maxRatio?: number; expectedMs?: number[] } = {},
+): number[] | null {
+  const k = weights.length - 1;
+  if (k <= 0) return [];
+  const sum = weights.reduce((a, b) => a + Math.max(0, b), 0);
+  if (!(sum > 0) || !(totalMs > 0)) return null;
+  // Fala útil: sem o silêncio da ponta (o trim deixa uma margem).
+  const lead = silences.length && silences[0].fromMs <= 5 ? silences[0].toMs : 0;
+  const lastSil = silences[silences.length - 1];
+  const tail = lastSil && lastSil.toMs >= totalMs - 5 ? lastSil.fromMs : totalMs;
+  const inner = silences.filter((s) => s.fromMs > lead && s.toMs < tail);
+  if (inner.length < k) return null;
+  const span = tail - lead;
+  const expected: number[] = [];
+  let acc = 0;
+  for (let i = 0; i < k; i++) {
+    acc += Math.max(0, weights[i]);
+    expected.push(lead + (acc / sum) * span);
+  }
+  // Tempos do Gemini: só valem se vierem em ordem e dentro do áudio.
+  const heard = expectedMs?.slice(0, k);
+  if (heard && heard.length === k && heard.every((t, i) => Number.isFinite(t) && t > lead && t < tail && (i === 0 || t > heard[i - 1])))
+    heard.forEach((t, i) => (expected[i] = t));
+  const mid = (s: Silence) => (s.fromMs + s.toMs) / 2;
+  // Silêncio longo (fim de frase) vale mais; cada 2 ms de distância do ponto esperado custam 1 ms.
+  const score = (s: Silence, b: number) => s.toMs - s.fromMs - 0.5 * Math.abs(mid(s) - expected[b]);
+  // DP: best[b][c] = melhor soma usando o silêncio c para a fronteira b.
+  const C = inner.length;
+  const best: number[][] = Array.from({ length: k }, () => new Array<number>(C).fill(-Infinity));
+  const from: number[][] = Array.from({ length: k }, () => new Array<number>(C).fill(-1));
+  for (let c = 0; c < C; c++) best[0][c] = score(inner[c], 0);
+  for (let b = 1; b < k; b++) {
+    let runBest = -Infinity;
+    let runIdx = -1;
+    for (let c = 0; c < C; c++) {
+      if (c - 1 >= 0 && best[b - 1][c - 1] > runBest) {
+        runBest = best[b - 1][c - 1];
+        runIdx = c - 1;
+      }
+      if (runIdx >= 0) {
+        best[b][c] = runBest + score(inner[c], b);
+        from[b][c] = runIdx;
+      }
+    }
+  }
+  let c = -1;
+  let top = -Infinity;
+  for (let i = 0; i < C; i++)
+    if (best[k - 1][i] > top) {
+      top = best[k - 1][i];
+      c = i;
+    }
+  if (c < 0 || !Number.isFinite(top)) return null;
+  const picked: number[] = new Array(k);
+  for (let b = k - 1; b >= 0; b--) {
+    picked[b] = Math.round(mid(inner[c]));
+    c = from[b][c];
+  }
+  // Confere: cada trecho perto do tamanho esperado pela proporção de texto.
+  const edges = [lead, ...picked, tail];
+  for (let i = 0; i <= k; i++) {
+    const got = edges[i + 1] - edges[i];
+    const want = (Math.max(0, weights[i]) / sum) * span;
+    if (want > 0 && (got < want * minRatio || got > want * maxRatio)) return null;
+  }
+  return picked;
+}
+
+/** Fatia [fromMs, toMs) de um WAV PCM 16-bit mono, como WAV novo (null fora desse formato). */
+export function sliceWav(bytes: Uint8Array, fromMs: number, toMs: number): { wav: Uint8Array; ms: number } | null {
+  const pcm = monoPcm16(bytes);
+  if (!pcm) return null;
+  const n = pcm.size / 2;
+  const a = Math.max(0, Math.min(n, Math.round((fromMs / 1000) * pcm.sampleRate)));
+  const b = Math.max(a, Math.min(n, Math.round((toMs / 1000) * pcm.sampleRate)));
+  const out = bytes.slice(pcm.at + a * 2, pcm.at + b * 2);
+  return { wav: pcmToWav(out, pcm.sampleRate), ms: pcmDurationMs(out.byteLength, pcm.sampleRate) };
+}
+
+/**
+ * Locução inteira → uma fatia por frase (corte no meio do silêncio entre elas, sem o silêncio das
+ * pontas de cada fatia). null = não deu para achar as fronteiras com segurança.
+ */
+export function splitSpeech(bytes: Uint8Array, weights: number[], expectedMs?: number[]): Array<{ wav: Uint8Array; ms: number }> | null {
+  const info = ensureWav(bytes);
+  if (weights.length === 1) return [trimWavSilence(info.wav)];
+  // Fala emendada (o TTS às vezes não pausa entre frases) fica sem silêncios suficientes: null, e quem
+  // chama sintetiza frase a frase. Procurar respiros curtos foi testado e cortou frase no lugar errado.
+  const cuts = speechCuts(findSilences(info.wav), info.ms, weights, expectedMs);
+  if (!cuts) return null;
+  const edges = [0, ...cuts, info.ms];
+  const out: Array<{ wav: Uint8Array; ms: number }> = [];
+  for (let i = 0; i < weights.length; i++) {
+    const part = sliceWav(info.wav, edges[i], edges[i + 1]);
+    if (!part || part.ms <= 0) return null;
+    out.push(trimWavSilence(part.wav));
+  }
+  return out;
+}
+
+function speechCuts(silences: Silence[], totalMs: number, weights: number[], expectedMs: number[] | undefined): number[] | null {
+  // Duas estimativas do fim de cada frase (tempos ouvidos pelo Gemini e proporção do texto): fica a que
+  // corta em silêncios mais longos (fim de frase pausa mais que vírgula). Os tempos do Gemini às vezes
+  // escorregam meio segundo; a proporção erra com frase curta. Uma cobre a outra.
+  const pauseAt = (cut: number) => {
+    const s = silences.find((x) => x.fromMs <= cut && x.toMs >= cut);
+    return s ? s.toMs - s.fromMs : 0;
+  };
+  const options = [expectedMs ? sentenceBoundaries(silences, totalMs, weights, { expectedMs }) : null, sentenceBoundaries(silences, totalMs, weights)]
+    .filter((c): c is number[] => Boolean(c))
+    .map((c) => ({ c, score: c.reduce((a, cut) => a + pauseAt(cut), 0) }))
+    .sort((a, b) => b.score - a.score);
+  return options[0]?.c ?? null;
+}

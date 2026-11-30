@@ -573,6 +573,9 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
             hook: script.hook,
             cta: { channel: script.ctaChannel, text: script.ctaText },
             overlays: takes.map((t) => t.overlay),
+            takeSeconds: takes.map((t) => Math.max(0.8, t.end - t.start)),
+            caption: script.caption,
+            media: takes.map((t) => library.find((m) => m._id === t.mediaId)?.description ?? ""),
             rejected: (text) => inventedPromises(text, profileText).length > 0 || clichesIn(text).length > 0 || soldOutMentions(text, acabou).length > 0,
             useLlm: hasGemini(),
           });

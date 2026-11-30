@@ -137,6 +137,17 @@ export type CharacterScript = {
   reason: string;
   /** (V1) Narração contínua na voz do personagem (ausente: voz "nenhuma" ou roteiro antigo). */
   narration?: NarrationBlock[];
+  /** (V2) Roteiro de locução contínuo (frases na ordem falada) e como a voz foi gerada. */
+  voiceScript?: StoredVoiceScript;
+};
+
+/** (V2) Roteiro de locução guardado no post (lib/voiceScript). */
+export type StoredVoiceScript = {
+  lines: Array<{ role: "gancho" | "corte" | "pip" | "cta"; takeIndex?: number; speaker: "personagem" | "narrador"; text: string }>;
+  /** Quem escreveu: o Gemini ou a reserva (texto da tela). */
+  by: "gemini" | "reserva";
+  /** continua = 1 TTS dividido nos silêncios; por_frase = fallback 1 TTS por frase; sem_audio = TTS falhou; sem_voz = voz "nenhuma". */
+  method: "continua" | "por_frase" | "sem_audio" | "sem_voz";
 };
 
 /** Regras anti-pitoresco que o Reel deve respeitar. */

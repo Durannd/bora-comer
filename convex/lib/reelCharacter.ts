@@ -430,7 +430,11 @@ export async function reelCharacterInput(
         void [_id, _ms, _c, _a];
         return rest;
       }
-      return { ...l, audioUrl };
+      // Atuação gravada antes da correção do início negativo: nenhum tempo abaixo de zero vai ao render.
+      const acting = l.acting
+        ? { ...l.acting, tilts: l.acting.tilts.map((x) => ({ a: Math.max(0, x.a), b: Math.max(0, x.b) })), nods: l.acting.nods.map((n) => Math.max(0, n)), blinks: l.acting.blinks.map((n) => Math.max(0, n)) }
+        : undefined;
+      return { ...l, ...(acting ? { acting } : {}), audioUrl };
     }),
   );
   return {

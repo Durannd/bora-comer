@@ -109,7 +109,8 @@ export function buildActing(input: ActingInput): ActingTrack {
   words.forEach((x, k) => {
     if (x.endsWith("?")) {
       const a = Math.max(qstart, k - 3);
-      const f0 = F(times[a].a - 100);
+      // Pergunta logo no começo da fala: o início não pode ficar antes do zero (o render recusa tempo negativo).
+      const f0 = Math.max(0, F(times[a].a - 100));
       const f1 = F(times[k].b + 550);
       iv.push({ f0, f1, s: "pergunta", p: PRIO.question });
       tilts.push({ a: Math.round((f0 * 1000) / FPS), b: Math.round((f1 * 1000) / FPS) });

@@ -425,7 +425,9 @@ async function slotForCitedDay(ctx: Pick<QueryCtx, "db">, post: Doc<"posts">, at
   const m = weekdayMismatch(publishTextOf(post), at);
   if (!m || m.cited.length !== 1) return at;
   const start = nextWeekdayStart(m.cited[0], Date.now());
-  return (await suggestedOnDay(ctx, post, start)) ?? (await suggestedOnDay(ctx, post, start + 7 * 86400000)) ?? at;
+  const alt = (await suggestedOnDay(ctx, post, start)) ?? (await suggestedOnDay(ctx, post, start + 7 * 86400000));
+  // Pauta com prazo (chuva até as 19h): o dia citado não passa do prazo.
+  return alt !== null && (!post.deadline || alt <= post.deadline) ? alt : at;
 }
 
 /** Aviso "cita sábado, mas o post sai numa segunda" no motivo do post, refeito a cada mudança de horário. */

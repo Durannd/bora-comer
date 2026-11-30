@@ -124,7 +124,8 @@ export function fixDanglingWhatsapp(text: string, ctaText = "", phone?: string |
       /whatsapp$/i.test(all.slice(Math.max(0, offset - 7), offset + 1)) ? m : `${last} pelo `,
     );
   // Linha final que é só o pedaço ("\n\nnosso WhatsApp do perfil 📲") com a chamada já feita antes: sai a linha.
-  const hasCta = (before: string) => /whats|\bzap\b|\bchama\b|\bchame\b|\bpe[çc]a\b|\bpede\b|direct|\bdm\b|encomend|reserv|agend/i.test(before);
+  // Só conta como chamada feita a que já nomeia o canal ("Sábado pede aquele mimo" não é chamada).
+  const hasCta = (before: string) => /whats|\bzap\b|\bwpp\b|direct|\bdm\b|\d{4}-?\d{4}/i.test(before);
   const tail = /\n+[^\p{L}\p{N}\n]*(?:whatsapp:?[ \t]*)?(?:(?:no|pelo)[ \t]+)?nosso WhatsApp do perfil[^\p{L}\p{N}\n]*$/iu.exec(out);
   if (tail && hasCta(out.slice(0, tail.index))) out = out.slice(0, tail.index).trimEnd();
   // Começo do texto, da linha ou da frase; enfeite (emoji, seta) opcional antes e depois; "WhatsApp:" e "no/pelo" opcionais.

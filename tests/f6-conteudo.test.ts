@@ -150,6 +150,15 @@ describe("P-08 · chamada do WhatsApp inteira", () => {
     expect(fix("Chama no Whats!\n\n📲 nosso WhatsApp do perfil.")).toBe("Chama no Whats!");
   });
 
+  it("'pede' de estilo não é chamada: a linha que sobrou vira a chamada (caso real)", () => {
+    expect(fix("Sábado pede aquele mimo… nada de cozinhar hoje.\n\nnosso WhatsApp do perfil")).toBe(
+      "Sábado pede aquele mimo… nada de cozinhar hoje.\n\nPeça pelo nosso WhatsApp do perfil",
+    );
+    expect(fix("Feito na chama, do jeito certo.\n\nnosso WhatsApp do perfil", "Chama no WhatsApp")).toBe(
+      "Feito na chama, do jeito certo.\n\nChama no nosso WhatsApp do perfil",
+    );
+  });
+
   it("linha solta sem chamada antes vira frase inteira, com o enfeite no fim", () => {
     expect(fix("Seu pequeno luxo de hoje.\n\nnosso WhatsApp do perfil 📲")).toBe("Seu pequeno luxo de hoje.\n\nPeça pelo nosso WhatsApp do perfil 📲");
     expect(fix("Chama no WhatsApp: (41) 99999-0000")).toBe("Chama no nosso WhatsApp do perfil");

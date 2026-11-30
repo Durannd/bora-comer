@@ -677,6 +677,8 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         text: `${script.hook} ${takes.map((t) => t.overlay).join(" ")} ${script.ctaText}`,
         seed: `${script.title}:${slot}`,
       });
+      // QA2 P-08: as reescritas acima podem deixar a chamada sem verbo de novo.
+      script.caption = fixDanglingWhatsapp(script.caption, script.ctaText, business.ctas.whatsapp);
       const postId = await ctx.runMutation(internal.posts.insert, {
         look: { ...lookPick, by: "nina", at: Date.now(), brand: business.name.slice(0, 60) },
         businessId,
@@ -987,7 +989,9 @@ export const rewriteBlocked = internalAction({
     const blocked: PromiseFinding[] = before.blocked.length
       ? before.blocked
       : (post.publishBlock?.terms ?? []).map((t) => ({ ...t, hard: true, verdict: "inventada" as const, why: "", source: "regra" as const }));
-    const pieces = await rewritePieces(piecesOfPost(doc), blocked, profile);
+    const pieces = (await rewritePieces(piecesOfPost(doc), blocked, profile)).map((p) =>
+      p.id === "legenda" ? { ...p, text: fixDanglingWhatsapp(p.text, post.cta.text, business.ctas.whatsapp) } : p,
+    );
     const get = (id: string) => pieces.find((p) => p.id === id)?.text;
     const draft = {
       ...doc,

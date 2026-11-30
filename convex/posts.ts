@@ -643,6 +643,23 @@ export const setSlideImages = postMutation({
   },
 });
 
+/**
+ * Estúdio, botão "Baixar": URLs das imagens finais do feed (os JPEGs que vão ou foram ao Instagram),
+ * para o dono postar em Status, TikTok etc. Vazio quando ainda não foram geradas (o site gera no
+ * navegador). O vídeo do Reel já vem em `render.url` na lista.
+ */
+export const mediaDownloads = postQuery({
+  perm: "dados_ver",
+  args: {},
+  handler: async (ctx) => {
+    assertPostVisible(ctx);
+    const post = ctx.doc;
+    if (post.format === "reel" || feedImagesMissing(post)) return { slideImageUrls: [] as string[] };
+    const urls = await Promise.all((post.slideImages ?? []).map((id) => ctx.storage.getUrl(id)));
+    return { slideImageUrls: urls.every((u): u is string => Boolean(u)) ? urls : [] };
+  },
+});
+
 /** Teto do MP4 gerado no navegador (Reel de até 60 s em 1080x1920 fica bem abaixo disso). */
 const MAX_REEL_BYTES = 120 * 1024 * 1024;
 

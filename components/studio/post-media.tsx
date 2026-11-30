@@ -118,6 +118,7 @@ export function PostPreview({ a, autoPlay }: { a: PostActions; autoPlay?: boolea
       <video
         src={withTime(post.render.url, 0.5)}
         poster={posterOf(post)}
+        data-reel-video={post.format === "reel" ? post._id : undefined}
         controls
         playsInline
         preload="metadata"

@@ -537,7 +537,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
           )}
           {/* Expressões: uma linha só; no celular vira carrossel horizontal (não cobre o personagem). */}
           <div
-            className="absolute inset-x-0 bottom-0 flex snap-x snap-mandatory items-center gap-1.5 overflow-x-auto p-2 [scrollbar-width:none] sm:justify-center sm:p-3 [&::-webkit-scrollbar]:hidden"
+            className="absolute inset-x-0 bottom-0 flex snap-x snap-mandatory items-center gap-1.5 overflow-x-auto p-2 [scrollbar-width:none] max-sm:[mask-image:linear-gradient(to_right,black_88%,transparent)] sm:justify-center sm:p-3 [&::-webkit-scrollbar]:hidden"
             role="group"
             aria-label="Expressões do personagem"
           >
@@ -548,12 +548,15 @@ export default function CharacterCreator({ business }: { business: Doc<"business
                 size="sm"
                 aria-pressed={expression === e.id}
                 variant={expression === e.id ? "default" : "secondary"}
-                className="bg-background/85 text-foreground data-[on=true]:bg-foreground data-[on=true]:text-background min-h-9 shrink-0 snap-start rounded-full shadow-sm backdrop-blur"
+                aria-label={e.label}
+                title={e.label}
+                className="bg-background/85 text-foreground data-[on=true]:bg-foreground data-[on=true]:text-background min-h-9 shrink-0 snap-start rounded-full shadow-sm backdrop-blur max-sm:px-2.5"
                 data-on={expression === e.id}
                 onClick={() => setExpression(e.id)}
               >
                 {e.id === "feliz" ? <Laugh /> : e.id === "surpreso" ? <Zap /> : e.id === "piscadinha" ? <Star /> : <Smile />}
-                {e.label}
+                {/* No celular, só o ícone (a expressão escolhida mostra o nome): cabe tudo numa linha. */}
+                <span className={cn(expression !== e.id && "max-sm:hidden")}>{e.label}</span>
               </Button>
             ))}
             <Button
@@ -601,7 +604,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
             <h3 className="text-lg font-semibold">{stepInfo.label}</h3>
             <p className="text-muted-foreground text-sm">{stepInfo.hint}</p>
           </div>
-          <div className="space-y-6 p-4">
+          <div className="space-y-6 p-4 pb-8">
             {activeStep === "tipo" && (
               <TypeStep
                 config={config}
@@ -717,7 +720,8 @@ export default function CharacterCreator({ business }: { business: Doc<"business
               </div>
             )}
           </div>
-          <div className="bg-card/95 sticky bottom-0 mt-auto border-t p-2.5 backdrop-blur max-md:bottom-[calc(3.5rem+env(safe-area-inset-bottom))] sm:p-3 lg:rounded-b-3xl">
+          {/* Rodapé fixo com fundo sólido (nada do conteúdo vaza por trás). */}
+          <div className="bg-card sticky bottom-0 z-10 mt-auto border-t p-2.5 shadow-[0_-6px_16px_rgba(0,0,0,0.06)] max-md:bottom-[calc(3.5rem+env(safe-area-inset-bottom))] sm:p-3 lg:rounded-b-3xl">
             <p className="text-muted-foreground mb-2 text-center text-xs" aria-live="polite">
               {dirty ? "Mudanças não salvas" : editingRow?.active ? "Salvo. É o rosto da marca" : "Tudo salvo"}
             </p>

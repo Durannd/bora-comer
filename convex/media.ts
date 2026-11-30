@@ -408,7 +408,12 @@ export const finishAnalysis = internalMutation({
     const m = await ctx.db.get(mediaId);
     if (!m) return;
     const kept = m.ownerEdited
-      ? { description: m.description ?? patch.description, tags: m.tags ?? patch.tags, dishes: m.dishes ?? patch.dishes, shots: m.shots ?? patch.shots }
+      ? {
+          description: m.description ?? patch.description,
+          tags: m.tags ?? patch.tags,
+          dishes: m.dishes ?? patch.dishes,
+          shots: m.shots ?? patch.shots,
+        }
       : {};
     const notify = m.origin && m.status !== "pronto" ? m.origin : null;
     await ctx.db.patch(mediaId, { ...patch, ...kept, status: "pronto", error: undefined, analysisStartedAt: undefined });
@@ -558,7 +563,9 @@ export const analyze = internalAction({
           dishes: [],
           quality: 6,
           scenes:
-            media.kind === "video" ? [{ start: 0, end: Math.min(media.durationSec ?? 5, 5), description: "Trecho inicial", score: 0.5 }] : [],
+            media.kind === "video"
+              ? [{ start: 0, end: Math.min(media.durationSec ?? 5, 5), description: "Trecho inicial", score: 0.5 }]
+              : [],
         });
         await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Tagueado pelo nome do arquivo" });
         return;

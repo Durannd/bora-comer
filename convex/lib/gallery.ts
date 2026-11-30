@@ -45,7 +45,8 @@ export const HEIC_MESSAGE =
   "Foto em HEIC (formato do iPhone) não abre aqui. Mande pelo WhatsApp ou Telegram, que já convertem, ou no iPhone use Ajustes, Câmera, Formatos, Mais compatível.";
 
 /** No chat: o arquivo HEIC chegou como documento (a foto normal já vem em JPG). */
-export const HEIC_CHAT_MESSAGE = "Essa foto veio em HEIC, que não abre na galeria. Mande como foto normal (não como arquivo) que eu guardo.";
+export const HEIC_CHAT_MESSAGE =
+  "Essa foto veio em HEIC, que não abre na galeria. Mande como foto normal (não como arquivo) que eu guardo.";
 
 /** Problema do arquivo antes de subir/gravar (null = pode seguir). */
 export function fileProblem(mime: string, size: number): string | null {
@@ -109,16 +110,40 @@ export const usableMedia = <M extends GalleryItem>(m: M) => m.status === "pronto
 /** Tipos de cena que todo perfil precisa variar. `words`: sinônimos procurados nas tags/descrição. */
 type Shot = { key: string; label: string; words: string[] };
 const FOOD_SHOTS: Shot[] = [
-  { key: "prato", label: "pratos", words: ["prato", "burger", "hamburguer", "lanche", "pizza", "comida", "porcao", "sobremesa", "close", "batata", "smash", "queijo"] },
-  { key: "bebida", label: "bebida", words: ["bebida", "drink", "suco", "cerveja", "chopp", "cafe", "refrigerante", "milkshake", "shake", "vinho", "coquetel", "copo"] },
-  { key: "equipe", label: "equipe", words: ["equipe", "funcionario", "cozinheiro", "chef", "garcom", "atendente", "pessoas", "time", "dono", "barista"] },
-  { key: "salao", label: "salão", words: ["salao", "mesa", "mesas", "ambiente", "interior", "balcao", "decoracao", "clientes", "salao cheio"] },
-  { key: "bastidor", label: "bastidores", words: ["bastidor", "bastidores", "chapa", "cozinha", "preparo", "maos", "montagem", "forno", "fritura"] },
+  {
+    key: "prato",
+    label: "pratos",
+    words: ["prato", "burger", "hamburguer", "lanche", "pizza", "comida", "porcao", "sobremesa", "close", "batata", "smash", "queijo"],
+  },
+  {
+    key: "bebida",
+    label: "bebida",
+    words: ["bebida", "drink", "suco", "cerveja", "chopp", "cafe", "refrigerante", "milkshake", "shake", "vinho", "coquetel", "copo"],
+  },
+  {
+    key: "equipe",
+    label: "equipe",
+    words: ["equipe", "funcionario", "cozinheiro", "chef", "garcom", "atendente", "pessoas", "time", "dono", "barista"],
+  },
+  {
+    key: "salao",
+    label: "salão",
+    words: ["salao", "mesa", "mesas", "ambiente", "interior", "balcao", "decoracao", "clientes", "salao cheio"],
+  },
+  {
+    key: "bastidor",
+    label: "bastidores",
+    words: ["bastidor", "bastidores", "chapa", "cozinha", "preparo", "maos", "montagem", "forno", "fritura"],
+  },
   { key: "fachada", label: "fachada", words: ["fachada", "entrada", "rua", "letreiro", "vitrine", "porta"] },
 ];
 const GENERAL_SHOTS: Shot[] = [
   { key: "produto", label: "produtos", words: ["produto", "close", "vitrine", "detalhe", "peca", "item", "embalagem", "resultado"] },
-  { key: "servico", label: "serviço em ação", words: ["servico", "atendimento", "maos", "acao", "aplicacao", "corte", "antes", "depois", "processo"] },
+  {
+    key: "servico",
+    label: "serviço em ação",
+    words: ["servico", "atendimento", "maos", "acao", "aplicacao", "corte", "antes", "depois", "processo"],
+  },
   { key: "equipe", label: "equipe", words: ["equipe", "funcionario", "atendente", "pessoas", "time", "dono", "profissional"] },
   { key: "ambiente", label: "ambiente", words: ["ambiente", "interior", "loja", "salao", "espaco", "balcao", "decoracao", "estudio"] },
   { key: "bastidor", label: "bastidores", words: ["bastidor", "bastidores", "preparo", "montagem", "oficina", "estoque", "producao"] },
@@ -136,7 +161,9 @@ export function shotsOf(m: Describable, niche: string | undefined | null): strin
   const shots = shotsFor(niche);
   if (m.shots?.length) return m.shots.filter((k) => shots.some((s) => s.key === k));
   const words = new Set(normalizeTag([...(m.tags ?? []), m.description ?? ""].join(" ")).split(" "));
-  const found = shots.filter((s) => s.words.some((w) => (w.includes(" ") ? normalizeTag((m.tags ?? []).join(" ")).includes(w) : words.has(w))));
+  const found = shots.filter((s) =>
+    s.words.some((w) => (w.includes(" ") ? normalizeTag((m.tags ?? []).join(" ")).includes(w) : words.has(w))),
+  );
   // Prato listado já conta como foto de prato/produto.
   if (m.dishes?.length && !found.some((s) => s === shots[0])) found.unshift(shots[0]);
   return found.map((s) => s.key);
@@ -201,10 +228,15 @@ export function vocabularyHint(menu: string[], corrected: string[][]): string {
 export function savedInGalleryText(m: { kind: "image" | "video"; description?: string; dishes?: string[]; tags?: string[] }): string {
   // Sem Gemini a descrição é só um aviso técnico: aí vale o que as tags dizem.
   const described = m.description && !/^tags geradas/i.test(m.description) ? m.description.replace(/\.$/, "") : "";
-  const what = m.dishes?.length ? joinPt(m.dishes.slice(0, 2)) : described || joinPt((m.tags ?? []).slice(0, 3));
+  // Nome de prato mantém a grafia do cardápio; a descrição entra no meio da frase (minúscula).
+  const what = m.dishes?.length
+    ? joinPt(m.dishes.slice(0, 2))
+    : described
+      ? described.charAt(0).toLowerCase() + described.slice(1)
+      : joinPt((m.tags ?? []).slice(0, 3));
   const short = what.length > 120 ? `${what.slice(0, 117).trimEnd()}...` : what;
   return short
-    ? `Guardei na sua galeria: parece ser ${short.charAt(0).toLowerCase()}${short.slice(1)}. Errei? Corrija em Posts, Fotos e vídeos.`
+    ? `Guardei na sua galeria: parece ser ${short}. Errei? Corrija em Posts, Fotos e vídeos.`
     : `Guardei ${m.kind === "video" ? "o vídeo" : "a foto"} na sua galeria.`;
 }
 

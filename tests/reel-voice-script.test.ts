@@ -39,8 +39,16 @@ describe("orçamento de palavras", () => {
     expect(wordBudget(30)).toBe(14);
   });
 
-  it("frase acima do orçamento é cortada em palavra; travessão e marca de pausa saem", () => {
-    expect(tidySentence("e olha só, a carne é moída aqui na hora todo santo dia", 7)).toBe("e olha só, a carne é moída.");
+  it("frase acima do orçamento (+2 de folga) corta na vírgula ou cai fora; nunca pela metade", () => {
+    expect(tidySentence("a carne é moída aqui na hora todo dia", 7)).toBe("a carne é moída aqui na hora todo dia");
+    expect(tidySentence("e olha só, a carne é moída aqui na hora todo santo dia", 7)).toBe("e olha só.");
+    expect(tidySentence("bora comer que aqui é tudo feito na hora meu povo", 7)).toBe("");
+    expect(fallbackSentence({ role: "gancho", source: "O Mundial nem chegou mas o treino pesado pra reunir a galera já começou aqui no Mercês", maxWords: 7, speaker: "narrador" })).toBe(
+      "O Mundial nem chegou mas o treino pesado pra reunir a galera já começou.",
+    );
+  });
+
+  it("travessão e marca de pausa saem", () => {
     expect(tidySentence("carne na hora — e pão [short pause] brioche", 10)).toBe("carne na hora, e pão brioche");
   });
 });

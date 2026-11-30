@@ -106,7 +106,14 @@ export function newFactsIn(sentence: string, postText: string): string[] {
   return why;
 }
 
-/** Corta no orçamento de palavras e tira travessão, aspas e marca de pausa que a IA possa ter posto. */
+/** Folga sobre o orçamento antes de cortar (a voz faz ~3,5 palavras/s; o orçamento usa 2,6). */
+export const BUDGET_SLACK_WORDS = 2;
+
+/**
+ * Tira travessão, aspas e marca de pausa que a IA possa ter posto e confere o orçamento de palavras (com
+ * folga de 2). Acima disso, corta na última vírgula/dois-pontos que caiba; sem onde cortar, devolve ""
+ * (frase pela metade, como "aqui é tudo feito na.", soa quebrada: quem chama usa a reserva).
+ */
 export function tidySentence(text: string, maxWords: number): string {
   const t = text
     .replace(/\[[^\]]*\]/g, " ")
@@ -115,8 +122,11 @@ export function tidySentence(text: string, maxWords: number): string {
     .replace(/\s+/g, " ")
     .trim();
   const words = wordsOf(t);
-  if (words.length <= maxWords) return t;
-  return words.slice(0, maxWords).join(" ").replace(/[,;:]+$/, "") + ".";
+  if (words.length <= maxWords + BUDGET_SLACK_WORDS) return t;
+  const head = words.slice(0, maxWords + BUDGET_SLACK_WORDS);
+  for (let i = head.length - 1; i >= SENTENCE_MIN_WORDS - 1; i--)
+    if (/[,;:]$/.test(head[i])) return `${head.slice(0, i + 1).join(" ").replace(/[,;:]$/, "")}.`;
+  return "";
 }
 
 export type VoiceDraft = { gancho?: Draft; frases?: Array<Draft & { takeIndex?: number; papel?: string }>; cta?: Draft };
@@ -127,7 +137,10 @@ const expressionOf = (e: string | undefined) => (EXPRESSIONS as readonly string[
 
 /** Frase de reserva de um slot (sem IA): o texto da tela adaptado para a fala, como na V1. */
 export function fallbackSentence(slot: VoiceSlot): string {
-  return tidySentence(speakableText(slot.source), Math.max(slot.maxWords, SENTENCE_MAX_WORDS));
+  const spoken = speakableText(slot.source);
+  const max = Math.max(slot.maxWords, SENTENCE_MAX_WORDS);
+  // Texto da tela longo sem vírgula: corta em palavra (é o que está escrito, só mais curto).
+  return tidySentence(spoken, max) || `${wordsOf(spoken).slice(0, max).join(" ").replace(/[,;:.!?]+$/, "")}.`;
 }
 
 /**
@@ -209,7 +222,7 @@ export function voiceScriptPrompt(p: { business: { name: string; niche: string; 
   const bordoes = (p.bordoes ?? []).filter(Boolean).slice(0, 5);
   return `Você escreve a locução de um Reel do ${p.business.name} (${p.business.niche}), falada por ${who}. Tom: ${p.tom || p.business.tone}.${bordoes.length ? ` Bordões (no máximo 1, só se couber natural): ${bordoes.join(" | ")}.` : ""}
 É UMA fala corrida, como uma pessoa contando para um amigo: cada frase continua a anterior, com conectivo natural quando couber ("e olha só", "e o melhor:", "então", "aqui", "sabe aquele"). Nada de locutor, nada de frase solta de legenda.
-Você recebe os slots na ordem em que são falados. Escreva exatamente uma frase por slot, com no máximo "max_palavras" palavras (conte!). A frase de cada corte fala do que aparece NAQUELE corte (texto da tela e mídia). "pip" é um comentário curto do personagem sobre o corte, antes da frase do corte: as duas não podem dizer a mesma coisa. O gancho abre e prende; a chamada (cta) fecha com o mesmo canal da chamada do post. Não repita o que já foi dito.
+Você recebe os slots na ordem em que são falados. Escreva exatamente uma frase completa por slot, com no máximo "max_palavras" palavras (conte! frase mais longa é descartada). A frase de cada corte fala do que aparece NAQUELE corte (texto da tela e mídia). "pip" é um comentário curto do personagem sobre o corte, antes da frase do corte: as duas não podem dizer a mesma coisa. O gancho abre e prende; a chamada (cta) fecha com o mesmo canal da chamada do post. Não repita o que já foi dito.
 Use só o que está no texto da tela, na legenda, na chamada e na descrição da mídia: não invente cheiro, sabor, textura, temperatura, ingrediente ou lugar que não esteja lá.
 PROIBIDO: acrescentar fato, preço, número, horário, promessa, oferta, brinde, desconto ou prazo que não esteja no post; "venha conferir", "não perca"; travessão; jargão; emoji; hashtag. Escreva números com algarismos só se estiverem no post.
 expressao (só para gancho, pip e cta): feliz, surpreso, piscadinha ou neutro.

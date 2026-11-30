@@ -256,7 +256,9 @@ export function sliceWav(bytes: Uint8Array, fromMs: number, toMs: number): { wav
 export function splitSpeech(bytes: Uint8Array, weights: number[], expectedMs?: number[]): Array<{ wav: Uint8Array; ms: number }> | null {
   const info = ensureWav(bytes);
   if (weights.length === 1) return [trimWavSilence(info.wav)];
-  const cuts = sentenceBoundaries(findSilences(info.wav), info.ms, weights, { expectedMs });
+  // Fala emendada (o TTS às vezes não pausa entre frases) fica sem silêncios suficientes: null, e quem
+  // chama sintetiza frase a frase. Procurar respiros curtos foi testado e cortou frase no lugar errado.
+  const cuts = speechCuts(findSilences(info.wav), info.ms, weights, expectedMs);
   if (!cuts) return null;
   const edges = [0, ...cuts, info.ms];
   const out: Array<{ wav: Uint8Array; ms: number }> = [];
@@ -266,4 +268,19 @@ export function splitSpeech(bytes: Uint8Array, weights: number[], expectedMs?: n
     out.push(trimWavSilence(part.wav));
   }
   return out;
+}
+
+function speechCuts(silences: Silence[], totalMs: number, weights: number[], expectedMs: number[] | undefined): number[] | null {
+  // Duas estimativas do fim de cada frase (tempos ouvidos pelo Gemini e proporção do texto): fica a que
+  // corta em silêncios mais longos (fim de frase pausa mais que vírgula). Os tempos do Gemini às vezes
+  // escorregam meio segundo; a proporção erra com frase curta. Uma cobre a outra.
+  const pauseAt = (cut: number) => {
+    const s = silences.find((x) => x.fromMs <= cut && x.toMs >= cut);
+    return s ? s.toMs - s.fromMs : 0;
+  };
+  const options = [expectedMs ? sentenceBoundaries(silences, totalMs, weights, { expectedMs }) : null, sentenceBoundaries(silences, totalMs, weights)]
+    .filter((c): c is number[] => Boolean(c))
+    .map((c) => ({ c, score: c.reduce((a, cut) => a + pauseAt(cut), 0) }))
+    .sort((a, b) => b.score - a.score);
+  return options[0]?.c ?? null;
 }

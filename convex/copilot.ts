@@ -4564,7 +4564,13 @@ export const respond = internalAction({
           // QA-T7: a recusa da oferta não cadastrada já foi dita (dropFailedClaims): sem o "Obs." repetido.
           (toolCalls.some((c) => c.status === "erro" && /ofertas cadastradas/.test(c.resultSummary ?? ""))
             ? (s: string) => s
-            : (s: string) => annotatePromises(s, context.profileText, context.competitorNames))(
+            : // QA-C2 M6: a oferta que o dono está cadastrando agora (cartão) conta como cadastrada: sem "Obs." de ruído.
+              (s: string) =>
+                annotatePromises(
+                  s,
+                  `${context.profileText} ${proposals.filter((p) => p.tool === "adicionar_conhecimento").map((p) => `${p.args} ${p.label}`).join(" ")}`,
+                  context.competitorNames,
+                ))(
             (names.includes("analytics_instagram") ? dropSimulatedFollowers(polish(answer)) : polish(answer)).slice(0, 5600),
           ) + autoLine,
         pendingAction: card,

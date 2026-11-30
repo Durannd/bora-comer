@@ -598,6 +598,8 @@ const T6_RULES = [
   'Pedido claro de mudar um post ("muda o texto do 2º slide", "tira a hashtag X", "troca a foto do segundo pela do entregador", "manda pro direct", "tira o 3º slide", "põe o 2º em primeiro", "deixa o reel mais curto", "muda o título"): chame editar_post na hora, sem perguntar antes; um pedido com várias mudanças = várias chamadas no mesmo turno (e aprovar_post por último, se ele pediu para aprovar). Legenda: editar_legenda; "deixa mais curto" num carrossel ou foto = legenda mais curta (editar_legenda com a legenda inteira).',
   'Mudar o formato ("transforma em carrossel") = mudar_formato; "refaz a cena 3" = refazer_cena. Esses dois gastam orçamento e pedem confirmação no cartão.',
   'Foto ruim ou "melhora essa foto" = melhorar_foto (ajusta luz e cor, sem IA); "troca o fundo" = melhorar_foto com fundo; "faz uma arte de fundo" = gerar_arte. Foto descrita ("a dos amigos na mesa"): ache o id com midias_biblioteca(busca) antes de dizer que não achou. A IA nunca cria o produto do zero: pediram "gera uma foto do X"? Chame gerar_arte com o pedido (ela devolve as alternativas: melhorar uma foto real, mandar uma foto ou arte sem o produto). Nunca diga que não sabe ou não pode gerar imagens: você melhora fotos reais, troca o fundo e gera arte de fundo; só não inventa o produto.',
+  'Pergunta de acompanhamento sobre uma pauta ("e sobre milkshake?") é pergunta: responda com o porquê e a fonte da pauta (de em_alta/tendencias); só crie post se ele pedir.',
+  "Novidade de concorrente só com fonte e data (de em_alta ou concorrentes); sem fonte, diga que não há novidade confirmada, não repita o perfil antigo como novidade.",
   "Link para o dono: só o que uma ferramenta devolveu, copiado igual. Nunca invente nem complete domínio (nada de bora-comer.com ou parecido); sem link na ferramenta, diga onde fica no app (ex.: Ajustes > Perfil).",
   "Post publicado não muda por aqui: explique que o Instagram só deixa editar a legenda no próprio app e ofereça fazer um post novo. Post agendado: pode editar, ele continua agendado no mesmo horário.",
   "Nunca escreva para o dono nome de ferramenta, campo ou instrução interna (nada com sublinhado ou entre crases): diga em palavras simples o que fez ou o que falta.",
@@ -1212,12 +1214,17 @@ const PROMISE_NOTE_PREFIX = "Obs.: não achei";
  * cita promessa comercial fora do perfil. A palavra "oferta(s)" sozinha não conta (o copiloto fala
  * "suas ofertas cadastradas" o tempo todo), nem porcentagem de métrica ("43% das menções").
  */
+const REGISTERING_OFFER =
+  /\b(salvar|salvo|salva|cadastrar|cadastro|cadastrada|adicionar|adiciono|anotar|anotei|anoto|registrar|guardar)\b[^.!?]*\b(oferta|base|perfil|cart[aã]o)|\b(oferta|cart[aã]o)\b[^.!?]*\b(salvar|cadastrar|adicionar|anotar|registrar)\b/i;
+
 export function annotatePromises(answer: string, profileText: string, competitorNames: string[] = []): string {
   if (!answer || answer.includes(PROMISE_NOTE_PREFIX)) return answer;
   const labels: string[] = [];
   for (const sentence of answer.split(/(?<=[.!?…])\s+|\n+/)) {
     // Frase sobre concorrente ("a Brasa Burger dá cupom") descreve o mercado, não promete nada.
     if (isCompetitorSentence(sentence, competitorNames)) continue;
+    // QA-C2 M6: frase sobre CADASTRAR a oferta que o dono contou ("o cartão para salvar essa oferta") não promete.
+    if (REGISTERING_OFFER.test(sentence)) continue;
     for (const l of promisesIn(sentence.replace(/\bofertas?\b/gi, " "), profileText)) if (!labels.includes(l)) labels.push(l);
   }
   if (!labels.length) return answer;

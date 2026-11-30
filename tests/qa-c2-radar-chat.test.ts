@@ -1,7 +1,8 @@
 // QA-C2 (frente F2): evento que passou não fica "subindo", pauta sem fonte é "ideia", "Pedi" x "Feito" no
 // cartão e a troca da foto ancorada na cena certa (QA-S S-01/S-02).
 import { describe, expect, it } from "vitest";
-import { isQueuedTool } from "../convex/lib/copilot";
+import { annotatePromises, isQueuedTool } from "../convex/lib/copilot";
+import { mentionsTheme } from "../convex/lib/theme";
 import { originForNina, sceneOfMedia } from "../convex/lib/imageAi";
 import { doneText } from "../convex/lib/messaging/core";
 import { findingDeadline, momentumOf, pautaClass, type JudgeCandidate } from "../convex/lib/trendJudge";
@@ -67,5 +68,18 @@ describe("S-01/S-02: a foto nova entra na cena onde a original está agora", () 
   it("S-04: versão de foto de banco de imagens continua marcada para a Nina", () => {
     expect(originForNina({ derivation: "melhorada_ia", enhancement: "luz_cor", tags: ["banco de imagens"] })).toMatch(/banco de imagens/);
     expect(originForNina({ derivation: "melhorada_ia", enhancement: "luz_cor" })).toMatch(/luz e cor ajustadas/);
+  });
+});
+
+describe("M6 e S-12", () => {
+  it("oferta que o dono está cadastrando agora não gera o Obs. de promessa", () => {
+    const answer = "Sobre os 10% de desconto no Pix que você mencionou, o cartão para salvar essa oferta continua aí em cima.";
+    expect(annotatePromises(answer, "hambúrguer artesanal")).toBe(answer);
+    // Prometer ao cliente sem cadastro continua com o aviso.
+    expect(annotatePromises("Hoje tem 10% de desconto no Pix pra todo mundo!", "hambúrguer artesanal")).toMatch(/Obs\./);
+  });
+
+  it('"smash duplo pra sexta a noite": o dia não é o assunto', () => {
+    expect(mentionsTheme("Smash duplo no papel kraft", "smash duplo pra sexta a noite")).toBe(true);
   });
 });

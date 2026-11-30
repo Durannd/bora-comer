@@ -4,7 +4,8 @@ import { deterministicInsights } from "../convex/davi";
 import { autoReplyNotice } from "../convex/lib/autonomy";
 import { linkMessage } from "../convex/lib/clicks";
 import { giftPromiseIn } from "../convex/lib/giftPromise";
-import { feedImagesMissing } from "../convex/lib/instagram";
+import { feedImagesMissing, instagramErrorText, profileTextOf } from "../convex/lib/instagram";
+import { knowledgeBlock } from "../convex/lib/learning";
 import { nurtureSeries } from "../convex/lib/nurture";
 import { delegateCap } from "../convex/lib/plan";
 import { ctaDefaultText } from "../convex/lib/postEdit";
@@ -102,6 +103,34 @@ describe("A10 · foto/carrossel precisa das imagens com texto antes de publicar"
     expect(feedImagesMissing({ format: "carrossel", slides: [1, 2], slideImages: [1, 2] })).toBe(false);
     expect(feedImagesMissing({ format: "carrossel", slides: [1, 2], slideImages: [1] })).toBe(true);
     expect(feedImagesMissing({ format: "reel", hook: "x" })).toBe(false);
+  });
+});
+
+describe("M2 · erro do Instagram em texto de dono", () => {
+  it("traduz os mais comuns e esconde o JSON", () => {
+    const expired = 'Instagram HTTP 400: {"error":{"message":"Error validating access token","type":"OAuthException","code":190}}';
+    expect(instagramErrorText(expired)).toMatch(/expirou\. Reconecte/);
+    expect(instagramErrorText('Instagram HTTP 403: {"error":{"message":"(#10) Application does not have permission","code":10}}')).toMatch(/falta permissão/);
+    expect(instagramErrorText('Instagram HTTP 400: {"error":{"message":"The aspect ratio is not supported.","code":36003}}')).toMatch(/recusou a mídia/);
+    expect(instagramErrorText("Instagram: tempo esgotado (20s)")).toMatch(/não respondeu/);
+    const generic = instagramErrorText('Instagram HTTP 400: {"error":{"message":"Invalid parameter","type":"OAuthException","code":100}}');
+    expect(generic).toMatch(/recusou a publicação/);
+    expect(generic).not.toMatch(/[{}]|HTTP/);
+    expect(instagramErrorText("nenhuma imagem pública para publicar.")).toBe("nenhuma imagem pública para publicar");
+  });
+});
+
+describe("M3 · regra de cortesia não vira oferta pública", () => {
+  const knowledge = [
+    { kind: "oferta", text: "Cortesia: batata frita para clientes que tiveram problema com o pedido" },
+    { kind: "oferta", text: "Terça do smash por R$ 39" },
+  ];
+  it("prompts e trava de post só veem a oferta pública; a Lia vê a regra com o rótulo certo", () => {
+    expect(knowledgeBlock(knowledge)).not.toMatch(/Cortesia/);
+    expect(knowledgeBlock(knowledge)).toMatch(/Terça do smash/);
+    expect(knowledgeBlock(knowledge, { serviceRules: true })).toMatch(/REGRAS DE ATENDIMENTO[^\n]*\n- Cortesia/);
+    expect(profileTextOf({ goal: "", ctas: {} }, knowledge)).not.toMatch(/Cortesia/);
+    expect(profileTextOf({ goal: "", ctas: {} }, knowledge, { serviceRules: true })).toMatch(/Cortesia/);
   });
 });
 

@@ -11,6 +11,7 @@ import { isExampleRun } from "./lib/demoExamples";
 import { geminiGrounded, geminiJson, hasGemini } from "./lib/gemini";
 import { guardPlanItem, inventedPromises, type GuardablePlanItem } from "./lib/guards";
 import { profileTextOf } from "./lib/instagram";
+import { isServiceRule } from "./lib/serviceRule";
 import { consumeBudget, libraryProblem, toUserError } from "./lib/protect";
 import { docMutation, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
 import { isFoodNiche, offerNoun } from "./lib/niche";
@@ -163,7 +164,8 @@ async function answerContentImpl(ctx: ActionCtx, businessId: Id<"businesses">, u
                 text: JSON.stringify({
                   pergunta: q,
                   perfil: { nome: business.name, nicho: business.niche, bairro: business.neighborhood, cidade: business.city, pratos: business.menuHighlights, ctas: business.ctas },
-                  conhecimento: knowledge.slice(0, 20).map((k) => ({ tipo: k.kind, texto: cut(k.text, 200) })),
+                  // M3: a regra de atendimento (cortesia) não vai para o FAQ público.
+                  conhecimento: knowledge.filter((k) => !isServiceRule(k)).slice(0, 20).map((k) => ({ tipo: k.kind, texto: cut(k.text, 200) })),
                 }),
               },
             ],

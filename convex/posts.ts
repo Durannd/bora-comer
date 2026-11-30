@@ -23,6 +23,7 @@ import {
   reelPayload,
   basicCounts,
   feedImagesMissing,
+  instagramErrorText,
   type PublishPlan,
   type RawMedia,
 } from "./lib/instagram";
@@ -1190,14 +1191,24 @@ export const publish = internalAction({
           text: `✅ Publiquei sozinho no Instagram: *“${post.title}”* (${label}).`,
         });
     } catch (error) {
-      const message = (error as Error).message.slice(0, 300);
+      const raw = (error as Error).message.slice(0, 300);
+      // M2: o dono lê o motivo traduzido (Posts, Hoje, chat); o erro cru fica só no log da execução.
+      const message = instagramErrorText(raw);
       await ctx.runMutation(internal.posts.patchInternal, {
         postId,
         status: "agendado",
         publishBlock: { reason: message, at: Date.now() },
       });
-      await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: message });
-      await tellOwner("falhou", { reason: message.slice(0, 160) }).catch(() => undefined);
+      await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: raw });
+      if (post.ownerChoice?.threadId) await tellOwner("falhou", { reason: message.slice(0, 200) }).catch(() => undefined);
+      // M2: falha da autonomia (ninguém escolheu o horário) também avisa quem recebe os avisos.
+      else
+        await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {
+          businessId: post.businessId,
+          kind: "ok",
+          text: `⚠️ O post *“${post.title}”* não saiu no Instagram: ${message}. Ele continua agendado; veja em Posts.`,
+          postId,
+        });
     }
   },
 });

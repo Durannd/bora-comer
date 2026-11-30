@@ -12,6 +12,7 @@
 //   (IN_PROGRESS, FINISHED, ERROR, EXPIRED, PUBLISHED). Limite de posts por 24h: ler content_publishing_limit
 //   (a doc cita 50 e 100 em lugares diferentes — usamos o config da API e 50 como piso).
 import { inventedPromises } from "./guards";
+import { isServiceRule, type KnowledgeAudience } from "./serviceRule";
 
 export const GRAPH_VERSION = "v23.0";
 export const DEFAULT_PUBLISH_QUOTA = 50;
@@ -256,6 +257,28 @@ export function feedHasText(post: { hook?: string; takes?: Array<{ overlay: stri
 }
 
 /**
+ * M2: erro da Graph API ("Instagram HTTP 400: {"error":…}") em texto de dono, sem ponto final. O texto
+ * cru vai só para o log da execução; o que aparece em Posts, na Hoje e no chat é este.
+ */
+export function instagramErrorText(raw: string): string {
+  const m = raw.toLowerCase();
+  const code = /"code"\s*:\s*(\d+)/.exec(raw)?.[1];
+  if (code === "190" || /access token|session has expired|token.*expir/.test(m))
+    return "a conexão com o Instagram expirou. Reconecte o Instagram em Integrações e tente de novo";
+  if (code === "10" || code === "200" || code === "803" || /permission|permiss/.test(m))
+    return "falta permissão para publicar no Instagram. Reconecte em Integrações e aceite todas as permissões";
+  if (code === "4" || code === "17" || code === "32" || code === "613" || code === "9" || /rate limit|too many|limite de uso|http 429/.test(m))
+    return "o Instagram pediu uma pausa (muitas chamadas seguidas). Tente publicar de novo daqui a pouco";
+  if (code === "36003" || code === "36000" || code === "9004" || code === "2207026" || /aspect ratio|\bmedia\b|\bimage\b|\bvideo\b|dimension|\bformat\b/.test(m))
+    return "o Instagram recusou a mídia (formato ou tamanho). Abra o post em Posts, gere as imagens ou o vídeo de novo e aprove";
+  if (/tempo esgotado|falha de rede|timeout|http 5\d\d/.test(m)) return "o Instagram não respondeu agora. Tente publicar de novo em alguns minutos";
+  // Mensagens nossas (já em português de dono) passam; o resto técnico vira um texto genérico.
+  if (/http \d{3}|[{}]|error|exception/.test(m))
+    return "o Instagram recusou a publicação. Tente de novo em Posts; se continuar, reconecte o Instagram em Integrações";
+  return raw.replace(/[.!\s]+$/, "");
+}
+
+/**
  * A10: post de feed (foto/carrossel) que ainda precisa dos JPEGs com o texto antes de publicar: slides sem
  * todas as imagens, ou post da Nina sem slides mas com gancho/texto por cima das fotos. Reel nunca.
  */
@@ -294,9 +317,17 @@ export function carouselPayload(childIds: string[], caption: string) {
 }
 
 /** Mesmo texto de perfil que a Nina usa na trava anti-promessa (objetivo + CTAs + ofertas da base). */
-export function profileTextOf(business: { goal: string; ctas: unknown }, knowledge: Array<{ kind: string; text: string }>): string {
+/**
+ * M3: por padrão só as ofertas públicas (post, plano, FAQ, convite). `serviceRules`: inclui a regra de
+ * atendimento ("cortesia para quem teve problema"), que só vale na resposta a avaliação (Lia/Escuta).
+ */
+export function profileTextOf(
+  business: { goal: string; ctas: unknown },
+  knowledge: Array<{ kind: string; text: string; audience?: KnowledgeAudience }>,
+  opts: { serviceRules?: boolean } = {},
+): string {
   return `${business.goal} ${JSON.stringify(business.ctas)} ${knowledge
-    .filter((k) => k.kind === "oferta")
+    .filter((k) => k.kind === "oferta" && (opts.serviceRules || !isServiceRule(k)))
     .map((k) => k.text)
     .join(" ")}`;
 }

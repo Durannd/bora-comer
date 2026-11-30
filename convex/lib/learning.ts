@@ -2,6 +2,7 @@
 // Com Instagram conectado, as métricas vêm do Insights; na demo são SIMULADAS de forma
 // determinística (mesmo post → mesmos números) e sempre rotuladas como simuladas.
 import { principleById } from "./playbook/catalog";
+import { isServiceRule, type KnowledgeAudience } from "./serviceRule";
 
 export type PostFeatures = {
   id: string;
@@ -158,11 +159,18 @@ export function principleLearnings(posts: Array<PostFeatures & { metrics: Metric
 }
 
 /** Bloco de contexto da base de conhecimento do dono para os prompts. */
-export function knowledgeBlock(items: Array<{ kind: string; text: string }>): string {
+// M3: a regra de atendimento ("cortesia para quem teve problema") não é oferta para anunciar; só a Lia
+// (resposta a reclamação) a recebe, com o rótulo certo (`serviceRules`).
+export function knowledgeBlock(
+  items: Array<{ kind: string; text: string; audience?: KnowledgeAudience }>,
+  opts: { serviceRules?: boolean } = {},
+): string {
   if (!items.length) return "";
-  const group = (k: string) => items.filter((i) => i.kind === k).map((i) => `- ${i.text}`);
+  const group = (k: string) => items.filter((i) => i.kind === k && !isServiceRule(i)).map((i) => `- ${i.text}`);
+  const service = opts.serviceRules ? items.filter((i) => isServiceRule(i)).map((i) => `- ${i.text}`) : [];
   const parts = [
     ["OFERTAS VIGENTES (únicas que podem ser citadas)", group("oferta")],
+    ["REGRAS DE ATENDIMENTO (só para responder quem reclamou; nunca anuncie)", service],
     ["FATOS DO NEGÓCIO", group("fato")],
     ["NÃO FAZER / NÃO DIZER", group("nao_fazer")],
     ["HISTÓRIA DA CASA", group("historia")],

@@ -166,7 +166,13 @@ export function enforceRotation<T extends Take & { overlay: string }>(
       const scene = f.kind === "video" ? [...(f.scenes ?? [])].sort((a, b) => b.score - a.score)[0] : undefined;
       const start = scene?.start ?? 0;
       const end = f.kind === "video" ? (scene?.end ?? Math.min(f.durationSec ?? 3, 3)) : 2.5;
-      out = [{ ...out[0], mediaId: f._id, start, end: Math.max(start + 0.8, end), overlay: "" }, ...out];
+      const seg = { start, end: Math.max(start + 0.8, end) };
+      // Post de uma cena só (foto): troca a mídia no lugar (mesmo assunto, o texto continua valendo);
+      // senão a nova entra na frente, sem texto.
+      out =
+        out.length === 1
+          ? [{ ...out[0], mediaId: f._id, ...(f.kind === "video" ? seg : {}) }]
+          : [{ ...out[0], mediaId: f._id, ...seg, overlay: "" }, ...out];
       fix = "capa_nova";
     } else fix = "mantida";
   }

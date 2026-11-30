@@ -101,10 +101,15 @@ describe("trava da capa", () => {
   });
 
   it("todas as cenas foram capa: entra uma mídia nova na abertura, sem texto", () => {
-    const r = enforceRotation([take("amigos")], use, info, { fresh: { _id: "fresca", kind: "image" } });
+    const r = enforceRotation([take("amigos"), take("vid", 6, 8)], use, info, { fresh: { _id: "fresca", kind: "image" } });
     expect(r.fix).toBe("capa_nova");
-    expect(r.takes.map((t) => t.mediaId)).toEqual(["fresca", "amigos"]);
+    expect(r.takes.map((t) => t.mediaId)).toEqual(["fresca", "amigos", "vid"]);
     expect(r.takes[0].overlay).toBe("");
+  });
+
+  it("post de uma foto só: troca a mídia no lugar (continua com 1 cena e o mesmo texto)", () => {
+    const r = enforceRotation([take("amigos")], use, info, { fresh: { _id: "fresca", kind: "image" } });
+    expect(r.takes).toEqual([{ mediaId: "fresca", start: 0, end: 2.5, overlay: "amigos" }]);
   });
 
   it("só existe o vídeo do assunto: fica, mas com outro trecho", () => {
@@ -170,6 +175,9 @@ describe("agenda: um post uma vez só", () => {
     const p = { _id: "p1", status: "agendado", scheduledFor: at };
     const w = agendaWeek([p, { ...p }, { _id: "p2", status: "publicando", scheduledFor: at }], "2026-11-30", NOW);
     expect(w.counts.scheduled).toBe(2);
+    expect(w.summary).toBe("2 agendados");
+    const pub = agendaWeek([{ _id: "x", status: "publicado", scheduledFor: at, publishedAt: at }, p], "2026-11-30", NOW);
+    expect(pub.summary).toBe("1 publicado · 1 agendado");
     expect(w.scheduled.flatMap((d) => d.items).map((x) => x.post._id)).toEqual(["p1", "p2"]);
   });
 });

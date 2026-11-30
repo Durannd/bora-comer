@@ -31,7 +31,7 @@ import { igStatus, simulatedReason, summarizeLearnings } from "./lib/metricsSour
 import { isFoodNiche } from "./lib/niche";
 import { bestSlot, formatWhenBr, keepsSlot, MAX_AHEAD_MS, MIN_LEAD_MS, slotReason, unscheduleError } from "./lib/schedule";
 import { fitsOpeningHours, openingHoursFromFacts, type OpeningHours } from "./lib/openingHours";
-import { duplicateTitleOf, nextPacedTime, paceProblem, paceWarning, takenTimes } from "./lib/publishPace";
+import { duplicateTitleOf, nextPacedTime, PACE_GAP_MS, paceProblem, paceWarning, takenTimes } from "./lib/publishPace";
 import { renderEndpoint, renderInFlight, startAttempt } from "./lib/render";
 
 /** Render do servidor (Vercel) configurado? (mesmas variáveis do convex/render.ts) */
@@ -394,9 +394,21 @@ export const refreshStaleSlots = internalMutation({
       if (!pending.length) continue;
       const hours = await businessHours(ctx, business._id);
       for (const post of pending) {
-        if (post.scheduledFor >= now + 10 * 60000 && fitsOpeningHours(post.scheduledFor, hours)) continue;
-        const { at } = await suggestedSlot(ctx, post);
-        if (at !== post.scheduledFor) {
+        // F5: dois sugeridos no mesmo horário (ou a menos de 3 h) também ganham horário novo. Converge:
+        // cada patch entra na leitura do próximo (a mutation lê o que escreveu).
+        const current = await ctx.db.get(post._id);
+        const siblings = (
+          await ctx.db
+            .query("posts")
+            .withIndex("by_business", (q) => q.eq("businessId", business._id))
+            .collect()
+        ).filter((o) => o._id !== post._id);
+        const clash = siblings.some(
+          (o) => ["agendado", "publicando", "aprovacao"].includes(o.status) && Math.abs(o.scheduledFor - (current?.scheduledFor ?? -Infinity)) < PACE_GAP_MS,
+        );
+        if (!current || (!clash && current.scheduledFor >= now + 10 * 60000 && fitsOpeningHours(current.scheduledFor, hours))) continue;
+        const { at } = await suggestedSlot(ctx, current);
+        if (at !== current.scheduledFor) {
           await ctx.db.patch(post._id, { scheduledFor: at });
           fixed++;
         }
@@ -481,6 +493,15 @@ export async function approvePost(
   return { scheduledFor };
 }
 
+/**
+ * Na demo compartilhada o título do outro post só aparece se ele for da casa (sem dono privado) ou de quem
+ * pediu: post de outro visitante pode ter vindo do diário dele.
+ */
+const quotedTitle = (dup: Doc<"posts">, post: Doc<"posts">) =>
+  !dup.createdByUserId || dup.createdByUserId === post.createdByUserId
+    ? `de “${dup.title}”, publicado há menos de 48 h`
+    : "de um post publicado há menos de 48 h";
+
 const recentOfBusiness = (ctx: Pick<QueryCtx, "db">, businessId: Id<"businesses">) =>
   ctx.db
     .query("posts")
@@ -497,7 +518,7 @@ export async function publishPaceNote(ctx: Pick<QueryCtx, "db">, post: Doc<"post
   const now = Date.now();
   const warning = paceWarning(now, takenTimes(others, post._id));
   const dup = duplicateTitleOf(post, others, now);
-  const notes = [warning ?? "", dup ? `o título é igual ao de "${dup.title}", publicado há menos de 48 h` : ""].filter(Boolean);
+  const notes = [warning ?? "", dup ? `o título é igual ao ${quotedTitle(dup, post)}` : ""].filter(Boolean);
   return notes.length ? `; atenção: ${notes.join("; ")}` : "";
 }
 
@@ -644,7 +665,10 @@ export const publishNow = postMutation({
   handler: async (ctx) => {
     assertPostVisible(ctx);
     await notePublishRequest(ctx, ctx.doc._id, { userId: ctx.tenant.userId }); // F1: aviso de bloqueio só para quem pediu
+    // F5: o dono passa por cima do ritmo/título repetido, mas fica sabendo (o Estúdio mostra o aviso).
+    const pace = await publishPaceNote(ctx, ctx.doc);
     await publishPostNow(ctx, (await ctx.db.get(ctx.doc._id))!);
+    return pace.replace(/^; atenção: /, "") || null;
   },
 });
 
@@ -763,7 +787,7 @@ export const claimPublish = internalMutation({
       if (dup) {
         await ctx.db.patch(postId, {
           publishBlock: {
-            reason: `Título igual ao de “${dup.title}”, publicado há menos de 48 h. Mude o título ou toque em Publicar agora para confirmar.`,
+            reason: `Título igual ${quotedTitle(dup, post)}. Mude o título ou toque em Publicar agora para confirmar.`,
             at: now,
           },
         });

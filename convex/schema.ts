@@ -644,7 +644,9 @@ export default defineSchema({
     suggestions: v.optional(v.array(v.string())),
     // S1: o dono pediu um formato e os dados dele apontam outro: a resposta sugeriu (botões "Fazer X" /
     // "Manter Y"). `args` = pedido original de criar_rascunho_post (JSON); a escolha segue direto ao cartão.
-    formatChoice: v.optional(v.object({ pedido: v.string(), recomendado: v.string(), args: v.string() })),
+    formatChoice: v.optional(v.object({ pedido: v.string(), recomendado: v.string(), args: v.string(), aberto: v.optional(v.boolean()) })),
+    // QA-T5: aviso sobre um post ("<postId>:<tipo>"): cada pessoa recebe o mesmo aviso no máximo uma vez.
+    noticeKey: v.optional(v.string()),
     createdAt: v.number(),
   }).index("by_thread", ["threadId", "createdAt"]),
 

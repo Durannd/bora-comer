@@ -61,7 +61,7 @@ export function frameCharacter(input: Partial<FramingMeasures>, focus: FramingFo
     // Cabelo alto, chapéu ou orelha de bicho acima da cabeça: abre o quadro para cima até caber.
     const need = (m.top ?? 0) + halfH * 0.04;
     const over = need - (cy + halfH);
-    if (over > 0 && (m.top ?? 0) <= m.height * 1.6) {
+    if (over > 0 && (m.top ?? 0) <= m.height * 2) {
       halfH += over / 2;
       halfW += over / 2;
       cy += over / 2;

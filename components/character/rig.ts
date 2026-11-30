@@ -28,7 +28,7 @@ import { proceduralFace } from "@/convex/lib/characterFace";
 import { headFromBone } from "@/convex/lib/characterFraming";
 import { bindMorphs, morphWeights, mouthRigOf, shapesFromOpen, type MorphName } from "@/convex/lib/characterMouth";
 import { buildMascote } from "./mascots";
-import { clamp, lerp, smooth, hash, shade, mix, mat, mesh, sphere, capsule, smoothNormals, profile, gridGeometry, sweep, taper, place, headGeometry, LOW_OPEN, LOW_HAPPY, LOW_CLOSED, buildFace, faceShape, hairMaterial, curlyMaterial, addHair, beardShell, addGlasses, addHat, addFlower, addPencil, makeBody, bodyGeometry, bodyPatch, apronSurface, apronTexture, badgeTexture, decalMaterial, type ExpressionWeights, type Pose, type CharacterModel, type Head, type ApronOpts } from "./rig-parts";
+import { onHead, clamp, lerp, smooth, hash, shade, mix, mat, mesh, sphere, capsule, smoothNormals, profile, gridGeometry, sweep, taper, place, headGeometry, LOW_OPEN, LOW_HAPPY, LOW_CLOSED, buildFace, faceShape, hairMaterial, curlyMaterial, addHair, beardShell, addGlasses, addHat, addFlower, addPencil, makeBody, bodyGeometry, bodyPatch, apronSurface, apronTexture, badgeTexture, decalMaterial, type ExpressionWeights, type Pose, type CharacterModel, type Head, type ApronOpts } from "./rig-parts";
 
 export type { CharacterModel, ExpressionWeights, Pose } from "./rig-parts";
 
@@ -534,11 +534,26 @@ function buildBoneco(c: CharacterConfig): CharacterModel {
       head.add(g);
     }
   }
+  let chin: { obj: THREE.Object3D; drop: number } | undefined;
   if (beard === "cavanhaque") {
-    const goatee = mesh(sphere(R * 0.13, 32, 20), hairCol);
-    place(goatee, h, 0, face.mouthPhi - 0.36, R * 0.01);
-    goatee.scale.set(0.8, 1.1, 0.45);
+    // Cavanhaque: tufo moldado no queixo + fios finos que descem dos cantos do bigode até ele. Fica num grupo
+    // que desce com a boca aberta (acompanha o queixo na fala).
+    const goatee = new THREE.Group();
     head.add(goatee);
+    const mp = face.mouthPhi;
+    const patch = gridGeometry(24, 14, (u, v) => {
+      const th = (u - 0.5) * 0.5 * (1 - 0.35 * v);
+      const ph = lerp(mp - 0.62, mp - 0.13, v);
+      const { p, n } = onHead(h, th, ph);
+      const edge = (1 - smooth(0.75, 1, Math.abs(u - 0.5) * 2)) * (1 - smooth(0.85, 1, v) * 0.7);
+      return p.addScaledVector(n, R * (0.006 + 0.045 * edge * (0.6 + 0.4 * Math.sin(v * Math.PI))));
+    });
+    goatee.add(mesh(patch, curlyMaterial(col.cabelo)));
+    for (const s of [1, -1]) {
+      const pts = [onHead(h, s * 0.2, mp + 0.06, R * 0.03).p, onHead(h, s * 0.23, mp - 0.08, R * 0.025).p, onHead(h, s * 0.2, mp - 0.24, R * 0.025).p, onHead(h, s * 0.12, mp - 0.36, R * 0.03).p];
+      goatee.add(mesh(sweep(pts, taper(R * 0.028, 0.5, 0.5), { radial: 8, seg: 20 }), hairCol));
+    }
+    chin = { obj: goatee, drop: 0.07 };
   }
 
   addGlasses(head, h, c.parts.oculos, face.eyeSize, face.spread, face.eyePhi);
@@ -569,6 +584,7 @@ function buildBoneco(c: CharacterConfig): CharacterModel {
       armR,
       smileBase: m.sorriso,
       cheekBase: m.bochechas,
+      chin,
     },
   };
 }
@@ -924,6 +940,7 @@ export function applyPose(model: CharacterModel, pose: Pose) {
       hd.mouthO.visible = f.open >= 0.07 && roundMouth;
       hd.mouthO.scale.set(0.55 + f.open * 0.45, 0.5 + f.open * 0.75, 0.3);
     }
+    if (hd.chin) hd.chin.obj.position.y = -f.open * hd.chin.drop * (model.headR ?? 0.2);
     if (hd.jaw) {
       hd.jaw.obj.rotation.x = f.open * hd.jaw.angle;
       // Bico: o de cima sobe um tico e o de baixo desce, para a abertura aparecer de frente.

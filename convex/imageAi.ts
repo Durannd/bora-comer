@@ -439,7 +439,17 @@ export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promis
         console.error("imageAi.fundo.conferir", (error as Error).message);
       }
       if (!verdict.ok) throw new ConvexError(fidelityRejectMessage(verdict.motivo));
-      stored = { storageId: await storeBytes(ctx, out.bytes, out.mimeType), contentType: out.mimeType };
+      // Segunda conferência, sem IA: as bordas da gerada batem com as da original no mesmo lugar? (o juiz de
+      // visão deixou passar uma foto recomposta no teste real.)
+      const genId = await storeBytes(ctx, out.bytes, out.mimeType);
+      const origId = s.storageId ?? (await storeBytes(ctx, bytes, s.contentType));
+      const framing = await ctx.runAction(internal.photoFixNode.checkFraming, { originalId: origId, generatedId: genId }).catch(() => ({ ok: false, identity: 0 }));
+      if (!s.storageId) await ctx.storage.delete(origId);
+      if (!framing.ok) {
+        await ctx.storage.delete(genId);
+        throw new ConvexError(fidelityRejectMessage("o enquadramento ou o tamanho do produto mudou"));
+      }
+      stored = { storageId: genId, contentType: out.mimeType };
       row = {
         businessId: input.businessId,
         filename: `fundo-ia-${s.filename}`.replace(/\.[a-z0-9]+$/i, ""),

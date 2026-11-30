@@ -11,7 +11,7 @@ import {
   productTermsOf,
   searchMedia,
 } from "../convex/lib/imageAi";
-import { applyOrientation, autoFix, jpegOrientation } from "../convex/lib/photoFix";
+import { applyOrientation, autoFix, framingCheck, jpegOrientation } from "../convex/lib/photoFix";
 import type { Rgba } from "../convex/lib/portraitImage";
 
 /** Imagem sintética: gradiente com "produto" (bloco) no meio, cor base ajustável. */
@@ -153,5 +153,28 @@ describe("A2: link do perfil é absoluto", () => {
     expect(appLink("/configuracoes?aba=perfil", { APP_URL: "https://boca.app/" })).toBe("https://boca.app/configuracoes?aba=perfil");
     expect(appLink("/x", { SITE_URL: "http://localhost:3000" })).toBe("http://localhost:3000/x");
     expect(appLink("/x", {})).toBeNull();
+  });
+});
+
+describe("G1: conferência do enquadramento da troca de fundo (sem IA)", () => {
+  /** Cena com "produto" (disco com detalhes) em (cx, cy) de raio r sobre um fundo liso de cor `bg`. */
+  function scene(cx: number, cy: number, r: number, bg: number): Rgba {
+    const w = 192, h = 128;
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const s = (y * w + x) * 4;
+        const d = Math.hypot(x - cx, y - cy);
+        const v = d < r ? (Math.floor((x - cx + r) / 6) % 2 ? 220 : 60) + (d < r * 0.5 ? -30 : 0) : bg;
+        data[s] = data[s + 1] = data[s + 2] = v;
+        data[s + 3] = 255;
+      }
+    return { data, width: w, height: h };
+  }
+  it("mesmo produto no mesmo lugar com outro fundo passa; produto menor e deslocado reprova", () => {
+    const orig = scene(80, 64, 40, 120);
+    expect(framingCheck(orig, scene(80, 64, 40, 170)).ok).toBe(true);
+    expect(framingCheck(orig, scene(100, 64, 32, 120)).ok).toBe(false);
+    expect(framingCheck(orig, autoFix(orig).image).ok).toBe(true);
   });
 });

@@ -229,11 +229,15 @@ export function findingDeadline(f: { text: string; date?: string }, isEvent: boo
  * QA-C2 M5: como o em_alta apresenta a pauta. Sem fonte (prior do nicho, palpite) é "ideia", nunca "em alta";
  * esfriando ou evento que passou também não é "em alta".
  */
+const PAST_EVENT = /\b(aconteceu|reuniu|rolou|foi realizad[oa]|terminou|encerrou|encerrad[oa])\b/i;
+
 export function pautaClass(
-  t: { kind: string; deadline: number; momentum?: Momentum; evidence: Array<{ url?: string }> },
+  t: { kind: string; deadline: number; momentum?: Momentum; evidence: Array<{ url?: string; detail?: string }> },
   now: number,
 ): "em_alta" | "ideia" | "passou" {
   if (t.deadline <= now || t.momentum === "esfriando") return "passou";
+  // Pauta antiga (de antes do QA-C2) de evento contado no passado ("reuniu", "aconteceu") também já passou.
+  if (t.kind === "evento" && t.evidence.length && t.evidence.every((e) => PAST_EVENT.test(e.detail ?? ""))) return "passou";
   const sourced = t.evidence.some((e) => e.url) || t.kind === "busca" || t.kind === "data" || t.kind === "clima";
   return sourced ? "em_alta" : "ideia";
 }

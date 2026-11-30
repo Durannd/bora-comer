@@ -42,6 +42,8 @@ describe("M5: em alta só com fonte", () => {
     expect(pautaClass({ ...base, kind: "busca", evidence: [{}] }, NOW)).toBe("em_alta");
     expect(pautaClass({ ...base, kind: "evento", deadline: NOW - 1, evidence: [{ url: "https://a" }] }, NOW)).toBe("passou");
     expect(pautaClass({ ...base, kind: "evento", momentum: "esfriando", evidence: [{ url: "https://a" }] }, NOW)).toBe("passou");
+    expect(pautaClass({ ...base, kind: "evento", evidence: [{ url: "https://a", detail: "Festival reuniu 20 hamburguerias no dia 26/11" }] }, NOW)).toBe("passou");
+    expect(pautaClass({ ...base, kind: "evento", evidence: [{ url: "https://a", detail: "Festival acontece no dia 05/12" }] }, NOW)).toBe("em_alta");
   });
 });
 

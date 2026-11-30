@@ -220,6 +220,73 @@ function sharpenLuma(img: Rgba, amount = 0.55, noise = 3): void {
     }
 }
 
+// ---------- Conferência do enquadramento (troca de fundo por IA) ----------
+
+/** Mapa de bordas (gradiente da luminância) em `w` colunas: não liga para luz nem cor, só para a forma. */
+function edgeMap(img: Rgba, w: number): { e: Float32Array; w: number; h: number } {
+  const h = Math.max(8, Math.round((img.height / img.width) * w));
+  const g = new Float32Array(w * h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const sx = Math.min(img.width - 1, Math.floor(((x + 0.5) * img.width) / w));
+      const sy = Math.min(img.height - 1, Math.floor(((y + 0.5) * img.height) / h));
+      const s = (sy * img.width + sx) * 4;
+      g[y * w + x] = lum(img.data[s], img.data[s + 1], img.data[s + 2]);
+    }
+  const e = new Float32Array(w * h);
+  for (let y = 1; y < h - 1; y++)
+    for (let x = 1; x < w - 1; x++) e[y * w + x] = Math.abs(g[y * w + x + 1] - g[y * w + x - 1]) + Math.abs(g[(y + 1) * w + x] - g[(y - 1) * w + x]);
+  return { e, w, h };
+}
+
+/** Correlação entre as bordas de A e as de B escalada (em torno do centro) e deslocada. */
+function corrAt(a: { e: Float32Array; w: number; h: number }, b: { e: Float32Array; w: number; h: number }, scale: number, dx: number, dy: number): number {
+  let sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0, n = 0;
+  const cx = a.w / 2;
+  const cy = a.h / 2;
+  for (let y = 2; y < a.h - 2; y++)
+    for (let x = 2; x < a.w - 2; x++) {
+      const bx = Math.round(((x - cx) * scale + cx + dx) * (b.w / a.w));
+      const by = Math.round(((y - cy) * scale + cy + dy) * (b.h / a.h));
+      if (bx < 1 || by < 1 || bx >= b.w - 1 || by >= b.h - 1) continue;
+      const va = a.e[y * a.w + x];
+      const vb = b.e[by * b.w + bx];
+      sa += va;
+      sb += vb;
+      saa += va * va;
+      sbb += vb * vb;
+      sab += va * vb;
+      n++;
+    }
+  if (n < 50) return -1;
+  const cov = sab / n - (sa / n) * (sb / n);
+  const den = Math.sqrt(Math.max(1e-9, (saa / n - (sa / n) ** 2) * (sbb / n - (sb / n) ** 2)));
+  return cov / den;
+}
+
+/**
+ * A imagem gerada manteve o enquadramento? Procura a escala (0,8 a 1,25) e o deslocamento (até ~10%) que
+ * melhor alinham as bordas da gerada com as da original. Troca só de fundo: o melhor alinhamento é o
+ * próprio lugar (o produto não saiu do lugar). Recomposta (produto menor, maior ou deslocado): o melhor é
+ * outro, bem acima do "no lugar".
+ */
+export function framingCheck(original: Rgba, generated: Rgba): { ok: boolean; identity: number; best: number; scale: number; dx: number; dy: number } {
+  const a = edgeMap(original, 96);
+  const b = edgeMap(generated, 96);
+  const identity = corrAt(a, b, 1, 0, 0);
+  let best = identity, bs = 1, bx = 0, by = 0;
+  const span = Math.round(a.w * 0.1);
+  for (const scale of [0.8, 0.85, 0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2, 1.25])
+    for (let dy = -span; dy <= span; dy += 2)
+      for (let dx = -span; dx <= span; dx += 2) {
+        const c = corrAt(a, b, scale, dx, dy);
+        if (c > best) [best, bs, bx, by] = [c, scale, dx, dy];
+      }
+  const moved = bs !== 1 || Math.abs(bx) > 2 || Math.abs(by) > 2;
+  // Abaixo de 0,5 no lugar, a imagem mudou demais (recomposta); na dúvida, descarta.
+  return { ok: identity >= 0.5 && !(moved && best > identity + 0.05), identity, best, scale: bs, dx: bx, dy: by };
+}
+
 /** A melhoria inteira, determinística: mesma entrada, mesma saída; mesmo tamanho (até MAX_SIDE). */
 export function autoFix(input: Rgba, issues: readonly string[] = []): { image: Rgba; plan: FixPlan } {
   const img = downscale(input);

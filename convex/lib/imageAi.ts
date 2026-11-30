@@ -160,12 +160,12 @@ export function nearestAspect(size: { w: number; h: number } | null): ImageAspec
 
 /** Palavras de produto comuns (além do cardápio e dos pratos já vistos na biblioteca). */
 const PRODUCT_WORDS =
-  "burgers?|burguers?|hamb[uú]rguer(?:es|s)?|hamb[uú]rgueres|lanches?|sandu[ií]ches?|x[- ](?:salada|bacon|tudo|egg|burguer|burger|frango|calabresa|picanha)|cheese ?(?:burgers?|burguers?|salada|bacon)?|smash(?:es)?|pizzas?|pratos?|comidas?|bolos?|doces?|tortas?|sorvetes?|a[çc]a[ií]|past[eé]is|pastel|salgados?|coxinhas?|batatas?|fritas|milk ?shakes?|bebidas?|drinks?|cervejas?|chopps?|refrigerantes?|refris?|sucos?|caf[eé]s?|p[aã]es|p[aã]o|produtos?|pe[çc]as?|roupas?|camisetas?|vestidos?|t[eê]nis|sapatos?|bolsas?|perfumes?|cosm[eé]ticos?|joias?|brigadeiros?|esfihas?|marmitas?|sushis?|temakis?|espetos?|carnes?|picanha|costela|frango";
+  "burgers?|burguers?|hamb[uú]rguer(?:es|s)?|hamb[uú]rgueres|lanches?|sandu[ií]ches?|x[- ](?:salada|bacon|tudo|egg|burguer|burger|frango|calabresa|picanha)|cheese ?(?:burgers?|burguers?|salada|bacon)?|smash(?:es)?|pizzas?|pratos?|comidas?|bolos?|doces?|tortas?|sorvetes?|a[çc]a[ií]|past[eé]is|pastel|salgados?|coxinhas?|batatas?|fritas|milk ?shakes?|bebidas?|drinks?|cervejas?|chopps?|refrigerantes?|refris?|sucos?|caf[eé]s?|p[aã]es|p[aã]o|produtos?|pe[çc]as?|roupas?|camisetas?|vestidos?|t[eê]nis|sapatos?|bolsas?|perfumes?|cosm[eé]ticos?|joias?|brigadeiros?|esfihas?|marmitas?|sushis?|temakis?|espetos?|carnes?|picanha|costela|frango|por[çc][ãa]o|por[çc][õo]es|onion ?rings?|an[ée]is de cebola|nuggets?|hot ?dogs?|cachorro[- ]quentes?|fries|french fries|wings?|asinhas?|tacos?|burritos?|nachos?|waffles?|pancakes?|panquecas?|cupcakes?|cookies?|brownies?|donuts?|rosquinhas?|croissants?|sandwich(?:es)?|smoothies?|shakes?|cocktails?|coquet[ée]is";
 const GENERIC_PRODUCTS = new RegExp(`(?<![\\p{L}])(?:${PRODUCT_WORDS})(?![\\p{L}])`, "iu");
 
 /** As mesmas palavras, sem acento e sem hífen (para o texto normalizado). */
 const PRODUCT_WORDS_NORM =
-  "burgers?|burguers?|hamburguer(?:es|s)?|lanches?|sanduiches?|x (?:salada|bacon|tudo|egg|burguer|burger|frango|calabresa|picanha)|cheese ?(?:burgers?|burguers?|salada|bacon)?|smash(?:es)?|pizzas?|pratos?|comidas?|bolos?|doces?|tortas?|sorvetes?|acai|pasteis|pastel|salgados?|coxinhas?|batatas?|fritas|milk ?shakes?|bebidas?|drinks?|cervejas?|chopps?|refrigerantes?|refris?|sucos?|cafes?|paes|pao|produtos?|pecas?|roupas?|camisetas?|vestidos?|tenis|sapatos?|bolsas?|perfumes?|cosmeticos?|joias?|brigadeiros?|esfihas?|marmitas?|sushis?|temakis?|espetos?|carnes?|picanha|costela|frango";
+  "burgers?|burguers?|hamburguer(?:es|s)?|lanches?|sanduiches?|x (?:salada|bacon|tudo|egg|burguer|burger|frango|calabresa|picanha)|cheese ?(?:burgers?|burguers?|salada|bacon)?|smash(?:es)?|pizzas?|pratos?|comidas?|bolos?|doces?|tortas?|sorvetes?|acai|pasteis|pastel|salgados?|coxinhas?|batatas?|fritas|milk ?shakes?|bebidas?|drinks?|cervejas?|chopps?|refrigerantes?|refris?|sucos?|cafes?|paes|pao|produtos?|pecas?|roupas?|camisetas?|vestidos?|tenis|sapatos?|bolsas?|perfumes?|cosmeticos?|joias?|brigadeiros?|esfihas?|marmitas?|sushis?|temakis?|espetos?|carnes?|picanha|costela|frango|porcao|porcoes|onion ?rings?|aneis de cebola|nuggets?|hot ?dogs?|cachorro quentes?|fries|french fries|wings?|asinhas?|tacos?|burritos?|nachos?|waffles?|pancakes?|panquecas?|cupcakes?|cookies?|brownies?|donuts?|rosquinhas?|croissants?|sandwich(?:es)?|smoothies?|shakes?|cocktails?|coqueteis";
 
 /**
  * Citação do produto que NÃO pede o produto na imagem: "fundo pro post do burger", "promoção de batata",
@@ -283,6 +283,10 @@ export function fidelityRejectMessage(motivo: string): string {
   const why = clip(motivo, 140).replace(/[.!]+$/, "");
   return `A IA mexeu no produto ou no enquadramento ao trocar o fundo${why ? ` (${why})` : ""}, então descartei. Sua foto original continua igual; Melhorar foto ajusta só a luz e a cor.`;
 }
+
+/** QA2-C N5: a conferência não rodou (erro técnico): nada a ver com o produto, e o orçamento volta. */
+export const FIDELITY_CHECK_FAILED =
+  "Não deu para conferir a foto nova com a original agora, então descartei (não cobrei nada). Sua foto original continua igual; tente de novo em instantes.";
 
 /** Prompt antigo da melhoria generativa (não é mais usado no "Melhorar foto"; ver backgroundPrompt). */
 export function enhancePrompt(opts: {

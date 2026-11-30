@@ -88,7 +88,18 @@ export function shownInText(text: string, items: ShownItem[]): ShownItem[] {
     .map((x) => x.it);
 }
 
-export type CardState = { label: string; state: "esperando" | "confirmada" | "recusada" | "erro" };
+export type CardState = {
+  label: string;
+  state: "esperando" | "confirmada" | "recusada" | "erro";
+  /** QA2-C N4: os botões que o cartão tem de verdade ("✅ Confirmar"; no aprovar: "Publicar agora", …). */
+  buttons?: string;
+};
+
+/** QA2-C N4: rótulo dos botões do cartão aberto, para o bot apontar o botão que existe. */
+export function cardButtonsLabel(kind: { choice: boolean; count: number }): string {
+  if (kind.choice) return "Publicar agora, Agendar ou No horário sugerido";
+  return kind.count > 1 ? "✅ Confirmar tudo" : "✅ Confirmar";
+}
 
 /**
  * Linha do prompt com o que o Boca mostrou por último: os posts citados (com o id, para "o primeiro" /
@@ -103,7 +114,7 @@ export function lastTurnLine(shown: ShownItem[], card?: CardState): string | und
   if (card)
     parts.push(
       card.state === "esperando"
-        ? `Sua última resposta deixou um cartão ESPERANDO o dono: "${card.label}". Se ele disser "sim/ok/pode", não chame a ferramenta de novo: diga para tocar em ✅ Confirmar no cartão acima. Se disser "não/para", nada é feito (o cartão pode ser ignorado ou cancelado em ✖️ Cancelar); não chame rejeitar_post.`
+        ? `Sua última resposta deixou um cartão ESPERANDO o dono: "${card.label}". Se ele disser "sim/ok/pode", não chame a ferramenta de novo: diga para tocar em ${card.buttons ?? "✅ Confirmar"} no cartão acima (só esses botões existem). Se disser "não/para", nada é feito (o cartão pode ser ignorado ou cancelado em ✖️ Cancelar); não chame rejeitar_post.`
         : `O cartão da sua última resposta ("${card.label}") já foi ${card.state === "confirmada" ? "confirmado e executado" : card.state === "recusada" ? "cancelado pelo dono" : "tentado e deu erro"}.`,
     );
   return parts.length ? parts.join(" ") : undefined;
@@ -115,8 +126,10 @@ export function ensureCardAsk(text: string, hasPending: boolean): string {
   return `${text.trim()} Posso? Confirme no cartão abaixo.`.trim();
 }
 
-export const PENDING_CARD_REMINDER = (label: string) =>
-  `Falta só o seu toque: confirme em ✅ Confirmar no cartão acima ("${label}") e eu faço.`;
+export const PENDING_CARD_REMINDER = (label: string, buttons = "✅ Confirmar") =>
+  buttons.includes(",")
+    ? `Falta só o seu toque: escolha no cartão acima ("${label.split("\n\n")[0].trim()}") um dos botões: ${buttons}.`
+    : `Falta só o seu toque: confirme em ${buttons} no cartão acima ("${label}") e eu faço.`;
 export const NEGATIVE_ACK = (label?: string) =>
   label
     ? `Combinado, não faço ("${label}"). Se quiser tirar o cartão, toque em ✖️ Cancelar. Posso ajudar com outra coisa?`

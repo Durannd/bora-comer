@@ -22,6 +22,7 @@ import {
   FIDELITY_SCHEMA,
   FIDELITY_SYSTEM,
   fidelityRejectMessage,
+  FIDELITY_CHECK_FAILED,
   fidelityVerdict,
   IMAGE_AI_UNITS,
   sceneOfMedia,
@@ -163,7 +164,8 @@ export const prepare = internalQuery({
     }
 
     // Arte: tema do pedido, ou o do post; dados reais da casa, do momento e do dia.
-    const terms = productTermsOf([...business.menuHighlights, ...visible.flatMap((m) => m.dishes ?? [])]);
+    // QA2-C N6: cardápio confirmado e o ainda "a confirmar" do perfil também travam (ex.: "onion rings").
+    const terms = productTermsOf([...business.menuHighlights, ...(business.profilePending?.menu ?? []), ...visible.flatMap((m) => m.dishes ?? [])]);
     const tema = cut((a.tema ?? "").trim(), 300) || (post ? `${post.title}. ${post.hook}` : "");
     if (a.tema) {
       const verdict = artRequestPolicy(a.tema, terms, (p) =>
@@ -418,8 +420,9 @@ export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promis
         await ctx.runMutation(internal.imageAi.refund, { businessId: input.businessId });
         throw new ConvexError("Não consegui trocar o fundo agora (não cobrei nada). Tente de novo em instantes.");
       }
-      // Conferência (Gemini visão) contra a original; erro ou resposta fora do formato reprova.
-      let verdict = { ok: false, motivo: "" };
+      // Conferência (Gemini visão) contra a original; resposta fora do formato reprova. QA2-C N5: erro técnico
+      // da conferência (quota, timeout) não é "a IA mexeu no produto": descarta, devolve o orçamento e diz isso.
+      let verdict: { ok: boolean; motivo: string } | null = null;
       try {
         verdict = fidelityVerdict(
           await geminiJson<unknown>({
@@ -438,13 +441,25 @@ export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promis
       } catch (error) {
         console.error("imageAi.fundo.conferir", (error as Error).message);
       }
+      if (!verdict) {
+        await ctx.runMutation(internal.imageAi.refund, { businessId: input.businessId });
+        throw new ConvexError(FIDELITY_CHECK_FAILED);
+      }
       if (!verdict.ok) throw new ConvexError(fidelityRejectMessage(verdict.motivo));
       // Segunda conferência, sem IA: as bordas da gerada batem com as da original no mesmo lugar? (o juiz de
       // visão deixou passar uma foto recomposta no teste real.)
       const genId = await storeBytes(ctx, out.bytes, out.mimeType);
       const origId = s.storageId ?? (await storeBytes(ctx, bytes, s.contentType));
-      const framing = await ctx.runAction(internal.photoFixNode.checkFraming, { originalId: origId, generatedId: genId }).catch(() => ({ ok: false, identity: 0 }));
+      const framing = await ctx.runAction(internal.photoFixNode.checkFraming, { originalId: origId, generatedId: genId }).catch((error) => {
+        console.error("imageAi.fundo.enquadramento", (error as Error).message);
+        return null;
+      });
       if (!s.storageId) await ctx.storage.delete(origId);
+      if (!framing) {
+        await ctx.storage.delete(genId);
+        await ctx.runMutation(internal.imageAi.refund, { businessId: input.businessId });
+        throw new ConvexError(FIDELITY_CHECK_FAILED);
+      }
       if (!framing.ok) {
         await ctx.storage.delete(genId);
         throw new ConvexError(fidelityRejectMessage("o enquadramento ou o tamanho do produto mudou"));

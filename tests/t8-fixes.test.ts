@@ -6,6 +6,8 @@ import { classifyHeuristic, heuristicReply, replyIssues, reviewExcerpt } from ".
 import { THEMES_BY_FAMILY, themeFamily, themesForNiche } from "../convex/lib/reviewThemes";
 import { THEME_LABEL } from "../lib/agents";
 import { captionIsRequest } from "../convex/lib/messaging/core";
+import { isApproveQuestion, isSoftApproval } from "../convex/lib/chatGuards";
+import { threadPostsLine } from "../convex/lib/copilot";
 
 const PROFILE: GuardProfile = { goal: "receber mais pedidos diretos (sem comissão)", ctas: { whatsapp: "+55 41 99999-0000" }, offers: [], facts: [] };
 
@@ -64,6 +66,33 @@ describe("C15: legenda da foto pelo chat", () => {
     for (const c of ["foto do balcao hj", "Smash de hoje", "vitrine nova 😍", "balcão arrumado"]) expect(captionIsRequest(c)).toBe(false);
     for (const c of ["faz um post com essa", "usa no reel do smash", "posta hoje à noite", "dá pra usar no carrossel?", "quero um reel com ela"])
       expect(captionIsRequest(c)).toBe(true);
+  });
+});
+
+describe("chat: botão de aprovar e post renomeado", () => {
+  it("'ta bom' e parecidos são aprovação em tom de comentário; pedido e 'não' não são", () => {
+    for (const q of ["ta bom", "Tá bom!", "ficou top", "gostei", "ficou ótimo assim", "show"]) expect(isSoftApproval(q)).toBe(true);
+    for (const q of ["ta bom mas muda o título", "não gostei", "liberou limite", "kkk", "faz outro"]) expect(isSoftApproval(q)).toBe(false);
+  });
+
+  it("só a pergunta de aprovar pede o botão Aprovar", () => {
+    expect(isApproveQuestion("Boa! Quer que eu aprove o Smash da semana agora?")).toBe(true);
+    expect(isApproveQuestion("Posso aprovar o Reel?")).toBe(true);
+    expect(isApproveQuestion("Quer que eu peça à Nina um post novo?")).toBe(false);
+    expect(isApproveQuestion("Quer aprovar o Smash ou o Combo?")).toBe(false);
+  });
+
+  it("post renomeado nesta conversa aparece com o título de agora, o antigo e o id", () => {
+    const line = threadPostsLine(
+      ["p2", "p1", undefined, "p1"],
+      ["Título alterado. ✏️ Mudei:\n• Título: “Bastidores da chapa” → “Chapa pegando fogo”"],
+      [
+        { id: "p1", title: "Chapa pegando fogo", status: "aprovacao", format: "reel" },
+        { id: "p2", title: "Combo da semana", status: "agendado", format: "carrossel" },
+      ],
+    );
+    expect(line).toBe("“Chapa pegando fogo” (antes “Bastidores da chapa”), reel, esperando OK, post_id=p1; “Combo da semana”, carrossel, agendado, post_id=p2");
+    expect(threadPostsLine([], [], [])).toBeUndefined();
   });
 });
 

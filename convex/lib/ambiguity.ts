@@ -1,5 +1,5 @@
 // QA-B: mensagens curtas, ambíguas ou fora do escopo no copiloto (Telegram/WhatsApp/chat). Lógica pura:
-// o que o Boca mostrou na última resposta (para "o primeiro", "o outro", "sim"), o estado do último
+// o que o Ravi mostrou na última resposta (para "o primeiro", "o outro", "sim"), o estado do último
 // cartão, e as travas que impedem uma escrita sem intenção clara. Testado em tests/ambiguity.test.ts e
 // avaliado com o modelo real em tests/eval/ambiguidade.eval.test.ts.
 
@@ -102,7 +102,7 @@ export function cardButtonsLabel(kind: { choice: boolean; count: number }): stri
 }
 
 /**
- * Linha do prompt com o que o Boca mostrou por último: os posts citados (com o id, para "o primeiro" /
+ * Linha do prompt com o que o Ravi mostrou por último: os posts citados (com o id, para "o primeiro" /
  * "o outro" / "esse" virarem chamada certa sem nova busca) e o cartão da última resposta, se houver.
  */
 export function lastTurnLine(shown: ShownItem[], card?: CardState): string | undefined {

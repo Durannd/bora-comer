@@ -69,9 +69,9 @@ export function Landing() {
         <div className={s.headerInner}>
           <Link href="/" className="flex items-center gap-2 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ember/50">
             <span className="bg-mustard grid size-8 place-items-center rounded-full text-lg font-bold text-[#23170f]" aria-hidden="true">
-              “
+              R
             </span>
-            <span className="font-display text-xl tracking-tight">Boca a Boca</span>
+            <span className="font-display text-xl tracking-tight">Ravi</span>
           </Link>
           <Link
             href="/entrar"
@@ -94,7 +94,7 @@ export function Landing() {
               <DustText text="Social media e influencer do seu negócio, numa plataforma só." mode="out" accent={["influencer"]} />
             </h1>
             <p className={cn("text-muted-foreground mt-6 max-w-xl text-base sm:text-lg", s.rise)} style={{ "--delay": "120ms" } as CSSProperties}>
-              O Boca a Boca escuta o que falam de você, prepara os posts com as suas fotos de verdade e publica. Você só confere e aprova.
+              O Ravi escuta o que falam de você, prepara os posts com as suas fotos de verdade e publica. Você só confere e aprova.
             </p>
             <div className={cn("mt-8", s.rise)} style={{ "--delay": "220ms" } as CSSProperties}>
               {cta("topo")}
@@ -110,7 +110,7 @@ export function Landing() {
       </section>
 
       {/* 2. Manifesto: as palavras acendem uma a uma, presas na tela enquanto a página desce. */}
-      <section className={s.manifestoWrap} aria-label="O que o Boca a Boca faz por você">
+      <section className={s.manifestoWrap} aria-label="O que o Ravi faz por você">
         <div className={s.manifestoStage}>
           <p className={cn("font-display mx-auto max-w-4xl px-4", s.manifesto)}>
             <WordsText
@@ -225,7 +225,7 @@ export function Landing() {
           </div>
         </div>
         <footer className="text-muted-foreground mx-auto mt-24 flex max-w-6xl items-center justify-between px-4 text-xs">
-          <span className="font-display text-foreground text-base">Boca a Boca</span>
+          <span className="font-display text-foreground text-base">Ravi</span>
           <span>Social media e influencer do seu negócio</span>
         </footer>
       </section>
@@ -433,7 +433,7 @@ const SCENES: { key: string; kicker: string; title: string; body: string; render
     render: () => (
       <div className="flex h-full flex-col gap-2.5 p-4">
         <p className="text-muted-foreground flex items-center justify-center gap-1.5 pb-1 text-[11px] font-medium">
-          <Send className="size-3.5" aria-hidden="true" /> Conversa com o Boca a Boca
+          <Send className="size-3.5" aria-hidden="true" /> Conversa com o Ravi
         </p>
         <Step at={6} className="bg-basil/90 max-w-[85%] self-end rounded-2xl rounded-br-md px-3.5 py-2.5 text-sm text-white">
           Posta o milkshake com a promo de hoje

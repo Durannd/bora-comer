@@ -1,4 +1,4 @@
-# Roteiro do vídeo · Boca a Boca (3:00)
+# Roteiro do vídeo · Ravi (3:00)
 
 Hack Brasil 2026 · Trilha Logística & automação · Demo: https://boca-a-boca-ten.vercel.app
 
@@ -6,7 +6,7 @@ Hack Brasil 2026 · Trilha Logística & automação · Demo: https://boca-a-boca
 
 **Tom:** conversa de colega, frases curtas, sem jargão. Quando o dado for de exemplo, diga "exemplo".
 
-**Fio da história:** Boca a Boca é **social media + influencer numa plataforma só**. O dono não precisa abrir o app: ele fala com a plataforma pelo **WhatsApp**, e ela cria, publica e responde sozinha, decidindo **com base nos dados do próprio negócio**. Quem aparece nos vídeos é o **personagem da marca**, que pode ser o próprio dono. Telas do app: **Hoje, Reputação, Estúdio, Inteligência, Copiloto, Ajustes**.
+**Fio da história:** Ravi é **social media + influencer numa plataforma só**. O dono não precisa abrir o app: ele fala com a plataforma pelo **WhatsApp**, e ela cria, publica e responde sozinha, decidindo **com base nos dados do próprio negócio**. Quem aparece nos vídeos é o **personagem da marca**, que pode ser o próprio dono. Telas do app: **Hoje, Reputação, Estúdio, Inteligência, Copiloto, Ajustes**.
 
 ---
 
@@ -30,7 +30,7 @@ Hack Brasil 2026 · Trilha Logística & automação · Demo: https://boca-a-boca
 **Tela:** close no celular com o WhatsApp aberto e, ao lado, o **Hoje** do Bora Comer.
 
 **Narração (≈40 palavras):**
-> Dono de comércio pequeno não tem tempo de ser social media, nem coragem de virar influencer. O Boca a Boca faz as duas coisas por ele. E faz pelo lugar onde ele já está o dia inteiro: o WhatsApp.
+> Dono de comércio pequeno não tem tempo de ser social media, nem coragem de virar influencer. O Ravi faz as duas coisas por ele. E faz pelo lugar onde ele já está o dia inteiro: o WhatsApp.
 
 **Legendas:** "Social media + influencer numa plataforma só"
 
@@ -104,7 +104,7 @@ Hack Brasil 2026 · Trilha Logística & automação · Demo: https://boca-a-boca
 **Tela:** logo, URL e o personagem acenando.
 
 **Narração (≈20 palavras):**
-> Boca a Boca: social media e influencer numa plataforma só. O dono fala no Zap, e o comércio aparece todo dia.
+> Ravi: social media e influencer numa plataforma só. O dono fala no Zap, e o comércio aparece todo dia.
 
 **Legendas:** boca-a-boca-ten.vercel.app
 

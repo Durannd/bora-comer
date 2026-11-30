@@ -1,8 +1,8 @@
-# Pitch · Boca a Boca (5 slides)
+# Pitch · Ravi (5 slides)
 
 Hack Brasil 2026 · Trilha Logística & automação · Demo: https://boca-a-boca-ten.vercel.app
 
-> **Pilar: Boca a Boca = social media + influencer numa plataforma só.** Social media que escuta, responde, planeja e posta com a mídia real da casa; influencer (em breve, um personagem digital do próprio negócio) que dá cara e voz a isso. Não é ERP de restaurante. GEO/AEO só entra porque a plataforma faz por você: publica a página que o Google e as IAs leem.
+> **Pilar: Ravi = social media + influencer numa plataforma só.** Social media que escuta, responde, planeja e posta com a mídia real da casa; influencer (em breve, um personagem digital do próprio negócio) que dá cara e voz a isso. Não é ERP de restaurante. GEO/AEO só entra porque a plataforma faz por você: publica a página que o Google e as IAs leem.
 >
 > Menu enxuto, seis telas: **Hoje · Reputação · Estúdio · Inteligência · Copiloto · Ajustes.**
 
@@ -32,7 +32,7 @@ Posicionamento: **para pequenos comércios locais** (comida, varejo e serviços)
 3. **Ações automáticas:** respostas, plano da semana, posts com mídia real, publicação e relatório
 4. **Copiloto de social media:** pergunte em português; ele consulta os dados e propõe a ação
 
-**Notas do apresentador:** O Boca a Boca é um orquestrador. Ele conecta as fontes, normaliza tudo numa fila única e entrega para agentes especializados: Lia, Davi, Maya, Nina e Vera. Eles fazem o trabalho repetitivo. O dono só aprova. É logística de informação: o dado entra bagunçado, sai como ação pronta, e nada vai a público sem um humano.
+**Notas do apresentador:** O Ravi é um orquestrador. Ele conecta as fontes, normaliza tudo numa fila única e entrega para agentes especializados: Lia, Davi, Maya, Nina e Vera. Eles fazem o trabalho repetitivo. O dono só aprova. É logística de informação: o dado entra bagunçado, sai como ação pronta, e nada vai a público sem um humano.
 
 ---
 
@@ -92,7 +92,7 @@ São reais o Gemini em todos os agentes, a Vera com Google Search grounding, Goo
 - A Vera só conta a menção de marca se a IA citar um destaque real do negócio (prato, produto ou serviço).
 
 **3. Por que não usar só o ChatGPT?**
-Porque o ChatGPT não tem os dados do negócio nem faz o trabalho sozinho. O Boca a Boca conecta as fontes, roda nos crons sem ninguém pedir, guarda o histórico, mede o resultado e executa a ação depois da aprovação. O chat é só uma das portas. O valor está na fila única e na orquestração.
+Porque o ChatGPT não tem os dados do negócio nem faz o trabalho sozinho. O Ravi conecta as fontes, roda nos crons sem ninguém pedir, guarda o histórico, mede o resultado e executa a ação depois da aprovação. O chat é só uma das portas. O valor está na fila única e na orquestração.
 
 **4. Quanto custa por negócio?**
 O custo variável é quase todo chamada de Gemini. Cada ação gasta "unidades" de um orçamento diário configurável (`DAILY_BUDGET_UNITS`, padrão 300): uma mensagem do copiloto custa 1, uma medição da Vera custa 12. Ainda não medimos o custo em reais por negócio em produção. Esse é o próximo número que queremos mostrar, contra os R$ 800 a R$ 3.000 de um social media.

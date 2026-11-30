@@ -1,4 +1,4 @@
-// Papéis e permissões (RBAC) do Boca a Boca. Fonte única para o backend (wrappers de tenancy),
+// Papéis e permissões (RBAC) do Ravi. Fonte única para o backend (wrappers de tenancy),
 // a tela de Equipe e o copiloto (web e WhatsApp): cada ferramenta exige uma capacidade.
 //
 // Papéis pensados para qualquer pequeno comércio (comida, varejo, serviços):

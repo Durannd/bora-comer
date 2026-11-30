@@ -31,7 +31,7 @@ export function reportHtml(input: {
       : `<p style="color:#777">Nada por aqui esta semana.</p>`;
   return `<!doctype html><html><body style="font-family:Arial,sans-serif;background:#faf6f1;padding:24px;color:#2b1d14">
 <div style="max-width:560px;margin:auto;background:#fff;border-radius:14px;padding:28px">
-<p style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#c2410c;margin:0">Boca a Boca · resumo da semana</p>
+<p style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#c2410c;margin:0">Ravi · resumo da semana</p>
 <h1 style="font-size:22px;margin:6px 0 18px">${esc(input.businessName)}</h1>
 <table style="width:100%;border-collapse:collapse;margin-bottom:18px"><tr>
 <td style="background:#fff3e8;border-radius:10px;padding:12px;text-align:center"><b style="font-size:24px">${input.rating === null ? "—" : ratingLabel(input.rating)}</b><br><span style="font-size:12px">nota</span></td>

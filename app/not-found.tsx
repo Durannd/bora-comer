@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-export const metadata: Metadata = { title: "Página não encontrada · Boca a Boca" };
+export const metadata: Metadata = { title: "Página não encontrada · Ravi" };
 
 /** W12 · 404 em português, com caminho de volta (antes era a página padrão do Next, em inglês). */
 export default function NotFound() {

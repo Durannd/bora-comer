@@ -100,7 +100,7 @@ describe("autonomia: ownerPrefs x businesses.autoPublish", () => {
     expect(isIrreversible("aprovar_post", {})).toBe(false);
   });
 
-  it("prompt sempre diz o que o Boca faz sozinho e as preferências aprendidas", () => {
+  it("prompt sempre diz o que o Ravi faz sozinho e as preferências aprendidas", () => {
     expect(prefsPromptLine(null, false)).toMatch(/nada sozinho/);
     expect(prefsPromptLine(null, true)).toMatch(/faz sozinho.*posts de foto, Reels, carrosséis/);
     const line = prefsPromptLine({ autonomy: { resposta_positiva: "automatico" }, learned: [{ text: "sem emoji" }] }, false);

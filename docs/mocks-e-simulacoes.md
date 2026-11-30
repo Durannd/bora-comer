@@ -1,6 +1,6 @@
 # Mocks e simulações: inventário (frente M1, 29/11/2026)
 
-O que é simulado ou de exemplo no Boca a Boca, se isso se justifica e qual é a fonte real.
+O que é simulado ou de exemplo no Ravi, se isso se justifica e qual é a fonte real.
 Regra: nenhum número real chamado de simulado, nenhum simulado sem rótulo, e o motivo do rótulo tem de ser o verdadeiro.
 
 ## Por que as analytics da demo apareciam como "simuladas"

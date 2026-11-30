@@ -79,7 +79,7 @@ export function downloadPostIcs(post: ExportablePost, business: string) {
   const ics = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Boca a Boca//PT-BR",
+    "PRODID:-//Ravi//PT-BR",
     "BEGIN:VEVENT",
     `UID:${slug(post.title)}-${post.scheduledFor}@bocaaboca`,
     `DTSTAMP:${fmt(Date.now())}`,

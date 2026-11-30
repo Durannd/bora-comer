@@ -86,7 +86,7 @@ export const sendWeekly = internalAction({
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: process.env.RESEND_FROM || "Boca a Boca <onboarding@resend.dev>", to: [recipient], subject, html }),
+      body: JSON.stringify({ from: process.env.RESEND_FROM || "Ravi <onboarding@resend.dev>", to: [recipient], subject, html }),
     });
     if (res.ok) await ctx.runMutation(internal.reports.save, { businessId, to: shownTo(recipient), subject, html, status: "enviado" });
     else

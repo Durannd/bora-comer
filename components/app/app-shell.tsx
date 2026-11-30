@@ -80,7 +80,7 @@ export function AppShell(props: ShellProps) {
   if (isLoading) {
     return (
       <div className="text-muted-foreground flex min-h-screen items-center justify-center gap-2 text-sm" role="status">
-        <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Abrindo o Boca a Boca…
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Abrindo o Ravi…
       </div>
     );
   }
@@ -120,9 +120,9 @@ function AuthedShell({ title, subtitle, actions, noLauncher, children }: ShellPr
             className="bg-mustard text-sidebar-primary-foreground grid size-8 place-items-center rounded-full text-lg font-bold"
             aria-hidden="true"
           >
-            “
+            R
           </span>
-          <span className="font-display text-xl tracking-tight">Boca a Boca</span>
+          <span className="font-display text-xl tracking-tight">Ravi</span>
         </Link>
         <nav aria-label="Navegação principal" className="scrollbar-thin -mx-1 min-h-0 flex-1 overflow-y-auto px-1">
           <ul className="flex flex-col gap-0.5">
@@ -180,9 +180,9 @@ function AuthedShell({ title, subtitle, actions, noLauncher, children }: ShellPr
               className="bg-mustard text-sidebar-primary-foreground grid size-7 shrink-0 place-items-center rounded-full text-base font-bold"
               aria-hidden="true"
             >
-              “
+              R
             </span>
-            <span className="font-display shrink-0 text-lg tracking-tight">Boca a Boca</span>
+            <span className="font-display shrink-0 text-lg tracking-tight">Ravi</span>
           </Link>
           {business && (
             <span className="text-sidebar-foreground/75 ml-auto flex min-w-0 items-center gap-1 text-xs">

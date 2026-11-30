@@ -114,7 +114,7 @@ export function AutonomySettings({ businessId }: { businessId: Id<"businesses"> 
             );
           })}
         </ul>
-        {!!data?.learned.length && <p className="text-muted-foreground mt-3 text-xs">O Boca lembra: {data.learned.join(" · ")}</p>}
+        {!!data?.learned.length && <p className="text-muted-foreground mt-3 text-xs">O Ravi lembra: {data.learned.join(" · ")}</p>}
       </Section>
 
       <Section title="Avisos" hint="Avaliação negativa nova e post esperando aprovação avisam na hora.">

@@ -1,4 +1,4 @@
-# Modelo de negócio do Boca a Boca
+# Modelo de negócio do Ravi
 
 > Proposta para depois do hackathon. Valores de referência, a validar com clientes piloto.
 
@@ -28,7 +28,7 @@
 - Em **59% dos pequenos negócios, uma única pessoa cuida de todo o digital** (Sebrae; número do material original do projeto, a reconferir).
 - Um social media custa de **R$ 800 a R$ 3.000 por mês** (faixa de mercado usada no projeto).
 
-Leitura: quase todo pequeno negócio está nas redes e no WhatsApp, metade já usa IA, mas pouco mais de um quarto usa IA no marketing com regularidade; quase todo cliente lê avaliações, e só 1 em 4 recebe resposta. O Boca a Boca entra exatamente nessa lacuna: o marketing e a reputação feitos pela IA, comandados pelo WhatsApp e pelo Telegram, com aprovação do dono.
+Leitura: quase todo pequeno negócio está nas redes e no WhatsApp, metade já usa IA, mas pouco mais de um quarto usa IA no marketing com regularidade; quase todo cliente lê avaliações, e só 1 em 4 recebe resposta. O Ravi entra exatamente nessa lacuna: o marketing e a reputação feitos pela IA, comandados pelo WhatsApp e pelo Telegram, com aprovação do dono.
 
 > Os números vieram de notícias que repercutem as pesquisas; conferir os relatórios originais (DataSebrae, Harmo/Abrasel) antes de uso externo. O 51% e o 52% são de levantamentos diferentes.
 

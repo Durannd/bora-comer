@@ -293,7 +293,7 @@ export function llmsTxt(page: PublicPage, url: string): string {
     page.ifoodUrl ? `- [iFood](${page.ifoodUrl})` : null,
   ].filter(Boolean) as string[];
   lines.push("## Links", "", ...links, "");
-  if (page.isDemo) lines.push("_Negócio de exemplo (demonstração do Boca a Boca): dados fictícios._", "");
+  if (page.isDemo) lines.push("_Negócio de exemplo (demonstração do Ravi): dados fictícios._", "");
   return lines.join("\n");
 }
 
@@ -313,12 +313,12 @@ export function pageTheme(niche: string): PageTheme {
 
 // ---------- Arquivos da raiz do site (W03/W04/W05) ----------
 
-/** /llms.txt da raiz: o que é o Boca a Boca e cada página pública no ar (a demo marcada como demonstração). */
+/** /llms.txt da raiz: o que é o Ravi e cada página pública no ar (a demo marcada como demonstração). */
 export function rootLlmsTxt(origin: string, pages: Array<{ slug: string; name: string; demo: boolean }>): string {
   const page = (p: { slug: string; name: string; demo: boolean }) =>
     `- [${p.name}](${origin}/n/${p.slug}): página pública${p.demo ? " (demonstração, dados de exemplo)" : ""} ([texto](${origin}/n/${p.slug}/llms.txt))`;
   return [
-    "# Boca a Boca",
+    "# Ravi",
     "",
     "> Social media + influencer numa plataforma só, para pequenos comércios locais: escuta o que falam do negócio, produz conteúdo com a mídia real da casa e publica a página que o Google e as IAs leem.",
     "",

@@ -58,7 +58,7 @@ export default function PreviaPage() {
       <main className="mx-auto grid min-h-dvh max-w-sm place-items-center px-6 text-center">
         <div>
           <h1 className="font-display mb-2 text-2xl">Link expirado</h1>
-          <p className="text-muted-foreground text-sm">Peça a prévia de novo no WhatsApp do Boca a Boca.</p>
+          <p className="text-muted-foreground text-sm">Peça a prévia de novo no WhatsApp do Ravi.</p>
         </div>
       </main>
     );

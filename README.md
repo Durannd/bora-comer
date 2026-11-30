@@ -1,12 +1,12 @@
-# Boca a Boca
+# Ravi
 
-> **Boca a Boca = social media + influencer numa plataforma só.** O social media escuta, responde, planeja e posta com a mídia real da casa; o influencer (um personagem 3D do próprio negócio: boneco, mascote ou avatar com o rosto do dono, com voz) dá cara e voz a isso nos Reels. Não é ERP de restaurante: operação fica com o dono. E GEO/AEO só entra porque a plataforma **faz por você** — publica a página que o Google e as IAs leem (`/n/<slug>`, com FAQ, JSON-LD e `llms.txt`), em vez de só medir.
+> **Ravi = social media + influencer numa plataforma só.** O social media escuta, responde, planeja e posta com a mídia real da casa; o influencer (um personagem 3D do próprio negócio: boneco, mascote ou avatar com o rosto do dono, com voz) dá cara e voz a isso nos Reels. Não é ERP de restaurante: operação fica com o dono. E GEO/AEO só entra porque a plataforma **faz por você** — publica a página que o Google e as IAs leem (`/n/<slug>`, com FAQ, JSON-LD e `llms.txt`), em vez de só medir.
 
 **Conector e orquestrador do trabalho digital de pequenos comércios locais: integrações → fila única → aprovação humana → ação.**
 
 **Uma tela por tarefa, seis no menu:** **Hoje** (o que fazer agora, plano da semana, fila de aprovação e o que a plataforma fez sozinha) · **Reputação** (`/escuta`) · **Estúdio** (conteúdo, parcerias e o personagem) · **Inteligência** (oportunidades de tendências, concorrentes e IAs, cada uma com o botão que resolve) · **Copiloto** · **Ajustes** (negócio, equipe e agentes). As rotas antigas (`/plano`, `/mercado`, `/visibilidade`, `/tendencias`, `/parcerias`, `/equipe`, `/agentes`, `/ordens`) redirecionam para o lugar novo (`lib/nav.ts`).
 
-O Boca a Boca liga as fontes onde o negócio já existe: avaliações do Google, iFood, Reclame Aqui e Instagram, analytics da conta, tendências, clima e calendário. Tudo vira uma fila de trabalho única. Agentes de IA fazem a parte repetitiva: classificam, respondem, diagnosticam, planejam a semana e montam posts com a mídia real da casa. O dono só aprova. Nada sai para o público sem o "ok" dele, e cada número na tela diz de onde veio: dado real, exemplo ou simulado.
+O Ravi liga as fontes onde o negócio já existe: avaliações do Google, iFood, Reclame Aqui e Instagram, analytics da conta, tendências, clima e calendário. Tudo vira uma fila de trabalho única. Agentes de IA fazem a parte repetitiva: classificam, respondem, diagnosticam, planejam a semana e montam posts com a mídia real da casa. O dono só aprova. Nada sai para o público sem o "ok" dele, e cada número na tela diz de onde veio: dado real, exemplo ou simulado.
 
 **Para quem:** qualquer comércio local que vive de reputação e de boca a boca: restaurante, padaria, café, loja de roupas, salão de beleza, pet shop, academia, ótica, oficina, clínica. Comida é o primeiro segmento (e o da demo), não o limite. O nicho cadastrado ajusta os prompts dos agentes, o playbook de conteúdo, o calendário de datas, as perguntas da Vera e os rótulos da tela; exemplos de cardápio e chapa só aparecem para negócios de comida, e o iFood só é sugerido a eles (`convex/lib/niche.ts`).
 
@@ -25,7 +25,7 @@ O Boca a Boca liga as fontes onde o negócio já existe: avaliações do Google,
 
 ### Próximos passos do produto
 
-Depois do hackathon, o Boca a Boca segue em três frentes: **planos mensais** por volume de posts, usuários e unidades; **licenças whitelabel** para agências, contadores, franqueadoras e plataformas que querem oferecer a plataforma com a própria marca; e **consultoria de setup** (identidade, personagem, cardápio e treinamento). Números do mercado, tabela de planos e valores de referência: [docs/modelo-de-negocio.md](docs/modelo-de-negocio.md).
+Depois do hackathon, o Ravi segue em três frentes: **planos mensais** por volume de posts, usuários e unidades; **licenças whitelabel** para agências, contadores, franqueadoras e plataformas que querem oferecer a plataforma com a própria marca; e **consultoria de setup** (identidade, personagem, cardápio e treinamento). Números do mercado, tabela de planos e valores de referência: [docs/modelo-de-negocio.md](docs/modelo-de-negocio.md).
 
 ## O problema: uma pessoa, quatro canais, nenhum tempo
 
@@ -39,9 +39,9 @@ Depois do hackathon, o Boca a Boca segue em três frentes: **planos mensais** po
 | Pilar | O que o produto faz | Agentes e telas |
 |---|---|---|
 | **1. Posição no mercado:** centralização dos feedbacks da marca + SEO local/GEO | Conectores de avaliações (Places API, Apify para Google Maps, Reclame Aqui e iFood, comentários do Instagram) caem numa fila única, já pseudonimizados. Painel de reputação por canal e comparação justa de notas (Google com Google). SEO local com PageSpeed. Medição de visibilidade em respostas de IA. | **Lia** · Reputação (`/escuta`) · **Theo** · Inteligência → Concorrentes · **Vera** · Inteligência → Nas IAs + página pública (`/n/<slug>`) |
-| **2. Análise das redes sociais:** ingestão de analytics | Sync diário do Instagram Graph API: seguidores, alcance em 28 dias, desempenho por formato, melhores horários e top posts. Também atualiza as métricas dos posts publicados pelo Boca. Com amostra mínima, vira loop de aprendizado. | Painel (`/`) · **Davi** · Diagnóstico |
+| **2. Análise das redes sociais:** ingestão de analytics | Sync diário do Instagram Graph API: seguidores, alcance em 28 dias, desempenho por formato, melhores horários e top posts. Também atualiza as métricas dos posts publicados pelo Ravi. Com amostra mínima, vira loop de aprendizado. | Painel (`/`) · **Davi** · Diagnóstico |
 | **3. Ações automáticas de diferentes tipos** | Respostas de avaliação, plano da semana com "Fazer por mim", roteiro de Reels, carrossel editável, post agendado e publicado, convite de collab e relatório semanal por e-mail. Crons, scheduler, retry e idempotência. | **Maya** · Hoje → Plano da semana (`/`) · **Nina** · Estúdio (`/estudio`) · **Radar** · Inteligência → Tendências · Estúdio → Parcerias |
-| **4. Copiloto de social media/influencer** | Chat em linguagem natural com *tool calling* sobre os dados do negócio. As leituras rodam direto. As escritas viram um cartão que o dono confirma. | **Copiloto Boca** (`/copiloto` e o botão flutuante) |
+| **4. Copiloto de social media/influencer** | Chat em linguagem natural com *tool calling* sobre os dados do negócio. As leituras rodam direto. As escritas viram um cartão que o dono confirma. | **Copiloto Ravi** (`/copiloto` e o botão flutuante) |
 
 ### Agentes
 
@@ -54,7 +54,7 @@ Depois do hackathon, o Boca a Boca segue em três frentes: **planos mensais** po
 | **Vera** · Visibilidade em IA | Pergunta ao Gemini, com Google Search grounding, o que um cliente perguntaria ("melhor hamburgueria no Mercês", "pet shop perto do Mercês com bom atendimento"). Repete cada pergunta N vezes e mede a taxa de menção (intervalo de Wilson), o share of voice e as fontes citadas. Transforma as lacunas em ações **fora do site**. |
 | **Nina** · Estúdio | Analisa a biblioteca **real** do dono com Gemini multimodal. Roteiriza Reels e carrosséis (gancho, cortes, legenda, chamada, áudio e horário) usando o playbook de neuromarketing e os aprendizados. Escreve convites de collab com `#publi`. |
 | **Maya** · Gerente | Orquestra o ciclo e monta o plano da semana com prioridade, prazo realista e checklist imersivo. Delega tarefas pelo "Fazer por mim". |
-| **Copiloto Boca** | Responde perguntas como "o que tão reclamando de mim?" chamando ferramentas de leitura (`buscar_avaliacoes`, `resumo_avaliacoes`, `concorrentes`, `insights`, `tendencias`, `plano_da_semana`, `analytics_instagram`, `visibilidade_ia`…). Propõe escritas (`aprovar_resposta`, `marcar_acao_feita`, `criar_rascunho_post`, `rodar_agente`, `adicionar_conhecimento`, `adicionar_ao_plano`) num cartão de confirmação. |
+| **Copiloto Ravi** | Responde perguntas como "o que tão reclamando de mim?" chamando ferramentas de leitura (`buscar_avaliacoes`, `resumo_avaliacoes`, `concorrentes`, `insights`, `tendencias`, `plano_da_semana`, `analytics_instagram`, `visibilidade_ia`…). Propõe escritas (`aprovar_resposta`, `marcar_acao_feita`, `criar_rascunho_post`, `rodar_agente`, `adicionar_conhecimento`, `adicionar_ao_plano`) num cartão de confirmação. |
 
 ### Estúdio: mídia real, editor e neuromarketing
 - **Nenhuma imagem de produto, serviço ou comida gerada por IA.** Só entra mídia da biblioteca do negócio.
@@ -89,7 +89,7 @@ flowchart LR
 
   subgraph Front["Next.js 16 na Vercel"]
     UI["Telas: Hoje, Reputação, Estúdio, Inteligência, Copiloto, Ajustes + página pública /n/slug"]
-    CP["Copiloto Boca (chat)"]
+    CP["Copiloto Ravi (chat)"]
     ED["Editor de carrossel (JPEG no navegador)"]
   end
 
@@ -294,7 +294,7 @@ O WhatsApp é mais um canal do mesmo copiloto (API oficial WhatsApp Cloud API da
 Mapa do código:
 - `convex/schema.ts`: modelo de dados.
 - `convex/{lia,theo,davi,radar,vera,nina,maya}.ts`: os agentes.
-- `convex/copilot.ts` + `convex/lib/copilot.ts`: Copiloto Boca (ferramentas, prompt e confirmação).
+- `convex/copilot.ts` + `convex/lib/copilot.ts`: Copiloto Ravi (ferramentas, prompt e confirmação).
 - `convex/whatsapp.ts` + `convex/whatsappHttp.ts` + `convex/lib/whatsapp.ts`: o copiloto no WhatsApp (webhook, identidade pelo telefone, envio).
 - `convex/ingest/*`: conectores de avaliações e SEO. `convex/integrations.ts` + `convex/lib/crypto.ts`: o cofre.
 - `convex/instagram.ts`: analytics e publicação automática opt-in.

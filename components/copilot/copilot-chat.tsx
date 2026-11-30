@@ -320,7 +320,7 @@ function EmptyState({ onPick, disabled }: { onPick: (q: string) => void; disable
       <span className="bg-mustard/20 text-ember mb-3 grid size-12 place-items-center rounded-full">
         <Sparkles className="size-6" aria-hidden="true" />
       </span>
-      <h2 className="font-display text-2xl tracking-tight">Oi! Eu sou o Boca.</h2>
+      <h2 className="font-display text-2xl tracking-tight">Oi! Eu sou o Ravi.</h2>
       <p className="text-muted-foreground mt-1 max-w-sm text-sm">
         Pergunte sobre suas avaliações, concorrentes, tendências e posts. Eu consulto os dados do app antes de responder.
       </p>

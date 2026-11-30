@@ -92,7 +92,7 @@ import {
 import type { CharacterAppearances, CharacterConfig, FaceKit, PortraitKey } from "@/convex/lib/contracts/character";
 import { layerWeights } from "@/convex/lib/faceFrame";
 import { mouthCuesFromText, shapeAtMs } from "@/convex/lib/visemes";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, UserError } from "@/lib/errors";
 import { nextCharacterName } from "@/lib/character-name";
 import { cn } from "@/lib/utils";
 import { AvaturnDialog } from "./avaturn-dialog";
@@ -392,8 +392,9 @@ export default function CharacterCreator({ business }: { business: Doc<"business
     }
   }
 
-  /** Renderiza o retrato fora da tela e devolve o PNG (null se o 3D não carregar em ~15 s). */
+  /** Renderiza o retrato fora da tela e devolve o PNG (null se o 3D não carregar: ~15 s; avatar Avaturn, ~40 s). */
   function capturePortrait(c: CharacterConfig): Promise<Blob | null> {
+    const wait = baseModelOf(c.baseModel).kind === "proprio" ? 40_000 : 15_000;
     return new Promise((resolve) => {
       let settled = false;
       const done = (b: Blob | null) => {
@@ -403,7 +404,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
         setPortrait(null);
         resolve(b);
       };
-      const timer = window.setTimeout(() => done(null), 15_000);
+      const timer = window.setTimeout(() => done(null), wait);
       setPortrait({ config: c, modelUrl, done });
     });
   }
@@ -430,6 +431,40 @@ export default function CharacterCreator({ business }: { business: Doc<"business
     } catch (error) {
       toast.error(errorMessage(error, "Não deu para salvar agora."));
       return null;
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /**
+   * Antes do retrato: tira a foto 3D do personagem QUE ESTÁ NO PALCO, agora (mesmo sem mudança: a foto salva pode
+   * ser velha), e salva junto. Sem foto, para com erro claro: o retrato nunca sai de outro personagem.
+   */
+  async function saveForPortrait(): Promise<{ characterId: Id<"characters">; shot: Blob }> {
+    if (!config) throw new UserError("Abra um personagem primeiro.");
+    const name = config.name.trim() || "o personagem";
+    if (kind === "proprio" && !modelUrl) throw new UserError(`Não achei o avatar de ${name}. Crie o avatar realista de novo.`);
+    setBusy("salvar");
+    setComparing(false);
+    try {
+      const shot = await capturePortrait(config);
+      if (!shot)
+        throw new UserError(
+          kind === "proprio"
+            ? `Não consegui fotografar o avatar de ${name}: ele não carregou a tempo. Espere ele aparecer no palco e tente de novo.`
+            : `Não consegui fotografar ${name}. Tente de novo.`,
+        );
+      const thumbnailStorageId = await uploadBlob(await uploadUrl({ businessId: business._id, purpose: "miniatura" }), shot, "image/png");
+      const id = await save({
+        businessId: business._id,
+        characterId: editingId ?? undefined,
+        config,
+        thumbnailStorageId,
+        makeActive: Boolean(editingRow?.active),
+      });
+      setEditingId(id);
+      setBaseline(config);
+      return { characterId: id, shot };
     } finally {
       setBusy(null);
     }
@@ -529,7 +564,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
           )}
           {kind === "proprio" && (mouthRig === "queixo" || mouthRig === "nenhuma") && (
             <p className="bg-background/85 text-muted-foreground pointer-events-none absolute inset-x-3 top-14 mx-auto max-w-sm rounded-xl px-3 py-2 text-center text-xs shadow-sm backdrop-blur">
-              Este avatar não tem boca animável. Aqui o queixo acompanha a fala; no Reel ele fala pelos retratos de estúdio (gere em Retratos).
+              Este avatar não tem boca animável. Aqui o queixo acompanha a fala; no Reel ele fala pelos retratos de estúdio (gere o retrato lá embaixo, em &quot;Retrato para os Reels&quot;).
             </p>
           )}
           {caption && (
@@ -717,7 +752,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
                   </label>
                 ))}
                 <p className="text-muted-foreground text-xs">
-                  Depois de salvar, gere os retratos em &quot;Ver como fica no Reel&quot;, logo abaixo: é o que aparece nos vídeos.
+                  Depois de salvar, gere o retrato em &quot;Retrato para os Reels&quot;, logo abaixo: é o que aparece nos vídeos.
                 </p>
               </div>
             )}
@@ -770,8 +805,11 @@ export default function CharacterCreator({ business }: { business: Doc<"business
         portraitUrls={editingRow && !lookChanged(editingRow.config, config) ? editingRow.portraitUrls : null}
         faceKit={editingRow && !lookChanged(editingRow.config, config) ? editingRow.faceKit : null}
         disabled={busy !== null}
-        // Gera a partir do que está salvo: com mudança pendente (ou personagem novo), salva antes.
-        ensureSaved={async () => (!dirty && editingId ? editingId : onSave(Boolean(editingRow?.active)))}
+        ownAvatar={kind === "proprio"}
+        savedThumb={editingRow && !lookChanged(editingRow.config, config) ? editingRow.thumbnailUrl : null}
+        // Gera a partir do personagem do palco: foto 3D nova e salvo antes, sempre.
+        prepare={saveForPortrait}
+        characterId={editingId}
       />
 
       {editingRow && (

@@ -8,7 +8,7 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalAction, type ActionCtx } from "./_generated/server";
 import { arrayBufferToBase64 } from "./lib/base64";
-import { defaultPortraitStyle } from "./lib/characterCatalog";
+import { baseModelOf, defaultPortraitStyle } from "./lib/characterCatalog";
 import type { FaceKit, KitPatch, PortraitKey, PortraitStyle } from "./lib/contracts/character";
 import { faceKitKind } from "./lib/faceKit";
 import { generateFaceKit, type KitPatchOut } from "./lib/faceKitGen";
@@ -42,13 +42,18 @@ export const generate = tenantAction({
       if (!row || row.businessId !== businessId) throw new ConvexError("Personagem não encontrado.");
       const apiKey = process.env.GEMINI_API_KEY;
       if (!apiKey || !hasGemini()) throw new ConvexError("O retrato precisa do Gemini configurado.");
-      // Guia de identidade: a miniatura 3D salva no criador (storage). Sem ela, só a descrição (e a selfie).
-      let render: RefImage | undefined;
-      if (row.config.thumbnailStorageId) {
-        const blob = await ctx.storage.get(row.config.thumbnailStorageId as Id<"_storage">).catch(() => null);
-        if (blob) render = { mimeType: blob.type || "image/png", data: arrayBufferToBase64(await blob.arrayBuffer()) };
-      }
-      const chosen = style ?? defaultPortraitStyle(row.config);
+      // A foto 3D DESTE personagem (o criador tira na hora e salva antes de chamar) é obrigatória: só com texto o
+      // modelo inventava a pessoa, e num avatar Avaturn o texto ainda carregava as peças do boneco de antes
+      // (Seu Bora). Sem a foto, erro claro; nunca gerar de outro personagem nem só pela descrição.
+      const blob = row.config.thumbnailStorageId
+        ? await ctx.storage.get(row.config.thumbnailStorageId as Id<"_storage">).catch(() => null)
+        : null;
+      if (!blob)
+        throw new ConvexError(`Não achei a foto de ${row.config.name} para usar de base. Espere o personagem aparecer no palco e toque em Tentar de novo.`);
+      const render: RefImage = { mimeType: blob.type || "image/png", data: arrayBufferToBase64(await blob.arrayBuffer()) };
+      // Avatar próprio (Avaturn) não vira bicho: o estilo mascote cai no realista.
+      const own = baseModelOf(row.config.baseModel).kind === "proprio";
+      const chosen = own && style === "mascote" ? "realista" : (style ?? defaultPortraitStyle(row.config));
       await ctx.runMutation(internal.characters.chargePortraits, { businessId, units: PORTRAIT_BUDGET_UNITS });
       let set: Awaited<ReturnType<typeof generatePortraitSet>>;
       try {

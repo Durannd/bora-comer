@@ -152,6 +152,25 @@ describe("prompt e contrato do retrato", () => {
     expect(colorName("#ffffff")).toBe("white");
   });
 
+  it("avatar Avaturn feito a partir do Seu Bora não herda as peças dele no texto", () => {
+    // Trocar o tipo para avatar realista mantém cabelo, bigode, avental e "BORA" no config (sobras do boneco).
+    const avaturn = normalizeConfig({ ...demoConfig(), name: "Ricael", baseModel: "kg2abc123storageid" });
+    for (const style of ["realista", "estilizado"] as const) {
+      const p = neutralPrompt(avaturn, style, { hasRender: true, hasSelfie: false });
+      expect(p).toContain('"Ricael"');
+      expect(p).not.toContain("BORA");
+      expect(p).not.toMatch(/bib apron|pencil|quiff|embroidered on the chest|#c2410c/i);
+      expect(p).toContain("3D avatar made from a real person");
+    }
+  });
+
+  it("boneco: a imagem manda nas proporções (cabeça redonda fica redonda)", () => {
+    const p = neutralPrompt(demoConfig(), "estilizado", { hasRender: true, hasSelfie: false });
+    expect(p).not.toMatch(/do not copy its toy proportions|head not oversized/i);
+    expect(p).toContain("very round, it stays big and very round");
+    expect(p).toContain("follow the image");
+  });
+
   it("normalizeConfig guarda retratos válidos e descarta lixo", () => {
     const c = normalizeConfig({ ...demoConfig(), portraits: DEMO_PORTRAITS, portraitStyle: "estilizado" });
     expect(c.portraits).toEqual(DEMO_PORTRAITS);

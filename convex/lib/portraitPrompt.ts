@@ -1,7 +1,7 @@
 // Prompts do retrato de estúdio (frente D4): lógica pura. O render 3D do criador entra como guia de
 // identidade (cores, peças, texto do avental); o estilo (estilizado/realista/mascote) define o acabamento.
 // As expressões são EDIÇÕES do neutro (mesma pose e enquadramento), para a troca no Reel ficar ao pixel.
-import { browColorOf, PARTS, speciesOf, type PartSlot } from "./characterCatalog";
+import { baseModelOf, browColorOf, PARTS, speciesOf, type PartSlot } from "./characterCatalog";
 import type { CharacterConfig, PortraitKey, PortraitStyle } from "./contracts/character";
 
 /** Modelo de imagem vigente (docs de image generation, nov/2026: Nano Banana 2.1); sobrescreva com GEMINI_IMAGE_MODEL. */
@@ -139,8 +139,17 @@ export const PART_PROMPTS = { cabelo: HAIR, barba: BEARD, oculos: GLASSES, chape
 
 const part = (config: CharacterConfig, slot: PartSlot) => config.parts[slot] ?? PARTS[slot].def;
 
-/** Descrição do personagem a partir do config (o que o render 3D mostra, em palavras). */
+/** Avatar próprio (Avaturn/GLB): a imagem é a pessoa; as peças do boneco que sobraram no config não valem. */
+const isOwnAvatar = (config: CharacterConfig) => baseModelOf(config.baseModel).kind === "proprio";
+
+/**
+ * Descrição do personagem a partir do config (o que o render 3D mostra, em palavras). Só reforço: quando
+ * discorda da imagem, vale a imagem. Avatar próprio: só o nome (cabelo, barba, avental e cores do config são
+ * sobras do boneco de antes e descreveriam OUTRO personagem, ex.: o Seu Bora).
+ */
 export function describeCharacter(config: CharacterConfig, style: PortraitStyle): string {
+  if (isOwnAvatar(config))
+    return `Character: "${config.name}", the face of the brand. Take the face, hair, skin tone, body and clothes ONLY from the reference image.`;
   const col = config.colors;
   const logo = config.logoText?.trim();
   const outfitId = part(config, "roupa");
@@ -168,7 +177,7 @@ export function describeCharacter(config: CharacterConfig, style: PortraitStyle)
   const build = (m.corpo ?? 0.5) > 0.6 || (m.barriga ?? 0.35) > 0.55 ? "a sturdy, slightly chubby build" : (m.corpo ?? 0.5) < 0.35 ? "a slim build" : "an average build";
   const hair = HAIR[part(config, "cabelo")] ?? HAIR.curto;
   return [
-    `Character: "${config.name}", a warm, charismatic Brazilian small-business owner who is the face of the brand. ${build[0].toUpperCase()}${build.slice(1)}.`,
+    `Character: "${config.name}", the face of the brand. ${build[0].toUpperCase()}${build.slice(1)}.`,
     `Skin tone ${c(col.pele)}. ${hair === HAIR.careca ? "Bald head" : `${hair[0].toUpperCase()}${hair.slice(1)}, ${c(col.cabelo)}`}. ${BEARD[part(config, "barba")] ?? BEARD.nenhuma}${part(config, "barba") !== "nenhuma" ? ` (${c(col.cabelo)})` : ""}. Eyes ${c(col.olhos)}, eyebrows ${c(browColorOf(col))}.`,
     `Wears ${outfit}. ${brand}`,
     hat ? `Wears ${hat} (${c(col.chapeu)}).` : "",
@@ -179,24 +188,36 @@ export function describeCharacter(config: CharacterConfig, style: PortraitStyle)
     .join(" ");
 }
 
+// O estilo muda o ACABAMENTO (material, luz, detalhe), nunca as formas: as proporções vêm da imagem de referência.
+// (Antes o estilizado pedia "proporções de adulto, cabeça não grande" e o retrato do Seu Bora virava um
+// humano genérico, sem a cabeça bem redonda do boneco.)
 const STYLE: Record<PortraitStyle, string> = {
   estilizado:
-    "Style: a polished 3D animated feature-film character in the style of a modern Pixar / Disney movie, the kind of friendly spokesperson character a big retail brand uses in its ads. Stylized and appealing, clearly animated (not a photo): softly simplified features, slightly larger expressive eyes with bright catchlights, believable adult proportions (head not oversized), smooth skin with subtle subsurface scattering, hair as soft groomed strands, soft fabric with gentle folds and visible stitching. Warm soft studio key light from the front-left, soft fill, gentle rim light.",
+    "Style: a high-end 3D animated feature-film render (the polish of a modern Pixar / Disney movie). Clearly animated, not a photo. Smooth skin with subtle subsurface scattering, hair as soft groomed strands, soft fabric with gentle folds and visible stitching, eyes with bright catchlights. The style changes only the finish (materials, lighting, fine detail), never the character's shapes or proportions. Warm soft studio key light from the front-left, soft fill, gentle rim light.",
   realista:
     "Style: a realistic professional studio photograph (photorealistic, 85mm lens, f/4, sharp focus on the eyes), natural skin texture with pores, real hair, real fabric. Soft warm key light from the front-left, soft fill, subtle rim light. Looks like a real person in a brand campaign photo shoot, friendly and approachable. No illustration, no 3D render look.",
   mascote:
-    "Style: an adorable premium 3D brand mascot (like a mascot from a big retail or food brand's TV ads), soft rounded shapes, big expressive glossy eyes with catchlights, small friendly smile, soft velvety / matte materials (not plastic), subtle subsurface scattering, clean appealing silhouette. Warm soft studio key light, soft fill and rim light.",
+    "Style: a premium 3D brand mascot render (like a mascot from a big retail or food brand's TV ads), soft velvety / matte materials (not plastic), subtle subsurface scattering, glossy eyes with catchlights. The style changes only the finish, never the mascot's shapes or proportions. Warm soft studio key light, soft fill and rim light.",
 };
+
+/** Como ler a imagem de referência (o render 3D do criador): é O personagem, não um rascunho. */
+export function renderGuide(config: CharacterConfig, style: PortraitStyle): string {
+  const keep =
+    "head shape and size, head-to-body ratio, face width, eye size, shape and spacing, eyebrows, nose, mouth, cheeks, facial hair, hairstyle and its silhouette, body shape, colors, clothing, accessories and the text on the chest";
+  if (isOwnAvatar(config))
+    return "The first reference image is a 3D avatar made from a real person. It IS the character: keep this exact person (face shape, nose, eyes, eyebrows, mouth, skin tone, age, hairstyle, hair color, body type) and the same clothes and colors. Do not swap in another person and do not add a mustache, apron, glasses or accessories that are not in the image.";
+  if (style === "realista")
+    return `The first reference image is the character made in our 3D character creator (a stylized, toy-like figure). Show it as a real person who is unmistakably this character: same ${keep}, translated to real human anatomy.`;
+  return `The first reference image IS the character, rendered in our 3D character creator. Recreate this exact same character as a final high-quality render, like a polished frame of the same 3D model. Keep exactly its ${keep}. If the head is big and very round, it stays big and very round; if the face is wide with small features, it stays that way. Do not redesign it, do not turn it into a realistic or generic human, do not slim the face, do not shrink the head. If the text below disagrees with the image, follow the image.`;
+}
 
 /** Prompt do retrato neutro (1ª imagem, referência das outras). */
 export function neutralPrompt(config: CharacterConfig, style: PortraitStyle, opts: { hasSelfie: boolean; hasRender: boolean }): string {
   const key = keyColorFor(config);
   const refs = [
-    opts.hasRender
-      ? "The first reference image is a rough 3D mockup made in a character creator: use it ONLY as an identity guide (shapes, colors, clothing, accessories and the text on the chest). Do NOT copy its toy proportions, its plastic look or its big round head."
-      : "",
+    opts.hasRender ? renderGuide(config, style) : "",
     opts.hasSelfie
-      ? `The ${opts.hasRender ? "second" : "first"} reference image is a selfie of the real person: keep their facial identity (face shape, nose, eyes, eyebrows, smile, skin tone, age) faithfully${style === "realista" ? "" : ", translated into the style below"}.`
+      ? `The ${opts.hasRender ? "second" : "first"} reference image is a selfie of the real person: keep their facial identity (face shape, nose, eyes, eyebrows, smile, skin tone, age) faithfully${style === "realista" ? "" : ", translated into the character's design and the style below"}.`
       : "",
   ].filter(Boolean);
   return [
@@ -208,7 +229,7 @@ export function neutralPrompt(config: CharacterConfig, style: PortraitStyle, opt
       ? "Framing: the whole mascot from the head down to the waist/lower body, centered, facing the camera, looking straight into the lens, arms relaxed. Leave space above the head."
       : "Framing: medium shot from the waist up, centered, body facing the camera, looking straight into the lens, shoulders relaxed, arms down at the sides with hands out of frame. The whole head and hair fully inside the frame with space above.",
     "Expression: friendly and confident, gentle closed-mouth smile.",
-    `Background: a perfectly flat, uniform, pure chroma ${key.name} (${key.hex}) background, no gradient, no vignette, no shadow on the background, no floor, no props, no text other than the embroidered word. The character must not contain any ${key.name}.`,
+    `Background: a perfectly flat, uniform, pure chroma ${key.name} (${key.hex}) background, no gradient, no vignette, no shadow on the background, no floor, no props, no text other than what is printed or embroidered on the clothes. The character must not contain any ${key.name}.`,
   ].join("\n\n");
 }
 

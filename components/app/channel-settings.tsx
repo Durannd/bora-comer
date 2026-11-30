@@ -2,8 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 import { CheckCircle2, ExternalLink, Loader2, Send } from "lucide-react";
-import QRCode from "qrcode";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
@@ -11,35 +10,9 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { errorMessage } from "@/lib/errors";
+import { useMinutesLeft, useQr } from "@/hooks/use-telegram-link";
 
 type Link = { link: string; expiresAt: number };
-
-/** QR gerado no navegador (o código de uso único nunca vai para um serviço de terceiros). */
-function useQr(url: string | null) {
-  const [src, setSrc] = useState<string | null>(null);
-  useEffect(() => {
-    if (!url) return;
-    let alive = true;
-    QRCode.toDataURL(url, { width: 360, margin: 1, errorCorrectionLevel: "M", color: { dark: "#2b1d14", light: "#ffffff" } })
-      .then((s) => alive && setSrc(s))
-      .catch(() => alive && setSrc(null));
-    return () => {
-      alive = false;
-    };
-  }, [url]);
-  return url ? src : null;
-}
-
-/** Minutos que faltam para o código vencer (atualiza a cada 15 s). */
-function useMinutesLeft(expiresAt: number | null) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!expiresAt) return;
-    const t = setInterval(() => setNow(Date.now()), 15000);
-    return () => clearInterval(t);
-  }, [expiresAt]);
-  return expiresAt ? Math.max(0, Math.ceil((expiresAt - now) / 60000)) : null;
-}
 
 /** Ajustes: conectar o Telegram (código de uso único + QR) e escolher o canal dos avisos. */
 export function ChannelSettings({ businessId }: { businessId: Id<"businesses"> }) {

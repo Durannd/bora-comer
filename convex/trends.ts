@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, type QueryCtx } from "./_generated/server";
 import { docMutation, tenantQuery } from "./lib/tenancy";
-import { cacheFor, RADAR_SCOPE } from "./research";
+import { cacheFor, COMPETITORS_SCOPE, RADAR_SCOPE } from "./research";
 
 const trendInput = v.object({
   key: v.string(),
@@ -44,8 +44,14 @@ export const research = tenantQuery({
   args: {},
   handler: async (ctx, { businessId }) => {
     const row = await cacheFor(ctx, businessId, RADAR_SCOPE);
-    if (!row) return null;
-    return { fetchedAt: row.fetchedAt, queries: row.queries, findings: row.findings.length, searchEntryPoint: row.searchEntryPoint ?? null };
+    const rivals = await cacheFor(ctx, businessId, COMPETITORS_SCOPE);
+    return {
+      fetchedAt: row?.fetchedAt ?? null,
+      queries: row?.queries ?? [],
+      findings: row?.findings.length ?? 0,
+      searchEntryPoint: row?.searchEntryPoint ?? null,
+      competitorsSearchEntryPoint: rivals?.searchEntryPoint ?? null,
+    };
   },
 });
 

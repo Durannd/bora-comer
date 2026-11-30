@@ -57,6 +57,7 @@ export function CounterAttackButton({ businessId, competitorId, name }: { busine
 
 function Market({ business }: { business: Doc<"businesses"> }) {
   const competitors = useQuery(api.competitors.list, { businessId: business._id });
+  const research = useQuery(api.trends.research, { businessId: business._id });
   const stats = useQuery(api.signals.stats, { businessId: business._id });
   // Comparação justa: Google com Google, com o tamanho da amostra ao lado.
   const ownGoogle = stats?.bySource.find((b) => b.source === "google");
@@ -221,6 +222,17 @@ function Market({ business }: { business: Doc<"businesses"> }) {
           </article>
         ))}
       </div>
+      {research?.competitorsSearchEntryPoint && competitors?.some((c) => c.recent?.length) && (
+        <div>
+          <p className="text-muted-foreground mb-1 text-[11px]">Novidades encontradas na busca do Google. Sugestões de pesquisa do Google, exibidas como o Google exige:</p>
+          <iframe
+            title="Sugestões de pesquisa do Google"
+            srcDoc={research.competitorsSearchEntryPoint}
+            sandbox="allow-popups allow-popups-to-escape-sandbox"
+            className="h-16 w-full rounded-lg border"
+          />
+        </div>
+      )}
       <details className="text-muted-foreground text-xs">
         <summary className="flex min-h-11 cursor-pointer items-center sm:min-h-0">De onde vêm os dados (detalhes técnicos)</summary>
         <p className="mt-1">

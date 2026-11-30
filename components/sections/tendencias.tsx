@@ -343,7 +343,8 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
       {research?.searchEntryPoint && (
         <div>
           <p className="text-muted-foreground mb-1 text-[11px]">
-            Pesquisa dos últimos 30 dias na busca do Google ({plural(research.findings, "achado com fonte", "achados com fonte")}, {formatDateTime(research.fetchedAt)}). Sugestões de pesquisa do Google, exibidas como o Google exige:
+            Pesquisa dos últimos 30 dias na busca do Google ({plural(research.findings, "achado com fonte", "achados com fonte")}
+            {research.fetchedAt ? `, ${formatDateTime(research.fetchedAt)}` : ""}). Sugestões de pesquisa do Google, exibidas como o Google exige:
           </p>
           <iframe
             title="Sugestões de pesquisa do Google"

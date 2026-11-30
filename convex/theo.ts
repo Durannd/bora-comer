@@ -12,7 +12,7 @@ import { libraryProblem, toUserError } from "./lib/protect";
 import { tenantAction } from "./lib/tenancy";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { firecrawlSearch, groundedResearch, hasFirecrawl, type WebResult } from "./lib/sources";
-import { RADAR_SCOPE } from "./research";
+import { COMPETITORS_SCOPE, RADAR_SCOPE } from "./research";
 import { brtDate, competitorPrompt, mentionsName, RESEARCH_TTL_MS, RESEARCH_WINDOW_DAYS } from "./lib/research";
 import { cut, stringList } from "./lib/text";
 import { plural } from "../lib/plural";
@@ -159,6 +159,8 @@ async function competitorNews(
   // O que a pesquisa do Radar (já paga, com fonte) achou citando o concorrente entra de graça.
   const radar: Doc<"researchCache"> | null = due.length ? await ctx.runQuery(internal.research.getCache, { businessId, scope: RADAR_SCOPE }) : null;
   let saved = 0;
+  let searchEntryPoint: string | undefined;
+  const all: Array<{ date?: string; kind?: string; text: string; sources: Array<{ title: string; url: string }> }> = [];
   for (const c of due) {
     const fromRadar = (radar?.findings ?? [])
       .filter((f) => mentionsName(f.text, c.name) && f.sources[0])
@@ -177,6 +179,7 @@ async function competitorNews(
     }
     try {
       const r = await groundedResearch(competitorPrompt(c.name, business, now), now, { withKind: true, max: 4 });
+      searchEntryPoint ??= r.searchEntryPoint;
       const recent = [
         ...r.findings
           .filter((f) => mentionsName(f.text, c.name))
@@ -190,6 +193,7 @@ async function competitorNews(
         cutoff: brtDate(now - RESEARCH_WINDOW_DAYS * 86400000),
       });
       saved += recent.length;
+      for (const x of recent) all.push({ ...(x.date ? { date: x.date } : {}), kind: x.kind, text: x.text, sources: [{ title: x.title, url: x.url }] });
       await log(
         `Busca do Google: ${c.name} · ${plural(recent.length, "novidade com fonte", "novidades com fonte")}${r.withoutSource ? ` (${r.withoutSource} sem fonte, descartadas)` : ""}`,
       );
@@ -201,6 +205,9 @@ async function competitorNews(
       }
     }
   }
+  // Os termos do grounding pedem exibir as sugestões de busca do Google junto do resultado (tela Concorrentes).
+  if (searchEntryPoint || all.length)
+    await ctx.runMutation(internal.research.putCache, { businessId, scope: COMPETITORS_SCOPE, queries: due.map((c) => c.name), findings: all.slice(0, 20), searchEntryPoint });
   return saved;
 }
 

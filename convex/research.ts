@@ -10,6 +10,8 @@ import { mergeFindings, radarQueries, researchPrompt, RESEARCH_TTL_MS, type Find
 import { groundedResearch } from "./lib/sources";
 
 export const RADAR_SCOPE = "radar";
+/** Novidades dos concorrentes (Theo): guarda as sugestões de busca do Google para a tela Concorrentes. */
+export const COMPETITORS_SCOPE = "concorrentes";
 
 const findingValidator = v.object({
   date: v.optional(v.string()),

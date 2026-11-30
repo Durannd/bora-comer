@@ -86,10 +86,20 @@ export function dedupeCandidates(list: JudgeCandidate[], threshold = 0.5): Judge
  * Agrupa pelo NOME que o juiz deu ao assunto (como o last30days faz): "CWBurguer Fest" e "Funcionamento
  * do CWBurguer Fest" viram um grupo. Itens com `skip` (sinais fixos) ficam sozinhos. Devolve os índices.
  */
-export function clusterByName(names: string[], skip: boolean[] = [], threshold = 0.5): number[][] {
+export function clusterByName(names: string[], skip: boolean[] = [], threshold = 0.5, texts: string[] = []): number[][] {
+  // Também junta quando o nome curto de um (2+ palavras) aparece inteiro no texto do outro:
+  // "CWBurguer Fest" e "As 40 hamburguerias do CWBurguer Fest abriram no feriado".
+  const contains = (name: string, text: string | undefined) => {
+    const n = tokens(name);
+    if (n.size < 2 || !text) return false;
+    const t = tokens(text);
+    return [...n].every((w) => t.has(w));
+  };
+  const same = (a: number, b: number) =>
+    similarity(names[a], names[b]) >= threshold || contains(names[a], texts[b]) || contains(names[b], texts[a]);
   const clusters: number[][] = [];
-  names.forEach((name, i) => {
-    const home = skip[i] ? undefined : clusters.find((g) => !skip[g[0]] && g.some((k) => similarity(names[k], name) >= threshold));
+  names.forEach((_, i) => {
+    const home = skip[i] ? undefined : clusters.find((g) => !skip[g[0]] && g.some((k) => same(k, i)));
     if (home) home.push(i);
     else clusters.push([i]);
   });

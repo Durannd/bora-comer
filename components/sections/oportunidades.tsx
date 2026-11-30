@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import { ArrowRight, Clock, Flame, MessageCircleQuestion, Swords, TrendingUp } from "lucide-react";
+import { ArrowRight, Clock, ExternalLink, Flame, MessageCircleQuestion, Swords, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/app/app-shell";
@@ -34,8 +34,16 @@ function Opportunities({ business }: { business: Doc<"businesses"> }) {
   const trends = useQuery(api.trends.list, { businessId: business._id });
   const competitors = useQuery(api.competitors.list, { businessId: business._id });
   const runs = useQuery(api.vera.latest, { businessId: business._id });
-  const activeTrends = (trends ?? []).filter((t) => t.status === "ativa").slice(0, 3);
-  const rivals = (competitors ?? []).filter((c) => c.rating > 0).slice(0, 2);
+  // Pautas da semana (juiz do Radar) primeiro.
+  const activeTrends = (trends ?? [])
+    .filter((t) => t.status === "ativa")
+    .sort((a, b) => Number(Boolean(b.pauta)) - Number(Boolean(a.pauta)))
+    .slice(0, 3);
+  // Concorrente com novidade recente (com fonte) também aparece, mesmo sem nota do Google.
+  const rivals = (competitors ?? [])
+    .filter((c) => c.rating > 0 || c.recent?.length)
+    .sort((a, b) => Number(Boolean(b.recent?.length)) - Number(Boolean(a.recent?.length)))
+    .slice(0, 2);
   const lastRun = runs?.find((r) => r.status === "pronto");
   // Mesma regra do AnswerContentButton: pergunta de descoberta em que nenhuma resposta cita a casa.
   const gap = lastRun?.prompts.some((p) => p.intent !== "marca" && p.samples.length > 0 && p.samples.every((s) => !s.mentioned));
@@ -66,6 +74,8 @@ function Opportunities({ business }: { business: Doc<"businesses"> }) {
                   }
                   title={t.label}
                   detail={t.angle}
+                  why={t.why}
+                  link={firstLink(t.evidence)}
                   action={<CreatePostButton businessId={business._id} trendId={t._id} label="Criar post" />}
                 />
               ))
@@ -87,9 +97,16 @@ function Opportunities({ business }: { business: Doc<"businesses"> }) {
                 <Card
                   key={c._id}
                   icon={<Swords className="size-4" />}
-                  eyebrow={`${c.neighborhood || "Concorrente"} · nota ${formatDecimal(c.rating)}${c.origin === "seed" ? " · exemplo" : ""}`}
+                  eyebrow={`${c.neighborhood || "Concorrente"}${c.rating > 0 ? ` · nota ${formatDecimal(c.rating)}` : ""}${c.origin === "seed" ? " · exemplo" : ""}`}
                   title={c.name}
-                  detail={c.strengths.length ? `Funciona para eles: ${c.strengths.slice(0, 2).join("; ")}. A Nina faz a sua versão com o que vocês têm de melhor.` : c.notes}
+                  detail={
+                    c.recent?.[0]
+                      ? `Novidade deles: ${c.recent[0].text}. A Nina responde com o que vocês têm de melhor.`
+                      : c.strengths.length
+                        ? `Funciona para eles: ${c.strengths.slice(0, 2).join("; ")}. A Nina faz a sua versão com o que vocês têm de melhor.`
+                        : c.notes
+                  }
+                  link={c.recent?.[0] ? { label: `${c.recent[0].title}${c.recent[0].date ? `, ${c.recent[0].date.slice(8, 10)}/${c.recent[0].date.slice(5, 7)}` : ""}`, url: c.recent[0].url } : undefined}
                   action={<CounterAttackButton businessId={business._id} competitorId={c._id} name={c.name} />}
                 />
               ))
@@ -143,7 +160,25 @@ function Group({ title, more, children }: { title: string; more: { href: string;
   );
 }
 
-function Card({ icon, eyebrow, title, detail, action }: { icon: ReactNode; eyebrow: ReactNode; title: string; detail: string; action: ReactNode }) {
+function Card({
+  icon,
+  eyebrow,
+  title,
+  detail,
+  action,
+  why,
+  link,
+}: {
+  icon: ReactNode;
+  eyebrow: ReactNode;
+  title: string;
+  detail: string;
+  action: ReactNode;
+  /** Porquê com número/fonte (pautas do Radar). */
+  why?: string;
+  /** Link da fonte (pesquisa dos últimos 30 dias). */
+  link?: { label: string; url: string };
+}) {
   return (
     <article className="bg-card flex min-w-0 flex-col rounded-2xl border p-4">
       <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
@@ -154,9 +189,20 @@ function Card({ icon, eyebrow, title, detail, action }: { icon: ReactNode; eyebr
       </p>
       <h3 className="mt-1 font-semibold leading-snug">{title}</h3>
       <p className="text-muted-foreground mt-1 line-clamp-3 flex-1 text-sm">{detail}</p>
+      {why && <p className="mt-1 text-xs">{why}</p>}
+      {link && (
+        <a href={link.url} target="_blank" rel="noreferrer" className="text-ember mt-1 flex min-h-11 items-center gap-1 truncate text-xs hover:underline md:min-h-0">
+          <ExternalLink className="size-3 shrink-0" aria-hidden="true" /> {link.label}
+        </a>
+      )}
       <div className="mt-3 max-md:[&_button]:min-h-11 [&_button]:mt-0">{action}</div>
     </article>
   );
+}
+
+function firstLink(evidence: Array<{ source: string; url?: string }>): { label: string; url: string } | undefined {
+  const e = evidence.find((x) => x.url);
+  return e?.url ? { label: e.source, url: e.url } : undefined;
 }
 
 function Empty({ children }: { children: ReactNode }) {

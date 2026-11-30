@@ -305,6 +305,8 @@ export const run = internalAction({
       const groups = clusterByName(
         judgedList.map(({ c, j }) => (c.web && j.title?.trim() ? j.title : c.label)),
         judgedList.map(({ c }) => !c.web),
+        0.5,
+        judgedList.map(({ c }) => `${c.label} ${c.evidence[0]?.detail ?? ""}`),
       );
       const final = groups.map((g) => {
         const members = g.map((i) => judgedList[i]).sort((a, b) => clamp01(b.j.relevance) - clamp01(a.j.relevance));

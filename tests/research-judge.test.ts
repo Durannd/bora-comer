@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { mentionsName, mergeFindings, parseFindings, radarQueries, MAX_RADAR_QUERIES } from "../convex/lib/research";
 import {
+  clusterByName,
   dedupeCandidates,
   heatScore,
   independentSources,
@@ -140,6 +141,17 @@ describe("juiz das tendências", () => {
     expect(momentumOf(web("a", "x", [d("2026-11-10")]), NOW)).toBe("esfriando");
     expect(momentumOf({ ...web("a", "x", []), kind: "busca", web: false, engagement: 0.8 }, NOW)).toBe("no_pico");
     expect(momentumOf({ ...web("a", "x", []), kind: "clima", web: false }, NOW)).toBeUndefined();
+  });
+
+  it("agrupa pelo nome do juiz, inclusive quando o nome curto está dentro do texto do outro (caso real)", () => {
+    const names = ["CWBurguer Fest", "Atendimento no Feriado", "Festival de Dança Curitiba", "Fim de mês"];
+    const texts = [
+      "O CWBurguer Fest 2026 começou em 13 de novembro, reunindo 40 hamburguerias com o tema Made in Paraná",
+      "As 40 hamburguerias participantes do CWBurguer Fest mantiveram atendimento normal durante o feriado de 20 de novembro",
+      "O 41º Festival de Dança Curitiba foi realizado nos dias 14 e 15 de novembro",
+      "Fim de mês",
+    ];
+    expect(clusterByName(names, [false, false, false, true], 0.5, texts)).toEqual([[0, 1], [2], [3]]);
   });
 
   it("evento em andamento ('segue até 13 de dezembro') fica no pico, não esfriando", () => {

@@ -98,7 +98,7 @@ export function Landing() {
             </p>
             <div className={cn("mt-8", s.rise)} style={{ "--delay": "220ms" } as CSSProperties}>
               {cta("topo")}
-              <p className="text-muted-foreground mt-3 text-xs">A demo abre a Bora Comer, uma hamburgueria de Curitiba. Não precisa de cadastro.</p>
+              <p className="text-muted-foreground mt-3 text-xs">A demo abre a Bora Comer, uma hamburgueria fictícia de Curitiba. Não precisa de cadastro.</p>
             </div>
           </div>
 

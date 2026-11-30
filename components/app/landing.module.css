@@ -130,7 +130,7 @@
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--ember);
+  color: color-mix(in oklab, var(--ember) 82%, black);
   background: color-mix(in oklab, var(--ember-soft) 70%, transparent);
   box-shadow: 0 0 0 1px color-mix(in oklab, var(--ember) 14%, transparent);
 }
@@ -542,6 +542,12 @@
       animation-timeline: --mani;
       animation-range: contain var(--s) contain var(--e);
     }
+    /* Desfoque só com mouse (computador); no celular as palavras acendem só na opacidade. */
+    @media (hover: hover) and (pointer: fine) {
+      .lit {
+        animation-name: lightUpBlur;
+      }
+    }
 
     /* Cenas: o trecho preso é dividido em 4; cada cena entra, se completa e sai no seu quarto. */
     .stageWrap {
@@ -568,6 +574,10 @@
       animation: sceneMid linear both;
       animation-timeline: --stage;
       animation-range: contain calc(var(--i) * 25%) contain calc(var(--i) * 25% + 25%);
+    }
+    /* Telas baixas (notebook pequeno, celular deitado): o aparelho encolhe para caber na tela presa. */
+    .deviceCore {
+      height: min(28rem, calc(100svh - 10rem));
     }
     .scene:first-child {
       animation-name: sceneFirst;
@@ -714,6 +724,11 @@
   }
 }
 @keyframes lightUp {
+  from {
+    opacity: 0.12;
+  }
+}
+@keyframes lightUpBlur {
   from {
     opacity: 0.12;
     filter: blur(3px);

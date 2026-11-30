@@ -220,6 +220,12 @@ export const authedMutation = customMutation(mutation, {
   input: async (ctx) => ({ ctx: { userId: await requireUser(ctx) }, args: {} }),
 });
 
+/** Action só com login (onboarding antes de o negócio existir). Quem recebe businessId confere o papel no handler. */
+export const authedAction = customAction(action, {
+  args: {},
+  input: async (ctx) => ({ ctx: { userId: await requireUser(ctx) }, args: {} }),
+});
+
 // ---------- Biblioteca por visitante (demo pública) ----------
 // Mídia e posts criados por um CONVIDADO da demo ganham dono (`uploaderUserId` / `createdByUserId`) e só
 // aparecem para a sessão dele; o que a equipe subiu e o seed não têm dono e aparecem para todos.

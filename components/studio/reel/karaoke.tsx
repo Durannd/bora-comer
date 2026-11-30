@@ -5,7 +5,7 @@ import type { CSSProperties } from "react";
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { activeWord, wordTimings } from "../../../convex/lib/reel";
 import { fitLines, keywordIndex, type ReelTheme } from "../../../convex/lib/reelStyle";
-import { IMPACT } from "./fonts";
+import { useReelFonts } from "./fonts";
 
 type Props = {
   text: string;
@@ -27,6 +27,7 @@ type Props = {
 export function Karaoke({ text, theme, speechFrames, delay = 0, fontSize = 76, maxChars = 18, mode = "marca", align = "center", style, ink }: Props) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const fonts = useReelFonts();
   const lines = fitLines(text, maxChars);
   if (!lines.length) return null;
   const timings = wordTimings(text, speechFrames);
@@ -60,7 +61,7 @@ export function Karaoke({ text, theme, speechFrames, delay = 0, fontSize = 76, m
                 key={i}
                 style={{
                   display: "inline-block",
-                  fontFamily: IMPACT,
+                  fontFamily: fonts.impact,
                   fontWeight: 800,
                   fontSize,
                   lineHeight: 1.02,

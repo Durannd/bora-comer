@@ -67,6 +67,10 @@ export type ReelInputProps = {
   brandName?: string;
   /** Cor da marca (#rrggbb); sem ela, a "Brasa" da paleta. */
   brandColor?: string;
+  /** (S2) Fontes da Identidade da Casa (título e texto); sem elas, as do app. */
+  brandFonts?: { heading: string; body: string };
+  /** (S2) Logo da casa (URL pública) no selo do cartão final; sem ela, o monograma. */
+  logoUrl?: string;
   /** Link do CTA (wa.me, iFood...): vira QR no cartão final. */
   ctaUrl?: string;
   character?: ReelCharacterInput;
@@ -83,7 +87,7 @@ export type ReelInputProps = {
  */
 export type ReelNarrationBlock = Omit<NarrationBlock, "audioStorageId"> & { audioUrl: string; audioMs: number; startMs?: number };
 
-export type ReelExtras = Pick<ReelInputProps, "brandName" | "brandColor" | "ctaUrl" | "character" | "narration" | "look">;
+export type ReelExtras = Pick<ReelInputProps, "brandName" | "brandColor" | "brandFonts" | "logoUrl" | "ctaUrl" | "character" | "narration" | "look">;
 
 /** Uma mídia da biblioteca resolvida para URL (fundo do slide ou foto sobreposta). */
 export type SlideMediaInput = { url: string | null; kind: "image" | "video" };

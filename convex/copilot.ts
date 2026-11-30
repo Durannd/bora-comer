@@ -1,5 +1,6 @@
 // Copiloto Boca: chat do dono com function calling (Gemini) sobre os dados do app.
 // Leitura executa direto; escrita só vira proposta (cartão) e executa em confirmAction.
+import { activeCompetitors } from "./lib/demoScope";
 import { GIFT_PROMISE } from "./lib/giftPromise";
 import { LOOK_IDS } from "./lib/lookTypes";
 import { LOOKS, nextLook, type LookId } from "./lib/looks";
@@ -1425,7 +1426,7 @@ async function describeWrite(
     case "gerar_contra_ataque": {
       const id = db.normalizeId("competitors", s("concorrente_id"));
       const c = id ? await db.get(id) : null;
-      if (!c || c.businessId !== businessId) return { erro: "concorrente não encontrado; use um id de concorrentes" };
+      if (!c || c.businessId !== businessId || c.archivedAt) return { erro: "concorrente não encontrado; use um id de concorrentes" };
       return { label: `Criar um post com o seu diferencial frente a ${short(c.name, 60)} (Nina)`, args: { concorrente_id: c._id }, type: "post" };
     }
     case "responder_pergunta_ia": {
@@ -2599,11 +2600,11 @@ export const loadContext = internalQuery({
       prefs: prefsPromptLine(prefs, business.autoPublish),
       business: { name: business.name, niche: business.niche, neighborhood: business.neighborhood, city: business.city },
       profileText: await profileTextFor(ctx.db, business._id),
-      competitorNames: (
+      competitorNames: activeCompetitors(
         await ctx.db
           .query("competitors")
           .withIndex("by_business", (q) => q.eq("businessId", business._id))
-          .take(50)
+          .take(50),
       ).map((c) => c.name),
       history,
       lastTurn,

@@ -7,6 +7,7 @@ import { tenantAction, tenantQuery, viewerOf, visibleToViewer } from "./lib/tena
 import type { Doc } from "./_generated/dataModel";
 import type { StatsWithRatings } from "./lib/stats";
 import { reportHtml } from "./lib/reportHtml";
+import { maskEmail } from "./lib/demoScope";
 
 export const list = tenantQuery({
   args: {},
@@ -38,8 +39,11 @@ export const sendWeekly = internalAction({
     const posts: Doc<"posts">[] = await ctx.runQuery(internal.reports.recentPosts, { businessId });
     // A9: a mesma nota das telas (oficial do canal), não a média das guardadas nem o score 0 a 100.
     const stats: StatsWithRatings = await ctx.runQuery(internal.signals.statsFor, { businessId });
-    // REPORT_DEFAULT_TO é da equipe: só vale para a demo (relatório de um cliente nunca cai em outra caixa).
-    const recipient = to || business.reportEmail || (business.isDemo ? process.env.REPORT_DEFAULT_TO : "") || "";
+    // Demo: e-mail de verdade só para a caixa da equipe (DEMO_REPORT_TO, ou o antigo REPORT_DEFAULT_TO).
+    // O que um convidado digitar em "e-mail do relatório" é ignorado (a demo não vira relay de spam), o
+    // endereço fica mascarado no histórico (todo visitante vê) e há teto diário de envios.
+    const recipient = business.isDemo ? demoReportTo() : to || business.reportEmail || "";
+    const shownTo = (r: string) => (business.isDemo && r ? maskEmail(r) : r);
     const subject = `${business.name}: ${actions.length} ${actions.length === 1 ? "ação" : "ações"} para esta semana`;
     const html = reportHtml({
       businessName: business.name,
@@ -52,13 +56,15 @@ export const sendWeekly = internalAction({
       appUrl: process.env.APP_URL || "http://localhost:3000",
     });
     const key = process.env.RESEND_API_KEY;
-    if (!key || !recipient) {
+    const capped = business.isDemo && recipient && (await ctx.runQuery(internal.reports.sentToday, { businessId })) >= DEMO_DAILY_REPORTS;
+    if (!key || !recipient || capped) {
       await ctx.runMutation(internal.reports.save, {
         businessId,
-        to: recipient || "(sem destinatário)",
+        to: recipient ? shownTo(recipient) : "(sem destinatário)",
         subject,
         html,
         status: "simulado",
+        ...(capped ? { error: `Limite de ${DEMO_DAILY_REPORTS} envios por dia na demo: este ficou só registrado.` } : {}),
       });
       return;
     }
@@ -67,17 +73,33 @@ export const sendWeekly = internalAction({
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({ from: process.env.RESEND_FROM || "Boca a Boca <onboarding@resend.dev>", to: [recipient], subject, html }),
     });
-    if (res.ok) await ctx.runMutation(internal.reports.save, { businessId, to: recipient, subject, html, status: "enviado" });
+    if (res.ok) await ctx.runMutation(internal.reports.save, { businessId, to: shownTo(recipient), subject, html, status: "enviado" });
     else
       await ctx.runMutation(internal.reports.save, {
         businessId,
-        to: recipient,
+        to: shownTo(recipient),
         subject,
         html,
         status: "erro",
         error: (await res.text()).slice(0, 300),
       });
   },
+});
+
+/** Teto de relatórios realmente enviados por dia na demo (o resto fica registrado como simulado). */
+const DEMO_DAILY_REPORTS = 5;
+const demoReportTo = () => (process.env.DEMO_REPORT_TO || process.env.REPORT_DEFAULT_TO || "").trim();
+
+export const sentToday = internalQuery({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }) =>
+    (
+      await ctx.db
+        .query("reports")
+        .withIndex("by_business", (q) => q.eq("businessId", businessId))
+        .order("desc")
+        .take(50)
+    ).filter((r) => r.status === "enviado" && r.createdAt > Date.now() - 86400000).length,
 });
 
 // Sem destinatário vindo do cliente: o e-mail vai só para o reportEmail cadastrado (evita relay de spam).

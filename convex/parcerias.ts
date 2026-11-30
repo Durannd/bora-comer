@@ -5,12 +5,13 @@
 // contrapartida (cachê, permuta, valores) que não esteja nas ofertas cadastradas pelo dono.
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import { internalMutation, type QueryCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type ActionCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { BusinessContext } from "./businesses";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { isFoodNiche } from "./lib/niche";
 import { EXAMPLE_CREATORS } from "./lib/demoExamples";
+import { activeCreators } from "./lib/demoScope";
 import { knowledgeBlock } from "./lib/learning";
 import { consumeBudget } from "./lib/protect";
 import { docAction, docMutation, tenantAction, tenantQuery } from "./lib/tenancy";
@@ -25,8 +26,23 @@ export async function listData(ctx: QueryCtx, businessId: Id<"businesses">) {
     .query("creators")
     .withIndex("by_business", (q) => q.eq("businessId", businessId))
     .collect();
-  return rows.filter((r) => r.status !== "descartado").sort((a, b) => b.fit - a.fit);
+  // Havendo 3+ criadores reais (Firecrawl), os perfis fictícios de exemplo saem da lista (lib/demoScope).
+  return activeCreators(rows)
+    .filter((r) => r.status !== "descartado")
+    .sort((a, b) => b.fit - a.fit);
 }
+
+/** Quantos criadores reais (achados na web) o negócio já tem: a busca vazia não os troca por exemplos. */
+export const realCount = internalQuery({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }) =>
+    (
+      await ctx.db
+        .query("creators")
+        .withIndex("by_business", (q) => q.eq("businessId", businessId))
+        .collect()
+    ).filter((r) => r.origin === "firecrawl").length,
+});
 
 export const list = tenantQuery({
   args: {},
@@ -103,7 +119,17 @@ export const getCreator = internalMutation({
 export const discover = tenantAction({
   perm: "agentes_rodar",
   args: {},
-  handler: async (ctx, { businessId }): Promise<number> => {
+  handler: async (ctx, { businessId }): Promise<number> => discoverImpl(ctx, businessId),
+});
+
+/** Mesma busca, sem usuário (ops da demo: `seed:refreshDemoRealOps`). Cobra o mesmo orçamento. */
+export const discoverFor = internalAction({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }): Promise<number> => discoverImpl(ctx, businessId),
+});
+
+async function discoverImpl(ctx: ActionCtx, businessId: Id<"businesses">): Promise<number> {
+  {
     await ctx.runMutation(internal.parcerias.charge, { businessId, units: 3 });
     const runId: Id<"agentRuns"> = await ctx.runMutation(internal.runs.start, {
       businessId,
@@ -198,6 +224,11 @@ export const discover = tenantAction({
         });
       }
     }
+    // Busca sem resultado não troca criadores reais já achados por perfis de exemplo.
+    if (items[0]?.origin === "exemplo" && (await ctx.runQuery(internal.parcerias.realCount, { businessId })) > 0) {
+      await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Nada novo nas fontes públicas; mantive os criadores encontrados antes" });
+      return 0;
+    }
     await ctx.runMutation(internal.parcerias.save, { businessId, items });
     await ctx.runMutation(internal.runs.finish, {
       runId,
@@ -205,8 +236,8 @@ export const discover = tenantAction({
       detail: `${items.length} criadores ${items[0]?.origin === "exemplo" ? "de exemplo" : "encontrados em fontes públicas"}`,
     });
     return items.length;
-  },
-});
+  }
+}
 
 export const writeBrief = docAction(
   "creators",

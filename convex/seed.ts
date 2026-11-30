@@ -8,7 +8,9 @@ import { DEMO_SLUG } from "./businesses";
 import { pseudonymize } from "./lib/text";
 import { simulateMetrics } from "./lib/learning";
 import { endOfDayBrt, excerptOf, summaryText, verdict } from "./lib/workOrders";
-import { exampleCreators, exampleVisibilityRun } from "./lib/demoExamples";
+import { exampleCreators, exampleVisibilityRun, isExampleRun } from "./lib/demoExamples";
+import { activeCompetitors, hasEnoughRealCompetitors, isRealCollectedSignal } from "./lib/demoScope";
+import { archiveSeedCompetitors } from "./competitors";
 import { DEMO_MEDIA, demoMediaPath, stockDescription } from "./lib/demoMedia";
 import { internal } from "./_generated/api";
 import { libraryNoise } from "./lib/libraryNoise";
@@ -151,11 +153,74 @@ export const cleanDemoLibraryOps = internalMutation({
   },
 });
 
+async function demoBusiness(ctx: MutationCtx) {
+  const demo = await ctx.db
+    .query("businesses")
+    .withIndex("by_slug", (q) => q.eq("slug", DEMO_SLUG))
+    .unique();
+  if (!demo?.isDemo) throw new Error("Demo não encontrada (rode seed:resetDemoOps).");
+  return demo;
+}
+
+/**
+ * Ops (idempotente): com 3+ concorrentes reais na demo (Firecrawl/Places/manual), arquiva os de exemplo
+ * (não apaga). O Theo já faz isso sozinho ao achar concorrentes; este é o gatilho manual.
+ * Uso: `npx convex run --prod seed:archiveDemoExamplesOps`.
+ */
+export const archiveDemoExamplesOps = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const demo = await demoBusiness(ctx);
+    const archived = await archiveSeedCompetitors(ctx, demo._id);
+    const rows = await ctx.db
+      .query("competitors")
+      .withIndex("by_business", (q) => q.eq("businessId", demo._id))
+      .collect();
+    return {
+      archived,
+      active: activeCompetitors(rows).map((c) => `${c.name} (${c.origin})`),
+      archivedTotal: rows.filter((c) => c.archivedAt).length,
+    };
+  },
+});
+
+/**
+ * Ops: dispara na demo tudo o que hoje é real, em sequência espaçada: Theo (concorrentes via Firecrawl,
+ * arquiva os de exemplo ao achar 3+), criadores via Firecrawl, comentários do Instagram como sinais,
+ * números do Instagram, SEO do site pelo PageSpeed e (opcional) uma medição da Vera.
+ * Uso: `npx convex run --prod seed:refreshDemoRealOps` (ou com '{"vera":true}').
+ */
+export const refreshDemoRealOps = internalMutation({
+  args: { vera: v.optional(v.boolean()) },
+  handler: async (ctx, { vera }) => {
+    const demo = await demoBusiness(ctx);
+    const businessId = demo._id;
+    await ctx.scheduler.runAfter(0, internal.theo.run, { businessId });
+    await ctx.scheduler.runAfter(5000, internal.parcerias.discoverFor, { businessId });
+    await ctx.scheduler.runAfter(10000, internal.ingest.sync.syncProvider, { businessId, provider: "instagram" });
+    await ctx.scheduler.runAfter(15000, internal.instagram.sync, { businessId });
+    await ctx.scheduler.runAfter(20000, internal.seo.checkSite, { businessId });
+    // A Vera é a mais cara (12 unidades do orçamento): só quando pedida.
+    if (vera) await ctx.scheduler.runAfter(25000, internal.vera.startInternal, { businessId });
+    return { businessId, scheduled: ["theo", "criadores", "comentarios_instagram", "analytics_instagram", "pagespeed", ...(vera ? ["vera"] : [])] };
+  },
+});
+
 /** Mesmo reset pelo terminal: `npx convex run seed:resetDemoOps`. */
 export const resetDemoOps = internalMutation({
   args: {},
   handler: async (ctx) => seedDemo(ctx),
 });
+
+/** Linha real que o reset mantém (lib/demoScope): concorrente pesquisado, criador achado na web, sinal coletado por API, medição real da Vera. */
+function keepOnReset(table: (typeof DEMO_TABLES)[number], row: Record<string, unknown>): boolean {
+  // "manual" fica de fora: na demo é o que um convidado cadastrou pelo copiloto.
+  if (table === "competitors") return row.origin === "firecrawl" || row.origin === "places";
+  if (table === "creators") return row.origin === "firecrawl";
+  if (table === "signals") return isRealCollectedSignal(row.collectedVia as string | undefined);
+  if (table === "visibilityRuns") return row.status === "pronto" && !isExampleRun(row as { engine?: string });
+  return false;
+}
 
 /** Tabelas apagadas no reset da demo (todas indexadas por businessId). */
 const DEMO_TABLES = [
@@ -207,7 +272,15 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
           .query(table)
           .withIndex("by_business", (q) => q.eq("businessId", id))
           .collect();
-        for (const row of rows) await ctx.db.delete(row._id);
+        for (const row of rows) {
+          // Dado real (pesquisa do Theo, coleta por API, medição da Vera) sobrevive ao reset: só o exemplo
+          // e o que os convidados fizeram são recriados.
+          if (keepOnReset(table, row)) {
+            if (table === "creators") await ctx.db.patch(row._id as Id<"creators">, { status: "sugerido", brief: undefined });
+            continue;
+          }
+          await ctx.db.delete(row._id);
+        }
       }
       // Conversas do copiloto dos convidados também saem (são só da demo).
       const threads = await ctx.db
@@ -272,7 +345,12 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
       signalIds.set(r.text, signalId);
     }
 
-    for (const c of COMPETITORS) {
+    // Concorrentes reais preservados (Firecrawl/Places/manual): com 3+, os de exemplo nem são criados.
+    const keptCompetitors = await ctx.db
+      .query("competitors")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .collect();
+    for (const c of hasEnoughRealCompetitors(keptCompetitors) ? [] : COMPETITORS) {
       const competitorId: Id<"competitors"> = await ctx.db.insert("competitors", {
         businessId,
         name: c.name,
@@ -412,8 +490,17 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
     await seedExampleWorkOrder(ctx, businessId, now, signalIds);
     // Pilares que dependem de chave/medição não abrem vazios na demo: uma medição da Vera e 3 criadores,
     // ambos rotulados "exemplo". Posts NÃO entram.
-    await ctx.db.insert("visibilityRuns", exampleVisibilityRun(businessId, fields, COMPETITORS, now - DAY));
-    for (const c of exampleCreators(businessId, now)) await ctx.db.insert("creators", c);
+    // Medição real da Vera ou criadores reais (Firecrawl) preservados no reset dispensam o exemplo.
+    const keptRuns = await ctx.db
+      .query("visibilityRuns")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .collect();
+    if (!keptRuns.length) await ctx.db.insert("visibilityRuns", exampleVisibilityRun(businessId, fields, COMPETITORS, now - DAY));
+    const keptCreators = await ctx.db
+      .query("creators")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .collect();
+    if (!keptCreators.length) for (const c of exampleCreators(businessId, now)) await ctx.db.insert("creators", c);
     await seedStockMedia(ctx, businessId, now);
     return businessId;
   }

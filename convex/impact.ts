@@ -3,6 +3,7 @@
 // premissas declaradas na tela, não medição.
 import type { Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
+import { activeCompetitors } from "./lib/demoScope";
 import { tenantQuery } from "./lib/tenancy";
 import { needsYouSignal } from "./lib/triage";
 
@@ -25,10 +26,12 @@ export async function workSavedData(ctx: QueryCtx, businessId: Id<"businesses">)
     .query("posts")
     .withIndex("by_business", (q) => q.eq("businessId", businessId))
     .collect();
-  const competitors = await ctx.db
-    .query("competitors")
-    .withIndex("by_business", (q) => q.eq("businessId", businessId))
-    .collect();
+  const competitors = activeCompetitors(
+    await ctx.db
+      .query("competitors")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .collect(),
+  );
   const trends = await ctx.db
     .query("trends")
     .withIndex("by_business", (q) => q.eq("businessId", businessId))

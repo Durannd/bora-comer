@@ -4,6 +4,7 @@
 import { v } from "convex/values";
 import { internalQuery, type QueryCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
+import { activeCompetitors } from "./lib/demoScope";
 import { buildDossie, dossieToPrompt, type Dossie, type DossieInput } from "./lib/dossie";
 
 const DAY = 86400000;
@@ -25,10 +26,13 @@ export async function dossieInput(ctx: QueryCtx, businessId: Id<"businesses">, n
       .order("desc")
       .take(6)
   ).find((r) => r.status === "pronto");
-  const competitors = await ctx.db
-    .query("competitors")
-    .withIndex("by_business", (q) => q.eq("businessId", businessId))
-    .collect();
+  const competitors = activeCompetitors(
+    await ctx.db
+      .query("competitors")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .collect(),
+  );
+  const activeIds = new Set<string>(competitors.map((c) => c._id));
   const signals = await ctx.db
     .query("signals")
     .withIndex("by_business", (q) => q.eq("businessId", businessId).gte("date", now - 180 * DAY))
@@ -88,8 +92,9 @@ export async function dossieInput(ctx: QueryCtx, businessId: Id<"businesses">, n
       strengths: c.strengths,
       notes: c.notes,
     })),
+    // Avaliações de concorrente arquivado/oculto (exemplo) não entram no dossiê.
     signals: signals
-      .filter((s) => s.analyzed)
+      .filter((s) => s.analyzed && (!s.competitorId || activeIds.has(s.competitorId)))
       .map((s) => ({ competitorId: s.competitorId, source: s.source, rating: s.rating, sentiment: s.sentiment, themes: s.themes, date: s.date })),
     trends: trends.map((t) => ({ label: t.label, angle: t.angle, score: t.score, status: t.status, deadline: t.deadline })),
     // Posts de convidados da demo também contam para a frequência (só números, nada do conteúdo).

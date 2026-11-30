@@ -1,14 +1,32 @@
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { internalMutation, type QueryCtx } from "./_generated/server";
+import { internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { activeCompetitors, seedCompetitorsToArchive } from "./lib/demoScope";
 import { tenantQuery } from "./lib/tenancy";
 
-export async function listData(ctx: QueryCtx, businessId: Id<"businesses">) {
-  const competitors = await ctx.db
+/** Concorrentes ativos (lib/demoScope): sem arquivados e, havendo 3+ reais, sem os de exemplo. */
+export async function activeData(ctx: QueryCtx, businessId: Id<"businesses">) {
+  const rows = await ctx.db
     .query("competitors")
     .withIndex("by_business", (q) => q.eq("businessId", businessId))
     .collect();
-  return competitors.sort((a, b) => b.rating - a.rating);
+  return activeCompetitors(rows);
+}
+
+export async function listData(ctx: QueryCtx, businessId: Id<"businesses">) {
+  return (await activeData(ctx, businessId)).sort((a, b) => b.rating - a.rating);
+}
+
+/** Arquiva (não apaga) os concorrentes de exemplo quando já há 3+ reais. Idempotente; devolve quantos arquivou. */
+export async function archiveSeedCompetitors(ctx: MutationCtx, businessId: Id<"businesses">): Promise<number> {
+  const rows = await ctx.db
+    .query("competitors")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .collect();
+  const ids = seedCompetitorsToArchive(rows);
+  const now = Date.now();
+  for (const id of ids) await ctx.db.patch(id, { archivedAt: now });
+  return ids.length;
 }
 
 export const list = tenantQuery({
@@ -42,12 +60,15 @@ export const upsertResearch = internalMutation({
         website: args.website ?? existing.website,
         sources: [...existing.sources, ...args.sources].filter((s, i, arr) => arr.findIndex((o) => o.url === s.url) === i).slice(0, 8),
         origin: "firecrawl",
+        // Achado de novo na web: deixa de ser exemplo arquivado.
+        archivedAt: undefined,
         updatedAt: now,
       });
+      await archiveSeedCompetitors(ctx, args.businessId);
       return existing._id;
     }
     // Concorrente descoberto na web: nota/volume ficam 0 até a Places API (oficial) preencher.
-    return ctx.db.insert("competitors", {
+    const id = await ctx.db.insert("competitors", {
       businessId: args.businessId,
       name: args.name,
       neighborhood: args.neighborhood,
@@ -62,5 +83,8 @@ export const upsertResearch = internalMutation({
       sources: args.sources,
       updatedAt: now,
     });
+    // Com 3+ reais, os de exemplo saem de cena sozinhos (sem esperar comando de ops).
+    await archiveSeedCompetitors(ctx, args.businessId);
+    return id;
   },
 });

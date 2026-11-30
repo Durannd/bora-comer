@@ -4,6 +4,7 @@ import type { GenericDatabaseReader } from "convex/server";
 import { internalMutation, internalQuery, query } from "./_generated/server";
 import type { DataModel, Doc, Id } from "./_generated/dataModel";
 import { profileTextOf } from "./lib/instagram";
+import { activeCompetitors } from "./lib/demoScope";
 import { isFoodNiche } from "./lib/niche";
 import { can } from "./lib/permissions";
 import {
@@ -112,10 +113,13 @@ export const context = internalQuery({
   handler: async (ctx, { businessId }): Promise<BusinessContext> => {
     const business = await ctx.db.get(businessId);
     if (!business) throw new Error("Negócio não encontrado.");
-    const competitors = await ctx.db
-      .query("competitors")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .collect();
+    // Havendo 3+ concorrentes reais, os de exemplo (seed) não chegam aos agentes (lib/demoScope).
+    const competitors = activeCompetitors(
+      await ctx.db
+        .query("competitors")
+        .withIndex("by_business", (q) => q.eq("businessId", businessId))
+        .collect(),
+    );
     const signals = await ctx.db
       .query("signals")
       .withIndex("by_business", (q) => q.eq("businessId", businessId))

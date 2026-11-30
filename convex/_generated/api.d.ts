@@ -51,6 +51,7 @@ import type * as lib_autonomy from "../lib/autonomy.js";
 import type * as lib_base64 from "../lib/base64.js";
 import type * as lib_calendar from "../lib/calendar.js";
 import type * as lib_characterCatalog from "../lib/characterCatalog.js";
+import type * as lib_characterEditor from "../lib/characterEditor.js";
 import type * as lib_characterFace from "../lib/characterFace.js";
 import type * as lib_characterFraming from "../lib/characterFraming.js";
 import type * as lib_characterMouth from "../lib/characterMouth.js";
@@ -208,6 +209,7 @@ declare const fullApi: ApiFromModules<{
   "lib/base64": typeof lib_base64;
   "lib/calendar": typeof lib_calendar;
   "lib/characterCatalog": typeof lib_characterCatalog;
+  "lib/characterEditor": typeof lib_characterEditor;
   "lib/characterFace": typeof lib_characterFace;
   "lib/characterFraming": typeof lib_characterFraming;
   "lib/characterMouth": typeof lib_characterMouth;

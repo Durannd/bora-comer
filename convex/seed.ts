@@ -219,6 +219,9 @@ function keepOnReset(table: (typeof DEMO_TABLES)[number], row: Record<string, un
   if (table === "creators") return row.origin === "firecrawl";
   if (table === "signals") return isRealCollectedSignal(row.collectedVia as string | undefined);
   if (table === "visibilityRuns") return row.status === "pronto" && !isExampleRun(row as { engine?: string });
+  // Números do Instagram são sempre reais; o SEO do site (PageSpeed da página pública) também.
+  if (table === "socialSnapshots") return true;
+  if (table === "seoChecks") return row.scope === "site";
   return false;
 }
 

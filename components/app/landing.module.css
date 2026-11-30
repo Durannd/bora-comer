@@ -1,0 +1,826 @@
+/*
+ * Página inicial (L1). Regra da casa: o estilo padrão é a versão ESTÁTICA e completa (o que vê quem pede
+ * "reduzir movimento" ou usa navegador sem scroll-driven animations). Todo movimento ligado à rolagem fica
+ * dentro de @supports (animation-timeline) + prefers-reduced-motion: no-preference, mais abaixo.
+ * Só transform, opacity, clip-path e filter (pouco) são animados: nada de layout.
+ */
+
+.root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --hair: color-mix(in oklab, var(--foreground) 9%, transparent);
+  position: relative;
+  min-height: 100dvh;
+  overflow-x: clip;
+}
+
+/* Textura de papel, fixa e sem eventos (não repinta ao rolar). */
+.grain {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* ---------------------------------------------------------------- cabeçalho flutuante */
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding: 0.75rem 1rem 0;
+}
+.headerInner {
+  margin-inline: auto;
+  display: flex;
+  max-width: 72rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-radius: 999px;
+  padding: 0.25rem 0.25rem 0.25rem 0.875rem;
+  background: color-mix(in oklab, var(--background) 78%, transparent);
+  box-shadow:
+    0 0 0 1px var(--hair),
+    0 10px 30px -18px rgb(35 23 15 / 0.35);
+  backdrop-filter: blur(14px) saturate(1.4);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+}
+
+/* ---------------------------------------------------------------- botões em pílula */
+.pill {
+  position: relative;
+  display: inline-flex;
+  min-height: 3.25rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+  border-radius: 999px;
+  padding: 0.375rem 1.25rem 0.375rem 0.375rem;
+  font-size: 1rem;
+  font-weight: 600;
+  outline: none;
+  transition:
+    transform 400ms var(--ease-out),
+    background-color 200ms ease,
+    box-shadow 300ms var(--ease-out);
+}
+.pill:focus-visible {
+  box-shadow:
+    0 0 0 3px var(--background),
+    0 0 0 5px var(--ember);
+}
+.pill:active {
+  transform: scale(0.98);
+}
+.pill:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+.pillPrimary {
+  background: var(--ember);
+  color: #fff;
+  box-shadow: 0 14px 30px -14px rgb(194 65 12 / 0.7);
+}
+.pillPrimary:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--ember) 88%, black);
+}
+.pillIcon {
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.16);
+  transition: transform 400ms var(--ease-out);
+}
+.pillGhost {
+  padding: 0.375rem 0.375rem 0.375rem 1.25rem;
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: 0 0 0 1px var(--hair);
+}
+.pillGhost:hover {
+  background: var(--accent);
+}
+.pillArrow {
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--secondary);
+  transition: transform 400ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .pill:hover .pillIcon {
+    transform: scale(1.08);
+  }
+  .pill:hover .pillArrow {
+    transform: translateX(3px);
+  }
+}
+
+.eyebrow {
+  display: inline-flex;
+  border-radius: 999px;
+  padding: 0.3rem 0.75rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ember);
+  background: color-mix(in oklab, var(--ember-soft) 70%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--ember) 14%, transparent);
+}
+
+.accent {
+  color: var(--ember);
+  font-style: italic;
+  padding-right: 0.06em;
+}
+
+/* ---------------------------------------------------------------- herói */
+.hero {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  min-height: calc(100svh - 4.5rem);
+  flex-direction: column;
+  justify-content: center;
+}
+.heroTitle {
+  font-size: clamp(2.6rem, 8.4vw, 5.6rem);
+  line-height: 0.98;
+  letter-spacing: -0.035em;
+  font-variation-settings: "opsz" 144;
+}
+.word {
+  display: inline-block;
+  white-space: pre;
+}
+.ch {
+  display: inline-block;
+}
+.glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    560px circle at var(--mx, 70%) var(--my, 30%),
+    color-mix(in oklab, var(--mustard) 22%, transparent),
+    transparent 60%
+  );
+}
+.scrollHint {
+  display: none;
+}
+
+.collage {
+  position: relative;
+  margin-inline: auto;
+  width: min(100%, 26rem);
+  aspect-ratio: 1 / 1.05;
+}
+.collagePhoto {
+  position: absolute;
+  inset: 0 12% 8% 0;
+  overflow: hidden;
+  border-radius: 2rem;
+  box-shadow:
+    0 0 0 6px var(--card),
+    0 40px 80px -40px rgb(35 23 15 / 0.55);
+  rotate: -3deg;
+}
+.photoTag {
+  position: absolute;
+  top: 0.875rem;
+  left: 0.875rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: 999px;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--foreground);
+  background: rgb(255 255 255 / 0.94);
+}
+.collageSmall {
+  position: absolute;
+  right: 0;
+  top: 8%;
+  width: 34%;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border-radius: 1.25rem;
+  box-shadow:
+    0 0 0 5px var(--card),
+    0 24px 50px -24px rgb(35 23 15 / 0.5);
+  rotate: 6deg;
+}
+.collageReview {
+  position: absolute;
+  right: 2%;
+  bottom: 0;
+  width: 13rem;
+  border-radius: 1.25rem;
+  padding: 0.875rem 1rem;
+  background: var(--card);
+  box-shadow:
+    0 0 0 1px var(--hair),
+    0 24px 50px -26px rgb(35 23 15 / 0.45);
+  rotate: -2deg;
+}
+
+/* ---------------------------------------------------------------- manifesto */
+.manifestoWrap {
+  position: relative;
+  z-index: 2;
+  padding-block: 6rem;
+}
+.manifestoStage {
+  display: flex;
+  align-items: center;
+}
+.manifesto {
+  font-size: clamp(1.9rem, 5.2vw, 4rem);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+/* ---------------------------------------------------------------- cenas do produto */
+.stageWrap {
+  position: relative;
+  z-index: 2;
+  padding-block: 4rem;
+}
+.stage {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+}
+.rail {
+  display: none;
+  gap: 0.375rem;
+}
+.rail li {
+  width: 1.75rem;
+  height: 0.25rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--hair);
+}
+.rail span {
+  display: block;
+  height: 100%;
+  background: var(--ember);
+  transform-origin: left;
+}
+.scenes {
+  margin-inline: auto;
+  display: grid;
+  width: 100%;
+  max-width: 72rem;
+  gap: 4rem;
+  padding-inline: 1rem;
+}
+.scene {
+  display: grid;
+  align-items: center;
+  gap: 1.5rem;
+}
+@media (min-width: 768px) {
+  .scene {
+    grid-template-columns: 1fr 22rem;
+    gap: 4rem;
+  }
+}
+.sceneKicker {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ember);
+}
+/* Aparelho em duas camadas (moldura + tela), com raios concêntricos. */
+.device {
+  justify-self: center;
+  width: min(100%, 22rem);
+  border-radius: 2.25rem;
+  padding: 0.4rem;
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+  box-shadow:
+    0 0 0 1px var(--hair),
+    0 50px 90px -50px rgb(35 23 15 / 0.55);
+}
+.deviceCore {
+  height: 28rem;
+  overflow: hidden;
+  border-radius: calc(2.25rem - 0.4rem);
+  background: var(--card);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.8);
+}
+
+/* ---------------------------------------------------------------- faixa de fotos */
+.stripWrap {
+  position: relative;
+  z-index: 2;
+  overflow-x: clip;
+  padding-block: 3rem 2rem;
+}
+.strip {
+  display: flex;
+  width: max-content;
+  gap: 1rem;
+  padding-inline: 1rem;
+}
+.stripItem {
+  position: relative;
+  width: clamp(10rem, 22vw, 17.5rem);
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  box-shadow: 0 30px 60px -36px rgb(35 23 15 / 0.5);
+}
+.stripItem:nth-child(even) {
+  translate: 0 2rem;
+}
+
+/* ---------------------------------------------------------------- cartões */
+.bento {
+  margin-top: 3rem;
+  display: grid;
+  gap: 1rem;
+}
+@media (min-width: 768px) {
+  .bento {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1.25rem;
+  }
+  .cardWide {
+    grid-column: span 2;
+  }
+  .cardFull {
+    grid-column: 1 / -1;
+  }
+}
+.card {
+  border-radius: 2rem;
+  padding: 0.375rem;
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+  box-shadow: 0 0 0 1px var(--hair);
+}
+.cardCore {
+  height: 100%;
+  border-radius: calc(2rem - 0.375rem);
+  padding: 1.5rem;
+  background: var(--card);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.9),
+    0 20px 40px -32px rgb(35 23 15 / 0.35);
+}
+.cardIcon {
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--ember);
+  background: var(--ember-soft);
+}
+
+/* ---------------------------------------------------------------- fecho */
+.finale {
+  position: relative;
+  z-index: 2;
+  padding-block: 6rem 2.5rem;
+  background: radial-gradient(60% 50% at 50% 30%, color-mix(in oklab, var(--mustard) 18%, transparent), transparent 70%);
+}
+.finaleChar {
+  width: 8rem;
+  height: 8rem;
+  border-radius: 999px;
+  background: var(--ember-soft);
+  box-shadow:
+    0 0 0 6px var(--card),
+    0 30px 60px -30px rgb(35 23 15 / 0.5);
+}
+.finaleTitle {
+  margin-top: 1.5rem;
+  font-size: clamp(4.5rem, 20vw, 11rem);
+  line-height: 0.9;
+  letter-spacing: -0.05em;
+}
+
+.toast {
+  position: fixed;
+  bottom: 1rem;
+  left: 50%;
+  z-index: 40;
+  max-width: calc(100vw - 2rem);
+  translate: -50% 0;
+  border-radius: 999px;
+  padding: 0.75rem 1.25rem;
+  font-size: 0.875rem;
+  color: #fff;
+  background: var(--destructive);
+  box-shadow: 0 20px 40px -20px rgb(0 0 0 / 0.5);
+}
+
+/* ---------------------------------------------------------------- entrada ao carregar (só transform) */
+@media (prefers-reduced-motion: no-preference) {
+  .rise {
+    animation: rise 900ms var(--ease-out) both;
+    animation-delay: var(--delay, 0ms);
+  }
+  .float1,
+  .float2,
+  .float3 {
+    animation: settle 1100ms var(--ease-out) both;
+  }
+  .float2 {
+    animation-delay: 120ms;
+  }
+  .float3 {
+    animation-delay: 240ms;
+  }
+  .dustOut .ch {
+    animation: assemble 900ms var(--ease-out) both;
+    animation-delay: calc(var(--d) * 420ms);
+  }
+}
+@keyframes rise {
+  from {
+    transform: translateY(18px);
+  }
+}
+@keyframes settle {
+  from {
+    transform: translateY(40px) scale(0.96);
+  }
+}
+/* A chegada do título mexe só na posição: o texto já está pintado no primeiro quadro (LCP intacto). */
+@keyframes assemble {
+  from {
+    transform: translateY(0.35em) rotate(calc(var(--r) * 0.15));
+  }
+}
+
+/* ================================================================ movimento ligado à rolagem */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    /* Herói: cada letra vira poeira e sobe, da esquerda para a direita, conforme a página desce.
+       A chegada (assemble, por tempo) e a poeira (dust, pela rolagem) somam no mesmo transform. */
+    .dustOut .ch {
+      animation:
+        assemble 900ms var(--ease-out) both calc(var(--d) * 420ms),
+        dust linear both;
+      animation-timeline: auto, scroll(root);
+      animation-range:
+        normal,
+        calc(var(--d) * 26svh + 2svh) calc(var(--d) * 26svh + 46svh);
+      animation-composition: replace, add;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .dustOut .ch {
+        animation-name: assemble, dustBlur;
+      }
+    }
+
+    .hero .glow {
+      animation: fadeOut linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0 60svh;
+    }
+    .collagePhoto {
+      animation: drift1 linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0 100svh;
+    }
+    .collageSmall {
+      animation: drift2 linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0 100svh;
+    }
+    .collageReview {
+      animation: drift3 linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0 100svh;
+    }
+    .scrollHint {
+      position: absolute;
+      bottom: 1.25rem;
+      left: 50%;
+      display: block;
+      translate: -50% 0;
+      font-size: 0.6875rem;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--muted-foreground);
+      animation: fadeOut linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0 12svh;
+    }
+
+    /* Manifesto: preso na tela, cada palavra acende na sua vez. */
+    .manifestoWrap {
+      height: 240svh;
+      padding-block: 0;
+      view-timeline: --mani block;
+    }
+    .manifestoStage {
+      position: sticky;
+      top: 0;
+      height: 100svh;
+    }
+    .lit {
+      animation: lightUp linear both;
+      animation-timeline: --mani;
+      animation-range: contain var(--s) contain var(--e);
+    }
+
+    /* Cenas: o trecho preso é dividido em 4; cada cena entra, se completa e sai no seu quarto. */
+    .stageWrap {
+      height: 520svh;
+      padding-block: 0;
+      view-timeline: --stage block;
+    }
+    .stage {
+      position: sticky;
+      top: 0;
+      height: 100svh;
+      gap: 0;
+      padding-top: 5.5rem;
+    }
+    .scenes {
+      position: relative;
+      flex: 1;
+      display: block;
+    }
+    .scene {
+      position: absolute;
+      inset: 0 1rem;
+      align-content: center;
+      animation: sceneMid linear both;
+      animation-timeline: --stage;
+      animation-range: contain calc(var(--i) * 25%) contain calc(var(--i) * 25% + 25%);
+    }
+    .scene:first-child {
+      animation-name: sceneFirst;
+    }
+    .scene:last-child {
+      animation-name: sceneLast;
+    }
+    .rail {
+      display: flex;
+    }
+    .rail span {
+      animation: fill linear both;
+      animation-timeline: --stage;
+      animation-range: contain calc(var(--i) * 25%) contain calc(var(--i) * 25% + 25%);
+    }
+    .step,
+    .pop {
+      animation: stepIn linear both;
+      animation-timeline: --stage;
+      animation-range: contain calc(var(--i) * 25% + var(--a) * 0.25) contain calc(var(--i) * 25% + var(--a) * 0.25 + 2.5%);
+    }
+    .pop {
+      animation-name: popIn;
+    }
+    .write {
+      animation: write linear both;
+      animation-timeline: --stage;
+      animation-range: contain calc(var(--i) * 25% + 8%) contain calc(var(--i) * 25% + 14%);
+    }
+    .zoom {
+      animation: zoomIn linear both;
+      animation-timeline: --stage;
+      animation-range: contain calc(var(--i) * 25%) contain calc(var(--i) * 25% + 25%);
+    }
+    .rise2 {
+      animation: riseUp linear both;
+      animation-timeline: --stage;
+      animation-range: contain calc(var(--i) * 25%) contain calc(var(--i) * 25% + 8%);
+    }
+
+    /* Faixa de fotos: anda de lado enquanto atravessa a tela; as fotos alternadas sobem mais. */
+    .strip {
+      animation: slide linear both;
+      animation-timeline: view();
+      animation-range: cover 0% cover 100%;
+    }
+    .stripItem {
+      animation: bob linear both;
+      animation-timeline: view();
+    }
+
+    /* Cartões: sobem em cascata ao entrar. */
+    .card {
+      animation: cardIn linear both;
+      animation-timeline: view();
+      animation-range: entry calc(5% + var(--k) * 4%) entry calc(75% + var(--k) * 4%);
+    }
+
+    /* Fecho: as letras do "Bora?" chegam espalhadas e se juntam. */
+    .finaleTitle {
+      view-timeline: --fim block;
+    }
+    .dustIn .ch {
+      animation: gather linear both;
+      animation-timeline: --fim;
+      animation-range: entry calc(var(--d) * 30%) cover calc(30% + var(--d) * 18%);
+    }
+    .finaleChar {
+      animation: popIn linear both;
+      animation-timeline: view();
+      animation-range: entry 20% cover 35%;
+    }
+  }
+}
+
+@media (max-width: 767px) {
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      .stageWrap {
+        height: 480svh;
+      }
+      .stage {
+        padding-top: 4.75rem;
+      }
+      .scene {
+        align-content: start;
+        padding-top: 1rem;
+        gap: 1rem;
+      }
+      .sceneText p:last-child {
+        display: none;
+      }
+      .deviceCore {
+        height: min(28rem, calc(100svh - 17rem));
+      }
+      /* Cartões empilhados: cada um entra quando chega, sem a cascata do desktop. */
+      .card {
+        animation-range: entry 5% entry 75%;
+      }
+    }
+  }
+}
+
+@keyframes dust {
+  to {
+    transform: translate3d(var(--dx), var(--dy), 0) rotate(var(--r)) scale(0.4);
+    opacity: 0;
+  }
+}
+@keyframes dustBlur {
+  to {
+    transform: translate3d(var(--dx), var(--dy), 0) rotate(var(--r)) scale(0.4);
+    opacity: 0;
+    filter: blur(6px);
+  }
+}
+@keyframes gather {
+  from {
+    transform: translate3d(calc(var(--dx) * -0.6), calc(var(--dy) * -0.5), 0) rotate(var(--r)) scale(1.6);
+    opacity: 0;
+  }
+  60% {
+    opacity: 1;
+  }
+}
+@keyframes fadeOut {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes drift1 {
+  to {
+    transform: translateY(-12svh) rotate(-4deg);
+  }
+}
+@keyframes drift2 {
+  to {
+    transform: translateY(-30svh) rotate(8deg);
+  }
+}
+@keyframes drift3 {
+  to {
+    transform: translateY(-22svh) translateX(-1rem);
+  }
+}
+@keyframes lightUp {
+  from {
+    opacity: 0.12;
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+@keyframes sceneFirst {
+  0%,
+  82% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-5%) scale(0.97);
+  }
+}
+@keyframes sceneMid {
+  0% {
+    opacity: 0;
+    transform: translateY(6%) scale(0.97);
+  }
+  16%,
+  82% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-5%) scale(0.97);
+  }
+}
+@keyframes sceneLast {
+  0% {
+    opacity: 0;
+    transform: translateY(6%) scale(0.97);
+  }
+  16%,
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes stepIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+@keyframes popIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes write {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes zoomIn {
+  from {
+    transform: scale(1.18);
+  }
+}
+@keyframes riseUp {
+  from {
+    transform: translateY(30%);
+  }
+}
+@keyframes slide {
+  from {
+    transform: translateX(4vw);
+  }
+  to {
+    transform: translateX(calc(-100% + 96vw));
+  }
+}
+@keyframes bob {
+  from {
+    transform: translateY(calc(var(--k) * 1.5rem));
+  }
+  to {
+    transform: translateY(calc(var(--k) * -1.5rem));
+  }
+}
+@keyframes cardIn {
+  from {
+    opacity: 0;
+    transform: translateY(48px) scale(0.98);
+  }
+}

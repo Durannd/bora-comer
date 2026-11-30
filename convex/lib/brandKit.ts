@@ -115,6 +115,19 @@ export function colorsFromPalette(swatches: Swatch[]): BrandColors {
   return { primary: normHex(primary), secondary: normHex(secondary), accent: normHex(accent), background: normHex(background), text: normHex(text) };
 }
 
+/**
+ * Cores a partir só das que vieram (ex.: sugestão com principal e secundária): as que faltam saem de tons
+ * da própria principal, nunca da paleta padrão da plataforma. Texto sempre legível sobre o fundo.
+ */
+export function completeColors(colors: Partial<BrandColors>): Required<BrandColors> {
+  const ok = (k: keyof BrandColors) => (isHex(colors[k]) ? normHex(colors[k]!) : undefined);
+  const primary = ok("primary") ?? DEFAULT_BRAND_COLORS.primary;
+  const secondary = ok("secondary") ?? mixHex(primary, "#000000", 0.35);
+  const accent = ok("accent") ?? mixHex(secondary, "#FFFFFF", 0.3);
+  const background = ok("background") ?? mixHex(primary, "#FFFFFF", 0.94);
+  return fullColors({ primary, secondary, accent, background, text: ok("text") ?? INK });
+}
+
 /** Cores completas e válidas (padrões nas que faltam; texto sempre legível sobre o fundo). */
 export function fullColors(colors?: Partial<BrandColors> | null): Required<BrandColors> {
   const pick = (k: keyof BrandColors) => (isHex(colors?.[k]) ? normHex(colors![k]!) : DEFAULT_BRAND_COLORS[k]!);
@@ -319,7 +332,7 @@ export const SUGGEST_SCHEMA = {
 } as const;
 
 export const SUGGEST_SYSTEM = `Você é diretora de arte de pequenos negócios. Olhe a foto de perfil (geralmente a logo) e os últimos posts do Instagram e descreva a identidade visual que JÁ existe, sem inventar uma nova.
-Responda em JSON: colors (hex #RRGGBB: primary = cor mais marcante da logo; secondary e accent = outras cores que se repetem; background = fundo claro que combina; text = cor escura de texto); fontPair (um dos ids: ${FONT_PAIRS.map((p) => `${p.id} = ${p.label.toLowerCase()}`).join(", ")}); photoStyle (1 frase: luz, fundo, ângulo, enquadramento que se repetem); voice (1 frase: o jeito de falar das legendas); dos e donts (até 4 itens curtos cada, sobre o visual); motifs (selos, padrões, ícones que se repetem, até 4); weak = true se houver menos de 3 posts ou nenhum padrão claro.
+Responda em JSON: colors (hex #RRGGBB: primary = a cor viva mais marcante da logo e dos posts (evite preto ou marrom muito escuro quando houver uma cor viva; essas vão em text); secondary e accent = outras cores que se repetem; background = fundo claro que combina; text = cor escura de texto; preencha as 5); fontPair (um dos ids: ${FONT_PAIRS.map((p) => `${p.id} = ${p.label.toLowerCase()}`).join(", ")}); photoStyle (1 frase: luz, fundo, ângulo, enquadramento que se repetem); voice (1 frase: o jeito de falar das legendas); dos e donts (até 4 itens curtos cada, sobre o visual); motifs (selos, padrões, ícones que se repetem, até 4); weak = true se houver menos de 3 posts ou nenhum padrão claro.
 Frases curtas, em português do Brasil, sem travessão.`;
 
 const strList = (v: unknown, max = 6) =>
@@ -336,7 +349,7 @@ const str = (v: unknown, max = 300) => (typeof v === "string" && v.trim() ? v.re
 export function sanitizeSuggestion(raw: unknown): { kit: Partial<BrandKit>; weak: boolean } {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const rc = (r.colors && typeof r.colors === "object" ? r.colors : {}) as Record<string, unknown>;
-  const colors = isHex(rc.primary) ? fullColors(rc as Partial<BrandColors>) : undefined;
+  const colors = isHex(rc.primary) ? completeColors(rc as Partial<BrandColors>) : undefined;
   const pair = FONT_PAIRS.find((p) => p.id === r.fontPair);
   const kit: Partial<BrandKit> = {
     ...(colors && { colors }),
@@ -375,7 +388,7 @@ export function themePrompt(kit: BrandKit | null | undefined, existing: Carousel
     kit?.motifs?.length ? `Elementos da casa: ${kit.motifs.join(", ")}.` : "",
     `Estilos de layout (layout): ${LOOK_IDS.map((id) => `${id} (${LOOKS[id].hint.toLowerCase()})`).join("; ")}.`,
     `Temas que já existem (faça diferente deles): ${existing.map((t) => `${t.name} [${t.layout ?? "classico"}, ${t.colors.primary}/${t.colors.background}]`).join("; ")}.`,
-    "Pode variar tons (mais claro, mais escuro) das cores da casa. text precisa ser legível sobre background. name: 1 a 3 palavras, em português.",
+    "Varie de verdade a combinação: troque qual cor da casa vira o fundo, use um tom bem mais claro ou bem mais escuro de uma delas, ou escolha um layout diferente dos existentes. text precisa ser legível sobre background. name: 1 a 3 palavras, em português.",
   ]
     .filter(Boolean)
     .join("\n");

@@ -565,7 +565,7 @@ function CorrectDialog({ m, niche, onClose }: { m: MediaRow; niche: string; onCl
               onChange={(e) => setDishes(e.target.value)}
               placeholder={food ? "Smash duplo, batata rústica" : "Corte degradê"}
             />
-            <p className="text-muted-foreground text-xs">Separe por vírgula. Use o nome do seu cardápio.</p>
+            <p className="text-muted-foreground text-xs">Separe por vírgula. Use o nome que está no seu {food ? "cardápio" : "catálogo"}.</p>
           </div>
           <div className="space-y-1">
             <Label htmlFor="fix-description">Descrição</Label>

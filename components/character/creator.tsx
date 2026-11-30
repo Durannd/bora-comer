@@ -1245,7 +1245,7 @@ function PersonalityPanel({
         <Textarea
           rows={4}
           value={bordoes}
-          placeholder={"Bora comer?\nSaiu quentinho agora!"}
+          placeholder={"Ex.: Bora?\nFeito com carinho pra você!"}
           onChange={(e) => {
             setBordoes(e.target.value);
             const list = e.target.value.split("\n");

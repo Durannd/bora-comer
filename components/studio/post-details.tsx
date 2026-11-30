@@ -314,12 +314,12 @@ export function PostDetails({ a, business, profileText }: { a: PostActions; busi
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => downloadPostText(post, handle ?? "Bora Comer")}
+            onClick={() => downloadPostText(post, handle ?? business.name)}
             aria-label="Baixar legenda e cortes"
           >
             <Download /> Legenda e cortes
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => downloadPostIcs(post, handle ?? "Bora Comer")} aria-label="Adicionar à agenda">
+          <Button variant="ghost" size="sm" onClick={() => downloadPostIcs(post, handle ?? business.name)} aria-label="Adicionar à agenda">
             <CalendarPlus /> Agenda (.ics)
           </Button>
         </div>

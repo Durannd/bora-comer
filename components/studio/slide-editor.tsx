@@ -506,7 +506,7 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
             <MediaPicker
               media={media}
               onlyImages
-              title="Escolha uma foto para colocar por cima (ex.: outro prato)"
+              title="Escolha uma foto para colocar por cima (ex.: outro produto)"
               onPick={(m) => {
                 const H = ASPECTS[draft.aspect].h / ASPECTS[draft.aspect].w;
                 // Caixa quadrada na tela: h é fração da altura do slide.

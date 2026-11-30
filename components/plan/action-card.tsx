@@ -363,7 +363,7 @@ function AgentLog({
         type="button"
         onClick={onClose}
         aria-label="Fechar o que o agente fez"
-        className="text-background/60 hover:text-background absolute top-1.5 right-1.5 grid size-7 place-items-center"
+        className="text-background/60 hover:text-background absolute top-1.5 right-1.5 grid size-7 place-items-center after:absolute after:-inset-2 after:content-['']"
       >
         <X className="size-3.5" aria-hidden="true" />
       </button>

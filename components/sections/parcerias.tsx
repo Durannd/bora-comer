@@ -106,7 +106,7 @@ function CreatorCard({ creator }: { creator: Doc<"creators"> }) {
         </span>
         <button
           aria-label={`Descartar ${creator.name}`}
-          className="text-muted-foreground hover:text-foreground touch-hit rounded-md p-1"
+          className="text-muted-foreground hover:text-foreground touch-hit grid place-items-center rounded-md p-1 max-md:size-11"
           onClick={async () => {
             try {
               await dismiss({ id: creator._id });

@@ -278,7 +278,7 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
                         href={e.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-ember shrink-0"
+                        className="text-ember touch-hit grid shrink-0 place-items-center max-md:-my-3 max-md:size-11"
                         aria-label={`Abrir fonte: ${e.source}`}
                       >
                         <ExternalLink className="size-3" />

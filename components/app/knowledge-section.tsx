@@ -70,7 +70,7 @@ export function KnowledgeSection({ businessId }: { businessId: Id<"businesses"> 
                     {canEdit && (
                       <button
                         aria-label={`Remover: ${i.text}`}
-                        className="text-muted-foreground hover:text-destructive touch-hit rounded-md p-1"
+                        className="text-muted-foreground hover:text-destructive touch-hit grid place-items-center rounded-md p-1 max-md:-my-2 max-md:size-11"
                         onClick={() => remove({ id: i._id }).catch((e) => toast.error(errorMessage(e, "Não foi possível remover")))}
                       >
                         <Trash2 className="size-3.5" />

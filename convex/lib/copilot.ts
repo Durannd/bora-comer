@@ -222,6 +222,11 @@ export const TOOLS: ToolDef[] = [
   },
   { name: "links_rastreados", description: "Cliques nos links rastreados de WhatsApp (por post/ação) nos últimos dias." },
   {
+    name: "perfil_do_negocio",
+    description:
+      "O2: o que já está no perfil do negócio, o que falta e o link para o dono atualizar conversando (fala livre, áudio e links, com perguntas prontas). Use quando ele quiser completar ou mudar o perfil (horário, o que vende, ofertas, público, jeito de falar, cores) ou contar sobre o negócio.",
+  },
+  {
     name: "enviar_previa_whatsapp",
     description:
       "Manda no WhatsApp de quem está conversando a prévia de um post (vídeo do Reel ou imagens dos slides + legenda) com botões Aprovar e publicar / Rejeitar. Use quando pedirem para ver o post no WhatsApp.",
@@ -880,6 +885,8 @@ export function summarizeResult(name: string, result: unknown): string {
       return `leu ${plural(n("itens") ?? 0, "item", "itens")} da base`;
     case "status_integracoes":
       return "checou as integrações";
+    case "perfil_do_negocio":
+      return `viu o perfil (${n("faltando") ?? 0} pontos faltando)`;
     case "execucoes_agentes":
       return `viu ${plural(n("total") ?? 0, "execução", "execuções")}`;
     case "economia_de_trabalho":

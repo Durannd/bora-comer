@@ -406,8 +406,8 @@ describe("whatsapp · mídia", () => {
     expect(media).toHaveLength(1);
     expect(media[0]).toMatchObject({ businessId: ids.real, kind: "image", contentType: "image/jpeg", status: "pronto" });
     expect(media[0].storageId).toBeTruthy();
-    // Primeiro o recebido; quando a Nina termina de assistir, a confirmação do que ela viu.
-    expect(sent.at(-2)?.text).toMatch(/Recebi a foto/);
+    // QA-T8 (C15): uma confirmação só, quando a Nina termina de olhar.
+    expect(sent.filter((m) => /Recebi a foto/.test(m.text ?? ""))).toEqual([]);
     expect(sent.at(-1)?.text).toMatch(/^Guardei na sua galeria: parece ser/);
   });
 

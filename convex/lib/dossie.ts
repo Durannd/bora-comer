@@ -95,6 +95,16 @@ export const THEME_LABEL: Record<string, string> = {
   cobranca: "cobrança",
   horario: "horário",
   geral: "geral",
+  // N15: temas de serviços, loja e genéricos.
+  resultado: "resultado",
+  agendamento: "agendamento",
+  higiene: "higiene",
+  profissional: "profissional",
+  produto: "produto",
+  variedade: "variedade",
+  troca: "troca/devolução",
+  prazo: "prazo",
+  qualidade: "qualidade",
 };
 const themeLabel = (t: string) => THEME_LABEL[t] ?? t.replace(/_/g, " ");
 const INTENT_LABEL: Record<string, string> = { descoberta: "onde comer", prato: "prato", atributo: "atributo", marca: "marca" };

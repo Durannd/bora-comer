@@ -8,6 +8,7 @@ import { EMPTY_LIBRARY_MESSAGE, LIBRARY_ANALYZING_MESSAGE } from "./protect";
 import { CLARIFY_RULES, isBareConfirm, isBareNegative } from "./ambiguity";
 import { WRITING_STYLE } from "./writingStyle";
 import { plural } from "../../lib/plural";
+import { fitsOpeningHours, type OpeningHours } from "./openingHours";
 
 const ROLE_LABEL = Object.fromEntries(Object.entries(ROLE_INFO).map(([k, v]) => [k, v.label])) as Record<Role, string>;
 
@@ -542,6 +543,12 @@ const T7_RULES = [
   "Narração: não existe ferramenta de narração e ela não é texto do post (nunca mude título, legenda ou slide para \"pôr narração\"). Ela sai sozinha no Reel com a voz do personagem ativo, configurado no Estúdio; sem personagem com voz, o Reel fica só com a legenda. Explique isso e ofereça o caminho (Estúdio). Narração não depende do Facebook nem da Página, e o dono não grava a narração.",
 ].join("\n");
 
+// QA-T8: achados abertos do QA (C11 semana com números; post renomeado achado pelo id).
+const T8_RULES = [
+  '"Como tá/foi a semana", "me diz como tá a semana", "como estão as coisas" = NÚMEROS da semana, mesmo dentro de um pedido com outras tarefas: chame analytics_instagram, posts_e_metricas e resumo_avaliacoes na mesma volta e responda com posts publicados, alcance e avaliações (nota e quantas). plano_da_semana é só para "o que falta fazer/o que tem no plano".',
+  "Post já citado nesta conversa (lista posts_desta_conversa): use o id de lá, mesmo que o dono chame o post pelo título antigo (ele pode ter sido renomeado agora há pouco); não busque de novo pelo título nem diga que não achou.",
+].join("\n");
+
 const POST_FLOW_RULES = [
   'Fluxo de post: "me mostra/manda o post X" = chame enviar_previa_whatsapp na hora (sem perguntar "quer ver?"); com dois parecidos, mostre o que ainda espera aprovação.',
   '"Link do post": publicado = o link que posts_e_metricas trouxe; agendado ou esperando OK = diga que ainda não saiu e quando sai (dia e hora), e que o link chega aqui quando publicar. gerar_link_whatsapp é só para "link de WhatsApp/rastreado".',
@@ -552,7 +559,17 @@ const POST_FLOW_RULES = [
 
 export function buildSystemPrompt(
   business: { name: string; niche: string; neighborhood: string; city: string },
-  context: { recentWork?: string; diary?: string; role?: Role; channel?: string; prefs?: string; now?: number; lastTurn?: string } = {},
+  context: {
+    recentWork?: string;
+    diary?: string;
+    role?: Role;
+    channel?: string;
+    prefs?: string;
+    now?: number;
+    lastTurn?: string;
+    /** QA-T8: posts mexidos nesta conversa (id, título de agora e o antigo). */
+    threadPosts?: string;
+  } = {},
 ): string {
   return [
     ...(context.now !== undefined ? [nowLine(context.now)] : []),
@@ -608,6 +625,9 @@ export function buildSystemPrompt(
     T6_RULES,
     // QA-T7: achados do QA do chat.
     T7_RULES,
+    // QA-T8: semana com números; post renomeado achado pelo id.
+    T8_RULES,
+    ...(context.threadPosts ? [`Posts desta conversa: ${wrapUntrusted("posts_desta_conversa", short(context.threadPosts, 700))}`] : []),
     ...(context.prefs ? [`Preferências do dono (configuração do app, valem sempre): ${context.prefs}`] : []),
     ...(context.recentWork ? [`Feito recentemente: ${wrapUntrusted("feito_recentemente", short(context.recentWork, 600))}`] : []),
     ...(context.diary ? [`Diário de hoje (anotado pelo dono): ${wrapUntrusted("diario", short(context.diary, 400))}`] : []),
@@ -621,6 +641,40 @@ const BRT_OFFSET_MS = 3 * 3600000;
 /** "AAAA-MM-DDTHH:MM" no horário de Brasília (o formato que reagendar_post aceita). */
 export function brtIso(ms: number): string {
   return new Date(ms - BRT_OFFSET_MS).toISOString().slice(0, 16);
+}
+
+/** "AAAA-MM-DD" no fuso de Brasília (QA 30/11 · M9: prazo 23:59 BRT não vira o dia seguinte em UTC). */
+export function brtDay(ms: number): string {
+  return brtIso(ms).slice(0, 10);
+}
+
+// ---------- QA 30/11 · M10 · horário de funcionamento no agendamento pelo chat ----------
+
+const WEEKDAY_LONG = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+const brtWeekday = (ms: number) => new Date(ms - BRT_OFFSET_MS).getUTCDay();
+
+/**
+ * "sábado" sem hora num dia em que a casa não abre: o próprio dia (se abre) ou o próximo dia aberto em até
+ * 7 dias, na mesma hora. Sem horário de funcionamento lido nos Fatos da casa: o próprio dia.
+ */
+export function nextOpenDay(dayTs: number, hours: OpeningHours | null | undefined): number {
+  if (!hours) return dayTs;
+  for (let d = 0; d < 7; d++) {
+    const t = dayTs + d * 86400000;
+    if ((hours[brtWeekday(t)] ?? []).length) return t;
+  }
+  return dayTs;
+}
+
+/**
+ * Aviso do cartão quando o horário cai com a casa fechada. `movedFrom`: o dia pedido (sem hora) estava
+ * fechado e o cartão já foi para o próximo dia aberto. Horário explícito fora do funcionamento não é
+ * bloqueado (o dono escolheu): só avisa.
+ */
+export function openingHoursNote(at: number, hours: OpeningHours | null | undefined, movedFrom?: number): string {
+  if (movedFrom !== undefined && brtWeekday(movedFrom) !== brtWeekday(at))
+    return ` (${WEEKDAY_LONG[brtWeekday(movedFrom)]} a casa não abre: passei para o próximo dia aberto)`;
+  return fitsOpeningHours(at, hours) ? "" : " (atenção: pelo seu horário de funcionamento, a casa está fechada nesse horário)";
 }
 
 /** Data e hora de agora para o modelo calcular "hoje às 19h", "amanhã", "daqui a 2 horas". */
@@ -681,7 +735,9 @@ export function emptyAnswerFallback(hasPending: boolean, lastWriteError?: { tool
   if (hasPending) return "Posso fazer isso por você? Confirme no cartão abaixo.";
   if (lastWriteError) {
     const what = WRITE_FAIL_LABEL[lastWriteError.tool] ?? "fazer isso";
-    return `Não consegui ${what}: ${lastWriteError.erro.replace(/[.!\s]+$/, "")}.`;
+    // A5: o erro traz a dica para o modelo ("…; pergunte para quando"): ao dono vai só o motivo.
+    const why = ownerError(lastWriteError.erro);
+    return why ? `Não consegui ${what}: ${why}.` : `Não consegui ${what} agora, nada mudou.`;
   }
   return "Não consegui montar uma resposta agora. Pode reformular?";
 }
@@ -773,7 +829,7 @@ export function compactReviews(rows: ReviewLike[], args: Record<string, unknown>
       nota: s.rating ?? null,
       sentimento: s.sentiment ?? sentimentFromRating(s.rating) ?? null,
       temas: s.themes ?? [],
-      data: new Date(s.date).toISOString().slice(0, 10),
+      data: brtDay(s.date),
       texto: short(s.text),
       resposta: s.replyStatus === "aprovada" ? "aprovada" : s.replyDraft ? "rascunho" : "sem",
     })),
@@ -791,17 +847,17 @@ export function summarizeResult(name: string, result: unknown): string {
     case "resumo_avaliacoes":
       return `leu o resumo de ${plural(n("total") ?? 0, "avaliação", "avaliações")}`;
     case "concorrentes":
-      return `olhou ${n("itens") ?? 0} concorrentes`;
+      return `olhou ${plural(n("itens") ?? 0, "concorrente", "concorrentes")}`;
     case "insights":
-      return `leu ${n("itens") ?? 0} insights`;
+      return `leu ${plural(n("itens") ?? 0, "análise", "análises")}`;
     case "tendencias":
-      return `viu ${n("total") ?? 0} tendências`;
+      return `viu ${plural(n("total") ?? 0, "tendência", "tendências")}`;
     case "plano_da_semana":
       return `abriu o plano (${n("total") ?? 0} ações)`;
     case "posts_e_metricas":
       return `consultou ${plural(n("total") ?? 0, "post", "posts")}`;
     case "aprendizados":
-      return `leu ${n("itens") ?? 0} aprendizados`;
+      return `leu ${plural(n("itens") ?? 0, "aprendizado", "aprendizados")}`;
     case "analytics_instagram":
       return r.conectado === false
         ? "Instagram não conectado"
@@ -811,13 +867,13 @@ export function summarizeResult(name: string, result: unknown): string {
     case "visibilidade_ia":
       return r.score === undefined ? "sem medição de visibilidade" : `viu a visibilidade em IA`;
     case "criadores":
-      return `viu ${n("total") ?? 0} criadores`;
+      return `viu ${plural(n("total") ?? 0, "criador", "criadores")}`;
     case "base_conhecimento":
-      return `leu ${n("itens") ?? 0} itens da base`;
+      return `leu ${plural(n("itens") ?? 0, "item", "itens")} da base`;
     case "status_integracoes":
       return "checou as integrações";
     case "execucoes_agentes":
-      return `viu ${n("total") ?? 0} execuções`;
+      return `viu ${plural(n("total") ?? 0, "execução", "execuções")}`;
     case "economia_de_trabalho":
       return "calculou o trabalho poupado";
     case "feito_recentemente":
@@ -1306,18 +1362,110 @@ export function failedActionLine(tool: string, erro: string, args?: string): str
     const what = (offer[1].includes("%") && asked ? asked : offer[1]).trim();
     return `Não pus “${what}” na legenda porque ${what} não está nas suas ofertas cadastradas. Quer cadastrar essa oferta?`;
   }
-  const why = (/…$/.test(erro.trim()) ? "" : erro)
-    .split(/;\s*/)[0]
-    .replace(/\b(?:use|chame)\b.*$/i, "")
-    .replace(/\s*[:,]\s*$/, "")
-    .trim();
-  const clean = isToolTalkLoose(why) ? "" : why;
+  const clean = /…$/.test(erro.trim()) ? "" : ownerError(erro);
   const action = ACTION_NAME[tool] ?? "fazer isso";
   return clean ? `Não consegui ${action}: ${clean}.`.replace(/\.\.$/, ".") : `Não consegui ${action} agora, nada mudou.`;
 }
 const isToolTalkLoose = (t: string) => /`|\b[a-z]+_[a-z][a-z_]*\b/.test(t.replace(/https?:\/\/\S+/g, " ").replace(/#[\p{L}\p{N}_]+/gu, " "));
 
+// ---------- QA 30/11 · A5 · erro de ferramenta em texto de dono ----------
+// O erro da ferramenta traz a dica para o modelo ("…; pergunte para quando ele quer agendar", "use um id de
+// tendencias", "(status: agendado)"). No "Não deu:" do cartão e no texto de reserva, só o motivo.
+
+/** Trecho que é ordem para o modelo, não motivo para o dono. */
+const MODEL_DIRECTIVE =
+  /^\s*(?:use|usar|chame|pergunte|proponha|lembre|responda|anote|guarde|escreva|explique|mande|n[ãa]o\s+(?:chame|reescreva|proponha))(?![\p{L}])/iu;
+/** Fala do dono em 3ª pessoa ("o dono pediu…", "a mensagem do dono…"): é para o modelo. */
+const ABOUT_OWNER = /\b(?:mensagem do dono|o dono (?:pediu|disse|contou|escreveu)|lembre-o)\b/i;
+const POST_STATUS_TEXT: Record<string, string> = {
+  rascunho: "ainda é rascunho",
+  aprovacao: "está esperando aprovação",
+  agendado: "já foi aprovado e está agendado",
+  publicando: "está sendo publicado agora",
+  publicado: "já foi publicado",
+  rejeitado: "foi rejeitado",
+};
+
+/**
+ * O motivo do erro como o dono lê: sem a parte que é instrução ao modelo, sem nome de ferramenta e com o
+ * status do post em palavras. Nada aproveitável: "" (quem chama usa a frase genérica).
+ */
+export function ownerError(erro: string): string {
+  const raw = erro.trim();
+  if (/AAAA-MM-DD/.test(raw)) return "não entendi o dia e a hora (diga, por exemplo, “sexta às 20h”)";
+  const withStatus = raw.replace(/\s*\(status:\s*([a-zç]+)\)/i, (_, s: string) => (POST_STATUS_TEXT[s] ? `: ele ${POST_STATUS_TEXT[s]}` : ""));
+  const parts = withStatus.split(/;\s*/);
+  const first = parts[0]
+    // "texto vazio: anote só o que o dono contou" → "texto vazio".
+    .replace(/\s*:\s*(?=(?:use|chame|pergunte|proponha|lembre|responda|anote|guarde|escreva|explique|n[ãa]o\s+(?:chame|reescreva))(?![\p{L}]))[\s\S]*$/iu, "")
+    .replace(/\b(?:use|chame)\b.*$/i, "")
+    .replace(/\s*[:,]\s*$/, "")
+    .trim();
+  // "para publicar já, chame publicar_agora" → sobra só a finalidade ("para publicar já"): nada aproveitável.
+  if (!first || /^para\s/i.test(first) || MODEL_DIRECTIVE.test(first) || ABOUT_OWNER.test(first) || isToolTalkLoose(first)) return "";
+  // O resto só fica se for motivo/próximo passo do dono ("tente de novo em instantes").
+  const rest = parts.slice(1).filter((p) => p.trim() && !MODEL_DIRECTIVE.test(p) && !ABOUT_OWNER.test(p) && !isToolTalkLoose(p));
+  return [first, ...rest].join("; ").replace(/[.!\s]+$/, "");
+}
+
 const PUBLISH_DONE = /^(aprovar_post|publicar_agora|reagendar_post)$/;
+
+// ---------- QA 30/11 · A1 · pedido de mudança sem NENHUMA ferramenta de escrita ----------
+// "coloca na legenda que abrimos domingo" → "Pronto! Coloquei na legenda…" sem ter chamado nada: a frase
+// de "feito" sai e entra o aviso honesto. Só quando a mensagem do dono PEDE uma mudança (imperativo):
+// resposta de consulta ("o post está agendado para sexta", "ontem respondi 3") não passa por aqui.
+
+/** Mensagem do dono que pede mudar/registrar/responder algo (imperativo, em qualquer lugar da frase). */
+const CHANGE_REQUEST =
+  /(?:^|[^\p{L}])(?:coloca|coloque|p[õo]e|ponha|bota|troca|troque|tira|tire|muda|mude|altera|altere|adiciona|adicione|acrescenta|acrescente|inclui|inclua|edita|edite|atualiza|atualize|corrige|corrija|remove|remova|apaga|apague|responde|responda|cadastra|cadastre|anota|anote|salva|salve|registra|registre|guarda|guarde|desliga|desligue|ativa|ative|desativa|desative|aprova|aprove|reagenda|reagende|publica|publique|rejeita|rejeite)(?![\p{L}])/iu;
+/**
+ * "Feito" em 1ª pessoa do passado (nunca particípio solto: "está agendado para sexta" é consulta). Sem
+ * "guardei/salvei": a foto/vídeo com legenda já foi guardada de verdade pelo servidor antes do turno.
+ */
+const FIRST_PERSON_DONE =
+  /(?:^|[^\p{L}])(?:adicionei|coloquei|pus|inclu[íi]|acrescentei|tirei|removi|apaguei|troquei|mudei|alterei|atualizei|editei|ajustei|corrigi|apliquei|cadastrei|anotei|registrei|aprovei|agendei|reagendei|publiquei|postei|rejeitei|respondi|configurei|liguei|desliguei|ativei|desativei)(?![\p{L}])|^\s*(?:pronto|feito|prontinho)(?![\p{L}])|\b(?:foi|est[áa]|j[áa]\s+est[áa])\s+(?:atualizad|alterad|trocad|cadastrad|respondid|anotad|adicionad|colocad|removid|corrigid|inclu[íi]d)[oa]s?\b/iu;
+/** Relato do passado ("ontem respondi 3 avaliações"): é consulta, não alegação deste turno. */
+const PAST_REPORT = /\b(?:ontem|anteontem|semana passada|m[êe]s passado|na [úu]ltima|dia \d{1,2}|em \d{1,2}\/\d{1,2})\b/i;
+
+export const NOT_DONE_YET = "Ainda não fiz isso. Quer que eu faça?";
+
+/** Pedido de mudança do dono (A1): usado para decidir se "Coloquei…" sem ferramenta é alegação. */
+/** "pode colocar…?", "consegue trocar o título?", "quero mudar a legenda": pedido com verbo no infinitivo. */
+const CHANGE_REQUEST_MODAL =
+  /(?:^|[^\p{L}])(?:pode|poderia|podia|consegue|conseguiria|d[áa]\s+(?:pra|para)|quero|queria|preciso|vamos|bora)\s+(?:(?:que\s+)?(?:voc[êe]\s+|vc\s+)?(?:me\s+)?)?(?:colocar|p[ôo]r|botar|trocar|tirar|mudar|alterar|adicionar|acrescentar|incluir|editar|atualizar|corrigir|remover|apagar|responder|cadastrar|anotar|registrar|desligar|ativar|desativar|aprovar|reagendar|publicar|rejeitar)(?![\p{L}])/iu;
+
+export const asksForChange = (question: string) => CHANGE_REQUEST.test(question) || CHANGE_REQUEST_MODAL.test(question);
+
+/** A1: tira as frases de "feito" (sem negação, pergunta nem relato do passado) e põe o aviso honesto. */
+function dropUnbackedChange(text: string): string {
+  const claim = (s: string) => {
+    if (!FIRST_PERSON_DONE.test(s) || /\?\s*$/.test(s) || PAST_REPORT.test(s)) return false;
+    const at = FIRST_PERSON_DONE.exec(s)?.index ?? 0;
+    return !CLAIM_NEGATED.test(s.slice(Math.max(0, at - 40), at + 1));
+  };
+  let dropped = false;
+  const out = text
+    .split("\n")
+    .map((line) =>
+      line
+        .split(/(?<=[.!?…])[ \t]+/)
+        .filter((s) => {
+          if (!s.trim() || !claim(s)) return true;
+          dropped = true;
+          return false;
+        })
+        .join(" "),
+    )
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  if (!dropped) return text;
+  // Elogio ao resultado ("Ficou ótimo!") de uma mudança que não aconteceu também sai.
+  const rest = out.replace(/(?:^|\s)(?:ficou|t[áa]|est[áa])\s+(?:[óo]tim[oa]|lind[oa]|top|show|perfeit[oa]|demais)[^.!?]*[.!]/gi, "").trim();
+  if (!rest) return NOT_DONE_YET;
+  // Já termina perguntando ("Quer que eu…?"): o aviso vem antes, sem uma 2ª pergunta.
+  return /\?\s*$/.test(rest) ? `Ainda não fiz isso.\n\n${rest}` : `${rest}\n\n${NOT_DONE_YET}`;
+}
 
 /**
  * C01/C04: tira do texto a frase que afirma sucesso sem lastro nas ferramentas DESTE turno.
@@ -1326,12 +1474,14 @@ const PUBLISH_DONE = /^(aprovar_post|publicar_agora|reagendar_post)$/;
  * - "Eu mesmo faço a publicação" só fica se aprovar/publicar/reagendar rodou de verdade agora.
  * `pendingCard`: há cartão esperando (o "feito" antes do toque é com dropPrematureDone).
  */
-export function dropFailedClaims(text: string, calls: TurnCall[], pendingCard = false): string {
+export function dropFailedClaims(text: string, calls: TurnCall[], pendingCard = false, question?: string): string {
   const writes = calls.filter((c) => isWriteTool(c.name));
   const ok = writes.filter((c) => c.status === "confirmada");
   const anyBacked = ok.length > 0 || pendingCard || writes.some((c) => c.status === "aguardando_confirmacao");
   const failed = writes.filter((c) => c.status === "erro" && !ok.some((o) => o.name === c.name));
   const published = ok.some((c) => PUBLISH_DONE.test(c.name));
+  // A1: pediu mudança e nenhuma escrita rodou (nem cartão): "Coloquei/Respondi/Anotei…" sai.
+  if (!failed.length && !anyBacked && question !== undefined && asksForChange(question)) text = dropUnbackedChange(text);
   if (!failed.length && (published || !PUBLISH_PROMISE.test(text))) return text;
   const failedArgs = failed.flatMap((c) => {
     const m = OFFER_ERROR.exec(c.resultSummary ?? "");
@@ -1616,6 +1766,34 @@ export const asksTrackedLink = (question: string): boolean => /\b(?:whats|zap|wp
  * O dono respondeu "ok"/"pode"/"👍" logo depois do aviso "A Nina deixou um post esperando o seu OK: X":
  * a orientação para o modelo chamar aprovar_post daquele post (o cartão pergunta quando publicar).
  */
+/**
+ * QA-T8: posts mexidos nesta conversa (ids das ferramentas, do mais recente ao mais antigo), com o título de
+ * agora e o antigo quando o próprio Boca renomeou ("Título: “A” → “B”"). "Refaz a cena 2 do bastidores"
+ * depois de virar "Chapa pegando fogo" acha o post pelo id, não pelo título que não existe mais.
+ */
+export function threadPostsLine(
+  ids: unknown[],
+  assistantTexts: string[],
+  posts: Array<{ id: string; title: string; status: string; format: string }>,
+): string | undefined {
+  const seen: string[] = [];
+  for (const id of [...ids].reverse()) if (typeof id === "string" && !seen.includes(id) && posts.some((p) => p.id === id)) seen.push(id);
+  if (!seen.length) return undefined;
+  const renames: Array<[string, string]> = [];
+  for (const t of assistantTexts) for (const m of t.matchAll(/T[íi]tulo:\s*“([^”]+)”\s*→\s*“([^”]+)”/g)) renames.push([m[1], m[2]]);
+  const STATUS: Record<string, string> = { aprovacao: "esperando OK", agendado: "agendado", publicado: "publicado", rejeitado: "rejeitado", publicando: "publicando" };
+  return seen
+    .slice(0, 6)
+    .map((id) => {
+      const p = posts.find((x) => x.id === id)!;
+      const old: string[] = [];
+      let cur = p.title;
+      for (const [from, to] of [...renames].reverse()) if (to === cur && !old.includes(from)) old.push((cur = from));
+      return `“${p.title}”${old.length ? ` (antes ${old.map((o) => `“${o}”`).join(", ")})` : ""}, ${p.format}, ${STATUS[p.status] ?? p.status}, post_id=${id}`;
+    })
+    .join("; ");
+}
+
 export function okToPostHint(question: string, lastText: string, shown: Array<{ id: string; title: string }>): string | null {
   if (!isBareConfirm(question) || shown.length !== 1 || !/esperando o seu OK/i.test(lastText)) return null;
   return `O dono respondeu "${question.trim().slice(0, 20)}" ao aviso do post ${shown[0].title}: é o OK desse post. Chame aprovar_post com post_id=${shown[0].id}, sem quando.`;

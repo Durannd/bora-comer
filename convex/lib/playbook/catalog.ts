@@ -100,7 +100,7 @@ export const PRINCIPLES: Principle[] = [
   },
   {
     id: "asmr_som",
-    nome: "Som real (ASMR)",
+    nome: "Som real do preparo",
     categoria: "sensorial",
     formatos: ["reel"],
     objetivos: [],

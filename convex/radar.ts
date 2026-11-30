@@ -41,7 +41,7 @@ const GENERAL_PRIOR = [
 export function nichePrior(niche: string): { source: string; items: Array<{ label: string; detail: string }> } {
   return isFoodNiche(niche)
     ? { source: "iFood/WGSN", items: FOOD_PRIOR }
-    : { source: "Prior geral (sem fonte externa)", items: GENERAL_PRIOR };
+    : { source: "Assuntos de sempre do segmento (sem pesquisa na web)", items: GENERAL_PRIOR };
 }
 
 const HOUR = 3600000;
@@ -183,7 +183,7 @@ export const run = internalAction({
           kind: "social",
           velocity: velocityFromTraffic(String(video.views)),
           deadline: endOfDay(now + 72 * HOUR),
-          evidence: [{ source: "YouTube", term: video.title, detail: `${video.views.toLocaleString("pt-BR")} views`, url: video.url }],
+          evidence: [{ source: "YouTube", term: video.title, detail: `${video.views.toLocaleString("pt-BR")} visualizações`, url: video.url }],
         });
       }
 
@@ -246,7 +246,7 @@ export const run = internalAction({
             c.kind === "data"
               ? (c.evidence[0].detail.split("·")[1]?.trim() ?? c.label)
               : `Conectar "${c.label}" ${food ? "ao cardápio da casa" : "aos produtos e serviços da casa"}`,
-          rationale: "Classificação heurística (sem LLM).",
+          rationale: "Classificado pelas regras básicas (sem IA).",
           keywords: business.menuHighlights.slice(0, 3).map((m) => normalizeTag(m)),
         }));
       }

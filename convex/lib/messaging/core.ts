@@ -251,7 +251,7 @@ export type ReplyData = {
 
 /** QA-T6: resposta do botão "Mudar mais". */
 export const EDIT_MORE_TEXT =
-  "Pode pedir: o texto de um slide ou cena, a foto de um slide (pela descrição), o título, as hashtags, a chamada (WhatsApp, iFood…), a ordem, tirar um slide, o estilo ou a legenda. É só escrever aqui.";
+  "Pode pedir: o texto de um slide ou cena, a foto de um slide (pela descrição), o título, as hashtags, a chamada (WhatsApp, direct…), a ordem, tirar um slide, o estilo ou a legenda. É só escrever aqui.";
 
 /** QA-T6: os botões depois de uma edição pela conversa (até 3, cabem no WhatsApp). */
 export function editedPostButtons(e: NonNullable<ReplyData["editedPost"]>): Array<{ id: string; title: string }> {

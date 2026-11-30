@@ -49,8 +49,17 @@ export const run = internalAction({
     try {
       const { business, competitors }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
       if (!hasFirecrawl() || !hasGemini()) {
-        await ctx.runMutation(internal.runs.log, { runId, line: "Sem pesquisa web configurada. Usando os concorrentes de exemplo." });
-        await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: `${competitors.length} concorrentes de exemplo` });
+        // BAIXA: concorrente cadastrado à mão é real; só o da semente (origin "seed") é de exemplo.
+        const examples = competitors.filter((c) => c.origin === "seed").length;
+        await ctx.runMutation(internal.runs.log, {
+          runId,
+          line: examples === competitors.length ? "Sem pesquisa web configurada. Usando os concorrentes de exemplo." : "Sem pesquisa web configurada. Mantive os concorrentes cadastrados.",
+        });
+        await ctx.runMutation(internal.runs.finish, {
+          runId,
+          status: "ok",
+          detail: examples === competitors.length ? `${competitors.length} concorrentes de exemplo` : `${competitors.length} concorrentes cadastrados`,
+        });
         return 0;
       }
       // Termos de busca do nicho: cardápio/delivery só para comida; para os demais, novidades e promoções.

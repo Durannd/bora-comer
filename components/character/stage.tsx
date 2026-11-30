@@ -19,7 +19,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { normalizeConfig, type Expression } from "@/convex/lib/characterCatalog";
-import { frameCharacter, type FramingFocus } from "@/convex/lib/characterFraming";
+import { frameCharacter, type FramingFocus, type FramingInsets } from "@/convex/lib/characterFraming";
 import type { CharacterConfig } from "@/convex/lib/contracts/character";
 import type { MouthKey, UpperKey, Weights } from "@/convex/lib/faceFrame";
 import {
@@ -236,8 +236,14 @@ export type StageFocus = "rosto" | "corpo";
  * Câmera para o modelo, pelas medidas reais (cabeça medida no osso Head do GLB, ou no boneco/mascote): ver
  * convex/lib/characterFraming.ts. Usada no criador, na miniatura e no Reel.
  */
-export function cameraFor(model: Pick<CharacterModel, "height" | "headY" | "headR" | "group"> | null, focus: FramingFocus, fov = 30, aspect = 1) {
-  const f = frameCharacter(model ? { ...model, ...boxOf(model.group) } : {}, focus, fov, aspect);
+export function cameraFor(
+  model: Pick<CharacterModel, "height" | "headY" | "headR" | "group"> | null,
+  focus: FramingFocus,
+  fov = 30,
+  aspect = 1,
+  insets?: FramingInsets,
+) {
+  const f = frameCharacter(model ? { ...model, ...boxOf(model.group) } : {}, focus, fov, aspect, insets);
   return { target: new THREE.Vector3(...f.target), position: new THREE.Vector3(...f.position), distance: f.distance };
 }
 
@@ -254,9 +260,12 @@ function boxOf(group: THREE.Object3D): { top: number; width: number } {
   return box;
 }
 
-function CameraRig({ model, focus }: { model: CharacterModel | null; focus: StageFocus }) {
+function CameraRig({ model, focus, safeArea }: { model: CharacterModel | null; focus: StageFocus; safeArea?: StageSafeArea }) {
   const camera = useThree((s) => s.camera);
   const aspect = useThree((s) => s.size.width / Math.max(1, s.size.height));
+  const pxHeight = useThree((s) => s.size.height);
+  const insetTop = safeArea ? safeArea.top / Math.max(1, pxHeight) : 0;
+  const insetBottom = safeArea ? safeArea.bottom / Math.max(1, pxHeight) : 0;
   const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null;
   const ownTarget = useRef(new THREE.Vector3(0, 0.6, 0));
   const goal = useRef<{ target: THREE.Vector3; dist: number; active: boolean }>({
@@ -271,11 +280,11 @@ function CameraRig({ model, focus }: { model: CharacterModel | null; focus: Stag
   useEffect(() => {
     const g = goal.current;
     const fov = (camera as THREE.PerspectiveCamera).fov ?? 30;
-    const f = cameraFor(model ? model : null, focus, fov, aspect);
+    const f = cameraFor(model ? model : null, focus, fov, aspect, { top: insetTop, bottom: insetBottom });
     g.target.copy(f.target);
     g.dist = f.distance;
     g.active = true;
-  }, [focus, height, headY, headR, aspect, camera, model]);
+  }, [focus, height, headY, headR, aspect, camera, model, insetTop, insetBottom]);
 
   useFrame((_, dt) => {
     const g = goal.current;
@@ -303,6 +312,9 @@ function darken(hex: string, k: number) {
   return `#${new THREE.Color(hex).multiplyScalar(1 - k).getHexString()}`;
 }
 
+/** Pixels cobertos por controles por cima do palco (barra em cima, expressões embaixo). */
+export type StageSafeArea = { top: number; bottom: number };
+
 export type CharacterStageProps = Omit<RigProps, "time" | "weights" | "onStatus"> & {
   size?: keyof typeof SIZES | number | "fill";
   interactive?: boolean;
@@ -314,6 +326,8 @@ export type CharacterStageProps = Omit<RigProps, "time" | "weights" | "onStatus"
   onModel?: (model: CharacterModel) => void;
   /** Fundo em gradiente (desligue para miniatura transparente). */
   background?: boolean;
+  /** Controles por cima do palco: o personagem é enquadrado só na faixa livre. */
+  safeArea?: StageSafeArea;
 };
 
 export function CharacterStage({
@@ -325,6 +339,7 @@ export function CharacterStage({
   onStatus,
   onModel,
   background = true,
+  safeArea,
   ...rig
 }: CharacterStageProps) {
   const [model, setModel] = useState<CharacterModel | null>(null);
@@ -375,12 +390,12 @@ export function CharacterStage({
             enableDamping
             dampingFactor={0.08}
             minDistance={0.25}
-            maxDistance={5}
+            maxDistance={9}
             minPolarAngle={0.35}
             maxPolarAngle={Math.PI / 1.85}
           />
         )}
-        <CameraRig model={model} focus={focus} />
+        <CameraRig model={model} focus={focus} safeArea={safeArea} />
       </Canvas>
       {status !== "ready" && (
         <div className="text-muted-foreground pointer-events-none absolute inset-0 grid place-items-center text-sm">

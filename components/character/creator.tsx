@@ -224,6 +224,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
 
   const editingRow = rows?.find((r) => r._id === editingId) ?? null;
   const kind: BaseModelKind = config ? baseModelOf(config.baseModel).kind : "boneco";
+  const noMouth = kind === "proprio" && (mouthRig === "queixo" || mouthRig === "nenhuma");
   const steps = stepsFor(kind);
   const activeStep = steps.some((s) => s.id === step) ? step : "tipo";
   const stepInfo = steps.find((s) => s.id === activeStep)!;
@@ -513,6 +514,9 @@ export default function CharacterCreator({ business }: { business: Doc<"business
               interactive
               size="fill"
               onModel={(m) => setMouthRig(m.kind === "proprio" ? (m.mouthRig ?? "nenhuma") : null)}
+              // Barra de cima (~56px) e expressões embaixo (~56px, mais o aviso do avatar sem boca): o personagem
+              // fica na faixa livre do meio, com a cabeça inteira à vista.
+              safeArea={{ top: 56, bottom: noMouth ? 100 : 56 }}
             />
           </div>
           {/* Barra do palco: desfazer, refazer, sortear, comparar e o enquadramento. */}
@@ -562,13 +566,14 @@ export default function CharacterCreator({ business }: { business: Doc<"business
               Como estava antes
             </Badge>
           )}
-          {kind === "proprio" && (mouthRig === "queixo" || mouthRig === "nenhuma") && (
-            <p className="bg-background/85 text-muted-foreground pointer-events-none absolute inset-x-3 top-14 mx-auto max-w-sm rounded-xl px-3 py-2 text-center text-xs shadow-sm backdrop-blur">
-              Este avatar não tem boca animável. Aqui o queixo acompanha a fala; no Reel ele fala pelos retratos de estúdio (gere o retrato lá embaixo, em &quot;Retrato para os Reels&quot;).
+          {/* Embaixo, logo acima das expressões: em cima ele cobria a cabeça do avatar. */}
+          {noMouth && (
+            <p className="bg-background/85 text-muted-foreground pointer-events-none absolute inset-x-3 bottom-14 mx-auto max-w-md rounded-xl px-3 py-1.5 text-center text-xs leading-snug shadow-sm backdrop-blur">
+              Este avatar veio sem boca animável: aqui o queixo acompanha a fala. No Reel ele fala pelo retrato de estúdio (lá embaixo).
             </p>
           )}
           {caption && (
-            <div className="pointer-events-none absolute inset-x-6 bottom-16 text-center">
+            <div className={cn("pointer-events-none absolute inset-x-6 text-center", noMouth ? "bottom-28" : "bottom-16")}>
               <span className="bg-foreground/85 text-background inline-block rounded-2xl px-4 py-2 text-sm font-semibold shadow-lg">{caption}</span>
             </div>
           )}
@@ -810,6 +815,8 @@ export default function CharacterCreator({ business }: { business: Doc<"business
         // Gera a partir do personagem do palco: foto 3D nova e salvo antes, sempre.
         prepare={saveForPortrait}
         characterId={editingId}
+        savedNeutro={editingRow?.portraitUrls?.neutro ?? null}
+        savedKit={Boolean(editingRow?.faceKit)}
       />
 
       {editingRow && (

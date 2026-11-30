@@ -123,6 +123,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "ingest/store.recentRuns": "read",
   "ingest/store.latestSeo": "read",
   "trends.list": "read",
+  "trends.research": "read", // R1: quando a pesquisa dos 30 dias rodou + sugestões de busca do Google (dado público)
   "trends.dismiss": "conteudo_criar",
   "trends.restore": "conteudo_criar",
   "seed.resetDemo": "raw",

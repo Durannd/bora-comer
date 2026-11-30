@@ -150,6 +150,13 @@ export default defineSchema({
     origin: v.union(v.literal("seed"), v.literal("firecrawl"), v.literal("places"), v.literal("manual")),
     sources: v.array(v.object({ title: v.string(), url: v.string() })),
     updatedAt: v.number(),
+    // R1: o que mudou nos últimos 30 dias (busca do Google via Gemini), só achado com fonte.
+    recent: v.optional(
+      v.array(
+        v.object({ kind: v.string(), text: v.string(), date: v.optional(v.string()), url: v.string(), title: v.string() }),
+      ),
+    ),
+    recentCheckedAt: v.optional(v.number()),
   }).index("by_business", ["businessId"]),
 
   signals: defineTable({
@@ -202,7 +209,9 @@ export default defineSchema({
     key: v.optional(v.string()),
     label: v.string(),
     kind: v.union(v.literal("busca"), v.literal("data"), v.literal("clima"), v.literal("evento"), v.literal("nicho"), v.literal("social")),
-    evidence: v.array(v.object({ source: v.string(), term: v.string(), detail: v.string(), url: v.optional(v.string()) })),
+    evidence: v.array(
+      v.object({ source: v.string(), term: v.string(), detail: v.string(), url: v.optional(v.string()), date: v.optional(v.string()) }),
+    ),
     scores: v.object({
       velocity: v.number(),
       relevance: v.number(),
@@ -217,9 +226,31 @@ export default defineSchema({
     status: v.union(v.literal("ativa"), v.literal("descartada"), v.literal("usada")),
     dismissedByUser: v.optional(v.boolean()),
     createdAt: v.number(),
+    // R1 (juiz das tendências): momento do assunto, porquê com número/fonte e se é pauta da semana.
+    momentum: v.optional(v.union(v.literal("subindo"), v.literal("no_pico"), v.literal("esfriando"))),
+    why: v.optional(v.string()),
+    pauta: v.optional(v.boolean()),
   })
     .index("by_business", ["businessId", "score"])
     .index("by_business_key", ["businessId", "key"]),
+
+  // R1: cache (24 h) da pesquisa "últimos 30 dias" do Radar (busca do Google via Gemini), por negócio.
+  researchCache: defineTable({
+    businessId: v.id("businesses"),
+    scope: v.string(),
+    fetchedAt: v.number(),
+    queries: v.array(v.string()),
+    findings: v.array(
+      v.object({
+        date: v.optional(v.string()),
+        kind: v.optional(v.string()),
+        text: v.string(),
+        sources: v.array(v.object({ title: v.string(), url: v.string() })),
+      }),
+    ),
+    /** HTML das sugestões de busca do Google (os termos do grounding pedem exibi-lo). */
+    searchEntryPoint: v.optional(v.string()),
+  }).index("by_business_scope", ["businessId", "scope"]),
 
   actions: defineTable({
     businessId: v.id("businesses"),

@@ -1,5 +1,7 @@
 // Conectores autorizados: feeds públicos, APIs oficiais e Firecrawl (sites públicos).
 // Nenhum conector contorna captcha, login ou limites de plataforma.
+import { geminiGrounded } from "./gemini";
+import { claimLines, parseFindings, type Finding } from "./research";
 import { cut, isAllowedSource } from "./text";
 
 async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 20000): Promise<Response> {
@@ -175,4 +177,49 @@ export async function youtubeMostPopular(
     url: `https://www.youtube.com/watch?v=${i.id}`,
     views: Number(i.statistics.viewCount ?? 0),
   }));
+}
+
+// ---------- Busca do Google via Gemini (grounding oficial) ----------
+const GROUNDING_REDIRECT = /^https:\/\/vertexaisearch\.cloud\.google\.com\/grounding-api-redirect\//;
+
+/**
+ * Link do grounding → endereço da página (o Google entrega um redirecionador). Devolve null quando o
+ * destino é de plataforma que não usamos (Instagram, TikTok, X...), e o próprio redirecionador se a
+ * resolução falhar (ele ainda leva à fonte).
+ */
+export async function resolveGroundingUrl(uri: string): Promise<string | null> {
+  if (!GROUNDING_REDIRECT.test(uri)) return isAllowedSource(uri) ? uri : null;
+  try {
+    const res = await fetchWithTimeout(uri, { redirect: "manual" }, 6000);
+    const location = res.headers.get("location");
+    if (!location) return uri;
+    return isAllowedSource(location) ? location : null;
+  } catch {
+    return uri;
+  }
+}
+
+export type GroundedResearch = { findings: Finding[]; searchEntryPoint?: string; queries: string[]; withoutSource: number };
+
+/** Uma consulta de pesquisa com grounding: achados com fonte, links já resolvidos. Falha rápido (1 tentativa extra). */
+export async function groundedResearch(prompt: string, now: number, opts: { withKind?: boolean; max?: number } = {}): Promise<GroundedResearch> {
+  const answer = await geminiGrounded(prompt, 45000, true, { temperature: 0.2, attempts: 2 });
+  const findings = parseFindings(answer, now, opts);
+  const cache = new Map<string, string | null>();
+  for (const f of findings) {
+    const resolved: Finding["sources"] = [];
+    for (const s of f.sources) {
+      if (!cache.has(s.url)) cache.set(s.url, await resolveGroundingUrl(s.url));
+      const url = cache.get(s.url);
+      if (url) resolved.push({ title: s.title, url });
+    }
+    f.sources = resolved.filter((s, i, arr) => arr.findIndex((o) => o.url === s.url) === i);
+  }
+  const kept = findings.filter((f) => f.sources.length);
+  return {
+    findings: kept,
+    searchEntryPoint: answer.searchEntryPoint,
+    queries: answer.queries,
+    withoutSource: Math.max(0, Math.min(claimLines(answer.text), opts.max ?? 6) - kept.length),
+  };
 }

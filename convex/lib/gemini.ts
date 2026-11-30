@@ -126,6 +126,8 @@ export type GroundedAnswer = {
   text: string;
   sources: Array<{ title: string; uri: string }>;
   queries: string[];
+  /** Trecho da resposta → índices em `sources` que o sustentam (base do "sem fonte, não afirma"). */
+  supports: Array<{ text: string; sources: number[] }>;
   /** HTML das "Search Suggestions" — os termos do Google exigem exibi-lo junto da resposta. */
   searchEntryPoint?: string;
 };
@@ -135,6 +137,7 @@ type GroundedResponse = {
     content?: { parts?: Array<{ text?: string }> };
     groundingMetadata?: {
       groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+      groundingSupports?: Array<{ segment?: { text?: string }; groundingChunkIndices?: number[] }>;
       webSearchQueries?: string[];
       searchEntryPoint?: { renderedContent?: string };
     };
@@ -142,7 +145,12 @@ type GroundedResponse = {
 };
 
 /** Pergunta ao Gemini com Google Search grounding — simula o que um consumidor veria ao perguntar à IA. */
-export async function geminiGrounded(prompt: string, timeoutMs = 60000, search = true): Promise<GroundedAnswer> {
+export async function geminiGrounded(
+  prompt: string,
+  timeoutMs = 60000,
+  search = true,
+  opts: { temperature?: number; attempts?: number } = {},
+): Promise<GroundedAnswer> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new GeminiError("GEMINI_API_KEY não configurada no Convex.", false);
   const model = process.env.GEMINI_SEARCH_MODEL || GEMINI_MODEL;
@@ -158,7 +166,7 @@ export async function geminiGrounded(prompt: string, timeoutMs = 60000, search =
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: prompt }] }],
           ...(search ? { tools: [{ google_search: {} }] } : {}),
-          generationConfig: { temperature: 1 },
+          generationConfig: { temperature: opts.temperature ?? 1 },
         }),
       });
     } catch (error) {
@@ -175,25 +183,34 @@ export async function geminiGrounded(prompt: string, timeoutMs = 60000, search =
     const data = (await response.json()) as GroundedResponse;
     const c = data.candidates?.[0];
     const gm = c?.groundingMetadata;
+    // Mantém os índices originais dos chunks (os supports apontam para eles).
+    const chunks = (gm?.groundingChunks ?? []).map((ch) => ({ title: ch.web?.title ?? "", uri: ch.web?.uri ?? "" }));
+    const keep = chunks.map((s, i) => (s.title || s.uri ? i : -1)).filter((i) => i >= 0);
+    const remap = new Map(keep.map((orig, i) => [orig, i]));
     return {
       text: (c?.content?.parts ?? [])
         .map((p) => p.text ?? "")
         .join("")
         .trim(),
-      sources: (gm?.groundingChunks ?? [])
-        .map((ch) => ({ title: ch.web?.title ?? "", uri: ch.web?.uri ?? "" }))
-        .filter((s) => s.title || s.uri),
+      sources: keep.map((i) => chunks[i]),
+      supports: (gm?.groundingSupports ?? [])
+        .map((s) => ({
+          text: s.segment?.text ?? "",
+          sources: (s.groundingChunkIndices ?? []).flatMap((i) => (remap.has(i) ? [remap.get(i)!] : [])),
+        }))
+        .filter((s) => s.text && s.sources.length),
       queries: gm?.webSearchQueries ?? [],
       searchEntryPoint: gm?.searchEntryPoint?.renderedContent,
     };
   };
   let last: unknown;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  const attempts = Math.max(1, opts.attempts ?? 3);
+  for (let attempt = 0; attempt < attempts; attempt++) {
     try {
       return await run();
     } catch (error) {
       last = error;
-      if (!isRetryable(error) || attempt === 2) break;
+      if (!isRetryable(error) || attempt === attempts - 1) break;
       await sleep(2000 * 2 ** attempt);
     }
   }

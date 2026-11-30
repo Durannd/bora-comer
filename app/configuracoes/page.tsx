@@ -40,6 +40,7 @@ export default function ConfigPage({ searchParams }: { searchParams: Promise<{ a
 const CONNECTOR_COPY: Record<string, { label: string; what: string }> = {
   gemini: { label: "Gemini", what: "o cérebro dos agentes: lê avaliações, escreve respostas e assiste seus vídeos" },
   firecrawl: { label: "Pesquisa na web", what: "pesquisa concorrentes, eventos e o que falam de você em páginas públicas (Firecrawl)" },
+  google_search: { label: "Busca do Google", what: "procura o que saiu nos últimos 30 dias sobre o seu ramo, a sua cidade e os concorrentes, sempre com o link da fonte" },
   resend: { label: "Resend", what: "manda o resumo da semana para o seu e-mail" },
   trends: { label: "Google Trends", what: "mostra o que o Brasil está buscando agora" },
   meteo: { label: "Open-Meteo", what: "previsão do tempo da sua cidade (chuva e frio mudam o movimento)" },

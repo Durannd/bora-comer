@@ -362,10 +362,12 @@ async function lastThreadFor(
       .withIndex("by_business_user_session", (q) => q.eq("businessId", businessId).eq("userId", userId).eq("webSessionId", webSessionId))
       .order("desc")
       .first();
+  // Sem sessão (WhatsApp, Telegram, avisos): nunca pega a conversa web de um visitante da demo.
   return ctx.db
     .query("chatThreads")
     .withIndex("by_business_user_tg", (q) => q.eq("businessId", businessId).eq("userId", userId).eq("tgUserId", tgUserId))
     .order("desc")
+    .filter((q) => q.eq(q.field("webSessionId"), undefined))
     .first();
 }
 
@@ -3931,6 +3933,7 @@ async function runReadTool(
       const rows: Doc<"trackedLinks">[] = await read("links");
       return {
         total_cliques: rows.reduce((n, l) => n + l.clicks, 0),
+        janela: "desde a criação de cada link (o Hoje mostra só os últimos 7 dias; não confunda os dois números)",
         links: rows
           .sort((a, b) => b.clicks - a.clicks)
           .slice(0, 10)

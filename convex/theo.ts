@@ -127,6 +127,7 @@ export const run = internalAction({
           topFormats: stringList(c.topFormats, 3, 120),
           notes: cut(c.notes, 400),
           sources: urls.map((url) => ({ url, title: unique.find((r) => r.url === url)?.title || new URL(url).hostname })),
+          brokenUrls: candidates.filter((u) => !opens.has(u)),
         });
         saved++;
       }

@@ -16,6 +16,7 @@ import { listData as listInsights } from "./insights";
 import { latestData as instagramLatest } from "./instagram";
 import { preferredHours } from "./lib/instagram";
 import { NICHE_TIMES, postingPlan } from "./lib/postingTimes";
+import { formatSaved } from "../lib/counters";
 import { openingHoursFromFacts } from "./lib/openingHours";
 import { noDashes } from "./lib/writingStyle";
 import { plural } from "../lib/plural";
@@ -58,6 +59,11 @@ import {
   reviewsNotice,
   buildSystemPrompt,
   emptyAnswerFallback,
+  ownerError,
+  nextOpenDay,
+  openingHoursNote,
+  brtDay,
+  brtIso,
   dropUnbackedDone,
   dropFailedClaims,
   dropFacebookFromNarration,
@@ -125,6 +131,7 @@ import {
   reschedulePost,
   suggestedOnDay,
   suggestedSlot,
+  businessHours,
   type ApprovalChoice,
 } from "./posts";
 import { SUGGESTIONS, suggestionsFor } from "./lib/suggestions";
@@ -551,10 +558,16 @@ export async function resolvePendingAction(
         outcomes.set(index, { status: "confirmada", message: result });
       } catch (error) {
         // QA-A: biblioteca vazia no Telegram/WhatsApp ensina a mandar as fotos ali mesmo (não "suba no Estúdio").
+        // QA 30/11 (A5): o erro da revalidação traz a dica para o modelo ("…; pergunte para quando"): só o motivo.
+        const data = String(error instanceof ConvexError ? error.data : "");
+        const library = data === EMPTY_LIBRARY_MESSAGE || data === LIBRARY_ANALYZING_MESSAGE;
+        const why = library ? data : ownerError(data);
         const reason =
-          error instanceof ConvexError
-            ? libraryHint(String(error.data), channel)
-            : "Não consegui concluir a ação agora. Tente de novo em instantes.";
+          error instanceof ConvexError && why
+            ? libraryHint(why, channel)
+            : error instanceof ConvexError
+              ? "Não consegui fazer isso agora, nada mudou."
+              : "Não consegui concluir a ação agora. Tente de novo em instantes.";
         outcomes.set(index, { status: "erro", message: reason });
       }
     }
@@ -774,14 +787,21 @@ export async function scheduleStepHandler(
     content,
     pendingAction: { tool, args: JSON.stringify({ post_id: post._id, ...args }), label },
   });
+  // QA 30/11 (M10): dia sem hora com a casa fechada vai para o próximo dia aberto; hora explícita fora do
+  // funcionamento só ganha o aviso (o dono escolheu).
+  const hours = when.kind === "at" ? await businessHours(ctx, post.businessId) : null;
+  let movedFrom: number | undefined;
   if (when.kind === "at" && !when.hasTime) {
-    const day = await suggestedOnDay(ctx, post, when.at);
-    if (day && day >= now + MIN_LEAD_MS) when = { ...when, at: day };
+    const open = nextOpenDay(when.at, hours);
+    if (open !== when.at) movedFrom = when.at;
+    const day = await suggestedOnDay(ctx, post, open);
+    when = { ...when, at: day && day >= now + MIN_LEAD_MS ? day : open };
   }
   if (when.kind === "at") {
     await clear();
-    const label = `${tool === "aprovar_post" ? "Aprovar e agendar" : "Reagendar"} ${title} para ${formatWhenBr(when.at)}`;
-    const note = when.hasTime ? "" : " (usei a hora do horário sugerido; se quiser outra, é só dizer)";
+    const closed = openingHoursNote(when.at, hours, movedFrom);
+    const label = `${tool === "aprovar_post" ? "Aprovar e agendar" : "Reagendar"} ${title} para ${formatWhenBr(when.at)}${closed}`;
+    const note = closed || (when.hasTime ? "" : " (usei a hora do horário sugerido; se quiser outra, é só dizer)");
     return card({ quando: when.at }, label, `Agendar para ${formatWhenBr(when.at)}?${note}`);
   }
   if (when.kind === "sugerido" || (when.kind === "agora" && tool === "reagendar_post")) {
@@ -1194,7 +1214,14 @@ async function describeWrite(
       const title = `“${short(p.title, 90)}”`;
       const reelNotReady = p.format === "reel" && (p.render.status !== "pronto" || !p.render.url);
       if (tool === "aprovar_post") {
-        if (p.status !== "aprovacao") return { erro: `esse post não está aguardando aprovação (status: ${p.status})` };
+        if (p.status !== "aprovacao")
+          // QA 30/11 (A5): o status em texto de dono (este erro chega ao "Não deu:" do cartão).
+          return {
+            erro:
+              p.status === "agendado"
+                ? `esse post já foi aprovado e está agendado para ${formatWhenBr(p.scheduledFor)}`
+                : `esse post não está aguardando aprovação (status: ${p.status})`,
+          };
         // F2a (L20): no canal, a prévia gera o MP4 (abaixo); no site, o Aprovar de Posts já gera o vídeo e agenda.
         // QA-T8: com o render do servidor, o cartão do chat também ("Gerar o vídeo e aprovar"): na proposta só
         // com gerar_video (o site pede; o canal manda a prévia); na confirmação o cartão já foi validado.
@@ -1220,7 +1247,14 @@ async function describeWrite(
           return { ...card, args: { ...card.args, ...renderArgs }, type };
         }
         // "amanhã" sem hora: o horário sugerido daquele dia (mesmo critério do botão sugerido).
-        if (when.kind === "at" && !when.hasTime) when = { ...when, at: (await suggestedOnDay({ db }, p, when.at)) ?? when.at };
+        // QA 30/11 (M10): dia sem hora em que a casa não abre vai para o próximo dia aberto (e o cartão diz).
+        const hours = when.kind === "at" ? await businessHours({ db }, businessId) : null;
+        let movedFrom: number | undefined;
+        if (when.kind === "at" && !when.hasTime) {
+          const day = nextOpenDay(when.at, hours);
+          if (day !== when.at) movedFrom = when.at;
+          when = { ...when, at: (await suggestedOnDay({ db }, p, day)) ?? day };
+        }
         if (when.kind === "agora")
           // "Agora" nunca roda sozinho pela autonomia: o dono confirma com um toque.
           return { label: `${verb} e publicar AGORA ${title}`, args: { post_id: p._id, quando: "agora", ...renderArgs }, type: null };
@@ -1232,7 +1266,7 @@ async function describeWrite(
           };
         if (when.kind === "at")
           return {
-            label: `${verb} e agendar ${title} para ${formatWhenBr(when.at)}${when.hasTime ? "" : " (a hora do horário sugerido)"}`,
+            label: `${verb} e agendar ${title} para ${formatWhenBr(when.at)}${openingHoursNote(when.at, hours, movedFrom) || (when.hasTime ? "" : " (a hora do horário sugerido)")}`,
             args: { post_id: p._id, quando: when.at, ...renderArgs },
             type,
           };
@@ -1355,7 +1389,8 @@ async function describeWrite(
         if (when.kind === "sugerido") return { erro: `o post já está no horário sugerido (${whenBr(p.scheduledFor)})` };
         if (when.kind === "invalido") return { erro: "escolha um horário entre daqui a 5 minutos e os próximos 60 dias" };
         const at = when.at;
-        return { label: `Reagendar ${title} para ${whenBr(at)}`, args: { post_id: p._id, quando: at } };
+        // QA 30/11 (M10): horário explícito com a casa fechada não é barrado (o dono escolheu), mas o cartão avisa.
+        return { label: `Reagendar ${title} para ${whenBr(at)}${openingHoursNote(at, await businessHours({ db }, businessId))}`, args: { post_id: p._id, quando: at } };
       }
       return { label: `Criar o link rastreado de WhatsApp de ${title}`, args: { post_id: p._id } };
     }
@@ -3079,9 +3114,10 @@ export const saveSummary = internalMutation({
 
 // ---------- Ferramentas de leitura ----------
 
-const iso = (ms?: number) => (ms ? new Date(ms).toISOString().slice(0, 10) : null);
+/** Datas para o modelo sempre no fuso de Brasília (QA 30/11 · M9: em UTC, 23:59 virava o dia seguinte). */
+const iso = (ms?: number) => (ms ? brtDay(ms) : null);
 /** AAAA-MM-DDTHH:MM no fuso de Brasília (o formato que o reagendar_post espera). */
-const brIso = (ms: number) => new Date(ms - 3 * 3600000).toISOString().slice(0, 16);
+const brIso = brtIso;
 
 type ToolContext = { businessId: Id<"businesses">; userId: Id<"users"> | null; role: string; channel?: string; telegramUserId?: string };
 
@@ -3386,7 +3422,7 @@ async function runReadTool(
           agente: r.agent,
           tarefa: short(r.task, 100),
           status: r.status,
-          inicio: new Date(r.startedAt).toISOString().slice(0, 16),
+          inicio: brIso(r.startedAt),
           detalhe: short(r.detail, 140) || null,
         })),
       };
@@ -3440,7 +3476,8 @@ async function runReadTool(
     case "economia_de_trabalho": {
       const w = await read("workSaved");
       return {
-        horas_poupadas: Math.round((w.totalMinutes / 60) * 10) / 10,
+        // Mesmo arredondamento da tela (formatSaved: "≈ 15h20"), não "15,3 h".
+        tempo_poupado: formatSaved(w.totalMinutes),
         itens: w.items.map((i) => ({ tarefa: i.label, quantidade: i.count, minutos_por_tarefa: i.minutes })),
         canais: w.sources,
         respostas_aprovadas: w.approvedReplies,
@@ -3485,7 +3522,7 @@ async function runReadTool(
         legenda: short(p.caption, 900),
         hashtags: p.hashtags,
         chamada: `${p.cta.channel}: ${p.cta.text}`,
-        horario: iso(p.scheduledFor),
+        horario: brIso(p.scheduledFor),
         cortes: p.takes.length,
         video_gerado: p.format === "reel" ? p.render.status === "pronto" : null,
         bloqueio: p.publishBlock?.reason ?? null,
@@ -3789,7 +3826,7 @@ export const respond = internalAction({
                 dropFacebookFromNarration(
                   finalText !== undefined || pick || reask
                     ? unbacked(dropFakeButtons(dropMarkupTags(stripIds(text))))
-                    : dropFailedClaims(unbacked(dropFakeButtons(dropMarkupTags(stripIds(text)))), toolCalls, Boolean(pending)),
+                    : dropFailedClaims(unbacked(dropFakeButtons(dropMarkupTags(stripIds(text)))), toolCalls, Boolean(pending), question),
                   question,
                   toolCalls,
                 ),
@@ -3849,7 +3886,9 @@ export const respond = internalAction({
         if ("erro" in checked) {
           lastWriteError = { tool: name, erro: checked.erro };
           toolCalls.push({ name, args: JSON.stringify(args).slice(0, 500), status: "erro", resultSummary: short(checked.erro, 100) });
-          answer = `${checked.erro.charAt(0).toUpperCase()}${checked.erro.slice(1)}`.replace(/([^.!?])$/, "$1.");
+          // QA 30/11 (A5): só o motivo (sem a dica para o modelo).
+          const why = ownerError(checked.erro) || "não consegui pedir o post agora, nada mudou";
+          answer = `${why.charAt(0).toUpperCase()}${why.slice(1)}`.replace(/([^.!?])$/, "$1.");
         } else if ("sugestao" in checked) {
           answer = checked.sugestao.texto; // não acontece (formato_decidido), mas nunca fica sem resposta
         } else {
@@ -3992,7 +4031,8 @@ export const respond = internalAction({
           // (o aprovar gera o MP4 no servidor e agenda, igual ao botão de Posts). No canal segue a prévia abaixo.
           if (
             "erro" in checked &&
-            name === "aprovar_post" &&
+            // QA 30/11 (M1): "muda o horário do Reel X" chega como reagendar_post (vira aprovar_post na proposta).
+            (name === "aprovar_post" || name === "reagendar_post") &&
             !isMessagingChannel(context.channel) &&
             checked.erro.startsWith(REEL_VIDEO_MISSING) &&
             serverRenderConfigured()
@@ -4023,7 +4063,7 @@ export const respond = internalAction({
             // (o servidor gera o MP4 e ele volta aqui com o botão Aprovar e publicar) e encerra com isso.
             if (
               isMessagingChannel(context.channel) &&
-              (name === "aprovar_post" || name === "publicar_agora") &&
+              (name === "aprovar_post" || name === "publicar_agora" || name === "reagendar_post") &&
               checked.erro.startsWith(REEL_VIDEO_MISSING)
             ) {
               const sent = (await runReadTool(ctx, context.threadId, "enviar_previa_whatsapp", { post_id: args.post_id }, context).catch(

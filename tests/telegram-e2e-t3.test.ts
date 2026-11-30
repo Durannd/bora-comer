@@ -276,7 +276,7 @@ describe("telegram ponta a ponta (cenários de 29/11)", () => {
     await linkAsGuest(t, ids);
     await send(t, msg({ text: "Pode antecipar" }));
     await drain(t);
-    expect(w.texts().at(-1)).toMatch(/^Não consegui reagendar o post: use o formato/);
+    expect(w.texts().at(-1)).toMatch(/^Não consegui reagendar o post: não entendi o dia e a hora/);
   });
 
   it("rejeitar e lote de 2 pedidos num cartão só", async () => {

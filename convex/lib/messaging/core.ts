@@ -134,8 +134,6 @@ export function defaultFilename(provider: Provider, mime: string, at: number): s
   return `${provider}-${new Date(at).toISOString().slice(0, 19).replace(/[:T]/g, "-")}.${ext}`;
 }
 
-export const mediaReceivedText = (video: boolean) =>
-  `Recebi ${video ? "o vídeo" : "a foto"}! A Nina está olhando e já te conto o que ela viu.`;
 export const captionQuestion = (provider: Provider, video: boolean, caption: string) =>
   `Mandei ${video ? "um vídeo" : "uma foto"} pela biblioteca do ${PROVIDER_LABEL[provider]} com esta legenda: ${caption}`;
 export const mediaTooBigText = (maxBytes: number) => `Arquivo acima de ${Math.round(maxBytes / (1024 * 1024))} MB. Envie um corte menor.`;

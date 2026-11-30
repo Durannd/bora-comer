@@ -344,6 +344,9 @@ export default defineSchema({
     qualityNote: v.optional(v.string()),
     derivation: v.optional(v.union(v.literal("original"), v.literal("melhorada_ia"), v.literal("arte_ia"))),
     sourceMediaId: v.optional(v.id("media")),
+    // QA-C2 G1: o que a versão melhorada tem de fato (selo honesto). "luz_cor" = ajuste nos pixels, sem IA;
+    // "fundo_ia" = fundo trocado por IA e conferido contra a original. Sem o campo = melhorada antiga.
+    enhancement: v.optional(v.union(v.literal("luz_cor"), v.literal("fundo_ia"))),
   })
     .index("by_business", ["businessId", "createdAt"])
     .index("by_storage", ["storageId"]),
@@ -614,6 +617,8 @@ export default defineSchema({
     businessId: v.optional(v.id("businesses")),
     // O2: onboarding conversado antes de o negócio existir (teto diário por pessoa).
     userId: v.optional(v.id("users")),
+    // QA-S S-07: imagens com IA geradas no dia (o teto conta gerações, não as mídias que sobraram).
+    aiImages: v.optional(v.number()),
   })
     .index("by_day", ["day"])
     .index("by_business_day", ["businessId", "day"])

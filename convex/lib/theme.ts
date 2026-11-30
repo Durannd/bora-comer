@@ -34,7 +34,11 @@ export function themeCore(asked: string): string {
 
 /** Palavras de conteúdo do assunto ("pão de queijo" → ["pao", "queijo"]). */
 export function themeWords(asked: string): string[] {
-  return [...new Set(norm(themeCore(asked)).split(" ").filter((w) => w.length >= 3 && !STOP.has(w)))];
+  // QA-S S-12: "pra sexta à noite" é quando postar ("noite de tecnologia" continua sendo assunto).
+  const core = norm(themeCore(asked))
+    .replace(/\b(segunda|terca|quarta|quinta|sexta) feira\b/g, "$1")
+    .replace(/\b(segunda|terca|quarta|quinta|sexta|sabado|domingo|hoje|amanha)( (a|de|da|na|pela))? (noite|tarde|manha)\b/g, "$1");
+  return [...new Set(core.split(" ").filter((w) => w.length >= 3 && !STOP.has(w)))];
 }
 
 /** Singular aproximado: "pães"/"pastéis" (sem acento) e "hambúrgueres"/"smashes". */

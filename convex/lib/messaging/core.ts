@@ -152,6 +152,8 @@ export function businessListMessage(byCommand: boolean, candidates: Array<{ busi
 export type ConfirmOutcome = {
   ok: boolean;
   message: string;
+  /** QA-C2 M2: a ação só foi PEDIDA (job na fila): "Pedi", não "Feito", até o resultado chegar. */
+  queued?: boolean;
   needsFinal?: boolean;
   batch?: boolean;
   already?: boolean;
@@ -161,6 +163,11 @@ export type ConfirmOutcome = {
   /** QA-T4: post que segue esperando OK depois da troca (legenda/estilo): o botão Aprovar vem junto. */
   nextPost?: { postId: string; title: string };
 };
+
+/** "✅ Feito: …" quando já aconteceu; "⏳ Pedi: …" quando o pedido entrou na fila (o resultado vem depois). */
+export function doneText(message: string, queued?: boolean): string {
+  return queued ? `⏳ Pedi: ${message}.` : `✅ Feito: ${message}.`;
+}
 
 /**
  * Resultado do botão ✅/✖️: o 2º toque (irreversível) ou o texto do resultado. Cartão já resolvido (toque
@@ -187,7 +194,7 @@ export function confirmMessages(
     ? toWhatsappText(out.message)
     : out.ok
       ? route.kind !== "cancelar"
-        ? `✅ Feito: ${out.message}.`
+        ? doneText(out.message, out.queued)
         : "Cancelado."
       : `Não deu: ${out.message}`;
   if (out.nextPost)

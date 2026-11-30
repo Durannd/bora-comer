@@ -195,17 +195,51 @@ export function ongoingUntil(text: string, now: number): string | null {
  * Data comercial e evento marcado estão sempre "subindo" até o dia; prior de nicho e clima não têm rótulo.
  */
 export function momentumOf(c: JudgeCandidate, now: number): Momentum | undefined {
-  if (c.kind === "data") return "subindo";
+  if (c.kind === "data") return c.deadline < now ? "esfriando" : "subindo";
   if (c.kind === "clima" || (c.kind === "nicho" && !c.web)) return undefined;
   if (c.kind === "busca") return (c.engagement ?? 0) >= 0.6 ? "no_pico" : "subindo";
   const ages = c.evidence.map((e) => ageDays(e.date, now)).filter((a): a is number => a !== null);
   if (!ages.length) return undefined;
   const newest = Math.min(...ages);
   const running = c.evidence.some((e) => ongoingUntil(e.detail, now));
+  // QA-C2 A3: evento cujo dia já passou (prazo vencido e nada "até dia X" valendo) esfria.
+  if (c.kind === "evento" && c.deadline < now && !running) return "esfriando";
   if (newest > 14) return running ? "no_pico" : "esfriando";
   const recent = ages.filter((a) => a <= 7).length;
   const older = ages.length - recent;
   return recent > older ? "subindo" : "no_pico";
+}
+
+/**
+ * Prazo de um achado da pesquisa: o dia do evento (data futura), o último dia de algo em andamento, ou 5 dias
+ * para o que não é evento. Evento com data que já passou: null (não entra como pauta ativa).
+ */
+export function findingDeadline(f: { text: string; date?: string }, isEvent: boolean, now: number): number | null {
+  const at = (d: string) => Date.parse(`${d}T23:00:00-03:00`);
+  if (f.date && at(f.date) > now) return at(f.date);
+  const until = ongoingUntil(f.text, now);
+  if (until) return at(until);
+  if (isEvent && f.date) return null;
+  const end = new Date(now + 5 * DAY - 3 * 3600000);
+  end.setUTCHours(23, 59, 59, 999);
+  return end.getTime() + 3 * 3600000;
+}
+
+/**
+ * QA-C2 M5: como o em_alta apresenta a pauta. Sem fonte (prior do nicho, palpite) é "ideia", nunca "em alta";
+ * esfriando ou evento que passou também não é "em alta".
+ */
+const PAST_EVENT = /\b(aconteceu|reuniu|rolou|foi realizad[oa]|terminou|encerrou|encerrad[oa])\b/i;
+
+export function pautaClass(
+  t: { kind: string; deadline: number; momentum?: Momentum; evidence: Array<{ url?: string; detail?: string }> },
+  now: number,
+): "em_alta" | "ideia" | "passou" {
+  if (t.deadline <= now || t.momentum === "esfriando") return "passou";
+  // Pauta antiga (de antes do QA-C2) de evento contado no passado ("reuniu", "aconteceu") também já passou.
+  if (t.kind === "evento" && t.evidence.length && t.evidence.every((e) => PAST_EVENT.test(e.detail ?? ""))) return "passou";
+  const sourced = t.evidence.some((e) => e.url) || t.kind === "busca" || t.kind === "data" || t.kind === "clima";
+  return sourced ? "em_alta" : "ideia";
 }
 
 const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;

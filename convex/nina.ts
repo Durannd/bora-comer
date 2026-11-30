@@ -33,7 +33,8 @@ import { PEDIDO_OF, recommendFormat } from "./lib/formatAdvice"; // S1
 import { isExampleOrigin } from "./lib/copilot";
 import type { Etapa } from "./lib/nurture";
 import { contentKind, planCharacterScript, reelExtrasFor } from "./lib/reelCharacter";
-import { originForNina, photoChoiceNote, preferEnhanced } from "./lib/imageAi";
+import { isPoorPhoto, originForNina, photoChoiceNote, preferEnhanced } from "./lib/imageAi";
+import { createAiImage } from "./imageAi";
 import { LOOKS, pickLook } from "./lib/looks";
 import { brandKitPrompt } from "./lib/brandKit";
 import type { ReelExtras } from "./lib/render";
@@ -385,7 +386,7 @@ export const generate = internalAction({
           script = await geminiJson<Script>({
             system: `Você é Nina, social media sênior do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). Público: ${business.audience}. Tom: ${business.tone}. Objetivo: ${business.goal}.${objetivo ? ` Objetivo DESTE post: ${cut(objetivo, 300)}.` : ""} CTAs disponíveis: ${JSON.stringify(business.ctas)}.
 ${brandKitPrompt(business.brandKit) ? `${brandKitPrompt(business.brandKit)}\nA legenda segue a voz e as regras da identidade; nos takes, prefira as mídias que combinam com o estilo de foto da casa.\n` : ""}REGRAS ANTI-SLOP: monte o conteúdo SOMENTE com as mídias da biblioteca (referencie pelo índice "media"); nunca proponha imagem ou vídeo gerado por IA; NUNCA prometa desconto, cupom, brinde, "ganhe", frete grátis, "sem taxa"/"sem comissão" ou prazo que não esteja nas OFERTAS VIGENTES abaixo; nada de "link na bio" se o CTA for WhatsApp (use o número); nada de clichês ("venha conferir", "não perca"). O gancho precisa funcionar nos 3 primeiros segundos e conversar com o público local. Mídia com "problemas" técnicos (borrada, escura, baixa_resolucao, torta, estourada) só entra se for a única que mostra o assunto; havendo outra boa do mesmo assunto, use a boa. Mídia com "origem" de arte de fundo nunca é prova do produto.
-${themeAsked ? `TEMA PEDIDO PELO DONO (manda): "${cut(themeAsked, 120)}". Título, gancho e legenda são sobre esse assunto, com essas palavras; NUNCA troque por outro prato, produto ou oferta. temaAtendido: true se alguma mídia da biblioteca (descrição, tags ou itens) ou item do cardápio serve a esse assunto; false se não há nada que mostre isso (o sistema pergunta ao dono se ele quer mandar uma foto ou trocar de tema).
+${themeAsked ? `TEMA PEDIDO PELO DONO (manda): "${cut(themeAsked, 120)}". Dia, horário ou ocasião ("pra sexta à noite") dizem quando postar, não são o assunto. Título, gancho e legenda são sobre esse assunto, com essas palavras; NUNCA troque por outro prato, produto ou oferta. temaAtendido: true se alguma mídia da biblioteca (descrição, tags ou itens) ou item do cardápio serve a esse assunto; false se não há nada que mostre isso (o sistema pergunta ao dono se ele quer mandar uma foto ou trocar de tema).
 ` : ""}FORMATO OBRIGATÓRIO: ${plan.format} (objetivo: ${plan.objective}). ${plan.structure}
 Takes: use mídias DIFERENTES; o primeiro é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 2 e 3.5. overlay: texto curto na tela (até 6 palavras, pode ser vazio). caption: até 400 caracteres, com quebra de linha, termina com o CTA. hashtags: 3 a 6, locais e de nicho. CTA: priorize WhatsApp quando o objetivo for pedido direto${food ? "; iFood se for conveniência; reserva/visita para salão" : "; visita (ou reserva/agendamento) para ir até a loja"}. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (${food ? "som da chapa/salão" : "som real da loja ou do trabalho"}) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight, aos dados e ao princípio principal. principios: ids do PLAYBOOK que o roteiro realmente aplica (1 a 4).
 dadoIndice: o número [n] do FATO do dossiê que mais justifica o formato e o ângulo (ex.: "carrossel tem 2x o alcance de Reel na sua página", "a IA não cita seu delivery"); o rationale precisa citar esse fato com as palavras dele e dizer por que o post ataca esse gap; metaAfetada: a meta que o post quer mexer. Sem fatos, dadoIndice = -1.
@@ -480,7 +481,10 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       }
       if (script && themeAsked) {
         const said = `${script.title} ${script.hook} ${script.caption} ${(script.takes ?? []).map((t) => t.overlay).join(" ")}`;
-        if (script.temaAtendido === false || !mentionsTheme(said, themeAsked)) {
+        // QA-S S-12: "smash duplo pra sexta a noite": o dia é quando postar, não o assunto; se há mídia do
+        // assunto na biblioteca, o "não atendi" do modelo não vale.
+        const hasMedia = library.some((m) => mentionsTheme(mediaText(m), themeAsked));
+        if ((script.temaAtendido === false && !hasMedia) || !mentionsTheme(said, themeAsked)) {
           await ctx.runMutation(internal.runs.log, {
             runId,
             line: script.temaAtendido === false ? "Tema pedido sem mídia na biblioteca: pergunto ao dono" : `Roteiro fugiu do tema ("${cut(script.title, 60)}"): pergunto ao dono`,
@@ -596,11 +600,22 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       const usedDiary = diary.count > 0 && (brief.startsWith("Destaque do dia") || usesDiary(fullText, diary.tags));
       const base = usedDiary ? `📓 Baseado no diário de hoje. ${script.rationale}` : script.rationale;
       const built = buildRationale(warnings, base);
-      // I2: foto fraca no post → a Nina pede a versão melhorada (produto igual) e avisa no "por quê".
-      const photo = photoChoiceNote(
-        takes.map((t) => library.find((m) => m._id === t.mediaId)),
-        hasGemini(),
-      );
+      // QA-C2 (A1/G1): foto fraca no post → a Nina ajusta luz e cor AGORA (nos pixels, sem IA, sem custo) e só
+      // depois escreve no "por quê" o que aconteceu de fato. Não deu: o "por quê" ensina a melhorar na mão.
+      const originals = takes.map((t) => library.find((m) => m._id === t.mediaId));
+      const poor = originals.findIndex((m) => m !== undefined && isPoorPhoto(m));
+      let fixed = false;
+      if (poor >= 0) {
+        try {
+          const out = await createAiImage(ctx, { businessId, userId: diary.guestUserId ?? userId ?? null, mode: "melhorar", mediaId: takes[poor].mediaId });
+          takes[poor] = { ...takes[poor], mediaId: out.mediaId };
+          fixed = true;
+        } catch (error) {
+          console.warn("nina.ajusteFoto", (error as Error).message);
+          await ctx.runMutation(internal.runs.log, { runId, line: `Foto: não consegui ajustar a luz da cena ${poor + 1}; avisei no porquê` });
+        }
+      }
+      const photo = photoChoiceNote(originals, fixed);
       const rationale = photo.note ? `${cut(noDashes(built), 398 - photo.note.length)} ${photo.note}` : built;
       if (warnings.length)
         await ctx.runMutation(internal.runs.log, {
@@ -646,14 +661,6 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         ...(diary.guestUserId ? { createdByUserId: diary.guestUserId } : {}),
       });
       if (usedDiary) await ctx.runMutation(internal.nina.markUsedDiary, { postId });
-      if (photo.poorIndex !== null && hasGemini())
-        await ctx.scheduler.runAfter(0, internal.imageAi.autoEnhance, {
-          businessId,
-          userId: diary.guestUserId ?? userId ?? null,
-          postId,
-          take: photo.poorIndex,
-          mediaId: takes[photo.poorIndex].mediaId,
-        });
       await ctx.runMutation(internal.runs.log, { runId, line: `Estilo: ${LOOKS[lookPick.id].label}: ${cut(lookPick.reason, 120)}` });
       if (doubts.length) await ctx.runMutation(internal.posts.setPromiseReview, { postId, textKey: textKey(gated()), notes: doubts });
       await ctx.runMutation(internal.nina.annotate, {

@@ -128,10 +128,16 @@ describe("nota técnica e escolha da Nina", () => {
     expect(preferEnhanced(rows, ["a"]).map((r) => r._id)).toEqual(["a", "b", "d"]);
   });
 
-  it('o "por quê" avisa a cena com foto ruim', () => {
-    const out = photoChoiceNote([{ kind: "image", quality: 8 }, { kind: "image", quality: 3, qualityIssues: ["escura", "borrada"] }], true);
-    expect(out.poorIndex).toBe(1);
-    expect(out.note).toMatch(/cena 2 está escura e borrada: pedi uma versão melhorada/);
+  it('o "por quê" diz o que foi feito (nunca promete): ajustada, ou o caminho na mão', () => {
+    const takes = [{ kind: "image", quality: 8 }, { kind: "image", quality: 3, qualityIssues: ["escura", "borrada"] }];
+    const done = photoChoiceNote(takes, true);
+    expect(done.poorIndex).toBe(1);
+    expect(done.note).toMatch(/cena 2 estava escura e borrada: ajustei a luz e a cor \(mesma foto, sem IA\)/);
+    // Borrada a luz não resolve: diz que continua.
+    expect(done.note).toMatch(/Continua borrada/);
+    expect(done.note).not.toMatch(/pedi|quando ficar pronta/);
+    const failed = photoChoiceNote(takes, false);
+    expect(failed.note).toMatch(/cena 2 está escura e borrada: em Posts, toque em Melhorar foto/);
   });
 });
 

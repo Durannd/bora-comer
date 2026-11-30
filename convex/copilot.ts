@@ -1,5 +1,6 @@
 // Copiloto Boca: chat do dono com function calling (Gemini) sobre os dados do app.
 // Leitura executa direto; escrita só vira proposta (cartão) e executa em confirmAction.
+import { pautaClass } from "./lib/trendJudge";
 import { activeCompetitors } from "./lib/demoScope";
 import { GIFT_PROMISE } from "./lib/giftPromise";
 import { LOOK_IDS } from "./lib/lookTypes";
@@ -29,8 +30,19 @@ import { integrationStatusList, type ConnectedRow } from "./integrations";
 import { listKnowledge } from "./knowledge";
 import { listData as listCreators } from "./parcerias";
 import { learningsForData, listData as listPosts, serverRenderConfigured } from "./posts";
-import { createAiImage } from "./imageAi";
-import { artRequestPolicy, costText, enhancePolicy, productTermsOf } from "./lib/imageAi";
+import { createAiImage, generatedToday } from "./imageAi";
+import {
+  artRequestPolicy,
+  costText,
+  dailyImageLimit,
+  enhancePolicy,
+  FACE_NOTICE,
+  hasPeople,
+  imageLimitMessage,
+  originForNina,
+  productTermsOf,
+  searchMedia,
+} from "./lib/imageAi";
 import { recentData as recentRuns } from "./runs";
 import { listSignals, signalStats } from "./signals";
 import { listData as listTrends } from "./trends";
@@ -71,6 +83,8 @@ import {
   nextOpenDay,
   openingHoursNote,
   brtDay,
+  appLink,
+  isQueuedTool,
   brtIso,
   dropUnbackedDone,
   dropFailedClaims,
@@ -442,7 +456,16 @@ export function actionsOf(msg: Pick<Doc<"chatMessages">, "pendingAction" | "pend
 }
 
 /** `already`: o cartão já tinha sido resolvido (2º toque/callback repetido): o canal não responde nada. */
-export type ConfirmResult = { ok: boolean; message: string; needsFinal?: boolean; batch?: boolean; already?: boolean; cancelled?: boolean };
+export type ConfirmResult = {
+  ok: boolean;
+  message: string;
+  /** QA-C2 M2: só pedido (job na fila); o resultado chega depois em outra mensagem. */
+  queued?: boolean;
+  needsFinal?: boolean;
+  batch?: boolean;
+  already?: boolean;
+  cancelled?: boolean;
+};
 
 /**
  * O dono confirma (ou recusa) a(s) ação(ões) proposta(s) pelo copiloto. Nunca lança depois de validar:
@@ -618,8 +641,9 @@ export async function resolvePendingAction(
     result = { ok: true, message: "Ação cancelada." };
   } else if (!batch) {
     const o = all[0];
-    followUp = o.status === "confirmada" ? `Feito: ${o.message}.` : `Não deu: ${o.message}`;
-    result = { ok: o.status === "confirmada", message: o.message };
+    const queued = o.status === "confirmada" && isQueuedTool(open[0].item.tool);
+    followUp = o.status === "confirmada" ? `${queued ? "Pedi" : "Feito"}: ${o.message}.` : `Não deu: ${o.message}`;
+    result = { ok: o.status === "confirmada", message: o.message, ...(queued ? { queued: true } : {}) };
   } else {
     const lines = open.map(({ index }, k) => `${k + 1}) ${line(outcomes.get(index)!)}`);
     followUp = [`Feito ${okCount} de ${all.length}:`, ...lines].join("\n");
@@ -1050,6 +1074,13 @@ async function describeImageAi(
       .take(200)
   ).filter((m) => visibleToViewer(m.uploaderUserId, userId));
   const cost = costText();
+  const business = await db.get(businessId);
+  // QA-C2 M2: teto do dia conferido ANTES do cartão (só o que usa IA generativa: fundo e arte).
+  const fundo = tool === "melhorar_foto" ? s("fundo").slice(0, 200) : "";
+  if (tool === "gerar_arte" || fundo) {
+    const limit = dailyImageLimit(Boolean(business?.isDemo));
+    if ((await generatedToday({ db }, businessId)) >= limit) return { erro: imageLimitMessage(Boolean(business?.isDemo), limit), final: true };
+  }
   const where = post && take !== undefined ? ` e entra ${take === 0 ? "na capa" : `${post.format === "reel" ? "na cena" : "no slide"} ${take + 1}`} de “${short(post.title, 80)}”` : "";
   const postArgs = post && take !== undefined ? { post_id: post._id, onde: String(take + 1) } : {};
   if (tool === "melhorar_foto") {
@@ -1066,13 +1097,20 @@ async function describeImageAi(
     if (picked!.status === "erro") return { erro: "essa foto não abriu na análise; mande de novo que eu melhoro", final: true };
     if (picked!.status !== "pronto") return { erro: "a Nina ainda está olhando essa foto; peça de novo em um minuto", final: true };
     const what = short(picked!.description ?? picked!.filename, 80);
+    // M7: foto com gente: o rosto não muda, mas o dono confere a autorização.
+    const faces = hasPeople(picked!) ? ` ${FACE_NOTICE}` : "";
+    if (fundo)
+      return {
+        label: `Trocar com IA o fundo da foto “${what}” por: ${short(fundo, 80)}. Depois eu confiro com a original e, se o produto ou o enquadramento mudar, descarto. Vira uma foto nova com o selo Fundo trocado por IA (a original fica)${where}. ${cost.charAt(0).toUpperCase()}${cost.slice(1)}.${faces}`,
+        args: { media_id: picked!._id, fundo, ...postArgs },
+        type: null,
+      };
     return {
-      label: `Melhorar com IA a foto “${what}”: luz, nitidez e fundo, com o produto igualzinho. Vira uma foto nova na biblioteca (a original fica)${where}. ${cost.charAt(0).toUpperCase()}${cost.slice(1)}.`,
+      label: `Ajustar luz, cor e nitidez da foto “${what}” (sem IA: mesma foto, mesmo enquadramento, produto igualzinho). Vira uma foto nova com o selo Luz e cor ajustadas (a original fica)${where}. Sem custo.${faces}`,
       args: { media_id: picked!._id, ...postArgs },
       type: null,
     };
   }
-  const business = await db.get(businessId);
   const tema = s("tema").slice(0, 300);
   const terms = productTermsOf([...(business?.menuHighlights ?? []), ...recent.flatMap((m) => m.dishes ?? [])]);
   const verdict = artRequestPolicy(tema, terms, (p) =>
@@ -1815,8 +1853,10 @@ async function executeWrite(
       return "a Nina está refazendo essa parte; eu mando a prévia aqui quando ficar pronto";
     // I2: o orçamento e o teto do dia são cobrados no job, logo antes de gerar (createAiImage).
     case "melhorar_foto":
-      await job("a Nina melhorando a foto", args);
-      return "a Nina está melhorando a foto com IA (o produto fica igual); aviso aqui quando ficar pronta";
+      await job(args.fundo ? "a Nina trocando o fundo da foto" : "a Nina ajustando a luz da foto", args);
+      return args.fundo
+        ? "a Nina está trocando o fundo com IA e vai conferir com a original; aviso aqui quando ficar pronta"
+        : "a Nina está ajustando a luz e a cor da foto (sem IA, mesma foto); aviso aqui quando ficar pronta";
     case "gerar_arte":
       await job("a Nina criando a arte de fundo", args);
       return "a Nina está criando a arte com as cores da casa; aviso aqui quando ficar pronta";
@@ -2095,6 +2135,7 @@ export const runJob = internalAction({
             ...(typeof args.media_id === "string" ? { mediaId: args.media_id as Id<"media"> } : {}),
             ...(typeof args.post_id === "string" && Number.isFinite(onde) ? { postId: args.post_id as Id<"posts">, take: onde - 1 } : {}),
             ...(typeof args.tema === "string" ? { tema: args.tema } : {}),
+            ...(typeof args.fundo === "string" && args.fundo ? { fundo: args.fundo } : {}),
           });
           if (out.swapped && typeof args.post_id === "string") postId = args.post_id as Id<"posts">;
           break;
@@ -2421,7 +2462,12 @@ function jobSuccessText(
   }
   // I2: imagem com IA pronta (nova na biblioteca; com post, já trocada na cena).
   if (job.tool === "melhorar_foto" || job.tool === "gerar_arte") {
-    const what = job.tool === "melhorar_foto" ? "A foto melhorada por IA" : "A arte de fundo gerada por IA";
+    const what =
+      job.tool === "melhorar_foto"
+        ? parseArgs(job.args).fundo
+          ? "A foto com o fundo trocado por IA (conferida com a original)"
+          : "A foto com luz e cor ajustadas (sem IA)"
+        : "A arte de fundo gerada por IA";
     const base = `${what} está na biblioteca, em Posts, com o selo${job.tool === "melhorar_foto" ? " (a original continua lá)" : ""}.`;
     if (!post) return base;
     return `${base} Já coloquei em **“${short(post.title, 90)}”**${isMessagingChannel(channel) ? ". Mando a prévia aqui embaixo." : "."}`;
@@ -3376,7 +3422,8 @@ async function runReadTool(
         read("competitors"),
       ]);
       const now = Date.now();
-      const live = rows.filter((t) => t.status === "ativa" && t.deadline > now);
+      // QA-C2 A3/M5: evento que já passou (ou esfriando) sai; sem fonte vira "ideia", nunca "em alta".
+      const live = rows.filter((t) => t.status === "ativa" && t.deadline > now && pautaClass(t, now) !== "passou");
       const pautas = [...live.filter((t) => t.pauta), ...live.filter((t) => !t.pauta)].slice(0, 5);
       const fontes = (t: Doc<"trends">) =>
         t.evidence
@@ -3391,7 +3438,8 @@ async function runReadTool(
           id: t._id,
           pauta: short(t.label, 100),
           pauta_da_semana: Boolean(t.pauta),
-          momento: t.momentum ? t.momentum.replace("_", " ") : null,
+          classificacao: pautaClass(t, now) === "ideia" ? "ideia do nicho, sem fonte: apresente como sugestão, nunca como em alta" : "em alta (com fonte)",
+          momento: pautaClass(t, now) === "ideia" ? null : t.momentum ? t.momentum.replace("_", " ") : null,
           porque: t.why ?? null,
           angulo: short(t.angle, 200),
           prazo: iso(t.deadline),
@@ -3401,7 +3449,7 @@ async function runReadTool(
           .filter((c) => c.origin !== "seed" && c.recent?.length)
           .slice(0, 4)
           .map((c) => ({ concorrente: c.name, novidades: (c.recent ?? []).slice(0, 2).map((r) => ({ tipo: r.kind, texto: short(r.text, 160), data: r.date ?? null, fonte: r.title, link: r.url })) })),
-        regra: "cada afirmação com a fonte (nome do site); nunca invente número; para criar o post use criar_rascunho_post com tendencia_id = id da pauta",
+        regra: "cada afirmação com a fonte (nome do site); pauta com classificacao de ideia NÃO está em alta (diga que é uma ideia); nunca invente número; para criar o post use criar_rascunho_post com tendencia_id = id da pauta",
       };
     }
     case "plano_da_semana": {
@@ -3617,7 +3665,8 @@ async function runReadTool(
       const missing = profileGaps(profile);
       return {
         faltando: missing,
-        link: "/configuracoes?aba=perfil",
+        // QA-C2 A2: link absoluto do app (APP_URL), como o /r/; o modelo nunca completa domínio.
+        ...(appLink("/configuracoes?aba=perfil") ? { link: appLink("/configuracoes?aba=perfil") } : { onde: "no app, em Ajustes > Perfil" }),
         como: "O dono abre o link, fala ou escreve do jeito dele (pode gravar áudio e colar links do Maps, site, iFood) e confere tudo antes de salvar.",
       };
     }
@@ -3702,16 +3751,18 @@ async function runReadTool(
     case "midias_biblioteca": {
       const rows: Doc<"media">[] = await read("media");
       const tipo = typeof args.tipo === "string" ? args.tipo : undefined;
-      const items = rows
-        .filter((m) => !tipo || m.kind === tipo)
-        .sort((a, b) => b.createdAt - a.createdAt)
+      const busca = typeof args.busca === "string" ? args.busca.trim().slice(0, 200) : "";
+      const recent = rows.filter((m) => !tipo || m.kind === tipo).sort((a, b) => b.createdAt - a.createdAt);
+      // QA-C2 M3: "a foto dos amigos dividindo burger": as que combinam com a descrição vêm primeiro.
+      const found = busca ? searchMedia(recent, busca) : recent;
+      const items = (found.length ? found : recent)
         .map((m) => ({
           id: m._id,
           tipo: m.kind,
           status: m.excluded ? "nao_usar" : m.status,
           origem:
             m.derivation === "melhorada_ia"
-              ? "melhorada por IA (foto real)"
+              ? (originForNina(m) ?? "foto real editada")
               : m.derivation === "arte_ia"
                 ? "arte gerada por IA (sem produto)"
                 : m.publicPath
@@ -3726,7 +3777,11 @@ async function runReadTool(
       // O que falta na galeria: a Nina pede ao dono ("me manda uma foto da equipe").
       const business: Doc<"businesses"> | null = await read("business");
       const faltam = missingShots(rows, business?.niche);
-      return { ...paginate(items, args), faltam_fotos_de: faltam };
+      return {
+        ...paginate(items, args),
+        ...(busca && !found.length ? { busca_sem_resultado: `nenhuma descrição combina com "${short(busca, 60)}"; a lista é a das mais recentes` } : {}),
+        faltam_fotos_de: faltam,
+      };
     }
     case "detalhe_post": {
       const rows = await read("posts");
@@ -4520,7 +4575,13 @@ export const respond = internalAction({
           // QA-T7: a recusa da oferta não cadastrada já foi dita (dropFailedClaims): sem o "Obs." repetido.
           (toolCalls.some((c) => c.status === "erro" && /ofertas cadastradas/.test(c.resultSummary ?? ""))
             ? (s: string) => s
-            : (s: string) => annotatePromises(s, context.profileText, context.competitorNames))(
+            : // QA-C2 M6: a oferta que o dono está cadastrando agora (cartão) conta como cadastrada: sem "Obs." de ruído.
+              (s: string) =>
+                annotatePromises(
+                  s,
+                  `${context.profileText} ${proposals.filter((p) => p.tool === "adicionar_conhecimento").map((p) => `${p.args} ${p.label}`).join(" ")}`,
+                  context.competitorNames,
+                ))(
             (names.includes("analytics_instagram") ? dropSimulatedFollowers(polish(answer)) : polish(answer)).slice(0, 5600),
           ) + autoLine,
         pendingAction: card,

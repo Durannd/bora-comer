@@ -1,6 +1,7 @@
-// Imagem com IA (frente I2), lógica pura. Política "produto sempre real": a IA MELHORA a foto real (luz,
-// nitidez, fundo, enquadramento, com o produto idêntico) e GERA só arte de contexto (fundo, textura, cartão
-// de texto, ilustração do ambiente), nunca o prato/produto do zero (propaganda enganosa, CDC).
+// Imagem com IA (frente I2), lógica pura. Política "produto sempre real": "Melhorar foto" ajusta luz, cor e
+// nitidez nos pixels da foto real (sem IA generativa, convex/lib/photoFix); trocar o fundo com IA só quando o
+// dono pede, e o resultado é conferido contra a original; a IA GERA só arte de contexto (fundo, textura,
+// cartão de texto, ilustração do ambiente), nunca o prato/produto do zero (propaganda enganosa, CDC).
 // Usado por convex/imageAi.ts (ações), convex/media.ts (nota técnica), Nina e copiloto.
 import type { BrandKit } from "./contracts/brand";
 import { isFoodNiche } from "./niche";
@@ -54,6 +55,33 @@ export const DERIVATION_LABEL: Record<Exclude<Derivation, "original">, string> =
   melhorada_ia: "Melhorada por IA",
   arte_ia: "Arte gerada por IA",
 };
+
+/** O que foi feito na versão melhorada (QA-C2 G1): ajuste de luz/cor (sem IA) ou fundo trocado por IA. */
+export type Enhancement = "luz_cor" | "fundo_ia";
+
+type Derived = { derivation?: string; enhancement?: string };
+
+/** Selo honesto, conforme o que foi feito de fato. */
+export function derivationLabel(m: Derived): string | null {
+  if (m.derivation === "arte_ia") return DERIVATION_LABEL.arte_ia;
+  if (m.derivation !== "melhorada_ia") return null;
+  if (m.enhancement === "luz_cor") return "Luz e cor ajustadas";
+  if (m.enhancement === "fundo_ia") return "Fundo trocado por IA";
+  return DERIVATION_LABEL.melhorada_ia;
+}
+
+/** Conta no teto diário de imagens com IA (o ajuste de luz e cor não usa IA e é de graça). */
+export function countsAsAiImage(m: Derived): boolean {
+  return m.derivation === "arte_ia" || (m.derivation === "melhorada_ia" && m.enhancement !== "luz_cor");
+}
+
+/** Foto com gente (descrição, etiquetas ou tipo de cena): pede aviso de rosto e autorização. */
+export function hasPeople(m: { description?: string; tags?: string[]; shots?: string[] }): boolean {
+  const text = normalizeTag(`${m.description ?? ""} ${(m.tags ?? []).join(" ")} ${(m.shots ?? []).join(" ")}`);
+  return /\b(pessoas?|gente|clientes?|amig[oa]s?|mulher(es)?|homem|homens|rostos?|crianca|criancas|familia|casal|equipe|garcom|garconete|atendente|cozinheir[oa]s?|dono|dona|selfie|sorrindo|pessoa)\b/.test(text);
+}
+
+export const FACE_NOTICE = "Tem gente nessa foto: o rosto não muda, mas confira se a pessoa autorizou aparecer no post.";
 
 /** Unidades do orçamento diário por imagem gerada (a análise de uma foto custa 1). */
 export const IMAGE_AI_UNITS = 3;
@@ -132,14 +160,19 @@ export function nearestAspect(size: { w: number; h: number } | null): ImageAspec
 
 /** Palavras de produto comuns (além do cardápio e dos pratos já vistos na biblioteca). */
 const PRODUCT_WORDS =
-  "burgers?|hamb[uú]rguer(?:es)?|lanches?|sandu[ií]ches?|pizzas?|pratos?|comidas?|bolos?|doces?|tortas?|sorvetes?|a[çc]a[ií]|past[eé]is|pastel|salgados?|coxinhas?|batatas?|fritas|milk ?shakes?|bebidas?|drinks?|cervejas?|sucos?|caf[eé]s?|p[aã]es|p[aã]o|produtos?|pe[çc]as?|roupas?|camisetas?|vestidos?|t[eê]nis|sapatos?|bolsas?|perfumes?|cosm[eé]ticos?|joias?|brigadeiros?|esfihas?|marmitas?|sushis?|temakis?|espetos?|carnes?|picanha|costela|frango";
+  "burgers?|burguers?|hamb[uú]rguer(?:es|s)?|hamb[uú]rgueres|lanches?|sandu[ií]ches?|x[- ](?:salada|bacon|tudo|egg|burguer|burger|frango|calabresa|picanha)|cheese ?(?:burgers?|burguers?|salada|bacon)?|smash(?:es)?|pizzas?|pratos?|comidas?|bolos?|doces?|tortas?|sorvetes?|a[çc]a[ií]|past[eé]is|pastel|salgados?|coxinhas?|batatas?|fritas|milk ?shakes?|bebidas?|drinks?|cervejas?|chopps?|refrigerantes?|refris?|sucos?|caf[eé]s?|p[aã]es|p[aã]o|produtos?|pe[çc]as?|roupas?|camisetas?|vestidos?|t[eê]nis|sapatos?|bolsas?|perfumes?|cosm[eé]ticos?|joias?|brigadeiros?|esfihas?|marmitas?|sushis?|temakis?|espetos?|carnes?|picanha|costela|frango";
 const GENERIC_PRODUCTS = new RegExp(`(?<![\\p{L}])(?:${PRODUCT_WORDS})(?![\\p{L}])`, "iu");
 
-/** O pedido é de arte de contexto (fundo, cartão, ambiente), não do produto. */
-const CONTEXT_REQUEST =
-  /\b(fundo|cen[áa]rio|textura|padr[ãa]o|cart[ãa]o|capa de texto|ambiente|ilustra[çc][ãa]o do (bairro|ambiente|lugar)|sem (o |a |os |as )?(produto|prato|comida|lanche|burger|hamb[uú]rguer))\b/i;
+/** As mesmas palavras, sem acento e sem hífen (para o texto normalizado). */
+const PRODUCT_WORDS_NORM =
+  "burgers?|burguers?|hamburguer(?:es|s)?|lanches?|sanduiches?|x (?:salada|bacon|tudo|egg|burguer|burger|frango|calabresa|picanha)|cheese ?(?:burgers?|burguers?|salada|bacon)?|smash(?:es)?|pizzas?|pratos?|comidas?|bolos?|doces?|tortas?|sorvetes?|acai|pasteis|pastel|salgados?|coxinhas?|batatas?|fritas|milk ?shakes?|bebidas?|drinks?|cervejas?|chopps?|refrigerantes?|refris?|sucos?|cafes?|paes|pao|produtos?|pecas?|roupas?|camisetas?|vestidos?|tenis|sapatos?|bolsas?|perfumes?|cosmeticos?|joias?|brigadeiros?|esfihas?|marmitas?|sushis?|temakis?|espetos?|carnes?|picanha|costela|frango";
 
-const GENERATE_VERB = /\b(gera|gere|gerar|cria|crie|criar|faz|fa[çc]a|fazer|desenha|desenhe|inventa|monta|monte|imagina)\b/i;
+/**
+ * Citação do produto que NÃO pede o produto na imagem: "fundo pro post do burger", "promoção de batata",
+ * "fundo sem o lanche". Vale só para as palavras logo antes do produto (texto normalizado, sem acento).
+ */
+const CONTEXT_BEFORE =
+  /\b(post|posts|postagem|promocao|promo|campanha|anuncio|anunciar|divulgar|divulgacao|lancamento|sem|sobre|vender|vendendo|combinar|combina|combine|acompanhar|usar com|junto com)\b/;
 
 export type PolicyVerdict = { ok: true } | { ok: false; reason: "produto_inventado" | "sem_foto"; message: string };
 
@@ -148,11 +181,30 @@ export function productTermsOf(names: string[]): string[] {
   return [...new Set(names.map((n) => normalizeTag(n)).filter((n) => n.length >= 3))];
 }
 
-function mentionedProduct(text: string, terms: string[]): string | null {
+const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * O produto que a imagem pediria (o "assunto"), ou null. Cada citação conta, menos as de contexto
+ * ("post do X", "sem X"): "smash burger com fundo de tijolo" é o produto; "fundo pro post do burger" não.
+ * Plural, acento e hífen não escapam (texto normalizado: "x-salada" → "x salada").
+ */
+export function productSubject(text: string, terms: string[]): string | null {
   const norm = normalizeTag(text);
-  for (const t of terms) if (t && new RegExp(`(^|\\s)${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\s|$)`).test(norm)) return t;
-  const m = GENERIC_PRODUCTS.exec(text);
-  return m ? m[0].toLowerCase() : null;
+  if (!norm) return null;
+  const generic = new RegExp(`(?<![a-z0-9])(?:${PRODUCT_WORDS_NORM})(?![a-z0-9])`, "g");
+  const hits: Array<{ index: number; term: string }> = [];
+  for (const t of terms) {
+    if (!t) continue;
+    const re = new RegExp(`(?<![a-z0-9])${escapeRe(t)}(?![a-z0-9])`, "g");
+    for (let m = re.exec(norm); m; m = re.exec(norm)) hits.push({ index: m.index, term: t });
+  }
+  for (let m = generic.exec(norm); m; m = generic.exec(norm)) hits.push({ index: m.index, term: m[0] });
+  hits.sort((a, b) => a.index - b.index);
+  for (const h of hits) {
+    const before = norm.slice(0, h.index).trim().split(" ").slice(-4).join(" ");
+    if (!CONTEXT_BEFORE.test(before)) return h.term;
+  }
+  return null;
 }
 
 /** As três saídas quando pedem para gerar o produto do zero. */
@@ -160,25 +212,20 @@ export function productAlternatives(product: string, hasRealPhoto: boolean): str
   const p = product.trim() || "o produto";
   return [
     `Não crio ${p} do zero com IA: no post ele precisa ser o de verdade, senão vira propaganda enganosa.`,
-    `Posso: 1. ${hasRealPhoto ? `melhorar uma foto real de ${p} que já está na biblioteca (luz, nitidez e fundo, com ${p} igualzinho)` : `melhorar uma foto real de ${p} assim que você mandar`};`,
+    `Posso: 1. ${hasRealPhoto ? `melhorar uma foto real de ${p} que já está na biblioteca (luz, cor e nitidez, com ${p} igualzinho)` : `melhorar uma foto real de ${p} assim que você mandar`};`,
     `2. você me manda uma foto nova de ${p}, mesmo simples, que eu deixo bonita;`,
     `3. faço uma arte de fundo com as cores da casa, sem ${p}, para usar com texto.`,
   ].join(" ");
 }
 
 /**
- * Pedido de "arte" que na verdade é o produto ("gera uma foto do burger") vira as alternativas;
- * fundo/cartão/ambiente passa. `realPhotoOf` diz se há foto real do produto citado na biblioteca.
+ * Pedido de arte que na verdade é o produto ("gera uma foto do burger", "smash com fundo de tijolo") vira as
+ * alternativas; fundo/cartão/ambiente passa, mesmo citando o produto como contexto ("fundo pro post do
+ * burger"). `realPhotoOf` diz se há foto real do produto citado na biblioteca.
  */
 export function artRequestPolicy(pedido: string, terms: string[], realPhotoOf: (product: string) => boolean): PolicyVerdict {
-  const text = pedido.trim();
-  if (!text) return { ok: true };
-  const product = mentionedProduct(text, terms);
+  const product = productSubject(pedido.trim(), terms);
   if (!product) return { ok: true };
-  if (CONTEXT_REQUEST.test(text)) return { ok: true };
-  // "foto/imagem do X" ou "gera o X": é o produto, não o contexto.
-  const asksPicture = /\b(fotos?|imagens?|retratos?|arte|desenho|ilustra[çc][ãa]o)\b/i.test(text) || GENERATE_VERB.test(text);
-  if (!asksPicture) return { ok: true };
   return { ok: false, reason: "produto_inventado", message: productAlternatives(product, realPhotoOf(product)) };
 }
 
@@ -194,7 +241,50 @@ export function enhancePolicy(m: { kind: string; derivation?: string } | null): 
 
 const clip = (s: string | undefined, n: number) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 
-/** Melhoria da foto real: o produto fica idêntico; muda só luz, nitidez, fundo e enquadramento. */
+/**
+ * Troca de fundo com IA (só quando o dono pede): o produto e as pessoas ficam idênticos, no mesmo lugar e
+ * tamanho; muda só o que está atrás. O resultado ainda passa pela conferência (fidelityPrompt).
+ */
+export function backgroundPrompt(opts: { fundo: string; description?: string; dishes?: string[]; niche: string }): string {
+  const subject = opts.dishes?.length ? opts.dishes.join(", ") : isFoodNiche(opts.niche) ? "the food" : "the product";
+  return [
+    "Edit the attached REAL photo of a small local business. It must stay truthful for advertising.",
+    `Replace ONLY the background behind ${subject} with: ${clip(opts.fundo, 160) || "a clean, simple surface that matches the scene"}.`,
+    `Keep ${subject} pixel-faithful: same shape, size, position in the frame, portion, ingredients, toppings, colors, textures and packaging. Do not redraw, add, remove or beautify any part of it.`,
+    "Keep the same camera angle, the same framing and the same crop. If there are people, keep their faces, bodies and expressions exactly as they are.",
+    `Context: ${clip(opts.description, 200) || "product photo"}. Output a single realistic photo, no text, no watermark, no borders.`,
+  ].join("\n");
+}
+
+/** Conferência da troca de fundo (Gemini visão): mesmo produto e mesmo enquadramento? */
+export const FIDELITY_SYSTEM =
+  "Você confere edições de foto de produto para propaganda honesta. Compare a FOTO 1 (original) com a FOTO 2 (editada). Responda se o produto é o MESMO (mesmo formato, tamanho, recheio, ingredientes, quantidade e cor) e se o enquadramento e o ângulo são os mesmos. Mudança só no fundo é aceitável. Na dúvida, responda false.";
+
+export const FIDELITY_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    mesmo_produto: { type: "BOOLEAN" },
+    mesmo_enquadramento: { type: "BOOLEAN" },
+    motivo: { type: "STRING" },
+  },
+  required: ["mesmo_produto", "mesmo_enquadramento", "motivo"],
+};
+
+/** Lê a resposta da conferência; qualquer coisa fora do formato reprova (falha fechada). */
+export function fidelityVerdict(raw: unknown): { ok: boolean; motivo: string } {
+  if (!raw || typeof raw !== "object") return { ok: false, motivo: "não deu para conferir a imagem" };
+  const r = raw as Record<string, unknown>;
+  const motivo = typeof r.motivo === "string" ? clip(r.motivo, 160) : "";
+  return { ok: r.mesmo_produto === true && r.mesmo_enquadramento === true, motivo };
+}
+
+/** Aviso ao dono quando a conferência reprova a troca de fundo (a imagem gerada é descartada). */
+export function fidelityRejectMessage(motivo: string): string {
+  const why = clip(motivo, 140).replace(/[.!]+$/, "");
+  return `A IA mexeu no produto ou no enquadramento ao trocar o fundo${why ? ` (${why})` : ""}, então descartei. Sua foto original continua igual; Melhorar foto ajusta só a luz e a cor.`;
+}
+
+/** Prompt antigo da melhoria generativa (não é mais usado no "Melhorar foto"; ver backgroundPrompt). */
 export function enhancePrompt(opts: {
   description?: string;
   dishes?: string[];
@@ -275,6 +365,57 @@ export function artDescription(theme: string | undefined, neighborhood: string, 
     : `Arte de fundo gerada por IA com as cores da casa e o clima de ${neighborhood}, sem produto.`;
 }
 
+// ---------- Busca na biblioteca pelo que o dono descreveu (QA-C2 M3) ----------
+
+const SEARCH_STOP = new Set(
+  "a o as os um uma uns umas de do da dos das no na nos nas em com sem para pra pro por que e ou foto fotos imagem imagem video essa esse esta este aquela aquele minha meu".split(" "),
+);
+
+/** Raiz curta da palavra (plural e gênero: "amigos" ~ "amiga", "burgers" ~ "burger"). */
+const stem = (w: string) => (w.length > 4 ? w.replace(/(es|s|a|o)$/, "") : w);
+
+/**
+ * As mídias cuja descrição combina com o que o dono disse ("amigos dividindo burger e batata, vista de
+ * cima"), da que mais combina para a que menos; as que não combinam em nada ficam de fora.
+ */
+export function searchMedia<T extends { description?: string; filename: string; tags?: string[]; dishes?: string[]; shots?: string[] }>(
+  rows: T[],
+  query: string,
+): T[] {
+  const words = [...new Set(normalizeTag(query).split(" ").filter((w) => w.length >= 3 && !SEARCH_STOP.has(w)).map(stem))];
+  if (!words.length) return [];
+  const scored = rows.map((m, i) => {
+    const text = normalizeTag(`${m.description ?? ""} ${m.filename} ${(m.tags ?? []).join(" ")} ${(m.dishes ?? []).join(" ")} ${(m.shots ?? []).join(" ")}`);
+    const have = new Set(text.split(" ").map(stem));
+    const score = words.filter((w) => have.has(w) || [...have].some((h) => h.length >= 4 && w.length >= 4 && (h.startsWith(w) || w.startsWith(h)))).length;
+    return { m, i, score };
+  });
+  return scored
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score || a.i - b.i)
+    .map((x) => x.m);
+}
+
+// ---------- Troca na cena certa (QA-S S-01/S-02) ----------
+
+/**
+ * Índice da cena que tem a foto `from` AGORA: a posição pedida, se ainda for ela; senão, a primeira cena com
+ * ela; nenhuma: null. Carrossel com slides gravados usa os slides (é o que o editor e o render mostram).
+ */
+export function sceneOfMedia(
+  post: { format: string; takes: Array<{ mediaId: string }>; slides?: Array<{ mediaId?: string }> },
+  take: number,
+  from: string,
+): number | null {
+  const list: Array<{ mediaId?: string }> = post.format !== "reel" && post.slides?.length ? post.slides : post.takes;
+  if (list[take]?.mediaId === from) return take;
+  const i = list.findIndex((x) => x.mediaId === from);
+  return i >= 0 ? i : null;
+}
+
+/** Etiqueta da versão derivada de foto de banco de imagens (o selo e a Nina continuam sabendo). QA-S S-04. */
+export const STOCK_TAG = "banco de imagens";
+
 // ---------- Nina: qual versão usar ----------
 
 type LibraryRow = { _id: string; kind: string; derivation?: string; sourceMediaId?: string };
@@ -290,29 +431,43 @@ export function preferEnhanced<T extends LibraryRow>(rows: T[], chosenIds: reado
 }
 
 /** Rótulo da origem no que a Nina lê (undefined = foto original). */
-export function originForNina(m: { derivation?: string }): string | undefined {
-  if (m.derivation === "melhorada_ia") return "foto real melhorada por IA (produto igual, só luz e nitidez)";
+export function originForNina(m: { derivation?: string; enhancement?: string; tags?: string[] }): string | undefined {
+  if (m.derivation === "melhorada_ia" && m.tags?.includes(STOCK_TAG))
+    return "foto de banco de imagens (exemplo, não é do negócio) com luz e cor ajustadas";
+  if (m.derivation === "melhorada_ia" && m.enhancement === "luz_cor") return "foto real com luz e cor ajustadas (mesma foto, sem IA)";
+  if (m.derivation === "melhorada_ia" && m.enhancement === "fundo_ia") return "foto real com o fundo trocado por IA (produto conferido igual à original)";
+  if (m.derivation === "melhorada_ia") return "foto real editada por IA";
   if (m.derivation === "arte_ia") return "arte de fundo gerada por IA, sem produto: use só como fundo de texto, nunca como foto do produto";
   return undefined;
 }
 
-/** Aviso do "por quê" quando a Nina usa foto fraca (e já pediu a versão melhorada) ou usou uma melhorada. */
+/** O que a melhoria de luz e cor NÃO resolve (não inventa detalhe que a foto não tem). */
+const UNFIXABLE: QualityIssue[] = ["borrada", "baixa_resolucao"];
+
+/**
+ * Aviso do "por quê" quando a Nina usa foto fraca. `fixed`: o ajuste de luz e cor JÁ foi feito e entrou na
+ * cena (nunca promete o que ainda não aconteceu); false = não deu, o dono melhora na mão ou manda outra.
+ */
 export function photoChoiceNote(
-  takes: Array<{ kind: string; quality?: number; qualityIssues?: string[]; derivation?: string } | undefined>,
-  autoEnhancing: boolean,
+  takes: Array<{ kind: string; quality?: number; qualityIssues?: string[]; derivation?: string; enhancement?: string } | undefined>,
+  fixed: boolean,
 ): { note: string; poorIndex: number | null } {
   const poorIndex = takes.findIndex((m) => m !== undefined && isPoorPhoto(m));
   if (poorIndex >= 0) {
-    const what = qualityIssuesText(takes[poorIndex]!.qualityIssues) || "com qualidade baixa";
-    const scene = `A foto da cena ${poorIndex + 1} está ${what}`;
+    const issues = takes[poorIndex]!.qualityIssues ?? [];
+    const what = qualityIssuesText(issues) || "com qualidade baixa";
+    const scene = `A foto da cena ${poorIndex + 1} ${fixed ? "estava" : "está"} ${what}`;
+    const stuck = issues.filter((i): i is QualityIssue => (UNFIXABLE as string[]).includes(i));
     return {
       poorIndex,
-      note: autoEnhancing
-        ? `${scene}: pedi uma versão melhorada por IA (mesmo produto, só luz e nitidez), que entra no lugar sozinha quando ficar pronta.`
-        : `${scene}: em Posts, toque em Melhorar foto (a IA melhora a luz e mantém o produto igual) ou mande outra.`,
+      note: fixed
+        ? `${scene}: ajustei a luz e a cor (mesma foto, sem IA).${stuck.length ? ` Continua ${qualityIssuesText(stuck)}: se puder, mande outra.` : ""}`
+        : `${scene}: em Posts, toque em Melhorar foto (ajusta luz e cor, mesma foto) ou mande outra.`,
     };
   }
+  if (takes.some((m) => m?.derivation === "melhorada_ia" && m.enhancement === "fundo_ia"))
+    return { poorIndex: null, note: "Usei uma foto sua com o fundo trocado por IA (o produto foi conferido igual à original)." };
   if (takes.some((m) => m?.derivation === "melhorada_ia"))
-    return { poorIndex: null, note: "Usei a versão melhorada por IA de uma foto sua (produto igual, só luz e nitidez)." };
+    return { poorIndex: null, note: "Usei a versão de uma foto sua com luz e cor ajustadas (mesma foto)." };
   return { poorIndex: null, note: "" };
 }

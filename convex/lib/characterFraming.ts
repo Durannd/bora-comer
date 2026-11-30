@@ -18,6 +18,12 @@ export type FramingMeasures = {
 
 export type Framing = { target: [number, number, number]; position: [number, number, number]; distance: number };
 
+/**
+ * Faixas do quadro cobertas por controles da tela (fração da altura, 0..0,45 cada): a barra de cima do criador
+ * e as expressões embaixo. O personagem é enquadrado só na faixa livre do meio, nunca atrás dos botões.
+ */
+export type FramingInsets = { top?: number; bottom?: number };
+
 /** Quanto de cena (meia altura e meia largura, em raios de cabeça ou em alturas) cada foco mostra. */
 // `minH`: piso da meia altura em fração da altura do corpo. Gente de verdade tem cabeça pequena (1/8 da altura):
 // sem o piso, o "rosto" do avatar realista cortaria os ombros; no boneco/mascote (cabeção) quem manda é a cabeça.
@@ -44,7 +50,13 @@ export function safeMeasures(m: Partial<FramingMeasures>): FramingMeasures {
  * Câmera que enquadra o personagem. `fov` é o vertical em graus; `aspect` = largura / altura do quadro.
  * A distância cobre a altura E a largura pedidas (no quadro estreito do celular, a largura manda).
  */
-export function frameCharacter(input: Partial<FramingMeasures>, focus: FramingFocus, fov = 30, aspect = 1): Framing {
+export function frameCharacter(
+  input: Partial<FramingMeasures>,
+  focus: FramingFocus,
+  fov = 30,
+  aspect = 1,
+  insets: FramingInsets = {},
+): Framing {
   const m = safeMeasures(input);
   const s = SPANS[focus];
   const tan = Math.tan(((fov / 2) * Math.PI) / 180);
@@ -57,7 +69,9 @@ export function frameCharacter(input: Partial<FramingMeasures>, focus: FramingFo
     const k = Math.max(1, ((s.minH ?? 0) * m.height) / (s.halfH * m.headR));
     halfH = s.halfH * m.headR * k;
     halfW = s.halfW * m.headR * k;
-    cy = m.headY + (s.centerHead ?? 0) * m.headR - (halfH - s.halfH * m.headR);
+    // No "rosto" a cabeça fica no centro (o piso abre o quadro para os dois lados); no Reel e na miniatura o
+    // topo da cabeça fica onde estava e o quadro cresce para baixo (ombros e tronco).
+    cy = m.headY + (s.centerHead ?? 0) * m.headR - (focus === "rosto" ? 0 : halfH - s.halfH * m.headR);
     // Cabelo alto, chapéu ou orelha de bicho acima da cabeça: abre o quadro para cima até caber.
     const need = (m.top ?? 0) + halfH * 0.04;
     const over = need - (cy + halfH);
@@ -73,10 +87,22 @@ export function frameCharacter(input: Partial<FramingMeasures>, focus: FramingFo
     halfW = Math.max(s.halfW * m.height, (m.width ?? 0) * 0.62);
     cy = top * (s.centerBody ?? 0.5);
   }
+  // Faixa livre: o quadro inteiro cresce para que o pedido caiba entre as faixas cobertas, e o centro desloca para
+  // o meio da faixa livre (barra em cima → personagem um pouco mais baixo).
+  const t = clampInset(insets.top);
+  const b = clampInset(insets.bottom);
+  const free = 1 - t - b;
+  const frameH = halfH / free;
+  cy += frameH * (t - b);
+  halfH = frameH;
   const distance = Math.max(halfH / tan, halfW / (tan * a));
   // Levemente de três-quartos e um tico acima (volume no rosto, sem olhar de baixo).
   const position: [number, number, number] = [distance * 0.12, cy + halfH * 0.06, distance];
   return { target: [0, cy, 0], position, distance };
+}
+
+function clampInset(x: number | undefined): number {
+  return x && Number.isFinite(x) ? Math.min(0.45, Math.max(0, x)) : 0;
 }
 
 /**

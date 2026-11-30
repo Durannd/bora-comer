@@ -1,0 +1,66 @@
+// Tema pedido pelo dono ("quero um post do pão de queijo"): o assunto manda (QA L01). Puro.
+// A Nina não troca o tema em silêncio: sem mídia nem item do cardápio que sirva, avisa e pergunta.
+
+const norm = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+// Palavras do pedido que não são o assunto.
+const STOP = new Set(
+  (
+    "a o as os um uma uns umas de do da dos das no na nos nas em com sem pra para pro por sobre que e ou " +
+    "quero queria faz faca fazer cria crie criar gera gere gerar monta monte montar prepara prepare manda posta postar " +
+    "post posts reel reels carrossel carrosseis foto fotos video videos story stories legenda publicacao conteudo " +
+    "instagram insta nosso nossa nossos nossas meu minha meus minhas seu sua hoje amanha agora aqui casa favor bem bom boa " +
+    "novo nova mais tipo algo coisa ai la isso esse essa este esta " +
+    // Jeito e dia não são o assunto ("um post bonito pra sexta").
+    "bonito bonita legal top especial caprichado caprichada rapido rapida curto curta engracado engracada " +
+    "segunda terca quarta quinta sexta sabado domingo semana fim feriado manha tarde"
+  ).split(" "),
+);
+
+/** O assunto do pedido, sem as notas entre parênteses que o copiloto junta ao brief. */
+export function themeCore(asked: string): string {
+  return asked.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+}
+
+/** Palavras de conteúdo do assunto ("pão de queijo" → ["pao", "queijo"]). */
+export function themeWords(asked: string): string[] {
+  return [...new Set(norm(themeCore(asked)).split(" ").filter((w) => w.length >= 3 && !STOP.has(w)))];
+}
+
+/** Singular aproximado: "pães"/"pastéis" (sem acento) e "hambúrgueres"/"smashes". */
+const singular = (w: string) => {
+  if (w.length <= 3) return w;
+  if (/(oes|aes)$/.test(w)) return `${w.slice(0, -3)}ao`;
+  if (/[rzsh]es$/.test(w) && w.length > 4) return w.slice(0, -2);
+  return w.endsWith("s") && w.length > 4 ? w.slice(0, -1) : w;
+};
+
+/**
+ * O texto fala do assunto? Até 3 palavras: todas, perto umas das outras (janela curta, para "pão de
+ * batata… queijo cheddar" não passar por "pão de queijo"). Assunto longo: pelo menos metade das palavras.
+ */
+export function mentionsTheme(text: string, asked: string): boolean {
+  const words = themeWords(asked).map(singular);
+  if (!words.length) return true;
+  const tokens = norm(text).split(" ").map(singular);
+  const positions = words.map((w) => tokens.flatMap((t, i) => (t === w ? [i] : [])));
+  if (words.length > 3) return positions.filter((p) => p.length).length >= Math.ceil(words.length / 2);
+  if (positions.some((p) => !p.length)) return false;
+  if (words.length === 1) return true;
+  const window = (words.length - 1) * 2;
+  return positions[0].some((start) => positions.slice(1).every((ps) => ps.some((p) => Math.abs(p - start) <= window)));
+}
+
+/** Pergunta ao dono quando não há mídia nem item do cardápio do assunto pedido. */
+export function themeAskText(asked: string): string {
+  const core = themeCore(asked).replace(/^(?:quero|queria|faz|faça|cria|crie)\s+(?:um|uma)?\s*(?:post|reel|carrossel|story)?\s*(?:d[oa]s?|sobre)?\s*/i, "");
+  const subject = core || "esse assunto";
+  return `Não achei foto nem item do cardápio de ${subject} na biblioteca, então não vou trocar por outro tema. Quer mandar uma foto de ${subject} (Posts → Fotos e vídeos) ou prefere outro assunto?`;
+}

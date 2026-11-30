@@ -11,6 +11,7 @@ import { inventedPromises } from "../convex/lib/guards";
 import { profileTextOf } from "../convex/lib/instagram";
 import { deterministicCheck, guardProfileOf, strictFindings, stripBlocked } from "../convex/lib/promiseGuard";
 import { ratioLabel, stripFactRefs } from "../convex/lib/dossie";
+import { mentionsTheme, themeAskText, themeWords } from "../convex/lib/theme";
 
 const modules = import.meta.glob("../convex/**/*.ts");
 
@@ -137,5 +138,46 @@ describe("Nina na geração (convex-test)", () => {
     expect(post.rationale).not.toMatch(/não está nas ofertas/);
     // O prompt já diz quais são as únicas ofertas.
     expect(prompts.find((p) => p.includes("social media sênior"))).toMatch(/OFERTAS VIGENTES[\s\S]*Terça do smash/);
+  });
+
+  it("L01: pediu pão de queijo e veio Terça do Smash → não entrega; pergunta (foto ou outro tema)", async () => {
+    mockGemini({ ...SCRIPT, title: "Terça do Smash no Bora Comer", caption: "Terça do smash com pão de batata e queijo cheddar. Chama no WhatsApp!", temaAtendido: true });
+    const { t, businessId } = await world();
+    await expect(t.action(internal.nina.generate, { businessId, brief: "quero um post do pão de queijo" })).rejects.toThrow(
+      /Não achei foto nem item do cardápio de pão de queijo[\s\S]*mandar uma foto[\s\S]*outro assunto/,
+    );
+    const posts = await t.run((ctx) => ctx.db.query("posts").collect());
+    expect(posts.filter((p) => p.title === "Terça do Smash no Bora Comer")).toEqual([]);
+    expect(prompts.find((p) => p.includes("social media sênior"))).toMatch(/TEMA PEDIDO PELO DONO \(manda\): "quero um post do pão de queijo"/);
+  });
+
+  it("L01: o modelo diz que não há mídia do tema → pergunta", async () => {
+    mockGemini({ ...SCRIPT, temaAtendido: false });
+    const { t, businessId } = await world();
+    await expect(t.action(internal.nina.generate, { businessId, brief: "post da coxinha" })).rejects.toThrow(/coxinha/);
+  });
+
+  it("L01: tema atendido segue normal", async () => {
+    mockGemini({ ...SCRIPT, caption: "Smash duplo saindo da chapa agora. Chama no WhatsApp!", ctaText: "Chama no WhatsApp", temaAtendido: true });
+    const { t, businessId } = await world();
+    const postId = await t.action(internal.nina.generate, { businessId, brief: "smash duplo" });
+    expect(postId).toBeTruthy();
+  });
+});
+
+describe("tema pedido (puro, L01)", () => {
+  it("pão de queijo não é 'pão de batata… queijo cheddar'", () => {
+    expect(themeWords("quero um post do pão de queijo (formato pedido: reel)")).toEqual(["pao", "queijo"]);
+    expect(mentionsTheme("Terça do smash com pão de batata e queijo cheddar", "pão de queijo")).toBe(false);
+    expect(mentionsTheme("Pão de queijo quentinho saindo agora", "quero um post do pão de queijo")).toBe(true);
+    expect(mentionsTheme("Nossos smashes na chapa", "post do smash")).toBe(true);
+    expect(themeWords("faz um post bonito pra sexta")).toEqual([]);
+    expect(mentionsTheme("Noite de tecnologia lotou o salão", "noite de tecnologia no salão com as fotos do evento")).toBe(true);
+  });
+
+  it("a pergunta cita o assunto e as duas saídas", () => {
+    expect(themeAskText("quero um post do pão de queijo")).toBe(
+      "Não achei foto nem item do cardápio de pão de queijo na biblioteca, então não vou trocar por outro tema. Quer mandar uma foto de pão de queijo (Posts → Fotos e vídeos) ou prefere outro assunto?",
+    );
   });
 });

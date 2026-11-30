@@ -50,6 +50,8 @@ export function PortraitPanel({
   savedThumb,
   prepare,
   characterId,
+  savedNeutro,
+  savedKit,
 }: {
   businessId: Id<"businesses">;
   config: CharacterConfig;
@@ -66,6 +68,10 @@ export function PortraitPanel({
   prepare: () => Promise<{ characterId: Id<"characters">; shot: Blob }>;
   /** Personagem salvo aberto (para refazer as expressões do retrato que já existe). */
   characterId: Id<"characters"> | null;
+  /** Retrato neutro salvo no banco (sem o filtro de "a cara mudou"): é por ele que o pedido sabe que terminou. */
+  savedNeutro: string | null;
+  /** Já há kit de rosto salvo no banco (idem). */
+  savedKit: boolean;
 }) {
   const generate = useAction(api.portraitsNode.generate);
   const generateKit = useAction(api.portraitsNode.generateKit);
@@ -93,7 +99,6 @@ export function PortraitPanel({
   const [kitWait, setKitWait] = useState<{ at: number; character: string } | null>(null);
   const kitSince = kitWait && kitWait.character === characterId ? kitWait.at : null;
   const [clock, setClock] = useState(0);
-  const neutro = portraitUrls?.neutro ?? null;
 
   function finish(id: number, missing: string[] | null) {
     const w = waiting.current;
@@ -114,16 +119,16 @@ export function PortraitPanel({
   // O retrato aparece assim que é salvo (query reativa), mesmo que a resposta da action se perca.
   useEffect(() => {
     const w = waiting.current;
-    if (w && phase === "criando" && portraitArrived(w.before, neutro)) finish(w.id, null);
+    if (w && phase === "criando" && w.character === characterId && portraitArrived(w.before, savedNeutro)) finish(w.id, null);
   });
 
   // Relógio só enquanto o kit de rosto está sendo preparado (para virar "atrasado" sozinho).
-  const kit = kitStatus(kitSince, Boolean(faceKit), Math.max(clock, kitSince ?? 0));
+  const kit = kitStatus(kitSince, savedKit, Math.max(clock, kitSince ?? 0));
   useEffect(() => {
-    if (kitSince === null || faceKit) return;
+    if (kitSince === null || savedKit) return;
     const t = window.setTimeout(() => setClock(Date.now()), Math.max(1000, kitSince + KIT_TIMEOUT_MS - Date.now()));
     return () => window.clearTimeout(t);
-  }, [kitSince, faceKit]);
+  }, [kitSince, savedKit]);
 
   // A foto tirada agora vale até a cara mudar (aí volta a valer a salva, se houver).
   useEffect(() => {
@@ -134,6 +139,7 @@ export function PortraitPanel({
 
   async function run(selfie?: File) {
     const id = ++runId.current;
+    const before = savedNeutro;
     waiting.current = null;
     setPhase("foto");
     setError(null);
@@ -148,7 +154,7 @@ export function PortraitPanel({
       const { characterId: savedId, shot: png } = await prepare();
       setShot({ url: URL.createObjectURL(png), config: used });
       setPhase("criando");
-      waiting.current = { id, before: neutro, selfie: Boolean(selfie), character: savedId };
+      waiting.current = { id, before, selfie: Boolean(selfie), character: savedId };
       let selfieStorageId: Id<"_storage"> | undefined;
       if (selfie) selfieStorageId = await upload(await uploadUrl({ businessId, purpose: "selfie" }), selfie);
       const late = new Promise<never>((_, reject) => {
@@ -217,7 +223,11 @@ export function PortraitPanel({
             <img src={current} alt={`Retrato de ${name} (${shown})`} className="absolute inset-0 size-full object-contain" />
           ) : (
             <div className="grid size-full place-items-center p-4 text-center text-sm text-white/90">
-              {busy ? "Criando o retrato…" : `${name} ainda não tem retrato`}
+              {busy
+                ? "Criando o retrato…"
+                : savedNeutro
+                  ? `${name} mudou desde o último retrato. Refaça para os Reels mostrarem a cara nova.`
+                  : `${name} ainda não tem retrato`}
             </div>
           )}
           {busy && (

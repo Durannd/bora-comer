@@ -815,6 +815,8 @@ export default function CharacterCreator({ business }: { business: Doc<"business
         // Gera a partir do personagem do palco: foto 3D nova e salvo antes, sempre.
         prepare={saveForPortrait}
         characterId={editingId}
+        savedNeutro={editingRow?.portraitUrls?.neutro ?? null}
+        savedKit={Boolean(editingRow?.faceKit)}
       />
 
       {editingRow && (

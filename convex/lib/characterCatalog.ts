@@ -554,8 +554,18 @@ export function absoluteThumbUrl(pathOrUrl: string | null | undefined, base: str
 
 /** Algo que muda a aparência mudou? (a miniatura pronta deixa de valer). */
 export function lookChanged(a: CharacterConfig, b: CharacterConfig): boolean {
-  const look = (c: CharacterConfig) => JSON.stringify([c.baseModel, c.morphs, c.parts, c.colors, c.logoText ?? ""]);
+  // Compara a forma salva dos dois lados: o config da tela ainda não passou pelo normalizeConfig do servidor
+  // (espaço no fim do texto da logo, cor em maiúscula, slider faltando, ordem das chaves) e, sem isso, o retrato
+  // recém-salvo parecia "de outra cara" e sumia do painel até reabrir o personagem.
+  const look = (c: CharacterConfig) => {
+    const n = normalizeConfig(c);
+    return JSON.stringify([n.baseModel, n.morphs, n.parts, sortKeys(n.colors), n.logoText ?? ""]);
+  };
   return look(a) !== look(b);
+}
+
+function sortKeys(o: Record<string, string>): Array<[string, string]> {
+  return Object.entries(o).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0));
 }
 
 function normalizeVoice(v: unknown): CharacterVoice {

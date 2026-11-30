@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { defaultConfig, lookChanged, normalizeConfig } from "../convex/lib/characterCatalog";
 import { frameCharacter, headFromBone } from "../convex/lib/characterFraming";
 import { KIT_TIMEOUT_MS, kitStatus, portraitArrived } from "../lib/portrait-progress";
 
@@ -49,5 +50,18 @@ describe("palco do criador com controles por cima (D11)", () => {
   it("sem faixas cobertas, o enquadramento não muda", () => {
     const m = { height: 1, headY: 0.79, headR: 0.2 };
     expect(frameCharacter(m, "reel", 30, 1, {})).toEqual(frameCharacter(m, "reel", 30, 1));
+  });
+});
+
+describe("retrato continua valendo quando só a forma do config muda (D11)", () => {
+  it("logo com espaço no fim, cor em maiúscula e ordem das chaves não contam como cara nova", () => {
+    const saved = normalizeConfig({ ...defaultConfig(), logoText: "BORA" });
+    const screen = {
+      ...saved,
+      logoText: "BORA ",
+      colors: Object.fromEntries(Object.entries(saved.colors).reverse().map(([k, v]) => [k, v.toUpperCase()])),
+    };
+    expect(lookChanged(saved, screen)).toBe(false);
+    expect(lookChanged(saved, { ...screen, logoText: "OUTRA" })).toBe(true);
   });
 });

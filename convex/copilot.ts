@@ -2433,6 +2433,8 @@ function jobFailureText(tool: string, agent: string | undefined, detail: string 
   const retry = "Deu um erro do meu lado. Pode pedir de novo daqui a pouco.";
   if (tool === "criar_rascunho_post" || agent === "nina")
     return `A Nina não conseguiu montar o post. ${reason ? libraryHint(reason, channel) : retry}`;
+  if (tool === "melhorar_foto" || tool === "gerar_arte")
+    return `A Nina não conseguiu ${tool === "melhorar_foto" ? "melhorar a foto" : "gerar a arte"}. ${reason ? reason.replace(/([^.!?])$/, "$1.") : retry}`;
   const who = WHO[agent ?? ""] ?? "O agente";
   return `${who} não conseguiu terminar. ${reason ? reason.replace(/([^.!?])$/, "$1.") : retry}`;
 }

@@ -193,14 +193,29 @@ export function normalizeSpokenHours(text: string): string {
   // "24 horas" / "24h" sozinho (não o fim de uma faixa: "18h às 24h") = aberto o dia todo.
   s = s.replace(/(?<!(?:\bas|\ba|\bate|-)\s*)(?<!\d\s*)\b24\s*(?:h|horas?)\b(?!\s*(?:as|a|ate|-)\s*\d)/g, "0h as 24h");
   s = s.replace(/(\d{1,2})\s*horas?\b/g, "$1h");
+  // "9h ao meio dia" (QA N-02): "ao" entre duas horas é o "às".
+  s = s.replace(/\b(\d{1,2}(?:h\d{0,2})?)\s+ao\s+(?=\d)/g, "$1 as ");
   // "18 as 23" (sem o h): só quando os dois lados são números de hora.
   s = s.replace(/\b(\d{1,2})(?![\d:h])\s*(as|a|ate|-)\s*(\d{1,2})(?![\d:])h?/g, "$1h $2 $3h");
+  // "sábado só até 12h" (sem a abertura, QA N-02): abre na mesma hora que a primeira faixa citada.
+  const firstOpen = /(\d{1,2}h(?:\d{2})?)\s*(?:as|a|ate|-)\s*\d/.exec(s)?.[1];
+  // Só logo depois de um dia ("domingo só até 12h"); "até meia-noite, de quinta a sábado, das 19h" já é faixa.
+  if (firstOpen) {
+    s = s.replace(new RegExp(`\\b(${DAY_TOKEN})\\s+(?:so\\s+)?(?:abre\\s+|aberto\\s+)?ate\\s+(?:as\\s+|a\\s+)?(\\d{1,2}h(?:\\d{2})?)`, "g"), (_m, day: string, close: string) => `${day} ${firstOpen} as ${close}`);
+  }
   s = s.replace(/\b(?:fim|fins|final|finais) de semana\b/g, "sabado e domingo");
   s = s.replace(/\bdias? de semana|dias? uteis\b/g, "segunda a sexta");
   s = s.replace(/\bde segunda a segunda\b/g, "todos os dias");
   // "todo dia menos segunda" / "exceto domingo e segunda": o dia citado fecha (vai para o fim, como cláusula).
   const closed: string[] = [];
-  s = s.replace(new RegExp(`\\b(?:menos|exceto|tirando|fora)\\s+(?:(?:a|as|o|os|na|nas|no|nos|de)\\s+)?(${DAY_TOKEN}(?:\\s*(?:,|e)\\s*${DAY_TOKEN})*)`, "g"), (_m, days: string) => {
+  // "fecho segunda e terça" / "fechamos na segunda" / "não abro domingo" / "folga de segunda a quarta" (QA
+  // N-01) também; "fecha sábado às 12h" (dia seguido de hora) é a hora de fechar, não um dia fechado.
+  const closedRe = new RegExp(
+    `\\b(?:menos|exceto|tirando|fora|fecho|fechamos|fecha|fechado|fechada|nao abro|nao abrimos|nao abre|folga|folgamos)\\s+` +
+      `(?:(?:a|as|o|os|na|nas|no|nos|de|aos|em)\\s+)?(${DAY_TOKEN}(?:\\s*(?:,|e|a|ate)\\s*${DAY_TOKEN})*)(?!\\s*(?:(?:as|a|ate)\\s*)?\\d)`,
+    "g",
+  );
+  s = s.replace(closedRe, (_m, days: string) => {
     closed.push(days);
     return " ";
   });
@@ -545,11 +560,27 @@ Escreva em português do Brasil, frases curtas, sem travessão.`;
 
 export type Question = { field: FieldKey; question: string; options: string[]; guess: string };
 
-/** JSON do Gemini → estado do perfil (só o que veio), já saneado. */
-export function fromExtraction(raw: Extraction): { state: ProfileState; questions: Question[]; ended: string[] } {
+/** O dono falou do jeito de falar com o cliente? ("tom", "linguagem", "descontraído", "informal"...) */
+export const SAYS_TONE_RE =
+  /\b(tom|jeito de falar|linguagem|falo com|falamos com|fala com (os|as|o|a) clientes?|formal|informal|descontraid|divertid|engracad|brincalh|girias?|serio|seria|respeitos|acolhedor|animad|irreverente|zoeira|emojis?)\b/;
+/** O dono falou do visual? ("estilo", "visual", "cores", "fotos escuras", "minimalista"...) */
+export const SAYS_STYLE_RE =
+  /\b(estilo|visual|identidade|cores?|paleta|fotos? (mais )?(escuras?|claras?|coloridas?)|minimalista|rustic[oa]|elegante|moderno|moderna|vintage|retro|clean|colorid[oa]|neon|aesthetic)\b/;
+
+/**
+ * JSON do Gemini → estado do perfil (só o que veio), já saneado. `spoken`: a fala do dono. Tom e estilo
+ * que ele não citou são palpite do modelo (vieram do nicho, do site ou do Instagram), então ficam "a
+ * confirmar" mesmo sem o modelo marcar em `deduzidos` (QA N-06).
+ */
+export function fromExtraction(raw: Extraction, spoken?: string): { state: ProfileState; questions: Question[]; ended: string[] } {
   const state = emptyState();
   const p = state.profile;
   const inferred = new Set((raw.deduzidos ?? []).map((k) => EXTRACTION_KEYS[k as keyof typeof EXTRACTION_KEYS]).filter(Boolean));
+  if (spoken !== undefined) {
+    const said = norm(spoken);
+    if (!SAYS_TONE_RE.test(said)) inferred.add("tone");
+    if (!SAYS_STYLE_RE.test(said)) inferred.add("style");
+  }
   const statusOf = (key: FieldKey): FieldStatus => (inferred.has(key) ? "a_confirmar" : "entendido");
   const setStr = (key: FieldKey, value: unknown, max: number, map?: (s: string) => string) => {
     const clean = clip(value, max);

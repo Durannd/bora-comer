@@ -405,7 +405,7 @@ export const interpret = authedAction({
       console.error("onboarding.interpret", (error as Error).message);
       throw new ConvexError("Não consegui entender agora. Tente de novo ou preencha pelo formulário.");
     }
-    const { state, questions, ended } = fromExtraction(raw);
+    const { state, questions, ended } = fromExtraction(raw, text);
     // O que o dono colou vale mais que a leitura do modelo.
     const own = (key: "ifood" | "site" | "instagram" | "whatsapp", value: string | undefined) => {
       if (!value) return;

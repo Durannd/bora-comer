@@ -18,6 +18,7 @@ import { preferredHours } from "./lib/instagram";
 import { NICHE_TIMES, postingPlan } from "./lib/postingTimes";
 import { openingHoursFromFacts } from "./lib/openingHours";
 import { noDashes } from "./lib/writingStyle";
+import { plural } from "../lib/plural";
 import { integrationStatusList } from "./integrations";
 import { listKnowledge } from "./knowledge";
 import { listData as listCreators } from "./parcerias";
@@ -2753,6 +2754,8 @@ async function runReadTool(
         posts_medidos: l.measured,
         engajamento_medio_pct: Math.round(l.avgEngagement * 10000) / 100,
         alcance_total: l.totalReach,
+        // F2a (L18): número já pronto para gente ("alcance médio por post: 32 pessoas"); o modelo não divide.
+        ...(l.measured ? { alcance_medio_por_post: `${plural(Math.round(l.totalReach / l.measured), "pessoa", "pessoas")}` } : {}),
         cliques_whatsapp: l.whatsappClicks,
         // Real e parcial (sem permissão de insights): curtidas/comentários reais dos nossos posts no Instagram.
         ...(l.realBasic.posts

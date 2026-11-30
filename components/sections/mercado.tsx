@@ -36,7 +36,7 @@ export function CounterAttackButton({ businessId, competitorId, name }: { busine
       variant="outline"
       className="mt-3"
       disabled={busy}
-      aria-label={`Criar post com o seu diferencial frente a ${name}`}
+      aria-label={`Criar post com meu diferencial frente a ${name}`}
       onClick={async () => {
         setBusy(true);
         try {

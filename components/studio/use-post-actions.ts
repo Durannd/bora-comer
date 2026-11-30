@@ -27,6 +27,7 @@ export function usePostActions(post: PostRow, { ig, handle }: { ig: IgState; han
   const generateUploadUrl = useMutation(api.media.generateUploadUrl);
   const rejectMut = useMutation(api.posts.reject);
   const publishNowMut = useMutation(api.posts.publishNow);
+  const unscheduleMut = useMutation(api.posts.unschedule);
   const updateDraft = useMutation(api.posts.updateDraft);
   const saveSlides = useMutation(api.posts.saveSlides);
   const media = useQuery(api.media.list, post.slides?.length ? { businessId: post.businessId } : "skip");
@@ -102,9 +103,23 @@ export function usePostActions(post: PostRow, { ig, handle }: { ig: IgState; han
           }
         }
         const result = await approveMut({ postId: post._id, quando });
-        toast.success(`${result.charAt(0).toUpperCase()}${result.slice(1).replace(/; eu aviso aqui[^;]*$/, "")}`);
+        const text = `${result.charAt(0).toUpperCase()}${result.slice(1).replace(/; eu aviso aqui[^;]*$/, "")}`;
+        // L16: agendou com um clique? Dá para desfazer por alguns segundos (volta para "esperando você").
+        if (quando === "agora") toast.success(text);
+        else
+          toast.success(text.replace(/^Aprovado e agendado/, "Agendado"), {
+            duration: 8000,
+            action: { label: "Desfazer", onClick: () => void run(() => unscheduleMut({ postId: post._id }), "Voltou para esperando você") },
+          });
       },
     );
+
+  /** L02: post já agendado muda de horário (o mesmo approveWith: num agendado, um instante reagenda). */
+  const reschedule = (at: number) =>
+    run(async () => {
+      const result = await approveMut({ postId: post._id, quando: at });
+      toast.success(`${result.charAt(0).toUpperCase()}${result.slice(1).replace(/; eu aviso aqui[^;]*$/, "")}`);
+    });
 
   return {
     post,
@@ -128,6 +143,8 @@ export function usePostActions(post: PostRow, { ig, handle }: { ig: IgState; han
     saveCaption: () => run(() => updateDraft({ postId: post._id, caption }), "Legenda salva"),
     reject: () => run(() => rejectMut({ postId: post._id }), "Post rejeitado"),
     publishNow: () => run(() => publishNowMut({ postId: post._id }), "Publicação enviada"),
+    reschedule,
+    unschedule: () => run(() => unscheduleMut({ postId: post._id }), "Desagendado: o post voltou para esperando você"),
     renderVideo: () => void reel.render(),
     /** Horário passou, Instagram conectado e publicação automática desligada: precisa do clique. */
     overdueManual: post.status === "agendado" && Boolean(ig?.connected) && !ig?.autoPublish && post.scheduledFor < mountedAt,

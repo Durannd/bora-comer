@@ -39,7 +39,7 @@ export function AgentAvatar({ agent, working, size = "md" }: { agent: AgentKey; 
       )}
       style={{ background: `${a.color}1f`, boxShadow: `inset 0 0 0 1.5px ${a.color}66` }}
       role="img"
-      aria-label={a.name}
+      aria-label={`${a.role} (${a.name})`}
     >
       <svg viewBox="-17 -53 34 34" className="size-[88%]" style={{ imageRendering: "pixelated" }} aria-hidden="true">
         <PixelSpriteShape agent={agent} />

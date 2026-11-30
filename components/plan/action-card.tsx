@@ -210,7 +210,7 @@ export function ActionCard({
                     </span>
                     <p className="mt-0.5">
                       {e.url ? (
-                        <a href={e.url} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                        <a href={e.url} target="_blank" rel="noopener noreferrer" className="touch-hit hover:underline">
                           “{e.text}” <span className="text-ember">↗</span>
                         </a>
                       ) : (
@@ -222,17 +222,17 @@ export function ActionCard({
               </ul>
               <div className="mt-2 flex flex-wrap gap-3 text-xs">
                 {a.evidence.length > 0 && (
-                  <Link href="/escuta" className="text-ember inline-flex items-center gap-1 hover:underline">
+                  <Link href="/escuta" className="text-ember touch-hit inline-flex items-center gap-1 hover:underline">
                     Abrir em Avaliações <ArrowRight className="size-3" aria-hidden="true" />
                   </Link>
                 )}
                 {a.insightTitle && (
-                  <Link href="/" className="text-ember inline-flex items-center gap-1 hover:underline">
+                  <Link href="/" className="text-ember touch-hit inline-flex items-center gap-1 hover:underline">
                     Diagnóstico: {a.insightTitle} <ArrowRight className="size-3" aria-hidden="true" />
                   </Link>
                 )}
                 {a.trendLabel && (
-                  <Link href="/inteligencia?aba=tendencias" className="text-ember inline-flex items-center gap-1 hover:underline">
+                  <Link href="/inteligencia?aba=tendencias" className="text-ember touch-hit inline-flex items-center gap-1 hover:underline">
                     Tendência: {a.trendLabel} <ArrowRight className="size-3" aria-hidden="true" />
                   </Link>
                 )}
@@ -363,7 +363,7 @@ function AgentLog({
         type="button"
         onClick={onClose}
         aria-label="Fechar o que o agente fez"
-        className="text-background/60 hover:text-background absolute top-1.5 right-1.5 grid size-7 place-items-center"
+        className="text-background/60 hover:text-background absolute top-1.5 right-1.5 grid size-7 place-items-center after:absolute after:-inset-2 after:content-['']"
       >
         <X className="size-3.5" aria-hidden="true" />
       </button>

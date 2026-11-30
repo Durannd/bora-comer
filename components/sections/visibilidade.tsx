@@ -357,7 +357,7 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
                       <Button
                         size="xs"
                         variant="outline"
-                        className="touch-hit"
+                        className="touch-hit max-md:h-11 max-md:px-3"
                         onClick={() => addToPlan({ visibilityRunId: run._id, index: i })}
                       >
                         <Plus /> Adicionar ao plano

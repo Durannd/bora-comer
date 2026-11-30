@@ -1,7 +1,20 @@
 "use client";
 
 import { ReelLookChips } from "./look-picker";
-import { AlertCircle, AlertTriangle, CalendarClock, CalendarPlus, Check, Download, Film, Loader2, Music2, Send, X } from "lucide-react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  CalendarClock,
+  CalendarOff,
+  CalendarPlus,
+  Check,
+  Download,
+  Film,
+  Loader2,
+  Music2,
+  Send,
+  X,
+} from "lucide-react";
 import { useId, useState } from "react";
 import { PrincipleChips } from "@/components/app/principle-chips";
 import { TrackedLinkButton } from "@/components/app/tracked-link";
@@ -55,6 +68,7 @@ export function PostActionButtons({
   const { post, busy, canPublish, canCreate, isReel, reel, reelReady } = a;
   const pending = post.status === "aprovacao";
   const [approving, setApproving] = useState(false);
+  const [rescheduling, setRescheduling] = useState(false);
   return (
     <div className={cn("flex flex-wrap gap-2 [&_button]:max-md:min-h-11", className)}>
       {pending && canPublish && (
@@ -102,6 +116,37 @@ export function PostActionButtons({
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+      )}
+      {post.status === "agendado" && canPublish && (
+        // L02: agendado não fica preso. Mudar horário reaproveita o "quando?" do aprovar; desagendar pede confirmação.
+        <>
+          <Button variant="outline" disabled={busy} onClick={() => setRescheduling(true)}>
+            <CalendarClock /> Mudar horário
+          </Button>
+          <ApproveDialog a={a} open={rescheduling} onOpenChange={setRescheduling} mode="reagendar" />
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="ghost" disabled={busy}>
+                <CalendarOff /> Desagendar
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Desagendar este post?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  “{post.title}” não sai mais em {formatDateTime(post.scheduledFor)}. Ele volta para “esperando você”, e você aprova de novo
+                  quando quiser.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Voltar</AlertDialogCancel>
+                <AlertDialogAction onClick={() => void a.unschedule()}>
+                  <CalendarOff /> Desagendar
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </>
       )}
       {full && pending && canPublish && (
         <AlertDialog>

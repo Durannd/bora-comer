@@ -78,6 +78,12 @@ export const THEME_LABEL: Record<string, string> = {
   geral: "Geral",
 };
 
+/** L31: a função antes do nome ("Avaliações (Lia)"): ninguém precisa decorar quem é quem. */
+export function agentLabel(key: AgentKey): string {
+  const a = AGENTS[key];
+  return `${a.role} (${a.name})`;
+}
+
 export function relativeTime(ts: number, now = Date.now()): string {
   const diff = now - ts;
   const abs = Math.abs(diff);

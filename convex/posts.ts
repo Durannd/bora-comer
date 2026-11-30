@@ -27,7 +27,7 @@ import {
 } from "./lib/instagram";
 import { igStatus, simulatedReason, summarizeLearnings } from "./lib/metricsSource";
 import { isFoodNiche } from "./lib/niche";
-import { bestSlot, formatWhenBr, MAX_AHEAD_MS, MIN_LEAD_MS, slotReason } from "./lib/schedule";
+import { bestSlot, formatWhenBr, MAX_AHEAD_MS, MIN_LEAD_MS, slotReason, unscheduleError } from "./lib/schedule";
 import { hasOwnHourData, postingPlan, suggestSlots } from "./lib/postingTimes";
 import { linksByPost } from "./links";
 import { simulateMetrics, type Metrics, type PostFeatures } from "./lib/learning";
@@ -472,6 +472,21 @@ export const reject = postMutation({
   handler: async (ctx) => {
     assertPostVisible(ctx);
     await rejectPost(ctx, ctx.doc);
+  },
+});
+
+/**
+ * L02 · Desagendar (site): o post agendado volta para "esperando você", com o mesmo horário como sugestão.
+ * O disparo antigo vê o status mudado e não publica (publish e claimPublish exigem "agendado").
+ */
+export const unschedule = postMutation({
+  perm: "conteudo_publicar",
+  args: {},
+  handler: async (ctx) => {
+    assertPostVisible(ctx);
+    const error = unscheduleError(ctx.doc.status);
+    if (error) throw new ConvexError(error);
+    await ctx.db.patch(ctx.doc._id, { status: "aprovacao", ownerChoice: undefined, publishBlock: undefined });
   },
 });
 

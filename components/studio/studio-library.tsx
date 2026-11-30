@@ -19,6 +19,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { RoleNote } from "@/components/app/role-note";
+import { useCan } from "@/hooks/use-business";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -74,6 +76,8 @@ export function StudioLibrary({ business }: { business: Doc<"businesses"> }) {
   const [filter, setFilter] = useState<Filter>("todas");
   const [editing, setEditing] = useState<MediaRow | null>(null);
   const uploading = locals.filter((u) => u.state === "enviando").length;
+  // L08: sem a permissão, o envio fica desligado e explicado (antes o erro só vinha depois do clique).
+  const canUpload = useCan("midia_enviar");
 
   async function sendOne(file: File, id: number) {
     setLocals((l) => l.map((u) => (u.id === id ? { ...u, state: "enviando", reason: undefined } : u)));
@@ -101,7 +105,7 @@ export function StudioLibrary({ business }: { business: Doc<"businesses"> }) {
   }
 
   async function upload(files: FileList | null) {
-    if (!files?.length) return;
+    if (!files?.length || !canUpload) return;
     const batch = [...files].map((file) => ({ id: ++uploadSeq, name: file.name, state: "enviando" as const, file }));
     setLocals((l) => [...batch, ...l]);
     // Um por vez: o servidor enfileira a análise de cada um.
@@ -167,10 +171,11 @@ export function StudioLibrary({ business }: { business: Doc<"businesses"> }) {
             <Button
               className="bg-ember hover:bg-ember/90 w-full text-white max-md:min-h-11 sm:w-auto"
               onClick={pick}
-              disabled={uploading > 0}
+              disabled={uploading > 0 || !canUpload}
             >
               {uploading > 0 ? <Loader2 className="animate-spin" /> : <Upload />} {uploadLabel ?? "Escolher fotos e vídeos"}
             </Button>
+            {!canUpload && <RoleNote cap="midia_enviar" className="w-full" />}
           </div>
           <ul className="mt-4 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3 lg:grid-cols-6">
             {(food ? FOOD_SHOT_LIST : GENERAL_SHOT_LIST).map(({ label, hint, icon: Icon }) => (
@@ -205,9 +210,10 @@ export function StudioLibrary({ business }: { business: Doc<"businesses"> }) {
               grande é reduzida antes de subir.
             </p>
           </div>
-          <Button variant="outline" onClick={pick} disabled={uploading > 0} className="max-sm:w-full max-md:min-h-11">
+          <Button variant="outline" onClick={pick} disabled={uploading > 0 || !canUpload} className="max-sm:w-full max-md:min-h-11">
             {uploading > 0 ? <Loader2 className="animate-spin" /> : <Upload />} {uploadLabel ?? "Escolher arquivos"}
           </Button>
+          {!canUpload && <RoleNote cap="midia_enviar" className="w-full" />}
         </div>
       )}
 

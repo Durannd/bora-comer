@@ -147,6 +147,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "posts.approveWith": "conteudo_publicar",
   "posts.approvalOptions": "conteudo_publicar",
   "posts.reject": "conteudo_publicar",
+  "posts.unschedule": "conteudo_publicar",
   "posts.publishNow": "conteudo_publicar",
   "posts.resolvePromiseBlock": "conteudo_publicar",
   "posts.setSlideImages": "conteudo_publicar",

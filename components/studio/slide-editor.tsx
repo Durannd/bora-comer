@@ -32,7 +32,7 @@ import {
   Undo2,
   type LucideIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
@@ -106,6 +106,15 @@ const COALESCE_MS = 1200;
 /** Alvo de toque confortável no celular (≥ 44 px). */
 const TAP = "max-sm:min-h-11 max-sm:min-w-11";
 
+const WIDE = "(min-width: 1024px)";
+const subscribeWide = (cb: () => void) => {
+  const m = window.matchMedia(WIDE);
+  m.addEventListener("change", cb);
+  return () => m.removeEventListener("change", cb);
+};
+/** Tela de computador (lg): o layout do editor muda (estilos na coluna da direita). */
+const useWide = () => useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches, () => false);
+
 const slug = (s: string) =>
   s
     .toLowerCase()
@@ -150,6 +159,7 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
+  const wide = useWide();
   const [busy, setBusy] = useState<null | "save" | "export">(null);
   const last = useRef<{ key: string; at: number }>({ key: "", at: 0 });
   const draft = history.present;
@@ -259,6 +269,10 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
       } else if (layer && !layer.locked && (e.key === "Delete" || e.key === "Backspace")) {
         e.preventDefault();
         removeLayer(layer.id);
+      } else if (!layer && !mod && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !t?.closest("[role=radiogroup], [role=slider], [role=tablist], [role=menu]")) {
+        // L21: sem elemento selecionado, as setas trocam de slide (como as setas ‹ › e as miniaturas).
+        e.preventDefault();
+        goTo(active + (e.key === "ArrowRight" ? 1 : -1));
       } else if (layer && !layer.locked && e.key.startsWith("Arrow")) {
         e.preventDefault();
         const step = e.shiftKey ? 0.05 : 0.01;
@@ -364,6 +378,18 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
   }
 
   const togglePanel = (p: Exclude<Panel, null>) => setPanel((cur) => (cur === p ? null : p));
+  // L23: no computador os estilos vão para a coluna da direita; o slide e as miniaturas cabem sem rolar.
+  const looks = (
+    <LookPicker
+      slides={draft.slides}
+      aspect={draft.aspect}
+      resolve={resolve}
+      value={slidesLook(draft.slides)}
+      brand={post.look?.brand}
+      reason={post.look?.by === "nina" && post.look.id === slidesLook(draft.slides) ? `A Nina escolheu: ${post.look.reason}` : undefined}
+      onChange={(id) => apply((d) => ({ ...d, slides: restyleSlides(d.slides, id, { brand: post.look?.brand, aspect: d.aspect }) }))}
+    />
+  );
   const full = slide.layers.length >= LIMITS.layers;
 
   return (
@@ -385,7 +411,7 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
       </header>
 
       <div className="grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-[1fr_360px] lg:overflow-hidden">
-        <section className="flex min-w-0 flex-col gap-3 p-4 lg:overflow-y-auto">
+        <section className="flex min-w-0 flex-col gap-3 p-4 lg:overflow-y-auto lg:[--slide-chrome:470px]">
           <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Proporção">
             {(Object.keys(ASPECTS) as Aspect[]).map((a) => (
               <button
@@ -413,15 +439,7 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
             </span>
           </div>
 
-          <LookPicker
-            slides={draft.slides}
-            aspect={draft.aspect}
-            resolve={resolve}
-            value={slidesLook(draft.slides)}
-            brand={post.look?.brand}
-            reason={post.look?.by === "nina" && post.look.id === slidesLook(draft.slides) ? `A Nina escolheu: ${post.look.reason}` : undefined}
-            onChange={(id) => apply((d) => ({ ...d, slides: restyleSlides(d.slides, id, { brand: post.look?.brand, aspect: d.aspect }) }))}
-          />
+          {!wide && looks}
 
           <div className="flex flex-wrap justify-center gap-1.5" role="toolbar" aria-label="Adicionar ao slide">
             <Button size="sm" variant="outline" className={TAP} onClick={addText} disabled={full}>
@@ -515,6 +533,7 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
             />
           )}
 
+          <div className="lg:order-2">
           <SlideCanvas
             slide={slide}
             aspect={draft.aspect}
@@ -531,8 +550,9 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
               if (id) setSelectedId(id);
             }}
           />
+          </div>
 
-          <div className="flex flex-wrap justify-center gap-2">
+          <div className="flex flex-wrap justify-center gap-2 lg:order-2">
             <Button size="sm" variant="ghost" className={TAP} disabled={busy !== null} onClick={() => exportSlides([active])}>
               {busy === "export" ? <Loader2 className="animate-spin" /> : <Download />} PNG
             </Button>
@@ -541,6 +561,8 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
             </Button>
           </div>
 
+          {/* L23: no computador as miniaturas vêm antes do slide (acima da dobra em 1440x900). */}
+          <div className="lg:order-1">
           <SlideStrip slides={draft.slides} aspect={draft.aspect} active={active} resolve={resolve} onSelect={goTo} onReorder={reorder} />
           <div className="flex flex-wrap justify-center gap-1.5">
             <Button
@@ -573,9 +595,11 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
               <Trash2 /> Remover
             </Button>
           </div>
+          </div>
         </section>
 
         <aside className="space-y-4 border-t p-4 lg:overflow-y-auto lg:border-t-0 lg:border-l">
+          {wide && looks}
           {layer ? (
             <div className="space-y-3 rounded-lg border p-3" aria-label={`Selecionado: ${layerLabel(layer)}`}>
               <LayerActions

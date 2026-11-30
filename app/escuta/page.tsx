@@ -18,6 +18,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
+import { RoleNote } from "@/components/app/role-note";
 import { SimulateNegativeButton } from "@/components/app/alert-settings";
 import { celebrate } from "@/components/plan/celebrate";
 import { prefersReducedMotion } from "@/components/plan/types";
@@ -36,6 +37,7 @@ import { isPraise, relativeTime, signalUrgency, SOURCE_LABEL, THEME_LABEL } from
 import { needsYou as needsYouOf, overdue as overdueOf, praiseToApprove as praiseToApproveOf } from "@/lib/counters";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { useCan } from "@/hooks/use-business";
 
 export default function EscutaPage() {
   return (
@@ -72,6 +74,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
   const [lastBatch, setLastBatch] = useState<{ batchId: string; approved: number } | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const approveAllRef = useRef<HTMLButtonElement>(null);
+  const canReply = useCan("avaliacoes_responder");
   // `?filtro=pendentes` (link do Painel) mostra só o que precisa de você.
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -170,7 +173,10 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
         </div>
       )}
       <div className="grid gap-4 lg:grid-cols-[260px_1fr] lg:gap-6">
-        <aside className="scrollbar-thin min-w-0 space-y-4 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:self-start lg:overflow-y-auto" aria-label="Filtros e temas">
+        <aside
+          className="scrollbar-thin min-w-0 space-y-4 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:self-start lg:overflow-y-auto"
+          aria-label="Filtros e temas"
+        >
           {/* No celular o painel fica no topo, recolhido: antes ele ficava embaixo de dezenas de cartões. */}
           <button
             type="button"
@@ -256,7 +262,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
         </aside>
 
         <div className="min-w-0 space-y-6">
-          {praiseToApprove.length > 0 && !pendingOnly && (
+          {praiseToApprove.length > 0 && !pendingOnly && canReply && (
             <div className="border-basil/30 bg-basil/10 flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-3">
               <p className="min-w-0 flex-1 basis-56 text-sm">
                 <b className="font-display text-lg">{praiseToApprove.length}</b>{" "}
@@ -464,6 +470,8 @@ function SignalCard({
   demo?: boolean;
 }) {
   const approve = useMutation(api.signals.approveReply);
+  const undoBatch = useMutation(api.signals.undoBatch);
+  const canReply = useCan("avaliacoes_responder");
   const late = overdueHours(signal, now);
   const [editing, setEditing] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -561,27 +569,19 @@ function SignalCard({
             )}
             {approved ? (
               <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="bg-white"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(signal.replyDraft!);
-                      toast.success(`Resposta copiada. Cole no ${SOURCE_LABEL[signal.source] ?? "app"}`);
-                    } catch {
-                      toast.error("Não deu para copiar. Selecione o texto e copie manualmente.");
-                    }
-                  }}
-                >
-                  <Copy /> Copiar resposta
-                </Button>
+                <CopyReplyButton text={signal.replyDraft} source={signal.source} />
                 <span className="text-muted-foreground text-xs">
-                  Publicar direto no {SOURCE_LABEL[signal.source] ?? "canal"} chega com a conexão oficial. Por enquanto, copie e cole.
+                  Falta publicar: copie e cole a resposta no {SOURCE_LABEL[signal.source] ?? "canal"}. Publicar direto chega com a conexão
+                  oficial.
                 </span>
               </div>
+            ) : !canReply ? (
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <CopyReplyButton text={editing ? draft : signal.replyDraft} source={signal.source} />
+                <RoleNote cap="avaliacoes_responder" />
+              </div>
             ) : (
-              <div className="mt-2 flex gap-2">
+              <div className="mt-2 flex flex-wrap gap-2">
                 <Button
                   size="sm"
                   className="bg-basil hover:bg-basil/90 text-white max-md:min-h-11 max-md:px-4"
@@ -593,9 +593,28 @@ function SignalCard({
                       await new Promise((r) => setTimeout(r, 280));
                     }
                     try {
-                      await approve({ signalId: signal._id, text: editing ? draft : signal.replyDraft! });
+                      const text = editing ? draft : signal.replyDraft!;
+                      const { batchId } = await approve({ signalId: signal._id, text });
                       setEditing(false);
-                      toast.success("Resposta aprovada · falta publicar");
+                      // L15: diz o que falta (copiar e colar no canal) e dá para desfazer enquanto não foi publicada.
+                      toast.success("Resposta aprovada", {
+                        description: `Falta publicar: copie e cole no ${SOURCE_LABEL[signal.source] ?? "canal"}.`,
+                        duration: 10000,
+                        action: batchId
+                          ? {
+                              label: "Desfazer",
+                              onClick: async () => {
+                                try {
+                                  await undoBatch({ businessId: signal.businessId, batchId });
+                                  toast.success("Aprovação desfeita: a resposta voltou para o rascunho");
+                                } catch (error) {
+                                  toast.error(errorMessage(error));
+                                }
+                              },
+                            }
+                          : undefined,
+                        cancel: { label: "Copiar resposta", onClick: () => void copyReply(text, signal.source) },
+                      });
                     } catch (error) {
                       toast.error(errorMessage(error));
                     } finally {
@@ -616,12 +635,36 @@ function SignalCard({
                 >
                   {editing ? "Cancelar" : "Editar"}
                 </Button>
+                {/* L15: copiar em todos os filtros, não só depois de aprovar. */}
+                <CopyReplyButton text={editing ? draft : signal.replyDraft} source={signal.source} ghost />
               </div>
             )}
           </div>
         )}
       </article>
     </div>
+  );
+}
+
+async function copyReply(text: string, source: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success(`Resposta copiada. Cole no ${SOURCE_LABEL[source] ?? "app"}`);
+  } catch {
+    toast.error("Não deu para copiar. Selecione o texto e copie manualmente.");
+  }
+}
+
+function CopyReplyButton({ text, source, ghost }: { text: string; source: string; ghost?: boolean }) {
+  return (
+    <Button
+      size="sm"
+      variant={ghost ? "ghost" : "outline"}
+      className={cn("max-md:min-h-11 max-md:px-4", !ghost && "bg-white")}
+      onClick={() => void copyReply(text, source)}
+    >
+      <Copy /> Copiar resposta
+    </Button>
   );
 }
 

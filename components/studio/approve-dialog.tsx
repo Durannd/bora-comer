@@ -21,10 +21,23 @@ const fromLocalInput = (value: string) => (value ? Date.parse(`${value}:00-03:00
  * Agendar / No horário sugerido). Agendar aceita linguagem natural (o mesmo parseWhenPtBr do bot, com a
  * prévia ao vivo) ou o seletor de data e hora. Tudo termina numa confirmação e no posts.approveWith.
  */
-export function ApproveDialog({ a, open, onOpenChange }: { a: PostActions; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function ApproveDialog({
+  a,
+  open,
+  onOpenChange,
+  mode = "aprovar",
+}: {
+  a: PostActions;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** L02 · "reagendar": post já agendado, só o passo de escolher o novo horário. */
+  mode?: "aprovar" | "reagendar";
+}) {
   const { post, busy } = a;
+  const rescheduling = mode === "reagendar";
+  const first: Step = rescheduling ? { kind: "agendar" } : { kind: "escolher" };
   const options = useQuery(api.posts.approvalOptions, open ? { postId: post._id } : "skip");
-  const [step, setStep] = useState<Step>({ kind: "escolher" });
+  const [step, setStep] = useState<Step>(first);
   const [text, setText] = useState("");
   const [picked, setPicked] = useState("");
   // "Agora" da prévia: atualizado a cada tecla (render puro).
@@ -33,7 +46,7 @@ export function ApproveDialog({ a, open, onOpenChange }: { a: PostActions; open:
   const close = (next: boolean) => {
     onOpenChange(next);
     if (!next) {
-      setStep({ kind: "escolher" });
+      setStep(first);
       setText("");
       setPicked("");
     }
@@ -51,13 +64,16 @@ export function ApproveDialog({ a, open, onOpenChange }: { a: PostActions; open:
     else chosen = { quando: fromPicker, label: `Agendar para ${formatWhenBr(fromPicker)}` };
   } else if (parsed) {
     if (parsed.kind === "at") chosen = { quando: parsed.at, label: `Agendar para ${formatWhenBr(parsed.at)}` };
+    else if (rescheduling && (parsed.kind === "agora" || parsed.kind === "sugerido"))
+      problem = "Escreva o novo dia e a hora (para publicar já, use “Publicar agora” no post).";
     else if (parsed.kind === "agora") chosen = { quando: "agora", label: "Publicar agora" };
     else if (parsed.kind === "sugerido") chosen = { quando: "sugerido", label: `No horário sugerido (${suggested})` };
     else problem = whenRetryText(parsed).replace(/\*/g, "");
   }
 
   const confirm = async (quando: "agora" | "sugerido" | number) => {
-    await a.approve(quando);
+    if (rescheduling && typeof quando === "number") await a.reschedule(quando);
+    else await a.approve(quando);
     close(false);
   };
 
@@ -65,8 +81,10 @@ export function ApproveDialog({ a, open, onOpenChange }: { a: PostActions; open:
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Quando publicar?</DialogTitle>
-          <DialogDescription>“{post.title}”</DialogDescription>
+          <DialogTitle>{rescheduling ? "Mudar horário" : "Quando publicar?"}</DialogTitle>
+          <DialogDescription>
+            “{post.title}”{rescheduling ? ` · hoje agendado para ${formatWhenBr(post.scheduledFor)}` : ""}
+          </DialogDescription>
         </DialogHeader>
 
         {step.kind === "escolher" && (
@@ -87,7 +105,12 @@ export function ApproveDialog({ a, open, onOpenChange }: { a: PostActions; open:
               disabled={busy || !options}
               onClick={() => void confirm("sugerido")}
             >
-              {busy ? <Loader2 className="animate-spin" /> : <Clock />} No horário sugerido ({suggested})
+              {busy ? <Loader2 className="animate-spin" /> : <Clock />}
+              {/* L16: o horário fica no próprio botão; agenda com um clique e o aviso traz o "Desfazer". */}
+              <span className="grid">
+                <span className="font-semibold">{options ? `Agendar para ${options.label}` : "Agendar no horário sugerido"}</span>
+                <span className="text-xs font-normal opacity-90">horário sugerido{options?.reason ? ` · ${options.reason}` : ""}</span>
+              </span>
             </Button>
           </div>
         )}
@@ -124,11 +147,12 @@ export function ApproveDialog({ a, open, onOpenChange }: { a: PostActions; open:
               />
             </div>
             <p className={problem ? "text-destructive text-sm" : "text-muted-foreground text-sm"} role="status" aria-live="polite">
-              {problem ?? (chosen ? chosen.label.replace(/^Agendar para /, "→ ") : "Escreva do seu jeito; eu mostro aqui a data que entendi.")}
+              {problem ??
+                (chosen ? chosen.label.replace(/^Agendar para /, "→ ") : "Escreva do seu jeito; eu mostro aqui a data que entendi.")}
             </p>
             <DialogFooter>
-              <Button variant="ghost" onClick={() => setStep({ kind: "escolher" })}>
-                Voltar
+              <Button variant="ghost" onClick={() => (rescheduling ? close(false) : setStep({ kind: "escolher" }))}>
+                {rescheduling ? "Cancelar" : "Voltar"}
               </Button>
               <Button disabled={!chosen} onClick={() => chosen && setStep({ kind: "confirmar", ...chosen })}>
                 Continuar
@@ -142,10 +166,10 @@ export function ApproveDialog({ a, open, onOpenChange }: { a: PostActions; open:
             <p className="text-sm">
               {step.quando === "agora"
                 ? "O post sai agora no Instagram. Depois de publicado, só dá para apagar pelo app do Instagram."
-                : `${step.label}?`}
+                : `${rescheduling ? step.label.replace(/^Agendar para/, "Mudar para") : step.label}?`}
             </p>
             <DialogFooter>
-              <Button variant="ghost" disabled={busy} onClick={() => setStep({ kind: "escolher" })}>
+              <Button variant="ghost" disabled={busy} onClick={() => setStep(first)}>
                 Voltar
               </Button>
               <Button className="bg-basil hover:bg-basil/90 text-white" disabled={busy} onClick={() => void confirm(step.quando)}>

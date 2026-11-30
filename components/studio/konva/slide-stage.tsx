@@ -253,12 +253,21 @@ function ImageNode({ layer, image, ...c }: NodeCommon & { layer: ImageLayer; ima
 
 function StickerNode({ layer, ...c }: NodeCommon & { layer: StickerLayer }) {
   const box = layerBox(layer, c.W, c.H);
+  const fontSize = layer.size * c.W;
+  const emojiW = useMemo(() => {
+    const t = new Konva.Text({ text: layer.emoji, fontSize, fontFamily: EMOJI_FONT, lineHeight: 1.2, wrap: "none" });
+    const w = t.width();
+    t.destroy();
+    return w;
+  }, [layer.emoji, fontSize]);
   return (
     <Group {...groupProps(layer, box, c)}>
       {/* Sem `height` fixo e sem quebra: com altura fixa o Konva descarta a linha cujo glifo (emoji é
           mais alto que o fontSize) não cabe na caixa, e a figurinha some. Centraliza na mão. */}
+      {/* L22: sem `width` também: o emoji colorido mede mais que a caixa e, no Konva 10, a linha que
+          não cabe na largura fixa some (altura 0). Largura natural, centrada na mão. */}
       <KText
-        width={box.w}
+        x={(box.w - emojiW) / 2}
         y={(box.h - layer.size * c.W * 1.2) / 2}
         text={layer.emoji}
         fontSize={layer.size * c.W}

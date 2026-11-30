@@ -154,10 +154,21 @@ export const approveReply = docMutation(
   args: { text: v.string() },
   handler: async (ctx, { text }) => {
     // Só avaliações do próprio negócio recebem resposta (as dos concorrentes ficam de fora).
-    if (ctx.doc.competitorId) return;
+    if (ctx.doc.competitorId) return { batchId: null };
     // Na demo a resposta é registrada; em produção vai pela Business Profile API / iFood Merchant API.
     // markApproved guarda o anterior, grava approvedAt/approvedBy (SLA) e fecha o alerta do sinal.
-    await markApproved(ctx, ctx.doc, text, ctx.tenant.userId);
+    // L15: vira um "lote de 1" para o mesmo Desfazer (10 min) do aprovar em grupo.
+    const batchId = `${Date.now().toString(36)}-${newCode()}`;
+    await markApproved(ctx, ctx.doc, text, ctx.tenant.userId, batchId);
+    await ctx.db.insert("approvalBatches", {
+      businessId: ctx.doc.businessId,
+      batchId,
+      userId: ctx.tenant.userId,
+      count: 1,
+      source: ctx.doc.source,
+      at: Date.now(),
+    });
+    return { batchId };
   },
 });
 

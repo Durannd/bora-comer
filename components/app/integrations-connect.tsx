@@ -5,7 +5,9 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import { CheckCircle2, CircleDashed, KeyRound, Loader2, RefreshCw, Save, TriangleAlert, Unplug } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { RoleNote } from "@/components/app/role-note";
 import { Section } from "@/components/app/ui-bits";
+import { useCan } from "@/hooks/use-business";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -215,6 +217,7 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
   const save = useAction(api.integrations.saveCredential);
   const disconnect = useMutation(api.integrations.disconnect);
   const runProvider = useAction(api.ingest.sync.runProvider);
+  const canManage = useCan("integracoes_gerir");
   const [secret, setSecret] = useState("");
   const [config, setConfig] = useState<Partial<Record<ConfigKey, string>>>({});
   const [saving, setSaving] = useState(false);
@@ -286,7 +289,7 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
       <div className="mt-auto flex flex-wrap gap-2 pt-3">
         <Button
           size="sm"
-          disabled={saving || !dirty}
+          disabled={saving || !dirty || !canManage}
           onClick={async () => {
             setSaving(true);
             try {
@@ -326,7 +329,7 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
             {card.syncs.length > 1 ? s.label : "Sincronizar agora"}
           </Button>
         ))}
-        {conn?.connected && (
+        {conn?.connected && canManage && (
           <Button
             size="sm"
             variant="ghost"
@@ -343,6 +346,7 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
             <Unplug /> Remover
           </Button>
         )}
+        {!canManage && <RoleNote cap="integracoes_gerir" className="w-full" />}
       </div>
     </div>
   );

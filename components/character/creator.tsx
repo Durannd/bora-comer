@@ -93,6 +93,7 @@ import type { CharacterAppearances, CharacterConfig, FaceKit, PortraitKey } from
 import { layerWeights } from "@/convex/lib/faceFrame";
 import { mouthCuesFromText, shapeAtMs } from "@/convex/lib/visemes";
 import { errorMessage } from "@/lib/errors";
+import { nextCharacterName } from "@/lib/character-name";
 import { cn } from "@/lib/utils";
 import { AvaturnDialog } from "./avaturn-dialog";
 import { PortraitPanel } from "./portrait-panel";
@@ -298,7 +299,8 @@ export default function CharacterCreator({ business }: { business: Doc<"business
 
   function startNew() {
     if (dirty && !window.confirm("Descartar as mudanças que ainda não foram salvas?")) return;
-    const c = defaultConfig("Novo personagem");
+    // L10: "Novo personagem" salvo se confundia com o botão "+ Novo personagem": o padrão é "Personagem N".
+    const c = defaultConfig(nextCharacterName((rows ?? []).map((r) => r.config.name)));
     c.logoText = config?.logoText;
     setHistory(createHistory(c));
     setBaseline(null);
@@ -722,7 +724,8 @@ export default function CharacterCreator({ business }: { business: Doc<"business
           </div>
           {/* Rodapé fixo com fundo sólido (nada do conteúdo vaza por trás). */}
           <div className="bg-card sticky bottom-0 z-10 mt-auto border-t p-2.5 shadow-[0_-6px_16px_rgba(0,0,0,0.06)] max-md:bottom-[calc(3.5rem+env(safe-area-inset-bottom))] sm:p-3 lg:rounded-b-3xl">
-            <p className="text-muted-foreground mb-2 text-center text-xs" aria-live="polite">
+            {/* L32: no celular a barra de expressões do palco cobria esta linha: lá o status vai para a fileira dos botões. */}
+            <p className="text-muted-foreground mb-2 text-center text-xs max-sm:hidden" aria-live="polite">
               {dirty ? "Mudanças não salvas" : editingRow?.active ? "Salvo. É o rosto da marca" : "Tudo salvo"}
             </p>
             <div className="flex items-center gap-2">
@@ -740,7 +743,10 @@ export default function CharacterCreator({ business }: { business: Doc<"business
                   Próximo <ArrowRight />
                 </Button>
               )}
-              <span className="flex-1" />
+              <span className="text-muted-foreground min-w-0 flex-1 text-center text-[11px] leading-tight sm:hidden" aria-live="polite">
+                {dirty ? "Não salvo" : editingRow?.active ? "Salvo · rosto da marca" : "Tudo salvo"}
+              </span>
+              <span className="flex-1 max-sm:hidden" />
               {/* Já é o rosto da marca: um "Salvar" só. */}
               {!editingRow?.active && last && (
                 <Button variant="outline" className="min-h-11 sm:min-h-9" disabled={busy !== null} onClick={() => onSave(false)}>
@@ -1073,7 +1079,9 @@ function SavedStrip({
   onNew: () => void;
 }) {
   return (
-    <div className="flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]">
+    // L10: o "+" fica fora da rolagem (nunca cortado no celular) e tem visual de ação, não de card salvo.
+    <div className="flex items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-1 [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)] [scrollbar-width:thin]">
       {rows.map((r) => (
         <button
           key={r._id}
@@ -1105,12 +1113,14 @@ function SavedStrip({
           </span>
         </button>
       ))}
+      </div>
       <button
         type="button"
         onClick={onNew}
-        className="text-muted-foreground hover:bg-muted flex min-h-14 shrink-0 items-center gap-2 rounded-2xl border border-dashed px-4 text-sm font-medium"
+        className="bg-ember-soft text-ember hover:bg-ember/15 focus-visible:ring-ember/50 mb-1 flex min-h-14 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-semibold outline-none focus-visible:ring-2 max-sm:min-w-14 max-sm:justify-center max-sm:px-0"
       >
-        <Plus className="size-4" /> Novo personagem
+        <Plus className="size-5" aria-hidden="true" /> <span className="max-sm:sr-only">Criar outro</span>
+        <span className="sr-only"> personagem</span>
       </button>
     </div>
   );

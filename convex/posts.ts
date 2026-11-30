@@ -61,6 +61,7 @@ import {
   offerTextOf,
   profileVersion,
   publishBlockValidator,
+  strictFindings,
   summarize,
   textKey,
   type GuardProfile,
@@ -68,6 +69,8 @@ import {
   type PromiseFinding,
 } from "./lib/promiseGuard";
 import { openingHoursNote } from "./lib/copilot";
+import { dishesWithoutMedia } from "./lib/guards";
+import { recheckRationale } from "./lib/postWarnings";
 
 const takeValidator = v.object({ mediaId: v.id("media"), start: v.number(), end: v.number(), overlay: v.string() });
 
@@ -1711,6 +1714,79 @@ export const reevaluatePromiseBlocks = internalAction({
       }
     }
     return { checked: blocked.length, released, kept };
+  },
+});
+
+/**
+ * T10 · manutenção idempotente: refaz os avisos "⚠️ Revise: o texto …" dos posts em aprovação da demo com
+ * as travas atuais (promessa fora das ofertas; destaque citado sem mídia, já sem o falso positivo do
+ * ingrediente). Os outros avisos (diário do dia, dúvidas, clichê) ficam como estão. Só mexe no texto do
+ * aviso (os bloqueios de publicação são do posts:reevaluatePromiseBlocks). `dryRun` só lista. Idempotente.
+ *   npx convex run --prod posts:recheckWarnings '{"dryRun": true}'   (depois sem dryRun)
+ */
+export const recheckWarnings = internalAction({
+  args: { dryRun: v.optional(v.boolean()), businessId: v.optional(v.id("businesses")) },
+  handler: async (
+    ctx,
+    { dryRun, businessId },
+  ): Promise<{ checked: number; changed: Array<{ post: string; before: string; after: string }> }> => {
+    const queue: Array<{ post: Doc<"posts">; mediaTexts: string[] }> = await ctx.runQuery(internal.posts.warningQueue, { businessId });
+    const changed: Array<{ post: string; before: string; after: string }> = [];
+    for (const { post, mediaTexts } of queue) {
+      const { business, knowledge } = await ctx.runQuery(internal.posts.publishContext, { businessId: post.businessId });
+      const profile = guardProfileOf(business, knowledge);
+      const check = await checkPromises(ctx, post.businessId, publishTextOf(post), profile);
+      const strict = [post.caption, post.hook, ...post.takes.map((t) => t.overlay), post.cta.text].flatMap((t) => strictFindings(t, profile));
+      const promises = [...new Set([...check.blocked, ...strict].map((f) => f.label))];
+      const fullText = `${post.caption} ${post.hook} ${post.takes.map((t) => t.overlay).join(" ")}`;
+      const missingDishes = dishesWithoutMedia(fullText, business.menuHighlights, mediaTexts);
+      const next = recheckRationale(post.rationale, { promises, missingDishes });
+      if (!next.changed) continue;
+      changed.push({ post: `${post.title} (${post._id})`, before: post.rationale.slice(0, 300), after: next.rationale.slice(0, 300) });
+      if (!dryRun) await ctx.runMutation(internal.posts.setRationale, { postId: post._id, rationale: next.rationale, expected: post.rationale });
+    }
+    return { checked: queue.length, changed };
+  },
+});
+
+/** Posts em aprovação (da demo, ou do negócio pedido) com o texto das mídias usadas (descrição, tags, itens). */
+export const warningQueue = internalQuery({
+  args: { businessId: v.optional(v.id("businesses")) },
+  handler: async (ctx, { businessId }): Promise<Array<{ post: Doc<"posts">; mediaTexts: string[] }>> => {
+    const businesses = businessId
+      ? [businessId]
+      : (
+          await ctx.db
+            .query("businesses")
+            .withIndex("by_demo", (q) => q.eq("isDemo", true))
+            .collect()
+        ).map((b) => b._id);
+    const out: Array<{ post: Doc<"posts">; mediaTexts: string[] }> = [];
+    for (const id of businesses) {
+      const posts = await ctx.db
+        .query("posts")
+        .withIndex("by_business", (q) => q.eq("businessId", id))
+        .collect();
+      for (const post of posts.filter((p) => p.status === "aprovacao")) {
+        const media = await Promise.all(post.takes.map((t) => ctx.db.get(t.mediaId)));
+        const mediaTexts = media
+          .filter((m): m is Doc<"media"> => Boolean(m))
+          .map((m) => `${m.description ?? ""} ${(m.tags ?? []).join(" ")} ${(m.dishes ?? []).join(" ")}`);
+        out.push({ post, mediaTexts });
+      }
+    }
+    return out;
+  },
+});
+
+/** Grava o motivo refeito, só se ninguém mexeu nele no meio do caminho. */
+export const setRationale = internalMutation({
+  args: { postId: v.id("posts"), rationale: v.string(), expected: v.string() },
+  handler: async (ctx, { postId, rationale, expected }) => {
+    const post = await ctx.db.get(postId);
+    if (!post || post.status !== "aprovacao" || post.rationale !== expected) return false;
+    await ctx.db.patch(postId, { rationale });
+    return true;
   },
 });
 

@@ -3058,6 +3058,17 @@ function reader(ctx: ActionCtx, threadId: Id<"chatThreads">) {
   return <K extends ReaderName>(source: K): Promise<ReaderResult<K>> => ctx.runQuery(internal.copilot.readData, { threadId, source });
 }
 
+/** T10: texto livre dos argumentos da ação (legenda, anotação) sem a marcação do cartão de mentira. */
+function cleanArgs(args: string): string {
+  try {
+    const walk = (x: unknown): unknown =>
+      typeof x === "string" ? (x.includes("<") ? dropMarkupTags(x) : x) : Array.isArray(x) ? x.map(walk) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, walk(v)])) : x;
+    return JSON.stringify(walk(JSON.parse(args)));
+  } catch {
+    return args;
+  }
+}
+
 export const patchMessage = internalMutation({
   args: {
     messageId: v.id("chatMessages"),
@@ -3091,8 +3102,20 @@ export const patchMessage = internalMutation({
     const current = await ctx.db.get(messageId);
     if (!current || (current.status !== "gerando" && patch.status === undefined)) return;
     // F2a (L29): resposta sem travessão nem meia-risca ("0%–28%" → "0% a 28%").
+    // T10: ponto único de gravação do texto do Assistente (resposta, parcial, rótulo do cartão): marcação
+    // interna (<cartao_confirmacao>…) nunca chega ao dono, em canal nenhum (site, Telegram e WhatsApp leem daqui).
+    const label = <T extends { label: string; args: string }>(a: T): T => ({
+      ...a,
+      label: dropMarkupTags(a.label) || a.label.replace(/[<>]/g, ""),
+      args: a.args.includes("<") ? cleanArgs(a.args) : a.args,
+    });
     const clean = Object.fromEntries(
-      Object.entries({ ...patch, ...(patch.content !== undefined ? { content: noDashes(patch.content) } : {}) }).filter(([, value]) => value !== undefined),
+      Object.entries({
+        ...patch,
+        ...(patch.content !== undefined ? { content: noDashes(dropMarkupTags(patch.content)) } : {}),
+        ...(patch.pendingAction ? { pendingAction: label(patch.pendingAction) } : {}),
+        ...(patch.pendingActions ? { pendingActions: patch.pendingActions.map(label) } : {}),
+      }).filter(([, value]) => value !== undefined),
     );
     await ctx.db.patch(messageId, clean);
     // Canal externo: a resposta terminou (qualquer saída do respond passa por aqui) → entrega no WhatsApp.
@@ -3845,7 +3868,8 @@ export const respond = internalAction({
         const now = Date.now();
         if (now - lastPatch < STREAM_PATCH_MS) return;
         lastPatch = now;
-        const content = polish(partial).slice(0, 6000);
+        // T10: tag inventada ainda aberta no parcial esconde o resto (o "conteúdo do cartão" nunca pisca).
+        const content = polish(dropMarkupTags(partial, { partial: true })).slice(0, 6000);
         inflight = inflight.then(() => ctx.runMutation(internal.copilot.patchMessage, { messageId, content })).catch(() => undefined);
       };
 

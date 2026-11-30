@@ -8,6 +8,7 @@ import { EMPTY_LIBRARY_MESSAGE, LIBRARY_ANALYZING_MESSAGE } from "./protect";
 import { CLARIFY_RULES, isBareConfirm, isBareNegative } from "./ambiguity";
 import { WRITING_STYLE } from "./writingStyle";
 import { plural } from "../../lib/plural";
+import { stripInternalMarkup } from "../../lib/internalMarkup";
 import { fitsOpeningHours, type OpeningHours } from "./openingHours";
 
 const ROLE_LABEL = Object.fromEntries(Object.entries(ROLE_INFO).map(([k, v]) => [k, v.label])) as Record<Role, string>;
@@ -1097,31 +1098,11 @@ export function dropFakeButtons(text: string): string {
     .trim();
 }
 
-// QA-T5: em produção o modelo escreveu o cartão como marcação no corpo ("Posso seguir com ele?
-// <cartao_confirmacao> <acao>Aprovar post …</acao> </cartao_confirmacao>") e o Telegram mostrou cru. Não há
-// exemplo disso no prompt: ele imita a moldura <dados_nao_confiaveis> dos resultados. Cartão de verdade só
-// sai da ferramenta (pendingAction); qualquer tag no texto sai antes de gravar/enviar.
-const FORMAT_TAGS = new Set(["b", "i", "u", "s", "em", "strong", "code", "pre", "br", "a", "span"]);
-const TAG = /<\/?([a-zA-Z_][\w:-]*)(?:\s[^<>]{0,200})?\/?>/g;
-
+// QA-T5/T10: marcação do cartão escrita no texto ("<cartao_confirmacao> <acao>…</acao>"). A limpeza é a
+// única de lib/internalMarkup (o site usa a mesma na tela).
 /** Tira tags tipo XML do texto do modelo: bloco inteiro de tag inventada (com o conteúdo); de formatação, só a tag. */
-export function dropMarkupTags(text: string): string {
-  if (!text.includes("<")) return text;
-  let out = text;
-  // Blocos fechados de tag que não é de formatação (o conteúdo é a "ação" do cartão de mentira).
-  for (let i = 0; i < 3; i++) {
-    const next = out.replace(/<([a-zA-Z_][\w:-]*)(?:\s[^<>]{0,200})?>[\s\S]*?<\/\1\s*>/g, (m, name: string) =>
-      FORMAT_TAGS.has(name.toLowerCase()) ? m : " ",
-    );
-    if (next === out) break;
-    out = next;
-  }
-  out = out.replace(TAG, (m, name: string) => (FORMAT_TAGS.has(name.toLowerCase()) ? m : " "));
-  return out
-    .replace(/[ \t]{2,}/g, " ")
-    .replace(/ +([.,!?])/g, "$1")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+export function dropMarkupTags(text: string, opts: { partial?: boolean } = {}): string {
+  return stripInternalMarkup(text, opts);
 }
 
 /** Remove a menção a um cartão de confirmação quando nenhuma ação foi proposta de fato. */

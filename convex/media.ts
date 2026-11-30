@@ -36,6 +36,8 @@ import {
 } from "./lib/tenancy";
 import { cut, normalizeTag, stringList } from "./lib/text";
 import { DEMO_MEDIA, fallbackScenes, isDemoMediaPath, stockDescription } from "./lib/demoMedia";
+import { cleanQualityIssues, QUALITY_ISSUES } from "./lib/imageAi";
+import { noDashes } from "./lib/writingStyle";
 import { usageFromPosts } from "./lib/rotation";
 
 // base64 cresce ~33% e o Gemini aceita ~20 MB por request inline → ~14 MB de arquivo (lib/gallery).
@@ -431,6 +433,8 @@ export const finishAnalysis = internalMutation({
       dishes: v.array(v.string()),
       shots: v.optional(v.array(v.string())),
       quality: v.number(),
+      qualityIssues: v.optional(v.array(v.string())),
+      qualityNote: v.optional(v.string()),
       scenes: v.array(v.object({ start: v.number(), end: v.number(), description: v.string(), score: v.number() })),
     }),
   },
@@ -449,6 +453,8 @@ export const finishAnalysis = internalMutation({
     // A confirmação sai uma vez só: sem `origin`, a reanálise pela tela não manda outra mensagem.
     await ctx.db.patch(mediaId, {
       ...patch,
+      // Reanálise sem problema técnico apaga o motivo antigo.
+      ...(patch.qualityIssues ? { qualityNote: patch.qualityNote } : {}),
       ...kept,
       status: "pronto",
       error: undefined,
@@ -484,13 +490,16 @@ export const patchInternal = internalMutation({
 
 const schema = {
   type: "OBJECT",
-  required: ["description", "tags", "dishes", "shots", "quality", "scenes"],
+  required: ["description", "tags", "dishes", "shots", "quality", "issues", "scenes"],
   properties: {
     description: { type: "STRING" },
     tags: { type: "ARRAY", items: { type: "STRING" } },
     dishes: { type: "ARRAY", items: { type: "STRING" } },
     shots: { type: "ARRAY", items: { type: "STRING" } },
     quality: { type: "NUMBER" },
+    // I2: problemas técnicos da FOTO (vídeo: []) e o motivo em uma frase curta.
+    issues: { type: "ARRAY", items: { type: "STRING", enum: [...QUALITY_ISSUES] } },
+    qualityNote: { type: "STRING" },
     scenes: {
       type: "ARRAY",
       items: {
@@ -517,7 +526,7 @@ export function publicMediaUrl(publicPath: string): string | null {
   return base && isDemoMediaPath(publicPath) ? `${base}${publicPath}` : null;
 }
 
-async function fetchDemoFile(publicPath: string): Promise<ArrayBuffer | null> {
+export async function fetchDemoFile(publicPath: string): Promise<ArrayBuffer | null> {
   const base = siteBase();
   if (!base || !isDemoMediaPath(publicPath)) return null;
   try {
@@ -551,7 +560,7 @@ function catalogPrompt(food: boolean, shots: string[], vocabulary: string): stri
     ? "chapa, smash, queijo derretendo, salão cheio, equipe, close, mãos, fachada, luz natural, bastidor"
     : "produto em close, vitrine, equipe, atendimento, mãos, fachada, luz natural, bastidor, antes, depois";
   const wow = food ? "queijo puxando" : "antes e depois, produto em ação";
-  return `Você é Nina, editora de vídeo de ${food ? "um restaurante" : "um pequeno negócio local"}. Analise a mídia REAL enviada pelo dono para catalogar a biblioteca. description: 1 frase objetiva do que aparece. tags: 5 a 10 tags curtas em português minúsculo (ex.: ${tags}). dishes: ${food ? "pratos/produtos" : "produtos ou serviços"} visíveis (vazio se não aparece nenhum).${vocabulary} shots: quais destes tipos de cena a mídia mostra, só desta lista: ${shots.join(", ")}. quality: 0 a 10 considerando foco, luz, enquadramento vertical e ${food ? "apetite visual" : "apelo visual"}. scenes: para VÍDEO, liste de 2 a 6 trechos com start/end em segundos e score 0 a 1 de potencial para Reels (movimento, close, momento 'uau' como ${wow}); em vídeo longo, escolha os melhores trechos de até 8 s; para FOTO, scenes = [].`;
+  return `Você é Nina, editora de vídeo de ${food ? "um restaurante" : "um pequeno negócio local"}. Analise a mídia REAL enviada pelo dono para catalogar a biblioteca. description: 1 frase objetiva do que aparece. tags: 5 a 10 tags curtas em português minúsculo (ex.: ${tags}). dishes: ${food ? "pratos/produtos" : "produtos ou serviços"} visíveis (vazio se não aparece nenhum).${vocabulary} shots: quais destes tipos de cena a mídia mostra, só desta lista: ${shots.join(", ")}. quality: 0 a 10 considerando foco, luz, enquadramento vertical e ${food ? "apetite visual" : "apelo visual"}. issues: só para FOTO, os problemas técnicos que existem de fato (borrada, escura, baixa_resolucao, torta, estourada); foto boa = []; vídeo = []. qualityNote: se houver problema, 1 frase curta dizendo o motivo (ex.: "pouca luz, o lanche ficou escuro"); senão "". scenes: para VÍDEO, liste de 2 a 6 trechos com start/end em segundos e score 0 a 1 de potencial para Reels (movimento, close, momento 'uau' como ${wow}); em vídeo longo, escolha os melhores trechos de até 8 s; para FOTO, scenes = [].`;
 }
 
 type Analysis = {
@@ -560,6 +569,8 @@ type Analysis = {
   dishes: string[];
   shots?: string[];
   quality: number;
+  qualityIssues?: string[];
+  qualityNote?: string;
   scenes: Array<{ start: number; end: number; description: string; score: number }>;
 };
 
@@ -618,7 +629,7 @@ export const analyze = internalAction({
       const data = arrayBufferToBase64(bytes);
       const food = isFoodNiche(info.niche);
       const keys = shotKeys(info.niche);
-      const out = await geminiJson<Analysis>({
+      const out = await geminiJson<Analysis & { issues?: string[] }>({
         system: catalogPrompt(food, keys, vocabularyHint(info.menu, info.corrected)),
         parts: [{ inlineData: { mimeType: media.contentType, data } }, { text: `Arquivo: ${media.filename}. Tipo: ${media.kind}.` }],
         schema,
@@ -644,6 +655,13 @@ export const analyze = internalAction({
         dishes: linkToMenu(stringList(out.dishes, 6, 60), info.menu),
         shots: (out.shots ?? []).filter((k) => keys.includes(k)),
         quality: Math.min(10, Math.max(0, Number(out.quality) || 0)),
+        ...(media.kind === "image"
+          ? (() => {
+              const issues = cleanQualityIssues(out.issues);
+              const note = cut(noDashes(out.qualityNote ?? ""), 160);
+              return { qualityIssues: issues, ...(issues.length && note ? { qualityNote: note } : {}) };
+            })()
+          : {}),
         scenes,
       });
       await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: cut(out.description, 160) });

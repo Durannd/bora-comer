@@ -53,8 +53,8 @@ describe("triagem", () => {
 });
 
 describe("firstSeenAt e atraso", () => {
-  it("seed usa a data; importado usa max(data, chegada)", () => {
-    expect(firstSeenAt({ date: NOW - 100 * H, _creationTime: NOW, collectedVia: "seed" })).toBe(NOW - 100 * H);
+  it("seed e importado usam max(data, chegada): um prazo só para todos (L05)", () => {
+    expect(firstSeenAt({ date: NOW - 100 * H, _creationTime: NOW, collectedVia: "seed" })).toBe(NOW);
     expect(firstSeenAt({ date: NOW - 100 * 24 * H, _creationTime: NOW - H, collectedVia: "apify:ifood" })).toBe(NOW - H);
   });
   it("negativa pendente há 30 h está atrasada; elogio de 30 h não", () => {

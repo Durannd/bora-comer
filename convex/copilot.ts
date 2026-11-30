@@ -25,7 +25,7 @@ import { listSignals, signalStats } from "./signals";
 import { listData as listTrends } from "./trends";
 import { latestData as veraLatest } from "./vera";
 import { GEMINI_MODEL, GeminiError, geminiJson, hasGemini, isRetryable } from "./lib/gemini";
-import type { ReputationStats } from "./lib/stats";
+import { weekComparison, type StatsWithRatings as ReputationStats } from "./lib/stats";
 import { liftLabel } from "./lib/learning";
 import {
   annotatePromises,
@@ -173,7 +173,7 @@ import {
 } from "./lib/autonomy";
 import { confirmDenied, telegramsOfMembership } from "./lib/telegramLinks";
 import { isMessagingChannel, type Channel } from "./lib/messaging/types";
-import { isPraise } from "./lib/triage";
+import { isPraise, needsYouSignal } from "./lib/triage";
 // S1: jogo de cintura na escolha do formato.
 import { dossieFor } from "./dossie";
 import {
@@ -2609,8 +2609,13 @@ async function runReadTool(
       return {
         ...(aviso ? { aviso } : {}),
         total: st.total,
-        nota_media_todos_os_canais: st.averageRating,
-        por_canal: st.bySource.map((b) => ({ canal: b.source, nota: b.averageRating, avaliacoes: b.total })),
+        // F2a (L05/L18): a mesma nota das telas (oficial do canal; reserva: média das guardadas), de 0 a 5.
+        nota_principal: st.headline
+          ? `${st.headline.rating.toLocaleString("pt-BR", { minimumFractionDigits: 1 })} de 5 no ${st.headline.source}${st.headline.official ? "" : " (média das avaliações guardadas)"}`
+          : null,
+        por_canal: st.bySource.map((b) => ({ canal: b.source, nota_de_0_a_5: b.rating, nota_oficial: Boolean(b.official), avaliacoes: b.total })),
+        sem_resposta: rows.filter(needsYouSignal).length,
+        semana: weekComparison(rows),
         sentimento: st.sentiment,
         temas: st.themes.slice(0, 6).map((t) => ({
           tema: t.theme,
@@ -2618,9 +2623,7 @@ async function runReadTool(
           reclamacoes: `${t.negative} de ${t.total} (${Math.round(t.negativeShare * 100)}% das menções)`,
         })),
         taxa_resposta: `${Math.round(st.responseRate * 100)}% das avaliações com resposta aprovada`,
-        score_reputacao: st.score,
-        tendencia_30d: st.trend30d,
-        regra: "para comparar com concorrentes use comparacao_justa (ferramenta concorrentes), não a média de todos os canais",
+        regra: "cite a nota de 0 a 5 com vírgula (4,3) e variação em % com seta; nunca cite score nem número cru; para comparar com concorrentes use comparacao_justa (ferramenta concorrentes), não a média de todos os canais",
       };
     }
     case "concorrentes": {

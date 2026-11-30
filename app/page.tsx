@@ -19,7 +19,7 @@ import type { Doc } from "@/convex/_generated/dataModel";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCounters } from "@/hooks/use-counters";
 import { formatDateTime, formatDecimal, SOURCE_LABEL } from "@/lib/agents";
-import { plural, SIGNALS_BASIS } from "@/lib/counters";
+import { pendingCount, plural, SIGNALS_BASIS } from "@/lib/counters";
 import { plainText } from "@/lib/plain-text";
 import { cn } from "@/lib/utils";
 import { isFoodNiche } from "@/convex/lib/niche";
@@ -92,9 +92,9 @@ function Indicators({ business }: { business: Doc<"businesses"> }) {
   const competitors = useQuery(api.competitors.list, { businessId: business._id });
   const instagram = useQuery(api.instagram.latest, { businessId: business._id });
   const best = competitors?.filter((c) => c.rating > 0)[0];
-  const rated = stats?.bySource.filter((s) => s.averageRating !== null) ?? [];
-  // Nota principal: iFood para comida (onde o pedido acontece); nos demais, a primeira fonte com nota (Google).
-  const mainRating = rated.find((s) => s.source === (isFoodNiche(business.niche) ? "ifood" : "google")) ?? rated[0];
+  // Fonte única (convex/lib/stats.withOfficialRatings): nota oficial do canal, a mesma do Assistente.
+  const rated = stats?.bySource.filter((s) => s.rating !== null) ?? [];
+  const mainRating = rated.find((s) => s.source === stats?.headline?.source) ?? rated[0];
   const otherRatings = rated.filter((s) => s !== mainRating);
   const loading = stats === undefined;
 
@@ -119,16 +119,16 @@ function Indicators({ business }: { business: Doc<"businesses"> }) {
         <Indicator
           label={mainRating ? `Sua nota no ${SOURCE_LABEL[mainRating.source] ?? mainRating.source}` : "Sua nota"}
           loading={loading}
-          value={mainRating ? <CountUp value={mainRating.averageRating!} format={formatDecimal} /> : "—"}
+          value={mainRating ? <CountUp value={mainRating.rating!} format={formatDecimal} /> : "—"}
           hint={
             <>
               {otherRatings.length > 0 && (
                 <span className="block">
-                  {otherRatings.map((s) => `${SOURCE_LABEL[s.source] ?? s.source} ${formatDecimal(s.averageRating!)}`).join(" · ")}
+                  {otherRatings.map((s) => `${SOURCE_LABEL[s.source] ?? s.source} ${formatDecimal(s.rating!)}`).join(" · ")}
                 </span>
               )}
               {best && (
-                <span className={cn("block", mainRating && best.rating > mainRating.averageRating! ? "text-destructive" : "text-basil")}>
+                <span className={cn("block", mainRating && best.rating > mainRating.rating! ? "text-destructive" : "text-basil")}>
                   {best.name}: {formatDecimal(best.rating)}
                   {best.origin === "seed" && (
                     <span className="text-muted-foreground ml-1 rounded-full border border-dashed px-1.5 text-[10px]">exemplo</span>
@@ -362,7 +362,7 @@ function NeedsYou({ business }: { business: Doc<"businesses"> }) {
       href: `/estudio?aba=fila&post=${p._id}`,
     });
   }
-  const pending = (unanswered > 0 ? 1 : 0) + late.length + waiting.length;
+  const pending = pendingCount({ needsYou: unanswered, latePosts: late.length, waitingPosts: waiting.length });
   const today = capitalize(
     new Date(now).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "2-digit", month: "2-digit" }),
   );

@@ -46,6 +46,39 @@ Leitura: quase todo pequeno negócio está nas redes e no WhatsApp, metade já u
 11. [Restaurantes respondem apenas 24% das avaliações feitas pelos clientes (Mercado&Consumo)](https://mercadoeconsumo.com.br/05/07/2024/noticias/restaurantes-respondem-apenas-24-das-avaliacoes-feitas-pelos-clientes/)
 12. [Apenas 24% das avaliações feitas pelos clientes são respondidas pelos restaurantes (ANR)](https://anrbrasil.org.br/apenas-24-das-avaliacoes-feitas-pelos-clientes-sao-respondidas-pelos-restaurantes/)
 
+## Como o produto gera impacto
+
+**Reputação vira faturamento**
+- Em restaurantes independentes, **cada estrela a mais na nota leva a +5% a 9% de faturamento** (Michael Luca, Harvard Business School, "Reviews, Reputation, and Revenue: The Case of Yelp.com", com dados de receita do estado de Washington) [13].
+- Responder avaliações melhora a nota: no estudo de Proserpio e Zervas (Harvard Business Review, 2018, hotéis), quem passou a responder recebeu **cerca de 12% mais avaliações e +0,12 estrela** na média (a conferir no original) [14].
+- Hoje restaurantes respondem **só 24%** das avaliações [11]. O Ravi deixa a resposta pronta para **100%** delas, no tom da casa e sem promessa inventada; o dono só aprova.
+
+**Engajamento: o formato certo para cada objetivo**
+- Em 52 milhões de posts analisados pela Buffer (2026), **carrosséis têm 6,90% de engajamento por alcance contra 3,31% dos Reels**, e **Reels alcançam 2,25x mais gente que foto única** (30,81% de alcance) [15][16].
+- O Ravi escolhe o formato pelos dados da própria conta (alcance por formato, melhores horários) e explica o porquê em cada post; e mantém a constância (posts toda semana, no máximo 3 por dia, com no mínimo 3 h entre eles).
+
+**Conversão: do post ao pedido no WhatsApp**
+- **82%** dos pequenos negócios vendem pelo WhatsApp [3]. Todo post do Ravi chama para o WhatsApp com link rastreado (/r/), que conta cliques reais por post, sem robôs.
+- Casos publicados pela própria Meta (autodeclarados): a Braip reduziu **44% o custo por lead** com anúncios de clique para o WhatsApp, e a Maribel Clean, pequena empresa de Brasília, relatou **vendas diárias 5x maiores** combinando clique para WhatsApp com um agente de IA [17][18].
+
+**Tempo**
+- No teste real da demo, um post saiu **do pedido no Telegram ao Instagram em cerca de 3 minutos**, sem abrir o aplicativo.
+- A plataforma mede o trabalho poupado por tarefa (respostas, plano, posts, relatório): na demo, **cerca de 27 horas** acumuladas.
+- No Sebrae Minas (mar/2026), **38,3%** dos que usam IA relataram mais eficiência e **14,2%** redução de custos [19].
+
+**Dinheiro**
+- O plano Profissional (R$ 199/mês) custa de **75% a 93% menos** que um social media (R$ 800 a R$ 3.000/mês), e trabalha todo dia.
+- Projeção ilustrativa (estimativa nossa, não medida): um restaurante independente que fatura R$ 50 mil/mês e sobe meia estrela por responder todas as avaliações pode ganhar **de R$ 1.250 a R$ 2.250 por mês** (metade do efeito de +5% a 9% por estrela), de 6 a 11 vezes o preço do plano.
+
+Fontes adicionais:
+13. [HBS study finds positive Yelp reviews lead to increased business (Harvard Magazine)](https://www.harvardmagazine.com/2011/10/hbs-study-finds-positive-yelp-reviews-lead-to-increased-business)
+14. Proserpio, D.; Zervas, G. "Study: Replying to Customer Reviews Results in Better Ratings". Harvard Business Review, 2018 (conferir o link original).
+15. [Instagram Reels vs Feed Posts: which gets more engagement (Smash Balloon, citando Buffer 2026)](https://smashballoon.com/instagram-reels-vs-feed-posts-which-gets-more-engagement/)
+16. [2026 Instagram Organic Benchmarks (Socialinsider)](https://socialinsider.io/blog/instagram-carousel-research)
+17. [Caso Braip (WhatsApp Business)](https://whatsappbusiness.com/pt-br/resources/success-stories/braip/)
+18. [Caso Maribel Clean (WhatsApp Business)](https://whatsappbusiness.com/resources/success-stories/maribel-clean/)
+19. [Inteligência artificial cresce nos pequenos negócios em Minas Gerais (Itatiaia, pesquisa Sebrae Minas)](https://www.itatiaia.com.br/suldeminas/inteligencia-artificial-cresce-nos-pequenos-negocios-em-minas-gerais/)
+
 ## Planos mensais (SaaS)
 
 | Plano | Para quem | Preço/mês | Inclui |

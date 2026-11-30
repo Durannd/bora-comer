@@ -103,6 +103,25 @@ async function setup() {
       });
     const pendingPost = await post("aprovacao");
     const scheduledPost = await post("agendado");
+    // M2: Reel com as 3 opções de música da Nina (trocar_musica).
+    const track = (n: number, mood: "animada" | "calma" | "emotiva") => ({ audioId: `a${n}`, title: `Faixa ${n}`, artist: `Artista ${n}`, trending: n === 1, mood });
+    const reelPost = await ctx.db.insert("posts", {
+      businessId,
+      origin: "manual",
+      title: "reel com música",
+      format: "reel",
+      hook: "",
+      takes: [],
+      caption: "",
+      hashtags: [],
+      cta: { channel: "whatsapp", text: "" },
+      audio: { kind: "em_alta", name: "Faixa 1", ig: track(1, "animada"), options: [track(1, "animada"), track(2, "calma"), track(3, "emotiva")] },
+      scheduledFor: now + 86400000,
+      rationale: "",
+      status: "aprovacao",
+      render: { status: "preview" },
+      createdAt: now,
+    });
     const runId = await ctx.db.insert("visibilityRuns", {
       businessId,
       engine: "x",
@@ -147,7 +166,7 @@ async function setup() {
       updatedAt: now,
     });
     await ctx.db.insert("integrations", { businessId, provider: "google_places", cipherText: "x", status: "ok", updatedAt: now });
-    return { threadId, actionId, signalId, trendId, mediaId, pendingPost, scheduledPost, runId, workOrderId, competitorId };
+    return { threadId, actionId, signalId, trendId, mediaId, pendingPost, scheduledPost, reelPost, runId, workOrderId, competitorId };
   });
   return { t, ids };
 }
@@ -175,6 +194,11 @@ function modelArgs(ids: Ids): Record<string, Array<Record<string, unknown>>> {
     rejeitar_post: [{ post_id: ids.pendingPost }],
     editar_legenda: [{ post_id: ids.pendingPost, legenda: "Smash duplo saindo agora, chega mais!" }],
     mudar_estilo: [{ post_id: ids.pendingPost, estilo: "comanda" }, { post_id: ids.pendingPost, estilo: "proximo", pedido: "deixa mais moderno" }],
+    trocar_musica: [
+      { post_id: ids.reelPost, musica: "proxima" },
+      { post_id: ids.reelPost, musica: "sem_musica" },
+      { post_id: ids.reelPost, musica: "emotiva" },
+    ],
     reagendar_post: [{ post_id: ids.scheduledPost, quando: brtIn(3) }],
     gerar_link_whatsapp: [{ post_id: ids.scheduledPost }],
     mover_ordem_servico: [{ os_id: ids.workOrderId, status: "em_andamento" }],

@@ -36,6 +36,12 @@ export function integrationStatusList() {
       connected: Boolean(process.env.IG_USER_ID && process.env.IG_ACCESS_TOKEN),
       note: "Publicação real; sem ele, simulada",
     },
+    {
+      key: "instagram_fb",
+      label: "Músicas do Instagram (Página do Facebook)",
+      connected: Boolean(process.env.IG_FB_USER_ID && process.env.IG_FB_ACCESS_TOKEN),
+      note: "Música em alta nos Reels; sem ela, o Reel sai com o som original",
+    },
     { key: "gbp", label: "Google Business Profile", connected: false, note: "Produção: OAuth do dono (todas as avaliações + resposta)" },
     { key: "ifood", label: "iFood Merchant API", connected: false, note: "Produção: avaliações da loja autorizada pelo dono" },
   ];
@@ -55,8 +61,9 @@ export const providerValidator = v.union(
   v.literal("instagram"),
   v.literal("firecrawl"),
   v.literal("ifood"),
+  v.literal("instagram_fb"),
 );
-export type Provider = "google_places" | "apify" | "instagram" | "firecrawl" | "ifood";
+export type Provider = "google_places" | "apify" | "instagram" | "firecrawl" | "ifood" | "instagram_fb";
 
 const configValidator = v.object({
   placeId: v.optional(v.string()),
@@ -72,14 +79,18 @@ export const ENV_FALLBACK: Record<Provider, string | undefined> = {
   instagram: "IG_ACCESS_TOKEN",
   firecrawl: "FIRECRAWL_API_KEY",
   ifood: undefined,
+  instagram_fb: "IG_FB_ACCESS_TOKEN",
 };
+
+/** Chaves do servidor que são UMA conta real (não dados públicos): só a demo usa. */
+export const DEMO_ONLY_PROVIDERS: readonly Provider[] = ["instagram", "instagram_fb"];
 
 /**
  * Chave reserva do servidor para este negócio. A do Instagram é UMA conta real: só a demo usa.
  * Places/Apify/Firecrawl do servidor só leem dados públicos (custo, não mistura dados entre clientes).
  */
 export function envFallback(provider: Provider, business: { isDemo?: boolean }): string | undefined {
-  if (provider === "instagram" && !business.isDemo) return undefined;
+  if (DEMO_ONLY_PROVIDERS.includes(provider) && !business.isDemo) return undefined;
   return ENV_FALLBACK[provider];
 }
 
@@ -166,7 +177,7 @@ export const connections = tenantQuery({
       .query("integrations")
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
       .collect();
-    const providers: Provider[] = ["google_places", "apify", "instagram", "firecrawl", "ifood"];
+    const providers: Provider[] = ["google_places", "apify", "instagram", "firecrawl", "ifood", "instagram_fb"];
     return providers.map((provider) => {
       const row = rows.find((r) => r.provider === provider);
       const envName = envFallback(provider, ctx.tenant.business);

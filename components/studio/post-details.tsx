@@ -24,6 +24,7 @@ import { downloadPostIcs, downloadPostText } from "@/lib/export-post";
 import { plural } from "@/lib/plural";
 import { cn } from "@/lib/utils";
 import { ApproveDialog } from "./approve-dialog";
+import { MusicPicker } from "./music-picker";
 import { EditPostButton } from "./edit-post-button";
 import { GuardChips } from "./guard-chips";
 import { CHANNEL_LABEL, FORMAT_LABEL, ObjectiveBadge, ORIGIN_LABEL, rationaleOf, StatusBadge, type PostRow } from "./post-meta";
@@ -212,11 +213,11 @@ export function PostDetails({ a, business, profileText }: { a: PostActions; busi
         )}
       </div>
 
-      <div className={cn("grid gap-2 text-sm", post.format === "foto" ? "sm:grid-cols-2" : "sm:grid-cols-3")}>
+      <div className={cn("grid gap-2 text-sm", post.format === "carrossel" ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
         <Info label="Gancho (3s)" value={post.hook} />
         <Info label={`Chamada · ${CHANNEL_LABEL[post.cta.channel.toLowerCase()] ?? post.cta.channel}`} value={post.cta.text} />
-        {/* Foto não tem som: áudio só para Reel e carrossel. */}
-        {post.format !== "foto" && (
+        {/* Foto não tem som: áudio só para carrossel aqui; o Reel tem o seletor de música logo abaixo. */}
+        {post.format === "carrossel" && (
           <Info
             label="Áudio"
             value={`${post.audio.kind === "em_alta" ? "Em alta" : post.audio.kind === "original" ? "Original" : "Royalty-free"}: ${post.audio.name}`}
@@ -226,6 +227,7 @@ export function PostDetails({ a, business, profileText }: { a: PostActions; busi
       </div>
 
       {post.formatPlan && <FormatWhy plan={post.formatPlan} />}
+      {post.format === "reel" && <MusicPicker post={post} canEdit={a.canCreate} />}
       {post.format === "reel" && <ReelLookChips post={post} />}
       <PrincipleChips ids={post.principles} />
 

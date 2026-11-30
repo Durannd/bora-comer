@@ -3,7 +3,8 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { hasInstagram, instagramCreds, type Rows } from "./ingest/credentials";
+import { hasInstagram, instagramCreds, instagramFbCreds, type Rows } from "./ingest/credentials";
+import { activeTrack, AUDIO_DROPPED_NOTE, audioConfiguration, isAudioRefusal, isCreateRejection, publishVia, reelHasVoice } from "./lib/music";
 import { fetchJson } from "./ingest/http";
 import {
   captionWithTags,
@@ -800,9 +801,18 @@ async function waitContainer(base: string, id: string, token: string, tries: num
 }
 
 /** Cria o(s) container(s) conforme o plano e devolve o id do container final (ainda NÃO publicado). */
-async function createContainer(base: string, igUser: string, token: string, plan: Exclude<PublishPlan, { kind: "none" }>, caption: string) {
+async function createContainer(
+  base: string,
+  igUser: string,
+  token: string,
+  plan: Exclude<PublishPlan, { kind: "none" }>,
+  caption: string,
+  audioConfig?: string,
+) {
   const user = encodeURIComponent(igUser);
-  if (plan.kind === "reel") return graphPost(base, `${user}/media`, reelPayload(plan.videoUrl, caption), token);
+  if (plan.kind === "reel")
+    // Música do Instagram (Audio API, só Facebook Login): audio_configuration com o volume da música e do vídeo.
+    return graphPost(base, `${user}/media`, { ...reelPayload(plan.videoUrl, caption), ...(audioConfig ? { audio_configuration: audioConfig } : {}) }, token);
   if (plan.kind === "image") return graphPost(base, `${user}/media`, imagePayload(plan.imageUrl, caption), token);
   const children: string[] = [];
   for (const url of plan.imageUrls) children.push(await graphPost(base, `${user}/media`, carouselChildPayload(url), token));
@@ -831,11 +841,22 @@ async function recoveryFacts(base: string, igUser: string, token: string, creati
   return { status, recent };
 }
 
+/** A publicação saiu sem a música (o Instagram recusou o áudio): fica registrado no post. */
+export const markAudioDropped = internalMutation({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }) => {
+    const post = await ctx.db.get(postId);
+    if (post) await ctx.db.patch(postId, { audio: { ...post.audio, droppedAt: Date.now() } });
+  },
+});
+
 export const recordPublishAttempt = internalMutation({
-  args: { postId: v.id("posts"), creationId: v.optional(v.string()), contentKey: v.optional(v.string()) },
-  handler: async (ctx, { postId, creationId, contentKey }) => {
+  args: { postId: v.id("posts"), creationId: v.optional(v.string()), contentKey: v.optional(v.string()), via: v.optional(v.literal("facebook")) },
+  handler: async (ctx, { postId, creationId, contentKey, via }) => {
     const now = Date.now();
-    await ctx.db.patch(postId, { publishAttempt: creationId ? { key: `${postId}:${now}`, at: now, creationId, contentKey } : undefined });
+    await ctx.db.patch(postId, {
+      publishAttempt: creationId ? { key: `${postId}:${now}`, at: now, creationId, contentKey, ...(via ? { via } : {}) } : undefined,
+    });
   },
 });
 
@@ -930,11 +951,19 @@ export const publish = internalAction({
       const plan = publishPlan({ ...post, imageTakeUrls: post.takes.filter((t) => t.kind === "image").map((t) => t.url) });
       if (plan.kind === "none") return await block(`Não deu para publicar no Instagram: ${plan.reason}.`);
 
-      const base = graphBase(creds.token);
+      // Música do Instagram: só pelo Facebook Login (Página conectada). Retomada usa a mesma conexão da tentativa.
+      const track = plan.kind === "reel" ? activeTrack(post.audio) : null;
+      const fb = track || post.publishAttempt?.via === "facebook" ? await instagramFbCreds(rows as Rows, business) : null;
+      const via = publishVia({ hasMusic: Boolean(track), fbAvailable: Boolean(fb), previous: post.publishAttempt });
+      const pub = via === "facebook" && fb ? fb : creds;
+      let audioConfig =
+        via === "facebook" && track ? audioConfiguration(track.audioId, post.characterScript ? reelHasVoice(post.characterScript) : Boolean(post.audio.voice)) : undefined;
+      let audioDropped = false;
+      const base = graphBase(pub.token);
       // Limite de publicações por 24h (content_publishing_limit). Carrossel conta como 1.
       const quota = parsePublishingLimit(
         await fetchJson(
-          `${base}/${encodeURIComponent(creds.igUserId)}/content_publishing_limit?${new URLSearchParams({ fields: "quota_usage,config", access_token: creds.token })}`,
+          `${base}/${encodeURIComponent(pub.igUserId)}/content_publishing_limit?${new URLSearchParams({ fields: "quota_usage,config", access_token: pub.token })}`,
           {},
           20000,
           "Instagram",
@@ -951,17 +980,19 @@ export const publish = internalAction({
         return;
       }
       const caption = captionWithTags(post.caption, post.hashtags);
-      const user = encodeURIComponent(creds.igUserId);
+      const user = encodeURIComponent(pub.igUserId);
       const waitFor = (id: string) =>
-        plan.kind === "reel" ? waitContainer(base, id, creds.token, 20, 6000) : waitContainer(base, id, creds.token, 10, 3000);
-      const contentKey = publishContentKey(caption, plan);
+        plan.kind === "reel" ? waitContainer(base, id, pub.token, 20, 6000) : waitContainer(base, id, pub.token, 10, 3000);
+      const keyOf = () => `${publishContentKey(caption, plan)}${audioConfig && track ? `:${track.audioId}` : ""}`;
+      let contentKey = keyOf();
+      const viaArg = via === "facebook" ? { via: "facebook" as const } : {};
       let igMediaId: string | null | undefined;
       let creationId: string | undefined;
 
       // Tentativa anterior criou o container e caiu antes de confirmar: confere antes de publicar de novo.
       const previous = post.publishAttempt;
       if (previous) {
-        const facts = await recoveryFacts(base, creds.igUserId, creds.token, previous.creationId);
+        const facts = await recoveryFacts(base, pub.igUserId, pub.token, previous.creationId);
         const decision = decidePublishRecovery({
           containerStatus: facts.status,
           recentMedia: facts.recent,
@@ -990,13 +1021,39 @@ export const publish = internalAction({
         // "recreate": o container morreu (erro/expirado) — segue para criar outro.
       }
       if (igMediaId === undefined) {
+        // Instagram recusou o áudio: publica sem música (uma vez) e avisa o dono depois.
+        const dropAudio = async (reason: string) => {
+          audioConfig = undefined;
+          audioDropped = true;
+          contentKey = keyOf();
+          await ctx.runMutation(internal.runs.log, { runId, line: `Instagram recusou a música (${reason.slice(0, 120)}); publicando sem ela` });
+        };
+        let createdWithAudio = false;
         if (!creationId) {
-          creationId = await createContainer(base, creds.igUserId, creds.token, plan, caption);
+          try {
+            createdWithAudio = Boolean(audioConfig);
+            creationId = await createContainer(base, pub.igUserId, pub.token, plan, caption, audioConfig);
+          } catch (error) {
+            // Só recusa do Graph (4xx) tira a música; tempo esgotado ou rede caída tentam de novo depois com ela.
+            if (!audioConfig || !isCreateRejection((error as Error).message)) throw error;
+            await dropAudio((error as Error).message);
+            createdWithAudio = false;
+            creationId = await createContainer(base, pub.igUserId, pub.token, plan, caption);
+          }
           // Grava ANTES do media_publish: se a action morrer depois, a próxima tentativa não duplica.
-          await ctx.runMutation(internal.posts.recordPublishAttempt, { postId, creationId, contentKey });
+          await ctx.runMutation(internal.posts.recordPublishAttempt, { postId, creationId, contentKey, ...viaArg });
         }
-        await waitFor(creationId);
-        igMediaId = await graphPost(base, `${user}/media_publish`, { creation_id: creationId }, creds.token);
+        try {
+          await waitFor(creationId);
+        } catch (error) {
+          // Só recusa explícita (ERROR) do container com áudio; "ainda processando" nunca vira publicação sem música.
+          if (!createdWithAudio || !isAudioRefusal((error as Error).message)) throw error;
+          await dropAudio((error as Error).message);
+          creationId = await createContainer(base, pub.igUserId, pub.token, plan, caption);
+          await ctx.runMutation(internal.posts.recordPublishAttempt, { postId, creationId, contentKey, ...viaArg });
+          await waitFor(creationId);
+        }
+        igMediaId = await graphPost(base, `${user}/media_publish`, { creation_id: creationId }, pub.token);
       }
       await ctx.runMutation(internal.posts.recordPublishAttempt, { postId });
       await ctx.runMutation(internal.posts.patchInternal, {
@@ -1007,13 +1064,17 @@ export const publish = internalAction({
         igMediaId: igMediaId ?? undefined,
       });
       await ctx.scheduler.runAfter(60 * 60 * 1000, internal.posts.collectMetrics, { postId });
+      if (audioDropped) {
+        await ctx.runMutation(internal.posts.markAudioDropped, { postId });
+        await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, { businessId: post.businessId, kind: "ok", text: AUDIO_DROPPED_NOTE(post.title), postId });
+      }
       const label = plan.kind === "carousel" ? `carrossel de ${plan.imageUrls.length}` : plan.kind === "image" ? "foto" : "Reel";
       await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: `Publicado no Instagram (${label})` });
       // Link do post no Instagram (melhor esforço: sem ele, o aviso sai sem link).
       const permalink =
         igMediaId && post.ownerChoice?.threadId
           ? await fetchJson<{ permalink?: string }>(
-              `${base}/${encodeURIComponent(igMediaId)}?${new URLSearchParams({ fields: "permalink", access_token: creds.token })}`,
+              `${base}/${encodeURIComponent(igMediaId)}?${new URLSearchParams({ fields: "permalink", access_token: pub.token })}`,
               {},
               15000,
               "Instagram",

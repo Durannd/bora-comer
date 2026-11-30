@@ -47,7 +47,7 @@ export type SuggestionState = {
   question: string;
 };
 
-const POST_TOOLS = /^(posts_e_metricas|detalhe_post|enviar_previa_whatsapp|aprovar_post|publicar_agora|reagendar_post|rejeitar_post|editar_legenda|mudar_estilo)$/;
+const POST_TOOLS = /^(posts_e_metricas|detalhe_post|enviar_previa_whatsapp|aprovar_post|publicar_agora|reagendar_post|rejeitar_post|editar_legenda|mudar_estilo|trocar_musica)$/;
 const REVIEW_TOOLS = /^(buscar_avaliacoes|resumo_avaliacoes|alertas_abertos|aprovar_resposta|coletar_avaliacoes)$/;
 const NUMBER_TOOLS = /^(analytics_instagram|aprendizados|posts_e_metricas|resumo_avaliacoes|visibilidade_ia)$/;
 

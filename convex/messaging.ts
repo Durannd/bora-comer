@@ -686,7 +686,7 @@ export async function confirmFromChannelHandler(
   if (out.already) return { ...out, ...(await staleCardOf(ctx, msg)) };
   // QA-T4: legenda/estilo trocados com o post ainda esperando OK: o próximo passo (Aprovar) vem junto.
   const items = actionsOf(msg);
-  if (accept && out.ok && !out.already && !out.needsFinal && items.length === 1 && /^(?:editar_legenda|mudar_estilo)$/.test(items[0].tool)) {
+  if (accept && out.ok && !out.already && !out.needsFinal && items.length === 1 && /^(?:editar_legenda|mudar_estilo|trocar_musica)$/.test(items[0].tool)) {
     const pid = ctx.db.normalizeId("posts", String((parseArgs(items[0].args) as { post_id?: unknown }).post_id ?? ""));
     const post = pid ? await ctx.db.get(pid) : null;
     if (post?.status === "aprovacao" && can(tenant.role, "conteudo_publicar")) return { ...out, nextPost: { postId: post._id, title: post.title } };

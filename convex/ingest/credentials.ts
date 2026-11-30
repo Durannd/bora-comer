@@ -7,6 +7,7 @@
 import type { Doc } from "../_generated/dataModel";
 import { cipherContext, envFallback, legacyCipherContext, type Provider } from "../integrations";
 import { decryptSecret } from "../lib/crypto";
+import { pickFbCreds, type FbCreds } from "../lib/music";
 
 export type Rows = Doc<"integrations">[];
 type Business = Pick<Doc<"businesses">, "_id" | "slug" | "isDemo">;
@@ -68,4 +69,25 @@ export function hasInstagram(rows: Rows, business: Pick<Doc<"businesses">, "isDe
   if (row?.cipherText) return Boolean(row.config?.igUserId);
   if (!business.isDemo) return false;
   return Boolean(process.env.IG_ACCESS_TOKEN && (row?.config?.igUserId ?? process.env.IG_USER_ID));
+}
+
+/**
+ * Par do Facebook Login (Audio API: músicas do Instagram no Reel). Token colado pelo dono vai com o ID colado
+ * por ele; o do servidor (IG_FB_ACCESS_TOKEN + IG_FB_USER_ID) só na demo. Nunca usa o par do Instagram Login.
+ */
+export async function instagramFbCreds(rows: Rows, business: Business): Promise<FbCreds | null> {
+  const row = rows.find((r) => r.provider === "instagram_fb");
+  const hasClientRow = Boolean(row?.cipherText && row.iv);
+  const clientToken = hasClientRow ? await secretFor(rows, business, "instagram_fb").catch(() => null) : null;
+  return pickFbCreds(
+    { clientToken, clientIgUserId: row?.config?.igUserId, hasClientRow, isDemo: Boolean(business.isDemo) },
+    { IG_FB_ACCESS_TOKEN: process.env.IG_FB_ACCESS_TOKEN, IG_FB_USER_ID: process.env.IG_FB_USER_ID },
+  );
+}
+
+/** Só o booleano (sem decifrar): a Audio API está ligada para este negócio? */
+export function hasInstagramFb(rows: Rows, business: Pick<Doc<"businesses">, "isDemo">): boolean {
+  const row = rows.find((r) => r.provider === "instagram_fb");
+  if (row?.cipherText) return Boolean(row.config?.igUserId);
+  return Boolean(business.isDemo && process.env.IG_FB_ACCESS_TOKEN && process.env.IG_FB_USER_ID);
 }

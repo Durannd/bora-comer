@@ -25,6 +25,7 @@ import {
   threadBusy,
 } from "./copilot";
 import { dayTimeBr, formatWhenBr, shortWhenBr } from "./lib/schedule";
+import { emailNoticeLink, emailNoticeText } from "./lib/emailNotice";
 import { previewToken } from "./preview";
 import { transcribeAudio } from "./diary";
 import { brDayKey, digestText, isIrreversible, type DigestData } from "./lib/autonomy";
@@ -1688,9 +1689,16 @@ async function deliverNotice(
   // Avaliação negativa já tem e-mail próprio (alerts.notify, com opt-in e horário silencioso).
   if (args.kind === "urgente" || !target.email) return "nada";
   const subject = args.kind === "resumo" ? `Resumo do dia · ${target.businessName}` : `Boca a Boca · ${target.businessName}`;
+  // M13: sem "toque no botão"/"me diga" (o e-mail não tem botão nem resposta) e com o link do app.
+  const site = process.env.APP_URL || process.env.SITE_URL || "";
+  const link = site ? emailNoticeLink(site, args.postId) : null;
   const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;white-space:pre-wrap">${escapeHtml(
-    toWhatsappText(args.text).replace(/\*/g, ""),
-  )}</div>`;
+    emailNoticeText(toWhatsappText(args.text).replace(/\*/g, "")),
+  )}</div>${
+    link
+      ? `<p style="margin-top:18px"><a href="${escapeHtml(link.href)}" style="background:#c2410c;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-family:system-ui,sans-serif">${link.label}</a></p>`
+      : ""
+  }`;
   const result = await sendEmail({ to: target.email, subject, html });
   await ctx.runMutation(internal.reports.save, {
     businessId: args.businessId,

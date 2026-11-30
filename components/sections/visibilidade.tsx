@@ -358,7 +358,7 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
                         size="xs"
                         variant="outline"
                         className="touch-hit max-md:h-11 max-md:px-3"
-                        onClick={() => addToPlan({ visibilityRunId: run._id, index: i })}
+                        onClick={() => void addToPlan({ visibilityRunId: run._id, index: i }).catch((error) => toast.error(errorMessage(error)))}
                       >
                         <Plus /> Adicionar ao plano
                       </Button>

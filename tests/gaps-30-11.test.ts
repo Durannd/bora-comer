@@ -3,6 +3,7 @@ import type { Doc } from "../convex/_generated/dataModel";
 import { deterministicInsights } from "../convex/davi";
 import { autoReplyNotice } from "../convex/lib/autonomy";
 import { linkMessage } from "../convex/lib/clicks";
+import { emailNoticeLink, emailNoticeText } from "../convex/lib/emailNotice";
 import { giftPromiseIn } from "../convex/lib/giftPromise";
 import { feedImagesMissing, instagramErrorText, profileTextOf } from "../convex/lib/instagram";
 import { knowledgeBlock } from "../convex/lib/learning";
@@ -131,6 +132,15 @@ describe("M3 · regra de cortesia não vira oferta pública", () => {
     expect(knowledgeBlock(knowledge, { serviceRules: true })).toMatch(/REGRAS DE ATENDIMENTO[^\n]*\n- Cortesia/);
     expect(profileTextOf({ goal: "", ctas: {} }, knowledge)).not.toMatch(/Cortesia/);
     expect(profileTextOf({ goal: "", ctas: {} }, knowledge, { serviceRules: true })).toMatch(/Cortesia/);
+  });
+});
+
+describe("M13 · aviso por e-mail sem texto de chat", () => {
+  it("tira as frases de botão/resposta e aponta o app", () => {
+    const text = "O post “Smash” está pronto.\nToque em Aprovar e publicar na prévia ou me diga 'publica agora'.\nQuer mudar algo? É só me dizer.";
+    expect(emailNoticeText(text)).toBe("O post “Smash” está pronto.");
+    expect(emailNoticeLink("https://app.x/", "p1")).toEqual({ href: "https://app.x/estudio", label: "Abrir em Posts" });
+    expect(emailNoticeLink("https://app.x").href).toBe("https://app.x/");
   });
 });
 

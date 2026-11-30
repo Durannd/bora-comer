@@ -51,7 +51,6 @@ import {
   LIMIT_MESSAGE,
   libraryMime,
   MEDIA_ONLY_MESSAGE,
-  mediaReceivedText,
   mediaTooBigText,
   NO_AUDIO_MESSAGE,
   overrideConfirmMessages,
@@ -1146,11 +1145,11 @@ export const processInbound = internalAction({
             throw error;
           }
           const video = mime.startsWith("video/");
-          // QA-T8 (C15): uma confirmação só. A foto nova recebe o "Guardei na sua galeria: parece ser…" da Nina
-          // assim que ela termina de olhar (segundos); o "Recebi" imediato fica para o vídeo (demora mais) e
-          // para a repetida (não há análise).
+          // QA-T8 (C15) / QA 30/11: uma confirmação só, foto OU vídeo. A mídia nova recebe o "Guardei na sua
+          // galeria: parece ser…" da Nina assim que ela termina de olhar (o vídeo também: antes vinham o
+          // "Recebi o vídeo" e depois o "Guardei"); a falha também avisa (media.markFailed). A repetida não
+          // tem análise: o aviso sai já.
           if (saved.duplicate) await reply({ kind: "text", text: duplicateText(video) });
-          else if (video) await reply({ kind: "text", text: mediaReceivedText(video) });
           else await io.typing(event);
           // Legenda vira pedido de post para o copiloto só para quem pode criar post (dono, marketing…). Papel
           // que só manda foto (Operação, a Bia do caixa) não abre conversa: antes vinham "seu papel não permite"

@@ -32,7 +32,8 @@ describe("erro de ferramenta de escrita", () => {
 
   it("voltas acabaram sem texto: explica o erro da ferramenta", () => {
     expect(emptyAnswerFallback(false, { tool: "reagendar_post", erro: "use o formato AAAA-MM-DDTHH:MM (horário de Brasília)" })).toBe(
-      "Não consegui reagendar o post: use o formato AAAA-MM-DDTHH:MM (horário de Brasília).",
+      // QA 30/11 (A5): o formato AAAA-MM-DD é para o modelo; o dono lê como dizer o horário.
+      "Não consegui reagendar o post: não entendi o dia e a hora (diga, por exemplo, “sexta às 20h”).",
     );
     expect(emptyAnswerFallback(true)).toMatch(/cartão/);
     expect(emptyAnswerFallback(false)).toMatch(/reformular/);

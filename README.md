@@ -12,7 +12,7 @@ O Boca a Boca liga as fontes onde o negócio já existe: avaliações do Google,
 
 > **Hack Brasil 2026 · Trilha Logística & automação.** O projeto move *informação e trabalho*. Ele integra fontes diferentes por conectores autorizados, normaliza e pseudonimiza os dados e automatiza o fluxo até a ação: resposta, plano, post agendado e publicado. Também mede o trabalho poupado.
 >
-> **Demo online:** https://boca-a-boca-ten.vercel.app. Na página inicial, toque em **Ver a demo** (entra com um clique, sem cadastro). Se preferir digitar, a **conta de demonstração** é compartilhada e tem credenciais públicas de propósito: e-mail `demo@bocaaboca.app`, senha `boracomer2026`. A demo usa o **Bora Comer**, uma hamburgueria **fictícia** no Mercês, em Curitiba. Avaliações, concorrentes e criadores da demo são sintéticos e aparecem com o selo **"exemplo"**. Reais na demo online: Gemini, Google Places/PageSpeed (chave do servidor) e o Instagram **@boracomer.demo** (Analytics e publicação de verdade: post aprovado + "Publicar agora" vai para o Instagram). Apify, Firecrawl e Shotstack estão prontos no código, mas sem chave ali, então essas partes aparecem como "conecte" ou "simulado". Contas reais entram pelo link mágico no e-mail.
+> **Demo online:** https://boca-a-boca-ten.vercel.app. Na página inicial, toque em **Ver a demo** (entra com um clique, sem cadastro). Se preferir digitar, a **conta de demonstração** é compartilhada e tem credenciais públicas de propósito: e-mail `demo@bocaaboca.app`, senha `boracomer2026`. A demo usa o **Bora Comer**, uma hamburgueria **fictícia** no Mercês, em Curitiba. Avaliações, concorrentes e criadores da demo são sintéticos e aparecem com o selo **"exemplo"**. Reais na demo online: Gemini, Google Places/PageSpeed (chave do servidor), **Firecrawl** (concorrentes reais do bairro, achados pelo Theo) e o Instagram **@boracomer.demo** (Analytics e publicação de verdade: post aprovado + "Publicar agora" vai para o Instagram). Apify e Shotstack estão prontos no código, mas sem chave ali, então essas partes aparecem como "conecte" ou "simulado" (veja [Firecrawl e Apify: como ligar](#firecrawl-e-apify-como-ligar)). Contas reais entram pelo link mágico no e-mail.
 
 ### Destaques da entrega
 
@@ -151,7 +151,7 @@ O Painel mostra o **trabalho poupado**: horas estimadas por tarefa, com as premi
 | Google Trends RSS, Open-Meteo, calendário | **Real** | — |
 | Cofre de chaves (AES-GCM) | **Real** | — |
 | Avaliações do próprio negócio | **Exemplo** (sintéticas, com selo) | Places API (5 avaliações + nota), Apify (Google Maps, Reclame Aqui, iFood), comentários do Instagram. O código está pronto e precisa da chave do dono |
-| Concorrentes (Theo) e criadores (Parcerias) | **Exemplo** (fictícios, rotulados) | Firecrawl (`FIRECRAWL_API_KEY`) |
+| Concorrentes (Theo) e criadores (Parcerias) | **Real na demo online** (Firecrawl ligado: o Theo acha concorrentes reais do bairro, com origem `firecrawl`); os da semente seguem com o selo "exemplo". Sem chave, só os de exemplo | Firecrawl (`FIRECRAWL_API_KEY`) |
 | SEO local | Precisa de chave (PageSpeed sem chave tem cota 0) | `PAGESPEED_API_KEY` |
 | Analytics do Instagram | **Nenhum número sem conta**: o Painel pede para conectar | Instagram Graph API (token do dono ou `IG_USER_ID`/`IG_ACCESS_TOKEN`) |
 | Publicação no Instagram | **Simulada e rotulada** sem conta | Graph API: Reel (MP4), foto ou carrossel com os JPEGs do editor, após a trava de promessas |
@@ -212,14 +212,34 @@ npm run build
 | `INTEGRATIONS_KEY` | **Sim para salvar chaves do cliente** | Chave mestra do cofre (`openssl rand -base64 32`) |
 | `AUTH_DEV_MAGIC_LINK_LOG` | **Só em DEV, nunca em produção** | Com `1`, o link mágico de entrada também é gravado no log do Convex (`npx convex logs`), para testar o cadastro de um negócio novo sem caixa de e-mail. Sem `AUTH_RESEND_KEY`, fica só no log. Ausente = comportamento normal |
 | `GOOGLE_PLACES_API_KEY` | Opcional | Chave do servidor para Places (o dono também pode colar a dele) |
-| `APIFY_TOKEN` | Opcional | Google Maps, Reclame Aqui, iFood via Apify |
+| `APIFY_TOKEN` | Opcional | Chave **reserva** do servidor para Google Maps, Reclame Aqui e iFood via Apify. Cada dono também pode colar a própria em Ajustes → Integrações, que tem prioridade (ver abaixo) |
 | `PAGESPEED_API_KEY` | Opcional | SEO local (sem chave, cota 0) |
 | `IG_USER_ID`, `IG_ACCESS_TOKEN` | Opcional | Instagram do servidor, **só para o negócio da demo**: analytics e publicação real. Sem eles, a demo fica simulada |
-| `FIRECRAWL_API_KEY` | Opcional | Concorrentes, criadores e eventos reais |
+| `FIRECRAWL_API_KEY` | Opcional (ligada na demo online) | Concorrentes, criadores e eventos reais em páginas públicas. Também pode ser colada por negócio em Ajustes → Integrações (ver abaixo) |
 | `RESEND_API_KEY`, `RESEND_FROM`, `REPORT_DEFAULT_TO`, `APP_URL` | Opcional | Relatório semanal por e-mail |
 | `YOUTUBE_API_KEY` | Opcional | Vídeos em alta no Radar |
 | `SHOTSTACK_API_KEY`, `SHOTSTACK_ENV` | Opcional | Render de MP4 |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET` | Opcional | Copiloto no WhatsApp (ver abaixo). Sem as quatro, a integração fica desligada |
+
+### Firecrawl e Apify: como ligar
+
+As duas chaves funcionam em dois níveis (`convex/integrations.ts`): a **do negócio**, colada pelo dono em **Ajustes → Integrações** e guardada cifrada (AES-256-GCM), tem prioridade; a **do servidor** (variável de ambiente do Convex) é a reserva para todos os negócios. As duas só leem dados públicos.
+
+**Firecrawl** (concorrentes, criadores e eventos; páginas públicas apenas)
+1. Crie a conta em [firecrawl.dev](https://firecrawl.dev) e copie a chave (`fc-...`). O plano grátis basta para testar.
+2. Grave no servidor sem expor a chave no terminal:
+   ```bash
+   read -s "K?Chave Firecrawl: " && npx convex env set FIRECRAWL_API_KEY "$K"            # DEV
+   npx convex env set --prod FIRECRAWL_API_KEY "$K"; unset K                              # produção
+   ```
+3. Rode o Theo (`npx convex run theo:run '{"businessId":"<id>"}'`) ou toque em **Atualizar dados** no Hoje. Os concorrentes achados entram com origem `firecrawl`.
+- O que ele **não** acessa: Google Maps, iFood, Instagram, Facebook, TikTok, X, TripAdvisor e Reclame Aqui ficam bloqueados no código (`BLOCKED_HOSTS` em `convex/lib/text.ts`).
+
+**Apify** (avaliações do Google Maps, Reclame Aqui e iFood)
+1. Crie a conta em [apify.com](https://apify.com) (plano grátis com US$ 5/mês) e copie o token em *Settings → API & Integrations*.
+2. Ou o dono cola o token em **Ajustes → Integrações → Apify** (recomendado: a responsabilidade pelos termos de cada plataforma é de quem conecta), ou o servidor define `APIFY_TOKEN` como reserva.
+3. Atores usados (`convex/lib/ingest.ts`): `compass~google-maps-reviews-scraper`, `blackfalcondata~reclameaqui-scraper` e `memo23~ifood-scraper`. As avaliações coletadas aparecem rotuladas como "raspagem".
+- Na demo (Bora Comer é fictício) o Apify fica desligado: não há avaliações reais para buscar, e as de exemplo têm selo.
 
 ### Copiloto no WhatsApp
 

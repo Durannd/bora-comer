@@ -11,6 +11,7 @@ import {
   summarizeResult,
 } from "../convex/lib/copilot";
 import { openingHoursFromFacts } from "../convex/lib/openingHours";
+import { deniedMessage } from "../convex/lib/permissions";
 
 // QA 30/11 (gaps do chat): A1, A5, M9, M10.
 
@@ -32,6 +33,16 @@ describe("A1 · pedido de mudança sem nenhuma ferramenta de escrita", () => {
     expect(out).not.toMatch(/Respondi/);
     expect(out).toMatch(/Ele deu 5 estrelas/);
     expect(out).toMatch(/Ainda não fiz isso\. Quer que eu faça\?$/);
+  });
+
+  it("pedido educado com infinitivo também conta", () => {
+    for (const q of ["pode colocar na legenda que abrimos domingo?", "consegue trocar o título?", "quero mudar a legenda", "dá pra responder o João?"])
+      expect(dropFailedClaims("Pronto! Troquei.", [], false, q), q).toBe(NOT_DONE_YET);
+  });
+
+  it("foto com legenda (guardada pelo servidor): 'Guardei' não vira alegação", () => {
+    const t = "Guardei o vídeo na sua galeria.";
+    expect(dropFailedClaims(t, [], false, "Mandei um vídeo pela biblioteca do WhatsApp com esta legenda: coloca no post de sexta")).toBe(t);
   });
 
   it("já termina perguntando: o aviso vem antes, sem 2ª pergunta", () => {
@@ -82,6 +93,13 @@ describe("A5 · erro da ferramenta em texto de dono", () => {
       "a Nina ainda está escolhendo as músicas deste Reel; tente de novo em instantes",
     );
     expect(ownerError("hora inválida (0 a 23)")).toBe("hora inválida (0 a 23)");
+    // Recusa de papel continua inteira (não vira "tente de novo").
+    for (const role of ["atendimento", "operacao", "leitura"] as const)
+      for (const cap of ["conteudo_criar", "avaliacoes_responder"] as const) {
+        const msg = deniedMessage(role, cap);
+        expect(ownerError(msg), msg).toBe(msg.replace(/[.!\s]+$/, ""));
+      }
+    expect(ownerError("Só o dono do negócio pode fazer isso.")).toBe("Só o dono do negócio pode fazer isso");
   });
 
   it("texto de reserva e linha de falha sem instrução", () => {

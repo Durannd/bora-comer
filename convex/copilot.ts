@@ -565,7 +565,9 @@ export async function resolvePendingAction(
         const reason =
           error instanceof ConvexError && why
             ? libraryHint(why, channel)
-            : "Não consegui concluir a ação agora. Tente de novo em instantes.";
+            : error instanceof ConvexError
+              ? "Não consegui fazer isso agora, nada mudou."
+              : "Não consegui concluir a ação agora. Tente de novo em instantes.";
         outcomes.set(index, { status: "erro", message: reason });
       }
     }

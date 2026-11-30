@@ -1376,7 +1376,7 @@ const isToolTalkLoose = (t: string) => /`|\b[a-z]+_[a-z][a-z_]*\b/.test(t.replac
 const MODEL_DIRECTIVE =
   /^\s*(?:use|usar|chame|pergunte|proponha|lembre|responda|anote|guarde|escreva|explique|mande|n[ãa]o\s+(?:chame|reescreva|proponha))(?![\p{L}])/iu;
 /** Fala do dono em 3ª pessoa ("o dono pediu…", "a mensagem do dono…"): é para o modelo. */
-const ABOUT_OWNER = /\b(?:o|do|ao|pelo)\s+dono\b/i;
+const ABOUT_OWNER = /\b(?:mensagem do dono|o dono (?:pediu|disse|contou|escreveu)|lembre-o)\b/i;
 const POST_STATUS_TEXT: Record<string, string> = {
   rascunho: "ainda é rascunho",
   aprovacao: "está esperando aprovação",
@@ -1418,16 +1418,23 @@ const PUBLISH_DONE = /^(aprovar_post|publicar_agora|reagendar_post)$/;
 /** Mensagem do dono que pede mudar/registrar/responder algo (imperativo, em qualquer lugar da frase). */
 const CHANGE_REQUEST =
   /(?:^|[^\p{L}])(?:coloca|coloque|p[õo]e|ponha|bota|troca|troque|tira|tire|muda|mude|altera|altere|adiciona|adicione|acrescenta|acrescente|inclui|inclua|edita|edite|atualiza|atualize|corrige|corrija|remove|remova|apaga|apague|responde|responda|cadastra|cadastre|anota|anote|salva|salve|registra|registre|guarda|guarde|desliga|desligue|ativa|ative|desativa|desative|aprova|aprove|reagenda|reagende|publica|publique|rejeita|rejeite)(?![\p{L}])/iu;
-/** "Feito" em 1ª pessoa do passado (nunca particípio solto: "está agendado para sexta" é consulta). */
+/**
+ * "Feito" em 1ª pessoa do passado (nunca particípio solto: "está agendado para sexta" é consulta). Sem
+ * "guardei/salvei": a foto/vídeo com legenda já foi guardada de verdade pelo servidor antes do turno.
+ */
 const FIRST_PERSON_DONE =
-  /(?:^|[^\p{L}])(?:adicionei|coloquei|pus|inclu[íi]|acrescentei|tirei|removi|apaguei|troquei|mudei|alterei|atualizei|editei|ajustei|corrigi|apliquei|cadastrei|anotei|registrei|salvei|guardei|aprovei|agendei|reagendei|publiquei|postei|rejeitei|respondi|configurei|liguei|desliguei|ativei|desativei)(?![\p{L}])|^\s*(?:pronto|feito|prontinho)(?![\p{L}])|\b(?:foi|est[áa]|j[áa]\s+est[áa])\s+(?:atualizad|alterad|trocad|cadastrad|respondid|anotad|adicionad|colocad|removid|corrigid|inclu[íi]d)[oa]s?\b/iu;
+  /(?:^|[^\p{L}])(?:adicionei|coloquei|pus|inclu[íi]|acrescentei|tirei|removi|apaguei|troquei|mudei|alterei|atualizei|editei|ajustei|corrigi|apliquei|cadastrei|anotei|registrei|aprovei|agendei|reagendei|publiquei|postei|rejeitei|respondi|configurei|liguei|desliguei|ativei|desativei)(?![\p{L}])|^\s*(?:pronto|feito|prontinho)(?![\p{L}])|\b(?:foi|est[áa]|j[áa]\s+est[áa])\s+(?:atualizad|alterad|trocad|cadastrad|respondid|anotad|adicionad|colocad|removid|corrigid|inclu[íi]d)[oa]s?\b/iu;
 /** Relato do passado ("ontem respondi 3 avaliações"): é consulta, não alegação deste turno. */
 const PAST_REPORT = /\b(?:ontem|anteontem|semana passada|m[êe]s passado|na [úu]ltima|dia \d{1,2}|em \d{1,2}\/\d{1,2})\b/i;
 
 export const NOT_DONE_YET = "Ainda não fiz isso. Quer que eu faça?";
 
 /** Pedido de mudança do dono (A1): usado para decidir se "Coloquei…" sem ferramenta é alegação. */
-export const asksForChange = (question: string) => CHANGE_REQUEST.test(question);
+/** "pode colocar…?", "consegue trocar o título?", "quero mudar a legenda": pedido com verbo no infinitivo. */
+const CHANGE_REQUEST_MODAL =
+  /(?:^|[^\p{L}])(?:pode|poderia|podia|consegue|conseguiria|d[áa]\s+(?:pra|para)|quero|queria|preciso|vamos|bora)\s+(?:(?:que\s+)?(?:voc[êe]\s+|vc\s+)?(?:me\s+)?)?(?:colocar|p[ôo]r|botar|trocar|tirar|mudar|alterar|adicionar|acrescentar|incluir|editar|atualizar|corrigir|remover|apagar|responder|cadastrar|anotar|registrar|desligar|ativar|desativar|aprovar|reagendar|publicar|rejeitar)(?![\p{L}])/iu;
+
+export const asksForChange = (question: string) => CHANGE_REQUEST.test(question) || CHANGE_REQUEST_MODAL.test(question);
 
 /** A1: tira as frases de "feito" (sem negação, pergunta nem relato do passado) e põe o aviso honesto. */
 function dropUnbackedChange(text: string): string {

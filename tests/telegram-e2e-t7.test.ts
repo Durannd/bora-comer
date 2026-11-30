@@ -322,7 +322,7 @@ describe("QA-T7: achados do chat no Telegram", () => {
     await drain(t);
     expect(w.gemini.length).toBe(calls);
     expect(await jobs(t)).toHaveLength(0);
-    expect(w.texts(YUKI).at(-1)).toMatch(/preciso saber o formato[\s\S]*publicação sai com um toque seu/);
+    expect(w.texts(YUKI).at(-1)).toMatch(/preciso saber o formato: carrossel ou post de foto\?[\s\S]*só sai depois que você aprovar/);
     expect(lastButtons(w)).toEqual(["Fazer carrossel", "Fazer post de foto"]);
   });
 
@@ -444,4 +444,22 @@ describe("QA-T7: achados do chat no Telegram", () => {
     expect(w.texts(YUKI).join("\n")).toMatch(/promete um brinde \(“por nossa conta”\) que não está nas suas ofertas cadastradas/);
     expect((await t.run((ctx) => ctx.db.get(sig)))!.replyStatus).not.toBe("aprovada");
   });
+
+  it("C12 · formato dito há pouco ('quero um carrossel'): mensagem solta não reabre a pergunta de formato", async () => {
+    const { t, ids } = await setup();
+    const w = mockWorld([
+      () => [call("criar_rascunho_post", { tema: "brunch de domingo", formato: "carrossel" })],
+      () => [text("Posso pedir o carrossel à Nina?")],
+      () => [call("criar_rascunho_post", { tema: "brunch de domingo" })],
+      () => [text("Posso pedir à Nina?")],
+    ]);
+    await linkAsGuest(t, ids);
+    await send(t, msg({ text: "quero um carrossel do brunch de domingo" }));
+    await drain(t);
+    await send(t, msg({ text: "liberou limite" }));
+    await drain(t);
+    expect(w.texts(YUKI).join("\n")).not.toMatch(/Minha sugestão é/);
+    expect(w.buttons().some((b) => /^Fazer /.test(b))).toBe(false);
+  });
 });
+

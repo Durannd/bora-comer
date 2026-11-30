@@ -281,9 +281,9 @@ export function formatReaskText(c: { recomendado: string; pedido: string }, why:
   const plain = [FORMAT_PLAIN[c.recomendado], FORMAT_PLAIN[c.pedido]].filter(Boolean).join("; ");
   const lead =
     why === "publicar" || !plain
-      ? `Para publicar, a Nina primeiro faz o post, e para isso preciso saber o formato: ${rec} ou ${alt}.`
+      ? `Para publicar, a Nina primeiro faz o post, e para isso preciso saber o formato: ${rec} ou ${alt}?`
       : `Explico rapidinho: ${plain.charAt(0).toUpperCase()}${plain.slice(1)}.`;
-  const tail = why === "publicar" ? " Quando ficar pronto, a publicação sai com um toque seu." : "";
+  const tail = why === "publicar" ? " Quando ficar pronto, ele só sai depois que você aprovar." : "";
   return `${lead} A Nina sugere ${rec}. É só tocar em um dos botões abaixo.${tail}`;
 }
 

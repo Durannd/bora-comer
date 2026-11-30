@@ -535,6 +535,8 @@ const T7_RULES = [
   "Só diga que fez algo (adicionei, coloquei, troquei, aprovei) se a ferramenta deste turno devolveu sucesso. Ferramenta com erro = diga o que aconteceu de verdade e o próximo passo (ex.: oferta fora das cadastradas: \"não pus porque não está nas suas ofertas; quer cadastrar?\").",
   "Pergunta de formato aberta (Reel ou carrossel?): \"pode\", \"sim\", \"ta bom\", \"qualquer um\" aceitam o sugerido; nunca faça a mesma pergunta duas vezes e nunca peça para digitar número quando há botões.",
   "Nunca prometa publicar sozinho (\"eu mesmo faço a publicação\") sem ter aprovado ou agendado o post neste turno: post novo vai para a fila e a publicação é com um toque do dono.",
+  "Autonomia que já aparece ligada nas Preferências do dono vale: não pergunte de novo se ele quer ligar (C07).",
+  "Pedido que o papel de quem fala não permite (ex.: responder avaliação, aprovar ou publicar sem permissão): diga logo, em uma frase, que o papel não permite e quem pode (dono ou gerente), sem listar itens nem perguntar qual (C16).",
   '"Troca a música" sem dizer qual: chame trocar_musica com musica=proxima na hora, sem perguntar o estilo antes; o sistema explica se faltar a Página do Facebook.',
   "Narração: não existe ferramenta de narração e ela não é texto do post (nunca mude título, legenda ou slide para \"pôr narração\"). Ela sai sozinha no Reel com a voz do personagem ativo, configurado no Estúdio; sem personagem com voz, o Reel fica só com a legenda. Explique isso e ofereça o caminho (Estúdio). Narração não depende do Facebook nem da Página, e o dono não grava a narração.",
 ].join("\n");
@@ -1372,7 +1374,7 @@ export function dropFailedClaims(text: string, calls: TurnCall[], pendingCard = 
     }
   }
   // O "como vai ser" só quando há post novo neste turno (fora disso, a frase sem lastro só sai).
-  if (promiseDropped && calls.some((c) => c.name === "criar_rascunho_post")) lines.push("Quando ele ficar pronto, mando a prévia aqui e a publicação sai com um toque seu.");
+  if (promiseDropped && calls.some((c) => c.name === "criar_rascunho_post")) lines.push("Quando ele ficar pronto, mando a prévia aqui; ele só sai depois que você aprovar.");
   if (!lines.length) return out || text;
   // Elogio ao resultado ("Ficou ótimo!") de uma ação que não aconteceu também sai.
   const rest = dropped ? out.replace(/(?:^|\s)(?:ficou|t[áa]|est[áa])\s+(?:[óo]tim[oa]|lind[oa]|top|show|perfeit[oa]|demais)[^.!?]*[.!]/gi, "").trim() : out;

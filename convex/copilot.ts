@@ -2789,6 +2789,10 @@ async function formatSuggestionFor(
   // QA-T5: sem formato dito (foto com legenda, "faz um post"), a escolha é do dono: sugestão com o dado
   // que motiva + as duas opções, e nada é gerado antes da resposta.
   const open = formatUnspecified(isPedidoFormato(formato) ? formato : undefined, question);
+  // QA-T7 · C12: "quero um carrossel do brunch" → "liberou limite": o formato já foi dito há pouco; mensagem
+  // solta não reabre a pergunta (antes "ok manda" acabava aceitando um Reel que ela não pediu).
+  const earlier = recent.filter((m) => m.role === "user").slice(1, 4);
+  if (open && earlier.some((m) => (["reel", "carrossel", "story"] as const).some((f) => !formatUnspecified(f, m.content)))) return null;
   // Uma sugestão por pedido, MAS (QA-T7 · C04) sem formato escolhido pelo dono o modelo não decide: com a
   // pergunta ainda aberta ("publica agora"), ela volta com os botões em vez de gerar um formato sozinho.
   if (!open && recent.find((m) => m.role === "assistant" && m.status === "ok")?.formatChoice) return null;

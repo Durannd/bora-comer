@@ -72,7 +72,7 @@ describe("C01 · dropFailedClaims: só afirma o que a ferramenta do turno fez", 
     const out = dropFailedClaims(text, [{ name: "criar_rascunho_post", status: "confirmada" }]);
     expect(out).not.toMatch(/eu mesmo faço a publicação/);
     expect(out).toMatch(/A Nina já está criando/);
-    expect(out).toMatch(/mando a prévia aqui e a publicação sai com um toque seu/);
+    expect(out).toMatch(/mando a prévia aqui; ele só sai depois que você aprovar/);
     // Com o post aprovado e agendado de verdade, a promessa fica.
     expect(dropFailedClaims(text, [{ name: "aprovar_post", status: "confirmada" }])).toBe(text);
   });
@@ -100,7 +100,7 @@ describe("C02/C04 · resposta à pergunta de formato", () => {
     expect(formatReaskText({ recomendado: "reel", pedido: "carrossel" }, "confuso")).toMatch(
       /^Explico rapidinho: Reel é um vídeo curtinho[\s\S]*A Nina sugere Reel\. É só tocar em um dos botões abaixo\.$/,
     );
-    expect(formatReaskText({ recomendado: "reel", pedido: "carrossel" }, "publicar")).toMatch(/a publicação sai com um toque seu/);
+    expect(formatReaskText({ recomendado: "reel", pedido: "carrossel" }, "publicar")).toMatch(/só sai depois que você aprovar/);
   });
 });
 

@@ -404,8 +404,9 @@ export function brandKitPrompt(kit: BrandKit | null | undefined): string {
     kit.fonts ? `- Fontes: ${kit.fonts.heading} nos títulos e ${kit.fonts.body} no texto.` : "",
     kit.voice ? `- Voz: ${kit.voice}` : "",
     kit.photoStyle ? `- Estilo de foto (escolha mídias que combinem com isso): ${kit.photoStyle}` : "",
-    kit.dos?.length ? `- Faça: ${kit.dos.join("; ")}` : "",
-    kit.donts?.length ? `- Não faça: ${kit.donts.join("; ")}` : "",
+    // "nos posts e legendas": sem isso a regra de legenda ("terminar com Bora?") vazava para o chat.
+    kit.dos?.length ? `- Faça (nos posts e legendas; vale mais que o formato padrão da legenda): ${kit.dos.join("; ")}` : "",
+    kit.donts?.length ? `- Não faça (nos posts e legendas): ${kit.donts.join("; ")}` : "",
     kit.motifs?.length ? `- Elementos da casa: ${kit.motifs.join("; ")}` : "",
   ];
   return lines.filter(Boolean).join("\n");
@@ -502,7 +503,14 @@ export function identitySummary(kit: BrandKit | null | undefined) {
     montada: true,
     situacao: kit.confirmed ? "confirmada (vale nos posts)" : "sugestão ainda não confirmada (não vale nos posts)",
     logo: Boolean(kit.logoUrl),
-    cores: { principal: c.primary, secundaria: c.secondary, destaque: c.accent, fundo: c.background, texto: c.text },
+    // Nome primeiro (o dono não fala em hex); o código vai junto para quem precisar.
+    cores: {
+      principal: namedColor(c.primary),
+      secundaria: namedColor(c.secondary),
+      destaque: namedColor(c.accent),
+      fundo: namedColor(c.background),
+      texto: namedColor(c.text),
+    },
     fontes: `${fontPairOf(kit.fonts).label} (${fontPairOf(kit.fonts).heading} + ${fontPairOf(kit.fonts).body})`,
     estilo_foto: kit.photoStyle ?? null,
     tom: kit.voice ?? null,
@@ -522,3 +530,124 @@ export const PHOTO_STYLE_HINTS = [
   "Cores vivas e bem saturadas",
   "Fundo limpo, sem bagunça atrás",
 ];
+
+// ---------------------------------------------------------------------------------------------
+// Nome das cores (o Assistente responde "laranja queimado", não "#C2410C")
+// ---------------------------------------------------------------------------------------------
+
+const COLOR_NAMES: Array<[string, string]> = [
+  ["preto", "#000000"],
+  ["branco", "#FFFFFF"],
+  ["cinza", "#808080"],
+  ["cinza-claro", "#D3D3D3"],
+  ["cinza-escuro", "#404040"],
+  ["creme", "#FFF8E7"],
+  ["bege", "#E8DCC4"],
+  ["marrom", "#8B4513"],
+  ["marrom-escuro", "#5D3A1A"],
+  ["caramelo", "#C68E17"],
+  ["vermelho", "#D32F2F"],
+  ["vinho", "#722F37"],
+  ["rosa", "#F48FB1"],
+  ["pink", "#E91E63"],
+  ["laranja", "#F57C00"],
+  ["laranja queimado", "#C2410C"],
+  ["pêssego", "#FFCBA4"],
+  ["amarelo", "#FDD835"],
+  ["amarelo-ouro", "#FFB300"],
+  ["mostarda", "#C9A227"],
+  ["verde", "#2E7D32"],
+  ["verde-claro", "#8BC34A"],
+  ["verde-musgo", "#556B2F"],
+  ["verde-limão", "#CDDC39"],
+  ["verde-água", "#4DB6AC"],
+  ["azul", "#1E88E5"],
+  ["azul-marinho", "#1A237E"],
+  ["azul-claro", "#90CAF9"],
+  ["turquesa", "#00ACC1"],
+  ["roxo", "#6A1B9A"],
+  ["lilás", "#B39DDB"],
+];
+
+/** Distância "redmean" (aproxima a percepção melhor que o RGB puro, sem converter para Lab). */
+function perceptualDist(a: RGB, b: RGB): number {
+  const rm = (a[0] + b[0]) / 2;
+  const [dr, dg, db] = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  return Math.sqrt((2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db);
+}
+
+/** Nome em português da cor mais próxima da lista (ex.: #556B2F → "verde-musgo"). */
+export function colorNamePt(hex: string): string {
+  const rgb = rgbOf(hex);
+  let best = COLOR_NAMES[0];
+  for (const c of COLOR_NAMES) if (perceptualDist(rgb, rgbOf(c[1])) < perceptualDist(rgb, rgbOf(best[1]))) best = c;
+  return best[0];
+}
+
+/** "verde-musgo (#556B2F)": nome para falar com o dono, código para quem precisar. */
+export const namedColor = (hex: string) => `${colorNamePt(hex)} (${normHex(hex)})`;
+
+// ---------------------------------------------------------------------------------------------
+// Regras da identidade que dá para garantir sem IA (S-26)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Frase com que a legenda tem de terminar, tirada de uma regra de "Faça" ("terminar a legenda com Bora?",
+ * "termine com “Partiu?”"). Descrição genérica ("terminar com uma pergunta", "com o CTA") não conta:
+ * só frase entre aspas ou curta e sem artigo na frente.
+ */
+export function captionEndingOf(dos: string[] | undefined): string | undefined {
+  for (const rule of dos ?? []) {
+    const m = rule.match(/\btermin(?:a|e|ar|ando)\b.*?\bcom\s+(["“'‘]?)(.+?)["”'’]?\s*\.?\s*$/i);
+    if (!m) continue;
+    const quoted = Boolean(m[1]);
+    const phrase = m[2].trim();
+    if (!phrase || phrase.length > 60) continue;
+    if (!quoted && (/^(o|a|os|as|um|uma|uns|umas)\s/i.test(phrase) || phrase.split(/\s+/).length > 4)) continue;
+    return phrase;
+  }
+  return undefined;
+}
+
+/** Garante as regras de legenda da identidade CONFIRMADA (a IA às vezes segue o tom e esquece a regra). */
+export function applyCaptionRules(caption: string, kit: BrandKit | null | undefined): string {
+  if (!kit?.confirmed) return caption;
+  const ending = captionEndingOf(kit.dos);
+  if (!ending) return caption;
+  const norm = (s: string) => s.toLowerCase().replace(/[\s.!]+$/u, "");
+  if (norm(caption).endsWith(norm(ending))) return caption;
+  return `${caption.trimEnd()}\n\n${ending}`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sugestão pelo Instagram: o que vai para o Gemini e o que dizer quando falha (S-08)
+// ---------------------------------------------------------------------------------------------
+
+/** Tipos que o Gemini aceita em inlineData (GIF fica de fora). */
+const VISION_MIMES = new Set(["image/jpeg", "image/png", "image/webp", "image/heic"]);
+export const VISION_LIMITS = { images: 6, eachBytes: 1_500_000, totalBytes: 6_000_000 } as const;
+
+/**
+ * Imagens que entram no pedido, na ordem (a foto de perfil primeiro): só imagem de verdade (tipo pelos
+ * bytes), cada uma até 1,5 MB e no máximo 6 MB somadas. Foto grande demais fica de fora, sem derrubar o resto.
+ */
+export function pickVisionImages<T extends { mime: string | null; size: number }>(items: T[]): T[] {
+  const out: T[] = [];
+  let total = 0;
+  for (const it of items) {
+    if (out.length >= VISION_LIMITS.images) break;
+    if (!it.mime || !VISION_MIMES.has(it.mime) || it.size <= 0 || it.size > VISION_LIMITS.eachBytes) continue;
+    if (total + it.size > VISION_LIMITS.totalBytes) continue;
+    out.push(it);
+    total += it.size;
+  }
+  return out;
+}
+
+/** Mensagem da tela quando a análise falha: ocupada (tente em 1 minuto) ou falha comum, sempre com o caminho manual. */
+export function suggestFailureMessage(error: unknown): string {
+  const msg = error instanceof Error ? error.message : String(error);
+  if (/429|cota|demorou|tempo esgotado|HTTP 5\d\d|sobrecarg|unavailable|overloaded/i.test(msg))
+    return "A análise está ocupada agora. Tente de novo em 1 minuto ou monte pela logo aqui embaixo.";
+  return "Não consegui analisar o seu Instagram agora. Tente de novo ou monte pela logo aqui embaixo.";
+}

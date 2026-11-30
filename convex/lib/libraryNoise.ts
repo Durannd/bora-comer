@@ -6,6 +6,7 @@ export type NoiseMedia = {
   _id: string;
   filename?: string;
   description?: string;
+  contentType?: string;
   publicPath?: string;
   uploaderUserId?: string;
   excluded?: boolean;
@@ -13,7 +14,11 @@ export type NoiseMedia = {
 };
 
 // Fora do nicho de comida: material de evento de tecnologia, escritório, crachás.
-const OFF_NICHE = /hackathon|crach[aá]s?|escrit[oó]rio|em volta de um computador|notebook e material promocional|evento corporativo/i;
+// QA S-20: foto de grupo posando em evento (a Nina usou "evento lotado" como cena de carrossel de smash).
+const OFF_NICHE =
+  /hackathon|crach[aá]s?|escrit[oó]rio|em volta de um computador|notebook e material promocional|evento corporativo|grupo (grande|numeroso) de pessoas|pessoas (reunidas|posando) em um evento|posando para (a )?foto em (um )?evento/i;
+// HEIC (iPhone) subido antes da conversão no envio: o Chrome não mostra (miniatura quebrada) e o Instagram não aceita.
+const HEIC = /\.hei[cf]$/i;
 
 const normDesc = (s: string | undefined) =>
   (s ?? "")
@@ -34,6 +39,10 @@ export function libraryNoise(rows: NoiseMedia[]): Array<{ id: string; filename: 
     const filename = m.filename ?? "";
     if (OFF_NICHE.test(`${m.description ?? ""} ${filename}`)) {
       out.push({ id: m._id, filename, reason: "fora do nicho (evento de tecnologia/escritório)" });
+      continue;
+    }
+    if (HEIC.test(filename) || /^image\/hei[cf]/i.test(m.contentType ?? "")) {
+      out.push({ id: m._id, filename, reason: "HEIC: o navegador não mostra e o Instagram não aceita" });
       continue;
     }
     const key = normDesc(m.description);

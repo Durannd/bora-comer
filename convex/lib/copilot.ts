@@ -507,12 +507,12 @@ export const TOOLS: ToolDef[] = [
   {
     name: "ver_identidade",
     description:
-      "Identidade da Casa: logo, cores (hex), fontes, estilo de foto, tom, faça e não faça, elementos e temas do carrossel, e se o dono já confirmou. Use quando ele perguntar das cores/fontes/visual ou antes de ajustar.",
+      "Identidade da Casa: logo, cores (hex), fontes, estilo de foto, tom, faça e não faça, elementos e temas do carrossel, e se o dono já confirmou. Use quando ele perguntar das cores/fontes/visual ou antes de ajustar. Fale a cor pelo NOME (ex.: laranja queimado); o código hex só se ele pedir.",
   },
   {
     name: "ajustar_identidade",
     description:
-      'Ajusta a Identidade da Casa (vale para os posts novos: carrossel, Reel e legendas). Use quando o dono pedir "muda a cor principal para verde-musgo", "quero fontes mais elegantes", "anota que não quero fundo bagunçado", "o tom é mais descontraído". Converta o nome da cor em hex #RRGGBB você mesmo (ex.: verde-musgo #556B2F). Uma chamada pode mudar várias coisas; mande só o que ele pediu. Logo e temas novos ficam no Estúdio, aba Identidade da Casa.',
+      'Ajusta a Identidade da Casa (vale para os posts novos: carrossel, Reel e legendas). Use quando o dono pedir "muda a cor principal para verde-musgo", "quero fontes mais elegantes", "anota que não quero fundo bagunçado", "o tom é mais descontraído". Converta o nome da cor em hex #RRGGBB você mesmo (ex.: verde-musgo #556B2F). Uma chamada pode mudar várias coisas; mande só o que ele pediu. Logo e temas novos ficam no Estúdio: para tirar ou trocar a logo, indique Posts, aba Identidade da Casa, seção Logo (botões Trocar logo e Tirar).',
     parameters: obj({
       cor_principal: str("Nova cor principal em hex #RRGGBB."),
       cor_secundaria: str("Nova cor secundária em hex #RRGGBB."),
@@ -705,7 +705,7 @@ export function buildSystemPrompt(
     ...(context.threadPosts ? [`Posts desta conversa: ${wrapUntrusted("posts_desta_conversa", short(context.threadPosts, 700))}`] : []),
     ...(context.prefs ? [`Preferências do dono (configuração do app, valem sempre): ${context.prefs}`] : []),
     ...(context.brand
-      ? [`${context.brand}\nLegendas, ideias de post e escolha de fotos seguem esta identidade. Para mudar cor, fontes, tom ou regras, use ajustar_identidade.`]
+      ? [`${context.brand}\nLegendas, ideias de post e escolha de fotos seguem esta identidade (as regras de Faça e Não faça valem para os posts, não para as suas respostas no chat). Para mudar cor, fontes, tom ou regras, use ajustar_identidade.`]
       : ["Identidade da Casa ainda não montada: se o dono falar de cores, logo ou fontes, use ajustar_identidade ou indique Posts, aba Identidade da Casa."]),
     ...(context.recentWork ? [`Feito recentemente: ${wrapUntrusted("feito_recentemente", short(context.recentWork, 600))}`] : []),
     ...(context.diary ? [`Diário de hoje (anotado pelo dono): ${wrapUntrusted("diario", short(context.diary, 400))}`] : []),

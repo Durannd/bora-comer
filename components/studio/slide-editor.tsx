@@ -156,10 +156,25 @@ export function layerLabel(l: Layer): string {
   }
 }
 
-export function SlideEditor({ post, business, onDone }: { post: EditablePost; business: Doc<"businesses">; onDone: () => void }) {
+export function SlideEditor({
+  post,
+  business,
+  onDone,
+  onDirtyChange,
+}: {
+  post: EditablePost;
+  business: Doc<"businesses">;
+  onDone: () => void;
+  /** S-13: quem abre o editor pergunta antes de fechar com mudanças não salvas. */
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const media = useQuery(api.media.list, { businessId: post.businessId });
   const saveSlides = useMutation(api.posts.saveSlides);
   const [history, setHistory] = useState<History<Draft>>(() => historyOf(initialDraft(post, business.brandKit)));
+  // O rascunho de partida (desfazer até o começo volta a ele: mesmo objeto = nada mudou).
+  const [pristine] = useState(() => history.present);
+  const changed = history.present !== pristine;
+  useEffect(() => onDirtyChange?.(changed), [changed, onDirtyChange]);
   const [rawActive, setActive] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);

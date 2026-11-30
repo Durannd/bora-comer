@@ -397,15 +397,25 @@ function MediaTile({
   const failed = state === "falhou";
   const busy = state === "na_fila" || state === "analisando";
   const ready = state === "pronto" || state === "nao_usar";
+  // S-20: HEIC antigo (antes da conversão no envio) ou imagem que não abre: aviso no lugar da miniatura quebrada.
+  const [broken, setBroken] = useState(false);
+  const unviewable = m.kind !== "video" && (broken || /^image\/hei[cf]/i.test(m.contentType) || /\.hei[cf]$/i.test(m.filename));
   return (
     <figure className={cn("group bg-card relative overflow-hidden rounded-xl border", state === "nao_usar" && "opacity-60")}>
       <div className="relative aspect-[4/5] bg-stone-900">
         {m.url &&
           (m.kind === "video" ? (
             <video src={`${m.url}#t=0.5`} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+          ) : unviewable ? (
+            <div className="grid h-full w-full place-items-center p-3 text-center text-xs text-white/85" role="note">
+              <span className="space-y-1">
+                <AlertCircle className="mx-auto size-5" aria-hidden="true" />
+                <span className="block">Esta foto não abre no navegador (HEIC do iPhone). Suba de novo em JPG ou mande pelo WhatsApp.</span>
+              </span>
+            </div>
           ) : (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={m.url} alt={m.description ?? m.filename} loading="lazy" className="h-full w-full object-cover" />
+            <img src={m.url} alt={m.description ?? m.filename} loading="lazy" className="h-full w-full object-cover" onError={() => setBroken(true)} />
           ))}
         <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[10px] text-white">
           {m.kind === "video" ? <Film className="size-3" aria-hidden="true" /> : <ImageIcon className="size-3" aria-hidden="true" />}
@@ -465,7 +475,7 @@ function MediaTile({
               <Pencil className="size-3.5" />
             </button>
           )}
-          {ready && <MediaAiActions m={m} className={tileButton} />}
+          {ready && !unviewable && <MediaAiActions m={m} className={tileButton} />}
           {ready && canAnalyze && (
             <button
               className={tileButton}

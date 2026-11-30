@@ -7,6 +7,7 @@
 //   4. devolve o recorte (só a caixa) e a caixa em px do retrato.
 import type { FaceKitKind, KitBox } from "./contracts/character";
 import { boxBlur, dilate, type Rgba } from "./portraitImage";
+import { isFoodSpecies } from "./characterCatalog";
 
 /** Achata sobre uma cor (o gerador de imagem recebe o neutro no fundo chapado do chroma key). */
 export function flattenOver(img: Rgba, rgb: [number, number, number]): Rgba {
@@ -299,5 +300,5 @@ export function unionBox(boxes: KitBox[], pad: number, size: number): KitBox | n
 /** Tipo de personagem para os prompts do kit (gente, bicho/mascote ou objeto animado). */
 export function faceKitKind(config: { style?: string; parts?: Record<string, string> }, portraitStyle?: string): FaceKitKind {
   if (portraitStyle !== "mascote" && config.style !== "mascote") return "humano";
-  return config.parts?.especie === "coxinha" ? "objeto" : "mascote";
+  return isFoodSpecies(config.parts?.especie) ? "objeto" : "mascote";
 }

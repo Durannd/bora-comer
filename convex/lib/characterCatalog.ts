@@ -24,7 +24,7 @@ export type BaseModel = { id: string; style: CharacterStyle; kind: BaseModelKind
 /** Ids fixos do catálogo. Qualquer outro `baseModel` é um storageId (GLB próprio, ex.: Avaturn). */
 export const BASE_MODELS: BaseModel[] = [
   { id: "boneco", style: "estilizado", kind: "boneco", label: "Boneco estilizado", hint: "Estilo Sims/Pixar, 100% personalizável" },
-  { id: "mascote", style: "mascote", kind: "mascote", label: "Mascote", hint: "Um bichinho (ou um salgado!) com a cara da casa" },
+  { id: "mascote", style: "mascote", kind: "mascote", label: "Mascote", hint: "Um bichinho ou uma comida com a cara da casa" },
 ];
 
 /**
@@ -96,8 +96,10 @@ export const PARTS: Record<PartSlot, { label: string; options: PartOption[]; def
       { id: "raspado", label: "Raspado" },
       { id: "curto", label: "Curto" },
       { id: "topete", label: "Topete" },
+      { id: "crespo", label: "Crespo curto" },
       { id: "cacheado", label: "Cacheado" },
       { id: "black", label: "Black power" },
+      { id: "franja", label: "Franja" },
       { id: "chanel", label: "Chanel" },
       { id: "longo", label: "Longo" },
       { id: "rabo", label: "Rabo de cavalo" },
@@ -110,8 +112,10 @@ export const PARTS: Record<PartSlot, { label: string; options: PartOption[]; def
     options: [
       { id: "nenhuma", label: "Sem barba" },
       { id: "bigode", label: "Bigode" },
+      { id: "bigodao", label: "Bigodão" },
       { id: "cavanhaque", label: "Cavanhaque" },
       { id: "rala", label: "Por fazer" },
+      { id: "curta", label: "Barba curta" },
       { id: "cheia", label: "Barba cheia" },
     ],
   },
@@ -122,6 +126,8 @@ export const PARTS: Record<PartSlot, { label: string; options: PartOption[]; def
       { id: "nenhum", label: "Sem óculos" },
       { id: "redondo", label: "Redondo" },
       { id: "quadrado", label: "Quadrado" },
+      { id: "gatinho", label: "Gatinho" },
+      { id: "grandao", label: "Grandão" },
       { id: "sol", label: "De sol" },
     ],
   },
@@ -154,6 +160,7 @@ export const PARTS: Record<PartSlot, { label: string; options: PartOption[]; def
     options: [
       { id: "nenhum", label: "Nada" },
       { id: "gravata", label: "Gravata-borboleta" },
+      { id: "lenco", label: "Lenço no pescoço" },
       { id: "flor", label: "Flor no cabelo" },
       { id: "colher", label: "Colher de pau", kinds: ["boneco"] },
       { id: "lapis", label: "Lápis na orelha", kinds: ["boneco"] },
@@ -202,17 +209,65 @@ export const PARTS: Record<PartSlot, { label: string; options: PartOption[]; def
     ],
   },
   especie: {
-    label: "Bichinho",
+    label: "Mascote",
     def: "gato",
-    options: [
-      { id: "gato", label: "Gatinho" },
-      { id: "cachorro", label: "Cachorrinho" },
-      { id: "urso", label: "Ursinho" },
-      { id: "passaro", label: "Passarinho" },
-      { id: "coxinha", label: "Coxinha" },
-    ],
+    options: [],
   },
 };
+
+// ---------- Mascotes (D8) ----------
+
+export type SpeciesGroup = "bicho" | "comida";
+/**
+ * Espécie de mascote: rótulo, grupo, cores-padrão (principal = `pele`, detalhe = `detalhe`), ícone para o seletor e
+ * a descrição em inglês que vai na prompt do retrato por IA (D4/D5). Fonte única: o criador, o rig, os prompts e o
+ * copiloto leem daqui.
+ */
+export type Species = { id: string; label: string; group: SpeciesGroup; icon: string; pele: string; detalhe: string; prompt: string };
+export const SPECIES: Species[] = [
+  { id: "cachorro", label: "Cachorro", group: "bicho", icon: "🐶", pele: "#c99a6b", detalhe: "#f5e6d3", prompt: "a cute puppy with floppy ears" },
+  { id: "gato", label: "Gato", group: "bicho", icon: "🐱", pele: "#f2a65a", detalhe: "#fff3e3", prompt: "a cute kitten with pointy ears and whiskers" },
+  { id: "papagaio", label: "Papagaio", group: "bicho", icon: "🦜", pele: "#3fae4a", detalhe: "#f7c948", prompt: "a cute Brazilian parrot (papagaio) with a curved hooked beak and a yellow-and-blue forehead" },
+  { id: "arara", label: "Arara", group: "bicho", icon: "🪶", pele: "#e0312b", detalhe: "#1f6fd1", prompt: "a cute scarlet macaw (arara) with a white face patch, a big curved beak and long tail feathers" },
+  { id: "tucano", label: "Tucano", group: "bicho", icon: "🐦", pele: "#23232b", detalhe: "#fff3d6", prompt: "a cute toucan with a big bright orange-and-yellow beak, black body and white chest" },
+  { id: "coruja", label: "Coruja", group: "bicho", icon: "🦉", pele: "#8a6a4a", detalhe: "#f1dfc2", prompt: "a cute round owl with big eyes in light facial discs and small ear tufts" },
+  { id: "urso", label: "Urso", group: "bicho", icon: "🐻", pele: "#8a5a3b", detalhe: "#e9c9a6", prompt: "a cute teddy bear with round ears and a light muzzle" },
+  { id: "coelho", label: "Coelho", group: "bicho", icon: "🐰", pele: "#f3eee8", detalhe: "#f6b5c2", prompt: "a cute bunny with long upright ears and a pink nose" },
+  { id: "porquinho", label: "Porquinho", group: "bicho", icon: "🐷", pele: "#f6b3b8", detalhe: "#f08a98", prompt: "a cute piglet with a round snout and small folded ears" },
+  { id: "vaca", label: "Vaca", group: "bicho", icon: "🐮", pele: "#fbf8f2", detalhe: "#2e2826", prompt: "a cute cow with black spots, small horns and a pink muzzle" },
+  { id: "pintinho", label: "Pintinho", group: "bicho", icon: "🐥", pele: "#ffd43b", detalhe: "#ff9f1c", prompt: "a cute fluffy yellow chick with a tiny orange beak and a little tuft on the head" },
+  { id: "capivara", label: "Capivara", group: "bicho", icon: "🦫", pele: "#a0704a", detalhe: "#6b4a32", prompt: "a cute capybara with a big blunt rounded snout, tiny ears and a calm look" },
+  { id: "macaco", label: "Macaco", group: "bicho", icon: "🐵", pele: "#7a5134", detalhe: "#f0cfa6", prompt: "a cute little monkey with a light heart-shaped face, round ears and a curly tail" },
+  { id: "coxinha", label: "Coxinha", group: "comida", icon: "🍗", pele: "#d98b2b", detalhe: "#fff7e6", prompt: "a cute coxinha (Brazilian teardrop-shaped fried snack) with a face, small arms and legs" },
+  { id: "hamburguer", label: "Hambúrguer", group: "comida", icon: "🍔", pele: "#de9a45", detalhe: "#6b3a22", prompt: "a cute hamburger with a sesame bun, lettuce, cheese and a patty, with a face on the bun, small arms and legs" },
+  { id: "pizza", label: "Pizza", group: "comida", icon: "🍕", pele: "#f4c552", detalhe: "#c0392b", prompt: "a cute slice of pizza with melted cheese and pepperoni, a face on the cheese, small arms and legs" },
+  { id: "sorvete", label: "Sorvete", group: "comida", icon: "🍦", pele: "#f7a8c4", detalhe: "#d9a066", prompt: "a cute ice cream cone with a round scoop and a face on the scoop, small arms" },
+  { id: "cafe", label: "Café", group: "comida", icon: "☕", pele: "#ffffff", detalhe: "#6b3e26", prompt: "a cute coffee cup with a handle, coffee and foam on top and a face on the cup, small arms and legs" },
+  { id: "paodequeijo", label: "Pão de queijo", group: "comida", icon: "🧀", pele: "#f0c36a", detalhe: "#fff3d6", prompt: "a cute round pão de queijo (Brazilian cheese bread ball) with a golden cracked crust, a face, small arms and legs" },
+  { id: "brigadeiro", label: "Brigadeiro", group: "comida", icon: "🍫", pele: "#4a2a1c", detalhe: "#c2410c", prompt: "a cute brigadeiro (Brazilian chocolate truffle covered in chocolate sprinkles) in a paper cup, with a face, small arms" },
+  { id: "acai", label: "Açaí", group: "comida", icon: "🫐", pele: "#5b2a6e", detalhe: "#f3e3c3", prompt: "a cute açaí bowl cup with purple açaí, banana slices and granola on top, a face on the cup, small arms and legs" },
+];
+export const SPECIES_IDS = SPECIES.map((s) => s.id);
+PARTS.especie.options = SPECIES.map((s) => ({ id: s.id, label: s.label }));
+
+/** Ids antigos de espécie e o substituto (o "passarinho" de antes vira papagaio, com as mesmas cores salvas). */
+export const RETIRED_SPECIES: Record<string, string> = { passaro: "papagaio" };
+
+export function speciesOf(id: string | undefined): Species {
+  const live = (id && RETIRED_SPECIES[id]) || id;
+  return SPECIES.find((s) => s.id === live) ?? SPECIES[1];
+}
+
+/** Mascote de comida (objeto com rosto): sem orelhas nem focinho; o kit de rosto trata como objeto. */
+export function isFoodSpecies(id: string | undefined): boolean {
+  return speciesOf(id).group === "comida";
+}
+
+/** Troca de espécie com as cores-padrão dela (criador e copiloto: "vira papagaio" sai verde, não laranja de gato). */
+export function withSpecies(config: CharacterConfig, id: string): CharacterConfig {
+  const sp = speciesOf(id);
+  return { ...config, parts: { ...config.parts, especie: sp.id }, colors: { ...config.colors, pele: sp.pele, detalhe: sp.detalhe } };
+}
 export const PART_SLOTS = Object.keys(PARTS) as PartSlot[];
 
 /** A peça aparece neste modelo-base? (O valor salvo fica no config; só não é desenhado nem oferecido.) */
@@ -236,6 +291,18 @@ export const COLOR_SLOTS: Array<{ key: ColorSlot; label: string; def: string }> 
   { key: "chapeu", label: "Chapéu", def: "#ffffff" },
   { key: "fundo", label: "Fundo", def: "#fde8da" },
 ];
+
+/**
+ * Cores opcionais (D8): sem valor salvo seguem outra cor. `sobrancelha` ausente = cor do cabelo (como sempre foi;
+ * personagem salvo antes não muda de cara).
+ */
+export const OPTIONAL_COLORS = ["sobrancelha"] as const;
+export const BROW_COLORS = ["#16110e", "#2b1d16", "#4b2e1f", "#7a4b2a", "#b07a45", "#d9b27c", "#a5432a", "#9a9a9a"];
+
+/** Cor da sobrancelha: a escolhida ou a do cabelo. */
+export function browColorOf(colors: Record<string, string>): string {
+  return cleanHex(colors.sobrancelha) ?? colors.cabelo;
+}
 
 /** Tons de pele brasileiros, do mais claro ao mais escuro. */
 export const SKIN_TONES = ["#f6dcc8", "#efc6a5", "#e2aa84", "#c68863", "#a96d48", "#8a5233", "#6b3c24", "#4a2817"];
@@ -499,7 +566,8 @@ export function normalizeConfig(input: unknown): CharacterConfig {
   const morphsIn = isObj(input.morphs) ? input.morphs : {};
   const morphs = Object.fromEntries(MORPHS.map((m) => [m.key, clamp01(morphsIn[m.key], m.def)]));
 
-  const partsIn = isObj(input.parts) ? input.parts : {};
+  const partsIn = isObj(input.parts) ? { ...input.parts } : {};
+  if (typeof partsIn.especie === "string" && RETIRED_SPECIES[partsIn.especie]) partsIn.especie = RETIRED_SPECIES[partsIn.especie];
   const parts = Object.fromEntries(
     PART_SLOTS.map((s) => {
       const id = partsIn[s];
@@ -508,7 +576,11 @@ export function normalizeConfig(input: unknown): CharacterConfig {
   );
 
   const colorsIn = isObj(input.colors) ? input.colors : {};
-  const colors = Object.fromEntries(COLOR_SLOTS.map((c) => [c.key, cleanHex(colorsIn[c.key]) ?? c.def]));
+  const colors: Record<string, string> = Object.fromEntries(COLOR_SLOTS.map((c) => [c.key, cleanHex(colorsIn[c.key]) ?? c.def]));
+  for (const k of OPTIONAL_COLORS) {
+    const hex = cleanHex(colorsIn[k]);
+    if (hex) colors[k] = hex;
+  }
 
   const pIn = isObj(input.personality) ? input.personality : {};
   const bordoes = (Array.isArray(pIn.bordoes) ? pIn.bordoes : [])
@@ -569,6 +641,15 @@ export type CharacterPatch = {
 export function mergeConfigPatch(config: CharacterConfig, patch: unknown): CharacterConfig {
   const p = isObj(patch) ? patch : {};
   const sub = (k: string) => (isObj(p[k]) ? (p[k] as Record<string, unknown>) : {});
+  // Troca de espécie sem cor explícita: leva as cores-padrão da nova espécie.
+  const sp = sub("parts").especie;
+  const toModel = typeof p.baseModel === "string" ? p.baseModel : config.baseModel;
+  const mascot = baseModelOf(toModel).kind === "mascote";
+  if (mascot && typeof sp === "string" && sp !== config.parts.especie && (speciesOf(sp).id === sp || RETIRED_SPECIES[sp])) {
+    const sc = sub("colors");
+    const s = speciesOf(sp);
+    config = { ...config, colors: { ...config.colors, pele: s.pele, detalhe: s.detalhe, ...(sc as Record<string, string>) } };
+  }
   const personality = { ...config.personality, ...sub("personality") };
   const merged: Record<string, unknown> = {
     ...config,

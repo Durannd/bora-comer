@@ -1,7 +1,7 @@
 // Prompts do retrato de estúdio (frente D4): lógica pura. O render 3D do criador entra como guia de
 // identidade (cores, peças, texto do avental); o estilo (estilizado/realista/mascote) define o acabamento.
 // As expressões são EDIÇÕES do neutro (mesma pose e enquadramento), para a troca no Reel ficar ao pixel.
-import { PARTS, type PartSlot } from "./characterCatalog";
+import { browColorOf, PARTS, speciesOf, type PartSlot } from "./characterCatalog";
 import type { CharacterConfig, PortraitKey, PortraitStyle } from "./contracts/character";
 
 /** Modelo de imagem vigente (docs de image generation, nov/2026: Nano Banana 2.1); sobrescreva com GEMINI_IMAGE_MODEL. */
@@ -75,8 +75,10 @@ const HAIR: Record<string, string> = {
   raspado: "buzz-cut hair",
   curto: "short neat hair",
   topete: "short hair combed back with a small quiff",
+  crespo: "short coily afro-textured hair",
   cacheado: "curly hair",
   black: "a big afro",
+  franja: "a straight bob with full bangs across the forehead",
   chanel: "a chin-length bob",
   longo: "long straight hair",
   rabo: "hair tied in a ponytail",
@@ -85,11 +87,19 @@ const HAIR: Record<string, string> = {
 const BEARD: Record<string, string> = {
   nenhuma: "clean-shaven",
   bigode: "a thick mustache",
+  bigodao: "a big bushy handlebar mustache",
   cavanhaque: "a goatee",
   rala: "light stubble",
+  curta: "a short trimmed full beard",
   cheia: "a full beard",
 };
-const GLASSES: Record<string, string> = { redondo: "round glasses", quadrado: "square glasses", sol: "sunglasses pushed up on the head" };
+const GLASSES: Record<string, string> = {
+  redondo: "round glasses",
+  quadrado: "square glasses",
+  gatinho: "cat-eye glasses",
+  grandao: "big oversized round glasses with thick frames",
+  sol: "sunglasses",
+};
 const HAT: Record<string, string> = { chef: "a white chef's toque", bone: "a baseball cap", bandana: "a bandana", touca: "a beanie", palha: "a straw hat" };
 const OUTFIT: Record<string, string> = {
   camiseta: "a short-sleeve t-shirt",
@@ -100,17 +110,13 @@ const OUTFIT: Record<string, string> = {
 };
 const EXTRA: Record<string, string> = {
   gravata: "a bow tie",
+  lenco: "a small neckerchief tied around the neck",
   flor: "a flower in the hair",
   colher: "a wooden spoon in the apron pocket",
   lapis: "a small yellow pencil tucked behind one ear",
 };
-const SPECIES: Record<string, string> = {
-  gato: "a cute cat",
-  cachorro: "a cute puppy",
-  urso: "a cute teddy bear",
-  passaro: "a cute little bird",
-  coxinha: "a cute coxinha (Brazilian teardrop-shaped fried snack) with a face, small arms and legs",
-};
+/** Tabelas peça → descrição (o teste confere que toda peça do catálogo tem a sua, sem cair num padrão errado). */
+export const PART_PROMPTS = { cabelo: HAIR, barba: BEARD, oculos: GLASSES, chapeu: HAT, roupa: OUTFIT, acessorio: EXTRA };
 
 const part = (config: CharacterConfig, slot: PartSlot) => config.parts[slot] ?? PARTS[slot].def;
 
@@ -128,11 +134,12 @@ export function describeCharacter(config: CharacterConfig, style: PortraitStyle)
   const extra = EXTRA[part(config, "acessorio")];
   const glasses = GLASSES[part(config, "oculos")];
   if (style === "mascote") {
-    const species = SPECIES[part(config, "especie")] ?? SPECIES.gato;
+    const species = speciesOf(part(config, "especie")).prompt;
     return [
       `Character: "${config.name}", the brand mascot: ${species}. Main color ${c(col.pele)}, belly/detail color ${c(col.detalhe)}, eyes ${c(col.olhos)}.`,
       outfitId === "avental" ? `Wears a small ${c(col.avental)} bib apron${logo ? ` with "${logo}" embroidered on it` : ""}.` : "",
       hat ? `Wears ${hat} (${c(col.chapeu)}).` : "",
+      glasses ? `Wears ${glasses}.` : "",
       extra ? `Has ${extra}.` : "",
     ]
       .filter(Boolean)
@@ -143,7 +150,7 @@ export function describeCharacter(config: CharacterConfig, style: PortraitStyle)
   const hair = HAIR[part(config, "cabelo")] ?? HAIR.curto;
   return [
     `Character: "${config.name}", a warm, charismatic Brazilian small-business owner who is the face of the brand. ${build[0].toUpperCase()}${build.slice(1)}.`,
-    `Skin tone ${c(col.pele)}. ${hair === HAIR.careca ? "Bald head" : `${hair[0].toUpperCase()}${hair.slice(1)}, ${c(col.cabelo)}`}. ${BEARD[part(config, "barba")] ?? BEARD.nenhuma}${part(config, "barba") !== "nenhuma" ? ` (${c(col.cabelo)})` : ""}. Eyes ${c(col.olhos)}.`,
+    `Skin tone ${c(col.pele)}. ${hair === HAIR.careca ? "Bald head" : `${hair[0].toUpperCase()}${hair.slice(1)}, ${c(col.cabelo)}`}. ${BEARD[part(config, "barba")] ?? BEARD.nenhuma}${part(config, "barba") !== "nenhuma" ? ` (${c(col.cabelo)})` : ""}. Eyes ${c(col.olhos)}, eyebrows ${c(browColorOf(col))}.`,
     `Wears ${outfit}. ${brand}`,
     hat ? `Wears ${hat} (${c(col.chapeu)}).` : "",
     glasses ? `Wears ${glasses}.` : "",

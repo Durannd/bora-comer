@@ -4,6 +4,8 @@ import { integrationStatusList } from "../convex/integrations";
 import { annotatePromises } from "../convex/lib/copilot";
 import {
   applyAnswer,
+  classifyLink,
+  colorLabel,
   colorToHex,
   dropEnded,
   emptyState,
@@ -246,6 +248,8 @@ describe("O-08/O-09/O-12/O-13: telefones, preços, cores, tom", () => {
     expect(colorToHex("rosa antigo")).toBe("#C08081");
     expect(colorToHex("off-white")).toBe("#F6F1E7");
     expect(colorToHex("rosa")).toBe("#D6336C");
+    expect(colorLabel("#c08081")).toBe("rosa antigo");
+    expect(colorToHex(colorLabel("#F6F1E7"))).toBe("#F6F1E7");
   });
 
   it("tom com instrução de prometer desconto é descartado; marca da demo não entra", () => {
@@ -257,6 +261,14 @@ describe("O-08/O-09/O-12/O-13: telefones, preços, cores, tom", () => {
     expect(state.profile.tone).toBe("");
     expect(isDemoBrand("Bora Comer")).toBe(true);
     expect(isDemoBrand("Comer Bem")).toBe(false);
+  });
+});
+
+describe("O-16: link de IP não é site", () => {
+  it("recusa IP e endereço interno", () => {
+    expect(classifyLink("http://169.254.169.254/latest/meta-data")).toBeNull();
+    expect(classifyLink("http://intranet.local")).toBeNull();
+    expect(classifyLink("padariadacida.com.br")?.kind).toBe("site");
   });
 });
 

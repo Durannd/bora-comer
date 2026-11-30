@@ -298,7 +298,8 @@ export function classifyLink(raw: string): ClassifiedLink | null {
     return null;
   }
   const host = url.hostname.toLowerCase().replace(/^www\./, "");
-  if (!host.includes(".")) return null;
+  // IP solto ("169.254.169.254") ou endereço interno não é site de negócio (QA O-16).
+  if (!host.includes(".") || /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith("[") || /(^|\.)(local|internal|localhost)$/.test(host)) return null;
   const href = url.toString();
   if (host === "instagram.com" || host.endsWith(".instagram.com")) {
     const handle = url.pathname.split("/").filter(Boolean)[0];
@@ -398,6 +399,18 @@ export function colorToHex(value: string): string | null {
     return `#${h.toUpperCase()}`;
   }
   return COLOR_NAMES.find(([re]) => re.test(v))?.[1] ?? null;
+}
+
+const COLOR_LABELS: Record<string, string> = {
+  "#C62828": "vermelho", "#7B1E2B": "vinho", "#E8590C": "laranja", "#F2B705": "amarelo", "#C9A227": "dourado",
+  "#2F5233": "verde-escuro", "#2E7D32": "verde", "#1B2A4A": "azul-marinho", "#1E66C9": "azul", "#13A3A3": "turquesa",
+  "#6B3FA0": "roxo", "#F4B6C2": "rosa-claro", "#C08081": "rosa antigo", "#F6F1E7": "off-white", "#D6336C": "rosa",
+  "#5D4037": "marrom", "#EFE3CF": "bege", "#111111": "preto", "#FFFFFF": "branco", "#5F6368": "cinza", "#B5532F": "terracota",
+};
+
+/** "#C08081" → "rosa antigo" (o dono lê o nome, não o código). Hex fora da lista: "cor personalizada". */
+export function colorLabel(hex: string): string {
+  return COLOR_LABELS[hex.toUpperCase()] ?? "cor personalizada";
 }
 
 export function cleanColors(values: unknown): string[] {

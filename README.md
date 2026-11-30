@@ -54,6 +54,7 @@ O Boca a Boca liga as fontes onde o negócio já existe: avaliações do Google,
 
 ### Estúdio: mídia real, editor e neuromarketing
 - **Nenhuma imagem de produto, serviço ou comida gerada por IA.** Só entra mídia da biblioteca do negócio.
+- **Imagem com IA, produto sempre real** (`convex/imageAi.ts`, `convex/lib/imageAi.ts`): "Melhorar esta foto" parte da foto real e só mexe em luz, nitidez, fundo e enquadramento (o produto fica idêntico; vira uma foto nova com selo e antes/depois). "Gerar arte de fundo" usa a Identidade da Casa, o bairro, o tema e o clima, sem o produto. Pedido de "gera uma foto do burger" sem foto real volta com as alternativas (melhorar uma foto real, mandar foto ou arte sem o produto). Custa 3 unidades do orçamento e tem teto por dia (`DAILY_IMAGE_AI`, `DEMO_DAILY_IMAGE_AI`). A análise da Nina dá nota técnica à foto (borrada, escura, pouca resolução, torta, estourada); com a única foto do tema ruim, ela pede a versão melhorada sozinha e avisa no "por quê".
 - **Editor de carrossel** no navegador: texto sobre as fotos reais, alinhamento e formato. Ao aprovar, cada slide vira um JPEG (mesma geometria do editor) e vai para o storage do Convex.
 - **Playbook de neuromarketing** (`convex/lib/playbook/`): só os princípios relevantes para a tarefa entram no prompt (formato, objetivo, tipo de tendência). Os chips mostram ao dono qual princípio foi usado e por quê.
 - **Travas determinísticas** (`convex/lib/guards.ts`):

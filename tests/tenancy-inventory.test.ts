@@ -79,6 +79,10 @@ const CLASSIFICATION: Record<string, Access> = {
   "characters.remove": "conteudo_criar",
   "characters.analyzeSelfie": "conteudo_criar",
   "portraitsNode.generate": "conteudo_criar",
+  // I2: imagem com IA (melhorar foto real e arte de fundo): orçamento + teto do dia; quota é só leitura.
+  "imageAi.enhance": "conteudo_criar",
+  "imageAi.generateArt": "conteudo_criar",
+  "imageAi.quota": "read",
   "portraitsNode.generateKit": "conteudo_criar",
   "tts.sample": "conteudo_criar",
   "knowledge.list": "read",

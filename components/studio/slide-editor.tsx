@@ -83,6 +83,7 @@ import { LookPicker } from "./look-picker";
 import { ThemePicker } from "./theme-picker";
 import { cn } from "@/lib/utils";
 import { GuardChips, useProfileText } from "./guard-chips";
+import { SlideAiSwap } from "./media-ai-actions";
 import { MediaPicker } from "./media-picker";
 import { downloadBlob, pause, renderSlide, type MediaSource, type ResolveMedia } from "./render-slide";
 import { SlideCanvas, SlideThumb } from "./slide-canvas";
@@ -535,6 +536,22 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
             />
           )}
 
+          {panel === "fundo" && (
+            <SlideAiSwap
+              businessId={post.businessId}
+              mediaId={slide.mediaId}
+              theme={post.title}
+              onUse={(id) => {
+                updateSlide(active, (s) => {
+                  const next: Slide = { ...s, mediaId: id };
+                  delete next.publicPath;
+                  delete next.frameAt;
+                  return next;
+                });
+                setPanel(null);
+              }}
+            />
+          )}
           {panel === "fundo" && (
             <MediaPicker
               media={media}

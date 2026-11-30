@@ -28,6 +28,8 @@ import { integrationStatusList } from "./integrations";
 import { listKnowledge } from "./knowledge";
 import { listData as listCreators } from "./parcerias";
 import { learningsForData, listData as listPosts, serverRenderConfigured } from "./posts";
+import { createAiImage } from "./imageAi";
+import { artRequestPolicy, costText, enhancePolicy, productTermsOf } from "./lib/imageAi";
 import { recentData as recentRuns } from "./runs";
 import { listSignals, signalStats } from "./signals";
 import { listData as listTrends } from "./trends";
@@ -1014,6 +1016,75 @@ async function describePostEdit(
 }
 
 /** Confere a proposta contra o banco e devolve o rótulo construído pelo servidor (nunca texto do modelo). */
+/**
+ * I2: "melhora essa foto" / "faz uma arte de fundo". Produto sempre real: melhorar só foto real; arte nunca
+ * do produto (pedido do produto vira as alternativas). Nunca roda sozinho pela autonomia (type null).
+ */
+async function describeImageAi(
+  db: DbReader,
+  businessId: Id<"businesses">,
+  tool: "melhorar_foto" | "gerar_arte",
+  s: (k: string) => string,
+  userId: Id<"users"> | undefined,
+): Promise<{ label: string; args: Record<string, unknown>; type: null } | { erro: string; final?: boolean }> {
+  let post: Doc<"posts"> | null = null;
+  let take: number | undefined;
+  if (s("post_id")) {
+    const pid = db.normalizeId("posts", s("post_id"));
+    post = pid ? await db.get(pid) : null;
+    if (!post || post.businessId !== businessId || !visibleToViewer(post.createdByUserId, userId))
+      return { erro: "post não encontrado; use um id de posts_e_metricas" };
+    if (post.status !== "rascunho" && post.status !== "aprovacao" && post.status !== "agendado")
+      return { erro: "esse post já saiu da fila: a foto dele não muda mais", final: true };
+    const where = sceneIndex(post, s("onde"));
+    if (where === null) return { erro: `diga qual ${post.format === "reel" ? "cena" : "slide"} (de 1 a ${sceneLayout(post).count} ou "capa")` };
+    take = where === "capa" ? 0 : where;
+    if (!post.takes[take]) return { erro: "esse slide é a chamada, sem foto; escolha outro" };
+  }
+  const recent = (
+    await db
+      .query("media")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .take(200)
+  ).filter((m) => visibleToViewer(m.uploaderUserId, userId));
+  const cost = costText();
+  const where = post && take !== undefined ? ` e entra ${take === 0 ? "na capa" : `${post.format === "reel" ? "na cena" : "no slide"} ${take + 1}`} de “${short(post.title, 80)}”` : "";
+  const postArgs = post && take !== undefined ? { post_id: post._id, onde: String(take + 1) } : {};
+  if (tool === "melhorar_foto") {
+    const id = s("media_id") ? db.normalizeId("media", s("media_id")) : null;
+    if (s("media_id") && !id) return { erro: "foto não encontrada; use um id de midias_biblioteca" };
+    const picked = id
+      ? recent.find((m) => m._id === id) ?? null
+      : post && take !== undefined
+        ? (recent.find((m) => m._id === post.takes[take!].mediaId) ?? null)
+        : // "Essa foto" = a última foto original (melhorar de novo a já melhorada só duplicava e cobrava outra vez).
+          (recent.find((m) => m.kind === "image" && !m.derivation && !m.excluded) ?? null);
+    const verdict = enhancePolicy(picked);
+    if (!verdict.ok) return { erro: verdict.message, final: true };
+    if (picked!.status === "erro") return { erro: "essa foto não abriu na análise; mande de novo que eu melhoro", final: true };
+    if (picked!.status !== "pronto") return { erro: "a Nina ainda está olhando essa foto; peça de novo em um minuto", final: true };
+    const what = short(picked!.description ?? picked!.filename, 80);
+    return {
+      label: `Melhorar com IA a foto “${what}”: luz, nitidez e fundo, com o produto igualzinho. Vira uma foto nova na biblioteca (a original fica)${where}. ${cost.charAt(0).toUpperCase()}${cost.slice(1)}.`,
+      args: { media_id: picked!._id, ...postArgs },
+      type: null,
+    };
+  }
+  const business = await db.get(businessId);
+  const tema = s("tema").slice(0, 300);
+  const terms = productTermsOf([...(business?.menuHighlights ?? []), ...recent.flatMap((m) => m.dishes ?? [])]);
+  const verdict = artRequestPolicy(tema, terms, (p) =>
+    recent.some((m) => m.kind === "image" && m.derivation !== "arte_ia" && (m.dishes ?? []).some((d) => d.toLowerCase().includes(p.toLowerCase()))),
+  );
+  if (!verdict.ok) return { erro: verdict.message, final: true };
+  return {
+    label: `Gerar com IA uma arte de fundo${tema ? ` (“${short(tema, 80)}”)` : ""} com as cores e o estilo da casa, sem produto${where}. ${cost.charAt(0).toUpperCase()}${cost.slice(1)}.`,
+    args: { ...(tema ? { tema } : {}), ...postArgs },
+    type: null,
+  };
+}
+
 async function describeWrite(
   db: DbReader,
   businessId: Id<"businesses">,
@@ -1201,6 +1272,9 @@ async function describeWrite(
       if (tone.length) return { erro: `a recomendação tem tom acusatório (${tone.join(", ")}); não dá para colocar no plano assim` };
       return { label: `Colocar no plano da semana: “${short(rec.title, 120)}”`, args: { medicao_id: run._id, indice } };
     }
+    case "melhorar_foto":
+    case "gerar_arte":
+      return describeImageAi(db, businessId, tool, s, userId);
     case "aprovar_post":
     case "publicar_agora":
     case "rejeitar_post":
@@ -1738,6 +1812,13 @@ async function executeWrite(
       await consumeBudget(ctx, businessId, 1);
       await job("a Nina refazendo a cena", args);
       return "a Nina está refazendo essa parte; eu mando a prévia aqui quando ficar pronto";
+    // I2: o orçamento e o teto do dia são cobrados no job, logo antes de gerar (createAiImage).
+    case "melhorar_foto":
+      await job("a Nina melhorando a foto", args);
+      return "a Nina está melhorando a foto com IA (o produto fica igual); aviso aqui quando ficar pronta";
+    case "gerar_arte":
+      await job("a Nina criando a arte de fundo", args);
+      return "a Nina está criando a arte com as cores da casa; aviso aqui quando ficar pronta";
     case "mudar_estilo": {
       const post = (await ctx.db.get(args.post_id as Id<"posts">))!;
       const id = args.estilo as LookId;
@@ -2001,6 +2082,20 @@ export const runJob = internalAction({
             ...(old.trendId ? { trendId: old.trendId } : {}),
           });
           if (postId) await ctx.runMutation(internal.copilot.retireReplacedPost, { postId: old._id, by: postId });
+          break;
+        }
+        case "melhorar_foto":
+        case "gerar_arte": {
+          const onde = typeof args.onde === "string" ? Number(args.onde) : NaN;
+          const out = await createAiImage(ctx, {
+            businessId,
+            userId,
+            mode: job.tool === "melhorar_foto" ? "melhorar" : "arte",
+            ...(typeof args.media_id === "string" ? { mediaId: args.media_id as Id<"media"> } : {}),
+            ...(typeof args.post_id === "string" && Number.isFinite(onde) ? { postId: args.post_id as Id<"posts">, take: onde - 1 } : {}),
+            ...(typeof args.tema === "string" ? { tema: args.tema } : {}),
+          });
+          if (out.swapped && typeof args.post_id === "string") postId = args.post_id as Id<"posts">;
           break;
         }
         case "refazer_cena":
@@ -2323,6 +2418,13 @@ function jobSuccessText(
       ...notes,
     ].join(" ");
   }
+  // I2: imagem com IA pronta (nova na biblioteca; com post, já trocada na cena).
+  if (job.tool === "melhorar_foto" || job.tool === "gerar_arte") {
+    const what = job.tool === "melhorar_foto" ? "A foto melhorada por IA" : "A arte de fundo gerada por IA";
+    const base = `${what} está na biblioteca, em Posts, com o selo${job.tool === "melhorar_foto" ? " (a original continua lá)" : ""}.`;
+    if (!post) return base;
+    return `${base} Já coloquei em **“${short(post.title, 90)}”**${isMessagingChannel(channel) ? ". Mando a prévia aqui embaixo." : "."}`;
+  }
   // QA-T6: "refaz a cena": o que mudou e a prévia logo abaixo.
   if (job.tool === "refazer_cena" && post) {
     const whatsapp = isMessagingChannel(channel);
@@ -2345,6 +2447,8 @@ function jobFailureText(tool: string, agent: string | undefined, detail: string 
   const retry = "Deu um erro do meu lado. Pode pedir de novo daqui a pouco.";
   if (tool === "criar_rascunho_post" || agent === "nina")
     return `A Nina não conseguiu montar o post. ${reason ? libraryHint(reason, channel) : retry}`;
+  if (tool === "melhorar_foto" || tool === "gerar_arte")
+    return `A Nina não conseguiu ${tool === "melhorar_foto" ? "melhorar a foto" : "gerar a arte"}. ${reason ? reason.replace(/([^.!?])$/, "$1.") : retry}`;
   const who = WHO[agent ?? ""] ?? "O agente";
   return `${who} não conseguiu terminar. ${reason ? reason.replace(/([^.!?])$/, "$1.") : retry}`;
 }
@@ -3581,10 +3685,18 @@ async function runReadTool(
           id: m._id,
           tipo: m.kind,
           status: m.excluded ? "nao_usar" : m.status,
-          origem: m.publicPath ? "banco de imagens (exemplo)" : "do próprio negócio",
+          origem:
+            m.derivation === "melhorada_ia"
+              ? "melhorada por IA (foto real)"
+              : m.derivation === "arte_ia"
+                ? "arte gerada por IA (sem produto)"
+                : m.publicPath
+                  ? "banco de imagens (exemplo)"
+                  : "do próprio negócio",
           descricao: short(m.description ?? m.filename, 160),
           produtos: (m.dishes ?? []).slice(0, 5),
           qualidade: m.quality ?? null,
+          ...(m.qualityIssues?.length ? { problemas: m.qualityIssues } : {}),
           duracao_s: m.durationSec ?? null,
         }));
       // O que falta na galeria: a Nina pede ao dono ("me manda uma foto da equipe").

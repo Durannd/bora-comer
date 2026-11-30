@@ -1,5 +1,6 @@
 // Exportação 1080 px feita no navegador com o MESMO desenho do editor (components/studio/konva/slide-stage):
-// foto REAL (object-cover), formas, fotos sobrepostas, figurinhas e textos. Nenhum pixel gerado por IA.
+// mídia da biblioteca (object-cover), formas, fotos sobrepostas, figurinhas e textos. Aqui nada é gerado por IA;
+// o fundo pode ser uma foto real melhorada ou uma arte de fundo feitas antes, com selo (convex/imageAi.ts).
 // O Konva só é carregado aqui, sob demanda (import dinâmico): este módulo pode ser importado em qualquer lugar.
 import type { Aspect, Slide } from "@/convex/lib/slides";
 

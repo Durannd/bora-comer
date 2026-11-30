@@ -33,6 +33,7 @@ import { PEDIDO_OF, recommendFormat } from "./lib/formatAdvice"; // S1
 import { isExampleOrigin } from "./lib/copilot";
 import type { Etapa } from "./lib/nurture";
 import { contentKind, planCharacterScript, reelExtrasFor } from "./lib/reelCharacter";
+import { originForNina, photoChoiceNote, preferEnhanced } from "./lib/imageAi";
 import { LOOKS, pickLook } from "./lib/looks";
 import { brandKitPrompt } from "./lib/brandKit";
 import type { ReelExtras } from "./lib/render";
@@ -268,8 +269,9 @@ export const generate = internalAction({
       // Rodízio: score = qualidade − uso/recência (foto que já cansou desce); depois o que acabou hoje vai pro fim.
       const now = Date.now();
       // Posts ainda na fila contam no rodízio (sem isso, 5 gerações seguidas repetiam a mesma foto).
+      // I2: a versão melhorada por IA entra no lugar da original; arte de fundo só escolhida a dedo.
       const ready = withQueuedUse(
-        media.filter(usableMedia),
+        preferEnhanced(media.filter(usableMedia), mediaIds ?? []),
         recent,
       );
       // Mídias escolhidas a dedo (copiloto/botão): só as que esta biblioteca já permite (nunca id cru de outro negócio).
@@ -382,7 +384,7 @@ export const generate = internalAction({
         try {
           script = await geminiJson<Script>({
             system: `Você é Nina, social media sênior do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). Público: ${business.audience}. Tom: ${business.tone}. Objetivo: ${business.goal}.${objetivo ? ` Objetivo DESTE post: ${cut(objetivo, 300)}.` : ""} CTAs disponíveis: ${JSON.stringify(business.ctas)}.
-${brandKitPrompt(business.brandKit) ? `${brandKitPrompt(business.brandKit)}\nA legenda segue a voz e as regras da identidade; nos takes, prefira as mídias que combinam com o estilo de foto da casa.\n` : ""}REGRAS ANTI-SLOP: monte o conteúdo SOMENTE com as mídias da biblioteca (referencie pelo índice "media"); nunca proponha imagem ou vídeo gerado por IA; NUNCA prometa desconto, cupom, brinde, "ganhe", frete grátis, "sem taxa"/"sem comissão" ou prazo que não esteja nas OFERTAS VIGENTES abaixo; nada de "link na bio" se o CTA for WhatsApp (use o número); nada de clichês ("venha conferir", "não perca"). O gancho precisa funcionar nos 3 primeiros segundos e conversar com o público local.
+${brandKitPrompt(business.brandKit) ? `${brandKitPrompt(business.brandKit)}\nA legenda segue a voz e as regras da identidade; nos takes, prefira as mídias que combinam com o estilo de foto da casa.\n` : ""}REGRAS ANTI-SLOP: monte o conteúdo SOMENTE com as mídias da biblioteca (referencie pelo índice "media"); nunca proponha imagem ou vídeo gerado por IA; NUNCA prometa desconto, cupom, brinde, "ganhe", frete grátis, "sem taxa"/"sem comissão" ou prazo que não esteja nas OFERTAS VIGENTES abaixo; nada de "link na bio" se o CTA for WhatsApp (use o número); nada de clichês ("venha conferir", "não perca"). O gancho precisa funcionar nos 3 primeiros segundos e conversar com o público local. Mídia com "problemas" técnicos (borrada, escura, baixa_resolucao, torta, estourada) só entra se for a única que mostra o assunto; havendo outra boa do mesmo assunto, use a boa. Mídia com "origem" de arte de fundo nunca é prova do produto.
 ${themeAsked ? `TEMA PEDIDO PELO DONO (manda): "${cut(themeAsked, 120)}". Título, gancho e legenda são sobre esse assunto, com essas palavras; NUNCA troque por outro prato, produto ou oferta. temaAtendido: true se alguma mídia da biblioteca (descrição, tags ou itens) ou item do cardápio serve a esse assunto; false se não há nada que mostre isso (o sistema pergunta ao dono se ele quer mandar uma foto ou trocar de tema).
 ` : ""}FORMATO OBRIGATÓRIO: ${plan.format} (objetivo: ${plan.objective}). ${plan.structure}
 Takes: use mídias DIFERENTES; o primeiro é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 2 e 3.5. overlay: texto curto na tela (até 6 palavras, pode ser vazio). caption: até 400 caracteres, com quebra de linha, termina com o CTA. hashtags: 3 a 6, locais e de nicho. CTA: priorize WhatsApp quando o objetivo for pedido direto${food ? "; iFood se for conveniência; reserva/visita para salão" : "; visita (ou reserva/agendamento) para ir até a loja"}. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (${food ? "som da chapa/salão" : "som real da loja ou do trabalho"}) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight, aos dados e ao princípio principal. principios: ids do PLAYBOOK que o roteiro realmente aplica (1 a 4).
@@ -449,6 +451,8 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
                     tags: m.tags,
                     pratos: m.dishes,
                     qualidade: m.quality,
+                    ...(m.qualityIssues?.length ? { problemas: m.qualityIssues } : {}),
+                    ...(originForNina(m) ? { origem: originForNina(m) } : {}),
                     usos: m.usageCount ?? 0,
                     usadaHaDias: daysSinceUse(m, now),
                     cenas: m.scenes,
@@ -591,7 +595,13 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       ].filter(Boolean);
       const usedDiary = diary.count > 0 && (brief.startsWith("Destaque do dia") || usesDiary(fullText, diary.tags));
       const base = usedDiary ? `📓 Baseado no diário de hoje. ${script.rationale}` : script.rationale;
-      const rationale = buildRationale(warnings, base);
+      const built = buildRationale(warnings, base);
+      // I2: foto fraca no post → a Nina pede a versão melhorada (produto igual) e avisa no "por quê".
+      const photo = photoChoiceNote(
+        takes.map((t) => library.find((m) => m._id === t.mediaId)),
+        hasGemini(),
+      );
+      const rationale = photo.note ? `${cut(noDashes(built), 398 - photo.note.length)} ${photo.note}` : built;
       if (warnings.length)
         await ctx.runMutation(internal.runs.log, {
           runId,
@@ -636,6 +646,14 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         ...(diary.guestUserId ? { createdByUserId: diary.guestUserId } : {}),
       });
       if (usedDiary) await ctx.runMutation(internal.nina.markUsedDiary, { postId });
+      if (photo.poorIndex !== null && hasGemini())
+        await ctx.scheduler.runAfter(0, internal.imageAi.autoEnhance, {
+          businessId,
+          userId: diary.guestUserId ?? userId ?? null,
+          postId,
+          take: photo.poorIndex,
+          mediaId: takes[photo.poorIndex].mediaId,
+        });
       await ctx.runMutation(internal.runs.log, { runId, line: `Estilo: ${LOOKS[lookPick.id].label}: ${cut(lookPick.reason, 120)}` });
       if (doubts.length) await ctx.runMutation(internal.posts.setPromiseReview, { postId, textKey: textKey(gated()), notes: doubts });
       await ctx.runMutation(internal.nina.annotate, {

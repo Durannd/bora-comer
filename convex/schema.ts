@@ -322,6 +322,13 @@ export default defineSchema({
     excluded: v.optional(v.boolean()),
     ownerEdited: v.optional(v.boolean()),
     origin: v.optional(v.object({ provider: v.union(v.literal("whatsapp"), v.literal("telegram")), to: v.string() })),
+    // I2 (imagem com IA, convex/lib/imageAi): nota técnica da foto (o score é `quality`) com os problemas
+    // e o motivo; e de onde a imagem veio. Sem `derivation` = original. Melhorada e arte apontam para a
+    // foto real de origem (sempre a original, nunca uma derivada).
+    qualityIssues: v.optional(v.array(v.string())),
+    qualityNote: v.optional(v.string()),
+    derivation: v.optional(v.union(v.literal("original"), v.literal("melhorada_ia"), v.literal("arte_ia"))),
+    sourceMediaId: v.optional(v.id("media")),
   })
     .index("by_business", ["businessId", "createdAt"])
     .index("by_storage", ["storageId"]),

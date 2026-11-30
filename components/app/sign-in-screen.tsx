@@ -88,9 +88,9 @@ function SignInForm({ linkFailed, linkEmail }: { linkFailed: boolean; linkEmail:
       <div className="w-full max-w-md">
         <div className="mb-8 flex items-center gap-2">
           <span className="bg-mustard text-sidebar-primary-foreground grid size-9 place-items-center rounded-full text-lg font-bold">
-            “
+            R
           </span>
-          <span className="font-display text-2xl tracking-tight">Boca a Boca</span>
+          <span className="font-display text-2xl tracking-tight">Ravi</span>
         </div>
         <h1 className="font-display mb-2 text-3xl tracking-tight">Entrar</h1>
         <p className="text-muted-foreground mb-6 text-sm">

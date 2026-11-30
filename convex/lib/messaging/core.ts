@@ -10,13 +10,13 @@ import { isSuggestionKey, SUGGESTIONS } from "../suggestions";
 
 export const UNKNOWN_MESSAGE: Record<Provider, string> = {
   whatsapp:
-    "Oi! Este número não está cadastrado no Boca a Boca. Peça ao dono do negócio para adicionar seu WhatsApp na tela Equipe e escreva de novo.",
+    "Oi! Este número não está cadastrado no Ravi. Peça ao dono do negócio para adicionar seu WhatsApp na tela Equipe e escreva de novo.",
   telegram:
-    "Oi! Não reconheci sua conta no Boca a Boca. Conecte pelo app (Ajustes → Conectar Telegram) ou toque em *Compartilhar meu número*: vale o mesmo número cadastrado na tela Equipe.",
+    "Oi! Não reconheci sua conta no Ravi. Conecte pelo app (Ajustes → Conectar Telegram) ou toque em *Compartilhar meu número*: vale o mesmo número cadastrado na tela Equipe.",
 };
 export const LIMIT_MESSAGE = "Recebi muitas mensagens em pouco tempo. Espere uns minutos e tente de novo.";
 const HELP_BODY =
-  'Sou o *Boca*, o assistente do seu negócio. Por aqui dá para fazer tudo:\n1. Perguntar (texto ou áudio): avaliações, posts, plano, números\n2. Pedir: "faz um reel do brunch", "aprova a resposta", "roda a Lia" (várias coisas numa mensagem só)\n3. Mandar fotos e vídeos: entram na biblioteca da Nina\n4. Dizer o que posso fazer sozinho: "pode responder os elogios sem me perguntar"\n5. Avisos: "me manda o resumo às 21h"\n\nA conversa é a mesma do app. Tem mais de um negócio? Escreva *trocar negócio*.';
+  'Sou o *Ravi*, o assistente do seu negócio. Por aqui dá para fazer tudo:\n1. Perguntar (texto ou áudio): avaliações, posts, plano, números\n2. Pedir: "faz um reel do brunch", "aprova a resposta", "roda a Lia" (várias coisas numa mensagem só)\n3. Mandar fotos e vídeos: entram na biblioteca da Nina\n4. Dizer o que posso fazer sozinho: "pode responder os elogios sem me perguntar"\n5. Avisos: "me manda o resumo às 21h"\n\nA conversa é a mesma do app. Tem mais de um negócio? Escreva *trocar negócio*.';
 export const HELP_MESSAGE: Record<Provider, string> = {
   whatsapp: HELP_BODY,
   telegram: `${HELP_BODY}\nPara desconectar este Telegram, mande /sair.`,

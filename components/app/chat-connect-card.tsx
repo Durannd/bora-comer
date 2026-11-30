@@ -14,7 +14,7 @@ import { errorMessage } from "@/lib/errors";
 const EXAMPLES = ["Faz um post pra sexta", "Como tá minha semana?", "Tem avaliação nova pra responder?"];
 
 /**
- * Hoje: "Fale com o Boca a Boca pelo Telegram". Mesmo fluxo de Ajustes (código de uso único + deep link
+ * Hoje: "Fale com o Ravi pelo Telegram". Mesmo fluxo de Ajustes (código de uso único + deep link
  * t.me/<bot>?start=<código>), aqui na página de início para quem nunca abriria Ajustes (visitantes da demo).
  * No computador mostra o QR; no celular, o botão abre o Telegram direto. Conectado (fora da demo), vira
  * uma linha curta. Na demo a conta é compartilhada, então o cartão segue oferecendo a conexão a cada pessoa.
@@ -88,7 +88,7 @@ export function ChatConnectCard({ business }: { business: Doc<"businesses"> }) {
               <Send className="size-4" />
             </span>
             <h2 id="fale-telegram-titulo" className="font-display text-xl tracking-tight">
-              Fale com o Boca a Boca pelo Telegram
+              Fale com o Ravi pelo Telegram
             </h2>
           </div>
           <p className="text-muted-foreground text-sm">
@@ -121,7 +121,7 @@ export function ChatConnectCard({ business }: { business: Doc<"businesses"> }) {
               </span>
             )}
             {!demo && status.hasWhatsapp && (
-              <span className="text-muted-foreground text-xs">Seu WhatsApp também já fala com o Boca a Boca.</span>
+              <span className="text-muted-foreground text-xs">Seu WhatsApp também já fala com o Ravi.</span>
             )}
           </div>
           {expired && <p className="text-muted-foreground text-xs">Esse código venceu. Gere outro.</p>}

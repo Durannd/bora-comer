@@ -1,4 +1,4 @@
-// Copiloto Boca no WhatsApp (WhatsApp Cloud API da Meta): ADAPTADOR do núcleo único de canais
+// Copiloto Ravi no WhatsApp (WhatsApp Cloud API da Meta): ADAPTADOR do núcleo único de canais
 // (convex/messaging.ts). Aqui fica só o que é da Meta: a ingestão das mensagens do webhook nas tabelas
 // whatsapp*, a janela de 24h, o registro dos envios e os avisos de entrega. A rede (Graph API) está em
 // convex/channels/whatsapp.ts; a lógica pura, em lib/whatsapp.ts e lib/messaging/*.

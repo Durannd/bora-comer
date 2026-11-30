@@ -40,7 +40,7 @@ ${i.draft ? `<p style="margin:0 0 4px;font-size:12px;color:#777">Resposta que a 
     .join("");
   return `<!doctype html><html><body style="font-family:Arial,sans-serif;background:#faf6f1;padding:24px;color:#2b1d14">
 <div style="max-width:560px;margin:auto;background:#fff;border-radius:14px;padding:28px">
-<p style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#c2410c;margin:0">Boca a Boca · alerta${input.isExample ? " · exemplo" : ""}</p>
+<p style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#c2410c;margin:0">Ravi · alerta${input.isExample ? " · exemplo" : ""}</p>
 <h1 style="font-size:20px;margin:6px 0 4px">${esc(input.businessName)}</h1>
 <p style="margin:0;color:#555">${input.items.length > 1 ? `${input.items.length} avaliações negativas chegaram.` : "Chegou uma avaliação negativa."} Responder em poucas horas muda a percepção de quem lê.</p>
 ${blocks}

@@ -44,7 +44,7 @@ export default async function PublicBusinessPage({ params }: Props) {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ld }} />
       {page.isDemo && (
         <p className="bg-[var(--i)] px-4 py-2 text-center text-xs text-white/85">
-          Negócio de exemplo do Boca a Boca: dados fictícios, para mostrar como a página fica.
+          Negócio de exemplo do Ravi: dados fictícios, para mostrar como a página fica.
         </p>
       )}
 
@@ -193,7 +193,7 @@ export default async function PublicBusinessPage({ params }: Props) {
 
       <footer className="mx-auto max-w-2xl px-4 pb-10 text-xs opacity-75">
         <p>
-          Página mantida com o Boca a Boca ·{" "}
+          Página mantida com o Ravi ·{" "}
           <a href={`/n/${page.slug}/llms.txt`} className="underline">
             versão para IAs (llms.txt)
           </a>

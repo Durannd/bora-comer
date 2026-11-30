@@ -247,7 +247,7 @@ function Config({ business }: { business: Doc<"businesses"> }) {
         <Block
           id="publicacao"
           title="Autonomia e avisos"
-          hint="O que o Boca faz sozinho (posts e respostas) e como ele te avisa no WhatsApp ou no Telegram."
+          hint="O que o Ravi faz sozinho (posts e respostas) e como ele te avisa no WhatsApp ou no Telegram."
         >
           <AutonomySettings businessId={business._id} />
           <ChannelSettings businessId={business._id} />

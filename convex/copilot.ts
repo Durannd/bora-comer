@@ -1,4 +1,4 @@
-// Copiloto Boca: chat do dono com function calling (Gemini) sobre os dados do app.
+// Copiloto Ravi: chat do dono com function calling (Gemini) sobre os dados do app.
 // Leitura executa direto; escrita só vira proposta (cartão) e executa em confirmAction.
 import { pautaClass } from "./lib/trendJudge";
 import { activeCompetitors } from "./lib/demoScope";
@@ -2630,7 +2630,7 @@ function jobFailureText(
   return `${who} não conseguiu terminar. ${reason ? reason.replace(/([^.!?])$/, "$1.") : retry}`;
 }
 
-// ---------- Preferências do dono (ownerPrefs): autonomia, avisos e o que o Boca aprendeu ----------
+// ---------- Preferências do dono (ownerPrefs): autonomia, avisos e o que o Ravi aprendeu ----------
 
 async function prefsRow(ctx: QueryCtx | MutationCtx, businessId: Id<"businesses">, userId: Id<"users">) {
   return ctx.db
@@ -2892,7 +2892,7 @@ export const loadContext = internalQuery({
       channel: channelOf(msg, thread),
       // Quem pediu no Telegram (na demo a conta é compartilhada: a prévia vai só para esta conta).
       telegramUserId: msg.origin?.telegramUserId,
-      // Sempre no prompt: o que o Boca pode fazer sozinho, como avisar e o que aprendeu do dono.
+      // Sempre no prompt: o que o Ravi pode fazer sozinho, como avisar e o que aprendeu do dono.
       prefs: prefsPromptLine(prefs, business.autoPublish),
       // S2: Identidade da Casa (voz, faça/não faça, estilo de foto, cores) no prompt.
       brand: brandKitPrompt(business.brandKit),
@@ -4021,7 +4021,7 @@ async function runReadTool(
         : {
             erro:
               res.reason ??
-              "não deu para enviar no WhatsApp (cadastre seu número na tela Equipe e mande um oi para o número do Boca a Boca)",
+              "não deu para enviar no WhatsApp (cadastre seu número na tela Equipe e mande um oi para o número do Ravi)",
           };
     }
     default:

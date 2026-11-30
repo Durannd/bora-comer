@@ -355,7 +355,7 @@ function GalleryExplainer({ variety, missing }: { variety: string; missing: stri
       <p className="text-muted-foreground mt-3 flex items-start gap-2 text-sm">
         <MessageCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <span>
-          Arraste os arquivos no quadro abaixo ou mande pelo WhatsApp ou Telegram: o que você manda para o Boca entra aqui, e ele te conta
+          Arraste os arquivos no quadro abaixo ou mande pelo WhatsApp ou Telegram: o que você manda para o Ravi entra aqui, e ele te conta
           o que a Nina viu.{" "}
           <Link href="/configuracoes" className="text-foreground underline underline-offset-2">
             Conectar o chat

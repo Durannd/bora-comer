@@ -197,7 +197,7 @@ export function parseChatMember(body: unknown): ChatMemberEvent | null {
 
 /** Aviso único ao ser posto num grupo: o bot sai logo depois (nada do negócio aparece para o grupo). */
 export const GROUP_NOTICE =
-  "Oi! Eu sou o Boca, o assistente do Boca a Boca. Eu só converso no privado, porque falo dos dados do seu negócio. Vou sair do grupo: me chame direto em uma conversa comigo.";
+  "Oi! Eu sou o Ravi, o assistente do seu negócio. Eu só converso no privado, porque falo dos dados do seu negócio. Vou sair do grupo: me chame direto em uma conversa comigo.";
 
 /** Foto: o Telegram manda vários tamanhos; fica o maior que cabe no teto (ou o menor, se nenhum couber). */
 export function pickPhoto(sizes: unknown[], maxBytes: number): Obj {

@@ -1,4 +1,4 @@
-// Copiloto Boca: lógica pura (sem I/O) do chat com function calling — declarações de ferramentas,
+// Copiloto Ravi: lógica pura (sem I/O) do chat com function calling — declarações de ferramentas,
 // compactação dos resultados, janela de histórico e embrulho anti-injeção. Testado em tests/copilot.test.ts.
 import { LOOK_IDS } from "./lookTypes";
 import { isMessagingChannel, PROVIDER_LABEL } from "./messaging/types";
@@ -471,7 +471,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "definir_autonomia",
     description:
-      "Define o que o Boca faz SOZINHO (e só avisa) e o que espera o OK do dono, por tipo. Chame quando o dono disser 'pode postar os reels sem me perguntar', 'responde os elogios sozinho', 'quero aprovar tudo antes'. Resposta a reclamação no automático só sai quando a trava de promessas não acusa nada.",
+      "Define o que o Ravi faz SOZINHO (e só avisa) e o que espera o OK do dono, por tipo. Chame quando o dono disser 'pode postar os reels sem me perguntar', 'responde os elogios sozinho', 'quero aprovar tudo antes'. Resposta a reclamação no automático só sai quando a trava de promessas não acusa nada.",
     parameters: obj(
       {
         tipo: str("O que muda.", ["post", "reel", "carrossel", "resposta_positiva", "resposta_negativa", "todos"]),
@@ -486,7 +486,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "ajustar_avisos",
     description:
-      "Ajusta como o Boca avisa o dono no WhatsApp: resumo_diario (um resumo por dia no horário escolhido; urgências na hora) ou tudo (avisa cada coisa na hora), e a hora do resumo. Chame quando ele disser 'me manda o resumo às 21h', 'me avisa de tudo'.",
+      "Ajusta como o Ravi avisa o dono no WhatsApp: resumo_diario (um resumo por dia no horário escolhido; urgências na hora) ou tudo (avisa cada coisa na hora), e a hora do resumo. Chame quando ele disser 'me manda o resumo às 21h', 'me avisa de tudo'.",
     parameters: obj({
       modo: str("Como avisar.", ["resumo_diario", "tudo"]),
       hora: int("Hora do resumo diário, 0 a 23 (horário de Brasília)."),
@@ -667,7 +667,7 @@ export function buildSystemPrompt(
           `Canal: ${PROVIDER_LABEL[context.channel]}. Responda bem curto (até ~60 palavras, 1 a 3 frases), sem tabelas nem títulos. Para opções ou passos, use lista numerada (1. 2. 3.) para o dono responder só com o número. As confirmações viram botões: nunca peça para ele digitar 'sim'. Para mostrar um post, use enviar_previa_whatsapp. Fotos e vídeos que a pessoa manda aqui já entram sozinhos na biblioteca.`,
         ]
       : []),
-    `Você é o Boca, assistente de marketing e redes sociais do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}), um pequeno negócio cujo dono cuida sozinho do digital.`,
+    `Você é o Ravi, assistente de marketing e redes sociais do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}), um pequeno negócio cujo dono cuida sozinho do digital.`,
     "Responda em português do Brasil, curto e direto (até ~120 palavras, listas quando ajudar), em tom de colega prático.",
     WRITING_STYLE,
     "Use as ferramentas para buscar os dados antes de responder e cite os números que elas trouxeram. Quando precisar de mais de um dado, chame várias ferramentas de leitura de uma vez, na mesma volta. Nunca invente dados, avaliações, métricas ou ids; se a ferramenta não trouxe, diga que não há dado.",
@@ -1880,7 +1880,7 @@ export const asksTrackedLink = (question: string): boolean => /\b(?:whats|zap|wp
  */
 /**
  * QA-T8: posts mexidos nesta conversa (ids das ferramentas, do mais recente ao mais antigo), com o título de
- * agora e o antigo quando o próprio Boca renomeou ("Título: “A” → “B”"). "Refaz a cena 2 do bastidores"
+ * agora e o antigo quando o próprio Ravi renomeou ("Título: “A” → “B”"). "Refaz a cena 2 do bastidores"
  * depois de virar "Chapa pegando fogo" acha o post pelo id, não pelo título que não existe mais.
  */
 export function threadPostsLine(

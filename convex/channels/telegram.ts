@@ -278,7 +278,7 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
     await ctx.runMutation(internal.telegram.unlinkAccount, { tgUserId: to });
     await reply({
       kind: "text",
-      text: "Pronto, desconectei este Telegram do Boca a Boca. Para voltar, use Ajustes → Conectar Telegram no app.",
+      text: "Pronto, desconectei este Telegram do Ravi. Para voltar, use Ajustes → Conectar Telegram no app.",
       removeKeyboard: true,
     });
     return true;
@@ -288,7 +288,7 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
     if (linked) await reply({ kind: "text", text: HELP_MESSAGE.telegram });
     else
       await askContact(
-        "Oi! Eu sou o *Boca*, o assistente do seu negócio. Para começar, toque em *Compartilhar meu número* (o mesmo cadastrado na tela Equipe) ou conecte pelo app em Ajustes → Conectar Telegram.",
+        "Oi! Eu sou o *Ravi*, o assistente do seu negócio. Para começar, toque em *Compartilhar meu número* (o mesmo cadastrado na tela Equipe) ou conecte pelo app em Ajustes → Conectar Telegram.",
       );
     return true;
   }

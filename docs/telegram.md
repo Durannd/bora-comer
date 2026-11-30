@@ -1,4 +1,4 @@
-# Boca no Telegram
+# Ravi no Telegram
 
 O copiloto no Telegram funciona igual ao do WhatsApp. A conversa é a mesma do app, com fila para mensagens seguidas, botões de confirmação (o 2º toque vale para ações irreversíveis), prévia de post com Aprovar e publicar / Editar / Rejeitar, mídia que entra na biblioteca, áudio transcrito, avisos e resumo diário. O WhatsApp e o Telegram são dois adaptadores do mesmo núcleo.
 

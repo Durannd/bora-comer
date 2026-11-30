@@ -1,4 +1,4 @@
-// /llms.txt do site: o que é o Boca a Boca e as páginas públicas dos negócios (cada uma com o próprio llms.txt).
+// /llms.txt do site: o que é o Ravi e as páginas públicas dos negócios (cada uma com o próprio llms.txt).
 import { rootLlmsTxt } from "@/convex/lib/publicPage";
 import { activePublicPages, siteOrigin } from "@/lib/public-page-server";
 

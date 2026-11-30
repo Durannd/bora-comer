@@ -1,4 +1,4 @@
-// Segmento do negócio. O Boca a Boca serve a qualquer comércio local (comida, varejo, serviços);
+// Segmento do negócio. O Ravi serve a qualquer comércio local (comida, varejo, serviços);
 // o que é específico de comida (cardápio, chapa, delivery, "onde comer") só entra quando o nicho é de comida.
 // TS puro (sem Convex): usado nos prompts, nas travas e na UI.
 

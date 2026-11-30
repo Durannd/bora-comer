@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * Botão flutuante para abrir o copiloto de qualquer tela. Para não cobrir botões no meio da página:
- * no topo é a pílula "Perguntar ao Boca"; no meio da página some ao rolar para baixo e volta como ícone ao
+ * no topo é a pílula "Perguntar ao Ravi"; no meio da página some ao rolar para baixo e volta como ícone ao
  * rolar para cima; no fim (espaço reservado no AppShell) reaparece. Não aparece no copiloto nem no plano.
  */
 export function CopilotLauncher() {
@@ -38,7 +38,7 @@ export function CopilotLauncher() {
   return (
     <Link
       href="/copiloto"
-      aria-label="Perguntar ao Boca"
+      aria-label="Perguntar ao Ravi"
       title="Perguntar ao Assistente"
       className={cn(
         "bg-ember focus-visible:ring-ring/50 fixed right-4 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 flex size-12 items-center justify-center gap-2 rounded-full text-sm font-medium text-white shadow-lg transition-all duration-300 hover:scale-105 focus-visible:translate-y-0 focus-visible:opacity-100 focus-visible:ring-3 focus-visible:outline-none motion-reduce:transition-none md:right-6 md:bottom-6",
@@ -47,7 +47,7 @@ export function CopilotLauncher() {
       )}
     >
       <MessageCircle className="size-5" aria-hidden="true" />
-      <span className={cn("hidden", !compact && "sm:inline")}>Perguntar ao Boca</span>
+      <span className={cn("hidden", !compact && "sm:inline")}>Perguntar ao Ravi</span>
     </Link>
   );
 }

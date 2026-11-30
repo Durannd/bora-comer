@@ -516,7 +516,7 @@ describe("comandos", () => {
     const w = mockWorld();
     await send(t, msg(OWNER, { text: "/ajuda" }));
     await drain(t);
-    expect(w.texts(OWNER)[0]).toContain("Sou o <b>Boca</b>");
+    expect(w.texts(OWNER)[0]).toContain("Sou o <b>Ravi</b>");
     expect(HELP_MESSAGE.telegram).toContain("/sair");
     expect(w.gemini).toEqual([]);
   });

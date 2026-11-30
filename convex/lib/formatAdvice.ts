@@ -1,5 +1,5 @@
 // S1 · "Jogo de cintura" na escolha do formato. O dono pediu um formato (story, Reel, carrossel, post);
-// os dados dele (Instagram, avaliações, concorrentes) dizem que outro rende mais? Então o Boca SUGERE,
+// os dados dele (Instagram, avaliações, concorrentes) dizem que outro rende mais? Então o Ravi SUGERE,
 // com 2–3 motivos que citam números reais do dossiê, e deixa o dono escolher. Nunca força, nunca insiste.
 // Puro e determinístico: a decisão de sugerir sai daqui, não do humor do modelo.
 // Regras dos dados: o Instagram só mede reel/carrossel/foto (não há números de Stories) e o snapshot cobre

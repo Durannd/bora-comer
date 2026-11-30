@@ -1618,7 +1618,7 @@ export async function postNoticeHandler(
   let thread = await activeThreadFor(ctx, businessId, userId, now, tgUserId);
   if (!thread) {
     // Mesma regra das perguntas: a conversa nova herda o resumo da anterior (o dono responde com contexto).
-    const id = await openThread(ctx, { businessId, userId, title: "Avisos do Boca", channel, now, tgUserId });
+    const id = await openThread(ctx, { businessId, userId, title: "Avisos do Ravi", channel, now, tgUserId });
     thread = (await ctx.db.get(id))!;
   }
   // Aviso não conta como troca (não mexe em lastUserAt/userTurns): a janela de memória é das perguntas.
@@ -1733,7 +1733,7 @@ async function deliverNotice(
   }
   // Avaliação negativa já tem e-mail próprio (alerts.notify, com opt-in e horário silencioso).
   if (args.kind === "urgente" || !target.email) return "nada";
-  const subject = args.kind === "resumo" ? `Resumo do dia · ${target.businessName}` : `Boca a Boca · ${target.businessName}`;
+  const subject = args.kind === "resumo" ? `Resumo do dia · ${target.businessName}` : `Ravi · ${target.businessName}`;
   // M13: sem "toque no botão"/"me diga" (o e-mail não tem botão nem resposta) e com o link do app.
   const site = process.env.APP_URL || process.env.SITE_URL || "";
   const link = site ? emailNoticeLink(site, args.postId) : null;

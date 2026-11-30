@@ -183,6 +183,9 @@ function Indicators({ business }: { business: Doc<"businesses"> }) {
 function Happening({ business }: { business: Doc<"businesses"> }) {
   const insights = useQuery(api.insights.list, { businessId: business._id });
   const trends = useQuery(api.trends.list, { businessId: business._id });
+  const stats = useQuery(api.signals.stats, { businessId: business._id });
+  // Negócio novo, sem nenhuma avaliação ainda: "Atualizar dados" não tem o que ler (QA N08).
+  const noReviewsYet = !business.isDemo && stats?.total === 0;
   const [allInsights, setAllInsights] = useState(false);
   // As duas listas já chegam ordenadas do servidor (gravidade; ativas por score).
   const activeTrends = trends?.filter((t) => t.status === "ativa") ?? [];
@@ -204,7 +207,9 @@ function Happening({ business }: { business: Doc<"businesses"> }) {
             <LinesSkeleton rows={3} />
           ) : !insights.length ? (
             <p className="text-muted-foreground text-sm">
-              Nada por aqui ainda. Toque em “Atualizar dados”, no topo, e os agentes leem tudo de novo.
+              {noReviewsYet
+                ? "Nada por aqui ainda. Quando chegarem as primeiras avaliações, o Davi mostra aqui o que mais pesa no seu negócio."
+                : "Nada por aqui ainda. Toque em “Atualizar dados”, no topo, e os agentes leem tudo de novo."}
             </p>
           ) : (
             <>

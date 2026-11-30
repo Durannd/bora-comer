@@ -107,3 +107,41 @@ export function openingHoursFromGoogle(periods: GooglePeriod[] | undefined): Ope
   for (const d of Object.keys(out)) out[Number(d)].sort((a, b) => a.open - b.open);
   return Object.keys(out).length ? out : null;
 }
+
+// ---------- Formulário da tela (dias e turnos em "HH:MM") ----------
+
+export type DayForm = { open: boolean; ranges: Array<{ start: string; end: string }> };
+export type HoursForm = Record<number, DayForm>;
+
+export const emptyHours = (): HoursForm =>
+  Object.fromEntries(WEEK_ORDER.map((d) => [d, { open: false, ranges: [{ start: "11:00", end: "22:00" }] }]));
+
+/** Horário vindo do Google (minutos por dia) para o formulário da tela. */
+export function hoursFormFrom(rows: Array<{ day: number; open: number; close: number }>): HoursForm {
+  const form = emptyHours();
+  const byDay = new Map<number, Array<{ start: string; end: string }>>();
+  for (const r of rows) {
+    const list = byDay.get(r.day) ?? [];
+    if (list.length < 2) list.push({ start: minutesToHHMM(r.open), end: minutesToHHMM(r.close) });
+    byDay.set(r.day, list);
+  }
+  for (const [day, ranges] of byDay) form[day] = { open: true, ranges };
+  return form;
+}
+
+/** Formulário para o servidor: só dias abertos com horas válidas. Fechar antes de abrir = vira a noite. */
+export function hoursPayload(form: HoursForm): Array<{ day: number; open: number; close: number }> {
+  const out: Array<{ day: number; open: number; close: number }> = [];
+  for (const d of WEEK_ORDER) {
+    const day = form[d];
+    if (!day?.open) continue;
+    for (const r of day.ranges) {
+      const open = hhmmToMinutes(r.start);
+      const close = hhmmToMinutes(r.end);
+      // Abre e fecha na mesma hora (ex.: 00:00 até 00:00) = 24 horas: o servidor vira a noite (normalizeRange).
+      if (open === null || close === null) continue;
+      out.push({ day: d, open, close });
+    }
+  }
+  return out;
+}

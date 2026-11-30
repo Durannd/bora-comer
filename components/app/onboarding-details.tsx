@@ -4,12 +4,13 @@ import { useAction, useMutation } from "convex/react";
 import { Check, Clock, Loader2, MapPin, Search, Tag } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { emptyHours, HoursEditor, hoursFormFrom, hoursPayload, type HoursForm } from "@/components/app/hours-editor";
+import { HoursEditor } from "@/components/app/hours-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { emptyHours, hoursFormFrom, hoursPayload, type HoursForm } from "@/convex/lib/openingHoursText";
 import type { GoogleLookup } from "@/convex/onboarding";
 import { errorMessage } from "@/lib/errors";
 

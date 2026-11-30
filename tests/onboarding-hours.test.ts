@@ -4,6 +4,8 @@ import { openingHoursFromFacts, parseOpeningHours, type OpeningHours } from "../
 import {
   formatOpeningHours,
   hhmmToMinutes,
+  hoursFormFrom,
+  hoursPayload,
   minutesToHHMM,
   normalizeRange,
   openingHoursFromGoogle,
@@ -79,6 +81,21 @@ describe("openingHoursFromGoogle", () => {
     const h = openingHoursFromGoogle([{ open: { day: 0, hour: 0, minute: 0 } }]);
     expect(h?.[3]).toEqual([{ open: 0, close: 1440 }]);
     expect(openingHoursFromFacts([formatOpeningHours(h!)!])).toEqual(h);
+  });
+});
+
+describe("formulário da tela", () => {
+  it("24 horas do Google passa pelo formulário sem sumir", () => {
+    const payload = hoursPayload(hoursFormFrom([{ day: 3, open: 0, close: 1440 }]));
+    expect(payload).toEqual([{ day: 3, open: 0, close: 0 }]);
+    const h = { 3: payload.map((r) => normalizeRange(r.open, r.close)) };
+    expect(openingHoursFromFacts([formatOpeningHours(h)!])).toEqual({ 3: [{ open: 0, close: 1440 }] });
+  });
+
+  it("dia fechado não vai; turno que vira a noite vai como digitado", () => {
+    const form = hoursFormFrom([{ day: 5, open: 18 * 60, close: 26 * 60 }]);
+    expect(form[1].open).toBe(false);
+    expect(hoursPayload(form)).toEqual([{ day: 5, open: 1080, close: 120 }]);
   });
 });
 

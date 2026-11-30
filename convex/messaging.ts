@@ -55,6 +55,7 @@ import {
   mediaTooBigText,
   NO_AUDIO_MESSAGE,
   overrideConfirmMessages,
+  leadForPreview,
   previewMessages,
   renderingText,
   replyMessages,
@@ -1275,17 +1276,27 @@ export const deliverReply = internalAction({
     // QA-T4: "posta o X" com o post barrado pela trava: no lugar das 3 saídas em texto (sem botão), o
     // cartão do bloqueio com os 3 botões. Já avisado a esta conta: segue o texto do modelo.
     const block: OutMsg[] | null = data.pending ? null : await ctx.runMutation(internal.messaging.blockCardForReply, { messageId });
-    await io.send(ctx, data.to, block?.length ? block : replyMessages(data, messageId, data.provider));
-    if (previewPostId)
-      await sendPreview(ctx, {
+    const messages = block?.length ? block : replyMessages(data, messageId, data.provider);
+    // T9: aviso de texto simples + prévia: o texto vai DENTRO da prévia (uma mensagem por evento). Se a
+    // prévia não sair (sem canal, falha), o texto sai sozinho, como antes.
+    const lead = previewPostId && messages.length === 1 && messages[0].kind === "text" ? messages[0].text : null;
+    if (!lead) await io.send(ctx, data.to, messages);
+    if (previewPostId) {
+      const res: PreviewResult = await sendPreview(ctx, {
         businessId: data.businessId,
         userId: data.userId,
         postId: previewPostId,
         provider: data.provider,
         to: data.to,
-        // QA-T4: o texto acima já diz que a prévia vem; "estou montando as imagens" seria um 2º aviso.
+        // QA-T4: o texto já diz que a prévia vem; "estou montando as imagens" seria um 2º aviso.
         quietRender: true,
+        ...(lead ? { lead } : {}),
+      }).catch((error: unknown) => {
+        console.error("messaging.deliverReply.preview", (error as Error).message);
+        return { sent: 0, skipped: 0 } as PreviewResult;
       });
+      if (lead && !res.leadSent) await io.send(ctx, data.to, messages);
+    }
     // Mensagens que chegaram enquanto esta resposta era gerada: agora é a vez delas (primeiro as deste
     // canal; senão as do outro canal, que esperavam a mesma conversa).
     const started = await ctx.runMutation(internal.messaging.startQueuedTurn, { provider: data.provider, address: data.to });
@@ -1349,6 +1360,8 @@ type PreviewContext =
       videoUrl: string | null;
       videoTooBig: boolean;
       imageUrls: string[];
+      /** T9: arquivos para baixar (Status, TikTok): o MP4 do Reel ou as imagens dos slides/foto. */
+      downloadUrls: string[];
       /** Falta o MP4 do Reel ou os JPEGs dos slides: o servidor pode gerar antes de mandar a prévia. */
       needsRender: boolean;
       renderStatus: NonNullable<Doc<"posts">["serverRender"]>["status"] | null;
@@ -1361,6 +1374,10 @@ const previewArgs = {
   provider: v.optional(providerValidator),
   // Demo: a conta do Telegram que pediu (a conta do app é compartilhada; a prévia vai só para ela).
   to: v.optional(v.string()),
+  // T9: o aviso que vem junto ("A Nina terminou…"): vai dentro da prévia, não numa mensagem a mais.
+  lead: v.optional(v.string()),
+  // T9: o "estou gerando o vídeo" volta como texto (quem chamou responde com ele) em vez de sair aqui.
+  deferNotice: v.optional(v.boolean()),
 };
 
 export const previewContext = internalQuery({
@@ -1425,6 +1442,7 @@ export const previewContext = internalQuery({
       videoUrl,
       videoTooBig,
       imageUrls: imageUrls.slice(0, 10),
+      downloadUrls: videoUrl ? [videoUrl] : imageUrls.slice(0, 10),
       needsRender:
         (post.format === "reel" && !videoUrl) ||
         (post.format !== "reel" && (post.slides?.length ?? 0) > 0 && slideUrls.length !== post.slides!.length) ||
@@ -1440,14 +1458,26 @@ export const previewContext = internalQuery({
  */
 export const sendPostPreview = internalAction({
   args: previewArgs,
-  handler: async (ctx, args): Promise<SendResult> => sendPreview(ctx, args),
+  handler: async (ctx, args): Promise<PreviewResult> => sendPreview(ctx, args),
 });
+
+/** T9: `leadSent` = o aviso (`lead`) já saiu (dentro da prévia/do "estou gerando") ou sai com a prévia pronta. */
+export type PreviewResult = SendResult & { leadSent?: boolean; renderNotice?: string };
 
 async function sendPreview(
   ctx: ActionCtx,
-  args: { businessId: Id<"businesses">; userId: Id<"users">; postId: Id<"posts">; provider?: Provider; to?: string; quietRender?: boolean },
-): Promise<SendResult> {
-  const { quietRender, ...ctxArgs } = args;
+  args: {
+    businessId: Id<"businesses">;
+    userId: Id<"users">;
+    postId: Id<"posts">;
+    provider?: Provider;
+    to?: string;
+    quietRender?: boolean;
+    lead?: string;
+    deferNotice?: boolean;
+  },
+): Promise<PreviewResult> {
+  const { quietRender, lead, deferNotice, ...ctxArgs } = args;
   const p = await ctx.runQuery(internal.messaging.previewContext, ctxArgs);
   if (!p.ok) return { sent: 0, skipped: 0, reason: p.reason };
   // Demo: sem a conta exata de quem pediu (ex.: pedido feito na web), a prévia não vai para "algum" Telegram.
@@ -1456,19 +1486,27 @@ async function sendPreview(
   const io = providerOf(p.provider);
   // Demo no Telegram: quem pediu é a conta, não o usuário (compartilhado) — ela segue junto no render/link.
   const tg = p.demo && p.provider === "telegram" ? p.to : undefined;
+  const intro = leadForPreview(lead);
   // Sem vídeo/slides ainda: o servidor gera e a prévia completa chega sozinha quando ficar pronto
   // (render.done → sendPostPreview). Se o servidor não estiver configurado ou já falhou, segue o link /previa.
   if (p.needsRender && p.renderStatus !== "erro" && p.renderStatus !== "pronto") {
+    // T9: imagens saem em segundos: o aviso viaja com o render e chega dentro da prévia pronta.
+    const carry = intro && p.format !== "reel" ? intro : undefined;
     const r: { ok: boolean; already?: boolean } = await ctx.runAction(internal.render.requestRenderForPost, {
       postId: args.postId,
       notifyUserId: args.userId,
       ...(tg ? { notifyTelegramUserId: tg } : {}),
+      ...(carry ? { notifyLead: carry } : {}),
     });
     // Já estava gerando (outro pedido avisou): não repete o aviso; a prévia chega sozinha quando ficar pronta.
-    if (r.ok && r.already) return { sent: 0, skipped: 0, reason: "render já em andamento (aviso já enviado)" };
+    if (r.ok && r.already) return { sent: 0, skipped: 0, reason: "render já em andamento (aviso já enviado)", leadSent: Boolean(carry) };
     // Imagens saem em segundos: com o aviso já dado, só a prévia. Reel (1 a 2 min) avisa sempre.
-    if (r.ok && quietRender && p.format !== "reel") return { sent: 0, skipped: 0, reason: "render rápido; a prévia chega em seguida" };
-    if (r.ok) return io.send(ctx, p.to, [{ kind: "text", text: renderingText(p) }]);
+    if (r.ok && p.format !== "reel" && (quietRender || carry))
+      return { sent: 0, skipped: 0, reason: "render rápido; a prévia chega em seguida", leadSent: Boolean(carry) };
+    // T9: Reel: o aviso e o "estou gerando o vídeo" numa mensagem só (ou devolvido para a resposta do copiloto).
+    if (r.ok && deferNotice) return { sent: 0, skipped: 0, renderNotice: [intro, renderingText(p)].filter(Boolean).join("\n\n") };
+    if (r.ok)
+      return { ...(await io.send(ctx, p.to, [{ kind: "text", text: [intro, renderingText(p)].filter(Boolean).join("\n\n") }])), leadSent: true };
   }
   // Link da prévia completa (vale 48 h): Reel sem vídeo toca no celular e gera o MP4 lá (o vídeo volta
   // neste chat); foto/carrossel mostra as imagens como vão para o Instagram.
@@ -1479,7 +1517,7 @@ async function sendPreview(
     ...(tg ? { telegramUserId: tg } : {}),
   });
   const site = (process.env.APP_URL || process.env.SITE_URL || "").replace(/\/+$/, "");
-  return io.send(ctx, p.to, previewMessages(p, args.postId, `${site}/previa/${token}`, p.provider));
+  return { ...(await io.send(ctx, p.to, previewMessages(p, args.postId, `${site}/previa/${token}`, p.provider, intro))), leadSent: true };
 }
 
 // ---------- Avisos proativos: urgentes, pedido de OK, "feito sozinho" e resumo diário ----------
@@ -1730,8 +1768,10 @@ export const notifyPublished = internalMutation({
     outcome: v.union(v.literal("publicado"), v.literal("falhou")),
     permalink: v.optional(v.string()),
     reason: v.optional(v.string()),
+    // T9: nota do mesmo evento (ex.: a música caiu) vai neste aviso, não numa mensagem a mais.
+    note: v.optional(v.string()),
   },
-  handler: async (ctx, { postId, outcome, permalink, reason }): Promise<Id<"chatMessages"> | null> => {
+  handler: async (ctx, { postId, outcome, permalink, reason, note }): Promise<Id<"chatMessages"> | null> => {
     const post = await ctx.db.get(postId);
     const target = post?.ownerChoice;
     const thread = target?.threadId ? await ctx.db.get(target.threadId) : null;
@@ -1752,6 +1792,7 @@ export const notifyPublished = internalMutation({
       const site = (process.env.APP_URL || process.env.SITE_URL || "").replace(/\/+$/, "");
       text = `✅ Publicado: *“${post.title}”* (simulado: sem Instagram conectado).\nVeja como ficou: ${site}/previa/${token}`;
     }
+    if (note) text = `${text}\n${note}`;
     const channel = target.channel ?? "web";
     const now = Date.now();
     const messageId = await ctx.db.insert("chatMessages", { threadId: thread._id, role: "assistant", content: text, status: "ok", createdAt: now, channel });

@@ -417,6 +417,8 @@ export default defineSchema({
         notifyUserId: v.optional(v.id("users")),
         // Demo: o Telegram exato que pediu (a conta é compartilhada; a prévia vai só para ele).
         notifyTelegramUserId: v.optional(v.string()),
+        // T9: o aviso que acompanha a prévia pronta ("A Nina terminou…"), entregue dentro dela.
+        notifyLead: v.optional(v.string()),
       }),
     ),
   }).index("by_business", ["businessId", "createdAt"]),
@@ -796,6 +798,8 @@ export default defineSchema({
     // QA-T4: cartão com botões: o id dos botões (chatMessage ou post) e quando os botões foram tirados.
     cardRef: v.optional(v.string()),
     retiredAt: v.optional(v.number()),
+    // T9: botões de link (⬇️ Baixar) que ficam quando o cartão é aposentado (JSON das linhas).
+    keepLinks: v.optional(v.string()),
   })
     .index("by_user", ["tgUserId", "at"])
     .index("by_card", ["cardRef"]),

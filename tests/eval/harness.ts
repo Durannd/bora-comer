@@ -52,7 +52,10 @@ export type World = Awaited<ReturnType<typeof bootWorld>>;
  * Mundo novo: demo recém-semeada + 2 posts na fila de aprovação + 1 agendado, Telegram do Yuki
  * vinculado (pelo código gerado na sessão de convidado, o caso real da demo).
  */
-export async function bootWorld(name: string, opts: { tgUser?: number } = {}) {
+/** T9: volta roteirizada do copiloto (sem modelo real): recebe o pedido e devolve as partes da resposta. */
+export type ScriptTurn = (body: { contents: Array<{ role: string; parts: Array<Record<string, unknown>> }> }) => Array<Record<string, unknown>>;
+
+export async function bootWorld(name: string, opts: { tgUser?: number; script?: ScriptTurn[] } = {}) {
   const tgUser = opts.tgUser ?? 730000 + Math.floor(Math.random() * 9999);
   const outbox: Out[] = [];
   const log: string[] = [];
@@ -81,6 +84,13 @@ export async function bootWorld(name: string, opts: { tgUser?: number } = {}) {
         if (!isCopilot && /"mimeType":"audio\//.test(raw))
           return Response.json({ candidates: [{ content: { role: "model", parts: [{ text: JSON.stringify({ texto: transcript }) }] } }] });
         if (!isCopilot && !REAL_AGENTS) return Response.json({ error: { message: "agentes simulados no eval" } }, { status: 400 });
+        if (opts.script) {
+          const parts = (opts.script.shift() ?? (() => [{ text: "Certo." }]))(body as Parameters<ScriptTurn>[0]);
+          const payload = { candidates: [{ content: { role: "model", parts }, finishReason: "STOP" }] };
+          if (url.includes(":streamGenerateContent"))
+            return new Response(`data: ${JSON.stringify(payload)}\n\n`, { headers: { "content-type": "text/event-stream" } });
+          return Response.json(payload);
+        }
         if (usage.copilot + usage.agents >= MAX_CALLS) {
           usage.blocked++;
           return Response.json({ error: { message: "teto do eval" } }, { status: 429 });
@@ -110,9 +120,11 @@ export async function bootWorld(name: string, opts: { tgUser?: number } = {}) {
       }
       if (url.startsWith(`https://api.telegram.org/file/bot${TOKEN}/`)) {
         const isAudio = url.includes("voice/");
-        return new Response(isAudio ? new Uint8Array([0x4f, 0x67, 0x67, 0x53]) : new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]), {
-          headers: { "content-type": isAudio ? "audio/ogg" : "image/jpeg" },
-        });
+        const isVideo = url.includes("videos/");
+        return new Response(
+          isAudio ? new Uint8Array([0x4f, 0x67, 0x67, 0x53]) : isVideo ? new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74]) : new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]),
+          { headers: { "content-type": isAudio ? "audio/ogg" : isVideo ? "video/mp4" : "image/jpeg" } },
+        );
       }
       const m = /^https:\/\/api\.telegram\.org\/bot([^/]+)\/(\w+)$/.exec(url);
       if (m) {
@@ -121,7 +133,11 @@ export async function bootWorld(name: string, opts: { tgUser?: number } = {}) {
         if (method === "getFile")
           return Response.json({
             ok: true,
-            result: { file_id: body.file_id, file_size: 6, file_path: String(body.file_id).startsWith("v") ? "voice/f.oga" : "photos/f.jpg" },
+            result: {
+              file_id: body.file_id,
+              file_size: 6,
+              file_path: String(body.file_id).startsWith("v") ? "voice/f.oga" : String(body.file_id).startsWith("m") ? "videos/f.mp4" : "photos/f.jpg",
+            },
           });
         // Só o que vai para ESTE chat (sobras agendadas de um cenário anterior não entram no relatório).
         if (/^send(Message|Photo|Video|MediaGroup)$/.test(method) && String(body.chat_id) === String(tgUser)) {
@@ -245,6 +261,19 @@ export async function bootWorld(name: string, opts: { tgUser?: number } = {}) {
       const m = mark();
       await webhook(
         message({ photo: [{ file_id: `p${seq}`, file_unique_id: `pu${seq}`, width: 800, height: 800, file_size: 6 }], ...(caption ? { caption } : {}) }),
+      );
+      await drain();
+      await logTools();
+      return outbox.slice(m);
+    },
+    async video(caption?: string) {
+      log.push(`DONO (vídeo): ${caption ?? ""}`);
+      const m = mark();
+      await webhook(
+        message({
+          video: { file_id: `m${seq}`, file_unique_id: `mu${seq}`, width: 720, height: 1280, duration: 8, mime_type: "video/mp4", file_size: 6 },
+          ...(caption ? { caption } : {}),
+        }),
       );
       await drain();
       await logTools();

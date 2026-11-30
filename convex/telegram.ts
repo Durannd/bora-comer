@@ -125,6 +125,7 @@ export const logOutbound = internalMutation({
         messageId: v.optional(v.string()),
         error: v.optional(v.string()),
         cardRef: v.optional(v.string()),
+        keepLinks: v.optional(v.string()),
       }),
     ),
     /** O envio levou 403 (bot bloqueado): marca a conta para os avisos pararem. */
@@ -141,13 +142,13 @@ export const logOutbound = internalMutation({
 export const liveCards = internalQuery({
   args: { refs: v.array(v.string()) },
   handler: async (ctx, { refs }) => {
-    const out: Array<{ id: Id<"telegramOutbound">; tgUserId: string; messageId: string }> = [];
+    const out: Array<{ id: Id<"telegramOutbound">; tgUserId: string; messageId: string; keepLinks?: string }> = [];
     for (const ref of refs.slice(0, 10)) {
       const rows = await ctx.db
         .query("telegramOutbound")
         .withIndex("by_card", (q) => q.eq("cardRef", ref))
         .take(20);
-      for (const r of rows) if (r.status === "enviada" && r.messageId && !r.retiredAt) out.push({ id: r._id, tgUserId: r.tgUserId, messageId: r.messageId });
+      for (const r of rows) if (r.status === "enviada" && r.messageId && !r.retiredAt) out.push({ id: r._id, tgUserId: r.tgUserId, messageId: r.messageId, ...(r.keepLinks ? { keepLinks: r.keepLinks } : {}) });
     }
     return out;
   },

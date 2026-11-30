@@ -8,6 +8,7 @@ import type { ActionCtx } from "../_generated/server";
 import { HELP_MESSAGE, UNKNOWN_MESSAGE } from "../lib/messaging/core";
 import {
   hashLinkCode,
+  inlineKeyboard,
   isBlocked403,
   isFileTooBig,
   isHarmless400,
@@ -115,6 +116,7 @@ type LogRow = {
   messageId?: string;
   error?: string;
   cardRef?: string;
+  keepLinks?: string;
 };
 type Sent = { message_id?: number } | Array<{ message_id?: number }> | undefined;
 
@@ -146,9 +148,21 @@ async function send(ctx: ActionCtx, to: string, messages: OutMsg[]): Promise<Sen
   let blocked = false;
   for (const message of messages) {
     // QA-T4: cartão com botões guarda o id deles (o mesmo dos botões) para tirar os botões depois.
-    const first = message.kind === "buttons" ? message.buttons[0]?.id : undefined;
+    // T9: mídia com botões (prévia de uma foto/vídeo) também é cartão.
+    const first =
+      message.kind === "buttons" || ((message.kind === "image" || message.kind === "video") && message.buttons?.length)
+        ? message.buttons?.find((b) => b.id && !b.url)?.id
+        : undefined;
     const cardRef = first && !first.startsWith("sg:") ? first.split(":")[1] : undefined;
-    const base = { tgUserId: to, kind: message.kind, preview: telegramPreview(message), ...(cardRef ? { cardRef } : {}) };
+    const links = cardRef && "buttons" in message ? (message.buttons ?? []).filter((b) => b.url) : [];
+    const keepLinks = links.length ? JSON.stringify(inlineKeyboard(links).inline_keyboard) : undefined;
+    const base = {
+      tgUserId: to,
+      kind: message.kind,
+      preview: telegramPreview(message),
+      ...(cardRef ? { cardRef } : {}),
+      ...(keepLinks ? { keepLinks } : {}),
+    };
     if (!cfg) {
       rows.push({ ...base, status: "desligado" });
       continue;
@@ -212,7 +226,8 @@ async function retire(ctx: ActionCtx, refs: string[]): Promise<void> {
     await telegramApi(cfg, "editMessageReplyMarkup", {
       chat_id: r.tgUserId,
       message_id: Number(r.messageId),
-      reply_markup: { inline_keyboard: [] },
+      // T9: o ⬇️ Baixar fica (o dono baixa o vídeo/imagens para o Status/TikTok depois de aprovar).
+      reply_markup: { inline_keyboard: r.keepLinks ? (JSON.parse(r.keepLinks) as unknown[]) : [] },
     }).catch(() => undefined);
   if (rows.length) await ctx.runMutation(internal.telegram.markRetired, { ids: rows.map((r) => r.id) });
 }

@@ -3,7 +3,7 @@
 // O token NUNCA sai daqui a não ser na URL da Bot API (e nunca vai para log ou mensagem de erro).
 import { sha256 } from "@oslojs/crypto/sha2";
 import { clip, splitMessage, toWhatsappText } from "../whatsapp";
-import { LIMITS, utf8Bytes, type InboundEvent, type OutMsg } from "./types";
+import { LIMITS, utf8Bytes, type InboundEvent, type OutButton, type OutMsg } from "./types";
 
 export const TELEGRAM_API = "https://api.telegram.org";
 export const LINK_CODE_TTL_MS = 15 * 60 * 1000;
@@ -321,11 +321,15 @@ export function stripMarkup(text: string): string {
 export type TelegramRequest = { method: string; body: Record<string, unknown> };
 
 /** Botões viram inline_keyboard (um por linha). callback_data acima de 64 bytes não é enviado (seria recusado). */
-export function inlineKeyboard(buttons: Array<{ id: string; title: string }>, max = LIMITS.telegram.maxButtons) {
-  const rows = buttons
-    .filter((b) => b.id && utf8Bytes(b.id) <= LIMITS.telegram.maxReplyIdBytes)
+export function inlineKeyboard(buttons: Array<{ id: string; title: string; url?: string }>, max = LIMITS.telegram.maxButtons) {
+  const rows: Array<Array<{ text: string; callback_data?: string; url?: string }>> = buttons
+    .filter((b) => !b.url && b.id && utf8Bytes(b.id) <= LIMITS.telegram.maxReplyIdBytes)
     .slice(0, max)
     .map((b) => [{ text: clip(b.title, LIMITS.telegram.maxButtonTitle), callback_data: b.id }]);
+  // T9: botões de link (⬇️ Baixar) no fim, até 5 por linha (só https).
+  const links = buttons.filter((b) => b.url && /^https:\/\//.test(b.url)).slice(0, 10);
+  for (let i = 0; i < links.length; i += 5)
+    rows.push(links.slice(i, i + 5).map((b) => ({ text: clip(b.title, LIMITS.telegram.maxButtonTitle), url: b.url! })));
   return { inline_keyboard: rows };
 }
 
@@ -347,12 +351,22 @@ function textChunks(chat_id: string, text: string, extra: Record<string, unknown
  * Legenda de mídia: 0-1024 caracteres depois do parse. Cabe: vai na mídia. Não cabe: a mídia sai sem
  * legenda e o texto inteiro vem logo depois em mensagem(ns) própria(s) (nada é cortado).
  */
-function withCaption(chat_id: string, text: string | undefined, media: (cap: Record<string, unknown>) => TelegramRequest): TelegramRequest[] {
+function withCaption(
+  chat_id: string,
+  text: string | undefined,
+  media: (cap: Record<string, unknown>) => TelegramRequest,
+  keyboard: Record<string, unknown> = {},
+): TelegramRequest[] {
   const t = text?.trim();
-  if (!t) return [media({})];
-  if (t.length <= LIMITS.telegram.maxCaption) return [media({ caption: waToTelegramHtml(t), parse_mode: "HTML" })];
-  return [media({}), ...textChunks(chat_id, t, { link_preview_options: { is_disabled: true } })];
+  if (!t) return [media(keyboard)];
+  if (t.length <= LIMITS.telegram.maxCaption) return [media({ caption: waToTelegramHtml(t), parse_mode: "HTML", ...keyboard })];
+  // Não coube: o teclado (se houver) vai na última parte do texto.
+  return [media({}), ...textChunks(chat_id, t, { link_preview_options: { is_disabled: true } }, keyboard)];
 }
+
+/** T9: teclado de uma mídia com botões (sem botões: nada). */
+const mediaKeyboard = (buttons: OutButton[] | undefined) =>
+  buttons && buttons.length ? { reply_markup: inlineKeyboard(buttons) } : {};
 
 /** Uma mensagem normalizada → chamadas da Bot API, na ordem. */
 export function telegramRequests(chatId: string, message: OutMsg): TelegramRequest[] {
@@ -371,12 +385,19 @@ export function telegramRequests(chatId: string, message: OutMsg): TelegramReque
     case "list":
       return textChunks(chat_id, message.body, {}, { reply_markup: inlineKeyboard(message.rows, L.maxChoices) });
     case "image":
-      return withCaption(chat_id, message.caption, (cap) => ({ method: "sendPhoto", body: { chat_id, photo: message.link, ...cap } }));
+      return withCaption(
+        chat_id,
+        message.caption,
+        (cap) => ({ method: "sendPhoto", body: { chat_id, photo: message.link, ...cap } }),
+        mediaKeyboard(message.buttons),
+      );
     case "video":
-      return withCaption(chat_id, message.caption, (cap) => ({
-        method: "sendVideo",
-        body: { chat_id, video: message.link, supports_streaming: true, ...cap },
-      }));
+      return withCaption(
+        chat_id,
+        message.caption,
+        (cap) => ({ method: "sendVideo", body: { chat_id, video: message.link, supports_streaming: true, ...cap } }),
+        mediaKeyboard(message.buttons),
+      );
     case "audio":
       return [{ method: "sendAudio", body: { chat_id, audio: message.link } }];
     case "images": {
@@ -424,7 +445,8 @@ export function mediaFallback(req: TelegramRequest): TelegramRequest | null {
   const text = [typeof caption === "string" ? caption : "", `${label}: ${links.filter((l): l is string => typeof l === "string").map(escapeHtml).join("\n")}`]
     .filter(Boolean)
     .join("\n\n");
-  return { method: "sendMessage", body: { chat_id: b.chat_id, text, parse_mode: "HTML" } };
+  // T9: os botões da mídia seguem no texto de reserva (senão o "Aprovar" some junto com a mídia).
+  return { method: "sendMessage", body: { chat_id: b.chat_id, text, parse_mode: "HTML", ...(b.reply_markup ? { reply_markup: b.reply_markup } : {}) } };
 }
 
 /**

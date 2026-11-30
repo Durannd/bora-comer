@@ -3,7 +3,7 @@
 // O que é do banco/rede fica em convex/messaging.ts; o que é de cada API fica nos adaptadores.
 import { MAX_INPUT_CHARS } from "../copilot";
 import { command, parseReplyId, replyId, splitMessage, toWhatsappText, type ReplyAction } from "../whatsapp";
-import { LIMITS, PROVIDER_LABEL, type InboundEvent, type OutMsg, type Provider } from "./types";
+import { LIMITS, PROVIDER_LABEL, type InboundEvent, type OutButton, type OutMsg, type Provider } from "./types";
 import { isSuggestionKey, SUGGESTIONS } from "../suggestions";
 
 // ---------- Textos ----------
@@ -350,20 +350,64 @@ export function replyMessages(data: ReplyData, messageId: string, provider: Prov
       messages.push({ kind: "buttons", body: tail.text, buttons });
     } else messages.push({ kind: "buttons", body: "Quer seguir com alguma destas?", buttons });
   }
+  let card: Extract<OutMsg, { kind: "buttons" }> | null = null;
   if (data.pending && data.approvalChoice) {
-    messages.push(approvalChoiceMessage(data.approvalChoice, data.pending.label, messageId, provider));
+    card = approvalChoiceMessage(data.approvalChoice, data.pending.label, messageId, provider) as Extract<OutMsg, { kind: "buttons" }>;
   } else if (data.pending) {
     const warn = data.pending.irreversible ? "\n\n⚠️ Tem coisa que não dá para desfazer: vou repetir o resumo antes." : "";
-    messages.push({
+    card = {
       kind: "buttons",
       body: `*Confirma?*\n${toWhatsappText(data.pending.label)}${warn}`,
       buttons: [
         { id: replyId({ kind: "confirmar", messageId }), title: data.pending.count > 1 ? "✅ Confirmar tudo" : "✅ Confirmar" },
         { id: replyId({ kind: "cancelar", messageId }), title: "✖️ Cancelar" },
       ],
-    });
+    };
   }
+  if (card) messages.push(...withCard(messages.pop(), card, provider, Boolean(data.approvalChoice)));
   return messages;
+}
+
+/** T9: corpo de cartão (com o texto da resposta em cima) que ainda cabe numa mensagem do canal. */
+const CARD_BODY_MAX: Record<Provider, number> = { whatsapp: 1024, telegram: 3500 };
+
+/**
+ * T9: frase da resposta que só manda usar os botões ("Confirme nos botões abaixo", "Posso fazer isso?",
+ * "Quando publicar X?") — o cartão logo abaixo já diz isso; junto dele seria pergunta em dobro.
+ */
+function isCardFiller(sentence: string, approval: boolean): boolean {
+  const t = sentence.trim();
+  if (!t) return true;
+  if (/\b(bot(ão|ões)|cart[ãa]o|abaixo|aqui embaixo)\b/i.test(t) && /\b(confirm|escolh|toque|toca|clique|use|aperte|selecion)/i.test(t)) return true;
+  if (t.length <= 70 && /^(posso|pode(mos)?|quer que eu|confirma)\b[^?]*\?$/i.test(t)) return true;
+  if (approval && t.length <= 90 && /^(e )?quando (você )?(quer )?(publicar|postar|devo publicar|sai)\b[^?]*\?$/i.test(t)) return true;
+  return false;
+}
+
+export function stripCardFiller(text: string, approval = false): string {
+  return text
+    .split("\n")
+    .map((line) =>
+      line
+        .split(/(?<=[.!?])[ \t]+/)
+        .filter((sentence) => !isCardFiller(sentence, approval))
+        .join(" "),
+    )
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/**
+ * T9: a resposta e o cartão de confirmação numa mensagem só (antes: "Confirme nos botões abaixo." e,
+ * logo depois, o cartão). Texto que não cabe no corpo do cartão fica numa mensagem própria, como antes.
+ */
+function withCard(last: OutMsg | undefined, card: Extract<OutMsg, { kind: "buttons" }>, provider: Provider, approval: boolean): OutMsg[] {
+  if (!last) return [card];
+  if (last.kind !== "text") return [last, card];
+  const lead = stripCardFiller(last.text, approval);
+  const body = lead ? `${lead}\n\n${card.body}` : card.body;
+  return body.length <= CARD_BODY_MAX[provider] ? [{ ...card, body }] : [last, card];
 }
 
 export const textMessages = (markdown: string, provider: Provider): OutMsg[] =>
@@ -378,6 +422,8 @@ export type PreviewData = {
   videoUrl: string | null;
   videoTooBig: boolean;
   imageUrls: string[];
+  /** T9: arquivos para baixar (MP4 do Reel ou as imagens), para postar no Status, TikTok etc. */
+  downloadUrls?: string[];
 };
 
 export const renderingText = (p: Pick<PreviewData, "format" | "title">) =>
@@ -385,26 +431,43 @@ export const renderingText = (p: Pick<PreviewData, "format" | "title">) =>
     ? `🎬 *${p.title}*: estou gerando o vídeo agora. Em 1 ou 2 minutos eu mando aqui para você aprovar.`
     : `🖼️ *${p.title}*: estou montando as imagens. Em instantes eu mando aqui para você aprovar.`;
 
+/** T9: o aviso que acompanha a prévia ("A Nina terminou…") vai dentro dela: sem o "mando aqui embaixo". */
+export const leadForPreview = (lead: string | undefined) =>
+  (lead ?? "")
+    .replace(/\s*Mando a prévia aqui embaixo\./g, "")
+    .trim();
+
+/** T9: botões/linha de download (Telegram: botão de link; WhatsApp: o link no texto do cartão). */
+function downloadsOf(p: PreviewData, provider: Provider): { buttons: OutButton[]; text: string } {
+  const urls = (p.downloadUrls ?? []).filter((u) => /^https:\/\//.test(u)).slice(0, LIMITS[provider].maxImagesPerGroup);
+  if (!urls.length) return { buttons: [], text: "" };
+  const video = p.format === "reel" && Boolean(p.videoUrl);
+  if (provider === "telegram")
+    return {
+      buttons: urls.map((url, i) => ({
+        id: "",
+        url,
+        title: urls.length === 1 ? (video ? "⬇️ Baixar vídeo" : "⬇️ Baixar imagem") : `⬇️ ${i + 1}`,
+      })),
+      text: "",
+    };
+  const text =
+    urls.length === 1
+      ? `⬇️ Baixar ${video ? "o vídeo" : "a imagem"} (Status, TikTok…): ${urls[0]}`
+      : `⬇️ Baixar as imagens (Status, TikTok…):\n${urls.map((u, i) => `${i + 1}. ${u}`).join("\n")}`;
+  return { buttons: [], text };
+}
+
 /**
  * Prévia de um post: vídeo do Reel ou as imagens (carrossel/álbum), a legenda, o link da prévia completa
  * e os botões "Aprovar e publicar" / "Editar no app" / "Rejeitar" (decisão só com conteudo_publicar).
+ * T9: `lead` (o aviso do que foi feito, ex.: "A Nina terminou…") vai dentro da prévia; no Telegram, foto
+ * ou vídeo saem numa mensagem só (legenda + link + botões na mídia); álbum e WhatsApp: mídia + um cartão.
  */
-export function previewMessages(p: PreviewData, postId: string, link: string, provider: Provider): OutMsg[] {
+export function previewMessages(p: PreviewData, postId: string, link: string, provider: Provider, lead?: string): OutMsg[] {
   const header = `*${p.title}*`;
-  const messages: OutMsg[] = [];
-  if (p.videoUrl && !p.videoTooBig) {
-    messages.push({ kind: "video", link: p.videoUrl, caption: `${header}\n\n${p.caption}` });
-  } else if (p.imageUrls.length) {
-    messages.push({
-      kind: "images",
-      links: p.imageUrls.slice(0, LIMITS[provider].maxImagesPerGroup),
-      caption: `${header}\n\n${p.caption}`,
-    });
-  } else {
-    messages.push({ kind: "text", text: `${header}\n\n${p.caption}` });
-  }
-  if (p.videoUrl && p.videoTooBig)
-    messages.push({ kind: "text", text: `O vídeo é grande para o ${PROVIDER_LABEL[provider]}. Assista aqui: ${p.videoUrl}` });
+  const postText = `${header}\n\n${p.caption}`;
+  const intro = leadForPreview(lead);
   // QA-T4: o link vai junto da pergunta com os botões (uma mensagem a menos por prévia).
   const linkText =
     p.format === "reel" && !p.videoUrl
@@ -412,27 +475,48 @@ export function previewMessages(p: PreviewData, postId: string, link: string, pr
       : `👀 Prévia completa, do jeito que vai para o Instagram (vale 48 h):\n${link}`;
   // QA-C: "Aprovar e publicar" só com o post esperando OK. Agendado já foi aprovado: publicar antes do
   // horário é o "publica agora" do copiloto (com a confirmação dupla), não um toque no cartão.
-  const buttons = [
+  const buttons: OutButton[] = [
     ...(p.canPublish && p.status === "aprovacao" ? [{ id: replyId({ kind: "aprovar_post", postId }), title: "Aprovar e publicar" }] : []),
     { id: replyId({ kind: "editar_post", postId }), title: "Editar no app" },
     ...(p.canPublish && p.status === "aprovacao" ? [{ id: replyId({ kind: "rejeitar_post", postId }), title: "Rejeitar" }] : []),
   ];
-  messages.push({
-    kind: "buttons",
-    body: `${linkText}\n\n${
-      !p.canPublish
-        ? "Seu papel não aprova posts; dá para ver e editar no app."
-        : p.status === "aprovacao"
-          ? "O que faço com este post?"
-          : p.status === "agendado"
-            ? "Já está agendado. Para mudar o horário, é só me dizer."
-            : p.status === "publicado"
-              ? "Esse post já foi publicado."
-              : "Para mudar algo, abra no app."
-    }`,
-    buttons,
-  });
-  return messages;
+  const question = !p.canPublish
+    ? "Seu papel não aprova posts; dá para ver e editar no app."
+    : p.status === "aprovacao"
+      ? "O que faço com este post?"
+      : p.status === "agendado"
+        ? "Já está agendado. Para mudar o horário, é só me dizer."
+        : p.status === "publicado"
+          ? "Esse post já foi publicado."
+          : "Para mudar algo, abra no app.";
+  const download = downloadsOf(p, provider);
+  const tooBig = p.videoUrl && p.videoTooBig ? `O vídeo é grande para o ${PROVIDER_LABEL[provider]}. Assista aqui: ${p.videoUrl}` : "";
+  const video = Boolean(p.videoUrl && !p.videoTooBig);
+  const allButtons = [...buttons, ...download.buttons];
+  // Telegram: foto/vídeo com a legenda, o link e os botões numa mensagem só (cabendo na legenda).
+  const single = video ? p.videoUrl! : !p.videoUrl && p.imageUrls.length === 1 ? p.imageUrls[0] : null;
+  if (provider === "telegram" && single) {
+    const caption = [intro, postText, linkText, question].filter(Boolean).join("\n\n");
+    if (caption.length <= LIMITS.telegram.maxCaption) return [{ kind: video ? "video" : "image", link: single, caption, buttons: allButtons }];
+  }
+  const card = (withPost: boolean) =>
+    [intro, withPost ? postText : "", tooBig, linkText, download.text, question].filter(Boolean).join("\n\n");
+  // Sem mídia: o post vai no próprio cartão (uma mensagem), se couber.
+  if (!video && !p.imageUrls.length) {
+    const body = card(true);
+    if (body.length <= CARD_BODY_MAX[provider]) return [{ kind: "buttons", body, buttons: allButtons }];
+    return [
+      { kind: "text", text: postText },
+      { kind: "buttons", body: card(false), buttons: allButtons },
+    ];
+  }
+  const media: OutMsg = video
+    ? { kind: "video", link: p.videoUrl!, caption: postText }
+    : { kind: "images", links: p.imageUrls.slice(0, LIMITS[provider].maxImagesPerGroup), caption: postText };
+  const body = card(false);
+  // WhatsApp: corpo do cartão até 1024; os links de download saem se não couberem (a mídia já dá para salvar).
+  const fitted = body.length <= CARD_BODY_MAX[provider] ? body : [intro, tooBig, linkText, question].filter(Boolean).join("\n\n");
+  return [media, { kind: "buttons", body: fitted, buttons: allButtons }];
 }
 
 // ---------- QA-F1 · Post bloqueado pela trava anti-promessa ----------

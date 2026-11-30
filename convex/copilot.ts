@@ -4066,14 +4066,28 @@ export const respond = internalAction({
               (name === "aprovar_post" || name === "publicar_agora" || name === "reagendar_post") &&
               checked.erro.startsWith(REEL_VIDEO_MISSING)
             ) {
-              const sent = (await runReadTool(ctx, context.threadId, "enviar_previa_whatsapp", { post_id: args.post_id }, context).catch(
-                () => ({ erro: "falha" }),
-              )) as { ok?: boolean };
+              // T9: o "estou gerando o vídeo" volta como texto e vira a resposta (antes: ele e, logo depois,
+              // "Esse Reel ainda não tinha vídeo…", duas mensagens para um evento).
+              const sent: { ok: boolean; notice?: string } =
+                context.userId && typeof args.post_id === "string"
+                  ? await ctx
+                      .runAction(internal.messaging.sendPostPreview, {
+                        businessId: context.businessId,
+                        userId: context.userId,
+                        postId: args.post_id as Id<"posts">,
+                        provider: context.channel,
+                        ...(context.channel === "telegram" && context.telegramUserId ? { to: context.telegramUserId } : {}),
+                        deferNotice: true,
+                      })
+                      .then((r) => ({ ok: r.sent > 0 || Boolean(r.renderNotice), notice: r.renderNotice }))
+                      .catch(() => ({ ok: false }))
+                  : { ok: false };
               if (sent.ok) {
+                const notice = sent.notice ?? REEL_RENDER_REQUESTED;
                 responses[k] = {
                   response: wrap({ status: REEL_RENDER_REQUESTED }),
                   call: { name: "enviar_previa_whatsapp", args: JSON.stringify(args).slice(0, 500), status: "ok", resultSummary: "vídeo do Reel sendo gerado" },
-                  stop: REEL_RENDER_REQUESTED,
+                  stop: notice,
                 };
                 continue;
               }

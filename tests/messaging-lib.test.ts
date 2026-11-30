@@ -333,6 +333,6 @@ describe("núcleo: mesma sequência de mensagens, mesmo comportamento no Zap e n
       CONVEX_ID,
       "l",
       "telegram",
-    ).some((m) => m.kind === "text" && m.text.includes("grande para o Telegram"))).toBe(true);
+    ).some((m) => m.kind === "buttons" && m.body.includes("grande para o Telegram"))).toBe(true);
   });
 });

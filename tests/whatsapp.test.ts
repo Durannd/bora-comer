@@ -377,8 +377,10 @@ describe("whatsapp · copiloto", () => {
       pendingAction: { tool: "marcar_acao_feita", args: "{}", label: "Marcar como feita: “Responder avaliações”" },
     });
     await drain(t);
-    expect(sent[0]).toMatchObject({ to: OWNER_PHONE, type: "text", text: "Posso *marcar como feita*? Confirme nos botões abaixo." });
-    expect(sent[1]).toMatchObject({ type: "interactive", ids: [`ok:${messageId}`, `no:${messageId}`] });
+    // T9: uma mensagem só: o cartão (a frase "Posso…? Confirme nos botões abaixo." era pergunta em dobro).
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ to: OWNER_PHONE, type: "interactive", ids: [`ok:${messageId}`, `no:${messageId}`] });
+    expect(sent[0].body).toMatch(/^\*Confirma\?\*\nMarcar como feita/);
   });
 
   it("fora da janela de 24h não envia (fica registrado como fora_da_janela)", async () => {

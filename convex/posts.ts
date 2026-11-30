@@ -1000,7 +1000,7 @@ export const publish = internalAction({
       if (notify) await ctx.scheduler.runAfter(0, internal.messaging.notifyPublishBlock, { postId });
     };
     // P1: quem escolheu o horário (chat, Telegram, WhatsApp) recebe o "saiu" na conversa em que escolheu.
-    const tellOwner = (outcome: "publicado" | "falhou", extra: { permalink?: string; reason?: string } = {}) =>
+    const tellOwner = (outcome: "publicado" | "falhou", extra: { permalink?: string; reason?: string; note?: string } = {}) =>
       post.ownerChoice?.threadId
         ? ctx.runMutation(internal.messaging.notifyPublished, { postId, outcome, ...extra })
         : Promise.resolve(null);
@@ -1172,9 +1172,12 @@ export const publish = internalAction({
         igMediaId: igMediaId ?? undefined,
       });
       await ctx.scheduler.runAfter(60 * 60 * 1000, internal.posts.collectMetrics, { postId });
+      // T9: a música que caiu vai DENTRO do aviso de publicado (antes: um aviso próprio + a prévia de novo).
+      const audioNote = audioDropped ? AUDIO_DROPPED_NOTE(post.title) : undefined;
       if (audioDropped) {
         await ctx.runMutation(internal.posts.markAudioDropped, { postId });
-        await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, { businessId: post.businessId, kind: "ok", text: AUDIO_DROPPED_NOTE(post.title), postId });
+        if (!post.ownerChoice?.threadId && manual)
+          await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, { businessId: post.businessId, kind: "ok", text: audioNote!, postId });
       }
       const label = plan.kind === "carousel" ? `carrossel de ${plan.imageUrls.length}` : plan.kind === "image" ? "foto" : "Reel";
       await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: `Publicado no Instagram (${label})` });
@@ -1190,14 +1193,20 @@ export const publish = internalAction({
               .then((r) => r.permalink)
               .catch(() => undefined)
           : undefined;
-      if (post.ownerChoice?.threadId) await tellOwner("publicado", permalink ? { permalink } : {});
+      if (post.ownerChoice?.threadId) await tellOwner("publicado", { ...(permalink ? { permalink } : {}), ...(audioNote ? { note: audioNote } : {}) });
       // Feito sozinho (autonomia): entra no resumo do dia; quem pediu "avisa tudo" recebe na hora.
-      else if (!manual)
-        await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {
-          businessId: post.businessId,
-          kind: "auto",
-          text: `✅ Publiquei sozinho no Instagram: *“${post.title}”* (${label}).`,
-        });
+      else if (!manual) {
+        const auto = `✅ Publiquei sozinho no Instagram: *“${post.title}”* (${label}).`;
+        // A música que caiu é coisa para o dono saber mesmo sem o "avisa tudo" (aviso de OK, como antes):
+        // T9: num aviso só, junto do "publiquei sozinho".
+        await ctx.scheduler.runAfter(
+          0,
+          internal.messaging.notifyEvent,
+          audioNote
+            ? { businessId: post.businessId, kind: "ok", text: `${auto}\n${audioNote}`, postId }
+            : { businessId: post.businessId, kind: "auto", text: auto },
+        );
+      }
     } catch (error) {
       const raw = (error as Error).message.slice(0, 300);
       // M2: o dono lê o motivo traduzido (Posts, Hoje, chat); o erro cru fica só no log da execução.

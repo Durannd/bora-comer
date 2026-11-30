@@ -140,11 +140,11 @@ describe("copiloto · retorno do pedido à Nina", () => {
     // IA fora (sem Gemini) → roteiro base: o dono fica sabendo.
     expect(done).toMatch(/roteiro base: revise o texto/);
 
-    // No WhatsApp: o aviso, depois a prévia (legenda + link) e os botões do post.
-    const notice = sent.findIndex((s) => s.text?.startsWith("A Nina terminou"));
-    expect(notice).toBeGreaterThanOrEqual(0);
-    const buttons = sent.findIndex((s) => s.type === "interactive" && s.ids.includes(`pub:${posts[0]._id}`));
-    expect(buttons).toBeGreaterThan(notice);
+    // No WhatsApp (T9): a prévia e, no cartão com os botões do post, o aviso da Nina (sem mensagem a mais).
+    expect(sent.some((s) => s.text?.startsWith("A Nina terminou"))).toBe(false);
+    const card = sent.find((s) => s.type === "interactive" && s.ids.includes(`pub:${posts[0]._id}`));
+    expect(card?.body).toMatch(/^A Nina terminou: \*“noite de tecnologia no salão”\* está na fila de aprovação\. A IA estava fora/);
+    expect(card?.body).not.toMatch(/aqui embaixo/);
     expect(sent.every((s) => s.to === PHONE)).toBe(true);
   });
 

@@ -91,12 +91,13 @@ const stateValidator = v.object({
   finishedAt: v.optional(v.number()),
 });
 
-type Notify = Pick<NonNullable<Doc<"posts">["serverRender"]>, "notifyUserId" | "notifyTelegramUserId">;
+type Notify = Pick<NonNullable<Doc<"posts">["serverRender"]>, "notifyUserId" | "notifyTelegramUserId" | "notifyLead">;
 
 /** Quem pediu (usuário e, na demo, a conta exata do Telegram), sem campos vazios. */
 const notifyOf = (n: Notify | undefined): Notify => ({
   ...(n?.notifyUserId ? { notifyUserId: n.notifyUserId } : {}),
   ...(n?.notifyTelegramUserId ? { notifyTelegramUserId: n.notifyTelegramUserId } : {}),
+  ...(n?.notifyLead ? { notifyLead: n.notifyLead } : {}),
 });
 
 /** Para onde vai a prévia pronta: o usuário (canal preferido) ou, na demo, o Telegram exato que pediu. */
@@ -105,6 +106,8 @@ const previewTarget = (post: Doc<"posts">, n: Notify) => ({
   userId: n.notifyUserId!,
   postId: post._id,
   ...(n.notifyTelegramUserId ? { provider: "telegram" as const, to: n.notifyTelegramUserId } : {}),
+  // T9: o aviso entregue uma vez só, dentro da prévia pronta.
+  ...(n.notifyLead ? { lead: n.notifyLead } : {}),
 });
 
 /** Grava o estado preservando quem pediu (notifyUserId e notifyTelegramUserId). */
@@ -119,9 +122,10 @@ export const begin = internalMutation({
     postId: v.id("posts"),
     notifyUserId: v.optional(v.id("users")),
     notifyTelegramUserId: v.optional(v.string()),
+    notifyLead: v.optional(v.string()),
     retry: v.optional(v.boolean()),
   },
-  handler: async (ctx, { postId, notifyUserId, notifyTelegramUserId, retry }): Promise<Begin> => {
+  handler: async (ctx, { postId, notifyUserId, notifyTelegramUserId, notifyLead, retry }): Promise<Begin> => {
     const post = await ctx.db.get(postId);
     if (!post) throw new ConvexError("Post não encontrado.");
     if (post.status === "publicado" || post.status === "rejeitado") throw new ConvexError("Este post já saiu da fila.");
@@ -133,7 +137,7 @@ export const begin = internalMutation({
     const now = Date.now();
     const current = post.serverRender;
     // Quem pede agora passa a ser avisado (o Telegram da demo vai junto; sem ele, vale o canal do usuário).
-    const notify = notifyUserId ? notifyOf({ notifyUserId, notifyTelegramUserId }) : notifyOf(current);
+    const notify = notifyUserId ? notifyOf({ notifyUserId, notifyTelegramUserId, notifyLead }) : notifyOf(current);
     if (!retry && renderInFlight(current, now)) {
       // Já está andando: só acrescenta quem quer ser avisado.
       if (notifyUserId && current) await ctx.db.patch(postId, { serverRender: { ...bare(current), ...notify } });
@@ -169,6 +173,7 @@ export const fail = internalMutation({
       // Falhou de vez: quem pediu pelo WhatsApp recebe a prévia mesmo assim (link /previa que gera no celular).
       if (post.serverRender.notifyUserId)
         await ctx.scheduler.runAfter(0, internal.messaging.sendPostPreview, previewTarget(post, post.serverRender));
+      await dropLead(ctx, post._id);
     }
   },
 });
@@ -178,6 +183,16 @@ async function done(ctx: MutationCtx, post: Doc<"posts">) {
   if (!state) return;
   await patchState(ctx, post, { ...state, status: "pronto", progress: 1, error: undefined, finishedAt: Date.now() });
   if (state.notifyUserId) await ctx.scheduler.runAfter(0, internal.messaging.sendPostPreview, previewTarget(post, state));
+  await dropLead(ctx, post._id);
+}
+
+/** T9: o aviso que veio com o pedido sai uma vez só (um render novo pela tela não o repete). */
+async function dropLead(ctx: MutationCtx, postId: Id<"posts">) {
+  const fresh = await ctx.db.get(postId);
+  if (!fresh?.serverRender?.notifyLead) return;
+  const { notifyLead, ...rest } = fresh.serverRender;
+  void notifyLead;
+  await ctx.db.patch(postId, { serverRender: rest });
 }
 
 /** MP4 do servidor no MESMO fluxo do navegador (posts.applyVideoRender → render.url do Reel). */
@@ -310,8 +325,13 @@ async function failWith(ctx: ActionCtx, postId: Id<"posts">, error: string): Pro
  * { ok: false, fallback: "previa" } sem lançar — quem chamou manda o link /previa.
  */
 export const requestRenderForPost = internalAction({
-  args: { postId: v.id("posts"), notifyUserId: v.optional(v.id("users")), notifyTelegramUserId: v.optional(v.string()) },
-  handler: async (ctx, { postId, notifyUserId, notifyTelegramUserId }): Promise<RenderRequestResult> => {
+  args: {
+    postId: v.id("posts"),
+    notifyUserId: v.optional(v.id("users")),
+    notifyTelegramUserId: v.optional(v.string()),
+    notifyLead: v.optional(v.string()),
+  },
+  handler: async (ctx, { postId, notifyUserId, notifyTelegramUserId, notifyLead }): Promise<RenderRequestResult> => {
     if (!endpoint()) return { ok: false, fallback: "previa", reason: "render no servidor não configurado" };
     const health: CallResult<{ ok: boolean }> = await callRender<{ ok: boolean }>("", { method: "GET", timeoutMs: 15_000 });
     if (!health.ok) return { ok: false, fallback: "previa", reason: health.error };
@@ -319,7 +339,7 @@ export const requestRenderForPost = internalAction({
     if (await ctx.runMutation(internal.render.takeNarrationStale, { postId }))
       await ctx.runAction(internal.render.narrateReel, { postId }).catch(() => undefined);
     try {
-      const r: Begin = await ctx.runMutation(internal.render.begin, { postId, notifyUserId, notifyTelegramUserId });
+      const r: Begin = await ctx.runMutation(internal.render.begin, { postId, notifyUserId, notifyTelegramUserId, notifyLead });
       if (r.status === "pronto" || r.status === "erro") return { ok: false, fallback: "previa", reason: "estado inesperado" };
       if (!r.started) return { ok: true, kind: r.kind, status: r.status, already: true };
       await ctx.scheduler.runAfter(0, r.kind === "reel" ? internal.render.requestReelRender : internal.render.requestSlidesRender, { postId });

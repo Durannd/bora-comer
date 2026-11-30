@@ -71,8 +71,11 @@ export function retryDelayMs(next: number): number | null {
   if (next < 2 || next > MAX_ANALYSIS_ATTEMPTS) return null;
   return next === 2 ? 60_000 : 5 * 60_000;
 }
-/** Análise que passou disto em "analisando" travou (a action caiu): o vigia marca como falha. */
-export const STUCK_AFTER_MS = 6 * 60_000;
+/**
+ * Análise que passou disto em "analisando" travou (a action caiu): o vigia marca como falha. Logo acima do
+ * limite de 10 min de uma action do Convex (o Gemini com retentativas internas chega a ~8 min).
+ */
+export const STUCK_AFTER_MS = 11 * 60_000;
 
 /** Erro técnico da análise → motivo que o dono entende. */
 export function friendlyAnalysisError(raw: string): string {

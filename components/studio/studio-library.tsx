@@ -65,6 +65,9 @@ export function StudioLibrary({ business }: { business: Doc<"businesses"> }) {
   const remove = useMutation(api.media.remove);
   const reanalyze = useMutation(api.media.reanalyze);
   const setExcluded = useMutation(api.media.setExcluded);
+  // Visitante da demo só corrige/pausa o que ele subiu (a mídia compartilhada é de todos).
+  const library = useQuery(api.media.count, { businessId: business._id });
+  const guest = library ? library.guestUploadsLeft !== null : true;
   const input = useRef<HTMLInputElement>(null);
   const [locals, setLocals] = useState<LocalUpload[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -286,6 +289,7 @@ export function StudioLibrary({ business }: { business: Doc<"businesses"> }) {
                   <MediaTile
                     key={m._id}
                     m={m}
+                    canEdit={!guest || Boolean(m.uploaderUserId)}
                     onReanalyze={() =>
                       reanalyze({ mediaId: m._id }).catch((e) => toast.error(errorMessage(e, "Não deu para tentar de novo agora.")))
                     }
@@ -368,12 +372,14 @@ const tileButton =
 
 function MediaTile({
   m,
+  canEdit,
   onReanalyze,
   onRemove,
   onEdit,
   onToggleExcluded,
 }: {
   m: MediaRow;
+  canEdit: boolean;
   onReanalyze: () => void;
   onRemove: () => void;
   onEdit: () => void;
@@ -446,7 +452,7 @@ function MediaTile({
           </div>
         )}
         <div className="absolute right-1.5 bottom-1.5 flex gap-1 group-focus-within:flex sm:hidden sm:group-hover:flex">
-          {ready && (
+          {ready && canEdit && (
             <button className={tileButton} title="Corrigir o que a Nina entendeu" aria-label={`Corrigir ${m.filename}`} onClick={onEdit}>
               <Pencil className="size-3.5" />
             </button>
@@ -461,15 +467,17 @@ function MediaTile({
               <RotateCw className="size-3.5" />
             </button>
           )}
-          <button
-            className={tileButton}
-            title={m.excluded ? "Voltar a usar nos posts" : "Não usar nos posts"}
-            aria-label={m.excluded ? `Voltar a usar ${m.filename}` : `Não usar ${m.filename} nos posts`}
-            aria-pressed={Boolean(m.excluded)}
-            onClick={onToggleExcluded}
-          >
-            <Ban className="size-3.5" />
-          </button>
+          {canEdit && (
+            <button
+              className={tileButton}
+              title={m.excluded ? "Voltar a usar nos posts" : "Não usar nos posts"}
+              aria-label={m.excluded ? `Voltar a usar ${m.filename}` : `Não usar ${m.filename} nos posts`}
+              aria-pressed={Boolean(m.excluded)}
+              onClick={onToggleExcluded}
+            >
+              <Ban className="size-3.5" />
+            </button>
+          )}
           {/* No celular os botões ficam sempre à mostra: um toque perdido não pode apagar a mídia. */}
           <AlertDialog>
             <AlertDialogTrigger asChild>

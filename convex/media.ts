@@ -149,6 +149,12 @@ export async function insertLibraryMedia(
   const same = file.sha256 ? rows.find((m) => m.sha256 === file.sha256 && visibleToViewer(m.uploaderUserId, tenant.userId)) : undefined;
   if (same) {
     await ctx.storage.delete(args.storageId);
+    // Reenviou um arquivo que tinha falhado: em vez de "já estava", a Nina tenta de novo.
+    if (same.status === "erro") {
+      await ctx.db.patch(same._id, { status: "pendente", attempts: 0, error: undefined, origin: args.origin ?? same.origin });
+      await ctx.scheduler.runAfter(0, internal.media.analyze, { mediaId: same._id });
+      return { mediaId: same._id, duplicate: false };
+    }
     return { mediaId: same._id, duplicate: true };
   }
   if (isDemo) assertDemoCaps(rows, guest);
@@ -284,6 +290,16 @@ export const reanalyze = docMutation(
 });
 
 /**
+ * Na demo pública o visitante só corrige/pausa o que ele mesmo subiu: a mídia compartilhada é de todos
+ * (um visitante não pode tirar o banco de imagens da Nina nem pôr texto no vocabulário dos prompts).
+ */
+function assertCanEdit(tenant: Tenant, doc: Doc<"media">): void {
+  if (!visibleToViewer(doc.uploaderUserId, tenant.userId)) throw new ConvexError("Item não encontrado.");
+  const guest = guestOwnerOf(tenant);
+  if (guest && doc.uploaderUserId !== guest) throw new ConvexError("Na demo você corrige só as fotos e vídeos que você subiu.");
+}
+
+/**
  * Correção do dono: o nome do prato/produto, as tags, a descrição e as cenas. Fica marcada (`ownerEdited`):
  * a reanálise não apaga, e os nomes corrigidos entram no vocabulário das próximas análises.
  */
@@ -299,7 +315,7 @@ export const correct = docMutation(
     shots: v.optional(v.array(v.string())),
   },
   handler: async (ctx, { mediaId, description, tags, dishes, shots }) => {
-    if (!visibleToViewer(ctx.doc.uploaderUserId, ctx.tenant.userId)) throw new ConvexError("Item não encontrado.");
+    assertCanEdit(ctx.tenant, ctx.doc);
     const keys = shotKeys(ctx.tenant.business.niche);
     await ctx.db.patch(mediaId, {
       ownerEdited: true,
@@ -319,7 +335,7 @@ export const setExcluded = docMutation(
   perm: "midia_enviar",
   args: { excluded: v.boolean() },
   handler: async (ctx, { mediaId, excluded }) => {
-    if (!visibleToViewer(ctx.doc.uploaderUserId, ctx.tenant.userId)) throw new ConvexError("Item não encontrado.");
+    assertCanEdit(ctx.tenant, ctx.doc);
     await ctx.db.patch(mediaId, { excluded: excluded || undefined });
   },
 });
@@ -372,9 +388,20 @@ export const failAnalysis = internalMutation({
       await ctx.scheduler.runAfter(delay, internal.media.analyze, { mediaId });
       return;
     }
-    await ctx.db.patch(mediaId, { status: "erro", error: friendlyAnalysisError(raw), analysisStartedAt: undefined });
+    await markFailed(ctx, m, friendlyAnalysisError(raw));
   },
 });
+
+/** Falha final: motivo na tela e, se veio pelo chat, uma linha curta para quem mandou (uma vez só). */
+async function markFailed(ctx: MutationCtx, m: Doc<"media">, reason: string): Promise<void> {
+  await ctx.db.patch(m._id, { status: "erro", error: reason, analysisStartedAt: undefined, origin: undefined });
+  if (m.origin)
+    await ctx.scheduler.runAfter(0, internal.messaging.sendNotice, {
+      provider: m.origin.provider,
+      to: m.origin.to,
+      text: `Não consegui guardar ${m.kind === "video" ? "o vídeo" : "a foto"}: ${reason}`,
+    });
+}
 
 /** Vigia: a action caiu sem gravar nada (timeout, deploy) e a mídia ficou presa em "analisando". */
 export const watchdog = internalMutation({
@@ -387,7 +414,7 @@ export const watchdog = internalMutation({
       await ctx.scheduler.runAfter(0, internal.media.analyze, { mediaId });
       return;
     }
-    await ctx.db.patch(mediaId, { status: "erro", error: friendlyAnalysisError("travou"), analysisStartedAt: undefined });
+    await markFailed(ctx, m, friendlyAnalysisError("travou"));
   },
 });
 
@@ -415,8 +442,16 @@ export const finishAnalysis = internalMutation({
           shots: m.shots ?? patch.shots,
         }
       : {};
-    const notify = m.origin && m.status !== "pronto" ? m.origin : null;
-    await ctx.db.patch(mediaId, { ...patch, ...kept, status: "pronto", error: undefined, analysisStartedAt: undefined });
+    const notify = m.origin ?? null;
+    // A confirmação sai uma vez só: sem `origin`, a reanálise pela tela não manda outra mensagem.
+    await ctx.db.patch(mediaId, {
+      ...patch,
+      ...kept,
+      status: "pronto",
+      error: undefined,
+      analysisStartedAt: undefined,
+      ...(notify ? { origin: undefined } : {}),
+    });
     if (notify) {
       const fresh = (await ctx.db.get(mediaId))!;
       await ctx.scheduler.runAfter(0, internal.messaging.sendNotice, {

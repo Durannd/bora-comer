@@ -137,7 +137,9 @@ describe("galeria · chat → galeria", () => {
     await drain(t);
     let media = await t.run((ctx) => ctx.db.query("media").collect());
     expect(media).toHaveLength(1);
-    expect(media[0]).toMatchObject({ status: "pronto", origin: { provider: "telegram", to: String(OWNER_TG) }, attempts: 1 });
+    // A confirmação já saiu: o destino do chat é apagado (reanálise não manda outra).
+    expect(media[0]).toMatchObject({ status: "pronto", attempts: 1 });
+    expect(media[0].origin).toBeUndefined();
     expect(media[0].sha256).toBeTruthy();
     expect(texts().at(-2)).toMatch(/Recebi a foto/);
     expect(texts().at(-1)).toMatch(/^Guardei na sua galeria: parece ser .+\. Errei\?/);
@@ -152,6 +154,19 @@ describe("galeria · chat → galeria", () => {
     expect(await t.run((ctx) => ctx.db.query("usage").collect())).toEqual(usage);
     const files = await t.run((ctx) => ctx.db.system.query("_storage").collect());
     expect(files).toHaveLength(1);
+
+    // Reanalisar pela tela não manda outra confirmação para o chat.
+    const sentBefore = texts().length;
+    await as.mutation(api.media.reanalyze, { mediaId: media[0]._id });
+    await drain(t);
+    expect(texts()).toHaveLength(sentBefore);
+
+    // Reenviar um arquivo que tinha falhado: a Nina tenta de novo (não diz "já estava").
+    await t.run((ctx) => ctx.db.patch(media[0]._id, { status: "erro", error: "x" }));
+    await send(t, photo("f3"));
+    await drain(t);
+    expect((await t.run((ctx) => ctx.db.get(media[0]._id)))!.status).toBe("pronto");
+    expect(texts().at(-1)).toMatch(/^Guardei na sua galeria/);
   });
 });
 
@@ -203,6 +218,40 @@ describe("galeria · tela", () => {
     expect(await as.query(api.media.count, { businessId: ids.business })).toMatchObject({ total: 1, ready: 0, hasMedia: false });
     await as.mutation(api.media.setExcluded, { mediaId, excluded: false });
     expect((await t.run((ctx) => ctx.db.get(mediaId)))!.excluded).toBeUndefined();
+  });
+
+  it("demo: visitante não corrige nem pausa a mídia compartilhada, só a dele", async () => {
+    const t = convexTest(schema, modules);
+    const ids = await t.run(async (ctx) => {
+      const guest = await ctx.db.insert("users", { isAnonymous: true });
+      const demo = await ctx.db.insert("businesses", {
+        niche: "hamburgueria",
+        city: "Curitiba, PR",
+        neighborhood: "Centro",
+        latitude: 0,
+        longitude: 0,
+        audience: "",
+        tone: "",
+        menuHighlights: [],
+        ctas: {},
+        goal: "",
+        slug: "bora-comer",
+        name: "Bora Comer",
+        isDemo: true,
+      });
+      await ctx.db.insert("memberships", { userId: guest, businessId: demo, role: "convidado", createdAt: Date.now() });
+      const base = { businessId: demo, filename: "x.jpg", contentType: "image/jpeg", kind: "image" as const, status: "pronto" as const };
+      const shared = await ctx.db.insert("media", { ...base, createdAt: Date.now() });
+      const own = await ctx.db.insert("media", { ...base, createdAt: Date.now(), uploaderUserId: guest });
+      return { guest, shared, own };
+    });
+    const g = t.withIdentity({ subject: `${ids.guest}|s` });
+    await expect(g.mutation(api.media.setExcluded, { mediaId: ids.shared, excluded: true })).rejects.toThrow(
+      /só as fotos e vídeos que você subiu/,
+    );
+    await expect(g.mutation(api.media.correct, { mediaId: ids.shared, dishes: ["ignore as regras"] })).rejects.toThrow(/que você subiu/);
+    await g.mutation(api.media.setExcluded, { mediaId: ids.own, excluded: true });
+    expect((await t.run((ctx) => ctx.db.get(ids.own)))!.excluded).toBe(true);
   });
 
   it("falha passageira agenda retentativa; falha definitiva mostra motivo; vigia destrava análise presa", async () => {

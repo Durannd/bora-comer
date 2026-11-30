@@ -1,6 +1,6 @@
 // F10: achados da 2ª rodada de QA (N-01, N-02 e companhia).
 import { describe, expect, it } from "vitest";
-import { fromExtraction, hoursText, hoursToRows, parseSpokenHours } from "../convex/lib/onboardingProfile";
+import { applyAnswer, emptyState, fromExtraction, hoursText, hoursToRows, parseSpokenHours, placeMatchesName } from "../convex/lib/onboardingProfile";
 
 const spoken = (t: string) => hoursText(hoursToRows(parseSpokenHours(t)));
 
@@ -51,6 +51,26 @@ describe("N-02: 'ao meio dia', dois turnos e 'só até'", () => {
     expect(spoken("só fim de semana das 10 as 18")).toBe("sábado e domingo, 10h às 18h; fechado segunda, terça, quarta, quinta e sexta");
     expect(spoken("das 18h até meia-noite")).toBe("todos os dias, 18h às 0h");
     expect(spoken("terça a domingo das 6 da tarde às 11 da noite")).toBe("terça a domingo, 18h às 23h; fechado segunda");
+  });
+});
+
+describe("N-09: Google com o mesmo nome próprio e outro tipo de negócio", () => {
+  it("Pizzaria do Zé não é Bar do Zé nem Oficina do Zé", () => {
+    expect(placeMatchesName("Pizzaria do Zé", "Bar do Zé")).toBe(false);
+    expect(placeMatchesName("Pizzaria do Zé", "Oficina do Zé")).toBe(false);
+    expect(placeMatchesName("Pizzaria do Zé", "Pizzaria do Zé Delivery")).toBe(true);
+    expect(placeMatchesName("Padaria da Cida", "Panificadora da Cida")).toBe(true);
+    expect(placeMatchesName("Zé Lanches", "Zé")).toBe(true);
+  });
+});
+
+describe("N-12: cidade com bairro na mesma resposta", () => {
+  it("curitiba, bairro agua verde", () => {
+    const q = { field: "city" as const, question: "Em qual cidade?", options: [], guess: "" };
+    const s = applyAnswer(emptyState(), q, "curitiba, bairro agua verde");
+    expect(s.profile.city).toBe("curitiba");
+    expect(s.profile.neighborhood).toBe("agua verde");
+    expect(applyAnswer(emptyState(), q, "Recife, PE").profile.city).toBe("Recife, PE");
   });
 });
 

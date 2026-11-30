@@ -878,6 +878,18 @@ export function applyAnswer(state: ProfileState, q: Question, answer: string): P
       P[q.field] = link.url;
       break;
     }
+    case "city": {
+      // "curitiba, bairro agua verde" (QA N-12): o bairro vai para o campo dele.
+      const m = /^(.*?)[,;-]?\s*\b(?:no |em )?bairro(?: d[oae])?\s+(.+)$/i.exec(text);
+      const city = (m ? m[1] : text).replace(/[,;\s-]+$/, "").trim();
+      if (!city) return state;
+      P.city = city.slice(0, 60);
+      if (m && m[2].trim()) {
+        next.profile.neighborhood = m[2].trim().slice(0, 60);
+        next.status.neighborhood = status;
+      }
+      break;
+    }
     default:
       P[q.field] = text;
   }
@@ -1146,7 +1158,34 @@ export function placeMatchesName(ownName: string, placeName: string, competitors
   const ownSet = new Set(own);
   const ownCover = own.filter((w) => placeSet.has(w)).length / own.length;
   const placeCover = place.filter((w) => ownSet.has(w)).length / place.length;
-  return ownCover >= 0.6 && placeCover >= 0.4;
+  if (ownCover < 0.6 || placeCover < 0.4) return false;
+  // Nome com uma palavra própria só ("Pizzaria do Zé" → "ze"): o tipo do negócio também precisa bater, senão
+  // "Bar do Zé" e "Oficina do Zé" passam (QA N-09).
+  if (own.length <= 1) {
+    const ownKinds = kindsOf(ownName);
+    const placeKinds = kindsOf(placeName);
+    if (ownKinds.size && placeKinds.size && ![...ownKinds].some((k) => placeKinds.has(k))) return false;
+  }
+  return true;
+}
+
+/** Tipos de negócio no nome, com sinônimos juntos (padaria = panificadora; oficina = mecânica = auto). */
+const KIND_GROUPS: string[][] = [
+  ["padaria", "panificadora", "confeitaria", "doceria"],
+  ["oficina", "mecanica", "auto"],
+  ["restaurante"],
+  ["lanchonete", "lanches", "hamburgueria", "burger"],
+  ["bar"],
+  ["pizzaria"],
+  ["cafe", "cafeteria"],
+  ["salao", "studio", "estudio", "beauty", "beleza", "espaco"],
+  ["loja", "boutique"],
+];
+function kindsOf(name: string): Set<number> {
+  const words = new Set(norm(name).replace(/[^a-z0-9 ]/g, " ").split(" "));
+  const out = new Set<number>();
+  KIND_GROUPS.forEach((group, i) => group.some((w) => words.has(w)) && out.add(i));
+  return out;
 }
 
 // ---------- o que falta no perfil (Assistente, QA O-07) ----------

@@ -337,6 +337,8 @@ function buildAnimal(c: CharacterConfig, id: string): CharacterModel {
     upperG.add(upper);
     g.add(upperG);
     if (o.tip && !o.hook) upperG.add(mesh(sphere(R * o.width * 0.3, 20, 14), beakMat(o.tip), [0, -L * o.drop, L * 0.94]));
+    // Gancho: ponta escura no fim da curva (dá leitura de bico mesmo de frente).
+    if (o.tip && o.hook) upperG.add(mesh(sphere(R * o.width * 0.32, 20, 14), beakMat(o.tip), [0, -L * 0.66, L * 0.46], [1, 1.3, 1]));
     const pivot = new THREE.Group();
     pivot.position.set(0, -R * o.width * (o.hook ? 0.75 : 0.55), R * 0.02);
     const LL = R * (o.lowerLen ?? o.len * 0.6);
@@ -502,12 +504,12 @@ function buildAnimal(c: CharacterConfig, id: string): CharacterModel {
       break;
     }
     case "papagaio":
-      beak({ upper: "#55555d", lower: "#d8ccb4", len: 0.42, drop: 1, width: 0.26, phi: -0.2, flat: 1.12, hook: true, lowerLen: 0.24 });
+      beak({ upper: "#55555d", lower: "#d8ccb4", len: 0.44, drop: 1, width: 0.23, phi: -0.2, flat: 1.0, hook: true, lowerLen: 0.26 });
       eyePhi = 0.02;
       spreadAdd = 0.1;
       break;
     case "arara":
-      beak({ upper: "#e9dcc2", lower: "#232021", len: 0.5, drop: 1, width: 0.29, phi: -0.18, flat: 1.12, hook: true, lowerLen: 0.27 });
+      beak({ upper: "#d8c9ab", lower: "#232021", len: 0.52, drop: 1, width: 0.25, phi: -0.2, flat: 0.95, hook: true, lowerLen: 0.3, tip: "#2a2624" });
       eyePhi = 0.04;
       spreadAdd = 0.14;
       break;
@@ -540,7 +542,7 @@ function buildAnimal(c: CharacterConfig, id: string): CharacterModel {
   if (id === "arara")
     for (const s of [1, -1]) {
       const d = blob(mat("#fbf6ee", "skin"), R * 0.27, 1.05, 1.15);
-      place(d, h, s * (sp0 + 0.1), eyePhi - 0.04, -R * 0.0);
+      place(d, h, s * (sp0 + 0.1), eyePhi - 0.04, -R * 0.05);
       head.add(d);
     }
   if (id === "tucano") {

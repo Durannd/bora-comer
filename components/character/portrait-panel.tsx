@@ -20,7 +20,7 @@ import { FaceKitLive } from "./face-kit-live";
 const STYLES: Array<{ id: PortraitStyle; label: string; hint: string }> = [
   { id: "estilizado", label: "Animação", hint: "Personagem de filme animado" },
   { id: "realista", label: "Foto realista", hint: "Retrato de estúdio, como gente" },
-  { id: "mascote", label: "Mascote", hint: "Bichinho/salgado fofo da marca" },
+  { id: "mascote", label: "Mascote", hint: "Bicho ou comida fofa da marca" },
 ];
 const EXPR: Array<{ id: PortraitKey; label: string }> = [
   { id: "neutro", label: "Neutro" },

@@ -237,6 +237,7 @@ const DEMO_TABLES = [
   "agentRuns",
   "reports",
   "knowledge",
+  "knowledgeArchive",
   "creators",
   "visibilityRuns",
   "ingestRuns",

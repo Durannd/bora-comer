@@ -22,10 +22,10 @@ import { preferredHours } from "./lib/instagram";
 import { NICHE_TIMES, postingPlan } from "./lib/postingTimes";
 import { formatSaved } from "../lib/counters";
 import { openingHoursFromFacts } from "./lib/openingHours";
-import { FIELD_LABELS as PROFILE_FIELD_LABELS, QUESTION_PRIORITY as PROFILE_QUESTION_FIELDS, stateFromBusiness } from "./lib/onboardingProfile";
+import { profileGaps, stateFromBusiness } from "./lib/onboardingProfile";
 import { noDashes } from "./lib/writingStyle";
 import { plural } from "../lib/plural";
-import { integrationStatusList } from "./integrations";
+import { integrationStatusList, type ConnectedRow } from "./integrations";
 import { listKnowledge } from "./knowledge";
 import { listData as listCreators } from "./parcerias";
 import { learningsForData, listData as listPosts, serverRenderConfigured } from "./posts";
@@ -3147,6 +3147,14 @@ const READERS = {
       .query("trackedLinks")
       .withIndex("by_business", (q) => q.eq("businessId", b))
       .take(60),
+  // Só o que está conectado (nunca a chave).
+  integrations: async (ctx: QueryCtx, b: Id<"businesses">) =>
+    (
+      await ctx.db
+        .query("integrations")
+        .withIndex("by_business", (q) => q.eq("businessId", b))
+        .collect()
+    ).map((r) => ({ provider: r.provider, connected: Boolean(r.cipherText) })),
 } as const;
 
 /** Equipe para o copiloto: papéis, sem e-mail nem telefone (dado pessoal fica na tela Equipe). */
@@ -3605,7 +3613,8 @@ async function runReadTool(
       if (!business) return { aviso: "negócio não encontrado" };
       const facts = knowledge.map((k) => ({ kind: k.kind, text: k.text }));
       const profile = stateFromBusiness(business, facts, openingHoursFromFacts(facts.filter((f) => f.kind === "fato").map((f) => f.text)));
-      const missing = PROFILE_QUESTION_FIELDS.filter((k) => profile.status[k] === "faltando").map((k) => PROFILE_FIELD_LABELS[k].toLowerCase());
+      // QA O-07: "completo" só com tudo preenchido e confirmado (endereço, Instagram e site contam; "a confirmar" também aparece).
+      const missing = profileGaps(profile);
       return {
         faltando: missing,
         link: "/configuracoes?aba=perfil",
@@ -3613,7 +3622,9 @@ async function runReadTool(
       };
     }
     case "status_integracoes": {
-      const rows: Array<{ label: string; connected: boolean }> = integrationStatusList();
+      // Instagram do servidor só vale para a demo: negócio novo sem conexão própria aparece desligado.
+      const [biz, conns]: [Doc<"businesses"> | null, ConnectedRow[]] = await Promise.all([read("business"), read("integrations")]);
+      const rows: Array<{ label: string; connected: boolean }> = integrationStatusList(biz ?? {}, conns);
       return { itens: rows.map((r) => ({ conector: r.label, ativo: r.connected })) };
     }
     case "execucoes_agentes": {

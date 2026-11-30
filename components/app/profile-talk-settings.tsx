@@ -27,9 +27,20 @@ export function ProfileTalkSettings({ business }: { business: Doc<"businesses"> 
   }
 
   const back = () => router.replace("/configuracoes");
-  const onSave = async ({ state, placeId, mapsUrl }: SavePayload) => {
-    await save({ businessId: business._id, profile: state.profile, ...(placeId ? { placeId } : {}), ...(mapsUrl ? { mapsUrl } : {}) });
-    toast.success("Perfil atualizado. Os agentes já usam na próxima tarefa");
+  const onSave = async ({ state, placeId, mapsUrl, pending, rejectedPlaceIds }: SavePayload) => {
+    const res = await save({
+      businessId: business._id,
+      profile: state.profile,
+      pending,
+      rejectedPlaceIds,
+      ...(placeId ? { placeId } : {}),
+      ...(mapsUrl ? { mapsUrl } : {}),
+    });
+    toast.success(
+      res.pending
+        ? "Perfil atualizado. O que está a confirmar fica guardado, fora dos posts, até você confirmar"
+        : "Perfil atualizado. Os agentes já usam na próxima tarefa",
+    );
     back();
   };
 

@@ -132,6 +132,21 @@ export default defineSchema({
     // Página pública /n/<publicSlug> (GEO/AEO): slug gerado do nome, único; só aparece com publicPageActive.
     publicSlug: v.optional(v.string()),
     publicPageActive: v.optional(v.boolean()),
+    // F3 (QA O-02): o que ficou "a confirmar" no perfil conversado (palpite do "Não sei" ou dedução do modelo).
+    // Fica fora dos posts, da página pública e da trava até o dono confirmar em Ajustes.
+    profilePending: v.optional(
+      v.object({
+        menu: v.optional(v.array(v.string())),
+        offers: v.optional(v.array(v.string())),
+        differentials: v.optional(v.array(v.string())),
+        hours: v.optional(v.array(v.object({ day: v.number(), open: v.number(), close: v.number() }))),
+        address: v.optional(v.string()),
+        audience: v.optional(v.string()),
+        updatedAt: v.number(),
+      }),
+    ),
+    // F3 (QA O-06): lugares do Google que o dono disse "Não é" (a busca não propõe de novo).
+    rejectedPlaceIds: v.optional(v.array(v.string())),
   })
     .index("by_slug", ["slug"])
     .index("by_demo", ["isDemo"])
@@ -498,6 +513,18 @@ export default defineSchema({
     audience: v.optional(v.union(v.literal("publico"), v.literal("atendimento"))),
     createdAt: v.number(),
   }).index("by_business", ["businessId", "createdAt"]),
+
+  // F3 (QA O-01): oferta/fato que o dono tirou ou trocou no perfil. Sai da base (posts, página, trava, Nina
+  // não leem mais) e fica aqui como histórico.
+  knowledgeArchive: defineTable({
+    businessId: v.id("businesses"),
+    kind: v.union(v.literal("oferta"), v.literal("fato"), v.literal("nao_fazer"), v.literal("historia")),
+    text: v.string(),
+    audience: v.optional(v.union(v.literal("publico"), v.literal("atendimento"))),
+    createdAt: v.number(),
+    endedAt: v.number(),
+    reason: v.string(),
+  }).index("by_business", ["businessId", "endedAt"]),
 
   // F1: cache do juiz da trava anti-promessa por (texto, versão do perfil) — não chama o modelo a cada publish.
   promiseChecks: defineTable({

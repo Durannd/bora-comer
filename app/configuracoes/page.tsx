@@ -72,7 +72,7 @@ const BLOCKS = [
 function Config({ business }: { business: Doc<"businesses"> }) {
   const update = useMutation(api.businesses.update);
   const canEdit = useCan("negocio_editar");
-  const integrations = useQuery(api.integrations.status, {});
+  const integrations = useQuery(api.integrations.status, { businessId: business._id });
   // Comércio que não é de comida não vê iFood, a menos que já tenha cadastrado a loja.
   const food = isFoodNiche(business.niche);
   const showIfood = food || Boolean(business.ctas.ifood);

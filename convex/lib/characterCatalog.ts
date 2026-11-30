@@ -166,6 +166,7 @@ export const PARTS: Record<PartSlot, { label: string; options: PartOption[]; def
       { id: "dolma", label: "Dólmã de chef" },
       { id: "polo", label: "Polo" },
       { id: "jardineira", label: "Jardineira" },
+      { id: "nenhuma", label: "Sem roupa", kinds: ["mascote"] },
     ],
   },
   acessorio: {

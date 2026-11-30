@@ -33,6 +33,8 @@ export type Handles = {
   tail?: THREE.Object3D;
   /** (D8) Bico/queixo de baixo que gira para abrir (aves) e quanto gira na abertura máxima (rad). */
   jaw?: { obj: THREE.Object3D; angle: number; upper?: THREE.Object3D; drop?: number };
+  /** (D8) Queixo (cavanhaque, barba do queixo): desce com a boca aberta, × raio da cabeça. */
+  chin?: { obj: THREE.Object3D; drop: number };
   /** (D8) Orelhas que mexem com a expressão (sobem no susto, caem no franzir). */
   ears?: THREE.Object3D[];
   smileBase: number;
@@ -809,7 +811,7 @@ export function hairMaterial(color: string): THREE.MeshPhysicalMaterial {
 }
 
 /** Cabelo crespo/cacheado: relevo de "nuvem" em vez de fios. */
-export function curlyMaterial(color: string): THREE.MeshPhysicalMaterial {
+export function curlyMaterial(color: string, fine = 1): THREE.MeshPhysicalMaterial {
   const m = mat(color, "hair", { side: THREE.DoubleSide, roughness: 0.75, sheen: 0.5 });
   const tex = canvasTexture(512, 256, (ctx) => {
     ctx.fillStyle = "#808080";
@@ -828,11 +830,41 @@ export function curlyMaterial(color: string): THREE.MeshPhysicalMaterial {
   if (tex) {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(3, 2);
+    tex.repeat.set(3 * fine, 2 * fine);
     m.bumpMap = tex;
     m.bumpScale = 2;
   }
   return m;
+}
+
+/**
+ * Superfície do black power em (u = volta, v = do alto até a linha do cabelo): raio do elipsoide do volume,
+ * com textura de cachinhos (ruído) e a borda descendo até a pele na linha do cabelo (sem degrau).
+ */
+export function afroSurface(h: Head) {
+  const R = h.R;
+  const C = new THREE.Vector3(0, R * h.sy * 0.38, -R * 0.1);
+  const A = R * h.sx * 1.36;
+  const B = R * h.sy * 1.3;
+  const D = R * h.sz * 1.36;
+  return (u: number, v: number, lift: number) => {
+    const az = u * Math.PI * 2;
+    const c = Math.cos(az);
+    const limit = c >= 0 ? lerp(0.47, 0.3, c ** 1.5) : lerp(0.47, 0.66, (-c) ** 1.2);
+    const th = v * limit * Math.PI;
+    const { p, n } = onHead(h, az, Math.PI / 2 - th);
+    const d = p.clone().sub(C);
+    const t = 1 / Math.sqrt((d.x / A) ** 2 + (d.y / B) ** 2 + (d.z / D) ** 2);
+    const q = C.clone().addScaledVector(d, t);
+    const out = Math.max(q.distanceTo(C), p.distanceTo(C) + R * 0.04);
+    const shell = C.clone().addScaledVector(d.normalize(), out);
+    // Cachinhos: ruído fino no volume (some na borda).
+    const k = 1 - smooth(0.7, 1, v);
+    shell.addScaledVector(n, R * 0.025 * (vnoise(shell.x * 60 / R, shell.y * 60 / R, shell.z * 60 / R) - 0.5) * k);
+    const edge = p.clone().addScaledVector(n, R * 0.03);
+    const res = edge.lerp(shell, Math.sqrt(smooth(0.0, 0.6, 1 - v)));
+    return res.addScaledVector(n, lift);
+  };
 }
 
 export function addHair(head: THREE.Object3D, h: Head, style: string, hairM: THREE.Material, colors: Record<string, string>) {
@@ -888,9 +920,6 @@ export function addHair(head: THREE.Object3D, h: Head, style: string, hairM: THR
       }
       break;
     }
-    case "black":
-      add(hairShell(h, { front: 0.29, side: 0.47, back: 0.68, thick: 0.34, edge: 0.45, puff: 0.62, bumps: 0.06, edgeThick: 0.03 }), curlyMaterial(colors.cabelo));
-      break;
     case "chanel": {
       const g = add(
         hairShell(h, {
@@ -992,26 +1021,16 @@ export function addHair(head: THREE.Object3D, h: Head, style: string, hairM: THR
       }
       break;
     }
+    case "black":
     case "blackFaixa": {
-      add(hairShell(h, { front: 0.31, side: 0.47, back: 0.68, thick: 0.34, edge: 0.45, puff: 0.62, bumps: 0.06, edgeThick: 0.03 }), curlyMaterial(colors.cabelo));
-      // Faixa larga na testa, presa por baixo do volume.
-      const band = mat(colors.avental ?? colors.detalhe, "cloth", { side: THREE.DoubleSide });
-      add(
-        gridGeometry(
-          120,
-          6,
-          (u, v) => {
-            const az = u * Math.PI * 2;
-            const c = Math.cos(az);
-            const elev = lerp(0.62, 0.7, (1 - c) / 2) + (v - 0.5) * 0.3;
-            const { p, n } = onHead(h, az, elev);
-            const k = lerp(0.075, 0.42, smooth(-0.2, 1, (1 - c) / 2)) + 0.025 * Math.sin(v * Math.PI);
-            return p.addScaledVector(n, R * k);
-          },
-          { wrap: true, flip: true },
-        ),
-        band,
-      );
+      // Black power: volume redondo (elipsoide achatado maior que a cabeça, um tico para trás), contorno suave
+      // e cachinho fino; perto da linha do cabelo afina até a pele. A faixa contorna por cima da testa.
+      const afro = afroSurface(h);
+      add(gridGeometry(128, 56, (u, v) => afro(u, v, 0), { wrap: true, flip: true }), curlyMaterial(colors.cabelo, 3));
+      if (style === "blackFaixa") {
+        const band = mat(colors.avental ?? colors.detalhe, "cloth", { side: THREE.DoubleSide });
+        add(gridGeometry(128, 6, (u, v) => afro(u, lerp(0.66, 0.8, v), R * (0.012 + 0.01 * Math.sin(v * Math.PI))), { wrap: true, flip: true }), band);
+      }
       break;
     }
     case "franja":

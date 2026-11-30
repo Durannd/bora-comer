@@ -10,6 +10,8 @@ import {
   deriveThemedSlides,
   extractPalette,
   fullColors,
+  identityPatchFromArgs,
+  identitySummary,
   kitMissing,
   reelBrandOf,
   sanitizeSuggestion,
@@ -168,5 +170,26 @@ describe("sugestão e prompt", () => {
   it("fluxo guiado sabe o que falta", () => {
     expect(kitMissing(undefined)).toEqual(["logo", "cores", "fontes", "foto", "voz"]);
     expect(kitMissing(KIT)).toEqual(["foto"]);
+  });
+});
+
+describe("ferramenta do Assistente", () => {
+  it("muda a cor principal (hex) e confirma; regras são acrescentadas", () => {
+    const r = identityPatchFromArgs({ cor_principal: "556b2f", nao_faca: "fundo bagunçado" }, KIT);
+    if ("erro" in r) throw new Error(r.erro);
+    expect(r.patch.colors?.primary).toBe("#556B2F");
+    expect(r.patch.colors?.background).toBe("#FFF8E7");
+    expect(r.patch.donts).toEqual(["Fundo bagunçado", "fundo bagunçado"]);
+    expect(r.patch.confirmed).toBe(true);
+    expect(r.label).toContain("#556B2F");
+  });
+  it("recusa nome de cor sem hex e pedido vazio", () => {
+    expect(identityPatchFromArgs({ cor_principal: "verde-musgo" }, KIT)).toHaveProperty("erro");
+    expect(identityPatchFromArgs({}, KIT)).toHaveProperty("erro");
+    expect(identityPatchFromArgs({ fontes: "comic" }, KIT)).toHaveProperty("erro");
+  });
+  it("resumo diz se está montada", () => {
+    expect(identitySummary(undefined).montada).toBe(false);
+    expect(identitySummary(KIT)).toMatchObject({ montada: true, fontes: expect.stringContaining("Oswald") });
   });
 });

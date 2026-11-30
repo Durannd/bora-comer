@@ -409,6 +409,97 @@ export function kitMissing(kit: BrandKit | null | undefined): Array<"logo" | "co
   return out;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Ferramenta do Assistente (ajustar_identidade)
+// ---------------------------------------------------------------------------------------------
+
+const TOOL_COLORS: Array<[string, keyof BrandColors, string]> = [
+  ["cor_principal", "primary", "principal"],
+  ["cor_secundaria", "secondary", "secundária"],
+  ["cor_destaque", "accent", "destaque"],
+  ["cor_fundo", "background", "fundo"],
+  ["cor_texto", "text", "texto"],
+];
+
+/**
+ * Argumentos da ferramenta → patch da identidade + rótulo do cartão. Cores em hex (o modelo converte o
+ * nome), fontes pelo id do par, regras ACRESCENTADAS às que existem. Uma identidade ajustada pelo dono
+ * passa a valer (confirmada).
+ */
+export function identityPatchFromArgs(
+  args: Record<string, unknown>,
+  kit: BrandKit | null | undefined,
+): { erro: string } | { label: string; args: Record<string, string>; patch: Partial<BrandKit> } {
+  const s = (k: string) => (typeof args[k] === "string" ? (args[k] as string).replace(/\s+/g, " ").trim() : "");
+  const clean: Record<string, string> = {};
+  const parts: string[] = [];
+  const colors: Partial<BrandColors> = {};
+  for (const [arg, key, label] of TOOL_COLORS) {
+    const raw = s(arg);
+    if (!raw) continue;
+    const hex = raw.startsWith("#") ? raw : `#${raw}`;
+    if (!isHex(hex)) return { erro: `${arg} precisa ser hex #RRGGBB (converta o nome da cor)` };
+    colors[key] = normHex(hex);
+    clean[arg] = normHex(hex);
+    parts.push(`cor ${label} ${normHex(hex)}`);
+  }
+  const pair = s("fontes") ? FONT_PAIRS.find((p) => p.id === s("fontes")) : undefined;
+  if (s("fontes") && !pair) return { erro: "fontes: use aconchegante, elegante, forte ou divertida" };
+  if (pair) {
+    clean.fontes = pair.id;
+    parts.push(`fontes ${pair.label.toLowerCase()}`);
+  }
+  const text = (k: string, max: number) => s(k).slice(0, max);
+  if (text("estilo_foto", 300)) {
+    clean.estilo_foto = text("estilo_foto", 300);
+    parts.push("estilo de foto");
+  }
+  if (text("tom", 300)) {
+    clean.tom = text("tom", 300);
+    parts.push("tom de voz");
+  }
+  if (text("faca", 120)) {
+    clean.faca = text("faca", 120);
+    parts.push(`faça: “${clean.faca}”`);
+  }
+  if (text("nao_faca", 120)) {
+    clean.nao_faca = text("nao_faca", 120);
+    parts.push(`não faça: “${clean.nao_faca}”`);
+  }
+  if (!parts.length) return { erro: "diga o que mudar (cor, fontes, estilo de foto, tom, faça ou não faça)" };
+  const add = (list: string[] | undefined, item: string | undefined) => (item ? [...(list ?? []).filter((x) => x !== item), item].slice(-6) : list);
+  const patch: Partial<BrandKit> = {
+    ...(Object.keys(colors).length && { colors: fullColors({ ...fullColors(kit?.colors), ...colors }) }),
+    ...(pair && { fonts: { heading: pair.heading, body: pair.body } }),
+    ...(clean.estilo_foto && { photoStyle: clean.estilo_foto }),
+    ...(clean.tom && { voice: clean.tom }),
+    ...(clean.faca && { dos: add(kit?.dos, clean.faca) }),
+    ...(clean.nao_faca && { donts: add(kit?.donts, clean.nao_faca) }),
+    confirmed: true,
+    ...(!kit?.source && { source: "manual" as const }),
+  };
+  return { label: `Identidade da Casa: ${parts.join(", ")}`, args: clean, patch };
+}
+
+/** Resumo da identidade para a ferramenta ver_identidade. */
+export function identitySummary(kit: BrandKit | null | undefined) {
+  if (!kit) return { montada: false, aviso: "a identidade da casa ainda não foi montada; o dono monta em Posts, aba Identidade da Casa" };
+  const c = fullColors(kit.colors);
+  return {
+    montada: true,
+    situacao: kit.confirmed ? "confirmada (vale nos posts)" : "sugestão ainda não confirmada (não vale nos posts)",
+    logo: Boolean(kit.logoUrl),
+    cores: { principal: c.primary, secundaria: c.secondary, destaque: c.accent, fundo: c.background, texto: c.text },
+    fontes: `${fontPairOf(kit.fonts).label} (${fontPairOf(kit.fonts).heading} + ${fontPairOf(kit.fonts).body})`,
+    estilo_foto: kit.photoStyle ?? null,
+    tom: kit.voice ?? null,
+    faca: kit.dos ?? [],
+    nao_faca: kit.donts ?? [],
+    elementos: kit.motifs ?? [],
+    temas: allThemes(kit).map((t) => `${t.name}${t.id === (defaultTheme(kit)?.id ?? "") ? " (padrão)" : ""}`),
+  };
+}
+
 /** Sugestões de estilo de foto (chips do campo guiado). */
 export const PHOTO_STYLE_HINTS = [
   "Luz natural de janela, sem flash",

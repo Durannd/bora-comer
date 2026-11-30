@@ -242,6 +242,7 @@ function modelArgs(ids: Ids): Record<string, Array<Record<string, unknown>>> {
     ajustar_avisos: [{ modo: "resumo_diario", hora: "19" }, { hora: 8 }],
     definir_canal: [{ canal: "automatico" }],
     lembrar_preferencia: [{ texto: "Nunca postar antes das 10h" }],
+    ajustar_identidade: [{ cor_principal: "#556B2F" }, { fontes: "elegante", nao_faca: "fundo bagunçado" }],
     adicionar_concorrente: [{ nome: "Brasa Burger", instagram: "@brasa.burger", site: "brasaburger.com.br" }],
   };
 }

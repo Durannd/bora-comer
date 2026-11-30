@@ -6,6 +6,8 @@ import { LOOK_IDS } from "./lib/lookTypes";
 import { LOOKS, nextLook, type LookId } from "./lib/looks";
 import { musicDecision, type Mood } from "./lib/music";
 import { applyMusicChoice } from "./music";
+import { patchBrandKit } from "./brand";
+import { brandKitPrompt, identityPatchFromArgs, identitySummary } from "./lib/brandKit";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
@@ -1508,6 +1510,10 @@ async function describeWrite(
           : `Avisos, resumo e prévias pelo ${canal === "telegram" ? "Telegram" : "WhatsApp"}`;
       return { label, args: { canal } };
     }
+    case "ajustar_identidade": {
+      const r = identityPatchFromArgs(args, (await db.get(businessId))?.brandKit);
+      return "erro" in r ? { erro: r.erro } : { label: r.label, args: r.args };
+    }
     case "lembrar_preferencia": {
       const texto = s("texto").replace(/\s+/g, " ").slice(0, 140);
       if (texto.length < 3) return { erro: "texto vazio: guarde só o que o dono disse" };
@@ -1846,6 +1852,12 @@ async function executeWrite(
       return canal === "automatico"
         ? "avisos, resumo e prévias vão pelo último canal que você usar"
         : `avisos, resumo e prévias agora vão pelo ${canal === "telegram" ? "Telegram" : "WhatsApp"}`;
+    }
+    case "ajustar_identidade": {
+      const r = identityPatchFromArgs(args, (await ctx.db.get(businessId))?.brandKit);
+      if ("erro" in r) throw new ConvexError(r.erro);
+      await patchBrandKit(ctx, businessId, r.patch);
+      return "identidade da casa ajustada: os próximos posts saem assim";
     }
     case "lembrar_preferencia": {
       const prefs = await prefsRow(ctx, businessId, userId);
@@ -2599,6 +2611,8 @@ export const loadContext = internalQuery({
       telegramUserId: msg.origin?.telegramUserId,
       // Sempre no prompt: o que o Boca pode fazer sozinho, como avisar e o que aprendeu do dono.
       prefs: prefsPromptLine(prefs, business.autoPublish),
+      // S2: Identidade da Casa (voz, faça/não faça, estilo de foto, cores) no prompt.
+      brand: brandKitPrompt(business.brandKit),
       business: { name: business.name, niche: business.niche, neighborhood: business.neighborhood, city: business.city },
       profileText: await profileTextFor(ctx.db, business._id),
       competitorNames: activeCompetitors(
@@ -3473,6 +3487,10 @@ async function runReadTool(
         })),
       };
     }
+    case "ver_identidade": {
+      const business: Doc<"businesses"> | null = await read("business");
+      return identitySummary(business?.brandKit);
+    }
     case "base_conhecimento": {
       const rows: Doc<"knowledge">[] = await read("knowledge");
       return { itens: rows.slice(0, 40).map((k) => ({ id: k._id, tipo: k.kind, texto: short(k.text, 240) })) };
@@ -3863,6 +3881,7 @@ export const respond = internalAction({
                 now: started,
                 lastTurn: context.lastTurn,
                 threadPosts: context.threadPosts,
+                brand: context.brand,
               }),
             },
           ],

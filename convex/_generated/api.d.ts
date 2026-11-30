@@ -110,6 +110,7 @@ import type * as lib_schedule from "../lib/schedule.js";
 import type * as lib_slides from "../lib/slides.js";
 import type * as lib_sources from "../lib/sources.js";
 import type * as lib_stats from "../lib/stats.js";
+import type * as lib_suggestions from "../lib/suggestions.js";
 import type * as lib_telegramLinks from "../lib/telegramLinks.js";
 import type * as lib_tenancy from "../lib/tenancy.js";
 import type * as lib_text from "../lib/text.js";
@@ -261,6 +262,7 @@ declare const fullApi: ApiFromModules<{
   "lib/slides": typeof lib_slides;
   "lib/sources": typeof lib_sources;
   "lib/stats": typeof lib_stats;
+  "lib/suggestions": typeof lib_suggestions;
   "lib/telegramLinks": typeof lib_telegramLinks;
   "lib/tenancy": typeof lib_tenancy;
   "lib/text": typeof lib_text;

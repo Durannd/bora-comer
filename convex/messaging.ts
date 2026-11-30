@@ -29,6 +29,7 @@ import { previewToken } from "./preview";
 import { transcribeAudio } from "./diary";
 import { brDayKey, digestText, isIrreversible, type DigestData } from "./lib/autonomy";
 import { parseArgs } from "./lib/copilot";
+import { suggestionKeyOf } from "./lib/suggestions";
 import { audioMime, MAX_AUDIO_BYTES } from "./lib/diary";
 import { sendEmail } from "./lib/email";
 import { hasGemini } from "./lib/gemini";
@@ -1147,6 +1148,7 @@ export const replyContext = internalQuery({
     pending: { label: string; count: number; irreversible: boolean } | null;
     formatChoice: { pedido: string; recomendado: string } | null;
     approvalChoice: { suggested: string; suggestedShort: string; suggestedDayTime: string; reason?: string } | null;
+    suggestions: string[];
     businessId: Id<"businesses">;
     userId: Id<"users">;
   } | null> => {
@@ -1171,6 +1173,8 @@ export const replyContext = internalQuery({
           irreversible: open.some((a) => isIrreversible(a.tool, parseArgs(a.args))),
         };
       })(),
+      // QA-T4: botões de sugestão só na resposta a uma pergunta (aviso automático não tem `origin`).
+      suggestions: msg.origin && msg.status === "ok" ? (msg.suggestions ?? []).flatMap((t) => suggestionKeyOf(t) ?? []) : [],
       // S1: sugestão de formato desta resposta (botões "Fazer X" / "Manter Y").
       formatChoice: msg.formatChoice ? { pedido: msg.formatChoice.pedido, recomendado: msg.formatChoice.recomendado } : null,
       approvalChoice: (() => {

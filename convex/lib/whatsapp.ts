@@ -1,5 +1,6 @@
 // WhatsApp Cloud API (Meta, Graph v23.0): lógica pura do canal do copiloto — configuração, assinatura do
 // webhook, leitura do payload, formatação das respostas e limites das mensagens interativas.
+import { isSuggestionKey } from "./suggestions";
 // O token NUNCA é registrado nem devolvido: só sai daqui no cabeçalho Authorization da Graph API.
 
 export const GRAPH_VERSION = "v23.0";
@@ -232,7 +233,9 @@ export type ReplyAction =
   // S1: resposta à sugestão de formato (o id é o próprio formato: vira o texto "Fazer carrossel"/"Manter story").
   | { kind: "formato_fazer" | "formato_manter"; format: string }
   // QA-F1: saídas do post bloqueado pela trava anti-promessa.
-  | { kind: "oferta_post" | "reescrever_post" | "forcar_post" | "forcar_post_final"; postId: string };
+  | { kind: "oferta_post" | "reescrever_post" | "forcar_post" | "forcar_post_final"; postId: string }
+  // QA-T4: botão de sugestão (o id é a chave do catálogo em lib/suggestions; o texto nunca vai no botão).
+  | { kind: "sugestao"; key: string };
 
 const PREFIX: Record<ReplyAction["kind"], string> = {
   confirmar: "ok",
@@ -251,12 +254,21 @@ const PREFIX: Record<ReplyAction["kind"], string> = {
   reescrever_post: "prw",
   forcar_post: "pov",
   forcar_post_final: "povf",
+  sugestao: "sg",
 };
 const FORMAT_IDS = ["reel", "carrossel", "foto", "post", "story"];
 
 export function replyId(action: ReplyAction): string {
   const id =
-    "messageId" in action ? action.messageId : "businessId" in action ? action.businessId : "format" in action ? action.format : action.postId;
+    "messageId" in action
+      ? action.messageId
+      : "businessId" in action
+        ? action.businessId
+        : "format" in action
+          ? action.format
+          : "key" in action
+            ? action.key
+            : action.postId;
   return `${PREFIX[action.kind]}:${id}`;
 }
 
@@ -278,6 +290,7 @@ export function parseReplyId(raw: string | undefined): ReplyAction | null {
     return { kind, messageId: id };
   if (kind === "negocio") return { kind, businessId: id };
   if (kind === "formato_fazer" || kind === "formato_manter") return FORMAT_IDS.includes(id) ? { kind, format: id } : null;
+  if (kind === "sugestao") return isSuggestionKey(id) ? { kind, key: id } : null;
   return { kind, postId: id };
 }
 

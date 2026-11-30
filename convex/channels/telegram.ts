@@ -146,7 +146,8 @@ async function send(ctx: ActionCtx, to: string, messages: OutMsg[]): Promise<Sen
   let blocked = false;
   for (const message of messages) {
     // QA-T4: cartão com botões guarda o id deles (o mesmo dos botões) para tirar os botões depois.
-    const cardRef = message.kind === "buttons" ? message.buttons[0]?.id.split(":")[1] : undefined;
+    const first = message.kind === "buttons" ? message.buttons[0]?.id : undefined;
+    const cardRef = first && !first.startsWith("sg:") ? first.split(":")[1] : undefined;
     const base = { tgUserId: to, kind: message.kind, preview: telegramPreview(message), ...(cardRef ? { cardRef } : {}) };
     if (!cfg) {
       rows.push({ ...base, status: "desligado" });

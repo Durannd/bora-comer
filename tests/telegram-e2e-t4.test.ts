@@ -370,4 +370,31 @@ describe("T4: fluxo de postagem no Telegram", () => {
     expect((await t.run((ctx) => ctx.db.get(ids.pending)))?.status).toBe("aprovacao");
     expect(w.texts().at(-1)).toMatch(/^Esse cartão foi cancelado: o post .*Smash da semana.* segue esperando o seu OK/);
   });
+
+  it("resposta sem botão vem com sugestões; tocar numa = mandar o texto dela pelo mesmo fluxo", async () => {
+    const { t, ids } = await setup();
+    let second = "";
+    const w = mockWorld([
+      () => [text("Sua nota no Google é 4,3.")],
+      (body) => {
+        second = JSON.stringify(body.contents.at(-1));
+        return [text("Bora! Sobre o que é o Reel?")];
+      },
+    ]);
+    await linkAsGuest(t, ids);
+    await send(t, msg({ text: "qual minha nota?" }));
+    await drain(t);
+    const kb = w.tg.at(-1)?.body.reply_markup as { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> };
+    const flat = kb.inline_keyboard.flat();
+    expect(flat.length).toBeGreaterThanOrEqual(2);
+    expect(flat.length).toBeLessThanOrEqual(3);
+    expect(flat.every((b) => /^sg:[a-z_]+$/.test(b.callback_data))).toBe(true);
+    // 2 posts esperando OK no setup: a fila é sugerida.
+    expect(flat.map((b) => b.text)).toContain("Ver posts esperando meu OK");
+    await send(t, click(flat[0].callback_data));
+    await drain(t);
+    expect(second).toContain(flat[0].text);
+    const userMsgs = await t.run(async (ctx) => (await ctx.db.query("chatMessages").collect()).filter((m) => m.role === "user").map((m) => m.content));
+    expect(userMsgs).toContain(flat[0].text);
+  });
 });

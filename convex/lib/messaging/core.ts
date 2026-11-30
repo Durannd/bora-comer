@@ -4,6 +4,7 @@
 import { MAX_INPUT_CHARS } from "../copilot";
 import { command, parseReplyId, replyId, splitMessage, toWhatsappText, type ReplyAction } from "../whatsapp";
 import { LIMITS, PROVIDER_LABEL, type InboundEvent, type OutMsg, type Provider } from "./types";
+import { isSuggestionKey, SUGGESTIONS } from "../suggestions";
 
 // ---------- Textos ----------
 
@@ -83,6 +84,8 @@ export function routeEvent(event: Pick<InboundEvent, "kind" | "payload">, who: {
   // S1: "Fazer carrossel" / "Manter story" é uma resposta em texto ao copiloto (ele lê a sugestão guardada).
   if (action?.kind === "formato_fazer" || action?.kind === "formato_manter")
     return { type: "text", text: formatChoiceText(action.kind, action.format) };
+  // QA-T4: botão de sugestão = o texto dela como mensagem do dono (mesmo fluxo e mesmas travas).
+  if (action?.kind === "sugestao" && isSuggestionKey(action.key)) return { type: "text", text: SUGGESTIONS[action.key].text };
   if (event.kind === "button") return { type: "stale_button" };
   switch (event.kind) {
     case "text":
@@ -231,6 +234,8 @@ export type ReplyData = {
   pending: { label: string; count: number; irreversible: boolean } | null;
   /** S1: sugestão de formato sem resposta: os botões "Fazer X" / "Manter Y". */
   formatChoice?: { pedido: string; recomendado: string } | null;
+  /** QA-T4: botões de sugestão (chaves do catálogo) para resposta sem nenhum outro botão. */
+  suggestions?: string[];
   /** P1: cartão de aprovação sem horário → as 3 opções (horário sugerido já formatado). */
   approvalChoice?: { suggested: string; suggestedShort: string; suggestedDayTime?: string; reason?: string } | null;
 };
@@ -284,6 +289,19 @@ export function replyMessages(data: ReplyData, messageId: string, provider: Prov
         { id: replyId({ kind: "formato_manter", format: choice.pedido }), title: formatChoiceText("formato_manter", choice.pedido) },
       ],
     });
+  }
+  // QA-T4: resposta sem botão nenhum ganha 2 a 3 sugestões (WhatsApp: até 3, título curto).
+  const keys = (data.suggestions ?? []).filter(isSuggestionKey).slice(0, Math.min(3, LIMITS[provider].maxButtons));
+  const tail = messages.at(-1);
+  if (!data.pending && !choice && keys.length >= 2 && tail?.kind === "text") {
+    const buttons = keys.map((k) => ({
+      id: replyId({ kind: "sugestao", key: k }),
+      title: provider === "whatsapp" ? SUGGESTIONS[k].short : SUGGESTIONS[k].text,
+    }));
+    if (tail.text.length <= 1000) {
+      messages.pop();
+      messages.push({ kind: "buttons", body: tail.text, buttons });
+    } else messages.push({ kind: "buttons", body: "Quer seguir com alguma destas?", buttons });
   }
   if (data.pending && data.approvalChoice) {
     messages.push(approvalChoiceMessage(data.approvalChoice, data.pending.label, messageId, provider));

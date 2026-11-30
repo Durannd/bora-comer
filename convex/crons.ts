@@ -19,6 +19,9 @@ crons.daily("limpeza-retencao", { hourUTC: 7, minuteUTC: 0 }, internal.scheduled
 // Avisos do copiloto no WhatsApp: resumo diário na hora de cada um (padrão 19h) e pedidos de OK.
 crons.interval("avisos-copiloto", { minutes: 15 }, internal.scheduled.noticesTick, {});
 
+// F2a (L17): pendência com horário vencido ou com a casa fechada ganha o horário sugerido de novo.
+crons.interval("horario-pendencias", { hours: 1 }, internal.posts.refreshStaleSlots, {});
+
 crons.interval("vigia-execucoes", { minutes: 10 }, internal.scheduled.watchdog, {});
 
 export default crons;

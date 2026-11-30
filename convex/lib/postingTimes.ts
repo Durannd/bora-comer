@@ -7,6 +7,7 @@
 // às 22h, pico 20h, segundo o iFood; então o post vai às 17h30). `evidencia: "nicho"` = há dado publicado do setor; `"geral"` = só há dado
 // geral de Instagram no Brasil, e a janela foi derivada do comportamento de consumo do nicho.
 import { normalizeNiche } from "./niche";
+import { fitsOpeningHours, preOpeningSlots, type OpeningHours } from "./openingHours";
 
 const MIN = 60000;
 const HOUR = 60 * MIN;
@@ -445,6 +446,8 @@ export type SuggestOptions = {
   deadline?: number;
   /** Dias à frente para procurar (padrão 7). */
   horizonDays?: number;
+  /** Horário de funcionamento (Fatos da casa): nada com a casa fechada (QA L03). */
+  hours?: OpeningHours | null;
 };
 
 const WEEKDAYS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
@@ -486,6 +489,7 @@ function pick(candidates: Candidate[], now: number, opts: SuggestOptions, base: 
   for (const c of candidates.sort((a, b) => a.at - b.at)) {
     if (out.length >= (opts.count ?? 3)) break;
     if (c.at < lead) continue;
+    if (!fitsOpeningHours(c.at, opts.hours)) continue;
     if (opts.deadline !== undefined && c.at > opts.deadline) continue;
     if (gap && (opts.occupied ?? []).some((o) => Math.abs(o - c.at) < gap)) continue;
     out.push({ ...c, label: slotLabel(c.at, now), ...base });
@@ -511,7 +515,17 @@ export function suggestSlots(niche: string | undefined | null, now: number, opts
           best: Boolean(win.best),
         });
   }
-  return pick(candidates, now, opts, { source: "nicho", evidence: profile.evidence });
+  return withPreOpening(candidates, now, opts, { source: "nicho", evidence: profile.evidence });
+}
+
+/** Sem janela que caiba no horário da casa: completa com "1 h antes de abrir" nos dias abertos. */
+function withPreOpening(candidates: Candidate[], now: number, opts: SuggestOptions, base: Pick<SuggestedSlot, "source" | "evidence">): SuggestedSlot[] {
+  const out = pick(candidates, now, opts, base);
+  if (!opts.hours || out.length >= (opts.count ?? 3)) return out;
+  const extra = preOpeningSlots(opts.hours, now, opts.horizonDays ?? 7)
+    .filter((x) => !candidates.some((c) => c.at === x.at))
+    .map((x) => ({ at: x.at, reason: x.reason, best: false }));
+  return pick([...candidates, ...extra], now, opts, base);
 }
 
 /** Mínimo de posts analisados no Instagram para confiar nos horários da própria conta. */
@@ -530,7 +544,7 @@ export function suggestFromOwnHours(preferredHours: number[], now: number, opts:
     preferredHours.forEach((hour, i) =>
       candidates.push({ at: start + d * DAY + hour * HOUR, reason: `público mais ativo na sua página (seus posts das ${hour}h recebem mais curtidas e comentários)`, best: i === 0 }),
     );
-  return pick(candidates, now, opts, { source: "perfil", evidence: "conta" });
+  return withPreOpening(candidates, now, opts, { source: "perfil", evidence: "conta" });
 }
 
 export type PostingPlan = { source: "perfil" | "nicho"; category: NicheCategory; evidence: Evidence | "conta"; slots: SuggestedSlot[] };

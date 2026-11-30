@@ -18,6 +18,7 @@ import { libraryRows } from "./media";
 import { bestSlot, weekdayLabel } from "./lib/schedule";
 import { preferredHours, publishTextOf } from "./lib/instagram";
 import { hasOwnHourData, slotLabel, suggestSlots } from "./lib/postingTimes";
+import { openingHoursFromFacts } from "./lib/openingHours";
 import { ctaPhone, cut, scrubPlaceholderPhones, stringList } from "./lib/text";
 import { diaryContextBlock, soldOutLast, soldOutMentions, usesDiary } from "./lib/diary";
 import { pickFato, ratioLabel, stripFactRefs, type Dossie, type Fato, type Formato, type Meta } from "./lib/dossie";
@@ -318,12 +319,14 @@ export const generate = internalAction({
       const social = await ctx.runQuery(internal.instagram.latestInternal, { businessId });
       // Sem volume próprio suficiente, vale a tabela de horários do nicho (convex/lib/postingTimes).
       const ownHours = preferredHours(social?.byHour);
+      // F2a (L03): horário de funcionamento (Fatos da casa); nenhuma sugestão com a casa fechada.
+      const hours = openingHoursFromFacts(knowledge.filter((k) => k.kind === "fato").map((k) => k.text));
       const ownData = hasOwnHourData(ownHours, social?.mediaAnalyzed);
       const slotNow = Date.now();
       const nicheSlot = ownData
         ? undefined
-        : suggestSlots(business.niche, slotNow, { count: 1, occupied, minGapMs: 20 * 3600000, deadline: trend?.deadline, horizonDays: 13 })[0];
-      const slot = nicheSlot?.at ?? bestSlot(slotNow, trend?.deadline, occupied, ownHours, isFoodNiche(business.niche));
+        : suggestSlots(business.niche, slotNow, { count: 1, occupied, minGapMs: 20 * 3600000, deadline: trend?.deadline, horizonDays: 13, hours })[0];
+      const slot = nicheSlot?.at ?? bestSlot(slotNow, trend?.deadline, occupied, ownHours, isFoodNiche(business.niche), hours);
       const slotReason = nicheSlot?.reason ?? (ownData ? "público mais ativo na sua página" : "prazo curto ou agenda cheia: primeiro horário livre");
       await ctx.runMutation(internal.runs.log, { runId, line: `Horário: ${slotLabel(slot, slotNow)} — ${slotReason}` });
       // Formato decidido ANTES da IA (funil por objetivo + mix da semana + o que a biblioteca permite).

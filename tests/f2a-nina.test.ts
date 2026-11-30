@@ -82,7 +82,14 @@ async function world() {
   const t = convexTest(schema, modules);
   const businessId: Id<"businesses"> = await t.run(async (ctx) => {
     const { seedDemo } = await import("../convex/seed");
-    return seedDemo(ctx);
+    const id = await seedDemo(ctx);
+    // A análise da mídia da demo roda agendada: aqui ela já vem pronta (sem corrida com o agendador).
+    for (const m of await ctx.db
+      .query("media")
+      .withIndex("by_business", (q) => q.eq("businessId", id))
+      .collect())
+      await ctx.db.patch(m._id, { status: "pronto" });
+    return id;
   });
   return { t, businessId };
 }

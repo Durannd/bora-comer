@@ -16,6 +16,7 @@ import { listData as listInsights } from "./insights";
 import { latestData as instagramLatest } from "./instagram";
 import { preferredHours } from "./lib/instagram";
 import { NICHE_TIMES, postingPlan } from "./lib/postingTimes";
+import { openingHoursFromFacts } from "./lib/openingHours";
 import { integrationStatusList } from "./integrations";
 import { listKnowledge } from "./knowledge";
 import { listData as listCreators } from "./parcerias";
@@ -2903,14 +2904,19 @@ async function runReadTool(
       return compactJobs(data.jobs, data.runningAgents);
     }
     case "melhores_horarios": {
-      const [business, insta] = await Promise.all([read("business"), read("instagram")]);
+      const [business, insta, knowledge] = await Promise.all([read("business"), read("instagram"), read("knowledge")]);
       const snap = insta.latest;
-      const plan = postingPlan({
-        niche: business?.niche,
-        now: Date.now(),
-        preferredHours: preferredHours(snap?.byHour),
-        mediaAnalyzed: snap?.mediaAnalyzed,
-      });
+      // F2a (L03): só horários com a casa aberta (Fatos da casa).
+      const hours = openingHoursFromFacts((knowledge as Array<{ kind: string; text: string }>).filter((k) => k.kind === "fato").map((k) => k.text));
+      const plan = postingPlan(
+        {
+          niche: business?.niche,
+          now: Date.now(),
+          preferredHours: preferredHours(snap?.byHour),
+          mediaAnalyzed: snap?.mediaAnalyzed,
+        },
+        { hours },
+      );
       return {
         fonte: plan.source === "perfil" ? "dados da sua página no Instagram" : `tabela do nicho (${NICHE_TIMES[plan.category].plural})`,
         nicho: plan.category,

@@ -12,6 +12,7 @@ import { geminiGrounded, geminiJson, hasGemini } from "./lib/gemini";
 import { guardPlanItem, inventedPromises, type GuardablePlanItem } from "./lib/guards";
 import { profileTextOf } from "./lib/instagram";
 import { isServiceRule } from "./lib/serviceRule";
+import { noDashes } from "./lib/writingStyle";
 import { consumeBudget, libraryProblem, toUserError } from "./lib/protect";
 import { docMutation, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
 import { isFoodNiche, offerNoun } from "./lib/niche";
@@ -112,7 +113,8 @@ export const upsertFaq = internalMutation({
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
       .collect();
     const found = rows.find((r) => r.question.trim().toLowerCase() === question.trim().toLowerCase());
-    const patch = { answer, updatedAt: Date.now(), ...(postId ? { postId } : {}) };
+    // M4: a resposta vai para /n/[slug], llms.txt e JSON-LD: sem travessão.
+    const patch = { answer: noDashes(answer), updatedAt: Date.now(), ...(postId ? { postId } : {}) };
     if (found) {
       // Resposta já publicada pelo dono não volta a rascunho sozinha: só ganha o post novo.
       await ctx.db.patch(found._id, found.status === "publicada" ? { updatedAt: patch.updatedAt, ...(postId ? { postId } : {}) } : patch);

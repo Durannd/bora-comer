@@ -288,9 +288,9 @@ export const generate = internalAction({
       const brief = directed
         ? `${directed}${asked ? ` (pedido do dono: ${asked})` : ""}`
         : trend
-          ? `${trend.label} — ${trend.angle}${asked ? ` (pedido do dono: ${asked})` : ""}`
+          ? `${trend.label}: ${trend.angle}${asked ? ` (pedido do dono: ${asked})` : ""}`
           : insight
-            ? `${insight.title} — ${insight.detail}${asked ? ` (pedido do dono: ${asked})` : ""}`
+            ? `${insight.title}: ${insight.detail}${asked ? ` (pedido do dono: ${asked})` : ""}`
             : asked
               ? asked
               : highlight
@@ -503,7 +503,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
           let end = m.kind === "video" ? Math.max(start + 0.8, t.end) : Math.min(4, Math.max(1.2, t.end - t.start || 2.5));
           if (m.kind === "video" && m.durationSec) end = Math.min(end, m.durationSec);
           const safeStart = Math.min(start, Math.max(0, end - 0.8));
-          return { mediaId: m._id, start: safeStart, end, overlay: cut(t.overlay, 60) };
+          return { mediaId: m._id, start: safeStart, end, overlay: cut(noDashes(t.overlay), 60) };
         });
       if (!takes.length) throw new ConvexError("O roteiro não usou nenhuma mídia válida da biblioteca. Tente de novo.");
 
@@ -514,8 +514,11 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       // QA-F1: a MESMA trava da publicação (regra → cadastro/canal → juiz), sobre o texto como vai ser gravado.
       // Promessa inventada: a Nina reescreve a frase (uma tentativa) antes de pôr na fila — o dono não recebe
       // um post que vai ser bloqueado. O veredito fica no cache e a publicação reaproveita.
-      script.caption = scrubPlaceholderPhones(cut(script.caption, 900));
-      script.hook = cut(script.hook, 140);
+      // M4: texto que vai a público sem travessão (legenda, gancho, título, chamada).
+      script.caption = scrubPlaceholderPhones(cut(noDashes(script.caption), 900));
+      script.hook = cut(noDashes(script.hook), 140);
+      script.title = noDashes(script.title);
+      script.ctaText = noDashes(script.ctaText);
       const hashtags = stringList(script.hashtags, 6, 40).map((h) => (h.startsWith("#") ? h : `#${h}`));
       const guardProfile = guardProfileOf(business, knowledge);
       const gated = () => publishTextOf({ caption: script.caption, hook: script.hook, hashtags, takes });

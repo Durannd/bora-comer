@@ -4,7 +4,24 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { arrayBufferToBase64 } from "./lib/base64";
-import { geminiJson, hasGemini } from "./lib/gemini";
+import { geminiJson, hasGemini, isRetryable } from "./lib/gemini";
+import {
+  analysisDelayMs,
+  cleanTags,
+  fileProblem,
+  friendlyAnalysisError,
+  linkToMenu,
+  MAX_ANALYSIS_ATTEMPTS,
+  MAX_MEDIA_BYTES,
+  mediaMime,
+  retryDelayMs,
+  savedInGalleryText,
+  shotKeys,
+  shotsOf,
+  STUCK_AFTER_MS,
+  usableMedia,
+  vocabularyHint,
+} from "./lib/gallery";
 import { isFoodNiche } from "./lib/niche";
 import { consumeBudget } from "./lib/protect";
 import {
@@ -21,8 +38,8 @@ import { cut, normalizeTag, stringList } from "./lib/text";
 import { DEMO_MEDIA, fallbackScenes, isDemoMediaPath, stockDescription } from "./lib/demoMedia";
 import { usageFromPosts } from "./lib/rotation";
 
-// base64 cresce ~33% e o Gemini aceita ~20 MB por request inline → ~14 MB de arquivo.
-const MAX_INLINE_BYTES = 14 * 1024 * 1024;
+// base64 cresce ~33% e o Gemini aceita ~20 MB por request inline → ~14 MB de arquivo (lib/gallery).
+const MAX_INLINE_BYTES = MAX_MEDIA_BYTES;
 
 /** Teto de mídias por negócio: a demo é pública (qualquer visitante sobe arquivo), então é bem menor. */
 export function mediaCap(isDemo: boolean): number {
@@ -92,35 +109,48 @@ export const create = tenantMutation({
     contentType: v.string(),
     durationSec: v.optional(v.number()),
   },
-  handler: async (ctx, args) => insertLibraryMedia(ctx, ctx.tenant, args),
+  // Devolve o id da mídia; se o mesmo conteúdo já estava na galeria, o id da que já existe.
+  handler: async (ctx, args) => (await insertLibraryMedia(ctx, ctx.tenant, args)).mediaId,
 });
 
+type MediaOrigin = { provider: "whatsapp" | "telegram"; to: string };
+
 /**
- * Arquivo já no storage → mídia da biblioteca (tela do Estúdio e WhatsApp): confere o arquivo, os tetos,
- * o orçamento e agenda a análise da Nina. Quem chama já verificou a membership (e a capacidade).
+ * Arquivo já no storage → mídia da biblioteca (tela do Estúdio e WhatsApp/Telegram): confere tipo e
+ * tamanho, deduplica pelo conteúdo (sha256 do storage), os tetos, o orçamento e agenda a análise da Nina
+ * escalonada. Quem chama já verificou a membership (e a capacidade).
  */
 export async function insertLibraryMedia(
   ctx: MutationCtx,
   tenant: Tenant,
-  args: { storageId: Id<"_storage">; filename: string; contentType: string; durationSec?: number },
-): Promise<Id<"media">> {
+  args: { storageId: Id<"_storage">; filename: string; contentType: string; durationSec?: number; origin?: MediaOrigin },
+): Promise<{ mediaId: Id<"media">; duplicate: boolean }> {
   const businessId = tenant.businessId;
-  const kind = args.contentType.startsWith("video/") ? "video" : "image";
-  if (!args.contentType.startsWith("video/") && !args.contentType.startsWith("image/"))
-    throw new ConvexError("Envie apenas fotos ou vídeos.");
+  const contentType = mediaMime(args.filename, args.contentType);
   // O arquivo precisa existir e não pode já pertencer a outro negócio.
-  if (!(await ctx.db.system.get(args.storageId))) throw new ConvexError("Arquivo não encontrado. Envie de novo.");
+  const file = await ctx.db.system.get(args.storageId);
+  if (!file) throw new ConvexError("Arquivo não encontrado. Envie de novo.");
   const reused = await ctx.db
     .query("media")
     .withIndex("by_storage", (q) => q.eq("storageId", args.storageId))
     .first();
   if (reused && (reused.businessId !== businessId || !visibleToViewer(reused.uploaderUserId, tenant.userId)))
     throw new ConvexError("Arquivo não encontrado. Envie de novo.");
-  // O mesmo arquivo não vira duas mídias (cada mídia custa uma análise do Gemini).
-  if (reused) return reused._id;
+  if (reused) return { mediaId: reused._id, duplicate: true };
+  // Tipo e tamanho ANTES de cobrar: arquivo que a Nina não consegue assistir nem entra. (O erro desfaz a
+  // mutation inteira, então quem chama apaga o arquivo: o canal já faz; a tela confere antes de subir.)
+  const problem = fileProblem(contentType, file.size);
+  if (problem) throw new ConvexError(problem);
+  const kind = contentType.startsWith("video/") ? "video" : "image";
   const isDemo = Boolean(tenant.business.isDemo);
   const guest = guestOwnerOf(tenant);
   const rows = await mediaRows(ctx, businessId, mediaCap(isDemo));
+  // O mesmo conteúdo não vira duas mídias (cada mídia custa uma análise do Gemini): devolve a que já existe.
+  const same = file.sha256 ? rows.find((m) => m.sha256 === file.sha256 && visibleToViewer(m.uploaderUserId, tenant.userId)) : undefined;
+  if (same) {
+    await ctx.storage.delete(args.storageId);
+    return { mediaId: same._id, duplicate: true };
+  }
   if (isDemo) assertDemoCaps(rows, guest);
   else if (rows.length >= mediaCap(false)) throw new ConvexError(capMessage(false));
   await consumeBudget(ctx, businessId, 1);
@@ -128,15 +158,20 @@ export async function insertLibraryMedia(
     businessId,
     storageId: args.storageId,
     filename: args.filename.slice(0, 200),
-    contentType: args.contentType,
+    contentType,
     durationSec: args.durationSec,
     kind,
     status: "pendente",
     createdAt: Date.now(),
     uploaderUserId: guest,
+    sha256: file.sha256,
+    attempts: 0,
+    origin: args.origin,
   });
-  await ctx.scheduler.runAfter(0, internal.media.analyze, { mediaId });
-  return mediaId;
+  // Fila: 10 arquivos de uma vez não viram 10 chamadas simultâneas ao Gemini (que devolve 429).
+  const queued = rows.filter((m) => m.status === "pendente" || m.status === "analisando").length;
+  await ctx.scheduler.runAfter(analysisDelayMs(queued), internal.media.analyze, { mediaId });
+  return { mediaId, duplicate: false };
 }
 
 export const list = tenantQuery({
@@ -154,7 +189,8 @@ export const count = tenantQuery({
   args: {},
   handler: async (ctx, { businessId }) => {
     const rows = await libraryRows(ctx, businessId, ctx.tenant.userId);
-    const ready = rows.filter((m) => m.status === "pronto").length;
+    // "Não usar" fica na tela (para desfazer), mas não conta como mídia que a Nina pode usar.
+    const ready = rows.filter(usableMedia).length;
     const guest = guestOwnerOf(ctx.tenant);
     return {
       total: rows.length,
@@ -226,11 +262,13 @@ export const remove = docMutation(
   args: {},
   handler: async (ctx, { mediaId }) => {
     const m = ctx.doc;
+    if (!visibleToViewer(m.uploaderUserId, ctx.tenant.userId)) throw new ConvexError("Item não encontrado.");
     if (m.storageId) await ctx.storage.delete(m.storageId);
     await ctx.db.delete(mediaId);
   },
 });
 
+/** "Tentar de novo": zera as tentativas e volta para a fila (também destrava análise presa). */
 export const reanalyze = docMutation(
   "media",
   "mediaId",
@@ -240,14 +278,149 @@ export const reanalyze = docMutation(
   handler: async (ctx, { mediaId }) => {
     if (!visibleToViewer(ctx.doc.uploaderUserId, ctx.tenant.userId)) throw new ConvexError("Item não encontrado.");
     await consumeBudget(ctx, ctx.doc.businessId, 1);
-    await ctx.db.patch(mediaId, { status: "pendente", error: undefined });
+    await ctx.db.patch(mediaId, { status: "pendente", error: undefined, attempts: 0, analysisStartedAt: undefined });
     await ctx.scheduler.runAfter(0, internal.media.analyze, { mediaId });
+  },
+});
+
+/**
+ * Correção do dono: o nome do prato/produto, as tags, a descrição e as cenas. Fica marcada (`ownerEdited`):
+ * a reanálise não apaga, e os nomes corrigidos entram no vocabulário das próximas análises.
+ */
+export const correct = docMutation(
+  "media",
+  "mediaId",
+)({
+  perm: "midia_enviar",
+  args: {
+    description: v.optional(v.string()),
+    tags: v.optional(v.array(v.string())),
+    dishes: v.optional(v.array(v.string())),
+    shots: v.optional(v.array(v.string())),
+  },
+  handler: async (ctx, { mediaId, description, tags, dishes, shots }) => {
+    if (!visibleToViewer(ctx.doc.uploaderUserId, ctx.tenant.userId)) throw new ConvexError("Item não encontrado.");
+    const keys = shotKeys(ctx.tenant.business.niche);
+    await ctx.db.patch(mediaId, {
+      ownerEdited: true,
+      ...(description !== undefined ? { description: cut(description.trim(), 300) } : {}),
+      ...(tags ? { tags: cleanTags(tags) } : {}),
+      ...(dishes ? { dishes: linkToMenu(stringList(dishes, 6, 60), ctx.tenant.business.menuHighlights ?? []) } : {}),
+      ...(shots ? { shots: [...new Set(shots.filter((k) => keys.includes(k)))] } : {}),
+    });
+  },
+});
+
+/** "Não usar": a mídia fica na galeria (dá para desfazer), mas a Nina deixa de pôr em posts. */
+export const setExcluded = docMutation(
+  "media",
+  "mediaId",
+)({
+  perm: "midia_enviar",
+  args: { excluded: v.boolean() },
+  handler: async (ctx, { mediaId, excluded }) => {
+    if (!visibleToViewer(ctx.doc.uploaderUserId, ctx.tenant.userId)) throw new ConvexError("Item não encontrado.");
+    await ctx.db.patch(mediaId, { excluded: excluded || undefined });
   },
 });
 
 export const getInternal = internalQuery({
   args: { mediaId: v.id("media") },
   handler: async (ctx, { mediaId }) => ctx.db.get(mediaId),
+});
+
+/** O que a análise precisa além da mídia: nicho, cardápio e os nomes que o dono já corrigiu. */
+export const analysisContext = internalQuery({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }) => {
+    const business = await ctx.db.get(businessId);
+    const recent = await ctx.db
+      .query("media")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .take(200);
+    const corrected = recent
+      .filter((m) => m.ownerEdited && !m.uploaderUserId)
+      .slice(0, 10)
+      .map((m) => m.dishes ?? []);
+    return { niche: business?.niche ?? "", menu: business?.menuHighlights ?? [], corrected };
+  },
+});
+
+/** Começo da análise: marca "analisando", conta a tentativa e agenda o vigia. Null = nada a fazer. */
+export const startAnalysis = internalMutation({
+  args: { mediaId: v.id("media") },
+  handler: async (ctx, { mediaId }): Promise<number | null> => {
+    const m = await ctx.db.get(mediaId);
+    if (!m || m.status === "pronto") return null;
+    const attempt = (m.attempts ?? 0) + 1;
+    await ctx.db.patch(mediaId, { status: "analisando", attempts: attempt, analysisStartedAt: Date.now(), error: undefined });
+    await ctx.scheduler.runAfter(STUCK_AFTER_MS, internal.media.watchdog, { mediaId, attempt });
+    return attempt;
+  },
+});
+
+/** Falha da análise: retentativa agendada com espera crescente, ou "erro" com motivo que o dono entende. */
+export const failAnalysis = internalMutation({
+  args: { mediaId: v.id("media"), attempt: v.number(), raw: v.string(), retryable: v.boolean() },
+  handler: async (ctx, { mediaId, attempt, raw, retryable }) => {
+    const m = await ctx.db.get(mediaId);
+    if (!m || m.attempts !== attempt || m.status === "pronto") return;
+    const delay = retryable ? retryDelayMs(attempt + 1) : null;
+    if (delay !== null) {
+      await ctx.db.patch(mediaId, { status: "pendente", analysisStartedAt: undefined });
+      await ctx.scheduler.runAfter(delay, internal.media.analyze, { mediaId });
+      return;
+    }
+    await ctx.db.patch(mediaId, { status: "erro", error: friendlyAnalysisError(raw), analysisStartedAt: undefined });
+  },
+});
+
+/** Vigia: a action caiu sem gravar nada (timeout, deploy) e a mídia ficou presa em "analisando". */
+export const watchdog = internalMutation({
+  args: { mediaId: v.id("media"), attempt: v.number() },
+  handler: async (ctx, { mediaId, attempt }) => {
+    const m = await ctx.db.get(mediaId);
+    if (!m || m.status !== "analisando" || m.attempts !== attempt) return;
+    if (attempt < MAX_ANALYSIS_ATTEMPTS) {
+      await ctx.db.patch(mediaId, { status: "pendente", analysisStartedAt: undefined });
+      await ctx.scheduler.runAfter(0, internal.media.analyze, { mediaId });
+      return;
+    }
+    await ctx.db.patch(mediaId, { status: "erro", error: friendlyAnalysisError("travou"), analysisStartedAt: undefined });
+  },
+});
+
+/** Análise pronta. Correção do dono vale mais que a da Nina; quem mandou pelo chat recebe a confirmação. */
+export const finishAnalysis = internalMutation({
+  args: {
+    mediaId: v.id("media"),
+    patch: v.object({
+      description: v.string(),
+      tags: v.array(v.string()),
+      dishes: v.array(v.string()),
+      shots: v.optional(v.array(v.string())),
+      quality: v.number(),
+      scenes: v.array(v.object({ start: v.number(), end: v.number(), description: v.string(), score: v.number() })),
+    }),
+  },
+  handler: async (ctx, { mediaId, patch }) => {
+    const m = await ctx.db.get(mediaId);
+    if (!m) return;
+    const kept = m.ownerEdited
+      ? { description: m.description ?? patch.description, tags: m.tags ?? patch.tags, dishes: m.dishes ?? patch.dishes, shots: m.shots ?? patch.shots }
+      : {};
+    const notify = m.origin && m.status !== "pronto" ? m.origin : null;
+    await ctx.db.patch(mediaId, { ...patch, ...kept, status: "pronto", error: undefined, analysisStartedAt: undefined });
+    if (notify) {
+      const fresh = (await ctx.db.get(mediaId))!;
+      await ctx.scheduler.runAfter(0, internal.messaging.sendNotice, {
+        provider: notify.provider,
+        to: notify.to,
+        text: savedInGalleryText(fresh),
+      });
+    }
+  },
 });
 
 export const patchInternal = internalMutation({
@@ -268,11 +441,12 @@ export const patchInternal = internalMutation({
 
 const schema = {
   type: "OBJECT",
-  required: ["description", "tags", "dishes", "quality", "scenes"],
+  required: ["description", "tags", "dishes", "shots", "quality", "scenes"],
   properties: {
     description: { type: "STRING" },
     tags: { type: "ARRAY", items: { type: "STRING" } },
     dishes: { type: "ARRAY", items: { type: "STRING" } },
+    shots: { type: "ARRAY", items: { type: "STRING" } },
     quality: { type: "NUMBER" },
     scenes: {
       type: "ARRAY",
@@ -320,7 +494,6 @@ function stockCatalogPatch(media: Doc<"media">) {
   const item = DEMO_MEDIA.find((d) => `/demo-media/${d.file}` === media.publicPath);
   const description = stockDescription(item?.description ?? media.description ?? media.filename);
   return {
-    status: "pronto" as const,
     description,
     tags: item?.tags ?? media.tags ?? ["exemplo"],
     dishes: item?.dishes ?? media.dishes ?? [],
@@ -330,32 +503,48 @@ function stockCatalogPatch(media: Doc<"media">) {
 }
 
 /** Prompt de catalogação: exemplos de comida (chapa, queijo puxando) só para nicho de comida. */
-function catalogPrompt(food: boolean): string {
+function catalogPrompt(food: boolean, shots: string[], vocabulary: string): string {
   const tags = food
     ? "chapa, smash, queijo derretendo, salão cheio, equipe, close, mãos, fachada, luz natural, bastidor"
     : "produto em close, vitrine, equipe, atendimento, mãos, fachada, luz natural, bastidor, antes, depois";
   const wow = food ? "queijo puxando" : "antes e depois, produto em ação";
-  return `Você é Nina, editora de vídeo de ${food ? "um restaurante" : "um pequeno negócio local"}. Analise a mídia REAL enviada pelo dono para catalogar a biblioteca. description: 1 frase objetiva do que aparece. tags: 5 a 10 tags curtas em português minúsculo (ex.: ${tags}). dishes: ${food ? "pratos/produtos" : "produtos ou serviços"} visíveis. quality: 0 a 10 considerando foco, luz, enquadramento vertical e ${food ? "apetite visual" : "apelo visual"}. scenes: para VÍDEO, liste de 2 a 6 trechos com start/end em segundos e score 0 a 1 de potencial para Reels (movimento, close, momento 'uau' como ${wow}); para FOTO, scenes = [].`;
+  return `Você é Nina, editora de vídeo de ${food ? "um restaurante" : "um pequeno negócio local"}. Analise a mídia REAL enviada pelo dono para catalogar a biblioteca. description: 1 frase objetiva do que aparece. tags: 5 a 10 tags curtas em português minúsculo (ex.: ${tags}). dishes: ${food ? "pratos/produtos" : "produtos ou serviços"} visíveis (vazio se não aparece nenhum).${vocabulary} shots: quais destes tipos de cena a mídia mostra, só desta lista: ${shots.join(", ")}. quality: 0 a 10 considerando foco, luz, enquadramento vertical e ${food ? "apetite visual" : "apelo visual"}. scenes: para VÍDEO, liste de 2 a 6 trechos com start/end em segundos e score 0 a 1 de potencial para Reels (movimento, close, momento 'uau' como ${wow}); em vídeo longo, escolha os melhores trechos de até 8 s; para FOTO, scenes = [].`;
 }
+
+type Analysis = {
+  description: string;
+  tags: string[];
+  dishes: string[];
+  shots?: string[];
+  quality: number;
+  scenes: Array<{ start: number; end: number; description: string; score: number }>;
+};
 
 export const analyze = internalAction({
   args: { mediaId: v.id("media") },
   handler: async (ctx, { mediaId }) => {
     const media = await ctx.runQuery(internal.media.getInternal, { mediaId });
     if (!media) return;
+    const attempt = await ctx.runMutation(internal.media.startAnalysis, { mediaId });
+    if (attempt === null) return;
     const runId = await ctx.runMutation(internal.runs.start, {
       businessId: media.businessId,
       agent: "nina",
       task: `Assistindo "${media.filename}"`,
     });
-    await ctx.runMutation(internal.media.patchInternal, { mediaId, patch: { status: "analisando" } });
+    const info = await ctx.runQuery(internal.media.analysisContext, { businessId: media.businessId });
+    const finish = (patch: Analysis) =>
+      ctx.runMutation(internal.media.finishAnalysis, {
+        mediaId,
+        patch: { ...patch, shots: patch.shots ?? shotsOf({ ...media, ...patch, shots: undefined }, info.niche) },
+      });
     try {
       // Banco de imagens da demo (public/demo-media): rotulado "exemplo" e, sem Gemini ou sem como baixar
       // o arquivo, catalogado pelo que foi curado no seed (lib/demoMedia).
       const stock = !media.storageId && isDemoMediaPath(media.publicPath);
       const stockBytes = stock && hasGemini() ? await fetchDemoFile(media.publicPath!) : null;
       if (stock && !stockBytes) {
-        await ctx.runMutation(internal.media.patchInternal, { mediaId, patch: stockCatalogPatch(media) });
+        await finish(stockCatalogPatch(media));
         await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Banco de imagens: catálogo da demo" });
         return;
       }
@@ -363,19 +552,13 @@ export const analyze = internalAction({
         const base = normalizeTag(media.filename.replace(/\.[a-z0-9]+$/i, ""))
           .split(" ")
           .filter((w) => w.length > 2);
-        await ctx.runMutation(internal.media.patchInternal, {
-          mediaId,
-          patch: {
-            status: "pronto",
-            description: "Tags geradas pelo nome do arquivo (sem Gemini).",
-            tags: base.length ? base : ["geral"],
-            dishes: [],
-            quality: 6,
-            scenes:
-              media.kind === "video"
-                ? [{ start: 0, end: Math.min(media.durationSec ?? 5, 5), description: "Trecho inicial", score: 0.5 }]
-                : [],
-          },
+        await finish({
+          description: "Tags geradas pelo nome do arquivo (sem Gemini).",
+          tags: base.length ? base : ["geral"],
+          dishes: [],
+          quality: 6,
+          scenes:
+            media.kind === "video" ? [{ start: 0, end: Math.min(media.durationSec ?? 5, 5), description: "Trecho inicial", score: 0.5 }] : [],
         });
         await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Tagueado pelo nome do arquivo" });
         return;
@@ -388,16 +571,10 @@ export const analyze = internalAction({
         bytes = await blob.arrayBuffer();
       }
       const data = arrayBufferToBase64(bytes);
-      const business = await ctx.runQuery(internal.businesses.get, { businessId: media.businessId }).catch(() => null);
-      const food = isFoodNiche(business?.niche);
-      const out = await geminiJson<{
-        description: string;
-        tags: string[];
-        dishes: string[];
-        quality: number;
-        scenes: Array<{ start: number; end: number; description: string; score: number }>;
-      }>({
-        system: catalogPrompt(food),
+      const food = isFoodNiche(info.niche);
+      const keys = shotKeys(info.niche);
+      const out = await geminiJson<Analysis>({
+        system: catalogPrompt(food, keys, vocabularyHint(info.menu, info.corrected)),
         parts: [{ inlineData: { mimeType: media.contentType, data } }, { text: `Arquivo: ${media.filename}. Tipo: ${media.kind}.` }],
         schema,
         temperature: 0.1,
@@ -415,27 +592,26 @@ export const analyze = internalAction({
                 score: Math.min(1, Math.max(0, s.score)),
               }))
           : [];
-      await ctx.runMutation(internal.media.patchInternal, {
-        mediaId,
-        patch: {
-          status: "pronto",
-          description: stock ? stockDescription(cut(out.description, 260)) : cut(out.description, 300),
-          tags: stringList(out.tags, 10, 40).map((t) => t.toLowerCase()),
-          dishes: stringList(out.dishes, 6, 60),
-          quality: Math.min(10, Math.max(0, Number(out.quality) || 0)),
-          scenes,
-        },
+      await finish({
+        description: stock ? stockDescription(cut(out.description, 260)) : cut(out.description, 300),
+        tags: stringList(out.tags, 10, 40).map((t) => t.toLowerCase()),
+        // Prato ligado ao cardápio: "smash duplo" vira o nome que está no cardápio.
+        dishes: linkToMenu(stringList(out.dishes, 6, 60), info.menu),
+        shots: (out.shots ?? []).filter((k) => keys.includes(k)),
+        quality: Math.min(10, Math.max(0, Number(out.quality) || 0)),
+        scenes,
       });
       await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: cut(out.description, 160) });
     } catch (error) {
       // Banco de imagens da demo nunca vira card de erro: se o Gemini falhar, fica o catálogo curado.
       if (!media.storageId && isDemoMediaPath(media.publicPath)) {
-        await ctx.runMutation(internal.media.patchInternal, { mediaId, patch: stockCatalogPatch(media) });
+        await finish(stockCatalogPatch(media));
         await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Banco de imagens: catálogo da demo" });
         return;
       }
-      await ctx.runMutation(internal.media.patchInternal, { mediaId, patch: { status: "erro", error: (error as Error).message } });
-      await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: (error as Error).message });
+      const raw = (error as Error).message ?? String(error);
+      await ctx.runMutation(internal.media.failAnalysis, { mediaId, attempt, raw: raw.slice(0, 500), retryable: isRetryable(error) });
+      await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: friendlyAnalysisError(raw) });
     }
   },
 });

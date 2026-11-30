@@ -273,6 +273,15 @@ export default defineSchema({
     // Rodízio (convex/lib/rotation): quantos posts aprovados usaram esta mídia e quando foi a última vez.
     usageCount: v.optional(v.number()),
     lastUsedAt: v.optional(v.number()),
+    // Galeria (convex/lib/gallery): hash do conteúdo (deduplicação), tentativas e início da análise
+    // (retentativa e vigia), cenas cobertas (o que falta), "não usar", correção do dono e de onde veio.
+    sha256: v.optional(v.string()),
+    attempts: v.optional(v.number()),
+    analysisStartedAt: v.optional(v.number()),
+    shots: v.optional(v.array(v.string())),
+    excluded: v.optional(v.boolean()),
+    ownerEdited: v.optional(v.boolean()),
+    origin: v.optional(v.object({ provider: v.union(v.literal("whatsapp"), v.literal("telegram")), to: v.string() })),
   })
     .index("by_business", ["businessId", "createdAt"])
     .index("by_storage", ["storageId"]),

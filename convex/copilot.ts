@@ -78,6 +78,7 @@ import {
   type GeminiContent,
 } from "./lib/copilot";
 import { consumeBudget, EMPTY_LIBRARY_MESSAGE, LIBRARY_ANALYZING_MESSAGE, libraryProblem } from "./lib/protect";
+import { missingShots, usableMedia } from "./lib/gallery";
 import {
   ambiguousBatchQuestion,
   ensureCardAsk,
@@ -797,8 +798,8 @@ const isAgent = (a: string): a is AgentName => (AGENTS as readonly string[]).inc
 /** Formato pedido no copiloto → formato do post (posts.format). Story ainda não existe: segue nos extras. */
 const FORMAT_OF: Record<string, "reel" | "carrossel" | "foto" | undefined> = { reel: "reel", carrossel: "carrossel", post: "foto" };
 /** S1: mídias PRONTAS que quem pediu enxerga, por tipo (o que a biblioteca permite fazer). */
-const libraryOf = (media: Array<Pick<Doc<"media">, "kind" | "status">>): Biblioteca => {
-  const ready = media.filter((m) => m.status === "pronto");
+const libraryOf = (media: Array<Pick<Doc<"media">, "kind" | "status" | "excluded">>): Biblioteca => {
+  const ready = media.filter(usableMedia);
   return { images: ready.filter((m) => m.kind !== "video").length, videos: ready.filter((m) => m.kind === "video").length };
 };
 const KNOWLEDGE_LABEL: Record<string, string> = { oferta: "oferta", fato: "fato", nao_fazer: "o que nunca dizer", historia: "história" };
@@ -879,7 +880,7 @@ async function describeWrite(
           .withIndex("by_business", (q) => q.eq("businessId", businessId))
           .collect()
       ).filter((m) => visibleToViewer(m.uploaderUserId, userId));
-      const problem = libraryProblem({ total: media.length, ready: media.filter((m) => m.status === "pronto").length });
+      const problem = libraryProblem({ total: media.length, ready: media.filter(usableMedia).length });
       if (problem) return { erro: problem, final: true };
       const out: Record<string, unknown> = {};
       let label = "Pedir à Nina um roteiro de post com a sua mídia real (custa 2 unidades do orçamento da demo)";
@@ -983,7 +984,7 @@ async function describeWrite(
             .withIndex("by_business", (q) => q.eq("businessId", businessId))
             .collect()
         ).filter((m) => visibleToViewer(m.uploaderUserId, userId));
-        const problem = libraryProblem({ total: media.length, ready: media.filter((m) => m.status === "pronto").length });
+        const problem = libraryProblem({ total: media.length, ready: media.filter(usableMedia).length });
         if (problem) return { erro: problem, final: true };
       }
       return { label: `Rodar agora: ${AGENT_LABEL[agente]}`, args: { agente } };
@@ -2842,14 +2843,17 @@ async function runReadTool(
         .map((m) => ({
           id: m._id,
           tipo: m.kind,
-          status: m.status,
+          status: m.excluded ? "nao_usar" : m.status,
           origem: m.publicPath ? "banco de imagens (exemplo)" : "do próprio negócio",
           descricao: short(m.description ?? m.filename, 160),
           produtos: (m.dishes ?? []).slice(0, 5),
           qualidade: m.quality ?? null,
           duracao_s: m.durationSec ?? null,
         }));
-      return paginate(items, args);
+      // O que falta na galeria: a Nina pede ao dono ("me manda uma foto da equipe").
+      const business: Doc<"businesses"> | null = await read("business");
+      const faltam = missingShots(rows, business?.niche);
+      return { ...paginate(items, args), faltam_fotos_de: faltam };
     }
     case "detalhe_post": {
       const rows = await read("posts");

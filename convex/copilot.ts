@@ -44,7 +44,6 @@ import {
   recentWorkLine,
   type RecentWorkInput,
   fairRatingComparison,
-  followUpSuggestions,
   MAX_OUTPUT_TOKENS,
   trimToLastSentence,
   dropPhantomCardMention,
@@ -117,6 +116,7 @@ import {
   suggestedSlot,
   type ApprovalChoice,
 } from "./posts";
+import { SUGGESTIONS, suggestionsFor } from "./lib/suggestions";
 import { ASK_WHEN_TEXT, brtHour, formatWhenBr, MAX_AHEAD_MS, MIN_LEAD_MS, parseWhenPtBr, whenRetryText, type WhenResult } from "./lib/schedule";
 import { moveWorkOrder } from "./workOrders";
 import { libraryRows } from "./media";
@@ -418,6 +418,8 @@ async function cancelOpenCard(
   if (!tenant) return;
   try {
     await resolvePendingAction(ctx, { msg: last, thread, tenant, accept: false, ...who });
+    // Os botões do cartão cancelado saem do Telegram (no WhatsApp o clique velho responde o estado).
+    await ctx.scheduler.runAfter(0, internal.messaging.retireCards, { refs: [last._id] });
   } catch {
     // Cartão de outra pessoa/conta: fica como está (o modelo responde normalmente).
   }
@@ -2105,9 +2107,34 @@ export const loadContext = internalQuery({
           .order("desc")
           .take(30)
       ).filter((r) => r.status === "rodando" && r.startedAt > Date.now() - 12 * 60000).length,
+      // QA-T4: estado para os botões de sugestão (o que está pendente agora).
+      suggestState: await suggestStateOf(ctx, business._id, thread.userId),
     };
   },
 });
+
+/** QA-T4: posts esperando OK, se há agendado e avaliações negativas sem resposta (para as sugestões). */
+async function suggestStateOf(ctx: QueryCtx, businessId: Id<"businesses">, viewer: Id<"users"> | undefined) {
+  const posts = (
+    await ctx.db
+      .query("posts")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .take(80)
+  ).filter((p) => visibleToViewer(p.createdByUserId, viewer));
+  const signals = await ctx.db
+    .query("signals")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .order("desc")
+    .take(150);
+  return {
+    pendingPosts: posts.filter((p) => p.status === "aprovacao").length,
+    scheduled: posts.some((p) => p.status === "agendado"),
+    unansweredReviews: signals.filter(
+      (s) => !s.competitorId && s.replyStatus !== "aprovada" && (s.sentiment === "negativo" || (s.rating !== undefined && s.rating <= 3)),
+    ).length,
+  };
+}
 
 /** Últimos 7 dias: ações concluídas, OS, roteiros da Nina (visíveis para quem pergunta) e respostas aprovadas. */
 async function recentWorkData(ctx: QueryCtx, businessId: Id<"businesses">, viewer: Id<"users">): Promise<RecentWorkInput> {
@@ -3429,14 +3456,14 @@ export const respond = internalAction({
       answer = ensureCardAsk(answer, Boolean(pending));
       // S1: o aviso de story é do servidor (o modelo pode esquecer ou dizer que "criou o story").
       if (storyLine && !answer.includes(storyLine)) answer = answer ? `${storyLine}\n\n${answer}` : storyLine;
+      // QA-T4: sem cartão, 2 a 3 próximos passos pelo estado (pendências, assunto, papel); com prévia
+      // enviada agora (ela já tem botões) ou cartão, nada.
+      const names = toolCalls.map((c) => c.name);
       const suggestions = formatOffer
         ? [...formatOffer.buttons] // S1: no app, as duas escolhas viram chips clicáveis
-        : pending
+        : pending || names.includes("enviar_previa_whatsapp")
         ? []
-        : followUpSuggestions(
-            toolCalls.map((c) => c.name),
-            question,
-          );
+        : suggestionsFor({ ...context.suggestState, role: context.role, toolNames: names, question }).map((k) => SUGGESTIONS[k].text);
       // O que a autonomia fez sozinha fica escrito (o modelo pode esquecer de dizer).
       const autoLine = autoDone.length ? `\n\n✅ Fiz sozinho (sua autonomia permite): ${autoDone.map((a) => a.result).join("; ")}.` : "";
       // Lote: o cartão legado (pendingAction) carrega o 1º item com o rótulo do lote; o lote inteiro vai em pendingActions.

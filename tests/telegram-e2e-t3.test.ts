@@ -218,10 +218,12 @@ describe("telegram ponta a ponta (cenários de 29/11)", () => {
     // Os timers falsos também rodam a publicação agendada (simulada na demo): saiu da fila de aprovação.
     expect((await t.run((ctx) => ctx.db.get(ids.pending)))?.status).not.toBe("aprovacao");
     expect(w.texts().find((x) => x.startsWith("✅ Feito"))).toBeTruthy();
+    // QA-T4: o toque velho não executa de novo e responde o estado do post (nunca silêncio).
     const before = w.texts().length;
     await send(t, click(data));
     await drain(t);
-    expect(w.texts().length).toBe(before);
+    expect(w.texts().length).toBe(before + 1);
+    expect(w.texts().at(-1)).toMatch(/^Esse cartão já foi resolvido: o post/);
   });
 
   it('"Aprovado" sem ferramenta não responde "Post aprovado."', async () => {
@@ -410,11 +412,13 @@ describe("P1 · aprovar pergunta quando publicar (Telegram)", () => {
     await drain(t);
     expect(w.texts().at(-1)).toMatch(/^Quando\? Ex\.:/);
     expect(await thread(t)).toMatchObject({ scheduleFlow: { postId: ids.pending } });
-    // 2º toque em Agendar: o cartão já foi resolvido → silêncio (nunca a mesma pergunta em loop).
+    // 2º toque em Agendar: o cartão já foi resolvido → o estado do post, nunca a mesma pergunta em loop.
     const n = w.texts().length;
     await send(t, click(w.buttonData(/^Agendar$/)!));
     await drain(t);
-    expect(w.texts().length).toBe(n);
+    expect(w.texts().length).toBe(n + 1);
+    expect(w.texts().at(-1)).toMatch(/segue esperando o seu OK/);
+    expect(w.texts().filter((x) => /^Quando\? Ex\.:/.test(x))).toHaveLength(1);
 
     await send(t, msg({ text: "ontem" }));
     await drain(t);

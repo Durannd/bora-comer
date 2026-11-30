@@ -339,12 +339,13 @@ describe("whatsapp · copiloto", () => {
     expect(msg?.pendingAction?.outcome?.status).toBe("confirmada");
     expect(sent.at(-1)?.text).toMatch(/^✅ Feito: anotado no diário/);
 
-    // Segundo clique (ou callback repetido) não executa de novo nem manda "já foi resolvida".
+    // Segundo clique (botão velho no WhatsApp): não executa de novo; responde curto que já foi resolvido (QA-T4).
     const before = sent.length;
     await click(OWNER_PHONE);
     await drain(t);
     expect(await t.run((ctx) => ctx.db.query("diaryEntries").collect())).toHaveLength(1);
-    expect(sent.length).toBe(before);
+    expect(sent.length).toBe(before + 1);
+    expect(sent.at(-1)?.text).toMatch(/^Esse cartão já foi resolvido/);
   });
 
   it("resposta com ação pendente chega com os botões Confirmar/Cancelar carregando o messageId", async () => {

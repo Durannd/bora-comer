@@ -10,7 +10,7 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalAction, internalMutation, type MutationCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { ingestRows, preferredChannel } from "./messaging";
 import {
   BOT_COMMANDS,
@@ -124,6 +124,7 @@ export const logOutbound = internalMutation({
         preview: v.string(),
         messageId: v.optional(v.string()),
         error: v.optional(v.string()),
+        cardRef: v.optional(v.string()),
       }),
     ),
     /** O envio levou 403 (bot bloqueado): marca a conta para os avisos pararem. */
@@ -133,6 +134,30 @@ export const logOutbound = internalMutation({
     const at = Date.now();
     for (const row of rows) await ctx.db.insert("telegramOutbound", { ...row, at });
     if (blocked && rows[0]) await setBlocked(ctx, rows[0].tgUserId, true);
+  },
+});
+
+// QA-T4: cartões ainda com botões (para tirar os botões quando o cartão fica velho).
+export const liveCards = internalQuery({
+  args: { refs: v.array(v.string()) },
+  handler: async (ctx, { refs }) => {
+    const out: Array<{ id: Id<"telegramOutbound">; tgUserId: string; messageId: string }> = [];
+    for (const ref of refs.slice(0, 10)) {
+      const rows = await ctx.db
+        .query("telegramOutbound")
+        .withIndex("by_card", (q) => q.eq("cardRef", ref))
+        .take(20);
+      for (const r of rows) if (r.status === "enviada" && r.messageId && !r.retiredAt) out.push({ id: r._id, tgUserId: r.tgUserId, messageId: r.messageId });
+    }
+    return out;
+  },
+});
+
+export const markRetired = internalMutation({
+  args: { ids: v.array(v.id("telegramOutbound")) },
+  handler: async (ctx, { ids }) => {
+    const at = Date.now();
+    for (const id of ids) await ctx.db.patch(id, { retiredAt: at });
   },
 });
 

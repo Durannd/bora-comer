@@ -4,6 +4,7 @@
 import { MAX_INPUT_CHARS } from "../copilot";
 import { command, parseReplyId, replyId, splitMessage, toWhatsappText, type ReplyAction } from "../whatsapp";
 import { LIMITS, PROVIDER_LABEL, type InboundEvent, type OutMsg, type Provider } from "./types";
+import { isSuggestionKey, SUGGESTIONS } from "../suggestions";
 
 // ---------- Textos ----------
 
@@ -83,6 +84,8 @@ export function routeEvent(event: Pick<InboundEvent, "kind" | "payload">, who: {
   // S1: "Fazer carrossel" / "Manter story" é uma resposta em texto ao copiloto (ele lê a sugestão guardada).
   if (action?.kind === "formato_fazer" || action?.kind === "formato_manter")
     return { type: "text", text: formatChoiceText(action.kind, action.format) };
+  // QA-T4: botão de sugestão = o texto dela como mensagem do dono (mesmo fluxo e mesmas travas).
+  if (action?.kind === "sugestao" && isSuggestionKey(action.key)) return { type: "text", text: SUGGESTIONS[action.key].text };
   if (event.kind === "button") return { type: "stale_button" };
   switch (event.kind) {
     case "text":
@@ -150,6 +153,8 @@ export type ConfirmOutcome = {
   batch?: boolean;
   already?: boolean;
   cancelled?: boolean;
+  /** QA-T4: cartão velho: o estado do post dele (para responder o clique). */
+  post?: CardPostState;
   /** QA-T4: post que segue esperando OK depois da troca (legenda/estilo): o botão Aprovar vem junto. */
   nextPost?: { postId: string; title: string };
 };
@@ -162,10 +167,8 @@ export function confirmMessages(
   out: ConfirmOutcome,
   route: { kind: "confirmar" | "cancelar" | "confirmar_final"; messageId: string },
 ): OutMsg[] {
-  // QA-T4: ✅ num cartão já cancelado: diz que não vale mais (o 2º ✖️ segue em silêncio).
-  if (out.already && out.cancelled && route.kind !== "cancelar")
-    return [{ kind: "text", text: "Esse pedido foi cancelado. Se quiser, é só me pedir de novo." }];
-  if (out.already) return [];
+  // QA-T4: clique num cartão já resolvido/cancelado: o estado atual e o próximo passo, nunca silêncio.
+  if (out.already) return [{ kind: "text", text: staleCardText(out.post ?? null, Boolean(out.cancelled)) }];
   if (out.needsFinal)
     return [
       {
@@ -198,12 +201,41 @@ export function confirmMessages(
   return [{ kind: "text", text }];
 }
 
+/** QA-T4: estado do post de um cartão velho (o clique responde com ele e o próximo passo). */
+export type CardPostState = { title: string; status: string; when?: string } | null;
+
+/**
+ * Clique num cartão sem ação pendente (resolvido, cancelado ou trocado): em vez de silêncio, o estado atual
+ * do post e o que fazer agora. Sem post (cartão de outra ação): só que já foi resolvido/cancelado.
+ */
+export function staleCardText(post: CardPostState, cancelled: boolean): string {
+  if (!post) return cancelled ? "Esse pedido foi cancelado. Se quiser, é só me pedir de novo." : "Esse cartão já foi resolvido. Se precisar de mais alguma coisa, é só me dizer.";
+  const head = cancelled ? "Esse cartão foi cancelado" : "Esse cartão já foi resolvido";
+  const t = `*“${post.title}”*`;
+  switch (post.status) {
+    case "aprovacao":
+      return `${head}: o post ${t} segue esperando o seu OK. Para publicar, me diga quando (ex.: "posta sexta 19h").`;
+    case "agendado":
+      return `${head}: o post ${t} está agendado${post.when ? ` para ${post.when}` : ""}. Para mudar, é só me dizer o novo horário.`;
+    case "publicando":
+      return `${head}: o post ${t} está saindo agora. Eu aviso aqui quando sair, com o link.`;
+    case "publicado":
+      return `${head}: o post ${t} já foi publicado.`;
+    case "rejeitado":
+      return `${head}: o post ${t} foi descartado. Se quiser, peço outro à Nina.`;
+    default:
+      return `${head}: o post ${t} está em Posts, no app.`;
+  }
+}
+
 export type ReplyData = {
   content: string;
   status: string;
   pending: { label: string; count: number; irreversible: boolean } | null;
   /** S1: sugestão de formato sem resposta: os botões "Fazer X" / "Manter Y". */
   formatChoice?: { pedido: string; recomendado: string } | null;
+  /** QA-T4: botões de sugestão (chaves do catálogo) para resposta sem nenhum outro botão. */
+  suggestions?: string[];
   /** P1: cartão de aprovação sem horário → as 3 opções (horário sugerido já formatado). */
   approvalChoice?: { suggested: string; suggestedShort: string; suggestedDayTime?: string; reason?: string } | null;
 };
@@ -257,6 +289,19 @@ export function replyMessages(data: ReplyData, messageId: string, provider: Prov
         { id: replyId({ kind: "formato_manter", format: choice.pedido }), title: formatChoiceText("formato_manter", choice.pedido) },
       ],
     });
+  }
+  // QA-T4: resposta sem botão nenhum ganha 2 a 3 sugestões (WhatsApp: até 3, título curto).
+  const keys = (data.suggestions ?? []).filter(isSuggestionKey).slice(0, Math.min(3, LIMITS[provider].maxButtons));
+  const tail = messages.at(-1);
+  if (!data.pending && !choice && keys.length >= 2 && tail?.kind === "text") {
+    const buttons = keys.map((k) => ({
+      id: replyId({ kind: "sugestao", key: k }),
+      title: provider === "whatsapp" ? SUGGESTIONS[k].short : SUGGESTIONS[k].text,
+    }));
+    if (tail.text.length <= 1000) {
+      messages.pop();
+      messages.push({ kind: "buttons", body: tail.text, buttons });
+    } else messages.push({ kind: "buttons", body: "Quer seguir com alguma destas?", buttons });
   }
   if (data.pending && data.approvalChoice) {
     messages.push(approvalChoiceMessage(data.approvalChoice, data.pending.label, messageId, provider));

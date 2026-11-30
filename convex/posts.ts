@@ -551,7 +551,9 @@ export const reject = postMutation({
       throw new ConvexError(
         ctx.doc.status === "publicado"
           ? "Esse post já foi publicado, então não dá mais para rejeitar."
-          : "Esse post já foi aprovado por alguém e saiu da fila. Para tirar do agendamento, use Desagendar.",
+          : ctx.doc.status === "agendado" || ctx.doc.status === "publicando"
+            ? "Esse post já foi aprovado por alguém e saiu da fila. Para tirar do agendamento, use Desagendar."
+            : "Esse post não está mais esperando aprovação.",
       );
     await rejectPost(ctx, ctx.doc);
   },

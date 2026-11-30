@@ -141,6 +141,7 @@ describe("M13 · aviso por e-mail sem texto de chat", () => {
     expect(emailNoticeText(text)).toBe("O post “Smash” está pronto.");
     expect(emailNoticeLink("https://app.x/", "p1")).toEqual({ href: "https://app.x/estudio", label: "Abrir em Posts" });
     expect(emailNoticeLink("https://app.x").href).toBe("https://app.x/");
+    expect(emailNoticeText("Toque em Aprovar.")).toBe("Tem uma novidade esperando por você no app.");
   });
 });
 

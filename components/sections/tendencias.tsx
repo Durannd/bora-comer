@@ -17,6 +17,7 @@ import { plural, trendCounts } from "@/lib/counters";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { useCan } from "@/hooks/use-business";
 
 const TrendRadar3D = dynamic(() => import("@/components/three/trend-radar-3d"), {
   ssr: false,
@@ -56,6 +57,8 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
   const trends = useQuery(api.trends.list, { businessId: business._id });
   const dismiss = useMutation(api.trends.dismiss);
   const restore = useMutation(api.trends.restore);
+  // M7: descartar/trazer de volta exige conteudo_criar no servidor.
+  const canEdit = useCan("conteudo_criar");
   const active = trends?.filter((t) => t.status !== "descartada") ?? [];
   // Descartadas pelo Radar (regra de segurança) × descartadas por você (escolha sua, sem julgamento).
   const dropped = trends?.filter((t) => t.status === "descartada" && !t.dismissedByUser) ?? [];
@@ -296,6 +299,7 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
                   <span className="text-basil text-xs font-medium">Virou post ✓</span>
                 ) : (
                   <>
+                    {canEdit && (
                     <button
                       type="button"
                       className="text-muted-foreground hover:text-foreground hover:bg-muted grid size-11 place-items-center rounded-md md:size-8"
@@ -305,6 +309,7 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
                     >
                       <X className="size-4" />
                     </button>
+                    )}
                     <CreatePostButton businessId={business._id} trendId={t._id} label="Criar post" />
                   </>
                 )}
@@ -320,6 +325,7 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
             {mine.map((t) => (
               <li key={t._id} id={`trend-${t._id}`} className="flex min-w-0 scroll-mt-24 items-center gap-3 py-2">
                 <span className="min-w-0 flex-1 truncate font-medium">{t.label}</span>
+                {canEdit && (
                 <button
                   type="button"
                   className="text-ember min-h-11 shrink-0 rounded-md px-2 text-xs font-medium hover:underline md:min-h-8"
@@ -327,6 +333,7 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
                 >
                   Trazer de volta
                 </button>
+                )}
               </li>
             ))}
           </ul>
@@ -358,6 +365,9 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
 export function NurtureButton({ businessId }: { businessId: Id<"businesses"> }) {
   const start = useMutation(api.maya.startNurture);
   const [busy, setBusy] = useState(false);
+  // M7: montar a série roda a Maya (agentes_rodar no servidor).
+  const canRun = useCan("agentes_rodar");
+  if (!canRun) return null;
   return (
     <button
       type="button"

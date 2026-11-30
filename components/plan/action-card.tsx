@@ -266,7 +266,7 @@ export function ActionCard({
                     <Checkbox
                       id={id}
                       checked={s.done}
-                      disabled={a.workOrderStatus === "verificada"}
+                      disabled={a.workOrderStatus === "verificada" || !canManage}
                       onCheckedChange={() => void toggleStep({ actionId: a._id, index: i }).catch((e) => toast.error(errorText(e)))}
                       className="data-[state=checked]:border-basil data-[state=checked]:bg-basil touch-hit size-5"
                     />
@@ -319,7 +319,7 @@ export function ActionCard({
               <ClipboardList /> Ver OS #{a.workOrderNumber}
             </Link>
           </Button>
-        ) : a.kind === "operacional" && !done ? (
+        ) : a.kind === "operacional" && !done && canManage ? (
           <Button variant="outline" onClick={() => setOsOpen(true)} className="min-h-11">
             <ClipboardList /> Virar ordem de serviço
           </Button>
@@ -332,7 +332,9 @@ export function ActionCard({
         <Button
           ref={doneRef}
           onClick={complete}
-          disabled={completing}
+          // M7: concluir/reabrir exige acoes_gerir no servidor.
+          disabled={completing || !canManage}
+          title={canManage ? undefined : "Seu papel não permite marcar ações do plano"}
           className={cn(
             "min-h-11 text-white",
             done ? "bg-stone-500 hover:bg-stone-600" : "bg-basil hover:bg-basil/90",

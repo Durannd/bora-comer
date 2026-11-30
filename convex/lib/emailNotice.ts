@@ -9,7 +9,7 @@ const sentences = (line: string) => line.split(/(?<=[.!?])\s+/);
 
 /** Texto do aviso sem as frases que só fazem sentido no chat. Linha que fica vazia sai. */
 export function emailNoticeText(text: string): string {
-  return text
+  const out = text
     .split("\n")
     .flatMap((line) => {
       if (!line.trim()) return [""];
@@ -22,6 +22,8 @@ export function emailNoticeText(text: string): string {
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+  // Aviso que era só "toque em…": o e-mail diz que há algo esperando no app.
+  return out || "Tem uma novidade esperando por você no app.";
 }
 
 /** Onde o e-mail leva: o post (Posts) quando o aviso é de um post; senão a Hoje. */

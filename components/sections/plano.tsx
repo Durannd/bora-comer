@@ -12,6 +12,8 @@ import type { Doc } from "@/convex/_generated/dataModel";
 import { relativeTime } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 import { errorMessage } from "@/lib/errors";
+import { RoleNote } from "@/components/app/role-note";
+import { useCan } from "@/hooks/use-business";
 
 /**
  * Plano da semana dentro do Hoje (a antiga /plano redireciona para /#plano): poucas ações por semana, em
@@ -21,6 +23,8 @@ export function PlanSection({ business }: { business: Doc<"businesses"> }) {
   const actions = useQuery(api.actions.list, { businessId: business._id });
   const reports = useQuery(api.reports.list, { businessId: business._id });
   const send = useAction(api.reports.sendNow);
+  // M7: enviar o resumo agora é do dono (negocio_editar no servidor).
+  const canSend = useCan("negocio_editar");
   const [sending, setSending] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
 
@@ -33,6 +37,9 @@ export function PlanSection({ business }: { business: Doc<"businesses"> }) {
         hint="Toda segunda às 8h chega no seu e-mail o que foi feito e o que vem."
         className="max-w-3xl"
         action={
+          !canSend ? (
+            <RoleNote cap="negocio_editar" />
+          ) : (
           <Button
             variant="outline"
             size="sm"
@@ -52,6 +59,7 @@ export function PlanSection({ business }: { business: Doc<"businesses"> }) {
           >
             {sending ? <Loader2 className="animate-spin" /> : <Mail />} Enviar agora
           </Button>
+          )
         }
       >
         {reports && reports.length === 0 && <p className="text-muted-foreground text-xs">Nenhum resumo enviado ainda.</p>}

@@ -12,8 +12,11 @@ import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { alertTitle } from "@/convex/lib/alerts";
 import { relativeTime, SOURCE_LABEL } from "@/lib/agents";
 import { errorMessage } from "@/lib/errors";
+import { useCan } from "@/hooks/use-business";
 
 export function UrgentAlertCard({ business }: { business: Doc<"businesses"> }) {
+  // M7: dispensar alerta exige avaliacoes_responder no servidor.
+  const canDismiss = useCan("avaliacoes_responder");
   const alerts = useQuery(api.alerts.open, { businessId: business._id });
   const dismiss = useMutation(api.alerts.dismiss);
   const [busy, setBusy] = useState<Id<"alerts"> | null>(null);
@@ -50,6 +53,7 @@ export function UrgentAlertCard({ business }: { business: Doc<"businesses"> }) {
                   Ver e aprovar <ArrowRight />
                 </Link>
               </Button>
+              {canDismiss && (
               <Button
                 size="sm"
                 variant="ghost"
@@ -68,6 +72,7 @@ export function UrgentAlertCard({ business }: { business: Doc<"businesses"> }) {
               >
                 {busy === a._id ? <Loader2 className="animate-spin" /> : <X />} Dispensar
               </Button>
+              )}
             </div>
           </li>
         ))}

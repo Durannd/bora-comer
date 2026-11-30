@@ -78,6 +78,8 @@ export function StudioLibrary({ business }: { business: Doc<"businesses"> }) {
   const uploading = locals.filter((u) => u.state === "enviando").length;
   // L08: sem a permissão, o envio fica desligado e explicado (antes o erro só vinha depois do clique).
   const canUpload = useCan("midia_enviar");
+  // M7: apagar é outra permissão (midia_apagar); corrigir, não usar e reanalisar seguem midia_enviar.
+  const canDelete = useCan("midia_apagar");
 
   async function sendOne(file: File, id: number) {
     setLocals((l) => l.map((u) => (u.id === id ? { ...u, state: "enviando", reason: undefined } : u)));
@@ -295,7 +297,9 @@ export function StudioLibrary({ business }: { business: Doc<"businesses"> }) {
                   <MediaTile
                     key={m._id}
                     m={m}
-                    canEdit={!guest || Boolean(m.uploaderUserId)}
+                    canEdit={canUpload && (!guest || Boolean(m.uploaderUserId))}
+                    canAnalyze={canUpload}
+                    canDelete={canDelete}
                     onReanalyze={() =>
                       reanalyze({ mediaId: m._id }).catch((e) => toast.error(errorMessage(e, "Não deu para tentar de novo agora.")))
                     }
@@ -368,6 +372,8 @@ const tileButton =
 function MediaTile({
   m,
   canEdit,
+  canAnalyze,
+  canDelete,
   onReanalyze,
   onRemove,
   onEdit,
@@ -375,6 +381,8 @@ function MediaTile({
 }: {
   m: MediaRow;
   canEdit: boolean;
+  canAnalyze: boolean;
+  canDelete: boolean;
   onReanalyze: () => void;
   onRemove: () => void;
   onEdit: () => void;
@@ -440,9 +448,11 @@ function MediaTile({
               <p className="flex items-center justify-center gap-1 font-medium">
                 <AlertCircle className="size-3.5" aria-hidden="true" /> {STATE_LABEL.falhou}
               </p>
-              <Button size="sm" variant="secondary" className="max-md:min-h-11" onClick={onReanalyze}>
-                <RotateCw /> Tentar de novo
-              </Button>
+              {canAnalyze && (
+                <Button size="sm" variant="secondary" className="max-md:min-h-11" onClick={onReanalyze}>
+                  <RotateCw /> Tentar de novo
+                </Button>
+              )}
             </div>
           </div>
         )}
@@ -452,7 +462,7 @@ function MediaTile({
               <Pencil className="size-3.5" />
             </button>
           )}
-          {ready && (
+          {ready && canAnalyze && (
             <button
               className={tileButton}
               title="Reanalisar"
@@ -474,6 +484,7 @@ function MediaTile({
             </button>
           )}
           {/* No celular os botões ficam sempre à mostra: um toque perdido não pode apagar a mídia. */}
+          {canDelete && (
           <AlertDialog>
             <AlertDialogTrigger asChild>
               <button className={tileButton} title="Remover" aria-label={`Remover ${m.filename}`}>
@@ -495,6 +506,7 @@ function MediaTile({
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
+          )}
         </div>
       </div>
       <figcaption className="p-2 text-[11px]">

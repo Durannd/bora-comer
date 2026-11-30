@@ -37,6 +37,7 @@ import {
 } from "@/convex/lib/workOrders";
 import { SOURCE_LABEL } from "@/lib/agents";
 import { cn } from "@/lib/utils";
+import { useCan } from "@/hooks/use-business";
 
 export type WorkOrderRow = FunctionReturnType<typeof api.workOrders.list>[number];
 
@@ -79,6 +80,8 @@ export function WorkOrderCard({ wo, role, isDemo }: { wo: WorkOrderRow; role: Ro
     run(to, () => setStatus({ workOrderId: wo._id, to, ...(confirmNoSteps && { confirmNoSteps }) }), ok);
   const doneMessage = `OS #${wo.number} feita. Reavaliamos em ${wo.reevaluateDays} dias.`;
   const can = (to: WorkOrderStatus) => canTransition(role, wo.status, to, isDemo).ok;
+  // M7: "Reavaliar agora" roda o agente (agentes_rodar no servidor).
+  const canReevaluate = useCan("agentes_rodar");
   const result = wo.result;
   const share = whatsappShareUrl(shareText(wo));
 
@@ -204,12 +207,12 @@ export function WorkOrderCard({ wo, role, isDemo }: { wo: WorkOrderRow; role: Ro
             {busy === "verificada" ? <Loader2 className="animate-spin" /> : <ShieldCheck />} Confirmar
           </Button>
         )}
-        {wo.status === "feita" && !wo.example && (
+        {wo.status === "feita" && !wo.example && can("em_andamento") && (
           <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => move("em_andamento", "OS reaberta")}>
             {busy === "em_andamento" ? <Loader2 className="animate-spin" /> : <RotateCcw />} Reabrir OS
           </Button>
         )}
-        {wo.status === "feita" && isDemo && !wo.example && (
+        {wo.status === "feita" && isDemo && !wo.example && canReevaluate && (
           <Button
             size="sm"
             variant="outline"

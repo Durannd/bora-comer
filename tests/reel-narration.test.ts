@@ -1,7 +1,7 @@
 // (V1) Narração contínua do Reel: regra da voz, texto da tela → fala e encaixe na linha do tempo.
 import { describe, expect, it } from "vitest";
 import type { CharacterConfig, CharacterLine } from "../convex/lib/contracts/character";
-import { narrationTargets, narrationVoice, numberToWords, sameScreenText, speakableText } from "../convex/lib/narration";
+import { DEFAULT_NARRATOR, narrationTargets, narrationVoice, numberToWords, sameScreenText, speakableText } from "../convex/lib/narration";
 import {
   buildReelTimeline,
   duckVolume,
@@ -24,11 +24,12 @@ describe("regra da voz da narração", () => {
   it("personagem com voz Gemini: a mesma voz e o mesmo estilo", () => {
     expect(narrationVoice(voice({ kind: "gemini", voiceName: "Kore", stylePrompt: "animada" })).voice).toEqual({ voiceName: "Kore", stylePrompt: "animada" });
   });
-  it('voz "nenhuma": sem narração, mesmo com voz do negócio', () => {
-    expect(narrationVoice(voice({ kind: "nenhuma" }), { voiceName: "Puck" }).voice).toBeNull();
+  it('voz "nenhuma": o Reel não fica mudo (voz do negócio ou a padrão)', () => {
+    expect(narrationVoice(voice({ kind: "nenhuma" }), { voiceName: "Puck" }).voice).toEqual({ voiceName: "Puck" });
+    expect(narrationVoice(voice({ kind: "nenhuma" })).voice).toEqual(DEFAULT_NARRATOR);
   });
-  it("sem personagem: só com preferência explícita do negócio", () => {
-    expect(narrationVoice(null).voice).toBeNull();
+  it("sem personagem: voz do negócio ou a padrão do narrador", () => {
+    expect(narrationVoice(null).voice).toEqual(DEFAULT_NARRATOR);
     expect(narrationVoice(undefined, { voiceName: "Puck" }).voice).toEqual({ voiceName: "Puck" });
   });
 });

@@ -24,11 +24,14 @@ export function narrationVoice(
         voice: { voiceName: config.voice.voiceName, ...(config.voice.stylePrompt ? { stylePrompt: config.voice.stylePrompt } : {}) },
         reason: "A narração usa a mesma voz do personagem.",
       };
-    return { voice: null, reason: 'O personagem está com voz "nenhuma": o Reel fica só com a legenda.' };
   }
+  // Reel mudo afasta quem assiste: sem voz no personagem, a narração usa a voz do negócio ou a padrão do narrador.
   if (businessVoice?.voiceName) return { voice: businessVoice, reason: "A narração usa a voz escolhida para o negócio." };
-  return { voice: null, reason: "Sem personagem nem voz configurada: o Reel fica só com a legenda." };
+  return { voice: DEFAULT_NARRATOR, reason: "Sem voz no personagem: a narração usa a voz padrão do narrador." };
 }
+
+/** Voz padrão do narrador (Gemini TTS) quando nem o personagem nem o negócio escolheram uma. */
+export const DEFAULT_NARRATOR: NarrationVoice = { voiceName: "Achird", stylePrompt: "caloroso e animado, como quem chama o cliente no balcão" };
 
 // ---------- números por extenso (pt-BR) ----------
 

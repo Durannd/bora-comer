@@ -488,7 +488,14 @@ export default function CharacterCreator({ business }: { business: Doc<"business
               />
             )}
             {activeCategory === "rosto" && (
-              <Sliders defs={MORPHS.filter((m) => m.group === "rosto")} values={config.morphs} onChange={setMorph} />
+              <>
+                {kind === "boneco" && <Options slot="formato" value={config.parts.formato} onPick={setPart} />}
+                <Options slot="olhosFormato" value={config.parts.olhosFormato} onPick={setPart} />
+                <Swatches label="Cor dos olhos" value={config.colors.olhos} palette={EYE_COLORS} onPick={(h) => setColor("olhos", h)} />
+                {kind === "boneco" && <Options slot="sobrancelhaFormato" value={config.parts.sobrancelhaFormato} onPick={setPart} />}
+                <Options slot="marcas" value={config.parts.marcas} onPick={setPart} />
+                <Sliders defs={MORPHS.filter((m) => m.group === "rosto")} values={config.morphs} onChange={setMorph} />
+              </>
             )}
             {activeCategory === "cabelo" && (
               <>

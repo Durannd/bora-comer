@@ -370,9 +370,19 @@ export default CharacterStage;
 /** Pose fixa do retrato: olhos abertos, cabeça quase de frente (o neutro e o "feliz" batem quadro a quadro). */
 export const PORTRAIT_TIME = 2.6;
 
-/** Enquadramento de plano médio (cabeça e tronco): o MESMO no criador e nas miniaturas prontas. */
-export function portraitFraming(model: Pick<CharacterModel, "height" | "headY" | "headR" | "group">, fov = PORTRAIT_FOV) {
-  return cameraFor(model, "retrato", fov, 1);
+/**
+ * Enquadramento de plano médio (cabeça e tronco): o MESMO no criador e nas miniaturas prontas. Boneco/mascote
+ * mantêm o corte pela altura (as miniaturas prontas e as referências dos retratos por IA dependem dele); o avatar
+ * realista mira a cabeça medida no osso Head (pela altura, a cabeça pequena saía no canto de cima).
+ */
+export function portraitFraming(model: Pick<CharacterModel, "height" | "headY" | "headR" | "group" | "kind">, fov = PORTRAIT_FOV) {
+  if (model.kind === "proprio") return cameraFor(model, "retrato", fov, 1);
+  const top = model.height * 1.13;
+  const bottom = model.height * 0.3;
+  const span = top - bottom;
+  const dist = (span / 2 / Math.tan(((fov / 2) * Math.PI) / 180)) * 1.02;
+  const y = (top + bottom) / 2;
+  return { target: new THREE.Vector3(0, y, 0), position: new THREE.Vector3(dist * 0.16, y + span * 0.04, dist), distance: dist };
 }
 
 const PORTRAIT_FOV = 24;

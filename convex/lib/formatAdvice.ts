@@ -4,7 +4,7 @@
 // Puro e determinístico: a decisão de sugerir sai daqui, não do humor do modelo.
 // Regras dos dados: o Instagram só mede reel/carrossel/foto (não há números de Stories) e o snapshot cobre
 // os últimos posts sincronizados (não um período): nada de "Stories" nem "últimas 4 semanas" nos motivos.
-import { ratioLabel, type Dossie, type Formato } from "./dossie";
+import { formatRatioText, type Dossie, type Formato } from "./dossie";
 import { plural } from "../../lib/plural";
 
 export type PedidoFormato = "reel" | "carrossel" | "post" | "story";
@@ -113,7 +113,7 @@ export function recommendFormat(
         if (r >= 1.2)
           add({
             format: best.format,
-            texto: `nos seus posts analisados, ${PLURAL[best.format]} tiveram ${ratioLabel(r)}x ${metricName} dos ${PLURAL[rows[1].format]}`,
+            texto: `nos seus posts analisados, ${PLURAL[best.format]} tiveram ${formatRatioText(r)} ${metricName} dos ${PLURAL[rows[1].format]}`,
             peso: 3,
             numerico: true,
           });
@@ -123,7 +123,7 @@ export function recommendFormat(
         if (r >= 1.2)
           add({
             format: best.format,
-            texto: `nos seus posts analisados, ${PLURAL[best.format]} tiveram ${ratioLabel(r)}x ${metricName} dos ${PLURAL[base.format]}`,
+            texto: `nos seus posts analisados, ${PLURAL[best.format]} tiveram ${formatRatioText(r)} ${metricName} dos ${PLURAL[base.format]}`,
             // Comparado com o próprio formato pedido pesa mais que "melhor x pior".
             peso: r >= 1.5 ? (askedRow ? 3 : 2) : 1,
             numerico: true,

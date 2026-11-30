@@ -55,6 +55,7 @@ import {
   deterministicCheck,
   doubtNotes,
   guardProfileOf,
+  itemDoubts,
   hashKey,
   isPromiseBlockReason,
   needsJudge,
@@ -71,7 +72,9 @@ import {
 import { openingHoursNote } from "./lib/copilot";
 import { freezeBrandOnApprove } from "./lib/freezeBrand";
 import { dishesWithoutMedia } from "./lib/guards";
-import { recheckRationale } from "./lib/postWarnings";
+import { recheckRationale, setWarning } from "./lib/postWarnings";
+import { nextWeekdayStart, weekdayMismatch, weekdayWarning } from "./lib/weekdayText";
+import { unknownItemsWarning } from "./lib/menuGuard";
 
 const takeValidator = v.object({ mediaId: v.id("media"), start: v.number(), end: v.number(), overlay: v.string() });
 
@@ -380,9 +383,10 @@ export const refreshStaleSlots = internalMutation({
       const hours = await businessHours(ctx, business._id);
       for (const post of pending) {
         if (post.scheduledFor >= now + 10 * 60000 && fitsOpeningHours(post.scheduledFor, hours)) continue;
-        const { at } = await suggestedSlot(ctx, post);
+        const at = await slotForCitedDay(ctx, post, (await suggestedSlot(ctx, post)).at);
         if (at !== post.scheduledFor) {
           await ctx.db.patch(post._id, { scheduledFor: at });
+          await syncDayWarning(ctx, post._id, at);
           fixed++;
         }
       }
@@ -413,6 +417,37 @@ export async function suggestedOnDay(ctx: Pick<QueryCtx, "db">, post: Doc<"posts
   return (sameDay.find((x) => x.best) ?? sameDay[0])?.at ?? null;
 }
 
+/**
+ * QA2 P-07: o texto fala de um dia ("Sábado pede…") e o horário sugerido caiu em outro: tenta o horário
+ * sugerido do dia citado (esta semana ou a próxima). Sem janela naquele dia, fica o horário sugerido (e o aviso).
+ */
+async function slotForCitedDay(ctx: Pick<QueryCtx, "db">, post: Doc<"posts">, at: number): Promise<number> {
+  const m = weekdayMismatch(publishTextOf(post), at);
+  if (!m || m.cited.length !== 1) return at;
+  const start = nextWeekdayStart(m.cited[0], Date.now());
+  return (await suggestedOnDay(ctx, post, start)) ?? (await suggestedOnDay(ctx, post, start + 7 * 86400000)) ?? at;
+}
+
+/** Aviso "cita sábado, mas o post sai numa segunda" no motivo do post, refeito a cada mudança de horário. */
+async function syncDayWarning(ctx: MutationCtx, postId: Id<"posts">, at: number): Promise<string> {
+  const post = await ctx.db.get(postId);
+  if (!post) return "";
+  const m = weekdayMismatch(publishTextOf(post), at);
+  const warning = m ? weekdayWarning(m) : "";
+  const rationale = setWarning(post.rationale, "dia", warning);
+  if (rationale !== post.rationale) await ctx.db.patch(postId, { rationale });
+  return warning;
+}
+
+/** Nota do retorno da aprovação/reagendamento quando o texto cita outro dia. */
+const dayNote = (warning: string) => (warning ? `; atenção: o texto ${warning}, confira antes de sair` : "");
+
+/** Aviso de dia trocado para o texto do post num horário (vazio quando bate). */
+const weekdayText = (post: Doc<"posts">, at: number) => {
+  const m = weekdayMismatch(publishTextOf(post), at);
+  return m ? weekdayWarning(m) : "";
+};
+
 /** Quem escolheu o horário e para onde vai o aviso de "publicado" (P1). */
 export type OwnerChoiceTarget = { threadId?: Id<"chatThreads">; channel?: "web" | "whatsapp" | "telegram" };
 
@@ -429,7 +464,7 @@ export async function approvePost(
   const postId = post._id;
   // Idempotente: um segundo clique em "Aprovar" não agenda outra publicação.
   if (post.status !== "aprovacao") return { scheduledFor: post.scheduledFor };
-  const scheduledFor = opts.now ? Date.now() : (opts.at ?? (await suggestedSlot(ctx, post)).at);
+  const scheduledFor = opts.now ? Date.now() : (opts.at ?? (await slotForCitedDay(ctx, post, (await suggestedSlot(ctx, post)).at)));
   // S-03: congela o tema/marca da casa de agora; mudar a identidade depois não muda o aprovado.
   await freezeBrandOnApprove(ctx, post);
   await ctx.db.patch(postId, {
@@ -438,6 +473,7 @@ export async function approvePost(
     publishBlock: undefined,
     ...(opts.owner ? { ownerChoice: { at: scheduledFor, ...opts.owner } } : {}),
   });
+  await syncDayWarning(ctx, postId, scheduledFor);
   await markMediaUsed(ctx, post);
   // Shotstack só como reserva: Reel já renderizado no navegador não é refeito na nuvem.
   const reelMissing = post.format === "reel" && (post.render.status !== "pronto" || !post.render.url);
@@ -493,12 +529,12 @@ export async function approveWithChoice(
     post = (await ctx.db.get(post._id))!;
     if (choice === "agora") {
       await approvePost(ctx, post, { now: true, owner });
-      return `aprovado e ${nowText}`;
+      return `aprovado e ${nowText}${dayNote(weekdayText(post, Date.now()))}`;
     }
     const { scheduledFor } = await approvePost(ctx, post, { ...(typeof choice === "number" ? { at: choice } : {}), owner });
     // M10: horário escolhido pelo dono com a casa fechada não é bloqueado, mas o retorno avisa.
     const note = typeof choice === "number" ? openingHoursNote(scheduledFor, await businessHours(ctx, post.businessId)) : "";
-    return `aprovado e agendado para ${formatWhenBr(scheduledFor)}${note}; eu aviso aqui quando sair`;
+    return `aprovado e agendado para ${formatWhenBr(scheduledFor)}${note}${dayNote(weekdayText(post, scheduledFor))}; eu aviso aqui quando sair`;
   }
   if (post.status === "publicando") throw new ConvexError("Esse post já está saindo agora.");
   if (post.status !== "agendado") throw new ConvexError(post.status === "publicado" ? "Esse post já foi publicado." : "Esse post já saiu da fila.");
@@ -508,12 +544,12 @@ export async function approveWithChoice(
       throw new ConvexError("Esse post já está saindo agora.");
     await ctx.db.patch(post._id, { ownerChoice: { at: Date.now(), ...owner } });
     await publishPostNow(ctx, (await ctx.db.get(post._id))!);
-    return nowText;
+    return `${nowText}${dayNote(weekdayText(post, Date.now()))}`;
   }
   if (choice === "sugerido") return `esse post já está agendado para ${formatWhenBr(post.scheduledFor)}`;
   await reschedulePost(ctx, post, choice, owner);
   const note = openingHoursNote(choice, await businessHours(ctx, post.businessId));
-  return `reagendado para ${formatWhenBr(choice)}${note}; eu aviso aqui quando sair`;
+  return `reagendado para ${formatWhenBr(choice)}${note}${dayNote(weekdayText(post, choice))}; eu aviso aqui quando sair`;
 }
 
 /** Muda o horário de um post (agendado: novo disparo; o antigo vê o horário mudado e não publica). */
@@ -523,6 +559,7 @@ export async function reschedulePost(ctx: MutationCtx, post: Doc<"posts">, at: n
     publishBlock: undefined,
     ...(owner && post.status === "agendado" ? { ownerChoice: { at, ...owner } } : {}),
   });
+  await syncDayWarning(ctx, post._id, at);
   if (post.status === "agendado") await ctx.scheduler.runAt(at, internal.posts.publish, { postId: post._id });
 }
 
@@ -535,7 +572,10 @@ export const approvalOptions = postQuery({
     const slot = await suggestedSlot(ctx, ctx.doc);
     // M10: o diálogo do site usa o horário de funcionamento para "sábado" sem hora e para o aviso de fechado.
     const hours = await businessHours(ctx, ctx.doc.businessId);
-    return { suggestedAt: slot.at, reason: slot.reason ?? null, label: formatWhenBr(slot.at), status: ctx.doc.status, hours };
+    // QA2 P-07: texto que fala de um dia ("Sábado pede…") sugere o horário daquele dia (o mesmo do approvePost).
+    const at = await slotForCitedDay(ctx, ctx.doc, slot.at);
+    const reason = at !== slot.at ? "o texto fala desse dia" : (slot.reason ?? null);
+    return { suggestedAt: at, reason, label: formatWhenBr(at), status: ctx.doc.status, hours };
   },
 });
 
@@ -625,6 +665,7 @@ export async function publishPostNow(ctx: MutationCtx, post: Doc<"posts">): Prom
   // Só antecipa o que já foi aprovado pelo dono.
   if (post.status !== "agendado") throw new ConvexError("Só dá para publicar agora posts já aprovados.");
   await ctx.db.patch(post._id, { scheduledFor: Date.now(), publishBlock: undefined });
+  await syncDayWarning(ctx, post._id, Date.now());
   await ctx.scheduler.runAfter(0, internal.posts.publish, { postId: post._id, manual: true });
 }
 
@@ -1422,15 +1463,18 @@ export async function checkPromises(
   text: string,
   profile: GuardProfile,
 ): Promise<PromiseCheck> {
+  // QA2 P-02: item fora do cardápio vira dúvida ("Revise"), fora do cache e do juiz (é determinístico).
+  const items = itemDoubts(text, profile);
+  const done = (findings: PromiseFinding[], judged: boolean) => summarize([...findings, ...items], judged);
   const base = deterministicCheck(text, profile);
-  if (!needsJudge(base) || !hasGemini()) return summarize(base, false);
+  if (!needsJudge(base) || !hasGemini()) return done(base, false);
   const key = cacheKey(text, profile);
   const cached = await ctx.runQuery(internal.posts.promiseCacheGet, { businessId, key });
-  if (cached) return summarize(cached, true);
+  if (cached) return done(cached, true);
   const judged = await judgeWithGemini(text, base, profile);
-  if (!judged) return summarize(base, false);
+  if (!judged) return done(base, false);
   await ctx.runMutation(internal.posts.promiseCacheSet, { businessId, key, findings: judged });
-  return summarize(judged, true);
+  return done(judged, true);
 }
 
 /** Bloqueio de promessa (novo ou da trava antiga, que só tinha o motivo). */
@@ -1743,7 +1787,14 @@ export const recheckWarnings = internalAction({
       const promises = [...new Set([...check.blocked, ...strict].map((f) => f.label))];
       const fullText = `${post.caption} ${post.hook} ${post.takes.map((t) => t.overlay).join(" ")}`;
       const missingDishes = dishesWithoutMedia(fullText, business.menuHighlights, mediaTexts);
-      const next = recheckRationale(post.rationale, { promises, missingDishes });
+      // QA2: item fora do cardápio (catálogo + itens das fotos usadas) e dia da semana trocado também.
+      const items = itemDoubts(publishTextOf(post), profile, mediaTexts).map((f) => f.label.replace(/^item fora do cardápio \((.*)\)$/, "$1"));
+      const next = recheckRationale(post.rationale, {
+        promises,
+        missingDishes,
+        unknownItems: unknownItemsWarning([...new Set(items)]),
+        weekday: weekdayText(post, post.scheduledFor),
+      });
       if (!next.changed) continue;
       changed.push({ post: `${post.title} (${post._id})`, before: post.rationale.slice(0, 300), after: next.rationale.slice(0, 300) });
       if (!dryRun) await ctx.runMutation(internal.posts.setRationale, { postId: post._id, rationale: next.rationale, expected: post.rationale });

@@ -231,11 +231,55 @@ export function findingDeadline(f: { text: string; date?: string }, isEvent: boo
  */
 const PAST_EVENT = /\b(aconteceu|reuniu|rolou|foi realizad[oa]|terminou|encerrou|encerrad[oa])\b/i;
 
+/**
+ * Datas citadas como dia do evento (AAAA-MM-DD): `evidence.date` e "dia 26/11", "26/11", "26 de novembro"
+ * no detalhe (o "até 13/12" de algo em andamento fica com o ongoingUntil). Ano: o atual, ou o anterior se a
+ * data cairia mais de 4 meses à frente (dezembro lido em janeiro).
+ */
+export function eventDates(evidence: Array<{ detail?: string; date?: string }>, now: number): string[] {
+  const today = brtDate(now);
+  const year = Number(today.slice(0, 4));
+  const out = new Set<string>();
+  for (const e of evidence) {
+    if (e.date && /^\d{4}-\d{2}-\d{2}/.test(e.date)) out.add(e.date.slice(0, 10));
+    const t = (e.detail ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+    for (const m of t.matchAll(/(ate (?:o )?(?:dia )?)?\b(\d{1,2})(?: de ([a-z]+)|\/(\d{1,2}))(?:\/(\d{2,4}))?/g)) {
+      if (m[1]) continue;
+      const day = Number(m[2]);
+      const month = m[3] ? MONTHS.indexOf(m[3]) + 1 : Number(m[4]);
+      if (!month || month > 12 || day < 1 || day > 31) continue;
+      let y = m[5] ? Number(m[5].length === 2 ? `20${m[5]}` : m[5]) : year;
+      const iso = (yy: number) => `${yy}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      if (!m[5] && Date.parse(`${iso(y)}T12:00:00-03:00`) - now > 120 * DAY) y -= 1;
+      out.add(iso(y));
+    }
+  }
+  return [...out].sort();
+}
+
+/**
+ * QA2 N2: evento cujo dia já passou, pela DATA (não pelo tempo verbal): tem data de evento, todas antes de
+ * hoje (Brasília), e nada "até dia X" ainda valendo. Vale também para pauta gravada antes da correção do
+ * Radar (com o prazo esticado).
+ */
+export function eventPassed(t: { kind: string; evidence: Array<{ detail?: string; date?: string }> }, now: number): boolean {
+  if (t.kind !== "evento") return false;
+  const dates = eventDates(t.evidence, now);
+  if (!dates.length) return false;
+  if (t.evidence.some((e) => ongoingUntil(e.detail ?? "", now))) return false;
+  return dates.every((d) => d < brtDate(now));
+}
+
+/** Pauta vencida: prazo passou ou o evento já aconteceu. Sai de "ativa" no ciclo e nunca aparece como ativa. */
+export const trendExpired = (t: { kind: string; deadline: number; evidence: Array<{ detail?: string; date?: string }> }, now: number) =>
+  t.deadline <= now || eventPassed(t, now);
+
 export function pautaClass(
-  t: { kind: string; deadline: number; momentum?: Momentum; evidence: Array<{ url?: string; detail?: string }> },
+  t: { kind: string; deadline: number; momentum?: Momentum; evidence: Array<{ url?: string; detail?: string; date?: string }> },
   now: number,
 ): "em_alta" | "ideia" | "passou" {
   if (t.deadline <= now || t.momentum === "esfriando") return "passou";
+  if (eventPassed(t, now)) return "passou";
   // Pauta antiga (de antes do QA-C2) de evento contado no passado ("reuniu", "aconteceu") também já passou.
   if (t.kind === "evento" && t.evidence.length && t.evidence.every((e) => PAST_EVENT.test(e.detail ?? ""))) return "passou";
   const sourced = t.evidence.some((e) => e.url) || t.kind === "busca" || t.kind === "data" || t.kind === "clima";

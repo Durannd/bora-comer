@@ -7,6 +7,9 @@ const OFFER_PATTERNS: Array<[RegExp, string]> = [
   [/brinde/i, "brinde"],
   [/cortesia/i, "cortesia"],
   [/de gra[cç]a|gr[aá]tis|free/i, "grátis"],
+  [/vales?[ -]?presente|gift ?card|cart[aã]o[ -]?presente|\bvoucher/i, "vale-presente"],
+  [/cart[aã]o (de )?fidelidade|programa de fidelidade|clube de (vantagens|assinatura)|cashback/i, "fidelidade"],
+  [/\bsorteio|\bsorteamos|\bsortear/i, "sorteio"],
   [/\bganh[ea]\b|\bganhar\b/i, "ganhe"],
   [/pre[cç]o de amigo|pre[cç]o especial|pre[cç]o promocional|super ?pre[cç]o/i, "preço especial"],
   [/promo[cç][aã]o|promo\b|oferta/i, "promoção"],
@@ -313,6 +316,9 @@ export const OFFER_LABELS = new Set([
   "% off",
   "condição de preço",
   "sem taxa",
+  "vale-presente",
+  "fidelidade",
+  "sorteio",
 ]);
 /** Rótulos genéricos que, numa frase sobre a oferta JÁ cadastrada, só descrevem essa oferta. */
 const GENERIC_OFFER_LABELS = new Set(["promoção", "condição de preço", "preço especial"]);

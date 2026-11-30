@@ -1,5 +1,6 @@
 // Relatório semanal por e-mail via Resend (patrocinador). Sem chave, fica registrado como simulado.
 import { v } from "convex/values";
+import { trendExpired } from "./lib/trendJudge";
 import { internal } from "./_generated/api";
 import type { BusinessContext } from "./businesses";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
@@ -51,7 +52,7 @@ export const sendWeekly = internalAction({
       totalSignals: signals.filter((s) => !s.competitorId).length,
       insights,
       actions,
-      trends: trends.filter((t) => t.status === "ativa").sort((a, b) => b.score - a.score),
+      trends: trends.filter((t) => t.status === "ativa" && !trendExpired(t, Date.now())).sort((a, b) => b.score - a.score),
       posts: posts.map((p) => ({ title: p.title, status: p.status })),
       appUrl: process.env.APP_URL || "http://localhost:3000",
     });

@@ -12,6 +12,7 @@ import { clampMinutes, ensureMetric, ensureWhy, normalizeSteps, parseDelegate, t
 import { goalFromText, humanizePrinciple, playbookBlock, principleById, selectPrinciples } from "./lib/playbook";
 import { isFoodNiche } from "./lib/niche";
 import { cut } from "./lib/text";
+import { trendExpired } from "./lib/trendJudge";
 import { guardPlanItem, type GuardInfo } from "./lib/guards";
 import { profileTextOf } from "./lib/instagram";
 import { diaryContextBlock, guardSoldOut, usesDiary } from "./lib/diary";
@@ -93,7 +94,7 @@ export const plan = internalAction({
     try {
       const { business, insights, trends, knowledge }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
       const activeTrends = trends
-        .filter((t) => t.status === "ativa")
+        .filter((t) => t.status === "ativa" && !trendExpired(t, Date.now()))
         .sort((a, b) => b.score - a.score)
         .slice(0, 5);
       const topInsights = [...insights].sort((a, b) => b.severity - a.severity).slice(0, 7);
@@ -337,7 +338,7 @@ export const cycle = internalAction({
     await step("Maya prioriza o plano", () => ctx.runAction(internal.maya.plan, { businessId, userId }));
     if (withPost !== false) {
       const { trends, media }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
-      const top = trends.filter((t) => t.status === "ativa").sort((a, b) => b.score - a.score)[0];
+      const top = trends.filter((t) => t.status === "ativa" && !trendExpired(t, Date.now())).sort((a, b) => b.score - a.score)[0];
       if (top && media.some((m) => m.status === "pronto")) {
         await step(`Nina roteiriza "${top.label}"`, () => ctx.runAction(internal.nina.generate, { businessId, trendId: top._id, userId }));
       } else {

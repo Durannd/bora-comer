@@ -4,6 +4,7 @@
 
 export type Formato = "reel" | "carrossel" | "foto";
 import { plural } from "../../lib/plural";
+import { trendExpired } from "./trendJudge";
 type FormatStat = { count: number; avgReach: number; avgInteractions: number };
 
 export type DossieInput = {
@@ -51,7 +52,8 @@ export type DossieInput = {
     momentum?: string;
     why?: string;
     pauta?: boolean;
-    evidence?: Array<{ source: string; url?: string }>;
+    kind?: string;
+    evidence?: Array<{ source: string; url?: string; detail?: string; date?: string }>;
   }>;
   /** Posts do negócio (para frequência): status + quando foi/vai ao ar. */
   posts: Array<{ status: string; publishedAt?: number; scheduledFor: number }>;
@@ -142,6 +144,14 @@ const INTENT_LABEL: Record<string, string> = { descoberta: "onde comer", prato: 
 /** "2,1" no padrão brasileiro. */
 // Razão absurda (base minúscula: "106,0x o alcance de foto") vira "mais de 10".
 export const ratioLabel = (n: number) => (n >= 10 ? "mais de 10" : n.toFixed(1).replace(".", ","));
+/** QA2 P-04: a razão de alcance/engajamento entre formatos, igual em todo lugar ("2,1x", "mais de 10x"). */
+export const formatRatioText = (n: number) => `${ratioLabel(n)}x`;
+/**
+ * Razão que o modelo (ou um texto antigo) escreveu por conta própria ("74,0x", "74x mais"): passa pelo mesmo
+ * teto, para o mesmo dado não aparecer com dois números.
+ */
+export const capRatios = (text: string) =>
+  text.replace(/(?<![\d,.])(\d+(?:[.,]\d+)?)\s?x(?![\p{L}\d])/gu, (m, n: string) => (Number(n.replace(",", ".")) >= 10 ? "mais de 10x" : m));
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -225,7 +235,7 @@ export function buildDossie(input: DossieInput): Dossie {
     };
     if (melhorFormato)
       fatos.push({
-        texto: `${FORMAT_LABEL[melhorFormato.format]} tem ${ratioLabel(melhorFormato.ratio)}x o ${melhorFormato.metric} de ${FORMAT_LABEL[melhorFormato.vs]} na sua página`,
+        texto: `${FORMAT_LABEL[melhorFormato.format]} tem ${formatRatioText(melhorFormato.ratio)} o ${melhorFormato.metric} de ${FORMAT_LABEL[melhorFormato.vs]} na sua página`,
         meta: melhorFormato.metric === "alcance" ? "alcance" : "engajamento",
         fonte: "instagram",
       });
@@ -307,7 +317,8 @@ export function buildDossie(input: DossieInput): Dossie {
   // Tendências ativas (Radar).
   // Pautas da semana (juiz do Radar) primeiro, depois as de maior nota.
   const tendencias = input.trends
-    .filter((t) => t.status === "ativa" && t.deadline > now)
+    // QA2 N2: evento que já passou (pela data) não vai para a Nina como "acontecendo".
+    .filter((t) => t.status === "ativa" && !trendExpired({ kind: t.kind ?? "", deadline: t.deadline, evidence: t.evidence ?? [] }, now))
     .sort((a, b) => Number(Boolean(b.pauta)) - Number(Boolean(a.pauta)) || b.score - a.score)
     .slice(0, 5)
     .map((t) => {
@@ -429,19 +440,61 @@ export function pickFato(d: Pick<Dossie, "fatos">, index: number | undefined, pr
 
 // Referência interna a um ou mais fatos numerados: "[5]", "[0, 1]", "[2] e [3]".
 const REF = String.raw`\[\d+(?:\s*,\s*\d+)*\]`;
+const REFS = String.raw`${REF}(?:\s*(?:e|,)\s*${REF})*`;
+// QA2 P-03: o "O dado [5] mostra que…" só some no começo da frase; no meio ("O Reel utiliza o fato [3] que
+// aponta…") apagar deixava "O Reel utiliza aponta".
 const LEAD_IN = new RegExp(
-  String.raw`\b(?:o |os )?(?:dados?|fatos?)\s*${REF}(?:\s*(?:e|,)\s*${REF})*\s*(?:mostra(?:m)?|indica(?:m)?|diz(?:em)?)?\s*(?:que\s*)?`,
+  String.raw`(^|[.!?;]\s+)(?:o |os )?(?:dados?|fatos?)\s*${REFS}\s*(?:mostra(?:m)?|indica(?:m)?|diz(?:em)?|aponta(?:m)?)?\s*(?:que\s*)?`,
   "gi",
 );
+// Índice usado como objeto: depois de "o dado"/"o fato", de preposição, ou antes de verbo ("[3] aponta").
+const NOUN_REF = new RegExp(String.raw`\b((?:o |os )?(?:dados?|fatos?))\s*(${REFS})`, "gi");
+const PREP_REF = new RegExp(String.raw`\b(em|no|na|nos|nas|de|do|da|dos|das|pelo|pela|pelos|pelas|com|segundo|conforme)\s+(${REFS})`, "gi");
+const SUBJ_REF = new RegExp(String.raw`(${REFS})(?=\s+(?:aponta|mostra|indica|diz|revela|confirma)m?\b)`, "gi");
 const BARE_REF = new RegExp(String.raw`\s*${REF}`, "g");
+const QUOTED_REF = new RegExp(String.raw`["“”'‘’]\s*(${REFS})\s*["“”'‘’]`, "g");
+const PREP_FALLBACK: Record<string, string> = {
+  em: "nos dados da página",
+  no: "nos dados da página",
+  na: "nos dados da página",
+  nos: "nos dados da página",
+  nas: "nos dados da página",
+  de: "dos dados da página",
+  do: "dos dados da página",
+  da: "dos dados da página",
+  dos: "dos dados da página",
+  das: "dos dados da página",
+  pelo: "pelos dados da página",
+  pela: "pelos dados da página",
+  pelos: "pelos dados da página",
+  pelas: "pelos dados da página",
+};
 
-/** O índice do fato é interno: "O dado [5] mostra que…" e "a IA não nos cita [0, 1]" não vão para o dono. */
-export function stripFactRefs(text: string): string {
+/**
+ * O índice do fato é interno: "O dado [5] mostra que…" e "a IA não nos cita [0, 1]" não vão para o dono.
+ * Onde o índice faz parte da frase ("citada em [0] e [1]"), entra o texto do fato (com `fatos`) ou
+ * "nos dados da página", nunca um buraco ("citada em e").
+ */
+export function stripFactRefs(text: string, fatos: Array<Pick<Fato, "texto">> = []): string {
+  const quoted = (refs: string): string | null => {
+    const texts = [...refs.matchAll(/\d+/g)].map((m) => fatos[Number(m[0])]?.texto).filter((t): t is string => Boolean(t));
+    return texts.length ? texts.map((t) => `“${t}”`).join(" e ") : null;
+  };
   return text
-    .replace(LEAD_IN, "")
+    // Citação só do índice ("como aponta “[3]”"): as aspas saem junto com ele (QA L04).
+    .replace(QUOTED_REF, "$1")
+    .replace(LEAD_IN, "$1\u0001")
+    .replace(/\u0001\s*(.?)/gu, (_m, c: string) => c.toUpperCase())
+    .replace(NOUN_REF, (_m, noun: string, refs: string) => {
+      const q = quoted(refs);
+      return q ? `${noun} ${q}` : `${noun.replace(/fatos?/i, (f) => (f.endsWith("s") ? "dados" : "dado"))} da página`;
+    })
+    .replace(PREP_REF, (_m, prep: string, refs: string) => {
+      const q = quoted(refs);
+      return q ? `${prep} ${q}` : PREP_FALLBACK[prep.toLowerCase()] ?? `${prep} os dados da página`;
+    })
+    .replace(SUBJ_REF, (refs: string) => quoted(refs) ?? "o dado da página")
     .replace(BARE_REF, "")
-    // Citação que ficou vazia sem o índice: "como aponta “[3]”." → "como aponta .”" (QA L04).
-    .replace(/["“”'‘’]\s*["“”'‘’]/g, "")
     .replace(/,?\s*(?:como|conforme)\s+(?:aponta|mostra|indica|diz)(?:m)?(?:\s+(?:o|os)\s+(?:dados?|fatos?))?\s*(?=[.!?;,]|$)/gi, "")
     .replace(/\s+([.!?;,])/g, "$1")
     .replace(/^\s*,\s*(?:então\s*)?/i, "")

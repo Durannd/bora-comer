@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, type QueryCtx } from "./_generated/server";
 import { docMutation, tenantQuery } from "./lib/tenancy";
+import { trendExpired } from "./lib/trendJudge";
 import { cacheFor, COMPETITORS_SCOPE, RADAR_SCOPE } from "./research";
 
 const trendInput = v.object({
@@ -28,7 +29,11 @@ export async function listData(ctx: QueryCtx, businessId: Id<"businesses">) {
     .withIndex("by_business", (q) => q.eq("businessId", businessId))
     .order("desc")
     .collect();
-  return rows.sort((a, b) => Number(b.status !== "descartada") - Number(a.status !== "descartada") || b.score - a.score);
+  // QA2: pauta vencida (prazo ou dia do evento passou) nunca aparece como ativa, mesmo antes do ciclo limpar.
+  const now = Date.now();
+  return rows
+    .map((t) => (t.status === "ativa" && trendExpired(t, now) ? { ...t, status: "descartada" as const } : t))
+    .sort((a, b) => Number(b.status !== "descartada") - Number(a.status !== "descartada") || b.score - a.score);
 }
 
 export const list = tenantQuery({
@@ -71,15 +76,39 @@ export const replace = internalMutation({
       if (existing) {
         keep.add(existing._id);
         // Preserva decisões: post já criado ("usada") e descarte manual do dono.
-        const status = existing.status === "usada" ? "usada" : existing.dismissedByUser ? "descartada" : item.status;
+        const status = existing.status === "usada" ? "usada" : existing.dismissedByUser || trendExpired(item, now) ? "descartada" : item.status;
         // Campos opcionais explícitos: o que saiu nesta rodada (ex.: deixou de ser pauta) é apagado.
         await ctx.db.patch(existing._id, { ...item, momentum: item.momentum, why: item.why, pauta: item.pauta, status });
       } else {
-        keep.add(await ctx.db.insert("trends", { businessId, ...item, createdAt: now }));
+        keep.add(await ctx.db.insert("trends", { businessId, ...item, status: trendExpired(item, now) ? "descartada" : item.status, createdAt: now }));
       }
     }
     // Remove o que saiu do radar, mantendo o histórico do que virou post.
     for (const row of old) if (!keep.has(row._id) && row.status !== "usada") await ctx.db.delete(row._id);
+  },
+});
+
+/**
+ * QA2: no ciclo (cron de hora em hora), pauta "ativa" com prazo vencido ou evento que já passou vira
+ * "descartada". Idempotente; não mexe em "usada" nem no que o dono descartou.
+ */
+export const expireStale = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    let expired = 0;
+    for (const business of await ctx.db.query("businesses").collect()) {
+      const rows = await ctx.db
+        .query("trends")
+        .withIndex("by_business", (q) => q.eq("businessId", business._id))
+        .collect();
+      for (const t of rows)
+        if (t.status === "ativa" && trendExpired(t, now)) {
+          await ctx.db.patch(t._id, { status: "descartada" });
+          expired++;
+        }
+    }
+    return { expired };
   },
 });
 

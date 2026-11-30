@@ -106,7 +106,8 @@ export async function dossieInput(ctx: QueryCtx, businessId: Id<"businesses">, n
       momentum: t.momentum,
       why: t.why,
       pauta: t.pauta,
-      evidence: t.evidence.map((e) => ({ source: e.source, url: e.url })),
+      kind: t.kind,
+      evidence: t.evidence.map((e) => ({ source: e.source, url: e.url, detail: e.detail, date: e.date })),
     })),
     // Posts de convidados da demo também contam para a frequência (só números, nada do conteúdo).
     posts: posts.map((p) => ({ status: p.status, publishedAt: p.publishedAt, scheduledFor: p.scheduledFor })),

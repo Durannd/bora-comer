@@ -21,7 +21,13 @@ export function SlideStill({ slide, aspect, media }: SlideInputProps) {
     let alive = true;
     const out = new Map<string, Drawable>();
     // Mídia que não baixa derruba o render (nunca publica slide sem a foto real).
-    Promise.all(wants.map(async (w) => out.set(w.key, await loadMedia(w.source, w.frameAt))))
+    // A logo da casa é opcional: se não baixar, o slide sai sem ela (a foto real continua obrigatória).
+    Promise.all(
+      wants.map(async (w) => {
+        const d = w.optional ? await loadMedia(w.source, w.frameAt).catch(() => null) : await loadMedia(w.source, w.frameAt);
+        if (d) out.set(w.key, d);
+      }),
+    )
       .then(() => loadSlideFonts([slide]))
       .then(() => alive && setImages(out))
       .catch((error: unknown) => cancelRender(error instanceof Error ? error : new Error(String(error))));

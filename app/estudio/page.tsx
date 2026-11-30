@@ -4,12 +4,13 @@ import { useQuery } from "convex/react";
 import { CalendarDays, Clapperboard, ImagePlus, Inbox, Lightbulb } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, use, useState } from "react";
+import { Suspense, use, useEffect, useState } from "react";
 import { AppShell } from "@/components/app/app-shell";
 import { CreatePostButton } from "@/components/app/create-post-button";
 import { LearningsCard } from "@/components/app/learnings-card";
 import { ParceriasPage } from "@/components/sections/parcerias";
 import { PersonagemPage } from "@/components/sections/personagem";
+import { BrandIdentity } from "@/components/studio/brand/brand-identity";
 import { useProfileText } from "@/components/studio/guard-chips";
 import { PostItem } from "@/components/studio/post-card";
 import type { IgState, PostRow } from "@/components/studio/post-meta";
@@ -22,13 +23,23 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 
-/** Estúdio = Conteúdo (fila, calendário, biblioteca) + as abas Parcerias e Personagem (`?aba=`). */
+/**
+ * Estúdio (`?aba=`): Posts (fila + agenda) · Fotos e vídeos · Identidade da Casa · Personagem · Parcerias.
+ * As três primeiras vivem no mesmo componente: a biblioteca fica sempre montada (trocar de aba no meio de
+ * um envio não perde o progresso). As abas da seção vêm de lib/nav (SectionTabs, no topo da página).
+ */
 export default function EstudioPage({ searchParams }: { searchParams: Promise<{ aba?: string | string[] }> }) {
   const { aba } = use(searchParams);
   if (aba === "parcerias") return <ParceriasPage />;
   if (aba === "personagem") return <PersonagemPage />;
+  const head =
+    aba === "identidade"
+      ? { title: "Identidade da Casa", subtitle: "Logo, cores, fontes e o jeito da casa. Todo post, carrossel e Reel segue isso." }
+      : aba === "biblioteca"
+        ? { title: "Fotos e vídeos", subtitle: "O material real da casa. A Nina só monta posts com o que está aqui." }
+        : { title: "Posts", subtitle: "Feitos com as suas fotos e vídeos reais. Nada sai sem a sua aprovação." };
   return (
-    <AppShell title="Posts" subtitle="Feitos com as suas fotos e vídeos reais. Nada sai sem a sua aprovação.">
+    <AppShell title={head.title} subtitle={head.subtitle}>
       {(business) => (
         // useSearchParams (?aba=, ?post=) pede Suspense para a página poder ser pré-renderizada.
         <Suspense fallback={null}>
@@ -39,9 +50,11 @@ export default function EstudioPage({ searchParams }: { searchParams: Promise<{ 
   );
 }
 
-const TABS = ["fila", "calendario", "biblioteca"] as const;
+const TABS = ["fila", "calendario", "biblioteca", "identidade"] as const;
 type Tab = (typeof TABS)[number];
 const isTab = (v: string | null): v is Tab => TABS.includes(v as Tab);
+/** Dentro de Posts: a fila (esperando você) e a agenda. */
+type PostsView = "fila" | "calendario";
 
 function Studio({ business }: { business: Doc<"businesses"> }) {
   const posts = useQuery(api.posts.list, { businessId: business._id });
@@ -52,7 +65,7 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
   const router = useRouter();
   const pathname = usePathname();
 
-  // Sem ?aba=: biblioteca vazia abre na Biblioteca (sem mídia real a Nina não roteiriza nada). Decidido
+  // Sem ?aba=: biblioteca vazia abre em Fotos e vídeos (sem mídia real a Nina não roteiriza nada). Decidido
   // uma vez, na primeira leitura: trocar no meio do envio tiraria o dono da aba onde está subindo.
   const [defaultTab, setDefaultTab] = useState<Tab | null>(null);
   if (defaultTab === null && mediaCount !== undefined) setDefaultTab(mediaCount.total === 0 ? "biblioteca" : "fila");
@@ -68,6 +81,14 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
     router.replace(`${pathname}?${params.toString()}`, { scroll: false });
   }
   const setTab = (aba: Tab) => navigate({ aba });
+  // Biblioteca vazia sem ?aba=: a URL passa a dizer "biblioteca" (título e aba da seção batem com a tela).
+  useEffect(() => {
+    if (!isTab(abaParam) && defaultTab === "biblioteca") {
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("aba", "biblioteca");
+      router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+    }
+  }, [abaParam, defaultTab, searchParams, router, pathname]);
   const openPost = (id: string | null) => navigate({ aba: tab, post: id });
 
   const [now] = useState(() => Date.now());
@@ -78,52 +99,58 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
   // Contagem da Agenda: posts desta semana (agendados, publicados e sugeridos esperando OK), como a grade abre.
   const thisWeek = bucketWeek(calendarPosts, weekStart(now)).reduce((s, d) => s + d.items.length, 0);
   const shared = { business, ig, profileText, openPostId, onOpenPost: openPost };
+  const inPosts = tab === "fila" || tab === "calendario";
 
   return (
-    <Tabs value={tab} onValueChange={(v) => isTab(v) && setTab(v)} className="gap-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <TabsList aria-label="Seções de Posts" className="scrollbar-none h-auto w-full justify-start overflow-x-auto sm:w-fit">
-          <StudioTab
-            value="fila"
-            icon={<Inbox />}
-            label="Esperando você"
-            short="Esperando"
-            count={posts === undefined ? undefined : pending.length}
-            highlight
-          />
-          <StudioTab value="calendario" icon={<CalendarDays />} label="Agenda" count={posts === undefined ? undefined : thisWeek} />
-          <StudioTab value="biblioteca" icon={<ImagePlus />} label="Fotos e vídeos" short="Fotos" count={mediaCount?.total} />
-        </TabsList>
-        <div className="ml-auto max-sm:w-full max-sm:[&_button]:min-h-11 max-sm:[&_button]:w-full">
-          <CreatePostButton businessId={business._id} label="Novo post" size="default" pickFormat />
-        </div>
-      </div>
+    <div className="space-y-6">
+      {inPosts && (
+        <Tabs value={tab} onValueChange={(v) => (v === "fila" || v === "calendario") && setTab(v as PostsView)} className="gap-5">
+          <div className="flex flex-wrap items-center gap-3">
+            <TabsList aria-label="Posts" className="h-auto w-full justify-start sm:w-fit">
+              <StudioTab
+                value="fila"
+                icon={<Inbox />}
+                label="Esperando você"
+                short="Esperando"
+                count={posts === undefined ? undefined : pending.length}
+                highlight
+              />
+              <StudioTab value="calendario" icon={<CalendarDays />} label="Agenda" count={posts === undefined ? undefined : thisWeek} />
+            </TabsList>
+            <div className="ml-auto max-sm:w-full max-sm:[&_button]:min-h-11 max-sm:[&_button]:w-full">
+              <CreatePostButton businessId={business._id} label="Novo post" size="default" pickFormat />
+            </div>
+          </div>
 
-      <TabsContent value="fila" className="space-y-6">
-        <Queue
-          posts={posts}
-          pending={pending}
-          scheduled={scheduled}
-          libraryEmpty={mediaCount?.total === 0}
-          onGoToLibrary={() => setTab("biblioteca")}
-          {...shared}
-        />
-        <LearningsCard businessId={business._id} />
-      </TabsContent>
+          <TabsContent value="fila" className="space-y-8">
+            <Queue
+              posts={posts}
+              pending={pending}
+              scheduled={scheduled}
+              libraryEmpty={mediaCount?.total === 0}
+              onGoToLibrary={() => setTab("biblioteca")}
+              {...shared}
+            />
+            <LearningsCard businessId={business._id} />
+          </TabsContent>
 
-      <TabsContent value="calendario">
-        {posts === undefined ? (
-          <Skeleton className="h-72 rounded-2xl" />
-        ) : (
-          <StudioCalendar posts={calendarPosts} onGoToQueue={() => setTab("fila")} {...shared} />
-        )}
-      </TabsContent>
+          <TabsContent value="calendario">
+            {posts === undefined ? (
+              <Skeleton className="h-72 rounded-2xl" />
+            ) : (
+              <StudioCalendar posts={calendarPosts} onGoToQueue={() => setTab("fila")} {...shared} />
+            )}
+          </TabsContent>
+        </Tabs>
+      )}
 
       {/* Sempre montada: trocar de aba no meio de um envio não perde o progresso. */}
-      <TabsContent value="biblioteca" forceMount className="data-[state=inactive]:hidden">
+      <div hidden={tab !== "biblioteca"}>
         <StudioLibrary business={business} />
-      </TabsContent>
-    </Tabs>
+      </div>
+
+      {tab === "identidade" && <BrandIdentity business={business} />}
+    </div>
   );
 }
 
@@ -135,10 +162,10 @@ function StudioTab({
   count,
   highlight,
 }: {
-  value: Tab;
+  value: PostsView;
   icon: React.ReactNode;
   label: string;
-  /** L11: rótulo curto no celular (os três cabem em 390 px sem cortar a contagem). */
+  /** L11: rótulo curto no celular (cabe em 390 px sem cortar a contagem). */
   short?: string;
   count?: number;
   /** Contagem que pede ação (posts esperando aprovação) ganha cor. */

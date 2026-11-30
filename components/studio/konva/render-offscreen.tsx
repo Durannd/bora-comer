@@ -21,7 +21,13 @@ export async function renderSlideBlob(
   if (missingMedia(slide, resolve).length) throw new Error("Mídia do slide ainda carregando. Tente de novo em instantes.");
   // Baixa tudo ANTES de desenhar; se alguma mídia falhar, rejeita (quem chama mostra o erro).
   const images = new Map<string, Drawable>();
-  await Promise.all(slideMediaWants(slide, resolve).map(async (w) => images.set(w.key, await loadMedia(w.source, w.frameAt))));
+  // A logo da casa é opcional (sai sem ela se não baixar); a foto real é obrigatória.
+  await Promise.all(
+    slideMediaWants(slide, resolve).map(async (w) => {
+      const d = w.optional ? await loadMedia(w.source, w.frameAt).catch(() => null) : await loadMedia(w.source, w.frameAt);
+      if (d) images.set(w.key, d);
+    }),
+  );
   await loadSlideFonts([slide]);
 
   const host = document.createElement("div");

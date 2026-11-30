@@ -88,6 +88,9 @@ const reelBody = z.object({
     handle: z.string().max(100).optional(),
     brandName: z.string().max(120).optional(),
     brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+    // S2: Identidade da Casa (sem isto o zod descartaria as chaves e o Reel sairia com as fontes do app).
+    brandFonts: z.object({ heading: z.string().max(60), body: z.string().max(60) }).optional(),
+    logoUrl: url.optional(),
     ctaUrl: url.optional(),
     character: character.optional(),
     narration: z.array(narrationBlock).max(34).optional(),

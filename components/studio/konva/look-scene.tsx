@@ -19,6 +19,7 @@ const shadowProps = (m: { shadow?: { dx: number; dy: number; blur: number; color
 function familyOfFace(face: string, fonts: BrandFonts) {
   if (face === "display") return fonts.display;
   if (face === "sans") return fonts.sans;
+  if (face === "impact" && fonts.impact) return fonts.impact;
   return LOOK_FAMILIES[face as keyof typeof LOOK_FAMILIES];
 }
 

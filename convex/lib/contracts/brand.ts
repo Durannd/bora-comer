@@ -43,6 +43,8 @@ export const brandKitValidator = v.object({
     v.array(v.object({ url: v.optional(v.string()), storageId: v.optional(v.id("_storage")), note: v.optional(v.string()) })),
   ),
   carouselThemes: v.optional(v.array(carouselThemeValidator)),
+  /** Tema que vale por padrão nos posts novos (id de um tema pronto ou gerado). Sem ele: o primeiro pronto. */
+  defaultThemeId: v.optional(v.string()),
   /** De onde veio a sugestão inicial. */
   source: v.optional(v.union(v.literal("instagram"), v.literal("logo"), v.literal("site"), v.literal("onboarding"), v.literal("manual"))),
   /** O dono revisou e confirmou (antes disso, a tela mostra como sugestão). */
@@ -50,6 +52,20 @@ export const brandKitValidator = v.object({
   updatedAt: v.number(),
 });
 
+/**
+ * Tema gravado em CADA slide (o editor, a exportação e o render no servidor leem só o slide): cores,
+ * par de fontes e a logo (URL pública). `showLogo` marca os slides que levam a logo (capa e chamada).
+ */
+export const slideThemeValidator = v.object({
+  id: v.optional(v.string()),
+  name: v.optional(v.string()),
+  colors: brandColorsValidator,
+  fonts: v.optional(v.object({ heading: v.string(), body: v.string() })),
+  logoUrl: v.optional(v.string()),
+  showLogo: v.optional(v.boolean()),
+});
+
+export type SlideTheme = Infer<typeof slideThemeValidator>;
 export type BrandColors = Infer<typeof brandColorsValidator>;
 export type CarouselTheme = Infer<typeof carouselThemeValidator>;
 export type BrandKit = Infer<typeof brandKitValidator>;

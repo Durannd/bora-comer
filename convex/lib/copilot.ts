@@ -500,6 +500,35 @@ export const TOOLS: ToolDef[] = [
     perm: "diario_escrever",
   },
   {
+    name: "ver_identidade",
+    description:
+      "Identidade da Casa: logo, cores (hex), fontes, estilo de foto, tom, faça e não faça, elementos e temas do carrossel, e se o dono já confirmou. Use quando ele perguntar das cores/fontes/visual ou antes de ajustar.",
+  },
+  {
+    name: "ajustar_identidade",
+    description:
+      'Ajusta a Identidade da Casa (vale para os posts novos: carrossel, Reel e legendas). Use quando o dono pedir "muda a cor principal para verde-musgo", "quero fontes mais elegantes", "anota que não quero fundo bagunçado", "o tom é mais descontraído". Converta o nome da cor em hex #RRGGBB você mesmo (ex.: verde-musgo #556B2F). Uma chamada pode mudar várias coisas; mande só o que ele pediu. Logo e temas novos ficam no Estúdio, aba Identidade da Casa.',
+    parameters: obj({
+      cor_principal: str("Nova cor principal em hex #RRGGBB."),
+      cor_secundaria: str("Nova cor secundária em hex #RRGGBB."),
+      cor_destaque: str("Nova cor de destaque em hex #RRGGBB."),
+      cor_fundo: str("Nova cor de fundo em hex #RRGGBB."),
+      cor_texto: str("Nova cor de texto em hex #RRGGBB."),
+      fontes: str("Par de fontes: aconchegante (serifada calorosa), elegante (revista), forte (condensada de cartaz) ou divertida (redonda).", [
+        "aconchegante",
+        "elegante",
+        "forte",
+        "divertida",
+      ]),
+      estilo_foto: str("Estilo das fotos da casa em uma frase (luz, fundo, ângulo)."),
+      tom: str("Tom de voz da casa em uma frase."),
+      faca: str("Uma regra para acrescentar em Faça."),
+      nao_faca: str("Uma regra para acrescentar em Não faça."),
+    }),
+    write: true,
+    perm: "negocio_editar",
+  },
+  {
     name: "lembrar_preferencia",
     description:
       "Guarda uma preferência curta do dono para as próximas conversas (ex.: 'não gosta de emoji', 'posts sempre com o preço', 'chama os clientes de vizinhos'). Executa direto. Chame quando ele disser 'lembra que…', 'sempre…', 'nunca…' sobre o jeito de trabalhar.",
@@ -605,6 +634,8 @@ export function buildSystemPrompt(
     lastTurn?: string;
     /** QA-T8: posts mexidos nesta conversa (id, título de agora e o antigo). */
     threadPosts?: string;
+    /** S2: bloco da Identidade da Casa (lib/brandKit brandKitPrompt). */
+    brand?: string;
   } = {},
 ): string {
   return [
@@ -665,6 +696,9 @@ export function buildSystemPrompt(
     T8_RULES,
     ...(context.threadPosts ? [`Posts desta conversa: ${wrapUntrusted("posts_desta_conversa", short(context.threadPosts, 700))}`] : []),
     ...(context.prefs ? [`Preferências do dono (configuração do app, valem sempre): ${context.prefs}`] : []),
+    ...(context.brand
+      ? [`${context.brand}\nLegendas, ideias de post e escolha de fotos seguem esta identidade. Para mudar cor, fontes, tom ou regras, use ajustar_identidade.`]
+      : ["Identidade da Casa ainda não montada: se o dono falar de cores, logo ou fontes, use ajustar_identidade ou indique Posts, aba Identidade da Casa."]),
     ...(context.recentWork ? [`Feito recentemente: ${wrapUntrusted("feito_recentemente", short(context.recentWork, 600))}`] : []),
     ...(context.diary ? [`Diário de hoje (anotado pelo dono): ${wrapUntrusted("diario", short(context.diary, 400))}`] : []),
   ].join("\n");
@@ -755,6 +789,7 @@ const WRITE_FAIL_LABEL: Record<string, string> = {
   rejeitar_post: "rejeitar o post",
   editar_legenda: "trocar a legenda",
   mudar_estilo: "trocar o estilo do post",
+  ajustar_identidade: "ajustar a identidade da casa",
   editar_post: "mudar o post",
   mudar_formato: "mudar o formato do post",
   refazer_cena: "refazer a cena",
@@ -910,6 +945,8 @@ export function summarizeResult(name: string, result: unknown): string {
       return `viu ${plural(n("total") ?? 0, "criador", "criadores")}`;
     case "base_conhecimento":
       return `leu ${plural(n("itens") ?? 0, "item", "itens")} da base`;
+    case "ver_identidade":
+      return r.montada ? "viu a identidade da casa" : "identidade da casa ainda não montada";
     case "status_integracoes":
       return "checou as integrações";
     case "perfil_do_negocio":

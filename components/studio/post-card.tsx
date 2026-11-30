@@ -27,7 +27,7 @@ type ItemProps = {
 
 /** Um post do Estúdio: o card (ou o chip do calendário) e a gaveta de detalhes, com o mesmo estado. */
 export function PostItem({ post, business, ig, profileText, open, onOpenChange, variant }: ItemProps) {
-  const a = usePostActions(post, { ig, handle: business.ctas.instagram });
+  const a = usePostActions(post, { ig, handle: business.ctas.instagram, brandKit: business.brandKit });
   return (
     <>
       {variant === "chip" ? (

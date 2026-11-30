@@ -10,13 +10,14 @@
 // tudo dentro das zonas seguras do Instagram, barra de progresso fina e cartão final com a marca.
 import { Audio, Video } from "@remotion/media";
 import QRCode from "qrcode";
-import { useMemo } from "react";
-import { AbsoluteFill, Img, interpolate, Sequence, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { useEffect, useMemo, useState } from "react";
+import { AbsoluteFill, continueRender, delayRender, Img, interpolate, Sequence, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { duckVolume, SAFE, speechMs, TRANSITION_FRAMES, voiceWindows, type CharacterWindow, type NarrationWindow, type VoiceWindow } from "../../../convex/lib/reel";
 import { drawableCharacter, type ReelInputProps } from "../../../convex/lib/render";
 import { fitLines, hookFontSize, keywordIndex, monogram, reelTheme, withAlpha, type ReelTheme } from "../../../convex/lib/reelStyle";
 import { CharacterLayer, CtaCharacter } from "./character-layer";
-import { DISPLAY, IMPACT, SANS } from "./fonts";
+import { ensureBrandFonts } from "../brand/fonts";
+import { ReelFontsContext, reelFontsOf, useReelFonts } from "./fonts";
 import { Karaoke } from "./karaoke";
 import { lookCtaInk, LookCtaBackdrop, LookFinish, LookHook } from "./look-layer";
 import { reelTimeline, type ReelTake } from "./timeline";
@@ -117,6 +118,7 @@ function Flash() {
 function HookTitle({ text, theme, frames }: { text: string; theme: ReelTheme; frames: number }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const fonts = useReelFonts();
   const size = hookFontSize(text);
   const lines = fitLines(text, size >= 112 ? 11 : size >= 96 ? 14 : 17);
   const key = keywordIndex(text);
@@ -139,7 +141,7 @@ function HookTitle({ text, theme, frames }: { text: string; theme: ReelTheme; fr
                   key={i}
                   style={{
                     display: "inline-block",
-                    fontFamily: IMPACT,
+                    fontFamily: fonts.impact,
                     fontWeight: 800,
                     fontSize: size,
                     lineHeight: 1,
@@ -231,6 +233,8 @@ function CtaCard({
 }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const fonts = useReelFonts();
+  const [logoOk, setLogoOk] = useState(true);
   const enter = spring({ frame, fps, config: { damping: 16, stiffness: 150 } });
   const late = (d: number) => spring({ frame: frame - d, fps, config: { damping: 14, stiffness: 170 } });
   const btn = late(6);
@@ -274,19 +278,25 @@ function CtaCard({
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              fontFamily: DISPLAY,
+              fontFamily: fonts.display,
               fontWeight: 800,
               fontSize: 76,
               boxShadow: `0 0 0 10px ${withAlpha("#ffffff", 0.14)}, 0 18px 40px rgba(0,0,0,0.4)`,
+              ...(props.logoUrl && logoOk && { background: "#ffffff", overflow: "hidden" }),
             }}
           >
-            {monogram(name || props.handle?.replace(/^@/, "") || "•")}
+            {/* (S2) Logo da casa no selo; se não carregar, volta o monograma (o vídeo nunca quebra por ela). */}
+            {props.logoUrl && logoOk ? (
+              <Img src={props.logoUrl} onError={() => setLogoOk(false)} style={{ width: "78%", height: "78%", objectFit: "contain" }} />
+            ) : (
+              monogram(name || props.handle?.replace(/^@/, "") || "•")
+            )}
           </div>
           {(name || props.handle) && (
             <div
               style={{
                 marginTop: 30,
-                fontFamily: DISPLAY,
+                fontFamily: fonts.display,
                 fontWeight: 700,
                 fontSize: (name || props.handle || "").length > 20 ? 60 : 76,
                 color: ink.text,
@@ -299,7 +309,7 @@ function CtaCard({
             </div>
           )}
           {name && props.handle && (
-            <div style={{ marginTop: 14, fontFamily: SANS, fontWeight: 600, fontSize: 38, color: ink.muted }}>{props.handle}</div>
+            <div style={{ marginTop: 14, fontFamily: fonts.sans, fontWeight: 600, fontSize: 38, color: ink.muted }}>{props.handle}</div>
           )}
         </div>
         {/* Fala do personagem */}
@@ -323,7 +333,7 @@ function CtaCard({
               opacity: Math.min(1, btn * 1.5),
               background: btnBg,
               color: btnInk,
-              fontFamily: IMPACT,
+              fontFamily: fonts.impact,
               fontWeight: 800,
               fontSize: props.cta.length > 22 ? 56 : 68,
               lineHeight: 1.05,
@@ -353,7 +363,7 @@ function CtaCard({
             <div style={{ borderRadius: 16, overflow: "hidden" }}>
               <QrCode url={props.ctaUrl} size={showChar ? 170 : 210} />
             </div>
-            <div style={{ fontFamily: SANS, fontWeight: 600, fontSize: 32, color: ink.text, lineHeight: 1.2, paddingRight: 12 }}>
+            <div style={{ fontFamily: fonts.sans, fontWeight: 600, fontSize: 32, color: ink.text, lineHeight: 1.2, paddingRight: 12 }}>
               Aponte a<br />câmera
             </div>
           </div>
@@ -374,7 +384,20 @@ function ProgressBar({ total, theme }: { total: number; theme: ReelTheme }) {
   );
 }
 
+/** (S2) Espera as fontes da casa antes do primeiro quadro (preview, MP4 no navegador e servidor). */
+function useBrandFontsReady(fonts: ReelProps["brandFonts"]) {
+  const key = fonts ? `${fonts.heading}|${fonts.body}` : "";
+  const [handle] = useState(() => (key ? delayRender("Carregando as fontes da casa") : null));
+  useEffect(() => {
+    if (handle === null) return;
+    ensureBrandFonts(fonts).finally(() => continueRender(handle));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handle, key]);
+}
+
 export function ReelComposition(input: ReelProps) {
+  useBrandFontsReady(input.brandFonts);
+  const reelFonts = useMemo(() => reelFontsOf(input.brandFonts), [input.brandFonts]);
   // Personagem sem 3D e sem miniatura não aparece (nada de letra no lugar do rosto).
   const props: ReelProps = { ...input, character: drawableCharacter(input.character) };
   const { takes, hook } = props;
@@ -392,6 +415,7 @@ export function ReelComposition(input: ReelProps) {
   const narration = props.narration ?? [];
   const takeVoice = new Map<number, NarrationWindow>(tl.narration.filter((w) => w.slot === "corte" && w.takeIndex !== undefined).map((w) => [w.takeIndex!, w]));
   return (
+    <ReelFontsContext.Provider value={reelFonts}>
     <AbsoluteFill style={{ backgroundColor: theme.ink }}>
       {tl.items.map((it, i) => {
         const enter: Enter = i === 0 ? "corte" : ENTERS[(i - 1) % ENTERS.length];
@@ -460,5 +484,6 @@ export function ReelComposition(input: ReelProps) {
       })}
       <ProgressBar total={tl.total} theme={theme} />
     </AbsoluteFill>
+    </ReelFontsContext.Provider>
   );
 }

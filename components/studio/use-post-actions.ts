@@ -7,7 +7,8 @@ import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { useCan } from "@/hooks/use-business";
 import { reelInputProps } from "@/convex/lib/render";
-import { deriveStyledSlides } from "@/convex/lib/looks";
+import { deriveThemedSlides } from "@/convex/lib/brandKit";
+import type { BrandKit } from "@/convex/lib/contracts/brand";
 import { errorMessage, UserError } from "@/lib/errors";
 import type { IgState, PostRow } from "./post-meta";
 import { renderAndUploadSlides } from "./publish-slides";
@@ -19,7 +20,7 @@ import type { MediaSource } from "./render-slide";
  * Estado e ações de um post do Estúdio. Uma instância por post: o card compacto e a gaveta de
  * detalhes leem a mesma (legenda editada, progresso do vídeo e "ocupado" são compartilhados).
  */
-export function usePostActions(post: PostRow, { ig, handle }: { ig: IgState; handle?: string }) {
+export function usePostActions(post: PostRow, { ig, handle, brandKit }: { ig: IgState; handle?: string; brandKit?: BrandKit | null }) {
   // P1: aprovar sempre com a escolha do dono (agora, horário sugerido ou um horário dele): o mesmo
   // approveWithChoice do Telegram/WhatsApp e do chat.
   const approveMut = useMutation(api.posts.approveWith);
@@ -35,8 +36,9 @@ export function usePostActions(post: PostRow, { ig, handle }: { ig: IgState; han
   // slides usa os slides derivados do roteiro (gancho + texto de cada corte), os MESMOS que o editor
   // abre — senão a foto crua iria ao ar sem o texto que a prévia mostra.
   const derived = useMemo(
-    () => (post.format !== "reel" && !post.slides?.length && post.takes.length ? deriveStyledSlides(post) : null),
-    [post],
+    // Com a Identidade da Casa confirmada, já sai com as cores, fontes e logo do tema padrão.
+    () => (post.format !== "reel" && !post.slides?.length && post.takes.length ? deriveThemedSlides(post, brandKit) : null),
+    [post, brandKit],
   );
   const feedSlides = post.format !== "reel" ? (post.slides?.length ? post.slides : (derived?.slides ?? null)) : null;
   const feedAspect = post.slides?.length ? (post.aspect ?? "4:5") : (derived?.aspect ?? post.aspect ?? "4:5");

@@ -29,7 +29,7 @@ import {
   type SlideMediaInput,
   type SlidesInputProps,
 } from "./lib/render";
-import { deriveStyledSlides } from "./lib/looks";
+import { deriveThemedSlides, reelBrandOf } from "./lib/brandKit";
 import { normalizeSlides, validateSlides, type Slide } from "./lib/slides";
 import { narrationVoice } from "./lib/narration";
 import { loadCharacter, planVoice, reelCharacterInput, reelNarrationInput, scriptOf } from "./lib/reelCharacter";
@@ -42,6 +42,7 @@ type Loaded = {
   handle: string | null;
   brandName?: string;
   ctas?: Doc<"businesses">["ctas"];
+  brandKit?: Doc<"businesses">["brandKit"];
 } | null;
 type Begin = { started: boolean; kind: RenderKind; status: ServerRender["status"] };
 
@@ -76,7 +77,7 @@ export const loadForRender = internalQuery({
         };
       }),
     );
-    return { post, takes, handle: business?.ctas.instagram ?? null, brandName: business?.name, ctas: business?.ctas };
+    return { post, takes, handle: business?.ctas.instagram ?? null, brandName: business?.name, ctas: business?.ctas, brandKit: business?.brandKit };
   },
 });
 
@@ -249,7 +250,9 @@ export const ensureSlides = internalMutation({
         post.takes.map(async (t) => ({ ...t, kind: (await ctx.db.get(t.mediaId))?.kind === "video" ? ("video" as const) : ("image" as const) })),
       );
       // E2: com o estilo do post (o mesmo que o editor abre).
-      const derived = deriveStyledSlides({ ...post, takes });
+      // S2: com o tema padrão da Identidade da Casa (cores, fontes, logo), igual ao editor.
+      const business = await ctx.db.get(post.businessId);
+      const derived = deriveThemedSlides({ ...post, takes }, business?.brandKit);
       const clean = normalizeSlides(derived.slides);
       const error = validateSlides(clean);
       if (error) throw new ConvexError(error);
@@ -377,6 +380,8 @@ export const requestReelRender = internalAction({
     const character = await reelCharacterInput(ctx, data.post.businessId, data.post.characterScript);
     const inputProps = reelInputProps({ takes: data.takes, hook: data.post.hook, cta: data.post.cta }, data.handle, {
       brandName: data.brandName,
+      // S2: cor, fontes e logo da Identidade da Casa (o mesmo do preview, via reelExtrasFor).
+      ...reelBrandOf(data.brandKit),
       ctaUrl: data.ctas ? ctaLink(data.post.cta.channel, data.ctas) : undefined,
       // No sandbox o WebGL é por software (swangle): o 3D custou vários segundos por quadro no teste
       // local, além do teto de 10 min. No servidor vai a miniatura 2D animada; o 3D fica no navegador.

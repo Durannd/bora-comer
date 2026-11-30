@@ -50,7 +50,14 @@ function Tabs({ className, aba }: { className?: string; aba: string | null }) {
                     : "text-muted-foreground hover:text-foreground hover:border-border border-transparent",
                 )}
               >
-                {t.label}
+                {t.short ? (
+                  <>
+                    <span className="sm:hidden">{t.short}</span>
+                    <span className="max-sm:hidden">{t.label}</span>
+                  </>
+                ) : (
+                  t.label
+                )}
               </Link>
             </li>
           );

@@ -3,7 +3,8 @@
 // (`/estudio?aba=parcerias`). As rotas antigas continuam valendo: redirecionam para o lugar novo (OLD_ROUTES).
 
 export type SectionKey = "hoje" | "reputacao" | "estudio" | "inteligencia" | "copiloto" | "ajustes";
-export type NavTab = { href: string; label: string };
+/** `short`: rótulo curto no celular (390 px), quando o longo não cabe com as outras abas. */
+export type NavTab = { href: string; label: string; short?: string };
 export type NavSection = {
   key: SectionKey;
   href: string;
@@ -22,9 +23,13 @@ export const SECTIONS: NavSection[] = [
     href: "/estudio",
     label: "Posts",
     tabs: [
-      { href: "/estudio", label: "Seus posts" },
-      { href: "/estudio?aba=parcerias", label: "Parcerias" },
+      // S2: Posts (fila + agenda) · Fotos e vídeos · Identidade da Casa · Personagem · Parcerias.
+      // `?aba=fila` e `?aba=calendario` (links antigos) continuam caindo em Posts.
+      { href: "/estudio", label: "Posts" },
+      { href: "/estudio?aba=biblioteca", label: "Fotos e vídeos", short: "Fotos" },
+      { href: "/estudio?aba=identidade", label: "Identidade da Casa", short: "Identidade" },
       { href: "/estudio?aba=personagem", label: "Personagem" },
+      { href: "/estudio?aba=parcerias", label: "Parcerias" },
     ],
   },
   {

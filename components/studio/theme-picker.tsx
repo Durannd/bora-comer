@@ -62,13 +62,13 @@ export function ThemePicker({
   );
   if (!cover || !data) return null;
 
-  const use = (t: CarouselTheme) => onChange(applyThemeToSlides(slides, t, { logoUrl, brand, aspect }));
+  const applyTheme = (t: CarouselTheme) => onChange(applyThemeToSlides(slides, t, { logoUrl, brand, aspect }));
 
   async function another() {
     setBusy(true);
     try {
       const t = await generate({ businessId });
-      use(t);
+      applyTheme(t);
       toast.success(`Tema “${t.name}” criado e aplicado.`);
     } catch (error) {
       toast.error(errorMessage(error));
@@ -106,7 +106,7 @@ export function ThemePicker({
             role="radio"
             aria-checked={current === theme.id}
             title={theme.name}
-            onClick={() => current !== theme.id && use(theme)}
+            onClick={() => current !== theme.id && applyTheme(theme)}
             className={cn(
               "flex w-[68px] shrink-0 flex-col items-center gap-1 rounded-md p-1 text-[11px] leading-tight",
               current === theme.id ? "bg-foreground/5 ring-foreground ring-2" : "hover:bg-muted",

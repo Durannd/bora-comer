@@ -29,7 +29,7 @@ import {
   type SlideMediaInput,
   type SlidesInputProps,
 } from "./lib/render";
-import { deriveStyledSlides } from "./lib/looks";
+import { deriveThemedSlides } from "./lib/brandKit";
 import { normalizeSlides, validateSlides, type Slide } from "./lib/slides";
 import { narrationVoice } from "./lib/narration";
 import { loadCharacter, planVoice, reelCharacterInput, reelNarrationInput, scriptOf } from "./lib/reelCharacter";
@@ -249,7 +249,9 @@ export const ensureSlides = internalMutation({
         post.takes.map(async (t) => ({ ...t, kind: (await ctx.db.get(t.mediaId))?.kind === "video" ? ("video" as const) : ("image" as const) })),
       );
       // E2: com o estilo do post (o mesmo que o editor abre).
-      const derived = deriveStyledSlides({ ...post, takes });
+      // S2: com o tema padrão da Identidade da Casa (cores, fontes, logo), igual ao editor.
+      const business = await ctx.db.get(post.businessId);
+      const derived = deriveThemedSlides({ ...post, takes }, business?.brandKit);
       const clean = normalizeSlides(derived.slides);
       const error = validateSlides(clean);
       if (error) throw new ConvexError(error);

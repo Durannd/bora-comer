@@ -20,6 +20,7 @@ export function LookPicker({
   resolve,
   value,
   brand,
+  accent,
   reason,
   onChange,
 }: {
@@ -28,14 +29,16 @@ export function LookPicker({
   resolve: ResolveMedia;
   value: LookId;
   brand?: string;
+  /** Cor principal do tema da casa (destaque dos estilos). */
+  accent?: string;
   /** Motivo da escolha (quando foi a Nina). */
   reason?: string;
   onChange: (id: LookId) => void;
 }) {
   const cover = slides[0];
   const previews = useMemo(
-    () => (cover ? LOOK_IDS.map((id) => ({ id, slide: restyleSlides([cover], id, { brand, aspect })[0] })) : []),
-    [cover, brand, aspect],
+    () => (cover ? LOOK_IDS.map((id) => ({ id, slide: restyleSlides([cover], id, { brand, aspect, accent })[0] })) : []),
+    [cover, brand, aspect, accent],
   );
   if (!cover) return null;
   return (

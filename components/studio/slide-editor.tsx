@@ -76,8 +76,11 @@ import {
   type StickerLayer,
   type TextLayer,
 } from "@/convex/lib/slides";
-import { deriveStyledSlides, restyleSlides, slidesLook, type LookId } from "@/convex/lib/looks";
+import { deriveThemedSlides } from "@/convex/lib/brandKit";
+import type { BrandKit } from "@/convex/lib/contracts/brand";
+import { restyleSlides, slidesLook, type LookId } from "@/convex/lib/looks";
 import { LookPicker } from "./look-picker";
+import { ThemePicker } from "./theme-picker";
 import { cn } from "@/lib/utils";
 import { GuardChips, useProfileText } from "./guard-chips";
 import { MediaPicker } from "./media-picker";
@@ -124,8 +127,9 @@ const slug = (s: string) =>
     .replace(/^-|-$/g, "")
     .slice(0, 40) || "post";
 
-function initialDraft(post: EditablePost): Draft {
-  const derived = post.slides?.length ? { slides: post.slides, aspect: post.aspect ?? "4:5" } : deriveStyledSlides(post);
+function initialDraft(post: EditablePost, brandKit?: BrandKit | null): Draft {
+  // Post ainda sem slides: derivados do roteiro com o estilo e o tema padrão da casa (o mesmo do servidor).
+  const derived = post.slides?.length ? { slides: post.slides, aspect: post.aspect ?? "4:5" } : deriveThemedSlides(post, brandKit);
   return { aspect: post.aspect ?? derived.aspect, slides: derived.slides, caption: post.caption, hashtags: post.hashtags.join(" ") };
 }
 
@@ -154,7 +158,7 @@ export function layerLabel(l: Layer): string {
 export function SlideEditor({ post, business, onDone }: { post: EditablePost; business: Doc<"businesses">; onDone: () => void }) {
   const media = useQuery(api.media.list, { businessId: post.businessId });
   const saveSlides = useMutation(api.posts.saveSlides);
-  const [history, setHistory] = useState<History<Draft>>(() => historyOf(initialDraft(post)));
+  const [history, setHistory] = useState<History<Draft>>(() => historyOf(initialDraft(post, business.brandKit)));
   const [rawActive, setActive] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -387,7 +391,18 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
       value={slidesLook(draft.slides)}
       brand={post.look?.brand}
       reason={post.look?.by === "nina" && post.look.id === slidesLook(draft.slides) ? `A Nina escolheu: ${post.look.reason}` : undefined}
-      onChange={(id) => apply((d) => ({ ...d, slides: restyleSlides(d.slides, id, { brand: post.look?.brand, aspect: d.aspect }) }))}
+      accent={accentOf(draft.slides)}
+      onChange={(id) => apply((d) => ({ ...d, slides: restyleSlides(d.slides, id, { brand: post.look?.brand, aspect: d.aspect, accent: accentOf(d.slides) }) }))}
+    />
+  );
+  const themes = (
+    <ThemePicker
+      businessId={post.businessId}
+      slides={draft.slides}
+      aspect={draft.aspect}
+      resolve={resolve}
+      brand={post.look?.brand}
+      onChange={(slides) => apply((d) => ({ ...d, slides }))}
     />
   );
   const full = slide.layers.length >= LIMITS.layers;
@@ -422,7 +437,11 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
                   apply((d) => {
                     // Com estilo, a cena se reorganiza para a proporção nova (no 9:16 a capa 4:5 fica centrada).
                     const look = slidesLook(d.slides);
-                    return { ...d, aspect: a, slides: look === "classico" ? d.slides : restyleSlides(d.slides, look, { brand: post.look?.brand, aspect: a }) };
+                    return {
+                      ...d,
+                      aspect: a,
+                      slides: look === "classico" ? d.slides : restyleSlides(d.slides, look, { brand: post.look?.brand, aspect: a, accent: accentOf(d.slides) }),
+                    };
                   })
                 }
                 className={cn(
@@ -439,6 +458,7 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
             </span>
           </div>
 
+          {!wide && themes}
           {!wide && looks}
 
           <div className="flex flex-wrap justify-center gap-1.5" role="toolbar" aria-label="Adicionar ao slide">
@@ -599,6 +619,7 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
         </section>
 
         <aside className="space-y-4 border-t p-4 lg:overflow-y-auto lg:border-t-0 lg:border-l">
+          {wide && themes}
           {wide && looks}
           {layer ? (
             <div className="space-y-3 rounded-lg border p-3" aria-label={`Selecionado: ${layerLabel(layer)}`}>
@@ -612,8 +633,8 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
                 onRemove={() => removeLayer(layer.id)}
               />
               <fieldset disabled={layer.locked} className="space-y-3 disabled:opacity-60">
-                {layer.kind === "texto" && <TextPanel layer={layer} onChange={(patch, key) => updateLayer(layer.id, patch, key)} />}
-                {layer.kind === "forma" && <ShapePanel layer={layer} onChange={(patch, key) => updateLayer(layer.id, patch, key)} />}
+                {layer.kind === "texto" && <TextPanel layer={layer} house={houseColors(slide)} onChange={(patch, key) => updateLayer(layer.id, patch, key)} />}
+                {layer.kind === "forma" && <ShapePanel layer={layer} house={houseColors(slide)} onChange={(patch, key) => updateLayer(layer.id, patch, key)} />}
                 {layer.kind === "imagem" && <ImagePanel layer={layer} onChange={(patch, key) => updateLayer(layer.id, patch, key)} />}
                 {layer.kind === "figurinha" && <StickerPanel layer={layer} onChange={(patch, key) => updateLayer(layer.id, patch, key)} />}
                 <RangeField
@@ -839,7 +860,28 @@ function RangeField({
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
-function TextPanel({ layer, onChange }: { layer: TextLayer; onChange: (patch: LayerPatch, key?: string) => void }) {
+/** Cor principal do tema da casa gravado nos slides (vira o destaque dos estilos). */
+const accentOf = (slides: Slide[]) => slides[0]?.theme?.colors.primary?.toLowerCase();
+
+type Swatch = { value: string; name: string };
+/** Cores da casa (tema do slide) para os seletores de cor, antes da paleta padrão. */
+function houseColors(slide: Slide): Swatch[] {
+  const c = slide.theme?.colors;
+  if (!c) return [];
+  const named: Array<[string | undefined, string]> = [
+    [c.primary, "Principal da casa"],
+    [c.secondary, "Secundária da casa"],
+    [c.accent, "Destaque da casa"],
+    [c.background, "Fundo da casa"],
+    [c.text, "Texto da casa"],
+  ];
+  const out: Swatch[] = [];
+  for (const [v, name] of named) if (v && !out.some((s) => s.value === v.toLowerCase())) out.push({ value: v.toLowerCase(), name });
+  return out;
+}
+const withHouse = (house: Swatch[], base: Swatch[]) => [...house, ...base.filter((b) => !house.some((h) => h.value === b.value.toLowerCase()))];
+
+function TextPanel({ layer, house, onChange }: { layer: TextLayer; house: Swatch[]; onChange: (patch: LayerPatch, key?: string) => void }) {
   return (
     <>
       <div className="flex items-center justify-between">
@@ -927,7 +969,7 @@ function TextPanel({ layer, onChange }: { layer: TextLayer; onChange: (patch: La
       </div>
       <Swatches
         label="Cor do texto"
-        colors={PALETTE.map((p) => ({ value: p.value, name: p.name }))}
+        colors={withHouse(house, PALETTE.map((p) => ({ value: p.value, name: p.name })))}
         value={layer.color}
         onPick={(color) => onChange({ color })}
       />
@@ -954,7 +996,7 @@ function TextPanel({ layer, onChange }: { layer: TextLayer; onChange: (patch: La
   );
 }
 
-function ShapePanel({ layer, onChange }: { layer: ShapeLayer; onChange: (patch: LayerPatch, key?: string) => void }) {
+function ShapePanel({ layer, house, onChange }: { layer: ShapeLayer; house: Swatch[]; onChange: (patch: LayerPatch, key?: string) => void }) {
   return (
     <>
       <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Forma">
@@ -979,7 +1021,10 @@ function ShapePanel({ layer, onChange }: { layer: ShapeLayer; onChange: (patch: 
       </div>
       <Swatches
         label="Cor"
-        colors={SHAPE_COLORS.map((c) => ({ value: c, name: PALETTE.find((p) => p.value === c)?.name ?? (c === "#000000" ? "Preto" : c) }))}
+        colors={withHouse(
+          house,
+          SHAPE_COLORS.map((c) => ({ value: c, name: PALETTE.find((p) => p.value === c)?.name ?? (c === "#000000" ? "Preto" : c) })),
+        )}
         value={layer.fill}
         onPick={(fill) => onChange({ fill })}
       />

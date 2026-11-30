@@ -24,7 +24,7 @@ import {
 import { INK, lookCard, lookPalette, lookScene, lookTextFx, lookUpper, type SlideLook } from "@/convex/lib/looks";
 import type { MediaSource } from "../render-slide";
 import { LookMarks } from "./look-scene";
-import { brandFonts, EMOJI_FONT, familyOf, loadSlideFonts, type BrandFonts } from "./fonts";
+import { brandFonts, EMOJI_FONT, familyOf, loadSlideFonts, themedFonts, type BrandFonts } from "./fonts";
 import { coverCrop, layerBox, ROTATION_SNAPS, transformToPatch } from "./geometry";
 import { drawableSize, loadMedia, mediaKey, type Drawable } from "./media-cache";
 
@@ -54,9 +54,15 @@ export type SlideStageProps = {
 const BASE_W = 1080;
 const GUIDE = "#d946ef";
 
-/** O que o slide precisa baixar: fundo (foto ou quadro do vídeo) + fotos sobrepostas. */
+/** Logo da casa no slide (capa e chamada com Identidade da Casa). */
+const logoSource = (slide: Slide): MediaSource | undefined =>
+  slide.theme?.showLogo && slide.theme.logoUrl ? { url: slide.theme.logoUrl, kind: "image" } : undefined;
+
+/** O que o slide precisa baixar: fundo (foto ou quadro do vídeo) + fotos sobrepostas + logo (opcional: se falhar, sai sem). */
 export function slideMediaWants(slide: Slide, resolve: Resolve) {
-  const out: Array<{ key: string; source: MediaSource; frameAt?: number }> = [];
+  const out: Array<{ key: string; source: MediaSource; frameAt?: number; optional?: boolean }> = [];
+  const logo = logoSource(slide);
+  if (logo) out.push({ key: mediaKey(logo), source: logo, optional: true });
   const add = (mediaId: string, frameAt?: number) => {
     const source = resolve(mediaId);
     if (!source?.url) return;
@@ -92,7 +98,11 @@ function useDrawables(slide: Slide, resolve: Resolve, preloaded?: Map<string, Dr
 /** Versão que muda quando as fontes da marca terminam de carregar (o Konva mede o texto uma vez só). */
 function useFontsVersion(slide: Slide) {
   const [version, setVersion] = useState(0);
-  const weights = [...new Set(slide.layers.flatMap((l) => (l.kind === "texto" ? [`${l.weight}${l.font ?? ""}`] : [])))].join(",");
+  const weights = [
+    ...new Set(slide.layers.flatMap((l) => (l.kind === "texto" ? [`${l.weight}${l.font ?? ""}`] : []))),
+    slide.theme?.fonts?.heading ?? "",
+    slide.theme?.fonts?.body ?? "",
+  ].join(",");
   useEffect(() => {
     let alive = true;
     loadSlideFonts([slide]).then(() => alive && setVersion((v) => v + 1));
@@ -280,6 +290,30 @@ function StickerNode({ layer, ...c }: NodeCommon & { layer: StickerLayer }) {
   );
 }
 
+/**
+ * Logo da casa no canto de cima (no Editorial, no centro: o canto esquerdo é do nome da casa), num selo
+ * com a cor de fundo da identidade para aparecer sobre qualquer foto. Proporção da logo preservada.
+ */
+function LogoMark({ slide, image, W, top }: { slide: Slide; image?: Drawable; W: number; top: number }) {
+  if (!image || !slide.theme?.showLogo) return null;
+  const size = drawableSize(image);
+  if (!size.w || !size.h) return null;
+  const box = 0.12 * W;
+  const k = Math.min(box / size.w, box / size.h);
+  const w = size.w * k;
+  const h = size.h * k;
+  const pad = 0.018 * W;
+  const center = slide.look?.id === "editorial";
+  const x = center ? W / 2 - w / 2 : 0.05 * W;
+  const y = top + 0.04 * W;
+  return (
+    <Group listening={false}>
+      <Rect x={x - pad} y={y - pad} width={w + pad * 2} height={h + pad * 2} cornerRadius={pad * 1.4} fill={slide.theme.colors.background ?? "#ffffff"} opacity={0.94} />
+      <KImage image={image} x={x} y={y} width={w} height={h} />
+    </Group>
+  );
+}
+
 const isCoarse = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 
 export function SlideStage({ slide, aspect, width, resolve, images, stageRef, edit }: SlideStageProps) {
@@ -289,7 +323,7 @@ export function SlideStage({ slide, aspect, width, resolve, images, stageRef, ed
   const height = Math.round(H * scale);
   const drawable = useDrawables(slide, resolve, images);
   const fontsVersion = useFontsVersion(slide);
-  const fonts = useMemo(() => brandFonts(), []);
+  const fonts = useMemo(() => themedFonts(brandFonts(), slide.theme), [slide.theme]);
   const trRef = useRef<Konva.Transformer>(null);
   const [guides, setGuides] = useState({ x: false, y: false });
   const gesture = useRef("");
@@ -440,6 +474,7 @@ export function SlideStage({ slide, aspect, width, resolve, images, stageRef, ed
                 <LookMarks marks={scene.over} fonts={fonts} />
               </Group>
             )}
+            <LogoMark slide={slide} image={drawable(logoSource(slide) ? mediaKey(logoSource(slide)!) : undefined)} W={W} top={scene?.top ?? 0} />
             {guides.x && <Line points={[W / 2, 0, W / 2, H]} stroke={GUIDE} strokeWidth={2 / scale} listening={false} />}
             {guides.y && <Line points={[0, H / 2, W, H / 2]} stroke={GUIDE} strokeWidth={2 / scale} listening={false} />}
           </Group>

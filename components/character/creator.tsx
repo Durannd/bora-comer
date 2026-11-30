@@ -1,28 +1,42 @@
 "use client";
 
-// Criador de personagem/influencer da marca (aba Personagem do Estúdio), estilo "The Sims": palco 3D ao vivo
-// + painel por categorias. Grava CharacterConfig + miniatura no Convex (convex/characters.ts); um ativo por
-// negócio, que a Nina usa nos Reels (gancho, PiP, CTA). Carregado sob demanda (next/dynamic, ssr:false).
+// Criador de personagem/influencer da marca (aba Personagem do Estúdio), passo a passo como no The Sims e no
+// Animal Crossing: tipo, rosto, cabelo e acessórios, roupa e marca, voz e pronto. Palco 3D ao vivo (a câmera
+// chega no rosto nos passos de rosto e cabelo e mostra o corpo na roupa), desfazer/refazer, Aleatório, comparar
+// com o antes e presets "Comece por um rosto" e "Comece por um bicho". Grava CharacterConfig + miniatura no Convex
+// (convex/characters.ts); um ativo por negócio, que a Nina usa nos Reels. Lógica pura em
+// convex/lib/characterEditor.ts. Carregado sob demanda (next/dynamic, ssr:false).
 import { useAction, useMutation, useQuery } from "convex/react";
 import {
+  ArrowLeft,
+  ArrowRight,
   Camera,
   Check,
+  CheckCircle2,
+  Dices,
+  Eye,
   Laugh,
   Loader2,
   MessageCircle,
+  Mic,
   Plus,
+  Redo2,
   ScanFace,
+  Scissors,
+  Shapes,
+  Shirt,
   Smile,
   Sparkles,
   Star,
   Trash2,
+  Undo2,
   User,
   Volume2,
   Wand2,
   Zap,
 } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useCallback, useDeferredValue, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,36 +46,58 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
+import { buildActing } from "@/convex/lib/acting";
 import {
-  BASE_MODELS,
+  BROW_COLORS,
   baseModelOf,
+  browColorOf,
   CLOTH_COLORS,
-  COLOR_SLOTS,
   defaultConfig,
   demoConfig,
   EXPRESSIONS,
   EYE_COLORS,
   HAIR_COLORS,
   lookChanged,
-  MORPHS,
   normalizeConfig,
   PARTS,
   partAllowed,
   SKIN_TONES,
+  SPECIES,
+  speciesOf,
   TONES,
   TTS_VOICES,
+  withSpecies,
   type BaseModelKind,
   type ColorSlot,
   type Expression,
   type PartSlot,
 } from "@/convex/lib/characterCatalog";
+import {
+  applyFacePreset,
+  applySpecies,
+  createHistory,
+  endGesture,
+  FACE_PRESETS,
+  nextStep,
+  pushHistory,
+  randomConfig,
+  redo,
+  sliderText,
+  slidersFor,
+  stepsFor,
+  undo,
+  type History,
+  type StepId,
+} from "@/convex/lib/characterEditor";
 import type { CharacterAppearances, CharacterConfig, FaceKit, PortraitKey } from "@/convex/lib/contracts/character";
+import { layerWeights } from "@/convex/lib/faceFrame";
+import { mouthCuesFromText, shapeAtMs } from "@/convex/lib/visemes";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { AvaturnDialog } from "./avaturn-dialog";
 import { PortraitPanel } from "./portrait-panel";
-import type { StageFocus } from "./stage";
 import type { CharacterModel } from "./rig";
+import type { StageFocus } from "./stage";
 
 const CharacterStage = dynamic(() => import("./stage"), {
   ssr: false,
@@ -83,25 +119,7 @@ type Row = {
   faceKit?: FaceKit | null;
 };
 
-type Category = "estilo" | "corpo" | "rosto" | "cabelo" | "roupa" | "acessorios" | "cores" | "personalidade" | "voz" | "aparicoes";
-const CATEGORIES: Array<{ id: Category; label: string }> = [
-  { id: "estilo", label: "Estilo" },
-  { id: "corpo", label: "Corpo" },
-  { id: "rosto", label: "Rosto" },
-  { id: "cabelo", label: "Cabelo" },
-  { id: "roupa", label: "Roupa" },
-  { id: "acessorios", label: "Acessórios" },
-  { id: "cores", label: "Cores" },
-  { id: "personalidade", label: "Personalidade" },
-  { id: "voz", label: "Voz" },
-  { id: "aparicoes", label: "Aparições" },
-];
-
-function categoriesFor(kind: ReturnType<typeof baseModelOf>["kind"]): Category[] {
-  if (kind === "proprio") return ["estilo", "personalidade", "voz", "aparicoes"];
-  if (kind === "mascote") return ["estilo", "corpo", "rosto", "roupa", "acessorios", "cores", "personalidade", "voz", "aparicoes"];
-  return CATEGORIES.map((c) => c.id);
-}
+const STEP_ICONS: Record<StepId, typeof Shapes> = { tipo: Shapes, rosto: Smile, cabelo: Scissors, roupa: Shirt, voz: Mic, pronto: CheckCircle2 };
 
 const PALETTE: Record<ColorSlot, string[]> = {
   pele: SKIN_TONES,
@@ -114,14 +132,6 @@ const PALETTE: Record<ColorSlot, string[]> = {
   sapato: ["#3b2a20", "#1a1a1a", "#ffffff", "#c2410c", "#6b7280"],
   chapeu: ["#ffffff", "#1f2937", "#c2410c", "#e9a23b", "#2f7d4f", "#1d6fa5", "#e8c77a"],
   fundo: ["#fde8da", "#fef3c7", "#dcfce7", "#dbeafe", "#fce7f3", "#ede9fe", "#e7e5e4"],
-};
-
-const MASCOT_COLORS: Record<string, { pele: string; detalhe: string }> = {
-  gato: { pele: "#f2a65a", detalhe: "#fff3e3" },
-  cachorro: { pele: "#c99a6b", detalhe: "#f5e6d3" },
-  urso: { pele: "#8a5a3b", detalhe: "#e9c9a6" },
-  passaro: { pele: "#facc15", detalhe: "#fb923c" },
-  coxinha: { pele: "#d98b2b", detalhe: "#fff7e6" },
 };
 
 const APPEARANCES: Array<{ key: keyof CharacterAppearances; label: string; hint: string }> = [
@@ -145,6 +155,32 @@ async function uploadBlob(url: string, blob: Blob, type: string): Promise<Id<"_s
   return storageId;
 }
 
+const same = (a: CharacterConfig | null, b: CharacterConfig | null) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Fala teste com a mesma lógica do Reel: letras viram formas de boca, a atuação mexe sobrancelha e olhar. */
+function speechFace(text: string, start: number) {
+  const durationMs = Math.min(6000, 900 + text.split(/\s+/).length * 380);
+  const cues = mouthCuesFromText(text, durationMs);
+  const acting = buildActing({ text, durationMs, cues });
+  return {
+    durationMs,
+    at: (t: number) => {
+      const frame = Math.round((t - start) * 30);
+      if (frame < 0 || frame > (durationMs / 1000) * 30 + 6) return null;
+      const w = layerWeights({
+        shapeAt: (f) => (f < 0 ? "repouso" : shapeAtMs(cues, (f * 1000) / 30)),
+        acting,
+        frame,
+        fps: 30,
+        hasMouth: () => true,
+        hasUpper: () => true,
+        hasBlink: true,
+      });
+      return { mouth: w.mouth, upper: w.upper, blink: Math.max(w.blinkSemi * 0.5, w.blinkClosed) };
+    },
+  };
+}
+
 export default function CharacterCreator({ business }: { business: Doc<"businesses"> }) {
   const rows = useQuery(api.characters.list, { businessId: business._id }) as Row[] | undefined;
   const save = useMutation(api.characters.save);
@@ -155,19 +191,21 @@ export default function CharacterCreator({ business }: { business: Doc<"business
   const sample = useAction(api.tts.sample);
 
   const [editingId, setEditingId] = useState<Id<"characters"> | null>(null);
-  const [config, setConfig] = useState<CharacterConfig | null>(null);
+  // Histórico de edição (desfazer/refazer) e o "antes" (como abriu ou foi salvo por último).
+  const [history, setHistory] = useState<History<CharacterConfig> | null>(null);
+  const [baseline, setBaseline] = useState<CharacterConfig | null>(null);
+  const config = history?.present ?? null;
   const [localModelUrl, setLocalModelUrl] = useState<string | null>(null);
-  const [dirty, setDirty] = useState(false);
-  const [category, setCategory] = useState<Category>("estilo");
+  const [step, setStep] = useState<StepId>("tipo");
   const [expression, setExpression] = useState<Expression>("neutro");
-  const [focus, setFocus] = useState<StageFocus>("corpo");
-  const [talking, setTalking] = useState(false);
+  const [focusOverride, setFocusOverride] = useState<StageFocus | null>(null);
+  const [comparing, setComparing] = useState(false);
+  const [talk, setTalk] = useState<{ at: (t: number) => ReturnType<ReturnType<typeof speechFace>["at"]>; start: number | null } | null>(null);
   const [mouthRig, setMouthRig] = useState<CharacterModel["mouthRig"] | null>(null);
   const [caption, setCaption] = useState<string | null>(null);
   const [busy, setBusy] = useState<null | "salvar" | "selfie" | "voz" | "avatar">(null);
   const [avaturnOpen, setAvaturnOpen] = useState(false);
-  // O palco recebe a versão adiada: arrastar slider não trava a interface reconstruindo a cena a cada pixel.
-  const stageConfig = useDeferredValue(config);
+  const seed = useRef(0);
   // Retrato montado só na hora de salvar (fundo transparente, plano médio, pose fixa): vira a miniatura.
   const [portrait, setPortrait] = useState<{ config: CharacterConfig; modelUrl: string | null; done: (b: Blob | null) => void } | null>(null);
   const level = useRef(0);
@@ -175,59 +213,125 @@ export default function CharacterCreator({ business }: { business: Doc<"business
   const selfieInput = useRef<HTMLInputElement>(null);
 
   // Primeira leitura: abre o ativo (ou o exemplo). Decidido uma vez, como a aba padrão do Estúdio.
-  if (config === null && rows !== undefined) {
+  if (history === null && rows !== undefined) {
     const first = rows.find((r) => r.active) ?? rows[0];
-    setConfig(first ? first.config : initialFor(business));
+    const c = first ? first.config : initialFor(business);
+    setHistory(createHistory(c));
+    setBaseline(first ? c : null);
     setEditingId(first?._id ?? null);
   }
 
   const editingRow = rows?.find((r) => r._id === editingId) ?? null;
-  const kind = config ? baseModelOf(config.baseModel).kind : "boneco";
+  const kind: BaseModelKind = config ? baseModelOf(config.baseModel).kind : "boneco";
+  const steps = stepsFor(kind);
+  const activeStep = steps.some((s) => s.id === step) ? step : "tipo";
+  const stepInfo = steps.find((s) => s.id === activeStep)!;
+  const focus: StageFocus = focusOverride ?? stepInfo.focus;
   const modelUrl = kind === "proprio" ? (localModelUrl ?? editingRow?.modelUrl ?? null) : null;
-  const visible = categoriesFor(kind);
-  const activeCategory = visible.includes(category) ? category : "estilo";
+  // Sem salvar ainda (personagem novo) conta como mudança: nada se perde ao trocar de personagem.
+  const dirty = config !== null && (!editingId || !same(config, baseline));
+  const shown = comparing && baseline ? baseline : config;
+  // O palco recebe a versão adiada: arrastar slider não trava a interface reconstruindo a cena a cada pixel.
+  const stageConfig = useDeferredValue(shown);
 
   // Sem normalizar a cada tecla (o trim comeria o espaço do nome); o servidor normaliza ao salvar.
-  const update = useCallback((fn: (c: CharacterConfig) => CharacterConfig) => {
-    setConfig((c) => (c ? fn(c) : c));
-    setDirty(true);
+  const update = useCallback((fn: (c: CharacterConfig) => CharacterConfig, gesture?: string) => {
+    setHistory((h) => (h ? pushHistory(h, fn(h.present), gesture) : h));
   }, []);
-  const setMorph = (key: string, value: number) => update((c) => ({ ...c, morphs: { ...c.morphs, [key]: value } }));
+  const settle = useCallback(() => setHistory((h) => (h ? endGesture(h) : h)), []);
+  const setMorph = (key: string, value: number) => update((c) => ({ ...c, morphs: { ...c.morphs, [key]: value } }), `morph:${key}`);
   const setPart = (slot: PartSlot, id: string) => update((c) => ({ ...c, parts: { ...c.parts, [slot]: id } }));
-  const setColor = (slot: ColorSlot, hex: string) => update((c) => ({ ...c, colors: { ...c.colors, [slot]: hex } }));
+  const setColor = (slot: ColorSlot | "sobrancelha", hex: string | undefined) =>
+    update((c) => {
+      const colors = { ...c.colors } as Record<string, string>;
+      if (hex) colors[slot] = hex;
+      else delete colors[slot];
+      return { ...c, colors };
+    });
+  const doUndo = useCallback(() => setHistory((h) => (h ? undo(h) : h)), []);
+  const doRedo = useCallback(() => setHistory((h) => (h ? redo(h) : h)), []);
+
+  // Atalhos: Ctrl/Cmd+Z desfaz, Ctrl/Cmd+Shift+Z (ou Ctrl+Y) refaz. Fora de campos de texto.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const k = e.key.toLowerCase();
+      if (k === "z" && !e.shiftKey) {
+        e.preventDefault();
+        doUndo();
+      } else if ((k === "z" && e.shiftKey) || k === "y") {
+        e.preventDefault();
+        doRedo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [doUndo, doRedo]);
+
+  // Salvar sem perder nada: fechar ou recarregar a aba com mudança pendente pede confirmação.
+  useEffect(() => {
+    if (!dirty) return;
+    const onLeave = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, [dirty]);
+
+  function goStep(id: StepId) {
+    setStep(id);
+    setFocusOverride(null);
+    setComparing(false);
+  }
 
   function open(row: Row | null) {
     if (dirty && !window.confirm("Descartar as mudanças que ainda não foram salvas?")) return;
-    setConfig(row ? row.config : initialFor(business));
+    const c = row ? row.config : initialFor(business);
+    setHistory(createHistory(c));
+    setBaseline(row ? c : null);
     setEditingId(row?._id ?? null);
     setLocalModelUrl(null);
-    setDirty(false);
+    goStep("tipo");
   }
 
   function startNew() {
     if (dirty && !window.confirm("Descartar as mudanças que ainda não foram salvas?")) return;
     const c = defaultConfig("Novo personagem");
     c.logoText = config?.logoText;
-    setConfig(c);
+    setHistory(createHistory(c));
+    setBaseline(null);
     setEditingId(null);
     setLocalModelUrl(null);
-    setDirty(true);
-    setCategory("estilo");
+    goStep("tipo");
+  }
+
+  function surprise() {
+    if (!config) return;
+    seed.current = seed.current ? (seed.current * 9301 + 49297) % 233280 : Date.now() % 233280;
+    update((c) => randomConfig(normalizeConfig(c), seed.current));
   }
 
   function sayTest(text?: string) {
     const line = text || config?.personality.bordoes.find((b) => b.trim()) || `Oi! Eu sou ${config?.name ?? "o personagem"}. Bora?`;
+    const sp = speechFace(line, 0);
     setCaption(line);
-    setTalking(true);
-    setFocus("rosto");
-    window.clearTimeout(talkTimer.current);
-    talkTimer.current = window.setTimeout(
-      () => {
-        setTalking(false);
-        setCaption(null);
+    // O relógio do palco começa na 1ª chamada (o rosto segue as formas de boca de cada letra).
+    const holder: { start: number | null } = { start: null };
+    setTalk({
+      start: null,
+      at: (t: number) => {
+        if (holder.start === null) holder.start = t;
+        return sp.at(t - holder.start);
       },
-      Math.min(6000, 900 + line.split(/\s+/).length * 380),
-    );
+    });
+    setFocusOverride("rosto");
+    window.clearTimeout(talkTimer.current);
+    talkTimer.current = window.setTimeout(() => {
+      setTalk(null);
+      setCaption(null);
+    }, sp.durationMs + 300);
   }
 
   async function playSample() {
@@ -242,7 +346,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
         stylePrompt: config.voice.stylePrompt,
       });
       setCaption(line);
-      setFocus("rosto");
+      setFocusOverride("rosto");
       await playWithLipSync(url, level, () => setCaption(null));
     } catch (error) {
       toast.error(errorMessage(error, "Não deu para gerar a amostra agora."));
@@ -260,9 +364,8 @@ export default function CharacterCreator({ business }: { business: Doc<"business
       const url = await uploadUrl({ businessId: business._id, purpose: "selfie" });
       const storageId = await uploadBlob(url, file, file.type);
       const { config: next } = await analyzeSelfie({ businessId: business._id, storageId, current: { ...config, baseModel: "boneco" } });
-      setConfig(normalizeConfig(next));
-      setDirty(true);
-      setFocus("rosto");
+      update(() => normalizeConfig(next));
+      goStep("rosto");
       setExpression("feliz");
       toast.success("Pronto! Montei o boneco pela sua foto. Ajuste o que quiser. A foto já foi apagada.");
     } catch (error) {
@@ -306,6 +409,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
   async function onSave(makeActive: boolean): Promise<Id<"characters"> | null> {
     if (!config) return null;
     setBusy("salvar");
+    setComparing(false);
     try {
       let thumbnailStorageId: Id<"_storage"> | undefined;
       const png = await capturePortrait(config);
@@ -318,7 +422,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
         makeActive,
       });
       setEditingId(id);
-      setDirty(false);
+      setBaseline(config);
       toast.success(makeActive ? `${config.name} é o rosto da marca agora.` : "Personagem salvo.");
       return id;
     } catch (error) {
@@ -329,11 +433,16 @@ export default function CharacterCreator({ business }: { business: Doc<"business
     }
   }
 
+  const faceAt = useMemo(() => (talk ? talk.at : undefined), [talk]);
+
   if (!config || rows === undefined) {
     return (
       <div className="bg-muted h-[60dvh] animate-pulse rounded-3xl" aria-busy="true" aria-label="Carregando o criador de personagem" />
     );
   }
+
+  const stepIndex = steps.findIndex((s) => s.id === activeStep);
+  const last = stepIndex === steps.length - 1;
 
   return (
     <div className="space-y-4">
@@ -352,58 +461,83 @@ export default function CharacterCreator({ business }: { business: Doc<"business
       )}
       <SavedStrip rows={rows} editingId={editingId} dirty={dirty} onOpen={open} onNew={startNew} />
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
-        {/* Palco: no celular fica grudado no topo enquanto o painel rola embaixo (bottom sheet). */}
-        <div className="bg-card relative overflow-hidden rounded-3xl border max-lg:sticky max-lg:top-0 max-lg:z-20 lg:sticky lg:top-4">
-          <div className="h-[44dvh] min-h-[280px] lg:h-[min(680px,calc(100dvh-180px))]">
+      <div className="grid items-start gap-0 lg:grid-cols-[minmax(0,1fr)_420px] lg:gap-4">
+        {/* Palco: no celular fica grudado no topo e o painel sobe por baixo como uma gaveta (nunca cobre o rosto). */}
+        <div className="bg-card relative overflow-hidden border max-lg:sticky max-lg:top-0 max-lg:z-20 max-lg:rounded-t-3xl max-lg:border-b-0 lg:sticky lg:top-4 lg:rounded-3xl">
+          <div className="h-[40dvh] min-h-[260px] lg:h-[min(700px,calc(100dvh-180px))]">
             <CharacterStage
               config={stageConfig ?? config}
               modelUrl={modelUrl}
               expression={expression}
-              talking={talking}
+              talking={false}
               mouthSource={() => level.current}
+              faceAt={faceAt}
               focus={focus}
               interactive
               size="fill"
               onModel={(m) => setMouthRig(m.kind === "proprio" ? (m.mouthRig ?? "nenhuma") : null)}
             />
           </div>
-          <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
-            <div className="bg-background/80 pointer-events-auto flex rounded-full p-1 shadow-sm backdrop-blur">
+          {/* Barra do palco: desfazer, refazer, sortear, comparar e o enquadramento. */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-2 sm:p-3">
+            <div className="bg-background/85 pointer-events-auto flex items-center gap-0.5 rounded-full p-1 shadow-sm backdrop-blur">
+              <IconButton label="Desfazer" onClick={doUndo} disabled={!history?.past.length}>
+                <Undo2 />
+              </IconButton>
+              <IconButton label="Refazer" onClick={doRedo} disabled={!history?.future.length}>
+                <Redo2 />
+              </IconButton>
+              <IconButton label="Aleatório" onClick={surprise} disabled={kind === "proprio"}>
+                <Dices />
+              </IconButton>
+              <button
+                type="button"
+                aria-pressed={comparing}
+                disabled={!baseline || same(baseline, config)}
+                onClick={() => setComparing((v) => !v)}
+                className={cn(
+                  "flex min-h-9 items-center gap-1 rounded-full px-2.5 text-xs font-medium transition disabled:opacity-40",
+                  comparing ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted",
+                )}
+              >
+                <Eye className="size-4" /> {comparing ? "Vendo o antes" : "Antes"}
+              </button>
+            </div>
+            <div className="bg-background/85 pointer-events-auto flex rounded-full p-1 shadow-sm backdrop-blur">
               {(["rosto", "corpo"] as const).map((f) => (
                 <button
                   key={f}
                   type="button"
-                  onClick={() => setFocus(f)}
+                  onClick={() => setFocusOverride(f)}
                   className={cn(
                     "min-h-9 rounded-full px-3 text-xs font-medium transition",
                     focus === f ? "bg-foreground text-background" : "text-muted-foreground",
                   )}
                   aria-pressed={focus === f}
                 >
-                  {f === "rosto" ? "Rosto" : "Corpo inteiro"}
+                  {f === "rosto" ? "Rosto" : "Corpo"}
                 </button>
               ))}
             </div>
-            <Badge variant="secondary" className="bg-background/80 pointer-events-auto backdrop-blur">
-              {config.name}
-            </Badge>
           </div>
+          {comparing && (
+            <Badge className="bg-foreground/85 text-background pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 shadow">
+              Como estava antes
+            </Badge>
+          )}
           {kind === "proprio" && (mouthRig === "queixo" || mouthRig === "nenhuma") && (
             <p className="bg-background/85 text-muted-foreground pointer-events-none absolute inset-x-3 top-14 mx-auto max-w-sm rounded-xl px-3 py-2 text-center text-xs shadow-sm backdrop-blur">
               Este avatar não tem boca animável. Aqui o queixo acompanha a fala; no Reel ele fala pelos retratos de estúdio (gere em Retratos).
             </p>
           )}
           {caption && (
-            <div className="pointer-events-none absolute inset-x-6 bottom-20 text-center">
-              <span className="bg-foreground/85 text-background inline-block rounded-2xl px-4 py-2 text-sm font-semibold shadow-lg">
-                {caption}
-              </span>
+            <div className="pointer-events-none absolute inset-x-6 bottom-16 text-center">
+              <span className="bg-foreground/85 text-background inline-block rounded-2xl px-4 py-2 text-sm font-semibold shadow-lg">{caption}</span>
             </div>
           )}
           {/* Expressões: uma linha só; no celular vira carrossel horizontal (não cobre o personagem). */}
           <div
-            className="absolute inset-x-0 bottom-0 flex snap-x snap-mandatory items-center gap-1.5 overflow-x-auto p-3 [scrollbar-width:none] sm:justify-center [&::-webkit-scrollbar]:hidden"
+            className="absolute inset-x-0 bottom-0 flex snap-x snap-mandatory items-center gap-1.5 overflow-x-auto p-2 [scrollbar-width:none] sm:justify-center sm:p-3 [&::-webkit-scrollbar]:hidden"
             role="group"
             aria-label="Expressões do personagem"
           >
@@ -433,125 +567,138 @@ export default function CharacterCreator({ business }: { business: Doc<"business
           </div>
         </div>
 
-        {/* Painel */}
-        <div className="bg-card flex min-w-0 flex-col rounded-3xl border">
-          <div
-            className="flex gap-1.5 overflow-x-auto border-b p-2 [scrollbar-width:none]"
-            role="tablist"
-            aria-label="Categorias do personagem"
-          >
-            {CATEGORIES.filter((c) => visible.includes(c.id)).map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                role="tab"
-                aria-selected={activeCategory === c.id}
-                onClick={() => setCategory(c.id)}
-                className={cn(
-                  "min-h-9 shrink-0 rounded-full px-3 text-sm font-medium transition",
-                  activeCategory === c.id ? "bg-ember text-white" : "text-muted-foreground hover:bg-muted",
-                )}
-              >
-                {c.label}
-              </button>
-            ))}
+        {/* Painel em passos (no celular é a gaveta de baixo, com alça). */}
+        <div className="bg-card relative z-10 flex min-w-0 flex-col border max-lg:-mt-5 max-lg:rounded-t-3xl max-lg:shadow-[0_-8px_24px_rgba(0,0,0,0.08)] lg:rounded-3xl">
+          <div className="bg-muted-foreground/30 mx-auto mt-2 h-1.5 w-10 rounded-full lg:hidden" aria-hidden />
+          <nav className="grid gap-1 border-b p-2" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }} aria-label="Passos do personagem">
+            {steps.map((s, i) => {
+              const Icon = STEP_ICONS[s.id];
+              const on = s.id === activeStep;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  aria-current={on ? "step" : undefined}
+                  onClick={() => goStep(s.id)}
+                  aria-label={`Passo ${i + 1}: ${s.label}`}
+                  className={cn(
+                    "flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-2xl px-1 text-[11px] font-medium transition",
+                    on ? "bg-ember text-white" : i < stepIndex ? "text-foreground hover:bg-muted" : "text-muted-foreground hover:bg-muted",
+                  )}
+                >
+                  <span className={cn("grid size-7 place-items-center rounded-full", on ? "bg-white/20" : "bg-muted")}>
+                    <Icon className="size-4" />
+                  </span>
+                  <span className="max-w-full truncate">{s.short}</span>
+                </button>
+              );
+            })}
+          </nav>
+          <div className="space-y-1 px-4 pt-4">
+            <p className="text-muted-foreground text-xs font-medium">
+              Passo {stepIndex + 1} de {steps.length}
+            </p>
+            <h3 className="text-lg font-semibold">{stepInfo.label}</h3>
+            <p className="text-muted-foreground text-sm">{stepInfo.hint}</p>
           </div>
-          <div className="space-y-5 p-4">
-            {activeCategory === "estilo" && (
-              <StylePanel
+          <div className="space-y-6 p-4">
+            {activeStep === "tipo" && (
+              <TypeStep
                 config={config}
                 busy={busy}
                 onBase={(id) =>
                   update((c) => {
+                    if (id === "mascote") return applySpecies(c, c.parts.especie ?? "gato");
                     const next = { ...c, baseModel: id };
-                    if (id === "mascote" && baseModelOf(c.baseModel).kind !== "mascote") {
-                      const mc = MASCOT_COLORS[c.parts.especie] ?? MASCOT_COLORS.gato;
-                      next.colors = { ...c.colors, ...mc };
-                    }
-                    if (id === "boneco" && baseModelOf(c.baseModel).kind === "mascote")
+                    if (baseModelOf(c.baseModel).kind === "mascote")
                       next.colors = { ...c.colors, pele: defaultConfig().colors.pele, detalhe: defaultConfig().colors.detalhe };
                     return next;
                   })
                 }
-                onSpecies={(id) =>
-                  update((c) => ({ ...c, parts: { ...c.parts, especie: id }, colors: { ...c.colors, ...(MASCOT_COLORS[id] ?? {}) } }))
-                }
+                onSpecies={(id) => update((c) => (baseModelOf(c.baseModel).kind === "mascote" ? withSpecies(c, id) : applySpecies(c, id)))}
+                onFacePreset={(id) => update((c) => applyFacePreset(c, FACE_PRESETS.find((p) => p.id === id)!))}
                 onSelfie={() => selfieInput.current?.click()}
                 onRealistic={() => setAvaturnOpen(true)}
               />
             )}
-            {activeCategory === "corpo" && (
-              <Sliders
-                defs={MORPHS.filter((m) => m.group === "corpo")}
-                values={config.morphs}
-                onChange={setMorph}
-              />
-            )}
-            {activeCategory === "rosto" && (
+            {activeStep === "rosto" && (
               <>
+                {kind === "mascote" && (
+                  <>
+                    <Swatches label="Cor principal" value={config.colors.pele} palette={MASCOT_MAIN} onPick={(h) => setColor("pele", h)} />
+                    <Swatches label="Cor do detalhe" value={config.colors.detalhe} palette={MASCOT_DETAIL} onPick={(h) => setColor("detalhe", h)} />
+                  </>
+                )}
+                {kind === "boneco" && (
+                  <Swatches label="Tom de pele" value={config.colors.pele} palette={SKIN_TONES} onPick={(h) => setColor("pele", h)} />
+                )}
                 {kind === "boneco" && <Options slot="formato" value={config.parts.formato} onPick={setPart} />}
                 <Options slot="olhosFormato" value={config.parts.olhosFormato} onPick={setPart} />
-                <Swatches label="Cor dos olhos" value={config.colors.olhos} palette={EYE_COLORS} onPick={(h) => setColor("olhos", h)} />
-                {kind === "boneco" && <Options slot="sobrancelhaFormato" value={config.parts.sobrancelhaFormato} onPick={setPart} />}
-                <Options slot="marcas" value={config.parts.marcas} onPick={setPart} />
-                <Sliders defs={MORPHS.filter((m) => m.group === "rosto")} values={config.morphs} onChange={setMorph} />
+                {kind === "boneco" && <Swatches label="Cor dos olhos" value={config.colors.olhos} palette={EYE_COLORS} onPick={(h) => setColor("olhos", h)} />}
+                <Options slot="sobrancelhaFormato" value={config.parts.sobrancelhaFormato} onPick={setPart} />
+                <BrowColor config={config} kind={kind} onPick={(h) => setColor("sobrancelha", h)} />
+                {kind === "boneco" && <Options slot="marcas" value={config.parts.marcas} onPick={setPart} />}
+                <Sliders defs={slidersFor("rosto", kind)} values={config.morphs} onChange={setMorph} onCommit={settle} />
               </>
             )}
-            {activeCategory === "cabelo" && (
+            {activeStep === "cabelo" && (
               <>
-                <Options slot="cabelo" value={config.parts.cabelo} onPick={setPart} />
-                <Swatches label="Cor do cabelo" value={config.colors.cabelo} palette={HAIR_COLORS} onPick={(h) => setColor("cabelo", h)} />
-                <Options slot="barba" value={config.parts.barba} onPick={setPart} />
+                {kind === "boneco" && (
+                  <>
+                    <Options slot="cabelo" value={config.parts.cabelo} onPick={setPart} />
+                    <Swatches label="Cor do cabelo" value={config.colors.cabelo} palette={HAIR_COLORS} onPick={(h) => setColor("cabelo", h)} />
+                    <Options slot="barba" value={config.parts.barba} onPick={setPart} />
+                  </>
+                )}
+                <Options slot="oculos" value={config.parts.oculos} onPick={setPart} />
+                <Options slot="chapeu" value={config.parts.chapeu} onPick={setPart} />
+                {config.parts.chapeu !== "nenhum" && (
+                  <Swatches label="Cor do chapéu" value={config.colors.chapeu} palette={PALETTE.chapeu} onPick={(h) => setColor("chapeu", h)} />
+                )}
+                <Options slot="acessorio" value={config.parts.acessorio} onPick={setPart} kind={kind === "mascote" ? "mascote" : "boneco"} />
               </>
             )}
-            {activeCategory === "roupa" && (
+            {activeStep === "roupa" && (
               <>
-                <Options slot="roupa" value={config.parts.roupa} onPick={setPart} />
-                <Swatches
-                  label="Avental / cor da marca"
-                  value={config.colors.avental}
-                  palette={CLOTH_COLORS}
-                  onPick={(h) => setColor("avental", h)}
-                />
-                <Swatches label="Camisa" value={config.colors.roupa} palette={CLOTH_COLORS} onPick={(h) => setColor("roupa", h)} />
+                <Options slot="roupa" value={config.parts.roupa} onPick={setPart} kind={kind === "mascote" ? "mascote" : "boneco"} />
+                <Swatches label="Cor da marca (avental, lenço)" value={config.colors.avental} palette={CLOTH_COLORS} onPick={(h) => setColor("avental", h)} />
                 <label className="block space-y-1.5">
-                  <span className="text-sm font-medium">Bordado da marca</span>
+                  <span className="text-sm font-medium">Nome bordado</span>
                   <Input
                     value={config.logoText ?? ""}
                     maxLength={18}
                     placeholder="Ex.: BORA"
-                    onChange={(e) => update((c) => ({ ...c, logoText: e.target.value }))}
+                    onChange={(e) => update((c) => ({ ...c, logoText: e.target.value }), "logo")}
+                    onBlur={settle}
                   />
                   <span className="text-muted-foreground text-xs">Aparece no peito do avental, da camisa e no chapéu de chef.</span>
                 </label>
+                {kind === "boneco" && (
+                  <>
+                    <Swatches label="Camisa" value={config.colors.roupa} palette={CLOTH_COLORS} onPick={(h) => setColor("roupa", h)} />
+                    <Swatches label="Detalhe e bordado" value={config.colors.detalhe} palette={CLOTH_COLORS} onPick={(h) => setColor("detalhe", h)} />
+                    <Swatches label="Calça" value={config.colors.calca} palette={PALETTE.calca} onPick={(h) => setColor("calca", h)} />
+                    <Swatches label="Sapato" value={config.colors.sapato} palette={PALETTE.sapato} onPick={(h) => setColor("sapato", h)} />
+                  </>
+                )}
+                <Swatches label="Fundo" value={config.colors.fundo} palette={PALETTE.fundo} onPick={(h) => setColor("fundo", h)} />
+                {kind !== "proprio" && (
+                  <div className="space-y-2">
+                    <p className="text-sm font-semibold">Corpo</p>
+                    <Sliders defs={slidersFor("corpo", kind)} values={config.morphs} onChange={setMorph} onCommit={settle} />
+                  </div>
+                )}
               </>
             )}
-            {activeCategory === "acessorios" && (
+            {activeStep === "voz" && (
               <>
-                <Options slot="chapeu" value={config.parts.chapeu} onPick={setPart} />
-                <Options slot="oculos" value={config.parts.oculos} onPick={setPart} />
-                <Options slot="acessorio" value={config.parts.acessorio} onPick={setPart} kind={kind === "mascote" ? "mascote" : "boneco"} />
+                <PersonalityPanel key={editingId ?? "novo"} config={config} update={update} onTry={sayTest} />
+                <VoicePanel config={config} update={update} busy={busy === "voz"} onSample={playSample} />
               </>
             )}
-            {activeCategory === "cores" &&
-              COLOR_SLOTS.map((s) => (
-                <Swatches
-                  key={s.key}
-                  label={s.label}
-                  value={config.colors[s.key]}
-                  palette={PALETTE[s.key]}
-                  onPick={(h) => setColor(s.key, h)}
-                />
-              ))}
-            {activeCategory === "personalidade" && (
-              <PersonalityPanel key={editingId ?? "novo"} config={config} update={update} onTry={sayTest} />
-            )}
-            {activeCategory === "voz" && <VoicePanel config={config} update={update} busy={busy === "voz"} onSample={playSample} />}
-            {activeCategory === "aparicoes" && (
+            {activeStep === "pronto" && (
               <div className="space-y-3">
-                <p className="text-muted-foreground text-sm">
-                  Onde o personagem entra nos Reels. Ele nunca ocupa mais de um terço da tela.
-                </p>
+                <p className="text-muted-foreground text-sm">Onde o personagem entra nos Reels. Ele nunca ocupa mais de um terço da tela.</p>
                 {APPEARANCES.map((a) => (
                   <label key={a.key} className="hover:bg-muted/60 flex min-h-11 items-start justify-between gap-3 rounded-xl border p-3">
                     <span>
@@ -564,27 +711,44 @@ export default function CharacterCreator({ business }: { business: Doc<"business
                     />
                   </label>
                 ))}
+                <p className="text-muted-foreground text-xs">
+                  Depois de salvar, gere os retratos em &quot;Ver como fica no Reel&quot;, logo abaixo: é o que aparece nos vídeos.
+                </p>
               </div>
             )}
           </div>
-          <div className="bg-card/95 sticky bottom-0 mt-auto flex max-md:bottom-[calc(3.5rem+env(safe-area-inset-bottom))] flex-wrap items-center gap-2 rounded-b-3xl border-t p-3 backdrop-blur">
-            <span className="text-muted-foreground mr-auto text-xs">
-              {dirty ? "Mudanças não salvas" : editingRow?.active ? "Rosto da marca" : "Salvo"}
-            </span>
-            {/* No celular a barra fica acima da navegação inferior fixa (3.5rem). Já é o rosto da marca: um "Salvar" só (antes apareciam dois botões iguais). */}
-            {!editingRow?.active && (
-              <Button variant="outline" className="min-h-11 sm:min-h-9" disabled={busy !== null} onClick={() => onSave(false)}>
-                {busy === "salvar" ? <Loader2 className="animate-spin" /> : <Check />} Salvar
+          <div className="bg-card/95 sticky bottom-0 mt-auto border-t p-2.5 backdrop-blur max-md:bottom-[calc(3.5rem+env(safe-area-inset-bottom))] sm:p-3 lg:rounded-b-3xl">
+            <p className="text-muted-foreground mb-2 text-center text-xs" aria-live="polite">
+              {dirty ? "Mudanças não salvas" : editingRow?.active ? "Salvo. É o rosto da marca" : "Tudo salvo"}
+            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="ghost"
+                className="min-h-11 px-3 sm:min-h-9"
+                aria-label="Voltar um passo"
+                disabled={stepIndex === 0}
+                onClick={() => goStep(nextStep(kind, activeStep, -1))}
+              >
+                <ArrowLeft /> <span className="max-sm:hidden">Voltar</span>
               </Button>
-            )}
-            <Button
-              className="bg-ember hover:bg-ember/90 min-h-11 text-white sm:min-h-9"
-              disabled={busy !== null}
-              onClick={() => onSave(true)}
-            >
-              {busy === "salvar" ? <Loader2 className="animate-spin" /> : <Sparkles />}{" "}
-              {editingRow?.active ? "Salvar" : "Salvar e usar nos Reels"}
-            </Button>
+              {!last && (
+                <Button variant="secondary" className="min-h-11 sm:min-h-9" onClick={() => goStep(nextStep(kind, activeStep, 1))}>
+                  Próximo <ArrowRight />
+                </Button>
+              )}
+              <span className="flex-1" />
+              {/* Já é o rosto da marca: um "Salvar" só. */}
+              {!editingRow?.active && last && (
+                <Button variant="outline" className="min-h-11 sm:min-h-9" disabled={busy !== null} onClick={() => onSave(false)}>
+                  {busy === "salvar" ? <Loader2 className="animate-spin" /> : <Check />} Só salvar
+                </Button>
+              )}
+              <Button className="bg-ember hover:bg-ember/90 min-h-11 text-white sm:min-h-9" disabled={busy !== null} onClick={() => onSave(last || Boolean(editingRow?.active))}>
+                {busy === "salvar" ? <Loader2 className="animate-spin" /> : <Sparkles />}
+                {/* No meio dos passos, salvar não troca quem aparece nos Reels; no fim, o botão diz que troca. */}
+                {editingRow?.active || !last ? "Salvar" : "Salvar e usar nos Reels"}
+              </Button>
+            </div>
           </div>
         </div>
       </div>
@@ -603,11 +767,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
       {editingRow && (
         <div className="flex flex-wrap gap-2">
           {!editingRow.active && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setActive({ characterId: editingRow._id }).catch((e) => toast.error(errorMessage(e)))}
-            >
+            <Button variant="outline" size="sm" onClick={() => setActive({ characterId: editingRow._id }).catch((e) => toast.error(errorMessage(e)))}>
               <Star /> Usar este nos Reels
             </Button>
           )}
@@ -619,9 +779,9 @@ export default function CharacterCreator({ business }: { business: Doc<"business
               if (!window.confirm(`Apagar ${editingRow.config.name}?`)) return;
               try {
                 await remove({ characterId: editingRow._id });
-                setConfig(null);
+                setHistory(null);
+                setBaseline(null);
                 setEditingId(null);
-                setDirty(false);
               } catch (e) {
                 toast.error(errorMessage(e));
               }
@@ -632,14 +792,7 @@ export default function CharacterCreator({ business }: { business: Doc<"business
         </div>
       )}
 
-      <input
-        ref={selfieInput}
-        type="file"
-        accept="image/*"
-        capture="user"
-        className="hidden"
-        onChange={(e) => onSelfie(e.target.files?.[0])}
-      />
+      <input ref={selfieInput} type="file" accept="image/*" capture="user" className="hidden" onChange={(e) => onSelfie(e.target.files?.[0])} />
       <AvaturnDialog
         open={avaturnOpen}
         onOpenChange={setAvaturnOpen}
@@ -652,6 +805,250 @@ export default function CharacterCreator({ business }: { business: Doc<"business
           }
         }}
       />
+    </div>
+  );
+}
+
+// ---------- passos ----------
+
+const MASCOT_MAIN = [...new Set(SPECIES.map((s) => s.pele))].slice(0, 14);
+const MASCOT_DETAIL = [...new Set(SPECIES.map((s) => s.detalhe))].slice(0, 14);
+
+function IconButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      disabled={disabled}
+      className="text-foreground hover:bg-muted grid size-9 place-items-center rounded-full transition disabled:opacity-35 [&_svg]:size-4"
+    >
+      {children}
+    </button>
+  );
+}
+
+function TypeStep({
+  config,
+  busy,
+  onBase,
+  onSpecies,
+  onFacePreset,
+  onSelfie,
+  onRealistic,
+}: {
+  config: CharacterConfig;
+  busy: string | null;
+  onBase: (id: string) => void;
+  onSpecies: (id: string) => void;
+  onFacePreset: (id: string) => void;
+  onSelfie: () => void;
+  onRealistic: () => void;
+}) {
+  const current = baseModelOf(config.baseModel);
+  const sp = speciesOf(config.parts.especie);
+  const types: Array<{ id: string; label: string; hint: string; icon: string; on: boolean; go: () => void }> = [
+    { id: "boneco", label: "Gente", hint: "Um boneco com a sua cara", icon: "🙂", on: current.kind === "boneco", go: () => onBase("boneco") },
+    {
+      id: "bicho",
+      label: "Bicho",
+      hint: "Cachorro, papagaio, capivara...",
+      icon: "🐶",
+      on: current.kind === "mascote" && sp.group === "bicho",
+      go: () => (current.kind === "mascote" && sp.group === "bicho" ? undefined : onSpecies("cachorro")),
+    },
+    {
+      id: "comida",
+      label: "Comida",
+      hint: "Coxinha, pizza, açaí...",
+      icon: "🍕",
+      on: current.kind === "mascote" && sp.group === "comida",
+      go: () => (current.kind === "mascote" && sp.group === "comida" ? undefined : onSpecies("coxinha")),
+    },
+  ];
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-3 gap-2">
+        {types.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            aria-pressed={t.on}
+            onClick={t.go}
+            className={cn(
+              "flex min-h-24 flex-col items-center justify-center gap-1 rounded-2xl border p-2 text-center transition",
+              t.on ? "border-ember bg-ember/5 ring-ember/30 ring-2" : "hover:bg-muted",
+            )}
+          >
+            <span className="text-3xl leading-none" aria-hidden>
+              {t.icon}
+            </span>
+            <span className="text-sm font-semibold">{t.label}</span>
+            <span className="text-muted-foreground text-[11px] leading-tight max-sm:hidden">{t.hint}</span>
+          </button>
+        ))}
+      </div>
+
+      {current.kind !== "mascote" && (
+        <section className="space-y-2">
+          <h4 className="text-sm font-semibold">Comece por um rosto</h4>
+          <div className="grid grid-cols-4 gap-2">
+            {FACE_PRESETS.map((p) => {
+              const colors = (p.patch.colors ?? {}) as Record<string, string>;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => onFacePreset(p.id)}
+                  className="hover:bg-muted flex min-h-20 flex-col items-center justify-center gap-1 rounded-2xl border p-1.5 transition"
+                >
+                  {/* Ícone: rosto no tom de pele com o cabelo por cima. */}
+                  <span
+                    aria-hidden
+                    className="relative size-10 overflow-hidden rounded-full border-4"
+                    style={{ background: colors.pele ?? "#c68863", borderColor: colors.cabelo ?? "#2b1d16", borderBottomColor: "transparent" }}
+                  />
+                  <span className="text-xs font-medium">{p.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      <section className="space-y-3">
+        <h4 className="text-sm font-semibold">{current.kind === "mascote" ? "Escolha o mascote" : "Comece por um bicho"}</h4>
+        {(["bicho", "comida"] as const).map((g) => (
+          <div key={g} className="space-y-1.5">
+            <p className="text-muted-foreground text-xs font-medium">{g === "bicho" ? "Bichos" : "Comidas"}</p>
+            <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-5">
+              {SPECIES.filter((s) => s.group === g).map((s) => {
+                const on = current.kind === "mascote" && sp.id === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => onSpecies(s.id)}
+                    className={cn(
+                      "flex min-h-16 flex-col items-center justify-center gap-0.5 rounded-xl border p-1 transition",
+                      on ? "border-ember bg-ember/5 ring-ember/30 ring-2" : "hover:bg-muted",
+                    )}
+                  >
+                    <span className="grid size-8 place-items-center rounded-full text-xl leading-none" style={{ background: `${s.pele}33` }} aria-hidden>
+                      {s.icon}
+                    </span>
+                    <span className="text-[11px] leading-tight font-medium">{s.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </section>
+
+      <div className="bg-muted/50 space-y-2 rounded-2xl p-4">
+        <p className="text-sm font-semibold">Faça o personagem com o seu rosto</p>
+        <p className="text-muted-foreground text-xs">
+          A IA lê tom de pele, cabelo, barba, óculos e formato do rosto e monta o boneco. A foto é apagada logo depois.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" className="min-h-10" onClick={onSelfie} disabled={busy !== null}>
+            {busy === "selfie" ? <Loader2 className="animate-spin" /> : <ScanFace />} Escanear meu rosto
+          </Button>
+          <Button
+            size="sm"
+            variant={current.kind === "proprio" ? "default" : "outline"}
+            className="min-h-10"
+            onClick={onRealistic}
+            disabled={busy !== null}
+          >
+            {busy === "avatar" ? <Loader2 className="animate-spin" /> : <Camera />} Avatar realista
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BrowColor({ config, kind, onPick }: { config: CharacterConfig; kind: BaseModelKind; onPick: (hex: string | undefined) => void }) {
+  const own = config.colors.sobrancelha;
+  const follows = kind === "mascote" ? "Igual ao pelo" : "Igual ao cabelo";
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-medium">Cor da sobrancelha</span>
+        <button
+          type="button"
+          aria-pressed={!own}
+          onClick={() => onPick(undefined)}
+          className={cn("min-h-9 rounded-xl border px-2.5 text-xs", !own ? "border-ember bg-ember text-white" : "hover:bg-muted")}
+        >
+          {follows}
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {BROW_COLORS.map((hex, i) => (
+          <button
+            key={hex}
+            type="button"
+            aria-label={`Cor da sobrancelha: opção ${i + 1} de ${BROW_COLORS.length}`}
+            aria-pressed={own === hex}
+            onClick={() => onPick(hex)}
+            className={cn("size-11 rounded-full border shadow-inner transition sm:size-9", own === hex ? "ring-ember ring-2 ring-offset-2" : "hover:scale-105")}
+            style={{ background: hex }}
+          />
+        ))}
+        <span className="text-muted-foreground self-center text-xs">Agora: {own ? "própria" : follows.toLowerCase()}</span>
+        <span className="size-5 self-center rounded-full border" style={{ background: kind === "mascote" && !own ? undefined : browColorOf(config.colors) }} aria-hidden />
+      </div>
+    </div>
+  );
+}
+
+function Sliders({
+  defs,
+  values,
+  onChange,
+  onCommit,
+}: {
+  defs: ReturnType<typeof slidersFor>;
+  values: Record<string, number>;
+  onChange: (key: string, v: number) => void;
+  onCommit: () => void;
+}) {
+  return (
+    <div className="space-y-5">
+      {defs.map((d) => {
+        const v = values[d.key] ?? d.def;
+        const txt = sliderText(d, v);
+        return (
+          <div key={d.key} className="space-y-1.5">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-sm font-medium">{d.label}</span>
+              <span className="text-muted-foreground text-xs tabular-nums">
+                {txt.word} · {txt.value}
+              </span>
+            </div>
+            <Slider
+              value={[Math.round(v * 100)]}
+              min={0}
+              max={100}
+              step={1}
+              aria-label={d.label}
+              aria-valuetext={`${txt.word}, ${txt.value}`}
+              className="py-2 [&_[data-slot=slider-thumb]]:size-6"
+              onValueChange={([x]) => onChange(d.key, x / 100)}
+              onValueCommit={onCommit}
+            />
+            <div className="text-muted-foreground flex justify-between text-[11px]">
+              <span>{d.min}</span>
+              <span>{d.max}</span>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -711,110 +1108,6 @@ function SavedStrip({
       >
         <Plus className="size-4" /> Novo personagem
       </button>
-    </div>
-  );
-}
-
-function StylePanel({
-  config,
-  busy,
-  onBase,
-  onSpecies,
-  onSelfie,
-  onRealistic,
-}: {
-  config: CharacterConfig;
-  busy: string | null;
-  onBase: (id: string) => void;
-  onSpecies: (id: string) => void;
-  onSelfie: () => void;
-  onRealistic: () => void;
-}) {
-  const current = baseModelOf(config.baseModel);
-  return (
-    <div className="space-y-5">
-      <div className="grid gap-2 sm:grid-cols-2">
-        {BASE_MODELS.map((b) => (
-          <button
-            key={b.id}
-            type="button"
-            onClick={() => onBase(b.id)}
-            className={cn(
-              "rounded-2xl border p-3 text-left transition",
-              current.id === b.id ? "border-ember bg-ember/5 ring-ember/30 ring-2" : "hover:bg-muted",
-            )}
-          >
-            <span className="block text-sm font-semibold">{b.label}</span>
-            <span className="text-muted-foreground block text-xs">{b.hint}</span>
-          </button>
-        ))}
-        <button
-          type="button"
-          onClick={onRealistic}
-          className={cn(
-            "rounded-2xl border p-3 text-left transition",
-            current.kind === "proprio" ? "border-ember bg-ember/5 ring-ember/30 ring-2" : "hover:bg-muted",
-          )}
-        >
-          <span className="block text-sm font-semibold">Avatar 3D (Avaturn)</span>
-          <span className="text-muted-foreground block text-xs">Seu rosto em 3D no Avaturn (pede conta lá)</span>
-        </button>
-      </div>
-
-      {current.kind === "mascote" && <Options slot="especie" value={config.parts.especie} onPick={(_, id) => onSpecies(id)} />}
-
-      <div className="bg-muted/50 space-y-2 rounded-2xl p-4">
-        <p className="text-sm font-semibold">Faça o personagem com o seu rosto</p>
-        <p className="text-muted-foreground text-xs">
-          A IA lê tom de pele, cabelo, barba, óculos e formato do rosto e monta o boneco estilizado. A foto é apagada logo depois.
-          Quer foto realista no Reel? Em &quot;Ver como fica no Reel&quot;, escolha Foto realista e toque em Com o meu rosto.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" className="min-h-10" onClick={onSelfie} disabled={busy !== null}>
-            {busy === "selfie" ? <Loader2 className="animate-spin" /> : <ScanFace />} Escanear meu rosto
-          </Button>
-          <Button size="sm" variant="outline" className="min-h-10" onClick={onRealistic} disabled={busy !== null}>
-            {busy === "avatar" ? <Loader2 className="animate-spin" /> : <Camera />} Avatar realista
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function Sliders({
-  defs,
-  values,
-  onChange,
-  note,
-}: {
-  defs: typeof MORPHS;
-  values: Record<string, number>;
-  onChange: (key: string, v: number) => void;
-  note?: string;
-}) {
-  return (
-    <div className="space-y-5">
-      {note && <p className="text-muted-foreground text-xs">{note}</p>}
-      {defs.map((d) => (
-        <div key={d.key} className="space-y-2">
-          <div className="flex items-baseline justify-between">
-            <span className="text-sm font-medium">{d.label}</span>
-            <span className="text-muted-foreground text-xs">
-              {d.min} ↔ {d.max}
-            </span>
-          </div>
-          <Slider
-            value={[Math.round((values[d.key] ?? d.def) * 100)]}
-            min={0}
-            max={100}
-            step={1}
-            aria-label={d.label}
-            className="py-2 [&_[data-slot=slider-thumb]]:size-5"
-            onValueChange={([v]) => onChange(d.key, v / 100)}
-          />
-        </div>
-      ))}
     </div>
   );
 }
@@ -899,7 +1192,7 @@ function PersonalityPanel({
   onTry,
 }: {
   config: CharacterConfig;
-  update: (fn: (c: CharacterConfig) => CharacterConfig) => void;
+  update: (fn: (c: CharacterConfig) => CharacterConfig, gesture?: string) => void;
   onTry: (text?: string) => void;
 }) {
   const [bordoes, setBordoes] = useState(config.personality.bordoes.join("\n"));
@@ -910,7 +1203,7 @@ function PersonalityPanel({
         <Input
           value={config.name}
           maxLength={40}
-          onChange={(e) => update((c) => ({ ...c, name: e.target.value }))}
+          onChange={(e) => update((c) => ({ ...c, name: e.target.value }), "nome")}
           placeholder="Ex.: Seu Zé, Bora, Dona Cida"
         />
       </label>
@@ -942,7 +1235,7 @@ function PersonalityPanel({
           onChange={(e) => {
             setBordoes(e.target.value);
             const list = e.target.value.split("\n");
-            update((c) => ({ ...c, personality: { ...c.personality, bordoes: list } }));
+            update((c) => ({ ...c, personality: { ...c.personality, bordoes: list } }), "bordoes");
           }}
         />
         <span className="text-muted-foreground text-xs">A Nina usa os bordões nos ganchos e nas chamadas dos Reels.</span>
@@ -967,7 +1260,7 @@ function VoicePanel({
   onSample,
 }: {
   config: CharacterConfig;
-  update: (fn: (c: CharacterConfig) => CharacterConfig) => void;
+  update: (fn: (c: CharacterConfig) => CharacterConfig, gesture?: string) => void;
   busy: boolean;
   onSample: () => void;
 }) {
@@ -1025,7 +1318,7 @@ function VoicePanel({
               value={v.stylePrompt ?? ""}
               maxLength={120}
               placeholder="animado e caloroso, como quem chama no balcão"
-              onChange={(e) => update((c) => ({ ...c, voice: { kind: "gemini", voiceName: v.voiceName, stylePrompt: e.target.value } }))}
+              onChange={(e) => update((c) => ({ ...c, voice: { kind: "gemini", voiceName: v.voiceName, stylePrompt: e.target.value } }), "jeito")}
             />
           </label>
           <Button onClick={onSample} disabled={busy} className="min-h-11 sm:min-h-9">

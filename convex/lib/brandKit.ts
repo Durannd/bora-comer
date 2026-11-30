@@ -1,0 +1,399 @@
+// Identidade da Casa (lógica PURA): paleta tirada da logo, contraste, pares de fontes, temas de carrossel
+// prontos a partir da identidade, aplicação do tema nos slides e o bloco de texto que a Nina e o
+// Assistente recebem. Usado pelo Estúdio (navegador), pelo render no servidor e pelas actions do Convex.
+import { DEFAULT_BRAND_COLORS, type BrandColors, type BrandKit, type CarouselTheme, type SlideTheme } from "./contracts/brand";
+import { deriveStyledSlides, LOOK_IDS, LOOKS, restyleSlides, slidesLook, type LookId } from "./looks";
+import { contrast, hexToRgb } from "./reelStyle";
+import type { Slide, TextLayer } from "./slides";
+
+// ---------------------------------------------------------------------------------------------
+// Cor
+// ---------------------------------------------------------------------------------------------
+
+type RGB = [number, number, number];
+const HEX6 = /^#[0-9a-f]{6}$/i;
+export const INK = "#1F1A17";
+export const WHITE = "#FFFFFF";
+
+export const isHex = (s: unknown): s is string => typeof s === "string" && HEX6.test(s.trim());
+export const normHex = (s: string) => s.trim().toUpperCase();
+const rgbOf = (hex: string): RGB => hexToRgb(hex) ?? [0, 0, 0];
+const toHex = (rgb: number[]) => `#${rgb.map((c) => Math.round(Math.min(255, Math.max(0, c))).toString(16).padStart(2, "0")).join("")}`.toUpperCase();
+export const mixHex = (a: string, b: string, t: number) => toHex(rgbOf(a).map((c, i) => c + (rgbOf(b)[i] - c) * t));
+
+/** Razão de contraste WCAG (1 a 21). */
+export const contrastRatio = (a: string, b: string) => contrast(rgbOf(a), rgbOf(b));
+
+/** Rótulo do contraste para a tela: AA de texto normal (4,5), de título (3) ou fraco. */
+export function contrastLevel(ratio: number): { level: "otimo" | "titulo" | "fraco"; label: string } {
+  if (ratio >= 4.5) return { level: "otimo", label: "Ótimo para ler" };
+  if (ratio >= 3) return { level: "titulo", label: "Só para títulos grandes" };
+  return { level: "fraco", label: "Difícil de ler" };
+}
+
+/** Entre as opções, a cor com mais contraste sobre `bg`. */
+export const bestTextOn = (bg: string, options: string[] = [INK, WHITE]) =>
+  options.reduce((best, c) => (contrastRatio(c, bg) > contrastRatio(best, bg) ? c : best), options[0]);
+
+function hsl([r, g, b]: RGB): { h: number; s: number; l: number } {
+  const [R, G, B] = [r / 255, g / 255, b / 255];
+  const max = Math.max(R, G, B);
+  const min = Math.min(R, G, B);
+  const l = (max + min) / 2;
+  if (max === min) return { h: 0, s: 0, l };
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const h = max === R ? ((G - B) / d + (G < B ? 6 : 0)) * 60 : max === G ? ((B - R) / d + 2) * 60 : ((R - G) / d + 4) * 60;
+  return { h, s, l };
+}
+const hueGap = (a: number, b: number) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+const dist = (a: RGB, b: RGB) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+// ---------------------------------------------------------------------------------------------
+// Paleta da logo
+// ---------------------------------------------------------------------------------------------
+
+export type Swatch = { hex: string; weight: number };
+
+/**
+ * Cores dominantes de uma imagem (RGBA, como o `getImageData` do canvas). Ignora pixels transparentes,
+ * agrupa em baldes de 4 bits por canal e junta baldes parecidos. Devolve as mais presentes primeiro.
+ */
+export function extractPalette(rgba: ArrayLike<number>, max = 6): Swatch[] {
+  const buckets = new Map<number, { n: number; r: number; g: number; b: number }>();
+  let total = 0;
+  for (let i = 0; i + 3 < rgba.length; i += 4) {
+    if (rgba[i + 3] < 128) continue;
+    const r = rgba[i];
+    const g = rgba[i + 1];
+    const b = rgba[i + 2];
+    const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+    const bk = buckets.get(key) ?? { n: 0, r: 0, g: 0, b: 0 };
+    bk.n++;
+    bk.r += r;
+    bk.g += g;
+    bk.b += b;
+    buckets.set(key, bk);
+    total++;
+  }
+  if (!total) return [];
+  const sorted = [...buckets.values()].sort((a, b) => b.n - a.n).map((bk) => ({ rgb: [bk.r / bk.n, bk.g / bk.n, bk.b / bk.n] as RGB, n: bk.n }));
+  const clusters: Array<{ rgb: RGB; n: number }> = [];
+  for (const c of sorted) {
+    const near = clusters.find((k) => dist(k.rgb, c.rgb) < 48);
+    if (near) {
+      const n = near.n + c.n;
+      near.rgb = near.rgb.map((v, i) => (v * near.n + c.rgb[i] * c.n) / n) as RGB;
+      near.n = n;
+    } else clusters.push({ ...c });
+  }
+  return clusters
+    .sort((a, b) => b.n - a.n)
+    .filter((c) => c.n / total >= 0.005)
+    .slice(0, max)
+    .map((c) => ({ hex: toHex(c.rgb), weight: Math.round((c.n / total) * 1000) / 1000 }));
+}
+
+/**
+ * Cores da casa a partir da paleta da logo: a principal é a cor viva mais presente; a secundária, outra
+ * cor viva de matiz diferente (ou um tom da principal); o fundo é claro e o texto tem contraste AA.
+ */
+export function colorsFromPalette(swatches: Swatch[]): BrandColors {
+  const info = swatches.map((s) => ({ ...s, ...hsl(rgbOf(s.hex)) }));
+  const vivid = info.filter((s) => s.s >= 0.25 && s.l > 0.12 && s.l < 0.9).sort((a, b) => b.weight * (0.5 + b.s) - a.weight * (0.5 + a.s));
+  const darkest = [...info].sort((a, b) => a.l - b.l)[0];
+  const lightest = [...info].sort((a, b) => b.l - a.l)[0];
+  const primary = vivid[0]?.hex ?? (darkest && darkest.l < 0.85 ? darkest.hex : DEFAULT_BRAND_COLORS.primary);
+  const pHue = vivid[0]?.h ?? 0;
+  const second = vivid.find((s) => s.hex !== primary && hueGap(s.h, pHue) >= 30);
+  const secondary = second?.hex ?? mixHex(primary, "#000000", 0.35);
+  const third = vivid.find((s) => s.hex !== primary && s.hex !== secondary && hueGap(s.h, pHue) >= 30);
+  const accent = third?.hex ?? (second ? mixHex(primary, "#FFFFFF", 0.35) : DEFAULT_BRAND_COLORS.secondary!);
+  const background = lightest && lightest.l >= 0.88 ? (lightest.l > 0.97 ? mixHex(primary, "#FFFFFF", 0.94) : lightest.hex) : mixHex(primary, "#FFFFFF", 0.94);
+  const textCandidate = darkest && darkest.l <= 0.2 ? darkest.hex : INK;
+  const text = contrastRatio(textCandidate, background) >= 4.5 ? textCandidate : bestTextOn(background);
+  return { primary: normHex(primary), secondary: normHex(secondary), accent: normHex(accent), background: normHex(background), text: normHex(text) };
+}
+
+/** Cores completas e válidas (padrões nas que faltam; texto sempre legível sobre o fundo). */
+export function fullColors(colors?: Partial<BrandColors> | null): Required<BrandColors> {
+  const pick = (k: keyof BrandColors) => (isHex(colors?.[k]) ? normHex(colors![k]!) : DEFAULT_BRAND_COLORS[k]!);
+  const out = { primary: pick("primary"), secondary: pick("secondary"), accent: pick("accent"), background: pick("background"), text: pick("text") };
+  if (contrastRatio(out.text, out.background) < 4.5) out.text = bestTextOn(out.background);
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fontes
+// ---------------------------------------------------------------------------------------------
+
+/** Pares de fontes oferecidos (todas do Google Fonts, carregáveis no navegador e no Remotion). */
+export const FONT_PAIRS = [
+  { id: "aconchegante", label: "Aconchegante", hint: "Serifada calorosa com texto limpo", heading: "Fraunces", body: "Inter" },
+  { id: "elegante", label: "Elegante", hint: "Clássica de revista, para casa mais sofisticada", heading: "Playfair Display", body: "Poppins" },
+  { id: "forte", label: "Forte e direta", hint: "Condensada de cartaz, para oferta e alcance", heading: "Oswald", body: "Lato" },
+  { id: "divertida", label: "Divertida", hint: "Redonda e leve, para doceria, açaí e família", heading: "Baloo 2", body: "Nunito" },
+] as const;
+export type FontPair = (typeof FONT_PAIRS)[number];
+export const FONT_FAMILIES: string[] = [...new Set(FONT_PAIRS.flatMap((p) => [p.heading, p.body]))];
+
+export const fontPairOf = (fonts?: { heading: string; body: string } | null): FontPair =>
+  FONT_PAIRS.find((p) => p.heading === fonts?.heading && p.body === fonts?.body) ?? FONT_PAIRS[0];
+/** Par válido (só famílias da lista; o resto cai no padrão). */
+export const safeFonts = (fonts?: { heading: string; body: string } | null) => {
+  const p = fontPairOf(fonts);
+  return { heading: p.heading, body: p.body };
+};
+
+// ---------------------------------------------------------------------------------------------
+// Temas de carrossel
+// ---------------------------------------------------------------------------------------------
+
+const isLook = (s: unknown): s is LookId => typeof s === "string" && (LOOK_IDS as readonly string[]).includes(s);
+
+/** Os 4 temas prontos que saem da identidade (mudam junto com ela; os gerados ficam salvos). */
+export function themesFromKit(kit: Pick<BrandKit, "colors" | "fonts"> | null | undefined): CarouselTheme[] {
+  const c = fullColors(kit?.colors);
+  const fonts = safeFonts(kit?.fonts);
+  const on = (bg: string) => bestTextOn(bg, [c.text, c.background, INK, WHITE]);
+  return [
+    { id: "casa-clara", name: "Clara da casa", layout: "editorial", fonts, colors: { ...c } },
+    { id: "casa-cor", name: "Cor da casa", layout: "recorte", fonts, colors: { ...c, background: c.primary, text: on(c.primary) } },
+    { id: "casa-destaque", name: "Destaque", layout: "bloco", fonts, colors: { ...c, primary: c.secondary, secondary: c.primary, background: c.secondary, text: on(c.secondary) } },
+    { id: "casa-noite", name: "Noite", layout: "classico", fonts, colors: { ...c, primary: c.accent, background: c.text, text: on(c.text) } },
+  ];
+}
+
+/** Todos os temas: prontos (da identidade) + os gerados/salvos. */
+export function allThemes(kit: BrandKit | null | undefined): CarouselTheme[] {
+  const ready = themesFromKit(kit);
+  const saved = (kit?.carouselThemes ?? []).filter((t) => !ready.some((r) => r.id === t.id));
+  return [...ready, ...saved];
+}
+
+/** Identidade que vale nos posts: confirmada pelo dono e com cores. Sugestão ainda não revisada não muda nada. */
+export const kitActive = (kit: BrandKit | null | undefined): kit is BrandKit => Boolean(kit?.confirmed && kit.colors?.primary);
+
+/** Tema padrão da casa (o escolhido ou o primeiro pronto), ou nada sem identidade confirmada. */
+export function defaultTheme(kit: BrandKit | null | undefined): CarouselTheme | undefined {
+  if (!kitActive(kit)) return undefined;
+  const all = allThemes(kit);
+  return all.find((t) => t.id === kit.defaultThemeId) ?? all[0];
+}
+
+/** Corrige um tema vindo de fora (Gemini, cliente): hex válidos, fontes da lista, contraste do texto. */
+export function sanitizeTheme(raw: unknown, base: BrandKit | null | undefined, id: string): CarouselTheme | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const rc = (r.colors && typeof r.colors === "object" ? r.colors : r) as Record<string, unknown>;
+  const kitColors = fullColors(base?.colors);
+  const pick = (k: keyof BrandColors) => (isHex(rc[k]) ? normHex(rc[k] as string) : kitColors[k]);
+  const colors = { primary: pick("primary"), secondary: pick("secondary"), accent: pick("accent"), background: pick("background"), text: pick("text") };
+  if (contrastRatio(colors.text, colors.background) < 4.5) colors.text = bestTextOn(colors.background);
+  const pair = FONT_PAIRS.find((p) => p.id === r.fontPair || p.heading === (r.fonts as { heading?: string } | undefined)?.heading) ?? fontPairOf(base?.fonts);
+  const name = typeof r.name === "string" && r.name.trim() ? r.name.trim().slice(0, 40) : "Tema novo";
+  return { id, name, colors, fonts: { heading: pair.heading, body: pair.body }, layout: isLook(r.layout) ? r.layout : "classico", generated: true };
+}
+
+/** O tema como vai gravado em cada slide. */
+export function slideThemeOf(theme: CarouselTheme, logoUrl?: string): SlideTheme {
+  return {
+    id: theme.id,
+    name: theme.name,
+    colors: { ...theme.colors },
+    ...(theme.fonts && { fonts: { ...theme.fonts } }),
+    ...(logoUrl && /^https:\/\//.test(logoUrl) && { logoUrl }),
+  };
+}
+
+const hex8 = (hex: string, alpha: number) => `${hex.toLowerCase()}${Math.round(alpha * 255).toString(16).padStart(2, "0")}`;
+
+/**
+ * Aplica o tema nos slides: grava `theme` em cada um (fontes e logo na capa e na chamada) e passa a cor
+ * principal para o estilo. `keepLook` mantém o estilo atual (a escolha da Nina); sem ele, o estilo do
+ * tema (`layout`) entra. No Clássico, as pílulas dos textos da Nina e o fio ganham as cores da casa.
+ */
+export function applyThemeToSlides(
+  slides: Slide[],
+  theme: CarouselTheme,
+  opts: { logoUrl?: string; brand?: string; aspect?: "1:1" | "4:5" | "9:16"; keepLook?: boolean } = {},
+): Slide[] {
+  const current = slidesLook(slides);
+  const look: LookId = opts.keepLook || !isLook(theme.layout) ? current : theme.layout;
+  const base = slideThemeOf(theme, opts.logoUrl);
+  const styled = look === "classico" ? (current === "classico" ? slides : restyleSlides(slides, "classico", { aspect: opts.aspect })) : restyleSlides(slides, look, { accent: theme.colors.primary.toLowerCase(), brand: opts.brand, aspect: opts.aspect });
+  const last = styled.length - 1;
+  const c = theme.colors;
+  return styled.map((s, i) => {
+    const showLogo = Boolean(base.logoUrl) && (i === 0 || i === last);
+    const out: Slide = { ...s, theme: { ...base, ...(showLogo && { showLogo: true }) } };
+    if (look === "classico") {
+      // Pílula escura da casa (o texto escuro da identidade, ou a principal se ela for escura) com o texto legível.
+      const pill = contrastRatio(c.text ?? INK, WHITE) >= 4.5 ? (c.text ?? INK) : c.primary;
+      out.layers = s.layers.map((l) => {
+        if (l.kind === "forma" && l.role === "fio") return { ...l, fill: (c.secondary ?? c.primary).toLowerCase() };
+        if (l.kind === "texto" && l.role && l.bgColor) {
+          const bg = hex8(pill, 0.86);
+          return { ...l, bgColor: bg, color: bestTextOn(pill, [WHITE, c.background ?? WHITE, INK]).toLowerCase() } as TextLayer;
+        }
+        return l;
+      });
+    }
+    return out;
+  });
+}
+
+/**
+ * Slides derivados do roteiro com o estilo do post E o tema padrão da casa (cores, fontes, logo). Sem
+ * identidade confirmada: exatamente os de sempre. Editor, publicação no navegador e render no servidor
+ * chamam esta, então a prévia e o que vai ao ar batem.
+ */
+export function deriveThemedSlides(post: Parameters<typeof deriveStyledSlides>[0], kit: BrandKit | null | undefined) {
+  const derived = deriveStyledSlides(post);
+  const theme = defaultTheme(kit);
+  if (!theme) return derived;
+  return { ...derived, slides: applyThemeToSlides(derived.slides, theme, { logoUrl: kit?.logoUrl, brand: post.look?.brand, aspect: derived.aspect, keepLook: true }) };
+}
+
+/** Marca para o Reel: cor principal, fontes e logo do tema padrão (nada sem identidade confirmada). */
+export function reelBrandOf(kit: BrandKit | null | undefined): { brandColor?: string; brandFonts?: { heading: string; body: string }; logoUrl?: string } {
+  const theme = defaultTheme(kit);
+  if (!theme) return {};
+  return {
+    brandColor: theme.colors.primary.toLowerCase(),
+    ...(theme.fonts && { brandFonts: theme.fonts }),
+    ...(kit?.logoUrl && /^https:\/\//.test(kit.logoUrl) && { logoUrl: kit.logoUrl }),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sugestão pelo Instagram e bloco de prompt
+// ---------------------------------------------------------------------------------------------
+
+/** Esquema da resposta do Gemini (visão) ao olhar a foto de perfil e os últimos posts. */
+export const SUGGEST_SCHEMA = {
+  type: "object",
+  properties: {
+    colors: {
+      type: "object",
+      properties: {
+        primary: { type: "string" },
+        secondary: { type: "string" },
+        accent: { type: "string" },
+        background: { type: "string" },
+        text: { type: "string" },
+      },
+      required: ["primary"],
+    },
+    fontPair: { type: "string", enum: FONT_PAIRS.map((p) => p.id) },
+    photoStyle: { type: "string" },
+    voice: { type: "string" },
+    dos: { type: "array", items: { type: "string" } },
+    donts: { type: "array", items: { type: "string" } },
+    motifs: { type: "array", items: { type: "string" } },
+    /** O perfil tem pouco material para concluir algo (poucas fotos, sem padrão visual). */
+    weak: { type: "boolean" },
+  },
+  required: ["colors", "fontPair", "photoStyle", "weak"],
+} as const;
+
+export const SUGGEST_SYSTEM = `Você é diretora de arte de pequenos negócios. Olhe a foto de perfil (geralmente a logo) e os últimos posts do Instagram e descreva a identidade visual que JÁ existe, sem inventar uma nova.
+Responda em JSON: colors (hex #RRGGBB: primary = cor mais marcante da logo; secondary e accent = outras cores que se repetem; background = fundo claro que combina; text = cor escura de texto); fontPair (um dos ids: ${FONT_PAIRS.map((p) => `${p.id} = ${p.label.toLowerCase()}`).join(", ")}); photoStyle (1 frase: luz, fundo, ângulo, enquadramento que se repetem); voice (1 frase: o jeito de falar das legendas); dos e donts (até 4 itens curtos cada, sobre o visual); motifs (selos, padrões, ícones que se repetem, até 4); weak = true se houver menos de 3 posts ou nenhum padrão claro.
+Frases curtas, em português do Brasil, sem travessão.`;
+
+const strList = (v: unknown, max = 6) =>
+  Array.isArray(v)
+    ? v
+        .filter((s): s is string => typeof s === "string")
+        .map((s) => s.replace(/\s+/g, " ").trim().slice(0, 120))
+        .filter(Boolean)
+        .slice(0, max)
+    : undefined;
+const str = (v: unknown, max = 300) => (typeof v === "string" && v.trim() ? v.replace(/\s+/g, " ").trim().slice(0, max) : undefined);
+
+/** Sugestão crua → campos da identidade (cores corrigidas, fontes da lista). */
+export function sanitizeSuggestion(raw: unknown): { kit: Partial<BrandKit>; weak: boolean } {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const rc = (r.colors && typeof r.colors === "object" ? r.colors : {}) as Record<string, unknown>;
+  const colors = isHex(rc.primary) ? fullColors(rc as Partial<BrandColors>) : undefined;
+  const pair = FONT_PAIRS.find((p) => p.id === r.fontPair);
+  const kit: Partial<BrandKit> = {
+    ...(colors && { colors }),
+    ...(pair && { fonts: { heading: pair.heading, body: pair.body } }),
+    ...(str(r.photoStyle) && { photoStyle: str(r.photoStyle) }),
+    ...(str(r.voice) && { voice: str(r.voice) }),
+    ...(strList(r.dos, 4)?.length && { dos: strList(r.dos, 4) }),
+    ...(strList(r.donts, 4)?.length && { donts: strList(r.donts, 4) }),
+    ...(strList(r.motifs, 4)?.length && { motifs: strList(r.motifs, 4) }),
+  };
+  return { kit, weak: r.weak === true || !colors };
+}
+
+export const THEME_SCHEMA = {
+  type: "object",
+  properties: {
+    name: { type: "string" },
+    colors: {
+      type: "object",
+      properties: { primary: { type: "string" }, secondary: { type: "string" }, accent: { type: "string" }, background: { type: "string" }, text: { type: "string" } },
+      required: ["primary", "background", "text"],
+    },
+    fontPair: { type: "string", enum: FONT_PAIRS.map((p) => p.id) },
+    layout: { type: "string", enum: [...LOOK_IDS] },
+  },
+  required: ["name", "colors", "fontPair", "layout"],
+} as const;
+
+export function themePrompt(kit: BrandKit | null | undefined, existing: CarouselTheme[]): string {
+  const c = fullColors(kit?.colors);
+  return [
+    "Crie UM tema novo de carrossel para o Instagram que continue sendo claramente desta casa (mesma família de cores, sem cores estranhas à identidade).",
+    `Cores da casa: principal ${c.primary}, secundária ${c.secondary}, destaque ${c.accent}, fundo ${c.background}, texto ${c.text}.`,
+    `Fontes atuais: ${fontPairOf(kit?.fonts).label}.`,
+    kit?.photoStyle ? `Estilo de foto: ${kit.photoStyle}.` : "",
+    kit?.motifs?.length ? `Elementos da casa: ${kit.motifs.join(", ")}.` : "",
+    `Estilos de layout (layout): ${LOOK_IDS.map((id) => `${id} (${LOOKS[id].hint.toLowerCase()})`).join("; ")}.`,
+    `Temas que já existem (faça diferente deles): ${existing.map((t) => `${t.name} [${t.layout ?? "classico"}, ${t.colors.primary}/${t.colors.background}]`).join("; ")}.`,
+    "Pode variar tons (mais claro, mais escuro) das cores da casa. text precisa ser legível sobre background. name: 1 a 3 palavras, em português.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** Bloco de identidade para os prompts da Nina e do Assistente (vazio sem identidade). */
+export function brandKitPrompt(kit: BrandKit | null | undefined): string {
+  if (!kit || !(kit.colors?.primary || kit.voice || kit.photoStyle || kit.dos?.length || kit.donts?.length)) return "";
+  const c = kit.colors ? fullColors(kit.colors) : null;
+  const lines = [
+    `IDENTIDADE DA CASA${kit.confirmed ? " (confirmada pelo dono, siga SEMPRE)" : " (sugestão ainda não confirmada: use como referência)"}:`,
+    c ? `- Cores: principal ${c.primary}, secundária ${c.secondary}, destaque ${c.accent}, fundo ${c.background}, texto ${c.text}.` : "",
+    kit.fonts ? `- Fontes: ${kit.fonts.heading} nos títulos e ${kit.fonts.body} no texto.` : "",
+    kit.voice ? `- Voz: ${kit.voice}` : "",
+    kit.photoStyle ? `- Estilo de foto (escolha mídias que combinem com isso): ${kit.photoStyle}` : "",
+    kit.dos?.length ? `- Faça: ${kit.dos.join("; ")}` : "",
+    kit.donts?.length ? `- Não faça: ${kit.donts.join("; ")}` : "",
+    kit.motifs?.length ? `- Elementos da casa: ${kit.motifs.join("; ")}` : "",
+  ];
+  return lines.filter(Boolean).join("\n");
+}
+
+/** O que falta para a identidade ficar completa (fluxo guiado quando não há Instagram). */
+export function kitMissing(kit: BrandKit | null | undefined): Array<"logo" | "cores" | "fontes" | "foto" | "voz"> {
+  const out: Array<"logo" | "cores" | "fontes" | "foto" | "voz"> = [];
+  if (!kit?.logoStorageId && !kit?.logoUrl) out.push("logo");
+  if (!kit?.colors?.primary) out.push("cores");
+  if (!kit?.fonts) out.push("fontes");
+  if (!kit?.photoStyle) out.push("foto");
+  if (!kit?.voice && !kit?.dos?.length && !kit?.donts?.length) out.push("voz");
+  return out;
+}
+
+/** Sugestões de estilo de foto (chips do campo guiado). */
+export const PHOTO_STYLE_HINTS = [
+  "Luz natural de janela, sem flash",
+  "Close no prato, de cima (45°)",
+  "Fundo de madeira ou mesa da casa",
+  "Gente de verdade: mãos, equipe, clientes",
+  "Cores vivas e bem saturadas",
+  "Fundo limpo, sem bagunça atrás",
+];

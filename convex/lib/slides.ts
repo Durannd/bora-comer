@@ -4,6 +4,7 @@
 import { v } from "convex/values";
 import { shapeRoleValidator, slideLookValidator, textRoleValidator, type ShapeRole, type SlideLook, type TextRole } from "./lookTypes";
 import { fitLines } from "./reelStyle";
+import { slideThemeValidator, type SlideTheme } from "./contracts/brand";
 
 export type Aspect = "1:1" | "4:5" | "9:16";
 export type Align = "left" | "center" | "right";
@@ -96,6 +97,8 @@ export type Slide = {
   bg?: string;
   /** Estilo visual (fundo, moldura da foto, tipografia). Sem ele: o Clássico (foto inteira + pílulas). */
   look?: SlideLook;
+  /** Identidade da Casa aplicada (cores, fontes e logo). Sem ele: as fontes e cores padrão do app. */
+  theme?: SlideTheme;
   layers: Layer[];
 };
 
@@ -211,6 +214,7 @@ export const slideValidator = v.object({
   frameAt: v.optional(v.number()),
   bg: v.optional(v.string()),
   look: v.optional(slideLookValidator),
+  theme: v.optional(slideThemeValidator),
   layers: v.array(layerValidator),
 });
 
@@ -436,6 +440,11 @@ export function validateSlides(slides: Slide[]): string | null {
     if (s.layers.length > LIMITS.layers) return `Slide ${i + 1}: no máximo ${LIMITS.layers} elementos (textos, formas, fotos e figurinhas).`;
     if (s.bg && !HEX.test(s.bg)) return `Slide ${i + 1}: cor de fundo inválida.`;
     if (!s.mediaId && !s.bg) return `Slide ${i + 1}: escolha uma foto da biblioteca ou uma cor de fundo.`;
+    if (s.theme) {
+      const c = s.theme.colors;
+      if (![c.primary, c.secondary, c.accent, c.background, c.text].every((x) => x === undefined || HEX.test(x))) return `Slide ${i + 1}: cor do tema inválida.`;
+      if (s.theme.logoUrl && !/^https:\/\//.test(s.theme.logoUrl)) return `Slide ${i + 1}: endereço da logo inválido.`;
+    }
     const ids = new Set<string>();
     for (const l of s.layers as Layer[]) {
       if (l.kind === "texto") {

@@ -29,6 +29,13 @@ import { igStatus, simulatedReason, summarizeLearnings } from "./lib/metricsSour
 import { isFoodNiche } from "./lib/niche";
 import { bestSlot, formatWhenBr, keepsSlot, MAX_AHEAD_MS, MIN_LEAD_MS, slotReason } from "./lib/schedule";
 import { fitsOpeningHours, openingHoursFromFacts, type OpeningHours } from "./lib/openingHours";
+import { renderEndpoint, renderInFlight, startAttempt } from "./lib/render";
+
+/** Render do servidor (Vercel) configurado? (mesmas variáveis do convex/render.ts) */
+export const serverRenderConfigured = () =>
+  Boolean(
+    renderEndpoint({ RENDER_API_URL: process.env.RENDER_API_URL, APP_URL: process.env.APP_URL, SITE_URL: process.env.SITE_URL, RENDER_SECRET: process.env.RENDER_SECRET }),
+  );
 import { hasOwnHourData, postingPlan, suggestSlots } from "./lib/postingTimes";
 import { linksByPost } from "./links";
 import { simulateMetrics, type Metrics, type PostFeatures } from "./lib/learning";
@@ -424,9 +431,18 @@ export async function approvePost(
   });
   await markMediaUsed(ctx, post);
   // Shotstack só como reserva: Reel já renderizado no navegador não é refeito na nuvem.
-  if (process.env.SHOTSTACK_API_KEY && post.format === "reel" && post.render.status !== "pronto") {
+  const reelMissing = post.format === "reel" && (post.render.status !== "pronto" || !post.render.url);
+  if (process.env.SHOTSTACK_API_KEY && reelMissing) {
     await ctx.db.patch(postId, { render: { status: "renderizando", provider: "shotstack" } });
     await ctx.scheduler.runAfter(0, internal.posts.render, { postId });
+  } else if (reelMissing && serverRenderConfigured()) {
+    // F2a (L20): aprovou o Reel sem o vídeo: o próprio sistema gera o MP4 no servidor (Vercel) e agenda.
+    // A publicação espera o render terminar (publish adia enquanto ele está em andamento).
+    // O estado já sai "na fila" daqui: o publish agendado logo abaixo vê o render em andamento e espera.
+    if (!renderInFlight(post.serverRender, Date.now())) {
+      await ctx.db.patch(postId, { serverRender: { ...(post.serverRender ?? {}), ...startAttempt("reel", Date.now(), post.serverRender) } });
+      await ctx.scheduler.runAfter(0, internal.render.requestReelRender, { postId });
+    }
   }
   // "Publicar agora": um disparo só, manual (o claimPublish é atômico: nunca publica duas vezes).
   if (opts.now) await ctx.scheduler.runAfter(0, internal.posts.publish, { postId, manual: true });
@@ -923,8 +939,9 @@ export const publish = internalAction({
     // Reagendamentos antigos (o dono mudou o horário ou já clicou em publicar): não antecipa.
     if (!manual && post.scheduledFor > Date.now() + 60000) return;
     if (!(await ctx.runMutation(internal.posts.claimPublish, { postId }))) return;
-    // Com render externo em andamento, espera o MP4 ficar pronto (até ~10 min).
-    if (post.render.status === "renderizando") {
+    // Com render externo em andamento (Shotstack ou o MP4 do servidor, L20), espera o vídeo ficar pronto (até ~10 min).
+    const reelPending = post.format === "reel" && post.render.status !== "pronto" && renderInFlight(post.serverRender, Date.now());
+    if (post.render.status === "renderizando" || reelPending) {
       await ctx.runMutation(internal.posts.patchInternal, { postId, status: "agendado" });
       await ctx.scheduler.runAfter(60000, internal.posts.publish, { postId, manual });
       return;

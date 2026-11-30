@@ -20,7 +20,7 @@ import { openingHoursFromFacts } from "./lib/openingHours";
 import { integrationStatusList } from "./integrations";
 import { listKnowledge } from "./knowledge";
 import { listData as listCreators } from "./parcerias";
-import { learningsForData, listData as listPosts } from "./posts";
+import { learningsForData, listData as listPosts, serverRenderConfigured } from "./posts";
 import { recentData as recentRuns } from "./runs";
 import { listSignals, signalStats } from "./signals";
 import { listData as listTrends } from "./trends";
@@ -1049,7 +1049,8 @@ async function describeWrite(
       if (!p || p.businessId !== businessId || !visibleToViewer(p.createdByUserId, userId))
         return { erro: "post não encontrado; use um id de posts_e_metricas" };
       const title = `“${short(p.title, 90)}”`;
-      const reelNotReady = p.format === "reel" && (p.render.status !== "pronto" || !p.render.url);
+      // F2a (L20): com o render do servidor configurado, aprovar o Reel sem vídeo gera o MP4 e agenda (posts.approvePost).
+      const reelNotReady = p.format === "reel" && (p.render.status !== "pronto" || !p.render.url) && !serverRenderConfigured();
       if (tool === "aprovar_post") {
         if (p.status !== "aprovacao") return { erro: `esse post não está aguardando aprovação (status: ${p.status})` };
         if (reelNotReady) return { erro: `${REEL_VIDEO_MISSING}: abra o Estúdio e clique em Gerar vídeo antes de aprovar` };
@@ -1872,7 +1873,8 @@ function jobSuccessText(
     const asked = ((parseArgs(job.args) as { extras?: { format?: unknown } }).extras ?? {}).format;
     if (asked === "reel" && post.format !== "reel")
       notes.push(`Saiu como ${post.format === "carrossel" ? "carrossel" : "post de foto"}: o Reel precisa de pelo menos 3 fotos ou vídeos do assunto. Mande mais aqui e me peça o Reel de novo.`);
-    if (post.format === "reel" && !whatsapp) notes.push("É um Reel: gere o vídeo em Posts antes de aprovar.");
+    if (post.format === "reel" && !whatsapp)
+      notes.push(serverRenderConfigured() ? "É um Reel: ao aprovar, eu gero o vídeo e deixo agendado." : "É um Reel: gere o vídeo em Posts antes de aprovar.");
     return [
       `A Nina terminou: **“${short(post.title, 90)}”** está na fila de aprovação${whatsapp ? ". Mando a prévia aqui embaixo." : " em Posts."}`,
       ...notes,

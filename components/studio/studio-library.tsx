@@ -328,27 +328,16 @@ function GalleryExplainer({ variety, missing }: { variety: string; missing: stri
           </p>
         </div>
       </div>
-      <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-        <li className="bg-muted/50 flex items-start gap-2 rounded-lg px-3 py-2">
-          <Upload className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <span>
-            <span className="block font-medium">Arraste aqui</span>
-            <span className="text-muted-foreground block text-xs">Ou escolha do computador ou do celular.</span>
-          </span>
-        </li>
-        <li className="bg-muted/50 flex items-start gap-2 rounded-lg px-3 py-2">
-          <MessageCircle className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <span>
-            <span className="block font-medium">Mande pelo WhatsApp ou Telegram</span>
-            <span className="text-muted-foreground block text-xs">
-              Foto ou vídeo que você manda para o Boca entra aqui, e ele te conta o que a Nina viu.{" "}
-              <Link href="/configuracoes" className="underline underline-offset-2">
-                Conectar
-              </Link>
-            </span>
-          </span>
-        </li>
-      </ul>
+      <p className="text-muted-foreground mt-3 flex items-start gap-2 text-sm">
+        <MessageCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        <span>
+          Arraste os arquivos no quadro abaixo ou mande pelo WhatsApp ou Telegram: o que você manda para o Boca entra aqui, e ele te conta
+          o que a Nina viu.{" "}
+          <Link href="/configuracoes" className="text-foreground underline underline-offset-2">
+            Conectar o chat
+          </Link>
+        </span>
+      </p>
       {missing && missing.length > 0 && (
         <p className="mt-3 text-sm" data-testid="gallery-missing">
           <span className="font-medium">Faltam fotos de: {joinPt(missing)}.</span>{" "}

@@ -91,7 +91,8 @@ const CONTAINMENT = new Set(["no", "na", "nos", "nas", "num", "numa", "com", "em
 
 /** O item é só parte do prato que a foto mostra ("Smash no pão brioche da casa" com a foto do smash). */
 function isComponentOfShownDish(itemWords: string[], textTokens: string[], mediaTokens: Set<string>): boolean {
-  if (!itemWords.some((w) => COMPONENT_WORDS.has(w))) return false;
+  // O item É o ingrediente ("Pão brioche", "Molho especial"), não um prato que leva um ("Batata com cheddar").
+  if (!COMPONENT_WORDS.has(itemWords[0] ?? "")) return false;
   if (![...mediaTokens].some((w) => HOST_WORDS.has(w))) return false;
   // Citado como parte ("no pão brioche", "com cheddar") ou num texto que fala do prato da foto.
   const asPart = textTokens.some((w, k) => COMPONENT_WORDS.has(w) && itemWords.includes(w) && CONTAINMENT.has(textTokens[k - 1] ?? ""));

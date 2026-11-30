@@ -94,6 +94,8 @@ describe("travas: destaque × mídia sem falso positivo (T10)", () => {
     expect(dishesWithoutMedia("Café com pão de queijo no fim da tarde", ["Pão de queijo"], DUPLO)).toEqual(["Pão de queijo"]);
     // Pão brioche como assunto, sem prato nenhum na foto.
     expect(dishesWithoutMedia("O pão brioche da casa sai do forno às 7h", MENU, ["Salão pequeno e vazio, mesas de madeira"])).toEqual(["Pão brioche da casa"]);
+    // Prato que LEVA ingrediente (não é o ingrediente) continua pedindo foto própria.
+    expect(dishesWithoutMedia("Batata com cheddar e bacon pra dividir", ["Batata com cheddar e bacon"], SMASH)).toEqual(["Batata com cheddar e bacon"]);
     // Milkshake citado com foto só de batata.
     expect(dishesWithoutMedia("Milkshake de doce de leite voltou", MENU, ["batata rústica em gomos"])).toEqual(["Milkshake de doce de leite"]);
   });

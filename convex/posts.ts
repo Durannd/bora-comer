@@ -1720,8 +1720,8 @@ export const reevaluatePromiseBlocks = internalAction({
 /**
  * T10 · manutenção idempotente: refaz os avisos "⚠️ Revise: o texto …" dos posts em aprovação da demo com
  * as travas atuais (promessa fora das ofertas; destaque citado sem mídia, já sem o falso positivo do
- * ingrediente). Os outros avisos (diário do dia, dúvidas, clichê) ficam como estão. Também reavalia os
- * bloqueios de promessa (posts:reevaluatePromiseBlocks). `dryRun` só lista. Rodar de novo não muda nada.
+ * ingrediente). Os outros avisos (diário do dia, dúvidas, clichê) ficam como estão. Só mexe no texto do
+ * aviso (os bloqueios de publicação são do posts:reevaluatePromiseBlocks). `dryRun` só lista. Idempotente.
  *   npx convex run --prod posts:recheckWarnings '{"dryRun": true}'   (depois sem dryRun)
  */
 export const recheckWarnings = internalAction({
@@ -1729,7 +1729,7 @@ export const recheckWarnings = internalAction({
   handler: async (
     ctx,
     { dryRun, businessId },
-  ): Promise<{ checked: number; changed: Array<{ post: string; before: string; after: string }>; blocks: { released: string[]; kept: string[] } }> => {
+  ): Promise<{ checked: number; changed: Array<{ post: string; before: string; after: string }> }> => {
     const queue: Array<{ post: Doc<"posts">; mediaTexts: string[] }> = await ctx.runQuery(internal.posts.warningQueue, { businessId });
     const changed: Array<{ post: string; before: string; after: string }> = [];
     for (const { post, mediaTexts } of queue) {
@@ -1745,8 +1745,7 @@ export const recheckWarnings = internalAction({
       changed.push({ post: `${post.title} (${post._id})`, before: post.rationale.slice(0, 300), after: next.rationale.slice(0, 300) });
       if (!dryRun) await ctx.runMutation(internal.posts.setRationale, { postId: post._id, rationale: next.rationale, expected: post.rationale });
     }
-    const blocks: { released: string[]; kept: string[] } = await ctx.runAction(internal.posts.reevaluatePromiseBlocks, { dryRun });
-    return { checked: queue.length, changed, blocks: { released: blocks.released, kept: blocks.kept } };
+    return { checked: queue.length, changed };
   },
 });
 

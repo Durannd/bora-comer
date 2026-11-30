@@ -170,10 +170,14 @@ describe("galeria · chat → galeria", () => {
     expect(texts().at(-1)).toMatch(/^Guardei na sua galeria/);
   });
 
-  it("QA-T8 (C15): foto com legenda que só descreve sai com UMA confirmação e não abre conversa", async () => {
+  it("QA-T8 (C15): foto com legenda de quem não cria post (Operação) sai com UMA confirmação e não abre conversa", async () => {
     const { t, as, ids } = await setup();
     const { texts } = mockFetch({ file: real("smash-burger.jpg") });
     await link(t, as, ids.business);
+    await t.run(async (ctx) => {
+      const m = (await ctx.db.query("memberships").collect()).find((x) => x.userId === ids.owner)!;
+      await ctx.db.patch(m._id, { role: "operacao" });
+    });
     const before = texts().length;
     const body = photo("c1");
     await send(t, { ...body, message: { ...body.message, caption: "foto do balcao hj" } });
@@ -181,6 +185,17 @@ describe("galeria · chat → galeria", () => {
     expect(texts().slice(before)).toHaveLength(1);
     expect(texts().at(-1)).toMatch(/^Guardei na sua galeria/);
     expect((await t.run((ctx) => ctx.db.query("chatMessages").collect())).filter((m) => m.role === "user")).toEqual([]);
+  });
+
+  it("QA-T8: foto com legenda do dono continua virando pedido de post para o Assistente", async () => {
+    const { t, as, ids } = await setup();
+    mockFetch({ file: real("smash-burger.jpg") });
+    await link(t, as, ids.business);
+    const body = photo("c2");
+    await send(t, { ...body, message: { ...body.message, caption: "monstro verde" } });
+    await drain(t);
+    const asked = (await t.run((ctx) => ctx.db.query("chatMessages").collect())).filter((m) => m.role === "user").map((m) => m.content);
+    expect(asked).toEqual([expect.stringMatching(/legenda: monstro verde$/)]);
   });
 });
 

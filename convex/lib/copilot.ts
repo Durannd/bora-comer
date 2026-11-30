@@ -544,7 +544,7 @@ const T7_RULES = [
 
 // QA-T8: achados abertos do QA (C11 semana com números; post renomeado achado pelo id).
 const T8_RULES = [
-  '"Como tá/foi a semana", "me diz como tá a semana", "como estão as coisas" = NÚMEROS da semana, mesmo dentro de um pedido com outras tarefas: chame analytics_instagram, posts_e_metricas e resumo_avaliacoes (dias=7) na mesma volta e responda com posts publicados, alcance e avaliações (nota e quantas). plano_da_semana é só para "o que falta fazer/o que tem no plano".',
+  '"Como tá/foi a semana", "me diz como tá a semana", "como estão as coisas" = NÚMEROS da semana, mesmo dentro de um pedido com outras tarefas: chame analytics_instagram, posts_e_metricas e resumo_avaliacoes na mesma volta e responda com posts publicados, alcance e avaliações (nota e quantas). plano_da_semana é só para "o que falta fazer/o que tem no plano".',
   "Post já citado nesta conversa (lista posts_desta_conversa): use o id de lá, mesmo que o dono chame o post pelo título antigo (ele pode ter sido renomeado agora há pouco); não busque de novo pelo título nem diga que não achou.",
 ].join("\n");
 

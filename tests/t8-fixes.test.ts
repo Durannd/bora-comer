@@ -5,7 +5,6 @@ import { fixDanglingWhatsapp, scrubPlaceholderPhones } from "../convex/lib/text"
 import { classifyHeuristic, heuristicReply, replyIssues, reviewExcerpt } from "../convex/lib/heuristics";
 import { THEMES_BY_FAMILY, themeFamily, themesForNiche } from "../convex/lib/reviewThemes";
 import { THEME_LABEL } from "../lib/agents";
-import { captionIsRequest } from "../convex/lib/messaging/core";
 import { isApproveQuestion, isSoftApproval } from "../convex/lib/chatGuards";
 import { threadPostsLine } from "../convex/lib/copilot";
 
@@ -37,6 +36,8 @@ describe("L04: o post novo nunca é gravado com a promessa", () => {
       { id: "gancho", text: "" },
       { id: "corte1", text: "" },
     ]);
+    // Por isso a Nina escolhe antes um substituto limpo; o último recurso é o gancho do roteiro base.
+    expect(strictFindingsIn([{ id: "gancho", text: "Feito aqui, agora 👀" }], PROFILE)).toEqual([]);
   });
 
   it("a peça esvaziada pela reescrita recebe o substituto quando o original tinha texto", () => {
@@ -58,14 +59,6 @@ describe("chamada do WhatsApp sem verbo", () => {
     expect(fix("Saiu agora.\n\nPeça pelo WhatsApp: (41) 99999-0000")).toBe("Saiu agora.\n\nPeça pelo nosso WhatsApp do perfil");
     expect(fix("Chama no WhatsApp (41) 99999-0000 e garante o seu!")).toBe("Chama no nosso WhatsApp do perfil e garante o seu!");
     expect(fixDanglingWhatsapp("Peça pelo WhatsApp +55 41 98765-4321")).toBe("Peça pelo WhatsApp +55 41 98765-4321");
-  });
-});
-
-describe("C15: legenda da foto pelo chat", () => {
-  it("só pedido vai para o Assistente; descrição fica na galeria", () => {
-    for (const c of ["foto do balcao hj", "Smash de hoje", "vitrine nova 😍", "balcão arrumado"]) expect(captionIsRequest(c)).toBe(false);
-    for (const c of ["faz um post com essa", "usa no reel do smash", "posta hoje à noite", "dá pra usar no carrossel?", "quero um reel com ela"])
-      expect(captionIsRequest(c)).toBe(true);
   });
 });
 

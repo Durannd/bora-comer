@@ -4199,7 +4199,8 @@ export const respond = internalAction({
             pending = { tool: "aprovar_post", args: card.args, label: card.label };
             proposals.push(pending);
             toolCalls.push({ name: "aprovar_post", args: card.args.slice(0, 500), status: "aguardando_confirmacao", resultSummary: "aguardando sua confirmação" });
-            answer = approveAsk(card.title, isMessagingChannel(context.channel));
+            // A pergunta do modelo (com os números que ele trouxe) fica; o "Anotado!" do "ta bom" vira a pergunta.
+            if (!asked) answer = approveAsk(card.title, isMessagingChannel(context.channel));
           }
         }
       }

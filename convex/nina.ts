@@ -47,6 +47,7 @@ import {
   rewritePrompt,
   mergeFindings,
   offersPromptBlock,
+  strictFindings,
   strictFindingsIn,
   stripBlocked,
   finalStrip,
@@ -524,12 +525,10 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       const shown = () => [
         ...piecesOfDraft(script.caption, script.hook, takes),
         { id: "cta", text: script.ctaText },
-        { id: "titulo", text: script.title },
       ];
       const applyShown = (pieces: Piece[]) => {
         applyDraftPieces(pieces, script, takes);
         script.ctaText = cut(pieces.find((p) => p.id === "cta")?.text ?? script.ctaText, 80);
-        script.title = cut(pieces.find((p) => p.id === "titulo")?.text ?? script.title, 90);
       };
       let check = await checkPromises(ctx, businessId, gated(), guardProfile);
       let pending = mergeFindings(check.blocked, strictFindingsIn(shown(), guardProfile));
@@ -542,14 +541,20 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         // o post nunca é gravado com o aviso que a própria Nina provocou.
         const left = strictFindingsIn(shown(), guardProfile);
         if (left.length) applyShown(await rewritePieces(shown(), left, guardProfile, true));
-        const firstOverlay = takes.map((t) => t.overlay).find((o) => o.trim()) ?? "";
+        // Substituto do gancho: o 1º texto de corte ou o tema, se estiverem limpos; senão o do roteiro base.
+        const clean = (t: string) => Boolean(t.trim()) && !strictFindings(t, guardProfile).length;
+        const hookAlt = [takes.map((t) => t.overlay).find((o) => o.trim()) ?? "", fallbackTitle(brief)].find(clean) ?? "Feito aqui, agora 👀";
         applyShown(
-          finalStrip(shown(), guardProfile, {
-            gancho: firstOverlay || fallbackTitle(brief),
-            legenda: `${food ? "Feito na hora" : "Feito com cuidado"} aqui no ${business.neighborhood}.`,
-            cta: script.ctaChannel === "whatsapp" ? "Chama no WhatsApp" : script.ctaChannel === "ifood" ? "Peça no iFood" : "Vem pra cá",
-            titulo: fallbackTitle(brief),
-          }, originals),
+          finalStrip(
+            shown(),
+            guardProfile,
+            {
+              gancho: hookAlt,
+              legenda: `${food ? "Feito na hora" : "Feito com cuidado"} aqui no ${business.neighborhood}.`,
+              cta: script.ctaChannel === "whatsapp" ? "Chama no WhatsApp" : script.ctaChannel === "ifood" ? "Peça no iFood" : "Vem pra cá",
+            },
+            originals,
+          ),
         );
         check = await checkPromises(ctx, businessId, gated(), guardProfile);
         pending = mergeFindings(check.blocked, strictFindingsIn(shown(), guardProfile));

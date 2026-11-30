@@ -38,7 +38,6 @@ import {
   blockCardMessages,
   BUSINESS_NOT_FOUND,
   businessListMessage,
-  captionIsRequest,
   captionQuestion,
   confirmMessages,
   EDIT_MORE_TEXT,
@@ -1153,11 +1152,11 @@ export const processInbound = internalAction({
           if (saved.duplicate) await reply({ kind: "text", text: duplicateText(video) });
           else if (video) await reply({ kind: "text", text: mediaReceivedText(video) });
           else await io.typing(event);
-          // Legenda vira pergunta para o copiloto só quando é um pedido e o papel pode criar post com ela;
-          // legenda que descreve a foto ("foto do balcao hj") não abre outra conversa.
+          // Legenda vira pedido de post para o copiloto só para quem pode criar post (dono, marketing…). Papel
+          // que só manda foto (Operação, a Bia do caixa) não abre conversa: antes vinham "seu papel não permite"
+          // e um cartão de diário junto da confirmação.
           const caption = event.payload.caption?.trim();
-          if (caption && captionIsRequest(caption) && can(current.role, "copiloto_usar") && can(current.role, "conteudo_criar"))
-            await ask(captionQuestion(provider, video, caption));
+          if (caption && can(current.role, "copiloto_usar") && can(current.role, "conteudo_criar")) await ask(captionQuestion(provider, video, caption));
           return;
         }
       }

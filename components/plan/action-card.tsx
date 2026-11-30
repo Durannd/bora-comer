@@ -21,7 +21,6 @@ import { plainText, splitPrinciples } from "@/lib/plain-text";
 import { cn } from "@/lib/utils";
 import { celebrate } from "./celebrate";
 import { delegateOf, KIND_ICON, KIND_TONE, type PlanAction } from "./types";
-import { WorkOrderSheet } from "./work-order-sheet";
 import { errorMessage } from "@/lib/errors";
 
 /** `actions.delegate` pode devolver só a mensagem ou `{ message, href? }`. */
@@ -87,7 +86,6 @@ export function ActionCard({
   const [delegating, setDelegating] = useState(false);
   const [watchSince, setWatchSince] = useState<number | null>(null);
   const [completing, setCompleting] = useState(false);
-  const [osOpen, setOsOpen] = useState(false);
 
   const Icon = KIND_ICON[a.kind];
   const agent = delegateOf(a);
@@ -319,10 +317,6 @@ export function ActionCard({
               <ClipboardList /> Ver OS #{a.workOrderNumber}
             </Link>
           </Button>
-        ) : a.kind === "operacional" && !done && canManage ? (
-          <Button variant="outline" onClick={() => setOsOpen(true)} className="min-h-11">
-            <ClipboardList /> Virar ordem de serviço
-          </Button>
         ) : (
           <span className="hidden sm:block" />
         )}
@@ -345,7 +339,6 @@ export function ActionCard({
           {done ? "Reabrir" : "Concluir"}
         </Button>
       </div>
-      {osOpen && <WorkOrderSheet action={a} businessId={businessId} open={osOpen} onOpenChange={setOsOpen} />}
     </article>
   );
 }

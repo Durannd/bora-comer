@@ -317,7 +317,13 @@ function postIssue(post: PostRow, profileText: string): string | null {
   const { warning, warningText } = rationaleOf(post);
   if (post.publishBlock?.reason) return post.publishBlock.reason;
   // Só o alerta; o "Dado: …" e o porquê da Nina ficam na prévia do post.
-  if (warning) return warningText.split(/\s(?:Dado|Motivo|Por que):/)[0].replace(/^Revise:\s*/, "Revise ").trim();
+  // "Revise: o texto fala de X, mas nenhuma foto mostra isso." (antes o corte do "Revise:" deixava a frase sem sentido).
+  if (warning)
+    return warningText
+      .split(/\s(?:Dado|Motivo|Por que):/)[0]
+      .replace(/^Revise\s*:?\s*/, "Revise: ")
+      .replace(/nenhuma imagem usada mostra isso/g, "nenhuma foto mostra isso")
+      .trim();
   if (post.promiseReview?.notes.length) return post.promiseReview.notes.join("; ");
   const guards = guardSummary(guardTextOf(post, post.caption), profileText);
   return guards ? `O texto tem ${guards}.` : null;

@@ -67,6 +67,7 @@ import {
   type PromiseCheck,
   type PromiseFinding,
 } from "./lib/promiseGuard";
+import { openingHoursNote } from "./lib/copilot";
 
 const takeValidator = v.object({ mediaId: v.id("media"), start: v.number(), end: v.number(), overlay: v.string() });
 
@@ -489,7 +490,9 @@ export async function approveWithChoice(
       return `aprovado e ${nowText}`;
     }
     const { scheduledFor } = await approvePost(ctx, post, { ...(typeof choice === "number" ? { at: choice } : {}), owner });
-    return `aprovado e agendado para ${formatWhenBr(scheduledFor)}; eu aviso aqui quando sair`;
+    // M10: horário escolhido pelo dono com a casa fechada não é bloqueado, mas o retorno avisa.
+    const note = typeof choice === "number" ? openingHoursNote(scheduledFor, await businessHours(ctx, post.businessId)) : "";
+    return `aprovado e agendado para ${formatWhenBr(scheduledFor)}${note}; eu aviso aqui quando sair`;
   }
   if (post.status === "publicando") throw new ConvexError("Esse post já está saindo agora.");
   if (post.status !== "agendado") throw new ConvexError(post.status === "publicado" ? "Esse post já foi publicado." : "Esse post já saiu da fila.");
@@ -503,7 +506,8 @@ export async function approveWithChoice(
   }
   if (choice === "sugerido") return `esse post já está agendado para ${formatWhenBr(post.scheduledFor)}`;
   await reschedulePost(ctx, post, choice, owner);
-  return `reagendado para ${formatWhenBr(choice)}; eu aviso aqui quando sair`;
+  const note = openingHoursNote(choice, await businessHours(ctx, post.businessId));
+  return `reagendado para ${formatWhenBr(choice)}${note}; eu aviso aqui quando sair`;
 }
 
 /** Muda o horário de um post (agendado: novo disparo; o antigo vê o horário mudado e não publica). */
@@ -523,7 +527,9 @@ export const approvalOptions = postQuery({
   handler: async (ctx) => {
     if (!visibleToViewer(ctx.doc.createdByUserId, ctx.tenant.userId)) throw new ConvexError("Item não encontrado.");
     const slot = await suggestedSlot(ctx, ctx.doc);
-    return { suggestedAt: slot.at, reason: slot.reason ?? null, label: formatWhenBr(slot.at), status: ctx.doc.status };
+    // M10: o diálogo do site usa o horário de funcionamento para "sábado" sem hora e para o aviso de fechado.
+    const hours = await businessHours(ctx, ctx.doc.businessId);
+    return { suggestedAt: slot.at, reason: slot.reason ?? null, label: formatWhenBr(slot.at), status: ctx.doc.status, hours };
   },
 });
 

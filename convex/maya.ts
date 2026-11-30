@@ -17,6 +17,7 @@ import { profileTextOf } from "./lib/instagram";
 import { diaryContextBlock, guardSoldOut, usesDiary } from "./lib/diary";
 import type { DossieResult } from "./dossie";
 import { ETAPAS, nurtureSeries, type Etapa } from "./lib/nurture";
+import { brtIso } from "./lib/copilot";
 import { etapaValidator } from "./schema";
 
 /** Título "Série n/4 · …" → etapa do funil (a trava pode reescrever o resto do título, nunca o prefixo). */
@@ -164,7 +165,7 @@ ${playbook}${knowledgeBlock(knowledge)}${diaryBlock ? `\n${diaryBlock}\nUse o co
                     n,
                     assunto: t.label,
                     angulo: t.angle,
-                    prazo: new Date(t.deadline).toISOString(),
+                    prazo: brtIso(t.deadline), // M9: horário de Brasília (UTC virava o dia seguinte)
                     score: t.score,
                   })),
                 }),

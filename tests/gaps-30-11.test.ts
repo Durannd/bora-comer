@@ -3,6 +3,7 @@ import type { Doc } from "../convex/_generated/dataModel";
 import { deterministicInsights } from "../convex/davi";
 import { autoReplyNotice } from "../convex/lib/autonomy";
 import { linkMessage } from "../convex/lib/clicks";
+import { fairRatingComparison } from "../convex/lib/copilot";
 import { emailNoticeLink, emailNoticeText } from "../convex/lib/emailNotice";
 import { giftPromiseIn } from "../convex/lib/giftPromise";
 import { feedImagesMissing, instagramErrorText, profileTextOf } from "../convex/lib/instagram";
@@ -94,6 +95,17 @@ describe("A9 · Davi compara a nota que as telas mostram, com vírgula", () => {
     expect(threat.title).toBe("Rival está 0,2 ponto acima na nota");
     expect(threat.metric).toBe("4,5 contra 4,3 no Google");
     expect(deterministicInsights(stats, [], competitors, 4.5).some((i) => i.kind === "ameaca")).toBe(false);
+  });
+});
+
+describe("A9 · comparação do chat usa a nota das telas", () => {
+  it("prefere a nota oficial do Google e o número oficial de avaliações", () => {
+    const out = fairRatingComparison(
+      "Bora",
+      [{ source: "google", total: 6, averageRating: 3.67, rating: 4.3, official: { count: 210 } }],
+      [{ name: "Rival", rating: 4.5, reviewCount: 300 }],
+    );
+    expect(out.ranking.find((r) => r.voce)).toMatchObject({ nota: 4.3, avaliacoes: 210 });
   });
 });
 

@@ -266,7 +266,7 @@ export const delegate = docAction(
     const agent = a.delegateTo === undefined ? defaultDelegate(a.kind) : a.delegateTo;
     if (!agent) {
       throw new ConvexError(
-        "Essa é com você: é mudança na operação. Use “Virar ordem de serviço” para passar à equipe, ou pergunte ao Assistente.",
+        "Essa é com você: é mudança na operação. Marque os passos aqui ou pergunte ao Assistente.",
       );
     }
     // M6: "Fazer por mim" não abre a porta que o papel não tem (Novo post, Escuta, rodar agentes).

@@ -3976,7 +3976,8 @@ export const respond = internalAction({
         ...(autoDone.length ? { autoDone } : {}),
         ...(formatOffer ? { formatChoice: { ...formatOffer.choice, args: formatOffer.args } } : {}),
         ...(editedPostId && !card ? { editedPostId } : {}),
-        suggestions: editedPostId && !card ? [] : suggestions,
+        // QA-T6: no app, os mesmos próximos passos viram chips (no canal são os botões do post editado).
+        suggestions: editedPostId && !card ? (isMessagingChannel(context.channel) ? [] : ["Aprova esse post", "Me manda a prévia desse post", "Quero mudar mais uma coisa"]) : suggestions,
       });
       console.log(`copilot.timing total=${Date.now() - started}ms ${timing.join(" ")}`);
     } catch (error) {

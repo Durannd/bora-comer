@@ -3,7 +3,7 @@
 // remover e encurtar o Reel. O servidor aplica aqui, no post atual; o modelo nunca reescreve o post.
 // Mapa slide ↔ corte: o slide i mostra o corte i (capa = slide 1, com o gancho como título); num carrossel
 // com chamada, o último slide é a chamada. No Reel, a cena i é o corte i e a capa é o gancho.
-import { balanced, isText, LIMITS, moveItem, parseHashtags, textLayer, type Layer, type Slide, type TextLayer } from "./slides";
+import { balanced, isText, LIMITS, moveItem, parseHashtags, renumberSlides, textLayer, type Layer, type Slide, type TextLayer } from "./slides";
 
 export type EditTake = { mediaId: string; start: number; end: number; overlay: string };
 export type EditablePost = {
@@ -130,14 +130,7 @@ function mainLayerIndex(slide: Slide): number {
   return slide.layers.findIndex((l) => isText(l) && !l.role);
 }
 
-/** Renumera os "2/5" dos slides depois de mover ou remover. */
-function renumber(slides: Slide[]): Slide[] {
-  const total = slides.length;
-  return slides.map((s, i) => ({
-    ...s,
-    layers: s.layers.map((l) => (isText(l) && l.role === "numero" ? ({ ...l, text: `${i + 1}/${total}` } as Layer) : l)),
-  }));
-}
+const renumber = renumberSlides;
 
 function setSlideText(slide: Slide, text: string, role: TextLayer["role"]): Slide {
   const i = mainLayerIndex(slide);

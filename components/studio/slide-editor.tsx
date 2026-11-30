@@ -46,6 +46,7 @@ import {
   LIMITS,
   moveItem,
   newLayerId,
+  renumberSlides,
   normalizeSlides,
   PALETTE,
   parseHashtags,
@@ -331,26 +332,26 @@ export function SlideEditor({
     if (draft.slides.length >= LIMITS.slides) return toast.error(`No máximo ${LIMITS.slides} slides.`);
     apply((d) => ({
       ...d,
-      slides: [...d.slides.slice(0, active + 1), { ...duplicateSlide({ ...slide, layers: [] }) }, ...d.slides.slice(active + 1)],
+      slides: renumberSlides([...d.slides.slice(0, active + 1), { ...duplicateSlide({ ...slide, layers: [] }) }, ...d.slides.slice(active + 1)]),
     }));
     goTo(active + 1);
   }
 
   function duplicate() {
     if (draft.slides.length >= LIMITS.slides) return toast.error(`No máximo ${LIMITS.slides} slides.`);
-    apply((d) => ({ ...d, slides: [...d.slides.slice(0, active + 1), duplicateSlide(slide), ...d.slides.slice(active + 1)] }));
+    apply((d) => ({ ...d, slides: renumberSlides([...d.slides.slice(0, active + 1), duplicateSlide(slide), ...d.slides.slice(active + 1)]) }));
     goTo(active + 1);
   }
 
   function removeSlide() {
     if (draft.slides.length <= 1) return toast.error("O post precisa de pelo menos 1 slide.");
-    apply((d) => ({ ...d, slides: d.slides.filter((_, i) => i !== active) }));
+    apply((d) => ({ ...d, slides: renumberSlides(d.slides.filter((_, i) => i !== active)) }));
     goTo(Math.max(0, active - 1));
   }
 
   function reorder(from: number, to: number) {
     if (to < 0 || to >= draft.slides.length) return;
-    apply((d) => ({ ...d, slides: moveItem(d.slides, from, to) }));
+    apply((d) => ({ ...d, slides: renumberSlides(moveItem(d.slides, from, to)) }));
     setActive(to);
   }
 

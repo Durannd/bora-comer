@@ -505,6 +505,16 @@ export function wrapLines(text: string, maxWidth: number, measure: (s: string) =
   return out;
 }
 
+/** Renumera os "2/5" dos slides depois de mover, remover ou arrastar no editor (QA N-17). */
+export function renumberSlides(slides: Slide[]): Slide[] {
+  const total = slides.length;
+  return slides.map((s, i) => {
+    const text = `${i + 1}/${total}`;
+    if (!s.layers.some((l) => isText(l) && l.role === "numero" && l.text !== text)) return s;
+    return { ...s, layers: s.layers.map((l) => (isText(l) && l.role === "numero" ? ({ ...l, text } as Layer) : l)) };
+  });
+}
+
 export function moveItem<T>(list: T[], from: number, to: number): T[] {
   if (from === to || from < 0 || from >= list.length || to < 0 || to >= list.length) return list;
   const next = [...list];

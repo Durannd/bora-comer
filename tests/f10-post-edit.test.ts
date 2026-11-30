@@ -2,7 +2,7 @@
 // slide pelos Detalhes troca o take com a mesma foto, não o take da mesma posição.
 import { describe, expect, it } from "vitest";
 import { applyPostEdit, takeOfSlide, type EditablePost } from "../convex/lib/postEdit";
-import { deriveSlides } from "../convex/lib/slides";
+import { deriveSlides, isText, renumberSlides } from "../convex/lib/slides";
 
 const takes = [
   { mediaId: "smash", start: 0, end: 3, overlay: "Smash na chapa" },
@@ -39,6 +39,12 @@ describe("N-16: Melhorar pelos Detalhes depois de reordenar", () => {
     expect(r.patch.takes?.map((t) => t.mediaId)).toEqual(["smash", "batata-ajustada", "salao"]);
     expect(r.patch.slides?.[2].mediaId).toBe("batata-ajustada");
     expect(r.patch.slides?.[1].mediaId).toBe("salao");
+  });
+
+  it("N-17: arrastar renumera o 2/4 de cada slide", () => {
+    const numbers = (p: EditablePost) => renumberSlides(p.slides!).map((s) => s.layers.filter(isText).find((l) => l.role === "numero")?.text);
+    // A capa não tem número.
+    expect(numbers(reordered())).toEqual([undefined, "2/4", "3/4", "4/4"]);
   });
 
   it("sem reordenar, continua pela posição", () => {

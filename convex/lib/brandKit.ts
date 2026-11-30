@@ -195,6 +195,27 @@ export function sanitizeTheme(raw: unknown, base: BrandKit | null | undefined, i
   return { id, name, colors, fonts: { heading: pair.heading, body: pair.body }, layout: isLook(r.layout) ? r.layout : "classico", generated: true };
 }
 
+/** Variação sem IA (quando o Gemini não responde): tons da casa + outro estilo, sempre coerente. */
+export function variantTheme(kit: BrandKit | null | undefined, n: number, id: string): CarouselTheme {
+  const c = fullColors(kit?.colors);
+  const looks: LookId[] = ["colagem", "rabisco", "risografia", "comanda", "editorial", "bloco"];
+  const shades = [
+    { name: "Tom suave", primary: c.primary, background: mixHex(c.primary, WHITE, 0.86) },
+    { name: "Tom profundo", primary: c.secondary, background: mixHex(c.primary, "#000000", 0.55) },
+    { name: "Papel da casa", primary: c.accent, background: mixHex(c.background, "#E8DCC4", 0.5) },
+  ];
+  const sh = shades[n % shades.length];
+  const background = normHex(sh.background);
+  return {
+    id,
+    name: sh.name,
+    colors: { ...c, primary: sh.primary, background, text: bestTextOn(background, [c.text, c.background, INK, WHITE]) },
+    fonts: safeFonts(kit?.fonts),
+    layout: looks[n % looks.length],
+    generated: true,
+  };
+}
+
 /** O tema como vai gravado em cada slide. */
 export function slideThemeOf(theme: CarouselTheme, logoUrl?: string): SlideTheme {
   return {

@@ -59,6 +59,13 @@ type Access = "read" | Capability | "authed" | "raw" | "http";
 const CLASSIFICATION: Record<string, Access> = {
   "businesses.bySlug": "raw",
   "businesses.update": "negocio_editar",
+  "brand.get": "read",
+  "brand.save": "negocio_editar",
+  "brand.setLogo": "negocio_editar",
+  "brand.removeLogo": "negocio_editar",
+  "brand.removeTheme": "negocio_editar",
+  "brand.suggestFromInstagram": "negocio_editar", // Gemini visão (custo): só quem edita o perfil
+  "brand.generateTheme": "negocio_editar",
   "businesses.publicPage": "raw",
   "businesses.publicPages": "raw",
   "businesses.publicPageStatus": "read",

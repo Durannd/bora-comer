@@ -118,6 +118,7 @@ import type * as lib_visibility from "../lib/visibility.js";
 import type * as lib_wav from "../lib/wav.js";
 import type * as lib_whatsapp from "../lib/whatsapp.js";
 import type * as lib_workOrders from "../lib/workOrders.js";
+import type * as lib_writingStyle from "../lib/writingStyle.js";
 import type * as links from "../links.js";
 import type * as linksHttp from "../linksHttp.js";
 import type * as maya from "../maya.js";
@@ -266,6 +267,7 @@ declare const fullApi: ApiFromModules<{
   "lib/wav": typeof lib_wav;
   "lib/whatsapp": typeof lib_whatsapp;
   "lib/workOrders": typeof lib_workOrders;
+  "lib/writingStyle": typeof lib_writingStyle;
   links: typeof links;
   linksHttp: typeof linksHttp;
   maya: typeof maya;

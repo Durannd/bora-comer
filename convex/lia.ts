@@ -6,34 +6,13 @@ import { knowledgeBlock } from "./lib/learning";
 import { internalAction } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { geminiJson, withFallback } from "./lib/gemini";
-import { classifyHeuristic, heuristicReply, replyRules, sanitizeReply } from "./lib/heuristics";
-import { isFoodNiche } from "./lib/niche";
+import { classifyHeuristic, heuristicReply, replyIssues, replyRules, reviewExcerpt, sanitizeReply, type ReplyInput } from "./lib/heuristics";
+import { themeLabelLower, themePromptHint, themesForNiche } from "./lib/reviewThemes";
 import { cut, stringList } from "./lib/text";
 import { plural } from "../lib/plural";
 
-const THEME_LIST = [
-  "entrega",
-  "atendimento",
-  "sabor",
-  "preco",
-  "porcao",
-  "ambiente",
-  "tempo_espera",
-  "cardapio",
-  "embalagem",
-  "cobranca",
-  "horario",
-  "geral",
-];
-
-/** Fora de comida, os temas "sabor"/"porcao"/"cardapio" mudam de sentido (ou nem se aplicam). */
-function themeHint(niche: string): string {
-  return isFoodNiche(niche)
-    ? ""
-    : ' O negócio não é de comida: "cardapio" = variedade/estoque de produtos e serviços, "porcao" = tamanho ou quantidade, "sabor" quase nunca se aplica; "entrega" inclui frete e prazo do pedido.';
-}
-
-const schema = {
+// N15: os temas dependem do nicho (salão: resultado, agendamento…; loja: produto, troca…); comida: os de sempre.
+const schemaFor = (themes: string[]) => ({
   type: "OBJECT",
   required: ["items"],
   properties: {
@@ -45,13 +24,65 @@ const schema = {
         properties: {
           index: { type: "INTEGER" },
           sentiment: { type: "STRING", enum: ["positivo", "neutro", "negativo"] },
-          themes: { type: "ARRAY", items: { type: "STRING", enum: THEME_LIST } },
+          themes: { type: "ARRAY", items: { type: "STRING", enum: themes } },
           replyDraft: { type: "STRING" },
         },
       },
     },
   },
-};
+});
+
+/** T8 (L13): a regra que acompanha o `trecho` de cada avaliação no pedido ao modelo. */
+const EXCERPT_RULE =
+  'Cada avaliação traz "trecho": o problema (ou o elogio) concreto que a pessoa escreveu. O replyDraft PRECISA citar esse ponto com as palavras dela (ex.: "o lanche que chegou frio", "a escova que não durou"), nunca só "sua experiência" ou "o ocorrido".';
+
+type Business = BusinessContext["business"];
+type DraftItem = { id: Id<"signals">; input: ReplyInput; draft: string };
+
+/**
+ * T8 (L13): rascunho que não cita o caso concreto (replyIssues) ganha UMA reescrita pedindo o trecho; se
+ * ainda não citar, a reclamação cai no determinístico (que cita o trecho) e o elogio fica como está.
+ */
+async function ensureConcrete(business: Business, items: DraftItem[]): Promise<Map<Id<"signals">, string>> {
+  const polish = { name: business.name, menu: business.menuHighlights };
+  const flagged = items.filter((i) => i.draft && replyIssues(i.draft, i.input, polish).includes("sem_caso_concreto"));
+  const out = new Map<Id<"signals">, string>();
+  if (!flagged.length) return out;
+  let redone = new Map<number, string>();
+  try {
+    const res = await geminiJson<{ items: Array<{ index: number; replyDraft: string }> }>({
+      system: `Você é Lia, do negócio ${business.name} (${business.niche}, ${business.city}). Os rascunhos abaixo ficaram genéricos: reescreva cada um citando o "trecho" da avaliação com as palavras da pessoa. ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp, niche: business.niche, name: business.name })}`,
+      parts: [
+        {
+          text: JSON.stringify(
+            flagged.map((f, index) => ({ index, nota: f.input.rating ?? null, texto: cut(f.input.text, 600), trecho: reviewExcerpt(f.input.text, f.input.themes), rascunho: f.draft })),
+          ),
+        },
+      ],
+      schema: {
+        type: "OBJECT",
+        required: ["items"],
+        properties: {
+          items: {
+            type: "ARRAY",
+            items: { type: "OBJECT", required: ["index", "replyDraft"], properties: { index: { type: "INTEGER" }, replyDraft: { type: "STRING" } } },
+          },
+        },
+      },
+      temperature: 0.3,
+    });
+    redone = new Map(res.items.filter((i) => flagged[i.index]).map((i) => [i.index, i.replyDraft]));
+  } catch {
+    // sem modelo: vale o determinístico abaixo
+  }
+  flagged.forEach((f, index) => {
+    const again = sanitizeReply(cut(redone.get(index), 600), f.input, business.ctas.whatsapp, polish);
+    if (again && !replyIssues(again, f.input, polish).includes("sem_caso_concreto")) out.set(f.id, again);
+    else if (f.input.sentiment !== "positivo" && !(typeof f.input.rating === "number" && f.input.rating >= 4))
+      out.set(f.id, heuristicReply(f.input, business.ctas.whatsapp));
+  });
+  return out;
+}
 
 export const run = internalAction({
   args: { businessId: v.id("businesses") },
@@ -65,13 +96,14 @@ export const run = internalAction({
       const { business, knowledge }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
       let processed = 0;
       let ownProcessed = 0;
+      const themeList = themesForNiche(business.niche);
       for (let round = 0; round < 6; round++) {
         const batch: Doc<"signals">[] = await ctx.runQuery(internal.signals.pending, { businessId, limit: 25 });
         if (!batch.length) break;
         type Item = { id: Id<"signals">; sentiment: "positivo" | "neutro" | "negativo"; themes: string[]; replyDraft?: string };
         const heuristic = (): Item[] =>
           batch.map((s) => {
-            const c = classifyHeuristic(s.text, s.rating);
+            const c = classifyHeuristic(s.text, s.rating, business.niche);
             const ownReview = !s.competitorId && s.kind === "review";
             return {
               id: s._id,
@@ -87,7 +119,7 @@ export const run = internalAction({
             const out = await geminiJson<{
               items: Array<{ index: number; sentiment: "positivo" | "neutro" | "negativo"; themes: string[]; replyDraft?: string }>;
             }>({
-              system: `Você é Lia, analista de escuta do negócio ${business.name} (${business.niche}, ${business.city}). Classifique cada sinal por sentimento e temas.${themeHint(business.niche)} Para avaliações e comentários do PRÓPRIO negócio (sem "concorrente": true) escreva replyDraft. ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp, niche: business.niche, name: business.name })}
+              system: `Você é Lia, analista de escuta do negócio ${business.name} (${business.niche}, ${business.city}). Classifique cada sinal por sentimento e temas.${themePromptHint(business.niche)} Para avaliações e comentários do PRÓPRIO negócio (sem "concorrente": true) escreva replyDraft. ${EXCERPT_RULE} ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp, niche: business.niche, name: business.name })}
 Para concorrentes, sem replyDraft.${knowledgeBlock(knowledge)}`,
               parts: [
                 {
@@ -98,11 +130,12 @@ Para concorrentes, sem replyDraft.${knowledgeBlock(knowledge)}`,
                       nota: s.rating ?? null,
                       texto: cut(s.text, 600),
                       concorrente: Boolean(s.competitorId),
+                      ...(s.competitorId ? {} : { trecho: reviewExcerpt(s.text, classifyHeuristic(s.text, s.rating, business.niche).themes) }),
                     })),
                   ),
                 },
               ],
-              schema,
+              schema: schemaFor(themeList),
               temperature: 0.3,
             });
             const llmItems: Item[] = out.items
@@ -110,7 +143,7 @@ Para concorrentes, sem replyDraft.${knowledgeBlock(knowledge)}`,
               .map((i) => ({
                 id: batch[i.index]._id,
                 sentiment: i.sentiment,
-                themes: stringList(i.themes, 4, 30).filter((t) => THEME_LIST.includes(t)),
+                themes: stringList(i.themes, 4, 30).filter((t) => themeList.includes(t)),
                 replyDraft:
                   batch[i.index].competitorId || batch[i.index].kind === "mention"
                     ? undefined
@@ -127,6 +160,17 @@ Para concorrentes, sem replyDraft.${knowledgeBlock(knowledge)}`,
                         { name: business.name, menu: business.menuHighlights },
                       ) || undefined,
               }));
+            // T8 (L13): rascunho que não cita o caso concreto ganha uma reescrita (ou o determinístico).
+            const fixes = await ensureConcrete(
+              business,
+              llmItems.flatMap((i) => {
+                const s = batch.find((b) => b._id === i.id)!;
+                return i.replyDraft
+                  ? [{ id: i.id, draft: i.replyDraft, input: { source: s.source, text: s.text, rating: s.rating, themes: i.themes, sentiment: i.sentiment } }]
+                  : [];
+              }),
+            );
+            for (const i of llmItems) if (fixes.has(i.id)) i.replyDraft = fixes.get(i.id);
             // Sinais que o modelo pulou caem no classificador heurístico.
             const covered = new Set(llmItems.map((i) => i.id));
             return [...llmItems, ...heuristic().filter((h) => !covered.has(h.id))];
@@ -172,8 +216,17 @@ export const draftPending = internalAction({
       const { value: drafts, usedLlm } = await withFallback(
         async () => {
           const out = await geminiJson<{ items: Array<{ index: number; replyDraft: string }> }>({
-            system: `Você é Lia, do negócio ${business.name} (${business.niche}, ${business.city}). Para cada avaliação negativa do próprio negócio escreva replyDraft. ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp, niche: business.niche, name: business.name })}${knowledgeBlock(knowledge)}`,
-            parts: [{ text: JSON.stringify(batch.map((s, index) => ({ index, fonte: s.source, nota: s.rating ?? null, texto: cut(s.text, 600) }))) }],
+            system: `Você é Lia, do negócio ${business.name} (${business.niche}, ${business.city}). Para cada avaliação negativa do próprio negócio escreva replyDraft. ${EXCERPT_RULE} ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp, niche: business.niche, name: business.name })}${knowledgeBlock(knowledge)}`,
+            parts: [{ text: JSON.stringify(
+                  batch.map((s, index) => ({
+                    index,
+                    fonte: s.source,
+                    nota: s.rating ?? null,
+                    texto: cut(s.text, 600),
+                    trecho: reviewExcerpt(s.text, s.themes),
+                    ...(s.themes?.length ? { tema: s.themes.map(themeLabelLower).join(", ") } : {}),
+                  })),
+                ) }],
             schema: {
               type: "OBJECT",
               required: ["items"],
@@ -187,12 +240,18 @@ export const draftPending = internalAction({
             temperature: 0.3,
           });
           const byIndex = new Map(out.items.filter((i) => batch[i.index]).map((i) => [i.index, i.replyDraft]));
-          return batch.map((s, i) => ({
+          const drafted = batch.map((s, i) => ({
             id: s._id,
             replyDraft:
               sanitizeReply(cut(byIndex.get(i), 600), input(s), business.ctas.whatsapp, { name: business.name, menu: business.menuHighlights }) ||
               heuristicReply(input(s), business.ctas.whatsapp),
           }));
+          // T8 (L13): sem o caso concreto, uma reescrita (ou o determinístico, que cita o trecho).
+          const fixes = await ensureConcrete(
+            business,
+            drafted.map((d, i) => ({ id: d.id, draft: d.replyDraft, input: input(batch[i]) })),
+          );
+          return drafted.map((d) => (fixes.has(d.id) ? { ...d, replyDraft: fixes.get(d.id)! } : d));
         },
         heuristic,
         (reason) => ctx.runMutation(internal.runs.log, { runId, line: reason }),

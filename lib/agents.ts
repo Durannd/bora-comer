@@ -1,4 +1,6 @@
 // Personas dos agentes (herdadas do protótipo original do Bora Comer).
+import { THEME_LABELS } from "../convex/lib/reviewThemes";
+
 export type AgentKey = "maya" | "theo" | "lia" | "davi" | "nina" | "radar" | "vera";
 
 export const AGENTS: Record<AgentKey, { name: string; role: string; initials: string; color: string; description: string }> = {
@@ -63,20 +65,8 @@ export const SOURCE_LABEL: Record<string, string> = {
   youtube: "YouTube",
 };
 
-export const THEME_LABEL: Record<string, string> = {
-  entrega: "Entrega",
-  atendimento: "Atendimento",
-  sabor: "Sabor",
-  preco: "Preço",
-  porcao: "Porção",
-  ambiente: "Ambiente",
-  tempo_espera: "Espera",
-  cardapio: "Cardápio/variedade",
-  embalagem: "Embalagem",
-  cobranca: "Cobrança",
-  horario: "Horário",
-  geral: "Geral",
-};
+/** N15: rótulos de todos os temas (comida, serviços, loja e genéricos), de convex/lib/reviewThemes. */
+export const THEME_LABEL: Record<string, string> = THEME_LABELS;
 
 /** L31: a função antes do nome ("Avaliações (Lia)"): ninguém precisa decorar quem é quem. */
 export function agentLabel(key: AgentKey): string {

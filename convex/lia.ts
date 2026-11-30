@@ -87,7 +87,7 @@ export const run = internalAction({
             const out = await geminiJson<{
               items: Array<{ index: number; sentiment: "positivo" | "neutro" | "negativo"; themes: string[]; replyDraft?: string }>;
             }>({
-              system: `Você é Lia, analista de escuta do negócio ${business.name} (${business.niche}, ${business.city}). Classifique cada sinal por sentimento e temas.${themeHint(business.niche)} Para avaliações e comentários do PRÓPRIO negócio (sem "concorrente": true) escreva replyDraft. ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp, niche: business.niche })}
+              system: `Você é Lia, analista de escuta do negócio ${business.name} (${business.niche}, ${business.city}). Classifique cada sinal por sentimento e temas.${themeHint(business.niche)} Para avaliações e comentários do PRÓPRIO negócio (sem "concorrente": true) escreva replyDraft. ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp, niche: business.niche, name: business.name })}
 Para concorrentes, sem replyDraft.${knowledgeBlock(knowledge)}`,
               parts: [
                 {
@@ -124,6 +124,7 @@ Para concorrentes, sem replyDraft.${knowledgeBlock(knowledge)}`,
                           sentiment: i.sentiment,
                         },
                         business.ctas.whatsapp,
+                        { name: business.name, menu: business.menuHighlights },
                       ) || undefined,
               }));
             // Sinais que o modelo pulou caem no classificador heurístico.
@@ -171,7 +172,7 @@ export const draftPending = internalAction({
       const { value: drafts, usedLlm } = await withFallback(
         async () => {
           const out = await geminiJson<{ items: Array<{ index: number; replyDraft: string }> }>({
-            system: `Você é Lia, do negócio ${business.name} (${business.niche}, ${business.city}). Para cada avaliação negativa do próprio negócio escreva replyDraft. ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp, niche: business.niche })}${knowledgeBlock(knowledge)}`,
+            system: `Você é Lia, do negócio ${business.name} (${business.niche}, ${business.city}). Para cada avaliação negativa do próprio negócio escreva replyDraft. ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp, niche: business.niche, name: business.name })}${knowledgeBlock(knowledge)}`,
             parts: [{ text: JSON.stringify(batch.map((s, index) => ({ index, fonte: s.source, nota: s.rating ?? null, texto: cut(s.text, 600) }))) }],
             schema: {
               type: "OBJECT",
@@ -188,7 +189,9 @@ export const draftPending = internalAction({
           const byIndex = new Map(out.items.filter((i) => batch[i.index]).map((i) => [i.index, i.replyDraft]));
           return batch.map((s, i) => ({
             id: s._id,
-            replyDraft: sanitizeReply(cut(byIndex.get(i), 600), input(s), business.ctas.whatsapp) || heuristicReply(input(s), business.ctas.whatsapp),
+            replyDraft:
+              sanitizeReply(cut(byIndex.get(i), 600), input(s), business.ctas.whatsapp, { name: business.name, menu: business.menuHighlights }) ||
+              heuristicReply(input(s), business.ctas.whatsapp),
           }));
         },
         heuristic,

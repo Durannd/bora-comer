@@ -169,6 +169,9 @@ describe("tema pedido (puro, L01)", () => {
   it("pão de queijo não é 'pão de batata… queijo cheddar'", () => {
     expect(themeWords("quero um post do pão de queijo (formato pedido: reel)")).toEqual(["pao", "queijo"]);
     expect(mentionsTheme("Terça do smash com pão de batata e queijo cheddar", "pão de queijo")).toBe(false);
+    // Intenção de campanha não é o assunto: "promoção de terça do smash" fala do smash.
+    expect(themeWords("promoção de terça do smash")).toEqual(["smash"]);
+    expect(mentionsTheme("Terça do Smash: o duplo que estala", "promoção de terça do smash")).toBe(true);
     expect(mentionsTheme("Pão de queijo quentinho saindo agora", "quero um post do pão de queijo")).toBe(true);
     expect(mentionsTheme("Nossos smashes na chapa", "post do smash")).toBe(true);
     expect(themeWords("faz um post bonito pra sexta")).toEqual([]);

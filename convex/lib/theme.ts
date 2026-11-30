@@ -18,6 +18,8 @@ const STOP = new Set(
     "post posts reel reels carrossel carrosseis foto fotos video videos story stories legenda publicacao conteudo " +
     "instagram insta nosso nossa nossos nossas meu minha meus minhas seu sua hoje amanha agora aqui casa favor bem bom boa " +
     "novo nova mais tipo algo coisa ai la isso esse essa este esta " +
+    // Intenção de campanha não é o assunto ("promoção de terça do smash" fala do smash).
+    "promocao promo promocoes oferta ofertas desconto descontos campanha divulgacao divulgar divulga anuncio anunciar novidade lancamento " +
     // Jeito e dia não são o assunto ("um post bonito pra sexta").
     "bonito bonita legal top especial caprichado caprichada rapido rapida curto curta engracado engracada " +
     "segunda terca quarta quinta sexta sabado domingo semana fim feriado manha tarde"

@@ -25,6 +25,7 @@ import {
   nextQuestion,
   NOT_SURE,
   pendingFieldsOf,
+  unsureVoiceFieldsOf,
   REQUIRED_FIELDS,
   stateFromHints,
   stateFromPlace,
@@ -283,7 +284,7 @@ export function ProfileTalk({
     try {
       await onSave({
         state: shown,
-        pending: pendingFieldsOf(shown),
+        pending: [...pendingFieldsOf(shown), ...unsureVoiceFieldsOf(shown)],
         rejectedPlaceIds: rejected,
         ...(placeChosen ? { placeId: placeChosen.placeId, ...(placeChosen.mapsUrl ? { mapsUrl: placeChosen.mapsUrl } : {}) } : {}),
       });

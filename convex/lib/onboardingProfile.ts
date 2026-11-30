@@ -1027,6 +1027,14 @@ export function pendingFieldsOf(state: ProfileState): GatedField[] {
   return GATED_FIELDS.filter((k) => state.status[k] === "a_confirmar" && !isEmpty(state.profile[k]));
 }
 
+/**
+ * Tom e estilo ainda "a confirmar" (palpite do modelo, QA N-06): não vão para o prompt da Nina nem para a
+ * identidade até o dono confirmar. Vão no `pending` do saveProfile, que simplesmente não os grava.
+ */
+export function unsureVoiceFieldsOf(state: ProfileState): Array<"tone" | "style"> {
+  return (["tone", "style"] as const).filter((k) => state.status[k] === "a_confirmar" && !isEmpty(state.profile[k]));
+}
+
 /** Tira do perfil o que é "a confirmar" e devolve à parte (vai para businesses.profilePending). */
 export function splitPending(profile: Profile, pending: string[]): { confirmed: Profile; pending: PendingProfile | null } {
   const confirmed: Profile = { ...profile };

@@ -26,6 +26,7 @@ export function ChatConnectCard({ business }: { business: Doc<"businesses"> }) {
   const touch = useIsTouch();
   const [link, setLink] = useState<{ link: string; expiresAt: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [baseline, setBaseline] = useState<number | null>(null);
   const qr = useQr(touch ? null : (link?.link ?? null));
   const minutes = useMinutesLeft(link?.expiresAt ?? null);
   const expired = minutes === 0;
@@ -35,7 +36,10 @@ export function ChatConnectCard({ business }: { business: Doc<"businesses"> }) {
   const bot = status.botUsername;
   const examples = business.isDemo ? ["Faz um post do smash", ...EXAMPLES.slice(1)] : EXAMPLES;
 
-  if (status.linked && !demo) {
+  // Demo: a conta é compartilhada, então "conectado" é o número de conversas subir depois do QR desta pessoa
+  // (se outra pessoa conectar no mesmo minuto, também conta; aceitável na demo).
+  const justLinked = demo && baseline !== null && status.linkedCount > baseline;
+  if ((status.linked && !demo) || justLinked) {
     return (
       <section aria-label="Conversa pelo Telegram" className="bg-card flex flex-wrap items-center gap-3 rounded-2xl border px-5 py-3 text-sm">
         <CheckCircle2 className="text-basil size-5 shrink-0" aria-hidden="true" />
@@ -57,8 +61,10 @@ export function ChatConnectCard({ business }: { business: Doc<"businesses"> }) {
   async function connect() {
     setBusy(true);
     try {
+      const before = status?.linkedCount ?? 0;
       const created = await createLinkCode({ businessId: business._id });
       setLink(created);
+      setBaseline(before);
       // Celular: abre o Telegram direto (o app pega o link t.me).
       if (touch) window.location.href = created.link;
     } catch (error) {

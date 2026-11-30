@@ -8,7 +8,7 @@ import { internalAction, internalMutation, internalQuery, mutation, query } from
 import { DEMO_SLUG } from "./businesses";
 import { isDemoUser, membershipOf, requireDocAccess, requireMember, requireUser, type Role, type TenantTable } from "./lib/tenancy";
 import type { Capability } from "./lib/permissions";
-import { DUPLICATE_WINDOW_MS, recentDuplicate } from "./lib/onboardingProfile";
+import { DUPLICATE_WINDOW_MS, isDemoBrand, recentDuplicate, sanitizeTone } from "./lib/onboardingProfile";
 import { roleValidator } from "./schema";
 import { seedDemo } from "./seed";
 
@@ -116,6 +116,8 @@ export const createBusiness = mutation({
     const neighborhood = clip(args.neighborhood, 60);
     const niche = clip(args.niche, 80);
     if (!name || !city || !niche) throw new ConvexError("Preencha nome, cidade e tipo de negócio.");
+    // Ninguém cadastra a marca da demo como se fosse a sua (QA O-13).
+    if (isDemoBrand(name)) throw new ConvexError("Esse nome é do negócio de exemplo. Use o nome do seu negócio.");
     const owned = await ctx.db
       .query("memberships")
       .withIndex("by_user", (q) => q.eq("userId", userId))
@@ -158,7 +160,8 @@ export const createBusiness = mutation({
       latitude: 0,
       longitude: 0,
       audience: clip(args.audience, 300),
-      tone: clip(args.tone, 200) || "Próximo, simples e simpático",
+      // Tom é jeito de falar: instrução de prometer desconto não entra no prompt dos agentes (QA O-13).
+      tone: sanitizeTone(clip(args.tone, 200)) || "Próximo, simples e simpático",
       menuHighlights: [],
       ctas: {},
       goal: clip(args.goal, 200) || "Ser mais lembrado no bairro e receber mais pedidos diretos",

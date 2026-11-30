@@ -344,6 +344,21 @@ export function phonesIn(text: string): string[] {
   return [...all.filter(isMobile), ...all.filter((p) => !isMobile(p))];
 }
 
+const HOUR_CUE = new RegExp(
+  `\\b${DAY_TOKEN}\\b|\\btodos? (?:os )?dias?\\b|\\bdiariamente\\b|\\bfi[mn]s? de semana\\b|\\babr[eo]\\b|\\babrimos\\b|\\bfunciona|\\bhorario|\\batend[eo]|\\bfech[ao]|\\d\\s*h\\b|\\d+\\s*horas?\\b|meio[- ]dia|meia[- ]noite|da (?:manha|tarde|noite)`,
+);
+
+/**
+ * Só as frases que falam de horário (dia da semana, "abro", "18h"...): "parcelo de 2 a 6x" ou "10 a 15% de
+ * desconto" não viram "todos os dias, 2h às 6h".
+ */
+export function hourSentences(text: string): string {
+  return text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .filter((sentence) => HOUR_CUE.test(norm(sentence)))
+    .join("; ");
+}
+
 /** Leitura local e grátis (sem IA) do que o dono escreveu: links, telefones, @ e horário. */
 export function localHints(text: string, pasted: string[] = []): LocalHints {
   const links: ClassifiedLink[] = [];
@@ -361,7 +376,7 @@ export function localHints(text: string, pasted: string[] = []): LocalHints {
   }
   const phones = phonesIn(text);
   const handle = [...text.matchAll(HANDLE_RE)].map((m) => `@${m[1].replace(/\.$/, "")}`)[0] ?? links.find((l) => l.kind === "instagram")?.handle ?? "";
-  return { links, phones, instagram: handle, hours: hoursToRows(parseSpokenHours(text)) };
+  return { links, phones, instagram: handle, hours: hoursToRows(parseSpokenHours(hourSentences(text))) };
 }
 
 // ---------- cores ----------

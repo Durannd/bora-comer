@@ -69,6 +69,14 @@ describe("O-04: horário falado", () => {
   });
 });
 
+describe("O-04/O-05: leitura local do horário só nas frases de horário", () => {
+  it("parcela, porcentagem e prazo não viram horário", () => {
+    for (const t of ["parcelo de 2 a 6x", "10 a 15% de desconto", "entrega em 1 a 2 dias"]) expect(localHints(t).hours).toEqual([]);
+    expect(hoursText(localHints("Parcelo de 2 a 6x. Abro das 8 as 18").hours)).toBe("todos os dias, 8h às 18h");
+    expect(hoursText(localHints("todo dia menos segunda, das 6 as 20").hours)).toBe("terça a domingo, 6h às 20h; fechado segunda");
+  });
+});
+
 describe("O-05: o Google só preenche o que falta", () => {
   it("não troca o horário nem o endereço que o dono falou", () => {
     const current = stateFromHints(localHints("qui a sab 18h as 2h e dom 18 as 23, Rua das Flores 10"));

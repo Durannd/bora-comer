@@ -311,7 +311,14 @@ export function ProfileTalk({
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
         <div className="min-w-0">
           {onCancel && (
-            <button type="button" onClick={onCancel} className="text-muted-foreground hover:text-foreground mb-4 inline-flex items-center gap-1 text-sm">
+            <button
+              type="button"
+              onClick={() => {
+                // "Voltar" em Ajustes descarta o rascunho: um cartão velho não pode voltar e desfazer o que mudou depois.
+                writeDraft(key, null);
+                onCancel();
+              }}
+              className="text-muted-foreground hover:text-foreground mb-4 inline-flex items-center gap-1 text-sm">
               <ArrowLeft className="size-4" aria-hidden="true" /> Voltar
             </button>
           )}

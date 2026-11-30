@@ -22,6 +22,7 @@ import {
   FIDELITY_SCHEMA,
   FIDELITY_SYSTEM,
   fidelityRejectMessage,
+  fidelityUncheckedMessage,
   fidelityVerdict,
   IMAGE_AI_UNITS,
   sceneOfMedia,
@@ -419,7 +420,11 @@ export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promis
         throw new ConvexError("Não consegui trocar o fundo agora (não cobrei nada). Tente de novo em instantes.");
       }
       // Conferência (Gemini visão) contra a original; erro ou resposta fora do formato reprova.
+      // Descarte (QA N-04): a culpa é do gerador (recompôs a cena) ou da conferência, nunca do dono, então
+      // as unidades e a vaga do dia voltam. Calibração com imagens reais: só o fundo trocado dá 0,69 a 0,82
+      // de identidade das bordas; a batata recomposta (prato menor, outra mesa) dá 0,02. O limiar fica.
       let verdict = { ok: false, motivo: "" };
+      let checked = false;
       try {
         verdict = fidelityVerdict(
           await geminiJson<unknown>({
@@ -435,10 +440,14 @@ export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promis
             timeoutMs: 60000,
           }),
         );
+        checked = true;
       } catch (error) {
         console.error("imageAi.fundo.conferir", (error as Error).message);
       }
-      if (!verdict.ok) throw new ConvexError(fidelityRejectMessage(verdict.motivo));
+      if (!verdict.ok) {
+        await ctx.runMutation(internal.imageAi.refund, { businessId: input.businessId });
+        throw new ConvexError(checked ? fidelityRejectMessage(verdict.motivo) : fidelityUncheckedMessage());
+      }
       // Segunda conferência, sem IA: as bordas da gerada batem com as da original no mesmo lugar? (o juiz de
       // visão deixou passar uma foto recomposta no teste real.)
       const genId = await storeBytes(ctx, out.bytes, out.mimeType);
@@ -447,6 +456,7 @@ export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promis
       if (!s.storageId) await ctx.storage.delete(origId);
       if (!framing.ok) {
         await ctx.storage.delete(genId);
+        await ctx.runMutation(internal.imageAi.refund, { businessId: input.businessId });
         throw new ConvexError(fidelityRejectMessage("o enquadramento ou o tamanho do produto mudou"));
       }
       stored = { storageId: genId, contentType: out.mimeType };

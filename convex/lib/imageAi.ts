@@ -252,6 +252,8 @@ export function backgroundPrompt(opts: { fundo: string; description?: string; di
     `Replace ONLY the background behind ${subject} with: ${clip(opts.fundo, 160) || "a clean, simple surface that matches the scene"}.`,
     `Keep ${subject} pixel-faithful: same shape, size, position in the frame, portion, ingredients, toppings, colors, textures and packaging. Do not redraw, add, remove or beautify any part of it.`,
     "Keep the same camera angle, the same framing and the same crop. If there are people, keep their faces, bodies and expressions exactly as they are.",
+    // QA N-04: com "mesa rústica com forno a lenha" o gerador afastou a câmera para caber o forno.
+    "Do not zoom out or in and do not move the camera to fit the new background: the product, its plate and its packaging stay at exactly the same pixels and size. Only pixels that are background in the original may change; show just the part of the new background that fits there.",
     `Context: ${clip(opts.description, 200) || "product photo"}. Output a single realistic photo, no text, no watermark, no borders.`,
   ].join("\n");
 }
@@ -281,7 +283,12 @@ export function fidelityVerdict(raw: unknown): { ok: boolean; motivo: string } {
 /** Aviso ao dono quando a conferência reprova a troca de fundo (a imagem gerada é descartada). */
 export function fidelityRejectMessage(motivo: string): string {
   const why = clip(motivo, 140).replace(/[.!]+$/, "");
-  return `A IA mexeu no produto ou no enquadramento ao trocar o fundo${why ? ` (${why})` : ""}, então descartei. Sua foto original continua igual; Melhorar foto ajusta só a luz e a cor.`;
+  return `A IA mexeu no produto ou no enquadramento ao trocar o fundo${why ? ` (${why})` : ""}, então descartei e não cobrei nada. Sua foto original continua igual. Dá para tentar de novo com um fundo mais simples (uma mesa, uma parede lisa); Melhorar foto ajusta só a luz e a cor.`;
+}
+
+/** A conferência em si falhou (erro, cota, tempo): descartada sem cobrar, e o motivo é honesto (QA N5). */
+export function fidelityUncheckedMessage(): string {
+  return "Não consegui conferir a foto nova com a original agora, então descartei e não cobrei nada. Sua foto original continua igual; tente de novo em instantes.";
 }
 
 /** Prompt antigo da melhoria generativa (não é mais usado no "Melhorar foto"; ver backgroundPrompt). */

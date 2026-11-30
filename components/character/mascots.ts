@@ -130,6 +130,20 @@ function addMascotOutfit(parent: THREE.Object3D, c: CharacterConfig, body: Body,
   }
 }
 
+/**
+ * Chapéu no bicho: o de chef (cilindro reto) desce para abraçar a cabeça elipsoide (no boneco o cabelo preenche a
+ * folga; no bicho ele ficava flutuando). Os outros já seguem a superfície da cabeça.
+ */
+function addMascotHat(head: THREE.Object3D, h: Head, c: CharacterConfig) {
+  const kind = c.parts.chapeu;
+  const logo = kind === "chef" ? badgeTexture(c.logoText, c.colors.avental, 4) : null;
+  if (kind !== "chef") return addHat(head, h, kind, c.colors.chapeu, logo);
+  const anchor = new THREE.Group();
+  anchor.position.y = h.R * h.sy * 0.3;
+  head.add(anchor);
+  addHat(anchor, { R: h.R * 0.78, sx: h.sx, sy: 1, sz: h.sz }, kind, c.colors.chapeu, logo);
+}
+
 // ---------- bichos ----------
 
 /** Pata de bicho (braço): bracinho + mãozinha redonda; asa nas aves. */
@@ -288,36 +302,53 @@ function buildAnimal(c: CharacterConfig, id: string): CharacterModel {
   const ears: THREE.Object3D[] = [];
   const noseMat = mat("#231815", "glossy");
 
-  const beak = (o: { upper: string; lower?: string; len: number; drop: number; width: number; phi: number; tip?: string; lowerLen?: number; flat?: number }) => {
+  const beak = (o: {
+    upper: string;
+    lower?: string;
+    len: number;
+    drop: number;
+    width: number;
+    phi: number;
+    tip?: string;
+    lowerLen?: number;
+    flat?: number;
+    /** Gancho de papagaio: grosso na base, curva para baixo e a ponta volta para dentro. */
+    hook?: boolean;
+  }) => {
     // Bico: o de cima é uma curva afinada (gancho para baixo); o de baixo gira para abrir (é a "boca" da ave).
     const g = new THREE.Group();
     place(g, h, 0, o.phi, -R * 0.04);
-    const up = mat(o.upper, "glossy");
+    // Bico fosco com verniz leve (o "glossy" estourava em branco chapado na luz de estúdio).
+    const beakMat = (hex: string) => mat(hex, "plain", { roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.4 });
+    const up = beakMat(o.upper);
     const L = R * o.len;
+    const path = o.hook
+      ? [V(0, R * 0.08, -R * 0.08), V(0, R * 0.08, L * 0.22), V(0, -L * 0.04, L * 0.52), V(0, -L * 0.42, L * 0.62), V(0, -L * 0.72, L * 0.42)]
+      : [V(0, R * 0.02, -R * 0.02), V(0, R * 0.03, L * 0.45), V(0, -L * o.drop * 0.4, L * 0.85), V(0, -L * o.drop, L * 0.95)];
     const upper = mesh(
       sweep(
-        [V(0, R * 0.02, -R * 0.02), V(0, R * 0.03, L * 0.45), V(0, -L * o.drop * 0.4, L * 0.85), V(0, -L * o.drop, L * 0.95)],
-        (t) => R * o.width * (1 - 0.88 * smooth(0, 1, t)) + R * 0.01,
-        { ref: V(1, 0, 0), flat: o.flat ?? 1.1, seg: 36, radial: 18 },
+        path,
+        o.hook ? (t) => R * o.width * (1 - 0.82 * smooth(0.05, 1, t) ** 1.2) + R * 0.012 : (t) => R * o.width * (1 - 0.88 * smooth(0, 1, t)) + R * 0.01,
+        { ref: V(1, 0, 0), flat: o.flat ?? 1.1, seg: 44, radial: 20 },
       ),
       up,
     );
     const upperG = new THREE.Group();
     upperG.add(upper);
     g.add(upperG);
-    if (o.tip) upperG.add(mesh(sphere(R * o.width * 0.3, 20, 14), mat(o.tip, "glossy"), [0, -L * o.drop, L * 0.94]));
+    if (o.tip && !o.hook) upperG.add(mesh(sphere(R * o.width * 0.3, 20, 14), beakMat(o.tip), [0, -L * o.drop, L * 0.94]));
     const pivot = new THREE.Group();
-    pivot.position.set(0, -R * o.width * 0.55, R * 0.02);
+    pivot.position.set(0, -R * o.width * (o.hook ? 0.75 : 0.55), R * 0.02);
     const LL = R * (o.lowerLen ?? o.len * 0.6);
     pivot.add(
       mesh(
-        sweep([V(0, 0, -R * 0.02), V(0, -R * 0.01, LL * 0.5), V(0, R * 0.005, LL)], (t) => R * o.width * 0.62 * (1 - 0.85 * t) + R * 0.008, {
+        sweep([V(0, 0, -R * 0.02), V(0, -R * 0.01, LL * 0.5), V(0, R * 0.005, LL)], (t) => R * o.width * (o.hook ? 0.72 : 0.62) * (1 - 0.85 * t) + R * 0.008, {
           ref: V(1, 0, 0),
           flat: (o.flat ?? 1.1) * 0.95,
           seg: 24,
           radial: 14,
         }),
-        mat(o.lower ?? o.upper, "glossy"),
+        beakMat(o.lower ?? o.upper),
       ),
     );
     // Interior da boca (escuro), visível quando o bico abre.
@@ -471,12 +502,12 @@ function buildAnimal(c: CharacterConfig, id: string): CharacterModel {
       break;
     }
     case "papagaio":
-      beak({ upper: "#efe6d8", lower: "#5b5550", len: 0.42, drop: 0.85, width: 0.26, phi: -0.16, flat: 1.15 });
+      beak({ upper: "#55555d", lower: "#d8ccb4", len: 0.42, drop: 1, width: 0.26, phi: -0.2, flat: 1.12, hook: true, lowerLen: 0.24 });
       eyePhi = 0.02;
       spreadAdd = 0.1;
       break;
     case "arara":
-      beak({ upper: "#f3ece0", lower: "#2a2624", len: 0.5, drop: 0.9, width: 0.28, phi: -0.16, tip: "#2a2624", flat: 1.1 });
+      beak({ upper: "#e9dcc2", lower: "#232021", len: 0.5, drop: 1, width: 0.29, phi: -0.18, flat: 1.12, hook: true, lowerLen: 0.27 });
       eyePhi = 0.04;
       spreadAdd = 0.14;
       break;
@@ -508,8 +539,8 @@ function buildAnimal(c: CharacterConfig, id: string): CharacterModel {
     }
   if (id === "arara")
     for (const s of [1, -1]) {
-      const d = blob(mat("#fbf6ee", "skin"), R * 0.34, 1.05, 1.1);
-      place(d, h, s * (sp0 + 0.04), eyePhi - 0.08, -R * 0.0);
+      const d = blob(mat("#fbf6ee", "skin"), R * 0.27, 1.05, 1.15);
+      place(d, h, s * (sp0 + 0.1), eyePhi - 0.04, -R * 0.0);
       head.add(d);
     }
   if (id === "tucano") {
@@ -556,7 +587,8 @@ function buildAnimal(c: CharacterConfig, id: string): CharacterModel {
     noCheeks: id === "tucano",
   });
 
-  // Orelhas / crista.
+  // Orelhas / crista. Com chapéu, as orelhas saem por baixo da aba, abertas para os lados (não atravessam).
+  const hatOn = c.parts.chapeu !== "nenhum";
   const earFur = (k = 0.72) => mat(shade(col.pele, k).getStyle(), "fur");
   if (id === "gato" || id === "porquinho") {
     for (const s of [1, -1]) {
@@ -570,7 +602,8 @@ function buildAnimal(c: CharacterConfig, id: string): CharacterModel {
       ]);
       ear.add(mesh(smoothNormals(new THREE.LatheGeometry(earPts, 32)), fur, [0, 0, 0], [1, 1, 0.5]));
       ear.add(mesh(smoothNormals(new THREE.LatheGeometry(earPts, 32)), mat(id === "gato" ? "#f6a7b4" : col.detalhe, "skin"), [0, size * 0.06, size * 0.14], [0.6, 0.72, 0.22]));
-      place(ear, h, s * (id === "porquinho" ? 0.7 : 0.62), id === "porquinho" ? 0.6 : 0.66, -size * 0.12);
+      if (hatOn) place(ear, h, s * (id === "porquinho" ? 0.95 : 0.92), id === "porquinho" ? 0.38 : 0.4, -size * 0.12);
+      else place(ear, h, s * (id === "porquinho" ? 0.7 : 0.62), id === "porquinho" ? 0.6 : 0.66, -size * 0.12);
       ear.rotateX(Math.PI / 2 + (id === "porquinho" ? 0.55 : 0));
       head.add(ear);
       ears.push(ear);
@@ -589,8 +622,8 @@ function buildAnimal(c: CharacterConfig, id: string): CharacterModel {
     }
   } else if (id === "urso" || id === "macaco" || id === "capivara") {
     const size = id === "macaco" ? 0.26 : id === "capivara" ? 0.12 : 0.19;
-    const theta = id === "macaco" ? 1.42 : id === "capivara" ? 0.72 : 0.75;
-    const phi = id === "macaco" ? 0.02 : id === "capivara" ? 0.75 : 0.62;
+    const theta = id === "macaco" ? 1.42 : hatOn ? 0.98 : id === "capivara" ? 0.72 : 0.75;
+    const phi = id === "macaco" ? 0.02 : hatOn ? 0.42 : id === "capivara" ? 0.75 : 0.62;
     for (const s of [1, -1]) {
       const ear = new THREE.Group();
       place(ear, h, s * theta, phi, -R * 0.04);
@@ -602,9 +635,13 @@ function buildAnimal(c: CharacterConfig, id: string): CharacterModel {
   } else if (id === "coelho") {
     for (const s of [1, -1]) {
       const ear = new THREE.Group();
-      place(ear, h, s * 0.36, 0.78, -R * 0.06);
-      ear.rotateX(-Math.PI / 2);
-      ear.rotateZ(-s * 0.12);
+      if (hatOn) place(ear, h, s * 0.95, 0.42, -R * 0.06);
+      else place(ear, h, s * 0.36, 0.78, -R * 0.06);
+      if (hatOn) ear.rotateX(Math.PI / 2);
+      else {
+        ear.rotateX(-Math.PI / 2);
+        ear.rotateZ(-s * 0.12);
+      }
       const L = R * (1.1 + 0.4 * m.orelhas);
       const earPts = profile([
         [R * 0.0, 0],
@@ -616,7 +653,7 @@ function buildAnimal(c: CharacterConfig, id: string): CharacterModel {
       ear.add(mesh(smoothNormals(new THREE.LatheGeometry(earPts, 32)), fur, [0, 0, 0], [1, 1, 0.45]));
       ear.add(mesh(smoothNormals(new THREE.LatheGeometry(earPts, 32)), mat(col.detalhe, "skin"), [0, L * 0.06, R * 0.05], [0.62, 0.86, 0.2]));
       // `place` deixa +z para fora: a orelha (eixo y do torno) aponta para cima depois do giro.
-      ear.rotation.x += Math.PI;
+      if (!hatOn) ear.rotation.x += Math.PI;
       head.add(ear);
       ears.push(ear);
     }
@@ -629,7 +666,8 @@ function buildAnimal(c: CharacterConfig, id: string): CharacterModel {
       head.add(ear);
       ears.push(ear);
       const horn = mesh(new THREE.ConeGeometry(R * 0.08, R * 0.26, 20), mat("#f2e6cf", "glossy"));
-      place(horn, h, s * 0.5, 0.82, R * 0.05);
+      if (hatOn) place(horn, h, s * 0.82, 0.5, R * 0.05);
+      else place(horn, h, s * 0.5, 0.82, R * 0.05);
       horn.rotateX(Math.PI / 2);
       horn.rotateZ(-s * 0.35);
       head.add(horn);
@@ -637,7 +675,8 @@ function buildAnimal(c: CharacterConfig, id: string): CharacterModel {
   } else if (id === "coruja") {
     for (const s of [1, -1]) {
       const tuft = mesh(new THREE.ConeGeometry(R * 0.13, R * 0.34, 24), fur);
-      place(tuft, h, s * 0.62, 0.72, R * 0.06);
+      if (hatOn) place(tuft, h, s * 0.9, 0.45, R * 0.06);
+      else place(tuft, h, s * 0.62, 0.72, R * 0.06);
       tuft.rotateX(Math.PI / 2);
       tuft.rotateZ(-s * 0.55);
       tuft.scale.set(1, 1, 0.55);
@@ -730,7 +769,7 @@ function buildAnimal(c: CharacterConfig, id: string): CharacterModel {
   }
 
   addGlasses(head, h, c.parts.oculos, parts.eyeSize, parts.spread, parts.eyePhi);
-  addHat(head, h, c.parts.chapeu, col.chapeu, c.parts.chapeu === "chef" ? badgeTexture(c.logoText, col.avental, 4) : null);
+  addMascotHat(head, h, c);
   if (c.parts.acessorio === "flor") addFlower(head, h, col);
   addMascotOutfit(torso, c, body, bodyH * 0.1, bodyH * 0.72, bodyH * (id === "coruja" || id === "pintinho" ? 0.82 : 0.9));
 
@@ -1181,8 +1220,8 @@ const FOODS: Record<string, (c: CharacterConfig, tall: number, wide: number) => 
       armY: H * 0.5,
       armX: W * 0.97,
       legX: W * 0.42,
-      hatY: H * 0.98,
-      hatR: W * 0.9,
+      hatY: H - W * 0.85 * 0.45,
+      hatR: W * 0.85,
       frameK: 0.85,
       limbColor: shade(col.pele, 0.85).getStyle(),
     };
@@ -1358,10 +1397,10 @@ const FOODS: Record<string, (c: CharacterConfig, tall: number, wide: number) => 
       g.add(mesh(capsule(0.016, 0.05), cheese, [x * W * 0.82, y * H, T / 2 - 0.004]));
     return {
       body: g,
-      faceY: H * 0.56,
+      faceY: H * 0.6,
       // Cabeça achatada logo atrás da face da fatia: o rosto fica quase plano, rente ao queijo.
-      faceZ: T / 2 + 0.012 - W * 0.62 * 0.3 * 0.9,
-      h: { R: W * 0.62, sx: 1, sy: 1, sz: 0.3 },
+      faceZ: T / 2 + 0.012 - W * 0.92 * 0.3 * 0.9,
+      h: { R: W * 0.92, sx: 1, sy: 1, sz: 0.3 },
       eyePhi: 0.12,
       mouthPhi: -0.36,
       lift: 0.06,

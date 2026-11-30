@@ -77,6 +77,8 @@ const CLASSIFICATION: Record<string, Access> = {
   "knowledge.list": "read",
   "knowledge.add": "conhecimento_editar",
   "knowledge.remove": "conhecimento_editar",
+  "onboarding.googleLookup": "coleta_rodar",
+  "onboarding.saveDetails": "negocio_editar",
   "actions.list": "read",
   "actions.toggle": "acoes_gerir",
   "actions.toggleStep": "acoes_gerir",

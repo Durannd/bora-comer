@@ -150,6 +150,8 @@ describe("O-01: o que o dono tirou sai da base (para o arquivo)", () => {
     const after = dropEnded(state, ["promoção do pix"]);
     expect(after.profile.offers).toEqual(["3x sem juros", "Terça: pão de queijo em dobro"]);
     expect(sameItem("Terça: pão de queijo em dobro", "promoção do pix")).toBe(false);
+    // O modelo real devolveu a frase inteira do dono.
+    expect(dropEnded(state, ["a promocao do pix acabou, tirei"]).profile.offers).toEqual(["3x sem juros", "Terça: pão de queijo em dobro"]);
     expect(fromExtraction({ encerrados: ["10% no Pix"] }).ended).toEqual(["10% no Pix"]);
   });
 

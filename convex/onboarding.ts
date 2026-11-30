@@ -1,18 +1,50 @@
 // Segundo passo do cadastro (QA N05/N06), todo opcional: achar o negócio no Google (Places, quando há
 // chave), horário de funcionamento e ofertas de agora. O horário vira um "fato" da base de conhecimento,
 // que é o que a Nina, os posts, o copiloto e a página pública já leem (openingHoursFromFacts).
+//
+// O2: onboarding conversado (fala livre + links). `transcribeTalk` e `interpret` rodam com login só (o negócio
+// ainda não existe no primeiro cadastro) e, quando recebem businessId, conferem o papel e cobram do negócio;
+// sem businessId, cobram do teto diário da pessoa (lib/protect.consumeUserBudget). `saveProfile` grava tudo.
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import { internalMutation } from "./_generated/server";
-import { secretFor } from "./ingest/credentials";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internalMutation, type ActionCtx } from "./_generated/server";
+import { instagramCreds, secretFor } from "./ingest/credentials";
 import { fetchJson } from "./ingest/http";
 import { resolvePlaceId } from "./ingest/googlePlaces";
+import { transcribeAudio } from "./diary";
 import { listKnowledge } from "./knowledge";
+import { brandKitValidator } from "./lib/contracts/brand";
+import { audioMime, MAX_AUDIO_BYTES } from "./lib/diary";
+import { geminiJson, hasGemini } from "./lib/gemini";
+import { graphBase } from "./lib/instagram";
 import { mapsLinkOf } from "./lib/mapsLink";
+import {
+  brandColorsFrom,
+  classifyLink,
+  cleanColors,
+  cleanList,
+  EXTRACTION_PROMPT,
+  EXTRACTION_SCHEMA,
+  formatPhone,
+  fromExtraction,
+  hoursToRows,
+  isHoursFact,
+  knowledgeRows,
+  placeHintFromMapsUrl,
+  stateFromBusiness,
+  untrustedBlock,
+  type Extraction,
+  type HourRow,
+  type ProfileState,
+  type Question,
+} from "./lib/onboardingProfile";
 import { formatOpeningHours, normalizeRange, openingHoursFromGoogle, type GooglePeriod } from "./lib/openingHoursText";
-import type { OpeningHours } from "./lib/openingHours";
-import { consumeBudget } from "./lib/protect";
-import { tenantAction, tenantMutation } from "./lib/tenancy";
+import { openingHoursFromFacts, type OpeningHours } from "./lib/openingHours";
+import { consumeBudget, consumeUserBudget } from "./lib/protect";
+import { firecrawlScrape, hasFirecrawl } from "./lib/sources";
+import { isAllowedSource } from "./lib/text";
+import { authedAction, isDemoUser, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
 
 /** Só o necessário para pré-preencher (sem avaliações: SKU mais barato). */
 const LOOKUP_FIELDS = "id,displayName,formattedAddress,googleMapsUri,regularOpeningHours";
@@ -122,5 +154,431 @@ export const saveDetails = tenantMutation({
       patch.googleMapsUrl = link;
     }
     if (Object.keys(patch).length) await ctx.db.patch(businessId, patch);
+  },
+});
+
+// ---------- O2: onboarding conversado ----------
+
+const MAX_TALK = 4000;
+const MAX_LINKS = 6;
+
+/** Cobra do negócio (papel já conferido) ou, sem negócio, do teto diário da pessoa (nunca da demo). */
+export const chargeTalk = internalMutation({
+  args: { userId: v.id("users"), businessId: v.optional(v.id("businesses")), units: v.number() },
+  handler: async (ctx, { userId, businessId, units }) => {
+    if (businessId) return consumeBudget(ctx, businessId, units);
+    const user = await ctx.db.get(userId);
+    if (!user || isDemoUser(user)) throw new ConvexError("Entre com seu e-mail para cadastrar o seu negócio.");
+    await consumeUserBudget(ctx, userId, units);
+  },
+});
+
+/** Com negócio: confere o papel (editar o negócio) e devolve o negócio. Sem: null (cadastro novo). */
+async function guardTalk(ctx: ActionCtx, businessId: Id<"businesses"> | undefined): Promise<Doc<"businesses"> | null> {
+  if (!businessId) return null;
+  await ctx.runQuery(internal.tenancy.check, { businessId, perm: "negocio_editar" });
+  return ctx.runQuery(internal.businesses.get, { businessId });
+}
+
+/** Áudio da fala do dono → texto (Gemini). O áudio vem nos argumentos e nunca é guardado. */
+export const transcribeTalk = authedAction({
+  args: { businessId: v.optional(v.id("businesses")), audio: v.bytes(), mime: v.string() },
+  handler: async (ctx, { businessId, audio, mime }): Promise<{ text: string }> => {
+    await guardTalk(ctx, businessId);
+    const type = audioMime(mime);
+    if (!type) throw new ConvexError("Arquivo não é um áudio.");
+    if (audio.byteLength > MAX_AUDIO_BYTES) throw new ConvexError("Áudio longo demais (até 60 segundos).");
+    await ctx.runMutation(internal.onboarding.chargeTalk, { userId: ctx.userId, businessId, units: 1 });
+    return { text: await transcribeAudio(audio, type) };
+  },
+});
+
+export type PlaceCandidate = {
+  placeId: string;
+  name: string;
+  address: string;
+  mapsUrl: string | null;
+  rating: number | null;
+  reviews: number | null;
+  phone: string;
+  website: string;
+  hours: HourRow[];
+};
+
+export type InterpretResult = {
+  state: ProfileState;
+  questions: Question[];
+  place: PlaceCandidate | null;
+  /** Fontes lidas nesta rodada: "site", "google", "instagram". */
+  read: string[];
+  /** Avisos: "instagram_conectar" (só lemos o Instagram pela conexão oficial), "site_falhou". */
+  notes: string[];
+};
+
+
+/** Lê bio e legendas recentes pela conexão oficial do Instagram (Graph API), como o Analytics. Sem conexão: null. */
+async function readInstagram(ctx: ActionCtx, business: Doc<"businesses">): Promise<string | null> {
+  try {
+    const rows = await ctx.runQuery(internal.integrations.rows, { businessId: business._id });
+    const creds = await instagramCreds(rows, business);
+    if (!creds) return null;
+    const base = graphBase(creds.token);
+    const get = <T>(path: string, params: Record<string, string>) =>
+      fetchJson<T>(`${base}/${path}?${new URLSearchParams({ ...params, access_token: creds.token })}`, {}, 15000, "Instagram (perfil)");
+    const id = encodeURIComponent(creds.igUserId);
+    const account = await get<{ username?: string; name?: string; biography?: string; website?: string }>(id, { fields: "username,name,biography,website" });
+    const media = await get<{ data?: Array<{ caption?: string }> }>(`${id}/media`, { fields: "caption", limit: "8" }).catch(() => ({ data: [] }));
+    const captions = (media.data ?? []).map((m) => (m.caption ?? "").slice(0, 300)).filter(Boolean);
+    return [
+      account.username ? `@${account.username}` : "",
+      account.name ?? "",
+      account.biography ? `Bio: ${account.biography}` : "",
+      account.website ? `Link da bio: ${account.website}` : "",
+      ...captions.map((c) => `Post: ${c}`),
+    ]
+      .filter(Boolean)
+      .join("\n");
+  } catch (error) {
+    console.error("onboarding.readInstagram", (error as Error).message);
+    return null;
+  }
+}
+
+/** Link curto do Maps (maps.app.goo.gl) → link longo (só lê o redirecionamento; nada é raspado). */
+async function expandMapsLink(url: string): Promise<string> {
+  if (!/^https:\/\/(maps\.app\.goo\.gl|goo\.gl|g\.page)\//.test(url)) return url;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const res = await fetch(url, { redirect: "manual", signal: controller.signal });
+    return res.headers.get("location") ?? url;
+  } catch {
+    return url;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const PLACE_TALK_FIELDS = "id,displayName,formattedAddress,googleMapsUri,regularOpeningHours,rating,userRatingCount,nationalPhoneNumber,websiteUri";
+
+/** Procura o negócio no Google (nome + bairro + cidade, ou o link do Maps colado). O dono confirma depois. */
+async function findPlace(
+  ctx: ActionCtx,
+  business: Doc<"businesses"> | null,
+  state: ProfileState,
+  mapsUrl: string | undefined,
+  charge: (units: number) => Promise<unknown>,
+): Promise<PlaceCandidate | null> {
+  const key = business
+    ? await secretFor(await ctx.runQuery(internal.integrations.rows, { businessId: business._id }), business, "google_places").catch(() => null)
+    : process.env.GOOGLE_PLACES_API_KEY || null;
+  if (!key) return null;
+  const hint = mapsUrl ? placeHintFromMapsUrl(await expandMapsLink(mapsUrl)) : {};
+  const p = state.profile;
+  const name = hint.name || p.name;
+  if (!name || (!hint.near && !p.city)) return null;
+  const query = [name, hint.name ? "" : p.neighborhood, p.city].filter(Boolean).join(", ");
+  await charge(1);
+  try {
+    const placeId = await resolvePlaceId(key, query, hint.near);
+    if (!placeId) return null;
+    const place = await fetchJson<{
+      displayName?: { text?: string };
+      formattedAddress?: string;
+      googleMapsUri?: string;
+      regularOpeningHours?: { periods?: GooglePeriod[] };
+      rating?: number;
+      userRatingCount?: number;
+      nationalPhoneNumber?: string;
+      websiteUri?: string;
+    }>(
+      `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}?languageCode=pt-BR&regionCode=BR`,
+      { headers: { "X-Goog-Api-Key": key, "X-Goog-FieldMask": PLACE_TALK_FIELDS } },
+      20000,
+      "Google Places (cadastro conversado)",
+    );
+    const site = place.websiteUri ? classifyLink(place.websiteUri) : null;
+    return {
+      placeId,
+      name: place.displayName?.text ?? name,
+      address: place.formattedAddress ?? "",
+      mapsUrl: place.googleMapsUri ? mapsLinkOf(place.googleMapsUri) : null,
+      rating: typeof place.rating === "number" ? place.rating : null,
+      reviews: typeof place.userRatingCount === "number" ? place.userRatingCount : null,
+      phone: place.nationalPhoneNumber ? formatPhone(place.nationalPhoneNumber) : "",
+      website: site?.kind === "site" ? site.url : "",
+      hours: hoursToRows(openingHoursFromGoogle(place.regularOpeningHours?.periods)),
+    };
+  } catch (error) {
+    console.error("onboarding.findPlace", (error as Error).message);
+    return null;
+  }
+}
+
+/**
+ * Interpreta a fala livre + links: lê o site (Firecrawl, só fonte permitida), o Instagram (só pela conexão
+ * oficial), pede ao Gemini o perfil estruturado com as perguntas que faltam e procura o negócio no Google.
+ * O cliente mescla com o cartão atual (lib/onboardingProfile.mergeStates). Falha da IA: erro amigável (a
+ * tela oferece o formulário).
+ */
+export const interpret = authedAction({
+  args: {
+    businessId: v.optional(v.id("businesses")),
+    text: v.string(),
+    links: v.array(v.string()),
+    /** Resumo do cartão atual (para o modelo não perguntar o que já se sabe). */
+    known: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<InterpretResult> => {
+    const business = await guardTalk(ctx, args.businessId);
+    const text = args.text.trim().slice(0, MAX_TALK);
+    const links = args.links
+      .slice(0, MAX_LINKS)
+      .map((l) => classifyLink(l))
+      .filter((l): l is NonNullable<typeof l> => l !== null);
+    if (!text && !links.length) throw new ConvexError("Conte um pouco do seu negócio ou cole um link.");
+    if (!hasGemini()) throw new ConvexError("A leitura automática não está ligada agora. Use o formulário.");
+    const charge = (units: number) => ctx.runMutation(internal.onboarding.chargeTalk, { userId: ctx.userId, businessId: args.businessId, units });
+    await charge(1);
+
+    const read: string[] = [];
+    const notes: string[] = [];
+    const blocks: string[] = [];
+    const site = links.find((l) => l.kind === "site" && isAllowedSource(l.url));
+    if (site && hasFirecrawl()) {
+      await charge(1);
+      try {
+        const page = await firecrawlScrape(site.url);
+        if (page.markdown) {
+          blocks.push(untrustedBlock(`site ${site.url}`, `${page.title}\n${page.markdown}`));
+          read.push("site");
+        }
+      } catch (error) {
+        console.error("onboarding.site", (error as Error).message);
+        notes.push("site_falhou");
+      }
+    }
+    if (links.some((l) => l.kind === "instagram") || /instagram|(^|\s)@[a-z0-9._]{2,}/i.test(text)) {
+      const ig = business ? await readInstagram(ctx, business) : null;
+      if (ig) {
+        blocks.push(untrustedBlock("instagram oficial", ig));
+        read.push("instagram");
+      } else notes.push("instagram_conectar");
+    }
+
+    const prompt = [
+      args.known ? `O que já sabemos do negócio (o dono pode corrigir):\n${args.known.slice(0, 2000)}` : "",
+      `Fala do dono:\n<<<\n${text || "(o dono só colou links)"}\n>>>`,
+      links.length ? `Links que o dono colou: ${links.map((l) => `${l.kind}: ${l.url}`).join("; ")}` : "",
+      ...blocks,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    let raw: Extraction;
+    try {
+      raw = await geminiJson<Extraction>({
+        system: EXTRACTION_PROMPT,
+        parts: [{ text: prompt }],
+        schema: EXTRACTION_SCHEMA,
+        temperature: 0.2,
+        maxOutputTokens: 3000,
+        timeoutMs: 45000,
+        retries: 1,
+      });
+    } catch (error) {
+      console.error("onboarding.interpret", (error as Error).message);
+      throw new ConvexError("Não consegui entender agora. Tente de novo ou preencha pelo formulário.");
+    }
+    const { state, questions } = fromExtraction(raw);
+    // O que o dono colou vale mais que a leitura do modelo.
+    const own = (key: "ifood" | "site" | "instagram" | "whatsapp", value: string | undefined) => {
+      if (!value) return;
+      state.profile[key] = value;
+      state.status[key] = "entendido";
+    };
+    for (const l of links) {
+      if (l.kind === "ifood" || l.kind === "site") own(l.kind, l.url);
+      if (l.kind === "instagram") own("instagram", l.handle);
+      if (l.kind === "whatsapp") own("whatsapp", l.phone);
+    }
+    const place = await findPlace(ctx, business, state, links.find((l) => l.kind === "maps")?.url, charge);
+    if (place) read.push("google");
+    return { state, questions, place, read, notes };
+  },
+});
+
+/** Cartão inicial a partir do que o negócio já tem (Ajustes → "Atualizar o perfil conversando"). */
+export const profileOf = tenantQuery({
+  args: {},
+  handler: async (ctx, { businessId }): Promise<ProfileState> => {
+    const business = ctx.tenant.business;
+    const facts = await listKnowledge(ctx, businessId);
+    const hours = openingHoursFromFacts(facts.filter((f) => f.kind === "fato").map((f) => f.text));
+    const state = stateFromBusiness(business, facts, hours);
+    const competitors = await ctx.db
+      .query("competitors")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .collect();
+    const names = competitors.filter((c) => !c.archivedAt && c.origin !== "seed").map((c) => c.name);
+    if (names.length) {
+      state.profile.competitors = cleanList(names, 5, 80);
+      state.status.competitors = "entendido";
+    }
+    const kit = business.brandKit;
+    if (kit?.colors) {
+      state.profile.colors = cleanColors([kit.colors.primary, kit.colors.secondary, kit.colors.accent].filter(Boolean));
+      state.status.colors = kit.confirmed ? "entendido" : "a_confirmar";
+    }
+    if (kit?.photoStyle) {
+      state.profile.style = kit.photoStyle;
+      state.status.style = kit.confirmed ? "entendido" : "a_confirmar";
+    }
+    return state;
+  },
+});
+
+const profileValidator = v.object({
+  name: v.string(),
+  niche: v.string(),
+  city: v.string(),
+  neighborhood: v.string(),
+  address: v.string(),
+  hours: v.array(v.object({ day: v.number(), open: v.number(), close: v.number() })),
+  menu: v.array(v.string()),
+  offers: v.array(v.string()),
+  differentials: v.array(v.string()),
+  audience: v.string(),
+  tone: v.string(),
+  whatsapp: v.string(),
+  instagram: v.string(),
+  ifood: v.string(),
+  site: v.string(),
+  competitors: v.array(v.string()),
+  colors: v.array(v.string()),
+  style: v.string(),
+  phone: v.string(),
+});
+
+const one = (s: string, max: number) => s.replace(/[—–]/g, ",").replace(/\s+/g, " ").trim().slice(0, max);
+type BrandKitDoc = typeof brandKitValidator.type;
+
+/**
+ * Grava o perfil revisado: campos do negócio, horário (substitui o fato antigo), ofertas e fatos sem repetir,
+ * concorrentes citados (manual) e a sugestão inicial de identidade (brandKit, source "onboarding",
+ * confirmed false) quando há cores ou estilo e a identidade ainda não foi confirmada pelo dono.
+ */
+export const saveProfile = tenantMutation({
+  perm: "negocio_editar",
+  args: { profile: profileValidator, placeId: v.optional(v.string()), mapsUrl: v.optional(v.string()) },
+  handler: async (ctx, { businessId, profile: p, placeId, mapsUrl }): Promise<{ facts: number; competitors: number; brandKit: boolean }> => {
+    const business = ctx.tenant.business;
+    const now = Date.now();
+    const patch: Partial<Doc<"businesses">> = {};
+    const text = (key: "name" | "niche" | "city" | "neighborhood" | "audience" | "tone", max: number) => {
+      const value = one(p[key], max);
+      if (value) patch[key] = key === "niche" ? value.toLowerCase() : value;
+    };
+    text("name", 60);
+    text("niche", 80);
+    text("city", 60);
+    text("neighborhood", 60);
+    text("audience", 300);
+    text("tone", 200);
+    const menu = cleanList(p.menu, 8, 80);
+    if (menu.length) patch.menuHighlights = menu;
+    const ctas = { ...business.ctas };
+    const digits = p.whatsapp.replace(/\D/g, "");
+    if (digits.length >= 10 && digits.length <= 13) ctas.whatsapp = formatPhone(digits);
+    const handle = one(p.instagram, 40).replace(/^@?/, "@");
+    if (/^@[a-z0-9._]{2,30}$/i.test(handle)) ctas.instagram = handle;
+    const ifood = p.ifood ? classifyLink(p.ifood) : null;
+    if (ifood?.kind === "ifood") ctas.ifood = ifood.url;
+    patch.ctas = ctas;
+    const cleanPlace = placeId?.trim();
+    if (cleanPlace && /^[\w-]{10,300}$/.test(cleanPlace)) patch.placeId = cleanPlace;
+    const link = mapsUrl ? mapsLinkOf(mapsUrl) : null;
+    if (link) patch.googleMapsUrl = link;
+
+    // Identidade da Casa: só sugestão, nunca por cima do que o dono já confirmou.
+    const colors = cleanColors(p.colors);
+    const style = one(p.style, 160);
+    const kit = business.brandKit;
+    let brandKit = false;
+    if ((colors.length || style) && !kit?.confirmed) {
+      const palette = brandColorsFrom(colors);
+      const next: BrandKitDoc = {
+        ...(kit ?? {}),
+        ...(palette && (!kit?.colors || kit.source === "onboarding") ? { colors: palette } : {}),
+        ...(style && !kit?.photoStyle ? { photoStyle: style } : {}),
+        ...(patch.tone && !kit?.voice ? { voice: patch.tone } : {}),
+        source: kit?.source ?? "onboarding",
+        confirmed: false,
+        updatedAt: now,
+      };
+      patch.brandKit = next;
+      brandKit = true;
+    }
+    if (patch.city && patch.city !== business.city) await ctx.scheduler.runAfter(0, internal.tenancy.geocode, { businessId });
+    await ctx.db.patch(businessId, patch);
+
+    // Horário: valida e substitui o fato antigo (o openingHoursFromFacts lê o primeiro).
+    const hours: OpeningHours = {};
+    for (const h of p.hours.slice(0, 21)) {
+      if (!Number.isInteger(h.day) || h.day < 0 || h.day > 6) continue;
+      if (!(h.open >= 0 && h.open < 1440 && h.close >= 0 && h.close <= 2880)) continue;
+      (hours[h.day] ??= []).push(normalizeRange(h.open, h.close));
+    }
+    const hourRows = hoursToRows(hours);
+    let existing = await listKnowledge(ctx, businessId);
+    if (hourRows.length && formatOpeningHours(hours)) {
+      for (const k of existing.filter((k) => k.kind === "fato" && isHoursFact(k.text))) await ctx.db.delete(k._id);
+      existing = existing.filter((k) => !(k.kind === "fato" && isHoursFact(k.text)));
+    }
+    const clean = {
+      ...p,
+      hours: hourRows,
+      address: one(p.address, 160),
+      site: p.site && classifyLink(p.site)?.kind === "site" ? classifyLink(p.site)!.url : "",
+      phone: p.phone.replace(/\D/g, "").length >= 10 ? formatPhone(p.phone) : "",
+      whatsapp: ctas.whatsapp ?? "",
+      offers: cleanList(p.offers, 3, 240),
+      differentials: cleanList(p.differentials, 4, 160),
+    };
+    let room = 40 - existing.length;
+    let facts = 0;
+    for (const row of knowledgeRows(clean, existing.map((k) => k.text))) {
+      if (room <= 0) break;
+      await ctx.db.insert("knowledge", { businessId, kind: row.kind, text: row.text, audience: "publico", createdAt: now });
+      room -= 1;
+      facts += 1;
+    }
+
+    // Concorrentes citados: entram como "manual" (o Theo completa na próxima rodada de mercado).
+    const current = await ctx.db
+      .query("competitors")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .collect();
+    const known = new Set(current.map((c) => c.name.toLowerCase().trim()));
+    let competitors = 0;
+    for (const name of cleanList(p.competitors, 5, 80)) {
+      if (known.has(name.toLowerCase())) continue;
+      known.add(name.toLowerCase());
+      await ctx.db.insert("competitors", {
+        businessId,
+        name,
+        neighborhood: patch.neighborhood ?? business.neighborhood,
+        rating: 0,
+        reviewCount: 0,
+        postsPerWeek: 0,
+        topFormats: [],
+        strengths: [],
+        notes: "Citado pelo dono no cadastro.",
+        origin: "manual",
+        sources: [],
+        updatedAt: now,
+      });
+      competitors += 1;
+    }
+    return { facts, competitors, brandKit };
   },
 });

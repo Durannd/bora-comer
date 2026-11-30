@@ -37,6 +37,24 @@ export async function consumeBudget(ctx: MutationCtx, businessId: Id<"businesses
   else await ctx.db.insert("usage", { businessId, day, units });
 }
 
+/** Teto diário por PESSOA para o onboarding conversado antes de o negócio existir (O2). */
+export const ONBOARDING_USER_DAILY_UNITS = 30;
+
+/** Consome o orçamento da pessoa (ainda sem negócio). Mesmo dia de Brasília da tabela `usage`. */
+export async function consumeUserBudget(ctx: MutationCtx, userId: Id<"users">, units: number): Promise<void> {
+  const day = today();
+  const row = await ctx.db
+    .query("usage")
+    .withIndex("by_user_day", (q) => q.eq("userId", userId).eq("day", day))
+    .unique();
+  const used = row?.units ?? 0;
+  if (used + units > ONBOARDING_USER_DAILY_UNITS) {
+    throw new ConvexError("Chegamos no limite de hoje para montar o perfil conversando. Preencha pelo formulário ou volte amanhã.");
+  }
+  if (row) await ctx.db.patch(row._id, { units: used + units });
+  else await ctx.db.insert("usage", { userId, day, units });
+}
+
 /** Operações de manutenção (ops): exigem ADMIN_TOKEN e falham fechadas quando ele não está configurado. */
 export function requireOpsToken(token: string | undefined): void {
   const expected = process.env.ADMIN_TOKEN;

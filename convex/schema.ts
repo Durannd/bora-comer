@@ -585,9 +585,12 @@ export default defineSchema({
     day: v.string(),
     units: v.number(),
     businessId: v.optional(v.id("businesses")),
+    // O2: onboarding conversado antes de o negócio existir (teto diário por pessoa).
+    userId: v.optional(v.id("users")),
   })
     .index("by_day", ["day"])
-    .index("by_business_day", ["businessId", "day"]),
+    .index("by_business_day", ["businessId", "day"])
+    .index("by_user_day", ["userId", "day"]),
 
   reports: defineTable({
     businessId: v.id("businesses"),

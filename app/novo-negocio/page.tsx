@@ -2,6 +2,7 @@
 
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useRouter } from "next/navigation";
 import { Loader2, Store } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { SignInScreen } from "@/components/app/sign-in-screen";
@@ -9,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { DetailsStep } from "@/components/app/onboarding-details";
+import { ProfileTalk, type SavePayload } from "@/components/app/profile-talk";
+import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { NICHE_SUGGESTIONS } from "@/convex/lib/niche";
@@ -40,7 +43,41 @@ export default function NovoNegocioPage() {
       </main>
     );
   }
-  return <OnboardingForm email={me.email} />;
+  return <Onboarding email={me.email} />;
+}
+
+/**
+ * O2: cadastro conversado primeiro (fala livre + links + perguntas). Se a IA falhar ou o dono preferir,
+ * o formulário de sempre (2 passos) continua aqui.
+ */
+function Onboarding({ email }: { email: string | null }) {
+  const router = useRouter();
+  const [form, setForm] = useState(false);
+  const create = useMutation(api.tenancy.createBusiness);
+  const saveProfile = useMutation(api.onboarding.saveProfile);
+  if (form) return <OnboardingForm email={email} />;
+
+  const onSave = async ({ state, placeId, mapsUrl }: SavePayload) => {
+    const p = state.profile;
+    const businessId = await create({
+      name: p.name,
+      city: p.city,
+      neighborhood: p.neighborhood,
+      niche: p.niche,
+      ...(p.tone.trim() ? { tone: p.tone } : {}),
+      ...(p.audience.trim() ? { audience: p.audience } : {}),
+    });
+    selectBusiness(businessId);
+    try {
+      await saveProfile({ businessId, profile: p, ...(placeId ? { placeId } : {}), ...(mapsUrl ? { mapsUrl } : {}) });
+    } catch (e) {
+      // O negócio já existe: segue para a Hoje e o resto se ajusta em Ajustes.
+      toast.error(errorMessage(e, "Criamos o negócio, mas parte do perfil não foi salva. Confira em Ajustes."));
+    }
+    router.replace("/");
+  };
+
+  return <ProfileTalk mode="novo" onSave={onSave} onFallback={() => setForm(true)} />;
 }
 
 function OnboardingForm({ email }: { email: string | null }) {

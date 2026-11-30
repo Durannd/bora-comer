@@ -83,6 +83,12 @@ const CLASSIFICATION: Record<string, Access> = {
   "knowledge.remove": "conhecimento_editar",
   "onboarding.googleLookup": "coleta_rodar",
   "onboarding.saveDetails": "negocio_editar",
+  // O2: onboarding conversado. Sem negócio ainda: só login + teto diário da pessoa; com businessId, o handler
+  // confere negocio_editar (internal.tenancy.check) e cobra do negócio.
+  "onboarding.transcribeTalk": "authed",
+  "onboarding.interpret": "authed",
+  "onboarding.profileOf": "read",
+  "onboarding.saveProfile": "negocio_editar",
   "actions.list": "read",
   "actions.toggle": "acoes_gerir",
   "actions.toggleStep": "acoes_gerir",
@@ -222,7 +228,7 @@ const CLASSIFICATION: Record<string, Access> = {
 };
 
 const TENANT_WRAPPERS = ["tenantQuery", "tenantMutation", "tenantAction", "docQuery", "docMutation", "docAction"];
-const AUTHED_WRAPPERS = ["authedQuery", "authedMutation"];
+const AUTHED_WRAPPERS = ["authedQuery", "authedMutation", "authedAction"];
 // Wrapper local derivado de docMutation (posts.ts): `const postMutation = docMutation("posts", "postId")`.
 const LOCAL_ALIASES: Record<string, string> = { postMutation: "docMutation", postQuery: "docQuery" };
 
@@ -317,6 +323,16 @@ describe("inventário multi-tenant das funções públicas", () => {
     const known = new Set(Object.values(ROLE_CAPABILITIES).flatMap((set) => [...set]));
     const unknown = found.filter((f) => f.perm && !known.has(f.perm as Capability)).map((f) => `${f.key}: ${f.perm}`);
     expect(unknown).toEqual([]);
+  });
+
+  it("authedAction com businessId opcional confere o papel antes de tudo (onboarding conversado)", () => {
+    const src = readFileSync(join(ROOT, "onboarding.ts"), "utf8");
+    for (const name of ["transcribeTalk", "interpret"]) {
+      const body = src.slice(src.indexOf(`export const ${name} = authedAction(`));
+      const at = body.indexOf("handler");
+      expect(body.slice(at, at + 300)).toContain("await guardTalk(ctx,");
+    }
+    expect(src).toContain('internal.tenancy.check, { businessId, perm: "negocio_editar" }');
   });
 
   it("só os módulos da allowlist importam os builders crus do Convex", () => {

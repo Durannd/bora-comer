@@ -20,6 +20,7 @@ import { preferredHours } from "./lib/instagram";
 import { NICHE_TIMES, postingPlan } from "./lib/postingTimes";
 import { formatSaved } from "../lib/counters";
 import { openingHoursFromFacts } from "./lib/openingHours";
+import { FIELD_LABELS as PROFILE_FIELD_LABELS, QUESTION_PRIORITY as PROFILE_QUESTION_FIELDS, stateFromBusiness } from "./lib/onboardingProfile";
 import { noDashes } from "./lib/writingStyle";
 import { plural } from "../lib/plural";
 import { integrationStatusList } from "./integrations";
@@ -3580,6 +3581,18 @@ async function runReadTool(
     case "base_conhecimento": {
       const rows: Doc<"knowledge">[] = await read("knowledge");
       return { itens: rows.slice(0, 40).map((k) => ({ id: k._id, tipo: k.kind, texto: short(k.text, 240) })) };
+    }
+    case "perfil_do_negocio": {
+      const [business, knowledge]: [Doc<"businesses"> | null, Doc<"knowledge">[]] = await Promise.all([read("business"), read("knowledge")]);
+      if (!business) return { aviso: "negócio não encontrado" };
+      const facts = knowledge.map((k) => ({ kind: k.kind, text: k.text }));
+      const profile = stateFromBusiness(business, facts, openingHoursFromFacts(facts.filter((f) => f.kind === "fato").map((f) => f.text)));
+      const missing = PROFILE_QUESTION_FIELDS.filter((k) => profile.status[k] === "faltando").map((k) => PROFILE_FIELD_LABELS[k].toLowerCase());
+      return {
+        faltando: missing,
+        link: "/configuracoes?aba=perfil",
+        como: "O dono abre o link, fala ou escreve do jeito dele (pode gravar áudio e colar links do Maps, site, iFood) e confere tudo antes de salvar.",
+      };
     }
     case "status_integracoes": {
       const rows: Array<{ label: string; connected: boolean }> = integrationStatusList();

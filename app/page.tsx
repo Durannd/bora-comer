@@ -13,6 +13,7 @@ import { WorkSaved } from "@/components/app/work-saved";
 import { PlanSection } from "@/components/sections/plano";
 import { UrgentAlertCard } from "@/components/app/urgent-alert";
 import { AppShell } from "@/components/app/app-shell";
+import { FirstSteps } from "@/components/app/first-steps";
 import { Landing } from "@/components/app/landing";
 import { KindBadge, Section } from "@/components/app/ui-bits";
 import { api } from "@/convex/_generated/api";
@@ -52,6 +53,7 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
   return (
     <div className="space-y-8">
       <UrgentAlertCard business={business} />
+      <FirstSteps business={business} />
       <NeedsYou business={business} />
       <section id="plano" aria-labelledby="plano-titulo" className="scroll-mt-6">
         <h2 id="plano-titulo" className="font-display mb-1 text-xl tracking-tight">

@@ -21,7 +21,7 @@ import { preferredHours, publishTextOf } from "./lib/instagram";
 import { hasOwnHourData, slotLabel, suggestSlots } from "./lib/postingTimes";
 import { fitsOpeningHours, openingHoursFromFacts } from "./lib/openingHours";
 import { nextPacedTime, takenTimes } from "./lib/publishPace";
-import { mentionsTheme, themeAskText, themeCore } from "./lib/theme";
+import { hasTheme, mentionsTheme, themeAskText, themeCore } from "./lib/theme";
 import { publicOffers } from "./lib/serviceRule";
 import { noDashes } from "./lib/writingStyle";
 import { ctaPhone, cut, fixDanglingWhatsapp, scrubPlaceholderPhones, stringList } from "./lib/text";
@@ -371,7 +371,7 @@ export const generate = internalAction({
                 : `Post de destaque do ${isFoodNiche(business.niche) ? "prato" : "produto ou serviço"} mais elogiado`;
       // F2a (L01): o tema pedido manda. Sem mídia nem item do cardápio que sirva, a Nina pergunta em vez de
       // trocar o assunto em silêncio ("pão de queijo" virava "Terça do Smash").
-      const themeAsked = asked && !directed && !trend && !insight && !chosen.length ? themeCore(asked) : undefined;
+      const themeAsked = asked && hasTheme(asked) && !directed && !trend && !insight && !chosen.length ? themeCore(asked) : undefined;
       const preferFonte: Fato["fonte"] | undefined = rival
         ? "concorrentes"
         : source?.kind === "vera"

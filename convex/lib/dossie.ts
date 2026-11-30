@@ -151,7 +151,7 @@ export const formatRatioText = (n: number) => `${ratioLabel(n)}x`;
  * teto, para o mesmo dado não aparecer com dois números.
  */
 export const capRatios = (text: string) =>
-  text.replace(/(?<![\d,.])(\d+(?:[.,]\d+)?)\s?x(?![\p{L}\d])/gu, (m, n: string) => (Number(n.replace(",", ".")) >= 10 ? "mais de 10x" : m));
+  text.replace(/(?<!mais de )(?<![\d,.])(\d+(?:[.,]\d+)?)\s?x(?![\p{L}\d])/gu, (m, n: string) => (Number(n.replace(",", ".")) >= 10 ? "mais de 10x" : m));
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 const round1 = (n: number) => Math.round(n * 10) / 10;
 

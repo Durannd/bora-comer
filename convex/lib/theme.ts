@@ -23,13 +23,24 @@ const STOP = new Set(
     "promocao promo promocoes oferta ofertas desconto descontos campanha divulgacao divulgar divulga anuncio anunciar novidade lancamento " +
     // Jeito e dia não são o assunto ("um post bonito pra sexta").
     "bonito bonita legal top especial caprichado caprichada rapido rapida curto curta engracado engracada " +
-    "segunda terca quarta quinta sexta sabado domingo semana fim feriado manha tarde"
+    "segunda terca quarta quinta sexta sabado domingo semana fim feriado manha tarde " +
+    // Pedido livre e instruções de forma não são assunto ("vídeo sobre qualquer coisa, personagem deve aparecer").
+    "qualquer qualquercoisa tanto livre voce escolhe escolha escolher decide surpreenda tema assunto ideia " +
+    "personagem mascote influencer avatar boneco aparecer aparece apareca deve precisa quero tenha ter usar use com"
   ).split(" "),
 );
 
 /** O assunto do pedido, sem as notas entre parênteses que o copiloto junta ao brief. */
 export function themeCore(asked: string): string {
   return asked.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+}
+
+/** O pedido tem um assunto de verdade? "vídeo sobre qualquer coisa" ou "com o personagem" não têm: a Nina escolhe. */
+const FREE_THEME = /\b(qualquer (coisa|assunto|tema|um|uma)|tanto faz|voc[eê] (escolhe|decide)|fica a seu crit[eé]rio|surpreend|tema livre|assunto livre|o que (voc[eê] )?quiser)/i;
+
+export function hasTheme(asked: string | undefined | null): boolean {
+  if (!asked || FREE_THEME.test(asked.normalize("NFC"))) return false;
+  return themeWords(asked).length > 0;
 }
 
 /** Palavras de conteúdo do assunto ("pão de queijo" → ["pao", "queijo"]). */

@@ -22,6 +22,10 @@ import { narrationVoice, type NarrationVoice } from "./narration";
 import { ctaLink, type ReelCharacterInput, type ReelExtras, type ReelNarrationBlock } from "./render";
 import { speechMs, wordsOf } from "./reel";
 import {
+  applyGrounding,
+  GROUNDING_SYSTEM,
+  groundingRequest,
+  groundingSchema,
   postTextOf,
   sanitizeVoiceScript,
   scriptToVoice,
@@ -318,9 +322,27 @@ export async function planVoice(
       draft = null;
     }
   }
-  const script = sanitizeVoiceScript(draft, slots, postTextOf(input.screen), input.rejected);
+  let script = sanitizeVoiceScript(draft, slots, postTextOf(input.screen), input.rejected);
+  // 2ª etapa da trava: fato descritivo sem base no post (o regex só pega número e promessa). Falhou: segue.
+  if (draft && script.by === "gemini") {
+    try {
+      const judged = await geminiJson<{ indices: number[] }>({
+        system: GROUNDING_SYSTEM,
+        parts: [{ text: groundingRequest(postTextOf(input.screen), script) }],
+        schema: groundingSchema,
+        temperature: 0,
+        retries: 1,
+        timeoutMs: 20_000,
+      });
+      script = applyGrounding(script, judged?.indices, slots);
+    } catch {
+      // Sem juiz: número e promessa já passaram pela trava determinística.
+    }
+  }
   const stored = (method: StoredVoiceScript["method"]): StoredVoiceScript => ({
-    lines: script.lines.map(({ role, takeIndex, speaker, text }) => ({ role, ...(takeIndex !== undefined ? { takeIndex } : {}), speaker, text })),
+    lines: script.lines
+      .filter((l) => l.text)
+      .map(({ role, takeIndex, speaker, text }) => ({ role, ...(takeIndex !== undefined ? { takeIndex } : {}), speaker, text })),
     by: script.by,
     method,
   });
@@ -329,25 +351,28 @@ export async function planVoice(
     return { lines: lines.map((l, i) => withActing(l, i)), voiceScript: stored("sem_voz") };
   }
   const voice = input.voice;
-  const sentences = script.lines.map(spokenOf);
-  let parts: Array<SpokenPart | null> = [];
+  // Frase sem nada falável (texto de tela só com emoji) fica fora da locução e sem áudio.
+  const spoken = script.lines.map((l, i) => ({ i, text: spokenOf(l) })).filter((x) => x.text);
+  const parts: Array<SpokenPart | null> = script.lines.map(() => null);
   let method: StoredVoiceScript["method"] = "continua";
   try {
+    if (!spoken.length) throw new Error("nada a falar");
     const out = await ctx.runAction(internal.tts.synthesizeScript, {
       businessId: input.businessId,
-      sentences,
+      sentences: spoken.map((x) => x.text),
       voiceName: voice.voiceName,
       ...(voice.stylePrompt ? { stylePrompt: voice.stylePrompt } : {}),
     });
-    if (out.parts) parts = out.parts.map((p) => ({ storageId: String(p.storageId), ms: p.ms, ...(p.mouthCues ? { mouthCues: p.mouthCues } : {}) }));
+    if (out.parts)
+      out.parts.forEach((p, k) => (parts[spoken[k].i] = { storageId: String(p.storageId), ms: p.ms, ...(p.mouthCues ? { mouthCues: p.mouthCues } : {}) }));
     else {
       // Divisão não confiável: mesmo roteiro, 1 TTS por frase (com cache).
       method = "por_frase";
-      parts = await pool(sentences, 2, (text) => synthesizeLine(ctx, input.businessId, text, voice));
+      const each = await pool(spoken, 2, (x) => synthesizeLine(ctx, input.businessId, x.text, voice));
+      each.forEach((p, k) => (parts[spoken[k].i] = p));
     }
   } catch {
     method = "sem_audio";
-    parts = [];
   }
   const { lines, narration } = scriptToVoice(script, parts);
   return { lines: lines.map((l, i) => withActing(l, i)), narration, voiceScript: stored(method) };

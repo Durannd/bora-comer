@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { buildReelTimeline, voiceWindows, type TimelineTake } from "../convex/lib/reel";
 import { findSilences, pcmToWav, sentenceBoundaries, splitSpeech } from "../convex/lib/wav";
 import {
+  applyGrounding,
   fallbackSentence,
   joinForSpeech,
   newFactsIn,
@@ -128,7 +129,18 @@ describe("roteiro sem fato novo (trava)", () => {
     const rep: VoiceDraft = { ...goodDraft, frases: goodDraft.frases!.map((f) => (f.papel === "corte" && f.takeIndex === 1 ? { ...f, texto: "Olha esse pão, meu povo" } : f)) };
     const out = sanitizeVoiceScript(rep, slots, postTextOf(input()), (t) => /campeão da casa/.test(t));
     expect(out.lines[3].text).toBe("Pão brioche seladinho.");
-    expect(out.lines[4].text).toBe(fallbackSentence(slots[4])); // PiP rejeitado: reserva
+    expect(out.lines[4].text).toBe(""); // PiP recusado sai (não repete o texto do corte)
+    expect(scriptToVoice(out, []).lines.some((l) => l.slot === "pip" && l.takeIndex === 2)).toBe(false);
+  });
+
+  it("2ª etapa: frase marcada pelo juiz (fato sem base no post) volta para o texto da tela", () => {
+    const slots = voiceSlots(input());
+    const script = sanitizeVoiceScript(goodDraft, slots, postTextOf(input()));
+    const out = applyGrounding(script, [1, 2, 99, -1, "x"], slots);
+    expect(out.lines[1].text).toBe("Carne moída na hora.");
+    expect(out.lines[2].text).toBe("");
+    expect(out.lines.filter((l, i) => l.text !== script.lines[i].text)).toHaveLength(2);
+    expect(applyGrounding(script, undefined, slots)).toBe(script);
   });
 
   it("sem IA: roteiro inteiro de reserva (texto da tela falado)", () => {

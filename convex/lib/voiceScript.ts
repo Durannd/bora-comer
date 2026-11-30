@@ -174,7 +174,8 @@ export function sanitizeVoiceScript(
     const repeated = said.some((s) => sameScreenText(s.replace(/[.!?…,]/g, ""), text.replace(/[.!?…,]/g, "")));
     const ok = wordsOf(text).length >= 2 && !repeated && !newFactsIn(text, postText).length && !rejected(text);
     if (ok) fromAi++;
-    const final = ok ? text : fallbackSentence(slot);
+    // PiP recusado sai (a reserva dele seria o texto do corte, que a frase seguinte já diz).
+    const final = ok ? text : slot.role === "pip" ? "" : fallbackSentence(slot);
     said.push(final);
     const expression = slot.speaker === "personagem" ? expressionOf(d?.expressao) : undefined;
     return {
@@ -294,6 +295,22 @@ export function scriptToVoice(
     });
   });
   return { lines, narration };
+}
+
+// ---------- 2ª etapa da trava: fato descritivo sem base no post (juiz barato) ----------
+
+export const groundingSchema = { type: "OBJECT", required: ["indices"], properties: { indices: { type: "ARRAY", items: { type: "INTEGER" } } } };
+export const GROUNDING_SYSTEM =
+  "Você confere a locução de um Reel de um pequeno comércio. Marque as frases que afirmam algo concreto (ingrediente, preparo, temperatura, sabor, lugar, quantidade, prazo, oferta) que NÃO está no texto do post nem na descrição das mídias. Opinião e chamada genérica ('olha só', 'bora comer') não contam. Na dúvida, marque.";
+export const groundingRequest = (postText: string, script: VoiceScript) =>
+  JSON.stringify({ post: postText.slice(0, 2000), frases: script.lines.map((l, i) => ({ i, texto: l.text })) });
+
+/** Frases marcadas pelo juiz voltam para a reserva (texto da tela); PiP marcado sai. Índice inválido é ignorado. */
+export function applyGrounding(script: VoiceScript, indices: unknown, slots: VoiceSlot[]): VoiceScript {
+  const bad = new Set((Array.isArray(indices) ? indices : []).filter((i): i is number => Number.isInteger(i) && i >= 0 && i < script.lines.length));
+  if (!bad.size) return script;
+  const lines = script.lines.map((l, i) => (bad.has(i) ? { ...l, text: l.role === "pip" ? "" : fallbackSentence(slots[i]) } : l));
+  return { lines, by: script.by };
 }
 
 // ---------- tempos das frases (Gemini ouvindo a locução) ----------

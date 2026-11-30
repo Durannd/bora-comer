@@ -15,6 +15,7 @@ import { firecrawlSearch, groundedResearch, hasFirecrawl, type WebResult } from 
 import { COMPETITORS_SCOPE, RADAR_SCOPE } from "./research";
 import { brtDate, competitorPrompt, mentionsName, RESEARCH_TTL_MS, RESEARCH_WINDOW_DAYS } from "./lib/research";
 import { cut, stringList } from "./lib/text";
+import { reachableLinks } from "./lib/linkCheck";
 import { plural } from "../lib/plural";
 
 const schema = {
@@ -107,15 +108,21 @@ export const run = internalAction({
         temperature: 0,
       });
 
+      // QA2 P-20: link que não abre (certificado inválido, domínio fora do ar) não vai para a tela.
+      const picked = out.competitors.slice(0, 5);
+      const candidates = [...new Set(picked.flatMap((c) => [...c.sourceUrls, ...(c.website ? [c.website] : [])]).filter((u) => validUrls.has(u)))];
+      const opens = await reachableLinks(candidates);
+      const dropped = candidates.filter((u) => !opens.has(u)).length;
+      if (dropped) await ctx.runMutation(internal.runs.log, { runId, line: `${plural(dropped, "link não abriu", "links não abriram")} e ficou de fora.` });
       let saved = 0;
-      for (const c of out.competitors.slice(0, 5)) {
-        const urls = c.sourceUrls.filter((u) => validUrls.has(u));
+      for (const c of picked) {
+        const urls = c.sourceUrls.filter((u) => validUrls.has(u) && opens.has(u));
         if (!urls.length || !cut(c.name, 80) || c.name.toLowerCase().includes(business.name.toLowerCase())) continue;
         await ctx.runMutation(internal.competitors.upsertResearch, {
           businessId,
           name: cut(c.name, 80),
           neighborhood: cut(c.neighborhood, 60) || "Não confirmado",
-          website: c.website && validUrls.has(c.website) ? c.website : undefined,
+          website: c.website && validUrls.has(c.website) && opens.has(c.website) ? c.website : undefined,
           strengths: stringList(c.strengths, 4, 160),
           topFormats: stringList(c.topFormats, 3, 120),
           notes: cut(c.notes, 400),

@@ -91,6 +91,7 @@ const PROVIDER_LABEL: Record<string, string> = {
   apify_reclameaqui: "Reclame Aqui · raspagem",
   apify_ifood: "iFood · raspagem",
   instagram: "Instagram · API oficial",
+  instagram_analytics: "Instagram · métricas da conta",
 };
 
 /** Sem iFood (nicho que não vende por app de delivery): tira o link da loja e o botão de sincronizar do iFood. */

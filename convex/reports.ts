@@ -19,6 +19,20 @@ export const list = tenantQuery({
       .take(10),
 });
 
+/**
+ * Se o "Enviar agora" manda e-mail de verdade: precisa da chave do Resend e de um destinatário
+ * (na demo, só DEMO_REPORT_TO; fora dela, o reportEmail do negócio). Não devolve o endereço.
+ */
+export const delivery = tenantQuery({
+  args: {},
+  handler: async (ctx, { businessId }): Promise<{ real: boolean }> => {
+    const business = await ctx.db.get(businessId);
+    if (!business) return { real: false };
+    const recipient = business.isDemo ? demoReportTo() : business.reportEmail || "";
+    return { real: Boolean(process.env.RESEND_API_KEY && recipient) };
+  },
+});
+
 export const save = internalMutation({
   args: {
     businessId: v.id("businesses"),

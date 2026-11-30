@@ -39,10 +39,13 @@ function Opportunities({ business }: { business: Doc<"businesses"> }) {
     .filter((t) => t.status === "ativa")
     .sort((a, b) => Number(Boolean(b.pauta)) - Number(Boolean(a.pauta)))
     .slice(0, 3);
-  // Concorrente com novidade recente (com fonte) também aparece, mesmo sem nota do Google.
-  const rivals = (competitors ?? [])
-    .filter((c) => c.rating > 0 || c.recent?.length)
-    .sort((a, b) => Number(Boolean(b.recent?.length)) - Number(Boolean(a.recent?.length)))
+  // Todo concorrente mapeado aparece (mesmo sem nota nem novidade); os com novidade recente e nota vêm primeiro.
+  const rivals = [...(competitors ?? [])]
+    .sort(
+      (a, b) =>
+        Number(Boolean(b.recent?.length)) - Number(Boolean(a.recent?.length)) ||
+        Number(b.rating > 0) - Number(a.rating > 0),
+    )
     .slice(0, 2);
   const lastRun = runs?.find((r) => r.status === "pronto");
   // Mesma regra do AnswerContentButton: pergunta de descoberta em que nenhuma resposta cita a casa.

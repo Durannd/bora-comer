@@ -169,7 +169,10 @@ export function Landing() {
           ))}
         </div>
         <p className="font-display mx-auto mt-16 max-w-3xl px-4 text-center text-2xl leading-snug tracking-tight sm:text-4xl">
-          As fotos que você já tem viram post, Status e vídeo. <span className="text-ember">Sem banco de imagem.</span>
+          As fotos que você já tem viram post, Status e vídeo. <span className="text-ember">Com as fotos da casa.</span>
+        </p>
+        <p className="mx-auto mt-4 max-w-xl px-4 text-center text-sm text-muted-foreground">
+          Na demo, as fotos são de banco de imagem e aparecem marcadas como exemplo.
         </p>
       </section>
 

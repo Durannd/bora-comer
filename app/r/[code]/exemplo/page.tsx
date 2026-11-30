@@ -1,5 +1,5 @@
-// Destino do link rastreado no restaurante de EXEMPLO (tenant demo, número de mentira). O clique já foi
-// contado no /r/<code>. Só responde para link ativo da demo: código de negócio real aqui cai em "/".
+// Destino do link rastreado no restaurante de EXEMPLO (tenant demo, número de mentira). O /r/<code> já decidiu
+// se o clique conta (sem robô, prefetch nem repetido); aqui o texto é neutro porque a página não sabe o resultado. Só responde para link ativo da demo: código de negócio real aqui cai em "/".
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -33,8 +33,8 @@ export default async function ExemploPage({ params }: { params: Promise<{ code: 
         <blockquote className="mt-3 rounded-2xl border-l-4 border-emerald-600 bg-emerald-50 p-4 text-[15px] leading-relaxed text-emerald-950">
           {data.message}
         </blockquote>
-        <p className="mt-5 flex items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">
-          <span aria-hidden="true">✓</span> Seu clique foi contado no painel do restaurante.
+        <p className="mt-5 rounded-xl bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">
+          O painel do restaurante conta os cliques de pessoas; robôs, prévias de link e cliques repetidos em 30 min ficam de fora.
         </p>
         <p className="text-muted-foreground mt-4 text-xs leading-relaxed">
           Não guardamos seu IP nem usamos cookie: contamos o clique com um código anônimo que muda todo dia.

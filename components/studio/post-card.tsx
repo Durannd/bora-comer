@@ -151,6 +151,13 @@ function PostCardView({
 }
 
 /** Cartão pequeno do calendário: miniatura, horário, título e status. */
+/** O mesmo vocabulário do selo (StatusBadge): agendado, publicado no Instagram ou publicado (simulado). */
+function chipStatus(post: PostActions["post"]): string {
+  if (post.status !== "publicado") return post.status === "agendado" ? "agendado" : "sugerido, falta seu OK";
+  if (post.publishMode === "simulado") return "publicado (simulado)";
+  return post.publishMode === "instagram" ? "publicado no Instagram" : "publicado";
+}
+
 function PostChip({ a, onOpen }: { a: PostActions; onOpen: () => void }) {
   const { post } = a;
   return (
@@ -159,13 +166,18 @@ function PostChip({ a, onOpen }: { a: PostActions; onOpen: () => void }) {
       onClick={onOpen}
       className={cn(
         "bg-card hover:bg-muted/60 focus-visible:ring-ring/60 flex w-full min-w-0 items-center gap-2 rounded-xl border p-1.5 text-left outline-none focus-visible:ring-2",
-        post.status === "publicado" ? "border-l-4 border-l-emerald-500" : "border-l-4 border-l-sky-500",
+        post.status !== "publicado"
+          ? "border-l-4 border-l-sky-500"
+          : post.publishMode === "simulado"
+            ? "border-l-4 border-dashed border-l-amber-400"
+            : "border-l-4 border-l-emerald-500",
       )}
-      aria-label={`${post.title}, ${post.status === "publicado" ? "publicado" : "agendado"}. Ver detalhes`}
+      title={post.title}
+      aria-label={`${post.title}, ${chipStatus(post)}. Ver detalhes`}
     >
-      <PostThumb a={a} badge={false} className="w-10 shrink-0 rounded-md" />
+      <PostThumb a={a} badge={false} className="w-10 shrink-0 rounded-md md:w-7" />
       <span className="min-w-0 flex-1">
-        <span className="line-clamp-2 text-xs leading-snug font-medium">{post.title}</span>
+        <span className="line-clamp-2 text-xs leading-snug font-medium break-words md:line-clamp-3">{post.title}</span>
         <StatusBadge post={post} className="mt-1 inline-block px-1.5 text-[10px]" />
       </span>
     </button>

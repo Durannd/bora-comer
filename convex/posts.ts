@@ -39,7 +39,7 @@ export const serverRenderConfigured = () =>
     renderEndpoint({ RENDER_API_URL: process.env.RENDER_API_URL, APP_URL: process.env.APP_URL, SITE_URL: process.env.SITE_URL, RENDER_SECRET: process.env.RENDER_SECRET }),
   );
 import { hasOwnHourData, postingPlan, suggestSlots } from "./lib/postingTimes";
-import { linksByPost } from "./links";
+import { CLICKS_WINDOW_DAYS, clicksSince, linksByPost } from "./links";
 import { simulateMetrics, type Metrics, type PostFeatures } from "./lib/learning";
 import { docMutation, docQuery, guestOwnerFromAuth, tenantQuery, viewerOf, visibleToViewer, type Tenant } from "./lib/tenancy";
 import { aspectValidator, LIMITS, normalizeSlides, parseHashtags, slideValidator, validateSlides, type Slide } from "./lib/slides";
@@ -1366,7 +1366,9 @@ export async function learningsForData(ctx: QueryCtx, businessId: Id<"businesses
     totalReach: primary.totalReach,
     whatsappClicks: primary.whatsappClicks,
     // Medido de verdade (link rastreado); nunca somado ao whatsappClicks acima, que pode ser simulado.
-    realWhatsappClicks: [...(await linksByPost(ctx, businessId)).values()].reduce((a, b) => a + b.clicks, 0),
+    // QA2: o mesmo número e a mesma janela do Hoje (todos os links, últimos 7 dias), não o total por post.
+    realWhatsappClicks: (await clicksSince(ctx, businessId)).counted.length,
+    realWhatsappClicksDays: CLICKS_WINDOW_DAYS,
   };
 }
 

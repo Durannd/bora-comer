@@ -22,6 +22,7 @@ import { useCan } from "@/hooks/use-business";
 export function PlanSection({ business }: { business: Doc<"businesses"> }) {
   const actions = useQuery(api.actions.list, { businessId: business._id });
   const reports = useQuery(api.reports.list, { businessId: business._id });
+  const delivery = useQuery(api.reports.delivery, { businessId: business._id });
   const send = useAction(api.reports.sendNow);
   // M7: enviar o resumo agora é do dono (negocio_editar no servidor).
   const canSend = useCan("negocio_editar");
@@ -36,8 +37,12 @@ export function PlanSection({ business }: { business: Doc<"businesses"> }) {
         title="Resumo por e-mail"
         hint={
           business.isDemo
-            ? "Na demo, o “Enviar agora” manda um e-mail de verdade para a caixa da equipe (endereço oculto), até 5 por dia."
-            : "Toda segunda às 8h chega no seu e-mail o que foi feito e o que vem."
+            ? delivery?.real
+              ? "Na demo, o “Enviar agora” manda um e-mail de verdade para a caixa da equipe (endereço oculto), até 5 por dia. Passou disso, fica só registrado (simulado)."
+              : "Na demo, o “Enviar agora” só gera o resumo e registra aqui como simulado: nenhum e-mail sai. Toque em “ver” para conferir o conteúdo."
+            : delivery && !delivery.real
+              ? "O envio por e-mail ainda não está configurado: o resumo fica registrado aqui. Toque em “ver” para conferir."
+              : "Toda segunda às 8h chega no seu e-mail o que foi feito e o que vem."
         }
         className="max-w-3xl"
         action={
@@ -80,7 +85,7 @@ export function PlanSection({ business }: { business: Doc<"businesses"> }) {
                       : "bg-stone-100",
                 )}
               >
-                {r.status}
+                {r.status === "simulado" ? "simulado (não enviado)" : r.status}
               </span>
               <span className="text-muted-foreground flex-1 truncate">
                 {r.to} · {relativeTime(r.createdAt)}

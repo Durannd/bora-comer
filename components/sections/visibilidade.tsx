@@ -20,6 +20,7 @@ import { formatDateTime, type AgentKey } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 import { isFoodNiche } from "@/convex/lib/niche";
 import { errorMessage } from "@/lib/errors";
+import { hasSearchSuggestions } from "@/lib/search-entry-point";
 
 // Rótulos das intenções conforme o nicho (as perguntas da Vera também mudam: lib/visibility.buildPrompts).
 const intentLabel = (food: boolean): Record<string, string> =>
@@ -380,7 +381,7 @@ function Results({ run, business }: { run: Doc<"visibilityRuns">; business: Doc<
             <PromptRow key={p.prompt} prompt={p} businessName={business.name} />
           ))}
         </ul>
-        {run.searchEntryPoint && (
+        {run.searchEntryPoint && hasSearchSuggestions(run.searchEntryPoint) && (
           <div className="mt-4">
             <p className="text-muted-foreground mb-1 text-[11px]">
               Sugestões de pesquisa do Google (exibidas como o Google exige quando a IA usa a busca dele):

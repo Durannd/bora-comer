@@ -36,7 +36,7 @@ export function LearningsCard({ businessId }: { businessId: Id<"businesses"> }) 
       : "Assim que um post for publicado, medimos o desempenho e a Nina aprende com ele.";
   const realClicks = (
     <p className="text-basil mt-1 text-[11px] font-medium">
-      {n(data.realWhatsappClicks)} {data.realWhatsappClicks === 1 ? "clique real" : "cliques reais"} (link rastreado)
+      {n(data.realWhatsappClicks)} {data.realWhatsappClicks === 1 ? "clique real" : "cliques reais"} em {data.realWhatsappClicksDays} dias (link rastreado)
     </p>
   );
   return (
@@ -47,7 +47,7 @@ export function LearningsCard({ businessId }: { businessId: Id<"businesses"> }) 
           <div className="grid grid-cols-3 gap-3 text-center">
             {data.real.measured > 0 ? (
               <>
-                <Tile value={n(data.real.totalReach)} label="pessoas alcançadas" />
+                <Tile value={n(data.real.totalReach)} label="alcance somado dos posts medidos" />
                 <Tile value={pct(data.real.avgEngagement)} label="curtidas e comentários (média)" />
               </>
             ) : (
@@ -56,7 +56,7 @@ export function LearningsCard({ businessId }: { businessId: Id<"businesses"> }) 
                 <Tile value={n(data.realBasic.comments)} label="comentários" />
               </>
             )}
-            <Tile value={n(data.realWhatsappClicks)} label="cliques no WhatsApp (link rastreado)" />
+            <Tile value={n(data.realWhatsappClicks)} label={`cliques no WhatsApp · ${data.realWhatsappClicksDays} dias (link rastreado)`} />
           </div>
           {data.igStatus === "sem_insights" && (
             <p className="text-muted-foreground mt-2 text-[11px]">
@@ -72,7 +72,7 @@ export function LearningsCard({ businessId }: { businessId: Id<"businesses"> }) 
             SIMULADO · histórico de demonstração ({data.demo.measured} posts) · {data.simulatedReason}
           </p>
           <div className="grid grid-cols-3 gap-3 text-center">
-            <Tile value={n(data.demo.totalReach)} label="alcance (simulado)" />
+            <Tile value={n(data.demo.totalReach)} label="alcance somado dos posts (simulado)" />
             <Tile value={pct(data.demo.avgEngagement)} label="curtidas e comentários (simulado)" />
             <Tile value={n(data.demo.whatsappClicks)} label="cliques no WhatsApp (simulado)" extra={hasReal ? undefined : realClicks} />
           </div>

@@ -18,6 +18,7 @@ import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useCan } from "@/hooks/use-business";
+import { hasSearchSuggestions } from "@/lib/search-entry-point";
 
 const TrendRadar3D = dynamic(() => import("@/components/three/trend-radar-3d"), {
   ssr: false,
@@ -340,7 +341,7 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
         })}
       </div>
 
-      {research?.searchEntryPoint && (
+      {research?.searchEntryPoint && hasSearchSuggestions(research.searchEntryPoint) && (
         <div>
           <p className="text-muted-foreground mb-1 text-[11px]">
             Pesquisa dos últimos 30 dias na busca do Google ({plural(research.findings, "achado com fonte", "achados com fonte")}

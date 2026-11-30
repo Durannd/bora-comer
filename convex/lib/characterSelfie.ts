@@ -201,7 +201,7 @@ export function hairPart(t: Pick<SelfieTraits, "comprimentoCabelo" | "texturaCab
   if (t.cabeloPreso === "coque") return "coque";
   const crespo = t.texturaCabelo === "crespo";
   const cacheado = t.texturaCabelo === "cacheado";
-  if (t.comprimentoCabelo === "curto") return crespo || cacheado ? "cacheado" : "curto";
+  if (t.comprimentoCabelo === "curto") return crespo ? "crespo" : cacheado ? "cacheado" : "curto";
   if (t.comprimentoCabelo === "medio") return crespo ? "black" : cacheado ? "cacheado" : "chanel";
   return crespo ? "black" : "longo";
 }

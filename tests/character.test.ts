@@ -96,7 +96,7 @@ describe("selfie → personagem", () => {
     expect(c.name).toBe(current.name);
     expect(c.voice).toEqual(current.voice);
     expect(c.baseModel).toBe("boneco");
-    expect(c.parts).toMatchObject({ cabelo: "cacheado", barba: "cheia", oculos: "redondo", chapeu: "nenhum" });
+    expect(c.parts).toMatchObject({ cabelo: "crespo", barba: "cheia", oculos: "redondo", chapeu: "nenhum" });
     expect(c.colors.pele).toBe("#8a5233");
     expect(c.colors.cabelo).toBe("#9a9a9a");
     expect(c.morphs.queixo).toBeGreaterThan(0.7);

@@ -388,6 +388,18 @@ function buildBoneco(c: CharacterConfig): CharacterModel {
   const armL = arm(1);
   const armR = arm(-1);
 
+  if (c.parts.acessorio === "lenco") {
+    // Lenço no pescoço: faixa em volta da gola e a ponta caindo na frente.
+    const cloth = mat(col.avental, "cloth", { side: THREE.DoubleSide });
+    const ring = mesh(smoothNormals(new THREE.TorusGeometry(neckR * 1.42, 0.017, 14, 48)), cloth, [0, torsoH * 1.0, 0]);
+    ring.rotation.x = Math.PI / 2 - 0.12;
+    torso.add(ring);
+    const tip = mesh(new THREE.ConeGeometry(0.045, 0.085, 3), cloth);
+    tip.position.copy(body.at(0, torsoH * 0.9, 0.018));
+    tip.rotation.set(-0.15, 0, Math.PI);
+    tip.scale.set(1, 1, 0.25);
+    torso.add(tip);
+  }
   if (c.parts.acessorio === "gravata") {
     const bow = new THREE.Group();
     const silk = mat(col.detalhe, "glossy");
@@ -447,6 +459,8 @@ function buildBoneco(c: CharacterConfig): CharacterModel {
     ear.rotateY(-s * (Math.PI / 2 - 0.35 - 0.55 * m.orelhas));
     ear.add(mesh(sphere(earR, 32, 24), skin, [0, 0, 0], [0.8, 1.15, 0.42]));
     ear.add(mesh(sphere(earR * 0.62, 24, 16), mat(shade(col.pele, 0.82).getStyle(), "skin"), [0, -earR * 0.05, earR * 0.18], [0.75, 1.1, 0.3]));
+    // Cabelo que cai por cima das orelhas (chanel, longos): a orelha fica escondida (não atravessa o cabelo).
+    if (["chanel", "franja", "longo", "longoFranja", "ondulado"].includes(c.parts.cabelo)) ear.visible = false;
     head.add(ear);
     if (s === -1 && c.parts.acessorio === "lapis") {
       const anchor = new THREE.Group();
@@ -459,19 +473,44 @@ function buildBoneco(c: CharacterConfig): CharacterModel {
   const hairCol = hairMaterial(col.cabelo);
   // Com chapéu, cabelo volumoso vira um curtinho por baixo (não atravessa o chapéu); compridos mantêm o caimento.
   const hat = c.parts.chapeu;
-  const bulky = hair === "topete" || hair === "black" || hair === "cacheado" || hair === "coque" || hair === "curto";
+  const bulky = ["topete", "black", "blackFaixa", "cacheado", "crespo", "coque", "coqueSamurai", "curto", "pixie", "undercut", "moicano", "degrade", "raboAlto"].includes(hair);
   addHair(head, h, hat !== "nenhum" && bulky ? "sobChapeu" : hair, hairCol, col);
 
   // Barba.
   const beard = c.parts.barba;
-  if (beard === "cheia" || beard === "rala") {
+  if (beard === "cheia" || beard === "rala" || beard === "curta") {
     const bm =
       beard === "rala"
         ? mat(mix(col.pele, col.cabelo, 0.5), "skin", { transparent: true, opacity: 0.6, depthWrite: false, roughness: 0.9 })
         : mat(col.cabelo, "hair", { roughness: 0.7 });
-    head.add(mesh(beardShell(h, beard === "rala" ? 0.004 : 0.05, beard === "cheia", face.mouthPhi), beard === "rala" ? bm : curlyMaterial(col.cabelo)));
+    head.add(mesh(beardShell(h, beard === "rala" ? 0.004 : beard === "curta" ? 0.022 : 0.05, beard !== "rala", face.mouthPhi), beard === "rala" ? bm : curlyMaterial(col.cabelo)));
   }
-  if (beard === "bigode" || beard === "cavanhaque" || beard === "cheia") {
+  if (beard === "bigodao") {
+    // Bigodão: volumoso, com as pontas enroladas para cima.
+    for (const s of [1, -1]) {
+      const g = new THREE.Group();
+      place(g, h, 0, face.mouthPhi + 0.13, R * 0.025);
+      const w = R * 0.26;
+      g.add(
+        mesh(
+          sweep(
+            [
+              new THREE.Vector3(s * w * 0.02, 0, 0),
+              new THREE.Vector3(s * w * 0.4, w * 0.02, -w * 0.02),
+              new THREE.Vector3(s * w * 0.85, -w * 0.12, -w * 0.12),
+              new THREE.Vector3(s * w * 1.1, w * 0.05, -w * 0.2),
+              new THREE.Vector3(s * w * 1.02, w * 0.22, -w * 0.18),
+            ],
+            taper(R * 0.075, 0.3, 0.15),
+            { flat: 0.6, radial: 12, seg: 40 },
+          ),
+          hairCol,
+        ),
+      );
+      head.add(g);
+    }
+  }
+  if (beard === "bigode" || beard === "cavanhaque" || beard === "cheia" || beard === "curta") {
     // Bigode: duas mechas afinadas que saem do meio e caem nas pontas.
     for (const s of [1, -1]) {
       const g = new THREE.Group();

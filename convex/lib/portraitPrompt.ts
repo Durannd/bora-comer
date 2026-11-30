@@ -72,15 +72,27 @@ const c = (hex: string | undefined) => (hex ? `${colorName(hex)} (${hex})` : "")
 
 const HAIR: Record<string, string> = {
   careca: "bald head",
-  raspado: "buzz-cut hair",
+  raspado: "a military buzz cut",
+  degrade: "a short fade haircut (skin fade on the sides, a little length on top)",
+  undercut: "an undercut (shaved sides, longer hair on top swept to one side)",
+  moicano: "a short mohawk (shaved sides, a spiky crest in the middle)",
+  pixie: "a short pixie cut with side-swept bangs",
   curto: "short neat hair",
   topete: "short hair combed back with a small quiff",
   crespo: "short coily afro-textured hair",
   cacheado: "curly hair",
   black: "a big afro",
+  blackFaixa: "a big afro with a wide fabric headband",
+  ondulado: "long wavy hair worn loose",
+  longoFranja: "long straight hair with full bangs",
+  raboAlto: "a high ponytail",
+  coqueSamurai: "a small samurai topknot with neat sides",
+  trancas: "long box braids",
+  duasTrancas: "two long braids, one over each shoulder",
+  dreads: "shoulder-length dreadlocks",
   franja: "a straight bob with full bangs across the forehead",
   chanel: "a chin-length bob",
-  longo: "long straight hair",
+  longo: "long straight hair worn loose",
   rabo: "hair tied in a ponytail",
   coque: "hair in a bun",
 };
@@ -100,7 +112,14 @@ const GLASSES: Record<string, string> = {
   grandao: "big oversized round glasses with thick frames",
   sol: "sunglasses",
 };
-const HAT: Record<string, string> = { chef: "a white chef's toque", bone: "a baseball cap", bandana: "a bandana", touca: "a beanie", palha: "a straw hat" };
+const HAT: Record<string, string> = {
+  chef: "a white chef's toque",
+  bone: "a baseball cap",
+  boneTras: "a baseball cap worn backwards",
+  bandana: "a headscarf tied on the head",
+  touca: "a kitchen beanie",
+  palha: "a straw hat",
+};
 const OUTFIT: Record<string, string> = {
   camiseta: "a short-sleeve t-shirt",
   avental: "a short-sleeve t-shirt under a bib apron",

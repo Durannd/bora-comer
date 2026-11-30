@@ -448,7 +448,9 @@ describe("mídia recebida", () => {
     await send(t, msg(OWNER, { photo: [{ file_id: "p1", width: 90, height: 90, file_size: 3 }, { file_id: "p2", width: 1280, height: 1280, file_size: 4 }] }));
     await drain(t);
     const media = await t.run((ctx) => ctx.db.query("media").collect());
-    expect(media.map((m) => m.filename).sort()).toEqual(["cardapio.png", expect.stringMatching(/^telegram-.*\.jpg$/)]);
+    // O mock devolve os mesmos bytes para os dois arquivos: o segundo é reconhecido como repetido (sha256).
+    expect(media.map((m) => m.filename)).toEqual(["cardapio.png"]);
+    expect(w.texts(OWNER)).toContain("Essa foto já estava na sua galeria. Não guardei de novo.");
     expect(w.tg.filter((c) => c.method === "getFile").map((c) => c.body.file_id)).toEqual(["d", "p2"]);
     expect(w.gemini).toEqual([]);
   });

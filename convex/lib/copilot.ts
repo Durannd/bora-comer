@@ -187,7 +187,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "midias_biblioteca",
     description:
-      "Fotos e vídeos da biblioteca do negócio (o que a Nina pode usar nos posts): id, tipo, descrição, produtos/pratos, qualidade, status e origem (própria ou banco de imagens).",
+      "Fotos e vídeos da biblioteca do negócio (o que a Nina pode usar nos posts): id, tipo, descrição, produtos/pratos, qualidade, status e origem (própria ou banco de imagens). Traz também faltam_fotos_de: tipos de cena que ainda faltam na galeria; quando fizer sentido, peça ao dono para mandar (pelo chat mesmo).",
     parameters: obj({ tipo: str("Filtrar por tipo.", ["image", "video"]), ...page }),
   },
   {

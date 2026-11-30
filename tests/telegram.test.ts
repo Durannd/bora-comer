@@ -376,7 +376,8 @@ describe("telegram · copiloto", () => {
     const media = await t.run((ctx) => ctx.db.query("media").collect());
     expect(media).toHaveLength(1);
     expect(media[0]).toMatchObject({ businessId: ids.real, kind: "image", contentType: "image/jpeg" });
-    expect(texts(OWNER_TG).at(-1)).toMatch(/Recebi a foto/);
+    expect(texts(OWNER_TG).at(-2)).toMatch(/Recebi a foto/);
+    expect(texts(OWNER_TG).at(-1)).toMatch(/^Guardei na sua galeria: parece ser/);
   });
 
   it("canal preferido: com Telegram vinculado e usado por último, o texto livre sai pelo Telegram", async () => {

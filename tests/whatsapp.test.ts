@@ -406,7 +406,9 @@ describe("whatsapp · mídia", () => {
     expect(media).toHaveLength(1);
     expect(media[0]).toMatchObject({ businessId: ids.real, kind: "image", contentType: "image/jpeg", status: "pronto" });
     expect(media[0].storageId).toBeTruthy();
-    expect(sent.at(-1)?.text).toMatch(/Recebi a foto/);
+    // Primeiro o recebido; quando a Nina termina de assistir, a confirmação do que ela viu.
+    expect(sent.at(-2)?.text).toMatch(/Recebi a foto/);
+    expect(sent.at(-1)?.text).toMatch(/^Guardei na sua galeria: parece ser/);
   });
 
   it("papel leitura: recusado antes de baixar qualquer coisa", async () => {

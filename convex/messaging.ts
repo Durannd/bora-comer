@@ -82,6 +82,7 @@ import { hasAnyChannel, membershipsOfTelegram, telegramsOfMembership } from "./l
 import { isDemoUser, membershipOf, visibleToViewer, type Tenant } from "./lib/tenancy";
 import { clip, phoneVariants, RATE_LIMIT, toWhatsappText, type InboundPayload } from "./lib/whatsapp";
 import { insertLibraryMedia, siteBase } from "./media";
+import { duplicateText, HEIC_CHAT_MESSAGE, isHeic } from "./lib/gallery";
 import {
   claimBlockNotice,
   isPromiseBlocked,
@@ -883,7 +884,7 @@ export const saveInboundMedia = internalMutation({
     filename: v.string(),
     contentType: v.string(),
   },
-  handler: async (ctx, args): Promise<Id<"media">> => {
+  handler: async (ctx, args): Promise<{ mediaId: Id<"media">; duplicate: boolean }> => {
     const tenant = await requireChannelTenant(
       ctx,
       args.provider,
@@ -891,7 +892,13 @@ export const saveInboundMedia = internalMutation({
       { businessId: args.businessId, userId: args.userId },
       "midia_enviar",
     );
-    return insertLibraryMedia(ctx, tenant, { storageId: args.storageId, filename: args.filename, contentType: args.contentType });
+    // `origin`: quando a Nina terminar de assistir, a confirmação ("Guardei na sua galeria...") volta para este chat.
+    return insertLibraryMedia(ctx, tenant, {
+      storageId: args.storageId,
+      filename: args.filename,
+      contentType: args.contentType,
+      origin: { provider: args.provider, to: args.address },
+    });
   },
 });
 
@@ -1090,6 +1097,10 @@ export const processInbound = internalAction({
             await reply({ kind: "text", text: MEDIA_ONLY_MESSAGE });
             return;
           }
+          if (isHeic(mime)) {
+            await reply({ kind: "text", text: HEIC_CHAT_MESSAGE });
+            return;
+          }
           // Capacidade ANTES de baixar qualquer coisa (revalidada na mutation que cria a mídia).
           if (!can(current.role, "midia_enviar")) {
             await reply({ kind: "text", text: deniedMessage(current.role, "midia_enviar") });
@@ -1103,8 +1114,9 @@ export const processInbound = internalAction({
           }
           const file = await io.download(event.payload.mediaRef!, max, mediaTooBigText(max));
           const storageId = await ctx.storage.store(new Blob([file.bytes], { type: mime }));
+          let saved: { duplicate: boolean };
           try {
-            await ctx.runMutation(internal.messaging.saveInboundMedia, {
+            saved = await ctx.runMutation(internal.messaging.saveInboundMedia, {
               ...who,
               storageId,
               filename: event.payload.filename ?? defaultFilename(provider, mime, data.at),
@@ -1115,7 +1127,7 @@ export const processInbound = internalAction({
             throw error;
           }
           const video = mime.startsWith("video/");
-          await reply({ kind: "text", text: mediaReceivedText(video) });
+          await reply({ kind: "text", text: saved.duplicate ? duplicateText(video) : mediaReceivedText(video) });
           // Legenda vira pergunta para o copiloto (se o papel conversa com ele).
           const caption = event.payload.caption?.trim();
           if (caption && can(current.role, "copiloto_usar")) await ask(captionQuestion(provider, video, caption));

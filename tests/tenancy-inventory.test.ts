@@ -96,6 +96,8 @@ const CLASSIFICATION: Record<string, Access> = {
   "media.count": "read",
   "media.remove": "midia_apagar",
   "media.reanalyze": "midia_enviar",
+  "media.correct": "midia_enviar", // correção do dono (prato, tags, cenas): a Nina usa nas próximas análises
+  "media.setExcluded": "midia_enviar", // "não usar": fica na galeria, sai dos posts
   "signals.list": "read",
   "signals.stats": "read",
   "signals.approveReply": "avaliacoes_responder",

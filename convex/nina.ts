@@ -12,6 +12,7 @@ import { summarizeLearnings } from "./lib/metricsSource";
 import { OBJECTIVE_LABEL, planFormat, STRUCTURE, type FormatPlan } from "./lib/formatPlan";
 import { goalFromText, playbookBlock, selectPrinciples, validPrincipleIds } from "./lib/playbook";
 import { consumeBudget, libraryProblem, toUserError } from "./lib/protect";
+import { usableMedia } from "./lib/gallery";
 import { tenantAction, tenantQuery, visibleToViewer } from "./lib/tenancy";
 import { libraryRows } from "./media";
 import { bestSlot, weekdayLabel } from "./lib/schedule";
@@ -244,7 +245,7 @@ export const generate = internalAction({
       const now = Date.now();
       // Posts ainda na fila contam no rodízio (sem isso, 5 gerações seguidas repetiam a mesma foto).
       const ready = withQueuedUse(
-        media.filter((m) => m.status === "pronto"),
+        media.filter(usableMedia),
         recent,
       );
       // Mídias escolhidas a dedo (copiloto/botão): só as que esta biblioteca já permite (nunca id cru de outro negócio).
@@ -605,7 +606,7 @@ export const libraryCounts = internalQuery({
   handler: async (ctx, { businessId, userId }) => {
     // Mesma regra da biblioteca na tela: visitante da demo só conta a própria mídia + a da equipe.
     const rows = await libraryRows(ctx, businessId, userId);
-    return { total: rows.length, ready: rows.filter((m) => m.status === "pronto").length };
+    return { total: rows.length, ready: rows.filter(usableMedia).length };
   },
 });
 
@@ -645,7 +646,7 @@ export const formatAdvice = tenantQuery({
   perm: "conteudo_criar",
   args: { format: v.union(v.literal("reel"), v.literal("carrossel"), v.literal("foto")) },
   handler: async (ctx, { businessId, format }) => {
-    const ready = (await libraryRows(ctx, businessId, ctx.tenant.userId)).filter((m) => m.status === "pronto");
+    const ready = (await libraryRows(ctx, businessId, ctx.tenant.userId)).filter(usableMedia);
     const lib = { images: ready.filter((m) => m.kind !== "video").length, videos: ready.filter((m) => m.kind === "video").length };
     const competitors = await ctx.db
       .query("competitors")

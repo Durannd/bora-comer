@@ -7,6 +7,7 @@ import {
   confusedAboutFormat,
   dropNumberAsk,
   formatReaskText,
+  isChoiceQuestion,
   isYesNoQuestion,
 } from "../convex/lib/chatGuards";
 import { dropFacebookFromNarration, dropFailedClaims, failedActionLine, type TurnCall } from "../convex/lib/copilot";
@@ -111,6 +112,12 @@ describe("C03 · pergunta fechada", () => {
     expect(isYesNoQuestion("Como posso te ajudar?")).toBe(false);
     expect(isYesNoQuestion("Quer que eu verifique alguma tendência, prepare um post novo ou veja os concorrentes?")).toBe(false);
     expect(isYesNoQuestion("Qual você quer publicar agora?")).toBe(false);
+  });
+  it("escolha (atalho genérico não responde) x menu aberto", () => {
+    expect(isChoiceQuestion('Qual estilo de música você prefere para o Reel "Bastidores da chapa"?\n1. Próxima opção\n2. Sem música')).toBe(true);
+    expect(isChoiceQuestion("Prefere Reel ou carrossel?")).toBe(true);
+    expect(isChoiceQuestion("Quer que eu verifique alguma tendência, prepare um post novo ou veja os concorrentes?")).toBe(false);
+    expect(isChoiceQuestion("Como posso te ajudar?")).toBe(false);
   });
   it("qual post (a lista pode vir depois da pergunta)", () => {
     expect(asksWhichPost("Tem três posts. Qual você quer publicar agora?\n1. A\n2. B", true)).toBe(true);

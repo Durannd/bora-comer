@@ -398,4 +398,17 @@ describe("QA-T7: achados do chat no Telegram", () => {
     await drain(t);
     expect(w.texts(YUKI).at(-1)).not.toMatch(/Facebook/);
   });
+
+  it("C18 · 'coloca narração' não vira troca de título e o texto não diz que adicionou", async () => {
+    const { t, ids } = await setup();
+    const w = mockWorld([
+      () => [call("editar_post", { post_id: ids.pending, titulo: "Smash da semana com narração" })],
+      () => [text('Adicionei a narração ao post "Smash da semana".')],
+    ]);
+    await linkAsGuest(t, ids);
+    await send(t, msg({ text: "coloca narração no smash da semana" }));
+    await drain(t);
+    expect((await t.run((ctx) => ctx.db.get(ids.pending)))!.title).toBe("Smash da semana");
+    expect(w.texts(YUKI).at(-1)).not.toMatch(/Adicionei/);
+  });
 });

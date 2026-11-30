@@ -335,3 +335,16 @@ export function asksWhichPost(text: string, publish = false): boolean {
       (publish ? /\b(public\w*|aprov\w*|agend\w*|postar|no ar)\b/ : /\b(post|posts|public\w*|aprov\w*|agend\w*|deles|desses|destes)\b/).test(q),
   );
 }
+
+/** Pergunta de escolha ("Qual estilo você prefere?", "Reel ou carrossel?"): atalho genérico não responde. */
+export function isChoiceQuestion(text: string): boolean {
+  return norm(text)
+    .split(/\n+|(?<=[.!?…])\s+/)
+    .filter((x) => /\?\s*$/.test(x))
+    .some(
+      (q) =>
+        /\b(qual|quais|prefere|escolhe)\b/.test(q) ||
+        // "Reel ou carrossel?" (curta, sem lista); "quer que eu veja X, Y ou Z?" é menu aberto.
+        (/\bou\b/.test(q) && !/,/.test(q) && q.length < 100 && !/\bou nao\b|\b(como posso|algo mais|mais alguma)\b/.test(q)),
+    );
+}

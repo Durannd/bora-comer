@@ -201,6 +201,7 @@ import {
   formatDefaultPickText,
   formatReaskText,
   isYesNoQuestion,
+  isChoiceQuestion,
 } from "./lib/chatGuards";
 import { applyPostEdit, pickMedia, sceneIndex, sceneLayout, type EditablePost, type PostEdit } from "./lib/postEdit";
 import {
@@ -2657,6 +2658,10 @@ async function jobsData(ctx: QueryCtx, businessId: Id<"businesses">, viewer: Id<
 }
 
 /** S1: sugestão de formato pronta para o dono (texto do servidor + botões + o pedido original). */
+/** QA-T7 · C18: resposta da ferramenta quando o modelo tenta "pôr narração" mudando o texto do post. */
+const NARRATION_NOT_EDIT =
+  "narração não é texto do post e nada foi mudado: explique em uma frase que a narração sai sozinha no Reel com a voz do personagem ativo do Estúdio (sem personagem com voz, fica só a legenda) e ofereça abrir o Estúdio";
+
 /** QA-T7 · C05: "troca a música" sem a Página do Facebook: o porquê em 1 linha e o caminho. */
 function musicNeedsPageText(title: string): string {
   const base = siteBase();
@@ -3842,6 +3847,14 @@ export const respond = internalAction({
             };
             continue;
           }
+          // QA-T7 · C18: "coloca narração" não vira edição de título/texto (a narração vem do personagem do Estúdio).
+          if (/narra/i.test(question) && DIRECT_EDIT_TOOLS.has(name) && /narra/i.test(JSON.stringify(args))) {
+            responses[k] = {
+              response: wrap({ erro: NARRATION_NOT_EDIT }),
+              call: { name, args: JSON.stringify(args).slice(0, 500), status: "erro", resultSummary: "narração não é texto do post" },
+            };
+            continue;
+          }
           const checked = await ctx.runQuery(internal.copilot.proposeWrite, {
             threadId: context.threadId,
             tool: name,
@@ -4030,7 +4043,7 @@ export const respond = internalAction({
       // QA-T7 · C03: pergunta fechada leva os botões DELA: sim/não, ou (no canal) os posts citados; nunca os
       // atalhos genéricos, que respondiam outra coisa e travavam quem só toca em botão.
       const shown = polish(answer); // o texto que o dono vai ler (com o motivo real de C01, se houver)
-      const closed = !formatOffer && !pending && (isYesNoQuestion(shown) || asksWhichPost(shown));
+      const closed = !formatOffer && !pending && (isYesNoQuestion(shown) || asksWhichPost(shown) || isChoiceQuestion(shown));
       const suggestions = formatOffer
         ? [...formatOffer.buttons] // S1: no app, as duas escolhas viram chips clicáveis
         : answer.startsWith(ANOTHER_POST_PREFIX)

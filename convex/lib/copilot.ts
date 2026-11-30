@@ -534,7 +534,8 @@ const T7_RULES = [
   "Só diga que fez algo (adicionei, coloquei, troquei, aprovei) se a ferramenta deste turno devolveu sucesso. Ferramenta com erro = diga o que aconteceu de verdade e o próximo passo (ex.: oferta fora das cadastradas: \"não pus porque não está nas suas ofertas; quer cadastrar?\").",
   "Pergunta de formato aberta (Reel ou carrossel?): \"pode\", \"sim\", \"ta bom\", \"qualquer um\" aceitam o sugerido; nunca faça a mesma pergunta duas vezes e nunca peça para digitar número quando há botões.",
   "Nunca prometa publicar sozinho (\"eu mesmo faço a publicação\") sem ter aprovado ou agendado o post neste turno: post novo vai para a fila e a publicação é com um toque do dono.",
-  "Narração: sai no Reel com a voz do personagem ativo (configurado no Estúdio); sem personagem com voz, o Reel fica só com a legenda. Narração não depende do Facebook nem da Página: não fale de Facebook ao responder sobre narração, e o dono não grava a narração.",
+  '"Troca a música" sem dizer qual: chame trocar_musica com musica=proxima na hora, sem perguntar o estilo antes; o sistema explica se faltar a Página do Facebook.',
+  "Narração: não existe ferramenta de narração e ela não é texto do post (nunca mude título, legenda ou slide para \"pôr narração\"). Ela sai sozinha no Reel com a voz do personagem ativo, configurado no Estúdio; sem personagem com voz, o Reel fica só com a legenda. Explique isso e ofereça o caminho (Estúdio). Narração não depende do Facebook nem da Página, e o dono não grava a narração.",
 ].join("\n");
 
 const POST_FLOW_RULES = [
@@ -1270,7 +1271,7 @@ const CLAIM_NEGATED = /(?:^|[^\p{L}])(?:n[ãa]o|nem|se|quando|assim que|depois|a
 
 /** Promessa de publicar sozinho no futuro ("eu mesmo faço a publicação", "publico sozinho"). */
 const PUBLISH_PROMISE =
-  /\beu\s+mesm[oa]\s+(?:fa[çc]o|vou\s+fazer|farei|cuido\s+d)\w*\s+(?:a\s+)?publica|\b(?:eu\s+)?(?:publico|posto|vou\s+publicar|vou\s+postar|j[áa]\s+publico)\b[^.!?]{0,30}\bsozinh|\bassim\s+que\b[^.!?]{0,120}\b(?:eu\s+)?(?:publico|posto|fa[çc]o\s+a\s+publica[çc][ãa]o|vou\s+publicar)\b|\bsai\s+(?:publicad[oa]\s+)?(?:sozinh|automaticamente)/i;
+  /\beu\s+mesm[oa]\s+(?:fa[çc]o|vou\s+fazer|farei|cuido\s+d)\w*\s+(?:a\s+)?publica|\b(?:eu\s+)?(?:publico|posto|vou\s+publicar|vou\s+postar|j[áa]\s+publico)\b[^.!?]{0,30}\bsozinh|\bassim\s+que\b[^.!?]{0,120}\b(?:eu\s+)?(?:publico|posto|fa[çc]o\s+a\s+publica[çc][ãa]o|vou\s+publicar)\b|\bsai\s+publicad[oa]\s+(?:sozinh|automaticamente)/i;
 
 const OFFER_ERROR = /promete (.+?), que n[ãa]o est[áa] nas ofertas cadastradas/i;
 const ACTION_NAME: Record<string, string> = {
@@ -1369,7 +1370,8 @@ export function dropFailedClaims(text: string, calls: TurnCall[], pendingCard = 
       if (!lines.includes(line)) lines.push(line);
     }
   }
-  if (promiseDropped) lines.push("Quando ele ficar pronto, mando a prévia aqui e a publicação sai com um toque seu.");
+  // O "como vai ser" só quando há post novo neste turno (fora disso, a frase sem lastro só sai).
+  if (promiseDropped && calls.some((c) => c.name === "criar_rascunho_post")) lines.push("Quando ele ficar pronto, mando a prévia aqui e a publicação sai com um toque seu.");
   if (!lines.length) return out || text;
   // Elogio ao resultado ("Ficou ótimo!") de uma ação que não aconteceu também sai.
   const rest = dropped ? out.replace(/(?:^|\s)(?:ficou|t[áa]|est[áa])\s+(?:[óo]tim[oa]|lind[oa]|top|show|perfeit[oa]|demais)[^.!?]*[.!]/gi, "").trim() : out;

@@ -56,6 +56,7 @@ import type * as lib_characterFace from "../lib/characterFace.js";
 import type * as lib_characterFraming from "../lib/characterFraming.js";
 import type * as lib_characterMouth from "../lib/characterMouth.js";
 import type * as lib_characterSelfie from "../lib/characterSelfie.js";
+import type * as lib_chatGuards from "../lib/chatGuards.js";
 import type * as lib_clicks from "../lib/clicks.js";
 import type * as lib_contracts_character from "../lib/contracts/character.js";
 import type * as lib_copilot from "../lib/copilot.js";
@@ -215,6 +216,7 @@ declare const fullApi: ApiFromModules<{
   "lib/characterFraming": typeof lib_characterFraming;
   "lib/characterMouth": typeof lib_characterMouth;
   "lib/characterSelfie": typeof lib_characterSelfie;
+  "lib/chatGuards": typeof lib_chatGuards;
   "lib/clicks": typeof lib_clicks;
   "lib/contracts/character": typeof lib_contracts_character;
   "lib/copilot": typeof lib_copilot;

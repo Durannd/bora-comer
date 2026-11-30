@@ -272,6 +272,20 @@ export const TOOLS: ToolDef[] = [
     perm: "conteudo_criar",
   },
   {
+    name: "trocar_musica",
+    description:
+      'Troca a música do Instagram de um Reel não publicado: a Nina guarda 3 opções. Use quando o dono pedir "troca a música" (proxima), "sem música" (sem_musica) ou "põe uma mais animada/calma/emotiva" (animada, calma, emotiva). Sem a Página do Facebook conectada, explique que o Reel sai com o som original.',
+    parameters: obj(
+      {
+        post_id: str("id do post."),
+        musica: str("O que o dono pediu.", ["proxima", "sem_musica", "animada", "calma", "emotiva"]),
+      },
+      ["post_id", "musica"],
+    ),
+    write: true,
+    perm: "conteudo_criar",
+  },
+  {
     name: "reagendar_post",
     description:
       'Muda o horário de publicação de um post não publicado (antecipar ou adiar). Calcule a data a partir de "Agora é …" das instruções: "hoje às 19h" = a data de hoje com T19:00.',
@@ -556,6 +570,7 @@ const WRITE_FAIL_LABEL: Record<string, string> = {
   rejeitar_post: "rejeitar o post",
   editar_legenda: "trocar a legenda",
   mudar_estilo: "trocar o estilo do post",
+  trocar_musica: "trocar a música do Reel",
   reagendar_post: "reagendar o post",
   criar_rascunho_post: "pedir o post à Nina",
 };

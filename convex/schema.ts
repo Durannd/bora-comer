@@ -3,6 +3,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { publishBlockValidator, publishRequestValidator } from "./lib/promiseGuard";
 import { characterScriptValidator, mouthCuesValidator } from "./lib/reelValidators";
+import { postAudioValidator } from "./lib/musicValidators";
 import { postLookValidator } from "./lib/lookTypes";
 import { aspectValidator, slideValidator } from "./lib/slides";
 import { growthTables } from "./tables/growth";
@@ -289,7 +290,7 @@ export default defineSchema({
     caption: v.string(),
     hashtags: v.array(v.string()),
     cta: v.object({ channel: v.string(), text: v.string() }),
-    audio: v.object({ kind: v.union(v.literal("em_alta"), v.literal("original"), v.literal("royalty_free")), name: v.string() }),
+    audio: postAudioValidator,
     scheduledFor: v.number(),
     deadline: v.optional(v.number()),
     rationale: v.string(),
@@ -361,7 +362,9 @@ export default defineSchema({
     promiseReview: v.optional(v.object({ textKey: v.string(), notes: v.array(v.string()), at: v.number() })),
     // Idempotência: container criado na Graph API ANTES do media_publish. Numa nova tentativa, confere
     // se ele já foi publicado (status + mídias recentes) em vez de publicar de novo.
-    publishAttempt: v.optional(v.object({ key: v.string(), at: v.number(), creationId: v.string(), contentKey: v.optional(v.string()) })),
+    publishAttempt: v.optional(
+      v.object({ key: v.string(), at: v.number(), creationId: v.string(), contentKey: v.optional(v.string()), via: v.optional(v.literal("facebook")) }),
+    ),
     // P1: o dono escolheu QUANDO publicar (agora, horário sugerido ou um horário dele) pelo chat, canal ou site.
     // `at` igual ao scheduledFor vale como o OK do dono na hora da publicação (passa pela autonomia
     // "só com OK"); `threadId`/`channel`: para onde vai o aviso de "publicado" (ou do que travou).
@@ -806,7 +809,15 @@ export default defineSchema({
   // Chaves de API por negócio, cifradas com AES-GCM (INTEGRATIONS_KEY). Nunca voltam ao cliente.
   integrations: defineTable({
     businessId: v.id("businesses"),
-    provider: v.union(v.literal("google_places"), v.literal("apify"), v.literal("instagram"), v.literal("firecrawl"), v.literal("ifood")),
+    provider: v.union(
+      v.literal("google_places"),
+      v.literal("apify"),
+      v.literal("instagram"),
+      v.literal("firecrawl"),
+      v.literal("ifood"),
+      // Facebook Login (Página + @): só para as músicas do Instagram (Audio API) no Reel.
+      v.literal("instagram_fb"),
+    ),
     cipherText: v.optional(v.string()),
     iv: v.optional(v.string()),
     last4: v.optional(v.string()),

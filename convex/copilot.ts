@@ -2,6 +2,8 @@
 // Leitura executa direto; escrita só vira proposta (cartão) e executa em confirmAction.
 import { LOOK_IDS } from "./lib/lookTypes";
 import { LOOKS, nextLook, type LookId } from "./lib/looks";
+import { MUSIC_CONNECT_HINT, musicDecision, type Mood } from "./lib/music";
+import { applyMusicChoice } from "./music";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
@@ -1018,6 +1020,7 @@ async function describeWrite(
     case "rejeitar_post":
     case "editar_legenda":
     case "mudar_estilo":
+    case "trocar_musica":
     case "reagendar_post":
     case "gerar_link_whatsapp": {
       const pid = db.normalizeId("posts", s("post_id"));
@@ -1082,6 +1085,31 @@ async function describeWrite(
         const id = (LOOK_IDS as readonly string[]).includes(asked) ? (asked as LookId) : nextLook(current, s("pedido"));
         if (id === current) return { erro: `o post já está no estilo ${LOOKS[id].label}` };
         return { label: `Trocar o estilo de ${title} para ${LOOKS[id].label} (${LOOKS[id].hint.toLowerCase()})`, args: { post_id: p._id, estilo: id } };
+      }
+      if (tool === "trocar_musica") {
+        // M2: "troca a música" / "sem música" / "põe uma mais animada", entre as 3 opções da Nina.
+        if (p.format !== "reel") return { erro: "música do Instagram só em Reel" };
+        if (p.status === "publicando") return { erro: "esse post está sendo publicado agora" };
+        const audioId = typeof args.audio_id === "string" ? args.audio_id : undefined;
+        const clima = typeof args.clima === "string" ? args.clima : undefined;
+        const asked = clima ?? s("musica");
+        if (!audioId && asked !== "sem_musica" && !p.audio.options?.length) {
+          const rows = await db
+            .query("integrations")
+            .withIndex("by_business", (q) => q.eq("businessId", businessId))
+            .collect();
+          const business = await db.get(businessId);
+          const connected = rows.some((r) => r.provider === "instagram_fb" && r.cipherText) || Boolean(business?.isDemo && process.env.IG_FB_ACCESS_TOKEN && process.env.IG_FB_USER_ID);
+          return { erro: connected ? "a Nina ainda está escolhendo as músicas deste Reel; tente de novo em instantes" : `${MUSIC_CONNECT_HINT} Sem isso, o Reel sai com o som original` };
+        }
+        const d = musicDecision(p.audio, asked, audioId);
+        if (d.kind === "erro") return { erro: d.erro };
+        if (d.kind === "off") return { label: `Tirar a música de ${title} (sai com o som original do vídeo)`, args: { post_id: p._id, musica: "sem_musica" } };
+        if (d.kind === "search") return { label: `Pedir à Nina uma música mais ${d.mood} para ${title}`, args: { post_id: p._id, musica: d.mood, clima: d.mood } };
+        return {
+          label: `Trocar a música de ${title} para “${short(d.track.title, 60)}” de ${short(d.track.artist, 40)}${d.track.trending ? " (em alta)" : ""}`,
+          args: { post_id: p._id, musica: s("musica") || "proxima", audio_id: d.track.audioId },
+        };
       }
       if (tool === "reagendar_post") {
         // P1: post ainda na fila não é "reagendado" (só mudaria o horário, sem aprovar nem publicar nunca).
@@ -1379,6 +1407,19 @@ async function executeWrite(
       return post.format === "reel"
         ? `estilo trocado para ${LOOKS[id].label}; gere o vídeo de novo no Estúdio para o MP4 sair no estilo novo`
         : `estilo trocado para ${LOOKS[id].label} em todos os slides`;
+    }
+    case "trocar_musica": {
+      const post = (await ctx.db.get(args.post_id as Id<"posts">))!;
+      if (typeof args.audio_id === "string") {
+        const track = await applyMusicChoice(ctx, post, args.audio_id);
+        return `música trocada para “${track?.title ?? ""}”; o vídeo não muda, o Instagram põe a música na hora de publicar`;
+      }
+      if (args.musica === "sem_musica") {
+        await applyMusicChoice(ctx, post, null);
+        return "música tirada; o Reel sai com o som original do vídeo";
+      }
+      await ctx.scheduler.runAfter(0, internal.music.pickForPost, { postId: post._id, mood: args.clima as Mood });
+      return `a Nina está procurando uma música mais ${String(args.clima)}; aparece na prévia em instantes`;
     }
     case "reagendar_post": {
       const id = args.post_id as Id<"posts">;

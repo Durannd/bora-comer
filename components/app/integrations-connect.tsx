@@ -15,7 +15,7 @@ import { relativeTime } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 import { errorMessage } from "@/lib/errors";
 
-type Provider = "google_places" | "apify" | "instagram";
+type Provider = "google_places" | "apify" | "instagram" | "instagram_fb";
 type IngestProvider = "google_places" | "apify_google_maps" | "apify_reclameaqui" | "apify_ifood" | "instagram";
 type ConfigKey = "placeId" | "igUserId" | "reclameAquiSlug" | "ifoodUrl";
 
@@ -69,6 +69,17 @@ const CARDS: Array<{
     tech: "Instagram Graph API. Permissões: instagram_basic, instagram_manage_comments, instagram_manage_insights, instagram_content_publish e pages_read_engagement. Também aceita token do “Instagram API com Login do Instagram” (IGAA…).",
     fields: [{ key: "igUserId", label: "ID da conta do Instagram", placeholder: "17841400000000000" }],
     syncs: [{ provider: "instagram", label: "Comentários" }],
+  },
+  {
+    provider: "instagram_fb",
+    title: "Músicas do Instagram",
+    method: "API oficial",
+    what: "Música em alta nos Reels: a Nina sugere 3 e você escolhe na prévia. Sem esta conexão, o Reel sai com o som original.",
+    secretLabel: "Token da Página do Facebook (longa duração)",
+    help: "Precisa de uma Página do Facebook ligada ao seu @. O passo a passo está no guia de músicas do Instagram.",
+    tech: "Instagram API com Login do Facebook (graph.facebook.com, token EAA…). Permissões: instagram_basic e instagram_content_publish (e pages_show_list para achar o ID). O ID aqui é o da conta Instagram ligada à Página.",
+    fields: [{ key: "igUserId", label: "ID da conta do Instagram ligada à Página", placeholder: "17841400000000000" }],
+    syncs: [],
   },
 ];
 

@@ -585,6 +585,9 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         } catch (error) {
           await ctx.runMutation(internal.runs.log, { runId, line: `Personagem ficou de fora (${(error as Error).message.slice(0, 100)})` });
         }
+        // Música do Instagram (Audio API): depois do personagem (a fala decide volume e cortes), fora do caminho
+        // do roteiro. Sem a Página do Facebook conectada, a action não faz nada e o Reel sai com o som original.
+        await ctx.scheduler.runAfter(0, internal.music.pickForPost, { postId });
       }
       await ctx.runMutation(internal.runs.finish, {
         runId,

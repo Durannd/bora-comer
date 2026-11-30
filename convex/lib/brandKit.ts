@@ -455,7 +455,7 @@ export function identityPatchFromArgs(
     if (!isHex(hex)) return { erro: `${arg} precisa ser hex #RRGGBB (converta o nome da cor)` };
     colors[key] = normHex(hex);
     clean[arg] = normHex(hex);
-    parts.push(`cor ${label} ${normHex(hex)}`);
+    parts.push(`cor ${label} ${namedColor(hex)}`);
   }
   const pair = s("fontes") ? FONT_PAIRS.find((p) => p.id === s("fontes")) : undefined;
   if (s("fontes") && !pair) return { erro: "fontes: use aconchegante, elegante, forte ou divertida" };
@@ -501,6 +501,8 @@ export function identitySummary(kit: BrandKit | null | undefined) {
   const c = fullColors(kit.colors);
   return {
     montada: true,
+    // QA2-L N-03: o que está aqui é o SALVO agora (inclui mudanças confirmadas no chat há pouco).
+    atencao: "valores salvos agora, já com as mudanças confirmadas pelo dono nesta conversa; responda por eles, nunca diga que uma mudança confirmada não valeu",
     situacao: kit.confirmed ? "confirmada (vale nos posts)" : "sugestão ainda não confirmada (não vale nos posts)",
     logo: Boolean(kit.logoUrl),
     // Nome primeiro (o dono não fala em hex); o código vai junto para quem precisar.
@@ -547,6 +549,13 @@ const COLOR_NAMES: Array<[string, string]> = [
   ["marrom-escuro", "#5D3A1A"],
   ["caramelo", "#C68E17"],
   ["vermelho", "#D32F2F"],
+  // QA2-L N-03: #FF6347 caía em "laranja" e o Assistente disse que a troca para vermelho-tomate não valeu.
+  ["vermelho-tomate", "#FF6347"],
+  ["vermelho-escuro", "#8B0000"],
+  ["coral", "#FF7F50"],
+  ["salmão", "#FA8072"],
+  ["rosa choque", "#FF1493"],
+  ["dourado", "#D4AF37"],
   ["vinho", "#722F37"],
   ["rosa", "#F48FB1"],
   ["pink", "#E91E63"],

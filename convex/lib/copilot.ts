@@ -228,7 +228,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "perfil_do_negocio",
     description:
-      "O2: o que já está no perfil do negócio, o que falta e o link para o dono atualizar conversando (fala livre, áudio e links, com perguntas prontas). Use quando ele quiser completar ou mudar o perfil (horário, o que vende, ofertas, público, jeito de falar, cores) ou contar sobre o negócio.",
+      "O2: o que já está no perfil do negócio, o que falta e o link para o dono atualizar conversando (fala livre, áudio e links, com perguntas prontas). Use quando ele quiser completar ou mudar o perfil (horário, o que vende, ofertas, público, jeito de falar, cores) ou contar sobre o negócio, e para perguntas sobre o que está salvo (“qual horário tá salvo?” = horário de FUNCIONAMENTO em salvo.horario_de_funcionamento; o horário do resumo diário é outra coisa, das Preferências).",
   },
   {
     name: "enviar_previa_whatsapp",
@@ -1986,10 +1986,13 @@ export function roleLimitsLine(role: Role): string | null {
 /** "muda a cor da marca", "troca a fonte", "põe outra logo": pedido de mudar a Identidade da Casa. */
 export function asksIdentityChange(text: string): boolean {
   const t = fold(text);
-  return (
-    /\b(mud\w*|troc\w*|alter\w*|coloc\w*|poe|bota|quero|deixa|ajust\w*)\b/.test(t) &&
-    /\b(cor|cores|fonte|fontes|logo|logotipo|logomarca|identidade|paleta|tom de voz)\b/.test(t)
-  );
+  if (!/\b(mud\w*|troc\w*|alter\w*|coloc\w*|poe|bota|quero|deixa|ajust\w*)\b/.test(t)) return false;
+  if (!/\b(cor|cores|fonte|fontes|logo|logotipo|logomarca|identidade|paleta|tom de voz)\b/.test(t)) return false;
+  // Cor/fonte/logo de um post ("a cor do título do slide 2", "coloca a logo no post") é edição de post,
+  // que o Social media faz; só conta como identidade se falar da marca/da casa.
+  const brandWord = /\b(marca|identidade|da casa|nossa cor|nossas cores|paleta)\b/.test(t);
+  const postWord = /\b(post|posts|slide|slides|carrossel|reel|reels|story|stories|legenda|titulo|texto|capa|cena|arte)\b/.test(t);
+  return brandWord || !postWord;
 }
 
 /** Resposta fixa quando o papel não muda a identidade (o modelo chegou a mandar para a página errada). */

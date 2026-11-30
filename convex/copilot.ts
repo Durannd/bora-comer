@@ -23,7 +23,7 @@ import { preferredHours } from "./lib/instagram";
 import { NICHE_TIMES, postingPlan } from "./lib/postingTimes";
 import { formatSaved } from "../lib/counters";
 import { openingHoursFromFacts } from "./lib/openingHours";
-import { profileGaps, stateFromBusiness } from "./lib/onboardingProfile";
+import { profileGaps, profileSavedValues, stateFromBusiness } from "./lib/onboardingProfile";
 import { noDashes } from "./lib/writingStyle";
 import { plural } from "../lib/plural";
 import { integrationStatusList, type ConnectedRow } from "./integrations";
@@ -1988,7 +1988,8 @@ async function executeWrite(
       const r = identityPatchFromArgs(args, (await ctx.db.get(businessId))?.brandKit);
       if ("erro" in r) throw new ConvexError(r.erro);
       await patchBrandKit(ctx, businessId, r.patch);
-      return "identidade da casa ajustada: os próximos posts saem assim";
+      // QA2-L N-03: o registro diz O QUE ficou salvo (o modelo lia só "ajustada" e depois negava a troca).
+      return `salvo na Identidade da Casa: ${r.label.replace(/^Identidade da Casa:\s*/, "")}; os próximos posts saem assim`;
     }
     case "lembrar_preferencia": {
       const prefs = await prefsRow(ctx, businessId, userId);
@@ -3727,6 +3728,8 @@ async function runReadTool(
       // QA O-07: "completo" só com tudo preenchido e confirmado (endereço, Instagram e site contam; "a confirmar" também aparece).
       const missing = profileGaps(profile);
       return {
+        // QA2-L N-05: os valores salvos (horário de funcionamento é este, não o horário do resumo diário).
+        salvo: profileSavedValues(profile),
         faltando: missing,
         // QA-C2 A2: link absoluto do app (APP_URL), como o /r/; o modelo nunca completa domínio.
         ...(appLink("/configuracoes?aba=perfil") ? { link: appLink("/configuracoes?aba=perfil") } : { onde: "no app, em Ajustes > Perfil" }),
@@ -4494,7 +4497,9 @@ export const respond = internalAction({
             if (!("erro" in light) && !("sugestao" in light) && !light.auto) {
               const lightJson = JSON.stringify(light.args);
               if (!proposals.some((p) => p.tool === "melhorar_foto" && p.args === lightJson)) {
-                proposals.push({ tool: "melhorar_foto", args: lightJson, label: light.label });
+                // Luz e cor primeiro (é o "melhora"), depois a troca de fundo.
+                proposals.splice(proposals.length - 1, 0, { tool: "melhorar_foto", args: lightJson, label: light.label });
+                pending = proposals[0];
                 extraCall = { name: "melhorar_foto", args: lightJson, status: "aguardando_confirmacao", resultSummary: "aguardando sua confirmação" };
               }
             }
@@ -4513,8 +4518,8 @@ export const respond = internalAction({
           };
         }
         for (const r of responses) {
-          if (r.call) toolCalls.push(r.call);
           if (r.extra) toolCalls.push(r.extra);
+          if (r.call) toolCalls.push(r.call);
         }
         timing.push(`tools:${Date.now() - t1}ms`);
         const stop = responses.find((r) => r.stop)?.stop;
@@ -4592,7 +4597,7 @@ export const respond = internalAction({
         context.role !== "convidado" &&
         !can(context.role, "negocio_editar") &&
         asksIdentityChange(question) &&
-        (!/papel|permiss/i.test(answer) || /https?:\/\/|eu cuido/i.test(answer))
+        (!/papel|permiss/i.test(answer) || /https?:\/\/|eu cuido|\bmeu papel\b/i.test(answer))
       )
         answer = identityDeniedReply(context.role);
       if (!answer) answer = emptyAnswerFallback(Boolean(pending), lastWriteError);

@@ -84,11 +84,12 @@ describe("G1: melhorar foto é ajuste nos pixels, mesma foto", () => {
 
 describe("G1: troca de fundo conferida e selo honesto", () => {
   it("conferência falha fechada: só aprova com mesmo produto E mesmo enquadramento", () => {
-    expect(fidelityVerdict({ mesmo_produto: true, mesmo_enquadramento: true, motivo: "ok" }).ok).toBe(true);
+    expect(fidelityVerdict({ mesmo_produto: true, mesmo_enquadramento: true, motivo: "ok" })?.ok).toBe(true);
     expect(fidelityVerdict({ mesmo_produto: false, mesmo_enquadramento: true, motivo: "pão redesenhado" })).toEqual({ ok: false, motivo: "pão redesenhado" });
-    expect(fidelityVerdict({ mesmo_produto: true, mesmo_enquadramento: false, motivo: "" }).ok).toBe(false);
-    expect(fidelityVerdict({ mesmo_produto: "sim" }).ok).toBe(false);
-    expect(fidelityVerdict(null).ok).toBe(false);
+    expect(fidelityVerdict({ mesmo_produto: true, mesmo_enquadramento: false, motivo: "" })?.ok).toBe(false);
+    // QA2-C N5: fora do formato = a conferência não rodou (null: descarta e devolve o orçamento).
+    expect(fidelityVerdict({ mesmo_produto: "sim" })).toBeNull();
+    expect(fidelityVerdict(null)).toBeNull();
   });
 
   it("selo diz o que foi feito; ajuste de luz não conta no teto de IA", () => {

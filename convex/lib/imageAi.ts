@@ -160,12 +160,12 @@ export function nearestAspect(size: { w: number; h: number } | null): ImageAspec
 
 /** Palavras de produto comuns (além do cardápio e dos pratos já vistos na biblioteca). */
 const PRODUCT_WORDS =
-  "burgers?|burguers?|hamb[uú]rguer(?:es|s)?|hamb[uú]rgueres|lanches?|sandu[ií]ches?|x[- ](?:salada|bacon|tudo|egg|burguer|burger|frango|calabresa|picanha)|cheese ?(?:burgers?|burguers?|salada|bacon)?|smash(?:es)?|pizzas?|pratos?|comidas?|bolos?|doces?|tortas?|sorvetes?|a[çc]a[ií]|past[eé]is|pastel|salgados?|coxinhas?|batatas?|fritas|milk ?shakes?|bebidas?|drinks?|cervejas?|chopps?|refrigerantes?|refris?|sucos?|caf[eé]s?|p[aã]es|p[aã]o|produtos?|pe[çc]as?|roupas?|camisetas?|vestidos?|t[eê]nis|sapatos?|bolsas?|perfumes?|cosm[eé]ticos?|joias?|brigadeiros?|esfihas?|marmitas?|sushis?|temakis?|espetos?|carnes?|picanha|costela|frango|por[çc][ãa]o|por[çc][õo]es|onion ?rings?|an[ée]is de cebola|nuggets?|hot ?dogs?|cachorro[- ]quentes?|fries|french fries|wings?|asinhas?|tacos?|burritos?|nachos?|waffles?|pancakes?|panquecas?|cupcakes?|cookies?|brownies?|donuts?|rosquinhas?|croissants?|sandwich(?:es)?|smoothies?|shakes?|cocktails?|coquet[ée]is";
+  "burgers?|burguers?|hamb[uú]rguer(?:es|s)?|hamb[uú]rgueres|lanches?|sandu[ií]ches?|x[- ](?:salada|bacon|tudo|egg|burguer|burger|frango|calabresa|picanha)|cheese ?(?:burgers?|burguers?|salada|bacon)?|smash(?:es)?|pizzas?|pratos?|comidas?|bolos?|doces?|tortas?|sorvetes?|a[çc]a[ií]|past[eé]is|pastel|salgados?|coxinhas?|batatas?|fritas|milk ?shakes?|bebidas?|drinks?|cervejas?|chopps?|refrigerantes?|refris?|sucos?|caf[eé]s?|p[aã]es|p[aã]o|produtos?|pe[çc]as?|roupas?|camisetas?|vestidos?|t[eê]nis|sapatos?|bolsas?|perfumes?|cosm[eé]ticos?|joias?|brigadeiros?|esfihas?|marmitas?|sushis?|temakis?|espetos?|carnes?|picanha|costela|frango|por[çc][ãa]o|por[çc][õo]es|onion ?rings?|an[ée]is de cebola|nuggets?|hot ?dogs?|cachorro[- ]quentes?|fries|french fries|wings?|asinhas?|burritos?|nachos?|waffles?|pancakes?|panquecas?|cupcakes?|cookies?|brownies?|donuts?|rosquinhas?|croissants?|sandwich(?:es)?|smoothies?|shakes?|cocktails?|coquet[ée]is|trufas?|pudins?|pudim|bombons?|bombom|calzones?|ra[çc][ãa]o|ra[çc][õo]es|petiscos?|coleiras?|queijos?|sobremesas?|empadas?|empadinhas?|quiches?|lasanhas?|macarr[ãa]o|risotos?|saladas?|mousses?|pav[êe]s?|gelatos?|picol[ée]s?|salgadinhos?|esmaltes?|batons?|shampoos?|xampus?|maquiagens?|hidratantes?|s[ée]runs?|perfumaria";
 const GENERIC_PRODUCTS = new RegExp(`(?<![\\p{L}])(?:${PRODUCT_WORDS})(?![\\p{L}])`, "iu");
 
 /** As mesmas palavras, sem acento e sem hífen (para o texto normalizado). */
 const PRODUCT_WORDS_NORM =
-  "burgers?|burguers?|hamburguer(?:es|s)?|lanches?|sanduiches?|x (?:salada|bacon|tudo|egg|burguer|burger|frango|calabresa|picanha)|cheese ?(?:burgers?|burguers?|salada|bacon)?|smash(?:es)?|pizzas?|pratos?|comidas?|bolos?|doces?|tortas?|sorvetes?|acai|pasteis|pastel|salgados?|coxinhas?|batatas?|fritas|milk ?shakes?|bebidas?|drinks?|cervejas?|chopps?|refrigerantes?|refris?|sucos?|cafes?|paes|pao|produtos?|pecas?|roupas?|camisetas?|vestidos?|tenis|sapatos?|bolsas?|perfumes?|cosmeticos?|joias?|brigadeiros?|esfihas?|marmitas?|sushis?|temakis?|espetos?|carnes?|picanha|costela|frango|porcao|porcoes|onion ?rings?|aneis de cebola|nuggets?|hot ?dogs?|cachorro quentes?|fries|french fries|wings?|asinhas?|tacos?|burritos?|nachos?|waffles?|pancakes?|panquecas?|cupcakes?|cookies?|brownies?|donuts?|rosquinhas?|croissants?|sandwich(?:es)?|smoothies?|shakes?|cocktails?|coqueteis";
+  "burgers?|burguers?|hamburguer(?:es|s)?|lanches?|sanduiches?|x (?:salada|bacon|tudo|egg|burguer|burger|frango|calabresa|picanha)|cheese ?(?:burgers?|burguers?|salada|bacon)?|smash(?:es)?|pizzas?|pratos?|comidas?|bolos?|doces?|tortas?|sorvetes?|acai|pasteis|pastel|salgados?|coxinhas?|batatas?|fritas|milk ?shakes?|bebidas?|drinks?|cervejas?|chopps?|refrigerantes?|refris?|sucos?|cafes?|paes|pao|produtos?|pecas?|roupas?|camisetas?|vestidos?|tenis|sapatos?|bolsas?|perfumes?|cosmeticos?|joias?|brigadeiros?|esfihas?|marmitas?|sushis?|temakis?|espetos?|carnes?|picanha|costela|frango|porcao|porcoes|onion ?rings?|aneis de cebola|nuggets?|hot ?dogs?|cachorro quentes?|fries|french fries|wings?|asinhas?|burritos?|nachos?|waffles?|pancakes?|panquecas?|cupcakes?|cookies?|brownies?|donuts?|rosquinhas?|croissants?|sandwich(?:es)?|smoothies?|shakes?|cocktails?|coqueteis|trufas?|pudins?|pudim|bombons?|bombom|calzones?|racao|racoes|petiscos?|coleiras?|queijos?|sobremesas?|empadas?|empadinhas?|quiches?|lasanhas?|macarrao|risotos?|saladas?|mousses?|paves?|gelatos?|picoles?|salgadinhos?|esmaltes?|batons?|shampoos?|xampus?|maquiagens?|hidratantes?|seruns?|perfumaria";
 
 /**
  * Citação do produto que NÃO pede o produto na imagem: "fundo pro post do burger", "promoção de batata",
@@ -173,6 +173,13 @@ const PRODUCT_WORDS_NORM =
  */
 const CONTEXT_BEFORE =
   /\b(post|posts|postagem|promocao|promo|campanha|anuncio|anunciar|divulgar|divulgacao|lancamento|sem|sobre|vender|vendendo|combinar|combina|combine|acompanhar|usar com|junto com)\b/;
+
+/**
+ * QA2-L M4: produto citado como contexto mas descrito como imagem ("promoção da pizza com queijo
+ * derretendo", "post do brigadeiro brilhando") é pedido do produto, não contexto.
+ */
+const VISUAL_AFTER =
+  /\b(derretend\w*|escorrend\w*|recheado\w*|recheada\w*|mostrando|suculent\w*|crocante\w*|brilhando|brilhante\w*|empilhad\w*|fumegante\w*|gratinad\w*|cortad[oa]s?|mordid[oa]s?|close|de perto|em destaque|caprichad\w*|apetitos\w*)\b/;
 
 export type PolicyVerdict = { ok: true } | { ok: false; reason: "produto_inventado" | "sem_foto"; message: string };
 
@@ -203,8 +210,18 @@ export function productSubject(text: string, terms: string[]): string | null {
   for (const h of hits) {
     const before = norm.slice(0, h.index).trim().split(" ").slice(-4).join(" ");
     if (!CONTEXT_BEFORE.test(before)) return h.term;
+    const after = norm.slice(h.index + h.term.length).trim().split(" ").slice(0, 6).join(" ");
+    if (VISUAL_AFTER.test(after)) return h.term;
   }
   return null;
+}
+
+/** Cita algum produto (do cardápio ou genérico), em qualquer posição, mesmo como contexto. */
+export function mentionsProduct(text: string, terms: string[]): boolean {
+  const norm = normalizeTag(text);
+  if (!norm) return false;
+  if (new RegExp(`(?<![a-z0-9])(?:${PRODUCT_WORDS_NORM})(?![a-z0-9])`).test(norm)) return true;
+  return terms.some((t) => t && new RegExp(`(?<![a-z0-9])${escapeRe(t)}(?![a-z0-9])`).test(norm));
 }
 
 /** As três saídas quando pedem para gerar o produto do zero. */
@@ -270,10 +287,14 @@ export const FIDELITY_SCHEMA = {
   required: ["mesmo_produto", "mesmo_enquadramento", "motivo"],
 };
 
-/** Lê a resposta da conferência; qualquer coisa fora do formato reprova (falha fechada). */
-export function fidelityVerdict(raw: unknown): { ok: boolean; motivo: string } {
-  if (!raw || typeof raw !== "object") return { ok: false, motivo: "não deu para conferir a imagem" };
+/**
+ * Lê a resposta da conferência. Fora do formato = null (a conferência não rodou: erro técnico, QA2-C N5, que
+ * descarta e devolve o orçamento); a falha continua fechada (nada é salvo sem conferência).
+ */
+export function fidelityVerdict(raw: unknown): { ok: boolean; motivo: string } | null {
+  if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
+  if (typeof r.mesmo_produto !== "boolean" || typeof r.mesmo_enquadramento !== "boolean") return null;
   const motivo = typeof r.motivo === "string" ? clip(r.motivo, 160) : "";
   return { ok: r.mesmo_produto === true && r.mesmo_enquadramento === true, motivo };
 }
@@ -363,7 +384,9 @@ export function artPrompt(c: ArtContext): string {
  * mostra" lê a descrição, e a arte não mostra produto nenhum.
  */
 export function artDescription(theme: string | undefined, neighborhood: string, terms: string[] = []): string {
-  const t = clip(stripProducts(theme ?? "", terms), 120);
+  // QA2-L N-08: tema que cita produto (mesmo como contexto) não vai para a descrição: a Nina e a trava leem
+  // a descrição e tratariam a arte como foto daquele produto.
+  const t = mentionsProduct(theme ?? "", terms) ? "" : clip(stripProducts(theme ?? "", terms), 120);
   return t.length >= 4
     ? `Arte de fundo gerada por IA (tema: ${t}), com as cores da casa e sem produto.`
     : `Arte de fundo gerada por IA com as cores da casa e o clima de ${neighborhood}, sem produto.`;

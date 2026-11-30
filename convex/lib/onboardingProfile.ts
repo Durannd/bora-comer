@@ -1130,6 +1130,26 @@ export function profileGaps(state: ProfileState): string[] {
   );
 }
 
+/**
+ * QA2-L N-05: os valores SALVOS do perfil para o Assistente ("qual horário tá salvo?" = horário de
+ * funcionamento, não o do resumo diário). O que está "a confirmar" vem marcado.
+ */
+export function profileSavedValues(state: ProfileState): Record<string, string | string[]> {
+  const p = state.profile;
+  const mark = (k: FieldKey, v: string) => (v && state.status[k] === "a_confirmar" ? `${v} (a confirmar)` : v);
+  const out: Record<string, string | string[]> = {};
+  const hours = hoursText(p.hours);
+  out.horario_de_funcionamento = mark("hours", hours) || "não informado";
+  if (p.address) out.endereco = mark("address", p.address);
+  if (p.menu.length) out.o_que_vende = p.menu.map((m) => mark("menu", m));
+  if (p.offers.length) out.ofertas = p.offers;
+  if (p.differentials.length) out.diferenciais = p.differentials;
+  if (p.whatsapp) out.whatsapp = p.whatsapp;
+  if (p.instagram) out.instagram = p.instagram;
+  if (p.audience) out.quem_compra = p.audience;
+  return out;
+}
+
 // ---------- cadastro em dobro (QA O-03) ----------
 
 /** Janela em que o mesmo nome, pela mesma pessoa, é o mesmo cadastro (toque duplo, rede lenta). */

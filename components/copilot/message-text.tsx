@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { stripInternalMarkup } from "@/lib/internalMarkup";
 
 // **negrito** primeiro; depois *itálico* (precisa de letra colada nos dois asteriscos, então "4 * 5" não casa).
 const INLINE = /(\*\*[^*\n]+?\*\*|\*[^*\s](?:[^*\n]*?[^*\s])?\*)/g;
@@ -41,7 +42,8 @@ export function RichText({ text }: { text: string }) {
     );
     list = null;
   };
-  for (const raw of text.split("\n")) {
+  // T10: marcação interna do modelo (<cartao_confirmacao>…) nunca aparece, nem em mensagem antiga gravada.
+  for (const raw of stripInternalMarkup(text).split("\n")) {
     const line = raw.trim();
     const bullet = line.match(/^[-*•]\s+(.*)$/);
     const ordered = line.match(/^\d+[.)]\s+(.*)$/);

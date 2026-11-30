@@ -8,6 +8,7 @@ import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { formatWhenBr } from "@/convex/lib/schedule";
 import { errorMessage } from "@/lib/errors";
+import { stripInternalMarkup } from "@/lib/internalMarkup";
 import { cn } from "@/lib/utils";
 
 type Item = NonNullable<Doc<"chatMessages">["pendingAction"]>;
@@ -27,7 +28,7 @@ export function ConfirmCard({ message }: { message: Doc<"chatMessages"> }) {
   if (!pending || message.status === "gerando") return null;
   const items: Item[] = message.pendingActions?.length ? message.pendingActions : [pending];
   const batch = items.length > 1;
-  const [title, ...rest] = batch ? [`Vou fazer ${items.length} coisas:`] : pending.label.split("\n\n");
+  const [title, ...rest] = batch ? [`Vou fazer ${items.length} coisas:`] : stripInternalMarkup(pending.label).split("\n\n");
   const resolved = items.every((i) => i.outcome);
   const outcome = batch ? undefined : pending.outcome;
 
@@ -94,7 +95,7 @@ export function ConfirmCard({ message }: { message: Doc<"chatMessages"> }) {
             <li key={i} className="bg-background/70 flex items-start gap-2 rounded-lg p-2 text-xs">
               <span className="text-muted-foreground font-medium tabular-nums">{i + 1})</span>
               <span className="min-w-0 flex-1">
-                <span className={cn(item.outcome && "text-muted-foreground")}>{item.label.split("\n\n")[0]}</span>
+                <span className={cn(item.outcome && "text-muted-foreground")}>{stripInternalMarkup(item.label).split("\n\n")[0]}</span>
                 {item.outcome && <ItemOutcome outcome={item.outcome} />}
               </span>
             </li>

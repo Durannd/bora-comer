@@ -51,23 +51,78 @@ export function clichesIn(text: string): string[] {
 
 const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
+// Palavras genéricas demais para provar que a mídia mostra o item (comida e varejo/serviços).
+const GENERIC_ITEM_WORDS = new Set(["burger", "duplo", "casa", "combo", "kit", "pacote", "servico", "produto", "loja"]);
+
+// T10: sinônimos simples (a foto diz "hambúrguer", o cardápio "burger"; "fritas" é a batata frita).
+const SYNONYMS: Record<string, string> = {
+  hamburguer: "burger",
+  hamburger: "burger",
+  burguer: "burger",
+  cheeseburger: "burger",
+  sanduiche: "burger",
+  lanche: "burger",
+  shake: "milkshake",
+  refri: "refrigerante",
+  fritas: "frita",
+};
+
+/** Singular simples do português ("pães" → "pao", "batatas" → "batata", "hambúrgueres" → "hamburguer"). */
+function stem(w: string): string {
+  if (w.length >= 4 && /(?:oes|aes)$/.test(w)) return `${w.slice(0, -3)}ao`;
+  if (w.length > 5 && /(?:res|zes)$/.test(w)) return w.slice(0, -2);
+  if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss")) return w.slice(0, -1);
+  return w;
+}
+
+const tokens = (s: string) =>
+  norm(s)
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .map((w) => SYNONYMS[w] ?? SYNONYMS[stem(w)] ?? stem(w));
+
+// Item que é ingrediente/parte de um prato (pão do burger, molho, queijo): aparece na foto do prato.
+const COMPONENT_WORDS = new Set(["pao", "brioche", "molho", "maionese", "queijo", "cheddar", "catupiry", "bacon", "cebola", "picle", "gergelim", "farofa", "calda", "cobertura"]);
+// Pratos que mostram os ingredientes de cima na foto.
+const HOST_WORDS = new Set(["burger", "smash", "hotdog", "cachorro", "pizza", "batata", "frita", "milkshake", "prato", "porcao"]);
+// "pão de queijo", "pão de alho", "pão de mel" são pratos próprios; "pão de batata" é o pão do burger.
+const BUN_COMPLEMENTS = new Set(["batata", "forma", "hamburguer", "burger", "brioche", "leite"]);
+const CONTAINMENT = new Set(["no", "na", "nos", "nas", "num", "numa", "com", "em", "e"]);
+
+/** O item é só parte do prato que a foto mostra ("Smash no pão brioche da casa" com a foto do smash). */
+function isComponentOfShownDish(itemWords: string[], textTokens: string[], mediaTokens: Set<string>): boolean {
+  if (!itemWords.some((w) => COMPONENT_WORDS.has(w))) return false;
+  if (![...mediaTokens].some((w) => HOST_WORDS.has(w))) return false;
+  // Citado como parte ("no pão brioche", "com cheddar") ou num texto que fala do prato da foto.
+  const asPart = textTokens.some((w, k) => COMPONENT_WORDS.has(w) && itemWords.includes(w) && CONTAINMENT.has(textTokens[k - 1] ?? ""));
+  const talksOfHost = textTokens.some((w) => HOST_WORDS.has(w) && mediaTokens.has(w));
+  return asPart || talksOfHost;
+}
+
 /**
  * Consistência destaque × mídia: cada produto/serviço em destaque (ou prato do cardápio, no nicho de comida)
  * citado no texto precisa aparecer em alguma mídia usada (tags/itens/descrição). Retorna os citados sem imagem.
+ * Compara por palavra (sem acento, singular, sinônimos simples); ingrediente de um prato que a foto mostra
+ * ("pão brioche" do smash) não pede foto própria.
  */
-// Palavras genéricas demais para provar que a mídia mostra o item (comida e varejo/serviços).
-const GENERIC_ITEM_WORDS = new Set(["burger", "hamburguer", "duplo", "casa", "combo", "kit", "pacote", "servico", "produto", "loja"]);
-
 export function dishesWithoutMedia(text: string, menu: string[], mediaTexts: string[]): string[] {
-  const t = norm(text);
-  const media = norm(mediaTexts.join(" "));
+  const textTokens = tokens(text);
+  const textSet = new Set(textTokens);
+  const mediaTokens = new Set(tokens(mediaTexts.join(" ")));
+  const textLine = ` ${textTokens.join(" ")} `;
+  const mediaLine = ` ${tokens(mediaTexts.join(" ")).join(" ")} `;
   return menu.filter((dish) => {
-    const words = norm(dish)
-      .split(/\s+/)
-      .filter((w) => w.length > 3 && !GENERIC_ITEM_WORDS.has(w));
-    const cited = words.length > 0 && words.some((w) => t.includes(w));
-    const shown = words.some((w) => media.includes(w));
-    return cited && !shown;
+    const all = tokens(dish);
+    // "Pão de queijo", "pão de alho": o nome inteiro é o prato (a foto do burger com queijo não mostra).
+    const i = all.indexOf("pao");
+    if (i >= 0 && all[i + 1] === "de" && !BUN_COMPLEMENTS.has(all[i + 2] ?? "")) {
+      const phrase = ` ${all.slice(i, i + 3).join(" ")} `;
+      return textLine.includes(phrase) && !mediaLine.includes(phrase);
+    }
+    const words = all.filter((w) => w.length > 3 && !GENERIC_ITEM_WORDS.has(w));
+    const cited = words.length > 0 && words.some((w) => textSet.has(w));
+    if (!cited || words.some((w) => mediaTokens.has(w))) return false;
+    return !isComponentOfShownDish(all, textTokens, mediaTokens);
   });
 }
 

@@ -344,13 +344,15 @@ describe("telegram · copiloto", () => {
     await t.mutation(internal.copilot.patchMessage, {
       messageId,
       status: "ok",
-      content: "Anoto <script>x</script> no diário de hoje.",
+      content: "Anoto <script>x</script> no diário de hoje: 2 < 3.",
       pendingAction: { tool: "registrar_no_diario", args: '{"texto":"x"}', label: "Anotar & guardar" },
     });
     await drain(t);
     // T9: o texto da resposta vai dentro do cartão (uma mensagem só).
     const sent = calls.filter((c) => c.method === "sendMessage" && String(c.body.chat_id) === String(OWNER_TG)).slice(-1);
-    expect(String(sent[0].body.text)).toContain("&lt;script&gt;");
+    // T10: marcação nunca chega ao dono (some no patchMessage); o resto do texto é escapado para o HTML do Telegram.
+    expect(String(sent[0].body.text)).not.toMatch(/script/);
+    expect(String(sent[0].body.text)).toContain("2 &lt; 3");
     const keyboard = (sent[0].body.reply_markup as { inline_keyboard: Array<Array<{ callback_data: string }>> }).inline_keyboard;
     const data = keyboard.flat().map((b) => b.callback_data);
     expect(data).toEqual([`ok:${messageId}`, `no:${messageId}`]);

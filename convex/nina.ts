@@ -7,6 +7,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { isFoodNiche } from "./lib/niche";
 import { clichesIn, dishesWithoutMedia, inventedPromises } from "./lib/guards";
+import { buildRationale } from "./lib/postWarnings";
 import { knowledgeBlock, liftLabel } from "./lib/learning";
 import { summarizeLearnings } from "./lib/metricsSource";
 import { OBJECTIVE_LABEL, planFormat, STRUCTURE, type FormatPlan } from "./lib/formatPlan";
@@ -589,7 +590,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       ].filter(Boolean);
       const usedDiary = diary.count > 0 && (brief.startsWith("Destaque do dia") || usesDiary(fullText, diary.tags));
       const base = usedDiary ? `📓 Baseado no diário de hoje. ${script.rationale}` : script.rationale;
-      const rationale = warnings.length ? `⚠️ Revise: o texto ${warnings.join("; ")}. ${base}` : base;
+      const rationale = buildRationale(warnings, base);
       if (warnings.length)
         await ctx.runMutation(internal.runs.log, {
           runId,

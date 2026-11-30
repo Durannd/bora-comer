@@ -7,6 +7,7 @@ import { can, ROLE_INFO, type Capability, type Role } from "./permissions";
 import { EMPTY_LIBRARY_MESSAGE, LIBRARY_ANALYZING_MESSAGE } from "./protect";
 import { CLARIFY_RULES, isBareConfirm, isBareNegative } from "./ambiguity";
 import { WRITING_STYLE } from "./writingStyle";
+import { plural } from "../../lib/plural";
 
 const ROLE_LABEL = Object.fromEntries(Object.entries(ROLE_INFO).map(([k, v]) => [k, v.label])) as Record<Role, string>;
 
@@ -714,9 +715,9 @@ export function summarizeResult(name: string, result: unknown): string {
   if (r.erro) return `não encontrou (${short(r.erro, 60)})`;
   switch (name) {
     case "buscar_avaliacoes":
-      return `consultou ${n("total") ?? 0} avaliações`;
+      return `consultou ${plural(n("total") ?? 0, "avaliação", "avaliações")}`;
     case "resumo_avaliacoes":
-      return `leu o resumo de ${n("total") ?? 0} avaliações`;
+      return `leu o resumo de ${plural(n("total") ?? 0, "avaliação", "avaliações")}`;
     case "concorrentes":
       return `olhou ${n("itens") ?? 0} concorrentes`;
     case "insights":
@@ -726,7 +727,7 @@ export function summarizeResult(name: string, result: unknown): string {
     case "plano_da_semana":
       return `abriu o plano (${n("total") ?? 0} ações)`;
     case "posts_e_metricas":
-      return `consultou ${n("total") ?? 0} posts`;
+      return `consultou ${plural(n("total") ?? 0, "post", "posts")}`;
     case "aprendizados":
       return `leu ${n("itens") ?? 0} aprendizados`;
     case "analytics_instagram":
@@ -751,7 +752,7 @@ export function summarizeResult(name: string, result: unknown): string {
       return "conferiu o que já foi feito";
     case "pedidos_recentes": {
       const running = (r.pedidos as Array<{ status?: string }> | undefined)?.filter((p) => p.status === "em andamento").length ?? 0;
-      return running ? `${running} pedido(s) em andamento` : `conferiu ${n("pedidos") ?? 0} pedidos`;
+      return running ? `${plural(running, "pedido", "pedidos")} em andamento` : `conferiu ${plural(n("pedidos") ?? 0, "pedido", "pedidos")}`;
     }
     case "melhores_horarios":
       return `sugeriu ${n("sugestoes") ?? 0} horários`;

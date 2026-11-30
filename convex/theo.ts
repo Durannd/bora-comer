@@ -13,6 +13,7 @@ import { tenantAction } from "./lib/tenancy";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { firecrawlSearch, hasFirecrawl, type WebResult } from "./lib/sources";
 import { cut, stringList } from "./lib/text";
+import { plural } from "../lib/plural";
 
 const schema = {
   type: "OBJECT",
@@ -149,7 +150,7 @@ async function counterAttackImpl(ctx: ActionCtx, businessId: Id<"businesses">, u
       const objetivo = [
         works ? `O que funciona para ${rival.name}: ${works}.` : "",
         rival.pontoFraco ? `Ponto fraco deles: ${rival.pontoFraco}.` : "",
-        forca ? `Sua força: ${forca.count} avaliações elogiam o ${forca.tema}.` : "",
+        forca ? `Sua força: ${plural(forca.count, "avaliação elogia", "avaliações elogiam")} o ${forca.tema}.` : "",
         `Por que isso te destaca: mostre${forca ? ` o ${forca.tema}` : " o que a casa faz melhor"}${rival.pontoFraco ? " justamente onde o concorrente é criticado" : ""}, sem citar o nome dele nem prometer o que não está cadastrado.`,
       ]
         .filter(Boolean)

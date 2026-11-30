@@ -9,6 +9,7 @@ import { geminiJson, withFallback } from "./lib/gemini";
 import { classifyHeuristic, heuristicReply, replyRules, sanitizeReply } from "./lib/heuristics";
 import { isFoodNiche } from "./lib/niche";
 import { cut, stringList } from "./lib/text";
+import { plural } from "../lib/plural";
 
 const THEME_LIST = [
   "entrega",
@@ -143,7 +144,7 @@ Para concorrentes, sem replyDraft.${knowledgeBlock(knowledge)}`,
       await ctx.runMutation(internal.runs.finish, {
         runId,
         status: "ok",
-        detail: processed ? `${ownProcessed} avaliações e comentários do seu negócio lidos` : "Nada novo para ler",
+        detail: processed ? `${plural(ownProcessed, "avaliação ou comentário do seu negócio lido", "avaliações e comentários do seu negócio lidos")}` : "Nada novo para ler",
       });
       return processed;
     } catch (error) {

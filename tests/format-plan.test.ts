@@ -60,7 +60,9 @@ describe("applyFormatChoice (formato pedido pelo dono)", () => {
     expect(plan.format).toBe("carrossel");
     const forced = applyFormatChoice(plan, "reel", undefined, 6);
     expect(forced.format).toBe("reel");
-    expect(forced.reason).toBe("Formato pedido: Reel (para vender hoje, o plano sugeria carrossel).");
+    expect(forced.reason).toBe("Formato pedido por você: Reel (para vender hoje, o plano sugeria carrossel).");
+    // L25: o contra-ataque escolheu, não o dono.
+    expect(applyFormatChoice(plan, "reel", undefined, 6, "contra_ataque").reason).toMatch(/^Formato escolhido pelo contra-ataque/);
   });
 
   it("pedido que a biblioteca não comporta fica no plano", () => {

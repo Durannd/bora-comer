@@ -17,6 +17,7 @@ import { latestData as instagramLatest } from "./instagram";
 import { preferredHours } from "./lib/instagram";
 import { NICHE_TIMES, postingPlan } from "./lib/postingTimes";
 import { openingHoursFromFacts } from "./lib/openingHours";
+import { noDashes } from "./lib/writingStyle";
 import { integrationStatusList } from "./integrations";
 import { listKnowledge } from "./knowledge";
 import { listData as listCreators } from "./parcerias";
@@ -1049,11 +1050,16 @@ async function describeWrite(
       if (!p || p.businessId !== businessId || !visibleToViewer(p.createdByUserId, userId))
         return { erro: "post não encontrado; use um id de posts_e_metricas" };
       const title = `“${short(p.title, 90)}”`;
-      // F2a (L20): com o render do servidor configurado, aprovar o Reel sem vídeo gera o MP4 e agenda (posts.approvePost).
-      const reelNotReady = p.format === "reel" && (p.render.status !== "pronto" || !p.render.url) && !serverRenderConfigured();
+      const reelNotReady = p.format === "reel" && (p.render.status !== "pronto" || !p.render.url);
       if (tool === "aprovar_post") {
         if (p.status !== "aprovacao") return { erro: `esse post não está aguardando aprovação (status: ${p.status})` };
-        if (reelNotReady) return { erro: `${REEL_VIDEO_MISSING}: abra o Estúdio e clique em Gerar vídeo antes de aprovar` };
+        // F2a (L20): no canal, a prévia gera o MP4 (abaixo); no site, o Aprovar de Posts já gera o vídeo e agenda.
+        if (reelNotReady)
+          return {
+            erro: serverRenderConfigured()
+              ? `${REEL_VIDEO_MISSING}: em Posts, toque em Aprovar no Reel que eu gero o vídeo e deixo agendado`
+              : `${REEL_VIDEO_MISSING}: abra o Estúdio e clique em Gerar vídeo antes de aprovar`,
+          };
         // QA-F1: bloqueado pela trava anti-promessa: aprovar de novo só repetiria o bloqueio.
         const verdict = await promiseVerdictNow({ db }, p);
         if (verdict) return { erro: blockedApproveMessage(verdict.reason) };
@@ -2566,7 +2572,10 @@ export const patchMessage = internalMutation({
     // Streaming: a resposta já concluída nunca é sobrescrita por um pedaço atrasado.
     const current = await ctx.db.get(messageId);
     if (!current || (current.status !== "gerando" && patch.status === undefined)) return;
-    const clean = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
+    // F2a (L29): resposta sem travessão nem meia-risca ("0%–28%" → "0% a 28%").
+    const clean = Object.fromEntries(
+      Object.entries({ ...patch, ...(patch.content !== undefined ? { content: noDashes(patch.content) } : {}) }).filter(([, value]) => value !== undefined),
+    );
     await ctx.db.patch(messageId, clean);
     // Canal externo: a resposta terminou (qualquer saída do respond passa por aqui) → entrega no WhatsApp.
     if (current.status === "gerando" && (patch.status === "ok" || patch.status === "erro")) {

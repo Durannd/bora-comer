@@ -21,6 +21,7 @@ import { hasOwnHourData, slotLabel, suggestSlots } from "./lib/postingTimes";
 import { openingHoursFromFacts } from "./lib/openingHours";
 import { mentionsTheme, themeAskText, themeCore } from "./lib/theme";
 import { publicOffers } from "./lib/serviceRule";
+import { noDashes } from "./lib/writingStyle";
 import { ctaPhone, cut, scrubPlaceholderPhones, stringList } from "./lib/text";
 import { diaryContextBlock, soldOutLast, soldOutMentions, usesDiary } from "./lib/diary";
 import { pickFato, ratioLabel, stripFactRefs, type Dossie, type Fato, type Formato, type Meta } from "./lib/dossie";
@@ -138,6 +139,14 @@ const FALLBACK_PRINCIPLES = { reel: ["gancho_1_5s", "asmr_som", "cta_unico"], ou
 
 const FORMAT_NAME: Record<Formato, string> = { reel: "Reel", carrossel: "carrossel", foto: "foto" };
 
+export type FormatChooser = "dono" | "contra_ataque" | "vera" | "nutricao";
+const CHOOSER_LABEL: Record<FormatChooser, string> = {
+  dono: "Formato pedido por você",
+  contra_ataque: "Formato escolhido pelo contra-ataque (o que funciona para o concorrente)",
+  vera: "Formato escolhido pela Vera (conteúdo-resposta)",
+  nutricao: "Formato escolhido pela série de nutrição",
+};
+
 /**
  * Formato final: pedido explícito (contra-ataque, copiloto) > o que mais rende NESTA página (dossiê, 1,5x+)
  * > plano do funil. Sempre dentro do que a biblioteca permite (Reel 3+ mídias, carrossel 2+).
@@ -147,6 +156,8 @@ export function applyFormatChoice(
   forced: Formato | undefined,
   best: NonNullable<Dossie["instagram"]>["melhorFormato"] | undefined,
   mediaCount: number,
+  /** Quem escolheu o formato (L25): o dono, ou o fluxo que pediu o post (contra-ataque, Vera, série). */
+  chooser: FormatChooser = "dono",
 ): FormatPlan {
   const fits = (f: Formato) => (f === "reel" ? mediaCount >= 3 : f === "carrossel" ? mediaCount >= 2 : mediaCount >= 1);
   // O motivo do funil ("Objetivo: vender hoje → carrossel: …") contradiz o formato pedido: não vai junto.
@@ -155,7 +166,7 @@ export function applyFormatChoice(
       ...plan,
       format: forced,
       structure: STRUCTURE[forced],
-      reason: `Formato pedido: ${FORMAT_NAME[forced]} (para ${OBJECTIVE_LABEL[plan.objective]}, o plano sugeria ${FORMAT_NAME[plan.format]}).`,
+      reason: `${CHOOSER_LABEL[chooser]}: ${FORMAT_NAME[forced]} (para ${OBJECTIVE_LABEL[plan.objective]}, o plano sugeria ${FORMAT_NAME[plan.format]}).`,
     };
   if (!forced && best && best.ratio >= 1.5 && best.format !== plan.format && fits(best.format))
     return {
@@ -335,7 +346,7 @@ export const generate = internalAction({
         : suggestSlots(business.niche, slotNow, { count: 1, occupied, minGapMs: 20 * 3600000, deadline: trend?.deadline, horizonDays: 13, hours })[0];
       const slot = nicheSlot?.at ?? bestSlot(slotNow, trend?.deadline, occupied, ownHours, isFoodNiche(business.niche), hours);
       const slotReason = nicheSlot?.reason ?? (ownData ? "público mais ativo na sua página" : "prazo curto ou agenda cheia: primeiro horário livre");
-      await ctx.runMutation(internal.runs.log, { runId, line: `Horário: ${slotLabel(slot, slotNow)} — ${slotReason}` });
+      await ctx.runMutation(internal.runs.log, { runId, line: `Horário: ${slotLabel(slot, slotNow)}, ${slotReason}` });
       // Formato decidido ANTES da IA (funil por objetivo + mix da semana + o que a biblioteca permite).
       const weekAgo = Date.now() - 7 * 86400000;
       const funnel = planFormat({
@@ -346,7 +357,9 @@ export const generate = internalAction({
         media: library.map((m) => ({ kind: m.kind === "video" ? "video" : "image", own: Boolean(m.storageId) && !m.publicPath })),
         weekFormats: recent.filter((p) => p.createdAt >= weekAgo && p.status !== "rejeitado").map((p) => p.format),
       });
-      const plan = applyFormatChoice(funnel, format, dossie.instagram?.melhorFormato, library.length);
+      const chooser: FormatChooser =
+        source?.kind === "contra_ataque" ? "contra_ataque" : source?.kind === "vera" ? "vera" : source?.kind === "nutricao" ? "nutricao" : "dono";
+      const plan = applyFormatChoice(funnel, format, dossie.instagram?.melhorFormato, library.length, chooser);
       await ctx.runMutation(internal.runs.log, { runId, line: `Formato: ${plan.reason}` });
       // Playbook: só os princípios que casam com o formato escolhido, o objetivo e a origem do post.
       const playbook = selectPrinciples({
@@ -591,13 +604,13 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         audio: { kind: script.audioKind, name: cut(script.audioName, 100) },
         scheduledFor: slot,
         deadline: trend?.deadline,
-        rationale: cut(rationale, 400),
+        rationale: cut(noDashes(rationale), 400),
         principles: validPrincipleIds(script.principios, 4),
         formatPlan: { objective: plan.objective, reason: plan.reason, suggestions: plan.suggestions, trialReel: plan.trialReel },
         ...(diary.guestUserId ? { createdByUserId: diary.guestUserId } : {}),
       });
       if (usedDiary) await ctx.runMutation(internal.nina.markUsedDiary, { postId });
-      await ctx.runMutation(internal.runs.log, { runId, line: `Estilo: ${LOOKS[lookPick.id].label} — ${cut(lookPick.reason, 120)}` });
+      await ctx.runMutation(internal.runs.log, { runId, line: `Estilo: ${LOOKS[lookPick.id].label}: ${cut(lookPick.reason, 120)}` });
       if (doubts.length) await ctx.runMutation(internal.posts.setPromiseReview, { postId, textKey: textKey(gated()), notes: doubts });
       await ctx.runMutation(internal.nina.annotate, {
         postId,
@@ -631,7 +644,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
             await ctx.runMutation(internal.nina.setCharacterScript, { postId, characterScript });
             await ctx.runMutation(internal.runs.log, {
               runId,
-              line: `Personagem: ${characterScript.lines.length ? `${characterScript.lines.length} fala(s)` : "fora deste post"} — ${cut(characterScript.reason, 120)}`,
+              line: `Personagem: ${characterScript.lines.length ? `${characterScript.lines.length} fala(s)` : "fora deste post"}: ${cut(characterScript.reason, 120)}`,
             });
           }
         } catch (error) {

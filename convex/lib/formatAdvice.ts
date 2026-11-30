@@ -192,10 +192,45 @@ export function storyNote(vira: Formato): string {
 
 const joinPt = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join("; ")} e ${xs[xs.length - 1]}`);
 
-export type FormatChoice = { pedido: PedidoFormato; recomendado: Formato };
+/** `aberto` (QA-T5): o dono não disse o formato; `pedido` é só a outra opção oferecida. */
+export type FormatChoice = { pedido: PedidoFormato; recomendado: Formato; aberto?: boolean };
 
 /** Botões da sugestão: [Fazer recomendado, Manter pedido] (cabem nos 20 caracteres do WhatsApp). */
-export const choiceButtons = (c: FormatChoice): [string, string] => [`Fazer ${FORMAT_NAME[c.recomendado]}`, `Manter ${PEDIDO_NAME[c.pedido]}`];
+export const choiceButtons = (c: FormatChoice): [string, string] =>
+  c.aberto
+    ? [`Fazer ${FORMAT_NAME[c.recomendado]}`, `Fazer ${c.pedido === "post" ? "post de foto" : PEDIDO_NAME[c.pedido]}`]
+    : [`Fazer ${FORMAT_NAME[c.recomendado]}`, `Manter ${PEDIDO_NAME[c.pedido]}`];
+
+// ---------- QA-T5 · pedido de post sem formato (foto com legenda, "faz um post") ----------
+
+/**
+ * "faz um post", foto com legenda: o formato não foi dito ("post" genérico conta como não dito, a não ser
+ * que ele fale em foto). A legenda da biblioteca ("Mandei uma foto pela biblioteca…") não conta como "foto".
+ */
+export function formatUnspecified(formato: string | undefined, question: string): boolean {
+  if (!formato || !isPedidoFormato(formato)) return true;
+  if (!question.trim()) return false; // sem a fala do dono (chamada interna): vale o formato passado
+  const asked = question.replace(/^Mandei (?:uma foto|um v[ií]deo) pela biblioteca do \S+ com esta legenda:/i, "");
+  // O modelo pode "decidir" (ex.: Reel na foto com legenda): só vale o formato que o dono escreveu.
+  if (formato === "post") return !/\b(fotos?|imagem|post de foto|foto [uú]nica)\b/i.test(asked);
+  return !NAMES[formato].test(asked);
+}
+
+/** A outra opção para oferecer ao lado do recomendado (o que a biblioteca permite). */
+export function alternativeFormat(rec: Formato, lib: Biblioteca): Formato | null {
+  const allowed = allowedFormats(lib);
+  return (["carrossel", "reel", "foto"] as Formato[]).find((f) => f !== rec && allowed.has(f)) ?? null;
+}
+
+/** "Bora! Para X, sugiro carrossel: <motivo com número>. Prefere carrossel ou post de foto?" */
+export function openSuggestionText(rec: Recomendacao, alt: Formato, tema?: string): string {
+  const t = tema ? temaSemFormato(tema).slice(0, 60) : "";
+  const motivos = rec.motivos.slice(0, 2);
+  const why = motivos.length
+    ? `: ${joinPt(motivos)}`
+    : " (ainda não tenho números da sua página para comparar formatos, vou pelo que costuma render no seu nicho)";
+  return `Bora fazer${t ? ` o post de “${t}”` : " esse post"}! Minha sugestão é ${FORMAT_NAME[rec.recomendado]}${why}. Prefere ${FORMAT_NAME[rec.recomendado]} ou ${FORMAT_NAME[alt]}? Só gero depois da sua escolha.`;
+}
 
 /** Tema sem o formato ("story do smash" → "smash"): o formato vem à parte (e pode ter mudado). */
 export const temaSemFormato = (tema: string) =>

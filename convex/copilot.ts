@@ -36,6 +36,7 @@ import {
   compactJobs,
   compactRecentWork,
   dropFakeButtons,
+  dropMarkupTags,
   dropPhantomProgress,
   dropPrematureDone,
   duplicatePostNotice,
@@ -176,12 +177,28 @@ import { isPraise } from "./lib/triage";
 // S1: jogo de cintura na escolha do formato.
 import { dossieFor } from "./dossie";
 import {
+  ANOTHER_POST_PREFIX,
+  anotherPostQuestion,
+  applyCaptionEdit,
+  asksAnotherPost,
+  captionDiff,
+  destructiveRewrite,
+  explicitPostIntent,
+  offTopicAck,
+  dropSimulatedFollowers,
+  POST_DECISION_TOOLS,
+  refreshDishWarning,
+} from "./lib/chatGuards";
+import {
+  alternativeFormat,
   choiceButtons,
   FORMAT_NAME,
+  formatUnspecified,
   insistsOnFormat,
   isPedidoFormato,
   PEDIDO_OF,
   parseFormatChoice,
+  openSuggestionText,
   recommendFormat,
   storyNote,
   storyTarget,
@@ -845,6 +862,8 @@ async function describeWrite(
   tool: string,
   args: Record<string, unknown>,
   userId?: Id<"users">,
+  /** QA-T5: a mensagem do dono, só na proposta (na confirmação o cartão já foi validado). */
+  question?: string,
 ): Promise<{ label: string; args: Record<string, unknown>; type?: AutonomyType | null } | { erro: string; final?: boolean }> {
   const s = (k: string) => (typeof args[k] === "string" ? (args[k] as string).trim() : "");
   // Papel conferido na proposta E na confirmação (o modelo nunca escolhe o negócio nem o papel).
@@ -1064,7 +1083,9 @@ async function describeWrite(
       if (tool === "publicar_agora") {
         if (p.status !== "agendado") return { erro: "só dá para publicar agora um post já aprovado (agendado)" };
         if (reelNotReady) return { erro: `${REEL_VIDEO_MISSING}: gere no Estúdio primeiro` };
-        return { label: `Publicar AGORA no Instagram (não dá para desfazer): ${title}`, args: { post_id: p._id } };
+        // QA-T5: antecipar tira o post da Agenda: o cartão cita o horário que ele perde.
+        const lost = p.scheduledFor > Date.now() + 5 * 60000 ? ` (em vez de ${formatWhenBr(p.scheduledFor)}: ele sai da Agenda)` : "";
+        return { label: `Publicar AGORA no Instagram (não dá para desfazer): ${title}${lost}`, args: { post_id: p._id } };
       }
       if (tool === "rejeitar_post") {
         if (p.status !== "aprovacao" && p.status !== "agendado") return { erro: "esse post não está na fila" };
@@ -1072,11 +1093,26 @@ async function describeWrite(
       }
       if (p.status === "publicado" || p.status === "rejeitado") return { erro: "esse post já saiu da fila" };
       if (tool === "editar_legenda") {
-        const legenda = s("legenda").slice(0, 2200);
-        if (legenda.length < 10) return { erro: "escreva a legenda completa" };
+        // QA-T5: edição pontual aplicada aqui na legenda atual (o resto fica igual); texto inteiro só em
+        // pedido de reescrever/encurtar/mudar o tom (antes "troca o pão" virou uma frase no lugar de tudo).
+        const edit = { trocar_de: s("trocar_de"), trocar_por: s("trocar_por"), remover: s("remover"), acrescentar: s("acrescentar") };
+        const partial = Boolean(edit.trocar_de || edit.remover || edit.acrescentar);
+        let legenda: string;
+        if (partial) {
+          const applied = applyCaptionEdit(p.caption, edit);
+          if ("erro" in applied) return { erro: applied.erro };
+          legenda = applied.legenda.slice(0, 2200);
+        } else {
+          legenda = s("legenda").slice(0, 2200);
+          if (legenda.length < 10) return { erro: "diga o trecho que muda (trocar_de/trocar_por, remover ou acrescentar) ou escreva a legenda completa" };
+          if (question !== undefined && destructiveRewrite(p.caption, legenda, question))
+            return {
+              erro: "o pedido é pontual: não reescreva a legenda inteira; use trocar_de + trocar_por (ou remover/acrescentar) com o trecho exato da legenda atual",
+            };
+        }
         const promises = inventedPromises(legenda, await profileTextFor(db, businessId));
         if (promises.length) return { erro: `a legenda promete ${promises.join(", ")}, que não está nas ofertas cadastradas` };
-        return { label: `Trocar a legenda de ${title}`, args: { post_id: p._id, legenda } };
+        return { label: `Trocar a legenda de ${title}: ${captionDiff(p.caption, legenda)}`, args: { post_id: p._id, legenda } };
       }
       if (tool === "mudar_estilo") {
         // E2: "deixa mais moderno" / "muda o estilo": estilo dito ou o próximo pelo pedido.
@@ -1398,9 +1434,17 @@ async function executeWrite(
     case "rejeitar_post":
       await rejectPost(ctx, (await ctx.db.get(args.post_id as Id<"posts">))!);
       return "post rejeitado";
-    case "editar_legenda":
-      await ctx.db.patch(args.post_id as Id<"posts">, { caption: args.legenda as string });
-      return "legenda trocada";
+    case "editar_legenda": {
+      // QA-T5: mostra o que mudou e o texto novo; o alerta de prato sem foto é refeito com o texto novo.
+      const post = (await ctx.db.get(args.post_id as Id<"posts">))!;
+      const legenda = args.legenda as string;
+      const fresh = refreshDishWarning(post.rationale, `${legenda} ${post.hook} ${post.takes.map((t) => t.overlay).join(" ")}`);
+      await ctx.db.patch(post._id, { caption: legenda, ...(fresh.rationale !== post.rationale ? { rationale: fresh.rationale } : {}) });
+      const still = fresh.still.length
+        ? `. O alerta continua: nenhuma foto do post mostra ${fresh.still.join(", ")}; se a foto mostra, pode aprovar assim`
+        : "";
+      return `legenda trocada (${captionDiff(post.caption, legenda)}). Ficou assim: “${short(legenda, 320)}”${still}`;
+    }
     case "mudar_estilo": {
       const post = (await ctx.db.get(args.post_id as Id<"posts">))!;
       const id = args.estilo as LookId;
@@ -2270,19 +2314,32 @@ export const proposeWrite = internalQuery({
     const thread = await ctx.db.get(threadId);
     const tenant = thread?.userId ? await membershipOf(ctx, thread.userId, thread.businessId) : null;
     if (!tenant) return { erro: "conversa sem acesso a este negócio", final: true };
-    const checked = await describeWrite(ctx.db, tenant.businessId, tenant.role, tool, parseArgs(args), tenant.userId);
-    if ("erro" in checked) return checked;
-    // Só na proposta (nunca na confirmação, que revalida o próprio cartão): mesmo pedido já aguardando o dono.
     const recent = await ctx.db
       .query("chatMessages")
       .withIndex("by_thread", (q) => q.eq("threadId", threadId))
       .order("desc")
       .take(30);
+    const asked = recent.find((m) => m.role === "user")?.content ?? "";
+    const checked = await describeWrite(ctx.db, tenant.businessId, tenant.role, tool, parseArgs(args), tenant.userId, asked);
+    if ("erro" in checked) return checked;
+    // Só na proposta (nunca na confirmação, que revalida o próprio cartão): mesmo pedido já aguardando o dono.
     const argsJson = JSON.stringify(checked.args);
     if (recent.some((m) => actionsOf(m).some((a) => !a.outcome && a.tool === tool && a.args === argsJson)))
       return {
         erro: "essa mesma proposta já está num cartão acima, esperando a confirmação do dono; lembre-o disso em vez de propor de novo",
       };
+    // QA-T5: mensagem solta ("liberou limite", "kkk") nunca decide post, nem com a autonomia no automático.
+    if (POST_DECISION_TOOLS.test(tool) && asked && !explicitPostIntent(asked))
+      return {
+        erro: "a mensagem do dono não pede nada sobre este post (é comentário ou outro assunto): responda ao que ele disse e não chame aprovar_post, publicar_agora, reagendar_post nem rejeitar_post",
+      };
+    // QA-T5: "publica UM agora também" logo depois de agendar: antecipar o agendado (ele sai da Agenda)
+    // ou fazer outro? Pergunta, com os dois botões, em vez de antecipar sem dizer.
+    if (tool === "publicar_agora" && asksAnotherPost(asked)) {
+      const p = await ctx.db.get(checked.args.post_id as Id<"posts">);
+      if (p?.status === "agendado" && p.scheduledFor > Date.now() + 5 * 60000)
+        return { erro: anotherPostQuestion(short(p.title, 80), formatWhenBr(p.scheduledFor)), final: true };
+    }
     // S1: pediu um formato e os dados apontam outro com folga? Sugere (uma vez por pedido) antes do cartão.
     if (tool === "criar_rascunho_post") {
       const sugestao = await formatSuggestionFor(ctx, tenant.businessId, tenant.userId, parseArgs(args), recent);
@@ -2307,7 +2364,7 @@ function storyLineOf(args: Record<string, unknown>): string | undefined {
 function lastFormatChoiceOf(msg: Doc<"chatMessages"> | undefined): (FormatChoice & { args: string }) | undefined {
   const c = msg?.formatChoice;
   if (!c || !isPedidoFormato(c.pedido) || !["reel", "carrossel", "foto"].includes(c.recomendado)) return undefined;
-  return { pedido: c.pedido, recomendado: c.recomendado as FormatChoice["recomendado"], args: c.args };
+  return { pedido: c.pedido, recomendado: c.recomendado as FormatChoice["recomendado"], args: c.args, ...(c.aberto ? { aberto: true } : {}) };
 }
 
 /**
@@ -2324,10 +2381,13 @@ async function formatSuggestionFor(
   recent: Doc<"chatMessages">[],
 ): Promise<FormatOffer | null> {
   const formato = typeof raw.formato === "string" ? raw.formato.trim() : "";
-  if (!isPedidoFormato(formato) || raw.formato_decidido === true) return null;
+  if (raw.formato_decidido === true) return null;
   if (recent.find((m) => m.role === "assistant" && m.status === "ok")?.formatChoice) return null;
   const question = recent.find((m) => m.role === "user")?.content ?? "";
-  if (insistsOnFormat(question, formato)) return null;
+  // QA-T5: sem formato dito (foto com legenda, "faz um post"), a escolha é do dono: sugestão com o dado
+  // que motiva + as duas opções, e nada é gerado antes da resposta.
+  const open = formatUnspecified(isPedidoFormato(formato) ? formato : undefined, question);
+  if (!open && (!isPedidoFormato(formato) || insistsOnFormat(question, formato))) return null;
   const media = await libraryRows(ctx, businessId, userId);
   const tema = typeof raw.tema === "string" ? raw.tema : undefined;
   const exemplos = new Set(
@@ -2340,16 +2400,21 @@ async function formatSuggestionFor(
       .filter((c) => isExampleOrigin(c.origin))
       .map((c) => c._id as string),
   );
-  const rec = recommendFormat(
-    await dossieFor(ctx, businessId),
-    { formato, tema, objetivo: typeof raw.objetivo === "string" ? raw.objetivo : undefined },
-    libraryOf(media),
-    exemplos,
-  );
-  if (!rec.alternativaAoPedido) return null;
-  const choice: FormatChoice = { pedido: formato, recomendado: rec.recomendado };
+  const lib = libraryOf(media);
+  const objetivo = typeof raw.objetivo === "string" ? raw.objetivo : undefined;
   const { formato_decidido: _skip, ...pedidoArgs } = raw;
   void _skip;
+  if (open) {
+    const rec = recommendFormat(await dossieFor(ctx, businessId), { tema, objetivo }, lib, exemplos);
+    const alt = alternativeFormat(rec.recomendado, lib);
+    if (!alt) return null; // uma opção só (ex.: 1 foto): o próprio cartão é a pergunta
+    const choice: FormatChoice = { pedido: PEDIDO_OF[alt], recomendado: rec.recomendado, aberto: true };
+    return { texto: openSuggestionText(rec, alt, tema), buttons: choiceButtons(choice), choice, args: JSON.stringify(pedidoArgs).slice(0, 1500) };
+  }
+  if (!isPedidoFormato(formato)) return null;
+  const rec = recommendFormat(await dossieFor(ctx, businessId), { formato, tema, objetivo }, lib, exemplos);
+  if (!rec.alternativaAoPedido) return null;
+  const choice: FormatChoice = { pedido: formato, recomendado: rec.recomendado };
   return { texto: suggestionText(rec, { formato, tema }), buttons: choiceButtons(choice), choice, args: JSON.stringify(pedidoArgs).slice(0, 1500) };
 }
 
@@ -2492,7 +2557,7 @@ export const patchMessage = internalMutation({
     pendingActions: v.optional(v.array(v.object({ tool: v.string(), args: v.string(), label: v.string() }))),
     autoDone: v.optional(v.array(v.object({ tool: v.string(), label: v.string(), result: v.string() }))),
     suggestions: v.optional(v.array(v.string())),
-    formatChoice: v.optional(v.object({ pedido: v.string(), recomendado: v.string(), args: v.string() })), // S1
+    formatChoice: v.optional(v.object({ pedido: v.string(), recomendado: v.string(), args: v.string(), aberto: v.optional(v.boolean()) })), // S1
   },
   handler: async (ctx, { messageId, ...patch }) => {
     // Streaming: a resposta já concluída nunca é sobrescrita por um pedaço atrasado.
@@ -2732,6 +2797,8 @@ async function runReadTool(
         conta: s.username ? `@${s.username}` : null,
         data: iso(s.at),
         seguidores: s.followers,
+        // QA-T5: "0 seguidores (dado simulado)" saiu em produção com a conta real conectada.
+        seguidores_fonte: "real (Instagram conectado, followers_count): nunca diga simulado, mesmo se for 0",
         variacao_seguidores: first && first.at < s.at ? { desde: iso(first.at), diferenca: s.followers - first.followers } : null,
         ultimos_28_dias: s.accountInsightsOk
           ? { alcance: s.reach, contas_engajadas: s.engaged, interacoes: s.interactions }
@@ -3134,7 +3201,7 @@ export const respond = internalAction({
       pendingActions?: PendingAction[];
       autoDone?: Array<{ tool: string; label: string; result: string }>;
       suggestions?: string[];
-      formatChoice?: { pedido: string; recomendado: string; args: string };
+      formatChoice?: { pedido: string; recomendado: string; args: string; aberto?: boolean };
     }) => ctx.runMutation(internal.copilot.patchMessage, { messageId, toolCalls: [...toolCalls], ...p });
 
     // P1: a conversa espera "Quando?" (o dono tocou em Agendar): a mensagem é lida como data/hora, sem o
@@ -3209,7 +3276,7 @@ export const respond = internalAction({
       const polish = (text: string) =>
         fixStrayDecimals(
           dropPhantomProgress(
-            dropPrematureDone(dropPhantomCardMention(unbacked(dropFakeButtons(stripIds(text))), Boolean(pending)), Boolean(pending)),
+            dropPrematureDone(dropPhantomCardMention(unbacked(dropFakeButtons(dropMarkupTags(stripIds(text)))), Boolean(pending)), Boolean(pending)),
             Boolean(pending) || autoDone.length > 0 || context.runningJobs > 0 || context.runningAgents > 0,
           ),
         );
@@ -3496,6 +3563,26 @@ export const respond = internalAction({
           answer = ask;
         }
       }
+      // QA-T5: comentário solto ("liberou limite", "kkk", "pera") nunca vira aprovar/publicar/reagendar:
+      // responde e lembra do cartão aberto (que segue valendo).
+      if (proposals.some((p) => POST_DECISION_TOOLS.test(p.tool)) && !explicitPostIntent(question)) {
+        for (const c of toolCalls)
+          if (c.status === "aguardando_confirmacao" && POST_DECISION_TOOLS.test(c.name))
+            Object.assign(c, { status: "recusada", resultSummary: "mensagem solta não é decisão de post" });
+        const kept = proposals.filter((p) => !POST_DECISION_TOOLS.test(p.tool));
+        proposals.length = 0;
+        proposals.push(...kept);
+        pending = proposals[0];
+        if (!proposals.length) answer = offTopicAck(context.lastCardPending ? context.lastCardLabel : undefined);
+      } else if (
+        !proposals.length &&
+        !explicitPostIntent(question) &&
+        toolCalls.some((c) => POST_DECISION_TOOLS.test(c.name) && c.status === "erro") &&
+        /cart[ãa]o|confirm|bot[ãõo]|seguir com o post|aprova|publica/i.test(answer)
+      ) {
+        // A trava da proposta barrou e o modelo ainda falou em seguir/confirmar: resposta honesta e curta.
+        answer = offTopicAck(context.lastCardPending ? context.lastCardLabel : undefined);
+      }
       if (!proposals.length && !autoDone.length && context.lastCardPending && context.lastCardLabel && isBareConfirm(question))
         if (!/cart[ãa]o|confirm/i.test(answer)) answer = PENDING_CARD_REMINDER(context.lastCardLabel);
       if (!answer) answer = emptyAnswerFallback(Boolean(pending), lastWriteError);
@@ -3507,6 +3594,8 @@ export const respond = internalAction({
       const names = toolCalls.map((c) => c.name);
       const suggestions = formatOffer
         ? [...formatOffer.buttons] // S1: no app, as duas escolhas viram chips clicáveis
+        : answer.startsWith(ANOTHER_POST_PREFIX)
+        ? [SUGGESTIONS.antecipar.text, SUGGESTIONS.outro_post.text] // QA-T5
         : pending || names.includes("enviar_previa_whatsapp")
         ? []
         : suggestionsFor({ ...context.suggestState, role: context.role, toolNames: names, question }).map((k) => SUGGESTIONS[k].text);
@@ -3517,7 +3606,12 @@ export const respond = internalAction({
       await patch({
         status: "ok",
         // Só rótulo (conversa privada com o dono): avisa quando o texto cita oferta que não está cadastrada.
-        content: annotatePromises(polish(answer).slice(0, 5600), context.profileText, context.competitorNames) + autoLine,
+        content:
+          annotatePromises(
+            (names.includes("analytics_instagram") ? dropSimulatedFollowers(polish(answer)) : polish(answer)).slice(0, 5600),
+            context.profileText,
+            context.competitorNames,
+          ) + autoLine,
         pendingAction: card,
         ...(proposals.length ? { pendingActions: proposals } : {}),
         ...(autoDone.length ? { autoDone } : {}),

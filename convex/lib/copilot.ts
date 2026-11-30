@@ -251,8 +251,20 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "editar_legenda",
-    description: "Troca a legenda de um post que ainda não foi publicado. Escreva a legenda inteira, sem prometer ofertas não cadastradas.",
-    parameters: obj({ post_id: str("id do post."), legenda: str("Legenda nova completa (até 2200 caracteres).") }, ["post_id", "legenda"]),
+    // QA-T5: edição pontual (trocar/tirar/acrescentar trecho) aplicada pelo servidor na legenda atual.
+    description:
+      "Edita a legenda de um post que ainda não foi publicado. Pedido PONTUAL (trocar uma palavra ou trecho, tirar, acrescentar): use trocar_de + trocar_por, remover ou acrescentar, com o trecho exato da legenda atual (detalhe_post); o resto fica igual. Só use `legenda` (texto inteiro) quando o dono pedir para reescrever, encurtar ou mudar o tom. Nunca prometa ofertas não cadastradas.",
+    parameters: obj(
+      {
+        post_id: str("id do post."),
+        trocar_de: str("Trecho exato da legenda atual que muda (edição pontual)."),
+        trocar_por: str("O que entra no lugar de trocar_de."),
+        remover: str("Trecho exato da legenda atual para tirar."),
+        acrescentar: str("Texto para acrescentar no fim da legenda."),
+        legenda: str("Legenda nova completa (até 2200 caracteres): só para reescrever, encurtar ou mudar o tom."),
+      },
+      ["post_id"],
+    ),
     write: true,
     perm: "conteudo_criar",
   },
@@ -455,6 +467,17 @@ export function buildFunctionDeclarations(tools: ToolDef[] = TOOLS) {
 }
 
 // QA-T4 · fluxo de postagem: casos em que o modelo real dava uma volta a mais ou respondia outra coisa.
+// QA-T5: regras das falhas de produção de 29/11 (marcação crua, comentário solto virando aprovação,
+// "publica um agora" antecipando o agendado, legenda reescrita inteira, seguidores "simulados").
+const T5_RULES = [
+  "Nunca escreva marcação, tags ou XML (<cartao…>, <acao>…) no texto: o cartão com botões só existe quando você CHAMA a ferramenta de escrita. Sem chamar, não fale em cartão nem em botões.",
+  'Mensagem que não responde ao cartão aberto (comentário, recado para a equipe, "liberou limite", "kkk", "pera", pergunta de outro assunto) NÃO é confirmação: responda ao que foi dito e não chame aprovar_post, publicar_agora, reagendar_post nem rejeitar_post. Só "sim/pode/ok/aprova/manda" ou um pedido claro sobre o post confirmam.',
+  '"publica UM agora também", "outro", "mais um" depois de agendar = post novo (ou outro da fila), não o que acabou de ser agendado. Na dúvida, pergunte; nunca antecipe um agendado sem o dono citar esse post.',
+  'Pedido de post sem formato ("faz um post", foto mandada com legenda): chame criar_rascunho_post SEM `formato`; o sistema sugere o formato com o dado e o dono escolhe. Foto com legenda não é pedido de aprovar nada.',
+  'Edição de legenda pontual ("troca o pão para brioche", "tira X", "acrescenta Y"): editar_legenda com trocar_de/trocar_por, remover ou acrescentar, copiando o trecho exato de detalhe_post. Texto inteiro em `legenda` só se ele pedir para reescrever, encurtar ou mudar o tom.',
+  "Seguidores do analytics_instagram são reais (mesmo 0): nunca escreva \"simulado\" ao lado de seguidores.",
+].join("\n");
+
 const POST_FLOW_RULES = [
   'Fluxo de post: "me mostra/manda o post X" = chame enviar_previa_whatsapp na hora (sem perguntar "quer ver?"); com dois parecidos, mostre o que ainda espera aprovação.',
   '"Link do post": publicado = o link que posts_e_metricas trouxe; agendado ou esperando OK = diga que ainda não saiu e quando sai (dia e hora), e que o link chega aqui quando publicar. gerar_link_whatsapp é só para "link de WhatsApp/rastreado".',
@@ -513,6 +536,8 @@ export function buildSystemPrompt(
     'Aprovar post: "aprova", "pode postar" (sem dizer quando) = chame aprovar_post SÓ com post_id: o cartão pergunta ao dono quando publicar (agora, agendar ou horário sugerido); não pergunte em texto nem escolha o horário. Se ele já disse quando ("pode postar agora", "agenda pra sexta à noite", "amanhã 12h"), passe isso em `quando` do aprovar_post (post ainda na fila: nunca publicar_agora nem reagendar_post, que são para post já agendado). Diga o nome do post na pergunta curta.',
     // QA-T4: fluxo de postagem pelo chat (eval tests/eval/post-flow): passo a passo sem volta a mais.
     POST_FLOW_RULES,
+    // QA-T5: falhas vistas em produção (29/11) — o servidor também trava cada uma (lib/chatGuards).
+    T5_RULES,
     ...(context.prefs ? [`Preferências do dono (configuração do app, valem sempre): ${context.prefs}`] : []),
     ...(context.recentWork ? [`Feito recentemente: ${wrapUntrusted("feito_recentemente", short(context.recentWork, 600))}`] : []),
     ...(context.diary ? [`Diário de hoje (anotado pelo dono): ${wrapUntrusted("diario", short(context.diary, 400))}`] : []),
@@ -776,7 +801,8 @@ export function windowHistory(messages: StoredMessage[], turns = HISTORY_TURNS, 
   const out: GeminiContent[] = [];
   for (const m of usable.slice(start)) {
     const role = m.role === "user" ? "user" : "model";
-    const text = short(m.content, 2000);
+    // QA-T5: marcação que vazou numa resposta antiga não volta ao modelo (ele copiava de si mesmo).
+    const text = short(m.role === "user" ? m.content : dropMarkupTags(m.content), 2000);
     const last = out[out.length - 1];
     if (last && last.role === role) last.parts.push({ text });
     else out.push({ role, parts: [{ text }] });
@@ -932,12 +958,43 @@ export function dropFakeButtons(text: string): string {
     .trim();
 }
 
+// QA-T5: em produção o modelo escreveu o cartão como marcação no corpo ("Posso seguir com ele?
+// <cartao_confirmacao> <acao>Aprovar post …</acao> </cartao_confirmacao>") e o Telegram mostrou cru. Não há
+// exemplo disso no prompt: ele imita a moldura <dados_nao_confiaveis> dos resultados. Cartão de verdade só
+// sai da ferramenta (pendingAction); qualquer tag no texto sai antes de gravar/enviar.
+const FORMAT_TAGS = new Set(["b", "i", "u", "s", "em", "strong", "code", "pre", "br", "a", "span"]);
+const TAG = /<\/?([a-zA-Z_][\w:-]*)(?:\s[^<>]{0,200})?\/?>/g;
+
+/** Tira tags tipo XML do texto do modelo: bloco inteiro de tag inventada (com o conteúdo); de formatação, só a tag. */
+export function dropMarkupTags(text: string): string {
+  if (!text.includes("<")) return text;
+  let out = text;
+  // Blocos fechados de tag que não é de formatação (o conteúdo é a "ação" do cartão de mentira).
+  for (let i = 0; i < 3; i++) {
+    const next = out.replace(/<([a-zA-Z_][\w:-]*)(?:\s[^<>]{0,200})?>[\s\S]*?<\/\1\s*>/g, (m, name: string) =>
+      FORMAT_TAGS.has(name.toLowerCase()) ? m : " ",
+    );
+    if (next === out) break;
+    out = next;
+  }
+  out = out.replace(TAG, (m, name: string) => (FORMAT_TAGS.has(name.toLowerCase()) ? m : " "));
+  return out
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/ +([.,!?])/g, "$1")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /** Remove a menção a um cartão de confirmação quando nenhuma ação foi proposta de fato. */
 export function dropPhantomCardMention(text: string, hasPending: boolean): string {
   if (hasPending) return text;
   return text
     .replace(/\s*Confirme no cartão( abaixo)?[.!]?/gi, "")
     .replace(/\s*\(?confirme (no|pelo) cartão[^.)]*[.)]?/gi, "")
+    // QA-T5: "Confirme no cartão abaixo" sem cartão de verdade (o Telegram troca por "botões").
+    // Só "abaixo": "no cartão acima" é o cartão de verdade da resposta anterior (lembrete do servidor).
+    .replace(/\s*(?:por favor,?\s*)?confirme (?:nos|pelos) bot[õo]es abaixo(?:, por favor)?[.!]?/gi, "")
+    .replace(/\s*(?:é só )?confirm(?:e|ar) (?:no|pelo) cart[ãa]o abaixo(?:, por favor)?[.!]?/gi, "")
     .trim();
 }
 

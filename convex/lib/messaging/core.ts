@@ -233,7 +233,7 @@ export type ReplyData = {
   status: string;
   pending: { label: string; count: number; irreversible: boolean } | null;
   /** S1: sugestão de formato sem resposta: os botões "Fazer X" / "Manter Y". */
-  formatChoice?: { pedido: string; recomendado: string } | null;
+  formatChoice?: { pedido: string; recomendado: string; aberto?: boolean } | null;
   /** QA-T4: botões de sugestão (chaves do catálogo) para resposta sem nenhum outro botão. */
   suggestions?: string[];
   /** P1: cartão de aprovação sem horário → as 3 opções (horário sugerido já formatado). */
@@ -286,7 +286,11 @@ export function replyMessages(data: ReplyData, messageId: string, provider: Prov
       body: last.text,
       buttons: [
         { id: replyId({ kind: "formato_fazer", format: choice.recomendado }), title: formatChoiceText("formato_fazer", choice.recomendado) },
-        { id: replyId({ kind: "formato_manter", format: choice.pedido }), title: formatChoiceText("formato_manter", choice.pedido) },
+        // QA-T5: sem formato pedido, as duas são opções ("Fazer carrossel" / "Fazer post de foto").
+        {
+          id: replyId({ kind: "formato_manter", format: choice.pedido }),
+          title: choice.aberto ? formatChoiceText("formato_fazer", choice.pedido === "post" ? "foto" : choice.pedido) : formatChoiceText("formato_manter", choice.pedido),
+        },
       ],
     });
   }

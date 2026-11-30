@@ -13,7 +13,10 @@ export type SuggestionKey =
   | "post_hoje"
   | "numeros"
   | "hoje"
-  | "horario";
+  | "horario"
+  // QA-T5: "publica um agora também" com um agendado: antecipar o agendado ou fazer outro.
+  | "antecipar"
+  | "outro_post";
 
 /** text: o que vira mensagem (Telegram e chips do app); short: botão do WhatsApp (até 20 caracteres). */
 export const SUGGESTIONS: Record<SuggestionKey, { text: string; short: string; cap: Capability }> = {
@@ -26,6 +29,8 @@ export const SUGGESTIONS: Record<SuggestionKey, { text: string; short: string; c
   numeros: { text: "Como estão meus números?", short: "Meus números", cap: "copiloto_usar" },
   hoje: { text: "O que eu faço hoje?", short: "O que faço hoje?", cap: "copiloto_usar" },
   horario: { text: "Melhor horário para postar", short: "Melhor horário", cap: "copiloto_usar" },
+  antecipar: { text: "Antecipar o agendado para agora", short: "Antecipar agendado", cap: "conteudo_publicar" },
+  outro_post: { text: "Fazer outro post para agora", short: "Outro post agora", cap: "conteudo_criar" },
 };
 const KEYS = Object.keys(SUGGESTIONS) as SuggestionKey[];
 
@@ -62,6 +67,9 @@ const DONE: Record<SuggestionKey, { tools?: RegExp; asked?: RegExp }> = {
   numeros: { tools: /^(analytics_instagram|aprendizados)$/, asked: /n[úu]meros|m[ée]tricas|como (foi|t[áa]|est[áa])/i },
   hoje: { tools: /^(plano_da_semana|diario_do_dia)$/, asked: /hoje|plano/i },
   horario: { tools: /^(melhores_horarios)$/, asked: /hor[áa]rio/i },
+  // QA-T5: só quando o servidor pede (pergunta "antecipar ou outro?"), nunca na ordem automática.
+  antecipar: {},
+  outro_post: {},
 };
 
 /**

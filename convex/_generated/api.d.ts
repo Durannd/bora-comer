@@ -99,6 +99,7 @@ import type * as lib_musicValidators from "../lib/musicValidators.js";
 import type * as lib_narration from "../lib/narration.js";
 import type * as lib_niche from "../lib/niche.js";
 import type * as lib_nurture from "../lib/nurture.js";
+import type * as lib_onboardingProfile from "../lib/onboardingProfile.js";
 import type * as lib_openingHours from "../lib/openingHours.js";
 import type * as lib_openingHoursText from "../lib/openingHoursText.js";
 import type * as lib_permissions from "../lib/permissions.js";
@@ -280,6 +281,7 @@ declare const fullApi: ApiFromModules<{
   "lib/narration": typeof lib_narration;
   "lib/niche": typeof lib_niche;
   "lib/nurture": typeof lib_nurture;
+  "lib/onboardingProfile": typeof lib_onboardingProfile;
   "lib/openingHours": typeof lib_openingHours;
   "lib/openingHoursText": typeof lib_openingHoursText;
   "lib/permissions": typeof lib_permissions;

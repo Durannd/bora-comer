@@ -70,11 +70,12 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
   const setTab = (aba: Tab) => navigate({ aba });
   const openPost = (id: string | null) => navigate({ aba: tab, post: id });
 
+  const [now] = useState(() => Date.now());
   const pending = posts?.filter((p) => p.status === "aprovacao") ?? [];
   const scheduled = (posts?.filter((p) => p.status === "agendado") ?? []).sort((a, b) => a.scheduledFor - b.scheduledFor);
-  const calendarPosts = posts?.filter((p) => p.status === "agendado" || p.status === "publicado") ?? [];
-  // Contagem do Calendário: posts desta semana (agendados e publicados), como a grade abre.
-  const [now] = useState(() => Date.now());
+  const calendarPosts =
+    posts?.filter((p) => p.status === "agendado" || p.status === "publicado" || (p.status === "aprovacao" && p.scheduledFor >= now)) ?? [];
+  // Contagem da Agenda: posts desta semana (agendados, publicados e sugeridos esperando OK), como a grade abre.
   const thisWeek = bucketWeek(calendarPosts, weekStart(now)).reduce((s, d) => s + d.items.length, 0);
   const shared = { business, ig, profileText, openPostId, onOpenPost: openPost };
 

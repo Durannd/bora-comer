@@ -7,7 +7,8 @@ import type { Doc } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { PostItem } from "./post-card";
 import type { IgState, PostRow } from "./post-meta";
-import { brtParts, bucketWeek, weekStart, type DayKey } from "./week-grid";
+import { agendaWeek } from "@/lib/agenda";
+import { brtParts, weekStart, type DayKey } from "./week-grid";
 
 const WEEKDAY = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 const WEEKDAY_LONG = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"];
@@ -32,13 +33,25 @@ type Props = {
   onGoToQueue: () => void;
 };
 
-/** Semana (seg–dom, fuso de Brasília) com os posts agendados e publicados no dia e horário. */
+/** Semana (seg a dom, fuso de Brasília): agendados e publicados, mais os sugeridos esperando o OK (tracejados). */
 export function StudioCalendar({ posts, business, ig, profileText, openPostId, onOpenPost, onGoToQueue }: Props) {
   const [now] = useState(() => Date.now());
   const [offset, setOffset] = useState(0);
   const today = brtParts(now).key;
   const monday = weekStart(now, offset);
-  const days = useMemo(() => bucketWeek(posts, monday), [posts, monday]);
+  // Agendados/publicados e, junto no mesmo dia, os sugeridos esperando o OK (marcados): QA L19.
+  const agenda = useMemo(() => agendaWeek(posts, monday, now), [posts, monday, now]);
+  const days = useMemo(
+    () =>
+      agenda.scheduled.map((d, i) => ({
+        key: d.key,
+        items: [
+          ...d.items.map((it) => ({ ...it, waiting: false })),
+          ...agenda.waiting[i].items.map((it) => ({ ...it, waiting: true })),
+        ].sort((a, b) => a.time - b.time),
+      })),
+    [agenda],
+  );
   const total = days.reduce((s, d) => s + d.items.length, 0);
 
   const item = (post: PostRow) => (
@@ -61,7 +74,7 @@ export function StudioCalendar({ posts, business, ig, profileText, openPostId, o
             {rangeLabel(days[0].key, days[6].key)}
           </h2>
           <p className="text-muted-foreground text-xs" aria-live="polite">
-            {total === 0 ? "Nada nesta semana" : `${total} ${total === 1 ? "post" : "posts"} nesta semana`} · horário de Brasília
+            {agenda.summary} · horário de Brasília
           </p>
         </div>
         <div className="flex items-center gap-1">
@@ -143,10 +156,14 @@ export function StudioCalendar({ posts, business, ig, profileText, openPostId, o
                     )
                   ) : (
                     <ul className="space-y-2 md:space-y-1.5">
-                      {d.items.map(({ post, label }) => (
-                        <li key={post._id} className="flex items-center gap-2 md:block">
+                      {d.items.map(({ post, label, waiting }) => (
+                        <li
+                          key={post._id}
+                          className={cn("flex items-center gap-2 md:block", waiting && "rounded-lg border border-dashed opacity-80 md:p-0.5")}
+                        >
                           <time className="text-muted-foreground w-11 shrink-0 text-xs tabular-nums md:block md:w-auto md:px-1 md:text-[11px]">
                             {label}
+                            {waiting && <span className="block text-[10px] font-medium">sugerido, falta seu OK</span>}
                           </time>
                           <div className="min-w-0 flex-1">{item(post)}</div>
                         </li>

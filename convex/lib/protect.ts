@@ -37,6 +37,15 @@ export async function consumeBudget(ctx: MutationCtx, businessId: Id<"businesses
   else await ctx.db.insert("usage", { businessId, day, units });
 }
 
+/** Devolve unidades cobradas quando a chamada cara falhou antes de entregar algo (QA-C2 M1). */
+export async function refundBudget(ctx: MutationCtx, businessId: Id<"businesses">, units: number): Promise<void> {
+  const row = await ctx.db
+    .query("usage")
+    .withIndex("by_business_day", (q) => q.eq("businessId", businessId).eq("day", today()))
+    .unique();
+  if (row) await ctx.db.patch(row._id, { units: Math.max(0, row.units - units) });
+}
+
 /** Teto diário por PESSOA para o onboarding conversado antes de o negócio existir (O2). */
 export const ONBOARDING_USER_DAILY_UNITS = 30;
 

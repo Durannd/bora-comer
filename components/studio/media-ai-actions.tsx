@@ -1,36 +1,44 @@
 "use client";
 
-// Imagem com IA (frente I2): selo, "Melhorar esta foto" com antes/depois, "Gerar arte de fundo" e a troca
-// por versão com IA no editor e nas cenas do post. Produto sempre real: a IA melhora a foto real e gera só
-// arte de contexto, nunca o produto. Componentes pequenos, importados pela biblioteca, editor e detalhes.
+// Imagem (frente I2, revista no QA-C2 G1): selo honesto, "Melhorar esta foto" (luz, cor e nitidez nos pixels,
+// sem IA) com antes/depois, "Trocar o fundo com IA" só quando o dono pede (conferido contra a original),
+// "Gerar arte de fundo" e a troca no editor e nas cenas do post. Produto sempre real.
 import { useAction, useQuery } from "convex/react";
-import { Loader2, Palette, Sparkles, Wand2 } from "lucide-react";
+import { Loader2, Palette, Sparkles, SunMedium, Wand2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/hooks/use-business";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { DERIVATION_LABEL, isPoorPhoto, qualityIssuesText } from "@/convex/lib/imageAi";
+import { derivationLabel, FACE_NOTICE, hasPeople, isPoorPhoto, qualityIssuesText } from "@/convex/lib/imageAi";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
 type MediaRow = NonNullable<ReturnType<typeof useQuery<typeof api.media.list>>>[number];
 
-const POLICY = "O produto fica igualzinho: a IA só cuida de luz, nitidez, fundo e enquadramento. Nada é inventado.";
+const POLICY = "Ajusta só a luz, a cor e a nitidez da sua foto, sem IA: mesmo enquadramento, produto igualzinho.";
+const BG_POLICY = "Trocar o fundo usa IA. Depois de gerar, a Nina confere com a original: se o produto ou o enquadramento mudar, a imagem é descartada.";
 const ART_POLICY = "A arte usa as cores e o estilo da casa, o bairro e o tema. Ela nunca mostra o produto: produto só aparece em foto real.";
 
 /** Selo da imagem com IA e aviso de foto fraca (na legenda do item da biblioteca). */
 export function MediaAiBadge({ m }: { m: MediaRow }) {
-  if (m.derivation === "melhorada_ia" || m.derivation === "arte_ia")
+  const label = derivationLabel(m);
+  if (label) {
+    const ai = m.enhancement !== "luz_cor";
     return (
-      <p className="text-ember mb-0.5 flex items-center gap-1 text-[10px] font-medium" title="Imagem feita com IA a partir dos dados da casa">
-        <Sparkles className="size-3" aria-hidden="true" /> {DERIVATION_LABEL[m.derivation]}
+      <p
+        className="text-ember mb-0.5 flex items-center gap-1 text-[10px] font-medium"
+        title={ai ? "Imagem feita ou editada com IA" : "Mesma foto, com luz e cor ajustadas (sem IA)"}
+      >
+        {ai ? <Sparkles className="size-3" aria-hidden="true" /> : <SunMedium className="size-3" aria-hidden="true" />} {label}
       </p>
     );
+  }
   if (m.status === "pronto" && isPoorPhoto(m)) {
     const what = qualityIssuesText(m.qualityIssues);
     return (
@@ -54,12 +62,12 @@ function Quota({ businessId }: { businessId: Id<"businesses"> }) {
   );
 }
 
-function BeforeAfter({ before, after }: { before?: string | null; after?: string | null }) {
+function BeforeAfter({ before, after, afterLabel }: { before?: string | null; after?: string | null; afterLabel: string }) {
   return (
     <div className="grid grid-cols-2 gap-2">
       {[
         ["Antes (original)", before],
-        ["Depois (melhorada por IA)", after],
+        [`Depois (${afterLabel.toLowerCase()})`, after],
       ].map(([label, url]) => (
         <figure key={label} className="space-y-1">
           <div className="aspect-[4/5] overflow-hidden rounded-lg bg-stone-900">
@@ -88,8 +96,8 @@ export function MediaAiActions({ m, className }: { m: MediaRow; className?: stri
     <>
       <button
         className={className}
-        title={enhanced ? "Ver antes e depois" : "Melhorar esta foto com IA"}
-        aria-label={enhanced ? `Ver antes e depois de ${m.filename}` : `Melhorar ${m.filename} com IA`}
+        title={enhanced ? "Ver antes e depois" : "Melhorar esta foto"}
+        aria-label={enhanced ? `Ver antes e depois de ${m.filename}` : `Melhorar ${m.filename}`}
         onClick={() => setOpen(true)}
       >
         <Wand2 className="size-3.5" />
@@ -108,13 +116,15 @@ function EnhanceDialog({ m, onClose }: { m: MediaRow; onClose: () => void }) {
   const source = media?.find((x) => x._id === sourceId) ?? (m.derivation === "melhorada_ia" ? undefined : m);
   const result = resultId ? media?.find((x) => x._id === resultId) : undefined;
   const issues = qualityIssuesText(source?.qualityIssues);
+  const [bg, setBg] = useState<string | null>(null);
+  const people = source ? hasPeople(source) : false;
 
-  async function run() {
+  async function run(fundo?: string) {
     setBusy(true);
     try {
-      const out = await enhance({ mediaId: m._id });
+      const out = await enhance({ mediaId: m._id, ...(fundo ? { fundo } : {}) });
       setResultId(out.mediaId);
-      toast.success("Foto melhorada. A original continua na biblioteca.");
+      toast.success(fundo ? "Fundo trocado e conferido. A original continua na biblioteca." : "Luz e cor ajustadas. A original continua na biblioteca.");
     } catch (e) {
       toast.error(errorMessage(e, "Não consegui melhorar a foto agora."));
     } finally {
@@ -126,11 +136,11 @@ function EnhanceDialog({ m, onClose }: { m: MediaRow; onClose: () => void }) {
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{resultId ? "Antes e depois" : "Melhorar esta foto com IA"}</DialogTitle>
-          <DialogDescription>{POLICY}</DialogDescription>
+          <DialogTitle>{resultId ? "Antes e depois" : "Melhorar esta foto"}</DialogTitle>
+          <DialogDescription>{bg !== null ? BG_POLICY : POLICY}</DialogDescription>
         </DialogHeader>
         {resultId ? (
-          <BeforeAfter before={source?.url} after={result?.url} />
+          <BeforeAfter before={source?.url} after={result?.url} afterLabel={(result && derivationLabel(result)) ?? "ajustada"} />
         ) : (
           <div className="space-y-2">
             <div className="mx-auto aspect-[4/5] w-40 overflow-hidden rounded-lg bg-stone-900">
@@ -144,8 +154,21 @@ function EnhanceDialog({ m, onClose }: { m: MediaRow; onClose: () => void }) {
                 A Nina viu: foto {issues}.{source?.qualityNote ? ` ${source.qualityNote}` : ""}
               </p>
             )}
-            <p className="text-muted-foreground text-xs">Vira uma foto nova com o selo Melhorada por IA. A original fica.</p>
-            <Quota businessId={m.businessId} />
+            {people && <p className="text-sm text-amber-700 dark:text-amber-400">{FACE_NOTICE}</p>}
+            {bg === null ? (
+              <p className="text-muted-foreground text-xs">
+                Vira uma foto nova com o selo Luz e cor ajustadas, sem custo. A original fica. Quer outro fundo?{" "}
+                <button type="button" className="text-ember underline" onClick={() => setBg("")} disabled={busy}>
+                  Trocar o fundo com IA
+                </button>
+              </p>
+            ) : (
+              <div className="space-y-1">
+                <Label htmlFor="ai-bg">Qual fundo?</Label>
+                <Input id="ai-bg" value={bg} maxLength={200} placeholder="Ex.: mesa de madeira clara" onChange={(e) => setBg(e.target.value)} />
+                <Quota businessId={m.businessId} />
+              </div>
+            )}
           </div>
         )}
         <DialogFooter>
@@ -156,9 +179,15 @@ function EnhanceDialog({ m, onClose }: { m: MediaRow; onClose: () => void }) {
               <Button variant="ghost" onClick={onClose} disabled={busy}>
                 Voltar
               </Button>
-              <Button className="bg-ember hover:bg-ember/90 text-white" onClick={() => void run()} disabled={busy}>
-                {busy ? <Loader2 className="animate-spin" /> : <Wand2 />} {busy ? "Melhorando, leva uns 20 s…" : "Melhorar foto"}
-              </Button>
+              {bg === null ? (
+                <Button className="bg-ember hover:bg-ember/90 text-white" onClick={() => void run()} disabled={busy}>
+                  {busy ? <Loader2 className="animate-spin" /> : <SunMedium />} {busy ? "Ajustando…" : "Ajustar luz e cor"}
+                </Button>
+              ) : (
+                <Button className="bg-ember hover:bg-ember/90 text-white" onClick={() => void run(bg.trim())} disabled={busy || bg.trim().length < 3}>
+                  {busy ? <Loader2 className="animate-spin" /> : <Wand2 />} {busy ? "Trocando e conferindo, leva uns 30 s…" : "Trocar o fundo com IA"}
+                </Button>
+              )}
             </>
           )}
         </DialogFooter>
@@ -296,7 +325,7 @@ export function SlideAiSwap({
     try {
       const out = await enhance({ mediaId: current._id });
       onUse(out.mediaId);
-      toast.success("Foto melhorada no slide. A original continua na biblioteca.");
+      toast.success("Luz e cor ajustadas no slide. A original continua na biblioteca.");
     } catch (e) {
       toast.error(errorMessage(e, "Não consegui melhorar a foto agora."));
     } finally {
@@ -306,11 +335,11 @@ export function SlideAiSwap({
 
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-2">
-      <p className="text-muted-foreground w-full text-xs">Com IA (o produto nunca é inventado):</p>
+      <p className="text-muted-foreground w-full text-xs">Melhorar a foto (sem IA) ou arte de fundo com IA (o produto nunca é inventado):</p>
       {canEnhance && (
         <Button size="sm" variant="outline" className="max-md:min-h-11" onClick={() => void improve()} disabled={busy}>
           {busy ? <Loader2 className="animate-spin" /> : <Wand2 />}{" "}
-          {busy ? "Melhorando…" : existing ? "Usar versão melhorada" : "Versão melhorada"}
+          {busy ? "Ajustando…" : existing ? "Usar versão melhorada" : "Ajustar luz e cor"}
           {current && isPoorPhoto(current) && !busy && <span className="text-amber-700 dark:text-amber-400"> (recomendado)</span>}
         </Button>
       )}
@@ -353,7 +382,7 @@ export function PostScenesAi({
     setBusy(i);
     try {
       await enhance({ mediaId: post.takes[i].mediaId as Id<"media">, postId: post._id, take: i });
-      toast.success(`Cena ${i + 1} trocada pela versão melhorada.`);
+      toast.success(`Cena ${i + 1} trocada pela versão com luz e cor ajustadas.`);
     } catch (e) {
       toast.error(errorMessage(e, "Não consegui melhorar a foto agora."));
     } finally {
@@ -364,7 +393,7 @@ export function PostScenesAi({
   return (
     <details className="rounded-xl border p-3 text-sm">
       <summary className="cursor-pointer font-medium">
-        <Sparkles className="text-ember mr-1 inline size-4" aria-hidden="true" /> Melhorar fotos com IA
+        <Sparkles className="text-ember mr-1 inline size-4" aria-hidden="true" /> Melhorar fotos
       </summary>
       <p className="text-muted-foreground mt-1 text-xs">{POLICY}</p>
       <ul className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">

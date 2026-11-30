@@ -33,7 +33,8 @@ import { PEDIDO_OF, recommendFormat } from "./lib/formatAdvice"; // S1
 import { isExampleOrigin } from "./lib/copilot";
 import type { Etapa } from "./lib/nurture";
 import { contentKind, planCharacterScript, reelExtrasFor } from "./lib/reelCharacter";
-import { originForNina, photoChoiceNote, preferEnhanced } from "./lib/imageAi";
+import { isPoorPhoto, originForNina, photoChoiceNote, preferEnhanced } from "./lib/imageAi";
+import { createAiImage } from "./imageAi";
 import { LOOKS, pickLook } from "./lib/looks";
 import { brandKitPrompt } from "./lib/brandKit";
 import type { ReelExtras } from "./lib/render";
@@ -596,11 +597,22 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       const usedDiary = diary.count > 0 && (brief.startsWith("Destaque do dia") || usesDiary(fullText, diary.tags));
       const base = usedDiary ? `📓 Baseado no diário de hoje. ${script.rationale}` : script.rationale;
       const built = buildRationale(warnings, base);
-      // I2: foto fraca no post → a Nina pede a versão melhorada (produto igual) e avisa no "por quê".
-      const photo = photoChoiceNote(
-        takes.map((t) => library.find((m) => m._id === t.mediaId)),
-        hasGemini(),
-      );
+      // QA-C2 (A1/G1): foto fraca no post → a Nina ajusta luz e cor AGORA (nos pixels, sem IA, sem custo) e só
+      // depois escreve no "por quê" o que aconteceu de fato. Não deu: o "por quê" ensina a melhorar na mão.
+      const originals = takes.map((t) => library.find((m) => m._id === t.mediaId));
+      const poor = originals.findIndex((m) => m !== undefined && isPoorPhoto(m));
+      let fixed = false;
+      if (poor >= 0) {
+        try {
+          const out = await createAiImage(ctx, { businessId, userId: diary.guestUserId ?? userId ?? null, mode: "melhorar", mediaId: takes[poor].mediaId });
+          takes[poor] = { ...takes[poor], mediaId: out.mediaId };
+          fixed = true;
+        } catch (error) {
+          console.warn("nina.ajusteFoto", (error as Error).message);
+          await ctx.runMutation(internal.runs.log, { runId, line: `Foto: não consegui ajustar a luz da cena ${poor + 1}; avisei no porquê` });
+        }
+      }
+      const photo = photoChoiceNote(originals, fixed);
       const rationale = photo.note ? `${cut(noDashes(built), 398 - photo.note.length)} ${photo.note}` : built;
       if (warnings.length)
         await ctx.runMutation(internal.runs.log, {
@@ -646,14 +658,6 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         ...(diary.guestUserId ? { createdByUserId: diary.guestUserId } : {}),
       });
       if (usedDiary) await ctx.runMutation(internal.nina.markUsedDiary, { postId });
-      if (photo.poorIndex !== null && hasGemini())
-        await ctx.scheduler.runAfter(0, internal.imageAi.autoEnhance, {
-          businessId,
-          userId: diary.guestUserId ?? userId ?? null,
-          postId,
-          take: photo.poorIndex,
-          mediaId: takes[photo.poorIndex].mediaId,
-        });
       await ctx.runMutation(internal.runs.log, { runId, line: `Estilo: ${LOOKS[lookPick.id].label}: ${cut(lookPick.reason, 120)}` });
       if (doubts.length) await ctx.runMutation(internal.posts.setPromiseReview, { postId, textKey: textKey(gated()), notes: doubts });
       await ctx.runMutation(internal.nina.annotate, {

@@ -329,6 +329,9 @@ export default defineSchema({
     qualityNote: v.optional(v.string()),
     derivation: v.optional(v.union(v.literal("original"), v.literal("melhorada_ia"), v.literal("arte_ia"))),
     sourceMediaId: v.optional(v.id("media")),
+    // QA-C2 G1: o que a versão melhorada tem de fato (selo honesto). "luz_cor" = ajuste nos pixels, sem IA;
+    // "fundo_ia" = fundo trocado por IA e conferido contra a original. Sem o campo = melhorada antiga.
+    enhancement: v.optional(v.union(v.literal("luz_cor"), v.literal("fundo_ia"))),
   })
     .index("by_business", ["businessId", "createdAt"])
     .index("by_storage", ["storageId"]),

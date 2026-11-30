@@ -197,7 +197,11 @@ export const TOOLS: ToolDef[] = [
     name: "midias_biblioteca",
     description:
       "Fotos e vídeos da biblioteca do negócio (o que a Nina pode usar nos posts): id, tipo, descrição, produtos/pratos, qualidade, status e origem (própria ou banco de imagens). Traz também faltam_fotos_de: tipos de cena que ainda faltam na galeria; quando fizer sentido, peça ao dono para mandar (pelo chat mesmo).",
-    parameters: obj({ tipo: str("Filtrar por tipo.", ["image", "video"]), ...page }),
+    parameters: obj({
+      tipo: str("Filtrar por tipo.", ["image", "video"]),
+      busca: str('Palavras do que o dono descreveu ("amigos dividindo burger", "vista de cima"): traz as fotos que mais combinam primeiro.'),
+      ...page,
+    }),
   },
   {
     name: "detalhe_post",
@@ -328,9 +332,10 @@ export const TOOLS: ToolDef[] = [
   {
     name: "melhorar_foto",
     description:
-      'Melhora uma foto REAL com IA ("melhora essa foto", "essa ficou escura", "deixa mais bonita"): luz, nitidez, fundo e enquadramento, com o produto idêntico. Vira uma foto NOVA na biblioteca (a original fica) com o selo "melhorada por IA". Sem media_id, usa a foto mais recente. Com post_id + onde, já troca a foto daquela cena. Gasta orçamento e pede confirmação.',
+      'Melhora uma foto REAL ("melhora essa foto", "essa ficou escura", "deixa mais bonita"): ajusta luz, cor e nitidez nos pixels, SEM IA, com o mesmo enquadramento e o produto idêntico (de graça). Só com `fundo` (quando o dono PEDIU outro fundo, "troca o fundo por uma mesa de madeira") o fundo é trocado com IA, gasta orçamento e o resultado é conferido contra a original. Vira uma foto NOVA na biblioteca (a original fica). Sem media_id, usa a foto mais recente; ache a foto pelo que o dono descreveu com midias_biblioteca(busca). Com post_id + onde, já troca a foto daquela cena. Pede confirmação.',
     parameters: obj({
       media_id: str("id da foto (de midias_biblioteca); vazio = a mais recente."),
+      fundo: str("Só se o dono pediu para trocar o fundo: o fundo novo, nas palavras dele. Vazio = só luz e cor."),
       post_id: str("id do post, quando é para trocar a foto de uma cena."),
       onde: str('Qual slide/cena do post ("2", "capa").'),
     }),
@@ -592,7 +597,8 @@ const T5_RULES = [
 const T6_RULES = [
   'Pedido claro de mudar um post ("muda o texto do 2º slide", "tira a hashtag X", "troca a foto do segundo pela do entregador", "manda pro direct", "tira o 3º slide", "põe o 2º em primeiro", "deixa o reel mais curto", "muda o título"): chame editar_post na hora, sem perguntar antes; um pedido com várias mudanças = várias chamadas no mesmo turno (e aprovar_post por último, se ele pediu para aprovar). Legenda: editar_legenda; "deixa mais curto" num carrossel ou foto = legenda mais curta (editar_legenda com a legenda inteira).',
   'Mudar o formato ("transforma em carrossel") = mudar_formato; "refaz a cena 3" = refazer_cena. Esses dois gastam orçamento e pedem confirmação no cartão.',
-  'Foto ruim ou "melhora essa foto" = melhorar_foto; "faz uma arte de fundo" = gerar_arte. A IA nunca cria o produto do zero: pediram "gera uma foto do X" sem foto real? Chame gerar_arte com o pedido (ela devolve as alternativas) ou ofereça melhorar uma foto real, pedir uma foto ou fazer uma arte sem o produto.',
+  'Foto ruim ou "melhora essa foto" = melhorar_foto (ajusta luz e cor, sem IA); "troca o fundo" = melhorar_foto com fundo; "faz uma arte de fundo" = gerar_arte. Foto descrita ("a dos amigos na mesa"): ache o id com midias_biblioteca(busca) antes de dizer que não achou. A IA nunca cria o produto do zero: pediram "gera uma foto do X"? Chame gerar_arte com o pedido (ela devolve as alternativas: melhorar uma foto real, mandar uma foto ou arte sem o produto). Nunca diga que não sabe ou não pode gerar imagens: você melhora fotos reais, troca o fundo e gera arte de fundo; só não inventa o produto.',
+  "Link para o dono: só o que uma ferramenta devolveu, copiado igual. Nunca invente nem complete domínio (nada de bora-comer.com ou parecido); sem link na ferramenta, diga onde fica no app (ex.: Ajustes > Perfil).",
   "Post publicado não muda por aqui: explique que o Instagram só deixa editar a legenda no próprio app e ofereça fazer um post novo. Post agendado: pode editar, ele continua agendado no mesmo horário.",
   "Nunca escreva para o dono nome de ferramenta, campo ou instrução interna (nada com sublinhado ou entre crases): diga em palavras simples o que fez ou o que falta.",
 ].join("\n");
@@ -1884,4 +1890,10 @@ export function reviseNote(rationale: string): string {
   if (!what) return "Confira o texto antes de aprovar.";
   const clipped = what.length > 180 ? `${what.slice(0, 177).replace(/\s+\S*$/, "")}…` : what;
   return `Confira antes de aprovar: ${clipped}.`;
+}
+
+/** QA-C2 A2: link absoluto do app (APP_URL; SITE_URL é o do Convex Auth). Sem base: null (o modelo não completa domínio). */
+export function appLink(path: string, env: { APP_URL?: string; SITE_URL?: string } = { APP_URL: process.env.APP_URL, SITE_URL: process.env.SITE_URL }): string | null {
+  const base = (env.APP_URL || env.SITE_URL || "").trim().replace(/\/+$/, "");
+  return /^https?:\/\//.test(base) ? `${base}${path.startsWith("/") ? path : `/${path}`}` : null;
 }

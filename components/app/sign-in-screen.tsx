@@ -20,11 +20,22 @@ function currentPath(): string {
 
 /** Tela de entrada: demo de um clique (conta pública) ou link mágico (conta real). */
 export function SignInScreen() {
+  const link = useLinkLogin().state;
+  if (link.status === "exchanging") {
+    return (
+      <div className="text-muted-foreground flex min-h-screen items-center justify-center gap-2 text-sm" role="status">
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Entrando com o link do e-mail…
+      </div>
+    );
+  }
+  // Monta o formulário só depois da troca do link: o e-mail do link que falhou já chega preenchido.
+  return <SignInForm linkFailed={link.status === "failed"} linkEmail={link.status === "failed" ? link.email : null} />;
+}
+
+function SignInForm({ linkFailed, linkEmail }: { linkFailed: boolean; linkEmail: string | null }) {
   const { signIn } = useAuthActions();
   const demo = useDemoSignIn();
-  const link = useLinkLogin();
-  const linkFailed = link.state.status === "failed";
-  const [email, setEmail] = useState(link.state.status === "failed" ? (link.state.email ?? "") : "");
+  const [email, setEmail] = useState(linkEmail ?? "");
   const [code, setCode] = useState("");
   const [checking, setChecking] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -44,7 +55,6 @@ export function SignInScreen() {
       await signIn("resend", { email: clean, redirectTo: currentPath() });
       setSentTo(clean);
       setCode("");
-      link.dismiss();
     } catch (e) {
       setError(errorMessage(e, "Não deu para enviar o link agora. Confira o e-mail e tente de novo."));
     } finally {
@@ -72,14 +82,6 @@ export function SignInScreen() {
     event.preventDefault();
     void demo.enter({ email: demoEmail, password: demoPassword });
   };
-
-  if (link.state.status === "exchanging") {
-    return (
-      <div className="text-muted-foreground flex min-h-screen items-center justify-center gap-2 text-sm" role="status">
-        <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Entrando com o link do e-mail…
-      </div>
-    );
-  }
 
   return (
     <main className="bg-background flex min-h-screen items-center justify-center px-4 py-10">

@@ -1,6 +1,7 @@
 "use client";
 
 import { useAuthActions } from "@convex-dev/auth/react";
+import { useConvexAuth } from "convex/react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { normalizeLoginCode, parseLoginLink, stripLoginParams } from "@/convex/lib/authCode";
 
@@ -15,10 +16,7 @@ export type LinkLoginState =
   | { status: "exchanging"; email: string | null }
   | { status: "failed"; email: string | null };
 
-const LinkLoginContext = createContext<{ state: LinkLoginState; dismiss: () => void }>({
-  state: { status: "idle" },
-  dismiss: () => {},
-});
+const LinkLoginContext = createContext<{ state: LinkLoginState }>({ state: { status: "idle" } });
 
 /** Evita trocar o mesmo código duas vezes (Strict Mode/remontagem contariam tentativa errada). */
 let handledCode: string | null = null;
@@ -26,6 +24,13 @@ let handledCode: string | null = null;
 export function LinkLoginProvider({ children }: { children: ReactNode }) {
   const { signIn } = useAuthActions();
   const [state, setState] = useState<LinkLoginState>({ status: "idle" });
+  const { isAuthenticated } = useConvexAuth();
+
+  // Entrou (pelo código digitado ou de outro jeito): o aviso de link que falhou não volta ao sair.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reação à sessão, não há outro gatilho
+    if (isAuthenticated) setState((s) => (s.status === "failed" ? { status: "idle" } : s));
+  }, [isAuthenticated]);
 
   useEffect(() => {
     const link = parseLoginLink(window.location.search);
@@ -50,7 +55,7 @@ export function LinkLoginProvider({ children }: { children: ReactNode }) {
   }, [signIn]);
 
   return (
-    <LinkLoginContext.Provider value={{ state, dismiss: () => setState({ status: "idle" }) }}>{children}</LinkLoginContext.Provider>
+    <LinkLoginContext.Provider value={{ state }}>{children}</LinkLoginContext.Provider>
   );
 }
 

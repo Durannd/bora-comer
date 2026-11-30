@@ -165,8 +165,8 @@ function SignInForm({ linkFailed, linkEmail }: { linkFailed: boolean; linkEmail:
           <h2 className="mb-1 font-medium">Usar com o meu negócio</h2>
           {linkFailed && !sentTo && (
             <p role="alert" className="bg-muted mb-3 rounded-lg px-3 py-2 text-sm">
-              Este link foi aberto em outro navegador ou já expirou. Volte ao navegador onde pediu e digite o código do e-mail, ou
-              peça um novo link.
+              Este link não vale mais: ele vence em 20 minutos, só funciona uma vez e um pedido novo cancela o anterior. Use o
+              link ou o código do e-mail mais recente, ou peça um novo abaixo.
             </p>
           )}
           {sentTo ? (

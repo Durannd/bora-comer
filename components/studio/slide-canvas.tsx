@@ -84,7 +84,8 @@ export function SlideCanvas({
       className="relative mx-auto my-8 touch-none shadow-sm select-none"
       style={{
         aspectRatio: `${w} / ${h}`,
-        width: `min(calc(100% - 64px), max(240px, calc((100dvh - 340px) * ${w / h})))`,
+        // L23: --slide-chrome é a altura do resto do editor (no computador as miniaturas ficam acima do slide).
+        width: `min(calc(100% - 64px), max(240px, calc((100dvh - var(--slide-chrome, 340px)) * ${w / h})))`,
         background: slide.bg ?? "#23170f",
       }}
       data-testid="slide-canvas"

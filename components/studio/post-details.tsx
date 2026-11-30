@@ -42,6 +42,7 @@ import { EditPostButton } from "./edit-post-button";
 import { GuardChips } from "./guard-chips";
 import { CHANNEL_LABEL, FORMAT_LABEL, ObjectiveBadge, ORIGIN_LABEL, rationaleOf, StatusBadge, type PostRow } from "./post-meta";
 import { PostPreview } from "./post-media";
+import { PostDownloadMenu } from "./post-download-menu";
 import { isPromiseBlockedPost, PromiseBlockActions } from "./promise-block-actions";
 import type { PostActions } from "./use-post-actions";
 
@@ -92,6 +93,8 @@ export function PostActionButtons({
         </Button>
       )}
       {pending && (canPublish || canCreate) && <EditPostButton post={post} business={business} />}
+      {/* Levar a mídia pronta para Status, TikTok etc. (vídeo/imagens + legenda). */}
+      {post.status !== "rejeitado" && <PostDownloadMenu a={a} />}
       {post.status === "agendado" && canPublish && (
         // Publicar é público e não tem volta: um clique perdido no celular não pode ir direto para o Instagram.
         <AlertDialog>

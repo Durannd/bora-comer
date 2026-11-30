@@ -237,7 +237,7 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
               id={`trend-${t._id}`}
               className={cn(
                 "bg-card rise-in flex min-w-0 scroll-mt-24 flex-col rounded-2xl border p-5 transition-shadow",
-                t.status === "usada" && "opacity-70",
+                t.status === "usada" && "bg-muted/40 border-dashed",
                 selected === t._id && "ring-ember shadow-lg ring-2",
               )}
             >

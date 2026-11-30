@@ -88,7 +88,7 @@ function CreatorCard({ creator }: { creator: Doc<"creators"> }) {
   return (
     <article className="rise-in rounded-xl border p-4">
       <header className="mb-2 flex items-start gap-3">
-        <span className="bg-ember-soft text-ember grid size-10 shrink-0 place-items-center rounded-full text-sm font-semibold">
+        <span className="bg-ember-soft grid size-10 text-orange-800 shrink-0 place-items-center rounded-full text-sm font-semibold">
           {creator.name.slice(0, 2).toUpperCase()}
         </span>
         <div className="min-w-0 flex-1">

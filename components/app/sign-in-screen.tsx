@@ -91,6 +91,7 @@ export function SignInScreen() {
                 required
                 value={demoEmail}
                 onChange={(e) => setDemoEmail(e.target.value)}
+                className="max-md:h-11"
               />
             </label>
             <label className="text-sm">
@@ -102,12 +103,13 @@ export function SignInScreen() {
                 required
                 value={demoPassword}
                 onChange={(e) => setDemoPassword(e.target.value)}
+                className="max-md:h-11"
               />
             </label>
             <Button
               type="submit"
               size="lg"
-              className="bg-ember hover:bg-ember/90 w-full text-white"
+              className="bg-ember hover:bg-ember/90 w-full text-white max-md:h-11"
               disabled={busy !== null || !demoEmail.trim() || !demoPassword}
               aria-busy={busy === "demo"}
             >
@@ -124,7 +126,7 @@ export function SignInScreen() {
                 Enviamos um link para <b>{sentTo}</b>. Abra o e-mail neste aparelho e clique em <b>Entrar agora</b>.
               </p>
               <p className="text-muted-foreground mb-3">O link vale por 20 minutos. Não chegou? Confira o spam.</p>
-              <Button variant="outline" size="sm" onClick={() => setSentTo(null)}>
+              <Button variant="outline" size="sm" className="max-md:h-11" onClick={() => setSentTo(null)}>
                 Usar outro e-mail
               </Button>
             </div>
@@ -142,9 +144,16 @@ export function SignInScreen() {
                   placeholder="voce@seunegocio.com.br"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                  className="max-md:h-11"
                 />
               </label>
-              <Button type="submit" variant="outline" disabled={busy !== null || !email.trim()} aria-busy={busy === "email"}>
+              <Button
+                type="submit"
+                variant="outline"
+                className="max-md:h-11"
+                disabled={busy !== null || !email.trim()}
+                aria-busy={busy === "email"}
+              >
                 {busy === "email" ? <Loader2 className="animate-spin" /> : <Mail />} Enviar link de acesso
               </Button>
             </form>

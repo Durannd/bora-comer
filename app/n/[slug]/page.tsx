@@ -67,7 +67,7 @@ export default async function PublicBusinessPage({ params }: Props) {
               <a
                 href={page.whatsappPath}
                 rel="nofollow"
-                className="flex min-h-12 items-center justify-center rounded-full bg-[#1f9d55] px-6 font-semibold text-white shadow-lg shadow-black/10 transition hover:brightness-110"
+                className="flex min-h-12 items-center justify-center rounded-full bg-[#15803d] px-6 font-semibold text-white shadow-lg shadow-black/10 transition hover:brightness-110"
               >
                 {page.food ? "Pedir pelo WhatsApp" : "Chamar no WhatsApp"}
               </a>

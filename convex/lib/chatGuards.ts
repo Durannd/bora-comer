@@ -324,6 +324,27 @@ export function isYesNoQuestion(text: string): boolean {
   return /^(?:(?:e|entao|beleza|certo|ok)[, ]+)?(?:quer que eu|quer que a nina|posso|pode ser|quer (?:aprovar|publicar|agendar|cadastrar|manter|seguir|trocar|mudar|ver|que)|deseja|topa|mando|aprovo|publico|agendo|cadastro|mantenho|sigo|confirma|vamos|bora)\b/.test(q);
 }
 
+/** QA-T8: "Quer que eu aprove esse Reel?", "Posso aprovar o Smash?": a resposta certa é o botão Aprovar. */
+export function isApproveQuestion(text: string): boolean {
+  return isYesNoQuestion(text) && /\baprov\w*/.test(norm(lastQuestion(text)));
+}
+
+/**
+ * QA-T8: "ta bom", "gostei", "ficou top": aprovação em tom de comentário. Sozinha não decide nada (QA-T5),
+ * mas logo depois da prévia pede o botão Aprovar à mão, não um Sim/Não.
+ */
+export function isSoftApproval(text: string): boolean {
+  const t = norm(text)
+    .replace(/[!.,]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return /^(?:(?:ah|ai|nossa|opa|eba|uau|boa)\s)?(?:(?:ta|esta|ficou|ficou muito|ta muito)\s)?(?:bom|boa|otimo|otima|lindo|linda|perfeito|perfeita|massa|show|top|demais|incrivel|maravilhoso|bonito|legal)(?:\s(?:demais|assim|sim|mesmo|hein))?$|^(?:gostei|curti|amei|adorei)(?:\s(?:muito|demais|sim))?$/.test(t);
+}
+
+/** QA-T8: o texto que acompanha o cartão de aprovar aberto por "ta bom" ou pela pergunta do modelo. */
+export const approveAsk = (title: string, channel: boolean) =>
+  `Quer aprovar “${title}”? É só escolher quando publicar ${channel ? "nos botões abaixo" : "no cartão abaixo"}.`;
+
 /** Pergunta "qual post?" (a lista pode vir antes ou depois dela). `publish`: só "qual publicar/aprovar/agendar". */
 export function asksWhichPost(text: string, publish = false): boolean {
   const questions = norm(text)

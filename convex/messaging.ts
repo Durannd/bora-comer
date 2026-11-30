@@ -1146,10 +1146,17 @@ export const processInbound = internalAction({
             throw error;
           }
           const video = mime.startsWith("video/");
-          await reply({ kind: "text", text: saved.duplicate ? duplicateText(video) : mediaReceivedText(video) });
-          // Legenda vira pergunta para o copiloto (se o papel conversa com ele).
+          // QA-T8 (C15): uma confirmação só. A foto nova recebe o "Guardei na sua galeria: parece ser…" da Nina
+          // assim que ela termina de olhar (segundos); o "Recebi" imediato fica para o vídeo (demora mais) e
+          // para a repetida (não há análise).
+          if (saved.duplicate) await reply({ kind: "text", text: duplicateText(video) });
+          else if (video) await reply({ kind: "text", text: mediaReceivedText(video) });
+          else await io.typing(event);
+          // Legenda vira pedido de post para o copiloto só para quem pode criar post (dono, marketing…). Papel
+          // que só manda foto (Operação, a Bia do caixa) não abre conversa: antes vinham "seu papel não permite"
+          // e um cartão de diário junto da confirmação.
           const caption = event.payload.caption?.trim();
-          if (caption && can(current.role, "copiloto_usar")) await ask(captionQuestion(provider, video, caption));
+          if (caption && can(current.role, "copiloto_usar") && can(current.role, "conteudo_criar")) await ask(captionQuestion(provider, video, caption));
           return;
         }
       }

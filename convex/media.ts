@@ -399,7 +399,10 @@ async function markFailed(ctx: MutationCtx, m: Doc<"media">, reason: string): Pr
     await ctx.scheduler.runAfter(0, internal.messaging.sendNotice, {
       provider: m.origin.provider,
       to: m.origin.to,
-      text: `Não consegui guardar ${m.kind === "video" ? "o vídeo" : "a foto"}: ${reason}`,
+      // QA-T8 (C15): o arquivo FICOU na galeria (com o erro na tela); o que falhou foi a leitura da Nina.
+      text: /sumiu/.test(reason)
+        ? `Não consegui guardar ${m.kind === "video" ? "o vídeo" : "a foto"}: ${reason}`
+        : `Guardei ${m.kind === "video" ? "o vídeo" : "a foto"} na galeria, mas não deu para ver o que tem ${m.kind === "video" ? "nele" : "nela"}. ${reason}`,
     });
 }
 

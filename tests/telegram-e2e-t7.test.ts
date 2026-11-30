@@ -362,11 +362,33 @@ describe("QA-T7: achados do chat no Telegram", () => {
     expect(w.buttons().slice(-3)[0]).toBe("Publicar agora");
   });
 
-  it("C03 · 'Quer que eu aprove?' leva Sim/Não, não os atalhos genéricos", async () => {
+  it("C03 + QA-T8 · 'Quer que eu aprove o Smash?' leva o botão de aprovar, não Sim/Não nem atalhos genéricos", async () => {
     const { t, ids } = await setup();
     const w = mockWorld([() => [call("posts_e_metricas", {})], () => [text("Boa! Quer que eu aprove o Smash da semana agora?")]]);
     await linkAsGuest(t, ids);
     await send(t, msg({ text: "ta bom" }));
+    await drain(t);
+    expect(lastButtons(w)[0]).toBe("Publicar agora");
+    expect(lastButtons(w)).not.toContain("Sim");
+    expect((await t.run((ctx) => ctx.db.get(ids.pending)))?.status).toBe("aprovacao");
+  });
+
+  it("QA-T8 · 'ta bom' depois da prévia: o modelo tentou aprovar (barrado) e sai o cartão de aprovar", async () => {
+    const { t, ids } = await setup();
+    const w = mockWorld([() => [call("aprovar_post", { post_id: ids.pending })], () => [text("Anotado!")]]);
+    await linkAsGuest(t, ids);
+    await send(t, msg({ text: "ta bom" }));
+    await drain(t);
+    expect(w.texts(YUKI).join("\n")).toMatch(/Quer aprovar “Smash da semana”\?/);
+    expect(lastButtons(w)[0]).toBe("Publicar agora");
+    expect((await t.run((ctx) => ctx.db.get(ids.pending)))?.status).toBe("aprovacao");
+  });
+
+  it("QA-T8 · pergunta de sim/não que não é aprovar continua com Sim/Não", async () => {
+    const { t, ids } = await setup();
+    const w = mockWorld([() => [call("posts_e_metricas", {})], () => [text("Quer que eu peça à Nina um post novo?")]]);
+    await linkAsGuest(t, ids);
+    await send(t, msg({ text: "e agora" }));
     await drain(t);
     expect(lastButtons(w)).toEqual(["Sim", "Não"]);
   });

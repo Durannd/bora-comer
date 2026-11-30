@@ -22,7 +22,7 @@ import { openingHoursFromFacts } from "./lib/openingHours";
 import { mentionsTheme, themeAskText, themeCore } from "./lib/theme";
 import { publicOffers } from "./lib/serviceRule";
 import { noDashes } from "./lib/writingStyle";
-import { ctaPhone, cut, scrubPlaceholderPhones, stringList } from "./lib/text";
+import { ctaPhone, cut, fixDanglingWhatsapp, scrubPlaceholderPhones, stringList } from "./lib/text";
 import { diaryContextBlock, soldOutLast, soldOutMentions, usesDiary } from "./lib/diary";
 import { pickFato, ratioLabel, stripFactRefs, type Dossie, type Fato, type Formato, type Meta } from "./lib/dossie";
 import { daysSinceUse, rankForRotation, withQueuedUse } from "./lib/rotation";
@@ -50,6 +50,7 @@ import {
   strictFindings,
   strictFindingsIn,
   stripBlocked,
+  finalStrip,
   textKey,
   type GuardProfile,
   type Piece,
@@ -378,7 +379,7 @@ export const generate = internalAction({
         try {
           script = await geminiJson<Script>({
             system: `Você é Nina, social media sênior do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). Público: ${business.audience}. Tom: ${business.tone}. Objetivo: ${business.goal}.${objetivo ? ` Objetivo DESTE post: ${cut(objetivo, 300)}.` : ""} CTAs disponíveis: ${JSON.stringify(business.ctas)}.
-REGRAS ANTI-SLOP: monte o conteúdo SOMENTE com as mídias da biblioteca (referencie pelo índice "media"); nunca proponha imagem ou vídeo gerado por IA; NUNCA prometa desconto, cupom, brinde, frete grátis, "sem taxa"/"sem comissão" ou prazo que não esteja nas OFERTAS VIGENTES abaixo; nada de "link na bio" se o CTA for WhatsApp (use o número); nada de clichês ("venha conferir", "não perca"). O gancho precisa funcionar nos 3 primeiros segundos e conversar com o público local.
+REGRAS ANTI-SLOP: monte o conteúdo SOMENTE com as mídias da biblioteca (referencie pelo índice "media"); nunca proponha imagem ou vídeo gerado por IA; NUNCA prometa desconto, cupom, brinde, "ganhe", frete grátis, "sem taxa"/"sem comissão" ou prazo que não esteja nas OFERTAS VIGENTES abaixo; nada de "link na bio" se o CTA for WhatsApp (use o número); nada de clichês ("venha conferir", "não perca"). O gancho precisa funcionar nos 3 primeiros segundos e conversar com o público local.
 ${themeAsked ? `TEMA PEDIDO PELO DONO (manda): "${cut(themeAsked, 120)}". Título, gancho e legenda são sobre esse assunto, com essas palavras; NUNCA troque por outro prato, produto ou oferta. temaAtendido: true se alguma mídia da biblioteca (descrição, tags ou itens) ou item do cardápio serve a esse assunto; false se não há nada que mostre isso (o sistema pergunta ao dono se ele quer mandar uma foto ou trocar de tema).
 ` : ""}FORMATO OBRIGATÓRIO: ${plan.format} (objetivo: ${plan.objective}). ${plan.structure}
 Takes: use mídias DIFERENTES; o primeiro é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 2 e 3.5. overlay: texto curto na tela (até 6 palavras, pode ser vazio). caption: até 400 caracteres, com quebra de linha, termina com o CTA. hashtags: 3 a 6, locais e de nicho. CTA: priorize WhatsApp quando o objetivo for pedido direto${food ? "; iFood se for conveniência; reserva/visita para salão" : "; visita (ou reserva/agendamento) para ir até a loja"}. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (${food ? "som da chapa/salão" : "som real da loja ou do trabalho"}) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight, aos dados e ao princípio principal. principios: ids do PLAYBOOK que o roteiro realmente aplica (1 a 4).
@@ -513,29 +514,48 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       // QA-F1: a MESMA trava da publicação (regra → cadastro/canal → juiz), sobre o texto como vai ser gravado.
       // Promessa inventada: a Nina reescreve a frase (uma tentativa) antes de pôr na fila — o dono não recebe
       // um post que vai ser bloqueado. O veredito fica no cache e a publicação reaproveita.
-      script.caption = scrubPlaceholderPhones(cut(script.caption, 900));
+      // T8: número de exemplo trocado não deixa a chamada sem verbo ("📲 no nosso WhatsApp do perfil").
+      script.caption = fixDanglingWhatsapp(scrubPlaceholderPhones(cut(script.caption, 900)), script.ctaText);
       script.hook = cut(script.hook, 140);
       const hashtags = stringList(script.hashtags, 6, 40).map((h) => (h.startsWith("#") ? h : `#${h}`));
       const guardProfile = guardProfileOf(business, knowledge);
       const gated = () => publishTextOf({ caption: script.caption, hook: script.hook, hashtags, takes });
       // F2a (L04): além da trava da publicação, a régua estrita da tela (só as ofertas cadastradas; o objetivo
       // "sem comissão" não libera "sem taxa"), sobre o texto que o card mostra (legenda, gancho e CTA).
-      const shown = () => [...piecesOfDraft(script.caption, script.hook, takes), { id: "cta", text: script.ctaText }];
+      const shown = () => [
+        ...piecesOfDraft(script.caption, script.hook, takes),
+        { id: "cta", text: script.ctaText },
+      ];
+      const applyShown = (pieces: Piece[]) => {
+        applyDraftPieces(pieces, script, takes);
+        script.ctaText = cut(pieces.find((p) => p.id === "cta")?.text ?? script.ctaText, 80);
+      };
       let check = await checkPromises(ctx, businessId, gated(), guardProfile);
       let pending = mergeFindings(check.blocked, strictFindingsIn(shown(), guardProfile));
       if (pending.length) {
         const before = [...new Set(pending.map((f) => f.label))];
-        const fixed = await rewritePieces(shown(), pending, guardProfile);
-        applyDraftPieces(fixed, script, takes);
-        script.ctaText = cut(fixed.find((p) => p.id === "cta")?.text || script.ctaText, 80);
-        // Uma retentativa só: o que ainda sobrar da régua estrita sai no corte determinístico (a frase vai embora).
+        const originals = shown();
+        applyShown(await rewritePieces(shown(), pending, guardProfile));
+        // T8 (L04): a 1ª reescrita ainda deixou promessa na régua da tela? Mais uma, mais rígida (palavras
+        // proibidas nomeadas). O que sobrar sai no corte determinístico, com substituto seguro por peça:
+        // o post nunca é gravado com o aviso que a própria Nina provocou.
         const left = strictFindingsIn(shown(), guardProfile);
-        if (left.length) {
-          const cutPieces = stripBlocked(shown(), left);
-          applyDraftPieces(cutPieces, script, takes);
-          const cta = cutPieces.find((p) => p.id === "cta")?.text;
-          script.ctaText = cut(cta && !strictFindings(cta, guardProfile).length ? cta : "Chama no WhatsApp", 80);
-        }
+        if (left.length) applyShown(await rewritePieces(shown(), left, guardProfile, true));
+        // Substituto do gancho: o 1º texto de corte ou o tema, se estiverem limpos; senão o do roteiro base.
+        const clean = (t: string) => Boolean(t.trim()) && !strictFindings(t, guardProfile).length;
+        const hookAlt = [takes.map((t) => t.overlay).find((o) => o.trim()) ?? "", fallbackTitle(brief)].find(clean) ?? "Feito aqui, agora 👀";
+        applyShown(
+          finalStrip(
+            shown(),
+            guardProfile,
+            {
+              gancho: hookAlt,
+              legenda: `${food ? "Feito na hora" : "Feito com cuidado"} aqui no ${business.neighborhood}.`,
+              cta: script.ctaChannel === "whatsapp" ? "Chama no WhatsApp" : script.ctaChannel === "ifood" ? "Peça no iFood" : "Vem pra cá",
+            },
+            originals,
+          ),
+        );
         check = await checkPromises(ctx, businessId, gated(), guardProfile);
         pending = mergeFindings(check.blocked, strictFindingsIn(shown(), guardProfile));
         await ctx.runMutation(internal.runs.log, {
@@ -788,7 +808,7 @@ export const chargeBudget = internalMutation({
 // ---------------------------------------------------------------------------------------------
 
 /** Uma tentativa: o Gemini reescreve só as peças com a frase bloqueada; sem modelo (ou resposta ruim), corta a frase. */
-async function rewritePieces(pieces: Piece[], blocked: PromiseFinding[], profile: GuardProfile): Promise<Piece[]> {
+async function rewritePieces(pieces: Piece[], blocked: PromiseFinding[], profile: GuardProfile, retry = false): Promise<Piece[]> {
   const touched = piecesWith(pieces, blocked);
   if (!touched.length) return pieces;
   let fixed: Piece[] | null = null;
@@ -798,7 +818,7 @@ async function rewritePieces(pieces: Piece[], blocked: PromiseFinding[], profile
         touched,
         await geminiJson<unknown>({
           system: REWRITE_SYSTEM,
-          parts: [{ text: rewritePrompt(touched, blocked, profile) }],
+          parts: [{ text: rewritePrompt(touched, blocked, profile, retry) }],
           schema: REWRITE_SCHEMA as unknown as Record<string, unknown>,
           temperature: 0.3,
           maxOutputTokens: 1500,
@@ -822,9 +842,10 @@ const piecesOfDraft = (caption: string, hook: string, takes: DraftTake[]): Piece
 ];
 function applyDraftPieces(pieces: Piece[], script: { caption: string; hook: string }, takes: DraftTake[]): void {
   const get = (id: string) => pieces.find((p) => p.id === id)?.text;
-  script.caption = cut(get("legenda") || script.caption, 900);
-  // Gancho/texto de corte não ficam vazios: sem a frase, fica o que sobrou ou o original.
-  script.hook = cut(get("gancho") || script.hook, 140);
+  // T8 (L04): peça vazia NÃO volta ao original (o original é o que tinha a promessa); o substituto seguro
+  // vem de finalStrip.
+  script.caption = cut(get("legenda") ?? script.caption, 900);
+  script.hook = cut(get("gancho") ?? script.hook, 140);
   takes.forEach((t, i) => {
     t.overlay = cut(get(`corte${i}`) ?? t.overlay, 60);
   });

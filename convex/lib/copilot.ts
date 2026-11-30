@@ -542,6 +542,12 @@ const T7_RULES = [
   "Narração: não existe ferramenta de narração e ela não é texto do post (nunca mude título, legenda ou slide para \"pôr narração\"). Ela sai sozinha no Reel com a voz do personagem ativo, configurado no Estúdio; sem personagem com voz, o Reel fica só com a legenda. Explique isso e ofereça o caminho (Estúdio). Narração não depende do Facebook nem da Página, e o dono não grava a narração.",
 ].join("\n");
 
+// QA-T8: achados abertos do QA (C11 semana com números; post renomeado achado pelo id).
+const T8_RULES = [
+  '"Como tá/foi a semana", "me diz como tá a semana", "como estão as coisas" = NÚMEROS da semana, mesmo dentro de um pedido com outras tarefas: chame analytics_instagram, posts_e_metricas e resumo_avaliacoes na mesma volta e responda com posts publicados, alcance e avaliações (nota e quantas). plano_da_semana é só para "o que falta fazer/o que tem no plano".',
+  "Post já citado nesta conversa (lista posts_desta_conversa): use o id de lá, mesmo que o dono chame o post pelo título antigo (ele pode ter sido renomeado agora há pouco); não busque de novo pelo título nem diga que não achou.",
+].join("\n");
+
 const POST_FLOW_RULES = [
   'Fluxo de post: "me mostra/manda o post X" = chame enviar_previa_whatsapp na hora (sem perguntar "quer ver?"); com dois parecidos, mostre o que ainda espera aprovação.',
   '"Link do post": publicado = o link que posts_e_metricas trouxe; agendado ou esperando OK = diga que ainda não saiu e quando sai (dia e hora), e que o link chega aqui quando publicar. gerar_link_whatsapp é só para "link de WhatsApp/rastreado".',
@@ -552,7 +558,17 @@ const POST_FLOW_RULES = [
 
 export function buildSystemPrompt(
   business: { name: string; niche: string; neighborhood: string; city: string },
-  context: { recentWork?: string; diary?: string; role?: Role; channel?: string; prefs?: string; now?: number; lastTurn?: string } = {},
+  context: {
+    recentWork?: string;
+    diary?: string;
+    role?: Role;
+    channel?: string;
+    prefs?: string;
+    now?: number;
+    lastTurn?: string;
+    /** QA-T8: posts mexidos nesta conversa (id, título de agora e o antigo). */
+    threadPosts?: string;
+  } = {},
 ): string {
   return [
     ...(context.now !== undefined ? [nowLine(context.now)] : []),
@@ -608,6 +624,9 @@ export function buildSystemPrompt(
     T6_RULES,
     // QA-T7: achados do QA do chat.
     T7_RULES,
+    // QA-T8: semana com números; post renomeado achado pelo id.
+    T8_RULES,
+    ...(context.threadPosts ? [`Posts desta conversa: ${wrapUntrusted("posts_desta_conversa", short(context.threadPosts, 700))}`] : []),
     ...(context.prefs ? [`Preferências do dono (configuração do app, valem sempre): ${context.prefs}`] : []),
     ...(context.recentWork ? [`Feito recentemente: ${wrapUntrusted("feito_recentemente", short(context.recentWork, 600))}`] : []),
     ...(context.diary ? [`Diário de hoje (anotado pelo dono): ${wrapUntrusted("diario", short(context.diary, 400))}`] : []),
@@ -1616,6 +1635,34 @@ export const asksTrackedLink = (question: string): boolean => /\b(?:whats|zap|wp
  * O dono respondeu "ok"/"pode"/"👍" logo depois do aviso "A Nina deixou um post esperando o seu OK: X":
  * a orientação para o modelo chamar aprovar_post daquele post (o cartão pergunta quando publicar).
  */
+/**
+ * QA-T8: posts mexidos nesta conversa (ids das ferramentas, do mais recente ao mais antigo), com o título de
+ * agora e o antigo quando o próprio Boca renomeou ("Título: “A” → “B”"). "Refaz a cena 2 do bastidores"
+ * depois de virar "Chapa pegando fogo" acha o post pelo id, não pelo título que não existe mais.
+ */
+export function threadPostsLine(
+  ids: unknown[],
+  assistantTexts: string[],
+  posts: Array<{ id: string; title: string; status: string; format: string }>,
+): string | undefined {
+  const seen: string[] = [];
+  for (const id of [...ids].reverse()) if (typeof id === "string" && !seen.includes(id) && posts.some((p) => p.id === id)) seen.push(id);
+  if (!seen.length) return undefined;
+  const renames: Array<[string, string]> = [];
+  for (const t of assistantTexts) for (const m of t.matchAll(/T[íi]tulo:\s*“([^”]+)”\s*→\s*“([^”]+)”/g)) renames.push([m[1], m[2]]);
+  const STATUS: Record<string, string> = { aprovacao: "esperando OK", agendado: "agendado", publicado: "publicado", rejeitado: "rejeitado", publicando: "publicando" };
+  return seen
+    .slice(0, 6)
+    .map((id) => {
+      const p = posts.find((x) => x.id === id)!;
+      const old: string[] = [];
+      let cur = p.title;
+      for (const [from, to] of [...renames].reverse()) if (to === cur && !old.includes(from)) old.push((cur = from));
+      return `“${p.title}”${old.length ? ` (antes ${old.map((o) => `“${o}”`).join(", ")})` : ""}, ${p.format}, ${STATUS[p.status] ?? p.status}, post_id=${id}`;
+    })
+    .join("; ");
+}
+
 export function okToPostHint(question: string, lastText: string, shown: Array<{ id: string; title: string }>): string | null {
   if (!isBareConfirm(question) || shown.length !== 1 || !/esperando o seu OK/i.test(lastText)) return null;
   return `O dono respondeu "${question.trim().slice(0, 20)}" ao aviso do post ${shown[0].title}: é o OK desse post. Chame aprovar_post com post_id=${shown[0].id}, sem quando.`;

@@ -107,11 +107,25 @@ export function whatsappRef(phone: string | undefined | null): string {
   return real ? `WhatsApp ${real}` : WHATSAPP_FALLBACK;
 }
 
+/**
+ * T8: depois de trocar o número de exemplo, a chamada pode sobrar sem verbo ("📲 no nosso WhatsApp do perfil",
+ * "WhatsApp: nosso WhatsApp do perfil"). Linha (ou frase) que é só esse pedaço vira chamada inteira, com o
+ * verbo da CTA do post ("Peça pelo…", "Chama no…").
+ */
+export function fixDanglingWhatsapp(text: string, ctaText = ""): string {
+  const verb = /^\s*(pe[çc]a|encomende|reserve|agende|chama|chame|fale|manda|mande)(?!\p{L})/iu.exec(ctaText)?.[1];
+  const lead = verb ? verb.charAt(0).toUpperCase() + verb.slice(1).toLowerCase() : "Chama";
+  const prep = /^(pe[çc]a|encomende|reserve|agende)$/i.test(lead) ? "pelo" : "no";
+  // Começo do texto, da linha ou da frase; enfeite (emoji, seta) opcional; "WhatsApp:" e "no/pelo" opcionais.
+  const fragment = /(^|[.!?…][ \t]+|\n)([^\p{L}\p{N}\n]*?)(?:whatsapp:?[ \t]*)?(?:(?:no|pelo)[ \t]+)?(nosso WhatsApp do perfil)[ \t]*([.!]?)[ \t]*(?=\n|$)/giu;
+  return text.replace(fragment, (_m, before: string, deco: string, ref: string, end: string) => `${before}${deco}${lead} ${prep} ${ref}${end}`);
+}
+
 /** Saneia texto gerado: troca qualquer número de exemplo que o modelo copie por "nosso WhatsApp do perfil". */
 export function scrubPlaceholderPhones(text: string): string {
   return text
-    .replace(/(?:no |pelo |pelo nosso |no nosso )?WhatsApp:?\s*(\+?\d[\d\s().-]{7,}\d)/gi, (m, num: string) =>
+    .replace(/(?:no |pelo |pelo nosso |no nosso )?WhatsApp:?\s*(\(?\+?\d[\d\s().-]{7,}\d)/gi, (m, num: string) =>
       isPlaceholderPhone(num) ? (/^pelo/i.test(m) ? `pelo ${WHATSAPP_FALLBACK}` : `no ${WHATSAPP_FALLBACK}`) : m,
     )
-    .replace(/\+?\d[\d\s().-]{7,}\d/g, (num) => (isPlaceholderPhone(num) && /9999/.test(num.replace(/\D/g, "")) ? WHATSAPP_FALLBACK : num));
+    .replace(/\(?\+?\d[\d\s().-]{7,}\d/g, (num) => (isPlaceholderPhone(num) && /9999/.test(num.replace(/\D/g, "")) ? WHATSAPP_FALLBACK : num));
 }

@@ -201,6 +201,7 @@ npm run build
 | `DAILY_BUDGET_UNITS` | Opcional (padrão 300) | Teto diário de custo |
 | `VISIBILITY_SAMPLES` | Opcional (padrão 2, máx. 5) | Amostras por pergunta da Vera |
 | `INTEGRATIONS_KEY` | **Sim para salvar chaves do cliente** | Chave mestra do cofre (`openssl rand -base64 32`) |
+| `AUTH_DEV_MAGIC_LINK_LOG` | **Só em DEV, nunca em produção** | Com `1`, o link mágico de entrada também é gravado no log do Convex (`npx convex logs`), para testar o cadastro de um negócio novo sem caixa de e-mail. Sem `AUTH_RESEND_KEY`, fica só no log. Ausente = comportamento normal |
 | `GOOGLE_PLACES_API_KEY` | Opcional | Chave do servidor para Places (o dono também pode colar a dele) |
 | `APIFY_TOKEN` | Opcional | Google Maps, Reclame Aqui, iFood via Apify |
 | `PAGESPEED_API_KEY` | Opcional | SEO local (sem chave, cota 0) |

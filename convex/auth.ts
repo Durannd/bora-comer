@@ -32,6 +32,12 @@ const MagicLink = Email({
     if (!runMutation) throw new Error("Contexto do Convex ausente no envio do link.");
     await runMutation(internal.authLimits.consumeEmail, { email });
     const key = process.env.AUTH_RESEND_KEY;
+    // Modo de teste do cadastro (QA N01): SÓ no deployment de desenvolvimento, com AUTH_DEV_MAGIC_LINK_LOG=1
+    // (nunca definida em produção), o link vai para o log do Convex. Sem chave da Resend, fica só no log.
+    if (process.env.AUTH_DEV_MAGIC_LINK_LOG === "1") {
+      console.log(`[DEV] link mágico para ${email}: ${url}`);
+      if (!key) return;
+    }
     if (!key) throw new ConvexError("O envio de e-mail ainda não está ligado neste ambiente. Use a demo por enquanto.");
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",

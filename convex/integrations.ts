@@ -3,10 +3,19 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { encryptSecret, last4, MISSING_KEY_MESSAGE } from "./lib/crypto";
-import { authedQuery, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
+import { tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
 
-/** Quais conectores estão ativos (só booleanos — nunca expõe as chaves). */
-export function integrationStatusList() {
+/** O que o negócio tem conectado (linha do cofre com chave), sem a chave. */
+export type ConnectedRow = { provider: string; connected: boolean };
+
+/**
+ * Quais conectores estão ativos para ESTE negócio (só booleanos, nunca expõe as chaves). O Instagram do
+ * servidor é UMA conta real e só vale para a demo (DEMO_ONLY_PROVIDERS): negócio novo sem conexão própria
+ * aparece "não conectado" na tela e no Assistente.
+ */
+export function integrationStatusList(business: { isDemo?: boolean }, rows: ConnectedRow[]) {
+  const own = (provider: Provider) => rows.some((r) => r.provider === provider && r.connected);
+  const viaServer = (provider: Provider, env: boolean) => env && Boolean(envFallback(provider, business));
   return [
     {
       key: "gemini",
@@ -39,13 +48,13 @@ export function integrationStatusList() {
     {
       key: "instagram",
       label: "Instagram Graph API",
-      connected: Boolean(process.env.IG_USER_ID && process.env.IG_ACCESS_TOKEN),
+      connected: own("instagram") || viaServer("instagram", Boolean(process.env.IG_USER_ID && process.env.IG_ACCESS_TOKEN)),
       note: "Publicação real; sem ele, simulada",
     },
     {
       key: "instagram_fb",
       label: "Músicas do Instagram (Página do Facebook)",
-      connected: Boolean(process.env.IG_FB_USER_ID && process.env.IG_FB_ACCESS_TOKEN),
+      connected: own("instagram_fb") || viaServer("instagram_fb", Boolean(process.env.IG_FB_USER_ID && process.env.IG_FB_ACCESS_TOKEN)),
       note: "Música em alta nos Reels; sem ela, o Reel sai com o som original",
     },
     { key: "gbp", label: "Google Business Profile", connected: false, note: "Produção: OAuth do dono (todas as avaliações + resposta)" },
@@ -53,9 +62,18 @@ export function integrationStatusList() {
   ];
 }
 
-export const status = authedQuery({
+export const status = tenantQuery({
   args: {},
-  handler: async () => integrationStatusList(),
+  handler: async (ctx, { businessId }) => {
+    const rows = await ctx.db
+      .query("integrations")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .collect();
+    return integrationStatusList(
+      ctx.tenant.business,
+      rows.map((r) => ({ provider: r.provider, connected: Boolean(r.cipherText) })),
+    );
+  },
 });
 
 // ---------- Chaves dos clientes (cofre por negócio) ----------

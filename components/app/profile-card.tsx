@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   cleanColors,
+  colorLabel,
   FIELD_LABELS,
   hoursText,
   hoursToRows,
@@ -32,6 +33,7 @@ const LIST_FIELDS: FieldKey[] = ["menu", "offers", "differentials", "competitors
 
 export function displayValue(profile: Profile, key: FieldKey): string {
   if (key === "hours") return hoursText(profile.hours);
+  if (key === "colors") return profile.colors.map(colorLabel).join(" · ");
   const value = profile[key];
   return Array.isArray(value) ? value.join(" · ") : String(value ?? "");
 }
@@ -168,7 +170,19 @@ export function ReviewForm({ state, onChange }: { state: ProfileState; onChange:
                       {required && <span className="text-ember"> *</span>}
                       {LIST_FIELDS.includes(key) && <span className="text-muted-foreground/70"> (um por linha)</span>}
                     </label>
-                    <StatusPill status={st} />
+                    <span className="flex items-center gap-1.5">
+                      {st === "a_confirmar" && (
+                        <button
+                          type="button"
+                          className="text-basil hover:bg-basil/10 inline-flex min-h-7 items-center gap-1 rounded-full px-2 text-[11px] font-medium"
+                          onClick={() => onChange({ profile, status: { ...status, [key]: "entendido" } })}
+                          aria-label={`Confirmar ${FIELD_LABELS[key].toLowerCase()}`}
+                        >
+                          <Check className="size-3" aria-hidden="true" /> Confirmar
+                        </button>
+                      )}
+                      <StatusPill status={st} />
+                    </span>
                   </div>
                   {key === "hours" ? (
                     <>
@@ -195,7 +209,7 @@ export function ReviewForm({ state, onChange }: { state: ProfileState; onChange:
                     <div className="flex items-center gap-2">
                       <Input
                         id={id}
-                        defaultValue={profile.colors.join(", ")}
+                        defaultValue={profile.colors.map((c) => (colorLabel(c) === "cor personalizada" ? c : colorLabel(c))).join(", ")}
                         onBlur={(e) => set("colors", cleanColors(e.target.value.split(/[,;]| e /)))}
                         placeholder="Ex.: vermelho, preto"
                         className="max-md:h-11"
@@ -218,6 +232,21 @@ export function ReviewForm({ state, onChange }: { state: ProfileState; onChange:
                 </div>
               );
             })}
+            {g.fields.includes("whatsapp") && (
+              <div className="text-sm">
+                <label htmlFor="rev-phone" className="text-muted-foreground mb-1 block text-xs">
+                  Outro telefone (fixo)
+                </label>
+                <Input
+                  id="rev-phone"
+                  value={profile.phone}
+                  onChange={(e) => onChange({ profile: { ...profile, phone: e.target.value }, status })}
+                  inputMode="tel"
+                  placeholder="Opcional"
+                  className="max-md:h-11"
+                />
+              </div>
+            )}
           </div>
         </fieldset>
       ))}

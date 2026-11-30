@@ -65,7 +65,8 @@ describe("links e dicas locais", () => {
     expect(h.links.map((l) => l.kind).sort()).toEqual(["ifood", "site"]);
     const s = stateFromHints(h);
     expect(s.status.whatsapp).toBe("a_confirmar");
-    expect(s.status.hours).toBe("a_confirmar");
+    // Horário escrito pelo próprio dono vale como dele (QA O-05): o palpite do modelo não passa por cima.
+    expect(s.status.hours).toBe("entendido");
     expect(s.profile.hours.filter((r) => r.day === 6)).toEqual([{ day: 6, open: 540, close: 1080 }]);
   });
 
@@ -174,7 +175,8 @@ describe("entrevistador", () => {
     const { questions } = fromExtraction({
       perguntas: [{ campo: "instagram", pergunta: "Tem Instagram?", opcoes: ["Sim, é @burgerdoze", "Ainda não tenho"], palpite: "Sim, é @burgerdoze" }],
     });
-    expect(questions[0]).toMatchObject({ options: ["Ainda não tenho"], guess: "" });
+    // Contato: só resposta escrita ("Sim, é este aqui" não diz qual é: QA O-14).
+    expect(questions[0]).toMatchObject({ options: [], guess: "" });
   });
 
   it("horário escrito à mão antes também é trocado pelo novo", () => {

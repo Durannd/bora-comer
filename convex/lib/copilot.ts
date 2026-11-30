@@ -2,7 +2,7 @@
 // compactação dos resultados, janela de histórico e embrulho anti-injeção. Testado em tests/copilot.test.ts.
 import { LOOK_IDS } from "./lookTypes";
 import { isMessagingChannel, PROVIDER_LABEL } from "./messaging/types";
-import { isCompetitorSentence, promisesIn } from "./guards";
+import { isCompetitorSentence, isRegisteredOfferSentence, promisesIn } from "./guards";
 import { can, ROLE_INFO, type Capability, type Role } from "./permissions";
 import { EMPTY_LIBRARY_MESSAGE, LIBRARY_ANALYZING_MESSAGE } from "./protect";
 import { CLARIFY_RULES, isBareConfirm, isBareNegative } from "./ambiguity";
@@ -1209,22 +1209,32 @@ export function dropPhantomCardMention(text: string, hasPending: boolean): strin
 
 const PROMISE_NOTE_PREFIX = "Obs.: não achei";
 
+const REGISTERING_OFFER =
+  /\b(salvar|salvo|salva|cadastrar|cadastro|cadastrada|adicionar|adiciono|anotar|anotei|anoto|registrar|guardar)\b[^.!?]*\b(oferta|base|perfil|cart[aã]o)|\b(oferta|cart[aã]o)\b[^.!?]*\b(salvar|cadastrar|adicionar|anotar|registrar)\b/i;
+
+/** "Promoções vigentes:", "**As promoções que estão valendo são:**": linha curta que só abre uma lista. */
+function isListHeading(sentence: string): boolean {
+  const t = sentence.replace(/[*_#>]/g, "").trim();
+  return /:$/.test(t) && !/\d/.test(t) && t.split(/\s+/).length <= 8;
+}
+
 /**
  * Acrescenta (uma vez) a nota "Obs.: não achei {labels} nas suas ofertas cadastradas…" quando a resposta
  * cita promessa comercial fora do perfil. A palavra "oferta(s)" sozinha não conta (o copiloto fala
  * "suas ofertas cadastradas" o tempo todo), nem porcentagem de métrica ("43% das menções").
  */
-const REGISTERING_OFFER =
-  /\b(salvar|salvo|salva|cadastrar|cadastro|cadastrada|adicionar|adiciono|anotar|anotei|anoto|registrar|guardar)\b[^.!?]*\b(oferta|base|perfil|cart[aã]o)|\b(oferta|cart[aã]o)\b[^.!?]*\b(salvar|cadastrar|adicionar|anotar|registrar)\b/i;
-
 export function annotatePromises(answer: string, profileText: string, competitorNames: string[] = []): string {
   if (!answer || answer.includes(PROMISE_NOTE_PREFIX)) return answer;
   const labels: string[] = [];
-  for (const sentence of answer.split(/(?<=[.!?…])\s+|\n+/)) {
+  const sentences = answer.split(/(?<=[.!?…])\s+|\n+/);
+  // QA O-07: título de lista ("Promoções vigentes:") seguido das ofertas cadastradas não promete nada.
+  const listsOwnOffers = sentences.some((s) => isRegisteredOfferSentence(s, profileText));
+  for (const sentence of sentences) {
     // Frase sobre concorrente ("a Brasa Burger dá cupom") descreve o mercado, não promete nada.
     if (isCompetitorSentence(sentence, competitorNames)) continue;
     // QA-C2 M6: frase sobre CADASTRAR a oferta que o dono contou ("o cartão para salvar essa oferta") não promete.
     if (REGISTERING_OFFER.test(sentence)) continue;
+    if (listsOwnOffers && isListHeading(sentence)) continue;
     for (const l of promisesIn(sentence.replace(/\bofertas?\b/gi, " "), profileText)) if (!labels.includes(l)) labels.push(l);
   }
   if (!labels.length) return answer;

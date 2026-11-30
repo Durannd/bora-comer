@@ -66,6 +66,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "brand.removeTheme": "negocio_editar",
   "brand.suggestFromInstagram": "negocio_editar", // Gemini visão (custo): só quem edita o perfil
   "brand.generateTheme": "negocio_editar",
+  "brand.reset": "negocio_editar", // S-25 voltar ao padrão (na demo recusa: identidade só prévia)
   "businesses.publicPage": "raw",
   "businesses.publicPages": "raw",
   "businesses.publicPageStatus": "read",

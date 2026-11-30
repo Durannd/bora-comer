@@ -69,6 +69,7 @@ import {
   type PromiseFinding,
 } from "./lib/promiseGuard";
 import { openingHoursNote } from "./lib/copilot";
+import { freezeBrandOnApprove } from "./lib/freezeBrand";
 import { dishesWithoutMedia } from "./lib/guards";
 import { recheckRationale } from "./lib/postWarnings";
 
@@ -429,6 +430,8 @@ export async function approvePost(
   // Idempotente: um segundo clique em "Aprovar" não agenda outra publicação.
   if (post.status !== "aprovacao") return { scheduledFor: post.scheduledFor };
   const scheduledFor = opts.now ? Date.now() : (opts.at ?? (await suggestedSlot(ctx, post)).at);
+  // S-03: congela o tema/marca da casa de agora; mudar a identidade depois não muda o aprovado.
+  await freezeBrandOnApprove(ctx, post);
   await ctx.db.patch(postId, {
     status: "agendado",
     scheduledFor,

@@ -6,7 +6,7 @@ import { LOOK_IDS } from "./lib/lookTypes";
 import { LOOKS, nextLook, type LookId } from "./lib/looks";
 import { musicDecision, type Mood } from "./lib/music";
 import { applyMusicChoice } from "./music";
-import { patchBrandKit } from "./brand";
+import { DEMO_BRAND_MESSAGE, patchBrandKit } from "./brand";
 import { brandKitPrompt, identityPatchFromArgs, identitySummary } from "./lib/brandKit";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
@@ -1586,7 +1586,10 @@ async function describeWrite(
       return { label, args: { canal } };
     }
     case "ajustar_identidade": {
-      const r = identityPatchFromArgs(args, (await db.get(businessId))?.brandKit);
+      const owner = await db.get(businessId);
+      // S-11: na demo a identidade é só prévia (patchBrandKit recusa); avisa já, sem cartão de confirmar.
+      if (owner?.isDemo) return { erro: `${DEMO_BRAND_MESSAGE} Diga isso ao visitante e mostre o caminho: Posts, aba Identidade da Casa.` };
+      const r = identityPatchFromArgs(args, owner?.brandKit);
       return "erro" in r ? { erro: r.erro } : { label: r.label, args: r.args };
     }
     case "lembrar_preferencia": {

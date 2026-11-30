@@ -65,6 +65,16 @@ export const slideThemeValidator = v.object({
   showLogo: v.optional(v.boolean()),
 });
 
+/**
+ * Marca do Reel congelada na aprovação (S-03): o que foi aprovado é o que sai, mesmo que a identidade
+ * mude depois. Objeto vazio = aprovado sem identidade confirmada (sai sem marca).
+ */
+export const reelBrandValidator = v.object({
+  brandColor: v.optional(v.string()),
+  brandFonts: v.optional(v.object({ heading: v.string(), body: v.string() })),
+  logoUrl: v.optional(v.string()),
+});
+
 export type SlideTheme = Infer<typeof slideThemeValidator>;
 export type BrandColors = Infer<typeof brandColorsValidator>;
 export type CarouselTheme = Infer<typeof carouselThemeValidator>;

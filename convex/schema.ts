@@ -6,7 +6,7 @@ import { characterScriptValidator, mouthCuesValidator } from "./lib/reelValidato
 import { postAudioValidator } from "./lib/musicValidators";
 import { postLookValidator } from "./lib/lookTypes";
 import { aspectValidator, slideValidator } from "./lib/slides";
-import { brandKitValidator } from "./lib/contracts/brand";
+import { brandKitValidator, reelBrandValidator } from "./lib/contracts/brand";
 import { growthTables } from "./tables/growth";
 import { opsTables } from "./tables/ops";
 
@@ -409,6 +409,8 @@ export default defineSchema({
     // QA-T6: última edição pela conversa (reabre o cartão de aprovação já atualizado) e locução do Reel a refazer.
     editedAt: v.optional(v.number()),
     narrationStale: v.optional(v.boolean()),
+    // S-03 (F4): marca do Reel congelada ao aprovar (cor, fontes, logo); mudar a identidade depois não muda o aprovado.
+    reelBrand: v.optional(reelBrandValidator),
     // F1: quem pediu a publicação (aviso de bloqueio vai SÓ para essa pessoa, nesse canal).
     publishRequest: v.optional(publishRequestValidator),
     // F1: "Publicar mesmo assim" (dono/gerente) — vale só para o texto que estava bloqueado.

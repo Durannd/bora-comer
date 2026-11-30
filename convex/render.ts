@@ -29,8 +29,9 @@ import {
   type SlideMediaInput,
   type SlidesInputProps,
 } from "./lib/render";
-import { deriveThemedSlides, reelBrandOf } from "./lib/brandKit";
-import { normalizeSlides, validateSlides, type Slide } from "./lib/slides";
+import { reelBrandOf } from "./lib/brandKit";
+import { materializeThemedSlides } from "./lib/freezeBrand";
+import type { Slide } from "./lib/slides";
 import { narrationVoice } from "./lib/narration";
 import { loadCharacter, planVoice, reelCharacterInput, reelNarrationInput, scriptOf } from "./lib/reelCharacter";
 import { clichesIn } from "./lib/guards";
@@ -245,26 +246,11 @@ export const ensureSlides = internalMutation({
       // A10: aprovado fora do site (agendado) ainda gera as imagens antes do horário.
       if (post.status !== "rascunho" && post.status !== "aprovacao" && post.status !== "agendado")
         throw new ConvexError("Só dá para gerar slides antes de publicar.");
-      // O tipo da mídia decide o quadro do vídeo (frameAt), como no Estúdio.
-      const takes = await Promise.all(
-        post.takes.map(async (t) => ({ ...t, kind: (await ctx.db.get(t.mediaId))?.kind === "video" ? ("video" as const) : ("image" as const) })),
-      );
-      // E2: com o estilo do post (o mesmo que o editor abre).
-      // S2: com o tema padrão da Identidade da Casa (cores, fontes, logo), igual ao editor.
-      const business = await ctx.db.get(post.businessId);
-      const derived = deriveThemedSlides({ ...post, takes }, business?.brandKit);
-      const clean = normalizeSlides(derived.slides);
-      const error = validateSlides(clean);
-      if (error) throw new ConvexError(error);
-      const resolved = [];
-      for (const s of clean) {
-        const media = s.mediaId ? await ctx.db.get(s.mediaId as Id<"media">) : null;
-        resolved.push(media?.publicPath ? { ...s, publicPath: media.publicPath } : s);
-      }
-      for (const id of post.slideImages ?? []) await ctx.storage.delete(id).catch(() => undefined);
-      await ctx.db.patch(postId, { slides: resolved as NonNullable<Doc<"posts">["slides"]>, aspect: derived.aspect, slideImages: undefined });
-      slides = resolved;
-      aspect = derived.aspect;
+      // E2/S2: com o estilo do post e o tema padrão da Identidade da Casa (o mesmo do editor). Normalmente
+      // os slides já foram congelados na aprovação (lib/freezeBrand); aqui só sobra o caso antigo.
+      const made = await materializeThemedSlides(ctx, post);
+      slides = made.slides;
+      aspect = made.aspect;
     }
     const media: Record<string, SlideMediaInput> = {};
     for (const id of slidesMediaIds(slides)) {
@@ -381,7 +367,8 @@ export const requestReelRender = internalAction({
     const inputProps = reelInputProps({ takes: data.takes, hook: data.post.hook, cta: data.post.cta }, data.handle, {
       brandName: data.brandName,
       // S2: cor, fontes e logo da Identidade da Casa (o mesmo do preview, via reelExtrasFor).
-      ...reelBrandOf(data.brandKit),
+      // S-03: a marca congelada na aprovação vale mais que a identidade atual.
+      ...(data.post.reelBrand ?? reelBrandOf(data.brandKit)),
       ctaUrl: data.ctas ? ctaLink(data.post.cta.channel, data.ctas) : undefined,
       // No sandbox o WebGL é por software (swangle): o 3D custou vários segundos por quadro no teste
       // local, além do teto de 10 min. No servidor vai a miniatura 2D animada; o 3D fica no navegador.

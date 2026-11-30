@@ -6,7 +6,7 @@
 // fraco) a tela vai perguntando. Sugestão só vale nos posts depois de "Usar nos posts" (confirmada).
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { Check, CircleAlert, ImagePlus, AtSign, Link2, Loader2, Plus, Sparkles, Trash2, Upload, X } from "lucide-react";
+import { Check, CircleAlert, Eye, ImagePlus, AtSign, Link2, Loader2, Plus, RotateCcw, RotateCw, Sparkles, Trash2, Upload, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -32,6 +32,7 @@ import {
   type Swatch,
 } from "@/convex/lib/brandKit";
 import type { BrandColors, BrandKit, CarouselTheme } from "@/convex/lib/contracts/brand";
+import { LOGO_MIN_SIDE } from "@/convex/lib/imageSniff";
 import { deriveStyledSlides } from "@/convex/lib/looks";
 import { useCan } from "@/hooks/use-business";
 import { errorMessage } from "@/lib/errors";
@@ -73,18 +74,39 @@ function draftOf(kit: BrandKit | null | undefined): Draft {
   };
 }
 
-/** Paleta da imagem (64 px de lado, no navegador). */
-async function paletteOf(file: Blob): Promise<Swatch[]> {
+/** Sugestão (demo: só na tela) por cima do rascunho, campo a campo. */
+function mergeSuggestion(d: Draft, s: Partial<BrandKit>): Draft {
+  return {
+    ...d,
+    ...(s.colors && { colors: fullColors(s.colors) }),
+    ...(s.fonts && { fonts: { heading: fontPairOf(s.fonts).heading, body: fontPairOf(s.fonts).body } }),
+    ...(s.photoStyle && { photoStyle: s.photoStyle }),
+    ...(s.voice && { voice: s.voice }),
+    ...(s.dos?.length && { dos: s.dos }),
+    ...(s.donts?.length && { donts: s.donts }),
+    ...(s.motifs?.length && { motifs: s.motifs }),
+  };
+}
+
+/** Paleta da imagem (64 px de lado, no navegador) e o tamanho real (aviso de logo pequena). */
+async function paletteOf(file: Blob): Promise<{ swatches: Swatch[]; width: number; height: number }> {
   const bitmap = await createImageBitmap(file);
   const side = 64;
   const canvas = document.createElement("canvas");
   canvas.width = side;
   canvas.height = side;
   const g = canvas.getContext("2d");
-  if (!g) return [];
+  const size = { width: bitmap.width, height: bitmap.height };
+  if (!g) return { swatches: [], ...size };
   g.drawImage(bitmap, 0, 0, side, side);
-  return extractPalette(g.getImageData(0, 0, side, side).data);
+  bitmap.close();
+  return { swatches: extractPalette(g.getImageData(0, 0, side, side).data), ...size };
 }
+
+const withoutKey = <T,>(o: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
+
+const smallLogoWarning = (w: number, h: number) =>
+  `A logo é pequena (${Math.min(w, h)} px) e pode sair borrada na capa e no Reel. Se tiver, mande uma com pelo menos ${LOGO_MIN_SIDE} px.`;
 
 export function BrandIdentity({ business }: { business: Doc<"businesses"> }) {
   const data = useQuery(api.brand.get, { businessId: business._id });
@@ -126,9 +148,16 @@ function Editor({ business, data }: { business: Doc<"businesses">; data: BrandDa
     setDraft(merged as Draft);
     }
   }
-  const [busy, setBusy] = useState<null | "save" | "ig">(null);
-  const [igNote, setIgNote] = useState<{ text: string; weak: boolean } | null>(null);
+  const [busy, setBusy] = useState<null | "save" | "ig" | "reset">(null);
+  const [igNote, setIgNote] = useState<{ text: string; weak: boolean; failed?: boolean } | null>(null);
   const suggest = useAction(api.brand.suggestFromInstagram);
+  const resetKit = useMutation(api.brand.reset);
+  // S-11: na demo (casa compartilhada por todos os visitantes) tudo é prévia nesta tela; nada é salvo.
+  const previewOnly = Boolean(business.isDemo);
+  const [localThemes, setLocalThemes] = useState<CarouselTheme[]>([]);
+  const [localLogo, setLocalLogo] = useState<string | null>(null);
+  // Remonta o editor de cores (limpa o que foi digitado à mão) ao descartar.
+  const [colorsKey, setColorsKey] = useState(0);
   const dirty = JSON.stringify(draft) !== JSON.stringify(base);
   const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }));
 
@@ -138,6 +167,7 @@ function Editor({ business, data }: { business: Doc<"businesses">; data: BrandDa
   }, []);
 
   async function persist(confirmed: boolean) {
+    if (previewOnly) return;
     setBusy("save");
     setSavedByMe(true);
     try {
@@ -156,7 +186,9 @@ function Editor({ business, data }: { business: Doc<"businesses">; data: BrandDa
     setBusy("ig");
     try {
       const r = await suggest({ businessId: business._id });
-      setIgNote({ text: r.message, weak: r.weak || !r.ok });
+      setIgNote({ text: r.message, weak: r.weak || !r.ok, failed: r.failed });
+      // Demo: a sugestão volta só para a tela e entra no rascunho (nada é gravado).
+      if (r.preview) setDraft((d) => mergeSuggestion(d, r.preview!));
       if (r.ok) toast.success("Sugestão pronta. Revise abaixo.");
     } catch (error) {
       toast.error(errorMessage(error));
@@ -165,9 +197,39 @@ function Editor({ business, data }: { business: Doc<"businesses">; data: BrandDa
     }
   }
 
+  async function backToDefault() {
+    if (!confirm("Voltar ao padrão? A identidade inteira sai (logo, cores, fontes, regras, referências e temas gerados) e os próximos posts usam as cores do app.")) return;
+    if (previewOnly) {
+      setDraft(draftOf(null));
+      setLocalThemes([]);
+      setLocalLogo(null);
+      return;
+    }
+    setBusy("reset");
+    setSavedByMe(true);
+    try {
+      await resetKit({ businessId: business._id });
+      setDraft(draftOf(null));
+      setBase(draftOf(null));
+      setIgNote(null);
+      toast.success("Pronto: voltou ao padrão do app.");
+    } catch (error) {
+      setSavedByMe(false);
+      toast.error(errorMessage(error));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   const draftKit: BrandKit = useMemo(
-    () => ({ ...(kit ?? {}), ...draft, updatedAt: kit?.updatedAt ?? 0, confirmed: true }),
-    [kit, draft],
+    () => ({
+      ...(kit ?? {}),
+      ...draft,
+      ...(localThemes.length && { carouselThemes: [...(kit?.carouselThemes ?? []), ...localThemes] }),
+      updatedAt: kit?.updatedAt ?? 0,
+      confirmed: true,
+    }),
+    [kit, draft, localThemes],
   );
   const missing = kitMissing({ ...draftKit, colors: kit?.colors || dirty ? draft.colors : undefined });
   const status: "vazia" | "sugestao" | "confirmada" = !kit ? "vazia" : kit.confirmed ? "confirmada" : "sugestao";
@@ -175,6 +237,16 @@ function Editor({ business, data }: { business: Doc<"businesses">; data: BrandDa
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
       <div className="min-w-0 space-y-5">
+        {previewOnly && canEdit && (
+          <p className="bg-mustard/15 flex items-start gap-2 rounded-2xl border p-3 text-sm" role="note">
+            <Eye className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>
+              <strong>Modo prévia da demonstração.</strong> Mexa à vontade: cores, fontes, logo, sugestão pelo Instagram e temas aparecem na prévia, mas nada é salvo para
+              os outros visitantes.
+            </span>
+          </p>
+        )}
+
         <StatusCard
           status={status}
           source={kit?.source}
@@ -190,10 +262,18 @@ function Editor({ business, data }: { business: Doc<"businesses">; data: BrandDa
           <Preview business={business} kit={draftKit} themeId={draft.defaultThemeId} />
         </div>
 
-        <LogoSection business={business} kit={kit} canEdit={canEdit} onColors={(colors) => patch({ colors })} />
+        <LogoSection
+          business={business}
+          kit={kit}
+          canEdit={canEdit}
+          previewOnly={previewOnly}
+          localLogo={localLogo}
+          onLocalLogo={setLocalLogo}
+          onColors={(colors) => patch({ colors })}
+        />
 
         <Section id="cores" title="Cores da casa" hint="Toque na cor para trocar. Conferimos se o texto fica fácil de ler.">
-          <ColorsEditor colors={draft.colors} disabled={!canEdit} onChange={(colors) => patch({ colors })} />
+          <ColorsEditor key={colorsKey} colors={draft.colors} disabled={!canEdit} onChange={(colors) => patch({ colors })} />
         </Section>
 
         <Section id="fontes" title="Fontes" hint="Uma para títulos e outra para o texto. Valem no carrossel e no Reel.">
@@ -261,28 +341,51 @@ function Editor({ business, data }: { business: Doc<"businesses">; data: BrandDa
           <Chips options={MOTIF_HINTS.filter((m) => !draft.motifs.includes(m))} disabled={!canEdit} onPick={(m) => patch({ motifs: [...draft.motifs, m].slice(0, 6) })} />
         </Section>
 
-        <ReferencesSection business={business} data={data} canEdit={canEdit} />
+        <ReferencesSection business={business} data={data} canEdit={canEdit && !previewOnly} />
 
         <ThemesSection
           business={business}
           kit={draftKit}
-          saved={kit?.carouselThemes ?? []}
+          saved={draftKit.carouselThemes ?? []}
           canEdit={canEdit}
           value={draft.defaultThemeId}
           onPick={(defaultThemeId) => patch({ defaultThemeId })}
+          draft={{ colors: draft.colors, fonts: draft.fonts }}
+          previewOnly={previewOnly}
+          onLocalTheme={(t) => setLocalThemes((list) => [...list, t])}
+          onLocalRemove={(id) => setLocalThemes((list) => list.filter((t) => t.id !== id))}
         />
 
         {canEdit && (
           <div className="bg-background/95 supports-[backdrop-filter]:bg-background/80 sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-2 border-t px-1 py-3 backdrop-blur max-md:bottom-16">
             <p className="text-muted-foreground mr-auto text-sm">
-              {dirty ? "Você tem mudanças não salvas." : status === "confirmada" ? "Tudo salvo e em uso nos posts." : "Revise e confirme para usar nos posts."}
+              {previewOnly
+                ? "Prévia da demonstração: nada é salvo."
+                : dirty
+                  ? "Você tem mudanças não salvas."
+                  : status === "confirmada"
+                    ? "Tudo salvo e em uso nos posts."
+                    : "Revise e confirme para usar nos posts."}
             </p>
+            {(kit || dirty || localThemes.length > 0) && (
+              <Button variant="ghost" className={TAP} disabled={busy !== null} onClick={backToDefault}>
+                {busy === "reset" ? <Loader2 className="animate-spin" /> : <RotateCcw />} Voltar ao padrão
+              </Button>
+            )}
             {dirty && (
-              <Button variant="outline" className={TAP} disabled={busy !== null} onClick={() => setDraft(draftOf(kit))}>
+              <Button
+                variant="outline"
+                className={TAP}
+                disabled={busy !== null}
+                onClick={() => {
+                  setDraft(draftOf(kit));
+                  setColorsKey((n) => n + 1);
+                }}
+              >
                 Descartar
               </Button>
             )}
-            {(dirty || status !== "confirmada") && (
+            {!previewOnly && (dirty || status !== "confirmada") && (
               <Button className={cn("bg-basil hover:bg-basil/90 text-white", TAP)} disabled={busy !== null} onClick={() => persist(true)}>
                 {busy === "save" ? <Loader2 className="animate-spin" /> : <Check />} Usar nos posts
               </Button>
@@ -336,9 +439,9 @@ function StatusCard({
   source?: BrandKit["source"];
   instagram: boolean;
   canEdit: boolean;
-  busy: null | "save" | "ig";
+  busy: null | "save" | "ig" | "reset";
   missing: ReturnType<typeof kitMissing>;
-  note: { text: string; weak: boolean } | null;
+  note: { text: string; weak: boolean; failed?: boolean } | null;
   onInstagram: () => void;
 }) {
   const go = (anchor: string) => document.getElementById(`identidade-${anchor}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -370,10 +473,23 @@ function StatusCard({
         </Button>
       )}
       {note && (
-        <p className={cn("flex items-start gap-2 rounded-lg p-2.5 text-sm", note.weak ? "bg-mustard/15" : "bg-basil/10")}>
-          {note.weak ? <CircleAlert className="mt-0.5 size-4 shrink-0" /> : <Check className="mt-0.5 size-4 shrink-0" />}
-          {note.text}
-        </p>
+        <div className={cn("space-y-2 rounded-lg p-2.5 text-sm", note.weak ? "bg-mustard/15" : "bg-basil/10")} role="status">
+          <p className="flex items-start gap-2">
+            {note.weak ? <CircleAlert className="mt-0.5 size-4 shrink-0" /> : <Check className="mt-0.5 size-4 shrink-0" />}
+            {note.text}
+          </p>
+          {/* S-08: falhou? Caminho guiado: tentar de novo ou montar pela logo (sempre funciona, sem IA). */}
+          {note.failed && canEdit && (
+            <div className="flex flex-wrap gap-2 pl-6">
+              <Button size="sm" variant="outline" className={TAP} disabled={busy !== null} onClick={onInstagram}>
+                <RotateCw /> Tentar de novo
+              </Button>
+              <Button size="sm" variant="ghost" className={TAP} onClick={() => go("logo")}>
+                <Upload /> Montar pela logo
+              </Button>
+            </div>
+          )}
+        </div>
       )}
       {missing.length > 0 && (status !== "confirmada" || note?.weak) && (
         <div className="space-y-1.5">
@@ -399,33 +515,54 @@ function LogoSection({
   business,
   kit,
   canEdit,
+  previewOnly,
+  localLogo,
+  onLocalLogo,
   onColors,
 }: {
   business: Doc<"businesses">;
   kit: BrandKit | null;
   canEdit: boolean;
+  previewOnly: boolean;
+  localLogo: string | null;
+  onLocalLogo: (url: string | null) => void;
   onColors: (colors: Required<BrandColors>) => void;
 }) {
   const generateUploadUrl = useMutation(api.media.generateUploadUrl);
-  const setLogo = useMutation(api.brand.setLogo);
+  const setLogo = useAction(api.brand.setLogo);
   const removeLogo = useMutation(api.brand.removeLogo);
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [palette, setPalette] = useState<Swatch[] | null>(null);
+  const shownLogo = previewOnly ? localLogo : kit?.logoUrl;
 
   async function onFile(file: File) {
     if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return toast.error("Envie uma imagem PNG, JPG ou WebP.");
     if (file.size > 5 * 1024 * 1024) return toast.error("A logo pode ter até 5 MB.");
     setBusy(true);
     try {
-      const swatches = await paletteOf(file).catch(() => [] as Swatch[]);
+      // O navegador não abre o arquivo (ex.: .txt renomeado para .png)? Nem sobe. O servidor confere de novo pelos bytes.
+      const read = await paletteOf(file).catch(() => null);
+      if (!read) throw new Error("Esse arquivo não é uma imagem PNG, JPG ou WebP. Exporte a logo de novo e envie.");
+      const { swatches, width, height } = read;
       setPalette(swatches);
+      const small = Math.min(width, height) < LOGO_MIN_SIDE;
+      if (previewOnly) {
+        // Demo: a logo fica só nesta tela (nada sobe para a casa compartilhada).
+        if (localLogo) URL.revokeObjectURL(localLogo);
+        onLocalLogo(URL.createObjectURL(file));
+        toast.success(swatches.length ? "Logo na prévia. Tiramos as cores dela, veja abaixo." : "Logo na prévia.");
+        if (small) toast.warning(smallLogoWarning(width, height));
+        return;
+      }
       const url = await generateUploadUrl();
       const res = await fetch(url, { method: "POST", headers: { "Content-Type": file.type }, body: file });
       if (!res.ok) throw new Error("Não consegui enviar a logo. Tente de novo.");
       const { storageId } = (await res.json()) as { storageId: Id<"_storage"> };
-      await setLogo({ businessId: business._id, storageId, ...(swatches.length && { colors: colorsFromPalette(swatches) }) });
+      const saved = await setLogo({ businessId: business._id, storageId, ...(swatches.length && { colors: colorsFromPalette(swatches) }) });
       toast.success(swatches.length ? "Logo salva. Tiramos as cores dela, veja abaixo." : "Logo salva.");
+      // S-27: logo pequena borra na capa e no Reel. Salva, mas avisa.
+      if (small || saved.small) toast.warning(smallLogoWarning(saved.width ?? width, saved.height ?? height));
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
@@ -437,9 +574,9 @@ function LogoSection({
     <Section id="logo" title="Logo" hint="Vai na capa e no último slide do carrossel e no fim do Reel. PNG com fundo transparente fica melhor (PNG, JPG ou WebP).">
       <div className="flex flex-wrap items-center gap-4">
         <div className="bg-muted/50 grid size-24 shrink-0 place-items-center overflow-hidden rounded-2xl border">
-          {kit?.logoUrl ? (
+          {shownLogo ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={kit.logoUrl} alt={`Logo de ${business.name}`} className="size-full object-contain p-2" />
+            <img src={shownLogo} alt={`Logo de ${business.name}`} className="size-full object-contain p-2" />
           ) : (
             <ImagePlus className="text-muted-foreground size-8" aria-hidden="true" />
           )}
@@ -458,10 +595,21 @@ function LogoSection({
               }}
             />
             <Button variant="outline" className={TAP} disabled={busy} onClick={() => input.current?.click()}>
-              {busy ? <Loader2 className="animate-spin" /> : <Upload />} {kit?.logoUrl ? "Trocar logo" : "Enviar logo"}
+              {busy ? <Loader2 className="animate-spin" /> : <Upload />} {shownLogo ? "Trocar logo" : "Enviar logo"}
             </Button>
-            {kit?.logoUrl && (
-              <Button variant="ghost" className={TAP} disabled={busy} onClick={() => removeLogo({ businessId: business._id }).catch((e) => toast.error(errorMessage(e)))}>
+            {shownLogo && (
+              <Button
+                variant="ghost"
+                className={TAP}
+                disabled={busy}
+                onClick={() => {
+                  if (previewOnly) {
+                    if (localLogo) URL.revokeObjectURL(localLogo);
+                    return onLocalLogo(null);
+                  }
+                  removeLogo({ businessId: business._id }).catch((e) => toast.error(errorMessage(e)));
+                }}
+              >
                 <Trash2 /> Tirar
               </Button>
             )}
@@ -488,7 +636,9 @@ function LogoSection({
 }
 
 function ColorsEditor({ colors, disabled, onChange }: { colors: Required<BrandColors>; disabled: boolean; onChange: (c: Required<BrandColors>) => void }) {
-  const [texts, setTexts] = useState<Record<string, string>>({});
+  // S-09: o texto digitado só aparece enquanto a cor for a mesma de quando ele foi digitado; se a cor
+  // mudar por fora (Usar estas cores, Descartar, correção do servidor ao salvar), o campo mostra a real.
+  const [texts, setTexts] = useState<Record<string, { raw: string; forValue: string }>>({});
   const readText = contrastRatio(colors.text, colors.background);
   const onPrimary = Math.max(contrastRatio("#FFFFFF", colors.primary), contrastRatio("#1F1A17", colors.primary));
   const checks = [
@@ -497,10 +647,11 @@ function ColorsEditor({ colors, disabled, onChange }: { colors: Required<BrandCo
   ];
   return (
     <div className="space-y-4">
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-2 sm:grid-cols-2">
         {COLOR_FIELDS.map((f) => {
           const value = colors[f.key] ?? "#000000";
-          const shown = texts[f.key] ?? value;
+          const typed = texts[f.key];
+          const shown = typed && typed.forValue === value ? typed.raw : value;
           return (
             <div key={f.key} className="flex items-center gap-3 rounded-xl border p-2">
               <label className="relative size-11 shrink-0 cursor-pointer overflow-hidden rounded-lg border" style={{ background: value }}>
@@ -510,7 +661,7 @@ function ColorsEditor({ colors, disabled, onChange }: { colors: Required<BrandCo
                   disabled={disabled}
                   value={value.toLowerCase()}
                   onChange={(e) => {
-                    setTexts((t) => ({ ...t, [f.key]: e.target.value.toUpperCase() }));
+                    setTexts((t) => withoutKey(t, f.key));
                     onChange({ ...colors, [f.key]: e.target.value.toUpperCase() });
                   }}
                   className="absolute inset-0 size-full cursor-pointer opacity-0"
@@ -527,9 +678,14 @@ function ColorsEditor({ colors, disabled, onChange }: { colors: Required<BrandCo
                 maxLength={7}
                 className={cn("h-11 w-[5.6rem] font-mono text-xs uppercase sm:h-9", !isHex(shown) && "border-destructive")}
                 onChange={(e) => {
-                  const raw = e.target.value.startsWith("#") ? e.target.value : `#${e.target.value}`;
-                  setTexts((t) => ({ ...t, [f.key]: raw.toUpperCase() }));
-                  if (isHex(raw)) onChange({ ...colors, [f.key]: raw.toUpperCase() });
+                  const raw = (e.target.value.startsWith("#") ? e.target.value : `#${e.target.value}`).toUpperCase();
+                  const valid = isHex(raw);
+                  setTexts((t) => ({ ...t, [f.key]: { raw, forValue: valid ? raw : value } }));
+                  if (valid) onChange({ ...colors, [f.key]: raw });
+                }}
+                // Saiu do campo com código inválido: volta a mostrar a cor que vale.
+                onBlur={() => {
+                  if (!isHex(shown)) setTexts((t) => withoutKey(t, f.key));
                 }}
               />
             </div>
@@ -737,6 +893,10 @@ function ThemesSection({
   canEdit,
   value,
   onPick,
+  draft,
+  previewOnly,
+  onLocalTheme,
+  onLocalRemove,
 }: {
   business: Doc<"businesses">;
   kit: BrandKit;
@@ -744,6 +904,11 @@ function ThemesSection({
   canEdit: boolean;
   value?: string;
   onPick: (id: string) => void;
+  /** Cores e fontes que o dono está vendo (S-15: o tema novo segue o rascunho, não só o salvo). */
+  draft: { colors: Required<BrandColors>; fonts: { heading: string; body: string } };
+  previewOnly: boolean;
+  onLocalTheme: (t: CarouselTheme) => void;
+  onLocalRemove: (id: string) => void;
 }) {
   const generate = useAction(api.brand.generateTheme);
   const removeTheme = useMutation(api.brand.removeTheme);
@@ -752,10 +917,18 @@ function ThemesSection({
   const all = [...ready, ...saved.filter((t) => !ready.some((r) => r.id === t.id))];
   const current = value && all.some((t) => t.id === value) ? value : all[0]?.id;
 
+  function remove(t: CarouselTheme) {
+    const isDefault = current === t.id;
+    if (!confirm(`Apagar o tema “${t.name}”?${isDefault ? " Ele é o padrão agora: os posts novos voltam para o primeiro tema." : ""}`)) return;
+    if (previewOnly) return onLocalRemove(t.id);
+    removeTheme({ businessId: business._id, themeId: t.id }).catch((e) => toast.error(errorMessage(e)));
+  }
+
   async function another() {
     setBusy(true);
     try {
-      const t = await generate({ businessId: business._id });
+      const t = await generate({ businessId: business._id, colors: draft.colors, fonts: draft.fonts });
+      if (previewOnly) onLocalTheme(t);
       toast.success(`Tema “${t.name}” criado.`);
     } catch (error) {
       toast.error(errorMessage(error));
@@ -786,7 +959,7 @@ function ThemesSection({
             {canEdit && t.generated && (
               <button
                 aria-label={`Apagar o tema ${t.name}`}
-                onClick={() => removeTheme({ businessId: business._id, themeId: t.id }).catch((e) => toast.error(errorMessage(e)))}
+                onClick={() => remove(t)}
                 className="bg-background/90 absolute top-3 right-3 grid size-9 place-items-center rounded-full border"
               >
                 <Trash2 className="size-4" />

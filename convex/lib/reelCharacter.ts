@@ -462,7 +462,8 @@ export async function reelExtrasFor(ctx: QueryCtx, post: Doc<"posts">): Promise<
   if (business) {
     out.brandName = business.name;
     // S2: cor, fontes e logo do tema padrão da Identidade da Casa (nada sem identidade confirmada).
-    Object.assign(out, reelBrandOf(business.brandKit));
+    // S-03: post aprovado usa a marca congelada na aprovação.
+    Object.assign(out, post.reelBrand ?? reelBrandOf(business.brandKit));
     const link = ctaLink(post.cta.channel, business.ctas);
     if (link) out.ctaUrl = link;
   }

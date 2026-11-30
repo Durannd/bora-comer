@@ -391,11 +391,15 @@ export const interpret = authedAction({
     }
     const { state, questions } = fromExtraction(raw);
     // O que o dono colou vale mais que a leitura do modelo.
+    const own = (key: "ifood" | "site" | "instagram" | "whatsapp", value: string | undefined) => {
+      if (!value) return;
+      state.profile[key] = value;
+      state.status[key] = "entendido";
+    };
     for (const l of links) {
-      if (l.kind === "ifood") ((state.profile.ifood = l.url), (state.status.ifood = "entendido"));
-      if (l.kind === "site") ((state.profile.site = l.url), (state.status.site = "entendido"));
-      if (l.kind === "instagram" && l.handle) ((state.profile.instagram = l.handle), (state.status.instagram = "entendido"));
-      if (l.kind === "whatsapp" && l.phone) ((state.profile.whatsapp = l.phone), (state.status.whatsapp = "entendido"));
+      if (l.kind === "ifood" || l.kind === "site") own(l.kind, l.url);
+      if (l.kind === "instagram") own("instagram", l.handle);
+      if (l.kind === "whatsapp") own("whatsapp", l.phone);
     }
     const place = await findPlace(ctx, business, state, links.find((l) => l.kind === "maps")?.url, charge);
     if (place) read.push("google");

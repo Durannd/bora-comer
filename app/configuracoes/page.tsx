@@ -1,7 +1,8 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { CheckCircle2, CircleDashed, Loader2, Save } from "lucide-react";
+import { CheckCircle2, CircleDashed, Loader2, MessageCircleHeart, Save } from "lucide-react";
+import Link from "next/link";
 import { use, useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
@@ -10,6 +11,7 @@ import { AlertSettings } from "@/components/app/alert-settings";
 import { AutonomySettings } from "@/components/app/autonomy-settings";
 import { ChannelSettings } from "@/components/app/channel-settings";
 import { KnowledgeSection } from "@/components/app/knowledge-section";
+import { ProfileTalkSettings } from "@/components/app/profile-talk-settings";
 import { RoleNote } from "@/components/app/role-note";
 import { useCan } from "@/hooks/use-business";
 import { AgentesPage } from "@/components/sections/agentes";
@@ -29,6 +31,13 @@ export default function ConfigPage({ searchParams }: { searchParams: Promise<{ a
   const { aba } = use(searchParams);
   if (aba === "equipe") return <EquipePage />;
   if (aba === "agentes") return <AgentesPage />;
+  if (aba === "perfil") {
+    return (
+      <AppShell title="Atualizar o perfil conversando" subtitle="Conte o que mudou do seu jeito. A gente atualiza o cartão do negócio e você confere antes de salvar.">
+        {(business) => <ProfileTalkSettings business={business} />}
+      </AppShell>
+    );
+  }
   return (
     <AppShell title="Meu negócio" subtitle="Informações do negócio, contas conectadas, ações automáticas e avisos.">
       {(business) => <Config business={business} />}
@@ -105,6 +114,18 @@ function Config({ business }: { business: Doc<"businesses"> }) {
       <div className="min-w-0 space-y-10">
         <Block id="perfil" title="Perfil" hint="Nome, nicho, público e tom: o contexto que todos os agentes usam.">
           <Section title="Perfil do negócio">
+            {canEdit && (
+              <Link
+                href="/configuracoes?aba=perfil"
+                className="hover:border-ember/50 bg-ember-soft/40 mb-5 flex items-center gap-3 rounded-2xl border p-4 text-sm transition-colors"
+              >
+                <MessageCircleHeart className="text-ember size-5 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 flex-1">
+                  <b className="block">Atualizar o perfil conversando</b>
+                  <span className="text-muted-foreground">Fale ou escreva do seu jeito e cole links. A gente preenche e você só confere.</span>
+                </span>
+              </Link>
+            )}
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Nome">
                 <Input value={form.name} onChange={set("name")} />

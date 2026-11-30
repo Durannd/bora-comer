@@ -39,8 +39,20 @@ export const CALENDAR: CalendarEntry[] = [
     angle: "Sugestões de presente com o que a casa já vende; horário especial só se o dono confirmar",
     foodAngle: "Encomendas e vale-presente só se o dono oferecer; kit para levar à confraternização",
   },
-  { date: "2026-12-24", label: "Véspera de Natal", niches: ["*"], angle: "Encomendas e horário especial" },
-  { date: "2026-12-31", label: "Réveillon", niches: ["*"], angle: "Horário de funcionamento e pedidos antecipados" },
+  {
+    date: "2026-12-24",
+    label: "Véspera de Natal",
+    niches: ["*"],
+    angle: "Presente de última hora com o que a casa já vende; horário especial só se o dono confirmar",
+    foodAngle: "Encomendas e horário especial",
+  },
+  {
+    date: "2026-12-31",
+    label: "Réveillon",
+    niches: ["*"],
+    angle: "Horário de funcionamento no fim de ano (só se o dono confirmar)",
+    foodAngle: "Horário de funcionamento e pedidos antecipados",
+  },
   {
     date: "2027-02-01",
     label: "Volta às aulas",

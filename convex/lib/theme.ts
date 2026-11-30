@@ -1,5 +1,6 @@
 // Tema pedido pelo dono ("quero um post do pão de queijo"): o assunto manda (QA L01). Puro.
 // A Nina não troca o tema em silêncio: sem mídia nem item do cardápio que sirva, avisa e pergunta.
+import { isFoodNiche } from "./niche";
 
 const norm = (s: string) =>
   s
@@ -66,8 +67,10 @@ export function mentionsTheme(text: string, asked: string): boolean {
 }
 
 /** Pergunta ao dono quando não há mídia nem item do cardápio do assunto pedido. */
-export function themeAskText(asked: string): string {
+export function themeAskText(asked: string, niche?: string): string {
   const core = themeCore(asked).replace(/^(?:quero|queria|faz|faça|cria|crie)\s+(?:um|uma)?\s*(?:post|reel|carrossel|story)?\s*(?:d[oa]s?|sobre)?\s*/i, "");
   const subject = core || "esse assunto";
-  return `Não achei foto nem item do cardápio de ${subject} na biblioteca, então não vou trocar por outro tema. Quer mandar uma foto de ${subject} (Posts → Fotos e vídeos) ou prefere outro assunto?`;
+  // M5: "cardápio" só para comida (sem nicho, o texto de comida de sempre).
+  const item = niche === undefined || isFoodNiche(niche) ? "item do cardápio" : "item cadastrado";
+  return `Não achei foto nem ${item} de ${subject} na biblioteca, então não vou trocar por outro tema. Quer mandar uma foto de ${subject} (Posts → Fotos e vídeos) ou prefere outro assunto?`;
 }

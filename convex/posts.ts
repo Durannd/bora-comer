@@ -544,6 +544,14 @@ export const reject = postMutation({
   args: {},
   handler: async (ctx) => {
     assertPostVisible(ctx);
+    // M8: alguém já aprovou/publicou (outra aba, Telegram, WhatsApp): não diz "rejeitado" sem rejeitar.
+    if (ctx.doc.status === "rejeitado") return;
+    if (ctx.doc.status !== "aprovacao")
+      throw new ConvexError(
+        ctx.doc.status === "publicado"
+          ? "Esse post já foi publicado, então não dá mais para rejeitar."
+          : "Esse post já foi aprovado por alguém e saiu da fila. Para tirar do agendamento, use Desagendar.",
+      );
     await rejectPost(ctx, ctx.doc);
   },
 });

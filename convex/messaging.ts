@@ -790,7 +790,7 @@ export const postDecision = internalMutation({
     if (decision === "rejeitar_post") {
       if (post.status !== "aprovacao") return "Esse post já saiu da fila de aprovação.";
       await rejectPost(ctx, post);
-      return "Post rejeitado. Se veio de uma tendência, ela voltou para o radar.";
+      return post.trendId ? "Post rejeitado. O assunto dele voltou para as tendências." : "Post rejeitado.";
     }
     if (post.status === "aprovacao") {
       // Exigências da publicação: o MP4 do Reel e os JPEGs dos slides. Faltando, o servidor gera e manda aqui.

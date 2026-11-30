@@ -124,7 +124,15 @@ export const upsertFaq = internalMutation({
 /** Resposta de FAQ sem IA: só fatos do perfil (bairro, pratos, como pedir). */
 export function fallbackAnswer(business: Doc<"businesses">): string {
   const dishes = business.menuHighlights.slice(0, 3).join(", ");
-  const how = business.ctas.whatsapp ? "Peça pelo WhatsApp da casa" : business.ctas.ifood ? "Peça pelo iFood" : "Venha conhecer";
+  // M5: "Peça" só para comida.
+  const food = isFoodNiche(business.niche);
+  const how = business.ctas.whatsapp
+    ? food
+      ? "Peça pelo WhatsApp da casa"
+      : "Fale com a gente pelo WhatsApp"
+    : business.ctas.ifood && food
+      ? "Peça pelo iFood"
+      : "Venha conhecer";
   return `${business.name} é ${business.niche} no ${business.neighborhood}, ${business.city}.${dishes ? ` Destaques: ${dishes}.` : ""} ${how}.`;
 }
 

@@ -13,7 +13,9 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { actionMinutes, actionXp, BUCKET_LABEL, bucketOf, formatMinutes } from "@/convex/lib/plan";
+import { RoleNote } from "@/components/app/role-note";
+import { actionMinutes, actionXp, BUCKET_LABEL, bucketOf, delegateCap, formatMinutes } from "@/convex/lib/plan";
+import { useCan } from "@/hooks/use-business";
 import { AGENTS, SOURCE_LABEL } from "@/lib/agents";
 import { plainText, splitPrinciples } from "@/lib/plain-text";
 import { cn } from "@/lib/utils";
@@ -89,6 +91,10 @@ export function ActionCard({
 
   const Icon = KIND_ICON[a.kind];
   const agent = delegateOf(a);
+  // M6: sem a permissão do agente, no lugar do botão vai a linha dizendo quem pode.
+  const delegateNeeds = agent ? delegateCap(agent) : "acoes_gerir";
+  const canManage = useCan("acoes_gerir");
+  const canDelegate = useCan(delegateNeeds) && canManage;
   const steps = a.steps ?? [];
   const stepsDone = steps.filter((s) => s.done).length;
   const allSteps = steps.length > 0 && stepsDone === steps.length;
@@ -300,6 +306,8 @@ export function ActionCard({
               <CheckCircle2 /> {delegatedLabel(a.delegateHref)}
             </Link>
           </Button>
+        ) : agent && !done && !canDelegate ? (
+          <RoleNote cap={canManage ? delegateNeeds : "acoes_gerir"} className="min-h-11" />
         ) : agent && !done ? (
           <Button variant="outline" onClick={runDelegate} disabled={delegating} className="min-h-11">
             {delegating ? <Loader2 className="animate-spin" /> : <Bot />}

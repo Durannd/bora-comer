@@ -208,7 +208,8 @@ function fallbackScript(brief: string, media: Doc<"media">[], business: Doc<"bus
     caption: `Do jeito de sempre, ${food ? "feito na hora" : "com o cuidado de sempre"} aqui no ${business.neighborhood}.\n\n${food ? "Peça" : "Chama"} pelo WhatsApp${ctaPhone(business.ctas.whatsapp) ? `: ${ctaPhone(business.ctas.whatsapp)}` : " do perfil"}`,
     hashtags: [`#${city}`, `#${niche}`, `#${business.neighborhood.toLowerCase().replace(/\s+/g, "")}`],
     ctaChannel: business.ctas.whatsapp ? "whatsapp" : business.ctas.ifood ? "ifood" : "visita",
-    ctaText: business.ctas.whatsapp ? "Peça pelo WhatsApp" : "Vem pra cá",
+    // M5: "Peça" só para comida (a legenda logo acima já tinha esse gate).
+    ctaText: business.ctas.whatsapp ? (food ? "Peça pelo WhatsApp" : "Chama no WhatsApp") : "Vem pra cá",
     audioKind: "original",
     audioName: "Som original do ambiente",
     rationale: "⚠️ Roteiro base: a IA estava indisponível, revise o texto antes de aprovar.",
@@ -280,7 +281,7 @@ export const generate = internalAction({
       const directed = rival
         ? `Contra-ataque a ${rival.name}: eles se destacam com ${rival.formatos[0] ?? rival.forcas[0] ?? "conteúdo frequente"}${rival.pontoFraco ? `; ponto fraco deles: ${rival.pontoFraco}` : ""}. Mostre o que ${business.name} faz melhor, sem citar o concorrente pelo nome`
         : source?.kind === "vera"
-          ? `Conteúdo-resposta (FAQ): responda com clareza "${cut(source.question, 160)}" (${isFoodNiche(business.niche) ? "prato" : "produto"}, bairro e como pedir), para a casa virar a resposta`
+          ? `Conteúdo-resposta (FAQ): responda com clareza "${cut(source.question, 160)}" (${isFoodNiche(business.niche) ? "prato, bairro e como pedir" : "produto ou serviço, bairro e como falar com você"}), para a casa virar a resposta`
           : source?.kind === "nutricao"
             ? ETAPA_BRIEF[source.etapa]
             : undefined;
@@ -477,7 +478,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
             runId,
             line: script.temaAtendido === false ? "Tema pedido sem mídia na biblioteca: pergunto ao dono" : `Roteiro fugiu do tema ("${cut(script.title, 60)}"): pergunto ao dono`,
           });
-          throw new ConvexError(themeAskText(themeAsked));
+          throw new ConvexError(themeAskText(themeAsked, business.niche));
         }
       }
       if (!script) script = fallbackScript(brief, library, business, plan);

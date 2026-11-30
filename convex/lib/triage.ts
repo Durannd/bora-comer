@@ -1,5 +1,6 @@
 // Triagem da Escuta e SLA de aprovação: a MESMA regra no servidor (lote de elogios) e no cliente (lib/agents
 // reexporta daqui). Puro e testado em tests/triage-sla.test.ts.
+import { giftPromiseIn } from "./giftPromise";
 import { inventedPromises } from "./guards";
 
 type TriageSignal = { source: string; kind: string; rating?: number; sentiment?: string; themes?: string[]; text: string };
@@ -164,7 +165,10 @@ export function selectBatch<S extends BatchSignal>(
     else if (!signal.replyDraft?.trim()) skip("sem rascunho");
     else {
       const promises = inventedPromises(signal.replyDraft, ctx.profileText);
+      // A2: brinde ("a próxima é por nossa conta") fora das ofertas também fica de fora do lote.
+      const gift = giftPromiseIn(signal.replyDraft, ctx.profileText);
       if (promises.length) skip(`promessa inventada: ${promises.join(", ")}`);
+      else if (gift) skip(`promessa inventada: brinde (“${gift}”)`);
       else approve.push(signal);
     }
   }

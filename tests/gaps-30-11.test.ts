@@ -6,8 +6,12 @@ import { linkMessage } from "../convex/lib/clicks";
 import { giftPromiseIn } from "../convex/lib/giftPromise";
 import { feedImagesMissing } from "../convex/lib/instagram";
 import { nurtureSeries } from "../convex/lib/nurture";
+import { delegateCap } from "../convex/lib/plan";
+import { ctaDefaultText } from "../convex/lib/postEdit";
+import { themeAskText } from "../convex/lib/theme";
 import { deterministicCheck } from "../convex/lib/promiseGuard";
 import { computeStats } from "../convex/lib/stats";
+import { selectBatch } from "../convex/lib/triage";
 import { collabProblems } from "../convex/parcerias";
 
 const profile = { goal: "", ctas: {}, offers: [], facts: [] };
@@ -26,6 +30,13 @@ describe("A2 · brinde 'por nossa conta' numa lista só", () => {
     expect(blocked.map((f) => f.label)).toContain("por conta da casa");
     const ok = deterministicCheck("Sobremesa por conta da casa nesta sexta.", { ...profile, offers: ["Sobremesa por conta da casa às sextas"] });
     expect(ok.every((f) => f.verdict !== "inventada")).toBe(true);
+  });
+
+  it("o lote de elogios da Escuta pula o brinde", () => {
+    const signal = { _id: "s1", businessId: "b", source: "google", kind: "review", rating: 5, sentiment: "positivo", text: "Amei!", replyDraft: "Valeu! A próxima é por nossa conta." };
+    const { approve, skipped } = selectBatch([{ id: "s1", signal }], { businessId: "b", profileText: "" });
+    expect(approve).toEqual([]);
+    expect(skipped[0].reason).toMatch(/brinde/);
   });
 
   it("o convite de parceria usa a mesma lista", () => {
@@ -91,5 +102,26 @@ describe("A10 · foto/carrossel precisa das imagens com texto antes de publicar"
     expect(feedImagesMissing({ format: "carrossel", slides: [1, 2], slideImages: [1, 2] })).toBe(false);
     expect(feedImagesMissing({ format: "carrossel", slides: [1, 2], slideImages: [1] })).toBe(true);
     expect(feedImagesMissing({ format: "reel", hook: "x" })).toBe(false);
+  });
+});
+
+describe("M5 · 'Peça' só para comida", () => {
+  it("trocar o canal mantém o tom da chamada atual", () => {
+    expect(ctaDefaultText("whatsapp", "Peça no iFood")).toBe("Peça pelo WhatsApp");
+    expect(ctaDefaultText("whatsapp", "Chama no direct")).toBe("Chama no WhatsApp");
+    expect(ctaDefaultText("site", "Agende pelo direct")).toBe("Saiba mais no site");
+  });
+
+  it("pergunta de tema sem mídia não fala de cardápio fora de comida", () => {
+    expect(themeAskText("corte degradê", "barbearia")).toMatch(/nem item cadastrado de corte degradê/);
+    expect(themeAskText("pão de queijo")).toMatch(/item do cardápio/);
+  });
+});
+
+describe("M6 · Fazer por mim respeita o papel", () => {
+  it("cada agente pede a permissão do pedido direto", () => {
+    expect(delegateCap("nina")).toBe("conteudo_criar");
+    expect(delegateCap("lia")).toBe("avaliacoes_responder");
+    expect(delegateCap("davi")).toBe("agentes_rodar");
   });
 });

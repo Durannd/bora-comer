@@ -2621,7 +2621,7 @@ async function runReadTool(
             }),
         cliques_whatsapp_reais_link: l.realWhatsappClicks,
         fonte_das_conclusoes: l.itemsSource,
-        // Vale mesmo com posts reais: enquanto houver < 5, as conclusões vêm do histórico simulado.
+        // Só sem nenhum dado real as conclusões vêm do histórico simulado (havendo real, ficam vazias até 5 posts).
         ...(l.itemsSource === "simulado"
           ? { aviso_conclusoes: 'as conclusões em itens vêm do histórico SIMULADO da demo: diga "simulado" ao citar qualquer uma' }
           : {}),

@@ -51,7 +51,8 @@ export type LearningsSummary = {
   itemsSource: "instagram" | "simulado" | null;
 };
 
-export function summarizeLearnings(posts: MeasuredPost[]): LearningsSummary {
+/** `accountReal`: o Instagram está conectado e mandando números reais da conta; aí o simulado nunca entra. */
+export function summarizeLearnings(posts: MeasuredPost[], opts: { accountReal?: boolean } = {}): LearningsSummary {
   const real = posts.filter((p) => p.metrics?.source === "instagram");
   const demo = posts.filter((p) => p.metrics?.source === "simulado");
   const basic = posts.filter((p) => p.metrics?.source === "instagram" || p.igBasic);
@@ -61,15 +62,18 @@ export function summarizeLearnings(posts: MeasuredPost[]): LearningsSummary {
     comments: basic.reduce((s, p) => s + (p.metrics?.source === "instagram" ? p.metrics.comments : (p.igBasic?.comments ?? 0)), 0),
   };
   const enoughReal = real.length >= MIN_REAL_FOR_LEARNINGS;
+  // Havendo QUALQUER dado real (insights ou curtidas/comentários de post nosso), o histórico simulado sai de cena:
+  // poucos posts reais viram "ainda pouco para concluir", nunca conclusão tirada do exemplo.
+  const hasReal = real.length > 0 || basic.length > 0 || !!opts.accountReal;
   // Nunca mistura real com simulado numa mesma conclusão.
   const realItems = enoughReal ? learnings(real.map((p) => ({ ...p, metrics: p.metrics! }))) : [];
-  const demoItems = realItems.length || enoughReal ? [] : learnings(demo.map((p) => ({ ...p, metrics: p.metrics! })));
+  const demoItems = realItems.length || enoughReal || hasReal ? [] : learnings(demo.map((p) => ({ ...p, metrics: p.metrics! })));
   const items = realItems.length ? realItems : demoItems;
   return {
     real: block(real.map((p) => p.metrics!)),
     realBasic,
     demo: block(demo.map((p) => p.metrics!)),
-    showDemo: !enoughReal && demo.length > 0,
+    showDemo: !hasReal && demo.length > 0,
     items,
     itemsSource: realItems.length ? "instagram" : demoItems.length ? "simulado" : null,
   };

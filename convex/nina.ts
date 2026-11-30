@@ -375,6 +375,8 @@ ${(() => {
         principles: p.principles,
         metrics: p.metrics!,
       })),
+    // Post nosso já publicado de verdade no Instagram: o histórico simulado da demo não entra mais.
+    { accountReal: posts.some((p) => !!p.igBasic || p.metrics?.source === "instagram") },
   );
   return ls.length
     ? `${itemsSource === "simulado" ? "TENDÊNCIAS DO HISTÓRICO SIMULADO DA DEMO (não são dados reais; use só como palpite e nunca cite os números)" : "O QUE JÁ FUNCIONOU NESTE PERFIL (dados reais do Instagram; use para decidir formato, áudio, gancho e horário)"}:\n${ls.map((l) => `- ${l.text} (${liftLabel(l.lift)})`).join("\n")}\n`

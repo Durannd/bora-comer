@@ -1114,12 +1114,7 @@ export async function learningsForData(ctx: QueryCtx, businessId: Id<"businesses
     .withIndex("by_business", (q) => q.eq("businessId", businessId))
     .order("desc")
     .take(60);
-  // Real (Instagram) e simulado (histórico da demo) separados: nunca somados nem comparados juntos.
-  const summary = summarizeLearnings(
-    posts
-      .filter((p) => p.metrics || p.igBasic)
-      .map((p) => ({ ...featuresOf(p), metrics: p.metrics, igBasic: p.igBasic })),
-  );
+
   // Horários que renderam no perfil real (Analytics do Instagram) — mesma regra usada pelo agendamento.
   const snapshot = await ctx.db
     .query("socialSnapshots")
@@ -1132,9 +1127,16 @@ export async function learningsForData(ctx: QueryCtx, businessId: Id<"businesses
     .withIndex("by_business", (q) => q.eq("businessId", businessId))
     .collect();
   const status = igStatus(business ? hasInstagram(rows, business) : false, snapshot);
-  // Bloco principal: o real quando existe; senão o simulado (rotulado).
-  const primary = summary.real.measured ? summary.real : summary.demo;
-  const simulated = !summary.real.measured && summary.demo.measured > 0;
+  // Real (Instagram) e simulado (histórico da demo) separados: nunca somados nem comparados juntos.
+  const summary = summarizeLearnings(
+    posts
+      .filter((p) => p.metrics || p.igBasic)
+      .map((p) => ({ ...featuresOf(p), metrics: p.metrics, igBasic: p.igBasic })),
+    { accountReal: status === "real" && !!snapshot },
+  );  // Bloco principal: o real quando existe; senão o simulado (rotulado).
+  // O simulado só é o principal quando não há dado real nenhum (showDemo).
+  const primary = summary.real.measured || !summary.showDemo ? summary.real : summary.demo;
+  const simulated = !summary.real.measured && summary.showDemo && summary.demo.measured > 0;
   return {
     bestHours: preferredHours(snapshot?.byHour),
     items: summary.items,

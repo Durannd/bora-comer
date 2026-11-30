@@ -304,7 +304,8 @@ type NeedRow = {
 function postIssue(post: PostRow, profileText: string): string | null {
   const { warning, warningText } = rationaleOf(post);
   if (post.publishBlock?.reason) return post.publishBlock.reason;
-  if (warning) return warningText;
+  // Só o alerta; o "Dado: …" e o porquê da Nina ficam na prévia do post.
+  if (warning) return warningText.split(/\s(?:Dado|Motivo|Por que):/)[0].replace(/^Revise:\s*/, "Revise ").trim();
   if (post.promiseReview?.notes.length) return post.promiseReview.notes.join("; ");
   const guards = guardSummary(guardTextOf(post, post.caption), profileText);
   return guards ? `O texto tem ${guards}.` : null;
@@ -425,7 +426,7 @@ function NeedItem({ n, row, primary }: { n: number; row: NeedRow; primary: boole
           <Icon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span className="min-w-0 break-words">{row.title}</span>
         </p>
-        <p className={cn("mt-0.5 text-sm", row.tone === "normal" ? "text-muted-foreground" : "text-red-900/90")}>{row.detail}</p>
+        <p className={cn("mt-0.5 line-clamp-2 text-sm", row.tone === "normal" ? "text-muted-foreground" : "text-red-900/90")}>{row.detail}</p>
         {row.extra && <p className="text-muted-foreground text-xs">{row.extra}</p>}
       </div>
       <Button

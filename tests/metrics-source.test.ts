@@ -64,12 +64,25 @@ describe("summarizeLearnings", () => {
     expect(s.real.totalReach).toBe(800);
     expect(s.demo.totalReach).toBe([0, 1, 2].map(sim).reduce((a, p) => a + p.metrics!.reach, 0));
     expect(s.realBasic.likes).toBe(80);
-    expect(s.showDemo).toBe(true);
+    expect(s.showDemo).toBe(false); // havendo dado real, o simulado não aparece
   });
 
-  it("com 1 a 4 posts reais, as conclusões ainda vêm do simulado e saem rotuladas assim", () => {
+  it("com 1 a 4 posts reais, nada vem do simulado: ainda sem conclusão", () => {
     const s = summarizeLearnings([real(20, 400), real(21, 900), ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map(sim)]);
     expect(s.real.measured).toBe(2);
+    expect(s.showDemo).toBe(false);
+    expect(s.items).toEqual([]);
+    expect(s.itemsSource).toBeNull();
+  });
+
+  it("conta do Instagram conectada com números reais: o simulado não entra nem sem post nosso medido", () => {
+    const s = summarizeLearnings([0, 1, 2, 3, 4, 5].map(sim), { accountReal: true });
+    expect(s.showDemo).toBe(false);
+    expect(s.items).toEqual([]);
+  });
+
+  it("sem nenhum dado real, o histórico simulado aparece rotulado", () => {
+    const s = summarizeLearnings([0, 1, 2, 3, 4, 5, 6, 7, 8].map(sim));
     expect(s.showDemo).toBe(true);
     if (s.items.length) expect(s.itemsSource).toBe("simulado");
   });

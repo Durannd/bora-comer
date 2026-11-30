@@ -32,7 +32,9 @@ import {
 import { deriveStyledSlides } from "./lib/looks";
 import { normalizeSlides, validateSlides, type Slide } from "./lib/slides";
 import { narrationVoice } from "./lib/narration";
-import { loadCharacter, planNarration, reelCharacterInput, reelNarrationInput } from "./lib/reelCharacter";
+import { loadCharacter, planVoice, reelCharacterInput, reelNarrationInput, scriptOf } from "./lib/reelCharacter";
+import { clichesIn } from "./lib/guards";
+import { hasGemini } from "./lib/gemini";
 
 type Loaded = {
   post: Doc<"posts">;
@@ -419,9 +421,10 @@ export const pendingReels = internalQuery({
 });
 
 /**
- * (Re)gera a narração de um Reel com o texto ATUAL da tela, na voz do personagem ativo (regra em
- * lib/narration). Serve para Reels criados antes da narração e para texto editado depois da voz (bloco
- * velho fica mudo). Blocos iguais saem do cache, sem custo. Pós-deploy:
+ * (Re)gera a voz de um Reel com o texto ATUAL da tela, na voz do personagem ativo (regra em lib/narration):
+ * (V2) roteiro de locução contínuo + 1 TTS dividido nos silêncios (planVoice). O personagem continua nas
+ * mesmas aparições que já tinha no post. Serve para Reels criados antes da V2 e para texto editado depois
+ * da voz (bloco velho fica mudo). Locução igual sai do cache, sem custo. Pós-deploy:
  *   npx convex run render:narrateReel '{"postId":"..."}'
  *   npx convex run render:narrateBusinessReels '{"businessId":"..."}'
  */
@@ -433,15 +436,36 @@ export const narrateReel = internalAction({
     const active = await loadCharacter(ctx, data.post.businessId);
     const { voice, reason } = narrationVoice(active?.config);
     if (!active || !voice) return { ok: false, blocks: 0, reason };
-    const narration = await planNarration(ctx, data.post.businessId, voice, {
-      hook: data.post.hook,
-      overlays: data.post.takes.map((t) => t.overlay),
-      cta: data.post.cta.text,
+    const old = data.post.characterScript;
+    const slots = [...new Set((old?.lines ?? []).map((l) => l.slot))];
+    const out = await planVoice(ctx, {
+      businessId: data.post.businessId,
+      business: { name: data.brandName ?? "", niche: "", tone: active.config.personality.tom },
+      config: active.config,
+      voice,
+      screen: {
+        hook: data.post.hook,
+        overlays: data.post.takes.map((t) => t.overlay),
+        takeSeconds: data.post.takes.map((t) => Math.max(0.8, t.end - t.start)),
+        cta: data.post.cta.text,
+        caption: data.post.caption,
+        media: data.takes.map((t) => t.hint ?? ""),
+        slots,
+      },
+      rejected: (text) => clichesIn(text).length > 0,
+      useLlm: hasGemini(),
     });
-    const script = data.post.characterScript ?? { characterId: active.id, lines: [], reason: "Personagem fora deste post; a voz dele narra o texto." };
-    await ctx.runMutation(internal.nina.setCharacterScript, { postId, characterScript: { ...script, narration } });
+    const characterScript = scriptOf(
+      old?.characterId ?? active.id,
+      out.lines,
+      old?.reason ?? "Personagem fora deste post; a voz dele narra o texto.",
+      out.narration,
+      out.voiceScript,
+    );
+    await ctx.runMutation(internal.nina.setCharacterScript, { postId, characterScript });
+    const narration = out.narration ?? [];
     const withAudio = narration.filter((b) => b.audioStorageId).length;
-    return { ok: withAudio > 0, blocks: withAudio, reason: `${withAudio}/${narration.length} trecho(s) com voz` };
+    return { ok: withAudio > 0, blocks: withAudio, reason: `${withAudio}/${narration.length} trecho(s) com voz (${out.voiceScript.method})` };
   },
 });
 

@@ -50,9 +50,23 @@ export const narrationBlockValidator = v.object({
   audioStorageId: v.optional(v.string()),
   audioMs: v.optional(v.number()),
 });
+/** (V2) Roteiro de locução contínuo (contracts/character: StoredVoiceScript). */
+export const voiceScriptValidator = v.object({
+  lines: v.array(
+    v.object({
+      role: v.union(v.literal("gancho"), v.literal("corte"), v.literal("pip"), v.literal("cta")),
+      takeIndex: v.optional(v.number()),
+      speaker: v.union(v.literal("personagem"), v.literal("narrador")),
+      text: v.string(),
+    }),
+  ),
+  by: v.union(v.literal("gemini"), v.literal("reserva")),
+  method: v.union(v.literal("continua"), v.literal("por_frase"), v.literal("sem_audio"), v.literal("sem_voz")),
+});
 export const characterScriptValidator = v.object({
   characterId: v.string(),
   lines: v.array(characterLineValidator),
   reason: v.string(),
   narration: v.optional(v.array(narrationBlockValidator)),
+  voiceScript: v.optional(voiceScriptValidator),
 });

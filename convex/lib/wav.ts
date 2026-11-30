@@ -160,11 +160,18 @@ export function findSilences(bytes: Uint8Array, { minMs = 110, windowMs = 10, th
 
 /**
  * Onde cortar a locução em `weights.length` frases: escolhe `weights.length - 1` silêncios internos que
- * maximizam (tamanho do silêncio) − (distância até o ponto esperado pela proporção de texto), em ordem.
+ * maximizam (tamanho do silêncio) − (distância até o ponto esperado), em ordem. O ponto esperado vem de
+ * `expectedMs` (fim de cada frase segundo o Gemini ouvindo o áudio) ou, sem ele, da proporção de texto:
+ * só o tamanho do silêncio não basta (a vírgula de "olha só, ..." às vezes pausa mais que o fim da frase).
  * O ponto de corte é o meio do silêncio. Devolve null quando não há silêncios suficientes ou quando
  * algum trecho sai muito fora do esperado (aí quem chama usa o fallback de uma síntese por frase).
  */
-export function sentenceBoundaries(silences: Silence[], totalMs: number, weights: number[], { minRatio = 0.35, maxRatio = 2.6 } = {}): number[] | null {
+export function sentenceBoundaries(
+  silences: Silence[],
+  totalMs: number,
+  weights: number[],
+  { minRatio = 0.35, maxRatio = 2.6, expectedMs }: { minRatio?: number; maxRatio?: number; expectedMs?: number[] } = {},
+): number[] | null {
   const k = weights.length - 1;
   if (k <= 0) return [];
   const sum = weights.reduce((a, b) => a + Math.max(0, b), 0);
@@ -182,6 +189,10 @@ export function sentenceBoundaries(silences: Silence[], totalMs: number, weights
     acc += Math.max(0, weights[i]);
     expected.push(lead + (acc / sum) * span);
   }
+  // Tempos do Gemini: só valem se vierem em ordem e dentro do áudio.
+  const heard = expectedMs?.slice(0, k);
+  if (heard && heard.length === k && heard.every((t, i) => Number.isFinite(t) && t > lead && t < tail && (i === 0 || t > heard[i - 1])))
+    heard.forEach((t, i) => (expected[i] = t));
   const mid = (s: Silence) => (s.fromMs + s.toMs) / 2;
   // Silêncio longo (fim de frase) vale mais; cada 2 ms de distância do ponto esperado custam 1 ms.
   const score = (s: Silence, b: number) => s.toMs - s.fromMs - 0.5 * Math.abs(mid(s) - expected[b]);
@@ -242,10 +253,10 @@ export function sliceWav(bytes: Uint8Array, fromMs: number, toMs: number): { wav
  * Locução inteira → uma fatia por frase (corte no meio do silêncio entre elas, sem o silêncio das
  * pontas de cada fatia). null = não deu para achar as fronteiras com segurança.
  */
-export function splitSpeech(bytes: Uint8Array, weights: number[]): Array<{ wav: Uint8Array; ms: number }> | null {
+export function splitSpeech(bytes: Uint8Array, weights: number[], expectedMs?: number[]): Array<{ wav: Uint8Array; ms: number }> | null {
   const info = ensureWav(bytes);
   if (weights.length === 1) return [trimWavSilence(info.wav)];
-  const cuts = sentenceBoundaries(findSilences(info.wav), info.ms, weights);
+  const cuts = sentenceBoundaries(findSilences(info.wav), info.ms, weights, { expectedMs });
   if (!cuts) return null;
   const edges = [0, ...cuts, info.ms];
   const out: Array<{ wav: Uint8Array; ms: number }> = [];

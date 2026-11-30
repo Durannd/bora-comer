@@ -6,11 +6,34 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { ActionCtx, QueryCtx } from "../_generated/server";
 import { buildActing } from "./acting";
 import { absoluteThumbUrl, baseModelOf, normalizeConfig, resolveFaceKit, thumbVariant } from "./characterCatalog";
-import type { CharacterAppearances, CharacterConfig, CharacterLine, CharacterScript, FaceKit, MouthCue, NarrationBlock, PortraitKey } from "./contracts/character";
+import type {
+  CharacterAppearances,
+  CharacterConfig,
+  CharacterLine,
+  CharacterScript,
+  FaceKit,
+  MouthCue,
+  NarrationBlock,
+  PortraitKey,
+  StoredVoiceScript,
+} from "./contracts/character";
 import { geminiJson } from "./gemini";
-import { narrationTargets, narrationVoice, type NarrationVoice } from "./narration";
+import { narrationVoice, type NarrationVoice } from "./narration";
 import { ctaLink, type ReelCharacterInput, type ReelExtras, type ReelNarrationBlock } from "./render";
 import { speechMs, wordsOf } from "./reel";
+import {
+  postTextOf,
+  sanitizeVoiceScript,
+  scriptToVoice,
+  spokenOf,
+  voiceScriptPrompt,
+  voiceScriptRequest,
+  voiceScriptSchema,
+  voiceSlots,
+  type SpokenPart,
+  type VoiceDraft,
+  type VoiceScriptInput,
+} from "./voiceScript";
 
 // ---------- quando aparece ----------
 
@@ -256,21 +279,78 @@ async function pool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>
 }
 
 /**
- * Narração do Reel: a voz lê o gancho, o texto de cada corte e a chamada (texto da tela adaptado para a
- * fala). Um TTS por bloco, 2 de cada vez, com cache por (texto, voz) e cobrança no orçamento; bloco que
- * falhar fica sem áudio (aquele trecho sai mudo, o Reel segue). A linha do tempo escolhe quais tocam.
+ * (V2) Voz do Reel: UM roteiro de locução contínuo (lib/voiceScript) com as falas do personagem e a
+ * narração dos cortes, escrito pelo Gemini (reserva: o texto da tela) e passado na trava; depois UMA
+ * chamada de TTS para a locução inteira (tts.synthesizeScript), dividida pelos silêncios. Se a divisão não
+ * for confiável, cai para 1 TTS por frase (com o mesmo roteiro contínuo). Falha do TTS: sem áudio (legenda).
+ * Sem voz (`voice` null): falas do roteiro sem áudio e sem narração.
  */
-export async function planNarration(
+export async function planVoice(
   ctx: Pick<ActionCtx, "runAction">,
-  businessId: Id<"businesses">,
-  voice: NarrationVoice,
-  screen: { hook: string; overlays: string[]; cta: string },
-): Promise<NarrationBlock[]> {
-  const targets = narrationTargets(screen);
-  return pool(targets, 2, async (b) => {
-    const audio = await synthesizeLine(ctx, businessId, b.text, voice);
-    return audio ? { ...b, audioStorageId: audio.storageId, audioMs: audio.ms } : b;
+  input: {
+    businessId: Id<"businesses">;
+    business: { name: string; niche: string; tone: string };
+    config?: Pick<CharacterConfig, "name" | "personality">;
+    voice: NarrationVoice | null;
+    screen: VoiceScriptInput;
+    rejected?: (text: string) => boolean;
+    useLlm: boolean;
+  },
+): Promise<{ lines: CharacterLine[]; narration?: NarrationBlock[]; voiceScript: StoredVoiceScript }> {
+  const slots = voiceSlots(input.screen);
+  let draft: VoiceDraft | null = null;
+  if (input.useLlm && slots.length) {
+    try {
+      draft = await geminiJson<VoiceDraft>({
+        system: voiceScriptPrompt({
+          business: input.business,
+          characterName: input.config?.name,
+          tom: input.config?.personality.tom,
+          bordoes: input.config?.personality.bordoes,
+        }),
+        parts: [{ text: voiceScriptRequest(input.screen, slots) }],
+        schema: voiceScriptSchema,
+        temperature: 0.6,
+        retries: 1,
+        timeoutMs: 30_000,
+      });
+    } catch {
+      draft = null;
+    }
+  }
+  const script = sanitizeVoiceScript(draft, slots, postTextOf(input.screen), input.rejected);
+  const stored = (method: StoredVoiceScript["method"]): StoredVoiceScript => ({
+    lines: script.lines.map(({ role, takeIndex, speaker, text }) => ({ role, ...(takeIndex !== undefined ? { takeIndex } : {}), speaker, text })),
+    by: script.by,
+    method,
   });
+  if (!input.voice) {
+    const { lines } = scriptToVoice(script, []);
+    return { lines: lines.map((l, i) => withActing(l, i)), voiceScript: stored("sem_voz") };
+  }
+  const voice = input.voice;
+  const sentences = script.lines.map(spokenOf);
+  let parts: Array<SpokenPart | null> = [];
+  let method: StoredVoiceScript["method"] = "continua";
+  try {
+    const out = await ctx.runAction(internal.tts.synthesizeScript, {
+      businessId: input.businessId,
+      sentences,
+      voiceName: voice.voiceName,
+      ...(voice.stylePrompt ? { stylePrompt: voice.stylePrompt } : {}),
+    });
+    if (out.parts) parts = out.parts.map((p) => ({ storageId: String(p.storageId), ms: p.ms, ...(p.mouthCues ? { mouthCues: p.mouthCues } : {}) }));
+    else {
+      // Divisão não confiável: mesmo roteiro, 1 TTS por frase (com cache).
+      method = "por_frase";
+      parts = await pool(sentences, 2, (text) => synthesizeLine(ctx, input.businessId, text, voice));
+    }
+  } catch {
+    method = "sem_audio";
+    parts = [];
+  }
+  const { lines, narration } = scriptToVoice(script, parts);
+  return { lines: lines.map((l, i) => withActing(l, i)), narration, voiceScript: stored(method) };
 }
 
 /** Blocos da narração com o áudio em URL (sem áudio, ou áudio que sumiu do storage: fica de fora). */
@@ -413,18 +493,25 @@ export function withActing(line: CharacterLine, seed = 0): CharacterLine {
 }
 
 /** Script final (com ou sem falas): o `reason` aparece para o dono no post. */
-export const scriptOf = (characterId: string, lines: CharacterLine[], reason: string, narration?: NarrationBlock[]): CharacterScript => ({
+export const scriptOf = (
+  characterId: string,
+  lines: CharacterLine[],
+  reason: string,
+  narration?: NarrationBlock[],
+  voiceScript?: StoredVoiceScript,
+): CharacterScript => ({
   characterId,
   lines,
   reason,
   ...(narration?.length ? { narration } : {}),
+  ...(voiceScript ? { voiceScript } : {}),
 });
 
 // ---------- roteiro completo (chamado pela Nina depois de gravar o post) ----------
 
 /**
- * Roteiro do personagem para um post: decide se/onde ele aparece, escreve as falas (Gemini, com reserva
- * determinística), passa na trava e gera a voz quando o personagem tem voz. Sem personagem ativo: null.
+ * Roteiro do personagem para um post: decide se/onde ele aparece e (V2) escreve UM roteiro de locução
+ * contínuo com as falas dele e a narração dos cortes, na mesma voz (planVoice). Sem personagem ativo: null.
  */
 export async function planCharacterScript(
   ctx: Pick<ActionCtx, "runQuery" | "runAction">,
@@ -436,6 +523,11 @@ export async function planCharacterScript(
     hook: string;
     cta: { channel: string; text: string };
     overlays: string[];
+    /** (V2) Duração (s) de cada corte: orçamento de palavras da frase do corte. */
+    takeSeconds?: number[];
+    caption?: string;
+    /** (V2) Descrição da mídia de cada corte. */
+    media?: string[];
     /** true = a fala não pode ir ao ar (promessa inventada, clichê, item esgotado). */
     rejected: (text: string) => boolean;
     useLlm: boolean;
@@ -445,52 +537,29 @@ export async function planCharacterScript(
   if (!active) return null;
   const { config } = active;
   const { slots, reason } = characterSlots(config.appearances, input.format, input.kind);
-  // (V1) Narração contínua na MESMA voz do personagem (voz "nenhuma": sem narração). Vale também quando
-  // ele fica fora da tela neste post: a voz dele segue lendo o texto (narrationVoice documenta a regra).
-  const { voice: narrator } = narrationVoice(config);
+  if (input.format !== "reel") return scriptOf(active.id, [], reason);
+  // Narração na MESMA voz do personagem (voz "nenhuma": sem narração; regra em lib/narration). Vale também
+  // quando ele fica fora da tela neste post: a voz dele segue contando.
+  const { voice } = narrationVoice(config);
   // Mesmo corte que o post grava (nina.ts: cut(hook, 140), cut(ctaText, 80)): o `source` bate com a tela.
-  const screen = { hook: input.hook.trim().slice(0, 140), overlays: input.overlays, cta: input.cta.text.trim().slice(0, 80) };
-  const narrate = () => (input.format === "reel" && narrator ? planNarration(ctx, input.businessId, narrator, screen) : Promise.resolve(undefined));
-  if (!slots.length) return scriptOf(active.id, [], reason, await narrate());
-  const fallback = fallbackLines({ hook: input.hook, cta: input.cta.text, overlays: input.overlays, bordoes: config.personality.bordoes, allowed: slots });
-  let drafts: DraftLine[] = [];
-  if (input.useLlm) {
-    try {
-      const out = await geminiJson<{ lines: DraftLine[] }>({
-        system: characterPrompt(config, input.business),
-        parts: [
-          {
-            text: JSON.stringify({
-              aparicoes: slots,
-              gancho_do_post: input.hook,
-              chamada: input.cta,
-              cortes: input.overlays.map((texto, takeIndex) => ({ takeIndex, texto })),
-            }),
-          },
-        ],
-        schema: characterLinesSchema,
-        temperature: 0.7,
-        retries: 1,
-        timeoutMs: 30_000,
-      });
-      drafts = Array.isArray(out?.lines) ? out.lines : [];
-    } catch {
-      drafts = [];
-    }
-  }
-  let lines = sanitizeLines(drafts, slots, input.overlays.length, fallback, input.rejected);
-  if (config.voice.kind === "gemini") {
-    const voice = config.voice;
-    lines = await Promise.all(
-      lines.map(async (l) => {
-        const audio = await synthesizeLine(ctx, input.businessId, l.text, { voiceName: voice.voiceName, stylePrompt: voice.stylePrompt });
-        return audio ? { ...l, audioStorageId: audio.storageId, audioMs: audio.ms, ...(audio.mouthCues ? { mouthCues: audio.mouthCues } : {}) } : l;
-      }),
-    );
-  }
-  // (D5) Direção de atuação por regras do texto (e das pausas da voz, quando há).
-  lines = lines.map((l, i) => withActing(l, i));
-  // Depois das falas: o gancho/CTA da narração costuma repetir a fala de reserva e sai do cache.
-  const narration = await narrate();
-  return scriptOf(active.id, lines, lines.length ? reason : "O personagem ficou de fora: nenhuma fala passou na trava do texto.", narration);
+  const screen: VoiceScriptInput = {
+    hook: input.hook.trim().slice(0, 140),
+    overlays: input.overlays,
+    takeSeconds: input.takeSeconds ?? input.overlays.map(() => 3),
+    cta: input.cta.text.trim().slice(0, 80),
+    caption: input.caption,
+    media: input.media,
+    slots,
+  };
+  const out = await planVoice(ctx, {
+    businessId: input.businessId,
+    business: input.business,
+    config,
+    voice,
+    screen,
+    rejected: input.rejected,
+    useLlm: input.useLlm,
+  });
+  const why = slots.length && !out.lines.length ? "O personagem ficou de fora: nenhuma fala passou na trava do texto." : reason;
+  return scriptOf(active.id, out.lines, why, out.narration, out.voiceScript);
 }

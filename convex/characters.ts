@@ -400,6 +400,27 @@ export const seedDemo = internalMutation({
 });
 
 /**
+ * Demo Bora Comer: volta o personagem ativo para o "Seu Bora" de exemplo (boneco, miniatura, retratos e kit
+ * prontos). Só toca o negócio da demo. `npx convex run characters:restoreDemoCharacter`.
+ */
+export const restoreDemoCharacter = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<Id<"characters"> | null> => {
+    const business = await ctx.db
+      .query("businesses")
+      .withIndex("by_slug", (q) => q.eq("slug", DEMO_SLUG))
+      .unique();
+    if (!business?.isDemo) return null;
+    const rows = await rowsOf(ctx, business._id);
+    const target = rows.find((r) => r.active) ?? rows.find((r) => normalizeConfig(r.config).name === "Seu Bora");
+    const config = { ...demoConfig(), thumbnailUrl: DEMO_THUMB, portraits: DEMO_PORTRAITS, portraitStyle: "estilizado" as const, faceKit: DEMO_FACE_KIT };
+    if (!target) return ctx.db.insert("characters", { businessId: business._id, config, active: true, updatedAt: Date.now() });
+    await ctx.db.patch(target._id, { config, active: true, updatedAt: Date.now() });
+    return target._id;
+  },
+});
+
+/**
  * Migração (idempotente): põe a miniatura pronta (sem miniatura própria), os retratos de estúdio (sem
  * retrato) e o kit de rosto (D5, sobre os retratos da demo) no "Seu Bora" já semeado, se ele ainda tem a cara do exemplo.
  * `npx convex run characters:backfillDemoThumb`.

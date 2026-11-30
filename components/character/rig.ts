@@ -490,6 +490,11 @@ type FaceOpts = {
   browScale?: number;
   /** Folga extra (× R) para boca/bochechas quando a superfície não é a elipse (coxinha). */
   surfaceLift?: number;
+  /** (D7) Peças do rosto: formato dos olhos e das sobrancelhas, sardas/pinta. Ausente = como antes. */
+  parts?: Record<string, string>;
+  skinColor?: string;
+  /** Marcas de expressão (idade): só gente (no bicho e na coxinha ficam estranhas). */
+  ageLines?: boolean;
 };
 
 const LID_OPEN = -1.12;
@@ -506,15 +511,21 @@ function buildFace(group: THREE.Object3D, o: FaceOpts) {
   const irises: THREE.Object3D[] = [];
   const eyeSize = h.R * (0.13 + 0.09 * morphs.olhosTamanho) * (o.eyeScale ?? 1);
   const spread = 0.3 + (morphs.olhosDistancia - 0.5) * 0.16;
-  const eyePhi = o.eyePhi ?? -0.1;
+  const baseEyePhi = o.eyePhi ?? -0.1;
+  // (D7) Olhos mais altos/baixos; boca fica onde estava, o nariz acompanha pela metade.
+  const eyePhi = baseEyePhi + ((morphs.olhosAltura ?? 0.5) - 0.5) * 0.16;
+  const eyeShape = o.parts?.olhosFormato ?? "amendoado";
+  const browShape = o.parts?.sobrancelhaFormato ?? "arqueada";
   const browMat = mat(o.browColor, "hair");
   const browR = h.R * (0.016 + 0.022 * morphs.sobrancelhas) * (o.browScale ?? 1);
   for (const side of [1, -1]) {
     const pivot = new THREE.Group();
     place(pivot, h, side * spread, eyePhi, -eyeSize * 0.3 + h.R * (o.surfaceLift ?? 0) * 0.6);
     const eye = buildEye(eyeSize, o.colors.olhos, o.lidColor, o.lashColor ?? "#1b120d", o.toon, o.lashes ?? 1);
-    // Olho de fora para o lado: o canto externo um pouco mais alto (olhar simpático).
-    eye.group.rotation.z = side * -0.06;
+    // Olho de fora para o lado: o canto externo um pouco mais alto (olhar simpático). Caído/puxado inclinam.
+    eye.group.rotation.z = side * (eyeShape === "caido" ? 0.12 : eyeShape === "puxado" ? -0.2 : eyeShape === "redondo" ? 0 : -0.06);
+    if (eyeShape === "redondo") eye.group.scale.set(1.02, 1.1, 1);
+    if (eyeShape === "puxado") eye.group.scale.set(1.06, 0.9, 1);
     pivot.add(eye.group);
     group.add(pivot);
     eyes.push(eye.group);
@@ -527,11 +538,20 @@ function buildFace(group: THREE.Object3D, o: FaceOpts) {
     const bPhi = eyePhi + (eyeSize * 1.12) / h.R + 0.1;
     place(brow, h, side * (spread + 0.015), bPhi, browR * 0.3);
     const w = eyeSize * 1.25;
+    // Alturas (× w) de dentro para fora: [ponta de dentro, meio de dentro, meio de fora, ponta de fora].
+    const arch =
+      browShape === "reta"
+        ? [0, 0.05, 0.05, -0.03]
+        : browShape === "alta"
+          ? [-0.08, 0.2, 0.2, -0.16]
+          : browShape === "angulada"
+            ? [-0.06, 0.08, 0.2, -0.12]
+            : [-0.06, 0.12, 0.12, -0.12];
     const pts = [
-      new THREE.Vector3(-side * w * 0.95, -w * 0.06, -w * 0.08),
-      new THREE.Vector3(-side * w * 0.35, w * 0.12, 0),
-      new THREE.Vector3(side * w * 0.35, w * 0.12, 0),
-      new THREE.Vector3(side * w * 0.95, -w * 0.12, -w * 0.12),
+      new THREE.Vector3(-side * w * 0.95, w * arch[0], -w * 0.08),
+      new THREE.Vector3(-side * w * 0.35, w * arch[1], 0),
+      new THREE.Vector3(side * w * 0.35, w * arch[2], 0),
+      new THREE.Vector3(side * w * 0.95, w * arch[3], -w * 0.12),
     ];
     const bar = mesh(
       sweep(pts, (t) => browR * (0.45 + 0.75 * Math.sin(Math.PI * clamp(t * 0.85 + 0.05)) * (1 - 0.35 * t)), { flat: 0.55, radial: 12 }),
@@ -549,7 +569,8 @@ function buildFace(group: THREE.Object3D, o: FaceOpts) {
   if (!o.skipNose) {
     const noseR = h.R * (0.06 + 0.06 * morphs.nariz);
     const noseG = new THREE.Group();
-    place(noseG, h, 0, eyePhi - 0.17, -noseR * 0.25);
+    place(noseG, h, 0, (eyePhi + baseEyePhi) / 2 - 0.17, -noseR * 0.25);
+    noseG.scale.x = 0.8 + 0.4 * (morphs.narizLargura ?? 0.5);
     const noseMat = mat(o.noseColor ?? shade(o.colors.pele, 0.97).getStyle(), "skin");
     noseG.add(mesh(sphere(noseR, 32, 24), noseMat, [0, 0, 0], [1.08, 0.86, 0.92]));
     for (const s of [1, -1]) noseG.add(mesh(sphere(noseR * 0.55, 20, 14), noseMat, [s * noseR * 0.62, -noseR * 0.22, -noseR * 0.2]));
@@ -557,9 +578,11 @@ function buildFace(group: THREE.Object3D, o: FaceOpts) {
   }
 
   // Boca: linha de sorriso afinada + boca aberta em "D" (fala, feliz) e em "O" (surpreso).
-  const mouthPhi = o.mouthPhi ?? eyePhi - 0.36;
+  const mouthPhi = o.mouthPhi ?? baseEyePhi - 0.36;
   const mouthAnchor = new THREE.Group();
   place(mouthAnchor, h, 0, mouthPhi, h.R * (0.025 + (o.surfaceLift ?? 0)));
+  // (D7) Largura da boca: escala o conjunto (linha, boca aberta e "O") de uma vez.
+  mouthAnchor.scale.x = 0.8 + 0.4 * (morphs.bocaLargura ?? 0.5);
   group.add(mouthAnchor);
   const smileW = h.R * 0.15;
   const smilePts: THREE.Vector3[] = [];
@@ -568,7 +591,8 @@ function buildFace(group: THREE.Object3D, o: FaceOpts) {
     smilePts.push(new THREE.Vector3(a * smileW, (a * a - 0.55) * smileW * 0.5, -a * a * smileW * 0.32));
   }
   const lipColor = mix(o.colors.pele, "#5b2420", 0.75);
-  const smile = mesh(sweep(smilePts, taper(h.R * 0.016, 0.5, 0.45), { flat: 0.6, radial: 10 }), mat(lipColor, "plain", { roughness: 0.5 }));
+  const lipK = 0.7 + 0.75 * (morphs.labios ?? 0.4);
+  const smile = mesh(sweep(smilePts, taper(h.R * 0.016 * lipK, 0.5, 0.45), { flat: 0.6, radial: 10 }), mat(lipColor, "plain", { roughness: 0.5 }));
   smile.castShadow = false;
   mouthAnchor.add(smile);
   const inner = mat("#4a1616", "plain", { roughness: 0.45 });
@@ -609,7 +633,69 @@ function buildFace(group: THREE.Object3D, o: FaceOpts) {
     group.add(cheek);
     cheeks.push(cheek);
   }
+  addFaceMarks(group, h, o, spread, eyePhi, mouthPhi);
   return { eyes, brows, smile, mouth, mouthO, cheeks, lids, irises, eyeSize, spread, eyePhi, mouthPhi };
+}
+
+/** (D7) Sardas, pinta e marcas de expressão (linhas finas na testa e do nariz à boca), coladas na superfície. */
+function addFaceMarks(group: THREE.Object3D, h: Head, o: FaceOpts, spread: number, eyePhi: number, mouthPhi: number) {
+  const marks = o.parts?.marcas ?? "nenhuma";
+  const skin = o.skinColor ?? o.colors.pele;
+  const lift = h.R * (0.006 + (o.surfaceLift ?? 0));
+  if (marks === "sardas" || marks === "sardasPinta") {
+    const dotMat = new THREE.MeshBasicMaterial({ color: shade(skin, 0.62), transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    const dot = new THREE.CircleGeometry(h.R * 0.011, 12);
+    for (let i = 0; i < 26; i++) {
+      // Espalhadas pela ponte do nariz e pelas bochechas, de forma estável (sem Math.random).
+      const side = i % 2 ? 1 : -1;
+      const th = side * (0.06 + 0.42 * hash(i * 3.1));
+      const ph = eyePhi - 0.12 - 0.2 * hash(i * 7.7);
+      const d = new THREE.Mesh(dot, dotMat);
+      place(d, h, th, ph, lift);
+      d.scale.setScalar(0.6 + 0.7 * hash(i * 1.9));
+      d.renderOrder = 2;
+      group.add(d);
+    }
+  }
+  if (marks === "pinta" || marks === "sardasPinta") {
+    const mole = mesh(sphere(h.R * 0.018, 16, 12), mat(shade(skin, 0.45), "skin"));
+    place(mole, h, -0.3, mouthPhi + 0.06, lift * 0.3);
+    mole.scale.z = 0.45;
+    mole.castShadow = false;
+    group.add(mole);
+  }
+  const age = o.ageLines ? clamp(o.morphs.idade ?? 0) : 0;
+  if (age > 0.04) {
+    const lineMat = mat(shade(skin, 0.8), "skin");
+    lineMat.transparent = true;
+    lineMat.opacity = 0.35 + 0.5 * age;
+    const r = h.R * (0.004 + 0.005 * age);
+    const line = (path: Array<[number, number]>) => {
+      const pts = path.map(([th, ph]) => onHead(h, th, ph, h.R * (0.002 + (o.surfaceLift ?? 0))).p);
+      const m = mesh(sweep(pts, taper(r, 0.5, 0.2), { radial: 6, seg: 16 }), lineMat);
+      m.castShadow = false;
+      group.add(m);
+    };
+    for (const side of [1, -1]) line([[side * 0.13, eyePhi - 0.2], [side * 0.19, mouthPhi + 0.03], [side * 0.2, mouthPhi - 0.06]]);
+    if (age > 0.35) for (const dy of [0.5, 0.6]) line([[-0.3, eyePhi + dy], [0, eyePhi + dy + 0.02], [0.3, eyePhi + dy]]);
+    if (age > 0.6) for (const side of [1, -1]) line([[side * (spread + 0.22), eyePhi + 0.02], [side * (spread + 0.27), eyePhi - 0.04]]);
+  }
+}
+
+/** (D7) Formato do rosto sobre a cabeça base: redondo, quadrado, comprido, coração (oval = como antes). */
+function faceShape(h: Head, formato: string | undefined): Head {
+  switch (formato) {
+    case "redondo":
+      return { ...h, sx: h.sx + 0.05, sy: h.sy - 0.03, cheek: (h.cheek ?? 0) + 0.02, chin: Math.min(h.chin ?? 0.5, 0.3) };
+    case "quadrado":
+      return { ...h, sx: h.sx + 0.03, cheek: (h.cheek ?? 0) + 0.012, chin: 1.15 };
+    case "comprido":
+      return { ...h, sx: h.sx - 0.05, sy: h.sy + 0.08 };
+    case "coracao":
+      return { ...h, sx: h.sx + 0.02, cheek: (h.cheek ?? 0) + 0.015, chin: 0 };
+    default:
+      return h;
+  }
 }
 
 // ---------- cabelo ----------
@@ -1628,14 +1714,17 @@ function buildBoneco(c: CharacterConfig): CharacterModel {
   torso.add(mesh(smoothNormals(new THREE.CylinderGeometry(neckR, neckR * 1.12, 0.09, 32)), skin, [0, torsoH * 1.06, 0]));
   // Cabeça um tico menor que a do "cabeçudo" de antes (D4): proporção de personagem de animação, não de chaveiro.
   const R = 0.2 * (0.79 + 0.33 * m.cabeca);
-  const h: Head = {
-    R,
-    sx: 1.02 + (m.rostoLargura - 0.5) * 0.16,
-    sy: 0.98 - (m.rostoLargura - 0.5) * 0.06,
-    sz: 0.94,
-    cheek: 0.015 + 0.035 * m.rostoLargura,
-    chin: m.queixo,
-  };
+  const h: Head = faceShape(
+    {
+      R,
+      sx: 1.02 + (m.rostoLargura - 0.5) * 0.16,
+      sy: (0.98 - (m.rostoLargura - 0.5) * 0.06) * (0.9 + 0.2 * (m.cabecaAltura ?? 0.5)),
+      sz: 0.94,
+      cheek: Math.max(0, 0.015 + 0.035 * m.rostoLargura + ((m.macas ?? 0.5) - 0.5) * 0.04),
+      chin: m.queixo,
+    },
+    c.parts.formato,
+  );
   const headPivot = new THREE.Group();
   headPivot.position.y = torsoH * 1.08;
   torso.add(headPivot);
@@ -1649,6 +1738,8 @@ function buildBoneco(c: CharacterConfig): CharacterModel {
   const face = buildFace(head, {
     h,
     morphs: m,
+    parts: c.parts,
+    ageLines: true,
     colors: col,
     lidColor: shade(col.pele, 0.97).getStyle(),
     browColor,
@@ -1833,6 +1924,7 @@ function buildMascote(c: CharacterConfig): CharacterModel {
     const parts = buildFace(face, {
       h,
       morphs: m,
+      parts: c.parts,
       colors: { ...col, olhos: "#2a1a10" },
       lidColor,
       browColor: shade(col.pele, 0.45).getStyle(),
@@ -1999,6 +2091,7 @@ function buildMascote(c: CharacterConfig): CharacterModel {
   const parts = buildFace(head, {
     h,
     morphs: m,
+    parts: c.parts,
     colors: { ...col, olhos: col.olhos },
     lidColor,
     browColor,

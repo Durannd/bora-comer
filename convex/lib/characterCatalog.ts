@@ -51,15 +51,22 @@ export const MORPHS: MorphDef[] = [
   { key: "barriga", label: "Barriga", group: "corpo", min: "chapada", max: "de chope", def: 0.35 },
   { key: "ombros", label: "Ombros", group: "corpo", min: "estreitos", max: "largos", def: 0.5 },
   { key: "cabeca", label: "Cabeça", group: "corpo", min: "pequena", max: "cabeçuda", def: 0.55 },
-  { key: "rostoLargura", label: "Formato do rosto", group: "rosto", min: "fino", max: "redondo", def: 0.5 },
+  { key: "rostoLargura", label: "Largura do rosto", group: "rosto", min: "fino", max: "largo", def: 0.5 },
+  { key: "cabecaAltura", label: "Altura da cabeça", group: "rosto", min: "baixa", max: "alta", def: 0.5 },
+  { key: "macas", label: "Maçãs do rosto", group: "rosto", min: "suaves", max: "marcadas", def: 0.5 },
   { key: "queixo", label: "Queixo", group: "rosto", min: "delicado", max: "marcado", def: 0.4 },
   { key: "olhosTamanho", label: "Olhos", group: "rosto", min: "pequenos", max: "grandes", def: 0.55 },
   { key: "olhosDistancia", label: "Distância dos olhos", group: "rosto", min: "juntos", max: "separados", def: 0.5 },
+  { key: "olhosAltura", label: "Altura dos olhos", group: "rosto", min: "mais baixos", max: "mais altos", def: 0.5 },
   { key: "sobrancelhas", label: "Sobrancelhas", group: "rosto", min: "finas", max: "grossas", def: 0.45 },
   { key: "nariz", label: "Nariz", group: "rosto", min: "pequeno", max: "grande", def: 0.45 },
+  { key: "narizLargura", label: "Largura do nariz", group: "rosto", min: "fino", max: "largo", def: 0.5 },
+  { key: "bocaLargura", label: "Largura da boca", group: "rosto", min: "pequena", max: "larga", def: 0.5 },
+  { key: "labios", label: "Lábios", group: "rosto", min: "finos", max: "carnudos", def: 0.4 },
   { key: "orelhas", label: "Orelhas", group: "rosto", min: "pequenas", max: "de abano", def: 0.45 },
   { key: "bochechas", label: "Bochechas rosadas", group: "rosto", min: "nada", max: "bem coradas", def: 0.4 },
   { key: "sorriso", label: "Sorriso de repouso", group: "rosto", min: "sério", max: "sorridente", def: 0.6 },
+  { key: "idade", label: "Marcas de expressão", group: "rosto", min: "nenhuma", max: "bem vividas", def: 0 },
 ];
 export const MORPH_KEYS = MORPHS.map((m) => m.key);
 
@@ -67,7 +74,18 @@ export const MORPH_KEYS = MORPHS.map((m) => m.key);
 
 /** `kinds` (adição D2): em quais modelos-base a peça existe; ausente = em todos. Ex.: lápis na orelha só no boneco. */
 export type PartOption = { id: string; label: string; kinds?: BaseModelKind[] };
-export type PartSlot = "cabelo" | "barba" | "oculos" | "chapeu" | "roupa" | "acessorio" | "especie";
+export type PartSlot =
+  | "cabelo"
+  | "barba"
+  | "oculos"
+  | "chapeu"
+  | "roupa"
+  | "acessorio"
+  | "especie"
+  | "formato"
+  | "olhosFormato"
+  | "sobrancelhaFormato"
+  | "marcas";
 
 export const PARTS: Record<PartSlot, { label: string; options: PartOption[]; def: string }> = {
   cabelo: {
@@ -139,6 +157,48 @@ export const PARTS: Record<PartSlot, { label: string; options: PartOption[]; def
       { id: "flor", label: "Flor no cabelo" },
       { id: "colher", label: "Colher de pau", kinds: ["boneco"] },
       { id: "lapis", label: "Lápis na orelha", kinds: ["boneco"] },
+    ],
+  },
+  // Rosto (D7): o padrão de cada um reproduz o boneco de antes.
+  formato: {
+    label: "Formato do rosto",
+    def: "oval",
+    options: [
+      { id: "oval", label: "Oval" },
+      { id: "redondo", label: "Redondo" },
+      { id: "quadrado", label: "Quadrado" },
+      { id: "comprido", label: "Comprido" },
+      { id: "coracao", label: "Coração" },
+    ],
+  },
+  olhosFormato: {
+    label: "Formato dos olhos",
+    def: "amendoado",
+    options: [
+      { id: "amendoado", label: "Amendoado" },
+      { id: "redondo", label: "Redondo" },
+      { id: "caido", label: "Caído" },
+      { id: "puxado", label: "Puxado" },
+    ],
+  },
+  sobrancelhaFormato: {
+    label: "Sobrancelhas",
+    def: "arqueada",
+    options: [
+      { id: "arqueada", label: "Arqueada" },
+      { id: "reta", label: "Reta" },
+      { id: "alta", label: "Bem arqueada" },
+      { id: "angulada", label: "Angulada" },
+    ],
+  },
+  marcas: {
+    label: "Sardas e pintas",
+    def: "nenhuma",
+    options: [
+      { id: "nenhuma", label: "Nada" },
+      { id: "sardas", label: "Sardas" },
+      { id: "pinta", label: "Pinta" },
+      { id: "sardasPinta", label: "Sardas e pinta" },
     ],
   },
   especie: {
@@ -476,6 +536,8 @@ export function normalizeConfig(input: unknown): CharacterConfig {
     voice: normalizeVoice(input.voice),
     appearances,
   };
+  // Modelo aposentado: miniatura, retratos e kit de rosto eram do anime; sem eles, o Reel desenha o boneco em 3D.
+  if (rawModel !== baseModel) return out;
   const thumb = str(input.thumbnailStorageId, 80);
   if (thumb) out.thumbnailStorageId = thumb;
   const pub = str(input.thumbnailUrl, 120);

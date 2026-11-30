@@ -50,6 +50,24 @@ describe("enquadramento do personagem", () => {
     expect(b.target[1] / a.target[1]).toBeCloseTo(2, 5);
   });
 
+  it("rosto abre para cima quando o cabelo/chapéu passa do topo da cabeça", () => {
+    const plain = view(frameCharacter(boneco, "rosto"));
+    const tall = view(frameCharacter({ ...boneco, top: 1.25 }, "rosto"));
+    expect(plain.hi).toBeLessThan(1.25);
+    expect(tall.hi).toBeGreaterThan(1.25);
+    expect(tall.lo).toBeLessThanOrEqual(plain.lo + 1e-9);
+  });
+
+  it("peças novas do rosto têm padrão que reproduz o boneco de antes", () => {
+    const c = normalizeConfig({ baseModel: "boneco" });
+    expect(c.parts.formato).toBe("oval");
+    expect(c.parts.olhosFormato).toBe("amendoado");
+    expect(c.parts.sobrancelhaFormato).toBe("arqueada");
+    expect(c.parts.marcas).toBe("nenhuma");
+    expect(c.morphs.idade).toBe(0);
+    expect(normalizeConfig({ parts: { formato: "triangulo" } }).parts.formato).toBe("oval");
+  });
+
   it("sem medidas, cai na estimativa pela altura", () => {
     const m = safeMeasures({ height: 1.25, headY: Number.NaN });
     expect(m.headY).toBeGreaterThan(1.1);
@@ -131,7 +149,15 @@ describe("estilos anime aposentados", () => {
     expect(BASE_MODELS.some((m) => m.id.startsWith("vroid"))).toBe(false);
     for (const id of ["vroid-shibu", "vroid-fumiriya"]) {
       expect(baseModelOf(id).kind).toBe("boneco");
-      const c = normalizeConfig({ ...defaultConfig(), baseModel: id, colors: { ...defaultConfig().colors, cabelo: "#a5432a" } });
+      const c = normalizeConfig({
+        ...defaultConfig(),
+        baseModel: id,
+        colors: { ...defaultConfig().colors, cabelo: "#a5432a" },
+        thumbnailStorageId: "kg2anime",
+        portraits: { neutro: "kg2anime" },
+      });
+      expect(c.thumbnailStorageId).toBeUndefined();
+      expect(c.portraits).toBeUndefined();
       expect(c.baseModel).toBe("boneco");
       expect(c.style).toBe("estilizado");
       expect(c.colors.cabelo).toBe("#a5432a");

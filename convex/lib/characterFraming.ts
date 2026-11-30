@@ -23,11 +23,11 @@ export type Framing = { target: [number, number, number]; position: [number, num
 // sem o piso, o "rosto" do avatar realista cortaria os ombros; no boneco/mascote (cabeção) quem manda é a cabeça.
 const SPANS: Record<FramingFocus, { centerHead?: number; centerBody?: number; halfH: number; halfW: number; byHead: boolean; minH?: number }> = {
   // Rosto: cabeça inteira com respiro e o começo dos ombros.
-  rosto: { centerHead: -0.3, halfH: 1.85, halfW: 1.4, byHead: true, minH: 0.15 },
+  rosto: { centerHead: -0.22, halfH: 1.85, halfW: 1.4, byHead: true, minH: 0.15 },
   // Reel (PiP / gancho): plano médio curto, rosto e ombros.
   reel: { centerHead: -0.5, halfH: 1.95, halfW: 1.7, byHead: true, minH: 0.17 },
   // Miniatura: cabeça e tronco.
-  retrato: { centerHead: -1.0, halfH: 2.6, halfW: 2.3, byHead: true, minH: 0.26 },
+  retrato: { centerHead: -0.9, halfH: 2.4, halfW: 2.1, byHead: true, minH: 0.19 },
   // Corpo inteiro: um tico abaixo do meio, para os pés não ficarem atrás dos botões do criador.
   corpo: { centerBody: 0.47, halfH: 0.56, halfW: 0.36, byHead: false },
 };
@@ -58,6 +58,14 @@ export function frameCharacter(input: Partial<FramingMeasures>, focus: FramingFo
     halfH = s.halfH * m.headR * k;
     halfW = s.halfW * m.headR * k;
     cy = m.headY + (s.centerHead ?? 0) * m.headR - (halfH - s.halfH * m.headR);
+    // Cabelo alto, chapéu ou orelha de bicho acima da cabeça: abre o quadro para cima até caber.
+    const need = (m.top ?? 0) + halfH * 0.04;
+    const over = need - (cy + halfH);
+    if (over > 0 && (m.top ?? 0) <= m.height * 1.6) {
+      halfH += over / 2;
+      halfW += over / 2;
+      cy += over / 2;
+    }
   } else {
     // Corpo inteiro: cabe a caixa real (orelhas do mascote, chapéu, braços abertos).
     const top = Math.max(m.height, m.top ?? 0);

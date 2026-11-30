@@ -11,6 +11,7 @@ import { endOfDayBrt, excerptOf, summaryText, verdict } from "./lib/workOrders";
 import { exampleCreators, exampleVisibilityRun } from "./lib/demoExamples";
 import { DEMO_MEDIA, demoMediaPath, stockDescription } from "./lib/demoMedia";
 import { internal } from "./_generated/api";
+import { libraryNoise } from "./lib/libraryNoise";
 
 const DAY = 86400000;
 
@@ -124,6 +125,29 @@ export const resetDemo = mutation({
   handler: async (ctx, { adminToken }) => {
     requireOpsToken(adminToken);
     return seedDemo(ctx);
+  },
+});
+
+/**
+ * Ops (QA L14): tira da biblioteca da DEMO o que é teste (fotos de evento/escritório, duplicatas). Exige
+ * ADMIN_TOKEN, roda simulado por padrão (só lista) e, com `apply: true`, só marca `excluded` (some da
+ * biblioteca e da Nina, volta pelo "Incluir de novo"): nada é apagado.
+ * Uso: seed:cleanDemoLibraryOps com {"adminToken":"…"} para listar; com "apply": true para aplicar.
+ */
+export const cleanDemoLibraryOps = internalMutation({
+  args: { adminToken: v.string(), apply: v.optional(v.boolean()) },
+  handler: async (ctx, { adminToken, apply }) => {
+    requireOpsToken(adminToken);
+    // Só a demo: nenhum negócio real é tocado.
+    const demo = (await ctx.db.query("businesses").collect()).find((b) => b.isDemo && (b.slug === DEMO_SLUG || b.publicSlug === DEMO_SLUG));
+    if (!demo) return { applied: false, items: [] };
+    const rows = await ctx.db
+      .query("media")
+      .withIndex("by_business", (q) => q.eq("businessId", demo._id))
+      .collect();
+    const items = libraryNoise(rows);
+    if (apply) for (const it of items) await ctx.db.patch(it.id as Id<"media">, { excluded: true });
+    return { applied: Boolean(apply), items };
   },
 });
 

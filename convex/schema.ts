@@ -6,6 +6,7 @@ import { characterScriptValidator, mouthCuesValidator } from "./lib/reelValidato
 import { postAudioValidator } from "./lib/musicValidators";
 import { postLookValidator } from "./lib/lookTypes";
 import { aspectValidator, slideValidator } from "./lib/slides";
+import { brandKitValidator } from "./lib/contracts/brand";
 import { growthTables } from "./tables/growth";
 import { opsTables } from "./tables/ops";
 
@@ -99,6 +100,8 @@ export default defineSchema({
     .index("by_at", ["at"]),
 
   businesses: defineTable({
+    // Identidade da Casa (logo, cores, fontes, estilo de foto, temas de carrossel): lib/contracts/brand.ts.
+    brandKit: v.optional(brandKitValidator),
     slug: v.string(),
     name: v.string(),
     niche: v.string(),

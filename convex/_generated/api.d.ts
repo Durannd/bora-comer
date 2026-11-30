@@ -58,6 +58,7 @@ import type * as lib_characterMouth from "../lib/characterMouth.js";
 import type * as lib_characterSelfie from "../lib/characterSelfie.js";
 import type * as lib_chatGuards from "../lib/chatGuards.js";
 import type * as lib_clicks from "../lib/clicks.js";
+import type * as lib_contracts_brand from "../lib/contracts/brand.js";
 import type * as lib_contracts_character from "../lib/contracts/character.js";
 import type * as lib_copilot from "../lib/copilot.js";
 import type * as lib_crypto from "../lib/crypto.js";
@@ -236,6 +237,7 @@ declare const fullApi: ApiFromModules<{
   "lib/characterSelfie": typeof lib_characterSelfie;
   "lib/chatGuards": typeof lib_chatGuards;
   "lib/clicks": typeof lib_clicks;
+  "lib/contracts/brand": typeof lib_contracts_brand;
   "lib/contracts/character": typeof lib_contracts_character;
   "lib/copilot": typeof lib_copilot;
   "lib/crypto": typeof lib_crypto;

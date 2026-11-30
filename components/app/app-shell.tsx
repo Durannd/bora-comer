@@ -61,6 +61,11 @@ type ShellProps = {
   /** Esconde o botão flutuante do copiloto (telas com barra de ações fixa embaixo, como o Personagem). */
   noLauncher?: boolean;
   children: (business: Doc<"businesses">) => ReactNode;
+  /**
+   * O que mostrar para quem não entrou (padrão: a tela de entrada). Só a Hoje ("/") passa a página
+   * inicial pública (QA W02): renderizada no lugar, sem redirecionar, para não perder o `?code=` do link mágico.
+   */
+  signedOut?: ReactNode;
 };
 
 /**
@@ -77,7 +82,12 @@ export function AppShell(props: ShellProps) {
       </div>
     );
   }
-  if (!isAuthenticated) return <SignInScreen />;
+  if (!isAuthenticated) {
+    // Link mágico chegando (`?code=`): a sessão está sendo criada, nada de página inicial no meio.
+    const exchanging = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("code");
+    if (props.signedOut && !exchanging) return <>{props.signedOut}</>;
+    return <SignInScreen />;
+  }
   return <AuthedShell {...props} />;
 }
 

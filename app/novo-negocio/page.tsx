@@ -3,13 +3,14 @@
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { Loader2, Store } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { SignInScreen } from "@/components/app/sign-in-screen";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { DetailsStep } from "@/components/app/onboarding-details";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import { NICHE_SUGGESTIONS } from "@/convex/lib/niche";
 import { selectBusiness } from "@/hooks/use-business";
 import { errorMessage } from "@/lib/errors";
@@ -44,7 +45,7 @@ export default function NovoNegocioPage() {
 
 function OnboardingForm({ email }: { email: string | null }) {
   const create = useMutation(api.tenancy.createBusiness);
-  const router = useRouter();
+  const [created, setCreated] = useState<Id<"businesses"> | null>(null);
   const [form, setForm] = useState({ name: "", city: "", neighborhood: "", niche: "", tone: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,15 +58,19 @@ function OnboardingForm({ email }: { email: string | null }) {
     try {
       const id = await create({ ...form, tone: form.tone || undefined });
       selectBusiness(id);
-      router.replace("/");
+      // Negócio criado: o segundo passo (Google, horário, ofertas) é todo opcional.
+      setCreated(id);
     } catch (e) {
       setError(errorMessage(e, "Não deu para cadastrar agora. Tente de novo."));
       setBusy(false);
     }
   };
 
+  if (created) return <DetailsStep businessId={created} name={form.name.trim()} />;
+
   return (
     <main className="mx-auto max-w-lg px-4 py-10 sm:py-16">
+      <p className="text-muted-foreground mb-2 text-xs font-medium">Passo 1 de 2</p>
       <div className="mb-6 flex items-center gap-2">
         <Store className="text-ember size-6" aria-hidden="true" />
         <h1 className="font-display text-3xl tracking-tight">Seu negócio</h1>
@@ -80,18 +85,19 @@ function OnboardingForm({ email }: { email: string | null }) {
       </p>
       <form onSubmit={submit} className="bg-card flex flex-col gap-4 rounded-2xl border p-5">
         <Field label="Nome do negócio">
-          <Input required maxLength={60} value={form.name} onChange={set("name")} placeholder="Ex.: Ateliê da Rosa" />
+          <Input className="max-md:h-11" required maxLength={60} value={form.name} onChange={set("name")} placeholder="Ex.: Ateliê da Rosa" />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Cidade">
-            <Input required maxLength={60} value={form.city} onChange={set("city")} placeholder="Ex.: Curitiba, PR" />
+            <Input className="max-md:h-11" required maxLength={60} value={form.city} onChange={set("city")} placeholder="Ex.: Curitiba, PR" />
           </Field>
           <Field label="Bairro">
-            <Input maxLength={60} value={form.neighborhood} onChange={set("neighborhood")} placeholder="Ex.: Mercês" />
+            <Input className="max-md:h-11" maxLength={60} value={form.neighborhood} onChange={set("neighborhood")} placeholder="Ex.: Mercês" />
           </Field>
         </div>
         <Field label="Tipo de negócio (qualquer comércio local)">
           <Input
+            className="max-md:h-11"
             required
             maxLength={80}
             value={form.niche}
@@ -119,7 +125,7 @@ function OnboardingForm({ email }: { email: string | null }) {
             {error}
           </p>
         )}
-        <Button type="submit" className="bg-ember hover:bg-ember/90 text-white" disabled={busy} aria-busy={busy}>
+        <Button type="submit" className="bg-ember hover:bg-ember/90 h-11 text-white" disabled={busy} aria-busy={busy}>
           {busy && <Loader2 className="animate-spin" />} Criar meu negócio
         </Button>
       </form>

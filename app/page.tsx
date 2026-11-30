@@ -13,6 +13,8 @@ import { WorkSaved } from "@/components/app/work-saved";
 import { PlanSection } from "@/components/sections/plano";
 import { UrgentAlertCard } from "@/components/app/urgent-alert";
 import { AppShell } from "@/components/app/app-shell";
+import { FirstSteps } from "@/components/app/first-steps";
+import { Landing } from "@/components/app/landing";
 import { KindBadge, Section } from "@/components/app/ui-bits";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
@@ -31,7 +33,11 @@ import { rationaleOf, type PostRow } from "@/components/studio/post-meta";
 
 export default function DashboardPage() {
   return (
-    <AppShell title="Hoje" subtitle="O que precisa de você, o plano da semana e o que a plataforma já fez sozinha.">
+    <AppShell
+      title="Hoje"
+      subtitle="O que precisa de você, o plano da semana e o que a plataforma já fez sozinha."
+      signedOut={<Landing />}
+    >
       {(business) => <Dashboard business={business} />}
     </AppShell>
   );
@@ -47,6 +53,7 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
   return (
     <div className="space-y-8">
       <UrgentAlertCard business={business} />
+      <FirstSteps business={business} />
       <NeedsYou business={business} />
       <section id="plano" aria-labelledby="plano-titulo" className="scroll-mt-6">
         <h2 id="plano-titulo" className="font-display mb-1 text-xl tracking-tight">
@@ -176,6 +183,9 @@ function Indicators({ business }: { business: Doc<"businesses"> }) {
 function Happening({ business }: { business: Doc<"businesses"> }) {
   const insights = useQuery(api.insights.list, { businessId: business._id });
   const trends = useQuery(api.trends.list, { businessId: business._id });
+  const stats = useQuery(api.signals.stats, { businessId: business._id });
+  // Negócio novo, sem nenhuma avaliação ainda: "Atualizar dados" não tem o que ler (QA N08).
+  const noReviewsYet = !business.isDemo && stats?.total === 0;
   const [allInsights, setAllInsights] = useState(false);
   // As duas listas já chegam ordenadas do servidor (gravidade; ativas por score).
   const activeTrends = trends?.filter((t) => t.status === "ativa") ?? [];
@@ -197,7 +207,9 @@ function Happening({ business }: { business: Doc<"businesses"> }) {
             <LinesSkeleton rows={3} />
           ) : !insights.length ? (
             <p className="text-muted-foreground text-sm">
-              Nada por aqui ainda. Toque em “Atualizar dados”, no topo, e os agentes leem tudo de novo.
+              {noReviewsYet
+                ? "Nada por aqui ainda. Quando chegarem as primeiras avaliações, o Davi mostra aqui o que mais pesa no seu negócio."
+                : "Nada por aqui ainda. Toque em “Atualizar dados”, no topo, e os agentes leem tudo de novo."}
             </p>
           ) : (
             <>

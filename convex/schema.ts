@@ -118,6 +118,8 @@ export default defineSchema({
     reportEmail: v.optional(v.string()),
     // Place ID do Google (resolvido pela Text Search ou colado pelo dono).
     placeId: v.optional(v.string()),
+    // Link do Google Maps (achado na busca do cadastro ou colado pelo dono quando não há busca).
+    googleMapsUrl: v.optional(v.string()),
     // Publicação automática no Instagram real ao chegar o horário (padrão desligado: o dono clica "Publicar agora").
     autoPublish: v.optional(v.boolean()),
     // Tenant da demo pública (só sessões anônimas entram; recriado por seed.resetDemo).

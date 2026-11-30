@@ -22,6 +22,7 @@ import {
   type TextLayer,
 } from "@/convex/lib/slides";
 import { INK, lookCard, lookPalette, lookScene, lookTextFx, lookUpper, type SlideLook } from "@/convex/lib/looks";
+import { logoAverageColor, logoPlateColor } from "@/convex/lib/brandKit";
 import type { MediaSource } from "../render-slide";
 import { LookMarks } from "./look-scene";
 import { brandFonts, EMOJI_FONT, familyOf, loadSlideFonts, themedFonts, type BrandFonts } from "./fonts";
@@ -294,6 +295,26 @@ function StickerNode({ layer, ...c }: NodeCommon & { layer: StickerLayer }) {
  * Logo da casa no canto de cima (no Editorial, no centro: o canto esquerdo é do nome da casa), num selo
  * com a cor de fundo da identidade para aparecer sobre qualquer foto. Proporção da logo preservada.
  */
+const logoColors = new WeakMap<Drawable, string | null>();
+/** Cor média da logo (32 px, em cache por imagem). O canvas nunca fica "tainted" (media-cache usa blob). */
+function logoColorOf(image: Drawable): string | null {
+  if (logoColors.has(image)) return logoColors.get(image) ?? null;
+  let color: string | null = null;
+  try {
+    const c = document.createElement("canvas");
+    c.width = c.height = 32;
+    const g = c.getContext("2d");
+    if (g) {
+      g.drawImage(image, 0, 0, 32, 32);
+      color = logoAverageColor(g.getImageData(0, 0, 32, 32).data);
+    }
+  } catch {
+    color = null;
+  }
+  logoColors.set(image, color);
+  return color;
+}
+
 function LogoMark({ slide, image, W, top }: { slide: Slide; image?: Drawable; W: number; top: number }) {
   if (!image || !slide.theme?.showLogo) return null;
   const size = drawableSize(image);
@@ -308,7 +329,7 @@ function LogoMark({ slide, image, W, top }: { slide: Slide; image?: Drawable; W:
   const y = top + 0.04 * W;
   return (
     <Group listening={false}>
-      <Rect x={x - pad} y={y - pad} width={w + pad * 2} height={h + pad * 2} cornerRadius={pad * 1.4} fill={slide.theme.colors.background ?? "#ffffff"} opacity={0.94} />
+      <Rect x={x - pad} y={y - pad} width={w + pad * 2} height={h + pad * 2} cornerRadius={pad * 1.4} fill={logoPlateColor(logoColorOf(image), slide.theme.colors.background)} opacity={0.94} />
       <KImage image={image} x={x} y={y} width={w} height={h} />
     </Group>
   );

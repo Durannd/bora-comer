@@ -8,7 +8,7 @@ import { formatDateTime } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 import { guardSummary } from "./guard-chips";
 import { guardTextOf, PostActionButtons, PostDetails } from "./post-details";
-import { FORMAT_LABEL, ObjectiveBadge, rationaleOf, StatusBadge, type IgState, type PostRow } from "./post-meta";
+import { FORMAT_LABEL, ObjectiveBadge, rationaleOf, STATUS_LABEL, StatusBadge, type IgState, type PostRow } from "./post-meta";
 import { PostPreview, PostThumb } from "./post-media";
 import { isPromiseBlockedPost, PromiseBlockActions } from "./promise-block-actions";
 import { usePostActions, type PostActions } from "./use-post-actions";
@@ -159,14 +159,19 @@ function PostChip({ a, onOpen }: { a: PostActions; onOpen: () => void }) {
       onClick={onOpen}
       className={cn(
         "bg-card hover:bg-muted/60 focus-visible:ring-ring/60 flex w-full min-w-0 items-center gap-2 rounded-xl border p-1.5 text-left outline-none focus-visible:ring-2",
-        post.status === "publicado" ? "border-l-4 border-l-emerald-500" : "border-l-4 border-l-sky-500",
+        "border-l-4",
+        post.status === "publicado" ? "border-l-emerald-500" : post.status === "aprovacao" ? "border-l-amber-400" : "border-l-sky-500",
       )}
-      aria-label={`${post.title}, ${post.status === "publicado" ? "publicado" : "agendado"}. Ver detalhes`}
+      aria-label={`${post.title}, ${FORMAT_LABEL[post.format] ?? post.format}, ${STATUS_LABEL[post.status] ?? post.status}. Ver detalhes`}
     >
+      {/* F5: títulos parecidos de posts diferentes se distinguem pela capa, pelo formato e pelo status. */}
       <PostThumb a={a} badge={false} className="w-10 shrink-0 rounded-md" />
       <span className="min-w-0 flex-1">
         <span className="line-clamp-2 text-xs leading-snug font-medium">{post.title}</span>
-        <StatusBadge post={post} className="mt-1 inline-block px-1.5 text-[10px]" />
+        <span className="mt-1 flex flex-wrap items-center gap-1">
+          <span className="bg-muted rounded-full px-1.5 py-0.5 text-[10px] font-medium">{FORMAT_LABEL[post.format] ?? post.format}</span>
+          <StatusBadge post={post} className="inline-block px-1.5 text-[10px]" />
+        </span>
       </span>
     </button>
   );

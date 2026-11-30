@@ -27,6 +27,7 @@ import { ctaPhone, cut, fixDanglingWhatsapp, scrubPlaceholderPhones, stringList 
 import { diaryContextBlock, soldOutLast, soldOutMentions, usesDiary } from "./lib/diary";
 import { pickFato, ratioLabel, stripFactRefs, type Dossie, type Fato, type Formato, type Meta } from "./lib/dossie";
 import { daysSinceUse, rankForRotation, withQueuedUse } from "./lib/rotation";
+import { distinctVariant, enforceRotation, findRepeat, pickCandidates, recentTexts, recentUse, rotationHints } from "./lib/mediaRotation";
 import { postSourceValidator } from "./schema";
 import { dossieFor, type DossieResult } from "./dossie";
 import { PEDIDO_OF, recommendFormat } from "./lib/formatAdvice"; // S1
@@ -184,6 +185,54 @@ export function applyFormatChoice(
   return plan;
 }
 
+/**
+ * F5: título ou gancho quase iguais aos de um post recente → a Nina reescreve uma vez (só os repetidos);
+ * se ainda repetir (ou sem IA), variação determinística com o texto da 1ª cena, o assunto ou o dia.
+ */
+async function avoidRepeatedTexts(
+  script: { title: string; hook: string },
+  previous: { titles: string[]; hooks: string[] },
+  opts: { extras: string[]; log: (line: string) => Promise<unknown> },
+): Promise<void> {
+  const titleRep = findRepeat(script.title, previous.titles);
+  const hookRep = findRepeat(script.hook, previous.hooks);
+  if (!titleRep && !hookRep) return;
+  if (hasGemini()) {
+    try {
+      const out = await geminiJson<{ title?: string; hook?: string }>({
+        system:
+          "Você reescreve o título e o gancho de um post de Instagram que ficaram iguais aos de posts anteriores do mesmo perfil. Mantenha o assunto, o tom e o tamanho; mude a ideia da frase (não basta trocar uma palavra ou a pontuação). Sem travessão. Não invente oferta, preço, desconto ou prazo.",
+        parts: [
+          {
+            text: JSON.stringify({
+              titulo: script.title,
+              gancho: script.hook,
+              reescrever: [titleRep ? "titulo" : "", hookRep ? "gancho" : ""].filter(Boolean),
+              titulosJaUsados: previous.titles,
+              ganchosJaUsados: previous.hooks,
+            }),
+          },
+        ],
+        schema: { type: "OBJECT", properties: { title: { type: "STRING" }, hook: { type: "STRING" } }, required: ["title", "hook"] },
+        temperature: 0.9,
+        retries: 1,
+      });
+      if (titleRep && out.title?.trim()) script.title = cut(noDashes(out.title), 90);
+      if (hookRep && out.hook?.trim()) script.hook = cut(noDashes(out.hook), 140);
+    } catch {
+      // segue para a variação determinística
+    }
+  }
+  const title = distinctVariant(script.title, previous.titles, opts.extras, 90);
+  const hook = distinctVariant(script.hook, previous.hooks, opts.extras, 140);
+  const fixed = title !== script.title || hook !== script.hook;
+  script.title = noDashes(title);
+  script.hook = noDashes(hook);
+  await opts.log(
+    `Repetição: ${[titleRep ? `título parecido com "${cut(titleRep, 50)}"` : "", hookRep ? `gancho parecido com "${cut(hookRep, 50)}"` : ""].filter(Boolean).join(" e ")}; ${fixed ? "variei" : "reescrevi"}`,
+  );
+}
+
 /** Roteiro base quando a IA está indisponível: neutro, sem nenhuma promessa comercial. */
 function fallbackTitle(brief: string): string {
   const t = brief
@@ -277,7 +326,20 @@ export const generate = internalAction({
       );
       // Mídias escolhidas a dedo (copiloto/botão): só as que esta biblioteca já permite (nunca id cru de outro negócio).
       const chosen = mediaIds?.length ? ready.filter((m) => mediaIds.includes(m._id)) : [];
-      const library = (chosen.length ? chosen : soldOutLast(rankForRotation(ready, now), acabou, mediaText)).slice(0, 24);
+      // F5: rodízio de verdade. Uso recente (últimos 10 posts / 7 dias, inclusive os na fila) por foto ORIGINAL
+      // (a versão melhorada é a mesma foto); mídia de 2+ posts recentes sai das candidatas, menos as do tema
+      // pedido (o assunto manda) e os vídeos (o trecho varia). A capa é conferida depois do roteiro.
+      const rootById = new Map<string, string>(
+        media.map((m) => [m._id, m.derivation === "melhorada_ia" && m.sourceMediaId ? m.sourceMediaId : m._id]),
+      );
+      const rootOf = (id: string) => rootById.get(id) ?? id;
+      const use = recentUse(posts, now, rootOf);
+      const themeHint = request?.trim() ? themeCore(request.replace(/\s+/g, " ").trim().slice(0, 200)) : undefined;
+      const isTheme = (m: Doc<"media">) => Boolean(themeHint) && mentionsTheme(mediaText(m), themeHint!);
+      const library = (
+        chosen.length ? chosen : soldOutLast(pickCandidates(rankForRotation(ready, now), use, now, { isTheme, rootOf }), acabou, mediaText)
+      ).slice(0, 24);
+      const previous = recentTexts(posts);
       if (!library.length) throw new ConvexError(libraryProblem({ total: media.length, ready: 0 })!);
       // Dossiê: o que cada agente mediu, em fatos citáveis (a Nina escolhe formato/ângulo citando um deles).
       const dossie: DossieResult = await ctx.runQuery(internal.dossie.get, { businessId });
@@ -390,7 +452,8 @@ ${themeAsked ? `TEMA PEDIDO PELO DONO (manda): "${cut(themeAsked, 120)}". Dia, h
 ` : ""}FORMATO OBRIGATÓRIO: ${plan.format} (objetivo: ${plan.objective}). ${plan.structure}
 Takes: use mídias DIFERENTES; o primeiro é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 2 e 3.5. overlay: texto curto na tela (até 6 palavras, pode ser vazio). caption: até 400 caracteres, com quebra de linha, termina com o CTA. hashtags: 3 a 6, locais e de nicho. CTA: priorize WhatsApp quando o objetivo for pedido direto${food ? "; iFood se for conveniência; reserva/visita para salão" : "; visita (ou reserva/agendamento) para ir até a loja"}. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (${food ? "som da chapa/salão" : "som real da loja ou do trabalho"}) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight, aos dados e ao princípio principal. principios: ids do PLAYBOOK que o roteiro realmente aplica (1 a 4).
 dadoIndice: o número [n] do FATO do dossiê que mais justifica o formato e o ângulo (ex.: "carrossel tem 2x o alcance de Reel na sua página", "a IA não cita seu delivery"); o rationale precisa citar esse fato com as palavras dele e dizer por que o post ataca esse gap; metaAfetada: a meta que o post quer mexer. Sem fatos, dadoIndice = -1.
-RODÍZIO: evite mídias com "usos" alto ou "usadaHaDias" pequeno; prefira as nunca usadas quando servirem ao brief. Não repita a mesma mídia em dois takes.
+RODÍZIO (o público já viu as mesmas fotos demais): prefira as mídias com "usadaNosUltimosPosts" 0 e "usos" baixo que servem ao brief; mídia com "capaRecente" NUNCA é o 1º take; vídeo com "trechosJaUsados" usa outro trecho (outra cena). A mídia do assunto pedido pode voltar, mas com outra cena ou outra foto do mesmo assunto. Não repita a mesma mídia em dois takes.
+${previous.titles.length ? `NÃO REPITA TÍTULO NEM GANCHO: estes já saíram ou estão na fila; o título e o gancho deste post precisam ser diferentes deles (nem a mesma frase com outra pontuação, nem trocando uma palavra):\nTítulos: ${previous.titles.map((t) => `"${cut(t, 80)}"`).join("; ")}\nGanchos: ${previous.hooks.map((t) => `"${cut(t, 90)}"`).join("; ")}` : ""}
 ${offersPromptBlock(guardProfileOf(business, knowledge))}
 DOSSIÊ DO NEGÓCIO (dados reais de Instagram, IA, concorrentes, avaliações, tendências e cliques):
 ${dossie.texto || "sem dados ainda"}
@@ -456,6 +519,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
                     ...(originForNina(m) ? { origem: originForNina(m) } : {}),
                     usos: m.usageCount ?? 0,
                     usadaHaDias: daysSinceUse(m, now),
+                    ...rotationHints(m, use, rootOf),
                     cenas: m.scenes,
                   })),
                 }),
@@ -517,6 +581,23 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
           return { mediaId: m._id, start: safeStart, end, overlay: cut(noDashes(t.overlay), 60) };
         });
       if (!takes.length) throw new ConvexError("O roteiro não usou nenhuma mídia válida da biblioteca. Tente de novo.");
+      // F5: trava da capa (nunca a mesma 1ª cena de um post próximo) e trecho novo de vídeo já usado.
+      // Mídia escolhida a dedo pelo dono fica como ele pediu.
+      if (!chosen.length) {
+        const inTakes = new Set(takes.map((t) => rootOf(t.mediaId)));
+        const free = library.filter((m) => !inTakes.has(rootOf(m._id)) && !use.covers.has(rootOf(m._id)));
+        const fresh = themeAsked ? free.find((m) => mentionsTheme(mediaText(m), themeAsked)) : free[0];
+        const rotated = enforceRotation(takes, use, (id) => library.find((m) => m._id === id), { rootOf, fresh });
+        takes.splice(0, takes.length, ...rotated.takes.slice(0, 8));
+        const why = {
+          ok: "",
+          reordenada: "a capa tinha aparecido em post recente; outra cena do roteiro abre o post",
+          capa_nova: "a capa tinha aparecido em post recente; entrou uma mídia nova na abertura",
+          trecho_novo: "a capa é a única mídia do assunto; usei outro trecho do vídeo",
+          mantida: "a capa é a única mídia do assunto pedido; mantive",
+        }[rotated.fix];
+        if (why) await ctx.runMutation(internal.runs.log, { runId, line: `Rodízio: ${why}` });
+      }
 
       // Trava anti-promessa: oferta/prazo citado na legenda precisa existir no perfil do negócio.
       const profileText = `${business.goal} ${JSON.stringify(business.ctas)} ${publicOffers(knowledge)
@@ -533,6 +614,15 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       // S-26: regra de legenda da Identidade da Casa ("terminar com Bora?") garantida mesmo se a IA esquecer.
       script.caption = applyCaptionRules(script.caption, business.brandKit);
       script.hook = cut(noDashes(script.hook), 140);
+      // F5: título e gancho nunca iguais aos dos últimos posts (antes do trava de promessa, que confere o novo).
+      await avoidRepeatedTexts(script, previous, {
+        extras: [
+          takes.map((t) => t.overlay).find((o) => o.trim()) ?? "",
+          ...(library.find((m) => m._id === takes[0]?.mediaId)?.dishes ?? []),
+          `edição de ${weekdayLabel(slot)}`,
+        ],
+        log: (line) => ctx.runMutation(internal.runs.log, { runId, line }),
+      });
       const hashtags = stringList(script.hashtags, 6, 40).map((h) => (h.startsWith("#") ? h : `#${h}`));
       const guardProfile = guardProfileOf(business, knowledge);
       const gated = () => publishTextOf({ caption: script.caption, hook: script.hook, hashtags, takes });

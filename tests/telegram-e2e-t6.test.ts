@@ -321,6 +321,21 @@ describe("T6: editar o post inteiro pela conversa (Telegram)", () => {
     expect((await lastAssistant(t)).pendingAction?.label).toMatch(/Refazer “Combo da semana” como Reel, com o mesmo tema/);
   });
 
+  it("9 · refaz a cena 2: confirma, a Nina troca texto e foto (fora do post) e a prévia volta", async () => {
+    const { t, ids } = await setup();
+    const w = mockWorld([() => [call("refazer_cena", { post_id: ids.combo, onde: "2" })], () => [text("Posso refazer?")]]);
+    await linkAsGuest(t, ids);
+    await send(t, msg({ text: "refaz o slide 2 do combo" }));
+    await drain(t);
+    expect((await t.run((ctx) => ctx.db.get(ids.combo)))!.takes[1].overlay).toBe("Batata da casa");
+    await send(t, click(w.confirmData()!));
+    await drain(t);
+    const p = (await t.run((ctx) => ctx.db.get(ids.combo)))!;
+    expect(p.takes[1].mediaId).toBe(ids.delivery); // a única da galeria que o post ainda não usa
+    expect(p.takes[1].overlay).not.toBe("Batata da casa");
+    expect(w.texts(YUKI).some((x) => /Refiz essa parte/.test(x))).toBe(true);
+  });
+
   it("L06 · mudar o horário de um post sem OK vira UM cartão 'Aprovar e agendar', sem instrução interna", async () => {
     const { t, ids } = await setup();
     const w = mockWorld([

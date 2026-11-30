@@ -7,10 +7,14 @@ import {
   confusedAboutFormat,
   dropNumberAsk,
   formatReaskText,
+  hashtagTargetMissing,
   isChoiceQuestion,
+  swapFromQuestion,
   isYesNoQuestion,
 } from "../convex/lib/chatGuards";
 import { dropFacebookFromNarration, dropFailedClaims, failedActionLine, type TurnCall } from "../convex/lib/copilot";
+import { applyPostEdit, type EditablePost } from "../convex/lib/postEdit";
+import { deriveSlides } from "../convex/lib/slides";
 
 const OFFER_ERR: TurnCall = {
   name: "editar_legenda",
@@ -139,3 +143,38 @@ describe("C05 · narração não culpa o Facebook", () => {
     expect(dropFacebookFromNarration(run4, "e a música?", [])).toBe(run4);
   });
 });
+
+describe("C09/C10 · edição pela conversa", () => {
+  const takes = [
+    { mediaId: "m1", start: 0, end: 3, overlay: "Smash na chapa" },
+    { mediaId: "m2", start: 0, end: 3, overlay: "Batata da casa" },
+    { mediaId: "m3", start: 0, end: 3, overlay: "Milkshake gelado" },
+  ];
+  const combo: EditablePost = {
+    format: "carrossel",
+    title: "Combo da semana",
+    hook: "Combo da semana",
+    takes,
+    caption: "O combo chegou.",
+    hashtags: ["#curitiba", "#hamburguer", "#mercês"],
+    cta: { channel: "whatsapp", text: "Peça pelo WhatsApp" },
+  };
+  it("'inverte o 1 com o 3': mover_para do modelo vira troca dos dois (Milkshake / Batata / Smash)", () => {
+    const args = swapFromQuestion({ post_id: "p", onde: "1", mover_para: 3 }, "inverte o 1 com o 3");
+    expect(args).toEqual({ post_id: "p", onde: "1", trocar_com: 3 });
+    const withSlides = { ...combo, slides: deriveSlides({ ...combo, takes: takes.map((t) => ({ ...t, kind: "image" as const })) }).slides };
+    const r = applyPostEdit(withSlides, { onde: "1", trocar_com: 3 });
+    if ("erro" in r) throw new Error(r.erro);
+    expect(r.patch.takes!.map((t) => t.overlay)).toEqual(["Milkshake gelado", "Batata da casa", "Smash na chapa"]);
+    // "põe o 2 em primeiro" continua sendo mover.
+    expect(swapFromQuestion({ onde: "2", mover_para: 1 }, "poe o 2 em primeiro")).toEqual({ onde: "2", mover_para: 1 });
+  });
+  it("'tira a hashtag' sem dizer qual não tira todas", () => {
+    const all = { hashtags_tirar: "#curitiba #hamburguer #mercês" };
+    expect(hashtagTargetMissing("tira a hashtag", all, combo.hashtags)).toMatch(/pergunte qual delas/);
+    expect(hashtagTargetMissing("tira as hashtags", all, combo.hashtags)).toBeNull();
+    expect(hashtagTargetMissing("tira a #curitiba", { hashtags_tirar: "#curitiba" }, combo.hashtags)).toBeNull();
+    expect(hashtagTargetMissing("tira a hashtag", { hashtags_tirar: "#curitiba" }, combo.hashtags)).toMatch(/pergunte qual/);
+  });
+});
+

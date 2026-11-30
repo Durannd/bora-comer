@@ -1203,7 +1203,8 @@ export const replyContext = internalQuery({
         return {
           label: msg.pendingAction.label,
           count: open.length,
-          irreversible: open.some((a) => isIrreversible(a.tool, parseArgs(a.args))),
+          // QA-T7 · C08: ligar a autonomia tem 2º toque, mas desfaz: o aviso "não dá para desfazer" não vale para ela.
+          irreversible: open.some((a) => a.tool !== "definir_autonomia" && isIrreversible(a.tool, parseArgs(a.args))),
         };
       })(),
       // QA-T4: botões de sugestão só na resposta a uma pergunta (aviso automático não tem `origin`).

@@ -207,7 +207,9 @@ describe("whatsapp · lote e irreversíveis", () => {
     await drain(t);
     expect(await t.run((ctx) => ctx.db.query("ownerPrefs").collect())).toEqual([]);
     expect(sent.at(-1)).toMatchObject({ type: "interactive", ids: [`fin:${messageId}`, `no:${messageId}`] });
-    expect(sent.at(-1)?.body).toMatch(/não dá para desfazer[\s\S]*Reels/);
+    // QA-T7 · C08: o 2º toque explica o efeito e que dá para desfazer (antes dizia "não dá para desfazer").
+    expect(sent.at(-1)?.body).toMatch(/Confira antes de ligar[\s\S]*Reels[\s\S]*Dá para desfazer quando quiser/);
+    expect(sent.at(-1)?.body).not.toMatch(/não dá para desfazer/);
 
     await click(t, `fin:${messageId}`);
     await drain(t);

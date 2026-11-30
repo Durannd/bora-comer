@@ -348,3 +348,30 @@ export function isChoiceQuestion(text: string): boolean {
         (/\bou\b/.test(q) && !/,/.test(q) && q.length < 100 && !/\bou nao\b|\b(como posso|algo mais|mais alguma)\b/.test(q)),
     );
 }
+
+// ---------- QA-T7 · C09/C10 · edição pela conversa ----------
+
+/** "inverte o 1 com o 3" / "troca o 2 com o 3": o modelo manda mover_para; aqui vira troca dos dois. */
+export function swapFromQuestion(args: Record<string, unknown>, question: string): Record<string, unknown> {
+  if (args.trocar_com !== undefined || args.mover_para === undefined) return args;
+  const m = /\b(?:invert\w*|troc\w*|permut\w*)\b\D{0,20}?(\d)\D{1,15}?\bcom\b\D{0,15}?(\d)\b/.exec(norm(question));
+  if (!m) return args;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  const onde = Number(typeof args.onde === "number" ? args.onde : String(args.onde ?? "").replace(/\D/g, ""));
+  const to = Number(args.mover_para);
+  if (!((onde === a && to === b) || (onde === b && to === a))) return args;
+  const rest = { ...args };
+  delete rest.mover_para;
+  return { ...rest, onde: String(a), trocar_com: b };
+}
+
+/** "tira a hashtag" sem dizer qual (o modelo chutaria uma ou tiraria todas): pergunta qual, ou se são todas. */
+export function hashtagTargetMissing(question: string, args: Record<string, unknown>, current: string[]): string | null {
+  const tirar = typeof args.hashtags_tirar === "string" ? args.hashtags_tirar.split(/\s+/).filter(Boolean) : [];
+  if (!tirar.length || current.length < 2) return null;
+  const q = norm(question);
+  if (/#/.test(question) || /\b(todas|todos|tudo|as hashtags|essas hashtags|hashtags)\b/.test(q)) return null;
+  if (current.some((h) => q.includes(norm(h).replace(/^#/, "")))) return null;
+  return `o dono não disse qual hashtag tirar: pergunte qual delas (${current.join(" ")}) ou se são todas; nada foi mudado`;
+}
+

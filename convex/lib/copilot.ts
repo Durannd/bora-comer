@@ -287,6 +287,7 @@ export const TOOLS: ToolDef[] = [
         chamada_texto: str("Texto da chamada, só se o dono disse."),
         foto: str("Descrição da foto/vídeo da galeria que entra nesse slide/cena (o servidor procura nas tags, pratos e cenas)."),
         mover_para: int("Nova posição (1 = primeiro) do slide/cena `onde`."),
+        trocar_com: int('Troca o slide/cena `onde` de lugar com este ("inverte o 1 com o 3": onde 1, trocar_com 3).'),
         remover: bool("true para tirar o slide/cena `onde` do post."),
         encurtar: bool("true para deixar o Reel mais curto (cenas mais rápidas)."),
       },

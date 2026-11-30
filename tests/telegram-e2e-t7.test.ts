@@ -411,4 +411,37 @@ describe("QA-T7: achados do chat no Telegram", () => {
     expect((await t.run((ctx) => ctx.db.get(ids.pending)))!.title).toBe("Smash da semana");
     expect(w.texts(YUKI).at(-1)).not.toMatch(/Adicionei/);
   });
+
+  it("C06 · resposta com 'por nossa conta' leva o aviso de brinde no cartão e não sai sozinha com autonomia", async () => {
+    const { t, ids } = await setup();
+    await autonomyOn(t, ids);
+    await t.run(async (ctx) => {
+      const pref = (await ctx.db.query("ownerPrefs").collect())[0];
+      await ctx.db.patch(pref._id, { autonomy: { ...pref.autonomy, resposta_negativa: "automatico" }, autonomySince: Date.now() - 60000 });
+    });
+    const sig = await t.run((ctx) =>
+      ctx.db.insert("signals", {
+        businessId: ids.business,
+        source: "ifood",
+        kind: "review",
+        author: "Rui",
+        rating: 2,
+        text: "Chegou frio",
+        date: Date.now(),
+        analyzed: true,
+        alertEligible: true,
+      }),
+    );
+    const w = mockWorld([
+      () => [call("aprovar_resposta", { avaliacao_id: sig, texto: "Poxa, sentimos muito. A próxima é por nossa conta! Chama a gente no WhatsApp." })],
+      () => [text("Posso enviar essa resposta?")],
+    ]);
+    await linkAsGuest(t, ids);
+    const from = w.tg.length;
+    await send(t, msg({ text: "responde a avaliação ruim dizendo que a proxima é por nossa conta" }));
+    await drain(t);
+    expect(hasConfirm(w, from)).toBe(true);
+    expect(w.texts(YUKI).join("\n")).toMatch(/promete um brinde \(“por nossa conta”\) que não está nas suas ofertas cadastradas/);
+    expect((await t.run((ctx) => ctx.db.get(sig)))!.replyStatus).not.toBe("aprovada");
+  });
 });

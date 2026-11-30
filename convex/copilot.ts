@@ -202,6 +202,8 @@ import {
   formatReaskText,
   isYesNoQuestion,
   isChoiceQuestion,
+  hashtagTargetMissing,
+  swapFromQuestion,
 } from "./lib/chatGuards";
 import { applyPostEdit, pickMedia, sceneIndex, sceneLayout, type EditablePost, type PostEdit } from "./lib/postEdit";
 import {
@@ -514,7 +516,14 @@ export async function resolvePendingAction(
     const armed = msg.armedAt !== undefined && now - msg.armedAt < ARM_WINDOW_MS;
     if (!final || !armed) {
       await ctx.db.patch(messageId, { armedAt: now });
-      return { ok: true, needsFinal: true, message: irreversibleSummary(open.map(({ item }) => item.label)) };
+      return {
+        ok: true,
+        needsFinal: true,
+        message: irreversibleSummary(
+          open.map(({ item }) => item.label),
+          open.every(({ item }) => item.tool === "definir_autonomia"),
+        ),
+      };
     }
   }
 
@@ -899,6 +908,8 @@ async function describePostEdit(
   if (s("chamada_texto")) edit.chamada_texto = s("chamada_texto");
   const move = typeof args.mover_para === "number" ? args.mover_para : Number(s("mover_para")) || undefined;
   if (move) edit.mover_para = move;
+  const swapWith = typeof args.trocar_com === "number" ? args.trocar_com : Number(s("trocar_com")) || undefined;
+  if (swapWith) edit.trocar_com = swapWith;
   if (truthy(args.remover)) edit.remover = true;
   if (truthy(args.encurtar)) edit.encurtar = true;
   // Chamada para um canal que o negócio não tem cadastrado: não promete um contato que não existe.
@@ -956,9 +967,9 @@ async function describePostEdit(
     const promises = inventedPromises(newText, await profileTextFor(db, businessId));
     if (promises.length) return { erro: `o texto novo promete ${promises.join(", ")}, que não está nas ofertas cadastradas` };
   }
-  const { onde, texto, tirar_texto, titulo, hashtags_por, hashtags_tirar, chamada_canal, chamada_texto, mover_para, remover, encurtar } = edit;
+  const { onde, texto, tirar_texto, titulo, hashtags_por, hashtags_tirar, chamada_canal, chamada_texto, mover_para, trocar_com, remover, encurtar } = edit;
   const clean = Object.fromEntries(
-    Object.entries({ onde, texto, tirar_texto, titulo, hashtags_por, hashtags_tirar, chamada_canal, chamada_texto, mover_para, remover, encurtar, media_id: edit.mediaId }).filter(
+    Object.entries({ onde, texto, tirar_texto, titulo, hashtags_por, hashtags_tirar, chamada_canal, chamada_texto, mover_para, trocar_com, remover, encurtar, media_id: edit.mediaId }).filter(
       ([, v]) => v !== undefined,
     ),
   );
@@ -996,13 +1007,20 @@ async function describeWrite(
       const text = (s("texto") || sig.replyDraft || "").slice(0, 1200);
       if (!text) return { erro: "essa avaliação não tem rascunho; proponha o texto da resposta" };
       // Trava: resposta pública não promete o que não está nas ofertas nem julga ninguém (sem cartão).
-      const problem = publicReplyProblem(text, await profileTextFor(db, businessId));
+      const profile = await profileTextFor(db, businessId);
+      const problem = publicReplyProblem(text, profile);
       if (problem) return { erro: problem };
+      // QA-T7 · C06: "a próxima é por nossa conta" (o dono pediu) passa, mas com o aviso no cartão e nunca
+      // sozinha pela autonomia: é brinde que não está nas ofertas cadastradas.
+      const gift = GIFT_PROMISE.exec(text)?.[0];
+      const giftWarn = gift && !GIFT_PROMISE.test(profile) ? gift : undefined;
       return {
-        label: `Aprovar resposta à avaliação ${sig.rating ? `${sig.rating}★ ` : ""}do ${sig.source}: “${short(sig.text, 90)}”\n\nResposta: ${text}`,
+        label: `Aprovar resposta à avaliação ${sig.rating ? `${sig.rating}★ ` : ""}do ${sig.source}: “${short(sig.text, 90)}”\n\nResposta: ${text}${
+          giftWarn ? `\n\n⚠️ A resposta promete um brinde (“${giftWarn}”) que não está nas suas ofertas cadastradas. Confira se vale mesmo antes de confirmar.` : ""
+        }`,
         args: { avaliacao_id: sig._id, texto: text },
         // Elogio x o resto: a autonomia é por tipo (a trava acima já barrou promessa/tom acusatório).
-        type: isPraise(sig) ? "resposta_positiva" : "resposta_negativa",
+        type: giftWarn ? null : isPraise(sig) ? "resposta_positiva" : "resposta_negativa",
       };
     }
     case "criar_rascunho_post": {
@@ -1210,7 +1228,14 @@ async function describeWrite(
         return { erro: PUBLISHED_EDIT_TEXT(short(p.title, 80)), final: true };
       if (p.status === "publicado" || p.status === "rejeitado") return { erro: "esse post já saiu da fila" };
       if (p.status === "publicando" && tool !== "gerar_link_whatsapp") return { erro: "esse post está saindo agora no Instagram; espere publicar" };
-      if (tool === "editar_post") return describePostEdit(db, businessId, userId, p, args);
+      if (tool === "editar_post") {
+        // QA-T7 · C10: "tira a hashtag" sem dizer qual não apaga todas; C09: "inverte o 1 com o 3" troca os dois.
+        if (question !== undefined) {
+          const missing = hashtagTargetMissing(question, args, p.hashtags);
+          if (missing) return { erro: missing };
+        }
+        return describePostEdit(db, businessId, userId, p, question === undefined ? args : swapFromQuestion(args, question));
+      }
       if (tool === "mudar_formato") {
         const formato = s("formato");
         if (formato !== "reel" && formato !== "carrossel" && formato !== "foto") return { erro: "formato: reel, carrossel ou foto" };
@@ -2658,6 +2683,9 @@ async function jobsData(ctx: QueryCtx, businessId: Id<"businesses">, viewer: Id<
 }
 
 /** S1: sugestão de formato pronta para o dono (texto do servidor + botões + o pedido original). */
+/** QA-T7 · C06: brinde dito de outro jeito (a trava de ofertas pega "grátis"/"cortesia", não estes). */
+const GIFT_PROMISE = /\b(?:por nossa conta|por conta da casa|na faixa|sem custo|a gente paga|n[óo]s pagamos)\b/i;
+
 /** QA-T7 · C18: resposta da ferramenta quando o modelo tenta "pôr narração" mudando o texto do post. */
 const NARRATION_NOT_EDIT =
   "narração não é texto do post e nada foi mudado: explique em uma frase que a narração sai sozinha no Reel com a voz do personagem ativo do Estúdio (sem personagem com voz, fica só a legenda) e ofereça abrir o Estúdio";

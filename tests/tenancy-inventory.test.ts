@@ -154,6 +154,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "posts.resolvePromiseBlock": "conteudo_publicar",
   "posts.setSlideImages": "conteudo_publicar",
   "posts.setVideoRender": "conteudo_criar",
+  "posts.mediaDownloads": "dados_ver",
   "posts.learningsFor": "read",
   "integrations.status": "authed",
   "integrations.saveCredential": "integracoes_gerir",

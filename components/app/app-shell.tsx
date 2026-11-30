@@ -31,6 +31,7 @@ import { SectionTabs } from "@/components/app/section-tabs";
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
+import { useLinkLogin } from "@/hooks/use-link-login";
 import { selectBusiness, useCan, useMembership, useMyBusinesses } from "@/hooks/use-business";
 import { errorMessage } from "@/lib/errors";
 import { hasLauncher as launcherOn, MOBILE_MAIN, SECTIONS, sectionFor, showsCycle, type SectionKey } from "@/lib/nav";
@@ -75,6 +76,7 @@ type ShellProps = {
  */
 export function AppShell(props: ShellProps) {
   const { isAuthenticated, isLoading } = useConvexAuth();
+  const link = useLinkLogin().state;
   if (isLoading) {
     return (
       <div className="text-muted-foreground flex min-h-screen items-center justify-center gap-2 text-sm" role="status">
@@ -83,9 +85,10 @@ export function AppShell(props: ShellProps) {
     );
   }
   if (!isAuthenticated) {
-    // Link mágico chegando (`?code=`): a sessão está sendo criada, nada de página inicial no meio.
-    const exchanging = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("code");
-    if (props.signedOut && !exchanging) return <>{props.signedOut}</>;
+    // Link mágico chegando (`?code=`) ou que falhou: a tela de entrada mostra "entrando…" ou o motivo,
+    // nunca a página inicial no meio.
+    const arriving = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("code");
+    if (props.signedOut && !arriving && link.status === "idle") return <>{props.signedOut}</>;
     return <SignInScreen />;
   }
   return <AuthedShell {...props} />;

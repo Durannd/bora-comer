@@ -11,7 +11,7 @@
  * - `<CharacterRig config ... time />`: só o personagem, SEM canvas — para usar dentro de outro <Canvas> ou do
  *   `<ThreeCanvas>` do @remotion/three. Com `time` (segundos = frame/fps) a pose é determinística e os pesos de
  *   expressão (`weights`) são usados como vieram (sem suavização). Junte com `<CharacterLights />`.
- *   VRM/GLB carregam pela rede: no Remotion, segure o frame com delayRender até `onReady`.
+ *   O GLB realista carrega pela rede: no Remotion, segure o frame com delayRender até `onReady`.
  * - Lógica pura (config → cena, pose por t) em ./rig.ts.
  */
 import { ContactShadows, Environment, Lightformer, OrbitControls } from "@react-three/drei";
@@ -19,6 +19,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { normalizeConfig, type Expression } from "@/convex/lib/characterCatalog";
+import { frameCharacter, type FramingFocus } from "@/convex/lib/characterFraming";
 import type { CharacterConfig } from "@/convex/lib/contracts/character";
 import {
   applyPose,
@@ -203,8 +204,31 @@ export function CharacterLights({ shadows = true, rim = "#ffd2b0" }: { shadows?:
 
 export type StageFocus = "rosto" | "corpo";
 
+/**
+ * Câmera para o modelo, pelas medidas reais (cabeça medida no osso Head do GLB, ou no boneco/mascote): ver
+ * convex/lib/characterFraming.ts. Usada no criador, na miniatura e no Reel.
+ */
+export function cameraFor(model: Pick<CharacterModel, "height" | "headY" | "headR" | "group"> | null, focus: FramingFocus, fov = 30, aspect = 1) {
+  const f = frameCharacter(model ? { ...model, ...boxOf(model.group) } : {}, focus, fov, aspect);
+  return { target: new THREE.Vector3(...f.target), position: new THREE.Vector3(...f.position), distance: f.distance };
+}
+
+/** Topo e largura reais do modelo (orelhas, chapéu, braços), medidos uma vez por modelo. */
+function boxOf(group: THREE.Object3D): { top: number; width: number } {
+  const cached = group.userData.frameBox as { top: number; width: number } | undefined;
+  if (cached) return cached;
+  group.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(group);
+  // A escala do "pulinho" de entrada (0,92..1) não entra na conta.
+  const k = (group.userData.baseScale as number | undefined) ? group.scale.x / (group.userData.baseScale as number) : 1;
+  const box = b.isEmpty() ? { top: 0, width: 0 } : { top: b.max.y / k, width: (b.max.x - b.min.x) / k };
+  group.userData.frameBox = box;
+  return box;
+}
+
 function CameraRig({ model, focus }: { model: CharacterModel | null; focus: StageFocus }) {
   const camera = useThree((s) => s.camera);
+  const aspect = useThree((s) => s.size.width / Math.max(1, s.size.height));
   const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null;
   const ownTarget = useRef(new THREE.Vector3(0, 0.6, 0));
   const goal = useRef<{ target: THREE.Vector3; dist: number; active: boolean }>({
@@ -212,24 +236,18 @@ function CameraRig({ model, focus }: { model: CharacterModel | null; focus: Stag
     dist: 3,
     active: true,
   });
-  const height = model?.height ?? 1.25;
-  const headY = model?.headY ?? 1;
+  const height = model?.height;
+  const headY = model?.headY;
   const headR = model?.headR;
-  const realistic = model?.kind === "vrm" || model?.kind === "proprio";
 
   useEffect(() => {
     const g = goal.current;
-    if (focus === "rosto") {
-      // Rosto: cabeça inteira com um respiro e um pedaço dos ombros. Boneco/mascote: pelo raio da cabeça.
-      g.target.set(0, headY - (headR ? headR * 0.18 : 0), 0);
-      g.dist = realistic ? 0.95 : headR ? headR * 8.2 : 1.75;
-    } else {
-      // Corpo: um pouco acima do centro, para os pés não ficarem atrás dos botões de expressão.
-      g.target.set(0, height * 0.46, 0);
-      g.dist = Math.max(2.4, height * 2.45);
-    }
+    const fov = (camera as THREE.PerspectiveCamera).fov ?? 30;
+    const f = cameraFor(model ? model : null, focus, fov, aspect);
+    g.target.copy(f.target);
+    g.dist = f.distance;
     g.active = true;
-  }, [focus, height, headY, headR, realistic]);
+  }, [focus, height, headY, headR, aspect, camera, model]);
 
   useFrame((_, dt) => {
     const g = goal.current;
@@ -264,6 +282,8 @@ export type CharacterStageProps = Omit<RigProps, "time" | "weights" | "onStatus"
   className?: string;
   onCanvas?: (canvas: HTMLCanvasElement) => void;
   onStatus?: (status: CharacterStatus) => void;
+  /** Modelo pronto (ex.: o criador avisa quando o GLB não tem boca animável). */
+  onModel?: (model: CharacterModel) => void;
   /** Fundo em gradiente (desligue para miniatura transparente). */
   background?: boolean;
 };
@@ -275,6 +295,7 @@ export function CharacterStage({
   className,
   onCanvas,
   onStatus,
+  onModel,
   background = true,
   ...rig
 }: CharacterStageProps) {
@@ -311,7 +332,10 @@ export function CharacterStage({
           {...rig}
           onStatus={(s, m) => {
             setStatus(s);
-            if (m) setModel(m);
+            if (m) {
+              setModel(m);
+              onModel?.(m);
+            }
             onStatus?.(s);
           }}
         />
@@ -322,7 +346,7 @@ export function CharacterStage({
             enablePan={false}
             enableDamping
             dampingFactor={0.08}
-            minDistance={0.55}
+            minDistance={0.25}
             maxDistance={5}
             minPolarAngle={0.35}
             maxPolarAngle={Math.PI / 1.85}
@@ -346,20 +370,9 @@ export default CharacterStage;
 /** Pose fixa do retrato: olhos abertos, cabeça quase de frente (o neutro e o "feliz" batem quadro a quadro). */
 export const PORTRAIT_TIME = 2.6;
 
-/**
- * Enquadramento de plano médio (cabeça e tronco) a partir das medidas do modelo: o MESMO no criador e nas
- * miniaturas prontas de public/characters/thumbs. Câmera um tico acima do centro, lente fechada (pouca distorção).
- */
-export function portraitFraming(model: Pick<CharacterModel, "height" | "kind">, fov = PORTRAIT_FOV) {
-  const realistic = model.kind === "vrm" || model.kind === "proprio";
-  // Respiro acima do cabelo (o topo do modelo é o crânio) e corte na cintura.
-  const top = model.height * (realistic ? 1.05 : 1.13);
-  const bottom = model.height * (realistic ? 0.52 : 0.3);
-  const span = top - bottom;
-  const dist = (span / 2 / Math.tan(((fov / 2) * Math.PI) / 180)) * 1.02;
-  const y = (top + bottom) / 2;
-  // Levemente de três-quartos (volume no rosto) e na altura do peito, olhando um tico para cima.
-  return { target: new THREE.Vector3(0, y, 0), position: new THREE.Vector3(dist * 0.16, y + span * 0.04, dist) };
+/** Enquadramento de plano médio (cabeça e tronco): o MESMO no criador e nas miniaturas prontas. */
+export function portraitFraming(model: Pick<CharacterModel, "height" | "headY" | "headR" | "group">, fov = PORTRAIT_FOV) {
+  return cameraFor(model, "retrato", fov, 1);
 }
 
 const PORTRAIT_FOV = 24;

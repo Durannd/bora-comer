@@ -5,11 +5,11 @@
  *
  * API
  * - `isProcedural(config)`: true para "boneco" e "mascote" (montados na hora, síncronos).
- * - `buildCharacter(config)`: CharacterModel síncrono (boneco/mascote). Para VRM/GLB use `loadCharacterModel`.
+ * - `buildCharacter(config)`: CharacterModel síncrono (boneco/mascote). Para o GLB use `loadCharacterModel`.
  * - `loadCharacterModel(config, modelUrl?)`: Promise<CharacterModel> para qualquer estilo
- *   (VRM do catálogo em /characters/*.vrm, GLB próprio do Avaturn via `modelUrl`). No Remotion, envolva em delayRender.
+ *   (GLB próprio do Avaturn via `modelUrl`). No Remotion, envolva em delayRender.
  * - `applyPose(model, { t, weights, mouthOpen, dt, look })`: respiração, balanço de peso, piscar, olhar, expressões e
- *   boca. Pura em `t` (exceto `dt`, usado só pelas molas de cabelo do VRM; passe 1/fps no Remotion).
+ *   boca. Pura em `t` (`dt` é aceito por compatibilidade; passe 1/fps no Remotion).
  * - `expressionWeights(expr)`: pesos-alvo {feliz, surpreso, piscadinha} de uma expressão do contrato.
  * - `talkCurve(t)`: abertura de boca "falando" (0..1) para fala sem áudio (legenda) e a "fala teste".
  * - `disposeCharacter(model)`: libera geometrias/materiais/texturas.
@@ -25,10 +25,23 @@ import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { baseModelOf, normalizeConfig, type Expression } from "@/convex/lib/characterCatalog";
 import type { CharacterConfig } from "@/convex/lib/contracts/character";
+import { headFromBone } from "@/convex/lib/characterFraming";
+import { bindMorphs, morphWeights, mouthRigOf, shapesFromOpen, type MorphName } from "@/convex/lib/characterMouth";
+import type { MouthKey, UpperKey, Weights } from "@/convex/lib/faceFrame";
 
 export type ExpressionWeights = { feliz: number; surpreso: number; piscadinha: number };
 /** `look`: para onde o personagem olha (-1..1 em x/y), ex.: o cursor no criador. Opcional. */
-export type Pose = { t: number; weights?: ExpressionWeights; mouthOpen?: number; dt?: number; look?: { x: number; y: number } };
+export type Pose = {
+  t: number;
+  weights?: ExpressionWeights;
+  mouthOpen?: number;
+  dt?: number;
+  look?: { x: number; y: number };
+  /** Formas de boca com peso (cues do Reel, faceFrame); sem elas, saem da abertura `mouthOpen`. */
+  mouthShapes?: Weights<MouthKey>;
+  /** Parte de cima (trilha de atuação): sobrancelhas, pergunta, franzir... (só GLB com ARKit). */
+  upper?: Weights<UpperKey>;
+};
 
 type Handles = {
   torso: THREE.Object3D;
@@ -52,22 +65,21 @@ type Handles = {
   irisShift?: number;
 };
 
-type VrmLike = {
-  scene: THREE.Object3D;
-  update: (dt: number) => void;
-  expressionManager?: { setValue: (name: string, v: number) => void; getExpression: (name: string) => unknown };
-  humanoid?: { getNormalizedBoneNode: (name: string) => THREE.Object3D | null };
-};
-
 export type CharacterModel = {
   group: THREE.Group;
-  kind: "boneco" | "mascote" | "vrm" | "proprio";
+  kind: "boneco" | "mascote" | "proprio";
   height: number;
   headY: number;
   handles?: Handles;
-  vrm?: VrmLike;
   morphMeshes?: THREE.Mesh[];
-  bones?: { head?: THREE.Object3D; spine?: THREE.Object3D; armL?: THREE.Object3D; armR?: THREE.Object3D };
+  bones?: { head?: THREE.Object3D; neck?: THREE.Object3D; spine?: THREE.Object3D; armL?: THREE.Object3D; armR?: THREE.Object3D };
+  /**
+   * Como o GLB fala: visemas, ARKit (jawOpen e cia.), "queixo" (sem blendshapes: morph sintético só do queixo)
+   * ou "nenhuma" (nem osso Head: no Reel, fala pelos retratos).
+   */
+  mouthRig?: "visemas" | "arkit" | "queixo" | "nenhuma";
+  /** Fresta escura da boca do queixo sintético (escala com a abertura). */
+  jawGap?: THREE.Object3D;
   /** (D2) Raio aproximado da cabeça, para o enquadramento do rosto. */
   headR?: number;
 };
@@ -2189,54 +2201,10 @@ export function isProcedural(config: CharacterConfig): boolean {
   return k === "boneco" || k === "mascote";
 }
 
-/** Monta o boneco/mascote na hora (síncrono). VRM/GLB caem no boneco: use `loadCharacterModel`. */
+/** Monta o boneco/mascote na hora (síncrono). O GLB cai no boneco: use `loadCharacterModel`. */
 export function buildCharacter(input: CharacterConfig): CharacterModel {
   const config = normalizeConfig(input);
   return baseModelOf(config.baseModel).kind === "mascote" ? buildMascote(config) : buildBoneco(config);
-}
-
-/** Matiz suave sobre a textura do VRM (multiplicar a cor pura escurece demais). */
-const tint = (hex: string) => new THREE.Color("#ffffff").lerp(new THREE.Color(hex), 0.65);
-
-function tintVrm(root: THREE.Object3D, c: CharacterConfig) {
-  root.traverse((o) => {
-    const meshO = o as THREE.Mesh;
-    if (!meshO.isMesh) return;
-    const mats = Array.isArray(meshO.material) ? meshO.material : [meshO.material];
-    for (const mm of mats) {
-      const name = mm.name ?? "";
-      const colorOf = /HAIR/i.test(name)
-        ? c.colors.cabelo
-        : /Tops/i.test(name)
-          ? c.colors.roupa
-          : /Bottoms/i.test(name)
-            ? c.colors.calca
-            : /Shoes/i.test(name)
-              ? c.colors.sapato
-              : /SKIN/i.test(name)
-                ? c.colors.pele
-                : /EyeIris/i.test(name)
-                  ? c.colors.olhos
-                  : null;
-      const target = (mm as THREE.MeshStandardMaterial).color;
-      if (colorOf && target)
-        target.copy(/SKIN/i.test(name) ? new THREE.Color("#ffffff").lerp(new THREE.Color(colorOf), 0.35) : tint(colorOf));
-      o.castShadow = true;
-    }
-  });
-}
-
-function scaleBones(get: (n: string) => THREE.Object3D | null | undefined, m: Record<string, number>) {
-  const hips = get("hips");
-  if (hips) hips.scale.setScalar(0.92 + 0.16 * m.altura);
-  const head = get("head");
-  if (head) head.scale.setScalar(0.9 + 0.25 * m.cabeca);
-  const chest = get("chest") ?? get("spine");
-  if (chest) chest.scale.set(0.9 + 0.2 * m.corpo, 1, 0.92 + 0.18 * m.corpo);
-  for (const n of ["leftShoulder", "rightShoulder"]) {
-    const b = get(n);
-    if (b) b.scale.setScalar(0.9 + 0.2 * m.ombros);
-  }
 }
 
 /** Avatar em T: gira o osso do braço (no espaço do mundo) até apontar para baixo, levemente aberto. */
@@ -2252,71 +2220,198 @@ function lowerArm(bone: THREE.Object3D) {
   bone.updateMatrixWorld(true);
 }
 
-/** Qualquer estilo → CharacterModel. VRM do catálogo ou GLB próprio (Avaturn) carregam pela rede. */
+/** Qualquer estilo → CharacterModel. O GLB próprio (Avaturn) carrega pela rede. */
 export async function loadCharacterModel(input: CharacterConfig, modelUrl?: string | null): Promise<CharacterModel> {
   const config = normalizeConfig(input);
   const base = baseModelOf(config.baseModel);
   if (base.kind === "boneco" || base.kind === "mascote") return buildCharacter(config);
   const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
   const loader = new GLTFLoader();
-  if (base.kind === "vrm") {
-    const { VRMLoaderPlugin, VRMUtils } = await import("@pixiv/three-vrm");
-    loader.register((parser) => new VRMLoaderPlugin(parser));
-    const gltf: GLTF = await loader.loadAsync(base.file ?? "");
-    const vrm = gltf.userData.vrm as VrmLike & Parameters<typeof VRMUtils.rotateVRM0>[0];
-    VRMUtils.removeUnnecessaryVertices(gltf.scene);
-    VRMUtils.rotateVRM0(vrm);
-    tintVrm(vrm.scene, config);
-    const get = (n: string) => vrm.humanoid?.getNormalizedBoneNode(n);
-    scaleBones(get, config.morphs);
-    const group = new THREE.Group();
-    group.add(vrm.scene);
-    const box = new THREE.Box3().setFromObject(vrm.scene);
-    const headNode = get("head");
-    const headY = headNode ? headNode.getWorldPosition(new THREE.Vector3()).y : box.max.y * 0.9;
-    // Normaliza a altura para ~1.25 (mesma escala do boneco).
-    const k = 1.25 / Math.max(0.5, box.max.y);
-    group.scale.setScalar(k);
-    return {
-      group,
-      kind: "vrm",
-      height: box.max.y * k,
-      headY: headY * k,
-      vrm,
-      bones: {
-        head: get("head") ?? undefined,
-        spine: get("spine") ?? undefined,
-        armL: get("leftUpperArm") ?? undefined,
-        armR: get("rightUpperArm") ?? undefined,
-      },
-    };
-  }
   if (!modelUrl) throw new Error("Avatar próprio sem arquivo.");
   const gltf: GLTF = await loader.loadAsync(modelUrl);
+  return prepareGlb(gltf.scene);
+}
+
+/**
+ * GLB próprio (Avaturn e afins): abaixa os braços da pose em T, põe os pés em y=0, normaliza a altura (1,25) e
+ * mede a cabeça pelo osso Head DEPOIS de escalar (antes a altura do osso saía escalada duas vezes e a câmera do
+ * "rosto" mirava a barriga). Liga os morphs de boca/expressão pelos nomes ARKit/visemas e, se o avatar não tiver
+ * boca animável, cria um morph "jawOpen" sintético (o queixo desce girando na articulação da mandíbula).
+ */
+export function prepareGlb(scene: THREE.Object3D): CharacterModel {
   const morphMeshes: THREE.Mesh[] = [];
   const bones: CharacterModel["bones"] = {};
-  gltf.scene.traverse((o) => {
+  scene.traverse((o) => {
     const mm = o as THREE.Mesh;
     if (mm.isMesh) {
       mm.castShadow = true;
-      if (mm.morphTargetDictionary && mm.morphTargetInfluences) morphMeshes.push(mm);
+      // Malha com pele: o frustum culling usa a esfera da pose de repouso; com o queixo e os braços mexidos, some.
+      mm.frustumCulled = false;
     }
-    const n = o.name;
-    if (/^(mixamorig:?)?Head$/i.test(n)) bones.head = o;
-    if (/^(mixamorig:?)?Spine1?$/i.test(n) && !bones.spine) bones.spine = o;
-    if (/^(mixamorig:?)?LeftArm$/i.test(n)) bones.armL = o;
-    if (/^(mixamorig:?)?RightArm$/i.test(n)) bones.armR = o;
+    const n = o.name.replace(/^mixamorig\d*:?/i, "");
+    if (/^Head$/i.test(n) && !bones.head) bones.head = o;
+    if (/^Neck$/i.test(n) && !bones.neck) bones.neck = o;
+    if (/^Spine1?$/i.test(n) && !bones.spine) bones.spine = o;
+    if (/^LeftArm$/i.test(n)) bones.armL = o;
+    if (/^RightArm$/i.test(n)) bones.armR = o;
   });
   const group = new THREE.Group();
-  group.add(gltf.scene);
-  gltf.scene.updateMatrixWorld(true);
+  group.add(scene);
+  scene.updateMatrixWorld(true);
   for (const arm of [bones.armL, bones.armR]) if (arm) lowerArm(arm);
-  const box = new THREE.Box3().setFromObject(gltf.scene);
-  const k = 1.25 / Math.max(0.5, box.max.y - box.min.y);
-  gltf.scene.position.y = -box.min.y;
+  scene.updateMatrixWorld(true);
+
+  let mouthRig: CharacterModel["mouthRig"] = "nenhuma";
+  let jawGap: THREE.Object3D | undefined;
+  scene.traverse((o) => {
+    const mm = o as THREE.Mesh;
+    if (!mm.isMesh || !mm.morphTargetDictionary || !mm.morphTargetInfluences) return;
+    const bound = bindMorphs(mm.morphTargetDictionary);
+    if (!bound.size) return;
+    mm.userData.morphMap = bound;
+    morphMeshes.push(mm);
+    const r = mouthRigOf(bound.keys());
+    if (r === "visemas" || (r === "arkit" && mouthRig !== "visemas")) mouthRig = r;
+  });
+  if (mouthRig === "nenhuma" && bones.head) {
+    const jaw = addSyntheticJaw(scene, bones.head);
+    for (const mm of jaw.meshes) if (!morphMeshes.includes(mm)) morphMeshes.push(mm);
+    if (jaw.meshes.length) mouthRig = "queixo";
+    jawGap = jaw.gap;
+  }
+
+  const box = new THREE.Box3().setFromObject(scene, true);
+  const k = 1.25 / Math.max(0.05, box.max.y - box.min.y);
+  scene.position.y = -box.min.y;
   group.scale.setScalar(k);
-  const headY = bones.head ? (bones.head.getWorldPosition(new THREE.Vector3()).y - box.min.y) * k : (box.max.y - box.min.y) * 0.88 * k;
-  return { group, kind: "proprio", height: (box.max.y - box.min.y) * k, headY, morphMeshes, bones };
+  group.updateMatrixWorld(true);
+  const height = (box.max.y - box.min.y) * k;
+  const head = bones.head
+    ? headFromBone(bones.head.getWorldPosition(new THREE.Vector3()).y, height)
+    : { headY: height * 0.93, headR: height * 0.07 };
+  return { group, kind: "proprio", height, headY: head.headY, headR: head.headR, morphMeshes, bones, mouthRig, jawGap };
+}
+
+const _v = new THREE.Vector3();
+/**
+ * Morph "jawOpen" sintético para avatar sem blendshapes (o Avaturn sem a opção de blendshapes exporta só a malha):
+ * os vértices do rosto abaixo da linha da boca, presos ao osso Head, giram para baixo e para trás em torno da
+ * articulação da mandíbula, com transição suave nos lábios e no pescoço. Medidas tiradas da própria malha
+ * (ponta do nariz, queixo), em espaço de "bind" do mundo, e o delta volta para o espaço da geometria.
+ */
+function addSyntheticJaw(scene: THREE.Object3D, headBone: THREE.Object3D): { meshes: THREE.Mesh[]; gap?: THREE.Object3D } {
+  const out: THREE.Mesh[] = [];
+  let gap: THREE.Object3D | undefined;
+  scene.traverse((o) => {
+    const sm = o as THREE.SkinnedMesh;
+    if (!sm.isSkinnedMesh || !sm.skeleton) return;
+    const hi = sm.skeleton.bones.indexOf(headBone as THREE.Bone);
+    if (hi < 0) return;
+    const geo = sm.geometry;
+    const pos = geo.getAttribute("position");
+    const si = geo.getAttribute("skinIndex");
+    const sw = geo.getAttribute("skinWeight");
+    if (!pos || !si || !sw) return;
+    const H = new THREE.Vector3().setFromMatrixPosition(sm.skeleton.boneInverses[hi].clone().invert());
+    const n = pos.count;
+    const hw = new Float32Array(n);
+    const P = new Float32Array(n * 3);
+    let top = -Infinity;
+    let front = -Infinity;
+    let noseY = H.y;
+    let count = 0;
+    for (let i = 0; i < n; i++) {
+      let w = 0;
+      for (let c = 0; c < 4; c++) if (si.getComponent(i, c) === hi) w += sw.getComponent(i, c);
+      hw[i] = w;
+      _v.fromBufferAttribute(pos, i).applyMatrix4(sm.bindMatrix);
+      P[i * 3] = _v.x;
+      P[i * 3 + 1] = _v.y;
+      P[i * 3 + 2] = _v.z;
+      if (w < 0.5) continue;
+      count++;
+      top = Math.max(top, _v.y);
+      if (_v.z > front && Math.abs(_v.x - H.x) < (top - H.y) * 0.3) {
+        front = _v.z;
+        noseY = _v.y;
+      }
+    }
+    if (count < 50 || !(front > H.z)) return;
+    const depth = front - H.z;
+    let chinY = Infinity;
+    for (let i = 0; i < n; i++) {
+      if (hw[i] < 0.3) continue;
+      if (P[i * 3 + 2] > H.z + depth * 0.45 && Math.abs(P[i * 3] - H.x) < depth * 0.6) chinY = Math.min(chinY, P[i * 3 + 1]);
+    }
+    if (!Number.isFinite(chinY) || chinY >= noseY) return;
+    const s = noseY - chinY;
+    const mouthY = chinY + s * 0.55;
+    const pivot = new THREE.Vector3(H.x, noseY, H.z + depth * 0.15);
+    const angle = 0.38;
+    const rot = new THREE.Matrix4().makeRotationX(angle);
+    const toGeo = new THREE.Matrix3().setFromMatrix4(sm.bindMatrixInverse);
+    const delta = new Float32Array(n * 3);
+    let moved = 0;
+    for (let i = 0; i < n; i++) {
+      if (hw[i] <= 0) continue;
+      const y = P[i * 3 + 1];
+      const z = P[i * 3 + 2];
+      const f =
+        hw[i] *
+        (1 - smooth(mouthY - s * 0.12, mouthY + s * 0.05, y)) *
+        smooth(H.z + depth * 0.15, H.z + depth * 0.5, z) *
+        (1 - smooth(depth * 0.55, depth * 0.85, Math.abs(P[i * 3] - H.x)));
+      if (f <= 0.001) continue;
+      _v.set(P[i * 3], y, z).sub(pivot).applyMatrix4(rot).add(pivot);
+      _v.x -= P[i * 3];
+      _v.y -= y;
+      _v.z -= z;
+      _v.multiplyScalar(f).applyMatrix3(toGeo);
+      delta[i * 3] = _v.x;
+      delta[i * 3 + 1] = _v.y;
+      delta[i * 3 + 2] = _v.z;
+      moved++;
+    }
+    if (moved < 10) return;
+    const list = geo.morphAttributes.position ?? [];
+    if (!list.length) geo.morphTargetsRelative = true;
+    if (!geo.morphTargetsRelative) return;
+    // Morph novo: normais também precisam de alvo se já houver outros morphs com normal.
+    geo.morphAttributes.position = [...list, new THREE.Float32BufferAttribute(delta, 3)];
+    if (geo.morphAttributes.normal?.length) geo.morphAttributes.normal = [...geo.morphAttributes.normal, new THREE.Float32BufferAttribute(new Float32Array(n * 3), 3)];
+    sm.updateMorphTargets();
+    sm.morphTargetDictionary = { ...(sm.morphTargetDictionary ?? {}), jawOpen: list.length };
+    sm.userData.morphMap = bindMorphs(sm.morphTargetDictionary);
+    out.push(sm);
+    if (gap) return;
+    // Fresta escura entre os lábios (a malha não tem boca por dentro): presa ao osso Head, na frente dos lábios,
+    // cresce para baixo com o queixo. Em espaço de bind do mundo → local do osso pela inversa do bind.
+    let lipZ = -Infinity;
+    for (let i = 0; i < n; i++) {
+      if (hw[i] < 0.5 || Math.abs(P[i * 3] - H.x) > depth * 0.12 || Math.abs(P[i * 3 + 1] - mouthY) > s * 0.08) continue;
+      lipZ = Math.max(lipZ, P[i * 3 + 2]);
+    }
+    if (!Number.isFinite(lipZ)) return;
+    const pivotObj = new THREE.Object3D();
+    const local = new THREE.Matrix4().multiplyMatrices(
+      sm.skeleton.boneInverses[hi],
+      new THREE.Matrix4().makeTranslation(H.x, mouthY + s * 0.02, lipZ + s * 0.015),
+    );
+    local.decompose(pivotObj.position, pivotObj.quaternion, pivotObj.scale);
+    const disc = new THREE.Mesh(
+      new THREE.CircleGeometry(0.5, 40),
+      new THREE.MeshBasicMaterial({ color: "#2b1010", transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
+    );
+    disc.visible = false;
+    // Minúsculo até a primeira pose (não entra na caixa que mede a altura do modelo).
+    disc.scale.setScalar(1e-4);
+    disc.userData.unit = s;
+    disc.renderOrder = 2;
+    pivotObj.add(disc);
+    headBone.add(pivotObj);
+    gap = disc;
+  });
+  return { meshes: out, gap };
 }
 
 // ---------- pose (pura em t) ----------
@@ -2340,15 +2435,6 @@ export function talkCurve(t: number): number {
   const syl = Math.abs(Math.sin(t * 10.5)) * (0.55 + 0.45 * Math.sin(t * 3.1 + 1.3));
   const pause = smooth(0.15, 0.35, Math.abs(Math.sin(t * 0.9)));
   return clamp(syl * pause * 1.1);
-}
-
-function setMorph(meshes: THREE.Mesh[], names: string[], value: number) {
-  for (const mm of meshes) {
-    const dict = mm.morphTargetDictionary;
-    const inf = mm.morphTargetInfluences;
-    if (!dict || !inf) continue;
-    for (const n of names) if (n in dict) inf[dict[n]] = value;
-  }
 }
 
 const tmpQ = new THREE.Quaternion();
@@ -2448,36 +2534,38 @@ export function applyPose(model: CharacterModel, pose: Pose) {
     return;
   }
 
-  if (model.vrm) {
-    const em = model.vrm.expressionManager;
-    if (em) {
-      em.setValue("blink", Math.max(0, blink - w.piscadinha) * (1 - w.feliz * 0.7));
-      em.setValue("blinkLeft", w.piscadinha);
-      em.setValue("happy", Math.max(w.feliz, w.piscadinha * 0.6) * 0.9);
-      em.setValue("surprised", w.surpreso);
-      em.setValue("aa", clamp(open * 0.9 + w.surpreso * 0.3));
-      em.setValue("oh", w.surpreso * 0.4);
-    }
-  }
   if (model.morphMeshes?.length) {
-    const mm = model.morphMeshes;
-    setMorph(mm, ["jawOpen", "mouthOpen"], clamp(open * 0.6 + w.surpreso * 0.35));
-    setMorph(mm, ["eyeBlinkLeft", "eyeBlink_L"], Math.max(blink, w.piscadinha));
-    setMorph(mm, ["eyeBlinkRight", "eyeBlink_R"], blink);
-    setMorph(mm, ["mouthSmileLeft", "mouthSmileRight", "mouthSmile_L", "mouthSmile_R"], clamp(w.feliz * 0.8 + w.piscadinha * 0.5 + 0.15));
-    setMorph(mm, ["browInnerUp"], w.surpreso * 0.8);
-    setMorph(mm, ["eyeWideLeft", "eyeWideRight"], w.surpreso * 0.6);
+    // Boca por formas contínuas (as mesmas do kit de rosto) → ARKit/visemas; ver convex/lib/characterMouth.ts.
+    const shapes = pose.mouthShapes ?? shapesFromOpen(open, t);
+    const weights = morphWeights(
+      { mouth: shapes, upper: pose.upper, feliz: w.feliz, surpreso: w.surpreso, piscadinha: w.piscadinha, blink },
+      model.mouthRig === "visemas" ? "visemas" : "arkit",
+    );
+    // Só o queixo sintético: a vogal não muda nada, então a abertura vai direto na mandíbula.
+    if (model.mouthRig === "queixo") weights.jawOpen = clamp(Math.max(weights.jawOpen, open * 0.85 + w.surpreso * 0.3));
+    const gap = model.jawGap;
+    if (gap) {
+      const jaw = weights.jawOpen;
+      const unit = gap.userData.unit as number;
+      gap.visible = jaw > 0.03;
+      // Largura da boca ~0,55 da distância queixo-nariz; a altura acompanha a descida do lábio de baixo.
+      gap.scale.set(unit * (0.52 - jaw * 0.1), Math.max(0.001, unit * jaw * 0.3), 1);
+      gap.position.y = -unit * jaw * 0.14;
+      (gap as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.opacity = smooth(0.03, 0.2, jaw) * 0.9;
+    }
+    for (const mm of model.morphMeshes) {
+      const map = mm.userData.morphMap as Map<MorphName, number> | undefined;
+      const inf = mm.morphTargetInfluences;
+      if (!map || !inf) continue;
+      for (const [name, i] of map) inf[i] = weights[name];
+    }
   }
   const b = model.bones;
   if (b) {
-    // VRM normalizado (após rotateVRM0): girar +Z abaixa o braço esquerdo. (GLB próprio já foi abaixado no load.)
-    if (model.vrm && b.armL) b.armL.rotation.z = 1.25 + Math.sin(t * 1.1) * 0.03;
-    if (model.vrm && b.armR) b.armR.rotation.z = -1.25 - Math.sin(t * 1.1) * 0.03;
     if (b.head)
       rotateFromRest(b.head, Math.sin(t * 0.8 + 1) * 0.04 - look.y * 0.12, sway * 0.08 + look.x * 0.25, Math.sin(t * 0.5) * 0.03 + w.piscadinha * 0.1);
     if (b.spine) rotateFromRest(b.spine, breath * 0.015, 0, weight * 0.01);
   }
-  model.vrm?.update(pose.dt ?? 1 / 30);
 }
 
 

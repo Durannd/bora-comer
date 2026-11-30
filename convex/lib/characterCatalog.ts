@@ -18,48 +18,39 @@ import {
 
 // ---------- Modelos-base ----------
 
-export type BaseModelKind = "boneco" | "mascote" | "vrm" | "proprio";
+export type BaseModelKind = "boneco" | "mascote" | "proprio";
 export type BaseModel = { id: string; style: CharacterStyle; kind: BaseModelKind; label: string; hint: string; file?: string };
 
-/** Ids fixos do catálogo. Qualquer outro `baseModel` é um storageId (GLB/VRM próprio, ex.: Avaturn). */
+/** Ids fixos do catálogo. Qualquer outro `baseModel` é um storageId (GLB próprio, ex.: Avaturn). */
 export const BASE_MODELS: BaseModel[] = [
   { id: "boneco", style: "estilizado", kind: "boneco", label: "Boneco estilizado", hint: "Estilo Sims/Pixar, 100% personalizável" },
-  {
-    id: "vroid-shibu",
-    style: "estilizado",
-    kind: "vrm",
-    label: "Anime (Shibu)",
-    hint: "Modelo VRoid CC0, expressões completas",
-    file: "/characters/vroid-shibu.vrm",
-  },
-  {
-    id: "vroid-fumiriya",
-    style: "estilizado",
-    kind: "vrm",
-    label: "Anime (Fumiriya)",
-    hint: "Modelo VRoid CC0, expressões completas",
-    file: "/characters/vroid-fumiriya.vrm",
-  },
   { id: "mascote", style: "mascote", kind: "mascote", label: "Mascote", hint: "Um bichinho (ou um salgado!) com a cara da casa" },
 ];
 
+/**
+ * Modelos que saíram do catálogo (os anime VRoid) e o substituto: personagem salvo com eles abre como boneco
+ * estilizado, com as mesmas cores, sliders e peças. Nunca são tratados como storageId (GLB próprio).
+ */
+export const RETIRED_MODELS: Record<string, string> = { "vroid-shibu": "boneco", "vroid-fumiriya": "boneco" };
+
 export function baseModelOf(id: string): BaseModel {
+  const live = RETIRED_MODELS[id] ?? id;
   return (
-    BASE_MODELS.find((m) => m.id === id) ?? { id, style: "realista", kind: "proprio", label: "Meu avatar (selfie)", hint: "GLB próprio" }
+    BASE_MODELS.find((m) => m.id === live) ?? { id, style: "realista", kind: "proprio", label: "Meu avatar (selfie)", hint: "GLB próprio" }
   );
 }
 
 // ---------- Sliders (0..1, 0.5 = padrão) ----------
 
 export type MorphGroup = "corpo" | "rosto";
-export type MorphDef = { key: string; label: string; group: MorphGroup; min: string; max: string; def: number; vrm?: boolean };
+export type MorphDef = { key: string; label: string; group: MorphGroup; min: string; max: string; def: number };
 
 export const MORPHS: MorphDef[] = [
-  { key: "altura", label: "Altura", group: "corpo", min: "baixinho", max: "alto", def: 0.5, vrm: true },
-  { key: "corpo", label: "Porte", group: "corpo", min: "magro", max: "largo", def: 0.5, vrm: true },
+  { key: "altura", label: "Altura", group: "corpo", min: "baixinho", max: "alto", def: 0.5 },
+  { key: "corpo", label: "Porte", group: "corpo", min: "magro", max: "largo", def: 0.5 },
   { key: "barriga", label: "Barriga", group: "corpo", min: "chapada", max: "de chope", def: 0.35 },
-  { key: "ombros", label: "Ombros", group: "corpo", min: "estreitos", max: "largos", def: 0.5, vrm: true },
-  { key: "cabeca", label: "Cabeça", group: "corpo", min: "pequena", max: "cabeçuda", def: 0.55, vrm: true },
+  { key: "ombros", label: "Ombros", group: "corpo", min: "estreitos", max: "largos", def: 0.5 },
+  { key: "cabeca", label: "Cabeça", group: "corpo", min: "pequena", max: "cabeçuda", def: 0.55 },
   { key: "rostoLargura", label: "Formato do rosto", group: "rosto", min: "fino", max: "redondo", def: 0.5 },
   { key: "queixo", label: "Queixo", group: "rosto", min: "delicado", max: "marcado", def: 0.4 },
   { key: "olhosTamanho", label: "Olhos", group: "rosto", min: "pequenos", max: "grandes", def: 0.55 },
@@ -440,7 +431,8 @@ export function normalizeConfig(input: unknown): CharacterConfig {
   const base = defaultConfig();
   if (!isObj(input)) return base;
   const name = str(input.name, 40) || base.name;
-  const baseModel = str(input.baseModel, 80) || base.baseModel;
+  const rawModel = str(input.baseModel, 80) || base.baseModel;
+  const baseModel = RETIRED_MODELS[rawModel] ?? rawModel;
   const model = baseModelOf(baseModel);
   const style: CharacterStyle = model.style;
 

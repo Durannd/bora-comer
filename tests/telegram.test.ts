@@ -376,7 +376,8 @@ describe("telegram · copiloto", () => {
     const media = await t.run((ctx) => ctx.db.query("media").collect());
     expect(media).toHaveLength(1);
     expect(media[0]).toMatchObject({ businessId: ids.real, kind: "image", contentType: "image/jpeg" });
-    expect(texts(OWNER_TG).at(-2)).toMatch(/Recebi a foto/);
+    // QA-T8 (C15): uma confirmação só.
+    expect(texts(OWNER_TG).filter((x) => /Recebi a foto/.test(x))).toEqual([]);
     expect(texts(OWNER_TG).at(-1)).toMatch(/^Guardei na sua galeria: parece ser/);
   });
 

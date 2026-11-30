@@ -136,6 +136,22 @@ export function defaultFilename(provider: Provider, mime: string, at: number): s
 
 export const mediaReceivedText = (video: boolean) =>
   `Recebi ${video ? "o vídeo" : "a foto"}! A Nina está olhando e já te conto o que ela viu.`;
+/**
+ * QA-T8 (C15): legenda da foto que é PEDIDO ("faz um post com essa", "usa no reel do smash?") vai para o
+ * Assistente; legenda que só descreve ("foto do balcao hj") não: a foto já entra na galeria e a confirmação
+ * da Nina é a única mensagem (antes vinham 4, contraditórias).
+ */
+export function captionIsRequest(caption: string): boolean {
+  const t = caption
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+  if (!t) return false;
+  if (/\?\s*$/.test(t)) return true;
+  return /(^|[\s,.!])(faz|faca|fazer|cria|criar|crie|monta|montar|posta|postar|publica|publicar|usa|usar|use|coloca|colocar|poe|bota|manda|troca|trocar|agenda|agendar|aprova|responde|gera|gerar|quero|queria|pode|preciso|bora fazer|vamos fazer)(?=$|[\s,.!])/.test(t);
+}
+
 export const captionQuestion = (provider: Provider, video: boolean, caption: string) =>
   `Mandei ${video ? "um vídeo" : "uma foto"} pela biblioteca do ${PROVIDER_LABEL[provider]} com esta legenda: ${caption}`;
 export const mediaTooBigText = (maxBytes: number) => `Arquivo acima de ${Math.round(maxBytes / (1024 * 1024))} MB. Envie um corte menor.`;

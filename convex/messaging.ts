@@ -38,6 +38,7 @@ import {
   blockCardMessages,
   BUSINESS_NOT_FOUND,
   businessListMessage,
+  captionIsRequest,
   captionQuestion,
   confirmMessages,
   EDIT_MORE_TEXT,
@@ -1146,10 +1147,17 @@ export const processInbound = internalAction({
             throw error;
           }
           const video = mime.startsWith("video/");
-          await reply({ kind: "text", text: saved.duplicate ? duplicateText(video) : mediaReceivedText(video) });
-          // Legenda vira pergunta para o copiloto (se o papel conversa com ele).
+          // QA-T8 (C15): uma confirmação só. A foto nova recebe o "Guardei na sua galeria: parece ser…" da Nina
+          // assim que ela termina de olhar (segundos); o "Recebi" imediato fica para o vídeo (demora mais) e
+          // para a repetida (não há análise).
+          if (saved.duplicate) await reply({ kind: "text", text: duplicateText(video) });
+          else if (video) await reply({ kind: "text", text: mediaReceivedText(video) });
+          else await io.typing(event);
+          // Legenda vira pergunta para o copiloto só quando é um pedido e o papel pode criar post com ela;
+          // legenda que descreve a foto ("foto do balcao hj") não abre outra conversa.
           const caption = event.payload.caption?.trim();
-          if (caption && can(current.role, "copiloto_usar")) await ask(captionQuestion(provider, video, caption));
+          if (caption && captionIsRequest(caption) && can(current.role, "copiloto_usar") && can(current.role, "conteudo_criar"))
+            await ask(captionQuestion(provider, video, caption));
           return;
         }
       }

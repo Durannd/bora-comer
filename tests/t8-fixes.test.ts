@@ -5,6 +5,7 @@ import { fixDanglingWhatsapp, scrubPlaceholderPhones } from "../convex/lib/text"
 import { classifyHeuristic, heuristicReply, replyIssues, reviewExcerpt } from "../convex/lib/heuristics";
 import { THEMES_BY_FAMILY, themeFamily, themesForNiche } from "../convex/lib/reviewThemes";
 import { THEME_LABEL } from "../lib/agents";
+import { captionIsRequest } from "../convex/lib/messaging/core";
 
 const PROFILE: GuardProfile = { goal: "receber mais pedidos diretos (sem comissão)", ctas: { whatsapp: "+55 41 99999-0000" }, offers: [], facts: [] };
 
@@ -55,6 +56,14 @@ describe("chamada do WhatsApp sem verbo", () => {
     expect(fix("Saiu agora.\n\nPeça pelo WhatsApp: (41) 99999-0000")).toBe("Saiu agora.\n\nPeça pelo nosso WhatsApp do perfil");
     expect(fix("Chama no WhatsApp (41) 99999-0000 e garante o seu!")).toBe("Chama no nosso WhatsApp do perfil e garante o seu!");
     expect(fixDanglingWhatsapp("Peça pelo WhatsApp +55 41 98765-4321")).toBe("Peça pelo WhatsApp +55 41 98765-4321");
+  });
+});
+
+describe("C15: legenda da foto pelo chat", () => {
+  it("só pedido vai para o Assistente; descrição fica na galeria", () => {
+    for (const c of ["foto do balcao hj", "Smash de hoje", "vitrine nova 😍", "balcão arrumado"]) expect(captionIsRequest(c)).toBe(false);
+    for (const c of ["faz um post com essa", "usa no reel do smash", "posta hoje à noite", "dá pra usar no carrossel?", "quero um reel com ela"])
+      expect(captionIsRequest(c)).toBe(true);
   });
 });
 

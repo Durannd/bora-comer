@@ -123,6 +123,7 @@ import type * as lib_trendScore from "../lib/trendScore.js";
 import type * as lib_triage from "../lib/triage.js";
 import type * as lib_visemes from "../lib/visemes.js";
 import type * as lib_visibility from "../lib/visibility.js";
+import type * as lib_voiceScript from "../lib/voiceScript.js";
 import type * as lib_wav from "../lib/wav.js";
 import type * as lib_whatsapp from "../lib/whatsapp.js";
 import type * as lib_workOrders from "../lib/workOrders.js";
@@ -281,6 +282,7 @@ declare const fullApi: ApiFromModules<{
   "lib/triage": typeof lib_triage;
   "lib/visemes": typeof lib_visemes;
   "lib/visibility": typeof lib_visibility;
+  "lib/voiceScript": typeof lib_voiceScript;
   "lib/wav": typeof lib_wav;
   "lib/whatsapp": typeof lib_whatsapp;
   "lib/workOrders": typeof lib_workOrders;

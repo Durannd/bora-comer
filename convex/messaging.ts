@@ -81,6 +81,8 @@ import { renderEndpoint } from "./lib/render";
 import { computeStats } from "./lib/stats";
 import { hasAnyChannel, membershipsOfTelegram, telegramsOfMembership } from "./lib/telegramLinks";
 import { isDemoUser, membershipOf, visibleToViewer, type Tenant } from "./lib/tenancy";
+import { asksWhichPost } from "./lib/chatGuards";
+import { shownInText } from "./lib/ambiguity";
 import { clip, phoneVariants, RATE_LIMIT, toWhatsappText, type InboundPayload } from "./lib/whatsapp";
 import { insertLibraryMedia, siteBase } from "./media";
 import { duplicateText, HEIC_CHAT_MESSAGE, isHeic } from "./lib/gallery";
@@ -1179,6 +1181,7 @@ export const replyContext = internalQuery({
     approvalChoice: { suggested: string; suggestedShort: string; suggestedDayTime: string; reason?: string } | null;
     suggestions: string[];
     editedPost: { postId: string; canApprove: boolean } | null;
+    postChoices: Array<{ postId: string; title: string }>;
     businessId: Id<"businesses">;
     userId: Id<"users">;
   } | null> => {
@@ -1226,6 +1229,23 @@ export const replyContext = internalQuery({
         if (!post || post.status === "publicado" || post.status === "rejeitado") return null;
         const tenant = await membershipOf(ctx, thread.userId!, thread.businessId);
         return { postId: post._id, canApprove: post.status === "aprovacao" && Boolean(tenant && can(tenant.role, "conteudo_publicar")) };
+      })(),
+      // QA-T7 · C03: "Qual você quer publicar agora? 1. A 2. B": os posts citados viram os botões da pergunta
+      // (o toque abre o cartão "Publicar agora / Agendar / Sugerido" daquele post).
+      postChoices: await (async () => {
+        if (!msg.origin || msg.status !== "ok" || msg.pendingAction || msg.formatChoice || msg.editedPostId) return [];
+        if (!asksWhichPost(msg.content, true)) return [];
+        const tenant = await membershipOf(ctx, thread.userId!, thread.businessId);
+        if (!tenant || !can(tenant.role, "conteudo_publicar")) return [];
+        const posts = (
+          await ctx.db
+            .query("posts")
+            .withIndex("by_business", (q) => q.eq("businessId", thread.businessId))
+            .order("desc")
+            .take(80)
+        ).filter((p) => p.status === "aprovacao" && visibleToViewer(p.createdByUserId, thread.userId!));
+        const shown = shownInText(msg.content, posts.map((p) => ({ id: p._id, title: p.title })));
+        return shown.length >= 1 && shown.length <= 3 ? shown.map((x) => ({ postId: x.id, title: x.title })) : [];
       })(),
       businessId: thread.businessId,
       userId: thread.userId,

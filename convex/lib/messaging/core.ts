@@ -245,6 +245,8 @@ export type ReplyData = {
   approvalChoice?: { suggested: string; suggestedShort: string; suggestedDayTime?: string; reason?: string } | null;
   /** QA-T6: a resposta editou este post: Aprovar / Ver prévia / Mudar mais. */
   editedPost?: { postId: string; canApprove: boolean } | null;
+  /** QA-T7 · C03: "qual você quer publicar?" com os posts citados: um botão por post. */
+  postChoices?: Array<{ postId: string; title: string }>;
 };
 
 /** QA-T6: resposta do botão "Mudar mais". */
@@ -323,10 +325,24 @@ export function replyMessages(data: ReplyData, messageId: string, provider: Prov
       messages.push({ kind: "buttons", body: end.text, buttons: editedPostButtons(edited) });
     } else messages.push({ kind: "buttons", body: "E agora?", buttons: editedPostButtons(edited) });
   }
+  // QA-T7 · C03: "qual post?" leva os posts como botões (o toque abre o cartão de quando publicar).
+  const posts = (data.postChoices ?? []).slice(0, Math.min(3, LIMITS[provider].maxButtons));
+  const atEnd = messages.at(-1);
+  const max = provider === "whatsapp" ? 20 : 40;
+  if (!data.pending && !choice && !edited && posts.length && atEnd?.kind === "text") {
+    const buttons = posts.map((p) => ({
+      id: replyId({ kind: "aprovar_post", postId: p.postId }),
+      title: p.title.length > max ? `${p.title.slice(0, max - 1).trimEnd()}…` : p.title,
+    }));
+    if (atEnd.text.length <= 1000) {
+      messages.pop();
+      messages.push({ kind: "buttons", body: atEnd.text, buttons });
+    } else messages.push({ kind: "buttons", body: "Qual deles?", buttons });
+  }
   // QA-T4: resposta sem botão nenhum ganha 2 a 3 sugestões (WhatsApp: até 3, título curto).
   const keys = (data.suggestions ?? []).filter(isSuggestionKey).slice(0, Math.min(3, LIMITS[provider].maxButtons));
   const tail = messages.at(-1);
-  if (!data.pending && !choice && !edited && keys.length >= 2 && tail?.kind === "text") {
+  if (!data.pending && !choice && !edited && !posts.length && keys.length >= 2 && tail?.kind === "text") {
     const buttons = keys.map((k) => ({
       id: replyId({ kind: "sugestao", key: k }),
       title: provider === "whatsapp" ? SUGGESTIONS[k].short : SUGGESTIONS[k].text,

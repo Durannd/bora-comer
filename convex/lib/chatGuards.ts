@@ -222,3 +222,116 @@ export function dropToolTalk(text: string): string {
 
 /** Ferramentas de edição do post pela conversa: rodam direto (sem cartão) e mostram o antes e depois. */
 export const DIRECT_EDIT_TOOLS = new Set(["editar_post", "editar_legenda", "mudar_estilo"]);
+
+// ---------- QA-T7 · C02/C04 · a pergunta de formato não trava nem é pulada ----------
+// QA-C (modelo real): depois de "Reel ou carrossel?", "pode", "ta bom" e "e agora?" faziam o modelo repetir
+// "1 ou 2" três vezes (Dona Cida presa), e "publica agora" com autonomia gerou um Reel que ninguém escolheu.
+// Com a sugestão aberta, a resposta do dono é lida aqui (sem o modelo).
+
+const bare = (t: string) =>
+  norm(t)
+    .replace(/[^\p{L}\p{N}\s?]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const FORMAT_ACCEPT = new Set([
+  "sim", "s", "ss", "sim pode", "sim sim", "pode", "pode sim", "pode ser", "pode fazer", "pode mandar", "ok", "okay", "ok pode",
+  "ok manda", "ta", "ta bom", "tabom", "ta bem", "ta otimo", "ta certo", "beleza", "blz", "bele", "manda", "manda ver", "manda ai",
+  "bora", "vamos", "vai", "fechado", "fechou", "isso", "isso ai", "faz", "faz ai", "faz isso", "show", "top", "otimo", "certo",
+  "qualquer um", "qualquer uma", "qualquer", "tanto faz", "e agora", "e ai", "e entao",
+  "o que voce achar", "o que achar melhor", "voce escolhe", "escolhe voce", "voce decide", "decide voce", "decide ai", "escolhe ai",
+  "o sugerido", "a sugestao", "o que a nina sugeriu", "o da nina", "o que voce sugeriu", "pode ser o sugerido", "o melhor",
+]);
+
+/** "pode", "ta bom", "qualquer um", "e agora?": com a sugestão de formato aberta, aceita o sugerido. */
+export function acceptsFormatSuggestion(text: string): boolean {
+  const t = bare(text).replace(/\s*\?+$/, "").trim();
+  return FORMAT_ACCEPT.has(t);
+}
+
+/** "nao entendi", "como assim?", "?": explica de novo (uma vez) com os mesmos botões. */
+export function confusedAboutFormat(text: string): boolean {
+  const t = bare(text);
+  return (
+    /^\?+$/.test(t) ||
+    /^(?:n|nao|num)\s+(?:entendi|sei|compreendi|to entendendo|estou entendendo)\b/.test(t) ||
+    /^(?:como assim|como|hein|hm+|ue|oi|que|qual|o que|sei la|qual a diferenca|o que e isso|o que e|como funciona|explica|me explica)\s*\?*$/.test(t)
+  );
+}
+
+/** "publica agora", "posta já": pedido de publicar com o formato ainda sem escolha. */
+export function asksPublishNow(text: string): boolean {
+  const t = bare(text);
+  return /\b(public\w*|posta\w*|postar|solta|sobe)\b/.test(t) && /\b(agora|ja|logo|hoje)\b/.test(t) && t.split(" ").length <= 6;
+}
+
+/** O que cada formato é, em palavras simples (para quem não entendeu a pergunta). */
+const FORMAT_PLAIN: Record<string, string> = {
+  reel: "Reel é um vídeo curtinho, com as fotos passando e música",
+  carrossel: "carrossel são várias fotos em sequência, que a pessoa passa com o dedo",
+  foto: "post de foto é uma foto só, com a legenda",
+  post: "post de foto é uma foto só, com a legenda",
+};
+const FORMAT_LABEL: Record<string, string> = { reel: "Reel", carrossel: "carrossel", foto: "post de foto", post: "post de foto", story: "story" };
+
+/** A 2ª (e última) vez da pergunta: simples, com a sugestão da Nina e os botões. */
+export function formatReaskText(c: { recomendado: string; pedido: string }, why: "confuso" | "publicar"): string {
+  const rec = FORMAT_LABEL[c.recomendado] ?? c.recomendado;
+  const alt = FORMAT_LABEL[c.pedido] ?? c.pedido;
+  const plain = [FORMAT_PLAIN[c.recomendado], FORMAT_PLAIN[c.pedido]].filter(Boolean).join("; ");
+  const lead =
+    why === "publicar" || !plain
+      ? `Para publicar, a Nina primeiro faz o post, e para isso preciso saber o formato: ${rec} ou ${alt}.`
+      : `Explico rapidinho: ${plain.charAt(0).toUpperCase()}${plain.slice(1)}.`;
+  const tail = why === "publicar" ? " Quando ficar pronto, a publicação sai com um toque seu." : "";
+  return `${lead} A Nina sugere ${rec}. É só tocar em um dos botões abaixo.${tail}`;
+}
+
+/** Terceira vez sem escolha: vai o sugerido, num cartão (nunca sozinho pela autonomia). */
+export function formatDefaultPickText(recomendado: string): string {
+  return `Vou de ${FORMAT_LABEL[recomendado] ?? recomendado}, que a Nina sugeriu (dá para mudar depois). Confirma no cartão que eu peço o roteiro à Nina?`;
+}
+
+// ---------- QA-T7 · C03 · pergunta fechada leva os botões dela ----------
+
+/** "É só me dizer o número", "responda 1 ou 2": some quando a pergunta já tem botões. */
+export function dropNumberAsk(text: string): string {
+  return text
+    .replace(
+      /[ \t]*(?:[ÉéEe] s[óo]|Basta|Pode)?[ \t]*(?:me[ \t]+)?(?:dizer|responder|digitar|mandar|escolher|falar)\b[^.!?\n]{0,40}?\b(?:n[úu]mero|1 ou 2|1, 2 ou 3)\b[^.!?\n]*[.!?]?/gi,
+      "",
+    )
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/[ \t]+$/gm, "")
+    .trim();
+}
+
+/** Última frase da resposta, se for pergunta. */
+const lastQuestion = (text: string) => {
+  const t = text.trim();
+  if (!/\?\s*$/.test(t)) return "";
+  return t.split(/(?<=[.!?…])\s+|\n+/).at(-1) ?? "";
+};
+
+/** Pergunta de sim/não ("Quer que eu aprove esse Reel?", "Posso agendar?", "Quer cadastrar essa oferta?"). */
+export function isYesNoQuestion(text: string): boolean {
+  const q = norm(lastQuestion(text)).trim();
+  if (!q) return false;
+  // "como posso ajudar?", "quer que eu veja X, Y ou Z?" (menu aberto) não são sim/não.
+  if (/\b(como posso|o que (mais|voce|vc)|algo mais|mais alguma|em que|qual|quais)\b/.test(q)) return false;
+  // "A ou B?" é escolha, não sim/não.
+  if ((q.match(/,/g) ?? []).length >= 2 || /\bou\b/.test(q)) return false;
+  return /^(?:(?:e|entao|beleza|certo|ok)[, ]+)?(?:quer que eu|quer que a nina|posso|pode ser|quer (?:aprovar|publicar|agendar|cadastrar|manter|seguir|trocar|mudar|ver|que)|deseja|topa|mando|aprovo|publico|agendo|cadastro|mantenho|sigo|confirma|vamos|bora)\b/.test(q);
+}
+
+/** Pergunta "qual post?" (a lista pode vir antes ou depois dela). `publish`: só "qual publicar/aprovar/agendar". */
+export function asksWhichPost(text: string, publish = false): boolean {
+  const questions = norm(text)
+    .split(/\n+|(?<=[.!?…])\s+/)
+    .filter((x) => /\?\s*$/.test(x));
+  return questions.some(
+    (q) =>
+      /\b(qual|quais)\b/.test(q) &&
+      (publish ? /\b(public\w*|aprov\w*|agend\w*|postar|no ar)\b/ : /\b(post|posts|public\w*|aprov\w*|agend\w*|deles|desses|destes)\b/).test(q),
+  );
+}

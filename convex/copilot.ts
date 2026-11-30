@@ -2,7 +2,7 @@
 // Leitura executa direto; escrita só vira proposta (cartão) e executa em confirmAction.
 import { LOOK_IDS } from "./lib/lookTypes";
 import { LOOKS, nextLook, type LookId } from "./lib/looks";
-import { MUSIC_CONNECT_HINT, musicDecision, type Mood } from "./lib/music";
+import { musicDecision, type Mood } from "./lib/music";
 import { applyMusicChoice } from "./music";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
@@ -56,6 +56,8 @@ import {
   buildSystemPrompt,
   emptyAnswerFallback,
   dropUnbackedDone,
+  dropFailedClaims,
+  dropFacebookFromNarration,
   reviseNote,
   isCancelText,
   okToPostHint,
@@ -124,7 +126,7 @@ import {
 import { SUGGESTIONS, suggestionsFor } from "./lib/suggestions";
 import { ASK_WHEN_TEXT, brtHour, formatWhenBr, MAX_AHEAD_MS, MIN_LEAD_MS, parseWhenPtBr, whenRetryText, type WhenResult } from "./lib/schedule";
 import { moveWorkOrder } from "./workOrders";
-import { libraryRows } from "./media";
+import { libraryRows, siteBase } from "./media";
 import { ensureLinkForPost } from "./links";
 import { inventedPromises } from "./lib/guards";
 import { inviteMember } from "./team";
@@ -191,6 +193,14 @@ import {
   refreshDishWarning,
   DIRECT_EDIT_TOOLS,
   dropToolTalk,
+  acceptsFormatSuggestion,
+  asksPublishNow,
+  asksWhichPost,
+  confusedAboutFormat,
+  dropNumberAsk,
+  formatDefaultPickText,
+  formatReaskText,
+  isYesNoQuestion,
 } from "./lib/chatGuards";
 import { applyPostEdit, pickMedia, sceneIndex, sceneLayout, type EditablePost, type PostEdit } from "./lib/postEdit";
 import {
@@ -1268,7 +1278,10 @@ async function describeWrite(
             .collect();
           const business = await db.get(businessId);
           const connected = rows.some((r) => r.provider === "instagram_fb" && r.cipherText) || Boolean(business?.isDemo && process.env.IG_FB_ACCESS_TOKEN && process.env.IG_FB_USER_ID);
-          return { erro: connected ? "a Nina ainda está escolhendo as músicas deste Reel; tente de novo em instantes" : `${MUSIC_CONNECT_HINT} Sem isso, o Reel sai com o som original` };
+          if (connected) return { erro: "a Nina ainda está escolhendo as músicas deste Reel; tente de novo em instantes" };
+          // QA-T7 · C05: sem a Página, a resposta é do servidor: 1 linha do porquê + o caminho (Ajustes, com o
+          // passo a passo) + o que acontece até lá. Nada de "não consigo" sem saída.
+          return { erro: musicNeedsPageText(short(p.title, 80)), final: true };
         }
         const d = musicDecision(p.audio, asked, audioId);
         if (d.kind === "erro") return { erro: d.erro };
@@ -2506,6 +2519,16 @@ export const loadContext = internalQuery({
       lastAssistantText: lastAssistant?.content ?? "",
       // S1: a última resposta sugeriu outro formato? A resposta do dono ("Fazer carrossel", "mantém") resolve.
       lastFormatChoice: lastFormatChoiceOf(lastAssistant),
+      // QA-T7: quantas respostas seguidas já fizeram a pergunta de formato (na 3ª vai o sugerido).
+      formatAsks: (() => {
+        let n = 0;
+        for (const m of [...rows].reverse()) {
+          if (m.role !== "assistant" || m.status !== "ok") continue;
+          if (!m.formatChoice) break;
+          n++;
+        }
+        return n;
+      })(),
       lastCardPending: lastActions.some((a) => !a.outcome),
       lastCardLabel: lastAssistant?.pendingAction?.label ?? lastActions[0]?.label,
       userTurns,
@@ -2634,6 +2657,13 @@ async function jobsData(ctx: QueryCtx, businessId: Id<"businesses">, viewer: Id<
 }
 
 /** S1: sugestão de formato pronta para o dono (texto do servidor + botões + o pedido original). */
+/** QA-T7 · C05: "troca a música" sem a Página do Facebook: o porquê em 1 linha e o caminho. */
+function musicNeedsPageText(title: string): string {
+  const base = siteBase();
+  const where = base ? `em Ajustes (${base}/configuracoes), com o passo a passo na própria tela` : "em Ajustes, no app, com o passo a passo na própria tela";
+  return `As músicas do Instagram só entram com a sua Página do Facebook ligada ao @ da loja. Dá para ligar ${where}. Até lá, “${title}” sai com o som original do vídeo.`;
+}
+
 type FormatOffer = { texto: string; buttons: [string, string]; choice: FormatChoice; args: string };
 type ProposeResult =
   | { erro: string; final?: boolean }
@@ -2722,11 +2752,13 @@ async function formatSuggestionFor(
 ): Promise<FormatOffer | null> {
   const formato = typeof raw.formato === "string" ? raw.formato.trim() : "";
   if (raw.formato_decidido === true) return null;
-  if (recent.find((m) => m.role === "assistant" && m.status === "ok")?.formatChoice) return null;
   const question = recent.find((m) => m.role === "user")?.content ?? "";
   // QA-T5: sem formato dito (foto com legenda, "faz um post"), a escolha é do dono: sugestão com o dado
   // que motiva + as duas opções, e nada é gerado antes da resposta.
   const open = formatUnspecified(isPedidoFormato(formato) ? formato : undefined, question);
+  // Uma sugestão por pedido, MAS (QA-T7 · C04) sem formato escolhido pelo dono o modelo não decide: com a
+  // pergunta ainda aberta ("publica agora"), ela volta com os botões em vez de gerar um formato sozinho.
+  if (!open && recent.find((m) => m.role === "assistant" && m.status === "ok")?.formatChoice) return null;
   if (!open && (!isPedidoFormato(formato) || insistsOnFormat(question, formato))) return null;
   const media = await libraryRows(ctx, businessId, userId);
   const tema = typeof raw.tema === "string" ? raw.tema : undefined;
@@ -3618,7 +3650,20 @@ export const respond = internalAction({
       const polish = (text: string) =>
         fixStrayDecimals(
           dropPhantomProgress(
-            dropPrematureDone(dropPhantomCardMention(unbacked(dropFakeButtons(dropMarkupTags(stripIds(text)))), Boolean(pending)), Boolean(pending)),
+            dropPrematureDone(
+              dropPhantomCardMention(
+                // QA-T7: texto do servidor (aviso final, escolha de formato) já é a verdade; a trava é para o do modelo.
+                dropFacebookFromNarration(
+                  finalText !== undefined || pick || reask
+                    ? unbacked(dropFakeButtons(dropMarkupTags(stripIds(text))))
+                    : dropFailedClaims(unbacked(dropFakeButtons(dropMarkupTags(stripIds(text)))), toolCalls, Boolean(pending)),
+                  question,
+                  toolCalls,
+                ),
+                Boolean(pending),
+              ),
+              Boolean(pending),
+            ),
             Boolean(pending) || autoDone.length > 0 || context.runningJobs > 0 || context.runningAgents > 0,
           ),
         );
@@ -3636,7 +3681,28 @@ export const respond = internalAction({
 
       // S1: resposta à sugestão de formato ("Fazer carrossel", "Manter story", "1", "mantém"): segue direto
       // para o cartão (ou para a geração, se a autonomia permitir) com o pedido guardado, sem o modelo.
-      const pick = context.lastFormatChoice ? parseFormatChoice(question, context.lastFormatChoice) : null;
+      let pick = context.lastFormatChoice ? parseFormatChoice(question, context.lastFormatChoice) : null;
+      // QA-T7 · C02/C04: com a pergunta aberta, "pode"/"ta bom"/"e agora?" aceitam o sugerido; "nao entendi"
+      // e "publica agora" refazem a pergunta UMA vez (simples, com os botões); na 3ª, vai o sugerido num
+      // cartão (nunca sozinho pela autonomia: ninguém escolheu).
+      let defaultPick = false;
+      let reask: string | undefined;
+      if (!pick && context.lastFormatChoice) {
+        const c = context.lastFormatChoice;
+        if (acceptsFormatSuggestion(question)) pick = "recomendado";
+        else if (confusedAboutFormat(question) || asksPublishNow(question)) {
+          if (context.formatAsks >= 2) {
+            pick = "recomendado";
+            defaultPick = true;
+          } else {
+            reask = formatReaskText(c, asksPublishNow(question) ? "publicar" : "confuso");
+            const choice = { pedido: c.pedido, recomendado: c.recomendado, ...(c.aberto ? { aberto: true } : {}) };
+            formatOffer = { texto: reask, buttons: choiceButtons(choice), choice, args: c.args };
+            answer = reask;
+            timing.push("t7:formato:de-novo");
+          }
+        }
+      }
       if (pick && context.lastFormatChoice) {
         const c = context.lastFormatChoice;
         const formato = pick === "recomendado" ? PEDIDO_OF[c.recomendado] : c.pedido;
@@ -3656,12 +3722,17 @@ export const respond = internalAction({
         } else {
           const argsJson = JSON.stringify(checked.args);
           storyLine = storyLineOf(checked.args);
-          if (checked.auto) {
+          if (checked.auto && !defaultPick) {
             const out = await ctx.runMutation(internal.copilot.executeAuto, { messageId, tool: name, args: argsJson });
             if (out.ok) autoDone.push({ tool: name, label: checked.label, result: out.message });
             else lastWriteError = { tool: name, erro: out.message };
             toolCalls.push({ name, args: argsJson, status: out.ok ? "confirmada" : "erro", resultSummary: short(out.message, 120) });
             answer = out.ok ? (storyLine ? `Fechado! ${storyLine}` : `Fechado, vai de ${chosen}!`) : "";
+          } else if (defaultPick) {
+            proposals.push({ tool: name, args: argsJson, label: checked.label });
+            pending = proposals[0];
+            toolCalls.push({ name, args: argsJson, status: "aguardando_confirmacao", resultSummary: "aguardando sua confirmação" });
+            answer = formatDefaultPickText(c.recomendado);
           } else {
             proposals.push({ tool: name, args: argsJson, label: checked.label });
             pending = proposals[0];
@@ -3674,7 +3745,7 @@ export const respond = internalAction({
         timing.push(`s1:escolha:${pick}`);
       }
 
-      for (let i = 0; !pick && i < MAX_ITERATIONS; i++) {
+      for (let i = 0; !pick && !reask && i < MAX_ITERATIONS; i++) {
         const t0 = Date.now();
         const last = i === MAX_ITERATIONS - 1;
         // 1ª volta: obriga a consultar ferramentas (o modelo leve tende a "responder de cabeça"), sem streaming.
@@ -3940,14 +4011,38 @@ export const respond = internalAction({
       if (storyLine && !answer.includes(storyLine)) answer = answer ? `${storyLine}\n\n${answer}` : storyLine;
       // QA-T4: sem cartão, 2 a 3 próximos passos pelo estado (pendências, assunto, papel); com prévia
       // enviada agora (ela já tem botões) ou cartão, nada.
+      // QA-T7 · C02/C03: o modelo refez a pergunta de formato por conta própria: a pergunta continua aberta
+      // (mesmos botões "Fazer X", o estado não se perde) e some o "é só me dizer o número".
+      if (
+        !formatOffer &&
+        context.lastFormatChoice &&
+        !proposals.length &&
+        !autoDone.length &&
+        /\?\s*$/.test(answer.trim()) &&
+        /\b(reels?|carross\w*|formato)\b/i.test(answer)
+      ) {
+        const c = context.lastFormatChoice;
+        const choice = { pedido: c.pedido, recomendado: c.recomendado, ...(c.aberto ? { aberto: true } : {}) };
+        formatOffer = { texto: answer, buttons: choiceButtons(choice), choice, args: c.args };
+      }
+      if (formatOffer) answer = dropNumberAsk(answer);
       const names = toolCalls.map((c) => c.name);
+      // QA-T7 · C03: pergunta fechada leva os botões DELA: sim/não, ou (no canal) os posts citados; nunca os
+      // atalhos genéricos, que respondiam outra coisa e travavam quem só toca em botão.
+      const shown = polish(answer); // o texto que o dono vai ler (com o motivo real de C01, se houver)
+      const closed = !formatOffer && !pending && (isYesNoQuestion(shown) || asksWhichPost(shown));
       const suggestions = formatOffer
         ? [...formatOffer.buttons] // S1: no app, as duas escolhas viram chips clicáveis
         : answer.startsWith(ANOTHER_POST_PREFIX)
         ? [SUGGESTIONS.antecipar.text, SUGGESTIONS.outro_post.text] // QA-T5
         : pending || names.includes("enviar_previa_whatsapp")
         ? []
+        : closed
+        ? isYesNoQuestion(shown)
+          ? [SUGGESTIONS.sim.text, SUGGESTIONS.nao.text]
+          : []
         : suggestionsFor({ ...context.suggestState, role: context.role, toolNames: names, question }).map((k) => SUGGESTIONS[k].text);
+      if (closed && (isYesNoQuestion(shown) || (isMessagingChannel(context.channel) && asksWhichPost(shown, true)))) answer = dropNumberAsk(answer);
       // O que a autonomia fez sozinha fica escrito (o modelo pode esquecer de dizer).
       // QA-T6: edição do post pela conversa: o antes e depois de cada mudança (não é "autonomia").
       const edits = autoDone.filter((a) => DIRECT_EDIT_TOOLS.has(a.tool));
@@ -3966,10 +4061,11 @@ export const respond = internalAction({
         status: "ok",
         // Só rótulo (conversa privada com o dono): avisa quando o texto cita oferta que não está cadastrada.
         content:
-          annotatePromises(
+          // QA-T7: a recusa da oferta não cadastrada já foi dita (dropFailedClaims): sem o "Obs." repetido.
+          (toolCalls.some((c) => c.status === "erro" && /ofertas cadastradas/.test(c.resultSummary ?? ""))
+            ? (s: string) => s
+            : (s: string) => annotatePromises(s, context.profileText, context.competitorNames))(
             (names.includes("analytics_instagram") ? dropSimulatedFollowers(polish(answer)) : polish(answer)).slice(0, 5600),
-            context.profileText,
-            context.competitorNames,
           ) + autoLine,
         pendingAction: card,
         ...(proposals.length ? { pendingActions: proposals } : {}),

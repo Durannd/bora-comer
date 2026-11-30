@@ -16,7 +16,10 @@ export type SuggestionKey =
   | "horario"
   // QA-T5: "publica um agora também" com um agendado: antecipar o agendado ou fazer outro.
   | "antecipar"
-  | "outro_post";
+  | "outro_post"
+  // QA-T7: pergunta de sim/não do Assistente ("Quer que eu aprove?") leva Sim/Não, nunca atalhos genéricos.
+  | "sim"
+  | "nao";
 
 /** text: o que vira mensagem (Telegram e chips do app); short: botão do WhatsApp (até 20 caracteres). */
 export const SUGGESTIONS: Record<SuggestionKey, { text: string; short: string; cap: Capability }> = {
@@ -31,6 +34,8 @@ export const SUGGESTIONS: Record<SuggestionKey, { text: string; short: string; c
   horario: { text: "Melhor horário para postar", short: "Melhor horário", cap: "copiloto_usar" },
   antecipar: { text: "Antecipar o agendado para agora", short: "Antecipar agendado", cap: "conteudo_publicar" },
   outro_post: { text: "Fazer outro post para agora", short: "Outro post agora", cap: "conteudo_criar" },
+  sim: { text: "Sim", short: "Sim", cap: "copiloto_usar" },
+  nao: { text: "Não", short: "Não", cap: "copiloto_usar" },
 };
 const KEYS = Object.keys(SUGGESTIONS) as SuggestionKey[];
 
@@ -70,6 +75,8 @@ const DONE: Record<SuggestionKey, { tools?: RegExp; asked?: RegExp }> = {
   // QA-T5: só quando o servidor pede (pergunta "antecipar ou outro?"), nunca na ordem automática.
   antecipar: {},
   outro_post: {},
+  sim: {},
+  nao: {},
 };
 
 /**

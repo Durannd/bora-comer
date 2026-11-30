@@ -219,7 +219,9 @@ export const save = tenantMutation({
     const now = Date.now();
     let id: Id<"characters">;
     if (doc && before) {
-      if (!thumbnailStorageId && before.thumbnailStorageId) config.thumbnailStorageId = before.thumbnailStorageId;
+      // Sem foto nova, a antiga só vale se a cara não mudou: com a cara nova ela mostraria OUTRO personagem
+      // (e o retrato sairia dele, ex.: o boneco de antes num personagem que virou avatar Avaturn).
+      if (!thumbnailStorageId && before.thumbnailStorageId && !lookChanged(before, config)) config.thumbnailStorageId = before.thumbnailStorageId;
       // Sem miniatura nova e com a mesma cara, a pronta continua valendo.
       if (!config.thumbnailStorageId && before.thumbnailUrl && !lookChanged(before, config)) config.thumbnailUrl = before.thumbnailUrl;
       keepPortraits(before, config);

@@ -23,6 +23,10 @@ O Boca a Boca liga as fontes onde o negócio já existe: avaliações do Google,
 - **Entrada sem atrito:** página inicial pública com o produto, demo de um clique e cadastro em 2 passos (horário de funcionamento, ofertas e busca do negócio no Google).
 - **Testado com personas:** QA noturno com 7 personas (site, chat e cadastro) e avaliações com o modelo real (`tests/eval/*`, `EVAL_REAL=1`), além de 1.400+ testes automáticos.
 
+### Próximos passos do produto
+
+Depois do hackathon, o Boca a Boca segue em três frentes: **planos mensais** por volume de posts, usuários e unidades; **licenças whitelabel** para agências, contadores, franqueadoras e plataformas que querem oferecer a plataforma com a própria marca; e **consultoria de setup** (identidade, personagem, cardápio e treinamento). Números do mercado, tabela de planos e valores de referência: [docs/modelo-de-negocio.md](docs/modelo-de-negocio.md).
+
 ## O problema: uma pessoa, quatro canais, nenhum tempo
 
 - Em **59% dos pequenos negócios (76% dos MEIs), uma única pessoa cuida de todo o digital** (Sebrae, 2026).

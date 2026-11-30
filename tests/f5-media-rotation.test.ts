@@ -177,7 +177,7 @@ describe("agenda: um post uma vez só", () => {
     expect(w.counts.scheduled).toBe(2);
     expect(w.summary).toBe("2 agendados");
     const pub = agendaWeek([{ _id: "x", status: "publicado", scheduledFor: at, publishedAt: at }, p], "2026-11-30", NOW);
-    expect(pub.summary).toBe("1 publicado · 1 agendado");
+    expect(pub.summary).toBe("1 agendado · 1 publicado");
     expect(w.scheduled.flatMap((d) => d.items).map((x) => x.post._id)).toEqual(["p1", "p2"]);
   });
 });

@@ -4,7 +4,7 @@ import { useQuery } from "convex/react";
 import { CalendarDays, Clapperboard, ImagePlus, Inbox, Lightbulb } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, use, useState } from "react";
+import { Suspense, use, useEffect, useState } from "react";
 import { AppShell } from "@/components/app/app-shell";
 import { CreatePostButton } from "@/components/app/create-post-button";
 import { LearningsCard } from "@/components/app/learnings-card";
@@ -81,6 +81,14 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
     router.replace(`${pathname}?${params.toString()}`, { scroll: false });
   }
   const setTab = (aba: Tab) => navigate({ aba });
+  // Biblioteca vazia sem ?aba=: a URL passa a dizer "biblioteca" (título e aba da seção batem com a tela).
+  useEffect(() => {
+    if (!isTab(abaParam) && defaultTab === "biblioteca") {
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("aba", "biblioteca");
+      router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+    }
+  }, [abaParam, defaultTab, searchParams, router, pathname]);
   const openPost = (id: string | null) => navigate({ aba: tab, post: id });
 
   const [now] = useState(() => Date.now());

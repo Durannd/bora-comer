@@ -109,13 +109,22 @@ function Editor({ business, data }: { business: Doc<"businesses">; data: BrandDa
   // Identidade salva em outro lugar (logo, sugestão, Assistente): o que o dono não mexeu acompanha.
   const [base, setBase] = useState<Draft>(() => draftOf(kit));
   const [seen, setSeen] = useState(kit?.updatedAt ?? 0);
+  // Depois de salvar: o servidor normaliza (espaços, contraste): o rascunho vira o que ficou salvo.
+  const [savedByMe, setSavedByMe] = useState(false);
   if ((kit?.updatedAt ?? 0) !== seen) {
     const next = draftOf(kit);
+    if (savedByMe) {
+      setSavedByMe(false);
+      setSeen(kit?.updatedAt ?? 0);
+      setBase(next);
+      setDraft(next);
+    } else {
     const merged = { ...draft } as Record<keyof Draft, unknown>;
     for (const k of Object.keys(next) as Array<keyof Draft>) if (JSON.stringify(draft[k]) === JSON.stringify(base[k])) merged[k] = next[k];
     setSeen(kit?.updatedAt ?? 0);
     setBase(next);
     setDraft(merged as Draft);
+    }
   }
   const [busy, setBusy] = useState<null | "save" | "ig">(null);
   const [igNote, setIgNote] = useState<{ text: string; weak: boolean } | null>(null);
@@ -130,10 +139,12 @@ function Editor({ business, data }: { business: Doc<"businesses">; data: BrandDa
 
   async function persist(confirmed: boolean) {
     setBusy("save");
+    setSavedByMe(true);
     try {
       await save({ businessId: business._id, ...draft, confirmed });
       toast.success(confirmed ? "Identidade confirmada. Os próximos posts saem com ela." : "Rascunho salvo.");
     } catch (error) {
+      setSavedByMe(false);
       toast.error(errorMessage(error));
     } finally {
       setBusy(null);
@@ -403,7 +414,7 @@ function LogoSection({
   const [palette, setPalette] = useState<Swatch[] | null>(null);
 
   async function onFile(file: File) {
-    if (!file.type.startsWith("image/")) return toast.error("Envie uma imagem (PNG, JPG ou SVG).");
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return toast.error("Envie uma imagem PNG, JPG ou WebP.");
     if (file.size > 5 * 1024 * 1024) return toast.error("A logo pode ter até 5 MB.");
     setBusy(true);
     try {
@@ -423,7 +434,7 @@ function LogoSection({
   }
 
   return (
-    <Section id="logo" title="Logo" hint="Vai na capa e no último slide do carrossel e no fim do Reel. PNG com fundo transparente fica melhor.">
+    <Section id="logo" title="Logo" hint="Vai na capa e no último slide do carrossel e no fim do Reel. PNG com fundo transparente fica melhor (PNG, JPG ou WebP).">
       <div className="flex flex-wrap items-center gap-4">
         <div className="bg-muted/50 grid size-24 shrink-0 place-items-center overflow-hidden rounded-2xl border">
           {kit?.logoUrl ? (
@@ -438,7 +449,7 @@ function LogoSection({
             <input
               ref={input}
               type="file"
-              accept="image/png,image/jpeg,image/webp,image/svg+xml"
+              accept="image/png,image/jpeg,image/webp"
               className="sr-only"
               onChange={(e) => {
                 const f = e.target.files?.[0];
@@ -754,7 +765,7 @@ function ThemesSection({
   }
 
   return (
-    <Section id="temas" title="Temas do carrossel" hint="Os 4 primeiros saem da sua identidade. O marcado é o padrão dos posts novos; no editor você troca por post.">
+    <Section id="temas" title="Temas do carrossel" hint="Os 4 primeiros saem da sua identidade. Os posts novos usam as cores, as fontes e a logo do tema marcado; o estilo de cada post a Nina escolhe, e no editor você troca o tema inteiro.">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Tema padrão">
         {all.map((t) => (
           <div key={t.id} className="relative">

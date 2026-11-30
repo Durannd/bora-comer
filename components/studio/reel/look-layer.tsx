@@ -24,7 +24,7 @@ import {
 } from "../../../convex/lib/looks";
 import { LOOK_FAMILIES } from "../looks/fonts";
 import { duotone, textureCanvas, textureUrl } from "../looks/textures";
-import { DISPLAY, SANS } from "./fonts";
+import { useReelFonts, type ReelFonts } from "./fonts";
 import type { ReelTake } from "./timeline";
 
 /** A capa 4:5 centrada no 9:16: é exatamente o recorte que o Instagram mostra na grade do perfil, e o
@@ -32,7 +32,9 @@ import type { ReelTake } from "./timeline";
 const CARD_H = 1350;
 const CARD_TOP = (1920 - CARD_H) / 2;
 
-export const faceCss = (face: Face) => (face === "display" ? DISPLAY : face === "sans" ? SANS : LOOK_FAMILIES[face]);
+/** Família do texto do estilo; com Identidade da Casa (S2), título/impacto e texto seguem as fontes da casa. */
+export const faceCss = (face: Face, fonts: ReelFonts) =>
+  face === "display" ? fonts.display : face === "sans" ? fonts.sans : face === "impact" ? fonts.impact : LOOK_FAMILIES[face];
 
 const shadowCss = (s?: { dx: number; dy: number; blur: number; color: string }) => (s ? `${s.dx}px ${s.dy}px ${s.blur}px ${s.color}` : undefined);
 
@@ -92,6 +94,7 @@ const toD = (pts: number[], closed?: boolean) => {
 
 /** Marcas do estilo em HTML/SVG. `drawAt(ordem)` dá o progresso (0–1) do traço animado. */
 export function LookMarksHtml({ marks, take, drawAt, W, H }: { marks: Mark[]; take?: ReelTake; drawAt: (order: number) => number; W: number; H: number }) {
+  const fonts = useReelFonts();
   return (
     <>
       {marks.map((m, i) => {
@@ -158,7 +161,7 @@ export function LookMarksHtml({ marks, take, drawAt, W, H }: { marks: Mark[]; ta
           case "label":
             return m.stroke ? (
               <svg key={i} width={W} height={H} style={{ position: "absolute", left: 0, top: 0, overflow: "visible", opacity: m.opacity ?? 1 }}>
-                <text x={m.x} y={m.y + m.size * 0.86} fontFamily={faceCss(m.face)} fontWeight={m.weight} fontSize={m.size} fill="none" stroke={m.color} strokeWidth={m.stroke}>
+                <text x={m.x} y={m.y + m.size * 0.86} fontFamily={faceCss(m.face, fonts)} fontWeight={m.weight} fontSize={m.size} fill="none" stroke={m.color} strokeWidth={m.stroke}>
                   {m.text}
                 </text>
               </svg>
@@ -170,7 +173,7 @@ export function LookMarksHtml({ marks, take, drawAt, W, H }: { marks: Mark[]; ta
                   left: m.x,
                   top: m.y,
                   width: m.w,
-                  fontFamily: faceCss(m.face),
+                  fontFamily: faceCss(m.face, fonts),
                   fontWeight: m.weight,
                   fontSize: m.size,
                   lineHeight: 1,
@@ -219,6 +222,7 @@ export function LookMarksHtml({ marks, take, drawAt, W, H }: { marks: Mark[]; ta
 function LookTitle({ text, slot, look, accent, W, H, delay = 3 }: { text: string; slot: Slot; look: LookId; accent?: string; W: number; H: number; delay?: number }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const fonts = useReelFonts();
   const size = slot.size * W;
   const shown = slot.upper ? text.toLocaleUpperCase("pt-BR") : text;
   const lines = balancedFor(shown, slot.size, slot.maxWidth, slot.face, slot.upper).split("\n");
@@ -251,7 +255,7 @@ function LookTitle({ text, slot, look, accent, W, H, delay = 3 }: { text: string
                 key={i}
                 style={{
                   display: "inline-block",
-                  fontFamily: faceCss(slot.face),
+                  fontFamily: faceCss(slot.face, fonts),
                   fontWeight: slot.weight,
                   fontSize: size,
                   lineHeight: 1,

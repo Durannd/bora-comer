@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { isQueuedTool } from "@/convex/lib/copilot";
 import { formatWhenBr } from "@/convex/lib/schedule";
 import { errorMessage } from "@/lib/errors";
 import { stripInternalMarkup } from "@/lib/internalMarkup";
@@ -96,7 +97,7 @@ export function ConfirmCard({ message }: { message: Doc<"chatMessages"> }) {
               <span className="text-muted-foreground font-medium tabular-nums">{i + 1})</span>
               <span className="min-w-0 flex-1">
                 <span className={cn(item.outcome && "text-muted-foreground")}>{stripInternalMarkup(item.label).split("\n\n")[0]}</span>
-                {item.outcome && <ItemOutcome outcome={item.outcome} />}
+                {item.outcome && <ItemOutcome outcome={item.outcome} queued={isQueuedTool(item.tool)} />}
               </span>
             </li>
           ))}
@@ -109,7 +110,8 @@ export function ConfirmCard({ message }: { message: Doc<"chatMessages"> }) {
       )}
       {outcome?.status === "confirmada" && (
         <p className="mt-2 flex items-start gap-1.5 text-xs text-emerald-700 dark:text-emerald-400" role="status">
-          <CheckCircle2 className="mt-px size-3.5 shrink-0" aria-hidden="true" /> Feito: {outcome.message}.
+          {/* QA2-L M2: tarefa que vai para a fila (Nina) é "Pedi": o resultado chega depois na conversa. */}
+          <CheckCircle2 className="mt-px size-3.5 shrink-0" aria-hidden="true" /> {isQueuedTool(pending.tool) ? "Pedi" : "Feito"}: {outcome.message}.
         </p>
       )}
       {outcome?.status === "recusada" && (
@@ -175,9 +177,9 @@ function approvalChoice(item: Item): { suggestedAt?: number } | null {
   }
 }
 
-function ItemOutcome({ outcome }: { outcome: NonNullable<Item["outcome"]> }) {
+function ItemOutcome({ outcome, queued }: { outcome: NonNullable<Item["outcome"]>; queued: boolean }) {
   if (outcome.status === "confirmada")
-    return <span className="mt-0.5 block text-emerald-700 dark:text-emerald-400">✓ {outcome.message}</span>;
+    return <span className="mt-0.5 block text-emerald-700 dark:text-emerald-400">{queued ? "⏳ Pedi:" : "✓"} {outcome.message}</span>;
   if (outcome.status === "recusada") return <span className="text-muted-foreground mt-0.5 block">Cancelado</span>;
   return <span className="text-destructive mt-0.5 block">Não deu: {outcome.message}</span>;
 }

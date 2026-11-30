@@ -25,7 +25,7 @@ import { preferredHours } from "./lib/instagram";
 import { NICHE_TIMES, postingPlan } from "./lib/postingTimes";
 import { formatSaved } from "../lib/counters";
 import { openingHoursFromFacts } from "./lib/openingHours";
-import { profileGaps, stateFromBusiness } from "./lib/onboardingProfile";
+import { profileGaps, profileSavedValues, stateFromBusiness } from "./lib/onboardingProfile";
 import { noDashes } from "./lib/writingStyle";
 import { plural } from "../lib/plural";
 import { integrationStatusList, type ConnectedRow } from "./integrations";
@@ -87,6 +87,12 @@ import {
   brtDay,
   appLink,
   isQueuedTool,
+  asksEnhanceAndBackground,
+  asksIdentityChange,
+  batchFollowUp,
+  identityDeniedReply,
+  imageJobFailureText,
+  photoFailurePostNote,
   brtIso,
   dropUnbackedDone,
   dropFailedClaims,
@@ -127,6 +133,7 @@ import {
   lastTurnLine,
   NEGATIVE_ACK,
   PENDING_CARD_REMINDER,
+  cardButtonsLabel,
   shownInText,
   type CardState,
 } from "./lib/ambiguity";
@@ -702,8 +709,6 @@ export async function resolvePendingAction(
   });
 
   // Registro curto na conversa: o histórico (e o modelo, na próxima pergunta) sabe o que aconteceu.
-  const line = (o: { status: string; message: string }) =>
-    o.status === "confirmada" ? `✅ ${o.message}` : o.status === "recusada" ? "✖️ cancelado" : `❌ não deu: ${o.message}`;
   let followUp: string;
   let result: ConfirmResult;
   if (!accept) {
@@ -715,8 +720,8 @@ export async function resolvePendingAction(
     followUp = o.status === "confirmada" ? `${queued ? "Pedi" : "Feito"}: ${o.message}.` : `Não deu: ${o.message}`;
     result = { ok: o.status === "confirmada", message: o.message, ...(queued ? { queued: true } : {}) };
   } else {
-    const lines = open.map(({ index }, k) => `${k + 1}) ${line(outcomes.get(index)!)}`);
-    followUp = [`Feito ${okCount} de ${all.length}:`, ...lines].join("\n");
+    // QA2-C N1: o que foi para a fila (Nina) é "⏳ Pedi", não "✅ Feito": o resultado chega depois.
+    followUp = batchFollowUp(open.map(({ item, index }) => ({ tool: item.tool, ...outcomes.get(index)! })));
     result = { ok: okCount > 0, message: followUp, batch: true };
   }
   await ctx.db.insert("chatMessages", {
@@ -1183,7 +1188,8 @@ async function describeImageAi(
     };
   }
   const tema = s("tema").slice(0, 300);
-  const terms = productTermsOf([...(business?.menuHighlights ?? []), ...recent.flatMap((m) => m.dishes ?? [])]);
+  // QA2-C N6: cardápio confirmado e o ainda "a confirmar" do perfil também travam.
+  const terms = productTermsOf([...(business?.menuHighlights ?? []), ...(business?.profilePending?.menu ?? []), ...recent.flatMap((m) => m.dishes ?? [])]);
   const verdict = artRequestPolicy(tema, terms, (p) =>
     recent.some((m) => m.kind === "image" && m.derivation !== "arte_ia" && (m.dishes ?? []).some((d) => d.toLowerCase().includes(p.toLowerCase()))),
   );
@@ -2053,7 +2059,8 @@ async function executeWrite(
       const r = identityPatchFromArgs(args, (await ctx.db.get(businessId))?.brandKit);
       if ("erro" in r) throw new ConvexError(r.erro);
       await patchBrandKit(ctx, businessId, r.patch);
-      return "identidade da casa ajustada: os próximos posts saem assim";
+      // QA2-L N-03: o registro diz O QUE ficou salvo (o modelo lia só "ajustada" e depois negava a troca).
+      return `salvo na Identidade da Casa: ${r.label.replace(/^Identidade da Casa:\s*/, "")}; os próximos posts saem assim`;
     }
     case "lembrar_preferencia": {
       const prefs = await prefsRow(ctx, businessId, userId);
@@ -2482,7 +2489,12 @@ export async function finishJobDoc(
   const failed = !ok || run?.status === "erro";
   const post = !failed && postId ? await ctx.db.get(postId) : null;
   const content = failed
-    ? jobFailureText(job.tool, agent, error ?? (run?.status === "erro" ? run.detail : undefined), channel)
+    ? [
+        jobFailureText(job.tool, agent, error ?? (run?.status === "erro" ? run.detail : undefined), channel, args),
+        job.tool === "melhorar_foto" && args.fundo ? photoFailurePostNote(await postsWithPhoto(ctx, job, args)) : "",
+      ]
+        .filter(Boolean)
+        .join(" ")
     : [jobSuccessText(job, agent, run?.detail, post, channel), note].filter(Boolean).join(" ");
   const now = Date.now();
   await ctx.db.patch(job._id, {
@@ -2563,13 +2575,57 @@ function ownerReason(detail: string | undefined): string | null {
   return d;
 }
 
-function jobFailureText(tool: string, agent: string | undefined, detail: string | undefined, channel: string): string {
+/**
+ * QA2-C N1: posts que seguem com a foto original depois da troca de fundo que falhou: o post do pedido, os
+ * que usam a foto (cena ou slide) e os aprovados no mesmo cartão. Só na fila ou agendados.
+ */
+async function postsWithPhoto(ctx: MutationCtx, job: Doc<"copilotJobs">, args: Record<string, unknown>) {
+  const ids = new Set<string>();
+  if (typeof args.post_id === "string") ids.add(args.post_id);
+  const mediaId = typeof args.media_id === "string" ? args.media_id : "";
+  // O cartão de onde a troca saiu: os outros itens dele que mexeram em post (aprovar, agendar, publicar).
+  const recent = await ctx.db
+    .query("chatMessages")
+    .withIndex("by_thread", (q) => q.eq("threadId", job.threadId))
+    .order("desc")
+    .take(15);
+  const card = recent.find((m) => actionsOf(m).some((a) => a.tool === "melhorar_foto" && a.outcome?.status === "confirmada" && parseArgs(a.args).fundo === args.fundo));
+  for (const a of card ? actionsOf(card) : [])
+    if (a.outcome?.status === "confirmada" && /^(aprovar_post|reagendar_post|publicar_agora)$/.test(a.tool)) {
+      const pid = parseArgs(a.args).post_id;
+      if (typeof pid === "string") ids.add(pid);
+    }
+  const out: Array<{ title: string; status: string; when?: string; mine: boolean }> = [];
+  const candidates = await ctx.db
+    .query("posts")
+    .withIndex("by_business", (q) => q.eq("businessId", job.businessId))
+    .order("desc")
+    .take(40);
+  for (const p of candidates) {
+    if (p.status !== "agendado" && p.status !== "aprovacao") continue;
+    if (!visibleToViewer(p.createdByUserId, job.userId)) continue;
+    const uses = Boolean(mediaId) && (p.takes.some((t) => t.mediaId === mediaId) || (p.slides ?? []).some((sl) => sl.mediaId === mediaId));
+    if (!ids.has(p._id) && !uses) continue;
+    out.push({ title: short(p.title, 90), status: p.status, mine: ids.has(p._id), ...(p.status === "agendado" ? { when: formatWhenBr(p.scheduledFor) } : {}) });
+  }
+  // O post do próprio cartão primeiro (é dele que o dono vai perguntar), depois os agendados.
+  return out.sort((a, b) => Number(b.mine) - Number(a.mine) || Number(b.status === "agendado") - Number(a.status === "agendado"));
+}
+
+function jobFailureText(
+  tool: string,
+  agent: string | undefined,
+  detail: string | undefined,
+  channel: string,
+  args: Record<string, unknown> = {},
+): string {
   const reason = ownerReason(detail);
   const retry = "Deu um erro do meu lado. Pode pedir de novo daqui a pouco.";
   if (tool === "criar_rascunho_post" || agent === "nina")
     return `A Nina não conseguiu montar o post. ${reason ? libraryHint(reason, channel) : retry}`;
+  // QA2-C N9: uma voz só ("A Nina não conseguiu gerar a arte agora (nada foi cobrado)…"), sem repetir.
   if (tool === "melhorar_foto" || tool === "gerar_arte")
-    return `A Nina não conseguiu ${tool === "melhorar_foto" ? "melhorar a foto" : "gerar a arte"}. ${reason ? reason.replace(/([^.!?])$/, "$1.") : retry}`;
+    return imageJobFailureText(tool === "gerar_arte" ? "gerar a arte" : args.fundo ? "trocar o fundo da foto" : "melhorar a foto", reason, retry);
   const who = WHO[agent ?? ""] ?? "O agente";
   return `${who} não conseguiu terminar. ${reason ? reason.replace(/([^.!?])$/, "$1.") : retry}`;
 }
@@ -2809,6 +2865,8 @@ export const loadContext = internalQuery({
         ? {
             label: lastAssistant.pendingAction?.label ?? lastActions[0].label,
             state: lastActions.some((a) => !a.outcome) ? "esperando" : (lastActions[0].outcome?.status ?? "confirmada"),
+            // QA2-C N4: o botão que existe de verdade (o aprovar sem horário não tem "Confirmar").
+            buttons: cardButtonsLabel({ choice: Boolean(approvalChoiceOf(lastAssistant)), count: lastActions.filter((a) => !a.outcome).length }),
           }
         : undefined;
       lastTurn = lastTurnLine(shown, card);
@@ -2862,6 +2920,9 @@ export const loadContext = internalQuery({
         return n;
       })(),
       lastCardPending: lastActions.some((a) => !a.outcome),
+      lastCardButtons: lastAssistant
+        ? cardButtonsLabel({ choice: Boolean(approvalChoiceOf(lastAssistant)), count: lastActions.filter((a) => !a.outcome).length })
+        : undefined,
       // QA-T8: o post da prévia mandada na última resposta ("ta bom" depois dela pede o botão Aprovar).
       lastPreviewPostId: (() => {
         const ids = (lastAssistant?.toolCalls ?? [])
@@ -3742,6 +3803,8 @@ async function runReadTool(
       // QA O-07: "completo" só com tudo preenchido e confirmado (endereço, Instagram e site contam; "a confirmar" também aparece).
       const missing = profileGaps(profile);
       return {
+        // QA2-L N-05: os valores salvos (horário de funcionamento é este, não o horário do resumo diário).
+        salvo: profileSavedValues(profile),
         faltando: missing,
         // QA-C2 A2: link absoluto do app (APP_URL), como o /r/; o modelo nunca completa domínio.
         ...(appLink("/configuracoes?aba=perfil") ? { link: appLink("/configuracoes?aba=perfil") } : { onde: "no app, em Ajustes > Perfil" }),
@@ -4152,6 +4215,7 @@ export const respond = internalAction({
                 lastTurn: context.lastTurn,
                 threadPosts: context.threadPosts,
                 brand: context.brand,
+                request: question,
               }),
             },
           ],
@@ -4321,7 +4385,7 @@ export const respond = internalAction({
         contents.push({ role: "model", parts: result.parts as Array<Record<string, unknown>> });
         const t1 = Date.now();
         const responses = await Promise.all(
-          calls.map(async (part): Promise<{ response: Record<string, unknown>; call?: ToolCall; stop?: string }> => {
+          calls.map(async (part): Promise<{ response: Record<string, unknown>; call?: ToolCall; stop?: string; extra?: ToolCall }> => {
             const name = part.functionCall!.name;
             const args = parseArgs(part.functionCall!.args);
             const argsJson = JSON.stringify(args).slice(0, 500);
@@ -4494,6 +4558,28 @@ export const respond = internalAction({
           }
           proposals.push({ tool: exec, args: argsJson, label: checked.label });
           pending = proposals[0];
+          // QA2-C N1: "melhora a foto, troca o fundo…": o "melhora" (luz e cor, sem IA) é um item próprio do
+          // cartão, não some dentro da troca de fundo.
+          let extraCall: ToolCall | undefined;
+          if (
+            exec === "melhorar_foto" &&
+            checked.args.fundo &&
+            asksEnhanceAndBackground(question) &&
+            proposals.length + autoDone.length < MAX_ACTIONS_PER_TURN
+          ) {
+            const rest = { ...(checked.args as Record<string, unknown>) };
+            for (const k of ["fundo", "post_id", "onde"]) delete rest[k];
+            const light = await ctx.runQuery(internal.copilot.proposeWrite, { threadId: context.threadId, tool: "melhorar_foto", args: JSON.stringify(rest) });
+            if (!("erro" in light) && !("sugestao" in light) && !light.auto) {
+              const lightJson = JSON.stringify(light.args);
+              if (!proposals.some((p) => p.tool === "melhorar_foto" && p.args === lightJson)) {
+                // Luz e cor primeiro (é o "melhora"), depois a troca de fundo.
+                proposals.splice(proposals.length - 1, 0, { tool: "melhorar_foto", args: lightJson, label: light.label });
+                pending = proposals[0];
+                extraCall = { name: "melhorar_foto", args: lightJson, status: "aguardando_confirmacao", resultSummary: "aguardando sua confirmação" };
+              }
+            }
+          }
           // S1: pedido de story vira Reel curto/post de foto: o dono fica sabendo (nunca "criei o story").
           if (exec === "criar_rascunho_post") storyLine = storyLineOf(checked.args) ?? storyLine;
           responses[k] = {
@@ -4501,11 +4587,16 @@ export const respond = internalAction({
               status: "proposta mostrada ao dono num cartão de confirmação; NADA foi feito ainda",
               instrucao:
                 "pergunte em uma frase se pode fazer (se houver várias propostas, resuma o lote em lista numerada curta) e peça para confirmar no cartão; não diga que já foi feito",
+              ...(extraCall ? { tambem: "o ajuste de luz e cor (sem IA) entrou no cartão como item separado da troca de fundo" } : {}),
             }),
             call: { name: exec, args: argsJson, status: "aguardando_confirmacao", resultSummary: "aguardando sua confirmação" },
+            ...(extraCall ? { extra: extraCall } : {}),
           };
         }
-        for (const r of responses) if (r.call) toolCalls.push(r.call);
+        for (const r of responses) {
+          if (r.extra) toolCalls.push(r.extra);
+          if (r.call) toolCalls.push(r.call);
+        }
         timing.push(`tools:${Date.now() - t1}ms`);
         const stop = responses.find((r) => r.stop)?.stop;
         if (stop) {
@@ -4568,8 +4659,23 @@ export const respond = internalAction({
         // A trava da proposta barrou e o modelo ainda falou em seguir/confirmar: resposta honesta e curta.
         answer = offTopicAck(context.lastCardPending ? context.lastCardLabel : undefined);
       }
-      if (!proposals.length && !autoDone.length && context.lastCardPending && context.lastCardLabel && isBareConfirm(question))
-        if (!/cart[ãa]o|confirm/i.test(answer)) answer = PENDING_CARD_REMINDER(context.lastCardLabel);
+      if (!proposals.length && !autoDone.length && context.lastCardPending && context.lastCardLabel && isBareConfirm(question)) {
+        // QA2-C N4: no cartão "quando publicar?" não existe "Confirmar": aponta os 3 botões de verdade.
+        const choiceCard = Boolean(context.lastCardButtons?.includes(","));
+        if (!/cart[ãa]o|confirm/i.test(answer) || (choiceCard && /confirm/i.test(answer)))
+          answer = PENDING_CARD_REMINDER(context.lastCardLabel, context.lastCardButtons);
+      }
+      // QA2-C N7: papel sem negocio_editar pedindo para mudar a identidade: recusa clara, quem pode e nenhum
+      // link (o modelo chegou a mandar para a página errada e prometer "eu cuido do resto").
+      if (
+        !proposals.length &&
+        !autoDone.length &&
+        context.role !== "convidado" &&
+        !can(context.role, "negocio_editar") &&
+        asksIdentityChange(question) &&
+        (!/papel|permiss/i.test(answer) || /https?:\/\/|eu cuido|\bmeu papel\b/i.test(answer))
+      )
+        answer = identityDeniedReply(context.role);
       if (!answer) answer = emptyAnswerFallback(Boolean(pending), lastWriteError);
       // QA-T6 (L06): dica para o modelo (nome de ferramenta, crase, "chame X") nunca chega ao dono.
       answer = dropToolTalk(answer);

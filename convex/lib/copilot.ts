@@ -228,7 +228,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "perfil_do_negocio",
     description:
-      "O2: o que já está no perfil do negócio, o que falta e o link para o dono atualizar conversando (fala livre, áudio e links, com perguntas prontas). Use quando ele quiser completar ou mudar o perfil (horário, o que vende, ofertas, público, jeito de falar, cores) ou contar sobre o negócio.",
+      "O2: o que já está no perfil do negócio, o que falta e o link para o dono atualizar conversando (fala livre, áudio e links, com perguntas prontas). Use quando ele quiser completar ou mudar o perfil (horário, o que vende, ofertas, público, jeito de falar, cores) ou contar sobre o negócio, e para perguntas sobre o que está salvo (“qual horário tá salvo?” = horário de FUNCIONAMENTO em salvo.horario_de_funcionamento; o horário do resumo diário é outra coisa, das Preferências).",
   },
   {
     name: "enviar_previa_whatsapp",
@@ -597,7 +597,7 @@ const T5_RULES = [
 const T6_RULES = [
   'Pedido claro de mudar um post ("muda o texto do 2º slide", "tira a hashtag X", "troca a foto do segundo pela do entregador", "manda pro direct", "tira o 3º slide", "põe o 2º em primeiro", "deixa o reel mais curto", "muda o título"): chame editar_post na hora, sem perguntar antes; um pedido com várias mudanças = várias chamadas no mesmo turno (e aprovar_post por último, se ele pediu para aprovar). Legenda: editar_legenda; "deixa mais curto" num carrossel ou foto = legenda mais curta (editar_legenda com a legenda inteira).',
   'Mudar o formato ("transforma em carrossel") = mudar_formato; "refaz a cena 3" = refazer_cena. Esses dois gastam orçamento e pedem confirmação no cartão.',
-  'Foto ruim ou "melhora essa foto" = melhorar_foto (ajusta luz e cor, sem IA); "troca o fundo" = melhorar_foto com fundo; "faz uma arte de fundo" = gerar_arte. Foto descrita ("a dos amigos na mesa"): ache o id com midias_biblioteca(busca) antes de dizer que não achou. A IA nunca cria o produto do zero: pediram "gera uma foto do X"? Chame gerar_arte com o pedido (ela devolve as alternativas: melhorar uma foto real, mandar uma foto ou arte sem o produto). Nunca diga que não sabe ou não pode gerar imagens: você melhora fotos reais, troca o fundo e gera arte de fundo; só não inventa o produto.',
+  'Foto ruim ou "melhora essa foto" = melhorar_foto (ajusta luz e cor, sem IA); "troca o fundo" = melhorar_foto com fundo; "melhora a foto E troca o fundo" = DUAS chamadas melhorar_foto (uma sem fundo, outra com fundo), cada uma vira um item do cartão; "faz uma arte de fundo" = gerar_arte. Foto descrita ("a dos amigos na mesa"): ache o id com midias_biblioteca(busca) antes de dizer que não achou. A IA nunca cria o produto do zero: pediram "gera uma foto do X"? Chame gerar_arte com o pedido (ela devolve as alternativas: melhorar uma foto real, mandar uma foto ou arte sem o produto). Nunca diga que não sabe ou não pode gerar imagens: você melhora fotos reais, troca o fundo e gera arte de fundo; só não inventa o produto.',
   'Pergunta de acompanhamento sobre uma pauta ("e sobre milkshake?") é pergunta: responda com o porquê e a fonte da pauta (de em_alta/tendencias); só crie post se ele pedir.',
   "Novidade de concorrente só com fonte e data (de em_alta ou concorrentes); sem fonte, diga que não há novidade confirmada, não repita o perfil antigo como novidade.",
   "Link para o dono: só o que uma ferramenta devolveu, copiado igual. Nunca invente nem complete domínio (nada de bora-comer.com ou parecido); sem link na ferramenta, diga onde fica no app (ex.: Ajustes > Perfil).",
@@ -644,14 +644,23 @@ export function buildSystemPrompt(
     threadPosts?: string;
     /** S2: bloco da Identidade da Casa (lib/brandKit brandKitPrompt). */
     brand?: string;
+    /** QA2-C N7: a mensagem atual (pedido fora do papel ganha uma linha específica). */
+    request?: string;
   } = {},
 ): string {
+  const role = context.role;
+  const canEditIdentity = !role || can(role, "negocio_editar");
+  const limits = role ? roleLimitsLine(role) : null;
   return [
     ...(context.now !== undefined ? [nowLine(context.now)] : []),
     ...(context.role
       ? [
           `Quem está conversando tem o papel "${ROLE_LABEL[context.role]}". Você só recebe as ferramentas que esse papel pode usar; se pedirem algo fora disso, diga que o papel não permite e quem pode fazer (o dono ou o gerente).`,
         ]
+      : []),
+    ...(limits ? [limits] : []),
+    ...(role && role !== "convidado" && !canEditIdentity && context.request && asksIdentityChange(context.request)
+      ? [`ESTA mensagem pede para mudar a Identidade da Casa e o papel "${ROLE_LABEL[role]}" não permite: responda só que o papel dele não muda a identidade e que quem pode é ${whoCan("negocio_editar")}. Sem link, sem página e sem prometer cuidar disso.`]
       : []),
     ...(isMessagingChannel(context.channel)
       ? [
@@ -705,8 +714,8 @@ export function buildSystemPrompt(
     ...(context.threadPosts ? [`Posts desta conversa: ${wrapUntrusted("posts_desta_conversa", short(context.threadPosts, 700))}`] : []),
     ...(context.prefs ? [`Preferências do dono (configuração do app, valem sempre): ${context.prefs}`] : []),
     ...(context.brand
-      ? [`${context.brand}\nLegendas, ideias de post e escolha de fotos seguem esta identidade (as regras de Faça e Não faça valem para os posts, não para as suas respostas no chat). Para mudar cor, fontes, tom ou regras, use ajustar_identidade.`]
-      : ["Identidade da Casa ainda não montada: se o dono falar de cores, logo ou fontes, use ajustar_identidade ou indique Posts, aba Identidade da Casa."]),
+      ? [`${context.brand}\nLegendas, ideias de post e escolha de fotos seguem esta identidade (as regras de Faça e Não faça valem para os posts, não para as suas respostas no chat). ${canEditIdentity ? "Para mudar cor, fontes, tom ou regras, use ajustar_identidade." : `Este papel não muda a identidade: quem pode é ${whoCan("negocio_editar")}.`}`]
+      : [canEditIdentity ? "Identidade da Casa ainda não montada: se o dono falar de cores, logo ou fontes, use ajustar_identidade ou indique Posts, aba Identidade da Casa." : `Identidade da Casa ainda não montada; este papel não muda a identidade (quem pode: ${whoCan("negocio_editar")}).`]),
     ...(context.recentWork ? [`Feito recentemente: ${wrapUntrusted("feito_recentemente", short(context.recentWork, 600))}`] : []),
     ...(context.diary ? [`Diário de hoje (anotado pelo dono): ${wrapUntrusted("diario", short(context.diary, 400))}`] : []),
   ].join("\n");
@@ -1333,6 +1342,12 @@ export function dropPrematureDone(text: string, hasPending: boolean): string {
   return out || text;
 }
 
+/** QA2-C N3: maiúscula no começo da frase, menos quando ela começa com link/arroba ("https://…" segue clicável). */
+export function capitalizeSentence(t: string): string {
+  if (/^\s*(?:[a-z][a-z0-9+.-]*:\/\/|www\.|@)/i.test(t)) return t;
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
 function dropPrematureDoneLine(text: string, hasPending: boolean): string {
   const sentences = text.split(/(?<=[.!?…])[ \t]+/);
   const kept = sentences
@@ -1340,7 +1355,7 @@ function dropPrematureDoneLine(text: string, hasPending: boolean): string {
       // "Certo, vou pedir à Nina." é só confirmação de entendimento: some a palavra, fica a frase.
       const t = hasPending ? s.replace(/^\s*(?:tudo certo|certo)\s*[!,:]\s*/i, "") : s;
       if (hasPending)
-        return PREMATURE_DONE.some((re) => re.test(t)) || claimsDone(t) ? "" : t.charAt(0).toUpperCase() + t.slice(1);
+        return PREMATURE_DONE.some((re) => re.test(t)) || claimsDone(t) ? "" : capitalizeSentence(t);
       return s.replace(/^\s*(?:pronto|feito)\s*!\s*/i, "");
     })
     .filter((s) => s.trim());
@@ -1928,4 +1943,108 @@ export const isQueuedTool = (tool: string) => QUEUED_TOOLS.has(tool);
 export function appLink(path: string, env: { APP_URL?: string; SITE_URL?: string } = { APP_URL: process.env.APP_URL, SITE_URL: process.env.SITE_URL }): string | null {
   const base = (env.APP_URL || env.SITE_URL || "").trim().replace(/\/+$/, "");
   return /^https?:\/\//.test(base) ? `${base}${path.startsWith("/") ? path : `/${path}`}` : null;
+}
+
+// ---------- QA2-C: papel, lote e falhas de imagem ----------
+
+const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+/** O que cada capacidade bloqueia, em palavras de dono (as que importam no chat). */
+const CANT_DO: Partial<Record<Capability, string>> = {
+  negocio_editar: "mudar o perfil do negócio e a Identidade da Casa (cores, fontes, logo, tom)",
+  conteudo_publicar: "aprovar, agendar ou publicar posts",
+  conteudo_criar: "criar ou editar posts, melhorar fotos e gerar artes",
+  avaliacoes_responder: "responder avaliações",
+  agentes_rodar: "rodar os agentes",
+  acoes_gerir: "cuidar das ações do plano e das ordens de serviço",
+  diario_escrever: "anotar no diário do dia",
+  membros_gerir: "mexer na equipe",
+};
+const ROLES_ORDER: Role[] = ["dono", "equipe", "marketing", "atendimento", "operacao"];
+
+/** Quem pode (rótulos dos papéis com a capacidade, sem o convidado da demo): "Dono ou Gerente". */
+export function whoCan(cap: Capability): string {
+  const labels = ROLES_ORDER.filter((r) => can(r, cap)).map((r) => ROLE_LABEL[r]);
+  return labels.length <= 1 ? (labels[0] ?? "Dono") : `${labels.slice(0, -1).join(", ")} ou ${labels.at(-1)}`;
+}
+
+/**
+ * QA2-C N7/N8: linha do prompt com o que o papel de quem fala NÃO pode e quem pode, vinda das permissões
+ * (as mesmas que escondem as ferramentas). Dono e convidado da demo: nada (o convidado tem aviso próprio).
+ */
+export function roleLimitsLine(role: Role): string | null {
+  if (role === "dono" || role === "convidado") return null;
+  const cant = (Object.keys(CANT_DO) as Capability[]).filter((c) => !can(role, c));
+  if (!cant.length) return null;
+  return [
+    `O papel "${ROLE_LABEL[role]}" NÃO pode: ${cant.map((c) => `${CANT_DO[c]} (quem pode: ${whoCan(c)})`).join("; ")}.`,
+    "Pedido fora do papel: diga em uma frase que o papel dele não permite e quem pode, para ele pedir a essa pessoa. Não mande link nem página para fazer isso e nunca diga que você cuida do resto.",
+    'Ao oferecer ajuda ou próximos passos, ofereça só o que este papel pode fazer (nada de "quer aprovar?" para quem não aprova).',
+  ].join(" ");
+}
+
+/** "muda a cor da marca", "troca a fonte", "põe outra logo": pedido de mudar a Identidade da Casa. */
+export function asksIdentityChange(text: string): boolean {
+  const t = fold(text);
+  if (!/\b(mud\w*|troc\w*|alter\w*|coloc\w*|poe|bota|quero|deixa|ajust\w*)\b/.test(t)) return false;
+  if (!/\b(cor|cores|fonte|fontes|logo|logotipo|logomarca|identidade|paleta|tom de voz)\b/.test(t)) return false;
+  // Cor/fonte/logo de um post ("a cor do título do slide 2", "coloca a logo no post") é edição de post,
+  // que o Social media faz; só conta como identidade se falar da marca/da casa.
+  const brandWord = /\b(marca|identidade|da casa|nossa cor|nossas cores|paleta)\b/.test(t);
+  const postWord = /\b(post|posts|slide|slides|carrossel|reel|reels|story|stories|legenda|titulo|texto|capa|cena|arte)\b/.test(t);
+  return brandWord || !postWord;
+}
+
+/** Resposta fixa quando o papel não muda a identidade (o modelo chegou a mandar para a página errada). */
+export function identityDeniedReply(role: Role): string {
+  return `Seu papel (${ROLE_LABEL[role]}) não muda a Identidade da Casa (cores, fontes, logo e tom). Quem pode é ${whoCan("negocio_editar")}: peça a essa pessoa, que ela ajusta em Posts, aba Identidade da Casa.`;
+}
+
+/**
+ * QA2-C N1: "melhora a foto E troca o fundo" são duas ações (luz e cor sem IA + fundo com IA). "melhora o
+ * fundo" sozinho é só a troca de fundo.
+ */
+export function asksEnhanceAndBackground(text: string): boolean {
+  const t = fold(text);
+  if (!/\bfundo\b/.test(t)) return false;
+  return /\b(?:melhor\w*|ajeit\w*|clareia\w*|arrum\w*|realc\w*)\s+(?:(?:a|essa|esta|aquela|minha|da|do)\s+)?(?:foto|imagem|luz|cor)\b/.test(t);
+}
+
+type BatchRow = { tool: string; status: "confirmada" | "recusada" | "erro"; message: string };
+
+/**
+ * QA2-C N1 (M2 no lote): uma linha por ação do cartão. O que vai para a fila (Nina, agentes) é "⏳ Pedi",
+ * não "✅" (o resultado chega depois e pode falhar); o cabeçalho conta o que foi feito e o que foi pedido.
+ */
+export function batchFollowUp(rows: BatchRow[]): string {
+  const queued = (r: BatchRow) => r.status === "confirmada" && isQueuedTool(r.tool);
+  const done = rows.filter((r) => r.status === "confirmada" && !queued(r)).length;
+  const asked = rows.filter(queued).length;
+  const parts = [done ? `fiz ${done}` : "", asked ? `pedi ${asked}` : ""].filter(Boolean);
+  const head = asked ? `${capitalizeSentence(parts.join(" e "))} de ${rows.length}:` : `Feito ${done} de ${rows.length}:`;
+  const line = (r: BatchRow) =>
+    queued(r) ? `⏳ Pedi: ${r.message}` : r.status === "confirmada" ? `✅ ${r.message}` : r.status === "recusada" ? "✖️ cancelado" : `❌ não deu: ${r.message}`;
+  return [head, ...rows.map((r, k) => `${k + 1}) ${line(r)}`)].join("\n");
+}
+
+/**
+ * QA2-C N9: aviso de falha da imagem numa voz só. O motivo do servidor ("Não consegui gerar a arte agora
+ * (não cobrei nada). Tente…") vira "A Nina não conseguiu gerar a arte agora (nada foi cobrado). Tente…".
+ */
+export function imageJobFailureText(what: string, reason: string | null, retry: string): string {
+  if (!reason) return `A Nina não conseguiu ${what}. ${retry}`;
+  const r = reason.trim().replace(/([^.!?])$/, "$1.").replace(/\(não cobrei nada\)/g, "(nada foi cobrado)");
+  if (/^n[ãa]o consegui\b/i.test(r)) return r.replace(/^n[ãa]o consegui\b/i, "A Nina não conseguiu");
+  return `A Nina não conseguiu ${what}. ${r}`;
+}
+
+/**
+ * QA2-C N1: a troca de fundo falhou e há post na fila ou agendado com aquela foto (ou aprovado no mesmo
+ * cartão): o dono fica sabendo que o post segue com a foto original e escolhe.
+ */
+export function photoFailurePostNote(posts: Array<{ title: string; status: string; when?: string }>): string {
+  const p = posts[0];
+  if (!p) return "";
+  const state = p.status === "agendado" ? `continua agendado${p.when ? ` para ${p.when}` : ""}` : "continua esperando o seu OK";
+  return `O post “${p.title}” ${state} com a foto original. Quer manter assim ou prefere que eu tente trocar o fundo de novo?`;
 }

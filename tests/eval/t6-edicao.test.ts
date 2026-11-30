@@ -26,7 +26,7 @@ const leakFree = (outs: Out[]) => !outs.some((o) => LEAK.test(o.text.replace(/ht
 const run = EVAL_REAL ? describe : describe.skip;
 const only = process.env.EVAL_ONLY;
 const scenario = (name: string, fn: () => Promise<void>) =>
-  (only && !name.includes(only) ? it.skip : it)(name, { timeout: 240_000 }, fn);
+  (only && !only.split("|").some((o) => name.includes(o)) ? it.skip : it)(name, { timeout: 240_000 }, fn);
 
 type Ids = World["ids"] & { combo: Id<"posts">; reel: Id<"posts"> };
 
@@ -170,7 +170,8 @@ run("T6: editar o post pela conversa (modelo real)", () => {
   scenario("7 · muda o formato (confirma antes)", async () => {
     const w = await boot("7 · formato");
     const outs = await w.say("transforma o Smash duplo na chapa num carrossel");
-    check(w, "pede confirmação antes de gerar", hasCard(outs));
+    const errs = (await w.assistantMessages()).flatMap((m) => (m.toolCalls ?? []).filter((c) => c.status === "erro").map((c) => `${c.name}: ${c.resultSummary}`));
+    check(w, `pede confirmação antes de gerar [${errs.join(" / ")}]`, hasCard(outs));
     check(w, "nada gerado antes do OK", (await w.jobs()).length === 0);
     check(w, "cartão diz que gera de novo com o mesmo tema", /carrossel/i.test(joined(outs)));
     check(w, "sem instrução interna", leakFree(outs));
@@ -262,6 +263,7 @@ run("T6: editar o post pela conversa (modelo real)", () => {
     const w = await boot("L06 · horário de post não aprovado");
     const outs = await w.say("quero mudar o horário do post Brunch de domingo para sexta às 20h");
     check(w, "sem instrução interna", leakFree(outs));
-    check(w, `cartão de aprovar e agendar (${buttons(outs).join(" | ")})`, hasCard(outs) && /agendar/i.test(joined(outs)));
+    const calls = (await w.assistantMessages()).flatMap((m) => (m.toolCalls ?? []).map((c) => `${c.name}(${c.args?.slice(0, 80)}) ${c.status}: ${c.resultSummary}`));
+    check(w, `cartão de aprovar e agendar (${buttons(outs).join(" | ")}) [${calls.join(" / ")}]`, hasCard(outs) && /agendar/i.test(joined(outs)));
   });
 });

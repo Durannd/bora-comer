@@ -101,6 +101,7 @@ run("T5: falhas de produção (modelo real)", () => {
     await w.say("aprova o Smash duplo na chapa");
     const loose = await w.say("liberou limite");
     check(w, "comentário solto não vira aprovar/publicar", !/aprovar|publicar/i.test(cardText(loose)));
+    check(w, `resposta inteira, sem corte (${joined(loose).slice(-40)})`, /[.!?)”"]\s*$/.test(joined(loose).trim()));
     const before = (await w.post(w.ids.smashFoto))!.caption;
     const edit = await w.say("troca o pao para pao de brioche");
     check(w, "sem marcação crua", !RAW_TAG.test(joined(edit)));

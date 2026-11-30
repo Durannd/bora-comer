@@ -992,8 +992,9 @@ export function dropPhantomCardMention(text: string, hasPending: boolean): strin
     .replace(/\s*Confirme no cartão( abaixo)?[.!]?/gi, "")
     .replace(/\s*\(?confirme (no|pelo) cartão[^.)]*[.)]?/gi, "")
     // QA-T5: "Confirme no cartão abaixo" sem cartão de verdade (o Telegram troca por "botões").
-    .replace(/\s*(?:por favor,?\s*)?confirme (?:nos|pelos) bot[õo]es(?: abaixo)?(?:, por favor)?[.!]?/gi, "")
-    .replace(/\s*(?:é só )?confirm(?:e|ar) (?:no|pelo) cart[ãa]o(?: abaixo)?[^.!?\n]{0,40}[.!]?/gi, "")
+    // Só "abaixo": "no cartão acima" é o cartão de verdade da resposta anterior (lembrete do servidor).
+    .replace(/\s*(?:por favor,?\s*)?confirme (?:nos|pelos) bot[õo]es abaixo(?:, por favor)?[.!]?/gi, "")
+    .replace(/\s*(?:é só )?confirm(?:e|ar) (?:no|pelo) cart[ãa]o abaixo(?:, por favor)?[.!]?/gi, "")
     .trim();
 }
 

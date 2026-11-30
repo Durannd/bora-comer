@@ -1443,7 +1443,7 @@ async function executeWrite(
       const still = fresh.still.length
         ? `. O alerta continua: nenhuma foto do post mostra ${fresh.still.join(", ")}; se a foto mostra, pode aprovar assim`
         : "";
-      return `legenda trocada (${captionDiff(post.caption, legenda)}). Ficou assim: “${short(legenda, 500)}”${still}`;
+      return `legenda trocada (${captionDiff(post.caption, legenda)}). Ficou assim: “${short(legenda, 320)}”${still}`;
     }
     case "mudar_estilo": {
       const post = (await ctx.db.get(args.post_id as Id<"posts">))!;
@@ -2327,6 +2327,11 @@ export const proposeWrite = internalQuery({
     if (recent.some((m) => actionsOf(m).some((a) => !a.outcome && a.tool === tool && a.args === argsJson)))
       return {
         erro: "essa mesma proposta já está num cartão acima, esperando a confirmação do dono; lembre-o disso em vez de propor de novo",
+      };
+    // QA-T5: mensagem solta ("liberou limite", "kkk") nunca decide post, nem com a autonomia no automático.
+    if (POST_DECISION_TOOLS.test(tool) && asked && !explicitPostIntent(asked))
+      return {
+        erro: "a mensagem do dono não pede nada sobre este post (é comentário ou outro assunto): responda ao que ele disse e não chame aprovar_post, publicar_agora, reagendar_post nem rejeitar_post",
       };
     // QA-T5: "publica UM agora também" logo depois de agendar: antecipar o agendado (ele sai da Agenda)
     // ou fazer outro? Pergunta, com os dois botões, em vez de antecipar sem dizer.
@@ -3569,6 +3574,14 @@ export const respond = internalAction({
         proposals.push(...kept);
         pending = proposals[0];
         if (!proposals.length) answer = offTopicAck(context.lastCardPending ? context.lastCardLabel : undefined);
+      } else if (
+        !proposals.length &&
+        !explicitPostIntent(question) &&
+        toolCalls.some((c) => POST_DECISION_TOOLS.test(c.name) && c.status === "erro") &&
+        /cart[ãa]o|confirm|bot[ãõo]|seguir com o post|aprova|publica/i.test(answer)
+      ) {
+        // A trava da proposta barrou e o modelo ainda falou em seguir/confirmar: resposta honesta e curta.
+        answer = offTopicAck(context.lastCardPending ? context.lastCardLabel : undefined);
       }
       if (!proposals.length && !autoDone.length && context.lastCardPending && context.lastCardLabel && isBareConfirm(question))
         if (!/cart[ãa]o|confirm/i.test(answer)) answer = PENDING_CARD_REMINDER(context.lastCardLabel);

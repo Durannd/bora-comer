@@ -15,7 +15,7 @@ const norm = (t: string) =>
 export const POST_DECISION_TOOLS = /^(aprovar_post|publicar_agora|reagendar_post|rejeitar_post)$/;
 
 const DECISION_WORDS =
-  /\b(aprov\w*|ok|okay|pode|sim|posta\w*|postar|post[ae]|public\w*|agend\w*|reagend\w*|antecip\w*|manda\w*|sobe|subir|solta\w*|rejeit\w*|descart\w*|cancel\w*|tira\w*|adia\w*|muda\w* (o )?(dia|horario|hora)|horario|amanha|hoje|agora|depois|noite|tarde|manha|almoco|jantar|segunda|terca|quarta|quinta|sexta|sabado|domingo|\d{1,2} ?h|\d{1,2}:\d{2}|dia \d{1,2}|semana|vai|bora|fechado|isso|beleza|blz|confirm\w*)\b/;
+  /\b(aprov\w*|ok|okay|pode|sim|apag\w*|exclu\w*|delet\w*|remov\w*|joga\w*|coloca\w*|bota\w*|lanc\w*|fechou|segue|no ar|insta\w*|quando|melhor|feriado|ontem|posta\w*|postar|post[ae]|public\w*|agend\w*|reagend\w*|antecip\w*|manda\w*|sobe|subir|solta\w*|rejeit\w*|descart\w*|cancel\w*|tira\w*|adia\w*|muda\w* (o )?(dia|horario|hora)|horario|amanha|hoje|agora|depois|noite|tarde|manha|almoco|jantar|segunda|terca|quarta|quinta|sexta|sabado|domingo|\d{1,2} ?h|\d{1,2}:\d{2}|dia \d{1,2}|semana|vai|bora|fechado|isso|beleza|blz|confirm\w*)\b/;
 
 /**
  * A mensagem pede (ou aceita) uma decisão sobre post? "aprova", "pode postar", "agenda pra sexta", "ok".
@@ -29,7 +29,8 @@ export function explicitPostIntent(question: string): boolean {
 }
 
 /** Texto que fica no lugar da resposta quando a trava tira a proposta de aprovar/publicar. */
-export function offTopicAck(pendingLabel?: string): string {
+export function offTopicAck(label?: string): string {
+  const pendingLabel = label?.split("\n\n")[0].trim();
   return pendingLabel
     ? `Anotado! Não mexi em nenhum post. O cartão "${pendingLabel}" continua aberto acima: é só tocar nele quando quiser.`
     : "Anotado! Não mexi em nenhum post. Quer que eu faça algo com ele?";

@@ -208,10 +208,12 @@ export const choiceButtons = (c: FormatChoice): [string, string] =>
  * que ele fale em foto). A legenda da biblioteca ("Mandei uma foto pela biblioteca…") não conta como "foto".
  */
 export function formatUnspecified(formato: string | undefined, question: string): boolean {
-  if (!formato) return true;
-  if (formato !== "post") return false;
+  if (!formato || !isPedidoFormato(formato)) return true;
+  if (!question.trim()) return false; // sem a fala do dono (chamada interna): vale o formato passado
   const asked = question.replace(/^Mandei (?:uma foto|um v[ií]deo) pela biblioteca do \S+ com esta legenda:/i, "");
-  return !/\b(fotos?|imagem|post de foto|foto [uú]nica)\b/i.test(asked);
+  // O modelo pode "decidir" (ex.: Reel na foto com legenda): só vale o formato que o dono escreveu.
+  if (formato === "post") return !/\b(fotos?|imagem|post de foto|foto [uú]nica)\b/i.test(asked);
+  return !NAMES[formato].test(asked);
 }
 
 /** A outra opção para oferecer ao lado do recomendado (o que a biblioteca permite). */

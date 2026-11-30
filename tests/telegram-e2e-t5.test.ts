@@ -232,7 +232,7 @@ describe("T5: falhas de produção no Telegram", () => {
     await drain(t);
     expect(hasConfirm(w, from)).toBe(false);
     expect(await t.run((ctx) => ctx.db.query("copilotJobs").collect())).toHaveLength(0);
-    expect(w.texts(YUKI).at(-1)).toMatch(/Minha sugestão é carrossel.*Prefere carrossel ou post de foto\?/s);
+    expect(w.texts(YUKI).at(-1)).toMatch(/Minha sugestão é carrossel[\s\S]*Prefere carrossel ou post de foto\?/);
     expect(w.buttons().slice(-2)).toEqual(["Fazer carrossel", "Fazer post de foto"]);
     // A escolha (botão) segue direto para o cartão de criar, no formato escolhido.
     await send(t, click(w.buttonData(/^Fazer post de foto$/)!));
@@ -255,6 +255,51 @@ describe("T5: falhas de produção no Telegram", () => {
     expect(w.buttons().filter((b) => /Publicar agora|Agendar/.test(b))).toHaveLength(0);
   });
 
+  it("2 · legenda de foto com o modelo escolhendo Reel sozinho: ainda assim sugere e pergunta", async () => {
+    const { t, ids } = await setup();
+    const w = mockWorld([() => [call("criar_rascunho_post", { tema: "o monstro verde", formato: "reel" })], () => [text("Vou fazer o Reel.")]]);
+    await linkAsGuest(t, ids);
+    const from = w.tg.length;
+    await send(t, msg({ text: "Mandei uma foto pela biblioteca do Telegram com esta legenda: hamburguer vegetariano - o monstro verde" }));
+    await drain(t);
+    expect(hasConfirm(w, from)).toBe(false);
+    expect(await t.run((ctx) => ctx.db.query("copilotJobs").collect())).toHaveLength(0);
+    expect(w.buttons().slice(-2)).toEqual(["Fazer carrossel", "Fazer post de foto"]);
+  });
+
+  it("5 · seguidores reais (0) nunca saem como 'simulado'", async () => {
+    const { t, ids } = await setup();
+    await t.run((ctx) =>
+      ctx.db.insert("socialSnapshots", {
+        businessId: ids.business,
+        at: Date.now() - 3600000,
+        followers: 0,
+        reach: 0,
+        engaged: 0,
+        interactions: 0,
+        accountInsightsOk: false,
+        mediaAnalyzed: 0,
+        byFormat: { reel: { count: 0, avgReach: 0, avgInteractions: 0 }, carrossel: { count: 0, avgReach: 0, avgInteractions: 0 }, foto: { count: 0, avgReach: 0, avgInteractions: 0 } },
+        byHour: [],
+        topMedia: [],
+      }),
+    );
+    const w = mockWorld([
+      (body) => {
+        void body;
+        return [call("analytics_instagram", {})];
+      },
+      (body) => {
+        expect(JSON.stringify(body.contents.at(-1))).toMatch(/nunca diga simulado/);
+        return [text("Você tem 0 seguidores (dado simulado) no Instagram.")];
+      },
+    ]);
+    await linkAsGuest(t, ids);
+    await send(t, msg({ text: "quantos seguidores eu tenho?" }));
+    await drain(t);
+    expect(w.texts(YUKI).at(-1)).toBe("Você tem 0 seguidores no Instagram.");
+  });
+
   it("3 · 'publica um agora tb' com um agendado: pergunta (antecipar ou outro) e o agendado fica na Agenda", async () => {
     const { t, ids } = await setup();
     const w = mockWorld([() => [call("publicar_agora", { post_id: ids.scheduled })], () => [text("Posso publicar?")]]);
@@ -263,7 +308,7 @@ describe("T5: falhas de produção no Telegram", () => {
     await send(t, msg({ text: "mas pode publicar um agora tb" }));
     await drain(t);
     expect(hasConfirm(w, from)).toBe(false);
-    expect(w.texts(YUKI).at(-1)).toMatch(/Só para eu não errar.*Noite do hambúrguer.*sai da Agenda.*outro post/s);
+    expect(w.texts(YUKI).at(-1)).toMatch(/Só para eu não errar[\s\S]*Noite do hambúrguer[\s\S]*sai da Agenda[\s\S]*outro post/);
     expect(w.buttons().slice(-2)).toEqual(["Antecipar o agendado para agora", "Fazer outro post para agora"]);
     expect((await t.run((ctx) => ctx.db.get(ids.scheduled)))?.status).toBe("agendado");
   });
@@ -293,7 +338,7 @@ describe("T5: falhas de produção no Telegram", () => {
     await send(t, msg({ text: "liberou limite" }));
     await drain(t);
     expect(hasConfirm(w, from)).toBe(false);
-    expect(w.texts(YUKI).at(-1)).toMatch(/Não mexi em nenhum post.*continua aberto/s);
+    expect(w.texts(YUKI).at(-1)).toMatch(/^Anotado! Não mexi em nenhum post\. O cartão "Aprovar “Smash da semana”: quando publicar\?" continua aberto acima/);
     expect((await t.run((ctx) => ctx.db.get(ids.pending)))?.status).toBe("aprovacao");
     // O cartão "quando publicar?" de antes continua de pé.
     expect(w.buttonData(/^Publicar agora$/)).toBeTruthy();

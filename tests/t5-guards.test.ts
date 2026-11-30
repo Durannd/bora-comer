@@ -10,6 +10,7 @@ import {
   explicitPostIntent,
   refreshDishWarning,
 } from "../convex/lib/chatGuards";
+import { PENDING_CARD_REMINDER } from "../convex/lib/ambiguity";
 import { dropMarkupTags, dropPhantomCardMention } from "../convex/lib/copilot";
 import { formatUnspecified } from "../convex/lib/formatAdvice";
 
@@ -27,6 +28,12 @@ describe("1 · marcação crua do cartão", () => {
     expect(dropPhantomCardMention("Por favor, confirme nos botões abaixo.", false)).toBe("");
     expect(dropPhantomCardMention("Posso? Confirme no cartão abaixo.", true)).toBe("Posso? Confirme no cartão abaixo.");
   });
+  it("o cartão de verdade de antes ('no cartão acima') nunca é cortado", () => {
+    const reminder = PENDING_CARD_REMINDER("Aprovar “Smash”");
+    expect(dropPhantomCardMention(reminder, false)).toBe(reminder);
+    const t = "Se sim, é só tocar em ✅ Confirmar no cartão acima. Combinado?";
+    expect(dropPhantomCardMention(t, false)).toBe(t);
+  });
 });
 
 describe("8 · comentário solto não decide post", () => {
@@ -34,7 +41,13 @@ describe("8 · comentário solto não decide post", () => {
     "%s → não é decisão",
     (q) => expect(explicitPostIntent(q)).toBe(false),
   );
-  it.each(["sim", "ok", "pode", "aprova o smash", "pode postar", "agenda pra sexta 19h", "publica agora", "manda ver", "Antecipar o agendado para agora"])(
+  it.each([
+    "sim", "ok", "pode", "aprova o smash", "pode postar", "agenda pra sexta 19h", "publica agora", "manda ver", "Antecipar o agendado para agora",
+    // Frases dos cenários com o modelo real que pedem decisão (tests/eval/*).
+    "Aprovado", "amanhã", "hoje 23h", "ontem", "depois do feriado", "sei lá, quando for melhor", "pode antecipar pra amanhã 9h",
+    "não curti o do smash, descarta e faz outro mais chamativo", "sim, aprova o do smash", "e aquele post do brunch, posta amanhã 12h",
+    "apaga o post do brunch", "joga no insta", "coloca no ar", "fechou", "segue com o smash",
+  ])(
     "%s → é decisão",
     (q) => expect(explicitPostIntent(q)).toBe(true),
   );
@@ -102,5 +115,7 @@ describe("2 · formato não dito", () => {
     expect(formatUnspecified("post", "Mandei uma foto pela biblioteca do Telegram com esta legenda: monstro verde")).toBe(true);
     expect(formatUnspecified("post", "faz um post de foto do smash")).toBe(false);
     expect(formatUnspecified("reel", "faz um reel")).toBe(false);
+    // O modelo escolheu Reel sozinho para a foto com legenda (o caso real): continua sendo escolha do dono.
+    expect(formatUnspecified("reel", "Mandei uma foto pela biblioteca do Telegram com esta legenda: o monstro verde")).toBe(true);
   });
 });

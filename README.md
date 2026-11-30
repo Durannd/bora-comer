@@ -1,10 +1,10 @@
 # Boca a Boca
 
-> **Boca a Boca = social media + influencer numa plataforma só.** O social media escuta, responde, planeja e posta com a mídia real da casa; o influencer (em breve, um personagem digital do próprio negócio) dá cara e voz a isso. Não é ERP de restaurante: operação fica com o dono. E GEO/AEO só entra porque a plataforma **faz por você** — publica a página que o Google e as IAs leem (`/n/<slug>`, com FAQ, JSON-LD e `llms.txt`), em vez de só medir.
+> **Boca a Boca = social media + influencer numa plataforma só.** O social media escuta, responde, planeja e posta com a mídia real da casa; o influencer (um personagem 3D do próprio negócio: boneco, mascote ou avatar com o rosto do dono, com voz) dá cara e voz a isso nos Reels. Não é ERP de restaurante: operação fica com o dono. E GEO/AEO só entra porque a plataforma **faz por você** — publica a página que o Google e as IAs leem (`/n/<slug>`, com FAQ, JSON-LD e `llms.txt`), em vez de só medir.
 
 **Conector e orquestrador do trabalho digital de pequenos comércios locais: integrações → fila única → aprovação humana → ação.**
 
-**Uma tela por tarefa, seis no menu:** **Hoje** (o que fazer agora, plano da semana, fila de aprovação e o que a plataforma fez sozinha) · **Reputação** (`/escuta`) · **Estúdio** (conteúdo, parcerias e, em breve, o personagem) · **Inteligência** (oportunidades de tendências, concorrentes e IAs, cada uma com o botão que resolve) · **Copiloto** · **Ajustes** (negócio, equipe e agentes). As rotas antigas (`/plano`, `/mercado`, `/visibilidade`, `/tendencias`, `/parcerias`, `/equipe`, `/agentes`, `/ordens`) redirecionam para o lugar novo (`lib/nav.ts`).
+**Uma tela por tarefa, seis no menu:** **Hoje** (o que fazer agora, plano da semana, fila de aprovação e o que a plataforma fez sozinha) · **Reputação** (`/escuta`) · **Estúdio** (conteúdo, parcerias e o personagem) · **Inteligência** (oportunidades de tendências, concorrentes e IAs, cada uma com o botão que resolve) · **Copiloto** · **Ajustes** (negócio, equipe e agentes). As rotas antigas (`/plano`, `/mercado`, `/visibilidade`, `/tendencias`, `/parcerias`, `/equipe`, `/agentes`, `/ordens`) redirecionam para o lugar novo (`lib/nav.ts`).
 
 O Boca a Boca liga as fontes onde o negócio já existe: avaliações do Google, iFood, Reclame Aqui e Instagram, analytics da conta, tendências, clima e calendário. Tudo vira uma fila de trabalho única. Agentes de IA fazem a parte repetitiva: classificam, respondem, diagnosticam, planejam a semana e montam posts com a mídia real da casa. O dono só aprova. Nada sai para o público sem o "ok" dele, e cada número na tela diz de onde veio: dado real, exemplo ou simulado.
 
@@ -12,7 +12,16 @@ O Boca a Boca liga as fontes onde o negócio já existe: avaliações do Google,
 
 > **Hack Brasil 2026 · Trilha Logística & automação.** O projeto move *informação e trabalho*. Ele integra fontes diferentes por conectores autorizados, normaliza e pseudonimiza os dados e automatiza o fluxo até a ação: resposta, plano, post agendado e publicado. Também mede o trabalho poupado.
 >
-> **Demo online:** https://boca-a-boca-ten.vercel.app. Entre com a **conta de demonstração** (compartilhada, credenciais públicas de propósito): e-mail `demo@bocaaboca.app`, senha `boracomer2026`. A demo usa o **Bora Comer**, uma hamburgueria **fictícia** no Mercês, em Curitiba. Avaliações, concorrentes e criadores da demo são sintéticos e aparecem com o selo **"exemplo"**. Reais na demo online: Gemini, Google Places/PageSpeed (chave do servidor) e o Instagram **@boracomer.demo** (Analytics e publicação de verdade: post aprovado + "Publicar agora" vai para o Instagram). Apify, Firecrawl e Shotstack estão prontos no código, mas sem chave ali, então essas partes aparecem como "conecte" ou "simulado". Contas reais entram pelo link mágico no e-mail.
+> **Demo online:** https://boca-a-boca-ten.vercel.app. Na página inicial, toque em **Ver a demo** (entra com um clique, sem cadastro). Se preferir digitar, a **conta de demonstração** é compartilhada e tem credenciais públicas de propósito: e-mail `demo@bocaaboca.app`, senha `boracomer2026`. A demo usa o **Bora Comer**, uma hamburgueria **fictícia** no Mercês, em Curitiba. Avaliações, concorrentes e criadores da demo são sintéticos e aparecem com o selo **"exemplo"**. Reais na demo online: Gemini, Google Places/PageSpeed (chave do servidor) e o Instagram **@boracomer.demo** (Analytics e publicação de verdade: post aprovado + "Publicar agora" vai para o Instagram). Apify, Firecrawl e Shotstack estão prontos no código, mas sem chave ali, então essas partes aparecem como "conecte" ou "simulado". Contas reais entram pelo link mágico no e-mail.
+
+### Destaques da entrega
+
+- **Do Telegram ao Instagram em minutos:** o dono pede o post no Telegram ou no WhatsApp, manda uma foto se a Nina pedir, confirma no cartão e o post é **publicado sozinho no Instagram** (Graph API), no horário escolhido ou na hora. Cada evento vira **uma mensagem só** no chat (texto dentro do cartão, aviso dentro da prévia).
+- **Influencer da marca:** criador de personagem 3D (React Three Fiber) com boneco estilizado, vários mascotes, cabelos e cores da marca, ou avatar Avaturn com o rosto do dono; retrato de estúdio gerado a partir da foto 3D do próprio personagem; voz (Gemini TTS) e aparição no gancho, no canto e no fim dos Reels.
+- **Baixar a mídia:** todo post pronto tem **Baixar** (MP4 do Reel, imagens finais do carrossel, copiar legenda) para usar no Status, no TikTok etc.; no celular abre a folha de compartilhar. No chat, a prévia traz o botão de baixar.
+- **Sem promessa inventada:** trava única de promessas e brindes (ofertas só se cadastradas) em posts, respostas de avaliação e chat; o bot só afirma o que a ferramenta fez.
+- **Entrada sem atrito:** página inicial pública com o produto, demo de um clique e cadastro em 2 passos (horário de funcionamento, ofertas e busca do negócio no Google).
+- **Testado com personas:** QA noturno com 7 personas (site, chat e cadastro) e avaliações com o modelo real (`tests/eval/*`, `EVAL_REAL=1`), além de 1.400+ testes automáticos.
 
 ## O problema: uma pessoa, quatro canais, nenhum tempo
 

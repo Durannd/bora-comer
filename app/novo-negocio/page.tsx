@@ -4,7 +4,7 @@ import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { Loader2, Store } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { SignInScreen } from "@/components/app/sign-in-screen";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { NICHE_SUGGESTIONS } from "@/convex/lib/niche";
+import type { ProfileState } from "@/convex/lib/onboardingProfile";
 import { selectBusiness } from "@/hooks/use-business";
 import { errorMessage } from "@/lib/errors";
 
@@ -52,12 +53,12 @@ export default function NovoNegocioPage() {
  */
 function Onboarding({ email }: { email: string | null }) {
   const router = useRouter();
-  const [form, setForm] = useState(false);
+  const [form, setForm] = useState<ProfileState | null>(null);
   const create = useMutation(api.tenancy.createBusiness);
   const saveProfile = useMutation(api.onboarding.saveProfile);
-  if (form) return <OnboardingForm email={email} />;
+  if (form) return <OnboardingForm email={email} initial={form} />;
 
-  const onSave = async ({ state, placeId, mapsUrl }: SavePayload) => {
+  const onSave = async ({ state, placeId, mapsUrl, pending, rejectedPlaceIds }: SavePayload) => {
     const p = state.profile;
     const businessId = await create({
       name: p.name,
@@ -65,11 +66,19 @@ function Onboarding({ email }: { email: string | null }) {
       neighborhood: p.neighborhood,
       niche: p.niche,
       ...(p.tone.trim() ? { tone: p.tone } : {}),
-      ...(p.audience.trim() ? { audience: p.audience } : {}),
+      // Público "a confirmar" (palpite) não vai para o negócio: fica guardado até o dono confirmar.
+      ...(p.audience.trim() && !pending.includes("audience") ? { audience: p.audience } : {}),
     });
     selectBusiness(businessId);
     try {
-      await saveProfile({ businessId, profile: p, ...(placeId ? { placeId } : {}), ...(mapsUrl ? { mapsUrl } : {}) });
+      await saveProfile({
+        businessId,
+        profile: p,
+        pending,
+        rejectedPlaceIds,
+        ...(placeId ? { placeId } : {}),
+        ...(mapsUrl ? { mapsUrl } : {}),
+      });
     } catch (e) {
       // O negócio já existe: segue para a Hoje e o resto se ajusta em Ajustes.
       toast.error(errorMessage(e, "Criamos o negócio, mas parte do perfil não foi salva. Confira em Ajustes."));
@@ -77,19 +86,26 @@ function Onboarding({ email }: { email: string | null }) {
     router.replace("/");
   };
 
-  return <ProfileTalk mode="novo" onSave={onSave} onFallback={() => setForm(true)} />;
+  return <ProfileTalk mode="novo" onSave={onSave} onFallback={(card) => setForm(card)} />;
 }
 
-function OnboardingForm({ email }: { email: string | null }) {
+function OnboardingForm({ email, initial }: { email: string | null; initial?: ProfileState }) {
   const create = useMutation(api.tenancy.createBusiness);
   const [created, setCreated] = useState<Id<"businesses"> | null>(null);
-  const [form, setForm] = useState({ name: "", city: "", neighborhood: "", niche: "", tone: "" });
+  // O que a conversa já montou vem junto (limite do dia ou falha da IA não apagam o cartão: QA O-11).
+  const [form, setForm] = useState(() => {
+    const p = initial?.profile;
+    return { name: p?.name ?? "", city: p?.city ?? "", neighborhood: p?.neighborhood ?? "", niche: p?.niche ?? "", tone: p?.tone ?? "" };
+  });
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -99,11 +115,12 @@ function OnboardingForm({ email }: { email: string | null }) {
       setCreated(id);
     } catch (e) {
       setError(errorMessage(e, "Não deu para cadastrar agora. Tente de novo."));
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
-  if (created) return <DetailsStep businessId={created} name={form.name.trim()} />;
+  if (created) return <DetailsStep businessId={created} name={form.name.trim()} initial={initial ? { hours: initial.profile.hours, offers: initial.profile.offers } : undefined} />;
 
   return (
     <main className="mx-auto max-w-lg px-4 py-10 sm:py-16">

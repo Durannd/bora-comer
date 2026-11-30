@@ -3,7 +3,7 @@
 import { useAction } from "convex/react";
 import { ArrowLeft, ArrowRight, AtSign, Check, Link2, Loader2, MapPin, Mic, Plus, Sparkles, Square, Star, X } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { LiveCard, ReviewForm } from "@/components/app/profile-card";
 import { canRecord, MAX_RECORDING_MS, useVoiceRecorder } from "@/components/voice/use-voice-recorder";
@@ -14,6 +14,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import {
   applyAnswer,
   classifyLink,
+  dropEnded,
   emptyState,
   FIELD_KEYS,
   FIELD_LABELS,
@@ -23,8 +24,10 @@ import {
   mergeStates,
   nextQuestion,
   NOT_SURE,
+  pendingFieldsOf,
   REQUIRED_FIELDS,
   stateFromHints,
+  stateFromPlace,
   type FieldKey,
   type ProfileState,
   type Question,
@@ -51,7 +54,51 @@ const EXAMPLES: Array<{ label: string; starter: string }> = [
 
 type Phase = "falar" | "perguntas" | "revisar";
 
-export type SavePayload = { state: ProfileState; placeId?: string; mapsUrl?: string };
+export type SavePayload = {
+  state: ProfileState;
+  placeId?: string;
+  mapsUrl?: string;
+  /** Campos "a confirmar" que ficam fora do público até o dono confirmar (QA O-02). */
+  pending: string[];
+  /** Lugares do Google que o dono recusou (QA O-06). */
+  rejectedPlaceIds: string[];
+};
+
+/** Rascunho da conversa (QA O-10): recarregar a página não perde o cartão. Só neste navegador. */
+type Draft = {
+  v: 1;
+  phase: Phase;
+  text: string;
+  links: string[];
+  card: ProfileState;
+  suggested: Question[];
+  asked: FieldKey[];
+  rounds: number;
+  placeChosen: PlaceCandidate | null;
+  rejected: string[];
+  savedAt: number;
+};
+const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
+const draftKey = (mode: string, businessId?: string) => `boca:perfil-conversado:${mode}:${businessId ?? "novo"}`;
+function readDraft(key: string): Draft | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const d = JSON.parse(raw) as Draft;
+    if (d?.v !== 1 || !d.card?.profile || Date.now() - d.savedAt > DRAFT_TTL_MS) return null;
+    return d;
+  } catch {
+    return null;
+  }
+}
+function writeDraft(key: string, d: Draft | null) {
+  try {
+    if (d) window.localStorage.setItem(key, JSON.stringify(d));
+    else window.localStorage.removeItem(key);
+  } catch {
+    // Sem armazenamento (aba anônima): segue sem rascunho.
+  }
+}
 
 const subscribeNothing = () => () => {};
 
@@ -64,22 +111,6 @@ function knownSummary(state: ProfileState): string {
       return `${FIELD_LABELS[k]}: ${text}${state.status[k] === "a_confirmar" ? " (a confirmar)" : ""}`;
     })
     .join("\n");
-}
-
-/** Cartão com o que veio do Google (o dono confirmou "é este"). */
-function placeState(place: PlaceCandidate, current: ProfileState): ProfileState {
-  const s = emptyState();
-  const set = (key: FieldKey, value: string | PlaceCandidate["hours"]) => {
-    if (isEmpty(value)) return;
-    (s.profile as Record<string, unknown>)[key] = value;
-    s.status[key] = "entendido";
-  };
-  if (!current.profile.name) set("name", place.name);
-  set("address", place.address);
-  if (isEmpty(current.profile.hours) || current.status.hours !== "entendido") set("hours", place.hours);
-  if (!current.profile.site) set("site", place.website);
-  if (place.phone) s.profile.phone = place.phone;
-  return s;
 }
 
 /**
@@ -99,7 +130,8 @@ export function ProfileTalk({
   businessId?: Id<"businesses">;
   initial?: ProfileState;
   onSave: (payload: SavePayload) => Promise<void>;
-  onFallback: () => void;
+  /** Falha da IA ou limite do dia: o formulário, com o que o cartão já tem (QA O-11). */
+  onFallback: (card: ProfileState) => void;
   onCancel?: () => void;
 }) {
   const interpret = useAction(api.onboarding.interpret);
@@ -119,6 +151,40 @@ export function ProfileTalk({
   const [rounds, setRounds] = useState(0);
   const [failed, setFailed] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [rejected, setRejected] = useState<string[]>([]);
+  // Trava síncrona: o estado do React não segura dois toques no mesmo instante (QA O-03).
+  const savingRef = useRef(false);
+  const key = draftKey(mode, businessId);
+  const [restored, setRestored] = useState(false);
+
+  // Rascunho: volta ao recarregar (lido depois de montar, por causa do SSR) e é salvo a cada mudança.
+  useEffect(() => {
+    const d = readDraft(key);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- restaura uma vez, depois de montar
+    setRestored(true);
+    if (!d) return;
+    setPhase(d.phase);
+    setText(d.text);
+    setLinks(d.links);
+    setCard(d.card);
+    setSuggested(d.suggested);
+    setAsked(d.asked);
+    setRounds(d.rounds);
+    setPlaceChosen(d.placeChosen);
+    setRejected(d.rejected);
+  }, [key]);
+  const dirty = rounds > 0 || text.trim().length > 0 || links.length > 0;
+  useEffect(() => {
+    if (!restored || saving) return;
+    writeDraft(key, dirty ? { v: 1, phase, text, links, card, suggested, asked, rounds, placeChosen, rejected, savedAt: Date.now() } : null);
+  }, [restored, saving, key, dirty, phase, text, links, card, suggested, asked, rounds, placeChosen, rejected]);
+  // Sair no meio (fechar a aba, voltar): o navegador pergunta antes.
+  useEffect(() => {
+    if (!dirty || saving) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty, saving]);
 
   // Leitura local e grátis enquanto digita (links, telefone, @, horário): o cartão anda antes da IA.
   const display = useMemo(() => mergeStates(stateFromHints(localHints(text, links)), card), [text, links, card]);
@@ -164,10 +230,13 @@ export function ProfileTalk({
         text: text.replace(/…/g, " ").trim(),
         links,
         ...(rounds > 0 || mode === "ajustes" ? { known: knownSummary(display) } : {}),
+        // Já escolheu ou recusou o lugar do Google: não procura (nem cobra) de novo (QA O-06).
+        ...(placeChosen || rejected.length ? { skipPlace: true } : {}),
+        ...(rejected.length ? { rejectedPlaceIds: rejected } : {}),
       });
       setRounds((r) => r + 1);
-      // A fala já foi lida: o texto vira parte do cartão.
-      const merged = mergeStates(display, res.state);
+      // A fala já foi lida: o texto vira parte do cartão. O que o dono disse que acabou sai (QA O-01).
+      const merged = dropEnded(mergeStates(display, res.state), res.ended);
       setCard(merged);
       setText("");
       setSuggested((prev) => [...res.questions, ...prev.filter((q) => !res.questions.some((n) => n.field === q.field))]);
@@ -194,8 +263,11 @@ export function ProfileTalk({
   const confirmPlace = (yes: boolean) => {
     if (!place) return;
     if (yes) {
-      setCard(mergeStates(display, placeState(place, display)));
+      setCard(mergeStates(display, stateFromPlace(place, display)));
       setPlaceChosen(place);
+    } else {
+      setRejected((r) => [...new Set([...r, place.placeId])]);
+      setRead((r) => r.filter((x) => x !== "google"));
     }
     setPlace(null);
   };
@@ -205,14 +277,20 @@ export function ProfileTalk({
       toast.error(`Falta preencher: ${missingRequired.map((k) => FIELD_LABELS[k].toLowerCase()).join(", ")}.`);
       return;
     }
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       await onSave({
         state: shown,
+        pending: pendingFieldsOf(shown),
+        rejectedPlaceIds: rejected,
         ...(placeChosen ? { placeId: placeChosen.placeId, ...(placeChosen.mapsUrl ? { mapsUrl: placeChosen.mapsUrl } : {}) } : {}),
       });
+      writeDraft(key, null);
     } catch (e) {
       toast.error(errorMessage(e, "Não deu para salvar agora. Tente de novo."));
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -233,13 +311,20 @@ export function ProfileTalk({
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
         <div className="min-w-0">
           {onCancel && (
-            <button type="button" onClick={onCancel} className="text-muted-foreground hover:text-foreground mb-4 inline-flex items-center gap-1 text-sm">
+            <button
+              type="button"
+              onClick={() => {
+                // "Voltar" em Ajustes descarta o rascunho: um cartão velho não pode voltar e desfazer o que mudou depois.
+                writeDraft(key, null);
+                onCancel();
+              }}
+              className="text-muted-foreground hover:text-foreground mb-4 inline-flex items-center gap-1 text-sm">
               <ArrowLeft className="size-4" aria-hidden="true" /> Voltar
             </button>
           )}
           <p className="text-ember mb-2 inline-flex items-center gap-1.5 text-xs font-medium tracking-wide uppercase">
             <Sparkles className="size-3.5" aria-hidden="true" />
-            {phase === "falar" ? "Sem formulário" : phase === "perguntas" ? `Pergunta ${Math.min(asked.length + 1, 5)} de até 5` : "Último passo"}
+            {phase === "falar" ? "Sem formulário" : phase === "perguntas" ? (question ? `Pergunta ${Math.min(asked.length + 1, 5)} de até 5` : "Perguntas feitas") : "Último passo"}
           </p>
           <h1 className="font-display mb-3 text-3xl leading-tight tracking-tight text-balance sm:text-4xl">{title}</h1>
 
@@ -332,6 +417,7 @@ export function ProfileTalk({
                 depois em Ajustes.
               </p>
               <ReviewForm state={card} onChange={setCard} />
+              <PendingNote state={card} onConfirmAll={() => setCard(confirmAll(card))} />
               <div className="flex flex-col gap-2 sm:flex-row-reverse">
                 <Button type="button" className="bg-ember hover:bg-ember/90 h-12 text-base text-white sm:flex-1" disabled={saving} aria-busy={saving} onClick={() => void save()}>
                   {saving ? <Loader2 className="animate-spin" /> : <Check />} {mode === "novo" ? "Criar meu negócio" : "Salvar o perfil"}
@@ -344,7 +430,7 @@ export function ProfileTalk({
           )}
 
           {phase === "falar" && !failed && mode === "novo" && (
-            <button type="button" onClick={onFallback} className="text-muted-foreground hover:text-foreground mt-5 text-sm underline-offset-4 hover:underline">
+            <button type="button" onClick={() => onFallback(display)} className="text-muted-foreground hover:text-foreground mt-5 text-sm underline-offset-4 hover:underline">
               Prefiro preencher um formulário
             </button>
           )}
@@ -356,7 +442,7 @@ export function ProfileTalk({
                 <Button type="button" variant="outline" className="h-10" onClick={() => void run()}>
                   Tentar de novo
                 </Button>
-                <Button type="button" variant="ghost" className="h-10" onClick={onFallback}>
+                <Button type="button" variant="ghost" className="h-10" onClick={() => onFallback(display)}>
                   Preencher pelo formulário
                 </Button>
               </div>
@@ -417,6 +503,30 @@ export function ProfileTalk({
         </aside>
       </div>
     </Wrapper>
+  );
+}
+
+/** Tudo o que estava "a confirmar" passa a valer (o dono conferiu). */
+function confirmAll(state: ProfileState): ProfileState {
+  const status = { ...state.status };
+  for (const k of FIELD_KEYS) if (status[k] === "a_confirmar" && !isEmpty(state.profile[k])) status[k] = "entendido";
+  return { profile: state.profile, status };
+}
+
+/** Aviso antes de salvar: o que está "a confirmar" fica guardado, mas fora dos posts e da página (QA O-02). */
+function PendingNote({ state, onConfirmAll }: { state: ProfileState; onConfirmAll: () => void }) {
+  const pending = pendingFieldsOf(state);
+  if (!pending.length) return null;
+  return (
+    <div className="border-mustard/40 bg-mustard/10 rounded-2xl border p-4 text-sm">
+      <p>
+        <b>{pending.map((k) => FIELD_LABELS[k].toLowerCase()).join(", ")}</b> {pending.length > 1 ? "estão" : "está"} a confirmar. A gente guarda,
+        mas não usa nos posts nem na sua página até você confirmar.
+      </p>
+      <Button type="button" variant="outline" className="mt-3 h-10" onClick={onConfirmAll}>
+        <Check /> Está certo, confirmar tudo
+      </Button>
+    </div>
   );
 }
 

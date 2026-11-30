@@ -175,7 +175,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "posts.setVideoRender": "conteudo_criar",
   "posts.mediaDownloads": "dados_ver",
   "posts.learningsFor": "read",
-  "integrations.status": "authed",
+  "integrations.status": "read",
   "integrations.saveCredential": "integracoes_gerir",
   "integrations.connections": "read",
   "integrations.disconnect": "integracoes_gerir",

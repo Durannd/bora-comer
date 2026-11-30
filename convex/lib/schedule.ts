@@ -42,9 +42,15 @@ export function bestSlot(
     const open = preOpeningSlots(openHours, now, 13).find((x) => x.at > now + HOUR && (deadline === undefined || x.at <= deadline) && free(x.at));
     if (open) return open.at;
   }
+  // M10: sem horário livre, ainda assim com a casa aberta (mesmo colando em outro post) antes de cair no relógio.
+  if (openHours) {
+    const open = preOpeningSlots(openHours, now, 13).find((x) => x.at > now + HOUR && (deadline === undefined || x.at <= deadline));
+    if (open) return open.at;
+  }
   // Prazo curto: posta assim que possível, 1h antes do prazo, nunca no passado.
   if (deadline !== undefined) return Math.max(now + HOUR, deadline - HOUR);
-  return now + 24 * HOUR;
+  // Sem prazo: o próximo horário de abertura (sem horário cadastrado, daqui a 24 h).
+  return openHours ? (preOpeningSlots(openHours, now, 13).find((x) => x.at > now + HOUR)?.at ?? now + 24 * HOUR) : now + 24 * HOUR;
 }
 
 /**

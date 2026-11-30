@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { errorMessage } from "@/lib/errors";
+import { useCan } from "@/hooks/use-business";
 
 export function ParceriasPage() {
   return (
@@ -29,12 +30,15 @@ function Partners({ business }: { business: Doc<"businesses"> }) {
   const creators = useQuery(api.parcerias.list, { businessId: business._id });
   const discover = useAction(api.parcerias.discover);
   const [busy, setBusy] = useState(false);
+  // M7: buscar criadores roda o Theo (agentes_rodar no servidor).
+  const canDiscover = useCan("agentes_rodar");
   return (
     <div className="space-y-6">
       <Section
         title="Quem combina com você"
         hint="Ordenado por afinidade: quanto o público, o bairro e o tipo de conteúdo do criador combinam com o seu negócio (100% = combina muito). Sem pesquisa web configurada, mostramos perfis fictícios de exemplo."
         action={
+          canDiscover && (
           <Button
             variant="outline"
             size="sm"
@@ -52,6 +56,7 @@ function Partners({ business }: { business: Doc<"businesses"> }) {
           >
             {busy ? <Loader2 className="animate-spin" /> : <Search />} {creators?.length ? "Buscar de novo" : "Buscar criadores"}
           </Button>
+          )
         }
       >
         {creators === undefined ? (

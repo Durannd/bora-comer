@@ -187,8 +187,8 @@ export type DigestData = {
   negativesOpen: number;
   followers: number | null;
   reach: number | null;
+  /** A9: a mesma nota das telas (oficial do canal; signals.signalStats → headline). Sem score/100 no resumo. */
   rating: number | null;
-  score: number | null;
 };
 
 const ptInt = (n: number) => n.toLocaleString("pt-BR");
@@ -202,12 +202,12 @@ export function digestText(d: DigestData): string {
   for (const j of d.jobsDone.slice(0, 3)) done.push(j);
   const next: string[] = d.upcoming.slice(0, 3).map((u) => `“${u.title}” ${u.when}`);
   if (d.awaitingOk) next.push(`${plural(d.awaitingOk, "post espera", "posts esperam")} o seu OK`);
-  if (d.negativesOpen) next.push(`${plural(d.negativesOpen, "reclamação sem resposta", "reclamações sem resposta")}`);
+  // M11: mesma regra do contador da Hoje/Escuta (triage.needsYouSignal).
+  if (d.negativesOpen) next.push(`${plural(d.negativesOpen, "avaliação precisa", "avaliações precisam")} de você`);
   const nums: string[] = [];
   if (d.followers !== null) nums.push(`${ptInt(d.followers)} seguidores`);
   if (d.reach !== null) nums.push(`alcance ${ptInt(d.reach)} (28 dias)`);
   if (d.rating !== null) nums.push(`nota ${d.rating.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`);
-  if (d.score !== null) nums.push(`reputação ${d.score}/100`);
   return [
     `*Resumo do dia · ${d.businessName}*`,
     `✅ Feito: ${done.length ? done.join("; ") : "nada sozinho hoje"}.`,
@@ -297,4 +297,17 @@ export function addLearned(list: Array<{ text: string; at: number }>, text: stri
   if (!clean) return list;
   const rest = list.filter((l) => l.text.toLowerCase() !== clean.toLowerCase());
   return [{ text: clean, at: now }, ...rest].slice(0, MAX_LEARNED);
+}
+
+const REVIEW_SOURCE: Record<string, string> = { google: "Google", ifood: "iFood", instagram: "Instagram", reclameaqui: "Reclame Aqui" };
+
+/**
+ * A4: aviso da autonomia de respostas. Hoje nenhuma resposta é publicada sozinha (a Escuta mostra
+ * "Aprovada · falta publicar"), então o aviso diz que ficou APROVADA e onde publicar, nunca "respondi".
+ */
+export function autoReplyNotice(type: AutonomyType, s: { rating?: number; source: string; replyDraft?: string }): string {
+  const what = type === "resposta_positiva" ? "um elogio" : "uma reclamação";
+  const where = REVIEW_SOURCE[s.source] ?? s.source;
+  const stars = typeof s.rating === "number" ? ` (${s.rating}★ no ${where})` : "";
+  return `✅ Deixei aprovada a resposta a ${what}${stars}: “${(s.replyDraft ?? "").slice(0, 160)}”\nFalta publicar: copie na Escuta e cole no ${where}.`;
 }

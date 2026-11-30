@@ -142,7 +142,7 @@ export function buildFaq(input: {
   if (input.hasWhatsapp)
     generated.push({
       question: food ? `Dá para pedir pelo WhatsApp?` : `Como falar com o ${name}?`,
-      answer: `Sim: pelo WhatsApp, no botão desta página. A mensagem já vai pronta.`,
+      answer: food ? `Sim: pelo WhatsApp, no botão desta página. A mensagem já vai pronta.` : `Pelo WhatsApp, no botão desta página. A mensagem já vai pronta.`,
     });
   if (input.hasIfood && food) generated.push({ question: `O ${name} está no iFood?`, answer: `Sim, o ${name} também atende pelo iFood.` });
   if (input.instagram) generated.push({ question: `Qual o Instagram do ${name}?`, answer: `É ${input.instagram}.` });

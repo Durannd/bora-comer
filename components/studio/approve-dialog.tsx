@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/convex/_generated/api";
 import { brtHour, formatWhenBr, parseWhenPtBr, whenRetryText, MAX_AHEAD_MS, MIN_LEAD_MS } from "@/convex/lib/schedule";
+import { nextOpenDay, openingHoursNote } from "@/convex/lib/copilot";
 import type { PostActions } from "./use-post-actions";
 
 type Step = { kind: "escolher" } | { kind: "agendar" } | { kind: "confirmar"; quando: "agora" | "sugerido" | number; label: string };
@@ -61,9 +62,14 @@ export function ApproveDialog({
   if (Number.isFinite(fromPicker)) {
     if (fromPicker < now + MIN_LEAD_MS) problem = "Esse horário já passou.";
     else if (fromPicker > now + MAX_AHEAD_MS) problem = "Dá para agendar até 60 dias pra frente.";
-    else chosen = { quando: fromPicker, label: `Agendar para ${formatWhenBr(fromPicker)}` };
+    else chosen = { quando: fromPicker, label: `Agendar para ${formatWhenBr(fromPicker)}${openingHoursNote(fromPicker, options?.hours)}` };
   } else if (parsed) {
-    if (parsed.kind === "at") chosen = { quando: parsed.at, label: `Agendar para ${formatWhenBr(parsed.at)}` };
+    if (parsed.kind === "at") {
+      // M10: "sábado" (sem hora) com a casa fechada vai para o próximo dia aberto, como no chat; com hora, só avisa.
+      const at = parsed.hasTime ? parsed.at : nextOpenDay(parsed.at, options?.hours);
+      const note = openingHoursNote(at, options?.hours, parsed.hasTime ? undefined : parsed.at);
+      chosen = { quando: at, label: `Agendar para ${formatWhenBr(at)}${note}` };
+    }
     else if (rescheduling && (parsed.kind === "agora" || parsed.kind === "sugerido"))
       problem = "Escreva o novo dia e a hora (para publicar já, use “Publicar agora” no post).";
     else if (parsed.kind === "agora") chosen = { quando: "agora", label: "Publicar agora" };

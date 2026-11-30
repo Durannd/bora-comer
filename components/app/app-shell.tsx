@@ -31,7 +31,7 @@ import { SectionTabs } from "@/components/app/section-tabs";
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
-import { selectBusiness, useMembership, useMyBusinesses } from "@/hooks/use-business";
+import { selectBusiness, useCan, useMembership, useMyBusinesses } from "@/hooks/use-business";
 import { errorMessage } from "@/lib/errors";
 import { hasLauncher as launcherOn, MOBILE_MAIN, SECTIONS, sectionFor, showsCycle, type SectionKey } from "@/lib/nav";
 import { cn } from "@/lib/utils";
@@ -364,6 +364,9 @@ function RunCycleButton({ businessId }: { businessId: Doc<"businesses">["_id"] }
   // Entre o clique e o primeiro registro da Maya existe um intervalo: segura o botão até o ciclo aparecer.
   const waitingStart = requestedAt !== null && !(latestMaya && latestMaya.startedAt >= requestedAt - 5000);
   const busy = waitingStart || mayaRunning;
+  // M7: "Atualizar dados" roda os agentes (agentes_rodar); quem não pode não vê um botão que falha.
+  const canRun = useCan("agentes_rodar");
+  if (!canRun) return null;
   return (
     <Button
       className="bg-ember hover:bg-ember/90 text-white"

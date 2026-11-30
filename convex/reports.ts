@@ -5,7 +5,7 @@ import type { BusinessContext } from "./businesses";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { tenantAction, tenantQuery, viewerOf, visibleToViewer } from "./lib/tenancy";
 import type { Doc } from "./_generated/dataModel";
-import { computeStats } from "./lib/stats";
+import type { StatsWithRatings } from "./lib/stats";
 import { reportHtml } from "./lib/reportHtml";
 
 export const list = tenantQuery({
@@ -36,15 +36,15 @@ export const sendWeekly = internalAction({
     const { business, signals, insights, trends }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
     const actions: Doc<"actions">[] = await ctx.runQuery(internal.reports.openActions, { businessId });
     const posts: Doc<"posts">[] = await ctx.runQuery(internal.reports.recentPosts, { businessId });
-    const stats = computeStats(signals);
+    // A9: a mesma nota das telas (oficial do canal), não a média das guardadas nem o score 0 a 100.
+    const stats: StatsWithRatings = await ctx.runQuery(internal.signals.statsFor, { businessId });
     // REPORT_DEFAULT_TO é da equipe: só vale para a demo (relatório de um cliente nunca cai em outra caixa).
     const recipient = to || business.reportEmail || (business.isDemo ? process.env.REPORT_DEFAULT_TO : "") || "";
-    const subject = `${business.name}: score ${stats.score}/100 e ${actions.length} ações para esta semana`;
+    const subject = `${business.name}: ${actions.length} ${actions.length === 1 ? "ação" : "ações"} para esta semana`;
     const html = reportHtml({
       businessName: business.name,
-      score: stats.score,
-      averageRating: stats.averageRating,
-      totalSignals: stats.total,
+      rating: stats.headline?.rating ?? null,
+      totalSignals: signals.filter((s) => !s.competitorId).length,
       insights,
       actions,
       trends: trends.filter((t) => t.status === "ativa").sort((a, b) => b.score - a.score),

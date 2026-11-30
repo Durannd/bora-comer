@@ -2,7 +2,8 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { defaultDelegate, ensureWhy, markDelegatedStep, type DelegateAgent } from "./lib/plan";
+import { defaultDelegate, delegateCap, ensureWhy, markDelegatedStep, type DelegateAgent } from "./lib/plan";
+import { can, deniedMessage } from "./lib/permissions";
 import { plural } from "../lib/plural";
 import { libraryProblem, toUserError } from "./lib/protect";
 import { needsYouSignal } from "./lib/triage";
@@ -265,9 +266,12 @@ export const delegate = docAction(
     const agent = a.delegateTo === undefined ? defaultDelegate(a.kind) : a.delegateTo;
     if (!agent) {
       throw new ConvexError(
-        "Essa é com você: é mudança na operação. Use “Virar ordem de serviço” para passar à equipe, ou pergunte ao Assistente.",
+        "Essa é com você: é mudança na operação. Marque os passos aqui ou pergunte ao Assistente.",
       );
     }
+    // M6: "Fazer por mim" não abre a porta que o papel não tem (Novo post, Escuta, rodar agentes).
+    const cap = delegateCap(agent);
+    if (!can(ctx.tenant.role, cap)) throw new ConvexError(deniedMessage(ctx.tenant.role, cap));
     // Repetir só é bloqueado para quem já recebeu o roteiro (na demo, o de outro convidado é privado dele).
     if (agent === "nina" && a.delegatedAt && visibleToViewer(a.delegatedByUserId, ctx.tenant.userId))
       throw new ConvexError("A Nina já deixou o roteiro desta ação pronto. Veja em Posts.");

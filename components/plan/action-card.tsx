@@ -13,13 +13,14 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { actionMinutes, actionXp, BUCKET_LABEL, bucketOf, formatMinutes } from "@/convex/lib/plan";
+import { RoleNote } from "@/components/app/role-note";
+import { actionMinutes, actionXp, BUCKET_LABEL, bucketOf, delegateCap, formatMinutes } from "@/convex/lib/plan";
+import { useCan } from "@/hooks/use-business";
 import { AGENTS, SOURCE_LABEL } from "@/lib/agents";
 import { plainText, splitPrinciples } from "@/lib/plain-text";
 import { cn } from "@/lib/utils";
 import { celebrate } from "./celebrate";
 import { delegateOf, KIND_ICON, KIND_TONE, type PlanAction } from "./types";
-import { WorkOrderSheet } from "./work-order-sheet";
 import { errorMessage } from "@/lib/errors";
 
 /** `actions.delegate` pode devolver só a mensagem ou `{ message, href? }`. */
@@ -85,10 +86,13 @@ export function ActionCard({
   const [delegating, setDelegating] = useState(false);
   const [watchSince, setWatchSince] = useState<number | null>(null);
   const [completing, setCompleting] = useState(false);
-  const [osOpen, setOsOpen] = useState(false);
 
   const Icon = KIND_ICON[a.kind];
   const agent = delegateOf(a);
+  // M6: sem a permissão do agente, no lugar do botão vai a linha dizendo quem pode.
+  const delegateNeeds = agent ? delegateCap(agent) : "acoes_gerir";
+  const canManage = useCan("acoes_gerir");
+  const canDelegate = useCan(delegateNeeds) && canManage;
   const steps = a.steps ?? [];
   const stepsDone = steps.filter((s) => s.done).length;
   const allSteps = steps.length > 0 && stepsDone === steps.length;
@@ -260,7 +264,7 @@ export function ActionCard({
                     <Checkbox
                       id={id}
                       checked={s.done}
-                      disabled={a.workOrderStatus === "verificada"}
+                      disabled={a.workOrderStatus === "verificada" || !canManage}
                       onCheckedChange={() => void toggleStep({ actionId: a._id, index: i }).catch((e) => toast.error(errorText(e)))}
                       className="data-[state=checked]:border-basil data-[state=checked]:bg-basil touch-hit size-5"
                     />
@@ -300,6 +304,8 @@ export function ActionCard({
               <CheckCircle2 /> {delegatedLabel(a.delegateHref)}
             </Link>
           </Button>
+        ) : agent && !done && !canDelegate ? (
+          <RoleNote cap={canManage ? delegateNeeds : "acoes_gerir"} className="min-h-11" />
         ) : agent && !done ? (
           <Button variant="outline" onClick={runDelegate} disabled={delegating} className="min-h-11">
             {delegating ? <Loader2 className="animate-spin" /> : <Bot />}
@@ -311,10 +317,6 @@ export function ActionCard({
               <ClipboardList /> Ver OS #{a.workOrderNumber}
             </Link>
           </Button>
-        ) : a.kind === "operacional" && !done ? (
-          <Button variant="outline" onClick={() => setOsOpen(true)} className="min-h-11">
-            <ClipboardList /> Virar ordem de serviço
-          </Button>
         ) : (
           <span className="hidden sm:block" />
         )}
@@ -324,7 +326,9 @@ export function ActionCard({
         <Button
           ref={doneRef}
           onClick={complete}
-          disabled={completing}
+          // M7: concluir/reabrir exige acoes_gerir no servidor.
+          disabled={completing || !canManage}
+          title={canManage ? undefined : "Seu papel não permite marcar ações do plano"}
           className={cn(
             "min-h-11 text-white",
             done ? "bg-stone-500 hover:bg-stone-600" : "bg-basil hover:bg-basil/90",
@@ -335,7 +339,6 @@ export function ActionCard({
           {done ? "Reabrir" : "Concluir"}
         </Button>
       </div>
-      {osOpen && <WorkOrderSheet action={a} businessId={businessId} open={osOpen} onOpenChange={setOsOpen} />}
     </article>
   );
 }

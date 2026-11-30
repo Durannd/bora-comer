@@ -1,9 +1,11 @@
 "use client";
 
 import { useMutation } from "convex/react";
+import { toast } from "sonner";
 import { CheckCircle2, Circle, Clock } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { actionMinutes, BUCKET_LABEL, formatMinutes, groupByBucket, type Bucket } from "@/convex/lib/plan";
+import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { celebrate } from "./celebrate";
 import { KIND_ICON, KIND_TONE, type PlanAction } from "./types";
@@ -55,7 +57,10 @@ export function PlanBoard({ actions, onOpen }: { actions: PlanAction[]; onOpen: 
                       type="button"
                       onClick={(e) => {
                         const el = e.currentTarget;
-                        void toggle({ actionId: a._id }).then(() => !done && celebrate(el));
+                        // M7: o papel sem permissão (ou falha de rede) vê o motivo, não um clique mudo.
+                        void toggle({ actionId: a._id })
+                          .then(() => !done && celebrate(el))
+                          .catch((error) => toast.error(errorMessage(error)));
                       }}
                       className="grid size-11 shrink-0 place-items-center rounded-lg -m-1.5"
                       aria-pressed={done}

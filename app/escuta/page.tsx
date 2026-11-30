@@ -117,7 +117,8 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
   async function undo(batchId: string) {
     try {
       const { restored } = await undoBatch({ businessId: business._id, batchId });
-      toast.success(`${restored} ${restored === 1 ? "aprovação desfeita" : "aprovações desfeitas"}`);
+      if (restored) toast.success(`${restored} ${restored === 1 ? "aprovação desfeita" : "aprovações desfeitas"}`);
+      else toast.info("Esse lote já tinha sido desfeito.");
       setLastBatch(null);
     } catch (error) {
       toast.error(errorMessage(error));
@@ -605,8 +606,9 @@ function SignalCard({
                               label: "Desfazer",
                               onClick: async () => {
                                 try {
-                                  await undoBatch({ businessId: signal.businessId, batchId });
-                                  toast.success("Aprovação desfeita: a resposta voltou para o rascunho");
+                                  const { restored } = await undoBatch({ businessId: signal.businessId, batchId });
+                                  if (restored) toast.success("Aprovação desfeita: a resposta voltou para o rascunho");
+                                  else toast.info("Essa aprovação já tinha sido desfeita.");
                                 } catch (error) {
                                   toast.error(errorMessage(error));
                                 }

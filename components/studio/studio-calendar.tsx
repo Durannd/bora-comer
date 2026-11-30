@@ -19,8 +19,8 @@ const monthOf = (key: DayKey) => MONTH[Number(key.slice(5, 7)) - 1];
 
 function rangeLabel(first: DayKey, last: DayKey): string {
   return monthOf(first) === monthOf(last)
-    ? `${dayNum(first)} – ${dayNum(last)} de ${monthOf(last)}`
-    : `${dayNum(first)} de ${monthOf(first)} – ${dayNum(last)} de ${monthOf(last)}`;
+    ? `${dayNum(first)} a ${dayNum(last)} de ${monthOf(last)}`
+    : `${dayNum(first)} de ${monthOf(first)} a ${dayNum(last)} de ${monthOf(last)}`;
 }
 
 type Props = {

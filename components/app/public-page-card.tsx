@@ -11,6 +11,8 @@ import type { Doc } from "@/convex/_generated/dataModel";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/plural";
 import { cn } from "@/lib/utils";
+import { RoleNote } from "@/components/app/role-note";
+import { useCan } from "@/hooks/use-business";
 
 /**
  * "Sua página para IA e Google": a plataforma publica por você uma página com nome, bairro, destaques,
@@ -22,6 +24,8 @@ export function PublicPageCard({ business, className }: { business: Doc<"busines
   const publishFaq = useMutation(api.businesses.publishFaq);
   const ensureBio = useMutation(api.links.ensureBio);
   const [busy, setBusy] = useState<null | "page" | "faq" | "bio">(null);
+  // M7: publicar página/FAQ e o botão de WhatsApp exigem conteudo_criar no servidor.
+  const canPublish = useCan("conteudo_criar");
 
   async function run(kind: "page" | "faq" | "bio", task: () => Promise<string>) {
     setBusy(kind);
@@ -89,8 +93,9 @@ export function PublicPageCard({ business, className }: { business: Doc<"busines
             {status.faqDraft > 0 && ` · ${plural(status.faqDraft, "esperando publicação", "esperando publicação")}`}
           </p>
 
+          {!canPublish && (!status.active || status.faqDraft > 0) && <RoleNote cap="conteudo_criar" />}
           <div className="flex flex-wrap gap-2 max-md:[&_button]:min-h-11">
-            {!status.active && (
+            {canPublish && !status.active && (
               <Button
                 className="bg-ember hover:bg-ember/90 text-white"
                 disabled={busy !== null}
@@ -104,7 +109,7 @@ export function PublicPageCard({ business, className }: { business: Doc<"busines
                 {busy === "page" ? <Loader2 className="animate-spin" /> : <Globe />} Publicar página
               </Button>
             )}
-            {status.faqDraft > 0 && (
+            {canPublish && status.faqDraft > 0 && (
               <Button
                 variant={status.active ? "default" : "outline"}
                 className={status.active ? "bg-ember hover:bg-ember/90 text-white" : undefined}
@@ -119,7 +124,7 @@ export function PublicPageCard({ business, className }: { business: Doc<"busines
                 {busy === "faq" ? <Loader2 className="animate-spin" /> : <FileText />} Publicar FAQ
               </Button>
             )}
-            {status.active && !status.whatsappLink && (status.hasWhatsapp || business.isDemo) && (
+            {canPublish && status.active && !status.whatsappLink && (status.hasWhatsapp || business.isDemo) && (
               <Button
                 variant="outline"
                 disabled={busy !== null}

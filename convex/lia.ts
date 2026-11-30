@@ -120,7 +120,7 @@ export const run = internalAction({
               items: Array<{ index: number; sentiment: "positivo" | "neutro" | "negativo"; themes: string[]; replyDraft?: string }>;
             }>({
               system: `Você é Lia, analista de escuta do negócio ${business.name} (${business.niche}, ${business.city}). Classifique cada sinal por sentimento e temas.${themePromptHint(business.niche)} Para avaliações e comentários do PRÓPRIO negócio (sem "concorrente": true) escreva replyDraft. ${EXCERPT_RULE} ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp, niche: business.niche, name: business.name })}
-Para concorrentes, sem replyDraft.${knowledgeBlock(knowledge)}`,
+Para concorrentes, sem replyDraft.${knowledgeBlock(knowledge, { serviceRules: true })}`,
               parts: [
                 {
                   text: JSON.stringify(
@@ -216,7 +216,7 @@ export const draftPending = internalAction({
       const { value: drafts, usedLlm } = await withFallback(
         async () => {
           const out = await geminiJson<{ items: Array<{ index: number; replyDraft: string }> }>({
-            system: `Você é Lia, do negócio ${business.name} (${business.niche}, ${business.city}). Para cada avaliação negativa do próprio negócio escreva replyDraft. ${EXCERPT_RULE} ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp, niche: business.niche, name: business.name })}${knowledgeBlock(knowledge)}`,
+            system: `Você é Lia, do negócio ${business.name} (${business.niche}, ${business.city}). Para cada avaliação negativa do próprio negócio escreva replyDraft. ${EXCERPT_RULE} ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp, niche: business.niche, name: business.name })}${knowledgeBlock(knowledge, { serviceRules: true })}`,
             parts: [{ text: JSON.stringify(
                   batch.map((s, index) => ({
                     index,

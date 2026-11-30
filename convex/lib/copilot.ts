@@ -275,7 +275,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "editar_post",
     description:
-      'Edita um post que ainda não foi publicado, UMA mudança por chamada (para várias, chame várias vezes no mesmo turno). Roda direto, sem cartão, e o dono vê o antes e depois. Use para: texto que aparece num slide/cena (`onde` + `texto`, ou `tirar_texto`), título do post (`titulo`), hashtags (`hashtags_por` / `hashtags_tirar`), chamada/canal ("manda pro iFood em vez do WhatsApp": `chamada_canal`, e `chamada_texto` se ele disser o texto), trocar a foto/vídeo de um slide pela descrição (`onde` + `foto`: "a do entregador"), mudar a ordem (`onde` + `mover_para`), tirar um slide/cena (`onde` + `remover`) e deixar o Reel mais curto (`encurtar`). Legenda continua em editar_legenda; estilo em mudar_estilo.',
+      'Edita um post que ainda não foi publicado, UMA mudança por chamada (para várias, chame várias vezes no mesmo turno). Roda direto, sem cartão, e o dono vê o antes e depois. Use para: texto que aparece num slide/cena (`onde` + `texto`, ou `tirar_texto`), título do post (`titulo`), hashtags (`hashtags_por` / `hashtags_tirar`), chamada/canal ("manda pro direct em vez do WhatsApp": `chamada_canal`, e `chamada_texto` se ele disser o texto), trocar a foto/vídeo de um slide pela descrição (`onde` + `foto`: "a do entregador"), mudar a ordem (`onde` + `mover_para`), tirar um slide/cena (`onde` + `remover`) e deixar o Reel mais curto (`encurtar`). Legenda continua em editar_legenda; estilo em mudar_estilo.',
     parameters: obj(
       {
         post_id: str("id do post."),
@@ -283,7 +283,7 @@ export const TOOLS: ToolDef[] = [
         texto: str("Texto novo que aparece na tela desse slide/cena, como o dono pediu."),
         tirar_texto: bool("true para tirar o texto desse slide/cena."),
         titulo: str("Título novo do post."),
-        hashtags_por: str("Hashtags para pôr, separadas por espaço (ex.: #smashburger #curitiba)."),
+        hashtags_por: str("Hashtags para pôr, separadas por espaço (ex.: #novidade #curitiba)."),
         hashtags_tirar: str("Hashtags para tirar, separadas por espaço."),
         chamada_canal: str("Canal da chamada para ação.", ["whatsapp", "ifood", "instagram", "site"]),
         chamada_texto: str("Texto da chamada, só se o dono disse."),
@@ -476,7 +476,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "adicionar_concorrente",
     description:
-      "Cadastra um concorrente para o Theo acompanhar. Chame quando o dono citar um concorrente novo ('fica de olho na Brasa Burger').",
+      "Cadastra um concorrente para o Theo acompanhar. Chame quando o dono citar um concorrente novo ('fica de olho na loja da esquina').",
     parameters: obj(
       {
         nome: str("Nome do concorrente."),
@@ -526,7 +526,7 @@ const T5_RULES = [
 
 // QA-T6: editar o post inteiro pela conversa (o servidor aplica e mostra o antes e depois).
 const T6_RULES = [
-  'Pedido claro de mudar um post ("muda o texto do 2º slide", "tira a hashtag X", "troca a foto do segundo pela do entregador", "manda pro iFood", "tira o 3º slide", "põe o 2º em primeiro", "deixa o reel mais curto", "muda o título"): chame editar_post na hora, sem perguntar antes; um pedido com várias mudanças = várias chamadas no mesmo turno (e aprovar_post por último, se ele pediu para aprovar). Legenda: editar_legenda; "deixa mais curto" num carrossel ou foto = legenda mais curta (editar_legenda com a legenda inteira).',
+  'Pedido claro de mudar um post ("muda o texto do 2º slide", "tira a hashtag X", "troca a foto do segundo pela do entregador", "manda pro direct", "tira o 3º slide", "põe o 2º em primeiro", "deixa o reel mais curto", "muda o título"): chame editar_post na hora, sem perguntar antes; um pedido com várias mudanças = várias chamadas no mesmo turno (e aprovar_post por último, se ele pediu para aprovar). Legenda: editar_legenda; "deixa mais curto" num carrossel ou foto = legenda mais curta (editar_legenda com a legenda inteira).',
   'Mudar o formato ("transforma em carrossel") = mudar_formato; "refaz a cena 3" = refazer_cena. Esses dois gastam orçamento e pedem confirmação no cartão.',
   "Post publicado não muda por aqui: explique que o Instagram só deixa editar a legenda no próprio app e ofereça fazer um post novo. Post agendado: pode editar, ele continua agendado no mesmo horário.",
   "Nunca escreva para o dono nome de ferramenta, campo ou instrução interna (nada com sublinhado ou entre crases): diga em palavras simples o que fez ou o que falta.",
@@ -963,7 +963,14 @@ export function threadTitle(text: string): string {
 
 // ---------- Comparação de notas (mesma regra da tela Mercado) ----------
 
-export type SourceRating = { source: string; total: number; averageRating: number | null };
+/** `rating`/`official`: a nota das telas (lib/stats.withOfficialRatings); sem elas, a média das guardadas. */
+export type SourceRating = {
+  source: string;
+  total: number;
+  averageRating: number | null;
+  rating?: number | null;
+  official?: { count: number } | null;
+};
 export type CompetitorRating = { name: string; rating: number; reviewCount: number; origin?: string };
 
 /** Concorrente/criador de exemplo (seed da demo), nunca dado real. */
@@ -979,8 +986,11 @@ export const MIN_RELIABLE_REVIEWS = 30;
  */
 export function fairRatingComparison(ownName: string, bySource: SourceRating[], competitors: CompetitorRating[]) {
   const google = bySource.find((b) => b.source === "google");
+  // A9: a mesma nota da Hoje e do Mercado (oficial do Google quando há leitura), não só a média das guardadas.
+  const ownNota = google ? (google.rating !== undefined ? google.rating : google.averageRating) : null;
+  const ownCount = google?.official?.count ?? google?.total ?? 0;
   const rows = [
-    ...(google?.averageRating != null ? [{ nome: ownName, nota: google.averageRating, avaliacoes: google.total, voce: true }] : []),
+    ...(ownNota != null ? [{ nome: ownName, nota: ownNota, avaliacoes: ownCount, voce: true }] : []),
     ...competitors
       .filter((c) => c.rating > 0)
       .map((c) => ({
@@ -996,7 +1006,7 @@ export function fairRatingComparison(ownName: string, bySource: SourceRating[], 
     .map((r) => ({ ...r, ...(r.avaliacoes < MIN_RELIABLE_REVIEWS ? { amostra_pequena: true } : {}) }));
   return {
     base: "nota no Google para todos, com o número de avaliações (mesma regra da tela Mercado)",
-    ...(google?.averageRating == null ? { observacao: "o negócio ainda não tem avaliações do Google: não dá para comparar a nota" } : {}),
+    ...(ownNota == null ? { observacao: "o negócio ainda não tem avaliações do Google: não dá para comparar a nota" } : {}),
     ranking: rows.slice(0, 12),
     ...(rows.some((r) => r.amostra_pequena) ? { aviso: `com menos de ${MIN_RELIABLE_REVIEWS} avaliações a nota ainda oscila muito` } : {}),
     ...(rows.some((r) => "exemplo" in r && r.exemplo)

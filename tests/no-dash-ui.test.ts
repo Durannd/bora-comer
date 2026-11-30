@@ -33,7 +33,9 @@ function dashedStrings(file: string): string[] {
       ts.isJsxText(node)
     ) {
       const t = node.text;
-      if (/[—–]/.test(t) && !/^\s*[—–]\s*$/.test(t)) {
+      // "—" sozinho só vale como valor vazio (string/JSX); entre substituições (`${a} — ${b}`) é travessão (M4).
+      const lone = /^\s*[—–]\s*$/.test(t) && !ts.isTemplateMiddle(node);
+      if (/[—–]/.test(t) && !lone) {
         const { line } = src.getLineAndCharacterOfPosition(node.getStart(src));
         found.push(`${path.relative(ROOT, file)}:${line + 1}: ${t.trim().slice(0, 80)}`);
       }

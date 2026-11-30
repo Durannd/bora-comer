@@ -352,7 +352,7 @@ export function dossieToPrompt(d: Dossie, max = 2500): string {
     lines.push(
       `AVALIAÇÕES: elogios ${d.avaliacoes.elogios.map((e) => `${e.tema} (${e.count})`).join(", ") || "—"}; reclamações ${d.avaliacoes.reclamacoes.map((e) => `${e.tema} (${e.count})`).join(", ") || "—"}`,
     );
-  if (d.tendencias.length) lines.push(`TENDÊNCIAS: ${d.tendencias.map((t) => `${t.label} — ${t.angle}`).join(" | ")}`);
+  if (d.tendencias.length) lines.push(`TENDÊNCIAS: ${d.tendencias.map((t) => `${t.label}: ${t.angle}`).join(" | ")}`);
   const b = d.benchmarks;
   lines.push(
     `BENCHMARK: nota ${b.nota ?? "—"} vs concorrentes ${b.notaMediaConcorrentes ?? "—"}; posts/semana ${b.postsPorSemana} vs ${b.postsPorSemanaConcorrentes ?? "—"}; cliques WhatsApp 30d ${d.links.clicks30d}`,

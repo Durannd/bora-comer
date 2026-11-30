@@ -226,7 +226,9 @@ export const ensureSlides = internalMutation({
     let slides = post.slides as Slide[] | undefined;
     let aspect = post.aspect ?? "4:5";
     if (!slides?.length) {
-      if (post.status !== "rascunho" && post.status !== "aprovacao") throw new ConvexError("Só dá para gerar slides antes de aprovar.");
+      // A10: aprovado fora do site (agendado) ainda gera as imagens antes do horário.
+      if (post.status !== "rascunho" && post.status !== "aprovacao" && post.status !== "agendado")
+        throw new ConvexError("Só dá para gerar slides antes de publicar.");
       // O tipo da mídia decide o quadro do vídeo (frameAt), como no Estúdio.
       const takes = await Promise.all(
         post.takes.map(async (t) => ({ ...t, kind: (await ctx.db.get(t.mediaId))?.kind === "video" ? ("video" as const) : ("image" as const) })),

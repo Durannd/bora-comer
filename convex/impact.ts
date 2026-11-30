@@ -4,6 +4,7 @@
 import type { Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { tenantQuery } from "./lib/tenancy";
+import { needsYouSignal } from "./lib/triage";
 
 export const MINUTES = {
   lerAvaliacao: 1,
@@ -70,7 +71,8 @@ export async function workSavedData(ctx: QueryCtx, businessId: Id<"businesses">)
     totalMinutes,
     sources,
     approvedReplies: approved,
-    pendingReplies: own.filter((s) => s.replyDraft && s.replyStatus !== "aprovada").length,
+    // M11: o mesmo número da Hoje/Escuta ("precisa de você"), não uma contagem própria.
+    pendingReplies: own.filter(needsYouSignal).length,
   };
 }
 

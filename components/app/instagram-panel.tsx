@@ -15,6 +15,7 @@ import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Indicator } from "./indicator";
+import { useCan } from "@/hooks/use-business";
 
 const FORMAT_LABEL = { reel: "Reels", carrossel: "Carrosséis", foto: "Fotos" } as const;
 const n = (x: number) => x.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
@@ -52,6 +53,8 @@ function Tile({ label, value, children }: { label: string; value: string; childr
 export function InstagramPanel({ businessId }: { businessId: Id<"businesses"> }) {
   const data = useQuery(api.instagram.latest, { businessId });
   const syncNow = useAction(api.instagram.syncNow);
+  // M7: sincronizar exige coleta_rodar no servidor.
+  const canSync = useCan("coleta_rodar");
   const [busy, setBusy] = useState(false);
 
   async function refresh() {
@@ -66,7 +69,7 @@ export function InstagramPanel({ businessId }: { businessId: Id<"businesses"> })
     }
   }
 
-  const action = data?.connected ? (
+  const action = data?.connected && canSync ? (
     <Button size="sm" variant="outline" onClick={refresh} disabled={busy}>
       {busy ? <Loader2 className="animate-spin" /> : <RefreshCw />} Atualizar
     </Button>

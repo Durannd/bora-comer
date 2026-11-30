@@ -114,7 +114,7 @@ function Config({ business }: { business: Doc<"businesses"> }) {
               <Field label="Bairro">
                 <Input value={form.neighborhood} onChange={set("neighborhood")} />
               </Field>
-              <Field label="WhatsApp de atendimento e pedidos">
+              <Field label="WhatsApp de atendimento">
                 <Input value={form.whatsapp} onChange={set("whatsapp")} />
               </Field>
               <Field label="Público" wide>

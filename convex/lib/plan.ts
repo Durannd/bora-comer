@@ -1,5 +1,6 @@
 // Plano da semana "imersivo": regras puras de progresso, XP, sequência semanal e agrupamento.
 // Sem imports de runtime — usado pelo Convex (Maya) e pela UI.
+import type { Capability } from "./permissions";
 
 export type PlanKind = "operacional" | "conteudo" | "reputacao";
 export type DelegateAgent = "lia" | "nina" | "davi" | "theo" | "radar" | "vera";
@@ -140,6 +141,14 @@ export function groupByBucket<T extends PlanActionLike>(actions: T[]): Record<Bu
   return out;
 }
 
+/**
+ * M6: o que o papel precisa poder para "Fazer por mim" com este agente (além de acoes_gerir): o mesmo que
+ * o pedido direto exigiria (Novo post, Escuta, rodar agentes).
+ */
+export function delegateCap(agent: DelegateAgent): Capability {
+  return agent === "nina" ? "conteudo_criar" : agent === "lia" ? "avaliacoes_responder" : "agentes_rodar";
+}
+
 /** Quem pode fazer por você, quando a Maya não indicou. Operação é com o dono. */
 export function defaultDelegate(kind: PlanKind): DelegateAgent | null {
   return kind === "conteudo" ? "nina" : kind === "reputacao" ? "lia" : null;
@@ -209,8 +218,8 @@ export function ensureWhy(
 
 export const FALLBACK_WHY: Record<PlanKind, string> = {
   operacional: "Corrige o que mais aparece nas reclamações recentes",
-  conteudo: "Manter o perfil ativo com a sua mídia real traz pedido direto",
-  reputacao: "Avaliação negativa sem resposta pesa para quem está decidindo onde pedir",
+  conteudo: "Manter o perfil ativo com a sua mídia real traz cliente direto",
+  reputacao: "Avaliação negativa sem resposta pesa para quem está decidindo",
 };
 
 const AGENT_NAME: Record<DelegateAgent, string> = { lia: "lia", nina: "nina", davi: "davi", theo: "theo", radar: "radar", vera: "vera" };

@@ -22,6 +22,8 @@ import {
   publishTextOf,
   reelPayload,
   basicCounts,
+  feedImagesMissing,
+  instagramErrorText,
   type PublishPlan,
   type RawMedia,
 } from "./lib/instagram";
@@ -65,6 +67,7 @@ import {
   type PromiseCheck,
   type PromiseFinding,
 } from "./lib/promiseGuard";
+import { openingHoursNote } from "./lib/copilot";
 
 const takeValidator = v.object({ mediaId: v.id("media"), start: v.number(), end: v.number(), overlay: v.string() });
 
@@ -443,6 +446,13 @@ export async function approvePost(
       await ctx.db.patch(postId, { serverRender: { ...(post.serverRender ?? {}), ...startAttempt("reel", Date.now(), post.serverRender) } });
       await ctx.scheduler.runAfter(0, internal.render.requestReelRender, { postId });
     }
+  } else if (feedImagesMissing(post) && serverRenderConfigured()) {
+    // A10: foto/carrossel aprovado fora do site (chat, Telegram, WhatsApp, autonomia) sem os JPEGs com o
+    // texto: o servidor gera as imagens e a publicação espera (igual ao MP4 do Reel acima).
+    if (!renderInFlight(post.serverRender, Date.now())) {
+      await ctx.db.patch(postId, { serverRender: { ...(post.serverRender ?? {}), ...startAttempt("slides", Date.now(), post.serverRender) } });
+      await ctx.scheduler.runAfter(0, internal.render.requestSlidesRender, { postId });
+    }
   }
   // "Publicar agora": um disparo só, manual (o claimPublish é atômico: nunca publica duas vezes).
   if (opts.now) await ctx.scheduler.runAfter(0, internal.posts.publish, { postId, manual: true });
@@ -480,7 +490,9 @@ export async function approveWithChoice(
       return `aprovado e ${nowText}`;
     }
     const { scheduledFor } = await approvePost(ctx, post, { ...(typeof choice === "number" ? { at: choice } : {}), owner });
-    return `aprovado e agendado para ${formatWhenBr(scheduledFor)}; eu aviso aqui quando sair`;
+    // M10: horário escolhido pelo dono com a casa fechada não é bloqueado, mas o retorno avisa.
+    const note = typeof choice === "number" ? openingHoursNote(scheduledFor, await businessHours(ctx, post.businessId)) : "";
+    return `aprovado e agendado para ${formatWhenBr(scheduledFor)}${note}; eu aviso aqui quando sair`;
   }
   if (post.status === "publicando") throw new ConvexError("Esse post já está saindo agora.");
   if (post.status !== "agendado") throw new ConvexError(post.status === "publicado" ? "Esse post já foi publicado." : "Esse post já saiu da fila.");
@@ -494,7 +506,8 @@ export async function approveWithChoice(
   }
   if (choice === "sugerido") return `esse post já está agendado para ${formatWhenBr(post.scheduledFor)}`;
   await reschedulePost(ctx, post, choice, owner);
-  return `reagendado para ${formatWhenBr(choice)}; eu aviso aqui quando sair`;
+  const note = openingHoursNote(choice, await businessHours(ctx, post.businessId));
+  return `reagendado para ${formatWhenBr(choice)}${note}; eu aviso aqui quando sair`;
 }
 
 /** Muda o horário de um post (agendado: novo disparo; o antigo vê o horário mudado e não publica). */
@@ -514,7 +527,9 @@ export const approvalOptions = postQuery({
   handler: async (ctx) => {
     if (!visibleToViewer(ctx.doc.createdByUserId, ctx.tenant.userId)) throw new ConvexError("Item não encontrado.");
     const slot = await suggestedSlot(ctx, ctx.doc);
-    return { suggestedAt: slot.at, reason: slot.reason ?? null, label: formatWhenBr(slot.at), status: ctx.doc.status };
+    // M10: o diálogo do site usa o horário de funcionamento para "sábado" sem hora e para o aviso de fechado.
+    const hours = await businessHours(ctx, ctx.doc.businessId);
+    return { suggestedAt: slot.at, reason: slot.reason ?? null, label: formatWhenBr(slot.at), status: ctx.doc.status, hours };
   },
 });
 
@@ -536,6 +551,16 @@ export const reject = postMutation({
   args: {},
   handler: async (ctx) => {
     assertPostVisible(ctx);
+    // M8: alguém já aprovou/publicou (outra aba, Telegram, WhatsApp): não diz "rejeitado" sem rejeitar.
+    if (ctx.doc.status === "rejeitado") return;
+    if (ctx.doc.status !== "aprovacao")
+      throw new ConvexError(
+        ctx.doc.status === "publicado"
+          ? "Esse post já foi publicado, então não dá mais para rejeitar."
+          : ctx.doc.status === "agendado" || ctx.doc.status === "publicando"
+            ? "Esse post já foi aprovado por alguém e saiu da fila. Para tirar do agendamento, use Desagendar."
+            : "Esse post não está mais esperando aprovação.",
+      );
     await rejectPost(ctx, ctx.doc);
   },
 });
@@ -956,7 +981,9 @@ export const publish = internalAction({
     if (!(await ctx.runMutation(internal.posts.claimPublish, { postId }))) return;
     // Com render externo em andamento (Shotstack ou o MP4 do servidor, L20), espera o vídeo ficar pronto (até ~10 min).
     const reelPending = post.format === "reel" && post.render.status !== "pronto" && renderInFlight(post.serverRender, Date.now());
-    if (post.render.status === "renderizando" || reelPending) {
+    // A10: idem para os JPEGs do feed gerados no servidor depois de aprovar fora do site.
+    const slidesPending = feedImagesMissing(post) && post.serverRender?.kind === "slides" && renderInFlight(post.serverRender, Date.now());
+    if (post.render.status === "renderizando" || reelPending || slidesPending) {
       await ctx.runMutation(internal.posts.patchInternal, { postId, status: "agendado" });
       await ctx.scheduler.runAfter(60000, internal.posts.publish, { postId, manual });
       return;
@@ -1172,14 +1199,24 @@ export const publish = internalAction({
           text: `✅ Publiquei sozinho no Instagram: *“${post.title}”* (${label}).`,
         });
     } catch (error) {
-      const message = (error as Error).message.slice(0, 300);
+      const raw = (error as Error).message.slice(0, 300);
+      // M2: o dono lê o motivo traduzido (Posts, Hoje, chat); o erro cru fica só no log da execução.
+      const message = instagramErrorText(raw);
       await ctx.runMutation(internal.posts.patchInternal, {
         postId,
         status: "agendado",
         publishBlock: { reason: message, at: Date.now() },
       });
-      await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: message });
-      await tellOwner("falhou", { reason: message.slice(0, 160) }).catch(() => undefined);
+      await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: raw });
+      if (post.ownerChoice?.threadId) await tellOwner("falhou", { reason: message.slice(0, 200) }).catch(() => undefined);
+      // M2: falha da autonomia (ninguém escolheu o horário) também avisa quem recebe os avisos.
+      else
+        await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {
+          businessId: post.businessId,
+          kind: "ok",
+          text: `⚠️ O post *“${post.title}”* não saiu no Instagram: ${message}. Ele continua agendado; veja em Posts.`,
+          postId,
+        });
     }
   },
 });

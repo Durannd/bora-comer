@@ -54,9 +54,9 @@ async function createLink(ctx: MutationCtx, tenant: Pick<Tenant, "business" | "u
     if (live >= DEMO_LINK_CAP) throw new ConvexError("A demo já tem links demais. Use os que já existem.");
   }
   const code = await uniqueCode(ctx);
-  let message = linkMessage({ origin: input.origin, title: input.title, code });
+  let message = linkMessage({ origin: input.origin, title: input.title, code, niche: business.niche });
   // A mensagem não pode prometer o que a casa não oferece (ex.: título com "promoção" sem oferta cadastrada).
-  if (inventedPromises(message, await profileText(ctx, business)).length) message = linkMessage({ origin: "bio", code });
+  if (inventedPromises(message, await profileText(ctx, business)).length) message = linkMessage({ origin: "bio", code, niche: business.niche });
   const id = await ctx.db.insert("trackedLinks", {
     businessId: business._id,
     code,

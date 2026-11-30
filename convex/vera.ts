@@ -11,6 +11,8 @@ import { isExampleRun } from "./lib/demoExamples";
 import { geminiGrounded, geminiJson, hasGemini } from "./lib/gemini";
 import { guardPlanItem, inventedPromises, type GuardablePlanItem } from "./lib/guards";
 import { profileTextOf } from "./lib/instagram";
+import { isServiceRule } from "./lib/serviceRule";
+import { noDashes } from "./lib/writingStyle";
 import { consumeBudget, libraryProblem, toUserError } from "./lib/protect";
 import { docMutation, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
 import { isFoodNiche, offerNoun } from "./lib/niche";
@@ -111,7 +113,8 @@ export const upsertFaq = internalMutation({
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
       .collect();
     const found = rows.find((r) => r.question.trim().toLowerCase() === question.trim().toLowerCase());
-    const patch = { answer, updatedAt: Date.now(), ...(postId ? { postId } : {}) };
+    // M4: a resposta vai para /n/[slug], llms.txt e JSON-LD: sem travessão.
+    const patch = { answer: noDashes(answer), updatedAt: Date.now(), ...(postId ? { postId } : {}) };
     if (found) {
       // Resposta já publicada pelo dono não volta a rascunho sozinha: só ganha o post novo.
       await ctx.db.patch(found._id, found.status === "publicada" ? { updatedAt: patch.updatedAt, ...(postId ? { postId } : {}) } : patch);
@@ -124,7 +127,15 @@ export const upsertFaq = internalMutation({
 /** Resposta de FAQ sem IA: só fatos do perfil (bairro, pratos, como pedir). */
 export function fallbackAnswer(business: Doc<"businesses">): string {
   const dishes = business.menuHighlights.slice(0, 3).join(", ");
-  const how = business.ctas.whatsapp ? "Peça pelo WhatsApp da casa" : business.ctas.ifood ? "Peça pelo iFood" : "Venha conhecer";
+  // M5: "Peça" só para comida.
+  const food = isFoodNiche(business.niche);
+  const how = business.ctas.whatsapp
+    ? food
+      ? "Peça pelo WhatsApp da casa"
+      : "Fale com a gente pelo WhatsApp"
+    : business.ctas.ifood && food
+      ? "Peça pelo iFood"
+      : "Venha conhecer";
   return `${business.name} é ${business.niche} no ${business.neighborhood}, ${business.city}.${dishes ? ` Destaques: ${dishes}.` : ""} ${how}.`;
 }
 
@@ -155,7 +166,8 @@ async function answerContentImpl(ctx: ActionCtx, businessId: Id<"businesses">, u
                 text: JSON.stringify({
                   pergunta: q,
                   perfil: { nome: business.name, nicho: business.niche, bairro: business.neighborhood, cidade: business.city, pratos: business.menuHighlights, ctas: business.ctas },
-                  conhecimento: knowledge.slice(0, 20).map((k) => ({ tipo: k.kind, texto: cut(k.text, 200) })),
+                  // M3: a regra de atendimento (cortesia) não vai para o FAQ público.
+                  conhecimento: knowledge.filter((k) => !isServiceRule(k)).slice(0, 20).map((k) => ({ tipo: k.kind, texto: cut(k.text, 200) })),
                 }),
               },
             ],

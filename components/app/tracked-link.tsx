@@ -10,6 +10,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { isFoodNiche } from "@/convex/lib/niche";
+import { useBusiness } from "@/hooks/use-business";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
@@ -62,7 +64,9 @@ export function TrackedLink({ link, compact }: { link: TrackedLinkData; compact?
   const [copied, setCopied] = useState(false);
   const [showQr, setShowQr] = useState(!compact);
   const svg = useQrSvg(showQr ? url : null);
-  const story = `Peça direto pelo nosso WhatsApp: ${url}`;
+  const business = useBusiness();
+  // M5: "Peça" só para comida.
+  const story = `${business && !isFoodNiche(business.niche) ? "Fale direto com a gente no WhatsApp" : "Peça direto pelo nosso WhatsApp"}: ${url}`;
 
   async function copy(text: string, ok: string) {
     try {

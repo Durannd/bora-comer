@@ -3,8 +3,8 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 
 export function reportHtml(input: {
   businessName: string;
-  score: number;
-  averageRating: number | null;
+  /** A9: a nota das telas (oficial do canal quando há leitura), já arredondada. Sem score 0 a 100. */
+  rating: number | null;
   totalSignals: number;
   insights: Array<{ kind: string; title: string; detail: string }>;
   actions: Array<{ title: string; dueLabel: string }>;
@@ -21,9 +21,7 @@ export function reportHtml(input: {
 <p style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#c2410c;margin:0">Boca a Boca · resumo da semana</p>
 <h1 style="font-size:22px;margin:6px 0 18px">${esc(input.businessName)}</h1>
 <table style="width:100%;border-collapse:collapse;margin-bottom:18px"><tr>
-<td style="background:#fff3e8;border-radius:10px;padding:12px;text-align:center"><b style="font-size:24px">${input.score}</b><br><span style="font-size:12px">nota geral (0 a 100)</span></td>
-<td style="width:8px"></td>
-<td style="background:#fff3e8;border-radius:10px;padding:12px;text-align:center"><b style="font-size:24px">${input.averageRating ?? "—"}</b><br><span style="font-size:12px">nota média</span></td>
+<td style="background:#fff3e8;border-radius:10px;padding:12px;text-align:center"><b style="font-size:24px">${input.rating === null ? "—" : input.rating.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</b><br><span style="font-size:12px">nota</span></td>
 <td style="width:8px"></td>
 <td style="background:#fff3e8;border-radius:10px;padding:12px;text-align:center"><b style="font-size:24px">${input.totalSignals}</b><br><span style="font-size:12px">avaliações e comentários lidos</span></td>
 </tr></table>

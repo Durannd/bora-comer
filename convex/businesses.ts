@@ -41,7 +41,8 @@ export async function profileTextFor(db: GenericDatabaseReader<DataModel>, busin
     .query("knowledge")
     .withIndex("by_business", (q) => q.eq("businessId", businessId))
     .collect();
-  return profileTextOf(business, knowledge);
+  // Resposta a avaliação (chat, Escuta, autonomia) pode usar a regra de atendimento (cortesia): M3.
+  return profileTextOf(business, knowledge, { serviceRules: true });
 }
 
 /** Negócio pelo slug (padrão: a demo) — só se quem pergunta for membro dele; senão null. */

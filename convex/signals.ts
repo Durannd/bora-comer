@@ -6,8 +6,9 @@ import { markApproved } from "./lib/approve";
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { businessAutonomy } from "./copilot";
 import { profileTextFor } from "./businesses";
-import { autoReplyDecision, brDayKey, type AutonomyMode, type AutonomyType } from "./lib/autonomy";
+import { autoReplyDecision, autoReplyNotice, brDayKey, type AutonomyMode, type AutonomyType } from "./lib/autonomy";
 import { publicReplyProblem } from "./lib/guards";
+import { giftProblem, giftPromiseIn } from "./lib/giftPromise";
 import { isPraise } from "./lib/triage";
 import { computeStats, withOfficialRatings } from "./lib/stats";
 import { isFoodNiche } from "./lib/niche";
@@ -46,6 +47,12 @@ export async function signalStats(ctx: QueryCtx, businessId: Id<"businesses">) {
   const business = await ctx.db.get(businessId);
   return withOfficialRatings(computeStats(rows), snaps, isFoodNiche(business?.niche));
 }
+
+/** Nota única (oficial do canal + reserva) para actions internas: Davi, e-mail semanal. */
+export const statsFor = internalQuery({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }) => signalStats(ctx, businessId),
+});
 
 export const list = tenantQuery({
   args: {
@@ -143,14 +150,18 @@ async function autoApprove(ctx: MutationCtx, signalId: Id<"signals">): Promise<v
   for (const t of ["resposta_positiva", "resposta_negativa"] as const) modes.set(t, await businessAutonomy(ctx, signal.businessId, t));
   // Barato primeiro: sem nenhuma resposta no automático, não lê o perfil.
   if (![...modes.values()].some((m) => m.mode === "automatico")) return;
-  const problem = publicReplyProblem(signal.replyDraft, await profileTextFor(ctx.db, signal.businessId));
+  const profile = await profileTextFor(ctx.db, signal.businessId);
+  // A2: brinde ("a próxima é por nossa conta") fora das ofertas nunca sai sozinho.
+  const gift = giftPromiseIn(signal.replyDraft, profile);
+  const problem = publicReplyProblem(signal.replyDraft, profile) ?? (gift ? giftProblem(gift) : null);
   const type = autoReplyDecision(signal, isPraise(signal), (t) => modes.get(t) ?? { mode: "so_com_ok" }, problem);
   if (!type) return;
   await markApproved(ctx, signal, signal.replyDraft, undefined, `auto-${brDayKey(Date.now())}`);
   await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {
     businessId: signal.businessId,
     kind: "auto",
-    text: `✅ Respondi sozinho ${type === "resposta_positiva" ? "um elogio" : "uma reclamação"}${signal.rating ? ` (${signal.rating}★ no ${signal.source})` : ""}: “${signal.replyDraft.slice(0, 160)}”`,
+    // A4: nenhuma resposta é publicada sozinha hoje (Escuta mostra "Aprovada · falta publicar"): não dizer "respondi".
+    text: autoReplyNotice(type, signal),
   });
 }
 
@@ -160,9 +171,18 @@ export const approveReply = docMutation(
 )({
   perm: "avaliacoes_responder",
   args: { text: v.string() },
-  handler: async (ctx, { text }) => {
+  handler: async (ctx, { text: raw }) => {
     // Só avaliações do próprio negócio recebem resposta (as dos concorrentes ficam de fora).
     if (ctx.doc.competitorId) return { batchId: null };
+    // A3: mesma trava do chat, do lote e da autonomia (promessa fora das ofertas, brinde, tom acusatório).
+    const text = raw.trim().slice(0, 1200);
+    if (!text) throw new ConvexError("A resposta está vazia. Escreva o texto antes de aprovar.");
+    // Reaprovar sobrescreveria o anterior guardado e quebraria o Desfazer do lote de antes.
+    if (ctx.doc.replyStatus === "aprovada") throw new ConvexError("Essa resposta já foi aprovada.");
+    const profile = await profileTextFor(ctx.db, ctx.doc.businessId);
+    const gift = giftPromiseIn(text, profile);
+    const problem = publicReplyProblem(text, profile) ?? (gift ? giftProblem(gift) : null);
+    if (problem) throw new ConvexError(`${problem.charAt(0).toUpperCase()}${problem.slice(1)}.`);
     // Na demo a resposta é registrada; em produção vai pela Business Profile API / iFood Merchant API.
     // markApproved guarda o anterior, grava approvedAt/approvedBy (SLA) e fecha o alerta do sinal.
     // L15: vira um "lote de 1" para o mesmo Desfazer (10 min) do aprovar em grupo.

@@ -30,6 +30,10 @@ const slug = (s: string) =>
     .replace(/^-|-$/g, "")
     .slice(0, 40);
 
+// M4: segundos com vírgula ("1,5 s") e formato por extenso no texto exportado.
+const sec = (n: number) => `${n.toFixed(1).replace(".", ",")} s`;
+const FORMAT_LABEL: Record<string, string> = { reel: "Reel", carrossel: "carrossel", foto: "foto" };
+
 export function postAsText(post: ExportablePost, business: string): string {
   const when = new Date(post.scheduledFor).toLocaleString("pt-BR", {
     timeZone: "America/Sao_Paulo",
@@ -39,11 +43,11 @@ export function postAsText(post: ExportablePost, business: string): string {
   const cuts = post.takes
     .map(
       (t, i) =>
-        `${i + 1}. ${t.kind === "video" ? `vídeo ${t.start.toFixed(1)}s → ${t.end.toFixed(1)}s` : `foto (${(t.end - t.start).toFixed(1)}s)`}${t.overlay ? ` · texto: "${t.overlay}"` : ""}${t.url ? `\n   ${t.url}` : ""}`,
+        `${i + 1}. ${t.kind === "video" ? `vídeo ${sec(t.start)} → ${sec(t.end)}` : `foto (${sec(t.end - t.start)})`}${t.overlay ? ` · texto: "${t.overlay}"` : ""}${t.url ? `\n   ${t.url}` : ""}`,
     )
     .join("\n");
   return [
-    `${business} — ${post.title} (${post.format})`,
+    `${business}: ${post.title} (${FORMAT_LABEL[post.format] ?? post.format})`,
     `Agendado para: ${when}`,
     "",
     `GANCHO (3s): ${post.hook}`,
@@ -71,7 +75,7 @@ export function downloadPostIcs(post: ExportablePost, business: string) {
       .toISOString()
       .replace(/[-:]/g, "")
       .replace(/\.\d{3}/, "");
-  const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/,/g, "\\,").replace(/;/g, "\;");
+  const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/,/g, "\\,").replace(/;/g, "\\;");
   const ics = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",

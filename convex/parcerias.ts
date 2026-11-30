@@ -15,6 +15,8 @@ import { knowledgeBlock } from "./lib/learning";
 import { consumeBudget } from "./lib/protect";
 import { docAction, docMutation, tenantAction, tenantQuery } from "./lib/tenancy";
 import { inventedPromises } from "./lib/guards";
+import { GIFT_PROMISE } from "./lib/giftPromise";
+import { publicOffers } from "./lib/serviceRule";
 import { firecrawlSearch, hasFirecrawl } from "./lib/sources";
 import { ctaPhone, cut, scrubPlaceholderPhones, whatsappRef } from "./lib/text";
 
@@ -219,7 +221,8 @@ export const writeBrief = docAction(
     const { business, knowledge, insights }: BusinessContext = await ctx.runQuery(internal.businesses.context, {
       businessId: creator.businessId,
     });
-    const offers = knowledge.filter((k) => k.kind === "oferta").map((k) => k.text);
+    // M3: a regra de atendimento (cortesia) não vira contrapartida de parceria.
+    const offers = publicOffers(knowledge).map((k) => k.text);
     const base = collabBrief({
       businessName: business.name,
       niche: business.niche,
@@ -268,7 +271,7 @@ const COLLAB_TERMS: Array<[RegExp, string]> = [
   [/permuta/i, "permuta"],
   [/r\$\s?\d/i, "valor em R$"],
   [/\b(pagamento|remunera[cç][aã]o|remunerad[ao]|pagamos|vamos pagar|a gente paga)\b/i, "pagamento"],
-  [/por (nossa|minha) conta|por conta da casa|consumo (liberado|incluso|inclu[ií]do)|on the house/i, "consumo por conta da casa"],
+  [GIFT_PROMISE, "consumo por conta da casa"],
   [/\bvalor(es)?\b/i, "valores"],
 ];
 // O convite é do dono: nada de "Sou a Nina", "assistente", "agente de IA".

@@ -57,6 +57,16 @@ export const CTA_DEFAULT_TEXT: Record<string, string> = {
   instagram: "Chama no direct",
   site: "Peça pelo site",
 };
+// M5: fora de comida a chamada não manda "pedir". O nicho não chega aqui: a chamada atual diz o tom
+// (o post de comida já sai com "Peça…"; o de salão/loja, com "Chama…"/"Fale…").
+const CTA_NEUTRAL_TEXT: Record<string, string> = {
+  whatsapp: "Chama no WhatsApp",
+  ifood: "Peça no iFood",
+  instagram: "Chama no direct",
+  site: "Saiba mais no site",
+};
+export const ctaDefaultText = (channel: string, previous: string | undefined) =>
+  (/^\s*(pe[çc]a|pede|encomend)/i.test(previous ?? "") ? CTA_DEFAULT_TEXT : CTA_NEUTRAL_TEXT)[channel];
 export const CTA_LABEL: Record<string, string> = { whatsapp: "WhatsApp", ifood: "iFood", instagram: "direct do Instagram", site: "site" };
 
 export function ctaChannelOf(raw: string | undefined): string | null {
@@ -183,7 +193,7 @@ export function applyPostEdit(post: EditablePost, edit: PostEdit): EditResult {
     const channel = edit.chamada_canal ? ctaChannelOf(edit.chamada_canal) : post.cta.channel;
     if (!channel) return { erro: "canal da chamada: WhatsApp, iFood, direct do Instagram ou site" };
     const changedChannel = channel !== post.cta.channel;
-    const text = (edit.chamada_texto?.trim() || (changedChannel ? CTA_DEFAULT_TEXT[channel] : post.cta.text)).slice(0, 80);
+    const text = (edit.chamada_texto?.trim() || (changedChannel ? ctaDefaultText(channel, post.cta.text) : post.cta.text)).slice(0, 80);
     if (channel !== post.cta.channel || text !== post.cta.text) {
       patch.cta = { channel, text };
       changes.push(

@@ -40,6 +40,8 @@ import {
   captionQuestion,
   confirmMessages,
   type ConfirmOutcome,
+  type CardPostState,
+  staleCardText,
   defaultFilename,
   GENERIC_ERROR,
   HELP_MESSAGE,
@@ -679,6 +681,7 @@ export async function confirmFromChannelHandler(
     throw new ConvexError("Essa conversa não foi encontrada.");
   });
   const out = await resolvePendingAction(ctx, { msg, thread, tenant, accept, final, channel: provider, ...originOf(provider, address) });
+  if (out.already) return { ...out, ...(await staleCardOf(ctx, msg)) };
   // QA-T4: legenda/estilo trocados com o post ainda esperando OK: o próximo passo (Aprovar) vem junto.
   const items = actionsOf(msg);
   if (accept && out.ok && !out.already && !out.needsFinal && items.length === 1 && /^(?:editar_legenda|mudar_estilo)$/.test(items[0].tool)) {
@@ -705,7 +708,7 @@ export const approvalChoiceFromChannel = internalMutation({
   handler: async (
     ctx,
     { provider, address, messageId, choice },
-  ): Promise<{ ok: boolean; message: string; already?: boolean; ask?: boolean; cards?: OutMsg[] }> => {
+  ): Promise<{ ok: boolean; message: string; already?: boolean; ask?: boolean; cards?: OutMsg[]; cancelled?: boolean; post?: CardPostState }> => {
     const id = ctx.db.normalizeId("chatMessages", messageId);
     const msg = id ? await ctx.db.get(id) : null;
     const thread = msg ? await ctx.db.get(msg.threadId) : null;
@@ -727,9 +730,26 @@ export const approvalChoiceFromChannel = internalMutation({
       const blocked = await blockedTapMessages(ctx, post, tenant, provider, address);
       if (blocked) return { ok: false, message: "", already: !blocked.length, cards: blocked };
     }
-    return resolveApprovalChoice(ctx, { msg, thread, tenant, choice, channel: provider, ...originOf(provider, address) });
+    const out = await resolveApprovalChoice(ctx, { msg, thread, tenant, choice, channel: provider, ...originOf(provider, address) });
+    // QA-T4: cartão já resolvido (ou cancelado por "cancela"): o clique responde com o estado do post.
+    if (out.already) return { ...out, ...(await staleCardOf(ctx, msg)) };
+    return out;
   },
 });
+
+/** QA-T4: o post do cartão (estado + quando sai) e se o cartão foi cancelado, para responder o clique velho. */
+async function staleCardOf(ctx: QueryCtx | MutationCtx, msg: Doc<"chatMessages">): Promise<{ cancelled: boolean; post: CardPostState }> {
+  const items = actionsOf(msg);
+  const cancelled = items.length > 0 && items.every((i) => i.outcome?.status === "recusada");
+  const raw = items.map((i) => (parseArgs(i.args) as { post_id?: unknown }).post_id).find((x) => typeof x === "string");
+  const id = typeof raw === "string" ? ctx.db.normalizeId("posts", raw) : null;
+  const post = id ? await ctx.db.get(id) : null;
+  if (!post || post.businessId !== (await ctx.db.get(msg.threadId))?.businessId) return { cancelled, post: null };
+  return {
+    cancelled,
+    post: { title: post.title, status: post.status, ...(post.status === "agendado" ? { when: formatWhenBr(post.scheduledFor) } : {}) },
+  };
+}
 
 const ALREADY_PUBLISHING = "Esse post já está saindo agora. Acompanhe em Posts.";
 
@@ -942,6 +962,8 @@ export const processInbound = internalAction({
             accept: route.accept,
             final: route.final,
           });
+          // QA-T4: o cartão tocado fica velho: sem botões (Telegram) antes do resultado / do 2º passo.
+          await io.retire?.(ctx, [route.messageId]);
           await reply(...confirmMessages(out, route));
           return;
         }
@@ -953,6 +975,8 @@ export const processInbound = internalAction({
             decision: route.decision,
           });
           const msgs: OutMsg[] = typeof out === "string" ? [{ kind: "text", text: out }] : out;
+          // QA-T4: decidido pela prévia: os botões dela saem (o próximo cartão chega em seguida).
+          if (route.decision === "rejeitar_post" || msgs.length) await io.retire?.(ctx, [route.postId]);
           if (msgs.length) await reply(...msgs);
           return;
         }
@@ -964,6 +988,7 @@ export const processInbound = internalAction({
             postId: route.postId,
             action: route.action,
           });
+          await io.retire?.(ctx, [route.postId]);
           if (msgs.length) await reply(...msgs);
           return;
         }
@@ -978,8 +1003,12 @@ export const processInbound = internalAction({
             if (out.cards.length) await reply(...out.cards);
             return;
           }
-          // Cartão já resolvido (toque repetido): silêncio, o resultado do 1º toque já foi mandado.
-          if (out.already) return;
+          await io.retire?.(ctx, [route.messageId]);
+          // QA-T4: cartão já resolvido ou cancelado: o estado do post e o próximo passo (nunca silêncio).
+          if (out.already) {
+            await reply({ kind: "text", text: staleCardText(out.post ?? null, Boolean(out.cancelled)) });
+            return;
+          }
           await reply({
             kind: "text",
             text: out.ask ? toWhatsappText(out.message) : out.ok ? `✅ Feito: ${out.message}.` : `Não deu: ${out.message}`,
@@ -1749,6 +1778,14 @@ async function blockedTapMessages(
  * QA-T4: a resposta do copiloto tentou aprovar/publicar e a trava barrou (ferramenta com erro): o cartão
  * do bloqueio (uma vez por post + motivo + conta), para o dono escolher pelos botões. null = não é o caso.
  */
+/** QA-T4: tira os botões dos cartões velhos no Telegram (agendado de mutations: "cancela" por escrito). */
+export const retireCards = internalAction({
+  args: { refs: v.array(v.string()) },
+  handler: async (ctx, { refs }): Promise<void> => {
+    await providerOf("telegram").retire?.(ctx, refs);
+  },
+});
+
 export const blockCardForReply = internalMutation({
   args: { messageId: v.id("chatMessages") },
   handler: async (ctx, { messageId }): Promise<OutMsg[] | null> => {

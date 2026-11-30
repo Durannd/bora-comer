@@ -325,4 +325,49 @@ describe("T4: fluxo de postagem no Telegram", () => {
     await drain(t);
     expect(seen).toContain("sex., 04/12, 19:00");
   });
+
+  it("cartão velho perde os botões no Telegram: depois do ✅ e depois do \"cancela\" por escrito", async () => {
+    const { t, ids } = await setup();
+    const w = mockWorld([
+      () => [call("rejeitar_post", { post_id: ids.pending })],
+      () => [text("Posso descartar o Smash da semana?")],
+      () => [call("rejeitar_post", { post_id: ids.pending2 })],
+      () => [text("Posso descartar a Batata rústica?")],
+      () => [text("Combinado, cancelei.")],
+    ]);
+    await linkAsGuest(t, ids);
+    const cardOf = () => w.tg.length; // message_id do mock = posição no log
+    await send(t, msg({ text: "descarta o smash" }));
+    await drain(t);
+    const first = cardOf();
+    await send(t, click(w.confirmData()!));
+    await drain(t);
+    const edits = () => w.tg.filter((c) => c.method === "editMessageReplyMarkup");
+    expect(edits()).toHaveLength(1);
+    expect(edits()[0].body).toMatchObject({ chat_id: String(YUKI), message_id: first, reply_markup: { inline_keyboard: [] } });
+    await send(t, msg({ text: "descarta a batata" }));
+    await drain(t);
+    const second = cardOf();
+    await send(t, msg({ text: "deixa, cancela" }));
+    await drain(t);
+    expect(edits()).toHaveLength(2);
+    expect(edits()[1].body).toMatchObject({ message_id: second });
+    expect((await t.run((ctx) => ctx.db.get(ids.pending2)))?.status).toBe("aprovacao");
+  });
+
+  it('"cancela" em cima do "quando publicar?": o toque seguinte responde o estado do post e não aprova', async () => {
+    const { t, ids } = await setup();
+    const w = mockWorld([() => [call("aprovar_post", { post_id: ids.pending })], () => [text("Quando publico o Smash?")], () => [text("Ok, cancelado.")]]);
+    await linkAsGuest(t, ids);
+    await send(t, msg({ text: "aprova o smash" }));
+    await drain(t);
+    const now = w.buttonData(/^Publicar agora$/)!;
+    expect(now).toBeTruthy();
+    await send(t, msg({ text: "cancela" }));
+    await drain(t);
+    await send(t, click(now));
+    await drain(t);
+    expect((await t.run((ctx) => ctx.db.get(ids.pending)))?.status).toBe("aprovacao");
+    expect(w.texts().at(-1)).toMatch(/^Esse cartão foi cancelado: o post .*Smash da semana.* segue esperando o seu OK/);
+  });
 });

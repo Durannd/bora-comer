@@ -418,6 +418,8 @@ async function cancelOpenCard(
   if (!tenant) return;
   try {
     await resolvePendingAction(ctx, { msg: last, thread, tenant, accept: false, ...who });
+    // Os botões do cartão cancelado saem do Telegram (no WhatsApp o clique velho responde o estado).
+    await ctx.scheduler.runAfter(0, internal.messaging.retireCards, { refs: [last._id] });
   } catch {
     // Cartão de outra pessoa/conta: fica como está (o modelo responde normalmente).
   }

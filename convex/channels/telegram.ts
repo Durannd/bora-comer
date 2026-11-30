@@ -107,7 +107,15 @@ function plain(body: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
-type LogRow = { tgUserId: string; kind: string; status: "enviada" | "erro" | "desligado"; preview: string; messageId?: string; error?: string };
+type LogRow = {
+  tgUserId: string;
+  kind: string;
+  status: "enviada" | "erro" | "desligado";
+  preview: string;
+  messageId?: string;
+  error?: string;
+  cardRef?: string;
+};
 type Sent = { message_id?: number } | Array<{ message_id?: number }> | undefined;
 
 /** Uma chamada com os planos B: HTML recusado → texto puro; mídia recusada (400) → texto com o link. */
@@ -137,7 +145,9 @@ async function send(ctx: ActionCtx, to: string, messages: OutMsg[]): Promise<Sen
   let sent = 0;
   let blocked = false;
   for (const message of messages) {
-    const base = { tgUserId: to, kind: message.kind, preview: telegramPreview(message) };
+    // QA-T4: cartão com botões guarda o id deles (o mesmo dos botões) para tirar os botões depois.
+    const cardRef = message.kind === "buttons" ? message.buttons[0]?.id.split(":")[1] : undefined;
+    const base = { tgUserId: to, kind: message.kind, preview: telegramPreview(message), ...(cardRef ? { cardRef } : {}) };
     if (!cfg) {
       rows.push({ ...base, status: "desligado" });
       continue;
@@ -190,6 +200,20 @@ async function download(fileId: string, maxBytes: number, tooBig: string): Promi
   if (bytes.byteLength > maxBytes) throw new ConvexError(tooBig);
   if (!bytes.byteLength) throw new Error("mídia vazia");
   return { bytes, mime: res.headers.get("content-type") ?? "" };
+}
+
+/** QA-T4: editMessageReplyMarkup sem teclado em cada cartão ainda vivo com estes ids. Melhor esforço. */
+async function retire(ctx: ActionCtx, refs: string[]): Promise<void> {
+  const cfg = telegramConfig();
+  if (!cfg || !refs.length) return;
+  const rows = await ctx.runQuery(internal.telegram.liveCards, { refs });
+  for (const r of rows)
+    await telegramApi(cfg, "editMessageReplyMarkup", {
+      chat_id: r.tgUserId,
+      message_id: Number(r.messageId),
+      reply_markup: { inline_keyboard: [] },
+    }).catch(() => undefined);
+  if (rows.length) await ctx.runMutation(internal.telegram.markRetired, { ids: rows.map((r) => r.id) });
 }
 
 async function typing(event: InboundEvent): Promise<void> {
@@ -275,4 +299,5 @@ export const telegramProvider: MessagingProvider = {
   typing,
   acknowledge,
   identity,
+  retire,
 };

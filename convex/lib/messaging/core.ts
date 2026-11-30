@@ -150,6 +150,8 @@ export type ConfirmOutcome = {
   batch?: boolean;
   already?: boolean;
   cancelled?: boolean;
+  /** QA-T4: cartão velho: o estado do post dele (para responder o clique). */
+  post?: CardPostState;
   /** QA-T4: post que segue esperando OK depois da troca (legenda/estilo): o botão Aprovar vem junto. */
   nextPost?: { postId: string; title: string };
 };
@@ -162,10 +164,8 @@ export function confirmMessages(
   out: ConfirmOutcome,
   route: { kind: "confirmar" | "cancelar" | "confirmar_final"; messageId: string },
 ): OutMsg[] {
-  // QA-T4: ✅ num cartão já cancelado: diz que não vale mais (o 2º ✖️ segue em silêncio).
-  if (out.already && out.cancelled && route.kind !== "cancelar")
-    return [{ kind: "text", text: "Esse pedido foi cancelado. Se quiser, é só me pedir de novo." }];
-  if (out.already) return [];
+  // QA-T4: clique num cartão já resolvido/cancelado: o estado atual e o próximo passo, nunca silêncio.
+  if (out.already) return [{ kind: "text", text: staleCardText(out.post ?? null, Boolean(out.cancelled)) }];
   if (out.needsFinal)
     return [
       {
@@ -196,6 +196,33 @@ export function confirmMessages(
       },
     ];
   return [{ kind: "text", text }];
+}
+
+/** QA-T4: estado do post de um cartão velho (o clique responde com ele e o próximo passo). */
+export type CardPostState = { title: string; status: string; when?: string } | null;
+
+/**
+ * Clique num cartão sem ação pendente (resolvido, cancelado ou trocado): em vez de silêncio, o estado atual
+ * do post e o que fazer agora. Sem post (cartão de outra ação): só que já foi resolvido/cancelado.
+ */
+export function staleCardText(post: CardPostState, cancelled: boolean): string {
+  if (!post) return cancelled ? "Esse pedido foi cancelado. Se quiser, é só me pedir de novo." : "Esse cartão já foi resolvido. Se precisar de mais alguma coisa, é só me dizer.";
+  const head = cancelled ? "Esse cartão foi cancelado" : "Esse cartão já foi resolvido";
+  const t = `*“${post.title}”*`;
+  switch (post.status) {
+    case "aprovacao":
+      return `${head}: o post ${t} segue esperando o seu OK. Para publicar, me diga quando (ex.: "posta sexta 19h").`;
+    case "agendado":
+      return `${head}: o post ${t} está agendado${post.when ? ` para ${post.when}` : ""}. Para mudar, é só me dizer o novo horário.`;
+    case "publicando":
+      return `${head}: o post ${t} está saindo agora. Eu aviso aqui quando sair, com o link.`;
+    case "publicado":
+      return `${head}: o post ${t} já foi publicado.`;
+    case "rejeitado":
+      return `${head}: o post ${t} foi descartado. Se quiser, peço outro à Nina.`;
+    default:
+      return `${head}: o post ${t} está em Posts, no app.`;
+  }
 }
 
 export type ReplyData = {

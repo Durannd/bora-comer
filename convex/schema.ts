@@ -770,7 +770,12 @@ export default defineSchema({
     messageId: v.optional(v.string()),
     error: v.optional(v.string()),
     at: v.number(),
-  }).index("by_user", ["tgUserId", "at"]),
+    // QA-T4: cartão com botões: o id dos botões (chatMessage ou post) e quando os botões foram tirados.
+    cardRef: v.optional(v.string()),
+    retiredAt: v.optional(v.number()),
+  })
+    .index("by_user", ["tgUserId", "at"])
+    .index("by_card", ["cardRef"]),
 
   // Demo (business.isDemo): a conta é compartilhada, então a membership aceita VÁRIOS Telegrams (até 10;
   // o mais antigo sai). Fora da demo não se usa: vale memberships.telegramUserId (convex/lib/telegramLinks).

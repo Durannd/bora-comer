@@ -1,7 +1,7 @@
 // T4 · fluxo de postagem pelo Telegram: lógica pura das correções (conversas reais de 29/11 e eval).
 import { describe, expect, it } from "vitest";
 import { asksTrackedLink, dropUnbackedDone, isCancelText, okToPostHint, reviseNote, UNBACKED_DONE_MESSAGE } from "../convex/lib/copilot";
-import { confirmMessages, noDash, previewMessages, replyMessages } from "../convex/lib/messaging/core";
+import { confirmMessages, noDash, previewMessages, replyMessages, staleCardText } from "../convex/lib/messaging/core";
 
 describe("T4: aviso honesto não vira opção de lista", () => {
   it('"ok" com opções numeradas: o item citando "post agendado" fica, sem o aviso no lugar dele', () => {
@@ -27,13 +27,17 @@ describe('T4: "cancela" por escrito', () => {
     (t) => expect(isCancelText(t)).toBe(false),
   );
 
-  it("✅ num cartão já cancelado responde em vez de silêncio; 2º ✖️ segue quieto", () => {
+  it("clique num cartão sem ação pendente responde o estado do post e o próximo passo", () => {
     const out = { ok: true, message: "Esta ação já foi resolvida.", already: true, cancelled: true };
     expect(confirmMessages(out, { kind: "confirmar", messageId: "m" })).toEqual([
       { kind: "text", text: expect.stringMatching(/foi cancelado/) },
     ]);
-    expect(confirmMessages(out, { kind: "cancelar", messageId: "m" })).toEqual([]);
-    expect(confirmMessages({ ...out, cancelled: undefined }, { kind: "confirmar", messageId: "m" })).toEqual([]);
+    const post = { title: "Noite do hambúrguer", status: "agendado", when: "sex., 04/12, 19:00" };
+    expect(confirmMessages({ ...out, cancelled: false, post }, { kind: "cancelar", messageId: "m" })[0]).toMatchObject({
+      text: "Esse cartão já foi resolvido: o post *“Noite do hambúrguer”* está agendado para sex., 04/12, 19:00. Para mudar, é só me dizer o novo horário.",
+    });
+    expect(staleCardText({ title: "X", status: "aprovacao" }, true)).toMatch(/^Esse cartão foi cancelado: o post \*“X”\* segue esperando o seu OK/);
+    expect(staleCardText({ title: "X", status: "publicado" }, false)).toMatch(/já foi publicado/);
   });
 });
 

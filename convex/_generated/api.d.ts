@@ -100,6 +100,7 @@ import type * as lib_portraitFrame from "../lib/portraitFrame.js";
 import type * as lib_portraitGen from "../lib/portraitGen.js";
 import type * as lib_portraitImage from "../lib/portraitImage.js";
 import type * as lib_portraitPrompt from "../lib/portraitPrompt.js";
+import type * as lib_postEdit from "../lib/postEdit.js";
 import type * as lib_postingTimes from "../lib/postingTimes.js";
 import type * as lib_promiseGuard from "../lib/promiseGuard.js";
 import type * as lib_promiseJudge from "../lib/promiseJudge.js";
@@ -260,6 +261,7 @@ declare const fullApi: ApiFromModules<{
   "lib/portraitGen": typeof lib_portraitGen;
   "lib/portraitImage": typeof lib_portraitImage;
   "lib/portraitPrompt": typeof lib_portraitPrompt;
+  "lib/postEdit": typeof lib_postEdit;
   "lib/postingTimes": typeof lib_postingTimes;
   "lib/promiseGuard": typeof lib_promiseGuard;
   "lib/promiseJudge": typeof lib_promiseJudge;

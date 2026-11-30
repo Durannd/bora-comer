@@ -40,6 +40,7 @@ import {
   businessListMessage,
   captionQuestion,
   confirmMessages,
+  EDIT_MORE_TEXT,
   type ConfirmOutcome,
   type CardPostState,
   staleCardText,
@@ -821,7 +822,9 @@ export const postDecision = internalMutation({
           .withIndex("by_thread", (q) => q.eq("threadId", thread!._id))
           .order("desc")
           .take(12);
-        if (recent.some((m) => approvalChoiceOf(m)?.postId === post._id && now - m.createdAt < 30 * 60000)) return "";
+        // QA-T6: editado depois do cartão: o cartão sai de novo, já com o post atualizado.
+        if (recent.some((m) => approvalChoiceOf(m)?.postId === post._id && now - m.createdAt < 30 * 60000 && !(post.editedAt && post.editedAt > m.createdAt)))
+          return "";
       } else {
         const id = await openThread(ctx, { businessId: post.businessId, userId: tenant.userId, title: "Aprovar post", channel: provider, now, tgUserId: scope });
         thread = (await ctx.db.get(id))!;
@@ -1024,6 +1027,10 @@ export const processInbound = internalAction({
           });
           return;
         }
+        case "edit_more":
+          // QA-T6: "Mudar mais": o que dá para mudar pela conversa (a próxima mensagem dele é o pedido).
+          await reply({ kind: "text", text: EDIT_MORE_TEXT });
+          return;
         case "edit_post": {
           const base = siteBase();
           await reply({
@@ -1057,6 +1064,15 @@ export const processInbound = internalAction({
         await io.typing(event);
       };
       switch (route.type) {
+        case "preview_post": {
+          // QA-T6: "Ver prévia" depois de editar: a prévia atualizada (o servidor gera imagens/vídeo novos).
+          const postId = route.postId as Id<"posts">;
+          const sent: SendResult = await ctx
+            .runAction(internal.messaging.sendPostPreview, { businessId: current.businessId, userId: current.userId, postId, provider, to: address })
+            .catch(() => ({ sent: 0, skipped: 0, reason: "falhou" }));
+          if (!sent.sent && sent.reason && !/andamento|render/.test(sent.reason)) await reply({ kind: "text", text: "Não consegui mandar a prévia agora. Abra o post em Posts, no app." });
+          return;
+        }
         case "text":
           if (!can(current.role, "copiloto_usar")) {
             await reply({ kind: "text", text: deniedMessage(current.role, "copiloto_usar") });
@@ -1162,6 +1178,7 @@ export const replyContext = internalQuery({
     formatChoice: { pedido: string; recomendado: string; aberto?: boolean } | null;
     approvalChoice: { suggested: string; suggestedShort: string; suggestedDayTime: string; reason?: string } | null;
     suggestions: string[];
+    editedPost: { postId: string; canApprove: boolean } | null;
     businessId: Id<"businesses">;
     userId: Id<"users">;
   } | null> => {
@@ -1201,6 +1218,14 @@ export const replyContext = internalQuery({
           suggestedDayTime: dayTimeBr(c.suggestedAt),
           ...(c.reason ? { reason: c.reason } : {}),
         };
+      })(),
+      // QA-T6: a resposta editou um post: Aprovar (se ele espera OK e o papel aprova) / Ver prévia / Mudar mais.
+      editedPost: await (async () => {
+        if (!msg.editedPostId) return null;
+        const post = await ctx.db.get(msg.editedPostId);
+        if (!post || post.status === "publicado" || post.status === "rejeitado") return null;
+        const tenant = await membershipOf(ctx, thread.userId!, thread.businessId);
+        return { postId: post._id, canApprove: post.status === "aprovacao" && Boolean(tenant && can(tenant.role, "conteudo_publicar")) };
       })(),
       businessId: thread.businessId,
       userId: thread.userId,

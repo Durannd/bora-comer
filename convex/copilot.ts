@@ -110,6 +110,7 @@ import {
   applyLook,
   approveWithChoice,
   blockedApproveMessage,
+  ensurePromiseBlock,
   notePublishRequest,
   promiseVerdictNow,
   publishIsSimulated,
@@ -188,7 +189,10 @@ import {
   dropSimulatedFollowers,
   POST_DECISION_TOOLS,
   refreshDishWarning,
+  DIRECT_EDIT_TOOLS,
+  dropToolTalk,
 } from "./lib/chatGuards";
+import { applyPostEdit, pickMedia, sceneIndex, sceneLayout, type EditablePost, type PostEdit } from "./lib/postEdit";
 import {
   alternativeFormat,
   choiceButtons,
@@ -854,6 +858,102 @@ function whenError(w: WhenResult): string {
   return "não entendi o horário; chame aprovar_post SEM quando (o dono escolhe nos botões) ou use AAAA-MM-DDTHH:MM";
 }
 
+// ---------- QA-T6 · editar o post inteiro pela conversa ----------
+
+/** Post publicado: o Instagram só deixa mudar a legenda, no app dele. Aqui: explica e oferece um novo. */
+const PUBLISHED_EDIT_TEXT = (title: string) =>
+  `O post “${title}” já foi publicado. Depois de publicado, o Instagram só deixa mudar a legenda, e isso é feito no próprio app do Instagram (por aqui eu não mexo no que já saiu). Se quiser, eu faço um post novo com essa mudança: é só me pedir.`;
+
+const truthy = (v: unknown) => v === true || v === "true" || v === 1;
+
+/** editar_post: aplica a mudança no post atual (lib/postEdit) e devolve o rótulo com o antes e depois. */
+async function describePostEdit(
+  db: DbReader,
+  businessId: Id<"businesses">,
+  userId: Id<"users"> | undefined,
+  p: Doc<"posts">,
+  args: Record<string, unknown>,
+): Promise<{ label: string; args: Record<string, unknown>; type: null } | { erro: string; final?: boolean }> {
+  const s = (k: string) => (typeof args[k] === "string" ? (args[k] as string).trim() : "");
+  if (p.status !== "rascunho" && p.status !== "aprovacao" && p.status !== "agendado") return { erro: "esse post já saiu da fila" };
+  const edit: PostEdit = {};
+  if (s("onde")) edit.onde = s("onde");
+  else if (typeof args.onde === "number") edit.onde = String(args.onde);
+  if (typeof args.texto === "string") edit.texto = args.texto;
+  if (truthy(args.tirar_texto)) edit.tirar_texto = true;
+  if (s("titulo")) edit.titulo = s("titulo");
+  if (s("hashtags_por")) edit.hashtags_por = s("hashtags_por");
+  if (s("hashtags_tirar")) edit.hashtags_tirar = s("hashtags_tirar");
+  if (s("chamada_canal")) edit.chamada_canal = s("chamada_canal");
+  if (s("chamada_texto")) edit.chamada_texto = s("chamada_texto");
+  const move = typeof args.mover_para === "number" ? args.mover_para : Number(s("mover_para")) || undefined;
+  if (move) edit.mover_para = move;
+  if (truthy(args.remover)) edit.remover = true;
+  if (truthy(args.encurtar)) edit.encurtar = true;
+  // Chamada para um canal que o negócio não tem cadastrado: não promete um contato que não existe.
+  if (edit.chamada_canal) {
+    const business = await db.get(businessId);
+    const ch = edit.chamada_canal.toLowerCase();
+    const has = ch === "whatsapp" ? business?.ctas.whatsapp : ch === "ifood" ? business?.ctas.ifood : ch === "instagram" ? business?.ctas.instagram : true;
+    if (!has) return { erro: `o negócio não tem ${ch === "ifood" ? "o link do iFood" : ch === "whatsapp" ? "WhatsApp" : "Instagram"} cadastrado; cadastre em Configurações ou escolha outro canal` };
+  }
+  // Foto por descrição: a galeria do negócio (com as regras do Estúdio: só mídia real, visível e liberada).
+  const mediaIdArg = s("media_id");
+  if (mediaIdArg || s("foto")) {
+    const usable = (m: Doc<"media">) =>
+      m.businessId === businessId &&
+      m.status === "pronto" &&
+      !m.excluded &&
+      visibleToViewer(m.uploaderUserId, userId) &&
+      (!m.uploaderUserId || m.uploaderUserId === p.createdByUserId);
+    let chosen: Doc<"media"> | null = null;
+    if (mediaIdArg) {
+      const id = db.normalizeId("media", mediaIdArg);
+      chosen = id ? await db.get(id) : null;
+      if (!chosen || !usable(chosen)) return { erro: "essa foto não está na galeria deste negócio" };
+    } else {
+      const rows = (
+        await db
+          .query("media")
+          .withIndex("by_business", (q) => q.eq("businessId", businessId))
+          .order("desc")
+          .take(300)
+      ).filter(usable);
+      const used = p.takes.map((t) => t.mediaId as string);
+      const picked = pickMedia(s("foto"), rows.map((m) => ({ ...m, _id: m._id as string })), []);
+      if ("erro" in picked) return { erro: picked.erro };
+      chosen = rows.find((m) => m._id === picked.media._id) ?? null;
+      if (chosen && used.includes(chosen._id) && sceneIndex(p, edit.onde) !== null) {
+        const where = sceneIndex(p, edit.onde)!;
+        const i = where === "capa" ? 0 : where;
+        if (p.takes[i]?.mediaId === chosen._id) return { erro: "esse slide já usa essa foto" };
+      }
+    }
+    if (!chosen) return { erro: "não achei essa foto na galeria" };
+    if (p.format !== "reel" && chosen.kind === "video" && p.format === "foto") return { erro: "post de foto só usa foto (não vídeo)" };
+    edit.mediaId = chosen._id;
+    edit.mediaKind = chosen.kind;
+    if (chosen.durationSec) edit.mediaSeconds = chosen.durationSec;
+  }
+  const out = applyPostEdit(p as unknown as EditablePost, edit);
+  if ("erro" in out) return { erro: out.erro };
+  // Trava de promessa no texto novo da tela, do título e da chamada (a da legenda fica no editar_legenda).
+  const newText = [out.patch.hook, out.patch.cta?.text, ...(out.patch.takes ?? []).map((t) => t.overlay), out.patch.caption]
+    .filter((x): x is string => typeof x === "string")
+    .join("\n");
+  if (newText) {
+    const promises = inventedPromises(newText, await profileTextFor(db, businessId));
+    if (promises.length) return { erro: `o texto novo promete ${promises.join(", ")}, que não está nas ofertas cadastradas` };
+  }
+  const { onde, texto, tirar_texto, titulo, hashtags_por, hashtags_tirar, chamada_canal, chamada_texto, mover_para, remover, encurtar } = edit;
+  const clean = Object.fromEntries(
+    Object.entries({ onde, texto, tirar_texto, titulo, hashtags_por, hashtags_tirar, chamada_canal, chamada_texto, mover_para, remover, encurtar, media_id: edit.mediaId }).filter(
+      ([, v]) => v !== undefined,
+    ),
+  );
+  return { label: `Mudar “${short(p.title, 80)}”: ${out.changes.join("; ")}`, args: { post_id: p._id, ...clean }, type: null };
+}
+
 /** Confere a proposta contra o banco e devolve o rótulo construído pelo servidor (nunca texto do modelo). */
 async function describeWrite(
   db: DbReader,
@@ -1042,6 +1142,9 @@ async function describeWrite(
     case "mudar_estilo":
     case "trocar_musica":
     case "reagendar_post":
+    case "editar_post":
+    case "mudar_formato":
+    case "refazer_cena":
     case "gerar_link_whatsapp": {
       const pid = db.normalizeId("posts", s("post_id"));
       const p = pid ? await db.get(pid) : null;
@@ -1091,7 +1194,35 @@ async function describeWrite(
         if (p.status !== "aprovacao" && p.status !== "agendado") return { erro: "esse post não está na fila" };
         return { label: `Rejeitar o post ${title}`, args: { post_id: p._id } };
       }
+      // QA-T6: publicado não muda por aqui (o Instagram só deixa editar a legenda, no app dele): explica e oferece um novo.
+      if (p.status === "publicado" && /^(editar_post|editar_legenda|mudar_estilo|mudar_formato|refazer_cena|trocar_musica)$/.test(tool))
+        return { erro: PUBLISHED_EDIT_TEXT(short(p.title, 80)), final: true };
       if (p.status === "publicado" || p.status === "rejeitado") return { erro: "esse post já saiu da fila" };
+      if (p.status === "publicando" && tool !== "gerar_link_whatsapp") return { erro: "esse post está saindo agora no Instagram; espere publicar" };
+      if (tool === "editar_post") return describePostEdit(db, businessId, userId, p, args);
+      if (tool === "mudar_formato") {
+        const formato = s("formato");
+        if (formato !== "reel" && formato !== "carrossel" && formato !== "foto") return { erro: "formato: reel, carrossel ou foto" };
+        if (formato === p.format) return { erro: `esse post já é ${FORMAT_NAME[formato]}` };
+        const kept = p.status === "agendado" ? ` O agendado segue na Agenda até o novo ficar pronto.` : "";
+        return {
+          label: `Refazer ${title} como ${FORMAT_NAME[formato]}, com o mesmo tema e as mesmas fotos (a Nina gera de novo e custa 2 unidades do orçamento). Quando o novo ficar pronto, o antigo sai da fila.${kept}`,
+          args: { post_id: p._id, formato },
+          type: null,
+        };
+      }
+      if (tool === "refazer_cena") {
+        const where = sceneIndex(p, s("onde"));
+        if (where === null) return { erro: `diga qual ${p.format === "reel" ? "cena" : "slide"} (de 1 a ${sceneLayout(p).count} ou "capa")` };
+        const n = where === "capa" ? 0 : where;
+        if (!p.takes[n]) return { erro: "esse slide é a chamada; para mudar, peça o texto novo da chamada" };
+        const what = where === "capa" ? "a capa" : `${p.format === "reel" ? "a cena" : "o slide"} ${n + 1}`;
+        return {
+          label: `Refazer ${what} de ${title}: texto novo da Nina e outra foto da galeria (custa 1 unidade do orçamento)`,
+          args: { post_id: p._id, onde: String(n + 1), ...(s("pedido") ? { pedido: s("pedido").slice(0, 200) } : {}) },
+          type: null,
+        };
+      }
       if (tool === "editar_legenda") {
         // QA-T5: edição pontual aplicada aqui na legenda atual (o resto fica igual); texto inteiro só em
         // pedido de reescrever/encurtar/mudar o tom (antes "troca o pão" virou uma frase no lugar de tudo).
@@ -1150,8 +1281,8 @@ async function describeWrite(
       }
       if (tool === "reagendar_post") {
         // P1: post ainda na fila não é "reagendado" (só mudaria o horário, sem aprovar nem publicar nunca).
-        if (p.status === "aprovacao")
-          return { erro: "esse post ainda não foi aprovado: chame aprovar_post com `quando` (o horário que o dono pediu)" };
+        // QA-T6 (L06): ainda não aprovado = um cartão só, "Aprovar e agendar para sex 20h" (proposeWrite troca a ferramenta).
+        if (p.status === "aprovacao") return { erro: "esse post ainda não foi aprovado; pergunte para quando ele quer agendar" };
         // Na proposta vem texto do modelo (ISO ou linguagem natural); na revalidação do clique, o número já gravado.
         const when = whenOf(args.quando, brtHour(p.scheduledFor));
         if (!when || when.kind === "nao_entendi") return { erro: "use o formato AAAA-MM-DDTHH:MM (horário de Brasília)" };
@@ -1324,6 +1455,33 @@ const requesterOf = (userId: Id<"users">, origin: { channel: Channel; phone?: st
       ? { userId, provider: "whatsapp" as const, address: origin.phone }
       : { userId };
 
+/**
+ * QA-T6: depois de editar um post pela conversa. Mexeu na tela: imagens/vídeo velhos saem (a prévia e a
+ * aprovação geram de novo, com a locução refeita no Reel). Trava de promessa refeita. Agendado: continua
+ * agendado (as imagens/o vídeo novos são gerados já, para sair no horário) e o dono fica sabendo.
+ */
+async function afterPostEdit(ctx: MutationCtx, before: Doc<"posts">, screen: boolean): Promise<string> {
+  const post = (await ctx.db.get(before._id))!;
+  if (screen) {
+    for (const id of post.slideImages ?? []) await ctx.storage.delete(id).catch(() => undefined);
+    await ctx.db.patch(post._id, {
+      slideImages: undefined,
+      serverRender: undefined,
+      ...(post.format === "reel" ? { render: { status: "preview" as const }, ...(post.characterScript ? { narrationStale: true } : {}) } : {}),
+    });
+    if (post.status === "agendado") await ctx.scheduler.runAfter(0, internal.render.requestRenderForPost, { postId: post._id });
+  }
+  const fresh = (await ctx.db.get(post._id))!;
+  const notes: string[] = [];
+  if (fresh.status === "aprovacao") {
+    const verdict = await ensurePromiseBlock(ctx, fresh);
+    if (verdict) notes.push(`atenção: ${verdict.reason.split(". ")[0].replace(/^Publicação bloqueada: /, "")}, então ele não sai assim`);
+  }
+  if (fresh.status === "agendado") notes.push(`ele continua agendado para ${formatWhenBr(fresh.scheduledFor)}`);
+  if (screen && fresh.format === "reel") notes.push("o vídeo sai de novo com a mudança quando você pedir a prévia ou aprovar");
+  return notes.length ? `. ${notes.map((n) => n.charAt(0).toUpperCase() + n.slice(1)).join(". ")}` : "";
+}
+
 async function executeWrite(
   ctx: MutationCtx,
   businessId: Id<"businesses">,
@@ -1439,19 +1597,45 @@ async function executeWrite(
       const post = (await ctx.db.get(args.post_id as Id<"posts">))!;
       const legenda = args.legenda as string;
       const fresh = refreshDishWarning(post.rationale, `${legenda} ${post.hook} ${post.takes.map((t) => t.overlay).join(" ")}`);
-      await ctx.db.patch(post._id, { caption: legenda, ...(fresh.rationale !== post.rationale ? { rationale: fresh.rationale } : {}) });
+      await ctx.db.patch(post._id, { caption: legenda, editedAt: Date.now(), ...(fresh.rationale !== post.rationale ? { rationale: fresh.rationale } : {}) });
       const still = fresh.still.length
         ? `. O alerta continua: nenhuma foto do post mostra ${fresh.still.join(", ")}; se a foto mostra, pode aprovar assim`
         : "";
-      return `legenda trocada (${captionDiff(post.caption, legenda)}). Ficou assim: “${short(legenda, 320)}”${still}`;
+      const after = await afterPostEdit(ctx, post, false);
+      return `legenda trocada (${captionDiff(post.caption, legenda)}). Ficou assim: “${short(legenda, 320)}”${still}${after}`;
     }
+    case "editar_post": {
+      // QA-T6: revalidado no describeWrite (args com a foto já escolhida); aplica de novo no post atual.
+      const post = (await ctx.db.get(args.post_id as Id<"posts">))!;
+      const { post_id: _id, media_id, ...rest } = args;
+      void _id;
+      const out = applyPostEdit(post as unknown as EditablePost, {
+        ...(rest as PostEdit),
+        ...(typeof media_id === "string" ? { mediaId: media_id, mediaKind: (await ctx.db.get(media_id as Id<"media">))?.kind ?? "image" } : {}),
+      });
+      if ("erro" in out) throw new ConvexError(out.erro);
+      const patch = out.patch as Partial<Doc<"posts">>;
+      const text = `${patch.caption ?? post.caption} ${patch.hook ?? post.hook} ${(patch.takes ?? post.takes).map((t) => t.overlay).join(" ")}`;
+      const fresh = refreshDishWarning(post.rationale, text);
+      await ctx.db.patch(post._id, { ...patch, editedAt: Date.now(), ...(fresh.rationale !== post.rationale ? { rationale: fresh.rationale } : {}) });
+      const after = await afterPostEdit(ctx, post, out.screen);
+      return `${out.changes.join("; ")}${after}`;
+    }
+    case "mudar_formato":
+      await consumeBudget(ctx, businessId, 2);
+      await job(`a Nina refazendo o post como ${FORMAT_NAME[args.formato as "reel" | "carrossel" | "foto"]}`, args);
+      return "a Nina começou o post no formato novo; eu mando a prévia aqui quando ficar pronto (costuma levar menos de um minuto)";
+    case "refazer_cena":
+      await consumeBudget(ctx, businessId, 1);
+      await job("a Nina refazendo a cena", args);
+      return "a Nina está refazendo essa parte; eu mando a prévia aqui quando ficar pronto";
     case "mudar_estilo": {
       const post = (await ctx.db.get(args.post_id as Id<"posts">))!;
       const id = args.estilo as LookId;
       await applyLook(ctx, post, id, "dono", `Pedido no chat: ${LOOKS[id].label}.`);
-      return post.format === "reel"
-        ? `estilo trocado para ${LOOKS[id].label}; gere o vídeo de novo no Estúdio para o MP4 sair no estilo novo`
-        : `estilo trocado para ${LOOKS[id].label} em todos os slides`;
+      await ctx.db.patch(post._id, { editedAt: Date.now() });
+      const after = await afterPostEdit(ctx, post, true); // QA-T6: a prévia sai de novo no estilo novo
+      return `estilo trocado para ${LOOKS[id].label}${post.format === "reel" ? "" : " em todos os slides"}${after}`;
     }
     case "trocar_musica": {
       const post = (await ctx.db.get(args.post_id as Id<"posts">))!;
@@ -1605,6 +1789,7 @@ const AGENT_OF_TOOL: Record<string, (args: Record<string, unknown>) => string> =
   medir_visibilidade_ia: () => "vera",
   gerar_contra_ataque: () => "nina",
   responder_pergunta_ia: () => "nina",
+  mudar_formato: () => "nina", // QA-T6
 };
 const WHO: Record<string, string> = {
   nina: "A Nina",
@@ -1687,6 +1872,25 @@ export const runJob = internalAction({
           });
           break;
         }
+        case "mudar_formato": {
+          // QA-T6: mesmo tema e mesmas fotos, formato novo; o antigo sai da fila só depois do novo existir.
+          const old = await ctx.runQuery(internal.copilot.postForJob, { postId: args.post_id as Id<"posts"> });
+          if (!old) throw new ConvexError("o post não existe mais");
+          const fmt = args.formato as "reel" | "carrossel" | "foto";
+          postId = await ctx.runAction(internal.nina.generate, {
+            businessId,
+            userId,
+            brief: `${old.title}: ${old.hook} (mesmo tema do post anterior, agora como ${FORMAT_NAME[fmt]})`.slice(0, 400),
+            format: fmt,
+            mediaIds: [...new Set(old.takes.map((t) => t.mediaId))].slice(0, 10),
+            ...(old.trendId ? { trendId: old.trendId } : {}),
+          });
+          if (postId) await ctx.runMutation(internal.copilot.retireReplacedPost, { postId: old._id, by: postId });
+          break;
+        }
+        case "refazer_cena":
+          ({ postId, note } = await redoScene(ctx, args.post_id as Id<"posts">, String(args.onde ?? ""), typeof args.pedido === "string" ? args.pedido : ""));
+          break;
         case "rodar_agente": {
           const agente = String(args.agente);
           // A Maya lê o diário de hoje de quem pediu.
@@ -1739,6 +1943,130 @@ export const runJob = internalAction({
       return;
     }
     await ctx.runMutation(internal.copilot.finishJob, { jobId, ok: true, ...(postId ? { postId } : {}), ...(note ? { note } : {}) });
+  },
+});
+
+// ---------- QA-T6 · jobs de edição que gastam orçamento ----------
+
+export const postForJob = internalQuery({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }) => ctx.db.get(postId),
+});
+
+/** Formato novo pronto: o post antigo sai da fila (rejeitado), com a mesma limpeza do rejeitar. */
+export const retireReplacedPost = internalMutation({
+  args: { postId: v.id("posts"), by: v.id("posts") },
+  handler: async (ctx, { postId, by }) => {
+    const post = await ctx.db.get(postId);
+    if (!post || postId === by) return;
+    if (post.status === "aprovacao") await rejectPost(ctx, post);
+    else if (post.status === "agendado" || post.status === "rascunho") await ctx.db.patch(postId, { status: "rejeitado" });
+  },
+});
+
+/** Contexto do "refaz a cena": o post, a mídia atual da cena e as candidatas da galeria (fora do post). */
+export const redoSceneContext = internalQuery({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }) => {
+    const post = await ctx.db.get(postId);
+    if (!post) return null;
+    const business = await ctx.db.get(post.businessId);
+    const used = new Set(post.takes.map((t) => t.mediaId as string));
+    const rows = (
+      await ctx.db
+        .query("media")
+        .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
+        .order("desc")
+        .take(300)
+    ).filter(
+      (m) =>
+        m.status === "pronto" &&
+        !m.excluded &&
+        (!m.uploaderUserId || m.uploaderUserId === post.createdByUserId) &&
+        (post.format !== "foto" || m.kind === "image"),
+    );
+    const media = rows.map((m) => ({
+      id: m._id,
+      used: used.has(m._id),
+      description: m.description ?? m.filename,
+      tags: m.tags ?? [],
+      quality: m.quality ?? 5,
+      usage: m.usageCount ?? 0,
+    }));
+    return { post, media, businessName: business?.name ?? "", niche: business?.niche ?? "" };
+  },
+});
+
+/**
+ * "Refaz a cena 3": outra foto da galeria (a mais parecida com a atual que o post ainda não usa) e um texto
+ * novo da Nina para a tela (sem prometer nada: passa pela trava). Sem IA, só a foto muda.
+ */
+async function redoScene(ctx: ActionCtx, postId: Id<"posts">, onde: string, pedido: string): Promise<{ postId: Id<"posts">; note?: string }> {
+  const data = await ctx.runQuery(internal.copilot.redoSceneContext, { postId });
+  if (!data) throw new ConvexError("o post não existe mais");
+  const where = sceneIndex(data.post, onde);
+  if (where === null) throw new ConvexError("não achei essa cena no post");
+  const i = where === "capa" ? 0 : where;
+  const current = data.media.find((m) => m.id === data.post.takes[i]?.mediaId);
+  const words = new Set([...(current?.tags ?? []), ...(current?.description ?? "").toLowerCase().split(/\s+/)]);
+  const candidates = data.media
+    .filter((m) => !m.used)
+    .map((m) => ({ m, score: m.tags.filter((t) => words.has(t)).length * 2 + m.quality / 5 - m.usage / 10 }))
+    .sort((a, b) => b.score - a.score);
+  const media = candidates[0]?.m;
+  const before = i === 0 && data.post.format !== "reel" ? data.post.hook : (data.post.takes[i]?.overlay ?? "");
+  let texto: string | undefined;
+  if (hasGemini()) {
+    try {
+      const out = await geminiJson<{ texto: string }>({
+        system: `Você é a Nina, roteirista de posts de ${data.businessName || "um pequeno comércio"} (${data.niche}). Reescreva o texto curto que aparece na tela de UMA cena de um post do Instagram: até 60 caracteres, português do Brasil, direto, sem travessão, sem hashtag, sem prometer preço, desconto, brinde ou prazo.`,
+        parts: [
+          {
+            text: `Título do post: ${data.post.title}\nTexto atual da cena: ${before || "(sem texto)"}\nFoto nova da cena: ${media?.description ?? current?.description ?? ""}\n${pedido ? `Pedido do dono: ${pedido}\n` : ""}Responda só o texto novo.`,
+          },
+        ],
+        schema: { type: "OBJECT", required: ["texto"], properties: { texto: { type: "STRING" } } },
+        temperature: 0.8,
+        maxOutputTokens: 200,
+        retries: 1,
+        timeoutMs: 30000,
+      });
+      texto = out.texto?.replace(/\s+/g, " ").replace(/[—–]/g, ",").trim().slice(0, 60) || undefined;
+    } catch {
+      texto = undefined;
+    }
+  }
+  if (!media && !texto) throw new ConvexError("não achei outra foto na galeria para essa cena; mande uma foto nova aqui que eu uso");
+  const changed: string = await ctx.runMutation(internal.copilot.applyRedoScene, {
+    postId,
+    onde: String(i + 1),
+    ...(texto && texto !== before ? { texto } : {}),
+    ...(media ? { mediaId: media.id } : {}),
+  });
+  return { postId, note: changed };
+}
+
+export const applyRedoScene = internalMutation({
+  args: { postId: v.id("posts"), onde: v.string(), texto: v.optional(v.string()), mediaId: v.optional(v.id("media")) },
+  handler: async (ctx, { postId, onde, texto, mediaId }): Promise<string> => {
+    const post = await ctx.db.get(postId);
+    if (!post || (post.status !== "rascunho" && post.status !== "aprovacao" && post.status !== "agendado")) throw new ConvexError("esse post já saiu da fila");
+    const media = mediaId ? await ctx.db.get(mediaId) : null;
+    // Texto novo que promete o que não está cadastrado: fica o texto antigo (só a foto muda).
+    const safe = texto && !inventedPromises(texto, await profileTextFor(ctx.db, post.businessId)).length ? texto : undefined;
+    const notes: string[] = [];
+    let current = post;
+    for (const edit of [safe ? { onde, texto: safe } : null, media ? { onde, mediaId: media._id, mediaKind: media.kind, mediaSeconds: media.durationSec } : null]) {
+      if (!edit) continue;
+      const out = applyPostEdit(current as unknown as EditablePost, edit);
+      if ("erro" in out) continue;
+      await ctx.db.patch(postId, { ...(out.patch as Partial<Doc<"posts">>), editedAt: Date.now() });
+      notes.push(...out.changes);
+      current = (await ctx.db.get(postId))!;
+    }
+    if (!notes.length) throw new ConvexError("não consegui refazer essa cena; diga o texto ou a foto que você quer");
+    const after = await afterPostEdit(ctx, post, true);
+    return `${notes.join("; ")}${after}`;
   },
 });
 
@@ -1876,6 +2204,11 @@ function jobSuccessText(
       `A Nina terminou: **“${short(post.title, 90)}”** está na fila de aprovação${whatsapp ? ". Mando a prévia aqui embaixo." : " em Posts."}`,
       ...notes,
     ].join(" ");
+  }
+  // QA-T6: "refaz a cena": o que mudou e a prévia logo abaixo.
+  if (job.tool === "refazer_cena" && post) {
+    const whatsapp = isMessagingChannel(channel);
+    return `Refiz essa parte de **“${short(post.title, 90)}”**${whatsapp ? ". Mando a prévia aqui embaixo." : ". Veja em Posts."}`;
   }
   const who = WHO[agent ?? ""] ?? "O agente";
   const what = detail ? `: ${short(detail, 200).replace(/[.!]+$/, "")}.` : ".";
@@ -2305,7 +2638,7 @@ type FormatOffer = { texto: string; buttons: [string, string]; choice: FormatCho
 type ProposeResult =
   | { erro: string; final?: boolean }
   | { sugestao: FormatOffer }
-  | { label: string; args: Record<string, unknown>; auto: boolean };
+  | { label: string; args: Record<string, unknown>; auto: boolean; tool?: string };
 
 /** Proposta de escrita: o negócio e o papel vêm da conversa verificada, nunca dos argumentos do modelo. */
 export const proposeWrite = internalQuery({
@@ -2320,6 +2653,13 @@ export const proposeWrite = internalQuery({
       .order("desc")
       .take(30);
     const asked = recent.find((m) => m.role === "user")?.content ?? "";
+    // QA-T6 (L06): "muda o horário" de um post que ainda espera OK = o cartão "Aprovar e agendar para …".
+    const original = tool;
+    if (tool === "reagendar_post") {
+      const pid = ctx.db.normalizeId("posts", String(parseArgs(args).post_id ?? ""));
+      const p = pid ? await ctx.db.get(pid) : null;
+      if (p?.status === "aprovacao" && parseArgs(args).quando) tool = "aprovar_post";
+    }
     const checked = await describeWrite(ctx.db, tenant.businessId, tenant.role, tool, parseArgs(args), tenant.userId, asked);
     if ("erro" in checked) return checked;
     // Só na proposta (nunca na confirmação, que revalida o próprio cartão): mesmo pedido já aguardando o dono.
@@ -2349,7 +2689,7 @@ export const proposeWrite = internalQuery({
     const modes = new Map<AutonomyType, AutonomyMode>();
     for (const t of AUTONOMY_TYPES) modes.set(t, (await businessAutonomy(ctx, tenant.businessId, t, { explicitOnly: true })).mode);
     const auto = canAutoExecute(tool, checked.type ?? null, (t) => modes.get(t) ?? "so_com_ok");
-    return { label: checked.label, args: checked.args, auto };
+    return { label: checked.label, args: checked.args, auto, ...(tool !== original ? { tool } : {}) };
   },
 });
 
@@ -2558,6 +2898,7 @@ export const patchMessage = internalMutation({
     autoDone: v.optional(v.array(v.object({ tool: v.string(), label: v.string(), result: v.string() }))),
     suggestions: v.optional(v.array(v.string())),
     formatChoice: v.optional(v.object({ pedido: v.string(), recomendado: v.string(), args: v.string(), aberto: v.optional(v.boolean()) })), // S1
+    editedPostId: v.optional(v.id("posts")), // QA-T6
   },
   handler: async (ctx, { messageId, ...patch }) => {
     // Streaming: a resposta já concluída nunca é sobrescrita por um pedaço atrasado.
@@ -3202,6 +3543,7 @@ export const respond = internalAction({
       autoDone?: Array<{ tool: string; label: string; result: string }>;
       suggestions?: string[];
       formatChoice?: { pedido: string; recomendado: string; args: string; aberto?: boolean };
+      editedPostId?: Id<"posts">;
     }) => ctx.runMutation(internal.copilot.patchMessage, { messageId, toolCalls: [...toolCalls], ...p });
 
     // P1: a conversa espera "Quando?" (o dono tocou em Agendar): a mensagem é lida como data/hora, sem o
@@ -3479,27 +3821,32 @@ export const respond = internalAction({
             continue;
           }
           const argsJson = JSON.stringify(checked.args);
-          if (proposals.some((p) => p.tool === name && p.args === argsJson)) {
+          // QA-T6: a proposta pode ter virado outra ferramenta (reagendar um post sem OK = aprovar e agendar).
+          const exec = checked.tool ?? name;
+          if (proposals.some((p) => p.tool === exec && p.args === argsJson)) {
             responses[k] = { response: wrap({ erro: "essa ação já está no cartão desta resposta" }) };
             continue;
           }
           if (checked.auto) {
-            if (name === "criar_rascunho_post") storyLine = storyLineOf(checked.args) ?? storyLine; // S1
-            const out = await ctx.runMutation(internal.copilot.executeAuto, { messageId, tool: name, args: argsJson });
-            if (out.ok) autoDone.push({ tool: name, label: checked.label, result: out.message });
-            else lastWriteError = { tool: name, erro: out.message };
+            if (exec === "criar_rascunho_post") storyLine = storyLineOf(checked.args) ?? storyLine; // S1
+            const out = await ctx.runMutation(internal.copilot.executeAuto, { messageId, tool: exec, args: argsJson });
+            if (out.ok) autoDone.push({ tool: exec, label: checked.label, result: out.message });
+            else lastWriteError = { tool: exec, erro: out.message };
+            const edit = DIRECT_EDIT_TOOLS.has(exec);
             responses[k] = {
               response: wrap(
                 out.ok
                   ? {
-                      status: "feito automaticamente (a autonomia do dono permite este tipo)",
+                      status: edit ? "mudança feita no post (o dono já vê o antes e depois e os botões)" : "feito automaticamente (a autonomia do dono permite este tipo)",
                       resultado: out.message,
-                      instrucao: "diga em uma frase o que foi feito; não peça confirmação",
+                      instrucao: edit
+                        ? "faça as outras mudanças pedidas (se houver); depois responda em no máximo uma frase curta, sem repetir o antes e depois e sem pedir confirmação"
+                        : "diga em uma frase o que foi feito; não peça confirmação",
                     }
                   : { erro: out.message },
               ),
               call: {
-                name,
+                name: exec,
                 args: argsJson,
                 status: out.ok ? "confirmada" : "erro",
                 resultSummary: short(out.ok ? `feito sozinho: ${out.message}` : out.message, 120),
@@ -3507,17 +3854,17 @@ export const respond = internalAction({
             };
             continue;
           }
-          proposals.push({ tool: name, args: argsJson, label: checked.label });
+          proposals.push({ tool: exec, args: argsJson, label: checked.label });
           pending = proposals[0];
           // S1: pedido de story vira Reel curto/post de foto: o dono fica sabendo (nunca "criei o story").
-          if (name === "criar_rascunho_post") storyLine = storyLineOf(checked.args) ?? storyLine;
+          if (exec === "criar_rascunho_post") storyLine = storyLineOf(checked.args) ?? storyLine;
           responses[k] = {
             response: wrap({
               status: "proposta mostrada ao dono num cartão de confirmação; NADA foi feito ainda",
               instrucao:
                 "pergunte em uma frase se pode fazer (se houver várias propostas, resuma o lote em lista numerada curta) e peça para confirmar no cartão; não diga que já foi feito",
             }),
-            call: { name, args: argsJson, status: "aguardando_confirmacao", resultSummary: "aguardando sua confirmação" },
+            call: { name: exec, args: argsJson, status: "aguardando_confirmacao", resultSummary: "aguardando sua confirmação" },
           };
         }
         for (const r of responses) if (r.call) toolCalls.push(r.call);
@@ -3586,6 +3933,8 @@ export const respond = internalAction({
       if (!proposals.length && !autoDone.length && context.lastCardPending && context.lastCardLabel && isBareConfirm(question))
         if (!/cart[ãa]o|confirm/i.test(answer)) answer = PENDING_CARD_REMINDER(context.lastCardLabel);
       if (!answer) answer = emptyAnswerFallback(Boolean(pending), lastWriteError);
+      // QA-T6 (L06): dica para o modelo (nome de ferramenta, crase, "chame X") nunca chega ao dono.
+      answer = dropToolTalk(answer);
       answer = ensureCardAsk(answer, Boolean(pending));
       // S1: o aviso de story é do servidor (o modelo pode esquecer ou dizer que "criou o story").
       if (storyLine && !answer.includes(storyLine)) answer = answer ? `${storyLine}\n\n${answer}` : storyLine;
@@ -3600,7 +3949,17 @@ export const respond = internalAction({
         ? []
         : suggestionsFor({ ...context.suggestState, role: context.role, toolNames: names, question }).map((k) => SUGGESTIONS[k].text);
       // O que a autonomia fez sozinha fica escrito (o modelo pode esquecer de dizer).
-      const autoLine = autoDone.length ? `\n\n✅ Fiz sozinho (sua autonomia permite): ${autoDone.map((a) => a.result).join("; ")}.` : "";
+      // QA-T6: edição do post pela conversa: o antes e depois de cada mudança (não é "autonomia").
+      const edits = autoDone.filter((a) => DIRECT_EDIT_TOOLS.has(a.tool));
+      const others = autoDone.filter((a) => !DIRECT_EDIT_TOOLS.has(a.tool));
+      const autoLine =
+        (edits.length ? `\n\n✏️ Mudei:\n${edits.map((a) => `• ${dropToolTalk(a.result).replace(/[.\s]+$/, "")}`).join("\n")}` : "") +
+        (others.length ? `\n\n✅ Fiz sozinho (sua autonomia permite): ${others.map((a) => a.result).join("; ")}.` : "");
+      const editedPostId = [...toolCalls]
+        .reverse()
+        .filter((c) => DIRECT_EDIT_TOOLS.has(c.name) && c.status === "confirmada")
+        .map((c) => parseArgs(c.args).post_id)
+        .find((x): x is string => typeof x === "string") as Id<"posts"> | undefined;
       // Lote: o cartão legado (pendingAction) carrega o 1º item com o rótulo do lote; o lote inteiro vai em pendingActions.
       const card = proposals.length > 1 ? { ...proposals[0], label: batchLabel(proposals.map((p) => p.label)) } : proposals[0];
       await patch({
@@ -3616,7 +3975,9 @@ export const respond = internalAction({
         ...(proposals.length ? { pendingActions: proposals } : {}),
         ...(autoDone.length ? { autoDone } : {}),
         ...(formatOffer ? { formatChoice: { ...formatOffer.choice, args: formatOffer.args } } : {}),
-        suggestions,
+        ...(editedPostId && !card ? { editedPostId } : {}),
+        // QA-T6: no app, os mesmos próximos passos viram chips (no canal são os botões do post editado).
+        suggestions: editedPostId && !card ? (isMessagingChannel(context.channel) ? [] : ["Aprova esse post", "Me manda a prévia desse post", "Quero mudar mais uma coisa"]) : suggestions,
       });
       console.log(`copilot.timing total=${Date.now() - started}ms ${timing.join(" ")}`);
     } catch (error) {

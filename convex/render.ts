@@ -127,7 +127,9 @@ export const begin = internalMutation({
     if (post.status === "publicado" || post.status === "rejeitado") throw new ConvexError("Este post já saiu da fila.");
     const kind = kindOf(post);
     // As imagens dos slides só entram antes de aprovar (mesma regra de posts.setSlideImages).
-    if (kind === "slides" && post.status !== "aprovacao") throw new ConvexError("Os slides só são gerados com o post aguardando aprovação.");
+    // QA-T6: agendado editado pela conversa também (as imagens novas saem antes do horário).
+    if (kind === "slides" && post.status !== "aprovacao" && post.status !== "agendado")
+      throw new ConvexError("Os slides só são gerados com o post aguardando aprovação.");
     const now = Date.now();
     const current = post.serverRender;
     // Quem pede agora passa a ser avisado (o Telegram da demo vai junto; sem ele, vale o canal do usuário).
@@ -198,9 +200,9 @@ export const finishSlides = internalMutation({
   handler: async (ctx, { postId, storageIds }) => {
     const post = await ctx.db.get(postId);
     const drop = () => Promise.all(storageIds.map((id) => ctx.storage.delete(id).catch(() => undefined)));
-    if (!post || post.status !== "aprovacao") {
+    if (!post || (post.status !== "aprovacao" && post.status !== "agendado")) {
       await drop();
-      throw new ConvexError("Só dá para trocar as imagens antes de aprovar.");
+      throw new ConvexError("Só dá para trocar as imagens antes de publicar.");
     }
     if (!post.slides?.length || storageIds.length !== post.slides.length) {
       await drop();
@@ -311,6 +313,9 @@ export const requestRenderForPost = internalAction({
     if (!endpoint()) return { ok: false, fallback: "previa", reason: "render no servidor não configurado" };
     const health: CallResult<{ ok: boolean }> = await callRender<{ ok: boolean }>("", { method: "GET", timeoutMs: 15_000 });
     if (!health.ok) return { ok: false, fallback: "previa", reason: health.error };
+    // QA-T6: texto da tela mudou pela conversa: a locução do Reel é refeita antes do vídeo (cache sem custo).
+    if (await ctx.runMutation(internal.render.takeNarrationStale, { postId }))
+      await ctx.runAction(internal.render.narrateReel, { postId }).catch(() => undefined);
     try {
       const r: Begin = await ctx.runMutation(internal.render.begin, { postId, notifyUserId, notifyTelegramUserId });
       if (r.status === "pronto" || r.status === "erro") return { ok: false, fallback: "previa", reason: "estado inesperado" };
@@ -321,6 +326,17 @@ export const requestRenderForPost = internalAction({
       // ConvexError do begin ("Este post já saiu da fila."): só a mensagem, sem "Uncaught ConvexError" e stack.
       return { ok: false, fallback: "previa", reason: error instanceof ConvexError ? String(error.data) : (error as Error).message };
     }
+  },
+});
+
+/** QA-T6: a locução do Reel ficou velha (edição pela conversa)? Lê e limpa a marca (uma vez por edição). */
+export const takeNarrationStale = internalMutation({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }): Promise<boolean> => {
+    const post = await ctx.db.get(postId);
+    if (!post?.narrationStale) return false;
+    await ctx.db.patch(postId, { narrationStale: undefined });
+    return post.format === "reel";
   },
 });
 

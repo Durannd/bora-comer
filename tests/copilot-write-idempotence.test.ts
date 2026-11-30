@@ -166,7 +166,28 @@ async function setup() {
       updatedAt: now,
     });
     await ctx.db.insert("integrations", { businessId, provider: "google_places", cipherText: "x", status: "ok", updatedAt: now });
-    return { threadId, actionId, signalId, trendId, mediaId, pendingPost, scheduledPost, reelPost, runId, workOrderId, competitorId };
+    // QA-T6: carrossel com 2 cortes (editar_post, refazer_cena).
+    const comboPost = await ctx.db.insert("posts", {
+      businessId,
+      origin: "manual",
+      title: "combo",
+      format: "carrossel",
+      hook: "Combo da semana",
+      takes: [
+        { mediaId, start: 0, end: 3, overlay: "Smash" },
+        { mediaId, start: 0, end: 3, overlay: "Batata" },
+      ],
+      caption: "Combo da semana. Peça pelo WhatsApp",
+      hashtags: ["#combo"],
+      cta: { channel: "whatsapp", text: "Peça pelo WhatsApp" },
+      audio: { kind: "original", name: "" },
+      scheduledFor: now + 86400000,
+      rationale: "",
+      status: "aprovacao",
+      render: { status: "preview" },
+      createdAt: now - 3 * 86400000, // fora da trava de "já tem um roteiro assim hoje"
+    });
+    return { threadId, actionId, signalId, trendId, mediaId, pendingPost, scheduledPost, reelPost, comboPost, runId, workOrderId, competitorId };
   });
   return { t, ids };
 }
@@ -193,6 +214,15 @@ function modelArgs(ids: Ids): Record<string, Array<Record<string, unknown>>> {
     publicar_agora: [{ post_id: ids.scheduledPost }],
     rejeitar_post: [{ post_id: ids.pendingPost }],
     editar_legenda: [{ post_id: ids.pendingPost, legenda: "Smash duplo saindo agora, chega mais!" }],
+    editar_post: [
+      { post_id: ids.comboPost, onde: "2", texto: "Batata rústica" },
+      { post_id: ids.comboPost, hashtags_por: "#smash", hashtags_tirar: "#combo" },
+      { post_id: ids.comboPost, titulo: "Combo especial" },
+      { post_id: ids.comboPost, onde: "segundo", mover_para: 1 },
+      { post_id: ids.scheduledPost, hashtags_por: "#agendado" },
+    ],
+    mudar_formato: [{ post_id: ids.comboPost, formato: "reel" }],
+    refazer_cena: [{ post_id: ids.comboPost, onde: "2", pedido: "refaz a cena 2" }],
     mudar_estilo: [{ post_id: ids.pendingPost, estilo: "comanda" }, { post_id: ids.pendingPost, estilo: "proximo", pedido: "deixa mais moderno" }],
     trocar_musica: [
       { post_id: ids.reelPost, musica: "proxima" },

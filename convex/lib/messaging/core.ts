@@ -40,6 +40,8 @@ export type Route =
   | { type: "block_action"; postId: string; action: BlockButton }
   | { type: "approval_choice"; messageId: string; choice: "agora" | "sugerido" | "agendar" }
   | { type: "edit_post" }
+  | { type: "preview_post"; postId: string }
+  | { type: "edit_more" }
   | { type: "ask_business"; byCommand: boolean }
   | { type: "no_current" }
   | { type: "text"; text: string }
@@ -77,10 +79,13 @@ export function routeEvent(event: Pick<InboundEvent, "kind" | "payload">, who: {
   if (action?.kind === "aprovar_post" || action?.kind === "rejeitar_post")
     return { type: "post_decision", postId: action.postId, decision: action.kind };
   if (action?.kind === "editar_post") return { type: "edit_post" };
+  if (action?.kind === "mudar_mais") return { type: "edit_more" };
   if (action && action.kind in BLOCK_ACTION) return { type: "block_action", postId: (action as { postId: string }).postId, action: action.kind as BlockButton };
   if (cmd === "trocar_negocio" || (!who.hasCurrent && who.candidates > 1))
     return { type: "ask_business", byCommand: cmd === "trocar_negocio" };
   if (!who.hasCurrent) return { type: "no_current" };
+  // QA-T6: "Ver prévia" precisa do negócio atual (a prévia vai pelo canal de quem tocou).
+  if (action?.kind === "ver_previa") return { type: "preview_post", postId: action.postId };
   // S1: "Fazer carrossel" / "Manter story" é uma resposta em texto ao copiloto (ele lê a sugestão guardada).
   if (action?.kind === "formato_fazer" || action?.kind === "formato_manter")
     return { type: "text", text: formatChoiceText(action.kind, action.format) };
@@ -238,7 +243,22 @@ export type ReplyData = {
   suggestions?: string[];
   /** P1: cartão de aprovação sem horário → as 3 opções (horário sugerido já formatado). */
   approvalChoice?: { suggested: string; suggestedShort: string; suggestedDayTime?: string; reason?: string } | null;
+  /** QA-T6: a resposta editou este post: Aprovar / Ver prévia / Mudar mais. */
+  editedPost?: { postId: string; canApprove: boolean } | null;
 };
+
+/** QA-T6: resposta do botão "Mudar mais". */
+export const EDIT_MORE_TEXT =
+  "Pode pedir: o texto de um slide ou cena, a foto de um slide (pela descrição), o título, as hashtags, a chamada (WhatsApp, iFood…), a ordem, tirar um slide, o estilo ou a legenda. É só escrever aqui.";
+
+/** QA-T6: os botões depois de uma edição pela conversa (até 3, cabem no WhatsApp). */
+export function editedPostButtons(e: NonNullable<ReplyData["editedPost"]>): Array<{ id: string; title: string }> {
+  return [
+    ...(e.canApprove ? [{ id: replyId({ kind: "aprovar_post", postId: e.postId }), title: "Aprovar" }] : []),
+    { id: replyId({ kind: "ver_previa", postId: e.postId }), title: "Ver prévia" },
+    { id: replyId({ kind: "mudar_mais", postId: e.postId }), title: "Mudar mais" },
+  ];
+}
 
 /**
  * P1 · "quando publicar?": Publicar agora / Agendar / No horário sugerido. O WhatsApp corta o botão em
@@ -294,10 +314,19 @@ export function replyMessages(data: ReplyData, messageId: string, provider: Prov
       ],
     });
   }
+  // QA-T6: depois de editar, os próximos passos do post (no lugar das sugestões genéricas).
+  const edited = data.editedPost;
+  const end = messages.at(-1);
+  if (edited && !data.pending && !choice && end?.kind === "text") {
+    if (end.text.length <= 1000) {
+      messages.pop();
+      messages.push({ kind: "buttons", body: end.text, buttons: editedPostButtons(edited) });
+    } else messages.push({ kind: "buttons", body: "E agora?", buttons: editedPostButtons(edited) });
+  }
   // QA-T4: resposta sem botão nenhum ganha 2 a 3 sugestões (WhatsApp: até 3, título curto).
   const keys = (data.suggestions ?? []).filter(isSuggestionKey).slice(0, Math.min(3, LIMITS[provider].maxButtons));
   const tail = messages.at(-1);
-  if (!data.pending && !choice && keys.length >= 2 && tail?.kind === "text") {
+  if (!data.pending && !choice && !edited && keys.length >= 2 && tail?.kind === "text") {
     const buttons = keys.map((k) => ({
       id: replyId({ kind: "sugestao", key: k }),
       title: provider === "whatsapp" ? SUGGESTIONS[k].short : SUGGESTIONS[k].text,

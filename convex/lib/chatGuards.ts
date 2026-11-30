@@ -176,3 +176,49 @@ export function dropSimulatedFollowers(text: string): string {
     .replace(/[ \t]{2,}/g, " ")
     .replace(/ +([.,!?])/g, "$1");
 }
+
+// ---------- QA-T6 · instrução interna nunca chega ao dono ----------
+// Produção (L06): "esse post ainda não foi aprovado: chame aprovar_post com `quando` (o horário que o dono
+// pediu)" apareceu no Assistente. Os erros das ferramentas trazem a dica para o modelo; o texto do dono
+// sai daqui sem nome de ferramenta/campo (snake_case), crase de código nem "chame X".
+
+const URL_RE = /https?:\/\/\S+/g;
+const HASHTAG_RE = /#[\p{L}\p{N}_]+/gu;
+/** Trecho com cara de instrução interna: nome de ferramenta/campo, crase ou "chame a ferramenta". */
+export function isToolTalk(text: string): boolean {
+  const t = text.replace(URL_RE, " ").replace(HASHTAG_RE, " ");
+  return /`/.test(t) || /\b[a-z]+_[a-z][a-z_]*\b/.test(t) || /\b(chame|use a ferramenta|function call)\b/i.test(t);
+}
+
+/** Corta a frase no primeiro pedaço (":", ";", "(", ", ") que é instrução interna; nada aproveitável = "". */
+function trimClause(sentence: string): string {
+  const parts = sentence.split(/(?=[:;(]|,\s)/);
+  let out = "";
+  for (const p of parts) {
+    if (isToolTalk(p)) break;
+    out += p;
+  }
+  out = out.replace(/[\s:;,(]+$/, "").trim();
+  if (!out || out.split(/\s+/).length < 3) return "";
+  return /[.!?…]$/.test(out) ? out : `${out}.`;
+}
+
+/** Texto do dono sem instrução interna: a frase com nome de ferramenta/campo é cortada ali ou sai. */
+export function dropToolTalk(text: string): string {
+  if (!isToolTalk(text)) return text;
+  return text
+    .split("\n")
+    .map((line) =>
+      line
+        .split(/(?<=[.!?])\s+/)
+        .map((s) => (isToolTalk(s) ? trimClause(s) : s))
+        .filter(Boolean)
+        .join(" "),
+    )
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** Ferramentas de edição do post pela conversa: rodam direto (sem cartão) e mostram o antes e depois. */
+export const DIRECT_EDIT_TOOLS = new Set(["editar_post", "editar_legenda", "mudar_estilo"]);

@@ -2,6 +2,8 @@
 // da autonomia por tipo (ownerPrefs x businesses.autoPublish), do lote de ações, da retentativa dos
 // pedidos e do horário do resumo diário. Testado em tests/autonomy.test.ts.
 
+import { DIRECT_EDIT_TOOLS } from "./chatGuards";
+
 // ---------- Memória: uma conversa ativa por (usuário, negócio) ----------
 
 /** O detalhe da conversa "esquece" depois de 6 h parada OU 20 trocas; a nova herda o resumo da anterior. */
@@ -109,6 +111,8 @@ export function isIrreversible(tool: string, args: Record<string, unknown>): boo
 export function canAutoExecute(tool: string, type: AutonomyType | null, mode: (t: AutonomyType) => AutonomyMode): boolean {
   if (NEVER_AUTO.has(tool)) return false;
   if (ALWAYS_AUTO.has(tool)) return true;
+  // QA-T6: editar o rascunho (legenda, estilo, texto na tela, hashtags…) é direto: o dono vê o antes e depois.
+  if (DIRECT_EDIT_TOOLS.has(tool)) return true;
   return type !== null && mode(type) === "automatico";
 }
 

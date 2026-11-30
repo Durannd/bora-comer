@@ -831,7 +831,8 @@ export const postDecision = internalMutation({
       const messageId = await ctx.db.insert("chatMessages", {
         threadId: thread._id,
         role: "assistant",
-        content: "",
+        // QA-T5: nada de mensagem vazia na conversa (no app virava um balão em branco antes do "Feito").
+        content: `Quando publicar *“${post.title}”*? Escolha nos botões abaixo.`,
         status: "ok",
         toolCalls: [{ name: "aprovar_post", args: pending.args, status: "aguardando_confirmacao" }],
         pendingAction: pending,
@@ -1158,7 +1159,7 @@ export const replyContext = internalQuery({
     content: string;
     status: string;
     pending: { label: string; count: number; irreversible: boolean } | null;
-    formatChoice: { pedido: string; recomendado: string } | null;
+    formatChoice: { pedido: string; recomendado: string; aberto?: boolean } | null;
     approvalChoice: { suggested: string; suggestedShort: string; suggestedDayTime: string; reason?: string } | null;
     suggestions: string[];
     businessId: Id<"businesses">;
@@ -1188,7 +1189,9 @@ export const replyContext = internalQuery({
       // QA-T4: botões de sugestão só na resposta a uma pergunta (aviso automático não tem `origin`).
       suggestions: msg.origin && msg.status === "ok" ? (msg.suggestions ?? []).flatMap((t) => suggestionKeyOf(t) ?? []) : [],
       // S1: sugestão de formato desta resposta (botões "Fazer X" / "Manter Y").
-      formatChoice: msg.formatChoice ? { pedido: msg.formatChoice.pedido, recomendado: msg.formatChoice.recomendado } : null,
+      formatChoice: msg.formatChoice
+        ? { pedido: msg.formatChoice.pedido, recomendado: msg.formatChoice.recomendado, ...(msg.formatChoice.aberto ? { aberto: true } : {}) }
+        : null,
       approvalChoice: (() => {
         const c = approvalChoiceOf(msg);
         if (!c?.suggestedAt) return null;
@@ -1207,10 +1210,12 @@ export const replyContext = internalQuery({
 
 export const deliverReply = internalAction({
   // previewPostId: retorno de um pedido do copiloto (a Nina terminou) — o texto e, logo depois, a prévia.
-  args: { messageId: v.id("chatMessages"), previewPostId: v.optional(v.id("posts")) },
-  handler: async (ctx, { messageId, previewPostId }): Promise<void> => {
+  // pendingOnlyPostId (QA-T5): pedido de OK atrasado: só sai se o post ainda espera aprovação.
+  args: { messageId: v.id("chatMessages"), previewPostId: v.optional(v.id("posts")), pendingOnlyPostId: v.optional(v.id("posts")) },
+  handler: async (ctx, { messageId, previewPostId, pendingOnlyPostId }): Promise<void> => {
     const data = await ctx.runQuery(internal.messaging.replyContext, { messageId });
     if (!data) return;
+    if (pendingOnlyPostId && (await ctx.runQuery(internal.messaging.postStatusOf, { postId: pendingOnlyPostId })) !== "aprovacao") return;
     const io = providerOf(data.provider);
     // QA-T4: "posta o X" com o post barrado pela trava: no lugar das 3 saídas em texto (sem botão), o
     // cartão do bloqueio com os 3 botões. Já avisado a esta conta: segue o texto do modelo.
@@ -1231,6 +1236,11 @@ export const deliverReply = internalAction({
     const started = await ctx.runMutation(internal.messaging.startQueuedTurn, { provider: data.provider, address: data.to });
     if (!started) await ctx.runMutation(internal.messaging.drainQueueFor, { businessId: data.businessId, userId: data.userId });
   },
+});
+
+export const postStatusOf = internalQuery({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }): Promise<string | null> => (await ctx.db.get(postId))?.status ?? null,
 });
 
 export const sendNotice = internalAction({
@@ -1486,12 +1496,31 @@ export async function postNoticeHandler(
     text,
     channel,
     tgUserId,
-  }: { businessId: Id<"businesses">; userId: Id<"users">; text: string; channel: "web" | Provider; tgUserId?: string },
+    postId,
+    pendingOnly,
+  }: {
+    businessId: Id<"businesses">;
+    userId: Id<"users">;
+    text: string;
+    channel: "web" | Provider;
+    tgUserId?: string;
+    /** QA-T5: aviso sobre este post (no máximo um por pessoa a cada 6 h). */
+    postId?: Id<"posts">;
+    /** QA-T5: pedido de OK: só se o post ainda espera aprovação (aprovado/publicado no site = não manda). */
+    pendingOnly?: boolean;
+  },
 ): Promise<Id<"chatMessages"> | null> {
   const tenant = await membershipOf(ctx, userId, businessId);
   if (!tenant) return null;
   if (tgUserId && !(tenant.business.isDemo && (await addressesFor(ctx, "telegram", businessId, userId)).includes(tgUserId))) return null;
   const now = Date.now();
+  let noticeKey: string | undefined;
+  if (postId) {
+    const post = await ctx.db.get(postId);
+    if (!post || (pendingOnly && post.status !== "aprovacao")) return null;
+    noticeKey = `${postId}:${pendingOnly ? "ok" : text.slice(0, 24)}`;
+    if (await noticeAlreadySent(ctx, businessId, userId, noticeKey, now, tgUserId)) return null;
+  }
   let thread = await activeThreadFor(ctx, businessId, userId, now, tgUserId);
   if (!thread) {
     // Mesma regra das perguntas: a conversa nova herda o resumo da anterior (o dono responde com contexto).
@@ -1506,9 +1535,41 @@ export async function postNoticeHandler(
     status: "ok",
     createdAt: now,
     channel,
+    ...(noticeKey ? { noticeKey } : {}),
   });
   await ctx.db.patch(thread._id, { updatedAt: now });
   return messageId;
+}
+
+/**
+ * QA-T5: a mesma pessoa já recebeu este aviso nas últimas 6 h? Na demo a pessoa é a conta do Telegram
+ * (pode estar vinculada a mais de uma sessão de convidado): procura em todas as conversas dela no negócio.
+ */
+async function noticeAlreadySent(
+  ctx: MutationCtx,
+  businessId: Id<"businesses">,
+  userId: Id<"users">,
+  key: string,
+  now: number,
+  tgUserId?: string,
+): Promise<boolean> {
+  const since = now - 6 * 3600000;
+  const threads = (
+    await ctx.db
+      .query("chatThreads")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId).gte("updatedAt", since))
+      .order("desc")
+      .take(100)
+  ).filter((t) => (tgUserId ? t.tgUserId === tgUserId : t.userId === userId && !t.tgUserId));
+  for (const t of threads) {
+    const recent = await ctx.db
+      .query("chatMessages")
+      .withIndex("by_thread", (q) => q.eq("threadId", t._id).gte("createdAt", since))
+      .order("desc")
+      .take(40);
+    if (recent.some((m) => m.noticeKey === key)) return true;
+  }
+  return false;
 }
 
 export const channelValidator = v.union(v.literal("web"), v.literal("whatsapp"), v.literal("telegram"));
@@ -1520,27 +1581,37 @@ export const postNotice = internalMutation({
     text: v.string(),
     channel: channelValidator,
     tgUserId: v.optional(v.string()),
+    postId: v.optional(v.id("posts")),
+    pendingOnly: v.optional(v.boolean()),
   },
   handler: (ctx, args) => postNoticeHandler(ctx, args),
 });
 
 async function deliverNotice(
   ctx: ActionCtx,
-  args: { businessId: Id<"businesses">; userId: Id<"users">; text: string; kind: NoticeKind; postId?: Id<"posts"> },
+  args: { businessId: Id<"businesses">; userId: Id<"users">; text: string; kind: NoticeKind; postId?: Id<"posts">; pendingOnly?: boolean },
 ): Promise<Provider | "template" | "email" | "nada"> {
   const target = await ctx.runQuery(internal.messaging.noticeTarget, { businessId: args.businessId, userId: args.userId });
   if (!target) return "nada";
-  const base = { businessId: args.businessId, userId: args.userId, text: args.text };
+  const base = {
+    businessId: args.businessId,
+    userId: args.userId,
+    text: args.text,
+    ...(args.postId ? { postId: args.postId } : {}),
+    ...(args.pendingOnly ? { pendingOnly: true } : {}),
+  };
+  const pendingOnlyPostId = args.pendingOnly ? args.postId : undefined;
   if (target.fanout && telegramProvider.configured()) {
     // Demo: o texto (resumo, urgente, pedido de OK) vai para todos; a prévia do post, só para o primeiro
     // (o canal escolhido/o mais recente) — nada de mandar o mesmo vídeo para a equipe inteira.
     let first = true;
-    for (const tgUserId of target.fanout) {
+    for (const tgUserId of [...new Set(target.fanout)]) {
       const messageId = await ctx.runMutation(internal.messaging.postNotice, { ...base, channel: "telegram", tgUserId });
       if (!messageId) continue;
       await ctx.scheduler.runAfter(0, internal.messaging.deliverReply, {
         messageId,
         ...(args.postId && first ? { previewPostId: args.postId } : {}),
+        ...(pendingOnlyPostId ? { pendingOnlyPostId } : {}),
       });
       first = false;
     }
@@ -1552,11 +1623,13 @@ async function deliverNotice(
       await ctx.scheduler.runAfter(0, internal.messaging.deliverReply, {
         messageId,
         ...(args.postId ? { previewPostId: args.postId } : {}),
+        ...(pendingOnlyPostId ? { pendingOnlyPostId } : {}),
       });
     return target.provider;
   }
   // Fora da janela: fica registrado na conversa (aparece no app) e sai pelo template ou pelo e-mail.
-  await ctx.runMutation(internal.messaging.postNotice, { ...base, channel: "web" });
+  const recorded = await ctx.runMutation(internal.messaging.postNotice, { ...base, channel: "web" });
+  if (!recorded && args.postId) return "nada"; // QA-T5: já avisado ou já resolvido
   const template = process.env.WHATSAPP_TEMPLATE_RESUMO?.trim();
   if (target.provider === "whatsapp" && target.to && whatsappProvider.configured() && template) {
     const res = await whatsappProvider.send(ctx, target.to, [
@@ -1685,6 +1758,7 @@ export const okRequests = internalAction({
         kind: "ok",
         text: `📝 A Nina deixou um post esperando o seu OK: *“${p.title}”*. Veja a prévia e decida pelos botões.`,
         postId,
+        pendingOnly: true,
       });
     }
   },

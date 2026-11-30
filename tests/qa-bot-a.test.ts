@@ -260,8 +260,9 @@ describe("QA-A: fluxos do Telegram que terminavam no vazio", () => {
     await send(msg("aprova o reel da batata"));
     await drain();
     const out = w.texts().join("\n");
-    expect(out).toMatch(/pedi para gerar agora/);
-    expect(out).toMatch(/gerando o vídeo/);
+    // T9: um aviso só ("estou gerando o vídeo"), não ele + "esse Reel ainda não tinha vídeo…".
+    expect(out.match(/gerando o vídeo/g)).toHaveLength(1);
+    expect(out).not.toMatch(/pedi para gerar agora/);
     expect(out).not.toMatch(/clique em Gerar vídeo/);
     const post = await t.run((ctx) => ctx.db.get(ids.reel));
     expect(post?.serverRender?.notifyTelegramUserId).toBe(String(YUKI));

@@ -957,15 +957,20 @@ export const rewriteBlocked = internalAction({
       ? `✍️ Tentei reescrever *“${post.title}”*, mas ainda sobrou ${after.blocked.map((f) => `“${f.label}”`).join(", ")}. Edite em Posts ou cadastre a oferta.`
       : `✍️ A Nina reescreveu *“${post.title}”* sem a promessa${changed[0] ? `: “${cut(changed[0], 160)}”` : ""}. Veja a prévia e aprove de novo.`;
     if (notify.provider && notify.address) {
-      await ctx.runAction(internal.messaging.sendNotice, { provider: notify.provider, to: notify.address, text });
-      if (!after.blocked.length)
-        await ctx.runAction(internal.messaging.sendPostPreview, {
-          businessId: post.businessId,
-          userId: notify.userId,
-          postId,
-          provider: notify.provider,
-          to: notify.address,
-        });
+      // T9: reescrito: o aviso vai dentro da prévia nova (uma mensagem); sem prévia, sai sozinho.
+      const res = after.blocked.length
+        ? null
+        : await ctx
+            .runAction(internal.messaging.sendPostPreview, {
+              businessId: post.businessId,
+              userId: notify.userId,
+              postId,
+              provider: notify.provider,
+              to: notify.address,
+              lead: text,
+            })
+            .catch(() => null);
+      if (!res?.leadSent) await ctx.runAction(internal.messaging.sendNotice, { provider: notify.provider, to: notify.address, text });
     } else await ctx.runMutation(internal.messaging.postNotice, { businessId: post.businessId, userId: notify.userId, text, channel: "web" });
   },
 });

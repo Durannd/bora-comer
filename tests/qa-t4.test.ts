@@ -54,14 +54,18 @@ describe("T4: próximo passo depois de trocar a legenda", () => {
 
 describe("T4: prévia mais curta", () => {
   const p = { canPublish: true, status: "aprovacao", format: "foto", title: "T", caption: "C", videoUrl: null, videoTooBig: false, imageUrls: ["https://x/a.jpg"] };
-  it("o link vai junto dos botões (foto + 1 mensagem)", () => {
-    const out = previewMessages(p, "p1", "https://app/previa/t", "telegram");
+  it("o link vai junto dos botões (WhatsApp: foto + 1 mensagem; T9 Telegram: tudo na foto)", () => {
+    const out = previewMessages(p, "p1", "https://app/previa/t", "whatsapp");
     expect(out).toHaveLength(2);
     expect(out[1]).toMatchObject({ kind: "buttons", body: expect.stringContaining("https://app/previa/t") });
+    const tg = previewMessages(p, "p1", "https://app/previa/t", "telegram");
+    expect(tg).toHaveLength(1);
+    expect(tg[0]).toMatchObject({ kind: "image", caption: expect.stringContaining("https://app/previa/t") });
   });
   it("agendado diz o estado em vez de perguntar o que fazer", () => {
-    const out = previewMessages({ ...p, status: "agendado" }, "p1", "l", "telegram");
+    const out = previewMessages({ ...p, status: "agendado" }, "p1", "l", "whatsapp");
     expect(out.at(-1)).toMatchObject({ body: expect.stringMatching(/Já está agendado/) });
+    expect(previewMessages({ ...p, status: "agendado" }, "p1", "l", "telegram")[0]).toMatchObject({ caption: expect.stringMatching(/Já está agendado/) });
   });
 });
 

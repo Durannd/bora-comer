@@ -59,13 +59,15 @@ export type InboundEvent = {
 // ---------- Saída normalizada ----------
 // Os textos usam a marcação do WhatsApp (*negrito*, _itálico_): o Telegram converte para HTML escapado.
 
-export type OutButton = { id: string; title: string };
+/** Botão de resposta (id nosso) ou, com `url`, botão de link (Telegram: abre a URL; não volta ao bot). */
+export type OutButton = { id: string; title: string; url?: string };
 
 export type OutMsg =
   | { kind: "text"; text: string; removeKeyboard?: boolean }
   | { kind: "buttons"; body: string; buttons: OutButton[] }
   | { kind: "list"; body: string; button: string; rows: Array<{ id: string; title: string; description?: string }> }
-  | { kind: "image" | "video"; link: string; caption?: string }
+  /** T9: com `buttons`, a mídia leva o teclado (Telegram); no WhatsApp os botões saem num cartão logo depois. */
+  | { kind: "image" | "video"; link: string; caption?: string; buttons?: OutButton[] }
   /** Carrossel: no WhatsApp vira uma imagem por mensagem; no Telegram, um álbum (sendMediaGroup). */
   | { kind: "images"; links: string[]; caption?: string }
   | { kind: "audio"; link: string }

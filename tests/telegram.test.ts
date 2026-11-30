@@ -344,17 +344,18 @@ describe("telegram · copiloto", () => {
     await t.mutation(internal.copilot.patchMessage, {
       messageId,
       status: "ok",
-      content: "Posso anotar <script>x</script>?",
+      content: "Anoto <script>x</script> no diário de hoje.",
       pendingAction: { tool: "registrar_no_diario", args: '{"texto":"x"}', label: "Anotar & guardar" },
     });
     await drain(t);
-    const sent = calls.filter((c) => c.method === "sendMessage" && String(c.body.chat_id) === String(OWNER_TG)).slice(-2);
+    // T9: o texto da resposta vai dentro do cartão (uma mensagem só).
+    const sent = calls.filter((c) => c.method === "sendMessage" && String(c.body.chat_id) === String(OWNER_TG)).slice(-1);
     expect(String(sent[0].body.text)).toContain("&lt;script&gt;");
-    const keyboard = (sent[1].body.reply_markup as { inline_keyboard: Array<Array<{ callback_data: string }>> }).inline_keyboard;
+    const keyboard = (sent[0].body.reply_markup as { inline_keyboard: Array<Array<{ callback_data: string }>> }).inline_keyboard;
     const data = keyboard.flat().map((b) => b.callback_data);
     expect(data).toEqual([`ok:${messageId}`, `no:${messageId}`]);
     for (const d of data) expect(new TextEncoder().encode(d).length).toBeLessThanOrEqual(64);
-    expect(String(sent[1].body.text)).toContain("Anotar &amp; guardar");
+    expect(String(sent[0].body.text)).toContain("Anotar &amp; guardar");
   });
 
   it("foto vai para a biblioteca pelo getFile (papel com midia_enviar)", async () => {

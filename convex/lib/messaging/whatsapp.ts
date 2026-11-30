@@ -55,14 +55,24 @@ export function whatsappMessages(message: OutMsg): OutboundMessage[] {
         message.caption,
       );
     case "image":
-    case "video":
-      return captioned([message], message.caption);
+    case "video": {
+      // T9: botões na mídia são do Telegram; aqui (defensivo) viram um cartão logo depois (só os de resposta).
+      const { buttons, ...media } = message;
+      const reply = (buttons ?? []).filter((b) => b.id && !b.url);
+      return [
+        ...captioned([media], media.caption),
+        ...(reply.length ? [{ kind: "buttons" as const, body: "O que faço com este post?", buttons: reply }] : []),
+      ];
+    }
     case "audio":
       return [{ kind: "text", text: message.link }];
     case "contact_request":
       return [{ kind: "text", text: message.body }];
     case "text":
       return [{ kind: "text", text: message.text }];
+    case "buttons":
+      // Botão de link não existe no cartão de resposta do WhatsApp (o link vai no texto de quem montou).
+      return [{ ...message, buttons: message.buttons.filter((b) => b.id && !b.url) }];
     default:
       return [message];
   }

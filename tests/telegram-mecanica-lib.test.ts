@@ -291,7 +291,7 @@ describe("prévia: cartão de post", () => {
   });
   const titles = (status: string) =>
     previewMessages(p(status), "p1", "https://app/previa/t", "telegram")
-      .flatMap((m) => (m.kind === "buttons" ? m.buttons.map((b) => b.title) : []));
+      .flatMap((m) => ("buttons" in m ? (m.buttons ?? []).map((b) => b.title) : []));
 
   it("corrigido: \"Aprovar e publicar\" só com o post esperando OK (agendado não ganha atalho para publicar já)", () => {
     expect(titles("aprovacao")).toEqual(["Aprovar e publicar", "Editar no app", "Rejeitar"]);

@@ -272,6 +272,17 @@ describe("aprovação em lote", () => {
     expect(restored?.approvedAt).toBeUndefined();
   });
 
+  it("L15: aprovar uma resposta sozinha também tem Desfazer (lote de 1) e volta ao rascunho editado antes", async () => {
+    const { t, ids, as } = await setup();
+    const s = await addSignal(t, ids.bizB, { rating: 1, sentiment: "negativo", replyDraft: "Sentimos muito." });
+    const { batchId } = await as(ids.userB).mutation(api.signals.approveReply, { signalId: s, text: "Sentimos muito, Ana." });
+    expect((await t.run((ctx) => ctx.db.get(s)))?.replyStatus).toBe("aprovada");
+    const undo = await as(ids.userB).mutation(api.signals.undoBatch, { businessId: ids.bizB, batchId: batchId! });
+    expect(undo.restored).toBe(1);
+    const back = await t.run((ctx) => ctx.db.get(s));
+    expect(back).toMatchObject({ replyStatus: "rascunho", replyDraft: "Sentimos muito." });
+  });
+
   it("filtro de canal e prazo do desfazer", async () => {
     const { t, ids, as } = await setup();
     const g = await addSignal(t, ids.bizB);

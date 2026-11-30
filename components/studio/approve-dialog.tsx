@@ -109,9 +109,7 @@ export function ApproveDialog({
               {/* L16: o horário fica no próprio botão; agenda com um clique e o aviso traz o "Desfazer". */}
               <span className="grid">
                 <span className="font-semibold">{options ? `Agendar para ${options.label}` : "Agendar no horário sugerido"}</span>
-                <span className="text-xs font-normal opacity-90">
-                  horário sugerido{options?.reason ? ` · ${options.reason}` : ""}
-                </span>
+                <span className="text-xs font-normal opacity-90">horário sugerido{options?.reason ? ` · ${options.reason}` : ""}</span>
               </span>
             </Button>
           </div>
@@ -149,7 +147,8 @@ export function ApproveDialog({
               />
             </div>
             <p className={problem ? "text-destructive text-sm" : "text-muted-foreground text-sm"} role="status" aria-live="polite">
-              {problem ?? (chosen ? chosen.label.replace(/^Agendar para /, "→ ") : "Escreva do seu jeito; eu mostro aqui a data que entendi.")}
+              {problem ??
+                (chosen ? chosen.label.replace(/^Agendar para /, "→ ") : "Escreva do seu jeito; eu mostro aqui a data que entendi.")}
             </p>
             <DialogFooter>
               <Button variant="ghost" onClick={() => (rescheduling ? close(false) : setStep({ kind: "escolher" }))}>

@@ -134,8 +134,8 @@ export function PostActionButtons({
               <AlertDialogHeader>
                 <AlertDialogTitle>Desagendar este post?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  “{post.title}” não sai mais em {formatDateTime(post.scheduledFor)}. Ele volta para “esperando você”, e você aprova de
-                  novo quando quiser.
+                  “{post.title}” não sai mais em {formatDateTime(post.scheduledFor)}. Ele volta para “esperando você”, e você aprova de novo
+                  quando quiser.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

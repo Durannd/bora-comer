@@ -10,6 +10,8 @@ import { AlertSettings } from "@/components/app/alert-settings";
 import { AutonomySettings } from "@/components/app/autonomy-settings";
 import { ChannelSettings } from "@/components/app/channel-settings";
 import { KnowledgeSection } from "@/components/app/knowledge-section";
+import { RoleNote } from "@/components/app/role-note";
+import { useCan } from "@/hooks/use-business";
 import { AgentesPage } from "@/components/sections/agentes";
 import { EquipePage } from "@/components/sections/equipe";
 import { Section } from "@/components/app/ui-bits";
@@ -59,6 +61,7 @@ const BLOCKS = [
 
 function Config({ business }: { business: Doc<"businesses"> }) {
   const update = useMutation(api.businesses.update);
+  const canEdit = useCan("negocio_editar");
   const integrations = useQuery(api.integrations.status, {});
   // Comércio que não é de comida não vê iFood, a menos que já tenha cadastrado a loja.
   const food = isFoodNiche(business.niche);
@@ -133,9 +136,9 @@ function Config({ business }: { business: Doc<"businesses"> }) {
                 <Input type="email" value={form.reportEmail} onChange={set("reportEmail")} placeholder="dono@exemplo.com" />
               </Field>
             </div>
-            <div className="mt-5 flex gap-2">
+            <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2">
               <Button
-                disabled={saving}
+                disabled={saving || !canEdit}
                 onClick={async () => {
                   setSaving(true);
                   try {
@@ -166,6 +169,7 @@ function Config({ business }: { business: Doc<"businesses"> }) {
               >
                 {saving ? <Loader2 className="animate-spin" /> : <Save />} Salvar
               </Button>
+              {!canEdit && <RoleNote cap="negocio_editar" />}
             </div>
           </Section>
         </Block>

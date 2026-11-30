@@ -37,10 +37,22 @@ export type DossieInput = {
     topFormats: string[];
     strengths: string[];
     notes: string;
+    /** R1: o que mudou nos últimos 30 dias (busca do Google), cada item com link. */
+    recent?: Array<{ kind: string; text: string; date?: string; url: string; title: string }>;
   }>;
   /** Sinais analisados (próprios e de concorrentes: `competitorId`). */
   signals: Array<{ competitorId?: string; source?: string; rating?: number; sentiment?: "positivo" | "neutro" | "negativo"; themes?: string[]; date: number }>;
-  trends: Array<{ label: string; angle: string; score: number; status: string; deadline: number }>;
+  trends: Array<{
+    label: string;
+    angle: string;
+    score: number;
+    status: string;
+    deadline: number;
+    momentum?: string;
+    why?: string;
+    pauta?: boolean;
+    evidence?: Array<{ source: string; url?: string }>;
+  }>;
   /** Posts do negócio (para frequência): status + quando foi/vai ao ar. */
   posts: Array<{ status: string; publishedAt?: number; scheduledFor: number }>;
   links: Array<{ label: string; origin: string; clicks30d: number }>;
@@ -67,9 +79,27 @@ export type Dossie = {
     perguntasSemMarca: Array<{ question: string; intent: string; quemAparece: string[] }>;
     shareOfVoice: Array<{ name: string; share: number; own: boolean }>;
   } | null;
-  concorrentes: Array<{ id: string; name: string; forcas: string[]; formatos: string[]; pontoFraco: string | null; notas: string }>;
+  concorrentes: Array<{
+    id: string;
+    name: string;
+    forcas: string[];
+    formatos: string[];
+    pontoFraco: string | null;
+    notas: string;
+    /** Novidades dos últimos 30 dias, só com fonte (link). */
+    novidades?: Array<{ tipo: string; texto: string; data: string | null; fonte: string; url: string }>;
+  }>;
   avaliacoes: { elogios: Array<{ tema: string; count: number }>; reclamacoes: Array<{ tema: string; count: number }>; total: number };
-  tendencias: Array<{ label: string; angle: string; score: number }>;
+  tendencias: Array<{
+    label: string;
+    angle: string;
+    score: number;
+    /** Pautas do juiz: momento, porquê com número/fonte e o primeiro link. */
+    momento?: string;
+    porque?: string;
+    pauta?: boolean;
+    fonte?: { nome: string; url: string };
+  }>;
   benchmarks: {
     nota: number | null;
     notaMediaConcorrentes: number | null;
@@ -258,6 +288,7 @@ export function buildDossie(input: DossieInput): Dossie {
     formatos: c.topFormats.slice(0, 3),
     pontoFraco: competitorWeakness(c.id, input.signals),
     notas: c.notes.slice(0, 160),
+    novidades: (c.recent ?? []).slice(0, 3).map((r) => ({ tipo: r.kind, texto: r.text.slice(0, 200), data: r.date ?? null, fonte: r.title, url: r.url })),
   }));
   for (const c of concorrentes.filter((c) => c.formatos.length).slice(0, 2))
     fatos.push({ texto: `${c.name} se destaca com ${c.formatos[0]}`, meta: "alcance", fonte: "concorrentes" });
@@ -274,12 +305,29 @@ export function buildDossie(input: DossieInput): Dossie {
     });
 
   // Tendências ativas (Radar).
+  // Pautas da semana (juiz do Radar) primeiro, depois as de maior nota.
   const tendencias = input.trends
     .filter((t) => t.status === "ativa" && t.deadline > now)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3)
-    .map((t) => ({ label: t.label, angle: t.angle.slice(0, 140), score: Math.round(t.score * 100) / 100 }));
-  if (tendencias[0]) fatos.push({ texto: `"${tendencias[0].label}" está em alta agora`, meta: "alcance", fonte: "tendencias" });
+    .sort((a, b) => Number(Boolean(b.pauta)) - Number(Boolean(a.pauta)) || b.score - a.score)
+    .slice(0, 5)
+    .map((t) => {
+      const link = t.evidence?.find((e) => e.url);
+      return {
+        label: t.label,
+        angle: t.angle.slice(0, 140),
+        score: Math.round(t.score * 100) / 100,
+        ...(t.momentum ? { momento: t.momentum.replace("_", " ") } : {}),
+        ...(t.why ? { porque: t.why.slice(0, 160) } : {}),
+        ...(t.pauta ? { pauta: true } : {}),
+        ...(link?.url ? { fonte: { nome: link.source, url: link.url } } : {}),
+      };
+    });
+  if (tendencias[0])
+    fatos.push({
+      texto: `"${tendencias[0].label}" está em alta agora${tendencias[0].porque ? ` (${tendencias[0].porque})` : ""}`,
+      meta: "alcance",
+      fonte: "tendencias",
+    });
 
   // Benchmarks: nota e frequência vs concorrentes (0 = desconhecido, fica fora da média).
   const ownRatings = input.signals.filter((x) => !x.competitorId && (x.source === undefined || x.source === "google") && typeof x.rating === "number").map((x) => x.rating!);
@@ -352,7 +400,15 @@ export function dossieToPrompt(d: Dossie, max = 2500): string {
     lines.push(
       `AVALIAÇÕES: elogios ${d.avaliacoes.elogios.map((e) => `${e.tema} (${e.count})`).join(", ") || "—"}; reclamações ${d.avaliacoes.reclamacoes.map((e) => `${e.tema} (${e.count})`).join(", ") || "—"}`,
     );
-  if (d.tendencias.length) lines.push(`TENDÊNCIAS: ${d.tendencias.map((t) => `${t.label}: ${t.angle}`).join(" | ")}`);
+  if (d.tendencias.length)
+    lines.push(
+      `TENDÊNCIAS: ${d.tendencias
+        .slice(0, 4)
+        .map((t) => `${t.label}${t.momento ? ` (${t.momento})` : ""}: ${t.angle}${t.porque ? ` [porquê: ${t.porque}]` : ""}`)
+        .join(" | ")}`,
+    );
+  const novidades = d.concorrentes.flatMap((c) => (c.novidades ?? []).slice(0, 1).map((n) => `${c.name}${n.data ? ` em ${n.data}` : ""}: ${n.texto.slice(0, 120)} (${n.fonte})`));
+  if (novidades.length) lines.push(`NOVIDADES DOS CONCORRENTES (30 dias, com fonte): ${novidades.slice(0, 3).join(" | ")}`);
   const b = d.benchmarks;
   lines.push(
     `BENCHMARK: nota ${b.nota ?? "—"} vs concorrentes ${b.notaMediaConcorrentes ?? "—"}; posts/semana ${b.postsPorSemana} vs ${b.postsPorSemanaConcorrentes ?? "—"}; cliques WhatsApp 30d ${d.links.clicks30d}`,

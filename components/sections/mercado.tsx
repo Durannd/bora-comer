@@ -57,6 +57,7 @@ export function CounterAttackButton({ businessId, competitorId, name }: { busine
 
 function Market({ business }: { business: Doc<"businesses"> }) {
   const competitors = useQuery(api.competitors.list, { businessId: business._id });
+  const research = useQuery(api.trends.research, { businessId: business._id });
   const stats = useQuery(api.signals.stats, { businessId: business._id });
   // Comparação justa: Google com Google, com o tamanho da amostra ao lado.
   const ownGoogle = stats?.bySource.find((b) => b.source === "google");
@@ -185,6 +186,22 @@ function Market({ business }: { business: Doc<"businesses"> }) {
               </>
             )}
             {c.notes && <p className="text-muted-foreground text-sm">{c.notes}</p>}
+            {c.recent && c.recent.length > 0 && (
+              <>
+                <p className="text-muted-foreground mt-3 mb-1 text-xs font-medium tracking-wide uppercase">Novidades nos últimos 30 dias</p>
+                <ul className="mb-1 space-y-1.5 text-sm">
+                  {c.recent.slice(0, 3).map((r) => (
+                    <li key={`${r.url}-${r.text.slice(0, 20)}`}>
+                      {r.text}{" "}
+                      <a href={r.url} target="_blank" rel="noreferrer" className="text-ember inline-flex items-center gap-0.5 text-xs whitespace-nowrap hover:underline">
+                        <ExternalLink className="size-3" aria-hidden="true" /> {r.title}
+                        {r.date ? `, ${r.date.slice(8, 10)}/${r.date.slice(5, 7)}` : ""}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             <CounterAttackButton businessId={business._id} competitorId={c._id} name={c.name} />
             {c.sources.length > 0 && (
               <ul className="mt-3 space-y-1 border-t pt-3">
@@ -205,10 +222,21 @@ function Market({ business }: { business: Doc<"businesses"> }) {
           </article>
         ))}
       </div>
+      {research?.competitorsSearchEntryPoint && competitors?.some((c) => c.recent?.length) && (
+        <div>
+          <p className="text-muted-foreground mb-1 text-[11px]">Novidades encontradas na busca do Google. Sugestões de pesquisa do Google, exibidas como o Google exige:</p>
+          <iframe
+            title="Sugestões de pesquisa do Google"
+            srcDoc={research.competitorsSearchEntryPoint}
+            sandbox="allow-popups allow-popups-to-escape-sandbox"
+            className="h-16 w-full rounded-lg border"
+          />
+        </div>
+      )}
       <details className="text-muted-foreground text-xs">
         <summary className="flex min-h-11 cursor-pointer items-center sm:min-h-0">De onde vêm os dados (detalhes técnicos)</summary>
         <p className="mt-1">
-          Coleta autorizada: Firecrawl em páginas públicas e, em produção, Google Places API (nota e volume) e Instagram Business Discovery.
+          Coleta autorizada: busca do Google via Gemini (novidades dos últimos 30 dias, sempre com link), Firecrawl em páginas públicas e, em produção, Google Places API (nota e volume) e Instagram Business Discovery.
           Não raspamos plataformas que proíbem coleta.
         </p>
       </details>

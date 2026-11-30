@@ -5,13 +5,15 @@ import { internal } from "./_generated/api";
 import type { BusinessContext } from "./businesses";
 import { internalAction, type ActionCtx } from "./_generated/server";
 import { isFoodNiche } from "./lib/niche";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { DossieResult } from "./dossie";
 import type { Formato } from "./lib/dossie";
 import { libraryProblem, toUserError } from "./lib/protect";
 import { tenantAction } from "./lib/tenancy";
 import { geminiJson, hasGemini } from "./lib/gemini";
-import { firecrawlSearch, hasFirecrawl, type WebResult } from "./lib/sources";
+import { firecrawlSearch, groundedResearch, hasFirecrawl, type WebResult } from "./lib/sources";
+import { COMPETITORS_SCOPE, RADAR_SCOPE } from "./research";
+import { brtDate, competitorPrompt, mentionsName, RESEARCH_TTL_MS, RESEARCH_WINDOW_DAYS } from "./lib/research";
 import { cut, stringList } from "./lib/text";
 import { plural } from "../lib/plural";
 
@@ -48,17 +50,23 @@ export const run = internalAction({
     });
     try {
       const { business, competitors }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
+      // R1: o que mudou em cada concorrente nos últimos 30 dias (busca do Google via Gemini). Roda mesmo
+      // sem Firecrawl; falha aqui nunca derruba o Theo.
+      const news = hasGemini() ? await competitorNews(ctx, businessId, business, competitors, (line) => ctx.runMutation(internal.runs.log, { runId, line })) : 0;
       if (!hasFirecrawl() || !hasGemini()) {
         // BAIXA: concorrente cadastrado à mão é real; só o da semente (origin "seed") é de exemplo.
         const examples = competitors.filter((c) => c.origin === "seed").length;
         await ctx.runMutation(internal.runs.log, {
           runId,
-          line: examples === competitors.length ? "Sem pesquisa web configurada. Usando os concorrentes de exemplo." : "Sem pesquisa web configurada. Mantive os concorrentes cadastrados.",
+          line:
+            examples === competitors.length
+              ? "Sem Firecrawl para descobrir concorrentes novos. Usando os concorrentes de exemplo."
+              : "Sem Firecrawl para descobrir concorrentes novos. Mantive os cadastrados (as novidades vêm da busca do Google).",
         });
         await ctx.runMutation(internal.runs.finish, {
           runId,
           status: "ok",
-          detail: examples === competitors.length ? `${competitors.length} concorrentes de exemplo` : `${competitors.length} concorrentes cadastrados`,
+          detail: `${examples === competitors.length ? `${competitors.length} concorrentes de exemplo` : `${competitors.length} concorrentes cadastrados`}${news ? ` · ${plural(news, "novidade com fonte", "novidades com fonte")} nos últimos 30 dias` : ""}`,
         });
         return 0;
       }
@@ -118,7 +126,7 @@ export const run = internalAction({
       await ctx.runMutation(internal.runs.finish, {
         runId,
         status: "ok",
-        detail: `${saved} concorrentes atualizados a partir de ${unique.length} fontes públicas`,
+        detail: `${saved} concorrentes atualizados a partir de ${unique.length} fontes públicas${news ? ` · ${plural(news, "novidade", "novidades")} dos últimos 30 dias` : ""}`,
       });
       return saved;
     } catch (error) {
@@ -127,6 +135,81 @@ export const run = internalAction({
     }
   },
 });
+
+/** Até 4 concorrentes por rodada, 1 consulta cada, no máximo 1 vez por dia por concorrente. */
+const MAX_COMPETITOR_QUERIES = 4;
+
+/**
+ * Para cada concorrente REAL (cadastrado ou pesquisado; os de exemplo são fictícios e ficam de fora),
+ * pergunta à busca do Google o que mudou nos últimos 30 dias. Só guarda achado com fonte e que cita o
+ * nome do concorrente. Devolve quantas novidades foram guardadas.
+ */
+async function competitorNews(
+  ctx: ActionCtx,
+  businessId: Id<"businesses">,
+  business: BusinessContext["business"],
+  competitors: BusinessContext["competitors"],
+  log: (line: string) => Promise<unknown>,
+): Promise<number> {
+  const now = Date.now();
+  const due = competitors
+    .filter((c) => c.origin !== "seed" && (!c.recentCheckedAt || now - c.recentCheckedAt >= RESEARCH_TTL_MS))
+    .sort((a, b) => (a.recentCheckedAt ?? 0) - (b.recentCheckedAt ?? 0))
+    .slice(0, MAX_COMPETITOR_QUERIES);
+  // O que a pesquisa do Radar (já paga, com fonte) achou citando o concorrente entra de graça.
+  const radar: Doc<"researchCache"> | null = due.length ? await ctx.runQuery(internal.research.getCache, { businessId, scope: RADAR_SCOPE }) : null;
+  let saved = 0;
+  let searchEntryPoint: string | undefined;
+  const all: Array<{ date?: string; kind?: string; text: string; sources: Array<{ title: string; url: string }> }> = [];
+  for (const c of due) {
+    const fromRadar = (radar?.findings ?? [])
+      .filter((f) => mentionsName(f.text, c.name) && f.sources[0])
+      .map((f) => ({
+        kind: /festival|fest\b|feira|evento/i.test(f.text) ? "evento" : "comentario",
+        text: f.text,
+        ...(f.date ? { date: f.date } : {}),
+        url: f.sources[0].url,
+        title: f.sources[0].title,
+      }));
+    try {
+      await ctx.runMutation(internal.research.charge, { businessId, units: 1 });
+    } catch {
+      await log("Orçamento do dia esgotado: parei a busca de novidades dos concorrentes");
+      break;
+    }
+    try {
+      const r = await groundedResearch(competitorPrompt(c.name, business, now), now, { withKind: true, max: 4 });
+      searchEntryPoint ??= r.searchEntryPoint;
+      const recent = [
+        ...r.findings
+          .filter((f) => mentionsName(f.text, c.name))
+          .map((f) => ({ kind: f.kind ?? "comentario", text: f.text, ...(f.date ? { date: f.date } : {}), url: f.sources[0].url, title: f.sources[0].title })),
+        ...fromRadar,
+      ];
+      await ctx.runMutation(internal.competitors.saveRecent, {
+        businessId,
+        competitorId: c._id,
+        recent,
+        cutoff: brtDate(now - RESEARCH_WINDOW_DAYS * 86400000),
+      });
+      saved += recent.length;
+      for (const x of recent) all.push({ ...(x.date ? { date: x.date } : {}), kind: x.kind, text: x.text, sources: [{ title: x.title, url: x.url }] });
+      await log(
+        `Busca do Google: ${c.name} · ${plural(recent.length, "novidade com fonte", "novidades com fonte")}${r.withoutSource ? ` (${r.withoutSource} sem fonte, descartadas)` : ""}`,
+      );
+    } catch (error) {
+      await log(`Busca de novidades de ${c.name} indisponível: ${(error as Error).message.slice(0, 120)}`);
+      if (fromRadar.length) {
+        await ctx.runMutation(internal.competitors.saveRecent, { businessId, competitorId: c._id, recent: fromRadar, cutoff: brtDate(now - RESEARCH_WINDOW_DAYS * 86400000) });
+        saved += fromRadar.length;
+      }
+    }
+  }
+  // Os termos do grounding pedem exibir as sugestões de busca do Google junto do resultado (tela Concorrentes).
+  if (searchEntryPoint || all.length)
+    await ctx.runMutation(internal.research.putCache, { businessId, scope: COMPETITORS_SCOPE, queries: due.map((c) => c.name), findings: all.slice(0, 20), searchEntryPoint });
+  return saved;
+}
 
 /** Formato citado pelo concorrente ("Reels de bastidor", "carrossel de cardápio") → formato do post. */
 export function formatFromText(text: string | undefined): Formato | undefined {
@@ -156,8 +239,13 @@ async function counterAttackImpl(ctx: ActionCtx, businessId: Id<"businesses">, u
       const works = rival.formatos[0] ?? rival.forcas[0];
       // Formato: o que funciona para ele (se der para traduzir); senão o que mais rende na sua página.
       const format = formatFromText(rival.formatos[0]) ?? dossie.instagram?.melhorFormato?.format;
+      // R1: a novidade mais recente dele (com fonte e data) dá o gancho do contra-ataque.
+      const novidade = rival.novidades?.[0];
       const objetivo = [
         works ? `O que funciona para ${rival.name}: ${works}.` : "",
+        novidade
+          ? `Novidade dele nos últimos 30 dias (${novidade.fonte}${novidade.data ? `, ${novidade.data}` : ""}): ${novidade.texto}. Responda com o que a sua casa tem de diferente, sem citar o nome dele e sem copiar a ação.`
+          : "",
         rival.pontoFraco ? `Ponto fraco deles: ${rival.pontoFraco}.` : "",
         forca ? `Sua força: ${plural(forca.count, "avaliação elogia", "avaliações elogiam")} o ${forca.tema}.` : "",
         `Por que isso te destaca: mostre${forca ? ` o ${forca.tema}` : " o que a casa faz melhor"}${rival.pontoFraco ? " justamente onde o concorrente é criticado" : ""}, sem citar o nome dele nem prometer o que não está cadastrado.`,

@@ -29,6 +29,7 @@ import { learningsForData, listData as listPosts, serverRenderConfigured } from 
 import { recentData as recentRuns } from "./runs";
 import { listSignals, signalStats } from "./signals";
 import { listData as listTrends } from "./trends";
+import { cacheFor, RADAR_SCOPE } from "./research";
 import { latestData as veraLatest } from "./vera";
 import { GEMINI_MODEL, GeminiError, geminiJson, hasGemini, isRetryable } from "./lib/gemini";
 import { weekComparison, type StatsWithRatings as ReputationStats } from "./lib/stats";
@@ -2988,6 +2989,7 @@ const READERS = {
   business: (ctx: QueryCtx, b: Id<"businesses">) => ctx.db.get(b),
   insights: (ctx: QueryCtx, b: Id<"businesses">) => listInsights(ctx, b),
   trends: (ctx: QueryCtx, b: Id<"businesses">) => listTrends(ctx, b),
+  research: (ctx: QueryCtx, b: Id<"businesses">) => cacheFor(ctx, b, RADAR_SCOPE),
   actions: (ctx: QueryCtx, b: Id<"businesses">) => listActions(ctx, b),
   // A resposta roda agendada (sem identidade): quem vê é o dono da conversa.
   posts: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => listPosts(ctx, b, v.userId),
@@ -3200,6 +3202,10 @@ async function runReadTool(
           notas: short(c.notes, 140),
           origem: c.origin === "seed" ? "exemplo fictício" : c.origin,
           ...(c.origin === "seed" ? { exemplo: true, citar_como: `${c.name} (exemplo)` } : {}),
+          // R1: o que mudou nos últimos 30 dias, só com fonte.
+          ...(c.recent?.length
+            ? { novidades_30_dias: c.recent.slice(0, 2).map((r) => ({ tipo: r.kind, texto: short(r.text, 140), data: r.date ?? null, fonte: r.title, link: r.url })) }
+            : {}),
         })),
       };
     }
@@ -3230,7 +3236,45 @@ async function runReadTool(
           prazo: iso(t.deadline),
           angulo: short(t.angle, 200),
           status: t.status,
+          ...(t.momentum ? { momento: t.momentum.replace("_", " ") } : {}),
+          ...(t.why ? { porque: t.why } : {}),
+          ...(t.pauta ? { pauta_da_semana: true } : {}),
         })),
+      };
+    }
+    case "em_alta": {
+      const [rows, research, competitors]: [Doc<"trends">[], Doc<"researchCache"> | null, Doc<"competitors">[]] = await Promise.all([
+        read("trends"),
+        read("research"),
+        read("competitors"),
+      ]);
+      const now = Date.now();
+      const live = rows.filter((t) => t.status === "ativa" && t.deadline > now);
+      const pautas = [...live.filter((t) => t.pauta), ...live.filter((t) => !t.pauta)].slice(0, 5);
+      const fontes = (t: Doc<"trends">) =>
+        t.evidence
+          .filter((e) => e.url)
+          .slice(0, 2)
+          .map((e) => ({ nome: e.source, link: e.url, ...(e.date ? { data: e.date } : {}) }));
+      return {
+        pesquisa: research
+          ? { feita_em: iso(research.fetchedAt), consultas: research.queries.length, achados_com_fonte: research.findings.length }
+          : { aviso: "a pesquisa dos últimos 30 dias ainda não rodou; mostrando só os sinais do Radar (buscas, datas e clima)" },
+        pautas: pautas.map((t) => ({
+          id: t._id,
+          pauta: short(t.label, 100),
+          pauta_da_semana: Boolean(t.pauta),
+          momento: t.momentum ? t.momentum.replace("_", " ") : null,
+          porque: t.why ?? null,
+          angulo: short(t.angle, 200),
+          prazo: iso(t.deadline),
+          fontes: fontes(t),
+        })),
+        novidades_concorrentes: competitors
+          .filter((c) => c.origin !== "seed" && c.recent?.length)
+          .slice(0, 4)
+          .map((c) => ({ concorrente: c.name, novidades: (c.recent ?? []).slice(0, 2).map((r) => ({ tipo: r.kind, texto: short(r.text, 160), data: r.date ?? null, fonte: r.title, link: r.url })) })),
+        regra: "cada afirmação com a fonte (nome do site); nunca invente número; para criar o post use criar_rascunho_post com tendencia_id = id da pauta",
       };
     }
     case "plano_da_semana": {

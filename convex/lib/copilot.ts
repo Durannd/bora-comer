@@ -70,6 +70,11 @@ export const TOOLS: ToolDef[] = [
   { name: "insights", description: "Diagnóstico do Davi: gaps, forças, oportunidades e ameaças com a importância de cada um." },
   { name: "tendencias", description: "Tendências do Radar com score, prazo e ângulo sugerido.", parameters: obj({ ...page }) },
   {
+    name: "em_alta",
+    description:
+      'Modo descoberta: o que está em alta no nicho do negócio na cidade e no bairro nos últimos 30 dias (pesquisa do Radar na busca do Google, renovada a cada 24 h), com as pautas da semana, o momento (subindo, no pico, esfriando), o porquê com número e os links das fontes, e as novidades dos concorrentes com link. Use quando perguntarem "o que está em alta?", "sobre o que eu posto esta semana?" ou "o que estão falando de hambúrguer em Curitiba?". Cite a fonte de cada achado; sem fonte, não afirme.',
+  },
+  {
     name: "plano_da_semana",
     description: "Ações do plano da semana (abertas e feitas) com importância e prazo.",
     parameters: obj({ status: str("Filtrar por status.", ["aberta", "feita"]), ...page }),
@@ -853,6 +858,8 @@ export function summarizeResult(name: string, result: unknown): string {
       return `leu ${plural(n("itens") ?? 0, "análise", "análises")}`;
     case "tendencias":
       return `viu ${plural(n("total") ?? 0, "tendência", "tendências")}`;
+    case "em_alta":
+      return `viu ${plural(n("pautas") ?? 0, "pauta em alta", "pautas em alta")}`;
     case "plano_da_semana":
       return `abriu o plano (${n("total") ?? 0} ações)`;
     case "posts_e_metricas":
@@ -1024,6 +1031,7 @@ const FOLLOW_UPS: Record<string, string[]> = {
   concorrentes: ["Que post eu faço para me diferenciar deles?", "Como minha nota se compara no Google?"],
   insights: ["O que eu ataco primeiro esta semana?", "Quais avaliações mostram esse problema?"],
   tendencias: ["Que post eu faço com a tendência mais forte?", "Qual tendência vence primeiro?"],
+  em_alta: ["Que post eu faço com a primeira pauta?", "O que os concorrentes mudaram este mês?"],
   plano_da_semana: ["Qual ação do plano eu faço hoje?", "O que a Nina pode fazer por mim?"],
   posts_e_metricas: ["Qual post foi melhor e por quê?", "Que horário rende mais?"],
   aprendizados: ["Que formato eu repito no próximo post?", "Que post eu deveria fazer hoje?"],

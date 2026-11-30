@@ -2,18 +2,24 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, type QueryCtx } from "./_generated/server";
 import { docMutation, tenantQuery } from "./lib/tenancy";
+import { cacheFor, COMPETITORS_SCOPE, RADAR_SCOPE } from "./research";
 
 const trendInput = v.object({
   key: v.string(),
   label: v.string(),
   kind: v.union(v.literal("busca"), v.literal("data"), v.literal("clima"), v.literal("evento"), v.literal("nicho"), v.literal("social")),
-  evidence: v.array(v.object({ source: v.string(), term: v.string(), detail: v.string(), url: v.optional(v.string()) })),
+  evidence: v.array(
+    v.object({ source: v.string(), term: v.string(), detail: v.string(), url: v.optional(v.string()), date: v.optional(v.string()) }),
+  ),
   scores: v.object({ velocity: v.number(), relevance: v.number(), mediaFit: v.number(), shelfLife: v.number(), safety: v.number() }),
   score: v.number(),
   deadline: v.number(),
   angle: v.string(),
   rationale: v.string(),
   status: v.union(v.literal("ativa"), v.literal("descartada")),
+  momentum: v.optional(v.union(v.literal("subindo"), v.literal("no_pico"), v.literal("esfriando"))),
+  why: v.optional(v.string()),
+  pauta: v.optional(v.boolean()),
 });
 
 export async function listData(ctx: QueryCtx, businessId: Id<"businesses">) {
@@ -28,6 +34,25 @@ export async function listData(ctx: QueryCtx, businessId: Id<"businesses">) {
 export const list = tenantQuery({
   args: {},
   handler: async (ctx, { businessId }) => listData(ctx, businessId),
+});
+
+/**
+ * Pesquisa "últimos 30 dias" do Radar (R1): quando rodou, as consultas e as sugestões de busca do Google
+ * (os termos do grounding pedem exibi-las junto do resultado). Os achados em si viram tendências.
+ */
+export const research = tenantQuery({
+  args: {},
+  handler: async (ctx, { businessId }) => {
+    const row = await cacheFor(ctx, businessId, RADAR_SCOPE);
+    const rivals = await cacheFor(ctx, businessId, COMPETITORS_SCOPE);
+    return {
+      fetchedAt: row?.fetchedAt ?? null,
+      queries: row?.queries ?? [],
+      findings: row?.findings.length ?? 0,
+      searchEntryPoint: row?.searchEntryPoint ?? null,
+      competitorsSearchEntryPoint: rivals?.searchEntryPoint ?? null,
+    };
+  },
 });
 
 /** Upsert por chave do sinal: o _id da tendência fica estável entre rodadas do Radar. */
@@ -47,7 +72,8 @@ export const replace = internalMutation({
         keep.add(existing._id);
         // Preserva decisões: post já criado ("usada") e descarte manual do dono.
         const status = existing.status === "usada" ? "usada" : existing.dismissedByUser ? "descartada" : item.status;
-        await ctx.db.patch(existing._id, { ...item, status });
+        // Campos opcionais explícitos: o que saiu nesta rodada (ex.: deixou de ser pauta) é apagado.
+        await ctx.db.patch(existing._id, { ...item, momentum: item.momentum, why: item.why, pauta: item.pauta, status });
       } else {
         keep.add(await ctx.db.insert("trends", { businessId, ...item, createdAt: now }));
       }

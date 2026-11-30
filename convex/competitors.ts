@@ -88,3 +88,23 @@ export const upsertResearch = internalMutation({
     return id;
   },
 });
+
+const recentItem = v.object({ kind: v.string(), text: v.string(), date: v.optional(v.string()), url: v.string(), title: v.string() });
+
+/**
+ * R1: novidades do concorrente nos últimos 30 dias (busca do Google via Gemini, só achado com fonte).
+ * Junta com as anteriores que ainda estão na janela, sem repetir; `recentCheckedAt` é o cache de 24 h.
+ */
+export const saveRecent = internalMutation({
+  args: { businessId: v.id("businesses"), competitorId: v.id("competitors"), recent: v.array(recentItem), cutoff: v.string() },
+  handler: async (ctx, { businessId, competitorId, recent, cutoff }) => {
+    const row = await ctx.db.get(competitorId);
+    if (!row || row.businessId !== businessId) return;
+    const old = (row.recent ?? []).filter((r) => r.date && r.date >= cutoff);
+    const merged = [...recent, ...old].filter(
+      (r, i, arr) => arr.findIndex((o) => o.url === r.url && o.text.slice(0, 60) === r.text.slice(0, 60)) === i,
+    );
+    merged.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
+    await ctx.db.patch(competitorId, { recent: merged.slice(0, 5), recentCheckedAt: Date.now() });
+  },
+});

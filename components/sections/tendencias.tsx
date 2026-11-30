@@ -3,7 +3,7 @@
 import { useMutation, useQuery } from "convex/react";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
-import { Box, ChevronDown, Clock, CloudRain, ExternalLink, Flame, LayoutGrid, PartyPopper, Search, Sparkles, X } from "lucide-react";
+import { Box, ChevronDown, Clock, CloudRain, ExternalLink, Flame, LayoutGrid, PartyPopper, Search, Sparkles, TrendingDown, TrendingUp, X, Zap } from "lucide-react";
 import { AppShell } from "@/components/app/app-shell";
 import { CreatePostButton } from "@/components/app/create-post-button";
 import { ScoreBar, Section } from "@/components/app/ui-bits";
@@ -33,6 +33,13 @@ const SCORE_HELP = {
   safety: ["Segurança", "risco para a marca (100 = sem risco)"],
 } as const;
 
+/** Momento do assunto (juiz do Radar): pelo ritmo das menções nos últimos 30 dias. */
+const MOMENTUM = {
+  subindo: { label: "Subindo", icon: TrendingUp, className: "bg-basil/10 text-basil", hint: "mais menções nos últimos 7 dias do que antes" },
+  no_pico: { label: "No pico", icon: Zap, className: "bg-ember-soft text-ember", hint: "muito falado agora, aproveite logo" },
+  esfriando: { label: "Esfriando", icon: TrendingDown, className: "bg-muted text-muted-foreground", hint: "a menção mais nova tem mais de 14 dias" },
+} as const;
+
 const KIND = {
   busca: { label: "Busca em alta", icon: Search },
   data: { label: "Data comercial", icon: PartyPopper },
@@ -55,11 +62,13 @@ export function TendenciasPage() {
 
 function Radar({ business }: { business: Doc<"businesses"> }) {
   const trends = useQuery(api.trends.list, { businessId: business._id });
+  const research = useQuery(api.trends.research, { businessId: business._id });
   const dismiss = useMutation(api.trends.dismiss);
   const restore = useMutation(api.trends.restore);
   // M7: descartar/trazer de volta exige conteudo_criar no servidor.
   const canEdit = useCan("conteudo_criar");
-  const active = trends?.filter((t) => t.status !== "descartada") ?? [];
+  // Pautas da semana (juiz do Radar) primeiro; o resto segue pela nota.
+  const active = (trends?.filter((t) => t.status !== "descartada") ?? []).sort((a, b) => Number(Boolean(b.pauta)) - Number(Boolean(a.pauta)));
   // Descartadas pelo Radar (regra de segurança) × descartadas por você (escolha sua, sem julgamento).
   const dropped = trends?.filter((t) => t.status === "descartada" && !t.dismissedByUser) ?? [];
   const mine = trends?.filter((t) => t.status === "descartada" && t.dismissedByUser) ?? [];
@@ -249,7 +258,11 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
                   <K.icon className="size-4" />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-muted-foreground text-xs">{K.label}</p>
+                  <p className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
+                    {K.label}
+                    {t.pauta && <span className="bg-foreground text-background rounded-full px-2 py-0.5 text-[10px] font-medium">Pauta da semana</span>}
+                    {t.momentum && <MomentumBadge momentum={t.momentum} />}
+                  </p>
                   <h3 className="font-display text-lg leading-tight">{t.label}</h3>
                 </div>
                 <div className="text-right">
@@ -259,6 +272,11 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
               </header>
               <p className="mb-1 text-[15px]">{t.angle}</p>
               <p className="text-muted-foreground mb-3 text-sm">{t.rationale}</p>
+              {t.why && (
+                <p className="mb-3 text-xs">
+                  <b>Por quê:</b> {t.why}
+                </p>
+              )}
               {/* As 5 notas ficam a um toque: o cartão mostra a ideia, o porquê e a ação. */}
               <details className="group mb-3">
                 <summary className="text-muted-foreground hover:text-foreground flex min-h-11 cursor-pointer list-none items-center gap-1 text-xs font-medium md:min-h-7 [&::-webkit-details-marker]:hidden">
@@ -274,7 +292,10 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
               <ul className="text-muted-foreground mb-4 space-y-0.5 text-xs">
                 {t.evidence.map((e, i) => (
                   <li key={i} className="flex gap-1">
-                    <b className="text-foreground/80 shrink-0">{e.source}:</b>
+                    <b className="text-foreground/80 shrink-0">
+                      {e.source}
+                      {e.date ? ` (${e.date.slice(8, 10)}/${e.date.slice(5, 7)})` : ""}:
+                    </b>
                     <span className="line-clamp-1">{e.detail}</span>
                     {e.url && (
                       <a
@@ -319,6 +340,21 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
         })}
       </div>
 
+      {research?.searchEntryPoint && (
+        <div>
+          <p className="text-muted-foreground mb-1 text-[11px]">
+            Pesquisa dos últimos 30 dias na busca do Google ({plural(research.findings, "achado com fonte", "achados com fonte")}
+            {research.fetchedAt ? `, ${formatDateTime(research.fetchedAt)}` : ""}). Sugestões de pesquisa do Google, exibidas como o Google exige:
+          </p>
+          <iframe
+            title="Sugestões de pesquisa do Google"
+            srcDoc={research.searchEntryPoint}
+            sandbox="allow-popups allow-popups-to-escape-sandbox"
+            className="h-16 w-full rounded-lg border"
+          />
+        </div>
+      )}
+
       {mine.length > 0 && (
         <Section title="Descartadas por você" hint="Você tirou da lista. Mudou de ideia? É só trazer de volta.">
           <ul className="divide-y text-sm">
@@ -358,6 +394,15 @@ function Radar({ business }: { business: Doc<"businesses"> }) {
         </Section>
       )}
     </div>
+  );
+}
+
+function MomentumBadge({ momentum }: { momentum: keyof typeof MOMENTUM }) {
+  const m = MOMENTUM[momentum];
+  return (
+    <span className={cn("flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium", m.className)} title={m.hint}>
+      <m.icon className="size-3" aria-hidden="true" /> {m.label}
+    </span>
   );
 }
 

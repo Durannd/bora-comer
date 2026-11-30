@@ -20,6 +20,12 @@ export function integrationStatusList() {
       connected: Boolean(process.env.FIRECRAWL_API_KEY),
       note: "Concorrentes, eventos e buzz em páginas públicas",
     },
+    {
+      key: "google_search",
+      label: "Busca do Google (via Gemini)",
+      connected: Boolean(process.env.GEMINI_API_KEY),
+      note: "Pesquisa dos últimos 30 dias para o Radar e o Theo, sempre com link; cobre a busca na web sem o Firecrawl",
+    },
     { key: "resend", label: "Resend", connected: Boolean(process.env.RESEND_API_KEY), note: "Relatório semanal por e-mail" },
     { key: "trends", label: "Google Trends (RSS público)", connected: true, note: "Buscas em alta no Brasil, sem chave" },
     { key: "meteo", label: "Open-Meteo", connected: true, note: "Clima da cidade, sem chave" },

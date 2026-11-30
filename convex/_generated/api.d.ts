@@ -116,6 +116,7 @@ import type * as lib_reelStyle from "../lib/reelStyle.js";
 import type * as lib_reelValidators from "../lib/reelValidators.js";
 import type * as lib_render from "../lib/render.js";
 import type * as lib_reportHtml from "../lib/reportHtml.js";
+import type * as lib_reviewThemes from "../lib/reviewThemes.js";
 import type * as lib_rotation from "../lib/rotation.js";
 import type * as lib_schedule from "../lib/schedule.js";
 import type * as lib_serviceRule from "../lib/serviceRule.js";
@@ -284,6 +285,7 @@ declare const fullApi: ApiFromModules<{
   "lib/reelValidators": typeof lib_reelValidators;
   "lib/render": typeof lib_render;
   "lib/reportHtml": typeof lib_reportHtml;
+  "lib/reviewThemes": typeof lib_reviewThemes;
   "lib/rotation": typeof lib_rotation;
   "lib/schedule": typeof lib_schedule;
   "lib/serviceRule": typeof lib_serviceRule;

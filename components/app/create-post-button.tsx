@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -36,6 +37,7 @@ export function CreatePostButton({
   const create = useAction(api.nina.createPost);
   const library = useQuery(api.media.count, { businessId });
   const [format, setFormat] = useState<PostFormat | "">("");
+  const [topic, setTopic] = useState("");
   const advice = useQuery(api.nina.formatAdvice, pickFormat && format ? { businessId, format } : "skip");
   const router = useRouter();
   const pathname = usePathname();
@@ -69,7 +71,14 @@ export function CreatePostButton({
       onClick={async () => {
         setBusy(true);
         try {
-          await create({ businessId, trendId, insightId, ...(pickFormat && format ? { format } : {}) });
+          await create({
+            businessId,
+            trendId,
+            insightId,
+            ...(pickFormat && format ? { format } : {}),
+            ...(pickFormat && topic.trim() ? { brief: topic.trim() } : {}),
+          });
+          setTopic("");
           toast.success("Roteiro pronto para aprovação em Posts");
           router.push("/estudio");
         } catch (error) {
@@ -88,7 +97,18 @@ export function CreatePostButton({
   const tip = format && advice?.alternativa && advice.recomendado !== format ? advice : null;
   return (
     <div className="flex flex-col gap-2 sm:items-end">
-      <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
+      {/* L11: no celular cada controle ocupa a linha inteira (o seletor não trunca mais o texto). */}
+      <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-col max-sm:items-stretch max-sm:[&>*]:w-full">
+        {/* L07: tema opcional; vai como brief para a Nina (o mesmo do pedido pelo Assistente). */}
+        <Input
+          aria-label="Sobre o quê? (opcional)"
+          placeholder="Sobre o quê? (opcional)"
+          value={topic}
+          maxLength={200}
+          onChange={(e) => setTopic(e.target.value)}
+          disabled={busy}
+          className={size === "sm" ? "h-8 sm:w-56" : "max-sm:min-h-11 sm:w-56"}
+        />
         <NativeSelect
           size={size === "sm" ? "sm" : "default"}
           aria-label="Formato do post"

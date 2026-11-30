@@ -81,16 +81,17 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
   return (
     <Tabs value={tab} onValueChange={(v) => isTab(v) && setTab(v)} className="gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <TabsList aria-label="Seções de Posts" className="h-auto w-full sm:w-fit">
+        <TabsList aria-label="Seções de Posts" className="scrollbar-none h-auto w-full justify-start overflow-x-auto sm:w-fit">
           <StudioTab
             value="fila"
             icon={<Inbox />}
             label="Esperando você"
+            short="Esperando"
             count={posts === undefined ? undefined : pending.length}
             highlight
           />
           <StudioTab value="calendario" icon={<CalendarDays />} label="Agenda" count={posts === undefined ? undefined : thisWeek} />
-          <StudioTab value="biblioteca" icon={<ImagePlus />} label="Fotos e vídeos" count={mediaCount?.total} />
+          <StudioTab value="biblioteca" icon={<ImagePlus />} label="Fotos e vídeos" short="Fotos" count={mediaCount?.total} />
         </TabsList>
         <div className="ml-auto max-sm:w-full max-sm:[&_button]:min-h-11 max-sm:[&_button]:w-full">
           <CreatePostButton businessId={business._id} label="Novo post" size="default" pickFormat />
@@ -129,12 +130,15 @@ function StudioTab({
   value,
   icon,
   label,
+  short,
   count,
   highlight,
 }: {
   value: Tab;
   icon: React.ReactNode;
   label: string;
+  /** L11: rótulo curto no celular (os três cabem em 390 px sem cortar a contagem). */
+  short?: string;
   count?: number;
   /** Contagem que pede ação (posts esperando aprovação) ganha cor. */
   highlight?: boolean;
@@ -143,7 +147,14 @@ function StudioTab({
     // No celular os três gatilhos com ícone passavam de 390 px e cortavam "Fila" e "Biblioteca": sem ícone, cabem.
     <TabsTrigger value={value} className="min-h-11 px-3 max-sm:px-2 sm:min-h-8 max-sm:[&>svg]:hidden">
       {icon}
-      {label}
+      {short ? (
+        <>
+          <span className="sm:hidden">{short}</span>
+          <span className="max-sm:hidden">{label}</span>
+        </>
+      ) : (
+        label
+      )}
       {count !== undefined && (
         <span
           className={

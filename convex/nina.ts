@@ -625,8 +625,12 @@ export const createPost = tenantAction({
     trendId: v.optional(v.id("trends")),
     insightId: v.optional(v.id("insights")),
     format: v.optional(v.union(v.literal("reel"), v.literal("carrossel"), v.literal("foto"))),
+    // L07: "Sobre o quê?" do Novo post (opcional): vira o brief do roteiro, como o pedido pelo copiloto.
+    brief: v.optional(v.string()),
   },
-  handler: async (ctx, args): Promise<Id<"posts">> => {
+  handler: async (ctx, rawArgs): Promise<Id<"posts">> => {
+    const brief = rawArgs.brief?.trim().slice(0, 200);
+    const args = { ...rawArgs, brief: brief || undefined };
     // Guarda de id cruzado: tendência/insight precisam ser do mesmo negócio.
     if (args.trendId) await ctx.runQuery(internal.tenancy.assertOwned, { businessId: args.businessId, table: "trends", id: args.trendId });
     if (args.insightId)

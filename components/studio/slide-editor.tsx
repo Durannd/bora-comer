@@ -172,6 +172,12 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
   const active = Math.min(rawActive, draft.slides.length - 1);
   const slide = draft.slides[active];
   const layer = slide.layers.find((l) => l.id === selectedId) ?? null;
+  // QA-S S-01: a troca da foto com IA chega depois; o slide é achado pela foto de origem no rascunho ATUAL
+  // (o dono pode ter reordenado os slides enquanto gerava), não pela posição do clique.
+  const latest = useRef(draft);
+  useEffect(() => {
+    latest.current = draft;
+  }, [draft]);
 
   const sources = useMemo(() => {
     const map = new Map<string, MediaSource>();
@@ -541,8 +547,15 @@ export function SlideEditor({ post, business, onDone }: { post: EditablePost; bu
               businessId={post.businessId}
               mediaId={slide.mediaId}
               theme={post.title}
-              onUse={(id) => {
-                updateSlide(active, (s) => {
+              onUse={(id, from) => {
+                const slides = latest.current.slides;
+                const at = !from || slides[active]?.mediaId === from ? active : slides.findIndex((s) => s.mediaId === from);
+                if (at < 0) {
+                  toast.message("A foto desse slide mudou enquanto eu trabalhava: a versão nova ficou na biblioteca.");
+                  setPanel(null);
+                  return;
+                }
+                updateSlide(at, (s) => {
                   const next: Slide = { ...s, mediaId: id };
                   delete next.publicPath;
                   delete next.frameAt;

@@ -8,7 +8,7 @@ import { geminiJson, hasGemini } from "./lib/gemini";
 import { isFoodNiche } from "./lib/niche";
 import { firecrawlSearch, googleTrendingNow, hasFirecrawl, weatherForecast, weatherTriggers, youtubeMostPopular } from "./lib/sources";
 import { clamp01, cut, normalizeTag, stringList } from "./lib/text";
-import { clusterByName, dedupeCandidates, heatScore, mergeInto, lexicalFit, momentumOf, ongoingUntil, pautaWhy, pickPautas, type JudgeCandidate } from "./lib/trendJudge";
+import { clusterByName, dedupeCandidates, heatScore, mergeInto, lexicalFit, findingDeadline, momentumOf, pautaWhy, pickPautas, type JudgeCandidate } from "./lib/trendJudge";
 import { noDashes } from "./lib/research";
 import { mediaFitScore, shelfLifeScore, trendScore, velocityFromTraffic } from "./lib/trendScore";
 import { radarResearch } from "./research";
@@ -180,19 +180,16 @@ export const run = internalAction({
         const { findings } = await radarResearch(ctx, businessId, business, log, now);
         for (const f of findings) {
           // Prazo: o dia do evento (data futura) ou o último dia de algo em andamento ("segue até 13 de dezembro").
-          const until = ongoingUntil(f.text, now);
-          const eventDay =
-            f.date && Date.parse(`${f.date}T23:00:00-03:00`) > now
-              ? Date.parse(`${f.date}T23:00:00-03:00`)
-              : until
-                ? Date.parse(`${until}T23:00:00-03:00`)
-                : 0;
+          // QA-C2 A3: evento com data que já passou não vira pauta (antes ganhava mais 5 dias e saía "subindo").
+          const isEvent = EVENT_RE.test(f.text);
+          const deadline = findingDeadline(f, isEvent, now);
+          if (deadline === null) continue;
           candidates.push({
             key: `web:${normalizeTag(f.text).slice(0, 80)}`,
             label: cut(f.text, 120),
-            kind: EVENT_RE.test(f.text) ? "evento" : "nicho",
+            kind: isEvent ? "evento" : "nicho",
             velocity: 0.4,
-            deadline: eventDay || endOfDay(now + 5 * 24 * HOUR),
+            deadline,
             web: true,
             evidence: f.sources.slice(0, 3).map((src) => ({
               source: src.title,

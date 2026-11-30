@@ -590,6 +590,8 @@ export default defineSchema({
     businessId: v.optional(v.id("businesses")),
     // O2: onboarding conversado antes de o negócio existir (teto diário por pessoa).
     userId: v.optional(v.id("users")),
+    // QA-S S-07: imagens com IA geradas no dia (o teto conta gerações, não as mídias que sobraram).
+    aiImages: v.optional(v.number()),
   })
     .index("by_day", ["day"])
     .index("by_business_day", ["businessId", "day"])

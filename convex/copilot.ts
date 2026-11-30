@@ -1,5 +1,6 @@
 // Copiloto Boca: chat do dono com function calling (Gemini) sobre os dados do app.
 // Leitura executa direto; escrita só vira proposta (cartão) e executa em confirmAction.
+import { pautaClass } from "./lib/trendJudge";
 import { activeCompetitors } from "./lib/demoScope";
 import { GIFT_PROMISE } from "./lib/giftPromise";
 import { LOOK_IDS } from "./lib/lookTypes";
@@ -83,6 +84,7 @@ import {
   openingHoursNote,
   brtDay,
   appLink,
+  isQueuedTool,
   brtIso,
   dropUnbackedDone,
   dropFailedClaims,
@@ -454,7 +456,16 @@ export function actionsOf(msg: Pick<Doc<"chatMessages">, "pendingAction" | "pend
 }
 
 /** `already`: o cartão já tinha sido resolvido (2º toque/callback repetido): o canal não responde nada. */
-export type ConfirmResult = { ok: boolean; message: string; needsFinal?: boolean; batch?: boolean; already?: boolean; cancelled?: boolean };
+export type ConfirmResult = {
+  ok: boolean;
+  message: string;
+  /** QA-C2 M2: só pedido (job na fila); o resultado chega depois em outra mensagem. */
+  queued?: boolean;
+  needsFinal?: boolean;
+  batch?: boolean;
+  already?: boolean;
+  cancelled?: boolean;
+};
 
 /**
  * O dono confirma (ou recusa) a(s) ação(ões) proposta(s) pelo copiloto. Nunca lança depois de validar:
@@ -630,8 +641,9 @@ export async function resolvePendingAction(
     result = { ok: true, message: "Ação cancelada." };
   } else if (!batch) {
     const o = all[0];
-    followUp = o.status === "confirmada" ? `Feito: ${o.message}.` : `Não deu: ${o.message}`;
-    result = { ok: o.status === "confirmada", message: o.message };
+    const queued = o.status === "confirmada" && isQueuedTool(open[0].item.tool);
+    followUp = o.status === "confirmada" ? `${queued ? "Pedi" : "Feito"}: ${o.message}.` : `Não deu: ${o.message}`;
+    result = { ok: o.status === "confirmada", message: o.message, ...(queued ? { queued: true } : {}) };
   } else {
     const lines = open.map(({ index }, k) => `${k + 1}) ${line(outcomes.get(index)!)}`);
     followUp = [`Feito ${okCount} de ${all.length}:`, ...lines].join("\n");
@@ -3402,7 +3414,8 @@ async function runReadTool(
         read("competitors"),
       ]);
       const now = Date.now();
-      const live = rows.filter((t) => t.status === "ativa" && t.deadline > now);
+      // QA-C2 A3/M5: evento que já passou (ou esfriando) sai; sem fonte vira "ideia", nunca "em alta".
+      const live = rows.filter((t) => t.status === "ativa" && t.deadline > now && pautaClass(t, now) !== "passou");
       const pautas = [...live.filter((t) => t.pauta), ...live.filter((t) => !t.pauta)].slice(0, 5);
       const fontes = (t: Doc<"trends">) =>
         t.evidence
@@ -3417,7 +3430,8 @@ async function runReadTool(
           id: t._id,
           pauta: short(t.label, 100),
           pauta_da_semana: Boolean(t.pauta),
-          momento: t.momentum ? t.momentum.replace("_", " ") : null,
+          classificacao: pautaClass(t, now) === "ideia" ? "ideia do nicho, sem fonte: apresente como sugestão, nunca como em alta" : "em alta (com fonte)",
+          momento: pautaClass(t, now) === "ideia" ? null : t.momentum ? t.momentum.replace("_", " ") : null,
           porque: t.why ?? null,
           angulo: short(t.angle, 200),
           prazo: iso(t.deadline),
@@ -3427,7 +3441,7 @@ async function runReadTool(
           .filter((c) => c.origin !== "seed" && c.recent?.length)
           .slice(0, 4)
           .map((c) => ({ concorrente: c.name, novidades: (c.recent ?? []).slice(0, 2).map((r) => ({ tipo: r.kind, texto: short(r.text, 160), data: r.date ?? null, fonte: r.title, link: r.url })) })),
-        regra: "cada afirmação com a fonte (nome do site); nunca invente número; para criar o post use criar_rascunho_post com tendencia_id = id da pauta",
+        regra: "cada afirmação com a fonte (nome do site); pauta com classificacao de ideia NÃO está em alta (diga que é uma ideia); nunca invente número; para criar o post use criar_rascunho_post com tendencia_id = id da pauta",
       };
     }
     case "plano_da_semana": {

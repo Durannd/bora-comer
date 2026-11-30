@@ -40,7 +40,7 @@ function deadEnds(w: World, outs: Out[], opts: { jobRunning?: boolean } = {}): s
   }
   // O "eu aviso" do "✅ Feito" é de uma ação executada (o job é conferido à parte); o do texto livre, não.
   const free = outs
-    .filter((o) => !/^✅ Feito|^Feito \d/.test(o.text))
+    .filter((o) => !/^✅ Feito|^⏳ Pedi|^Feito \d/.test(o.text))
     .map((o) => o.text)
     .join("\n");
   if (!opts.jobRunning && /\b(te aviso|eu aviso|vou te avisar|assim que (ficar|estiver) pronto)/i.test(free) && !hasCard(outs))
@@ -344,7 +344,7 @@ run("QA-A: caminhos felizes no Telegram (modelo real)", () => {
     const noticeId = await w.t.mutation(internal.messaging.postNotice, {
       businessId: w.ids.business,
       userId: w.ids.demoUser,
-      text: "✅ Feito: a Nina começou o roteiro; eu aviso aqui quando ficar pronto.",
+      text: "⏳ Pedi: a Nina começou o roteiro; eu aviso aqui quando ficar pronto.",
       channel: "telegram",
       tgUserId: String(w.tgUser),
     });

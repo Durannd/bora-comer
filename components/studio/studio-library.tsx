@@ -32,6 +32,7 @@ import { joinPt, MAX_MEDIA_MB, mediaState, missingShots, shotsFor, shotsOf, type
 import { isFoodNiche } from "@/convex/lib/niche";
 import { errorMessage, UserError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { STOCK_TAG } from "@/convex/lib/imageAi";
 import { ArtGenerateButton, MediaAiActions, MediaAiBadge } from "./media-ai-actions";
 import { prepareMedia, videoDuration } from "./prepare-media";
 
@@ -423,7 +424,7 @@ function MediaTile({
             <Ban className="size-3" aria-hidden="true" /> Não usar
           </span>
         )}
-        {isDemoMediaPath(m.publicPath) && (
+        {(isDemoMediaPath(m.publicPath) || (m.derivation && m.tags?.includes(STOCK_TAG))) && (
           <span
             // No topo, abaixo do tipo: embaixo ele ficava sob os botões de reanalisar/remover no celular.
             className="bg-mustard absolute top-7 left-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-medium text-stone-900"

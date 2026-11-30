@@ -1,7 +1,7 @@
 // Proteções de custo: orçamento diário de chamadas caras POR NEGÓCIO e token de operação (ops).
 import { ConvexError } from "convex/values";
 import type { Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 
 const today = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10); // dia em Brasília
 
@@ -37,13 +37,39 @@ export async function consumeBudget(ctx: MutationCtx, businessId: Id<"businesses
   else await ctx.db.insert("usage", { businessId, day, units });
 }
 
-/** Devolve unidades cobradas quando a chamada cara falhou antes de entregar algo (QA-C2 M1). */
-export async function refundBudget(ctx: MutationCtx, businessId: Id<"businesses">, units: number): Promise<void> {
+/**
+ * Devolve unidades cobradas quando a chamada cara falhou antes de entregar algo (QA-C2 M1). `aiImage`: também
+ * devolve a imagem contada no teto do dia.
+ */
+export async function refundBudget(ctx: MutationCtx, businessId: Id<"businesses">, units: number, aiImage = false): Promise<void> {
   const row = await ctx.db
     .query("usage")
     .withIndex("by_business_day", (q) => q.eq("businessId", businessId).eq("day", today()))
     .unique();
-  if (row) await ctx.db.patch(row._id, { units: Math.max(0, row.units - units) });
+  if (row)
+    await ctx.db.patch(row._id, {
+      units: Math.max(0, row.units - units),
+      ...(aiImage ? { aiImages: Math.max(0, (row.aiImages ?? 0) - 1) } : {}),
+    });
+}
+
+/** Imagens com IA geradas hoje (contador; apagar a imagem não devolve a vaga). QA-S S-07. */
+export async function aiImagesToday(ctx: { db: MutationCtx["db"] | QueryCtx["db"] }, businessId: Id<"businesses">): Promise<number> {
+  const row = await ctx.db
+    .query("usage")
+    .withIndex("by_business_day", (q) => q.eq("businessId", businessId).eq("day", today()))
+    .unique();
+  return row?.aiImages ?? 0;
+}
+
+/** Conta uma imagem com IA no dia (logo depois de cobrar o orçamento). */
+export async function countAiImage(ctx: MutationCtx, businessId: Id<"businesses">): Promise<void> {
+  const row = await ctx.db
+    .query("usage")
+    .withIndex("by_business_day", (q) => q.eq("businessId", businessId).eq("day", today()))
+    .unique();
+  if (row) await ctx.db.patch(row._id, { aiImages: (row.aiImages ?? 0) + 1 });
+  else await ctx.db.insert("usage", { businessId, day: today(), units: 0, aiImages: 1 });
 }
 
 /** Teto diário por PESSOA para o onboarding conversado antes de o negócio existir (O2). */

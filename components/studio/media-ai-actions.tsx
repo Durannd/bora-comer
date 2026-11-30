@@ -305,7 +305,8 @@ export function SlideAiSwap({
   businessId: Id<"businesses">;
   mediaId?: string;
   theme?: string;
-  onUse: (mediaId: Id<"media">) => void;
+  /** `from`: a foto que estava no slide quando o dono pediu (o editor acha o slide por ela). */
+  onUse: (mediaId: Id<"media">, from?: string) => void;
 }) {
   const can = useCan("conteudo_criar");
   const media = useQuery(api.media.list, { businessId });
@@ -315,16 +316,18 @@ export function SlideAiSwap({
   if (!can) return null;
   const current = media?.find((m) => m._id === mediaId);
   const sourceId = current?.derivation === "melhorada_ia" ? current.sourceMediaId : current?._id;
-  const existing = media?.find((m) => m.derivation === "melhorada_ia" && m.sourceMediaId === sourceId && m._id !== current?._id);
+  const existing = media?.find(
+    (m) => m.derivation === "melhorada_ia" && m.enhancement !== "fundo_ia" && m.sourceMediaId === sourceId && m._id !== current?._id,
+  );
   const canEnhance = current?.kind === "image" && current.derivation !== "arte_ia" && current.derivation !== "melhorada_ia";
 
   async function improve() {
     if (!current) return;
-    if (existing) return onUse(existing._id);
+    if (existing) return onUse(existing._id, current._id);
     setBusy(true);
     try {
       const out = await enhance({ mediaId: current._id });
-      onUse(out.mediaId);
+      onUse(out.mediaId, current._id);
       toast.success("Luz e cor ajustadas no slide. A original continua na biblioteca.");
     } catch (e) {
       toast.error(errorMessage(e, "Não consegui melhorar a foto agora."));
@@ -353,7 +356,7 @@ export function SlideAiSwap({
           onClose={() => setArt(false)}
           onDone={(id) => {
             setArt(false);
-            onUse(id);
+            onUse(id, mediaId);
           }}
         />
       )}
@@ -381,8 +384,9 @@ export function PostScenesAi({
   async function improve(i: number) {
     setBusy(i);
     try {
-      await enhance({ mediaId: post.takes[i].mediaId as Id<"media">, postId: post._id, take: i });
-      toast.success(`Cena ${i + 1} trocada pela versão com luz e cor ajustadas.`);
+      const out = await enhance({ mediaId: post.takes[i].mediaId as Id<"media">, postId: post._id, take: i });
+      if (out.swapped) toast.success(`Cena ${i + 1} trocada pela versão com luz e cor ajustadas.`);
+      else toast.message("A foto dessa cena mudou enquanto eu trabalhava: a versão nova ficou na biblioteca.");
     } catch (e) {
       toast.error(errorMessage(e, "Não consegui melhorar a foto agora."));
     } finally {

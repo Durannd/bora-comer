@@ -396,6 +396,26 @@ export function searchMedia<T extends { description?: string; filename: string; 
     .map((x) => x.m);
 }
 
+// ---------- Troca na cena certa (QA-S S-01/S-02) ----------
+
+/**
+ * Índice da cena que tem a foto `from` AGORA: a posição pedida, se ainda for ela; senão, a primeira cena com
+ * ela; nenhuma: null. Carrossel com slides gravados usa os slides (é o que o editor e o render mostram).
+ */
+export function sceneOfMedia(
+  post: { format: string; takes: Array<{ mediaId: string }>; slides?: Array<{ mediaId?: string }> },
+  take: number,
+  from: string,
+): number | null {
+  const list: Array<{ mediaId?: string }> = post.format !== "reel" && post.slides?.length ? post.slides : post.takes;
+  if (list[take]?.mediaId === from) return take;
+  const i = list.findIndex((x) => x.mediaId === from);
+  return i >= 0 ? i : null;
+}
+
+/** Etiqueta da versão derivada de foto de banco de imagens (o selo e a Nina continuam sabendo). QA-S S-04. */
+export const STOCK_TAG = "banco de imagens";
+
 // ---------- Nina: qual versão usar ----------
 
 type LibraryRow = { _id: string; kind: string; derivation?: string; sourceMediaId?: string };
@@ -411,7 +431,9 @@ export function preferEnhanced<T extends LibraryRow>(rows: T[], chosenIds: reado
 }
 
 /** Rótulo da origem no que a Nina lê (undefined = foto original). */
-export function originForNina(m: { derivation?: string; enhancement?: string }): string | undefined {
+export function originForNina(m: { derivation?: string; enhancement?: string; tags?: string[] }): string | undefined {
+  if (m.derivation === "melhorada_ia" && m.tags?.includes(STOCK_TAG))
+    return "foto de banco de imagens (exemplo, não é do negócio) com luz e cor ajustadas";
   if (m.derivation === "melhorada_ia" && m.enhancement === "luz_cor") return "foto real com luz e cor ajustadas (mesma foto, sem IA)";
   if (m.derivation === "melhorada_ia" && m.enhancement === "fundo_ia") return "foto real com o fundo trocado por IA (produto conferido igual à original)";
   if (m.derivation === "melhorada_ia") return "foto real editada por IA";

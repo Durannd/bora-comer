@@ -24,6 +24,8 @@ import {
   fidelityRejectMessage,
   fidelityVerdict,
   IMAGE_AI_UNITS,
+  sceneOfMedia,
+  STOCK_TAG,
   imageLimitMessage,
   imageSize,
   nearestAspect,
@@ -31,7 +33,7 @@ import {
   type ImageAspect,
 } from "./lib/imageAi";
 import { bytesToB64, generateImage, withRetry } from "./lib/portraitGen";
-import { consumeBudget, refundBudget } from "./lib/protect";
+import { aiImagesToday, consumeBudget, countAiImage, refundBudget } from "./lib/protect";
 import { docAction, tenantAction, tenantQuery, visibleToViewer } from "./lib/tenancy";
 import { cut } from "./lib/text";
 import { fetchDemoFile, mediaCap } from "./media";
@@ -42,13 +44,16 @@ const dayStartBr = (now: number) => Math.floor((now - 3 * 3600000) / DAY_MS) * D
 
 type Mode = "melhorar" | "arte";
 
-/** Quantas imagens com IA o negócio gerou hoje (fundo trocado e arte; o ajuste de luz e cor não conta). */
+/**
+ * Quantas imagens com IA o negócio gerou hoje (fundo trocado e arte; o ajuste de luz e cor não conta). O maior
+ * entre o contador do dia (apagar a imagem não devolve a vaga, QA-S S-07) e as mídias de hoje (dias antigos).
+ */
 export async function generatedToday(ctx: Pick<QueryCtx, "db">, businessId: Id<"businesses">): Promise<number> {
   const rows = await ctx.db
     .query("media")
     .withIndex("by_business", (q) => q.eq("businessId", businessId).gte("createdAt", dayStartBr(Date.now())))
     .collect();
-  return rows.filter(countsAsAiImage).length;
+  return Math.max(await aiImagesToday(ctx, businessId), rows.filter(countsAsAiImage).length);
 }
 
 async function roleOf(ctx: QueryCtx, businessId: Id<"businesses">, userId: Id<"users"> | null) {
@@ -127,10 +132,16 @@ export const prepare = internalQuery({
       if (!verdict.ok) throw new ConvexError(verdict.message);
       const src = await rootMedia(ctx, ok!);
       if (src.status !== "pronto") throw new ConvexError("A Nina ainda está olhando essa foto. Tente de novo em um minuto.");
+      // QA-S S-06: a versão com luz e cor ajustadas da mesma foto já existe? Reusa (não gera outra cópia).
+      const existing = a.fundo
+        ? undefined
+        : visible.find((m) => m.derivation === "melhorada_ia" && m.enhancement === "luz_cor" && m.sourceMediaId === src._id && (!guest || m.uploaderUserId === guest));
       return {
         mode: "melhorar" as const,
         isDemo,
         owner: guest ?? null,
+        existingId: existing?._id ?? null,
+        sceneMediaId: id ?? null,
         source: {
           _id: src._id,
           storageId: src.storageId ?? null,
@@ -144,6 +155,7 @@ export const prepare = internalQuery({
           quality: src.quality,
           issues: src.qualityIssues ?? [],
           uploaderUserId: src.uploaderUserId ?? null,
+          stock: Boolean(src.publicPath),
         },
         niche: business.niche,
         photoStyle: kit.photoStyle ?? null,
@@ -172,6 +184,7 @@ export const prepare = internalQuery({
       mode: "arte" as const,
       isDemo,
       owner: owner ?? null,
+      sceneMediaId: post && a.take !== undefined ? (post.takes[a.take]?.mediaId ?? null) : null,
       aspect,
       tema,
       art: {
@@ -198,13 +211,28 @@ export const charge = internalMutation({
     const limit = dailyImageLimit(Boolean(business.isDemo));
     if ((await generatedToday(ctx, businessId)) >= limit) throw new ConvexError(imageLimitMessage(Boolean(business.isDemo), limit));
     await consumeBudget(ctx, businessId, IMAGE_AI_UNITS);
+    await countAiImage(ctx, businessId);
+  },
+});
+
+/**
+ * QA-S S-02: em que cena a foto pedida está AGORA (o dono pode ter reordenado enquanto gerava). A posição do
+ * pedido vale se ainda tem a mesma foto; senão, a primeira cena com ela; nenhuma: null (não troca).
+ */
+export const sceneFor = internalQuery({
+  args: { postId: v.id("posts"), take: v.number(), fromMediaId: v.string() },
+  handler: async (ctx, { postId, take, fromMediaId }): Promise<string | null> => {
+    const post = await ctx.db.get(postId);
+    if (!post) return null;
+    const i = sceneOfMedia(post, take, fromMediaId);
+    return i === null ? null : String(i + 1);
   },
 });
 
 /** Devolve o orçamento quando o gerador falhou (nada foi entregue). */
 export const refund = internalMutation({
   args: { businessId: v.id("businesses") },
-  handler: async (ctx, { businessId }) => refundBudget(ctx, businessId, IMAGE_AI_UNITS),
+  handler: async (ctx, { businessId }) => refundBudget(ctx, businessId, IMAGE_AI_UNITS, true),
 });
 
 /** A imagem nova entra na biblioteca já pronta (sem nova análise), com selo e origem. */
@@ -226,6 +254,18 @@ export const saveDerived = internalMutation({
     uploaderUserId: v.optional(v.id("users")),
   },
   handler: async (ctx, a): Promise<Id<"media">> => {
+    // QA-S S-05: dois cliques no mesmo instante: o ajuste de luz e cor da mesma foto vira uma mídia só.
+    if (a.enhancement === "luz_cor" && a.sourceMediaId) {
+      const recent = await ctx.db
+        .query("media")
+        .withIndex("by_business", (q) => q.eq("businessId", a.businessId).gte("createdAt", Date.now() - 120000))
+        .collect();
+      const twin = recent.find((m) => m.enhancement === "luz_cor" && m.sourceMediaId === a.sourceMediaId && m.uploaderUserId === a.uploaderUserId);
+      if (twin) {
+        await ctx.storage.delete(a.storageId);
+        return twin._id;
+      }
+    }
     const file = await ctx.db.system.get(a.storageId);
     return ctx.db.insert("media", {
       businessId: a.businessId,
@@ -320,6 +360,10 @@ export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promis
     // Visitante da demo: a versão melhorada é só dele (senão substituiria a foto compartilhada para todos).
     const uploaderId = prep.owner ?? s.uploaderUserId;
     const uploader = uploaderId ? { uploaderUserId: uploaderId } : {};
+    if (!fundo && prep.existingId) {
+      // QA-S S-06: a versão ajustada dessa foto já existe: usa ela (sem gerar outra cópia).
+      return finish(prep.existingId, s._id);
+    }
     if (!fundo) {
       // G1: ajuste determinístico nos pixels (sem IA generativa): mesma foto, mesmo enquadramento, de graça.
       let srcId = s.storageId;
@@ -343,7 +387,7 @@ export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promis
         enhancement: "luz_cor",
         sourceMediaId: s._id,
         description: s.description,
-        tags: [...new Set([...s.tags, "luz e cor ajustadas"])].slice(0, 12),
+        tags: [...new Set([...s.tags, "luz e cor ajustadas", ...(s.stock ? [STOCK_TAG] : [])])].slice(0, 12),
         dishes: s.dishes,
         shots: s.shots,
         // Luz e cor melhores; borrada ou com pouca resolução continua assim (não sobe a nota à toa).
@@ -403,7 +447,7 @@ export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promis
         enhancement: "fundo_ia",
         sourceMediaId: s._id,
         description: s.description,
-        tags: [...new Set([...s.tags, "fundo trocado por ia"])].slice(0, 12),
+        tags: [...new Set([...s.tags, "fundo trocado por ia", ...(s.stock ? [STOCK_TAG] : [])])].slice(0, 12),
         dishes: s.dishes,
         shots: s.shots,
         quality: Math.min(10, Math.max(7, (s.quality ?? 5) + 1)),
@@ -445,10 +489,18 @@ export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promis
     storageId: stored.storageId,
     contentType: stored.contentType,
   });
-  let swapped: string | undefined;
-  if (input.postId && input.take !== undefined)
-    swapped = await ctx.runMutation(internal.copilot.applyRedoScene, { postId: input.postId, onde: String(input.take + 1), mediaId });
-  return { mediaId, ...(row.sourceMediaId ? { sourceMediaId: row.sourceMediaId } : {}), ...(swapped ? { swapped } : {}) };
+  return finish(mediaId, row.sourceMediaId);
+
+  /** Troca na cena onde a foto pedida está AGORA (não pela posição do clique); sumiu: não troca. */
+  async function finish(mediaId: Id<"media">, sourceMediaId?: Id<"media">): Promise<AiImageResult> {
+    let swapped: string | undefined;
+    if (input.postId && input.take !== undefined) {
+      const from = input.mediaId ?? prep.sceneMediaId;
+      const onde = from ? await ctx.runQuery(internal.imageAi.sceneFor, { postId: input.postId, take: input.take, fromMediaId: from }) : String(input.take + 1);
+      if (onde) swapped = await ctx.runMutation(internal.copilot.applyRedoScene, { postId: input.postId, onde, mediaId });
+    }
+    return { mediaId, ...(sourceMediaId ? { sourceMediaId } : {}), ...(swapped ? { swapped } : {}) };
+  }
 }
 
 const postArgs = { postId: v.optional(v.id("posts")), take: v.optional(v.number()) };

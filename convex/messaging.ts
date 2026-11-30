@@ -41,6 +41,7 @@ import {
   businessListMessage,
   captionQuestion,
   confirmMessages,
+  doneText,
   EDIT_MORE_TEXT,
   type ConfirmOutcome,
   type CardPostState,
@@ -1028,7 +1029,7 @@ export const processInbound = internalAction({
           }
           await reply({
             kind: "text",
-            text: out.ask ? toWhatsappText(out.message) : out.ok ? `✅ Feito: ${out.message}.` : `Não deu: ${out.message}`,
+            text: out.ask ? toWhatsappText(out.message) : out.ok ? doneText(out.message) : `Não deu: ${out.message}`,
           });
           return;
         }

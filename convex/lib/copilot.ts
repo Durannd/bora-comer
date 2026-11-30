@@ -1892,6 +1892,21 @@ export function reviseNote(rationale: string): string {
   return `Confira antes de aprovar: ${clipped}.`;
 }
 
+/** Ações que só entram na fila (job): o "✅" do cartão diz "Pedi", e o resultado chega depois (QA-C2 M2). */
+const QUEUED_TOOLS = new Set([
+  "criar_rascunho_post",
+  "rodar_agente",
+  "mudar_formato",
+  "refazer_cena",
+  "melhorar_foto",
+  "gerar_arte",
+  "coletar_avaliacoes",
+  "medir_visibilidade_ia",
+  "gerar_contra_ataque",
+  "responder_pergunta_ia",
+]);
+export const isQueuedTool = (tool: string) => QUEUED_TOOLS.has(tool);
+
 /** QA-C2 A2: link absoluto do app (APP_URL; SITE_URL é o do Convex Auth). Sem base: null (o modelo não completa domínio). */
 export function appLink(path: string, env: { APP_URL?: string; SITE_URL?: string } = { APP_URL: process.env.APP_URL, SITE_URL: process.env.SITE_URL }): string | null {
   const base = (env.APP_URL || env.SITE_URL || "").trim().replace(/\/+$/, "");

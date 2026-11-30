@@ -63,6 +63,8 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
   const [sentiment, setSentiment] = useState<string | undefined>();
   const signals = useQuery(api.signals.list, { businessId: business._id, source, theme, sentiment });
   const stats = useQuery(api.signals.stats, { businessId: business._id });
+  // Demo: comentários reais do Instagram (coleta por API) convivem com as avaliações de exemplo.
+  const hasRealSignals = Boolean(signals?.some((s) => s.collectedVia && s.collectedVia !== "seed"));
   const approveBatch = useMutation(api.signals.approveBatch);
   const undoBatch = useMutation(api.signals.undoBatch);
   const openAlerts = useQuery(api.alerts.open, { businessId: business._id });
@@ -168,7 +170,9 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
         // Um aviso curto só: o selo "Demo" do menu já marca o negócio inteiro como exemplo.
         <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
           <p className="min-w-0 flex-1 basis-60">
-            Avaliações inventadas, de exemplo. No seu negócio, elas chegam do Google, iFood, Instagram e Reclame Aqui.
+            {hasRealSignals
+              ? "Negócio fictício: as avaliações sem selo são inventadas, de exemplo. As com selo de origem (ex.: “Instagram · API oficial”) são comentários reais, coletados da conta da demo."
+              : "Avaliações inventadas, de exemplo. No seu negócio, elas chegam do Google, iFood, Instagram e Reclame Aqui."}
           </p>
           <SimulateNegativeButton business={business} />
         </div>

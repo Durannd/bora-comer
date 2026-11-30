@@ -113,6 +113,7 @@ export const saveSeo = internalMutation({
     website: v.optional(v.string()),
     pageSpeed: v.optional(v.object({ performance: v.union(v.number(), v.null()), seo: v.union(v.number(), v.null()) })),
     error: v.optional(v.string()),
+    scope: v.optional(v.literal("site")),
   },
   handler: async (ctx, args) => ctx.db.insert("seoChecks", { ...args, createdAt: Date.now() }),
 });

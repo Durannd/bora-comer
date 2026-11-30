@@ -150,6 +150,9 @@ export default defineSchema({
     origin: v.union(v.literal("seed"), v.literal("firecrawl"), v.literal("places"), v.literal("manual")),
     sources: v.array(v.object({ title: v.string(), url: v.string() })),
     updatedAt: v.number(),
+    // Concorrente de exemplo (seed) arquivado quando já há concorrentes reais: some das telas e comparações
+    // (lib/demoScope), mas o dado fica.
+    archivedAt: v.optional(v.number()),
   }).index("by_business", ["businessId"]),
 
   signals: defineTable({
@@ -892,6 +895,8 @@ export default defineSchema({
     website: v.optional(v.string()),
     pageSpeed: v.optional(v.object({ performance: v.union(v.number(), v.null()), seo: v.union(v.number(), v.null()) })),
     error: v.optional(v.string()),
+    // "site": só o site medido pelo PageSpeed (sem perfil no Google, ex.: a demo fictícia mede a página pública).
+    scope: v.optional(v.literal("site")),
     createdAt: v.number(),
   }).index("by_business", ["businessId", "createdAt"]),
 

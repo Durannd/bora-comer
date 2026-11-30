@@ -188,7 +188,9 @@ export function LocalSeoCard({
       title={title}
       hint={
         seo
-          ? `Perfil do Google ${seo.score}% completo · ${relativeTime(seo.createdAt)}`
+          ? seo.scope === "site"
+            ? `Site medido pelo PageSpeed (celular): ${seo.score}% dos itens ok · ${relativeTime(seo.createdAt)}`
+            : `Perfil do Google ${seo.score}% completo · ${relativeTime(seo.createdAt)}`
           : "Quanto o seu perfil no Google ajuda a ser encontrado."
       }
     >

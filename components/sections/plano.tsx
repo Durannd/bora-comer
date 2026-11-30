@@ -34,7 +34,11 @@ export function PlanSection({ business }: { business: Doc<"businesses"> }) {
 
       <Section
         title="Resumo por e-mail"
-        hint="Toda segunda às 8h chega no seu e-mail o que foi feito e o que vem."
+        hint={
+          business.isDemo
+            ? "Na demo, o “Enviar agora” manda um e-mail de verdade para a caixa da equipe (endereço oculto), até 5 por dia."
+            : "Toda segunda às 8h chega no seu e-mail o que foi feito e o que vem."
+        }
         className="max-w-3xl"
         action={
           !canSend ? (
@@ -80,6 +84,7 @@ export function PlanSection({ business }: { business: Doc<"businesses"> }) {
               </span>
               <span className="text-muted-foreground flex-1 truncate">
                 {r.to} · {relativeTime(r.createdAt)}
+                {r.error ? ` · ${r.error}` : ""}
               </span>
               <button className="text-ember touch-hit hover:underline" onClick={() => setPreview(r.html)}>
                 ver

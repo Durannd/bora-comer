@@ -35,7 +35,8 @@ function Opportunities({ business }: { business: Doc<"businesses"> }) {
   const competitors = useQuery(api.competitors.list, { businessId: business._id });
   const runs = useQuery(api.vera.latest, { businessId: business._id });
   const activeTrends = (trends ?? []).filter((t) => t.status === "ativa").slice(0, 3);
-  const rivals = (competitors ?? []).filter((c) => c.rating > 0).slice(0, 2);
+  // A lista já vem por nota; concorrente achado na web (sem nota pública ainda) também entra.
+  const rivals = (competitors ?? []).slice(0, 2);
   const lastRun = runs?.find((r) => r.status === "pronto");
   // Mesma regra do AnswerContentButton: pergunta de descoberta em que nenhuma resposta cita a casa.
   const gap = lastRun?.prompts.some((p) => p.intent !== "marca" && p.samples.length > 0 && p.samples.every((s) => !s.mentioned));
@@ -87,7 +88,7 @@ function Opportunities({ business }: { business: Doc<"businesses"> }) {
                 <Card
                   key={c._id}
                   icon={<Swords className="size-4" />}
-                  eyebrow={`${c.neighborhood || "Concorrente"} · nota ${formatDecimal(c.rating)}${c.origin === "seed" ? " · exemplo" : ""}`}
+                  eyebrow={`${c.neighborhood || "Concorrente"} · ${c.rating > 0 ? `nota ${formatDecimal(c.rating)}` : "sem nota pública ainda"}${c.origin === "seed" ? " · exemplo" : ""}`}
                   title={c.name}
                   detail={c.strengths.length ? `Funciona para eles: ${c.strengths.slice(0, 2).join("; ")}. A Nina faz a sua versão com o que vocês têm de melhor.` : c.notes}
                   action={<CounterAttackButton businessId={business._id} competitorId={c._id} name={c.name} />}

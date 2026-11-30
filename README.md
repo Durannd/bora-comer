@@ -12,7 +12,7 @@ O Boca a Boca liga as fontes onde o negócio já existe: avaliações do Google,
 
 > **Hack Brasil 2026 · Trilha Logística & automação.** O projeto move *informação e trabalho*. Ele integra fontes diferentes por conectores autorizados, normaliza e pseudonimiza os dados e automatiza o fluxo até a ação: resposta, plano, post agendado e publicado. Também mede o trabalho poupado.
 >
-> **Demo online:** https://boca-a-boca-ten.vercel.app. Na página inicial, toque em **Ver a demo** (entra com um clique, sem cadastro). Se preferir digitar, a **conta de demonstração** é compartilhada e tem credenciais públicas de propósito: e-mail `demo@bocaaboca.app`, senha `boracomer2026`. A demo usa o **Bora Comer**, uma hamburgueria **fictícia** no Mercês, em Curitiba. Avaliações, concorrentes e criadores da demo são sintéticos e aparecem com o selo **"exemplo"**. Reais na demo online: Gemini, Google Places/PageSpeed (chave do servidor), **Firecrawl** (concorrentes reais do bairro, achados pelo Theo) e o Instagram **@boracomer.demo** (Analytics e publicação de verdade: post aprovado + "Publicar agora" vai para o Instagram). Apify e Shotstack estão prontos no código, mas sem chave ali, então essas partes aparecem como "conecte" ou "simulado" (veja [Firecrawl e Apify: como ligar](#firecrawl-e-apify-como-ligar)). Contas reais entram pelo link mágico no e-mail.
+> **Demo online:** https://boca-a-boca-ten.vercel.app. Na página inicial, toque em **Ver a demo** (entra com um clique, sem cadastro). Se preferir digitar, a **conta de demonstração** é compartilhada e tem credenciais públicas de propósito: e-mail `demo@bocaaboca.app`, senha `boracomer2026`. A demo usa o **Bora Comer**, uma hamburgueria **fictícia** no Mercês, em Curitiba. As avaliações de Google/iFood da demo são sintéticas e aparecem com o selo **"exemplo"** (o negócio não existe nesses canais). Reais na demo online: Gemini, Vera com Google Search, **Firecrawl** (concorrentes e criadores reais do bairro, achados pelo Theo; os de exemplo saem de cena quando há 3 reais), **PageSpeed** (mede a página pública da demo), render dos Reels no servidor (Vercel Sandbox), Telegram/WhatsApp e o Instagram **@boracomer.demo** (Analytics, Insights, comentários reais como sinais e publicação de verdade: post aprovado + "Publicar agora" vai para o Instagram). Apify e YouTube estão prontos no código, mas sem chave ali, então essas partes aparecem como "conecte" ou "simulado" (veja [Firecrawl e Apify: como ligar](#firecrawl-e-apify-como-ligar)). Contas reais entram pelo link mágico no e-mail.
 
 ### Destaques da entrega
 
@@ -144,21 +144,27 @@ O Painel mostra o **trabalho poupado**: horas estimadas por tarefa, com as premi
 
 ## Real × simulado (sem maquiagem)
 
-| Peça | Na demo hoje | Como fica real |
+O Bora Comer é **fictício** (não existe hamburgueria, cardápio nem clientes). Tudo o que pode ser real sem um negócio de verdade por trás **é real na demo online**; o resto é exemplo, com selo, e diz por quê.
+
+| Peça | Na demo hoje | Por quê / como fica real |
 |---|---|---|
 | Gemini (agentes, visão, JSON, tool calling do copiloto) | **Real**, com fallback determinístico | — |
-| Vera (visibilidade em IA) | **Real**: Gemini com Google Search grounding. Sem cota de busca, mede a "memória do modelo" (rotulado) | — |
+| Vera (visibilidade em IA) | **Real**: Gemini com Google Search grounding. Uma medição real sobrevive ao reset; a medição "exemplo" só existe enquanto a Vera nunca rodou | — |
 | Google Trends RSS, Open-Meteo, calendário | **Real** | — |
-| Cofre de chaves (AES-GCM) | **Real** | — |
-| Avaliações do próprio negócio | **Exemplo** (sintéticas, com selo) | Places API (5 avaliações + nota), Apify (Google Maps, Reclame Aqui, iFood), comentários do Instagram. O código está pronto e precisa da chave do dono |
-| Concorrentes (Theo) e criadores (Parcerias) | **Real na demo online** (Firecrawl ligado: o Theo acha concorrentes reais do bairro, com origem `firecrawl`); os da semente seguem com o selo "exemplo". Sem chave, só os de exemplo | Firecrawl (`FIRECRAWL_API_KEY`) |
-| SEO local | Precisa de chave (PageSpeed sem chave tem cota 0) | `PAGESPEED_API_KEY` |
-| Analytics do Instagram | **Nenhum número sem conta**: o Painel pede para conectar | Instagram Graph API (token do dono ou `IG_USER_ID`/`IG_ACCESS_TOKEN`) |
-| Publicação no Instagram | **Simulada e rotulada** sem conta | Graph API: Reel (MP4), foto ou carrossel com os JPEGs do editor, após a trava de promessas |
-| Métricas de posts e aprendizados | **Simuladas e rotuladas** "simulado" (inclusive no copiloto) | Instagram Insights. Post real nunca recebe número simulado |
-| Relatório semanal por e-mail | Prévia "simulado" | Resend (`RESEND_API_KEY`) |
-| Render MP4 | Preview montado no navegador | Shotstack (`SHOTSTACK_API_KEY`) |
+| Concorrentes (Theo) | **Real**: Firecrawl ligado, o Theo acha concorrentes reais do bairro (origem `firecrawl`, com a fonte). Com 3 ou mais reais, os 3 da semente são **arquivados** (não apagados) e saem de Hoje, Mercado, dossiê, Nina e copiloto. O reset da demo mantém os reais | Firecrawl (`FIRECRAWL_API_KEY`). Nota/volume ficam "sem nota pública" até a Places API preencher |
+| Criadores (Parcerias) | **Real**: o Theo busca criadores em páginas públicas via Firecrawl (com a fonte). Com 3 ou mais reais, os perfis fictícios somem; busca vazia não troca os reais por exemplo | Firecrawl |
+| Instagram @boracomer.demo | **Real**: analytics (seguidores, alcance, horários), publicação de Reel/foto/carrossel e Insights dos posts publicados | Instagram Graph API (`IG_USER_ID`/`IG_ACCESS_TOKEN`, só a demo usa a do servidor) |
+| Avaliações e comentários | **Mistas, com selo**: os comentários reais do @boracomer.demo entram como sinais ("Instagram · API oficial") e sobrevivem ao reset; as avaliações de Google/iFood são **exemplo**, porque o negócio não existe nesses canais | Places API, Apify (Google Maps, Reclame Aqui, iFood) com o Place ID/loja do dono. Nunca inventamos avaliação "real" |
+| SEO local | **Real para o site**: PageSpeed (Lighthouse, celular) mede a página pública `/n/bora-comer` (que é `noindex` de propósito, o que baixa a nota de SEO técnico; o cartão explica). Checklist do perfil no Google não roda: não há perfil | `PAGESPEED_API_KEY` + Places API para o perfil |
+| Métricas de posts e aprendizados | **Reais** para o que foi publicado no Instagram (Insights). O **histórico de demonstração** (posts que nunca foram ao Instagram) é simulado e rotulado "simulado", inclusive no copiloto | Post real nunca recebe número simulado |
+| Render MP4 dos Reels | **Real, no servidor** (Vercel Sandbox, `/api/render`) | — |
+| Telegram e WhatsApp (copiloto e avisos) | **Real** | — |
+| Relatório semanal por e-mail | **Real** se `RESEND_API_KEY` + `DEMO_REPORT_TO` estiverem no servidor: vai só para a caixa da equipe (o e-mail digitado por um convidado é ignorado, o endereço aparece mascarado e há teto de 5 envios/dia). Sem eles, prévia "simulado" | Resend; no negócio real, o e-mail cadastrado pelo dono |
+| Alertas de avaliação ruim | Disparados pelo botão "Simular avaliação ruim" (a avaliação é exemplo; o alerta e a resposta da Lia são reais) | Coleta automática (cron), desligada na demo |
 | Vídeos em alta (Radar) | Desligado sem chave | YouTube Data API (`YOUTUBE_API_KEY`) |
+| Cofre de chaves (AES-GCM) | **Real** | — |
+
+Para atualizar a demo com dado real (Theo, criadores, comentários e números do Instagram, PageSpeed e, opcionalmente, a Vera): `npx convex run --prod seed:refreshDemoRealOps` (ou `'{"vera":true}'`). Os concorrentes de exemplo são arquivados sozinhos quando o Theo acha 3 reais; o gatilho manual, idempotente, é `npx convex run --prod seed:archiveDemoExamplesOps`.
 
 Próximos conectores oficiais: Google Business Profile (OAuth, para ler e responder avaliações de verdade) e iFood Merchant API.
 
@@ -216,7 +222,7 @@ npm run build
 | `PAGESPEED_API_KEY` | Opcional | SEO local (sem chave, cota 0) |
 | `IG_USER_ID`, `IG_ACCESS_TOKEN` | Opcional | Instagram do servidor, **só para o negócio da demo**: analytics e publicação real. Sem eles, a demo fica simulada |
 | `FIRECRAWL_API_KEY` | Opcional (ligada na demo online) | Concorrentes, criadores e eventos reais em páginas públicas. Também pode ser colada por negócio em Ajustes → Integrações (ver abaixo) |
-| `RESEND_API_KEY`, `RESEND_FROM`, `REPORT_DEFAULT_TO`, `APP_URL` | Opcional | Relatório semanal por e-mail |
+| `RESEND_API_KEY`, `RESEND_FROM`, `DEMO_REPORT_TO` (ou o antigo `REPORT_DEFAULT_TO`), `APP_URL` | Opcional | Relatório semanal por e-mail. Na demo, só vai para `DEMO_REPORT_TO` (caixa da equipe, mascarada na tela, até 5/dia) |
 | `YOUTUBE_API_KEY` | Opcional | Vídeos em alta no Radar |
 | `SHOTSTACK_API_KEY`, `SHOTSTACK_ENV` | Opcional | Render de MP4 |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET` | Opcional | Copiloto no WhatsApp (ver abaixo). Sem as quatro, a integração fica desligada |

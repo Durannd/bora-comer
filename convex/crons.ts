@@ -21,6 +21,8 @@ crons.interval("avisos-copiloto", { minutes: 15 }, internal.scheduled.noticesTic
 
 // F2a (L17): pendência com horário vencido ou com a casa fechada ganha o horário sugerido de novo.
 crons.interval("horario-pendencias", { hours: 1 }, internal.posts.refreshStaleSlots, {});
+// QA2: pauta com prazo vencido (ou evento que já passou) sai de "ativa".
+crons.interval("pautas-vencidas", { hours: 1 }, internal.trends.expireStale, {});
 
 crons.interval("vigia-execucoes", { minutes: 10 }, internal.scheduled.watchdog, {});
 

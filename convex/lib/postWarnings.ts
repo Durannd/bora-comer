@@ -4,12 +4,17 @@
 
 export const WARNING_PREFIX = "⚠️ Revise: o texto ";
 
-export type WarningKind = "acabou" | "promessa" | "confira" | "midia" | "cliche";
+import { capRatios } from "./dossie";
+
+export type WarningKind = "acabou" | "promessa" | "cardapio" | "dia" | "confira" | "midia" | "cliche";
 
 // Cada aviso tem um formato próprio (ver Nina); "confira" vai até o próximo aviso ou o fim da lista.
 const KINDS: Array<{ kind: WarningKind; re: RegExp }> = [
   { kind: "acabou", re: /^fala de [^;]+?, que o diário de hoje diz que acabou/ },
   { kind: "promessa", re: /^cita [^;]+?, que não está nas ofertas cadastradas pelo dono/ },
+  // QA2 P-02/P-07: item fora do cardápio e dia da semana trocado.
+  { kind: "cardapio", re: /^fala de [^;]+?, que não está no cardápio nem nas ofertas/ },
+  { kind: "dia", re: /^cita [^;]+?, mas o post sai numa? [^\s;.]+/ },
   { kind: "midia", re: /^fala de [^;]+?, mas nenhuma (?:imagem|foto) usada mostra isso/ },
   { kind: "cliche", re: /^usa clichê \(.+?\)/ },
   { kind: "confira", re: /^confira .+?(?=; (?:fala de|cita|confira|usa clichê)|\. |\.$|$)/ },
@@ -49,22 +54,43 @@ export function parseRationale(rationale: string): { warnings: Warning[]; base: 
  */
 export function recheckRationale(
   rationale: string,
-  fresh: { promises: string[]; missingDishes: string[] },
+  fresh: { promises: string[]; missingDishes: string[]; unknownItems?: string; weekday?: string },
 ): { rationale: string; changed: boolean } {
   const parsed = parseRationale(rationale);
   if (!parsed) return { rationale, changed: false };
-  const keep = parsed.warnings.filter((w) => w.kind !== "promessa" && w.kind !== "midia");
-  // Mesma ordem da Nina: acabou, promessa, confira, mídia, clichê.
-  const order: WarningKind[] = ["acabou", "promessa", "confira", "midia", "cliche"];
+  const redo: WarningKind[] = ["promessa", "midia", ...(fresh.unknownItems !== undefined ? (["cardapio"] as const) : []), ...(fresh.weekday !== undefined ? (["dia"] as const) : [])];
+  const keep = parsed.warnings.filter((w) => !redo.includes(w.kind));
+  // Mesma ordem da Nina: acabou, promessa, cardápio, dia, confira, mídia, clichê.
+  const order: WarningKind[] = ["acabou", "promessa", "cardapio", "dia", "confira", "midia", "cliche"];
   const next: Warning[] = [...keep];
   if (fresh.promises.length)
     next.push({ kind: "promessa", text: `cita ${fresh.promises.map((p) => `"${p}"`).join(", ")}, que não está nas ofertas cadastradas pelo dono` });
+  if (fresh.unknownItems) next.push({ kind: "cardapio", text: fresh.unknownItems });
+  if (fresh.weekday) next.push({ kind: "dia", text: fresh.weekday });
   if (fresh.missingDishes.length)
     next.push({ kind: "midia", text: `fala de ${fresh.missingDishes.join(", ")}, mas nenhuma imagem usada mostra isso` });
   next.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  // QA2 P-04: razão de formato escrita por conta própria ("74,0x") passa pelo mesmo teto do dossiê.
   const out = buildRationale(
+    next.map((w) => w.text),
+    capRatios(parsed.base),
+  );
+  return { rationale: out, changed: out !== rationale };
+}
+
+/**
+ * QA2 P-07: troca só o aviso de um tipo (ex.: "dia", refeito a cada mudança de horário) e mantém os outros.
+ * `text` vazio tira o aviso. Rationale fora do formato: fica como está.
+ */
+export function setWarning(rationale: string, kind: WarningKind, text: string): string {
+  const parsed = parseRationale(rationale);
+  if (!parsed) return rationale;
+  const order: WarningKind[] = ["acabou", "promessa", "cardapio", "dia", "confira", "midia", "cliche"];
+  const next = parsed.warnings.filter((w) => w.kind !== kind);
+  if (text) next.push({ kind, text });
+  next.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  return buildRationale(
     next.map((w) => w.text),
     parsed.base,
   );
-  return { rationale: out, changed: out !== rationale };
 }

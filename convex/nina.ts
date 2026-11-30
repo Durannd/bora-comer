@@ -26,7 +26,7 @@ import { publicOffers } from "./lib/serviceRule";
 import { noDashes } from "./lib/writingStyle";
 import { ctaPhone, cut, fixDanglingWhatsapp, scrubPlaceholderPhones, stringList } from "./lib/text";
 import { diaryContextBlock, soldOutLast, soldOutMentions, usesDiary } from "./lib/diary";
-import { pickFato, ratioLabel, stripFactRefs, type Dossie, type Fato, type Formato, type Meta } from "./lib/dossie";
+import { capRatios, formatRatioText, pickFato, stripFactRefs, type Dossie, type Fato, type Formato, type Meta } from "./lib/dossie";
 import { daysSinceUse, rankForRotation, withQueuedUse } from "./lib/rotation";
 import { distinctVariant, enforceRotation, findRepeat, pickCandidates, recentTexts, recentUse, relatedFresh, rotationHints } from "./lib/mediaRotation";
 import { postSourceValidator } from "./schema";
@@ -46,6 +46,7 @@ import {
   blockReason,
   doubtNotes,
   guardProfileOf,
+  itemDoubts,
   piecesWith,
   profileVersion,
   REWRITE_SCHEMA,
@@ -63,6 +64,8 @@ import {
   type PromiseFinding,
 } from "./lib/promiseGuard";
 import { checkPromises } from "./posts";
+import { unknownItemsWarning } from "./lib/menuGuard";
+import { slotDayText, weekdayMismatch, weekdayWarning } from "./lib/weekdayText";
 
 type Script = {
   title: string;
@@ -181,7 +184,7 @@ export function applyFormatChoice(
       format: best.format,
       structure: STRUCTURE[best.format],
       trialReel: best.format === "reel" && plan.trialReel,
-      reason: `Dado da sua página: ${FORMAT_NAME[best.format]} tem ${ratioLabel(best.ratio)}x o ${best.metric} de ${FORMAT_NAME[best.vs]}, então vai ${FORMAT_NAME[best.format]}.`,
+      reason: `Dado da sua página: ${FORMAT_NAME[best.format]} tem ${formatRatioText(best.ratio)} o ${best.metric} de ${FORMAT_NAME[best.vs]}, então vai ${FORMAT_NAME[best.format]}.`,
     };
   return plan;
 }
@@ -464,7 +467,7 @@ ${previous.titles.length ? `NÃO REPITA TÍTULO NEM GANCHO: estes já saíram ou
 ${offersPromptBlock(guardProfileOf(business, knowledge))}
 DOSSIÊ DO NEGÓCIO (dados reais de Instagram, IA, concorrentes, avaliações, tendências e cliques):
 ${dossie.texto || "sem dados ainda"}
-O post vai ao ar numa ${weekdayLabel(slot)}. Não use "sextou"/"fim de semana" se não for o dia certo. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/itens; ${food ? "não chame churrasqueira de chapa nem costela de smash" : "não chame um produto ou serviço pelo nome de outro"}). Regionalismo no máximo uma vez por legenda.
+O post vai ao ar ${slotDayText(slot)}. Não use "sextou"/"fim de semana" se não for o dia certo, e não cite outro dia da semana como se fosse hoje ("Domingou", "Sábado pede…"): se o post sair em outro dia, o texto fica errado. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/itens; ${food ? "não chame churrasqueira de chapa nem costela de smash" : "não chame um produto ou serviço pelo nome de outro"}). Regionalismo no máximo uma vez por legenda.
 SÓ O QUE APARECE (QA-T5): prato, ingrediente ou detalhe do cardápio/base de conhecimento (tipo de pão, molho, acompanhamento) só entra no gancho, na legenda ou no texto da tela se a descrição, as tags ou os itens de alguma mídia USADA nos takes mostrarem aquilo; o que o dono escreveu no brief pode ser citado. Nada de "pão brioche da casa" se nenhuma foto do post mostra o pão.
 ${(() => {
   // Real e simulado nunca se misturam; conclusão do histórico simulado vai rotulada.
@@ -569,7 +572,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       const fato = pickFato(dossie, script.dadoIndice, preferFonte);
       const metaAfetada = METAS.includes(script.metaAfetada as Meta) ? script.metaAfetada! : (fato?.meta ?? "engajamento");
       // O índice do fato é interno: "O dado [5] mostra que…" e "[0, 1]" não vão para o dono.
-      const porque = stripFactRefs(script.rationale);
+      const porque = capRatios(stripFactRefs(script.rationale, dossie.fatos));
       script.rationale = porque;
       // O dado vem na frente (depois só dos prefixos de aviso/diário): o corte de 400 caracteres come o fim, não ele.
       if (fato && !porque.toLowerCase().includes(fato.texto.slice(0, 24).toLowerCase()))
@@ -623,7 +626,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       script.title = noDashes(script.title);
       script.ctaText = noDashes(script.ctaText);
       // T8: número de exemplo trocado não deixa a chamada sem verbo ("📲 no nosso WhatsApp do perfil").
-      script.caption = fixDanglingWhatsapp(scrubPlaceholderPhones(cut(noDashes(script.caption), 900)), script.ctaText);
+      script.caption = fixDanglingWhatsapp(scrubPlaceholderPhones(cut(noDashes(script.caption), 900)), script.ctaText, business.ctas.whatsapp);
       // S-26: regra de legenda da Identidade da Casa ("terminar com Bora?") garantida mesmo se a IA esquecer.
       script.caption = applyCaptionRules(script.caption, business.brandKit);
       script.hook = cut(noDashes(script.hook), 140);
@@ -682,8 +685,39 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
           line: `Trava: reescrevi a frase com ${before.join(", ")}${pending.length ? " (ainda precisa de revisão)" : ""}`,
         });
       }
+      // QA2 P-02/P-07: item fora do cardápio ("Burger de Angus") e dia da semana trocado ("Domingou" numa
+      // segunda): uma reescrita; o que sobrar vai para o "Revise".
+      const takeMedia = takes.map((t) => library.find((m) => m._id === t.mediaId));
+      const itemCatalog = [...takeMedia.flatMap((m) => [...(m?.dishes ?? []), m?.description ?? ""]), asked ?? ""];
+      const contentIssues = () => {
+        const text = shown().map((p) => p.text).join("\n");
+        const day = weekdayMismatch(text, slot);
+        return {
+          items: itemDoubts(text, guardProfile, itemCatalog),
+          day,
+          dayFindings: day
+            ? shown().flatMap((p) => p.text.split(/(?<=[.!?…])\s+|\n+/).filter((x) => weekdayMismatch(x, slot)))
+                .map((sentence): PromiseFinding => ({ label: weekdayWarning(day), sentence, hard: false, verdict: "duvidosa", why: "", source: "regra" }))
+            : [],
+        };
+      };
+      const issues = contentIssues();
+      if (issues.items.length || issues.dayFindings.length) {
+        applyShown(await rewritePieces(shown(), [...issues.items, ...issues.dayFindings], guardProfile));
+        // A reescrita não pode trazer promessa de volta.
+        if (strictFindingsIn(shown(), guardProfile).length) applyShown(finalStrip(shown(), guardProfile));
+        check = await checkPromises(ctx, businessId, gated(), guardProfile);
+      }
+      const after = contentIssues();
+      const unknownItems = [...new Set(after.items.map((f) => f.label.replace(/^item fora do cardápio \((.*)\)$/, "$1")))];
+      if (issues.items.length || issues.dayFindings.length)
+        await ctx.runMutation(internal.runs.log, {
+          runId,
+          line: `Trava: reescrevi ${[issues.items.length ? "item fora do cardápio" : "", issues.dayFindings.length ? "dia da semana" : ""].filter(Boolean).join(" e ")}${unknownItems.length || after.day ? " (ainda precisa de revisão)" : ""}`,
+        });
       const promises = [...new Set(pending.map((f) => f.label))];
-      const doubts = doubtNotes(check.doubts);
+      // Item fora do cardápio já vai no aviso próprio (com o catálogo das fotos), não no "confira".
+      const doubts = doubtNotes(check.doubts.filter((d) => !d.label.startsWith("item fora do cardápio")));
       // Consistência: destaque (prato, produto ou serviço) citado precisa aparecer em alguma mídia usada; clichês denunciam voz fraca.
       const usedMedia = takes.map((t) => library.find((m) => m._id === t.mediaId)).filter((m): m is Doc<"media"> => Boolean(m));
       const fullText = `${script.caption} ${script.hook} ${script.takes.map((t) => t.overlay).join(" ")}`;
@@ -698,6 +732,8 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       const warnings = [
         soldOut.length ? `fala de ${soldOut.join(", ")}, que o diário de hoje diz que acabou` : "",
         promises.length ? `cita ${promises.map((p) => `"${p}"`).join(", ")}, que não está nas ofertas cadastradas pelo dono` : "",
+        unknownItemsWarning(unknownItems),
+        after.day ? weekdayWarning(after.day) : "",
         doubts.length ? `confira ${doubts.join("; ")}` : "",
         missingDishes.length ? `fala de ${missingDishes.join(", ")}, mas nenhuma imagem usada mostra isso` : "",
         cliches.length ? `usa clichê (${cliches.join(", ")})` : "",
@@ -744,6 +780,8 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         text: `${script.hook} ${takes.map((t) => t.overlay).join(" ")} ${script.ctaText}`,
         seed: `${script.title}:${slot}`,
       });
+      // QA2 P-08: as reescritas acima podem deixar a chamada sem verbo de novo.
+      script.caption = fixDanglingWhatsapp(script.caption, script.ctaText, business.ctas.whatsapp);
       const postId = await ctx.runMutation(internal.posts.insert, {
         look: { ...lookPick, by: "nina", at: Date.now(), brand: business.name.slice(0, 60) },
         businessId,
@@ -1054,7 +1092,9 @@ export const rewriteBlocked = internalAction({
     const blocked: PromiseFinding[] = before.blocked.length
       ? before.blocked
       : (post.publishBlock?.terms ?? []).map((t) => ({ ...t, hard: true, verdict: "inventada" as const, why: "", source: "regra" as const }));
-    const pieces = await rewritePieces(piecesOfPost(doc), blocked, profile);
+    const pieces = (await rewritePieces(piecesOfPost(doc), blocked, profile)).map((p) =>
+      p.id === "legenda" ? { ...p, text: fixDanglingWhatsapp(p.text, post.cta.text, business.ctas.whatsapp) } : p,
+    );
     const get = (id: string) => pieces.find((p) => p.id === id)?.text;
     const draft = {
       ...doc,

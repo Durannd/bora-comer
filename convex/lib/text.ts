@@ -112,13 +112,28 @@ export function whatsappRef(phone: string | undefined | null): string {
  * "WhatsApp: nosso WhatsApp do perfil"). Linha (ou frase) que é só esse pedaço vira chamada inteira, com o
  * verbo da CTA do post ("Peça pelo…", "Chama no…").
  */
-export function fixDanglingWhatsapp(text: string, ctaText = ""): string {
+export function fixDanglingWhatsapp(text: string, ctaText = "", phone?: string | null): string {
   const verb = /^\s*(pe[çc]a|encomende|reserve|agende|chama|chame|fale|manda|mande)(?!\p{L})/iu.exec(ctaText)?.[1];
   const lead = verb ? verb.charAt(0).toUpperCase() + verb.slice(1).toLowerCase() : "Chama";
   const prep = /^(pe[çc]a|encomende|reserve|agende)$/i.test(lead) ? "pelo" : "no";
-  // Começo do texto, da linha ou da frase; enfeite (emoji, seta) opcional; "WhatsApp:" e "no/pelo" opcionais.
-  const fragment = /(^|[.!?…][ \t]+|\n)([^\p{L}\p{N}\n]*?)(?:whatsapp:?[ \t]*)?(?:(?:no|pelo)[ \t]+)?(nosso WhatsApp do perfil)[ \t]*([.!]?)[ \t]*(?=\n|$)/giu;
-  return text.replace(fragment, (_m, before: string, deco: string, ref: string, end: string) => `${before}${deco}${lead} ${prep} ${ref}${end}`);
+  let out = text
+    // QA2 P-08: "Chama no WhatsApp: nosso WhatsApp do perfil" → "Chama no nosso WhatsApp do perfil".
+    .replace(/\b(no|pelo)[ \t]+whatsapp[ \t]*:[ \t]*(?=nosso WhatsApp do perfil)/giu, "$1 ")
+    // "pede o seu agora mesmo: nosso WhatsApp do perfil" (a frase já tem verbo) → "… agora mesmo pelo nosso WhatsApp do perfil".
+    .replace(/(\p{L})[ \t]*:[ \t]*(?=nosso WhatsApp do perfil)/gu, (m, last: string, offset: number, all: string) =>
+      /whatsapp$/i.test(all.slice(Math.max(0, offset - 7), offset + 1)) ? m : `${last} pelo `,
+    );
+  // Linha final que é só o pedaço ("\n\nnosso WhatsApp do perfil 📲") com a chamada já feita antes: sai a linha.
+  // Só conta como chamada feita a que já nomeia o canal ("Sábado pede aquele mimo" não é chamada).
+  const hasCta = (before: string) => /whats|\bzap\b|\bwpp\b|direct|\bdm\b|\d{4}-?\d{4}/i.test(before);
+  const tail = /\n+[^\p{L}\p{N}\n]*(?:whatsapp:?[ \t]*)?(?:(?:no|pelo)[ \t]+)?nosso WhatsApp do perfil[^\p{L}\p{N}\n]*$/iu.exec(out);
+  if (tail && hasCta(out.slice(0, tail.index))) out = out.slice(0, tail.index).trimEnd();
+  // Começo do texto, da linha ou da frase; enfeite (emoji, seta) opcional antes e depois; "WhatsApp:" e "no/pelo" opcionais.
+  const fragment = /(^|[.!?…][ \t]+|\n)([^\p{L}\p{N}\n]*?)(?:whatsapp:?[ \t]*)?(?:(?:no|pelo)[ \t]+)?(nosso WhatsApp do perfil)([^\p{L}\p{N}\n]*?)(?=\n|$)/giu;
+  out = out.replace(fragment, (_m, before: string, deco: string, ref: string, end: string) => `${before}${deco}${lead} ${prep} ${ref}${end.trimEnd()}`);
+  // Com número de verdade cadastrado, a chamada leva o número.
+  const real = ctaPhone(phone);
+  return real ? out.replace(/(?:nosso )?WhatsApp do perfil/g, `WhatsApp ${real}`) : out;
 }
 
 /** Saneia texto gerado: troca qualquer número de exemplo que o modelo copie por "nosso WhatsApp do perfil". */

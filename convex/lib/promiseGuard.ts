@@ -11,6 +11,8 @@ import { v } from "convex/values";
 import { inventedPromises } from "./guards";
 import { GIFT_PROMISE } from "./giftPromise";
 import { publicOffers } from "./serviceRule";
+import { unknownMenuItems } from "./menuGuard";
+import { isFoodNiche } from "./niche";
 
 // F1 · trava anti-promessa: bloqueio da publicação com o que bloqueou e quem já viu o aviso.
 export const publishBlockValidator = v.object({
@@ -51,6 +53,9 @@ export type GuardProfile = {
   ctas: { whatsapp?: string; ifood?: string; instagram?: string };
   offers: string[];
   facts: string[];
+  /** QA2 P-02: destaques do cardápio (fora da versão do perfil: só alimentam o aviso de item inventado). */
+  menu?: string[];
+  food?: boolean;
 };
 
 const norm = (s: string) =>
@@ -65,6 +70,7 @@ type Pattern = { label: string; re: RegExp; hard: boolean };
 
 // Regex sobre o texto normalizado (minúsculo, sem acento).
 const FRETE = /frete gr|frete zero|sem frete|entrega gr|entrega sem taxa|sem taxa de entrega|taxa de entrega zero|entrega free|delivery gr/;
+const VALE_PRESENTE = /vale[ -]?presente|vales[ -]?presente|gift ?card|cartao[ -]?presente|\bvoucher/;
 const SEM_TAXA = /sem taxa|taxa zero|sem comiss|zero de taxa/;
 const PRAZO =
   /em ate \d+ ?min|entrega rapida|chega rapidinho|(entreg|cheg)\w* (em|ate) (ate )?\d+ ?(min|minutos)|\d+ ?min(utos)? (pra|para) (chegar|entregar)|(entreg|cheg|pedid|delivery)[^.!?]{0,30}mais rapid|mais rapid[^.!?]{0,30}(entreg|cheg|pedid|delivery)/;
@@ -82,6 +88,10 @@ const PATTERNS: Pattern[] = [
   { label: "frete grátis", re: FRETE, hard: true },
   { label: "sem taxa", re: SEM_TAXA, hard: true },
   { label: "grátis", re: /de graca|gratis|\bfree\b/, hard: true },
+  // QA2 P-01: vale-presente, cartão fidelidade e sorteio são ofertas: só com cadastro.
+  { label: "vale-presente", re: VALE_PRESENTE, hard: true },
+  { label: "fidelidade", re: /cartao (de )?fidelidade|programa de fidelidade|clube de (vantagens|assinatura)|cashback/, hard: true },
+  { label: "sorteio", re: /\bsorteio|\bsorteamos|\bsortear/, hard: true },
   { label: "prazo de entrega", re: PRAZO, hard: true },
   { label: "preço", re: /a partir de r\$|r\$ ?\d/, hard: false },
   {
@@ -227,7 +237,7 @@ export const JUDGE_SCHEMA = {
 } as const;
 
 export const JUDGE_SYSTEM = `Você é o revisor de compliance de posts de um pequeno comércio no Instagram. Recebe trechos do post que PARECEM promessas comerciais e o cadastro do negócio (objetivo, canais de pedido, ofertas vigentes e fatos). Classifique cada trecho:
-- "inventada": promete desconto, porcentagem, cupom, brinde, cortesia, grátis, frete/entrega grátis, sem taxa de entrega, prazo de entrega, preço promocional ou condição que NÃO está nas ofertas/fatos cadastrados. Na dúvida sobre uma oferta (desconto, brinde, frete, cupom), é "inventada".
+- "inventada": promete desconto, porcentagem, cupom, brinde, cortesia, vale-presente, sorteio, cartão fidelidade, grátis, frete/entrega grátis, sem taxa de entrega, prazo de entrega, preço promocional ou condição que NÃO está nas ofertas/fatos cadastrados. Na dúvida sobre uma oferta (desconto, brinde, frete, cupom), é "inventada".
 - "verdadeira": o cadastro confirma (base "cadastro", copie em "evidencia" o trecho exato do cadastro) OU é fato inerente ao canal de pedido cadastrado (base "canal"): pedir direto pelo WhatsApp do negócio não paga a taxa/comissão do aplicativo de delivery (iFood). Isso NÃO vale para frete/taxa de entrega.
 - "duvidosa": afirmação factual (preço de cardápio, horário, prazo) que o cadastro não confirma nem contradiz, e que não é oferta comercial.
 Responda um item por trecho, com o mesmo índice. "motivo": até 12 palavras, em português.`;
@@ -305,7 +315,7 @@ export const textKey = (text: string) => hashKey(norm(text));
 export const cacheKey = (text: string, p: GuardProfile) => `${textKey(text)}:${profileVersion(p)}`;
 
 export function guardProfileOf(
-  business: { goal: string; ctas: GuardProfile["ctas"] },
+  business: { goal: string; ctas: GuardProfile["ctas"]; menuHighlights?: string[]; niche?: string },
   knowledge: Array<{ kind: string; text: string }>,
 ): GuardProfile {
   return {
@@ -314,7 +324,23 @@ export function guardProfileOf(
     // W11: regra de atendimento ("cortesia para quem teve problema") não é oferta que o post possa prometer.
     offers: publicOffers(knowledge).map((k) => k.text),
     facts: knowledge.filter((k) => k.kind === "fato").map((k) => k.text),
+    menu: business.menuHighlights ?? [],
+    food: business.niche === undefined ? true : isFoodNiche(business.niche),
   };
+}
+
+/**
+ * QA2 P-02: item "prato + sabor" que não está no cardápio, nas ofertas nem nos fatos ("Burger de Angus").
+ * Vira dúvida (aviso no "Revise"), nunca bloqueio. `extra`: mais catálogo (itens das fotos, pedido do dono).
+ */
+export function itemDoubts(text: string, profile: GuardProfile, extra: string[] = []): PromiseFinding[] {
+  const catalog = [...(profile.menu ?? []), ...profile.offers, ...profile.facts, profile.goal, ...extra];
+  const out: PromiseFinding[] = [];
+  for (const sentence of splitSentences(text))
+    for (const item of unknownMenuItems(sentence, catalog, profile.food ?? true))
+      if (!out.some((f) => f.label === `item fora do cardápio (${item})`))
+        out.push({ label: `item fora do cardápio (${item})`, sentence, hard: false, verdict: "duvidosa", why: "não está no cardápio nem nas ofertas", source: "cadastro" });
+  return out;
 }
 
 // ---------- Textos para o dono ----------
@@ -354,9 +380,9 @@ export const REWRITE_SCHEMA = {
 
 /** T8 (L04): as palavras que a trava da tela acusa sem oferta cadastrada, nomeadas para o modelo não trocar uma pela outra. */
 export const BANNED_PROMISE_WORDS =
-  'desconto, cupom, brinde, cortesia, grátis, "de graça", free, ganhe/ganha/ganhar (em qualquer sentido, até "ganha sabor"), promoção, promo, oferta, "% off", "sem taxa", "sem comissão", frete grátis, "entrega rápida", "mais rápido", "em até X min"';
+  'desconto, cupom, brinde, cortesia, vale-presente, sorteio, cartão fidelidade, grátis, "de graça", free, ganhe/ganha/ganhar (em qualquer sentido, até "ganha sabor"), promoção, promo, oferta, "% off", "sem taxa", "sem comissão", frete grátis, "entrega rápida", "mais rápido", "em até X min"';
 
-export const REWRITE_SYSTEM = `Você é a Nina, roteirista de posts de um pequeno comércio. Algumas frases do post prometem algo que o dono NÃO cadastrou (desconto, brinde, frete grátis, prazo…). Reescreva cada peça indicada tirando SÓ essa promessa: mantenha o tom, o tamanho aproximado, os emojis e o resto do texto igual. Nunca troque por outra oferta, desconto, preço, prazo ou brinde. Fora das ofertas cadastradas, o texto novo não pode ter NENHUMA destas palavras: ${BANNED_PROMISE_WORDS}. Pode falar do pedido direto pelo WhatsApp sem prometer condição. Se a frase não fizer sentido sem a promessa, remova a frase. Devolva todas as peças recebidas, com o mesmo id.`;
+export const REWRITE_SYSTEM = `Você é a Nina, roteirista de posts de um pequeno comércio. Algumas frases do post prometem algo que o dono NÃO cadastrou (desconto, brinde, frete grátis, prazo…). Reescreva cada peça indicada tirando SÓ essa promessa: mantenha o tom, o tamanho aproximado, os emojis e o resto do texto igual. Nunca troque por outra oferta, desconto, preço, prazo ou brinde. Fora das ofertas cadastradas, o texto novo não pode ter NENHUMA destas palavras: ${BANNED_PROMISE_WORDS}. Pode falar do pedido direto pelo WhatsApp sem prometer condição. Se a frase não fizer sentido sem a promessa, remova a frase. Item fora do cardápio (prato, sabor ou produto que o dono não vende): troque por um item do CARDÁPIO listado ou tire a menção, sem inventar outro. Dia da semana trocado (o item diz em que dia o post sai): ajuste a frase para esse dia ou tire a menção ao dia. Devolva todas as peças recebidas, com o mesmo id.`;
 
 export function rewritePrompt(
   pieces: Piece[],
@@ -367,6 +393,7 @@ export function rewritePrompt(
 ): string {
   return [
     `Ofertas cadastradas (as únicas que podem ser citadas):\n${profile.offers.map((o) => `- ${o}`).join("\n") || "(nenhuma)"}`,
+    ...(profile.menu?.length ? [`Cardápio (os únicos itens que podem ser citados pelo nome):\n${profile.menu.map((m) => `- ${m}`).join("\n")}`] : []),
     `Promessas a tirar:\n${blocked.map((b) => `- [${b.label}] "${b.sentence}"`).join("\n")}`,
     ...(retry
       ? [`ATENÇÃO: a versão anterior ainda tinha promessa. Reescreva a frase inteira com outras palavras, sem ${[...new Set(blocked.map((b) => `"${b.label}"`))].join(", ")} nem sinônimos; na dúvida, remova a frase.`]
@@ -467,5 +494,6 @@ export function offersPromptBlock(profile: GuardProfile): string {
   const list = profile.offers.length ? profile.offers.map((o) => `- ${o}`).join("\n") : "(nenhuma oferta cadastrada)";
   return `OFERTAS VIGENTES (as ÚNICAS condições comerciais que podem aparecer no post, com as mesmas palavras e números):
 ${list}
+Produto, prato, sabor ou serviço só pelo nome do cardápio/base de conhecimento: nada de item novo ("vale-presente", sabor ou proteína que o dono não vende).
 O objetivo do negócio NÃO é oferta: não escreva "sem taxa", "sem comissão", "frete grátis", desconto, cupom, brinde, cortesia, "grátis", "ganhe"/"ganha" (nem no sentido de "ganha sabor"), "promoção"/"oferta", preço promocional nem prazo de entrega se não estiver nessa lista. Para chamar o pedido direto, diga só como pedir (ex.: "chama no WhatsApp").`;
 }

@@ -7,6 +7,7 @@ import {
   emptyState,
   fromExtraction,
   hoursText,
+  isHoursFact,
   knowledgeRows,
   localHints,
   mergeStates,
@@ -164,6 +165,22 @@ describe("entrevistador", () => {
     // Resposta negativa não grava nada.
     expect(applyAnswer(state, suggested[0], "Ainda não tenho").profile.instagram).toBe("");
     expect(applyAnswer(state, suggested[0], "é @burgerdoze").profile.instagram).toBe("@burgerdoze");
+  });
+
+  it("lista cheia não engole o que acabou de ser contado; contato não ganha resposta inventada", () => {
+    const prev = fromExtraction({ ofertas: ["A", "B", "C"] }).state;
+    const merged = mergeStates(prev, fromExtraction({ ofertas: ["Quarta: rodízio R$ 49"] }).state);
+    expect(merged.profile.offers[0]).toBe("Quarta: rodízio R$ 49");
+    const { questions } = fromExtraction({
+      perguntas: [{ campo: "instagram", pergunta: "Tem Instagram?", opcoes: ["Sim, é @burgerdoze", "Ainda não tenho"], palpite: "Sim, é @burgerdoze" }],
+    });
+    expect(questions[0]).toMatchObject({ options: ["Ainda não tenho"], guess: "" });
+  });
+
+  it("horário escrito à mão antes também é trocado pelo novo", () => {
+    expect(isHoursFact("Abre de terça a domingo, 18h às 23h")).toBe(true);
+    expect(isHoursFact("Horário de funcionamento: todos os dias, 10h às 22h")).toBe(true);
+    expect(isHoursFact("Diferencial da casa: pão feito aqui")).toBe(false);
   });
 
   it("faixas sobrepostas do mesmo dia viram uma só", () => {

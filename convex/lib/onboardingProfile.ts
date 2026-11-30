@@ -4,7 +4,7 @@
 // plano do que gravar. Testado em tests/onboarding-profile.test.ts.
 import type { BrandColors } from "./contracts/brand";
 import { isFoodNiche, normalizeNiche } from "./niche";
-import { parseOpeningHours, type OpeningHours } from "./openingHours";
+import { openingHoursFromFacts, parseOpeningHours, type OpeningHours } from "./openingHours";
 import { formatOpeningHours } from "./openingHoursText";
 
 export type FieldStatus = "entendido" | "a_confirmar" | "faltando";
@@ -509,8 +509,11 @@ export function fromExtraction(raw: Extraction): { state: ProfileState; question
     const field = EXTRACTION_KEYS[q.campo as keyof typeof EXTRACTION_KEYS] ?? FIELD_KEYS.find((k) => k === q.campo);
     const question = clip(q.pergunta, 140);
     if (!field || !question || questions.some((x) => x.field === field)) continue;
-    const options = cleanList(q.opcoes, 4, 60);
-    questions.push({ field, question, options, guess: clip(q.palpite, 120) || options[0] || "" });
+    // Contato (WhatsApp, @, links): o modelo não pode sugerir resposta pronta (seria inventar um dado).
+    const contact = ["whatsapp", "instagram", "site", "ifood", "address"].includes(field);
+    const options = cleanList(q.opcoes, 4, 60).filter((o) => !contact || !/[@\d]|https?:|www\.|\.com/i.test(o));
+    const guess = contact ? "" : clip(q.palpite, 120) || options[0] || "";
+    questions.push({ field, question, options, guess });
   }
   return { state, questions };
 }
@@ -534,7 +537,8 @@ export function mergeStates(prev: ProfileState, next: ProfileState): ProfileStat
     const nextRank = RANK[next.status[key]];
     if (LIST_KEYS.includes(key)) {
       const limit = key === "offers" ? 3 : key === "differentials" ? 4 : key === "competitors" ? 5 : 8;
-      P[key] = cleanList([...(prev.profile[key] as string[]), ...(nextValue as string[])], limit, key === "offers" ? 240 : 160);
+      // O novo vem primeiro: lista cheia não engole a promoção que acabou de ser contada.
+      P[key] = cleanList([...(nextValue as string[]), ...(prev.profile[key] as string[])], limit, key === "offers" ? 240 : 160);
       out.status[key] = RANK[prev.status[key]] >= nextRank ? prev.status[key] : next.status[key];
       continue;
     }
@@ -766,7 +770,8 @@ export function knowledgeRows(profile: Profile, existing: string[]): KnowledgeRo
 
 /** O fato antigo de horário (o `openingHoursFromFacts` lê o primeiro: o novo precisa substituir). */
 export function isHoursFact(text: string): boolean {
-  return /^Horário de funcionamento:/i.test(text.trim());
+  // Também o horário escrito à mão antes ("Abre de terça a domingo, 18h às 23h"): o novo precisa ser o único.
+  return /^Horário de funcionamento:/i.test(text.trim()) || openingHoursFromFacts([text]) !== null;
 }
 
 /** Perfil a partir do que o negócio já tem (para atualizar conversando, em Ajustes). */

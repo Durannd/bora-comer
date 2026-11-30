@@ -122,8 +122,14 @@ export function ProfileTalk({
 
   // Leitura local e grátis enquanto digita (links, telefone, @, horário): o cartão anda antes da IA.
   const display = useMemo(() => mergeStates(stateFromHints(localHints(text, links)), card), [text, links, card]);
+  // Na revisão vale só o cartão (o que o dono apagar não volta pela leitura dos links).
+  const shown = phase === "revisar" ? card : display;
+  const goReview = () => {
+    setCard(display);
+    setPhase("revisar");
+  };
   const question = phase === "perguntas" ? nextQuestion(display, suggested, asked) : null;
-  const missingRequired = REQUIRED_FIELDS.filter((k) => isEmpty(display.profile[k]));
+  const missingRequired = REQUIRED_FIELDS.filter((k) => isEmpty(shown.profile[k]));
 
   const addLink = (raw: string) => {
     const parts = raw.split(/\s+/).filter(Boolean);
@@ -146,7 +152,8 @@ export function ProfileTalk({
       return;
     }
     if (rounds >= MAX_ROUNDS) {
-      setPhase(nextQuestion(display, suggested, asked) ? "perguntas" : "revisar");
+      if (nextQuestion(display, suggested, asked)) setPhase("perguntas");
+      else goReview();
       return;
     }
     setWorking(true);
@@ -201,7 +208,7 @@ export function ProfileTalk({
     setSaving(true);
     try {
       await onSave({
-        state: display,
+        state: shown,
         ...(placeChosen ? { placeId: placeChosen.placeId, ...(placeChosen.mapsUrl ? { mapsUrl: placeChosen.mapsUrl } : {}) } : {}),
       });
     } catch (e) {
@@ -250,7 +257,7 @@ export function ProfileTalk({
               working={working}
               onRun={() => void run()}
               hasCard={rounds > 0}
-              onReview={() => setPhase("revisar")}
+              onReview={goReview}
             />
           )}
 
@@ -308,7 +315,7 @@ export function ProfileTalk({
                 </div>
               )}
               <div className="flex flex-wrap gap-2">
-                <Button type="button" className="bg-ember hover:bg-ember/90 h-11 text-white" onClick={() => setPhase("revisar")}>
+                <Button type="button" className="bg-ember hover:bg-ember/90 h-11 text-white" onClick={goReview}>
                   Revisar tudo <ArrowRight />
                 </Button>
                 <Button type="button" variant="outline" className="h-11" onClick={() => setPhase("falar")}>
@@ -324,7 +331,7 @@ export function ProfileTalk({
                 O que está <b className="text-[#8a5a10] dark:text-mustard">a confirmar</b> foi deduzido por nós: ajuste se não for bem assim. Dá para mudar tudo
                 depois em Ajustes.
               </p>
-              <ReviewForm state={display} onChange={setCard} />
+              <ReviewForm state={card} onChange={setCard} />
               <div className="flex flex-col gap-2 sm:flex-row-reverse">
                 <Button type="button" className="bg-ember hover:bg-ember/90 h-12 text-base text-white sm:flex-1" disabled={saving} aria-busy={saving} onClick={() => void save()}>
                   {saving ? <Loader2 className="animate-spin" /> : <Check />} {mode === "novo" ? "Criar meu negócio" : "Salvar o perfil"}
@@ -383,7 +390,7 @@ export function ProfileTalk({
               </div>
             </div>
           )}
-          <LiveCard state={display} working={working} />
+          <LiveCard state={shown} working={working} />
           {(read.length > 0 || notes.includes("instagram_conectar") || notes.includes("site_falhou")) && (
             <div className="text-muted-foreground space-y-1.5 px-1 text-xs">
               {read.length > 0 && <p>Também lemos: {read.map((r) => (r === "site" ? "o seu site" : r === "google" ? "o Google" : "o seu Instagram")).join(", ")}.</p>}

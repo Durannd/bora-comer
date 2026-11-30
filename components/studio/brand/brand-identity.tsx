@@ -27,6 +27,8 @@ import {
   fullColors,
   isHex,
   kitMissing,
+  logoAverageColor,
+  logoHidesOn,
   PHOTO_STYLE_HINTS,
   themesFromKit,
   type Swatch,
@@ -89,7 +91,7 @@ function mergeSuggestion(d: Draft, s: Partial<BrandKit>): Draft {
 }
 
 /** Paleta da imagem (64 px de lado, no navegador) e o tamanho real (aviso de logo pequena). */
-async function paletteOf(file: Blob): Promise<{ swatches: Swatch[]; width: number; height: number }> {
+async function paletteOf(file: Blob): Promise<{ swatches: Swatch[]; width: number; height: number; average?: string | null }> {
   const bitmap = await createImageBitmap(file);
   const side = 64;
   const canvas = document.createElement("canvas");
@@ -100,8 +102,14 @@ async function paletteOf(file: Blob): Promise<{ swatches: Swatch[]; width: numbe
   if (!g) return { swatches: [], ...size };
   g.drawImage(bitmap, 0, 0, side, side);
   bitmap.close();
-  return { swatches: extractPalette(g.getImageData(0, 0, side, side).data), ...size };
+  const data = g.getImageData(0, 0, side, side).data;
+  return { swatches: extractPalette(data), average: logoAverageColor(data), ...size };
 }
+
+/** Fundos dos temas escuros (Noite e afins): logo escura some neles (QA N-07). */
+const DARK_BACKGROUNDS = ["#15131B", "#1F1A17", "#0E0C12"];
+const DARK_LOGO_WARNING =
+  "Sua logo é escura e sumiria nos temas de fundo escuro. Nesses temas ela vai numa plaquinha clara automática. Se tiver uma versão clara ou um PNG sem fundo, fica ainda melhor.";
 
 const withoutKey = <T,>(o: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
 
@@ -534,6 +542,7 @@ function LogoSection({
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [palette, setPalette] = useState<Swatch[] | null>(null);
+  const [darkLogo, setDarkLogo] = useState(false);
   const shownLogo = previewOnly ? localLogo : kit?.logoUrl;
 
   async function onFile(file: File) {
@@ -544,8 +553,11 @@ function LogoSection({
       // O navegador não abre o arquivo (ex.: .txt renomeado para .png)? Nem sobe. O servidor confere de novo pelos bytes.
       const read = await paletteOf(file).catch(() => null);
       if (!read) throw new Error("Esse arquivo não é uma imagem PNG, JPG ou WebP. Exporte a logo de novo e envie.");
-      const { swatches, width, height } = read;
+      const { swatches, width, height, average } = read;
       setPalette(swatches);
+      const dark = logoHidesOn(average, DARK_BACKGROUNDS);
+      setDarkLogo(dark);
+      if (dark) toast.warning(DARK_LOGO_WARNING);
       const small = Math.min(width, height) < LOGO_MIN_SIDE;
       if (previewOnly) {
         // Demo: a logo fica só nesta tela (nada sobe para a casa compartilhada).
@@ -616,6 +628,7 @@ function LogoSection({
           </div>
         )}
       </div>
+      {darkLogo && shownLogo && <p className="text-muted-foreground text-sm">{DARK_LOGO_WARNING}</p>}
       {palette && palette.length > 0 && (
         <div className="space-y-2 rounded-xl border border-dashed p-3">
           <p className="text-sm">Cores da logo:</p>

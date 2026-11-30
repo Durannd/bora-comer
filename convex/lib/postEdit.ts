@@ -3,7 +3,7 @@
 // remover e encurtar o Reel. O servidor aplica aqui, no post atual; o modelo nunca reescreve o post.
 // Mapa slide ↔ corte: o slide i mostra o corte i (capa = slide 1, com o gancho como título); num carrossel
 // com chamada, o último slide é a chamada. No Reel, a cena i é o corte i e a capa é o gancho.
-import { balanced, isText, LIMITS, moveItem, parseHashtags, textLayer, type Layer, type Slide, type TextLayer } from "./slides";
+import { balanced, isText, LIMITS, moveItem, parseHashtags, renumberSlides, textLayer, type Layer, type Slide, type TextLayer } from "./slides";
 
 export type EditTake = { mediaId: string; start: number; end: number; overlay: string };
 export type EditablePost = {
@@ -130,14 +130,7 @@ function mainLayerIndex(slide: Slide): number {
   return slide.layers.findIndex((l) => isText(l) && !l.role);
 }
 
-/** Renumera os "2/5" dos slides depois de mover ou remover. */
-function renumber(slides: Slide[]): Slide[] {
-  const total = slides.length;
-  return slides.map((s, i) => ({
-    ...s,
-    layers: s.layers.map((l) => (isText(l) && l.role === "numero" ? ({ ...l, text: `${i + 1}/${total}` } as Layer) : l)),
-  }));
-}
+const renumber = renumberSlides;
 
 function setSlideText(slide: Slide, text: string, role: TextLayer["role"]): Slide {
   const i = mainLayerIndex(slide);
@@ -154,6 +147,19 @@ const label = (post: EditablePost, i: number | "capa") =>
   i === "capa" ? "Capa" : post.format === "reel" ? `Cena ${i + 1}` : `Slide ${i + 1}`;
 
 /** Aplica UMA edição. Erro em linguagem de dono quando não dá (o modelo repassa ou pergunta). */
+/**
+ * Índice do take que corresponde ao slide `si` (carrossel). Igual ao índice quando as fotos batem; depois de
+ * o editor reordenar os slides (os takes ficam na ordem antiga), o take com a mesma foto do slide.
+ */
+export function takeOfSlide(takes: Array<{ mediaId: string }>, slides: Array<{ mediaId?: string }>, si: number): number {
+  const media = slides[si]?.mediaId;
+  if (!media || takes[si]?.mediaId === media) return si;
+  const same = takes.map((t, j) => (t.mediaId === media ? j : -1)).filter((j) => j >= 0);
+  if (!same.length) return si;
+  // Foto repetida em mais de um take: o mais perto da posição do slide.
+  return same.reduce((best, j) => (Math.abs(j - si) < Math.abs(best - si) ? j : best));
+}
+
 export function applyPostEdit(post: EditablePost, edit: PostEdit): EditResult {
   const changes: string[] = [];
   const patch: Extract<EditResult, { patch: unknown }>["patch"] = {};
@@ -226,9 +232,10 @@ export function applyPostEdit(post: EditablePost, edit: PostEdit): EditResult {
       before = post.cta.text;
       patch.cta = { ...(patch.cta ?? post.cta), text: text.slice(0, 80) };
     } else {
-      if (!takes[i]) return { erro: "esse slide não existe" };
-      before = takes[i].overlay;
-      takes[i] = { ...takes[i], overlay: text.slice(0, 120) };
+      const ti = post.format !== "reel" && slides ? takeOfSlide(takes, slides, i) : i;
+      if (!takes[ti]) return { erro: "esse slide não existe" };
+      before = takes[ti].overlay;
+      takes[ti] = { ...takes[ti], overlay: text.slice(0, 120) };
       patch.takes = takes;
     }
     // Reel: a capa (slide 0) é o gancho; a cena i não tem slide. Carrossel/foto: o slide i.
@@ -241,16 +248,18 @@ export function applyPostEdit(post: EditablePost, edit: PostEdit): EditResult {
   }
 
   if (where !== null && edit.mediaId) {
-    const i = where === "capa" ? 0 : where;
+    const si0 = where === "capa" ? 0 : where;
     const { ctaIndex } = sceneLayout(post);
-    if (i === ctaIndex) return { erro: "o slide da chamada usa a foto da capa; diga outro slide" };
+    if (si0 === ctaIndex) return { erro: "o slide da chamada usa a foto da capa; diga outro slide" };
+    // QA N-16: o editor reordena os slides sem reordenar os takes; a cena certa é a que tem a foto do slide.
+    const i = post.format !== "reel" && slides ? takeOfSlide(takes, slides, si0) : si0;
     if (!takes[i]) return { erro: "esse slide não existe" };
-    if (takes[i].mediaId === edit.mediaId) return { erro: "esse slide já usa essa foto" };
+    if (takes[i].mediaId === edit.mediaId && (!slides?.[si0] || slides[si0].mediaId === edit.mediaId)) return { erro: "esse slide já usa essa foto" };
     const seconds = Math.max(1, takes[i].end - takes[i].start);
     const len = edit.mediaKind === "video" && edit.mediaSeconds ? Math.min(seconds, edit.mediaSeconds) : seconds;
     takes[i] = { ...takes[i], mediaId: edit.mediaId, start: 0, end: len };
     patch.takes = takes;
-    const si = post.format === "reel" ? (i === 0 ? 0 : -1) : i;
+    const si = post.format === "reel" ? (i === 0 ? 0 : -1) : si0;
     if (slides && si >= 0 && slides[si]) {
       const { publicPath: _p, frameAt: _f, ...rest } = slides[si];
       void _p;

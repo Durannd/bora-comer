@@ -16,7 +16,7 @@ import { consumeBudget, libraryProblem, toUserError } from "./lib/protect";
 import { usableMedia } from "./lib/gallery";
 import { tenantAction, tenantQuery, visibleToViewer } from "./lib/tenancy";
 import { libraryRows } from "./media";
-import { bestSlot, weekdayLabel } from "./lib/schedule";
+import { bestSlot, nextWeekdayWindow, weekdayInText, weekdayLabel } from "./lib/schedule";
 import { preferredHours, publishTextOf } from "./lib/instagram";
 import { hasOwnHourData, slotLabel, suggestSlots } from "./lib/postingTimes";
 import { fitsOpeningHours, openingHoursFromFacts } from "./lib/openingHours";
@@ -415,10 +415,15 @@ export const generate = internalAction({
       const hours = openingHoursFromFacts(knowledge.filter((k) => k.kind === "fato").map((k) => k.text));
       const ownData = hasOwnHourData(ownHours, social?.mediaAnalyzed);
       const slotNow = Date.now();
+      // QA N-10: o dono pediu "pra sexta"? O post sai na sexta (o horário bom dentro do dia).
+      const askedDay = trend ? null : weekdayInText(asked ?? "");
+      const dayWin = askedDay === null ? null : nextWeekdayWindow(slotNow, askedDay);
+      const fromTime = dayWin && dayWin.start - 3600000 > slotNow ? dayWin.start - 3600000 : slotNow;
+      const until = trend?.deadline ?? dayWin?.end;
       const nicheSlot = ownData
         ? undefined
-        : suggestSlots(business.niche, slotNow, { count: 1, occupied, minGapMs: 20 * 3600000, deadline: trend?.deadline, horizonDays: 13, hours })[0];
-      const rawSlot = nicheSlot?.at ?? bestSlot(slotNow, trend?.deadline, occupied, ownHours, isFoodNiche(business.niche), hours);
+        : suggestSlots(business.niche, fromTime, { count: 1, occupied, minGapMs: 20 * 3600000, deadline: until, horizonDays: 13, hours })[0];
+      const rawSlot = nicheSlot?.at ?? bestSlot(fromTime, until, occupied, ownHours, isFoodNiche(business.niche), hours);
       // F5: nunca no mesmo horário de outro post e no máximo 3 por dia (o teto conta só o que já está marcado).
       const slot = nextPacedTime(rawSlot, occupied, {
         committed: takenTimes(posts, "").concat(posts.filter((p) => p.status === "agendado").map((p) => p.scheduledFor)),

@@ -423,6 +423,7 @@ export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promis
       // Conferência (Gemini visão) contra a original; resposta fora do formato reprova. QA2-C N5: erro técnico
       // da conferência (quota, timeout) não é "a IA mexeu no produto": descarta, devolve o orçamento e diz isso.
       let verdict: { ok: boolean; motivo: string } | null = null;
+      // QA N-04: descarte por culpa do gerador devolve unidades e a vaga do dia (limiar calibrado com imagens reais).
       try {
         verdict = fidelityVerdict(
           await geminiJson<unknown>({
@@ -445,7 +446,10 @@ export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promis
         await ctx.runMutation(internal.imageAi.refund, { businessId: input.businessId });
         throw new ConvexError(FIDELITY_CHECK_FAILED);
       }
-      if (!verdict.ok) throw new ConvexError(fidelityRejectMessage(verdict.motivo));
+      if (!verdict.ok) {
+        await ctx.runMutation(internal.imageAi.refund, { businessId: input.businessId });
+        throw new ConvexError(fidelityRejectMessage(verdict.motivo));
+      }
       // Segunda conferência, sem IA: as bordas da gerada batem com as da original no mesmo lugar? (o juiz de
       // visão deixou passar uma foto recomposta no teste real.)
       const genId = await storeBytes(ctx, out.bytes, out.mimeType);
@@ -462,6 +466,7 @@ export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promis
       }
       if (!framing.ok) {
         await ctx.storage.delete(genId);
+        await ctx.runMutation(internal.imageAi.refund, { businessId: input.businessId });
         throw new ConvexError(fidelityRejectMessage("o enquadramento ou o tamanho do produto mudou"));
       }
       stored = { storageId: genId, contentType: out.mimeType };

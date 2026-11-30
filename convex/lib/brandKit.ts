@@ -94,6 +94,37 @@ export function extractPalette(rgba: ArrayLike<number>, max = 6): Swatch[] {
     .map((c) => ({ hex: toHex(c.rgb), weight: Math.round((c.n / total) * 1000) / 1000 }));
 }
 
+/** Cor média da logo (pixels visíveis, RGBA como o `getImageData`); null se for toda transparente. */
+export function logoAverageColor(rgba: ArrayLike<number>): string | null {
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let i = 0; i + 3 < rgba.length; i += 4) {
+    if (rgba[i + 3] < 128) continue;
+    r += rgba[i];
+    g += rgba[i + 1];
+    b += rgba[i + 2];
+    n++;
+  }
+  return n ? toHex([r / n, g / n, b / n]) : null;
+}
+
+/** Abaixo disso a logo some no fundo (QA N-07: logo roxo-escuro sobre o tema Noite). */
+export const LOGO_MIN_CONTRAST = 2;
+
+/**
+ * Cor da placa atrás da logo: a do fundo do tema quando a logo aparece nela; logo escura em fundo escuro
+ * ganha uma placa clara (e logo clara em fundo claro, uma escura). Sem a cor da logo, o fundo do tema.
+ */
+export function logoPlateColor(logoColor: string | null | undefined, background: string | undefined): string {
+  const bg = isHex(background) ? normHex(background) : WHITE;
+  if (!isHex(logoColor) || contrastRatio(logoColor, bg) >= LOGO_MIN_CONTRAST) return bg;
+  return contrastRatio(logoColor, WHITE) >= contrastRatio(logoColor, INK) ? WHITE : INK;
+}
+
+/** A logo some em algum destes fundos? (aviso na Identidade da Casa) */
+export function logoHidesOn(logoColor: string | null | undefined, backgrounds: string[]): boolean {
+  return isHex(logoColor) && backgrounds.some((bg) => isHex(bg) && contrastRatio(logoColor, bg) < LOGO_MIN_CONTRAST);
+}
+
 /**
  * Cores da casa a partir da paleta da logo: a principal é a cor viva mais presente; a secundária, outra
  * cor viva de matiz diferente (ou um tom da principal); o fundo é claro e o texto tem contraste AA.

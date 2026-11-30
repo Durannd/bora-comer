@@ -29,7 +29,7 @@ import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { isDemoMediaPath } from "@/convex/lib/demoMedia";
 import { joinPt, MAX_MEDIA_MB, mediaState, missingShots, shotsFor, shotsOf, type MediaState } from "@/convex/lib/gallery";
-import { isFoodNiche } from "@/convex/lib/niche";
+import { isFoodNiche, normalizeNiche } from "@/convex/lib/niche";
 import { errorMessage, UserError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { STOCK_TAG } from "@/convex/lib/imageAi";
@@ -38,14 +38,25 @@ import { prepareMedia, videoDuration } from "./prepare-media";
 
 /** O que filmar primeiro: o mínimo para a Nina montar Reels e carrosséis da semana. */
 // Comida ganha a lista de cozinha (burger, chapa, batata); os demais comércios, a lista geral.
-const FOOD_SHOT_LIST = [
-  { label: "Close do burger", hint: "foto, luz natural", icon: ImageIcon },
-  { label: "Chapa", hint: "vídeo de 10 s, com som", icon: Film },
-  { label: "Batata", hint: "foto saindo da fritura", icon: ImageIcon },
-  { label: "Bastidor", hint: "vídeo de 10 s da montagem", icon: Film },
-  { label: "Fachada", hint: "foto de dia", icon: ImageIcon },
-  { label: "Equipe", hint: "foto com autorização", icon: ImageIcon },
-] as const;
+// QA N-14: o trio do topo acompanha o nicho (pizzaria não recebe "Close do burger").
+const FOOD_TOP: Array<{ re: RegExp; shots: Array<[string, string]> }> = [
+  { re: /pizz/, shots: [["Close da pizza", "foto, o queijo puxando"], ["Forno", "vídeo de 10 s, com som"], ["Borda e fatia", "foto saindo do forno"]] },
+  { re: /hamburg|burger|lanche/, shots: [["Close do burger", "foto, luz natural"], ["Chapa", "vídeo de 10 s, com som"], ["Batata", "foto saindo da fritura"]] },
+  { re: /padaria|panific|confeit|doce|bolo|cafe/, shots: [["Vitrine", "foto, luz natural"], ["Forno", "vídeo de 10 s da fornada"], ["Close do mais pedido", "foto bem de perto"]] },
+  { re: /acai|sorvet/, shots: [["Copo montado", "foto, luz natural"], ["Montagem", "vídeo de 10 s, com som"], ["Coberturas", "foto de cima"]] },
+];
+function foodShotList(niche: string) {
+  const n = normalizeNiche(niche);
+  const top = FOOD_TOP.find((f) => f.re.test(n))?.shots ?? [["Close do prato", "foto, luz natural"], ["Preparo", "vídeo de 10 s, com som"], ["Mais pedido", "foto bem de perto"]];
+  return [
+    { label: top[0][0], hint: top[0][1], icon: ImageIcon },
+    { label: top[1][0], hint: top[1][1], icon: Film },
+    { label: top[2][0], hint: top[2][1], icon: ImageIcon },
+    { label: "Bastidor", hint: "vídeo de 10 s da montagem", icon: Film },
+    { label: "Fachada", hint: "foto de dia", icon: ImageIcon },
+    { label: "Equipe", hint: "foto com autorização", icon: ImageIcon },
+  ];
+}
 const GENERAL_SHOT_LIST = [
   { label: "Produto em close", hint: "foto, luz natural", icon: ImageIcon },
   { label: "Serviço em ação", hint: "vídeo de 10 s, com som", icon: Film },
@@ -182,7 +193,7 @@ export function StudioLibrary({ business }: { business: Doc<"businesses"> }) {
             {!canUpload && <RoleNote cap="midia_enviar" className="w-full" />}
           </div>
           <ul className="mt-4 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3 lg:grid-cols-6">
-            {(food ? FOOD_SHOT_LIST : GENERAL_SHOT_LIST).map(({ label, hint, icon: Icon }) => (
+            {(food ? foodShotList(business.niche) : GENERAL_SHOT_LIST).map(({ label, hint, icon: Icon }) => (
               <li key={label} className="bg-muted/50 flex items-start gap-2 rounded-lg px-3 py-2">
                 <Icon className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 <span className="min-w-0">

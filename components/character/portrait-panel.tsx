@@ -16,6 +16,7 @@ import { defaultPortraitStyle, lookChanged } from "@/convex/lib/characterCatalog
 import type { CharacterConfig, FaceKit, PortraitKey, PortraitStyle } from "@/convex/lib/contracts/character";
 import { FACE_KIT_BUDGET_UNITS } from "@/convex/lib/faceKitPrompt";
 import { errorMessage, UserError } from "@/lib/errors";
+import { KIT_TIMEOUT_MS, kitStatus, PORTRAIT_TIMEOUT_MS, portraitArrived } from "@/lib/portrait-progress";
 import { cn } from "@/lib/utils";
 import { FaceKitLive } from "./face-kit-live";
 
@@ -83,6 +84,46 @@ export function PortraitPanel({
   const [kitBusy, setKitBusy] = useState(false);
   const selfieInput = useRef<HTMLInputElement>(null);
   const name = config.name.trim() || "o personagem";
+  // Cada pedido tem um número: quem termina primeiro (o retrato chegando pelo banco, a action respondendo ou o
+  // prazo) encerra o loading; os outros, atrasados, não mexem mais na tela.
+  const runId = useRef(0);
+  const waiting = useRef<{ id: number; before: string | null; selfie: boolean; character: string } | null>(null);
+  const finished = useRef(0);
+  // Quando o retrato chegou (e de qual personagem): a partir daí o kit de rosto está sendo preparado no servidor.
+  const [kitWait, setKitWait] = useState<{ at: number; character: string } | null>(null);
+  const kitSince = kitWait && kitWait.character === characterId ? kitWait.at : null;
+  const [clock, setClock] = useState(0);
+  const neutro = portraitUrls?.neutro ?? null;
+
+  function finish(id: number, missing: string[] | null) {
+    const w = waiting.current;
+    if (runId.current !== id || !w) return;
+    const selfie = w.selfie;
+    waiting.current = null;
+    finished.current = id;
+    setPhase(null);
+    setShown(null);
+    setKitWait({ at: Date.now(), character: w.character });
+    toast.success(
+      missing?.length
+        ? "Retrato pronto! Algumas expressões não vieram; o Reel usa o rosto neutro no lugar."
+        : `Retrato pronto! É assim que ${name} aparece nos Reels.${selfie ? " A foto já foi apagada." : ""}`,
+    );
+  }
+
+  // O retrato aparece assim que é salvo (query reativa), mesmo que a resposta da action se perca.
+  useEffect(() => {
+    const w = waiting.current;
+    if (w && phase === "criando" && portraitArrived(w.before, neutro)) finish(w.id, null);
+  });
+
+  // Relógio só enquanto o kit de rosto está sendo preparado (para virar "atrasado" sozinho).
+  const kit = kitStatus(kitSince, Boolean(faceKit), Math.max(clock, kitSince ?? 0));
+  useEffect(() => {
+    if (kitSince === null || faceKit) return;
+    const t = window.setTimeout(() => setClock(Date.now()), Math.max(1000, kitSince + KIT_TIMEOUT_MS - Date.now()));
+    return () => window.clearTimeout(t);
+  }, [kitSince, faceKit]);
 
   // A foto tirada agora vale até a cara mudar (aí volta a valer a salva, se houver).
   useEffect(() => {
@@ -92,30 +133,43 @@ export function PortraitPanel({
   const base = (shot && !lookChanged(shot.config, config) ? shot.url : null) ?? savedThumb;
 
   async function run(selfie?: File) {
+    const id = ++runId.current;
+    waiting.current = null;
     setPhase("foto");
     setError(null);
+    setKitWait(null);
+    let timer: number | undefined;
     try {
       if (selfie) {
         if (!selfie.type.startsWith("image/")) throw new UserError("Envie uma foto.");
         if (selfie.size > 6 * 1024 * 1024) throw new UserError("Foto grande demais (até 6 MB).");
       }
       const used = config;
-      const { characterId: id, shot: png } = await prepare();
+      const { characterId: savedId, shot: png } = await prepare();
       setShot({ url: URL.createObjectURL(png), config: used });
       setPhase("criando");
+      waiting.current = { id, before: neutro, selfie: Boolean(selfie), character: savedId };
       let selfieStorageId: Id<"_storage"> | undefined;
       if (selfie) selfieStorageId = await upload(await uploadUrl({ businessId, purpose: "selfie" }), selfie);
-      const out = await generate({ businessId, characterId: id, style, ...(selfieStorageId ? { selfieStorageId } : {}) });
-      setShown(null);
-      toast.success(
-        out.missing.length
-          ? "Retrato pronto! Algumas expressões não vieram; o Reel usa o rosto neutro no lugar."
-          : `Retrato pronto! É assim que ${name} aparece nos Reels.${selfie ? " A foto já foi apagada." : ""}`,
-      );
+      const late = new Promise<never>((_, reject) => {
+        timer = window.setTimeout(
+          () => reject(new UserError("O retrato está demorando mais que o normal. Se ele aparecer aqui, está pronto; se não, tente de novo.")),
+          PORTRAIT_TIMEOUT_MS,
+        );
+      });
+      const out = await Promise.race([
+        generate({ businessId, characterId: savedId, style, ...(selfieStorageId ? { selfieStorageId } : {}) }),
+        late,
+      ]);
+      finish(id, out.missing);
     } catch (e) {
+      // O retrato já chegou pelo banco (ou outro pedido começou): o erro atrasado não vale mais.
+      if (runId.current !== id || finished.current === id) return;
+      waiting.current = null;
       setError({ message: errorMessage(e, "Não deu para fazer o retrato agora."), selfie });
-    } finally {
       setPhase(null);
+    } finally {
+      window.clearTimeout(timer);
       if (selfieInput.current) selfieInput.current.value = "";
     }
   }
@@ -147,7 +201,11 @@ export function PortraitPanel({
         : `Fotografando ${name}…`
       : phase === "criando"
         ? `Criando o retrato de ${name}. Leva cerca de 1 minuto, pode continuar mexendo na página.`
-        : null;
+        : kit === "preparando"
+          ? "Preparando a boca para falar… ~1 min. O retrato já vale para os Reels."
+          : kit === "atrasado"
+            ? "As expressões do rosto não ficaram prontas. Toque em Fazer expressões para tentar de novo."
+            : null;
   return (
     <section className="bg-card grid gap-4 rounded-3xl border p-4 sm:grid-cols-[220px_minmax(0,1fr)]" aria-labelledby="retrato-titulo">
       <div className="space-y-2">

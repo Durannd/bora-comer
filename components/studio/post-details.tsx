@@ -40,6 +40,7 @@ import { ApproveDialog } from "./approve-dialog";
 import { MusicPicker } from "./music-picker";
 import { EditPostButton } from "./edit-post-button";
 import { GuardChips } from "./guard-chips";
+import { PostScenesAi } from "./media-ai-actions";
 import { CHANNEL_LABEL, FORMAT_LABEL, ObjectiveBadge, ORIGIN_LABEL, rationaleOf, StatusBadge, type PostRow } from "./post-meta";
 import { PostPreview } from "./post-media";
 import { PostDownloadMenu } from "./post-download-menu";
@@ -311,6 +312,8 @@ export function PostDetails({ a, business, profileText }: { a: PostActions; busi
       {(post.status === "agendado" || post.status === "publicado") && post.cta.channel.toLowerCase() === "whatsapp" && (
         <TrackedLinkButton businessId={post.businessId} postId={post._id} existing={post.trackedLink} />
       )}
+
+      <PostScenesAi post={post} />
 
       {post.takes.length > 0 && (
         <div className="flex flex-wrap gap-2 border-t pt-4">

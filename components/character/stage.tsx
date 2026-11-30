@@ -21,6 +21,7 @@ import * as THREE from "three";
 import { normalizeConfig, type Expression } from "@/convex/lib/characterCatalog";
 import { frameCharacter, type FramingFocus } from "@/convex/lib/characterFraming";
 import type { CharacterConfig } from "@/convex/lib/contracts/character";
+import type { MouthKey, UpperKey, Weights } from "@/convex/lib/faceFrame";
 import {
   applyPose,
   buildCharacter,
@@ -49,6 +50,13 @@ type RigProps = {
   talking?: boolean;
   /** Tempo em segundos (Remotion). Sem ele, usa o relógio do canvas. */
   time?: number;
+  /**
+   * (D8) Rosto da fala por quadro (Reel, fala teste): formas de boca e parte de cima com peso (faceFrame) e a
+   * piscada da atuação. Sem ele, a boca sai de `mouthOpen`/`talking`.
+   */
+  face?: { mouth: Weights<MouthKey>; upper: Weights<UpperKey>; blink?: number };
+  /** (D8) Rosto por tempo no modo interativo (fala teste do criador): chamado a cada quadro com o relógio. */
+  faceAt?: (t: number) => { mouth: Weights<MouthKey>; upper: Weights<UpperKey>; blink?: number } | null;
   /** Olha de leve para o cursor (só no modo interativo, sem `time`). */
   followPointer?: boolean;
   onStatus?: (status: CharacterStatus, model?: CharacterModel) => void;
@@ -76,6 +84,8 @@ export function CharacterRig({
   mouthSource,
   talking,
   time,
+  face,
+  faceAt,
   followPointer,
   onStatus,
 }: RigProps) {
@@ -134,7 +144,15 @@ export function CharacterRig({
   useLayoutEffect(() => {
     if (!model || !deterministic) return;
     scaleModel(model, 1);
-    applyPose(model, { t: time, weights: target, mouthOpen: talking ? talkCurve(time) : (mouthSource?.() ?? mouthOpen), dt: 1 / 30 });
+    applyPose(model, {
+      t: time,
+      weights: target,
+      mouthOpen: talking ? talkCurve(time) : (mouthSource?.() ?? mouthOpen),
+      dt: 1 / 30,
+      mouthShapes: face?.mouth,
+      upper: face?.upper,
+      blink: face?.blink,
+    });
   });
 
   useFrame((state, dt) => {
@@ -158,7 +176,17 @@ export function CharacterRig({
     const kl = 1 - Math.exp(-dt * 3);
     lk.x += (px * 0.6 - lk.x) * kl;
     lk.y += (py * 0.45 - lk.y) * kl;
-    applyPose(model, { t, weights: c, mouthOpen: mouth.current, dt: Math.min(dt, 1 / 20), look: lk });
+    const fa = faceAt?.(t);
+    applyPose(model, {
+      t,
+      weights: c,
+      mouthOpen: mouth.current,
+      dt: Math.min(dt, 1 / 20),
+      look: lk,
+      mouthShapes: fa?.mouth,
+      upper: fa?.upper,
+      blink: fa?.blink,
+    });
   });
 
   return model ? <primitive object={model.group} /> : null;

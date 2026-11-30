@@ -24,6 +24,7 @@ import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { baseModelOf, normalizeConfig, type Expression } from "@/convex/lib/characterCatalog";
 import type { CharacterConfig } from "@/convex/lib/contracts/character";
+import { proceduralFace } from "@/convex/lib/characterFace";
 import { headFromBone } from "@/convex/lib/characterFraming";
 import { bindMorphs, morphWeights, mouthRigOf, shapesFromOpen, type MorphName } from "@/convex/lib/characterMouth";
 import { buildMascote } from "./mascots";
@@ -778,6 +779,7 @@ export function talkCurve(t: number): number {
 }
 
 const tmpQ = new THREE.Quaternion();
+const AXIS_Z = new THREE.Vector3(0, 0, 1);
 const tmpE = new THREE.Euler();
 /** Gira um osso a partir da pose de repouso (guardada na primeira chamada), sem acumular. */
 function rotateFromRest(o: THREE.Object3D, x: number, y: number, z: number) {
@@ -827,49 +829,70 @@ export function applyPose(model: CharacterModel, pose: Pose) {
       hd.tail.rotation.z = Math.sin(t * 1.2) * 0.08;
     }
 
-    // Olhos: pálpebras piscam; feliz sobe a pálpebra de baixo (meia-lua); surpreso arregala; piscadinha fecha o esquerdo.
-    const happy = clamp(w.feliz + w.piscadinha * 0.6);
+    // (D8) Rosto pela mesma lógica do kit e do GLB: formas de boca com peso, trilha de atuação e expressões.
+    const f = proceduralFace({
+      feliz: w.feliz,
+      surpreso: w.surpreso,
+      piscadinha: w.piscadinha,
+      mouth: pose.mouthShapes ?? (open > 0.02 ? shapesFromOpen(open, t) : undefined),
+      open,
+      upper: pose.upper,
+      blink: pose.blink ?? blink,
+      smileBase: hd.smileBase,
+      look: { x: lookX, y: lookY },
+    });
     hd.eyes.forEach((eye, i) => {
-      const closed = Math.max(blink * (1 - w.surpreso), i === 0 ? w.piscadinha : 0);
+      const closed = f.lids[i] ?? 0;
       const base = (eye.userData.baseScale as THREE.Vector3 | undefined) ?? (eye.userData.baseScale = eye.scale.clone());
       if (hd.lids) {
-        eye.scale.set(base.x * (1 + w.surpreso * 0.08), base.y * (1 + w.surpreso * 0.1), base.z * (1 - closed * 0.12));
+        eye.scale.set(base.x * (1 + f.wideEyes * 0.08), base.y * (1 + f.wideEyes * 0.12), base.z * (1 - closed * 0.12));
         const lid = hd.lids[i];
-        lid.obj.rotation.x = lerp(lid.open - w.surpreso * 0.22 + happy * 0.12, lid.closed, clamp(closed));
-        if (lid.low) lid.low.rotation.x = lerp(lerp(LOW_OPEN, LOW_HAPPY, happy), LOW_CLOSED, clamp(closed));
+        lid.obj.rotation.x = lerp(lid.open - f.wideEyes * 0.25 + f.happyEyes * 0.12, lid.closed, clamp(closed));
+        if (lid.low) lid.low.rotation.x = lerp(lerp(LOW_OPEN, LOW_HAPPY, f.happyEyes), LOW_CLOSED, clamp(closed));
         if (lid.glints) lid.glints.visible = closed < 0.55;
       } else {
-        const sy = Math.max(0.06, (1 - closed) * (1 - happy * 0.3) * (1 + w.surpreso * 0.18));
-        eye.scale.set(base.x * (1 + w.surpreso * 0.1), base.y * sy, base.z);
+        const sy = Math.max(0.06, (1 - closed) * (1 - f.happyEyes * 0.3) * (1 + f.wideEyes * 0.18));
+        eye.scale.set(base.x * (1 + f.wideEyes * 0.1), base.y * sy, base.z);
       }
       const iris = hd.irises?.[i];
       if (iris && hd.irisShift) {
         const base0 = (iris.userData.base as THREE.Vector3 | undefined) ?? (iris.userData.base = iris.position.clone());
-        iris.position.set(base0.x + lookX * hd.irisShift * 1.2, base0.y + lookY * hd.irisShift * 0.8, base0.z);
+        iris.position.set(base0.x + f.look.x * hd.irisShift * 1.2, base0.y + f.look.y * hd.irisShift * 0.8, base0.z);
       }
     });
     hd.brows.forEach((brow, i) => {
       const base = brow.userData.base as THREE.Vector3;
       const up = brow.userData.up as THREE.Vector3;
       const side = brow.userData.side as number;
-      const lift = w.surpreso * 0.03 + w.feliz * 0.008 - (i === 0 ? w.piscadinha * 0.012 : -w.piscadinha * 0.008) + open * 0.005;
-      brow.position.copy(base).addScaledVector(up, lift);
-      brow.rotation.z = side * (w.surpreso * 0.12 - w.feliz * 0.04);
+      const R = (brow.userData.R as number | undefined) ?? 0.2;
+      const b = f.brows[side > 0 ? 0 : 1] ?? f.brows[i];
+      brow.position.copy(base).addScaledVector(up, b.lift * R);
+      const inward = brow.userData.inward as THREE.Vector3 | undefined;
+      if (inward) brow.position.addScaledVector(inward, b.inward * R);
+      const q0 = brow.userData.quat as THREE.Quaternion | undefined;
+      if (q0) brow.quaternion.copy(q0).multiply(tmpQ.setFromAxisAngle(AXIS_Z, side * b.tilt));
+      else brow.rotation.z = side * b.tilt;
     });
 
-    const smile = clamp(hd.smileBase * (1 - w.surpreso) + w.feliz * 0.6 + w.piscadinha * 0.4);
-    const mouthOpen = clamp(Math.max(open, w.surpreso * 0.55, w.feliz * 0.45));
-    const oShape = w.surpreso > 0.5 && open < 0.3;
-    hd.smile.visible = mouthOpen < 0.08;
-    hd.smile.scale.set(0.75 + smile * 0.45, 0.4 + smile * 1.0, 1);
-    hd.mouth.visible = mouthOpen >= 0.04 && !oShape;
-    const wide = 1 + smile * 0.3 + w.feliz * 0.25 - w.surpreso * 0.3;
-    hd.mouth.scale.set(wide, 0.12 + mouthOpen * 0.95, 1);
+    const roundMouth = f.round > 0.5;
+    hd.smile.visible = f.open < 0.07;
+    hd.smile.scale.set((0.75 + f.smile * 0.45) * f.wide, 0.4 + f.smile * 1.0, 1);
+    hd.mouth.visible = f.open >= 0.07 && !roundMouth;
+    hd.mouth.scale.set(f.wide * (1 + f.smile * 0.25), 0.1 + f.open * 1.0, 1);
+    const teeth = hd.mouth.getObjectByName("teeth");
+    if (teeth) teeth.visible = f.teeth > 0.3;
     if (hd.mouthO) {
-      hd.mouthO.visible = oShape;
-      hd.mouthO.scale.set(0.8 + open * 0.2, 0.7 + w.surpreso * 0.5, 0.3);
+      hd.mouthO.visible = f.open >= 0.07 && roundMouth;
+      hd.mouthO.scale.set(0.55 + f.open * 0.45, 0.5 + f.open * 0.75, 0.3);
     }
-    const cheek = clamp(hd.cheekBase * 0.6 + w.feliz * 0.25);
+    if (hd.jaw) hd.jaw.obj.rotation.x = f.open * hd.jaw.angle;
+    hd.ears?.forEach((ear, i) => {
+      const base = (ear.userData.baseRot as THREE.Euler | undefined) ?? (ear.userData.baseRot = ear.rotation.clone());
+      const side = i === 0 ? 1 : -1;
+      const b = f.brows[i] ?? f.brows[0];
+      ear.rotation.set(base.x - b.lift * 2.2, base.y, base.z + side * (Math.sin(t * 1.3 + i) * 0.03 - b.lift * 0.8));
+    });
+    const cheek = clamp(hd.cheekBase * 0.6 + f.blush);
     (hd.cheeks[0].material as THREE.MeshBasicMaterial).opacity = cheek;
     return;
   }

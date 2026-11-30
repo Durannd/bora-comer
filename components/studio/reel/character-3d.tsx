@@ -10,6 +10,7 @@ import type { CharacterConfig } from "../../../convex/lib/contracts/character";
 import { cameraFor, CharacterLights, CharacterRig } from "../../character/stage";
 import type { CharacterModel } from "../../character/rig";
 import type { CharacterExpression } from "./character-layer";
+import type { MouthKey, UpperKey, Weights } from "../../../convex/lib/faceFrame";
 
 /**
  * Enquadramento fixo (sem animação de câmera): mesmo plano no gancho, no PiP e no cartão final. Mira a cabeça
@@ -31,6 +32,7 @@ export function Character3D({
   modelUrl,
   expression,
   mouthOpen,
+  face,
   size,
   onFail,
 }: {
@@ -38,6 +40,8 @@ export function Character3D({
   modelUrl?: string | null;
   expression: CharacterExpression;
   mouthOpen: number;
+  /** (D8) Rosto da fala no quadro (mesmos pesos do kit de rosto). */
+  face?: { mouth: Weights<MouthKey>; upper: Weights<UpperKey>; blink?: number };
   size: number;
   /** Modelo não carregou: quem chamou volta para a miniatura 2D. */
   onFail?: () => void;
@@ -66,6 +70,7 @@ export function Character3D({
         modelUrl={modelUrl}
         expression={expression}
         mouthOpen={mouthOpen}
+        face={face}
         time={frame / fps}
         onStatus={(status, m) => {
           if (status === "ready" && m) {

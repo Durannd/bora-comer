@@ -14,8 +14,10 @@ export type Pose = {
   look?: { x: number; y: number };
   /** Formas de boca com peso (cues do Reel, faceFrame); sem elas, saem da abertura `mouthOpen`. */
   mouthShapes?: Weights<MouthKey>;
-  /** Parte de cima (trilha de atuação): sobrancelhas, pergunta, franzir... (só GLB com ARKit). */
+  /** Parte de cima (trilha de atuação): sobrancelhas, pergunta, franzir... (GLB com ARKit, boneco e mascotes). */
   upper?: Weights<UpperKey>;
+  /** Piscada 0..1 vinda da atuação (Reel); sem ela, a piscada natural por `t`. */
+  blink?: number;
 };
 
 export type Handles = {
@@ -29,6 +31,10 @@ export type Handles = {
   armR: THREE.Object3D;
   cheeks: THREE.Mesh[];
   tail?: THREE.Object3D;
+  /** (D8) Bico/queixo de baixo que gira para abrir (aves) e quanto gira na abertura máxima (rad). */
+  jaw?: { obj: THREE.Object3D; angle: number };
+  /** (D8) Orelhas que mexem com a expressão (sobem no susto, caem no franzir). */
+  ears?: THREE.Object3D[];
   smileBase: number;
   cheekBase: number;
   /** (D2) Pálpebras (giram para piscar), íris (seguem o olhar), cotovelos e quadril (balanço de peso). */
@@ -535,6 +541,9 @@ export function buildFace(group: THREE.Object3D, o: FaceOpts) {
     bar.castShadow = false;
     brow.add(bar);
     brow.userData.base = brow.position.clone();
+    brow.userData.quat = brow.quaternion.clone();
+    brow.userData.R = h.R;
+    brow.userData.inward = onHead(h, side * (spread - 0.3), bPhi).p.sub(brow.position).normalize();
     brow.userData.up = onHead(h, side * spread, bPhi + 0.3).n.clone();
     brow.userData.side = side;
     group.add(brow);
@@ -578,6 +587,7 @@ export function buildFace(group: THREE.Object3D, o: FaceOpts) {
   const tongue = mesh(sphere(h.R * 0.075, 24, 16), mat("#e06a72", "plain", { roughness: 0.4 }), [0, -h.R * 0.085, h.R * 0.012], [1.15, 0.5, 0.4]);
   const teeth = mesh(capsule(h.R * 0.02, h.R * 0.15), mat("#fffdf8", "glossy"), [0, -h.R * 0.012, h.R * 0.018]);
   teeth.rotation.z = Math.PI / 2;
+  teeth.name = "teeth";
   teeth.scale.set(1, 1, 0.5);
   for (const m of [tongue, teeth]) m.castShadow = false;
   mouth.add(d, tongue, teeth);

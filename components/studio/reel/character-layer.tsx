@@ -8,6 +8,7 @@ import { Audio } from "@remotion/media";
 import { AbsoluteFill, Img, interpolate, Sequence, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { CharacterConfig, CharacterLine } from "../../../convex/lib/contracts/character";
 import { headAt } from "../../../convex/lib/acting";
+import { layerWeights, type MouthKey, type UpperKey, type Weights } from "../../../convex/lib/faceFrame";
 import { portraitAt } from "../../../convex/lib/portraitFrame";
 import { blinkAt, mouthFromWords, SAFE, wordTimings, type CharacterWindow, type PipWindow } from "../../../convex/lib/reel";
 import type { ReelCharacterInput, ReelCharacterLine } from "../../../convex/lib/render";
@@ -31,6 +32,8 @@ export type CharacterRenderProps = {
   /** Lado do quadrado onde o personagem é desenhado (px). */
   size: number;
   talking: boolean;
+  /** (D8) Rosto da fala no quadro (formas de boca, parte de cima e piscada da atuação), como no kit de rosto. */
+  face?: { mouth: Weights<MouthKey>; upper: Weights<UpperKey>; blink?: number };
 };
 export type RenderCharacter = (p: CharacterRenderProps) => ReactNode;
 
@@ -44,6 +47,7 @@ export const renderCharacter: RenderCharacter | undefined = (p) =>
       modelUrl={p.modelUrl}
       expression={p.expression}
       mouthOpen={p.mouthOpen}
+      face={p.face}
       size={p.size}
       onFail={p.onFail}
     />
@@ -336,6 +340,8 @@ function Figure3D({
   t,
   shape,
   onFail,
+  face,
+  local,
 }: {
   character: ReelCharacterInput;
   theme: ReelTheme;
@@ -345,9 +351,25 @@ function Figure3D({
   t: number;
   shape: "circulo" | "blob";
   onFail: () => void;
+  /** (D8) Fala e atuação, e o quadro local da fala: o rosto 3D usa os mesmos pesos do kit de rosto. */
+  face?: FaceDrive;
+  local?: number;
 }) {
   const { fps } = useVideoConfig();
   const blink = blinkAt(t, fps);
+  const weights =
+    face && local !== undefined
+      ? layerWeights({
+          shapeAt: face.shapeAt,
+          acting: face.acting,
+          frame: local,
+          fps,
+          hasMouth: () => true,
+          hasUpper: () => true,
+          hasBlink: true,
+          baseBlinkAt: (f) => blinkAt(t - local + f, fps),
+        })
+      : null;
   const sway = Math.sin((t / fps) * Math.PI * 0.45);
   const tilt = sway * 1.6 + (expression === "piscadinha" ? -4 : expression === "surpreso" ? 2 : 0);
   const radius = shape === "circulo" ? "50%" : "46% 54% 50% 50% / 52% 48% 52% 48%";
@@ -395,6 +417,7 @@ function Figure3D({
               size: size - ring * 2,
               talking: mouth > 0.05,
               onFail,
+              face: weights ? { mouth: weights.mouth, upper: weights.upper, blink: Math.max(weights.blinkSemi * 0.5, weights.blinkClosed) } : undefined,
             })}
           </div>
         </div>
@@ -430,7 +453,18 @@ function Badge({
   const { mode, onFail } = useRenderMode(character);
   if (mode === "3d")
     return (
-      <Figure3D character={character} theme={theme} size={size} expression={expression} mouth={mouth} t={t} shape={shape} onFail={onFail} />
+      <Figure3D
+        character={character}
+        theme={theme}
+        size={size}
+        expression={expression}
+        mouth={mouth}
+        t={t}
+        shape={shape}
+        onFail={onFail}
+        face={face}
+        local={local}
+      />
     );
   if (mode === "2d") return (
       <PopOut character={character} theme={theme} size={size} expression={expression} mouth={mouth} mouthAt={mouthAt} local={local} t={t} face={face} />
@@ -595,7 +629,7 @@ function Hook3D({
 }) {
   const { frame, enter, exit } = useEnterExit(win.frames + 6, 10);
   const line = win.line as ReelCharacterLine;
-  const { mouthAt } = useMouthAt(line, win.frames);
+  const { mouthAt, face } = useMouthAt(line, win.frames);
   const mouth = mouthAt(frame);
   const size = 600;
   const veil = interpolate(frame, [win.frames - 4, win.frames + 6], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
@@ -619,6 +653,8 @@ function Hook3D({
             t={frame}
             shape="blob"
             onFail={onFail}
+            face={face}
+            local={frame}
           />
         </div>
         <div style={{ marginTop: 18, opacity: enter * exit }}>

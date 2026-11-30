@@ -8,6 +8,7 @@ import { internalAction, internalMutation, internalQuery, mutation, query } from
 import { DEMO_SLUG } from "./businesses";
 import { isDemoUser, membershipOf, requireDocAccess, requireMember, requireUser, type Role, type TenantTable } from "./lib/tenancy";
 import type { Capability } from "./lib/permissions";
+import { DUPLICATE_WINDOW_MS, recentDuplicate } from "./lib/onboardingProfile";
 import { roleValidator } from "./schema";
 import { seedDemo } from "./seed";
 
@@ -119,6 +120,19 @@ export const createBusiness = mutation({
       .query("memberships")
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .collect();
+    // Toque duplo / rede lenta: o mesmo nome pela mesma pessoa há pouco é o MESMO cadastro (QA O-03). As
+    // mutations do Convex são serializáveis, então o segundo clique já enxerga o negócio do primeiro.
+    const now = Date.now();
+    const recent = owned.filter((m) => m.role === "dono" && now - m.createdAt <= DUPLICATE_WINDOW_MS);
+    if (recent.length) {
+      const rows = await Promise.all(recent.map((m) => ctx.db.get(m.businessId)));
+      const dup = recentDuplicate(
+        rows.flatMap((b) => (b && b.createdBy === userId ? [{ id: b._id, name: b.name, createdAt: b.createdAt }] : [])),
+        name,
+        now,
+      );
+      if (dup) return dup;
+    }
     if (owned.filter((m) => m.role === "dono").length >= MAX_BUSINESSES_PER_USER) {
       throw new ConvexError(`Limite de ${MAX_BUSINESSES_PER_USER} negócios por conta.`);
     }
@@ -134,7 +148,6 @@ export const createBusiness = mutation({
     ) {
       slug = `${base}-${Math.random().toString(36).slice(2, 7)}`;
     }
-    const now = Date.now();
     const businessId = await ctx.db.insert("businesses", {
       slug,
       name,

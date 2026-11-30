@@ -168,7 +168,19 @@ export function ReviewForm({ state, onChange }: { state: ProfileState; onChange:
                       {required && <span className="text-ember"> *</span>}
                       {LIST_FIELDS.includes(key) && <span className="text-muted-foreground/70"> (um por linha)</span>}
                     </label>
-                    <StatusPill status={st} />
+                    <span className="flex items-center gap-1.5">
+                      {st === "a_confirmar" && (
+                        <button
+                          type="button"
+                          className="text-basil hover:bg-basil/10 inline-flex min-h-7 items-center gap-1 rounded-full px-2 text-[11px] font-medium"
+                          onClick={() => onChange({ profile, status: { ...status, [key]: "entendido" } })}
+                          aria-label={`Confirmar ${FIELD_LABELS[key].toLowerCase()}`}
+                        >
+                          <Check className="size-3" aria-hidden="true" /> Confirmar
+                        </button>
+                      )}
+                      <StatusPill status={st} />
+                    </span>
                   </div>
                   {key === "hours" ? (
                     <>
@@ -218,6 +230,21 @@ export function ReviewForm({ state, onChange }: { state: ProfileState; onChange:
                 </div>
               );
             })}
+            {g.fields.includes("whatsapp") && (
+              <div className="text-sm">
+                <label htmlFor="rev-phone" className="text-muted-foreground mb-1 block text-xs">
+                  Outro telefone (fixo)
+                </label>
+                <Input
+                  id="rev-phone"
+                  value={profile.phone}
+                  onChange={(e) => onChange({ profile: { ...profile, phone: e.target.value }, status })}
+                  inputMode="tel"
+                  placeholder="Opcional"
+                  className="max-md:h-11"
+                />
+              </div>
+            )}
           </div>
         </fieldset>
       ))}

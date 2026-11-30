@@ -20,7 +20,16 @@ type Found = Extract<GoogleLookup, { status: "ok" }>;
  * Passo 2 do cadastro (QA N05/N06), todo opcional: achar o negócio no Google, horário de funcionamento e
  * ofertas de agora. "Pular" vai direto para a Hoje; nada aqui trava o cadastro.
  */
-export function DetailsStep({ businessId, name }: { businessId: Id<"businesses">; name: string }) {
+export function DetailsStep({
+  businessId,
+  name,
+  initial,
+}: {
+  businessId: Id<"businesses">;
+  name: string;
+  /** O que a conversa já tinha montado (QA O-11): horário e ofertas vêm preenchidos. */
+  initial?: { hours: Array<{ day: number; open: number; close: number }>; offers: string[] };
+}) {
   const router = useRouter();
   const lookup = useAction(api.onboarding.googleLookup);
   const save = useMutation(api.onboarding.saveDetails);
@@ -28,8 +37,8 @@ export function DetailsStep({ businessId, name }: { businessId: Id<"businesses">
   const [result, setResult] = useState<GoogleLookup | null>(null);
   const [confirmed, setConfirmed] = useState<Found | null>(null);
   const [mapsUrl, setMapsUrl] = useState("");
-  const [hours, setHours] = useState<HoursForm>(emptyHours);
-  const [offers, setOffers] = useState("");
+  const [hours, setHours] = useState<HoursForm>(() => (initial?.hours.length ? hoursFormFrom(initial.hours) : emptyHours()));
+  const [offers, setOffers] = useState(() => initial?.offers.join("\n") ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

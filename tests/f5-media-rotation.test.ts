@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   distinctVariant,
   enforceRotation,
+  relatedFresh,
   findRepeat,
   pickCandidates,
   recentTexts,
@@ -115,6 +116,15 @@ describe("trava da capa", () => {
   it("tira mídia repetida dentro do mesmo post (também a versão melhorada)", () => {
     const r = enforceRotation([take("nova"), take("nova-enh"), take("x")], use, info, { rootOf: (id) => id.replace("-enh", "") });
     expect(r.takes.map((t) => t.mediaId)).toEqual(["nova", "x"]);
+  });
+});
+
+describe("capa nova do mesmo assunto", () => {
+  const text = (m: { d: string }) => m.d;
+  const free = [{ d: "Grupo de mulheres em volta de um computador" }, { d: "Banco de imagens (exemplo): hambúrguer de costela com cheddar" }];
+  it("escolhe a que divide assunto com o roteiro, nunca uma foto aleatória", () => {
+    expect(relatedFresh(free, ["Banco de imagens (exemplo): vídeo do hambúrguer na chapa"], text)).toBe(free[1]);
+    expect(relatedFresh(free, ["Banco de imagens (exemplo): milkshake de chocolate"], text)).toBeUndefined();
   });
 });
 

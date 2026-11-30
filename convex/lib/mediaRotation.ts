@@ -182,6 +182,19 @@ export function enforceRotation<T extends Take & { overlay: string }>(
   return { takes: out, fix };
 }
 
+/**
+ * Capa nova que conversa com o post: a candidata (na ordem do rodízio) que divide alguma palavra de assunto
+ * (4+ letras, sem as genéricas) com as mídias do roteiro. Sem nenhuma: undefined (nada de foto aleatória
+ * de outro assunto abrindo o post; a trava cai para "trecho novo"/"mantida").
+ */
+export function relatedFresh<T>(candidates: T[], refs: string[], textOf: (m: T) => string): T | undefined {
+  const GENERIC = new Set(["banco", "imagens", "exemplo", "imagem", "foto", "video", "close", "vista", "sobre", "mostrando", "pessoa", "pessoas"]);
+  const terms = (s: string) => new Set(words(s).filter((w) => w.length >= 4 && !GENERIC.has(w)));
+  const ref = terms(refs.join(" "));
+  if (!ref.size) return undefined;
+  return candidates.find((m) => [...terms(textOf(m))].some((w) => ref.has(w)));
+}
+
 // ---------- Títulos e ganchos ----------
 
 const STOP = new Set(

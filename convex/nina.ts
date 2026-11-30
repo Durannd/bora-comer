@@ -28,7 +28,7 @@ import { ctaPhone, cut, fixDanglingWhatsapp, scrubPlaceholderPhones, stringList 
 import { diaryContextBlock, soldOutLast, soldOutMentions, usesDiary } from "./lib/diary";
 import { pickFato, ratioLabel, stripFactRefs, type Dossie, type Fato, type Formato, type Meta } from "./lib/dossie";
 import { daysSinceUse, rankForRotation, withQueuedUse } from "./lib/rotation";
-import { distinctVariant, enforceRotation, findRepeat, pickCandidates, recentTexts, recentUse, rotationHints } from "./lib/mediaRotation";
+import { distinctVariant, enforceRotation, findRepeat, pickCandidates, recentTexts, recentUse, relatedFresh, rotationHints } from "./lib/mediaRotation";
 import { postSourceValidator } from "./schema";
 import { dossieFor, type DossieResult } from "./dossie";
 import { PEDIDO_OF, recommendFormat } from "./lib/formatAdvice"; // S1
@@ -593,7 +593,13 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       if (!chosen.length) {
         const inTakes = new Set(takes.map((t) => rootOf(t.mediaId)));
         const free = library.filter((m) => !inTakes.has(rootOf(m._id)) && !use.covers.has(rootOf(m._id)));
-        const fresh = themeAsked ? free.find((m) => mentionsTheme(mediaText(m), themeAsked)) : free[0];
+        const fresh = themeAsked
+          ? free.find((m) => mentionsTheme(mediaText(m), themeAsked))
+          : relatedFresh(
+              free,
+              takes.flatMap((t) => library.filter((m) => m._id === t.mediaId).map(mediaText)),
+              mediaText,
+            );
         const rotated = enforceRotation(takes, use, (id) => library.find((m) => m._id === id), { rootOf, fresh });
         takes.splice(0, takes.length, ...rotated.takes.slice(0, 8));
         const why = {

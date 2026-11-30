@@ -13,6 +13,38 @@ export function weekdayLabel(ts: number): string {
   return WEEKDAYS[new Date(ts + TZ_OFFSET).getUTCDay()];
 }
 
+const DAY_WORDS: Array<[RegExp, number]> = [
+  [/\bdomingo\b/, 0],
+  [/\bsegunda(?:-feira)?\b/, 1],
+  [/\bterca(?:-feira)?\b/, 2],
+  [/\bquarta(?:-feira)?\b/, 3],
+  [/\bquinta(?:-feira)?\b/, 4],
+  [/\bsexta(?:-feira)?\b/, 5],
+  [/\bsabado\b/, 6],
+];
+
+/**
+ * O pedido cita UM dia da semana ("combo pra sexta", "promo de sábado")? Devolve o dia (0 = domingo).
+ * Faixa ("segunda a sexta"), mais de um dia ou "toda sexta": null (vale o horário de sempre). QA N-10.
+ */
+export function weekdayInText(text: string): number | null {
+  const s = text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "");
+  if (/\b(?:toda|todas as|todo|todos os)\s+(?:as\s+)?(?:segunda|terca|quarta|quinta|sexta|sabado|domingo)/.test(s)) return null;
+  const hits = DAY_WORDS.filter(([re]) => re.test(s)).map(([, d]) => d);
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/** Início e fim (horário de Brasília) do próximo `weekday` a partir de `now` (hoje, se for o dia). */
+export function nextWeekdayWindow(now: number, weekday: number): { start: number; end: number } {
+  const local = new Date(now + TZ_OFFSET);
+  const ahead = (weekday - local.getUTCDay() + 7) % 7;
+  const start = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + ahead) - TZ_OFFSET;
+  return { start, end: start + 24 * HOUR - 1 };
+}
+
 /**
  * `preferredHours`: horários que o Instagram REAL do negócio mostrou render mais (socialSnapshots.byHour,
  * via lib/instagram.preferredHours). Sem dado real, vale a regra padrão (de comida, se `food`).

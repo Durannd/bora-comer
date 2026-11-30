@@ -878,14 +878,20 @@ export function applyPose(model: CharacterModel, pose: Pose) {
     hd.smile.visible = f.open < 0.07;
     hd.smile.scale.set((0.75 + f.smile * 0.45) * f.wide, 0.4 + f.smile * 1.0, 1);
     hd.mouth.visible = f.open >= 0.07 && !roundMouth;
-    hd.mouth.scale.set(f.wide * (1 + f.smile * 0.25), 0.1 + f.open * 1.0, 1);
+    hd.mouth.scale.set(f.wide * (1 + f.smile * 0.25), 0.1 + f.open * 1.3, 1);
     const teeth = hd.mouth.getObjectByName("teeth");
     if (teeth) teeth.visible = f.teeth > 0.3;
     if (hd.mouthO) {
       hd.mouthO.visible = f.open >= 0.07 && roundMouth;
       hd.mouthO.scale.set(0.55 + f.open * 0.45, 0.5 + f.open * 0.75, 0.3);
     }
-    if (hd.jaw) hd.jaw.obj.rotation.x = f.open * hd.jaw.angle;
+    if (hd.jaw) {
+      hd.jaw.obj.rotation.x = f.open * hd.jaw.angle;
+      // Bico: o de cima sobe um tico e o de baixo desce, para a abertura aparecer de frente.
+      const y0 = (hd.jaw.obj.userData.y0 as number | undefined) ?? (hd.jaw.obj.userData.y0 = hd.jaw.obj.position.y);
+      hd.jaw.obj.position.y = y0 - f.open * (hd.jaw.drop ?? 0);
+      if (hd.jaw.upper) hd.jaw.upper.rotation.x = -f.open * 0.22;
+    }
     hd.ears?.forEach((ear, i) => {
       const base = (ear.userData.baseRot as THREE.Euler | undefined) ?? (ear.userData.baseRot = ear.rotation.clone());
       const side = i === 0 ? 1 : -1;

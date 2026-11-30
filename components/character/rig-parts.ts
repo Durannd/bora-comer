@@ -32,7 +32,7 @@ export type Handles = {
   cheeks: THREE.Mesh[];
   tail?: THREE.Object3D;
   /** (D8) Bico/queixo de baixo que gira para abrir (aves) e quanto gira na abertura máxima (rad). */
-  jaw?: { obj: THREE.Object3D; angle: number };
+  jaw?: { obj: THREE.Object3D; angle: number; upper?: THREE.Object3D; drop?: number };
   /** (D8) Orelhas que mexem com a expressão (sobem no susto, caem no franzir). */
   ears?: THREE.Object3D[];
   smileBase: number;
@@ -122,7 +122,8 @@ export function mat(color: THREE.ColorRepresentation, kind: MatKind, extra: Part
     },
     cloth: { roughness: 0.92, sheen: 0.85, sheenRoughness: 0.8, sheenColor: tint.clone().lerp(new THREE.Color("#ffffff"), 0.55) },
     hair: { roughness: 0.56, sheen: 0.6, sheenRoughness: 0.35, sheenColor: tint.clone().lerp(new THREE.Color("#ffffff"), 0.22) },
-    fur: { roughness: 0.78, sheen: 1, sheenRoughness: 0.6, sheenColor: tint.clone().lerp(new THREE.Color("#ffffff"), 0.6) },
+    // Pelúcia: o brilho de veludo puxa só um pouco para o branco (forte, lavava as cores dos mascotes).
+    fur: { roughness: 0.8, sheen: 0.7, sheenRoughness: 0.55, sheenColor: tint.clone().lerp(new THREE.Color("#ffffff"), 0.3) },
     glossy: { roughness: 0.32, clearcoat: 0.5, clearcoatRoughness: 0.25 },
     rubber: { roughness: 0.7 },
     eye: { roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05 },
@@ -476,6 +477,15 @@ export type FaceOpts = {
   skinColor?: string;
   /** Marcas de expressão (idade): só gente (no bicho e na coxinha ficam estranhas). */
   ageLines?: boolean;
+  /** (D8) Folga extra (× R) só da boca (bicho de focinho: a boca fica na frente do focinho). */
+  mouthLift?: number;
+  /** (D8) Sem boca desenhada (aves: quem abre é o bico). */
+  hideMouth?: boolean;
+  /** (D8) Escala da boca (focinho pequeno pede boca menor). */
+  mouthScale?: number;
+  /** (D8) Bochechas: deslocamento em φ (rad) e se aparecem. */
+  cheekPhi?: number;
+  noCheeks?: boolean;
 };
 
 export const LID_OPEN = -1.12;
@@ -564,9 +574,10 @@ export function buildFace(group: THREE.Object3D, o: FaceOpts) {
   // Boca: linha de sorriso afinada + boca aberta em "D" (fala, feliz) e em "O" (surpreso).
   const mouthPhi = o.mouthPhi ?? baseEyePhi - 0.36;
   const mouthAnchor = new THREE.Group();
-  place(mouthAnchor, h, 0, mouthPhi, h.R * (0.025 + (o.surfaceLift ?? 0)));
+  place(mouthAnchor, h, 0, mouthPhi, h.R * (0.025 + (o.surfaceLift ?? 0) + (o.mouthLift ?? 0)));
   // (D7) Largura da boca: escala o conjunto (linha, boca aberta e "O") de uma vez.
-  mouthAnchor.scale.x = 0.8 + 0.4 * (morphs.bocaLargura ?? 0.5);
+  mouthAnchor.scale.set((0.8 + 0.4 * (morphs.bocaLargura ?? 0.5)) * (o.mouthScale ?? 1), o.mouthScale ?? 1, o.mouthScale ?? 1);
+  if (o.hideMouth) mouthAnchor.visible = false;
   group.add(mouthAnchor);
   const smileW = h.R * 0.15;
   const smilePts: THREE.Vector3[] = [];
@@ -612,7 +623,8 @@ export function buildFace(group: THREE.Object3D, o: FaceOpts) {
   });
   for (const side of [1, -1]) {
     const cheek = new THREE.Mesh(new THREE.CircleGeometry(h.R * 0.15, 32), cheekMat);
-    place(cheek, h, side * (spread + 0.22), eyePhi - 0.2, h.R * (0.055 + (o.surfaceLift ?? 0)));
+    place(cheek, h, side * (spread + 0.22), eyePhi - 0.2 + (o.cheekPhi ?? 0), h.R * (0.055 + (o.surfaceLift ?? 0)));
+    if (o.noCheeks) cheek.visible = false;
     cheek.scale.set(1.3, 0.85, 1);
     cheek.renderOrder = 2;
     group.add(cheek);

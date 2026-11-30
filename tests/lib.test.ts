@@ -151,8 +151,7 @@ describe("relatório", () => {
   it("escapa HTML vindo de dados", () => {
     const html = reportHtml({
       businessName: "<script>x</script>",
-      score: 50,
-      averageRating: 4,
+      rating: 4.25,
       totalSignals: 1,
       insights: [],
       actions: [],
@@ -162,6 +161,9 @@ describe("relatório", () => {
     });
     expect(html).not.toContain("<script>x");
     expect(html).toContain("&lt;script&gt;");
+    // A9: nota com vírgula e sem o score 0 a 100.
+    expect(html).toContain(">4,3<");
+    expect(html).not.toMatch(/0 a 100/);
   });
 });
 

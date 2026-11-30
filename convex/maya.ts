@@ -26,7 +26,7 @@ function etapaOfTitle(title: string): Etapa | undefined {
 }
 
 /** Série de nutrição da semana (4 ações de conteúdo, uma por etapa), já no formato do plano. */
-function seriesItems(dossie: DossieResult, business: { name: string; menuHighlights: string[] }) {
+function seriesItems(dossie: DossieResult, business: { name: string; menuHighlights: string[]; niche?: string }) {
   return nurtureSeries(dossie, business).map((s) => ({
     kind: s.kind,
     title: s.title,
@@ -200,10 +200,10 @@ ${playbook}${knowledgeBlock(knowledge)}${diaryBlock ? `\n${diaryBlock}\nUse o co
             };
           });
           llmOk = items.length > 0;
-        } catch (error) {
+        } catch {
           await ctx.runMutation(internal.runs.log, {
             runId,
-            line: `LLM indisponível (${(error as Error).message.slice(0, 120)}). Usando modo determinístico`,
+            line: "A IA não respondeu agora; segui com o modo básico (sem IA)",
           });
         }
       }
@@ -249,7 +249,7 @@ ${playbook}${knowledgeBlock(knowledge)}${diaryBlock ? `\n${diaryBlock}\nUse o co
             trendId: t._id,
             steps: normalizeSteps([], "conteudo"),
             estMinutes: 20,
-            why: `Tendência com força ${Math.round(t.score * 100)}/100, vale até ${new Date(t.deadline).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}`,
+            why: `Assunto em alta agora, vale até ${new Date(t.deadline).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}`,
             expectedImpact: "Post no assunto do momento, com a sua mídia real",
             delegateTo: "nina" as const,
           })),

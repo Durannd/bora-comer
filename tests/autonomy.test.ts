@@ -217,11 +217,11 @@ describe("texto do resumo diário", () => {
       followers: 1234,
       reach: 5600,
       rating: 4.6,
-      score: 82,
     });
     expect(text).toContain("2 respostas aprovadas sozinho; publiquei “Brunch de domingo”");
     expect(text).toContain("“Noite do burger” sex., 19:00; 1 post espera o seu OK");
-    expect(text).toContain("1.234 seguidores · alcance 5.600 (28 dias) · nota 4,6 · reputação 82/100");
+    expect(text).toContain("1.234 seguidores · alcance 5.600 (28 dias) · nota 4,6.");
+    expect(text).not.toMatch(/reputação|\/100/);
   });
 });
 

@@ -22,6 +22,7 @@ import {
   publishTextOf,
   reelPayload,
   basicCounts,
+  feedImagesMissing,
   type PublishPlan,
   type RawMedia,
 } from "./lib/instagram";
@@ -442,6 +443,13 @@ export async function approvePost(
     if (!renderInFlight(post.serverRender, Date.now())) {
       await ctx.db.patch(postId, { serverRender: { ...(post.serverRender ?? {}), ...startAttempt("reel", Date.now(), post.serverRender) } });
       await ctx.scheduler.runAfter(0, internal.render.requestReelRender, { postId });
+    }
+  } else if (feedImagesMissing(post) && serverRenderConfigured()) {
+    // A10: foto/carrossel aprovado fora do site (chat, Telegram, WhatsApp, autonomia) sem os JPEGs com o
+    // texto: o servidor gera as imagens e a publicação espera (igual ao MP4 do Reel acima).
+    if (!renderInFlight(post.serverRender, Date.now())) {
+      await ctx.db.patch(postId, { serverRender: { ...(post.serverRender ?? {}), ...startAttempt("slides", Date.now(), post.serverRender) } });
+      await ctx.scheduler.runAfter(0, internal.render.requestSlidesRender, { postId });
     }
   }
   // "Publicar agora": um disparo só, manual (o claimPublish é atômico: nunca publica duas vezes).
@@ -956,7 +964,9 @@ export const publish = internalAction({
     if (!(await ctx.runMutation(internal.posts.claimPublish, { postId }))) return;
     // Com render externo em andamento (Shotstack ou o MP4 do servidor, L20), espera o vídeo ficar pronto (até ~10 min).
     const reelPending = post.format === "reel" && post.render.status !== "pronto" && renderInFlight(post.serverRender, Date.now());
-    if (post.render.status === "renderizando" || reelPending) {
+    // A10: idem para os JPEGs do feed gerados no servidor depois de aprovar fora do site.
+    const slidesPending = feedImagesMissing(post) && post.serverRender?.kind === "slides" && renderInFlight(post.serverRender, Date.now());
+    if (post.render.status === "renderizando" || reelPending || slidesPending) {
       await ctx.runMutation(internal.posts.patchInternal, { postId, status: "agendado" });
       await ctx.scheduler.runAfter(60000, internal.posts.publish, { postId, manual });
       return;

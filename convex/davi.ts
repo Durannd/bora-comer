@@ -5,7 +5,7 @@ import type { BusinessContext } from "./businesses";
 import { internalAction } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { geminiJson, hasGemini } from "./lib/gemini";
-import { computeStats, type ReputationStats } from "./lib/stats";
+import { computeStats, type ReputationStats, type StatsWithRatings } from "./lib/stats";
 import { isFoodNiche } from "./lib/niche";
 import { cut } from "./lib/text";
 import { shareLabel } from "./lib/learning";
@@ -62,7 +62,16 @@ const THEME_LABEL: Record<string, string> = {
 };
 
 /** Diagnóstico determinístico (fallback sem LLM, e base numérica para o LLM). */
-export function deterministicInsights(stats: ReputationStats, own: Doc<"signals">[], competitors: Doc<"competitors">[]): Insight[] {
+/**
+ * `ownRating`: a nota do próprio negócio no Google (a mesma das telas: oficial quando há leitura), para
+ * comparar com a nota Google do concorrente. Sem ela, cai na média das guardadas (testes antigos).
+ */
+export function deterministicInsights(
+  stats: ReputationStats,
+  own: Doc<"signals">[],
+  competitors: Doc<"competitors">[],
+  ownRating: number | null = stats.averageRating,
+): Insight[] {
   const out: Insight[] = [];
   for (const t of stats.themes.filter((t) => t.negative >= 2).slice(0, 3)) {
     out.push({
@@ -78,14 +87,16 @@ export function deterministicInsights(stats: ReputationStats, own: Doc<"signals"
     });
   }
   const best = [...competitors].sort((a, b) => b.rating - a.rating)[0];
-  if (best && stats.averageRating !== null && best.rating > stats.averageRating) {
+  const br = (n: number) => n.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  if (best && ownRating !== null && Math.round((best.rating - ownRating) * 10) > 0) {
+    const gap = Math.round((best.rating - ownRating) * 10) / 10;
     out.push({
       kind: "ameaca",
-      title: `${best.name} está ${(best.rating - stats.averageRating).toFixed(1)} ponto acima na nota`,
+      title: `${best.name} está ${br(gap)} ${gap < 2 ? "ponto" : "pontos"} acima na nota`,
       detail: `Diferenciais observados: ${best.strengths.join("; ")}.`,
       severity: 4,
       evidence: [],
-      metric: `${best.rating} vs ${stats.averageRating}`,
+      metric: `${br(best.rating)} contra ${br(ownRating)} no Google`,
     });
   }
   const praised = stats.themes.filter((t) => t.positive >= 3).sort((a, b) => b.positive - a.positive)[0];
@@ -153,13 +164,17 @@ export const run = internalAction({
       });
       const own = signals.filter((s) => !s.competitorId && s.analyzed);
       const stats = computeStats(signals);
+      // A9: a nota que as telas mostram (oficial do canal quando há leitura), não a média das guardadas.
+      const rated: StatsWithRatings = await ctx.runQuery(internal.signals.statsFor, { businessId });
+      const ownGoogle = rated.bySource.find((b) => b.source === "google")?.rating ?? null;
+      const shown = rated.headline?.rating ?? null;
       await ctx.runMutation(internal.runs.log, {
         runId,
-        line: `Nota média ${stats.averageRating ?? "—"} · score ${stats.score}/100 · ${stats.total} sinais`,
+        line: `Nota ${shown === null ? "—" : shown.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} · ${stats.total} avaliações e comentários lidos`,
       });
       // Dossiê: Instagram por formato, perguntas em que a IA não cita a casa, benchmarks e cliques /r/.
       const dossie: DossieResult = await ctx.runQuery(internal.dossie.get, { businessId });
-      const deterministic = [...deterministicInsights(stats, own, competitors), ...dossieInsights(dossie)];
+      const deterministic = [...deterministicInsights(stats, own, competitors, ownGoogle), ...dossieInsights(dossie)];
       let items: Insight[] = deterministic;
       // Trava: mesma fonte de ofertas da Nina e da publicação; números permitidos = os que o código calculou.
       const guardCtx = {
@@ -249,10 +264,10 @@ export const run = internalAction({
               });
             }
           }
-        } catch (error) {
+        } catch {
           await ctx.runMutation(internal.runs.log, {
             runId,
-            line: `LLM indisponível (${(error as Error).message.slice(0, 120)}). Usando modo determinístico`,
+            line: "A IA não respondeu agora; segui com o modo básico (sem IA)",
           });
         }
       }

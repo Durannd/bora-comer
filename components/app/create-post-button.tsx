@@ -11,6 +11,8 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { RoleNote } from "@/components/app/role-note";
+import { useCan } from "@/hooks/use-business";
 import { errorMessage } from "@/lib/errors";
 
 type PostFormat = "reel" | "carrossel" | "foto";
@@ -35,13 +37,17 @@ export function CreatePostButton({
   pickFormat?: boolean;
 }) {
   const create = useAction(api.nina.createPost);
-  const library = useQuery(api.media.count, { businessId });
+  // A6: formatAdvice/createPost exigem conteudo_criar; sem a permissão a query lançaria e derrubaria a tela.
+  const canCreate = useCan("conteudo_criar");
+  const library = useQuery(api.media.count, canCreate ? { businessId } : "skip");
   const [format, setFormat] = useState<PostFormat | "">("");
   const [topic, setTopic] = useState("");
-  const advice = useQuery(api.nina.formatAdvice, pickFormat && format ? { businessId, format } : "skip");
+  const advice = useQuery(api.nina.formatAdvice, canCreate && pickFormat && format ? { businessId, format } : "skip");
   const router = useRouter();
   const pathname = usePathname();
   const [busy, setBusy] = useState(false);
+
+  if (!canCreate) return <RoleNote cap="conteudo_criar" />;
 
   // Biblioteca sem mídia pronta: em vez de gastar uma chamada, leva o dono para subir fotos reais.
   if (library && !library.hasMedia) {

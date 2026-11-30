@@ -1,6 +1,7 @@
 // Link de WhatsApp rastreado (/r/[code]): regras puras de contagem honesta.
 // Usado no route handler do Next (hash do visitante, que nunca sai da Vercel com o IP cru) e no Convex
 // (filtros de bot, prefetch, duplicado e rajada). Sem dependências: roda em Node, Edge e no runtime do Convex.
+import { isFoodNiche } from "./niche";
 import { isPlaceholderPhone } from "./text";
 
 const BOT_UA =
@@ -94,11 +95,15 @@ export function newCode(): string {
 }
 
 /** Mensagem pré-preenchida com o código (o dono atribui a conversa ao post na mão). */
-export function linkMessage(input: { origin: "post" | "acao" | "bio"; title?: string; code: string }): string {
+// A7: "quero pedir" só para comida; salão, loja e serviço recebem "quero saber mais / agendar".
+// Sem nicho (chamadas antigas) fica o texto de comida.
+export function linkMessage(input: { origin: "post" | "acao" | "bio"; title?: string; code: string; niche?: string }): string {
   const title = (input.title ?? "").replace(/["\n\r]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
-  if (input.origin === "post" && title) return `Oi! Vi o post "${title}" e quero pedir (cód. ${input.code})`;
+  const food = input.niche === undefined || isFoodNiche(input.niche);
+  if (input.origin === "post" && title)
+    return `Oi! Vi o post "${title}" e ${food ? "quero pedir" : "quero saber mais"} (cód. ${input.code})`;
   if (input.origin === "acao" && title) return `Oi! Quero falar sobre: ${title} (cód. ${input.code})`;
-  return `Oi! Vim pelo link da bio e quero fazer um pedido (cód. ${input.code})`;
+  return `Oi! Vim pelo link da bio e ${food ? "quero fazer um pedido" : "quero saber mais ou agendar"} (cód. ${input.code})`;
 }
 
 /** Comparação em tempo constante (segredo compartilhado Vercel ↔ Convex). */

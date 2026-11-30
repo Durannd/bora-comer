@@ -230,10 +230,10 @@ export const run = internalAction({
           });
           judged = out.items;
           llmOk = true;
-        } catch (error) {
+        } catch {
           await ctx.runMutation(internal.runs.log, {
             runId,
-            line: `LLM indisponível (${(error as Error).message.slice(0, 120)}). Usando modo determinístico`,
+            line: "A IA não respondeu agora; segui com o modo básico (sem IA)",
           });
         }
       }

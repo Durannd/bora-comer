@@ -463,10 +463,10 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
             },
             temperature: 0.6,
           });
-        } catch (error) {
+        } catch {
           await ctx.runMutation(internal.runs.log, {
             runId,
-            line: `LLM indisponível (${(error as Error).message.slice(0, 120)}). Usando modo determinístico`,
+            line: "A IA não respondeu agora; segui com o modo básico (sem IA)",
           });
         }
       }

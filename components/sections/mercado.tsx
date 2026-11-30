@@ -61,8 +61,17 @@ function Market({ business }: { business: Doc<"businesses"> }) {
   // Comparação justa: Google com Google, com o tamanho da amostra ao lado.
   const ownGoogle = stats?.bySource.find((b) => b.source === "google");
   const rows = [
-    ...(ownGoogle?.averageRating != null
-      ? [{ name: business.name, rating: ownGoogle.averageRating, count: ownGoogle.total, postsPerWeek: null as number | null, own: true }]
+    // A9: a mesma nota das outras telas (oficial do Google quando há leitura; senão a média das guardadas).
+    ...(ownGoogle?.rating != null
+      ? [
+          {
+            name: business.name,
+            rating: ownGoogle.rating,
+            count: ownGoogle.official?.count ?? ownGoogle.total,
+            postsPerWeek: null as number | null,
+            own: true,
+          },
+        ]
       : []),
     ...(competitors ?? [])
       .filter((c) => c.rating > 0)

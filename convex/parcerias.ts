@@ -15,6 +15,7 @@ import { knowledgeBlock } from "./lib/learning";
 import { consumeBudget } from "./lib/protect";
 import { docAction, docMutation, tenantAction, tenantQuery } from "./lib/tenancy";
 import { inventedPromises } from "./lib/guards";
+import { GIFT_PROMISE } from "./lib/giftPromise";
 import { firecrawlSearch, hasFirecrawl } from "./lib/sources";
 import { ctaPhone, cut, scrubPlaceholderPhones, whatsappRef } from "./lib/text";
 
@@ -268,7 +269,7 @@ const COLLAB_TERMS: Array<[RegExp, string]> = [
   [/permuta/i, "permuta"],
   [/r\$\s?\d/i, "valor em R$"],
   [/\b(pagamento|remunera[cç][aã]o|remunerad[ao]|pagamos|vamos pagar|a gente paga)\b/i, "pagamento"],
-  [/por (nossa|minha) conta|por conta da casa|consumo (liberado|incluso|inclu[ií]do)|on the house/i, "consumo por conta da casa"],
+  [GIFT_PROMISE, "consumo por conta da casa"],
   [/\bvalor(es)?\b/i, "valores"],
 ];
 // O convite é do dono: nada de "Sou a Nina", "assistente", "agente de IA".

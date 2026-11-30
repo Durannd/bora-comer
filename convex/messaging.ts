@@ -78,7 +78,8 @@ import {
 import { can, deniedMessage, type Capability } from "./lib/permissions";
 import { consumeBudget } from "./lib/protect";
 import { renderEndpoint } from "./lib/render";
-import { computeStats } from "./lib/stats";
+import { signalStats } from "./signals";
+import { needsYouSignal } from "./lib/triage";
 import { hasAnyChannel, membershipsOfTelegram, telegramsOfMembership } from "./lib/telegramLinks";
 import { isDemoUser, membershipOf, visibleToViewer, type Tenant } from "./lib/tenancy";
 import { asksWhichPost } from "./lib/chatGuards";
@@ -794,6 +795,7 @@ export const postDecision = internalMutation({
     if (post.status === "aprovacao") {
       // Exigências da publicação: o MP4 do Reel e os JPEGs dos slides. Faltando, o servidor gera e manda aqui.
       const missingVideo = post.format === "reel" && !(post.render.status === "pronto" && post.render.url);
+      // Post da Nina sem slides: o approvePost gera os JPEGs no servidor e a publicação espera (A10).
       const missingSlides = Boolean(post.slides?.length) && (post.slideImages?.length ?? 0) !== post.slides!.length;
       if (missingVideo || missingSlides) {
         // QA-A: sem o render do servidor configurado, "eu mando aqui quando ficar pronto" nunca chegaria.
@@ -1842,7 +1844,8 @@ export const digestContext = internalQuery({
       .order("desc")
       .take(500);
     const own = signals.filter((s) => !s.competitorId);
-    const stats = computeStats(own);
+    // A9: a nota é a mesma das telas (oficial do canal quando há leitura), não a média das guardadas.
+    const stats = await signalStats(ctx, businessId);
     const when = (ms: number) =>
       new Date(ms).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "short", hour: "2-digit", minute: "2-digit" });
     return {
@@ -1857,11 +1860,12 @@ export const digestContext = internalQuery({
         .sort((a, b) => a.scheduledFor - b.scheduledFor)
         .map((p) => ({ title: clip(p.title, 60), when: when(p.scheduledFor) })),
       awaitingOk: visible.filter((p) => p.status === "aprovacao").length,
-      negativesOpen: own.filter((s) => s.sentiment === "negativo" && s.replyStatus !== "aprovada" && s.date >= now - 30 * 86400000).length,
+      // M11: a mesma contagem da Hoje/Escuta ("precisa de você").
+      negativesOpen: own.filter(needsYouSignal).length,
       followers: snapshot?.followers ?? null,
-      reach: snapshot?.reach ?? null,
-      rating: stats.averageRating,
-      score: own.length ? stats.score : null,
+      // M12: sem os insights da conta liberados o alcance vem 0; a tela mostra "—" e o resumo omite.
+      reach: snapshot?.accountInsightsOk ? snapshot.reach : null,
+      rating: stats.headline?.rating ?? null,
     };
   },
 });

@@ -255,6 +255,22 @@ export function feedHasText(post: { hook?: string; takes?: Array<{ overlay: stri
   return Boolean(post.hook?.trim()) || (post.takes ?? []).some((t) => t.overlay.trim());
 }
 
+/**
+ * A10: post de feed (foto/carrossel) que ainda precisa dos JPEGs com o texto antes de publicar: slides sem
+ * todas as imagens, ou post da Nina sem slides mas com gancho/texto por cima das fotos. Reel nunca.
+ */
+export function feedImagesMissing(post: {
+  format: string;
+  slides?: unknown[];
+  slideImages?: unknown[];
+  hook?: string;
+  takes?: Array<{ overlay: string }>;
+}): boolean {
+  if (post.format === "reel") return false;
+  if (post.slides?.length) return (post.slideImages?.length ?? 0) !== post.slides.length;
+  return feedHasText(post);
+}
+
 export const captionWithTags = (caption: string, hashtags: string[]) => (hashtags.length ? `${caption}\n\n${hashtags.join(" ")}` : caption);
 
 /** Corpos dos POSTs em /{ig-user}/media. Filhos do carrossel não levam legenda. */

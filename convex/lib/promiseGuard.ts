@@ -9,6 +9,7 @@
 
 import { v } from "convex/values";
 import { inventedPromises } from "./guards";
+import { GIFT_PROMISE } from "./giftPromise";
 import { publicOffers } from "./serviceRule";
 
 // F1 · trava anti-promessa: bloqueio da publicação com o que bloqueou e quem já viu o aviso.
@@ -72,6 +73,7 @@ const PATTERNS: Pattern[] = [
   { label: "cupom", re: /cupom/, hard: true },
   { label: "brinde", re: /brinde/, hard: true },
   { label: "cortesia", re: /cortesia/, hard: true },
+  { label: "por conta da casa", re: GIFT_PROMISE, hard: true },
   { label: "ganhe", re: /\bganhe\b|\bganha (um|uma)\b/, hard: true },
   { label: "preço especial", re: /preco de amigo|preco especial|preco promocional|super ?preco/, hard: true },
   { label: "promoção", re: /promocao|\bpromo\b|\boferta/, hard: true },

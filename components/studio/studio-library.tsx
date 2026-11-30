@@ -32,6 +32,7 @@ import { joinPt, MAX_MEDIA_MB, mediaState, missingShots, shotsFor, shotsOf, type
 import { isFoodNiche } from "@/convex/lib/niche";
 import { errorMessage, UserError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { ArtGenerateButton, MediaAiActions, MediaAiBadge } from "./media-ai-actions";
 import { prepareMedia, videoDuration } from "./prepare-media";
 
 /** O que filmar primeiro: o mínimo para a Nina montar Reels e carrosséis da semana. */
@@ -215,6 +216,7 @@ export function StudioLibrary({ business }: { business: Doc<"businesses"> }) {
           <Button variant="outline" onClick={pick} disabled={uploading > 0 || !canUpload} className="max-sm:w-full max-md:min-h-11">
             {uploading > 0 ? <Loader2 className="animate-spin" /> : <Upload />} {uploadLabel ?? "Escolher arquivos"}
           </Button>
+          <ArtGenerateButton businessId={business._id} className="max-sm:w-full" />
           {!canUpload && <RoleNote cap="midia_enviar" className="w-full" />}
         </div>
       )}
@@ -462,6 +464,7 @@ function MediaTile({
               <Pencil className="size-3.5" />
             </button>
           )}
+          {ready && <MediaAiActions m={m} className={tileButton} />}
           {ready && canAnalyze && (
             <button
               className={tileButton}
@@ -517,6 +520,7 @@ function MediaTile({
           </span>
         ) : (
           <>
+            <MediaAiBadge m={m} />
             {m.dishes && m.dishes.length > 0 && <p className="font-medium">{m.dishes.join(", ")}</p>}
             <p className="line-clamp-2">{m.description ?? m.filename}</p>
             <p className="text-muted-foreground mt-1 line-clamp-2">{m.tags?.join(" · ")}</p>

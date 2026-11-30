@@ -7,7 +7,10 @@ import { cn } from "@/lib/utils";
 
 type MediaRow = NonNullable<ReturnType<typeof useQuery<typeof api.media.list>>>[number];
 
-/** Escolhe uma mídia REAL da biblioteca (nada de imagem gerada): fundo do slide ou foto sobreposta. */
+/**
+ * Escolhe uma mídia da biblioteca: fundo do slide ou foto sobreposta. Só o que está na biblioteca do negócio:
+ * fotos reais e, com selo, as versões melhoradas e as artes de fundo feitas com IA (nunca o produto gerado).
+ */
 export function MediaPicker({
   media,
   selected,

@@ -35,6 +35,8 @@ export async function generateImage(opts: {
   refs: RefImage[];
   prompt: string;
   timeoutMs?: number;
+  /** Proporção da saída (padrão 1:1, a dos retratos). I2: a foto melhorada mantém a proporção da original. */
+  aspectRatio?: string;
 }): Promise<{ bytes: Uint8Array; mimeType: string; usage: ImageUsage }> {
   const model = opts.model || IMAGE_MODEL_DEFAULT;
   const controller = new AbortController();
@@ -47,7 +49,7 @@ export async function generateImage(opts: {
       headers: { "x-goog-api-key": opts.apiKey, "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ role: "user", parts: [...opts.refs.map((r) => ({ inlineData: r })), { text: opts.prompt }] }],
-        generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: "1:1" } },
+        generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: opts.aspectRatio ?? "1:1" } },
       }),
     });
   } catch (error) {
@@ -78,7 +80,7 @@ export async function generateImage(opts: {
   };
 }
 
-async function withRetry<T>(fn: () => Promise<T>, retries = 2): Promise<T> {
+export async function withRetry<T>(fn: () => Promise<T>, retries = 2): Promise<T> {
   let last: unknown;
   for (let i = 0; i <= retries; i++) {
     try {

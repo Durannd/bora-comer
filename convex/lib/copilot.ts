@@ -321,6 +321,30 @@ export const TOOLS: ToolDef[] = [
     perm: "conteudo_criar",
   },
   {
+    name: "melhorar_foto",
+    description:
+      'Melhora uma foto REAL com IA ("melhora essa foto", "essa ficou escura", "deixa mais bonita"): luz, nitidez, fundo e enquadramento, com o produto idêntico. Vira uma foto NOVA na biblioteca (a original fica) com o selo "melhorada por IA". Sem media_id, usa a foto mais recente. Com post_id + onde, já troca a foto daquela cena. Gasta orçamento e pede confirmação.',
+    parameters: obj({
+      media_id: str("id da foto (de midias_biblioteca); vazio = a mais recente."),
+      post_id: str("id do post, quando é para trocar a foto de uma cena."),
+      onde: str('Qual slide/cena do post ("2", "capa").'),
+    }),
+    write: true,
+    perm: "conteudo_criar",
+  },
+  {
+    name: "gerar_arte",
+    description:
+      'Gera com IA uma arte de CONTEXTO (fundo, cartão para texto, clima do bairro) com as cores e o estilo da casa, SEM produto ("faz uma arte de fundo", "um fundo pro post do feriado"). NUNCA gera o prato/produto: pedido de "gera uma foto do burger" volta com as alternativas (melhorar uma foto real, mandar foto, ou arte sem o produto). Com post_id + onde, troca a imagem daquela cena. Gasta orçamento e pede confirmação.',
+    parameters: obj({
+      tema: str("O que o dono pediu, nas palavras dele (tema/clima da arte)."),
+      post_id: str("id do post, quando é para usar numa cena."),
+      onde: str('Qual slide/cena do post ("2", "capa").'),
+    }),
+    write: true,
+    perm: "conteudo_criar",
+  },
+  {
     name: "mudar_estilo",
     description:
       'Troca o estilo visual de um post não publicado (carrossel e Reel): fundo, moldura da foto e tipografia. Use quando o dono pedir "muda o estilo", "deixa mais moderno", "mais elegante", "cara de cardápio". Estilos: classico, editorial (revista, educativo), recorte (foto em adesivo, produto), risografia (papel com grão, pôster), colagem (polaroide e fita, bastidor), rabisco (anotações à mão), bloco (blocos de cor, alcance), comanda (oferta e preço), quadro (lousa, cardápio do dia). Sem estilo claro, use "proximo" e passe o pedido do dono.',
@@ -534,6 +558,7 @@ const T5_RULES = [
 const T6_RULES = [
   'Pedido claro de mudar um post ("muda o texto do 2º slide", "tira a hashtag X", "troca a foto do segundo pela do entregador", "manda pro direct", "tira o 3º slide", "põe o 2º em primeiro", "deixa o reel mais curto", "muda o título"): chame editar_post na hora, sem perguntar antes; um pedido com várias mudanças = várias chamadas no mesmo turno (e aprovar_post por último, se ele pediu para aprovar). Legenda: editar_legenda; "deixa mais curto" num carrossel ou foto = legenda mais curta (editar_legenda com a legenda inteira).',
   'Mudar o formato ("transforma em carrossel") = mudar_formato; "refaz a cena 3" = refazer_cena. Esses dois gastam orçamento e pedem confirmação no cartão.',
+  'Foto ruim ou "melhora essa foto" = melhorar_foto; "faz uma arte de fundo" = gerar_arte. A IA nunca cria o produto do zero: pediram "gera uma foto do X" sem foto real? Chame gerar_arte com o pedido (ela devolve as alternativas) ou ofereça melhorar uma foto real, pedir uma foto ou fazer uma arte sem o produto.',
   "Post publicado não muda por aqui: explique que o Instagram só deixa editar a legenda no próprio app e ofereça fazer um post novo. Post agendado: pode editar, ele continua agendado no mesmo horário.",
   "Nunca escreva para o dono nome de ferramenta, campo ou instrução interna (nada com sublinhado ou entre crases): diga em palavras simples o que fez ou o que falta.",
 ].join("\n");
@@ -728,6 +753,8 @@ const WRITE_FAIL_LABEL: Record<string, string> = {
   editar_post: "mudar o post",
   mudar_formato: "mudar o formato do post",
   refazer_cena: "refazer a cena",
+  melhorar_foto: "melhorar a foto",
+  gerar_arte: "gerar a arte",
   trocar_musica: "trocar a música do Reel",
   reagendar_post: "reagendar o post",
   criar_rascunho_post: "pedir o post à Nina",
@@ -1314,6 +1341,8 @@ const CALL_OBJECT: Record<string, RegExp> = {
   mudar_estilo: /\b(estilo|visual|lousa|cara)\b/i,
   mudar_formato: /\b(formato|reel|carrossel|foto)\b/i,
   refazer_cena: /\b(cenas?|slides?|capa)\b/i,
+  melhorar_foto: /\b(fotos?|imagens?|melhor\w*)\b/i,
+  gerar_arte: /\b(artes?|fundos?|imagens?)\b/i,
   aprovar_post: /\b(aprov\w*|agend\w*|public\w*)\b/i,
   publicar_agora: /\b(public\w*|no ar|postad[oa])\b/i,
   reagendar_post: /\b(agend\w*|reagend\w*|hor[áa]rio)\b/i,
@@ -1342,6 +1371,8 @@ const ACTION_NAME: Record<string, string> = {
   mudar_estilo: "mudar o estilo",
   mudar_formato: "mudar o formato",
   refazer_cena: "refazer a cena",
+  melhorar_foto: "melhorar a foto",
+  gerar_arte: "gerar a arte",
   aprovar_post: "aprovar o post",
   publicar_agora: "publicar o post",
   reagendar_post: "reagendar o post",

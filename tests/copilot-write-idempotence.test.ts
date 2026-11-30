@@ -223,6 +223,8 @@ function modelArgs(ids: Ids): Record<string, Array<Record<string, unknown>>> {
     ],
     mudar_formato: [{ post_id: ids.comboPost, formato: "reel" }],
     refazer_cena: [{ post_id: ids.comboPost, onde: "2", pedido: "refaz a cena 2" }],
+    melhorar_foto: [{ media_id: ids.mediaId }, {}, { post_id: ids.comboPost, onde: "2" }],
+    gerar_arte: [{ tema: "fundo com chuva fina no bairro" }, { tema: "noite de sexta", post_id: ids.comboPost, onde: "capa" }],
     mudar_estilo: [{ post_id: ids.pendingPost, estilo: "comanda" }, { post_id: ids.pendingPost, estilo: "proximo", pedido: "deixa mais moderno" }],
     trocar_musica: [
       { post_id: ids.reelPost, musica: "proxima" },
@@ -266,6 +268,17 @@ describe("ferramentas de escrita: a revalidação do clique aceita os args do ca
         expect(again.args, tool).toEqual(first.args);
       }
     }
+  });
+
+  it('I2: "gera uma foto do burger" não vira cartão: volta com as alternativas (produto sempre real)', async () => {
+    const { t, ids } = await setup();
+    const out = await t.query(internal.copilot.proposeWrite, {
+      threadId: ids.threadId,
+      tool: "gerar_arte",
+      args: JSON.stringify({ tema: "gera uma foto do burger" }),
+    });
+    expect(out).toHaveProperty("erro");
+    expect((out as { erro: string }).erro).toMatch(/Não crio burger do zero.*1\. .*2\. .*3\. faço uma arte de fundo/);
   });
 
   it("pedido de Reel com fotos escolhidas mantém formato e fotos no clique", async () => {

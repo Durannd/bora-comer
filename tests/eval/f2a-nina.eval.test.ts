@@ -6,7 +6,7 @@
 import { afterAll, describe, it, vi } from "vitest";
 import { internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { profileTextOf } from "../../convex/businesses";
+import { profileTextOf } from "../../convex/lib/instagram";
 import { inventedPromises } from "../../convex/lib/guards";
 import { bootWorld, EVAL_REAL, usage } from "./harness";
 

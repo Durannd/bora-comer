@@ -219,7 +219,7 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
       audience: "Jovens adultos de 20 a 35 anos do Mercês e Bom Retiro, que pedem delivery na sexta e saem com amigos no sábado",
       tone: "Descontraído, curitibano, bem-humorado sem ser forçado; fala 'piá' de vez em quando",
       menuHighlights: ["Smash duplo", "Burger de costela", "Batata rústica", "Milkshake de doce de leite", "Pão brioche da casa"],
-      ctas: { whatsapp: "+55 41 99999-0000", ifood: "https://www.ifood.com.br/", instagram: "@boracomer.cwb" },
+      ctas: { whatsapp: "+55 41 99999-0000", ifood: "https://www.ifood.com.br/", instagram: "@boracomer.demo" },
       goal: "Aumentar pedidos diretos pelo WhatsApp (sem comissão) e subir a nota do iFood para 4,5",
     };
     let businessId: Id<"businesses">;

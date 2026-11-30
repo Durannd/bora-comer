@@ -16,12 +16,20 @@ export const getPublicPage = cache(async (slug: string): Promise<PublicPage | nu
   }
 });
 
-export async function activePublicSlugs(): Promise<string[]> {
+export type PublicPageRef = { slug: string; name: string; demo: boolean };
+
+/** Páginas públicas no ar (a demo vem marcada: entra no llms.txt, fica fora do sitemap). */
+export async function activePublicPages(): Promise<PublicPageRef[]> {
   try {
-    return (await fetchQuery(api.businesses.publicPages, {})).map((p) => p.slug);
+    return await fetchQuery(api.businesses.publicPages, {});
   } catch {
     return [];
   }
+}
+
+/** Só as indexáveis (sitemap): sem a demo, que é noindex. */
+export async function activePublicSlugs(): Promise<string[]> {
+  return (await activePublicPages()).filter((p) => !p.demo).map((p) => p.slug);
 }
 
 /** Origem pública do site: NEXT_PUBLIC_SITE_URL se houver; senão o host do próprio request (Vercel/local). */

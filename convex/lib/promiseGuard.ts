@@ -9,6 +9,7 @@
 
 import { v } from "convex/values";
 import { inventedPromises } from "./guards";
+import { publicOffers } from "./serviceRule";
 
 // F1 · trava anti-promessa: bloqueio da publicação com o que bloqueou e quem já viu o aviso.
 export const publishBlockValidator = v.object({
@@ -308,7 +309,8 @@ export function guardProfileOf(
   return {
     goal: business.goal,
     ctas: business.ctas,
-    offers: knowledge.filter((k) => k.kind === "oferta").map((k) => k.text),
+    // W11: regra de atendimento ("cortesia para quem teve problema") não é oferta que o post possa prometer.
+    offers: publicOffers(knowledge).map((k) => k.text),
     facts: knowledge.filter((k) => k.kind === "fato").map((k) => k.text),
   };
 }

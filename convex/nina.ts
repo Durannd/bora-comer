@@ -20,6 +20,7 @@ import { preferredHours, publishTextOf } from "./lib/instagram";
 import { hasOwnHourData, slotLabel, suggestSlots } from "./lib/postingTimes";
 import { openingHoursFromFacts } from "./lib/openingHours";
 import { mentionsTheme, themeAskText, themeCore } from "./lib/theme";
+import { publicOffers } from "./lib/serviceRule";
 import { ctaPhone, cut, scrubPlaceholderPhones, stringList } from "./lib/text";
 import { diaryContextBlock, soldOutLast, soldOutMentions, usesDiary } from "./lib/diary";
 import { pickFato, ratioLabel, stripFactRefs, type Dossie, type Fato, type Formato, type Meta } from "./lib/dossie";
@@ -493,8 +494,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       if (!takes.length) throw new ConvexError("O roteiro não usou nenhuma mídia válida da biblioteca. Tente de novo.");
 
       // Trava anti-promessa: oferta/prazo citado na legenda precisa existir no perfil do negócio.
-      const profileText = `${business.goal} ${JSON.stringify(business.ctas)} ${knowledge
-        .filter((k) => k.kind === "oferta")
+      const profileText = `${business.goal} ${JSON.stringify(business.ctas)} ${publicOffers(knowledge)
         .map((k) => k.text)
         .join(" ")}`;
       // QA-F1: a MESMA trava da publicação (regra → cadastro/canal → juiz), sobre o texto como vai ser gravado.

@@ -3,9 +3,11 @@
 import { useAuthActions } from "@convex-dev/auth/react";
 import { KeyRound, Loader2, Mail, Play } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { LOGIN_CODE_LENGTH, normalizeLoginCode } from "@/convex/lib/authCode";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDemoSignIn } from "@/hooks/use-demo-sign-in";
+import { useLinkLogin } from "@/hooks/use-link-login";
 import { DEMO_LOGIN } from "@/lib/demo-login";
 import { errorMessage } from "@/lib/errors";
 import { safeRedirectPath } from "@/lib/redirect";
@@ -18,15 +20,30 @@ function currentPath(): string {
 
 /** Tela de entrada: demo de um clique (conta pública) ou link mágico (conta real). */
 export function SignInScreen() {
+  const link = useLinkLogin().state;
+  if (link.status === "exchanging") {
+    return (
+      <div className="text-muted-foreground flex min-h-screen items-center justify-center gap-2 text-sm" role="status">
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Entrando com o link do e-mail…
+      </div>
+    );
+  }
+  // Monta o formulário só depois da troca do link: o e-mail do link que falhou já chega preenchido.
+  return <SignInForm linkFailed={link.status === "failed"} linkEmail={link.status === "failed" ? link.email : null} />;
+}
+
+function SignInForm({ linkFailed, linkEmail }: { linkFailed: boolean; linkEmail: string | null }) {
   const { signIn } = useAuthActions();
   const demo = useDemoSignIn();
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(linkEmail ?? "");
+  const [code, setCode] = useState("");
+  const [checking, setChecking] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [demoEmail, setDemoEmail] = useState("");
   const [demoPassword, setDemoPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const busy = sending || demo.busy;
+  const busy = sending || checking || demo.busy;
 
   const sendLink = async (event: FormEvent) => {
     event.preventDefault();
@@ -37,10 +54,27 @@ export function SignInScreen() {
     try {
       await signIn("resend", { email: clean, redirectTo: currentPath() });
       setSentTo(clean);
+      setCode("");
     } catch (e) {
       setError(errorMessage(e, "Não deu para enviar o link agora. Confira o e-mail e tente de novo."));
     } finally {
       setSending(false);
+    }
+  };
+
+  /** Código do e-mail digitado aqui mesmo: entra sem depender de abrir o link neste navegador. */
+  const enterWithCode = async (event: FormEvent) => {
+    event.preventDefault();
+    const clean = normalizeLoginCode(code);
+    if (!sentTo || !clean) return;
+    setChecking(true);
+    setError(null);
+    try {
+      const res = await signIn("resend", { email: sentTo, code: clean });
+      if (!res.signingIn) throw new Error("código recusado");
+    } catch {
+      setError("Esse código não confere ou já venceu. Confira o e-mail mais recente ou peça um novo link.");
+      setChecking(false);
     }
   };
 
@@ -129,12 +163,37 @@ export function SignInScreen() {
 
         <section className="bg-card rounded-2xl border p-5">
           <h2 className="mb-1 font-medium">Usar com o meu negócio</h2>
+          {linkFailed && !sentTo && (
+            <p role="alert" className="bg-muted mb-3 rounded-lg px-3 py-2 text-sm">
+              Este link foi aberto em outro navegador ou já expirou. Volte ao navegador onde pediu e digite o código do e-mail, ou
+              peça um novo link.
+            </p>
+          )}
           {sentTo ? (
             <div role="status" className="text-sm">
               <p className="mb-2">
-                Enviamos um link para <b>{sentTo}</b>. Abra o e-mail neste aparelho e clique em <b>Entrar agora</b>.
+                Enviamos um link para <b>{sentTo}</b>. Clique em <b>Entrar agora</b> no e-mail ou digite aqui o código que veio nele.
               </p>
-              <p className="text-muted-foreground mb-3">O link vale por 20 minutos. Não chegou? Confira o spam.</p>
+              <form onSubmit={enterWithCode} className="mb-3 flex flex-col gap-2">
+                <label className="text-sm">
+                  <span className="text-muted-foreground mb-1 block text-xs">Ou digite o código do e-mail</span>
+                  <Input
+                    name="one-time-code"
+                    autoComplete="one-time-code"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    placeholder="ABCD-2345"
+                    maxLength={LOGIN_CODE_LENGTH + 4}
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    className="font-mono tracking-widest uppercase max-md:h-11"
+                  />
+                </label>
+                <Button type="submit" className="max-md:h-11" disabled={busy || !normalizeLoginCode(code)} aria-busy={checking}>
+                  {checking ? <Loader2 className="animate-spin" /> : <KeyRound />} Entrar com o código
+                </Button>
+              </form>
+              <p className="text-muted-foreground mb-3">Vale por 20 minutos. Não chegou? Confira o spam.</p>
               <Button variant="outline" size="sm" className="max-md:h-11" onClick={() => setSentTo(null)}>
                 Usar outro e-mail
               </Button>

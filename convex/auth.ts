@@ -11,6 +11,7 @@ import { internal } from "./_generated/api";
 import type { MutationCtx } from "./_generated/server";
 import { acceptInvitesFor } from "./team";
 import { magicLinkHtml, magicLinkText } from "./lib/authEmail";
+import { formatLoginCode, generateLoginCode, loginLinkWithEmail } from "./lib/authCode";
 
 /** O link vale 20 minutos (o padrão do Auth.js é 24 h — longo demais para um link que dá acesso). */
 const LINK_MAX_AGE_S = 20 * 60;
@@ -21,10 +22,16 @@ const MagicLink = Email({
   id: "resend",
   name: "E-mail",
   maxAge: LINK_MAX_AGE_S,
-  // Link mágico: basta o código do link (sem redigitar o e-mail no mesmo navegador).
+  // Código curto (8 caracteres) que vai no link E para digitar. É sempre trocado junto com o e-mail
+  // (signIn("resend", { email, code }), ver lib/authCode): o link funciona em qualquer navegador e o
+  // limite de tentativas erradas por e-mail do Convex Auth vale. Sem e-mail, o próprio Convex Auth
+  // recusa código curto (só links antigos de 32 caracteres passam sem e-mail).
+  generateVerificationToken: async () => generateLoginCode(),
   authorize: undefined,
-  async sendVerificationRequest({ identifier, url }, ctx?: unknown) {
+  async sendVerificationRequest({ identifier, url: rawUrl, token }, ctx?: unknown) {
     const email = identifier.trim().toLowerCase();
+    const url = loginLinkWithEmail(rawUrl, email);
+    const code = formatLoginCode(token);
     // A conta de demonstração entra só pela senha pública (o link iria para uma caixa de ninguém).
     if (isDemoEmail(email)) throw new ConvexError("Esta é a conta de demonstração: entre com a senha mostrada na tela.");
     // Convex Auth não limita o ENVIO de e-mails (só tentativas de código erradas): o teto fica aqui.
@@ -35,7 +42,7 @@ const MagicLink = Email({
     // Modo de teste do cadastro (QA N01): SÓ no deployment de desenvolvimento, com AUTH_DEV_MAGIC_LINK_LOG=1
     // (nunca definida em produção), o link vai para o log do Convex. Sem chave da Resend, fica só no log.
     if (process.env.AUTH_DEV_MAGIC_LINK_LOG === "1") {
-      console.log(`[DEV] link mágico para ${email}: ${url}`);
+      console.log(`[DEV] link mágico para ${email}: ${url} (código: ${code})`);
       if (!key) return;
     }
     if (!key) throw new ConvexError("O envio de e-mail ainda não está ligado neste ambiente. Use a demo por enquanto.");
@@ -45,9 +52,9 @@ const MagicLink = Email({
       body: JSON.stringify({
         from: process.env.RESEND_FROM || "Boca a Boca <onboarding@resend.dev>",
         to: [email],
-        subject: "Seu link de acesso ao Boca a Boca",
-        html: magicLinkHtml(url, LINK_MAX_AGE_S / 60),
-        text: magicLinkText(url, LINK_MAX_AGE_S / 60),
+        subject: `Seu acesso ao Boca a Boca (código ${code})`,
+        html: magicLinkHtml(url, LINK_MAX_AGE_S / 60, code),
+        text: magicLinkText(url, LINK_MAX_AGE_S / 60, code),
       }),
     });
     if (!res.ok) {

@@ -10,6 +10,8 @@ import { applyMusicChoice } from "./music";
 import { DEMO_BRAND_MESSAGE, patchBrandKit } from "./brand";
 import { brandKitPrompt, identityPatchFromArgs, identitySummary } from "./lib/brandKit";
 import { ConvexError, v } from "convex/values";
+import { getAuthSessionId } from "@convex-dev/auth/server";
+import { threadInWebScope } from "./lib/threadScope";
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { DataModel, Doc, Id } from "./_generated/dataModel";
@@ -270,20 +272,42 @@ type PendingAction = NonNullable<Doc<"chatMessages">["pendingAction"]>;
 
 export const threads = tenantQuery({
   args: {},
-  handler: async (ctx, { businessId }) =>
-    ctx.db
+  handler: async (ctx, { businessId }) => {
+    const webSessionId = await demoWebSession(ctx, ctx.tenant.business);
+    if (webSessionId)
+      return ctx.db
+        .query("chatThreads")
+        .withIndex("by_business_user_session", (q) =>
+          q.eq("businessId", businessId).eq("userId", ctx.tenant.userId).eq("webSessionId", webSessionId),
+        )
+        .order("desc")
+        .take(30);
+    return ctx.db
       .query("chatThreads")
       .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", ctx.tenant.userId))
       .order("desc")
-      .take(30),
+      .take(30);
+  },
 });
 
 /** A conversa ativa (a mesma do WhatsApp), ou null se a última já "esqueceu" (6 h parada ou 20 trocas). */
 export const activeThread = tenantQuery({
   args: {},
-  handler: async (ctx, { businessId }): Promise<Id<"chatThreads"> | null> =>
-    (await activeThreadFor(ctx, businessId, ctx.tenant.userId))?._id ?? null,
+  handler: async (ctx, { businessId }): Promise<Id<"chatThreads"> | null> => {
+    const webSessionId = await demoWebSession(ctx, ctx.tenant.business);
+    return (await activeThreadFor(ctx, businessId, ctx.tenant.userId, Date.now(), undefined, webSessionId))?._id ?? null;
+  },
 });
+
+/**
+ * Demo (conta compartilhada): a sessão de login de quem está na web, que separa as conversas de cada
+ * visitante. Fora da demo, ou sem sessão (WhatsApp, Telegram, scheduler), undefined: vale a conversa do usuário.
+ */
+async function demoWebSession(ctx: QueryCtx | MutationCtx, business: Pick<Doc<"businesses">, "isDemo">): Promise<Id<"authSessions"> | undefined> {
+  if (!business.isDemo) return undefined;
+  const raw = await getAuthSessionId(ctx);
+  return (raw && ctx.db.normalizeId("authSessions", raw)) || undefined;
+}
 
 export const messages = docQuery(
   "chatThreads",
@@ -292,6 +316,7 @@ export const messages = docQuery(
   args: {},
   handler: async (ctx, { threadId }) => {
     if (ctx.doc.userId !== ctx.tenant.userId) throw new ConvexError("Conversa não encontrada.");
+    if (!threadInWebScope(ctx.doc, await demoWebSession(ctx, ctx.tenant.business))) throw new ConvexError("Conversa não encontrada.");
     const rows = await ctx.db
       .query("chatMessages")
       .withIndex("by_thread", (q) => q.eq("threadId", threadId))
@@ -309,18 +334,40 @@ export const send = tenantMutation({
     ctx,
     { businessId, threadId, text, newThread },
   ): Promise<{ threadId: Id<"chatThreads">; messageId: Id<"chatMessages"> }> =>
-    startTurn(ctx, { businessId, userId: ctx.tenant.userId, threadId, text, channel: "web", newThread }),
+    startTurn(ctx, {
+      businessId,
+      userId: ctx.tenant.userId,
+      threadId,
+      text,
+      channel: "web",
+      newThread,
+      webSessionId: await demoWebSession(ctx, ctx.tenant.business),
+    }),
 });
 
 /**
  * Última conversa do usuário, de um escopo: sem `tgUserId`, a conversa única (web/WhatsApp/Telegram);
  * com ele (só demo), a conversa daquela conta do Telegram. Fora da demo nenhuma conversa tem escopo.
  */
-async function lastThreadFor(ctx: QueryCtx | MutationCtx, businessId: Id<"businesses">, userId: Id<"users">, tgUserId?: string) {
+async function lastThreadFor(
+  ctx: QueryCtx | MutationCtx,
+  businessId: Id<"businesses">,
+  userId: Id<"users">,
+  tgUserId?: string,
+  webSessionId?: Id<"authSessions">,
+) {
+  if (webSessionId)
+    return ctx.db
+      .query("chatThreads")
+      .withIndex("by_business_user_session", (q) => q.eq("businessId", businessId).eq("userId", userId).eq("webSessionId", webSessionId))
+      .order("desc")
+      .first();
+  // Sem sessão (WhatsApp, Telegram, avisos): nunca pega a conversa web de um visitante da demo.
   return ctx.db
     .query("chatThreads")
     .withIndex("by_business_user_tg", (q) => q.eq("businessId", businessId).eq("userId", userId).eq("tgUserId", tgUserId))
     .order("desc")
+    .filter((q) => q.eq(q.field("webSessionId"), undefined))
     .first();
 }
 
@@ -331,8 +378,9 @@ export async function activeThreadFor(
   userId: Id<"users">,
   now = Date.now(),
   tgUserId?: string,
+  webSessionId?: Id<"authSessions">,
 ): Promise<Doc<"chatThreads"> | null> {
-  const last = await lastThreadFor(ctx, businessId, userId, tgUserId);
+  const last = await lastThreadFor(ctx, businessId, userId, tgUserId, webSessionId);
   return last && !threadExpired(last, now) ? last : null;
 }
 
@@ -342,10 +390,18 @@ export async function activeThreadFor(
  */
 export async function openThread(
   ctx: MutationCtx,
-  args: { businessId: Id<"businesses">; userId: Id<"users">; title: string; channel?: Channel; now: number; tgUserId?: string },
+  args: {
+    businessId: Id<"businesses">;
+    userId: Id<"users">;
+    title: string;
+    channel?: Channel;
+    now: number;
+    tgUserId?: string;
+    webSessionId?: Id<"authSessions">;
+  },
 ): Promise<Id<"chatThreads">> {
   // Herda só do mesmo escopo (na demo, uma pessoa não herda o resumo da conversa de outra).
-  const previous = await lastThreadFor(ctx, args.businessId, args.userId, args.tgUserId);
+  const previous = await lastThreadFor(ctx, args.businessId, args.userId, args.tgUserId, args.webSessionId);
   const id = await ctx.db.insert("chatThreads", {
     businessId: args.businessId,
     userId: args.userId,
@@ -354,6 +410,7 @@ export async function openThread(
     updatedAt: args.now,
     ...(isMessagingChannel(args.channel) ? { channel: args.channel } : {}),
     ...(args.tgUserId ? { tgUserId: args.tgUserId } : {}),
+    ...(args.webSessionId ? { webSessionId: args.webSessionId } : {}),
     ...(previous ? { previousThreadId: previous._id, ...(previous.summary ? { summary: previous.summary } : {}) } : {}),
   });
   if (previous) await ctx.scheduler.runAfter(0, internal.copilot.summarize, { threadId: previous._id, intoThreadId: id });
@@ -376,6 +433,8 @@ export async function startTurn(
     telegramUserId?: string;
     /** Demo: a conversa é desta conta do Telegram (chatThreads.tgUserId). */
     threadTgUserId?: string;
+    /** Demo na web: a conversa é desta sessão de login (chatThreads.webSessionId). */
+    webSessionId?: Id<"authSessions">;
     newThread?: boolean;
   },
 ): Promise<{ threadId: Id<"chatThreads">; messageId: Id<"chatMessages"> }> {
@@ -393,8 +452,10 @@ export async function startTurn(
     if (threadExpired(thread, now)) thread = null;
     // Conversa de outro escopo (na demo, a de um Telegram): a pergunta vai para a conversa deste.
     else if (thread.tgUserId !== args.threadTgUserId) thread = null;
+    // Demo na web: conversa de outro visitante (outra sessão) nunca recebe a pergunta.
+    else if (!threadInWebScope(thread, args.webSessionId)) thread = null;
   }
-  if (!thread && !args.newThread) thread = await activeThreadFor(ctx, businessId, userId, now, args.threadTgUserId);
+  if (!thread && !args.newThread) thread = await activeThreadFor(ctx, businessId, userId, now, args.threadTgUserId, args.webSessionId);
   let id: Id<"chatThreads">;
   if (thread) {
     if (await threadBusy(ctx, thread._id, now)) throw new ConvexError("Ainda estou respondendo a última mensagem.");
@@ -403,7 +464,15 @@ export async function startTurn(
     // QA-T4: "deixa, cancela" com um cartão esperando cancela o cartão de verdade (o modelo responde em cima).
     if (isCancelText(clean)) await cancelOpenCard(ctx, thread, { channel, phone: args.phone, telegramUserId: args.telegramUserId });
   } else {
-    id = await openThread(ctx, { businessId, userId, title: threadTitle(clean), channel, now, tgUserId: args.threadTgUserId });
+    id = await openThread(ctx, {
+      businessId,
+      userId,
+      title: threadTitle(clean),
+      channel,
+      now,
+      tgUserId: args.threadTgUserId,
+      webSessionId: args.webSessionId,
+    });
     await ctx.db.patch(id, { lastUserAt: now, userTurns: 1 });
   }
   await consumeBudget(ctx, businessId, 1);
@@ -480,6 +549,7 @@ export const confirmAction = authedMutation({
     // Mesma resposta para "não existe" e "não é seu": a conversa é do usuário que a abriu.
     if (!msg || !thread || thread.userId !== ctx.userId) throw new ConvexError("Conversa não encontrada.");
     const tenant = await requireMember(ctx, thread.businessId);
+    if (!threadInWebScope(thread, await demoWebSession(ctx, tenant.business))) throw new ConvexError("Conversa não encontrada.");
     return resolvePendingAction(ctx, { msg, thread, tenant, accept, final, channel: "web" });
   },
 });
@@ -765,6 +835,7 @@ export const chooseApproval = authedMutation({
     const thread = msg ? await ctx.db.get(msg.threadId) : null;
     if (!msg || !thread || thread.userId !== ctx.userId) throw new ConvexError("Conversa não encontrada.");
     const tenant = await requireMember(ctx, thread.businessId);
+    if (!threadInWebScope(thread, await demoWebSession(ctx, tenant.business))) throw new ConvexError("Conversa não encontrada.");
     return resolveApprovalChoice(ctx, { msg, thread, tenant, choice, channel: "web" });
   },
 });
@@ -3483,6 +3554,8 @@ async function runReadTool(
       return {
         ...meta,
         por_status: byStatus,
+        // QA2: o número da aba "Esperando você" (não conte os itens da página, que vem paginada).
+        esperando_aprovacao_total: byStatus.aprovacao ?? 0,
         itens: slice.map((p) => ({
           id: p._id,
           titulo: short(p.title, 100),
@@ -3537,6 +3610,8 @@ async function runReadTool(
               },
             }),
         cliques_whatsapp_reais_link: l.realWhatsappClicks,
+        cliques_whatsapp_reais_janela: `últimos ${l.realWhatsappClicksDays} dias, todos os links rastreados (o mesmo número do Hoje)`,
+        alcance_total_base: "soma do alcance de cada post medido, desde a publicação (não é o alcance da conta em 28 dias)",
         fonte_das_conclusoes: l.itemsSource,
         // Só sem nenhum dado real as conclusões vêm do histórico simulado (havendo real, ficam vazias até 5 posts).
         ...(l.itemsSource === "simulado"
@@ -3858,6 +3933,7 @@ async function runReadTool(
       const rows: Doc<"trackedLinks">[] = await read("links");
       return {
         total_cliques: rows.reduce((n, l) => n + l.clicks, 0),
+        janela: "desde a criação de cada link (o Hoje mostra só os últimos 7 dias; não confunda os dois números)",
         links: rows
           .sort((a, b) => b.clicks - a.clicks)
           .slice(0, 10)

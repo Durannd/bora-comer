@@ -3,7 +3,7 @@
 // esperando aprovação a semana dizia "Nada nesta semana". Puro (a grade vem de components/studio/week-grid).
 import { bucketWeek, type DayKey, type WeekDay } from "../components/studio/week-grid";
 
-type AgendaPost = { _id?: string; status: string; scheduledFor: number; publishedAt?: number };
+type AgendaPost = { _id?: string; status: string; scheduledFor: number; publishedAt?: number; publishMode?: string };
 
 /** Agendado, publicando e publicado: o horário já é do dono (o "publicando" não some da grade). */
 const ON_AGENDA = new Set(["agendado", "publicando", "publicado"]);
@@ -35,11 +35,19 @@ export function agendaWeek<T extends AgendaPost>(rows: T[], monday: DayKey, now:
     monday,
   );
   const counts = { scheduled: count(scheduled), waiting: count(waiting) };
-  const published = scheduled.reduce((s, d) => s + d.items.filter((x) => x.post.status === "publicado").length, 0);
-  const pending = counts.scheduled - published;
+  // QA2: post que já saiu não é "agendado". Publicados contam à parte, com os simulados (histórico da demo) indicados.
+  const shown = scheduled.flatMap((d) => d.items.map((it) => it.post));
+  const pending = shown.filter((p) => p.status !== "publicado").length;
+  const publishedPosts = shown.filter((p) => p.status === "publicado");
+  const published = publishedPosts.length;
+  const simulated = publishedPosts.filter((p) => p.publishMode === "simulado").length;
   const parts = [
-    published ? `${published} ${published === 1 ? "publicado" : "publicados"}` : "",
     pending ? `${pending} ${pending === 1 ? "agendado" : "agendados"}` : "",
+    published
+      ? `${published} ${published === 1 ? "publicado" : "publicados"}${
+          simulated ? ` (${simulated} ${simulated === 1 ? "simulado" : "simulados"})` : ""
+        }`
+      : "",
     counts.waiting ? `${counts.waiting} ${counts.waiting === 1 ? "sugerido esperando seu OK" : "sugeridos esperando seu OK"}` : "",
   ].filter(Boolean);
   return { scheduled, waiting, counts, published, summary: parts.length ? parts.join(" · ") : "Nada nesta semana" };

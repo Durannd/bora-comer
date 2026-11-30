@@ -159,6 +159,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "parcerias.writeBrief": "conteudo_criar",
   "runs.recent": "read",
   "reports.list": "read",
+  "reports.delivery": "read",
   "reports.sendNow": "negocio_editar",
   "posts.list": "read",
   "posts.updateDraft": "conteudo_criar",

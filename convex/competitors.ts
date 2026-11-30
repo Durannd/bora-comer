@@ -44,8 +44,11 @@ export const upsertResearch = internalMutation({
     topFormats: v.array(v.string()),
     notes: v.string(),
     sources: v.array(v.object({ title: v.string(), url: v.string() })),
+    /** Links que o Theo testou e não abriram (TLS, fora do ar): saem também dos que já estavam salvos. */
+    brokenUrls: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
+    const broken = new Set(args.brokenUrls ?? []);
     const all = await ctx.db
       .query("competitors")
       .withIndex("by_business", (q) => q.eq("businessId", args.businessId))
@@ -57,8 +60,10 @@ export const upsertResearch = internalMutation({
         strengths: [...new Set([...existing.strengths, ...args.strengths])].slice(0, 6),
         topFormats: args.topFormats.length ? args.topFormats : existing.topFormats,
         notes: args.notes || existing.notes,
-        website: args.website ?? existing.website,
-        sources: [...existing.sources, ...args.sources].filter((s, i, arr) => arr.findIndex((o) => o.url === s.url) === i).slice(0, 8),
+        website: args.website ?? (existing.website && broken.has(existing.website) ? undefined : existing.website),
+        sources: [...existing.sources, ...args.sources]
+          .filter((s, i, arr) => !broken.has(s.url) && arr.findIndex((o) => o.url === s.url) === i)
+          .slice(0, 8),
         origin: "firecrawl",
         // Achado de novo na web: deixa de ser exemplo arquivado.
         archivedAt: undefined,

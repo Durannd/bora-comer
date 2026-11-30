@@ -162,18 +162,25 @@ export const list = tenantQuery({
   },
 });
 
+/** Janela padrão do número "cliques reais no WhatsApp" em todas as telas (Hoje, Posts, Assistente). */
+export const CLICKS_WINDOW_DAYS = 7;
+
+/** Cliques do link rastreado nos últimos N dias (todos os links). Fonte única do número nas telas. */
+export async function clicksSince(ctx: QueryCtx, businessId: Id<"businesses">, days = CLICKS_WINDOW_DAYS, now = Date.now()) {
+  const n = Math.min(30, Math.max(1, Math.round(days)));
+  const clicks = await ctx.db
+    .query("linkClicks")
+    .withIndex("by_business_at", (q) => q.eq("businessId", businessId).gte("at", now - n * 86400000))
+    .take(5000);
+  return { days: n, clicks, counted: clicks.filter((c) => c.counted) };
+}
+
 /** Cliques reais (contados) nos últimos N dias: total, série por dia e top 3 links. */
 export const stats = tenantQuery({
   args: { days: v.optional(v.number()) },
   handler: async (ctx, { businessId, days }) => {
-    const n = Math.min(30, Math.max(1, Math.round(days ?? 7)));
     const now = Date.now();
-    const since = now - n * 86400000;
-    const clicks = await ctx.db
-      .query("linkClicks")
-      .withIndex("by_business_at", (q) => q.eq("businessId", businessId).gte("at", since))
-      .take(5000);
-    const counted = clicks.filter((c) => c.counted);
+    const { days: n, clicks, counted } = await clicksSince(ctx, businessId, days ?? CLICKS_WINDOW_DAYS, now);
     const byLink = new Map<string, number>();
     for (const c of counted) byLink.set(c.linkId, (byLink.get(c.linkId) ?? 0) + 1);
     const top: Array<{ code: string; label: string; clicks: number; origin: string }> = [];

@@ -659,10 +659,14 @@ export default defineSchema({
     // P1: o dono tocou em "Agendar" e o bot perguntou "Quando?": a próxima mensagem desta conversa é lida
     // como data/hora (lib/schedule.parseWhenPtBr) até `expiresAt`. `messageId`: o cartão da escolha.
     scheduleFlow: v.optional(v.object({ postId: v.id("posts"), messageId: v.id("chatMessages"), expiresAt: v.number() })),
+    // Demo: todo visitante entra com a MESMA conta (lib/demo-login). A conversa web fica presa à sessão de
+    // login (authSessions) de quem a abriu, para um visitante não ver nem escrever na conversa de outro.
+    webSessionId: v.optional(v.id("authSessions")),
   })
     .index("by_business", ["businessId", "updatedAt"])
     .index("by_business_user", ["businessId", "userId", "updatedAt"])
-    .index("by_business_user_tg", ["businessId", "userId", "tgUserId", "updatedAt"]),
+    .index("by_business_user_tg", ["businessId", "userId", "tgUserId", "updatedAt"])
+    .index("by_business_user_session", ["businessId", "userId", "webSessionId", "updatedAt"]),
 
   chatMessages: defineTable({
     threadId: v.id("chatThreads"),

@@ -89,8 +89,10 @@ export function PublicPageCard({ business, className }: { business: Doc<"busines
 
           <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
             <FileText className="size-3.5" aria-hidden="true" />
-            FAQ: {plural(status.faqPublished, "pergunta publicada", "perguntas publicadas")}
+            {/* QA2: a página pública também monta as perguntas básicas dos dados da casa; o número aqui é só o das aprovadas. */}
+            FAQ: {plural(status.faqPublished, "pergunta aprovada por você", "perguntas aprovadas por você")}
             {status.faqDraft > 0 && ` · ${plural(status.faqDraft, "esperando publicação", "esperando publicação")}`}
+            {" · mais as básicas (endereço, horário, destaques), montadas dos seus dados"}
           </p>
 
           {!canPublish && (!status.active || status.faqDraft > 0) && <RoleNote cap="conteudo_criar" />}

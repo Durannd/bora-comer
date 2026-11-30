@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatDecimal, relativeTime } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 import { plural } from "@/lib/plural";
+import { hasSearchSuggestions } from "@/lib/search-entry-point";
 
 export function MercadoPage() {
   return (
@@ -222,7 +223,7 @@ function Market({ business }: { business: Doc<"businesses"> }) {
           </article>
         ))}
       </div>
-      {research?.competitorsSearchEntryPoint && competitors?.some((c) => c.recent?.length) && (
+      {research?.competitorsSearchEntryPoint && hasSearchSuggestions(research.competitorsSearchEntryPoint) && competitors?.some((c) => c.recent?.length) && (
         <div>
           <p className="text-muted-foreground mb-1 text-[11px]">Novidades encontradas na busca do Google. Sugestões de pesquisa do Google, exibidas como o Google exige:</p>
           <iframe

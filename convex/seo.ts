@@ -16,7 +16,7 @@ export const checkSite = internalAction({
     const key = process.env.PAGESPEED_API_KEY;
     if (!target) return { ok: false, error: "sem URL (APP_URL/SITE_URL https + página pública ativa)" };
     if (!key) return { ok: false, error: "PAGESPEED_API_KEY não configurada" };
-    const runId = await ctx.runMutation(internal.runs.start, { businessId, agent: "lia", task: "Medindo o site no PageSpeed" });
+    const runId = await ctx.runMutation(internal.runs.start, { businessId, agent: "vera", task: "Medindo o site no PageSpeed" });
     try {
       const pageSpeed = await fetchPageSpeed(target, key);
       // A página pública da demo sai com noindex de propósito (negócio fictício fora do Google).

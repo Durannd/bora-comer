@@ -90,7 +90,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
     router.replace(value ? `${pathname}?filtro=${value}` : pathname, { scroll: false });
   const activeFilters = [source, theme, sentiment].filter(Boolean).length;
 
-  const { needsYou, praise } = useMemo(() => {
+  const { needsYou, answered, praise } = useMemo(() => {
     // Ordem estável: urgência, depois pendentes antes dos já aprovados, depois o mais recente.
     const sorted = [...(signals ?? [])].sort(
       (a, b) =>
@@ -99,9 +99,14 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
         b.date - a.date,
     );
     const nonPraise = sorted.filter((s) => !isPraise(s));
-    if (overdueOnly) return { needsYou: overdueOf(sorted, now), praise: [] };
+    if (overdueOnly) return { needsYou: overdueOf(sorted, now), answered: [], praise: [] };
+    // "Precisa de você" só com as pendentes de verdade (mesma regra do contador e do Hoje); as que já têm
+    // resposta aprovada vão para "Já respondidas", fora da fila.
+    const pending = needsYouOf(nonPraise);
+    const pendingIds = new Set(pending.map((s) => s._id));
     return {
-      needsYou: pendingOnly ? needsYouOf(nonPraise) : nonPraise,
+      needsYou: pending,
+      answered: pendingOnly ? [] : nonPraise.filter((s) => !pendingIds.has(s._id)),
       praise: pendingOnly ? [] : sorted.filter((s) => isPraise(s)),
     };
   }, [signals, pendingOnly, overdueOnly, now]);
@@ -260,7 +265,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
               </ul>
             </Section>
             <p className="text-muted-foreground px-1 text-[11px] leading-relaxed">
-              Privacidade (LGPD): guardamos só texto, nota e data. O nome do autor vira um código e não republicamos avaliações.
+              Privacidade (LGPD): guardamos só texto, nota e data. O nome do autor vira um código. Na página pública da casa aparecem até 6 trechos de avaliações boas (nota 4 ou 5), sem o nome de quem escreveu e sem telefone ou e-mail.
               {business.isDemo ? "" : " Avaliações com o selo “exemplo” são inventadas; as demais vieram do site de verdade."}
             </p>
           </div>
@@ -346,7 +351,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
                 <section aria-labelledby="precisa-titulo" className="space-y-3">
                   <div>
                     <h2 id="precisa-titulo" className="font-display text-xl">
-                      Precisa de você (<AnimatedCount value={pendingCount} />)
+                      Precisa de você (<AnimatedCount value={needsYou.length} />)
                     </h2>
                     <p className="text-muted-foreground text-xs">
                       Ainda sem resposta aprovada{activeFilters ? ", com os filtros escolhidos" : ", entre todas as avaliações guardadas"}.
@@ -354,6 +359,26 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
                     </p>
                   </div>
                   {needsYou.map((s) => (
+                    <SignalCard
+                      key={s._id}
+                      signal={s}
+                      now={now}
+                      urgent={urgentIds.has(s._id)}
+                      highlighted={highlight === s._id}
+                      demo={Boolean(business.isDemo)}
+                    />
+                  ))}
+                </section>
+              )}
+              {answered.length > 0 && (
+                <section aria-labelledby="respondidas-titulo" className="space-y-3">
+                  <div>
+                    <h2 id="respondidas-titulo" className="font-display text-xl">
+                      Já respondidas ({answered.length})
+                    </h2>
+                    <p className="text-muted-foreground text-xs">Resposta aprovada. Não precisam mais de você.</p>
+                  </div>
+                  {answered.map((s) => (
                     <SignalCard
                       key={s._id}
                       signal={s}

@@ -125,9 +125,14 @@ export function batchLabel(labels: string[]): string {
   return [`Vou fazer ${labels.length} coisas:`, ...labels.map((l, i) => `${i + 1}) ${first(l)}`)].join("\n");
 }
 
-/** Resumo repetido no 2º toque das ações irreversíveis. */
-export function irreversibleSummary(labels: string[]): string {
+/**
+ * Resumo repetido no 2º toque das ações irreversíveis. QA-T7 · C08: ligar a autonomia pede o 2º toque, mas
+ * desfaz ("volta a pedir meu ok"): dizer "não dá para desfazer" era falso.
+ */
+export function irreversibleSummary(labels: string[], onlyAutonomy = false): string {
   const items = labels.map((l) => `• ${l.split("\n\n")[0]}`).join("\n");
+  if (onlyAutonomy)
+    return `⚠️ Confira antes de ligar:\n${items}\n\nDá para desfazer quando quiser: é só me dizer “volta a pedir meu ok”. Toque em *Sim, pode fazer* para ligar.`;
   return `⚠️ Isto não dá para desfazer:\n${items}\n\nToque em *Sim, pode fazer* para confirmar de vez.`;
 }
 

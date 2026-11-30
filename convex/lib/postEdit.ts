@@ -33,6 +33,8 @@ export type PostEdit = {
   mediaKind?: "image" | "video";
   mediaSeconds?: number;
   mover_para?: number;
+  /** QA-T7 · C09: troca de lugar com este slide/cena ("inverte o 1 com o 3"). */
+  trocar_com?: number;
   remover?: boolean;
   encurtar?: boolean;
 };
@@ -149,7 +151,7 @@ export function applyPostEdit(post: EditablePost, edit: PostEdit): EditResult {
   const slides = post.slides?.length ? post.slides.map((s) => ({ ...s, layers: [...s.layers] })) : undefined;
   let takes = post.takes.map((t) => ({ ...t }));
   const where = edit.onde !== undefined && edit.onde !== "" ? sceneIndex(post, edit.onde) : null;
-  const needsWhere = edit.texto !== undefined || edit.tirar_texto || edit.mediaId || edit.mover_para !== undefined || edit.remover;
+  const needsWhere = edit.texto !== undefined || edit.tirar_texto || edit.mediaId || edit.mover_para !== undefined || edit.trocar_com !== undefined || edit.remover;
   if (needsWhere && where === null) {
     const { count } = sceneLayout(post);
     return { erro: `diga qual ${post.format === "reel" ? "cena" : "slide"} (de 1 a ${count}, "capa" ou "chamada")` };
@@ -260,6 +262,21 @@ export function applyPostEdit(post: EditablePost, edit: PostEdit): EditResult {
     patch.takes = takes;
     if (slides && post.format !== "reel") patch.slides = renumber(moveItem(slides, from, to));
     changes.push(`${label(post, from)} foi para a posição ${to + 1}`);
+    screen = true;
+  }
+
+  if (where !== null && edit.trocar_com !== undefined) {
+    const a = where === "capa" ? 0 : where;
+    const b = Math.round(edit.trocar_com) - 1;
+    const { ctaIndex } = sceneLayout(post);
+    if (b < 0 || b >= takes.length) return { erro: `posição de 1 a ${takes.length}` };
+    if (a === ctaIndex || b === ctaIndex) return { erro: "a chamada fica sempre no fim" };
+    if (a === b) return { erro: "é o mesmo slide" };
+    const swap = <T,>(xs: T[]) => xs.map((x, i) => (i === a ? xs[b] : i === b ? xs[a] : x));
+    takes = swap(takes);
+    patch.takes = takes;
+    if (slides && post.format !== "reel") patch.slides = renumber(swap(slides));
+    changes.push(`${label(post, a)} e ${label(post, b).toLowerCase()} trocaram de lugar`);
     screen = true;
   }
 

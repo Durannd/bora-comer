@@ -288,6 +288,7 @@ export const TOOLS: ToolDef[] = [
         chamada_texto: str("Texto da chamada, só se o dono disse."),
         foto: str("Descrição da foto/vídeo da galeria que entra nesse slide/cena (o servidor procura nas tags, pratos e cenas)."),
         mover_para: int("Nova posição (1 = primeiro) do slide/cena `onde`."),
+        trocar_com: int('Troca o slide/cena `onde` de lugar com este ("inverte o 1 com o 3": onde 1, trocar_com 3).'),
         remover: bool("true para tirar o slide/cena `onde` do post."),
         encurtar: bool("true para deixar o Reel mais curto (cenas mais rápidas)."),
       },
@@ -530,6 +531,17 @@ const T6_RULES = [
   "Nunca escreva para o dono nome de ferramenta, campo ou instrução interna (nada com sublinhado ou entre crases): diga em palavras simples o que fez ou o que falta.",
 ].join("\n");
 
+// QA-T7: achados do QA do chat (C01..C05). O servidor também trava cada um (dropFailedClaims, chatGuards).
+const T7_RULES = [
+  "Só diga que fez algo (adicionei, coloquei, troquei, aprovei) se a ferramenta deste turno devolveu sucesso. Ferramenta com erro = diga o que aconteceu de verdade e o próximo passo (ex.: oferta fora das cadastradas: \"não pus porque não está nas suas ofertas; quer cadastrar?\").",
+  "Pergunta de formato aberta (Reel ou carrossel?): \"pode\", \"sim\", \"ta bom\", \"qualquer um\" aceitam o sugerido; nunca faça a mesma pergunta duas vezes e nunca peça para digitar número quando há botões.",
+  "Nunca prometa publicar sozinho (\"eu mesmo faço a publicação\") sem ter aprovado ou agendado o post neste turno: post novo vai para a fila e a publicação é com um toque do dono.",
+  "Autonomia que já aparece ligada nas Preferências do dono vale: não pergunte de novo se ele quer ligar (C07).",
+  "Pedido que o papel de quem fala não permite (ex.: responder avaliação, aprovar ou publicar sem permissão): diga logo, em uma frase, que o papel não permite e quem pode (dono ou gerente), sem listar itens nem perguntar qual (C16).",
+  '"Troca a música" sem dizer qual: chame trocar_musica com musica=proxima na hora, sem perguntar o estilo antes; o sistema explica se faltar a Página do Facebook.',
+  "Narração: não existe ferramenta de narração e ela não é texto do post (nunca mude título, legenda ou slide para \"pôr narração\"). Ela sai sozinha no Reel com a voz do personagem ativo, configurado no Estúdio; sem personagem com voz, o Reel fica só com a legenda. Explique isso e ofereça o caminho (Estúdio). Narração não depende do Facebook nem da Página, e o dono não grava a narração.",
+].join("\n");
+
 const POST_FLOW_RULES = [
   'Fluxo de post: "me mostra/manda o post X" = chame enviar_previa_whatsapp na hora (sem perguntar "quer ver?"); com dois parecidos, mostre o que ainda espera aprovação.',
   '"Link do post": publicado = o link que posts_e_metricas trouxe; agendado ou esperando OK = diga que ainda não saiu e quando sai (dia e hora), e que o link chega aqui quando publicar. gerar_link_whatsapp é só para "link de WhatsApp/rastreado".',
@@ -594,6 +606,8 @@ export function buildSystemPrompt(
     T5_RULES,
     // QA-T6: edição do post pela conversa.
     T6_RULES,
+    // QA-T7: achados do QA do chat.
+    T7_RULES,
     ...(context.prefs ? [`Preferências do dono (configuração do app, valem sempre): ${context.prefs}`] : []),
     ...(context.recentWork ? [`Feito recentemente: ${wrapUntrusted("feito_recentemente", short(context.recentWork, 600))}`] : []),
     ...(context.diary ? [`Diário de hoje (anotado pelo dono): ${wrapUntrusted("diario", short(context.diary, 400))}`] : []),
@@ -1227,6 +1241,167 @@ export function dropUnbackedDone(text: string, question: string): string {
   // Sobrou uma pergunta ao dono (opções, "qual?"): ela já é o próximo passo; o aviso seria um 2º pedido.
   if (/\?\s*$/.test(rest) || kept.some((x) => x.opt)) return rest;
   return `${rest} ${UNBACKED_DONE_MESSAGE}`;
+}
+
+// ---------- QA-T7 · C01/C04 · o texto só afirma o que as ferramentas do turno fizeram ----------
+// QA-C (modelo real): "coloca na legenda que é 50% off hoje" → "Adicionei o 50% off", com editar_legenda em
+// erro e a legenda igual; e, com autonomia, "eu mesmo faço a publicação" sem nada aprovado nem agendado.
+// Regra dura e determinística sobre os resultados das ferramentas: frase de sucesso sem lastro sai, e o que
+// aconteceu de verdade entra no lugar.
+
+export type TurnCall = { name: string; status: string; resultSummary?: string; args?: string };
+
+/** O que cada ferramenta de escrita mexe (para ligar "Adicionei ... na legenda" à ferramenta que falhou). */
+const CALL_OBJECT: Record<string, RegExp> = {
+  editar_legenda: /\b(legenda|texto|oferta|desconto|promo\w*|off)\b|%/i,
+  editar_post: /\b(t[íi]tulo|slides?|cenas?|textos?|hashtags?|chamada|ordem|fotos?|capa|cta|legenda)\b/i,
+  trocar_musica: /\b(m[úu]sicas?|som|trilha)\b/i,
+  mudar_estilo: /\b(estilo|visual|lousa|cara)\b/i,
+  mudar_formato: /\b(formato|reel|carrossel|foto)\b/i,
+  refazer_cena: /\b(cenas?|slides?|capa)\b/i,
+  aprovar_post: /\b(aprov\w*|agend\w*|public\w*)\b/i,
+  publicar_agora: /\b(public\w*|no ar|postad[oa])\b/i,
+  reagendar_post: /\b(agend\w*|reagend\w*|hor[áa]rio)\b/i,
+  rejeitar_post: /\b(rejeit\w*|descart\w*|tirei)\b/i,
+  criar_rascunho_post: /\b(post|reel|carrossel|roteiro|nina|rascunho)\b/i,
+  aprovar_resposta: /\b(respost\w*|respond\w*|avalia\w*)\b/i,
+  adicionar_conhecimento: /\b(oferta|cadastr\w*|base|anotei)\b/i,
+  definir_autonomia: /\b(autom[áa]tic\w*|autonomia|sozinho)\b/i,
+};
+
+/** Frase que dá uma ação como feita: 1ª pessoa do passado ou particípio de ação, sem negação/condição. */
+const ACTION_CLAIM =
+  /\b(?:adicionei|coloquei|pus|inclu[íi]|acrescentei|tirei|removi|troquei|mudei|alterei|atualizei|editei|ajustei|inverti|deixei|apliquei|cadastrei|aprovei|agendei|reagendei|publiquei|rejeitei|respondi|criei|gerei|preparei|montei|fiz|configurei|liguei|desliguei|ativei)\b|\b(?:adicionad|colocad|inclu[íi]d|acrescentad|alterad|atualizad|trocad|aplicad|cadastrad|aprovad|agendad|publicad|rejeitad|respondid)[oa]\b|^\s*(?:pronto|feito|prontinho)\b/i;
+/** Negação/condição ANTES do verbo ("Não consegui adicionar", "Se quiser, coloco", "Quer que eu…?"). */
+const CLAIM_NEGATED = /(?:^|[^\p{L}])(?:n[ãa]o|nem|se|quando|assim que|depois|antes|posso|quer|vou|vai|ser[áa]|consegui)(?![\p{L}])/iu;
+
+/** Promessa de publicar sozinho no futuro ("eu mesmo faço a publicação", "publico sozinho"). */
+const PUBLISH_PROMISE =
+  /\beu\s+mesm[oa]\s+(?:fa[çc]o|vou\s+fazer|farei|cuido\s+d)\w*\s+(?:a\s+)?publica|\b(?:eu\s+)?(?:publico|posto|vou\s+publicar|vou\s+postar|j[áa]\s+publico)\b[^.!?]{0,30}\bsozinh|\bassim\s+que\b[^.!?]{0,120}\b(?:eu\s+)?(?:publico|posto|fa[çc]o\s+a\s+publica[çc][ãa]o|vou\s+publicar)\b|\bsai\s+publicad[oa]\s+(?:sozinh|automaticamente)/i;
+
+const OFFER_ERROR = /promete (.+?), que n[ãa]o est[áa] nas ofertas cadastradas/i;
+const ACTION_NAME: Record<string, string> = {
+  editar_legenda: "mudar a legenda",
+  editar_post: "mudar o post",
+  trocar_musica: "trocar a música",
+  mudar_estilo: "mudar o estilo",
+  mudar_formato: "mudar o formato",
+  refazer_cena: "refazer a cena",
+  aprovar_post: "aprovar o post",
+  publicar_agora: "publicar o post",
+  reagendar_post: "reagendar o post",
+  rejeitar_post: "rejeitar o post",
+  criar_rascunho_post: "pedir o post à Nina",
+  aprovar_resposta: "preparar a resposta",
+  adicionar_conhecimento: "cadastrar isso",
+  definir_autonomia: "mudar a autonomia",
+};
+
+/** O que aconteceu de verdade, em uma frase, a partir do erro da ferramenta (sem instrução interna). */
+export function failedActionLine(tool: string, erro: string, args?: string): string {
+  const offer = OFFER_ERROR.exec(erro);
+  if (offer) {
+    // O rótulo da trava é genérico ("% off"): o trecho do pedido ("50% off") lê melhor.
+    const asked = /\d+\s?%\s?(?:off|de desconto)?/i.exec(args ?? "")?.[0];
+    const what = (offer[1].includes("%") && asked ? asked : offer[1]).trim();
+    return `Não pus “${what}” na legenda porque ${what} não está nas suas ofertas cadastradas. Quer cadastrar essa oferta?`;
+  }
+  const why = (/…$/.test(erro.trim()) ? "" : erro)
+    .split(/;\s*/)[0]
+    .replace(/\b(?:use|chame)\b.*$/i, "")
+    .replace(/\s*[:,]\s*$/, "")
+    .trim();
+  const clean = isToolTalkLoose(why) ? "" : why;
+  const action = ACTION_NAME[tool] ?? "fazer isso";
+  return clean ? `Não consegui ${action}: ${clean}.`.replace(/\.\.$/, ".") : `Não consegui ${action} agora, nada mudou.`;
+}
+const isToolTalkLoose = (t: string) => /`|\b[a-z]+_[a-z][a-z_]*\b/.test(t.replace(/https?:\/\/\S+/g, " ").replace(/#[\p{L}\p{N}_]+/gu, " "));
+
+const PUBLISH_DONE = /^(aprovar_post|publicar_agora|reagendar_post)$/;
+
+/**
+ * C01/C04: tira do texto a frase que afirma sucesso sem lastro nas ferramentas DESTE turno.
+ * - Ferramenta de escrita em erro (e nenhuma igual deu certo): a frase de "feito" que fala do objeto dela
+ *   (ou qualquer "feito", se nada de escrita deu certo nem está no cartão) sai, e o motivo real entra.
+ * - "Eu mesmo faço a publicação" só fica se aprovar/publicar/reagendar rodou de verdade agora.
+ * `pendingCard`: há cartão esperando (o "feito" antes do toque é com dropPrematureDone).
+ */
+export function dropFailedClaims(text: string, calls: TurnCall[], pendingCard = false): string {
+  const writes = calls.filter((c) => isWriteTool(c.name));
+  const ok = writes.filter((c) => c.status === "confirmada");
+  const anyBacked = ok.length > 0 || pendingCard || writes.some((c) => c.status === "aguardando_confirmacao");
+  const failed = writes.filter((c) => c.status === "erro" && !ok.some((o) => o.name === c.name));
+  const published = ok.some((c) => PUBLISH_DONE.test(c.name));
+  if (!failed.length && (published || !PUBLISH_PROMISE.test(text))) return text;
+  const failedArgs = failed.flatMap((c) => {
+    const m = OFFER_ERROR.exec(c.resultSummary ?? "");
+    return m ? [m[1].trim().toLowerCase()] : [];
+  });
+  const unbacked = (s: string) => {
+    if (!published && PUBLISH_PROMISE.test(s)) return true;
+    if (!failed.length || !ACTION_CLAIM.test(s)) return false;
+    // "Não consegui adicionar…", "Se quiser, coloco…", "Quer que eu…?" não são alegação.
+    if (/\?\s*$/.test(s)) return false;
+    const at = ACTION_CLAIM.exec(s)?.index ?? 0;
+    if (CLAIM_NEGATED.test(s.slice(Math.max(0, at - 40), at))) return false;
+    if (!anyBacked) return true;
+    const low = s.toLowerCase();
+    return failed.some((c) => CALL_OBJECT[c.name]?.test(s)) || failedArgs.some((a) => low.includes(a));
+  };
+  let dropped = false;
+  let promiseDropped = false;
+  const out = text
+    .split("\n")
+    .map((line) =>
+      line
+        .split(/(?<=[.!?…])[ \t]+/)
+        .filter((s) => {
+          if (!s.trim() || !unbacked(s)) return true;
+          if (!published && PUBLISH_PROMISE.test(s)) promiseDropped = true;
+          else dropped = true;
+          return false;
+        })
+        .join(" "),
+    )
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  const lines: string[] = [];
+  // O motivo real: quando a alegação saiu ou o texto nem fala do problema (ex.: oferta não cadastrada).
+  for (const c of failed) {
+    const erro = c.resultSummary ?? "";
+    const offer = OFFER_ERROR.test(erro);
+    if (dropped || (offer && !/oferta/i.test(out))) {
+      const line = failedActionLine(c.name, erro, c.args);
+      if (!lines.includes(line)) lines.push(line);
+    }
+  }
+  // O "como vai ser" só quando há post novo neste turno (fora disso, a frase sem lastro só sai).
+  if (promiseDropped && calls.some((c) => c.name === "criar_rascunho_post")) lines.push("Quando ele ficar pronto, mando a prévia aqui; ele só sai depois que você aprovar.");
+  if (!lines.length) return out || text;
+  // Elogio ao resultado ("Ficou ótimo!") de uma ação que não aconteceu também sai.
+  const rest = dropped ? out.replace(/(?:^|\s)(?:ficou|t[áa]|est[áa])\s+(?:[óo]tim[oa]|lind[oa]|top|show|perfeit[oa]|demais)[^.!?]*[.!]/gi, "").trim() : out;
+  // O motivo real vai no fim (é o próximo passo), a não ser que o texto já termine perguntando algo.
+  return /\?\s*$/.test(rest) ? [lines.join(" "), rest].join("\n\n") : [rest, lines.join(" ")].filter(Boolean).join("\n\n");
+}
+
+/** C05: na resposta sobre narração, frase que culpa o Facebook/a Página sai (narração não depende dela). */
+export function dropFacebookFromNarration(text: string, question: string, calls: TurnCall[]): string {
+  if (!/narra/i.test(question) || calls.some((c) => c.name === "trocar_musica")) return text;
+  const blame = /\b(facebook|p[áa]gina\s+do\s+face\w*)\b/i;
+  if (!blame.test(text)) return text;
+  const out = text
+    .split("\n")
+    .map((l) =>
+      l
+        .split(/(?<=[.!?…])[ \t]+/)
+        .filter((x) => !blame.test(x))
+        .join(" "),
+    )
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return out || "A narração sai no Reel com a voz do personagem ativo, configurado no Estúdio. Sem personagem com voz, o Reel fica só com a legenda.";
 }
 
 // ---------- Pedido sensível (segredo / injeção): responde sem ferramentas ----------

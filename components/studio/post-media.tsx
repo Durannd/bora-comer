@@ -65,6 +65,16 @@ export function PostThumb({ a, className, badge = true }: { a: PostActions; clas
       ) : (
         <SlideThumb slide={feedSlides[0]} aspect={feedAspect} resolve={resolveMedia} className="h-full w-full" />
       );
+  } else if (firstTake?.url) {
+    // F5: a miniatura é a 1ª cena de mídia (o produto), não o quadro de 0,5 s do Reel pronto: quase todos
+    // abrem com o personagem e a Agenda parecia ter o mesmo vídeo repetido.
+    content =
+      firstTake.kind === "video" ? (
+        <video src={withTime(firstTake.url, firstTake.start)} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={firstTake.url} alt="" loading="lazy" className="h-full w-full object-cover" />
+      );
   } else if (post.render.status === "pronto" && post.render.url) {
     content = (
       <video
@@ -76,14 +86,6 @@ export function PostThumb({ a, className, badge = true }: { a: PostActions; clas
         className="h-full w-full object-cover"
       />
     );
-  } else if (firstTake?.url) {
-    content =
-      firstTake.kind === "video" ? (
-        <video src={withTime(firstTake.url, firstTake.start)} muted playsInline preload="metadata" className="h-full w-full object-cover" />
-      ) : (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={firstTake.url} alt="" loading="lazy" className="h-full w-full object-cover" />
-      );
   } else {
     content = <div className="grid h-full place-items-center text-xs text-white/70">Sem mídia</div>;
   }

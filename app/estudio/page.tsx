@@ -95,7 +95,10 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
   const pending = posts?.filter((p) => p.status === "aprovacao") ?? [];
   const scheduled = (posts?.filter((p) => p.status === "agendado") ?? []).sort((a, b) => a.scheduledFor - b.scheduledFor);
   const calendarPosts =
-    posts?.filter((p) => p.status === "agendado" || p.status === "publicado" || (p.status === "aprovacao" && p.scheduledFor >= now)) ?? [];
+    posts?.filter(
+      (p) =>
+        p.status === "agendado" || p.status === "publicando" || p.status === "publicado" || (p.status === "aprovacao" && p.scheduledFor >= now),
+    ) ?? [];
   // Contagem da Agenda: posts desta semana (agendados, publicados e sugeridos esperando OK), como a grade abre.
   const thisWeek = bucketWeek(calendarPosts, weekStart(now)).reduce((s, d) => s + d.items.length, 0);
   const shared = { business, ig, profileText, openPostId, onOpenPost: openPost };

@@ -144,7 +144,12 @@ export function usePostActions(post: PostRow, { ig, handle, brandKit }: { ig: Ig
     approve,
     saveCaption: () => run(() => updateDraft({ postId: post._id, caption }), "Legenda salva"),
     reject: () => run(() => rejectMut({ postId: post._id }), "Post rejeitado"),
-    publishNow: () => run(() => publishNowMut({ postId: post._id }), "Publicação enviada"),
+    publishNow: () =>
+      run(async () => {
+        const warning = await publishNowMut({ postId: post._id });
+        if (warning) toast.warning(`Publicação enviada. Atenção: ${warning}`, { duration: 8000 });
+        else toast.success("Publicação enviada");
+      }),
     reschedule,
     unschedule: () => run(() => unscheduleMut({ postId: post._id }), "Desagendado: o post voltou para esperando você"),
     renderVideo: () => void reel.render(),

@@ -354,14 +354,13 @@ describe("T5: falhas de produção no Telegram", () => {
     await linkAsGuest(t, ids);
     await send(t, msg({ text: "troca o pao para pao de brioche" }));
     await drain(t);
-    const card = (await t.run((ctx) => ctx.db.query("chatMessages").collect())).filter((m) => m.pendingAction).at(-1)!.pendingAction!;
-    expect(card.label).toMatch(/“[^”]*batata,?” → “[^”]*brioche,?”/);
-    await send(t, click(w.confirmData()!));
-    await drain(t);
+    // QA-T6: direto, sem cartão: o antes → depois e o texto novo na própria resposta.
+    expect(w.confirmData()).toBeUndefined();
     const caption = (await t.run((ctx) => ctx.db.get(ids.pending)))!.caption;
     expect(caption).toBe(CAPTION.replace("pão de batata", "pão de brioche"));
+    expect(w.texts(YUKI).at(-1)).toMatch(/“[^”]*batata,?” → “[^”]*brioche,?”/);
     expect(w.texts(YUKI).at(-1)).toMatch(/Ficou assim: “Smash duplo na chapa com pão de brioche/);
-    expect(w.buttons().slice(-2)).toEqual(["Aprovar e publicar", "Editar no app"]);
+    expect(w.buttons().slice(-3)).toEqual(["Aprovar", "Ver prévia", "Mudar mais"]);
   });
 
   it("9 · legenda inteira nova num pedido pontual não passa (o modelo é mandado fazer a troca pontual)", async () => {
@@ -379,8 +378,7 @@ describe("T5: falhas de produção no Telegram", () => {
     await linkAsGuest(t, ids);
     await send(t, msg({ text: "troca o pao para pao de brioche" }));
     await drain(t);
-    await send(t, click(w.confirmData()!));
-    await drain(t);
+    expect(w.confirmData()).toBeUndefined(); // QA-T6: direto
     const caption = (await t.run((ctx) => ctx.db.get(ids.pending)))!.caption;
     expect(caption).toContain("cheddar derretido");
     expect(caption).toContain("pão de brioche");
@@ -401,8 +399,7 @@ describe("T5: falhas de produção no Telegram", () => {
     await linkAsGuest(t, ids);
     await send(t, msg({ text: "tira o brioche, põe pão selado na chapa" }));
     await drain(t);
-    await send(t, click(w.confirmData()!));
-    await drain(t);
+    expect(w.confirmData()).toBeUndefined(); // QA-T6: direto
     const p = (await t.run((ctx) => ctx.db.get(ids.pending)))!;
     expect(p.rationale).toBe("Post do dia.");
   });

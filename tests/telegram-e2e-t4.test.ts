@@ -236,20 +236,20 @@ describe("T4: fluxo de postagem no Telegram", () => {
     expect((await t.run((ctx) => ctx.db.get(ids.pending)))?.status).toBe("aprovacao");
   });
 
-  it("legenda trocada pelo chat: Feito vem com o botão Aprovar (o próximo passo)", async () => {
+  // QA-T6: editar o rascunho é direto (sem cartão): o antes e depois e os botões Aprovar / Ver prévia / Mudar mais.
+  it("legenda trocada pelo chat: direto, com o botão Aprovar (o próximo passo)", async () => {
     const { t, ids } = await setup();
     const w = mockWorld([
       () => [call("editar_legenda", { post_id: ids.pending, legenda: "Smash duplo hoje, a partir das 11h30. Peça pelo WhatsApp!" })],
-      () => [text("Posso trocar a legenda do Smash da semana?")],
+      () => [text("Pronto!")],
     ]);
     await linkAsGuest(t, ids);
     await send(t, msg({ text: "muda a legenda do smash, coloca q abre 11h30" }));
     await drain(t);
-    await send(t, click(w.confirmData()!));
-    await drain(t);
+    expect(w.confirmData()).toBeUndefined();
     expect((await t.run((ctx) => ctx.db.get(ids.pending)))?.caption).toMatch(/11h30/);
-    expect(w.texts().at(-1)).toMatch(/Feito: legenda trocada[\s\S]*esperando o seu OK/);
-    expect(w.buttons()).toContain("Aprovar e publicar");
+    expect(w.texts().at(-1)).toMatch(/Mudei:[\s\S]*legenda trocada/);
+    expect(w.buttons().slice(-3)).toEqual(["Aprovar", "Ver prévia", "Mudar mais"]);
   });
 
   it("agendado com promessa chega na hora: 1 aviso só, com os 3 botões, mesmo com a publicação tentada 2 vezes", async () => {

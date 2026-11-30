@@ -230,6 +230,8 @@ export type ReplyAction =
   | { kind: "quando_agora" | "quando_sugerido" | "quando_agendar"; messageId: string }
   | { kind: "negocio"; businessId: string }
   | { kind: "aprovar_post" | "editar_post" | "rejeitar_post"; postId: string }
+  // QA-T6: depois de editar pela conversa: a prévia atualizada e "o que mais mudar".
+  | { kind: "ver_previa" | "mudar_mais"; postId: string }
   // S1: resposta à sugestão de formato (o id é o próprio formato: vira o texto "Fazer carrossel"/"Manter story").
   | { kind: "formato_fazer" | "formato_manter"; format: string }
   // QA-F1: saídas do post bloqueado pela trava anti-promessa.
@@ -255,6 +257,8 @@ const PREFIX: Record<ReplyAction["kind"], string> = {
   forcar_post: "pov",
   forcar_post_final: "povf",
   sugestao: "sg",
+  ver_previa: "prv",
+  mudar_mais: "mais",
 };
 const FORMAT_IDS = ["reel", "carrossel", "foto", "post", "story"];
 

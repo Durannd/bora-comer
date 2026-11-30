@@ -360,6 +360,9 @@ export default defineSchema({
     slideImages: v.optional(v.array(v.id("_storage"))),
     // Trava de publicação (lib/guards): motivo mostrado no card; o post volta para aprovação.
     publishBlock: v.optional(publishBlockValidator),
+    // QA-T6: última edição pela conversa (reabre o cartão de aprovação já atualizado) e locução do Reel a refazer.
+    editedAt: v.optional(v.number()),
+    narrationStale: v.optional(v.boolean()),
     // F1: quem pediu a publicação (aviso de bloqueio vai SÓ para essa pessoa, nesse canal).
     publishRequest: v.optional(publishRequestValidator),
     // F1: "Publicar mesmo assim" (dono/gerente) — vale só para o texto que estava bloqueado.
@@ -647,6 +650,8 @@ export default defineSchema({
     formatChoice: v.optional(v.object({ pedido: v.string(), recomendado: v.string(), args: v.string(), aberto: v.optional(v.boolean()) })),
     // QA-T5: aviso sobre um post ("<postId>:<tipo>"): cada pessoa recebe o mesmo aviso no máximo uma vez.
     noticeKey: v.optional(v.string()),
+    // QA-T6: a resposta editou este post: os botões Aprovar / Ver prévia / Mudar mais vão junto.
+    editedPostId: v.optional(v.id("posts")),
     createdAt: v.number(),
   }).index("by_thread", ["threadId", "createdAt"]),
 

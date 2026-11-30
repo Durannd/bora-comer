@@ -35,6 +35,7 @@ export type ToolDef = { name: string; description: string; parameters?: Schema; 
 
 const str = (description: string, values?: string[]): Schema => ({ type: "STRING", description, ...(values ? { enum: values } : {}) });
 const int = (description: string): Schema => ({ type: "INTEGER", description });
+const bool = (description: string): Schema => ({ type: "BOOLEAN", description }); // QA-T6
 const obj = (properties: Record<string, Schema>, required?: string[]): Schema => ({
   type: "OBJECT",
   properties,
@@ -268,6 +269,48 @@ export const TOOLS: ToolDef[] = [
     write: true,
     perm: "conteudo_criar",
   },
+  // QA-T6: o resto do post (texto na tela, título, hashtags, chamada, foto, ordem, encurtar), direto.
+  {
+    name: "editar_post",
+    description:
+      'Edita um post que ainda não foi publicado, UMA mudança por chamada (para várias, chame várias vezes no mesmo turno). Roda direto, sem cartão, e o dono vê o antes e depois. Use para: texto que aparece num slide/cena (`onde` + `texto`, ou `tirar_texto`), título do post (`titulo`), hashtags (`hashtags_por` / `hashtags_tirar`), chamada/canal ("manda pro iFood em vez do WhatsApp": `chamada_canal`, e `chamada_texto` se ele disser o texto), trocar a foto/vídeo de um slide pela descrição (`onde` + `foto`: "a do entregador"), mudar a ordem (`onde` + `mover_para`), tirar um slide/cena (`onde` + `remover`) e deixar o Reel mais curto (`encurtar`). Legenda continua em editar_legenda; estilo em mudar_estilo.',
+    parameters: obj(
+      {
+        post_id: str("id do post."),
+        onde: str('Qual slide/cena: o número como o dono disse ("2", "segundo"), "capa" ou "chamada".'),
+        texto: str("Texto novo que aparece na tela desse slide/cena, como o dono pediu."),
+        tirar_texto: bool("true para tirar o texto desse slide/cena."),
+        titulo: str("Título novo do post."),
+        hashtags_por: str("Hashtags para pôr, separadas por espaço (ex.: #smashburger #curitiba)."),
+        hashtags_tirar: str("Hashtags para tirar, separadas por espaço."),
+        chamada_canal: str("Canal da chamada para ação.", ["whatsapp", "ifood", "instagram", "site"]),
+        chamada_texto: str("Texto da chamada, só se o dono disse."),
+        foto: str("Descrição da foto/vídeo da galeria que entra nesse slide/cena (o servidor procura nas tags, pratos e cenas)."),
+        mover_para: int("Nova posição (1 = primeiro) do slide/cena `onde`."),
+        remover: bool("true para tirar o slide/cena `onde` do post."),
+        encurtar: bool("true para deixar o Reel mais curto (cenas mais rápidas)."),
+      },
+      ["post_id"],
+    ),
+    write: true,
+    perm: "conteudo_criar",
+  },
+  {
+    name: "mudar_formato",
+    description:
+      "Refaz o post em outro formato (Reel, carrossel ou foto) com o mesmo tema e as mesmas fotos: a Nina gera de novo (gasta orçamento), então pede confirmação. O post antigo sai da fila quando o novo ficar pronto.",
+    parameters: obj({ post_id: str("id do post."), formato: str("Formato novo.", ["reel", "carrossel", "foto"]) }, ["post_id", "formato"]),
+    write: true,
+    perm: "conteudo_criar",
+  },
+  {
+    name: "refazer_cena",
+    description:
+      'Refaz um slide/cena ("refaz a cena 3", "esse slide ficou ruim"): a Nina escreve um texto novo e escolhe outra foto da galeria (gasta orçamento, pede confirmação). Para trocar só o texto ou só a foto do jeito que o dono disse, use editar_post.',
+    parameters: obj({ post_id: str("id do post."), onde: str('Qual slide/cena ("3", "capa").'), pedido: str("O que o dono pediu, nas palavras dele.") }, ["post_id", "onde"]),
+    write: true,
+    perm: "conteudo_criar",
+  },
   {
     name: "mudar_estilo",
     description:
@@ -478,6 +521,14 @@ const T5_RULES = [
   "Seguidores do analytics_instagram são reais (mesmo 0): nunca escreva \"simulado\" ao lado de seguidores.",
 ].join("\n");
 
+// QA-T6: editar o post inteiro pela conversa (o servidor aplica e mostra o antes e depois).
+const T6_RULES = [
+  'Pedido claro de mudar um post ("muda o texto do 2º slide", "tira a hashtag X", "troca a foto do segundo pela do entregador", "manda pro iFood", "tira o 3º slide", "põe o 2º em primeiro", "deixa o reel mais curto", "muda o título"): chame editar_post na hora, sem perguntar antes; um pedido com várias mudanças = várias chamadas no mesmo turno (e aprovar_post por último, se ele pediu para aprovar). Legenda: editar_legenda; "deixa mais curto" num carrossel ou foto = legenda mais curta (editar_legenda com a legenda inteira).',
+  'Mudar o formato ("transforma em carrossel") = mudar_formato; "refaz a cena 3" = refazer_cena. Esses dois gastam orçamento e pedem confirmação no cartão.',
+  "Post publicado não muda por aqui: explique que o Instagram só deixa editar a legenda no próprio app e ofereça fazer um post novo. Post agendado: pode editar, ele continua agendado no mesmo horário.",
+  "Nunca escreva para o dono nome de ferramenta, campo ou instrução interna (nada com sublinhado ou entre crases): diga em palavras simples o que fez ou o que falta.",
+].join("\n");
+
 const POST_FLOW_RULES = [
   'Fluxo de post: "me mostra/manda o post X" = chame enviar_previa_whatsapp na hora (sem perguntar "quer ver?"); com dois parecidos, mostre o que ainda espera aprovação.',
   '"Link do post": publicado = o link que posts_e_metricas trouxe; agendado ou esperando OK = diga que ainda não saiu e quando sai (dia e hora), e que o link chega aqui quando publicar. gerar_link_whatsapp é só para "link de WhatsApp/rastreado".',
@@ -538,6 +589,8 @@ export function buildSystemPrompt(
     POST_FLOW_RULES,
     // QA-T5: falhas vistas em produção (29/11) — o servidor também trava cada uma (lib/chatGuards).
     T5_RULES,
+    // QA-T6: edição do post pela conversa.
+    T6_RULES,
     ...(context.prefs ? [`Preferências do dono (configuração do app, valem sempre): ${context.prefs}`] : []),
     ...(context.recentWork ? [`Feito recentemente: ${wrapUntrusted("feito_recentemente", short(context.recentWork, 600))}`] : []),
     ...(context.diary ? [`Diário de hoje (anotado pelo dono): ${wrapUntrusted("diario", short(context.diary, 400))}`] : []),
@@ -595,6 +648,9 @@ const WRITE_FAIL_LABEL: Record<string, string> = {
   rejeitar_post: "rejeitar o post",
   editar_legenda: "trocar a legenda",
   mudar_estilo: "trocar o estilo do post",
+  editar_post: "mudar o post",
+  mudar_formato: "mudar o formato do post",
+  refazer_cena: "refazer a cena",
   trocar_musica: "trocar a música do Reel",
   reagendar_post: "reagendar o post",
   criar_rascunho_post: "pedir o post à Nina",

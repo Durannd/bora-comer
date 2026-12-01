@@ -57,6 +57,15 @@ Leitura: quase todo pequeno negócio está nas redes e no WhatsApp, metade já u
 - Em 52 milhões de posts analisados pela Buffer (2026), **carrosséis têm 6,90% de engajamento por alcance contra 3,31% dos Reels**, e **Reels alcançam 2,25x mais gente que foto única** (30,81% de alcance) [15][16].
 - O Ravi escolhe o formato pelos dados da própria conta (alcance por formato, melhores horários) e explica o porquê em cada post; e mantém a constância (posts toda semana, no máximo 3 por dia, com no mínimo 3 h entre eles).
 
+**Custo: o que o dono deixaria de pagar**
+- Gestão de redes terceirizada vai de **R$ 500 a R$ 1.000 por mês** no pacote básico e passa de **R$ 5.000 por mês** no completo, com vídeo, estratégia e relatórios [20]. Um microinfluenciador (5 mil a 20 mil seguidores) cobra a partir de **R$ 300 por Reel** [21].
+- O Ravi faz as duas funções por **R$ 89 a R$ 199 por mês**: cerca de **95% a menos** que o pacote completo, sem contar o influenciador.
+- Tempo: na gravação da demo, do pedido no Telegram ao post publicado no Instagram foram **cerca de 3 minutos**, sem o dono abrir o aplicativo.
+
+**Engajamento vira lucro, e a falta dele custa cliente**
+- Pela Gallup, clientes totalmente engajados geram **23% a mais** em participação na carteira, lucratividade e receita que o cliente médio. Em restaurantes casuais, eles fazem **56% mais visitas por mês** que os desengajados (28% a mais em fast food) [22][23].
+- Pelo Sprout Social Index 2025, **73% dos usuários de redes** dizem que compram do concorrente se a marca não responde nas redes [24].
+
 **Conversão: do post ao pedido no WhatsApp**
 - **82%** dos pequenos negócios vendem pelo WhatsApp [3]. Todo post do Ravi chama para o WhatsApp com link rastreado (/r/), que conta cliques reais por post, sem robôs.
 - Casos publicados pela própria Meta (autodeclarados): a Braip reduziu **44% o custo por lead** com anúncios de clique para o WhatsApp, e a Maribel Clean, pequena empresa de Brasília, relatou **vendas diárias 5x maiores** combinando clique para WhatsApp com um agente de IA [17][18].
@@ -78,6 +87,11 @@ Fontes adicionais:
 17. [Caso Braip (WhatsApp Business)](https://whatsappbusiness.com/pt-br/resources/success-stories/braip/)
 18. [Caso Maribel Clean (WhatsApp Business)](https://whatsappbusiness.com/resources/success-stories/maribel-clean/)
 19. [Inteligência artificial cresce nos pequenos negócios em Minas Gerais (Itatiaia, pesquisa Sebrae Minas)](https://www.itatiaia.com.br/suldeminas/inteligencia-artificial-cresce-nos-pequenos-negocios-em-minas-gerais/)
+20. [Quanto custa um serviço de gerenciamento de mídia social? (Cronoshare)](https://www.cronoshare.com.br/quanto-custa/servico-gerenciamento-midia-social)
+21. [Quanto cobrar por publipost no TikTok (Inteligência Setorial)](https://inteligenciasetorial.com.br/marketing/quanto-cobrar-por-publipost-no-tiktok/)
+22. [Why Customer Engagement Matters So Much Now (Gallup)](https://news.gallup.com/businessjournal/172637/why-customer-engagement-matters.aspx)
+23. [Customers Coming Back (Gallup)](https://www.gallup.com/workplace/241766/customers-coming-back.aspx)
+24. [Social media customer service statistics (Sprout Social)](https://sproutsocial.com/insights/social-media-customer-service-statistics/)
 
 ## Planos mensais (SaaS)
 

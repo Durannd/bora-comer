@@ -66,6 +66,15 @@ Leitura: quase todo pequeno negócio está nas redes e no WhatsApp, metade já u
 - Pela Gallup, clientes totalmente engajados geram **23% a mais** em participação na carteira, lucratividade e receita que o cliente médio. Em restaurantes casuais, eles fazem **56% mais visitas por mês** que os desengajados (28% a mais em fast food) [22][23].
 - Pelo Sprout Social Index 2025, **73% dos usuários de redes** dizem que compram do concorrente se a marca não responde nas redes [24].
 
+**Perda invisível: o que o dono perde sem perceber** (estimativa nossa, hamburgueria de R$ 50 mil/mês, ticket de R$ 45)
+- **Quem procura e não se convence.** O Instagram é a principal fonte de busca de restaurantes para 69% dos brasileiros, e 70,2% já foram a um depois de vê-lo lá [25]. O Google é a principal ferramenta de busca de bares e restaurantes [26]. Com perfil completo, os clientes têm **70% mais chance de visitar** [27]. Se 60 clientes novos por mês chegam pela busca com perfil parado, completar e manter o perfil traria cerca de 42 a mais: **R$ 1.900 a 2.800/mês**. Fórmula: clientes novos vindos da busca × 0,7 × ticket × visitas por cliente.
+- **Avaliação e comentário sem resposta.** 73% compram do concorrente quando a marca não responde [24]. Com 30 avaliações e perguntas por mês e 76% sem resposta, são cerca de 17 clientes perdidos: **~R$ 750/mês**.
+- **Nota mais baixa por não responder.** São 0,12 estrela × 5% a 9% por estrela: **R$ 300 a 540/mês** [13][14].
+- **Total conservador: R$ 3.000 a 4.100/mês (6% a 8% do faturamento)**, contra R$ 199 do plano Profissional.
+- O "70% mais chance" vem do Google e compara perfil completo com incompleto. Os 60 clientes vindos da busca são uma suposição nossa; no Ravi, os links /r/ e os dados do Instagram medem o número real.
+
+**Retorno estimado para o mesmo negócio:** economia de cerca de R$ 1.900/mês (social media de R$ 1.500 + 2 Reels com influenciador a R$ 300, contra R$ 199); +R$ 300 a 540 com as avaliações respondidas; cerca de R$ 900 em pedidos pelo link rastreado (exemplo: 20 pedidos × R$ 45). **Total: ~R$ 3.100 a 3.340/mês, cerca de 16 vezes o plano**, além de cerca de 26 h/mês devolvidas ao dono (6 h/semana em redes, VerticalResponse 2012) [28].
+
 **Conversão: do post ao pedido no WhatsApp**
 - **82%** dos pequenos negócios vendem pelo WhatsApp [3]. Todo post do Ravi chama para o WhatsApp com link rastreado (/r/), que conta cliques reais por post, sem robôs.
 - Casos publicados pela própria Meta (autodeclarados): a Braip reduziu **44% o custo por lead** com anúncios de clique para o WhatsApp, e a Maribel Clean, pequena empresa de Brasília, relatou **vendas diárias 5x maiores** combinando clique para WhatsApp com um agente de IA [17][18].
@@ -92,6 +101,10 @@ Fontes adicionais:
 22. [Why Customer Engagement Matters So Much Now (Gallup)](https://news.gallup.com/businessjournal/172637/why-customer-engagement-matters.aspx)
 23. [Customers Coming Back (Gallup)](https://www.gallup.com/workplace/241766/customers-coming-back.aspx)
 24. [Social media customer service statistics (Sprout Social)](https://sproutsocial.com/insights/social-media-customer-service-statistics/)
+25. [Instagram é decisivo para clientes escolherem restaurantes (CNN Brasil, pesquisa Brazil Panels 2025)](https://www.cnnbrasil.com.br/viagemegastronomia/gastronomia/instagram-e-decisivo-para-clientes-escolherem-restaurantes-diz-pesquisa/)
+26. [Média de avaliações de restaurantes no Google (Meio & Mensagem, estudo Abrasel/Harmo/Reclame Aqui 2025)](https://www.meioemensagem.com.br/marketing/media-avaliacoes-restaurantes-google)
+27. [Dicas para melhorar o ranking local no Google (Ajuda do Perfil da Empresa no Google)](https://support.google.com/business/answer/10515606)
+28. [How Much Time, Money Do Small Businesses Spend on Social Media? (VerticalResponse, 2012)](https://verticalresponse.com/?p=7979)
 
 ## Planos mensais (SaaS)
 

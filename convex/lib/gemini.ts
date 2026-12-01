@@ -216,3 +216,15 @@ export async function geminiGrounded(
   }
   throw last instanceof Error ? last : new GeminiError("Falha na busca.", false);
 }
+
+/**
+ * Texto honesto para o dono quando a resposta do copiloto falha: cota (429), serviço de IA fora (sem
+ * créditos/402, chave recusada ou ausente, 5xx, demora) ou, no resto, o aviso genérico.
+ */
+export function copilotErrorText(error: unknown): string {
+  if (!(error instanceof GeminiError)) return "Tive um problema para responder agora. Tente de novo em instantes.";
+  if (/cota|429/i.test(error.message)) return "A cota do Gemini acabou por agora. Tente de novo em alguns minutos.";
+  if (/HTTP (402|5\d\d)|n[ãa]o foi aceita|n[ãa]o configurada|demorou|n[ãa]o retornou|sem corpo/i.test(error.message))
+    return "O serviço de IA está indisponível agora; tente de novo em alguns minutos.";
+  return "Tive um problema para responder agora. Tente de novo em instantes.";
+}

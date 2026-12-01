@@ -50,7 +50,7 @@ import { listSignals, signalStats } from "./signals";
 import { listData as listTrends } from "./trends";
 import { cacheFor, RADAR_SCOPE } from "./research";
 import { latestData as veraLatest } from "./vera";
-import { GEMINI_MODEL, GeminiError, geminiJson, hasGemini, isRetryable } from "./lib/gemini";
+import { copilotErrorText, GEMINI_MODEL, GeminiError, geminiJson, hasGemini, isRetryable } from "./lib/gemini";
 import { weekComparison, type StatsWithRatings as ReputationStats } from "./lib/stats";
 import { liftLabel } from "./lib/learning";
 import {
@@ -268,7 +268,11 @@ import {
   temaSemFormato,
   type Biblioteca,
   type FormatChoice,
+  characterFormat,
+  skipsFormatQuestion,
 } from "./lib/formatAdvice";
+import { normalizeConfig } from "./lib/characterCatalog";
+import { pickCharacter } from "./lib/reelCharacter";
 
 type ToolCall = NonNullable<Doc<"chatMessages">["toolCalls"]>[number];
 type PendingAction = NonNullable<Doc<"chatMessages">["pendingAction"]>;
@@ -1283,7 +1287,9 @@ async function describeWrite(
       // Revalidação no clique: chegam os args já montados (com `extras`), e não os do modelo.
       const prev = args.extras && typeof args.extras === "object" ? (args.extras as Record<string, unknown>) : {};
       const prevText = (k: string) => (typeof prev[k] === "string" ? (prev[k] as string).trim() : "");
-      const formato = s("formato") || prevText("formatoPedido");
+      const comPersonagem = args.com_personagem === true || prev.comPersonagem === true;
+      // F13: o personagem só aparece em Reel. Sem formato (ou Reel/story) vai Reel direto, sem perguntar.
+      const formato = s("formato") || prevText("formatoPedido") || (comPersonagem ? "reel" : "");
       if (formato && !["reel", "carrossel", "post", "story"].includes(formato))
         return { erro: "formato inválido (reel, carrossel, post ou story)" };
       if (formato) {
@@ -1291,7 +1297,7 @@ async function describeWrite(
         if (FORMAT_OF[formato]) extras.format = FORMAT_OF[formato];
         // S1: story não é formato de post. Vira o mais perto que a biblioteca permite (Reel curto com
         // vídeo, senão post de foto), e o cartão diz isso (nunca "criei o story").
-        if (formato === "story") extras.format = storyTarget(libraryOf(media));
+        if (formato === "story") extras.format = comPersonagem ? "reel" : storyTarget(libraryOf(media));
         label +=
           formato === "story"
             ? ` · story → ${extras.format === "reel" ? "Reel curto vertical, para compartilhar nos Stories" : "post de foto, para repostar nos Stories"}`
@@ -1321,9 +1327,29 @@ async function describeWrite(
         extras.objetivo = objetivo;
         label += ` · objetivo: ${objetivo}`;
       }
-      if (args.com_personagem === true || prev.comPersonagem === true) {
+      if (comPersonagem) {
         extras.comPersonagem = true;
-        label += " · com gente aparecendo";
+        const fmt = characterFormat(formato);
+        if (fmt.format) extras.format = fmt.format;
+        // Personagem do Estúdio (desenhado pela plataforma, nunca foto): o citado ("o 4", "Seu Bora") ou o ativo.
+        const chars = await db
+          .query("characters")
+          .withIndex("by_business", (q) => q.eq("businessId", businessId))
+          .take(16);
+        const cited = (s("personagem") || prevText("personagemCitado")).slice(0, 60);
+        if (cited) extras.personagemCitado = cited;
+        const named = pickCharacter(
+          chars.map((c) => ({ id: c._id as string, name: normalizeConfig(c.config).name, active: c.active })),
+          [cited, tema].filter(Boolean).join(" "),
+        );
+        if (!named.pick) label += " · com o personagem (crie um em Posts → Personagem para ele aparecer)";
+        else {
+          if (named.named && !named.pick.active) extras.characterId = named.pick.id;
+          label += named.missing
+            ? ` · não achei o personagem ${named.missing}: vai o ativo, “${short(named.pick.name, 40)}”`
+            : ` · com o personagem “${short(named.pick.name, 40)}”`;
+        }
+        if (fmt.aviso) label += `\n\n⚠️ ${fmt.aviso}`;
       }
       if (Object.keys(extras).length) out.extras = extras;
       // Já feito: roteiro da mesma tendência/insight nos últimos dias não vira outro cartão.
@@ -2180,6 +2206,8 @@ export const runJob = internalAction({
           const fmt = extras?.format;
           postId = await ctx.runAction(internal.nina.generate, {
             businessId,
+            ...(extras?.comPersonagem === true && (fmt === undefined || fmt === "reel") ? { withCharacter: true } : {}),
+            ...(typeof extras?.characterId === "string" ? { characterId: extras.characterId as Id<"characters"> } : {}),
             trendId: (args.tendencia_id as Id<"trends">) || undefined,
             insightId: (args.insight_id as Id<"insights">) || undefined,
             brief: briefWithExtras(args.tema as string | undefined, extras),
@@ -2414,7 +2442,7 @@ function briefWithExtras(tema: string | undefined, extras: Record<string, unknow
   if (extras?.fotosDescricao) notes.push(`usar as fotos: ${String(extras.fotosDescricao)}`);
   if (Array.isArray(extras?.mediaIds) && extras.mediaIds.length)
     notes.push(`usar as mídias escolhidas pelo dono (${extras.mediaIds.length})`);
-  if (extras?.comPersonagem) notes.push("com gente/personagem aparecendo");
+  if (extras?.comPersonagem) notes.push("com o personagem da marca do Estúdio aparecendo, desenhado pela plataforma");
   const text = [tema?.trim(), notes.length ? `(${notes.join("; ")})` : ""].filter(Boolean).join(" ");
   return text ? text.slice(0, 400) : undefined;
 }
@@ -3203,7 +3231,7 @@ async function formatSuggestionFor(
   recent: Doc<"chatMessages">[],
 ): Promise<FormatOffer | null> {
   const formato = typeof raw.formato === "string" ? raw.formato.trim() : "";
-  if (raw.formato_decidido === true) return null;
+  if (raw.formato_decidido === true || skipsFormatQuestion(raw)) return null;
   const question = recent.find((m) => m.role === "user")?.content ?? "";
   // QA-T5: sem formato dito (foto com legenda, "faz um post"), a escolha é do dono: sugestão com o dado
   // que motiva + as duas opções, e nada é gerado antes da resposta.
@@ -4780,10 +4808,7 @@ export const respond = internalAction({
       console.log(`copilot.timing total=${Date.now() - started}ms ${timing.join(" ")}`);
     } catch (error) {
       console.error("copilot.respond", (error as Error).message, timing.join(" "));
-      const friendly =
-        error instanceof GeminiError && /cota|429/i.test(error.message)
-          ? "A cota do Gemini acabou por agora. Tente de novo em alguns minutos."
-          : "Tive um problema para responder agora. Tente de novo em instantes.";
+      const friendly = copilotErrorText(error);
       await patch({ status: "erro", content: friendly });
       return;
     }

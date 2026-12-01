@@ -289,8 +289,16 @@ export const generate = internalAction({
     mediaIds: v.optional(v.array(v.id("media"))),
     objetivo: v.optional(v.string()),
     source: v.optional(postSourceValidator),
+    // F13: o dono pediu o personagem do Estúdio (renderizado pela plataforma, nunca vem de foto): Reel
+    // obrigatório e o roteiro dele entra mesmo onde a Nina o deixaria de fora. `characterId`: o citado.
+    withCharacter: v.optional(v.boolean()),
+    characterId: v.optional(v.id("characters")),
   },
-  handler: async (ctx, { businessId, trendId, insightId, brief: request, userId, format, mediaIds, objetivo, source }): Promise<Id<"posts">> => {
+  handler: async (
+    ctx,
+    { businessId, trendId, insightId, brief: request, userId, format: askedFormat, mediaIds, objetivo, source, withCharacter, characterId },
+  ): Promise<Id<"posts">> => {
+    const format = withCharacter ? "reel" : askedFormat;
     // Biblioteca vazia: avisa antes de abrir uma execução (o escritório não mostra a Nina "falhando").
     const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId, userId }));
     if (problem) throw new ConvexError(problem);
@@ -307,6 +315,9 @@ export const generate = internalAction({
         },
       );
       const recent: Doc<"posts">[] = await ctx.runQuery(internal.reports.recentPosts, { businessId });
+      // F13: nome do negócio e dos personagens não são assunto ("Reel com o personagem 4 apresentando o Bora Comer").
+      const characterNames = (await ctx.runQuery(internal.characters.namesFor, { businessId })).map((c) => c.name);
+      const notTheme = [business.name, ...characterNames];
       // F5: horário ocupado = agendados, publicados e os sugeridos na fila (dos últimos 40, não só 8).
       const occupied = takenTimes(posts, "", { queue: true });
       const trend = trendId ? trends.find((t) => t._id === trendId) : undefined;
@@ -340,7 +351,8 @@ export const generate = internalAction({
       const rootOf = (id: string) => rootById.get(id) ?? id;
       const use = recentUse(posts, now, rootOf);
       const themeHint = request?.trim() ? themeCore(request.replace(/\s+/g, " ").trim().slice(0, 200)) : undefined;
-      const isTheme = (m: Doc<"media">) => Boolean(themeHint) && mentionsTheme(mediaText(m), themeHint!);
+      const themeReal = Boolean(themeHint) && hasTheme(themeHint!, notTheme);
+      const isTheme = (m: Doc<"media">) => themeReal && mentionsTheme(mediaText(m), themeHint!, notTheme);
       const library = (
         chosen.length ? chosen : soldOutLast(pickCandidates(rankForRotation(ready, now), use, now, { isTheme, rootOf }), acabou, mediaText)
       ).slice(0, 24);
@@ -371,7 +383,7 @@ export const generate = internalAction({
                 : `Post de destaque do ${isFoodNiche(business.niche) ? "prato" : "produto ou serviço"} mais elogiado`;
       // F2a (L01): o tema pedido manda. Sem mídia nem item do cardápio que sirva, a Nina pergunta em vez de
       // trocar o assunto em silêncio ("pão de queijo" virava "Terça do Smash").
-      const themeAsked = asked && hasTheme(asked) && !directed && !trend && !insight && !chosen.length ? themeCore(asked) : undefined;
+      const themeAsked = asked && hasTheme(asked, notTheme) && !directed && !trend && !insight && !chosen.length ? themeCore(asked) : undefined;
       const preferFonte: Fato["fonte"] | undefined = rival
         ? "concorrentes"
         : source?.kind === "vera"
@@ -445,6 +457,8 @@ export const generate = internalAction({
         source?.kind === "contra_ataque" ? "contra_ataque" : source?.kind === "vera" ? "vera" : source?.kind === "nutricao" ? "nutricao" : "dono";
       const plan = applyFormatChoice(funnel, format, dossie.instagram?.melhorFormato, library.length, chooser);
       await ctx.runMutation(internal.runs.log, { runId, line: `Formato: ${plan.reason}` });
+      if (withCharacter && plan.format !== "reel")
+        await ctx.runMutation(internal.runs.log, { runId, line: "Personagem pedido, mas o Reel precisa de 3 mídias na biblioteca: este post sai sem ele" });
       // Playbook: só os princípios que casam com o formato escolhido, o objetivo e a origem do post.
       const playbook = selectPrinciples({
         format: plan.format,
@@ -463,7 +477,8 @@ export const generate = internalAction({
           script = await geminiJson<Script>({
             system: `Você é Nina, social media sênior do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). Público: ${business.audience}. Tom: ${business.tone}. Objetivo: ${business.goal}.${objetivo ? ` Objetivo DESTE post: ${cut(objetivo, 300)}.` : ""} CTAs disponíveis: ${JSON.stringify(business.ctas)}.
 ${brandKitPrompt(business.brandKit) ? `${brandKitPrompt(business.brandKit)}\nA legenda segue a voz e as regras da identidade (as regras de Faça valem mais que o formato padrão: se uma pede como a legenda termina, ela termina exatamente assim, depois do CTA); nos takes, prefira as mídias que combinam com o estilo de foto da casa.\n` : ""}REGRAS ANTI-SLOP: monte o conteúdo SOMENTE com as mídias da biblioteca (referencie pelo índice "media"); nunca proponha imagem ou vídeo gerado por IA; NUNCA prometa desconto, cupom, brinde, "ganhe", frete grátis, "sem taxa"/"sem comissão" ou prazo que não esteja nas OFERTAS VIGENTES abaixo; nada de "link na bio" se o CTA for WhatsApp (use o número); nada de clichês ("venha conferir", "não perca"). O gancho precisa funcionar nos 3 primeiros segundos e conversar com o público local. Mídia com "problemas" técnicos (borrada, escura, baixa_resolucao, torta, estourada) só entra se for a única que mostra o assunto; havendo outra boa do mesmo assunto, use a boa. Mídia com "origem" de arte de fundo nunca é prova do produto.
-${themeAsked ? `TEMA PEDIDO PELO DONO (manda): "${cut(themeAsked, 120)}". Dia, horário ou ocasião ("pra sexta à noite") dizem quando postar, não são o assunto. Título, gancho e legenda são sobre esse assunto, com essas palavras; NUNCA troque por outro prato, produto ou oferta. temaAtendido: true se alguma mídia da biblioteca (descrição, tags ou itens) ou item do cardápio serve a esse assunto; false se não há nada que mostre isso (o sistema pergunta ao dono se ele quer mandar uma foto ou trocar de tema).
+${withCharacter ? `PERSONAGEM DA MARCA: o dono pediu o personagem do Estúdio neste Reel. Ele é desenhado e animado pela plataforma por cima do vídeo (abre e chama para a ação); NUNCA procure foto dele na biblioteca, não descreva o personagem nas cenas e o tema não depende dele. Monte as cenas com as mídias reais da casa.${themeAsked ? "" : " Sem assunto específico: escolha o melhor ângulo pelo dossiê e pela biblioteca."}
+` : ""}${themeAsked ? `TEMA PEDIDO PELO DONO (manda): "${cut(themeAsked, 120)}". Dia, horário ou ocasião ("pra sexta à noite") dizem quando postar, não são o assunto. Título, gancho e legenda são sobre esse assunto, com essas palavras; NUNCA troque por outro prato, produto ou oferta. temaAtendido: true se alguma mídia da biblioteca (descrição, tags ou itens) ou item do cardápio serve a esse assunto; false se não há nada que mostre isso (o sistema pergunta ao dono se ele quer mandar uma foto ou trocar de tema).
 ` : ""}FORMATO OBRIGATÓRIO: ${plan.format} (objetivo: ${plan.objective}). ${plan.structure}
 Takes: use mídias DIFERENTES; o primeiro é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 2 e 3.5. overlay: texto curto na tela (até 6 palavras, pode ser vazio). caption: até 400 caracteres, com quebra de linha, termina com o CTA. hashtags: 3 a 6, locais e de nicho. CTA: priorize WhatsApp quando o objetivo for pedido direto${food ? "; iFood se for conveniência; reserva/visita para salão" : "; visita (ou reserva/agendamento) para ir até a loja"}. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (${food ? "som da chapa/salão" : "som real da loja ou do trabalho"}) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight, aos dados e ao princípio principal. principios: ids do PLAYBOOK que o roteiro realmente aplica (1 a 4).
 dadoIndice: o número [n] do FATO do dossiê que mais justifica o formato e o ângulo (ex.: "carrossel tem 2x o alcance de Reel na sua página", "a IA não cita seu delivery"); o rationale precisa citar esse fato com as palavras dele e dizer por que o post ataca esse gap; metaAfetada: a meta que o post quer mexer. Sem fatos, dadoIndice = -1.
@@ -562,8 +577,8 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         const said = `${script.title} ${script.hook} ${script.caption} ${(script.takes ?? []).map((t) => t.overlay).join(" ")}`;
         // QA-S S-12: "smash duplo pra sexta a noite": o dia é quando postar, não o assunto; se há mídia do
         // assunto na biblioteca, o "não atendi" do modelo não vale.
-        const hasMedia = library.some((m) => mentionsTheme(mediaText(m), themeAsked));
-        if ((script.temaAtendido === false && !hasMedia) || !mentionsTheme(said, themeAsked)) {
+        const hasMedia = library.some((m) => mentionsTheme(mediaText(m), themeAsked, notTheme));
+        if ((script.temaAtendido === false && !hasMedia) || !mentionsTheme(said, themeAsked, notTheme)) {
           await ctx.runMutation(internal.runs.log, {
             runId,
             line: script.temaAtendido === false ? "Tema pedido sem mídia na biblioteca: pergunto ao dono" : `Roteiro fugiu do tema ("${cut(script.title, 60)}"): pergunto ao dono`,
@@ -602,7 +617,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         const inTakes = new Set(takes.map((t) => rootOf(t.mediaId)));
         const free = library.filter((m) => !inTakes.has(rootOf(m._id)) && !use.covers.has(rootOf(m._id)));
         const fresh = themeAsked
-          ? free.find((m) => mentionsTheme(mediaText(m), themeAsked))
+          ? free.find((m) => mentionsTheme(mediaText(m), themeAsked, notTheme))
           : relatedFresh(
               free,
               takes.flatMap((t) => library.filter((m) => m._id === t.mediaId).map(mediaText)),
@@ -838,6 +853,8 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
             media: takes.map((t) => library.find((m) => m._id === t.mediaId)?.description ?? ""),
             rejected: (text) => inventedPromises(text, profileText).length > 0 || clichesIn(text).length > 0 || soldOutMentions(text, acabou).length > 0,
             useLlm: hasGemini(),
+            ...(withCharacter ? { forced: true } : {}),
+            ...(characterId ? { characterId } : {}),
           });
           if (characterScript) {
             await ctx.runMutation(internal.nina.setCharacterScript, { postId, characterScript });

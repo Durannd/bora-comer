@@ -26,9 +26,21 @@ const STOP = new Set(
     "segunda terca quarta quinta sexta sabado domingo semana fim feriado manha tarde " +
     // Pedido livre e instruções de forma não são assunto ("vídeo sobre qualquer coisa, personagem deve aparecer").
     "qualquer qualquercoisa tanto livre voce escolhe escolha escolher decide surpreenda tema assunto ideia " +
-    "personagem mascote influencer avatar boneco aparecer aparece apareca deve precisa quero tenha ter usar use com"
+    "personagem mascote influencer avatar boneco aparecer aparece apareca deve precisa quero tenha ter usar use com " +
+    // Verbos de apresentação dizem COMO o personagem aparece, não o assunto ("personagem apresentando a casa").
+    "apresentando apresenta apresentar apresente falando fala falar fale mostrando mostra mostrar mostre contando conta contar conte " +
+    "chamando chama chamar chame convidando convida convidar convide explicando explica explicar explique"
   ).split(" "),
 );
+
+/**
+ * Palavras extras que não são assunto: o nome do negócio ("Bora Comer") e os nomes dos personagens do
+ * Estúdio ("Personagem 4", "Seu Bora"). Pedido de "Reel com o personagem 4 apresentando o Bora Comer" fica
+ * sem assunto (a Nina escolhe pelo dossiê), em vez de exigir foto de "bora comer".
+ */
+export function ignoreWords(...names: Array<string | undefined | null>): string[] {
+  return [...new Set(names.flatMap((n) => (n ? norm(n).split(" ").filter(Boolean) : [])))];
+}
 
 /** O assunto do pedido, sem as notas entre parênteses que o copiloto junta ao brief. */
 export function themeCore(asked: string): string {
@@ -38,18 +50,19 @@ export function themeCore(asked: string): string {
 /** O pedido tem um assunto de verdade? "vídeo sobre qualquer coisa" ou "com o personagem" não têm: a Nina escolhe. */
 const FREE_THEME = /\b(qualquer (coisa|assunto|tema|um|uma)|tanto faz|voc[eê] (escolhe|decide)|fica a seu crit[eé]rio|surpreend|tema livre|assunto livre|o que (voc[eê] )?quiser)/i;
 
-export function hasTheme(asked: string | undefined | null): boolean {
+export function hasTheme(asked: string | undefined | null, ignore: string[] = []): boolean {
   if (!asked || FREE_THEME.test(asked.normalize("NFC"))) return false;
-  return themeWords(asked).length > 0;
+  return themeWords(asked, ignore).length > 0;
 }
 
 /** Palavras de conteúdo do assunto ("pão de queijo" → ["pao", "queijo"]). */
-export function themeWords(asked: string): string[] {
+export function themeWords(asked: string, ignore: string[] = []): string[] {
+  const skip = new Set(ignoreWords(...ignore));
   // QA-S S-12: "pra sexta à noite" é quando postar ("noite de tecnologia" continua sendo assunto).
   const core = norm(themeCore(asked))
     .replace(/\b(segunda|terca|quarta|quinta|sexta) feira\b/g, "$1")
     .replace(/\b(segunda|terca|quarta|quinta|sexta|sabado|domingo|hoje|amanha)( (a|de|da|na|pela))? (noite|tarde|manha)\b/g, "$1");
-  return [...new Set(core.split(" ").filter((w) => w.length >= 3 && !STOP.has(w)))];
+  return [...new Set(core.split(" ").filter((w) => w.length >= 3 && !STOP.has(w) && !skip.has(w)))];
 }
 
 /** Singular aproximado: "pães"/"pastéis" (sem acento) e "hambúrgueres"/"smashes". */
@@ -67,8 +80,8 @@ const singular = (w: string) => {
 // Nome genérico do item ("hambúrguer de costela" ≈ "burger de costela"): opcional quando há palavra específica.
 const GENERIC_ITEM = new Set(["hamburguer", "burger", "burguer", "lanche", "sanduiche", "prato", "combo", "porcao", "item", "produto"]);
 
-export function mentionsTheme(text: string, asked: string): boolean {
-  const all = themeWords(asked).map(singular);
+export function mentionsTheme(text: string, asked: string, ignore: string[] = []): boolean {
+  const all = themeWords(asked, ignore).map(singular);
   const specific = all.filter((w) => !GENERIC_ITEM.has(w));
   const words = specific.length ? specific : all;
   if (!words.length) return true;

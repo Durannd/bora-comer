@@ -465,7 +465,7 @@ export const narrateReel = internalAction({
   handler: async (ctx, { postId }): Promise<{ ok: boolean; blocks: number; reason: string }> => {
     const data: Loaded = await ctx.runQuery(internal.render.loadForRender, { postId });
     if (!data || data.post.format !== "reel") return { ok: false, blocks: 0, reason: "não é Reel" };
-    const active = await loadCharacter(ctx, data.post.businessId);
+    const active = await loadCharacter(ctx, data.post.businessId, data.post.characterScript?.characterId);
     const { voice, reason } = narrationVoice(active?.config);
     if (!active || !voice) return { ok: false, blocks: 0, reason };
     const old = data.post.characterScript;

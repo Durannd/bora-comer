@@ -4,7 +4,7 @@
 // sem IA) com antes/depois, "Trocar o fundo com IA" só quando o dono pede (conferido contra a original),
 // "Gerar arte de fundo" e a troca no editor e nas cenas do post. Produto sempre real.
 import { useAction, useQuery } from "convex/react";
-import { Loader2, Palette, Sparkles, SunMedium, Wand2 } from "lucide-react";
+import { Film, Loader2, Palette, Sparkles, SunMedium, Wand2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { derivationLabel, FACE_NOTICE, hasPeople, isPoorPhoto, qualityIssuesText } from "@/convex/lib/imageAi";
 import { errorMessage } from "@/lib/errors";
+import { imageSrc } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 
 type MediaRow = NonNullable<ReturnType<typeof useQuery<typeof api.media.list>>>[number];
@@ -73,7 +74,7 @@ function BeforeAfter({ before, after, afterLabel }: { before?: string | null; af
           <div className="aspect-[4/5] overflow-hidden rounded-lg bg-stone-900">
             {url && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={url} alt={label ?? ""} className="h-full w-full object-cover" />
+              <img src={imageSrc(url)} alt={label ?? ""} className="h-full w-full object-cover" />
             )}
           </div>
           <figcaption className="text-muted-foreground text-center text-xs">{label}</figcaption>
@@ -146,7 +147,7 @@ function EnhanceDialog({ m, onClose }: { m: MediaRow; onClose: () => void }) {
             <div className="mx-auto aspect-[4/5] w-40 overflow-hidden rounded-lg bg-stone-900">
               {m.url && (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={m.url} alt={m.description ?? m.filename} className="h-full w-full object-cover" />
+                <img src={imageSrc(m.url)} alt={m.description ?? m.filename} className="h-full w-full object-cover" />
               )}
             </div>
             {issues && (
@@ -257,7 +258,7 @@ function ArtDialog({
           <div className="mx-auto aspect-[4/5] w-48 overflow-hidden rounded-lg bg-stone-900">
             {result?.url && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={result.url} alt="Arte gerada por IA" className="h-full w-full object-cover" />
+              <img src={imageSrc(result.url)} alt="Arte gerada por IA" className="h-full w-full object-cover" />
             )}
           </div>
         ) : (
@@ -409,10 +410,13 @@ export function PostScenesAi({
               <div className="relative aspect-[4/5] overflow-hidden rounded-lg bg-stone-900">
                 {t.url &&
                   (t.kind === "video" ? (
-                    <video src={`${t.url}#t=0.5`} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+                    <span className="grid h-full w-full place-items-center text-white/80">
+                      <Film className="size-6" aria-hidden="true" />
+                      <span className="sr-only">Vídeo</span>
+                    </span>
                   ) : (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={t.url} alt={`Cena ${i + 1}`} className="h-full w-full object-cover" />
+                    <img src={imageSrc(t.url)} alt={`Cena ${i + 1}`} className="h-full w-full object-cover" />
                   ))}
                 <span className="absolute top-1 left-1 rounded-full bg-black/60 px-1.5 text-[10px] text-white">{i + 1}</span>
               </div>

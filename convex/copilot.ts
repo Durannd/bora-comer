@@ -1297,7 +1297,7 @@ async function describeWrite(
         if (FORMAT_OF[formato]) extras.format = FORMAT_OF[formato];
         // S1: story não é formato de post. Vira o mais perto que a biblioteca permite (Reel curto com
         // vídeo, senão post de foto), e o cartão diz isso (nunca "criei o story").
-        if (formato === "story") extras.format = storyTarget(libraryOf(media));
+        if (formato === "story") extras.format = comPersonagem ? "reel" : storyTarget(libraryOf(media));
         label +=
           formato === "story"
             ? ` · story → ${extras.format === "reel" ? "Reel curto vertical, para compartilhar nos Stories" : "post de foto, para repostar nos Stories"}`

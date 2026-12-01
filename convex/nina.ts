@@ -351,7 +351,8 @@ export const generate = internalAction({
       const rootOf = (id: string) => rootById.get(id) ?? id;
       const use = recentUse(posts, now, rootOf);
       const themeHint = request?.trim() ? themeCore(request.replace(/\s+/g, " ").trim().slice(0, 200)) : undefined;
-      const isTheme = (m: Doc<"media">) => Boolean(themeHint) && mentionsTheme(mediaText(m), themeHint!, notTheme);
+      const themeReal = Boolean(themeHint) && hasTheme(themeHint!, notTheme);
+      const isTheme = (m: Doc<"media">) => themeReal && mentionsTheme(mediaText(m), themeHint!, notTheme);
       const library = (
         chosen.length ? chosen : soldOutLast(pickCandidates(rankForRotation(ready, now), use, now, { isTheme, rootOf }), acabou, mediaText)
       ).slice(0, 24);
@@ -456,6 +457,8 @@ export const generate = internalAction({
         source?.kind === "contra_ataque" ? "contra_ataque" : source?.kind === "vera" ? "vera" : source?.kind === "nutricao" ? "nutricao" : "dono";
       const plan = applyFormatChoice(funnel, format, dossie.instagram?.melhorFormato, library.length, chooser);
       await ctx.runMutation(internal.runs.log, { runId, line: `Formato: ${plan.reason}` });
+      if (withCharacter && plan.format !== "reel")
+        await ctx.runMutation(internal.runs.log, { runId, line: "Personagem pedido, mas o Reel precisa de 3 mídias na biblioteca: este post sai sem ele" });
       // Playbook: só os princípios que casam com o formato escolhido, o objetivo e a origem do post.
       const playbook = selectPrinciples({
         format: plan.format,

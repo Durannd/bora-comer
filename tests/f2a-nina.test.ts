@@ -157,6 +157,23 @@ describe("Nina na geração (convex-test)", () => {
     await expect(t.action(internal.nina.generate, { businessId, brief: "post da coxinha" })).rejects.toThrow(/coxinha/);
   });
 
+  it("F13: Reel com o personagem 4 apresentando o Bora Comer não vira tema nem pede foto do personagem", async () => {
+    // Pior caso de produção: o modelo diz que não achou mídia "do tema".
+    mockGemini({ ...SCRIPT, format: "reel", caption: "Bora conhecer a casa? Chama no WhatsApp!", ctaText: "Chama no WhatsApp", temaAtendido: false });
+    const { t, businessId } = await world();
+    const postId = await t.action(internal.nina.generate, {
+      businessId,
+      brief: "Reel com o personagem 4 apresentando o Bora Comer (formato pedido: reel; com o personagem da marca do Estúdio aparecendo)",
+      format: "reel",
+      withCharacter: true,
+    });
+    const post = await t.run(async (ctx) => (await ctx.db.get(postId))!);
+    expect(post.format).toBe("reel");
+    const nina = prompts.find((p) => p.includes("social media sênior"));
+    expect(nina).toMatch(/PERSONAGEM DA MARCA[\s\S]*NUNCA procure foto dele/);
+    expect(nina).not.toMatch(/TEMA PEDIDO PELO DONO/);
+  });
+
   it("L01: tema atendido segue normal", async () => {
     mockGemini({ ...SCRIPT, caption: "Smash duplo saindo da chapa agora. Chama no WhatsApp!", ctaText: "Chama no WhatsApp", temaAtendido: true });
     const { t, businessId } = await world();

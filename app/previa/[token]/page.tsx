@@ -11,6 +11,7 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { errorMessage } from "@/lib/errors";
+import { imageSrc } from "@/lib/media-url";
 
 const ReelPreview = dynamic(() => import("@/components/studio/reel/reel-preview"), {
   ssr: false,
@@ -73,7 +74,15 @@ export default function PreviaPage() {
 
       {data.format === "reel" ? (
         data.videoUrl ? (
-          <video src={`${data.videoUrl}#t=0.5`} controls playsInline className="mx-auto aspect-[9/16] w-full max-w-[340px] rounded-2xl bg-black" />
+          // preload="none": o MP4 só baixa no play; a capa é a 1ª foto do Reel (pelo cache do site).
+          <video
+            src={data.videoUrl}
+            poster={imageSrc(data.takes.find((t) => t.kind === "image")?.src)}
+            controls
+            playsInline
+            preload="none"
+            className="mx-auto aspect-[9/16] w-full max-w-[340px] rounded-2xl bg-black"
+          />
         ) : props && props.takes.length ? (
           <ReelPreview {...props} autoPlay />
         ) : (
@@ -83,7 +92,7 @@ export default function PreviaPage() {
         <div className="flex snap-x gap-2 overflow-x-auto">
           {(data.slideImages.length ? data.slideImages : data.takes.map((t) => t.src)).map((src, i) => (
             // eslint-disable-next-line @next/next/no-img-element
-            <img key={i} src={src} alt={`Imagem ${i + 1}`} className="aspect-[4/5] w-4/5 shrink-0 snap-center rounded-2xl object-cover" />
+            <img key={i} src={imageSrc(src)} alt={`Imagem ${i + 1}`} className="aspect-[4/5] w-4/5 shrink-0 snap-center rounded-2xl object-cover" />
           ))}
         </div>
       )}

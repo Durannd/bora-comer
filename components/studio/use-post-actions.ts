@@ -10,6 +10,7 @@ import { reelInputProps } from "@/convex/lib/render";
 import { deriveThemedSlides } from "@/convex/lib/brandKit";
 import type { BrandKit } from "@/convex/lib/contracts/brand";
 import { errorMessage, UserError } from "@/lib/errors";
+import { absoluteImageSrc, cachedSource } from "@/lib/media-url";
 import type { IgState, PostRow } from "./post-meta";
 import { renderAndUploadSlides } from "./publish-slides";
 import { useReelExtras } from "./reel/use-reel-extras";
@@ -44,14 +45,20 @@ export function usePostActions(post: PostRow, { ig, handle, brandKit }: { ig: Ig
   const feedAspect = post.slides?.length ? (post.aspect ?? "4:5") : (derived?.aspect ?? post.aspect ?? "4:5");
   const sources = useMemo(() => {
     const map = new Map<string, MediaSource>();
-    for (const t of post.takes) map.set(t.mediaId, { url: t.url, kind: t.kind });
-    for (const m of media ?? []) map.set(m._id, { url: m.url, kind: m.kind });
+    for (const t of post.takes) map.set(t.mediaId, cachedSource({ url: t.url, kind: t.kind }));
+    for (const m of media ?? []) map.set(m._id, cachedSource({ url: m.url, kind: m.kind }));
     return map;
   }, [media, post.takes]);
   const resolveMedia = useCallback((id: string) => sources.get(id), [sources]);
   // Mesma montagem do render no servidor (convex/lib/render): o que se vê aqui é o que sai de lá.
   const reelExtras = useReelExtras(post);
-  const reelProps = useMemo(() => reelInputProps(post, handle, reelExtras), [post, handle, reelExtras]);
+  // Fotos do Reel pelo cache do site (prévia e MP4 gerados aqui no navegador); vídeo segue direto do Convex.
+  // No SSR não há origem: fica a URL original (o Player só monta no navegador).
+  const reelProps = useMemo(() => {
+    const origin = typeof window === "undefined" ? undefined : window.location.origin;
+    const takes = origin ? post.takes.map((t) => (t.kind === "image" && t.url ? { ...t, url: absoluteImageSrc(t.url, origin) } : t)) : post.takes;
+    return reelInputProps({ ...post, takes }, handle, reelExtras);
+  }, [post, handle, reelExtras]);
   const reel = useReelRender(post._id, reelProps);
   const isReel = post.format === "reel";
   const canPublish = useCan("conteudo_publicar");

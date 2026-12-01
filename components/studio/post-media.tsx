@@ -2,6 +2,7 @@
 
 import { Film, GalleryHorizontal, ImageIcon } from "lucide-react";
 import dynamic from "next/dynamic";
+import { imageSrc } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 import { FORMAT_LABEL, type PostRow } from "./post-meta";
 import { SlideThumb } from "./slide-canvas";
@@ -20,15 +21,24 @@ export function postAspect(post: PostRow): string {
   return `${w} / ${h}`;
 }
 
-/** Capa do vídeo pronto: a primeira foto do roteiro (o vídeo começa nela). Vídeo sem foto usa o quadro de 0,5 s. */
+/**
+ * Capa estática do post: a primeira FOTO do roteiro (pelo cache do site). Vídeo nunca baixa só para
+ * virar miniatura (estourava o "Data Egress" do Convex): sem foto, fica o ícone de vídeo.
+ */
 function posterOf(post: PostRow): string | undefined {
-  const first = post.takes.find((t) => t.url);
-  return first?.kind === "image" ? (first.url ?? undefined) : undefined;
+  return imageSrc(post.takes.find((t) => t.url && t.kind === "image")?.url);
 }
 
-/** `#t=` faz o navegador buscar um quadro real em vez de mostrar o preto do 0:00. */
-function withTime(url: string, seconds: number): string {
-  return `${url}#t=${Math.max(0.5, seconds).toFixed(1)}`;
+/** Miniatura de vídeo sem baixar o arquivo: a capa do post ou o ícone. */
+function VideoStill({ poster }: { poster?: string }) {
+  return poster ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={poster} alt="" loading="lazy" className="h-full w-full object-cover" />
+  ) : (
+    <div className="grid h-full place-items-center text-white/70">
+      <Film className="size-6" aria-hidden="true" />
+    </div>
+  );
 }
 
 function FormatBadge({ post, count }: { post: PostRow; count?: number }) {
@@ -61,7 +71,7 @@ export function PostThumb({ a, className, badge = true }: { a: PostActions; clas
     content =
       bg?.url && bg.kind === "image" ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={bg.url} alt="" loading="lazy" className="h-full w-full object-cover" />
+        <img src={imageSrc(bg.url)} alt="" loading="lazy" className="h-full w-full object-cover" />
       ) : (
         <SlideThumb slide={feedSlides[0]} aspect={feedAspect} resolve={resolveMedia} className="h-full w-full" />
       );
@@ -70,22 +80,13 @@ export function PostThumb({ a, className, badge = true }: { a: PostActions; clas
     // abrem com o personagem e a Agenda parecia ter o mesmo vídeo repetido.
     content =
       firstTake.kind === "video" ? (
-        <video src={withTime(firstTake.url, firstTake.start)} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+        <VideoStill poster={posterOf(post)} />
       ) : (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={firstTake.url} alt="" loading="lazy" className="h-full w-full object-cover" />
+        <img src={imageSrc(firstTake.url)} alt="" loading="lazy" className="h-full w-full object-cover" />
       );
   } else if (post.render.status === "pronto" && post.render.url) {
-    content = (
-      <video
-        src={withTime(post.render.url, 0.5)}
-        poster={posterOf(post)}
-        muted
-        playsInline
-        preload="metadata"
-        className="h-full w-full object-cover"
-      />
-    );
+    content = <VideoStill poster={posterOf(post)} />;
   } else {
     content = <div className="grid h-full place-items-center text-xs text-white/70">Sem mídia</div>;
   }
@@ -117,13 +118,15 @@ export function PostPreview({ a, autoPlay }: { a: PostActions; autoPlay?: boolea
   }
   if (post.render.status === "pronto" && post.render.url) {
     return (
+      // preload="none": o MP4 só baixa no play (a capa é a 1ª foto). O <video> existe desde já para a
+      // música da prévia (music-picker) se prender a ele.
       <video
-        src={withTime(post.render.url, 0.5)}
+        src={post.render.url}
         poster={posterOf(post)}
         data-reel-video={post.format === "reel" ? post._id : undefined}
         controls
         playsInline
-        preload="metadata"
+        preload="none"
         className="mx-auto aspect-[9/16] w-full max-w-[300px] rounded-2xl bg-black"
       />
     );
@@ -141,10 +144,10 @@ export function PostPreview({ a, autoPlay }: { a: PostActions; autoPlay?: boolea
           style={{ aspectRatio: postAspect(post) }}
         >
           {t.kind === "video" ? (
-            <video src={withTime(t.url!, t.start)} muted playsInline controls preload="metadata" className="h-full w-full object-cover" />
+            <video src={t.url!} poster={posterOf(post)} muted playsInline controls preload="none" className="h-full w-full bg-black object-cover" />
           ) : (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={t.url!} alt={t.overlay || `Foto ${i + 1}`} className="h-full w-full object-cover" />
+            <img src={imageSrc(t.url!)} alt={t.overlay || `Foto ${i + 1}`} className="h-full w-full object-cover" />
           )}
         </div>
       ))}

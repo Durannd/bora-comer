@@ -31,6 +31,7 @@ import { isDemoMediaPath } from "@/convex/lib/demoMedia";
 import { joinPt, MAX_MEDIA_MB, mediaState, missingShots, shotsFor, shotsOf, type MediaState } from "@/convex/lib/gallery";
 import { isFoodNiche, normalizeNiche } from "@/convex/lib/niche";
 import { errorMessage, UserError } from "@/lib/errors";
+import { imageSrc } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 import { STOCK_TAG } from "@/convex/lib/imageAi";
 import { ArtGenerateButton, MediaAiActions, MediaAiBadge } from "./media-ai-actions";
@@ -416,7 +417,13 @@ function MediaTile({
       <div className="relative aspect-[4/5] bg-stone-900">
         {m.url &&
           (m.kind === "video" ? (
-            <video src={`${m.url}#t=0.5`} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+            // Sem baixar o vídeo só para a miniatura (Data Egress do Convex): ícone e duração.
+            <div className="grid h-full w-full place-items-center text-white/80">
+              <span className="flex flex-col items-center gap-1 text-xs tabular-nums">
+                <Film className="size-7" aria-hidden="true" />
+                {m.durationSec !== undefined && `${Math.round(m.durationSec)} s`}
+              </span>
+            </div>
           ) : unviewable ? (
             <div className="grid h-full w-full place-items-center p-3 text-center text-xs text-white/85" role="note">
               <span className="space-y-1">
@@ -426,7 +433,7 @@ function MediaTile({
             </div>
           ) : (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={m.url} alt={m.description ?? m.filename} loading="lazy" className="h-full w-full object-cover" onError={() => setBroken(true)} />
+            <img src={imageSrc(m.url)} alt={m.description ?? m.filename} loading="lazy" className="h-full w-full object-cover" onError={() => setBroken(true)} />
           ))}
         <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[10px] text-white">
           {m.kind === "video" ? <Film className="size-3" aria-hidden="true" /> : <ImageIcon className="size-3" aria-hidden="true" />}

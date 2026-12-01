@@ -3,6 +3,7 @@
 import type { useQuery } from "convex/react";
 import { Film, Loader2 } from "lucide-react";
 import type { api } from "@/convex/_generated/api";
+import { imageSrc } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 
 type MediaRow = NonNullable<ReturnType<typeof useQuery<typeof api.media.list>>>[number];
@@ -45,10 +46,13 @@ export function MediaPicker({
             className={cn("relative aspect-square overflow-hidden rounded-md bg-stone-900", selected === m._id && "ring-ember ring-2")}
           >
             {m.kind === "video" ? (
-              <video src={`${m.url}#t=0.5`} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+              // Sem baixar o vídeo só para a miniatura: o ícone basta para escolher.
+              <span className="grid h-full w-full place-items-center text-[10px] text-white/80 tabular-nums">
+                {m.durationSec !== undefined ? `${Math.round(m.durationSec)} s` : "Vídeo"}
+              </span>
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={m.url!} alt="" loading="lazy" className="h-full w-full object-cover" />
+              <img src={imageSrc(m.url)} alt="" loading="lazy" className="h-full w-full object-cover" />
             )}
             {m.kind === "video" && <Film className="absolute top-1 left-1 size-3 text-white drop-shadow" />}
           </button>

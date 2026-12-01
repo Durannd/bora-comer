@@ -85,6 +85,7 @@ import { ThemePicker } from "./theme-picker";
 import { cn } from "@/lib/utils";
 import { GuardChips, useProfileText } from "./guard-chips";
 import { SlideAiSwap } from "./media-ai-actions";
+import { cachedSource } from "@/lib/media-url";
 import { MediaPicker } from "./media-picker";
 import { downloadBlob, pause, renderSlide, type MediaSource, type ResolveMedia } from "./render-slide";
 import { SlideCanvas, SlideThumb } from "./slide-canvas";
@@ -197,8 +198,8 @@ export function SlideEditor({
 
   const sources = useMemo(() => {
     const map = new Map<string, MediaSource>();
-    for (const t of post.takes) map.set(t.mediaId, { url: t.url, kind: t.kind });
-    for (const m of media ?? []) map.set(m._id, { url: m.url, kind: m.kind });
+    for (const t of post.takes) map.set(t.mediaId, cachedSource({ url: t.url, kind: t.kind }));
+    for (const m of media ?? []) map.set(m._id, cachedSource({ url: m.url, kind: m.kind }));
     return map;
   }, [media, post.takes]);
   const resolve = useCallback<ResolveMedia>((id) => sources.get(id), [sources]);

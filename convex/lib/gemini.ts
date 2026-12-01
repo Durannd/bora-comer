@@ -6,7 +6,24 @@ export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
 
 export type GeminiPart = { text: string } | { inlineData: { mimeType: string; data: string } };
 
-type GeminiResponse = { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+type GeminiResponse = { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>; usageMetadata?: GeminiUsage };
+
+/** Contagem de tokens que o Gemini devolve em cada resposta (cached = parte do prompt servida pelo cache implícito). */
+export type GeminiUsage = {
+  promptTokenCount?: number;
+  cachedContentTokenCount?: number;
+  candidatesTokenCount?: number;
+  thoughtsTokenCount?: number;
+};
+
+/** F14: log enxuto de tokens por chamada (prompt, cached, output, thinking) para medir o gasto real. */
+export function logUsage(label: string, usage: GeminiUsage | undefined): void {
+  if (!usage) return;
+  console.log(
+    `gemini.usage ${label} p=${usage.promptTokenCount ?? 0} c=${usage.cachedContentTokenCount ?? 0} o=${usage.candidatesTokenCount ?? 0} t=${usage.thoughtsTokenCount ?? 0}`,
+  );
+}
+
 
 export function hasGemini(): boolean {
   return Boolean(process.env.GEMINI_API_KEY);
@@ -73,6 +90,8 @@ async function geminiJsonOnce<T>(opts: {
   temperature?: number;
   maxOutputTokens?: number;
   timeoutMs?: number;
+  /** Rótulo do log de tokens (ex.: "nina", "vera"). */
+  label?: string;
 }): Promise<T> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY não configurada no Convex.");
@@ -81,6 +100,8 @@ async function geminiJsonOnce<T>(opts: {
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 90000);
   let response: Response;
   try {
+    // Sem thinkingConfig de propósito (F14, medido no DEV): no flash-lite o padrão já não pensa; "low" somava
+    // ~120 tokens de pensamento (cobrados como saída) numa classificação curta.
     response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
       method: "POST",
       signal: controller.signal,
@@ -110,6 +131,7 @@ async function geminiJsonOnce<T>(opts: {
     throw new GeminiError(`Gemini HTTP ${response.status}: ${body.replace(/\s+/g, " ").slice(0, 200)}`, response.status >= 500);
   }
   const data = (await response.json()) as GeminiResponse;
+  logUsage(opts.label ?? "json", data.usageMetadata);
   const text = data.candidates?.[0]?.content?.parts
     ?.map((p) => p.text || "")
     .join("\n")

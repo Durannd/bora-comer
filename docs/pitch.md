@@ -1,6 +1,6 @@
 # Pitch · Ravi (5 slides)
 
-Hack Brasil 2026 · Trilha Logística & automação · Demo: https://boca-a-boca-ten.vercel.app
+Hack Brasil 2026 · Trilha Logística & automação · Demo: https://ravi-social.vercel.app
 
 > **Pilar: Ravi = social media + influencer numa plataforma só.** Social media que escuta, responde, planeja e posta com a mídia real da casa; influencer (em breve, um personagem digital do próprio negócio) que dá cara e voz a isso. Não é ERP de restaurante. GEO/AEO só entra porque a plataforma faz por você: publica a página que o Google e as IAs leem.
 >

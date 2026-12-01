@@ -1,6 +1,6 @@
 # Roteiro do vídeo · Ravi (3:00)
 
-Hack Brasil 2026 · Trilha Logística & automação · Demo: https://boca-a-boca-ten.vercel.app
+Hack Brasil 2026 · Trilha Logística & automação · Demo: https://ravi-social.vercel.app
 
 **Ritmo:** a narração em pt-BR corre a uns 2,5 palavras por segundo. O roteiro tem **cerca de 390 palavras de narração**, o que dá uns 2:35 falados e deixa folga para as pausas. Se uma cena estourar, corte a última frase da narração dela.
 
@@ -106,7 +106,7 @@ Hack Brasil 2026 · Trilha Logística & automação · Demo: https://boca-a-boca
 **Narração (≈20 palavras):**
 > Ravi: social media e influencer numa plataforma só. O dono fala no Zap, e o comércio aparece todo dia.
 
-**Legendas:** boca-a-boca-ten.vercel.app
+**Legendas:** ravi-social.vercel.app
 
 ---
 

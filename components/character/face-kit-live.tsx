@@ -2,6 +2,7 @@
 
 // Prévia curta e animada do kit de rosto (D5) no criador: o personagem fala uma frase de exemplo com a mesma
 // lógica do Reel (boca pelas letras, trilha de atuação, piscar, aceno e inclinação), em loop.
+import { imageSrc } from "@/lib/media-url";
 import { useEffect, useMemo, useState } from "react";
 import { buildActing } from "@/convex/lib/acting";
 import type { FaceKit, KitBox } from "@/convex/lib/contracts/character";
@@ -56,22 +57,22 @@ export function FaceKitLive({ neutro, kit, text, alt }: { neutro: string; kit: F
       }}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={neutro} alt={alt} className="absolute inset-0 size-full object-contain" />
+      <img src={imageSrc(neutro)} alt={alt} className="absolute inset-0 size-full object-contain" />
       {UPPER_ORDER.filter((k) => kit.upper[k]).map((k) => (
         // eslint-disable-next-line @next/next/no-img-element
-        <img key={`u-${k}`} src={kit.upper[k]!.src} alt="" aria-hidden className={img} style={{ ...pct(kit.upper[k]!.box, kit.size), opacity: ff.upperOpacity[k] ?? 0, zIndex: 1 }} />
+        <img key={`u-${k}`} src={imageSrc(kit.upper[k]!.src)} alt="" aria-hidden className={img} style={{ ...pct(kit.upper[k]!.box, kit.size), opacity: ff.upperOpacity[k] ?? 0, zIndex: 1 }} />
       ))}
       {MOUTH_ORDER.filter((k) => kit.mouth[k]).map((k) => (
         // eslint-disable-next-line @next/next/no-img-element
-        <img key={`m-${k}`} src={kit.mouth[k]!.src} alt="" aria-hidden className={img} style={{ ...pct(kit.mouth[k]!.box, kit.size), opacity: ff.mouthOpacity[k] ?? 0, zIndex: 3 }} />
+        <img key={`m-${k}`} src={imageSrc(kit.mouth[k]!.src)} alt="" aria-hidden className={img} style={{ ...pct(kit.mouth[k]!.box, kit.size), opacity: ff.mouthOpacity[k] ?? 0, zIndex: 3 }} />
       ))}
       {kit.upper.semicerrado ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={kit.upper.semicerrado.src} alt="" aria-hidden className={img} style={{ ...pct(kit.upper.semicerrado.box, kit.size), opacity: ff.blinkSemi, zIndex: 2 }} />
+        <img src={imageSrc(kit.upper.semicerrado.src)} alt="" aria-hidden className={img} style={{ ...pct(kit.upper.semicerrado.box, kit.size), opacity: ff.blinkSemi, zIndex: 2 }} />
       ) : null}
       {kit.blink ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={kit.blink.src} alt="" aria-hidden className={img} style={{ ...pct(kit.blink.box, kit.size), opacity: ff.blinkClosed, zIndex: 4 }} />
+        <img src={imageSrc(kit.blink.src)} alt="" aria-hidden className={img} style={{ ...pct(kit.blink.box, kit.size), opacity: ff.blinkClosed, zIndex: 4 }} />
       ) : null}
     </div>
   );

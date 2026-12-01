@@ -6,6 +6,7 @@
 // com o antes e presets "Comece por um rosto" e "Comece por um bicho". Grava CharacterConfig + miniatura no Convex
 // (convex/characters.ts); um ativo por negócio, que a Nina usa nos Reels. Lógica pura em
 // convex/lib/characterEditor.ts. Carregado sob demanda (next/dynamic, ssr:false).
+import { imageSrc } from "@/lib/media-url";
 import { useAction, useMutation, useQuery } from "convex/react";
 import {
   ArrowLeft,
@@ -1140,7 +1141,7 @@ function SavedStrip({
           <span className="grid size-11 place-items-center overflow-hidden rounded-xl" style={{ background: r.config.colors.fundo }}>
             {(r.portraitUrls?.neutro ?? r.thumbnailUrl) ? (
               // eslint-disable-next-line @next/next/no-img-element -- retrato/miniatura do storage do Convex
-              <img src={(r.portraitUrls?.neutro ?? r.thumbnailUrl)!} alt="" className="size-full object-cover object-top" />
+              <img src={imageSrc((r.portraitUrls?.neutro ?? r.thumbnailUrl)!)} alt="" className="size-full object-cover object-top" />
             ) : (
               <User className="size-5 opacity-60" />
             )}

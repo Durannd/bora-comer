@@ -48,6 +48,7 @@ import type * as lib_alertHtml from "../lib/alertHtml.js";
 import type * as lib_alerts from "../lib/alerts.js";
 import type * as lib_ambiguity from "../lib/ambiguity.js";
 import type * as lib_approve from "../lib/approve.js";
+import type * as lib_authCode from "../lib/authCode.js";
 import type * as lib_authEmail from "../lib/authEmail.js";
 import type * as lib_autonomy from "../lib/autonomy.js";
 import type * as lib_base64 from "../lib/base64.js";
@@ -242,6 +243,7 @@ declare const fullApi: ApiFromModules<{
   "lib/alerts": typeof lib_alerts;
   "lib/ambiguity": typeof lib_ambiguity;
   "lib/approve": typeof lib_approve;
+  "lib/authCode": typeof lib_authCode;
   "lib/authEmail": typeof lib_authEmail;
   "lib/autonomy": typeof lib_autonomy;
   "lib/base64": typeof lib_base64;

@@ -5,6 +5,7 @@
 // (D5) Com o kit de rosto, a aba "Ao vivo" mostra o personagem falando (boca, expressões e piscar).
 // (D9) A foto 3D é tirada na hora, do personagem aberto, e aparece aqui ("Base usada"): o dono vê de quem sai o
 // retrato. Sem foto, erro claro com "Tentar de novo"; nunca gera de outro personagem.
+import { imageSrc } from "@/lib/media-url";
 import { useAction, useMutation } from "convex/react";
 import { AlertCircle, Camera, Loader2, RefreshCw, Smile, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -220,7 +221,7 @@ export function PortraitPanel({
             <FaceKitLive neutro={portraitUrls.neutro} kit={faceKit} text={sample} alt={`${name} falando`} />
           ) : current ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={current} alt={`Retrato de ${name} (${shown})`} className="absolute inset-0 size-full object-contain" />
+            <img src={imageSrc(current)} alt={`Retrato de ${name} (${shown})`} className="absolute inset-0 size-full object-contain" />
           ) : (
             <div className="grid size-full place-items-center p-4 text-center text-sm text-white/90">
               {busy
@@ -260,7 +261,7 @@ export function PortraitPanel({
           <div className="bg-muted size-14 shrink-0 overflow-hidden rounded-xl border" title={base ? `Foto de ${name} usada como base` : undefined}>
             {base ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={base} alt={`Foto 3D de ${name}`} className="size-full object-cover object-top" />
+              <img src={imageSrc(base)} alt={`Foto 3D de ${name}`} className="size-full object-cover object-top" />
             ) : (
               <div className="text-muted-foreground grid size-full place-items-center text-[10px] leading-tight">sem foto</div>
             )}

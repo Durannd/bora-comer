@@ -50,7 +50,7 @@ import { listSignals, signalStats } from "./signals";
 import { listData as listTrends } from "./trends";
 import { cacheFor, RADAR_SCOPE } from "./research";
 import { latestData as veraLatest } from "./vera";
-import { copilotErrorText, GEMINI_MODEL, GeminiError, geminiJson, hasGemini, isRetryable } from "./lib/gemini";
+import { copilotErrorText, GEMINI_MODEL, GeminiError, type GeminiUsage, geminiJson, hasGemini, isRetryable, logUsage } from "./lib/gemini";
 import { weekComparison, type StatsWithRatings as ReputationStats } from "./lib/stats";
 import { liftLabel } from "./lib/learning";
 import {
@@ -4060,7 +4060,7 @@ async function runReadTool(
 // ---------- Gemini (function calling via REST) ----------
 
 type Part = { text?: string; thought?: boolean; functionCall?: { name: string; args?: Record<string, unknown> }; [k: string]: unknown };
-type ChatResponse = { candidates?: Array<{ content?: { role?: string; parts?: Part[] }; finishReason?: string }> };
+type ChatResponse = { candidates?: Array<{ content?: { role?: string; parts?: Part[] }; finishReason?: string }>; usageMetadata?: GeminiUsage };
 type ChatResult = { parts: Part[]; finishReason?: string };
 
 const API = "https://generativelanguage.googleapis.com/v1beta/models";
@@ -4110,6 +4110,7 @@ async function geminiChat(body: Record<string, unknown>, timeoutMs = 20000): Pro
     try {
       const response = await geminiFetch("generateContent", body, controller.signal);
       const data = (await response.json()) as ChatResponse;
+      logUsage("copilot", data.usageMetadata);
       const c = data.candidates?.[0];
       return { parts: c?.content?.parts ?? [], finishReason: c?.finishReason };
     } catch (error) {
@@ -4137,6 +4138,7 @@ async function geminiStream(body: Record<string, unknown>, onText: (text: string
     const decoder = new TextDecoder();
     const parts: Part[] = [];
     let finishReason: string | undefined;
+    let usage: GeminiUsage | undefined;
     let buffer = "";
     let text = "";
     for (;;) {
@@ -4145,6 +4147,7 @@ async function geminiStream(body: Record<string, unknown>, onText: (text: string
       const parsed = parseSse(done ? `${buffer}\n\n` : buffer);
       buffer = parsed.rest;
       for (const event of parsed.events as ChatResponse[]) {
+        if (event.usageMetadata) usage = event.usageMetadata;
         const c = event.candidates?.[0];
         if (c?.finishReason) finishReason = c.finishReason;
         for (const part of c?.content?.parts ?? []) {
@@ -4157,6 +4160,7 @@ async function geminiStream(body: Record<string, unknown>, onText: (text: string
       }
       if (done) break;
     }
+    logUsage("copilot.stream", usage);
     return { parts, finishReason };
   } catch (error) {
     throw controller.signal.aborted ? new GeminiError("O Gemini demorou demais para responder.", true) : error;

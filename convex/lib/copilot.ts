@@ -657,22 +657,9 @@ export function buildSystemPrompt(
   const role = context.role;
   const canEditIdentity = !role || can(role, "negocio_editar");
   const limits = role ? roleLimitsLine(role) : null;
+  // F14: prefixo estável primeiro (regras fixas), para o cache implícito do Gemini reaproveitar o começo do
+  // prompt entre turnos e entre usuários; tudo o que muda (papel, canal, relógio, última resposta) vai no fim.
   return [
-    ...(context.now !== undefined ? [nowLine(context.now)] : []),
-    ...(context.role
-      ? [
-          `Quem está conversando tem o papel "${ROLE_LABEL[context.role]}". Você só recebe as ferramentas que esse papel pode usar; se pedirem algo fora disso, diga que o papel não permite e quem pode fazer (o dono ou o gerente).`,
-        ]
-      : []),
-    ...(limits ? [limits] : []),
-    ...(role && role !== "convidado" && !canEditIdentity && context.request && asksIdentityChange(context.request)
-      ? [`ESTA mensagem pede para mudar a Identidade da Casa e o papel "${ROLE_LABEL[role]}" não permite: responda só que o papel dele não muda a identidade e que quem pode é ${whoCan("negocio_editar")}. Sem link, sem página e sem prometer cuidar disso.`]
-      : []),
-    ...(isMessagingChannel(context.channel)
-      ? [
-          `Canal: ${PROVIDER_LABEL[context.channel]}. Responda bem curto (até ~60 palavras, 1 a 3 frases), sem tabelas nem títulos. Para opções ou passos, use lista numerada (1. 2. 3.) para o dono responder só com o número. As confirmações viram botões: nunca peça para ele digitar 'sim'. Para mostrar um post, use enviar_previa_whatsapp. Fotos e vídeos que a pessoa manda aqui já entram sozinhos na biblioteca.`,
-        ]
-      : []),
     `Você é o Ravi, assistente de marketing e redes sociais do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}), um pequeno negócio cujo dono cuida sozinho do digital.`,
     "Responda em português do Brasil, curto e direto (até ~120 palavras, listas quando ajudar), em tom de colega prático.",
     WRITING_STYLE,
@@ -700,7 +687,6 @@ export function buildSystemPrompt(
     "Diário do dia: o que o dono anotou hoje vale para posts e ações; promova o que está disponível e NUNCA sugira promover o que ele disse que acabou.",
     // QA-B: mensagens ambíguas — esclarecer, resolver referência pela última resposta, fora do escopo.
     CLARIFY_RULES,
-    ...(context.lastTurn ? [`Sua última resposta: ${wrapUntrusted("ultima_resposta", short(context.lastTurn, 900))}`] : []),
     // QA-A: pedidos que o modelo real respondia só com texto/oferta (eval tests/eval/bot-flows), sem cartão.
     'Pedidos que viram ação direto, sem oferecer antes: "responde as avaliações (boas/de elogio)" = busque as sem resposta e chame aprovar_resposta para até 5 delas na mesma volta, escrevendo o `texto` curto e caloroso de cada uma quando não houver rascunho (vira um cartão de lote); "quero aparecer no ChatGPT/nas IAs" = chame responder_pergunta_ia (pode citar o número da visibilidade_ia na mesma resposta). Se faltar mídia do assunto pedido, chame criar_rascunho_post mesmo assim com o tema: sem foto que sirva, a Nina avisa e pergunta se o dono quer mandar uma foto ou trocar de tema (nunca diga que ela vai usar outra foto ou outro tema).',
     // S1: jogo de cintura no formato — quem decide sugerir é o servidor (recommendFormat), não o modelo.
@@ -724,6 +710,22 @@ export function buildSystemPrompt(
       : [canEditIdentity ? "Identidade da Casa ainda não montada: se o dono falar de cores, logo ou fontes, use ajustar_identidade ou indique Posts, aba Identidade da Casa." : `Identidade da Casa ainda não montada; este papel não muda a identidade (quem pode: ${whoCan("negocio_editar")}).`]),
     ...(context.recentWork ? [`Feito recentemente: ${wrapUntrusted("feito_recentemente", short(context.recentWork, 600))}`] : []),
     ...(context.diary ? [`Diário de hoje (anotado pelo dono): ${wrapUntrusted("diario", short(context.diary, 400))}`] : []),
+    ...(context.lastTurn ? [`Sua última resposta: ${wrapUntrusted("ultima_resposta", short(context.lastTurn, 900))}`] : []),
+    ...(context.now !== undefined ? [nowLine(context.now)] : []),
+    ...(context.role
+      ? [
+          `Quem está conversando tem o papel "${ROLE_LABEL[context.role]}". Você só recebe as ferramentas que esse papel pode usar; se pedirem algo fora disso, diga que o papel não permite e quem pode fazer (o dono ou o gerente).`,
+        ]
+      : []),
+    ...(limits ? [limits] : []),
+    ...(role && role !== "convidado" && !canEditIdentity && context.request && asksIdentityChange(context.request)
+      ? [`ESTA mensagem pede para mudar a Identidade da Casa e o papel "${ROLE_LABEL[role]}" não permite: responda só que o papel dele não muda a identidade e que quem pode é ${whoCan("negocio_editar")}. Sem link, sem página e sem prometer cuidar disso.`]
+      : []),
+    ...(isMessagingChannel(context.channel)
+      ? [
+          `Canal: ${PROVIDER_LABEL[context.channel]}. Responda bem curto (até ~60 palavras, 1 a 3 frases), sem tabelas nem títulos. Para opções ou passos, use lista numerada (1. 2. 3.) para o dono responder só com o número. As confirmações viram botões: nunca peça para ele digitar 'sim'. Para mostrar um post, use enviar_previa_whatsapp. Fotos e vídeos que a pessoa manda aqui já entram sozinhos na biblioteca.`,
+        ]
+      : []),
   ].join("\n");
 }
 

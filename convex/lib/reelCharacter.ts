@@ -78,14 +78,42 @@ export function characterSlots(
   appearances: CharacterAppearances,
   format: "reel" | "carrossel" | "foto",
   kind: ContentKind,
+  /** O dono pediu o personagem neste post: entra mesmo em vitrine (e abre/fecha o vídeo se tudo estiver desligado). */
+  forced = false,
 ): { slots: Array<CharacterLine["slot"]>; reason: string } {
   if (format !== "reel") return { slots: [], reason: "O personagem só aparece em Reel (vídeo); carrossel e foto ficam com o produto." };
-  const on = (["gancho", "pip", "cta"] as const).filter((s) => appearances[s]);
+  const picked = (["gancho", "pip", "cta"] as const).filter((s) => appearances[s]);
+  const on: Array<CharacterLine["slot"]> = picked.length ? picked : forced ? ["gancho", "cta"] : [];
   if (!on.length) return { slots: [], reason: "Todas as aparições do personagem estão desligadas." };
+  if (forced) return { slots: on, reason: "Você pediu o personagem neste Reel: ele abre o vídeo e chama para a ação." };
   if (appearances.ninaDecide && kind === "vitrine")
     return { slots: [], reason: "Vitrine pura de produto: a Nina deixou o produto como protagonista, sem o personagem." };
   const where = on.map((s) => (s === "gancho" ? "abre o vídeo" : s === "pip" ? "comenta no canto" : "chama para a ação no final")).join(", ");
   return { slots: on, reason: `${KIND_LABEL[kind][0].toUpperCase()}${KIND_LABEL[kind].slice(1)}: o personagem ${where}.` };
+}
+
+/**
+ * Personagem citado no pedido ("o 4", "Personagem 4", "Seu Bora"). Com um citado que existe, ele; sem
+ * citação, o ativo; citado mas inexistente, o ativo com `missing` (o cartão diz qual vai).
+ */
+export function pickCharacter<T extends { name: string; active: boolean }>(
+  chars: T[],
+  text: string | undefined,
+): { pick: T | undefined; named: boolean; missing?: string } {
+  const active = chars.find((c) => c.active) ?? chars[0];
+  const n = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+  const t = ` ${n(text ?? "")} `;
+  if (!t.trim()) return { pick: active, named: false };
+  const byName = chars.find((c) => n(c.name) && t.includes(` ${n(c.name)} `));
+  if (byName) return { pick: byName, named: true };
+  // "o 4", "personagem 4", "número 4": o número do fim do nome.
+  const num = /\b(?:personagem|mascote|influencer|avatar|boneco|numero|n|o|a)\s+(\d{1,2})\b/.exec(t)?.[1];
+  if (num) {
+    const byNum = chars.find((c) => new RegExp(`\\b${num}$`).test(n(c.name)));
+    if (byNum) return { pick: byNum, named: true };
+    if (/\b(?:personagem|mascote|influencer|avatar|boneco)\s+\d/.test(t)) return { pick: active, named: false, missing: `${num}` };
+  }
+  return { pick: active, named: false };
 }
 
 // ---------- falas ----------
@@ -222,9 +250,15 @@ export function resolvePortraits(
 const siteBase = () => process.env.APP_URL || process.env.SITE_URL || undefined;
 
 /** Personagem ativo do negócio (criador da frente D), com miniatura (URL absoluta) e modelo próprio em URL. */
-export async function loadCharacter(ctx: Pick<ActionCtx, "runQuery">, businessId: Id<"businesses">): Promise<ActiveCharacter | null> {
+export async function loadCharacter(
+  ctx: Pick<ActionCtx, "runQuery">,
+  businessId: Id<"businesses">,
+  /** Personagem escolhido (citado pelo dono / gravado no roteiro): só vale se for deste negócio; senão, o ativo. */
+  characterId?: string,
+): Promise<ActiveCharacter | null> {
   try {
-    const row = await ctx.runQuery(internal.characters.activeFor, { businessId });
+    const chosen = characterId ? await ctx.runQuery(internal.characters.get, { characterId: characterId as Id<"characters"> }).catch(() => null) : null;
+    const row = chosen && chosen.businessId === businessId ? chosen : await ctx.runQuery(internal.characters.activeFor, { businessId });
     if (!row?.config) return null;
     const thumbnailUrl = absoluteThumbUrl(row.thumbnailUrl, siteBase());
     const thumbnailAltUrl = thumbnailUrl ? absoluteThumbUrl(row.thumbnailAltUrl, siteBase()) : undefined;
@@ -411,7 +445,7 @@ export async function reelCharacterInput(
   script: CharacterScript | undefined,
 ): Promise<ReelCharacterInput | undefined> {
   if (!script?.lines.length) return undefined;
-  const active = await loadCharacter(ctx, businessId);
+  const active = await loadCharacter(ctx, businessId, script.characterId);
   if (!active) return undefined;
   const url = async (id: string | undefined) => {
     if (!id) return undefined;
@@ -476,10 +510,16 @@ export async function reelExtrasFor(ctx: QueryCtx, post: Doc<"posts">): Promise<
   });
   if (narration) out.narration = narration;
   if (!script?.lines.length) return out;
-  const doc = await ctx.db
-    .query("characters")
-    .withIndex("by_business_active", (q) => q.eq("businessId", post.businessId).eq("active", true))
-    .first();
+  // O personagem do roteiro (o dono pode ter citado um que não é o ativo); sem ele, o ativo.
+  const sid = script.characterId ? ctx.db.normalizeId("characters", script.characterId) : null;
+  const own = sid ? await ctx.db.get(sid) : null;
+  const doc =
+    own && own.businessId === post.businessId
+      ? own
+      : await ctx.db
+          .query("characters")
+          .withIndex("by_business_active", (q) => q.eq("businessId", post.businessId).eq("active", true))
+          .first();
   if (!doc) return out;
   const config = normalizeConfig(doc.config);
   const url = async (id: string | undefined) => {
@@ -564,12 +604,16 @@ export async function planCharacterScript(
     /** true = a fala não pode ir ao ar (promessa inventada, clichê, item esgotado). */
     rejected: (text: string) => boolean;
     useLlm: boolean;
+    /** O dono pediu o personagem: ele entra mesmo onde a Nina o deixaria de fora. */
+    forced?: boolean;
+    /** Personagem citado pelo dono (senão, o ativo). */
+    characterId?: string;
   },
 ): Promise<CharacterScript | null> {
-  const active = await loadCharacter(ctx, input.businessId);
+  const active = await loadCharacter(ctx, input.businessId, input.characterId);
   if (!active) return null;
   const { config } = active;
-  const { slots, reason } = characterSlots(config.appearances, input.format, input.kind);
+  const { slots, reason } = characterSlots(config.appearances, input.format, input.kind, input.forced);
   if (input.format !== "reel") return scriptOf(active.id, [], reason);
   // Narração na MESMA voz do personagem (voz "nenhuma": sem narração; regra em lib/narration). Vale também
   // quando ele fica fora da tela neste post: a voz dele segue contando.

@@ -339,6 +339,13 @@ export const activeFor = internalQuery({
   },
 });
 
+/** Nomes dos personagens do negócio (a Nina tira do assunto e acha o personagem citado: "o 4", "Seu Bora"). */
+export const namesFor = internalQuery({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }): Promise<Array<{ id: Id<"characters">; name: string; active: boolean }>> =>
+    (await rowsOf(ctx, businessId)).map((d) => ({ id: d._id, name: normalizeConfig(d.config).name, active: d.active })),
+});
+
 export const get = internalQuery({
   args: { characterId: v.id("characters") },
   handler: async (ctx, { characterId }): Promise<(CharacterRow & { businessId: Id<"businesses"> }) | null> => {

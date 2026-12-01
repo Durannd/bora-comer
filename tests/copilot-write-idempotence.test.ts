@@ -291,4 +291,29 @@ describe("ferramentas de escrita: a revalidação do clique aceita os args do ca
     });
     expect(first).toMatchObject({ args: { extras: { format: "reel", formatoPedido: "reel", mediaIds: [ids.mediaId] } } });
   });
+
+  it("F13: Reel com o personagem citado: vai Reel sem formato dito, com o personagem citado (não o ativo)", async () => {
+    const { t, ids } = await setup();
+    const { otherId } = await t.run(async (ctx) => {
+      const thread = await ctx.db.get(ids.threadId);
+      const businessId = thread!.businessId;
+      await ctx.db.insert("characters", { businessId, config: { name: "Seu Bora" }, active: true, updatedAt: 1 });
+      const otherId = await ctx.db.insert("characters", { businessId, config: { name: "Personagem 4" }, active: false, updatedAt: 2 });
+      return { otherId };
+    });
+    const first = await t.query(internal.copilot.proposeWrite, {
+      threadId: ids.threadId,
+      tool: "criar_rascunho_post",
+      args: JSON.stringify({ com_personagem: true, personagem: "personagem 4" }),
+    });
+    expect(first).toMatchObject({ args: { extras: { comPersonagem: true, format: "reel", formatoPedido: "reel", characterId: otherId } } });
+    expect((first as { label: string }).label).toMatch(/com o personagem “Personagem 4”/);
+    const carrossel = await t.query(internal.copilot.proposeWrite, {
+      threadId: ids.threadId,
+      tool: "criar_rascunho_post",
+      args: JSON.stringify({ com_personagem: true, formato: "carrossel" }),
+    });
+    expect((carrossel as { label: string }).label).toMatch(/só aparece no Reel/);
+    expect(carrossel).toMatchObject({ args: { extras: { format: "carrossel" } } });
+  });
 });

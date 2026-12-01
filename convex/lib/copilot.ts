@@ -138,7 +138,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "criar_rascunho_post",
     description:
-      "Pede à Nina um post (roteiro + legenda) com a mídia real da biblioteca. Chame SEMPRE que o dono pedir um post, Reel, carrossel ou story ('faz um reel do brunch', 'posta as fotos de ontem'): não pergunte antes, não ofereça em texto. Passe o assunto em `tema` nas palavras dele e o formato, as fotos, o objetivo e se aparece gente, quando ele disser. Se a biblioteca estiver vazia, a ferramenta avisa.",
+      "Pede à Nina um post (roteiro + legenda) com a mídia real da biblioteca. Chame SEMPRE que o dono pedir um post, Reel, carrossel ou story ('faz um reel do brunch', 'posta as fotos de ontem'): não pergunte antes, não ofereça em texto. Separe ASSUNTO de INSTRUÇÕES: `tema` leva só o assunto (o que mostrar: prato, produto, evento), nas palavras dele; quem aparece, formato, tom e dia vão nos outros campos, nunca no tema. Nome do negócio, nome do personagem e verbos como apresentando/falando/mostrando não são assunto. Exemplos: 'reel com o personagem falando do smash' → tema 'smash', com_personagem true, formato reel; 'vídeo sobre qualquer coisa com o mascote' → tema vazio, com_personagem true; 'faz um reel com o personagem 4 apresentando a casa' → tema vazio, com_personagem true, personagem 'personagem 4', formato reel. Se a biblioteca estiver vazia, a ferramenta avisa.",
     parameters: obj({
       tendencia_id: str("id da tendência (opcional)."),
       insight_id: str("id do insight (opcional)."),
@@ -150,7 +150,12 @@ export const TOOLS: ToolDef[] = [
         "Quais fotos/vídeos usar: ids de midias_biblioteca separados por vírgula, ou a descrição do dono ('as fotos do brunch de domingo').",
       ),
       objetivo: str("Objetivo do post, se o dono disser.", ["alcance", "engajamento", "venda"]),
-      com_personagem: { type: "BOOLEAN", description: "true se o dono quer gente/personagem aparecendo (ex.: 'comigo falando')." },
+      com_personagem: {
+        type: "BOOLEAN",
+        description:
+          "true se o dono quer o personagem do Estúdio do Ravi (personagem, influencer, mascote, avatar, boneco) no post. Ele é desenhado pela plataforma e só aparece em Reel: nunca peça foto dele.",
+      },
+      personagem: str("Nome do personagem que o dono citou ('Personagem 4', 'o 4', 'Seu Bora'), só se ele citar."),
     }),
     write: true,
     perm: "conteudo_criar",
@@ -602,6 +607,7 @@ const T6_RULES = [
   "Novidade de concorrente só com fonte e data (de em_alta ou concorrentes); sem fonte, diga que não há novidade confirmada, não repita o perfil antigo como novidade.",
   "Link para o dono: só o que uma ferramenta devolveu, copiado igual. Nunca invente nem complete domínio (nada de bora-comer.com ou parecido); sem link na ferramenta, diga onde fica no app (ex.: Ajustes > Perfil).",
   "Post publicado não muda por aqui: explique que o Instagram só deixa editar a legenda no próprio app e ofereça fazer um post novo. Post agendado: pode editar, ele continua agendado no mesmo horário.",
+  "Personagem, influencer, mascote, avatar ou boneco = o personagem que o dono criou no Estúdio do Ravi (Posts → Personagem). Ele é desenhado e animado pela plataforma: NUNCA peça foto ou vídeo dele nem trate como alguém das fotos da casa. Pedido de Reel com ele = criar_rascunho_post com com_personagem true na hora (formato reel); ele só aparece em Reel.",
   "Nunca escreva para o dono nome de ferramenta, campo ou instrução interna (nada com sublinhado ou entre crases): diga em palavras simples o que fez ou o que falta.",
 ].join("\n");
 
@@ -613,7 +619,7 @@ const T7_RULES = [
   "Autonomia que já aparece ligada nas Preferências do dono vale: não pergunte de novo se ele quer ligar (C07).",
   "Pedido que o papel de quem fala não permite (ex.: responder avaliação, aprovar ou publicar sem permissão): diga logo, em uma frase, que o papel não permite e quem pode (dono ou gerente), sem listar itens nem perguntar qual (C16).",
   '"Troca a música" sem dizer qual: chame trocar_musica com musica=proxima na hora, sem perguntar o estilo antes; o sistema explica se faltar a Página do Facebook.',
-  "Narração: não existe ferramenta de narração e ela não é texto do post (nunca mude título, legenda ou slide para \"pôr narração\"). Ela sai sozinha no Reel com a voz do personagem ativo, configurado no Estúdio; sem personagem com voz, o Reel fica só com a legenda. Explique isso e ofereça o caminho (Estúdio). Narração não depende do Facebook nem da Página, e o dono não grava a narração.",
+  "Narração: não existe ferramenta de narração e ela não é texto do post (nunca mude título, legenda ou slide para \"pôr narração\"). Ela sai sozinha no Reel e sempre tem voz: a do personagem ativo (configurado no Estúdio), senão a voz do negócio, senão a voz padrão do narrador. Explique isso e, se ele quiser outra voz, ofereça o caminho (Estúdio). Narração não depende do Facebook nem da Página, e o dono não grava a narração.",
 ].join("\n");
 
 // QA-T8: achados abertos do QA (C11 semana com números; post renomeado achado pelo id).
@@ -1663,7 +1669,7 @@ export function dropFacebookFromNarration(text: string, question: string, calls:
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  return out || "A narração sai no Reel com a voz do personagem ativo, configurado no Estúdio. Sem personagem com voz, o Reel fica só com a legenda.";
+  return out || "A narração sai no Reel com a voz do personagem ativo, configurado no Estúdio. Sem voz no personagem, narra a voz do negócio ou a voz padrão.";
 }
 
 // ---------- Pedido sensível (segredo / injeção): responde sem ferramentas ----------

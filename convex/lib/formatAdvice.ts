@@ -310,3 +310,20 @@ export function insistsOnFormat(text: string, formato: string): boolean {
     "i",
   ).test(t);
 }
+
+// ---------- F13 · pedido com o personagem do Estúdio ----------
+
+/**
+ * Formato de um pedido com o personagem (ele só aparece em Reel): sem formato, Reel ou story → Reel, sem
+ * perguntar de novo; carrossel/post → mantém o pedido e o cartão avisa que o personagem fica de fora.
+ */
+export function characterFormat(formato: string | undefined): { format: "reel"; aviso?: undefined } | { format?: undefined; aviso: string } {
+  if (!formato || formato === "reel" || formato === "story") return { format: "reel" };
+  const nome = formato === "carrossel" ? "carrossel" : "post de foto";
+  return {
+    aviso: `O personagem só aparece no Reel: no ${nome} ele fica de fora. Quer que eu faça um Reel com ele? É só dizer “faz Reel”.`,
+  };
+}
+
+/** Pedido com personagem não passa pela pergunta "carrossel ou Reel?": o formato já está decidido (ou avisado no cartão). */
+export const skipsFormatQuestion = (raw: Record<string, unknown>) => raw.com_personagem === true;

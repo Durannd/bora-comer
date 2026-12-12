@@ -187,7 +187,17 @@ async function setup() {
       render: { status: "preview" },
       createdAt: now - 3 * 86400000, // fora da trava de "já tem um roteiro assim hoje"
     });
-    return { threadId, actionId, signalId, trendId, mediaId, pendingPost, scheduledPost, reelPost, comboPost, runId, workOrderId, competitorId };
+    const knowledgeId = await ctx.db.insert("knowledge", { businessId, kind: "oferta", text: "Combo da casa", createdAt: now });
+    // "desfazer": a última ação confirmada na conversa.
+    await ctx.db.insert("chatMessages", {
+      threadId,
+      role: "assistant",
+      content: "Feito",
+      status: "ok",
+      createdAt: now,
+      toolCalls: [{ name: "adicionar_conhecimento", args: JSON.stringify({ tipo: "oferta", texto: "Combo da casa" }), status: "confirmada" }],
+    });
+    return { knowledgeId, threadId, actionId, signalId, trendId, mediaId, pendingPost, scheduledPost, reelPost, comboPost, runId, workOrderId, competitorId };
   });
   return { t, ids };
 }
@@ -212,7 +222,7 @@ function modelArgs(ids: Ids): Record<string, Array<Record<string, unknown>>> {
     adicionar_ao_plano: [{ medicao_id: ids.runId, indice: 0 }],
     aprovar_post: [{ post_id: ids.pendingPost }],
     publicar_agora: [{ post_id: ids.scheduledPost }],
-    rejeitar_post: [{ post_id: ids.pendingPost }],
+    rejeitar_post: [{ post_id: ids.pendingPost }, { post_id: ids.scheduledPost }, { post_id: ids.scheduledPost, voltar_para_fila: true }],
     editar_legenda: [{ post_id: ids.pendingPost, legenda: "Smash duplo saindo agora, chega mais!" }],
     editar_post: [
       { post_id: ids.comboPost, onde: "2", texto: "Batata rústica" },
@@ -245,6 +255,13 @@ function modelArgs(ids: Ids): Record<string, Array<Record<string, unknown>>> {
     definir_canal: [{ canal: "automatico" }],
     lembrar_preferencia: [{ texto: "Nunca postar antes das 10h" }],
     ajustar_identidade: [{ cor_principal: "#556B2F" }, { fontes: "elegante", nao_faca: "fundo bagunçado" }],
+    mudar_horario: [
+      { quando: "amanhã", sempre: false, fecha: "15h", avisar: true },
+      { quando: "terça a domingo", sempre: true, abre: "18:00", fecha: "23:30" },
+    ],
+    criar_oferta: [{ oferta: "Combo smash por R$ 39,90", validade: "amanhã" }, { oferta: "Batata em dobro" }],
+    tirar_da_base: [{ item_id: ids.knowledgeId }],
+    desfazer: [{}],
     adicionar_concorrente: [{ nome: "Brasa Burger", instagram: "@brasa.burger", site: "brasaburger.com.br" }],
   };
 }

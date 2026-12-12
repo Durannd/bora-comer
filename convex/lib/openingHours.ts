@@ -5,6 +5,8 @@
 // Lê: "Abre de terça a domingo, 18h às 23h30; sábado e domingo também no almoço (11h30 a 15h)",
 // "Seg a sex 11h-15h e 18h–23h", "Todos os dias das 10:00 às 22:00", "Fechado às segundas".
 
+import { isSpecialHours } from "./validity";
+
 /** Minutos desde 00h00, por dia da semana (0 = domingo). Fecha depois da meia-noite: close > 1440. */
 export type OpeningHours = Record<number, Array<{ open: number; close: number }>>;
 
@@ -66,6 +68,9 @@ function rangesIn(clause: string): Array<{ open: number; close: number }> {
   return out;
 }
 
+/** Dias da semana citados num texto livre ("às segundas", "segunda a sexta"); null = nenhum. */
+export const daysInText = (text: string): number[] | null => daysIn(norm(text));
+
 /** Lê o horário de funcionamento de um texto livre; null quando não há horário legível. */
 export function parseOpeningHours(text: string): OpeningHours | null {
   const clauses = norm(text)
@@ -101,6 +106,8 @@ export function parseOpeningHours(text: string): OpeningHours | null {
 /** O primeiro fato da casa que é horário de funcionamento e dá para ler. */
 export function openingHoursFromFacts(facts: string[]): OpeningHours | null {
   for (const f of facts) {
+    // Aviso de um dia só ("Horário especial em 24/12/2026…") não é o horário da semana.
+    if (isSpecialHours(f)) continue;
     if (!/\b(hor[aá]rio|abre|abrimos|aberto|funciona|funcionamos|fecha|fechamos)\b/i.test(f)) continue;
     const parsed = parseOpeningHours(f);
     if (parsed) return parsed;

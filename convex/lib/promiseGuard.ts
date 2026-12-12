@@ -13,6 +13,7 @@ import { GIFT_PROMISE } from "./giftPromise";
 import { publicOffers } from "./serviceRule";
 import { unknownMenuItems } from "./menuGuard";
 import { isFoodNiche } from "./niche";
+import { stillValid } from "./validity";
 
 // F1 · trava anti-promessa: bloqueio da publicação com o que bloqueou e quem já viu o aviso.
 export const publishBlockValidator = v.object({
@@ -318,6 +319,8 @@ export function guardProfileOf(
   business: { goal: string; ctas: GuardProfile["ctas"]; menuHighlights?: string[]; niche?: string },
   knowledge: Array<{ kind: string; text: string }>,
 ): GuardProfile {
+  // Oferta vencida ("válido até…") não é mais promessa que o post possa fazer.
+  knowledge = knowledge.filter((k) => stillValid(k.text));
   return {
     goal: business.goal,
     ctas: business.ctas,

@@ -19,6 +19,7 @@ import {
   slugify,
   type PublicPage,
 } from "./lib/publicPage";
+import { stillValid } from "./lib/validity";
 import { membershipOf, tenantMutation, tenantQuery, viewerOf, visibleToViewer } from "./lib/tenancy";
 
 export type BusinessContext = {
@@ -43,7 +44,7 @@ export async function profileTextFor(db: GenericDatabaseReader<DataModel>, busin
     .withIndex("by_business", (q) => q.eq("businessId", businessId))
     .collect();
   // Resposta a avaliação (chat, Escuta, autonomia) pode usar a regra de atendimento (cortesia): M3.
-  return profileTextOf(business, knowledge, { serviceRules: true });
+  return profileTextOf(business, knowledge.filter((k) => stillValid(k.text)), { serviceRules: true });
 }
 
 /** Negócio pelo slug (padrão: a demo) — só se quem pergunta for membro dele; senão null. */
@@ -141,10 +142,12 @@ export const context = internalQuery({
         .withIndex("by_business", (q) => q.eq("businessId", businessId))
         .collect()
     ).filter((m) => visibleToViewer(m.uploaderUserId, viewer));
-    const knowledge = await ctx.db
-      .query("knowledge")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .collect();
+    const knowledge = (
+      await ctx.db
+        .query("knowledge")
+        .withIndex("by_business", (q) => q.eq("businessId", businessId))
+        .collect()
+    ).filter((k) => stillValid(k.text));
     const posts = await ctx.db
       .query("posts")
       .withIndex("by_business", (q) => q.eq("businessId", businessId))

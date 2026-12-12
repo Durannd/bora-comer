@@ -77,7 +77,7 @@ O ciclo completo segue esta ordem: Lia, Theo, Vera, Davi, Radar, Maya e Nina. Se
 
 ### O Assistente propõe, o dono confirma
 
-O Assistente tem 63 ferramentas: 30 de leitura e 33 que mudam algo. As de leitura rodam na hora, com o papel da pessoa conferido. As que mudam algo viram um cartão, e só `confirmAction` executa. Publicar agora, convidar alguém e ligar o automático pedem um segundo toque.
+O Assistente tem 70 ferramentas: 33 de leitura e 37 que mudam algo. As de leitura rodam na hora, com o papel da pessoa conferido. As que mudam algo viram um cartão, e só `confirmAction` executa. Publicar agora, convidar alguém e ligar o automático pedem um segundo toque.
 
 Rodam sem cartão a edição de um post ainda não publicado (com o antes e o depois na tela), guardar uma preferência e os tipos de ação que o dono colocou no automático em Ajustes.
 

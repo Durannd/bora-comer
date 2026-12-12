@@ -9,6 +9,7 @@ import { publicOffers, type KnowledgeAudience } from "./serviceRule";
 import { noDashes } from "./writingStyle";
 import { isFoodNiche, normalizeNiche } from "./niche";
 import { scrubPersonalData } from "./text";
+import { stillValid } from "./validity";
 
 /** "Bora Comer!" → "bora-comer"; "Salão da Cléo" → "salao-da-cleo". Vazio vira "negocio". */
 export function slugify(name: string): string {
@@ -72,6 +73,8 @@ export function publicKnowledge(rows: KnowledgeRow[]): { offers: string[]; hours
   // teve problema) não é oferta pública.
   const clean = (t: string) => noDashes(scrubPersonalData(t.trim())).slice(0, 280);
   const about = rows.find((r) => r.kind === "historia")?.text;
+  // Oferta com validade vencida e horário especial que já passou saem da página sozinhos.
+  rows = rows.filter((r) => stillValid(r.text));
   return {
     offers: publicOffers(rows).map((r) => clean(r.text)).slice(0, 6),
     hours: rows.filter((r) => r.kind === "fato" && HOURS_RE.test(r.text)).map((r) => clean(r.text)).slice(0, 3),

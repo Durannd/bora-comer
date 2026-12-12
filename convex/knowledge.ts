@@ -1,16 +1,30 @@
 // Base de conhecimento do dono: o que os agentes podem afirmar, ofertas vigentes e o que nunca dizer.
 import { ConvexError, v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
-import type { QueryCtx } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { docMutation, tenantMutation, tenantQuery } from "./lib/tenancy";
 
 const kind = v.union(v.literal("oferta"), v.literal("fato"), v.literal("nao_fazer"), v.literal("historia"));
 
-export async function listKnowledge(ctx: QueryCtx, businessId: Id<"businesses">) {
+export async function listKnowledge(ctx: Pick<QueryCtx, "db">, businessId: Id<"businesses">) {
   return ctx.db
     .query("knowledge")
     .withIndex("by_business", (q) => q.eq("businessId", businessId))
     .collect();
+}
+
+/** Tira um item da base sem apagar o histórico (mesmo arquivo do perfil revisado). Quem chama já conferiu o acesso. */
+export async function archiveKnowledge(ctx: MutationCtx, row: Doc<"knowledge">, reason: string): Promise<void> {
+  await ctx.db.insert("knowledgeArchive", {
+    businessId: row.businessId,
+    kind: row.kind,
+    text: row.text,
+    ...(row.audience ? { audience: row.audience } : {}),
+    createdAt: row.createdAt,
+    endedAt: Date.now(),
+    reason,
+  });
+  await ctx.db.delete(row._id);
 }
 
 export const list = tenantQuery({

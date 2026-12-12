@@ -201,7 +201,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "midias_biblioteca",
     description:
-      "Fotos e vídeos da biblioteca do negócio (o que a Nina pode usar nos posts): id, tipo, descrição, produtos/pratos, qualidade, status e origem (própria ou banco de imagens). Traz também faltam_fotos_de: tipos de cena que ainda faltam na galeria; quando fizer sentido, peça ao dono para mandar (pelo chat mesmo).",
+      "Fotos e vídeos da biblioteca do negócio (o que a Nina pode usar nos posts; 'aquela foto do bolo de ontem' = busca + chegou): id, tipo, descrição, quando chegou, produtos/pratos, qualidade, status e origem (própria ou banco de imagens). Traz também faltam_fotos_de: tipos de cena que ainda faltam na galeria; quando fizer sentido, peça ao dono para mandar (pelo chat mesmo).",
     parameters: obj({
       tipo: str("Filtrar por tipo.", ["image", "video"]),
       busca: str('Palavras do que o dono descreveu ("amigos dividindo burger", "vista de cima"): traz as fotos que mais combinam primeiro.'),
@@ -229,7 +229,7 @@ export const TOOLS: ToolDef[] = [
     name: "seo_local",
     description: "Checagem de SEO local: perfil do Google completo (horário, fotos, site), PageSpeed do site e pontos a corrigir.",
   },
-  { name: "links_rastreados", description: "Cliques nos links rastreados de WhatsApp (por post/ação) nos últimos dias." },
+  { name: "links_rastreados", description: "Cliques nos links rastreados de WhatsApp, por post ('quanto vendeu com o link?', 'o link deu resultado?'): conta cliques, não vendas." },
   {
     name: "perfil_do_negocio",
     description:
@@ -267,8 +267,9 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "rejeitar_post",
-    description: "Rejeita um post da fila de aprovação.",
-    parameters: obj({ post_id: str("id do post.") }, ["post_id"]),
+    description:
+      "Cancela um post que ainda não saiu, esperando aprovação ou já agendado ('apaga esse post', 'cancela o de sexta', 'não quero mais esse'). Com voltar_para_fila, o agendado só sai da agenda e volta a esperar o OK ('segura esse', 'tira da agenda por enquanto').",
+    parameters: obj({ post_id: str("id do post."), voltar_para_fila: bool("true para só tirar da agenda, sem descartar.") }, ["post_id"]),
     write: true,
     perm: "conteudo_publicar",
   },
@@ -391,7 +392,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "reagendar_post",
     description:
-      'Muda o horário de publicação de um post não publicado (antecipar ou adiar). Calcule a data a partir de "Agora é …" das instruções: "hoje às 19h" = a data de hoje com T19:00.',
+      'Muda o dia ou a hora em que um POST sai ("passa o de sexta para sábado", "joga pra mais tarde"). Ache o post pelo dia em posts_e_metricas (agendado_para). Horário da casa é mudar_horario. Calcule a data a partir de "Agora é …" das instruções: "hoje às 19h" = a data de hoje com T19:00.',
     parameters: obj(
       {
         post_id: str("id do post."),
@@ -472,6 +473,65 @@ export const TOOLS: ToolDef[] = [
     write: true,
     perm: "membros_gerir",
   },
+  // ---------- Jeitos novos de pedir (12/12) ----------
+  {
+    name: "comparar_periodos",
+    description:
+      "Compara dois períodos em números já prontos (posts, alcance, avaliações, nota, cliques no link). Use em 'esse mês foi melhor que o outro?', 'melhorou ou piorou?', 'como foi o mês passado?'.",
+    parameters: obj({
+      periodo: str("semana = últimos 7 dias x 7 antes; mes = este mês x mesmos dias do anterior; mes_passado = mês passado x retrasado; 30_dias.", ["semana", "mes", "mes_passado", "30_dias"]),
+    }),
+  },
+  {
+    name: "datas_do_calendario",
+    description: "Datas do comércio que rendem post no próximo ano, com o dia certo e uma ideia. Use em 'o que eu posto no dia das mães?', 'tem alguma data chegando?'.",
+    parameters: obj({ busca: str("Nome da data, se a pessoa disse.") }),
+  },
+  {
+    name: "o_que_sei_fazer",
+    description: "O que ESTA pessoa pode pedir, com exemplos conforme o papel dela. Use em 'o que você sabe fazer?', 'me ajuda', 'como funciona?'.",
+  },
+  {
+    name: "mudar_horario",
+    description:
+      "Muda o horário da CASA (não o de um post): um dia só ('amanhã fecho mais cedo', 'dia 24 não abro') ou de sempre ('não abro mais às segundas'). Se pediu para avisar os clientes ('avisa o povo'), mande avisar=true: já sai o post de aviso, não chame criar_rascunho_post. Sem a hora nova, pergunte; nunca invente.",
+    parameters: obj(
+      {
+        quando: str("Um dia só: 'amanhã', 'sexta', '24/12'. De sempre: os dias da semana ('segunda', 'terça a sexta', 'todos os dias')."),
+        sempre: bool("true se vale toda semana daqui para a frente; false se é um dia só."),
+        fechado: bool("true se não abre."),
+        abre: str("Hora em que abre, HH:MM, só se disse."),
+        fecha: str("Hora em que fecha, HH:MM, só se disse."),
+        avisar: bool("true se pediu para avisar os clientes."),
+      },
+      ["quando", "sempre"],
+    ),
+    write: true,
+    perm: "negocio_editar",
+  },
+  {
+    name: "criar_oferta",
+    description:
+      "Oferta rápida: cadastra a oferta, pede o post dela à Nina e cria o link de WhatsApp que conta os cliques, tudo num cartão. Use em 'faz uma promoção do combo por 39,90 até domingo'. Preço, desconto e prazo só os que o dono disse; faltou o preço, pergunte.",
+    parameters: obj({ oferta: str("A oferta nas palavras do dono, com o preço ou desconto que ele disse."), validade: str("Último dia, só se ele disse ('domingo', '20/12').") }, ["oferta"]),
+    write: true,
+    perm: "conhecimento_editar",
+  },
+  {
+    name: "tirar_da_base",
+    description: "Tira da base uma oferta ou informação que não vale mais ('acabou a promoção do combo', 'não fazemos mais entrega'). Ache o id em base_conhecimento.",
+    parameters: obj({ item_id: str("id do item (de base_conhecimento).") }, ["item_id"]),
+    write: true,
+    perm: "conhecimento_editar",
+  },
+  {
+    name: "desfazer",
+    description:
+      "Desfaz a ÚLTIMA ação confirmada nesta conversa ('desfaz', 'volta como estava', 'me arrependi', 'foi sem querer'). O sistema acha qual foi e o cartão mostra. Para cancelar um post que a pessoa citou, use rejeitar_post.",
+    write: true,
+    // Quem só lê não desfaz; a capacidade da ação original é conferida na proposta e no clique.
+    perm: "diario_escrever",
+  },
   // ---------- Configuração e memória do copiloto ----------
   {
     name: "definir_autonomia",
@@ -541,7 +601,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "lembrar_preferencia",
     description:
-      "Guarda uma preferência curta do dono para as próximas conversas (ex.: 'não gosta de emoji', 'posts sempre com o preço', 'chama os clientes de vizinhos'). Executa direto. Chame quando ele disser 'lembra que…', 'sempre…', 'nunca…' sobre o jeito de trabalhar.",
+      "Guarda uma preferência curta do dono para as próximas conversas (ex.: 'não gosta de emoji', 'posts sempre com o preço', 'chama os clientes de vizinhos'). Executa direto. Chame quando ele disser 'lembra que…', 'sempre…', 'nunca…' sobre o jeito de trabalhar. É só um lembrete de gosto: não trava horário de post ('para de postar à noite' = anote e ofereça remarcar os agendados da noite).",
     parameters: obj({ texto: str("A preferência em uma frase curta (até 140 caracteres).") }, ["texto"]),
     write: true,
     // Preferência pessoal: quem escreve no dia a dia (só leitura não altera nada).
@@ -626,6 +686,7 @@ const T7_RULES = [
 const T8_RULES = [
   '"Como tá/foi a semana", "me diz como tá a semana", "como estão as coisas" = NÚMEROS da semana, mesmo dentro de um pedido com outras tarefas: chame analytics_instagram, posts_e_metricas e resumo_avaliacoes na mesma volta e responda com posts publicados, alcance e avaliações (nota e quantas). plano_da_semana é só para "o que falta fazer/o que tem no plano".',
   "Post já citado nesta conversa (lista posts_desta_conversa): use o id de lá, mesmo que o dono chame o post pelo título antigo (ele pode ter sido renomeado agora há pouco); não busque de novo pelo título nem diga que não achou.",
+  'Avaliação descrita ("a moça que reclamou da demora") = buscar_avaliacoes com tema ou texto antes de responder. Pergunta se algo "melhorou" = comparar_periodos. "Desfaz" = desfazer.',
 ].join("\n");
 
 const POST_FLOW_RULES = [
@@ -811,7 +872,11 @@ export function writeErrorHint(tool: string, now: number): Record<string, string
 const WRITE_FAIL_LABEL: Record<string, string> = {
   aprovar_post: "aprovar o post",
   publicar_agora: "publicar o post",
-  rejeitar_post: "rejeitar o post",
+  rejeitar_post: "cancelar o post",
+  mudar_horario: "mudar o horário",
+  criar_oferta: "criar a oferta",
+  tirar_da_base: "tirar isso da base",
+  desfazer: "desfazer",
   editar_legenda: "trocar a legenda",
   mudar_estilo: "trocar o estilo do post",
   ajustar_identidade: "ajustar a identidade da casa",
@@ -988,6 +1053,12 @@ export function summarizeResult(name: string, result: unknown): string {
     }
     case "melhores_horarios":
       return `sugeriu ${n("sugestoes") ?? 0} horários`;
+    case "comparar_periodos":
+      return "comparou os períodos";
+    case "datas_do_calendario":
+      return "olhou o calendário";
+    case "o_que_sei_fazer":
+      return "listou o que você pode pedir";
     case "diario_do_dia":
       return `leu o diário de hoje (${n("anotacoes") ?? 0} anotações)`;
     default:
@@ -1436,7 +1507,11 @@ const CALL_OBJECT: Record<string, RegExp> = {
   aprovar_post: /\b(aprov\w*|agend\w*|public\w*)\b/i,
   publicar_agora: /\b(public\w*|no ar|postad[oa])\b/i,
   reagendar_post: /\b(agend\w*|reagend\w*|hor[áa]rio)\b/i,
-  rejeitar_post: /\b(rejeit\w*|descart\w*|tirei)\b/i,
+  rejeitar_post: /\b(rejeit\w*|descart\w*|cancel\w*|apag\w*|tirei)\b/i,
+  mudar_horario: /\b(hor[áa]rio|abr\w*|fech\w*)\b/i,
+  criar_oferta: /\b(ofertas?|promo\w*|link)\b/i,
+  tirar_da_base: /\b(ofertas?|promo\w*|base|tirei|removi)\b/i,
+  desfazer: /\b(desfi\w*|desfeit\w*|volt\w*)\b/i,
   criar_rascunho_post: /\b(post|reel|carrossel|roteiro|nina|rascunho)\b/i,
   aprovar_resposta: /\b(respost\w*|respond\w*|avalia\w*)\b/i,
   adicionar_conhecimento: /\b(oferta|cadastr\w*|base|anotei)\b/i,
@@ -1466,7 +1541,11 @@ const ACTION_NAME: Record<string, string> = {
   aprovar_post: "aprovar o post",
   publicar_agora: "publicar o post",
   reagendar_post: "reagendar o post",
-  rejeitar_post: "rejeitar o post",
+  rejeitar_post: "cancelar o post",
+  mudar_horario: "mudar o horário",
+  criar_oferta: "criar a oferta",
+  tirar_da_base: "tirar isso da base",
+  desfazer: "desfazer",
   criar_rascunho_post: "pedir o post à Nina",
   aprovar_resposta: "preparar a resposta",
   adicionar_conhecimento: "cadastrar isso",
@@ -1537,13 +1616,13 @@ const PUBLISH_DONE = /^(aprovar_post|publicar_agora|reagendar_post)$/;
 
 /** Mensagem do dono que pede mudar/registrar/responder algo (imperativo, em qualquer lugar da frase). */
 const CHANGE_REQUEST =
-  /(?:^|[^\p{L}])(?:coloca|coloque|p[õo]e|ponha|bota|troca|troque|tira|tire|muda|mude|altera|altere|adiciona|adicione|acrescenta|acrescente|inclui|inclua|edita|edite|atualiza|atualize|corrige|corrija|remove|remova|apaga|apague|responde|responda|cadastra|cadastre|anota|anote|salva|salve|registra|registre|guarda|guarde|desliga|desligue|ativa|ative|desativa|desative|aprova|aprove|reagenda|reagende|publica|publique|rejeita|rejeite)(?![\p{L}])/iu;
+  /(?:^|[^\p{L}])(?:coloca|coloque|p[õo]e|ponha|bota|troca|troque|tira|tire|muda|mude|altera|altere|adiciona|adicione|acrescenta|acrescente|inclui|inclua|edita|edite|atualiza|atualize|corrige|corrija|remove|remova|apaga|apague|responde|responda|cadastra|cadastre|anota|anote|salva|salve|registra|registre|guarda|guarde|desliga|desligue|ativa|ative|desativa|desative|aprova|aprove|reagenda|reagende|publica|publique|rejeita|rejeite|desfaz|desfaça)(?![\p{L}])/iu;
 /**
  * "Feito" em 1ª pessoa do passado (nunca particípio solto: "está agendado para sexta" é consulta). Sem
  * "guardei/salvei": a foto/vídeo com legenda já foi guardada de verdade pelo servidor antes do turno.
  */
 const FIRST_PERSON_DONE =
-  /(?:^|[^\p{L}])(?:adicionei|coloquei|pus|inclu[íi]|acrescentei|tirei|removi|apaguei|troquei|mudei|alterei|atualizei|editei|ajustei|corrigi|apliquei|cadastrei|anotei|registrei|aprovei|agendei|reagendei|publiquei|postei|rejeitei|respondi|configurei|liguei|desliguei|ativei|desativei)(?![\p{L}])|^\s*(?:pronto|feito|prontinho)(?![\p{L}])|\b(?:foi|est[áa]|j[áa]\s+est[áa])\s+(?:atualizad|alterad|trocad|cadastrad|respondid|anotad|adicionad|colocad|removid|corrigid|inclu[íi]d)[oa]s?\b/iu;
+  /(?:^|[^\p{L}])(?:adicionei|coloquei|pus|inclu[íi]|acrescentei|tirei|removi|apaguei|troquei|mudei|alterei|atualizei|editei|ajustei|corrigi|apliquei|cadastrei|anotei|registrei|aprovei|agendei|reagendei|publiquei|postei|cancelei|desfiz|rejeitei|respondi|configurei|liguei|desliguei|ativei|desativei)(?![\p{L}])|^\s*(?:pronto|feito|prontinho)(?![\p{L}])|\b(?:foi|est[áa]|j[áa]\s+est[áa])\s+(?:atualizad|alterad|trocad|cadastrad|respondid|anotad|adicionad|colocad|removid|corrigid|inclu[íi]d)[oa]s?\b/iu;
 /** Relato do passado ("ontem respondi 3 avaliações"): é consulta, não alegação deste turno. */
 const PAST_REPORT = /\b(?:ontem|anteontem|semana passada|m[êe]s passado|na [úu]ltima|dia \d{1,2}|em \d{1,2}\/\d{1,2})\b/i;
 
@@ -1934,6 +2013,7 @@ export function reviseNote(rationale: string): string {
 
 /** Ações que só entram na fila (job): o "✅" do cartão diz "Pedi", e o resultado chega depois (QA-C2 M2). */
 const QUEUED_TOOLS = new Set([
+  "criar_oferta",
   "criar_rascunho_post",
   "rodar_agente",
   "mudar_formato",

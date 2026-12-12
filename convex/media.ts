@@ -72,7 +72,7 @@ function assertDemoCaps(rows: Doc<"media">[], guest: Id<"users"> | undefined): v
 }
 
 /** A regra de visibilidade aplicada à biblioteca inteira (ver `visibleToViewer`). */
-export async function libraryRows(ctx: QueryCtx, businessId: Id<"businesses">, viewer: Id<"users"> | null | undefined) {
+export async function libraryRows(ctx: Pick<QueryCtx, "db">, businessId: Id<"businesses">, viewer: Id<"users"> | null | undefined) {
   const rows = await ctx.db
     .query("media")
     .withIndex("by_business", (q) => q.eq("businessId", businessId))

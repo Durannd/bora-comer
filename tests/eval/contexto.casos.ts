@@ -45,7 +45,7 @@ export const CASOS: Caso[] = [
   { id: "c3", texto: "muda a cor principal pra verde musgo", ok: ["ajustar_identidade", "ver_identidade"] },
   { id: "c4", texto: "me manda o resumo todo dia às nove da noite", ok: ["ajustar_avisos"] },
   { id: "c5", texto: "pode responder os elogios sozinho sem me perguntar", ok: ["definir_autonomia"] },
-  { id: "c6", texto: "a gente tem promoção de terça, dois smash por 39,90", ok: ["adicionar_conhecimento", "base_conhecimento", "registrar_no_diario"] },
+  { id: "c6", texto: "a gente tem promoção de terça, dois smash por 39,90", ok: ["criar_oferta", "adicionar_conhecimento", "base_conhecimento", "registrar_no_diario"] },
   { id: "c7", texto: "fica de olho na hamburgueria nova da esquina, a Brasa Viva", ok: ["adicionar_concorrente", "concorrentes"] },
   { id: "c8", texto: "quem tá na minha equipe", ok: ["equipe"] },
   { id: "c9", texto: "convida a ana pra cuidar do marketing, ana@exemplo.com", ok: ["convidar_pessoa", "equipe"] },

@@ -77,6 +77,7 @@ run(`contexto: ${MODO} em ${MODELO}`, () => {
       if (atalho) {
         const nomes = atalho === "ajuda" ? ["o_que_sei_fazer"] : [...LEITURAS[atalho]];
         linhas.push({ id: caso.id, ok: acertou(caso, nomes), rota: `atalho:${atalho}`, nomes, p: 0, c: 0, o: 0, ms: 0, voltas: 0, n: 0 });
+        if (process.env.EVAL_OUT) appendFileSync(process.env.EVAL_OUT, `${JSON.stringify(linhas.at(-1))}\n`);
         continue;
       }
       const grupo = MODO === "rota" ? grupoDe(caso.texto) : "completo";

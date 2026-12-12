@@ -309,6 +309,9 @@ ${playbook}${knowledgeBlock(knowledge)}${diaryBlock ? `\n${diaryBlock}\nUse o co
   },
 });
 
+/** Nome da execução do ciclo: a trava de "um ciclo por vez" (startCycle) procura por ele. */
+const CYCLE_TASK = "Organizando a semana dos agentes";
+
 /** Ciclo completo: escutar → mercado → diagnóstico → tendências → plano → primeiro roteiro. */
 export const cycle = internalAction({
   args: { businessId: v.id("businesses"), withPost: v.optional(v.boolean()), userId: v.optional(v.id("users")) },
@@ -316,7 +319,7 @@ export const cycle = internalAction({
     const runId = await ctx.runMutation(internal.runs.start, {
       businessId,
       agent: "maya",
-      task: "Organizando a semana dos agentes",
+      task: CYCLE_TASK,
     });
     const step = async (label: string, fn: () => Promise<unknown>) => {
       await ctx.runMutation(internal.runs.log, { runId, line: `→ ${label}` });
@@ -359,7 +362,7 @@ export const startCycle = tenantMutation({
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
       .order("desc")
       .take(40);
-    if (recent.some((r) => r.agent === "maya" && r.status === "rodando" && r.task.startsWith("Coordenando"))) {
+    if (recent.some((r) => r.agent === "maya" && r.status === "rodando" && r.task === CYCLE_TASK)) {
       throw new ConvexError("Os agentes já estão trabalhando. Acompanhe no escritório virtual.");
     }
     await consumeBudget(ctx, businessId, 10);

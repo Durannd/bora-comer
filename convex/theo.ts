@@ -1,5 +1,5 @@
 // Theo · Mercado: pesquisa concorrentes locais em fontes públicas (Firecrawl).
-// Portado de lib/pesquisa-restaurante.ts (protótipo; Tavily → Firecrawl), mantendo as travas anti-alucinação.
+// Pesquisa feita com Firecrawl, mantendo as travas anti-alucinação.
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { BusinessContext } from "./businesses";

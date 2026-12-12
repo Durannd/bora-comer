@@ -250,3 +250,10 @@ export function copilotErrorText(error: unknown): string {
     return "O serviço de IA está indisponível agora; tente de novo em alguns minutos.";
   return "Tive um problema para responder agora. Tente de novo em instantes.";
 }
+
+/** A IA está fora (sem crédito, cota, chave recusada, 5xx ou demora), e não um erro nosso. */
+export const semIa = (error: unknown): boolean => !/Tive um problema/.test(copilotErrorText(error));
+
+/** O que continua de pé sem a IA: os botões e as perguntas frequentes (lib/atalhos). */
+export const SEM_IA_AINDA_FAZ =
+  'Enquanto isso, os botões de aprovar, agendar e cancelar continuam funcionando, e eu respondo: "como foi a semana?", "o que tem pra aprovar?", "quando sai o próximo post?", "avaliações sem resposta" e "o que eu faço hoje?".';

@@ -5,7 +5,7 @@ import { Password } from "@convex-dev/auth/providers/Password";
 import { convexAuth } from "@convex-dev/auth/server";
 import type { FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
-import { isDemoEmail } from "../lib/demo-login";
+import { isDemoEmail, isDemoPassword } from "../lib/demo-login";
 import { safeRedirectPath } from "../lib/redirect";
 import { internal } from "./_generated/api";
 import type { MutationCtx } from "./_generated/server";
@@ -71,6 +71,9 @@ const DemoPassword = Password({
   profile(params) {
     const email = String(params.email ?? "").trim().toLowerCase();
     if (params.flow !== "signIn" || !isDemoEmail(email)) throw new ConvexError("E-mail ou senha inválidos.");
+    // A conta é compartilhada e o Convex Auth conta os erros por CONTA: senha errada para aqui, antes do
+    // contador, para ninguém trancar a demo dos outros. A senha já é pública, então nada vaza.
+    if (!isDemoPassword(params.password)) throw new ConvexError("E-mail ou senha inválidos.");
     return { email };
   },
 });

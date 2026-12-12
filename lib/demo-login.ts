@@ -4,3 +4,5 @@
 export const DEMO_LOGIN = { email: "demo@bocaaboca.app", password: "boracomer2026" } as const;
 
 export const isDemoEmail = (email?: string | null): boolean => (email ?? "").trim().toLowerCase() === DEMO_LOGIN.email;
+
+export const isDemoPassword = (password: unknown): boolean => password === DEMO_LOGIN.password;

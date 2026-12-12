@@ -51,6 +51,7 @@ async function setup() {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 describe("arquivo enviado pelo cliente", () => {
@@ -91,6 +92,30 @@ describe("custo e abuso", () => {
     vi.stubEnv("GEMINI_API_KEY", "teste");
     vi.stubEnv("DAILY_BUDGET_UNITS", "0");
     await expect(asA.action(api.brand.generateTheme, { businessId: bizA })).rejects.toThrow("Limite diário");
+  });
+
+  it("transcrição e leitura de selfie cobram na própria chamada, sem orçamento não chegam à IA", async () => {
+    const { t, asA, bizA } = await setup();
+    const fetchSpy = vi.fn(async () => new Response("{}", { status: 400 }));
+    vi.stubGlobal("fetch", fetchSpy);
+    vi.stubEnv("GEMINI_API_KEY", "teste");
+    const put = (type: string) => t.run((ctx) => ctx.storage.store(new Blob(["x"], { type })));
+    const used = () => t.run(async (ctx) => (await ctx.db.query("usage").collect()).reduce((n, r) => n + r.units, 0));
+
+    await asA.action(api.diary.transcribe, { businessId: bizA, storageId: await put("audio/webm") }).catch(() => undefined);
+    expect(await used()).toBe(1);
+    await asA.action(api.characters.analyzeSelfie, { businessId: bizA, storageId: await put("image/jpeg"), current: {} }).catch(() => undefined);
+    expect(await used()).toBe(2);
+    expect(fetchSpy).toHaveBeenCalled();
+
+    fetchSpy.mockClear();
+    vi.stubEnv("DAILY_BUDGET_UNITS", "2");
+    const audio = await put("audio/webm");
+    await expect(asA.action(api.diary.transcribe, { businessId: bizA, storageId: audio })).rejects.toThrow("Limite diário");
+    expect(await t.run((ctx) => ctx.db.system.get(audio))).toBeNull(); // o áudio cru sai mesmo assim
+    await expect(asA.action(api.characters.analyzeSelfie, { businessId: bizA, storageId: await put("image/jpeg"), current: {} })).rejects.toThrow("Limite diário");
+    await expect(asA.mutation(api.diary.generateAudioUploadUrl, { businessId: bizA })).rejects.toThrow("Limite diário");
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it("token de operação: falha fechada sem configuração e com valor errado", () => {

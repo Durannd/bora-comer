@@ -27,7 +27,7 @@ import {
   type DiaryTags,
 } from "./lib/diary";
 import { geminiJson, hasGemini } from "./lib/gemini";
-import { consumeBudget } from "./lib/protect";
+import { assertBudget, consumeBudget } from "./lib/protect";
 import { docMutation, membershipOf, STAFF, tenantAction, tenantMutation, tenantQuery, type Role } from "./lib/tenancy";
 
 /** Anotações por pessoa por dia (o diário é curto; isso também segura abuso na demo). */
@@ -121,14 +121,20 @@ export const remove = docMutation(
   },
 });
 
-/** URL de upload do áudio (uma unidade do orçamento: a transcrição chama o Gemini). */
+/** URL de upload do áudio. Sem orçamento no dia, avisa antes de enviar; quem cobra é a transcrição. */
 export const generateAudioUploadUrl = tenantMutation({
   perm: "copiloto_usar",
   args: {},
   handler: async (ctx, { businessId }) => {
-    await consumeBudget(ctx, businessId, 1);
+    await assertBudget(ctx, businessId, 1);
     return ctx.storage.generateUploadUrl();
   },
+});
+
+/** Uma unidade por transcrição, cobrada junto da chamada ao Gemini (e não da URL de envio). */
+export const chargeTranscription = internalMutation({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }) => consumeBudget(ctx, businessId, 1),
 });
 
 /**
@@ -138,12 +144,13 @@ export const generateAudioUploadUrl = tenantMutation({
 export const transcribe = tenantAction({
   perm: "copiloto_usar",
   args: { storageId: v.id("_storage") },
-  handler: async (ctx, { storageId }): Promise<{ text: string }> => {
+  handler: async (ctx, { businessId, storageId }): Promise<{ text: string }> => {
     const check = await ctx.runQuery(internal.diary.audioCheck, { storageId });
     if (!check.ok) throw new ConvexError(check.erro);
     try {
       const blob = await ctx.storage.get(storageId).catch(() => null);
       if (!blob) throw new ConvexError("Não achei o áudio. Grave de novo.");
+      if (hasGemini()) await ctx.runMutation(internal.diary.chargeTranscription, { businessId });
       return { text: await transcribeAudio(await blob.arrayBuffer(), check.mime) };
     } finally {
       // Privacidade: o áudio cru nunca fica guardado.

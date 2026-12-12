@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { HomeGate } from "@/components/app/home-gate";
 import { Landing } from "@/components/app/landing";
-import { FAQ, LINKS, ONE_LINER, PLANS, SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from "@/lib/site";
+import { CONTENT_UPDATED_AT, FAQ, LINKS, ONE_LINER, PLANS, SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: { absolute: SITE_TITLE },
@@ -16,6 +16,7 @@ export const metadata: Metadata = {
     description: SITE_DESCRIPTION,
   },
   twitter: { card: "summary_large_image", title: SITE_TITLE, description: SITE_DESCRIPTION },
+  other: { date: CONTENT_UPDATED_AT, "last-modified": CONTENT_UPDATED_AT },
 };
 
 const JSON_LD = {

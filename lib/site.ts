@@ -6,7 +6,7 @@ export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://ravi-socia
 
 export const SITE_TITLE = "Ravi: posts e respostas prontos para o pequeno negócio";
 export const SITE_DESCRIPTION =
-  "O Ravi cria os posts, responde às avaliações e publica no Instagram do seu negócio. Você pede pelo Telegram ou WhatsApp e só dá o ok.";
+  "O Ravi cria os posts, deixa pronta a resposta das avaliações e publica no Instagram do seu negócio. Você pede por mensagem e dá o ok.";
 
 /** Última revisão do conteúdo da página inicial (metadados e sitemap). */
 export const CONTENT_UPDATED_AT = "2026-12-12T10:00:00-03:00";

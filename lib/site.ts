@@ -73,9 +73,31 @@ export const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "Como as respostas das avaliações são publicadas?",
-    a: "O Ravi escreve a resposta no seu tom e avisa quando a nota é baixa. Depois do seu ok, você copia e cola no Google. A publicação direta no Google está nos próximos passos.",
+    a: "O Ravi escreve a resposta no seu tom e avisa quando a nota é baixa. Um botão copia a resposta e abre o Google ou o iFood no mesmo toque. Você só cola. A publicação direta no Google está nos próximos passos.",
   },
 ];
+
+/** Conversas de descoberta com donos (dezembro de 2026). Ninguém aqui usou ou aprovou o produto: não é depoimento. */
+export const RESEARCH = {
+  title: "O que ouvimos de 10 donos",
+  intro:
+    "Em dezembro de 2026, conversamos com 10 donos de negócio, pessoalmente e por mensagem. Foram 5 conversas detalhadas e 5 rápidas, sobre pedir avaliação no Google.",
+  note: "São conversas para entender o problema. Essas pessoas não usaram o Ravi.",
+  findings: [
+    {
+      who: "Dona de restaurante, 15 meses de casa",
+      text: "O cliente dela chega pelo Google, e ela pede avaliação a cada um. Uma avaliação ruim, por um mal-entendido, tirou a nota de 5,0 para 4,9. Sobre o Instagram, ela disse: “eu não tenho tempo pra usar muito”.",
+    },
+    {
+      who: "Dona de loja de cosméticos",
+      text: "Ela mesma cuida do Instagram, horas por dia. Paga R$ 950 ou mais por mês: de R$ 350 a R$ 400 a uma designer e R$ 600 por 4 vídeos a uma videomaker. Os anúncios são à parte.",
+    },
+    {
+      who: "As 5 conversas rápidas",
+      text: "A maioria desses donos nem tinha página no Google.",
+    },
+  ],
+} as const;
 
 export const ONE_LINER =
   "O Ravi é um social media com IA para o pequeno negócio. Ele cria os posts, responde às avaliações e publica no Instagram. O dono pede por mensagem e dá o ok.";

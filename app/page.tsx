@@ -19,46 +19,45 @@ export const metadata: Metadata = {
   other: { date: CONTENT_UPDATED_AT, "last-modified": CONTENT_UPDATED_AT },
 };
 
-const JSON_LD = {
-  "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "Organization",
-      "@id": `${SITE_URL}/#organizacao`,
-      name: "Ravi",
-      url: SITE_URL,
-      logo: `${SITE_URL}/favicon.svg`,
-      sameAs: [LINKS.repo],
-    },
-    {
-      "@type": "WebSite",
-      "@id": `${SITE_URL}/#site`,
-      name: "Ravi",
-      url: SITE_URL,
-      inLanguage: "pt-BR",
-      publisher: { "@id": `${SITE_URL}/#organizacao` },
-    },
-    {
-      "@type": "SoftwareApplication",
-      name: "Ravi",
-      url: SITE_URL,
-      description: ONE_LINER,
-      applicationCategory: "BusinessApplication",
-      operatingSystem: "Web, Telegram, WhatsApp",
-      inLanguage: "pt-BR",
-      audience: { "@type": "BusinessAudience", audienceType: "Pequenos negócios locais" },
-      publisher: { "@id": `${SITE_URL}/#organizacao` },
-      offers: [
-        { "@type": "Offer", name: "Piloto", price: 0, priceCurrency: "BRL" },
-        ...PLANS.map((p) => ({ "@type": "Offer", name: `${p.name} (previsto)`, price: p.price, priceCurrency: "BRL", description: p.unit })),
-      ],
-    },
-    {
-      "@type": "FAQPage",
-      mainEntity: FAQ.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
-    },
-  ],
-};
+/** Um bloco <script> por assunto, com o produto primeiro: leitor que corta a página ainda vê o que é e quanto custa. */
+const JSON_LD = [
+  {
+    "@type": "SoftwareApplication",
+    "@id": `${SITE_URL}/#produto`,
+    name: "Ravi",
+    url: SITE_URL,
+    description: ONE_LINER,
+    applicationCategory: "BusinessApplication",
+    operatingSystem: "Web, Telegram, WhatsApp",
+    inLanguage: "pt-BR",
+    audience: { "@type": "BusinessAudience", audienceType: "Pequenos negócios locais" },
+    publisher: { "@id": `${SITE_URL}/#organizacao` },
+    offers: [
+      { "@type": "Offer", name: "Piloto", price: 0, priceCurrency: "BRL" },
+      ...PLANS.map((p) => ({ "@type": "Offer", name: `${p.name} (previsto)`, price: p.price, priceCurrency: "BRL", description: p.unit })),
+    ],
+  },
+  {
+    "@type": "Organization",
+    "@id": `${SITE_URL}/#organizacao`,
+    name: "Ravi",
+    url: SITE_URL,
+    logo: `${SITE_URL}/favicon.svg`,
+    sameAs: [LINKS.repo],
+  },
+  {
+    "@type": "WebSite",
+    "@id": `${SITE_URL}/#site`,
+    name: "Ravi",
+    url: SITE_URL,
+    inLanguage: "pt-BR",
+    publisher: { "@id": `${SITE_URL}/#organizacao` },
+  },
+  {
+    "@type": "FAQPage",
+    mainEntity: FAQ.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
+  },
+].map((block) => ({ type: block["@type"], json: JSON.stringify({ "@context": "https://schema.org", ...block }).replace(/</g, "\\u003c") }));
 
 /**
  * Antes do primeiro quadro: quem já tem sessão (ou chega pelo link mágico `?code=`) não vê a página pública
@@ -74,7 +73,9 @@ export default function HomePage() {
   return (
     <>
       <script dangerouslySetInnerHTML={{ __html: SESSION_HINT }} />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD).replace(/</g, "\\u003c") }} />
+      {JSON_LD.map((b) => (
+        <script key={b.type} type="application/ld+json" dangerouslySetInnerHTML={{ __html: b.json }} />
+      ))}
       <HomeGate>
         <Landing />
       </HomeGate>

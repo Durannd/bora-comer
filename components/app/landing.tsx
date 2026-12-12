@@ -14,7 +14,7 @@ import Image from "next/image";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { HeroGlow, LandingCta } from "@/components/app/landing-cta";
-import { FAQ, LINKS, PLANS } from "@/lib/site";
+import { FAQ, LINKS, PLANS, RESEARCH } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import s from "./landing.module.css";
 
@@ -230,6 +230,25 @@ export function Landing() {
         </ul>
       </section>
 
+      {/* Pesquisa: conversas de descoberta com donos. Não é depoimento nem cliente do Ravi. */}
+      <section id="pesquisa" className={s.plain} aria-labelledby="pesquisa-titulo">
+        <div>
+          <h2 id="pesquisa-titulo" className={cn("font-display", s.plainTitle)}>
+            {RESEARCH.title}
+          </h2>
+          <p className="text-muted-foreground mt-4 max-w-sm text-base">{RESEARCH.intro}</p>
+          <p className="text-muted-foreground mt-3 max-w-sm text-sm">{RESEARCH.note}</p>
+        </div>
+        <div className={s.faq}>
+          {RESEARCH.findings.map((r) => (
+            <article key={r.who}>
+              <h3 className="text-base font-semibold sm:text-lg">{r.who}</h3>
+              <p className="text-muted-foreground mt-2 text-base leading-relaxed">{r.text}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
       {/* Preços previstos (docs/modelo-de-negocio.md). */}
       <section id="precos" className="relative z-[2] mx-auto max-w-6xl scroll-mt-24 px-4 py-24 sm:py-32" aria-labelledby="precos-titulo">
         <h2 id="precos-titulo" className="font-display max-w-2xl text-3xl leading-tight tracking-tight sm:text-5xl">
@@ -373,7 +392,7 @@ const SCENES: { key: string; kicker: string; title: string; body: string; render
     key: "avaliacoes",
     kicker: "Avaliações",
     title: "Toda avaliação chega com a resposta pronta.",
-    body: "No seu tom, citando o que o cliente falou. Você lê, aprova e pronto.",
+    body: "No seu tom, citando o que o cliente falou. Você aprova, e um botão copia a resposta e abre o Google ou o iFood no mesmo toque. É só colar.",
     render: () => (
       <div className="flex h-full flex-col gap-3 p-4">
         <div className="bg-background rounded-2xl p-4">
@@ -525,7 +544,7 @@ const FEATURES: { icon: typeof Star; title: string; body: string; wide?: 2 | 3 }
   { icon: Send, title: "Comande pelo Telegram ou WhatsApp", body: "Mande a foto ou um pedido simples. A resposta volta pronta para aprovar." },
   { icon: UserRound, title: "Um personagem para a marca", body: "Um rosto que aparece nos vídeos e fala do seu jeito." },
   { icon: Download, title: "Baixe para Status e TikTok", body: "Vídeo e imagem no formato certo, prontos para postar onde quiser." },
-  { icon: Star, title: "Avaliações com resposta pronta", body: "Google e redes num lugar só, cada uma já com a resposta escrita." },
+  { icon: Star, title: "Avaliações com resposta pronta", body: "Google e redes num lugar só. Um toque copia a resposta e abre o Google ou o iFood. Você cola." },
   {
     icon: Globe,
     title: "Uma página para o ChatGPT e o Google",

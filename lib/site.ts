@@ -61,7 +61,7 @@ export const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "Preciso instalar ou aprender algo?",
-    a: "Não. Você fala com o Ravi pelo Telegram ou pelo WhatsApp, como fala com um amigo. O site serve para ver a agenda, as fotos e os números.",
+    a: "Não. Você fala com o Ravi pelo Telegram ou pelo WhatsApp, como fala com um amigo. O site serve para ver a agenda, as fotos e os números. No piloto, o WhatsApp funciona com números que a gente cadastra.",
   },
   {
     q: "As fotos são inventadas pela IA?",

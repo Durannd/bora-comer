@@ -69,6 +69,12 @@ export function liftLabel(lift: number): string {
   return `≈${pct}% ${lift > 1 ? "acima" : "abaixo"} da média`;
 }
 
+/** 2,3 → "2,3 vezes as curtidas e comentários da média"; perto de zero vira palavra, não "0,0x". */
+export function likesVsAverage(lift: number): string {
+  if (lift < 0.05) return "quase nenhuma curtida ou comentário";
+  return `${lift.toFixed(1).replace(".", ",")} ${lift >= 2 ? "vezes" : "vez"} as curtidas e comentários da média`;
+}
+
 /** Fração em "X% das …" (0,66 → "66% das menções"). */
 export const shareLabel = (share: number, of: string) => `${Math.round(share * 100)}% ${of}`;
 
@@ -113,7 +119,7 @@ export function learnings(posts: Array<PostFeatures & { metrics: Metrics }>): Le
       const lift = rs.reduce((a, b) => a + b, 0) / rs.length / avg;
       if (lift >= 1.15 || lift <= 0.85)
         out.push({
-          text: `${f.label(value)}: curtidas e comentários ${lift.toFixed(1).replace(".", ",")}x ${lift >= 1 ? "acima da" : "da"} média (${rs.length} ${rs.length === 1 ? "post" : "posts"})`,
+          text: `${f.label(value)}: ${likesVsAverage(lift)} (${rs.length} ${rs.length === 1 ? "post" : "posts"})`,
           lift: Math.round(lift * 100) / 100,
           n: rs.length,
           positive: lift >= 1,
@@ -149,7 +155,7 @@ export function principleLearnings(posts: Array<PostFeatures & { metrics: Metric
     const lift = rs.reduce((a, b) => a + b, 0) / rs.length / avg;
     if (lift >= 1.15 || lift <= 0.85)
       out.push({
-        text: `Posts com "${principle.nome}": curtidas e comentários ${lift.toFixed(1).replace(".", ",")}x ${lift >= 1 ? "acima da" : "da"} média (${rs.length} posts)`,
+        text: `Posts com "${principle.nome}": ${likesVsAverage(lift)} (${rs.length} posts)`,
         lift: Math.round(lift * 100) / 100,
         n: rs.length,
         positive: lift >= 1,

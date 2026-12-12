@@ -127,7 +127,7 @@ export function PostPreview({ a, autoPlay }: { a: PostActions; autoPlay?: boolea
         controls
         playsInline
         preload="none"
-        className="mx-auto aspect-[9/16] w-full max-w-[300px] rounded-2xl bg-black"
+        className="mx-auto aspect-[9/16] w-full max-w-[300px] rounded-2xl bg-black object-cover"
       />
     );
   }

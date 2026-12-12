@@ -396,7 +396,7 @@ const SCENES: { key: string; kicker: string; title: string; body: string; render
             <MessageCircle className="size-3.5" aria-hidden="true" /> Resposta pronta
           </p>
           <p className={cn("mt-2 text-sm", s.write)}>
-            Obrigado, Júlia! Sábado agora tem senha pelo WhatsApp, a espera ficou bem menor. Volte sempre!
+            Obrigado, Júlia! Que bom que você gostou do smash. O recado sobre a fila de sábado já foi para a equipe. Volte sempre!
           </p>
         </Step>
         <Step at={62} pop className="mt-auto self-end">

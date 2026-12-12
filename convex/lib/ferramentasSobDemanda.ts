@@ -33,7 +33,7 @@ const DO_GRUPO: Record<Exclude<Grupo, "completo">, readonly string[]> = {
   ],
   posts: [
     "criar_rascunho_post", "midias_biblioteca", "detalhe_post", "enviar_previa_whatsapp", "aprovar_post", "publicar_agora", "rejeitar_post", "reagendar_post",
-    "editar_legenda", "editar_post", "mudar_formato", "refazer_cena", "melhorar_foto", "gerar_arte", "mudar_estilo", "trocar_musica", "gerar_link_whatsapp",
+    "editar_legenda", "editar_post", "mudar_formato", "refazer_cena", "refazer_video", "melhorar_foto", "gerar_arte", "mudar_estilo", "trocar_musica", "gerar_link_whatsapp",
     "melhores_horarios", "em_alta", "tendencias", "datas_do_calendario", "criar_oferta", "definir_autonomia",
   ],
   casa: [

@@ -336,6 +336,23 @@ describe("T6: editar o post inteiro pela conversa (Telegram)", () => {
     expect(w.texts(YUKI).some((x) => /Refiz essa parte/.test(x))).toBe(true);
   });
 
+  it("refaz o vídeo: só depois do OK muda a direção, no estilo da frase do dono, e avisa", async () => {
+    const { t, ids } = await setup();
+    await t.run((ctx) => ctx.db.patch(ids.combo, { format: "reel" }));
+    const w = mockWorld([() => [call("refazer_video", { post_id: ids.combo, pedido: "mais elegante" })], () => [text("Posso refazer?")]]);
+    await linkAsGuest(t, ids);
+    await send(t, msg({ text: "refaz o vídeo do combo mais elegante" }));
+    await drain(t);
+    expect((await lastAssistant(t)).pendingAction?.label).toMatch(/Refazer o vídeo de “Combo da semana” no estilo Revista/);
+    expect((await t.run((ctx) => ctx.db.get(ids.combo)))!.direcao).toBeUndefined();
+    await send(t, click(w.confirmData()!));
+    await drain(t);
+    const p = (await t.run((ctx) => ctx.db.get(ids.combo)))!;
+    expect(p.direcao?.estilo).toBe("revista");
+    expect(p.status).toBe("aprovacao");
+    expect(w.texts(YUKI).some((x) => /Redesenhei o vídeo.*Revista/.test(x))).toBe(true);
+  });
+
   it("L06 · mudar o horário de um post sem OK vira UM cartão 'Aprovar e agendar', sem instrução interna", async () => {
     const { t, ids } = await setup();
     const w = mockWorld([

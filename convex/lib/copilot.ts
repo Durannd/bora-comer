@@ -363,7 +363,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "mudar_estilo",
     description:
-      'Troca o estilo visual de um post não publicado (carrossel e Reel): fundo, moldura da foto e tipografia. Use quando o dono pedir "muda o estilo", "deixa mais moderno", "mais elegante", "cara de cardápio". Estilos: classico, editorial (revista, educativo), recorte (foto em adesivo, produto), risografia (papel com grão, pôster), colagem (polaroide e fita, bastidor), rabisco (anotações à mão), bloco (blocos de cor, alcance), comanda (oferta e preço), quadro (lousa, cardápio do dia). Sem estilo claro, use "proximo" e passe o pedido do dono.',
+      'Troca o estilo visual de um carrossel ou foto não publicado (Reel é refazer_video): fundo, moldura da foto e tipografia. Use quando o dono pedir "muda o estilo", "deixa mais moderno", "mais elegante", "cara de cardápio". Estilos: classico, editorial (revista, educativo), recorte (foto em adesivo, produto), risografia (papel com grão, pôster), colagem (polaroide e fita, bastidor), rabisco (anotações à mão), bloco (blocos de cor, alcance), comanda (oferta e preço), quadro (lousa, cardápio do dia). Sem estilo claro, use "proximo" e passe o pedido do dono.',
     parameters: obj(
       {
         post_id: str("id do post."),
@@ -372,6 +372,14 @@ export const TOOLS: ToolDef[] = [
       },
       ["post_id", "estilo"],
     ),
+    write: true,
+    perm: "conteudo_criar",
+  },
+  {
+    name: "refazer_video",
+    description:
+      'Refaz o VÍDEO de um Reel ainda não aprovado com outra direção de arte, usando as mesmas fotos e textos. Use para qualquer pedido sobre o visual ou o ritmo do vídeo: "refaz o vídeo", "não gostei do vídeo", "mais elegante", "mais rápido", "com cara de filme". Estilos: Revista (páginas, letra elegante), Cartaz (letra enorme e a cor da casa), Bastidor (cortes secos, cara de dia a dia), Cinema (perto, devagar, escuro). Sem estilo claro, NÃO pergunte: passe o pedido e a Nina escolhe pelas fotos. Só liste os estilos se o dono perguntar quais existem. Gasta orçamento e pede confirmação.',
+    parameters: obj({ post_id: str("id do Reel."), pedido: str("Como o dono quer o vídeo, nas palavras dele. Vazio se ele só pediu outro.") }, ["post_id"]),
     write: true,
     perm: "conteudo_criar",
   },
@@ -661,7 +669,7 @@ const T5_RULES = [
 // QA-T6: editar o post inteiro pela conversa (o servidor aplica e mostra o antes e depois).
 const T6_RULES = [
   'Pedido claro de mudar um post ("muda o texto do 2º slide", "tira a hashtag X", "troca a foto do segundo pela do entregador", "manda pro direct", "tira o 3º slide", "põe o 2º em primeiro", "deixa o reel mais curto", "muda o título"): chame editar_post na hora, sem perguntar antes; um pedido com várias mudanças = várias chamadas no mesmo turno (e aprovar_post por último, se ele pediu para aprovar). Legenda: editar_legenda; "deixa mais curto" num carrossel ou foto = legenda mais curta (editar_legenda com a legenda inteira).',
-  'Mudar o formato ("transforma em carrossel") = mudar_formato; "refaz a cena 3" = refazer_cena. Esses dois gastam orçamento e pedem confirmação no cartão.',
+  'Mudar o formato ("transforma em carrossel") = mudar_formato; "refaz a cena 3" = refazer_cena; visual ou ritmo do vídeo de um Reel = refazer_video. Eles gastam orçamento e pedem confirmação no cartão.',
   'Foto ruim ou "melhora essa foto" = melhorar_foto (ajusta luz e cor, sem IA); "troca o fundo" = melhorar_foto com fundo; "melhora a foto E troca o fundo" = DUAS chamadas melhorar_foto (uma sem fundo, outra com fundo), cada uma vira um item do cartão; "faz uma arte de fundo" = gerar_arte. Foto descrita ("a dos amigos na mesa"): ache o id com midias_biblioteca(busca) antes de dizer que não achou. A IA nunca cria o produto do zero: pediram "gera uma foto do X"? Chame gerar_arte com o pedido (ela devolve as alternativas: melhorar uma foto real, mandar uma foto ou arte sem o produto). Nunca diga que não sabe ou não pode gerar imagens: você melhora fotos reais, troca o fundo e gera arte de fundo; só não inventa o produto.',
   'Pergunta de acompanhamento sobre uma pauta ("e sobre milkshake?") é pergunta: responda com o porquê e a fonte da pauta (de em_alta/tendencias); só crie post se ele pedir.',
   "Novidade de concorrente só com fonte e data (de em_alta ou concorrentes); sem fonte, diga que não há novidade confirmada, não repita o perfil antigo como novidade.",
@@ -880,6 +888,7 @@ const WRITE_FAIL_LABEL: Record<string, string> = {
   desfazer: "desfazer",
   editar_legenda: "trocar a legenda",
   mudar_estilo: "trocar o estilo do post",
+  refazer_video: "refazer o vídeo",
   ajustar_identidade: "ajustar a identidade da casa",
   editar_post: "mudar o post",
   mudar_formato: "mudar o formato do post",
@@ -1501,6 +1510,7 @@ const CALL_OBJECT: Record<string, RegExp> = {
   editar_post: /\b(t[íi]tulo|slides?|cenas?|textos?|hashtags?|chamada|ordem|fotos?|capa|cta|legenda)\b/i,
   trocar_musica: /\b(m[úu]sicas?|som|trilha)\b/i,
   mudar_estilo: /\b(estilo|visual|lousa|cara)\b/i,
+  refazer_video: /(v[ií]deo|reels?|estilo|visual)/i,
   mudar_formato: /\b(formato|reel|carrossel|foto)\b/i,
   refazer_cena: /\b(cenas?|slides?|capa)\b/i,
   melhorar_foto: /\b(fotos?|imagens?|melhor\w*)\b/i,
@@ -1535,6 +1545,7 @@ const ACTION_NAME: Record<string, string> = {
   editar_post: "mudar o post",
   trocar_musica: "trocar a música",
   mudar_estilo: "mudar o estilo",
+  refazer_video: "refazer o vídeo",
   mudar_formato: "mudar o formato",
   refazer_cena: "refazer a cena",
   melhorar_foto: "melhorar a foto",
@@ -2019,6 +2030,7 @@ const QUEUED_TOOLS = new Set([
   "rodar_agente",
   "mudar_formato",
   "refazer_cena",
+  "refazer_video",
   "melhorar_foto",
   "gerar_arte",
   "coletar_avaliacoes",

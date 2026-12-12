@@ -233,6 +233,7 @@ function modelArgs(ids: Ids): Record<string, Array<Record<string, unknown>>> {
     ],
     mudar_formato: [{ post_id: ids.comboPost, formato: "reel" }],
     refazer_cena: [{ post_id: ids.comboPost, onde: "2", pedido: "refaz a cena 2" }],
+    refazer_video: [{ post_id: ids.reelPost, pedido: "mais elegante" }, { post_id: ids.reelPost }],
     melhorar_foto: [{ media_id: ids.mediaId }, {}, { post_id: ids.comboPost, onde: "2" }],
     gerar_arte: [{ tema: "fundo com chuva fina no bairro" }, { tema: "noite de sexta", post_id: ids.comboPost, onde: "capa" }],
     mudar_estilo: [{ post_id: ids.pendingPost, estilo: "comanda" }, { post_id: ids.pendingPost, estilo: "proximo", pedido: "deixa mais moderno" }],

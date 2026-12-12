@@ -122,6 +122,8 @@ import {
   wrapUntrusted,
   type GeminiContent,
 } from "./lib/copilot";
+import { ESTILO, lerPedido, type Estilo } from "./lib/direcao";
+import { renderInFlight } from "./lib/render";
 import { consumeBudget, EMPTY_LIBRARY_MESSAGE, LIBRARY_ANALYZING_MESSAGE, libraryProblem } from "./lib/protect";
 import { missingShots, usableMedia } from "./lib/gallery";
 import {
@@ -1436,6 +1438,7 @@ async function describeWrite(
     case "editar_post":
     case "mudar_formato":
     case "refazer_cena":
+    case "refazer_video":
     case "gerar_link_whatsapp": {
       const pid = db.normalizeId("posts", s("post_id"));
       const p = pid ? await db.get(pid) : null;
@@ -1519,7 +1522,7 @@ async function describeWrite(
         return { label: `Rejeitar o post ${title}`, args: { post_id: p._id } };
       }
       // QA-T6: publicado não muda por aqui (o Instagram só deixa editar a legenda, no app dele): explica e oferece um novo.
-      if (p.status === "publicado" && /^(editar_post|editar_legenda|mudar_estilo|mudar_formato|refazer_cena|trocar_musica)$/.test(tool))
+      if (p.status === "publicado" && /^(editar_post|editar_legenda|mudar_estilo|mudar_formato|refazer_cena|refazer_video|trocar_musica)$/.test(tool))
         return { erro: PUBLISHED_EDIT_TEXT(short(p.title, 80)), final: true };
       if (p.status === "publicado" || p.status === "rejeitado") return { erro: "esse post já saiu da fila" };
       if (p.status === "publicando" && tool !== "gerar_link_whatsapp") return { erro: "esse post está saindo agora no Instagram; espere publicar" };
@@ -1576,7 +1579,21 @@ async function describeWrite(
         if (promises.length) return { erro: `a legenda promete ${promises.join(", ")}, que não está nas ofertas cadastradas` };
         return { label: `Trocar a legenda de ${title}: ${captionDiff(p.caption, legenda)}`, args: { post_id: p._id, legenda, antes: p.caption } };
       }
+      if (tool === "refazer_video") {
+        if (p.format !== "reel") return { erro: "esse post não é Reel; para carrossel ou foto use mudar_estilo" };
+        if (p.status !== "aprovacao" && p.status !== "rascunho") return { erro: "esse Reel já foi aprovado; para mudar o vídeo, ele precisa voltar para a fila antes" };
+        if (renderInFlight(p.serverRender, Date.now())) return { erro: "o vídeo desse post já está sendo gerado; peça de novo quando ele chegar" };
+        const pedido = s("pedido").slice(0, 200);
+        const { estilo } = lerPedido(pedido);
+        const como = estilo ? `no estilo ${ESTILO[estilo].nome}` : pedido ? `do jeito que você pediu: “${short(pedido, 80)}”` : "num estilo diferente do atual";
+        return {
+          label: `Refazer o vídeo de ${title} ${como}, com as mesmas fotos e textos (custa 1 unidade do orçamento)`,
+          args: { post_id: p._id, ...(pedido ? { pedido } : {}) },
+          type: null,
+        };
+      }
       if (tool === "mudar_estilo") {
+        if (p.format === "reel") return { erro: "esse post é um Reel: use refazer_video com o pedido do dono" };
         // E2: "deixa mais moderno" / "muda o estilo": estilo dito ou o próximo pelo pedido.
         if (p.status !== "aprovacao" && p.status !== "rascunho") return { erro: "só dá para mudar o estilo antes de aprovar" };
         const current = p.look?.id ?? "classico";
@@ -2036,6 +2053,10 @@ async function executeWrite(
       await consumeBudget(ctx, businessId, 1);
       await job("a Nina refazendo a cena", args);
       return "a Nina está refazendo essa parte; eu mando a prévia aqui quando ficar pronto";
+    case "refazer_video":
+      await consumeBudget(ctx, businessId, 1);
+      await job("a Nina refazendo o vídeo", args);
+      return "a Nina está refazendo o vídeo; eu mando aqui quando ficar pronto (costuma levar poucos minutos)";
     // I2: o orçamento e o teto do dia são cobrados no job, logo antes de gerar (createAiImage).
     case "melhorar_foto":
       await job(args.fundo ? "a Nina trocando o fundo da foto" : "a Nina ajustando a luz da foto", args);
@@ -2392,6 +2413,17 @@ export const runJob = internalAction({
         case "refazer_cena":
           ({ postId, note } = await redoScene(ctx, args.post_id as Id<"posts">, String(args.onde ?? ""), typeof args.pedido === "string" ? args.pedido : ""));
           break;
+        case "refazer_video": {
+          const out = await ctx.runAction(internal.direcao.refazerVideo, {
+            businessId,
+            postId: args.post_id as Id<"posts">,
+            ...(typeof args.pedido === "string" ? { pedido: args.pedido } : {}),
+          });
+          if (!out.ok) throw new ConvexError(out.mensagem);
+          postId = args.post_id as Id<"posts">;
+          note = out.motivo;
+          break;
+        }
         case "rodar_agente": {
           const agente = String(args.agente);
           // A Maya lê o diário de hoje de quem pediu.
@@ -2746,6 +2778,10 @@ function jobSuccessText(
   if (job.tool === "refazer_cena" && post) {
     const whatsapp = isMessagingChannel(channel);
     return `Refiz essa parte de **“${short(post.title, 90)}”**${whatsapp ? ". Mando a prévia aqui embaixo." : ". Veja em Posts."}`;
+  }
+  if (job.tool === "refazer_video" && post) {
+    const nome = post.direcao ? ` no estilo ${ESTILO[post.direcao.estilo as Estilo].nome}` : "";
+    return `Redesenhei o vídeo de **“${short(post.title, 90)}”**${nome}.${isMessagingChannel(channel) ? "" : " O vídeo novo aparece em Posts quando terminar."}`;
   }
   const who = WHO[agent ?? ""] ?? "O agente";
   const what = detail ? `: ${short(detail, 200).replace(/[.!]+$/, "")}.` : ".";

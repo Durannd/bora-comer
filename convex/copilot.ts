@@ -1501,7 +1501,12 @@ async function describeWrite(
         return { label: `Publicar AGORA no Instagram (não dá para desfazer): ${title}${lost}`, args: { post_id: p._id } };
       }
       if (tool === "rejeitar_post") {
+        if (p.status === "publicado") return { erro: "esse post já foi publicado; para tirar do ar, apague no app do Instagram", final: true };
+        if (p.status === "publicando") return { erro: "esse post está saindo agora no Instagram", final: true };
         if (p.status !== "aprovacao" && p.status !== "agendado") return { erro: "esse post não está na fila" };
+        if (p.status === "agendado" && truthy(args.voltar_para_fila))
+          return { label: `Tirar ${title} da agenda (${formatWhenBr(p.scheduledFor)}): ele volta a esperar o seu OK`, args: { post_id: p._id, voltar_para_fila: true } };
+        if (p.status === "agendado") return { label: `Cancelar o post ${title}, que ia sair ${formatWhenBr(p.scheduledFor)}`, args: { post_id: p._id } };
         return { label: `Rejeitar o post ${title}`, args: { post_id: p._id } };
       }
       // QA-T6: publicado não muda por aqui (o Instagram só deixa editar a legenda, no app dele): explica e oferece um novo.
@@ -1917,9 +1922,16 @@ async function executeWrite(
       await publishPostNow(ctx, (await ctx.db.get(id))!);
       return "publicação enviada; eu aviso aqui quando sair, com o link";
     }
-    case "rejeitar_post":
-      await rejectPost(ctx, (await ctx.db.get(args.post_id as Id<"posts">))!);
-      return "post rejeitado";
+    case "rejeitar_post": {
+      const id = args.post_id as Id<"posts">;
+      const post = (await ctx.db.get(id))!;
+      // Agendado: sai da agenda primeiro (o disparo antigo vê o status mudado e não publica). Antes o rejeitar
+      // não mexia em post agendado e mesmo assim dizia "rejeitado".
+      if (post.status === "agendado") await ctx.db.patch(id, { status: "aprovacao", ownerChoice: undefined, publishBlock: undefined });
+      if (args.voltar_para_fila) return `“${short(post.title, 80)}” saiu da agenda e voltou a esperar o seu OK`;
+      await rejectPost(ctx, (await ctx.db.get(id))!);
+      return post.status === "agendado" ? `“${short(post.title, 80)}” cancelado: ele não vai mais sair` : "post rejeitado";
+    }
     case "editar_legenda": {
       // QA-T5: mostra o que mudou e o texto novo; o alerta de prato sem foto é refeito com o texto novo.
       const post = (await ctx.db.get(args.post_id as Id<"posts">))!;

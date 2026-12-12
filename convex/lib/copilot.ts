@@ -267,8 +267,9 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "rejeitar_post",
-    description: "Rejeita um post da fila de aprovação.",
-    parameters: obj({ post_id: str("id do post.") }, ["post_id"]),
+    description:
+      "Cancela um post que ainda não saiu, esperando aprovação ou já agendado ('apaga esse post', 'cancela o de sexta', 'não quero mais esse'). Com voltar_para_fila, o agendado só sai da agenda e volta a esperar o OK ('segura esse', 'tira da agenda por enquanto').",
+    parameters: obj({ post_id: str("id do post."), voltar_para_fila: bool("true para só tirar da agenda, sem descartar.") }, ["post_id"]),
     write: true,
     perm: "conteudo_publicar",
   },

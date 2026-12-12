@@ -3,6 +3,17 @@ import { parseJsonResponse } from "./text";
 import { WRITING_STYLE } from "./writingStyle";
 
 export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
+/** Modelo reserva: a cota é por modelo, então ele atende quando o principal bate no limite. "off" desliga. */
+export const GEMINI_FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || "gemini-3.5-flash-lite";
+
+/** Envia ao modelo principal; com cota (429) ou sobrecarga (503), tenta uma vez no reserva. */
+export async function sendWithFallback(send: (model: string) => Promise<Response>): Promise<Response> {
+  const first = await send(GEMINI_MODEL);
+  if ((first.status !== 429 && first.status !== 503) || GEMINI_FALLBACK_MODEL === "off" || GEMINI_FALLBACK_MODEL === GEMINI_MODEL) return first;
+  console.log(`gemini.reserva ${first.status} ${GEMINI_MODEL} -> ${GEMINI_FALLBACK_MODEL}`);
+  const second = await send(GEMINI_FALLBACK_MODEL).catch(() => null);
+  return second?.ok ? second : first;
+}
 
 export type GeminiPart = { text: string } | { inlineData: { mimeType: string; data: string } };
 
@@ -25,8 +36,16 @@ export function logUsage(label: string, usage: GeminiUsage | undefined): void {
 }
 
 
+/** Com GEMINI_VERTEX_KEY, as chamadas vão pela Vertex AI (cobradas no projeto do Google Cloud, sem o teto da cota grátis). */
+export const geminiKey = (): string | undefined => process.env.GEMINI_VERTEX_KEY || process.env.GEMINI_API_KEY;
+
+export function geminiUrl(model: string, method: "generateContent" | "streamGenerateContent" = "generateContent"): string {
+  const base = process.env.GEMINI_VERTEX_KEY ? "https://aiplatform.googleapis.com/v1/publishers/google/models" : "https://generativelanguage.googleapis.com/v1beta/models";
+  return `${base}/${model}:${method}${method === "streamGenerateContent" ? "?alt=sse" : ""}`;
+}
+
 export function hasGemini(): boolean {
-  return Boolean(process.env.GEMINI_API_KEY);
+  return Boolean(geminiKey());
 }
 
 const GUARDRAIL =
@@ -93,7 +112,7 @@ async function geminiJsonOnce<T>(opts: {
   /** Rótulo do log de tokens (ex.: "nina", "vera"). */
   label?: string;
 }): Promise<T> {
-  const key = process.env.GEMINI_API_KEY;
+  const key = geminiKey();
   if (!key) throw new Error("GEMINI_API_KEY não configurada no Convex.");
 
   const controller = new AbortController();
@@ -102,7 +121,7 @@ async function geminiJsonOnce<T>(opts: {
   try {
     // Sem thinkingConfig de propósito (F14, medido no DEV): no flash-lite o padrão já não pensa; "low" somava
     // ~120 tokens de pensamento (cobrados como saída) numa classificação curta.
-    response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
+    response = await sendWithFallback((model) => fetch(geminiUrl(model), {
       method: "POST",
       signal: controller.signal,
       headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
@@ -116,7 +135,7 @@ async function geminiJsonOnce<T>(opts: {
           maxOutputTokens: opts.maxOutputTokens ?? 4000,
         },
       }),
-    });
+    }));
   } catch (error) {
     if (controller.signal.aborted) throw new GeminiError("O Gemini demorou demais para responder.", true);
     throw error;
@@ -173,7 +192,7 @@ export async function geminiGrounded(
   search = true,
   opts: { temperature?: number; attempts?: number } = {},
 ): Promise<GroundedAnswer> {
-  const key = process.env.GEMINI_API_KEY;
+  const key = geminiKey();
   if (!key) throw new GeminiError("GEMINI_API_KEY não configurada no Convex.", false);
   const model = process.env.GEMINI_SEARCH_MODEL || GEMINI_MODEL;
   const run = async (): Promise<GroundedAnswer> => {
@@ -181,7 +200,7 @@ export async function geminiGrounded(
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let response: Response;
     try {
-      response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      response = await fetch(geminiUrl(model), {
         method: "POST",
         signal: controller.signal,
         headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
@@ -250,3 +269,10 @@ export function copilotErrorText(error: unknown): string {
     return "O serviço de IA está indisponível agora; tente de novo em alguns minutos.";
   return "Tive um problema para responder agora. Tente de novo em instantes.";
 }
+
+/** A IA está fora (sem crédito, cota, chave recusada, 5xx ou demora), e não um erro nosso. */
+export const semIa = (error: unknown): boolean => !/Tive um problema/.test(copilotErrorText(error));
+
+/** O que continua de pé sem a IA: os botões e as perguntas frequentes (lib/atalhos). */
+export const SEM_IA_AINDA_FAZ =
+  'Enquanto isso, os botões de aprovar, agendar e cancelar continuam funcionando, e eu respondo: "como foi a semana?", "o que tem pra aprovar?", "quando sai o próximo post?", "avaliações sem resposta" e "o que eu faço hoje?".';

@@ -9,7 +9,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type QueryCtx } from "./_generated/server";
 import { brandKitOf } from "./lib/contracts/brand";
-import { geminiJson, hasGemini } from "./lib/gemini";
+import { geminiJson, geminiKey, hasGemini } from "./lib/gemini";
 import {
   artDescription,
   artPrompt,
@@ -341,7 +341,7 @@ const storeBytes = (ctx: ActionCtx, bytes: Uint8Array, type: string) => ctx.stor
 
 /** Núcleo (tela, copiloto e Nina): confere, (cobra), gera, salva e, se veio post + cena, troca a foto da cena. */
 export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promise<AiImageResult> {
-  const apiKey = process.env.GEMINI_API_KEY ?? "";
+  const apiKey = geminiKey() ?? "";
   const fundo = input.mode === "melhorar" ? (input.fundo ?? "").trim().slice(0, 200) : "";
   const generative = input.mode === "arte" || Boolean(fundo);
   if (generative && (!apiKey || !hasGemini())) throw new ConvexError("A imagem com IA precisa do Gemini configurado.");

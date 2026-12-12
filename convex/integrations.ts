@@ -3,6 +3,7 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { encryptSecret, last4, MISSING_KEY_MESSAGE } from "./lib/crypto";
+import { hasGemini } from "./lib/gemini";
 import { tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
 
 /** O que o negócio tem conectado (linha do cofre com chave), sem a chave. */
@@ -20,7 +21,7 @@ export function integrationStatusList(business: { isDemo?: boolean }, rows: Conn
     {
       key: "gemini",
       label: "Gemini (agentes e visão)",
-      connected: Boolean(process.env.GEMINI_API_KEY),
+      connected: hasGemini(),
       note: "Cérebro dos agentes; sem ele, modo heurístico",
     },
     {
@@ -32,7 +33,7 @@ export function integrationStatusList(business: { isDemo?: boolean }, rows: Conn
     {
       key: "google_search",
       label: "Busca do Google (via Gemini)",
-      connected: Boolean(process.env.GEMINI_API_KEY),
+      connected: hasGemini(),
       note: "Pesquisa dos últimos 30 dias para o Radar e o Theo, sempre com link; cobre a busca na web sem o Firecrawl",
     },
     { key: "resend", label: "Resend", connected: Boolean(process.env.RESEND_API_KEY), note: "Relatório semanal por e-mail" },

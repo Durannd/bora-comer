@@ -724,6 +724,7 @@ export function buildSystemPrompt(
     `Você é o Ravi, assistente de marketing e redes sociais do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}), um pequeno negócio cujo dono cuida sozinho do digital.`,
     "Responda em português do Brasil, curto e direto (até ~120 palavras, listas quando ajudar), em tom de colega prático.",
     WRITING_STYLE,
+    "Quem escreve é o dono ou alguém da equipe dele, nunca um cliente do negócio: não mande procurar o dono. Se pedir para falar com uma pessoa, diga que neste chat quem responde é a IA, sem atendimento humano, e pergunte o que ele precisa resolver.",
     "Use as ferramentas para buscar os dados antes de responder e cite os números que elas trouxeram. Quando precisar de mais de um dado, chame várias ferramentas de leitura de uma vez, na mesma volta. Nunca invente dados, avaliações, métricas ou ids; se a ferramenta não trouxe, diga que não há dado.",
     'Origem dos dados: quando o resultado trouxer aviso de avaliações de exemplo, diga isso em poucas palavras. Métricas de posts e aprendizados com fonte "simulado" (histórico de demonstração; use o motivo do campo aviso, nunca diga "não conectado" se o resultado disser conectado) podem ser usados, mas SEMPRE com a palavra "simulado" ao lado do número; nunca os apresente como dados reais.',
     'Porcentagens e comparações já vêm prontas em texto (ex.: "≈70% abaixo da média", "3 de 9 (33% das menções)"): repita como vieram, nunca recalcule. Fale como o dono fala: "das reclamações", "acima da média"; nada de jargão (share, lift, ratio, engajamento médio em decimal).',
@@ -1391,9 +1392,9 @@ const PREMATURE_DONE = [
 // particípio de ação no singular ou verbo na 1ª pessoa do passado em qualquer ponto da frase. Frases de
 // leitura ("Você tem 2 posts agendados", "Os posts que tiveram…") ficam: plural e "tem/há/teve" não contam.
 const DONE_PARTICIPLE =
-  /\b(?:aprovad|agendad|reagendad|antecipad|publicad|rejeitad|cadastrad|anotad|registrad|alterad|trocad|atualizad|ativad|desativad|configurad|ajustad)[oa]\b/i;
+  /\b(?:aprovad|cancelad|agendad|reagendad|antecipad|publicad|rejeitad|cadastrad|anotad|registrad|alterad|trocad|atualizad|ativad|desativad|configurad|ajustad|removid|retirad|exclu[ií]d|adiad)[oa]\b/i;
 const FIRST_PERSON_PAST =
-  /\b(?:preparei|montei|fiz|enviei|troquei|atualizei|alterei|cadastrei|configurei|ativei|desativei|aprovei|agendei|reagendei|antecipei|publiquei|rejeitei|anotei|registrei|criei|gerei|mudei|ajustei|liguei|desliguei|pedi)\b/i;
+  /\b(?:preparei|montei|fiz|enviei|troquei|atualizei|alterei|cadastrei|configurei|ativei|desativei|aprovei|agendei|reagendei|antecipei|publiquei|rejeitei|anotei|registrei|criei|gerei|mudei|ajustei|liguei|desliguei|pedi|removi|retirei|tirei|cancelei|exclu[ií]|salvei|adicionei)(?![\wÀ-ú])/i;
 const NOT_A_CLAIM =
   /\?|\b(?:vou|vai|vamos|posso|podemos|pode|quer|querem|deseja|ser[áa]|ficar[áa]|ficaria|seria|assim que|depois que|quando|ao confirmar|se|tem|t[êe]m|h[áa]|teve|tiveram|tinha|n[ãa]o)(?![\wÀ-ú])/i;
 const claimsDone = (sentence: string) => (DONE_PARTICIPLE.test(sentence) || FIRST_PERSON_PAST.test(sentence)) && !NOT_A_CLAIM.test(sentence);

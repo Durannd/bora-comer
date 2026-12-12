@@ -13,7 +13,7 @@ import type { FaceKit, KitPatch, PortraitKey, PortraitStyle } from "./lib/contra
 import { faceKitKind } from "./lib/faceKit";
 import { generateFaceKit, type KitPatchOut } from "./lib/faceKitGen";
 import { FACE_KIT_BUDGET_UNITS } from "./lib/faceKitPrompt";
-import { hasGemini } from "./lib/gemini";
+import { geminiKey, hasGemini } from "./lib/gemini";
 import { generatePortraitSet, type RefImage } from "./lib/portraitGen";
 import { processPortraitSet } from "./lib/portraitImage";
 import { keyColorFor, PORTRAIT_BUDGET_UNITS } from "./lib/portraitPrompt";
@@ -40,7 +40,7 @@ export const generate = tenantAction({
       }
       const row = await ctx.runQuery(internal.characters.get, { characterId });
       if (!row || row.businessId !== businessId) throw new ConvexError("Personagem não encontrado.");
-      const apiKey = process.env.GEMINI_API_KEY;
+      const apiKey = geminiKey();
       if (!apiKey || !hasGemini()) throw new ConvexError("O retrato precisa do Gemini configurado.");
       // A foto 3D DESTE personagem (o criador tira na hora e salva antes de chamar) é obrigatória: só com texto o
       // modelo inventava a pessoa, e num avatar Avaturn o texto ainda carregava as peças do boneco de antes
@@ -97,7 +97,7 @@ async function buildKitFor(ctx: ActionCtx, { businessId, characterId }: { busine
   if (!row || row.businessId !== businessId) throw new ConvexError("Personagem não encontrado.");
   const neutroId = row.config.portraits?.neutro;
   if (!neutroId || neutroId.startsWith("/")) throw new ConvexError("Gere o retrato de estúdio antes do kit de rosto.");
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = geminiKey();
   if (!apiKey || !hasGemini()) throw new ConvexError("O kit de rosto precisa do Gemini configurado.");
   const load = async (id: string | undefined) => {
     if (!id || id.startsWith("/")) return undefined;

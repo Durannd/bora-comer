@@ -50,7 +50,7 @@ import { listSignals, signalStats } from "./signals";
 import { listData as listTrends } from "./trends";
 import { cacheFor, RADAR_SCOPE } from "./research";
 import { latestData as veraLatest } from "./vera";
-import { copilotErrorText, GEMINI_MODEL, GeminiError, type GeminiUsage, geminiJson, hasGemini, isRetryable, logUsage } from "./lib/gemini";
+import { copilotErrorText, SEM_IA_AINDA_FAZ, semIa, sendWithFallback, GeminiError, type GeminiUsage, geminiJson, geminiKey, geminiUrl, hasGemini, isRetryable, logUsage } from "./lib/gemini";
 import { weekComparison, type StatsWithRatings as ReputationStats } from "./lib/stats";
 import { liftLabel } from "./lib/learning";
 import {
@@ -273,6 +273,8 @@ import {
 } from "./lib/formatAdvice";
 import { normalizeConfig } from "./lib/characterCatalog";
 import { pickCharacter } from "./lib/reelCharacter";
+import { argsDaLeitura, atalhoDe, LEITURAS, respostaDoAtalho, type Atalho } from "./lib/atalhos";
+import { ABRIR_MAIS, cascata, ferramentasDo, grupoDe, linhaMedida, novaMedida, somaUso } from "./lib/ferramentasSobDemanda";
 import { comparePeriods, findDates, helpFor, inventedNumbers, offerText, PERIODS, planHours, type Period } from "./lib/copilotTools";
 import { findUndoTarget, runUndo, undoPlan } from "./lib/undo";
 import { isSpecialHours, stillValid } from "./lib/validity";
@@ -4249,9 +4251,8 @@ async function runReadTool(
 
 type Part = { text?: string; thought?: boolean; functionCall?: { name: string; args?: Record<string, unknown> }; [k: string]: unknown };
 type ChatResponse = { candidates?: Array<{ content?: { role?: string; parts?: Part[] }; finishReason?: string }>; usageMetadata?: GeminiUsage };
-type ChatResult = { parts: Part[]; finishReason?: string };
+type ChatResult = { parts: Part[]; finishReason?: string; usage?: GeminiUsage };
 
-const API = "https://generativelanguage.googleapis.com/v1beta/models";
 // Raciocínio curto: o copiloto só escolhe ferramentas e resume números (Gemini 3 aceita thinkingLevel).
 // Se o modelo configurado não aceitar o campo (HTTP 400), seguimos sem ele até o fim do processo.
 let thinkingSupported = (process.env.COPILOT_THINKING_LEVEL ?? "low") !== "off";
@@ -4265,11 +4266,17 @@ const withThinking = (body: Record<string, unknown>) => {
 };
 
 async function geminiFetch(method: "generateContent" | "streamGenerateContent", body: Record<string, unknown>, signal: AbortSignal) {
-  const key = process.env.GEMINI_API_KEY;
+  const key = geminiKey();
   if (!key) throw new GeminiError("GEMINI_API_KEY não configurada no Convex.", false);
-  const url = `${API}/${GEMINI_MODEL}:${method}${method === "streamGenerateContent" ? "?alt=sse" : ""}`;
   const send = (b: Record<string, unknown>) =>
-    fetch(url, { method: "POST", signal, headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, body: JSON.stringify(b) });
+    sendWithFallback((model) =>
+      fetch(geminiUrl(model, method), {
+        method: "POST",
+        signal,
+        headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+        body: JSON.stringify(b),
+      }),
+    );
   let response = await send(withThinking(body));
   if (response.status === 400 && thinkingSupported) {
     const text = await response.text().catch(() => "");
@@ -4300,7 +4307,7 @@ async function geminiChat(body: Record<string, unknown>, timeoutMs = 20000): Pro
       const data = (await response.json()) as ChatResponse;
       logUsage("copilot", data.usageMetadata);
       const c = data.candidates?.[0];
-      return { parts: c?.content?.parts ?? [], finishReason: c?.finishReason };
+      return { parts: c?.content?.parts ?? [], finishReason: c?.finishReason, usage: data.usageMetadata };
     } catch (error) {
       last = controller.signal.aborted ? new GeminiError("O Gemini demorou demais para responder.", true) : error;
       if (!isRetryable(last) || attempt === 1) break;
@@ -4349,7 +4356,7 @@ async function geminiStream(body: Record<string, unknown>, onText: (text: string
       if (done) break;
     }
     logUsage("copilot.stream", usage);
-    return { parts, finishReason };
+    return { parts, finishReason, usage };
   } catch (error) {
     throw controller.signal.aborted ? new GeminiError("O Gemini demorou demais para responder.", true) : error;
   } finally {
@@ -4365,6 +4372,35 @@ const textOf = (parts: Part[]) =>
     .trim();
 
 const STREAM_PATCH_MS = 250;
+
+/**
+ * Degrau 2 da cascata: pergunta frequente de leitura respondida com os dados do negócio, sem a IA. O papel é
+ * conferido em cada leitura; sem permissão, sem dado ou com erro, devolve null e a mensagem segue para o modelo.
+ */
+async function responderAtalho(
+  ctx: ActionCtx,
+  threadId: Id<"chatThreads">,
+  atalho: Atalho,
+  context: ToolContext,
+): Promise<{ texto: string; calls: ToolCall[] } | null> {
+  const role = context.role as PermRole;
+  const tools = LEITURAS[atalho];
+  if (tools.some((t) => isWriteTool(t) || toolDenied(role, t))) return null;
+  try {
+    const lidos = await Promise.all(
+      tools.map(async (name) => {
+        const args = argsDaLeitura(atalho, name);
+        const result = await runReadTool(ctx, threadId, name, args, context);
+        return { name, result, call: { name, args: JSON.stringify(args), status: "ok" as const, resultSummary: summarizeResult(name, result) } };
+      }),
+    );
+    const texto = respostaDoAtalho(atalho, Object.fromEntries(lidos.map((l) => [l.name, l.result])), role);
+    return texto ? { texto, calls: lidos.map((l) => l.call) } : null;
+  } catch (error) {
+    console.error("copilot.atalho", atalho, (error as Error).message);
+    return null;
+  }
+}
 
 export const respond = internalAction({
   args: { messageId: v.id("chatMessages") },
@@ -4403,6 +4439,30 @@ export const respond = internalAction({
       return;
     }
 
+    const modo = cascata();
+    const medida = novaMedida();
+    const question = [...context.history].reverse().find((m) => m.role === "user")?.content ?? "";
+    // Com a pergunta de formato aberta, a mensagem pode ser a resposta dela: não usa atalho.
+    const atalho = modo === "off" || context.lastFormatChoice ? null : atalhoDe(question);
+    const pronto = atalho ? await responderAtalho(ctx, context.threadId, atalho, context) : null;
+    // "??" com um cartão esperando: lembra do cartão, sem refazer o pedido.
+    if (modo !== "off" && context.lastCardPending && context.lastCardLabel && /^[?!.\s]+$/.test(question)) {
+      await patch({ status: "ok", content: PENDING_CARD_REMINDER(context.lastCardLabel, context.lastCardButtons), suggestions: [] });
+      console.log(linhaMedida({ ...medida, degrau: "atalho" }));
+      return;
+    }
+    if (atalho && pronto) {
+      toolCalls.push(...pronto.calls);
+      await patch({
+        status: "ok",
+        content: pronto.texto,
+        suggestions: suggestionsFor({ ...context.suggestState, role: context.role, toolNames: pronto.calls.map((c) => c.name), question }).map((k) => SUGGESTIONS[k].text),
+      });
+      console.log(linhaMedida({ ...medida, degrau: "atalho", atalho }));
+      if (shouldSummarize(context.userTurns)) await ctx.scheduler.runAfter(0, internal.copilot.summarize, { threadId: context.threadId });
+      return;
+    }
+
     if (!hasGemini()) {
       await patch({
         status: "ok",
@@ -4414,14 +4474,17 @@ export const respond = internalAction({
 
     const started = Date.now();
     const timing: string[] = [];
-    const question = [...context.history].reverse().find((m) => m.role === "user")?.content ?? "";
     // Pedido de chave/prompt/injeção: responde direto, sem consultar dado nenhum.
     const sensitive = isSensitiveRequest(question);
     const vague = isVagueMessage(question);
     try {
       const contents: GeminiContent[] = windowHistory(context.history, undefined, context.summary);
       if (!contents.length || contents[contents.length - 1].role !== "user") throw new Error("Histórico sem pergunta do usuário.");
-      const base = {
+      // Degrau 3: um assunto claro leva só as ferramentas dele; na dúvida, a lista completa (como sempre foi).
+      const permitidas = toolsFor(context.role);
+      const grupo = modo === "grupos" && !sensitive && !context.lastCardPending ? grupoDe(question) : "completo";
+      if (grupo !== "completo") Object.assign(medida, { degrau: "grupo", grupo });
+      let base = {
         systemInstruction: {
           parts: [
             {
@@ -4440,7 +4503,7 @@ export const respond = internalAction({
             },
           ],
         },
-        tools: buildFunctionDeclarations(toolsFor(context.role)),
+        tools: buildFunctionDeclarations(ferramentasDo(grupo, permitidas)),
         generationConfig: { temperature: 0.2, maxOutputTokens: MAX_OUTPUT_TOKENS },
       };
       // Ações de escrita do turno: propostas (um cartão de lote) e as que a autonomia executou sozinha.
@@ -4556,12 +4619,15 @@ export const respond = internalAction({
               : `Fechado, vai de ${chosen}! Confirma no cartão que eu peço o roteiro à Nina?`;
           }
         }
+        medida.degrau = "formato";
         timing.push(`s1:escolha:${pick}`);
       }
 
-      for (let i = 0; !pick && !reask && i < MAX_ITERATIONS; i++) {
+      // Abrir a lista completa custa uma volta: ela não sai do teto das voltas de trabalho.
+      let voltas = MAX_ITERATIONS;
+      for (let i = 0; !pick && !reask && i < voltas; i++) {
         const t0 = Date.now();
-        const last = i === MAX_ITERATIONS - 1;
+        const last = i === voltas - 1;
         // 1ª volta: obriga a consultar ferramentas (o modelo leve tende a "responder de cabeça"), sem streaming.
         // Última volta: só texto. Nas outras, o modelo decide e o texto já sai em streaming.
         // QA-B: mensagem vaga ("oi", "kkk", "ok", "sim") não força ferramenta na 1ª volta: forçar empurra o
@@ -4569,20 +4635,29 @@ export const respond = internalAction({
         const mode = sensitive ? "NONE" : i === 0 ? (vague ? "AUTO" : "ANY") : last ? "NONE" : "AUTO";
         const body = { ...base, contents, toolConfig: { functionCallingConfig: { mode } } };
         let result: ChatResult;
-        if (i === 0 && !sensitive) {
-          result = await geminiChat(body);
-        } else {
-          try {
-            result = await geminiStream(body, onText);
-          } catch (error) {
-            // Stream caiu no meio: limpa o parcial e tenta uma vez sem streaming.
-            await inflight;
-            if (lastPatch) await ctx.runMutation(internal.copilot.patchMessage, { messageId, content: "" });
-            lastPatch = 0;
-            if (!isRetryable(error)) throw error;
+        try {
+          if (i === 0 && !sensitive) {
             result = await geminiChat(body);
+          } else {
+            try {
+              result = await geminiStream(body, onText);
+            } catch (error) {
+              // Stream caiu no meio: limpa o parcial e tenta uma vez sem streaming.
+              await inflight;
+              if (lastPatch) await ctx.runMutation(internal.copilot.patchMessage, { messageId, content: "" });
+              lastPatch = 0;
+              if (!isRetryable(error)) throw error;
+              result = await geminiChat(body);
+            }
           }
+        } catch (error) {
+          // A IA caiu depois de montar o pedido (ou de salvar uma edição): o dono vê o cartão e o que mudou, não um erro.
+          if (!proposals.length && !autoDone.length) throw error;
+          console.error("copilot.respond: IA caiu na redação", (error as Error).message);
+          answer = proposals.length ? "" : "Já está salvo.";
+          break;
         }
+        somaUso(medida, result.usage);
         const calls = result.parts.filter((p) => p.functionCall);
         timing.push(`r${i}:${mode}:${Date.now() - t0}ms:${calls.length ? calls.map((c) => c.functionCall!.name).join("+") : "texto"}`);
         // Última volta (modo NONE) que ainda assim chamou ferramenta: não executa nada; vale o texto, se houver.
@@ -4613,6 +4688,7 @@ export const respond = internalAction({
             const wrap = (result: unknown) => ({
               functionResponse: { name, response: { resultado: wrapUntrusted(name, formatNumbersForModel(result), 6000) } },
             });
+            if (name === ABRIR_MAIS) return { response: wrap({ status: "lista completa aberta: chame agora a ferramenta que o pedido precisa" }) };
             if (!TOOL_NAMES.has(name)) return { response: wrap({ erro: "ferramenta desconhecida" }) };
             const denied = toolDenied(context.role as PermRole, name);
             if (denied)
@@ -4813,6 +4889,17 @@ export const respond = internalAction({
             ...(extraCall ? { extra: extraCall } : {}),
           };
         }
+        // O modelo pediu a lista completa, ou citou uma ferramenta que as instruções conhecem e o grupo não trouxe.
+        // Vale até o fim desta mensagem. Só o pedido do modelo abre, e abrir não dá permissão nenhuma.
+        if (grupo !== "completo" && !medida.abriu) {
+          const enviadas = new Set(ferramentasDo(grupo, permitidas).map((t) => t.name));
+          const nomes = calls.map((c) => c.functionCall!.name);
+          if (nomes.includes(ABRIR_MAIS) || nomes.some((x) => !enviadas.has(x))) {
+            medida.abriu = true;
+            voltas++;
+            base = { ...base, tools: buildFunctionDeclarations(permitidas) };
+          }
+        }
         for (const r of responses) {
           if (r.extra) toolCalls.push(r.extra);
           if (r.call) toolCalls.push(r.call);
@@ -4998,9 +5085,11 @@ export const respond = internalAction({
         suggestions: editedPostId && !card ? (isMessagingChannel(context.channel) ? [] : ["Aprova esse post", "Me manda a prévia desse post", "Quero mudar mais uma coisa"]) : suggestions,
       });
       console.log(`copilot.timing total=${Date.now() - started}ms ${timing.join(" ")}`);
+      console.log(linhaMedida(medida));
     } catch (error) {
       console.error("copilot.respond", (error as Error).message, timing.join(" "));
-      const friendly = copilotErrorText(error);
+      console.log(linhaMedida(medida));
+      const friendly = copilotErrorText(error) + (modo !== "off" && semIa(error) ? `\n\n${SEM_IA_AINDA_FAZ}` : "");
       await patch({ status: "erro", content: friendly });
       return;
     }

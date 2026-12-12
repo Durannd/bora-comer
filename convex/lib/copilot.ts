@@ -72,7 +72,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "em_alta",
     description:
-      'Modo descoberta: o que está em alta no nicho do negócio na cidade e no bairro nos últimos 30 dias (pesquisa do Radar na busca do Google, renovada a cada 24 h), com as pautas da semana, o momento (subindo, no pico, esfriando), o porquê com número e os links das fontes, e as novidades dos concorrentes com link. Use quando perguntarem "o que está em alta?", "sobre o que eu posto esta semana?" ou "o que estão falando de hambúrguer em Curitiba?". Cite a fonte de cada achado; sem fonte, não afirme.',
+      'Modo descoberta: o que está em alta no nicho do negócio na cidade e no bairro nos últimos 30 dias (pesquisa do Radar na busca do Google, renovada toda semana), com as pautas da semana, o momento (subindo, no pico, esfriando), o porquê com número e os links das fontes, e as novidades dos concorrentes com link. Use quando perguntarem "o que está em alta?", "sobre o que eu posto esta semana?" ou "o que estão falando de hambúrguer em Curitiba?". Cite a fonte de cada achado; sem fonte, não afirme.',
   },
   {
     name: "plano_da_semana",

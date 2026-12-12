@@ -2,6 +2,7 @@
 import { ConvexError } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { safeEqual } from "./clicks";
 
 const today = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10); // dia em Brasília
 
@@ -93,7 +94,7 @@ export async function consumeUserBudget(ctx: MutationCtx, userId: Id<"users">, u
 /** Operações de manutenção (ops): exigem ADMIN_TOKEN e falham fechadas quando ele não está configurado. */
 export function requireOpsToken(token: string | undefined): void {
   const expected = process.env.ADMIN_TOKEN;
-  if (!expected || token !== expected) {
+  if (!expected || !safeEqual(token ?? "", expected)) {
     throw new ConvexError("Operação restrita à equipe do Ravi.");
   }
 }

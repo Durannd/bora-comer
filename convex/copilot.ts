@@ -1582,8 +1582,13 @@ async function describeWrite(
       if (tool === "refazer_video") {
         if (p.format !== "reel") return { erro: "esse post não é Reel; para carrossel ou foto use mudar_estilo" };
         if (p.status !== "aprovacao" && p.status !== "rascunho") return { erro: "esse Reel já foi aprovado; para mudar o vídeo, ele precisa voltar para a fila antes" };
+        // Pergunta ("quais estilos você tem?") não é pedido: responde a lista e não abre cartão.
+        if (question && /\b(quais|que|quantos)\s+(?:s[ãa]o\s+|os\s+|tipos?\s+de\s+)*estilos?\b/i.test(question))
+          return { erro: `o dono só perguntou; responda com os estilos e não refaça nada: ${Object.values(ESTILO).map((e) => `${e.nome} (${e.resumo.toLowerCase()})`).join("; ")}` };
         if (renderInFlight(p.serverRender, Date.now())) return { erro: "o vídeo desse post já está sendo gerado; peça de novo quando ele chegar" };
-        const pedido = s("pedido").slice(0, 200);
+        let pedido = s("pedido").slice(0, 200);
+        // Estilo que o dono não citou e que já é o do vídeo: "faz outro" tem que mudar, não repetir.
+        if (question && !lerPedido(question).estilo && p.direcao && lerPedido(pedido).estilo === p.direcao.estilo) pedido = "";
         const { estilo } = lerPedido(pedido);
         const como = estilo ? `no estilo ${ESTILO[estilo].nome}` : pedido ? `do jeito que você pediu: “${short(pedido, 80)}”` : "num estilo diferente do atual";
         return {

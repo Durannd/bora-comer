@@ -89,4 +89,18 @@ run("QA: conversa de dono no Telegram (modelo real)", () => {
     await w.say("sim");
     await w.say("vlw");
   }, 300_000);
+
+  it("outro vídeo, com as palavras do dono", async () => {
+    w = await bootWorld("7. vídeo");
+    await w.t.run((ctx) => ctx.db.patch(w.ids.smashFoto, { format: "reel" }));
+    await w.say("não gostei do video do smash, deixa com mais cara de filme");
+    expect.soft(await w.toolNames()).toContain("refazer_video");
+    await w.click(/Confirmar/);
+    expect.soft((await w.post(w.ids.smashFoto))?.direcao?.estilo).toBe("cinema");
+    await w.renderReelDone(w.ids.smashFoto);
+    expect.soft(card(await w.say("quais estilos de video vc tem?"))).toBe(false);
+    await w.say("faz outro então, me surpreende");
+    await w.click(/Confirmar/);
+    expect.soft((await w.post(w.ids.smashFoto))?.direcao?.estilo).not.toBe("cinema");
+  }, 300_000);
 });

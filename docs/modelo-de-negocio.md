@@ -67,13 +67,10 @@ Leitura: quase todo pequeno negócio está nas redes e no WhatsApp, metade já u
 - Pelo Sprout Social Index 2025, **73% dos usuários de redes** dizem que compram do concorrente se a marca não responde nas redes [24].
 
 **Perda invisível: o que o dono perde sem perceber** (estimativa nossa, hamburgueria de R$ 50 mil/mês, ticket de R$ 45)
-- **Quem procura e não se convence.** O Instagram é a principal fonte de busca de restaurantes para 69% dos brasileiros, e 70,2% já foram a um depois de vê-lo lá [25]. O Google é a principal ferramenta de busca de bares e restaurantes [26]. Com perfil completo, os clientes têm **70% mais chance de visitar** [27]. Se 60 clientes novos por mês chegam pela busca com perfil parado, completar e manter o perfil traria cerca de 42 a mais: **R$ 1.900 a 2.800/mês**. Fórmula: clientes novos vindos da busca × 0,7 × ticket × visitas por cliente.
 - **Avaliação e comentário sem resposta.** 73% compram do concorrente quando a marca não responde [24]. Com 30 avaliações e perguntas por mês e 76% sem resposta, são cerca de 17 clientes perdidos: **~R$ 750/mês**.
 - **Nota mais baixa por não responder.** São 0,12 estrela × 5% a 9% por estrela: **R$ 300 a 540/mês** [13][14].
-- **Total conservador: R$ 3.000 a 4.100/mês (6% a 8% do faturamento)**, contra R$ 199 do plano Profissional.
-- O "70% mais chance" vem do Google e compara perfil completo com incompleto. Os 60 clientes vindos da busca são uma suposição nossa; no Ravi, os links /r/ e os dados do Instagram medem o número real.
 
-**Retorno estimado para o mesmo negócio:** economia de cerca de R$ 1.900/mês (social media de R$ 1.500 + 2 Reels com influenciador a R$ 300, contra R$ 199); +R$ 300 a 540 com as avaliações respondidas; cerca de R$ 900 em pedidos pelo link rastreado (exemplo: 20 pedidos × R$ 45). **Total: ~R$ 3.100 a 3.340/mês, cerca de 16 vezes o plano**, além de cerca de 26 h/mês devolvidas ao dono (6 h/semana em redes, VerticalResponse 2012) [28].
+**Vendas em risco no mesmo negócio:** R$ 750 de quem pergunta e fica sem resposta, mais R$ 300 a 540 da nota mais baixa. São **R$ 1.050 a 1.290 por mês**, mais de 5 vezes o plano Profissional. É estimativa nossa, e o piloto vai medir o valor real.
 
 **Conversão: do post ao pedido no WhatsApp**
 - **82%** dos pequenos negócios vendem pelo WhatsApp [3]. Todo post do Ravi chama para o WhatsApp com link rastreado (/r/), que conta cliques reais por post, sem robôs.
@@ -112,11 +109,11 @@ Fontes adicionais:
 |---|---|---|---|
 | **Essencial** | MEI e negócio de uma pessoa | **R$ 89** | 1 negócio, 2 usuários; até 12 posts/mês (foto e carrossel, 4 Reels); respostas de avaliações ilimitadas com aprovação; Telegram e WhatsApp; Identidade da Casa; página para o Google e as IAs; 20 melhorias de foto/mês |
 | **Profissional** | Restaurante, salão, loja com equipe | **R$ 199** | Tudo do Essencial + até 30 posts/mês (12 Reels com o personagem), 5 usuários com papéis, autonomia por tipo de tarefa, concorrentes e tendências dos últimos 30 dias, relatório semanal, 60 melhorias de foto e 20 artes/mês |
-| **Rede** | Franquias e redes com várias unidades | **R$ 149 por unidade** (a partir de 3) | Tudo do Profissional por unidade + identidade compartilhada, aprovação central, comparativo entre unidades |
+| **Rede** | Franquias e redes com várias unidades | **R$ 149 por unidade** (a partir de 3) | Tudo do Profissional por unidade + todas as lojas no mesmo login (identidade compartilhada e comparativo entre unidades ainda a construir) |
 
 **Extras sob demanda:** pacote de 10 Reels extras (R$ 39); 50 artes ou trocas de fundo por IA (R$ 29); usuário adicional (R$ 15/mês).
 
-**O que define o preço:** quantidade de posts e Reels por mês (custo de geração e render), número de usuários, número de negócios/unidades e o volume de imagens geradas. O custo de IA por post fica em centavos, e os limites protegem a margem nos planos de entrada.
+**O que define o preço:** quantidade de posts e Reels por mês (custo de geração e render), número de usuários, número de negócios/unidades e o volume de imagens geradas. O custo de IA por post fica em centavos; a conta completa está em [Custo e margem por cliente](#custo-e-margem-por-cliente).
 
 ## Licença whitelabel
 
@@ -129,7 +126,7 @@ Para agências de marketing, contadores, franqueadoras e plataformas de delivery
 | Bot próprio no WhatsApp/Telegram com o número/nome do parceiro | incluso (taxas da Meta à parte) |
 | Personagem/influencer exclusivo do parceiro | sob consulta |
 
-O parceiro define o próprio preço ao cliente final; a margem típica fica entre 2x e 4x o custo por negócio.
+A licença só compensa com carteira: com 30 clientes o custo por negócio empata com o plano Essencial (R$ 89) e com 50 cai para R$ 69. Até 30 clientes, a proposta é indicação com comissão de 20%. A marca do parceiro no produto ainda não está implementada.
 
 ## Consultoria de setup
 
@@ -139,8 +136,29 @@ O parceiro define o próprio preço ao cliente final; a margem típica fica entr
 | **Setup completo** | **R$ 1.490** (uma vez) | Identidade da Casa montada com o dono, personagem da marca (mascote ou avatar do dono), cardápio/produtos e ofertas cadastrados, calendário do primeiro mês, treinamento da equipe |
 | **Setup whitelabel** | **R$ 4.900** (uma vez) | Marca do parceiro, domínio, bot próprio, importação da carteira de clientes e treinamento da equipe do parceiro |
 
+## Custo e margem por cliente
+
+Estimativa de 12/12/2026, com preços oficiais e dólar a R$ 5,74 mais IOF. O volume de uso é hipótese: ainda não há cliente pagante.
+
+| Uso típico, por mês | Essencial R$ 89 | Profissional R$ 199 | Rede R$ 149 |
+|---|---|---|---|
+| Custo para atender (IA, pesquisa, vídeo, mensagens, banco) | R$ 40 | R$ 59 | R$ 59 |
+| Taxa de pagamento | R$ 5 | R$ 10 | R$ 8 |
+| **Margem bruta, antes de imposto, suporte e salários** | **R$ 45 (50%)** | **R$ 130 (65%)** | **R$ 83 (55%)** |
+| Margem se o preço da IA dobrar | R$ 21 (23%) | R$ 96 (48%) | R$ 48 (32%) |
+| Gasto máximo para conquistar um cliente, com retorno em 3 meses e 6% de imposto | R$ 118 | R$ 355 | R$ 221 |
+
+- O maior custo é a pesquisa na web (busca do Google e Firecrawl), e não a criação. Por isso o Radar roda 1 vez por dia, com a pesquisa paga 1 vez por semana.
+- No uso máximo a margem some. Hoje o produto tem teto diário por negócio; o limite mensal por plano será definido com o uso medido no piloto.
+
+## Concorrência e o que fica com a gente
+
+- **Meta:** o Muse para PMEs, anunciado em [10/12/2026](https://about.fb.com/br/news/2026/12/coloque-o-trabalho-em-dia-e-faca-seu-negocio-crescer-com-o-muse-para-pmes/), planeja posts e prepara respostas a comentários dentro da Meta. O Ravi junta a isso as avaliações de Google e iFood, o Reel pronto com o personagem da casa e o comando por conversa.
+- **Código aberto, memória fechada:** o que é difícil de copiar é o que cada negócio acumula: identidade, memória do dono, fotos analisadas, histórico de aprovações e o que funciona naquela conta. Sem clientes, essa vantagem ainda está por formar.
+- **Dependência da Meta:** Telegram e site fazem o mesmo que o WhatsApp, e todo post pode ser baixado para publicar à mão.
+
 ## Por que fecha
 
 - O plano Profissional custa menos de **1/4 do social media mais barato** e trabalha todo dia, inclusive respondendo avaliações.
-- O whitelabel leva o produto aonde o pequeno negócio já está (agência, contador, franqueadora), com custo de aquisição baixo.
+- O whitelabel leva o produto aonde o pequeno negócio já está (agência, contador, franqueadora), sem precisar vender um a um.
 - O setup cobre o esforço inicial e aumenta a retenção: negócio com identidade e personagem prontos publica desde a primeira semana.

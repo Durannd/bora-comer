@@ -686,15 +686,31 @@ async function copyReply(text: string, source: string) {
   }
 }
 
+/** Onde o dono cola a resposta. O canal abre no mesmo toque que copia. */
+const PAINEL_DO_CANAL: Record<string, string> = {
+  google: "https://business.google.com/reviews",
+  ifood: "https://portal.ifood.com.br",
+};
+
 function CopyReplyButton({ text, source, ghost }: { text: string; source: string; ghost?: boolean }) {
+  const painel = PAINEL_DO_CANAL[source];
+  const props = {
+    size: "sm",
+    variant: ghost ? "ghost" : "outline",
+    className: cn("max-md:min-h-11 max-md:px-4", !ghost && "bg-white"),
+    onClick: () => void copyReply(text, source),
+  } as const;
+  if (!painel)
+    return (
+      <Button {...props}>
+        <Copy /> Copiar resposta
+      </Button>
+    );
   return (
-    <Button
-      size="sm"
-      variant={ghost ? "ghost" : "outline"}
-      className={cn("max-md:min-h-11 max-md:px-4", !ghost && "bg-white")}
-      onClick={() => void copyReply(text, source)}
-    >
-      <Copy /> Copiar resposta
+    <Button {...props} asChild>
+      <a href={painel} target="_blank" rel="noopener noreferrer">
+        <Copy /> Copiar e abrir o {SOURCE_LABEL[source]}
+      </a>
     </Button>
   );
 }

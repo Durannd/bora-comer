@@ -15,7 +15,8 @@ export const runtime = "nodejs";
 // Carrossel roda síncrono (até 10 stills num sandbox); o Reel só dispara e volta.
 export const maxDuration = 300;
 
-const url = z.string().url().max(2048);
+// Só http(s): o Chrome do sandbox roda sem web security, então file:, data: e afins ficam de fora.
+const url = z.url({ protocol: /^https?$/ }).max(2048);
 const take = z.object({
   src: url,
   kind: z.enum(["image", "video"]),
@@ -51,8 +52,8 @@ const kitPatch = z.object({ src: url, box: kitBox });
 const faceKit = z.object({
   size: z.number().int().min(64).max(4096),
   kind: z.enum(["humano", "mascote", "objeto"]).optional(),
-  mouth: z.record(kitPatch),
-  upper: z.record(kitPatch),
+  mouth: z.record(z.string(), kitPatch),
+  upper: z.record(z.string(), kitPatch),
   blink: kitPatch.optional(),
 });
 const character = z.object({
@@ -65,7 +66,7 @@ const character = z.object({
     .object({ neutro: url, feliz: url.optional(), falando: url.optional(), piscando: url.optional() })
     .optional(),
   faceKit: faceKit.optional(),
-  config: z.record(z.unknown()).optional(),
+  config: z.record(z.string(), z.unknown()).optional(),
   lines: z.array(characterLine).max(6),
 });
 // (V1) Narração contínua: blocos com o áudio (URL), a duração e o texto (falado + o da tela). `startMs` é
@@ -103,8 +104,8 @@ const slidesBody = z.object({
   inputProps: z.object({
     aspect: z.enum(["1:1", "4:5", "9:16"]),
     // O desenho valida as camadas (convex/lib/slides); aqui só o tamanho do pedido.
-    slides: z.array(z.object({ layers: z.array(z.record(z.unknown())).max(LIMITS.layers) }).passthrough()).min(1).max(LIMITS.slides),
-    media: z.record(z.object({ url: url.nullable(), kind: z.enum(["image", "video"]) })),
+    slides: z.array(z.object({ layers: z.array(z.record(z.string(), z.unknown())).max(LIMITS.layers) }).passthrough()).min(1).max(LIMITS.slides),
+    media: z.record(z.string(), z.object({ url: url.nullable(), kind: z.enum(["image", "video"]) })),
   }),
 });
 const body = z.discriminatedUnion("kind", [reelBody, slidesBody]);

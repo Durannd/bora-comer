@@ -69,7 +69,26 @@ npm run dev
 
 Acesse http://localhost:3000 e toque em **Ver a demo**. O primeiro acesso cria a Bora Comer com os dados de exemplo ([convex/seed.ts](convex/seed.ts)). Para recriar tudo do zero: `npx convex run seed:resetDemoOps`.
 
-**Sem `GEMINI_API_KEY`**, o site abre e mostra os dados de exemplo, mas o Assistente, a voz, as imagens e a medição nas IAs ficam desligados.
+### O que funciona sem cada chave
+
+Nenhuma chave é obrigatória para abrir a demo na sua máquina. Cada serviço que falta desliga só a própria parte.
+
+| Sem | Continua funcionando | Fica desligado ou simulado |
+|---|---|---|
+| Gemini (`GEMINI_API_KEY`) | Telas e dados de exemplo. Lia, Davi, Maya, Nina e Radar usam regras fixas | Conversa do Assistente, voz, imagens com IA, retrato do personagem e medição da Vera |
+| Firecrawl (`FIRECRAWL_API_KEY`) | Concorrentes e criadores já cadastrados; com o Gemini, novidades pela busca do Google | Descoberta de concorrentes e criadores novos, eventos em páginas públicas |
+| Resend (`AUTH_RESEND_KEY`) | Entrada na demo, com senha pública | Link de acesso por e-mail (em teste, use `AUTH_DEV_MAGIC_LINK_LOG`) |
+| Resend (`RESEND_API_KEY`) | Alertas na tela de Avaliações e em Hoje | O e-mail do relatório e dos alertas fica registrado como simulado |
+| Instagram (chave em Ajustes, ou `IG_USER_ID` e `IG_ACCESS_TOKEN` na demo) | Criar, aprovar, agendar e baixar posts | A publicação é simulada, com selo |
+| Telegram (`TELEGRAM_*`) | O mesmo Assistente no site | O webhook responde 404 e nada é enviado |
+| WhatsApp (`WHATSAPP_*`) | O mesmo Assistente no site e no Telegram | O webhook responde 404 e nada é enviado |
+| Vercel Blob e Sandbox | Vídeo e imagens gerados no navegador ou, em desenvolvimento, [na sua máquina](#vídeo-sem-conta-na-vercel) | Em produção, vídeo e imagens gerados no servidor |
+
+### Vídeo sem conta na Vercel
+
+O botão de baixar em **Posts** gera o vídeo no próprio navegador, sem chave nenhuma.
+
+A rota `/api/render`, que gera o arquivo sem abrir o navegador, também roda na sua máquina com `npm run dev`. Sem o Blob e o snapshot da Vercel, ela usa o Remotion local e grava em `.render-local/`, pasta que o git ignora. Só falta um segredo, criado por você. Passo a passo, com um pedido de teste pronto: [docs/render-servidor.md](docs/render-servidor.md#sem-conta-na-vercel-desenvolvimento).
 
 **Para testar com o seu próprio negócio** sem serviço de e-mail, rode `npx convex env set AUTH_DEV_MAGIC_LINK_LOG 1`. O link de acesso aparece em `npx convex logs`. Nunca use essa opção em produção.
 
@@ -168,7 +187,7 @@ convex/             backend: tabelas, funções, agentes, crons e webhooks
   lib/              regras puras, sem banco, cobertas por testes
   ingest/           conectores de avaliações e SEO
   channels/         envio por Telegram e WhatsApp
-hooks/ lib/         código compartilhado do site
+hooks/ lib/         código compartilhado do site; lib/render/ gera vídeo e imagem
 tests/              testes automáticos; tests/eval usa o modelo real
 scripts/            preparo do render e do token do Instagram
 docs/               arquitetura, integrações e modelo de negócio

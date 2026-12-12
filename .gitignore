@@ -52,3 +52,6 @@ yarn-error.log*
 
 # Bundle do Remotion para o render no servidor (scripts/render-snapshot.mjs)
 /.remotion
+
+# Vídeos e imagens do render local (lib/render/local.ts, só desenvolvimento)
+/.render-local/

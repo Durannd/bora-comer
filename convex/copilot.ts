@@ -122,6 +122,7 @@ import {
   wrapUntrusted,
   type GeminiContent,
 } from "./lib/copilot";
+import { baseDoPost, escolherElogios, pedeAvaliacoes } from "./lib/provaSocial";
 import { ESTILO, lerPedido, type Estilo } from "./lib/direcao";
 import { renderInFlight } from "./lib/render";
 import { consumeBudget, EMPTY_LIBRARY_MESSAGE, LIBRARY_ANALYZING_MESSAGE, libraryProblem } from "./lib/protect";
@@ -1292,6 +1293,25 @@ async function describeWrite(
         out.tema = tema;
         label += `: “${tema}”`;
       }
+      // Post a partir das avaliações: o servidor escolhe quais e o cartão mostra, antes de a Nina escrever.
+      const idsDeAvaliacao = Array.isArray(args.avaliacoes) ? args.avaliacoes.filter((x): x is string => typeof x === "string").slice(0, 3) : [];
+      if (idsDeAvaliacao.length || (!out.tendencia_id && !out.insight_id && (pedeAvaliacoes(tema) || pedeAvaliacoes(question)))) {
+        const todas = await db
+          .query("signals")
+          .withIndex("by_business", (q) => q.eq("businessId", businessId))
+          .order("desc")
+          .take(200);
+        const daCasa = todas.filter((a) => !a.competitorId);
+        const fotosDaCasa = media.map((m) => `${m.description ?? ""} ${(m.dishes ?? []).join(" ")}`).join(" ");
+        const base = idsDeAvaliacao.length
+          ? daCasa.filter((a) => idsDeAvaliacao.includes(a._id))
+          : escolherElogios(daCasa, `${tema} ${question ?? ""}`, fotosDaCasa);
+        if (base.length) {
+          out.avaliacoes = base.map((a) => a._id);
+          out.avaliacoesTexto = baseDoPost(base);
+          label = `Criar um post com o que os clientes elogiam (2 unidades do orçamento). ${baseDoPost(base)}`;
+        }
+      }
       // Pedido detalhado (formato, fotos, objetivo, personagem): guardado em `extras` com os nomes que a
       // Nina aceita format, mediaIds e objetivo direto (runJob); o resto vai no brief.
       const extras: Record<string, unknown> = {};
@@ -2379,6 +2399,7 @@ export const runJob = internalAction({
             brief: briefWithExtras(args.tema as string | undefined, extras),
             userId,
             format: fmt === "reel" || fmt === "carrossel" || fmt === "foto" ? fmt : undefined,
+            ...(Array.isArray(args.avaliacoes) && args.avaliacoes.length ? { avaliacaoIds: args.avaliacoes as Id<"signals">[] } : {}),
             mediaIds: Array.isArray(extras?.mediaIds) && extras.mediaIds.length ? (extras.mediaIds as Id<"media">[]) : undefined,
             objetivo: typeof extras?.objetivo === "string" ? extras.objetivo : undefined,
           });
@@ -2754,6 +2775,8 @@ function jobSuccessText(
       notes.push("A IA estava fora do ar, então é um roteiro base: revise o texto antes de aprovar.");
     // QA-T4: diz O QUE conferir ("o texto usa clichê (…)"); "deixou um alerta" sozinho não dizia nada.
     else if (post.rationale.startsWith("⚠️ Revise")) notes.push(reviseNote(post.rationale));
+    const base = parseArgs(job.args).avaliacoesTexto;
+    if (typeof base === "string" && base) notes.push(base);
     // QA-T4: pediu Reel e veio outro formato (Reel precisa de 3+ fotos/vídeos): o dono fica sabendo por quê.
     const asked = ((parseArgs(job.args) as { extras?: { format?: unknown } }).extras ?? {}).format;
     if (asked === "reel" && post.format !== "reel")

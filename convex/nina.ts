@@ -26,6 +26,7 @@ import { publicOffers } from "./lib/serviceRule";
 import { noDashes } from "./lib/writingStyle";
 import { ctaPhone, cut, fixDanglingWhatsapp, scrubPlaceholderPhones, stringList } from "./lib/text";
 import { diaryContextBlock, soldOutLast, soldOutMentions, usesDiary } from "./lib/diary";
+import { baseDoPost, blocoAvaliacoes } from "./lib/provaSocial";
 import { capRatios, formatRatioText, pickFato, stripFactRefs, type Dossie, type Fato, type Formato, type Meta } from "./lib/dossie";
 import { daysSinceUse, rankForRotation, withQueuedUse } from "./lib/rotation";
 import { distinctVariant, enforceRotation, findRepeat, pickCandidates, recentTexts, recentUse, relatedFresh, rotationHints } from "./lib/mediaRotation";
@@ -277,6 +278,14 @@ function fallbackScript(brief: string, media: Doc<"media">[], business: Doc<"bus
   };
 }
 
+export const avaliacoesPorId = internalQuery({
+  args: { businessId: v.id("businesses"), ids: v.array(v.id("signals")) },
+  handler: async (ctx, { businessId, ids }) => {
+    const rows = await Promise.all(ids.slice(0, 3).map((id) => ctx.db.get(id)));
+    return rows.filter((r): r is Doc<"signals"> => r !== null && r.businessId === businessId && !r.competitorId);
+  },
+});
+
 export const generate = internalAction({
   args: {
     businessId: v.id("businesses"),
@@ -289,6 +298,8 @@ export const generate = internalAction({
     // Pedido dirigido (contra-ataque, conteúdo-resposta da Vera, série de nutrição, copiloto):
     format: v.optional(v.union(v.literal("reel"), v.literal("carrossel"), v.literal("foto"))),
     mediaIds: v.optional(v.array(v.id("media"))),
+    /** Avaliações que o dono viu no cartão: o post é sobre elas. */
+    avaliacaoIds: v.optional(v.array(v.id("signals"))),
     objetivo: v.optional(v.string()),
     source: v.optional(postSourceValidator),
     // F13: o dono pediu o personagem do Estúdio (renderizado pela plataforma, nunca vem de foto): Reel
@@ -298,7 +309,7 @@ export const generate = internalAction({
   },
   handler: async (
     ctx,
-    { businessId, trendId, insightId, brief: request, userId, format: askedFormat, mediaIds, objetivo, source, withCharacter, characterId },
+    { businessId, trendId, insightId, brief: request, userId, format: askedFormat, mediaIds, avaliacaoIds, objetivo, source, withCharacter, characterId },
   ): Promise<Id<"posts">> => {
     const format = withCharacter ? "reel" : askedFormat;
     // Biblioteca vazia: avisa antes de abrir uma execução (o escritório não mostra a Nina "falhando").
@@ -385,7 +396,8 @@ export const generate = internalAction({
                 : `Post de destaque do ${isFoodNiche(business.niche) ? "prato" : "produto ou serviço"} mais elogiado`;
       // F2a (L01): o tema pedido manda. Sem mídia nem item do cardápio que sirva, a Nina pergunta em vez de
       // trocar o assunto em silêncio ("pão de queijo" virava "Terça do Smash").
-      const themeAsked = asked && hasTheme(asked, notTheme) && !directed && !trend && !insight && !chosen.length ? themeCore(asked) : undefined;
+      const avaliacoes: Doc<"signals">[] = avaliacaoIds?.length ? await ctx.runQuery(internal.nina.avaliacoesPorId, { businessId, ids: avaliacaoIds }) : [];
+      const themeAsked = asked && !avaliacoes.length && hasTheme(asked, notTheme) && !directed && !trend && !insight && !chosen.length ? themeCore(asked) : undefined;
       const preferFonte: Fato["fonte"] | undefined = rival
         ? "concorrentes"
         : source?.kind === "vera"
@@ -394,7 +406,7 @@ export const generate = internalAction({
             ? ETAPA_FONTE[source.etapa]
             : trend
               ? "tendencias"
-              : insight
+              : insight || avaliacoes.length
                 ? "avaliacoes"
                 : undefined;
       // O escritório virtual é do negócio todo: na demo, nada do diário (nem o brief tirado dele) vai para o log.
@@ -481,7 +493,7 @@ export const generate = internalAction({
 ${brandKitPrompt(business.brandKit) ? `${brandKitPrompt(business.brandKit)}\nA legenda segue a voz e as regras da identidade (as regras de Faça valem mais que o formato padrão: se uma pede como a legenda termina, ela termina exatamente assim, depois do CTA); nos takes, prefira as mídias que combinam com o estilo de foto da casa.\n` : ""}REGRAS ANTI-SLOP: monte o conteúdo SOMENTE com as mídias da biblioteca (referencie pelo índice "media"); nunca proponha imagem ou vídeo gerado por IA; NUNCA prometa desconto, cupom, brinde, "ganhe", frete grátis, "sem taxa"/"sem comissão" ou prazo que não esteja nas OFERTAS VIGENTES abaixo; nada de "link na bio" se o CTA for WhatsApp (use o número); nada de clichês ("venha conferir", "não perca"). O gancho precisa funcionar nos 3 primeiros segundos e conversar com o público local. Mídia com "problemas" técnicos (borrada, escura, baixa_resolucao, torta, estourada) só entra se for a única que mostra o assunto; havendo outra boa do mesmo assunto, use a boa. Mídia com "origem" de arte de fundo nunca é prova do produto.
 ${withCharacter ? `PERSONAGEM DA MARCA: o dono pediu o personagem do Estúdio neste Reel. Ele é desenhado e animado pela plataforma por cima do vídeo (abre e chama para a ação); NUNCA procure foto dele na biblioteca, não descreva o personagem nas cenas e o tema não depende dele. Monte as cenas com as mídias reais da casa.${themeAsked ? "" : " Sem assunto específico: escolha o melhor ângulo pelo dossiê e pela biblioteca."}
 ` : ""}${themeAsked ? `TEMA PEDIDO PELO DONO (manda): "${cut(themeAsked, 120)}". Dia, horário ou ocasião ("pra sexta à noite") dizem quando postar, não são o assunto. Título, gancho e legenda são sobre esse assunto, com essas palavras; NUNCA troque por outro prato, produto ou oferta. temaAtendido: true se alguma mídia da biblioteca (descrição, tags ou itens) ou item do cardápio serve a esse assunto; false se não há nada que mostre isso (o sistema pergunta ao dono se ele quer mandar uma foto ou trocar de tema).
-` : ""}FORMATO OBRIGATÓRIO: ${plan.format} (objetivo: ${plan.objective}). ${plan.structure}
+` : ""}${avaliacoes.length ? blocoAvaliacoes(avaliacoes) : ""}FORMATO OBRIGATÓRIO: ${plan.format} (objetivo: ${plan.objective}). ${plan.structure}
 Takes: use mídias DIFERENTES; o primeiro é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 2 e 3.5. overlay: texto curto na tela (até 6 palavras, pode ser vazio). caption: até 400 caracteres, com quebra de linha, termina com o CTA. hashtags: 3 a 6, locais e de nicho. CTA: priorize WhatsApp quando o objetivo for pedido direto${food ? "; iFood se for conveniência; reserva/visita para salão" : "; visita (ou reserva/agendamento) para ir até a loja"}. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (${food ? "som da chapa/salão" : "som real da loja ou do trabalho"}) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight, aos dados e ao princípio principal. principios: ids do PLAYBOOK que o roteiro realmente aplica (1 a 4).
 dadoIndice: o número [n] do FATO do dossiê que mais justifica o formato e o ângulo (ex.: "carrossel tem 2x o alcance de Reel na sua página", "a IA não cita seu delivery"); o rationale precisa citar esse fato com as palavras dele e dizer por que o post ataca esse gap; metaAfetada: a meta que o post quer mexer. Sem fatos, dadoIndice = -1.
 RODÍZIO (o público já viu as mesmas fotos demais): prefira as mídias com "usadaNosUltimosPosts" 0 e "usos" baixo que servem ao brief; mídia com "capaRecente" NUNCA é o 1º take; vídeo com "trechosJaUsados" usa outro trecho (outra cena). A mídia do assunto pedido pode voltar, mas com outra cena ou outra foto do mesmo assunto. Não repita a mesma mídia em dois takes.
@@ -596,8 +608,9 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       // O índice do fato é interno: "O dado [5] mostra que…" e "[0, 1]" não vão para o dono.
       const porque = capRatios(stripFactRefs(script.rationale, dossie.fatos));
       script.rationale = porque;
+      if (avaliacoes.length) script.rationale = `${baseDoPost(avaliacoes, 48)}. ${porque}`;
       // O dado vem na frente (depois só dos prefixos de aviso/diário): o corte de 400 caracteres come o fim, não ele.
-      if (fato && !porque.toLowerCase().includes(fato.texto.slice(0, 24).toLowerCase()))
+      if (!avaliacoes.length && fato && !porque.toLowerCase().includes(fato.texto.slice(0, 24).toLowerCase()))
         script.rationale = porque.startsWith("⚠️") ? `${porque} Dado: ${fato.texto}.` : `Dado: ${fato.texto}. ${porque}`;
 
       // Validação: só mídias reais da biblioteca, cortes dentro da duração.

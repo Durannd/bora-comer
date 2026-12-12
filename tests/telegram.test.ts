@@ -457,8 +457,8 @@ describe("telegram · demo com vários Telegrams", () => {
     expect(status).toMatchObject({ linked: true, demo: true, linkedCount: 3, canUnlink: false });
     expect(JSON.stringify(status)).not.toContain(String(HANNA));
 
-    await post(t, message(HANNA, { text: "Como foi a semana?" }));
-    await post(t, message(BIA, { text: "Tem avaliação nova?" }));
+    await post(t, message(HANNA, { text: "Me dá uma ideia de post para o almoço" }));
+    await post(t, message(BIA, { text: "O que os clientes falam da batata?" }));
     await drain(t);
     const threads = await t.run((ctx) => ctx.db.query("chatThreads").collect());
     expect(threads.map((th) => th.tgUserId).sort()).toEqual([String(HANNA), String(BIA)].sort());

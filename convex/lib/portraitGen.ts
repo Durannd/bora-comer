@@ -2,7 +2,7 @@
 // saída IMAGE) e devolve os bytes crus (JPEG) do neutro + expressões. Sem Convex aqui: a ação
 // (convex/portraits.ts) e o script da demo usam a mesma função. Recorte e enquadramento: lib/portraitImage.
 import type { CharacterConfig, PortraitKey, PortraitStyle } from "./contracts/character";
-import { GeminiError } from "./gemini";
+import { GeminiError, geminiUrl } from "./gemini";
 import { expressionPrompt, IMAGE_MODEL_DEFAULT, neutralPrompt, PORTRAIT_KEYS } from "./portraitPrompt";
 
 export type RefImage = { mimeType: string; data: string /* base64 */ };
@@ -43,7 +43,7 @@ export async function generateImage(opts: {
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 120_000);
   let res: Response;
   try {
-    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+    res = await fetch(geminiUrl(model), {
       method: "POST",
       signal: controller.signal,
       headers: { "x-goog-api-key": opts.apiKey, "Content-Type": "application/json" },

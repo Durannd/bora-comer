@@ -7,7 +7,7 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type ActionCtx } from "./_generated/server";
 import { MAX_STYLE_CHARS, MAX_TTS_CHARS, TTS_MODEL_DEFAULT, TTS_VOICE_NAMES } from "./lib/characterCatalog";
-import { GeminiError, hasGemini, isRetryable } from "./lib/gemini";
+import { GeminiError, geminiKey, geminiUrl, hasGemini, isRetryable } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
 import { tenantAction } from "./lib/tenancy";
 import type { MouthCue } from "./lib/contracts/character";
@@ -39,7 +39,7 @@ function base64ToBytes(b64: string): Uint8Array {
 }
 
 async function post(url: string, body: unknown, timeoutMs: number): Promise<Response> {
-  const key = process.env.GEMINI_API_KEY;
+  const key = geminiKey();
   if (!key) throw new GeminiError("GEMINI_API_KEY não configurada no Convex.", false);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -99,7 +99,7 @@ async function viaInteractions(model: string, text: string, voice: string, style
 /** generateContent legado (PCM cru 24 kHz). */
 async function viaGenerateContent(model: string, text: string, voice: string, style: string): Promise<Uint8Array> {
   const response = await post(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+    geminiUrl(model),
     {
       contents: [{ role: "user", parts: [{ text: style ? `Fale de forma ${style}: ${text}` : text }] }],
       generationConfig: {
@@ -122,6 +122,8 @@ export async function speak(text: string, voice: string, style: string): Promise
   let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
+      // A Interactions API é só da Gemini API; na Vertex, o mesmo modelo atende por generateContent.
+      if (process.env.GEMINI_VERTEX_KEY) return ensureWav(await viaGenerateContent(model, text, voice, style));
       return ensureWav(await viaInteractions(model, text, voice, style));
     } catch (error) {
       lastError = error;
@@ -130,7 +132,7 @@ export async function speak(text: string, voice: string, style: string): Promise
     }
   }
   // Pedido recusado (4xx) ou cota do modelo atual estourada (429): o modelo legado tem cota própria.
-  if (lastError instanceof GeminiError && /HTTP (400|404|429)/.test(lastError.message)) {
+  if (!process.env.GEMINI_VERTEX_KEY && lastError instanceof GeminiError && /HTTP (400|404|429)/.test(lastError.message)) {
     return ensureWav(await viaGenerateContent(process.env.GEMINI_TTS_LEGACY_MODEL || LEGACY_TTS_MODEL, text, voice, style));
   }
   throw lastError instanceof Error ? lastError : new Error("Falha no TTS.");
@@ -217,7 +219,7 @@ async function heardEnds(wav: Uint8Array, sentences: string[]): Promise<number[]
   const model = process.env.GEMINI_TIMING_MODEL || TIMING_MODEL_DEFAULT;
   try {
     const response = await post(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      geminiUrl(model),
       {
         contents: [{ role: "user", parts: [{ inlineData: { mimeType: "audio/wav", data: bytesToBase64(wav) } }, { text: timingPrompt(sentences) }] }],
         generationConfig: { temperature: 0, responseMimeType: "application/json", responseSchema: timingSchema },

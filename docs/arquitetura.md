@@ -151,3 +151,9 @@ Para atualizar a demo com dados reais: `npx convex run --prod seed:refreshDemoRe
 - `convex/copilot.ts` tem perto de 5 mil linhas e concentra as ferramentas do Assistente. As regras já foram separadas em `lib/`; dividir o arquivo por assunto é o próximo passo.
 - Ordens de serviço existem no backend e na ficha de impressão, mas hoje nenhuma tela cria uma ordem nova.
 - O bundle do render é um snapshot. Depois de mudar a composição do Reel, é preciso rodar `npm run render:snapshot`.
+
+## Cota do Gemini
+
+- `GEMINI_VERTEX_KEY` (opcional): as chamadas vão pela Vertex AI, cobradas no projeto do Google Cloud. Sem ela, vale a Gemini API com `GEMINI_API_KEY`.
+- Cota cheia (429) ou sobrecarga (503) no modelo principal: a mesma chamada vai uma vez ao `GEMINI_FALLBACK_MODEL` (padrão `gemini-3.5-flash-lite`; `off` desliga).
+- Se a IA cair depois de montar um pedido, o dono vê o cartão de confirmação, e não um erro.

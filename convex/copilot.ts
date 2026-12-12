@@ -50,7 +50,7 @@ import { listSignals, signalStats } from "./signals";
 import { listData as listTrends } from "./trends";
 import { cacheFor, RADAR_SCOPE } from "./research";
 import { latestData as veraLatest } from "./vera";
-import { copilotErrorText, GEMINI_MODEL, SEM_IA_AINDA_FAZ, semIa, GeminiError, type GeminiUsage, geminiJson, hasGemini, isRetryable, logUsage } from "./lib/gemini";
+import { copilotErrorText, SEM_IA_AINDA_FAZ, semIa, sendWithFallback, GeminiError, type GeminiUsage, geminiJson, geminiKey, geminiUrl, hasGemini, isRetryable, logUsage } from "./lib/gemini";
 import { weekComparison, type StatsWithRatings as ReputationStats } from "./lib/stats";
 import { liftLabel } from "./lib/learning";
 import {
@@ -4253,7 +4253,6 @@ type Part = { text?: string; thought?: boolean; functionCall?: { name: string; a
 type ChatResponse = { candidates?: Array<{ content?: { role?: string; parts?: Part[] }; finishReason?: string }>; usageMetadata?: GeminiUsage };
 type ChatResult = { parts: Part[]; finishReason?: string; usage?: GeminiUsage };
 
-const API = "https://generativelanguage.googleapis.com/v1beta/models";
 // Raciocínio curto: o copiloto só escolhe ferramentas e resume números (Gemini 3 aceita thinkingLevel).
 // Se o modelo configurado não aceitar o campo (HTTP 400), seguimos sem ele até o fim do processo.
 let thinkingSupported = (process.env.COPILOT_THINKING_LEVEL ?? "low") !== "off";
@@ -4267,11 +4266,17 @@ const withThinking = (body: Record<string, unknown>) => {
 };
 
 async function geminiFetch(method: "generateContent" | "streamGenerateContent", body: Record<string, unknown>, signal: AbortSignal) {
-  const key = process.env.GEMINI_API_KEY;
+  const key = geminiKey();
   if (!key) throw new GeminiError("GEMINI_API_KEY não configurada no Convex.", false);
-  const url = `${API}/${GEMINI_MODEL}:${method}${method === "streamGenerateContent" ? "?alt=sse" : ""}`;
   const send = (b: Record<string, unknown>) =>
-    fetch(url, { method: "POST", signal, headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, body: JSON.stringify(b) });
+    sendWithFallback((model) =>
+      fetch(geminiUrl(model, method), {
+        method: "POST",
+        signal,
+        headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+        body: JSON.stringify(b),
+      }),
+    );
   let response = await send(withThinking(body));
   if (response.status === 400 && thinkingSupported) {
     const text = await response.text().catch(() => "");
@@ -4440,6 +4445,12 @@ export const respond = internalAction({
     // Com a pergunta de formato aberta, a mensagem pode ser a resposta dela: não usa atalho.
     const atalho = modo === "off" || context.lastFormatChoice ? null : atalhoDe(question);
     const pronto = atalho ? await responderAtalho(ctx, context.threadId, atalho, context) : null;
+    // "??" com um cartão esperando: lembra do cartão, sem refazer o pedido.
+    if (modo !== "off" && context.lastCardPending && context.lastCardLabel && /^[?!.\s]+$/.test(question)) {
+      await patch({ status: "ok", content: PENDING_CARD_REMINDER(context.lastCardLabel, context.lastCardButtons), suggestions: [] });
+      console.log(linhaMedida({ ...medida, degrau: "atalho" }));
+      return;
+    }
     if (atalho && pronto) {
       toolCalls.push(...pronto.calls);
       await patch({
@@ -4624,19 +4635,27 @@ export const respond = internalAction({
         const mode = sensitive ? "NONE" : i === 0 ? (vague ? "AUTO" : "ANY") : last ? "NONE" : "AUTO";
         const body = { ...base, contents, toolConfig: { functionCallingConfig: { mode } } };
         let result: ChatResult;
-        if (i === 0 && !sensitive) {
-          result = await geminiChat(body);
-        } else {
-          try {
-            result = await geminiStream(body, onText);
-          } catch (error) {
-            // Stream caiu no meio: limpa o parcial e tenta uma vez sem streaming.
-            await inflight;
-            if (lastPatch) await ctx.runMutation(internal.copilot.patchMessage, { messageId, content: "" });
-            lastPatch = 0;
-            if (!isRetryable(error)) throw error;
+        try {
+          if (i === 0 && !sensitive) {
             result = await geminiChat(body);
+          } else {
+            try {
+              result = await geminiStream(body, onText);
+            } catch (error) {
+              // Stream caiu no meio: limpa o parcial e tenta uma vez sem streaming.
+              await inflight;
+              if (lastPatch) await ctx.runMutation(internal.copilot.patchMessage, { messageId, content: "" });
+              lastPatch = 0;
+              if (!isRetryable(error)) throw error;
+              result = await geminiChat(body);
+            }
           }
+        } catch (error) {
+          // A IA caiu depois de montar o pedido (ou de salvar uma edição): o dono vê o cartão e o que mudou, não um erro.
+          if (!proposals.length && !autoDone.length) throw error;
+          console.error("copilot.respond: IA caiu na redação", (error as Error).message);
+          answer = proposals.length ? "" : "Já está salvo.";
+          break;
         }
         somaUso(medida, result.usage);
         const calls = result.parts.filter((p) => p.functionCall);

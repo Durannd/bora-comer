@@ -6,6 +6,9 @@ import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
 import { isFreshMessage, parseStatuses, parseWebhook, verifyHandshake, verifySignature, whatsappConfig } from "./lib/whatsapp";
 
+/** A Meta manda no máximo 3 MB por evento; corpo maior é recusado antes do HMAC e do parse. */
+const MAX_BODY_BYTES = 3 * 1024 * 1024;
+
 export const whatsappVerifyHttp = httpAction(async (_ctx, req) => {
   const challenge = verifyHandshake(new URL(req.url).searchParams, whatsappConfig()?.verifyToken);
   if (challenge === null) return new Response("Forbidden", { status: whatsappConfig() ? 403 : 404 });
@@ -17,6 +20,7 @@ export const whatsappWebhookHttp = httpAction(async (ctx, req) => {
   if (!cfg) return new Response("Not found", { status: 404 });
   // Assinatura sobre os bytes exatos recebidos, antes de qualquer parse.
   const raw = await req.arrayBuffer();
+  if (raw.byteLength > MAX_BODY_BYTES) return new Response("Payload too large", { status: 413 });
   if (!(await verifySignature(raw, req.headers.get("x-hub-signature-256"), cfg.appSecret)))
     return new Response("Invalid signature", { status: 401 });
   let body: unknown;

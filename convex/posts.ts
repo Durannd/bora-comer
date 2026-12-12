@@ -50,6 +50,7 @@ import { markMediaUsed, publicMediaUrl } from "./media";
 import { hasGemini } from "./lib/gemini";
 import { judgeWithGemini } from "./lib/promiseJudge";
 import { can } from "./lib/permissions";
+import { isFreshUpload } from "./lib/uploads";
 import {
   blockReason,
   cacheKey,
@@ -743,7 +744,7 @@ export const setSlideImages = postMutation({
     assertPostVisible(ctx);
     const post = ctx.doc;
     for (const id of storageIds)
-      if (!(await ctx.db.system.get(id))) throw new ConvexError("Imagem não encontrada. Tente aprovar de novo.");
+      if (!post.slideImages?.includes(id) && !(await isFreshUpload(ctx, id, "image/"))) throw new ConvexError("Imagem não encontrada. Tente aprovar de novo.");
     if (post.status !== "aprovacao") throw new ConvexError("Só dá para trocar as imagens antes de aprovar.");
     if (!post.slides?.length || storageIds.length !== post.slides.length) {
       throw new ConvexError("Número de imagens diferente do número de slides.");
@@ -804,9 +805,11 @@ export async function applyVideoRender(ctx: MutationCtx, post: Doc<"posts">, sto
     await drop();
     throw new ConvexError("Arquivo de vídeo inválido ou grande demais.");
   }
+  const previous = post.render.provider === "navegador" ? post.render.jobId : undefined;
+  // O id vem do cliente (tela ou link de prévia): nunca aponta para a biblioteca nem para arquivo antigo.
+  if (previous !== storageId && !(await isFreshUpload(ctx, storageId))) throw new ConvexError("Vídeo não encontrado. Gere de novo.");
   const url = await ctx.storage.getUrl(storageId);
   if (!url) throw new ConvexError("Não deu para ler o vídeo enviado.");
-  const previous = post.render.provider === "navegador" ? post.render.jobId : undefined;
   if (previous && previous !== storageId) await ctx.storage.delete(previous as Id<"_storage">).catch(() => undefined);
   await ctx.db.patch(postId, {
     render: { status: "pronto", provider: "navegador", jobId: storageId, url },

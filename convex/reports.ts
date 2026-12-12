@@ -71,7 +71,8 @@ export const sendWeekly = internalAction({
       appUrl: process.env.APP_URL || "http://localhost:3000",
     });
     const key = process.env.RESEND_API_KEY;
-    const capped = business.isDemo && recipient && (await ctx.runQuery(internal.reports.sentToday, { businessId })) >= DEMO_DAILY_REPORTS;
+    const limit = business.isDemo ? DEMO_DAILY_REPORTS : DAILY_REPORTS;
+    const capped = recipient && (await ctx.runQuery(internal.reports.sentToday, { businessId })) >= limit;
     if (!key || !recipient || capped) {
       await ctx.runMutation(internal.reports.save, {
         businessId,
@@ -79,7 +80,7 @@ export const sendWeekly = internalAction({
         subject,
         html,
         status: "simulado",
-        ...(capped ? { error: `Limite de ${DEMO_DAILY_REPORTS} envios por dia na demo: este ficou só registrado.` } : {}),
+        ...(capped ? { error: `Limite de ${limit} envios por dia${business.isDemo ? " na demo" : ""}: este ficou só registrado.` } : {}),
       });
       return;
     }
@@ -103,6 +104,8 @@ export const sendWeekly = internalAction({
 
 /** Teto de relatórios realmente enviados por dia na demo (o resto fica registrado como simulado). */
 const DEMO_DAILY_REPORTS = 5;
+/** Negócio real: o endereço é escolhido pelo dono, então o teto evita usar o envio contra terceiros. */
+const DAILY_REPORTS = 10;
 const demoReportTo = () => (process.env.DEMO_REPORT_TO || process.env.REPORT_DEFAULT_TO || "").trim();
 
 export const sentToday = internalQuery({
@@ -111,10 +114,10 @@ export const sentToday = internalQuery({
     (
       await ctx.db
         .query("reports")
-        .withIndex("by_business", (q) => q.eq("businessId", businessId))
-        .order("desc")
-        .take(50)
-    ).filter((r) => r.status === "enviado" && r.createdAt > Date.now() - 86400000).length,
+        .withIndex("by_business", (q) => q.eq("businessId", businessId).gt("createdAt", Date.now() - 86400000))
+        .filter((q) => q.eq(q.field("status"), "enviado"))
+        .take(DAILY_REPORTS)
+    ).length,
 });
 
 // Sem destinatário vindo do cliente: o e-mail vai só para o reportEmail cadastrado (evita relay de spam).

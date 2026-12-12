@@ -100,6 +100,7 @@ export const update = tenantMutation({
           tone: clip(patch.tone, 200),
           goal: clip(patch.goal, 200),
           reportEmail: clip(patch.reportEmail, 120),
+          ctas: patch.ctas && { whatsapp: clip(patch.ctas.whatsapp, 40), ifood: clip(patch.ctas.ifood, 300), instagram: clip(patch.ctas.instagram, 200) },
           menuHighlights: patch.menuHighlights?.slice(0, 12).map((m) => m.slice(0, 60)),
         }).filter(([, val]) => val !== undefined),
       ),

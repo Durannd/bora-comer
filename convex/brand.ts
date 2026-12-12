@@ -26,7 +26,9 @@ import { LOGO_MIN_SIDE, sniffImage } from "./lib/imageSniff";
 import { brandColorsValidator, carouselThemeValidator, type BrandKit, type CarouselTheme } from "./lib/contracts/brand";
 import { geminiJson, hasGemini, type GeminiPart } from "./lib/gemini";
 import { graphBase } from "./lib/instagram";
+import { consumeBudget } from "./lib/protect";
 import { tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
+import { isFreshUpload } from "./lib/uploads";
 
 const MAX_GENERATED = 8;
 const MAX_REFERENCES = 8;
@@ -109,6 +111,10 @@ export const save = tenantMutation({
     });
     const business = await ctx.db.get(businessId);
     assertBrandEditable(business);
+    const keptFiles = new Set((business?.brandKit?.references ?? []).map((r) => r.storageId));
+    for (const r of refs ?? [])
+      if (r.storageId && !keptFiles.has(r.storageId) && !(await isFreshUpload(ctx, r.storageId, "image/")))
+        throw new ConvexError("Não achei a imagem enviada. Envie de novo.");
     const removedRefs = (business?.brandKit?.references ?? []).filter((r) => r.storageId && refs && !refs.some((n) => n.storageId === r.storageId));
     for (const r of removedRefs) await ctx.storage.delete(r.storageId!).catch(() => undefined);
     const patch: Partial<BrandKit> = {
@@ -142,6 +148,8 @@ export const setLogo = tenantAction({
       await ctx.storage.delete(storageId).catch(() => undefined);
       throw new ConvexError(message);
     };
+    // O id vem do cliente: antes desta checagem nada é lido nem apagado.
+    if (!(await ctx.runQuery(internal.brand.freshUpload, { storageId }))) throw new ConvexError("Não achei o arquivo enviado. Tente de novo.");
     if (ctx.tenant.business.isDemo) return await refuse(DEMO_BRAND_MESSAGE);
     const blob = await ctx.storage.get(storageId);
     if (!blob) throw new ConvexError("Não achei o arquivo enviado. Tente de novo.");
@@ -239,6 +247,17 @@ export const kitOf = internalQuery({
   handler: async (ctx, { businessId }) => (await ctx.db.get(businessId))?.brandKit ?? null,
 });
 
+/** O arquivo enviado pela tela é recente e não é mídia da biblioteca (ver lib/uploads). */
+export const freshUpload = internalQuery({
+  args: { storageId: v.id("_storage") },
+  handler: async (ctx, { storageId }): Promise<boolean> => isFreshUpload(ctx, storageId),
+});
+
+export const charge = internalMutation({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }): Promise<void> => consumeBudget(ctx, businessId, 1),
+});
+
 export const addTheme = internalMutation({
   args: { businessId: v.id("businesses"), theme: carouselThemeValidator },
   handler: async (ctx, { businessId, theme }) => {
@@ -314,6 +333,7 @@ export const suggestFromInstagram = tenantAction({
     const creds = await instagramCreds(rows, business);
     if (!creds) return { ok: false, weak: true, message: "Seu Instagram ainda não está conectado. Vamos montar a identidade por aqui mesmo." };
     if (!hasGemini()) return { ok: false, weak: true, message: "A análise por IA está desligada agora. Vamos montar a identidade por aqui mesmo." };
+    await ctx.runMutation(internal.brand.charge, { businessId });
     const base = graphBase(creds.token);
     const params = new URLSearchParams({ fields: "username,profile_picture_url,media.limit(8){media_type,media_url,thumbnail_url}", access_token: creds.token });
     let profile: { username?: string; profile_picture_url?: string; media?: { data?: IgMedia[] } };
@@ -389,6 +409,7 @@ export const generateTheme = tenantAction({
     const id = `g${Date.now().toString(36)}`;
     let theme: CarouselTheme | null = null;
     if (hasGemini()) {
+      await ctx.runMutation(internal.brand.charge, { businessId });
       try {
         const raw = await geminiJson<unknown>({
           system: "Você é diretora de arte de pequenos negócios e cria temas de carrossel para o Instagram. Responda só o JSON pedido.",

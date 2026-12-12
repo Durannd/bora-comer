@@ -37,7 +37,7 @@
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "cmdk": "^1.1.1",
-    "convex": "^1.51.0",
+    "convex": "^1.51.2",
     "convex-helpers": "0.1.137",
     "date-fns": "^4.4.0",
     "embla-carousel-react": "^8.6.0",
@@ -62,7 +62,7 @@
     "tailwind-merge": "3.6.0",
     "three": "^0.187.0",
     "vaul": "^1.1.2",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@edge-runtime/vm": "5.0.0",
@@ -84,5 +84,15 @@
   "type": "module",
   "allowScripts": {
     "esbuild@0.27.0": true
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.2",
+    "ws": "^8.23.2",
+    "@vercel/cli-config": {
+      "zod": "^4.6.7"
+    },
+    "@vercel/sandbox": {
+      "zod": "$zod"
+    }
   }
 }

@@ -211,6 +211,9 @@ const CLASSIFICATION: Record<string, Access> = {
   "alerts.simulateNegative": "avaliacoes_responder", // handler exige o tenant demo (isDemo) + 1 a cada 3 min
   // Diário do dia (copiloto): qualquer membro anota; o convidado da demo só vê/apaga as próprias anotações
   // (filtro no handler). O áudio custa 1 unidade e é apagado logo depois da transcrição.
+  "direcao.opcoes": "read",
+  "direcao.trocar": "conteudo_criar",
+  "direcao.pedir": "conteudo_criar",
   "diary.today": "read",
   "diary.add": "diario_escrever",
   "diary.remove": "diario_escrever",

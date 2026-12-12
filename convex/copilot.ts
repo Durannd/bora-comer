@@ -29,7 +29,7 @@ import { profileGaps, profileSavedValues, stateFromBusiness } from "./lib/onboar
 import { noDashes } from "./lib/writingStyle";
 import { plural } from "../lib/plural";
 import { integrationStatusList, type ConnectedRow } from "./integrations";
-import { listKnowledge } from "./knowledge";
+import { archiveKnowledge, listKnowledge } from "./knowledge";
 import { listData as listCreators } from "./parcerias";
 import { learningsForData, listData as listPosts, serverRenderConfigured } from "./posts";
 import { createAiImage, generatedToday } from "./imageAi";
@@ -273,6 +273,11 @@ import {
 } from "./lib/formatAdvice";
 import { normalizeConfig } from "./lib/characterCatalog";
 import { pickCharacter } from "./lib/reelCharacter";
+import { comparePeriods, findDates, helpFor, inventedNumbers, offerText, PERIODS, planHours, type Period } from "./lib/copilotTools";
+import { findUndoTarget, runUndo, undoPlan } from "./lib/undo";
+import { isSpecialHours, stillValid } from "./lib/validity";
+import { isHoursFact } from "./lib/onboardingProfile";
+import { isPlaceholderPhone } from "./lib/text";
 
 type ToolCall = NonNullable<Doc<"chatMessages">["toolCalls"]>[number];
 type PendingAction = NonNullable<Doc<"chatMessages">["pendingAction"]>;
@@ -1214,6 +1219,8 @@ async function describeWrite(
   userId?: Id<"users">,
   /** QA-T5: a mensagem do dono, só na proposta (na confirmação o cartão já foi validado). */
   question?: string,
+  /** Conversa da ação: só o "desfaz" precisa (acha o que foi feito nela). */
+  threadId?: Id<"chatThreads">,
 ): Promise<{ label: string; args: Record<string, unknown>; type?: AutonomyType | null } | { erro: string; final?: boolean }> {
   const s = (k: string) => (typeof args[k] === "string" ? (args[k] as string).trim() : "");
   // Papel conferido na proposta E na confirmação (o modelo nunca escolhe o negócio nem o papel).
@@ -1565,7 +1572,7 @@ async function describeWrite(
         }
         const promises = inventedPromises(legenda, await profileTextFor(db, businessId));
         if (promises.length) return { erro: `a legenda promete ${promises.join(", ")}, que não está nas ofertas cadastradas` };
-        return { label: `Trocar a legenda de ${title}: ${captionDiff(p.caption, legenda)}`, args: { post_id: p._id, legenda } };
+        return { label: `Trocar a legenda de ${title}: ${captionDiff(p.caption, legenda)}`, args: { post_id: p._id, legenda, antes: p.caption } };
       }
       if (tool === "mudar_estilo") {
         // E2: "deixa mais moderno" / "muda o estilo": estilo dito ou o próximo pelo pedido.
@@ -1616,7 +1623,7 @@ async function describeWrite(
         if (when.kind === "invalido") return { erro: "escolha um horário entre daqui a 5 minutos e os próximos 60 dias" };
         const at = when.at;
         // QA 30/11 (M10): horário explícito com a casa fechada não é barrado (o dono escolheu), mas o cartão avisa.
-        return { label: `Reagendar ${title} para ${whenBr(at)}${openingHoursNote(at, await businessHours({ db }, businessId))}`, args: { post_id: p._id, quando: at } };
+        return { label: `Reagendar ${title} para ${whenBr(at)}${openingHoursNote(at, await businessHours({ db }, businessId))}`, args: { post_id: p._id, quando: at, antes: p.scheduledFor } };
       }
       return { label: `Criar o link rastreado de WhatsApp de ${title}`, args: { post_id: p._id } };
     }
@@ -1765,9 +1772,67 @@ async function describeWrite(
         args: { nome, ...(instagram ? { instagram } : {}), ...(site ? { site } : {}) },
       };
     }
+    case "mudar_horario": {
+      const facts = (await listKnowledge({ db }, businessId)).filter((k) => k.kind === "fato");
+      const plan = planHours(
+        { quando: s("quando"), sempre: truthy(args.sempre), fechado: truthy(args.fechado), abre: s("abre") || undefined, fecha: s("fecha") || undefined },
+        openingHoursFromFacts(facts.map((k) => k.text)),
+        Date.now(),
+      );
+      if ("erro" in plan) return plan;
+      const replaced = hoursReplacedBy(facts, plan.fato);
+      if (replaced.length === 1 && replaced[0].text === plan.fato) return { erro: "esse horário já está salvo assim", final: true };
+      const avisar = truthy(args.avisar);
+      return {
+        label: `${plan.args.sempre ? "Mudar o horário de funcionamento para" : "Salvar o horário especial de"} ${plan.resumo}${avisar ? ". E pedir à Nina um post avisando os clientes (você aprova antes de sair)" : ""}`,
+        args: { ...plan.args, ...(avisar ? { avisar } : {}), fato: plan.fato, ...(replaced.length ? { antes: replaced[0].text } : {}) },
+      };
+    }
+    case "criar_oferta": {
+      if (!can(role, "conteudo_criar")) return { erro: deniedMessage(role, "conteudo_criar"), final: true };
+      const offer = offerText(s("oferta"), s("validade"), Date.now());
+      if ("erro" in offer) return offer;
+      const media = await libraryRows({ db }, businessId, userId);
+      const problem = libraryProblem({ total: media.length, ready: media.filter(usableMedia).length });
+      if (problem) return { erro: problem, final: true };
+      const base = await listKnowledge({ db }, businessId);
+      if (base.length >= 40 && !base.some((k) => k.text === offer.texto)) return { erro: "a base já tem 40 itens; tire uma oferta antiga antes", final: true };
+      const business = await db.get(businessId);
+      const noPhone = !business?.isDemo && isPlaceholderPhone(business?.ctas.whatsapp);
+      return {
+        label: `Cadastrar a oferta “${offer.texto}” e pedir à Nina o post dela${noPhone ? " (sem link rastreado: falta o WhatsApp da casa em Ajustes)" : ", com link de WhatsApp que conta os cliques"}. Confira preço e prazo: o post só sai depois do seu OK`,
+        args: { oferta: s("oferta").replace(/\s+/g, " ").slice(0, 200), ...(offer.validade ? { validade: offer.validade } : {}) },
+      };
+    }
+    case "tirar_da_base": {
+      const id = db.normalizeId("knowledge", s("item_id"));
+      const k = id ? await db.get(id) : null;
+      if (!k || k.businessId !== businessId) return { erro: "item não encontrado; use um id de base_conhecimento" };
+      return { label: `Tirar da base (${KNOWLEDGE_LABEL[k.kind]}): “${short(k.text, 200)}”. Os posts novos param de falar disso`, args: { item_id: k._id, texto: k.text } };
+    }
+    case "desfazer": {
+      if (!userId || !threadId) return { erro: "não achei o que desfazer nesta conversa", final: true };
+      const where = { businessId, userId, threadId };
+      const pick = s("mensagem_id") ? { mensagem_id: s("mensagem_id"), indice: Number(args.indice) } : undefined;
+      const target = await findUndoTarget(db, where, pick);
+      if (!target) return { erro: pick ? "isso já foi desfeito" : "não achei nada para desfazer nas últimas 24 horas desta conversa", final: true };
+      // Desfazer exige a mesma permissão de fazer.
+      const blocked = toolDenied(role, target.tool);
+      if (blocked) return { erro: blocked, final: true };
+      const plan = await undoPlan(db, where, target);
+      if ("erro" in plan) return { erro: plan.erro, final: true };
+      return { label: plan.label, args: { mensagem_id: target.mensagem_id, indice: target.indice } };
+    }
     default:
       return { erro: "ferramenta desconhecida" };
   }
+}
+
+/** O que sai da base quando entra um horário: o especial do mesmo dia ou o horário da semana inteiro. */
+function hoursReplacedBy(facts: Doc<"knowledge">[], fato: string): Doc<"knowledge">[] {
+  if (!isSpecialHours(fato)) return facts.filter((k) => isHoursFact(k.text));
+  const day = fato.slice(0, fato.indexOf(" ("));
+  return facts.filter((k) => isSpecialHours(k.text) && k.text.startsWith(day));
 }
 
 const whenBr = (ms: number) =>
@@ -1839,7 +1904,7 @@ async function executeWrite(
       telegramUserId: origin.telegramUserId,
     });
   // Revalida (ids do mesmo negócio, papel, estado): o estado pode ter mudado entre a proposta e o clique.
-  const checked = await describeWrite(ctx.db, businessId, role, tool, raw, userId);
+  const checked = await describeWrite(ctx.db, businessId, role, tool, raw, userId, undefined, threadId);
   if ("erro" in checked) throw new ConvexError(checked.erro);
   const args = checked.args;
   switch (tool) {
@@ -2125,6 +2190,67 @@ async function executeWrite(
       });
       return `${String(args.nome)} entrou na lista de concorrentes; o Theo inclui na próxima rodada de mercado`;
     }
+    case "mudar_horario": {
+      const base = await listKnowledge(ctx, businessId);
+      const replaced = hoursReplacedBy(base.filter((k) => k.kind === "fato"), args.fato as string);
+      // Horário especial que já passou sai junto (limpeza barata, vai para o histórico).
+      const gone = [...replaced, ...base.filter((k) => isSpecialHours(k.text) && !stillValid(k.text) && !replaced.includes(k))];
+      if (base.length - gone.length >= 40) throw new ConvexError("a base já tem 40 itens; tire um item antigo antes");
+      for (const k of gone) await archiveKnowledge(ctx, k, "Horário trocado pelo dono no Assistente");
+      await ctx.db.insert("knowledge", { businessId, kind: "fato", text: args.fato as string, createdAt: Date.now() });
+      const saved = "horário salvo na página e nos próximos posts (no Google e no iFood você muda por lá)";
+      if (!args.avisar) return saved;
+      const ready = (await libraryRows(ctx, businessId, userId)).filter((m) => usableMedia(m) && m.kind === "image" && m.derivation !== "arte_ia");
+      const photo = searchMedia(ready, "fachada ambiente salão loja balcão equipe")[0] ?? ready.sort((x, y) => y.createdAt - x.createdAt)[0];
+      if (!photo) return `${saved}; o post de aviso ficou para depois, porque ainda não tem foto pronta`;
+      try {
+        await consumeBudget(ctx, businessId, 2);
+      } catch (error) {
+        if (error instanceof ConvexError) return `${saved}; o post de aviso não saiu: ${short(error.data, 100)}`;
+        throw error;
+      }
+      const when = (args.fato as string).replace(/^Horário (?:especial em|de funcionamento:) /, "");
+      await startJob(ctx, {
+        businessId,
+        userId,
+        threadId,
+        tool: "criar_rascunho_post",
+        // Foto escolhida aqui: o assunto é o aviso, não um prato que precise aparecer na galeria.
+        args: { tema: `Aviso aos clientes, só isto: nosso horário ${args.sempre ? "mudou" : "especial"}: ${when}`.slice(0, 200), extras: { format: "foto", formatoPedido: "post", mediaIds: [photo._id] } },
+        label: "post de aviso do horário",
+        channel: origin.channel,
+        phone: origin.phone,
+        telegramUserId: origin.telegramUserId,
+      });
+      return `${saved}; a Nina começou o post de aviso e eu mando aqui para você aprovar`;
+    }
+    case "criar_oferta": {
+      const offer = offerText(args.oferta as string, (args.validade as string | undefined) ?? "", Date.now());
+      if ("erro" in offer) throw new ConvexError(offer.erro);
+      await consumeBudget(ctx, businessId, 2);
+      // Mesma oferta de novo não duplica o cadastro.
+      if (!(await listKnowledge(ctx, businessId)).some((k) => k.text === offer.texto))
+        await ctx.db.insert("knowledge", { businessId, kind: "oferta", text: offer.texto, createdAt: Date.now() });
+      await startJob(ctx, {
+        businessId,
+        userId,
+        threadId,
+        tool: "criar_rascunho_post",
+        args: { tema: offer.texto.slice(0, 200), extras: { objetivo: "venda", linkRastreado: true } },
+        label: `post da oferta “${short(offer.texto, 60)}”`,
+        channel: origin.channel,
+        phone: origin.phone,
+        telegramUserId: origin.telegramUserId,
+      });
+      return "oferta cadastrada; a Nina começou o post e eu mando aqui com o link para você aprovar";
+    }
+    case "tirar_da_base": {
+      const row = (await ctx.db.get(args.item_id as Id<"knowledge">))!;
+      await archiveKnowledge(ctx, row, "Tirado pelo dono no Assistente");
+      return `“${short(row.text, 100)}” saiu da base; confira os posts da fila que falam disso`;
+    }
+    case "desfazer":
+      return runUndo(ctx, { businessId, userId, threadId }, args);
     default:
       throw new ConvexError("ferramenta desconhecida");
   }
@@ -2535,7 +2661,7 @@ export async function finishJobDoc(
       ]
         .filter(Boolean)
         .join(" ")
-    : [jobSuccessText(job, agent, run?.detail, post, channel), note].filter(Boolean).join(" ");
+    : [jobSuccessText(job, agent, run?.detail, post, channel), post ? await offerLinkNote(ctx, job, post, args) : "", note].filter(Boolean).join(" ");
   const now = Date.now();
   await ctx.db.patch(job._id, {
     status: failed ? "erro" : "ok",
@@ -2556,6 +2682,22 @@ export async function finishJobDoc(
   // A entrega no canal só dispara sozinha na transição gerando→ok: aqui é explícita (texto e depois a prévia).
   if (isMessagingChannel(channel))
     await ctx.scheduler.runAfter(0, internal.messaging.deliverReply, { messageId, ...(post ? { previewPostId: post._id } : {}) });
+}
+
+/** Oferta rápida: o post pronto já ganha o link rastreado (sem WhatsApp cadastrado, diz o que falta). */
+async function offerLinkNote(ctx: MutationCtx, job: Doc<"copilotJobs">, post: Doc<"posts">, args: Record<string, unknown>): Promise<string> {
+  if ((args.extras as Record<string, unknown> | undefined)?.linkRastreado !== true) return "";
+  const business = await ctx.db.get(job.businessId);
+  const site = siteBase();
+  if (!business || !site) return "";
+  try {
+    // ensureLinkForPost confere tudo antes de gravar: capturar aqui não deixa nada pela metade.
+    const link = await ensureLinkForPost(ctx, { business, userId: job.userId }, post);
+    return `Link da oferta, que conta os cliques: ${site}/r/${link.code} (ponha na bio ou mande no WhatsApp).`;
+  } catch (error) {
+    if (error instanceof ConvexError) return `O link da oferta ficou de fora: ${String(error.data)}`;
+    throw error;
+  }
 }
 
 function jobSuccessText(
@@ -3182,8 +3324,14 @@ export const proposeWrite = internalQuery({
       const p = pid ? await ctx.db.get(pid) : null;
       if (p?.status === "aprovacao" && parseArgs(args).quando) tool = "aprovar_post";
     }
-    const checked = await describeWrite(ctx.db, tenant.businessId, tenant.role, tool, parseArgs(args), tenant.userId, asked);
+    const checked = await describeWrite(ctx.db, tenant.businessId, tenant.role, tool, parseArgs(args), tenant.userId, asked, threadId);
     if ("erro" in checked) return checked;
+    // Preço ou desconto que o dono não disse (nem está cadastrado) não vira oferta.
+    if (tool === "criar_oferta") {
+      const said = recent.filter((m) => m.role === "user").map((m) => m.content).join(" ");
+      const extra = said ? inventedNumbers(String(checked.args.oferta), said, await profileTextFor(ctx.db, tenant.businessId)) : [];
+      if (extra.length) return { erro: `o dono não disse ${extra.join(", ")}; pergunte o preço ou o desconto certo antes de propor a oferta` };
+    }
     // Só na proposta (nunca na confirmação, que revalida o próprio cartão): mesmo pedido já aguardando o dono.
     const argsJson = JSON.stringify(checked.args);
     if (recent.some((m) => actionsOf(m).some((a) => !a.outcome && a.tool === tool && a.args === argsJson)))
@@ -3300,7 +3448,7 @@ export const executeAuto = internalMutation({
     const denied = toolDenied(tenant.role, tool);
     if (denied) return { ok: false, message: denied };
     // A autonomia é reconferida aqui (pode ter mudado desde a proposta): NEVER_AUTO nunca passa.
-    const checked = await describeWrite(ctx.db, tenant.businessId, tenant.role, tool, parseArgs(args), tenant.userId);
+    const checked = await describeWrite(ctx.db, tenant.businessId, tenant.role, tool, parseArgs(args), tenant.userId, undefined, thread._id);
     if ("erro" in checked) return { ok: false, message: checked.erro };
     const type = checked.type ?? null;
     const mode = type ? (await businessAutonomy(ctx, tenant.businessId, type, { explicitOnly: true })).mode : "so_com_ok";
@@ -3368,6 +3516,17 @@ const READERS = {
       .query("trackedLinks")
       .withIndex("by_business", (q) => q.eq("businessId", b))
       .take(60),
+  // Só o horário de cada clique contado (até dois meses e meio): nada do visitante.
+  clickTimes: async (ctx: QueryCtx, b: Id<"businesses">) =>
+    (
+      await ctx.db
+        .query("linkClicks")
+        .withIndex("by_business_at", (q) => q.eq("businessId", b).gte("at", Date.now() - 93 * 86400000))
+        .order("desc")
+        .take(5000)
+    )
+      .filter((c) => c.counted)
+      .map((c) => c.at),
   // Só o que está conectado (nunca a chave).
   integrations: async (ctx: QueryCtx, b: Id<"businesses">) =>
     (
@@ -3950,6 +4109,7 @@ async function runReadTool(
                   ? "banco de imagens (exemplo)"
                   : "do próprio negócio",
           descricao: short(m.description ?? m.filename, 160),
+          chegou: whenLabel(m.createdAt), // "a foto do bolo de ontem"
           produtos: (m.dishes ?? []).slice(0, 5),
           qualidade: m.quality ?? null,
           ...(m.qualityIssues?.length ? { problemas: m.qualityIssues } : {}),
@@ -4037,12 +4197,28 @@ async function runReadTool(
       return {
         total_cliques: rows.reduce((n, l) => n + l.clicks, 0),
         janela: "desde a criação de cada link (o Hoje mostra só os últimos 7 dias; não confunda os dois números)",
+        aviso: "clique é gente que abriu o WhatsApp pelo link, não é venda: o Ravi não vê o caixa",
         links: rows
           .sort((a, b) => b.clicks - a.clicks)
           .slice(0, 10)
           .map((l) => ({ rotulo: l.label, origem: l.origin, cliques: l.clicks, ativo: l.active })),
       };
     }
+    case "comparar_periodos": {
+      const period = (PERIODS as readonly string[]).includes(String(args.periodo)) ? (args.periodo as Period) : "mes";
+      const [posts, signals, clicks] = await Promise.all([read("posts"), read("signals"), read("clickTimes")]);
+      return comparePeriods(period, { posts, signals, clicks }, Date.now());
+    }
+    case "datas_do_calendario": {
+      const business = await read("business");
+      return findDates(business?.niche ?? "", typeof args.busca === "string" ? args.busca.slice(0, 80) : "", Date.now());
+    }
+    case "o_que_sei_fazer":
+      return {
+        papel: ROLE_INFO[context.role as PermRole].label,
+        pode_pedir: helpFor(context.role as PermRole),
+        regra: "responda com 4 a 6 exemplos entre aspas, do jeito que a pessoa falaria; diga que o que muda algo sempre pede confirmação; não ofereça nada fora desta lista",
+      };
     case "enviar_previa_whatsapp": {
       const rows = await read("posts");
       const p = rows.find((x) => x._id === args.post_id);

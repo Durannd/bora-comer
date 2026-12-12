@@ -1392,9 +1392,9 @@ const PREMATURE_DONE = [
 // particípio de ação no singular ou verbo na 1ª pessoa do passado em qualquer ponto da frase. Frases de
 // leitura ("Você tem 2 posts agendados", "Os posts que tiveram…") ficam: plural e "tem/há/teve" não contam.
 const DONE_PARTICIPLE =
-  /\b(?:aprovad|cancelad|agendad|reagendad|antecipad|publicad|rejeitad|cadastrad|anotad|registrad|alterad|trocad|atualizad|ativad|desativad|configurad|ajustad)[oa]\b/i;
+  /\b(?:aprovad|cancelad|agendad|reagendad|antecipad|publicad|rejeitad|cadastrad|anotad|registrad|alterad|trocad|atualizad|ativad|desativad|configurad|ajustad|removid|retirad|exclu[ií]d|adiad)[oa]\b/i;
 const FIRST_PERSON_PAST =
-  /\b(?:preparei|montei|fiz|enviei|troquei|atualizei|alterei|cadastrei|configurei|ativei|desativei|aprovei|agendei|reagendei|antecipei|publiquei|rejeitei|anotei|registrei|criei|gerei|mudei|ajustei|liguei|desliguei|pedi)\b/i;
+  /\b(?:preparei|montei|fiz|enviei|troquei|atualizei|alterei|cadastrei|configurei|ativei|desativei|aprovei|agendei|reagendei|antecipei|publiquei|rejeitei|anotei|registrei|criei|gerei|mudei|ajustei|liguei|desliguei|pedi|removi|retirei|tirei|cancelei|exclu[ií]|salvei|adicionei)(?![\wÀ-ú])/i;
 const NOT_A_CLAIM =
   /\?|\b(?:vou|vai|vamos|posso|podemos|pode|quer|querem|deseja|ser[áa]|ficar[áa]|ficaria|seria|assim que|depois que|quando|ao confirmar|se|tem|t[êe]m|h[áa]|teve|tiveram|tinha|n[ãa]o)(?![\wÀ-ú])/i;
 const claimsDone = (sentence: string) => (DONE_PARTICIPLE.test(sentence) || FIRST_PERSON_PAST.test(sentence)) && !NOT_A_CLAIM.test(sentence);

@@ -75,7 +75,7 @@ export async function bootWorld(name: string, opts: { tgUser?: number; script?: 
     "fetch",
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
-      if (url.startsWith("https://generativelanguage.googleapis.com/")) {
+      if (/^https:\/\/(generativelanguage|aiplatform)\.googleapis\.com\//.test(url)) {
         const body = JSON.parse(String(init?.body ?? "{}")) as Json;
         // P1: a 2ª tentativa do "Quando?" (copilot.modelWhen) também vai ao modelo real (conta como copiloto).
         const isCopilot = Boolean(body.tools) || JSON.stringify(body.systemInstruction ?? "").includes("[quando-publicar]");

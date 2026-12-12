@@ -56,7 +56,6 @@ export const postSourceValidator = v.union(
   v.object({ kind: v.literal("nutricao"), etapa: etapaValidator }),
 );
 
-
 export default defineSchema({
   // Convex Auth: users, sessões, contas, códigos de verificação, refresh tokens e rate limit.
   ...authTables,
@@ -173,9 +172,7 @@ export default defineSchema({
     archivedAt: v.optional(v.number()),
     // R1: o que mudou nos últimos 30 dias (busca do Google via Gemini), só achado com fonte.
     recent: v.optional(
-      v.array(
-        v.object({ kind: v.string(), text: v.string(), date: v.optional(v.string()), url: v.string(), title: v.string() }),
-      ),
+      v.array(v.object({ kind: v.string(), text: v.string(), date: v.optional(v.string()), url: v.string(), title: v.string() })),
     ),
     recentCheckedAt: v.optional(v.number()),
   }).index("by_business", ["businessId"]),
@@ -349,6 +346,7 @@ export default defineSchema({
     enhancement: v.optional(v.union(v.literal("luz_cor"), v.literal("fundo_ia"))),
   })
     .index("by_business", ["businessId", "createdAt"])
+    .index("by_status", ["status", "createdAt"])
     .index("by_storage", ["storageId"]),
 
   posts: defineTable({
@@ -441,7 +439,13 @@ export default defineSchema({
     // Idempotência: container criado na Graph API ANTES do media_publish. Numa nova tentativa, confere
     // se ele já foi publicado (status + mídias recentes) em vez de publicar de novo.
     publishAttempt: v.optional(
-      v.object({ key: v.string(), at: v.number(), creationId: v.string(), contentKey: v.optional(v.string()), via: v.optional(v.literal("facebook")) }),
+      v.object({
+        key: v.string(),
+        at: v.number(),
+        creationId: v.string(),
+        contentKey: v.optional(v.string()),
+        via: v.optional(v.literal("facebook")),
+      }),
     ),
     // P1: o dono escolheu QUANDO publicar (agora, horário sugerido ou um horário dele) pelo chat, canal ou site.
     // `at` igual ao scheduledFor vale como o OK do dono na hora da publicação (passa pela autonomia
@@ -485,7 +489,9 @@ export default defineSchema({
         notifyLead: v.optional(v.string()),
       }),
     ),
-  }).index("by_business", ["businessId", "createdAt"]),
+  })
+    .index("by_business", ["businessId", "createdAt"])
+    .index("by_status", ["status"]),
 
   // Perguntas que as IAs fazem sobre o negócio e a resposta da casa (Vera → página pública).
   faqEntries: defineTable({
@@ -507,7 +513,10 @@ export default defineSchema({
     logs: v.array(v.string()),
     startedAt: v.number(),
     finishedAt: v.optional(v.number()),
-  }).index("by_business", ["businessId", "startedAt"]),
+  })
+    .index("by_business", ["businessId", "startedAt"])
+    // Vigia: acha as execuções presas sem varrer o histórico de cada negócio.
+    .index("by_status", ["status", "startedAt"]),
 
   // Base de conhecimento do dono: fatos, ofertas vigentes e limites que todos os agentes respeitam.
   knowledge: defineTable({
@@ -774,6 +783,7 @@ export default defineSchema({
     originTelegramUserId: v.optional(v.string()),
   })
     .index("by_business", ["businessId", "createdAt"])
+    .index("by_status", ["status", "createdAt"])
     .index("by_thread", ["threadId", "createdAt"]),
 
   // Copiloto no WhatsApp (convex/whatsapp): cada mensagem recebida (idempotência pelo wamid e rate limit
@@ -956,7 +966,9 @@ export default defineSchema({
     error: v.optional(v.string()),
     startedAt: v.number(),
     finishedAt: v.optional(v.number()),
-  }).index("by_business", ["businessId", "startedAt"]),
+  })
+    .index("by_business", ["businessId", "startedAt"])
+    .index("by_status", ["status", "startedAt"]),
 
   // Nota e volume por canal a cada coleta, para mostrar a evolução da reputação.
   reputationSnapshots: defineTable({

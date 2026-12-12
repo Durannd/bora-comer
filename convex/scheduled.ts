@@ -32,62 +32,62 @@ export const weeklyAll = internalMutation({
   },
 });
 
-/** Vigia: execuções presas (action morta por timeout/memória) viram erro para o escritório não girar para sempre. */
+/**
+ * Vigia (cron a cada 10 min): execuções presas (action morta por timeout/memória) viram erro para o escritório
+ * não girar para sempre. Lê só o que está em andamento, pelos índices `by_status`: numa rodada sem nada preso,
+ * quase não gasta leitura do banco.
+ */
 export const watchdog = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const cutoff = Date.now() - 12 * 60 * 1000;
-    for (const b of await ctx.db.query("businesses").collect()) {
-      const runs = await ctx.db
-        .query("agentRuns")
-        .withIndex("by_business", (q) => q.eq("businessId", b._id))
-        .order("desc")
-        .take(100);
-      for (const r of runs)
-        if (r.status === "rodando" && r.startedAt < cutoff)
-          await ctx.db.patch(r._id, { status: "erro", detail: "Tempo esgotado. Tente de novo", finishedAt: Date.now() });
-      // Coletas de avaliações (Apify/Places/Instagram) presas também liberam a trava de execução duplicada.
-      const ingest = await ctx.db
-        .query("ingestRuns")
-        .withIndex("by_business", (q) => q.eq("businessId", b._id))
-        .order("desc")
-        .take(50);
-      for (const r of ingest)
-        if (r.status === "rodando" && r.startedAt < cutoff)
-          await ctx.db.patch(r._id, { status: "erro", error: "Tempo esgotado. Tente coletar de novo", finishedAt: Date.now() });
-      // Publicação interrompida (action morta no meio): volta para "agendado" com aviso; quem clicar em
-      // "Publicar agora" passa pela conferência de idempotência (nunca publica sozinho daqui).
-      const posts = await ctx.db
-        .query("posts")
-        .withIndex("by_business", (q) => q.eq("businessId", b._id))
-        .order("desc")
-        .take(60);
-      for (const p of posts)
-        if (p.status === "publicando" && (p.publishAttempt?.at ?? p.scheduledFor) < cutoff)
-          await ctx.db.patch(p._id, {
-            status: "agendado",
-            publishBlock: { reason: "A publicação foi interrompida. Clique em Publicar agora para conferir.", at: Date.now() },
-          });
+    const now = Date.now();
+    const cutoff = now - 12 * 60 * 1000;
+    const runs = await ctx.db
+      .query("agentRuns")
+      .withIndex("by_status", (q) => q.eq("status", "rodando").lt("startedAt", cutoff))
+      .take(200);
+    for (const r of runs) await ctx.db.patch(r._id, { status: "erro", detail: "Tempo esgotado. Tente de novo", finishedAt: now });
+
+    // Coletas de avaliações (Apify/Places/Instagram) presas também liberam a trava de execução duplicada.
+    const ingest = await ctx.db
+      .query("ingestRuns")
+      .withIndex("by_status", (q) => q.eq("status", "rodando").lt("startedAt", cutoff))
+      .take(200);
+    for (const r of ingest) await ctx.db.patch(r._id, { status: "erro", error: "Tempo esgotado. Tente coletar de novo", finishedAt: now });
+
+    // Publicação interrompida (action morta no meio): volta para "agendado" com aviso; quem clicar em
+    // "Publicar agora" passa pela conferência de idempotência (nunca publica sozinho daqui).
+    const posts = await ctx.db
+      .query("posts")
+      .withIndex("by_status", (q) => q.eq("status", "publicando"))
+      .take(200);
+    for (const p of posts)
+      if ((p.publishAttempt?.at ?? p.scheduledFor) < cutoff)
+        await ctx.db.patch(p._id, {
+          status: "agendado",
+          publishBlock: { reason: "A publicação foi interrompida. Clique em Publicar agora para conferir.", at: now },
+        });
+
+    for (const status of ["analisando", "pendente"] as const) {
       const media = await ctx.db
         .query("media")
-        .withIndex("by_business", (q) => q.eq("businessId", b._id))
-        .collect();
-      for (const m of media)
-        if ((m.status === "analisando" || m.status === "pendente") && m.createdAt < cutoff)
-          await ctx.db.patch(m._id, { status: "erro", error: "A análise não terminou. Clique em reanalisar" });
-      // Pedido do copiloto cuja tentativa morreu (action morta): tenta de novo com espera crescente; sem
-      // tentativas sobrando, a conversa que pediu recebe o aviso (nunca fica em silêncio).
-      const jobs = await ctx.db
-        .query("copilotJobs")
-        .withIndex("by_business", (q) => q.eq("businessId", b._id).gte("createdAt", Date.now() - 24 * 3600000))
-        .collect();
-      for (const j of jobs) {
-        if (j.status !== "rodando" || attemptStart(j) >= Date.now() - JOB_STALE_MS) continue;
-        const attempt = j.attempts ?? 1;
-        if (attempt >= MAX_JOB_ATTEMPTS)
-          await finishJobDoc(ctx, { jobId: j._id, ok: false, error: "Demorou demais e parou no meio. Pode pedir de novo." });
-        else await retryOrFail(ctx, j._id, attempt, "a tentativa anterior parou no meio");
-      }
+        .withIndex("by_status", (q) => q.eq("status", status).lt("createdAt", cutoff))
+        .take(200);
+      for (const m of media) await ctx.db.patch(m._id, { status: "erro", error: "A análise não terminou. Clique em reanalisar" });
+    }
+
+    // Pedido do copiloto cuja tentativa morreu (action morta): tenta de novo com espera crescente; sem
+    // tentativas sobrando, a conversa que pediu recebe o aviso (nunca fica em silêncio).
+    const jobs = await ctx.db
+      .query("copilotJobs")
+      .withIndex("by_status", (q) => q.eq("status", "rodando").gte("createdAt", now - 24 * 3600000))
+      .take(200);
+    for (const j of jobs) {
+      if (attemptStart(j) >= now - JOB_STALE_MS) continue;
+      const attempt = j.attempts ?? 1;
+      if (attempt >= MAX_JOB_ATTEMPTS)
+        await finishJobDoc(ctx, { jobId: j._id, ok: false, error: "Demorou demais e parou no meio. Pode pedir de novo." });
+      else await retryOrFail(ctx, j._id, attempt, "a tentativa anterior parou no meio");
     }
   },
 });

@@ -1,0 +1,135 @@
+// Reel com direção de arte: mesma linha do tempo do Reel clássico (duração, voz e falas do personagem não
+// mudam), outro desenho. Sem direção válida, ReelComposition segue no caminho de sempre.
+import { Audio } from "@remotion/media";
+import { useMemo, useState } from "react";
+import { AbsoluteFill, Img, Sequence, useVideoConfig } from "remotion";
+import { ESTILO, type Cena, type Direcao } from "../../../../convex/lib/direcao";
+import { voiceWindows } from "../../../../convex/lib/reel";
+import { drawableCharacter, type ReelInputProps } from "../../../../convex/lib/render";
+import { reelTimeline } from "../timeline";
+import { CAUDA, EntradaCena, PalcoCtx, type Palco } from "./base";
+import { Letreiro, SISTEMAS } from "./estilos";
+import { parDe, useParPronto } from "./fontes";
+import { AberturaPersonagem, CenaPersonagem, FechoPersonagem } from "./personagem";
+
+function Logo({ url, lado }: { url: string; lado: number }) {
+  const [ok, setOk] = useState(true);
+  if (!ok) return null;
+  return (
+    <div style={{ width: lado, height: lado, background: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <Img src={url} onError={() => setOk(false)} style={{ width: "82%", height: "82%", objectFit: "contain" }} />
+    </div>
+  );
+}
+
+export function DirecaoReel({ props: entrada, direcao: d }: { props: ReelInputProps; direcao: Direcao }) {
+  const { fps } = useVideoConfig();
+  const pronto = useParPronto(d.fontes);
+  const props = useMemo(() => ({ ...entrada, character: drawableCharacter(entrada.character) }), [entrada]);
+  const tl = reelTimeline(props, fps);
+  const voices = useMemo(() => voiceWindows(tl), [tl]);
+  const { takes } = props;
+  const nome = props.brandName?.trim() || undefined;
+  const palco: Palco = { d, par: parDe(d.fontes), marca: nome, handle: props.handle, total: tl.items.length, voices };
+  if (!pronto) return <AbsoluteFill style={{ background: d.paleta.fundo }} />;
+  const { Abertura, Cena: CenaEstilo, Fecho } = SISTEMAS[d.estilo];
+  const padrao: Cena = { layout: ESTILO[d.estilo].layouts[0], enquadramento: "medio", movimento: "aproxima", transicao: ESTILO[d.estilo].transicoes[0], segundos: 2, espelho: false };
+  // A 1ª cena inverte a composição da abertura: a mesma foto não aparece duas vezes no mesmo desenho.
+  const lado1 = { revista: d.abertura === 0, cartaz: d.abertura === 1, cinema: d.abertura === 1, bastidor: d.cenas[0].espelho }[d.estilo];
+  const cenaDe = (i: number) => (i === 0 ? { ...d.cenas[0], espelho: lado1 } : d.cenas[i]) ?? { ...padrao, layout: ESTILO[d.estilo].layouts[i % ESTILO[d.estilo].layouts.length] };
+  const narracao = props.narration ?? [];
+  const vozDe = (slot: string, i?: number) => tl.narration.find((w) => w.slot === slot && (i === undefined || w.takeIndex === i));
+  const hook = props.hook.trim();
+  // Abertura: fala do personagem, ou o gancho escrito. Ela toma o começo da 1ª cena e depois a cena entra.
+  const vozGancho = vozDe("gancho");
+  const primeira = tl.items[0]?.frames ?? 0;
+  const textoCena1 = takes[0]?.overlay.trim();
+  const vozCena1 = vozDe("corte", 0);
+  const aberturaFim = tl.hook
+    ? tl.hook.frames + 4
+    : hook
+      ? textoCena1
+        ? Math.min(vozCena1 ? vozCena1.from : primeira, Math.max(Math.round(primeira * 0.55), vozGancho ? vozGancho.from + vozGancho.frames : 0))
+        : primeira
+      : 0;
+  // Sobrou pouco tempo para ler a cena 1 depois da abertura: a abertura fica com a cena inteira.
+  const dividir = aberturaFim > 0 && primeira - aberturaFim >= 24;
+  const corteAbertura = dividir ? aberturaFim : primeira;
+  // Fecho com uma foto do meio do vídeo: a da última cena acabou de passar e a primeira já abriu.
+  const fotos = takes.slice(0, tl.items.length).filter((t) => t.kind === "image");
+  const ultima = fotos[Math.floor((fotos.length - 1) / 2)] ?? takes[0];
+  const iUltima = takes.indexOf(ultima);
+  const ctaLine = tl.ctaLine;
+  const ctaAudio = (ctaLine?.line as { audioUrl?: string } | undefined)?.audioUrl;
+  const vozCta = vozDe("cta");
+  return (
+    <PalcoCtx.Provider value={palco}>
+      <AbsoluteFill style={{ background: d.paleta.fundo, overflow: "hidden" }}>
+        {aberturaFim > 0 && takes[0] && (
+          <Sequence from={0} durationInFrames={corteAbertura + CAUDA} premountFor={fps}>
+            {tl.hook && props.character ? (
+              <AberturaPersonagem win={tl.hook} character={props.character} take={takes[0]} cena={cenaDe(0)} />
+            ) : (
+              <Abertura texto={hook} take={takes[0]} cena={cenaDe(0)} frames={corteAbertura} voz={vozGancho ? { delay: vozGancho.from, frames: vozGancho.frames } : undefined} />
+            )}
+          </Sequence>
+        )}
+        {tl.items.map((it, i) => {
+          if (i === 0 && aberturaFim > 0 && !dividir) return null;
+          const inicio = i === 0 && aberturaFim > 0 ? corteAbertura : 0;
+          const from = it.from + inicio;
+          const frames = it.frames - inicio;
+          const cena = cenaDe(i);
+          const w = vozDe("corte", i);
+          const pip = props.character ? tl.pips.find((x) => x.takeIndex === i) : undefined;
+          const texto = takes[i].overlay.trim();
+          const Desenho = cena.layout === "letreiro" && texto && frames >= 44 ? Letreiro : CenaEstilo;
+          return (
+            <Sequence key={i} from={from} durationInFrames={frames + CAUDA} premountFor={fps}>
+              <EntradaCena tipo={from === 0 ? "corte" : cena.transicao} cor={(i + (d.semente % 2)) % 2 ? d.paleta.fundo : d.paleta.fundo2} espelho={cena.espelho}>
+                {pip && props.character ? (
+                  <CenaPersonagem win={pip} character={props.character} take={takes[i]} cena={cena} frames={frames} from={from} texto={texto} />
+                ) : (
+                  <Desenho take={takes[i]} cena={cena} i={i} frames={frames} from={from} texto={texto} voz={w ? { delay: w.from - from, frames: w.frames } : undefined} />
+                )}
+              </EntradaCena>
+            </Sequence>
+          );
+        })}
+        {tl.cta.frames > 0 && (
+          <Sequence from={tl.cta.from} durationInFrames={tl.cta.frames} premountFor={fps}>
+            <EntradaCena tipo={ESTILO[d.estilo].transicoes[0]} cor={d.paleta.fundo2}>
+              {ctaLine && props.character ? (
+                <FechoPersonagem win={{ ...ctaLine, from: ctaLine.from - tl.cta.from }} character={props.character} cta={props.cta} handle={props.handle} nome={nome} />
+              ) : (
+                <Fecho cta={props.cta} nome={nome} handle={props.handle} logo={props.logoUrl ? <Logo url={props.logoUrl} lado={126} /> : undefined} ctaUrl={props.ctaUrl} ultima={ultima} cena={cenaDe(iUltima)} frames={tl.cta.frames} voz={vozCta ? { delay: vozCta.from - tl.cta.from, frames: vozCta.frames } : undefined} />
+              )}
+            </EntradaCena>
+          </Sequence>
+        )}
+        {/* As vozes ficam fora das cenas: a fala nunca é cortada por uma transição. */}
+        {tl.narration.map((w) => {
+          const url = narracao[w.blockIndex]?.audioUrl;
+          return url ? (
+            <Sequence key={`n${w.blockIndex}`} from={w.from} durationInFrames={w.frames + 2} layout="none">
+              <Audio src={url} />
+            </Sequence>
+          ) : null;
+        })}
+        {tl.pips.map((w) => {
+          const url = (w.line as { audioUrl?: string }).audioUrl;
+          return url ? (
+            <Sequence key={`p${w.lineIndex}`} from={w.from} durationInFrames={w.frames + 2} layout="none">
+              <Audio src={url} />
+            </Sequence>
+          ) : null;
+        })}
+        {ctaLine && ctaAudio && (
+          <Sequence from={ctaLine.from} durationInFrames={ctaLine.frames + 2} layout="none">
+            <Audio src={ctaAudio} />
+          </Sequence>
+        )}
+      </AbsoluteFill>
+    </PalcoCtx.Provider>
+  );
+}

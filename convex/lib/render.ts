@@ -2,6 +2,7 @@
 // (app/api/render), pelo Convex (convex/render.ts) e pelo Estúdio. Nada aqui faz I/O.
 import type { CharacterConfig, CharacterLine, FaceKit, NarrationBlock, PortraitKey } from "./contracts/character";
 import { buildReelTimeline, REEL_FPS, type ReelTimeline } from "./reel";
+import type { Direcao } from "./direcao";
 import type { LookId } from "./lookTypes";
 import type { Aspect, Slide } from "./slides";
 import { isPlaceholderPhone } from "./text";
@@ -78,6 +79,8 @@ export type ReelInputProps = {
   narration?: ReelNarrationBlock[];
   /** (E2) Estilo visual do post (convex/lib/looks): gancho, acabamento e cartão final. Sem ele: Clássico. */
   look?: LookId;
+  /** Direção de arte (convex/lib/direcao). Com ela, `look` não vale; sem ela, o desenho de sempre. */
+  direcao?: Direcao;
 };
 
 /**
@@ -87,7 +90,7 @@ export type ReelInputProps = {
  */
 export type ReelNarrationBlock = Omit<NarrationBlock, "audioStorageId"> & { audioUrl: string; audioMs: number; startMs?: number };
 
-export type ReelExtras = Pick<ReelInputProps, "brandName" | "brandColor" | "brandFonts" | "logoUrl" | "ctaUrl" | "character" | "narration" | "look">;
+export type ReelExtras = Pick<ReelInputProps, "brandName" | "brandColor" | "brandFonts" | "logoUrl" | "ctaUrl" | "character" | "narration" | "look" | "direcao">;
 
 /** Uma mídia da biblioteca resolvida para URL (fundo do slide ou foto sobreposta). */
 export type SlideMediaInput = { url: string | null; kind: "image" | "video" };
@@ -115,6 +118,12 @@ export function reelInputProps(
     .filter((t): t is TakeWithUrl & { url: string } => Boolean(t.url))
     .map(({ url, kind, start, end, overlay, hint }) => ({ src: url, kind, start, end, overlay, ...(hint ? { hint: hint.slice(0, 200) } : {}) }));
   const clean = Object.fromEntries(Object.entries(extras).filter(([, value]) => value !== undefined && value !== "")) as ReelExtras;
+  // Corte sem endereço sai do vídeo: a cena dele sai da direção junto.
+  if (clean.direcao && indexMap.size < post.takes.length) {
+    const cenas = clean.direcao.cenas.filter((_, i) => indexMap.has(i));
+    if (cenas.length) clean.direcao = { ...clean.direcao, cenas };
+    else delete clean.direcao;
+  }
   // Personagem sem nenhuma fala não entra (nada a desenhar).
   if (clean.character && !clean.character.lines.length) delete clean.character;
   if (clean.narration) {

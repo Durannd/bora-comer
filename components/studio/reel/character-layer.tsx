@@ -57,7 +57,7 @@ export const renderCharacter: RenderCharacter | undefined = (p) =>
  * Boca da fala por quadro (0..1: envelope do áudio quando há voz; sem voz, as palavras da legenda) e o que move
  * o rosto do kit (D5: forma da boca pelas cues/letras e a trilha de atuação).
  */
-function useMouthAt(line: ReelCharacterLine, speechFrames: number): { mouthAt: (frame: number) => number; face: FaceDrive } {
+export function useMouthAt(line: ReelCharacterLine, speechFrames: number): { mouthAt: (frame: number) => number; face: FaceDrive } {
   const { fps } = useVideoConfig();
   const env = useAudioEnvelope(line.audioUrl, fps);
   const face = useFaceDrive(line, speechFrames, fps, env);
@@ -82,7 +82,7 @@ function useRenderMode(character: ReelCharacterInput): { mode: "3d" | "2d" | nul
  * com a boca; com a 2ª miniatura ("feliz"), troca para ela nos picos da fala e nas piscadas (olho apertado).
  * `t` é o quadro global (respiração e piscadas contínuas entre as cenas).
  */
-function Cutout({
+export function Cutout({
   character,
   width,
   expression,

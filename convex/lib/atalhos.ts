@@ -210,24 +210,25 @@ export function respostaDoAtalho(atalho: Atalho, dados: Record<string, unknown>,
       const abertas = Number(campo(dados, "plano_da_semana", "abertas") ?? acoes.length);
       const reviews = lista<Avaliacao>(dados, "buscar_avaliacoes");
       const semResposta = total(dados, "buscar_avaliacoes", reviews);
-      const ruins = reviews.filter(negativa).length;
+      const ruins = reviews.some(negativa) && semResposta > 1;
       const linhas = [
-        ...(ruins ? [`- Responder ${n(ruins, "avaliação negativa", "avaliações negativas")}`] : semResposta ? [`- Responder ${n(semResposta, "avaliação", "avaliações")}`] : []),
+        // O total é de todas; as negativas vêm só da página lida, então não viram número.
+        ...(semResposta ? [`- Responder ${n(semResposta, "avaliação", "avaliações")}${ruins ? ", começando pelas negativas" : ""}`] : []),
         ...(naFila ? [`- Aprovar ${n(naFila, "post que espera", "posts que esperam")} o seu OK`] : []),
         ...acoes.map((a) => `- ${a.titulo}${a.prazo ? ` (${a.prazo})` : ""}`),
       ];
       if (!linhas.length) return "Nada pendente: sem post esperando OK, sem avaliação para responder e sem ação aberta no plano.";
-      return `O que está pendente agora:\n${linhas.join("\n")}${abertas > acoes.length ? `\n\nO plano tem mais ${n(abertas - acoes.length, "ação aberta", "ações abertas")}.` : ""}${ruins || semResposta ? exemplo("buscar_avaliacoes") : ""}`;
+      return `O que está pendente agora:\n${linhas.join("\n")}${abertas > acoes.length ? `\n\nO plano tem mais ${n(abertas - acoes.length, "ação aberta", "ações abertas")}.` : ""}${semResposta ? exemplo("buscar_avaliacoes") : ""}`;
     }
     case "horario": {
       const sugestoes = lista<{ quando: string; motivo: string }>(dados, "melhores_horarios", "sugestoes").slice(0, 3);
       if (!sugestoes.length) return null;
-      return `Os próximos melhores horários:\n${sugestoes.map((s) => `- ${s.quando}: ${s.motivo}`).join("\n")}\n\nFonte: ${campo(dados, "melhores_horarios", "fonte")}.`;
+      return `Os próximos melhores horários:\n${sugestoes.map((s) => `- ${s.quando}: ${s.motivo.replace(/^melhor horário para [^:]+: /, "")}`).join("\n")}\n\nFonte: ${campo(dados, "melhores_horarios", "fonte")}.`;
     }
     case "ajuda": {
       const pode = helpFor(role);
       if (!pode.length) return null;
-      return `Você pode me pedir, por texto ou áudio:\n${pode.slice(0, 6).map((h) => `- ${h.assunto}: "${h.exemplos[0]}"`).join("\n")}\n\nO que muda alguma coisa sempre pede a sua confirmação.`;
+      return `Você pode me pedir, por texto ou áudio:\n${pode.slice(0, 6).map((h) => `- ${h.assunto}: "${h.exemplos[0]}"`).join("\n")}\n\nAprovar e publicar pedem a sua confirmação, a não ser que você ligue o automático.`;
     }
   }
 }

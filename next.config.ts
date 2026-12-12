@@ -14,6 +14,8 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // AVIF primeiro (menor) e menos larguras: fotos e HTML mais leves, sem imagem maior que a tela pede.
+  images: { formats: ["image/avif", "image/webp"], deviceSizes: [640, 828, 1200, 1920] },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

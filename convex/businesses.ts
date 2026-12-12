@@ -315,6 +315,20 @@ export const publishFaq = tenantMutation({
   },
 });
 
+/** Manutenção: tira do ar a página pública de um negócio que não é real (teste da equipe). Nada é apagado; o dono religa no app. */
+export const takeDownPublicPage = internalMutation({
+  args: { slug: v.string() },
+  handler: async (ctx, { slug }) => {
+    const business = await ctx.db
+      .query("businesses")
+      .withIndex("by_public_slug", (q) => q.eq("publicSlug", slug))
+      .first();
+    if (!business) return false;
+    await ctx.db.patch(business._id, { publicPageActive: false });
+    return true;
+  },
+});
+
 /** Migração: a demo já semeada ganha a página pública (o seed novo já nasce assim). Idempotente. */
 export const ensureDemoPublicPage = internalMutation({
   args: {},

@@ -56,8 +56,8 @@ const CONNECTOR_COPY: Record<string, { label: string; what: string }> = {
   youtube: { label: "YouTube", what: "vídeos em alta para inspirar seus posts" },
   shotstack: { label: "Shotstack", what: "transforma o roteiro da Nina num vídeo pronto (MP4)" },
   instagram: { label: "Instagram", what: "publica seus posts direto no perfil da casa" },
-  gbp: { label: "Google (Perfil da Empresa)", what: "traz todas as avaliações do Google e publica suas respostas" },
-  ifood: { label: "iFood", what: "traz as avaliações da sua loja no iFood e publica suas respostas" },
+  gbp: { label: "Google (Perfil da Empresa)", what: "traz todas as avaliações do Google. A resposta fica pronta para você copiar e colar lá" },
+  ifood: { label: "iFood", what: "traz as avaliações da sua loja no iFood. A resposta fica pronta para você copiar e colar lá" },
 };
 
 /** Blocos da página, na ordem: o índice (no topo no celular, à esquerda no computador) leva a cada um. */

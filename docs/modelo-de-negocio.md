@@ -59,7 +59,7 @@ Leitura: quase todo pequeno negócio está nas redes e no WhatsApp, metade já u
 
 **Custo: o que o dono deixaria de pagar**
 - Gestão de redes terceirizada vai de **R$ 500 a R$ 1.000 por mês** no pacote básico e passa de **R$ 5.000 por mês** no completo, com vídeo, estratégia e relatórios [20]. Um microinfluenciador (5 mil a 20 mil seguidores) cobra a partir de **R$ 300 por Reel** [21].
-- O Ravi faz as duas funções por **R$ 89 a R$ 199 por mês**: cerca de **95% a menos** que o pacote completo, sem contar o influenciador.
+- O Ravi faz as duas funções por **R$ 89 a R$ 199 por mês**, com a aprovação do dono no lugar do trabalho de uma equipe.
 - Tempo: na gravação da demo, do pedido no Telegram ao post publicado no Instagram foram **cerca de 3 minutos**, sem o dono abrir o aplicativo.
 
 **Engajamento vira lucro, e a falta dele custa cliente**

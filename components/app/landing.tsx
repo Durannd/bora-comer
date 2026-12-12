@@ -352,7 +352,7 @@ function HeroCollage() {
         <p className="text-muted-foreground mt-1 text-[11px]">Exemplo da demo</p>
         <p className="mt-1 text-[13px] leading-snug">“Melhor smash do bairro.”</p>
         <p className="text-basil mt-1.5 flex items-center gap-1 text-[11px] font-medium">
-          <Check className="size-3" /> Respondido
+          <Check className="size-3" /> Resposta pronta
         </p>
       </div>
     </div>
@@ -401,7 +401,7 @@ const SCENES: { key: string; kicker: string; title: string; body: string; render
         </Step>
         <Step at={62} pop className="mt-auto self-end">
           <span className="bg-basil inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-white">
-            <Check className="size-3.5" aria-hidden="true" /> Aprovado e respondido
+            <Check className="size-3.5" aria-hidden="true" /> Aprovada, pronta para colar
           </span>
         </Step>
       </div>

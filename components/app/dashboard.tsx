@@ -146,7 +146,7 @@ function Indicators({ business }: { business: Doc<"businesses"> }) {
           }
         />
         <Indicator
-          label="Avaliações respondidas"
+          label="Respostas aprovadas"
           loading={loading}
           value={stats ? <CountUp value={Math.round(stats.responseRate * 100)} format={pct} /> : "—"}
           hint={

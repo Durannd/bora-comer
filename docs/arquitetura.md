@@ -8,7 +8,7 @@ Complemento do [README](../README.md): como as partes se ligam, o que roda sozin
 |---|---|---|
 | Site | Next.js na Vercel (`app/`, `components/`) | Telas, página pública, links rastreados e a rota que gera vídeo |
 | Backend | Convex (`convex/`) | Banco, arquivos, login, regras, agentes, tarefas agendadas e webhooks |
-| Render | Vercel Sandbox, chamado por `/api/render` | Gera o MP4 do Reel e os JPEG dos slides com o Remotion |
+| Render | Vercel Sandbox, chamado por `/api/render`; em desenvolvimento, a própria máquina | Gera o MP4 do Reel e os JPEG dos slides com o Remotion |
 
 O site não guarda regra de negócio nem chave de cliente. As telas leem e escrevem pelo Convex, e a tela muda sozinha quando o dado muda.
 
@@ -35,9 +35,25 @@ As tabelas estão em `convex/schema.ts` e `convex/tables/`. Quase todas têm `bu
 | Coleta de avaliações e SEO | `ingest/`, `lib/ingest.ts`, `seo.ts` |
 | Chaves dos clientes | `integrations.ts`, `lib/crypto.ts`, `ingest/credentials.ts` |
 | Personagem, retrato e voz | `characters.ts`, `portraitsNode.ts`, `tts.ts`, `lib/characterCatalog.ts` |
-| Vídeo e imagens no servidor | `render.ts`, `app/api/render/`, `components/studio/reel/` |
+| Vídeo e imagens no servidor | `render.ts`, `app/api/render/`, `lib/render/` (na raiz), `components/studio/reel/` |
 
-Todos os caminhos sem pasta inicial ficam em `convex/`.
+Todos os caminhos sem pasta inicial ficam em `convex/`, salvo indicação.
+
+### Como a rota de render está dividida
+
+A rota `app/api/render` só autoriza, confere o formato e responde. O resto fica em `lib/render/`, na raiz do projeto:
+
+| Arquivo | Responsabilidade |
+|---|---|
+| `schemas.ts` | Formato do pedido, com Zod |
+| `http.ts` | Segredo compartilhado e respostas |
+| `rules.ts` | Qualidade do vídeo, nomes dos arquivos e mídias de cada slide, sem acesso à rede |
+| `provider.ts` | Contrato de quem executa o render |
+| `vercel.ts` | Execução no Vercel Sandbox, com o resultado no Blob |
+| `local.ts` e `local-files.ts` | Execução na própria máquina e conferência do nome do arquivo |
+| `choose.ts` | Escolha: em produção, sempre Vercel; em desenvolvimento sem Blob e snapshot, local |
+
+O que continua funcionando sem cada chave está em uma [tabela do README](../README.md#o-que-funciona-sem-cada-chave).
 
 ## O que roda sozinho
 

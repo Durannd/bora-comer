@@ -373,11 +373,11 @@ describe("T4: fluxo de postagem no Telegram", () => {
 
   it("resposta sem botão vem com sugestões; tocar numa = mandar o texto dela pelo mesmo fluxo", async () => {
     const { t, ids } = await setup();
-    let second = "";
+    let modelo = 0;
     const w = mockWorld([
       () => [text("Sua nota no Google é 4,3.")],
-      (body) => {
-        second = JSON.stringify(body.contents.at(-1));
+      () => {
+        modelo++;
         return [text("Bora! Sobre o que é o Reel?")];
       },
     ]);
@@ -393,7 +393,12 @@ describe("T4: fluxo de postagem no Telegram", () => {
     expect(flat.map((b) => b.text)).toContain("Ver posts esperando meu OK");
     await send(t, click(flat[0].callback_data));
     await drain(t);
-    expect(second).toContain(flat[0].text);
+    // Pergunta frequente de leitura: respondida com os posts do banco, sem a IA, e com os botões de aprovar.
+    expect(flat[0].text).toBe("Ver posts esperando meu OK");
+    expect(modelo).toBe(0);
+    const fila = w.tg.at(-1)!.body;
+    expect(String(fila.text)).toMatch(/2 posts esperam o seu OK/);
+    expect(JSON.stringify(fila.reply_markup)).toContain("Batata");
     const userMsgs = await t.run(async (ctx) => (await ctx.db.query("chatMessages").collect()).filter((m) => m.role === "user").map((m) => m.content));
     expect(userMsgs).toContain(flat[0].text);
   });

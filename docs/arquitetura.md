@@ -81,6 +81,31 @@ O Assistente tem 70 ferramentas: 33 de leitura e 37 que mudam algo. As de leitur
 
 Rodam sem cartão a edição de um post ainda não publicado (com o antes e o depois na tela), guardar uma preferência e os tipos de ação que o dono colocou no automático em Ajustes.
 
+### Cada mensagem para no degrau mais barato que resolve
+
+A mensagem desce por quatro degraus e para no primeiro que resolve:
+
+1. **Botão.** Aprovar, rejeitar, agendar, confirmar e cancelar rodam direto, sem IA.
+2. **Pergunta frequente, só de leitura** (`lib/atalhos.ts`): semana, posts esperando OK, próximos posts, avaliações novas ou sem resposta, o que fazer hoje, melhor horário e ajuda. A resposta é montada com os dados do negócio. Só vale quando a frase inteira está no catálogo, com no máximo uma letra errada.
+3. **Ferramentas por assunto** (`lib/ferramentasSobDemanda.ts`): uma regra escolhe um de quatro grupos fixos. Na dúvida, vai a lista completa. Todo grupo leva uma ferramenta que abre a lista completa.
+4. **Modelo com a lista completa**, para pedido aberto ou com várias ações.
+
+Um atalho nunca muda dado. Negação, ressalva, data, nome próprio ou duas intenções tiram a mensagem do atalho. O grupo é escolhido só pela mensagem do dono, nunca por texto de avaliação ou página, e não dá permissão: papel, confirmação e negócio são conferidos na execução.
+
+Medido em 12/12 com o `gemini-3.1-flash-lite`, em 80 pedidos, só na primeira volta:
+
+| | Lista completa | Com atalhos e grupos |
+|---|---|---|
+| Ferramenta certa | 79 de 80 | 78 de 80; 80 de 80 depois de ajustar um grupo nos mesmos pedidos |
+| Tokens de entrada | 1.190.258 | 812.520 (32% menos) |
+| Desses, fora do cache | 299.890 | 302.053 |
+| Custo (entrada e saída) | US$ 0,122 | US$ 0,112 (8% menos) |
+| Tempo do meio (mediana) | 1,6 s | 1,4 s |
+
+O ganho em dinheiro é pequeno porque a lista completa já aproveita o cache. Por isso os grupos vêm desligados. Os atalhos vêm ligados: 4 dos 80 pedidos saíram sem nenhuma chamada, e eles respondem mesmo com a IA fora do ar.
+
+A variável `COPILOTO_CASCATA` no Convex escolhe: `atalhos` (padrão), `grupos` (atalhos e grupos) ou `off` (como era antes). Cada mensagem que passa pelos atalhos, pelos grupos ou pelo modelo deixa no log uma linha `copilot.medida`, com degrau, voltas e tokens, sem texto de ninguém.
+
 ### A promessa é conferida por código
 
 Desconto, brinde, frete grátis ou prazo só passam se o dono cadastrou a oferta. A primeira etapa é feita por regras. Depois vale o cadastro do dono e, se ainda houver dúvida, um segundo pedido ao Gemini. Sem Gemini, a regra mais rígida decide. A conferência acontece de novo no momento de publicar.

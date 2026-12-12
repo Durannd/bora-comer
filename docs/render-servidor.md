@@ -8,7 +8,7 @@ Este caminho gera o vídeo do Reel e as imagens dos slides sem ninguém abrir o 
   - Reel: `render.url`, via `applyVideoRender`;
   - feed: `slideImages`.
 
-Se faltar qualquer peça abaixo, `requestRenderForPost` devolve `{ ok: false, fallback: "previa" }` e o fluxo manda o link `/previa`.
+Em produção, se faltar qualquer peça abaixo, `requestRenderForPost` devolve `{ ok: false, fallback: "previa" }` e o fluxo manda o link `/previa`.
 
 ## 1. Vercel (projeto do site)
 
@@ -37,6 +37,51 @@ Outra opção é rodar no build da Vercel. Para isso, mude o Build Command para 
 npx convex env set RENDER_SECRET <mesmo segredo da Vercel>
 # APP_URL já existe: a rota é ${APP_URL}/api/render. Para outro host: RENDER_API_URL=https://.../api/render
 ```
+
+## Sem conta na Vercel (desenvolvimento)
+
+Com `npm run dev`, a mesma rota funciona sem Blob e sem snapshot: ela roda o Remotion na sua máquina (`lib/render/local.ts` e `scripts/render-local.mjs`). Quem escolhe é `lib/render/choose.ts`:
+
+| Ambiente | Blob e snapshot | Quem gera |
+|---|---|---|
+| Produção (`next build` e `next start`, ou Vercel) | com ou sem | Sempre o Vercel Sandbox. Se faltar algo, responde 503 |
+| Desenvolvimento (`npm run dev`) | com os dois | Vercel Sandbox |
+| Desenvolvimento | falta um | A própria máquina |
+
+**Teste direto da rota**, sem Convex. Em um terminal:
+
+```bash
+RENDER_SECRET=teste-local npm run dev
+```
+
+Em outro:
+
+```bash
+curl -H 'Authorization: Bearer teste-local' http://localhost:3000/api/render
+# {"ok":true}
+
+curl -H 'Authorization: Bearer teste-local' http://localhost:3000/api/render -d '{
+  "kind": "reel",
+  "inputProps": {
+    "takes": [{ "src": "http://localhost:3000/demo-media/smash-crosta.jpg", "kind": "image", "start": 0, "end": 2, "overlay": "Crosta de verdade" }],
+    "hook": "O smash de hoje",
+    "cta": "Peça no WhatsApp"
+  }
+}'
+# {"id":"local-...","status":"renderizando"}
+
+curl -H 'Authorization: Bearer teste-local' http://localhost:3000/api/render/local-...
+# no fim: {"status":"pronto","progress":1,"url":"http://localhost:3000/api/render/local/reel-....mp4","size":...}
+```
+
+**Com o Convex local**, para o Assistente e a aprovação de posts usarem esta rota: grave o mesmo segredo com `npx convex env set RENDER_SECRET teste-local`. O endereço sai de `SITE_URL`, que o passo do login já define. Só o Convex local alcança `localhost`; um deployment na nuvem, não.
+
+Bom saber:
+
+- **Fotos da demo:** com o site em `localhost`, o Convex não monta o endereço das fotos e vídeos prontos da demo (`siteBase`, em `convex/media.ts`). Por esse caminho, use mídia enviada por você na biblioteca. O botão de baixar do site não tem esse limite.
+- **Primeira vez:** o Remotion baixa o próprio Chrome para `node_modules/.remotion`. As fontes vêm do Google Fonts, então é preciso internet.
+- **Tempo e memória:** cada pedido empacota as composições de novo e usa uma aba do Chrome por vez. Os pedidos entram em fila. Conte de 1 a 4 minutos por Reel curto.
+- **Arquivos:** ficam em `.render-local/`, fora do git, e não expiram. A rota que os entrega só existe em desenvolvimento e só aceita nomes no formato que o render gera.
 
 ## Limites e cuidados
 

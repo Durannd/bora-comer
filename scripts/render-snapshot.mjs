@@ -6,13 +6,11 @@
 // Uso: `npm run render:snapshot` — precisa de BLOB_READ_WRITE_TOKEN e credenciais do Sandbox
 // (VERCEL_OIDC_TOKEN via `vercel env pull`, ou automático no build da Vercel). Rode de novo sempre que
 // a composição do Reel/slide mudar. Ver docs/render-servidor.md.
-import { bundle } from "@remotion/bundler";
 import { addBundleToSandbox, createSandbox } from "@remotion/vercel";
 import { put } from "@vercel/blob";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { bundleCompositions, root } from "./render-bundle.mjs";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const token = process.env.BLOB_READ_WRITE_TOKEN;
 if (!token) {
   console.error("[render-snapshot] BLOB_READ_WRITE_TOKEN ausente (crie um Blob store e ligue ao projeto).");
@@ -20,15 +18,7 @@ if (!token) {
 }
 
 console.log("[render-snapshot] Empacotando as composições…");
-const bundleDir = await bundle({
-  entryPoint: path.join(root, "components/studio/reel/server/index.ts"),
-  outDir: path.join(root, ".remotion"),
-  // O app usa o alias "@/" (tsconfig); o webpack do Remotion não lê o tsconfig.
-  webpackOverride: (config) => ({
-    ...config,
-    resolve: { ...config.resolve, alias: { ...(config.resolve?.alias ?? {}), "@": root } },
-  }),
-});
+const bundleDir = await bundleCompositions(path.join(root, ".remotion"));
 
 const sandbox = await createSandbox({
   onProgress: ({ progress, message }) => console.log(`[render-snapshot] ${message} (${Math.round(progress * 100)}%)`),

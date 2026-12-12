@@ -35,7 +35,7 @@ import {
 } from "./lib/characterSelfie";
 import type { CharacterConfig, CharacterPortraits, FaceKit, PortraitKey, PortraitStyle } from "./lib/contracts/character";
 import { geminiJson, hasGemini } from "./lib/gemini";
-import { consumeBudget } from "./lib/protect";
+import { assertBudget, consumeBudget } from "./lib/protect";
 import { docMutation, requireOwned, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
 
 /** Personagens por negócio (a demo pública recicla os mais antigos inativos). */
@@ -176,14 +176,14 @@ export const list = tenantQuery({
   },
 });
 
-/** URL de envio: miniatura (PNG do canvas), GLB do avatar realista ou selfie (1 unidade: a análise chama o Gemini). */
+/** URL de envio: miniatura (PNG do canvas), GLB do avatar realista ou selfie (a análise cobra 1 unidade; sem orçamento, avisa antes). */
 export const generateUploadUrl = tenantMutation({
   perm: "conteudo_criar",
   args: { purpose: v.union(v.literal("miniatura"), v.literal("modelo"), v.literal("selfie")) },
   handler: async (ctx, { businessId, purpose }) => {
     if (purpose === "selfie") {
       if (!hasGemini()) throw new ConvexError("A leitura da selfie precisa do Gemini configurado. Monte o personagem nos controles.");
-      await consumeBudget(ctx, businessId, 1);
+      await assertBudget(ctx, businessId, 1);
     }
     return ctx.storage.generateUploadUrl();
   },
@@ -278,7 +278,7 @@ export const remove = docMutation(
 export const analyzeSelfie = tenantAction({
   perm: "conteudo_criar",
   args: { storageId: v.id("_storage"), current: v.any() },
-  handler: async (ctx, { storageId, current }): Promise<{ config: CharacterConfig; traits: SelfieTraits }> => {
+  handler: async (ctx, { businessId, storageId, current }): Promise<{ config: CharacterConfig; traits: SelfieTraits }> => {
     // Só apaga o que passou pela checagem (foto recém-enviada, fora da biblioteca): o id vem do cliente.
     let deletable = false;
     try {
@@ -288,6 +288,7 @@ export const analyzeSelfie = tenantAction({
       const blob = await ctx.storage.get(storageId).catch(() => null);
       if (!blob) throw new ConvexError("Não achei a selfie. Tire de novo.");
       if (!hasGemini()) throw new ConvexError("A leitura da selfie precisa do Gemini configurado.");
+      await ctx.runMutation(internal.characters.chargePortraits, { businessId, units: 1 });
       let raw: unknown;
       try {
         raw = await geminiJson<unknown>({

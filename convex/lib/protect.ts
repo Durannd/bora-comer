@@ -16,8 +16,8 @@ export function dailyLimit(isDemo: boolean): number {
   return Number.isFinite(n) && n >= 0 ? n : isDemo ? 150 : 300;
 }
 
-/** Consome unidades do orçamento diário do negócio (LLM/Firecrawl). Lança erro amigável quando esgota. */
-export async function consumeBudget(ctx: MutationCtx, businessId: Id<"businesses">, units: number): Promise<void> {
+/** Confere se cabem `units` no orçamento do dia, sem cobrar. Lança erro amigável quando não cabem. */
+export async function assertBudget(ctx: MutationCtx, businessId: Id<"businesses">, units: number) {
   const business = await ctx.db.get(businessId);
   if (!business) throw new ConvexError("Negócio não encontrado.");
   const limit = dailyLimit(Boolean(business.isDemo));
@@ -34,6 +34,12 @@ export async function consumeBudget(ctx: MutationCtx, businessId: Id<"businesses
         : "Limite diário de análises deste negócio atingido. Volte amanhã ou fale com a equipe.",
     );
   }
+  return { row, day, used };
+}
+
+/** Consome unidades do orçamento diário do negócio (LLM/Firecrawl). Lança erro amigável quando esgota. */
+export async function consumeBudget(ctx: MutationCtx, businessId: Id<"businesses">, units: number): Promise<void> {
+  const { row, day, used } = await assertBudget(ctx, businessId, units);
   if (row) await ctx.db.patch(row._id, { units: used + units });
   else await ctx.db.insert("usage", { businessId, day, units });
 }

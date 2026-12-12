@@ -1,0 +1,112 @@
+# Arquitetura do Ravi
+
+Complemento do [README](../README.md): como as partes se ligam, o que roda sozinho e por que foi feito assim.
+
+## As três partes
+
+| Parte | Onde roda | O que faz |
+|---|---|---|
+| Site | Next.js na Vercel (`app/`, `components/`) | Telas, página pública, links rastreados e a rota que gera vídeo |
+| Backend | Convex (`convex/`) | Banco, arquivos, login, regras, agentes, tarefas agendadas e webhooks |
+| Render | Vercel Sandbox, chamado por `/api/render` | Gera o MP4 do Reel e os JPEG dos slides com o Remotion |
+
+O site não guarda regra de negócio nem chave de cliente. As telas leem e escrevem pelo Convex, e a tela muda sozinha quando o dado muda.
+
+## Camadas do backend
+
+1. **Entrada.** Funções públicas em `convex/*.ts` e webhooks em `convex/http.ts`.
+2. **Acesso.** `convex/lib/tenancy.ts` confere login, participação no negócio e papel antes de o código da função rodar. Um id de outro negócio recebe a mesma resposta de um id que não existe.
+3. **Regras puras.** `convex/lib/*` não acessa o banco na maior parte dos arquivos: recebe dados e devolve decisões. É onde estão as travas, os cálculos e os formatos de mensagem, e por isso é a parte mais testada.
+4. **Agentes.** Ações internas que leem o contexto, chamam o Gemini com saída em JSON e gravam o resultado por funções internas.
+5. **Saída.** `convex/posts.ts` (Instagram), `convex/channels/` (Telegram e WhatsApp), `convex/reports.ts` e `convex/alerts.ts` (e-mail).
+
+As tabelas estão em `convex/schema.ts` e `convex/tables/`. Quase todas têm `businessId`, que separa os negócios.
+
+## Arquivos principais
+
+| Assunto | Arquivos |
+|---|---|
+| Contas, negócios e papéis | `auth.ts`, `tenancy.ts`, `team.ts`, `lib/permissions.ts` |
+| Assistente: ferramentas, texto do sistema e confirmação | `copilot.ts`, `lib/copilot.ts`, `lib/autonomy.ts`, `lib/chatGuards.ts` |
+| Conversa por Telegram e WhatsApp | `messaging.ts`, `channels/`, `lib/messaging/`, `telegram.ts`, `whatsapp.ts` |
+| Posts, agenda e publicação | `posts.ts`, `lib/schedule.ts`, `lib/publishPace.ts`, `lib/instagram.ts` |
+| Criação de posts | `nina.ts`, `lib/mediaRotation.ts`, `lib/formatAdvice.ts`, `lib/playbook/` |
+| Travas de promessa | `lib/guards.ts`, `lib/promiseGuard.ts`, `lib/promiseJudge.ts` |
+| Coleta de avaliações e SEO | `ingest/`, `lib/ingest.ts`, `seo.ts` |
+| Chaves dos clientes | `integrations.ts`, `lib/crypto.ts`, `ingest/credentials.ts` |
+| Personagem, retrato e voz | `characters.ts`, `portraitsNode.ts`, `tts.ts`, `lib/characterCatalog.ts` |
+| Vídeo e imagens no servidor | `render.ts`, `app/api/render/`, `components/studio/reel/` |
+
+Todos os caminhos sem pasta inicial ficam em `convex/`.
+
+## O que roda sozinho
+
+Definido em `convex/crons.ts`. Horários de Brasília.
+
+| Tarefa | Quando | O que faz |
+|---|---|---|
+| Radar | a cada 6 h (na demo, 1 vez por dia) | Procura assuntos em alta |
+| Ciclo semanal | segunda, 8h | Roda todos os agentes e envia o relatório por e-mail |
+| Números do Instagram | todo dia, 7h | Atualiza seguidores, alcance e resultado dos posts |
+| Coleta de avaliações | a cada 6 h | Só negócios reais com fonte conectada |
+| Avisos | a cada 15 min | Resumo diário na hora de cada pessoa e pedidos de OK |
+| Horários vencidos | a cada 1 h | Dá novo horário a posts que passaram da hora |
+| Pautas vencidas | a cada 1 h | Tira da lista o assunto que passou do prazo |
+| Vigia | a cada 10 min | Encerra ou refaz tarefas que travaram |
+| Limpeza | todo dia, 4h | Apaga cliques e alertas fechados com mais de 90 dias |
+
+O ciclo completo segue esta ordem: Lia, Theo, Vera, Davi, Radar, Maya e Nina. Se um agente falha, o erro fica no histórico e os outros continuam.
+
+## Decisões importantes
+
+### O Assistente propõe, o dono confirma
+
+O Assistente tem 63 ferramentas: 30 de leitura e 33 que mudam algo. As de leitura rodam na hora, com o papel da pessoa conferido. As que mudam algo viram um cartão, e só `confirmAction` executa. Publicar agora, convidar alguém e ligar o automático pedem um segundo toque.
+
+Rodam sem cartão a edição de um post ainda não publicado (com o antes e o depois na tela), guardar uma preferência e os tipos de ação que o dono colocou no automático em Ajustes.
+
+### A promessa é conferida por código
+
+Desconto, brinde, frete grátis ou prazo só passam se o dono cadastrou a oferta. A primeira etapa é feita por regras. Depois vale o cadastro do dono e, se ainda houver dúvida, um segundo pedido ao Gemini. Sem Gemini, a regra mais rígida decide. A conferência acontece de novo no momento de publicar.
+
+### Nenhum post sai duas vezes
+
+`claimPublish` reserva o post em uma transação. O código do envio é gravado antes do último passo no Instagram. Se a tarefa cair no meio, a próxima tentativa consulta o Instagram antes de publicar. O ritmo é de no máximo 3 posts por dia, com 3 horas entre eles; "Publicar agora" ignora o ritmo, com aviso.
+
+### Produto sempre real
+
+A IA não cria foto de produto, prato ou serviço. Ela pode melhorar luz, nitidez e fundo de uma foto real, ou criar uma arte de fundo sem o produto (`imageAi.ts`).
+
+### Presença nas IAs sem chute
+
+A Vera faz a mesma pergunta mais de uma vez ao Gemini com busca do Google e calcula em quantas respostas o negócio aparece, com margem de erro (`lib/visibility.ts`). Se a busca não responder, a tela avisa que mediu só a memória do modelo. A plataforma também publica a página `/n/<slug>`, com dados estruturados e `llms.txt`. A página da demo pede para não ser indexada.
+
+### Nota de um assunto em alta
+
+`segurança × (0,30 × crescimento + 0,30 × relevância + 0,25 × fotos que combinam + 0,15 × prazo)`. Abaixo de 0,7 em segurança, a nota é zero. Está em `lib/trendScore.ts`.
+
+## Conectores
+
+| Fonte | Para quê | Chave |
+|---|---|---|
+| Google Places | Nota e avaliações | Do dono ou do servidor |
+| Apify | Google Maps, Reclame Aqui e iFood | Do dono ou do servidor |
+| Firecrawl | Concorrentes, criadores e eventos | Do servidor |
+| Instagram Graph API | Publicar, ler números e comentários | Do dono; a do servidor vale só para a demo |
+| PageSpeed | Velocidade e SEO da página | Do servidor |
+| YouTube | Vídeos em alta | Do servidor |
+| Google Trends e Open-Meteo | Buscas em alta e clima | Não precisa |
+
+A chave do dono é colada em **Ajustes → Meu negócio → Integrações**, guardada cifrada, e tem prioridade.
+
+O Firecrawl nunca abre Google, iFood, Instagram, Facebook, TikTok, X, TripAdvisor nem Reclame Aqui (lista em `lib/text.ts`). A coleta pela Apify é um caminho separado, que o dono liga com a própria conta, e o resultado aparece na tela como "raspagem". Quem conecta responde pelos termos de cada plataforma.
+
+Para atualizar a demo com dados reais: `npx convex run --prod seed:refreshDemoRealOps`.
+
+## Limites conhecidos
+
+- A resposta aprovada não é enviada ao Google nem ao iFood. O dono copia e cola. Falta a integração oficial com as duas plataformas.
+- As contas são ligadas com chave colada, não com login de um clique.
+- `convex/copilot.ts` tem perto de 5 mil linhas e concentra as ferramentas do Assistente. As regras já foram separadas em `lib/`; dividir o arquivo por assunto é o próximo passo.
+- Ordens de serviço existem no backend e na ficha de impressão, mas hoje nenhuma tela cria uma ordem nova.
+- O bundle do render é um snapshot. Depois de mudar a composição do Reel, é preciso rodar `npm run render:snapshot`.

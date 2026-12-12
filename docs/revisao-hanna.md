@@ -1,5 +1,7 @@
 # Revisão de UI/UX da Hanna (tela Hoje) e passada de clareza
 
+> Registro histórico de 29/11/2026. Alguns nomes mudaram depois desta revisão (por exemplo, as abas de Posts). O menu atual está em `lib/nav.ts`.
+
 Fonte: PDF "Boca a Boca: redesenho da tela Hoje" (17 páginas, 29/11). É uma revisão feita por uma IA sem contexto do projeto, a pedido da Hanna. O PDF não marca quais sugestões ela aprovou. Regra usada: aplicar quando o nome novo é mais simples para o dono leigo e não colide com outro nome do app; manter o original quando ele já é claro ou quando a troca criaria confusão; adaptar quando a ideia é boa mas pede uma estrutura que não existe.
 
 Só mudam rótulos e textos. Rotas, `?aba=`, chaves (`SectionKey`) e redirecionamentos antigos ficam iguais: links salvos, e-mails e o bot continuam funcionando.

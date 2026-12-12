@@ -11,10 +11,9 @@ Os horários estão no fuso de Brasília. A tabela completa (2 a 3 janelas por d
 O post sai cerca de 1 a 2 horas antes do pico de decisão de compra do nicho. Exemplo: segundo o iFood, o pedido do jantar se concentra das 18h às 22h, com pico às 20h, então o post de comida vai ao ar às 17h30.
 
 **Onde é usado:**
-- Nina (`convex/nina.ts`): no horário do roteiro novo, com uma linha "Horário: … — motivo" no log da execução.
+- Nina (`convex/nina.ts`): no horário do roteiro novo, com uma linha "Horário: ..., motivo" no log da execução.
 - Copiloto: ferramenta de leitura `melhores_horarios`.
-
-**Pendente:** o reagendamento na aprovação (`approvePost` em `convex/posts.ts`, quando o horário sugerido já passou) ainda usa a regra antiga, `bestSlot` com a regra de comida. Esse trecho foi deixado de fora para não conflitar com a frente que mexe no fluxo de aprovar e agendar.
+- Aprovação e reagendamento: `suggestedSlot` em `convex/posts.ts`, com a mesma tabela, o horário da casa e no mínimo 3 horas entre os posts.
 
 ## Evidência
 

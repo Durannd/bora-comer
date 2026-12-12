@@ -45,7 +45,7 @@ Sem o token ou o segredo, a rota responde 404 e nada sai (os envios ficam regist
    https://api.telegram.org/bot<TOKEN>/setWebhook?url=<CONVEX_SITE>/telegram/webhook&secret_token=<SECRET>&allowed_updates=["message","callback_query"]
    ```
    Para conferir: `https://api.telegram.org/bot<TOKEN>/getWebhookInfo`.
-4. No app, abra Ajustes → Negócio → Autonomia e avisos → **Conectar Telegram**. Leia o QR ou toque em "Abrir no Telegram" e depois em Iniciar. A conta demo também consegue se vincular assim.
+4. No app, abra Ajustes → Meu negócio → Autonomia e avisos → **Conectar Telegram**. Leia o QR ou toque em "Abrir no Telegram" e depois em Iniciar. A conta demo também consegue se vincular assim.
 
 ## Identidade
 

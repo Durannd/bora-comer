@@ -585,7 +585,7 @@ export function Letreiro({ take, cena, frames, from, texto, voz }: CenaProps) {
   const { d, par } = usePalco();
   const frame = useCurrentFrame();
   const p = d.paleta;
-  const lido = voz ? voz.delay + Math.round(voz.frames * 0.9) : Math.round(frames * 0.52);
+  const lido = voz ? voz.delay + Math.min(48, Math.round(voz.frames * 0.6)) : Math.round(frames * 0.52);
   const corte = Math.max(24, Math.min(lido, frames - 20));
   const funde = d.estilo === "cinema" ? 12 : 0;
   const sobra = funde ? 1 - trecho(frame, corte, corte + funde) : frame < corte ? 1 : 0;

@@ -1,6 +1,7 @@
 // Personagem no Reel, lado da Nina: quando ele aparece (por formato e pelas chaves do dono), o roteiro
 // de falas (curto, com expressão), a trava das falas e o ÚNICO ponto de ligação com o criador (frente D):
 // `loadCharacter` e `synthesizeLine`. O resto é lógica pura, testável.
+import { direcaoDoPost } from "./direcao";
 import { reelBrandOf } from "./brandKit";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -493,6 +494,8 @@ export async function reelExtrasFor(ctx: QueryCtx, post: Doc<"posts">): Promise<
   const out: ReelExtras = {};
   // E2: estilo visual do post (o Clássico não precisa ir no inputProps).
   if (post.look && post.look.id !== "classico") out.look = post.look.id;
+  const direcao = post.format === "reel" ? direcaoDoPost(post) : undefined;
+  if (direcao) out.direcao = direcao;
   if (business) {
     out.brandName = business.name;
     // S2: cor, fontes e logo do tema padrão da Identidade da Casa (nada sem identidade confirmada).

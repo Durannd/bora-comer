@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { Fragment, type CSSProperties, type ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { HeroGlow, LandingCta } from "@/components/app/landing-cta";
 import { FAQ, LINKS, PLANS } from "@/lib/site";
 import { cn } from "@/lib/utils";
@@ -34,9 +34,7 @@ export function Landing() {
       <header className={s.header}>
         <div className={s.headerInner}>
           <Link href="/" className="flex items-center gap-2 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ember/50">
-            <span className="bg-mustard grid size-8 place-items-center rounded-full text-lg font-bold text-[#23170f]" aria-hidden="true">
-              R
-            </span>
+            <span className={s.mark} aria-hidden="true" />
             <span className="font-display text-xl tracking-tight">Ravi</span>
           </Link>
           <nav aria-label="Seções da página" className="flex items-center">
@@ -61,7 +59,7 @@ export function Landing() {
               Para todo comércio local
             </p>
             <h1 id="pilar" className={cn("font-display mt-5", s.heroTitle)}>
-              <DustText text="Social media e influencer do seu negócio, numa plataforma só." mode="out" accent={["influencer"]} />
+              Social media e influencer do seu negócio, numa plataforma só.
             </h1>
             <p className={cn("text-muted-foreground mt-6 max-w-xl text-base sm:text-lg", s.rise)} style={{ "--delay": "120ms" } as CSSProperties}>
               O Ravi cria os posts com as suas fotos, deixa pronta a resposta de cada avaliação e publica no Instagram. Você pede por mensagem e dá o ok.
@@ -91,14 +89,14 @@ export function Landing() {
             O Ravi é um social media com IA para o pequeno negócio. Ele lê as avaliações, escreve as respostas, cria os posts e publica no
             Instagram.
           </p>
-          <dl className={s.facts}>
+          <div className={s.facts}>
             {FACTS.map((f) => (
               <div key={f.term}>
-                <dt>{f.term}</dt>
-                <dd>{f.text}</dd>
+                <h3>{f.term}</h3>
+                <p>{f.text}</p>
               </div>
             ))}
-          </dl>
+          </div>
         </div>
       </section>
 
@@ -106,10 +104,7 @@ export function Landing() {
       <section className={s.manifestoWrap} aria-label="O que o Ravi faz por você">
         <div className={s.manifestoStage}>
           <p className={cn("font-display mx-auto max-w-4xl px-4", s.manifesto)}>
-            <WordsText
-              text="Você cuida do balcão. A gente cuida do que falam de você, do que postar e de quando postar. Você só confere e aprova."
-              accent={["balcão.", "aprova."]}
-            />
+              Você cuida do balcão. A gente cuida do que falam de você, do que postar e de quando postar. Você só confere e aprova.
           </p>
         </div>
       </section>
@@ -136,7 +131,7 @@ export function Landing() {
               <article key={scene.key} className={s.scene} style={{ "--i": i } as CSSProperties} aria-labelledby={`cena-${scene.key}`}>
                 <div className={s.sceneText}>
                   <p className={s.sceneKicker}>
-                    {i + 1} de {SCENES.length} · {scene.kicker}
+                    {`${i + 1} de ${SCENES.length} · ${scene.kicker}`}
                   </p>
                   <h3 id={`cena-${scene.key}`} className="font-display mt-2 text-[1.75rem] leading-[1.05] tracking-tight sm:text-5xl">
                     {scene.title}
@@ -154,15 +149,15 @@ export function Landing() {
 
       {/* 4. Faixa de fotos que desliza de lado com a rolagem (as fotos da casa viram post). */}
       <section className={s.stripWrap} aria-label="Fotos da casa que viram post">
-        <div className={s.strip} aria-hidden="true">
-          {STRIP.map((src, i) => (
+        <div className={s.strip}>
+          {STRIP.map(({ src, alt }, i) => (
             <div key={src} className={s.stripItem} style={{ "--k": i % 3 } as CSSProperties}>
-              <Image src={`/demo-media/${src}`} alt="" fill sizes="(min-width: 768px) 280px, 46vw" className="object-cover" />
+              <Image src={`/demo-media/${src}`} alt={alt} fill sizes="(min-width: 768px) 280px, 46vw" className="object-cover" />
             </div>
           ))}
         </div>
         <p className="font-display mx-auto mt-16 max-w-3xl px-4 text-center text-2xl leading-snug tracking-tight sm:text-4xl">
-          As fotos que você já tem viram post, Status e vídeo. <span className="text-ember">Com as fotos da casa.</span>
+          As fotos que você já tem viram post, Status e vídeo.
         </p>
         <p className="mx-auto mt-4 max-w-xl px-4 text-center text-sm text-muted-foreground">
           Na demo, as fotos são de banco de imagem e aparecem marcadas como exemplo.
@@ -202,7 +197,7 @@ export function Landing() {
                 <p className={cn("font-display", s.number)}>{n.value}</p>
                 <p className={s.numberText}>{n.text}</p>
                 <a href={n.href} target="_blank" rel="noreferrer" className={s.source}>
-                  Fonte: {n.source}
+                  {`Fonte: ${n.source}`}
                 </a>
               </li>
             ))}
@@ -248,9 +243,8 @@ export function Landing() {
             <li key={p.name} className={cn(s.plan, p.featured && s.planFeatured)}>
               <h3 className="font-display text-2xl tracking-tight">{p.name}</h3>
               <p className={s.planAudience}>{p.audience}</p>
-              <p className={s.planPrice}>
-                <span className="font-display">R$ {p.price}</span> {p.unit}
-              </p>
+              <p className={cn("font-display", s.planPrice)}>{`R$ ${p.price}`}</p>
+              <p className={s.planUnit}>{p.unit}</p>
               <ul className={s.planItems}>
                 {p.items.map((item) => (
                   <li key={item}>
@@ -289,7 +283,7 @@ export function Landing() {
             className={s.finaleChar}
           />
           <h2 id="fecho-titulo" className={cn("font-display", s.finaleTitle)}>
-            <DustText text="Bora?" mode="in" accent={["Bora?"]} />
+            Bora?
           </h2>
           <p className="text-muted-foreground mt-4 max-w-xl text-base sm:text-lg">
             Abra a demo e veja a Bora Comer funcionando agora. Ou comece com o seu negócio, leva poucos minutos.
@@ -328,68 +322,14 @@ export function Landing() {
 
 /* ------------------------------------------------------------------------------------------------ */
 
-/** Número pseudoaleatório estável por índice (mesmo valor no servidor e no navegador). */
-function rand(i: number, salt: number) {
-  let h = Math.imul(i + 1, 2654435761) ^ Math.imul(salt + 7, 1597334677);
-  h = Math.imul(h ^ (h >>> 15), 2246822507);
-  h ^= h >>> 13;
-  return ((h >>> 0) % 10000) / 10000;
-}
-
-/**
- * Palavras que se movem com a rolagem. `out`: se desfazem em poeira (herói). `in`: chegam espalhadas e se
- * juntam (fecho). Cada palavra é texto de verdade, uma vez só no DOM: leitor de tela, busca e IA leem a frase.
- */
-function DustText({ text, mode, accent = [] }: { text: string; mode: "out" | "in"; accent?: string[] }) {
-  const words = text.split(" ");
-  return (
-    <span className={mode === "out" ? s.dustOut : s.dustIn}>
-      {words.map((word, i) => {
-        const order = i / Math.max(1, words.length - 1);
-        const style = {
-          "--dx": `${Math.round((rand(i, 1) - 0.35) * (mode === "out" ? 260 : 340))}px`,
-          "--dy": `${Math.round(-40 - rand(i, 2) * (mode === "out" ? 220 : 160))}px`,
-          "--r": `${Math.round((rand(i, 3) - 0.5) * (mode === "out" ? 40 : 24))}deg`,
-          "--d": (order * 0.7 + rand(i, 4) * 0.3).toFixed(3),
-        } as CSSProperties;
-        return (
-          <Fragment key={i}>
-            <span className={cn(s.ch, accent.includes(word) && s.accent)} style={style}>
-              {word}
-            </span>
-            {i < words.length - 1 ? " " : null}
-          </Fragment>
-        );
-      })}
-    </span>
-  );
-}
-
-/** Parágrafo cujas palavras acendem em sequência com a rolagem. */
-function WordsText({ text, accent = [] }: { text: string; accent?: string[] }) {
-  const words = text.split(" ");
-  return words.map((word, i) => {
-    const start = (i / words.length) * 78;
-    return (
-      <span
-        key={i}
-        className={cn(s.lit, accent.includes(word) && s.accent)}
-        style={{ "--s": `${start.toFixed(2)}%`, "--e": `${(start + 9).toFixed(2)}%` } as CSSProperties}
-      >
-        {word}{" "}
-      </span>
-    );
-  });
-}
-
 /** Colagem do herói: foto, avaliação e o selo de publicado, flutuando em velocidades diferentes. */
 function HeroCollage() {
   return (
-    <div className={s.collage} aria-hidden="true">
+    <div className={s.collage}>
       <div className={cn(s.collagePhoto, s.float1)}>
         <Image
           src="/demo-media/smash-burger.jpg"
-          alt=""
+          alt="Post de hambúrguer criado na demo"
           fill
           sizes="(min-width: 768px) 360px, 70vw"
           className="object-cover"
@@ -401,7 +341,7 @@ function HeroCollage() {
         </span>
       </div>
       <div className={cn(s.collageSmall, s.float2)}>
-        <Image src="/demo-media/milkshake.jpg" alt="" fill sizes="160px" className="object-cover" />
+        <Image src="/demo-media/milkshake.jpg" alt="Milkshake da demo" fill sizes="160px" className="object-cover" />
       </div>
       <div className={cn(s.collageReview, s.float3)}>
         <div className="flex items-center gap-0.5">
@@ -565,14 +505,14 @@ const SCENES: { key: string; kicker: string; title: string; body: string; render
 ];
 
 const STRIP = [
-  "smash-crosta.jpg",
-  "batata-rustica.jpg",
-  "amigos-comendo.jpg",
-  "burger-costela.jpg",
-  "cozinha-bastidor.jpg",
-  "combo-burger-batata.jpg",
-  "salao.jpg",
-  "delivery-sacola.jpg",
+  { src: "smash-crosta.jpg", alt: "Hambúrguer smash com a crosta dourada" },
+  { src: "batata-rustica.jpg", alt: "Porção de batata rústica" },
+  { src: "amigos-comendo.jpg", alt: "Amigos comendo juntos na mesa" },
+  { src: "burger-costela.jpg", alt: "Hambúrguer de costela" },
+  { src: "cozinha-bastidor.jpg", alt: "Bastidor da cozinha" },
+  { src: "combo-burger-batata.jpg", alt: "Combo de hambúrguer com batata" },
+  { src: "salao.jpg", alt: "Salão do restaurante" },
+  { src: "delivery-sacola.jpg", alt: "Sacola de entrega" },
 ];
 
 const FEATURES: { icon: typeof Star; title: string; body: string; wide?: 2 | 3 }[] = [

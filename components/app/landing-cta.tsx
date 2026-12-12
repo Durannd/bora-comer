@@ -41,9 +41,26 @@ export function LandingCta({ where, describedBy }: { where: string; describedBy?
   );
 }
 
-/** Brilho suave que segue o ponteiro no herói (só com mouse e sem "reduzir movimento"). */
+/** Pinta uma palavra do título sem criar tag no meio dele (CSS Custom Highlight; sem suporte, fica na cor do texto). */
+function highlightWord(title: Element | null | undefined, word: string) {
+  const text = title?.firstChild;
+  const start = text?.textContent?.indexOf(word) ?? -1;
+  if (!text || start < 0 || typeof Highlight === "undefined" || !CSS.highlights) return;
+  const range = new Range();
+  range.setStart(text, start);
+  range.setEnd(text, start + word.length);
+  CSS.highlights.set("destaque", new Highlight(range));
+}
+
+/** Detalhes do herói que são do navegador: a palavra em cor e o brilho que segue o mouse (sem "reduzir movimento"). */
 export function HeroGlow() {
   const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    highlightWord(ref.current?.parentElement?.querySelector("h1"), "influencer");
+    return () => {
+      if (typeof CSS !== "undefined" && CSS.highlights) CSS.highlights.delete("destaque");
+    };
+  }, []);
   useEffect(() => {
     const glow = ref.current;
     const hero = glow?.parentElement;

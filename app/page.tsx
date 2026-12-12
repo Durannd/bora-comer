@@ -1,20 +1,19 @@
 import type { Metadata } from "next";
 import { HomeGate } from "@/components/app/home-gate";
 import { Landing } from "@/components/app/landing";
-import { CONTENT_UPDATED_AT, FAQ, LINKS, ONE_LINER, PLANS, SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from "@/lib/site";
+import { FAQ, LINKS, ONE_LINER, PLANS, SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: { absolute: SITE_TITLE },
   description: SITE_DESCRIPTION,
   alternates: { canonical: "/" },
   openGraph: {
-    type: "article",
+    type: "website",
     locale: "pt_BR",
     siteName: "Ravi",
     url: "/",
     title: SITE_TITLE,
     description: SITE_DESCRIPTION,
-    modifiedTime: CONTENT_UPDATED_AT,
   },
   twitter: { card: "summary_large_image", title: SITE_TITLE, description: SITE_DESCRIPTION },
 };
@@ -28,7 +27,7 @@ const JSON_LD = {
       name: "Ravi",
       url: SITE_URL,
       logo: `${SITE_URL}/favicon.svg`,
-      sameAs: [LINKS.instagram, LINKS.repo],
+      sameAs: [LINKS.repo],
     },
     {
       "@type": "WebSite",

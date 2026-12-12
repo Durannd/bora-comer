@@ -135,12 +135,6 @@
   box-shadow: 0 0 0 1px color-mix(in oklab, var(--ember) 14%, transparent);
 }
 
-.accent {
-  color: var(--ember);
-  font-style: italic;
-  padding-right: 0.06em;
-}
-
 /* ---------------------------------------------------------------- herói */
 .hero {
   position: relative;
@@ -156,8 +150,19 @@
   letter-spacing: -0.035em;
   font-variation-settings: "opsz" 144;
 }
-.ch {
-  display: inline-block;
+.mark {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border-radius: 999px;
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: #23170f;
+  background: var(--mustard);
+}
+.mark::before {
+  content: "R";
 }
 .glow {
   position: absolute;
@@ -435,10 +440,10 @@
   border-top: 1px solid var(--border);
   padding-top: 1rem;
 }
-.facts dt {
+.facts h3 {
   font-weight: 600;
 }
-.facts dd {
+.facts p {
   margin-top: 0.25rem;
   color: var(--muted-foreground);
 }
@@ -567,13 +572,13 @@
 }
 .planPrice {
   margin-top: 1.75rem;
-  font-size: 0.9375rem;
-}
-.planPrice span {
-  display: block;
   font-size: 3.25rem;
   line-height: 1;
   letter-spacing: -0.04em;
+}
+.planUnit {
+  margin-top: 0.25rem;
+  font-size: 0.9375rem;
 }
 .planItems {
   margin-top: 1.5rem;
@@ -625,6 +630,8 @@
   font-size: clamp(4.5rem, 20vw, 11rem);
   line-height: 0.9;
   letter-spacing: -0.05em;
+  font-style: italic;
+  color: var(--ember);
 }
 
 .toast {
@@ -659,10 +666,6 @@
   .float3 {
     animation-delay: 240ms;
   }
-  .dustOut .ch {
-    animation: assemble 900ms var(--ease-out) both;
-    animation-delay: calc(var(--d) * 420ms);
-  }
 }
 @keyframes rise {
   from {
@@ -674,34 +677,15 @@
     transform: translateY(40px) scale(0.96);
   }
 }
-/* A chegada do título mexe só na posição: o texto já está pintado no primeiro quadro (LCP intacto). */
-@keyframes assemble {
-  from {
-    transform: translateY(0.35em) rotate(calc(var(--r) * 0.15));
-  }
-}
-
 /* ================================================================ movimento ligado à rolagem */
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
-    /* Herói: cada letra vira poeira e sobe, da esquerda para a direita, conforme a página desce.
-       A chegada (assemble, por tempo) e a poeira (dust, pela rolagem) somam no mesmo transform. */
-    .dustOut .ch {
-      animation:
-        assemble 900ms var(--ease-out) both calc(var(--d) * 420ms),
-        dust linear both;
-      animation-timeline: auto, scroll(root);
-      animation-range:
-        normal,
-        calc(var(--d) * 26svh + 2svh) calc(var(--d) * 26svh + 46svh);
-      animation-composition: replace, add;
+    /* Herói: o título sobe e some conforme a página desce. */
+    .heroTitle {
+      animation: leave linear both;
+      animation-timeline: scroll(root);
+      animation-range: 12svh 70svh;
     }
-    @media (hover: hover) and (pointer: fine) {
-      .dustOut .ch {
-        animation-name: assemble, dustBlur;
-      }
-    }
-
     .hero .glow {
       animation: fadeOut linear both;
       animation-timeline: scroll(root);
@@ -749,10 +733,16 @@
       top: 0;
       height: 100svh;
     }
-    .lit {
-      animation: lightUp linear both;
+    /* A tinta acende de cima para baixo. O texto é um só (nada de uma tag por palavra): quem lê o HTML, seja
+       leitor de tela, buscador ou IA, encontra a frase inteira. */
+    .manifesto {
+      color: transparent;
+      background: linear-gradient(to bottom, var(--foreground) 45%, #85796d 55%) 0 100% / 100% 220% no-repeat;
+      background-clip: text;
+      -webkit-background-clip: text;
+      animation: ink linear both;
       animation-timeline: --mani;
-      animation-range: contain var(--s) contain var(--e);
+      animation-range: contain 0% contain 85%;
     }
 
     /* Cenas: o trecho preso é dividido em 4; cada cena entra, se completa e sai no seu quarto. */
@@ -842,14 +832,11 @@
       animation-range: entry calc(5% + var(--k) * 4%) entry calc(75% + var(--k) * 4%);
     }
 
-    /* Fecho: as letras do "Bora?" chegam espalhadas e se juntam. */
+    /* Fecho: o "Bora?" cresce ao entrar. */
     .finaleTitle {
-      view-timeline: --fim block;
-    }
-    .dustIn .ch {
-      animation: gather linear both;
-      animation-timeline: --fim;
-      animation-range: entry calc(var(--d) * 30%) cover calc(30% + var(--d) * 18%);
+      animation: arrive linear both;
+      animation-timeline: view();
+      animation-range: entry 10% cover 40%;
     }
     .finaleChar {
       animation: popIn linear both;
@@ -887,26 +874,24 @@
   }
 }
 
-@keyframes dust {
+@keyframes leave {
   to {
-    transform: translate3d(var(--dx), var(--dy), 0) rotate(var(--r)) scale(0.4);
     opacity: 0;
+    transform: translateY(-8svh);
   }
 }
-@keyframes dustBlur {
-  to {
-    transform: translate3d(var(--dx), var(--dy), 0) rotate(var(--r)) scale(0.4);
-    opacity: 0;
-    filter: blur(6px);
-  }
-}
-@keyframes gather {
+@keyframes arrive {
   from {
-    transform: translate3d(calc(var(--dx) * -0.6), calc(var(--dy) * -0.5), 0) rotate(var(--r)) scale(1.6);
     opacity: 0;
+    transform: translateY(0.25em) scale(0.86);
   }
-  60% {
-    opacity: 1;
+}
+@keyframes ink {
+  from {
+    background-position: 0 100%;
+  }
+  to {
+    background-position: 0 0;
   }
 }
 @keyframes fadeOut {
@@ -927,12 +912,6 @@
 @keyframes drift3 {
   to {
     transform: translateY(-22svh) translateX(-1rem);
-  }
-}
-/* Antes de acender, a palavra já é legível (contraste acima de 3:1 para texto grande). */
-@keyframes lightUp {
-  from {
-    color: #85796d;
   }
 }
 @keyframes sceneFirst {

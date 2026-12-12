@@ -252,7 +252,7 @@ export default defineSchema({
     .index("by_business", ["businessId", "score"])
     .index("by_business_key", ["businessId", "key"]),
 
-  // R1: cache (24 h) da pesquisa "últimos 30 dias" do Radar (busca do Google via Gemini), por negócio.
+  // R1: cache (7 dias) da pesquisa "últimos 30 dias" do Radar (busca do Google via Gemini), por negócio.
   researchCache: defineTable({
     businessId: v.id("businesses"),
     scope: v.string(),

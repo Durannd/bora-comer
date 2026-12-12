@@ -5,9 +5,12 @@ import { isFoodNiche } from "./niche";
 
 const DAY = 86400000;
 export const RESEARCH_WINDOW_DAYS = 30;
-/** Teto de consultas de grounding por ciclo do Radar e validade do cache. */
+/**
+ * Teto de consultas de grounding por ciclo do Radar e validade do cache. A busca do Google é o maior custo por cliente,
+ * então roda 1x por semana: meio dia a menos que 7 para a rodada do mesmo horário, na semana seguinte, já renovar.
+ */
 export const MAX_RADAR_QUERIES = 4;
-export const RESEARCH_TTL_MS = 24 * 3600000;
+export const RESEARCH_TTL_MS = 6.5 * 24 * 3600000;
 
 export type FindingSource = { title: string; url: string };
 export type Finding = {

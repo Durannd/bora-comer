@@ -45,7 +45,7 @@ Definido em `convex/crons.ts`. Horários de Brasília.
 
 | Tarefa | Quando | O que faz |
 |---|---|---|
-| Radar | a cada 6 h (na demo, 1 vez por dia) | Procura assuntos em alta |
+| Radar | 1 vez por dia (a pesquisa paga no Google, 1 vez por semana) | Procura assuntos em alta |
 | Ciclo semanal | segunda, 8h | Roda todos os agentes e envia o relatório por e-mail |
 | Números do Instagram | todo dia, 7h | Atualiza seguidores, alcance e resultado dos posts |
 | Coleta de avaliações | a cada 6 h | Só negócios reais com fonte conectada |

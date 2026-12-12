@@ -174,7 +174,7 @@ export const run = internalAction({
         }
       }
 
-      // 4b. Pesquisa dos últimos 30 dias (busca do Google via Gemini, cache de 24 h). Cobre a busca web
+      // 4b. Pesquisa dos últimos 30 dias (busca do Google via Gemini, cache de 7 dias). Cobre a busca web
       // quando o Firecrawl está desligado; falha aqui nunca derruba o ciclo.
       try {
         const { findings } = await radarResearch(ctx, businessId, business, log, now);

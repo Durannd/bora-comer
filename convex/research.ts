@@ -1,4 +1,4 @@
-// Pesquisa "últimos 30 dias" (R1): cache de 24 h por negócio, orçamento diário e a rodada do Radar.
+// Pesquisa "últimos 30 dias" (R1): cache de 7 dias por negócio, orçamento diário e a rodada do Radar.
 // Só funções internas; a tela lê pelo trends.research (tenantQuery).
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
@@ -57,7 +57,7 @@ export const charge = internalMutation({
 type BusinessLike = { name: string; niche: string; city: string; neighborhood: string; menuHighlights: string[] };
 
 /**
- * Achados dos últimos 30 dias para o Radar: usa o cache de 24 h; senão roda até 4 consultas com grounding
+ * Achados dos últimos 30 dias para o Radar: usa o cache de 7 dias; senão roda até 4 consultas com grounding
  * (cobrando o orçamento antes). Qualquer falha devolve o que houver (ou nada): o ciclo segue sem a pesquisa.
  */
 export async function radarResearch(
@@ -69,7 +69,7 @@ export async function radarResearch(
 ): Promise<{ findings: Finding[]; cached: boolean }> {
   const cached: Doc<"researchCache"> | null = await ctx.runQuery(internal.research.getCache, { businessId, scope: RADAR_SCOPE });
   if (cached && now - cached.fetchedAt < RESEARCH_TTL_MS) {
-    await log(`Pesquisa dos últimos 30 dias (Google): ${cached.findings.length} achados guardados de hoje, sem nova busca`);
+    await log(`Pesquisa dos últimos 30 dias (Google): ${cached.findings.length} achados guardados desta semana, sem nova busca`);
     return { findings: cached.findings, cached: true };
   }
   if (!hasGemini()) return { findings: cached?.findings ?? [], cached: true };

@@ -13,10 +13,7 @@ import { hasAnyChannel } from "./lib/telegramLinks";
 export const radarAll = internalMutation({
   args: {},
   handler: async (ctx) => {
-    // F14: negócio de demonstração roda o radar (pago) 1x/dia, na primeira janela de 6h do dia UTC; os reais, a cada 6h.
-    const firstWindow = new Date().getUTCHours() < 6;
     for (const b of await ctx.db.query("businesses").collect()) {
-      if (b.isDemo && !firstWindow) continue;
       await ctx.scheduler.runAfter(0, internal.radar.run, { businessId: b._id });
     }
   },

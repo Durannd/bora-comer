@@ -156,10 +156,6 @@
   letter-spacing: -0.035em;
   font-variation-settings: "opsz" 144;
 }
-.word {
-  display: inline-block;
-  white-space: pre;
-}
 .ch {
   display: inline-block;
 }
@@ -303,7 +299,7 @@
   font-weight: 600;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--ember);
+  color: color-mix(in oklab, var(--ember) 88%, black);
 }
 /* Aparelho em duas camadas (moldura + tela), com raios concêntricos. */
 .device {
@@ -390,6 +386,222 @@
   border-radius: 999px;
   color: var(--ember);
   background: var(--ember-soft);
+}
+
+/* ---------------------------------------------------------------- navegação do cabeçalho */
+.navLink {
+  min-height: 2.75rem;
+  align-items: center;
+  border-radius: 999px;
+  padding-inline: 1rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  outline: none;
+}
+.navLink:hover {
+  background: var(--accent);
+}
+.navLink:focus-visible {
+  box-shadow: 0 0 0 2px var(--ember);
+}
+.navStrong {
+  display: inline-flex;
+  color: color-mix(in oklab, var(--ember) 88%, black);
+}
+
+/* ---------------------------------------------------------------- blocos de texto direto */
+.plain {
+  position: relative;
+  z-index: 2;
+  margin-inline: auto;
+  display: grid;
+  max-width: 72rem;
+  gap: 2rem;
+  padding: 5rem 1rem;
+  scroll-margin-top: 5rem;
+}
+.plainTitle {
+  font-size: clamp(2rem, 4.4vw, 3.25rem);
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.facts {
+  margin-top: 2.5rem;
+  display: grid;
+  gap: 1.5rem;
+}
+.facts div {
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+}
+.facts dt {
+  font-weight: 600;
+}
+.facts dd {
+  margin-top: 0.25rem;
+  color: var(--muted-foreground);
+}
+.faq {
+  display: grid;
+  gap: 1.75rem;
+}
+.faq article {
+  border-top: 1px solid var(--border);
+  padding-top: 1.25rem;
+}
+@media (min-width: 768px) {
+  .plain {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+    gap: 4rem;
+    padding-block: 7rem;
+  }
+  .facts {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+/* ---------------------------------------------------------------- números (bloco escuro) */
+.dark {
+  position: relative;
+  z-index: 2;
+  background: var(--foreground);
+  color: var(--background);
+}
+.darkTitle {
+  max-width: 18ch;
+  font-size: clamp(2.2rem, 5.4vw, 4.25rem);
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+}
+.numbers {
+  margin-top: 4rem;
+  display: grid;
+  gap: 3rem;
+}
+@media (min-width: 768px) {
+  .numbers {
+    grid-template-columns: 1.4fr 1fr 1fr;
+    gap: 3.5rem;
+    align-items: end;
+  }
+  .numbers li:first-child .number {
+    font-size: 11rem;
+  }
+}
+.number {
+  font-size: clamp(4.5rem, 9vw, 6.5rem);
+  line-height: 0.85;
+  letter-spacing: -0.05em;
+  color: var(--mustard);
+}
+.numberText {
+  margin-top: 1.25rem;
+  max-width: 30ch;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+}
+.source {
+  margin-top: 0.75rem;
+  display: inline-flex;
+  min-height: 1.75rem;
+  align-items: center;
+  font-size: 0.8125rem;
+  color: #cdbfb0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.source:hover {
+  color: var(--background);
+}
+
+/* ---------------------------------------------------------------- prova */
+.proofs {
+  display: grid;
+}
+.proof {
+  display: block;
+  border-top: 1px solid var(--border);
+  padding-block: 1.5rem;
+  outline: none;
+}
+.proof:focus-visible {
+  box-shadow: 0 0 0 2px var(--ember);
+}
+.proofLink {
+  margin-top: 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: color-mix(in oklab, var(--ember) 88%, black);
+}
+.proofLink svg {
+  transition: transform 300ms var(--ease-out);
+}
+.proof:hover .proofLink svg {
+  transform: translate(2px, -2px);
+}
+
+/* ---------------------------------------------------------------- planos */
+.plans {
+  margin-top: 3rem;
+  display: grid;
+  gap: 1rem;
+}
+.plan {
+  border-radius: 1.75rem;
+  padding: 1.75rem;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--hair);
+}
+.planFeatured {
+  background: var(--foreground);
+  color: var(--background);
+}
+.planAudience {
+  margin-top: 0.25rem;
+  font-size: 0.9375rem;
+  opacity: 0.8;
+}
+.planPrice {
+  margin-top: 1.75rem;
+  font-size: 0.9375rem;
+}
+.planPrice span {
+  display: block;
+  font-size: 3.25rem;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+.planItems {
+  margin-top: 1.5rem;
+  display: grid;
+  gap: 0.625rem;
+  font-size: 0.9375rem;
+}
+.planItems li {
+  display: flex;
+  gap: 0.5rem;
+}
+@media (min-width: 768px) {
+  .plans {
+    grid-template-columns: 1fr 1.25fr 1fr;
+    align-items: center;
+  }
+  .planFeatured {
+    padding-block: 2.75rem;
+  }
+}
+.footLink {
+  display: inline-flex;
+  min-height: 1.75rem;
+  align-items: center;
+  text-underline-offset: 3px;
+}
+.footLink:hover {
+  text-decoration: underline;
 }
 
 /* ---------------------------------------------------------------- fecho */
@@ -541,12 +753,6 @@
       animation: lightUp linear both;
       animation-timeline: --mani;
       animation-range: contain var(--s) contain var(--e);
-    }
-    /* Desfoque só com mouse (computador); no celular as palavras acendem só na opacidade. */
-    @media (hover: hover) and (pointer: fine) {
-      .lit {
-        animation-name: lightUpBlur;
-      }
     }
 
     /* Cenas: o trecho preso é dividido em 4; cada cena entra, se completa e sai no seu quarto. */
@@ -723,19 +929,10 @@
     transform: translateY(-22svh) translateX(-1rem);
   }
 }
+/* Antes de acender, a palavra já é legível (contraste acima de 3:1 para texto grande). */
 @keyframes lightUp {
   from {
-    opacity: 0.12;
-  }
-}
-@keyframes lightUpBlur {
-  from {
-    opacity: 0.12;
-    filter: blur(3px);
-  }
-  to {
-    opacity: 1;
-    filter: blur(0);
+    color: #85796d;
   }
 }
 @keyframes sceneFirst {

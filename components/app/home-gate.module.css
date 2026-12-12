@@ -1,0 +1,41 @@
+/* Quem já tem sessão vê "abrindo" em vez da página pública (a marca data-sessao vem antes do primeiro quadro). */
+.whileOpening {
+  display: none;
+}
+:global(html[data-sessao]) .whileOpening {
+  display: block;
+}
+:global(html[data-sessao]) .public {
+  display: none;
+}
+.opening {
+  display: grid;
+  min-height: 100dvh;
+  place-content: center;
+  justify-items: center;
+  gap: 0.75rem;
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+}
+.opening::before {
+  content: "";
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 2px solid var(--border);
+  border-top-color: var(--ember);
+  border-radius: 999px;
+  animation: turn 800ms linear infinite;
+}
+.opening::after {
+  content: "Abrindo o Ravi…";
+}
+@media (prefers-reduced-motion: reduce) {
+  .opening::before {
+    animation: none;
+  }
+}
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}

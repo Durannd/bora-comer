@@ -1,66 +1,32 @@
-"use client";
-
 import {
-  ArrowRight,
+  ArrowUpRight,
   AtSign,
   BadgeCheck,
   Check,
   Download,
   Globe,
-  Loader2,
   MessageCircle,
-  Play,
   Send,
   Star,
-  Store,
   UserRound,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from "react";
-import { useDemoSignIn } from "@/hooks/use-demo-sign-in";
+import { Fragment, type CSSProperties, type ReactNode } from "react";
+import { HeroGlow, LandingCta } from "@/components/app/landing-cta";
+import { FAQ, LINKS, PLANS } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import s from "./landing.module.css";
 
 /**
  * Página inicial pública (QA W02, refeita na L1): o pilar, o produto se montando conforme a rolagem e dois
- * caminhos, a demo de um clique e o cadastro. Aparece em "/" para quem não entrou; quem já entrou vai direto
- * para a Hoje. O `?code=` do link mágico é tratado no AppShell, antes de chegar aqui.
+ * caminhos, a demo de um clique e o cadastro. Componente de servidor: todo o texto sai pronto no HTML, sem
+ * depender de JavaScript. Só os botões e o brilho do herói são do navegador (landing-cta.tsx).
  *
  * Movimento: CSS nativo (scroll-driven animations), sem biblioteca. O estado padrão do CSS é a versão
  * estática e completa; as animações só entram com suporte a `animation-timeline` e sem "reduzir movimento".
- * O texto animado é sempre texto de verdade no DOM (as letras soltas ficam `aria-hidden`, com a frase
- * inteira em `sr-only`).
  */
 export function Landing() {
-  const demo = useDemoSignIn();
-  const heroRef = useRef<HTMLElement>(null);
-  usePointerGlow(heroRef);
-
-  const cta = (where: string) => (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-      <button
-        type="button"
-        className={cn(s.pill, s.pillPrimary)}
-        disabled={demo.busy}
-        aria-busy={demo.busy}
-        onClick={() => void demo.enter()}
-        data-where={where}
-      >
-        <span className={s.pillIcon} aria-hidden="true">
-          {demo.busy ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4 fill-current" />}
-        </span>
-        Ver a demo
-      </button>
-      <Link href="/novo-negocio" className={cn(s.pill, s.pillGhost)}>
-        <Store className="size-4" aria-hidden="true" /> Usar com o meu negócio
-        <span className={s.pillArrow} aria-hidden="true">
-          <ArrowRight className="size-4" />
-        </span>
-      </Link>
-    </div>
-  );
-
   return (
     <main className={cn("bg-background text-foreground", s.root)}>
       <div className={s.grain} aria-hidden="true" />
@@ -73,18 +39,22 @@ export function Landing() {
             </span>
             <span className="font-display text-xl tracking-tight">Ravi</span>
           </Link>
-          <Link
-            href="/entrar"
-            className="text-ember hover:bg-ember-soft focus-visible:ring-ember/50 inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium outline-none focus-visible:ring-2"
-          >
-            Já tenho conta
-          </Link>
+          <nav aria-label="Seções da página" className="flex items-center">
+            {NAV.map((n) => (
+              <a key={n.href} href={n.href} className={cn(s.navLink, "hidden md:inline-flex")}>
+                {n.label}
+              </a>
+            ))}
+            <Link href="/entrar" prefetch={false} className={cn(s.navLink, s.navStrong)}>
+              Já tenho conta
+            </Link>
+          </nav>
         </div>
       </header>
 
       {/* 1. Herói: o pilar em letras grandes que se desfazem em poeira conforme a página desce. */}
-      <section ref={heroRef} className={s.hero} aria-labelledby="pilar">
-        <div className={s.glow} aria-hidden="true" />
+      <section className={s.hero} aria-labelledby="pilar">
+        <HeroGlow />
         <div className="relative mx-auto grid max-w-6xl gap-10 px-4 pt-6 pb-16 md:grid-cols-[1.25fr_1fr] md:items-center md:gap-8 md:pt-10">
           <div>
             <p className={cn(s.eyebrow, s.rise)} style={{ "--delay": "0ms" } as CSSProperties}>
@@ -94,11 +64,13 @@ export function Landing() {
               <DustText text="Social media e influencer do seu negócio, numa plataforma só." mode="out" accent={["influencer"]} />
             </h1>
             <p className={cn("text-muted-foreground mt-6 max-w-xl text-base sm:text-lg", s.rise)} style={{ "--delay": "120ms" } as CSSProperties}>
-              O Ravi escuta o que falam de você, prepara os posts com as suas fotos de verdade e publica. Você só confere e aprova.
+              O Ravi cria os posts com as suas fotos, deixa pronta a resposta de cada avaliação e publica no Instagram. Você pede por mensagem e dá o ok.
             </p>
             <div className={cn("mt-8", s.rise)} style={{ "--delay": "220ms" } as CSSProperties}>
-              {cta("topo")}
-              <p className="text-muted-foreground mt-3 text-xs">A demo abre a Bora Comer, uma hamburgueria fictícia de Curitiba. Não precisa de cadastro.</p>
+              <LandingCta where="topo" describedBy="demo-nota" />
+              <p id="demo-nota" className="text-muted-foreground mt-3 text-xs">
+                A demo abre a Bora Comer, uma hamburgueria fictícia de Curitiba. Não precisa de cadastro.
+              </p>
             </div>
           </div>
 
@@ -107,6 +79,27 @@ export function Landing() {
         <p className={s.scrollHint} aria-hidden="true">
           Role para ver
         </p>
+      </section>
+
+      {/* O que é, para quem e o que muda: em texto direto, para gente e para IA. */}
+      <section className={s.plain} aria-labelledby="oque-titulo">
+        <h2 id="oque-titulo" className={cn("font-display", s.plainTitle)}>
+          O que é o Ravi
+        </h2>
+        <div className={s.plainBody}>
+          <p className="text-lg leading-relaxed sm:text-2xl sm:leading-relaxed">
+            O Ravi é um social media com IA para o pequeno negócio. Ele lê as avaliações, escreve as respostas, cria os posts e publica no
+            Instagram.
+          </p>
+          <dl className={s.facts}>
+            {FACTS.map((f) => (
+              <div key={f.term}>
+                <dt>{f.term}</dt>
+                <dd>{f.text}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
       </section>
 
       {/* 2. Manifesto: as palavras acendem uma a uma, presas na tela enquanto a página desce. */}
@@ -122,7 +115,7 @@ export function Landing() {
       </section>
 
       {/* 3. O produto se montando: quatro cenas presas na tela, cada uma se completa com a rolagem. */}
-      <section className={s.stageWrap} aria-labelledby="como-titulo">
+      <section id="como-funciona" className={s.stageWrap} aria-labelledby="como-titulo">
         <div className={s.stage}>
           <div className="mx-auto w-full max-w-6xl px-4">
             <div className="flex items-end justify-between gap-4">
@@ -197,6 +190,93 @@ export function Landing() {
         </ul>
       </section>
 
+      {/* Por que importa: números de fora, cada um com a fonte ao lado. */}
+      <section className={s.dark} aria-labelledby="porque-titulo">
+        <div className="mx-auto max-w-6xl px-4 py-24 sm:py-32">
+          <h2 id="porque-titulo" className={cn("font-display", s.darkTitle)}>
+            O cliente olha o Instagram antes de sair de casa.
+          </h2>
+          <ul className={s.numbers}>
+            {NUMBERS.map((n) => (
+              <li key={n.value}>
+                <p className={cn("font-display", s.number)}>{n.value}</p>
+                <p className={s.numberText}>{n.text}</p>
+                <a href={n.href} target="_blank" rel="noreferrer" className={s.source}>
+                  Fonte: {n.source}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      {/* Prova: só o que dá para abrir e conferir. Sem depoimento, porque ainda não há cliente pagante. */}
+      <section id="prova" className={s.plain} aria-labelledby="prova-titulo">
+        <div>
+          <h2 id="prova-titulo" className={cn("font-display", s.plainTitle)}>
+            Já funciona. Pode conferir.
+          </h2>
+          <p className="text-muted-foreground mt-4 max-w-sm text-base">
+            O Ravi está em fase piloto e ainda não tem clientes pagantes. Por isso, aqui só entra o que você consegue abrir e ver.
+          </p>
+        </div>
+        <ul className={s.proofs}>
+          {PROOFS.map((p) => (
+            <li key={p.title}>
+              <a href={p.href} target="_blank" rel="noreferrer" className={s.proof}>
+                <h3 className="font-display text-xl tracking-tight sm:text-2xl">{p.title}</h3>
+                <p className="text-muted-foreground mt-1 text-sm sm:text-base">{p.text}</p>
+                <span className={s.proofLink}>
+                  {p.link} <ArrowUpRight className="size-4" aria-hidden="true" />
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* Preços previstos (docs/modelo-de-negocio.md). */}
+      <section id="precos" className="relative z-[2] mx-auto max-w-6xl scroll-mt-24 px-4 py-24 sm:py-32" aria-labelledby="precos-titulo">
+        <h2 id="precos-titulo" className="font-display max-w-2xl text-3xl leading-tight tracking-tight sm:text-5xl">
+          Grátis no piloto. Depois, a partir de R$ 89 por mês.
+        </h2>
+        <p className="text-muted-foreground mt-4 max-w-xl text-base sm:text-lg">
+          Hoje você usa sem pagar e sem cartão. Estes são os planos previstos para depois do piloto.
+        </p>
+        <ul className={s.plans}>
+          {PLANS.map((p) => (
+            <li key={p.name} className={cn(s.plan, p.featured && s.planFeatured)}>
+              <h3 className="font-display text-2xl tracking-tight">{p.name}</h3>
+              <p className={s.planAudience}>{p.audience}</p>
+              <p className={s.planPrice}>
+                <span className="font-display">R$ {p.price}</span> {p.unit}
+              </p>
+              <ul className={s.planItems}>
+                {p.items.map((item) => (
+                  <li key={item}>
+                    <Check className="mt-0.5 size-4 shrink-0" aria-hidden="true" /> {item}
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section id="perguntas" className={s.plain} aria-labelledby="perguntas-titulo">
+        <h2 id="perguntas-titulo" className={cn("font-display", s.plainTitle)}>
+          Perguntas comuns
+        </h2>
+        <div className={s.faq}>
+          {FAQ.map((f) => (
+            <article key={f.q}>
+              <h3 className="text-base font-semibold sm:text-lg">{f.q}</h3>
+              <p className="text-muted-foreground mt-2 text-base leading-relaxed">{f.a}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
       {/* 6. Fecho: "Bora?" se monta a partir da poeira, com os dois caminhos. */}
       <section className={s.finale} aria-labelledby="fecho-titulo">
         <div className="mx-auto flex max-w-4xl flex-col items-center px-4 text-center">
@@ -215,26 +295,33 @@ export function Landing() {
             Abra a demo e veja a Bora Comer funcionando agora. Ou comece com o seu negócio, leva poucos minutos.
           </p>
           <div className="mt-8 flex flex-col items-center gap-4">
-            {cta("fim")}
+            <LandingCta where="fim" />
             <Link
               href="/entrar"
+              prefetch={false}
               className="text-ember focus-visible:ring-ember/50 inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2"
             >
               Já tenho conta
             </Link>
           </div>
         </div>
-        <footer className="text-muted-foreground mx-auto mt-24 flex max-w-6xl items-center justify-between px-4 text-xs">
+        <footer className="text-muted-foreground mx-auto mt-24 flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 text-sm">
           <span className="font-display text-foreground text-base">Ravi</span>
-          <span>Social media e influencer do seu negócio</span>
+          <span>Feito por Ricael, Yuki e Hanna no Hack Brasil 2026</span>
+          <nav aria-label="Links do projeto" className="flex gap-5">
+            <a href={LINKS.instagram} target="_blank" rel="noreferrer" className={s.footLink}>
+              Instagram
+            </a>
+            <a href={LINKS.video} target="_blank" rel="noreferrer" className={s.footLink}>
+              Vídeo
+            </a>
+            <a href={LINKS.repo} target="_blank" rel="noreferrer" className={s.footLink}>
+              Código
+            </a>
+          </nav>
         </footer>
       </section>
 
-      {demo.error && (
-        <p role="alert" className={s.toast}>
-          {demo.error}
-        </p>
-      )}
     </main>
   );
 }
@@ -250,64 +337,49 @@ function rand(i: number, salt: number) {
 }
 
 /**
- * Texto em letras soltas. `out`: as letras se desfazem em poeira ao rolar (herói). `in`: chegam espalhadas e
- * se juntam ao entrar na tela (fecho). A frase inteira fica em `sr-only` para leitor de tela e busca.
+ * Palavras que se movem com a rolagem. `out`: se desfazem em poeira (herói). `in`: chegam espalhadas e se
+ * juntam (fecho). Cada palavra é texto de verdade, uma vez só no DOM: leitor de tela, busca e IA leem a frase.
  */
 function DustText({ text, mode, accent = [] }: { text: string; mode: "out" | "in"; accent?: string[] }) {
   const words = text.split(" ");
-  const total = text.replace(/ /g, "").length;
-  let n = 0;
   return (
-    <>
-      <span className="sr-only">{text}</span>
-      <span aria-hidden="true" className={mode === "out" ? s.dustOut : s.dustIn}>
-        {words.map((word, w) => (
-          <span key={w} className={cn(s.word, accent.includes(word) && s.accent)}>
-            {Array.from(word).map((ch) => {
-              const i = n++;
-              const order = i / Math.max(1, total - 1);
-              const style = {
-                "--dx": `${Math.round((rand(i, 1) - 0.35) * (mode === "out" ? 260 : 340))}px`,
-                "--dy": `${Math.round(-40 - rand(i, 2) * (mode === "out" ? 220 : 160))}px`,
-                "--r": `${Math.round((rand(i, 3) - 0.5) * 90)}deg`,
-                "--d": (order * 0.7 + rand(i, 4) * 0.3).toFixed(3),
-              } as CSSProperties;
-              return (
-                <span key={i} className={s.ch} style={style}>
-                  {ch}
-                </span>
-              );
-            })}
-            {w < words.length - 1 ? " " : null}
-          </span>
-        ))}
-      </span>
-    </>
+    <span className={mode === "out" ? s.dustOut : s.dustIn}>
+      {words.map((word, i) => {
+        const order = i / Math.max(1, words.length - 1);
+        const style = {
+          "--dx": `${Math.round((rand(i, 1) - 0.35) * (mode === "out" ? 260 : 340))}px`,
+          "--dy": `${Math.round(-40 - rand(i, 2) * (mode === "out" ? 220 : 160))}px`,
+          "--r": `${Math.round((rand(i, 3) - 0.5) * (mode === "out" ? 40 : 24))}deg`,
+          "--d": (order * 0.7 + rand(i, 4) * 0.3).toFixed(3),
+        } as CSSProperties;
+        return (
+          <Fragment key={i}>
+            <span className={cn(s.ch, accent.includes(word) && s.accent)} style={style}>
+              {word}
+            </span>
+            {i < words.length - 1 ? " " : null}
+          </Fragment>
+        );
+      })}
+    </span>
   );
 }
 
 /** Parágrafo cujas palavras acendem em sequência com a rolagem. */
 function WordsText({ text, accent = [] }: { text: string; accent?: string[] }) {
   const words = text.split(" ");
-  return (
-    <>
-      <span className="sr-only">{text}</span>
-      <span aria-hidden="true">
-        {words.map((word, i) => {
-          const start = (i / words.length) * 78;
-          return (
-            <span
-              key={i}
-              className={cn(s.lit, accent.includes(word) && s.accent)}
-              style={{ "--s": `${start.toFixed(2)}%`, "--e": `${(start + 9).toFixed(2)}%` } as CSSProperties}
-            >
-              {word}{" "}
-            </span>
-          );
-        })}
+  return words.map((word, i) => {
+    const start = (i / words.length) * 78;
+    return (
+      <span
+        key={i}
+        className={cn(s.lit, accent.includes(word) && s.accent)}
+        style={{ "--s": `${start.toFixed(2)}%`, "--e": `${(start + 9).toFixed(2)}%` } as CSSProperties}
+      >
+        {word}{" "}
       </span>
-    </>
-  );
+    );
+  });
 }
 
 /** Colagem do herói: foto, avaliação e o selo de publicado, flutuando em velocidades diferentes. */
@@ -337,7 +409,8 @@ function HeroCollage() {
             <Star key={i} className="fill-mustard text-mustard size-3.5" />
           ))}
         </div>
-        <p className="mt-1.5 text-[13px] leading-snug">“Melhor smash do bairro.”</p>
+        <p className="text-muted-foreground mt-1 text-[11px]">Exemplo da demo</p>
+        <p className="mt-1 text-[13px] leading-snug">“Melhor smash do bairro.”</p>
         <p className="text-basil mt-1.5 flex items-center gap-1 text-[11px] font-medium">
           <Check className="size-3" /> Respondido
         </p>
@@ -372,7 +445,7 @@ const SCENES: { key: string; kicker: string; title: string; body: string; render
                 {Array.from({ length: 5 }, (_, i) => (
                   <Star key={i} className="fill-mustard text-mustard size-3" aria-hidden="true" />
                 ))}
-                <span className="text-muted-foreground ml-1 text-[11px]">no Google</span>
+                <span className="text-muted-foreground ml-1 text-[11px]">exemplo da demo</span>
               </div>
             </div>
           </div>
@@ -521,26 +594,56 @@ const FEATURES: { icon: typeof Star; title: string; body: string; wide?: 2 | 3 }
   },
 ];
 
-/** Brilho suave que segue o ponteiro no herói (só com mouse e sem "reduzir movimento"). */
-function usePointerGlow(ref: RefObject<HTMLElement | null>) {
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    let frame = 0;
-    const onMove = (e: PointerEvent) => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const r = el.getBoundingClientRect();
-        el.style.setProperty("--mx", `${e.clientX - r.left}px`);
-        el.style.setProperty("--my", `${e.clientY - r.top}px`);
-      });
-    };
-    el.addEventListener("pointermove", onMove, { passive: true });
-    return () => {
-      cancelAnimationFrame(frame);
-      el.removeEventListener("pointermove", onMove);
-    };
-  }, [ref]);
-}
+const NAV = [
+  { href: "#como-funciona", label: "Como funciona" },
+  { href: "#precos", label: "Preços" },
+  { href: "#perguntas", label: "Perguntas" },
+];
+
+const FACTS = [
+  { term: "Para quem", text: "Restaurante, salão, barbearia, pet shop, loja. Todo comércio de bairro sem equipe de marketing." },
+  { term: "O que você faz", text: "Manda a foto ou o pedido pelo Telegram ou WhatsApp. Lê a prévia e dá o ok." },
+  { term: "O que você ganha", text: "Posts toda semana e nenhuma avaliação esquecida, sem contratar uma agência." },
+];
+
+const NUMBERS = [
+  {
+    value: "70%",
+    text: "das pessoas já foram a um restaurante depois de ver o lugar no Instagram.",
+    source: "Brazil Panels, na CNN Brasil",
+    href: "https://www.cnnbrasil.com.br/viagemegastronomia/gastronomia/instagram-e-decisivo-para-clientes-escolherem-restaurantes-diz-pesquisa/",
+  },
+  {
+    value: "24%",
+    text: "das avaliações têm resposta, mesmo nas grandes redes de restaurantes.",
+    source: "Harmo, no Mercado&Consumo",
+    href: "https://mercadoeconsumo.com.br/05/07/2024/noticias/restaurantes-respondem-apenas-24-das-avaliacoes-feitas-pelos-clientes/",
+  },
+  {
+    value: "82%",
+    text: "dos pequenos negócios usam o WhatsApp como canal principal. É por mensagem que você fala com o Ravi.",
+    source: "Sebrae, Pulso dos Pequenos Negócios",
+    href: "https://agenciasebrae.com.br/dados/whatsapp-se-consolida-nas-vendas-on-line-enquanto-facebook-e-lojas-proprias-perdem-folego/",
+  },
+];
+
+const PROOFS = [
+  {
+    title: "Um post publicado pelo Ravi",
+    text: "Saiu do produto para a conta de teste @boracomer.demo, no Instagram de verdade.",
+    link: "Abrir o post",
+    href: LINKS.instagramPost,
+  },
+  {
+    title: "Do pedido ao post em 3 minutos",
+    text: "O vídeo mostra a conversa no Telegram: pedido às 12h09, post no ar às 12h12.",
+    link: "Ver o vídeo",
+    href: LINKS.video,
+  },
+  {
+    title: "O código é aberto",
+    text: "Tudo o que aparece no site está no repositório, com testes automáticos.",
+    link: "Ver o código",
+    href: LINKS.repo,
+  },
+];

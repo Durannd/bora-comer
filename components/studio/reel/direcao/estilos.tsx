@@ -445,7 +445,10 @@ const Bastidor: Sistema = {
 
 // ======================================================================= Cinema
 
-const NOITE = "contrast(1.12) saturate(0.96) brightness(0.84)";
+const NOITE = "contrast(1.1) saturate(1) brightness(0.9)";
+/** Vídeo de cozinha já vem escuro: ganha luz em vez de perder. */
+const NOITE_VIDEO = "contrast(1.02) saturate(1.06) brightness(1.3)";
+const noite = (t: ReelTake) => (t.kind === "video" ? NOITE_VIDEO : NOITE);
 
 function Veu({ onde }: { onde: "alto" | "baixo" }) {
   // Sombra só do lado do texto; o assunto fica limpo.
@@ -455,7 +458,7 @@ function Veu({ onde }: { onde: "alto" | "baixo" }) {
         background:
           onde === "alto"
             ? "linear-gradient(180deg, rgba(6,4,3,0.94) 0%, rgba(6,4,3,0.82) 24%, rgba(6,4,3,0.5) 36%, rgba(6,4,3,0) 52%, rgba(6,4,3,0.3) 100%)"
-            : "linear-gradient(0deg, rgba(6,4,3,0.95) 0%, rgba(6,4,3,0.86) 30%, rgba(6,4,3,0.6) 42%, rgba(6,4,3,0) 60%, rgba(6,4,3,0.25) 100%)",
+            : "linear-gradient(0deg, rgba(6,4,3,0.92) 0%, rgba(6,4,3,0.8) 28%, rgba(6,4,3,0.55) 40%, rgba(6,4,3,0) 56%, rgba(6,4,3,0.12) 100%)",
       }}
     />
   );
@@ -478,7 +481,7 @@ const Cinema: Sistema = {
     if (d.abertura === 1 || !onde)
       return (
         <Cinema.Fundo>
-          <Foto take={take} caixa={{ x: 0, y: 760, w: 1080, h: 1160 }} foco={cena.foco} modo="medio" mov="aproxima" forca={0.12} frames={frames} filtro={NOITE} som={false} />
+          <Foto take={take} caixa={{ x: 0, y: 760, w: 1080, h: 1160 }} foco={cena.foco} modo="medio" mov="aproxima" forca={0.12} frames={frames} filtro={noite(take)} som={false} />
           <AbsoluteFill style={{ background: `linear-gradient(180deg, ${p.fundo} 0px, ${p.fundo} 760px, rgba(6,4,3,0) 1060px)` }} />
           <Texto texto={texto} caixa={{ x: AREA.esq, y: AREA.topo + 10, w: COL, h: 500 }} fonte={par.enfase} max={190} min={84} linha={1} alinhar="centro" ancora="meio" cor={p.tinta} realce={p.destaque} entrada="suave" atraso={-16} sai={frames - 9} voz={voz} />
           <Grao cor="#ffffff" alfa={0.07} vivo />
@@ -486,7 +489,7 @@ const Cinema: Sistema = {
       );
     return (
       <Cinema.Fundo>
-        <Foto take={take} caixa={TELA} foco={cena.foco} modo="medio" mov="aproxima" forca={0.12} frames={frames} filtro={NOITE} som={false} />
+        <Foto take={take} caixa={TELA} foco={cena.foco} modo="medio" mov="aproxima" forca={0.12} frames={frames} filtro={noite(take)} som={false} />
         <Veu onde={onde} />
         <Texto texto={texto} caixa={{ x: AREA.esq, y: onde === "alto" ? AREA.topo : AREA.base - 440, w: onde === "alto" ? COL : COL_BAIXO, h: 440 }} fonte={par.enfase} max={176} min={84} linha={1} ancora={onde === "alto" ? "topo" : "base"} cor={p.tinta} realce={p.destaque} entrada="suave" atraso={-16} sai={frames - 9} voz={voz} />
         <Grao cor="#ffffff" alfa={0.07} vivo />
@@ -496,7 +499,7 @@ const Cinema: Sistema = {
   Cena({ take, cena, frames, from, texto, voz }) {
     const { d, par } = usePalco();
     const p = d.paleta;
-    const foto = { take, foco: cena.foco, frames: frames + 20, from, filtro: NOITE };
+    const foto = { take, foco: cena.foco, frames: frames + 20, from, filtro: noite(take) };
     const modo = cena.layout === "close" ? ("close" as const) : cena.enquadramento;
     const assunto = useAssunto(take, TELA, cena.foco, modo);
     const pe = Math.round(useAltura(texto, par.enfase, { w: COL_BAIXO, h: 300 }, { max: 140, min: 64, linha: 1.02 }));
@@ -586,7 +589,7 @@ export function Letreiro({ take, cena, frames, from, texto, voz }: CenaProps) {
   const corte = Math.max(24, Math.min(lido, frames - 20));
   const funde = d.estilo === "cinema" ? 12 : 0;
   const sobra = funde ? 1 - trecho(frame, corte, corte + funde) : frame < corte ? 1 : 0;
-  const filtro = { revista: undefined, cartaz: SECO, bastidor: CRU, cinema: NOITE }[d.estilo];
+  const filtro = { revista: undefined, cartaz: SECO, bastidor: CRU, cinema: noite(take) }[d.estilo];
   const caixa: Caixa = { x: AREA.esq, y: AREA.topo, w: COL_BAIXO, h: AREA.base - AREA.topo };
   const fundo = d.estilo === "bastidor" ? p.fundo2 : p.fundo;
   return (

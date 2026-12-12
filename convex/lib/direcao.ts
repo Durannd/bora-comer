@@ -430,7 +430,8 @@ export function direcaoPadrao(e: Entrada): Direcao {
       enquadramento: m.enquadramentos[(i + Math.floor(r() * 2)) % m.enquadramentos.length],
       movimento: um(m.movimentos),
       transicao: m.transicoes.length > 1 && i % 3 === 2 ? m.transicoes[1] : m.transicoes[0],
-      segundos: duracao(c, m.ritmo * (e.ritmo ?? 1)),
+      // A 1ª cena mostra o gancho e depois o texto dela: precisa de tempo para ler os dois.
+      segundos: i === 0 && !c.video && c.texto?.trim() ? Math.round(Math.min(6, duracao(c, m.ritmo * (e.ritmo ?? 1)) * 1.6) * 10) / 10 : duracao(c, m.ritmo * (e.ritmo ?? 1)),
       espelho: r() > 0.5,
       ...(c.foco ? { foco: c.foco } : {}),
       ...(c.midia ? { midia: c.midia } : {}),

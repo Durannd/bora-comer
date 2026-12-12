@@ -53,7 +53,7 @@ export function DirecaoReel({ props: entrada, direcao: d }: { props: ReelInputPr
         : primeira
       : 0;
   // Sobrou pouco tempo para ler a cena 1 depois da abertura: a abertura fica com a cena inteira.
-  const dividir = aberturaFim > 0 && primeira - aberturaFim >= 24;
+  const dividir = aberturaFim > 0 && primeira - aberturaFim >= (textoCena1 ? (d.estilo === "cinema" ? 58 : 36) : 24);
   const corteAbertura = dividir ? aberturaFim : primeira;
   // Fecho com uma foto do meio do vídeo: a da última cena acabou de passar e a primeira já abriu.
   const fotos = takes.slice(0, tl.items.length).filter((t) => t.kind === "image");

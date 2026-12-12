@@ -5,6 +5,7 @@ import { publishBlockValidator, publishRequestValidator } from "./lib/promiseGua
 import { characterScriptValidator, mouthCuesValidator } from "./lib/reelValidators";
 import { postAudioValidator } from "./lib/musicValidators";
 import { postLookValidator } from "./lib/lookTypes";
+import { direcaoValidator } from "./lib/direcao";
 import { aspectValidator, slideValidator } from "./lib/slides";
 import { brandKitValidator, reelBrandValidator } from "./lib/contracts/brand";
 import { growthTables } from "./tables/growth";
@@ -399,6 +400,8 @@ export default defineSchema({
     aspect: v.optional(aspectValidator),
     // E2: estilo visual do post (carrossel e Reel): qual, quem escolheu (Nina/dono) e por quê.
     look: v.optional(postLookValidator),
+    // Direção de arte do Reel (lib/direcao). Sem ela (posts antigos), o vídeo sai no desenho de sempre.
+    direcao: v.optional(direcaoValidator),
     // Desempenho pós-publicação: Instagram Insights (real) ou simulado na demo, sempre rotulado.
     metrics: v.optional(
       v.object({

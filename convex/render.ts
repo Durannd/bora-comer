@@ -30,6 +30,7 @@ import {
   type SlidesInputProps,
 } from "./lib/render";
 import { reelBrandOf } from "./lib/brandKit";
+import { direcaoDoPost } from "./lib/direcao";
 import { materializeThemedSlides } from "./lib/freezeBrand";
 import type { Slide } from "./lib/slides";
 import { narrationVoice } from "./lib/narration";
@@ -369,6 +370,7 @@ export const requestReelRender = internalAction({
       // S2: cor, fontes e logo da Identidade da Casa (o mesmo do preview, via reelExtrasFor).
       // S-03: a marca congelada na aprovação vale mais que a identidade atual.
       ...(data.post.reelBrand ?? reelBrandOf(data.brandKit)),
+      direcao: direcaoDoPost(data.post),
       ctaUrl: data.ctas ? ctaLink(data.post.cta.channel, data.ctas) : undefined,
       // No sandbox o WebGL é por software (swangle): o 3D custou vários segundos por quadro no teste
       // local, além do teto de 10 min. No servidor vai a miniatura 2D animada; o 3D fica no navegador.

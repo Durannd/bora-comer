@@ -1,6 +1,7 @@
 // Formato do pedido de render (POST /api/render): tudo que entra passa por aqui antes de virar vídeo ou imagem.
 // Campo que não está no esquema é descartado pelo Zod; por isso cada chave nova do Reel precisa entrar aqui.
 import { z } from "zod";
+import { direcaoSchema } from "../../convex/lib/direcao";
 import { LOOK_IDS } from "../../convex/lib/lookTypes";
 import { LIMITS } from "../../convex/lib/slides";
 
@@ -86,6 +87,8 @@ export const reelBody = z.object({
     narration: z.array(narrationBlock).max(34).optional(),
     // E2: estilo visual (sem ele o zod descartaria a chave e o servidor sairia no Clássico).
     look: z.enum(LOOK_IDS).optional(),
+    // Direção de arte: inválida não derruba o pedido; o vídeo sai no desenho de sempre.
+    direcao: direcaoSchema.optional().catch(undefined),
   }),
 });
 export const slidesBody = z.object({

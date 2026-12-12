@@ -9,7 +9,6 @@
 // deslize ou chicote, cor levemente tratada + vinheta, legenda karaokê com marca-texto na cor da marca,
 // tudo dentro das zonas seguras do Instagram, barra de progresso fina e cartão final com a marca.
 import { Audio, Video } from "@remotion/media";
-import QRCode from "qrcode";
 import { useEffect, useMemo, useState } from "react";
 import { AbsoluteFill, continueRender, delayRender, Img, interpolate, Sequence, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { duckVolume, SAFE, speechMs, TRANSITION_FRAMES, voiceWindows, type CharacterWindow, type NarrationWindow, type VoiceWindow } from "../../../convex/lib/reel";
@@ -17,9 +16,12 @@ import { drawableCharacter, type ReelInputProps } from "../../../convex/lib/rend
 import { fitLines, hookFontSize, keywordIndex, monogram, reelTheme, withAlpha, type ReelTheme } from "../../../convex/lib/reelStyle";
 import { CharacterLayer, CtaCharacter } from "./character-layer";
 import { ensureBrandFonts } from "../brand/fonts";
+import { direcaoValida } from "../../../convex/lib/direcao";
+import { DirecaoReel } from "./direcao/composicao";
 import { ReelFontsContext, reelFontsOf, useReelFonts } from "./fonts";
 import { Karaoke } from "./karaoke";
 import { lookCtaInk, LookCtaBackdrop, LookFinish, LookHook } from "./look-layer";
+import { QrCode } from "./qr";
 import { reelTimeline, type ReelTake } from "./timeline";
 
 export type ReelProps = ReelInputProps;
@@ -199,26 +201,6 @@ function TakeCaption({
   );
 }
 
-function QrCode({ url, size }: { url: string; size: number }) {
-  const qr = useMemo(() => {
-    try {
-      return QRCode.create(url, { errorCorrectionLevel: "M" }).modules;
-    } catch {
-      return null;
-    }
-  }, [url]);
-  if (!qr) return null;
-  const n = qr.size;
-  let d = "";
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.data[y * n + x]) d += `M${x} ${y}h1v1h-1z`;
-  return (
-    <svg width={size} height={size} viewBox={`-2 -2 ${n + 4} ${n + 4}`} style={{ display: "block" }}>
-      <rect x={-2} y={-2} width={n + 4} height={n + 4} fill="#ffffff" />
-      <path d={d} fill="#111111" />
-    </svg>
-  );
-}
-
 /** Cartão final: marca, chamada clara num botão na cor da marca, @ e QR opcional; personagem ao lado. */
 function CtaCard({
   props,
@@ -395,7 +377,13 @@ function useBrandFontsReady(fonts: ReelProps["brandFonts"]) {
   }, [handle, key]);
 }
 
+/** Com direção de arte válida, o desenho é o dela; sem direção (posts antigos) ou inválida, o de sempre. */
 export function ReelComposition(input: ReelProps) {
+  const direcao = useMemo(() => direcaoValida(input.direcao), [input.direcao]);
+  return direcao && input.takes.length ? <DirecaoReel props={input} direcao={direcao} /> : <ReelClassico {...input} />;
+}
+
+function ReelClassico(input: ReelProps) {
   useBrandFontsReady(input.brandFonts);
   const reelFonts = useMemo(() => reelFontsOf(input.brandFonts), [input.brandFonts]);
   // Personagem sem 3D e sem miniatura não aparece (nada de letra no lugar do rosto).

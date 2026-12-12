@@ -30,6 +30,7 @@ import { capRatios, formatRatioText, pickFato, stripFactRefs, type Dossie, type 
 import { daysSinceUse, rankForRotation, withQueuedUse } from "./lib/rotation";
 import { distinctVariant, enforceRotation, findRepeat, pickCandidates, recentTexts, recentUse, relatedFresh, rotationHints } from "./lib/mediaRotation";
 import { postSourceValidator } from "./schema";
+import type { DirecaoCriada } from "./direcao";
 import { dossieFor, type DossieResult } from "./dossie";
 import { PEDIDO_OF, recommendFormat } from "./lib/formatAdvice"; // S1
 import { isExampleOrigin } from "./lib/copilot";
@@ -37,6 +38,7 @@ import type { Etapa } from "./lib/nurture";
 import { contentKind, planCharacterScript, reelExtrasFor } from "./lib/reelCharacter";
 import { isPoorPhoto, originForNina, photoChoiceNote, preferEnhanced } from "./lib/imageAi";
 import { createAiImage } from "./imageAi";
+import { estiloNoAssunto } from "./lib/direcao";
 import { LOOKS, pickLook } from "./lib/looks";
 import { applyCaptionRules, brandKitPrompt } from "./lib/brandKit";
 import type { ReelExtras } from "./lib/render";
@@ -865,6 +867,13 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
           }
         } catch (error) {
           await ctx.runMutation(internal.runs.log, { runId, line: `Personagem ficou de fora (${(error as Error).message.slice(0, 100)})` });
+        }
+        // Direção de arte: antes da música, que casa a duração das cenas com a batida. Nunca derruba o post.
+        try {
+          const feita: DirecaoCriada | null = await ctx.runAction(internal.direcao.criar, { postId, ...(estiloNoAssunto(asked) ? { pedido: asked } : {}) });
+          if (feita) await ctx.runMutation(internal.runs.log, { runId, line: `Direção de arte: ${cut(feita.motivo, 140)}` });
+        } catch (error) {
+          await ctx.runMutation(internal.runs.log, { runId, line: `Direção de arte: ficou o desenho simples (${(error as Error).message.slice(0, 80)})` });
         }
         // Música do Instagram (Audio API): depois do personagem (a fala decide volume e cortes), fora do caminho
         // do roteiro. Sem a Página do Facebook conectada, a action não faz nada e o Reel sai com o som original.

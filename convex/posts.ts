@@ -275,9 +275,11 @@ export async function applyLook(ctx: MutationCtx, post: Doc<"posts">, id: LookId
   const brand = post.look?.brand ?? business?.name;
   const slides = post.slides?.length ? restyleSlides(post.slides as Slide[], id, { brand, aspect: post.aspect }) : undefined;
   for (const sid of post.slideImages ?? []) await ctx.storage.delete(sid).catch(() => undefined);
-  const videoStale = post.format === "reel" && post.render.status === "pronto" && (post.look?.id ?? "classico") !== id;
+  const videoStale = post.format === "reel" && post.render.status === "pronto" && (Boolean(post.direcao) || (post.look?.id ?? "classico") !== id);
   await ctx.db.patch(post._id, {
     look: { id, reason: reason.slice(0, 300), by, at: Date.now(), ...(brand && { brand }) },
+    // Estilo antigo escolhido de propósito num Reel: a direção de arte sai, senão a troca não apareceria.
+    ...(post.direcao && { direcao: undefined }),
     ...(slides && { slides: slides as NonNullable<Doc<"posts">["slides"]>, slideImages: undefined }),
     ...(videoStale && { render: { status: "preview" as const } }),
   });

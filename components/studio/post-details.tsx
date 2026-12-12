@@ -15,6 +15,7 @@ import {
   Send,
   X,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useId, useState } from "react";
 import { PrincipleChips } from "@/components/app/principle-chips";
 import { TrackedLinkButton } from "@/components/app/tracked-link";
@@ -46,6 +47,9 @@ import { PostPreview } from "./post-media";
 import { PostDownloadMenu } from "./post-download-menu";
 import { isPromiseBlockedPost, PromiseBlockActions } from "./promise-block-actions";
 import type { PostActions } from "./use-post-actions";
+
+// A prévia usa o Player do Remotion: só carrega quando a gaveta de um Reel abre.
+const EstiloDoVideo = dynamic(() => import("./estilo-do-video").then((m) => m.EstiloDoVideo), { ssr: false });
 
 /** Texto que passa pelas travas (promessa não cadastrada e clichê). */
 export function guardTextOf(post: PostRow, caption: string): string {
@@ -277,7 +281,9 @@ export function PostDetails({ a, business, profileText }: { a: PostActions; busi
 
       {post.formatPlan && <FormatWhy plan={post.formatPlan} />}
       {post.format === "reel" && <MusicPicker post={post} canEdit={a.canCreate} />}
-      {post.format === "reel" && <ReelLookChips post={post} />}
+      {post.format === "reel" && <EstiloDoVideo post={post} reelProps={a.reelProps} canEdit={a.canCreate} />}
+      {/* Com direção de arte, o tratamento antigo não vale mais; sem ela, segue como opção. */}
+      {post.format === "reel" && !post.direcao && <ReelLookChips post={post} />}
       <PrincipleChips ids={post.principles} />
 
       <div className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">

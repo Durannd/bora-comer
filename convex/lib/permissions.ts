@@ -26,6 +26,7 @@ export type Capability =
   | "diario_escrever"
   | "conhecimento_editar"
   | "negocio_editar"
+  | "catalogo_editar"
   | "coleta_rodar"
   | "integracoes_gerir"
   | "membros_gerir";
@@ -57,6 +58,7 @@ const ALL: Capability[] = [
   "diario_escrever",
   "conhecimento_editar",
   "negocio_editar",
+  "catalogo_editar",
   "coleta_rodar",
   "integracoes_gerir",
   "membros_gerir",
@@ -76,9 +78,12 @@ export const ROLE_CAPABILITIES: Record<Role, ReadonlySet<Capability>> = {
     "diario_escrever",
   ]),
   atendimento: new Set<Capability>(["dados_ver", "copiloto_usar", "avaliacoes_responder", "acoes_gerir", "diario_escrever"]),
-  operacao: new Set<Capability>(["dados_ver", "copiloto_usar", "midia_enviar", "acoes_gerir", "diario_escrever"]),
+  // Operação cuida do que tem e do que acabou: o catálogo vivo da loja é o dia a dia dela.
+  operacao: new Set<Capability>(["dados_ver", "copiloto_usar", "midia_enviar", "acoes_gerir", "diario_escrever", "catalogo_editar"]),
   leitura: new Set<Capability>(["dados_ver", "copiloto_usar"]),
-  // Mesmo acesso que a demo anônima sempre teve (sem publicar, sem cofre, sem perfil).
+  // Mesmo acesso que a demo anônima sempre teve (sem publicar, sem cofre, sem perfil), mais o
+  // catálogo/checkout da loja de demonstração: convidado só existe na demo, e mexer nela é o
+  // jeito de testar o Ravi Close (a confirmação no cartão continua valendo).
   convidado: new Set<Capability>([
     "dados_ver",
     "copiloto_usar",
@@ -88,6 +93,7 @@ export const ROLE_CAPABILITIES: Record<Role, ReadonlySet<Capability>> = {
     "avaliacoes_responder",
     "acoes_gerir",
     "diario_escrever",
+    "catalogo_editar",
   ]),
 };
 
@@ -109,6 +115,7 @@ export const CAPABILITY_LABEL: Record<Capability, string> = {
   diario_escrever: "anotar no diário do dia",
   conhecimento_editar: "editar a base de conhecimento",
   negocio_editar: "editar o perfil e os alertas do negócio",
+  catalogo_editar: "atualizar o catálogo da loja e criar checkouts",
   coleta_rodar: "coletar avaliações das fontes",
   integracoes_gerir: "gerenciar chaves e conexões",
   membros_gerir: "gerenciar a equipe",

@@ -232,5 +232,7 @@ export const purgeOld = internalMutation({
   handler: async (ctx) => {
     await ctx.scheduler.runAfter(0, internal.links.purgeOld, {});
     await ctx.scheduler.runAfter(0, internal.alerts.purgeOld, {});
+    // Funil de aquisição/ativação (Ravi Close): mesma retenção de 90 dias dos cliques.
+    await ctx.scheduler.runAfter(0, internal.funnel.purgeOld, {});
   },
 });

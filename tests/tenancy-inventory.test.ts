@@ -36,9 +36,28 @@ const HTTP_ALLOWLIST = new Set([
   "whatsappHttp.whatsappVerifyHttp", // GET /whatsapp/webhook: só devolve o hub.challenge com o verify token certo
   "whatsappHttp.whatsappWebhookHttp", // POST /whatsapp/webhook: só aceita corpo assinado (X-Hub-Signature-256)
   "telegramHttp.telegramWebhookHttp", // POST /telegram/webhook: só com X-Telegram-Bot-Api-Secret-Token certo
+  // Ravi Close: as rotas públicas da loja passam pelo proxy server-side do Next e usam o mesmo LINKS_SECRET.
+  "closeHttp.storeHttp", // GET /close/store: vitrine pública já minimizada, sem ids internos nem dados do dono
+  "closeHttp.orderHttp", // GET /close/order: recibo/checkout pelo código aleatório do pedido
+  "closeHttp.checkoutHttp", // POST /close/checkout: cria pedido público com rate limit e preço só do servidor
+  "closeHttp.verifyHttp", // POST /close/verify: verificação onchain; nunca confia em declaração do comprador
+  "closeHttp.buyerMessageHttp", // POST /close/message: agente comprador com rate limit e sessão aleatória
+  "closeHttp.buyerConversationHttp", // GET /close/conversation: só a conversa da capability da sessão
 ]);
 // Rotas do router de topo (o webhook do WhatsApp tem GET e POST no mesmo caminho).
-const HTTP_ROUTES = ["/clicks/record", "/clicks/preview", "/whatsapp/webhook", "/whatsapp/webhook", "/telegram/webhook"];
+const HTTP_ROUTES = [
+  "/clicks/record",
+  "/clicks/preview",
+  "/close/store",
+  "/close/order",
+  "/close/checkout",
+  "/close/verify",
+  "/close/message",
+  "/close/conversation",
+  "/whatsapp/webhook",
+  "/whatsapp/webhook",
+  "/telegram/webhook",
+];
 /** Guarda obrigatória no começo das HTTP actions que não usam o LINKS_SECRET. */
 const WEBHOOK_GUARDS: Record<string, string> = {
   "whatsappHttp.whatsappVerifyHttp": "verifyHandshake(",
@@ -71,6 +90,11 @@ const CLASSIFICATION: Record<string, Access> = {
   "businesses.publicPages": "raw",
   "businesses.publicPageStatus": "read",
   "businesses.setPublicPage": "conteudo_criar", // handler exige negocio_editar fora da demo (a demo não tem dono)
+  // Ravi Close: leitura do catálogo/vendas é do tenant; escrita usa a capacidade operacional catalogo_editar.
+  "catalog.list": "read",
+  "catalog.events": "read",
+  "catalog.upsert": "catalogo_editar", // handler bloqueia convidado legado fora da demo
+  "catalog.setActive": "catalogo_editar", // idem
   "businesses.publishFaq": "conteudo_criar", // handler exige conteudo_publicar fora da demo
   // Personagem da marca (aba Personagem do Estúdio): selfie e amostra de voz consomem o orçamento.
   "characters.list": "read",
@@ -101,6 +125,14 @@ const CLASSIFICATION: Record<string, Access> = {
   "actions.toggle": "acoes_gerir",
   "actions.toggleStep": "acoes_gerir",
   "actions.delegate": "acoes_gerir",
+  "close.settings": "read",
+  "close.saveWallet": "integracoes_gerir", // carteira é configuração sensível/cofre: só dono
+  "close.disconnectWallet": "integracoes_gerir",
+  "close.setStoreActive": "integracoes_gerir",
+  "close.createCheckout": "catalogo_editar",
+  "close.verifyNow": "catalogo_editar",
+  "close.orders": "read",
+  "close.stats": "read",
   "competitors.list": "read",
   "maya.startCycle": "agentes_rodar",
   "maya.runAgent": "agentes_rodar",
@@ -198,6 +230,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "links.ensureForPost": "conteudo_criar",
   "links.createForAction": "acoes_gerir",
   "links.ensureBio": "conteudo_criar", // handler exige dono fora da demo (a demo não tem dono)
+  "links.ensureStore": "conteudo_criar", // handler exige dono fora da demo; o destino é a vitrine, não o WhatsApp
   "links.setActive": "integracoes_gerir",
   "links.list": "read",
   "links.stats": "read",
@@ -233,6 +266,12 @@ const CLASSIFICATION: Record<string, Access> = {
   "whatsappHttp.whatsappVerifyHttp": "http",
   "whatsappHttp.whatsappWebhookHttp": "http",
   "telegramHttp.telegramWebhookHttp": "http",
+  "closeHttp.storeHttp": "http",
+  "closeHttp.orderHttp": "http",
+  "closeHttp.checkoutHttp": "http",
+  "closeHttp.verifyHttp": "http",
+  "closeHttp.buyerMessageHttp": "http",
+  "closeHttp.buyerConversationHttp": "http",
   // Telegram do próprio usuário (Ajustes): qualquer membro conecta/desconecta a própria conta.
   "telegram.linkStatus": "read",
   "telegram.createLinkCode": "copiloto_usar",

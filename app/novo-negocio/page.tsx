@@ -17,6 +17,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { NICHE_SUGGESTIONS } from "@/convex/lib/niche";
 import type { ProfileState } from "@/convex/lib/onboardingProfile";
 import { selectBusiness } from "@/hooks/use-business";
+import { readAcquisition } from "@/lib/acquisition";
 import { errorMessage } from "@/lib/errors";
 
 /** Onboarding: conta real sem negócio cadastra o seu e vira dona. Nada de dado de exemplo. */
@@ -68,6 +69,8 @@ function Onboarding({ email }: { email: string | null }) {
       ...(p.tone.trim() ? { tone: p.tone } : {}),
       // Público "a confirmar" (palpite) não vai para o negócio: fica guardado até o dono confirmar.
       ...(p.audience.trim() && !pending.includes("audience") ? { audience: p.audience } : {}),
+      // Aquisição capturada na tela de entrada (sessionStorage, sem PII): o servidor sanitiza de novo.
+      acquisition: readAcquisition(),
     });
     selectBusiness(businessId);
     try {
@@ -109,7 +112,7 @@ function OnboardingForm({ email, initial }: { email: string | null; initial?: Pr
     setBusy(true);
     setError(null);
     try {
-      const id = await create({ ...form, tone: form.tone || undefined });
+      const id = await create({ ...form, tone: form.tone || undefined, acquisition: readAcquisition() });
       selectBusiness(id);
       // Negócio criado: o segundo passo (Google, horário, ofertas) é todo opcional.
       setCreated(id);

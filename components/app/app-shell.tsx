@@ -11,6 +11,7 @@ import {
   Play,
   Plus,
   Settings2,
+  ShoppingBag,
   Sparkles,
   Star,
   Store,
@@ -33,6 +34,7 @@ import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { useLinkLogin } from "@/hooks/use-link-login";
 import { selectBusiness, useCan, useMembership, useMyBusinesses } from "@/hooks/use-business";
+import { readAcquisition } from "@/lib/acquisition";
 import { errorMessage } from "@/lib/errors";
 import { hasLauncher as launcherOn, MOBILE_MAIN, SECTIONS, sectionFor, showsCycle, type SectionKey } from "@/lib/nav";
 import { cn } from "@/lib/utils";
@@ -43,6 +45,7 @@ const SECTION_ICON: Record<SectionKey, LucideIcon> = {
   reputacao: Star,
   estudio: Clapperboard,
   inteligencia: Sparkles,
+  vendas: ShoppingBag,
   copiloto: MessageCircle,
   ajustes: Settings2,
 };
@@ -410,7 +413,8 @@ function NoBusiness() {
     if (!me || started.current) return;
     started.current = true;
     if (me.isDemo) {
-      joinDemo({}).catch((e) => setError(errorMessage(e, "Não deu para abrir a demo agora. Recarregue a página.")));
+      // A aquisição capturada na tela de entrada vai junto: o business_created do funil nasce com utm/referrer.
+      joinDemo({ acquisition: readAcquisition() }).catch((e) => setError(errorMessage(e, "Não deu para abrir a demo agora. Recarregue a página.")));
     } else {
       router.replace("/novo-negocio");
     }

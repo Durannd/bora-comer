@@ -7,3 +7,27 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:convex-agent-rules -->
+
+## This is NOT the Convex you know
+
+<!-- prettier-ignore -->
+This version of Convex may differ from your training data: APIs, conventions and
+recommended components may all have changed. Before writing any Convex code,
+read `node_modules/convex/docs/what-to-use-when.md` first, then the relevant
+guide in `node_modules/convex/docs/`. They match the installed version.
+
+`node_modules/convex/docs/index.md` lists every page.
+
+`npx convex dev` adds this block back if it's removed, so commit it with your
+work.
+
+<!-- To turn this off, run npx convex ai-files disable. -->
+<!-- END:convex-agent-rules -->
+
+# Project verification and operations
+
+- Verify changes with `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build` when the frontend or deployment-critical backend changes.
+- Convex free-tier usage is team-wide across dev and prod. Set `DISABLE_CRONS=true` on development deployments to avoid duplicating cron/database usage; never set it on production.
+- Inspect Convex usage with `npx convex deployment usage --json` and `npx convex deployment usage --prod --json`.

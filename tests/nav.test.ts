@@ -24,6 +24,7 @@ describe("sectionFor: rota (+ ?aba=) → item do menu e aba ativa", () => {
     ["/inteligencia", "concorrentes", "Oportunidades", "Concorrentes"],
     ["/inteligencia", "tendencias", "Oportunidades", "Assuntos em alta"],
     ["/inteligencia", "qualquer", "Oportunidades", "Resumo"],
+    ["/vendas", null, "Vendas", null],
     ["/copiloto", null, "Assistente", null],
     ["/configuracoes", null, "Ajustes", "Meu negócio"],
     ["/configuracoes", "equipe", "Ajustes", "Equipe"],
@@ -33,12 +34,13 @@ describe("sectionFor: rota (+ ?aba=) → item do menu e aba ativa", () => {
   });
 
   it("fora do app não há seção (sem abas nem item ativo)", () => {
-    for (const p of ["/entrar", "/novo-negocio", "/r/abc123", "/n/bora-comer", "/escutas", "/inteligencias"])
+    // /loja e /checkout são públicos (vitrine e pagamento do Ravi Close), fora do shell — não acendem Vendas.
+    for (const p of ["/entrar", "/novo-negocio", "/r/abc123", "/n/bora-comer", "/loja/bora-comer", "/checkout/abc123", "/escutas", "/inteligencias"])
       expect(sectionFor(p)).toBeNull();
   });
 
-  it("menu enxuto: 6 seções", () => {
-    expect(SECTIONS.map((s) => s.label)).toEqual(["Hoje", "Avaliações", "Posts", "Oportunidades", "Assistente", "Ajustes"]);
+  it("menu enxuto: 7 seções", () => {
+    expect(SECTIONS.map((s) => s.label)).toEqual(["Hoje", "Avaliações", "Posts", "Oportunidades", "Vendas", "Assistente", "Ajustes"]);
   });
 });
 

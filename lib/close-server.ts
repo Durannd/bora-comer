@@ -1,0 +1,25 @@
+// Proxy server-side do Ravi Close: o navegador fala só com a Vercel; LINKS_SECRET fica aqui.
+import type { NextRequest } from "next/server";
+import { brDay, clientIp, visitorHash } from "@/convex/lib/clicks";
+import { callConvex, clickSalt } from "@/lib/links-server";
+
+export async function closeGet<T>(path: string, timeoutMs = 8000): Promise<T> {
+  return callConvex<T>(path, { method: "GET" }, timeoutMs);
+}
+
+export async function closePost<T>(path: string, body: unknown, timeoutMs = 12000): Promise<T> {
+  return callConvex<T>(path, { method: "POST", body: JSON.stringify(body) }, timeoutMs);
+}
+
+/** Visitante pseudonimizado para rate limit público. O IP cru não sai da Vercel. */
+export async function closeVisitor(req: NextRequest): Promise<string | undefined> {
+  const salt = clickSalt();
+  if (!salt) return undefined;
+  const now = Date.now();
+  return visitorHash(clientIp(req.headers.get("x-forwarded-for"), req.headers.get("x-real-ip")), req.headers.get("user-agent") ?? "", brDay(now), salt);
+}
+
+export function closeError(error: unknown, fallback = "Não deu para falar com o checkout agora."): Response {
+  const message = error instanceof Error && error.message ? error.message : fallback;
+  return Response.json({ ok: false, error: message }, { status: 502, headers: { "Cache-Control": "no-store" } });
+}

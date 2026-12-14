@@ -5,6 +5,7 @@ import { internalMutation, internalQuery, query } from "./_generated/server";
 import type { DataModel, Doc, Id } from "./_generated/dataModel";
 import { profileTextOf } from "./lib/instagram";
 import { activeCompetitors } from "./lib/demoScope";
+import { formatBrl } from "./lib/catalog";
 import { isFoodNiche } from "./lib/niche";
 import { can } from "./lib/permissions";
 import {
@@ -43,8 +44,23 @@ export async function profileTextFor(db: GenericDatabaseReader<DataModel>, busin
     .query("knowledge")
     .withIndex("by_business", (q) => q.eq("businessId", businessId))
     .collect();
+  // Ravi Close: o catálogo vivo entra no texto de perfil — os agentes afirmam preço/estoque do que
+  // consta aqui (fonte única com o agente vendedor), nunca inventam nem repetem valor velho de post.
+  const catalogRows = await db
+    .query("catalogItems")
+    .withIndex("by_business_active", (q) => q.eq("businessId", businessId).eq("active", true))
+    .collect();
+  const catalogText = catalogRows
+    .slice(0, 40)
+    .map((item) => {
+      const price = item.priceCents === undefined ? "preço não informado" : `preço ${formatBrl(item.priceCents)}`;
+      const stock = item.stockQuantity === undefined ? "" : ` estoque ${item.stockQuantity}`;
+      return `${item.name}: ${price}, ${item.availability}.${stock} ${item.depositCents ? `sinal ${formatBrl(item.depositCents)}.` : ""}`;
+    })
+    .join(" ");
   // Resposta a avaliação (chat, Escuta, autonomia) pode usar a regra de atendimento (cortesia): M3.
-  return profileTextOf(business, knowledge.filter((k) => stillValid(k.text)), { serviceRules: true });
+  const base = profileTextOf(business, knowledge.filter((k) => stillValid(k.text)), { serviceRules: true });
+  return catalogText ? `${base} Catálogo vivo de vendas: ${catalogText}` : base;
 }
 
 /** Negócio pelo slug (padrão: a demo) — só se quem pergunta for membro dele; senão null. */

@@ -94,7 +94,20 @@ export function autoPublishFrom(autonomy: Autonomy, previous?: boolean): boolean
 // ---------- Ações do copiloto: o que pode rodar sozinho e o que pede confirmação dupla ----------
 
 /** Nunca executam sozinhas, seja qual for a autonomia (irreversíveis ou configuração). */
-export const NEVER_AUTO = new Set(["publicar_agora", "convidar_pessoa", "definir_autonomia", "ajustar_avisos", "definir_canal", "mudar_horario", "criar_oferta", "tirar_da_base", "desfazer"]);
+export const NEVER_AUTO = new Set([
+  "publicar_agora",
+  "convidar_pessoa",
+  "definir_autonomia",
+  "ajustar_avisos",
+  "definir_canal",
+  "mudar_horario",
+  "criar_oferta",
+  "tirar_da_base",
+  "desfazer",
+  // Ravi Close: fato de venda (preço/estoque) e cobrança sempre passam pelo cartão do dono.
+  "atualizar_catalogo",
+  "criar_checkout",
+]);
 /** Só mudam a memória do próprio copiloto: executam direto e avisam. */
 export const ALWAYS_AUTO = new Set(["lembrar_preferencia"]);
 

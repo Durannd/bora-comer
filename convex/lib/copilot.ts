@@ -118,6 +118,12 @@ export const TOOLS: ToolDef[] = [
     name: "diario_do_dia",
     description: "Diário de hoje do dono: o que tem disponível, o que acabou, eventos e clima (anotações de voz ou texto).",
   },
+  {
+    name: "catalogo_vivo",
+    description:
+      "Catálogo vivo da loja (Ravi Close): os itens vendáveis com preço atual, disponibilidade, estoque, sinal e ids. Consulte antes de falar de preço/disponibilidade de venda ou criar checkout; o que não está aqui você não sabe.",
+    parameters: obj({ ...page }),
+  },
   // Escrita: viram um cartão de confirmação para o dono (várias no mesmo turno viram UM cartão de lote),
   // ou executam direto quando a autonomia do dono permite aquele tipo (convex/lib/autonomy).
   {
@@ -196,6 +202,43 @@ export const TOOLS: ToolDef[] = [
     parameters: obj({ texto: str("Texto da anotação, nas palavras do dono (até 500 caracteres).") }, ["texto"]),
     write: true,
     perm: "diario_escrever",
+  },
+  {
+    name: "atualizar_catalogo",
+    description:
+      "Atualiza o catálogo vivo da loja com fato que o dono informou: item acabou, voltou, mudou preço/estoque/sinal/descrição. Se o item não existir, cria. Chame quando o dono disser 'acabou X', 'X voltou', 'X subiu para 35' ou 'entrou 20 unidades de X'. Use SÓ o que ele disse, sem completar dado inventado; faltou o preço num item novo, pergunte. Se o fato também vale para os posts ('acabou hoje'), chame registrar_no_diario junto, na mesma volta.",
+    parameters: obj(
+      {
+        nome: str("Nome do item como o dono falou."),
+        tipo: str("Tipo do item (só se ele disser).", ["produto", "servico"]),
+        preco_reais: { type: "NUMBER", description: "Preço novo em reais (ex.: 12,9 para R$ 12,90), só se o dono disse." },
+        disponibilidade: str("Disponibilidade.", ["disponivel", "acabou", "pausado"]),
+        estoque: int("Quantidade em estoque, só se o dono informou."),
+        sinal_reais: { type: "NUMBER", description: "Valor de sinal/entrada em reais, só se o dono informou." },
+        descricao: str("Descrição curta do item, só se o dono informou."),
+        observacao: str("O fato original dito pelo dono, curto."),
+      },
+      ["nome"],
+    ),
+    write: true,
+    perm: "catalogo_editar",
+  },
+  {
+    name: "criar_checkout",
+    description:
+      "Cria o checkout Solana Pay de um item disponível do catálogo vivo, com cotação CoinGecko e QR. Consulte catalogo_vivo antes e use o id ou o nome exato de lá. Chame quando o dono pedir um link de pagamento/checkout de um item ('cria um checkout do combo', 'manda o link de pagamento do smash').",
+    parameters: obj(
+      {
+        item_id: str("id do item (de catalogo_vivo)."),
+        nome: str("Nome do item, se não tiver o id."),
+        quantidade: int("Quantidade (1 a 20, padrão 1)."),
+        cobranca: str("Cobrar o valor total ou só o sinal.", ["total", "sinal"]),
+        origem: str("Origem da venda, ex.: whatsapp, instagram, bio, copiloto."),
+      },
+      [],
+    ),
+    write: true,
+    perm: "catalogo_editar",
   },
   // ---------- Leituras novas ----------
   {
@@ -755,6 +798,7 @@ export function buildSystemPrompt(
     'Antes de propor post ou ação, confira o que já foi feito (feito_recentemente). Se já existe, diga isso em vez de propor de novo, ex.: "A Nina já preparou esse roteiro ontem. Está em Posts". Quando o dono pedir um post sobre um assunto (ex.: "um post da noite de tecnologia"), chame criar_rascunho_post com esse assunto em `tema`: é um pedido novo, não repetição.',
     '"Qual o melhor horário para postar?" = chame melhores_horarios e cite o motivo e a fonte. Pedido para agendar/reagendar sem hora = consulte melhores_horarios e use a primeira sugestão no reagendar_post (diga qual escolheu).',
     "Diário do dia: o que o dono anotou hoje vale para posts e ações; promova o que está disponível e NUNCA sugira promover o que ele disse que acabou.",
+    "Catálogo vivo da loja: preço, estoque, sinal e disponibilidade de venda só vêm do catalogo_vivo; o que não está lá você não sabe, então não afirme nem estime. Quando o dono disser que um item acabou, voltou ou mudou de preço/estoque/sinal, chame atualizar_catalogo na hora com o que ele disse, sem completar dados que ele não deu; se o fato também vale para os posts do dia, chame registrar_no_diario junto. Pedido de link de pagamento/checkout de um item = criar_checkout, e o link pronto é o que a ferramenta devolve depois da confirmação.",
     // QA-B: mensagens ambíguas — esclarecer, resolver referência pela última resposta, fora do escopo.
     CLARIFY_RULES,
     // QA-A: pedidos que o modelo real respondia só com texto/oferta (eval tests/eval/bot-flows), sem cartão.
@@ -1071,6 +1115,8 @@ export function summarizeResult(name: string, result: unknown): string {
       return "listou o que você pode pedir";
     case "diario_do_dia":
       return `leu o diário de hoje (${n("anotacoes") ?? 0} anotações)`;
+    case "catalogo_vivo":
+      return `consultou o catálogo (${plural(n("total") ?? 0, "item", "itens")})`;
     default:
       return "consultou dados";
   }

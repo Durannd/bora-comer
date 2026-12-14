@@ -14,7 +14,8 @@ export const growthTables = {
     actionId: v.optional(v.id("actions")),
     label: v.string(),
     message: v.string(),
-    target: v.union(v.literal("whatsapp"), v.literal("exemplo")),
+    // "loja": o clique leva para a vitrine pública do Ravi Close (/loja/<storeSlug>), não para o WhatsApp.
+    target: v.union(v.literal("whatsapp"), v.literal("exemplo"), v.literal("loja")),
     active: v.boolean(),
     clicks: v.number(),
     createdBy: v.optional(v.id("users")),
@@ -43,6 +44,45 @@ export const growthTables = {
     .index("by_business_link", ["businessId", "linkId", "at"])
     .index("by_business_visitor", ["businessId", "visitor", "at"])
     .index("by_business_at", ["businessId", "at"]),
+
+  // Marcos do funil de aquisição/ativação (convex/funnel.ts). Privacy-safe como os cliques:
+  // sem IP, sem user-agent cru, sem e-mail — `visitor` (quando existir) é sempre um hash opaco e
+  // `props` só carrega tokens de campanha sanitizados (convex/lib/funnel). Retenção de 90 dias
+  // (funnel.purgeOld, mesmo cron dos cliques). businessId opcional porque `demo_enter` pode ser
+  // agregado sem amarrar a um negócio real — mas hoje todo evento leva o tenant (demo incluso).
+  funnelEvents: defineTable({
+    name: v.union(
+      v.literal("demo_enter"),
+      v.literal("business_created"),
+      v.literal("first_source_sync"),
+      v.literal("first_media_ready"),
+      v.literal("first_plan_created"),
+      v.literal("checkout_started"),
+      v.literal("sale_closed"),
+    ),
+    businessId: v.optional(v.id("businesses")),
+    // Reservado para eventos futuros com identidade pseudônima (HMAC diário, como linkClicks).
+    // Os marcos server-side de hoje NÃO preenchem: quem entra na demo já é deduplicado pela membership.
+    visitor: v.optional(v.string()),
+    device: v.optional(v.union(v.literal("mobile"), v.literal("desktop"), v.literal("outro"))),
+    day: v.string(), // brDay, igual aos cliques
+    at: v.number(),
+    // Props pequenas e sanitizadas: tokens de campanha (nunca valores livres com PII) e passo do funil.
+    // Nada de e-mail, nome, IP ou user-agent.
+    props: v.optional(
+      v.object({
+        utm_source: v.optional(v.string()),
+        utm_medium: v.optional(v.string()),
+        utm_campaign: v.optional(v.string()),
+        referrerDomain: v.optional(v.string()),
+        step: v.optional(v.string()),
+      }),
+    ),
+  })
+    .index("by_name_at", ["name", "at"])
+    .index("by_business_at", ["businessId", "at"])
+    // Idempotência dos marcos (um de cada nome por negócio) e linha do tempo do tenant.
+    .index("by_business_name", ["businessId", "name"]),
 
   // Alerta de avaliação negativa nova (idempotente por sinal).
   alerts: defineTable({

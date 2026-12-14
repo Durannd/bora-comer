@@ -3,7 +3,7 @@
 import { v } from "convex/values";
 import { internalMutation, mutation, type MutationCtx } from "./_generated/server";
 import { requireOpsToken } from "./lib/protect";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { DEMO_SLUG } from "./businesses";
 import { pseudonymize } from "./lib/text";
 import { simulateMetrics } from "./lib/learning";
@@ -206,6 +206,53 @@ export const refreshDemoRealOps = internalMutation({
   },
 });
 
+/**
+ * Migração não-destrutiva da demo já existente: abre a vitrine do Ravi Close, grava a carteira fictícia
+ * de devnet e semeia o catálogo SOMENTE quando o campo/item não existe. Não reativa loja desligada de
+ * propósito, não sobrescreve carteira e não apaga pedidos/conversas. Uso: `npx convex run --prod seed:ensureCloseDemoOps`.
+ */
+export const ensureCloseDemoOps = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const demo = await demoBusiness(ctx);
+    const now = Date.now();
+    const patch: Partial<Pick<Doc<"businesses">, "storeSlug" | "storeActive" | "salesWallet">> = {};
+    if (demo.storeSlug === undefined) patch.storeSlug = DEMO_SLUG;
+    if (demo.storeActive === undefined) patch.storeActive = true;
+    if (!demo.salesWallet) {
+      patch.salesWallet = {
+        address: "Gv7kWrFVQULt5Uze8earpV751Gqo5UoyHwMjTHvG7by7",
+        cluster: "devnet" as const,
+        connectedBy: "manual" as const,
+        token: "SOL" as const,
+        updatedAt: now,
+      };
+    }
+    if (Object.keys(patch).length) await ctx.db.patch(demo._id, patch);
+
+    const rows = await ctx.db
+      .query("catalogItems")
+      .withIndex("by_business_updated", (q) => q.eq("businessId", demo._id))
+      .collect();
+    const key = (name: string) => name.trim().toLowerCase();
+    let catalogInserted = 0;
+    for (const item of CLOSE_DEMO_CATALOG) {
+      if (rows.some((row) => key(row.name) === key(item.name))) continue;
+      await ctx.db.insert("catalogItems", {
+        businessId: demo._id,
+        ...item,
+        currency: "BRL",
+        source: "seed",
+        active: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+      catalogInserted += 1;
+    }
+    return { businessId: demo._id, patched: Object.keys(patch), catalogInserted, catalogTotal: rows.length + catalogInserted };
+  },
+});
+
 /** Mesmo reset pelo terminal: `npx convex run seed:resetDemoOps`. */
 export const resetDemoOps = internalMutation({
   args: {},
@@ -248,6 +295,26 @@ const DEMO_TABLES = [
   "copilotJobs",
 ] as const;
 
+type CloseCatalogSeed = {
+  name: string;
+  kind: "produto" | "servico";
+  description: string;
+  priceCents: number;
+  unit: string;
+  availability: "disponivel" | "acabou" | "pausado";
+  stockQuantity: number;
+};
+
+// Catálogo vivo da demo do Ravi Close: usado tanto no seed completo quanto na migração idempotente
+// de demos já existentes em produção (sem resetar/apagar nada).
+const CLOSE_DEMO_CATALOG: CloseCatalogSeed[] = [
+  { name: "Smash duplo", kind: "produto" as const, description: "Dois smashs, queijo, picles e molho da casa no brioche.", priceCents: 3200, unit: "un", availability: "disponivel" as const, stockQuantity: 24 },
+  { name: "Burger de costela", kind: "produto" as const, description: "Costela desfiada, queijo e maionese defumada.", priceCents: 4200, unit: "un", availability: "disponivel" as const, stockQuantity: 16 },
+  { name: "Batata rústica", kind: "produto" as const, description: "Porção crocante com sal de páprica.", priceCents: 1800, unit: "porção", availability: "disponivel" as const, stockQuantity: 30 },
+  { name: "Milkshake de doce de leite", kind: "produto" as const, description: "Milkshake cremoso com doce de leite artesanal.", priceCents: 2200, unit: "400 ml", availability: "disponivel" as const, stockQuantity: 12 },
+  { name: "Burger vegetariano", kind: "produto" as const, description: "Burger de grão-de-bico com queijo e maionese da casa.", priceCents: 3400, unit: "un", availability: "acabou" as const, stockQuantity: 0 },
+];
+
 export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
   {
     const existing = await ctx.db
@@ -286,6 +353,15 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
           await ctx.db.delete(row._id);
         }
       }
+      // Ravi Close: as tabelas do comércio não têm índice "by_business" simples — cada uma sai pela
+      // varredura do próprio índice de tenant. Pedidos/conversas da demo são todos de exemplo: nada fica.
+      // (priceCache é cache global de cotação, sem businessId: não entra aqui.)
+      for (const row of await ctx.db.query("catalogItems").withIndex("by_business_updated", (q) => q.eq("businessId", id)).collect()) await ctx.db.delete(row._id);
+      for (const row of await ctx.db.query("catalogEvents").withIndex("by_business_day", (q) => q.eq("businessId", id)).collect()) await ctx.db.delete(row._id);
+      for (const row of await ctx.db.query("salesOrders").withIndex("by_business_created", (q) => q.eq("businessId", id)).collect()) await ctx.db.delete(row._id);
+      for (const row of await ctx.db.query("salesOrderEvents").withIndex("by_business_at", (q) => q.eq("businessId", id)).collect()) await ctx.db.delete(row._id);
+      for (const row of await ctx.db.query("salesConversations").withIndex("by_business_updated", (q) => q.eq("businessId", id)).collect()) await ctx.db.delete(row._id);
+      for (const row of await ctx.db.query("salesMessages").withIndex("by_business_created", (q) => q.eq("businessId", id)).collect()) await ctx.db.delete(row._id);
       // Conversas do copiloto dos convidados também saem (são só da demo).
       const threads = await ctx.db
         .query("chatThreads")
@@ -310,6 +386,17 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
       // Página pública /n/bora-comer no ar desde o começo (mostra o GEO/AEO na demo; fora do sitemap e com noindex).
       publicSlug: DEMO_SLUG,
       publicPageActive: true,
+      // Vitrine do Ravi Close /loja/bora-comer também no ar: namespace próprio, independente da página /n/.
+      storeSlug: DEMO_SLUG,
+      storeActive: true,
+      // Carteira FICTÍCIA de devnet: a demo vende de verdade, mas em SOL de teste que não vale nada.
+      salesWallet: {
+        address: "Gv7kWrFVQULt5Uze8earpV751Gqo5UoyHwMjTHvG7by7",
+        cluster: "devnet" as const,
+        connectedBy: "manual" as const,
+        token: "SOL" as const,
+        updatedAt: now,
+      },
       createdAt: now,
       name: "Bora Comer",
       niche: "hamburgueria artesanal",
@@ -395,6 +482,19 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
       { kind: "historia", text: "Começou em 2022 como food truck na Praça 29 de Março, no Mercês" },
     ];
     for (const k of knowledge) await ctx.db.insert("knowledge", { businessId, ...k, createdAt: now });
+
+    // Catálogo vivo usado pelo Ravi Close: fatos comerciais atuais, separados das promessas de marketing.
+    for (const item of CLOSE_DEMO_CATALOG) {
+      await ctx.db.insert("catalogItems", {
+        businessId,
+        ...item,
+        currency: "BRL",
+        source: "seed",
+        active: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
 
     // Histórico de posts já publicados, com métricas, para o loop de aprendizado ter base desde o início.
     const HISTORY = [

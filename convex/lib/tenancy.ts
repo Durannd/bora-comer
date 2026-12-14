@@ -96,6 +96,16 @@ export function requireRole(tenant: Pick<Tenant, "role">, roles?: Role[], perm?:
     throw new ConvexError(perm ? deniedMessage(tenant.role, perm) : roleDenied(tenant.role, allowed));
 }
 
+/**
+ * Catálogo/checkout do Ravi Close: a capacidade `catalogo_editar` decide quem entra (dono, equipe,
+ * operação e — propositalmente — convidado). A exceção do convidado vale só na demo: se sobrar uma
+ * membership convidada legada num negócio real, ela não vira brecha de escrita comercial.
+ */
+export function requireCatalogEditor(tenant: Pick<Tenant, "role" | "business">): void {
+  requireRole(tenant, undefined, "catalogo_editar");
+  if (tenant.role === "convidado" && !tenant.business.isDemo) throw new ConvexError(deniedMessage(tenant.role, "catalogo_editar"));
+}
+
 /** Guarda de id cruzado: o documento precisa existir e ser do negócio verificado. */
 export async function requireOwned<T extends TenantTable>(
   ctx: DbCtx,

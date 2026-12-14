@@ -27,4 +27,15 @@ crons.interval("pautas-vencidas", { hours: 1 }, internal.trends.expireStale, {})
 
 crons.interval("vigia-execucoes", { minutes: 10 }, internal.scheduled.watchdog, {});
 
+// Marcos de ativação do funil (fonte sincronizada, mídia pronta, primeiro plano): derive-and-persist
+// idempotente a cada hora — em vez de instrumentar ingest/mídia/plano no ponto de escrita (ver convex/funnel.ts).
+crons.interval("funil-marcos-ativacao", { hours: 1 }, internal.funnel.syncAllMilestones, {});
+
+// Ravi Close: verifica pagamentos pendentes mesmo se o comprador fechar a página. Com a página aberta,
+// o polling do próprio checkout confirma em segundos; este fundo é só rede de segurança e por isso fica
+// em 5 min para não virar custo fixo de free tier. verifyOrder limita re-checagem por pedido. E expira checkouts Solana abertos — o índice por status+expiresAt faz a rodada
+// sem vencidos quase não ler nada. Os dois respeitam DISABLE_CRONS no corpo (dev não duplica RPC/uso).
+crons.interval("ravi-close-verificar", { minutes: 5 }, internal.close.verifyOpenBatch, {});
+crons.interval("ravi-close-expirar", { minutes: 15 }, internal.close.expireStale, {});
+
 export default crons;

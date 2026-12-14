@@ -83,6 +83,8 @@
   --area-estudio-bright: #f472b6;
   --area-inteligencia: #2f7d4f;
   --area-inteligencia-bright: #4cc383;
+  --area-vendas: #7c3aed;
+  --area-vendas-bright: #a78bfa;
   --area-copiloto: #1d6fa5;
   --area-copiloto-bright: #60b4ec;
   --area-ajustes: #6b5d52;
@@ -136,6 +138,7 @@
   --color-area-reputacao: var(--area-reputacao);
   --color-area-estudio: var(--area-estudio);
   --color-area-inteligencia: var(--area-inteligencia);
+  --color-area-vendas: var(--area-vendas);
   --color-area-copiloto: var(--area-copiloto);
   --color-area-ajustes: var(--area-ajustes);
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
@@ -301,6 +304,10 @@ html {
 [data-section="inteligencia"] {
   --area: var(--area-inteligencia);
   --area-bright: var(--area-inteligencia-bright);
+}
+[data-section="vendas"] {
+  --area: var(--area-vendas);
+  --area-bright: var(--area-vendas-bright);
 }
 [data-section="copiloto"] {
   --area: var(--area-copiloto);

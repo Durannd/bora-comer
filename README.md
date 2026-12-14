@@ -6,6 +6,61 @@ O Ravi cuida das redes sociais e da reputação de um pequeno comércio: lê as 
 
 **No ar:** https://ravi-social.vercel.app · **Hack Brasil 2026**, trilha Logística e automação · [Licença MIT](LICENSE)
 
+## Ravi Close — feature nova do Long Tail Hackathon
+
+**Built after December 1, 2026 / Construída a partir de 1º/12/2026** para a trilha **AI Agents** do Long Tail Hackathon (CoinGecko API × Solana). O Ravi Close fecha o loop que faltava no produto: marketing → conversa → checkout → confirmação onchain → recibo → atribuição de receita.
+
+A dor não é “aceitar cripto”. É perder venda por demora/follow-up e não saber qual post, link ou conversa virou dinheiro. Solana é o trilho de liquidação programável; o produto é fechamento e atribuição de vendas.
+
+### Fluxo implementado
+
+1. O dono mantém um **catálogo vivo** com preço, disponibilidade, estoque, sinal e duração.
+2. Pelo copiloto, ele pode dizer “o burger vegetariano acabou” ou “a batata baixou para 15”. A frase vira cartão de confirmação; só depois do clique o sistema grava `catalogItems` e o audit trail `catalogEvents`.
+3. A vitrine pública `/loja/[slug]` mostra apenas fatos ativos do catálogo.
+4. O comprador pode perguntar ao agente público antes de comprar. O agente recebe somente fatos atuais do catálogo, e um detector server-side descarta resposta com preço/disponibilidade inventados.
+5. O comprador escolhe item, quantidade e total/sinal. O backend cria pedido com código aleatório e referência Solana única.
+6. A cotação BRL → SOL/USDC é buscada na CoinGecko no servidor, com cache curto, endpoint e timestamp copiados no pedido.
+7. `/checkout/[code]` mostra QR/link **Solana Pay**. Não há custódia: o pagamento vai direto para o endereço público da carteira do negócio.
+8. A verificação consulta Solana RPC e só marca `pago` se a transação tiver referência única, destinatário correto, mint correto quando houver e valor em unidades-base maior ou igual ao esperado.
+9. O recibo mostra assinatura, valor, cotação, fonte e horário. `/vendas` mostra receita, conversão e atribuição por canal, UTM, link rastreado, post e conversa.
+10. Se houver estoque, a venda confirmada decrementa o item; ao zerar, ele vira `acabou` e o agente público para de oferecê-lo.
+
+### Demo, telas e prova onchain
+
+- [Vídeo demo de 29 segundos, sem áudio e com legendas](docs/hackathon/ravi-close-demo.mp4)
+- Transação real de teste na Solana devnet: [`4wfhrpYFPKRbNFrSuVbD8AwsEGPcypk4KHypydQctXhCMoTpBQE1XS2vRG5yKCGaxyjvmXrd3jhZBndFqrzdRk1R`](https://explorer.solana.com/tx/4wfhrpYFPKRbNFrSuVbD8AwsEGPcypk4KHypydQctXhCMoTpBQE1XS2vRG5yKCGaxyjvmXrd3jhZBndFqrzdRk1R?cluster=devnet) — checkout de R$ 18,00 convertido para 0,054277358 SOL e confirmado pelo backend antes de marcar `pago`.
+
+| Vitrine e catálogo vivo | Checkout Solana Pay |
+|---|---|
+| ![Vitrine pública do Ravi Close](docs/hackathon/ravi-close-vitrine.png) | ![Checkout com QR Solana Pay e atribuição CoinGecko](docs/hackathon/ravi-close-checkout.png) |
+
+| Painel do dono | Mobile |
+|---|---|
+| ![Painel de vendas com estoque e atribuição](docs/hackathon/ravi-close-dono.png) | ![Vitrine mobile](docs/hackathon/ravi-close-mobile.png) |
+
+### How the CoinGecko API is used / Como a CoinGecko API é usada
+
+- `onchain/simple/networks/solana/token_price/{address}` para preço de SOL wrapper/USDC em pools Solana, com liquidez/volume/timestamp quando disponível.
+- `simple/price` para `solana,usd-coin` em `usd,brl`, usado como câmbio de referência BRL e fallback.
+- Chaves Demo/Pro ficam somente no Convex (`COINGECKO_API_KEY`, `COINGECKO_KEY_TYPE`), nunca no navegador nem no repositório.
+- O pedido copia taxa, endpoint, timestamp, expiração, fonte e flag `quoteStale`; cotação velha ou indisponível não vira preço inventado.
+- O checkout e o recibo mostram “dados por CoinGecko API” junto da cotação.
+
+### How Solana is used / Como Solana é usada
+
+- O negócio conecta ou cola somente o **endereço público** da carteira; o Ravi nunca pede seed/private key.
+- Cada pedido recebe referência aleatória de 32 bytes e uma URL/QR Solana Pay com recipient, amount, reference, label e message; para USDC inclui o mint SPL, para SOL usa transferência nativa.
+- Cluster configurável: devnet para demo/teste e mainnet para operação real.
+- Verificação server-side com `getSignaturesForAddress(reference)` e `getTransaction` `jsonParsed`, validando `meta.err`, account keys, destinatário, mint quando houver e delta em unidades-base.
+- Um cron revalida pagamentos pendentes e outro expira pedidos vencidos, liberando estoque reservado.
+
+Arquivos principais: `convex/lib/solana.ts`, `convex/lib/coingecko.ts`, `convex/close.ts`, `convex/salesAgent.ts`, `app/loja/[slug]`, `app/checkout/[code]` e `app/vendas`.
+
+### Preparado para o Brasil real
+
+O MVP do hackathon usa pagamento direto em SOL/USDC porque é verificável onchain sem depender de aprovação comercial externa. Para produção no Brasil, a arquitetura é multi-rail: o comprador poderá pagar por Pix/cartão e um parceiro de pagamentos/onramp liquidará em USDC na carteira Solana do negócio. O Ravi continuará sem custódia e sem virar exchange.
+
+
 ## Teste em 3 passos
 
 1. Abra https://ravi-social.vercel.app e toque em **Ver a demo**. Não precisa de cadastro.

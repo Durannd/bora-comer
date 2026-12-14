@@ -17,6 +17,9 @@ import { internalAction, internalMutation, internalQuery, type ActionCtx, type M
 import type { DataModel, Doc, Id } from "./_generated/dataModel";
 import type { GenericDatabaseReader } from "convex/server";
 import { listActions } from "./actions";
+import { applyCatalogFact, bestCatalogMatch, listCatalog } from "./catalog";
+import { createCheckoutForItem } from "./close";
+import { formatBrl } from "./lib/catalog";
 import { listData as listCompetitors } from "./competitors";
 import { workSavedData } from "./impact";
 import { listData as listInsights } from "./insights";
@@ -1003,6 +1006,40 @@ const KNOWLEDGE_LABEL: Record<string, string> = { oferta: "oferta", fato: "fato"
 
 type DbReader = GenericDatabaseReader<DataModel>;
 
+// ---------- Ravi Close: catálogo vivo e checkout (copiado do hackathon, na arquitetura da main) ----------
+
+async function catalogRowsFor(db: DbReader, businessId: Id<"businesses">): Promise<Doc<"catalogItems">[]> {
+  return db
+    .query("catalogItems")
+    .withIndex("by_business_updated", (q) => q.eq("businessId", businessId))
+    .take(200);
+}
+
+/** Item do catálogo pelos argumentos do modelo: id exato ou o nome casado no servidor (nunca texto solto). */
+async function catalogItemFromArgs(
+  db: DbReader,
+  businessId: Id<"businesses">,
+  args: Record<string, unknown>,
+): Promise<Doc<"catalogItems"> | null> {
+  const rows = await catalogRowsFor(db, businessId);
+  const rawId = typeof args.item_id === "string" ? args.item_id : "";
+  const id = rawId ? db.normalizeId("catalogItems", rawId) : null;
+  if (id) {
+    const found = await db.get(id);
+    if (found?.businessId === businessId) return found;
+  }
+  const name = typeof args.nome === "string" ? args.nome : "";
+  return name ? bestCatalogMatch(rows, name) : null;
+}
+
+/** Reais em número do modelo → centavos; fora da faixa é erro legível, nunca correção silenciosa. */
+function reaisToCents(value: unknown, label: string): number | undefined | { erro: string } {
+  if (value === undefined || value === null || value === "") return undefined;
+  const n = typeof value === "number" ? value : Number(String(value).replace(",", "."));
+  if (!Number.isFinite(n) || n < 0 || n > 1000000) return { erro: `${label} inválido` };
+  return Math.round(n * 100);
+}
+
 /** Começo do erro de Reel sem vídeo (aprovar/publicar): no canal vira a prévia que gera o vídeo (QA-A). */
 const REEL_VIDEO_MISSING = "o vídeo do Reel ainda não foi gerado";
 const REEL_RENDER_REQUESTED = "esse Reel ainda não tinha vídeo, então pedi para gerar agora";
@@ -1426,6 +1463,69 @@ async function describeWrite(
       if (!(tipo in KNOWLEDGE_LABEL)) return { erro: "tipo inválido (oferta, fato, nao_fazer, historia)" };
       if (!texto) return { erro: "texto vazio" };
       return { label: `Adicionar à base de conhecimento (${KNOWLEDGE_LABEL[tipo]}): “${texto}”`, args: { tipo, texto } };
+    }
+    case "atualizar_catalogo": {
+      // Defesa em profundidade além da capacidade: convidado só mexe no catálogo da loja de demonstração
+      // (membro convidado de negócio real não existe mais, mas o papel legado não pode virar brecha).
+      if (role === "convidado" && !(await db.get(businessId))?.isDemo) return { erro: deniedMessage(role, "catalogo_editar"), final: true };
+      const nome = s("nome").slice(0, 90);
+      if (!nome) return { erro: "nome do item vazio; pergunte qual item mudou" };
+      const tipoRaw = s("tipo");
+      const tipo = tipoRaw === "servico" ? "servico" : tipoRaw === "produto" ? "produto" : undefined;
+      const disponibilidadeRaw = s("disponibilidade");
+      const disponibilidade = ["disponivel", "acabou", "pausado"].includes(disponibilidadeRaw)
+        ? (disponibilidadeRaw as "disponivel" | "acabou" | "pausado")
+        : undefined;
+      // Revalidação no clique: os args já montados trazem preco_centavos/sinal_centavos (não os *_reais
+      // do modelo); os dois caminhos precisam produzir o mesmo cartão (tests/copilot-write-idempotence).
+      const asReais = (cents: unknown) => (typeof cents === "number" ? cents / 100 : undefined);
+      const preco = reaisToCents(args.preco_reais ?? asReais(args.preco_centavos), "preço");
+      if (preco && typeof preco === "object") return { erro: preco.erro };
+      const sinal = reaisToCents(args.sinal_reais ?? asReais(args.sinal_centavos), "sinal");
+      if (sinal && typeof sinal === "object") return { erro: sinal.erro };
+      const estoque = args.estoque === undefined ? undefined : Math.round(Number(args.estoque));
+      if (estoque !== undefined && (!Number.isFinite(estoque) || estoque < 0 || estoque > 100000)) return { erro: "estoque inválido" };
+      const descricao = s("descricao").slice(0, 320) || undefined;
+      const observacao = s("observacao").slice(0, 240) || undefined;
+      if (preco === undefined && sinal === undefined && estoque === undefined && !disponibilidade && !descricao)
+        return { erro: "faltou o que mudou: preço, estoque, disponibilidade, sinal ou descrição; pergunte ao dono" };
+      const existing = await catalogItemFromArgs(db, businessId, { nome });
+      const out = {
+        nome: existing?.name ?? nome,
+        ...(tipo ? { tipo } : {}),
+        ...(preco !== undefined ? { preco_centavos: preco } : {}),
+        ...(sinal !== undefined ? { sinal_centavos: sinal } : {}),
+        ...(estoque !== undefined ? { estoque } : {}),
+        ...(disponibilidade ? { disponibilidade } : {}),
+        ...(descricao ? { descricao } : {}),
+        ...(observacao ? { observacao } : {}),
+      };
+      const changes = [
+        preco !== undefined ? `preço ${formatBrl(preco)}` : "",
+        sinal !== undefined ? `sinal ${formatBrl(sinal)}` : "",
+        estoque !== undefined ? `estoque ${estoque}` : "",
+        disponibilidade ? `disponibilidade ${disponibilidade === "disponivel" ? "disponível" : disponibilidade}` : "",
+        descricao ? "descrição atualizada" : "",
+      ].filter(Boolean);
+      return { label: `${existing ? "Atualizar" : "Criar"} no catálogo: “${short(out.nome, 90)}” · ${changes.join("; ")}`, args: out };
+    }
+    case "criar_checkout": {
+      if (role === "convidado" && !(await db.get(businessId))?.isDemo) return { erro: deniedMessage(role, "catalogo_editar"), final: true };
+      const item = await catalogItemFromArgs(db, businessId, args);
+      if (!item) return { erro: "item não encontrado; consulte catalogo_vivo e use o nome ou id retornado" };
+      if (!item.active || item.availability !== "disponivel") return { erro: `“${item.name}” não está disponível agora` };
+      if (!item.priceCents) return { erro: `“${item.name}” está sem preço cadastrado` };
+      const business = await db.get(businessId);
+      if (!business?.salesWallet) return { erro: "a carteira Solana do negócio ainda não está conectada em Vendas", final: true };
+      const quantidade = Math.max(1, Math.min(20, Math.round(Number(args.quantidade ?? 1))));
+      if (item.stockQuantity !== undefined && item.stockQuantity < quantidade) return { erro: `estoque insuficiente: restam ${item.stockQuantity}` };
+      const cobranca = args.cobranca === "sinal" && item.depositCents ? "sinal" : "total";
+      const origem = s("origem").slice(0, 40) || "copiloto";
+      const cents = cobranca === "sinal" ? item.depositCents! * quantidade : item.priceCents * quantidade;
+      return {
+        label: `Criar checkout de ${quantidade} × “${short(item.name, 80)}” por ${formatBrl(cents)} em ${business.salesWallet.token ?? "USDC"} na Solana`,
+        args: { item_id: item._id, quantidade, cobranca, origem },
+      };
     }
     case "adicionar_ao_plano": {
       const id = db.normalizeId("visibilityRuns", s("medicao_id"));
@@ -2004,6 +2104,38 @@ async function executeWrite(
         createdAt: Date.now(),
       });
       return "item adicionado à base de conhecimento";
+    }
+    case "atualizar_catalogo": {
+      // Fato auditável (catalogEvents): o comprador e a vitrine passam a responder com ele na hora.
+      const result = await applyCatalogFact(ctx, {
+        businessId,
+        userId,
+        actor: "copilot",
+        name: args.nome as string,
+        kind: args.tipo as "produto" | "servico" | undefined,
+        priceCents: args.preco_centavos as number | undefined,
+        depositCents: args.sinal_centavos as number | undefined,
+        stockQuantity: args.estoque as number | undefined,
+        availability: args.disponibilidade as "disponivel" | "acabou" | "pausado" | undefined,
+        description: args.descricao as string | undefined,
+        eventText: (args.observacao as string | undefined) ?? `Atualização de ${args.nome} informada pelo dono`,
+      });
+      return result.created ? `item criado no catálogo vivo: ${result.item.name}` : `catálogo vivo atualizado: ${result.item.name}`;
+    }
+    case "criar_checkout": {
+      const item = await ctx.db.get(args.item_id as Id<"catalogItems">);
+      const business = await ctx.db.get(businessId);
+      if (!item || item.businessId !== businessId || !business) throw new ConvexError("item não encontrado");
+      const order = await createCheckoutForItem(ctx, {
+        business,
+        item,
+        quantity: args.quantidade as number,
+        chargeType: args.cobranca as "total" | "sinal",
+        sourceChannel: args.origem as string,
+        createdBy: userId,
+      });
+      const site = (process.env.APP_URL || process.env.SITE_URL || "").replace(/\/+$/, "");
+      return `checkout criado: ${site}/checkout/${order.code}; a cotação CoinGecko e o QR ficam prontos em instantes`;
     }
     case "adicionar_ao_plano": {
       const run = (await ctx.db.get(args.medicao_id as Id<"visibilityRuns">))!;
@@ -3557,6 +3689,7 @@ const READERS = {
   recentWork: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => recentWorkData(ctx, b, v.userId),
   jobs: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => jobsData(ctx, b, v.userId),
   diary: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => diaryFor(ctx, b, v),
+  catalog: (ctx: QueryCtx, b: Id<"businesses">) => listCatalog(ctx, b, false),
   media: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => libraryRows(ctx, b, v.userId),
   workOrders: (ctx: QueryCtx, b: Id<"businesses">) =>
     ctx.db
@@ -4140,6 +4273,27 @@ async function runReadTool(
         clima: tags.clima ?? null,
         regra: "promova o que está disponível; NUNCA sugira promover o que acabou",
         textos: rows.slice(-5).map((e) => ({ tipo: e.kind, texto: short(e.text, 240) })),
+      };
+    }
+    case "catalogo_vivo": {
+      const rows: Doc<"catalogItems">[] = await read("catalog");
+      const { slice, ...meta } = paginate(rows, args, 15);
+      return {
+        ...meta,
+        regra: "estes são os únicos fatos atuais de preço/estoque/disponibilidade de venda; se algo não está aqui, não afirme; quem compra na loja lê só daqui",
+        itens: slice.map((item) => ({
+          id: item._id,
+          nome: item.name,
+          tipo: item.kind,
+          descricao: short(item.description ?? "", 180) || null,
+          preco: item.priceCents === undefined ? null : formatBrl(item.priceCents),
+          preco_centavos: item.priceCents ?? null,
+          unidade: item.unit ?? null,
+          disponibilidade: item.availability,
+          estoque: item.stockQuantity ?? null,
+          sinal_centavos: item.depositCents ?? null,
+          duracao_minutos: item.durationMinutes ?? null,
+        })),
       };
     }
     case "economia_de_trabalho": {

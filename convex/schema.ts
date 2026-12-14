@@ -9,6 +9,7 @@ import { direcaoValidator } from "./lib/direcao";
 import { aspectValidator, slideValidator } from "./lib/slides";
 import { brandKitValidator, reelBrandValidator } from "./lib/contracts/brand";
 import { growthTables } from "./tables/growth";
+import { commerceTables } from "./tables/commerce";
 import { opsTables } from "./tables/ops";
 
 export const sourceValidator = v.union(
@@ -132,6 +133,21 @@ export default defineSchema({
     // Página pública /n/<publicSlug> (GEO/AEO): slug gerado do nome, único; só aparece com publicPageActive.
     publicSlug: v.optional(v.string()),
     publicPageActive: v.optional(v.boolean()),
+    // Vitrine pública do Ravi Close em /loja/<storeSlug>: namespace e flag PRÓPRIOS, independentes da
+    // página /n/ — o texto do slug pode até coincidir, mas ligar uma não liga a outra.
+    storeSlug: v.optional(v.string()),
+    storeActive: v.optional(v.boolean()),
+    // Carteira Solana do negócio (só endereço público — nunca há chave privada no Ravi). O pagamento
+    // do checkout vai direto para ela; `token` é o ativo preferido da cobrança.
+    salesWallet: v.optional(
+      v.object({
+        address: v.string(),
+        cluster: v.union(v.literal("mainnet"), v.literal("devnet")),
+        connectedBy: v.union(v.literal("manual"), v.literal("wallet")),
+        token: v.optional(v.union(v.literal("SOL"), v.literal("USDC"))),
+        updatedAt: v.number(),
+      }),
+    ),
     // F3 (QA O-02): o que ficou "a confirmar" no perfil conversado (palpite do "Não sei" ou dedução do modelo).
     // Fica fora dos posts, da página pública e da trava até o dono confirmar em Ajustes.
     profilePending: v.optional(
@@ -150,7 +166,9 @@ export default defineSchema({
   })
     .index("by_slug", ["slug"])
     .index("by_demo", ["isDemo"])
-    .index("by_public_slug", ["publicSlug"]),
+    .index("by_public_slug", ["publicSlug"])
+    // EXCEÇÃO documentada (mesmo regime de by_public_slug): o slug da vitrine chega anônimo na loja.
+    .index("by_store_slug", ["storeSlug"]),
 
   competitors: defineTable({
     businessId: v.id("businesses"),
@@ -303,7 +321,10 @@ export default defineSchema({
     delegatedByUserId: v.optional(v.id("users")),
     // Nutrição dos seguidores (convex/lib/nurture): etapa do funil da série semanal.
     etapa: v.optional(etapaValidator),
-  }).index("by_business", ["businessId", "priority"]),
+  })
+    .index("by_business", ["businessId", "priority"])
+    // Funil de ativação (convex/funnel): primeiro plano criado, derivado em ordem cronológica.
+    .index("by_business_created", ["businessId", "createdAt"]),
 
   media: defineTable({
     businessId: v.id("businesses"),
@@ -348,6 +369,8 @@ export default defineSchema({
   })
     .index("by_business", ["businessId", "createdAt"])
     .index("by_status", ["status", "createdAt"])
+    // Funil de ativação (convex/funnel): primeira mídia pronta do negócio.
+    .index("by_business_status", ["businessId", "status", "createdAt"])
     .index("by_storage", ["storageId"]),
 
   posts: defineTable({
@@ -971,7 +994,9 @@ export default defineSchema({
     finishedAt: v.optional(v.number()),
   })
     .index("by_business", ["businessId", "startedAt"])
-    .index("by_status", ["status", "startedAt"]),
+    .index("by_status", ["status", "startedAt"])
+    // Funil de ativação (convex/funnel): primeira coleta com status "ok" do negócio.
+    .index("by_business_status", ["businessId", "status", "startedAt"]),
 
   // Nota e volume por canal a cada coleta, para mostrar a evolução da reputação.
   reputationSnapshots: defineTable({
@@ -1034,6 +1059,9 @@ export default defineSchema({
 
   // Agente B: links rastreados, alertas e lotes de aprovação (convex/tables/growth.ts).
   ...growthTables,
+
+  // Ravi Close: catálogo vivo, checkout Solana e conversa do comprador (convex/tables/commerce.ts).
+  ...commerceTables,
 
   // Agente A: ordens de serviço operacionais (convex/tables/ops.ts).
   ...opsTables,

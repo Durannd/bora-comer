@@ -11,10 +11,25 @@ import type { Capability } from "./lib/permissions";
 import { DUPLICATE_WINDOW_MS, isDemoBrand, recentDuplicate, sanitizeTone } from "./lib/onboardingProfile";
 import { roleValidator } from "./schema";
 import { seedDemo } from "./seed";
+import { insertFunnelEvent } from "./funnel";
+import { sanitizeAcquisition } from "./lib/funnel";
 
 const rolesArg = v.optional(v.array(roleValidator));
 // Capacidade exigida (validada contra a lista de convex/lib/permissions).
 const permArg = v.optional(v.string());
+
+// Pacote de aquisição capturado no cliente (sessionStorage, sem PII — ver lib/acquisition.ts).
+// Tudo opcional e só tokens; o servidor sanitiza de novo antes de gravar — o cliente nunca é confiável.
+// `ref` é aceito aqui porque o cliente captura, mas o funil não usa (ainda): sanitizeAcquisition descarta.
+const acquisitionArg = v.optional(
+  v.object({
+    utm_source: v.optional(v.string()),
+    utm_medium: v.optional(v.string()),
+    utm_campaign: v.optional(v.string()),
+    ref: v.optional(v.string()),
+    referrerDomain: v.optional(v.string()),
+  }),
+);
 
 /** Usuário logado (ou null). Nunca devolve dados de outra pessoa. */
 export const me = query({
@@ -53,8 +68,8 @@ export const myBusinesses = query({
  * (publica de verdade no Instagram da demo); sessão anônima legada continua convidada.
  */
 export const joinDemo = mutation({
-  args: {},
-  handler: async (ctx): Promise<Id<"businesses">> => {
+  args: { acquisition: acquisitionArg },
+  handler: async (ctx, args): Promise<Id<"businesses">> => {
     const userId = await requireUser(ctx);
     const user = await ctx.db.get(userId);
     if (!user || !isDemoUser(user)) throw new ConvexError("A demo é só para visitantes. Sua conta usa o seu próprio negócio.");
@@ -78,7 +93,12 @@ export const joinDemo = mutation({
       .withIndex("by_business_user", (q) => q.eq("businessId", demo._id).eq("userId", userId))
       .unique();
     const role = user.isAnonymous ? "convidado" : "equipe";
-    if (!existing) await ctx.db.insert("memberships", { userId, businessId: demo._id, role, createdAt: Date.now() });
+    if (!existing) {
+      await ctx.db.insert("memberships", { userId, businessId: demo._id, role, createdAt: Date.now() });
+      // Marco do funil: primeira entrada DESTA pessoa na demo (a membership nova é a deduplicação —
+      // sem hash de visitante, sem nada que identifique além da conta). Props de campanha sanitizadas.
+      await insertFunnelEvent(ctx, { name: "demo_enter", businessId: demo._id, props: sanitizeAcquisition(args.acquisition) });
+    }
     return demo._id;
   },
 });
@@ -106,6 +126,8 @@ export const createBusiness = mutation({
     tone: v.optional(v.string()),
     audience: v.optional(v.string()),
     goal: v.optional(v.string()),
+    // Opcional e retrocompatível: clientes antigos não mandam e seguem funcionando igual.
+    acquisition: acquisitionArg,
   },
   handler: async (ctx, args): Promise<Id<"businesses">> => {
     const userId = await requireUser(ctx);
@@ -171,6 +193,13 @@ export const createBusiness = mutation({
       createdAt: now,
     });
     await ctx.db.insert("memberships", { userId, businessId, role: "dono", createdAt: now });
+    // Marco do funil: negócio criado. utm/referrer só quando vieram (e sanitizados — nada de valor
+    // livre do cliente vai para a tabela). O retorno do duplicado acima não grava: é o MESMO cadastro.
+    await insertFunnelEvent(ctx, {
+      name: "business_created",
+      businessId,
+      props: sanitizeAcquisition(args.acquisition),
+    });
     await ctx.scheduler.runAfter(0, internal.tenancy.geocode, { businessId });
     return businessId;
   },
@@ -220,6 +249,9 @@ const DOC_TABLES = new Set<string>([
   "trends",
   "visibilityRuns",
   "chatThreads",
+  "catalogItems",
+  "salesOrders",
+  "salesConversations",
 ]);
 
 export const checkDoc = internalQuery({

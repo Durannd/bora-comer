@@ -2,12 +2,13 @@
 
 import { useAuthActions } from "@convex-dev/auth/react";
 import { KeyRound, Loader2, Mail, Play } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { LOGIN_CODE_LENGTH, normalizeLoginCode } from "@/convex/lib/authCode";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDemoSignIn } from "@/hooks/use-demo-sign-in";
 import { useLinkLogin } from "@/hooks/use-link-login";
+import { captureAcquisition } from "@/lib/acquisition";
 import { DEMO_LOGIN } from "@/lib/demo-login";
 import { errorMessage } from "@/lib/errors";
 import { safeRedirectPath } from "@/lib/redirect";
@@ -21,6 +22,11 @@ function currentPath(): string {
 /** Tela de entrada: demo de um clique (conta pública) ou link mágico (conta real). */
 export function SignInScreen() {
   const link = useLinkLogin().state;
+  // First-touch de campanha: guarda utm/referrer da chegada (sem PII) para o funil de aquisição.
+  // Não muda auth nem redirect — só anota para o createBusiness/joinDemo mandarem depois.
+  useEffect(() => {
+    captureAcquisition();
+  }, []);
   if (link.status === "exchanging") {
     return (
       <div className="text-muted-foreground flex min-h-screen items-center justify-center gap-2 text-sm" role="status">

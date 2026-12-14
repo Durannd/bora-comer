@@ -35,6 +35,7 @@ async function setup() {
       ctas: {},
       goal: "",
       isDemo: false,
+      salesWallet: { address: "BPixnFDoW8A7rbJYvvK3PpPu5gEQNFYdHKPUZdHnu7pX", cluster: "devnet", connectedBy: "manual", token: "USDC", updatedAt: now },
     });
     await ctx.db.insert("memberships", { userId: owner, businessId, role: "dono", createdAt: now });
     const threadId = await ctx.db.insert("chatThreads", { businessId, userId: owner, title: "t", createdAt: now, updatedAt: now });
@@ -188,6 +189,19 @@ async function setup() {
       createdAt: now - 3 * 86400000, // fora da trava de "já tem um roteiro assim hoje"
     });
     const knowledgeId = await ctx.db.insert("knowledge", { businessId, kind: "oferta", text: "Combo da casa", createdAt: now });
+    // Ravi Close: item do catálogo vivo (atualizar_catalogo por nome, criar_checkout por id).
+    const catalogItemId = await ctx.db.insert("catalogItems", {
+      businessId,
+      name: "Smash duplo",
+      kind: "produto",
+      priceCents: 3290,
+      currency: "BRL",
+      availability: "disponivel",
+      active: true,
+      source: "manual",
+      createdAt: now,
+      updatedAt: now,
+    });
     // "desfazer": a última ação confirmada na conversa.
     await ctx.db.insert("chatMessages", {
       threadId,
@@ -197,7 +211,7 @@ async function setup() {
       createdAt: now,
       toolCalls: [{ name: "adicionar_conhecimento", args: JSON.stringify({ tipo: "oferta", texto: "Combo da casa" }), status: "confirmada" }],
     });
-    return { knowledgeId, threadId, actionId, signalId, trendId, mediaId, pendingPost, scheduledPost, reelPost, comboPost, runId, workOrderId, competitorId };
+    return { knowledgeId, threadId, actionId, signalId, trendId, mediaId, pendingPost, scheduledPost, reelPost, comboPost, runId, workOrderId, competitorId, catalogItemId };
   });
   return { t, ids };
 }
@@ -264,6 +278,13 @@ function modelArgs(ids: Ids): Record<string, Array<Record<string, unknown>>> {
     tirar_da_base: [{ item_id: ids.knowledgeId }],
     desfazer: [{}],
     adicionar_concorrente: [{ nome: "Brasa Burger", instagram: "@brasa.burger", site: "brasaburger.com.br" }],
+    atualizar_catalogo: [
+      // Fato como o modelo manda (reais), item existente por nome e item novo sendo criado.
+      { nome: "Smash duplo", disponibilidade: "acabou", observacao: "acabou o smash" },
+      { nome: "smash", preco_reais: 34.9, estoque: 12 },
+      { nome: "Milk-shake de ovomaltine", tipo: "produto", preco_reais: 18.5, disponibilidade: "disponivel" },
+    ],
+    criar_checkout: [{ item_id: ids.catalogItemId, quantidade: 2 }, { nome: "smash duplo", origem: "whatsapp" }],
   };
 }
 

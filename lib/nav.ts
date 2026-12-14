@@ -1,8 +1,8 @@
-// Mapa de navegação do app: 6 seções, cada uma com as suas abas. Puro, sem React: menu lateral, barra do
+// Mapa de navegação do app: 7 seções, cada uma com as suas abas. Puro, sem React: menu lateral, barra do
 // celular, "Mais" e abas de seção leem daqui. Aba pode ser uma rota (`/estudio`) ou a rota com `?aba=`
 // (`/estudio?aba=parcerias`). As rotas antigas continuam valendo: redirecionam para o lugar novo (OLD_ROUTES).
 
-export type SectionKey = "hoje" | "reputacao" | "estudio" | "inteligencia" | "copiloto" | "ajustes";
+export type SectionKey = "hoje" | "reputacao" | "estudio" | "inteligencia" | "vendas" | "copiloto" | "ajustes";
 /** `short`: rótulo curto no celular (390 px), quando o longo não cabe com as outras abas. */
 export type NavTab = { href: string; label: string; short?: string };
 export type NavSection = {
@@ -43,6 +43,10 @@ export const SECTIONS: NavSection[] = [
       { href: "/inteligencia?aba=tendencias", label: "Assuntos em alta" },
     ],
   },
+  // Vendas (Ravi Close): carteira, catálogo e pedidos com checkout Solana. Sem abas — a página organiza
+  // recebimento, catálogo e pedidos em seções próprias. A vitrine (/loja) e o checkout (/checkout) são
+  // públicos, fora do shell, então não acendem a seção.
+  { key: "vendas", href: "/vendas", label: "Vendas", tabs: [] },
   { key: "copiloto", href: "/copiloto", label: "Assistente", tabs: [] },
   {
     key: "ajustes",
@@ -105,7 +109,7 @@ export function sectionFor(pathname: string, aba?: string | null): { section: Na
   return null;
 }
 
-/** Celular: 4 seções na barra de baixo; o resto (Copiloto, Ajustes) fica em "Mais". */
+/** Celular: 4 seções na barra de baixo; o resto (Vendas, Copiloto, Ajustes) fica em "Mais". */
 export const MOBILE_MAIN: SectionKey[] = ["hoje", "reputacao", "estudio", "inteligencia"];
 
 /**

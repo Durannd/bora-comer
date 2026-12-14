@@ -2,8 +2,16 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
-export const workOrderOwnerValidator = v.union(v.literal("cozinha"), v.literal("entrega"), v.literal("atendimento"), v.literal("dono"));
-export const workOrderShiftValidator = v.union(v.literal("almoco"), v.literal("jantar"), v.literal("todos"));
+export const workOrderOwnerValidator = v.union(
+  v.literal("cozinha"),
+  v.literal("entrega"),
+  v.literal("atendimento"),
+  v.literal("dono"),
+  v.literal("operacao"),
+  v.literal("logistica"),
+  v.literal("equipe"),
+);
+export const workOrderShiftValidator = v.union(v.literal("almoco"), v.literal("jantar"), v.literal("manha"), v.literal("tarde"), v.literal("todos"));
 export const workOrderStatusValidator = v.union(
   v.literal("aberta"),
   v.literal("em_andamento"),

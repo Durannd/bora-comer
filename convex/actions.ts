@@ -220,7 +220,7 @@ async function runDelegate(ctx: ActionCtx, agent: DelegateAgent, a: Doc<"actions
   }
   if (agent === "vera") {
     await ctx.runMutation(internal.vera.startInternal, { businessId });
-    return { agent, message: "A Vera está perguntando às IAs onde comer — veja em Visibilidade.", href: "/visibilidade" };
+    return { agent, message: "A Vera está perguntando às IAs como um cliente faria — veja em Visibilidade.", href: "/visibilidade" };
   }
   if (agent === "lia") {
     // Rascunha agora as negativas sem resposta e sem rascunho; o que chegou de novo a Lia lê em seguida.

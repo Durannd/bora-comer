@@ -49,7 +49,7 @@ export function AgentAvatar({ agent, working, size = "md" }: { agent: AgentKey; 
 
 /** Escritório virtual: o estado vem de `agentRuns` e atualiza em tempo real (Convex useQuery). */
 export function AgentOffice({ businessId }: { businessId: Id<"businesses"> }) {
-  const runs = useQuery(api.runs.recent, { businessId, limit: 60 });
+  const runs = useQuery(api.runs.latestByAgent, { businessId });
   const runDetail = useRunDetail(businessId);
   const runAgent = useMutation(api.maya.runAgent);
   return (

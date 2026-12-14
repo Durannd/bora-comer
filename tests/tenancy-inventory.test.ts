@@ -20,15 +20,25 @@ const RAW_ALLOWLIST = new Set([
 ]);
 
 /**
- * HTTP actions permitidas (além das rotas do Convex Auth). Não têm usuário: cada uma exige o segredo
- * compartilhado LINKS_SECRET (só no servidor da Vercel e no Convex), falha fechada sem ele e só chama
- * funções internas que devolvem o destino do link — nunca dados do negócio.
+ * HTTP actions permitidas (além das rotas do Convex Auth). As de servidor↔servidor não têm usuário:
+ * cada uma exige o segredo compartilhado LINKS_SECRET (só na Vercel e no Convex), falha fechada sem ele
+ * e só chama funções internas que devolvem o destino do link — nunca dados do negócio.
  */
-const HTTP_ALLOWLIST = new Set([
+const HTTP_SECRET_ALLOWLIST = new Set([
   "linksHttp.recordClickHttp", // POST /clicks/record: conta o clique do /r/<code> (visitante já vem em hash)
   "linksHttp.previewHttp", // GET /clicks/preview: nome público + mensagem, só para link ativo do tenant demo
 ]);
-const HTTP_ROUTES = ["/clicks/record", "/clicks/preview"];
+
+/**
+ * Callbacks de navegador não podem exigir LINKS_SECRET nem sessão confiável no Convex site.
+ * Entram aqui só quando a identidade da operação é um state OAuth persistido, expirável e de uso único,
+ * consumido antes de qualquer troca/escrita. O teste abaixo confere esse padrão em vez de apagá-lo.
+ */
+const HTTP_BROWSER_ALLOWLIST = new Set([
+  "oauth.instagramCallbackHttp", // GET /oauth/instagram/callback: state OAuth de uso único liga ao dono que iniciou
+]);
+const HTTP_ALLOWLIST = new Set([...HTTP_SECRET_ALLOWLIST, ...HTTP_BROWSER_ALLOWLIST]);
+const HTTP_ROUTES = ["/clicks/record", "/clicks/preview", "/oauth/instagram/callback"];
 
 type Access = "read" | "write" | "staff" | "owner" | "authed" | "raw" | "http";
 
@@ -84,6 +94,8 @@ const CLASSIFICATION: Record<string, Access> = {
   "parcerias.discover": "write",
   "parcerias.writeBrief": "write",
   "runs.recent": "read",
+  "runs.latest": "read",
+  "runs.latestByAgent": "read",
   "reports.list": "read",
   "reports.sendNow": "staff",
   "posts.list": "read",
@@ -98,6 +110,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "integrations.saveCredential": "owner",
   "integrations.connections": "read",
   "integrations.disconnect": "owner",
+  "oauth.startInstagramOAuth": "owner",
   "vera.latest": "read",
   "vera.start": "write",
   "vera.addToPlan": "write",
@@ -136,6 +149,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "diary.transcribe": "write",
   "linksHttp.recordClickHttp": "http",
   "linksHttp.previewHttp": "http",
+  "oauth.instagramCallbackHttp": "http",
 };
 
 const TENANT_WRAPPERS = ["tenantQuery", "tenantMutation", "tenantAction", "docQuery", "docMutation", "docAction"];
@@ -186,14 +200,24 @@ describe("inventário multi-tenant das funções públicas", () => {
     expect(raw.map((f) => f.key)).toEqual([]);
   });
 
-  it("nenhum httpAction fora da allowlist (protegidos por segredo)", () => {
+  it("nenhum httpAction fora das allowlist (segredo servidor↔servidor ou state OAuth de uso único)", () => {
     expect(found.filter((f) => f.wrapper === "httpAction" && !HTTP_ALLOWLIST.has(f.key)).map((f) => f.key)).toEqual([]);
-    for (const key of HTTP_ALLOWLIST) {
+    for (const key of HTTP_SECRET_ALLOWLIST) {
       const [mod, name] = key.split(".");
       const src = readFileSync(join(ROOT, `${mod}.ts`), "utf8");
       const body = src.slice(src.indexOf(`export const ${name} = httpAction(`));
-      // Toda HTTP action da allowlist passa pela checagem do segredo antes de qualquer coisa.
+      // Toda HTTP action servidor↔servidor passa pela checagem do segredo antes de qualquer coisa.
       expect(body.slice(0, 200)).toContain("if (!authorized(req))");
+    }
+    for (const key of HTTP_BROWSER_ALLOWLIST) {
+      const [mod, name] = key.split(".");
+      const src = readFileSync(join(ROOT, `${mod}.ts`), "utf8");
+      const body = src.slice(src.indexOf(`export const ${name} = httpAction(`));
+      // Callback público de OAuth: o state persistido precisa ser consumido antes da troca do código.
+      const consumeAt = body.indexOf("consumeInstagramState");
+      const exchangeAt = body.indexOf("exchangeInstagramCode");
+      expect(consumeAt).toBeGreaterThanOrEqual(0);
+      expect(exchangeAt).toBeGreaterThan(consumeAt);
     }
   });
 

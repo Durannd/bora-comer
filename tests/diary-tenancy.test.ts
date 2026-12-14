@@ -44,6 +44,8 @@ async function setup() {
 const ENV = { ...process.env };
 beforeEach(() => {
   delete process.env.GEMINI_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.LLM_PROVIDER;
   process.env.DEMO_DAILY_BUDGET_UNITS = "150";
 });
 afterEach(() => {

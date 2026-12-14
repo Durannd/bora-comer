@@ -332,6 +332,14 @@ const THEME_WORDS: Array<[string, RegExp]> = [
   ["embalagem", /embalag/],
   ["cobranca", /cobran/],
   ["horario", /horario/],
+  ["qualidade", /qualidade|defeito|resultado/],
+  ["estoque", /estoque|reposicao|esgotad/],
+  ["troca", /troca|devolucao|garantia/],
+  ["variedade", /variedade|catalogo|modelos/],
+  ["agendamento", /agenda|agendamento|remarc/],
+  ["prazo", /prazo/],
+  ["execucao", /execucao|instalacao|conserto|reparo|procedimento/],
+  ["orcamento", /orcamento|proposta/],
   ["resposta", /respond|resposta/],
 ];
 
@@ -520,6 +528,8 @@ export type PlanGuardCtx = {
   insightTitle?: string | null;
   /** Quem sugeriu a ação (texto da decisão para o dono). Padrão: Maya. */
   agentName?: string;
+  /** Item vendido pela vertical, para fallback legível ("prato", "produto", "serviço"). */
+  itemSingular?: string;
 };
 
 const PUBLIC_KINDS = new Set(["conteudo", "reputacao"]);
@@ -570,7 +580,7 @@ export function guardPlanItem<T extends GuardablePlanItem>(
       detail:
         detail ||
         (item.kind === "conteudo"
-          ? "Post com a sua mídia real, mostrando o prato de verdade."
+          ? `Post com a sua mídia real, mostrando ${ctx.itemSingular === "serviço" ? "o serviço de verdade" : ctx.itemSingular === "produto" ? "o produto de verdade" : "o prato de verdade"}.`
           : "Responda com cuidado, sem prometer nada."),
       steps: steps && steps.length >= 2 ? steps : steps ? [...steps, ...defaultSteps(item.kind, steps)] : item.steps,
       expectedImpact: item.expectedImpact && has(item.expectedImpact) ? "" : item.expectedImpact,

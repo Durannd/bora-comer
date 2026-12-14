@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 import {
+  ArrowRight,
   BellRing,
   Check,
   CheckCheck,
@@ -14,6 +15,7 @@ import {
   Star,
   Undo2,
 } from "lucide-react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -41,7 +43,7 @@ export default function EscutaPage() {
   return (
     <AppShell
       title="Escuta"
-      subtitle="Google, iFood, Instagram e Reclame Aqui numa caixa só. A Lia classifica tudo e deixa a resposta pronta — você só aprova."
+      subtitle="Avaliações e comentários dos seus canais numa caixa só. A Lia classifica tudo e deixa a resposta pronta — você só aprova."
     >
       {(business) => (
         <Suspense fallback={null}>
@@ -256,7 +258,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
         {business.isDemo && (
           <p className="rounded-2xl border border-dashed border-amber-300 bg-amber-50/60 px-4 py-3 text-sm">
             <b>Dados de demonstração.</b> O {business.name} é fictício e as avaliações abaixo são sintéticas (exemplo). Com o seu negócio,
-            elas chegam do Google, iFood, Instagram e Reclame Aqui.
+            elas chegam do Google, Instagram, Reclame Aqui e de canais de venda como iFood quando fizerem sentido para o seu tipo de comércio.
           </p>
         )}
         <SlaCard businessId={business._id} compact />
@@ -307,7 +309,24 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
             ))}
           </div>
         ) : signals.length === 0 ? (
-          <p className="text-muted-foreground text-sm">Nada com esses filtros.</p>
+          activeFilters || pendingOnly ? (
+            <p className="text-muted-foreground text-sm">Nada com esses filtros.</p>
+          ) : (
+            <section className="bg-card flex flex-wrap items-center gap-4 rounded-2xl border p-5">
+              <div className="min-w-0 flex-1">
+                <h2 className="font-display text-xl">Ainda não há avaliações por aqui</h2>
+                <p className="text-muted-foreground mt-1 max-w-2xl text-sm">
+                  Conecte o Google, o Instagram ou outra fonte que você já usa. Depois da primeira sincronização, a Lia classifica o que
+                  chegou e deixa as respostas prontas para a sua aprovação.
+                </p>
+              </div>
+              <Button className="bg-ember hover:bg-ember/90 max-md:min-h-11 text-white" asChild>
+                <Link href="/configuracoes#conectar-fontes">
+                  Conectar fontes <ArrowRight />
+                </Link>
+              </Button>
+            </section>
+          )
         ) : pendingOnly && needsYou.length === 0 ? (
           <p className="text-muted-foreground text-sm">
             {overdueOnly ? "Nada atrasado" : "Nada esperando sua resposta"}

@@ -4,10 +4,11 @@ import { internal } from "./_generated/api";
 import type { BusinessContext } from "./businesses";
 import { internalAction } from "./_generated/server";
 import { upcomingDates } from "./lib/calendar";
-import { geminiJson, hasGemini } from "./lib/gemini";
+import { hasLlm, llmJson } from "./lib/llm";
 import { firecrawlSearch, googleTrendingNow, hasFirecrawl, weatherForecast, weatherTriggers, youtubeMostPopular } from "./lib/sources";
 import { clamp01, cut, normalizeTag, stringList } from "./lib/text";
 import { mediaFitScore, shelfLifeScore, trendScore, velocityFromTraffic } from "./lib/trendScore";
+import { verticalProfile, verticalPromptBlock } from "./lib/vertical";
 
 type Kind = "busca" | "data" | "clima" | "evento" | "nicho" | "social";
 type Candidate = {
@@ -19,13 +20,7 @@ type Candidate = {
   evidence: Array<{ source: string; term: string; detail: string; url?: string }>;
 };
 
-// Prior de nicho (relatório iFood Move 2026 / WGSN): tendências de consumo de comida.
-const FOOD_PRIOR = [
-  { label: "Umami e sabores intensos", detail: "iFood Move 2026 (WGSN): umami em alta no delivery" },
-  { label: "Premium acessível", detail: "iFood Move 2026: pequenos luxos com preço justo" },
-  { label: "Bastidores reais da cozinha", detail: "Formato de maior retenção em Reels de food em 2026" },
-  { label: "Pratos regionais e identidade local", detail: "iFood Move 2026: regionalidade ganha espaço" },
-];
+
 
 const HOUR = 3600000;
 // Prazo "redondo" (23h de Brasília) em vez de um horário arbitrário da execução.
@@ -67,6 +62,7 @@ export const run = internalAction({
     const log = (line: string) => ctx.runMutation(internal.runs.log, { runId, line });
     try {
       const { business, media }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
+      const vertical = verticalProfile(business);
       const now = Date.now();
       const candidates: Candidate[] = [];
 
@@ -96,7 +92,7 @@ export const run = internalAction({
       }
 
       // 2. Calendário comercial e de nicho.
-      for (const d of upcomingDates(business.niche, now)) {
+      for (const d of upcomingDates(business.niche, now, 21, vertical.type)) {
         candidates.push({
           key: `data:${d.date}`,
           label: d.label,
@@ -171,14 +167,14 @@ export const run = internalAction({
       }
 
       // 6. Prior de nicho (sempre presente, baixa velocidade).
-      for (const p of FOOD_PRIOR) {
+      for (const p of vertical.trendPriors) {
         candidates.push({
           key: `nicho:${normalizeTag(p.label)}`,
           label: p.label,
           kind: "nicho",
           velocity: 0.35,
           deadline: endOfDay(now + 14 * 24 * HOUR),
-          evidence: [{ source: "iFood/WGSN", term: p.label, detail: p.detail }],
+          evidence: [{ source: vertical.type === "alimentacao" ? "iFood/WGSN" : "Prior de nicho", term: p.label, detail: p.detail }],
         });
       }
 
@@ -189,10 +185,10 @@ export const run = internalAction({
       type Judgement = { index: number; relevance: number; safety: number; angle: string; rationale: string; keywords: string[] };
       let judged: Judgement[] = [];
       let llmOk = false;
-      if (hasGemini()) {
+      if (hasLlm()) {
         try {
-          const out = await geminiJson<{ items: Judgement[] }>({
-            system: `Você é o Radar de tendências do ${business.name}: ${business.niche} em ${business.neighborhood}, ${business.city}. Público: ${business.audience}. Tom: ${business.tone}. Cardápio: ${business.menuHighlights.join(", ")}. Responda um item para CADA candidato, usando o mesmo "index". Assuntos de clima, eventos ou notícias de OUTRAS cidades têm relevance 0. Se dois candidatos forem o mesmo assunto (ex.: chuva no Open-Meteo e alerta de chuva no Google Trends), dê relevance alta só ao mais local e 0 ao outro. Avalie: relevance (0–1: dá para a marca entrar nesse assunto de forma natural e útil para o público? futebol/novela/celebridade só se houver gancho real com comida/rolê), safety (0–1: 0 para tragédia, morte, política, crime, religião, polêmica, marca de terceiro; 1 para assunto leve), angle (como a marca entra no assunto em UMA frase, usando o cardápio real e gravações reais da cozinha/salão — nunca imagem gerada por IA), rationale (por que vale ou não, 1 frase), keywords (3–5 palavras do que precisaria aparecer no vídeo, ex.: "chapa", "smash", "batata", "salão cheio").`,
+          const out = await llmJson<{ items: Judgement[] }>({
+            system: `Você é o Radar de tendências do ${business.name}: ${business.niche} em ${business.neighborhood}, ${business.city}. Público: ${business.audience}. Tom: ${business.tone}. ${verticalPromptBlock(vertical)} ${vertical.catalogLabel[0].toUpperCase()}${vertical.catalogLabel.slice(1)}: ${business.menuHighlights.join(", ")}. Responda um item para CADA candidato, usando o mesmo "index". Assuntos de clima, eventos ou notícias de OUTRAS cidades têm relevance 0. Se dois candidatos forem o mesmo assunto (ex.: chuva no Open-Meteo e alerta de chuva no Google Trends), dê relevance alta só ao mais local e 0 ao outro. Avalie: relevance (0–1: dá para a marca entrar nesse assunto de forma natural e útil para o público? futebol/novela/celebridade só se houver gancho real com ${vertical.itemPlural} ou com a rotina local), safety (0–1: 0 para tragédia, morte, política, crime, religião, polêmica, marca de terceiro; 1 para assunto leve), angle (como a marca entra no assunto em UMA frase, usando o ${vertical.catalogLabel} real e gravações reais de ${vertical.operationAreas} — nunca imagem gerada por IA), rationale (por que vale ou não, 1 frase), keywords (3–5 palavras do que precisaria aparecer no vídeo, ex.: ${vertical.mediaTagExamples}).`,
             parts: [
               {
                 text: JSON.stringify(
@@ -223,7 +219,7 @@ export const run = internalAction({
           index,
           relevance: c.kind === "busca" || c.kind === "social" ? 0.15 : 0.7,
           safety: 0.9,
-          angle: c.kind === "data" ? (c.evidence[0].detail.split("·")[1]?.trim() ?? c.label) : `Conectar "${c.label}" ao cardápio da casa`,
+          angle: c.kind === "data" ? (c.evidence[0].detail.split("·")[1]?.trim() ?? c.label) : `Conectar "${c.label}" ao ${vertical.catalogLabel} do negócio`,
           rationale: "Classificação heurística (sem LLM).",
           keywords: business.menuHighlights.slice(0, 3).map((m) => normalizeTag(m)),
         }));

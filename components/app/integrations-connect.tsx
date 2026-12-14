@@ -1,9 +1,9 @@
 "use client";
 
-// "Conectar fontes": o dono cola as próprias chaves (cifradas no servidor) para trazer avaliações reais.
+// "Conectar fontes": OAuth quando disponível (Instagram) ou chaves coladas pelo dono, sempre cifradas no servidor.
 import { useAction, useMutation, useQuery } from "convex/react";
 import { CheckCircle2, CircleDashed, KeyRound, Loader2, RefreshCw, Save, TriangleAlert, Unplug } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { relativeTime } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 import { errorMessage } from "@/lib/errors";
+import { usesIfood, type BusinessType } from "@/convex/lib/vertical";
 
 type Provider = "google_places" | "apify" | "instagram";
 type IngestProvider = "google_places" | "apify_google_maps" | "apify_reclameaqui" | "apify_ifood" | "instagram";
@@ -48,7 +49,7 @@ const CARDS: Array<{
     method: "raspagem",
     what: "Mais avaliações do Google Maps, reclamações do Reclame Aqui e avaliações do iFood.",
     secretLabel: "Token da API da Apify",
-    help: "apify.com → Settings → API & Integrations. O plano grátis dá US$ 5/mês. Preço aprox.: Maps US$ 0,30 por 1.000 reviews; Reclame Aqui US$ 10 por 1.000 reclamações; iFood ~US$ 0,02 por loja.",
+    help: "apify.com → Settings → API & Integrations. O plano grátis dá US$ 5/mês. Preço aprox.: Maps US$ 0,30 por 1.000 reviews; Reclame Aqui US$ 10 por 1.000 reclamações; iFood ~US$ 0,02 por loja. Para o Maps, preencha também o Place ID ou a chave no card do Google.",
     fields: [
       { key: "reclameAquiSlug", label: "Empresa no Reclame Aqui (slug ou link)", placeholder: "bora-comer" },
       { key: "ifoodUrl", label: "Link da loja no iFood", placeholder: "https://www.ifood.com.br/delivery/..." },
@@ -63,14 +64,29 @@ const CARDS: Array<{
     provider: "instagram",
     title: "Instagram",
     method: "API oficial",
-    what: "Comentários dos clientes, Analytics (seguidores, alcance, melhores horários) e publicação real dos posts aprovados.",
+    what: "Comentários dos clientes e publicação real — dentro das permissões que a Meta conceder. Analytics exige permissão de insights, que este fluxo ainda não pede.",
     secretLabel: "Token de acesso do Instagram (Meta Business)",
-    help: "Você gera o token no painel de desenvolvedor da Meta e cola aqui. Precisa de conta profissional (Business ou Creator) ligada a uma Página do Facebook.",
-    tech: "Instagram Graph API. Permissões: instagram_basic, instagram_manage_comments, instagram_manage_insights, instagram_content_publish e pages_read_engagement. Também aceita token do “Instagram API com Login do Instagram” (IGAA…).",
+    help: "Use “Conectar com Instagram” quando ele aparecer. Se não aparecer, a equipe ainda não configurou o app da Meta; o token manual continua disponível.",
+    tech: "Instagram API com Login do Instagram. O fluxo OAuth pede instagram_business_basic, instagram_business_manage_comments e instagram_business_content_publish; não pede instagram_business_manage_insights. Para clientes fora do app, a Meta pode exigir acesso avançado/App Review. Apps Meta criados agora podem não oferecer este setup (a Meta recomenda Unified Login); aqui também aceita token manual (IGAA… ou token da Graph API).",
     fields: [{ key: "igUserId", label: "ID da conta do Instagram", placeholder: "17841400000000000" }],
     syncs: [{ provider: "instagram", label: "Comentários" }],
   },
 ];
+
+export function cardsFor(type: BusinessType): typeof CARDS {
+  if (usesIfood(type)) return CARDS;
+  return CARDS.map((card) =>
+    card.provider === "apify"
+      ? {
+          ...card,
+          what: "Mais avaliações do Google Maps e reclamações do Reclame Aqui.",
+          help: "apify.com → Settings → API & Integrations. O plano grátis dá US$ 5/mês. Preço aprox.: Maps US$ 0,30 por 1.000 reviews; Reclame Aqui US$ 10 por 1.000 reclamações. Para o Maps, preencha também o Place ID ou a chave no card do Google.",
+          fields: card.fields.filter((field) => field.key !== "ifoodUrl"),
+          syncs: card.syncs.filter((sync) => sync.provider !== "apify_ifood"),
+        }
+      : card,
+  );
+}
 
 const PROVIDER_LABEL: Record<string, string> = {
   google_places: "Google · API oficial",
@@ -80,16 +96,54 @@ const PROVIDER_LABEL: Record<string, string> = {
   instagram: "Instagram · API oficial",
 };
 
-export function IntegrationsConnect({ businessId, className }: { businessId: Id<"businesses">; className?: string }) {
+// Códigos curtos e fixos emitidos pelo callback OAuth (nunca refletimos texto do provedor na tela).
+const OAUTH_ERROR_TEXT: Record<string, string> = {
+  ig_state: "A conexão com o Instagram não foi reconhecida. Comece de novo pelo botão Conectar.",
+  ig_expired: "A autorização do Instagram expirou. Comece de novo — ela vale poucos minutos.",
+  ig_denied: "O Instagram não autorizou a conexão. Nada foi salvo.",
+  ig_code: "O Instagram voltou sem o código de autorização. Tente conectar de novo.",
+  ig_exchange: "Não deu para concluir a conexão com a Meta agora. Nada foi salvo.",
+  ig_config: "A conexão em um clique ainda não está configurada no servidor. Use o token manual ou avise a equipe.",
+};
+
+export function IntegrationsConnect({
+  businessId,
+  businessType = "alimentacao",
+  className,
+}: {
+  businessId: Id<"businesses">;
+  businessType?: BusinessType;
+  className?: string;
+}) {
   const connections = useQuery(api.integrations.connections, { businessId });
   const runs = useQuery(api.ingest.store.recentRuns, { businessId });
   const runAll = useAction(api.ingest.sync.runAll);
   const [syncingAll, setSyncingAll] = useState(false);
+  const cards = cardsFor(businessType);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const connected = params.get("conectado");
+    const oauthError = params.get("erro");
+    if (connected !== "instagram" && !oauthError) return;
+
+    if (connected === "instagram") {
+      toast.success("Instagram conectado", { description: "A conta foi autorizada e o token ficou cifrado no cofre do negócio. Já começamos a ler comentários e analytics." });
+    } else if (oauthError) {
+      toast.error(OAUTH_ERROR_TEXT[oauthError] ?? "Não deu para conectar o Instagram. Nada foi salvo.");
+    }
+
+    // O retorno vira feedback uma vez só; a URL limpa evita toast repetido em refresh/compartilhamento.
+    params.delete("conectado");
+    params.delete("erro");
+    const query = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+  }, []);
 
   return (
     <Section
       title="Conectar fontes"
-      hint="Cole a chave da sua conta para trazer avaliações reais. As chaves ficam cifradas no servidor e nunca voltam para a tela."
+      hint="Conecte pela autorização oficial quando disponível ou cole a chave da sua conta. Segredos ficam cifrados no servidor e nunca voltam para a tela."
       className={className}
       action={
         <Button
@@ -118,13 +172,13 @@ export function IntegrationsConnect({ businessId, className }: { businessId: Id<
     >
       {connections === undefined ? (
         <div className="grid gap-3 md:grid-cols-3" aria-busy="true">
-          {CARDS.map((c) => (
+          {cards.map((c) => (
             <Skeleton key={c.provider} className="h-64 w-full rounded-xl" />
           ))}
         </div>
       ) : (
         <div className="grid gap-3 md:grid-cols-3">
-          {CARDS.map((card) => (
+          {cards.map((card) => (
             <ProviderCard
               key={card.provider}
               businessId={businessId}
@@ -170,6 +224,7 @@ type Conn = {
   provider: string;
   connected: boolean;
   serverKey: boolean;
+  oauthConfigured: boolean;
   last4: string | null;
   status: string | null;
   lastSyncAt: number | null;
@@ -181,12 +236,47 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
   const save = useAction(api.integrations.saveCredential);
   const disconnect = useMutation(api.integrations.disconnect);
   const runProvider = useAction(api.ingest.sync.runProvider);
+  const startInstagramOAuth = useAction(api.oauth.startInstagramOAuth);
   const [secret, setSecret] = useState("");
   const [config, setConfig] = useState<Partial<Record<ConfigKey, string>>>({});
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState<string | null>(null);
+  const [startingOAuth, setStartingOAuth] = useState(false);
   const ready = Boolean(conn?.connected || conn?.serverKey);
   const dirty = secret.trim().length > 0 || Object.values(config).some((v) => v !== undefined);
+  const oauthAvailable = card.provider === "instagram" && Boolean(conn?.oauthConfigured);
+
+  const manualForm = (
+    <>
+      <label className="block">
+        <span className="text-muted-foreground mb-1 block text-xs">{card.secretLabel}</span>
+        <Input
+          type="password"
+          autoComplete="off"
+          value={secret}
+          onChange={(e) => setSecret(e.target.value)}
+          placeholder={conn?.connected ? "Colar nova chave para trocar" : "Cole aqui"}
+        />
+      </label>
+      {card.fields.map((f) => (
+        <label key={f.key} className="block">
+          <span className="text-muted-foreground mb-1 block text-xs">{f.label}</span>
+          <Input
+            value={config[f.key] ?? conn?.config[f.key] ?? ""}
+            onChange={(e) => setConfig((c) => ({ ...c, [f.key]: e.target.value }))}
+            placeholder={f.placeholder}
+          />
+        </label>
+      ))}
+      <p className="text-muted-foreground text-[11px] leading-relaxed">{card.help}</p>
+      {card.tech && (
+        <details className="text-muted-foreground text-[11px] leading-relaxed">
+          <summary className="text-foreground/80 flex min-h-11 cursor-pointer items-center font-medium sm:min-h-0">Detalhes técnicos</summary>
+          <p className="mt-1 break-words">{card.tech}</p>
+        </details>
+      )}
+    </>
+  );
 
   return (
     <div className="flex min-w-0 flex-col rounded-xl border p-4">
@@ -217,41 +307,37 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
         <p className="mb-3 rounded-lg bg-red-50 px-2 py-1.5 text-[11px] break-words text-red-800">{conn.lastError}</p>
       )}
 
-      <div className="space-y-2.5">
-        <label className="block">
-          <span className="text-muted-foreground mb-1 block text-xs">{card.secretLabel}</span>
-          <Input
-            type="password"
-            autoComplete="off"
-            value={secret}
-            onChange={(e) => setSecret(e.target.value)}
-            placeholder={conn?.connected ? "Colar nova chave para trocar" : "Cole aqui"}
-          />
-        </label>
-        {card.fields.map((f) => (
-          <label key={f.key} className="block">
-            <span className="text-muted-foreground mb-1 block text-xs">{f.label}</span>
-            <Input
-              value={config[f.key] ?? conn?.config[f.key] ?? ""}
-              onChange={(e) => setConfig((c) => ({ ...c, [f.key]: e.target.value }))}
-              placeholder={f.placeholder}
-            />
-          </label>
-        ))}
-        <p className="text-muted-foreground text-[11px] leading-relaxed">{card.help}</p>
-        {card.tech && (
-          <details className="text-muted-foreground text-[11px] leading-relaxed">
-            <summary className="text-foreground/80 flex min-h-11 cursor-pointer items-center font-medium sm:min-h-0">
-              Detalhes técnicos
-            </summary>
-            <p className="mt-1 break-words">{card.tech}</p>
-          </details>
-        )}
-      </div>
+      {oauthAvailable ? (
+        <details className="rounded-lg border border-dashed p-3">
+          <summary className="text-foreground/80 flex min-h-11 cursor-pointer items-center text-xs font-medium sm:min-h-0">Avançado: colar token manualmente</summary>
+          <div className="mt-3 space-y-2.5">{manualForm}</div>
+        </details>
+      ) : (
+        <div className="space-y-2.5">{manualForm}</div>
+      )}
 
       <div className="mt-auto flex flex-wrap gap-2 pt-3">
+        {oauthAvailable && (
+          <Button
+            size="sm"
+            disabled={startingOAuth}
+            onClick={async () => {
+              setStartingOAuth(true);
+              try {
+                const out = await startInstagramOAuth({ businessId });
+                window.location.assign(out.authorizationUrl);
+              } catch (error) {
+                toast.error(errorText(error));
+                setStartingOAuth(false);
+              }
+            }}
+          >
+            {startingOAuth ? <Loader2 className="animate-spin" /> : <KeyRound />} Conectar com Instagram
+          </Button>
+        )}
         <Button
           size="sm"
+          variant={oauthAvailable ? "outline" : "default"}
           disabled={saving || !dirty}
           onClick={async () => {
             setSaving(true);

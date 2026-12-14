@@ -16,7 +16,7 @@ export default function ParceriasPage() {
   return (
     <AppShell
       title="Parcerias locais"
-      subtitle="Microinfluenciadores do seu bairro e nicho, e um convite de collab pronto: experiência real na casa, #publi visível e só as ofertas que você cadastrou."
+      subtitle="Microinfluenciadores do seu bairro e nicho, e um convite de collab pronto: experiência real no negócio, #publi visível e só as ofertas que você cadastrou."
     >
       {(business) => <Partners business={business} />}
     </AppShell>
@@ -62,7 +62,7 @@ function Partners({ business }: { business: Doc<"businesses"> }) {
           </div>
         ) : creators.length === 0 ? (
           <div className="text-muted-foreground grid place-items-center rounded-xl border-2 border-dashed py-10 text-center text-sm">
-            <Users className="mb-2 size-6" />O Theo procura criadores de comida da sua cidade que falam com o seu público.
+            <Users className="mb-2 size-6" />O Theo procura criadores da sua cidade que falam com o público do seu tipo de negócio.
           </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2">

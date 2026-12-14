@@ -16,7 +16,7 @@ export function MediaPicker({ media, selected, onPick }: { media: MediaRow[] | u
       </p>
     );
   const usable = media.filter((m) => m.url && m.status !== "erro");
-  if (!usable.length) return <p className="text-muted-foreground text-sm">Suba fotos na Biblioteca da casa para usar aqui.</p>;
+  if (!usable.length) return <p className="text-muted-foreground text-sm">Suba fotos na Biblioteca de mídia para usar aqui.</p>;
   return (
     <div className="rounded-lg border p-2">
       <p className="text-muted-foreground mb-2 text-xs">Escolha uma foto ou vídeo da sua biblioteca</p>

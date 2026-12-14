@@ -3,6 +3,7 @@
 // N amostras por prompt (respostas de LLM variam muito), métrica principal = taxa de menção;
 // posição é secundária porque quase nunca se repete entre rodadas.
 import { normalizeTag } from "./text";
+import { verticalProfile, type BusinessType } from "./vertical";
 
 export type Intent = "descoberta" | "prato" | "atributo" | "marca";
 
@@ -16,14 +17,34 @@ export function buildPrompts(b: {
   neighborhood: string;
   city: string;
   menuHighlights: string[];
+  businessType?: BusinessType;
 }): PromptSpec[] {
+  const vertical = verticalProfile(b);
   const city = b.city.split(",")[0].trim();
-  const dishes = b.menuHighlights.slice(0, 2);
+  const items = b.menuHighlights.slice(0, 2);
+  if (vertical.type === "produtos_fisicos") {
+    return [
+      { intent: "descoberta", prompt: `Quais são as melhores opções de ${b.niche} no bairro ${b.neighborhood}, em ${city}?` },
+      { intent: "descoberta", prompt: `Onde encontrar ${b.niche} perto do ${b.neighborhood} em ${city}? Me indica algumas lojas.` },
+      ...items.map((d) => ({ intent: "prato" as const, prompt: `Onde encontrar ${d.toLowerCase()} em ${city}?` })),
+      { intent: "atributo", prompt: `${b.niche} em ${city} ${vertical.visibility.attributeSuffix}: quais você recomenda?` },
+      { intent: "marca", prompt: `O que falam sobre ${b.name} em ${city} (${b.neighborhood})? É um bom lugar para comprar?` },
+    ];
+  }
+  if (vertical.type === "servicos") {
+    return [
+      { intent: "descoberta", prompt: `Quais são as melhores opções de ${b.niche} no bairro ${b.neighborhood}, em ${city}?` },
+      { intent: "descoberta", prompt: `Onde encontrar ${b.niche} perto do ${b.neighborhood} em ${city}? Me indica algumas opções.` },
+      ...items.map((d) => ({ intent: "prato" as const, prompt: `Quem faz ${d.toLowerCase()} em ${city} com boa reputação?` })),
+      { intent: "atributo", prompt: `${b.niche} em ${city} ${vertical.visibility.attributeSuffix}: quais você recomenda?` },
+      { intent: "marca", prompt: `O que falam sobre ${b.name} em ${city} (${b.neighborhood})? É um bom serviço para contratar?` },
+    ];
+  }
   return [
     { intent: "descoberta", prompt: `Quais são as melhores opções de ${b.niche} no bairro ${b.neighborhood}, em ${city}?` },
     { intent: "descoberta", prompt: `Onde comer ${b.niche} perto do ${b.neighborhood} em ${city}? Me indica alguns lugares.` },
-    ...dishes.map((d) => ({ intent: "prato" as const, prompt: `Onde comer o melhor ${d.toLowerCase()} em ${city}?` })),
-    { intent: "atributo", prompt: `${b.niche} em ${city} com delivery bom e que chega quente: quais você recomenda?` },
+    ...items.map((d) => ({ intent: "prato" as const, prompt: `Onde comer o melhor ${d.toLowerCase()} em ${city}?` })),
+    { intent: "atributo", prompt: `${b.niche} em ${city} ${vertical.visibility.attributeSuffix}: quais você recomenda?` },
     { intent: "marca", prompt: `O ${b.name} em ${city} (${b.neighborhood}) é bom? O que falam dele?` },
   ];
 }

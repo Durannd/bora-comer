@@ -1,56 +1,40 @@
-// Ordem de serviço (OS) operacional: regras puras de medição, transição, prazo e texto para a cozinha.
+// Ordem de serviço (OS) operacional: regras puras de medição, transição, prazo e texto para a equipe.
 // Sem runtime do Convex: usado pela mutation (convex/workOrders.ts), pela UI e pelos testes.
 import { plural } from "../../lib/plural";
 import { softenTone } from "./guards";
+import { ALL_THEMES, THEME_LABEL as VERTICAL_THEME_LABEL, verticalProfile, type BusinessType } from "./vertical";
 
 export type WorkOrderStatus = "aberta" | "em_andamento" | "feita" | "verificada";
-export type WorkOrderOwner = "cozinha" | "entrega" | "atendimento" | "dono";
-export type WorkOrderShift = "almoco" | "jantar" | "todos";
+export type WorkOrderOwner = "cozinha" | "entrega" | "atendimento" | "dono" | "operacao" | "logistica" | "equipe";
+export type WorkOrderShift = "almoco" | "jantar" | "manha" | "tarde" | "todos";
 export type Verdict = "melhorou" | "igual" | "piorou" | "poucos_dados";
 export type Role = "dono" | "equipe" | "convidado";
 
 export const DAY = 86400000;
 const BRT_OFFSET = 3 * 3600000; // Brasília (UTC−3, sem horário de verão) — o mesmo de lib/plan.ts
 
-/** Temas da Lia (THEME_LIST). */
-export const WO_THEMES = [
-  "entrega",
-  "atendimento",
-  "sabor",
-  "preco",
-  "porcao",
-  "ambiente",
-  "tempo_espera",
-  "cardapio",
-  "embalagem",
-  "cobranca",
-  "horario",
-  "geral",
-] as const;
+/** Temas medidos pela Lia. Superset de todas as verticais: dados antigos continuam válidos. */
+export const WO_THEMES = ALL_THEMES;
 
-export const THEME_LABEL: Record<string, string> = {
-  entrega: "entrega",
-  atendimento: "atendimento",
-  sabor: "sabor",
-  preco: "preço",
-  porcao: "porção",
-  ambiente: "ambiente",
-  tempo_espera: "tempo de espera",
-  cardapio: "cardápio",
-  embalagem: "embalagem",
-  cobranca: "cobrança",
-  horario: "horário",
-  geral: "geral",
-};
+export const THEME_LABEL: Record<string, string> = VERTICAL_THEME_LABEL;
 
 export const OWNER_LABEL: Record<WorkOrderOwner, string> = {
   cozinha: "Cozinha",
   entrega: "Entrega",
   atendimento: "Atendimento",
   dono: "Dono",
+  operacao: "Operação",
+  logistica: "Logística",
+  equipe: "Equipe",
 };
 
-export const SHIFT_LABEL: Record<WorkOrderShift, string> = { almoco: "Almoço", jantar: "Jantar", todos: "Todos os turnos" };
+export const SHIFT_LABEL: Record<WorkOrderShift, string> = {
+  almoco: "Almoço",
+  jantar: "Jantar",
+  manha: "Manhã",
+  tarde: "Tarde",
+  todos: "Todos os turnos",
+};
 
 export const STATUS_LABEL: Record<WorkOrderStatus, string> = {
   aberta: "Aberta",
@@ -64,6 +48,14 @@ export const MAX_OPEN_WORK_ORDERS = 30;
 export const MAX_EVIDENCE = 5;
 export const EXCERPT_CHARS = 90;
 export const SHARE_MAX_CHARS = 1000;
+
+export function ownerOptionsFor(type: BusinessType): WorkOrderOwner[] {
+  return verticalProfile(type).ownerOptions as WorkOrderOwner[];
+}
+
+export function shiftOptionsFor(type: BusinessType): WorkOrderShift[] {
+  return verticalProfile(type).shiftOptions as WorkOrderShift[];
+}
 
 // ---------- Medição ----------
 
@@ -193,7 +185,18 @@ export function isOverdue(wo: { status: WorkOrderStatus; dueAt: number }, now: n
 
 // ---------- Sugestões do formulário ----------
 
-export function defaultOwner(theme: string): WorkOrderOwner {
+export function defaultOwner(theme: string, type: BusinessType = "alimentacao"): WorkOrderOwner {
+  if (type === "produtos_fisicos") {
+    if (["embalagem", "entrega", "tempo_espera"].includes(theme)) return "logistica";
+    if (["qualidade", "estoque", "troca", "variedade"].includes(theme)) return "operacao";
+    if (["atendimento", "cobranca"].includes(theme)) return "atendimento";
+    return "dono";
+  }
+  if (type === "servicos") {
+    if (["qualidade", "execucao", "prazo"].includes(theme)) return "equipe";
+    if (["agendamento", "atendimento", "cobranca", "orcamento"].includes(theme)) return "atendimento";
+    return "dono";
+  }
   if (["embalagem", "sabor", "porcao", "cardapio"].includes(theme)) return "cozinha";
   if (["entrega", "tempo_espera"].includes(theme)) return "entrega";
   if (["atendimento", "cobranca"].includes(theme)) return "atendimento";
@@ -214,16 +217,28 @@ const TITLE_THEMES: Array<[string, RegExp]> = [
   ["cardapio", /cardapio|vegetarian|vegan/],
   ["ambiente", /ambiente/],
   ["horario", /horario/],
+  ["agendamento", /agenda|agendamento|remarc/],
+  ["qualidade", /qualidade|defeito|quebrad|resultado|mal feito/],
+  ["estoque", /estoque|reposicao|esgotad/],
+  ["troca", /troca|devolucao|garantia/],
+  ["variedade", /variedade|catalogo|modelos/],
+  ["execucao", /execucao|instalacao|conserto|reparo|procedimento/],
+  ["orcamento", /orcamento|proposta/],
+  ["prazo", /prazo/],
 ];
 
 /** Tema medido: moda dos temas das avaliações de evidência; senão, o título; senão "geral". */
-export function deriveTheme(evidenceThemes: Array<string[] | undefined>, title = ""): string {
+export function deriveTheme(evidenceThemes: Array<string[] | undefined>, title = "", type: BusinessType = "alimentacao"): string {
+  const allowed = new Set(verticalProfile(type).themes);
   const count = new Map<string, number>();
-  for (const themes of evidenceThemes) for (const t of themes ?? []) if (t !== "geral") count.set(t, (count.get(t) ?? 0) + 1);
+  for (const themes of evidenceThemes) {
+    for (const t of themes ?? []) if (t !== "geral" && allowed.has(t)) count.set(t, (count.get(t) ?? 0) + 1);
+  }
   const best = [...count.entries()].sort((a, b) => b[1] - a[1])[0];
   if (best) return best[0];
   const t = normalize(title);
-  return TITLE_THEMES.find(([, re]) => re.test(t))?.[0] ?? "geral";
+  const found = TITLE_THEMES.find(([theme, re]) => allowed.has(theme) && re.test(t))?.[0];
+  return found ?? "geral";
 }
 
 /** Fim do dia (23:59 em Brasília) do dia local que contém `ts`. */
@@ -290,7 +305,7 @@ export type ShareableWorkOrder = {
   evidence: Array<{ source: string; rating?: number; excerpt: string }>;
 };
 
-/** Texto pronto para o WhatsApp da cozinha: sem nome de cliente, até 1.000 caracteres. */
+/** Texto pronto para o WhatsApp da equipe: sem nome de cliente, até 1.000 caracteres. */
 export function shareText(wo: ShareableWorkOrder): string {
   const head = `*OS #${wo.number} · ${OWNER_LABEL[wo.owner]} · ${wo.shift === "todos" ? "Todos os turnos" : SHIFT_LABEL[wo.shift]} · até ${shortDate(wo.dueAt)}*`;
   const lines = [head, wo.title];
@@ -301,7 +316,7 @@ export function shareText(wo: ShareableWorkOrder): string {
     .slice(0, 3)
     .map((e) => `“${excerptOf(e.excerpt, EXCERPT_CHARS)}” (${SOURCE_NAME[e.source] ?? e.source}${e.rating ? `, ${e.rating}★` : ""})`);
   if (quotes.length) lines.push(`O que os clientes disseram: ${quotes.join(" ")}`);
-  lines.push("Ao terminar, avise o dono.");
+  lines.push("Ao terminar, avise quem acompanha a OS.");
   let text = lines.join("\n");
   if (text.length > SHARE_MAX_CHARS) text = `${text.slice(0, SHARE_MAX_CHARS - 1)}…`;
   return text;

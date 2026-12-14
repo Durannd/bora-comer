@@ -84,6 +84,14 @@ describe("convite de collab na voz do dono", () => {
     expect(text).toMatch(/Rodízio de burger por conta da casa/);
     expect(collabProblems(text, ["Rodízio de burger por conta da casa para criadores convidados"])).toEqual([]);
   });
+  it("adapta o convite para loja e serviço", () => {
+    expect(collabBrief({ ...p, businessType: "produtos_fisicos", offers: [] })).toMatch(/combina com a loja/);
+    expect(collabBrief({ ...p, businessType: "produtos_fisicos", offers: [] })).toMatch(/conhecer a loja/);
+    const service = collabBrief({ ...p, businessType: "servicos", offers: [] });
+    expect(service).toMatch(/combina com o negócio/);
+    expect(service).toMatch(/conhecer o nosso trabalho/);
+    expect(service).not.toMatch(/conhecer a casa/);
+  });
   it("trava promessas fora das ofertas e voz de assistente", () => {
     expect(collabProblems("Pagamos cachê de R$ 300 e o consumo é por nossa conta.", [])).toEqual(
       expect.arrayContaining(["cachê", "valor em R$", "consumo por conta da casa"]),

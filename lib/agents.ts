@@ -1,4 +1,5 @@
 // Personas dos agentes (herdadas do protótipo original do Bora Comer).
+import { THEME_LABEL as BASE_THEME_LABEL } from "../convex/lib/vertical";
 export type AgentKey = "maya" | "theo" | "lia" | "davi" | "nina" | "radar" | "vera";
 
 export const AGENTS: Record<AgentKey, { name: string; role: string; initials: string; color: string; description: string }> = {
@@ -37,7 +38,7 @@ export const AGENTS: Record<AgentKey, { name: string; role: string; initials: st
     role: "Visibilidade",
     initials: "VE",
     color: "#0f766e",
-    description: "Pergunta às IAs onde comer e mede se o negócio aparece.",
+    description: "Pergunta às IAs como um cliente perguntaria e mede se o negócio aparece.",
   },
   nina: { name: "Nina", role: "Estúdio", initials: "NI", color: "#9f1239", description: "Roteiriza e edita com a mídia real do negócio." },
 };
@@ -51,20 +52,9 @@ export const SOURCE_LABEL: Record<string, string> = {
   youtube: "YouTube",
 };
 
-export const THEME_LABEL: Record<string, string> = {
-  entrega: "Entrega",
-  atendimento: "Atendimento",
-  sabor: "Sabor",
-  preco: "Preço",
-  porcao: "Porção",
-  ambiente: "Ambiente",
-  tempo_espera: "Espera",
-  cardapio: "Cardápio",
-  embalagem: "Embalagem",
-  cobranca: "Cobrança",
-  horario: "Horário",
-  geral: "Geral",
-};
+export const THEME_LABEL: Record<string, string> = Object.fromEntries(
+  Object.entries(BASE_THEME_LABEL).map(([key, label]) => [key, label.charAt(0).toUpperCase() + label.slice(1)]),
+);
 
 export function relativeTime(ts: number, now = Date.now()): string {
   const diff = now - ts;

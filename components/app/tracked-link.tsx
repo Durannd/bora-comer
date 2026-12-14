@@ -62,7 +62,11 @@ export function TrackedLink({ link, compact }: { link: TrackedLinkData; compact?
   const [copied, setCopied] = useState(false);
   const [showQr, setShowQr] = useState(!compact);
   const svg = useQrSvg(showQr ? url : null);
-  const story = `Peça direto pelo nosso WhatsApp: ${url}`;
+  const story = link.message.includes("orçamento")
+    ? `Peça um orçamento pelo nosso WhatsApp: ${url}`
+    : link.message.includes("comprar")
+      ? `Compre direto pelo nosso WhatsApp: ${url}`
+      : `Peça direto pelo nosso WhatsApp: ${url}`;
 
   async function copy(text: string, ok: string) {
     try {

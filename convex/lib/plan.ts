@@ -209,8 +209,8 @@ export function ensureWhy(
 
 export const FALLBACK_WHY: Record<PlanKind, string> = {
   operacional: "Corrige o que mais aparece nas reclamações recentes",
-  conteudo: "Manter o perfil ativo com a sua mídia real traz pedido direto",
-  reputacao: "Avaliação negativa sem resposta pesa para quem está decidindo onde pedir",
+  conteudo: "Manter o perfil ativo com a sua mídia real traz contato direto",
+  reputacao: "Avaliação negativa sem resposta pesa para quem está decidindo onde comprar ou contratar",
 };
 
 const AGENT_NAME: Record<DelegateAgent, string> = { lia: "lia", nina: "nina", davi: "davi", theo: "theo", radar: "radar", vera: "vera" };

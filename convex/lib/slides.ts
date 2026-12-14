@@ -79,6 +79,7 @@ export const textLayerValidator = v.object({
   align: v.union(v.literal("left"), v.literal("center"), v.literal("right")),
   bgColor: v.optional(v.string()),
   maxWidth: v.optional(v.number()),
+  font: v.optional(v.string()),
 });
 export const slideValidator = v.object({
   mediaId: v.optional(v.id("media")),

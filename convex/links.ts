@@ -8,10 +8,11 @@ import { inventedPromises } from "./lib/guards";
 import { brDay, CODE_RE, dailySeries, isBot, isPrefetch, linkMessage, newCode, shouldCount, waUrl } from "./lib/clicks";
 import { OWNER, requireOwned, tenantMutation, tenantQuery, type Tenant } from "./lib/tenancy";
 import { isPlaceholderPhone } from "./lib/text";
+import { businessTypeOf } from "./lib/vertical";
 
 const DEMO_LINK_CAP = 10;
 const RETENTION_MS = 90 * 86400000;
-const NO_WHATSAPP = "Cadastre o WhatsApp da casa em Negócio para gerar o link.";
+const NO_WHATSAPP = "Cadastre o WhatsApp em Negócio para gerar o link.";
 
 async function profileText(ctx: QueryCtx, business: Doc<"businesses">): Promise<string> {
   const knowledge = await ctx.db
@@ -54,9 +55,9 @@ async function createLink(ctx: MutationCtx, tenant: Pick<Tenant, "business" | "u
     if (live >= DEMO_LINK_CAP) throw new ConvexError("A demo já tem links demais. Use os que já existem.");
   }
   const code = await uniqueCode(ctx);
-  let message = linkMessage({ origin: input.origin, title: input.title, code });
+  let message = linkMessage({ origin: input.origin, title: input.title, code, businessType: businessTypeOf(business) });
   // A mensagem não pode prometer o que a casa não oferece (ex.: título com "promoção" sem oferta cadastrada).
-  if (inventedPromises(message, await profileText(ctx, business)).length) message = linkMessage({ origin: "bio", code });
+  if (inventedPromises(message, await profileText(ctx, business)).length) message = linkMessage({ origin: "bio", code, businessType: businessTypeOf(business) });
   const id = await ctx.db.insert("trackedLinks", {
     businessId: business._id,
     code,

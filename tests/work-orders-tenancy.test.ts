@@ -138,6 +138,25 @@ describe("ordens de serviço · isolamento", () => {
       await b.mutation(api.workOrders.createFromAction, { businessId: ids.bizB, actionId: ids.actionB, dueAt, evidenceIds: [], ...form }),
     ).toBe(woB);
   });
+
+  it("valida responsável, turno e tema pela vertical do negócio", async () => {
+    const { t, ids, as } = await setup();
+    await t.run((ctx) => ctx.db.patch(ids.bizA, { businessType: "produtos_fisicos", niche: "loja de roupas" }));
+    const a = as(ids.userA);
+    const dueAt = Date.now() + 3 * DAY;
+    const base = { businessId: ids.bizA, actionId: ids.actionA, dueAt, evidenceIds: [], reevaluateDays: 7 };
+    await expect(
+      a.mutation(api.workOrders.createFromAction, { ...base, owner: "cozinha", shift: "manha", theme: "qualidade" }),
+    ).rejects.toThrow(/Responsável inválido/);
+    await expect(
+      a.mutation(api.workOrders.createFromAction, { ...base, owner: "operacao", shift: "jantar", theme: "qualidade" }),
+    ).rejects.toThrow(/Turno inválido/);
+    await expect(
+      a.mutation(api.workOrders.createFromAction, { ...base, owner: "operacao", shift: "manha", theme: "sabor" }),
+    ).rejects.toThrow(/Tema inválido/);
+    const woId = await a.mutation(api.workOrders.createFromAction, { ...base, owner: "operacao", shift: "manha", theme: "qualidade" });
+    expect((await t.run((ctx) => ctx.db.get(woId)))?.theme).toBe("qualidade");
+  });
 });
 
 describe("ordens de serviço · papéis e agendamento", () => {

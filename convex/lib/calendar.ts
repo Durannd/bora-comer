@@ -39,9 +39,41 @@ export const CALENDAR: CalendarEntry[] = [
   { date: "2027-07-10", label: "Dia da Pizza", niches: ["pizzaria", "restaurante"], angle: "Puxa-queijo real gravado na cozinha" },
 ];
 
-export function upcomingDates(niche: string, now = Date.now(), horizonDays = 21): Array<CalendarEntry & { at: number }> {
+type VerticalKey = "alimentacao" | "produtos_fisicos" | "servicos";
+
+/** Ângulos universais, trocando o vocabulário de restaurante pelo da vertical. */
+function adaptAngle(e: CalendarEntry, type: VerticalKey): string {
+  if (type === "alimentacao") {
+    if (e.label === "Black Friday") return "Contra o desconto fake: mostrar o prato de sempre feito na hora (oferta só se o dono definir)";
+    return e.angle;
+  }
+  if (type === "produtos_fisicos") {
+    if (e.label === "Black Friday") return "Contra o desconto fake: mostrar produto real, disponível e com preço claro (oferta só se o dono definir)";
+    if (e.label.includes("Fim de mês")) return "Recompensa do mês: 'você merece' com produto em destaque";
+    if (e.label === "Véspera de Natal") return "Presentes, retirada e horário especial";
+    if (e.label === "Réveillon") return "Horário de funcionamento e compras antecipadas";
+    if (e.label === "Carnaval") return "Movimento de carnaval: itens úteis, presentes e clima leve";
+    if (e.label === "Dia dos Namorados") return "Kit de presente para casal e empacotamento especial";
+  }
+  if (type === "servicos") {
+    if (e.label === "Black Friday") return "Contra o desconto fake: mostrar serviço real, agenda e condições claras (oferta só se o dono definir)";
+    if (e.label.includes("Fim de mês")) return "Recompensa do mês: 'você merece' com serviço em destaque";
+    if (e.label === "Véspera de Natal") return "Agenda de fim de ano e horário especial";
+    if (e.label === "Réveillon") return "Agenda, horário de funcionamento e reservas antecipadas";
+    if (e.label === "Carnaval") return "Antes/depois do carnaval: agenda de preparação ou recuperação";
+    if (e.label === "Dia dos Namorados") return "Experiência a dois ou presente em formato de serviço";
+  }
+  return e.angle;
+}
+
+export function upcomingDates(
+  niche: string,
+  now = Date.now(),
+  horizonDays = 21,
+  type: VerticalKey = "alimentacao",
+): Array<CalendarEntry & { at: number }> {
   const n = niche.toLowerCase();
-  return CALENDAR.map((e) => ({ ...e, at: new Date(`${e.date}T12:00:00-03:00`).getTime() }))
+  return CALENDAR.map((e) => ({ ...e, angle: adaptAngle(e, type), at: new Date(`${e.date}T12:00:00-03:00`).getTime() }))
     .filter((e) => e.at >= now - 12 * 3600000 && e.at <= now + horizonDays * 86400000)
-    .filter((e) => e.niches.includes("*") || e.niches.some((x) => n.includes(x)));
+    .filter((e) => e.niches.includes("*") || (type === "alimentacao" && e.niches.some((x) => n.includes(x))));
 }

@@ -6,6 +6,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
 import { hasInstagram, instagramCreds, type Rows } from "./ingest/credentials";
 import { fetchJson } from "./ingest/http";
+import { cronsDisabled } from "./lib/crons";
 import {
   ACCOUNT_METRICS,
   aggregateMedia,
@@ -85,6 +86,7 @@ export const syncNow = tenantAction({
 export const syncAll = internalMutation({
   args: {},
   handler: async (ctx) => {
+    if (cronsDisabled()) return;
     let i = 0;
     for (const b of await ctx.db.query("businesses").collect()) {
       const rows = await ctx.db

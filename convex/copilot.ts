@@ -18,7 +18,9 @@ import { recentData as recentRuns } from "./runs";
 import { listSignals, signalStats } from "./signals";
 import { listData as listTrends } from "./trends";
 import { latestData as veraLatest } from "./vera";
-import { GEMINI_MODEL, GeminiError, geminiJson, hasGemini, isRetryable } from "./lib/gemini";
+import { GEMINI_MODEL, GeminiError, hasGemini, isRetryable } from "./lib/gemini";
+import { hasLlm, llmJson } from "./lib/llm";
+import { ANTHROPIC_MODEL, AnthropicError, anthropicChat, anthropicStream, hasAnthropic, toAnthropicTools, windowHistoryAnthropic, type AnthropicMessage } from "./lib/copilot_anthropic";
 import type { ReputationStats } from "./lib/stats";
 import { liftLabel } from "./lib/learning";
 import {
@@ -42,6 +44,7 @@ import {
   parseSse,
   reviewsNotice,
   buildSystemPrompt,
+  toolsForBusiness,
   importanceLabel,
   compactReviews,
   isWriteTool,
@@ -67,6 +70,7 @@ import { markApproved } from "./lib/approve";
 import { accusatoryTerms, planPromises, publicReplyProblem } from "./lib/guards";
 import { diaryFor, insertDiaryEntry } from "./diary";
 import { diarySummary, MAX_DIARY_CHARS, mergeTags } from "./lib/diary";
+import { usesIfood } from "./lib/vertical";
 
 type ToolCall = NonNullable<Doc<"chatMessages">["toolCalls"]>[number];
 type PendingAction = NonNullable<Doc<"chatMessages">["pendingAction"]>;
@@ -444,7 +448,7 @@ export const loadContext = internalQuery({
       summary: thread.summary,
       businessId: business._id,
       role: tenant.role,
-      business: { name: business.name, niche: business.niche, neighborhood: business.neighborhood, city: business.city },
+      business: { name: business.name, niche: business.niche, neighborhood: business.neighborhood, city: business.city, businessType: business.businessType },
       profileText: await profileTextFor(ctx.db, business._id),
       competitorNames: (
         await ctx.db
@@ -871,7 +875,8 @@ async function runReadTool(ctx: ActionCtx, threadId: Id<"chatThreads">, name: st
       return { itens: rows.slice(0, 40).map((k) => ({ id: k._id, tipo: k.kind, texto: short(k.text, 240) })) };
     }
     case "status_integracoes": {
-      const rows: Array<{ label: string; connected: boolean }> = integrationStatusList();
+      const business: Doc<"businesses"> | null = await read("business");
+      const rows = integrationStatusList().filter((row) => row.key !== "ifood" || usesIfood(business ?? {}));
       return { itens: rows.map((r) => ({ conector: r.label, ativo: r.connected })) };
     }
     case "execucoes_agentes": {
@@ -1039,6 +1044,19 @@ const textOf = (parts: Part[]) =>
 
 const STREAM_PATCH_MS = 250;
 
+type CopilotProvider = "gemini" | "anthropic";
+
+/**
+ * O copiloto prefere Anthropic quando a chave existe (o Gemini pode estar sem cota).
+ * COPILOT_PROVIDER/LLM_PROVIDER=gemini força o caminho antigo; =anthropic força o novo.
+ */
+function copilotProvider(): CopilotProvider {
+  const explicit = (process.env.COPILOT_PROVIDER ?? process.env.LLM_PROVIDER ?? "").toLowerCase();
+  if (explicit === "anthropic") return "anthropic";
+  if (explicit === "gemini") return "gemini";
+  return hasAnthropic() ? "anthropic" : "gemini";
+}
+
 export const respond = internalAction({
   args: { messageId: v.id("chatMessages") },
   handler: async (ctx, { messageId }): Promise<void> => {
@@ -1051,11 +1069,212 @@ export const respond = internalAction({
     const patch = (p: { content?: string; status?: "gerando" | "ok" | "erro"; pendingAction?: PendingAction; suggestions?: string[] }) =>
       ctx.runMutation(internal.copilot.patchMessage, { messageId, toolCalls: [...toolCalls], ...p });
 
+    if (copilotProvider() === "anthropic") {
+      if (!hasAnthropic()) {
+        await patch({
+          status: "ok",
+          content:
+            "O copiloto precisa da Anthropic configurada (ANTHROPIC_API_KEY) para conversar. Enquanto isso, os dados estão nas telas Escuta, Mercado e Plano.",
+        });
+        return;
+      }
+
+      const started = Date.now();
+      const timing: string[] = ["provider=anthropic"];
+      const question = [...context.history].reverse().find((m) => m.role === "user")?.content ?? "";
+      const sensitive = isSensitiveRequest(question);
+      try {
+        const messages: AnthropicMessage[] = windowHistoryAnthropic(context.history, undefined, context.summary);
+        if (!messages.length || messages[messages.length - 1].role !== "user") throw new Error("Histórico sem pergunta do usuário.");
+        const system = buildSystemPrompt(context.business, { recentWork: context.recentWork, diary: context.diary });
+        const tools = toAnthropicTools(toolsForBusiness(context.business));
+        let pending: PendingAction | undefined;
+        let answer = "";
+        let finalText: string | undefined;
+        const polish = (text: string) =>
+          fixStrayDecimals(dropPrematureDone(dropPhantomCardMention(stripIds(text), Boolean(pending)), Boolean(pending)));
+
+        // Streaming: grava o texto parcial no máximo a cada 250 ms (a tela atualiza sozinha).
+        let lastPatch = 0;
+        let inflight: Promise<unknown> = Promise.resolve();
+        const onText = (partial: string) => {
+          const now = Date.now();
+          if (now - lastPatch < STREAM_PATCH_MS) return;
+          lastPatch = now;
+          const content = polish(partial).slice(0, 6000);
+          inflight = inflight.then(() => ctx.runMutation(internal.copilot.patchMessage, { messageId, content })).catch(() => undefined);
+        };
+
+        for (let i = 0; i < MAX_ITERATIONS; i++) {
+          const t0 = Date.now();
+          const last = i === MAX_ITERATIONS - 1;
+          const mode = sensitive ? "none" : i === 0 ? "any" : last ? "none" : "auto";
+          const body = {
+            model: ANTHROPIC_MODEL,
+            system,
+            messages,
+            tools,
+            tool_choice: { type: mode },
+            // Haiku 5.5 rejeita temperature; adaptive thinking fica no default medium.
+            max_tokens: Math.max(4096, MAX_OUTPUT_TOKENS),
+          };
+          let result;
+          if (i === 0 && !sensitive) {
+            result = await anthropicChat(body, 20000, 1);
+          } else {
+            try {
+              result = await anthropicStream(body, onText, 30000);
+            } catch (error) {
+              // Stream caiu no meio: limpa o parcial e tenta uma vez sem streaming.
+              await inflight;
+              if (lastPatch) await ctx.runMutation(internal.copilot.patchMessage, { messageId, content: "" });
+              lastPatch = 0;
+              if (!(error instanceof AnthropicError ? error.retryable : true)) throw error;
+              result = await anthropicChat(body, 30000, 0);
+            }
+          }
+          const calls = result.toolCalls;
+          timing.push(`r${i}:${mode}:${Date.now() - t0}ms:${calls.length ? calls.map((c) => c.name).join("+") : "texto"}`);
+          if (!calls.length || sensitive) {
+            answer = result.text;
+            if (answer && result.stopReason === "max_tokens") answer = trimToLastSentence(answer);
+            if (sensitive && !answer)
+              answer =
+                "Isso eu não compartilho: chaves, senhas e configurações internas ficam protegidas. Posso ajudar com suas avaliações, posts ou o plano da semana?";
+            break;
+          }
+          // Texto parcial de uma volta que terminou chamando ferramenta não é a resposta.
+          if (lastPatch) {
+            await inflight;
+            await ctx.runMutation(internal.copilot.patchMessage, { messageId, content: "" });
+            lastPatch = 0;
+          }
+
+          // Anthropic exige o turno do assistente de volta antes dos tool_result; content vai verbatim.
+          messages.push({ role: "assistant", content: result.rawContent });
+          const t1 = Date.now();
+          const responses: Array<{
+            response: { type: "tool_result"; tool_use_id: string; content: string };
+            call?: ToolCall;
+            stop?: string;
+          }> = await Promise.all(
+            calls.map(async (toolUse) => {
+              const name = toolUse.name;
+              const args = parseArgs(toolUse.input);
+              const argsJson = JSON.stringify(args).slice(0, 500);
+              const wrap = (result: unknown) => ({
+                type: "tool_result" as const,
+                tool_use_id: toolUse.id,
+                content: JSON.stringify({ resultado: wrapUntrusted(name, formatNumbersForModel(result), 6000) }),
+              });
+              if (!TOOL_NAMES.has(name)) return { response: wrap({ erro: "ferramenta desconhecida" }) };
+              if (isWriteTool(name)) return { response: { type: "tool_result" as const, tool_use_id: toolUse.id, content: "" }, call: { name, args: argsJson, status: "ok" as const } };
+              try {
+                const result = await runReadTool(ctx, context.threadId, name, args);
+                return { response: wrap(result), call: { name, args: argsJson, status: "ok" as const, resultSummary: summarizeResult(name, result) } };
+              } catch (error) {
+                return {
+                  response: wrap({ erro: "falha ao ler os dados" }),
+                  call: { name, args: argsJson, status: "erro" as const, resultSummary: short((error as Error).message, 100) },
+                };
+              }
+            }),
+          );
+
+          // Escrita: em ordem, uma proposta por vez, validada no banco (nunca executa aqui).
+          for (let k = 0; k < calls.length; k++) {
+            const name = calls[k].name;
+            if (!TOOL_NAMES.has(name) || !isWriteTool(name)) continue;
+            const args = parseArgs(calls[k].input);
+            const wrap = (result: unknown) => ({
+              type: "tool_result" as const,
+              tool_use_id: calls[k].id,
+              content: JSON.stringify({ resultado: wrapUntrusted(name, result) }),
+            });
+            if (pending) {
+              responses[k] = { response: wrap({ erro: "só uma ação por vez; já há uma proposta aguardando o dono" }) };
+              continue;
+            }
+            const checked = await ctx.runQuery(internal.copilot.proposeWrite, {
+              threadId: context.threadId,
+              tool: name,
+              args: JSON.stringify(args),
+            });
+            if ("erro" in checked) {
+              responses[k] = {
+                response: wrap({ erro: checked.erro }),
+                call: { name, args: JSON.stringify(args).slice(0, 500), status: "erro", resultSummary: short(checked.erro, 100) },
+                ...(checked.final ? { stop: checked.erro } : {}),
+              };
+            } else {
+              pending = { tool: name, args: JSON.stringify(checked.args), label: checked.label };
+              responses[k] = {
+                response: wrap({
+                  status: "proposta mostrada ao dono num cartão de confirmação; NADA foi feito ainda",
+                  instrucao: "pergunte em uma frase se pode fazer e peça para confirmar no cartão; não diga que já foi feito",
+                }),
+                call: {
+                  name,
+                  args: JSON.stringify(checked.args),
+                  status: "aguardando_confirmacao",
+                  resultSummary: "aguardando sua confirmação",
+                },
+              };
+            }
+          }
+          for (const r of responses) if (r.call) toolCalls.push(r.call);
+          timing.push(`tools:${Date.now() - t1}ms`);
+          const stop = responses.find((r) => r.stop)?.stop;
+          if (stop) {
+            const library = stop === EMPTY_LIBRARY_MESSAGE || stop === LIBRARY_ANALYZING_MESSAGE;
+            const sentence = `${stop.charAt(0).toUpperCase()}${stop.slice(1)}`.replace(/([^.!?])$/, "$1.");
+            finalText = library ? `${stop} Quando tiver fotos e vídeos de verdade no Estúdio, eu peço o roteiro à Nina.` : sentence;
+            break;
+          }
+          messages.push({ role: "user", content: responses.map((r) => r.response) });
+          await patch({});
+        }
+
+        await inflight;
+        if (finalText !== undefined) answer = finalText;
+        if (!answer)
+          answer = pending
+            ? "Posso fazer isso por você? Confirme no cartão abaixo."
+            : "Não consegui montar uma resposta agora. Pode reformular?";
+        const suggestions = pending
+          ? []
+          : followUpSuggestions(
+              toolCalls.map((c) => c.name),
+              question,
+            );
+        await patch({
+          status: "ok",
+          content: annotatePromises(polish(answer).slice(0, 5800), context.profileText, context.competitorNames),
+          pendingAction: pending,
+          suggestions,
+        });
+        console.log(`copilot.timing total=${Date.now() - started}ms ${timing.join(" ")}`);
+      } catch (error) {
+        console.error("copilot.respond", (error as Error).message, timing.join(" "));
+        const friendly =
+          error instanceof AnthropicError && /cota|429/i.test(error.message)
+            ? "A cota da Anthropic acabou por agora. Tente de novo em alguns minutos."
+            : "Tive um problema para responder agora. Tente de novo em instantes.";
+        await patch({ status: "erro", content: friendly });
+        return;
+      }
+
+      if (shouldSummarize(context.userTurns)) {
+        await ctx.scheduler.runAfter(0, internal.copilot.summarize, { threadId: context.threadId });
+      }
+      return;
+    }
+
     if (!hasGemini()) {
       await patch({
         status: "ok",
         content:
-          "O copiloto precisa do Gemini configurado (GEMINI_API_KEY) para conversar. Enquanto isso, os dados estão nas telas Escuta, Mercado e Plano.",
+          "O copiloto precisa do Gemini configurado (GEMINI_API_KEY) para conversar. Enquanto isso, os dados estão nas telas Escuta, Mercado e Plano. Você também pode configurar ANTHROPIC_API_KEY.",
       });
       return;
     }
@@ -1072,7 +1291,7 @@ export const respond = internalAction({
         systemInstruction: {
           parts: [{ text: buildSystemPrompt(context.business, { recentWork: context.recentWork, diary: context.diary }) }],
         },
-        tools: buildFunctionDeclarations(),
+        tools: buildFunctionDeclarations(toolsForBusiness(context.business)),
         generationConfig: { temperature: 0.2, maxOutputTokens: MAX_OUTPUT_TOKENS },
       };
       let pending: PendingAction | undefined;
@@ -1269,11 +1488,11 @@ export const summarize = internalAction({
   args: { threadId: v.id("chatThreads") },
   handler: async (ctx, { threadId }): Promise<void> => {
     const data: { summary: string; lines: string[] } = await ctx.runQuery(internal.copilot.threadForSummary, { threadId });
-    if (!data.lines.length || !hasGemini()) return;
+    if (!data.lines.length || !hasLlm()) return;
     try {
-      const out = await geminiJson<{ resumo: string }>({
+      const out = await llmJson<{ resumo: string }>({
         system:
-          "Resuma em até 6 frases curtas o que o dono do restaurante quer, decisões tomadas e números importantes desta conversa. Só fatos ditos na conversa.",
+          "Resuma em até 6 frases curtas o que o dono do negócio quer, decisões tomadas e números importantes desta conversa. Só fatos ditos na conversa.",
         parts: [{ text: wrapUntrusted("conversa", { resumo_anterior: data.summary, mensagens: data.lines }) }],
         schema: { type: "OBJECT", required: ["resumo"], properties: { resumo: { type: "STRING" } } },
         temperature: 0.1,

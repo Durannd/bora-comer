@@ -2,7 +2,7 @@
 
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
-import { Loader2, Store } from "lucide-react";
+import { Check, Loader2, Store } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { SignInScreen } from "@/components/app/sign-in-screen";
@@ -11,7 +11,10 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import { selectBusiness } from "@/hooks/use-business";
+import { readAcquisition } from "@/lib/acquisition";
 import { errorMessage } from "@/lib/errors";
+import { BUSINESS_TYPE_DESCRIPTION, BUSINESS_TYPE_LABEL, BUSINESS_TYPES, verticalProfile, type BusinessType } from "@/convex/lib/vertical";
+import { cn } from "@/lib/utils";
 
 /** Onboarding: conta real sem negócio cadastra o seu e vira dona. Nada de dado de exemplo. */
 export default function NovoNegocioPage() {
@@ -44,9 +47,11 @@ export default function NovoNegocioPage() {
 function OnboardingForm({ email }: { email: string | null }) {
   const create = useMutation(api.tenancy.createBusiness);
   const router = useRouter();
-  const [form, setForm] = useState({ name: "", city: "", neighborhood: "", niche: "", tone: "" });
+  const [businessType, setBusinessType] = useState<BusinessType | null>(null);
+  const [form, setForm] = useState({ name: "", city: "", neighborhood: "", niche: "", audience: "", menu: "", tone: "", whatsapp: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const vertical = businessType ? verticalProfile(businessType) : null;
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   const submit = async (event: FormEvent) => {
@@ -54,7 +59,25 @@ function OnboardingForm({ email }: { email: string | null }) {
     setBusy(true);
     setError(null);
     try {
-      const id = await create({ ...form, tone: form.tone || undefined });
+      if (!businessType) {
+        setError("Escolha o que você vende — isso muda as fontes, os temas e as sugestões dos agentes.");
+        setBusy(false);
+        return;
+      }
+      const base = { name: form.name, city: form.city, neighborhood: form.neighborhood, niche: form.niche };
+      const id = await create({
+        ...base,
+        businessType,
+        audience: form.audience || undefined,
+        menuHighlights: form.menu
+          .split(/[,;\n]/)
+          .map((item) => item.trim())
+          .filter(Boolean),
+        tone: form.tone || undefined,
+        whatsapp: form.whatsapp || undefined,
+        // Aquisição capturada na tela de entrada (sessionStorage, sem PII): o servidor sanitiza de novo.
+        acquisition: readAcquisition(),
+      });
       selectBusiness(id);
       router.replace("/");
     } catch (e) {
@@ -78,8 +101,46 @@ function OnboardingForm({ email }: { email: string | null }) {
         Conte o básico. Os agentes usam isso para entender o seu público e o seu jeito de falar — dá para mudar depois em Negócio.
       </p>
       <form onSubmit={submit} className="bg-card flex flex-col gap-4 rounded-2xl border p-5">
+        <fieldset>
+          <legend className="text-muted-foreground mb-2 text-xs">O que você vende?</legend>
+          <div className="grid gap-2" role="radiogroup" aria-label="Tipo de comércio">
+            {BUSINESS_TYPES.map((type) => {
+              const active = businessType === type;
+              return (
+                <button
+                  key={type}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setBusinessType(type)}
+                  className={cn(
+                    "flex min-h-14 items-start gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
+                    active ? "border-ember bg-ember-soft/70" : "hover:border-foreground/30",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border",
+                      active ? "border-ember bg-ember text-white" : "border-stone-300 text-transparent",
+                    )}
+                    aria-hidden="true"
+                  >
+                    <Check className="size-3" />
+                  </span>
+                  <span>
+                    <span className="block text-sm font-medium">{BUSINESS_TYPE_LABEL[type]}</span>
+                    <span className="text-muted-foreground block text-xs leading-snug">{BUSINESS_TYPE_DESCRIPTION[type]}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-muted-foreground mt-2 text-xs">
+            Escolha antes de continuar: isso adapta fontes, temas de reclamação, ordens de serviço e sugestões dos agentes.
+          </p>
+        </fieldset>
         <Field label="Nome do negócio">
-          <Input required maxLength={60} value={form.name} onChange={set("name")} placeholder="Ex.: Lanchonete da Rosa" />
+          <Input required maxLength={60} value={form.name} onChange={set("name")} placeholder={vertical?.onboardingNamePlaceholder ?? "Ex.: Loja, studio ou restaurante da Rosa"} />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Cidade">
@@ -89,8 +150,38 @@ function OnboardingForm({ email }: { email: string | null }) {
             <Input maxLength={60} value={form.neighborhood} onChange={set("neighborhood")} placeholder="Ex.: Mercês" />
           </Field>
         </div>
-        <Field label="Tipo de negócio (nicho)">
-          <Input required maxLength={80} value={form.niche} onChange={set("niche")} placeholder="Ex.: hamburgueria artesanal" />
+        <Field label="Nicho / categoria">
+          <Input required maxLength={80} value={form.niche} onChange={set("niche")} placeholder={vertical?.onboardingNichePlaceholder ?? "Ex.: loja de roupas, salão de beleza ou hamburgueria"} />
+          <span className="mt-2 flex flex-wrap gap-1.5">
+            {(vertical?.nicheExamples ?? []).map((example) => (
+              <button
+                key={example}
+                type="button"
+                onClick={() => setForm((f) => ({ ...f, niche: example }))}
+                className="hover:border-ember hover:text-ember min-h-8 rounded-full border px-2.5 text-xs"
+              >
+                {example}
+              </button>
+            ))}
+          </span>
+        </Field>
+        <Field label={`${vertical?.catalogFieldLabel ?? "Itens em destaque"} (separados por vírgula ou linha)`}>
+          <Textarea required maxLength={180} rows={2} value={form.menu} onChange={set("menu")} placeholder={vertical?.catalogPlaceholder ?? "Ex.: produto, serviço ou prato principal"} />
+          <span className="text-muted-foreground mt-1 block text-xs">
+            É com isso que a IA monta perguntas de visibilidade, posts e respostas. 2 ou 3 itens já bastam.
+          </span>
+        </Field>
+        <Field label="Quem você quer alcançar? (opcional)">
+          <Textarea maxLength={180} rows={2} value={form.audience} onChange={set("audience")} placeholder={vertical?.audiencePlaceholder ?? "Ex.: clientes do bairro que compram ou agendam pelo WhatsApp"} />
+        </Field>
+        <Field label={`${vertical?.whatsappLabel ?? "WhatsApp"} (opcional)`}>
+          <Input
+            inputMode="tel"
+            maxLength={30}
+            value={form.whatsapp}
+            onChange={set("whatsapp")}
+            placeholder="Ex.: 41 99999-0000"
+          />
         </Field>
         <Field label="Tom de voz (opcional)">
           <Textarea

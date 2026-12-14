@@ -14,6 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { errorMessage } from "@/lib/errors";
+import { usesIfood } from "@/convex/lib/vertical";
 
 type Freq = "6h" | "24h" | "off";
 const FREQ_LABEL: Record<Freq, string> = { "6h": "a cada 6 h", "24h": "1 vez por dia", off: "desligada" };
@@ -127,7 +128,7 @@ function OwnerForm({ business, settings }: { business: Doc<"businesses">; settin
           </div>
           <fieldset className="space-y-2">
             <legend className="mb-1 text-xs font-medium">Coleta automática</legend>
-            {SOURCES.map((s) => (
+            {SOURCES.map((source) => ({ ...source, label: source.key === "apify" && !usesIfood(business) ? "Apify (Maps e Reclame Aqui · custa por execução)" : source.label })).map((s) => (
               <div key={s.key} className="flex items-center justify-between gap-2 text-xs">
                 <span className="min-w-0">{s.label}</span>
                 <select

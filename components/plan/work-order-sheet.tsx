@@ -3,7 +3,7 @@
 import { useMutation } from "convex/react";
 import { ClipboardList, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -11,6 +11,8 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { businessTypeOf, verticalProfile } from "@/convex/lib/vertical";
+import { useBusiness } from "@/hooks/use-business";
 import {
   defaultOwner,
   deriveTheme,
@@ -19,9 +21,10 @@ import {
   MAX_EVIDENCE,
   OWNER_LABEL,
   REEVALUATE_OPTIONS,
+  ownerOptionsFor,
   SHIFT_LABEL,
+  shiftOptionsFor,
   THEME_LABEL,
-  WO_THEMES,
   type WorkOrderOwner,
   type WorkOrderShift,
 } from "@/convex/lib/workOrders";
@@ -49,18 +52,47 @@ export function WorkOrderSheet({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const business = useBusiness();
+  const businessType = businessTypeOf({ businessType: business?.businessType, niche: business?.niche });
+  const suggestedTheme = deriveTheme(
+    a.evidence.map((e) => e.themes),
+    `${a.title} ${a.insightTitle ?? ""}`,
+    businessType,
+  );
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      {/* A key reinicia o formulário quando ação/tipo/tema chegam ou mudam, sem efeito cascata. */}
+      <WorkOrderForm
+        key={`${a._id}:${businessType}:${suggestedTheme}`}
+        action={a}
+        businessId={businessId}
+        businessType={businessType}
+        suggestedTheme={suggestedTheme}
+        onOpenChange={onOpenChange}
+      />
+    </Sheet>
+  );
+}
+
+function WorkOrderForm({
+  action: a,
+  businessId,
+  businessType,
+  suggestedTheme,
+  onOpenChange,
+}: {
+  action: PlanAction;
+  businessId: Id<"businesses">;
+  businessType: ReturnType<typeof businessTypeOf>;
+  suggestedTheme: string;
+  onOpenChange: (open: boolean) => void;
+}) {
   const create = useMutation(api.workOrders.createFromAction);
   const router = useRouter();
-  const suggestedTheme = useMemo(
-    () =>
-      deriveTheme(
-        a.evidence.map((e) => e.themes),
-        `${a.title} ${a.insightTitle ?? ""}`,
-      ),
-    [a],
-  );
+  const vertical = verticalProfile(businessType);
   const [theme, setTheme] = useState(suggestedTheme);
-  const [owner, setOwner] = useState<WorkOrderOwner>(defaultOwner(suggestedTheme));
+  const [owner, setOwner] = useState<WorkOrderOwner>(defaultOwner(suggestedTheme, businessType));
   const [shift, setShift] = useState<WorkOrderShift>("todos");
   const [due, setDue] = useState(() => toDateInput(dueFromLabel(a.dueLabel, Date.now())));
   const [days, setDays] = useState<number>(7);
@@ -95,8 +127,7 @@ export function WorkOrderSheet({
 
   const field = "grid gap-1.5 text-sm";
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
+    <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
         <SheetHeader>
           <SheetTitle className="flex items-center gap-2">
             <ClipboardList className="size-5" aria-hidden="true" /> Virar ordem de serviço
@@ -107,7 +138,7 @@ export function WorkOrderSheet({
           <label className={field}>
             <span className="font-medium">Responsável</span>
             <NativeSelect className="w-full" value={owner} onChange={(e) => setOwner(e.target.value as WorkOrderOwner)}>
-              {(Object.keys(OWNER_LABEL) as WorkOrderOwner[]).map((o) => (
+              {ownerOptionsFor(businessType).map((o) => (
                 <NativeSelectOption key={o} value={o}>
                   {OWNER_LABEL[o]}
                 </NativeSelectOption>
@@ -117,7 +148,7 @@ export function WorkOrderSheet({
           <label className={field}>
             <span className="font-medium">Turno</span>
             <NativeSelect className="w-full" value={shift} onChange={(e) => setShift(e.target.value as WorkOrderShift)}>
-              {(Object.keys(SHIFT_LABEL) as WorkOrderShift[]).map((s) => (
+              {shiftOptionsFor(businessType).map((s) => (
                 <NativeSelectOption key={s} value={s}>
                   {SHIFT_LABEL[s]}
                 </NativeSelectOption>
@@ -137,7 +168,7 @@ export function WorkOrderSheet({
           <label className={field}>
             <span className="font-medium">Tema medido</span>
             <NativeSelect className="w-full" value={theme} onChange={(e) => setTheme(e.target.value)}>
-              {WO_THEMES.map((t) => (
+              {vertical.themes.map((t) => (
                 <NativeSelectOption key={t} value={t}>
                   {THEME_LABEL[t]}
                 </NativeSelectOption>
@@ -197,7 +228,6 @@ export function WorkOrderSheet({
             {saving ? <Loader2 className="animate-spin" /> : <ClipboardList />} Criar ordem de serviço
           </Button>
         </SheetFooter>
-      </SheetContent>
-    </Sheet>
+    </SheetContent>
   );
 }

@@ -26,7 +26,7 @@ import {
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
 import { SignInScreen } from "@/components/app/sign-in-screen";
 import { CopilotLauncher } from "@/components/copilot/copilot-launcher";
@@ -36,6 +36,7 @@ import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/com
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { selectBusiness, useMembership, useMyBusinesses } from "@/hooks/use-business";
+import { readAcquisition } from "@/lib/acquisition";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
@@ -215,6 +216,7 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
         </div>
 
         <main id="conteudo" tabIndex={-1} className={cn("min-w-0 flex-1 outline-none", fill && "flex min-h-0 flex-col")}>
+          {business?.isDemo && membership?.role === "convidado" && <DemoConversionBanner />}
           <header
             className={cn(
               "flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-4 sm:px-6 lg:px-10",
@@ -248,6 +250,66 @@ function AuthedShell({ title, subtitle, actions, children }: ShellProps) {
       </div>
       <MobileNav pathname={pathname} businessId={business?._id} />
       {hasLauncher && <CopilotLauncher />}
+    </div>
+  );
+}
+
+const DEMO_CTA_KEY = "boca.demoCtaDismissed";
+const demoCtaListeners = new Set<() => void>();
+
+function subscribeDemoCta(listener: () => void) {
+  demoCtaListeners.add(listener);
+  return () => {
+    demoCtaListeners.delete(listener);
+  };
+}
+
+function readDemoCtaDismissed(): boolean {
+  try {
+    return window.sessionStorage.getItem(DEMO_CTA_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function dismissDemoCta() {
+  try {
+    window.sessionStorage.setItem(DEMO_CTA_KEY, "1");
+  } catch {
+    // Sem storage (aba privada): a dispensa vale só até recarregar.
+  }
+  for (const l of demoCtaListeners) l();
+}
+
+/**
+ * Conversão demo → conta: faixa discreta e em fluxo (não cobre conteúdo nem fica por cima da demo).
+ * Leva a /novo-negocio, que já explica ao convidado o passo de sair da demo e entrar com e-mail.
+ * Dispensável; a dispensa vale só para a aba (sessionStorage) — na próxima visita a faixa volta.
+ */
+function DemoConversionBanner() {
+  // Dispensa em sessionStorage via useSyncExternalStore (mesmo padrão do selectBusiness): no SSR e na
+  // primeira pintura a resposta é "dispensado", então a faixa só aparece depois da hidratação — sem flash
+  // errado e sem setState em effect.
+  const dismissed = useSyncExternalStore(subscribeDemoCta, readDemoCtaDismissed, () => true);
+  if (dismissed) return null;
+  return (
+    <div className="px-4 pt-4 sm:px-6 lg:px-10">
+      <div className="border-ember/30 bg-ember-soft/50 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-4 py-2.5">
+        <p className="min-w-0 flex-1 basis-56 text-sm">
+          <b>Gostou?</b> Dá para usar com o seu negócio: avaliações reais, plano da semana e posts com a sua mídia.
+        </p>
+        <Button size="sm" asChild className="bg-ember hover:bg-ember/90 min-h-9 text-white">
+          <Link href="/novo-negocio">Usar com meu negócio</Link>
+        </Button>
+        <button
+          type="button"
+          aria-label="Dispensar aviso"
+          className="text-muted-foreground hover:text-foreground grid size-9 place-items-center rounded-md"
+          onClick={dismissDemoCta}
+        >
+          <X className="size-4" aria-hidden="true" />
+        </button>
+      </div>
     </div>
   );
 }
@@ -351,9 +413,8 @@ function MobileNav({ pathname, businessId }: { pathname: string; businessId?: Id
 
 function RunCycleButton({ businessId }: { businessId: Doc<"businesses">["_id"] }) {
   const start = useMutation(api.maya.startCycle);
-  const runs = useQuery(api.runs.recent, { businessId, limit: 20 });
+  const latestMaya = useQuery(api.runs.latest, { businessId, agent: "maya" });
   const [requestedAt, setRequestedAt] = useState<number | null>(null);
-  const latestMaya = runs?.find((r) => r.agent === "maya");
   const mayaRunning = latestMaya?.status === "rodando";
   // Entre o clique e o primeiro registro da Maya existe um intervalo: segura o botão até o ciclo aparecer.
   const waitingStart = requestedAt !== null && !(latestMaya && latestMaya.startedAt >= requestedAt - 5000);
@@ -396,12 +457,20 @@ function NoBusiness() {
 
   useEffect(() => {
     if (!me || started.current) return;
-    started.current = true;
     if (me.isAnonymous) {
-      joinDemo({}).catch((e) => setError(errorMessage(e, "Não deu para abrir a demo agora. Recarregue a página.")));
-    } else {
-      router.replace("/novo-negocio");
+      started.current = true;
+      // A aquisição capturada na tela de entrada vai junto: o demo_enter do funil nasce com utm/referrer.
+      joinDemo({ acquisition: readAcquisition() }).catch((e) => setError(errorMessage(e, "Não deu para abrir a demo agora. Recarregue a página.")));
+      return;
     }
+    // Logo após criar o negócio a membership pode demorar alguns ciclos para chegar na assinatura:
+    // sem esta folga, o usuário voltava para /novo-negocio com o cadastro já criado.
+    const timer = setTimeout(() => {
+      if (started.current) return;
+      started.current = true;
+      router.replace("/novo-negocio");
+    }, 1200);
+    return () => clearTimeout(timer);
   }, [me, joinDemo, router]);
 
   if (error) {

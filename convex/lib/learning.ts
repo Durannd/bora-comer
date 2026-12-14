@@ -76,7 +76,7 @@ export type Learning = { text: string; lift: number; n: number; positive: boolea
 const FEATURES: Array<{ label: (v: string) => string; get: (p: PostFeatures) => string }> = [
   { label: (v) => ({ reel: "Reels", carrossel: "Carrosséis", foto: "Fotos" })[v] ?? v, get: (p) => p.format },
   {
-    label: (v) => ({ em_alta: "Áudio em alta", original: "Som original da cozinha", royalty_free: "Música genérica" })[v] ?? v,
+    label: (v) => ({ em_alta: "Áudio em alta", original: "Som original do ambiente", royalty_free: "Música genérica" })[v] ?? v,
     get: (p) => p.audioKind,
   },
   {

@@ -207,6 +207,7 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
       createdAt: now,
       name: "Bora Comer",
       niche: "hamburgueria artesanal",
+      businessType: "alimentacao" as const,
       city: "Curitiba, PR",
       neighborhood: "Mercês",
       latitude: -25.4284,

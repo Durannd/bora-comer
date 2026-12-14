@@ -4,7 +4,7 @@ import { internal } from "./_generated/api";
 import type { BusinessContext } from "./businesses";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { geminiJson, hasGemini } from "./lib/gemini";
+import { hasLlm, llmJson } from "./lib/llm";
 import { clichesIn, dishesWithoutMedia, inventedPromises } from "./lib/guards";
 import { knowledgeBlock, learnings, liftLabel } from "./lib/learning";
 import { goalFromText, playbookBlock, selectPrinciples, validPrincipleIds } from "./lib/playbook";
@@ -15,6 +15,7 @@ import { bestSlot, weekdayLabel } from "./lib/schedule";
 import { preferredHours } from "./lib/instagram";
 import { ctaPhone, cut, scrubPlaceholderPhones, stringList } from "./lib/text";
 import { diaryContextBlock, soldOutLast, soldOutMentions, usesDiary } from "./lib/diary";
+import { usesIfood, verticalProfile, verticalPromptBlock } from "./lib/vertical";
 
 type Script = {
   title: string;
@@ -73,33 +74,47 @@ const schema = {
 // O roteiro base aplica de fato estes princípios: um CTA só e, no Reel, gancho curto no 1º take e som original.
 const FALLBACK_PRINCIPLES = { reel: ["gancho_1_5s", "asmr_som", "cta_unico"], outro: ["cta_unico"] };
 
+function fallbackPrinciples(format: Script["format"], type: ReturnType<typeof verticalProfile>["type"]): string[] {
+  if (format !== "reel") return type === "alimentacao" ? FALLBACK_PRINCIPLES.outro : ["v_cta_whatsapp"];
+  if (type === "produtos_fisicos") return ["v_gancho_resultado", "v_produto_em_uso", "v_cta_whatsapp"];
+  if (type === "servicos") return ["v_gancho_resultado", "v_processo_real", "v_cta_whatsapp"];
+  return FALLBACK_PRINCIPLES.reel;
+}
+
 /** Roteiro base quando a IA está indisponível: neutro, sem nenhuma promessa comercial. */
 function fallbackScript(brief: string, media: Doc<"media">[], business: Doc<"businesses">): Script {
+  const vertical = verticalProfile(business);
   const picks = media.slice(0, 4);
   const city = business.city.split(",")[0].toLowerCase().replace(/\s+/g, "");
   const niche = business.niche.split(" ")[0].toLowerCase();
   const format = picks.some((m) => m.kind === "video") ? "reel" : picks.length > 1 ? "carrossel" : "foto";
+  const whatsapp = ctaPhone(business.ctas.whatsapp);
+  const actionLine =
+    vertical.type === "produtos_fisicos"
+      ? `Chame pelo WhatsApp${whatsapp ? `: ${whatsapp}` : " do perfil"}`
+      : vertical.type === "servicos"
+        ? `Agende pelo WhatsApp${whatsapp ? `: ${whatsapp}` : " do perfil"}`
+        : `Peça pelo WhatsApp${whatsapp ? `: ${whatsapp}` : " do perfil"}`;
   return {
     title: cut(brief.split("—")[0].trim(), 70),
     format,
-    hook: "Feito aqui, agora 👀",
+    hook: vertical.type === "alimentacao" ? "Feito aqui, agora 👀" : `${vertical.itemSingular[0].toUpperCase()}${vertical.itemSingular.slice(1)} real, sem filtro 👀`,
     takes: picks.map((m, i) => ({
       media: i,
       start: m.scenes?.[0]?.start ?? 0,
       end: m.kind === "video" ? (m.scenes?.[0]?.end ?? 3) : 2.5,
-      overlay: i === 0 ? "Feito na hora" : "",
+      overlay: i === 0 ? (vertical.type === "alimentacao" ? "Feito na hora" : vertical.operationOverlay) : "",
     })),
-    caption: `Do jeito de sempre, feito na hora aqui no ${business.neighborhood}.\n\nPeça pelo WhatsApp${ctaPhone(business.ctas.whatsapp) ? `: ${ctaPhone(business.ctas.whatsapp)}` : " do perfil"}`,
+    caption: `${vertical.type === "alimentacao" ? "Do jeito de sempre, feito na hora" : vertical.operationCaption} aqui no ${business.neighborhood}.\n\n${actionLine}`,
     hashtags: [`#${city}`, `#${niche}`, `#${business.neighborhood.toLowerCase().replace(/\s+/g, "")}`],
-    ctaChannel: business.ctas.whatsapp ? "whatsapp" : business.ctas.ifood ? "ifood" : "visita",
-    ctaText: business.ctas.whatsapp ? "Peça pelo WhatsApp" : "Vem pra cá",
+    ctaChannel: business.ctas.whatsapp ? "whatsapp" : usesIfood(business) && business.ctas.ifood ? "ifood" : "visita",
+    ctaText: business.ctas.whatsapp ? (vertical.type === "servicos" ? "Agende pelo WhatsApp" : vertical.type === "produtos_fisicos" ? "Chame pelo WhatsApp" : "Peça pelo WhatsApp") : vertical.ctaVisitLabel,
     audioKind: "original",
     audioName: "Som original do ambiente",
     rationale: "⚠️ Roteiro base: a IA estava indisponível, revise o texto antes de aprovar.",
-    principios: format === "reel" ? FALLBACK_PRINCIPLES.reel : FALLBACK_PRINCIPLES.outro,
+    principios: fallbackPrinciples(format, vertical.type),
   };
 }
-
 export const generate = internalAction({
   args: {
     businessId: v.id("businesses"),
@@ -124,6 +139,7 @@ export const generate = internalAction({
           businessId,
         },
       );
+      const vertical = verticalProfile(business);
       const recent: Doc<"posts">[] = await ctx.runQuery(internal.reports.recentPosts, { businessId });
       const occupied = recent.filter((p) => p.status === "aprovacao" || p.status === "agendado").map((p) => p.scheduledFor);
       const trend = trendId ? trends.find((t) => t._id === trendId) : undefined;
@@ -151,7 +167,7 @@ export const generate = internalAction({
           ? `${insight.title} — ${insight.detail}`
           : highlight
             ? `Destaque do dia: ${highlight} (o dono anotou no diário que tem hoje)`
-            : "Post de destaque do prato mais elogiado";
+            : `Post de destaque do ${vertical.itemSingular} mais elogiado`;
       // O escritório virtual é do negócio todo: na demo, nada do diário (nem o brief tirado dele) vai para o log.
       const privateRun = Boolean(diary.guestUserId) && diary.count > 0;
       if (diary.count)
@@ -167,7 +183,7 @@ export const generate = internalAction({
 
       // Analytics real do Instagram (quando houver): os horários que mais engajaram no perfil têm prioridade.
       const social = await ctx.runQuery(internal.instagram.latestInternal, { businessId });
-      const slot = bestSlot(Date.now(), trend?.deadline, occupied, preferredHours(social?.byHour));
+      const slot = bestSlot(Date.now(), trend?.deadline, occupied, preferredHours(social?.byHour), vertical.type);
       // Playbook: só os princípios que casam com o formato provável, o objetivo e a origem do post.
       const playbook = selectPrinciples({
         format: library.some((m) => m.kind === "video") ? "reel" : "carrossel",
@@ -175,17 +191,19 @@ export const generate = internalAction({
         trendKind: trend?.kind,
         insightKind: insight?.kind,
         max: 5,
+        vertical: vertical.type,
       });
       await ctx.runMutation(internal.runs.log, { runId, line: `Playbook: ${playbook.map((p) => p.nome).join(", ")}` });
       const gaps = insights.filter((i) => i.kind === "gap" || i.kind === "ameaca").map((i) => i.title);
       let script: Script | undefined;
-      if (hasGemini()) {
+      if (hasLlm()) {
         try {
-          script = await geminiJson<Script>({
+          script = await llmJson<Script>({
             system: `Você é Nina, social media sênior do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). Público: ${business.audience}. Tom: ${business.tone}. Objetivo: ${business.goal}. CTAs disponíveis: ${JSON.stringify(business.ctas)}.
+${verticalPromptBlock(vertical)}
 REGRAS ANTI-SLOP: monte o conteúdo SOMENTE com as mídias da biblioteca (referencie pelo índice "media"); nunca proponha imagem ou vídeo gerado por IA; NUNCA prometa desconto, cupom, brinde, frete grátis ou prazo que não esteja no objetivo/CTAs do negócio; nada de "link na bio" se o CTA for WhatsApp (use o número); nada de clichês ("venha conferir", "não perca"). O gancho precisa funcionar nos 3 primeiros segundos e conversar com o público local.
-Reel: 3 a 6 takes usando pelo menos 3 mídias DIFERENTES quando a biblioteca tiver, total entre 7 e 20 segundos; o primeiro take é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 1.5 e 3. overlay: texto curto na tela (até 6 palavras, pode ser vazio). Carrossel: 3 a 6 fotos. caption: até 400 caracteres, com quebra de linha, termina com o CTA. hashtags: 3 a 6, locais e de nicho. CTA: priorize WhatsApp quando o objetivo for pedido direto; iFood se for conveniência; reserva/visita para salão. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (som da chapa/salão) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight, aos dados e ao princípio principal. principios: ids do PLAYBOOK que o roteiro realmente aplica (1 a 4).
-O post vai ao ar numa ${weekdayLabel(slot)} — não use "sextou"/"fim de semana" se não for o dia certo. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/pratos; não chame churrasqueira de chapa nem costela de smash). Regionalismo no máximo uma vez por legenda.
+Reel: 3 a 6 takes usando pelo menos 3 mídias DIFERENTES quando a biblioteca tiver, total entre 7 e 20 segundos; o primeiro take é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 1.5 e 3. overlay: texto curto na tela (até 6 palavras, pode ser vazio). Carrossel: 3 a 6 fotos. caption: até 400 caracteres, com quebra de linha, termina com o CTA. hashtags: 3 a 6, locais e de nicho. CTA: ${vertical.ctaInstruction} audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (${vertical.soundDescription}) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight, aos dados e ao princípio principal. principios: ids do PLAYBOOK que o roteiro realmente aplica (1 a 4).
+O post vai ao ar numa ${weekdayLabel(slot)} — não use "sextou"/"fim de semana" se não for o dia certo. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/${vertical.itemPlural}; não invente equipamento, etapa ou item que não está visível). Regionalismo no máximo uma vez por legenda.
 ${(() => {
   const ls = learnings(
     posts
@@ -228,7 +246,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
                     tipo: m.kind,
                     descricao: m.description,
                     tags: m.tags,
-                    pratos: m.dishes,
+                    itens: m.dishes,
                     qualidade: m.quality,
                     cenas: m.scenes,
                   })),
@@ -267,7 +285,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         .map((k) => k.text)
         .join(" ")}`;
       const promises = inventedPromises(`${script.caption} ${script.hook} ${script.takes.map((t) => t.overlay).join(" ")}`, profileText);
-      // Consistência: prato citado precisa aparecer em alguma mídia usada; clichês denunciam voz fraca.
+      // Consistência: item citado precisa aparecer em alguma mídia usada; clichês denunciam voz fraca.
       const usedMedia = takes.map((t) => library.find((m) => m._id === t.mediaId)).filter((m): m is Doc<"media"> => Boolean(m));
       const fullText = `${script.caption} ${script.hook} ${script.takes.map((t) => t.overlay).join(" ")}`;
       const missingDishes = dishesWithoutMedia(
@@ -304,7 +322,14 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         takes,
         caption: scrubPlaceholderPhones(cut(script.caption, 900)),
         hashtags: stringList(script.hashtags, 6, 40).map((h) => (h.startsWith("#") ? h : `#${h}`)),
-        cta: { channel: script.ctaChannel, text: cut(script.ctaText, 80) },
+        cta: (() => {
+          const rewritten = script.ctaChannel === "ifood" && !usesIfood(business);
+          const whatsappText = vertical.type === "servicos" ? "Agende pelo WhatsApp" : vertical.type === "produtos_fisicos" ? "Chame pelo WhatsApp" : "Peça pelo WhatsApp";
+          return {
+            channel: rewritten ? (business.ctas.whatsapp ? "whatsapp" : "visita") : script.ctaChannel,
+            text: cut(rewritten ? (business.ctas.whatsapp ? whatsappText : vertical.ctaVisitLabel) : script.ctaText, 80),
+          };
+        })(),
         audio: { kind: script.audioKind, name: cut(script.audioName, 100) },
         scheduledFor: slot,
         deadline: trend?.deadline,

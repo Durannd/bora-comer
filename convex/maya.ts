@@ -4,16 +4,17 @@ import { internal } from "./_generated/api";
 import type { BusinessContext } from "./businesses";
 import { internalAction, internalMutation, type MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
-import { geminiJson, hasGemini } from "./lib/gemini";
+import { hasLlm, llmJson } from "./lib/llm";
 import { consumeBudget } from "./lib/protect";
 import { tenantMutation } from "./lib/tenancy";
 import { knowledgeBlock } from "./lib/learning";
 import { clampMinutes, ensureMetric, ensureWhy, normalizeSteps, parseDelegate, type DelegateAgent, type PlanStep } from "./lib/plan";
 import { goalFromText, humanizePrinciple, playbookBlock, principleById, selectPrinciples } from "./lib/playbook";
-import { cut } from "./lib/text";
+import { cut, isPlaceholderPhone } from "./lib/text";
 import { guardPlanItem, type GuardInfo } from "./lib/guards";
 import { profileTextOf } from "./lib/instagram";
 import { diaryContextBlock, guardSoldOut, usesDiary } from "./lib/diary";
+import { verticalProfile, verticalPromptBlock } from "./lib/vertical";
 
 type PlanItem = {
   kind: "operacional" | "conteudo" | "reputacao";
@@ -64,7 +65,8 @@ export const plan = internalAction({
   handler: async (ctx, { businessId, userId }): Promise<number> => {
     const runId = await ctx.runMutation(internal.runs.start, { businessId, agent: "maya", task: "Montando o plano da semana" });
     try {
-      const { business, insights, trends, knowledge }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
+      const { business, insights, trends, knowledge, signals, media }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
+      const vertical = verticalProfile(business);
       const activeTrends = trends
         .filter((t) => t.status === "ativa")
         .sort((a, b) => b.score - a.score)
@@ -83,6 +85,7 @@ export const plan = internalAction({
           insightKind: topInsights[0]?.kind,
           focus: ["reputacao_resposta", "horario_frequencia", "cta"],
           max: 5,
+          vertical: vertical.type,
         }),
         850,
         "cite o id no detail da ação que o aplicar",
@@ -103,10 +106,10 @@ export const plan = internalAction({
         guard?: GuardInfo;
       }> = [];
       let llmOk = false;
-      if (hasGemini()) {
+      if (hasLlm()) {
         try {
-          const out = await geminiJson<{ items: PlanItem[] }>({
-            system: `Você é Maya, gerente geral do ${business.name}. O dono tem POUCO tempo. Monte o plano desta semana com 5 a 8 ações priorizadas (priority 1–5, 5 = fazer hoje), misturando: operacional (o que mudar na cozinha/entrega/atendimento para corrigir os gaps — concreto, barato, com dono claro), reputacao (responder avaliações, pedir avaliação para clientes satisfeitos) e conteudo (posts a partir das tendências e forças). Cada ação: title até 70 caracteres no imperativo, detail com o passo a passo em até 2 frases e o resultado esperado, dueLabel curto e realista a partir de "hoje" informado ("hoje", "até sexta", "esta semana"); mudança de cardápio nunca é para o mesmo dia. Também: steps = 2 a 4 passos concretos e curtos (até 12 palavras); minutos = tempo do dono; porque = 1 frase com o número real do insight (métrica/avaliações) ou da tendência; impacto = resultado esperado em 1 frase curta, sem inventar números; agente = quem pode fazer por ele (nina p/ conteúdo, lia p/ respostas, vera p/ visibilidade em IA, nenhum se for operação do dono). Ligue cada ação ao índice do insight e/ou da tendência que a motivou. Objetivo do dono: ${business.goal}. Tom: descreva o que os clientes disseram, com contagem ("4 de 9 avaliações citam…"), sem julgar pessoas (nada de "péssimo", "descaso", "culpa da cozinha") e sem causalidade sem dado. Ações de conteúdo NÃO podem pressupor desconto, cupom ou brinde: se uma oferta fizer sentido, crie antes uma ação operacional para o dono decidir a oferta (a menos que já exista nas ofertas vigentes). Use o playbook abaixo para justificar a prioridade: quando uma ação aplicar um princípio, termine o detail com "(princípio: <id>)". Português simples para o dono: copie as métricas como vieram (não recalcule porcentagens) e nunca use jargão como "share", "share negativo", "lift" ou "ratio" (diga "das reclamações", "acima da média").
+          const out = await llmJson<{ items: PlanItem[] }>({
+            system: `Você é Maya, gerente geral do ${business.name}. O dono tem POUCO tempo. ${verticalPromptBlock(vertical)} Monte o plano desta semana com 5 a 8 ações priorizadas (priority 1–5, 5 = fazer hoje), misturando: operacional (o que mudar em ${vertical.operationLabel} para corrigir os gaps — concreto, barato, com dono claro), reputacao (responder avaliações, pedir avaliação para clientes satisfeitos) e conteudo (posts a partir das tendências e forças). Cada ação: title até 70 caracteres no imperativo, detail com o passo a passo em até 2 frases e o resultado esperado, dueLabel curto e realista a partir de "hoje" informado ("hoje", "até sexta", "esta semana"); mudança de ${vertical.catalogLabel} nunca é para o mesmo dia. Também: steps = 2 a 4 passos concretos e curtos (até 12 palavras); minutos = tempo do dono; porque = 1 frase com o número real do insight (métrica/avaliações) ou da tendência; impacto = resultado esperado em 1 frase curto, sem inventar números; agente = quem pode fazer por ele (nina p/ conteúdo, lia p/ respostas, vera p/ visibilidade em IA, nenhum se for operação do dono). Ligue cada ação ao índice do insight e/ou da tendência que a motivou. Objetivo do dono: ${business.goal}. Tom: descreva o que os clientes disseram, com contagem ("4 de 9 avaliações citam…"), sem julgar pessoas (nada de "péssimo", "descaso", "culpa da equipe") e sem causalidade sem dado. Ações de conteúdo NÃO podem pressupor desconto, cupom ou brinde: se uma oferta fizer sentido, crie antes uma ação operacional para o dono decidir a oferta (a menos que já exista nas ofertas vigentes). Use o playbook abaixo para justificar a prioridade: quando uma ação aplicar um princípio, termine o detail com "(princípio: <id>)". Português simples para o dono: copie as métricas como vieram (não recalcule porcentagens) e nunca use jargão como "share", "share negativo", "lift" ou "ratio" (diga "das reclamações", "acima da média").
 ${playbook}${knowledgeBlock(knowledge)}${diaryBlock ? `\n${diaryBlock}\nUse o contexto do dia nas ações de conteúdo de hoje: destaque o que está disponível e adapte o ângulo ao evento/clima; o que acabou só aparece numa ação operacional de repor.` : ""}`,
             parts: [
               {
@@ -175,52 +178,163 @@ ${playbook}${knowledgeBlock(knowledge)}${diaryBlock ? `\n${diaryBlock}\nUse o co
         }
       }
       if (!llmOk) {
-        items = [
-          ...topInsights
-            .filter((i) => i.kind === "gap" || i.kind === "ameaca")
-            .slice(0, 3)
-            .map((i) => ({
-              kind: "operacional" as const,
-              title: `Atacar: ${i.title}`,
-              detail: i.detail,
-              priority: i.severity,
-              dueLabel: "esta semana",
-              insightId: i._id,
-              steps: normalizeSteps([], "operacional"),
-              estMinutes: 30,
-              why: ensureWhy(ensureMetric(`${i.evidence.length} avaliações apontam o problema`, i.metric), "operacional", {
-                metric: i.metric,
-                insightTitle: i.title,
-              }),
-              expectedImpact: "Menos reclamações sobre isso nas próximas avaliações",
-              delegateTo: null,
-            })),
-          {
-            kind: "reputacao" as const,
-            title: "Aprovar respostas às avaliações negativas",
-            detail: `A Lia deixou rascunhos na aba Escuta — revise e aprove (princípio: ${principleById("responder_avaliacao")?.nome ?? "responder avaliações"}).`,
+        const insightActions = topInsights
+          .filter((i) => i.kind === "gap" || i.kind === "ameaca")
+          .slice(0, 3)
+          .map((i) => ({
+            kind: "operacional" as const,
+            title: `Atacar: ${i.title}`,
+            detail: i.detail,
+            priority: i.severity,
+            dueLabel: "esta semana",
+            insightId: i._id,
+            steps: normalizeSteps([], "operacional"),
+            estMinutes: 30,
+            why: ensureWhy(ensureMetric(`${i.evidence.length} avaliações apontam o problema`, i.metric), "operacional", {
+              metric: i.metric,
+              insightTitle: i.title,
+            }),
+            expectedImpact: "Menos reclamações sobre isso nas próximas avaliações",
+            delegateTo: null,
+          }));
+        const ownSignals = signals.filter((signal) => !signal.competitorId);
+        const pendingReplies = ownSignals.filter(
+          (signal) =>
+            signal.replyStatus !== "aprovada" && (signal.sentiment === "negativo" || signal.sentiment === "neutro" || (signal.rating ?? 5) <= 3),
+        ).length;
+        const reputationAction =
+          pendingReplies > 0
+            ? {
+                kind: "reputacao" as const,
+                title: "Revisar as respostas esperando aprovação",
+                detail: `Há ${pendingReplies} ${pendingReplies === 1 ? "avaliação ou comentário esperando" : "avaliações ou comentários esperando"} resposta na aba Escuta — revise e aprove (princípio: ${principleById("responder_avaliacao")?.nome ?? "responder avaliações"}).`,
+                priority: 5,
+                dueLabel: "hoje",
+                steps: normalizeSteps([], "reputacao"),
+                estMinutes: 15,
+                why:
+                  vertical.type === "alimentacao"
+                    ? "Avaliação negativa sem resposta pesa para quem está decidindo onde pedir"
+                    : vertical.type === "produtos_fisicos"
+                      ? "Avaliação negativa sem resposta pesa para quem está decidindo onde comprar"
+                      : "Avaliação negativa sem resposta pesa para quem está decidindo quem contratar",
+                expectedImpact: "Cliente insatisfeito vê que você ouviu — e quem lê as avaliações também",
+                delegateTo: "lia" as const,
+              }
+            : null;
+        const trendActions = activeTrends.slice(0, 2).map((t) => ({
+          kind: "conteudo" as const,
+          title: `Post: ${t.label}`,
+          detail: t.angle,
+          priority: 3,
+          dueLabel: new Date(t.deadline).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }),
+          trendId: t._id,
+          steps: normalizeSteps([], "conteudo"),
+          estMinutes: 20,
+          why: `Tendência com força ${Math.round(t.score * 100)}/100, vale até ${new Date(t.deadline).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}`,
+          expectedImpact: "Post no assunto do momento, com a sua mídia real",
+          delegateTo: "nina" as const,
+        }));
+
+        // Negócio novo sem dados: o plano precisa destravar o primeiro uso, não fingir que há avaliações.
+        const starterActions: typeof items = [];
+        if (!ownSignals.length) {
+          starterActions.push({
+            kind: "operacional",
+            title: "Conectar uma fonte de avaliações",
+            detail: "Em Negócio → Conectar fontes, comece pelo Google. Se a chave da equipe estiver configurada, basta sincronizar; senão preencha os dados da sua conta.",
             priority: 4,
             dueLabel: "hoje",
-            steps: normalizeSteps([], "reputacao"),
+            steps: normalizeSteps(
+              ["Abra Negócio → Conectar fontes", "Preencha o Google ou a fonte que você já usa", "Clique em Sincronizar tudo"],
+              "operacional",
+            ),
             estMinutes: 15,
-            why: "Avaliação negativa sem resposta pesa para quem está decidindo onde pedir",
-            expectedImpact: "Cliente insatisfeito vê que você ouviu — e quem lê as avaliações também",
-            delegateTo: "lia" as const,
-          },
-          ...activeTrends.slice(0, 2).map((t) => ({
-            kind: "conteudo" as const,
-            title: `Post: ${t.label}`,
-            detail: t.angle,
+            why: "Sem avaliações reais, o plano trabalha só com mercado e tendências",
+            expectedImpact: "As próximas recomendações passam a usar o que os clientes dizem",
+            delegateTo: null,
+          });
+        }
+        const readyMedia = media.some((m) => m.status === "pronto");
+        const firstItem = business.menuHighlights[0];
+        if (!readyMedia) {
+          starterActions.push({
+            kind: "operacional",
+            title: "Enviar 3 fotos reais do negócio",
+            detail: `No Estúdio, suba fotos ou vídeos curtos de ${vertical.mediaTagExamples}. A Nina só cria com mídia real.`,
+            priority: 4,
+            dueLabel: "hoje",
+            steps: normalizeSteps(
+              ["Abra o Estúdio", "Suba 3 fotos ou vídeos feitos no negócio", "Espere a biblioteca terminar de analisar"],
+              "operacional",
+            ),
+            estMinutes: 10,
+            why: "Sem mídia real, a Nina não consegue montar o primeiro post",
+            expectedImpact: "Desbloqueia o primeiro roteiro com a cara do negócio",
+            delegateTo: null,
+          });
+        } else if (!trendActions.length && firstItem) {
+          starterActions.push({
+            kind: "conteudo",
+            title: `Post: mostrar ${cut(firstItem, 40)} de verdade`,
+            detail: `Use uma foto ou vídeo real da biblioteca para mostrar ${firstItem} e terminar com “${vertical.conversionCta}”.`,
             priority: 3,
-            dueLabel: new Date(t.deadline).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }),
-            trendId: t._id,
+            dueLabel: "esta semana",
             steps: normalizeSteps([], "conteudo"),
             estMinutes: 20,
-            why: `Tendência com força ${Math.round(t.score * 100)}/100, vale até ${new Date(t.deadline).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}`,
-            expectedImpact: "Post no assunto do momento, com a sua mídia real",
-            delegateTo: "nina" as const,
-          })),
-        ];
+            why: `Antes de comparar avaliações, o perfil precisa mostrar o ${vertical.itemSingular} que você quer vender`,
+            expectedImpact: "Primeiro post útil para gerar contato direto",
+            delegateTo: "nina",
+          });
+        }
+        if (!business.isDemo && isPlaceholderPhone(business.ctas.whatsapp)) {
+          starterActions.push({
+            kind: "operacional",
+            title: "Cadastrar o WhatsApp de contato",
+            detail: `Em Negócio, cadastre o ${vertical.whatsappLabel}. Sem ele, os links rastreados e as respostas não levam o cliente para uma conversa real.`,
+            priority: 4,
+            dueLabel: "hoje",
+            steps: normalizeSteps(["Abra a página Negócio", `Cadastre o ${vertical.whatsappLabel}`, "Salve e gere um link rastreado"], "operacional"),
+            estMinutes: 5,
+            why: `O objetivo do negócio é gerar ${vertical.conversionPlural}; sem contato, o interesse se perde`,
+            expectedImpact: "Os posts e respostas passam a levar para uma conversa real",
+            delegateTo: null,
+          });
+        }
+        starterActions.push({
+          kind: "reputacao",
+          title: "Pedir avaliação a 3 clientes satisfeitos",
+          detail: "Depois de uma compra ou atendimento elogiado, envie o link do perfil no Google. Nunca ofereça recompensa nem peça nota positiva.",
+          priority: 3,
+          dueLabel: "esta semana",
+          steps: normalizeSteps(
+            ["Escolha 3 clientes que elogiaram você", "Envie o link do perfil no Google", "Agradeça sem pedir nota específica"],
+            "reputacao",
+          ),
+          estMinutes: 15,
+          why: "Avaliações recentes ajudam clientes e IAs a confiarem no negócio",
+          expectedImpact: "Mais evidência real para novos clientes e para a visibilidade em IA",
+          delegateTo: null,
+        });
+        if (!knowledge.length) {
+          starterActions.push({
+            kind: "operacional",
+            title: "Cadastrar um fato ou oferta real",
+            detail: "Na base de conhecimento, anote uma oferta vigente, garantia ou regra do atendimento. É isso que impede os agentes de inventar promessa.",
+            priority: 2,
+            dueLabel: "esta semana",
+            steps: normalizeSteps(["Abra Negócio → Base de conhecimento", "Anote uma oferta ou fato real", "Escreva também o que nunca prometer"], "operacional"),
+            estMinutes: 10,
+            why: "A IA usa a base para personalizar o plano sem inventar condições",
+            expectedImpact: "Respostas e posts ficam mais certeiros e seguros",
+            delegateTo: null,
+          });
+        }
+        items = [...insightActions, ...(reputationAction ? [reputationAction] : []), ...trendActions];
+        for (const action of starterActions) {
+          if (items.length >= 5) break;
+          if (!items.some((item) => item.title === action.title)) items.push(action);
+        }
       }
       // Trava (LLM e determinístico): conteúdo/reputação não prometem o que o dono não cadastrou; tom sem acusação.
       const profileText = profileTextOf(business, knowledge);
@@ -231,6 +345,7 @@ ${playbook}${knowledgeBlock(knowledge)}${diaryBlock ? `\n${diaryBlock}\nUse o co
           profileText,
           trendLabel: activeTrends.find((t) => t._id === item.trendId)?.label,
           insightTitle: topInsights.find((i) => i._id === item.insightId)?.title,
+          itemSingular: vertical.itemSingular,
         });
         if (out.guard) adjusted++;
         guarded.push(out.item);

@@ -4,6 +4,7 @@ import type { GenericDatabaseReader } from "convex/server";
 import { internalQuery, query } from "./_generated/server";
 import type { DataModel, Doc, Id } from "./_generated/dataModel";
 import { profileTextOf } from "./lib/instagram";
+import { businessTypeValidator } from "./schema";
 import { membershipOf, STAFF, tenantMutation, viewerOf, visibleToViewer } from "./lib/tenancy";
 
 export type BusinessContext = {
@@ -60,6 +61,7 @@ export const update = tenantMutation({
     patch: v.object({
       name: v.optional(v.string()),
       niche: v.optional(v.string()),
+      businessType: v.optional(businessTypeValidator),
       neighborhood: v.optional(v.string()),
       audience: v.optional(v.string()),
       tone: v.optional(v.string()),

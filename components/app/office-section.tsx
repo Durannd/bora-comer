@@ -79,7 +79,7 @@ export function OfficeSection({
   const mode = controlledMode ?? ownMode;
   const setMode = onModeChange ?? setOwnMode;
   const [selected, setSelected] = useState<AgentKey | null>(null);
-  const runs = useQuery(api.runs.recent, { businessId, limit: 60 });
+  const runs = useQuery(api.runs.latestByAgent, { businessId });
   const runDetail = useRunDetail(businessId);
   const runAgent = useMutation(api.maya.runAgent);
   const [now, setNow] = useState(() => Date.now());

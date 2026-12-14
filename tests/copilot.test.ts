@@ -10,6 +10,7 @@ import {
   short,
   summarizeResult,
   TOOLS,
+  toolsForBusiness,
   windowHistory,
   wrapUntrusted,
   type ReviewLike,
@@ -42,6 +43,17 @@ describe("copiloto: ferramentas", () => {
     expect(isWriteTool("marcar_acao_feita")).toBe(true);
     expect(isWriteTool("aprovar_resposta")).toBe(true);
     expect(isWriteTool("buscar_avaliacoes")).toBe(false);
+  });
+
+  it("esconde iFood e exemplos de comida nas ferramentas de produtos e serviços", () => {
+    for (const type of ["produtos_fisicos", "servicos"] as const) {
+      const buscar = toolsForBusiness(type).find((tool) => tool.name === "buscar_avaliacoes");
+      const properties = buscar?.parameters?.properties;
+      expect(properties?.fonte?.enum).not.toContain("ifood");
+      expect(properties?.tema?.description).not.toMatch(/sabor|ambiente|cardapio/);
+    }
+    const food = toolsForBusiness("alimentacao").find((tool) => tool.name === "buscar_avaliacoes");
+    expect(food?.parameters?.properties?.fonte?.enum).toContain("ifood");
   });
 });
 
@@ -174,5 +186,9 @@ describe("copiloto não expõe números internos", () => {
     expect(importanceLabel(1)).toBe("pode esperar");
     const prompt = buildSystemPrompt({ name: "X", niche: "hamburgueria", neighborhood: "Mercês", city: "Curitiba" });
     expect(prompt).toMatch(/Nunca mostre números internos de prioridade/);
+    const servicePrompt = buildSystemPrompt({ name: "Studio", niche: "hamburgueria", neighborhood: "Mercês", city: "Curitiba", businessType: "servicos" });
+    expect(servicePrompt).toContain("itens vendidos de serviços");
+    expect(servicePrompt).toContain("conversão principal é orçamentos");
+    expect(servicePrompt).toContain("Não use vocabulário de restaurante");
   });
 });

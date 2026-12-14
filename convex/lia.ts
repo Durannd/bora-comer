@@ -5,26 +5,14 @@ import type { BusinessContext } from "./businesses";
 import { knowledgeBlock } from "./lib/learning";
 import { internalAction } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { geminiJson, withFallback } from "./lib/gemini";
+import { llmJson, llmLabel, withFallback } from "./lib/llm";
 import { classifyHeuristic, heuristicReply, replyRules, sanitizeReply } from "./lib/heuristics";
 import { cut, stringList } from "./lib/text";
+import { businessTypeOf, verticalProfile } from "./lib/vertical";
 
-const THEME_LIST = [
-  "entrega",
-  "atendimento",
-  "sabor",
-  "preco",
-  "porcao",
-  "ambiente",
-  "tempo_espera",
-  "cardapio",
-  "embalagem",
-  "cobranca",
-  "horario",
-  "geral",
-];
 
-const schema = {
+
+const schemaFor = (themeList: string[]) => ({
   type: "OBJECT",
   required: ["items"],
   properties: {
@@ -36,13 +24,13 @@ const schema = {
         properties: {
           index: { type: "INTEGER" },
           sentiment: { type: "STRING", enum: ["positivo", "neutro", "negativo"] },
-          themes: { type: "ARRAY", items: { type: "STRING", enum: THEME_LIST } },
+          themes: { type: "ARRAY", items: { type: "STRING", enum: themeList } },
           replyDraft: { type: "STRING" },
         },
       },
     },
   },
-};
+});
 
 export const run = internalAction({
   args: { businessId: v.id("businesses") },
@@ -54,6 +42,12 @@ export const run = internalAction({
     });
     try {
       const { business, knowledge }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
+      const businessType = businessTypeOf(business);
+      const vertical = verticalProfile(business);
+      const themeList = [...vertical.themes];
+      const schema = schemaFor(themeList);
+      const rules = replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp, businessType });
+      const noun = businessType === "alimentacao" ? "restaurante" : vertical.businessNoun;
       let processed = 0;
       let ownProcessed = 0;
       for (let round = 0; round < 6; round++) {
@@ -62,23 +56,23 @@ export const run = internalAction({
         type Item = { id: Id<"signals">; sentiment: "positivo" | "neutro" | "negativo"; themes: string[]; replyDraft?: string };
         const heuristic = (): Item[] =>
           batch.map((s) => {
-            const c = classifyHeuristic(s.text, s.rating);
+            const c = classifyHeuristic(s.text, s.rating, businessType);
             const ownReview = !s.competitorId && s.kind === "review";
             return {
               id: s._id,
               ...c,
               replyDraft:
                 ownReview && c.sentiment !== "positivo"
-                  ? heuristicReply({ source: s.source, text: s.text, rating: s.rating, themes: c.themes, sentiment: c.sentiment }, business.ctas.whatsapp)
+                  ? heuristicReply({ source: s.source, text: s.text, rating: s.rating, themes: c.themes, sentiment: c.sentiment }, business.ctas.whatsapp, businessType)
                   : undefined,
             };
           });
         const { value: items, usedLlm } = await withFallback<Item[]>(
           async () => {
-            const out = await geminiJson<{
+            const out = await llmJson<{
               items: Array<{ index: number; sentiment: "positivo" | "neutro" | "negativo"; themes: string[]; replyDraft?: string }>;
             }>({
-              system: `Você é Lia, analista de escuta do restaurante ${business.name} (${business.niche}, ${business.city}). Classifique cada sinal por sentimento e temas. Para avaliações e comentários do PRÓPRIO restaurante (sem "concorrente": true) escreva replyDraft — ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp })}
+              system: `Você é Lia, analista de escuta do ${noun} ${business.name} (${business.niche}, ${business.city}). Classifique cada sinal por sentimento e temas, usando somente estes temas: ${themeList.join(", ")}. Para avaliações e comentários do PRÓPRIO negócio (sem "concorrente": true) escreva replyDraft — ${rules}
 Para concorrentes, sem replyDraft.${knowledgeBlock(knowledge)}`,
               parts: [
                 {
@@ -101,7 +95,10 @@ Para concorrentes, sem replyDraft.${knowledgeBlock(knowledge)}`,
               .map((i) => ({
                 id: batch[i.index]._id,
                 sentiment: i.sentiment,
-                themes: stringList(i.themes, 4, 30).filter((t) => THEME_LIST.includes(t)),
+                themes: (() => {
+                  const valid = stringList(i.themes, 4, 30).filter((t) => themeList.includes(t));
+                  return valid.length ? valid : ["geral"];
+                })(),
                 replyDraft:
                   batch[i.index].competitorId || batch[i.index].kind === "mention"
                     ? undefined
@@ -115,6 +112,7 @@ Para concorrentes, sem replyDraft.${knowledgeBlock(knowledge)}`,
                           sentiment: i.sentiment,
                         },
                         business.ctas.whatsapp,
+                        businessType,
                       ) || undefined,
               }));
             // Sinais que o modelo pulou caem no classificador heurístico.
@@ -129,7 +127,7 @@ Para concorrentes, sem replyDraft.${knowledgeBlock(knowledge)}`,
         ownProcessed += batch.filter((b) => !b.competitorId).length;
         await ctx.runMutation(internal.runs.log, {
           runId,
-          line: `${processed} sinais classificados${usedLlm ? " (Gemini)" : " (heurística)"}`,
+          line: `${processed} sinais classificados${usedLlm ? ` (${llmLabel()})` : " (heurística)"}`,
         });
       }
       await ctx.runMutation(internal.runs.finish, {
@@ -157,12 +155,15 @@ export const draftPending = internalAction({
     const runId = await ctx.runMutation(internal.runs.start, { businessId, agent: "lia", task: "Rascunhando respostas pendentes" });
     try {
       const { business, knowledge }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
+      const businessType = businessTypeOf(business);
+      const vertical = verticalProfile(business);
+      const noun = businessType === "alimentacao" ? "restaurante" : vertical.businessNoun;
       const input = (s: Doc<"signals">) => ({ source: s.source, text: s.text, rating: s.rating, themes: s.themes, sentiment: s.sentiment });
-      const heuristic = () => batch.map((s) => ({ id: s._id, replyDraft: heuristicReply(input(s), business.ctas.whatsapp) }));
+      const heuristic = () => batch.map((s) => ({ id: s._id, replyDraft: heuristicReply(input(s), business.ctas.whatsapp, businessType) }));
       const { value: drafts, usedLlm } = await withFallback(
         async () => {
-          const out = await geminiJson<{ items: Array<{ index: number; replyDraft: string }> }>({
-            system: `Você é Lia, do restaurante ${business.name} (${business.niche}, ${business.city}). Para cada avaliação negativa do próprio restaurante escreva replyDraft — ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp })}${knowledgeBlock(knowledge)}`,
+          const out = await llmJson<{ items: Array<{ index: number; replyDraft: string }> }>({
+            system: `Você é Lia, do ${noun} ${business.name} (${business.niche}, ${business.city}). Para cada avaliação negativa do próprio negócio escreva replyDraft — ${replyRules({ tone: business.tone, menu: business.menuHighlights, whatsapp: business.ctas.whatsapp, businessType })}${knowledgeBlock(knowledge)}`,
             parts: [{ text: JSON.stringify(batch.map((s, index) => ({ index, fonte: s.source, nota: s.rating ?? null, texto: cut(s.text, 600) }))) }],
             schema: {
               type: "OBJECT",
@@ -179,7 +180,7 @@ export const draftPending = internalAction({
           const byIndex = new Map(out.items.filter((i) => batch[i.index]).map((i) => [i.index, i.replyDraft]));
           return batch.map((s, i) => ({
             id: s._id,
-            replyDraft: sanitizeReply(cut(byIndex.get(i), 600), input(s), business.ctas.whatsapp) || heuristicReply(input(s), business.ctas.whatsapp),
+            replyDraft: sanitizeReply(cut(byIndex.get(i), 600), input(s), business.ctas.whatsapp, businessType) || heuristicReply(input(s), business.ctas.whatsapp, businessType),
           }));
         },
         heuristic,

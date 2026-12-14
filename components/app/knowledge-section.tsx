@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { errorMessage } from "@/lib/errors";
+import { verticalProfile, type BusinessType } from "@/convex/lib/vertical";
 
 const KINDS: Array<{ key: Doc<"knowledge">["kind"]; label: string; hint: string; placeholder: string }> = [
   {
@@ -28,12 +29,63 @@ const KINDS: Array<{ key: Doc<"knowledge">["kind"]; label: string; hint: string;
   { key: "historia", label: "História", hint: "O que dá personalidade à marca", placeholder: "Ex.: Começou como food truck em 2022" },
 ];
 
+function kindsFor(type: BusinessType): typeof KINDS {
+  const vertical = verticalProfile(type);
+  const byKind: Record<Doc<"knowledge">["kind"], Partial<(typeof KINDS)[number]>> = {
+    oferta: {
+      label: "Ofertas vigentes",
+      hint: `Só estas podem aparecer em posts e respostas sobre ${vertical.itemPlural}`,
+      placeholder:
+        type === "produtos_fisicos"
+          ? "Ex.: Fone bluetooth X200 por R$ 89 esta semana no WhatsApp"
+          : type === "servicos"
+            ? "Ex.: Limpeza de pele por R$ 120 nesta semana — agende pelo WhatsApp"
+            : "Ex.: Terça do smash: combo por R$ 39 no WhatsApp",
+    },
+    fato: {
+      label: type === "alimentacao" ? "Fatos da casa" : "Fatos do negócio",
+      hint:
+        type === "produtos_fisicos"
+          ? "Horários, garantia, entrega, variedade"
+          : type === "servicos"
+            ? "Horários, duração, regras de agenda"
+            : "Horários, ingredientes, serviços",
+      placeholder:
+        type === "produtos_fisicos"
+          ? "Ex.: Entregamos no centro no mesmo dia para pedidos até 15h"
+          : type === "servicos"
+            ? "Ex.: Atendimento a domicílio precisa ser agendado com 24h"
+            : "Ex.: Pão brioche feito na casa todo dia",
+    },
+    nao_fazer: {
+      placeholder:
+        type === "produtos_fisicos"
+          ? "Ex.: Não prometer prazo de entrega"
+          : type === "servicos"
+            ? "Ex.: Não prometer horário sem confirmar agenda"
+            : "Ex.: Não prometer tempo de entrega",
+    },
+    historia: {
+      placeholder:
+        type === "alimentacao" ? "Ex.: Começou como food truck em 2022" : "Ex.: Negócio familiar aberto no bairro em 2018",
+    },
+  };
+  return KINDS.map((kind) => ({ ...kind, ...byKind[kind.key] }));
+}
+
 /** Base de conhecimento humana: alimenta Lia, Nina, Maya e a trava anti-promessa. */
-export function KnowledgeSection({ businessId }: { businessId: Id<"businesses"> }) {
+export function KnowledgeSection({
+  businessId,
+  businessType = "alimentacao",
+}: {
+  businessId: Id<"businesses">;
+  businessType?: BusinessType;
+}) {
   const items = useQuery(api.knowledge.list, { businessId });
   const add = useMutation(api.knowledge.add);
   const remove = useMutation(api.knowledge.remove);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const kinds = kindsFor(businessType);
 
   return (
     <Section
@@ -43,7 +95,7 @@ export function KnowledgeSection({ businessId }: { businessId: Id<"businesses"> 
       action={<BookOpen className="text-muted-foreground size-5" aria-hidden="true" />}
     >
       <div className="grid gap-4 md:grid-cols-2">
-        {KINDS.map((k) => {
+        {kinds.map((k) => {
           const list = items?.filter((i) => i.kind === k.key) ?? [];
           return (
             <div key={k.key} className="rounded-xl border p-4">

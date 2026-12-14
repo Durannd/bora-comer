@@ -4,12 +4,13 @@ import { internal } from "./_generated/api";
 import type { BusinessContext } from "./businesses";
 import { internalAction } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { geminiJson, hasGemini } from "./lib/gemini";
+import { hasLlm, llmJson } from "./lib/llm";
 import { computeStats, type ReputationStats } from "./lib/stats";
 import { cut } from "./lib/text";
 import { shareLabel } from "./lib/learning";
 import { allowedNumbers, guardInsights, type GuardInfo } from "./lib/guards";
 import { profileTextOf } from "./lib/instagram";
+import { THEME_LABEL, verticalProfile, verticalPromptBlock } from "./lib/vertical";
 
 type Insight = {
   kind: "gap" | "forca" | "oportunidade" | "ameaca";
@@ -43,20 +44,7 @@ const schema = {
   },
 };
 
-const THEME_LABEL: Record<string, string> = {
-  entrega: "entrega",
-  atendimento: "atendimento",
-  sabor: "sabor",
-  preco: "preço",
-  porcao: "porção",
-  ambiente: "ambiente",
-  tempo_espera: "tempo de espera",
-  cardapio: "cardápio",
-  embalagem: "embalagem",
-  cobranca: "cobrança",
-  horario: "horário",
-  geral: "geral",
-};
+
 
 /** Diagnóstico determinístico (fallback sem LLM, e base numérica para o LLM). */
 export function deterministicInsights(stats: ReputationStats, own: Doc<"signals">[], competitors: Doc<"competitors">[]): Insight[] {
@@ -89,7 +77,7 @@ export function deterministicInsights(stats: ReputationStats, own: Doc<"signals"
   if (praised) {
     out.push({
       kind: "forca",
-      title: `Clientes amam o ${THEME_LABEL[praised.theme] ?? praised.theme}`,
+      title: `Clientes elogiam ${THEME_LABEL[praised.theme] ?? praised.theme}`,
       detail: `${praised.positive} menções positivas — é o que o conteúdo deve mostrar.`,
       severity: 3,
       evidence: own
@@ -122,6 +110,7 @@ export const run = internalAction({
       const { business, competitors, signals, knowledge }: BusinessContext = await ctx.runQuery(internal.businesses.context, {
         businessId,
       });
+      const vertical = verticalProfile(business);
       const own = signals.filter((s) => !s.competitorId && s.analyzed);
       const stats = computeStats(signals);
       await ctx.runMutation(internal.runs.log, {
@@ -129,6 +118,8 @@ export const run = internalAction({
         line: `Nota média ${stats.averageRating ?? "—"} · score ${stats.score}/100 · ${stats.total} sinais`,
       });
       const deterministic = deterministicInsights(stats, own, competitors);
+      const metricExample =
+        vertical.type === "alimentacao" ? "6 de 9 pedidos de delivery" : vertical.type === "produtos_fisicos" ? "4 de 8 avaliações citam defeito" : "5 de 9 avaliações citam agendamento";
       let items: Insight[] = deterministic;
       // Trava: mesma fonte de ofertas da Nina e da publicação; números permitidos = os que o código calculou.
       const guardCtx = {
@@ -141,10 +132,10 @@ export const run = internalAction({
         deterministic,
       };
 
-      if (hasGemini() && own.length) {
+      if (hasLlm() && own.length) {
         try {
           const recent = own.sort((a, b) => b.date - a.date).slice(0, 60);
-          const out = await geminiJson<{
+          const out = await llmJson<{
             insights: Array<{
               kind: Insight["kind"];
               title: string;
@@ -154,7 +145,7 @@ export const run = internalAction({
               metric?: string;
             }>;
           }>({
-            system: `Você é Davi, analista de dados do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). Objetivo do dono: "${business.goal}". Gere de 4 a 7 insights ACIONÁVEIS: gaps (o que está custando nota/pedidos), forças (o que os clientes amam e deve virar conteúdo), oportunidades (o que concorrentes fazem e nós não) e ameaças. Use os números das métricas fornecidas (não recalcule nem invente) e cite evidências pelo índice do sinal. title: até 70 caracteres, direto. detail: até 2 frases com o porquê e o impacto. severity de 1 a 5. metric: um número curto que comprove ESTE insight, do mesmo assunto do title (ex.: "6 de 9 pedidos de delivery"); nunca use o número de outro tema, e se não houver número do assunto, deixe metric vazio. Compare explicitamente com concorrentes quando houver dado. Escreva em português simples para o dono: use as porcentagens já prontas (campo "reclamacoes"/"elogios" de cada tema) exatamente como vieram; nunca use jargão como "share", "share negativo", "lift" ou "ratio" (diga "das menções são reclamações", "acima/abaixo da média"). Tom: descreva o que os clientes disseram, sempre com contagem ("4 de 9 avaliações citam…"); não julgue pessoas (nada de "péssimo", "descaso", "atendimento inexistente", "culpa da cozinha") e não afirme causa sem dado. Não sugira desconto, cupom ou brinde.`,
+            system: `Você é Davi, analista de dados do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). ${verticalPromptBlock(vertical)} Objetivo do dono: "${business.goal}". Gere de 4 a 7 insights ACIONÁVEIS: gaps (o que está custando nota/${vertical.conversionPlural}), forças (o que os clientes amam e deve virar conteúdo), oportunidades (o que concorrentes fazem e nós não) e ameaças. Use os números das métricas fornecidas (não recalcule nem invente) e cite evidências pelo índice do sinal. title: até 70 caracteres, direto. detail: até 2 frases com o porquê e o impacto. severity de 1 a 5. metric: um número curto que comprove ESTE insight, do mesmo assunto do title (ex.: "${metricExample}"); nunca use o número de outro tema, e se não houver número do assunto, deixe metric vazio. Compare explicitamente com concorrentes quando houver dado. Escreva em português simples para o dono: use as porcentagens já prontas (campo "reclamacoes"/"elogios" de cada tema) exatamente como vieram; nunca use jargão como "share", "share negativo", "lift" ou "ratio" (diga "das menções são reclamações", "acima/abaixo da média"). Tom: descreva o que os clientes disseram, sempre com contagem ("4 de 9 avaliações citam…"); não julgue pessoas (nada de "péssimo", "descaso", "atendimento inexistente", "culpa da equipe") e não afirme causa sem dado. Não sugira desconto, cupom ou brinde.`,
             parts: [
               {
                 text: JSON.stringify({

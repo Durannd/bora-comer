@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { actionMinutes, actionXp, BUCKET_LABEL, bucketOf, formatMinutes } from "@/convex/lib/plan";
+import { actionMinutes, actionXp, BUCKET_LABEL, bucketOf, formatMinutes, type DelegateAgent } from "@/convex/lib/plan";
 import { AGENTS, SOURCE_LABEL } from "@/lib/agents";
 import { plainText, splitPrinciples } from "@/lib/plain-text";
 import { cn } from "@/lib/utils";
@@ -49,8 +49,8 @@ function delegatedLabel(href: string): string {
   if (href.startsWith("/estudio")) return "Roteiro pronto → ver no Estúdio";
   if (href.startsWith("/escuta")) return "Respostas prontas → ver na Escuta";
   if (href.startsWith("/visibilidade")) return "Medição pedida → ver em Visibilidade";
-  if (href.startsWith("/mercado")) return "Pedido feito → ver em Mercado";
-  if (href.startsWith("/tendencias")) return "Pedido feito → ver em Tendências";
+  if (href.startsWith("/mercado")) return "Busca pronta → ver em Mercado";
+  if (href.startsWith("/tendencias")) return "Busca pronta → ver em Tendências";
   return "Pronto → ver no Painel";
 }
 
@@ -345,13 +345,13 @@ function AgentLog({
   onClose,
 }: {
   businessId: Id<"businesses">;
-  agent: string;
+  agent: DelegateAgent;
   since: number;
   onClose: () => void;
 }) {
-  const runs = useQuery(api.runs.recent, { businessId, limit: 15 });
+  const latest = useQuery(api.runs.latest, { businessId, agent });
   // A mais recente desse agente numa janela folgada (o relógio do servidor pode diferir do navegador).
-  const run = runs?.find((r) => r.agent === agent && (r.status === "rodando" || r.startedAt >= since - 60000));
+  const run = latest && (latest.status === "rodando" || latest.startedAt >= since - 60000) ? latest : undefined;
   const lines = run?.logs.slice(-3) ?? [];
   const running = !run || run.status === "rodando";
   return (

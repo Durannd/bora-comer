@@ -22,6 +22,8 @@ import { plural, SIGNALS_BASIS } from "@/lib/counters";
 import { plainText } from "@/lib/plain-text";
 import { cn } from "@/lib/utils";
 import { GuardBadge } from "@/components/app/guard-badge";
+import { ActivationChecklist } from "@/components/app/activation-checklist";
+import { usesIfood, verticalProfile } from "@/convex/lib/vertical";
 
 export default function DashboardPage() {
   return (
@@ -37,15 +39,21 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
   const trends = useQuery(api.trends.list, { businessId: business._id });
   const competitors = useQuery(api.competitors.list, { businessId: business._id });
   const best = competitors?.filter((c) => c.rating > 0)[0];
+  const vertical = verticalProfile(business);
   const analyzed = stats ? stats.sentiment.positivo + stats.sentiment.neutro + stats.sentiment.negativo : 0;
   const rated = stats?.bySource.filter((s) => s.averageRating !== null) ?? [];
-  const mainRating = rated.find((s) => s.source === "ifood") ?? rated[0];
+  const preferredSource = usesIfood(vertical.type) ? "ifood" : "google";
+  const mainRating =
+    rated.find((s) => s.source === preferredSource) ??
+    (usesIfood(vertical.type) ? rated[0] : (rated.find((s) => s.source !== "ifood") ?? rated[0]));
   const otherRatings = rated.filter((s) => s !== mainRating);
   const activeTrends = trends?.filter((t) => t.status === "ativa") ?? [];
   const [officeMode, setOfficeMode] = useOfficeMode();
 
   return (
     <div className="space-y-6">
+      <ActivationChecklist business={business} />
+
       <UrgentAlertCard business={business} />
 
       <TodayCards business={business} />
@@ -88,8 +96,8 @@ function Dashboard({ business }: { business: Doc<"businesses"> }) {
           hint={
             <span className="text-[11px]">
               {/* Mesma base do percentual: só avaliações com nota (o total ao lado inclui comentários). */}
-              {stats ? `${stats.answered} de ${plural(stats.rated, "avaliação com nota", "avaliações com nota")}` : SIGNALS_BASIS} ·
-              restaurantes respondem em média 24% (estudo 2025)
+              {stats ? `${stats.answered} de ${plural(stats.rated, "avaliação com nota", "avaliações com nota")}` : SIGNALS_BASIS}
+              {vertical.type === "alimentacao" ? " · restaurantes respondem em média 24% (estudo 2025)" : ""}
             </span>
           }
           tone="neutral"

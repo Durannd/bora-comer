@@ -8,7 +8,7 @@ import { internal } from "./_generated/api";
 import { internalMutation, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { BusinessContext } from "./businesses";
-import { geminiJson, hasGemini } from "./lib/gemini";
+import { hasLlm, llmJson } from "./lib/llm";
 import { EXAMPLE_CREATORS } from "./lib/demoExamples";
 import { knowledgeBlock } from "./lib/learning";
 import { consumeBudget } from "./lib/protect";
@@ -16,6 +16,97 @@ import { docAction, docMutation, tenantAction, tenantQuery } from "./lib/tenancy
 import { inventedPromises } from "./lib/guards";
 import { firecrawlSearch, hasFirecrawl } from "./lib/sources";
 import { ctaPhone, cut, scrubPlaceholderPhones, whatsappRef } from "./lib/text";
+import { verticalProfile, verticalPromptBlock, type BusinessType } from "./lib/vertical";
+
+
+/** Perfis fictícios de fallback por vertical (sempre com ".exemplo" no @). */
+function exampleCreatorsFor(type: ReturnType<typeof verticalProfile>["type"]): Array<{
+  name: string;
+  handle: string;
+  platform: string;
+  niche: string;
+  neighborhood: string;
+  followers: string;
+  fit: number;
+  why: string;
+  origin: "exemplo";
+}> {
+  if (type === "produtos_fisicos") {
+    return [
+      {
+        name: "Duda Descobre Curitiba",
+        handle: "@dudadescobre.exemplo",
+        platform: "Instagram",
+        niche: "achados e compras locais",
+        neighborhood: "Centro / Mercês",
+        followers: "16 mil",
+        fit: 0.9,
+        why: "Público do bairro, mostra produtos e lojas locais com opinião honesta",
+        origin: "exemplo",
+      },
+      {
+        name: "Bairro em Pauta",
+        handle: "@bairroempauta.exemplo",
+        platform: "Instagram",
+        niche: "vida de bairro",
+        neighborhood: "Curitiba",
+        followers: "31 mil",
+        fit: 0.78,
+        why: "Audiência local interessada em novidades, presentes e comércio de rua",
+        origin: "exemplo",
+      },
+      {
+        name: "Casa da Ju",
+        handle: "@casadaju.exemplo",
+        platform: "Instagram",
+        niche: "casa e lifestyle",
+        neighborhood: "Água Verde",
+        followers: "8 mil",
+        fit: 0.7,
+        why: "Microinfluenciadora com engajamento alto em produtos úteis para casa",
+        origin: "exemplo",
+      },
+    ];
+  }
+  if (type === "servicos") {
+    return [
+      {
+        name: "Bairro em Pauta",
+        handle: "@bairroempauta.exemplo",
+        platform: "Instagram",
+        niche: "vida de bairro",
+        neighborhood: "Curitiba",
+        followers: "31 mil",
+        fit: 0.86,
+        why: "Audiência local que procura indicações de serviços e profissionais da região",
+        origin: "exemplo",
+      },
+      {
+        name: "Duda Descobre Curitiba",
+        handle: "@dudadescobre.exemplo",
+        platform: "Instagram",
+        niche: "experiências locais",
+        neighborhood: "Centro / Mercês",
+        followers: "16 mil",
+        fit: 0.8,
+        why: "Mostra experiências reais com opinião honesta e público concentrado na cidade",
+        origin: "exemplo",
+      },
+      {
+        name: "Rotina da Ju",
+        handle: "@rotinadaju.exemplo",
+        platform: "Instagram",
+        niche: "rotina, casa e bem-estar",
+        neighborhood: "Água Verde",
+        followers: "8 mil",
+        fit: 0.72,
+        why: "Microinfluenciadora com engajamento alto em organização, autocuidado e serviços",
+        origin: "exemplo",
+      },
+    ];
+  }
+  return EXAMPLE_CREATORS.map((e) => ({ ...e, platform: "Instagram", origin: "exemplo" as const }));
+}
 
 export async function listData(ctx: QueryCtx, businessId: Id<"businesses">) {
   const rows = await ctx.db
@@ -105,6 +196,7 @@ export const discover = tenantAction({
       task: "Procurando microinfluenciadores locais",
     });
     const { business }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
+    const vertical = verticalProfile(business);
     const city = business.city.split(",")[0];
     type Item = {
       name: string;
@@ -118,15 +210,18 @@ export const discover = tenantAction({
       origin: "exemplo" | "firecrawl";
       sourceUrl?: string;
     };
-    let items: Item[] = EXAMPLE_CREATORS.map((e) => ({ ...e, platform: "Instagram", origin: "exemplo" as const }));
-    if (hasFirecrawl() && hasGemini()) {
+    let items: Item[] = exampleCreatorsFor(vertical.type);
+    if (hasFirecrawl() && hasLlm()) {
       try {
-        const results = [
-          ...(await firecrawlSearch(`influenciadores de gastronomia ${city} hambúrguer`, 6)),
-          ...(await firecrawlSearch(`food blogger ${city} melhores hamburguerias perfil instagram`, 6)),
-        ];
+        const queries =
+          vertical.type === "alimentacao"
+            ? [`influenciadores de gastronomia ${city} hambúrguer`, `food blogger ${city} melhores hamburguerias perfil instagram`]
+            : vertical.type === "produtos_fisicos"
+              ? [`influenciadores ${city} achados lojas presentes perfil instagram`, `microinfluenciadores ${city} moda lifestyle lojas locais`]
+              : [`influenciadores ${city} serviços locais beleza casa perfil instagram`, `microinfluenciadores ${city} lifestyle serviços locais`];
+        const results = [...(await firecrawlSearch(queries[0], 6)), ...(await firecrawlSearch(queries[1], 6))];
         const urls = new Set(results.map((r) => r.url));
-        const out = await geminiJson<{
+        const out = await llmJson<{
           items: Array<{
             name: string;
             handle: string;
@@ -138,7 +233,7 @@ export const discover = tenantAction({
             sourceUrl: string;
           }>;
         }>({
-          system: `Liste até 6 criadores de conteúdo de comida que atuam em ${city} e combinariam com ${business.name} (${business.niche}, ${business.neighborhood}; público: ${business.audience}). Use APENAS nomes/perfis que aparecem nas fontes; followers só se a fonte disser (senão "não informado"); fit de 0 a 1; sourceUrl exata da lista.`,
+          system: `Liste até 6 criadores de conteúdo que atuam em ${city} e combinariam com ${business.name} (${business.niche}, ${business.neighborhood}; público: ${business.audience}). ${verticalPromptBlock(vertical)} Use APENAS nomes/perfis que aparecem nas fontes; followers só se a fonte disser (senão "não informado"); fit de 0 a 1; sourceUrl exata da lista.`,
           parts: [{ text: JSON.stringify(results.map((r) => ({ titulo: r.title, url: r.url, trecho: r.snippet }))) }],
           schema: {
             type: "OBJECT",
@@ -209,6 +304,7 @@ export const writeBrief = docAction(
     const { business, knowledge, insights }: BusinessContext = await ctx.runQuery(internal.businesses.context, {
       businessId: creator.businessId,
     });
+    const vertical = verticalProfile(business);
     const offers = knowledge.filter((k) => k.kind === "oferta").map((k) => k.text);
     const base = collabBrief({
       businessName: business.name,
@@ -217,17 +313,18 @@ export const writeBrief = docAction(
       creatorName: creator.name,
       offers,
       whatsapp: ctaPhone(business.ctas.whatsapp) || undefined,
+      businessType: vertical.type,
     });
     let brief = base;
-    if (hasGemini()) {
+    if (hasLlm()) {
       try {
         const offerList = offers.length ? offers.map((o) => `- ${o}`).join("\n") : "(nenhuma oferta cadastrada)";
-        const out = await geminiJson<{ brief: string }>({
-          system: `Escreva, na PRIMEIRA PESSOA e na voz do dono do ${business.name} (${business.niche} no ${business.neighborhood}), um convite curto de collab (até 120 palavras, tom ${business.tone}) para ${creator.name} (${creator.niche}, ${creator.neighborhood}). Quem assina é o ${business.name}: nunca se apresente como Nina, assistente, agente ou IA.
+        const out = await llmJson<{ brief: string }>({
+          system: `Escreva, na PRIMEIRA PESSOA e na voz do dono do ${business.name} (${business.niche} no ${business.neighborhood}), um convite curto de collab (até 120 palavras, tom ${business.tone}) para ${creator.name} (${creator.niche}, ${creator.neighborhood}). ${verticalPromptBlock(vertical)} Quem assina é o ${business.name}: nunca se apresente como Nina, assistente, agente ou IA.
 Regras de promessa (obrigatórias):
 - Só pode oferecer o que está em OFERTAS abaixo, com as mesmas palavras. Nunca fale de cachê, permuta, pagamento, valores em R$, consumo por conta da casa, cortesia, brinde ou desconto que não estejam em OFERTAS.
 - Se OFERTAS estiver vazia, convide só para conversar sobre uma parceria, sem prometer nada.
-Conteúdo: o motivo do convite (${creator.why}); o que os clientes mais elogiam; experiência real na casa, sem roteiro pronto e sem pedir avaliação positiva; sugestão de entrega 1 Reel + 3 stories; conteúdo de parceria leva #publi visível (Guia CONAR); fechar com o ${whatsappRef(business.ctas.whatsapp)}.
+Conteúdo: o motivo do convite (${creator.why}); o que os clientes mais elogiam; experiência real no negócio, sem roteiro pronto e sem pedir avaliação positiva; sugestão de entrega 1 Reel + 3 stories; conteúdo de parceria leva #publi visível (Guia CONAR); fechar com o ${whatsappRef(business.ctas.whatsapp)}.
 OFERTAS:
 ${offerList}
 Forças atuais: ${insights
@@ -281,13 +378,17 @@ export function collabBrief(p: {
   creatorName: string;
   offers: string[];
   whatsapp?: string;
+  businessType?: BusinessType;
 }): string {
+  const vertical = verticalProfile(p.businessType ?? "alimentacao");
+  const place =
+    vertical.type === "produtos_fisicos" ? { fit: "a loja", visit: "conhecer a loja" } : vertical.type === "servicos" ? { fit: "o negócio", visit: "conhecer o nosso trabalho" } : { fit: "a casa", visit: "conhecer a casa" };
   const contact = p.whatsapp ? `Me chama no WhatsApp ${p.whatsapp}` : "Me responde por aqui";
-  const intro = `Oi, ${p.creatorName}! Aqui é do ${p.businessName}, ${p.niche} no ${p.neighborhood}. Acompanho o seu conteúdo e acho que combina com a casa.`;
+  const intro = `Oi, ${p.creatorName}! Aqui é do ${p.businessName}, ${p.niche} no ${p.neighborhood}. Acompanho o seu conteúdo e acho que combina com ${place.fit}.`;
   if (!p.offers.length) {
     return [
       intro,
-      "Queria conversar sobre uma parceria com você: a ideia é você conhecer a casa e, se curtir, contar do seu jeito, sem roteiro pronto.",
+      `Queria conversar sobre uma parceria com você: a ideia é você ${place.visit} e, se curtir, contar do seu jeito, sem roteiro pronto.`,
       "Todo conteúdo de parceria leva #publi visível (Guia CONAR).",
       `${contact} e a gente conversa sobre o formato.`,
     ].join("\n");

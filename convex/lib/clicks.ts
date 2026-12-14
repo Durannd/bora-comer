@@ -2,6 +2,7 @@
 // Usado no route handler do Next (hash do visitante, que nunca sai da Vercel com o IP cru) e no Convex
 // (filtros de bot, prefetch, duplicado e rajada). Sem dependências: roda em Node, Edge e no runtime do Convex.
 import { isPlaceholderPhone } from "./text";
+import { verticalProfile, type BusinessType } from "./vertical";
 
 const BOT_UA =
   /WhatsApp\/|facebookexternalhit|Facebot|TelegramBot|Slackbot|Twitterbot|Discordbot|LinkedInBot|Googlebot|bingbot|Applebot|SkypeUriPreview|curl|wget|python-requests|HeadlessChrome|bot\b|crawler|spider|preview/i;
@@ -94,11 +95,19 @@ export function newCode(): string {
 }
 
 /** Mensagem pré-preenchida com o código (o dono atribui a conversa ao post na mão). */
-export function linkMessage(input: { origin: "post" | "acao" | "bio"; title?: string; code: string }): string {
+export function linkMessage(input: {
+  origin: "post" | "acao" | "bio";
+  title?: string;
+  code: string;
+  businessType?: BusinessType;
+}): string {
   const title = (input.title ?? "").replace(/["\n\r]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
-  if (input.origin === "post" && title) return `Oi! Vi o post "${title}" e quero pedir (cód. ${input.code})`;
+  const vertical = verticalProfile(input.businessType ?? "alimentacao");
+  const intent =
+    vertical.type === "alimentacao" ? "quero pedir" : vertical.type === "produtos_fisicos" ? "quero comprar" : "quero pedir um orçamento";
+  if (input.origin === "post" && title) return `Oi! Vi o post "${title}" e ${intent} (cód. ${input.code})`;
   if (input.origin === "acao" && title) return `Oi! Quero falar sobre: ${title} (cód. ${input.code})`;
-  return `Oi! Vim pelo link da bio e quero fazer um pedido (cód. ${input.code})`;
+  return `Oi! Vim pelo link da bio e ${intent} (cód. ${input.code})`;
 }
 
 /** Comparação em tempo constante (segredo compartilhado Vercel ↔ Convex). */

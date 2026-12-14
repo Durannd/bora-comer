@@ -364,6 +364,46 @@ describe("contas e demo", () => {
     expect(await n.query(api.signals.list, { businessId: id })).toEqual([]);
     await expect(n.query(api.actions.list, { businessId: ids.bizB })).rejects.toThrow(NO_ACCESS);
   });
+
+  it("createBusiness grava tipo explícito, infere pelo nicho e aplica o objetivo da vertical", async () => {
+    const { t, as } = await setup();
+    const userId = await t.run((ctx) => ctx.db.insert("users", { email: "loja@exemplo.com" }));
+    const n = as(userId);
+    const shopId = await n.mutation(api.tenancy.createBusiness, {
+      name: "Loja da Rosa",
+      city: "Curitiba, PR",
+      neighborhood: "Mercês",
+      niche: "hamburgueria artesanal",
+      businessType: "produtos_fisicos",
+      audience: "clientes do bairro",
+      menuHighlights: ["bolsa de couro"],
+      whatsapp: "+55 41 99999-0000",
+    });
+    const serviceId = await n.mutation(api.tenancy.createBusiness, {
+      name: "Studio da Rosa",
+      city: "Curitiba, PR",
+      neighborhood: "Mercês",
+      niche: "salão de beleza",
+    });
+    const mine = await n.query(api.tenancy.myBusinesses, {});
+    const shop = mine.find((m) => m.business._id === shopId)?.business;
+    const service = mine.find((m) => m.business._id === serviceId)?.business;
+    expect(shop).toEqual(
+      expect.objectContaining({
+        businessType: "produtos_fisicos",
+        audience: "clientes do bairro",
+        menuHighlights: ["bolsa de couro"],
+        ctas: { whatsapp: "+55 41 99999-0000" },
+        goal: "Ser mais lembrado no bairro e vender mais pelo WhatsApp",
+      }),
+    );
+    expect(service).toEqual(
+      expect.objectContaining({
+        businessType: "servicos",
+        goal: "Ser mais lembrado no bairro e receber mais pedidos de orçamento",
+      }),
+    );
+  });
 });
 
 describe("orçamento por negócio", () => {

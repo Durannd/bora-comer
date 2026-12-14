@@ -1,7 +1,7 @@
 "use client";
 
 // Painel: "Cliques reais no WhatsApp" (link rastreado, reativo: sobe ao vivo) + link da bio com QR grande
-// para o balcão, a embalagem e o slide da demo. Nunca soma com o whatsappClicks simulado dos posts.
+// para o balcão, materiais impressos e o slide da demo. Nunca soma com o whatsappClicks simulado dos posts.
 import { useMutation, useQuery } from "convex/react";
 import { Link2, Loader2, Maximize2, MessageCircle } from "lucide-react";
 import { useState } from "react";
@@ -54,7 +54,7 @@ export function WhatsappClicksCard({ business }: { business: Doc<"businesses"> }
             </p>
           )}
           <p className="text-muted-foreground mt-1 text-xs">
-            Medido no link rastreado (bio, story, QR do balcão). Robôs, prévias e cliques repetidos em 30 min não contam.
+            Medido no link rastreado (bio, story e QR impresso). Robôs, prévias e cliques repetidos em 30 min não contam.
             {stats?.lastClickAt ? ` Último clique ${relativeTime(stats.lastClickAt)}.` : ""}
           </p>
           {stats && (
@@ -83,7 +83,7 @@ export function WhatsappClicksCard({ business }: { business: Doc<"businesses"> }
               <Dialog>
                 <DialogTrigger asChild>
                   <Button size="sm" variant="outline" className="w-full">
-                    <Maximize2 /> QR grande (balcão, embalagem, telão)
+                    <Maximize2 /> QR grande para impressão
                   </Button>
                 </DialogTrigger>
                 <DialogContent className="max-w-[min(92vw,36rem)]">
@@ -91,7 +91,7 @@ export function WhatsappClicksCard({ business }: { business: Doc<"businesses"> }
                   <DialogDescription>
                     {business.isDemo
                       ? "Restaurante de exemplo: abre uma página de exemplo e o clique conta no Painel."
-                      : "Abre o WhatsApp da casa com a mensagem pronta e o código do link."}
+                      : "Abre o WhatsApp do negócio com a mensagem pronta e o código do link."}
                   </DialogDescription>
                   <QrImage url={shortUrl(bio.code)} className="mx-auto aspect-square w-full max-w-md" label={`QR do link ${shortUrl(bio.code)}`} />
                   <p className="text-center font-mono text-sm break-all">{shortUrl(bio.code)}</p>
@@ -102,7 +102,7 @@ export function WhatsappClicksCard({ business }: { business: Doc<"businesses"> }
             <div className="rounded-xl border border-dashed p-4 text-sm">
               <p className="font-medium">Link da bio</p>
               <p className="text-muted-foreground mt-1 text-xs">
-                Um link fixo com QR para a bio do Instagram, o balcão e a embalagem do delivery. Cada clique real aparece aqui.
+                Um link fixo com QR para a bio do Instagram e os materiais impressos. Cada clique real aparece aqui.
               </p>
               <Button
                 size="sm"

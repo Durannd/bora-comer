@@ -22,6 +22,7 @@ import {
   WO_THEMES,
 } from "./lib/workOrders";
 import { workOrderOwnerValidator, workOrderShiftValidator, workOrderStatusValidator } from "./tables/ops";
+import { verticalProfile } from "./lib/vertical";
 
 const RETRY_DAYS = 7;
 export const NOTE_CONFIRMED_NO_STEPS = "Fechada sem nenhum passo marcado (confirmado na tela).";
@@ -74,7 +75,11 @@ export const createFromAction = tenantMutation({
       if (existing && existing.businessId === businessId) return existing._id;
     }
     if (action.kind !== "operacional") throw new ConvexError("Só ações de operação viram ordem de serviço.");
-    if (!(WO_THEMES as readonly string[]).includes(args.theme)) throw new ConvexError("Tema inválido.");
+    const vertical = verticalProfile(ctx.tenant.business);
+    if (!(WO_THEMES as readonly string[]).includes(args.theme) || !vertical.themes.includes(args.theme))
+      throw new ConvexError("Tema inválido para este tipo de negócio.");
+    if (!vertical.ownerOptions.includes(args.owner)) throw new ConvexError("Responsável inválido para este tipo de negócio.");
+    if (!vertical.shiftOptions.includes(args.shift)) throw new ConvexError("Turno inválido para este tipo de negócio.");
     if (!(REEVALUATE_OPTIONS as readonly number[]).includes(args.reevaluateDays)) throw new ConvexError("Reavaliar em 7, 14 ou 30 dias.");
     const now = Date.now();
     if (!Number.isFinite(args.dueAt) || args.dueAt < now - DAY || args.dueAt > now + 120 * DAY)

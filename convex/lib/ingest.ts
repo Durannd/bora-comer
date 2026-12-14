@@ -1,6 +1,7 @@
 // Normalização das fontes reais (APIs oficiais e raspagem via Apify) para linhas de `signals`.
 // Funções puras: recebem o JSON bruto da fonte, devolvem sinais já pseudonimizados e sem dado pessoal.
 import { cut, pseudonymize, scrubPersonalData } from "./text";
+import { verticalProfile, type BusinessType } from "./vertical";
 
 export type SignalSource = "google" | "ifood" | "instagram" | "reclameaqui";
 
@@ -296,10 +297,16 @@ export function parsePageSpeed(payload: unknown): PageSpeedSummary {
 // ---------- SEO local: checklist de perfil completo ----------
 export type SeoItem = { key: string; label: string; ok: boolean; detail: string; weight: number };
 
-export function seoChecklist(input: { place: PlaceDetails | null; competitorRatings: number[]; pageSpeed: PageSpeedSummary | null }): {
+export function seoChecklist(input: {
+  place: PlaceDetails | null;
+  competitorRatings: number[];
+  pageSpeed: PageSpeedSummary | null;
+  businessType?: BusinessType;
+}): {
   score: number;
   items: SeoItem[];
 } {
+  const vertical = verticalProfile(input.businessType ?? "alimentacao");
   const p = input.place;
   const items: SeoItem[] = [];
   const add = (key: string, label: string, ok: boolean, detail: string, weight: number) => items.push({ key, label, ok, detail, weight });
@@ -316,7 +323,13 @@ export function seoChecklist(input: { place: PlaceDetails | null; competitorRati
     hours.length ? `${hours.length} dias cadastrados` : "Sem horário: o Google mostra 'horário desconhecido' e a IA não recomenda.",
     2,
   );
-  add("site", "Site ou cardápio online", Boolean(p.websiteUri), p.websiteUri ?? "Sem site: cadastre o link do cardápio ou WhatsApp.", 1.5);
+  add(
+    "site",
+    vertical.type === "alimentacao" ? "Site ou cardápio online" : vertical.type === "produtos_fisicos" ? "Site ou catálogo online" : "Site ou página de serviços",
+    Boolean(p.websiteUri),
+    p.websiteUri ?? `Sem site: cadastre o link do ${vertical.catalogLabel} ou WhatsApp.`,
+    1.5,
+  );
   add(
     "telefone",
     "Telefone",
@@ -329,7 +342,7 @@ export function seoChecklist(input: { place: PlaceDetails | null; competitorRati
     "fotos",
     "Fotos (10+)",
     photos >= 10,
-    `${photos}${photos >= 10 ? "+" : ""} fotos visíveis pela API${photos < 10 ? " — suba fotos reais dos pratos e da fachada" : ""}`,
+    `${photos}${photos >= 10 ? "+" : ""} fotos visíveis pela API${photos < 10 ? ` — suba fotos reais ${vertical.type === "alimentacao" ? "dos pratos" : vertical.type === "produtos_fisicos" ? "dos produtos" : "do serviço e da equipe"} e da fachada` : ""}`,
     1.5,
   );
   const generic = !p.primaryType || ["point_of_interest", "establishment", "store", "food"].includes(p.primaryType);

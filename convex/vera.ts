@@ -1,20 +1,21 @@
-// Vera · Visibilidade (GEO/AEO): o negócio aparece quando alguém pergunta a uma IA onde comer?
-// Mede sem acesso ao site do cliente: pergunta ao Gemini com Google Search grounding (o que um
-// consumidor veria), repete N vezes por prompt, extrai quem foi citado e por quais fontes, e
-// transforma as lacunas em tarefas para os outros agentes.
+// Vera · Visibilidade (GEO/AEO): o negócio aparece quando alguém pergunta a uma IA o que contratar ou onde comprar?
+// Mede sem acesso ao site do cliente: pergunta a uma IA com busca web (Gemini/Google Search quando
+// configurado; Anthropic web search como alternativa), repete N vezes por prompt, extrai quem foi
+// citado e por quais fontes, e transforma as lacunas em tarefas para os outros agentes.
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { profileTextFor, type BusinessContext } from "./businesses";
 import { isExampleRun } from "./lib/demoExamples";
-import { geminiGrounded, geminiJson, hasGemini } from "./lib/gemini";
+import { hasLlmGrounded, llmGrounded, llmGroundedEngine, llmGroundedProvider, llmJson, type LlmProvider } from "./lib/llm";
 import { guardPlanItem, type GuardablePlanItem } from "./lib/guards";
 import { consumeBudget } from "./lib/protect";
 import { docMutation, tenantMutation, tenantQuery } from "./lib/tenancy";
 import { cut } from "./lib/text";
 import { ensureWhy, normalizeSteps, parseDelegate, type DelegateAgent, type PlanKind } from "./lib/plan";
 import { buildPrompts, domainKind, mentions, summarize, type PromptResult, type VisibilitySummary } from "./lib/visibility";
+import { usesIfood, verticalProfile } from "./lib/vertical";
 
 const SAMPLES = () => Math.min(5, Math.max(1, Number(process.env.VISIBILITY_SAMPLES ?? 2)));
 
@@ -45,7 +46,7 @@ async function startVisibility(ctx: MutationCtx, businessId: Id<"businesses">): 
     await consumeBudget(ctx, businessId, 12);
     const runId = await ctx.db.insert("visibilityRuns", {
       businessId,
-      engine: `Gemini + Google Search (${process.env.GEMINI_SEARCH_MODEL || process.env.GEMINI_MODEL || "gemini-3.1-flash-lite"})`,
+      engine: llmGroundedEngine(true),
       status: "rodando",
       samplesPerPrompt: SAMPLES(),
       prompts: [],
@@ -82,6 +83,8 @@ export const patchRun = internalMutation({
 export async function insertVisibilityAction(ctx: MutationCtx, run: Doc<"visibilityRuns">, index: number): Promise<boolean> {
   const rec = run.recommendations?.[index];
   if (!rec || rec.addedToPlan) return false;
+  const business = await ctx.db.get(run.businessId);
+  const vertical = verticalProfile(business ?? {});
   const kind: PlanKind = rec.owner === "nina" ? "conteudo" : rec.owner === "lia" ? "reputacao" : "operacional";
   const score = typeof run.score === "number" ? Math.round(run.score) : null;
   const base: GuardablePlanItem & {
@@ -103,10 +106,14 @@ export async function insertVisibilityAction(ctx: MutationCtx, run: Doc<"visibil
       : score !== null
         ? `Visibilidade em IA na última medição: ${score}/100`
         : "Recomendação da última medição de visibilidade em IA",
-    expectedImpact: "Mais chance de aparecer quando o cliente pergunta a uma IA onde comer",
+    expectedImpact: vertical.expectedImpact,
     delegateTo: parseDelegate(rec.owner, kind),
   };
-  const out = guardPlanItem(base, { profileText: await profileTextFor(ctx.db, run.businessId), agentName: "Vera" });
+  const out = guardPlanItem(base, {
+    profileText: await profileTextFor(ctx.db, run.businessId),
+    agentName: "Vera",
+    itemSingular: vertical.itemSingular,
+  });
   const now = Date.now();
   const rows = out.extra ? [out.item, { ...out.extra, delegateTo: null }] : [out.item];
   const open = out.extra
@@ -194,13 +201,20 @@ export function ruleRecommendations(
   recentReviews: number,
 ): Rec[] {
   const recs: Rec[] = [];
+  const vertical = verticalProfile(business);
+  const mainItem = business.menuHighlights[0] ?? vertical.mainItemFallback;
   const discovery = summary.byIntent.find((i) => i.intent === "descoberta")?.rate ?? 0;
   const top = summary.shareOfVoice.filter((s) => !s.own).slice(0, 3);
   const lists = summary.topDomains.filter((d) => d.kind === "blog/lista" || d.kind === "guia/avaliações" || d.kind === "imprensa");
   if (discovery < 0.5)
     recs.push({
       title: "Completar o Perfil da Empresa no Google",
-      detail: `Categoria principal "${business.niche}", bairro ${business.neighborhood}, horários, atributos (delivery, retirada) e cardápio com pratos e preços. É a fonte que o Gemini mais usa para local.`,
+      detail:
+        vertical.type === "alimentacao"
+          ? `Categoria principal "${business.niche}", bairro ${business.neighborhood}, horários, atributos (delivery, retirada) e cardápio com pratos e preços. É a fonte que o Gemini mais usa para local.`
+          : vertical.type === "produtos_fisicos"
+            ? `Categoria principal "${business.niche}", bairro ${business.neighborhood}, horários, entrega/retirada e catálogo com produtos e preços. É a fonte que o Gemini mais usa para local.`
+            : `Categoria principal "${business.niche}", bairro ${business.neighborhood}, horários, área de atendimento e lista de serviços com preços ou faixa. É a fonte que o Gemini mais usa para local.`,
       owner: "dono",
       impact: 3,
       effort: 1,
@@ -211,15 +225,15 @@ export function ruleRecommendations(
         .slice(0, 3)
         .map((d) => d.domain)
         .join(", ")}`,
-      detail: `${top.map((t) => t.name).join(", ") || "Concorrentes"} aparecem nessas fontes. O Theo encontra o autor e prepara um convite para provar a casa.`,
+      detail: `${top.map((t) => t.name).join(", ") || "Concorrentes"} aparecem nessas fontes. O Theo encontra o autor e prepara um convite para ${vertical.type === "servicos" ? "avaliar o serviço" : vertical.type === "produtos_fisicos" ? "conhecer a loja" : "provar a casa"}.`,
       owner: "theo",
       impact: 3,
       effort: 2,
     });
   if (recentReviews < 8)
     recs.push({
-      title: `Pedir avaliações que citem o ${business.menuHighlights[0] ?? "prato principal"} e o bairro`,
-      detail: `Só ${recentReviews} avaliações nos últimos 30 dias. Recência e menções a pratos/bairro alimentam as respostas de IA. A Lia manda o pedido a clientes satisfeitos (sem incentivo).`,
+      title: `Pedir avaliações que citem ${mainItem} e o bairro`,
+      detail: `Só ${recentReviews} avaliações nos últimos 30 dias. Recência e menções a ${vertical.itemPlural}/bairro alimentam as respostas de IA. A Lia manda o pedido a clientes satisfeitos (sem incentivo).`,
       owner: "lia",
       impact: 2,
       effort: 1,
@@ -233,8 +247,8 @@ export function ruleRecommendations(
       effort: 1,
     });
   recs.push({
-    title: "Responder avaliações citando prato e bairro",
-    detail: `Ex.: "Que bom que curtiu o ${business.menuHighlights[0] ?? "nosso prato"} aqui no ${business.neighborhood}!" — reforça o que a IA associa à casa.`,
+    title: `Responder avaliações citando ${vertical.itemSingular} e bairro`,
+    detail: `Ex.: "Que bom que curtiu ${mainItem} aqui no ${business.neighborhood}!" — reforça o que a IA associa ao negócio.`,
     owner: "lia",
     impact: 1,
     effort: 1,
@@ -248,34 +262,41 @@ export const run = internalAction({
     const runId: Id<"agentRuns"> = await ctx.runMutation(internal.runs.start, {
       businessId,
       agent: "vera",
-      task: "Perguntando às IAs onde comer no bairro",
+      task: "Perguntando às IAs sobre negócios do bairro",
     });
     const log = (line: string) => ctx.runMutation(internal.runs.log, { runId, line });
     try {
-      if (!hasGemini()) throw new Error("Configure GEMINI_API_KEY para medir a visibilidade em IA.");
+      if (!hasLlmGrounded()) throw new Error("Configure Anthropic ou Gemini para medir a visibilidade em IA.");
       const { business, competitors, signals }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
+      const vertical = verticalProfile(business);
       const specs = buildPrompts(business);
       const n = SAMPLES();
       const results: Array<PromptResult & { samples: Array<PromptResult["samples"][number] & { excerpt: string }> }> = [];
       let searchEntryPoint: string | undefined;
-      // Motor: Gemini com busca do Google; se a cota de busca acabar, mede a "memória do modelo" (sem busca).
+      // Motor: Gemini com Google Search quando há Gemini; sem ele, Anthropic com web search.
+      // Se a cota de busca acabar, mede a "memória do modelo" (sem ferramenta de busca).
       let useSearch = true;
+      let groundedProvider: LlmProvider | null = llmGroundedProvider();
       try {
-        await geminiGrounded(specs[0].prompt, 60000, true);
+        const probe = await llmGrounded(specs[0].prompt, 60000, true);
+        if (probe.provider) {
+          groundedProvider = probe.provider;
+          await ctx.runMutation(internal.vera.patchRun, { visibilityRunId, patch: { engine: llmGroundedEngine(true, groundedProvider) } });
+        }
       } catch (error) {
         if (!/429|cota|quota|PERMISSION|403/i.test((error as Error).message)) throw error;
         useSearch = false;
-        await log("Cota de busca do Google esgotada — medindo o que o modelo sabe sem busca");
+        await log("Cota de busca web esgotada — medindo o que o modelo sabe sem busca");
         await ctx.runMutation(internal.vera.patchRun, {
           visibilityRunId,
-          patch: { engine: `Gemini sem busca — memória do modelo (${process.env.GEMINI_MODEL || "gemini-3.1-flash-lite"})` },
+          patch: { engine: llmGroundedEngine(false, groundedProvider) },
         });
       }
 
       for (const spec of specs) {
         await log(`Pergunta: “${spec.prompt}” (${n}x)`);
         const answers = [];
-        for (let i = 0; i < n; i++) answers.push(await geminiGrounded(spec.prompt, 60000, useSearch));
+        for (let i = 0; i < n; i++) answers.push(await llmGrounded(spec.prompt, 60000, useSearch, groundedProvider ?? undefined));
         searchEntryPoint ??= answers.find((a) => a.searchEntryPoint)?.searchEntryPoint;
 
         // Extração estruturada: quem foi citado, em que ordem e por quê.
@@ -286,8 +307,8 @@ export const run = internalAction({
           restaurants: Array<{ name: string; reason: string }>;
         }> = [];
         try {
-          const out = await geminiJson<{ samples: typeof extracted }>({
-            system: `Extraia de cada resposta os estabelecimentos recomendados, na ordem em que aparecem, com o motivo citado (até 12 palavras). position = posição em que "${business.name}" aparece (1 = primeiro), ou 0 se não aparece. recognized = true SOMENTE se a resposta traz informação específica e verificável sobre "${business.name}" (endereço, pratos, opiniões de clientes); false se diz não ter informações, confunde com outro lugar ou responde de forma genérica. Não invente estabelecimentos que não estão no texto.`,
+          const out = await llmJson<{ samples: typeof extracted }>({
+            system: `Extraia de cada resposta os negócios recomendados, na ordem em que aparecem, com o motivo citado (até 12 palavras). position = posição em que "${business.name}" aparece (1 = primeiro), ou 0 se não aparece. recognized = true SOMENTE se a resposta traz informação específica e verificável sobre "${business.name}" (endereço, ${vertical.itemPlural}, opiniões de clientes); false se diz não ter informações, confunde com outro lugar ou responde de forma genérica. Não invente negócios que não estão no texto.`,
             parts: [{ text: JSON.stringify(answers.map((a, index) => ({ index, resposta: cut(a.text, 3000) }))) }],
             schema: extractSchema,
             temperature: 0,
@@ -301,7 +322,7 @@ export const run = internalAction({
           // Na pergunta de marca o nome já está no prompt: conta só se a IA realmente reconhece o negócio.
           const mentioned =
             spec.intent === "marca"
-              ? // Checagem contra a realidade: precisa citar um prato real do cardápio (que não está na pergunta).
+              ? // Checagem contra a realidade: precisa citar um item real do catálogo/serviços (que não está na pergunta).
                 Boolean(ex?.recognized) && business.menuHighlights.some((dish) => mentions(a.text, dish))
               : mentions(a.text, business.name) || (ex?.position ?? 0) > 0;
           return {
@@ -326,8 +347,8 @@ export const run = internalAction({
       const recentReviews = signals.filter((s) => !s.competitorId && s.kind === "review" && s.date > Date.now() - 30 * 86400000).length;
       let recommendations = ruleRecommendations({ ...summary, topDomains }, business, recentReviews);
       try {
-        const out = await geminiJson<{ items: Rec[] }>({
-          system: `Você é Vera, especialista em visibilidade local em buscas e IAs (GEO/AEO) para pequenos restaurantes no Brasil. O negócio NÃO tem acesso a mexer em site: recomende só alavancas fora do site (Perfil da Empresa no Google, avaliações e respostas, listas e blogs locais, imprensa, iFood/TripAdvisor/Instagram consistentes, vídeos curtos, YouTube Shorts). Gere de 4 a 6 ações concretas para ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}) com base na medição. owner: dono, lia (avaliações), theo (pesquisa/listas/parcerias), nina (conteúdo), maya (plano). impact e effort de 1 a 3. Nada de avaliações falsas, pagas ou incentivadas. Cite os concorrentes e fontes reais da medição quando ajudar.`,
+        const out = await llmJson<{ items: Rec[] }>({
+          system: `Você é Vera, especialista em visibilidade local em buscas e IAs (GEO/AEO) para pequenos negócios no Brasil. O negócio NÃO tem acesso a mexer em site: recomende só alavancas fora do site (Perfil da Empresa no Google, avaliações e respostas, listas e blogs locais, imprensa, ${usesIfood(business) ? "iFood/TripAdvisor/Instagram consistentes" : "Instagram, Reclame Aqui e guias locais consistentes"}, vídeos curtos, YouTube Shorts). Gere de 4 a 6 ações concretas para ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}) com base na medição. owner: dono, lia (avaliações), theo (pesquisa/listas/parcerias), nina (conteúdo), maya (plano). impact e effort de 1 a 3. Nada de avaliações falsas, pagas ou incentivadas. Cite os concorrentes e fontes reais da medição quando ajudar. ${vertical.forbiddenFoodNote}`,
           parts: [
             {
               text: JSON.stringify({

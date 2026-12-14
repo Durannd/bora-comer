@@ -23,6 +23,7 @@ import {
 } from "../lib/ingest";
 import type { AutoSyncKey } from "../lib/alerts";
 import { STAFF, tenantAction } from "../lib/tenancy";
+import { businessTypeOf, usesIfood } from "../lib/vertical";
 import { fetchGoogleMapsReviews } from "./apifyGoogleMaps";
 import { fetchIfood } from "./apifyIfood";
 import { fetchReclameAqui } from "./apifyReclameAqui";
@@ -77,6 +78,7 @@ function missing(provider: IngestProvider, rows: Rows, business: Business): stri
   if (provider === "apify_google_maps" && !placeIdOf(rows, business) && !hasSecret(rows, "google_places", business))
     return "falta o Place ID (ou a chave do Google Places para descobrir)";
   if (provider === "apify_reclameaqui" && !cfg(rows, "apify").reclameAquiSlug) return "falta o endereço da empresa no Reclame Aqui";
+  if (provider === "apify_ifood" && !usesIfood(business)) return "o iFood não é um canal típico deste tipo de negócio";
   if (provider === "apify_ifood" && !ifoodUrl(rows, business)) return "falta o link da loja no iFood";
   if (provider === "instagram" && !igUserIdOf(rows, business)) return "falta o ID da conta do Instagram";
   return null;
@@ -102,7 +104,7 @@ export const runAll = tenantAction({
       await ctx.scheduler.runAfter(0, internal.ingest.sync.syncProvider, { businessId, provider });
       scheduled.push(LABEL[provider]);
     }
-    if (!scheduled.length) throw new ConvexError("Nenhuma fonte pronta: cole uma chave e os dados da loja em “Conectar fontes”.");
+    if (!scheduled.length) throw new ConvexError("Nenhuma fonte pronta: complete os dados em “Conectar fontes” (ou cole a chave da sua conta).");
     return { scheduled, skipped };
   },
 });
@@ -228,7 +230,7 @@ async function ensurePlaceId(
   return { placeId: found, unverified: true };
 }
 
-/** Aceita o Place ID descoberto só se o nome bater; senão nada é gravado (evita puxar outro restaurante). */
+/** Aceita o Place ID descoberto só se o nome bater; senão nada é gravado (evita puxar outro negócio). */
 async function confirmPlace(
   ctx: ActionCtx,
   business: Business,
@@ -277,7 +279,7 @@ async function collect(
           await log(seoError);
         }
       }
-      const seo = seoChecklist({ place, competitorRatings: args.competitorRatings, pageSpeed });
+      const seo = seoChecklist({ place, competitorRatings: args.competitorRatings, pageSpeed, businessType: businessTypeOf(business) });
       await ctx.runMutation(internal.ingest.store.saveSeo, {
         businessId: business._id,
         score: seo.score,

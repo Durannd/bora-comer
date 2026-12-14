@@ -24,6 +24,7 @@ import {
   type PublishPlan,
 } from "./lib/instagram";
 import { bestSlot } from "./lib/schedule";
+import { verticalProfile } from "./lib/vertical";
 import { linksByPost } from "./links";
 import { engagementRate, learnings, simulateMetrics, type Metrics, type PostFeatures } from "./lib/learning";
 import { docMutation, guestOwnerFromAuth, STAFF, tenantQuery, viewerOf, visibleToViewer, type Tenant } from "./lib/tenancy";
@@ -207,11 +208,13 @@ export const approve = postMutation({
         .withIndex("by_business", (q) => q.eq("businessId", post.businessId))
         .order("desc")
         .first();
+      const business = await ctx.db.get(post.businessId);
       scheduledFor = bestSlot(
         Date.now(),
         post.deadline && post.deadline > Date.now() ? post.deadline : undefined,
         occupied,
         preferredHours(snapshot?.byHour),
+        verticalProfile(business ?? {}).type,
       );
     }
     await ctx.db.patch(postId, { status: "agendado", scheduledFor, publishBlock: undefined });

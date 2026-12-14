@@ -1,10 +1,11 @@
-// Biblioteca de mídia do dono: fotos e vídeos REAIS, entendidos pelo Gemini (visão + vídeo).
+// Biblioteca de mídia do dono: fotos e vídeos REAIS, entendidos pelo LLM disponível (imagem; vídeo só no Gemini).
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
+import { verticalProfile } from "./lib/vertical";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { arrayBufferToBase64 } from "./lib/base64";
-import { geminiJson, hasGemini } from "./lib/gemini";
+import { hasLlm, isLlmCapabilityError, llmJson } from "./lib/llm";
 import { consumeBudget } from "./lib/protect";
 import { authedMutation, docMutation, guestOwnerOf, STAFF, tenantMutation, tenantQuery, visibleToViewer } from "./lib/tenancy";
 import { cut, normalizeTag, stringList } from "./lib/text";
@@ -92,7 +93,7 @@ export const create = tenantMutation({
       .first();
     if (reused && (reused.businessId !== args.businessId || !visibleToViewer(reused.uploaderUserId, ctx.tenant.userId)))
       throw new ConvexError("Arquivo não encontrado — envie de novo.");
-    // O mesmo arquivo não vira duas mídias (cada mídia custa uma análise do Gemini).
+    // O mesmo arquivo não vira duas mídias (cada mídia custa uma análise de LLM).
     if (reused) return reused._id;
     const isDemo = Boolean(ctx.tenant.business.isDemo);
     const guest = guestOwnerOf(ctx.tenant);
@@ -256,11 +257,28 @@ function stockCatalogPatch(media: Doc<"media">) {
   };
 }
 
+/** Catálogo determinístico pelo nome do arquivo quando nenhum LLM consegue ler a mídia. */
+function filenameCatalogPatch(media: Doc<"media">, reason: string) {
+  const base = normalizeTag(media.filename.replace(/\.[a-z0-9]+$/i, ""))
+    .split(" ")
+    .filter((w) => w.length > 2);
+  return {
+    status: "pronto" as const,
+    description: `Tags geradas pelo nome do arquivo (${reason}).`,
+    tags: base.length ? base : ["geral"],
+    dishes: [],
+    quality: 6,
+    scenes: media.kind === "video" ? [{ start: 0, end: Math.min(media.durationSec ?? 5, 5), description: "Trecho inicial", score: 0.5 }] : [],
+  };
+}
+
 export const analyze = internalAction({
   args: { mediaId: v.id("media") },
   handler: async (ctx, { mediaId }) => {
     const media = await ctx.runQuery(internal.media.getInternal, { mediaId });
     if (!media) return;
+    const business = await ctx.runQuery(internal.businesses.get, { businessId: media.businessId });
+    const vertical = verticalProfile(business);
     const runId = await ctx.runMutation(internal.runs.start, {
       businessId: media.businessId,
       agent: "nina",
@@ -268,33 +286,17 @@ export const analyze = internalAction({
     });
     await ctx.runMutation(internal.media.patchInternal, { mediaId, patch: { status: "analisando" } });
     try {
-      // Banco de imagens da demo (public/demo-media): rotulado "exemplo" e, sem Gemini ou sem como baixar
+      // Banco de imagens da demo (public/demo-media): rotulado "exemplo" e, sem LLM ou sem como baixar
       // o arquivo, catalogado pelo que foi curado no seed (lib/demoMedia).
       const stock = !media.storageId && isDemoMediaPath(media.publicPath);
-      const stockBytes = stock && hasGemini() ? await fetchDemoFile(media.publicPath!) : null;
+      const stockBytes = stock && hasLlm() ? await fetchDemoFile(media.publicPath!) : null;
       if (stock && !stockBytes) {
         await ctx.runMutation(internal.media.patchInternal, { mediaId, patch: stockCatalogPatch(media) });
         await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Banco de imagens: catálogo da demo" });
         return;
       }
-      if (!stockBytes && (!hasGemini() || !media.storageId)) {
-        const base = normalizeTag(media.filename.replace(/\.[a-z0-9]+$/i, ""))
-          .split(" ")
-          .filter((w) => w.length > 2);
-        await ctx.runMutation(internal.media.patchInternal, {
-          mediaId,
-          patch: {
-            status: "pronto",
-            description: "Tags geradas pelo nome do arquivo (sem Gemini).",
-            tags: base.length ? base : ["geral"],
-            dishes: [],
-            quality: 6,
-            scenes:
-              media.kind === "video"
-                ? [{ start: 0, end: Math.min(media.durationSec ?? 5, 5), description: "Trecho inicial", score: 0.5 }]
-                : [],
-          },
-        });
+      if (!stockBytes && (!hasLlm() || !media.storageId)) {
+        await ctx.runMutation(internal.media.patchInternal, { mediaId, patch: filenameCatalogPatch(media, "sem LLM") });
         await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Tagueado pelo nome do arquivo" });
         return;
       }
@@ -306,15 +308,14 @@ export const analyze = internalAction({
         bytes = await blob.arrayBuffer();
       }
       const data = arrayBufferToBase64(bytes);
-      const out = await geminiJson<{
+      const out = await llmJson<{
         description: string;
         tags: string[];
         dishes: string[];
         quality: number;
         scenes: Array<{ start: number; end: number; description: string; score: number }>;
       }>({
-        system:
-          "Você é Nina, editora de vídeo de um restaurante. Analise a mídia REAL enviada pelo dono para catalogar a biblioteca. description: 1 frase objetiva do que aparece. tags: 5–10 tags curtas em português minúsculo (ex.: chapa, smash, queijo derretendo, salão cheio, equipe, close, mãos, fachada, luz natural, bastidor). dishes: pratos/produtos visíveis. quality: 0–10 considerando foco, luz, enquadramento vertical e apetite visual. scenes: para VÍDEO, liste de 2 a 6 trechos com start/end em segundos e score 0–1 de potencial para Reels (movimento, close, momento 'uau' como queijo puxando); para FOTO, scenes = [].",
+        system: `Você é Nina, editora de vídeo de um ${vertical.businessNoun}. Analise a mídia REAL enviada pelo dono para catalogar a biblioteca. description: 1 frase objetiva do que aparece. tags: 5–10 tags curtas em português minúsculo (ex.: ${vertical.mediaTagExamples}). dishes: ${vertical.itemPlural} visíveis (mantenha o nome do campo dishes por compatibilidade). quality: 0–10 considerando foco, luz, enquadramento vertical e clareza do que está sendo vendido. scenes: para VÍDEO, liste de 2 a 6 trechos com start/end em segundos e score 0–1 de potencial para Reels (movimento, close, momento de transformação ou demonstração); para FOTO, scenes = []. ${vertical.forbiddenFoodNote}`,
         parts: [{ inlineData: { mimeType: media.contentType, data } }, { text: `Arquivo: ${media.filename}. Tipo: ${media.kind}.` }],
         schema,
         temperature: 0.1,
@@ -345,10 +346,18 @@ export const analyze = internalAction({
       });
       await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: cut(out.description, 160) });
     } catch (error) {
-      // Banco de imagens da demo nunca vira card de erro: se o Gemini falhar, fica o catálogo curado.
+      // Banco de imagens da demo nunca vira card de erro: se o LLM falhar, fica o catálogo curado.
       if (!media.storageId && isDemoMediaPath(media.publicPath)) {
         await ctx.runMutation(internal.media.patchInternal, { mediaId, patch: stockCatalogPatch(media) });
         await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Banco de imagens: catálogo da demo" });
+        return;
+      }
+      // Capability explícita (ex.: vídeo com Anthropic sem Gemini de apoio) cai no catálogo determinístico,
+      // como já acontece quando não há LLM configurado — a biblioteca não fica presa em erro permanente.
+      if (isLlmCapabilityError(error)) {
+        const reason = media.kind === "video" ? "o LLM configurado não lê vídeo" : "tipo de mídia não suportado pelo LLM configurado";
+        await ctx.runMutation(internal.media.patchInternal, { mediaId, patch: filenameCatalogPatch(media, reason) });
+        await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Tagueado pelo nome do arquivo" });
         return;
       }
       await ctx.runMutation(internal.media.patchInternal, { mediaId, patch: { status: "erro", error: (error as Error).message } });

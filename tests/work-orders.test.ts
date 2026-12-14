@@ -135,7 +135,7 @@ describe("shareText", () => {
     const text = shareText(wo);
     expect(text.startsWith("*OS #12 · Cozinha · Jantar · até sex 04/12*")).toBe(true);
     expect(text).toContain("Por quê: 6 de 14");
-    expect(text).toContain("Ao terminar, avise o dono.");
+    expect(text).toContain("Ao terminar, avise quem acompanha a OS.");
     expect(text).not.toContain("Ana P.");
     const long = shareText({ ...wo, detail: "x".repeat(5000), steps: Array.from({ length: 20 }, () => ({ text: "y".repeat(200) })) });
     expect(long.length).toBeLessThanOrEqual(1000);

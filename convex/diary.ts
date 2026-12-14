@@ -19,14 +19,15 @@ import {
   MAX_DIARY_CHARS,
   mergeTags,
   normalizeTags,
-  TAGS_PROMPT,
   TAGS_SCHEMA,
-  TRANSCRIBE_PROMPT,
+  tagsPromptFor,
+  transcribePromptFor,
   TRANSCRIBE_SCHEMA,
   visibleTo,
   type DiaryTags,
 } from "./lib/diary";
-import { geminiJson, hasGemini } from "./lib/gemini";
+import { canUseGeminiMedia, hasLlm, isLlmCapabilityError, llmJson } from "./lib/llm";
+import { businessTypeOf } from "./lib/vertical";
 import { consumeBudget } from "./lib/protect";
 import { docMutation, membershipOf, STAFF, tenantAction, tenantMutation, tenantQuery, type Role } from "./lib/tenancy";
 
@@ -65,7 +66,7 @@ export async function insertDiaryEntry(
   const mine = (await todayEntries(ctx, args.businessId, now)).filter((e) => e.userId === args.userId);
   if (mine.length >= MAX_ENTRIES_PER_DAY) throw new ConvexError("Limite de anotações de hoje atingido.");
   // Toda falha antes da primeira escrita (o copiloto captura o erro e a mutation segue).
-  if (hasGemini()) await consumeBudget(ctx, args.businessId, 1);
+  if (hasLlm()) await consumeBudget(ctx, args.businessId, 1);
   // Limpeza barata: as vencidas deste negócio saem a cada nova anotação.
   const expired = await ctx.db
     .query("diaryEntries")
@@ -82,7 +83,7 @@ export async function insertDiaryEntry(
     createdAt: now,
     expiresAt: diaryExpiry(now),
   });
-  if (hasGemini()) await ctx.scheduler.runAfter(0, internal.diary.extractTags, { entryId: id });
+  if (hasLlm()) await ctx.scheduler.runAfter(0, internal.diary.extractTags, { entryId: id });
   return id;
 }
 
@@ -119,17 +120,18 @@ export const remove = docMutation(
   },
 });
 
-/** URL de upload do áudio (uma unidade do orçamento: a transcrição chama o Gemini). */
+/** URL de upload do áudio (uma unidade do orçamento: a transcrição chama o LLM). */
 export const generateAudioUploadUrl = tenantMutation({
   args: {},
   handler: async (ctx, { businessId }) => {
+    if (!canUseGeminiMedia()) throw new ConvexError("A transcrição de voz precisa do Gemini disponível para mídia. Digite o texto por enquanto.");
     await consumeBudget(ctx, businessId, 1);
     return ctx.storage.generateUploadUrl();
   },
 });
 
 /**
- * Transcreve o áudio recém-enviado e APAGA o arquivo (sempre, mesmo se o Gemini falhar).
+ * Transcreve o áudio recém-enviado e APAGA o arquivo (sempre, mesmo se o LLM falhar).
  * O texto volta para o campo do copiloto: o dono revisa antes de enviar ou anotar no diário.
  */
 export const transcribe = tenantAction({
@@ -138,12 +140,12 @@ export const transcribe = tenantAction({
     const check = await ctx.runQuery(internal.diary.audioCheck, { storageId });
     if (!check.ok) throw new ConvexError(check.erro);
     try {
-      if (!hasGemini()) throw new ConvexError("A transcrição precisa do Gemini configurado. Digite o texto por enquanto.");
+      if (!canUseGeminiMedia()) throw new ConvexError("A transcrição de voz precisa do Gemini disponível para mídia. Digite o texto por enquanto.");
       const blob = await ctx.storage.get(storageId);
       if (!blob) throw new ConvexError("Não achei o áudio. Grave de novo.");
       const data = arrayBufferToBase64(await blob.arrayBuffer());
-      const out = await geminiJson<{ texto: string }>({
-        system: TRANSCRIBE_PROMPT,
+      const out = await llmJson<{ texto: string }>({
+        system: transcribePromptFor(businessTypeOf(ctx.tenant.business)),
         parts: [{ inlineData: { mimeType: check.mime, data } }, { text: "Transcreva o áudio acima." }],
         schema: TRANSCRIBE_SCHEMA,
         temperature: 0,
@@ -156,6 +158,9 @@ export const transcribe = tenantAction({
       return { text };
     } catch (error) {
       if (error instanceof ConvexError) throw error;
+      if (isLlmCapabilityError(error)) {
+        throw new ConvexError("A transcrição de áudio ainda não é suportada pelo Anthropic. Configure o Gemini ou digite o texto.");
+      }
       console.error("diary.transcribe", (error as Error).message);
       throw new ConvexError("Não consegui transcrever agora. Tente de novo ou digite o texto.");
     } finally {
@@ -227,15 +232,16 @@ export const patchTags = internalMutation({
   },
 });
 
-/** Etiquetas pelo Gemini (barato: resposta curta). Na dúvida, "acabou". */
+/** Etiquetas pelo LLM (barato: resposta curta). Na dúvida, "acabou". */
 export const extractTags = internalAction({
   args: { entryId: v.id("diaryEntries") },
   handler: async (ctx, { entryId }): Promise<void> => {
     const entry = await ctx.runQuery(internal.diary.getEntry, { entryId });
-    if (!entry || !hasGemini()) return;
+    if (!entry || !hasLlm()) return;
+    const business = await ctx.runQuery(internal.businesses.get, { businessId: entry.businessId });
     try {
-      const out = await geminiJson<DiaryTags>({
-        system: TAGS_PROMPT,
+      const out = await llmJson<DiaryTags>({
+        system: tagsPromptFor(businessTypeOf(business)),
         parts: [{ text: JSON.stringify({ anotacao: entry.text }) }],
         schema: TAGS_SCHEMA,
         temperature: 0,
@@ -243,7 +249,7 @@ export const extractTags = internalAction({
         timeoutMs: 20000,
         retries: 1,
       });
-      // Vale a leitura do Gemini; só "acabou" soma com a determinística (errar para o lado seguro).
+      // Vale a leitura do LLM; só "acabou" soma com a determinística (errar para o lado seguro).
       const g = normalizeTags(out);
       const tags = normalizeTags({ ...g, acabou: [...g.acabou, ...entry.tags.acabou], clima: g.clima ?? entry.tags.clima });
       await ctx.runMutation(internal.diary.patchTags, { entryId, tags });

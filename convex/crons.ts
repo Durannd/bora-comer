@@ -10,11 +10,18 @@ crons.weekly("ciclo-semanal-relatorio", { dayOfWeek: "monday", hourUTC: 11, minu
 // Analytics do Instagram 1x/dia (7h de Brasília), só para negócios com Instagram conectado.
 crons.daily("instagram-analytics", { hourUTC: 10, minuteUTC: 0 }, internal.instagram.syncAll, {});
 
+// Renova tokens longos do Instagram Login antes dos 60 dias (só conexões OAuth; tokens colados não entram).
+crons.daily("instagram-oauth-refresh", { hourUTC: 11, minuteUTC: 30 }, internal.oauth.refreshAll, {});
+
 // Coleta automática de avaliações a cada 6h (só negócios reais com fonte conectada; respeita o orçamento).
 crons.interval("coleta-avaliacoes", { hours: 6 }, internal.scheduled.ingestAll, {});
 
-// Retenção: cliques do link rastreado e alertas fechados com mais de 90 dias (4h de Brasília).
+// Retenção: cliques do link rastreado, alertas fechados e eventos do funil com mais de 90 dias (4h de Brasília).
 crons.daily("limpeza-retencao", { hourUTC: 7, minuteUTC: 0 }, internal.scheduled.purgeOld, {});
+
+// Marcos de ativação (fonte sincronizada, mídia pronta, primeiro plano): derive-and-persist idempotente
+// a cada hora — em vez de instrumentar ingest/mídia/plano no ponto de escrita (ver convex/funnel.ts).
+crons.interval("funil-marcos-ativacao", { hours: 1 }, internal.funnel.syncAllMilestones, {});
 
 crons.interval("vigia-execucoes", { minutes: 10 }, internal.scheduled.watchdog, {});
 

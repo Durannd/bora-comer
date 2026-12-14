@@ -11,7 +11,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { OWNER_LABEL, SHIFT_LABEL, shortDate } from "@/convex/lib/workOrders";
 import { SOURCE_LABEL } from "@/lib/agents";
 
-/** OS para pregar no mural da cozinha (A5, fonte grande). Exige login: nenhum link público. */
+/** OS para pregar no mural da operação (A5, fonte grande). Exige login: nenhum link público. */
 export default function ImprimirOrdemPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { isAuthenticated, isLoading } = useConvexAuth();
@@ -73,7 +73,7 @@ function PrintOrder({ id }: { id: Id<"workOrders"> }) {
           </ul>
         </section>
       )}
-      <p className="mt-8 border-t pt-3 text-lg">Ao terminar, avise o dono. · {wo.businessName}</p>
+      <p className="mt-8 border-t pt-3 text-lg">Ao terminar, avise quem acompanha a OS. · {wo.businessName}</p>
     </main>
   );
 }

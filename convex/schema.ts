@@ -1,9 +1,20 @@
 import { authTables } from "@convex-dev/auth/server";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { aspectValidator, slideValidator } from "./lib/slides";
+import { aspectValidator } from "./lib/slides";
 import { growthTables } from "./tables/growth";
+import { oauthTables } from "./tables/oauth";
 import { opsTables } from "./tables/ops";
+
+const storedSlideValidator = v.object({
+  mediaId: v.optional(v.id("media")),
+  publicPath: v.optional(v.string()),
+  frameAt: v.optional(v.number()),
+  bg: v.optional(v.string()),
+  layers: v.array(v.any()),
+  look: v.optional(v.any()),
+  theme: v.optional(v.any()),
+});
 
 export const sourceValidator = v.union(
   v.literal("google"),
@@ -26,6 +37,9 @@ export const agentValidator = v.union(
 
 export const sentimentValidator = v.union(v.literal("positivo"), v.literal("neutro"), v.literal("negativo"));
 
+// Tipo de comércio cadastrado no onboarding. Opcional: dados antigos e a demo seguem válidos.
+export const businessTypeValidator = v.union(v.literal("alimentacao"), v.literal("produtos_fisicos"), v.literal("servicos"));
+
 const take = v.object({
   mediaId: v.id("media"),
   start: v.number(),
@@ -44,6 +58,7 @@ export default defineSchema({
     userId: v.id("users"),
     businessId: v.id("businesses"),
     role: roleValidator,
+    phone: v.optional(v.string()),
     createdAt: v.number(),
   })
     .index("by_user", ["userId"])
@@ -61,6 +76,7 @@ export default defineSchema({
     slug: v.string(),
     name: v.string(),
     niche: v.string(),
+    businessType: v.optional(businessTypeValidator),
     city: v.string(),
     neighborhood: v.string(),
     latitude: v.number(),
@@ -81,6 +97,11 @@ export default defineSchema({
     autoPublish: v.optional(v.boolean()),
     // Tenant da demo pública (só sessões anônimas entram; recriado por seed.resetDemo).
     isDemo: v.optional(v.boolean()),
+    brandKit: v.optional(v.any()),
+    googleMapsUrl: v.optional(v.string()),
+    profilePending: v.optional(v.any()),
+    publicPageActive: v.optional(v.boolean()),
+    publicSlug: v.optional(v.string()),
     createdBy: v.optional(v.id("users")),
     createdAt: v.optional(v.number()),
   })
@@ -99,8 +120,11 @@ export default defineSchema({
     topFormats: v.array(v.string()),
     strengths: v.array(v.string()),
     notes: v.string(),
-    origin: v.union(v.literal("seed"), v.literal("firecrawl"), v.literal("places")),
+    origin: v.union(v.literal("seed"), v.literal("firecrawl"), v.literal("places"), v.literal("manual")),
     sources: v.array(v.object({ title: v.string(), url: v.string() })),
+    archivedAt: v.optional(v.number()),
+    recent: v.optional(v.array(v.any())),
+    recentCheckedAt: v.optional(v.number()),
     updatedAt: v.number(),
   }).index("by_business", ["businessId"]),
 
@@ -154,7 +178,7 @@ export default defineSchema({
     key: v.optional(v.string()),
     label: v.string(),
     kind: v.union(v.literal("busca"), v.literal("data"), v.literal("clima"), v.literal("evento"), v.literal("nicho"), v.literal("social")),
-    evidence: v.array(v.object({ source: v.string(), term: v.string(), detail: v.string(), url: v.optional(v.string()) })),
+    evidence: v.array(v.object({ source: v.string(), term: v.string(), detail: v.string(), url: v.optional(v.string()), date: v.optional(v.string()) })),
     scores: v.object({
       velocity: v.number(),
       relevance: v.number(),
@@ -166,6 +190,9 @@ export default defineSchema({
     deadline: v.number(),
     angle: v.string(),
     rationale: v.string(),
+    momentum: v.optional(v.string()),
+    why: v.optional(v.string()),
+    pauta: v.optional(v.boolean()),
     status: v.union(v.literal("ativa"), v.literal("descartada"), v.literal("usada")),
     dismissedByUser: v.optional(v.boolean()),
     createdAt: v.number(),
@@ -188,6 +215,7 @@ export default defineSchema({
     steps: v.optional(v.array(v.object({ text: v.string(), done: v.boolean() }))),
     estMinutes: v.optional(v.number()),
     why: v.optional(v.string()),
+    etapa: v.optional(v.string()),
     expectedImpact: v.optional(v.string()),
     delegateTo: v.optional(
       v.union(v.literal("lia"), v.literal("nina"), v.literal("davi"), v.literal("theo"), v.literal("radar"), v.literal("vera"), v.null()),
@@ -203,7 +231,9 @@ export default defineSchema({
     usedDiary: v.optional(v.boolean()),
     // "Fazer por mim" de um convidado da demo (roteiro privado dele): o link só aparece para ele.
     delegatedByUserId: v.optional(v.id("users")),
-  }).index("by_business", ["businessId", "priority"]),
+  })
+    .index("by_business", ["businessId", "priority"])
+    .index("by_business_created", ["businessId", "createdAt"]),
 
   media: defineTable({
     businessId: v.id("businesses"),
@@ -220,11 +250,24 @@ export default defineSchema({
     durationSec: v.optional(v.number()),
     scenes: v.optional(v.array(v.object({ start: v.number(), end: v.number(), description: v.string(), score: v.number() }))),
     error: v.optional(v.string()),
+    analysisStartedAt: v.optional(v.number()),
+    attempts: v.optional(v.number()),
+    derivation: v.optional(v.string()),
+    enhancement: v.optional(v.string()),
+    excluded: v.optional(v.boolean()),
+    lastUsedAt: v.optional(v.number()),
+    qualityIssues: v.optional(v.array(v.any())),
+    qualityNote: v.optional(v.string()),
+    sha256: v.optional(v.string()),
+    shots: v.optional(v.array(v.any())),
+    sourceMediaId: v.optional(v.string()),
+    usageCount: v.optional(v.number()),
     createdAt: v.number(),
     // Biblioteca por visitante: só quando quem subiu é convidado da demo (mídia privada dele).
     uploaderUserId: v.optional(v.id("users")),
   })
     .index("by_business", ["businessId", "createdAt"])
+    .index("by_business_status", ["businessId", "status", "createdAt"])
     .index("by_storage", ["storageId"]),
 
   posts: defineTable({
@@ -264,7 +307,7 @@ export default defineSchema({
     publishMode: v.optional(v.union(v.literal("simulado"), v.literal("instagram"))),
     igMediaId: v.optional(v.string()),
     // Editor do Estúdio: slides com foto real + camadas de texto (convex/lib/slides).
-    slides: v.optional(v.array(slideValidator)),
+    slides: v.optional(v.array(storedSlideValidator)),
     aspect: v.optional(aspectValidator),
     // Desempenho pós-publicação: Instagram Insights (real) ou simulado na demo, sempre rotulado.
     metrics: v.optional(
@@ -276,9 +319,24 @@ export default defineSchema({
         saves: v.number(),
         shares: v.number(),
         whatsappClicks: v.number(),
+        views: v.optional(v.number()),
         collectedAt: v.number(),
       }),
     ),
+    blockNotices: v.optional(v.array(v.any())),
+    characterScript: v.optional(v.any()),
+    direcao: v.optional(v.any()),
+    editedAt: v.optional(v.number()),
+    formatPlan: v.optional(v.any()),
+    igBasic: v.optional(v.any()),
+    look: v.optional(v.any()),
+    ownerChoice: v.optional(v.any()),
+    promiseOverride: v.optional(v.any()),
+    publishRequest: v.optional(v.any()),
+    rationaleData: v.optional(v.any()),
+    reelBrand: v.optional(v.any()),
+    serverRender: v.optional(v.any()),
+    sourceRef: v.optional(v.any()),
     createdAt: v.number(),
     // JPEGs dos slides gerados no navegador ao aprovar (1 → IMAGE, 2+ → CAROUSEL na Graph API).
     slideImages: v.optional(v.array(v.id("_storage"))),
@@ -291,7 +349,9 @@ export default defineSchema({
     createdByUserId: v.optional(v.id("users")),
     // Diário do dia (convex/diary): o roteiro usou o que o dono anotou hoje → "baseado no diário de hoje".
     usedDiary: v.optional(v.boolean()),
-  }).index("by_business", ["businessId", "createdAt"]),
+  })
+    .index("by_business", ["businessId", "createdAt"])
+    .index("by_business_status", ["businessId", "status", "createdAt"]),
 
   agentRuns: defineTable({
     businessId: v.id("businesses"),
@@ -302,13 +362,17 @@ export default defineSchema({
     logs: v.array(v.string()),
     startedAt: v.number(),
     finishedAt: v.optional(v.number()),
-  }).index("by_business", ["businessId", "startedAt"]),
+  })
+    .index("by_business", ["businessId", "startedAt"])
+    .index("by_business_status", ["businessId", "status", "startedAt"])
+    .index("by_business_agent", ["businessId", "agent", "startedAt"]),
 
   // Base de conhecimento do dono: fatos, ofertas vigentes e limites que todos os agentes respeitam.
   knowledge: defineTable({
     businessId: v.id("businesses"),
     kind: v.union(v.literal("oferta"), v.literal("fato"), v.literal("nao_fazer"), v.literal("historia")),
     text: v.string(),
+    audience: v.optional(v.string()),
     createdAt: v.number(),
   }).index("by_business", ["businessId", "createdAt"]),
 
@@ -381,6 +445,8 @@ export default defineSchema({
     day: v.string(),
     units: v.number(),
     businessId: v.optional(v.id("businesses")),
+    userId: v.optional(v.id("users")),
+    aiImages: v.optional(v.number()),
   })
     .index("by_day", ["day"])
     .index("by_business_day", ["businessId", "day"]),
@@ -402,6 +468,12 @@ export default defineSchema({
     userId: v.optional(v.id("users")),
     title: v.string(),
     summary: v.optional(v.string()),
+    channel: v.optional(v.string()),
+    lastUserAt: v.optional(v.number()),
+    previousThreadId: v.optional(v.string()),
+    tgUserId: v.optional(v.string()),
+    userTurns: v.optional(v.number()),
+    webSessionId: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -447,6 +519,13 @@ export default defineSchema({
     ),
     // Perguntas de continuação clicáveis (determinísticas, a partir das ferramentas usadas).
     suggestions: v.optional(v.array(v.string())),
+    autoDone: v.optional(v.array(v.any())),
+    channel: v.optional(v.string()),
+    editedPostId: v.optional(v.string()),
+    formatChoice: v.optional(v.any()),
+    noticeKey: v.optional(v.string()),
+    origin: v.optional(v.any()),
+    pendingActions: v.optional(v.array(v.any())),
     createdAt: v.number(),
   }).index("by_thread", ["threadId", "createdAt"]),
 
@@ -473,6 +552,9 @@ export default defineSchema({
     .index("by_business", ["businessId"])
     .index("by_business_provider", ["businessId", "provider"]),
 
+  // OAuth externo: states efêmeros e metadados não secretos de tokens (convex/tables/oauth.ts).
+  ...oauthTables,
+
   // Cada sincronização de fonte real (Places, Apify, Instagram, PageSpeed).
   ingestRuns: defineTable({
     businessId: v.id("businesses"),
@@ -483,7 +565,9 @@ export default defineSchema({
     error: v.optional(v.string()),
     startedAt: v.number(),
     finishedAt: v.optional(v.number()),
-  }).index("by_business", ["businessId", "startedAt"]),
+  })
+    .index("by_business", ["businessId", "startedAt"])
+    .index("by_business_status", ["businessId", "status", "startedAt"]),
 
   // Nota e volume por canal a cada coleta, para mostrar a evolução da reputação.
   reputationSnapshots: defineTable({
@@ -503,6 +587,7 @@ export default defineSchema({
     items: v.array(v.object({ key: v.string(), label: v.string(), ok: v.boolean(), detail: v.string(), weight: v.number() })),
     website: v.optional(v.string()),
     pageSpeed: v.optional(v.object({ performance: v.union(v.number(), v.null()), seo: v.union(v.number(), v.null()) })),
+    scope: v.optional(v.string()),
     error: v.optional(v.string()),
     createdAt: v.number(),
   }).index("by_business", ["businessId", "createdAt"]),
@@ -520,6 +605,7 @@ export default defineSchema({
     // false quando a API não liberou os insights da conta (permissão instagram_manage_insights): números acima ficam 0 e a tela mostra "—".
     accountInsightsOk: v.boolean(),
     mediaAnalyzed: v.number(),
+    views: v.optional(v.number()),
     byFormat: v.object({
       reel: v.object({ count: v.number(), avgReach: v.number(), avgInteractions: v.number() }),
       carrossel: v.object({ count: v.number(), avgReach: v.number(), avgInteractions: v.number() }),

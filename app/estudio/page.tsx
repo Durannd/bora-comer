@@ -42,6 +42,7 @@ import { errorMessage, UserError } from "@/lib/errors";
 import { plural } from "@/lib/plural";
 import { DiaryBadge } from "@/components/app/ui-bits";
 import { isDemoMediaPath } from "@/convex/lib/demoMedia";
+import { verticalProfile } from "@/convex/lib/vertical";
 
 const DIARY_PREFIX = /^\s*📓\s*Baseado no diário de hoje\.?\s*/u;
 
@@ -49,9 +50,9 @@ export default function EstudioPage() {
   return (
     <AppShell
       title="Estúdio"
-      subtitle="Sem comida feita por IA. Você sobe fotos e vídeos reais da casa; a Nina assiste, cataloga, escolhe os melhores trechos, roteiriza, legenda e agenda. Nada sai sem a sua aprovação."
+      subtitle="Sem imagem criada por IA. Você sobe fotos e vídeos reais do negócio; a Nina assiste, cataloga, escolhe os melhores trechos, roteiriza, legenda e agenda. Nada sai sem a sua aprovação."
     >
-      {(business) => <Studio business={business} />}
+      {(business) => <Studio key={business._id} business={business} />}
     </AppShell>
   );
 }
@@ -103,7 +104,7 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
 }
 
 /** O que filmar primeiro: o mínimo para a Nina montar Reels e carrosséis da semana. */
-const SHOT_LIST = [
+const FOOD_SHOT_LIST = [
   { label: "Close do burger", hint: "foto, luz natural", icon: ImageIcon },
   { label: "Chapa", hint: "vídeo de 10 s, com som", icon: Film },
   { label: "Batata", hint: "foto saindo da fritura", icon: ImageIcon },
@@ -111,6 +112,30 @@ const SHOT_LIST = [
   { label: "Fachada", hint: "foto de dia", icon: ImageIcon },
   { label: "Equipe", hint: "foto com autorização", icon: ImageIcon },
 ] as const;
+
+const PRODUCT_SHOT_LIST = [
+  { label: "Produto principal", hint: "foto, luz natural", icon: ImageIcon },
+  { label: "Produto em uso", hint: "vídeo de 10 s, vertical", icon: Film },
+  { label: "Vitrine/estoque", hint: "foto ampla e organizada", icon: ImageIcon },
+  { label: "Bastidor", hint: "vídeo de 10 s da separação ou embalagem", icon: Film },
+  { label: "Fachada", hint: "foto de dia", icon: ImageIcon },
+  { label: "Equipe", hint: "foto com autorização", icon: ImageIcon },
+] as const;
+
+const SERVICE_SHOT_LIST = [
+  { label: "Resultado", hint: "foto de antes/depois ou entrega final", icon: ImageIcon },
+  { label: "Execução", hint: "vídeo de 10 s do serviço acontecendo", icon: Film },
+  { label: "Detalhe", hint: "foto do acabamento ou equipamento", icon: ImageIcon },
+  { label: "Bastidor", hint: "vídeo de 10 s da preparação", icon: Film },
+  { label: "Fachada/espaço", hint: "foto de dia", icon: ImageIcon },
+  { label: "Equipe", hint: "foto com autorização", icon: ImageIcon },
+] as const;
+
+function shotListFor(type: ReturnType<typeof verticalProfile>["type"]) {
+  if (type === "produtos_fisicos") return PRODUCT_SHOT_LIST;
+  if (type === "servicos") return SERVICE_SHOT_LIST;
+  return FOOD_SHOT_LIST;
+}
 
 async function videoDuration(file: File): Promise<number | undefined> {
   return new Promise((resolve) => {
@@ -126,6 +151,7 @@ async function videoDuration(file: File): Promise<number | undefined> {
 }
 
 function Library({ business }: { business: Doc<"businesses"> }) {
+  const vertical = verticalProfile(business);
   const media = useQuery(api.media.list, { businessId: business._id });
   const generateUploadUrl = useMutation(api.media.generateUploadUrl);
   const create = useMutation(api.media.create);
@@ -156,8 +182,8 @@ function Library({ business }: { business: Doc<"businesses"> }) {
 
   return (
     <Section
-      title="Biblioteca da casa"
-      hint="Fotos e vídeos reais. A Nina assiste cada arquivo e marca pratos, cenas e qualidade."
+      title="Biblioteca de mídia"
+      hint={`Fotos e vídeos reais. A Nina assiste cada arquivo e marca ${vertical.itemPlural}, cenas e qualidade.`}
       action={
         <>
           <input
@@ -197,7 +223,7 @@ function Library({ business }: { business: Doc<"businesses"> }) {
             <div className="min-w-0 flex-1">
               <h3 className="font-display text-lg leading-tight">Comece com 6 fotos e 2 vídeos curtos</h3>
               <p className="text-muted-foreground mt-1 text-sm">
-                Gravado no celular, na vertical, já serve. A Nina só usa mídia real da casa: nada de comida feita por IA.
+                Gravado no celular, na vertical, já serve. A Nina só usa mídia real do negócio: nada de imagem criada por IA.
               </p>
             </div>
             <Button
@@ -210,7 +236,7 @@ function Library({ business }: { business: Doc<"businesses"> }) {
             </Button>
           </div>
           <ul className="mt-4 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3 lg:grid-cols-6">
-            {SHOT_LIST.map(({ label, hint, icon: Icon }) => (
+            {shotListFor(vertical.type).map(({ label, hint, icon: Icon }) => (
               <li key={label} className="bg-muted/50 flex items-start gap-2 rounded-lg px-3 py-2">
                 <Icon className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 <span className="min-w-0">

@@ -11,14 +11,16 @@ export type SelectOptions = {
   max?: number;
   /** Categorias que sempre recebem prioridade (ex.: Maya foca reputação/frequência/CTA). */
   focus?: string[];
+  /** Vertical do negócio; padrão alimentação para preservar dados e prompts antigos. */
+  vertical?: "alimentacao" | "produtos_fisicos" | "servicos";
 };
 
 /** Objetivo do post a partir do texto livre do dono + origem (insight de gap puxa reputação). */
 export function goalFromText(goal: string, insightKind?: string): Objetivo {
   if (insightKind === "gap" || insightKind === "ameaca") return "reputacao";
   const t = goal.toLowerCase();
-  if (/whats|pedido|delivery|ifood|venda/.test(t)) return "pedido";
-  if (/reserva|sal[aã]o|visita|mesa/.test(t)) return "salao";
+  if (/whats|pedido|delivery|ifood|venda|compra|orcamento|orçamento|agendamento|agenda|contrat/.test(t)) return "pedido";
+  if (/reserva|sal[aã]o|visita|mesa|loja|espaco|espaço|presencial/.test(t)) return "salao";
   if (/nota|avalia|reputa/.test(t)) return "reputacao";
   if (/fideli|recorr|voltar/.test(t)) return "fidelizar";
   return "alcance";
@@ -31,8 +33,9 @@ export function goalFromText(goal: string, insightKind?: string): Objetivo {
  */
 export function selectPrinciples(opts: SelectOptions): Principle[] {
   const max = opts.max ?? 6;
+  const vertical = opts.vertical ?? "alimentacao";
   const triggers = [opts.trendKind, opts.insightKind].filter(Boolean) as Gatilho[];
-  const scored = PRINCIPLES.map((p, order) => {
+  const scored = PRINCIPLES.filter((p) => p.verticals?.includes(vertical) ?? (!p.verticals && vertical === "alimentacao")).map((p, order) => {
     // Princípio exclusivo do formato (ex.: estrutura de carrossel) vale mais que um genérico.
     const fmt = p.formatos.length === 0 ? 1 : !p.formatos.includes(opts.format) ? -1 : p.formatos.length === 1 ? 5 : 3;
     if (fmt < 0) return { p, order, score: -Infinity };

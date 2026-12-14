@@ -12,7 +12,8 @@ import {
 describe("playbook: catálogo", () => {
   it("tem ids únicos e entradas curtas", () => {
     expect(PRINCIPLES.length).toBeGreaterThanOrEqual(25);
-    expect(PRINCIPLES.length).toBeLessThanOrEqual(35);
+    // O catálogo total é multivertical; a seleção filtra antes de entrar no prompt.
+    expect(PRINCIPLES.length).toBeLessThanOrEqual(50);
     expect(new Set(PRINCIPLES.map((p) => p.id)).size).toBe(PRINCIPLES.length);
     for (const p of PRINCIPLES) {
       expect(p.comoAplicar.length).toBeLessThanOrEqual(130);
@@ -48,6 +49,23 @@ describe("playbook: seleção", () => {
     }).map((p) => p.id);
     expect(plano[0]).toBe("responder_avaliacao");
     expect(plano.every((id) => principleById(id)!.formatos.includes("plano") || principleById(id)!.formatos.length === 0)).toBe(true);
+  });
+
+
+  it("filtra o vocabulário por vertical", () => {
+    const services = selectPrinciples({ format: "reel", goal: "pedido", vertical: "servicos", max: 6 }).map((p) => p.id);
+    expect(services).toContain("v_gancho_resultado");
+    expect(services).not.toContain("vapor_queijo");
+    expect(services).not.toContain("gancho_1_5s");
+    const products = selectPrinciples({ format: "reel", goal: "pedido", vertical: "produtos_fisicos", max: 6 }).map((p) => p.id);
+    expect(products).toContain("v_produto_em_uso");
+    expect(products).not.toContain("horario_fome");
+  });
+
+  it("infere objetivo de serviços e varejo", () => {
+    expect(goalFromText("Receber mais pedidos de orçamento pelo WhatsApp")).toBe("pedido");
+    expect(goalFromText("Lotar a agenda de agendamentos")).toBe("pedido");
+    expect(goalFromText("Trazer mais gente para a loja")).toBe("salao");
   });
 
   it("no máximo 2 princípios por categoria", () => {

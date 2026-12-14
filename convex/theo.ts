@@ -4,9 +4,10 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { BusinessContext } from "./businesses";
 import { internalAction } from "./_generated/server";
-import { geminiJson, hasGemini } from "./lib/gemini";
+import { hasLlm, llmJson } from "./lib/llm";
 import { firecrawlSearch, hasFirecrawl, type WebResult } from "./lib/sources";
 import { cut, stringList } from "./lib/text";
+import { verticalProfile, verticalPromptBlock } from "./lib/vertical";
 
 const schema = {
   type: "OBJECT",
@@ -41,15 +42,22 @@ export const run = internalAction({
     });
     try {
       const { business, competitors }: BusinessContext = await ctx.runQuery(internal.businesses.context, { businessId });
-      if (!hasFirecrawl() || !hasGemini()) {
+      const vertical = verticalProfile(business);
+      if (!hasFirecrawl() || !hasLlm()) {
         await ctx.runMutation(internal.runs.log, { runId, line: "Sem pesquisa web configurada — usando os concorrentes de exemplo." });
         await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: `${competitors.length} concorrentes de exemplo` });
         return 0;
       }
+      const trendQuery =
+        vertical.type === "alimentacao"
+          ? `${business.niche} ${business.city} novidades cardápio delivery 2026`
+          : vertical.type === "produtos_fisicos"
+            ? `${business.niche} ${business.city} novidades catálogo promoção 2026`
+            : `${business.niche} ${business.city} serviços agendamento avaliações 2026`;
       const queries = [
         `melhores ${business.niche} ${business.neighborhood} ${business.city}`,
-        `${business.niche} ${business.city} novidades cardápio delivery 2026`,
-        ...competitors.slice(0, 2).map((c) => `${c.name} ${business.city} cardápio promoção`),
+        trendQuery,
+        ...competitors.slice(0, 2).map((c) => `${c.name} ${business.city} ${vertical.catalogLabel} promoção`),
       ];
       const results: WebResult[] = [];
       for (const q of queries) {
@@ -64,7 +72,7 @@ export const run = internalAction({
       if (!unique.length) throw new Error("Nenhuma fonte pública encontrada.");
       const validUrls = new Set(unique.map((r) => r.url));
 
-      const out = await geminiJson<{
+      const out = await llmJson<{
         competitors: Array<{
           name: string;
           neighborhood: string;
@@ -75,7 +83,7 @@ export const run = internalAction({
           sourceUrls: string[];
         }>;
       }>({
-        system: `Você é Theo, pesquisador de mercado. O cliente é ${business.name}, ${business.niche} em ${business.neighborhood}, ${business.city}. A partir APENAS das fontes fornecidas, identifique até 5 concorrentes diretos na mesma cidade e o que fazem bem (diferenciais de produto, preço, delivery, presença digital, formatos de conteúdo). Concorrentes já conhecidos: ${competitors.map((c) => c.name).join(", ") || "nenhum"} — enriqueça-os se aparecerem. Cada concorrente precisa de ao menos uma sourceUrl EXATA da lista. Não invente endereços, notas ou números. Não reproduza avaliações. Se algo não estiver nas fontes, omita. Não inclua o próprio ${business.name}.`,
+        system: `Você é Theo, pesquisador de mercado. O cliente é ${business.name}, ${business.niche} em ${business.neighborhood}, ${business.city}. ${verticalPromptBlock(vertical)} A partir APENAS das fontes fornecidas, identifique até 5 concorrentes diretos na mesma cidade e o que fazem bem (diferenciais de ${vertical.itemPlural}, preço, ${vertical.type === "servicos" ? "agenda" : "entrega/retirada"}, presença digital, formatos de conteúdo). Concorrentes já conhecidos: ${competitors.map((c) => c.name).join(", ") || "nenhum"} — enriqueça-os se aparecerem. Cada concorrente precisa de ao menos uma sourceUrl EXATA da lista. Não invente endereços, notas ou números. Não reproduza avaliações. Se algo não estiver nas fontes, omita. Não inclua o próprio ${business.name}.`,
         parts: [{ text: JSON.stringify(unique.map((r, i) => ({ n: i + 1, titulo: r.title, url: r.url, trecho: r.snippet }))) }],
         schema,
         temperature: 0,

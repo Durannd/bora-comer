@@ -5,6 +5,9 @@ import { internalMutation, type QueryCtx } from "./_generated/server";
 import { tenantQuery } from "./lib/tenancy";
 import { agentValidator } from "./schema";
 
+const RUN_LOG_CAP = 12;
+const AGENT_IDS = ["maya", "theo", "lia", "davi", "nina", "radar", "vera"] as const;
+
 export const start = internalMutation({
   args: { businessId: v.id("businesses"), agent: agentValidator, task: v.string() },
   handler: async (ctx, args) => ctx.db.insert("agentRuns", { ...args, status: "rodando", logs: [], startedAt: Date.now() }),
@@ -15,7 +18,7 @@ export const log = internalMutation({
   handler: async (ctx, { runId, line }) => {
     const run = await ctx.db.get(runId);
     if (!run) return;
-    await ctx.db.patch(runId, { logs: [...run.logs, line].slice(-40) });
+    await ctx.db.patch(runId, { logs: [...run.logs, line].slice(-RUN_LOG_CAP) });
   },
 });
 
@@ -37,4 +40,30 @@ export async function recentData(ctx: QueryCtx, businessId: Id<"businesses">, li
 export const recent = tenantQuery({
   args: { limit: v.optional(v.number()) },
   handler: async (ctx, { businessId, limit }) => recentData(ctx, businessId, limit),
+});
+
+export const latest = tenantQuery({
+  args: { agent: agentValidator },
+  handler: async (ctx, { businessId, agent }) =>
+    ctx.db
+      .query("agentRuns")
+      .withIndex("by_business_agent", (q) => q.eq("businessId", businessId).eq("agent", agent))
+      .order("desc")
+      .first(),
+});
+
+export const latestByAgent = tenantQuery({
+  args: {},
+  handler: async (ctx, { businessId }) => {
+    const rows = await Promise.all(
+      AGENT_IDS.map((agent) =>
+        ctx.db
+          .query("agentRuns")
+          .withIndex("by_business_agent", (q) => q.eq("businessId", businessId).eq("agent", agent))
+          .order("desc")
+          .first(),
+      ),
+    );
+    return rows.filter((row): row is NonNullable<typeof row> => row !== null);
+  },
 });

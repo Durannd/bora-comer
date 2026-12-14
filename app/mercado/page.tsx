@@ -1,15 +1,19 @@
 "use client";
 
-import { useQuery } from "convex/react";
-import { ExternalLink, Star } from "lucide-react";
+import { useMutation, useQuery } from "convex/react";
+import { ExternalLink, Loader2, Star, Telescope } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
 import { Section } from "@/components/app/ui-bits";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDecimal, relativeTime } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 import { plural } from "@/lib/plural";
+import { errorMessage } from "@/lib/errors";
 
 export default function MercadoPage() {
   return (
@@ -68,6 +72,8 @@ function Market({ business }: { business: Doc<"businesses"> }) {
               <Skeleton key={i} className="h-4 w-full" />
             ))}
           </div>
+        ) : rows.length === 0 ? (
+          <p className="text-muted-foreground text-sm">Ainda não há notas para comparar. Sincronize o Google e pesquise os concorrentes.</p>
         ) : (
           <div className="space-y-2.5">
             {rows.map((r) => (
@@ -102,6 +108,8 @@ function Market({ business }: { business: Doc<"businesses"> }) {
           </div>
         )}
       </Section>
+
+      {competitors !== undefined && competitors.length === 0 && <EmptyMarket businessId={business._id} />}
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {competitors === undefined && Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-48 rounded-2xl" />)}
@@ -172,5 +180,42 @@ function Market({ business }: { business: Doc<"businesses"> }) {
         </p>
       </details>
     </div>
+  );
+}
+
+function EmptyMarket({ businessId }: { businessId: Doc<"businesses">["_id"] }) {
+  const runAgent = useMutation(api.maya.runAgent);
+  const [busy, setBusy] = useState(false);
+  return (
+    <section className="bg-card flex flex-wrap items-center gap-4 rounded-2xl border p-5">
+      <span className="bg-ember-soft text-ember grid size-11 shrink-0 place-items-center rounded-full" aria-hidden="true">
+        <Telescope className="size-5" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <h2 className="font-display text-xl">O Theo ainda não encontrou concorrentes</h2>
+        <p className="text-muted-foreground mt-1 max-w-2xl text-sm">
+          Negócio real não recebe concorrentes de exemplo. O Theo pesquisa páginas públicas da sua cidade e mostra as fontes de cada
+          informação; se nada aparecer, nada é inventado.
+        </p>
+      </div>
+      <Button
+        className="bg-ember hover:bg-ember/90 max-md:min-h-11 text-white"
+        disabled={busy}
+        aria-busy={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            await runAgent({ businessId, agent: "theo" });
+            toast.success("O Theo começou a pesquisar. Os concorrentes aparecem aqui em instantes.");
+          } catch (error) {
+            toast.error(errorMessage(error));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? <Loader2 className="animate-spin" /> : <Telescope />} Pesquisar concorrentes
+      </Button>
+    </section>
   );
 }

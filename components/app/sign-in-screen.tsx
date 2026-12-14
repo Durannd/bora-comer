@@ -1,10 +1,12 @@
 "use client";
 
 import { useAuthActions } from "@convex-dev/auth/react";
-import { Loader2, Mail, PlayCircle } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { Check, Loader2, Mail, PlayCircle } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { captureAcquisition } from "@/lib/acquisition";
 import { errorMessage } from "@/lib/errors";
 import { safeRedirectPath } from "@/lib/redirect";
 
@@ -21,6 +23,12 @@ export function SignInScreen() {
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [busy, setBusy] = useState<"email" | "demo" | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // First-touch de campanha: guarda utm/referrer da chegada (sem PII) para o funil de aquisição.
+  // Não muda auth nem redirect — só anota para o createBusiness/joinDemo mandarem depois.
+  useEffect(() => {
+    captureAcquisition();
+  }, []);
 
   const sendLink = async (event: FormEvent) => {
     event.preventDefault();
@@ -60,9 +68,24 @@ export function SignInScreen() {
           <span className="font-display text-2xl tracking-tight">Boca a Boca</span>
         </div>
         <h1 className="font-display mb-2 text-3xl tracking-tight">Entrar</h1>
-        <p className="text-muted-foreground mb-6 text-sm">
-          Agentes de IA que escutam o que falam do seu negócio, mostram o que ajustar e preparam conteúdo com a sua mídia real.
+        <p className="text-muted-foreground mb-4 text-sm">
+          Para restaurantes, lojas e serviços locais: agentes de IA que escutam o que falam do seu negócio, mostram o que ajustar e preparam conteúdo com a sua mídia real.
         </p>
+        <ul className="mb-6 space-y-1.5 text-sm">
+          {[
+            "Respostas prontas para as avaliações que chegam — você só aprova",
+            "Plano da semana e posts montados com as fotos reais do seu negócio",
+            "Alerta quando surge avaliação negativa ou tendência que combina com a casa",
+          ].map((item) => (
+            <li key={item} className="flex items-start gap-2">
+              <Check className="text-basil mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <span>{item}</span>
+            </li>
+          ))}
+          <li className="text-muted-foreground pt-1 text-xs">
+            Nada é publicado sem a sua aprovação. Na demo, os dados são de exemplo e vêm rotulados.
+          </li>
+        </ul>
 
         <section className="bg-card mb-4 rounded-2xl border p-5">
           <h2 className="mb-1 font-medium">Ver a demo agora</h2>
@@ -115,6 +138,10 @@ export function SignInScreen() {
             </form>
           )}
         </section>
+
+        <p className="text-muted-foreground mt-4 text-center text-xs">
+          Quer entender antes? <Link href="/para-negocios-locais" className="underline underline-offset-2">Veja como funciona para negócios locais</Link>.
+        </p>
 
         {error && (
           <p role="alert" className="text-destructive mt-4 text-sm">

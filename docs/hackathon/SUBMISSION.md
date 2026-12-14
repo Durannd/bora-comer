@@ -11,7 +11,7 @@
 - **Repositório:** https://github.com/Durannd/bora-comer — branch `main`, feature mergeada no commit `ab30278`.
 - **App/demo:** https://ravi-social.vercel.app — vitrine direta: https://ravi-social.vercel.app/loja/bora-comer
 - **Vídeo:** `docs/hackathon/ravi-close-demo.mp4` (29s, sem áudio, com legendas). Subir em YouTube/Loom/X e colar o link público.
-- **Prova onchain devnet:** https://explorer.solana.com/tx/4wfhrpYFPKRbNFrSuVbD8AwsEGPcypk4KHypydQctXhCMoTpBQE1XS2vRG5yKCGaxyjvmXrd3jhZBndFqrzdRk1R?cluster=devnet — pagamento real de teste validado pelo backend antes de marcar o pedido como pago.
+- **Prova onchain devnet:** https://explorer.solana.com/tx/5H3EawBX3VC1dqpRLyRkGhZnyEWyukamWzMu7aK7Z2EKXZrkxKLwhbedEtBEN8Rqa5uhuL622sRqdkJLG68juYWt?cluster=devnet — pagamento real de teste validado pelo backend antes de marcar o pedido como pago.
 
 ## Resposta curta para “what does it do?”
 
@@ -38,11 +38,11 @@ Arquivos principais: `convex/lib/solana.ts`, `convex/close.ts`, `app/checkout/[c
 CoinGecko é a camada independente de mercado usada na conversão BRL → SOL/USDC:
 
 - o fluxo prefere `onchain/simple/networks/solana/token_price/{address}` para preço de SOL wrapper/USDC em pools Solana, com liquidez/volume/timestamp;
-- `simple/price` em `solana,usd-coin` com `usd,brl` fornece o câmbio de referência BRL e fallback;
+- `simple/price` em `solana,usd-coin` com `usd,brl` fornece o câmbio de referência BRL e fallback; quando a API pública está saturada, GeckoTerminal/CoinGecko continua sendo a fonte do ativo e o câmbio usado fica identificado no pedido;
 - chaves Demo/Pro ficam somente no Convex (`COINGECKO_API_KEY`, `COINGECKO_KEY_TYPE`);
 - o pedido copia taxa, endpoint, timestamp, expiração e fonte da cotação para auditoria no recibo;
 - cotação velha ou indisponível não vira preço inventado;
-- a UI mostra “dados por CoinGecko API” junto da cotação.
+- a UI mostra a fonte real da cotação junto do valor, com CoinGecko/GeckoTerminal identificados.
 
 Arquivos principais: `convex/lib/coingecko.ts`, `convex/close.ts`, `app/checkout/[code]/checkout-client.tsx`.
 
@@ -75,12 +75,12 @@ Se couber/quiser, adicionar o link do vídeo e do repo em reply.
 
 ## Checklist antes de enviar
 
-- [ ] Convex reativado/upgrade ou backend self-hosted público.
-- [ ] `LINKS_SECRET` igual no Convex e na Vercel.
+- [x] Backend Convex migrado e ativo na nova conta.
+- [x] `LINKS_SECRET` igual no Convex e na Vercel.
 - [ ] `COINGECKO_API_KEY`/`COINGECKO_KEY_TYPE` configurados se houver chave; sem chave, o fluxo usa `simple/price` público como fallback.
 - [x] `SOLANA_RPC_URL`/`SOLANA_DEVNET_RPC_URL` configurados no deployment de produção.
 - [x] Branch final mergeada/publicada na `main`.
-- [ ] Demo pública abre `/loja/bora-comer` e `/vendas` na demo.
+- [x] Demo pública abre `/loja/bora-comer` e `/vendas` na demo.
 - [ ] Vídeo enviado para URL pública.
 - [ ] X post publicado e link adicionado ao formulário.
 - [ ] Nenhuma chave real no repo, screenshots ou vídeo.

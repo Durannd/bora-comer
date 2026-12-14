@@ -28,7 +28,7 @@ A dor não é “aceitar cripto”. É perder venda por demora/follow-up e não 
 ### Demo, telas e prova onchain
 
 - [Vídeo demo de 29 segundos, sem áudio e com legendas](docs/hackathon/ravi-close-demo.mp4)
-- Transação real de teste na Solana devnet: [`4wfhrpYFPKRbNFrSuVbD8AwsEGPcypk4KHypydQctXhCMoTpBQE1XS2vRG5yKCGaxyjvmXrd3jhZBndFqrzdRk1R`](https://explorer.solana.com/tx/4wfhrpYFPKRbNFrSuVbD8AwsEGPcypk4KHypydQctXhCMoTpBQE1XS2vRG5yKCGaxyjvmXrd3jhZBndFqrzdRk1R?cluster=devnet) — checkout de R$ 18,00 convertido para 0,054277358 SOL e confirmado pelo backend antes de marcar `pago`.
+- Transação real de teste na Solana devnet: [`5H3EawBX3VC1dqpRLyRkGhZnyEWyukamWzMu7aK7Z2EKXZrkxKLwhbedEtBEN8Rqa5uhuL622sRqdkJLG68juYWt`](https://explorer.solana.com/tx/5H3EawBX3VC1dqpRLyRkGhZnyEWyukamWzMu7aK7Z2EKXZrkxKLwhbedEtBEN8Rqa5uhuL622sRqdkJLG68juYWt?cluster=devnet) — checkout de R$ 5,00 convertido para 0,015063382 SOL e confirmado pelo backend antes de marcar `pago`.
 
 | Vitrine e catálogo vivo | Checkout Solana Pay |
 |---|---|
@@ -41,10 +41,10 @@ A dor não é “aceitar cripto”. É perder venda por demora/follow-up e não 
 ### How the CoinGecko API is used / Como a CoinGecko API é usada
 
 - `onchain/simple/networks/solana/token_price/{address}` para preço de SOL wrapper/USDC em pools Solana, com liquidez/volume/timestamp quando disponível.
-- `simple/price` para `solana,usd-coin` em `usd,brl`, usado como câmbio de referência BRL e fallback.
+- `simple/price` para `solana,usd-coin` em `usd,brl`, usado como câmbio de referência BRL e fallback; se a API pública estiver saturada, GeckoTerminal/CoinGecko segue como fonte do ativo e o câmbio usado fica identificado no pedido.
 - Chaves Demo/Pro ficam somente no Convex (`COINGECKO_API_KEY`, `COINGECKO_KEY_TYPE`), nunca no navegador nem no repositório.
 - O pedido copia taxa, endpoint, timestamp, expiração, fonte e flag `quoteStale`; cotação velha ou indisponível não vira preço inventado.
-- O checkout e o recibo mostram “dados por CoinGecko API” junto da cotação.
+- O checkout e o recibo mostram a fonte real da cotação junto do valor, com CoinGecko/GeckoTerminal identificados.
 
 ### How Solana is used / Como Solana é usada
 

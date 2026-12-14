@@ -10,7 +10,8 @@
 - **Projeto existente?** Sim. A feature nova construída a partir de 1º/12/2026 é o **Ravi Close**: catálogo vivo, agente comprador, vitrine pública, checkout Solana Pay, cotação CoinGecko, confirmação onchain, recibo e painel de atribuição.
 - **Repositório:** `https://github.com/Durannd/bora-comer` — preencher branch/PR final.
 - **App/demo:** preencher URL pública final.
-- **Vídeo:** `docs/hackathon/ravi-close-demo.mp4` (28s, sem áudio, com legendas). Subir em YouTube/Loom/X e colar o link público.
+- **Vídeo:** `docs/hackathon/ravi-close-demo.mp4` (29s, sem áudio, com legendas). Subir em YouTube/Loom/X e colar o link público.
+- **Prova onchain devnet:** https://explorer.solana.com/tx/5tXzw9huJGhtxWa7hKKFJS7cMT2DfZXciSBocJtprYq6wKH8qNBrg36zhMWeR8STBVcY2YaaWAc7Gefi9xbiNQ9g?cluster=devnet — pagamento real de teste validado pelo backend antes de marcar o pedido como pago.
 
 ## Resposta curta para “what does it do?”
 

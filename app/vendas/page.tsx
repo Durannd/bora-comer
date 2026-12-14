@@ -9,7 +9,7 @@ export default function VendasPage() {
   return (
     <AppShell
       title="Vendas"
-      subtitle="Ravi Close: catálogo confirmado pelo dono, link de checkout e pagamento em USDC direto para a carteira do negócio."
+      subtitle="Ravi Close: catálogo confirmado pelo dono, link de checkout e pagamento em SOL/USDC direto para a carteira do negócio."
     >
       {(business) => (
         <div key={business._id} className="space-y-6">

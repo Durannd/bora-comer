@@ -240,6 +240,7 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
         address: "Gv7kWrFVQULt5Uze8earpV751Gqo5UoyHwMjTHvG7by7",
         cluster: "devnet" as const,
         connectedBy: "manual" as const,
+        token: "SOL" as const,
         updatedAt: now,
       },
     };

@@ -48,6 +48,14 @@ A dor não é “aceitar cripto”. A dor validada do pequeno negócio é perder
 - O pedido copia `quoteBrlPerToken`, `quoteAt`, `quoteExpiresAt`, `quoteSource`, `quoteEndpoint` e `quoteStale`, então o recibo consegue auditar a conversão usada.
 - Se a cotação falha ou está velha, o checkout fica em erro/retentativa em vez de inventar valor.
 
+### Prova real em devnet
+
+A validação não é simulada: durante a demo foi criado um checkout de R$ 18,00, convertido para **0,054109301 SOL** pela cotação CoinGecko e pago na Solana devnet com a referência única do pedido. O backend confirmou destinatário, referência e valor onchain antes de marcar `pago` e baixar o estoque.
+
+- Transação: [`5tXzw9huJGhtxWa7hKKFJS7cMT2DfZXciSBocJtprYq6wKH8qNBrg36zhMWeR8STBVcY2YaaWAc7Gefi9xbiNQ9g`](https://explorer.solana.com/tx/5tXzw9huJGhtxWa7hKKFJS7cMT2DfZXciSBocJtprYq6wKH8qNBrg36zhMWeR8STBVcY2YaaWAc7Gefi9xbiNQ9g?cluster=devnet)
+- Rede: Solana devnet — sem valor real.
+- O vídeo mostra esse fluxo e o recibo com o hash da transação.
+
 ### How Solana is used / Como Solana é usada
 
 - Carteira do negócio conectada ou colada **somente como endereço público**; o Ravi nunca pede seed/private key.

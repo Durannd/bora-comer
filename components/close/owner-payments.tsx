@@ -16,6 +16,7 @@ import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
 type Cluster = "mainnet" | "devnet";
+type PaymentToken = "SOL" | "USDC";
 type InjectedSolanaWallet = {
   connect?: () => Promise<{ publicKey?: { toString(): string } | string }>;
 };
@@ -45,6 +46,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
 
   const [address, setAddress] = useState("");
   const [chosenCluster, setChosenCluster] = useState<Cluster | null>(null);
+  const [chosenToken, setChosenToken] = useState<PaymentToken | null>(null);
   const [saving, setSaving] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -54,6 +56,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
   const [trackedLink, setTrackedLink] = useState<string | null>(null);
   const [linkBusy, setLinkBusy] = useState(false);
   const cluster = chosenCluster ?? settings?.wallet?.cluster ?? null;
+  const paymentToken = chosenToken ?? settings?.wallet?.token ?? "USDC";
 
   async function saveManual(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -67,7 +70,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
     }
     setSaving(true);
     try {
-      await saveWallet({ businessId, address: address.trim(), cluster, connectedBy: "manual" });
+      await saveWallet({ businessId, address: address.trim(), cluster, connectedBy: "manual", token: paymentToken });
       setAddress("");
       toast.success("Carteira salva. O pagamento vai direto para esse endereço público.");
     } catch (error) {
@@ -92,7 +95,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
       const result = await provider.connect();
       const publicKey = typeof result.publicKey === "string" ? result.publicKey : result.publicKey?.toString();
       if (!publicKey) throw new Error("missing-public-key");
-      await saveWallet({ businessId, address: publicKey, cluster, connectedBy: "wallet" });
+      await saveWallet({ businessId, address: publicKey, cluster, connectedBy: "wallet", token: paymentToken });
       toast.success("Carteira conectada sem pedir chave privada ou frase secreta.");
     } catch (error) {
       toast.error(errorMessage(error, "A carteira não autorizou a conexão. Nada foi salvo."));
@@ -194,6 +197,9 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                         >
                           {wallet.cluster === "mainnet" ? "Mainnet · dinheiro real" : "Devnet · teste"}
                         </span>
+                        <span className="rounded-full border border-stone-200 bg-stone-50 px-2 py-0.5 text-[11px] text-stone-700">
+                          Recebe em {wallet.token ?? "USDC"}
+                        </span>
                       </p>
                       <p className="text-muted-foreground mt-1 text-xs">
                         {wallet.connectedBy === "wallet" ? "Conectada pela extensão" : "Endereço público colado manualmente"} · atualizada em{" "}
@@ -293,7 +299,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                 <b>Devnet</b> é o ambiente de treino: as moedas não têm valor real. Use para testar o fluxo sem risco.
               </li>
               <li>
-                <b>Mainnet</b> é o ambiente real: o cliente paga em USDC de verdade e a transferência vai direto para o endereço configurado.
+                <b>Mainnet</b> é o ambiente real: o cliente paga no ativo escolhido e a transferência vai direto para o endereço configurado.
               </li>
             </ul>
             <p className="mt-2 text-xs text-sky-950/75">
@@ -308,7 +314,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
               {(
                 [
                   ["devnet", "Devnet", "Treino sem dinheiro real"],
-                  ["mainnet", "Mainnet", "Pagamentos reais em USDC"],
+                  ["mainnet", "Mainnet", "Pagamentos reais em SOL ou USDC"],
                 ] as const
               ).map(([value, label, description]) => (
                 <label
@@ -333,6 +339,42 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                 </label>
               ))}
             </div>
+
+            <p className="mt-4 text-sm font-medium">Ativo de recebimento</p>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Ativo de recebimento Solana">
+              {(
+                [
+                  ["USDC", "USDC", "Recomendado: valor estável em dólar"],
+                  ["SOL", "SOL", "Nativo da Solana; preço varia"],
+                ] as const
+              ).map(([value, label, description]) => (
+                <label
+                  key={value}
+                  className={cn(
+                    "flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors",
+                    paymentToken === value ? "border-ember bg-ember-soft/50" : "bg-white hover:border-stone-300",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="token-solana"
+                    value={value}
+                    checked={paymentToken === value}
+                    onChange={() => setChosenToken(value)}
+                    className="accent-ember mt-1"
+                  />
+                  <span>
+                    <span className="block text-sm font-medium">{label}</span>
+                    <span className="text-muted-foreground text-xs">{description}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {paymentToken === "SOL" && (
+              <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                SOL muda de preço. O checkout trava a cotação no momento do pedido, mas o valor em reais depois do recebimento pode subir ou cair.
+              </p>
+            )}
 
             {hasInjectedWallet ? (
               <Button className="bg-ember hover:bg-ember/90 mt-4 text-white max-md:min-h-11" disabled={connecting} onClick={() => void connectInjectedWallet()}>

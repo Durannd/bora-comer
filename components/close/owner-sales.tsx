@@ -156,7 +156,7 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
     <div className="space-y-6">
       <Section
         title="Criar checkout"
-        hint="Gere um link de pagamento para mandar no WhatsApp, no balcão ou onde a venda começou. O cliente paga em USDC na rede configurada."
+        hint="Gere um link de pagamento para mandar no WhatsApp, no balcão ou onde a venda começou. O cliente paga em SOL ou USDC na rede configurada."
         action={
           <Button
             size="sm"

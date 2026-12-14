@@ -108,6 +108,7 @@ export default defineSchema({
         address: v.string(),
         cluster: v.union(v.literal("mainnet"), v.literal("devnet")),
         connectedBy: v.union(v.literal("manual"), v.literal("wallet")),
+        token: v.optional(v.union(v.literal("SOL"), v.literal("USDC"))),
         updatedAt: v.number(),
       }),
     ),

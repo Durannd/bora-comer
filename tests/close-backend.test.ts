@@ -296,6 +296,30 @@ describe("Ravi Close backend", () => {
     expect(store?.items.find((row) => row.id === publicId)?.availability).toBe("acabou");
   });
 
+  it("ativo SOL/USDC da carteira chega à vitrine e ao pedido sem custódia", async () => {
+    const { t, ids, as } = await setup();
+    const item = await as(ids.userA).mutation(api.catalog.upsert, {
+      businessId: ids.bizA,
+      name: "Corte executivo",
+      priceCents: 9000,
+      availability: "disponivel",
+    });
+    const publicId = await publicIdOf(as, ids.userA, ids.bizA, item.itemId);
+    expect((await t.query(internal.close.publicStore, { slug: "loja-a" }))?.payment.token).toBe("USDC");
+
+    await as(ids.userA).mutation(api.close.saveWallet, {
+      businessId: ids.bizA,
+      address: "Gv7kWrFVQULt5Uze8earpV751Gqo5UoyHwMjTHvG7by7",
+      cluster: "devnet",
+      connectedBy: "manual",
+      token: "SOL",
+    });
+    expect((await t.query(internal.close.publicStore, { slug: "loja-a" }))?.payment.token).toBe("SOL");
+    const order = await t.mutation(internal.close.insertPublicOrder, { slug: "loja-a", itemId: publicId, quantity: 1 });
+    expect(order.paymentToken).toBe("SOL");
+    expect(order.recipientWallet).toBe("Gv7kWrFVQULt5Uze8earpV751Gqo5UoyHwMjTHvG7by7");
+  });
+
   it("checkout aberto reserva estoque só até expirar ou cancelar", async () => {
     const { t, ids, as } = await setup();
     const item = await as(ids.userA).mutation(api.catalog.upsert, {

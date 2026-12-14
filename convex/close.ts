@@ -240,11 +240,12 @@ export const saveWallet = tenantMutation({
     address: v.string(),
     cluster: v.union(v.literal("mainnet"), v.literal("devnet")),
     connectedBy: v.union(v.literal("manual"), v.literal("wallet")),
+    token: v.optional(v.union(v.literal("SOL"), v.literal("USDC"))),
   },
-  handler: async (ctx, { businessId, address, cluster, connectedBy }) => {
+  handler: async (ctx, { businessId, address, cluster, connectedBy, token }) => {
     const cleanAddress = address.trim();
     if (!isSolanaAddress(cleanAddress)) throw new ConvexError("Endereço Solana inválido.");
-    await ctx.db.patch(businessId, { salesWallet: { address: cleanAddress, cluster, connectedBy, updatedAt: Date.now() } });
+    await ctx.db.patch(businessId, { salesWallet: { address: cleanAddress, cluster, connectedBy, token: token ?? "USDC", updatedAt: Date.now() } });
   },
 });
 
@@ -353,7 +354,7 @@ export async function createCheckoutForItem(ctx: MutationCtx, input: CheckoutFor
     utmMedium: input.utmMedium,
     utmCampaign: input.utmCampaign,
     recipientWallet: wallet.address,
-    paymentToken: "USDC",
+    paymentToken: wallet.token ?? "USDC",
     paymentCluster: wallet.cluster,
     createdBy: input.createdBy,
   });
@@ -514,7 +515,7 @@ export const publicStore = internalQuery({
         slug: business.publicSlug ?? business.slug,
       },
       items: items.filter((item) => item.publicId).map(publicItem),
-      payment: { token: "USDC" as const, cluster: business.salesWallet?.cluster ?? "devnet" },
+      payment: { token: business.salesWallet?.token ?? "USDC", cluster: business.salesWallet?.cluster ?? "devnet" },
     };
   },
 });
@@ -726,12 +727,15 @@ export const markExpired = internalMutation({
 });
 
 export const verifyOrder = internalAction({
-  args: { orderId: v.id("salesOrders") },
-  handler: async (ctx, { orderId }): Promise<void> => {
+  args: { orderId: v.id("salesOrders"), force: v.optional(v.boolean()) },
+  handler: async (ctx, { orderId, force }): Promise<void> => {
     const order = await ctx.runQuery(internal.close.getOrder, { orderId });
     if (!order || order.status === "pago" || order.status === "cancelado" || order.status === "erro") return;
     if (!order.amountToken) return;
-    if (order.lastCheckAt && Date.now() - order.lastCheckAt < VERIFY_INTERVAL_MS) return;
+    // O cron usa uma janela maior para economizar RPC. O clique manual do comprador pode furar
+    // essa janela, mas ainda fica com um piso curto para não virar amplificador de chamadas RPC.
+    const minInterval = force ? 2500 : VERIFY_INTERVAL_MS;
+    if (order.lastCheckAt && Date.now() - order.lastCheckAt < minInterval) return;
     await ctx.runMutation(internal.close.touchVerification, { orderId });
 
     type Sig = { signature: string; err?: unknown };
@@ -879,7 +883,7 @@ export const insertPublicOrder = internalMutation({
       utmMedium: args.utmMedium,
       utmCampaign: args.utmCampaign,
       recipientWallet: business.salesWallet.address,
-      paymentToken: "USDC",
+      paymentToken: business.salesWallet.token ?? "USDC",
       paymentCluster: business.salesWallet.cluster,
     });
   },
@@ -920,7 +924,7 @@ export const verifyByCode = internalAction({
     const order = await ctx.runQuery(internal.close.orderRecordByCode, { code });
     if (!order) return null;
     // O polling do comprador aciona a verificação, mas a confirmação nunca depende de declaração do cliente.
-    await ctx.runAction(internal.close.verifyOrder, { orderId: order._id });
+    await ctx.runAction(internal.close.verifyOrder, { orderId: order._id, force: true });
     return ctx.runQuery(internal.close.orderByCode, { code });
   },
 });

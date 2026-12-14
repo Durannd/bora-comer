@@ -5,7 +5,7 @@ import { internalMutation, mutation, type MutationCtx } from "./_generated/serve
 import { requireOpsToken } from "./lib/protect";
 import type { Doc, Id } from "./_generated/dataModel";
 import { DEMO_SLUG } from "./businesses";
-import { pseudonymize, repairTruncatedAtLimit } from "./lib/text";
+import { fixDanglingWhatsapp, pseudonymize, repairTruncatedAtLimit } from "./lib/text";
 import { simulateMetrics } from "./lib/learning";
 import { endOfDayBrt, excerptOf, summaryText, verdict } from "./lib/workOrders";
 import { exampleCreators, exampleVisibilityRun, isExampleRun } from "./lib/demoExamples";
@@ -286,8 +286,14 @@ export const repairDemoCopyOps = internalMutation({
       const title = repairTruncatedAtLimit(row.title, 90);
       const hook = repairTruncatedAtLimit(row.hook, 140);
       const rationale = repairTruncatedAtLimit(row.rationale, 400);
-      if (title !== row.title || hook !== row.hook || rationale !== row.rationale) {
-        await ctx.db.patch(row._id, { ...(title !== row.title ? { title } : {}), ...(hook !== row.hook ? { hook } : {}), ...(rationale !== row.rationale ? { rationale } : {}) });
+      const caption = fixDanglingWhatsapp(row.caption, row.cta.text, demo.ctas.whatsapp);
+      if (title !== row.title || hook !== row.hook || rationale !== row.rationale || caption !== row.caption) {
+        await ctx.db.patch(row._id, {
+          ...(title !== row.title ? { title } : {}),
+          ...(hook !== row.hook ? { hook } : {}),
+          ...(rationale !== row.rationale ? { rationale } : {}),
+          ...(caption !== row.caption ? { caption } : {}),
+        });
         posts += 1;
       }
     }

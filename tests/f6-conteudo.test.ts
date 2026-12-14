@@ -171,6 +171,41 @@ describe("P-08 · chamada do WhatsApp inteira", () => {
     expect(fix("Peça pelo WhatsApp agora pelo nosso WhatsApp do perfil")).toBe("Peça pelo nosso WhatsApp do perfil agora");
   });
 
+  it("deduplica WhatsApp na mesma frase sem perder o pedido", () => {
+    expect(fix("Chama no WhatsApp pra reservar sua mesa pelo nosso WhatsApp do perfil.", "Chama no WhatsApp")).toBe(
+      "Chama no nosso WhatsApp do perfil pra reservar sua mesa.",
+    );
+    expect(fix("Bateu a fome? Chama a gente no WhatsApp e garante o teu agora pelo nosso WhatsApp do perfil", "Chama no WhatsApp")).toBe(
+      "Bateu a fome? Chama a gente no nosso WhatsApp do perfil e garante o teu agora",
+    );
+  });
+
+  it("remove uma segunda chamada de WhatsApp quando a primeira já fecha o pedido", () => {
+    expect(fix("Bateu a fome? Chama a gente direto no WhatsApp e garante o seu sem complicação.\n\nPeça aqui pelo nosso WhatsApp do perfil")).toBe(
+      "Bateu a fome? Chama a gente direto no WhatsApp e garante o seu sem complicação.",
+    );
+    expect(fix("Chama a galera e faz teu pedido direto pelo nosso WhatsApp. Manda pra quem vai dividir! Chama no nosso WhatsApp do perfil", "Chama no WhatsApp")).toBe(
+      "Chama a galera e faz teu pedido direto pelo nosso WhatsApp. Manda pra quem vai dividir!",
+    );
+  });
+
+  it("não remove a chamada principal quando a primeira menção não era chamada de ação", () => {
+    expect(fix("Nosso WhatsApp vive cheio de pedido.\n\nPeça aqui pelo nosso WhatsApp do perfil")).toBe(
+      "Nosso WhatsApp vive cheio de pedido.\n\nPeça aqui pelo nosso WhatsApp do perfil",
+    );
+  });
+
+  it("sanitização de WhatsApp é idempotente", () => {
+    for (const caption of [
+      "Chama no WhatsApp pra reservar sua mesa pelo nosso WhatsApp do perfil.",
+      "Bateu a fome? Chama a gente direto no WhatsApp e garante o seu sem complicação.\n\nPeça aqui pelo nosso WhatsApp do perfil",
+      "Chama no WhatsApp e garante o seu pelo nosso WhatsApp do perfil",
+    ]) {
+      const once = fix(caption, "Chama no WhatsApp");
+      expect(fix(once, "Chama no WhatsApp"), caption).toBe(once);
+    }
+  });
+
   it("com número de verdade, a chamada leva o número", () => {
     expect(fix("Seu pequeno luxo de hoje.\n\n+55 41 99999-0000", "Peça pelo WhatsApp", "+55 41 98765-4321")).toBe(
       "Seu pequeno luxo de hoje.\n\nPeça pelo WhatsApp +55 41 98765-4321",

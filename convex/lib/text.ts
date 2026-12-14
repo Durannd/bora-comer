@@ -126,6 +126,19 @@ export function whatsappRef(phone: string | undefined | null): string {
   return real ? `WhatsApp ${real}` : WHATSAPP_FALLBACK;
 }
 
+function hasPriorWhatsappCta(before: string): boolean {
+  return /(?:chama|chame|manda|mande|peça|peca|encomende|reserve|agende|fale)\b[^.!?\n]{0,160}\bwhats/iu.test(before);
+}
+
+export function dedupeWhatsappCtas(text: string): string {
+  let out = text.replace(/\b(no|pelo)[ \t]+whatsapp\b([^.\n!?]{0,140}?)[ \t]+(?:pelo|no)[ \t]+nosso whatsapp do perfil/giu, (_m, prep: string, middle: string) => `${prep} ${WHATSAPP_FALLBACK}${middle}`);
+  out = out.replace(
+    /([.!?…][ \t]+|\n+)(?:[^\p{L}\p{N}\n]{0,8})?(?:chama|chame|manda|mande|peça|peca|encomende|reserve|agende|fale)\b[^.!?\n]{0,140}?\bwhatsapp\b[^.!?\n]{0,100}?(?=\n|$)/giu,
+    (match, boundary: string, offset: number, all: string) => (hasPriorWhatsappCta(all.slice(0, offset)) ? boundary.trimEnd() : match),
+  );
+  return out;
+}
+
 /**
  * T8: depois de trocar o número de exemplo, a chamada pode sobrar sem verbo ("📲 no nosso WhatsApp do perfil",
  * "WhatsApp: nosso WhatsApp do perfil"). Linha (ou frase) que é só esse pedaço vira chamada inteira, com o
@@ -158,6 +171,7 @@ export function fixDanglingWhatsapp(text: string, ctaText = "", phone?: string |
   const fragment = /(^|[.!?…][ \t]+|\n)([^\p{L}\p{N}\n]*?)(?:whatsapp:?[ \t]*)?(?:(?:no|pelo)[ \t]+)?(nosso WhatsApp do perfil)([^\p{L}\p{N}\n]*?)(?=\n|$)/giu;
   out = out.replace(fragment, (_m, before: string, deco: string, ref: string, end: string) => `${before}${deco}${lead} ${prep} ${ref}${end.trimEnd()}`);
   // Com número de verdade cadastrado, a chamada leva o número.
+  out = dedupeWhatsappCtas(out);
   const real = ctaPhone(phone);
   return real ? out.replace(/(?:nosso )?WhatsApp do perfil/g, `WhatsApp ${real}`) : out;
 }

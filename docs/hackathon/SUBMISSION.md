@@ -24,10 +24,10 @@ A dor não é “aceitar cripto”. É perder vendas por demora/follow-up e não
 Solana é central ao fluxo de checkout:
 
 - cada pedido recebe uma referência aleatória de 32 bytes;
-- o checkout gera URL/QR Solana Pay com recipient, amount, mint USDC, reference, label e message;
+- o checkout gera URL/QR Solana Pay com recipient, amount, reference, label e message; para USDC inclui o mint do token; para SOL usa transferência nativa;
 - o pagamento vai direto para o endereço público da carteira do negócio, sem custódia pelo Ravi;
 - o backend consulta Solana RPC com `getSignaturesForAddress(reference)` e `getTransaction`;
-- `pago` só é gravado depois de validar `meta.err`, account keys/reference, destinatário, mint e delta em unidades-base;
+- `pago` só é gravado depois de validar `meta.err`, account keys/reference, destinatário, mint quando houver e delta em unidades-base;
 - devnet é usado na demo e mainnet é configurável para produção;
 - estoque e recibo são reconciliados a partir da transação confirmada.
 
@@ -35,7 +35,7 @@ Arquivos principais: `convex/lib/solana.ts`, `convex/close.ts`, `app/checkout/[c
 
 ## How the CoinGecko API is used
 
-CoinGecko é a camada independente de mercado usada na conversão BRL → USDC/SOL:
+CoinGecko é a camada independente de mercado usada na conversão BRL → SOL/USDC:
 
 - o fluxo prefere `onchain/simple/networks/solana/token_price/{address}` para preço de SOL wrapper/USDC em pools Solana, com liquidez/volume/timestamp;
 - `simple/price` em `solana,usd-coin` com `usd,brl` fornece o câmbio de referência BRL e fallback;

@@ -1,0 +1,331 @@
+// @vitest-environment edge-runtime
+// Ravi Close: isolamento, catálogo vivo, checkout público secret-gated e escrita confirmada do copiloto.
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { api, internal } from "../convex/_generated/api";
+import type { Id } from "../convex/_generated/dataModel";
+import schema from "../convex/schema";
+
+const modules = import.meta.glob("../convex/**/*.ts");
+
+async function setup() {
+  const t = convexTest(schema, modules);
+  const ids = await t.run(async (ctx) => {
+    const now = Date.now();
+    const userA = await ctx.db.insert("users", { email: "a@exemplo.com" });
+    const userB = await ctx.db.insert("users", { email: "b@exemplo.com" });
+    const base = {
+      niche: "hamburgueria",
+      city: "Curitiba, PR",
+      neighborhood: "Centro",
+      latitude: -25.4,
+      longitude: -49.2,
+      audience: "",
+      tone: "",
+      menuHighlights: [],
+      ctas: {},
+      goal: "",
+      isDemo: false,
+    };
+    const bizA = await ctx.db.insert("businesses", {
+      ...base,
+      slug: "a",
+      name: "Negócio A",
+      publicSlug: "loja-a",
+      publicPageActive: true,
+      salesWallet: { address: "Gv7kWrFVQULt5Uze8earpV751Gqo5UoyHwMjTHvG7by7", cluster: "devnet" as const, connectedBy: "manual" as const, updatedAt: now },
+    });
+    const bizB = await ctx.db.insert("businesses", { ...base, slug: "b", name: "Negócio B", publicSlug: "loja-b", publicPageActive: true });
+    await ctx.db.insert("memberships", { userId: userA, businessId: bizA, role: "dono", createdAt: now });
+    await ctx.db.insert("memberships", { userId: userB, businessId: bizB, role: "dono", createdAt: now });
+    return { userA, userB, bizA, bizB };
+  });
+  const as = (userId: Id<"users">) => t.withIdentity({ subject: `${userId}|sessao-${userId}` });
+  return { t, ids, as };
+}
+
+async function publicIdOf(as: Awaited<ReturnType<typeof setup>>["as"], userId: Id<"users">, businessId: Id<"businesses">, itemId: Id<"catalogItems">): Promise<string> {
+  const rows = await as(userId).query(api.catalog.list, { businessId });
+  const row = rows.find((item) => item._id === itemId);
+  if (!row?.publicId) throw new Error("item sem publicId");
+  return row.publicId;
+}
+
+const ENV = { ...process.env };
+beforeEach(() => {
+  process.env.PUBLIC_WRITE_SECRET = "segredo-teste";
+});
+afterEach(() => {
+  process.env = { ...ENV };
+});
+
+describe("Ravi Close backend", () => {
+  it("catálogo é isolado por negócio e item indisponível não vira checkout", async () => {
+    const { t, ids, as } = await setup();
+    const created = await as(ids.userA).mutation(api.catalog.upsert, {
+      businessId: ids.bizA,
+      name: "Smash duplo",
+      kind: "produto",
+      priceCents: 3200,
+      availability: "disponivel",
+      stockQuantity: 4,
+    });
+    expect(created.created).toBe(true);
+    await expect(as(ids.userB).query(api.catalog.list, { businessId: ids.bizA })).rejects.toThrow(/Sem acesso/);
+
+    await as(ids.userA).mutation(api.catalog.upsert, {
+      businessId: ids.bizA,
+      itemId: created.itemId,
+      name: "Smash duplo",
+      availability: "acabou",
+      stockQuantity: 0,
+    });
+    const publicId = await publicIdOf(as, ids.userA, ids.bizA, created.itemId);
+    await expect(
+      t.mutation(internal.close.insertPublicOrder, {
+        slug: "loja-a",
+        itemId: publicId,
+        quantity: 1,
+      }),
+    ).rejects.toThrow(/acabou|pausado/i);
+  });
+
+  it("checkout público usa preço do servidor e guarda atribuição", async () => {
+    const { t, ids, as } = await setup();
+    const item = await as(ids.userA).mutation(api.catalog.upsert, {
+      businessId: ids.bizA,
+      name: "Batata rústica",
+      kind: "produto",
+      priceCents: 1899,
+      availability: "disponivel",
+    });
+    const storeLink = await as(ids.userA).mutation(api.links.ensureStore, { businessId: ids.bizA });
+    const publicId = await publicIdOf(as, ids.userA, ids.bizA, item.itemId);
+    const out = await t.mutation(internal.close.insertPublicOrder, {
+      slug: "loja-a",
+      itemId: publicId,
+      quantity: 2,
+      linkCode: storeLink.code,
+      sourceChannel: "instagram",
+      utmSource: "instagram",
+      utmCampaign: "lancamento",
+    });
+    const order = await t.query(internal.close.orderByCode, { code: out.code });
+    expect(order?.status).toBe("cotando");
+    expect(order?.chargeCents).toBe(3798);
+    expect(order?.quantity).toBe(2);
+    const rawOrder = await t.query(internal.close.orderRecordByCode, { code: out.code });
+    expect(rawOrder?.utmCampaign).toBe("lancamento");
+    expect(rawOrder?.sourceLinkId).toBe(storeLink._id);
+    expect(storeLink.target).toBe("loja");
+    const redirect = await t.mutation(internal.links.recordClick, {
+      code: storeLink.code,
+      visitor: "v1",
+      device: "mobile",
+      ua: "Mozilla/5.0",
+      method: "GET",
+    });
+    expect(redirect.kind).toBe("redirect");
+    if (redirect.kind === "redirect") expect(redirect.url).toContain(`/loja/loja-a?`);
+    expect(order?.recipientWallet).toBe("Gv7kWrFVQULt5Uze8earpV751Gqo5UoyHwMjTHvG7by7");
+    expect(order?.paymentUrl).toBeUndefined(); // ainda não cotou: nunca inventa valor cripto
+  });
+
+  it("loja pública mostra catálogo ativo sem vazar itens inativos", async () => {
+    const { t, ids, as } = await setup();
+    const visible = await as(ids.userA).mutation(api.catalog.upsert, {
+      businessId: ids.bizA,
+      name: "Milkshake",
+      priceCents: 2200,
+      availability: "disponivel",
+    });
+    const hidden = await as(ids.userA).mutation(api.catalog.upsert, {
+      businessId: ids.bizA,
+      name: "Item oculto",
+      priceCents: 100,
+      active: false,
+    });
+    const store = await t.query(internal.close.publicStore, { slug: "loja-a" });
+    const visiblePublicId = await publicIdOf(as, ids.userA, ids.bizA, visible.itemId);
+    expect(store?.items.map((i) => i.id)).toContain(visiblePublicId);
+    expect(store?.items.map((i) => i.id)).not.toContain(visible.itemId);
+    expect(store?.items.map((i) => i.id)).not.toContain(hidden.itemId);
+    expect(store?.payment.cluster).toBe("devnet");
+  });
+
+  it("copiloto propõe atualizar catálogo e executa só depois da confirmação no cartão", async () => {
+    const { t, ids, as } = await setup();
+    const item = await as(ids.userA).mutation(api.catalog.upsert, {
+      businessId: ids.bizA,
+      name: "Burger vegetariano",
+      priceCents: 3400,
+      availability: "disponivel",
+      stockQuantity: 8,
+    });
+    const threadId = await t.run(async (ctx) =>
+      ctx.db.insert("chatThreads", { businessId: ids.bizA, userId: ids.userA, title: "teste", createdAt: Date.now(), updatedAt: Date.now() }),
+    );
+    const proposal = await t.query(internal.copilot.proposeWrite, {
+      threadId,
+      tool: "atualizar_catalogo",
+      args: JSON.stringify({ nome: "burger vegetariano", disponibilidade: "acabou", estoque: 0, observacao: "o vegetariano acabou" }),
+    });
+    expect("label" in proposal && proposal.label).toContain("Burger vegetariano");
+    if (!("args" in proposal)) throw new Error("proposta inválida");
+    const messageId = await t.run(async (ctx) =>
+      ctx.db.insert("chatMessages", {
+        threadId,
+        role: "assistant",
+        content: "Posso atualizar?",
+        status: "ok",
+        pendingAction: { tool: "atualizar_catalogo", args: JSON.stringify(proposal.args), label: proposal.label },
+        createdAt: Date.now(),
+      }),
+    );
+    const result = await as(ids.userA).mutation(api.copilot.confirmAction, { messageId, accept: true });
+    expect(result.ok).toBe(true);
+    expect(result.message).toContain("catálogo vivo atualizado");
+    const rows = await as(ids.userA).query(api.catalog.list, { businessId: ids.bizA });
+    expect(rows.find((row) => row._id === item.itemId)?.availability).toBe("acabou");
+  });
+
+  it("copiloto valida checkout no servidor e cria pedido com cotação agendada", async () => {
+    const { t, ids, as } = await setup();
+    const item = await as(ids.userA).mutation(api.catalog.upsert, {
+      businessId: ids.bizA,
+      name: "Smash duplo",
+      priceCents: 3200,
+      availability: "disponivel",
+    });
+    const threadId = await t.run(async (ctx) =>
+      ctx.db.insert("chatThreads", { businessId: ids.bizA, userId: ids.userA, title: "teste", createdAt: Date.now(), updatedAt: Date.now() }),
+    );
+    const proposal = await t.query(internal.copilot.proposeWrite, {
+      threadId,
+      tool: "criar_checkout",
+      args: JSON.stringify({ nome: "smash duplo", quantidade: 2, origem: "whatsapp" }),
+    });
+    expect("erro" in proposal).toBe(false);
+    if (!("args" in proposal)) throw new Error("proposta inválida");
+    const messageId = await t.run(async (ctx) =>
+      ctx.db.insert("chatMessages", {
+        threadId,
+        role: "assistant",
+        content: "Posso criar?",
+        status: "ok",
+        pendingAction: { tool: "criar_checkout", args: JSON.stringify(proposal.args), label: proposal.label },
+        createdAt: Date.now(),
+      }),
+    );
+    const result = await as(ids.userA).mutation(api.copilot.confirmAction, { messageId, accept: true });
+    expect(result.ok).toBe(true);
+    expect(result.message).toContain("/checkout/");
+    const orders = await as(ids.userA).query(api.close.orders, { businessId: ids.bizA, limit: 10 });
+    expect(orders[0]?.chargeCents).toBe(6400);
+    expect(orders[0]?.status).toBe("cotando");
+    expect(orders[0]?.sourceChannel).toBe("whatsapp");
+    expect(item.itemId).toBeTruthy();
+  });
+
+  it("conversa pública usa capability aleatória e não reabre conversa de token inválido", async () => {
+    const { t, ids, as } = await setup();
+    const item = await as(ids.userA).mutation(api.catalog.upsert, {
+      businessId: ids.bizA,
+      name: "Smash duplo",
+      priceCents: 3200,
+      availability: "disponivel",
+    });
+    const publicId = await publicIdOf(as, ids.userA, ids.bizA, item.itemId);
+    const first = await t.mutation(internal.salesAgent.prepareMessage, {
+      slug: "loja-a",
+      itemId: publicId,
+      text: "ainda tem?",
+    });
+    expect(first.sessionToken.length).toBeGreaterThanOrEqual(32);
+    const continued = await t.mutation(internal.salesAgent.prepareMessage, {
+      slug: "loja-a",
+      sessionToken: first.sessionToken,
+      text: "quanto custa?",
+    });
+    expect(continued.conversationId).toBe(first.conversationId);
+    const invalid = await t.mutation(internal.salesAgent.prepareMessage, {
+      slug: "loja-a",
+      sessionToken: "x".repeat(43),
+      text: "oi",
+    });
+    expect(invalid.conversationId).not.toBe(first.conversationId);
+    const publicView = await t.query(internal.salesAgent.publicConversation, { sessionToken: first.sessionToken });
+    expect(publicView?.messages.length).toBe(2);
+    expect(await t.query(internal.salesAgent.publicConversation, { sessionToken: invalid.sessionToken })).not.toBeNull();
+  });
+  it("link de outro negócio não vira atribuição e venda paga zera estoque com fato auditado", async () => {
+    const { t, ids, as } = await setup();
+    const item = await as(ids.userA).mutation(api.catalog.upsert, {
+      businessId: ids.bizA,
+      name: "Combo da casa",
+      priceCents: 5000,
+      availability: "disponivel",
+      stockQuantity: 2,
+    });
+    await as(ids.userB).mutation(api.close.saveWallet, {
+      businessId: ids.bizB,
+      address: "Gv7kWrFVQULt5Uze8earpV751Gqo5UoyHwMjTHvG7by7",
+      cluster: "devnet",
+      connectedBy: "manual",
+    });
+    const foreignLink = await as(ids.userB).mutation(api.links.ensureStore, { businessId: ids.bizB });
+    const publicId = await publicIdOf(as, ids.userA, ids.bizA, item.itemId);
+    const order = await t.mutation(internal.close.insertPublicOrder, {
+      slug: "loja-a",
+      itemId: publicId,
+      quantity: 2,
+      linkCode: foreignLink.code,
+    });
+    expect(order.sourceLinkId).toBeUndefined();
+
+    const paid = await t.mutation(internal.close.markPaid, { orderId: order._id, signature: "sig-teste" });
+    expect(paid.already).toBe(false);
+    const rows = await as(ids.userA).query(api.catalog.list, { businessId: ids.bizA });
+    const updated = rows.find((row) => row._id === item.itemId);
+    expect(updated?.stockQuantity).toBe(0);
+    expect(updated?.availability).toBe("acabou");
+    const events = await as(ids.userA).query(api.catalog.events, { businessId: ids.bizA, limit: 5 });
+    expect(events.some((event) => event.kind === "estoque" && event.text.includes("Venda confirmada"))).toBe(true);
+    const store = await t.query(internal.close.publicStore, { slug: "loja-a" });
+    expect(store?.items.find((row) => row.id === publicId)?.availability).toBe("acabou");
+  });
+
+  it("checkout aberto reserva estoque só até expirar ou cancelar", async () => {
+    const { t, ids, as } = await setup();
+    const item = await as(ids.userA).mutation(api.catalog.upsert, {
+      businessId: ids.bizA,
+      name: "Batata da casa",
+      priceCents: 1800,
+      availability: "disponivel",
+      stockQuantity: 2,
+    });
+    const publicId = await publicIdOf(as, ids.userA, ids.bizA, item.itemId);
+    const first = await t.mutation(internal.close.insertPublicOrder, {
+      slug: "loja-a",
+      itemId: publicId,
+      quantity: 2,
+    });
+    await expect(
+      t.mutation(internal.close.insertPublicOrder, {
+        slug: "loja-a",
+        itemId: publicId,
+        quantity: 1,
+      }),
+    ).rejects.toThrow(/reservado|livres|insuficiente/i);
+    await t.mutation(internal.close.markExpired, { orderId: first._id });
+    const second = await t.mutation(internal.close.insertPublicOrder, {
+      slug: "loja-a",
+      itemId: publicId,
+      quantity: 1,
+    });
+    expect(second.catalogItemId).toBe(item.itemId);
+  });
+
+
+});

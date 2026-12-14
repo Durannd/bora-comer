@@ -2,6 +2,7 @@ import { authTables } from "@convex-dev/auth/server";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { aspectValidator } from "./lib/slides";
+import { commerceTables } from "./tables/commerce";
 import { growthTables } from "./tables/growth";
 import { oauthTables } from "./tables/oauth";
 import { opsTables } from "./tables/ops";
@@ -102,11 +103,21 @@ export default defineSchema({
     profilePending: v.optional(v.any()),
     publicPageActive: v.optional(v.boolean()),
     publicSlug: v.optional(v.string()),
+    salesWallet: v.optional(
+      v.object({
+        address: v.string(),
+        cluster: v.union(v.literal("mainnet"), v.literal("devnet")),
+        connectedBy: v.union(v.literal("manual"), v.literal("wallet")),
+        updatedAt: v.number(),
+      }),
+    ),
     createdBy: v.optional(v.id("users")),
     createdAt: v.optional(v.number()),
   })
     .index("by_slug", ["slug"])
-    .index("by_demo", ["isDemo"]),
+    .index("by_demo", ["isDemo"])
+    // EXCEÇÃO documentada: slug público só é usado quando publicPageActive=true.
+    .index("by_public_slug", ["publicSlug"]),
 
   competitors: defineTable({
     businessId: v.id("businesses"),
@@ -461,7 +472,7 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_business", ["businessId", "createdAt"]),
 
-  // Copiloto Boca: conversas do dono com o assistente (function calling sobre os dados do app).
+  // Copiloto Ravi: conversas do dono com o assistente (function calling sobre os dados do app).
   // Cada conversa é de um usuário dentro de um negócio (convidados da demo não leem a conversa uns dos outros).
   chatThreads: defineTable({
     businessId: v.id("businesses"),
@@ -625,6 +636,9 @@ export default defineSchema({
     ),
     warnings: v.optional(v.array(v.string())),
   }).index("by_business", ["businessId", "at"]),
+
+  // Ravi Close: catálogo vivo, checkout Solana, atribuição e conversa do comprador.
+  ...commerceTables,
 
   // Agente B: links rastreados, alertas e lotes de aprovação (convex/tables/growth.ts).
   ...growthTables,

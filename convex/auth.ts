@@ -31,9 +31,9 @@ const MagicLink = Email({
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        from: process.env.RESEND_FROM || "Boca a Boca <onboarding@resend.dev>",
+        from: process.env.RESEND_FROM || "Ravi <onboarding@resend.dev>",
         to: [email],
-        subject: "Seu link de acesso ao Boca a Boca",
+        subject: "Seu link de acesso ao Ravi",
         html: magicLinkHtml(url, LINK_MAX_AGE_S / 60),
         text: magicLinkText(url, LINK_MAX_AGE_S / 60),
       }),

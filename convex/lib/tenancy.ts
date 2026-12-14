@@ -82,6 +82,13 @@ export function requireRole(tenant: Pick<Tenant, "role">, roles?: Role[]): void 
   if (roles && !roles.includes(tenant.role)) throw new ConvexError(ROLE_DENIED[tenant.role]);
 }
 
+/** Demo pública não tem dono: o convidado pode experimentar operação; em negócio real continua só equipe/dono. */
+export function requireStaffOrDemo(tenant: Pick<Tenant, "role" | "business">): void {
+  if (STAFF.includes(tenant.role)) return;
+  if (tenant.role === "convidado" && tenant.business.isDemo) return;
+  throw new ConvexError(ROLE_DENIED[tenant.role]);
+}
+
 /** Guarda de id cruzado: o documento precisa existir e ser do negócio verificado. */
 export async function requireOwned<T extends TenantTable>(
   ctx: DbCtx,

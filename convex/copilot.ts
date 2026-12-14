@@ -1,4 +1,4 @@
-// Copiloto Boca: chat do dono com function calling (Gemini) sobre os dados do app.
+// Copiloto Ravi: chat do dono com function calling (Gemini) sobre os dados do app.
 // Leitura executa direto; escrita só vira proposta (cartão) e executa em confirmAction.
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
@@ -6,6 +6,8 @@ import { internalAction, internalMutation, internalQuery, type ActionCtx, type M
 import type { DataModel, Doc, Id } from "./_generated/dataModel";
 import type { GenericDatabaseReader } from "convex/server";
 import { listActions } from "./actions";
+import { applyCatalogFact, bestCatalogMatch, listCatalog } from "./catalog";
+import { createCheckoutForItem } from "./close";
 import { listData as listCompetitors } from "./competitors";
 import { workSavedData } from "./impact";
 import { listData as listInsights } from "./insights";
@@ -145,7 +147,7 @@ export const send = tenantMutation({
 });
 
 /** Só a base de conhecimento é restrita à equipe (igual à tela Negócio); o resto segue a UI normal. */
-const STAFF_TOOLS = new Set(["adicionar_conhecimento"]);
+const STAFF_TOOLS = new Set(["adicionar_conhecimento", "atualizar_catalogo", "criar_checkout"]);
 const STAFF_ONLY_MESSAGE = "na demo pública a base de conhecimento fica bloqueada; crie sua conta para editar a do seu negócio";
 
 /**
@@ -186,7 +188,8 @@ export const confirmAction = authedMutation({
     let result: string;
     try {
       // Toda falha acontece ANTES da primeira escrita (validação, trava, orçamento): capturar é seguro.
-      if (STAFF_TOOLS.has(pending.tool) && !STAFF.includes(tenant.role)) throw new ConvexError(STAFF_ONLY_MESSAGE);
+      const demoCloseTool = tenant.business.isDemo && tenant.role === "convidado" && (pending.tool === "atualizar_catalogo" || pending.tool === "criar_checkout");
+      if (STAFF_TOOLS.has(pending.tool) && !STAFF.includes(tenant.role) && !demoCloseTool) throw new ConvexError(STAFF_ONLY_MESSAGE);
       result = await executeWrite(ctx, tenant.businessId, tenant.role, pending.tool, parseArgs(pending.args), tenant.userId);
     } catch (error) {
       const reason = error instanceof ConvexError ? String(error.data) : "Não consegui concluir a ação agora. Tente de novo em instantes.";
@@ -218,6 +221,36 @@ const KNOWLEDGE_LABEL: Record<string, string> = { oferta: "oferta", fato: "fato"
 
 type DbReader = GenericDatabaseReader<DataModel>;
 
+async function catalogRowsFor(db: DbReader, businessId: Id<"businesses">): Promise<Doc<"catalogItems">[]> {
+  return db
+    .query("catalogItems")
+    .withIndex("by_business_updated", (q) => q.eq("businessId", businessId))
+    .take(200);
+}
+
+async function catalogItemFromArgs(
+  db: DbReader,
+  businessId: Id<"businesses">,
+  args: Record<string, unknown>,
+): Promise<Doc<"catalogItems"> | null> {
+  const rows = await catalogRowsFor(db, businessId);
+  const rawId = typeof args.item_id === "string" ? args.item_id : "";
+  const id = rawId ? db.normalizeId("catalogItems", rawId) : null;
+  if (id) {
+    const found = await db.get(id);
+    if (found?.businessId === businessId) return found;
+  }
+  const name = typeof args.nome === "string" ? args.nome : "";
+  return name ? bestCatalogMatch(rows, name) : null;
+}
+
+function reaisToCents(value: unknown, label: string): number | undefined | { erro: string } {
+  if (value === undefined || value === null || value === "") return undefined;
+  const n = typeof value === "number" ? value : Number(String(value).replace(",", "."));
+  if (!Number.isFinite(n) || n < 0 || n > 1000000) return { erro: `${label} inválido` };
+  return Math.round(n * 100);
+}
+
 /** Confere a proposta contra o banco e devolve o rótulo construído pelo servidor (nunca texto do modelo). */
 async function describeWrite(
   db: DbReader,
@@ -229,7 +262,11 @@ async function describeWrite(
 ): Promise<{ label: string; args: Record<string, unknown> } | { erro: string; final?: boolean }> {
   const s = (k: string) => (typeof args[k] === "string" ? (args[k] as string).trim() : "");
   // Papel conferido na proposta E na confirmação (o modelo nunca escolhe o negócio nem o papel).
-  if (STAFF_TOOLS.has(tool) && !STAFF.includes(role)) return { erro: STAFF_ONLY_MESSAGE, final: true };
+  // Na demo pública não existe dono: catálogo/checkout do Ravi Close ficam abertos para o convidado testar;
+  // base de conhecimento continua bloqueada. Em negócio real, STAFF vale para todos.
+  const business = await db.get(businessId);
+  const demoCloseTool = business?.isDemo && role === "convidado" && (tool === "atualizar_catalogo" || tool === "criar_checkout");
+  if (STAFF_TOOLS.has(tool) && !STAFF.includes(role) && !demoCloseTool) return { erro: STAFF_ONLY_MESSAGE, final: true };
   switch (tool) {
     case "marcar_acao_feita": {
       const id = db.normalizeId("actions", s("acao_id"));
@@ -308,6 +345,62 @@ async function describeWrite(
       if (!(tipo in KNOWLEDGE_LABEL)) return { erro: "tipo inválido (oferta, fato, nao_fazer, historia)" };
       if (!texto) return { erro: "texto vazio" };
       return { label: `Adicionar à base de conhecimento (${KNOWLEDGE_LABEL[tipo]}): “${texto}”`, args: { tipo, texto } };
+    }
+    case "atualizar_catalogo": {
+      const nome = s("nome").slice(0, 90);
+      if (!nome) return { erro: "nome do item vazio" };
+      const tipoRaw = s("tipo");
+      const tipo = tipoRaw === "servico" ? "servico" : tipoRaw === "produto" ? "produto" : undefined;
+      const disponibilidadeRaw = s("disponibilidade");
+      const disponibilidade = ["disponivel", "acabou", "pausado"].includes(disponibilidadeRaw)
+        ? (disponibilidadeRaw as "disponivel" | "acabou" | "pausado")
+        : undefined;
+      const preco = reaisToCents(args.preco_reais, "preço");
+      if (preco && typeof preco === "object") return { erro: preco.erro };
+      const sinal = reaisToCents(args.sinal_reais, "sinal");
+      if (sinal && typeof sinal === "object") return { erro: sinal.erro };
+      const estoque = args.estoque === undefined ? undefined : Math.round(Number(args.estoque));
+      if (estoque !== undefined && (!Number.isFinite(estoque) || estoque < 0 || estoque > 100000)) return { erro: "estoque inválido" };
+      const descricao = s("descricao").slice(0, 320) || undefined;
+      const observacao = s("observacao").slice(0, 240) || undefined;
+      if (preco === undefined && sinal === undefined && estoque === undefined && !disponibilidade && !descricao)
+        return { erro: "faltou o que mudou: preço, estoque, disponibilidade, sinal ou descrição" };
+      const existing = await catalogItemFromArgs(db, businessId, { nome });
+      const out = {
+        nome: existing?.name ?? nome,
+        ...(tipo ? { tipo } : {}),
+        ...(preco !== undefined ? { preco_centavos: preco } : {}),
+        ...(sinal !== undefined ? { sinal_centavos: sinal } : {}),
+        ...(estoque !== undefined ? { estoque } : {}),
+        ...(disponibilidade ? { disponibilidade } : {}),
+        ...(descricao ? { descricao } : {}),
+        ...(observacao ? { observacao } : {}),
+      };
+      const changes = [
+        preco !== undefined ? `preço R$ ${(preco / 100).toFixed(2).replace(".", ",")}` : "",
+        sinal !== undefined ? `sinal R$ ${(sinal / 100).toFixed(2).replace(".", ",")}` : "",
+        estoque !== undefined ? `estoque ${estoque}` : "",
+        disponibilidade ? `disponibilidade ${disponibilidade === "disponivel" ? "disponível" : disponibilidade}` : "",
+        descricao ? "descrição atualizada" : "",
+      ].filter(Boolean);
+      return { label: `${existing ? "Atualizar" : "Criar"} no catálogo: “${short(out.nome, 90)}” — ${changes.join("; ")}`, args: out };
+    }
+    case "criar_checkout": {
+      const item = await catalogItemFromArgs(db, businessId, args);
+      if (!item) return { erro: "item não encontrado; consulte catalogo_vivo e use o nome ou id retornado" };
+      if (!item.active || item.availability !== "disponivel") return { erro: `“${item.name}” não está disponível agora` };
+      if (!item.priceCents) return { erro: `“${item.name}” está sem preço cadastrado` };
+      const business = await db.get(businessId);
+      if (!business?.salesWallet) return { erro: "a carteira Solana do negócio ainda não está conectada em Vendas", final: true };
+      const quantidade = Math.max(1, Math.min(20, Math.round(Number(args.quantidade ?? 1))));
+      if (item.stockQuantity !== undefined && item.stockQuantity < quantidade) return { erro: `estoque insuficiente: restam ${item.stockQuantity}` };
+      const cobranca = args.cobranca === "sinal" && item.depositCents ? "sinal" : "total";
+      const origem = s("origem").slice(0, 40) || "copiloto";
+      const cents = cobranca === "sinal" ? item.depositCents! * quantidade : item.priceCents * quantidade;
+      return {
+        label: `Criar checkout de ${quantidade} × “${short(item.name, 80)}” por R$ ${(cents / 100).toFixed(2).replace(".", ",")} em USDC na Solana`,
+        args: { item_id: item._id, quantidade, cobranca, origem },
+      };
     }
     case "adicionar_ao_plano": {
       const id = db.normalizeId("visibilityRuns", s("medicao_id"));
@@ -398,6 +491,36 @@ async function executeWrite(
         createdAt: Date.now(),
       });
       return "item adicionado à base de conhecimento";
+    }
+    case "atualizar_catalogo": {
+      const result = await applyCatalogFact(ctx, {
+        businessId,
+        userId,
+        actor: "copilot",
+        name: args.nome as string,
+        kind: args.tipo as "produto" | "servico" | undefined,
+        priceCents: args.preco_centavos as number | undefined,
+        depositCents: args.sinal_centavos as number | undefined,
+        stockQuantity: args.estoque as number | undefined,
+        availability: args.disponibilidade as "disponivel" | "acabou" | "pausado" | undefined,
+        description: args.descricao as string | undefined,
+        eventText: (args.observacao as string | undefined) ?? `Atualização de ${args.nome} informada pelo dono`,
+      });
+      return result.created ? `item criado no catálogo vivo: ${result.item.name}` : `catálogo vivo atualizado: ${result.item.name}`;
+    }
+    case "criar_checkout": {
+      const item = await ctx.db.get(args.item_id as Id<"catalogItems">);
+      const business = await ctx.db.get(businessId);
+      if (!item || item.businessId !== businessId || !business) throw new ConvexError("item não encontrado");
+      const order = await createCheckoutForItem(ctx, {
+        business,
+        item,
+        quantity: args.quantidade as number,
+        chargeType: args.cobranca as "total" | "sinal",
+        sourceChannel: args.origem as string,
+        createdBy: userId,
+      });
+      return `checkout criado em /checkout/${order.code}; a cotação CoinGecko e o QR ficam prontos em instantes`;
     }
     case "adicionar_ao_plano": {
       const run = (await ctx.db.get(args.medicao_id as Id<"visibilityRuns">))!;
@@ -566,6 +689,7 @@ const READERS = {
   workSaved: (ctx: QueryCtx, b: Id<"businesses">) => workSavedData(ctx, b),
   recentWork: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => recentWorkData(ctx, b, v.userId),
   diary: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => diaryFor(ctx, b, v),
+  catalog: (ctx: QueryCtx, b: Id<"businesses">) => listCatalog(ctx, b, false),
 } as const;
 type ReaderName = keyof typeof READERS;
 type ReaderResult<K extends ReaderName> = Awaited<ReturnType<(typeof READERS)[K]>>;
@@ -909,6 +1033,27 @@ async function runReadTool(ctx: ActionCtx, threadId: Id<"chatThreads">, name: st
         clima: tags.clima ?? null,
         regra: "promova o que está disponível; NUNCA sugira promover o que acabou",
         textos: rows.slice(-5).map((e) => ({ tipo: e.kind, texto: short(e.text, 240) })),
+      };
+    }
+    case "catalogo_vivo": {
+      const rows: Doc<"catalogItems">[] = await read("catalog");
+      const { slice, ...meta } = paginate(rows, args, 15);
+      return {
+        ...meta,
+        regra: "estes são os únicos fatos atuais de preço/estoque/disponibilidade; se algo não está aqui, não afirme",
+        itens: slice.map((item) => ({
+          id: item._id,
+          nome: item.name,
+          tipo: item.kind,
+          descricao: short(item.description ?? "", 180) || null,
+          preco: item.priceCents === undefined ? null : `R$ ${(item.priceCents / 100).toFixed(2).replace(".", ",")}`,
+          preco_centavos: item.priceCents ?? null,
+          unidade: item.unit ?? null,
+          disponibilidade: item.availability,
+          estoque: item.stockQuantity ?? null,
+          sinal_centavos: item.depositCents ?? null,
+          duracao_minutos: item.durationMinutes ?? null,
+        })),
       };
     }
     case "economia_de_trabalho": {

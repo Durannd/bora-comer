@@ -7,7 +7,7 @@ import { CODE_RE } from "@/convex/lib/clicks";
 import { callConvex } from "@/lib/links-server";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Restaurante de exemplo · Boca a Boca", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Restaurante de exemplo · Ravi", robots: { index: false, follow: false } };
 
 type Preview = { businessName: string; message: string } | null;
 
@@ -25,7 +25,7 @@ export default async function ExemploPage({ params }: { params: Promise<{ code: 
   return (
     <main className="bg-background text-foreground flex min-h-dvh items-center justify-center px-4 py-10">
       <div className="bg-card w-full max-w-md rounded-3xl border p-6 shadow-sm">
-        <p className="text-ember text-xs font-semibold tracking-widest uppercase">Boca a Boca · exemplo</p>
+        <p className="text-ember text-xs font-semibold tracking-widest uppercase">Ravi · exemplo</p>
         <h1 className="font-display mt-2 text-2xl leading-tight">{data.businessName} é um restaurante de exemplo</h1>
         <p className="text-muted-foreground mt-3 text-[15px] leading-relaxed">
           Num negócio real, aqui abriria o WhatsApp da casa com esta mensagem pronta:
@@ -40,7 +40,7 @@ export default async function ExemploPage({ params }: { params: Promise<{ code: 
           Não guardamos seu IP nem usamos cookie: contamos o clique com um código anônimo que muda todo dia.
         </p>
         <Link href="/" className="text-ember mt-5 inline-block text-sm font-medium hover:underline">
-          Conhecer o Boca a Boca →
+          Conhecer o Ravi →
         </Link>
       </div>
     </main>

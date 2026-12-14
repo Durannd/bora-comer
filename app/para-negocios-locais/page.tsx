@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { siteUrl } from "@/lib/site-url";
 
-const pageTitle = "Marketing local para restaurantes, lojas e serviços | Boca a Boca";
+const pageTitle = "Marketing local para restaurantes, lojas e serviços | Ravi";
 const pageDescription =
   "Junte avaliações, comentários, tendências e a mídia real do seu negócio. Agentes de IA preparam respostas, plano da semana e posts para você revisar e aprovar.";
 
@@ -109,7 +109,7 @@ const jsonLd = {
   "@graph": [
     {
       "@type": "SoftwareApplication",
-      name: "Boca a Boca",
+      name: "Ravi",
       applicationCategory: "BusinessApplication",
       operatingSystem: "Web",
       inLanguage: "pt-BR",
@@ -140,9 +140,9 @@ export default function ParaNegociosLocaisPage() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
 
       <header className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5 sm:px-8">
-        <Link href="/" className="flex items-center gap-2" aria-label="Ir para a página inicial do Boca a Boca">
-          <span className="bg-mustard grid size-9 place-items-center rounded-full text-lg font-bold text-stone-900">“</span>
-          <span className="font-display text-2xl tracking-tight">Boca a Boca</span>
+        <Link href="/" className="flex items-center gap-2" aria-label="Ir para a página inicial do Ravi">
+          <span className="bg-mustard grid size-9 place-items-center rounded-full text-lg font-bold text-stone-900">R</span>
+          <span className="font-display text-2xl tracking-tight">Ravi</span>
         </Link>
         <nav className="flex items-center gap-3 text-sm">
           <Link href={demoHref} className="text-muted-foreground hover:text-foreground hidden sm:inline">
@@ -161,7 +161,7 @@ export default function ParaNegociosLocaisPage() {
             Transforme o que os clientes falam de você na próxima ação de marketing.
           </h1>
           <p className="text-muted-foreground mt-5 max-w-2xl text-lg leading-relaxed">
-            O Boca a Boca junta avaliações, comentários, tendências e a mídia real do seu negócio. Agentes de IA preparam respostas,
+            O Ravi junta avaliações, comentários, tendências e a mídia real do seu negócio. Agentes de IA preparam respostas,
             plano da semana e posts para você revisar — nada sai sem a sua aprovação.
           </p>
           <div className="mt-7 flex flex-col gap-3 sm:flex-row">

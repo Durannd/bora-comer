@@ -28,7 +28,18 @@ export async function profileTextFor(db: GenericDatabaseReader<DataModel>, busin
     .query("knowledge")
     .withIndex("by_business", (q) => q.eq("businessId", businessId))
     .collect();
-  return profileTextOf(business, knowledge);
+  const catalogRows = await db
+    .query("catalogItems")
+    .withIndex("by_business_active", (q) => q.eq("businessId", businessId).eq("active", true))
+    .collect();
+  const catalogText = catalogRows.slice(0, 40)
+    .map((item) => {
+      const price = item.priceCents === undefined ? "preço não informado" : `preço R$ ${(item.priceCents / 100).toFixed(2)}`;
+      const stock = item.stockQuantity === undefined ? "" : ` estoque ${item.stockQuantity}`;
+      return `${item.name}: ${price}, ${item.availability}.${stock} ${item.depositCents ? `sinal R$ ${(item.depositCents / 100).toFixed(2)}.` : ""}`;
+    })
+    .join(" ");
+  return `${profileTextOf(business, knowledge)} ${catalogText}`;
 }
 
 /** Negócio pelo slug (padrão: a demo) — só se quem pergunta for membro dele; senão null. */

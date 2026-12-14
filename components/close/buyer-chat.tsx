@@ -1,0 +1,322 @@
+"use client";
+
+import { ChevronDown, Loader2, MessageCircle, SendHorizontal } from "lucide-react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import type { BuyerConversation, BuyerMessage, BuyerMessageResult } from "@/lib/close-types";
+import { cn } from "@/lib/utils";
+
+export type CloseOrderContext = {
+  slug?: string;
+  sessionToken?: string;
+};
+
+export function closeBuyerSessionKey(slug: string): string {
+  return `ravi-close:v1:buyer-session:${slug}`;
+}
+
+export function closeOrderContextKey(code: string): string {
+  return `ravi-close:v1:order-context:${code}`;
+}
+
+function storageGet(key: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function storageSet(key: string, value: string) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Navegador em modo restrito: a conversa continua nesta aba, só não fica retomável.
+  }
+}
+
+export function readBuyerSessionToken(slug: string): string | null {
+  const token = storageGet(closeBuyerSessionKey(slug))?.trim();
+  return token || null;
+}
+
+export function rememberBuyerSession(slug: string, sessionToken: string) {
+  const token = sessionToken.trim();
+  if (token) storageSet(closeBuyerSessionKey(slug), token);
+}
+
+export function readOrderContext(code: string): CloseOrderContext | null {
+  const raw = storageGet(closeOrderContextKey(code));
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<CloseOrderContext>;
+    const context: CloseOrderContext = {
+      slug: typeof parsed.slug === "string" && parsed.slug.trim() ? parsed.slug : undefined,
+      sessionToken: typeof parsed.sessionToken === "string" && parsed.sessionToken.trim() ? parsed.sessionToken : undefined,
+    };
+    return context.slug || context.sessionToken ? context : null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberOrderContext(code: string, context: CloseOrderContext) {
+  const previous = readOrderContext(code) ?? {};
+  const next: CloseOrderContext = {
+    slug: context.slug ?? previous.slug,
+    sessionToken: context.sessionToken ?? previous.sessionToken,
+  };
+  if (!next.slug && !next.sessionToken) return;
+  storageSet(closeOrderContextKey(code), JSON.stringify(next));
+}
+
+function isConversation(value: unknown): value is BuyerConversation {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Partial<BuyerConversation>;
+  return typeof candidate.sessionToken === "string" && Array.isArray(candidate.messages);
+}
+
+function isMessageResult(value: unknown): value is BuyerMessageResult {
+  return Boolean(value && typeof value === "object" && typeof (value as { ok?: unknown }).ok === "boolean");
+}
+
+function errorFromBody(value: unknown): string | null {
+  if (!value || typeof value !== "object") return null;
+  const message = (value as { error?: unknown }).error;
+  return typeof message === "string" && message.trim() ? message : null;
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+type BuyerChatProps = {
+  slug: string;
+  itemId?: string;
+  sessionToken?: string;
+  orderCode?: string;
+  title?: string;
+  description?: string;
+  defaultOpen?: boolean;
+  className?: string;
+};
+
+/**
+ * Assistente público do comprador. É deliberadamente limitado ao catálogo atual:
+ * preço, unidade, disponibilidade, estoque e características informadas pela loja.
+ */
+export function BuyerChat({
+  slug,
+  itemId,
+  sessionToken,
+  orderCode,
+  title = "Perguntar antes de comprar",
+  description = "O assistente responde só com fatos do catálogo atual: preço, unidade, estoque e disponibilidade. Ele não confirma pagamento nem reserva.",
+  defaultOpen = false,
+  className,
+}: BuyerChatProps) {
+  const inputId = useId();
+  const tokenStorageKey = closeBuyerSessionKey(slug);
+  const [token, setToken] = useState<string | null>(sessionToken ?? null);
+  const [messages, setMessages] = useState<BuyerMessage[]>([]);
+  const [historyOutcome, setHistoryOutcome] = useState<{ token: string; status: "done" | "error" } | null>(null);
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const logRef = useRef<HTMLDivElement | null>(null);
+  const messagesRef = useRef<BuyerMessage[]>([]);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  useEffect(() => {
+    if (sessionToken) {
+      rememberBuyerSession(slug, sessionToken);
+      return;
+    }
+    const timeout = window.setTimeout(() => {
+      const stored = storageGet(tokenStorageKey)?.trim();
+      if (stored) setToken((current) => current ?? stored);
+    }, 0);
+    return () => window.clearTimeout(timeout);
+  }, [sessionToken, slug, tokenStorageKey]);
+
+  useEffect(() => {
+    if (!token) return;
+    let alive = true;
+    fetch(`/api/close/conversation?session=${encodeURIComponent(token)}`, { cache: "no-store" })
+      .then(async (response) => {
+        const body = await readJson(response);
+        if (!alive) return;
+        if (!response.ok) {
+          setHistoryOutcome({ token, status: "error" });
+          setError("Não foi possível retomar a conversa anterior. Você ainda pode perguntar de novo.");
+          return;
+        }
+        if (!isConversation(body)) {
+          setHistoryOutcome({ token, status: "done" });
+          return;
+        }
+        // Se a pessoa já enviou algo antes da retomada terminar, a resposta mais nova vence.
+        if (body.sessionToken === token && messagesRef.current.length === 0) setMessages(body.messages);
+        setHistoryOutcome({ token, status: "done" });
+      })
+      .catch(() => {
+        if (!alive) return;
+        setHistoryOutcome({ token, status: "error" });
+        setError("Não foi possível retomar a conversa anterior. Você ainda pode perguntar de novo.");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [token]);
+
+  useEffect(() => {
+    const log = logRef.current;
+    if (log) log.scrollTop = log.scrollHeight;
+  }, [messages, sending]);
+
+  const loadingHistory = Boolean(token && messages.length === 0 && historyOutcome?.token !== token);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const content = text.trim();
+    if (!content || sending) return;
+
+    setSending(true);
+    setError(null);
+    setText("");
+    setMessages((current) => [...current, { role: "user", content, status: "ok", createdAt: Date.now() }]);
+
+    try {
+      const response = await fetch("/api/close/message", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slug, sessionToken: token ?? undefined, itemId, orderCode, text: content }),
+      });
+      const body = await readJson(response);
+      if (!response.ok) throw new Error("O assistente não respondeu agora. Tente de novo em instantes.");
+      if (!isMessageResult(body) || !body.ok) {
+        throw new Error(errorFromBody(body) ?? "O assistente não respondeu agora.");
+      }
+
+      const nextToken = body.conversation.sessionToken.trim();
+      if (nextToken) {
+        rememberBuyerSession(slug, nextToken);
+        if (orderCode) rememberOrderContext(orderCode, { slug, sessionToken: nextToken });
+        setToken(nextToken);
+      }
+      setMessages(body.conversation.messages);
+    } catch (cause) {
+      setError(cause instanceof Error && cause.message ? cause.message : "O assistente não respondeu agora.");
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          content: "Não consegui responder neste momento. Tente enviar de novo em instantes.",
+          status: "erro",
+          createdAt: Date.now(),
+        },
+      ]);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <details open={defaultOpen} className={cn("group overflow-hidden rounded-3xl border bg-card shadow-sm open:shadow-md", className)}>
+      <summary className="flex cursor-pointer list-none items-center gap-3 p-4 select-none [&::-webkit-details-marker]:hidden">
+        <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-ember-soft text-ember" aria-hidden="true">
+          <MessageCircle className="size-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">{title}</span>
+          <span className="text-muted-foreground mt-0.5 block text-xs leading-relaxed">Pergunte sobre o catálogo antes de fechar o pedido.</span>
+        </span>
+        <ChevronDown className="text-muted-foreground size-4 shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+      </summary>
+
+      <div className="border-t px-4 py-4">
+        <p className="rounded-2xl bg-secondary/70 px-3 py-2 text-xs leading-relaxed text-muted-foreground">{description}</p>
+        <noscript>
+          <p className="mt-2 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+            O catálogo da página fica visível sem JavaScript; para conversar com o assistente é preciso ativá-lo.
+          </p>
+        </noscript>
+
+        <div ref={logRef} role="log" aria-live="polite" aria-busy={sending} aria-label="Conversa com o assistente da loja" className="scrollbar-thin mt-3 max-h-72 space-y-3 overflow-y-auto pr-1">
+          {loadingHistory && (
+            <div className="text-muted-foreground flex items-center gap-2 rounded-2xl border border-dashed p-3 text-sm">
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Retomando conversa anterior…
+            </div>
+          )}
+          {!loadingHistory && messages.length === 0 && !sending && (
+            <div className="rounded-2xl border border-dashed p-3 text-sm text-muted-foreground">
+              Ainda não há mensagens por aqui. Exemplo: “Este item está disponível hoje?” ou “Qual é o valor do sinal?”
+            </div>
+          )}
+          <ol className="space-y-3">
+            {messages.map((message, index) => {
+              const mine = message.role === "user";
+              return (
+                <li key={`${message.createdAt}-${index}`} className={cn("flex", mine ? "justify-end" : "justify-start")}>
+                  <div
+                    className={cn(
+                      "max-w-[86%] rounded-2xl px-3 py-2 text-sm leading-relaxed shadow-sm",
+                      mine ? "rounded-br-md bg-primary text-primary-foreground" : "rounded-bl-md bg-secondary text-secondary-foreground",
+                      message.status === "erro" && "border border-red-200 bg-red-50 text-red-950",
+                    )}
+                  >
+                    <span className="sr-only">{mine ? "Você: " : "Assistente: "}</span>
+                    <p className="whitespace-pre-wrap">{message.content}</p>
+                    {message.status === "gerando" && <span className="mt-1 block text-xs opacity-75">gerando resposta…</span>}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+          {sending && (
+            <div className="text-muted-foreground flex items-center gap-2 text-sm" aria-live="polite">
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Consultando o catálogo atual…
+            </div>
+          )}
+        </div>
+
+        {error && (
+          <p className="mt-3 rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-950" role="alert">
+            {error}
+          </p>
+        )}
+
+        <form onSubmit={submit} className="mt-3 flex items-end gap-2">
+          <div className="min-w-0 flex-1">
+            <label htmlFor={inputId} className="sr-only">
+              Escreva sua pergunta sobre o catálogo
+            </label>
+            <Textarea
+              id={inputId}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              placeholder="Escreva sua pergunta…"
+              maxLength={500}
+              rows={2}
+              disabled={sending}
+              className="max-h-32 min-h-11 resize-none rounded-2xl bg-white"
+            />
+          </div>
+          <Button type="submit" size="icon" className="size-11 rounded-2xl bg-ember text-white hover:bg-ember/90" disabled={sending || !text.trim()} aria-label="Enviar pergunta">
+            {sending ? <Loader2 className="animate-spin" /> : <SendHorizontal />}
+          </Button>
+        </form>
+      </div>
+    </details>
+  );
+}

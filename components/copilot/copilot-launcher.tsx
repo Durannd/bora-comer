@@ -36,15 +36,15 @@ export function CopilotLauncher() {
   return (
     <Link
       href="/copiloto"
-      aria-label="Perguntar ao Boca"
-      title="Perguntar ao Boca (copiloto)"
+      aria-label="Perguntar ao Ravi"
+      title="Perguntar ao Ravi (copiloto)"
       className={cn(
         "bg-ember fixed right-4 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 flex size-12 items-center justify-center gap-2 rounded-full text-sm sm:size-auto sm:px-4 sm:py-3 font-medium text-white shadow-lg transition-all duration-300 hover:scale-105 focus-visible:translate-y-0 focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none motion-reduce:transition-none md:right-6 md:bottom-6",
         hidden && "pointer-events-none translate-y-24 opacity-0",
       )}
     >
       <MessageCircle className="size-5" aria-hidden="true" />
-      <span className="hidden sm:inline">Perguntar ao Boca</span>
+      <span className="hidden sm:inline">Perguntar ao Ravi</span>
     </Link>
   );
 }

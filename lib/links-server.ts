@@ -19,7 +19,7 @@ export function clickSalt(): string | null {
   return process.env.CLICK_SALT || process.env.LINKS_SECRET || null;
 }
 
-export async function callConvex<T>(path: string, init: RequestInit): Promise<T> {
+export async function callConvex<T>(path: string, init: RequestInit, timeoutMs = 5000): Promise<T> {
   const site = convexSiteUrl();
   const secret = linksSecret();
   if (!site || !secret) throw new Error("links não configurados");
@@ -27,7 +27,7 @@ export async function callConvex<T>(path: string, init: RequestInit): Promise<T>
     ...init,
     headers: { ...(init.headers as Record<string, string>), "x-links-secret": secret, "Content-Type": "application/json" },
     cache: "no-store",
-    signal: AbortSignal.timeout(5000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) throw new Error(`convex ${res.status}`);
   return (await res.json()) as T;

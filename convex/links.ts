@@ -34,13 +34,14 @@ async function uniqueCode(ctx: QueryCtx): Promise<string> {
   throw new ConvexError("Não deu para gerar o link agora. Tente de novo.");
 }
 
-type NewLink = { origin: Doc<"trackedLinks">["origin"]; label: string; title?: string; postId?: Id<"posts">; actionId?: Id<"actions"> };
+type NewLink = { origin: Doc<"trackedLinks">["origin"]; label: string; title?: string; postId?: Id<"posts">; actionId?: Id<"actions">; target?: Doc<"trackedLinks">["target"] };
 
 /** Cria um link (com as travas: WhatsApp cadastrado, teto da demo, mensagem sem promessa inventada). */
 async function createLink(ctx: MutationCtx, tenant: Pick<Tenant, "business" | "userId">, input: NewLink): Promise<Doc<"trackedLinks">> {
   const business = tenant.business;
   const isDemo = Boolean(business.isDemo);
-  if (!isDemo && isPlaceholderPhone(business.ctas.whatsapp)) throw new ConvexError(NO_WHATSAPP);
+  const target = input.target ?? (isDemo ? "exemplo" : "whatsapp");
+  if (target === "whatsapp" && !isDemo && isPlaceholderPhone(business.ctas.whatsapp)) throw new ConvexError(NO_WHATSAPP);
   if (isDemo) {
     // Os links sobrevivem ao reset da demo (o QR da bio fica impresso), mas posts e ações ganham ids novos:
     // só conta o da bio e os que ainda apontam para um post/ação existente (órfão não ocupa vaga).
@@ -55,9 +56,9 @@ async function createLink(ctx: MutationCtx, tenant: Pick<Tenant, "business" | "u
     if (live >= DEMO_LINK_CAP) throw new ConvexError("A demo já tem links demais. Use os que já existem.");
   }
   const code = await uniqueCode(ctx);
-  let message = linkMessage({ origin: input.origin, title: input.title, code, businessType: businessTypeOf(business) });
+  let message = target === "loja" ? `Quero comprar direto na vitrine (ref ${code}).` : linkMessage({ origin: input.origin, title: input.title, code, businessType: businessTypeOf(business) });
   // A mensagem não pode prometer o que a casa não oferece (ex.: título com "promoção" sem oferta cadastrada).
-  if (inventedPromises(message, await profileText(ctx, business)).length) message = linkMessage({ origin: "bio", code, businessType: businessTypeOf(business) });
+  if (target !== "loja" && inventedPromises(message, await profileText(ctx, business)).length) message = linkMessage({ origin: "bio", code, businessType: businessTypeOf(business) });
   const id = await ctx.db.insert("trackedLinks", {
     businessId: business._id,
     code,
@@ -66,7 +67,7 @@ async function createLink(ctx: MutationCtx, tenant: Pick<Tenant, "business" | "u
     actionId: input.actionId,
     label: input.label.slice(0, 120),
     message,
-    target: isDemo ? "exemplo" : "whatsapp",
+    target,
     active: true,
     clicks: 0,
     createdBy: tenant.userId,
@@ -135,6 +136,21 @@ export const ensureBio = tenantMutation({
       .first();
     if (found) return publicLink(found);
     return publicLink(await createLink(ctx, ctx.tenant, { origin: "bio", label: "Link da bio" }));
+  },
+});
+
+/** Link rastreado da vitrine pública do Ravi Close. Não exige WhatsApp: o destino é a loja/checkout. */
+export const ensureStore = tenantMutation({
+  args: {},
+  handler: async (ctx, { businessId }) => {
+    if (!ctx.tenant.business.isDemo && ctx.tenant.role !== "dono") throw new ConvexError("Só o dono do negócio pode fazer isso.");
+    const found = await ctx.db
+      .query("trackedLinks")
+      .withIndex("by_business_origin", (q) => q.eq("businessId", businessId).eq("origin", "bio"))
+      .collect();
+    const existing = found.find((link) => link.target === "loja");
+    if (existing) return publicLink(existing);
+    return publicLink(await createLink(ctx, ctx.tenant, { origin: "bio", label: "Link da vitrine", target: "loja" }));
   },
 });
 
@@ -236,7 +252,12 @@ export const recordClick = internalMutation({
     const business = await ctx.db.get(link.businessId);
     if (!business) return { kind: "notfound" };
     let result: ClickResult;
-    if (business.isDemo) result = { kind: "exemplo" };
+    if (link.target === "loja") {
+      const slug = business.publicSlug ?? business.slug;
+      const base = (process.env.SITE_URL ?? "").replace(/\/$/, "");
+      const query = new URLSearchParams({ ref: link.code, utm_source: "ravi", utm_medium: "tracked_link", utm_campaign: link.code });
+      result = { kind: "redirect", url: `${base}/loja/${encodeURIComponent(slug)}?${query.toString()}` };
+    } else if (business.isDemo) result = { kind: "exemplo" };
     else {
       const dest = waUrl(business.ctas.whatsapp, link.message);
       if (dest.kind !== "whatsapp") return { kind: "notfound" };

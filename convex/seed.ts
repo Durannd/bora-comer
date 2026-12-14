@@ -151,6 +151,12 @@ const DEMO_TABLES = [
   "seoChecks",
   "socialSnapshots",
   "workOrders",
+  "catalogItems",
+  "catalogEvents",
+  "salesOrders",
+  "salesOrderEvents",
+  "salesConversations",
+  "salesMessages",
 ] as const;
 
 export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
@@ -176,10 +182,21 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
         .withIndex("by_business", (q) => q.eq("businessId", id))
         .collect();
       for (const p of posts) for (const sid of p.slideImages ?? []) await ctx.storage.delete(sid).catch(() => undefined);
+      const tenantIndexes: Record<string, string> = {
+        catalogItems: "by_business_updated",
+        catalogEvents: "by_business_day",
+        salesOrders: "by_business_created",
+        salesOrderEvents: "by_business_at",
+        salesConversations: "by_business_updated",
+        salesMessages: "by_business_created",
+      };
       for (const table of DEMO_TABLES) {
-        const rows = await ctx.db
+        const indexName = tenantIndexes[table] ?? "by_business";
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- varredura dinâmica das tabelas tenant da demo
+        const rows = await (ctx.db as any)
           .query(table)
-          .withIndex("by_business", (q) => q.eq("businessId", id))
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- o índice muda conforme a tabela
+          .withIndex(indexName, (q: any) => q.eq("businessId", id))
           .collect();
         for (const row of rows) await ctx.db.delete(row._id);
       }
@@ -217,6 +234,14 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
       menuHighlights: ["Smash duplo", "Burger de costela", "Batata rústica", "Milkshake de doce de leite", "Pão brioche da casa"],
       ctas: { whatsapp: "+55 41 99999-0000", ifood: "https://www.ifood.com.br/", instagram: "@boracomer.cwb" },
       goal: "Aumentar pedidos diretos pelo WhatsApp (sem comissão) e subir a nota do iFood para 4,5",
+      publicSlug: DEMO_SLUG,
+      publicPageActive: true,
+      salesWallet: {
+        address: "Gv7kWrFVQULt5Uze8earpV751Gqo5UoyHwMjTHvG7by7",
+        cluster: "devnet" as const,
+        connectedBy: "manual" as const,
+        updatedAt: now,
+      },
     };
     let businessId: Id<"businesses">;
     if (existing) {
@@ -283,6 +308,26 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
       { kind: "historia", text: "Começou em 2022 como food truck na Praça 29 de Março, no Mercês" },
     ];
     for (const k of knowledge) await ctx.db.insert("knowledge", { businessId, ...k, createdAt: now });
+
+    // Catálogo vivo usado pelo Ravi Close: fatos comerciais atuais, separados das promessas de marketing.
+    const catalogSeed = [
+      { name: "Smash duplo", kind: "produto" as const, description: "Dois smashs, queijo, picles e molho da casa no brioche.", priceCents: 3200, unit: "un", availability: "disponivel" as const, stockQuantity: 24 },
+      { name: "Burger de costela", kind: "produto" as const, description: "Costela desfiada, queijo e maionese defumada.", priceCents: 4200, unit: "un", availability: "disponivel" as const, stockQuantity: 16 },
+      { name: "Batata rústica", kind: "produto" as const, description: "Porção crocante com sal de páprica.", priceCents: 1800, unit: "porção", availability: "disponivel" as const, stockQuantity: 30 },
+      { name: "Milkshake de doce de leite", kind: "produto" as const, description: "Milkshake cremoso com doce de leite artesanal.", priceCents: 2200, unit: "400 ml", availability: "disponivel" as const, stockQuantity: 12 },
+      { name: "Burger vegetariano", kind: "produto" as const, description: "Burger de grão-de-bico com queijo e maionese da casa.", priceCents: 3400, unit: "un", availability: "acabou" as const, stockQuantity: 0 },
+    ];
+    for (const item of catalogSeed) {
+      await ctx.db.insert("catalogItems", {
+        businessId,
+        ...item,
+        currency: "BRL",
+        source: "seed",
+        active: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
 
     // Histórico de posts já publicados, com métricas, para o loop de aprendizado ter base desde o início.
     const HISTORY = [

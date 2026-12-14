@@ -1,0 +1,977 @@
+// Ravi Close: checkout Solana Pay, cotação CoinGecko, confirmação onchain e atribuição.
+// Não há custódia nem chave privada: o endereço do negócio é público e o pagamento vai direto para ele.
+import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from "./_generated/server";
+import { brDay } from "./lib/clicks";
+import { paymentPriceBrl } from "./lib/coingecko";
+import { cleanToken } from "./lib/funnel";
+import { ensureCatalogPublicIds } from "./catalog";
+import { insertFunnelEvent } from "./funnel";
+import {
+  isSolanaAddress,
+  newReferenceKey,
+  solanaPayUrl,
+  usdcMint,
+  validatePaymentTransaction,
+  type SolanaCluster,
+  type PaymentToken,
+} from "./lib/solana";
+import { OWNER, requireOwned, requireStaffOrDemo, tenantMutation, tenantQuery } from "./lib/tenancy";
+
+const ORDER_TTL_MS = 20 * 60 * 1000;
+const QUOTE_TTL_MS = 10 * 60 * 1000;
+const PRICE_CACHE_MS = 45 * 1000;
+const VERIFY_INTERVAL_MS = 10 * 1000;
+const MAX_PUBLIC_CHECKOUTS_PER_HOUR = 12;
+const MAX_SESSION_CHECKOUTS_PER_HOUR = 4;
+const MAX_QTY = 20;
+const CODE_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+type OrderInput = {
+  businessId: Id<"businesses">;
+  catalogItemId?: Id<"catalogItems">;
+  conversationId?: Id<"salesConversations">;
+  title: string;
+  description?: string;
+  quantity: number;
+  totalCents: number;
+  chargeCents: number;
+  chargeType: "total" | "sinal";
+  buyerName?: string;
+  buyerContact?: string;
+  buyerSessionToken?: string;
+  visitor?: string;
+  sourceChannel?: string;
+  sourceLinkId?: Id<"trackedLinks">;
+  sourcePostId?: Id<"posts">;
+  sourceActionId?: Id<"actions">;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  recipientWallet: string;
+  paymentToken: PaymentToken;
+  paymentCluster: SolanaCluster;
+  createdBy?: Id<"users">;
+};
+
+function randomCode(length = 16): string {
+  let out = "";
+  while (out.length < length) {
+    const buf = new Uint8Array(24);
+    crypto.getRandomValues(buf);
+    for (const b of buf) if (b < 248 && out.length < length) out += CODE_ALPHABET[b % 62];
+  }
+  return out;
+}
+
+const clean = (value: string | undefined, max: number) => {
+  const text = value?.replace(/\s+/g, " ").trim();
+  return text ? text.slice(0, max) : undefined;
+};
+
+function paymentDecimals(token: PaymentToken): number {
+  return token === "USDC" ? 6 : 9;
+}
+
+/** Menor quantidade em unidades de usuário que cobre o valor em centavos, arredondada para cima. */
+export function tokenAmountForCents(cents: number, brlPerToken: number, decimals: number): string {
+  if (!Number.isInteger(cents) || cents <= 0) throw new Error("valor inválido");
+  if (!Number.isFinite(brlPerToken) || brlPerToken <= 0) throw new Error("cotação inválida");
+  // rateScaled = BRL por token × 1e6. A comparação em inteiros evita pagamento abaixo do devido por float.
+  const rateScaled = BigInt(Math.round(brlPerToken * 1_000_000));
+  const unit = 10n ** BigInt(decimals);
+  const numerator = BigInt(cents) * unit * 1_000_000n;
+  const denominator = rateScaled * 100n;
+  const baseUnits = (numerator + denominator - 1n) / denominator;
+  const whole = baseUnits / unit;
+  const fraction = (baseUnits % unit).toString().padStart(decimals, "0").replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : whole.toString();
+}
+
+function expectedBaseUnits(amountToken: string, token: PaymentToken): bigint {
+  const decimals = paymentDecimals(token);
+  const [wholeRaw, fracRaw = ""] = amountToken.split(".");
+  if (!/^\d+$/.test(wholeRaw) || (fracRaw && !/^\d+$/.test(fracRaw)) || fracRaw.length > decimals) throw new Error("quantidade inválida");
+  return BigInt(wholeRaw) * 10n ** BigInt(decimals) + BigInt((fracRaw + "0".repeat(decimals)).slice(0, decimals) || "0");
+}
+
+async function recordOrderEvent(
+  ctx: MutationCtx,
+  order: Pick<Doc<"salesOrders">, "_id" | "businessId">,
+  kind: Doc<"salesOrderEvents">["kind"],
+  meta?: unknown,
+): Promise<void> {
+  await ctx.db.insert("salesOrderEvents", { businessId: order.businessId, orderId: order._id, kind, at: Date.now(), meta });
+}
+
+async function insertOrderRecord(ctx: MutationCtx, input: OrderInput): Promise<Doc<"salesOrders">> {
+  const now = Date.now();
+  for (let i = 0; i < 5; i++) {
+    const code = randomCode();
+    const taken = await ctx.db
+      .query("salesOrders")
+      .withIndex("by_code", (q) => q.eq("code", code))
+      .first();
+    if (!taken) {
+      const id = await ctx.db.insert("salesOrders", {
+        businessId: input.businessId,
+        code,
+        catalogItemId: input.catalogItemId,
+        conversationId: input.conversationId,
+        title: input.title.slice(0, 120),
+        description: input.description?.slice(0, 500),
+        quantity: input.quantity,
+        totalCents: input.totalCents,
+        chargeCents: input.chargeCents,
+        chargeType: input.chargeType,
+        status: "cotando",
+        buyerName: clean(input.buyerName, 80),
+        buyerContact: clean(input.buyerContact, 120),
+        buyerSessionToken: input.buyerSessionToken,
+        visitor: input.visitor,
+        sourceChannel: cleanToken(input.sourceChannel),
+        sourceLinkId: input.sourceLinkId,
+        sourcePostId: input.sourcePostId,
+        sourceActionId: input.sourceActionId,
+        utmSource: cleanToken(input.utmSource),
+        utmMedium: cleanToken(input.utmMedium),
+        utmCampaign: cleanToken(input.utmCampaign),
+        recipientWallet: input.recipientWallet,
+        paymentToken: input.paymentToken,
+        paymentCluster: input.paymentCluster,
+        reference: newReferenceKey(),
+        quoteAttempts: 0,
+        confirmAttempts: 0,
+        expiresAt: now + ORDER_TTL_MS,
+        createdBy: input.createdBy,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const order = (await ctx.db.get(id))!;
+      await recordOrderEvent(ctx, order, "criado", { chargeType: input.chargeType, chargeCents: input.chargeCents });
+      const acquisition = Object.fromEntries(
+        Object.entries({ utm_source: input.utmSource, utm_medium: input.utmMedium, utm_campaign: input.utmCampaign })
+          .map(([key, value]) => [key, cleanToken(value)])
+          .filter(([, value]) => value !== undefined),
+      );
+      await insertFunnelEvent(ctx, {
+        name: "checkout_started",
+        businessId: input.businessId,
+        props: Object.keys(acquisition).length ? acquisition : undefined,
+        at: now,
+      });
+      return order;
+    }
+  }
+  throw new ConvexError("Não deu para criar o checkout agora. Tente de novo.");
+}
+
+function publicItem(item: Doc<"catalogItems">) {
+  return {
+    id: item.publicId ?? "",
+    name: item.name,
+    kind: item.kind,
+    description: item.description,
+    priceCents: item.priceCents,
+    currency: "BRL" as const,
+    unit: item.unit,
+    availability: item.availability,
+    stockQuantity: item.stockQuantity,
+    depositCents: item.depositCents,
+    durationMinutes: item.durationMinutes,
+  };
+}
+
+function publicOrder(order: Doc<"salesOrders">, business: Doc<"businesses"> | null, item?: Doc<"catalogItems"> | null) {
+  return {
+    code: order.code,
+    status: order.status,
+    title: order.title,
+    description: order.description,
+    quantity: order.quantity,
+    totalCents: order.totalCents,
+    chargeCents: order.chargeCents,
+    chargeType: order.chargeType,
+    businessName: business?.name ?? "Negócio",
+    paymentToken: order.paymentToken,
+    paymentCluster: order.paymentCluster,
+    recipientWallet: order.recipientWallet,
+    amountToken: order.amountToken,
+    paymentUrl: order.paymentUrl,
+    quoteBrlPerToken: order.quoteBrlPerToken,
+    quoteAt: order.quoteAt,
+    quoteExpiresAt: order.quoteExpiresAt,
+    quoteSource: order.quoteSource,
+    quoteEndpoint: order.quoteEndpoint,
+    quoteStale: order.quoteStale,
+    signature: order.signature,
+    paidAt: order.paidAt,
+    paymentError: order.paymentError,
+    expiresAt: order.expiresAt,
+    createdAt: order.createdAt,
+    item: item ? publicItem(item) : undefined,
+  };
+}
+
+// ---------- Configuração do dono ----------
+
+export const settings = tenantQuery({
+  args: {},
+  handler: async (ctx, { businessId }) => {
+    const business = ctx.tenant.business;
+    const items = await ctx.db
+      .query("catalogItems")
+      .withIndex("by_business_active", (q) => q.eq("businessId", businessId).eq("active", true))
+      .take(100);
+    return {
+      wallet: business.salesWallet ?? null,
+      store: { active: Boolean(business.publicPageActive), slug: business.publicSlug ?? business.slug },
+      catalogCount: items.length,
+      canSell: Boolean(business.salesWallet && items.some((i) => i.availability === "disponivel" && i.priceCents)),
+    };
+  },
+});
+
+export const saveWallet = tenantMutation({
+  roles: OWNER,
+  args: {
+    address: v.string(),
+    cluster: v.union(v.literal("mainnet"), v.literal("devnet")),
+    connectedBy: v.union(v.literal("manual"), v.literal("wallet")),
+  },
+  handler: async (ctx, { businessId, address, cluster, connectedBy }) => {
+    const cleanAddress = address.trim();
+    if (!isSolanaAddress(cleanAddress)) throw new ConvexError("Endereço Solana inválido.");
+    await ctx.db.patch(businessId, { salesWallet: { address: cleanAddress, cluster, connectedBy, updatedAt: Date.now() } });
+  },
+});
+
+export const disconnectWallet = tenantMutation({
+  roles: OWNER,
+  args: {},
+  handler: async (ctx, { businessId }) => {
+    await ctx.db.patch(businessId, { salesWallet: undefined, publicPageActive: false });
+  },
+});
+
+export const setStoreActive = tenantMutation({
+  roles: OWNER,
+  args: { active: v.boolean() },
+  handler: async (ctx, { businessId, active }) => {
+    if (active) {
+      if (!ctx.tenant.business.salesWallet) throw new ConvexError("Conecte a carteira Solana antes de abrir a loja.");
+      const sellable = await ctx.db
+        .query("catalogItems")
+        .withIndex("by_business_availability", (q) => q.eq("businessId", businessId).eq("availability", "disponivel"))
+        .take(20);
+      if (!sellable.some((i) => i.active && i.priceCents)) throw new ConvexError("Cadastre ao menos um item disponível com preço antes de abrir a loja.");
+    }
+    const slug = ctx.tenant.business.slug;
+    const collision = await ctx.db
+      .query("businesses")
+      .withIndex("by_public_slug", (q) => q.eq("publicSlug", slug))
+      .first();
+    if (collision && collision._id !== businessId) throw new ConvexError("Este endereço público já está em uso.");
+    await ctx.db.patch(businessId, { publicPageActive: active, publicSlug: slug });
+  },
+});
+
+// ---------- Checkout criado pelo dono/copiloto ----------
+
+type CheckoutForItemInput = {
+  business: Doc<"businesses">;
+  item: Doc<"catalogItems">;
+  quantity?: number;
+  chargeType?: "total" | "sinal";
+  buyerName?: string;
+  buyerContact?: string;
+  sourceChannel?: string;
+  sourceLinkId?: Id<"trackedLinks">;
+  sourcePostId?: Id<"posts">;
+  sourceActionId?: Id<"actions">;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  createdBy?: Id<"users">;
+};
+
+/** Estoque livre considerando checkouts ainda pagáveis. O pedido não reserva para sempre: expirado, pago,
+ * cancelado ou com erro libera a quantidade automaticamente. */
+async function availableStockNow(ctx: MutationCtx, item: Doc<"catalogItems">): Promise<number | undefined> {
+  if (item.stockQuantity === undefined) return undefined;
+  const now = Date.now();
+  let held = 0;
+  for (const status of ["cotando", "pendente"] as const) {
+    const rows = await ctx.db
+      .query("salesOrders")
+      .withIndex("by_business_status", (q) => q.eq("businessId", item.businessId).eq("status", status))
+      .order("desc")
+      .take(200);
+    held += rows
+      .filter((order) => order.catalogItemId === item._id && order.expiresAt > now)
+      .reduce((sum, order) => sum + order.quantity, 0);
+  }
+  return Math.max(0, item.stockQuantity - held);
+}
+
+async function assertStockAvailable(ctx: MutationCtx, item: Doc<"catalogItems">, quantity: number): Promise<void> {
+  const available = await availableStockNow(ctx, item);
+  if (available !== undefined && available < quantity)
+    throw new ConvexError(available === 0 ? "Este item está reservado em checkouts abertos agora." : `Só há ${available} unidade${available === 1 ? "" : "s"} livres agora.`);
+}
+
+/** Valida item/carteira e cria o pedido já agendando a cotação. Compartilhado pela tela e pelo copiloto. */
+export async function createCheckoutForItem(ctx: MutationCtx, input: CheckoutForItemInput): Promise<Doc<"salesOrders">> {
+  const item = input.item;
+  if (!item.active || item.availability !== "disponivel") throw new ConvexError("Este item não está disponível para venda.");
+  if (!item.priceCents) throw new ConvexError("Este item está sem preço cadastrado.");
+  const quantity = Math.max(1, Math.min(MAX_QTY, Math.round(input.quantity ?? 1)));
+  await assertStockAvailable(ctx, item, quantity);
+  const wallet = input.business.salesWallet;
+  if (!wallet) throw new ConvexError("Conecte a carteira Solana antes de criar checkout.");
+  const chargeType = input.chargeType === "sinal" && item.depositCents ? "sinal" : "total";
+  const totalCents = item.priceCents * quantity;
+  const chargeCents = chargeType === "sinal" ? item.depositCents! * quantity : totalCents;
+  const order = await insertOrderRecord(ctx, {
+    businessId: input.business._id,
+    catalogItemId: item._id,
+    title: item.name,
+    description: item.description,
+    quantity,
+    totalCents,
+    chargeCents,
+    chargeType,
+    buyerName: input.buyerName,
+    buyerContact: input.buyerContact,
+    sourceChannel: input.sourceChannel ?? "copiloto",
+    sourceLinkId: input.sourceLinkId,
+    sourcePostId: input.sourcePostId,
+    sourceActionId: input.sourceActionId,
+    utmSource: input.utmSource,
+    utmMedium: input.utmMedium,
+    utmCampaign: input.utmCampaign,
+    recipientWallet: wallet.address,
+    paymentToken: "USDC",
+    paymentCluster: wallet.cluster,
+    createdBy: input.createdBy,
+  });
+  await ctx.scheduler.runAfter(0, internal.close.quoteOrder, { orderId: order._id });
+  return order;
+}
+
+export const createCheckout = tenantMutation({
+  args: {
+    itemId: v.id("catalogItems"),
+    quantity: v.optional(v.number()),
+    chargeType: v.optional(v.union(v.literal("total"), v.literal("sinal"))),
+    buyerName: v.optional(v.string()),
+    buyerContact: v.optional(v.string()),
+    sourceChannel: v.optional(v.string()),
+    sourceLinkId: v.optional(v.id("trackedLinks")),
+    sourcePostId: v.optional(v.id("posts")),
+    sourceActionId: v.optional(v.id("actions")),
+    utmSource: v.optional(v.string()),
+    utmMedium: v.optional(v.string()),
+    utmCampaign: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    requireStaffOrDemo(ctx.tenant);
+    const item = await requireOwned(ctx, "catalogItems", args.itemId, ctx.tenant);
+    const order = await createCheckoutForItem(ctx, { ...args, business: ctx.tenant.business, item, createdBy: ctx.tenant.userId });
+    return { code: order.code, orderId: order._id };
+  },
+});
+
+export const verifyNow = tenantMutation({
+  args: { orderId: v.id("salesOrders") },
+  handler: async (ctx, { orderId }) => {
+    requireStaffOrDemo(ctx.tenant);
+    await requireOwned(ctx, "salesOrders", orderId, ctx.tenant);
+    await ctx.scheduler.runAfter(0, internal.close.verifyOrder, { orderId });
+  },
+});
+
+// ---------- Leitura do dono e atribuição ----------
+
+export const orders = tenantQuery({
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, { businessId, limit }) => {
+    const rows = await ctx.db
+      .query("salesOrders")
+      .withIndex("by_business_created", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .take(Math.min(100, Math.max(1, Math.round(limit ?? 50))));
+    return rows.map((order) => ({
+      _id: order._id,
+      code: order.code,
+      title: order.title,
+      quantity: order.quantity,
+      chargeCents: order.chargeCents,
+      totalCents: order.totalCents,
+      status: order.status,
+      paymentToken: order.paymentToken,
+      amountToken: order.amountToken,
+      sourceChannel: order.sourceChannel,
+      sourceLinkId: order.sourceLinkId,
+      sourcePostId: order.sourcePostId,
+      sourceActionId: order.sourceActionId,
+      conversationId: order.conversationId,
+      buyerName: order.buyerName,
+      buyerContact: order.buyerContact,
+      utmSource: order.utmSource,
+      utmCampaign: order.utmCampaign,
+      signature: order.signature,
+      createdAt: order.createdAt,
+      paidAt: order.paidAt,
+    }));
+  },
+});
+
+export const stats = tenantQuery({
+  args: { days: v.optional(v.number()) },
+  handler: async (ctx, { businessId, days }) => {
+    const n = Math.min(90, Math.max(1, Math.round(days ?? 30)));
+    const since = Date.now() - n * 86400000;
+    const rows = await ctx.db
+      .query("salesOrders")
+      .withIndex("by_business_created", (q) => q.eq("businessId", businessId).gte("createdAt", since))
+      .take(5000);
+    const paid = rows.filter((o) => o.status === "pago");
+    const bucket = (pick: (o: Doc<"salesOrders">) => string | undefined) => {
+      const out = new Map<string, { revenueCents: number; sales: number }>();
+      for (const o of paid) {
+        const key = pick(o) || "(direto)";
+        const row = out.get(key) ?? { revenueCents: 0, sales: 0 };
+        row.revenueCents += o.chargeCents;
+        row.sales += 1;
+        out.set(key, row);
+      }
+      return [...out.entries()].sort((a, b) => b[1].revenueCents - a[1].revenueCents).slice(0, 8).map(([key, value]) => ({ key, ...value }));
+    };
+    const sourceRows = async <T extends "sourceLinkId" | "sourcePostId">(field: T) => {
+      const grouped = new Map<string, { checkouts: number; sales: number; revenueCents: number }>();
+      for (const order of rows) {
+        const id = order[field];
+        if (!id) continue;
+        const row = grouped.get(id) ?? { checkouts: 0, sales: 0, revenueCents: 0 };
+        row.checkouts += 1;
+        if (order.status === "pago") {
+          row.sales += 1;
+          row.revenueCents += order.chargeCents;
+        }
+        grouped.set(id, row);
+      }
+      return Promise.all(
+        [...grouped.entries()]
+          .sort((a, b) => b[1].revenueCents - a[1].revenueCents || b[1].checkouts - a[1].checkouts)
+          .slice(0, 8)
+          .map(async ([id, value]) => {
+            const doc = await ctx.db.get(id as Id<T extends "sourceLinkId" ? "trackedLinks" : "posts">);
+            return { id, ...value, label: doc && "label" in doc ? String(doc.label) : doc && "title" in doc ? String(doc.title) : "Origem removida" };
+          }),
+      );
+    };
+    const [byLink, byPost] = await Promise.all([sourceRows("sourceLinkId"), sourceRows("sourcePostId")]);
+    return {
+      days: n,
+      revenueCents: paid.reduce((sum, o) => sum + o.chargeCents, 0),
+      sales: paid.length,
+      checkouts: rows.length,
+      pending: rows.filter((o) => o.status === "pendente" || o.status === "cotando").length,
+      conversionPct: rows.length ? Math.round((paid.length / rows.length) * 1000) / 10 : 0,
+      conversations: rows.filter((o) => o.conversationId).length,
+      byChannel: bucket((o) => o.sourceChannel),
+      byUtmSource: bucket((o) => o.utmSource),
+      byCampaign: bucket((o) => o.utmCampaign),
+      byLink,
+      byPost,
+    };
+  },
+});
+
+// ---------- Consultas internas públicas seguras ----------
+
+export const publicStore = internalQuery({
+  args: { slug: v.string() },
+  handler: async (ctx, { slug }) => {
+    const business = await ctx.db
+      .query("businesses")
+      .withIndex("by_public_slug", (q) => q.eq("publicSlug", slug.slice(0, 80)))
+      .first();
+    if (!business?.publicPageActive) return null;
+    const items = await ctx.db
+      .query("catalogItems")
+      .withIndex("by_business_active", (q) => q.eq("businessId", business._id).eq("active", true))
+      .take(100);
+    return {
+      business: {
+        name: business.name,
+        niche: business.niche,
+        neighborhood: business.neighborhood,
+        city: business.city,
+        slug: business.publicSlug ?? business.slug,
+      },
+      items: items.filter((item) => item.publicId).map(publicItem),
+      payment: { token: "USDC" as const, cluster: business.salesWallet?.cluster ?? "devnet" },
+    };
+  },
+});
+
+export const orderByCode = internalQuery({
+  args: { code: v.string() },
+  handler: async (ctx, { code }) => {
+    const order = await ctx.db
+      .query("salesOrders")
+      .withIndex("by_code", (q) => q.eq("code", code.slice(0, 24)))
+      .first();
+    if (!order) return null;
+    const [business, item] = await Promise.all([ctx.db.get(order.businessId), order.catalogItemId ? ctx.db.get(order.catalogItemId) : null]);
+    return publicOrder(order, business, item);
+  },
+});
+
+export const getOrder = internalQuery({
+  args: { orderId: v.id("salesOrders") },
+  handler: async (ctx, { orderId }) => ctx.db.get(orderId),
+});
+
+// ---------- Cotação CoinGecko e Solana Pay ----------
+
+export const cachedPrice = internalQuery({
+  args: { key: v.string() },
+  handler: async (ctx, { key }) =>
+    ctx.db
+      .query("priceCache")
+      .withIndex("by_key", (q) => q.eq("key", key))
+      .first(),
+});
+
+export const savePrice = internalMutation({
+  args: { key: v.string(), rate: v.number(), endpoint: v.string(), stale: v.optional(v.boolean()) },
+  handler: async (ctx, { key, rate, endpoint, stale }) => {
+    const existing = await ctx.db
+      .query("priceCache")
+      .withIndex("by_key", (q) => q.eq("key", key))
+      .first();
+    const patch = { rate, endpoint, stale: stale ?? false, fetchedAt: Date.now() };
+    if (existing) await ctx.db.patch(existing._id, patch);
+    else await ctx.db.insert("priceCache", { key, ...patch });
+  },
+});
+
+export const patchQuote = internalMutation({
+  args: {
+    orderId: v.id("salesOrders"),
+    status: v.optional(v.union(v.literal("pendente"), v.literal("erro"))),
+    amountToken: v.optional(v.string()),
+    quoteBrlPerToken: v.optional(v.number()),
+    quoteAt: v.optional(v.number()),
+    quoteExpiresAt: v.optional(v.number()),
+    quoteSource: v.optional(v.string()),
+    quoteEndpoint: v.optional(v.string()),
+    quoteStale: v.optional(v.boolean()),
+    paymentUrl: v.optional(v.string()),
+    paymentError: v.optional(v.string()),
+    quoteAttempts: v.optional(v.number()),
+  },
+  handler: async (ctx, { orderId, ...patch }) => {
+    const order = await ctx.db.get(orderId);
+    if (!order || order.status === "pago" || order.status === "cancelado") return;
+    const clean = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
+    await ctx.db.patch(orderId, { ...clean, updatedAt: Date.now() });
+    if (patch.status === "pendente") await recordOrderEvent(ctx, order, "checkout_pronto", { amountToken: patch.amountToken });
+    if (patch.status === "erro") await recordOrderEvent(ctx, order, "erro", { error: patch.paymentError });
+  },
+});
+
+async function priceFor(ctx: ActionCtx, token: PaymentToken) {
+  const id = token === "USDC" ? "usd-coin" : "solana";
+  const key = `${id}:brl`;
+  const now = Date.now();
+  const cached = await ctx.runQuery(internal.close.cachedPrice, { key });
+  const fresh = cached && now - cached.fetchedAt < PRICE_CACHE_MS ? cached : null;
+  if (fresh) return { rate: fresh.rate, endpoint: fresh.endpoint, stale: false };
+  try {
+    const price = await paymentPriceBrl(id === "solana" ? "SOL" : "USDC");
+    // Uma resposta 200 velha demais não pode virar preço de venda; vale mais re tentar do que cobrar errado.
+    if (price.lastUpdatedAt && now - price.lastUpdatedAt > 120000) throw new Error("cotação desatualizada da CoinGecko");
+    await ctx.runMutation(internal.close.savePrice, { key, rate: price.rate, endpoint: price.endpoint });
+    return { rate: price.rate, endpoint: price.endpoint, stale: false };
+  } catch (error) {
+    // Fallback curto e explícito no recibo; cache velho demais nunca vira cotação silenciosa.
+    if (cached && now - cached.fetchedAt < 10 * 60 * 1000) return { rate: cached.rate, endpoint: cached.endpoint, stale: true };
+    throw error;
+  }
+}
+
+export const quoteOrder = internalAction({
+  args: { orderId: v.id("salesOrders") },
+  handler: async (ctx, { orderId }): Promise<void> => {
+    const order = await ctx.runQuery(internal.close.getOrder, { orderId });
+    if (!order || order.status !== "cotando") return;
+    const attempts = order.quoteAttempts + 1;
+    try {
+      const price = await priceFor(ctx, order.paymentToken);
+      const amountToken = tokenAmountForCents(order.chargeCents, price.rate, paymentDecimals(order.paymentToken));
+      const now = Date.now();
+      const paymentUrl = solanaPayUrl({
+        recipient: order.recipientWallet,
+        amount: amountToken,
+        splToken: order.paymentToken === "USDC" ? usdcMint(order.paymentCluster) : undefined,
+        reference: order.reference,
+        label: "Ravi Close",
+        message: order.title.slice(0, 80),
+      });
+      await ctx.runMutation(internal.close.patchQuote, {
+        orderId,
+        status: "pendente",
+        amountToken,
+        quoteBrlPerToken: price.rate,
+        quoteAt: now,
+        quoteExpiresAt: now + QUOTE_TTL_MS,
+        quoteSource: "CoinGecko API",
+        quoteEndpoint: price.endpoint,
+        quoteStale: price.stale,
+        paymentUrl,
+        paymentError: undefined,
+        quoteAttempts: attempts,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "falha ao cotar";
+      if (attempts < 5) {
+        await ctx.runMutation(internal.close.patchQuote, { orderId, quoteAttempts: attempts, paymentError: message });
+        await ctx.scheduler.runAfter(15000 * attempts, internal.close.quoteOrder, { orderId });
+      } else {
+        await ctx.runMutation(internal.close.patchQuote, { orderId, status: "erro", quoteAttempts: attempts, paymentError: message });
+      }
+    }
+  },
+});
+
+// ---------- Confirmação onchain ----------
+
+function rpcUrl(cluster: SolanaCluster): string {
+  if (cluster === "devnet") return process.env.SOLANA_DEVNET_RPC_URL || process.env.SOLANA_RPC_URL || "https://api.devnet.solana.com";
+  return process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
+}
+
+async function solanaRpc<T>(cluster: SolanaCluster, method: string, params: unknown[]): Promise<T> {
+  const res = await fetch(rpcUrl(cluster), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: "ravi-close", method, params }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) throw new Error(`Solana RPC HTTP ${res.status}`);
+  const data = (await res.json()) as { result?: T; error?: { message?: string } };
+  if (data.error) throw new Error(data.error.message || "Solana RPC erro");
+  return data.result as T;
+}
+
+export const touchVerification = internalMutation({
+  args: { orderId: v.id("salesOrders"), paymentError: v.optional(v.string()) },
+  handler: async (ctx, { orderId, paymentError }) => {
+    const order = await ctx.db.get(orderId);
+    if (!order) return { skip: true };
+    await ctx.db.patch(orderId, {
+      confirmAttempts: order.confirmAttempts + 1,
+      lastCheckAt: Date.now(),
+      ...(paymentError !== undefined ? { paymentError } : {}),
+      updatedAt: Date.now(),
+    });
+    return { skip: false };
+  },
+});
+
+export const markPaid = internalMutation({
+  args: { orderId: v.id("salesOrders"), signature: v.string() },
+  handler: async (ctx, { orderId, signature }) => {
+    const order = await ctx.db.get(orderId);
+    if (!order || order.status === "pago") return { already: true };
+    const now = Date.now();
+    await ctx.db.patch(orderId, { status: "pago", signature, paidAt: now, paymentError: undefined, updatedAt: now });
+    await recordOrderEvent(ctx, order, "pago", { signature });
+    await insertFunnelEvent(ctx, { name: "sale_closed", businessId: order.businessId, at: now });
+    if (order.catalogItemId) {
+      const item = await ctx.db.get(order.catalogItemId);
+      if (item?.stockQuantity !== undefined) {
+        const stockQuantity = Math.max(0, item.stockQuantity - order.quantity);
+        await ctx.db.patch(item._id, { stockQuantity, availability: stockQuantity === 0 ? "acabou" : item.availability, updatedAt: now });
+        await ctx.db.insert("catalogEvents", {
+          businessId: order.businessId,
+          itemId: item._id,
+          actor: "sistema",
+          kind: "estoque",
+          text: `Venda confirmada de ${order.quantity} × ${item.name}; estoque agora ${stockQuantity}.`,
+          patch: { stockQuantity, availability: stockQuantity === 0 ? "acabou" : item.availability },
+          day: brDay(now),
+          createdAt: now,
+        });
+      }
+    }
+    return { already: false };
+  },
+});
+
+export const markExpired = internalMutation({
+  args: { orderId: v.id("salesOrders") },
+  handler: async (ctx, { orderId }) => {
+    const order = await ctx.db.get(orderId);
+    if (!order || order.status === "pago" || order.status === "expirado" || order.status === "cancelado") return;
+    await ctx.db.patch(orderId, { status: "expirado", updatedAt: Date.now() });
+    await recordOrderEvent(ctx, order, "expirado");
+  },
+});
+
+export const verifyOrder = internalAction({
+  args: { orderId: v.id("salesOrders") },
+  handler: async (ctx, { orderId }): Promise<void> => {
+    const order = await ctx.runQuery(internal.close.getOrder, { orderId });
+    if (!order || order.status === "pago" || order.status === "cancelado" || order.status === "erro") return;
+    if (!order.amountToken) return;
+    if (order.lastCheckAt && Date.now() - order.lastCheckAt < VERIFY_INTERVAL_MS) return;
+    await ctx.runMutation(internal.close.touchVerification, { orderId });
+
+    type Sig = { signature: string; err?: unknown };
+    let signatures: Sig[] = [];
+    try {
+      signatures = await solanaRpc<Sig[]>(order.paymentCluster, "getSignaturesForAddress", [order.reference, { limit: 5 }]);
+    } catch {
+      // RPC fora do ar não marca erro de pagamento: volta a tentar no próximo polling.
+      return;
+    }
+    if (!signatures.length) {
+      if (Date.now() > order.expiresAt) await ctx.runMutation(internal.close.markExpired, { orderId });
+      return;
+    }
+
+    const expected = expectedBaseUnits(order.amountToken, order.paymentToken);
+    const mint = order.paymentToken === "USDC" ? usdcMint(order.paymentCluster) : undefined;
+    for (const sig of signatures.slice(0, 5)) {
+      if (sig.err) continue;
+      const tx = await solanaRpc<unknown>(order.paymentCluster, "getTransaction", [
+        sig.signature,
+        { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" },
+      ]);
+      if (!tx) continue;
+      const verdict = validatePaymentTransaction(tx, {
+        reference: order.reference,
+        recipient: order.recipientWallet,
+        mint,
+        expectedBaseUnits: expected,
+      });
+      if (verdict.ok) {
+        await ctx.runMutation(internal.close.markPaid, { orderId, signature: sig.signature });
+        return;
+      }
+      await ctx.runMutation(internal.close.touchVerification, { orderId, paymentError: verdict.reason });
+    }
+    if (Date.now() > order.expiresAt) await ctx.runMutation(internal.close.markExpired, { orderId });
+  },
+});
+
+export const orderRecordByCode = internalQuery({
+  args: { code: v.string() },
+  handler: async (ctx, { code }) =>
+    ctx.db
+      .query("salesOrders")
+      .withIndex("by_code", (q) => q.eq("code", code.slice(0, 24)))
+      .first(),
+});
+
+export const storeRecordBySlug = internalQuery({
+  args: { slug: v.string() },
+  handler: async (ctx, { slug }) => {
+    const business = await ctx.db
+      .query("businesses")
+      .withIndex("by_public_slug", (q) => q.eq("publicSlug", slug.slice(0, 80)))
+      .first();
+    return business?.publicPageActive ? business : null;
+  },
+});
+
+// Criação anônima pela loja pública. Mesmo sendo interna, valida tudo e limita rajadas por visitante/sessão.
+export const insertPublicOrder = internalMutation({
+  args: {
+    slug: v.string(),
+    itemId: v.string(),
+    quantity: v.optional(v.number()),
+    chargeType: v.optional(v.union(v.literal("total"), v.literal("sinal"))),
+    buyerName: v.optional(v.string()),
+    buyerContact: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+    linkCode: v.optional(v.string()),
+    visitor: v.optional(v.string()),
+    sourceChannel: v.optional(v.string()),
+    utmSource: v.optional(v.string()),
+    utmMedium: v.optional(v.string()),
+    utmCampaign: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const business = await ctx.db
+      .query("businesses")
+      .withIndex("by_public_slug", (q) => q.eq("publicSlug", args.slug.slice(0, 80)))
+      .first();
+    if (!business?.publicPageActive) throw new ConvexError("Loja indisponível.");
+    if (!business.salesWallet) throw new ConvexError("Esta loja ainda não está pronta para receber pagamentos.");
+
+    await ensureCatalogPublicIds(ctx, business._id);
+    const item = await ctx.db
+      .query("catalogItems")
+      .withIndex("by_public_id", (q) => q.eq("publicId", args.itemId.slice(0, 32)))
+      .first();
+    if (!item || item.businessId !== business._id || !item.active) throw new ConvexError("Item não encontrado.");
+    if (item.availability !== "disponivel") throw new ConvexError("Este item acabou ou está pausado agora.");
+    if (!item.priceCents) throw new ConvexError("Este item está sem preço no momento.");
+
+    const quantity = Math.max(1, Math.min(MAX_QTY, Math.round(args.quantity ?? 1)));
+    await assertStockAvailable(ctx, item, quantity);
+
+    const since = Date.now() - 3600000;
+    const recent = await ctx.db
+      .query("salesOrders")
+      .withIndex("by_business_created", (q) => q.eq("businessId", business._id).gte("createdAt", since))
+      .take(100);
+    if (args.visitor && recent.filter((o) => o.visitor === args.visitor).length >= MAX_PUBLIC_CHECKOUTS_PER_HOUR)
+      throw new ConvexError("Muitos checkouts em sequência. Tente de novo em alguns minutos.");
+    if (args.sessionToken && recent.filter((o) => o.buyerSessionToken === args.sessionToken).length >= MAX_SESSION_CHECKOUTS_PER_HOUR)
+      throw new ConvexError("Você já tem checkouts recentes. Conclua um deles antes de criar outro.");
+
+    const conversation = args.sessionToken
+      ? await ctx.db
+          .query("salesConversations")
+          .withIndex("by_session", (q) => q.eq("sessionToken", args.sessionToken!.slice(0, 80)))
+          .first()
+      : null;
+
+    const trackedLink = args.linkCode
+      ? await ctx.db
+          .query("trackedLinks")
+          .withIndex("by_code", (q) => q.eq("code", args.linkCode!.slice(0, 24)))
+          .first()
+      : null;
+    const ownedLink = trackedLink?.businessId === business._id && trackedLink.target === "loja" && trackedLink.active ? trackedLink : null;
+
+    const chargeType = args.chargeType === "sinal" && item.depositCents ? "sinal" : "total";
+    const totalCents = item.priceCents * quantity;
+    const chargeCents = chargeType === "sinal" ? item.depositCents! * quantity : totalCents;
+    return insertOrderRecord(ctx, {
+      businessId: business._id,
+      catalogItemId: item._id,
+      conversationId: conversation?.businessId === business._id ? conversation._id : undefined,
+      title: item.name,
+      description: item.description,
+      quantity,
+      totalCents,
+      chargeCents,
+      chargeType,
+      buyerName: args.buyerName,
+      buyerContact: args.buyerContact,
+      buyerSessionToken: args.sessionToken?.slice(0, 80),
+      visitor: args.visitor?.slice(0, 32),
+      sourceChannel: args.sourceChannel ?? "loja",
+      sourceLinkId: ownedLink?._id,
+      sourcePostId: ownedLink?.postId,
+      sourceActionId: ownedLink?.actionId,
+      utmSource: args.utmSource,
+      utmMedium: args.utmMedium,
+      utmCampaign: args.utmCampaign,
+      recipientWallet: business.salesWallet.address,
+      paymentToken: "USDC",
+      paymentCluster: business.salesWallet.cluster,
+    });
+  },
+});
+
+export const createPublicCheckout = internalAction({
+  args: {
+    slug: v.string(),
+    itemId: v.string(),
+    quantity: v.optional(v.number()),
+    chargeType: v.optional(v.union(v.literal("total"), v.literal("sinal"))),
+    buyerName: v.optional(v.string()),
+    buyerContact: v.optional(v.string()),
+    sessionToken: v.optional(v.string()),
+    linkCode: v.optional(v.string()),
+    visitor: v.optional(v.string()),
+    sourceChannel: v.optional(v.string()),
+    utmSource: v.optional(v.string()),
+    utmMedium: v.optional(v.string()),
+    utmCampaign: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<{ ok: true; order: unknown; sessionToken?: string } | { ok: false; error: string }> => {
+    try {
+      const created = await ctx.runMutation(internal.close.insertPublicOrder, args);
+      await ctx.runAction(internal.close.quoteOrder, { orderId: created._id });
+      const order = await ctx.runQuery(internal.close.orderByCode, { code: created.code });
+      return order ? { ok: true as const, order, sessionToken: created.buyerSessionToken } : { ok: false as const, error: "checkout indisponível" };
+    } catch (error) {
+      return { ok: false as const, error: error instanceof ConvexError ? String(error.data) : "Não deu para criar o checkout agora." };
+    }
+  },
+});
+
+
+export const verifyByCode = internalAction({
+  args: { code: v.string() },
+  handler: async (ctx, { code }): Promise<unknown> => {
+    const order = await ctx.runQuery(internal.close.orderRecordByCode, { code });
+    if (!order) return null;
+    // O polling do comprador aciona a verificação, mas a confirmação nunca depende de declaração do cliente.
+    await ctx.runAction(internal.close.verifyOrder, { orderId: order._id });
+    return ctx.runQuery(internal.close.orderByCode, { code });
+  },
+});
+
+
+export const pendingForVerification = internalQuery({
+  args: {},
+  handler: async (ctx) =>
+    ctx.db
+      .query("salesOrders")
+      .withIndex("by_status_expires", (q) => q.eq("status", "pendente"))
+      .order("asc")
+      .take(40),
+});
+
+/** Verificação em segundo plano: o recibo não depende do comprador deixar a página aberta. */
+export const verifyOpenBatch = internalAction({
+  args: {},
+  handler: async (ctx): Promise<void> => {
+    const rows = await ctx.runQuery(internal.close.pendingForVerification, {});
+    for (const order of rows.slice(0, 20)) {
+      // verifyOrder já aplica intervalo mínimo por pedido; aqui cada um segue isolado para um RPC ruim
+      // não impedir a verificação dos demais.
+      try {
+        await ctx.runAction(internal.close.verifyOrder, { orderId: order._id });
+      } catch {
+        // próximo ciclo tenta de novo
+      }
+    }
+  },
+});
+
+// ---------- Expirador interno ----------
+
+
+export const expireStale = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    let expired = 0;
+    for (const status of ["cotando", "pendente"] as const) {
+      const rows = await ctx.db
+        .query("salesOrders")
+        .withIndex("by_status_expires", (q) => q.eq("status", status).lte("expiresAt", now))
+        .take(100);
+      for (const order of rows) {
+        await ctx.db.patch(order._id, { status: "expirado", updatedAt: now });
+        await recordOrderEvent(ctx, order, "expirado");
+        expired += 1;
+      }
+    }
+    return { expired };
+  },
+});

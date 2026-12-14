@@ -27,6 +27,12 @@ const RAW_ALLOWLIST = new Set([
 const HTTP_SECRET_ALLOWLIST = new Set([
   "linksHttp.recordClickHttp", // POST /clicks/record: conta o clique do /r/<code> (visitante já vem em hash)
   "linksHttp.previewHttp", // GET /clicks/preview: nome público + mensagem, só para link ativo do tenant demo
+  "closeHttp.storeHttp", // GET /close/store: vitrine pública mínima; só via proxy Next com LINKS_SECRET
+  "closeHttp.orderHttp", // GET /close/order: pedido por código público aleatório; só via proxy Next
+  "closeHttp.checkoutHttp", // POST /close/checkout: cria pedido validado server-side, com rate limit e sem preço do cliente
+  "closeHttp.verifyHttp", // POST /close/verify: dispara verificação onchain; nunca confia em declaração do comprador
+  "closeHttp.buyerMessageHttp", // POST /close/message: agente público limitado ao catálogo; sessão aleatória + rate limit
+  "closeHttp.buyerConversationHttp", // GET /close/conversation: só com o token aleatório da sessão do comprador
 ]);
 
 /**
@@ -38,7 +44,17 @@ const HTTP_BROWSER_ALLOWLIST = new Set([
   "oauth.instagramCallbackHttp", // GET /oauth/instagram/callback: state OAuth de uso único liga ao dono que iniciou
 ]);
 const HTTP_ALLOWLIST = new Set([...HTTP_SECRET_ALLOWLIST, ...HTTP_BROWSER_ALLOWLIST]);
-const HTTP_ROUTES = ["/clicks/record", "/clicks/preview", "/oauth/instagram/callback"];
+const HTTP_ROUTES = [
+  "/clicks/record",
+  "/clicks/preview",
+  "/close/store",
+  "/close/order",
+  "/close/checkout",
+  "/close/verify",
+  "/close/message",
+  "/close/conversation",
+  "/oauth/instagram/callback",
+];
 
 type Access = "read" | "write" | "staff" | "owner" | "authed" | "raw" | "http";
 
@@ -132,6 +148,19 @@ const CLASSIFICATION: Record<string, Access> = {
   "links.setActive": "owner",
   "links.list": "read",
   "links.stats": "read",
+  "links.ensureStore": "write", // handler exige dono fora da demo; na demo o convidado pode testar a vitrine
+  "catalog.list": "read",
+  "catalog.events": "read",
+  "catalog.upsert": "write", // handler exige equipe/dono; convidado só passa no tenant demo
+  "catalog.setActive": "write", // handler exige equipe/dono; convidado só passa no tenant demo
+  "close.settings": "read",
+  "close.orders": "read",
+  "close.stats": "read",
+  "close.saveWallet": "owner",
+  "close.disconnectWallet": "owner",
+  "close.setStoreActive": "owner",
+  "close.createCheckout": "write", // handler exige equipe/dono; convidado só passa no tenant demo
+  "close.verifyNow": "write", // handler exige equipe/dono; convidado só passa no tenant demo
   "signals.approveBatch": "write",
   "signals.undoBatch": "write", // handler: só o autor do lote ou o dono, em até 10 min
   "signals.sla": "read",
@@ -150,6 +179,12 @@ const CLASSIFICATION: Record<string, Access> = {
   "linksHttp.recordClickHttp": "http",
   "linksHttp.previewHttp": "http",
   "oauth.instagramCallbackHttp": "http",
+  "closeHttp.storeHttp": "http",
+  "closeHttp.orderHttp": "http",
+  "closeHttp.checkoutHttp": "http",
+  "closeHttp.verifyHttp": "http",
+  "closeHttp.buyerMessageHttp": "http",
+  "closeHttp.buyerConversationHttp": "http",
 };
 
 const TENANT_WRAPPERS = ["tenantQuery", "tenantMutation", "tenantAction", "docQuery", "docMutation", "docAction"];

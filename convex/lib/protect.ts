@@ -41,7 +41,7 @@ export async function consumeBudget(ctx: MutationCtx, businessId: Id<"businesses
 export function requireOpsToken(token: string | undefined): void {
   const expected = process.env.ADMIN_TOKEN;
   if (!expected || token !== expected) {
-    throw new ConvexError("Operação restrita à equipe do Boca a Boca.");
+    throw new ConvexError("Operação restrita à equipe do Ravi.");
   }
 }
 

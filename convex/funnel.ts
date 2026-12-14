@@ -152,7 +152,7 @@ export const summary = internalQuery({
     const since = now - n * 86400000;
 
     const byName = new Map<FunnelEventName, Array<{ at: number; day: string; businessId?: Id<"businesses">; props?: AcquisitionProps }>>();
-    for (const name of ["demo_enter", "business_created", ...MILESTONE_NAMES] as FunnelEventName[]) {
+    for (const name of ["demo_enter", "business_created", ...MILESTONE_NAMES, "checkout_started", "sale_closed"] as FunnelEventName[]) {
       const rows = await ctx.db
         .query("funnelEvents")
         .withIndex("by_name_at", (q) => q.eq("name", name).gte("at", since))
@@ -226,6 +226,11 @@ export const summary = internalQuery({
       businessesCreated: base.length,
       acquisition,
       conversion,
+      commerce: {
+        checkouts: totals.checkout_started ?? 0,
+        sales: totals.sale_closed ?? 0,
+        checkoutToSalePct: totals.checkout_started ? Math.round(((totals.sale_closed ?? 0) / totals.checkout_started) * 1000) / 10 : 0,
+      },
       // O marco de mídia usa o momento do upload como aproximação (ver deriveMilestones).
       notes: ["first_media_ready usa createdAt do upload; a análise termina minutos depois."],
     };

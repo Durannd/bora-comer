@@ -10,7 +10,7 @@ export async function sendEmail(input: { to: string; subject: string; html: stri
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        from: process.env.RESEND_FROM || "Boca a Boca <onboarding@resend.dev>",
+        from: process.env.RESEND_FROM || "Ravi <onboarding@resend.dev>",
         to: [input.to],
         subject: input.subject,
         html: input.html,

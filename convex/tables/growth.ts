@@ -14,7 +14,7 @@ export const growthTables = {
     actionId: v.optional(v.id("actions")),
     label: v.string(),
     message: v.string(),
-    target: v.union(v.literal("whatsapp"), v.literal("exemplo")),
+    target: v.union(v.literal("whatsapp"), v.literal("exemplo"), v.literal("loja")),
     active: v.boolean(),
     clicks: v.number(),
     createdBy: v.optional(v.id("users")),
@@ -56,6 +56,8 @@ export const growthTables = {
       v.literal("first_source_sync"),
       v.literal("first_media_ready"),
       v.literal("first_plan_created"),
+      v.literal("checkout_started"),
+      v.literal("sale_closed"),
     ),
     businessId: v.optional(v.id("businesses")),
     // Reservado para eventos futuros com identidade pseudônima (HMAC diário, como linkClicks).

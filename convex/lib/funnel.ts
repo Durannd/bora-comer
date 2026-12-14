@@ -11,6 +11,8 @@ export const FUNNEL_EVENT_NAMES = [
   "first_source_sync",
   "first_media_ready",
   "first_plan_created",
+  "checkout_started",
+  "sale_closed",
 ] as const;
 export type FunnelEventName = (typeof FUNNEL_EVENT_NAMES)[number];
 

@@ -233,6 +233,9 @@ const DOC_TABLES = new Set<string>([
   "trends",
   "visibilityRuns",
   "chatThreads",
+  "catalogItems",
+  "salesOrders",
+  "salesConversations",
 ]);
 
 export const checkDoc = internalQuery({

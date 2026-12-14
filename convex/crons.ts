@@ -25,4 +25,10 @@ crons.interval("funil-marcos-ativacao", { hours: 1 }, internal.funnel.syncAllMil
 
 crons.interval("vigia-execucoes", { minutes: 10 }, internal.scheduled.watchdog, {});
 
+// Verifica pagamentos pendentes mesmo se o comprador fechar a página; verifyOrder limita re-checagem por pedido.
+crons.interval("ravi-close-verificar", { minutes: 1 }, internal.close.verifyOpenBatch, {});
+
+// Expira checkouts Solana abertos. Índice por status+expiresAt: sem pedidos vencidos, quase não lê nada.
+crons.interval("ravi-close-expirar", { minutes: 15 }, internal.close.expireStale, {});
+
 export default crons;

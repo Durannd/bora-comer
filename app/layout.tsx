@@ -8,7 +8,7 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 const fraunces = Fraunces({ subsets: ["latin"], variable: "--font-fraunces", axes: ["opsz"] });
 
-const title = "Boca a Boca — agentes que escutam e movimentam o seu negócio";
+const title = "Ravi — agentes que escutam e movimentam o seu negócio";
 const description =
   "Agentes de IA que juntam o feedback espalhado na internet, mostram os gaps do negócio, acompanham tendências e produzem conteúdo com a mídia real da marca.";
 
@@ -23,7 +23,7 @@ export const metadata: Metadata = {
     type: "website",
     locale: "pt_BR",
     url: "/",
-    siteName: "Boca a Boca",
+    siteName: "Ravi",
     title,
     description,
   },

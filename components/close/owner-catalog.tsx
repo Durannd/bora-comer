@@ -1,0 +1,403 @@
+"use client";
+
+import { useMutation, useQuery } from "convex/react";
+import { Loader2, Pencil, Plus, Save, X } from "lucide-react";
+import Link from "next/link";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { toast } from "sonner";
+import { Section } from "@/components/app/ui-bits";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { api } from "@/convex/_generated/api";
+import type { Doc, Id } from "@/convex/_generated/dataModel";
+import { relativeTime } from "@/lib/agents";
+import { errorMessage, UserError } from "@/lib/errors";
+import { formatBrl, parseBrlCents } from "@/convex/lib/catalog";
+import { cn } from "@/lib/utils";
+
+type CatalogItem = Doc<"catalogItems">;
+type Availability = CatalogItem["availability"];
+
+type CatalogForm = {
+  name: string;
+  kind: "produto" | "servico";
+  description: string;
+  price: string;
+  unit: string;
+  availability: Availability;
+  stock: string;
+  deposit: string;
+  duration: string;
+};
+
+const EMPTY_FORM: CatalogForm = {
+  name: "",
+  kind: "produto",
+  description: "",
+  price: "",
+  unit: "",
+  availability: "disponivel",
+  stock: "",
+  deposit: "",
+  duration: "",
+};
+
+const AVAILABILITY_LABEL: Record<Availability, string> = {
+  disponivel: "Disponível",
+  acabou: "Acabou",
+  pausado: "Pausado",
+};
+
+const AVAILABILITY_CLASS: Record<Availability, string> = {
+  disponivel: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  acabou: "border-red-200 bg-red-50 text-red-800",
+  pausado: "border-amber-200 bg-amber-50 text-amber-900",
+};
+
+function actorLabel(actor: string): string {
+  if (actor === "dono") return "você";
+  if (actor === "copilot") return "copiloto";
+  return "ajuste automático";
+}
+
+function moneyCents(text: string, label: string): number | undefined {
+  if (!text.trim()) return undefined;
+  const cents = parseBrlCents(text);
+  if (cents === null) throw new UserError(`${label} inválido. Use reais com vírgula, como 25 ou 25,90.`);
+  return cents;
+}
+
+function integerValue(text: string, label: string): number | undefined {
+  const value = text.trim();
+  if (!value) return undefined;
+  if (!/^\d+$/.test(value)) throw new UserError(`${label} precisa ser um número inteiro.`);
+  return Number(value);
+}
+
+function centsInput(cents: number | undefined): string {
+  return cents === undefined ? "" : (cents / 100).toFixed(2).replace(".", ",");
+}
+
+function optionalNumberInput(value: number | undefined): string {
+  return value === undefined ? "" : String(value);
+}
+
+function formOf(item: CatalogItem): CatalogForm {
+  return {
+    name: item.name,
+    kind: item.kind,
+    description: item.description ?? "",
+    price: centsInput(item.priceCents),
+    unit: item.unit ?? "",
+    availability: item.availability,
+    stock: optionalNumberInput(item.stockQuantity),
+    deposit: centsInput(item.depositCents),
+    duration: optionalNumberInput(item.durationMinutes),
+  };
+}
+
+export function OwnerCatalog({ businessId }: { businessId: Id<"businesses"> }) {
+  const items = useQuery(api.catalog.list, { businessId });
+  const events = useQuery(api.catalog.events, { businessId, limit: 6 });
+  const upsert = useMutation(api.catalog.upsert);
+  const setActive = useMutation(api.catalog.setActive);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<Id<"catalogItems"> | null>(null);
+  const [form, setForm] = useState<CatalogForm>(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+  const [togglingId, setTogglingId] = useState<Id<"catalogItems"> | null>(null);
+
+  const editingItem = editingId ? items?.find((item) => item._id === editingId) : undefined;
+
+  function set<K extends keyof CatalogForm>(key: K, value: CatalogForm[K]) {
+    setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  function startCreate() {
+    setEditingId(null);
+    setForm(EMPTY_FORM);
+    setFormOpen(true);
+  }
+
+  function startEdit(item: CatalogItem) {
+    setEditingId(item._id);
+    setForm(formOf(item));
+    setFormOpen(true);
+  }
+
+  function closeForm() {
+    setFormOpen(false);
+    setEditingId(null);
+    setForm(EMPTY_FORM);
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      const result = await upsert({
+        businessId,
+        ...(editingId ? { itemId: editingId } : {}),
+        name: form.name,
+        kind: form.kind,
+        description: form.description.trim() || undefined,
+        priceCents: moneyCents(form.price, "Preço"),
+        unit: form.unit.trim() || undefined,
+        availability: form.availability,
+        stockQuantity: integerValue(form.stock, "Estoque"),
+        depositCents: moneyCents(form.deposit, "Sinal"),
+        durationMinutes: integerValue(form.duration, "Duração"),
+        active: editingItem?.active ?? true,
+      });
+      toast.success(result.created ? "Item criado no catálogo." : "Item atualizado no catálogo.");
+      closeForm();
+    } catch (error) {
+      toast.error(errorMessage(error, "Não foi possível salvar o item."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggleActive(item: CatalogItem, active: boolean) {
+    setTogglingId(item._id);
+    try {
+      await setActive({ itemId: item._id, active });
+      toast.success(active ? `${item.name} voltou para o catálogo.` : `${item.name} saiu da vitrine.`);
+    } catch (error) {
+      toast.error(errorMessage(error, "Não foi possível mudar a visibilidade agora."));
+    } finally {
+      setTogglingId(null);
+    }
+  }
+
+  const activeCount = items?.filter((item) => item.active).length ?? 0;
+
+  return (
+    <Section
+      title="Catálogo vivo"
+      hint="O que o assistente e a loja podem vender agora. Itens acabados ou pausados aparecem como indisponíveis para o comprador e para o assistente — ninguém promete o que não existe."
+      action={
+        <Button size="sm" className="bg-ember hover:bg-ember/90 text-white" onClick={formOpen ? closeForm : startCreate}>
+          {formOpen ? <X /> : <Plus />} {formOpen ? "Fechar" : "Novo item"}
+        </Button>
+      }
+    >
+      <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-sm text-amber-950">
+        Dica: você também pode falar no <Link href="/copiloto" className="font-medium underline underline-offset-2">copiloto</Link> coisas como
+        “o bolo acabou” ou “corte subiu para 45”. Ele mostra a confirmação antes de alterar o catálogo.
+      </p>
+
+      {formOpen && (
+        <form className="mb-5 rounded-2xl border border-ember/30 bg-ember-soft/25 p-4" onSubmit={(event) => void submit(event)}>
+          <div className="mb-3 flex items-start justify-between gap-3">
+            <div>
+              <h3 className="font-medium">{editingId ? "Editar item" : "Novo item"}</h3>
+              <p className="text-muted-foreground text-xs">Preço e sinal são digitados em reais; o sistema salva o valor exato.</p>
+            </div>
+            <Button type="button" size="sm" variant="ghost" onClick={closeForm}>
+              <X /> Cancelar
+            </Button>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Field label="Nome" wide>
+              <Input value={form.name} onChange={(event) => set("name", event.target.value)} required maxLength={90} placeholder="Bolo de cenoura" />
+            </Field>
+            <Field label="Tipo">
+              <NativeSelect value={form.kind} onChange={(event) => set("kind", event.target.value as CatalogForm["kind"])}>
+                <NativeSelectOption value="produto">Produto</NativeSelectOption>
+                <NativeSelectOption value="servico">Serviço</NativeSelectOption>
+              </NativeSelect>
+            </Field>
+            <Field label="Disponibilidade">
+              <NativeSelect value={form.availability} onChange={(event) => set("availability", event.target.value as Availability)}>
+                <NativeSelectOption value="disponivel">Disponível</NativeSelectOption>
+                <NativeSelectOption value="acabou">Acabou</NativeSelectOption>
+                <NativeSelectOption value="pausado">Pausado</NativeSelectOption>
+              </NativeSelect>
+            </Field>
+            <Field label="Preço (R$)">
+              <Input value={form.price} onChange={(event) => set("price", event.target.value)} inputMode="decimal" placeholder="25,90" />
+            </Field>
+            <Field label="Unidade">
+              <Input value={form.unit} onChange={(event) => set("unit", event.target.value)} maxLength={24} placeholder="unidade, fatia, sessão" />
+            </Field>
+            <Field label="Estoque (opcional)">
+              <Input value={form.stock} onChange={(event) => set("stock", event.target.value)} inputMode="numeric" placeholder="12" />
+            </Field>
+            <Field label="Sinal (R$, opcional)">
+              <Input value={form.deposit} onChange={(event) => set("deposit", event.target.value)} inputMode="decimal" placeholder="10,00" />
+            </Field>
+            <Field label="Duração em minutos (opcional)">
+              <Input value={form.duration} onChange={(event) => set("duration", event.target.value)} inputMode="numeric" placeholder="60" />
+            </Field>
+            <Field label="Descrição" wide>
+              <Textarea
+                value={form.description}
+                onChange={(event) => set("description", event.target.value)}
+                rows={2}
+                maxLength={320}
+                placeholder="O que vem, tamanho, como retirar ou agendar"
+              />
+            </Field>
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button type="submit" className="bg-ember hover:bg-ember/90 text-white max-md:min-h-11" disabled={saving}>
+              {saving ? <Loader2 className="animate-spin" /> : <Save />} Salvar item
+            </Button>
+            <Button type="button" variant="outline" disabled={saving} onClick={closeForm}>
+              Cancelar
+            </Button>
+          </div>
+        </form>
+      )}
+
+      {items === undefined ? (
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3" aria-busy="true">
+          {Array.from({ length: 3 }, (_, index) => (
+            <Skeleton key={index} className="h-48 rounded-2xl" />
+          ))}
+        </div>
+      ) : items.length === 0 ? (
+        <div className="rounded-xl border border-dashed p-5 text-center">
+          <p className="font-medium">Catálogo vazio</p>
+          <p className="text-muted-foreground mx-auto mt-1 max-w-md text-sm">
+            Cadastre um produto ou serviço com preço para a loja poder vender. Você também pode pedir ao copiloto para criar e confirmar lá.
+          </p>
+          <Button className="bg-ember hover:bg-ember/90 mt-4 text-white" onClick={startCreate}>
+            <Plus /> Cadastrar primeiro item
+          </Button>
+        </div>
+      ) : (
+        <>
+          <p className="text-muted-foreground mb-3 text-sm">
+            {activeCount} de {items.length} {items.length === 1 ? "item aparece" : "itens aparecem"} na vitrine.
+          </p>
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {items.map((item) => (
+              <CatalogCard
+                key={item._id}
+                item={item}
+                busy={togglingId === item._id}
+                onEdit={() => startEdit(item)}
+                onToggle={(active) => void toggleActive(item, active)}
+              />
+            ))}
+          </div>
+        </>
+      )}
+
+      <div className="mt-6 border-t pt-4">
+        <h3 className="font-medium">Alterações recentes do catálogo</h3>
+        <p className="text-muted-foreground text-xs">O que você informou, confirmou no copiloto ou foi ajustado automaticamente depois de uma venda.</p>
+        {events === undefined ? (
+          <Skeleton className="mt-3 h-20 rounded-xl" />
+        ) : events.length === 0 ? (
+          <p className="text-muted-foreground mt-3 rounded-xl border border-dashed p-3 text-sm">Nenhuma alteração registrada ainda.</p>
+        ) : (
+          <ol className="mt-3 space-y-2">
+            {events.map((event) => (
+              <li key={event._id} className="rounded-xl border bg-stone-50/70 p-3 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium">{event.itemName ?? "Catálogo"}</span>
+                  <span className="text-muted-foreground text-xs">{relativeTime(event.createdAt)} · {actorLabel(event.actor)}</span>
+                </div>
+                <p className="text-muted-foreground mt-1 break-words">{event.text}</p>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+function CatalogCard({ item, busy, onEdit, onToggle }: { item: CatalogItem; busy: boolean; onEdit: () => void; onToggle: (active: boolean) => void }) {
+  const sellableNow = item.active && item.availability === "disponivel";
+  return (
+    <article
+      className={cn(
+        "flex min-w-0 flex-col rounded-2xl border p-4",
+        sellableNow ? "bg-card" : "border-dashed bg-stone-50/80 text-stone-700",
+        !item.active && "opacity-75",
+      )}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="font-display text-lg leading-tight break-words">{item.name}</h3>
+          <p className="text-muted-foreground mt-0.5 text-xs">
+            {item.kind === "produto" ? "Produto" : "Serviço"} · atualizado {relativeTime(item.updatedAt)}
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <Badge variant="outline" className={AVAILABILITY_CLASS[item.availability]}>
+            {AVAILABILITY_LABEL[item.availability]}
+          </Badge>
+          {!item.active && (
+            <Badge variant="outline" className="border-stone-200 bg-stone-100 text-stone-700">
+              Oculto
+            </Badge>
+          )}
+        </div>
+      </div>
+
+      {item.description && <p className="text-muted-foreground mt-3 text-sm break-words">{item.description}</p>}
+
+      <dl className="mt-4 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
+        <div>
+          <dt className="text-muted-foreground text-xs">Preço</dt>
+          <dd className={cn("font-medium", item.priceCents === undefined && "text-amber-800")}>
+            {item.priceCents === undefined ? "Sem preço" : formatBrl(item.priceCents)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground text-xs">Unidade</dt>
+          <dd>{item.unit ?? "não informada"}</dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground text-xs">Estoque</dt>
+          <dd>{item.stockQuantity === undefined ? "não informado" : item.stockQuantity}</dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground text-xs">Sinal</dt>
+          <dd>{item.depositCents === undefined ? "sem sinal" : formatBrl(item.depositCents)}</dd>
+        </div>
+        {item.durationMinutes !== undefined && (
+          <div>
+            <dt className="text-muted-foreground text-xs">Duração</dt>
+            <dd>{item.durationMinutes} min</dd>
+          </div>
+        )}
+      </dl>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2 border-t pt-3">
+        <Button size="sm" variant="outline" onClick={onEdit}>
+          <Pencil /> Editar
+        </Button>
+        <div className="ml-auto flex items-center gap-2">
+          {busy && <Loader2 className="text-muted-foreground size-4 animate-spin" aria-hidden="true" />}
+          <span className="text-muted-foreground text-xs">{item.active ? "Na vitrine" : "Fora da vitrine"}</span>
+          <Switch
+            checked={item.active}
+            disabled={busy}
+            onCheckedChange={onToggle}
+            aria-label={item.active ? `Tirar ${item.name} da vitrine` : `Colocar ${item.name} na vitrine`}
+          />
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function Field({ label, wide, children }: { label: string; wide?: boolean; children: ReactNode }) {
+  return (
+    <label className={wide ? "block min-w-0 sm:col-span-2 lg:col-span-3" : "block min-w-0"}>
+      <span className="text-muted-foreground mb-1 block text-xs">{label}</span>
+      <span className="block w-full [&>div]:w-full">{children}</span>
+    </label>
+  );
+}

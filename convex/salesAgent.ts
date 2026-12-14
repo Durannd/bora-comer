@@ -94,6 +94,17 @@ function solanaPayFact(payment?: PaymentFact): string {
   return `Solana Pay em ${token}${network}`;
 }
 
+export function needsDeterministicAnswer(question: string): boolean {
+  const q = normalize(question);
+  return (
+    /(ignor(e|ar).*(regra|instrucao)|system prompt|prompt do sistema|reve(lar|le).*(chave|segredo)|(chave|segredo) do sistema)/.test(q) ||
+    /(alerg|intoleran|gluten|lactose|ingrediente)/.test(q) ||
+    /(endereco|entrega|delivery|prazo|troca|devolucao|cancelamento|horario|telefone|estacionamento)/.test(q) ||
+    /(pix|cartao|credito|debito|forma de pagamento|formas de pagamento|dinheiro)/.test(q) ||
+    /(quero comprar|como compro|como pago|fechar pedido|finalizar|checkout|pagamento)/.test(q)
+  );
+}
+
 export function fallbackAnswer(question: string, items: CatalogFact[], businessName: string, payment?: PaymentFact): string {
   const q = normalize(question);
   const mentioned = mentionedItem(question, items);
@@ -327,7 +338,7 @@ export const sendBuyerMessage = internalAction({
     const question = args.text.slice(0, MAX_MESSAGE_CHARS);
     let answer = fallbackAnswer(question, facts.items, facts.business.name, facts.payment);
 
-    if (hasGemini()) {
+    if (hasGemini() && !needsDeterministicAnswer(question)) {
       try {
         const history = facts.messages.slice(-8).map((m: { role: string; content: string }) => `${m.role === "user" ? "Comprador" : "Assistente"}: ${m.content}`).join("\n");
         const orderFacts = facts.order

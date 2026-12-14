@@ -10,7 +10,7 @@ O Ravi liga as fontes onde o negócio já existe — restaurante, loja de produt
 
 ## Ravi Close — feature nova do Long Tail Hackathon
 
-**Construída a partir de 1º/12/2026** para a trilha **AI Agents**. O Ravi Close fecha o loop que faltava no produto: marketing → conversa → checkout → confirmação → recibo → atribuição de receita.
+**Built after December 1, 2026 / Construída a partir de 1º/12/2026** para a trilha **AI Agents**. O Ravi Close fecha o loop que faltava no produto: marketing → conversa → checkout → confirmação → recibo → atribuição de receita.
 
 A dor não é “aceitar cripto”. A dor validada do pequeno negócio é perder venda por demora/follow-up e não saber qual post, link ou conversa virou dinheiro. Por isso o Close é um agente de fechamento e atribuição; Solana é o trilho de liquidação, não o discurso comercial.
 
@@ -27,13 +27,19 @@ A dor não é “aceitar cripto”. A dor validada do pequeno negócio é perder
 9. O recibo mostra assinatura, valor, cotação, fonte e horário. O painel `/vendas` mostra receita, conversão e atribuição por canal, UTM, link rastreado, post e conversa.
 10. Se houver estoque, a venda confirmada decrementa o item; ao zerar, ele vira `acabou` e o agente público para de oferecê-lo.
 
-### Telas do fluxo
+### Demo em vídeo e telas do fluxo
 
-| Vitrine e catálogo vivo | Checkout Solana Pay | Mobile |
-|---|---|---|
-| ![Vitrine pública do Ravi Close](docs/hackathon/ravi-close-vitrine.png) | ![Checkout com QR Solana Pay](docs/hackathon/ravi-close-checkout.png) | ![Vitrine mobile](docs/hackathon/ravi-close-mobile.png) |
+- [Vídeo demo de 28 segundos (sem áudio, com legendas)](docs/hackathon/ravi-close-demo.mp4)
 
-### Como a CoinGecko API é usada
+| Vitrine e catálogo vivo | Checkout Solana Pay |
+|---|---|
+| ![Vitrine pública do Ravi Close](docs/hackathon/ravi-close-vitrine.png) | ![Checkout com QR Solana Pay e atribuição CoinGecko](docs/hackathon/ravi-close-checkout.png) |
+
+| Painel do dono: estoque e atribuição | Mobile |
+|---|---|
+| ![Painel de vendas com estoque e atribuição](docs/hackathon/ravi-close-dono.png) | ![Vitrine mobile](docs/hackathon/ravi-close-mobile.png) |
+
+### How the CoinGecko API is used / Como a CoinGecko API é usada
 
 - Endpoint onchain/GeckoTerminal `onchain/simple/networks/solana/token_price/{address}` para preço de SOL wrapper/USDC em pools Solana, com volume, liquidez, variação de 24h e timestamp da última negociação.
 - Endpoint `simple/price` para o par `solana,usd-coin` em `usd,brl`, usado como câmbio de referência BRL e como fallback quando a rota onchain não está disponível.
@@ -42,7 +48,7 @@ A dor não é “aceitar cripto”. A dor validada do pequeno negócio é perder
 - O pedido copia `quoteBrlPerToken`, `quoteAt`, `quoteExpiresAt`, `quoteSource`, `quoteEndpoint` e `quoteStale`, então o recibo consegue auditar a conversão usada.
 - Se a cotação falha ou está velha, o checkout fica em erro/retentativa em vez de inventar valor.
 
-### Como Solana é usada
+### How Solana is used / Como Solana é usada
 
 - Carteira do negócio conectada ou colada **somente como endereço público**; o Ravi nunca pede seed/private key.
 - URL Solana Pay com recipient, amount, SPL token USDC, reference única, label e memo/mensagem.

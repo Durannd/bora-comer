@@ -217,6 +217,7 @@ export function BuyerChat({
       setMessages(body.conversation.messages);
     } catch (cause) {
       setError(cause instanceof Error && cause.message ? cause.message : "O assistente não respondeu agora.");
+      setText(content);
       setMessages((current) => [
         ...current,
         {
@@ -233,7 +234,7 @@ export function BuyerChat({
 
   return (
     <details open={defaultOpen} className={cn("group overflow-hidden rounded-3xl border bg-card shadow-sm open:shadow-md", className)}>
-      <summary className="flex cursor-pointer list-none items-center gap-3 p-4 select-none [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center gap-3 p-4 select-none focus-visible:ring-2 focus-visible:ring-ember/50 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
         <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-ember-soft text-ember" aria-hidden="true">
           <MessageCircle className="size-5" />
         </span>

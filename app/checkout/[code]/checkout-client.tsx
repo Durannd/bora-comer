@@ -193,7 +193,7 @@ function StatusChip({ status }: { status: OrderStatus }) {
   };
   const { label, className, Icon } = meta[status];
   return (
-    <span className={cn("inline-flex w-fit items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold", className)}>
+    <span role="status" className={cn("inline-flex w-fit items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold", className)}>
       <Icon className="size-3.5" aria-hidden="true" /> {label}
     </span>
   );

@@ -93,6 +93,8 @@ export default function StorefrontClient({ store }: { store: PublicStore }) {
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
   const selected = store.items.find((item) => item.id === selectedItemId && isPurchasable(item)) ?? null;
+  const businessPlace = [store.business.neighborhood, store.business.city].filter(Boolean).join(", ");
+  const businessLine = [store.business.niche, businessPlace].filter(Boolean).join(" · ");
   const quantityMax = selected ? maxQuantityFor(selected) : 20;
   const unitPriceCents = selected?.priceCents ?? 0;
   const totalCents = unitPriceCents * quantity;
@@ -169,9 +171,7 @@ export default function StorefrontClient({ store }: { store: PublicStore }) {
           <div className="min-w-0">
             <p className="text-ember text-xs font-semibold tracking-widest uppercase">Vitrine da loja</p>
             <h1 className="font-display mt-1 text-3xl leading-tight tracking-tight sm:text-4xl">{store.business.name}</h1>
-            <p className="text-muted-foreground mt-1 text-sm sm:text-base">
-              {store.business.niche} · {store.business.neighborhood}, {store.business.city}
-            </p>
+            {businessLine && <p className="text-muted-foreground mt-1 text-sm sm:text-base">{businessLine}</p>}
           </div>
         </div>
       </header>

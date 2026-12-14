@@ -36,9 +36,9 @@ function validCatalogItem(item: PublicCatalogItem): boolean {
 function validStore(store: PublicStore | null): store is PublicStore {
   return Boolean(
     store?.business?.name &&
-      store.business.niche &&
-      store.business.neighborhood &&
-      store.business.city &&
+      typeof store.business.niche === "string" &&
+      typeof store.business.neighborhood === "string" &&
+      typeof store.business.city === "string" &&
       store.business.slug &&
       Array.isArray(store.items) &&
       store.items.every(validCatalogItem) &&

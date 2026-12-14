@@ -158,6 +158,7 @@ import type * as lib_slides from "../lib/slides.js";
 import type * as lib_solana from "../lib/solana.js";
 import type * as lib_sources from "../lib/sources.js";
 import type * as lib_stats from "../lib/stats.js";
+import type * as lib_storeSlug from "../lib/storeSlug.js";
 import type * as lib_suggestions from "../lib/suggestions.js";
 import type * as lib_telegramLinks from "../lib/telegramLinks.js";
 import type * as lib_tenancy from "../lib/tenancy.js";
@@ -373,6 +374,7 @@ declare const fullApi: ApiFromModules<{
   "lib/solana": typeof lib_solana;
   "lib/sources": typeof lib_sources;
   "lib/stats": typeof lib_stats;
+  "lib/storeSlug": typeof lib_storeSlug;
   "lib/suggestions": typeof lib_suggestions;
   "lib/telegramLinks": typeof lib_telegramLinks;
   "lib/tenancy": typeof lib_tenancy;

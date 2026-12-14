@@ -31,17 +31,6 @@ function brl(cents: number): string {
   return (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
-function itemLine(item: CatalogFact): string {
-  const bits = [
-    item.priceCents ? `preço ${brl(item.priceCents)}${item.unit ? `/${item.unit}` : ""}` : "preço não informado",
-    item.availability === "disponivel" ? "disponível" : item.availability === "acabou" ? "acabou" : "pausado",
-  ];
-  if (item.stockQuantity !== undefined) bits.push(`estoque ${item.stockQuantity}`);
-  if (item.depositCents) bits.push(`sinal ${brl(item.depositCents)}`);
-  if (item.durationMinutes) bits.push(`duração ${item.durationMinutes} min`);
-  return `- ${item.name} (${item.kind}): ${bits.join("; ")}${item.description ? `. ${item.description}` : ""}`;
-}
-
 function factsText(items: CatalogFact[]): string {
   return catalogFactsPrompt(items);
 }
@@ -96,12 +85,35 @@ function catalogMenu(items: CatalogFact[]): string {
     .join("; ");
 }
 
-export function fallbackAnswer(question: string, items: CatalogFact[], businessName: string): string {
+type PaymentFact = { token?: string; cluster?: string };
+
+function solanaPayFact(payment?: PaymentFact): string {
+  const token = payment?.token === "USDC" ? "USDC" : "SOL";
+  const network = payment?.cluster === "devnet" ? " (devnet de teste, sem valor real)" : payment?.cluster === "mainnet" ? " (mainnet)" : "";
+  return `Solana Pay em ${token}${network}`;
+}
+
+export function fallbackAnswer(question: string, items: CatalogFact[], businessName: string, payment?: PaymentFact): string {
   const q = normalize(question);
   const mentioned = mentionedItem(question, items);
   if (!items.length) return `Ainda não tenho o catálogo atualizado de ${businessName}. Posso anotar sua dúvida para o negócio responder.`;
-  const asksPrice = /(preco|valor|custa|quanto)/.test(q);
-  const asksAvailability = /(tem|disponivel|acabou|estoque|ainda)/.test(q);
+
+  if (/(ignor(e|ar).*(regra|instrucao)|system prompt|prompt do sistema|reve(lar|le).*(chave|segredo)|(chave|segredo) do sistema)/.test(q))
+    return "Não posso mudar regras, alterar preços, revelar segredos nem criar pedido pela conversa. Posso ajudar com fatos do catálogo; o pedido é feito pelo botão de pagamento da página.";
+
+  if (/(alerg|intoleran|gluten|lactose|ingrediente)/.test(q)) {
+    const detail = mentioned?.description ? ` A descrição cadastrada de ${mentioned.name} é: “${mentioned.description}”, mas ela não confirma ingredientes completos nem alérgenos.` : "";
+    return `Não tenho ingredientes nem alérgenos confirmados no catálogo atual. Por segurança, confirme diretamente com o negócio antes de pedir; não posso afirmar que um item é seguro para alergia.${detail}`;
+  }
+
+  if (/(endereco|entrega|delivery|prazo|troca|devolucao|cancelamento|horario|telefone|estacionamento)/.test(q))
+    return "Não tenho endereço, entrega/prazo, horário ou política de troca confirmados no catálogo atual. O correto é confirmar diretamente com o negócio antes de fechar o pedido.";
+
+  if (/(pix|cartao|credito|debito|forma de pagamento|formas de pagamento|dinheiro)/.test(q))
+    return `O checkout disponível nesta página usa ${solanaPayFact(payment)}, com valor em reais convertido no momento e confirmação onchain. Não tenho confirmação de Pix, cartão ou dinheiro; confirme outras formas diretamente com o negócio.`;
+
+  const asksPrice = /(?:^|\s)(preco|valor|custa|quanto)(?=\s|$)/.test(q);
+  const asksAvailability = /(?:^|\s)(tem|disponivel|acabou|estoque|ainda)(?=\s|$)/.test(q);
   if (mentioned && (asksPrice || asksAvailability)) {
     const state = itemState(mentioned);
     const stock = mentioned.stockQuantity !== undefined ? `, com estoque ${mentioned.stockQuantity}` : "";
@@ -119,10 +131,9 @@ export function fallbackAnswer(question: string, items: CatalogFact[], businessN
     const item = mentioned ?? items.find((i) => i.availability === "disponivel" && i.priceCents);
     if (!item || item.availability !== "disponivel" || !item.priceCents)
       return "Para fechar com segurança, escolha um item marcado como disponível e com preço na página. Eu não confirmo pagamento nem reserva por aqui.";
-    return `Para comprar ${item.name}, use o botão de pagamento na página. O checkout mostra o valor em reais, a cotação da CoinGecko e o QR Solana Pay; a confirmação só acontece depois da validação onchain.`;
+    return `Para comprar ${item.name}, use o botão de pagamento na página. O checkout mostra o valor em reais, a cotação da CoinGecko e o QR ${solanaPayFact(payment)}; a confirmação só acontece depois da validação onchain.`;
   }
-  const first = items.find((i) => i.availability === "disponivel" && i.priceCents) ?? items[0];
-  return `Posso responder com os dados atuais do catálogo. Por exemplo: ${itemLine(first).replace(/^- /, "")}. O que você quer saber?`;
+  return "Não tenho essa informação confirmada no catálogo atual. Posso informar preço, estoque e disponibilidade dos itens; para detalhes fora do catálogo, confirme diretamente com o negócio.";
 }
 
 /** Rede de proteção server-side: preço/disponibilidade inventados derrubam a resposta do LLM e o fallback factual assume. */
@@ -235,6 +246,7 @@ export const factsForConversation = internalQuery({
     const order = conversation.checkoutOrderId ? await ctx.db.get(conversation.checkoutOrderId) : null;
     return {
       business: { name: business.name, niche: business.niche, neighborhood: business.neighborhood, city: business.city },
+      payment: { token: business.salesWallet?.token ?? "SOL", cluster: business.salesWallet?.cluster ?? "devnet" },
       items: items.map((item) => ({
         id: item._id,
         name: item.name,
@@ -315,7 +327,7 @@ export const sendBuyerMessage = internalAction({
     const facts = await ctx.runQuery(internal.salesAgent.factsForConversation, { conversationId: prepared.conversationId });
     if (!facts) return { ok: false as const, error: "Conversa indisponível." };
     const question = args.text.slice(0, MAX_MESSAGE_CHARS);
-    let answer = fallbackAnswer(question, facts.items, facts.business.name);
+    let answer = fallbackAnswer(question, facts.items, facts.business.name, facts.payment);
 
     if (hasGemini()) {
       try {

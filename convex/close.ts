@@ -323,6 +323,12 @@ async function availableStockNow(ctx: MutationCtx, item: Doc<"catalogItems">): P
   return Math.max(0, item.stockQuantity - held);
 }
 
+function checkoutQuantity(raw: number | undefined): number {
+  const quantity = raw ?? 1;
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QTY) throw new ConvexError(`Escolha uma quantidade inteira entre 1 e ${MAX_QTY}.`);
+  return quantity;
+}
+
 async function assertStockAvailable(ctx: MutationCtx, item: Doc<"catalogItems">, quantity: number): Promise<void> {
   const available = await availableStockNow(ctx, item);
   if (available !== undefined && available < quantity)
@@ -334,7 +340,7 @@ export async function createCheckoutForItem(ctx: MutationCtx, input: CheckoutFor
   const item = input.item;
   if (!item.active || item.availability !== "disponivel") throw new ConvexError("Este item não está disponível para venda.");
   if (!item.priceCents) throw new ConvexError("Este item está sem preço cadastrado.");
-  const quantity = Math.max(1, Math.min(MAX_QTY, Math.round(input.quantity ?? 1)));
+  const quantity = checkoutQuantity(input.quantity);
   await assertStockAvailable(ctx, item, quantity);
   const wallet = input.business.salesWallet;
   if (!wallet) throw new ConvexError("Conecte a carteira Solana antes de criar checkout.");
@@ -841,7 +847,7 @@ export const insertPublicOrder = internalMutation({
     if (item.availability !== "disponivel") throw new ConvexError("Este item acabou ou está pausado agora.");
     if (!item.priceCents) throw new ConvexError("Este item está sem preço no momento.");
 
-    const quantity = Math.max(1, Math.min(MAX_QTY, Math.round(args.quantity ?? 1)));
+    const quantity = checkoutQuantity(args.quantity);
     await assertStockAvailable(ctx, item, quantity);
 
     const since = Date.now() - 3600000;

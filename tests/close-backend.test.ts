@@ -170,6 +170,22 @@ describe("Ravi Close backend", () => {
     expect(order?.paymentUrl).toBeUndefined(); // ainda não cotou: nunca inventa valor cripto
   });
 
+  it("rejeita quantidade inválida em vez de cobrar uma quantidade não pedida", async () => {
+    const { t, ids, as } = await setup();
+    const item = await as(ids.userA).mutation(api.catalog.upsert, {
+      businessId: ids.bizA,
+      name: "Molho extra",
+      kind: "produto",
+      priceCents: 500,
+      availability: "disponivel",
+      stockQuantity: 30,
+    });
+    const publicId = await publicIdOf(as, ids.userA, ids.bizA, item.itemId);
+    for (const quantity of [0, -1, 1.5, 21]) {
+      await expect(t.mutation(internal.close.insertPublicOrder, { slug: "loja-a", itemId: publicId, quantity })).rejects.toThrow(/quantidade/i);
+    }
+  });
+
   it("loja pública mostra catálogo ativo sem vazar itens inativos", async () => {
     const { t, ids, as } = await setup();
     const visible = await as(ids.userA).mutation(api.catalog.upsert, {

@@ -3,6 +3,19 @@ import type { NextRequest } from "next/server";
 import { brDay, clientIp, visitorHash } from "@/convex/lib/clicks";
 import { callConvex, clickSalt } from "@/lib/links-server";
 
+export async function closeJsonBody(req: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const body = (await req.json()) as unknown;
+    return body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function closeBadJson(): Response {
+  return Response.json({ ok: false, error: "Pedido inválido. Confira os dados e tente de novo." }, { status: 400, headers: { "Cache-Control": "no-store" } });
+}
+
 export async function closeGet<T>(path: string, timeoutMs = 8000): Promise<T> {
   return callConvex<T>(path, { method: "GET" }, timeoutMs);
 }

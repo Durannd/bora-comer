@@ -165,7 +165,8 @@ describe("P-08 · chamada do WhatsApp inteira", () => {
   });
 
   it("canal repetido na mesma frase vira uma chamada só", () => {
-    expect(fix("Chama no WhatsApp e garante o seu pelo nosso WhatsApp do perfil", "Chama no WhatsApp")).toBe(
+    expect(fix("Chama no WhatsApp e garante o seu pelo nosso WhatsApp do perfil",
+      "Manda um salve no nosso WhatsApp agora mesmo pelo nosso WhatsApp do perfil", "Chama no WhatsApp")).toBe(
       "Chama no nosso WhatsApp do perfil e garante o seu",
     );
     expect(fix("Peça pelo WhatsApp agora pelo nosso WhatsApp do perfil")).toBe("Peça pelo nosso WhatsApp do perfil agora");
@@ -177,6 +178,18 @@ describe("P-08 · chamada do WhatsApp inteira", () => {
     );
     expect(fix("Bateu a fome? Chama a gente no WhatsApp e garante o teu agora pelo nosso WhatsApp do perfil", "Chama no WhatsApp")).toBe(
       "Bateu a fome? Chama a gente no nosso WhatsApp do perfil e garante o teu agora",
+    );
+  });
+
+  it("deduplica quando a primeira menção já usa o WhatsApp do perfil", () => {
+    expect(fix("Manda um salve no nosso WhatsApp agora mesmo pelo nosso WhatsApp do perfil", "Chama no WhatsApp")).toBe(
+      "Manda um salve no nosso WhatsApp do perfil agora mesmo",
+    );
+  });
+
+  it("remove chamada final redundante depois de um pedido direto pelo WhatsApp", () => {
+    expect(fix("Faz teu pedido pelo WhatsApp e garante o teu burger.\n\nChama a galera e manda mensagem pelo nosso WhatsApp do perfil")).toBe(
+      "Faz teu pedido pelo WhatsApp e garante o teu burger.",
     );
   });
 

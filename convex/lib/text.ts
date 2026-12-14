@@ -127,11 +127,12 @@ export function whatsappRef(phone: string | undefined | null): string {
 }
 
 function hasPriorWhatsappCta(before: string): boolean {
-  return /(?:chama|chame|manda|mande|peça|peca|encomende|reserve|agende|fale)\b[^.!?\n]{0,160}\bwhats/iu.test(before);
+  return /(?:chama|chame|manda|mande|peça|peca|encomende|reserve|agende|fale|faz|faça)\b[^.!?\n]{0,160}\bwhats/iu.test(before);
 }
 
 export function dedupeWhatsappCtas(text: string): string {
   let out = text.replace(/\b(no|pelo)[ \t]+whatsapp\b([^.\n!?]{0,140}?)[ \t]+(?:pelo|no)[ \t]+nosso whatsapp do perfil/giu, (_m, prep: string, middle: string) => `${prep} ${WHATSAPP_FALLBACK}${middle}`);
+  out = out.replace(/\b(no|pelo)[ \t]+nosso whatsapp\b([^.\n!?]{0,140}?)[ \t]+(?:pelo|no)[ \t]+nosso whatsapp do perfil/giu, (_m, prep: string, middle: string) => `${prep} ${WHATSAPP_FALLBACK}${middle}`);
   out = out.replace(
     /([.!?…][ \t]+|\n+)(?:[^\p{L}\p{N}\n]{0,8})?(?:chama|chame|manda|mande|peça|peca|encomende|reserve|agende|fale)\b[^.!?\n]{0,140}?\bwhatsapp\b[^.!?\n]{0,100}?(?=\n|$)/giu,
     (match, boundary: string, offset: number, all: string) => (hasPriorWhatsappCta(all.slice(0, offset)) ? boundary.trimEnd() : match),

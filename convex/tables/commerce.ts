@@ -58,6 +58,7 @@ export const commerceTables = {
     usdRate: v.optional(v.number()),
     fetchedAt: v.number(),
     endpoint: v.string(),
+    sourceLabel: v.optional(v.string()),
     stale: v.optional(v.boolean()),
   }).index("by_key", ["key"]),
 

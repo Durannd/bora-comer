@@ -232,7 +232,7 @@ function VerifyControls({
 function QuoteAttribution({ order }: { order: PublicOrder }) {
   return (
     <div className="rounded-2xl bg-white/70 p-3 text-xs leading-relaxed text-emerald-950">
-      <p className="font-medium">Dados de mercado por CoinGecko API.</p>
+      <p className="font-medium">Dados de mercado por {order.quoteSource ?? "CoinGecko API"}.</p>
       {order.quoteBrlPerToken !== undefined && (
         <p>
           Cotação registrada: 1 {order.paymentToken} ≈ {formatBrlUnit(order.quoteBrlPerToken)}.

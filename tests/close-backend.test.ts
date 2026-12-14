@@ -59,6 +59,39 @@ afterEach(() => {
 });
 
 describe("Ravi Close backend", () => {
+
+  it("limpa erro temporário quando a cotação fica pronta", async () => {
+    const { t, ids, as } = await setup();
+    const item = await as(ids.userA).mutation(api.catalog.upsert, {
+      businessId: ids.bizA,
+      name: "Molho extra",
+      kind: "produto",
+      priceCents: 500,
+      availability: "disponivel",
+    });
+    const publicId = await publicIdOf(as, ids.userA, ids.bizA, item.itemId);
+    const created = await t.mutation(internal.close.insertPublicOrder, { slug: "loja-a", itemId: publicId, quantity: 1 });
+    await t.mutation(internal.close.patchQuote, { orderId: created._id, quoteAttempts: 1, paymentError: "CoinGecko HTTP 429" });
+    let raw = await t.query(internal.close.orderRecordByCode, { code: created.code });
+    expect(raw?.paymentError).toBe("CoinGecko HTTP 429");
+    await t.mutation(internal.close.patchQuote, {
+      orderId: created._id,
+      status: "pendente",
+      amountToken: "0.015",
+      quoteBrlPerToken: 333.33,
+      quoteAt: Date.now(),
+      quoteExpiresAt: Date.now() + 600000,
+      quoteSource: "CoinGecko API",
+      quoteEndpoint: "https://api.coingecko.com/api/v3/simple/price",
+      paymentUrl: "solana:recipient?amount=0.015",
+      paymentError: undefined,
+      quoteAttempts: 2,
+    });
+    raw = await t.query(internal.close.orderRecordByCode, { code: created.code });
+    expect(raw?.status).toBe("pendente");
+    expect(raw?.paymentError).toBeUndefined();
+  });
+
   it("catálogo é isolado por negócio e item indisponível não vira checkout", async () => {
     const { t, ids, as } = await setup();
     const created = await as(ids.userA).mutation(api.catalog.upsert, {
@@ -406,11 +439,11 @@ describe("Ravi Close backend", () => {
 
     const first = await t.mutation(internal.seed.ensureCloseDemoOps, {});
     expect(first.patched).toEqual(expect.arrayContaining(["storeSlug", "storeActive", "salesWallet"]));
-    expect(first.catalogInserted).toBe(5);
+    expect(first.catalogInserted).toBe(6);
     await t.mutation(internal.catalog.ensurePublicIds, { businessId: demoId });
     const store = await t.query(internal.close.publicStore, { slug: "bora-comer" });
     expect(store?.payment).toMatchObject({ token: "SOL", cluster: "devnet" });
-    expect(store?.items).toHaveLength(5);
+    expect(store?.items).toHaveLength(6);
 
     const second = await t.mutation(internal.seed.ensureCloseDemoOps, {});
     expect(second.patched).toEqual([]);

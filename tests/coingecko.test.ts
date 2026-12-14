@@ -121,4 +121,49 @@ describe("CoinGecko quote conversion", () => {
     expect(quote.endpoint).toContain("/simple/price?");
   });
 
+
+  it("usa GeckoTerminal/CoinGecko e exchange_rates quando simple/price está saturado", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/onchain/simple/")) return new Response("forbidden", { status: 403 });
+        if (url.includes("/simple/price?")) return new Response("busy", { status: 429 });
+        if (url.includes("api.geckoterminal.com")) {
+          const address = url.split("/token_price/")[1]?.split("?")[0] ?? "";
+          return new Response(JSON.stringify({ data: { attributes: { token_prices: { [address]: "190" } } } }), { status: 200 });
+        }
+        expect(url).toContain("/exchange_rates");
+        return new Response(JSON.stringify({ rates: { usd: { value: 200000 }, brl: { value: 1000000 } } }), { status: 200 });
+      }),
+    );
+    const quote = await paymentPriceBrl("SOL");
+    expect(quote.rate).toBe(950);
+    expect(quote.usdRate).toBe(190);
+    expect(quote.endpoint).toContain("api.geckoterminal.com");
+    expect(quote.endpoint).toContain("fx:");
+    expect(quote.sourceLabel).toContain("CoinGecko exchange_rates");
+  });
+
+  it("deixa explícito quando o câmbio de fallback vem do Frankfurter/BCE", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/onchain/simple/")) return new Response("forbidden", { status: 403 });
+        if (url.includes("/simple/price?")) return new Response("busy", { status: 429 });
+        if (url.includes("api.geckoterminal.com")) {
+          const address = url.split("/token_price/")[1]?.split("?")[0] ?? "";
+          return new Response(JSON.stringify({ data: { attributes: { token_prices: { [address]: "190" } } } }), { status: 200 });
+        }
+        if (url.includes("/exchange_rates")) return new Response("busy", { status: 429 });
+        expect(url).toContain("frankfurter");
+        return new Response(JSON.stringify({ rates: { BRL: 5.8 } }), { status: 200 });
+      }),
+    );
+    const quote = await paymentPriceBrl("SOL");
+    expect(quote.rate).toBeCloseTo(1102);
+    expect(quote.sourceLabel).toContain("Frankfurter/BCE");
+  });
+
 });

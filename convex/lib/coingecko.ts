@@ -10,6 +10,7 @@ export type CoinGeckoPrice = {
   usdRate?: number;
   lastUpdatedAt?: number;
   endpoint: string;
+  sourceLabel?: string;
 };
 
 export type TokenQuote = {
@@ -25,6 +26,8 @@ export type TokenQuote = {
 
 const API_BASE = "https://api.coingecko.com/api/v3";
 const PRO_BASE = "https://pro-api.coingecko.com/api/v3";
+const GECKOTERMINAL_BASE = "https://api.geckoterminal.com/api/v2";
+const FRANKFURTER_USD_BRL = "https://api.frankfurter.dev/v1/latest?base=USD&symbols=BRL";
 const WRAPPED_SOLANA = "So11111111111111111111111111111111111111112";
 const USDC_MAINNET = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const MEMORY_TTL_MS = 20_000;
@@ -109,6 +112,63 @@ type OnchainSimplePrice = {
   };
 };
 
+async function fetchJson<T>(endpoint: string, timeoutMs: number, headers: Record<string, string> = {}): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(endpoint, { headers: { Accept: "application/json", ...headers }, signal: controller.signal });
+    if (!res.ok) throw new Error(`${new URL(endpoint).hostname} HTTP ${res.status}`);
+    return (await res.json()) as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+type GeckoTerminalSimplePrice = {
+  data?: {
+    attributes?: {
+      token_prices?: Record<string, string | number>;
+    };
+  };
+};
+
+async function usdBrlFallbackRate(timeoutMs: number): Promise<{ rate: number; endpoint: string; sourceLabel: string }> {
+  // CoinGecko exchange_rates informa quantas unidades de cada moeda valem 1 BTC.
+  // brl/usd é, portanto, o câmbio BRL por USD. Se a API pública estiver saturada,
+  // Frankfurter (BCE) é o fallback explícito e auditável — nunca uma constante inventada.
+  const exchangeEndpoint = `${baseUrl()}/exchange_rates`;
+  try {
+    const data = await fetchJson<{ rates?: Record<string, { value?: number }> }>(exchangeEndpoint, timeoutMs, authHeaders());
+    const brl = data.rates?.brl?.value;
+    const usd = data.rates?.usd?.value;
+    if (typeof brl === "number" && typeof usd === "number" && brl > 0 && usd > 0) {
+      return { rate: brl / usd, endpoint: exchangeEndpoint, sourceLabel: "CoinGecko exchange_rates" };
+    }
+  } catch {
+    // Tenta o câmbio público abaixo antes de falhar a cotação.
+  }
+  const data = await fetchJson<{ rates?: { BRL?: number } }>(FRANKFURTER_USD_BRL, timeoutMs);
+  if (typeof data.rates?.BRL !== "number" || !Number.isFinite(data.rates.BRL) || data.rates.BRL <= 0) throw new Error("câmbio USD/BRL inválido");
+  return { rate: data.rates.BRL, endpoint: FRANKFURTER_USD_BRL, sourceLabel: "Frankfurter/BCE" };
+}
+
+async function publicFallbackPrice(token: PaymentToken, timeoutMs: number): Promise<CoinGeckoPrice> {
+  const address = token === "SOL" ? WRAPPED_SOLANA : USDC_MAINNET;
+  const tokenEndpoint = `${GECKOTERMINAL_BASE}/simple/networks/solana/token_price/${address}`;
+  const [tokenData, fx] = await Promise.all([fetchJson<GeckoTerminalSimplePrice>(tokenEndpoint, timeoutMs), usdBrlFallbackRate(timeoutMs)]);
+  const rawUsd = tokenData.data?.attributes?.token_prices?.[address];
+  const tokenUsd = typeof rawUsd === "string" ? Number(rawUsd) : rawUsd;
+  if (typeof tokenUsd !== "number" || !Number.isFinite(tokenUsd) || tokenUsd <= 0) throw new Error("GeckoTerminal sem preço válido");
+  return {
+    id: token === "SOL" ? "solana" : "usd-coin",
+    currency: "brl",
+    rate: tokenUsd * fx.rate,
+    usdRate: tokenUsd,
+    endpoint: `${tokenEndpoint} | fx:${fx.endpoint}`,
+    sourceLabel: `GeckoTerminal/CoinGecko + ${fx.sourceLabel}`,
+  };
+}
+
 /**
  * Preço de pagamento em BRL usando o endpoint onchain/GeckoTerminal da CoinGecko para o token Solana
  * e o par simples USDC/USD/BRL como câmbio de referência. Assim o dado de mercado não é só um câmbio
@@ -152,7 +212,17 @@ export async function paymentPriceBrl(token: PaymentToken, timeoutMs = 10000): P
       endpoint: onchainEndpoint,
     };
   } catch {
-    return simplePrice(token === "SOL" ? "solana" : "usd-coin", timeoutMs);
+    try {
+      return await simplePrice(token === "SOL" ? "solana" : "usd-coin", timeoutMs);
+    } catch (error) {
+      // O egresso compartilhado do Convex pode tomar 429 da API pública mesmo com pouco uso do app.
+      // GeckoTerminal é da CoinGecko e segue como fonte do ativo; o câmbio usado fica auditável no endpoint.
+      try {
+        return await publicFallbackPrice(token, timeoutMs);
+      } catch {
+        throw error;
+      }
+    }
   }
 }
 

@@ -311,6 +311,7 @@ const CLOSE_DEMO_CATALOG: CloseCatalogSeed[] = [
   { name: "Smash duplo", kind: "produto" as const, description: "Dois smashs, queijo, picles e molho da casa no brioche.", priceCents: 3200, unit: "un", availability: "disponivel" as const, stockQuantity: 24 },
   { name: "Burger de costela", kind: "produto" as const, description: "Costela desfiada, queijo e maionese defumada.", priceCents: 4200, unit: "un", availability: "disponivel" as const, stockQuantity: 16 },
   { name: "Batata rústica", kind: "produto" as const, description: "Porção crocante com sal de páprica.", priceCents: 1800, unit: "porção", availability: "disponivel" as const, stockQuantity: 30 },
+  { name: "Molho da casa extra", kind: "produto" as const, description: "Pote extra do molho artesanal da casa.", priceCents: 500, unit: "pote", availability: "disponivel" as const, stockQuantity: 40 },
   { name: "Milkshake de doce de leite", kind: "produto" as const, description: "Milkshake cremoso com doce de leite artesanal.", priceCents: 2200, unit: "400 ml", availability: "disponivel" as const, stockQuantity: 12 },
   { name: "Burger vegetariano", kind: "produto" as const, description: "Burger de grão-de-bico com queijo e maionese da casa.", priceCents: 3400, unit: "un", availability: "acabou" as const, stockQuantity: 0 },
 ];

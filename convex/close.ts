@@ -558,13 +558,13 @@ export const cachedPrice = internalQuery({
 });
 
 export const savePrice = internalMutation({
-  args: { key: v.string(), rate: v.number(), endpoint: v.string(), stale: v.optional(v.boolean()) },
-  handler: async (ctx, { key, rate, endpoint, stale }) => {
+  args: { key: v.string(), rate: v.number(), usdRate: v.optional(v.number()), endpoint: v.string(), sourceLabel: v.optional(v.string()), stale: v.optional(v.boolean()) },
+  handler: async (ctx, { key, rate, usdRate, endpoint, sourceLabel, stale }) => {
     const existing = await ctx.db
       .query("priceCache")
       .withIndex("by_key", (q) => q.eq("key", key))
       .first();
-    const patch = { rate, endpoint, stale: stale ?? false, fetchedAt: Date.now() };
+    const patch = { rate, usdRate, endpoint, sourceLabel, stale: stale ?? false, fetchedAt: Date.now() };
     if (existing) await ctx.db.patch(existing._id, patch);
     else await ctx.db.insert("priceCache", { key, ...patch });
   },
@@ -589,6 +589,9 @@ export const patchQuote = internalMutation({
     const order = await ctx.db.get(orderId);
     if (!order || order.status === "pago" || order.status === "cancelado") return;
     const clean = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
+    // undefined em patch remove o campo. Sem isso, um 429 de tentativa anterior continuava visível
+    // mesmo depois da cotação já ter sido gerada com sucesso.
+    if (patch.status === "pendente") (clean as { paymentError?: string }).paymentError = undefined;
     await ctx.db.patch(orderId, { ...clean, updatedAt: Date.now() });
     if (patch.status === "pendente") await recordOrderEvent(ctx, order, "checkout_pronto", { amountToken: patch.amountToken });
     if (patch.status === "erro") await recordOrderEvent(ctx, order, "erro", { error: patch.paymentError });
@@ -601,16 +604,16 @@ async function priceFor(ctx: ActionCtx, token: PaymentToken) {
   const now = Date.now();
   const cached = await ctx.runQuery(internal.close.cachedPrice, { key });
   const fresh = cached && now - cached.fetchedAt < PRICE_CACHE_MS ? cached : null;
-  if (fresh) return { rate: fresh.rate, endpoint: fresh.endpoint, stale: false };
+  if (fresh) return { rate: fresh.rate, endpoint: fresh.endpoint, sourceLabel: fresh.sourceLabel ?? "CoinGecko API", stale: false };
   try {
     const price = await paymentPriceBrl(id === "solana" ? "SOL" : "USDC");
     // Uma resposta 200 velha demais não pode virar preço de venda; vale mais re tentar do que cobrar errado.
     if (price.lastUpdatedAt && now - price.lastUpdatedAt > 120000) throw new Error("cotação desatualizada da CoinGecko");
-    await ctx.runMutation(internal.close.savePrice, { key, rate: price.rate, endpoint: price.endpoint });
-    return { rate: price.rate, endpoint: price.endpoint, stale: false };
+    await ctx.runMutation(internal.close.savePrice, { key, rate: price.rate, usdRate: price.usdRate, endpoint: price.endpoint, sourceLabel: price.sourceLabel });
+    return { rate: price.rate, endpoint: price.endpoint, sourceLabel: price.sourceLabel ?? "CoinGecko API", stale: false };
   } catch (error) {
     // Fallback curto e explícito no recibo; cache velho demais nunca vira cotação silenciosa.
-    if (cached && now - cached.fetchedAt < 10 * 60 * 1000) return { rate: cached.rate, endpoint: cached.endpoint, stale: true };
+    if (cached && now - cached.fetchedAt < 10 * 60 * 1000) return { rate: cached.rate, endpoint: cached.endpoint, sourceLabel: cached.sourceLabel ?? "CoinGecko API", stale: true };
     throw error;
   }
 }
@@ -640,7 +643,7 @@ export const quoteOrder = internalAction({
         quoteBrlPerToken: price.rate,
         quoteAt: now,
         quoteExpiresAt: now + QUOTE_TTL_MS,
-        quoteSource: "CoinGecko API",
+        quoteSource: price.sourceLabel,
         quoteEndpoint: price.endpoint,
         quoteStale: price.stale,
         paymentUrl,

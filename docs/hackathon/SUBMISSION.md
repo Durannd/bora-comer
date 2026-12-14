@@ -8,7 +8,7 @@
 - **Trilha:** AI Agents
 - **Tagline:** um agente que transforma conversa e marketing em pedido, pagamento Solana e receita atribuída.
 - **Projeto existente?** Sim. A feature nova construída a partir de 1º/12/2026 é o **Ravi Close**: catálogo vivo, agente comprador, vitrine pública, checkout Solana Pay, cotação CoinGecko, confirmação onchain, recibo e painel de atribuição.
-- **Repositório:** https://github.com/Durannd/bora-comer — branch `main`, feature mergeada no commit `ab30278`.
+- **Repositório:** https://github.com/Durannd/bora-comer — branch `main` publicada com o Ravi Close e a rodada final de QA/hardening.
 - **App/demo:** https://ravi-social.vercel.app — vitrine direta: https://ravi-social.vercel.app/loja/bora-comer
 - **Vídeo:** `docs/hackathon/ravi-close-demo.mp4` (29s, sem áudio, com legendas). Subir em YouTube/Loom/X e colar o link público.
 - **Prova onchain devnet:** https://explorer.solana.com/tx/5H3EawBX3VC1dqpRLyRkGhZnyEWyukamWzMu7aK7Z2EKXZrkxKLwhbedEtBEN8Rqa5uhuL622sRqdkJLG68juYWt?cluster=devnet — pagamento real de teste validado pelo backend antes de marcar o pedido como pago.

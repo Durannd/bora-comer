@@ -4,6 +4,7 @@ import { AlertCircle, AlertTriangle, CalendarClock, PanelRightOpen, X } from "lu
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { publicInstagramHandle } from "@/convex/lib/publicPage";
 import { formatDateTime } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 import { guardSummary } from "./guard-chips";
@@ -27,7 +28,8 @@ type ItemProps = {
 
 /** Um post do Estúdio: o card (ou o chip do calendário) e a gaveta de detalhes, com o mesmo estado. */
 export function PostItem({ post, business, ig, profileText, open, onOpenChange, variant }: ItemProps) {
-  const a = usePostActions(post, { ig, handle: business.ctas.instagram, brandKit: business.brandKit });
+  const handle = publicInstagramHandle(ig?.latest?.username, business.ctas.instagram) ?? undefined;
+  const a = usePostActions(post, { ig, handle, brandKit: business.brandKit });
   return (
     <>
       {variant === "chip" ? (

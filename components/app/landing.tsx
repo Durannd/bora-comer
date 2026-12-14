@@ -67,7 +67,11 @@ export function Landing() {
             <div className={cn("mt-8", s.rise)} style={{ "--delay": "220ms" } as CSSProperties}>
               <LandingCta where="topo" describedBy="demo-nota" />
               <p id="demo-nota" className="text-muted-foreground mt-3 text-xs">
-                A demo abre a Bora Comer, uma hamburgueria fictícia de Curitiba. Não precisa de cadastro.
+                A demo abre a Bora Comer, uma hamburgueria fictícia de Curitiba. Não precisa de cadastro.{" "}
+                <Link href="/loja/bora-comer" prefetch={false} className="text-ember font-medium underline underline-offset-4">
+                  Veja também a vitrine do comprador
+                </Link>
+                .
               </p>
             </div>
           </div>

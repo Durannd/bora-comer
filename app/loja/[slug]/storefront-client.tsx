@@ -83,8 +83,7 @@ function quantityLabel(quantity: number): string {
 
 export default function StorefrontClient({ store }: { store: PublicStore }) {
   const router = useRouter();
-  const firstPurchasable = store.items.find(isPurchasable);
-  const [selectedItemId, setSelectedItemId] = useState<string | null>(firstPurchasable?.id ?? null);
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [chargeType, setChargeType] = useState<"total" | "sinal">("total");
   const [buyerName, setBuyerName] = useState("");
@@ -146,7 +145,7 @@ export default function StorefrontClient({ store }: { store: PublicStore }) {
         body: JSON.stringify(payload),
       });
       const body = await readJson(response);
-      if (!response.ok) throw new Error("Não foi possível criar o checkout agora. Tente de novo em instantes.");
+      if (!response.ok) throw new Error(errorFromBody(body) ?? "Não foi possível criar o checkout agora. Tente de novo em instantes.");
       if (!isCheckoutResult(body) || !body.ok || !body.order?.code) {
         throw new Error(errorFromBody(body) ?? "Não foi possível criar o checkout agora.");
       }

@@ -303,6 +303,7 @@ const COLLAB_TERMS: Array<[RegExp, string]> = [
   [/r\$\s?\d/i, "valor em R$"],
   [/\b(pagamento|remunera[cç][aã]o|remunerad[ao]|pagamos|vamos pagar|a gente paga)\b/i, "pagamento"],
   [GIFT_PROMISE, "consumo por conta da casa"],
+  [/\b(?:(?:a gente|n[óo]s|a casa|eu)\s+)?(?:oferece(?:mos)?|d[aá]|damos|manda(?:mos)?|presenteia\w*|banca\w*)\b/i, "cortesia/item de graça"],
   [/\bvalor(es)?\b/i, "valores"],
 ];
 // O convite é do dono: nada de "Sou a Nina", "assistente", "agente de IA".

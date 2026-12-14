@@ -2,6 +2,25 @@
 
 export const cut = (value: unknown, limit = 1500): string => (typeof value === "string" ? value.trim().slice(0, limit) : "");
 
+/** Corte para texto exibido a pessoas: não parte palavra no meio e sinaliza a omissão. */
+export const cutWords = (value: unknown, limit = 1500): string => {
+  if (typeof value !== "string") return "";
+  const text = value.trim();
+  if (text.length <= limit) return text;
+  const hard = text.slice(0, Math.max(1, limit - 1));
+  const lastSpace = hard.lastIndexOf(" ");
+  const base = (lastSpace >= Math.floor(limit * 0.55) ? hard.slice(0, lastSpace) : hard).trimEnd().replace(/[\s,.;:!?—–-]+$/u, "");
+  return `${base}…`;
+};
+
+export const repairTruncatedAtLimit = (value: unknown, limit: number): string => {
+  if (typeof value !== "string") return "";
+  const text = value.trimEnd();
+  if (text.length < limit || /[.!?…]["”')\]]?$/u.test(text)) return value;
+  const withoutTail = text.replace(/\s+\S+$/u, "").trimEnd();
+  return `${withoutTail.length >= Math.floor(limit * 0.55) ? withoutTail : text}…`;
+};
+
 export const stringList = (value: unknown, max = 5, itemLimit = 300): string[] =>
   Array.isArray(value)
     ? value
@@ -117,6 +136,13 @@ export function fixDanglingWhatsapp(text: string, ctaText = "", phone?: string |
   const lead = verb ? verb.charAt(0).toUpperCase() + verb.slice(1).toLowerCase() : "Chama";
   const prep = /^(pe[çc]a|encomende|reserve|agende)$/i.test(lead) ? "pelo" : "no";
   let out = text
+    .replace(
+      /\b(chama|chame|manda|mande|peça|peca|encomende|reserve|agende|fale)\s+(?:no|pelo)\s+whatsapp\s+([^.\n!?]{2,90}?)\s+(?:pelo|no)\s+nosso whatsapp do perfil/giu,
+      (_m, verb: string, middle: string) => {
+        const prep = /^(peça|peca|encomende|reserve|agende)$/i.test(verb) ? "pelo" : "no";
+        return `${verb} ${prep} ${WHATSAPP_FALLBACK} ${middle.trim()}`;
+      },
+    )
     // QA2 P-08: "Chama no WhatsApp: nosso WhatsApp do perfil" → "Chama no nosso WhatsApp do perfil".
     .replace(/\b(no|pelo)[ \t]+whatsapp[ \t]*:[ \t]*(?=nosso WhatsApp do perfil)/giu, "$1 ")
     // "pede o seu agora mesmo: nosso WhatsApp do perfil" (a frase já tem verbo) → "… agora mesmo pelo nosso WhatsApp do perfil".

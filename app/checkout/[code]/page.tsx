@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { closeGet } from "@/lib/close-server";
 import type { OrderStatus, PublicOrder } from "@/lib/close-types";
 import CheckoutClient from "./checkout-client";
@@ -6,7 +7,7 @@ import CheckoutClient from "./checkout-client";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Checkout · Ravi",
+  title: "Checkout",
   robots: { index: false, follow: false },
 };
 
@@ -49,12 +50,15 @@ function CheckoutUnavailable() {
 export default async function CheckoutPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   let order: PublicOrder | null = null;
+  let failed = false;
   try {
     order = await closeGet<PublicOrder | null>(`/close/order?code=${encodeURIComponent(code)}`);
   } catch {
-    order = null;
+    failed = true;
   }
 
+  if (failed) return <CheckoutUnavailable />;
+  if (!order) notFound();
   if (!validOrder(order)) return <CheckoutUnavailable />;
   return <CheckoutClient initialOrder={order} />;
 }

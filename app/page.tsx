@@ -63,7 +63,11 @@ const JSON_LD = [
  * Antes do primeiro quadro: quem já tem sessão (ou chega pelo link mágico `?code=`) não vê a página pública
  * piscar. Só lê o nome da chave do Convex Auth, nunca o valor. O HomeGate tira a marca quando a sessão resolve.
  */
-const SESSION_HINT = `try{var d=document.documentElement,k=Object.keys(localStorage);if(/[?&]code=/.test(location.search)||k.some(function(x){return x.indexOf("__convexAuthJWT")===0&&localStorage.getItem(x)}))d.dataset.sessao="abrindo"}catch(e){}`;
+const convexNamespace = (process.env.NEXT_PUBLIC_CONVEX_URL ?? "").replace(/[^a-zA-Z0-9]/g, "");
+const sessionKeyTest = convexNamespace
+  ? `x===${JSON.stringify(`__convexAuthJWT_${convexNamespace}`)}`
+  : 'x.indexOf("__convexAuthJWT")===0';
+const SESSION_HINT = `try{var d=document.documentElement,k=Object.keys(localStorage);if(/[?&]code=/.test(location.search)||k.some(function(x){return ${sessionKeyTest}&&localStorage.getItem(x)}))d.dataset.sessao="abrindo"}catch(e){}`;
 
 /**
  * "/" é a página pública, pronta no HTML do servidor (buscadores, IAs e o primeiro quadro não dependem de

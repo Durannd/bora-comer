@@ -5,7 +5,7 @@ import { internalMutation, mutation, type MutationCtx } from "./_generated/serve
 import { requireOpsToken } from "./lib/protect";
 import type { Doc, Id } from "./_generated/dataModel";
 import { DEMO_SLUG } from "./businesses";
-import { pseudonymize } from "./lib/text";
+import { pseudonymize, repairTruncatedAtLimit } from "./lib/text";
 import { simulateMetrics } from "./lib/learning";
 import { endOfDayBrt, excerptOf, summaryText, verdict } from "./lib/workOrders";
 import { exampleCreators, exampleVisibilityRun, isExampleRun } from "./lib/demoExamples";
@@ -14,6 +14,7 @@ import { archiveSeedCompetitors } from "./competitors";
 import { DEMO_MEDIA, demoMediaPath, stockDescription } from "./lib/demoMedia";
 import { internal } from "./_generated/api";
 import { libraryNoise } from "./lib/libraryNoise";
+import { publicInstagramHandle } from "./lib/publicPage";
 
 const DAY = 86400000;
 
@@ -216,9 +217,16 @@ export const ensureCloseDemoOps = internalMutation({
   handler: async (ctx) => {
     const demo = await demoBusiness(ctx);
     const now = Date.now();
-    const patch: Partial<Pick<Doc<"businesses">, "storeSlug" | "storeActive" | "salesWallet">> = {};
+    const patch: Partial<Pick<Doc<"businesses">, "storeSlug" | "storeActive" | "salesWallet" | "ctas">> = {};
     if (demo.storeSlug === undefined) patch.storeSlug = DEMO_SLUG;
     if (demo.storeActive === undefined) patch.storeActive = true;
+    const social = await ctx.db
+      .query("socialSnapshots")
+      .withIndex("by_business", (q) => q.eq("businessId", demo._id))
+      .order("desc")
+      .first();
+    const instagram = publicInstagramHandle(social?.username, demo.ctas.instagram);
+    if (instagram && instagram !== demo.ctas.instagram) patch.ctas = { ...demo.ctas, instagram };
     if (!demo.salesWallet) {
       patch.salesWallet = {
         address: "Gv7kWrFVQULt5Uze8earpV751Gqo5UoyHwMjTHvG7by7",
@@ -250,6 +258,40 @@ export const ensureCloseDemoOps = internalMutation({
       catalogInserted += 1;
     }
     return { businessId: demo._id, patched: Object.keys(patch), catalogInserted, catalogTotal: rows.length + catalogInserted };
+  },
+});
+
+export const repairDemoCopyOps = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const demo = await demoBusiness(ctx);
+    let actions = 0;
+    let posts = 0;
+    const actionRows = await ctx.db
+      .query("actions")
+      .withIndex("by_business", (q) => q.eq("businessId", demo._id))
+      .collect();
+    for (const row of actionRows) {
+      const title = repairTruncatedAtLimit(row.title, 90);
+      if (title !== row.title) {
+        await ctx.db.patch(row._id, { title });
+        actions += 1;
+      }
+    }
+    const postRows = await ctx.db
+      .query("posts")
+      .withIndex("by_business", (q) => q.eq("businessId", demo._id))
+      .collect();
+    for (const row of postRows) {
+      const title = repairTruncatedAtLimit(row.title, 90);
+      const hook = repairTruncatedAtLimit(row.hook, 140);
+      const rationale = repairTruncatedAtLimit(row.rationale, 400);
+      if (title !== row.title || hook !== row.hook || rationale !== row.rationale) {
+        await ctx.db.patch(row._id, { ...(title !== row.title ? { title } : {}), ...(hook !== row.hook ? { hook } : {}), ...(rationale !== row.rationale ? { rationale } : {}) });
+        posts += 1;
+      }
+    }
+    return { businessId: demo._id, actions, posts };
   },
 });
 

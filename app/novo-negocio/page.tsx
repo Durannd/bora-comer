@@ -1,10 +1,11 @@
 "use client";
 
 import { useAuthActions } from "@convex-dev/auth/react";
-import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { Loader2, Store } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
+import { AuthRecovery } from "@/components/app/auth-boot";
 import { SignInScreen } from "@/components/app/sign-in-screen";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,24 +17,26 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { NICHE_SUGGESTIONS } from "@/convex/lib/niche";
 import type { ProfileState } from "@/convex/lib/onboardingProfile";
+import { useAuthBoot } from "@/hooks/use-auth-boot";
 import { selectBusiness } from "@/hooks/use-business";
 import { readAcquisition } from "@/lib/acquisition";
 import { errorMessage } from "@/lib/errors";
 
 /** Onboarding: conta real sem negócio cadastra o seu e vira dona. Nada de dado de exemplo. */
 export default function NovoNegocioPage() {
-  const { isAuthenticated, isLoading } = useConvexAuth();
-  const me = useQuery(api.tenancy.me, isAuthenticated ? {} : "skip");
+  const boot = useAuthBoot();
+  const me = useQuery(api.tenancy.me, boot.isAuthenticated ? {} : "skip");
   const { signOut } = useAuthActions();
 
-  if (isLoading || (isAuthenticated && me === undefined)) {
+  if (boot.needsRecovery) return <AuthRecovery websocketConnected={boot.connection.isWebSocketConnected} />;
+  if (boot.isLoading || boot.holdForSession || (boot.isAuthenticated && me === undefined)) {
     return (
       <div className="text-muted-foreground flex min-h-screen items-center justify-center gap-2 text-sm">
         <Loader2 className="size-4 animate-spin" /> Carregando…
       </div>
     );
   }
-  if (!isAuthenticated || !me) return <SignInScreen />;
+  if (!boot.isAuthenticated || !me) return <SignInScreen />;
   if (me.isDemo) {
     return (
       <main className="mx-auto max-w-md px-4 py-16 text-sm">

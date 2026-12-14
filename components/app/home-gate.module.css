@@ -17,8 +17,7 @@
   font-size: 0.875rem;
   color: var(--muted-foreground);
 }
-.opening::before {
-  content: "";
+.spinner {
   width: 1.5rem;
   height: 1.5rem;
   border: 2px solid var(--border);
@@ -26,11 +25,8 @@
   border-radius: 999px;
   animation: turn 800ms linear infinite;
 }
-.opening::after {
-  content: "Abrindo o Ravi…";
-}
 @media (prefers-reduced-motion: reduce) {
-  .opening::before {
+  .spinner {
     animation: none;
   }
 }

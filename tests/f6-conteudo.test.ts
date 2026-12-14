@@ -164,9 +164,19 @@ describe("P-08 · chamada do WhatsApp inteira", () => {
     expect(fix("Chama no WhatsApp: (41) 99999-0000")).toBe("Chama no nosso WhatsApp do perfil");
   });
 
+  it("canal repetido na mesma frase vira uma chamada só", () => {
+    expect(fix("Chama no WhatsApp e garante o seu pelo nosso WhatsApp do perfil", "Chama no WhatsApp")).toBe(
+      "Chama no nosso WhatsApp do perfil e garante o seu",
+    );
+    expect(fix("Peça pelo WhatsApp agora pelo nosso WhatsApp do perfil")).toBe("Peça pelo nosso WhatsApp do perfil agora");
+  });
+
   it("com número de verdade, a chamada leva o número", () => {
     expect(fix("Seu pequeno luxo de hoje.\n\n+55 41 99999-0000", "Peça pelo WhatsApp", "+55 41 98765-4321")).toBe(
       "Seu pequeno luxo de hoje.\n\nPeça pelo WhatsApp +55 41 98765-4321",
+    );
+    expect(fix("Chama no WhatsApp e garante o seu pelo nosso WhatsApp do perfil", "Chama no WhatsApp", "+55 41 98765-4321")).toBe(
+      "Chama no WhatsApp +55 41 98765-4321 e garante o seu",
     );
   });
 });

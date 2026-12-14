@@ -19,6 +19,7 @@ import {
   type SolanaCluster,
   type PaymentToken,
 } from "./lib/solana";
+import { businessByStoreSlug } from "./lib/storeSlug";
 import { requireCatalogEditor, requireOwned, tenantMutation, tenantQuery } from "./lib/tenancy";
 
 const ORDER_TTL_MS = 20 * 60 * 1000;
@@ -28,6 +29,7 @@ const VERIFY_INTERVAL_MS = 10 * 1000;
 const MAX_PUBLIC_CHECKOUTS_PER_HOUR = 12;
 const MAX_SESSION_CHECKOUTS_PER_HOUR = 4;
 const MAX_PUBLIC_CHECKOUTS_PER_BUSINESS_HOUR = 60;
+const MAX_PUBLIC_OPEN_CHECKOUTS_PER_ITEM = 8;
 const MAX_QTY = 20;
 const CODE_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
@@ -198,6 +200,7 @@ function publicOrder(order: Doc<"salesOrders">, business: Doc<"businesses"> | nu
     chargeCents: order.chargeCents,
     chargeType: order.chargeType,
     businessName: business?.name ?? "Negócio",
+    storeSlug: business?.storeSlug ?? business?.slug,
     paymentToken: order.paymentToken,
     paymentCluster: order.paymentCluster,
     recipientWallet: order.recipientWallet,
@@ -304,23 +307,22 @@ type CheckoutForItemInput = {
   createdBy?: Id<"users">;
 };
 
-/** Estoque livre considerando checkouts ainda pagáveis. O pedido não reserva para sempre: expirado, pago,
- * cancelado ou com erro libera a quantidade automaticamente. */
-async function availableStockNow(ctx: MutationCtx, item: Doc<"catalogItems">): Promise<number | undefined> {
-  if (item.stockQuantity === undefined) return undefined;
+type StockWindow = { available: number | undefined; openCount: number };
+
+/** Estoque e contenção de abuso na janela real do checkout. O índice por item evita varrer centenas
+ * de pedidos da loja e também protege itens sem estoque cadastrado contra checkouts infinitos. */
+async function checkoutStockWindow(ctx: MutationCtx, item: Doc<"catalogItems">): Promise<StockWindow> {
   const now = Date.now();
-  let held = 0;
-  for (const status of ["cotando", "pendente"] as const) {
-    const rows = await ctx.db
-      .query("salesOrders")
-      .withIndex("by_business_status", (q) => q.eq("businessId", item.businessId).eq("status", status))
-      .order("desc")
-      .take(200);
-    held += rows
-      .filter((order) => order.catalogItemId === item._id && order.expiresAt > now)
-      .reduce((sum, order) => sum + order.quantity, 0);
-  }
-  return Math.max(0, item.stockQuantity - held);
+  const rows = await ctx.db
+    .query("salesOrders")
+    .withIndex("by_business_item", (q) => q.eq("businessId", item.businessId).eq("catalogItemId", item._id).gte("createdAt", now - ORDER_TTL_MS))
+    .take(100);
+  const open = rows.filter((order) => (order.status === "cotando" || order.status === "pendente") && order.expiresAt > now);
+  const held = open.reduce((sum, order) => sum + order.quantity, 0);
+  return {
+    available: item.stockQuantity === undefined ? undefined : Math.max(0, item.stockQuantity - held),
+    openCount: open.length,
+  };
 }
 
 function checkoutQuantity(raw: number | undefined): number {
@@ -329,10 +331,14 @@ function checkoutQuantity(raw: number | undefined): number {
   return quantity;
 }
 
-async function assertStockAvailable(ctx: MutationCtx, item: Doc<"catalogItems">, quantity: number): Promise<void> {
-  const available = await availableStockNow(ctx, item);
-  if (available !== undefined && available < quantity)
-    throw new ConvexError(available === 0 ? "Este item está reservado em checkouts abertos agora." : `Só há ${available} unidade${available === 1 ? "" : "s"} livres agora.`);
+function assertStockInWindow(stock: StockWindow, quantity: number): void {
+  if (stock.available !== undefined && stock.available < quantity)
+    throw new ConvexError(stock.available === 0 ? "Este item está reservado em checkouts abertos agora." : `Só há ${stock.available} unidade${stock.available === 1 ? "" : "s"} livres agora.`);
+}
+
+function assertPublicCheckoutCapacity(stock: StockWindow): void {
+  if (stock.openCount >= MAX_PUBLIC_OPEN_CHECKOUTS_PER_ITEM)
+    throw new ConvexError("Este item já tem muitos checkouts abertos. Tente de novo em alguns minutos.");
 }
 
 /** Valida item/carteira e cria o pedido já agendando a cotação. Compartilhado pela tela e pelo copiloto. */
@@ -341,7 +347,7 @@ export async function createCheckoutForItem(ctx: MutationCtx, input: CheckoutFor
   if (!item.active || item.availability !== "disponivel") throw new ConvexError("Este item não está disponível para venda.");
   if (!item.priceCents) throw new ConvexError("Este item está sem preço cadastrado.");
   const quantity = checkoutQuantity(input.quantity);
-  await assertStockAvailable(ctx, item, quantity);
+  assertStockInWindow(await checkoutStockWindow(ctx, item), quantity);
   const wallet = input.business.salesWallet;
   if (!wallet) throw new ConvexError("Conecte a carteira Solana antes de criar checkout.");
   const chargeType = input.chargeType === "sinal" && item.depositCents ? "sinal" : "total";
@@ -427,6 +433,7 @@ export const orders = tenantQuery({
       totalCents: order.totalCents,
       status: order.status,
       paymentToken: order.paymentToken,
+      paymentCluster: order.paymentCluster,
       amountToken: order.amountToken,
       sourceChannel: order.sourceChannel,
       sourceLinkId: order.sourceLinkId,
@@ -511,10 +518,7 @@ export const stats = tenantQuery({
 export const publicStore = internalQuery({
   args: { slug: v.string() },
   handler: async (ctx, { slug }) => {
-    const business = await ctx.db
-      .query("businesses")
-      .withIndex("by_store_slug", (q) => q.eq("storeSlug", slug.slice(0, 80)))
-      .first();
+    const business = await businessByStoreSlug(ctx.db, slug);
     if (!business?.storeActive) return null;
     const items = await ctx.db
       .query("catalogItems")
@@ -805,10 +809,7 @@ export const orderRecordByCode = internalQuery({
 export const storeRecordBySlug = internalQuery({
   args: { slug: v.string() },
   handler: async (ctx, { slug }) => {
-    const business = await ctx.db
-      .query("businesses")
-      .withIndex("by_store_slug", (q) => q.eq("storeSlug", slug.slice(0, 80)))
-      .first();
+    const business = await businessByStoreSlug(ctx.db, slug);
     return business?.storeActive ? business : null;
   },
 });
@@ -831,10 +832,7 @@ export const insertPublicOrder = internalMutation({
     utmCampaign: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const business = await ctx.db
-      .query("businesses")
-      .withIndex("by_store_slug", (q) => q.eq("storeSlug", args.slug.slice(0, 80)))
-      .first();
+    const business = await businessByStoreSlug(ctx.db, args.slug);
     if (!business?.storeActive) throw new ConvexError("Loja indisponível.");
     if (!business.salesWallet) throw new ConvexError("Esta loja ainda não está pronta para receber pagamentos.");
 
@@ -848,7 +846,9 @@ export const insertPublicOrder = internalMutation({
     if (!item.priceCents) throw new ConvexError("Este item está sem preço no momento.");
 
     const quantity = checkoutQuantity(args.quantity);
-    await assertStockAvailable(ctx, item, quantity);
+    const stock = await checkoutStockWindow(ctx, item);
+    assertStockInWindow(stock, quantity);
+    assertPublicCheckoutCapacity(stock);
 
     const since = Date.now() - 3600000;
     const recent = await ctx.db

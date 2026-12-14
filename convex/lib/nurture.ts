@@ -3,6 +3,7 @@
 import type { Dossie } from "./dossie";
 import { plural } from "../../lib/plural";
 import { isFoodNiche } from "./niche";
+import { cutWords } from "./text";
 
 export type Etapa = "descoberta" | "educacao" | "prova_social" | "oferta";
 export const ETAPAS: Etapa[] = ["descoberta", "educacao", "prova_social", "oferta"];
@@ -50,7 +51,7 @@ export function nurtureSeries(d: Dossie, business: { name: string; menuHighlight
     {
       etapa: "descoberta",
       kind: "conteudo",
-      title: trend ? `Série 1/4 · Descoberta: ${trend.label}`.slice(0, 90) : `Série 1/4 · Descoberta: bastidor ${doPrato}`.slice(0, 90),
+      title: trend ? cutWords(`Série 1/4 · Descoberta: ${trend.label}`, 90) : cutWords(`Série 1/4 · Descoberta: bastidor ${doPrato}`, 90),
       detail: `${trend ? trend.angle : `Mostre ${oPrato} ${feito}, do jeito real`}${fmtHint}. Objetivo: chegar em quem ainda não segue.`,
       priority: 3,
       dueLabel: "segunda",
@@ -62,7 +63,7 @@ export function nurtureSeries(d: Dossie, business: { name: string; menuHighlight
     {
       etapa: "educacao",
       kind: "conteudo",
-      title: pergunta ? `Série 2/4 · Educação: responder "${pergunta.question}"`.slice(0, 90) : `Série 2/4 · Educação: por que ${oPrato} é diferente`.slice(0, 90),
+      title: pergunta ? cutWords(`Série 2/4 · Educação: responder "${pergunta.question}"`, 90) : cutWords(`Série 2/4 · Educação: por que ${oPrato} é diferente`, 90),
       detail: pergunta
         ? `As IAs não citam ${business.name} nessa pergunta. Um post/FAQ com a resposta clara (${comoPedir}) ajuda a virar referência.`
         : `Explique ${food ? "o preparo" : "o cuidado"} e o que faz ${oPrato} ser assim${b.postsPorSemanaConcorrentes ? `; os concorrentes postam ${String(b.postsPorSemanaConcorrentes).replace(".", ",")}x por semana` : ""}.`,
@@ -70,13 +71,13 @@ export function nurtureSeries(d: Dossie, business: { name: string; menuHighlight
       dueLabel: "quarta",
       steps: ["Pedir à Nina o post que responde a pergunta", "Conferir se a resposta é verdadeira", "Aprovar em Posts"],
       estMinutes: 15,
-      why: pergunta ? `A Vera mediu: a IA não cita a casa em "${pergunta.question}"`.slice(0, 220) : "Seguidor que entende o produto compra com mais confiança",
+      why: pergunta ? cutWords(`A Vera mediu: a IA não cita a casa em "${pergunta.question}"`, 220) : "Seguidor que entende o produto compra com mais confiança",
       expectedImpact: `Seguidor mais perto de ${pedir}; mais chance de aparecer nas respostas de IA`,
     },
     {
       etapa: "prova_social",
       kind: "conteudo",
-      title: elogio ? `Série 3/4 · O que os clientes dizem: elogios ao ${elogio.tema}`.slice(0, 90) : "Série 3/4 · O que os clientes dizem",
+      title: elogio ? cutWords(`Série 3/4 · O que os clientes dizem: elogios ao ${elogio.tema}`, 90) : "Série 3/4 · O que os clientes dizem",
       detail: `Use avaliações reais (com autorização, sem editar o sentido) sobre ${elogio ? `o ${elogio.tema}` : "a casa"}, com ${fotoCitada}.`,
       priority: 3,
       dueLabel: "sexta",
@@ -88,13 +89,13 @@ export function nurtureSeries(d: Dossie, business: { name: string; menuHighlight
     {
       etapa: "oferta",
       kind: "conteudo",
-      title: `Série 4/4 · Chamado: ${chamado}`.slice(0, 90),
+      title: cutWords(`Série 4/4 · Chamado: ${chamado}`, 90),
       detail: `Fecha a semana com um chamado direto para ${pedir}, usando o link rastreado /r/. Assim dá para ver quantos clientes vieram da série.`,
       priority: 4,
       dueLabel: "sábado",
       steps: ["Gerar o link rastreado desta ação", "Pedir o post para a Nina com o link", "Aprovar em Posts"],
       estMinutes: 10,
-      why: top ? `"${top.label}" já levou ${plural(top.clicks, "clique", "cliques")} no WhatsApp em 30 dias`.slice(0, 220) : food ? "Sem chamado claro, o seguidor nutrido não vira pedido" : "Sem chamado claro, o seguidor nutrido não vira cliente",
+      why: top ? cutWords(`"${top.label}" já levou ${plural(top.clicks, "clique", "cliques")} no WhatsApp em 30 dias`, 220) : food ? "Sem chamado claro, o seguidor nutrido não vira pedido" : "Sem chamado claro, o seguidor nutrido não vira cliente",
       expectedImpact: "Cliques reais no WhatsApp, medidos pelo link /r/",
     },
   ];

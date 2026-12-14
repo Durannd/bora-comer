@@ -120,6 +120,7 @@ export const commerceTables = {
   })
     .index("by_business_created", ["businessId", "createdAt"])
     .index("by_business_status", ["businessId", "status", "createdAt"])
+    .index("by_business_item", ["businessId", "catalogItemId", "createdAt"])
     .index("by_business_link", ["businessId", "sourceLinkId", "createdAt"])
     // EXCEÇÃO documentada: o código público chega anônimo no checkout. Aleatório, não sequencial,
     // e as respostas públicas são uniformes para não vazar existência.

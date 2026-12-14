@@ -24,7 +24,7 @@ import { nextPacedTime, takenTimes } from "./lib/publishPace";
 import { hasTheme, mentionsTheme, themeAskText, themeCore } from "./lib/theme";
 import { publicOffers } from "./lib/serviceRule";
 import { noDashes } from "./lib/writingStyle";
-import { ctaPhone, cut, fixDanglingWhatsapp, scrubPlaceholderPhones, stringList } from "./lib/text";
+import { ctaPhone, cut, cutWords, fixDanglingWhatsapp, scrubPlaceholderPhones, stringList } from "./lib/text";
 import { diaryContextBlock, soldOutLast, soldOutMentions, usesDiary } from "./lib/diary";
 import { baseDoPost, blocoAvaliacoes } from "./lib/provaSocial";
 import { capRatios, formatRatioText, pickFato, stripFactRefs, type Dossie, type Fato, type Formato, type Meta } from "./lib/dossie";
@@ -823,9 +823,9 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         origin: trend ? "tendencia" : insight ? "insight" : "manual",
         trendId: trend?._id,
         insightId: insight?._id,
-        title: cut(script.title, 90),
+        title: cutWords(script.title, 90),
         format: script.format,
-        hook: cut(script.hook, 140),
+        hook: cutWords(script.hook, 140),
         takes,
         caption: script.caption,
         hashtags,
@@ -833,7 +833,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         audio: { kind: script.audioKind, name: cut(script.audioName, 100) },
         scheduledFor: slot,
         deadline: trend?.deadline,
-        rationale: cut(noDashes(rationale), 400),
+        rationale: cutWords(noDashes(rationale), 400),
         principles: validPrincipleIds(script.principios, 4),
         formatPlan: { objective: plan.objective, reason: plan.reason, suggestions: plan.suggestions, trialReel: plan.trialReel },
         ...(diary.guestUserId ? { createdByUserId: diary.guestUserId } : {}),

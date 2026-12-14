@@ -89,6 +89,10 @@ describe("convite de collab na voz do dono", () => {
       expect.arrayContaining(["cachê", "valor em R$", "consumo por conta da casa"]),
     );
     expect(collabProblems("Topa uma permuta?", [])).toContain("permuta");
+    expect(collabProblems("E se rolar qualquer problema, a gente oferece batata frita para o cliente.", [])).toContain("cortesia/item de graça");
+    expect(collabProblems("E se rolar qualquer problema, a gente oferece batata frita para o cliente.", ["A gente oferece batata frita para o cliente"])).not.toContain(
+      "cortesia/item de graça",
+    );
     expect(collabProblems("Oi! Sou a Nina, assistente do Bora Comer.", [])).toContain("voz de assistente");
     expect(collabProblems("Ganhe 20% de desconto", [])).toEqual(expect.arrayContaining(["desconto"]));
   });

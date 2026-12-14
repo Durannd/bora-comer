@@ -1,22 +1,25 @@
 "use client";
 
-import { useConvexAuth, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import { Loader2, Printer } from "lucide-react";
 import Link from "next/link";
 import { use } from "react";
+import { AuthRecovery } from "@/components/app/auth-boot";
 import { SignInScreen } from "@/components/app/sign-in-screen";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { OWNER_LABEL, SHIFT_LABEL, shortDate } from "@/convex/lib/workOrders";
+import { useAuthBoot } from "@/hooks/use-auth-boot";
 import { SOURCE_LABEL } from "@/lib/agents";
 
 /** OS para pregar no mural da equipe (A5, fonte grande). Exige login: nenhum link público. */
 export default function ImprimirOrdemPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { isAuthenticated, isLoading } = useConvexAuth();
-  if (isLoading) return <Centered>Carregando…</Centered>;
-  if (!isAuthenticated) return <SignInScreen />;
+  const boot = useAuthBoot();
+  if (boot.needsRecovery) return <AuthRecovery websocketConnected={boot.connection.isWebSocketConnected} />;
+  if (boot.isLoading || boot.holdForSession) return <Centered>Carregando…</Centered>;
+  if (!boot.isAuthenticated) return <SignInScreen />;
   return <PrintOrder id={id as Id<"workOrders">} />;
 }
 

@@ -81,7 +81,7 @@ export function downloadPostIcs(post: ExportablePost, business: string) {
     "VERSION:2.0",
     "PRODID:-//Ravi//PT-BR",
     "BEGIN:VEVENT",
-    `UID:${slug(post.title)}-${post.scheduledFor}@bocaaboca`,
+    `UID:${slug(post.title)}-${post.scheduledFor}@ravi`,
     `DTSTAMP:${fmt(Date.now())}`,
     `DTSTART:${fmt(post.scheduledFor)}`,
     `DTEND:${fmt(post.scheduledFor + 15 * 60000)}`,

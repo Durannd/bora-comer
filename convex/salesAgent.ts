@@ -6,6 +6,7 @@ import type { Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { ensureCatalogPublicIds } from "./catalog";
 import { answerLeakCheck, catalogFactsPrompt, catalogTokens, findCatalogMatch, tokensMatch, type CatalogItemLike } from "./lib/catalog";
+import { businessByStoreSlug } from "./lib/storeSlug";
 import { geminiJson, hasGemini } from "./lib/gemini";
 
 const MAX_MESSAGE_CHARS = 600;
@@ -154,10 +155,7 @@ export const prepareMessage = internalMutation({
     const text = clip(args.text, MAX_MESSAGE_CHARS);
     if (!text) throw new ConvexError("Escreva uma pergunta.");
     // Vitrine do Ravi Close (/loja/<storeSlug>): namespace próprio, independente da página /n/<publicSlug>.
-    const business = await ctx.db
-      .query("businesses")
-      .withIndex("by_store_slug", (q) => q.eq("storeSlug", args.slug.slice(0, 80)))
-      .first();
+    const business = await businessByStoreSlug(ctx.db, args.slug);
     if (!business?.storeActive) throw new ConvexError("Loja indisponível.");
 
     const now = Date.now();

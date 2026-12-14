@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { Check, Copy, Link2, Loader2, Plus, RefreshCw, X } from "lucide-react";
+import { Check, Copy, ExternalLink, Link2, Loader2, Plus, RefreshCw, X } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Section, Stat } from "@/components/app/ui-bits";
@@ -15,6 +15,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { formatDateTime, formatDecimal } from "@/lib/agents";
 import { errorMessage, UserError } from "@/lib/errors";
+import { explorerTxUrl } from "@/lib/solana";
 import { formatBrl } from "@/convex/lib/catalog";
 import { plural } from "@/lib/plural";
 import { cn } from "@/lib/utils";
@@ -70,6 +71,7 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
   const orders = useQuery(api.close.orders, { businessId, limit: 50 });
   const stats = useQuery(api.close.stats, { businessId, days: 30 });
   const items = useQuery(api.catalog.list, { businessId });
+  const settings = useQuery(api.close.settings, { businessId });
   const createCheckout = useMutation(api.close.createCheckout);
   const verifyNow = useMutation(api.close.verifyNow);
 
@@ -90,6 +92,7 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
         ? selectedItem.depositCents
         : selectedItem.priceCents;
   const chargePreview = unitChargePreview === undefined ? undefined : unitChargePreview * quantityPreview;
+  const storePath = settings?.store.active ? `/loja/${encodeURIComponent(settings.store.slug)}` : null;
 
   function set<K extends keyof CheckoutForm>(key: K, value: CheckoutForm[K]) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -158,14 +161,23 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
         title="Criar checkout"
         hint="Gere um link de pagamento para mandar no WhatsApp, no balcão ou onde a venda começou. O cliente paga em SOL ou USDC na rede configurada."
         action={
-          <Button
-            size="sm"
-            className="bg-ember hover:bg-ember/90 text-white"
-            disabled={items === undefined || sellableItems.length === 0}
-            onClick={formOpen ? closeForm : () => setFormOpen(true)}
-          >
-            {formOpen ? <X /> : <Plus />} {formOpen ? "Fechar" : "Novo checkout"}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {storePath && (
+              <Button size="sm" variant="outline" asChild>
+                <a href={storePath} target="_blank" rel="noreferrer">
+                  <ExternalLink /> Abrir vitrine
+                </a>
+              </Button>
+            )}
+            <Button
+              size="sm"
+              className="bg-ember hover:bg-ember/90 text-white"
+              disabled={items === undefined || sellableItems.length === 0}
+              onClick={formOpen ? closeForm : () => setFormOpen(true)}
+            >
+              {formOpen ? <X /> : <Plus />} {formOpen ? "Fechar" : "Novo checkout"}
+            </Button>
+          </div>
         }
       >
         {created && (
@@ -395,6 +407,8 @@ function OrderCard({
   ]
     .filter(Boolean)
     .join(" · ");
+  const buyer = [order.buyerName, order.buyerContact].filter(Boolean).join(" · ");
+  const shortSignature = order.signature && order.signature.length > 20 ? `${order.signature.slice(0, 8)}…${order.signature.slice(-8)}` : order.signature;
 
   return (
     <article className={cn("min-w-0 rounded-2xl border p-4 text-sm", order.status === "pago" ? "border-emerald-200 bg-emerald-50/40" : "bg-card")}>
@@ -423,18 +437,38 @@ function OrderCard({
 
       <div className="text-muted-foreground mt-3 space-y-1 text-xs">
         <p>{attribution}</p>
+        {buyer && <p className="text-foreground">Comprador: {buyer}</p>}
         {order.amountToken && (
           <p>
             Valor cotado: {order.amountToken} {order.paymentToken}
           </p>
         )}
         {order.paidAt && <p className="font-medium text-emerald-800">Pagamento confirmado em {formatDateTime(order.paidAt)}</p>}
+        {order.signature && (
+          <p className="break-all">
+            Transação: <code className="text-foreground">{shortSignature}</code>
+          </p>
+        )}
       </div>
 
       <div className="mt-4 flex flex-wrap gap-2 border-t pt-3">
         <Button size="sm" variant="outline" onClick={() => onCopy(order.code)}>
           {copied ? <Check /> : <Copy />} Copiar checkout
         </Button>
+        {order.status === "pago" && (
+          <Button size="sm" variant="outline" asChild>
+            <a href={checkoutPath(order.code)} target="_blank" rel="noreferrer">
+              Ver recibo
+            </a>
+          </Button>
+        )}
+        {order.signature && order.paymentCluster && (
+          <Button size="sm" variant="outline" asChild>
+            <a href={explorerTxUrl(order.signature, order.paymentCluster)} target="_blank" rel="noreferrer">
+              <ExternalLink /> Explorer
+            </a>
+          </Button>
+        )}
         {(order.status === "pendente" || order.status === "expirado") && (
           <Button size="sm" variant="outline" disabled={verifying} onClick={onVerify}>
             {verifying ? <Loader2 className="animate-spin" /> : <RefreshCw />} Verificar agora

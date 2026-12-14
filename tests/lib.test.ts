@@ -5,7 +5,7 @@ import { reportHtml } from "../convex/lib/reportHtml";
 import { bestSlot } from "../convex/lib/schedule";
 import { parseTrendsRss, weatherTriggers } from "../convex/lib/sources";
 import { computeStats } from "../convex/lib/stats";
-import { isAllowedSource, parseJsonResponse, pseudonymize, scrubPersonalData } from "../convex/lib/text";
+import { cutWords, isAllowedSource, parseJsonResponse, pseudonymize, repairTruncatedAtLimit, scrubPersonalData } from "../convex/lib/text";
 import { mediaFitScore, shelfLifeScore, trendScore, velocityFromTraffic } from "../convex/lib/trendScore";
 import { arrayBufferToBase64 } from "../convex/lib/base64";
 
@@ -21,6 +21,19 @@ describe("LGPD", () => {
   it("remove e-mail, telefone e @perfil do texto", () => {
     const out = scrubPersonalData("me chama em ana@x.com ou (41) 99876-5432, falei com @ana.lima");
     expect(out).not.toMatch(/ana@x\.com|99876|ana\.lima/);
+  });
+  it("corta texto de interface em fim de palavra e com reticências", () => {
+    const out = cutWords('Série 2/4 · Educação: responder "Quais são as melhores opções de hamburgueria artesanal no Mercês?"', 90);
+    expect(out.length).toBeLessThanOrEqual(90);
+    expect(out).toMatch(/…$/u);
+    expect(out).toMatch(/artesanal…$/u);
+    expect(out).not.toContain("artesanal n");
+  });
+  it("repara textos antigos que já estavam cortados no limite", () => {
+    const broken = 'Série 2/4 · Educação: responder "Quais são as melhores opções de hamburgueria artesanal no';
+    expect(repairTruncatedAtLimit(broken, 90)).toBe('Série 2/4 · Educação: responder "Quais são as melhores opções de hamburgueria artesanal…');
+    expect(repairTruncatedAtLimit("Texto curto", 90)).toBe("Texto curto");
+    expect(repairTruncatedAtLimit("Frase completa.", 90)).toBe("Frase completa.");
   });
 });
 

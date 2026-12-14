@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { closeGet } from "@/lib/close-server";
 import type { CatalogAvailability, PublicCatalogItem, PublicStore } from "@/lib/close-types";
 import StorefrontClient from "./storefront-client";
@@ -6,7 +7,7 @@ import StorefrontClient from "./storefront-client";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Vitrine · Ravi",
+  title: "Vitrine",
   robots: { index: false, follow: false },
 };
 
@@ -64,12 +65,15 @@ function StoreUnavailable() {
 export default async function LojaPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   let store: PublicStore | null = null;
+  let failed = false;
   try {
     store = await closeGet<PublicStore | null>(`/close/store?slug=${encodeURIComponent(slug)}`);
   } catch {
-    store = null;
+    failed = true;
   }
 
+  if (failed) return <StoreUnavailable />;
+  if (!store) notFound();
   if (!validStore(store)) return <StoreUnavailable />;
   return <StorefrontClient store={store} />;
 }

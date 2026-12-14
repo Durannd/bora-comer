@@ -144,6 +144,7 @@ describe("Ravi Close backend", () => {
     });
     const order = await t.query(internal.close.orderByCode, { code: out.code });
     expect(order?.status).toBe("cotando");
+    expect(order?.storeSlug).toBe("loja-a");
     expect(order?.chargeCents).toBe(3798);
     expect(order?.quantity).toBe(2);
     const rawOrder = await t.query(internal.close.orderRecordByCode, { code: out.code });
@@ -278,6 +279,7 @@ describe("Ravi Close backend", () => {
     const orders = await as(ids.userA).query(api.close.orders, { businessId: ids.bizA, limit: 10 });
     expect(orders[0]?.chargeCents).toBe(6400);
     expect(orders[0]?.status).toBe("cotando");
+    expect(orders[0]?.paymentCluster).toBe("devnet");
     expect(orders[0]?.sourceChannel).toBe("whatsapp");
     expect(item.itemId).toBeTruthy();
   });
@@ -360,6 +362,7 @@ describe("Ravi Close backend", () => {
     });
     const publicId = await publicIdOf(as, ids.userA, ids.bizA, item.itemId);
     expect((await t.query(internal.close.publicStore, { slug: "loja-a" }))?.payment.token).toBe("USDC");
+    expect((await t.query(internal.close.publicStore, { slug: "LOJA-A" }))?.business.slug).toBe("loja-a");
 
     await as(ids.userA).mutation(api.close.saveWallet, {
       businessId: ids.bizA,
@@ -405,6 +408,36 @@ describe("Ravi Close backend", () => {
     expect(second.catalogItemId).toBe(item.itemId);
   });
 
+  it("limita checkouts abertos por item mesmo sem visitor nem token de sessão", async () => {
+    const { t, ids, as } = await setup();
+    const itemA = await as(ids.userA).mutation(api.catalog.upsert, {
+      businessId: ids.bizA,
+      name: "Serviço sem estoque",
+      kind: "servico",
+      priceCents: 5000,
+      availability: "disponivel",
+    });
+    const itemB = await as(ids.userA).mutation(api.catalog.upsert, {
+      businessId: ids.bizA,
+      name: "Outro serviço",
+      kind: "servico",
+      priceCents: 5000,
+      availability: "disponivel",
+    });
+    const publicA = await publicIdOf(as, ids.userA, ids.bizA, itemA.itemId);
+    const publicB = await publicIdOf(as, ids.userA, ids.bizA, itemB.itemId);
+    const opened: Array<Id<"salesOrders">> = [];
+    for (let index = 0; index < 8; index++) {
+      const order = await t.mutation(internal.close.insertPublicOrder, { slug: "loja-a", itemId: publicA, quantity: 1 });
+      opened.push(order._id);
+    }
+    await expect(t.mutation(internal.close.insertPublicOrder, { slug: "loja-a", itemId: publicA, quantity: 1 })).rejects.toThrow(/muitos checkouts abertos/i);
+
+    // O teto é por item: outro item continua vendável, e expirar um checkout libera uma vaga.
+    await expect(t.mutation(internal.close.insertPublicOrder, { slug: "loja-a", itemId: publicB, quantity: 1 })).resolves.toMatchObject({ catalogItemId: itemB.itemId });
+    await t.mutation(internal.close.markExpired, { orderId: opened[0] });
+    await expect(t.mutation(internal.close.insertPublicOrder, { slug: "loja-a", itemId: publicA, quantity: 1 })).resolves.toMatchObject({ catalogItemId: itemA.itemId });
+  });
 
   it("agente comprador tem teto por loja mesmo sem token de sessão", async () => {
     const { t, ids } = await setup();

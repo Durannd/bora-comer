@@ -37,6 +37,7 @@ import { narrationVoice } from "./lib/narration";
 import { loadCharacter, planVoice, reelCharacterInput, reelNarrationInput, scriptOf } from "./lib/reelCharacter";
 import { clichesIn } from "./lib/guards";
 import { hasGemini } from "./lib/gemini";
+import { publicInstagramHandle } from "./lib/publicPage";
 
 type Loaded = {
   post: Doc<"posts">;
@@ -79,7 +80,21 @@ export const loadForRender = internalQuery({
         };
       }),
     );
-    return { post, takes, handle: business?.ctas.instagram ?? null, brandName: business?.name, ctas: business?.ctas, brandKit: business?.brandKit };
+    const social = business
+      ? await ctx.db
+          .query("socialSnapshots")
+          .withIndex("by_business", (q) => q.eq("businessId", business._id))
+          .order("desc")
+          .first()
+      : null;
+    return {
+      post,
+      takes,
+      handle: publicInstagramHandle(social?.username, business?.ctas.instagram),
+      brandName: business?.name,
+      ctas: business?.ctas,
+      brandKit: business?.brandKit,
+    };
   },
 });
 

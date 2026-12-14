@@ -1,27 +1,22 @@
 "use client";
 
-import { useConvexAuth } from "convex/react";
-import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { AuthOpening, AuthRecovery } from "@/components/app/auth-boot";
 import { SignInScreen } from "@/components/app/sign-in-screen";
+import { useAuthBoot } from "@/hooks/use-auth-boot";
 import { safeRedirectPath } from "@/lib/redirect";
 
 export default function EntrarPage() {
-  const { isAuthenticated, isLoading } = useConvexAuth();
+  const boot = useAuthBoot();
   const router = useRouter();
 
   useEffect(() => {
     // `/entrar?next=/plano`: depois do login volta para o link original (só caminho relativo do site).
-    if (isAuthenticated) router.replace(safeRedirectPath(new URLSearchParams(window.location.search).get("next") ?? "/"));
-  }, [isAuthenticated, router]);
+    if (boot.isAuthenticated) router.replace(safeRedirectPath(new URLSearchParams(window.location.search).get("next") ?? "/"));
+  }, [boot.isAuthenticated, router]);
 
-  if (isLoading || isAuthenticated) {
-    return (
-      <div className="text-muted-foreground flex min-h-screen items-center justify-center gap-2 text-sm">
-        <Loader2 className="size-4 animate-spin" /> Entrando…
-      </div>
-    );
-  }
+  if (boot.needsRecovery) return <AuthRecovery websocketConnected={boot.connection.isWebSocketConnected} />;
+  if (boot.isLoading || boot.holdForSession || boot.isAuthenticated) return <AuthOpening label="Entrando…" />;
   return <SignInScreen />;
 }

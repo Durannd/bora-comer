@@ -161,6 +161,26 @@ describe("render no servidor", () => {
       return new Response("?", { status: 404 });
     });
     const { t, ids } = await setup("reel");
+    await t.run((ctx) =>
+      ctx.db.insert("socialSnapshots", {
+        businessId: ids.biz,
+        at: Date.now(),
+        username: "conta.conectada",
+        followers: 10,
+        reach: 20,
+        engaged: 3,
+        interactions: 4,
+        accountInsightsOk: true,
+        mediaAnalyzed: 1,
+        byFormat: {
+          reel: { count: 0, avgReach: 0, avgInteractions: 0 },
+          carrossel: { count: 0, avgReach: 0, avgInteractions: 0 },
+          foto: { count: 0, avgReach: 0, avgInteractions: 0 },
+        },
+        byHour: [],
+        topMedia: [],
+      }),
+    );
     await t.action(internal.render.requestRenderForPost, { postId: ids.post });
     await drain(t);
     const post = await postOf(t, ids.post);
@@ -168,7 +188,7 @@ describe("render no servidor", () => {
     expect(post.render.url).toBeTruthy();
     expect(post.serverRender).toMatchObject({ kind: "reel", status: "pronto", progress: 1 });
     const body = calls.find((c) => c.body)?.body as { inputProps: { hook: string; cta: string; handle: string; takes: unknown[] } };
-    expect(body.inputProps).toMatchObject({ hook: "Gancho do dia", cta: "Peça", handle: "@negociox" });
+    expect(body.inputProps).toMatchObject({ hook: "Gancho do dia", cta: "Peça", handle: "@conta.conectada" });
     expect(body.inputProps.takes).toHaveLength(2);
   });
 

@@ -16,6 +16,17 @@ export function closeBadJson(): Response {
   return Response.json({ ok: false, error: "Pedido inválido. Confira os dados e tente de novo." }, { status: 400, headers: { "Cache-Control": "no-store" } });
 }
 
+/** Erros de validação/estado já chegam do backend com copy segura para o comprador; o status HTTP
+ * precisa dizer a mesma coisa para fetch, cache e monitoramento. */
+export function closeFailureStatus(message: string): number {
+  const text = message.toLowerCase();
+  if (/muitos|muitas|sequência|tente de novo em alguns minutos/.test(text)) return 429;
+  if (/item não encontrado|loja indisponível/.test(text)) return 404;
+  if (/quantidade|pedido inválido|escreva uma pergunta/.test(text)) return 400;
+  if (/acabou|pausado|reservado|livres|sem preço|não está pronta|checkouts abertos/.test(text)) return 409;
+  return 502;
+}
+
 export async function closeGet<T>(path: string, timeoutMs = 8000): Promise<T> {
   return callConvex<T>(path, { method: "GET" }, timeoutMs);
 }

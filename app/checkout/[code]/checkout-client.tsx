@@ -20,6 +20,8 @@ import { BuyerChat, readOrderContext, rememberBuyerSession, type CloseOrderConte
 import { PaymentQr } from "@/components/close/payment-qr";
 import { Button } from "@/components/ui/button";
 import type { OrderStatus, PublicOrder } from "@/lib/close-types";
+import { endpointForDisplay } from "@/lib/quote-display";
+import { explorerTxUrl } from "@/lib/solana";
 import { cn } from "@/lib/utils";
 
 // Fuso fixo evita divergência de hidratação entre servidor UTC e navegador do comprador.
@@ -107,20 +109,6 @@ async function readJson(response: Response): Promise<unknown> {
 function solanaPaymentUrl(order: PublicOrder): string | null {
   const url = order.paymentUrl?.trim();
   return url && /^solana:/i.test(url) ? url : null;
-}
-
-function explorerTxUrl(signature: string, cluster: PublicOrder["paymentCluster"]): string {
-  const base = `https://explorer.solana.com/tx/${encodeURIComponent(signature)}`;
-  return cluster === "devnet" ? `${base}?cluster=devnet` : base;
-}
-
-function endpointForDisplay(endpoint: string): string {
-  try {
-    const url = new URL(endpoint);
-    return url.toString();
-  } catch {
-    return endpoint;
-  }
 }
 
 async function copyText(value: string): Promise<boolean> {
@@ -422,7 +410,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
   const verifyInFlight = useRef(false);
   const { copied, copyError, copy } = useCopyFeedback();
 
-  const verifyNow = useCallback(async () => {
+  const verifyNow = useCallback(async (manual = false) => {
     if (verifyInFlight.current) return;
     verifyInFlight.current = true;
     setChecking(true);
@@ -452,7 +440,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
 
     if (nextOrder) {
       setOrder(nextOrder);
-      setCheckError(null);
+      setCheckError(manual && isActiveStatus(nextOrder.status) ? "Ainda não encontrei o pagamento na rede. Se você acabou de enviar, aguarde alguns segundos." : null);
     } else {
       setCheckError("Ainda não consegui confirmar agora. A página continua tentando automaticamente.");
     }
@@ -499,7 +487,8 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
   const readyToPay = displayStatus === "pendente" && Boolean(paymentUrl && order.amountToken);
   const preparing = displayStatus === "cotando" || (displayStatus === "pendente" && !readyToPay);
   const countdownText = timeLeftMs === null ? "calculando…" : formatCountdown(timeLeftMs);
-  const storeHref = orderContext?.slug ? `/loja/${encodeURIComponent(orderContext.slug)}` : null;
+  const storeSlug = orderContext?.slug ?? order.storeSlug;
+  const storeHref = storeSlug ? `/loja/${encodeURIComponent(storeSlug)}` : null;
 
   return (
     <main className="bg-background text-foreground min-h-dvh">
@@ -512,6 +501,11 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
               <p className="text-muted-foreground mt-1 text-sm">
                 {order.title} · criado em {formatDateTime(order.createdAt)}
               </p>
+              {storeHref && (
+                <Link href={storeHref} className="text-ember mt-2 inline-flex min-h-8 items-center text-sm font-medium underline underline-offset-4">
+                  Voltar para a vitrine
+                </Link>
+              )}
             </div>
             <StatusChip status={displayStatus} />
           </div>
@@ -547,7 +541,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
               <div className="bg-muted h-3 w-1/2 animate-pulse rounded-full" />
             </div>
             <div className="mt-5">
-              <VerifyControls checking={checking} error={checkError} lastCheckAt={lastCheckAt} onVerify={() => void verifyNow()} />
+              <VerifyControls checking={checking} error={checkError} lastCheckAt={lastCheckAt} onVerify={() => void verifyNow(true)} />
             </div>
           </section>
         ) : (
@@ -585,7 +579,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
                       {order.quoteAt ? ` · cotação de ${formatDateTime(order.quoteAt)}` : ""} · dados por {order.quoteSource ?? "CoinGecko"}
                     </p>
                   )}
-                  {order.quoteStale && <p className="mt-1 text-xs text-amber-800">A cotação estava perto do limite de validade; a verificação confirma o valor onchain.</p>}
+                  {order.quoteStale && <p className="mt-1 text-xs text-amber-800">A fonte de mercado oscilou e usamos a cotação recente registrada; o valor deste checkout segue fixo e é conferido onchain.</p>}
                 </div>
 
                 <div className="rounded-2xl border bg-secondary/50 p-3">
@@ -621,7 +615,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
                     <ShieldCheck className="size-4 shrink-0 text-basil" aria-hidden="true" />
                     O pagamento só é confirmado depois da validação onchain do destinatário, do valor e da referência deste pedido.
                   </p>
-                  {order.quoteExpiresAt !== undefined && <p className="mt-2">Cotação válida até {formatTime(order.quoteExpiresAt)}.</p>}
+                  <p className="mt-2">O valor em cripto fica fixo até este checkout expirar, mesmo se o mercado oscilar.</p>
                 </div>
 
                 {order.paymentError && (
@@ -630,7 +624,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
                   </p>
                 )}
 
-                <VerifyControls checking={checking} error={checkError} lastCheckAt={lastCheckAt} onVerify={() => void verifyNow()} />
+                <VerifyControls checking={checking} error={checkError} lastCheckAt={lastCheckAt} onVerify={() => void verifyNow(true)} />
               </div>
             </div>
           </section>

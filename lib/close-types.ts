@@ -44,6 +44,7 @@ export type PublicOrder = {
   chargeCents: number;
   chargeType: "total" | "sinal";
   businessName: string;
+  storeSlug?: string;
   paymentToken: PaymentToken;
   paymentCluster: PaymentCluster;
   recipientWallet: string;

@@ -22,7 +22,7 @@ export function useReelRender(postId: Id<"posts">, props: ReelProps) {
     busy.current = true;
     const toastId = toast.loading("Gerando o vídeo no seu navegador…");
     try {
-      const mod = await import("./render-reel");
+      const mod = await import("./lazy");
       const support = await mod.reelRenderSupport();
       if (!support.ok) {
         toast.error(support.reason, { id: toastId });

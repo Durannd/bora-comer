@@ -9,7 +9,7 @@ import { SlideThumb } from "./slide-canvas";
 import type { PostActions } from "./use-post-actions";
 
 // Remotion só no navegador (Player usa APIs do DOM); o bundle pesado não entra no SSR nem na grade.
-const ReelPreview = dynamic(() => import("./reel/reel-preview"), {
+const ReelPreview = dynamic(() => import("./reel/lazy").then((m) => m.ReelPreview), {
   ssr: false,
   loading: () => <div className="mx-auto aspect-[9/16] w-full max-w-[300px] animate-pulse rounded-2xl bg-black/80" />,
 });

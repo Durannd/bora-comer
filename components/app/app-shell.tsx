@@ -1,7 +1,7 @@
 "use client";
 
 import { useAuthActions } from "@convex-dev/auth/react";
-import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import {
   Clapperboard,
   Loader2,
@@ -24,6 +24,7 @@ import { usePathname } from "next/navigation";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { AuthOpening, AuthRecovery } from "@/components/app/auth-boot";
 import { SignInScreen } from "@/components/app/sign-in-screen";
 import { CopilotLauncher } from "@/components/copilot/copilot-launcher";
 import { Button } from "@/components/ui/button";
@@ -32,6 +33,7 @@ import { SectionTabs } from "@/components/app/section-tabs";
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
+import { useAuthBoot } from "@/hooks/use-auth-boot";
 import { useLinkLogin } from "@/hooks/use-link-login";
 import { selectBusiness, useCan, useMembership, useMyBusinesses } from "@/hooks/use-business";
 import { readAcquisition } from "@/lib/acquisition";
@@ -78,23 +80,19 @@ type ShellProps = {
  * link mágico é trocado pela sessão, sem redirecionar no meio.
  */
 export function AppShell(props: ShellProps) {
-  const { isAuthenticated, isLoading } = useConvexAuth();
+  const boot = useAuthBoot();
   const link = useLinkLogin().state;
-  if (isLoading) {
-    return (
-      <div className="text-muted-foreground flex min-h-screen items-center justify-center gap-2 text-sm" role="status">
-        <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Abrindo o Ravi…
-      </div>
-    );
-  }
-  if (!isAuthenticated) {
+  if (boot.isAuthenticated) return <AuthedShell {...props} />;
+  if (boot.needsRecovery) return <AuthRecovery websocketConnected={boot.connection.isWebSocketConnected} />;
+  if (boot.isLoading || boot.holdForSession) return <AuthOpening />;
+  if (!boot.isAuthenticated) {
     // Link mágico chegando (`?code=`) ou que falhou: a tela de entrada mostra "entrando…" ou o motivo,
     // nunca a página inicial no meio.
     const arriving = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("code");
     if (props.signedOut && !arriving && link.status === "idle") return <>{props.signedOut}</>;
     return <SignInScreen />;
   }
-  return <AuthedShell {...props} />;
+  return null;
 }
 
 function AuthedShell({ title, subtitle, actions, noLauncher, children }: ShellProps) {

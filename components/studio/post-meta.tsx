@@ -3,7 +3,7 @@ import type { api } from "@/convex/_generated/api";
 import { cn } from "@/lib/utils";
 
 export type PostRow = NonNullable<ReturnType<typeof useQuery<typeof api.posts.list>>>[number];
-export type IgState = { connected: boolean; autoPublish: boolean } | undefined;
+export type IgState = { connected: boolean; autoPublish: boolean; latest?: { username?: string } | null } | undefined;
 
 export const STATUS_LABEL: Record<string, string> = {
   aprovacao: "Aguardando aprovação",

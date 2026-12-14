@@ -112,6 +112,8 @@ CONVEX_AGENT_MODE=anonymous npx convex dev
 npx @convex-dev/auth --web-server-url http://localhost:3000   # grava SITE_URL, JWT_PRIVATE_KEY e JWKS
 npx convex run demoLogin:ensureAccount                        # cria a conta da demo
 npx convex env set GEMINI_API_KEY sua-chave                   # recomendado
+npx convex env set LINKS_SECRET teste-local                   # necessário para a vitrine/checkout
+grep -q '^LINKS_SECRET=' .env.local || echo 'LINKS_SECRET=teste-local' >> .env.local
 ```
 
 Os arquivos de login já estão prontos neste repositório. Se o segundo comando sugerir mudar `convex/auth.ts`, `convex/auth.config.ts` ou `convex/http.ts`, pode ignorar.
@@ -123,6 +125,8 @@ npm run dev
 ```
 
 Acesse http://localhost:3000 e toque em **Ver a demo**. O primeiro acesso cria a Bora Comer com os dados de exemplo ([convex/seed.ts](convex/seed.ts)). Para recriar tudo do zero: `npx convex run seed:resetDemoOps`.
+
+Para provar o Ravi Close, abra http://localhost:3000/loja/bora-comer, pergunte “tem burger vegetariano? quanto custa?” — a resposta deve dizer que ele existe, mas acabou — e gere um checkout. Acompanhe estoque, pagamentos e atribuição em `/vendas` dentro da demo.
 
 ### O que funciona sem cada chave
 
@@ -267,13 +271,13 @@ npm test
 npm run build
 ```
 
-São mais de 1.600 testes, sem rede e sem chave. Eles cobrem separação entre negócios, papéis, trava de promessas, publicação sem repetir, Telegram, WhatsApp, cifra e horários. Os de `tests/eval` que usam o modelo real ficam pulados; para rodar, use `EVAL_REAL=1` e `GEMINI_API_KEY`.
+São mais de 2.000 testes, sem rede e sem chave. Eles cobrem separação entre negócios, papéis, trava de promessas, publicação sem repetir, Telegram, WhatsApp, cifra e horários. Os de `tests/eval` que usam o modelo real ficam pulados; para rodar, use `EVAL_REAL=1` e `GEMINI_API_KEY`.
 
 O [CI](.github/workflows/ci.yml) roda os quatro comandos em Node 22 a cada push na `main` e em cada pull request.
 
 ## Publicar o seu
 
-1. **Convex:** rode `npx convex deploy`. Depois configure as variáveis com `npx convex env set --prod NOME valor`: `SITE_URL`, `JWT_PRIVATE_KEY`, `JWKS`, `APP_URL`, `GEMINI_API_KEY`, `AUTH_RESEND_KEY`, `RESEND_FROM`, `INTEGRATIONS_KEY`, `LINKS_SECRET` e `RENDER_SECRET`.
+1. **Convex:** rode `npx convex deploy`. Depois configure as variáveis com `npx convex env set --prod NOME valor`: `SITE_URL`, `JWT_PRIVATE_KEY`, `JWKS`, `APP_URL`, `GEMINI_API_KEY`, `AUTH_RESEND_KEY`, `RESEND_FROM`, `INTEGRATIONS_KEY`, `LINKS_SECRET`, `RENDER_SECRET`, `SOLANA_RPC_URL` e `SOLANA_DEVNET_RPC_URL`. Se houver chave da CoinGecko, configure também `COINGECKO_API_KEY` e `COINGECKO_KEY_TYPE`; sem chave, o fluxo usa o endpoint público `simple/price` como fallback.
 2. **Conta da demo:** `npx convex run --prod demoLogin:ensureAccount`.
 3. **Vercel:** importe o repositório e defina `NEXT_PUBLIC_CONVEX_URL`, `LINKS_SECRET` e `RENDER_SECRET`. Os dois segredos têm o mesmo valor do Convex.
 4. **Vídeo no servidor:** siga [docs/render-servidor.md](docs/render-servidor.md). Sem isso, o navegador gera o vídeo.

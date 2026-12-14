@@ -8,8 +8,8 @@
 - **Trilha:** AI Agents
 - **Tagline:** um agente que transforma conversa e marketing em pedido, pagamento Solana e receita atribuída.
 - **Projeto existente?** Sim. A feature nova construída a partir de 1º/12/2026 é o **Ravi Close**: catálogo vivo, agente comprador, vitrine pública, checkout Solana Pay, cotação CoinGecko, confirmação onchain, recibo e painel de atribuição.
-- **Repositório:** `https://github.com/Durannd/bora-comer` — preencher branch/PR final.
-- **App/demo:** preencher URL pública final.
+- **Repositório:** https://github.com/Durannd/bora-comer — branch `main`, feature mergeada no commit `ab30278`.
+- **App/demo:** https://ravi-social.vercel.app — vitrine direta: https://ravi-social.vercel.app/loja/bora-comer
 - **Vídeo:** `docs/hackathon/ravi-close-demo.mp4` (29s, sem áudio, com legendas). Subir em YouTube/Loom/X e colar o link público.
 - **Prova onchain devnet:** https://explorer.solana.com/tx/4wfhrpYFPKRbNFrSuVbD8AwsEGPcypk4KHypydQctXhCMoTpBQE1XS2vRG5yKCGaxyjvmXrd3jhZBndFqrzdRk1R?cluster=devnet — pagamento real de teste validado pelo backend antes de marcar o pedido como pago.
 
@@ -77,8 +77,9 @@ Se couber/quiser, adicionar o link do vídeo e do repo em reply.
 
 - [ ] Convex reativado/upgrade ou backend self-hosted público.
 - [ ] `LINKS_SECRET` igual no Convex e na Vercel.
-- [ ] `COINGECKO_API_KEY`, `COINGECKO_KEY_TYPE`, `SOLANA_RPC_URL`/`SOLANA_DEVNET_RPC_URL` configurados no deployment de produção.
-- [ ] Branch final mergeada/publicada.
+- [ ] `COINGECKO_API_KEY`/`COINGECKO_KEY_TYPE` configurados se houver chave; sem chave, o fluxo usa `simple/price` público como fallback.
+- [x] `SOLANA_RPC_URL`/`SOLANA_DEVNET_RPC_URL` configurados no deployment de produção.
+- [x] Branch final mergeada/publicada na `main`.
 - [ ] Demo pública abre `/loja/bora-comer` e `/vendas` na demo.
 - [ ] Vídeo enviado para URL pública.
 - [ ] X post publicado e link adicionado ao formulário.

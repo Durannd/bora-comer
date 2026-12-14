@@ -55,3 +55,4 @@ yarn-error.log*
 
 # Vídeos e imagens do render local (lib/render/local.ts, só desenvolvimento)
 /.render-local/
+.vercel

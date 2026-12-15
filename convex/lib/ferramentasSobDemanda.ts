@@ -39,7 +39,7 @@ const DO_GRUPO: Record<Exclude<Grupo, "completo">, readonly string[]> = {
   casa: [
     "perfil_do_negocio", "mudar_horario", "criar_oferta", "adicionar_conhecimento", "tirar_da_base", "ver_identidade", "ajustar_identidade", "definir_autonomia",
     "ajustar_avisos", "definir_canal", "equipe", "convidar_pessoa", "status_integracoes", "adicionar_concorrente", "concorrentes",
-    "catalogo_vivo", "atualizar_catalogo", "criar_checkout",
+    "catalogo_vivo", "atualizar_catalogo", "criar_checkout", "salvar_endereco", "salvar_telefone", "salvar_politica",
   ],
 };
 
@@ -48,7 +48,7 @@ const SINAIS: Record<Exclude<Grupo, "completo">, RegExp> = {
   avaliacoes: /\b(?:avaliac\w*|reclam\w*|elogi\w*|estrelas?|minha nota|falando de mim|review\w*)\b/,
   numeros: /\b(?:seguidor\w*|alcance|metricas?|numeros?|resultado|cliques?|clicou|clicaram|chatgpt|gemini|perfil do google|pagespeed|seo|tempo de trabalho|vendeu com o link|mes passado|melhor que o outro)\b/,
   posts: /\b(?:posts?|postar|posta|postagem|reels?|rils|carross\w*|carrocel|story|stories|legenda|hashtags?|slides?|capa|fotos?|video|galeria|musica|em alta|personagem|agendad\w*)\b/,
-  casa: /\b(?:horario (?:da casa|de funcionamento)|horario ta salvo|fecho|fechamos|abro|abre|abrimos|cor principal|a cor|as cores|fontes?|logo|identidade|minha equipe|convida|resumo (?:todo dia|diario|as)|me avisa|avisos|pelo telegram|pelo zap|promo|promocao|oferta|cardapio|catalogo|checkout|estoque)\b/,
+  casa: /\b(?:horario (?:da casa|de funcionamento)|horario ta salvo|fecho|fechamos|abro|abre|abrimos|endereco|telefone|politica de entrega|prazo de entrega|taxa de entrega|faz entrega|troca|cancelamento|cor principal|a cor|as cores|fontes?|logo|identidade|minha equipe|convida|resumo (?:todo dia|diario|as)|me avisa|avisos|pelo telegram|pelo zap|promo|promocao|oferta|cardapio|catalogo|checkout|estoque)\b/,
 };
 /** Negação, condição ou ressalva: frase que o atalho de grupo pode ler ao contrário. Vai a lista completa. */
 const RESSALVA = /\b(?:nao|n|num|nem|nunca|jamais|mas|porem|so se|se|exceto|menos|caso|senao)\b/;

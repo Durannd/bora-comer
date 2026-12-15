@@ -1,0 +1,458 @@
+/*
+ * Template Vitrine: herói grande com visual da marca (ou foto de destaque, quando existir)
+ * em movimento lento, cartões contemporâneos escuros. Produção: página inteira responsiva,
+ * painel de checkout claro flutuando no escuro, dados reais. Ken burns só roda quando há
+ * preferência por movimento e a loja não pediu o mínimo.
+ */
+
+.raiz {
+  --facil: cubic-bezier(0.22, 1, 0.36, 1);
+  background: var(--sf-dark);
+  color: var(--sf-on-dark);
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--sf-font-body);
+}
+
+.raizComBarra {
+  padding-bottom: 5.5rem;
+}
+
+@media (min-width: 1024px) {
+  .raizComBarra {
+    padding-bottom: 0;
+  }
+}
+
+/* ---------------------------------------------------------------- herói */
+.heroi {
+  position: relative;
+  height: clamp(14rem, 38vw, 21rem);
+  min-height: 13rem;
+  overflow: hidden;
+  flex: none;
+}
+
+/* Visual gerado nos tons da marca ou foto do item em destaque: é quem faz o ken burns. */
+.heroiVisual {
+  position: absolute;
+  inset: -6%;
+  background:
+    radial-gradient(38% 52% at 24% 30%, color-mix(in oklab, var(--sf-primary) 78%, transparent), transparent 70%),
+    radial-gradient(42% 48% at 76% 26%, color-mix(in oklab, var(--sf-secondary) 68%, transparent), transparent 70%),
+    radial-gradient(46% 56% at 62% 78%, color-mix(in oklab, var(--sf-accent) 72%, transparent), transparent 72%),
+    radial-gradient(30% 36% at 30% 82%, color-mix(in oklab, var(--sf-primary) 45%, transparent), transparent 70%),
+    linear-gradient(160deg, color-mix(in oklab, var(--sf-dark) 88%, var(--sf-primary)), var(--sf-dark) 62%);
+  filter: saturate(1.05);
+  transform: scale(1.08);
+}
+
+.heroiImagem {
+  position: absolute;
+  inset: -6%;
+  width: 112%;
+  height: 112%;
+  object-fit: cover;
+  transform: scale(1.08);
+}
+
+.heroiGranulado {
+  position: absolute;
+  inset: 0;
+  opacity: 0.16;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  pointer-events: none;
+}
+
+.heroiVinho {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--sf-dark) 30%, transparent), transparent 42%, color-mix(in oklab, var(--sf-dark) 92%, transparent) 94%);
+  pointer-events: none;
+}
+
+.heroiConteudo {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 1.25rem clamp(1.25rem, 5vw, 2rem) 1.375rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: min(100%, 72rem);
+  margin-inline: auto;
+  left: 0;
+  right: 0;
+}
+
+.heroiSelo {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--sf-on-dark);
+  background: rgb(255 255 255 / 0.12);
+  border: 1px solid rgb(255 255 255 / 0.22);
+  border-radius: 999px;
+  padding: 0.375rem 0.75rem;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  max-width: 100%;
+}
+
+.heroiSeloTexto {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.heroiSeloPonto {
+  flex: none;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 999px;
+  background: var(--sf-action-dark);
+}
+
+.heroiNome {
+  font-family: var(--sf-font-heading);
+  font-size: clamp(2.25rem, 9vw, 4rem);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 0.98;
+  margin: 0;
+  text-wrap: balance;
+  text-shadow: 0 2px 24px rgb(0 0 0 / 0.45);
+}
+
+.heroiLinha {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--sf-on-dark-muted);
+  max-width: 52ch;
+  text-shadow: 0 1px 12px rgb(0 0 0 / 0.5);
+}
+
+.heroiCta {
+  display: block;
+  margin-top: 0.5rem;
+}
+
+/* ---------------------------------------------------------------- corpo */
+.corpo {
+  width: min(100%, 72rem);
+  margin-inline: auto;
+  padding: 1.25rem clamp(1rem, 4vw, 1.75rem) 2.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  flex: 1;
+}
+
+.grade2 {
+  display: grid;
+  align-items: start;
+  gap: 1.5rem;
+}
+
+@media (min-width: 1024px) {
+  .grade2 {
+    grid-template-columns: minmax(0, 1fr) 21.5rem;
+  }
+}
+
+.painelSticky {
+  scroll-margin-top: 1.5rem;
+}
+
+@media (min-width: 1024px) {
+  .painelSticky {
+    position: sticky;
+    top: 1.5rem;
+  }
+}
+
+/* ---------------------------------------------------------------- catálogo */
+.catalogo {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  min-width: 0;
+}
+
+.secao {
+  min-width: 0;
+}
+
+.secaoTitulo {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0 0 0.875rem;
+}
+
+.secaoTituloNome {
+  font-family: var(--sf-font-heading);
+  font-size: 1.375rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.secaoTituloContagem {
+  font-size: 0.75rem;
+  color: var(--sf-on-dark-muted);
+  white-space: nowrap;
+}
+
+.cartoes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.875rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+}
+
+.cartaoItem {
+  min-width: 0;
+}
+
+/* Cartão contemporâneo escuro: visual no topo, nome serifado, preço em pílula. */
+.cartao {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  border: 1px solid rgb(255 255 255 / 0.09);
+  border-radius: 1.125rem;
+  overflow: hidden;
+  background: rgb(255 255 255 / 0.045);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 260ms var(--facil), border-color 200ms ease, background-color 200ms ease, box-shadow 260ms var(--facil);
+}
+
+.cartao:focus-visible {
+  outline: 3px solid var(--sf-action-dark);
+  outline-offset: 2px;
+}
+
+.cartaoVisual {
+  position: relative;
+  height: 7.5rem;
+  overflow: hidden;
+  display: block;
+}
+
+.cartaoVisualImagem {
+  position: absolute;
+  inset: 0;
+  transition: transform 500ms var(--facil);
+}
+
+.cartaoVisualImagem img,
+img.cartaoFoto {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.cartaoTag {
+  position: absolute;
+  left: 0.625rem;
+  top: 0.625rem;
+  z-index: 1;
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--sf-on-dark);
+  background: color-mix(in oklab, var(--sf-dark) 62%, transparent);
+  border-radius: 999px;
+  padding: 0.25rem 0.625rem;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  max-width: calc(100% - 1.25rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cartaoCorpo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 0.875rem 1rem 1rem;
+  flex: 1;
+}
+
+.cartaoLinhaNome {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.625rem;
+}
+
+.cartaoNome {
+  font-family: var(--sf-font-heading);
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  line-height: 1.2;
+}
+
+.cartaoPreco {
+  flex: none;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  border-radius: 999px;
+  padding: 0.25rem 0.625rem;
+  background: rgb(255 255 255 / 0.09);
+  transition: background-color 200ms ease, color 200ms ease;
+  white-space: nowrap;
+}
+
+.cartaoPreco small {
+  font-weight: 400;
+  font-size: 0.6875rem;
+  opacity: 0.8;
+}
+
+.cartaoDescricao {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--sf-on-dark-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.cartaoMeta {
+  margin-top: auto;
+  padding-top: 0.25rem;
+  font-size: 0.6875rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--sf-on-dark-muted);
+}
+
+.cartao[aria-pressed="true"] {
+  border-color: color-mix(in oklab, var(--sf-action-dark) 70%, transparent);
+  background: rgb(255 255 255 / 0.07);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--sf-action-dark) 40%, transparent);
+}
+
+.cartao[aria-pressed="true"] .cartaoPreco {
+  background: var(--sf-action-dark);
+  color: var(--sf-on-action-dark);
+}
+
+/* Item parado: sem clique, visual dessaturado, preço vira status. */
+.cartaoParado {
+  cursor: default;
+}
+
+.cartaoParado .cartaoVisualImagem,
+.cartaoParado .cartaoFoto {
+  filter: grayscale(0.55) brightness(0.8);
+}
+
+.cartaoParado .cartaoNome,
+.cartaoParado .cartaoDescricao {
+  color: color-mix(in oklab, var(--sf-on-dark) 55%, transparent);
+}
+
+.vazio {
+  border: 1px dashed rgb(255 255 255 / 0.22);
+  border-radius: 1.125rem;
+  padding: 1.5rem 1rem;
+  text-align: center;
+}
+
+.vazio strong {
+  display: block;
+  font-family: var(--sf-font-heading);
+  font-size: 1.125rem;
+}
+
+.vazio span {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+  color: var(--sf-on-dark-muted);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cartao:not(.cartaoParado):hover {
+    transform: translateY(-3px);
+    border-color: rgb(255 255 255 / 0.2);
+  }
+  .cartao:not(.cartaoParado):hover .cartaoVisualImagem {
+    transform: scale(1.05);
+  }
+}
+
+/* ---------------------------------------------------------------- movimento */
+@media (prefers-reduced-motion: no-preference) {
+  .raiz[data-motion="expressivo"] .heroiVisual,
+  .raiz[data-motion="expressivo"] .heroiImagem {
+    animation: kenBurns 18s ease-in-out infinite alternate;
+  }
+  .raiz[data-motion="expressivo"] .heroiSelo {
+    animation: vitrineEntra 500ms var(--facil) backwards;
+    animation-delay: 100ms;
+  }
+  .raiz[data-motion="expressivo"] .heroiNome {
+    animation: vitrineEntra 600ms var(--facil) backwards;
+    animation-delay: 180ms;
+  }
+  .raiz[data-motion="expressivo"] .heroiLinha {
+    animation: vitrineEntra 600ms var(--facil) backwards;
+    animation-delay: 280ms;
+  }
+  .raiz[data-motion="expressivo"] .cartaoItem {
+    animation: vitrineEntra 550ms var(--facil) backwards;
+    animation-delay: calc(200ms + var(--i, 0) * 70ms);
+  }
+  .raiz[data-motion="suave"] .cartaoItem,
+  .raiz[data-motion="suave"] .heroiSelo,
+  .raiz[data-motion="suave"] .heroiNome,
+  .raiz[data-motion="suave"] .heroiLinha {
+    animation: vitrineAparece 260ms ease-out backwards;
+  }
+}
+
+@keyframes kenBurns {
+  from {
+    transform: scale(1.06) translate(1.5%, -1%);
+  }
+  to {
+    transform: scale(1.16) translate(-1.5%, 1.5%);
+  }
+}
+
+@keyframes vitrineEntra {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+}
+
+@keyframes vitrineAparece {
+  from {
+    opacity: 0;
+  }
+}

@@ -3,8 +3,10 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { brandKitOf } from "./lib/contracts/brand";
 import { brDay } from "./lib/clicks";
+import { hashLinkCode, isLinkCodeShape, LINK_CODE_TTL_MS, newLinkCode } from "./lib/messaging/telegram";
 import { assessPaymentMarket, paymentPriceBrl } from "./lib/coingecko";
 import { cronsDisabled } from "./lib/crons";
 import { cleanToken } from "./lib/funnel";
@@ -19,8 +21,11 @@ import {
   type SolanaCluster,
   type PaymentToken,
 } from "./lib/solana";
+import { compareCatalogPresentation } from "./lib/catalogPresentation";
+import { operationsFacts } from "./lib/operations";
 import { businessByStoreSlug } from "./lib/storeSlug";
-import { requireCatalogEditor, requireOwned, tenantMutation, tenantQuery } from "./lib/tenancy";
+import { checkoutEnabledFor, storeModeOf, storeModeValidator, storeThemeOf, storefrontMotionValidator, storefrontTemplateValidator, type StorefrontMotion, type StorefrontTemplate } from "./lib/storefront";
+import { requireCatalogEditor, requireOwned, requireOwnedOptional, tenantMutation, tenantQuery } from "./lib/tenancy";
 
 const ORDER_TTL_MS = 20 * 60 * 1000;
 const QUOTE_TTL_MS = 10 * 60 * 1000;
@@ -31,6 +36,7 @@ const MAX_SESSION_CHECKOUTS_PER_HOUR = 4;
 const MAX_PUBLIC_CHECKOUTS_PER_BUSINESS_HOUR = 60;
 const MAX_PUBLIC_OPEN_CHECKOUTS_PER_ITEM = 8;
 const MAX_QTY = 20;
+const MAX_WALLET_LINKS_PER_HOUR = 5;
 const CODE_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 type OrderInput = {
@@ -173,7 +179,9 @@ async function insertOrderRecord(ctx: MutationCtx, input: OrderInput): Promise<D
   throw new ConvexError("Não deu para criar o checkout agora. Tente de novo.");
 }
 
-function publicItem(item: Doc<"catalogItems">) {
+async function publicItem(ctx: QueryCtx, item: Doc<"catalogItems">) {
+  const media = item.imageMediaId ? await ctx.db.get(item.imageMediaId) : null;
+  const imageUrl = media?.storageId ? ((await ctx.storage.getUrl(media.storageId)) ?? undefined) : (media?.publicPath ?? undefined);
   return {
     id: item.publicId ?? "",
     name: item.name,
@@ -186,10 +194,15 @@ function publicItem(item: Doc<"catalogItems">) {
     stockQuantity: item.stockQuantity,
     depositCents: item.depositCents,
     durationMinutes: item.durationMinutes,
+    category: item.category,
+    sortOrder: item.sortOrder,
+    featured: item.featured,
+    tags: item.tags,
+    imageUrl,
   };
 }
 
-function publicOrder(order: Doc<"salesOrders">, business: Doc<"businesses"> | null, item?: Doc<"catalogItems"> | null) {
+async function publicOrder(ctx: QueryCtx, order: Doc<"salesOrders">, business: Doc<"businesses"> | null, item?: Doc<"catalogItems"> | null) {
   return {
     code: order.code,
     status: order.status,
@@ -223,7 +236,7 @@ function publicOrder(order: Doc<"salesOrders">, business: Doc<"businesses"> | nu
     paymentError: order.paymentError,
     expiresAt: order.expiresAt,
     createdAt: order.createdAt,
-    item: item ? publicItem(item) : undefined,
+    item: item ? await publicItem(ctx, item) : undefined,
   };
 }
 
@@ -237,10 +250,33 @@ export const settings = tenantQuery({
       .query("catalogItems")
       .withIndex("by_business_active", (q) => q.eq("businessId", businessId).eq("active", true))
       .take(100);
+    const knowledge = await ctx.db
+      .query("knowledge")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .take(40);
+    const facts = operationsFacts(knowledge, business);
+    const hasPublicInfo = Boolean(
+      items.length ||
+        facts.hours.length ||
+        facts.address ||
+        facts.phone ||
+        facts.whatsapp ||
+        facts.menuHighlights.length ||
+        facts.offers.length ||
+        facts.about,
+    );
     return {
       wallet: business.salesWallet ?? null,
-      store: { active: Boolean(business.storeActive), slug: business.storeSlug ?? business.slug },
+      store: {
+        active: Boolean(business.storeActive),
+        slug: business.storeSlug ?? business.slug,
+        mode: storeModeOf(business),
+        theme: storeThemeOf(business),
+      },
       catalogCount: items.length,
+      hasPublicInfo,
+      checkoutEnabled: checkoutEnabledFor(business),
       canSell: Boolean(business.salesWallet && items.some((i) => i.availability === "disponivel" && i.priceCents)),
     };
   },
@@ -262,11 +298,61 @@ export const saveWallet = tenantMutation({
   },
 });
 
+/** Cria o link sem login para conectar só a carteira no celular. Uso único, 15 min, código hashado no banco. */
+export const createWalletLink = tenantMutation({
+  perm: "integracoes_gerir",
+  args: {
+    cluster: v.union(v.literal("mainnet"), v.literal("devnet")),
+    token: v.union(v.literal("SOL"), v.literal("USDC")),
+  },
+  handler: async (ctx, { businessId, cluster, token }) => {
+    const now = Date.now();
+    const recent = await ctx.db
+      .query("walletLinkCodes")
+      .withIndex("by_business_created", (q) => q.eq("businessId", businessId).gte("createdAt", now - 60 * 60 * 1000))
+      .take(20);
+    if (recent.length >= MAX_WALLET_LINKS_PER_HOUR) throw new ConvexError("Muitos links de conexão em pouco tempo. Espere um pouco.");
+    for (const row of recent) if (row.consumedAt === undefined && row.expiresAt > now) await ctx.db.patch(row._id, { consumedAt: now });
+    const code = newLinkCode();
+    const expiresAt = now + LINK_CODE_TTL_MS;
+    await ctx.db.insert("walletLinkCodes", {
+      businessId,
+      codeHash: hashLinkCode(code),
+      cluster,
+      token,
+      createdBy: ctx.tenant.userId,
+      createdAt: now,
+      expiresAt,
+    });
+    return { code, expiresAt };
+  },
+});
+
 export const disconnectWallet = tenantMutation({
   perm: "integracoes_gerir",
   args: {},
   handler: async (ctx, { businessId }) => {
-    await ctx.db.patch(businessId, { salesWallet: undefined, storeActive: false });
+    const patch: { salesWallet: undefined; storeActive?: boolean } = { salesWallet: undefined };
+    if (storeModeOf(ctx.tenant.business) === "venda") patch.storeActive = false;
+    await ctx.db.patch(businessId, patch);
+  },
+});
+
+export const saveStoreMode = tenantMutation({
+  perm: "catalogo_editar",
+  args: { mode: storeModeValidator },
+  handler: async (ctx, { businessId, mode }) => {
+    // Trocar vitrine → venda não pode virar beco sem saída: a conexão da carteira aparece logo
+    // depois da troca. A proteção real continua no checkout e na abertura de loja nova.
+    await ctx.db.patch(businessId, { storeMode: mode });
+  },
+});
+
+export const saveStoreTheme = tenantMutation({
+  perm: "catalogo_editar",
+  args: { template: storefrontTemplateValidator, motion: storefrontMotionValidator },
+  handler: async (ctx, { businessId, template, motion }) => {
+    await ctx.db.patch(businessId, { storeTheme: { template: template as StorefrontTemplate, motion: motion as StorefrontMotion } });
   },
 });
 
@@ -275,12 +361,37 @@ export const setStoreActive = tenantMutation({
   args: { active: v.boolean() },
   handler: async (ctx, { businessId, active }) => {
     if (active) {
-      if (!ctx.tenant.business.salesWallet) throw new ConvexError("Conecte a carteira Solana antes de abrir a loja.");
-      const sellable = await ctx.db
-        .query("catalogItems")
-        .withIndex("by_business_availability", (q) => q.eq("businessId", businessId).eq("availability", "disponivel"))
-        .take(20);
-      if (!sellable.some((i) => i.active && i.priceCents)) throw new ConvexError("Cadastre ao menos um item disponível com preço antes de abrir a loja.");
+      const mode = storeModeOf(ctx.tenant.business);
+      if (mode === "venda") {
+        if (!ctx.tenant.business.salesWallet) throw new ConvexError("Conecte a carteira Solana antes de abrir a loja.");
+        const sellable = await ctx.db
+          .query("catalogItems")
+          .withIndex("by_business_availability", (q) => q.eq("businessId", businessId).eq("availability", "disponivel"))
+          .take(20);
+        if (!sellable.some((i) => i.active && i.priceCents)) throw new ConvexError("Cadastre ao menos um item disponível com preço antes de abrir a loja.");
+      } else {
+        const items = await ctx.db
+          .query("catalogItems")
+          .withIndex("by_business_active", (q) => q.eq("businessId", businessId).eq("active", true))
+          .take(5);
+        const knowledge = await ctx.db
+          .query("knowledge")
+          .withIndex("by_business", (q) => q.eq("businessId", businessId))
+          .order("desc")
+          .take(60);
+        const facts = operationsFacts(knowledge, ctx.tenant.business);
+        const hasFacts = Boolean(
+          items.length ||
+            facts.hours.length ||
+            facts.address ||
+            facts.phone ||
+            facts.whatsapp ||
+            facts.menuHighlights.length ||
+            facts.offers.length ||
+            facts.about,
+        );
+        if (!hasFacts) throw new ConvexError("Cadastre um item ou uma informação da casa antes de abrir a vitrine.");
+      }
     }
     // Vitrine em /loja/<storeSlug>: namespace próprio, independente da página pública /n/<publicSlug>.
     // Sem slug da loja ainda, o fallback é o slug interno do negócio (único por construção).
@@ -354,9 +465,13 @@ export async function createCheckoutForItem(ctx: MutationCtx, input: CheckoutFor
   if (!item.priceCents) throw new ConvexError("Este item está sem preço cadastrado.");
   const quantity = checkoutQuantity(input.quantity);
   assertStockInWindow(await checkoutStockWindow(ctx, item), quantity);
+  if (storeModeOf(input.business) === "vitrine") throw new ConvexError("Esta vitrine não fecha pedido online.");
   const wallet = input.business.salesWallet;
   if (!wallet) throw new ConvexError("Conecte a carteira Solana antes de criar checkout.");
-  const chargeType = input.chargeType === "sinal" && item.depositCents ? "sinal" : "total";
+  if (input.chargeType === "sinal" && (!item.depositCents || item.depositCents >= item.priceCents)) {
+    throw new ConvexError("Este item não tem um sinal menor que o preço cadastrado.");
+  }
+  const chargeType = input.chargeType === "sinal" ? "sinal" : "total";
   const totalCents = item.priceCents * quantity;
   const chargeCents = chargeType === "sinal" ? item.depositCents! * quantity : totalCents;
   const order = await insertOrderRecord(ctx, {
@@ -405,6 +520,13 @@ export const createCheckout = tenantMutation({
   handler: async (ctx, args) => {
     requireCatalogEditor(ctx.tenant);
     const item = await requireOwned(ctx, "catalogItems", args.itemId, ctx.tenant);
+    // Atribuição interna também é do tenant. Sem esta trava, um id adivinhado/colado de outro
+    // negócio poderia poluir métricas e expor rótulo/título no resumo de origens.
+    await Promise.all([
+      requireOwnedOptional(ctx, "trackedLinks", args.sourceLinkId, ctx.tenant),
+      requireOwnedOptional(ctx, "posts", args.sourcePostId, ctx.tenant),
+      requireOwnedOptional(ctx, "actions", args.sourceActionId, ctx.tenant),
+    ]);
     const order = await createCheckoutForItem(ctx, { ...args, business: ctx.tenant.business, item, createdBy: ctx.tenant.userId });
     return { code: order.code, orderId: order._id };
   },
@@ -497,7 +619,8 @@ export const stats = tenantQuery({
           .slice(0, 8)
           .map(async ([id, value]) => {
             const doc = await ctx.db.get(id as Id<T extends "sourceLinkId" ? "trackedLinks" : "posts">);
-            return { id, ...value, label: doc && "label" in doc ? String(doc.label) : doc && "title" in doc ? String(doc.title) : "Origem removida" };
+            const ownDoc = doc && (doc as { businessId?: unknown }).businessId === businessId ? doc : null;
+            return { id, ...value, label: ownDoc && "label" in ownDoc ? String(ownDoc.label) : ownDoc && "title" in ownDoc ? String(ownDoc.title) : "Origem removida" };
           }),
       );
     };
@@ -530,6 +653,16 @@ export const publicStore = internalQuery({
       .query("catalogItems")
       .withIndex("by_business_active", (q) => q.eq("businessId", business._id).eq("active", true))
       .take(100);
+    // Marca pública sanitizada: só cores, fontes e logo. Referências, dos/donts, notas e estilo de
+    // geração continuam internos ao Estúdio.
+    const kit = brandKitOf(business);
+    const logoUrl = kit.logoUrl ?? (kit.logoStorageId ? ((await ctx.storage.getUrl(kit.logoStorageId)) ?? undefined) : undefined);
+    const knowledge = await ctx.db
+      .query("knowledge")
+      .withIndex("by_business", (q) => q.eq("businessId", business._id))
+      .order("desc")
+      .take(80);
+    const mode = storeModeOf(business);
     return {
       business: {
         name: business.name,
@@ -538,7 +671,16 @@ export const publicStore = internalQuery({
         city: business.city,
         slug: business.storeSlug ?? business.slug,
       },
-      items: items.filter((item) => item.publicId).map(publicItem),
+      items: await Promise.all(items.filter((item) => item.publicId).sort(compareCatalogPresentation).map((item) => publicItem(ctx, item))),
+      brand: {
+        colors: kit.colors,
+        ...(kit.fonts ? { fonts: { heading: kit.fonts.heading, body: kit.fonts.body } } : {}),
+        ...(logoUrl ? { logoUrl } : {}),
+      },
+      mode,
+      theme: storeThemeOf(business),
+      checkoutEnabled: checkoutEnabledFor(business),
+      operations: operationsFacts(knowledge, business),
       payment: { token: business.salesWallet?.token ?? "USDC", cluster: business.salesWallet?.cluster ?? "devnet" },
     };
   },
@@ -553,7 +695,7 @@ export const orderByCode = internalQuery({
       .first();
     if (!order) return null;
     const [business, item] = await Promise.all([ctx.db.get(order.businessId), order.catalogItemId ? ctx.db.get(order.catalogItemId) : null]);
-    return publicOrder(order, business, item);
+    return publicOrder(ctx, order, business, item);
   },
 });
 
@@ -605,6 +747,7 @@ export const patchQuote = internalMutation({
     quoteBrlPerToken: v.optional(v.number()),
     quoteAt: v.optional(v.number()),
     quoteExpiresAt: v.optional(v.number()),
+    expiresAt: v.optional(v.number()),
     quoteSource: v.optional(v.string()),
     quoteEndpoint: v.optional(v.string()),
     quoteStale: v.optional(v.boolean()),
@@ -716,6 +859,9 @@ export const quoteOrder = internalAction({
         quoteBrlPerToken: price.rate,
         quoteAt: now,
         quoteExpiresAt: now + QUOTE_TTL_MS,
+        // A validade real do pedido passa a ser a da cotação. Sem isso o comprador poderia
+        // segurar o pagamento até o fim da janela de 20 min usando um preço já vencido.
+        expiresAt: Math.min(order.expiresAt, now + QUOTE_TTL_MS),
         quoteSource: price.sourceLabel,
         quoteEndpoint: price.endpoint,
         quoteStale: price.stale,
@@ -822,6 +968,10 @@ export const verifyOrder = internalAction({
     const order = await ctx.runQuery(internal.close.getOrder, { orderId });
     if (!order || order.status === "pago" || order.status === "cancelado" || order.status === "erro") return;
     if (!order.amountToken) return;
+    if (Date.now() > order.expiresAt) {
+      await ctx.runMutation(internal.close.markExpired, { orderId });
+      return;
+    }
     // O cron usa uma janela maior para economizar RPC. O clique manual do comprador pode furar
     // essa janela, mas ainda fica com um piso curto para não virar amplificador de chamadas RPC.
     const minInterval = force ? 2500 : VERIFY_INTERVAL_MS;
@@ -903,6 +1053,7 @@ export const insertPublicOrder = internalMutation({
   handler: async (ctx, args) => {
     const business = await businessByStoreSlug(ctx.db, args.slug);
     if (!business?.storeActive) throw new ConvexError("Loja indisponível.");
+    if (storeModeOf(business) === "vitrine") throw new ConvexError("Esta vitrine não fecha pedido online.");
     if (!business.salesWallet) throw new ConvexError("Esta loja ainda não está pronta para receber pagamentos.");
 
     await ensureCatalogPublicIds(ctx, business._id);
@@ -946,7 +1097,10 @@ export const insertPublicOrder = internalMutation({
       : null;
     const ownedLink = trackedLink?.businessId === business._id && trackedLink.target === "loja" && trackedLink.active ? trackedLink : null;
 
-    const chargeType = args.chargeType === "sinal" && item.depositCents ? "sinal" : "total";
+    if (args.chargeType === "sinal" && (!item.depositCents || item.depositCents >= item.priceCents)) {
+      throw new ConvexError("Este item não tem um sinal menor que o preço cadastrado.");
+    }
+    const chargeType = args.chargeType === "sinal" ? "sinal" : "total";
     const totalCents = item.priceCents * quantity;
     const chargeCents = chargeType === "sinal" ? item.depositCents! * quantity : totalCents;
     let sourceChannel = args.sourceChannel === "conversa" ? "conversa" : "loja";
@@ -989,6 +1143,64 @@ export const insertPublicOrder = internalMutation({
       paymentToken: business.salesWallet.token ?? "USDC",
       paymentCluster: business.salesWallet.cluster,
     });
+  },
+});
+
+export const walletLinkPreview = internalQuery({
+  args: { code: v.string() },
+  handler: async (ctx, { code }) => {
+    if (!isLinkCodeShape(code)) return null;
+    const row = await ctx.db
+      .query("walletLinkCodes")
+      .withIndex("by_code_hash", (q) => q.eq("codeHash", hashLinkCode(code)))
+      .first();
+    if (!row || row.consumedAt !== undefined || row.expiresAt <= Date.now()) return null;
+    const business = await ctx.db.get(row.businessId);
+    if (!business) return null;
+    return {
+      businessName: business.name,
+      cluster: row.cluster,
+      token: row.token,
+      expiresAt: row.expiresAt,
+    };
+  },
+});
+
+export const completeWalletLink = internalMutation({
+  args: { code: v.string(), address: v.string() },
+  handler: async (ctx, { code, address }) => {
+    if (!isSolanaAddress(address)) throw new ConvexError("Endereço público de Solana inválido. Copie de novo na carteira.");
+    if (!isLinkCodeShape(code)) throw new ConvexError("Este link de conexão não é mais válido. Gere outro na tela de vendas.");
+    const row = await ctx.db
+      .query("walletLinkCodes")
+      .withIndex("by_code_hash", (q) => q.eq("codeHash", hashLinkCode(code)))
+      .first();
+    const now = Date.now();
+    if (!row || row.consumedAt !== undefined || row.expiresAt <= now) throw new ConvexError("Este link de conexão expirou ou já foi usado. Gere outro na tela de vendas.");
+    // Consumo e gravação na mesma transação: o código nunca pode trocar a carteira duas vezes.
+    await ctx.db.patch(row._id, { consumedAt: now, address });
+    await ctx.db.patch(row.businessId, {
+      salesWallet: {
+        address,
+        cluster: row.cluster,
+        token: row.token,
+        connectedBy: "wallet" as const,
+        updatedAt: now,
+      },
+    });
+    return { ok: true };
+  },
+});
+
+export const completeWalletLinkAction = internalAction({
+  args: { code: v.string(), address: v.string() },
+  handler: async (ctx, args): Promise<{ ok: true } | { ok: false; error: string }> => {
+    try {
+      await ctx.runMutation(internal.close.completeWalletLink, args);
+      return { ok: true as const };
+    } catch (error) {
+      return { ok: false as const, error: error instanceof ConvexError ? String(error.data) : "Não foi possível conectar a carteira agora." };
+    }
   },
 });
 

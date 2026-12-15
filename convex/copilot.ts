@@ -112,6 +112,9 @@ import {
   libraryHint,
   MAX_INPUT_CHARS,
   MAX_ITERATIONS,
+  operationalFactPlan,
+  hasFactPrefix,
+  type OperationalSaveTool,
   paginate,
   parseArgs,
   shouldSummarize,
@@ -1932,6 +1935,21 @@ async function describeWrite(
         args: { ...plan.args, ...(avisar ? { avisar } : {}), fato: plan.fato, ...(replaced.length ? { antes: replaced[0].text } : {}) },
       };
     }
+    case "salvar_endereco":
+    case "salvar_telefone":
+    case "salvar_politica": {
+      const plan = operationalFactPlan(tool as OperationalSaveTool, { endereco: s("endereco"), telefone: s("telefone"), tipo: s("tipo"), texto: s("texto"), fato: s("fato") });
+      if ("erro" in plan) return plan;
+      const facts = (await listKnowledge({ db }, businessId)).filter((k) => k.kind === "fato");
+      const replaced = facts.filter((k) => hasFactPrefix(k.text, plan.prefix));
+      const salv = plan.nome.startsWith("a ") ? "salva" : "salvo";
+      if (replaced.length === 1 && replaced[0].text === plan.fato) return { erro: `${plan.nome} já está ${salv} assim`, final: true };
+      const before = replaced[0];
+      return {
+        label: `Salvar ${plan.nome}: “${short(plan.valor, 180)}”${before ? `\n\nNo lugar de: “${short(before.text.trim().slice(plan.prefix.length), 140)}”` : ""}`,
+        args: { fato: plan.fato, ...(before ? { antes: before.text } : {}) },
+      };
+    }
     case "criar_oferta": {
       if (!can(role, "conteudo_criar")) return { erro: deniedMessage(role, "conteudo_criar"), final: true };
       const offer = offerText(s("oferta"), s("validade"), Date.now());
@@ -2403,6 +2421,21 @@ async function executeWrite(
         telegramUserId: origin.telegramUserId,
       });
       return `${saved}; a Nina começou o post de aviso e eu mando aqui para você aprovar`;
+    }
+    case "salvar_endereco":
+    case "salvar_telefone":
+    case "salvar_politica": {
+      // Upsert por prefixo/tipo: um fato ativo de cada; os antigos vão para o arquivo (desfazer restaura).
+      const plan = operationalFactPlan(tool as OperationalSaveTool, { endereco: "", telefone: "", tipo: "", texto: "", fato: String(args.fato ?? "") });
+      if ("erro" in plan) throw new ConvexError(plan.erro);
+      const base = await listKnowledge(ctx, businessId);
+      const gone = base.filter((k) => k.kind === "fato" && hasFactPrefix(k.text, plan.prefix));
+      if (base.length - gone.length >= 40) throw new ConvexError("a base já tem 40 itens; tire um item antigo antes");
+      for (const k of gone) await archiveKnowledge(ctx, k, plan.arquivo);
+      await ctx.db.insert("knowledge", { businessId, kind: "fato", text: plan.fato, audience: "publico", createdAt: Date.now() });
+      const semArtigo = plan.nome.replace(/^[oa] /, "");
+      if (tool === "salvar_politica") return `${semArtigo} salva; as respostas aos clientes já usam ela`;
+      return `${semArtigo} salvo; vale para as respostas aos clientes e os próximos posts (no Google e no iFood você muda por lá)`;
     }
     case "criar_oferta": {
       const offer = offerText(args.oferta as string, (args.validade as string | undefined) ?? "", Date.now());

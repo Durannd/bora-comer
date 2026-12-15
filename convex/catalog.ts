@@ -4,6 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { brDay } from "./lib/clicks";
 import { findCatalogMatch } from "./lib/catalog";
+import { cleanCategory, cleanSortOrder, cleanTags } from "./lib/catalogPresentation";
 import { docMutation, requireCatalogEditor, tenantMutation, tenantQuery } from "./lib/tenancy";
 
 const MAX_ITEMS = 100;
@@ -22,6 +23,11 @@ type ItemInput = {
   stockQuantity?: number;
   depositCents?: number;
   durationMinutes?: number;
+  category?: string;
+  sortOrder?: number;
+  featured?: boolean;
+  tags?: string[];
+  imageMediaId?: Id<"media">;
   active?: boolean;
 };
 
@@ -49,6 +55,11 @@ function cleanInput(input: ItemInput, existing?: Doc<"catalogItems">): ItemInput
     availability: input.availability ?? existing?.availability ?? "disponivel",
     stockQuantity: stock,
     durationMinutes: duration,
+    category: cleanCategory(input.category),
+    sortOrder: cleanSortOrder(input.sortOrder),
+    featured: input.featured === undefined ? undefined : input.featured === true,
+    tags: input.tags === undefined ? undefined : (cleanTags(input.tags) ?? []),
+    imageMediaId: input.imageMediaId,
   };
 }
 
@@ -116,6 +127,11 @@ function patchOf(input: ItemInput): Record<string, unknown> {
       stockQuantity: input.stockQuantity,
       depositCents: input.depositCents,
       durationMinutes: input.durationMinutes,
+      category: input.category,
+      sortOrder: input.sortOrder,
+      featured: input.featured,
+      tags: input.tags,
+      imageMediaId: input.imageMediaId,
       active: input.active,
     }).filter(([, value]) => value !== undefined),
   );
@@ -158,6 +174,11 @@ export async function applyCatalogFact(
     : bestCatalogMatch(items, input.name);
   if (input.itemId && !existing) throw new ConvexError("Item do catálogo não encontrado.");
   if (!existing && items.filter((item) => item.active).length >= MAX_ITEMS) throw new ConvexError(`Limite de ${MAX_ITEMS} itens ativos no catálogo.`);
+  if (input.imageMediaId) {
+    const media = await ctx.db.get(input.imageMediaId);
+    if (!media || media.businessId !== input.businessId || media.kind !== "image" || media.status !== "pronto" || media.excluded)
+      throw new ConvexError("Escolha uma foto pronta da biblioteca para este item.");
+  }
 
   const clean = cleanInput(input, existing ?? undefined);
   const patch = patchOf(clean);
@@ -181,6 +202,11 @@ export async function applyCatalogFact(
       stockQuantity: clean.stockQuantity,
       depositCents: clean.depositCents,
       durationMinutes: clean.durationMinutes,
+      category: clean.category,
+      sortOrder: clean.sortOrder,
+      featured: clean.featured,
+      tags: clean.tags,
+      imageMediaId: clean.imageMediaId,
       active: clean.active ?? true,
       source: input.actor === "copilot" ? "copilot" : input.actor === "sistema" ? "seed" : "manual",
       createdBy: input.userId,
@@ -239,6 +265,11 @@ export const upsert = tenantMutation({
     stockQuantity: v.optional(v.number()),
     depositCents: v.optional(v.number()),
     durationMinutes: v.optional(v.number()),
+    category: v.optional(v.string()),
+    sortOrder: v.optional(v.number()),
+    featured: v.optional(v.boolean()),
+    tags: v.optional(v.array(v.string())),
+    imageMediaId: v.optional(v.id("media")),
     active: v.optional(v.boolean()),
   },
   handler: async (ctx, { businessId, ...input }) => {
@@ -276,6 +307,8 @@ export const forAgents = internalQuery({
       estoque: item.stockQuantity ?? null,
       sinal_centavos: item.depositCents ?? null,
       duracao_minutos: item.durationMinutes ?? null,
+      categoria: item.category ?? null,
+      destaque: item.featured === true,
       atualizado_em: item.updatedAt,
     }));
   },

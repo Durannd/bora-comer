@@ -2,7 +2,8 @@
 import { httpRouter } from "convex/server";
 import { auth } from "./auth";
 import { previewHttp, recordClickHttp } from "./linksHttp";
-import { buyerConversationHttp, buyerMessageHttp, checkoutHttp, orderHttp, storeHttp, verifyHttp } from "./closeHttp";
+import { buyerConversationHttp, buyerMessageHttp, checkoutHttp, orderHttp, storeHttp, verifyHttp, walletLinkHttp, walletLinkPreviewHttp } from "./closeHttp";
+import { instagramCallbackHttp } from "./oauth";
 import { telegramWebhookHttp } from "./telegramHttp";
 import { whatsappVerifyHttp, whatsappWebhookHttp } from "./whatsappHttp";
 
@@ -19,6 +20,8 @@ http.route({ path: "/close/store", method: "GET", handler: storeHttp });
 http.route({ path: "/close/order", method: "GET", handler: orderHttp });
 http.route({ path: "/close/checkout", method: "POST", handler: checkoutHttp });
 http.route({ path: "/close/verify", method: "POST", handler: verifyHttp });
+http.route({ path: "/close/wallet-link", method: "POST", handler: walletLinkHttp });
+http.route({ path: "/close/wallet-link", method: "GET", handler: walletLinkPreviewHttp });
 http.route({ path: "/close/message", method: "POST", handler: buyerMessageHttp });
 http.route({ path: "/close/conversation", method: "GET", handler: buyerConversationHttp });
 
@@ -28,5 +31,8 @@ http.route({ path: "/whatsapp/webhook", method: "POST", handler: whatsappWebhook
 
 // Copiloto no Telegram (Bot API): só POST com o header X-Telegram-Bot-Api-Secret-Token certo.
 http.route({ path: "/telegram/webhook", method: "POST", handler: telegramWebhookHttp });
+
+// Callback público do OAuth da Meta: segurança pelo state persistido de uso único, não por sessão.
+http.route({ path: "/oauth/instagram/callback", method: "GET", handler: instagramCallbackHttp });
 
 export default http;

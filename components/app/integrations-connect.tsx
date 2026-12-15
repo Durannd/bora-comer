@@ -1,9 +1,9 @@
 "use client";
 
-// "Conectar fontes": o dono cola as próprias chaves (cifradas no servidor) para trazer avaliações reais.
+// "Conectar fontes": OAuth quando disponível (Instagram) ou chaves coladas pelo dono, sempre cifradas no servidor.
 import { useAction, useMutation, useQuery } from "convex/react";
 import { CheckCircle2, CircleDashed, KeyRound, Loader2, RefreshCw, Save, TriangleAlert, Unplug } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { RoleNote } from "@/components/app/role-note";
 import { Section } from "@/components/app/ui-bits";
@@ -65,10 +65,10 @@ const CARDS: Array<{
     provider: "instagram",
     title: "Instagram",
     method: "API oficial",
-    what: "Comentários dos clientes, Analytics (seguidores, alcance, melhores horários) e publicação real dos posts aprovados.",
+    what: "Comentários dos clientes e publicação real, dentro das permissões que a Meta conceder.",
     secretLabel: "Token de acesso do Instagram (Meta Business)",
-    help: "Você gera o token no painel de desenvolvedor da Meta e cola aqui. Precisa de conta profissional (Business ou Creator) ligada a uma Página do Facebook.",
-    tech: "Instagram Graph API. Permissões: instagram_basic, instagram_manage_comments, instagram_manage_insights, instagram_content_publish e pages_read_engagement. Também aceita token do “Instagram API com Login do Instagram” (IGAA…).",
+    help: "Use “Conectar com Instagram” quando ele aparecer. Se não aparecer, a equipe ainda não configurou o app da Meta; o token manual continua disponível.",
+    tech: "Instagram API com Login do Instagram. O fluxo OAuth pede instagram_business_basic, instagram_business_manage_comments e instagram_business_content_publish; não pede instagram_business_manage_insights. Para clientes fora do app, a Meta pode exigir acesso avançado/App Review. Apps Meta criados agora podem não oferecer este setup (a Meta recomenda Unified Login); aqui também aceita token manual (IGAA… ou token da Graph API).",
     fields: [{ key: "igUserId", label: "ID da conta do Instagram", placeholder: "17841400000000000" }],
     syncs: [{ provider: "instagram", label: "Comentários" }],
   },
@@ -92,6 +92,16 @@ const PROVIDER_LABEL: Record<string, string> = {
   apify_ifood: "iFood · raspagem",
   instagram: "Instagram · API oficial",
   instagram_analytics: "Instagram · métricas da conta",
+};
+
+// Códigos curtos e fixos emitidos pelo callback OAuth (nunca refletimos texto do provedor na tela).
+const OAUTH_ERROR_TEXT: Record<string, string> = {
+  ig_state: "A conexão com o Instagram não foi reconhecida. Comece de novo pelo botão Conectar.",
+  ig_expired: "A autorização do Instagram expirou. Comece de novo: ela vale poucos minutos.",
+  ig_denied: "O Instagram não autorizou a conexão. Nada foi salvo.",
+  ig_code: "O Instagram voltou sem o código de autorização. Tente conectar de novo.",
+  ig_exchange: "Não deu para concluir a conexão com a Meta agora. Nada foi salvo.",
+  ig_config: "A conexão em um clique ainda não está configurada no servidor. Use o token manual ou avise a equipe.",
 };
 
 /** Sem iFood (nicho que não vende por app de delivery): tira o link da loja e o botão de sincronizar do iFood. */
@@ -123,10 +133,31 @@ export function IntegrationsConnect({
   const runAll = useAction(api.ingest.sync.runAll);
   const [syncingAll, setSyncingAll] = useState(false);
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const connected = params.get("conectado");
+    const oauthError = params.get("erro");
+    if (connected !== "instagram" && !oauthError) return;
+
+    if (connected === "instagram") {
+      toast.success("Instagram conectado", {
+        description: "A conta foi autorizada e o token ficou cifrado no cofre do negócio. Já começamos a ler comentários e analytics.",
+      });
+    } else if (oauthError) {
+      toast.error(OAUTH_ERROR_TEXT[oauthError] ?? "Não deu para conectar o Instagram. Nada foi salvo.");
+    }
+
+    // O retorno vira feedback uma vez só; a URL limpa evita toast repetido em refresh/compartilhamento.
+    params.delete("conectado");
+    params.delete("erro");
+    const query = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+  }, []);
+
   return (
     <Section
       title="Conectar fontes"
-      hint="Cole a chave da sua conta para trazer avaliações reais. As chaves ficam cifradas no servidor e nunca voltam para a tela."
+      hint="Conecte pela autorização oficial quando disponível. Se a conexão da equipe já estiver ativa, você não precisa configurar nada. Segredos ficam cifrados no servidor e nunca voltam para a tela."
       className={className}
       action={
         <Button
@@ -191,7 +222,7 @@ export function IntegrationsConnect({
                     ? "coletando…"
                     : r.status === "ok"
                       ? `${r.fetched} lidos · ${r.inserted} novos`
-                      : (r.error ?? "erro")}{" "}
+                      : "não conseguiu concluir; tente sincronizar de novo"}{" "}
                   · {relativeTime(r.startedAt)}
                 </span>
               </li>
@@ -207,6 +238,7 @@ type Conn = {
   provider: string;
   connected: boolean;
   serverKey: boolean;
+  oauthConfigured: boolean;
   last4: string | null;
   status: string | null;
   lastSyncAt: number | null;
@@ -218,13 +250,67 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
   const save = useAction(api.integrations.saveCredential);
   const disconnect = useMutation(api.integrations.disconnect);
   const runProvider = useAction(api.ingest.sync.runProvider);
+  const startInstagramOAuth = useAction(api.oauth.startInstagramOAuth);
   const canManage = useCan("integracoes_gerir");
   const [secret, setSecret] = useState("");
   const [config, setConfig] = useState<Partial<Record<ConfigKey, string>>>({});
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState<string | null>(null);
+  const [startingOAuth, setStartingOAuth] = useState(false);
   const ready = Boolean(conn?.connected || conn?.serverKey);
   const dirty = secret.trim().length > 0 || Object.values(config).some((v) => v !== undefined);
+  const oauthAvailable = card.provider === "instagram" && Boolean(conn?.oauthConfigured);
+
+  const secretInput = (
+    <label className="block">
+      <span className="text-muted-foreground mb-1 block text-xs">{card.secretLabel}</span>
+      <Input
+        type="password"
+        autoComplete="off"
+        value={secret}
+        onChange={(e) => setSecret(e.target.value)}
+        placeholder={conn?.connected ? "Colar nova chave para trocar" : "Cole aqui"}
+      />
+    </label>
+  );
+  const usesTeamConnection = Boolean(conn?.serverKey && !conn.connected);
+  const manualForm = (
+    <>
+      {usesTeamConnection ? (
+        <details className="rounded-lg border border-dashed p-2">
+          <summary className="text-foreground/80 flex min-h-11 cursor-pointer items-center text-xs font-medium sm:min-h-0">
+            Avançado: usar minha própria chave
+          </summary>
+          <div className="mt-2">{secretInput}</div>
+        </details>
+      ) : (
+        secretInput
+      )}
+      {card.fields.map((f) => (
+        <label key={f.key} className="block">
+          <span className="text-muted-foreground mb-1 block text-xs">{f.label}</span>
+          <Input
+            value={config[f.key] ?? conn?.config[f.key] ?? ""}
+            onChange={(e) => setConfig((c) => ({ ...c, [f.key]: e.target.value }))}
+            placeholder={f.placeholder}
+          />
+        </label>
+      ))}
+      <p className="text-muted-foreground text-[11px] leading-relaxed">
+        {usesTeamConnection
+          ? "A conexão da equipe já está ativa. Você não precisa criar chave; preencha só o que identifica seu negócio, se necessário."
+          : card.help}
+      </p>
+      {card.tech && !usesTeamConnection && (
+        <details className="text-muted-foreground text-[11px] leading-relaxed">
+          <summary className="text-foreground/80 flex min-h-11 cursor-pointer items-center font-medium sm:min-h-0">
+            Detalhes técnicos
+          </summary>
+          <p className="mt-1 break-words">{card.tech}</p>
+        </details>
+      )}
+    </>
+  );
 
   return (
     <div className="flex min-w-0 flex-col rounded-xl border p-4">
@@ -242,7 +328,7 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
           </span>
         ) : conn?.serverKey ? (
           <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-sky-900">
-            <CheckCircle2 className="size-3" aria-hidden="true" /> Usando a chave da equipe
+            <CheckCircle2 className="size-3" aria-hidden="true" /> Conexão da equipe ativa
           </span>
         ) : (
           <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-stone-700">
@@ -255,41 +341,43 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
         <p className="mb-3 rounded-lg bg-red-50 px-2 py-1.5 text-[11px] break-words text-red-800">{conn.lastError}</p>
       )}
 
-      <div className="space-y-2.5">
-        <label className="block">
-          <span className="text-muted-foreground mb-1 block text-xs">{card.secretLabel}</span>
-          <Input
-            type="password"
-            autoComplete="off"
-            value={secret}
-            onChange={(e) => setSecret(e.target.value)}
-            placeholder={conn?.connected ? "Colar nova chave para trocar" : "Cole aqui"}
-          />
-        </label>
-        {card.fields.map((f) => (
-          <label key={f.key} className="block">
-            <span className="text-muted-foreground mb-1 block text-xs">{f.label}</span>
-            <Input
-              value={config[f.key] ?? conn?.config[f.key] ?? ""}
-              onChange={(e) => setConfig((c) => ({ ...c, [f.key]: e.target.value }))}
-              placeholder={f.placeholder}
-            />
-          </label>
-        ))}
-        <p className="text-muted-foreground text-[11px] leading-relaxed">{card.help}</p>
-        {card.tech && (
-          <details className="text-muted-foreground text-[11px] leading-relaxed">
-            <summary className="text-foreground/80 flex min-h-11 cursor-pointer items-center font-medium sm:min-h-0">
-              Detalhes técnicos
+      {oauthAvailable ? (
+        <>
+          <div className="bg-ember-soft/40 mb-3 rounded-xl border border-ember/20 p-3">
+            <Button
+              size="sm"
+              className="max-md:min-h-11"
+              disabled={startingOAuth || !canManage}
+              onClick={async () => {
+                setStartingOAuth(true);
+                try {
+                  const out = await startInstagramOAuth({ businessId });
+                  window.location.assign(out.authorizationUrl);
+                } catch (error) {
+                  toast.error(errorText(error));
+                  setStartingOAuth(false);
+                }
+              }}
+            >
+              {startingOAuth ? <Loader2 className="animate-spin" /> : <KeyRound />} Conectar com Instagram
+            </Button>
+            <p className="text-muted-foreground mt-2 text-xs">Abre a autorização oficial do Instagram. Você confirma lá e volta para cá.</p>
+          </div>
+          <details className="rounded-lg border border-dashed p-3">
+            <summary className="text-foreground/80 flex min-h-11 cursor-pointer items-center text-xs font-medium sm:min-h-0">
+              Avançado: colar token manualmente
             </summary>
-            <p className="mt-1 break-words">{card.tech}</p>
+            <div className="mt-3 space-y-2.5">{manualForm}</div>
           </details>
-        )}
-      </div>
+        </>
+      ) : (
+        <div className="space-y-2.5">{manualForm}</div>
+      )}
 
       <div className="mt-auto flex flex-wrap gap-2 pt-3">
         <Button
           size="sm"
+          variant={oauthAvailable ? "outline" : "default"}
           disabled={saving || !dirty || !canManage}
           onClick={async () => {
             setSaving(true);
@@ -318,7 +406,7 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
               setSyncing(s.provider);
               try {
                 await runProvider({ businessId, provider: s.provider });
-                toast.success(`Sincronizando ${s.label}. A Lia lê o que chegar`);
+                toast.success(`Sincronizando ${s.label}. Avisamos quando os dados chegarem.`);
               } catch (error) {
                 toast.error(errorText(error));
               } finally {

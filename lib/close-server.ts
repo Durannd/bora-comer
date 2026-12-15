@@ -23,7 +23,7 @@ export function closeFailureStatus(message: string): number {
   if (/muitos|muitas|sequência|tente de novo em alguns minutos/.test(text)) return 429;
   if (/item não encontrado|loja indisponível/.test(text)) return 404;
   if (/quantidade|pedido inválido|escreva uma pergunta/.test(text)) return 400;
-  if (/acabou|pausado|reservado|livres|sem preço|não está pronta|checkouts abertos/.test(text)) return 409;
+  if (/acabou|pausado|reservado|livres|sem preço|não está pronta|checkouts abertos|sinal menor/.test(text)) return 409;
   return 502;
 }
 

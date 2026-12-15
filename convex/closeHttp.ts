@@ -62,6 +62,24 @@ export const checkoutHttp = httpAction(async (ctx, req) => {
   );
 });
 
+export const walletLinkPreviewHttp = httpAction(async (ctx, req) => {
+  if (!authorized(req)) return json(null, 401);
+  const code = new URL(req.url).searchParams.get("code") ?? "";
+  return json(await ctx.runQuery(internal.close.walletLinkPreview, { code: code.slice(0, 80) }));
+});
+
+export const walletLinkHttp = httpAction(async (ctx, req) => {
+  if (!authorized(req)) return json({ ok: false, error: "não autorizado" }, 401);
+  const input = await body(req);
+  if (!input) return json({ ok: false, error: "pedido inválido" }, 400);
+  return json(
+    await ctx.runAction(internal.close.completeWalletLinkAction, {
+      code: str(input.code, 80) ?? "",
+      address: str(input.address, 80) ?? "",
+    }),
+  );
+});
+
 export const verifyHttp = httpAction(async (ctx, req) => {
   if (!authorized(req)) return json(null, 401);
   const input = await body(req);

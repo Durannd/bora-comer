@@ -1,0 +1,361 @@
+/*
+ * Template Editorial: cardápio de coluna única com cara de menu impresso, serifado,
+ * pontilhado ligando nome e preço. Coluna centrada em qualquer tela; a conta é uma
+ * seção do próprio menu e a barra de pedido cola no fundo em todos os tamanhos.
+ * Transições discretas: nada pula, o menu se revela de cima para baixo.
+ */
+
+.raiz {
+  --facil: cubic-bezier(0.22, 1, 0.36, 1);
+  background: var(--sf-bg);
+  color: var(--sf-text);
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--sf-font-body);
+}
+
+.raizComBarra {
+  padding-bottom: 5.5rem;
+}
+
+/* textura de papel impresso, bem discreta */
+.papel {
+  flex: 1;
+  width: min(100%, 38rem);
+  margin-inline: auto;
+  padding: 2.5rem clamp(1.25rem, 5vw, 2.5rem) 3rem;
+  background-image: radial-gradient(color-mix(in oklab, var(--sf-text) 4%, transparent) 1px, transparent 1px);
+  background-size: 5px 5px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------------------------------------------------------------- cabeçalho do menu */
+.cabeca {
+  text-align: center;
+  margin-bottom: 1.75rem;
+}
+
+.cabecaLogo {
+  width: 4rem;
+  height: 4rem;
+  margin: 0 auto 0.875rem;
+  font-size: 1.25rem;
+  border-radius: 999px;
+}
+
+.cabecaSobre {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: var(--sf-muted);
+  margin: 0 0 0.5rem;
+}
+
+.cabecaNome {
+  font-family: var(--sf-font-heading);
+  font-size: clamp(2.125rem, 8vw, 2.875rem);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.05;
+  margin: 0;
+  text-wrap: balance;
+}
+
+.cabecaDetalhe {
+  margin: 0.625rem 0 0;
+  font-size: 0.9375rem;
+  color: var(--sf-muted);
+}
+
+.ornamento {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+  color: var(--sf-muted);
+}
+
+.ornamento::before,
+.ornamento::after {
+  content: "";
+  width: 3.5rem;
+  border-top: 1px solid color-mix(in oklab, var(--sf-text) 26%, transparent);
+}
+
+.ornamentoPonto {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 999px;
+  background: var(--sf-action);
+}
+
+.avisoSlot {
+  margin-bottom: 1.5rem;
+}
+
+.chatSlot {
+  margin-bottom: 2rem;
+}
+
+/* Chamada do modo vitrine sem checkout: quieta, no tom do menu. */
+.chamadaVitrine {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  text-align: center;
+  margin-bottom: 1.75rem;
+}
+
+.chamadaVitrine p {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--sf-muted);
+}
+
+/* ---------------------------------------------------------------- seções do menu */
+.secao {
+  margin-bottom: 1.75rem;
+}
+
+.secaoTitulo {
+  font-family: var(--sf-font-heading);
+  font-size: 1.125rem;
+  font-weight: 600;
+  text-align: center;
+  letter-spacing: 0.04em;
+  margin: 0 0 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--sf-text);
+}
+
+.secaoTitulo::before,
+.secaoTitulo::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid color-mix(in oklab, var(--sf-text) 18%, transparent);
+}
+
+.linhas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.linha {
+  min-width: 0;
+}
+
+/* Cada linha é um botão inteiro (alvo acima de 44px): nome, pontilhado, preço. */
+.linhaBotao {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.375rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 160ms ease;
+}
+
+.linhaBotao:focus-visible {
+  outline: 3px solid var(--sf-action);
+  outline-offset: 2px;
+}
+
+.linhaTopo {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.linhaNome {
+  font-family: var(--sf-font-heading);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  transition: color 160ms ease;
+}
+
+/* Retrato pequeno quando o item tem foto de verdade; nunca azulejo fingindo foto. */
+.linhaRetrato {
+  display: inline-block;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+  object-fit: cover;
+  margin-right: 0.375rem;
+  vertical-align: -0.5rem;
+}
+
+.linhaBotao[aria-pressed="true"] .linhaNome {
+  color: var(--sf-action);
+}
+
+.linhaMarca {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.375rem;
+  border-radius: 999px;
+  background: var(--sf-action);
+  transform: scale(0);
+  transition: transform 180ms var(--facil);
+}
+
+.linhaBotao[aria-pressed="true"] .linhaMarca {
+  transform: scale(1);
+}
+
+/* o pontilhado cresce para preencher o espaço entre nome e preço */
+.pontilhado {
+  flex: 1;
+  min-width: 1.5rem;
+  border-bottom: 2px dotted color-mix(in oklab, var(--sf-text) 32%, transparent);
+  transform: translateY(-0.3em);
+}
+
+.linhaPreco {
+  font-family: var(--sf-font-heading);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.linhaPreco small {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--sf-muted);
+}
+
+.linhaDescricao {
+  display: block;
+  margin: 0.125rem 0 0;
+  padding-right: 15%;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--sf-muted);
+}
+
+.linhaMeta {
+  display: inline-block;
+  margin-top: 0.125rem;
+  font-size: 0.6875rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--sf-muted);
+}
+
+.linhaTag {
+  display: inline-block;
+  margin-left: 0.375rem;
+  font-size: 0.625rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sf-action);
+}
+
+/* Item parado: linha quieta, sem botão, preço cede lugar ao status. */
+.linhaParada {
+  opacity: 0.62;
+}
+
+.linhaParada .linhaPreco {
+  font-size: 0.8125rem;
+  font-family: var(--sf-font-body);
+  font-weight: 400;
+  color: var(--sf-muted);
+}
+
+/* ---------------------------------------------------------------- a conta */
+.conta {
+  margin-top: 0.5rem;
+}
+
+.conta .painelConta {
+  border-radius: 0.75rem;
+  box-shadow: none;
+  border-width: 1px;
+}
+
+.vazio {
+  border: 1px dashed color-mix(in oklab, var(--sf-text) 30%, transparent);
+  border-radius: 0.75rem;
+  padding: 1.5rem 1rem;
+  text-align: center;
+  margin-bottom: 1.75rem;
+}
+
+.vazio strong {
+  display: block;
+  font-family: var(--sf-font-heading);
+  font-size: 1.0625rem;
+}
+
+.vazio span {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+  color: var(--sf-muted);
+}
+
+.rodapeMenu {
+  text-align: center;
+  font-size: 0.8125rem;
+  color: var(--sf-muted);
+  margin-top: auto;
+  padding-top: 2rem;
+  line-height: 1.5;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .linhaBotao:not(.linhaParada):hover {
+    background: color-mix(in oklab, var(--sf-soft) 55%, transparent);
+  }
+}
+
+/* ---------------------------------------------------------------- movimento */
+@media (prefers-reduced-motion: no-preference) {
+  .raiz[data-motion="expressivo"] .cabeca {
+    animation: rise 300ms var(--facil) backwards;
+  }
+  .raiz[data-motion="expressivo"] .linha {
+    animation: rise calc(250ms + var(--i, 0) * 12ms) var(--facil) backwards;
+    animation-delay: calc(80ms + var(--i, 0) * 30ms);
+  }
+  .raiz[data-motion="expressivo"] .secaoTitulo {
+    animation: rise 280ms var(--facil) backwards;
+    animation-delay: calc(40ms + var(--i, 0) * 30ms);
+  }
+  .raiz[data-motion="suave"] .linha,
+  .raiz[data-motion="suave"] .cabeca,
+  .raiz[data-motion="suave"] .secaoTitulo {
+    animation: riseSimples 200ms ease-out backwards;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+@keyframes riseSimples {
+  from {
+    opacity: 0;
+  }
+}

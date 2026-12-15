@@ -73,7 +73,7 @@ export function ChannelSettings({ businessId }: { businessId: Id<"businesses"> }
       hint={
         multi
           ? "Na demo, até 10 pessoas podem usar o Ravi no Telegram ao mesmo tempo, no mesmo negócio e cada uma na sua conversa. O resumo diário vai para todas; a prévia de um post, só para quem pediu."
-          : "O Ravi no Telegram é o mesmo do WhatsApp e do app: a conversa é uma só. Avisos, resumo diário e prévias vão para o canal escolhido."
+          : "O Ravi no Telegram é o mesmo do WhatsApp e do app. Você não cria bot nem configura nada técnico: é só abrir a conversa e começar."
       }
     >
       <div className="grid gap-4 text-sm">
@@ -126,7 +126,9 @@ export function ChannelSettings({ businessId }: { businessId: Id<"businesses"> }
                 {shown ? "Gerar outro código" : multi && status.linked ? "Conectar mais um Telegram" : "Conectar Telegram"}
               </Button>
               {!multi && (
-                <span className="text-muted-foreground text-xs">Ou mande /start para @{status.botUsername} e compartilhe seu número.</span>
+                <span className="text-muted-foreground text-xs">
+                  {status.botUsername ? `Ou mande /start para @${status.botUsername} e compartilhe seu número.` : "Ou abra o bot do Ravi no Telegram e compartilhe seu número."}
+                </span>
               )}
             </div>
             {shown && (

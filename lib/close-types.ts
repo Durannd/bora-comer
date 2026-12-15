@@ -17,6 +17,41 @@ export type PublicCatalogItem = {
   stockQuantity?: number;
   depositCents?: number;
   durationMinutes?: number;
+  category?: string;
+  sortOrder?: number;
+  featured?: boolean;
+  tags?: string[];
+  imageUrl?: string;
+};
+
+export type PublicStoreBrand = {
+  colors: {
+    primary: string;
+    secondary?: string;
+    accent?: string;
+    background?: string;
+    text?: string;
+  };
+  fonts?: {
+    heading: string;
+    body: string;
+  };
+  logoUrl?: string;
+};
+
+export type PublicStoreOperations = {
+  hours: string[];
+  offers: string[];
+  menuHighlights: string[];
+  differentials: string[];
+  policies: string[];
+  about?: string;
+  address?: string;
+  phone?: string;
+  site?: string;
+  neighborhood?: string;
+  city?: string;
+  whatsapp?: string;
 };
 
 export type PublicStore = {
@@ -28,6 +63,14 @@ export type PublicStore = {
     slug: string;
   };
   items: PublicCatalogItem[];
+  brand?: PublicStoreBrand;
+  mode?: "venda" | "vitrine";
+  theme?: {
+    template: "balcao" | "editorial" | "vitrine";
+    motion: "minimo" | "suave" | "expressivo";
+  };
+  checkoutEnabled?: boolean;
+  operations?: PublicStoreOperations;
   payment: {
     token: PaymentToken;
     cluster: PaymentCluster;

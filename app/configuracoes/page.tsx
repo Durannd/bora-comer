@@ -11,6 +11,7 @@ import { AlertSettings } from "@/components/app/alert-settings";
 import { AutonomySettings } from "@/components/app/autonomy-settings";
 import { ChannelSettings } from "@/components/app/channel-settings";
 import { KnowledgeSection } from "@/components/app/knowledge-section";
+import { OperationsSection } from "@/components/app/operations-section";
 import { ProfileTalkSettings } from "@/components/app/profile-talk-settings";
 import { RoleNote } from "@/components/app/role-note";
 import { useCan } from "@/hooks/use-business";
@@ -197,6 +198,7 @@ function Config({ business }: { business: Doc<"businesses"> }) {
         </Block>
 
         <Block id="conhecimento" title="O que os agentes sabem" hint="Fatos, ofertas e limites que a Lia, a Nina e a Maya respeitam.">
+          <OperationsSection businessId={business._id} />
           <KnowledgeSection businessId={business._id} />
         </Block>
 

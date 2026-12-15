@@ -138,6 +138,7 @@ type BuyerChatProps = {
   orderCode?: string;
   title?: string;
   description?: string;
+  summary?: string;
   defaultOpen?: boolean;
   className?: string;
 };
@@ -152,7 +153,8 @@ export function BuyerChat({
   sessionToken,
   orderCode,
   title = "Perguntar antes de comprar",
-  description = "O assistente responde só com fatos do catálogo atual e pode montar um checkout para você confirmar. Ele não confirma pagamento nem reserva.",
+  description = "Responde com o catálogo atual. O pedido só é criado depois da sua confirmação.",
+  summary = "Pergunte sobre o catálogo ou diga item e quantidade para montar o pedido.",
   defaultOpen = false,
   className,
 }: BuyerChatProps) {
@@ -309,7 +311,7 @@ export function BuyerChat({
         </span>
         <span className="min-w-0 flex-1">
           <span className="block font-medium">{title}</span>
-          <span className="text-muted-foreground mt-0.5 block text-xs leading-relaxed">Pergunte sobre o catálogo ou diga item e quantidade para montar o pedido.</span>
+          <span className="text-muted-foreground mt-0.5 block text-xs leading-relaxed">{summary}</span>
         </span>
         <ChevronDown className="text-muted-foreground size-4 shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
       </summary>

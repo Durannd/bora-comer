@@ -92,7 +92,7 @@ export function ChatConnectCard({ business }: { business: Doc<"businesses"> }) {
             </h2>
           </div>
           <p className="text-muted-foreground text-sm">
-            É a mesma ajuda deste app, numa conversa no seu celular. Peça do seu jeito, por texto ou áudio:
+            É a mesma ajuda deste app, numa conversa no seu celular. Você não precisa criar bot nem colar código de desenvolvedor. Peça do seu jeito:
           </p>
           <ul className="flex flex-wrap gap-2" aria-label="Exemplos do que pedir">
             {examples.map((e) => (

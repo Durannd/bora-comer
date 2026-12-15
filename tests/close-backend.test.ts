@@ -2,7 +2,7 @@
 // Ravi Close: isolamento, catálogo vivo, checkout público secret-gated e escrita confirmada do copiloto.
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
@@ -56,9 +56,94 @@ async function publicIdOf(as: Awaited<ReturnType<typeof setup>>["as"], userId: I
 const ENV = { ...process.env };
 afterEach(() => {
   process.env = { ...ENV };
+  vi.unstubAllGlobals();
 });
 
 describe("Ravi Close backend", () => {
+
+  it("modo vitrine abre sem carteira, usa informações públicas e bloqueia checkout", async () => {
+    const { t, ids, as } = await setup();
+    const owner = as(ids.userB);
+    await owner.mutation(api.close.saveStoreMode, { businessId: ids.bizB, mode: "vitrine" });
+    await owner.mutation(api.close.saveStoreTheme, { businessId: ids.bizB, template: "editorial", motion: "minimo" });
+    await owner.mutation(api.close.setStoreActive, { businessId: ids.bizB, active: false });
+    await expect(owner.mutation(api.close.setStoreActive, { businessId: ids.bizB, active: true })).rejects.toThrow(/Cadastre um item ou uma informação/);
+
+    await owner.mutation(api.catalog.upsert, {
+      businessId: ids.bizB,
+      name: "Item comum",
+      kind: "produto",
+      availability: "disponivel",
+    });
+    const item = await owner.mutation(api.catalog.upsert, {
+      businessId: ids.bizB,
+      name: "Menu do dia",
+      kind: "produto",
+      availability: "disponivel",
+      category: "Almoço",
+      featured: true,
+      tags: ["da casa"],
+    });
+    await owner.mutation(api.close.setStoreActive, { businessId: ids.bizB, active: true });
+    const store = await t.query(internal.close.publicStore, { slug: "loja-b" });
+    expect(store?.mode).toBe("vitrine");
+    expect(store?.theme).toEqual({ template: "editorial", motion: "minimo" });
+    expect(store?.checkoutEnabled).toBe(false);
+    expect(store?.items[0]?.category).toBe("Almoço");
+    expect(store?.items[0]?.featured).toBe(true);
+
+    // A troca para venda não é um beco sem saída: a carteira aparece na sequência e o checkout
+    // continua bloqueado pelo backend até ela existir.
+    await owner.mutation(api.close.saveStoreMode, { businessId: ids.bizB, mode: "venda" });
+    const saleWithoutWallet = await t.query(internal.close.publicStore, { slug: "loja-b" });
+    expect(saleWithoutWallet?.mode).toBe("venda");
+    expect(saleWithoutWallet?.checkoutEnabled).toBe(false);
+    await owner.mutation(api.close.saveStoreMode, { businessId: ids.bizB, mode: "vitrine" });
+
+    const publicId = await publicIdOf(as, ids.userB, ids.bizB, item.itemId);
+    await expect(t.mutation(internal.close.insertPublicOrder, { slug: "loja-b", itemId: publicId, quantity: 1 })).rejects.toThrow(/não fecha pedido online/i);
+  });
+
+  it("desconectar carteira não fecha vitrine sem cobrança", async () => {
+    const { ids, as } = await setup();
+    const owner = as(ids.userA);
+    await owner.mutation(api.close.saveStoreMode, { businessId: ids.bizA, mode: "vitrine" });
+    await owner.mutation(api.close.disconnectWallet, { businessId: ids.bizA });
+    const settings = await owner.query(api.close.settings, { businessId: ids.bizA });
+    expect(settings.store.mode).toBe("vitrine");
+    expect(settings.store.active).toBe(true);
+    expect(settings.wallet).toBeNull();
+  });
+
+  it("conecta carteira por link público de uso único e nunca reutiliza o código", async () => {
+    const { t, ids, as } = await setup();
+    const owner = as(ids.userA);
+    const created = await owner.mutation(api.close.createWalletLink, { businessId: ids.bizA, cluster: "devnet", token: "USDC" });
+    expect(created.code).toMatch(/^[A-Za-z0-9_-]{32}$/);
+
+    const preview = await t.query(internal.close.walletLinkPreview, { code: created.code });
+    expect(preview?.businessName).toBe("Negócio A");
+    expect(preview?.token).toBe("USDC");
+
+    const address = "11111111111111111111111111111111";
+    await t.mutation(internal.close.completeWalletLink, { code: created.code, address });
+    const business = await t.run(async (ctx) => ctx.db.get(ids.bizA));
+    expect(business?.salesWallet).toMatchObject({ address, cluster: "devnet", token: "USDC", connectedBy: "wallet" });
+    expect(await t.query(internal.close.walletLinkPreview, { code: created.code })).toBeNull();
+    await expect(t.mutation(internal.close.completeWalletLink, { code: created.code, address })).rejects.toThrow(/expirou ou já foi usado/);
+  });
+
+  it("criar novo link de carteira invalida o anterior e endereço inválido não consome o código", async () => {
+    const { t, ids, as } = await setup();
+    const owner = as(ids.userA);
+    const first = await owner.mutation(api.close.createWalletLink, { businessId: ids.bizA, cluster: "devnet", token: "SOL" });
+    const second = await owner.mutation(api.close.createWalletLink, { businessId: ids.bizA, cluster: "devnet", token: "SOL" });
+    expect(await t.query(internal.close.walletLinkPreview, { code: first.code })).toBeNull();
+    expect(await t.query(internal.close.walletLinkPreview, { code: second.code })).not.toBeNull();
+
+    await expect(t.mutation(internal.close.completeWalletLink, { code: second.code, address: "endereco-invalido" })).rejects.toThrow(/Endereço público de Solana inválido/);
+    expect(await t.query(internal.close.walletLinkPreview, { code: second.code })).not.toBeNull();
+  });
 
   it("limpa erro temporário quando a cotação fica pronta", async () => {
     const { t, ids, as } = await setup();
@@ -81,6 +166,7 @@ describe("Ravi Close backend", () => {
       quoteBrlPerToken: 333.33,
       quoteAt: Date.now(),
       quoteExpiresAt: Date.now() + 600000,
+      expiresAt: Date.now() + 600000,
       quoteSource: "CoinGecko API",
       quoteEndpoint: "https://api.coingecko.com/api/v3/simple/price",
       paymentUrl: "solana:recipient?amount=0.015",
@@ -90,6 +176,41 @@ describe("Ravi Close backend", () => {
     raw = await t.query(internal.close.orderRecordByCode, { code: created.code });
     expect(raw?.status).toBe("pendente");
     expect(raw?.paymentError).toBeUndefined();
+    expect(raw?.expiresAt).toBe(raw?.quoteExpiresAt);
+  });
+
+  it("pedido com cotação vencida expira sem consultar RPC nem baixar estoque", async () => {
+    const { t, ids, as } = await setup();
+    const item = await as(ids.userA).mutation(api.catalog.upsert, {
+      businessId: ids.bizA,
+      name: "Suco da casa",
+      kind: "produto",
+      priceCents: 900,
+      stockQuantity: 3,
+      availability: "disponivel",
+    });
+    const publicId = await publicIdOf(as, ids.userA, ids.bizA, item.itemId);
+    const created = await t.mutation(internal.close.insertPublicOrder, { slug: "loja-a", itemId: publicId, quantity: 1 });
+    await t.mutation(internal.close.patchQuote, {
+      orderId: created._id,
+      status: "pendente",
+      amountToken: "0.01",
+      quoteBrlPerToken: 90,
+      quoteAt: Date.now() - 700000,
+      quoteExpiresAt: Date.now() - 1000,
+      expiresAt: Date.now() - 1000,
+      paymentUrl: "solana:recipient?amount=0.01",
+      paymentError: undefined,
+      quoteAttempts: 1,
+    });
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ result: [] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await t.action(internal.close.verifyOrder, { orderId: created._id, force: true });
+    const raw = await t.query(internal.close.orderRecordByCode, { code: created.code });
+    expect(raw?.status).toBe("expirado");
+    expect(fetchMock).not.toHaveBeenCalled();
+    const catalog = await as(ids.userA).query(api.catalog.list, { businessId: ids.bizA });
+    expect(catalog.find((row) => row._id === item.itemId)?.stockQuantity).toBe(3);
   });
 
   it("catálogo é isolado por negócio e item indisponível não vira checkout", async () => {
@@ -169,6 +290,40 @@ describe("Ravi Close backend", () => {
     }
     expect(order?.recipientWallet).toBe("Gv7kWrFVQULt5Uze8earpV751Gqo5UoyHwMjTHvG7by7");
     expect(order?.paymentUrl).toBeUndefined(); // ainda não cotou: nunca inventa valor cripto
+  });
+
+  it("checkout do dono rejeita origem de outro negócio e sinal inválido", async () => {
+    const { t, ids, as } = await setup();
+    const item = await as(ids.userA).mutation(api.catalog.upsert, {
+      businessId: ids.bizA,
+      name: "Combo executivo",
+      priceCents: 5000,
+      depositCents: 5000,
+      availability: "disponivel",
+    });
+    const foreignLink = await as(ids.userB).mutation(api.links.ensureStore, { businessId: ids.bizB });
+    await expect(
+      as(ids.userA).mutation(api.close.createCheckout, {
+        businessId: ids.bizA,
+        itemId: item.itemId,
+        quantity: 1,
+        sourceLinkId: foreignLink._id,
+      }),
+    ).rejects.toThrow(/não encontrado/i);
+
+    await expect(
+      as(ids.userA).mutation(api.close.createCheckout, {
+        businessId: ids.bizA,
+        itemId: item.itemId,
+        quantity: 1,
+        chargeType: "sinal",
+      }),
+    ).rejects.toThrow(/sinal menor que o preço/i);
+
+    const publicId = await publicIdOf(as, ids.userA, ids.bizA, item.itemId);
+    await expect(
+      t.mutation(internal.close.insertPublicOrder, { slug: "loja-a", itemId: publicId, quantity: 1, chargeType: "sinal" }),
+    ).rejects.toThrow(/sinal menor que o preço/i);
   });
 
   it("só atribui canal conversa quando existe cartão compatível na sessão", async () => {
@@ -557,14 +712,17 @@ describe("Ravi Close backend", () => {
     const first = await t.mutation(internal.seed.ensureCloseDemoOps, {});
     expect(first.patched).toEqual(expect.arrayContaining(["storeSlug", "storeActive", "salesWallet"]));
     expect(first.catalogInserted).toBe(6);
+    expect(first.imagesLinked).toBe(4);
     await t.mutation(internal.catalog.ensurePublicIds, { businessId: demoId });
     const store = await t.query(internal.close.publicStore, { slug: "bora-comer" });
     expect(store?.payment).toMatchObject({ token: "SOL", cluster: "devnet" });
     expect(store?.items).toHaveLength(6);
+    expect(store?.items.find((item) => item.name === "Smash duplo")?.imageUrl).toBe("/demo-media/smash-burger.jpg");
 
     const second = await t.mutation(internal.seed.ensureCloseDemoOps, {});
     expect(second.patched).toEqual([]);
     expect(second.catalogInserted).toBe(0);
+    expect(second.imagesLinked).toBe(0);
 
     // Se alguém desligou a loja depois, a migração não liga de novo nem sobrescreve a carteira.
     await t.run(async (ctx) => ctx.db.patch(demoId, { storeActive: false }));

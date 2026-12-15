@@ -21,6 +21,13 @@ export const commerceTables = {
     stockQuantity: v.optional(v.number()),
     depositCents: v.optional(v.number()),
     durationMinutes: v.optional(v.number()),
+    // Apresentação pública do cardápio. Categoria/tags são curtas e cadastradas pelo dono;
+    // imageMediaId aponta para uma foto da biblioteca e nunca expõe o restante da mídia.
+    category: v.optional(v.string()),
+    sortOrder: v.optional(v.number()),
+    featured: v.optional(v.boolean()),
+    tags: v.optional(v.array(v.string())),
+    imageMediaId: v.optional(v.id("media")),
     active: v.boolean(),
     source: v.union(v.literal("manual"), v.literal("copilot"), v.literal("seed")),
     createdBy: v.optional(v.id("users")),
@@ -33,6 +40,23 @@ export const commerceTables = {
     .index("by_business_updated", ["businessId", "updatedAt"])
     .index("by_business_availability", ["businessId", "availability", "updatedAt"])
     .index("by_business_active", ["businessId", "active", "updatedAt"]),
+
+  // Link público de uso único para conectar a carteira no celular. O código completo fica só na URL;
+  // no banco vai o SHA-256, com validade curta e consumo atômico. Nunca há chave privada neste fluxo.
+  walletLinkCodes: defineTable({
+    businessId: v.id("businesses"),
+    codeHash: v.string(),
+    cluster: v.union(v.literal("mainnet"), v.literal("devnet")),
+    token: v.union(v.literal("SOL"), v.literal("USDC")),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+    expiresAt: v.number(),
+    consumedAt: v.optional(v.number()),
+    address: v.optional(v.string()),
+  })
+    // EXCEÇÃO documentada: o código público aleatório chega sem login na página de conexão.
+    .index("by_code_hash", ["codeHash"])
+    .index("by_business_created", ["businessId", "createdAt"]),
 
   // Trilha de fatos informados pelo dono/agente. `patch` é propositalmente flexível para auditoria,
   // mas a aplicação do patch passa por validação estrita antes de tocar catalogItems.

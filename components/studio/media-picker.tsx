@@ -1,6 +1,7 @@
 "use client";
 
 import type { useQuery } from "convex/react";
+import Link from "next/link";
 import { Film, Loader2 } from "lucide-react";
 import type { api } from "@/convex/_generated/api";
 import { imageSrc } from "@/lib/media-url";
@@ -32,7 +33,12 @@ export function MediaPicker({
       </p>
     );
   const usable = media.filter((m) => m.url && m.status !== "erro" && (!onlyImages || m.kind === "image"));
-  if (!usable.length) return <p className="text-muted-foreground text-sm">Suba fotos em Posts, na aba Fotos e vídeos, para usar aqui.</p>;
+  if (!usable.length)
+    return (
+      <p className="text-muted-foreground text-sm">
+        Suba fotos em <Link href="/estudio?aba=fotos" className="text-foreground font-medium underline underline-offset-2">Fotos e vídeos</Link> para usar aqui.
+      </p>
+    );
   return (
     <div className="rounded-lg border p-2">
       <p className="text-muted-foreground mb-2 text-xs">{title}</p>
@@ -40,6 +46,7 @@ export function MediaPicker({
         {usable.map((m) => (
           <button
             key={m._id}
+            type="button"
             onClick={() => onPick(m)}
             aria-label={`Usar ${m.description ?? m.filename}`}
             aria-pressed={selected === m._id}

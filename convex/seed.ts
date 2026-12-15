@@ -11,6 +11,7 @@ import { endOfDayBrt, excerptOf, summaryText, verdict } from "./lib/workOrders";
 import { exampleCreators, exampleVisibilityRun, isExampleRun } from "./lib/demoExamples";
 import { activeCompetitors, hasEnoughRealCompetitors, isRealCollectedSignal } from "./lib/demoScope";
 import { archiveSeedCompetitors } from "./competitors";
+import { ensureCatalogPublicIds } from "./catalog";
 import { DEMO_MEDIA, demoMediaPath, stockDescription } from "./lib/demoMedia";
 import { internal } from "./_generated/api";
 import { libraryNoise } from "./lib/libraryNoise";
@@ -207,6 +208,32 @@ export const refreshDemoRealOps = internalMutation({
   },
 });
 
+const DEMO_CATALOG_IMAGE: Record<string, string> = {
+  "smash duplo": "/demo-media/smash-burger.jpg",
+  "burger de costela": "/demo-media/burger-costela.jpg",
+  "batata rústica": "/demo-media/batata-rustica.jpg",
+  "milkshake de doce de leite": "/demo-media/milkshake.jpg",
+};
+
+/** Liga as fotos reais do banco da demo aos itens homônimos. Só preenche item sem imagem. */
+async function linkDemoCatalogImages(ctx: MutationCtx, businessId: Id<"businesses">): Promise<number> {
+  const [items, mediaRows] = await Promise.all([
+    ctx.db.query("catalogItems").withIndex("by_business_updated", (q) => q.eq("businessId", businessId)).collect(),
+    ctx.db.query("media").withIndex("by_business", (q) => q.eq("businessId", businessId)).collect(),
+  ]);
+  let linked = 0;
+  for (const item of items) {
+    if (item.imageMediaId) continue;
+    const path = DEMO_CATALOG_IMAGE[item.name.trim().toLowerCase()];
+    if (!path) continue;
+    const media = mediaRows.find((row) => row.publicPath === path && row.kind === "image" && !row.uploaderUserId);
+    if (!media) continue;
+    await ctx.db.patch(item._id, { imageMediaId: media._id });
+    linked += 1;
+  }
+  return linked;
+}
+
 /**
  * Migração não-destrutiva da demo já existente: abre a vitrine do Ravi Close, grava a carteira fictícia
  * de devnet e semeia o catálogo SOMENTE quando o campo/item não existe. Não reativa loja desligada de
@@ -245,7 +272,16 @@ export const ensureCloseDemoOps = internalMutation({
     const key = (name: string) => name.trim().toLowerCase();
     let catalogInserted = 0;
     for (const item of CLOSE_DEMO_CATALOG) {
-      if (rows.some((row) => key(row.name) === key(item.name))) continue;
+      const existing = rows.find((row) => key(row.name) === key(item.name));
+      if (existing) {
+        const presentationPatch: Record<string, unknown> = {};
+        if (existing.category === undefined && item.category) presentationPatch.category = item.category;
+        if (existing.sortOrder === undefined && item.sortOrder !== undefined) presentationPatch.sortOrder = item.sortOrder;
+        if (existing.featured === undefined && item.featured !== undefined) presentationPatch.featured = item.featured;
+        if (existing.tags === undefined && item.tags) presentationPatch.tags = item.tags;
+        if (Object.keys(presentationPatch).length) await ctx.db.patch(existing._id, presentationPatch);
+        continue;
+      }
       await ctx.db.insert("catalogItems", {
         businessId: demo._id,
         ...item,
@@ -257,7 +293,30 @@ export const ensureCloseDemoOps = internalMutation({
       });
       catalogInserted += 1;
     }
-    return { businessId: demo._id, patched: Object.keys(patch), catalogInserted, catalogTotal: rows.length + catalogInserted };
+
+    // Fatos operacionais mínimos da demo: sem eles o agente público teria vitrine, mas não saberia
+    // responder horário/endereço/entrega. Idempotente e sem sobrescrever o que o dono editou.
+    const knowledgeRows = await ctx.db
+      .query("knowledge")
+      .withIndex("by_business", (q) => q.eq("businessId", demo._id))
+      .collect();
+    const hasFact = (re: RegExp) => knowledgeRows.some((row) => row.kind === "fato" && re.test(row.text));
+    const facts = [
+      { re: /hor[aá]rio|abre|abrimos|funciona|funcionamos/i, text: "Horário de funcionamento: terça a domingo, 18h às 23h30; sábado e domingo também no almoço, 11h30 a 15h" },
+      { re: /^endereço:/i, text: "Endereço: Praça 29 de Março, 120, Mercês, Curitiba" },
+      { re: /^política de entrega:/i, text: "Política de entrega: retirada no balcão e entrega por apps parceiros; o prazo depende do app" },
+    ];
+    let knowledgeInserted = 0;
+    for (const fact of facts) {
+      if (hasFact(fact.re)) continue;
+      await ctx.db.insert("knowledge", { businessId: demo._id, kind: "fato", text: fact.text, audience: "publico" as const, createdAt: now });
+      knowledgeInserted += 1;
+    }
+    // Itens semeados direto no banco também precisam do identificador público opaco antes da primeira visita.
+    await ensureCatalogPublicIds(ctx, demo._id);
+    await seedStockMedia(ctx, demo._id, now);
+    const imagesLinked = await linkDemoCatalogImages(ctx, demo._id);
+    return { businessId: demo._id, patched: Object.keys(patch), catalogInserted, catalogTotal: rows.length + catalogInserted, knowledgeInserted, imagesLinked };
   },
 });
 
@@ -351,17 +410,21 @@ type CloseCatalogSeed = {
   unit: string;
   availability: "disponivel" | "acabou" | "pausado";
   stockQuantity: number;
+  category?: string;
+  sortOrder?: number;
+  featured?: boolean;
+  tags?: string[];
 };
 
 // Catálogo vivo da demo do Ravi Close: usado tanto no seed completo quanto na migração idempotente
 // de demos já existentes em produção (sem resetar/apagar nada).
 const CLOSE_DEMO_CATALOG: CloseCatalogSeed[] = [
-  { name: "Smash duplo", kind: "produto" as const, description: "Dois smashs, queijo, picles e molho da casa no brioche.", priceCents: 3200, unit: "un", availability: "disponivel" as const, stockQuantity: 24 },
-  { name: "Burger de costela", kind: "produto" as const, description: "Costela desfiada, queijo e maionese defumada.", priceCents: 4200, unit: "un", availability: "disponivel" as const, stockQuantity: 16 },
-  { name: "Batata rústica", kind: "produto" as const, description: "Porção crocante com sal de páprica.", priceCents: 1800, unit: "porção", availability: "disponivel" as const, stockQuantity: 30 },
-  { name: "Molho da casa extra", kind: "produto" as const, description: "Pote extra do molho artesanal da casa.", priceCents: 500, unit: "pote", availability: "disponivel" as const, stockQuantity: 40 },
-  { name: "Milkshake de doce de leite", kind: "produto" as const, description: "Milkshake cremoso com doce de leite artesanal.", priceCents: 2200, unit: "400 ml", availability: "disponivel" as const, stockQuantity: 12 },
-  { name: "Burger vegetariano", kind: "produto" as const, description: "Burger de grão-de-bico com queijo e maionese da casa.", priceCents: 3400, unit: "un", availability: "acabou" as const, stockQuantity: 0 },
+  { name: "Smash duplo", kind: "produto" as const, description: "Dois smashs, queijo, picles e molho da casa no brioche.", priceCents: 3200, unit: "un", availability: "disponivel" as const, stockQuantity: 24, category: "Burgers", sortOrder: 1, featured: true, tags: ["da casa"] },
+  { name: "Burger de costela", kind: "produto" as const, description: "Costela desfiada, queijo e maionese defumada.", priceCents: 4200, unit: "un", availability: "disponivel" as const, stockQuantity: 16, category: "Burgers", sortOrder: 2 },
+  { name: "Burger vegetariano", kind: "produto" as const, description: "Burger de grão-de-bico com queijo e maionese da casa.", priceCents: 3400, unit: "un", availability: "acabou" as const, stockQuantity: 0, category: "Burgers", sortOrder: 3, tags: ["vegetariano"] },
+  { name: "Batata rústica", kind: "produto" as const, description: "Porção crocante com sal de páprica.", priceCents: 1800, unit: "porção", availability: "disponivel" as const, stockQuantity: 30, category: "Acompanhamentos", sortOrder: 10 },
+  { name: "Molho da casa extra", kind: "produto" as const, description: "Pote extra do molho artesanal da casa.", priceCents: 500, unit: "pote", availability: "disponivel" as const, stockQuantity: 40, category: "Acompanhamentos", sortOrder: 11, tags: ["da casa"] },
+  { name: "Milkshake de doce de leite", kind: "produto" as const, description: "Milkshake cremoso com doce de leite artesanal.", priceCents: 2200, unit: "400 ml", availability: "disponivel" as const, stockQuantity: 12, category: "Bebidas e doces", sortOrder: 20 },
 ];
 
 export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
@@ -523,7 +586,9 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
     // Base de conhecimento do dono (o que os agentes podem afirmar).
     const knowledge: Array<{ kind: "oferta" | "fato" | "nao_fazer" | "historia"; text: string }> = [
       { kind: "oferta", text: "Terça do smash: smash duplo + batata rústica por R$ 39, só pelo WhatsApp" },
-      { kind: "fato", text: "Abre de terça a domingo, 18h às 23h30; sábado e domingo também no almoço (11h30 a 15h)" },
+      { kind: "fato", text: "Horário de funcionamento: terça a domingo, 18h às 23h30; sábado e domingo também no almoço, 11h30 a 15h" },
+      { kind: "fato", text: "Endereço: Praça 29 de Março, 120, Mercês, Curitiba" },
+      { kind: "fato", text: "Política de entrega: retirada no balcão e entrega por apps parceiros; o prazo depende do app" },
       { kind: "fato", text: "Pão brioche feito na casa todo dia; carne moída na hora" },
       { kind: "fato", text: "Tem 1 burger vegetariano (grão-de-bico), que esgota cedo no fim de semana" },
       { kind: "nao_fazer", text: "Não prometer tempo de entrega. O delivery é por app terceirizado" },
@@ -655,6 +720,7 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
       .collect();
     if (!keptCreators.length) for (const c of exampleCreators(businessId, now)) await ctx.db.insert("creators", c);
     await seedStockMedia(ctx, businessId, now);
+    await linkDemoCatalogImages(ctx, businessId);
     return businessId;
   }
 }

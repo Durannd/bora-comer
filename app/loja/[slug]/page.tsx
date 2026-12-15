@@ -30,7 +30,60 @@ function validCatalogItem(item: PublicCatalogItem): boolean {
       optionalNumber(item.depositCents) &&
       optionalNumber(item.durationMinutes) &&
       optionalString(item.description) &&
-      optionalString(item.unit),
+      optionalString(item.unit) &&
+      optionalString(item.category) &&
+      optionalString(item.imageUrl) &&
+      optionalNumber(item.sortOrder) &&
+      (item.featured === undefined || typeof item.featured === "boolean") &&
+      (item.tags === undefined || (Array.isArray(item.tags) && item.tags.every((tag) => typeof tag === "string"))),
+  );
+}
+
+function validHex(value: unknown): boolean {
+  return typeof value === "string" && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value);
+}
+
+function validBrand(store: PublicStore): boolean {
+  if (!store.brand) return true;
+  const colors = store.brand.colors;
+  return Boolean(
+    colors &&
+      validHex(colors.primary) &&
+      (!colors.secondary || validHex(colors.secondary)) &&
+      (!colors.accent || validHex(colors.accent)) &&
+      (!colors.background || validHex(colors.background)) &&
+      (!colors.text || validHex(colors.text)) &&
+      (!store.brand.logoUrl || typeof store.brand.logoUrl === "string") &&
+      (!store.brand.fonts || (typeof store.brand.fonts.heading === "string" && typeof store.brand.fonts.body === "string")),
+  );
+}
+
+function validTheme(store: PublicStore): boolean {
+  if (!store.theme) return true;
+  return (
+    ["balcao", "editorial", "vitrine"].includes(store.theme.template) &&
+    ["minimo", "suave", "expressivo"].includes(store.theme.motion)
+  );
+}
+
+function validOperations(store: PublicStore): boolean {
+  const operations = store.operations;
+  if (!operations) return true;
+  const stringArray = (value: unknown) => Array.isArray(value) && value.every((item) => typeof item === "string");
+  const optionalString = (value: unknown) => value === undefined || typeof value === "string";
+  return Boolean(
+    stringArray(operations.hours) &&
+      stringArray(operations.offers) &&
+      stringArray(operations.menuHighlights) &&
+      stringArray(operations.differentials) &&
+      stringArray(operations.policies) &&
+      optionalString(operations.about) &&
+      optionalString(operations.address) &&
+      optionalString(operations.phone) &&
+      optionalString(operations.site) &&
+      optionalString(operations.neighborhood) &&
+      optionalString(operations.city) &&
+      optionalString(operations.whatsapp),
   );
 }
 
@@ -43,6 +96,11 @@ function validStore(store: PublicStore | null): store is PublicStore {
       store.business.slug &&
       Array.isArray(store.items) &&
       store.items.every(validCatalogItem) &&
+      validBrand(store) &&
+      validTheme(store) &&
+      validOperations(store) &&
+      (!store.mode || store.mode === "venda" || store.mode === "vitrine") &&
+      (store.checkoutEnabled === undefined || typeof store.checkoutEnabled === "boolean") &&
       (store.payment?.token === "SOL" || store.payment?.token === "USDC") &&
       (store.payment?.cluster === "mainnet" || store.payment?.cluster === "devnet"),
   );

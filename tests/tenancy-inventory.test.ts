@@ -43,6 +43,11 @@ const HTTP_ALLOWLIST = new Set([
   "closeHttp.verifyHttp", // POST /close/verify: verificação onchain; nunca confia em declaração do comprador
   "closeHttp.buyerMessageHttp", // POST /close/message: agente comprador com rate limit e sessão aleatória
   "closeHttp.buyerConversationHttp", // GET /close/conversation: só a conversa da capability da sessão
+  "closeHttp.walletLinkHttp", // POST /close/wallet-link: consome código de uso único; nunca lê chave privada
+  "closeHttp.walletLinkPreviewHttp", // GET /close/wallet-link: nome público do negócio + validade daquele código
+  // Callback do OAuth do Instagram: em vez de segredo compartilhado, a guarda é o state opaco persistido,
+  // expirável e de uso único — consumido antes de qualquer troca de código ou escrita (ver guarda abaixo).
+  "oauth.instagramCallbackHttp", // GET /oauth/instagram/callback: redireciona sem token/erro do provedor na URL
 ]);
 // Rotas do router de topo (o webhook do WhatsApp tem GET e POST no mesmo caminho).
 const HTTP_ROUTES = [
@@ -54,15 +59,20 @@ const HTTP_ROUTES = [
   "/close/verify",
   "/close/message",
   "/close/conversation",
+  "/close/wallet-link",
+  "/close/wallet-link",
   "/whatsapp/webhook",
   "/whatsapp/webhook",
   "/telegram/webhook",
+  "/oauth/instagram/callback",
 ];
 /** Guarda obrigatória no começo das HTTP actions que não usam o LINKS_SECRET. */
 const WEBHOOK_GUARDS: Record<string, string> = {
   "whatsappHttp.whatsappVerifyHttp": "verifyHandshake(",
   "whatsappHttp.whatsappWebhookHttp": "if (!(await verifySignature(raw",
   "telegramHttp.telegramWebhookHttp": "if (!verifySecretToken(",
+  // Sem state na query o callback sai antes de tocar no banco; o consumo atômico do state é o vínculo.
+  "oauth.instagramCallbackHttp": 'if (!stateParam) return oauthFailure("ig_state");',
 };
 
 import { ROLE_CAPABILITIES, type Capability } from "../convex/lib/permissions";
@@ -113,6 +123,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "knowledge.list": "read",
   "knowledge.add": "conhecimento_editar",
   "knowledge.remove": "conhecimento_editar",
+  "knowledge.saveOperationalFacts": "conhecimento_editar",
   "onboarding.googleLookup": "coleta_rodar",
   "onboarding.saveDetails": "negocio_editar",
   // O2: onboarding conversado. Sem negócio ainda: só login + teto diário da pessoa; com businessId, o handler
@@ -128,7 +139,10 @@ const CLASSIFICATION: Record<string, Access> = {
   "close.settings": "read",
   "close.saveWallet": "integracoes_gerir", // carteira é configuração sensível/cofre: só dono
   "close.disconnectWallet": "integracoes_gerir",
+  "close.createWalletLink": "integracoes_gerir",
   "close.setStoreActive": "integracoes_gerir",
+  "close.saveStoreMode": "catalogo_editar",
+  "close.saveStoreTheme": "catalogo_editar",
   "close.createCheckout": "catalogo_editar",
   "close.verifyNow": "catalogo_editar",
   "close.orders": "read",
@@ -212,6 +226,9 @@ const CLASSIFICATION: Record<string, Access> = {
   "integrations.saveCredential": "integracoes_gerir",
   "integrations.connections": "read",
   "integrations.disconnect": "integracoes_gerir",
+  // OAuth do Instagram: iniciar é cofre (só dono); o callback público se liga pelo state de uso único.
+  "oauth.startInstagramOAuth": "integracoes_gerir",
+  "oauth.instagramCallbackHttp": "http",
   "vera.latest": "read",
   "vera.start": "agentes_rodar",
   "vera.addToPlan": "acoes_gerir",
@@ -272,6 +289,8 @@ const CLASSIFICATION: Record<string, Access> = {
   "closeHttp.verifyHttp": "http",
   "closeHttp.buyerMessageHttp": "http",
   "closeHttp.buyerConversationHttp": "http",
+  "closeHttp.walletLinkHttp": "http",
+  "closeHttp.walletLinkPreviewHttp": "http",
   // Telegram do próprio usuário (Ajustes): qualquer membro conecta/desconecta a própria conta.
   "telegram.linkStatus": "read",
   "telegram.createLinkCode": "copiloto_usar",
@@ -343,6 +362,23 @@ describe("inventário multi-tenant das funções públicas", () => {
         expect(body.slice(0, 200)).toContain("if (!authorized(req))");
       }
     }
+  });
+
+  it("callback OAuth consome o state antes de trocar o código e nunca reflete erro do provedor na URL", () => {
+    const src = readFileSync(join(ROOT, "oauth.ts"), "utf8");
+    const body = src.slice(src.indexOf("export const instagramCallbackHttp = httpAction("));
+    const end = body.indexOf("// ---------- Renovação");
+    const handler = end === -1 ? body : body.slice(0, end);
+    // O consumo atômico (apaga mesmo expirado/inválido) precede qualquer troca de código ou escrita no cofre.
+    const consume = handler.indexOf("consumeInstagramState");
+    const exchange = handler.indexOf("exchangeInstagramCode(");
+    const store = handler.indexOf("storeExchangedToken(");
+    expect(consume).toBeGreaterThan(-1);
+    expect(exchange).toBeGreaterThan(consume);
+    expect(store).toBeGreaterThan(consume);
+    // O texto do erro do provedor nunca volta na URL de redirect; só códigos curtos e fixos.
+    expect(handler).not.toContain("error_description");
+    expect(handler).toContain('redirectToApp("/configuracoes?conectado=instagram")');
   });
 
   it("toda função pública está classificada (e só as que existem)", () => {

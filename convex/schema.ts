@@ -8,9 +8,11 @@ import { postLookValidator } from "./lib/lookTypes";
 import { direcaoValidator } from "./lib/direcao";
 import { aspectValidator, slideValidator } from "./lib/slides";
 import { brandKitValidator, reelBrandValidator } from "./lib/contracts/brand";
+import { storeModeValidator, storeThemeValidator } from "./lib/storefront";
 import { growthTables } from "./tables/growth";
 import { commerceTables } from "./tables/commerce";
 import { opsTables } from "./tables/ops";
+import { oauthTables } from "./tables/oauth";
 
 export const sourceValidator = v.union(
   v.literal("google"),
@@ -137,6 +139,11 @@ export default defineSchema({
     // página /n/ — o texto do slug pode até coincidir, mas ligar uma não liga a outra.
     storeSlug: v.optional(v.string()),
     storeActive: v.optional(v.boolean()),
+    // venda = catálogo com checkout; vitrine = agente/cardápio público sem cobrança online.
+    storeMode: v.optional(storeModeValidator),
+    // Aparência pública da vitrine. As cores/fontes vêm da Identidade da Casa; aqui o dono escolhe
+    // só a estrutura e a intensidade do movimento, sem duplicar edição de marca.
+    storeTheme: v.optional(storeThemeValidator),
     // Carteira Solana do negócio (só endereço público — nunca há chave privada no Ravi). O pagamento
     // do checkout vai direto para ela; `token` é o ativo preferido da cobrança.
     salesWallet: v.optional(
@@ -1065,6 +1072,9 @@ export default defineSchema({
 
   // Agente A: ordens de serviço operacionais (convex/tables/ops.ts).
   ...opsTables,
+
+  // OAuth externo: states efêmeros e metadados não secretos de tokens (convex/tables/oauth.ts).
+  ...oauthTables,
 
   // Diário do dia (convex/diary): o que o dono contou hoje (voz ou texto) alimenta Nina, Maya e o copiloto.
   // Nunca guarda áudio: o arquivo é apagado logo depois da transcrição. Convidado da demo: só ele vê as dele.

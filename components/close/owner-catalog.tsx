@@ -1,11 +1,13 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { Loader2, Pencil, Plus, Save, X } from "lucide-react";
+import { Loader2, Pencil, Plus, Save, Upload, X } from "lucide-react";
 import Link from "next/link";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Section } from "@/components/app/ui-bits";
+import { MediaPicker } from "@/components/studio/media-picker";
+import { prepareMedia } from "@/components/studio/prepare-media";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { relativeTime } from "@/lib/agents";
+import { useCan } from "@/hooks/use-business";
 import { errorMessage, UserError } from "@/lib/errors";
 import { formatBrl, parseBrlCents } from "@/convex/lib/catalog";
 import { cn } from "@/lib/utils";
@@ -33,6 +36,11 @@ type CatalogForm = {
   stock: string;
   deposit: string;
   duration: string;
+  category: string;
+  tags: string;
+  sortOrder: string;
+  featured: boolean;
+  imageMediaId?: Id<"media">;
 };
 
 const EMPTY_FORM: CatalogForm = {
@@ -45,6 +53,10 @@ const EMPTY_FORM: CatalogForm = {
   stock: "",
   deposit: "",
   duration: "",
+  category: "",
+  tags: "",
+  sortOrder: "",
+  featured: false,
 };
 
 const AVAILABILITY_LABEL: Record<Availability, string> = {
@@ -98,12 +110,76 @@ function formOf(item: CatalogItem): CatalogForm {
     stock: optionalNumberInput(item.stockQuantity),
     deposit: centsInput(item.depositCents),
     duration: optionalNumberInput(item.durationMinutes),
+    category: item.category ?? "",
+    tags: (item.tags ?? []).join(", "),
+    sortOrder: optionalNumberInput(item.sortOrder),
+    featured: item.featured === true,
+    imageMediaId: item.imageMediaId,
   };
+}
+
+
+/** Foto do item sem mandar o dono sair do cadastro: sube para a biblioteca e já seleciona o arquivo. */
+function CatalogImagePicker({
+  businessId,
+  media,
+  selected,
+  onPick,
+}: {
+  businessId: Id<"businesses">;
+  media: ReturnType<typeof useQuery<typeof api.media.list>>;
+  selected?: Id<"media">;
+  onPick: (id: Id<"media"> | undefined) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const generateUploadUrl = useMutation(api.media.generateUploadUrl);
+  const createMedia = useMutation(api.media.create);
+  const canUpload = useCan("midia_enviar");
+  const [uploading, setUploading] = useState(false);
+
+  async function upload(file: File | undefined) {
+    if (!file || uploading) return;
+    setUploading(true);
+    try {
+      const prepared = await prepareMedia(file);
+      const uploadUrl = await generateUploadUrl();
+      const response = await fetch(uploadUrl, { method: "POST", headers: { "Content-Type": prepared.type }, body: prepared.blob });
+      if (!response.ok) throw new UserError("O envio caiu no meio. Confira a internet e tente de novo.");
+      const { storageId } = (await response.json()) as { storageId: Id<"_storage"> };
+      const mediaId = await createMedia({ businessId, storageId, filename: prepared.name, contentType: prepared.type });
+      onPick(mediaId);
+      toast.success("Foto enviada e selecionada para este item.");
+    } catch (error) {
+      toast.error(errorMessage(error, "Não foi possível enviar a foto agora."));
+    } finally {
+      setUploading(false);
+      if (input.current) input.current.value = "";
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <input
+        ref={input}
+        type="file"
+        accept="image/*"
+        className="sr-only"
+        aria-label="Enviar foto do item"
+        onChange={(event) => void upload(event.target.files?.[0])}
+      />
+      <Button type="button" variant="outline" className="bg-white max-md:min-h-11" disabled={!canUpload || uploading} onClick={() => input.current?.click()}>
+        {uploading ? <Loader2 className="animate-spin" /> : <Upload />} {uploading ? "Enviando foto…" : "Enviar foto agora"}
+      </Button>
+      {!canUpload && <p className="text-muted-foreground text-xs">Seu papel não pode enviar fotos; peça ao dono ou escolha uma já enviada.</p>}
+      <MediaPicker media={media} selected={selected} onlyImages title="Ou escolha uma foto que já está na biblioteca" onPick={(picked) => onPick(picked._id)} />
+    </div>
+  );
 }
 
 export function OwnerCatalog({ businessId }: { businessId: Id<"businesses"> }) {
   const items = useQuery(api.catalog.list, { businessId });
   const events = useQuery(api.catalog.events, { businessId, limit: 6 });
+  const media = useQuery(api.media.list, { businessId });
   const upsert = useMutation(api.catalog.upsert);
   const setActive = useMutation(api.catalog.setActive);
   const [formOpen, setFormOpen] = useState(false);
@@ -152,6 +228,11 @@ export function OwnerCatalog({ businessId }: { businessId: Id<"businesses"> }) {
         stockQuantity: integerValue(form.stock, "Estoque"),
         depositCents: moneyCents(form.deposit, "Sinal"),
         durationMinutes: integerValue(form.duration, "Duração"),
+        category: form.category.trim() || undefined,
+        tags: form.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
+        sortOrder: integerValue(form.sortOrder, "Ordem"),
+        featured: form.featured,
+        imageMediaId: form.imageMediaId,
         active: editingItem?.active ?? true,
       });
       toast.success(result.created ? "Item criado no catálogo." : "Item atualizado no catálogo.");
@@ -245,6 +326,32 @@ export function OwnerCatalog({ businessId }: { businessId: Id<"businesses"> }) {
               />
             </Field>
           </div>
+          <details className="mt-4 rounded-xl border bg-white/70 p-3">
+            <summary className="min-h-11 cursor-pointer text-sm font-medium sm:min-h-8">Aparência no cardápio</summary>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <Field label="Categoria">
+                <Input value={form.category} onChange={(event) => set("category", event.target.value)} maxLength={60} placeholder="Lanches, sobremesas, serviços" />
+              </Field>
+              <Field label="Etiquetas">
+                <Input value={form.tags} onChange={(event) => set("tags", event.target.value)} maxLength={120} placeholder="da casa, vegetariano" />
+              </Field>
+              <Field label="Ordem">
+                <Input value={form.sortOrder} onChange={(event) => set("sortOrder", event.target.value)} inputMode="numeric" placeholder="1 aparece antes" />
+              </Field>
+              <label className="flex min-h-11 items-center gap-2 text-sm">
+                <input type="checkbox" checked={form.featured} onChange={(event) => set("featured", event.target.checked)} className="accent-ember size-4" />
+                Destacar este item
+              </label>
+              <div className="sm:col-span-2 lg:col-span-3">
+                <CatalogImagePicker businessId={businessId} media={media} selected={form.imageMediaId} onPick={(id) => set("imageMediaId", id)} />
+                {form.imageMediaId && (
+                  <Button type="button" variant="ghost" size="sm" className="mt-2" onClick={() => set("imageMediaId", undefined)}>
+                    Remover foto deste item
+                  </Button>
+                )}
+              </div>
+            </div>
+          </details>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button type="submit" className="bg-ember hover:bg-ember/90 text-white max-md:min-h-11" disabled={saving}>
               {saving ? <Loader2 className="animate-spin" /> : <Save />} Salvar item

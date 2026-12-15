@@ -100,15 +100,13 @@ function SignInForm({ linkFailed, linkEmail }: { linkFailed: boolean; linkEmail:
         </div>
         <h1 className="font-display mb-2 text-3xl tracking-tight">Entrar</h1>
         <p className="text-muted-foreground mb-6 text-sm">
-          Social media e influencer do seu negócio numa plataforma só: escuta o que falam de você, mostra o que ajustar e prepara os
-          posts com as suas fotos. Para qualquer comércio local: restaurante, loja, salão, pet shop, oficina.
+          O Ravi cuida do marketing do seu negócio com as suas fotos e o seu jeito.
         </p>
 
         <section className="bg-card mb-4 rounded-2xl border p-5">
           <h2 className="mb-1 font-medium">Ver a demonstração</h2>
           <p className="text-muted-foreground mb-4 text-sm">
-            Abre o exemplo <b>Bora Comer</b>, uma hamburgueria fictícia de Curitiba, compartilhado por todos que testam. Os posts aprovados
-            podem ser publicados de verdade no Instagram <b>@boracomer.demo</b>. O uso diário é limitado.
+            Abre o exemplo <b>Bora Comer</b>, compartilhado por quem testa. Os posts aprovados podem sair no Instagram <b>@boracomer.demo</b>.
           </p>
           <Button
             type="button"

@@ -46,6 +46,14 @@ export async function findUndoTarget(db: Db, w: Where, pick?: { mensagem_id: str
   return hit ? { mensagem_id: hit.mensagem_id, indice: hit.indice, tool: hit.tool, args: hit.args } : null;
 }
 
+/** Nome do fato em texto de dono no desfazer do horário e dos fatos operacionais (endereço, telefone, política). */
+const UNDO_FACT_NOUN: Record<string, string> = {
+  mudar_horario: "o horário",
+  salvar_endereco: "o endereço",
+  salvar_telefone: "o telefone",
+  salvar_politica: "a política",
+};
+
 const OWN_WAY: Record<string, string> = {
   editar_post: "para voltar uma mudança no post, me diga como você quer que fique",
   mudar_estilo: "para voltar o estilo, me diga qual estilo você quer",
@@ -180,6 +188,9 @@ export async function undoPlan(db: Db, w: Where, t: UndoTarget, now = Date.now()
     }
     case "adicionar_conhecimento":
     case "mudar_horario":
+    case "salvar_endereco":
+    case "salvar_telefone":
+    case "salvar_politica":
     case "tirar_da_base": {
       const base = await db
         .query("knowledge")
@@ -204,17 +215,34 @@ export async function undoPlan(db: Db, w: Where, t: UndoTarget, now = Date.now()
           },
         };
       }
-      const text = t.tool === "mudar_horario" ? a.fato : a.texto;
+      const text = typeof a.fato === "string" ? a.fato : a.texto;
       const row: Doc<"knowledge"> | undefined = base.find((k) => k.text === text);
       if (!row) return changed;
-      const before = t.tool === "mudar_horario" && typeof a.antes === "string" ? a.antes : undefined;
+      const before = typeof a.antes === "string" ? a.antes : undefined;
+      const what = UNDO_FACT_NOUN[t.tool] ?? "o fato";
       return {
-        label: before ? `Voltar o horário de antes: “${short(before, 200)}”` : `Tirar da base: “${short(row.text, 160)}”`,
+        label: before ? `Voltar ${what} de antes: “${short(before, 200)}”` : `Tirar da base: “${short(row.text, 160)}”`,
         run: async (ctx) => {
           await archiveKnowledge(ctx, row, "Desfeito pelo dono no Assistente");
-          if (before) await ctx.db.insert("knowledge", { businessId: w.businessId, kind: "fato", text: before, createdAt: Date.now() });
+          if (before) {
+            // O anterior voltou do arquivo com audiência e data originais (o arquivo é a cópia fiel);
+            // sem cópia no arquivo, reinserção simples do texto guardado no cartão.
+            const archived = (
+              await ctx.db
+                .query("knowledgeArchive")
+                .withIndex("by_business", (q) => q.eq("businessId", w.businessId))
+                .order("desc")
+                .take(60)
+            ).find((k) => k.text === before && k.kind === "fato");
+            if (archived) {
+              await ctx.db.insert("knowledge", { businessId: w.businessId, kind: "fato", text: archived.text, ...(archived.audience ? { audience: archived.audience } : {}), createdAt: archived.createdAt });
+              await ctx.db.delete(archived._id);
+            } else {
+              await ctx.db.insert("knowledge", { businessId: w.businessId, kind: "fato", text: before, createdAt: Date.now() });
+            }
+          }
           const post = a.avisar === true ? "; se o post de aviso já ficou pronto, me peça para cancelar ele" : "";
-          return `${before ? "o horário voltou como estava" : `tirei “${short(row.text, 100)}”`}${post}`;
+          return `${before ? `${what} voltou como estava` : `tirei “${short(row.text, 100)}”`}${post}`;
         },
       };
     }

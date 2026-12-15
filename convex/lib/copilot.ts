@@ -10,6 +10,7 @@ import { WRITING_STYLE } from "./writingStyle";
 import { plural } from "../../lib/plural";
 import { stripInternalMarkup } from "../../lib/internalMarkup";
 import { fitsOpeningHours, type OpeningHours } from "./openingHours";
+import { isPlaceholderPhone } from "./text";
 
 const ROLE_LABEL = Object.fromEntries(Object.entries(ROLE_INFO).map(([k, v]) => [k, v.label])) as Record<Role, string>;
 
@@ -561,6 +562,33 @@ export const TOOLS: ToolDef[] = [
     perm: "negocio_editar",
   },
   {
+    name: "salvar_endereco",
+    description:
+      "Salva o endereço do negócio como fato público (vale para as respostas aos clientes, os posts e o perfil). Chame quando o dono disser que o endereço mudou ou passar o endereço ('mudou o endereço', 'agora ficamos na rua X, 123'). O endereço salvo antes sai da base, sem duplicar. Use SÓ o que ele disse; faltou o endereço novo, pergunte.",
+    parameters: obj({ endereco: str("Endereço como o dono falou (rua, número e bairro; até 200 caracteres).") }, ["endereco"]),
+    write: true,
+    perm: "negocio_editar",
+  },
+  {
+    name: "salvar_telefone",
+    description:
+      "Salva o telefone de contato do negócio como fato público ('meu telefone agora é…', 'o contato é o 41 3333-4444'). O telefone salvo antes sai da base, sem duplicar. Número incompleto ou de exemplo não vale: pergunte o número com DDD. Para o WhatsApp que recebe pedidos (o botão da página), o caminho é Ajustes.",
+    parameters: obj({ telefone: str("Telefone com DDD, como o dono falou.") }, ["telefone"]),
+    write: true,
+    perm: "negocio_editar",
+  },
+  {
+    name: "salvar_politica",
+    description:
+      "Salva uma política pública do negócio: entrega, troca ou cancelamento ('não fazemos entrega', 'troca só em 7 dias', 'cancelamento até 2h antes'). A política antiga DO MESMO tipo sai da base, sem duplicar. Chame quando o dono disser a regra, usando só o que ele disse. Item do cardápio com preço ou estoque é atualizar_catalogo; o que vale só hoje é registrar_no_diario.",
+    parameters: obj(
+      { tipo: str("Qual política.", ["entrega", "troca", "cancelamento"]), texto: str("A regra como o dono falou (até 200 caracteres).") },
+      ["tipo", "texto"],
+    ),
+    write: true,
+    perm: "negocio_editar",
+  },
+  {
     name: "criar_oferta",
     description:
       "Oferta rápida: cadastra a oferta, pede o post dela à Nina e cria o link de WhatsApp que conta os cliques, tudo num cartão. Use em 'faz uma promoção do combo por 39,90 até domingo'. Preço, desconto e prazo só os que o dono disse; faltou o preço, pergunte.",
@@ -570,7 +598,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "tirar_da_base",
-    description: "Tira da base uma oferta ou informação que não vale mais ('acabou a promoção do combo', 'não fazemos mais entrega'). Ache o id em base_conhecimento.",
+    description: "Tira da base uma oferta ou informação que não vale mais ('acabou a promoção do combo'). Ache o id em base_conhecimento. Se o dono disser a regra nova de entrega, troca ou cancelamento ('não fazemos mais entrega'), chame salvar_politica junto, na mesma volta.",
     parameters: obj({ item_id: str("id do item (de base_conhecimento).") }, ["item_id"]),
     write: true,
     perm: "conhecimento_editar",
@@ -683,6 +711,92 @@ export const toolsFor = (role: Role): ToolDef[] => TOOLS.filter((t) => can(role,
 export const WRITE_TOOLS = new Set(TOOLS.filter((t) => t.write).map((t) => t.name));
 export const TOOL_NAMES = new Set(TOOLS.map((t) => t.name));
 export const isWriteTool = (name: string) => WRITE_TOOLS.has(name);
+
+// ---------- Fatos operacionais públicos (endereço, telefone, políticas) ----------
+// Mesmos prefixos do perfil do negócio (lib/onboardingProfile FACT_PREFIX) e do agente do comprador
+// (lib/operations): o que o copiloto salva vale na hora para quem pergunta ao negócio, sem caminho paralelo.
+
+export const ENDERECO_PREFIX = "Endereço: ";
+export const TELEFONE_PREFIX = "Telefone: ";
+export const POLICY_TYPES = ["entrega", "troca", "cancelamento"] as const;
+export type PolicyType = (typeof POLICY_TYPES)[number];
+export const policyPrefix = (tipo: PolicyType): string => `Política de ${tipo}: `;
+/** Teto do texto de um fato na base (knowledge.text, mesmo das outras escritas). */
+export const FACT_TEXT_LIMIT = 240;
+
+/** Valor de fato operacional: uma linha, espaços normalizados, dentro do teto seguro. */
+export function factValueClean(value: string, max: number): string {
+  return value.replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+/** A linha da base é o fato deste prefixo? Sem caixa: até o escrito à mão entra no upsert (não duplica). */
+export function hasFactPrefix(text: string, prefix: string): boolean {
+  return text.trim().toLowerCase().startsWith(prefix.trim().toLowerCase());
+}
+
+export type OperationalSaveTool = "salvar_endereco" | "salvar_telefone" | "salvar_politica";
+export type OperationalFactPlan = {
+  /** Texto final que entra na base, com o prefixo exato. */
+  fato: string;
+  /** Prefixo do upsert: os fatos ativos com ele saem quando o novo entra. */
+  prefix: string;
+  /** Só o valor, para o cartão ler sem o prefixo. */
+  valor: string;
+  /** Nome do fato em texto de dono ("o endereço", "a política de troca"). */
+  nome: string;
+  /** Motivo curto no arquivo da base quando o anterior sai. */
+  arquivo: string;
+};
+
+/**
+ * O fato a salvar a partir dos campos da ferramenta. Na revalidação do clique o cartão já traz `fato`
+ * montado: ele é a fonte, e o resultado sai idêntico (tests/copilot-write-idempotence).
+ */
+export function operationalFactPlan(
+  tool: OperationalSaveTool,
+  fields: { endereco: string; telefone: string; tipo: string; texto: string; fato: string },
+): OperationalFactPlan | { erro: string } {
+  const fromCard = (prefix: string) => fields.fato && hasFactPrefix(fields.fato, prefix);
+  if (tool === "salvar_endereco") {
+    const raw = fromCard(ENDERECO_PREFIX) ? fields.fato.slice(ENDERECO_PREFIX.length) : fields.endereco;
+    const valor = factValueClean(raw, 200);
+    if (valor.length < 5) return { erro: "faltou o endereço; pergunte como ele ficou (rua, número e bairro)" };
+    return {
+      fato: `${ENDERECO_PREFIX}${valor}`.slice(0, FACT_TEXT_LIMIT),
+      prefix: ENDERECO_PREFIX,
+      valor,
+      nome: "o endereço",
+      arquivo: "Endereço trocado pelo dono no Assistente",
+    };
+  }
+  if (tool === "salvar_telefone") {
+    const raw = fromCard(TELEFONE_PREFIX) ? fields.fato.slice(TELEFONE_PREFIX.length) : fields.telefone;
+    const valor = factValueClean(raw, 60);
+    if (isPlaceholderPhone(valor)) return { erro: "telefone inválido ou de exemplo; pergunte o número com DDD" };
+    return {
+      fato: `${TELEFONE_PREFIX}${valor}`,
+      prefix: TELEFONE_PREFIX,
+      valor,
+      nome: "o telefone",
+      arquivo: "Telefone trocado pelo dono no Assistente",
+    };
+  }
+  // Revalidação do clique: o cartão traz só `fato`; o tipo sai do próprio prefixo gravado.
+  const detected = POLICY_TYPES.find((t) => hasFactPrefix(fields.fato, policyPrefix(t))) ?? null;
+  const tipo = detected ?? ((POLICY_TYPES as readonly string[]).includes(fields.tipo) ? (fields.tipo as PolicyType) : null);
+  if (!tipo) return { erro: "tipo inválido (entrega, troca ou cancelamento)" };
+  const prefix = policyPrefix(tipo);
+  const raw = fromCard(prefix) ? fields.fato.slice(prefix.length) : fields.texto;
+  const valor = factValueClean(raw, 200);
+  if (valor.length < 4) return { erro: "faltou a regra; pergunte como ficou" };
+  return {
+    fato: `${prefix}${valor}`.slice(0, FACT_TEXT_LIMIT),
+    prefix,
+    valor,
+    nome: `a política de ${tipo}`,
+    arquivo: "Política trocada pelo dono no Assistente",
+  };
+}
 
 /** Formato `tools` da API REST do Gemini. */
 export function buildFunctionDeclarations(tools: ToolDef[] = TOOLS) {
@@ -799,6 +913,7 @@ export function buildSystemPrompt(
     '"Qual o melhor horário para postar?" = chame melhores_horarios e cite o motivo e a fonte. Pedido para agendar/reagendar sem hora = consulte melhores_horarios e use a primeira sugestão no reagendar_post (diga qual escolheu).',
     "Diário do dia: o que o dono anotou hoje vale para posts e ações; promova o que está disponível e NUNCA sugira promover o que ele disse que acabou.",
     "Catálogo vivo da loja: preço, estoque, sinal e disponibilidade de venda só vêm do catalogo_vivo; o que não está lá você não sabe, então não afirme nem estime. Quando o dono disser que um item acabou, voltou ou mudou de preço/estoque/sinal, chame atualizar_catalogo na hora com o que ele disse, sem completar dados que ele não deu; se o fato também vale para os posts do dia, chame registrar_no_diario junto. Pedido de link de pagamento/checkout de um item = criar_checkout, e o link pronto é o que a ferramenta devolve depois da confirmação.",
+    'Fatos operacionais da casa: "mudou o endereço" = salvar_endereco; "meu telefone agora é…", "o contato é…" = salvar_telefone; "não fazemos entrega", "troca só em 7 dias", "cancelamento até…" = salvar_politica. Chame na hora, com o que ele disse; se uma oferta antiga sobre isso estiver na base, chame tirar_da_base junto. Preço, estoque ou item do cardápio continua em atualizar_catalogo; o que vale só hoje continua em registrar_no_diario.',
     // QA-B: mensagens ambíguas — esclarecer, resolver referência pela última resposta, fora do escopo.
     CLARIFY_RULES,
     // QA-A: pedidos que o modelo real respondia só com texto/oferta (eval tests/eval/bot-flows), sem cartão.
@@ -927,6 +1042,9 @@ const WRITE_FAIL_LABEL: Record<string, string> = {
   publicar_agora: "publicar o post",
   rejeitar_post: "cancelar o post",
   mudar_horario: "mudar o horário",
+  salvar_endereco: "salvar o endereço",
+  salvar_telefone: "salvar o telefone",
+  salvar_politica: "salvar a política",
   criar_oferta: "criar a oferta",
   tirar_da_base: "tirar isso da base",
   desfazer: "desfazer",
@@ -1566,6 +1684,9 @@ const CALL_OBJECT: Record<string, RegExp> = {
   reagendar_post: /\b(agend\w*|reagend\w*|hor[áa]rio)\b/i,
   rejeitar_post: /\b(rejeit\w*|descart\w*|cancel\w*|apag\w*|tirei)\b/i,
   mudar_horario: /\b(hor[áa]rio|abr\w*|fech\w*)\b/i,
+  salvar_endereco: /\b(endere[çc]o)\b/i,
+  salvar_telefone: /\b(telefone|contato)\b/i,
+  salvar_politica: /\b(pol[íi]ticas?|entrega|trocas?|cancelamento)\b/i,
   criar_oferta: /\b(ofertas?|promo\w*|link)\b/i,
   tirar_da_base: /\b(ofertas?|promo\w*|base|tirei|removi)\b/i,
   desfazer: /\b(desfi\w*|desfeit\w*|volt\w*)\b/i,
@@ -1601,6 +1722,9 @@ const ACTION_NAME: Record<string, string> = {
   reagendar_post: "reagendar o post",
   rejeitar_post: "cancelar o post",
   mudar_horario: "mudar o horário",
+  salvar_endereco: "salvar o endereço",
+  salvar_telefone: "salvar o telefone",
+  salvar_politica: "salvar a política",
   criar_oferta: "criar a oferta",
   tirar_da_base: "tirar isso da base",
   desfazer: "desfazer",

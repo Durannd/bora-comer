@@ -169,7 +169,7 @@ function useCopyFeedback() {
           ? "Não deu para copiar o link neste aparelho. Use o QR ou abra direto na carteira."
           : field === "address"
             ? "Não deu para copiar o endereço neste aparelho. Use o QR ou o link de pagamento."
-            : "Não deu para copiar o hash neste aparelho. Abra a transação no Solana Explorer.";
+            : "Não deu para copiar o código neste aparelho. Abra o comprovante pelo botão ao lado.";
       setCopyError({ field, message });
       return;
     }
@@ -302,10 +302,10 @@ function QuoteAttribution({ order }: { order: PublicOrder }) {
   return (
     <div className="space-y-3 rounded-2xl bg-white/70 p-3 text-xs leading-relaxed text-emerald-950">
       <CoinGeckoAttribution source={order.quoteSource} />
-      <QuoteMarketCheck order={order} />
       <details className="rounded-2xl border border-emerald-900/10 bg-white/60 px-3 py-2">
         <summary className="cursor-pointer font-medium select-none">Auditoria da cotação</summary>
-        <div className="mt-2 space-y-1">
+        <div className="mt-2 space-y-3">
+          <QuoteMarketCheck order={order} />
           {order.quoteBrlPerToken !== undefined && (
             <p>
               Cotação registrada: 1 {order.paymentToken} ≈ {formatBrlUnit(order.quoteBrlPerToken)}.
@@ -440,7 +440,7 @@ function PaidReceipt({
             Pagamento confirmado
           </h2>
           <p className="mt-1 text-sm text-emerald-900">
-            {order.paidAt ? `Confirmado em ${formatDateTime(order.paidAt)}.` : "Pagamento confirmado na rede Solana."} Guarde este comprovante onchain; ele não substitui nota fiscal.
+            {order.paidAt ? `Confirmado em ${formatDateTime(order.paidAt)}.` : "Pagamento confirmado na rede Solana."} Guarde este comprovante; ele não substitui nota fiscal.
           </p>
         </div>
       </div>
@@ -454,7 +454,7 @@ function PaidReceipt({
           <dd className="mt-0.5 text-xs text-emerald-900/70">{formatBrl(order.chargeCents)} em reais no momento da cotação</dd>
         </div>
         <div className="rounded-2xl bg-white/70 p-3">
-          <dt className="text-emerald-900/70">Hash da transação</dt>
+          <dt className="text-emerald-900/70">Código do pagamento</dt>
           <dd className="mt-1 font-mono text-sm font-medium break-words text-emerald-950" title={order.signature}>
             {order.signature ? truncateMiddle(order.signature, 12, 10) : "Ainda não disponível"}
           </dd>
@@ -464,11 +464,11 @@ function PaidReceipt({
       {order.signature && (
         <div className="mt-3 flex flex-col gap-2 sm:flex-row">
           <Button type="button" variant="outline" className="h-11 rounded-2xl bg-white" onClick={() => order.signature && onCopy(order.signature, "hash")}>
-            {copied === "hash" ? <Check /> : <Copy />} {copied === "hash" ? "Hash copiado" : "Copiar hash"}
+            {copied === "hash" ? <Check /> : <Copy />} {copied === "hash" ? "Código copiado" : "Copiar código"}
           </Button>
           <Button asChild variant="outline" className="h-11 rounded-2xl bg-white">
             <a href={explorerTxUrl(order.signature, order.paymentCluster)} target="_blank" rel="noreferrer">
-              <ExternalLink /> Ver no Solana Explorer
+              <ExternalLink /> Ver comprovante
             </a>
           </Button>
         </div>
@@ -599,7 +599,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
 
         {order.paymentCluster === "devnet" && (
           <p className="rounded-3xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-950" role="alert">
-            Este checkout está na Solana devnet, ambiente de teste. Não envie ativos reais; a confirmação usa apenas a rede de teste.
+            Este pagamento está em ambiente de teste. Não use dinheiro real.
           </p>
         )}
 
@@ -618,7 +618,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
                   {displayStatus === "cotando" ? "Preparando a cotação" : "Finalizando o pagamento"}
                 </h2>
                 <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
-                  Estamos convertendo {formatBrl(order.chargeCents)} para {order.paymentToken} e montando a referência única deste pedido. Isso costuma levar poucos segundos.
+                  Estamos calculando o valor exato e montando este pedido. Isso costuma levar poucos segundos.
                 </p>
               </div>
             </div>
@@ -652,7 +652,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
 
               <div className="min-w-0 space-y-4">
                 <div>
-                  <p className="text-muted-foreground text-sm">Valor em cripto</p>
+                  <p className="text-muted-foreground text-sm">Valor exato</p>
                   <p className="font-display mt-1 text-4xl tracking-tight break-words">
                     {order.amountToken} <span className="text-2xl">{order.paymentToken}</span>
                   </p>
@@ -665,7 +665,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
                       {order.quoteAt ? ` · cotação de ${formatDateTime(order.quoteAt)}` : ""}
                     </p>
                   )}
-                  {order.quoteStale && <p className="mt-1 text-xs text-amber-800">A fonte de mercado oscilou e usamos a cotação recente registrada; o valor deste checkout segue fixo e é conferido onchain.</p>}
+                  {order.quoteStale && <p className="mt-1 text-xs text-amber-800">A fonte de mercado oscilou e usamos a cotação recente registrada; o valor deste pagamento segue fixo e é conferido na rede.</p>}
                 </div>
 
                 <div className="rounded-2xl border bg-secondary/50 p-3">
@@ -683,7 +683,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
                 <div className="grid gap-2">
                   <Button asChild className="h-12 rounded-2xl bg-ember text-base text-white hover:bg-ember/90">
                     <a href={paymentUrl!}>
-                      <Wallet /> Abrir na carteira Solana
+                      <Wallet /> Abrir na carteira
                     </a>
                   </Button>
                   <Button type="button" variant="outline" className="h-11 rounded-2xl bg-white" onClick={() => void copy(paymentUrl!, "url")}>
@@ -699,9 +699,9 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
                 <div className="rounded-2xl border border-dashed p-3 text-xs leading-relaxed text-muted-foreground">
                   <p className="flex gap-2">
                     <ShieldCheck className="size-4 shrink-0 text-basil" aria-hidden="true" />
-                    O pagamento só é confirmado depois da validação onchain do destinatário, do valor e da referência deste pedido.
+                    O pagamento só é confirmado depois que a rede valida destinatário, valor e referência deste pedido.
                   </p>
-                  <p className="mt-2">O valor em cripto fica fixo até este checkout expirar, mesmo se o mercado oscilar.</p>
+                  <p className="mt-2">O valor fica fixo até este checkout expirar, mesmo se o mercado oscilar.</p>
                 </div>
 
                 <QuoteAttribution order={order} />

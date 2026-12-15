@@ -306,7 +306,7 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
 
             <div className="mt-4 grid gap-3 lg:grid-cols-2 xl:grid-cols-3">
               <Attribution title="Canal" rows={stats.byChannel} label={channelLabel} />
-              <Attribution title="Origem UTM" rows={stats.byUtmSource} />
+              <Attribution title="Origem do link" rows={stats.byUtmSource} />
               <Attribution title="Campanha" rows={stats.byCampaign} />
               <Attribution title="Links rastreados" rows={stats.byLink.map((row) => ({ key: row.label, revenueCents: row.revenueCents, sales: row.sales }))} />
               <Attribution title="Posts que venderam" rows={stats.byPost.map((row) => ({ key: row.label, revenueCents: row.revenueCents, sales: row.sales }))} />

@@ -11,6 +11,10 @@ crons.weekly("ciclo-semanal-relatorio", { dayOfWeek: "monday", hourUTC: 11, minu
 // Analytics do Instagram 1x/dia (7h de Brasília), só para negócios com Instagram conectado.
 crons.daily("instagram-analytics", { hourUTC: 10, minuteUTC: 0 }, internal.instagram.syncAll, {});
 
+// Renova tokens longos do Instagram Login antes dos 60 dias (só conexões OAuth; tokens colados não entram).
+// Respeita DISABLE_CRONS no corpo da action (dev não duplica chamadas à Meta).
+crons.daily("instagram-oauth-refresh", { hourUTC: 11, minuteUTC: 30 }, internal.oauth.refreshAll, {});
+
 // Coleta automática de avaliações a cada 6h (só negócios reais com fonte conectada; respeita o orçamento).
 crons.interval("coleta-avaliacoes", { hours: 6 }, internal.scheduled.ingestAll, {});
 

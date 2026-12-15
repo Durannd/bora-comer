@@ -404,11 +404,11 @@ const SOURCE_NAME: Record<string, string> = {
   youtube: "YouTube",
 };
 
-/** "Google · API oficial", "Reclame Aqui · raspagem" ou "exemplo" (seed ou dado sem origem). */
+/** "Google · API oficial", "Reclame Aqui · coleta automática" ou "exemplo" (seed ou dado sem origem). */
 export function collectedViaLabel(source: string, collectedVia?: string): { label: string; real: boolean } {
   if (!collectedVia || collectedVia === "seed") return { label: "exemplo", real: false };
   const name = SOURCE_NAME[source] ?? source;
-  if (collectedVia.startsWith("apify:")) return { label: `${name} · raspagem`, real: true };
+  if (collectedVia.startsWith("apify:")) return { label: `${name} · coleta automática`, real: true };
   if (collectedVia.endsWith("_api") || collectedVia.endsWith("_graph")) return { label: `${name} · API oficial`, real: true };
   return { label: `${name} · ${collectedVia}`, real: true };
 }

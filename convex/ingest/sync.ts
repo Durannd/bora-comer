@@ -42,9 +42,9 @@ type IngestProvider = "google_places" | "apify_google_maps" | "apify_reclameaqui
 
 const LABEL: Record<IngestProvider, string> = {
   google_places: "Google (API oficial)",
-  apify_google_maps: "Google Maps (raspagem Apify)",
-  apify_reclameaqui: "Reclame Aqui (raspagem Apify)",
-  apify_ifood: "iFood (raspagem Apify)",
+  apify_google_maps: "Google Maps (coleta automática)",
+  apify_reclameaqui: "Reclame Aqui (coleta automática)",
+  apify_ifood: "iFood (coleta automática)",
   instagram: "Instagram (Graph API)",
 };
 const UNITS: Record<IngestProvider, number> = {
@@ -82,7 +82,7 @@ function missing(provider: IngestProvider, rows: Rows, business: Business): stri
   return null;
 }
 
-/** Google Places já cobre as 5 avaliações + SEO; a raspagem do Maps só entra se houver token Apify. */
+/** Google Places já cobre as 5 avaliações + SEO; a coleta do Maps só entra se houver token Apify. */
 const ALL: IngestProvider[] = ["google_places", "apify_google_maps", "apify_reclameaqui", "apify_ifood", "instagram"];
 
 export const runAll = tenantAction({

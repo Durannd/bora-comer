@@ -204,8 +204,8 @@ function Config({ business }: { business: Doc<"businesses"> }) {
 
         <Block id="integracoes" title="Integrações" hint="De onde chegam as avaliações e o que já está ligado.">
           <Section
-            title="Conectores"
-            hint="Só fontes autorizadas: integrações oficiais, chaves e tokens que você mesmo cola aqui, e páginas públicas."
+            title="O que já está ligado"
+            hint="Serviços que alimentam avaliações, posts e avisos. Nada é conectado sem autorização."
           >
             {integrations === undefined && (
               <div className="space-y-3" aria-busy="true">

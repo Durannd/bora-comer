@@ -88,9 +88,9 @@ const CARDS: Array<{
 
 const PROVIDER_LABEL: Record<string, string> = {
   google_places: "Google · API oficial",
-  apify_google_maps: "Google Maps · raspagem",
-  apify_reclameaqui: "Reclame Aqui · raspagem",
-  apify_ifood: "iFood · raspagem",
+  apify_google_maps: "Google Maps · coleta automática",
+  apify_reclameaqui: "Reclame Aqui · coleta automática",
+  apify_ifood: "iFood · coleta automática",
   instagram: "Instagram · API oficial",
   instagram_analytics: "Instagram · métricas da conta",
 };

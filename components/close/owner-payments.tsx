@@ -226,7 +226,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
   return (
     <Section
       title="Recebimento e página"
-      hint="Escolha se sua página vende online ou só informa. Quando vender, o pagamento vai direto para sua conta, sem custódia."
+      hint="Escolha se sua página vende online ou só informa. Quando vender, o pagamento vai direto para sua conta, sem passar pelo Ravi."
     >
       {settings === undefined ? (
         <div className="grid gap-3" aria-busy="true">

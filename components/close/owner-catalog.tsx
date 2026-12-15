@@ -270,8 +270,8 @@ export function OwnerCatalog({ businessId }: { businessId: Id<"businesses"> }) {
       }
     >
       <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-sm text-amber-950">
-        Dica: você também pode falar no <Link href="/copiloto" className="touch-hit font-medium underline underline-offset-2">copiloto</Link> coisas como
-        “o bolo acabou” ou “corte subiu para 45”. Ele mostra a confirmação antes de alterar o catálogo.
+        Fale no <Link href="/copiloto" className="touch-hit font-medium underline underline-offset-2">copiloto</Link>: “o bolo acabou” ou
+        “corte subiu para 45”. Você confirma antes de salvar.
       </p>
 
       {formOpen && (

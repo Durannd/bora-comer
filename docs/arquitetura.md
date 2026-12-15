@@ -140,7 +140,7 @@ A Vera faz a mesma pergunta mais de uma vez ao Gemini com busca do Google e calc
 
 A chave do dono é colada em **Ajustes → Meu negócio → Integrações**, guardada cifrada, e tem prioridade.
 
-O Firecrawl nunca abre Google, iFood, Instagram, Facebook, TikTok, X, TripAdvisor nem Reclame Aqui (lista em `lib/text.ts`). A coleta pela Apify é um caminho separado, que o dono liga com a própria conta, e o resultado aparece na tela como "raspagem". Quem conecta responde pelos termos de cada plataforma.
+O Firecrawl nunca abre Google, iFood, Instagram, Facebook, TikTok, X, TripAdvisor nem Reclame Aqui (lista em `lib/text.ts`). A coleta pela Apify é um caminho separado, que o dono liga com a própria conta, e o resultado aparece na tela como "coleta automática". Quem conecta responde pelos termos de cada plataforma.
 
 Para atualizar a demo com dados reais: `npx convex run --prod seed:refreshDemoRealOps`.
 

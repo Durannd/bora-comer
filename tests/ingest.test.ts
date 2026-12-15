@@ -152,10 +152,10 @@ describe("SEO local", () => {
 });
 
 describe("rótulo de origem", () => {
-  it("API oficial, raspagem e exemplo", () => {
+  it("API oficial, coleta automática e exemplo", () => {
     expect(collectedViaLabel("google", "google_places_api")).toEqual({ label: "Google · API oficial", real: true });
     expect(collectedViaLabel("reclameaqui", "apify:blackfalcondata~reclameaqui-scraper")).toEqual({
-      label: "Reclame Aqui · raspagem",
+      label: "Reclame Aqui · coleta automática",
       real: true,
     });
     expect(collectedViaLabel("instagram", "instagram_graph").label).toBe("Instagram · API oficial");
@@ -164,7 +164,7 @@ describe("rótulo de origem", () => {
   });
 });
 
-describe("dedupe entre API oficial e raspagem", () => {
+describe("dedupe entre API oficial e coleta automática", () => {
   it("mesma avaliação pelos dois caminhos gera o mesmo texto normalizado", () => {
     const viaApi = normalizePlaceReviews({
       reviews: [

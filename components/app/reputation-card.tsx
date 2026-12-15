@@ -11,7 +11,7 @@ import { collectedViaLabel } from "@/convex/lib/ingest";
 import { relativeTime, SOURCE_LABEL } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 
-/** Selo "Google · API oficial", "Reclame Aqui · raspagem" ou "exemplo". */
+/** Selo "Google · API oficial", "Reclame Aqui · coleta automática" ou "exemplo". */
 export function OriginBadge({ source, collectedVia }: { source: string; collectedVia?: string }) {
   const { label, real } = collectedViaLabel(source, collectedVia);
   return (

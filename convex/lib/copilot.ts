@@ -479,7 +479,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "coletar_avaliacoes",
-    description: "Busca agora avaliações reais numa fonte conectada (Google, Instagram ou raspagem Apify).",
+    description: "Busca agora avaliações reais numa fonte conectada (Google, Instagram ou coleta automática).",
     parameters: obj({ fonte: str("Fonte.", ["google_places", "instagram", "apify_google_maps", "apify_reclameaqui", "apify_ifood"]) }, [
       "fonte",
     ]),

@@ -233,13 +233,13 @@ function CoinGeckoAttribution({ source }: { source?: string }) {
   const usesGeckoTerminal = source?.toLowerCase().includes("geckoterminal") ?? false;
   return (
     <div className="text-xs leading-relaxed text-emerald-950">
-      <a className="inline-flex min-h-6 items-center font-semibold underline underline-offset-2" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">
+      <a className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2 sm:min-h-6" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">
         Powered by CoinGecko API
       </a>
       {usesGeckoTerminal && (
         <>
           {" · "}
-          <a className="inline-flex min-h-6 items-center font-semibold underline underline-offset-2" href="https://www.geckoterminal.com/" target="_blank" rel="noreferrer">
+          <a className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2 sm:min-h-6" href="https://www.geckoterminal.com/" target="_blank" rel="noreferrer">
             On-chain data provided by GeckoTerminal
           </a>
         </>

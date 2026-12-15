@@ -14,7 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { validateSolanaPublicKey, walletLinkMessage } from "@/convex/lib/solana";
-import { signatureToBase58, type WalletSignature } from "@/lib/solana-wallet";
+import { injectedSolanaWallet, signatureToBase58 } from "@/lib/solana-wallet";
 import type { StoreMode } from "@/convex/lib/storefront";
 import { formatDateTime } from "@/lib/agents";
 import { errorMessage, UserError } from "@/lib/errors";
@@ -24,17 +24,7 @@ import { cn } from "@/lib/utils";
 
 type Cluster = "mainnet" | "devnet";
 type PaymentToken = "SOL" | "USDC";
-type InjectedSolanaWallet = {
-  connect?: () => Promise<{ publicKey?: { toString(): string } | string }>;
-  signMessage?: (message: Uint8Array, encoding?: string) => Promise<WalletSignature>;
-};
-
 const subscribeToNothing = () => () => {};
-
-function injectedSolanaWallet(): InjectedSolanaWallet | undefined {
-  if (typeof window === "undefined") return undefined;
-  return (window as Window & { solana?: InjectedSolanaWallet }).solana;
-}
 
 function mobileBrowser(): boolean {
   if (typeof navigator === "undefined") return false;
@@ -549,7 +539,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                     <div className="bg-muted size-[136px] animate-pulse rounded-lg" />
                   )}
                   <div className="min-w-0 flex-1 text-sm">
-                    <p>Aponte a câmera do celular. O link vale {walletLinkMinutes} min, funciona uma vez só e não deve ser compartilhado.</p>
+                    <p>Aponte a câmera do celular. Na página que abrir, escolha sua carteira. O link vale {walletLinkMinutes} min, funciona uma vez só e não deve ser compartilhado.</p>
                     <a href={walletLink.url} className="text-ember mt-2 inline-block break-all text-xs underline underline-offset-2" target="_blank" rel="noreferrer">
                       Abrir link de conexão
                     </a>
@@ -562,7 +552,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
 
             <details className="mt-4 rounded-xl border border-dashed p-3">
               <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium sm:min-h-8">Avançado: colar endereço público</summary>
-              <p className="text-muted-foreground mt-2 text-xs">No Phantom ou Solflare, toque em Receber, copie o endereço público e cole aqui. Nunca use chave privada nem frase secreta.</p>
+              <p className="text-muted-foreground mt-2 text-xs">No Phantom ou na Solflare, toque em Receber, copie o endereço público e cole aqui. Nunca use chave privada nem frase secreta.</p>
               <form className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto]" onSubmit={(event) => void saveManual(event)}>
                 <label>
                   <span className="text-muted-foreground mb-1 block text-xs">Endereço público para receber</span>

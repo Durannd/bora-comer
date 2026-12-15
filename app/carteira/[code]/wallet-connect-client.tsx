@@ -4,12 +4,7 @@ import { CheckCircle2, Loader2, ShieldCheck, Wallet } from "lucide-react";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { validateSolanaPublicKey, walletLinkMessage } from "@/convex/lib/solana";
-import { signatureToBase58, type WalletSignature } from "@/lib/solana-wallet";
-
-type InjectedSolanaWallet = {
-  connect?: () => Promise<{ publicKey?: { toString(): string } | string }>;
-  signMessage?: (message: Uint8Array, encoding?: string) => Promise<WalletSignature>;
-};
+import { injectedSolanaWallet, signatureToBase58, walletBrowseUrl } from "@/lib/solana-wallet";
 
 type Preview = {
   businessName: string;
@@ -20,16 +15,9 @@ type Preview = {
 
 const subscribeToNothing = () => () => {};
 
-function injectedSolanaWallet(): InjectedSolanaWallet | undefined {
-  if (typeof window === "undefined") return undefined;
-  return (window as Window & { solana?: InjectedSolanaWallet }).solana;
-}
-
-function phantomBrowseUrl(): string {
+function currentWalletBrowseUrl(wallet: "phantom" | "solflare"): string {
   if (typeof window === "undefined") return "#";
-  const target = encodeURIComponent(window.location.href);
-  const ref = encodeURIComponent(window.location.origin);
-  return `https://phantom.com/ul/browse/${target}?ref=${ref}`;
+  return walletBrowseUrl(wallet, window.location.href);
 }
 
 function isPreview(value: unknown): value is Preview {
@@ -145,13 +133,21 @@ export default function WalletConnectClient({ code }: { code: string }) {
               </Button>
             ) : (
               <div className="mt-5 space-y-3">
-                <Button asChild className="bg-ember hover:bg-ember/90 h-12 w-full rounded-2xl text-base text-white">
-                  <a href={phantomBrowseUrl()}>
-                    <Wallet /> Abrir dentro da Phantom
-                  </a>
-                </Button>
+                <p className="text-muted-foreground text-xs font-medium">Escolha a carteira que está no seu celular:</p>
+                <div className="grid gap-2">
+                  <Button asChild className="bg-ember hover:bg-ember/90 h-12 w-full rounded-2xl text-base text-white">
+                    <a href={currentWalletBrowseUrl("phantom")}>
+                      <Wallet /> Abrir na Phantom
+                    </a>
+                  </Button>
+                  <Button asChild variant="outline" className="h-12 w-full rounded-2xl bg-white text-base">
+                    <a href={currentWalletBrowseUrl("solflare")}>
+                      <Wallet /> Abrir na Solflare
+                    </a>
+                  </Button>
+                </div>
                 <p className="text-muted-foreground text-xs leading-relaxed">
-                  A página reabre dentro da Phantom. Se não abrir, copie o endereço desta página e cole no navegador da sua carteira. Lá, toque em autorizar: só o endereço público é compartilhado.
+                  A página reabre dentro da carteira. Se não abrir, copie o endereço desta página e cole no navegador da sua carteira. Lá, toque em autorizar: só o endereço público é compartilhado.
                 </p>
               </div>
             )}

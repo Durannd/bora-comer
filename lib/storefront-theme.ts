@@ -291,11 +291,12 @@ export function itemCategory(item: PublicCatalogItem): string | null {
   return trimmed ? trimmed.slice(0, 60) : null;
 }
 
-/** URL de imagem http(s) ou null. Sem data: nem javascript:. */
+/** URL de imagem http(s) ou caminho local absoluto. Sem data:, javascript: nem //host externo implícito. */
 export function itemImageUrl(item: PublicCatalogItem): string | null {
   const raw = (item as { imageUrl?: unknown }).imageUrl;
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return trimmed;
   return /^https?:\/\//i.test(trimmed) ? trimmed : null;
 }
 

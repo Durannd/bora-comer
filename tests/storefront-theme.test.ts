@@ -181,6 +181,7 @@ describe("catálogo: campos futuros com defesa", () => {
     const full = item({ id: "a", name: "X-tudo", category: " Lanches ", imageUrl: "https://cdn.exemplo.com/x.jpg", featured: true, tags: ["da casa", "  ", "mais pedido"] });
     expect(itemCategory(full)).toBe("Lanches");
     expect(itemImageUrl(full)).toBe("https://cdn.exemplo.com/x.jpg");
+    expect(itemImageUrl(item({ id: "local", name: "Foto local", imageUrl: "/demo-media/foto.jpg" }))).toBe("/demo-media/foto.jpg");
     expect(itemFeatured(full)).toBe(true);
     expect(itemTags(full)).toEqual(["da casa", "mais pedido"]);
   });
@@ -189,6 +190,7 @@ describe("catálogo: campos futuros com defesa", () => {
     const weird = item({ id: "b", name: "Sem formato" });
     (weird as Record<string, unknown>).category = 42;
     (weird as Record<string, unknown>).imageUrl = "javascript:alert(1)";
+    expect(itemImageUrl(item({ id: "proto", name: "Protocolo relativo", imageUrl: "//evil.example/x.jpg" }))).toBeNull();
     (weird as Record<string, unknown>).tags = "da casa";
     expect(itemCategory(weird)).toBeNull();
     expect(itemImageUrl(weird)).toBeNull();

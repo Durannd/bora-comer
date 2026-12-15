@@ -12,18 +12,29 @@ O Ravi cuida das redes sociais e da reputação de um pequeno comércio: lê as 
 
 A dor não é “aceitar cripto”. É perder venda por demora/follow-up e não saber qual post, link ou conversa virou dinheiro. Solana é o trilho de liquidação programável; o produto é fechamento e atribuição de vendas.
 
+**English judge summary:** Ravi Close is an agentic commerce feature. A buyer can say “I want 2 portions”; the agent grounds the answer in the live catalog, prepares a checkout card, prices it with CoinGecko market data, settles through Solana Pay, verifies the transaction onchain, updates inventory and attributes revenue back to the campaign/conversation. Nothing is custodial and no order is created without buyer confirmation.
+
 ### Fluxo implementado
 
 1. O dono mantém um **catálogo vivo** com preço, disponibilidade, estoque, sinal e duração.
 2. Pelo copiloto, ele pode dizer “o burger vegetariano acabou” ou “a batata baixou para 15”. A frase vira cartão de confirmação; só depois do clique o sistema grava `catalogItems` e o audit trail `catalogEvents`.
 3. A vitrine pública `/loja/[slug]` mostra apenas fatos ativos do catálogo.
 4. O comprador pode perguntar ao agente público antes de comprar. O agente recebe somente fatos atuais do catálogo, e um detector server-side descarta resposta com preço/disponibilidade inventados.
-5. O comprador escolhe item, quantidade e total/sinal. O backend cria pedido com código aleatório e referência Solana única.
-6. A cotação BRL → SOL/USDC é buscada na CoinGecko no servidor, com cache curto, endpoint e timestamp copiados no pedido.
-7. `/checkout/[code]` mostra QR/link **Solana Pay**. Não há custódia: o pagamento vai direto para o endereço público da carteira do negócio.
-8. A verificação consulta Solana RPC e só marca `pago` se a transação tiver referência única, destinatário correto, mint correto quando houver e valor em unidades-base maior ou igual ao esperado.
-9. O recibo mostra assinatura, valor, cotação, fonte e horário. `/vendas` mostra receita, conversão e atribuição por canal, UTM, link rastreado, post e conversa.
-10. Se houver estoque, a venda confirmada decrementa o item; ao zerar, ele vira `acabou` e o agente público para de oferecê-lo.
+5. Se o comprador diz “quero 2 batatas”, o agente monta um cartão de pedido. Nada é criado automaticamente: o checkout só nasce depois do clique de confirmação e passa pela mesma validação de estoque/rate-limit.
+6. O backend cria pedido com código aleatório e referência Solana única.
+7. A cotação BRL → SOL/USDC é buscada na CoinGecko no servidor, com cache curto, endpoint, timestamp, liquidez/volume/variação de mercado quando disponíveis e flag de stale copiados no pedido.
+8. `/checkout/[code]` mostra QR/link **Solana Pay** e um market check auditável. Não há custódia: o pagamento vai direto para o endereço público da carteira do negócio.
+9. A verificação consulta Solana RPC e só marca `pago` se a transação tiver referência única, destinatário correto, mint correto quando houver e valor em unidades-base maior ou igual ao esperado.
+10. O recibo mostra assinatura, valor, cotação, fonte, horário e atribuição oficial CoinGecko/GeckoTerminal. `/vendas` mostra receita, conversão e atribuição por canal, UTM, link rastreado, post e conversa.
+11. Se houver estoque, a venda confirmada decrementa o item; ao zerar, ele vira `acabou` e o agente público para de oferecê-lo.
+
+### Judge quickstart — 60 segundos
+
+1. Abra a vitrine: https://ravi-social.vercel.app/loja/bora-comer
+2. No assistente do comprador, envie **“quero 2 batatas”**. O agente monta um cartão de pedido usando o catálogo vivo; confirme no botão para criar o checkout.
+3. No checkout, veja o QR Solana Pay, cotação BRL → SOL/USDC, timestamp, liquidez/volume/variação 24h quando disponíveis, endpoint auditável e atribuição CoinGecko/GeckoTerminal. Não é preciso pagar para inspecionar esse fluxo.
+4. Para ver o estado final sem pagar, abra um recibo real já confirmado em devnet: https://ravi-social.vercel.app/checkout/BP2As2VKLqZ2nf7U
+5. Opcional: teste o pagamento com uma carteira Solana em **devnet** e SOL de faucet. Nunca envie ativos reais; a demo está em devnet. Depois entre em “Ver a demo” no app e abra `/vendas` para ver estoque, receita e atribuição.
 
 ### Demo, telas e prova onchain
 
@@ -40,11 +51,12 @@ A dor não é “aceitar cripto”. É perder venda por demora/follow-up e não 
 
 ### How the CoinGecko API is used / Como a CoinGecko API é usada
 
-- `onchain/simple/networks/solana/token_price/{address}` para preço de SOL wrapper/USDC em pools Solana, com liquidez/volume/timestamp quando disponível.
+- `onchain/simple/networks/solana/token_price/{address}` para preço de SOL wrapper/USDC em pools Solana, pedindo também liquidez/reserve, volume 24h, variação 24h e último trade.
+- O checkout transforma esses dados em um market check operacional: ele mostra se a profundidade veio completa, se há atenção de liquidez/volume/volatilidade e quando o dado foi atualizado.
 - `simple/price` para `solana,usd-coin` em `usd,brl`, usado como câmbio de referência BRL e fallback; se a API pública estiver saturada, GeckoTerminal/CoinGecko segue como fonte do ativo e o câmbio usado fica identificado no pedido.
 - Chaves Demo/Pro ficam somente no Convex (`COINGECKO_API_KEY`, `COINGECKO_KEY_TYPE`), nunca no navegador nem no repositório.
-- O pedido copia taxa, endpoint, timestamp, expiração, fonte e flag `quoteStale`; cotação velha ou indisponível não vira preço inventado.
-- O checkout e o recibo mostram a fonte real da cotação junto do valor, com CoinGecko/GeckoTerminal identificados.
+- O pedido copia taxa, endpoint, timestamp, expiração, fonte, flag `quoteStale` e métricas de mercado; cotação velha ou indisponível não vira preço inventado.
+- O checkout e o recibo mostram “Powered by CoinGecko API” com link e, quando aplicável, “On-chain data provided by GeckoTerminal”.
 
 ### How Solana is used / Como Solana é usada
 

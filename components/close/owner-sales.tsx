@@ -55,6 +55,7 @@ const CHANNEL_LABEL: Record<string, string> = {
   whatsapp: "WhatsApp",
   instagram: "Instagram",
   loja: "Loja pública",
+  conversa: "Conversa do comprador",
   copiloto: "Copiloto",
 };
 

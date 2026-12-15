@@ -56,6 +56,12 @@ export type PublicOrder = {
   quoteSource?: string;
   quoteEndpoint?: string;
   quoteStale?: boolean;
+  quoteMarketAt?: number;
+  quoteVolume24hUsd?: number;
+  quoteReserveUsd?: number;
+  quotePriceChange24hPct?: number;
+  quoteMarketStatus?: "verificado" | "atencao" | "parcial";
+  quoteMarketSummary?: string;
   signature?: string;
   paidAt?: number;
   paymentError?: string;
@@ -64,11 +70,22 @@ export type PublicOrder = {
   item?: PublicCatalogItem;
 };
 
+export type BuyerCheckoutSuggestion = {
+  itemId: string;
+  itemName: string;
+  quantity: number;
+  chargeType: "total" | "sinal";
+  priceCents?: number;
+  unit?: string;
+  depositCents?: number;
+};
+
 export type BuyerMessage = {
   role: "user" | "assistant";
   content: string;
   status: "gerando" | "ok" | "erro";
   createdAt: number;
+  checkout?: BuyerCheckoutSuggestion;
 };
 
 export type BuyerConversation = {

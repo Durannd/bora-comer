@@ -5,7 +5,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from "./_generated/server";
 import { brDay } from "./lib/clicks";
-import { paymentPriceBrl } from "./lib/coingecko";
+import { assessPaymentMarket, paymentPriceBrl } from "./lib/coingecko";
 import { cronsDisabled } from "./lib/crons";
 import { cleanToken } from "./lib/funnel";
 import { ensureCatalogPublicIds } from "./catalog";
@@ -212,6 +212,12 @@ function publicOrder(order: Doc<"salesOrders">, business: Doc<"businesses"> | nu
     quoteSource: order.quoteSource,
     quoteEndpoint: order.quoteEndpoint,
     quoteStale: order.quoteStale,
+    quoteMarketAt: order.quoteMarketAt,
+    quoteVolume24hUsd: order.quoteVolume24hUsd,
+    quoteReserveUsd: order.quoteReserveUsd,
+    quotePriceChange24hPct: order.quotePriceChange24hPct,
+    quoteMarketStatus: order.quoteMarketStatus,
+    quoteMarketSummary: order.quoteMarketSummary,
     signature: order.signature,
     paidAt: order.paidAt,
     paymentError: order.paymentError,
@@ -568,13 +574,24 @@ export const cachedPrice = internalQuery({
 });
 
 export const savePrice = internalMutation({
-  args: { key: v.string(), rate: v.number(), usdRate: v.optional(v.number()), endpoint: v.string(), sourceLabel: v.optional(v.string()), stale: v.optional(v.boolean()) },
-  handler: async (ctx, { key, rate, usdRate, endpoint, sourceLabel, stale }) => {
+  args: {
+    key: v.string(),
+    rate: v.number(),
+    usdRate: v.optional(v.number()),
+    endpoint: v.string(),
+    sourceLabel: v.optional(v.string()),
+    stale: v.optional(v.boolean()),
+    marketAt: v.optional(v.number()),
+    volume24hUsd: v.optional(v.number()),
+    reserveUsd: v.optional(v.number()),
+    priceChange24hPct: v.optional(v.number()),
+  },
+  handler: async (ctx, { key, rate, usdRate, endpoint, sourceLabel, stale, marketAt, volume24hUsd, reserveUsd, priceChange24hPct }) => {
     const existing = await ctx.db
       .query("priceCache")
       .withIndex("by_key", (q) => q.eq("key", key))
       .first();
-    const patch = { rate, usdRate, endpoint, sourceLabel, stale: stale ?? false, fetchedAt: Date.now() };
+    const patch = { rate, usdRate, endpoint, sourceLabel, stale: stale ?? false, marketAt, volume24hUsd, reserveUsd, priceChange24hPct, fetchedAt: Date.now() };
     if (existing) await ctx.db.patch(existing._id, patch);
     else await ctx.db.insert("priceCache", { key, ...patch });
   },
@@ -591,6 +608,12 @@ export const patchQuote = internalMutation({
     quoteSource: v.optional(v.string()),
     quoteEndpoint: v.optional(v.string()),
     quoteStale: v.optional(v.boolean()),
+    quoteMarketAt: v.optional(v.number()),
+    quoteVolume24hUsd: v.optional(v.number()),
+    quoteReserveUsd: v.optional(v.number()),
+    quotePriceChange24hPct: v.optional(v.number()),
+    quoteMarketStatus: v.optional(v.union(v.literal("verificado"), v.literal("atencao"), v.literal("parcial"))),
+    quoteMarketSummary: v.optional(v.string()),
     paymentUrl: v.optional(v.string()),
     paymentError: v.optional(v.string()),
     quoteAttempts: v.optional(v.number()),
@@ -614,16 +637,55 @@ async function priceFor(ctx: ActionCtx, token: PaymentToken) {
   const now = Date.now();
   const cached = await ctx.runQuery(internal.close.cachedPrice, { key });
   const fresh = cached && now - cached.fetchedAt < PRICE_CACHE_MS ? cached : null;
-  if (fresh) return { rate: fresh.rate, endpoint: fresh.endpoint, sourceLabel: fresh.sourceLabel ?? "CoinGecko API", stale: false };
+  if (fresh)
+    return {
+      rate: fresh.rate,
+      endpoint: fresh.endpoint,
+      sourceLabel: fresh.sourceLabel ?? "CoinGecko API",
+      stale: false,
+      marketAt: fresh.marketAt,
+      volume24hUsd: fresh.volume24hUsd,
+      reserveUsd: fresh.reserveUsd,
+      priceChange24hPct: fresh.priceChange24hPct,
+    };
   try {
     const price = await paymentPriceBrl(id === "solana" ? "SOL" : "USDC");
     // Uma resposta 200 velha demais não pode virar preço de venda; vale mais re tentar do que cobrar errado.
     if (price.lastUpdatedAt && now - price.lastUpdatedAt > 120000) throw new Error("cotação desatualizada da CoinGecko");
-    await ctx.runMutation(internal.close.savePrice, { key, rate: price.rate, usdRate: price.usdRate, endpoint: price.endpoint, sourceLabel: price.sourceLabel });
-    return { rate: price.rate, endpoint: price.endpoint, sourceLabel: price.sourceLabel ?? "CoinGecko API", stale: false };
+    await ctx.runMutation(internal.close.savePrice, {
+      key,
+      rate: price.rate,
+      usdRate: price.usdRate,
+      endpoint: price.endpoint,
+      sourceLabel: price.sourceLabel,
+      marketAt: price.marketAt,
+      volume24hUsd: price.volume24hUsd,
+      reserveUsd: price.reserveUsd,
+      priceChange24hPct: price.priceChange24hPct,
+    });
+    return {
+      rate: price.rate,
+      endpoint: price.endpoint,
+      sourceLabel: price.sourceLabel ?? "CoinGecko API",
+      stale: false,
+      marketAt: price.marketAt,
+      volume24hUsd: price.volume24hUsd,
+      reserveUsd: price.reserveUsd,
+      priceChange24hPct: price.priceChange24hPct,
+    };
   } catch (error) {
     // Fallback curto e explícito no recibo; cache velho demais nunca vira cotação silenciosa.
-    if (cached && now - cached.fetchedAt < 10 * 60 * 1000) return { rate: cached.rate, endpoint: cached.endpoint, sourceLabel: cached.sourceLabel ?? "CoinGecko API", stale: true };
+    if (cached && now - cached.fetchedAt < 10 * 60 * 1000)
+      return {
+        rate: cached.rate,
+        endpoint: cached.endpoint,
+        sourceLabel: cached.sourceLabel ?? "CoinGecko API",
+        stale: true,
+        marketAt: cached.marketAt,
+        volume24hUsd: cached.volume24hUsd,
+        reserveUsd: cached.reserveUsd,
+        priceChange24hPct: cached.priceChange24hPct,
+      };
     throw error;
   }
 }
@@ -636,6 +698,7 @@ export const quoteOrder = internalAction({
     const attempts = order.quoteAttempts + 1;
     try {
       const price = await priceFor(ctx, order.paymentToken);
+      const market = assessPaymentMarket(order.paymentToken, price);
       const amountToken = tokenAmountForCents(order.chargeCents, price.rate, paymentDecimals(order.paymentToken));
       const now = Date.now();
       const paymentUrl = solanaPayUrl({
@@ -656,6 +719,12 @@ export const quoteOrder = internalAction({
         quoteSource: price.sourceLabel,
         quoteEndpoint: price.endpoint,
         quoteStale: price.stale,
+        quoteMarketAt: price.marketAt,
+        quoteVolume24hUsd: price.volume24hUsd,
+        quoteReserveUsd: price.reserveUsd,
+        quotePriceChange24hPct: price.priceChange24hPct,
+        quoteMarketStatus: market.status,
+        quoteMarketSummary: market.summary,
         paymentUrl,
         paymentError: undefined,
         quoteAttempts: attempts,
@@ -855,7 +924,7 @@ export const insertPublicOrder = internalMutation({
       .query("salesOrders")
       .withIndex("by_business_created", (q) => q.eq("businessId", business._id).gte("createdAt", since))
       .take(100);
-    if (recent.filter((o) => o.sourceChannel === "loja").length >= MAX_PUBLIC_CHECKOUTS_PER_BUSINESS_HOUR)
+    if (recent.filter((o) => o.sourceChannel === "loja" || o.sourceChannel === "conversa").length >= MAX_PUBLIC_CHECKOUTS_PER_BUSINESS_HOUR)
       throw new ConvexError("A loja recebeu muitos pedidos agora. Tente de novo em alguns minutos.");
     if (args.visitor && recent.filter((o) => o.visitor === args.visitor).length >= MAX_PUBLIC_CHECKOUTS_PER_HOUR)
       throw new ConvexError("Muitos checkouts em sequência. Tente de novo em alguns minutos.");
@@ -894,7 +963,7 @@ export const insertPublicOrder = internalMutation({
       buyerContact: args.buyerContact,
       buyerSessionToken: args.sessionToken?.slice(0, 80),
       visitor: args.visitor?.slice(0, 32),
-      sourceChannel: "loja",
+      sourceChannel: args.sourceChannel === "conversa" ? "conversa" : "loja",
       sourceLinkId: ownedLink?._id,
       sourcePostId: ownedLink?.postId,
       sourceActionId: ownedLink?.actionId,

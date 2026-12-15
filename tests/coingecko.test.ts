@@ -104,6 +104,9 @@ describe("CoinGecko quote conversion", () => {
     expect(quote.rate).toBe(950); // SOL a US$ 190 × USDC/BRL 5
     expect(quote.usdRate).toBe(190);
     expect(quote.endpoint).toContain("/onchain/simple/networks/solana/token_price/");
+    expect(quote.reserveUsd).toBe(1000000);
+    expect(quote.volume24hUsd).toBe(500000);
+    expect(quote.marketAt).toBe(1_760_000_000_000);
   });
 
   it("cai para simple/price quando a rota onchain não está disponível", async () => {
@@ -131,7 +134,7 @@ describe("CoinGecko quote conversion", () => {
         if (url.includes("/simple/price?")) return new Response("busy", { status: 429 });
         if (url.includes("api.geckoterminal.com")) {
           const address = url.split("/token_price/")[1]?.split("?")[0] ?? "";
-          return new Response(JSON.stringify({ data: { attributes: { token_prices: { [address]: "190" } } } }), { status: 200 });
+          return new Response(JSON.stringify({ data: { attributes: { token_prices: { [address]: "190" }, total_reserve_in_usd: { [address]: "1000000" }, h24_volume_usd: { [address]: "500000" }, h24_price_change_percentage: { [address]: "-2.5" }, last_trade_timestamp: { [address]: 1_760_000_000 } } } }), { status: 200 });
         }
         expect(url).toContain("/exchange_rates");
         return new Response(JSON.stringify({ rates: { usd: { value: 200000 }, brl: { value: 1000000 } } }), { status: 200 });
@@ -143,6 +146,9 @@ describe("CoinGecko quote conversion", () => {
     expect(quote.endpoint).toContain("api.geckoterminal.com");
     expect(quote.endpoint).toContain("fx:");
     expect(quote.sourceLabel).toContain("CoinGecko exchange_rates");
+    expect(quote.reserveUsd).toBe(1000000);
+    expect(quote.volume24hUsd).toBe(500000);
+    expect(quote.priceChange24hPct).toBe(-2.5);
   });
 
   it("deixa explícito quando o câmbio de fallback vem do Frankfurter/BCE", async () => {

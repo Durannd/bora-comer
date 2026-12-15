@@ -47,6 +47,18 @@ function formatBrlUnit(value: number): string {
   return formatMoneyParts(value);
 }
 
+function formatCompactUsd(value: number): string {
+  const abs = Math.abs(value);
+  const [divisor, suffix] = abs >= 1_000_000_000 ? [1_000_000_000, " bi"] : abs >= 1_000_000 ? [1_000_000, " mi"] : abs >= 1_000 ? [1_000, " mil"] : [1, ""];
+  const scaled = value / divisor;
+  const decimals = Math.abs(scaled) >= 100 ? 0 : Math.abs(scaled) >= 10 ? 1 : 2;
+  return `US$ ${scaled.toFixed(decimals).replace(".", ",")}${suffix}`;
+}
+
+function formatSignedPct(value: number): string {
+  return `${value > 0 ? "+" : ""}${value.toFixed(1).replace(".", ",")}%`;
+}
+
 function formatDateTime(timestamp: number): string {
   return dateTime.format(new Date(timestamp));
 }
@@ -217,23 +229,91 @@ function VerifyControls({
   );
 }
 
+function CoinGeckoAttribution({ source }: { source?: string }) {
+  const usesGeckoTerminal = source?.toLowerCase().includes("geckoterminal") ?? false;
+  return (
+    <div className="text-xs leading-relaxed text-emerald-950">
+      <a className="font-semibold underline underline-offset-2" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">
+        Powered by CoinGecko API
+      </a>
+      {usesGeckoTerminal && (
+        <>
+          {" · "}
+          <a className="font-semibold underline underline-offset-2" href="https://www.geckoterminal.com/" target="_blank" rel="noreferrer">
+            On-chain data provided by GeckoTerminal
+          </a>
+        </>
+      )}
+    </div>
+  );
+}
+
+function marketStatusView(status: PublicOrder["quoteMarketStatus"]): { label: string; className: string; tone: "ok" | "warning" | "neutral" } {
+  if (status === "verificado") return { label: "Verificado", className: "border-emerald-200 bg-emerald-50 text-emerald-900", tone: "ok" };
+  if (status === "atencao") return { label: "Atenção", className: "border-amber-200 bg-amber-50 text-amber-950", tone: "warning" };
+  return { label: "Parcial", className: "border-stone-200 bg-stone-50 text-stone-800", tone: "neutral" };
+}
+
+function QuoteMarketCheck({ order }: { order: PublicOrder }) {
+  const hasMetrics = order.quoteVolume24hUsd !== undefined || order.quoteReserveUsd !== undefined || order.quotePriceChange24hPct !== undefined;
+  if (!order.quoteMarketStatus && !hasMetrics) return null;
+  const view = marketStatusView(order.quoteMarketStatus);
+  const Icon = view.tone === "warning" ? AlertTriangle : ShieldCheck;
+  return (
+    <div className={cn("rounded-2xl border p-3 text-xs leading-relaxed", view.className)}>
+      <div className="flex items-start gap-2">
+        <Icon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <p className="font-semibold">CoinGecko market check</p>
+            <span className="rounded-full border border-current/20 px-2 py-0.5 text-[11px] font-medium">{view.label}</span>
+          </div>
+          {order.quoteMarketSummary && <p className="mt-1">{order.quoteMarketSummary}</p>}
+        </div>
+      </div>
+      {hasMetrics && (
+        <dl className="mt-3 grid gap-2 sm:grid-cols-3">
+          <div>
+            <dt className="opacity-70">Liquidez em pools</dt>
+            <dd className="mt-0.5 font-semibold">{order.quoteReserveUsd !== undefined ? formatCompactUsd(order.quoteReserveUsd) : "não informada"}</dd>
+          </div>
+          <div>
+            <dt className="opacity-70">Volume 24h</dt>
+            <dd className="mt-0.5 font-semibold">{order.quoteVolume24hUsd !== undefined ? formatCompactUsd(order.quoteVolume24hUsd) : "não informado"}</dd>
+          </div>
+          <div>
+            <dt className="opacity-70">Variação 24h</dt>
+            <dd className="mt-0.5 font-semibold">{order.quotePriceChange24hPct !== undefined ? formatSignedPct(order.quotePriceChange24hPct) : "não informada"}</dd>
+          </div>
+        </dl>
+      )}
+      {order.quoteMarketAt !== undefined && <p className="mt-2 opacity-80">Último dado de mercado: {formatDateTime(order.quoteMarketAt)}.</p>}
+    </div>
+  );
+}
+
 function QuoteAttribution({ order }: { order: PublicOrder }) {
   return (
-    <div className="rounded-2xl bg-white/70 p-3 text-xs leading-relaxed text-emerald-950">
-      <p className="font-medium">Dados de mercado por {order.quoteSource ?? "CoinGecko API"}.</p>
-      {order.quoteBrlPerToken !== undefined && (
-        <p>
-          Cotação registrada: 1 {order.paymentToken} ≈ {formatBrlUnit(order.quoteBrlPerToken)}.
-        </p>
-      )}
-      {order.quoteAt !== undefined && <p>Data da cotação: {formatDateTime(order.quoteAt)}.</p>}
-      {order.quoteEndpoint ? (
-        <p className="break-all">
-          Endpoint da cotação: <code>{endpointForDisplay(order.quoteEndpoint)}</code>
-        </p>
-      ) : (
-        <p>Fonte da cotação: {order.quoteSource ?? "CoinGecko"}.</p>
-      )}
+    <div className="space-y-3 rounded-2xl bg-white/70 p-3 text-xs leading-relaxed text-emerald-950">
+      <CoinGeckoAttribution source={order.quoteSource} />
+      <QuoteMarketCheck order={order} />
+      <details className="rounded-2xl border border-emerald-900/10 bg-white/60 px-3 py-2">
+        <summary className="cursor-pointer font-medium select-none">Auditoria da cotação</summary>
+        <div className="mt-2 space-y-1">
+          {order.quoteBrlPerToken !== undefined && (
+            <p>
+              Cotação registrada: 1 {order.paymentToken} ≈ {formatBrlUnit(order.quoteBrlPerToken)}.
+            </p>
+          )}
+          {order.quoteAt !== undefined && <p>Data da cotação: {formatDateTime(order.quoteAt)}.</p>}
+          <p>Fonte registrada no pedido: {order.quoteSource ?? "CoinGecko API"}.</p>
+          {order.quoteEndpoint && (
+            <p className="break-all">
+              Endpoint da cotação: <code>{endpointForDisplay(order.quoteEndpoint)}</code>
+            </p>
+          )}
+        </div>
+      </details>
     </div>
   );
 }
@@ -576,7 +656,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
                   {order.quoteBrlPerToken !== undefined && (
                     <p className="text-muted-foreground mt-1 text-xs">
                       1 {order.paymentToken} ≈ {formatBrlUnit(order.quoteBrlPerToken)}
-                      {order.quoteAt ? ` · cotação de ${formatDateTime(order.quoteAt)}` : ""} · dados por {order.quoteSource ?? "CoinGecko"}
+                      {order.quoteAt ? ` · cotação de ${formatDateTime(order.quoteAt)}` : ""}
                     </p>
                   )}
                   {order.quoteStale && <p className="mt-1 text-xs text-amber-800">A fonte de mercado oscilou e usamos a cotação recente registrada; o valor deste checkout segue fixo e é conferido onchain.</p>}
@@ -617,6 +697,8 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
                   </p>
                   <p className="mt-2">O valor em cripto fica fixo até este checkout expirar, mesmo se o mercado oscilar.</p>
                 </div>
+
+                <QuoteAttribution order={order} />
 
                 {order.paymentError && (
                   <p className="rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm leading-relaxed text-amber-950" role="alert">

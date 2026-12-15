@@ -60,6 +60,10 @@ export const commerceTables = {
     endpoint: v.string(),
     sourceLabel: v.optional(v.string()),
     stale: v.optional(v.boolean()),
+    marketAt: v.optional(v.number()),
+    volume24hUsd: v.optional(v.number()),
+    reserveUsd: v.optional(v.number()),
+    priceChange24hPct: v.optional(v.number()),
   }).index("by_key", ["key"]),
 
   // Pedido/checkout. O pagamento nunca é confirmado por declaração do cliente: só verifyPayment
@@ -106,6 +110,12 @@ export const commerceTables = {
     quoteSource: v.optional(v.string()),
     quoteEndpoint: v.optional(v.string()),
     quoteStale: v.optional(v.boolean()),
+    quoteMarketAt: v.optional(v.number()),
+    quoteVolume24hUsd: v.optional(v.number()),
+    quoteReserveUsd: v.optional(v.number()),
+    quotePriceChange24hPct: v.optional(v.number()),
+    quoteMarketStatus: v.optional(v.union(v.literal("verificado"), v.literal("atencao"), v.literal("parcial"))),
+    quoteMarketSummary: v.optional(v.string()),
     paymentUrl: v.optional(v.string()),
     signature: v.optional(v.string()),
     paidAt: v.optional(v.number()),
@@ -172,6 +182,9 @@ export const commerceTables = {
     visitor: v.optional(v.string()),
     content: v.string(),
     status: v.union(v.literal("gerando"), v.literal("ok"), v.literal("erro")),
+    checkoutItemId: v.optional(v.id("catalogItems")),
+    checkoutQuantity: v.optional(v.number()),
+    checkoutChargeType: v.optional(v.union(v.literal("total"), v.literal("sinal"))),
     createdAt: v.number(),
   })
     .index("by_conversation_created", ["conversationId", "createdAt"])

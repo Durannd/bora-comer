@@ -9,8 +9,17 @@ export type CoinGeckoPrice = {
   rate: number;
   usdRate?: number;
   lastUpdatedAt?: number;
+  marketAt?: number;
+  volume24hUsd?: number;
+  reserveUsd?: number;
+  priceChange24hPct?: number;
   endpoint: string;
   sourceLabel?: string;
+};
+
+export type PaymentMarketCheck = {
+  status: "verificado" | "atencao" | "parcial";
+  summary: string;
 };
 
 export type TokenQuote = {
@@ -31,6 +40,7 @@ const FRANKFURTER_USD_BRL = "https://api.frankfurter.dev/v1/latest?base=USD&symb
 const WRAPPED_SOLANA = "So11111111111111111111111111111111111111112";
 const USDC_MAINNET = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const MEMORY_TTL_MS = 20_000;
+const ONCHAIN_MARKET_PARAMS = "include_24hr_price_change=true&include_24hr_vol=true&include_total_reserve_in_usd=true";
 const MAX_PRICE_AGE_MS = 120_000;
 const memoryCache = new Map<string, { value: TokenQuote; cachedAt: number }>();
 
@@ -47,6 +57,45 @@ function authHeaders(): Record<string, string> {
   const key = process.env.COINGECKO_API_KEY;
   if (!key) return {};
   return keyType() === "demo" ? { "x-cg-demo-api-key": key } : { "x-cg-pro-api-key": key };
+}
+
+function metric(map: Record<string, string | number> | undefined, key: string, allowNegative = false): number | undefined {
+  const raw = map?.[key];
+  const value = typeof raw === "string" ? Number(raw) : raw;
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  if (!allowNegative && value < 0) return undefined;
+  return value;
+}
+
+function marketFacts(
+  attributes:
+    | {
+        total_reserve_in_usd?: Record<string, string | number>;
+        h24_volume_usd?: Record<string, string | number>;
+        h24_price_change_percentage?: Record<string, string | number>;
+        last_trade_timestamp?: Record<string, number>;
+      }
+    | undefined,
+  address: string,
+): Pick<CoinGeckoPrice, "volume24hUsd" | "reserveUsd" | "priceChange24hPct" | "marketAt"> {
+  const lastTrade = attributes?.last_trade_timestamp?.[address];
+  return {
+    volume24hUsd: metric(attributes?.h24_volume_usd, address),
+    reserveUsd: metric(attributes?.total_reserve_in_usd, address),
+    priceChange24hPct: metric(attributes?.h24_price_change_percentage, address, true),
+    marketAt: typeof lastTrade === "number" && Number.isFinite(lastTrade) ? lastTrade * 1000 : undefined,
+  };
+}
+
+export function assessPaymentMarket(token: PaymentToken, facts: Pick<CoinGeckoPrice, "volume24hUsd" | "reserveUsd" | "priceChange24hPct">): PaymentMarketCheck {
+  const problems: string[] = [];
+  if (facts.reserveUsd !== undefined && facts.reserveUsd < 250_000) problems.push("liquidez reportada abaixo de US$ 250 mil");
+  if (facts.volume24hUsd !== undefined && facts.volume24hUsd < 50_000) problems.push("volume de 24h abaixo de US$ 50 mil");
+  if (facts.priceChange24hPct !== undefined && Math.abs(facts.priceChange24hPct) >= 8) problems.push(`variação de 24h elevada em ${token} (${facts.priceChange24hPct.toFixed(1)}%)`);
+  if (problems.length) return { status: "atencao", summary: `Atenção de mercado: ${problems.join("; ")}.` };
+  const complete = facts.reserveUsd !== undefined && facts.volume24hUsd !== undefined && facts.priceChange24hPct !== undefined;
+  if (!complete) return { status: "parcial", summary: "Cotação válida, mas liquidez/volume de mercado não vieram completos nesta fonte." };
+  return { status: "verificado", summary: "Mercado verificado: liquidez, volume e movimento de 24h dentro dos limites do checkout." };
 }
 
 async function simplePrice(id: "solana" | "usd-coin", timeoutMs = 10000): Promise<CoinGeckoPrice> {
@@ -128,6 +177,10 @@ type GeckoTerminalSimplePrice = {
   data?: {
     attributes?: {
       token_prices?: Record<string, string | number>;
+      total_reserve_in_usd?: Record<string, string | number>;
+      h24_volume_usd?: Record<string, string | number>;
+      h24_price_change_percentage?: Record<string, string | number>;
+      last_trade_timestamp?: Record<string, number>;
     };
   };
 };
@@ -154,16 +207,19 @@ async function usdBrlFallbackRate(timeoutMs: number): Promise<{ rate: number; en
 
 async function publicFallbackPrice(token: PaymentToken, timeoutMs: number): Promise<CoinGeckoPrice> {
   const address = token === "SOL" ? WRAPPED_SOLANA : USDC_MAINNET;
-  const tokenEndpoint = `${GECKOTERMINAL_BASE}/simple/networks/solana/token_price/${address}`;
+  const tokenEndpoint = `${GECKOTERMINAL_BASE}/simple/networks/solana/token_price/${address}?${ONCHAIN_MARKET_PARAMS}`;
   const [tokenData, fx] = await Promise.all([fetchJson<GeckoTerminalSimplePrice>(tokenEndpoint, timeoutMs), usdBrlFallbackRate(timeoutMs)]);
   const rawUsd = tokenData.data?.attributes?.token_prices?.[address];
   const tokenUsd = typeof rawUsd === "string" ? Number(rawUsd) : rawUsd;
   if (typeof tokenUsd !== "number" || !Number.isFinite(tokenUsd) || tokenUsd <= 0) throw new Error("GeckoTerminal sem preço válido");
+  const market = marketFacts(tokenData.data?.attributes, address);
   return {
     id: token === "SOL" ? "solana" : "usd-coin",
     currency: "brl",
     rate: tokenUsd * fx.rate,
     usdRate: tokenUsd,
+    ...market,
+    lastUpdatedAt: market.marketAt,
     endpoint: `${tokenEndpoint} | fx:${fx.endpoint}`,
     sourceLabel: `GeckoTerminal/CoinGecko + ${fx.sourceLabel}`,
   };
@@ -179,7 +235,7 @@ export async function paymentPriceBrl(token: PaymentToken, timeoutMs = 10000): P
   const address = token === "SOL" ? WRAPPED_SOLANA : USDC_MAINNET;
   const onchainEndpoint =
     `${baseUrl()}/onchain/simple/networks/solana/token_price/${address}` +
-    "?include_24hr_price_change=true&include_24hr_vol=true&include_total_reserve_in_usd=true";
+    `?${ONCHAIN_MARKET_PARAMS}`;
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -209,7 +265,8 @@ export async function paymentPriceBrl(token: PaymentToken, timeoutMs = 10000): P
       rate: tokenUsd * brlPerUsd,
       usdRate: tokenUsd,
       lastUpdatedAt: updatedCandidates.length ? Math.min(...updatedCandidates) : undefined,
-      endpoint: onchainEndpoint,
+      ...marketFacts(attrs, address),
+      endpoint: `${onchainEndpoint} | fx:${pair.endpoint}`,
     };
   } catch {
     try {

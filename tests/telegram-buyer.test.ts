@@ -163,6 +163,15 @@ describe("telegram · comprador público", () => {
     await drain(t);
     expect(await t.run((ctx) => ctx.db.query("salesOrders").collect())).toHaveLength(1);
     expect(String(buyerMessages(calls).at(-1)?.body.text)).toContain("já tem este pedido aberto");
+
+    // Se o comprador muda o pedido antes de pagar, a última sugestão manda: não reabrimos o carrinho antigo.
+    await post(t, message(BUYER_TG, { text: "quero 2 molho" }));
+    await drain(t);
+    await post(t, callback(BUYER_TG, "tb:confirm"));
+    await drain(t);
+    const changed = await t.run((ctx) => ctx.db.query("salesOrders").collect());
+    expect(changed).toHaveLength(2);
+    expect(changed.map((order) => order.quantity).sort()).toEqual([1, 2]);
   });
 
   it("comprador sem deep link continua fora do copiloto; /sair encerra só a conversa da loja", async () => {

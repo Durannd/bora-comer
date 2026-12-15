@@ -257,10 +257,12 @@ const fold = (text: string) =>
 
 const isBuyerConfirmation = (text: string) => /^(confirmar|confirmo|pode confirmar|confirmar e pagar)$/.test(fold(text));
 
-const buyerWelcome = (businessName: string, checkoutEnabled: boolean) =>
-  checkoutEnabled
+const buyerWelcome = (businessName: string, checkoutEnabled: boolean, linked = false) => {
+  const base = checkoutEnabled
     ? `Você está falando com o agente de *${businessName}*. Me diga o que quer, por exemplo: “quero 1 molho”. Eu confirmo o pedido aqui e te mando o link seguro de pagamento.`
     : `Você está falando com o agente de *${businessName}*. Posso responder cardápio, horário, endereço e disponibilidade confirmados. Esta vitrine não cobra online.`;
+  return linked ? `${base}\n\nEste chat está no modo comprador da loja; para voltar ao seu copiloto, envie /sair.` : base;
+};
 
 async function confirmBuyerCheckout(ctx: ActionCtx, reply: (...m: OutMsg[]) => Promise<SendResult>, tgUserId: string): Promise<void> {
   const out = await ctx.runAction(internal.salesAgent.confirmTelegramCheckout, { tgUserId });
@@ -324,7 +326,7 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
   if (buyerSlug) {
     try {
       const started = await ctx.runMutation(internal.salesAgent.startTelegramBuyer, { slug: buyerSlug, tgUserId: to });
-      await reply({ kind: "text", text: buyerWelcome(started.businessName, started.checkoutEnabled), removeKeyboard: true });
+      await reply({ kind: "text", text: buyerWelcome(started.businessName, started.checkoutEnabled, linked), removeKeyboard: true });
     } catch (error) {
       await reply({ kind: "text", text: error instanceof ConvexError ? String(error.data) : "Esta loja não está disponível agora." });
     }
@@ -339,7 +341,7 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
       return true;
     }
     if (cmd) {
-      await reply({ kind: "text", text: buyerWelcome(buyer.businessName, buyer.checkoutEnabled) });
+      await reply({ kind: "text", text: buyerWelcome(buyer.businessName, buyer.checkoutEnabled, linked) });
       return true;
     }
     const text = event.payload.text?.trim() ?? "";

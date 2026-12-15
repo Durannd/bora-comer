@@ -628,7 +628,8 @@ export const startTelegramBuyer = internalMutation({
     const existing = await ctx.db
       .query("telegramBuyerSessions")
       .withIndex("by_user", (q) => q.eq("tgUserId", tgUserId))
-      .unique();
+      .order("desc")
+      .first();
     if (existing?.status === "ativa") {
       const conversation = await ctx.db.get(existing.conversationId);
       if (conversation && existing.businessId === business._id && conversation.businessId === business._id && conversation.status === "ativa") {
@@ -676,7 +677,8 @@ export const telegramBuyerContext = internalQuery({
     const row = await ctx.db
       .query("telegramBuyerSessions")
       .withIndex("by_user", (q) => q.eq("tgUserId", tgUserId))
-      .unique();
+      .order("desc")
+      .first();
     if (!row || row.status !== "ativa") return null;
     const [conversation, business] = await Promise.all([ctx.db.get(row.conversationId), ctx.db.get(row.businessId)]);
     if (!conversation || !business || conversation.businessId !== business._id || conversation.status !== "ativa" || !business.storeActive) return null;
@@ -697,14 +699,17 @@ export const closeTelegramBuyer = internalMutation({
   handler: async (ctx, args) => {
     const tgUserId = cleanTelegramUserId(args.tgUserId);
     if (!tgUserId) return false;
-    const row = await ctx.db
+    const rows = await ctx.db
       .query("telegramBuyerSessions")
       .withIndex("by_user", (q) => q.eq("tgUserId", tgUserId))
-      .unique();
-    if (!row || row.status !== "ativa") return false;
+      .collect();
+    const active = rows.filter((row) => row.status === "ativa");
+    if (!active.length) return false;
     const now = Date.now();
-    await ctx.db.patch(row._id, { status: "encerrada", updatedAt: now });
-    await ctx.db.patch(row.conversationId, { status: "encerrada", updatedAt: now });
+    for (const row of active) {
+      await ctx.db.patch(row._id, { status: "encerrada", updatedAt: now });
+      await ctx.db.patch(row.conversationId, { status: "encerrada", updatedAt: now });
+    }
     return true;
   },
 });
@@ -728,7 +733,16 @@ export const orderState = internalQuery({
   args: { orderId: v.id("salesOrders") },
   handler: async (ctx, { orderId }) => {
     const order = await ctx.db.get(orderId);
-    return order ? { status: order.status, code: order.code, expiresAt: order.expiresAt } : null;
+    if (!order) return null;
+    const item = order.catalogItemId ? await ctx.db.get(order.catalogItemId) : null;
+    return {
+      status: order.status,
+      code: order.code,
+      expiresAt: order.expiresAt,
+      itemPublicId: item?.publicId ?? null,
+      quantity: order.quantity,
+      chargeType: order.chargeType,
+    };
   },
 });
 
@@ -764,13 +778,22 @@ export const confirmTelegramCheckout = internalAction({
   handler: async (ctx, args): Promise<{ ok: true; url: string; code: string; reused?: boolean } | { ok: false; error: string }> => {
     const buyer = await ctx.runQuery(internal.salesAgent.telegramBuyerContext, { tgUserId: args.tgUserId });
     if (!buyer) return { ok: false as const, error: "Abra o link da loja no Telegram para começar." };
-    if (buyer.checkoutOrderId) {
-      const existing = await ctx.runQuery(internal.salesAgent.orderState, { orderId: buyer.checkoutOrderId });
-      if (existing && (existing.status === "cotando" || existing.status === "pendente") && existing.expiresAt > Date.now())
-        return { ok: true as const, url: checkoutUrl(existing.code), code: existing.code, reused: true };
-    }
     const conversation = (await ctx.runQuery(internal.salesAgent.publicConversation, { sessionToken: buyer.sessionToken })) as BuyerPublicConversation | null;
     const suggested = conversation?.messages.slice().reverse().find((message) => message.role === "assistant" && message.checkout)?.checkout;
+    if (buyer.checkoutOrderId) {
+      const existing = await ctx.runQuery(internal.salesAgent.orderState, { orderId: buyer.checkoutOrderId });
+      const sameSuggestion =
+        existing && suggested
+          ? existing.itemPublicId === suggested.itemId && existing.quantity === suggested.quantity && existing.chargeType === suggested.chargeType
+          : Boolean(existing);
+      if (
+        existing &&
+        sameSuggestion &&
+        (existing.status === "cotando" || existing.status === "pendente") &&
+        existing.expiresAt > Date.now()
+      )
+        return { ok: true as const, url: checkoutUrl(existing.code), code: existing.code, reused: true };
+    }
     if (!suggested) return { ok: false as const, error: "Primeiro me diga o que você quer, por exemplo: “quero 1 molho”." };
     const created = await ctx.runAction(internal.close.createPublicCheckout, {
       slug: buyer.storeSlug,

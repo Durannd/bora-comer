@@ -33,17 +33,18 @@ A dor não é “aceitar cripto”. É perder venda por demora/follow-up e não 
 1. Abra a vitrine: https://ravi-social.vercel.app/loja/bora-comer
 2. No assistente do comprador, envie **“quero 2 batatas”**. O agente monta um cartão de pedido usando o catálogo vivo; confirme no botão para criar o checkout.
 3. No checkout, veja o QR Solana Pay, cotação BRL → SOL/USDC, timestamp, liquidez/volume/variação 24h quando disponíveis, endpoint auditável e atribuição CoinGecko/GeckoTerminal. Não é preciso pagar para inspecionar esse fluxo.
-4. Para ver o estado final sem pagar, abra um recibo real já confirmado em devnet: https://ravi-social.vercel.app/checkout/BP2As2VKLqZ2nf7U
+4. Para ver o estado final sem pagar, abra um recibo real já confirmado em devnet por uma venda iniciada na conversa: https://ravi-social.vercel.app/checkout/5TnpA2mVGjE9fF00
 5. Opcional: teste o pagamento com uma carteira Solana em **devnet** e SOL de faucet. Nunca envie ativos reais; a demo está em devnet. Depois entre em “Ver a demo” no app e abra `/vendas` para ver estoque, receita e atribuição.
 
 ### Demo, telas e prova onchain
 
-- [Vídeo demo de 29 segundos, sem áudio e com legendas](docs/hackathon/ravi-close-demo.mp4)
-- Transação real de teste na Solana devnet: [`5H3EawBX3VC1dqpRLyRkGhZnyEWyukamWzMu7aK7Z2EKXZrkxKLwhbedEtBEN8Rqa5uhuL622sRqdkJLG68juYWt`](https://explorer.solana.com/tx/5H3EawBX3VC1dqpRLyRkGhZnyEWyukamWzMu7aK7Z2EKXZrkxKLwhbedEtBEN8Rqa5uhuL622sRqdkJLG68juYWt?cluster=devnet) — checkout de R$ 5,00 convertido para 0,015063382 SOL e confirmado pelo backend antes de marcar `pago`.
+- [Vídeo demo sem áudio e com legendas](docs/hackathon/ravi-close-demo.mp4)
+- Prova principal da jornada conversacional: [`35ChiMwnQWpj8ZCfwjXdiT5qQ9K2gdLDtc9DsLdim1jb5B2JhCjR2hA5NsQ7mqLZpWyWDb5EdpgPstmWEWTyCwYo`](https://explorer.solana.com/tx/35ChiMwnQWpj8ZCfwjXdiT5qQ9K2gdLDtc9DsLdim1jb5B2JhCjR2hA5NsQ7mqLZpWyWDb5EdpgPstmWEWTyCwYo?cluster=devnet) — “quero 2 molhos” virou checkout de R$ 10,00, com 0,031033478 SOL validado onchain, estoque decrementado de 39 para 37 e receita atribuída ao canal `conversa`.
+- Transação anterior da vitrine direta: [`5H3EawBX3VC1dqpRLyRkGhZnyEWyukamWzMu7aK7Z2EKXZrkxKLwhbedEtBEN8Rqa5uhuL622sRqdkJLG68juYWt`](https://explorer.solana.com/tx/5H3EawBX3VC1dqpRLyRkGhZnyEWyukamWzMu7aK7Z2EKXZrkxKLwhbedEtBEN8Rqa5uhuL622sRqdkJLG68juYWt?cluster=devnet) — checkout de R$ 5,00 convertido para 0,015063382 SOL e confirmado pelo backend antes de marcar `pago`.
 
-| Vitrine e catálogo vivo | Checkout Solana Pay |
-|---|---|
-| ![Vitrine pública do Ravi Close](docs/hackathon/ravi-close-vitrine.png) | ![Checkout com QR Solana Pay e atribuição CoinGecko](docs/hackathon/ravi-close-checkout.png) |
+| Vitrine e catálogo vivo | Agente montando pedido | Recibo com market check |
+|---|---|---|
+| ![Vitrine pública do Ravi Close](docs/hackathon/ravi-close-vitrine.png) | ![Conversa com cartão de pedido sugerido](docs/hackathon/ravi-close-conversa.png) | ![Recibo pago com market check e atribuição CoinGecko](docs/hackathon/ravi-close-checkout.png) |
 
 | Painel do dono | Mobile |
 |---|---|
@@ -51,7 +52,7 @@ A dor não é “aceitar cripto”. É perder venda por demora/follow-up e não 
 
 ### How the CoinGecko API is used / Como a CoinGecko API é usada
 
-- `onchain/simple/networks/solana/token_price/{address}` para preço de SOL wrapper/USDC em pools Solana, pedindo também liquidez/reserve, volume 24h, variação 24h e último trade.
+- `onchain/simple/networks/solana/token_price/{address}` para preço de SOL wrapper/USDC em pools Solana, pedindo também liquidez/reserve, volume 24h e variação 24h.
 - O checkout transforma esses dados em um market check operacional: ele mostra se a profundidade veio completa, se há atenção de liquidez/volume/volatilidade e quando o dado foi atualizado.
 - `simple/price` para `solana,usd-coin` em `usd,brl`, usado como câmbio de referência BRL e fallback; se a API pública estiver saturada, GeckoTerminal/CoinGecko segue como fonte do ativo e o câmbio usado fica identificado no pedido.
 - Chaves Demo/Pro ficam somente no Convex (`COINGECKO_API_KEY`, `COINGECKO_KEY_TYPE`), nunca no navegador nem no repositório.

@@ -259,6 +259,8 @@ function QuoteMarketCheck({ order }: { order: PublicOrder }) {
   if (!order.quoteMarketStatus && !hasMetrics) return null;
   const view = marketStatusView(order.quoteMarketStatus);
   const Icon = view.tone === "warning" ? AlertTriangle : ShieldCheck;
+  const freshnessAt = order.quoteMarketAt ?? order.quoteAt;
+  const freshnessLabel = order.quoteMarketAt !== undefined ? "Último dado de mercado" : "Cotação registrada";
   return (
     <div className={cn("rounded-2xl border p-3 text-xs leading-relaxed", view.className)}>
       <div className="flex items-start gap-2">
@@ -287,7 +289,11 @@ function QuoteMarketCheck({ order }: { order: PublicOrder }) {
           </div>
         </dl>
       )}
-      {order.quoteMarketAt !== undefined && <p className="mt-2 opacity-80">Último dado de mercado: {formatDateTime(order.quoteMarketAt)}.</p>}
+      {freshnessAt !== undefined && (
+        <p className="mt-2 opacity-80">
+          {freshnessLabel}: {formatDateTime(freshnessAt)}.
+        </p>
+      )}
     </div>
   );
 }

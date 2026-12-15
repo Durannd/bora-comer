@@ -10,8 +10,8 @@
 - **Projeto existente?** Sim. A feature nova construída a partir de 1º/12/2026 é o **Ravi Close**: catálogo vivo, agente comprador, vitrine pública, checkout Solana Pay, cotação CoinGecko, confirmação onchain, recibo e painel de atribuição.
 - **Repositório:** https://github.com/Durannd/bora-comer — branch `main` publicada com o Ravi Close e a rodada final de QA/hardening.
 - **App/demo:** https://ravi-social.vercel.app — vitrine direta: https://ravi-social.vercel.app/loja/bora-comer
-- **Vídeo:** `docs/hackathon/ravi-close-demo.mp4` (29s, sem áudio, com legendas). Subir em YouTube/Loom/X e colar o link público.
-- **Prova onchain devnet:** https://explorer.solana.com/tx/5H3EawBX3VC1dqpRLyRkGhZnyEWyukamWzMu7aK7Z2EKXZrkxKLwhbedEtBEN8Rqa5uhuL622sRqdkJLG68juYWt?cluster=devnet — pagamento real de teste validado pelo backend antes de marcar o pedido como pago.
+- **Vídeo:** `docs/hackathon/ravi-close-demo.mp4` (sem áudio, com legendas em inglês). Subir em YouTube/Loom/X e colar o link público.
+- **Prova onchain devnet:** https://explorer.solana.com/tx/35ChiMwnQWpj8ZCfwjXdiT5qQ9K2gdLDtc9DsLdim1jb5B2JhCjR2hA5NsQ7mqLZpWyWDb5EdpgPstmWEWTyCwYo?cluster=devnet — pagamento real de teste iniciado pela conversa (“quero 2 molhos”), validado pelo backend antes de marcar o pedido como pago. Recibo público: https://ravi-social.vercel.app/checkout/5TnpA2mVGjE9fF00
 
 ## Short answer for “what does it do?”
 
@@ -37,7 +37,7 @@ Arquivos principais: `convex/lib/solana.ts`, `convex/close.ts`, `app/checkout/[c
 
 CoinGecko API is the market-data and risk layer behind every checkout, not a decorative integration:
 
-- the flow prefers `onchain/simple/networks/solana/token_price/{address}` for wrapped SOL/USDC prices in Solana pools, requesting liquidity/reserve, 24h volume, 24h price movement and last-trade timestamp;
+- the flow prefers `onchain/simple/networks/solana/token_price/{address}` for wrapped SOL/USDC prices in Solana pools, requesting liquidity/reserve, 24h volume and 24h price movement;
 - checkout turns those facts into a deterministic market check: incomplete market depth is labeled partial, weak liquidity/volume or high 24h movement is labeled attention, and healthy quotes are labeled verified;
 - `simple/price` in `solana,usd-coin` with `usd,brl` provides the BRL reference rate and fallback; when the public API is saturated, GeckoTerminal/CoinGecko remains the asset-price source and the FX source used is identified on the order;
 - Demo/Pro keys stay only in Convex (`COINGECKO_API_KEY`, `COINGECKO_KEY_TYPE`);
@@ -54,7 +54,7 @@ The agent does real work rather than merely answering text:
 1. keeps commercial facts current from owner-confirmed statements (“the vegetarian burger sold out”, “the fries price dropped to 15”);
 2. answers buyers using only the live catalog;
 3. blocks responses with invented prices/availability;
-4. understands explicit intent (“I want 2 portions”) and prepares a checkout card; the order is created only after the buyer clicks and passes deterministic stock/rate-limit validation;
+4. understands explicit intent in Portuguese or simple English (“quero 2 batatas” / “I want 2 batatas”) and prepares a checkout card; the order is created only after the buyer clicks and passes deterministic stock/rate-limit validation;
 5. uses CoinGecko market data to price the checkout and expose liquidity/volume/volatility conditions;
 6. confirms payment onchain and updates inventory, receipt and attribution.
 
@@ -65,7 +65,8 @@ The demo contains “Burger vegetariano” as sold out. In the video, the buyer 
 ## Screenshots
 
 - `docs/hackathon/ravi-close-vitrine.png`
-- `docs/hackathon/ravi-close-checkout.png` — inclui market check e “Powered by CoinGecko API”
+- `docs/hackathon/ravi-close-conversa.png` — agente montando cartão de pedido antes do checkout
+- `docs/hackathon/ravi-close-checkout.png` — recibo pago com market check e “Powered by CoinGecko API”
 - `docs/hackathon/ravi-close-dono.png` — painel com estoque/atribuição
 - `docs/hackathon/ravi-close-mobile.png`
 

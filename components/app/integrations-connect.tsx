@@ -69,7 +69,7 @@ const CARDS: Array<{
     what: "Comentários dos clientes e publicação real, dentro das permissões que a Meta conceder.",
     secretLabel: "Token de acesso do Instagram (Meta Business)",
     help: "Use “Conectar com Instagram” quando ele aparecer. Se não aparecer, a equipe ainda não configurou o app da Meta; o token manual continua disponível.",
-    tech: "Unified Login é o fluxo atual para apps Meta novos: as permissões ficam na configuração (config_id) e o token é de sistema do portfólio do cliente. Apps antigos podem usar Instagram Login com escopos instagram_business_*; os dois tokens ficam cifrados no servidor. Não prometemos insights por esta conexão. Para clientes fora do app, a Meta pode exigir acesso avançado/App Review. Também aceita token manual (IGAA… ou token da Graph API).",
+    tech: "Unified Login é o fluxo atual para apps Meta novos: as permissões ficam na configuração (config_id) e o token é de sistema do portfólio do cliente. A Meta sempre inclui instagram_basic e instagram_manage_messages nessa configuração; o Ravi não usa DM. Remova permissões de anúncios e só adicione insights se precisar. Apps antigos podem usar Instagram Login com escopos instagram_business_*; os dois tokens ficam cifrados no servidor. Para clientes fora do app, a Meta pode exigir acesso avançado/App Review. Também aceita token manual (IGAA… ou token da Graph API).",
     fields: [{ key: "igUserId", label: "ID da conta do Instagram", placeholder: "17841400000000000" }],
     syncs: [{ provider: "instagram", label: "Comentários" }],
   },
@@ -385,6 +385,7 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
               {startingOAuth ? <Loader2 className="animate-spin" /> : <KeyRound />} Conectar com Instagram
             </Button>
             <p className="text-muted-foreground mt-2 text-xs">Abre a autorização oficial da Meta. Você entra com Instagram ou Facebook, escolhe a conta e volta para cá.</p>
+            <p className="text-muted-foreground mt-1 text-xs">A Meta exige a permissão técnica de mensagens diretas neste login. O Ravi não lê nem responde essas mensagens.</p>
           </div>
           <details className="rounded-lg border border-dashed p-3">
             <summary className="text-foreground/80 flex min-h-11 cursor-pointer items-center text-xs font-medium sm:min-h-0">

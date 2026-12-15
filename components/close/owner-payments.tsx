@@ -328,7 +328,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                         </span>
                       </p>
                       <p className="text-muted-foreground mt-1 text-xs">
-                        {wallet.connectedBy === "wallet" ? "Conectada pela carteira" : "Carteira conectada manualmente"} · atualizada em{" "}
+                        {wallet.connectedBy === "wallet" ? "Conectada com assinatura" : "Endereço registrado manualmente; confirme que é seu"} · atualização em{" "}
                         {formatDateTime(wallet.updatedAt)}
                       </p>
                     </>
@@ -513,7 +513,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
             </div>
             {paymentToken === "SOL" && (
               <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-                SOL muda de preço. A página de pagamento trava a cotação no momento do pedido, mas o valor em reais depois do recebimento pode subir ou cair.
+                SOL muda de preço. O valor em SOL fica fixo por alguns minutos depois que o pedido é criado; depois do recebimento, o valor em reais pode subir ou cair.
               </p>
             )}
 

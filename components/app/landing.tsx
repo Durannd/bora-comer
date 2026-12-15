@@ -7,6 +7,7 @@ import {
   Globe,
   MessageCircle,
   Send,
+  ShoppingBag,
   Star,
   UserRound,
 } from "lucide-react";
@@ -62,7 +63,7 @@ export function Landing() {
               Social media e influencer do seu negócio, numa plataforma só.
             </h1>
             <p className={cn("text-muted-foreground mt-6 max-w-xl text-base sm:text-lg", s.rise)} style={{ "--delay": "120ms" } as CSSProperties}>
-              O Ravi cria os posts com as suas fotos, deixa pronta a resposta de cada avaliação e publica no Instagram. Você pede por mensagem e dá o ok.
+              O Ravi cria os posts com as suas fotos, deixa pronta a resposta de cada avaliação, publica no Instagram e ajuda o cliente a fechar pedido na vitrine. Você pede por mensagem e dá o ok.
             </p>
             <div className={cn("mt-8", s.rise)} style={{ "--delay": "220ms" } as CSSProperties}>
               <LandingCta where="topo" describedBy="demo-nota" />
@@ -90,8 +91,8 @@ export function Landing() {
         </h2>
         <div className={s.plainBody}>
           <p className="text-lg leading-relaxed sm:text-2xl sm:leading-relaxed">
-            O Ravi é um social media com IA para o pequeno negócio. Ele lê as avaliações, escreve as respostas, cria os posts e publica no
-            Instagram.
+            O Ravi é um social media com IA para o pequeno negócio. Ele lê as avaliações, responde clientes, cria os posts, publica no
+            Instagram e mostra qual ação virou pedido.
           </p>
           <div className={s.facts}>
             {FACTS.map((f) => (
@@ -548,6 +549,7 @@ const FEATURES: { icon: typeof Star; title: string; body: string; wide?: 2 | 3 }
   { icon: Send, title: "Comande pelo Telegram ou WhatsApp", body: "Mande a foto ou um pedido simples. A resposta volta pronta para aprovar." },
   { icon: UserRound, title: "Um personagem para a marca", body: "Um rosto que aparece nos vídeos e fala do seu jeito." },
   { icon: Download, title: "Baixe para Status e TikTok", body: "Vídeo e imagem no formato certo, prontos para postar onde quiser." },
+  { icon: ShoppingBag, title: "Vitrine que vira pedido", body: "O cliente pergunta, escolhe e paga por um link. Você vê qual post ou conversa gerou a venda." },
   { icon: Star, title: "Avaliações com resposta pronta", body: "Google e redes num lugar só. Um toque copia a resposta e abre o Google ou o iFood. Você cola." },
   {
     icon: Globe,
@@ -566,7 +568,7 @@ const NAV = [
 const FACTS = [
   { term: "Para quem", text: "Restaurante, salão, barbearia, pet shop, loja. Todo comércio de bairro sem equipe de marketing." },
   { term: "O que você faz", text: "Manda a foto ou o pedido pelo Telegram ou WhatsApp. Lê a prévia e dá o ok." },
-  { term: "O que você ganha", text: "Posts toda semana e nenhuma avaliação esquecida, sem contratar uma agência." },
+  { term: "O que você ganha", text: "Posts toda semana, avaliações respondidas e pedidos rastreados até a campanha, sem contratar uma agência." },
 ];
 
 const NUMBERS = [

@@ -100,7 +100,7 @@ function SignInForm({ linkFailed, linkEmail }: { linkFailed: boolean; linkEmail:
         </div>
         <h1 className="font-display mb-2 text-3xl tracking-tight">Entrar</h1>
         <p className="text-muted-foreground mb-6 text-sm">
-          O Ravi cuida do marketing do seu negócio com as suas fotos e o seu jeito.
+          O Ravi cuida do marketing com as suas fotos e mostra qual conversa virou pedido.
         </p>
 
         <section className="bg-card mb-4 rounded-2xl border p-5">

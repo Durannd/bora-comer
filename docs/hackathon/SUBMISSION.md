@@ -10,8 +10,9 @@
 - **Projeto existente?** Sim. A feature nova construída a partir de 1º/12/2026 é o **Ravi Close**: catálogo vivo, agente comprador, vitrine pública, checkout Solana Pay, cotação CoinGecko, confirmação onchain, recibo e painel de atribuição.
 - **Repositório:** https://github.com/Durannd/bora-comer — branch `main` publicada com o Ravi Close e a rodada final de QA/hardening.
 - **App/demo:** https://ravi-social.vercel.app — vitrine direta: https://ravi-social.vercel.app/loja/bora-comer
-- **Vídeo:** `docs/hackathon/ravi-close-demo.mp4` (sem áudio, com legendas em inglês). Subir em YouTube/Loom/X e colar o link público.
+- **Vídeo:** `docs/hackathon/ravi-close-demo.mp4` (93s, sem áudio, com legendas em inglês). Subir em YouTube/Loom/X e colar o link público.
 - **Prova onchain devnet:** https://explorer.solana.com/tx/35ChiMwnQWpj8ZCfwjXdiT5qQ9K2gdLDtc9DsLdim1jb5B2JhCjR2hA5NsQ7mqLZpWyWDb5EdpgPstmWEWTyCwYo?cluster=devnet — pagamento real de teste iniciado pela conversa (“quero 2 molhos”), validado pelo backend antes de marcar o pedido como pago. Recibo público: https://ravi-social.vercel.app/checkout/5TnpA2mVGjE9fF00
+- **Validação da jornada em produção:** “quero 2 molhos” → cartão do agente → checkout `5TnpA2mVGjE9fF00` → 0,031033478 SOL em devnet → status `pago`; estoque caiu de 39 para 37 e a venda entrou no canal `conversa`. Na cotação registrada: 1 SOL ≈ R$ 322,23; liquidez ≈ US$ 15,6 bi; volume 24h ≈ US$ 1,69 bi; variação 24h ≈ -3,1%; market check `verificado`.
 
 ## Short answer for “what does it do?”
 

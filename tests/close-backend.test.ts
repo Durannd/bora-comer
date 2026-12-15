@@ -159,14 +159,15 @@ describe("Ravi Close backend", () => {
     await t.mutation(internal.close.patchQuote, { orderId: created._id, quoteAttempts: 1, paymentError: "CoinGecko HTTP 429" });
     let raw = await t.query(internal.close.orderRecordByCode, { code: created.code });
     expect(raw?.paymentError).toBe("CoinGecko HTTP 429");
+    const quoteExpiresAt = Date.now() + 600000;
     await t.mutation(internal.close.patchQuote, {
       orderId: created._id,
       status: "pendente",
       amountToken: "0.015",
       quoteBrlPerToken: 333.33,
       quoteAt: Date.now(),
-      quoteExpiresAt: Date.now() + 600000,
-      expiresAt: Date.now() + 600000,
+      quoteExpiresAt,
+      expiresAt: quoteExpiresAt,
       quoteSource: "CoinGecko API",
       quoteEndpoint: "https://api.coingecko.com/api/v3/simple/price",
       paymentUrl: "solana:recipient?amount=0.015",

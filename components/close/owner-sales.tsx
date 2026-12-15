@@ -440,7 +440,10 @@ function OrderCard({
         {buyer && <p className="text-foreground">Comprador: {buyer}</p>}
         {order.amountToken && (
           <p>
-            Valor cotado: {order.amountToken} {order.paymentToken}
+            Valor cotado: {order.amountToken} {order.paymentToken} ·{" "}
+            <a className="font-medium text-emerald-900 underline underline-offset-2" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">
+              Powered by CoinGecko API
+            </a>
           </p>
         )}
         {order.paidAt && <p className="font-medium text-emerald-800">Pagamento confirmado em {formatDateTime(order.paidAt)}</p>}

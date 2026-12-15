@@ -11,7 +11,7 @@
 - **Repositório:** https://github.com/Durannd/bora-comer — branch `main` publicada com o Ravi Close e a rodada final de QA/hardening.
 - **X handles do time:** PREENCHER antes de enviar
 - **App/demo:** https://ravi-social.vercel.app — agente direto: https://ravi-social.vercel.app/agente/bora-comer — vitrine direta: https://ravi-social.vercel.app/loja/bora-comer
-- **Vídeo:** `docs/hackathon/ravi-close-demo.mp4` (127s, sem áudio, com legendas em inglês). Subir em YouTube/Loom/X e colar o link público.
+- **Vídeo:** `docs/hackathon/ravi-close-demo.mp4` (162s, sem áudio, com legendas em inglês). Subir em YouTube/Loom/X e colar o link público.
 - **Prova onchain devnet:** https://explorer.solana.com/tx/52X93iiwa48MM8zg4cUfM3CjDLaa7SqosHqEPKJFgDT2MvtTuCuttMtkcxzsETvYQd7cKfD6Zzhhkh42NbXq2Lo8?cluster=devnet — venda iniciada pela conversa (“quero 1 molho”), validada pelo backend antes de marcar o pedido como pago. Recibo público: https://ravi-social.vercel.app/checkout/EgVOAqyUR5W45dF4
 - **Validação da jornada em produção:** conversa “quero 1 molho” → cartão do agente → checkout `EgVOAqyUR5W45dF4` → 0,015378935 SOL em devnet → status `pago`; estoque caiu de 36 para 35 e a venda entrou no canal `conversa`. A cotação veio da chave Demo da CoinGecko no endpoint onchain simples: 1 SOL ≈ R$ 325,12; liquidez ≈ US$ 15,6 bi; volume 24h ≈ US$ 1,61 bi; variação 24h ≈ -0,55%; diferença da referência agregada ≈ 0,088%; market check `verificado`.
 - **Validação do copiloto em produção:** a pergunta “quanto vendeu pela conversa esse mês?” acionou a ferramenta `vendas_e_atribuicao` e recebeu resposta de receita real atribuída à conversa — R$ 15,00 em 2 vendas confirmadas no momento do teste — sem expor dados pessoais do comprador.

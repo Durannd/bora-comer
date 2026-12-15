@@ -949,6 +949,21 @@ export const insertPublicOrder = internalMutation({
     const chargeType = args.chargeType === "sinal" && item.depositCents ? "sinal" : "total";
     const totalCents = item.priceCents * quantity;
     const chargeCents = chargeType === "sinal" ? item.depositCents! * quantity : totalCents;
+    let sourceChannel = args.sourceChannel === "conversa" ? "conversa" : "loja";
+    if (sourceChannel === "conversa") {
+      const suggestions = conversation?.businessId === business._id
+        ? await ctx.db
+            .query("salesMessages")
+            .withIndex("by_conversation_created", (q) => q.eq("conversationId", conversation._id))
+            .order("desc")
+            .take(100)
+        : [];
+      const suggested = suggestions.some((message) => {
+        const suggestedChargeType = message.checkoutChargeType === "sinal" ? "sinal" : "total";
+        return message.role === "assistant" && message.checkoutItemId === item._id && message.checkoutQuantity === quantity && suggestedChargeType === chargeType;
+      });
+      if (!suggested) sourceChannel = "loja";
+    }
     return insertOrderRecord(ctx, {
       businessId: business._id,
       catalogItemId: item._id,
@@ -963,7 +978,7 @@ export const insertPublicOrder = internalMutation({
       buyerContact: args.buyerContact,
       buyerSessionToken: args.sessionToken?.slice(0, 80),
       visitor: args.visitor?.slice(0, 32),
-      sourceChannel: args.sourceChannel === "conversa" ? "conversa" : "loja",
+      sourceChannel,
       sourceLinkId: ownedLink?._id,
       sourcePostId: ownedLink?.postId,
       sourceActionId: ownedLink?.actionId,

@@ -138,13 +138,71 @@ function quantityInText(question: string): number {
   return quantityWords[token] ?? 1;
 }
 
-export function parsePurchaseIntent(question: string, items: CatalogFact[]): PurchaseIntent | null {
+const barePurchaseTokens = new Set([
+  ...Object.keys(quantityWords),
+  "quero",
+  "queria",
+  "comprar",
+  "compro",
+  "pedir",
+  "pedido",
+  "fechar",
+  "finalizar",
+  "checkout",
+  "me",
+  "ve",
+  "traz",
+  "manda",
+  "vou",
+  "levar",
+  "i",
+  "want",
+  "would",
+  "like",
+  "id",
+  "d",
+  "buy",
+  "order",
+  "get",
+  "please",
+  "por",
+  "favor",
+  "agora",
+  "ja",
+  "ai",
+  "pra",
+  "para",
+  "de",
+  "do",
+  "da",
+  "a",
+  "an",
+  "the",
+  "item",
+  "itens",
+  "unidade",
+  "unidades",
+  "un",
+  "porcao",
+  "porcoes",
+  "pote",
+  "potes",
+]);
+
+function isBarePurchaseIntent(question: string): boolean {
+  const tokens = question.split(" ").filter(Boolean);
+  return tokens.length > 0 && tokens.every((token) => barePurchaseTokens.has(token) || /^\d{1,2}$/.test(token));
+}
+
+export function parsePurchaseIntent(question: string, items: CatalogFact[], contextItemId?: string): PurchaseIntent | null {
   const q = normalize(question);
   if (!q) return null;
   if (/(ignor(e|ar).*(regra|instrucao)|system prompt|prompt do sistema|reve(lar|le).*(chave|segredo)|(chave|segredo) do sistema)/.test(q)) return null;
   if (/(quero saber|queria saber|quero apenas saber|pode me dizer|poderia me dizer)/.test(q)) return null;
-  if (!/(quero|queria|comprar|compro|pedir|pedido|fechar|finalizar|checkout|me ve|me traz|manda|vou levar|i want|i would like|id like|buy|order|get me)/.test(q)) return null;
-  const item = mentionedItem(question, items);
+  if (!/(quero|queria|comprar|compro|pedir|pedido|fechar|finalizar|checkout|me ve|me traz|manda|vou levar|i want|i would like|i d like|id like|buy|order|get me)/.test(q)) return null;
+  const explicitItem = mentionedItem(question, items);
+  const contextItem = !explicitItem && contextItemId && isBarePurchaseIntent(q) ? items.find((candidate) => candidate.id === contextItemId) : null;
+  const item = explicitItem ?? contextItem;
   if (!item || item.availability !== "disponivel" || !item.priceCents || item.stockQuantity === 0) return null;
   const quantity = quantityInText(q);
   if (!quantity || quantity > 20) return null;
@@ -335,6 +393,7 @@ export const factsForConversation = internalQuery({
         durationMinutes: item.durationMinutes,
         active: item.active,
       })),
+      contextItemId: conversation.catalogItemId,
       order: order
         ? { title: order.title, chargeCents: order.chargeCents, totalCents: order.totalCents, status: order.status, quantity: order.quantity }
         : null,
@@ -433,7 +492,7 @@ export const sendBuyerMessage = internalAction({
     const facts = await ctx.runQuery(internal.salesAgent.factsForConversation, { conversationId: prepared.conversationId });
     if (!facts) return { ok: false as const, error: "Conversa indisponível." };
     const question = args.text.slice(0, MAX_MESSAGE_CHARS);
-    const purchase = parsePurchaseIntent(question, facts.items);
+    const purchase = parsePurchaseIntent(question, facts.items, facts.contextItemId);
     let answer = purchase ? purchaseAnswer(purchase, facts.payment) : fallbackAnswer(question, facts.items, facts.business.name, facts.payment);
 
     if (!purchase && hasGemini() && !needsDeterministicAnswer(question)) {

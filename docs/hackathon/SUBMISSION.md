@@ -55,9 +55,9 @@ The agent does real work rather than merely answering text:
 1. keeps commercial facts current from owner-confirmed statements (“the vegetarian burger sold out”, “the fries price dropped to 15”);
 2. answers buyers using only the live catalog;
 3. blocks responses with invented prices/availability;
-4. understands explicit intent in Portuguese or simple English (“quero 2 batatas” / “I want 2 batatas”) and prepares a checkout card; the order is created only after the buyer clicks and passes deterministic stock/rate-limit validation;
+4. understands explicit intent in Portuguese or simple English (“quero 2 batatas” / “I want 2 batatas”), including contextual quantity-only follow-ups after an item is selected, and prepares a checkout card; the order is created only after the buyer clicks and passes deterministic stock/rate-limit validation;
 5. uses CoinGecko market data to price the checkout and expose liquidity/volume/volatility conditions;
-6. confirms payment onchain and updates inventory, receipt and attribution.
+6. confirms payment onchain and updates inventory, receipt and attribution; the backend only records the `conversation` channel when the session contains a matching agent-generated checkout card.
 
 ## Proof of protection against false facts
 

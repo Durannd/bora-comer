@@ -309,7 +309,7 @@ export function BuyerChat({
         </span>
         <span className="min-w-0 flex-1">
           <span className="block font-medium">{title}</span>
-          <span className="text-muted-foreground mt-0.5 block text-xs leading-relaxed">Pergunte sobre o catálogo antes de fechar o pedido.</span>
+          <span className="text-muted-foreground mt-0.5 block text-xs leading-relaxed">Pergunte sobre o catálogo ou diga item e quantidade para montar o pedido.</span>
         </span>
         <ChevronDown className="text-muted-foreground size-4 shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
       </summary>
@@ -322,7 +322,7 @@ export function BuyerChat({
           </p>
         </noscript>
 
-        <div ref={logRef} role="log" aria-live="polite" aria-busy={sending} aria-label="Conversa com o assistente da loja" className="scrollbar-thin mt-3 max-h-72 space-y-3 overflow-y-auto pr-1">
+        <div ref={logRef} role="log" aria-live="polite" aria-busy={sending} aria-label="Conversa com o assistente da loja" className="scrollbar-thin mt-3 max-h-72 space-y-3 overflow-y-auto sm:max-h-96 pr-1">
           {loadingHistory && (
             <div className="text-muted-foreground flex items-center gap-2 rounded-2xl border border-dashed p-3 text-sm">
               <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Retomando conversa anterior…

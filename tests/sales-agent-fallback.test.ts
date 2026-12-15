@@ -113,6 +113,24 @@ describe("intenção de compra do agente comprador", () => {
     expect(intent?.quantity).toBe(2);
   });
 
+
+  it("usa o item selecionado quando o pedido é só quantidade", () => {
+    const intent = parsePurchaseIntent("quero 2", [...items], "3");
+    expect(intent?.item.name).toBe("Batata rústica");
+    expect(intent?.quantity).toBe(2);
+    const english = parsePurchaseIntent("I'd like 2", [...items], "3");
+    expect(english?.item.name).toBe("Batata rústica");
+  });
+
+  it("não usa o item selecionado para adivinhar um produto desconhecido", () => {
+    expect(parsePurchaseIntent("quero 2 coca-colas", [...items], "3")).toBeNull();
+  });
+
+  it("menção explícita vence o item selecionado", () => {
+    const intent = parsePurchaseIntent("quero 1 smash", [...items], "3");
+    expect(intent?.item.name).toBe("Smash duplo");
+  });
+
   it("reconhece quantidade por extenso e sinal quando o item permite", () => {
     const service = [{ id: "5", name: "Corte de cabelo", kind: "servico", priceCents: 8000, depositCents: 2000, unit: "sessão", availability: "disponivel", stockQuantity: 5, active: true } as const];
     const intent = parsePurchaseIntent("quero pagar o sinal de um corte de cabelo", [...service]);

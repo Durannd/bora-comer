@@ -12,7 +12,7 @@ O Ravi cuida das redes sociais e da reputação de um pequeno comércio: lê as 
 
 A dor não é “aceitar cripto”. É perder venda por demora/follow-up e não saber qual post, link ou conversa virou dinheiro. Solana é o trilho de liquidação programável; o produto é fechamento e atribuição de vendas.
 
-**English judge summary:** Ravi Close is an agentic commerce feature. A buyer can say “I want 2 portions”; the agent grounds the answer in the live catalog, prepares a checkout card, prices it with CoinGecko market data, settles through Solana Pay, verifies the transaction onchain, updates inventory and attributes revenue back to the campaign/conversation. Nothing is custodial and no order is created without buyer confirmation.
+**English judge summary:** Ravi Close is an agentic commerce feature. A buyer can say “I want 2 portions” or select an item and say “I want 2”; the agent grounds the answer in the live catalog, prepares a checkout card, prices it with CoinGecko market data, settles through Solana Pay, verifies the transaction onchain, updates inventory and attributes revenue back to the campaign/conversation. Nothing is custodial and no order is created without buyer confirmation.
 
 ### Fluxo implementado
 
@@ -20,12 +20,12 @@ A dor não é “aceitar cripto”. É perder venda por demora/follow-up e não 
 2. Pelo copiloto, ele pode dizer “o burger vegetariano acabou” ou “a batata baixou para 15”. A frase vira cartão de confirmação; só depois do clique o sistema grava `catalogItems` e o audit trail `catalogEvents`.
 3. A vitrine pública `/loja/[slug]` mostra apenas fatos ativos do catálogo.
 4. O comprador pode perguntar ao agente público antes de comprar. O agente recebe somente fatos atuais do catálogo, e um detector server-side descarta resposta com preço/disponibilidade inventados.
-5. Se o comprador diz “quero 2 batatas”, o agente monta um cartão de pedido. Nada é criado automaticamente: o checkout só nasce depois do clique de confirmação e passa pela mesma validação de estoque/rate-limit.
+5. Se o comprador diz “quero 2 batatas” — ou seleciona a batata e diz só “quero 2” — o agente monta um cartão de pedido. Nada é criado automaticamente: o checkout só nasce depois do clique de confirmação e passa pela mesma validação de estoque/rate-limit.
 6. O backend cria pedido com código aleatório e referência Solana única.
 7. A cotação BRL → SOL/USDC é buscada na CoinGecko no servidor, com cache curto, endpoint, timestamp, liquidez/volume/variação de mercado quando disponíveis e flag de stale copiados no pedido.
 8. `/checkout/[code]` mostra QR/link **Solana Pay** e um market check auditável. Não há custódia: o pagamento vai direto para o endereço público da carteira do negócio.
 9. A verificação consulta Solana RPC e só marca `pago` se a transação tiver referência única, destinatário correto, mint correto quando houver e valor em unidades-base maior ou igual ao esperado.
-10. O recibo mostra assinatura, valor, cotação, fonte, horário e atribuição oficial CoinGecko/GeckoTerminal. `/vendas` mostra receita, conversão e atribuição por canal, UTM, link rastreado, post e conversa.
+10. O recibo mostra assinatura, valor, cotação, fonte, horário e atribuição oficial CoinGecko/GeckoTerminal. `/vendas` mostra receita, conversão e atribuição por canal, UTM, link rastreado, post e conversa; o canal `conversa` só é gravado quando o backend encontra o cartão de checkout compatível na sessão.
 11. Se houver estoque, a venda confirmada decrementa o item; ao zerar, ele vira `acabou` e o agente público para de oferecê-lo.
 
 ### Judge quickstart — 60 segundos

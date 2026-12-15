@@ -171,6 +171,74 @@ describe("Ravi Close backend", () => {
     expect(order?.paymentUrl).toBeUndefined(); // ainda não cotou: nunca inventa valor cripto
   });
 
+  it("só atribui canal conversa quando existe cartão compatível na sessão", async () => {
+    const { t, ids, as } = await setup();
+    const item = await as(ids.userA).mutation(api.catalog.upsert, {
+      businessId: ids.bizA,
+      name: "Molho extra",
+      kind: "produto",
+      priceCents: 500,
+      availability: "disponivel",
+    });
+    const publicId = await publicIdOf(as, ids.userA, ids.bizA, item.itemId);
+    const sessionToken = "sessao-checkout-conversa";
+    const conversationId = await t.run(async (ctx) => {
+      const now = Date.now();
+      return ctx.db.insert("salesConversations", {
+        businessId: ids.bizA,
+        sessionToken,
+        status: "ativa",
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+
+    const forged = await t.mutation(internal.close.insertPublicOrder, {
+      slug: "loja-a",
+      itemId: publicId,
+      quantity: 1,
+      sessionToken,
+      sourceChannel: "conversa",
+    });
+    const forgedRaw = await t.query(internal.close.orderRecordByCode, { code: forged.code });
+    expect(forgedRaw?.sourceChannel).toBe("loja");
+
+    await t.run(async (ctx) => {
+      await ctx.db.insert("salesMessages", {
+        businessId: ids.bizA,
+        conversationId,
+        role: "assistant",
+        content: "Posso montar 2 × Molho extra.",
+        status: "ok",
+        checkoutItemId: item.itemId,
+        checkoutQuantity: 2,
+        checkoutChargeType: "total",
+        createdAt: Date.now(),
+      });
+    });
+
+    const valid = await t.mutation(internal.close.insertPublicOrder, {
+      slug: "loja-a",
+      itemId: publicId,
+      quantity: 2,
+      sessionToken,
+      sourceChannel: "conversa",
+    });
+    const validRaw = await t.query(internal.close.orderRecordByCode, { code: valid.code });
+    expect(validRaw?.sourceChannel).toBe("conversa");
+    expect(validRaw?.conversationId).toBe(conversationId);
+
+    const mismatched = await t.mutation(internal.close.insertPublicOrder, {
+      slug: "loja-a",
+      itemId: publicId,
+      quantity: 1,
+      sessionToken,
+      sourceChannel: "conversa",
+    });
+    const mismatchedRaw = await t.query(internal.close.orderRecordByCode, { code: mismatched.code });
+    expect(mismatchedRaw?.sourceChannel).toBe("loja");
+  });
+
   it("rejeita quantidade inválida em vez de cobrar uma quantidade não pedida", async () => {
     const { t, ids, as } = await setup();
     const item = await as(ids.userA).mutation(api.catalog.upsert, {

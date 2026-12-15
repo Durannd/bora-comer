@@ -369,7 +369,7 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
           <div className="bg-ember-soft/40 mb-3 rounded-xl border border-ember/20 p-3">
             <Button
               size="sm"
-              className="max-md:min-h-11"
+              className="h-auto min-h-9 w-full max-w-full max-md:min-h-11 px-3 py-2 whitespace-normal"
               disabled={startingOAuth || !canManage}
               onClick={async () => {
                 setStartingOAuth(true);

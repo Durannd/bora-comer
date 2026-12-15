@@ -184,7 +184,7 @@ function useCopyFeedback() {
 
 function StatusChip({ status }: { status: OrderStatus }) {
   const meta: Record<OrderStatus, { label: string; className: string; Icon: typeof Clock3 }> = {
-    cotando: { label: "Preparando cotação", className: "border-amber-200 bg-amber-50 text-amber-900", Icon: Clock3 },
+    cotando: { label: "Calculando valor", className: "border-amber-200 bg-amber-50 text-amber-900", Icon: Clock3 },
     pendente: { label: "Aguardando pagamento", className: "border-amber-200 bg-amber-50 text-amber-900", Icon: Clock3 },
     pago: { label: "Pagamento confirmado", className: "border-emerald-200 bg-emerald-50 text-emerald-800", Icon: CheckCircle2 },
     expirado: { label: "Pedido expirado", className: "border-stone-200 bg-stone-100 text-stone-700", Icon: XCircle },
@@ -267,7 +267,7 @@ function QuoteMarketCheck({ order }: { order: PublicOrder }) {
         <Icon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <p className="font-semibold">Verificação de mercado</p>
+            <p className="font-semibold">Preço conferido com o mercado</p>
             <span className="rounded-full border border-current/20 px-2 py-0.5 text-[11px] font-medium">{view.label}</span>
           </div>
           {order.quoteMarketSummary && <p className="mt-1">{order.quoteMarketSummary}</p>}
@@ -276,11 +276,11 @@ function QuoteMarketCheck({ order }: { order: PublicOrder }) {
       {hasMetrics && (
         <dl className="mt-3 grid gap-2 sm:grid-cols-3">
           <div>
-            <dt className="opacity-70">Liquidez em pools</dt>
+            <dt className="opacity-70">Dinheiro disponível no mercado</dt>
             <dd className="mt-0.5 font-semibold">{order.quoteReserveUsd !== undefined ? formatCompactUsd(order.quoteReserveUsd) : "não informada"}</dd>
           </div>
           <div>
-            <dt className="opacity-70">Volume 24h</dt>
+            <dt className="opacity-70">Negociado em 24h</dt>
             <dd className="mt-0.5 font-semibold">{order.quoteVolume24hUsd !== undefined ? formatCompactUsd(order.quoteVolume24hUsd) : "não informado"}</dd>
           </div>
           <div>
@@ -311,11 +311,11 @@ function QuoteAttribution({ order }: { order: PublicOrder }) {
               Cotação registrada: 1 {order.paymentToken} ≈ {formatBrlUnit(order.quoteBrlPerToken)}.
             </p>
           )}
-          {order.quoteAt !== undefined && <p>Data da cotação: {formatDateTime(order.quoteAt)}.</p>}
-          <p>Fonte registrada no pedido: {order.quoteSource ?? "CoinGecko API"}.</p>
+          {order.quoteAt !== undefined && <p>Data do cálculo: {formatDateTime(order.quoteAt)}.</p>}
+          <p>Fonte do cálculo: {order.quoteSource ?? "CoinGecko API"}.</p>
           {order.quoteEndpoint && (
             <p className="break-all">
-              Endpoint da cotação: <code>{endpointForDisplay(order.quoteEndpoint)}</code>
+              Endereço da fonte: <code>{endpointForDisplay(order.quoteEndpoint)}</code>
             </p>
           )}
         </div>
@@ -615,7 +615,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
               </span>
               <div>
                 <h2 id="preparando-titulo" className="font-display text-2xl tracking-tight">
-                  {displayStatus === "cotando" ? "Preparando a cotação" : "Finalizando o pagamento"}
+                  {displayStatus === "cotando" ? "Calculando o valor" : "Finalizando o pedido"}
                 </h2>
                 <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
                   Estamos calculando o valor exato e montando este pedido. Isso costuma levar poucos segundos.
@@ -708,7 +708,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
 
                 {order.paymentError && (
                   <p className="rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm leading-relaxed text-amber-950" role="alert">
-                    A última transação encontrada ainda não confirmou este pedido: {order.paymentError}. Confira valor e destinatário antes de tentar de novo.
+                    A última transação encontrada não corresponde a este pedido ({order.paymentError}). Confira valor e conta da loja antes de tentar de novo.
                   </p>
                 )}
 
@@ -733,7 +733,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
         )}
 
         <p className="text-muted-foreground pb-4 text-center text-xs leading-relaxed">
-          Esta página mostra só o necessário para confirmar o pedido.
+          Se algo parecer errado, não pague: fale com a loja antes.
         </p>
       </div>
     </main>

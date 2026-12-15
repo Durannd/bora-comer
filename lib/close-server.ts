@@ -44,6 +44,8 @@ export async function closeVisitor(req: NextRequest): Promise<string | undefined
 }
 
 export function closeError(error: unknown, fallback = "Não deu para carregar agora."): Response {
-  const message = error instanceof Error && error.message ? error.message : fallback;
-  return Response.json({ ok: false, error: message }, { status: 502, headers: { "Cache-Control": "no-store" } });
+  // Exceções aqui são de infraestrutura (URL/status interno do Convex), não validação de negócio.
+  // O detalhe fica no log da Vercel; o chamador anônimo recebe só a copy segura.
+  console.error("close proxy error", error);
+  return Response.json({ ok: false, error: fallback }, { status: 502, headers: { "Cache-Control": "no-store" } });
 }

@@ -94,6 +94,11 @@ export function walletLinkMessage(code: string, address: string): string {
   return `Ravi Close: conectar carteira\ncodigo:${code}\nendereco:${address}`;
 }
 
+/** Mensagem da conexão direta autenticada. O businessId evita replay entre lojas e o timestamp limita reuso da assinatura. */
+export function walletDirectMessage(businessId: string, address: string, signedAt: number): string {
+  return `Ravi Close: conectar carteira\nnegocio:${businessId}\nendereco:${address}\nassinada-em:${signedAt}`;
+}
+
 function assertDecimals(decimals: number): void {
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > 255) throw new Error("decimals must be an integer between 0 and 255");
 }

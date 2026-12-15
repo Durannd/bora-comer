@@ -42,7 +42,7 @@ const EMPTY_CHECKOUT_FORM: CheckoutForm = {
 };
 
 const STATUS_COPY: Record<OrderStatus, { label: string; className: string }> = {
-  cotando: { label: "Preparando cotação", className: "border-sky-200 bg-sky-50 text-sky-800" },
+  cotando: { label: "Calculando valor", className: "border-sky-200 bg-sky-50 text-sky-800" },
   pendente: { label: "Aguardando pagamento", className: "border-amber-200 bg-amber-50 text-amber-900" },
   pago: { label: "Pago", className: "border-emerald-200 bg-emerald-50 text-emerald-800" },
   expirado: { label: "Expirado", className: "border-stone-200 bg-stone-100 text-stone-700" },

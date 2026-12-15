@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { Check, CheckCircle2, CircleDashed, Copy, Loader2, Unplug, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
@@ -13,11 +13,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { validateSolanaPublicKey, walletLinkMessage } from "@/convex/lib/solana";
+import { validateSolanaPublicKey, walletDirectMessage } from "@/convex/lib/solana";
 import { injectedSolanaWallet, signatureToBase58 } from "@/lib/solana-wallet";
 import type { StoreMode } from "@/convex/lib/storefront";
 import { formatDateTime } from "@/lib/agents";
-import { errorMessage, UserError } from "@/lib/errors";
+import { errorMessage } from "@/lib/errors";
 import { useCan } from "@/hooks/use-business";
 import { useMinutesLeft, useQr } from "@/hooks/use-telegram-link";
 import { cn } from "@/lib/utils";
@@ -38,6 +38,7 @@ function truncateAddress(address: string): string {
 export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) {
   const settings = useQuery(api.close.settings, { businessId });
   const saveWallet = useMutation(api.close.saveWallet);
+  const saveWalletSigned = useAction(api.close.saveWalletSigned);
   const disconnectWallet = useMutation(api.close.disconnectWallet);
   const setStoreActive = useMutation(api.close.setStoreActive);
   const saveStoreMode = useMutation(api.close.saveStoreMode);
@@ -121,17 +122,11 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
       const result = await provider.connect();
       const publicKey = typeof result.publicKey === "string" ? result.publicKey : result.publicKey?.toString();
       if (!publicKey || !validateSolanaPublicKey(publicKey).valid) throw new Error("missing-public-key");
-      const created = await createWalletLinkMutation({ businessId, cluster, token: paymentToken });
-      const signed = await provider.signMessage(new TextEncoder().encode(walletLinkMessage(created.code, publicKey)), "utf8");
+      const signedAt = Date.now();
+      const signed = await provider.signMessage(new TextEncoder().encode(walletDirectMessage(String(businessId), publicKey, signedAt)), "utf8");
       const signature = signatureToBase58(signed);
       if (!signature) throw new Error("invalid-signature");
-      const response = await fetch("/api/close/wallet-link", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: created.code, address: publicKey, signature }),
-      });
-      const body = (await response.json().catch(() => null)) as { error?: string } | null;
-      if (!response.ok) throw new UserError(body?.error ?? "A carteira não autorizou a conexão. Nada foi salvo.");
+      await saveWalletSigned({ businessId, address: publicKey, cluster, token: paymentToken, signature, signedAt });
       toast.success("Carteira conectada com assinatura. Nenhum valor foi enviado.");
     } catch (error) {
       const fallback = error instanceof Error && error.message === "missing-sign-message"
@@ -177,7 +172,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
     setModeBusy(mode);
     try {
       await saveStoreMode({ businessId, mode });
-      toast.success(mode === "venda" ? "Sua página voltou a vender online." : "Sua página agora é uma vitrine sem cobrança online.");
+      toast.success(mode === "venda" ? "Sua página voltou a vender online." : "Sua página agora só mostra informações, sem cobrança online.");
     } catch (error) {
       toast.error(errorMessage(error, "Não foi possível mudar o modo agora."));
     } finally {
@@ -321,6 +316,10 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                         {wallet.connectedBy === "wallet" ? "Conectada com assinatura" : "Endereço registrado manualmente; confirme que é seu"} · atualização em{" "}
                         {formatDateTime(wallet.updatedAt)}
                       </p>
+                      <details className="mt-1 text-xs">
+                        <summary className="text-muted-foreground flex min-h-11 cursor-pointer items-center underline underline-offset-2">Ver endereço completo</summary>
+                        <code className="bg-muted mt-1 block break-all rounded-md p-2 text-[11px]">{wallet.address}</code>
+                      </details>
                     </>
                   ) : (
                     <>
@@ -473,7 +472,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
             <div className="mt-2 grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Como receber">
               {(
                 [
-                  ["USDC", "USDC", "Recomendado: valor mais estável"],
+                  ["USDC", "USDC", "Feito para acompanhar o dólar"],
                   ["SOL", "SOL", "Valor pode subir ou cair"],
                 ] as const
               ).map(([value, label, description]) => (

@@ -16,6 +16,7 @@ describe("assinatura da carteira injetada", () => {
     expect(signatureToBase58(new Uint8Array(63))).toBeNull();
     expect(signatureToBase58({})).toBeNull();
     expect(signatureToBase58("curta")).toBeNull();
+    expect(signatureToBase58("0".repeat(88))).toBeNull();
   });
 });
 

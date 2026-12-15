@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
-import { base58Encode, walletLinkMessage } from "../convex/lib/solana";
+import { base58Encode, walletDirectMessage, walletLinkMessage } from "../convex/lib/solana";
 
 const modules = import.meta.glob("../convex/**/*.ts");
 
@@ -120,6 +120,7 @@ describe("Ravi Close backend", () => {
   it("conecta carteira por link público de uso único e nunca reutiliza o código", async () => {
     const { t, ids, as } = await setup();
     const owner = as(ids.userA);
+    await owner.mutation(api.close.disconnectWallet, { businessId: ids.bizA });
     const created = await owner.mutation(api.close.createWalletLink, { businessId: ids.bizA, cluster: "devnet", token: "USDC" });
     expect(created.code).toMatch(/^[A-Za-z0-9_-]{32}$/);
 
@@ -135,9 +136,40 @@ describe("Ravi Close backend", () => {
     await expect(t.mutation(internal.close.completeWalletLink, { code: created.code, address })).rejects.toThrow(/expirou ou já foi usado/);
   });
 
+  it("conexão direta do dono verifica assinatura sem criar link bearer", async () => {
+    const { t, ids, as } = await setup();
+    const owner = as(ids.userA);
+    const privateKey = ed25519Utils.randomPrivateKey();
+    const publicKey = await getPublicKeyAsync(privateKey);
+    const address = base58Encode(publicKey);
+    const signedAt = Date.now();
+    const message = new TextEncoder().encode(walletDirectMessage(String(ids.bizA), address, signedAt));
+    const signature = base58Encode(await signAsync(message, privateKey));
+
+    const wrongBusiness = new TextEncoder().encode(walletDirectMessage(String(ids.bizB), address, signedAt));
+    const wrongSignature = base58Encode(await signAsync(wrongBusiness, privateKey));
+    await expect(
+      owner.action(api.close.saveWalletSigned, { businessId: ids.bizA, address, cluster: "devnet", token: "USDC", signature: wrongSignature, signedAt }),
+    ).rejects.toThrow(/não confirmou este endereço/);
+
+    const staleAt = signedAt - 11 * 60 * 1000;
+    const staleSignature = base58Encode(await signAsync(new TextEncoder().encode(walletDirectMessage(String(ids.bizA), address, staleAt)), privateKey));
+    await expect(
+      owner.action(api.close.saveWalletSigned, { businessId: ids.bizA, address, cluster: "devnet", token: "USDC", signature: staleSignature, signedAt: staleAt }),
+    ).rejects.toThrow(/assinatura da carteira expirou/);
+
+    const completed = await owner.action(api.close.saveWalletSigned, { businessId: ids.bizA, address, cluster: "devnet", token: "USDC", signature, signedAt });
+    expect(completed).toEqual({ ok: true });
+    const business = await t.run(async (ctx) => ctx.db.get(ids.bizA));
+    expect(business?.salesWallet).toMatchObject({ address, cluster: "devnet", token: "USDC", connectedBy: "wallet" });
+    const bearerLinks = await t.run(async (ctx) => ctx.db.query("walletLinkCodes").collect());
+    expect(bearerLinks).toHaveLength(0);
+  });
+
   it("link público de carteira exige assinatura válida do endereço conectado", async () => {
     const { t, ids, as } = await setup();
     const owner = as(ids.userA);
+    await owner.mutation(api.close.disconnectWallet, { businessId: ids.bizA });
     const created = await owner.mutation(api.close.createWalletLink, { businessId: ids.bizA, cluster: "devnet", token: "SOL" });
     const privateKey = ed25519Utils.randomPrivateKey();
     const publicKey = await getPublicKeyAsync(privateKey);
@@ -166,9 +198,26 @@ describe("Ravi Close backend", () => {
     expect(await t.query(internal.close.walletLinkPreview, { code: created.code })).toBeNull();
   });
 
+  it("link bearer não substitui uma carteira já conectada por outro endereço", async () => {
+    const { t, ids, as } = await setup();
+    const owner = as(ids.userA);
+    await owner.mutation(api.close.disconnectWallet, { businessId: ids.bizA });
+    const firstAddress = base58Encode(new Uint8Array(32).fill(1));
+    const otherAddress = base58Encode(new Uint8Array(32).fill(2));
+    const first = await owner.mutation(api.close.createWalletLink, { businessId: ids.bizA, cluster: "devnet", token: "SOL" });
+    await t.mutation(internal.close.completeWalletLink, { code: first.code, address: firstAddress });
+
+    const second = await owner.mutation(api.close.createWalletLink, { businessId: ids.bizA, cluster: "devnet", token: "SOL" });
+    await expect(t.mutation(internal.close.completeWalletLink, { code: second.code, address: otherAddress })).rejects.toThrow(/Já existe uma carteira conectada/);
+    const business = await t.run(async (ctx) => ctx.db.get(ids.bizA));
+    expect(business?.salesWallet?.address).toBe(firstAddress);
+    expect(await t.query(internal.close.walletLinkPreview, { code: second.code })).not.toBeNull();
+  });
+
   it("criar novo link de carteira invalida o anterior e endereço inválido não consome o código", async () => {
     const { t, ids, as } = await setup();
     const owner = as(ids.userA);
+    await owner.mutation(api.close.disconnectWallet, { businessId: ids.bizA });
     const first = await owner.mutation(api.close.createWalletLink, { businessId: ids.bizA, cluster: "devnet", token: "SOL" });
     const second = await owner.mutation(api.close.createWalletLink, { businessId: ids.bizA, cluster: "devnet", token: "SOL" });
     expect(await t.query(internal.close.walletLinkPreview, { code: first.code })).toBeNull();

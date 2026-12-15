@@ -20,6 +20,7 @@ import {
   solanaPayUrl,
   usdcMint,
   validatePaymentTransaction,
+  walletDirectMessage,
   walletLinkMessage,
   type SolanaCluster,
   type PaymentToken,
@@ -28,7 +29,7 @@ import { compareCatalogPresentation } from "./lib/catalogPresentation";
 import { operationsFacts } from "./lib/operations";
 import { businessByStoreSlug } from "./lib/storeSlug";
 import { checkoutEnabledFor, storeModeOf, storeModeValidator, storeThemeOf, storefrontMotionValidator, storefrontTemplateValidator, type StorefrontMotion, type StorefrontTemplate } from "./lib/storefront";
-import { requireCatalogEditor, requireOwned, requireOwnedOptional, tenantMutation, tenantQuery } from "./lib/tenancy";
+import { requireCatalogEditor, requireOwned, requireOwnedOptional, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
 
 const ORDER_TTL_MS = 20 * 60 * 1000;
 const QUOTE_TTL_MS = 10 * 60 * 1000;
@@ -301,6 +302,17 @@ export const settings = tenantQuery({
 });
 
 // Carteira é cofre (chaves/conexões): mesma capacidade só-dono das integrações.
+function strongPublicKeyBytes(address: string): Uint8Array | null {
+  const publicKey = base58Decode(address);
+  if (publicKey?.length !== 32) return null;
+  try {
+    const point = Point.fromBytes(publicKey);
+    return !point.isSmallOrder() && point.isTorsionFree() ? publicKey : null;
+  } catch {
+    return null;
+  }
+}
+
 export const saveWallet = tenantMutation({
   perm: "integracoes_gerir",
   args: {
@@ -313,6 +325,48 @@ export const saveWallet = tenantMutation({
     const cleanAddress = address.trim();
     if (!isSolanaAddress(cleanAddress)) throw new ConvexError("Endereço Solana inválido.");
     await ctx.db.patch(businessId, { salesWallet: { address: cleanAddress, cluster, connectedBy, token: token ?? "USDC", updatedAt: Date.now() } });
+  },
+});
+
+export const saveVerifiedWallet = internalMutation({
+  args: {
+    businessId: v.id("businesses"),
+    address: v.string(),
+    cluster: v.union(v.literal("mainnet"), v.literal("devnet")),
+    token: v.union(v.literal("SOL"), v.literal("USDC")),
+  },
+  handler: async (ctx, { businessId, address, cluster, token }) => {
+    await ctx.db.patch(businessId, { salesWallet: { address, cluster, connectedBy: "wallet" as const, token, updatedAt: Date.now() } });
+  },
+});
+
+/** Conexão direta no navegador do dono: sem link bearer, sem consumir o QR do celular. A assinatura liga endereço e negócio. */
+export const saveWalletSigned = tenantAction({
+  perm: "integracoes_gerir",
+  args: {
+    address: v.string(),
+    cluster: v.union(v.literal("mainnet"), v.literal("devnet")),
+    token: v.union(v.literal("SOL"), v.literal("USDC")),
+    signature: v.string(),
+    signedAt: v.number(),
+  },
+  handler: async (ctx, { businessId, address, cluster, token, signature, signedAt }) => {
+    const cleanAddress = address.trim();
+    if (!isSolanaAddress(cleanAddress)) throw new ConvexError("Endereço público de Solana inválido. Copie de novo na carteira.");
+    if (!Number.isInteger(signedAt) || Math.abs(Date.now() - signedAt) > 10 * 60 * 1000) {
+      throw new ConvexError("A assinatura da carteira expirou. Tente conectar de novo.");
+    }
+    const publicKey = strongPublicKeyBytes(cleanAddress);
+    const signatureBytes = base58Decode(signature);
+    const valid = Boolean(
+      publicKey &&
+        signatureBytes &&
+        signatureBytes.length === 64 &&
+        (await verifyAsync(signatureBytes, new TextEncoder().encode(walletDirectMessage(businessId, cleanAddress, signedAt)), publicKey)),
+    );
+    if (!valid) throw new ConvexError("A carteira não confirmou este endereço. Autorize a assinatura na carteira e tente de novo.");
+    await ctx.runMutation(internal.close.saveVerifiedWallet, { businessId, address: cleanAddress, cluster, token });
+    return { ok: true as const };
   },
 });
 
@@ -1204,6 +1258,10 @@ export const completeWalletLink = internalMutation({
       .first();
     const now = Date.now();
     if (!row || row.consumedAt !== undefined || row.expiresAt <= now) throw new ConvexError("Este link de conexão expirou ou já foi usado. Gere outro na tela de vendas.");
+    const business = await ctx.db.get(row.businessId);
+    if (business?.salesWallet && business.salesWallet.address !== address) {
+      throw new ConvexError("Já existe uma carteira conectada. Para trocar, desconecte no app e crie outro link.");
+    }
     // Consumo e gravação na mesma transação: o código nunca pode trocar a carteira duas vezes.
     await ctx.db.patch(row._id, { consumedAt: now, address });
     await ctx.db.patch(row.businessId, {
@@ -1223,20 +1281,10 @@ export const completeWalletLinkAction = internalAction({
   args: { code: v.string(), address: v.string(), signature: v.string() },
   handler: async (ctx, args): Promise<{ ok: true } | { ok: false; error: string }> => {
     try {
-      const publicKey = base58Decode(args.address);
+      const publicKey = strongPublicKeyBytes(args.address);
       const signature = base58Decode(args.signature);
-      let strongPublicKey = false;
-      if (publicKey?.length === 32) {
-        try {
-          const point = Point.fromBytes(publicKey);
-          strongPublicKey = !point.isSmallOrder() && point.isTorsionFree();
-        } catch {
-          strongPublicKey = false;
-        }
-      }
       const valid = Boolean(
-        strongPublicKey &&
-          publicKey &&
+        publicKey &&
           signature &&
           signature.length === 64 &&
           (await verifyAsync(signature, new TextEncoder().encode(walletLinkMessage(args.code, args.address)), publicKey)),

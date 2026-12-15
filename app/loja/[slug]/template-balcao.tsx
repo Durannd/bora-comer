@@ -150,7 +150,7 @@ export function TemplateBalcao({ store, controller, motion, checkoutEnabled }: T
       <div className={balcao.faixa}>
         <div className={balcao.faixaInterior}>
           <span>{businessLine || store.business.name}</span>
-          <span className={balcao.faixaPagamento}>{checkoutEnabled ? `Pagamento em ${store.payment.token}` : "Fale com a loja"}</span>
+          <span className={balcao.faixaPagamento}>{checkoutEnabled ? `Pagamento online em ${store.payment.token}` : "Fale com a loja"}</span>
         </div>
       </div>
 

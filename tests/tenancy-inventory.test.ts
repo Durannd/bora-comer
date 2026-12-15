@@ -138,6 +138,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "actions.delegate": "acoes_gerir",
   "close.settings": "read",
   "close.saveWallet": "integracoes_gerir", // carteira é configuração sensível/cofre: só dono
+  "close.saveWalletSigned": "integracoes_gerir", // assinatura da carteira no navegador autenticado: mesma trava do endereço manual
   "close.disconnectWallet": "integracoes_gerir",
   "close.createWalletLink": "integracoes_gerir",
   "close.setStoreActive": "integracoes_gerir",

@@ -120,7 +120,7 @@ export function TemplateVitrine({ store, controller, motion, checkoutEnabled }: 
   const showBar = checkoutEnabled && controller.selected !== null;
   const heroImage = heroImageUrl(store);
   const hours = firstLine(store.operations?.hours);
-  const heroLine = [place, checkoutEnabled ? `Pagamento em ${store.payment.token}` : "Fale com a loja"].filter(Boolean).join(" · ");
+  const heroLine = [place, checkoutEnabled ? `Pagamento online em ${store.payment.token}` : "Fale com a loja"].filter(Boolean).join(" · ");
   let stagger = 0;
 
   return (

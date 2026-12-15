@@ -11,8 +11,8 @@
 - **Repositório:** https://github.com/Durannd/bora-comer — branch `main` publicada com o Ravi Close e a rodada final de QA/hardening.
 - **App/demo:** https://ravi-social.vercel.app — vitrine direta: https://ravi-social.vercel.app/loja/bora-comer
 - **Vídeo:** `docs/hackathon/ravi-close-demo.mp4` (93s, sem áudio, com legendas em inglês). Subir em YouTube/Loom/X e colar o link público.
-- **Prova onchain devnet:** https://explorer.solana.com/tx/35ChiMwnQWpj8ZCfwjXdiT5qQ9K2gdLDtc9DsLdim1jb5B2JhCjR2hA5NsQ7mqLZpWyWDb5EdpgPstmWEWTyCwYo?cluster=devnet — pagamento real de teste iniciado pela conversa (“quero 2 molhos”), validado pelo backend antes de marcar o pedido como pago. Recibo público: https://ravi-social.vercel.app/checkout/5TnpA2mVGjE9fF00
-- **Validação da jornada em produção:** “quero 2 molhos” → cartão do agente → checkout `5TnpA2mVGjE9fF00` → 0,031033478 SOL em devnet → status `pago`; estoque caiu de 39 para 37 e a venda entrou no canal `conversa`. Na cotação registrada: 1 SOL ≈ R$ 322,23; liquidez ≈ US$ 15,6 bi; volume 24h ≈ US$ 1,69 bi; variação 24h ≈ -3,1%; market check `verificado`.
+- **Prova onchain devnet:** https://explorer.solana.com/tx/5UE8xb8SSHr5GbvSE4qZBdhvP7bBRGWSTrD7jyrwmqH88CAyPAQVdeJcy4kw9ZRTj4A5xjpHtEPLgNXWM27711WW?cluster=devnet — pagamento real de teste validado pelo backend antes de marcar o pedido como pago. Recibo público: https://ravi-social.vercel.app/checkout/tjo4islPKUL4nnem
+- **Validação da jornada em produção:** checkout `tjo4islPKUL4nnem` → 0,015751458 SOL em devnet → status `pago`; estoque caiu de 37 para 36. A cotação veio da chave Demo da CoinGecko no endpoint onchain simples: 1 SOL ≈ R$ 317,43; liquidez ≈ US$ 15,6 bi; volume 24h ≈ US$ 1,66 bi; variação 24h ≈ -4,76%; market check `verificado`. Também já foi validado o fluxo conversacional “quero 2 molhos” → cartão do agente → checkout `5TnpA2mVGjE9fF00` → pagamento devnet → venda no canal `conversa`.
 
 ## Short answer for “what does it do?”
 
@@ -26,6 +26,7 @@ Solana is central to checkout and settlement:
 
 - every order receives a random 32-byte reference;
 - checkout generates a Solana Pay URL/QR with recipient, amount, reference, label and message; USDC includes the SPL mint and SOL uses native transfer;
+- the merchant connects Phantom/Solflare by signing a message; the backend verifies the ed25519 signature before saving the public wallet address, and the mobile connection link is one-time/expiring. Manual public-address paste is only an advanced fallback — private keys and seed phrases are never requested;
 - payment goes directly to the merchant's public wallet address, with no custody by Ravi;
 - the backend queries Solana RPC with `getSignaturesForAddress(reference)` and `getTransaction`;
 - `paid` is written only after validating `meta.err`, account keys/reference, recipient, mint when applicable and base-unit transfer amount;

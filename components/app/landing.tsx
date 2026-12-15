@@ -554,7 +554,7 @@ const FEATURES: { icon: typeof Star; title: string; body: string; wide?: 2 | 3 }
   {
     icon: Globe,
     title: "Uma página para o ChatGPT e o Google",
-    body: "Quando alguém pergunta onde comer bem no bairro, os assistentes encontram o seu negócio, com horário, cardápio e o que dizem de você.",
+    body: "Uma página pronta para ser encontrada pelo Google e por assistentes de IA, com horário, cardápio e o que dizem de você.",
     wide: 3,
   },
 ];

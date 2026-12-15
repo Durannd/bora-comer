@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import { notFound } from "next/navigation";
 import { closeGet } from "@/lib/close-server";
 import type { CatalogAvailability, PublicCatalogItem, PublicStore } from "@/lib/close-types";
@@ -6,10 +7,30 @@ import StorefrontClient from "./storefront-client";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Vitrine",
-  robots: { index: false, follow: false },
-};
+type StoreLoad = { store: PublicStore | null; failed: boolean };
+
+// Uma leitura por request: generateMetadata e a página dividem o mesmo resultado sem chamar o Convex duas vezes.
+const loadStore = cache(async (slug: string): Promise<StoreLoad> => {
+  try {
+    return { store: await closeGet<PublicStore | null>(`/close/store?slug=${encodeURIComponent(slug)}`), failed: false };
+  } catch {
+    return { store: null, failed: true };
+  }
+});
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params;
+  const { store } = await loadStore(slug);
+  if (!validStore(store)) return { title: "Vitrine", robots: { index: false, follow: false } };
+  const sells = store.checkoutEnabled !== false;
+  return {
+    title: `${store.business.name} · ${sells ? "Pedido online" : "Cardápio e informações"}`,
+    description: sells
+      ? `Escolha um item, pague pelo link e acompanhe o pedido da ${store.business.name}.`
+      : `Veja cardápio, horário, endereço e contato da ${store.business.name}.`,
+    robots: { index: false, follow: false },
+  };
+}
 
 function validAvailability(value: unknown): value is CatalogAvailability {
   return value === "disponivel" || value === "acabou" || value === "pausado";
@@ -122,13 +143,7 @@ function StoreUnavailable() {
 
 export default async function LojaPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  let store: PublicStore | null = null;
-  let failed = false;
-  try {
-    store = await closeGet<PublicStore | null>(`/close/store?slug=${encodeURIComponent(slug)}`);
-  } catch {
-    failed = true;
-  }
+  const { store, failed } = await loadStore(slug);
 
   if (failed) return <StoreUnavailable />;
   if (!store) notFound();

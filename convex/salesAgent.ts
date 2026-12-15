@@ -8,6 +8,7 @@ import { ensureCatalogPublicIds } from "./catalog";
 import { answerLeakCheck, catalogFactsPrompt, catalogTokens, findCatalogMatch, tokensMatch, type CatalogItemLike } from "./lib/catalog";
 import { businessByStoreSlug } from "./lib/storeSlug";
 import { checkoutEnabledFor } from "./lib/storefront";
+import { brDay, visitorHash } from "./lib/clicks";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { operationsFacts, operationsPrompt, type OperationsFacts } from "./lib/operations";
 
@@ -603,6 +604,191 @@ export const publicConversation = internalQuery({
 });
 
 type LlmAnswer = { resposta?: string };
+
+// ---------- Entrada pública pelo Telegram ----------
+
+/** `/start agente_<slug>`: o argumento do Telegram aceita no máximo 64 caracteres. */
+export function telegramBuyerStartSlug(arg: string): string | null {
+  const match = /^agente_([A-Za-z0-9_-]{1,57})$/.exec(arg.trim());
+  return match?.[1] ?? null;
+}
+
+function cleanTelegramUserId(value: string): string {
+  return value.replace(/\D/g, "").slice(0, 32);
+}
+
+export const startTelegramBuyer = internalMutation({
+  args: { slug: v.string(), tgUserId: v.string() },
+  handler: async (ctx, args) => {
+    const tgUserId = cleanTelegramUserId(args.tgUserId);
+    if (!tgUserId) throw new ConvexError("Conta de Telegram inválida.");
+    const business = await businessByStoreSlug(ctx.db, args.slug);
+    if (!business?.storeActive) throw new ConvexError("Esta loja não está disponível agora.");
+    const now = Date.now();
+    const existing = await ctx.db
+      .query("telegramBuyerSessions")
+      .withIndex("by_user", (q) => q.eq("tgUserId", tgUserId))
+      .unique();
+    if (existing?.status === "ativa") {
+      const conversation = await ctx.db.get(existing.conversationId);
+      if (conversation && existing.businessId === business._id && conversation.businessId === business._id && conversation.status === "ativa") {
+        await ctx.db.patch(existing._id, { updatedAt: now });
+        return {
+          sessionToken: existing.sessionToken,
+          conversationId: conversation._id,
+          businessName: business.name,
+          storeSlug: existing.storeSlug,
+          checkoutEnabled: checkoutEnabledFor(business),
+          continued: true,
+        };
+      }
+      await ctx.db.patch(existing._id, { status: "encerrada", updatedAt: now });
+    }
+
+    const token = sessionToken();
+    const conversationId = await ctx.db.insert("salesConversations", {
+      businessId: business._id,
+      sessionToken: token,
+      status: "ativa",
+      createdAt: now,
+      updatedAt: now,
+    });
+    const storeSlug = business.storeSlug ?? business.slug;
+    await ctx.db.insert("telegramBuyerSessions", {
+      tgUserId,
+      businessId: business._id,
+      storeSlug,
+      conversationId,
+      sessionToken: token,
+      status: "ativa",
+      createdAt: now,
+      updatedAt: now,
+    });
+    return { sessionToken: token, conversationId, businessName: business.name, storeSlug, checkoutEnabled: checkoutEnabledFor(business), continued: false };
+  },
+});
+
+export const telegramBuyerContext = internalQuery({
+  args: { tgUserId: v.string() },
+  handler: async (ctx, args) => {
+    const tgUserId = cleanTelegramUserId(args.tgUserId);
+    if (!tgUserId) return null;
+    const row = await ctx.db
+      .query("telegramBuyerSessions")
+      .withIndex("by_user", (q) => q.eq("tgUserId", tgUserId))
+      .unique();
+    if (!row || row.status !== "ativa") return null;
+    const [conversation, business] = await Promise.all([ctx.db.get(row.conversationId), ctx.db.get(row.businessId)]);
+    if (!conversation || !business || conversation.businessId !== business._id || conversation.status !== "ativa" || !business.storeActive) return null;
+    return {
+      tgUserId,
+      businessName: business.name,
+      storeSlug: row.storeSlug,
+      sessionToken: row.sessionToken,
+      conversationId: row.conversationId,
+      checkoutOrderId: conversation.checkoutOrderId ?? null,
+      checkoutEnabled: checkoutEnabledFor(business),
+    };
+  },
+});
+
+export const closeTelegramBuyer = internalMutation({
+  args: { tgUserId: v.string() },
+  handler: async (ctx, args) => {
+    const tgUserId = cleanTelegramUserId(args.tgUserId);
+    if (!tgUserId) return false;
+    const row = await ctx.db
+      .query("telegramBuyerSessions")
+      .withIndex("by_user", (q) => q.eq("tgUserId", tgUserId))
+      .unique();
+    if (!row || row.status !== "ativa") return false;
+    const now = Date.now();
+    await ctx.db.patch(row._id, { status: "encerrada", updatedAt: now });
+    await ctx.db.patch(row.conversationId, { status: "encerrada", updatedAt: now });
+    return true;
+  },
+});
+
+type BuyerCheckoutCard = {
+  itemId: string;
+  itemName: string;
+  quantity: number;
+  chargeType: "total" | "sinal";
+};
+type BuyerPublicConversation = {
+  messages: Array<{ role: string; content: string; checkout?: BuyerCheckoutCard }>;
+};
+
+async function telegramVisitorHash(tgUserId: string): Promise<string> {
+  const now = Date.now();
+  return visitorHash(`tg:${tgUserId}`, "telegram-buyer", brDay(now), "ravi-close-telegram");
+}
+
+export const orderState = internalQuery({
+  args: { orderId: v.id("salesOrders") },
+  handler: async (ctx, { orderId }) => {
+    const order = await ctx.db.get(orderId);
+    return order ? { status: order.status, code: order.code, expiresAt: order.expiresAt } : null;
+  },
+});
+
+function publicSiteBase(): string {
+  return (process.env.APP_URL || process.env.SITE_URL || "").replace(/\/+$/, "");
+}
+
+function checkoutUrl(code: string): string {
+  const base = publicSiteBase();
+  return `${base || ""}/checkout/${code}`;
+}
+
+export const sendTelegramBuyerMessage = internalAction({
+  args: { tgUserId: v.string(), text: v.string() },
+  handler: async (ctx, args): Promise<{ ok: true; answer: string; checkout?: BuyerCheckoutCard } | { ok: false; error: string }> => {
+    const buyer = await ctx.runQuery(internal.salesAgent.telegramBuyerContext, { tgUserId: args.tgUserId });
+    if (!buyer) return { ok: false as const, error: "Abra o link da loja no Telegram para começar." };
+    const result = await ctx.runAction(internal.salesAgent.sendBuyerMessage, {
+      slug: buyer.storeSlug,
+      sessionToken: buyer.sessionToken,
+      visitor: await telegramVisitorHash(buyer.tgUserId),
+      text: args.text,
+    });
+    if (!result.ok) return { ok: false as const, error: result.error };
+    const conversation = result.conversation as BuyerPublicConversation;
+    const last = conversation.messages.at(-1);
+    return { ok: true as const, answer: last?.content ?? "Certo.", checkout: last?.checkout };
+  },
+});
+
+export const confirmTelegramCheckout = internalAction({
+  args: { tgUserId: v.string() },
+  handler: async (ctx, args): Promise<{ ok: true; url: string; code: string; reused?: boolean } | { ok: false; error: string }> => {
+    const buyer = await ctx.runQuery(internal.salesAgent.telegramBuyerContext, { tgUserId: args.tgUserId });
+    if (!buyer) return { ok: false as const, error: "Abra o link da loja no Telegram para começar." };
+    if (buyer.checkoutOrderId) {
+      const existing = await ctx.runQuery(internal.salesAgent.orderState, { orderId: buyer.checkoutOrderId });
+      if (existing && (existing.status === "cotando" || existing.status === "pendente") && existing.expiresAt > Date.now())
+        return { ok: true as const, url: checkoutUrl(existing.code), code: existing.code, reused: true };
+    }
+    const conversation = (await ctx.runQuery(internal.salesAgent.publicConversation, { sessionToken: buyer.sessionToken })) as BuyerPublicConversation | null;
+    const suggested = conversation?.messages.slice().reverse().find((message) => message.role === "assistant" && message.checkout)?.checkout;
+    if (!suggested) return { ok: false as const, error: "Primeiro me diga o que você quer, por exemplo: “quero 1 molho”." };
+    const created = await ctx.runAction(internal.close.createPublicCheckout, {
+      slug: buyer.storeSlug,
+      itemId: suggested.itemId,
+      quantity: suggested.quantity,
+      chargeType: suggested.chargeType,
+      sessionToken: buyer.sessionToken,
+      visitor: await telegramVisitorHash(buyer.tgUserId),
+      sourceChannel: "conversa",
+      utmSource: "telegram",
+      utmMedium: "agente",
+    });
+    if (!created.ok) return { ok: false as const, error: created.error };
+    const code = (created.order as { code?: string }).code;
+    if (!code) return { ok: false as const, error: "Pedido criado, mas o link não ficou pronto. Tente abrir a página da loja." };
+    return { ok: true as const, url: checkoutUrl(code), code };
+  },
+});
 
 export const sendBuyerMessage = internalAction({
   args: {

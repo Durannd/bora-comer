@@ -23,6 +23,7 @@ export const CASOS: Caso[] = [
   { id: "n5", texto: "quando perguntam pro chatgpt de hambúrguer aqui eu apareço?", ok: ["visibilidade_ia"] },
   { id: "n6", texto: "quanta gente clicou no link do zap", ok: ["links_rastreados", "aprendizados"] },
   { id: "n7", texto: "meu perfil do google tá completo?", ok: ["seo_local", "perfil_do_negocio"] },
+  { id: "n8", texto: "quanto a conversa vendeu esse mês?", ok: ["vendas_e_atribuicao"] },
   // Posts: criar
   { id: "p1", texto: "faz um reel do smash com as fotos de ontem", ok: ["criar_rascunho_post", "midias_biblioteca"] },
   { id: "p2", texto: "quero um carrocel contando a história da casa", ok: ["criar_rascunho_post"] },

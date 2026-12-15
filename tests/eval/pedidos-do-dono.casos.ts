@@ -5,7 +5,7 @@ type Antes = "funciona" | "mal" | "nao";
 export const PEDIDOS: Array<[string, string[], Antes]> = [
   ["bota aquela foto do bolo de ontem", ["midias_biblioteca", "criar_rascunho_post"], "mal"],
   ["amanhã fecho mais cedo, às 3 da tarde, avisa o povo", ["mudar_horario"], "nao"],
-  ["quanto vendeu com o link?", ["links_rastreados"], "mal"],
+  ["quanto vendeu com o link?", ["vendas_e_atribuicao"], "mal"],
   ["apaga esse post do smash", ["posts_e_metricas", "rejeitar_post"], "mal"],
   ["muda a hora do post de sexta pras 11", ["posts_e_metricas", "reagendar_post"], "mal"],
   ["esse mês foi melhor que o outro?", ["comparar_periodos"], "nao"],

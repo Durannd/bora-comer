@@ -37,6 +37,7 @@ function truncateAddress(address: string): string {
 
 export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) {
   const settings = useQuery(api.close.settings, { businessId });
+  const telegramStatus = useQuery(api.telegram.linkStatus, { businessId });
   const saveWallet = useMutation(api.close.saveWallet);
   const saveWalletSigned = useAction(api.close.saveWalletSigned);
   const disconnectWallet = useMutation(api.close.disconnectWallet);
@@ -183,7 +184,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
 
   async function copyStoreUrl(path: string, key: string, label: string) {
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}${path}`);
+      await navigator.clipboard.writeText(path.startsWith("https://") ? path : `${window.location.origin}${path}`);
       setCopiedLink(key);
       setTimeout(() => setCopiedLink((current) => (current === key ? null : current)), 1500);
       toast.success(`${label} copiado.`);
@@ -210,6 +211,10 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
   const wallet = settings?.wallet ?? null;
   const storePath = settings ? `/loja/${encodeURIComponent(settings.store.slug)}` : null;
   const agentPath = settings ? `/agente/${encodeURIComponent(settings.store.slug)}` : null;
+  const telegramAgentUrl =
+    settings && telegramStatus?.botUsername && /^[A-Za-z0-9_-]{1,57}$/.test(settings.store.slug)
+      ? `https://t.me/${telegramStatus.botUsername}?start=agente_${encodeURIComponent(settings.store.slug)}`
+      : null;
   const mode: StoreMode = settings?.store.mode ?? "venda";
   const checklist = settings
     ? mode === "venda"
@@ -405,7 +410,17 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                     </Button>
                   </div>
                 )}
-                <p className="text-muted-foreground text-xs">O link do agente leva o cliente direto para a conversa com a loja, sem passar pela vitrine.</p>
+                {telegramAgentUrl && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-lg bg-stone-50 p-2">
+                    <code className="min-w-0 flex-1 truncate rounded bg-white px-2 py-1 text-xs">{telegramAgentUrl}</code>
+                    <Button size="sm" variant="outline" className="bg-white" onClick={() => void copyStoreUrl(telegramAgentUrl, "telegram-agente", "Link do agente no Telegram")}>
+                      {copiedLink === "telegram-agente" ? <Check /> : <Copy />} Copiar link do Telegram
+                    </Button>
+                  </div>
+                )}
+                <p className="text-muted-foreground text-xs">
+                  O link do agente leva o cliente direto para a conversa com a loja, sem passar pela vitrine. No Telegram, ele abre o mesmo agente dentro do bot oficial e o pagamento continua na página segura de checkout.
+                </p>
               </div>
             )}
             <div className="mt-3 rounded-lg border border-dashed p-3">

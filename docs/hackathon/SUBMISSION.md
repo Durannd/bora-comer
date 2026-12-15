@@ -6,8 +6,8 @@
 
 - **Nome:** Ravi Close
 - **Trilha:** AI Agents
-- **Tagline:** an agent that turns conversation and marketing into an order, Solana payment and attributed revenue.
-- **Projeto existente?** Sim. A feature nova construída a partir de 1º/12/2026 é o **Ravi Close**: catálogo vivo, agente comprador, vitrine pública, checkout Solana Pay, cotação CoinGecko, confirmação onchain, recibo e painel de atribuição.
+- **Tagline:** an agentic commerce loop that turns marketing and conversation into Solana payment, attributed revenue and the next marketing decision.
+- **Projeto existente?** Sim. A feature nova construída a partir de 1º/12/2026 é o **Ravi Close**: catálogo vivo, agente comprador web/Telegram, vitrine pública, checkout Solana Pay, cotação CoinGecko, confirmação onchain, recibo, painel de atribuição e leitura de vendas pelo copiloto do dono.
 - **Repositório:** https://github.com/Durannd/bora-comer — branch `main` publicada com o Ravi Close e a rodada final de QA/hardening.
 - **X handles do time:** PREENCHER antes de enviar
 - **App/demo:** https://ravi-social.vercel.app — agente direto: https://ravi-social.vercel.app/agente/bora-comer — vitrine direta: https://ravi-social.vercel.app/loja/bora-comer
@@ -20,9 +20,9 @@
 
 **Project name:** Ravi Close
 
-**One-line pitch:** an agent that turns conversation and marketing into an order, Solana payment and attributed revenue.
+**One-line pitch:** an agentic commerce loop that turns marketing and conversation into Solana payment, attributed revenue and the next marketing decision.
 
-**Live demo:** https://ravi-social.vercel.app/agente/bora-comer
+**Live demo:** https://ravi-social.vercel.app/agente/bora-comer — Telegram entry: https://t.me/boracomer_bot?start=agente_bora-comer
 
 **GitHub:** https://github.com/Durannd/bora-comer
 
@@ -38,7 +38,7 @@
 
 ## Short answer for “what does it do?”
 
-Ravi Close closes the loop between marketing and revenue for small businesses. The owner keeps a live catalog; the agent answers buyers using only current facts; when a buyer says “I want 2 portions”, the agent prepares an order card for confirmation; the backend creates a Solana Pay checkout with CoinGecko pricing and market check; payment is confirmed by onchain validation; and the owner sees receipt, inventory and revenue attributed by channel, UTM, campaign, link and conversation.
+Ravi Close closes the loop between marketing and revenue for small businesses. Ravi already plans and publishes real posts; now the owner keeps a live catalog, buyers talk to the sales agent on the web or through a Telegram deep link, “I want 2 portions” becomes a buyer-confirmed Solana Pay checkout with CoinGecko pricing and market check, payment is validated onchain, and the owner copilot can answer what sold by channel, UTM, campaign, link, post and conversation to guide the next marketing action.
 
 The pain is not “accepting crypto”. The pain is losing sales because follow-up is slow and not knowing which marketing action became money. Solana is the programmable settlement rail; the product is sales closing and revenue attribution.
 
@@ -78,9 +78,10 @@ The agent does real work rather than merely answering text:
 1. keeps commercial facts current from owner-confirmed statements (“the vegetarian burger sold out”, “the fries price dropped to 15”);
 2. answers buyers using only the live catalog;
 3. blocks responses with invented prices/availability;
-4. has a deep public URL per merchant (`/agente/[slug]`) where the buyer talks directly to the agent; it understands explicit intent in Portuguese or simple English (“quero 2 batatas” / “I want 2 batatas”), including contextual quantity-only follow-ups after an item is selected, and prepares a checkout card; the order is created only after the buyer clicks and passes deterministic stock/rate-limit validation;
+4. has a deep public URL per merchant (`/agente/[slug]`) and a Telegram deep link (`t.me/boracomer_bot?start=agente_<slug>`) where the buyer talks directly to the agent; it understands explicit intent in Portuguese or simple English (“quero 2 batatas” / “I want 2 batatas”), including contextual quantity-only follow-ups after an item is selected, and prepares a checkout card; the order is created only after explicit buyer confirmation and passes deterministic stock/rate-limit validation;
 5. uses CoinGecko market data to price the checkout, expose liquidity/volume/volatility conditions, compare the onchain price with the aggregate reference, decide how long the quote can remain open and require explicit acknowledgment before revealing payment controls in attention states;
-6. confirms payment onchain and updates inventory, receipt and attribution; the backend only records the `conversation` channel when the session contains a matching agent-generated checkout card.
+6. confirms payment onchain and updates inventory, receipt and attribution; the backend only records the `conversation` channel when the session contains a matching agent-generated checkout card;
+7. lets the owner ask the copilot what sold, which channel/link/post/campaign generated revenue and what to do next, using the same privacy-minimized sales data instead of treating clicks as sales.
 
 ## Proof of protection against false facts
 
@@ -102,7 +103,7 @@ A chave Demo foi suficiente para rodar o fluxo em produção e o endpoint onchai
 
 Versão principal, abaixo de 280 caracteres mesmo com um link encurtado pelo X:
 
-> Built Ravi Close for the Long Tail Hackathon: an AI sales agent that turns “I want 2” into an order, Solana Pay checkout and attributed revenue. CoinGecko data prices and controls quote risk. Non-custodial, onchain-verified. @coingecko_api @superteam
+> Built Ravi Close for the Long Tail Hackathon: an agentic commerce loop. Marketing brings buyers; the agent turns “I want 2” into a Solana Pay order; CoinGecko controls quote risk; revenue guides the next post. Non-custodial. @coingecko_api @superteam
 
 Anexar o vídeo ou incluir o link do vídeo/demo no próprio post. Se passar do limite na interface, postar o link em reply.
 

@@ -233,7 +233,7 @@ const HELP: Array<{ cap: Capability; assunto: string; exemplos: string[] }> = [
   { cap: "avaliacoes_responder", assunto: "Responder avaliações", exemplos: ["responde quem reclamou da demora"] },
   { cap: "acoes_gerir", assunto: "Tarefas da semana", exemplos: ["o que falta fazer essa semana?", "já fiz a primeira tarefa"] },
   { cap: "diario_escrever", assunto: "Contar o dia e voltar atrás", exemplos: ["acabou a costela hoje", "desfaz o que você fez agora"] },
-  { cap: "catalogo_editar", assunto: "Catálogo e vendas da loja", exemplos: ["o smash subiu para 35", "cria um checkout do combo"] },
+  { cap: "catalogo_editar", assunto: "Catálogo e vendas da loja", exemplos: ["o smash subiu para 35", "quanto vendeu pela conversa?", "cria um checkout do combo"] },
   { cap: "midia_enviar", assunto: "Fotos e vídeos", exemplos: ["é só mandar a foto por aqui", "acha a foto do bolo de ontem"] },
   { cap: "dados_ver", assunto: "Números e ideias", exemplos: ["esse mês foi melhor que o outro?", "o que eu posto no Dia das Mães?"] },
   { cap: "membros_gerir", assunto: "Equipe", exemplos: ["convida a Ana para cuidar dos posts"] },

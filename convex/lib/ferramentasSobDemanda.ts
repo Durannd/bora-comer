@@ -28,7 +28,7 @@ const DO_GRUPO: Record<Exclude<Grupo, "completo">, readonly string[]> = {
   avaliacoes: ["buscar_avaliacoes", "alertas_abertos", "aprovar_resposta", "coletar_avaliacoes", "concorrentes", "comparar_periodos", "definir_autonomia"],
   // Sem medir_visibilidade_ia: na avaliação, com a lista curta, "apareço no ChatGPT?" virava uma medição nova.
   numeros: [
-    "analytics_instagram", "aprendizados", "comparar_periodos", "links_rastreados", "visibilidade_ia", "responder_pergunta_ia",
+    "analytics_instagram", "aprendizados", "comparar_periodos", "links_rastreados", "vendas_e_atribuicao", "visibilidade_ia", "responder_pergunta_ia",
     "adicionar_ao_plano", "marcar_acao_feita", "concorrentes", "insights", "seo_local", "economia_de_trabalho", "execucoes_agentes", "detalhe_post", "melhores_horarios",
   ],
   posts: [

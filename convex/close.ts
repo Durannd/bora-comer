@@ -1235,7 +1235,7 @@ export const insertPublicOrder = internalMutation({
       });
       if (!suggested) sourceChannel = "loja";
     }
-    return insertOrderRecord(ctx, {
+    const order = await insertOrderRecord(ctx, {
       businessId: business._id,
       catalogItemId: item._id,
       conversationId: conversation?.businessId === business._id ? conversation._id : undefined,
@@ -1260,6 +1260,8 @@ export const insertPublicOrder = internalMutation({
       paymentToken: business.salesWallet.token ?? "USDC",
       paymentCluster: business.salesWallet.cluster,
     });
+    if (conversation?.businessId === business._id) await ctx.db.patch(conversation._id, { checkoutOrderId: order._id, updatedAt: Date.now() });
+    return order;
   },
 });
 

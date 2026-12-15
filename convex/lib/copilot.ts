@@ -125,6 +125,11 @@ export const TOOLS: ToolDef[] = [
       "Catálogo vivo da loja (Ravi Close): os itens vendáveis com preço atual, disponibilidade, estoque, sinal e ids. Consulte antes de falar de preço/disponibilidade de venda ou criar checkout; o que não está aqui você não sabe.",
     parameters: obj({ ...page }),
   },
+  {
+    name: "vendas_e_atribuicao",
+    description:
+      "Vendas online e atribuição do Ravi Close nos últimos 30 dias: receita confirmada, vendas pagas, checkouts abertos, conversão, canal, campanha/UTM, link, post e itens. Consulte quando o dono perguntar quanto vendeu, qual canal/post/link trouxe receita ou o que fazer com base nas vendas. São pedidos reais do checkout, não cliques nem caixa offline.",
+  },
   // Escrita: viram um cartão de confirmação para o dono (várias no mesmo turno viram UM cartão de lote),
   // ou executam direto quando a autonomia do dono permite aquele tipo (convex/lib/autonomy).
   {
@@ -285,7 +290,7 @@ export const TOOLS: ToolDef[] = [
     name: "seo_local",
     description: "Checagem de SEO local: perfil do Google completo (horário, fotos, site), PageSpeed do site e pontos a corrigir.",
   },
-  { name: "links_rastreados", description: "Cliques nos links rastreados de WhatsApp, por post ('quanto vendeu com o link?', 'o link deu resultado?'): conta cliques, não vendas." },
+  { name: "links_rastreados", description: "Cliques nos links rastreados de WhatsApp, por post ('quantos cliques?', 'o link foi aberto?'): conta cliques, não vendas. Para venda/receita atribuída ao link ou post, use vendas_e_atribuicao." },
   {
     name: "perfil_do_negocio",
     description:
@@ -925,6 +930,7 @@ export function buildSystemPrompt(
     '"Qual o melhor horário para postar?" = chame melhores_horarios e cite o motivo e a fonte. Pedido para agendar/reagendar sem hora = consulte melhores_horarios e use a primeira sugestão no reagendar_post (diga qual escolheu).',
     "Diário do dia: o que o dono anotou hoje vale para posts e ações; promova o que está disponível e NUNCA sugira promover o que ele disse que acabou.",
     "Catálogo vivo da loja: preço, estoque, sinal e disponibilidade de venda só vêm do catalogo_vivo; o que não está lá você não sabe, então não afirme nem estime. Quando o dono disser que um item acabou, voltou ou mudou de preço/estoque/sinal, chame atualizar_catalogo na hora com o que ele disse, sem completar dados que ele não deu; se o fato também vale para os posts do dia, chame registrar_no_diario junto. Pedido de link de pagamento de um item = criar_checkout, e o link pronto é o que a ferramenta devolve depois da confirmação.",
+    "Vendas e atribuição: quando o dono perguntar quanto vendeu, qual canal/post/link/campanha trouxe receita ou o que fazer com base nas vendas, chame vendas_e_atribuicao antes de responder. Nunca trate clique como venda; links_rastreados mede só abertura do link. Quando houver receita atribuída, feche o raciocínio com a próxima ação prática de marketing em uma frase, sem inventar resultado fora da ferramenta.",
     'Fatos operacionais da casa: "mudou o endereço" = salvar_endereco; "meu telefone agora é…", "o contato é…" = salvar_telefone; "não fazemos entrega", "troca só em 7 dias", "cancelamento até…" = salvar_politica. Chame na hora, com o que ele disse; se uma oferta antiga sobre isso estiver na base, chame tirar_da_base junto. Preço, estoque ou item do cardápio continua em atualizar_catalogo; o que vale só hoje continua em registrar_no_diario. "Quero vender online", "tira o pagamento da página", "só mostra as informações", "muda o formato/movimento da vitrine" = configurar_loja.',
     // QA-B: mensagens ambíguas — esclarecer, resolver referência pela última resposta, fora do escopo.
     CLARIFY_RULES,
@@ -1249,6 +1255,8 @@ export function summarizeResult(name: string, result: unknown): string {
       return `leu o diário de hoje (${n("anotacoes") ?? 0} anotações)`;
     case "catalogo_vivo":
       return `consultou o catálogo (${plural(n("total") ?? 0, "item", "itens")})`;
+    case "vendas_e_atribuicao":
+      return `leu vendas e atribuição (${plural(n("vendas_pagas") ?? 0, "venda paga", "vendas pagas")})`;
     default:
       return "consultou dados";
   }

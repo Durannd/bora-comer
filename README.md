@@ -1,6 +1,6 @@
 # Ravi
 
-O Ravi cuida das redes sociais e da reputação de um pequeno comércio: lê as avaliações, escreve as respostas, planeja a semana e prepara posts com as fotos reais da casa. Também cria o influencer da marca, um personagem 3D com voz, e publica no Instagram depois do OK do dono, pelo site, pelo Telegram ou pelo WhatsApp.
+O Ravi cuida das redes sociais, da reputação e do fechamento de vendas de um pequeno comércio: lê avaliações, prepara posts com fotos reais, publica depois do OK do dono, atende o comprador, cobra pela página e mostra qual ação de marketing virou receita. Também cria o influencer da marca, um personagem 3D com voz, e opera pelo site, Telegram ou WhatsApp.
 
 **Para quem:** restaurante, padaria, salão, pet shop, loja, oficina. Qualquer negócio local em que uma pessoa só faz tudo.
 
@@ -12,26 +12,26 @@ O Ravi cuida das redes sociais e da reputação de um pequeno comércio: lê as 
 
 A dor não é “aceitar cripto”. É perder venda por demora/follow-up e não saber qual post, link ou conversa virou dinheiro. Solana é o trilho de liquidação programável; o produto é fechamento e atribuição de vendas.
 
-**English judge summary:** Ravi Close is an agentic commerce feature. A buyer can say “I want 2 portions” or select an item and say “I want 2”; the agent grounds the answer in the live catalog, prepares a checkout card, prices it with CoinGecko market data, settles through Solana Pay, verifies the transaction onchain, updates inventory and attributes revenue back to the campaign/conversation. Nothing is custodial and no order is created without buyer confirmation.
+**English judge summary:** Ravi Close turns the existing Ravi marketing agent into an agentic commerce loop. Posts and campaigns bring buyers; a public sales agent answers from the live catalog on the web or through a Telegram deep link; “I want 2” becomes a buyer-confirmed checkout; CoinGecko market data prices and controls quote risk; Solana Pay settles directly to the merchant; onchain verification updates inventory and revenue attribution; and the owner copilot can answer what sold by channel, campaign, link or post to guide the next marketing action. Nothing is custodial and no order is created without buyer confirmation.
 
 ### Fluxo implementado
 
 1. O dono mantém um **catálogo vivo** com preço, disponibilidade, estoque, sinal e duração.
 2. Pelo copiloto, ele pode dizer “o burger vegetariano acabou” ou “a batata baixou para 15”. A frase vira cartão de confirmação; só depois do clique o sistema grava `catalogItems` e o audit trail `catalogEvents`.
-3. A vitrine pública `/loja/[slug]` mostra apenas fatos ativos do catálogo; `/agente/[slug]` é a URL profunda pública em que o cliente cai direto na conversa com o assistente daquela loja.
+3. A vitrine pública `/loja/[slug]` mostra apenas fatos ativos do catálogo; `/agente/[slug]` é a URL profunda pública em que o cliente cai direto na conversa com o assistente daquela loja. O deep link `https://t.me/boracomer_bot?start=agente_<slug>` abre o mesmo agente de vendas no bot oficial do Telegram.
 4. O comprador pode perguntar ao agente público antes de comprar. O agente recebe somente fatos atuais do catálogo, e um detector server-side descarta resposta com preço/disponibilidade inventados.
-5. Se o comprador diz “quero 2 batatas” — ou seleciona a batata e diz só “quero 2” — o agente monta um cartão de pedido. Nada é criado automaticamente: o checkout só nasce depois do clique de confirmação e passa pela mesma validação de estoque/rate-limit.
+5. Se o comprador diz “quero 2 batatas” — na web ou no Telegram — o agente monta um cartão de pedido. Nada é criado automaticamente: o checkout só nasce depois da confirmação explícita e passa pela mesma validação de estoque/rate-limit. No Telegram, o botão “Confirmar e pagar” devolve o link seguro do checkout.
 6. O backend cria pedido com código aleatório e referência Solana única.
 7. A cotação BRL → SOL/USDC é buscada na CoinGecko no servidor, com cache curto, endpoint, timestamp, liquidez/volume/variação de mercado quando disponíveis e flag de stale copiados no pedido. O market check também decide a validade: risco de volatilidade/liquidez ou profundidade incompleta encurta a cotação automaticamente; em atenção, QR/link só aparecem depois de confirmação explícita.
 8. `/checkout/[code]` mostra QR/link **Solana Pay** e um market check auditável. Não há custódia: o pagamento vai direto para o endereço público da carteira do negócio.
 9. A verificação consulta Solana RPC e só marca `pago` se a transação tiver referência única, destinatário correto, mint correto quando houver e valor em unidades-base maior ou igual ao esperado.
-10. O recibo mostra assinatura, valor, cotação, fonte, horário e atribuição oficial CoinGecko/GeckoTerminal. `/vendas` mostra receita, conversão e atribuição por canal, UTM, link rastreado, post e conversa; o canal `conversa` só é gravado quando o backend encontra o cartão de checkout compatível na sessão.
+10. O recibo mostra assinatura, valor, cotação, fonte, horário e atribuição oficial CoinGecko/GeckoTerminal. `/vendas` mostra receita, conversão e atribuição por canal, UTM, link rastreado, post e conversa; o canal `conversa` só é gravado quando o backend encontra o cartão de checkout compatível na sessão. O copiloto do dono lê esses mesmos dados e responde “quanto vendeu pela conversa?” ou “qual link trouxe receita?” sem expor dados pessoais do comprador.
 11. Se houver estoque, a venda confirmada decrementa o item; ao zerar, ele vira `acabou` e o agente público para de oferecê-lo.
 
 ### Judge quickstart — 60 segundos
 
 1. Abra a conversa direta com o agente: https://ravi-social.vercel.app/agente/bora-comer — ou a vitrine completa em https://ravi-social.vercel.app/loja/bora-comer
-2. No assistente do comprador, toque na sugestão **“Quero 2 batatas”** ou escreva essa frase. O agente monta um cartão de pedido usando o catálogo vivo; confirme no botão para criar o checkout.
+2. No assistente do comprador, toque na sugestão **“Quero 2 batatas”** ou escreva essa frase. O agente monta um cartão de pedido usando o catálogo vivo; confirme no botão para criar o checkout. Alternativa de entrada: abra https://t.me/boracomer_bot?start=agente_bora-comer no Telegram, escreva “quero 1 molho” e confirme no botão do bot.
 3. No checkout, veja o QR Solana Pay, cotação BRL → SOL/USDC, timestamp, liquidez/volume/variação 24h quando disponíveis, endpoint auditável e atribuição CoinGecko/GeckoTerminal. Não é preciso pagar para inspecionar esse fluxo.
 4. Para ver o estado final sem pagar, abra um recibo real já confirmado em devnet por uma venda iniciada na conversa: https://ravi-social.vercel.app/checkout/EgVOAqyUR5W45dF4
 5. Opcional: teste o pagamento com uma carteira Solana em **devnet** e SOL de faucet. Nunca envie ativos reais; a demo está em devnet. Depois entre em “Ver a demo” no app e abra `/vendas` para ver estoque, receita e atribuição.

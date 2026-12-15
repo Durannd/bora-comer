@@ -112,6 +112,88 @@ describe("copiloto · catálogo vivo e checkout (Ravi Close)", () => {
     expect(await w.t.run((ctx) => ctx.db.query("salesOrders").collect())).toHaveLength(0);
   });
 
+  it("vendas_e_atribuicao fecha o loop com receita por canal/link/post, sem vazar comprador", async () => {
+    const { w, script, ask } = await web("vendas-atribuicao");
+    const now = Date.now();
+    await w.t.run(async (ctx) => {
+      const linkId = await ctx.db.insert("trackedLinks", {
+        businessId: w.ids.business,
+        code: "postsmash",
+        origin: "post",
+        postId: w.ids.agendado,
+        label: "Link do smash",
+        message: "Peça pelo link",
+        target: "loja",
+        active: true,
+        clicks: 0,
+        createdAt: now,
+      });
+      const baseOrder = {
+        businessId: w.ids.business,
+        quantity: 1,
+        chargeType: "total" as const,
+        recipientWallet: "Gv7kWrFVQULt5Uze8earpV751Gqo5UoyHwMjTHvG7by7",
+        paymentToken: "SOL" as const,
+        paymentCluster: "devnet" as const,
+        reference: `ref-${now}`,
+        quoteAttempts: 1,
+        confirmAttempts: 0,
+        expiresAt: now + 600000,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await ctx.db.insert("salesOrders", {
+        ...baseOrder,
+        code: `PAGO${now}`,
+        title: "Molho atribuído",
+        quantity: 2,
+        totalCents: 1000,
+        chargeCents: 1000,
+        status: "pago",
+        paidAt: now,
+        buyerName: "Maria Secreta",
+        buyerContact: "5541999999999",
+        buyerSessionToken: "sessao-secreta",
+        sourceChannel: "conversa",
+        sourceLinkId: linkId,
+        sourcePostId: w.ids.agendado,
+        utmSource: "telegram",
+        utmMedium: "agente",
+        utmCampaign: "post_smash",
+      });
+      await ctx.db.insert("salesOrders", {
+        ...baseOrder,
+        code: `ABERTO${now}`,
+        title: "Smash em aberto",
+        totalCents: 3200,
+        chargeCents: 3200,
+        status: "pendente",
+        sourceChannel: "loja",
+      });
+    });
+    const seen: string[] = [];
+    script.push(
+      () => [call("vendas_e_atribuicao", {})],
+      (body) => {
+        seen.push(JSON.stringify(body.contents));
+        return [text("A conversa vendeu e eu sei de onde veio.")];
+      },
+    );
+    await ask("quanto vendeu pela conversa esse mês?");
+    const readTurn = seen[0] ?? "";
+    expect(readTurn).toContain("vendas_e_atribuicao");
+    expect(readTurn).toContain("receita_confirmada");
+    expect(readTurn).toContain("pagamentos_abertos");
+    expect(readTurn).toContain("Molho atribuído");
+    expect(readTurn).toContain("Link do smash");
+    expect(readTurn).toContain("Noite do hambúrguer");
+    expect(readTurn).toContain("telegram");
+    expect(readTurn).toContain("post_smash");
+    expect(readTurn).not.toContain("Maria Secreta");
+    expect(readTurn).not.toContain("5541999999999");
+    expect(readTurn).not.toContain("sessao-secreta");
+  });
+
   it("convidado da demo testa o catálogo (exceção da demo); leitura/atendimento não", async () => {
     const w = await bootWorld("catalogo-rbac", { script: [] });
     // Convidado na demo: a proposta passa (é o jeito de testar o Ravi Close na demonstração).
@@ -146,6 +228,7 @@ describe("copiloto · catálogo vivo e checkout (Ravi Close)", () => {
     // Leitura continua podendo LER o catálogo (dados_ver).
     const tools = (await import("../convex/lib/copilot")).toolsFor("leitura");
     expect(tools.some((t) => t.name === "catalogo_vivo")).toBe(true);
+    expect(tools.some((t) => t.name === "vendas_e_atribuicao")).toBe(true);
     expect(tools.some((t) => t.name === "atualizar_catalogo")).toBe(false);
   });
 

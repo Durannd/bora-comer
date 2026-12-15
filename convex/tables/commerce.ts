@@ -201,6 +201,22 @@ export const commerceTables = {
     // EXCEÇÃO documentada: token público aleatório da sessão anônima do comprador.
     .index("by_session", ["sessionToken"]),
 
+  // Entrada pública de comprador pelo bot oficial do Telegram. O deep link carrega só o slug da loja;
+  // a sessão de venda continua sendo o token aleatório de salesConversations. Não há membership aqui:
+  // este vínculo nunca abre o copiloto do dono nem dados internos.
+  telegramBuyerSessions: defineTable({
+    tgUserId: v.string(),
+    businessId: v.id("businesses"),
+    storeSlug: v.string(),
+    conversationId: v.id("salesConversations"),
+    sessionToken: v.string(),
+    status: v.union(v.literal("ativa"), v.literal("encerrada")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_user", ["tgUserId"])
+    .index("by_business_created", ["businessId", "createdAt"]),
+
   salesMessages: defineTable({
     businessId: v.id("businesses"),
     conversationId: v.id("salesConversations"),

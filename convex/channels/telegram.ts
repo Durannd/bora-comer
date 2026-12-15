@@ -28,6 +28,7 @@ import {
 } from "../lib/messaging/telegram";
 import { LIMITS, type InboundEvent, type OutMsg, type SendResult } from "../lib/messaging/types";
 import { clip } from "../lib/whatsapp";
+import { telegramBuyerStartSlug } from "../salesAgent";
 import type { MessagingProvider } from "./provider";
 
 const CONTACT_BUTTON = "📱 Compartilhar meu número";
@@ -244,15 +245,66 @@ async function acknowledge(event: InboundEvent): Promise<void> {
   await telegramApi(cfg, "answerCallbackQuery", { callback_query_id: event.payload.callbackId }).catch(() => undefined);
 }
 
+const BUYER_CONFIRM_ID = "tb:confirm";
+
+const fold = (text: string) =>
+  text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const isBuyerConfirmation = (text: string) => /^(confirmar|confirmo|pode confirmar|confirmar e pagar)$/.test(fold(text));
+
+const buyerWelcome = (businessName: string, checkoutEnabled: boolean) =>
+  checkoutEnabled
+    ? `Você está falando com o agente de *${businessName}*. Me diga o que quer, por exemplo: “quero 1 molho”. Eu confirmo o pedido aqui e te mando o link seguro de pagamento.`
+    : `Você está falando com o agente de *${businessName}*. Posso responder cardápio, horário, endereço e disponibilidade confirmados. Esta vitrine não cobra online.`;
+
+async function confirmBuyerCheckout(ctx: ActionCtx, reply: (...m: OutMsg[]) => Promise<SendResult>, tgUserId: string): Promise<void> {
+  const out = await ctx.runAction(internal.salesAgent.confirmTelegramCheckout, { tgUserId });
+  if (!out.ok) {
+    await reply({ kind: "text", text: out.error });
+    return;
+  }
+  const body = `${out.reused ? "Você já tem este pedido aberto." : "Pedido criado."}\n\nToque em *Abrir pagamento*. Confira valor, cotação e QR na página; pague com sua carteira Solana. A confirmação acontece na rede.`;
+  if (out.url.startsWith("https://")) await reply({ kind: "buttons", body, buttons: [{ id: "tb:open", title: "Abrir pagamento", url: out.url }] });
+  else await reply({ kind: "text", text: `${body}\n\n${out.url}` });
+}
+
+async function answerBuyerMessage(ctx: ActionCtx, reply: (...m: OutMsg[]) => Promise<SendResult>, tgUserId: string, text: string): Promise<void> {
+  const out = await ctx.runAction(internal.salesAgent.sendTelegramBuyerMessage, { tgUserId, text });
+  if (!out.ok) {
+    await reply({ kind: "text", text: out.error });
+    return;
+  }
+  if (out.checkout)
+    await reply({
+      kind: "buttons",
+      body: `${out.answer}\n\nConfira o pedido antes de pagar.`,
+      buttons: [{ id: BUYER_CONFIRM_ID, title: "Confirmar e pagar" }],
+    });
+  else await reply({ kind: "text", text: out.answer });
+}
+
 /**
- * Identidade no Telegram, antes do núcleo: /start <código> (vínculo pelo app), /start sem código (pede o
- * contato), contato compartilhado (só o PRÓPRIO número, que precisa bater com uma membership) e /sair.
- * Qualquer falha responde só a mensagem fixa: nada diz se um número ou código existe.
+ * Identidade no Telegram, antes do núcleo: comprador por deep link público, depois /start <código>
+ * (vínculo pelo app), /start sem código (pede o contato), contato compartilhado e /sair. A sessão de
+ * comprador nunca vira membership nem abre dados internos; qualquer falha de vínculo responde só a
+ * mensagem fixa: nada diz se um número ou código existe.
  */
 async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): Promise<boolean> {
   const to = event.externalUserId;
   const reply = (...m: OutMsg[]) => send(ctx, to, m);
   const askContact = (body: string) => reply({ kind: "contact_request", body, button: CONTACT_BUTTON });
+
+  if (event.kind === "button" && event.payload.replyId === BUYER_CONFIRM_ID) {
+    const buyer = await ctx.runQuery(internal.salesAgent.telegramBuyerContext, { tgUserId: to });
+    if (!buyer) await reply({ kind: "text", text: "Esta conversa da loja não está mais aberta. Entre de novo pelo link da loja." });
+    else await confirmBuyerCheckout(ctx, reply, to);
+    return true;
+  }
 
   if (event.kind === "contact") {
     const phone = ownContactPhone(event);
@@ -268,6 +320,35 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
   }
   if (event.kind !== "text") return false;
   const cmd = telegramCommand(event.payload.text);
+  const buyerSlug = cmd?.cmd === "start" && cmd.arg ? telegramBuyerStartSlug(cmd.arg) : null;
+  if (buyerSlug) {
+    try {
+      const started = await ctx.runMutation(internal.salesAgent.startTelegramBuyer, { slug: buyerSlug, tgUserId: to });
+      await reply({ kind: "text", text: buyerWelcome(started.businessName, started.checkoutEnabled), removeKeyboard: true });
+    } catch (error) {
+      await reply({ kind: "text", text: error instanceof ConvexError ? String(error.data) : "Esta loja não está disponível agora." });
+    }
+    return true;
+  }
+
+  const buyer = await ctx.runQuery(internal.salesAgent.telegramBuyerContext, { tgUserId: to });
+  if (buyer) {
+    if (cmd?.cmd === "sair") {
+      await ctx.runMutation(internal.salesAgent.closeTelegramBuyer, { tgUserId: to });
+      await reply({ kind: "text", text: "Pronto, encerrei esta conversa da loja. Para comprar de novo, entre pelo link da loja.", removeKeyboard: true });
+      return true;
+    }
+    if (cmd) {
+      await reply({ kind: "text", text: buyerWelcome(buyer.businessName, buyer.checkoutEnabled) });
+      return true;
+    }
+    const text = event.payload.text?.trim() ?? "";
+    if (!text) return true;
+    if (isBuyerConfirmation(text)) await confirmBuyerCheckout(ctx, reply, to);
+    else await answerBuyerMessage(ctx, reply, to, text);
+    return true;
+  }
+
   if (!cmd) {
     // /comando que não é nosso (ou /start com sobra): resposta fixa, sem gastar o copiloto.
     if (!isSlashCommand(event.payload.text)) return false;

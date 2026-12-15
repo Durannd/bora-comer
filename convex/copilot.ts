@@ -3789,6 +3789,32 @@ const READERS = {
   jobs: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => jobsData(ctx, b, v.userId),
   diary: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => diaryFor(ctx, b, v),
   catalog: (ctx: QueryCtx, b: Id<"businesses">) => listCatalog(ctx, b, false),
+  // Vendas online para atribuição: sem comprador, sessão, visitante, carteira ou referência de pagamento.
+  sales: async (ctx: QueryCtx, b: Id<"businesses">) =>
+    (
+      await ctx.db
+        .query("salesOrders")
+        .withIndex("by_business_created", (q) => q.eq("businessId", b))
+        .order("desc")
+        .take(200)
+    ).map((o) => ({
+      title: o.title,
+      quantity: o.quantity,
+      totalCents: o.totalCents,
+      chargeCents: o.chargeCents,
+      chargeType: o.chargeType,
+      status: o.status,
+      sourceChannel: o.sourceChannel,
+      sourceLinkId: o.sourceLinkId,
+      sourcePostId: o.sourcePostId,
+      utmSource: o.utmSource,
+      utmMedium: o.utmMedium,
+      utmCampaign: o.utmCampaign,
+      paymentToken: o.paymentToken,
+      paymentCluster: o.paymentCluster,
+      createdAt: o.createdAt,
+      paidAt: o.paidAt,
+    })),
   media: (ctx: QueryCtx, b: Id<"businesses">, v: Viewer) => libraryRows(ctx, b, v.userId),
   workOrders: (ctx: QueryCtx, b: Id<"businesses">) =>
     ctx.db
@@ -4395,6 +4421,64 @@ async function runReadTool(
         })),
       };
     }
+    case "vendas_e_atribuicao": {
+      const [orders, links, posts] = await Promise.all([read("sales"), read("links"), read("posts")]);
+      const rows = orders.filter((order) => order.createdAt >= Date.now() - 30 * 86400000);
+      const paid = rows.filter((order) => order.status === "pago");
+      const revenueCents = paid.reduce((sum, order) => sum + order.chargeCents, 0);
+      const linkLabels = new Map(links.map((link) => [String(link._id), link.label]));
+      const postTitles = new Map(posts.map((post) => [String(post._id), post.title]));
+      const group = (keyOf: (order: (typeof rows)[number]) => string | undefined, labelOf: (key: string) => string = (key) => key) => {
+        const grouped = new Map<string, { rotulo: string; checkouts: number; vendas: number; revenueCents: number }>();
+        for (const order of rows) {
+          const key = keyOf(order);
+          if (!key) continue;
+          const row = grouped.get(key) ?? { rotulo: labelOf(key), checkouts: 0, vendas: 0, revenueCents: 0 };
+          row.checkouts += 1;
+          if (order.status === "pago") {
+            row.vendas += 1;
+            row.revenueCents += order.chargeCents;
+          }
+          grouped.set(key, row);
+        }
+        return [...grouped.values()]
+          .sort((a, b) => b.revenueCents - a.revenueCents || b.checkouts - a.checkouts)
+          .slice(0, 8)
+          .map(({ revenueCents: cents, ...row }) => ({ ...row, receita: formatBrl(cents) }));
+      };
+      return {
+        janela: "últimos 30 dias",
+        receita_confirmada: formatBrl(revenueCents),
+        vendas_pagas: paid.length,
+        checkouts_criados: rows.length,
+        pagamentos_abertos: rows.filter((order) => order.status === "cotando" || order.status === "pendente").length,
+        conversao_pct: rows.length ? Math.round((paid.length / rows.length) * 1000) / 10 : 0,
+        ...(paid.length ? { ticket_medio: formatBrl(Math.round(revenueCents / paid.length)) } : {}),
+        ...(rows.length ? {} : { observacao: "nenhum checkout online registrado nos últimos 30 dias" }),
+        por_canal: group((order) => order.sourceChannel ?? "direto"),
+        por_origem_utm: group((order) => order.utmSource),
+        por_campanha: group((order) => order.utmCampaign),
+        por_link: group(
+          (order) => (order.sourceLinkId ? String(order.sourceLinkId) : undefined),
+          (key) => linkLabels.get(key) ?? "link removido",
+        ),
+        por_post: group(
+          (order) => (order.sourcePostId ? String(order.sourcePostId) : undefined),
+          (key) => postTitles.get(key) ?? "post removido",
+        ),
+        itens: group((order) => order.title),
+        ultimas_vendas: paid.slice(0, 8).map((order) => ({
+          item: order.title,
+          quantidade: order.quantity,
+          valor: formatBrl(order.chargeCents),
+          canal: order.sourceChannel ?? "direto",
+          campanha: order.utmCampaign ?? null,
+          quando: brIso(order.paidAt ?? order.createdAt),
+        })),
+        regra:
+          "isto mede só vendas online do Ravi Close: receita confirmada é pagamento validado na rede; checkout criado não é venda; clique nunca é venda; dinheiro, Pix externo e WhatsApp sem checkout não entram. Use estes fatos para ligar marketing a receita e recomendar a próxima ação.",
+      };
+    }
     case "economia_de_trabalho": {
       const w = await read("workSaved");
       return {
@@ -4516,7 +4600,7 @@ async function runReadTool(
       return {
         total_cliques: rows.reduce((n, l) => n + l.clicks, 0),
         janela: "desde a criação de cada link (o Hoje mostra só os últimos 7 dias; não confunda os dois números)",
-        aviso: "clique é gente que abriu o WhatsApp pelo link, não é venda: o Ravi não vê o caixa",
+        aviso: "clique é gente que abriu o WhatsApp pelo link, não é venda; para receita do checkout use vendas_e_atribuicao",
         links: rows
           .sort((a, b) => b.clicks - a.clicks)
           .slice(0, 10)

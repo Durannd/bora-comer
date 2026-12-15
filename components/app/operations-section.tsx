@@ -70,7 +70,7 @@ export function OperationsSection({ businessId }: { businessId: Id<"businesses">
   return (
     <Section
       title="Informações que o cliente pergunta"
-      hint="Horário, endereço, contato e regras. O agente responde só o que estiver aqui e diz quando não sabe."
+      hint="Horário, endereço, contato e regras. O assistente responde só o que estiver aqui e diz quando não sabe."
     >
       {rows === undefined ? <Skeleton className="h-44 rounded-xl" /> : <OperationsForm key={businessId} businessId={businessId} initial={formOf(rows)} />}
     </Section>

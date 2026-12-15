@@ -58,7 +58,12 @@ export function integrationStatusList(business: { isDemo?: boolean }, rows: Conn
       connected: own("instagram_fb") || viaServer("instagram_fb", Boolean(process.env.IG_FB_USER_ID && process.env.IG_FB_ACCESS_TOKEN)),
       note: "Música em alta nos Reels; sem ela, o Reel sai com o som original",
     },
-    { key: "gbp", label: "Google Business Profile", connected: false, note: "Produção: OAuth do dono (todas as avaliações + resposta)" },
+    {
+      key: "google_places",
+      label: "Google (Perfil público da empresa)",
+      connected: own("google_places") || Boolean(process.env.GOOGLE_PLACES_API_KEY),
+      note: "Avaliações públicas e SEO local; responder pelo app oficial do Google",
+    },
     { key: "ifood", label: "iFood Merchant API", connected: false, note: "Produção: avaliações da loja autorizada pelo dono" },
   ];
 }

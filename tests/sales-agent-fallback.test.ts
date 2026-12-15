@@ -90,9 +90,10 @@ describe("fallback factual do agente comprador", () => {
     ]) {
       expect(needsDeterministicAnswer(question), question).toBe(true);
     }
-    for (const question of ["quanto custa o smash?", "o que você recomenda hoje?", "ainda tem batata?"]) {
-      expect(needsDeterministicAnswer(question), question).toBe(false);
+    for (const question of ["quanto custa o smash?", "ainda tem batata?"]) {
+      expect(needsDeterministicAnswer(question), question).toBe(true);
     }
+    expect(needsDeterministicAnswer("o que você recomenda hoje?")).toBe(false);
   });
 
 });

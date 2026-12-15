@@ -74,7 +74,7 @@ const AVAILABILITY_CLASS: Record<Availability, string> = {
 function actorLabel(actor: string): string {
   if (actor === "dono") return "você";
   if (actor === "copilot") return "copiloto";
-  return "ajuste automático";
+  return "pelo sistema após venda";
 }
 
 function moneyCents(text: string, label: string): number | undefined {

@@ -40,7 +40,7 @@ export async function closeVisitor(req: NextRequest): Promise<string | undefined
   const salt = clickSalt();
   if (!salt) return undefined;
   const now = Date.now();
-  return visitorHash(clientIp(req.headers.get("x-forwarded-for"), req.headers.get("x-real-ip")), req.headers.get("user-agent") ?? "", brDay(now), salt);
+  return visitorHash(clientIp(req.headers.get("x-forwarded-for"), (req.headers.get("x-vercel-forwarded-for") ?? req.headers.get("x-real-ip"))), req.headers.get("user-agent") ?? "", brDay(now), salt);
 }
 
 export function closeError(error: unknown, fallback = "Não deu para falar com o checkout agora."): Response {

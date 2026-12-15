@@ -244,9 +244,11 @@ export const ensureCloseDemoOps = internalMutation({
   handler: async (ctx) => {
     const demo = await demoBusiness(ctx);
     const now = Date.now();
-    const patch: Partial<Pick<Doc<"businesses">, "storeSlug" | "storeActive" | "salesWallet" | "ctas">> = {};
+    const patch: Partial<Pick<Doc<"businesses">, "storeSlug" | "storeActive" | "storeTheme" | "salesWallet" | "ctas">> = {};
     if (demo.storeSlug === undefined) patch.storeSlug = DEMO_SLUG;
     if (demo.storeActive === undefined) patch.storeActive = true;
+    // A demo pública precisa mostrar o formato mais visual sem impor essa escolha aos negócios novos.
+    if (demo.storeTheme === undefined) patch.storeTheme = { template: "vitrine" as const, motion: "suave" as const };
     const social = await ctx.db
       .query("socialSnapshots")
       .withIndex("by_business", (q) => q.eq("businessId", demo._id))

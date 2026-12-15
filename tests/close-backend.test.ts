@@ -1,11 +1,13 @@
 // @vitest-environment edge-runtime
 // Ravi Close: isolamento, catálogo vivo, checkout público secret-gated e escrita confirmada do copiloto.
 /// <reference types="vite/client" />
+import { getPublicKeyAsync, signAsync, utils as ed25519Utils } from "@noble/ed25519";
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
+import { base58Encode, walletLinkMessage } from "../convex/lib/solana";
 
 const modules = import.meta.glob("../convex/**/*.ts");
 
@@ -133,6 +135,37 @@ describe("Ravi Close backend", () => {
     await expect(t.mutation(internal.close.completeWalletLink, { code: created.code, address })).rejects.toThrow(/expirou ou já foi usado/);
   });
 
+  it("link público de carteira exige assinatura válida do endereço conectado", async () => {
+    const { t, ids, as } = await setup();
+    const owner = as(ids.userA);
+    const created = await owner.mutation(api.close.createWalletLink, { businessId: ids.bizA, cluster: "devnet", token: "SOL" });
+    const privateKey = ed25519Utils.randomPrivateKey();
+    const publicKey = await getPublicKeyAsync(privateKey);
+    const address = base58Encode(publicKey);
+
+    const weakAddress = base58Encode(new Uint8Array(32));
+    const weak = await t.action(internal.close.completeWalletLinkAction, {
+      code: created.code,
+      address: weakAddress,
+      signature: base58Encode(new Uint8Array(64)),
+    });
+    expect(weak.ok).toBe(false);
+    expect(await t.query(internal.close.walletLinkPreview, { code: created.code })).not.toBeNull();
+
+    const wrongMessage = base58Encode(await signAsync(new TextEncoder().encode("mensagem errada"), privateKey));
+    const wrong = await t.action(internal.close.completeWalletLinkAction, { code: created.code, address, signature: wrongMessage });
+    expect(wrong.ok).toBe(false);
+    expect(await t.query(internal.close.walletLinkPreview, { code: created.code })).not.toBeNull();
+
+    const message = new TextEncoder().encode(walletLinkMessage(created.code, address));
+    const signature = base58Encode(await signAsync(message, privateKey));
+    const completed = await t.action(internal.close.completeWalletLinkAction, { code: created.code, address, signature });
+    expect(completed).toEqual({ ok: true });
+    const business = await t.run(async (ctx) => ctx.db.get(ids.bizA));
+    expect(business?.salesWallet).toMatchObject({ address, cluster: "devnet", token: "SOL", connectedBy: "wallet" });
+    expect(await t.query(internal.close.walletLinkPreview, { code: created.code })).toBeNull();
+  });
+
   it("criar novo link de carteira invalida o anterior e endereço inválido não consome o código", async () => {
     const { t, ids, as } = await setup();
     const owner = as(ids.userA);
@@ -180,7 +213,7 @@ describe("Ravi Close backend", () => {
     expect(raw?.expiresAt).toBe(raw?.quoteExpiresAt);
   });
 
-  it("pedido com cotação vencida expira sem consultar RPC nem baixar estoque", async () => {
+  it("pedido vencido dentro da graça faz uma última leitura antes de expirar", async () => {
     const { t, ids, as } = await setup();
     const item = await as(ids.userA).mutation(api.catalog.upsert, {
       businessId: ids.bizA,
@@ -209,7 +242,20 @@ describe("Ravi Close backend", () => {
     await t.action(internal.close.verifyOrder, { orderId: created._id, force: true });
     const raw = await t.query(internal.close.orderRecordByCode, { code: created.code });
     expect(raw?.status).toBe("expirado");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Depois da graça de reconciliação, um novo acionamento já encerra sem gastar RPC.
+    await t.mutation(internal.close.patchQuote, {
+      orderId: created._id,
+      status: "pendente",
+      expiresAt: Date.now() - 301000,
+      paymentError: undefined,
+      quoteAttempts: 2,
+    });
+    fetchMock.mockClear();
+    await t.action(internal.close.verifyOrder, { orderId: created._id, force: true });
     expect(fetchMock).not.toHaveBeenCalled();
+    expect((await t.query(internal.close.orderRecordByCode, { code: created.code }))?.status).toBe("expirado");
     const catalog = await as(ids.userA).query(api.catalog.list, { businessId: ids.bizA });
     expect(catalog.find((row) => row._id === item.itemId)?.stockQuantity).toBe(3);
   });

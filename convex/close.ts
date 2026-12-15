@@ -1,5 +1,6 @@
 // Ravi Close: checkout Solana Pay, cotação CoinGecko, confirmação onchain e atribuição.
 // Não há custódia nem chave privada: o endereço do negócio é público e o pagamento vai direto para ele.
+import { Point, verifyAsync } from "@noble/ed25519";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -13,11 +14,13 @@ import { cleanToken } from "./lib/funnel";
 import { ensureCatalogPublicIds } from "./catalog";
 import { insertFunnelEvent } from "./funnel";
 import {
+  base58Decode,
   isSolanaAddress,
   newReferenceKey,
   solanaPayUrl,
   usdcMint,
   validatePaymentTransaction,
+  walletLinkMessage,
   type SolanaCluster,
   type PaymentToken,
 } from "./lib/solana";
@@ -31,6 +34,8 @@ const ORDER_TTL_MS = 20 * 60 * 1000;
 const QUOTE_TTL_MS = 10 * 60 * 1000;
 const PRICE_CACHE_MS = 45 * 1000;
 const VERIFY_INTERVAL_MS = 10 * 1000;
+// Pequena graça só para reconciliar uma transação transmitida no fim da janela; o checkout não aceita novos pagamentos depois de expirar.
+const EXPIRY_RECONCILE_GRACE_MS = 5 * 60 * 1000;
 const MAX_PUBLIC_CHECKOUTS_PER_HOUR = 12;
 const MAX_SESSION_CHECKOUTS_PER_HOUR = 4;
 const MAX_PUBLIC_CHECKOUTS_PER_BUSINESS_HOUR = 60;
@@ -968,14 +973,17 @@ export const verifyOrder = internalAction({
     const order = await ctx.runQuery(internal.close.getOrder, { orderId });
     if (!order || order.status === "pago" || order.status === "cancelado" || order.status === "erro") return;
     if (!order.amountToken) return;
-    if (Date.now() > order.expiresAt) {
+    const now = Date.now();
+    // Antes de encerrar o pedido, fazemos uma última leitura da chain dentro da graça curta.
+    // Assim uma transação confirmada nos segundos finais não vira dinheiro sem pedido conciliado.
+    if (now > order.expiresAt + EXPIRY_RECONCILE_GRACE_MS) {
       await ctx.runMutation(internal.close.markExpired, { orderId });
       return;
     }
     // O cron usa uma janela maior para economizar RPC. O clique manual do comprador pode furar
     // essa janela, mas ainda fica com um piso curto para não virar amplificador de chamadas RPC.
     const minInterval = force ? 2500 : VERIFY_INTERVAL_MS;
-    if (order.lastCheckAt && Date.now() - order.lastCheckAt < minInterval) return;
+    if (order.lastCheckAt && now - order.lastCheckAt < minInterval) return;
     await ctx.runMutation(internal.close.touchVerification, { orderId });
 
     type Sig = { signature: string; err?: unknown };
@@ -987,7 +995,7 @@ export const verifyOrder = internalAction({
       return;
     }
     if (!signatures.length) {
-      if (Date.now() > order.expiresAt) await ctx.runMutation(internal.close.markExpired, { orderId });
+      if (now > order.expiresAt) await ctx.runMutation(internal.close.markExpired, { orderId });
       return;
     }
 
@@ -1012,7 +1020,7 @@ export const verifyOrder = internalAction({
       }
       await ctx.runMutation(internal.close.touchVerification, { orderId, paymentError: verdict.reason });
     }
-    if (Date.now() > order.expiresAt) await ctx.runMutation(internal.close.markExpired, { orderId });
+    if (now > order.expiresAt) await ctx.runMutation(internal.close.markExpired, { orderId });
   },
 });
 
@@ -1193,10 +1201,29 @@ export const completeWalletLink = internalMutation({
 });
 
 export const completeWalletLinkAction = internalAction({
-  args: { code: v.string(), address: v.string() },
+  args: { code: v.string(), address: v.string(), signature: v.string() },
   handler: async (ctx, args): Promise<{ ok: true } | { ok: false; error: string }> => {
     try {
-      await ctx.runMutation(internal.close.completeWalletLink, args);
+      const publicKey = base58Decode(args.address);
+      const signature = base58Decode(args.signature);
+      let strongPublicKey = false;
+      if (publicKey?.length === 32) {
+        try {
+          const point = Point.fromBytes(publicKey);
+          strongPublicKey = !point.isSmallOrder() && point.isTorsionFree();
+        } catch {
+          strongPublicKey = false;
+        }
+      }
+      const valid = Boolean(
+        strongPublicKey &&
+          publicKey &&
+          signature &&
+          signature.length === 64 &&
+          (await verifyAsync(signature, new TextEncoder().encode(walletLinkMessage(args.code, args.address)), publicKey)),
+      );
+      if (!valid) return { ok: false as const, error: "A carteira não confirmou este endereço. Autorize a assinatura na carteira e tente de novo." };
+      await ctx.runMutation(internal.close.completeWalletLink, { code: args.code, address: args.address });
       return { ok: true as const };
     } catch (error) {
       return { ok: false as const, error: error instanceof ConvexError ? String(error.data) : "Não foi possível conectar a carteira agora." };
@@ -1287,7 +1314,7 @@ export const expireStale = internalMutation({
     for (const status of ["cotando", "pendente"] as const) {
       const rows = await ctx.db
         .query("salesOrders")
-        .withIndex("by_status_expires", (q) => q.eq("status", status).lte("expiresAt", now))
+        .withIndex("by_status_expires", (q) => q.eq("status", status).lte("expiresAt", now - EXPIRY_RECONCILE_GRACE_MS))
         .take(100);
       for (const order of rows) {
         await ctx.db.patch(order._id, { status: "expirado", updatedAt: now });

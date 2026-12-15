@@ -57,7 +57,7 @@ const CONNECTOR_COPY: Record<string, { label: string; what: string }> = {
   youtube: { label: "YouTube", what: "vídeos em alta para inspirar seus posts" },
   shotstack: { label: "Shotstack", what: "transforma o roteiro da Nina num vídeo pronto (MP4)" },
   instagram: { label: "Instagram", what: "publica seus posts direto no perfil da casa" },
-  gbp: { label: "Google (Perfil da Empresa)", what: "traz todas as avaliações do Google. A resposta fica pronta para você copiar e colar lá" },
+  google_places: { label: "Google (Perfil da Empresa)", what: "traz avaliações públicas do Google e o checklist de SEO local. A resposta fica pronta para você copiar e colar lá" },
   ifood: { label: "iFood", what: "traz as avaliações da sua loja no iFood. A resposta fica pronta para você copiar e colar lá" },
 };
 

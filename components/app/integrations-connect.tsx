@@ -50,9 +50,10 @@ const CARDS: Array<{
     method: "raspagem",
     what: "Mais avaliações do Google Maps, reclamações do Reclame Aqui e avaliações do iFood.",
     secretLabel: "Token da API da Apify",
-    help: "apify.com → Settings → API & Integrations. O plano grátis dá US$ 5/mês. Preço aprox.: Maps US$ 0,30 por 1.000 reviews; Reclame Aqui US$ 10 por 1.000 reclamações; iFood ~US$ 0,02 por loja.",
+    help: "Crie uma conta na Apify e cole o token. O plano grátis costuma bastar para começar.",
+    tech: "apify.com → Settings → API & Integrations. O plano grátis dá US$ 5/mês. Preço aprox.: Maps US$ 0,30 por 1.000 reviews; Reclame Aqui US$ 10 por 1.000 reclamações; iFood ~US$ 0,02 por loja.",
     fields: [
-      { key: "reclameAquiSlug", label: "Empresa no Reclame Aqui (slug ou link)", placeholder: "bora-comer" },
+      { key: "reclameAquiSlug", label: "Nome ou link da empresa no Reclame Aqui", placeholder: "bora-comer" },
       { key: "ifoodUrl", label: "Link da loja no iFood", placeholder: "https://www.ifood.com.br/delivery/..." },
     ],
     syncs: [
@@ -110,7 +111,8 @@ function withoutIfood(card: (typeof CARDS)[number]): (typeof CARDS)[number] {
   return {
     ...card,
     what: "Mais avaliações do Google Maps e reclamações do Reclame Aqui.",
-    help: "apify.com → Settings → API & Integrations. O plano grátis dá US$ 5/mês. Preço aprox.: Maps US$ 0,30 por 1.000 reviews; Reclame Aqui US$ 10 por 1.000 reclamações.",
+    help: "Crie uma conta na Apify e cole o token. O plano grátis costuma bastar para começar.",
+    tech: "apify.com → Settings → API & Integrations. O plano grátis dá US$ 5/mês. Preço aprox.: Maps US$ 0,30 por 1.000 reviews; Reclame Aqui US$ 10 por 1.000 reclamações.",
     fields: card.fields.filter((f) => f.key !== "ifoodUrl"),
     syncs: card.syncs.filter((s) => s.provider !== "apify_ifood"),
   };
@@ -131,6 +133,7 @@ export function IntegrationsConnect({
   const cards = ifood ? CARDS : CARDS.map(withoutIfood);
   const runs = useQuery(api.ingest.store.recentRuns, { businessId });
   const runAll = useAction(api.ingest.sync.runAll);
+  const canSync = useCan("coleta_rodar");
   const [syncingAll, setSyncingAll] = useState(false);
 
   useEffect(() => {
@@ -157,9 +160,10 @@ export function IntegrationsConnect({
   return (
     <Section
       title="Conectar fontes"
-      hint="Conecte pela autorização oficial quando disponível. Se a conexão da equipe já estiver ativa, você não precisa configurar nada. Segredos ficam cifrados no servidor e nunca voltam para a tela."
+      hint="Use a autorização oficial quando existir. Se a conexão da equipe estiver ativa, é só sincronizar. Chaves ficam cifradas no servidor."
       className={className}
       action={
+        canSync ? (
         <Button
           size="sm"
           variant="outline"
@@ -170,7 +174,7 @@ export function IntegrationsConnect({
               const out = await runAll({ businessId });
               toast.success(`Sincronizando: ${out.scheduled.join(", ")}`, {
                 description: out.skipped.length
-                  ? `Fora desta rodada: ${out.skipped.map((s) => `${s.label} (${s.reason})`).join("; ")}`
+                  ? `Não sincronizadas: ${out.skipped.map((s) => `${s.label} (${s.reason})`).join("; ")}`
                   : undefined,
               });
             } catch (error) {
@@ -182,6 +186,7 @@ export function IntegrationsConnect({
         >
           {syncingAll ? <Loader2 className="animate-spin" /> : <RefreshCw />} Sincronizar tudo
         </Button>
+        ) : undefined
       }
     >
       {connections === undefined ? (
@@ -252,6 +257,7 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
   const runProvider = useAction(api.ingest.sync.runProvider);
   const startInstagramOAuth = useAction(api.oauth.startInstagramOAuth);
   const canManage = useCan("integracoes_gerir");
+  const canSync = useCan("coleta_rodar");
   const [secret, setSecret] = useState("");
   const [config, setConfig] = useState<Partial<Record<ConfigKey, string>>>({});
   const [saving, setSaving] = useState(false);
@@ -270,38 +276,41 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
         value={secret}
         onChange={(e) => setSecret(e.target.value)}
         placeholder={conn?.connected ? "Colar nova chave para trocar" : "Cole aqui"}
+        disabled={!canManage}
       />
     </label>
   );
   const usesTeamConnection = Boolean(conn?.serverKey && !conn.connected);
-  const manualForm = (
+  const configInputs = card.fields.map((f) => (
+    <label key={f.key} className="block">
+      <span className="text-muted-foreground mb-1 block text-xs">{f.label}</span>
+      <Input
+        value={config[f.key] ?? conn?.config[f.key] ?? ""}
+        onChange={(e) => setConfig((c) => ({ ...c, [f.key]: e.target.value }))}
+        placeholder={f.placeholder}
+        disabled={!canManage}
+      />
+    </label>
+  ));
+  const manualForm = usesTeamConnection ? (
     <>
-      {usesTeamConnection ? (
-        <details className="rounded-lg border border-dashed p-2">
-          <summary className="text-foreground/80 flex min-h-11 cursor-pointer items-center text-xs font-medium sm:min-h-0">
-            Avançado: usar minha própria chave
-          </summary>
-          <div className="mt-2">{secretInput}</div>
-        </details>
-      ) : (
-        secretInput
-      )}
-      {card.fields.map((f) => (
-        <label key={f.key} className="block">
-          <span className="text-muted-foreground mb-1 block text-xs">{f.label}</span>
-          <Input
-            value={config[f.key] ?? conn?.config[f.key] ?? ""}
-            onChange={(e) => setConfig((c) => ({ ...c, [f.key]: e.target.value }))}
-            placeholder={f.placeholder}
-          />
-        </label>
-      ))}
-      <p className="text-muted-foreground text-[11px] leading-relaxed">
-        {usesTeamConnection
-          ? "A conexão da equipe já está ativa. Você não precisa criar chave; preencha só o que identifica seu negócio, se necessário."
-          : card.help}
-      </p>
-      {card.tech && !usesTeamConnection && (
+      <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs leading-relaxed text-sky-950">
+        <p className="font-medium">Pronto para usar.</p>
+        <p className="mt-1">A conexão da equipe já está ativa; você não precisa criar conta nem colar chave.</p>
+      </div>
+      <details className="rounded-lg border border-dashed p-2">
+        <summary className="text-foreground/80 flex min-h-11 cursor-pointer items-center text-xs font-medium sm:min-h-0">
+          Avançado: ajustar dados ou usar minha própria chave
+        </summary>
+        <div className="mt-2 space-y-2.5">{secretInput}{configInputs}</div>
+      </details>
+    </>
+  ) : (
+    <>
+      {secretInput}
+      {configInputs}
+      <p className="text-muted-foreground text-[11px] leading-relaxed">{card.help}</p>
+      {card.tech && (
         <details className="text-muted-foreground text-[11px] leading-relaxed">
           <summary className="text-foreground/80 flex min-h-11 cursor-pointer items-center font-medium sm:min-h-0">
             Detalhes técnicos
@@ -399,9 +408,9 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
           <Button
             key={s.provider}
             size="sm"
-            variant="outline"
-            disabled={!ready || syncing !== null}
-            title={ready ? undefined : "Salve uma chave primeiro"}
+            variant={usesTeamConnection ? "default" : "outline"}
+            disabled={!ready || syncing !== null || !canSync}
+            title={!ready ? "Salve uma chave primeiro" : !canSync ? "Seu papel não pode sincronizar fontes" : undefined}
             onClick={async () => {
               setSyncing(s.provider);
               try {
@@ -435,6 +444,7 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
             <Unplug /> Remover
           </Button>
         )}
+        {!canSync && <RoleNote cap="coleta_rodar" className="w-full" />}
         {!canManage && <RoleNote cap="integracoes_gerir" className="w-full" />}
       </div>
     </div>

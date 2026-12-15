@@ -18,7 +18,8 @@
   "dependencies": {
     "@auth/core": "^0.41.3",
     "@avaturn/sdk": "^1.1.4",
-    "@convex-dev/auth": "0.0.98",
+    "@convex-dev/auth": "0.0.100",
+    "@noble/ed25519": "2.3.0",
     "@oslojs/crypto": "^1.0.1",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",

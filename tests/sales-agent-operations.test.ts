@@ -72,7 +72,7 @@ describe("fatos operacionais públicos do agente comprador", () => {
     expect(needsDeterministicAnswer(question)).toBe(true);
     const answer = fallbackAnswer(question, [...items], "Bora Comer");
     expect(answer).toMatch(/acabou/i);
-    expect(answer).not.toMatch(/previsão de reposição/i);
+    expect(answer).not.toMatch(/previsão de reposição|estoque 0/i);
   });
 
   it("mantém esses temas fora do LLM", () => {

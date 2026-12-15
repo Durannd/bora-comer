@@ -112,7 +112,7 @@ describe("newCode", () => {
 
 describe("demais helpers", () => {
   it("clientIp pega o primeiro de x-forwarded-for", () => {
-    expect(clientIp("200.1.2.3, 10.0.0.1", "9.9.9.9")).toBe("200.1.2.3");
+    expect(clientIp("200.1.2.3, 10.0.0.1", "9.9.9.9")).toBe("9.9.9.9");
     expect(clientIp(null, "9.9.9.9")).toBe("9.9.9.9");
   });
   it("deviceOf", () => {

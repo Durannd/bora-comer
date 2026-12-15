@@ -76,6 +76,7 @@ export const walletLinkHttp = httpAction(async (ctx, req) => {
     await ctx.runAction(internal.close.completeWalletLinkAction, {
       code: str(input.code, 80) ?? "",
       address: str(input.address, 80) ?? "",
+      signature: str(input.signature, 140) ?? "",
     }),
   );
 });

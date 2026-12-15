@@ -367,9 +367,9 @@ export function fallbackAnswer(question: string, items: CatalogFact[], businessN
   const asksAvailability = /(?:^|\s)(tem|disponivel|acabou|estoque|ainda)(?=\s|$)/.test(q);
   if (mentioned && (asksPrice || asksAvailability)) {
     const state = itemState(mentioned);
-    const stock = mentioned.stockQuantity !== undefined ? `, com estoque ${mentioned.stockQuantity}` : "";
+    const stock = mentioned.stockQuantity === 0 ? ", sem estoque" : mentioned.stockQuantity !== undefined ? `, com estoque ${mentioned.stockQuantity}` : "";
     if (mentioned.availability !== "disponivel")
-      return `${mentioned.name} está cadastrado a ${priceFact(mentioned)}, mas ${state} no catálogo atual${stock}. Não posso oferecer esse item agora.`;
+      return `${mentioned.name} está no catálogo com o valor de ${priceFact(mentioned)}, mas ${state} no catálogo atual. Não posso oferecer esse item agora.`;
     return `${mentioned.name} ${state} no catálogo atual${stock}; o valor cadastrado é ${priceFact(mentioned)}.`;
   }
   if (asksPrice || asksAvailability) {

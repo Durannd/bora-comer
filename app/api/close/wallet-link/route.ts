@@ -19,8 +19,8 @@ export async function POST(req: NextRequest) {
   try {
     const body = await closeJsonBody(req);
     if (!body) return closeBadJson();
-    const result = await closePost<WalletLinkResult>("/close/wallet-link", { code: body.code, address: body.address }, 10000);
-    const status = result.ok ? 200 : result.error.toLowerCase().includes("endereço") ? 400 : 410;
+    const result = await closePost<WalletLinkResult>("/close/wallet-link", { code: body.code, address: body.address, signature: body.signature }, 10000);
+    const status = result.ok ? 200 : /endereço|assinatura|carteira/i.test(result.error) ? 400 : 410;
     return Response.json(result, { status, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return closeError(error, "Não deu para conectar a carteira agora.");

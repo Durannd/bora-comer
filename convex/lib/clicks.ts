@@ -53,10 +53,11 @@ export async function visitorHash(ip: string, ua: string, day: string, salt: str
   return Array.from(sig.slice(0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Primeiro IP de x-forwarded-for (o cliente), ou x-real-ip. */
+/** IP calculado pela plataforma (`x-real-ip` na Vercel) antes de x-forwarded-for; assim um XFF forjado não reinicia rate limit. */
 export function clientIp(forwardedFor: string | null | undefined, realIp: string | null | undefined): string {
-  const first = (forwardedFor ?? "").split(",")[0]?.trim();
-  return first || (realIp ?? "").trim() || "0.0.0.0";
+  const real = (realIp ?? "").trim();
+  if (real) return real;
+  return (forwardedFor ?? "").split(",")[0]?.trim() || "0.0.0.0";
 }
 
 export function deviceOf(ua: string | null | undefined): "mobile" | "desktop" | "outro" {

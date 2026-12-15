@@ -267,7 +267,7 @@ function QuoteMarketCheck({ order }: { order: PublicOrder }) {
         <Icon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <p className="font-semibold">CoinGecko market check</p>
+            <p className="font-semibold">Verificação de mercado</p>
             <span className="rounded-full border border-current/20 px-2 py-0.5 text-[11px] font-medium">{view.label}</span>
           </div>
           {order.quoteMarketSummary && <p className="mt-1">{order.quoteMarketSummary}</p>}
@@ -303,7 +303,7 @@ function QuoteAttribution({ order }: { order: PublicOrder }) {
     <div className="space-y-3 rounded-2xl bg-white/70 p-3 text-xs leading-relaxed text-emerald-950">
       <CoinGeckoAttribution source={order.quoteSource} />
       <details className="rounded-2xl border border-emerald-900/10 bg-white/60 px-3 py-2">
-        <summary className="cursor-pointer font-medium select-none">Auditoria da cotação</summary>
+        <summary className="cursor-pointer font-medium select-none">Como calculamos o valor</summary>
         <div className="mt-2 space-y-3">
           <QuoteMarketCheck order={order} />
           {order.quoteBrlPerToken !== undefined && (
@@ -337,7 +337,7 @@ function OrderSummary({ order }: { order: PublicOrder }) {
             Resumo do pedido
           </h2>
           <p className="text-muted-foreground mt-1 text-sm">
-            Código público <code className="rounded bg-secondary px-1.5 py-0.5 text-xs">{order.code}</code>
+            Código do pedido <code className="rounded bg-secondary px-1.5 py-0.5 text-xs">{order.code}</code>
           </p>
         </div>
       </div>
@@ -409,7 +409,7 @@ function TerminalState({ status, order, storeHref }: { status: "expirado" | "can
           {order.status === "erro" && order.paymentError && <p className="mt-3 rounded-2xl bg-red-50 p-3 text-sm break-words text-red-950">{order.paymentError}</p>}
           {storeHref && (
             <Button asChild className="mt-4 rounded-2xl bg-ember text-white hover:bg-ember/90">
-              <Link href={storeHref}>Voltar para a vitrine</Link>
+              <Link href={storeHref}>Voltar para a loja</Link>
             </Button>
           )}
         </div>
@@ -589,7 +589,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
               </p>
               {storeHref && (
                 <Link href={storeHref} className="text-ember mt-2 inline-flex min-h-8 items-center text-sm font-medium underline underline-offset-4">
-                  Voltar para a vitrine
+                  Voltar para a loja
                 </Link>
               )}
             </div>

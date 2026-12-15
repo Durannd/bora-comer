@@ -5,6 +5,7 @@ import { Check, CheckCircle2, CircleDashed, Copy, Loader2, Unplug, Wallet } from
 import Link from "next/link";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { toast } from "sonner";
+import { RoleNote } from "@/components/app/role-note";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +17,7 @@ import { validateSolanaPublicKey } from "@/convex/lib/solana";
 import type { StoreMode } from "@/convex/lib/storefront";
 import { formatDateTime } from "@/lib/agents";
 import { errorMessage } from "@/lib/errors";
+import { useCan } from "@/hooks/use-business";
 import { useMinutesLeft, useQr } from "@/hooks/use-telegram-link";
 import { cn } from "@/lib/utils";
 
@@ -48,6 +50,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
   const setStoreActive = useMutation(api.close.setStoreActive);
   const saveStoreMode = useMutation(api.close.saveStoreMode);
   const createWalletLinkMutation = useMutation(api.close.createWalletLink);
+  const canManageWallet = useCan("integracoes_gerir");
   const ensureStoreLink = useMutation(api.links.ensureStore);
   const hasInjectedWallet = useSyncExternalStore(
     subscribeToNothing,
@@ -138,7 +141,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
     try {
       await disconnectWallet({ businessId });
       setConfirmDisconnect(false);
-      toast.success("Carteira desconectada. A loja pública foi fechada.");
+      toast.success(mode === "venda" ? "Carteira desconectada. A página pública foi fechada." : "Carteira desconectada. Sua página continua aberta sem cobrança online.");
     } catch (error) {
       toast.error(errorMessage(error, "Não foi possível desconectar agora."));
     } finally {
@@ -286,6 +289,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Carteira para receber {mode === "vitrine" ? "(opcional)" : ""}</p>
+                  {!canManageWallet && <RoleNote cap="integracoes_gerir" className="mt-2" />}
                   {wallet ? (
                     <>
                       <p className="mt-1 flex flex-wrap items-center gap-2 font-medium break-all">
@@ -306,7 +310,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                         </span>
                       </p>
                       <p className="text-muted-foreground mt-1 text-xs">
-                        {wallet.connectedBy === "wallet" ? "Conectada pela carteira" : "Endereço público colado manualmente"} · atualizada em{" "}
+                        {wallet.connectedBy === "wallet" ? "Conectada pela carteira" : "Carteira conectada manualmente"} · atualizada em{" "}
                         {formatDateTime(wallet.updatedAt)}
                       </p>
                     </>
@@ -321,7 +325,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                     </>
                   )}
                 </div>
-                {wallet &&
+                {wallet && canManageWallet &&
                   (confirmDisconnect ? (
                     <div className="max-w-64 space-y-2">
                       <p className="text-xs text-red-800">{mode === "venda" ? "Isso fecha sua página pública até você conectar outra carteira e abrir de novo." : "No modo vitrine sua página continua aberta; ela já não cobra online."}</p>
@@ -434,7 +438,8 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                 <label
                   key={value}
                   className={cn(
-                    "flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors",
+                    "flex items-start gap-3 rounded-xl border p-3 transition-colors",
+                    canManageWallet ? "cursor-pointer" : "cursor-not-allowed opacity-70",
                     cluster === value ? "border-ember bg-ember-soft/50" : "bg-white hover:border-stone-300",
                   )}
                 >
@@ -444,6 +449,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                     value={value}
                     checked={cluster === value}
                     onChange={() => setChosenCluster(value)}
+                    disabled={!canManageWallet}
                     className="accent-ember mt-1"
                   />
                   <span>
@@ -465,7 +471,8 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                 <label
                   key={value}
                   className={cn(
-                    "flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors",
+                    "flex items-start gap-3 rounded-xl border p-3 transition-colors",
+                    canManageWallet ? "cursor-pointer" : "cursor-not-allowed opacity-70",
                     paymentToken === value ? "border-ember bg-ember-soft/50" : "bg-white hover:border-stone-300",
                   )}
                 >
@@ -475,6 +482,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                     value={value}
                     checked={paymentToken === value}
                     onChange={() => setChosenToken(value)}
+                    disabled={!canManageWallet}
                     className="accent-ember mt-1"
                   />
                   <span>
@@ -491,7 +499,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
             )}
 
             {hasInjectedWallet ? (
-              <Button className="bg-ember hover:bg-ember/90 mt-4 text-white max-md:min-h-11" disabled={connecting} onClick={() => void connectInjectedWallet()}>
+              <Button className="bg-ember hover:bg-ember/90 mt-4 text-white max-md:min-h-11" disabled={connecting || !canManageWallet} onClick={() => void connectInjectedWallet()}>
                 {connecting ? <Loader2 className="animate-spin" /> : <Wallet />} Conectar carteira em um clique
               </Button>
             ) : (
@@ -502,9 +510,9 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
 
             <div className="mt-5 border-t pt-4">
               <p className="text-sm font-medium">Conectar pelo celular</p>
-              <p className="text-muted-foreground mt-1 text-xs">Crie um link de uso único e não compartilhe com ninguém. Ele abre sem login na carteira e salva só o endereço público.</p>
+              <p className="text-muted-foreground mt-1 text-xs">Crie um link de uso único e não compartilhe com ninguém. A carteira só assina uma mensagem para provar que o endereço é seu; nenhum valor é enviado.</p>
               <div className="mt-3 flex flex-wrap items-center gap-3">
-                <Button type="button" variant="outline" className="bg-white max-md:min-h-11" disabled={walletLinkBusy} onClick={() => void createMobileWalletLink()}>
+                <Button type="button" variant="outline" className="bg-white max-md:min-h-11" disabled={walletLinkBusy || !canManageWallet} onClick={() => void createMobileWalletLink()}>
                   {walletLinkBusy ? <Loader2 className="animate-spin" /> : <Wallet />} Criar link para celular
                 </Button>
                 {walletLink && mobile && walletLinkMinutes !== 0 && (
@@ -550,6 +558,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                       if (value && !validateSolanaPublicKey(value).valid) setAddressError("Esse endereço não parece válido. Copie de novo na carteira.");
                     }}
                     placeholder="Ex.: 9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpU1z7yCk8Pr"
+                    disabled={!canManageWallet}
                     autoComplete="off"
                     spellCheck={false}
                     aria-invalid={Boolean(addressError)}

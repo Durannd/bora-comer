@@ -89,6 +89,11 @@ export function newReferenceKey(): string {
 export const generateReference = newReferenceKey;
 export const generateSolanaPayReference = newReferenceKey;
 
+/** Mensagem canônica assinada pela carteira no link de conexão. O código de uso único liga a assinatura ao negócio. */
+export function walletLinkMessage(code: string, address: string): string {
+  return `Ravi Close: conectar carteira\ncodigo:${code}\nendereco:${address}`;
+}
+
 function assertDecimals(decimals: number): void {
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > 255) throw new Error("decimals must be an integer between 0 and 255");
 }

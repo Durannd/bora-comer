@@ -30,7 +30,7 @@ async function handle(req: NextRequest, { params }: Ctx): Promise<Response> {
   if (!salt) return new Response(UNAVAILABLE, { status: 503, headers: { ...HEADERS, "Content-Type": "text/html; charset=utf-8" } });
 
   const ua = req.headers.get("user-agent") ?? "";
-  const ip = clientIp(req.headers.get("x-forwarded-for"), req.headers.get("x-real-ip"));
+  const ip = clientIp(req.headers.get("x-forwarded-for"), (req.headers.get("x-vercel-forwarded-for") ?? req.headers.get("x-real-ip")));
   const now = Date.now();
   const visitor = await visitorHash(ip, ua, brDay(now), salt);
   const purpose = req.headers.get("sec-purpose") || req.headers.get("purpose") || req.headers.get("x-moz") || undefined;

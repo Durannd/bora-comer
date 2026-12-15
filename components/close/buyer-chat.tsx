@@ -142,6 +142,8 @@ type BuyerChatProps = {
   defaultOpen?: boolean;
   /** false: painel sempre aberto, sem o sanfona do <details> — usado na página dedicada do agente. */
   collapsible?: boolean;
+  /** Sugestões curtas de primeiro contato; enviar uma continua exigindo confirmação antes de qualquer pedido. */
+  quickPrompts?: string[];
   /** Prévia do dono: mantém o visual do bloco sem criar conversa nem pedido. */
   preview?: boolean;
   className?: string;
@@ -161,6 +163,7 @@ export function BuyerChat({
   summary = "Pergunte sobre o catálogo ou diga item e quantidade para montar o pedido.",
   defaultOpen = false,
   collapsible = true,
+  quickPrompts,
   preview = false,
   className,
 }: BuyerChatProps) {
@@ -230,9 +233,8 @@ export function BuyerChat({
 
   const loadingHistory = Boolean(token && messages.length === 0 && historyOutcome?.token !== token);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const content = text.trim();
+  async function sendContent(rawContent: string) {
+    const content = rawContent.trim();
     if (!content || sending || preview) return;
 
     setSending(true);
@@ -273,6 +275,11 @@ export function BuyerChat({
     } finally {
       setSending(false);
     }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void sendContent(text);
   }
 
   async function confirmCheckout(checkout: BuyerCheckoutSuggestion, key: string) {
@@ -411,6 +418,23 @@ export function BuyerChat({
           <p className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
             Prévia: a conversa aparece como na vitrine, mas não cria pedido nem mensagem.
           </p>
+        )}
+        {quickPrompts && quickPrompts.length > 0 && messages.length === 0 && !loadingHistory && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {quickPrompts.map((prompt) => (
+              <Button
+                key={prompt}
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-9 rounded-full bg-white px-3 text-xs"
+                disabled={sending || preview}
+                onClick={() => void sendContent(prompt)}
+              >
+                {prompt}
+              </Button>
+            ))}
+          </div>
         )}
         <form onSubmit={submit} className="mt-3 flex items-end gap-2">
           <div className="min-w-0 flex-1">

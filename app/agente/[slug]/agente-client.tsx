@@ -71,6 +71,7 @@ export default function AgenteClient({ store, lojaHref }: { store: PublicStore; 
                   ? "Responde com o catálogo atual. O pedido só é criado depois da sua confirmação."
                   : "Responde com o catálogo atual e indica o contato da loja quando preciso."
               }
+              quickPrompts={checkoutEnabled ? ["Quero 2 batatas", "Tem burger vegetariano?"] : ["Qual o horário?", "Tem cardápio?"]}
             />
           </div>
 

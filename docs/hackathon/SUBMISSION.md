@@ -15,6 +15,27 @@
 - **Prova onchain devnet:** https://explorer.solana.com/tx/52X93iiwa48MM8zg4cUfM3CjDLaa7SqosHqEPKJFgDT2MvtTuCuttMtkcxzsETvYQd7cKfD6Zzhhkh42NbXq2Lo8?cluster=devnet — venda iniciada pela conversa (“quero 1 molho”), validada pelo backend antes de marcar o pedido como pago. Recibo público: https://ravi-social.vercel.app/checkout/EgVOAqyUR5W45dF4
 - **Validação da jornada em produção:** conversa “quero 1 molho” → cartão do agente → checkout `EgVOAqyUR5W45dF4` → 0,015378935 SOL em devnet → status `pago`; estoque caiu de 36 para 35 e a venda entrou no canal `conversa`. A cotação veio da chave Demo da CoinGecko no endpoint onchain simples: 1 SOL ≈ R$ 325,12; liquidez ≈ US$ 15,6 bi; volume 24h ≈ US$ 1,61 bi; variação 24h ≈ -0,55%; diferença da referência agregada ≈ 0,088%; market check `verificado`.
 
+
+## Copiar/colar rápido no formulário
+
+**Project name:** Ravi Close
+
+**One-line pitch:** an agent that turns conversation and marketing into an order, Solana payment and attributed revenue.
+
+**Live demo:** https://ravi-social.vercel.app/agente/bora-comer
+
+**GitHub:** https://github.com/Durannd/bora-comer
+
+**Demo video:** COLE_AQUI_A_URL_PUBLICA_DO_VIDEO
+
+**CoinGecko role:** Ravi Close uses CoinGecko as market infrastructure for agentic commerce. The checkout prices BRL into SOL/USDC with `/onchain/simple/networks/solana/token_price/{address}`, including liquidity, 24h volume and 24h price movement; compares the onchain price with the aggregate `simple/price` reference; records endpoint, timestamp, source and market metrics on the order; changes behavior by shortening quote validity when confidence drops; and requires explicit acknowledgment before showing payment controls during attention states. The receipt shows “Powered by CoinGecko API”.
+
+**How Solana is used:** Solana Pay is the settlement rail. Every order receives a random 32-byte reference and a QR/link with recipient, amount, reference, label and message. Payment goes directly to the merchant wallet, without custody. The backend verifies `getSignaturesForAddress(reference)` and `getTransaction`, validating recipient, reference, token mint and exact base-unit amount before writing `paid`. Devnet proof: https://explorer.solana.com/tx/52X93iiwa48MM8zg4cUfM3CjDLaa7SqosHqEPKJFgDT2MvtTuCuttMtkcxzsETvYQd7cKfD6Zzhhkh42NbXq2Lo8?cluster=devnet
+
+**X handles:** PREENCHER
+
+**Optional CoinGecko feedback:** The Demo key was enough to run the production flow, and the onchain simple endpoint is especially useful for payments because it returns price, liquidity, volume and movement together. A single endpoint also returning aggregate reference/FX, or clearer docs about Demo coverage for onchain routes, would make payment integrations easier.
+
 ## Short answer for “what does it do?”
 
 Ravi Close closes the loop between marketing and revenue for small businesses. The owner keeps a live catalog; the agent answers buyers using only current facts; when a buyer says “I want 2 portions”, the agent prepares an order card for confirmation; the backend creates a Solana Pay checkout with CoinGecko pricing and market check; payment is confirmed by onchain validation; and the owner sees receipt, inventory and revenue attributed by channel, UTM, campaign, link and conversation.

@@ -31,7 +31,7 @@ A dor não é “aceitar cripto”. É perder venda por demora/follow-up e não 
 ### Judge quickstart — 60 segundos
 
 1. Abra a conversa direta com o agente: https://ravi-social.vercel.app/agente/bora-comer — ou a vitrine completa em https://ravi-social.vercel.app/loja/bora-comer
-2. No assistente do comprador, envie **“quero 2 batatas”**. O agente monta um cartão de pedido usando o catálogo vivo; confirme no botão para criar o checkout.
+2. No assistente do comprador, toque na sugestão **“Quero 2 batatas”** ou escreva essa frase. O agente monta um cartão de pedido usando o catálogo vivo; confirme no botão para criar o checkout.
 3. No checkout, veja o QR Solana Pay, cotação BRL → SOL/USDC, timestamp, liquidez/volume/variação 24h quando disponíveis, endpoint auditável e atribuição CoinGecko/GeckoTerminal. Não é preciso pagar para inspecionar esse fluxo.
 4. Para ver o estado final sem pagar, abra um recibo real já confirmado em devnet por uma venda iniciada na conversa: https://ravi-social.vercel.app/checkout/EgVOAqyUR5W45dF4
 5. Opcional: teste o pagamento com uma carteira Solana em **devnet** e SOL de faucet. Nunca envie ativos reais; a demo está em devnet. Depois entre em “Ver a demo” no app e abra `/vendas` para ver estoque, receita e atribuição.

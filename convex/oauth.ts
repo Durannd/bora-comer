@@ -407,7 +407,7 @@ function redirectToApp(pathWithQuery: string): Response {
   });
 }
 
-const oauthFailure = (code: OAuthRedirectError) => redirectToApp(`/configuracoes?erro=${code}`);
+const oauthFailure = (code: OAuthRedirectError) => redirectToApp(`/configuracoes?erro=${code}#integracoes`);
 
 /**
  * GET /oauth/instagram/callback — chamado pelo navegador depois da autorização na Meta.
@@ -439,7 +439,7 @@ export const instagramCallbackHttp = httpAction(async (ctx, req) => {
     // São duas trilhas separadas porque uma falha de permissão em insights não deve segurar a outra.
     await ctx.scheduler.runAfter(0, internal.ingest.sync.syncProvider, { businessId: consumed.state.businessId, provider: "instagram" });
     await ctx.scheduler.runAfter(5000, internal.instagram.sync, { businessId: consumed.state.businessId });
-    return redirectToApp("/configuracoes?conectado=instagram");
+    return redirectToApp("/configuracoes?conectado=instagram#integracoes");
   } catch (error) {
     // Sem detalhe na URL/log: corpos da Meta podem ecoar parâmetros da chamada.
     return oauthFailure(error instanceof NoInstagramAccountError ? "ig_sem_conta" : error instanceof MultipleInstagramAccountsError ? "ig_varias_contas" : "ig_exchange");

@@ -251,7 +251,7 @@ describe("callback /oauth/instagram/callback", () => {
     const response = await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
     expect(response.status).toBe(302);
     const location = response.headers.get("location");
-    expect(location).toBe("https://app.test/configuracoes?conectado=instagram");
+    expect(location).toBe("https://app.test/configuracoes?conectado=instagram#integracoes");
     expect(location).not.toMatch(/IGAA|SHORT_LIVED|ig-app-secret/);
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
@@ -287,7 +287,7 @@ describe("callback /oauth/instagram/callback", () => {
 
     // Replay com o mesmo state não chama a Meta nem troca/sobrescreve nada.
     const replay = await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
-    expect(replay.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_state");
+    expect(replay.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_state#integracoes");
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -300,7 +300,7 @@ describe("callback /oauth/instagram/callback", () => {
 
     const response = await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("https://app.test/configuracoes?conectado=instagram");
+    expect(response.headers.get("location")).toBe("https://app.test/configuracoes?conectado=instagram#integracoes");
     const igUserId = await env.t.run(async (ctx) => {
       const row = await ctx.db
         .query("integrations")
@@ -316,7 +316,7 @@ describe("callback /oauth/instagram/callback", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const response = await env.t.fetch(`/oauth/instagram/callback?code=x&state=${"f".repeat(64)}`);
-    expect(response.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_state");
+    expect(response.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_state#integracoes");
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await env.t.run((ctx) => ctx.db.query("integrations").collect())).toEqual([]);
   });
@@ -327,7 +327,7 @@ describe("callback /oauth/instagram/callback", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const response = await env.t.fetch(`/oauth/instagram/callback?error=access_denied&error_description=segredo&state=${state}`);
-    expect(response.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_denied");
+    expect(response.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_denied#integracoes");
     expect(response.headers.get("location")).not.toContain("segredo");
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await env.t.run((ctx) => ctx.db.query("oauthStates").collect())).toEqual([]);
@@ -345,7 +345,7 @@ describe("callback /oauth/instagram/callback", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const response = await env.t.fetch(`/oauth/instagram/callback?code=x&state=${"e".repeat(64)}`);
-    expect(response.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_expired");
+    expect(response.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_expired#integracoes");
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await env.t.run((ctx) => ctx.db.query("oauthStates").collect())).toEqual([]);
   });
@@ -553,7 +553,7 @@ describe("Instagram Unified Login", () => {
     const response = await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
     expect(response.status).toBe(302);
     const location = response.headers.get("location");
-    expect(location).toBe("https://app.test/configuracoes?conectado=instagram");
+    expect(location).toBe("https://app.test/configuracoes?conectado=instagram#integracoes");
     expect(location).not.toMatch(/EAA_UNIFIED|meta-app-secret/);
     expect(fetchMock).toHaveBeenCalledTimes(3);
 
@@ -601,7 +601,7 @@ describe("Instagram Unified Login", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const response = await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
-    expect(response.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_sem_conta");
+    expect(response.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_sem_conta#integracoes");
     expect(await env.t.run((ctx) => ctx.db.query("integrations").collect())).toEqual([]);
     expect(await env.t.run((ctx) => ctx.db.query("oauthAccounts").collect())).toEqual([]);
   });
@@ -623,7 +623,7 @@ describe("Instagram Unified Login", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const response = await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
-    expect(response.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_varias_contas");
+    expect(response.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_varias_contas#integracoes");
     expect(await env.t.run((ctx) => ctx.db.query("integrations").collect())).toEqual([]);
     expect(await env.t.run((ctx) => ctx.db.query("oauthAccounts").collect())).toEqual([]);
   });

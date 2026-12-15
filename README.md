@@ -14,6 +14,17 @@ A dor não é “aceitar cripto”. É perder venda por demora/follow-up e não 
 
 **English judge summary:** Ravi Close turns the existing Ravi marketing agent into an agentic commerce loop. Posts and campaigns bring buyers; a public sales agent answers from the live catalog on the web or through a Telegram deep link; “I want 2” becomes a buyer-confirmed checkout; CoinGecko market data prices and controls quote risk; Solana Pay settles directly to the merchant; onchain verification updates inventory and revenue attribution; and the owner copilot can answer what sold by channel, campaign, link or post to guide the next marketing action. Nothing is custodial and no order is created without buyer confirmation.
 
+### Judge map
+
+| What judges look for | Where Ravi Close answers it |
+|---|---|
+| **Usefulness** | Small businesses lose sales in slow follow-up and cannot tell which marketing action became revenue; the demo starts from that measurable pain. |
+| **CoinGecko data at work** | Price, liquidity, 24h volume/movement, aggregate-reference divergence, endpoint and timestamp decide checkout display and quote expiry. |
+| **Execution** | The judge quickstart runs without setup; checkout, receipt, inventory, attribution and owner copilot are live in production. |
+| **Solana integration** | Solana Pay references, direct merchant settlement and RPC verification of recipient/reference/mint/exact amount are core to the order lifecycle. |
+| **Grounded agent** | The buyer agent answers only from live catalog facts; the sold-out vegetarian burger test shows the guardrail. |
+| **Design and demo** | The 3-minute video shows the full loop: posts, catalog, Telegram entry, buyer confirmation, market check, onchain proof and owner attribution. |
+
 ### Fluxo implementado
 
 1. O dono mantém um **catálogo vivo** com preço, disponibilidade, estoque, sinal e duração.
@@ -28,17 +39,17 @@ A dor não é “aceitar cripto”. É perder venda por demora/follow-up e não 
 10. O recibo mostra assinatura, valor, cotação, fonte, horário e atribuição oficial CoinGecko/GeckoTerminal. `/vendas` mostra receita, conversão e atribuição por canal, UTM, link rastreado, post e conversa; o canal `conversa` só é gravado quando o backend encontra o cartão de checkout compatível na sessão. O copiloto do dono lê esses mesmos dados e responde “quanto vendeu pela conversa?” ou “qual link trouxe receita?” sem expor dados pessoais do comprador.
 11. Se houver estoque, a venda confirmada decrementa o item; ao zerar, ele vira `acabou` e o agente público para de oferecê-lo.
 
-### Judge quickstart — 60 segundos
+### Judge quickstart — 60 seconds
 
-1. Abra a conversa direta com o agente: https://ravi-social.vercel.app/agente/bora-comer — ou a vitrine completa em https://ravi-social.vercel.app/loja/bora-comer
-2. No assistente do comprador, toque na sugestão **“Quero 2 batatas”** ou escreva essa frase. O agente monta um cartão de pedido usando o catálogo vivo; confirme no botão para criar o checkout. Alternativa de entrada: abra https://t.me/boracomer_bot?start=agente_bora-comer no Telegram, escreva “quero 1 molho” e confirme no botão do bot.
-3. No checkout, veja o QR Solana Pay, cotação BRL → SOL/USDC, timestamp, liquidez/volume/variação 24h quando disponíveis, endpoint auditável e atribuição CoinGecko/GeckoTerminal. Não é preciso pagar para inspecionar esse fluxo.
-4. Para ver o estado final sem pagar, abra um recibo real já confirmado em devnet por uma venda iniciada na conversa: https://ravi-social.vercel.app/checkout/EgVOAqyUR5W45dF4
-5. Opcional: teste o pagamento com uma carteira Solana em **devnet** e SOL de faucet. Nunca envie ativos reais; a demo está em devnet. Depois entre em “Ver a demo” no app e abra `/vendas` para ver estoque, receita e atribuição.
+1. Open the direct sales agent: https://ravi-social.vercel.app/agente/bora-comer — or the full storefront at https://ravi-social.vercel.app/loja/bora-comer
+2. In the buyer assistant, tap **“Quero 2 batatas”** or type that phrase. The agent builds an order card from the live catalog; checkout is created only after the buyer confirms. Telegram alternative: open https://t.me/boracomer_bot?start=agente_bora-comer, write “quero 1 molho” and confirm in the bot.
+3. In checkout, inspect the Solana Pay QR/link, BRL → SOL/USDC quote, timestamp, liquidity/24h volume/24h movement when available, auditable endpoint and CoinGecko/GeckoTerminal attribution. No payment is required to inspect this flow.
+4. To inspect the final state without paying, open a real devnet receipt created from a conversation sale: https://ravi-social.vercel.app/checkout/EgVOAqyUR5W45dF4
+5. Optional: pay with a Solana wallet on **devnet** using faucet SOL. Never send real assets; the demo is on devnet. Then enter “Ver a demo” in the app and open `/vendas` to inspect inventory, revenue and attribution.
 
-### Demo, telas e prova onchain
+### Demo, screenshots and onchain proof
 
-- [Vídeo demo de 162 segundos, sem áudio e com legendas em inglês](docs/hackathon/ravi-close-demo.mp4)
+- [178-second demo video, no audio, with English captions](docs/hackathon/ravi-close-demo.mp4)
 - Prova principal da jornada conversacional: [`52X93iiwa48MM8zg4cUfM3CjDLaa7SqosHqEPKJFgDT2MvtTuCuttMtkcxzsETvYQd7cKfD6Zzhhkh42NbXq2Lo8`](https://explorer.solana.com/tx/52X93iiwa48MM8zg4cUfM3CjDLaa7SqosHqEPKJFgDT2MvtTuCuttMtkcxzsETvYQd7cKfD6Zzhhkh42NbXq2Lo8?cluster=devnet) — “quero 1 molho” virou checkout de R$ 5,00, com 0,015378935 SOL validado onchain, estoque decrementado de 36 para 35, cotação verificada e diferença de apenas 0,088% em relação à referência agregada.
 - Transação anterior da vitrine direta: [`5H3EawBX3VC1dqpRLyRkGhZnyEWyukamWzMu7aK7Z2EKXZrkxKLwhbedEtBEN8Rqa5uhuL622sRqdkJLG68juYWt`](https://explorer.solana.com/tx/5H3EawBX3VC1dqpRLyRkGhZnyEWyukamWzMu7aK7Z2EKXZrkxKLwhbedEtBEN8Rqa5uhuL622sRqdkJLG68juYWt?cluster=devnet) — checkout de R$ 5,00 convertido para 0,015063382 SOL e confirmado pelo backend antes de marcar `pago`.
 
@@ -52,20 +63,20 @@ A dor não é “aceitar cripto”. É perder venda por demora/follow-up e não 
 
 ### How the CoinGecko API is used / Como a CoinGecko API é usada
 
-- `onchain/simple/networks/solana/token_price/{address}` para preço de SOL wrapper/USDC em pools Solana, pedindo também liquidez/reserve, volume 24h e variação 24h.
-- O checkout transforma esses dados em um market check operacional: ele mostra se a profundidade veio completa, se há atenção de liquidez/volume/volatilidade e quando o dado foi atualizado. Também compara o preço onchain com a referência agregada; divergência relevante vira atenção. Esse resultado muda o comportamento do checkout: reduz automaticamente a validade da cotação quando a confiança de mercado cai e, em atenção, exige confirmação explícita antes de revelar QR/link de pagamento.
-- `simple/price` para `solana,usd-coin` em `usd,brl`, usado como câmbio de referência BRL e fallback final; se a rota onchain autenticada falhar, GeckoTerminal/CoinGecko é tentado antes para preservar liquidez/volume/variação, e o câmbio usado fica identificado no pedido.
-- Chaves Demo/Pro ficam somente no Convex (`COINGECKO_API_KEY`, `COINGECKO_KEY_TYPE`), nunca no navegador nem no repositório.
-- O pedido copia taxa, endpoint, timestamp, expiração, fonte, flag `quoteStale` e métricas de mercado; cotação velha ou indisponível não vira preço inventado.
-- O checkout e o recibo mostram “Powered by CoinGecko API” com link e, quando aplicável, “On-chain data provided by GeckoTerminal”.
+- `onchain/simple/networks/solana/token_price/{address}` prices wrapped SOL/USDC in Solana pools and also requests liquidity/reserve, 24h volume and 24h movement.
+- Checkout turns those facts into an operational market check: whether market depth is complete, whether liquidity/volume/volatility needs attention, when data was updated, and whether the onchain price diverges from the aggregate reference. That result changes behavior: quotes automatically expire sooner when confidence drops and, during attention states, payment controls are revealed only after explicit acknowledgment.
+- `simple/price` for `solana,usd-coin` in `usd,brl` provides the BRL reference rate and final fallback; if the authenticated onchain route fails, GeckoTerminal/CoinGecko is tried first to preserve liquidity/volume/movement data, and the FX source is identified on the order.
+- Demo/Pro keys stay only in Convex (`COINGECKO_API_KEY`, `COINGECKO_KEY_TYPE`), never in the browser or repository.
+- Every order copies rate, endpoint, timestamp, expiry, source, `quoteStale` flag and market metrics; stale or unavailable market data never becomes invented pricing.
+- Checkout and receipt show “Powered by CoinGecko API” with a link and, when applicable, “On-chain data provided by GeckoTerminal”.
 
 ### How Solana is used / Como Solana é usada
 
-- O negócio conecta ou cola somente o **endereço público** da carteira; o Ravi nunca pede seed/private key.
-- Cada pedido recebe referência aleatória de 32 bytes e uma URL/QR Solana Pay com recipient, amount, reference, label e message; para USDC inclui o mint SPL, para SOL usa transferência nativa.
-- Cluster configurável: devnet para demo/teste e mainnet para operação real.
-- Verificação server-side com `getSignaturesForAddress(reference)` e `getTransaction` `jsonParsed`, validando `meta.err`, account keys, destinatário, mint quando houver e delta em unidades-base.
-- Um cron revalida pagamentos pendentes e outro expira pedidos vencidos, liberando estoque reservado.
+- The merchant connects a wallet by signing a message, or manually pastes only a **public address** as an advanced fallback; Ravi never asks for seed phrases or private keys.
+- Every order receives a random 32-byte reference and a Solana Pay URL/QR with recipient, amount, reference, label and message; USDC includes the SPL mint and SOL uses native transfer.
+- Configurable cluster: devnet for the demo/testnet proof and mainnet for real operation.
+- Server-side verification uses `getSignaturesForAddress(reference)` and `getTransaction` `jsonParsed`, validating `meta.err`, account keys, recipient, mint when applicable and exact base-unit transfer delta.
+- One cron revalidates pending payments and another expires stale orders, releasing reserved inventory.
 
 Arquivos principais: `convex/lib/solana.ts`, `convex/lib/coingecko.ts`, `convex/close.ts`, `convex/salesAgent.ts`, `app/loja/[slug]`, `app/agente/[slug]`, `app/checkout/[code]` e `app/vendas`.
 

@@ -233,13 +233,13 @@ function CoinGeckoAttribution({ source }: { source?: string }) {
   const usesGeckoTerminal = source?.toLowerCase().includes("geckoterminal") ?? false;
   return (
     <div className="text-xs leading-relaxed text-emerald-950">
-      <a className="font-semibold underline underline-offset-2" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">
+      <a className="inline-flex min-h-6 items-center font-semibold underline underline-offset-2" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">
         Powered by CoinGecko API
       </a>
       {usesGeckoTerminal && (
         <>
           {" · "}
-          <a className="font-semibold underline underline-offset-2" href="https://www.geckoterminal.com/" target="_blank" rel="noreferrer">
+          <a className="inline-flex min-h-6 items-center font-semibold underline underline-offset-2" href="https://www.geckoterminal.com/" target="_blank" rel="noreferrer">
             On-chain data provided by GeckoTerminal
           </a>
         </>
@@ -669,7 +669,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
                 </div>
 
                 <div className="rounded-2xl border bg-secondary/50 p-3">
-                  <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Recebedor</p>
+                  <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Conta da loja</p>
                   <div className="mt-1 flex items-center justify-between gap-2">
                     <code className="min-w-0 truncate font-mono text-sm" title={order.recipientWallet}>
                       {truncateMiddle(order.recipientWallet, 7, 7)}

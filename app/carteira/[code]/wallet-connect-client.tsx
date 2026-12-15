@@ -3,7 +3,13 @@
 import { CheckCircle2, Loader2, ShieldCheck, Wallet } from "lucide-react";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
-import { base58Encode, validateSolanaPublicKey, walletLinkMessage } from "@/convex/lib/solana";
+import { validateSolanaPublicKey, walletLinkMessage } from "@/convex/lib/solana";
+import { signatureToBase58, type WalletSignature } from "@/lib/solana-wallet";
+
+type InjectedSolanaWallet = {
+  connect?: () => Promise<{ publicKey?: { toString(): string } | string }>;
+  signMessage?: (message: Uint8Array, encoding?: string) => Promise<WalletSignature>;
+};
 
 type Preview = {
   businessName: string;
@@ -11,19 +17,6 @@ type Preview = {
   token: "SOL" | "USDC";
   expiresAt: number;
 };
-
-type WalletSignature = Uint8Array | string | { signature?: Uint8Array | string };
-type InjectedSolanaWallet = {
-  connect?: () => Promise<{ publicKey?: { toString(): string } | string }>;
-  signMessage?: (message: Uint8Array, encoding?: string) => Promise<WalletSignature>;
-};
-
-function signatureToBase58(value: WalletSignature | undefined): string | null {
-  const raw = typeof value === "object" && value !== null && !(value instanceof Uint8Array) ? value.signature : value;
-  if (typeof raw === "string" && raw.length >= 80 && raw.length <= 96) return raw;
-  if (raw instanceof Uint8Array && raw.length === 64) return base58Encode(raw);
-  return null;
-}
 
 const subscribeToNothing = () => () => {};
 

@@ -23,7 +23,7 @@ export function closeFailureStatus(message: string): number {
   if (/muitos|muitas|sequência|tente de novo em alguns minutos/.test(text)) return 429;
   if (/item não encontrado|loja indisponível/.test(text)) return 404;
   if (/quantidade|pedido inválido|escreva uma pergunta/.test(text)) return 400;
-  if (/acabou|pausado|reservado|livres|sem preço|não está pronta|checkouts abertos|sinal menor/.test(text)) return 409;
+  if (/acabou|pausado|reservado|livres|sem preço|não está pronta|pedidos abertos|sinal menor/.test(text)) return 409;
   return 502;
 }
 
@@ -43,7 +43,7 @@ export async function closeVisitor(req: NextRequest): Promise<string | undefined
   return visitorHash(clientIp(req.headers.get("x-forwarded-for"), (req.headers.get("x-vercel-forwarded-for") ?? req.headers.get("x-real-ip"))), req.headers.get("user-agent") ?? "", brDay(now), salt);
 }
 
-export function closeError(error: unknown, fallback = "Não deu para falar com o checkout agora."): Response {
+export function closeError(error: unknown, fallback = "Não deu para carregar agora."): Response {
   const message = error instanceof Error && error.message ? error.message : fallback;
   return Response.json({ ok: false, error: message }, { status: 502, headers: { "Cache-Control": "no-store" } });
 }

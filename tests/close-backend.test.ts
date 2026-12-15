@@ -192,6 +192,9 @@ describe("Ravi Close backend", () => {
     await t.mutation(internal.close.patchQuote, { orderId: created._id, quoteAttempts: 1, paymentError: "CoinGecko HTTP 429" });
     let raw = await t.query(internal.close.orderRecordByCode, { code: created.code });
     expect(raw?.paymentError).toBe("CoinGecko HTTP 429");
+    const publicBeforeQuote = await t.query(internal.close.orderByCode, { code: created.code });
+    expect(publicBeforeQuote?.paymentError).toBe("cotação indisponível no momento");
+    expect(publicBeforeQuote?.paymentError).not.toContain("429");
     const quoteExpiresAt = Date.now() + 600000;
     await t.mutation(internal.close.patchQuote, {
       orderId: created._id,
@@ -753,7 +756,7 @@ describe("Ravi Close backend", () => {
       const order = await t.mutation(internal.close.insertPublicOrder, { slug: "loja-a", itemId: publicA, quantity: 1 });
       opened.push(order._id);
     }
-    await expect(t.mutation(internal.close.insertPublicOrder, { slug: "loja-a", itemId: publicA, quantity: 1 })).rejects.toThrow(/muitos checkouts abertos/i);
+    await expect(t.mutation(internal.close.insertPublicOrder, { slug: "loja-a", itemId: publicA, quantity: 1 })).rejects.toThrow(/muitos pedidos abertos/i);
 
     // O teto é por item: outro item continua vendável, e expirar um checkout libera uma vaga.
     await expect(t.mutation(internal.close.insertPublicOrder, { slug: "loja-a", itemId: publicB, quantity: 1 })).resolves.toMatchObject({ catalogItemId: itemB.itemId });

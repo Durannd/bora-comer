@@ -137,7 +137,7 @@ export function TemplateVitrine({ store, controller, motion, checkoutEnabled }: 
         <div className={vitrine.heroiConteudo}>
           <span className={vitrine.heroiSelo}>
             <span className={vitrine.heroiSeloPonto} aria-hidden="true" />
-            <span className={vitrine.heroiSeloTexto}>{hours ?? store.business.niche ?? "vitrine da loja"}</span>
+            <span className={vitrine.heroiSeloTexto}>{store.business.niche ?? hours ?? "vitrine da loja"}</span>
           </span>
           <h1 className={vitrine.heroiNome}>{store.business.name}</h1>
           <p className={vitrine.heroiLinha}>{heroLine}</p>

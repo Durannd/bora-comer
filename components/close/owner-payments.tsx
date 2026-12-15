@@ -13,10 +13,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { validateSolanaPublicKey } from "@/convex/lib/solana";
+import { validateSolanaPublicKey, walletLinkMessage } from "@/convex/lib/solana";
+import { signatureToBase58, type WalletSignature } from "@/lib/solana-wallet";
 import type { StoreMode } from "@/convex/lib/storefront";
 import { formatDateTime } from "@/lib/agents";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, UserError } from "@/lib/errors";
 import { useCan } from "@/hooks/use-business";
 import { useMinutesLeft, useQr } from "@/hooks/use-telegram-link";
 import { cn } from "@/lib/utils";
@@ -25,6 +26,7 @@ type Cluster = "mainnet" | "devnet";
 type PaymentToken = "SOL" | "USDC";
 type InjectedSolanaWallet = {
   connect?: () => Promise<{ publicKey?: { toString(): string } | string }>;
+  signMessage?: (message: Uint8Array, encoding?: string) => Promise<WalletSignature>;
 };
 
 const subscribeToNothing = () => () => {};
@@ -125,13 +127,27 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
     }
     setConnecting(true);
     try {
+      if (!provider.signMessage) throw new Error("missing-sign-message");
       const result = await provider.connect();
       const publicKey = typeof result.publicKey === "string" ? result.publicKey : result.publicKey?.toString();
-      if (!publicKey) throw new Error("missing-public-key");
-      await saveWallet({ businessId, address: publicKey, cluster, connectedBy: "wallet", token: paymentToken });
-      toast.success("Carteira conectada sem pedir chave privada ou frase secreta.");
+      if (!publicKey || !validateSolanaPublicKey(publicKey).valid) throw new Error("missing-public-key");
+      const created = await createWalletLinkMutation({ businessId, cluster, token: paymentToken });
+      const signed = await provider.signMessage(new TextEncoder().encode(walletLinkMessage(created.code, publicKey)), "utf8");
+      const signature = signatureToBase58(signed);
+      if (!signature) throw new Error("invalid-signature");
+      const response = await fetch("/api/close/wallet-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: created.code, address: publicKey, signature }),
+      });
+      const body = (await response.json().catch(() => null)) as { error?: string } | null;
+      if (!response.ok) throw new UserError(body?.error ?? "A carteira não autorizou a conexão. Nada foi salvo.");
+      toast.success("Carteira conectada com assinatura. Nenhum valor foi enviado.");
     } catch (error) {
-      toast.error(errorMessage(error, "A carteira não autorizou a conexão. Nada foi salvo."));
+      const fallback = error instanceof Error && error.message === "missing-sign-message"
+        ? "Esta carteira não permite provar o endereço por assinatura. Use o link para celular ou cole o endereço público no avançado."
+        : "A carteira não autorizou a conexão. Nada foi salvo.";
+      toast.error(errorMessage(error, fallback));
     } finally {
       setConnecting(false);
     }
@@ -497,7 +513,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
             </div>
             {paymentToken === "SOL" && (
               <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-                SOL muda de preço. O checkout trava a cotação no momento do pedido, mas o valor em reais depois do recebimento pode subir ou cair.
+                SOL muda de preço. A página de pagamento trava a cotação no momento do pedido, mas o valor em reais depois do recebimento pode subir ou cair.
               </p>
             )}
 

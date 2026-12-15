@@ -110,7 +110,7 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
       await navigator.clipboard.writeText(`${window.location.origin}${path}`);
       setCopiedCode(code);
       setTimeout(() => setCopiedCode((current) => (current === code ? null : current)), 1500);
-      toast.success("Link de checkout copiado.");
+      toast.success("Link de pagamento copiado.");
     } catch {
       toast.error("Não deu para copiar. Selecione o endereço e copie manualmente.");
     }
@@ -120,7 +120,7 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
     event.preventDefault();
     setCreating(true);
     try {
-      if (!selectedItem) throw new UserError("Escolha um item disponível com preço para criar o checkout.");
+      if (!selectedItem) throw new UserError("Escolha um item disponível com preço para criar o link de pagamento.");
       const quantity = Number(form.quantity);
       if (!Number.isInteger(quantity) || quantity < 1 || quantity > 20) throw new UserError("A quantidade precisa ser um inteiro entre 1 e 20.");
       const result = await createCheckout({
@@ -136,9 +136,9 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
       setCreated({ code: result.code, path });
       setForm((current) => ({ ...current, quantity: "1", buyerName: "", buyerContact: "" }));
       setFormOpen(false);
-      toast.success("Checkout criado. A cotação e o QR ficam prontos em instantes.");
+      toast.success("Link criado. A cotação e o QR ficam prontos em instantes.");
     } catch (error) {
-      toast.error(errorMessage(error, "Não foi possível criar o checkout."));
+      toast.error(errorMessage(error, "Não foi possível criar o link de pagamento."));
     } finally {
       setCreating(false);
     }
@@ -159,7 +159,7 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
   return (
     <div className="space-y-6">
       <Section
-        title="Criar checkout"
+        title="Cobrar um cliente"
         hint="Gere um link de pagamento para mandar no WhatsApp, no balcão ou onde a venda começou. O cliente paga em SOL ou USDC na rede configurada."
         action={
           <div className="flex flex-wrap gap-2">
@@ -176,7 +176,7 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
               disabled={items === undefined || sellableItems.length === 0}
               onClick={formOpen ? closeForm : () => setFormOpen(true)}
             >
-              {formOpen ? <X /> : <Plus />} {formOpen ? "Fechar" : "Novo checkout"}
+              {formOpen ? <X /> : <Plus />} {formOpen ? "Fechar" : "Novo link"}
             </Button>
           </div>
         }
@@ -188,7 +188,7 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
                 <Link2 className="size-5" />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="font-medium text-emerald-950">Link de checkout pronto para enviar</p>
+                <p className="font-medium text-emerald-950">Link de pagamento pronto para enviar</p>
                 <p className="mt-0.5 text-sm text-emerald-900/80">
                   Copie e mande para o cliente. A cotação e o QR aparecem na página em instantes.
                 </p>
@@ -205,7 +205,7 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
 
         {items !== undefined && sellableItems.length === 0 && (
           <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
-            Para criar checkout, cadastre no catálogo um item ativo, disponível e com preço.
+            Para criar um link de pagamento, cadastre no catálogo um item ativo, disponível e com preço.
           </p>
         )}
 
@@ -283,7 +283,7 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
         )}
       </Section>
 
-      <Section title="Vendas e atribuição" hint="Últimos 30 dias: dinheiro confirmado na rede Solana, checkouts abertos e de onde vieram as vendas pagas.">
+      <Section title="Vendas e atribuição" hint="Últimos 30 dias: dinheiro confirmado, pagamentos em aberto e de onde vieram as vendas pagas.">
         {stats === undefined ? (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-busy="true">
             {Array.from({ length: 4 }, (_, index) => (
@@ -294,14 +294,14 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
           <>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <Stat label="Receita confirmada" value={formatBrl(stats.revenueCents)} hint={`${plural(stats.sales, "venda paga", "vendas pagas")}`} />
-              <Stat label="Vendas pagas" value={stats.sales} hint={`de ${plural(stats.checkouts, "checkout criado", "checkouts criados")}`} />
+              <Stat label="Vendas pagas" value={stats.sales} hint={`de ${plural(stats.checkouts, "link criado", "links criados")}`} />
               <Stat
-                label="Checkouts pendentes"
+                label="Pagamentos pendentes"
                 value={stats.pending}
                 hint={stats.pending ? "Aguardando cotação ou pagamento" : "Nenhum pagamento esperando"}
                 tone={stats.pending ? "neutral" : "good"}
               />
-              <Stat label="Conversão" value={`${formatDecimal(stats.conversionPct)}%`} hint="checkouts criados → pagos" />
+              <Stat label="Conversão" value={`${formatDecimal(stats.conversionPct)}%`} hint="links criados → pagos" />
             </div>
 
             <div className="mt-4 grid gap-3 lg:grid-cols-2 xl:grid-cols-3">
@@ -313,7 +313,7 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
               <div className="rounded-xl border p-3">
                 <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Conversas</h3>
                 <p className="mt-2 text-2xl font-semibold tabular-nums">{stats.conversations}</p>
-                <p className="text-muted-foreground text-sm">checkouts ligados à conversa do comprador</p>
+                <p className="text-muted-foreground text-sm">pedidos ligados à conversa do comprador</p>
               </div>
             </div>
           </>
@@ -322,8 +322,8 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
         <div className="mt-6 border-t pt-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="font-medium">Checkouts recentes</h3>
-              <p className="text-muted-foreground text-xs">Copie o link ou peça uma verificação na rede Solana sem esperar o próximo ciclo.</p>
+              <h3 className="font-medium">Pagamentos recentes</h3>
+              <p className="text-muted-foreground text-xs">Copie o link ou verifique o pagamento sem esperar o próximo ciclo.</p>
             </div>
           </div>
           {orders === undefined ? (
@@ -334,7 +334,7 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
             </div>
           ) : orders.length === 0 ? (
             <p className="text-muted-foreground rounded-xl border border-dashed p-4 text-sm">
-              Nenhum checkout ainda. Crie um link acima ou abra a loja pública depois de configurar a carteira e o catálogo.
+              Nenhum pagamento ainda. Crie um link acima ou abra a loja pública depois de configurar a carteira e o catálogo.
             </p>
           ) : (
             <div className="grid gap-3 xl:grid-cols-2">
@@ -427,7 +427,7 @@ function OrderCard({
 
       <div className="mt-3 grid grid-cols-2 gap-3">
         <div>
-          <p className="text-muted-foreground text-xs">Cobrança do checkout</p>
+          <p className="text-muted-foreground text-xs">Cobrança agora</p>
           <p className="font-semibold">{formatBrl(order.chargeCents)}</p>
         </div>
         <div>
@@ -454,7 +454,7 @@ function OrderCard({
 
       <div className="mt-4 flex flex-wrap gap-2 border-t pt-3">
         <Button size="sm" variant="outline" onClick={() => onCopy(order.code)}>
-          {copied ? <Check /> : <Copy />} Copiar checkout
+          {copied ? <Check /> : <Copy />} Copiar link
         </Button>
         {order.status === "pago" && (
           <Button size="sm" variant="outline" asChild>
@@ -466,7 +466,7 @@ function OrderCard({
         {order.signature && order.paymentCluster && (
           <Button size="sm" variant="outline" asChild>
             <a href={explorerTxUrl(order.signature, order.paymentCluster)} target="_blank" rel="noreferrer">
-              <ExternalLink /> Explorer
+              <ExternalLink /> Ver transação
             </a>
           </Button>
         )}

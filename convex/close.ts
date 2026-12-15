@@ -183,7 +183,7 @@ async function insertOrderRecord(ctx: MutationCtx, input: OrderInput): Promise<D
       return order;
     }
   }
-  throw new ConvexError("Não deu para criar o checkout agora. Tente de novo.");
+  throw new ConvexError("Não deu para criar o pedido agora. Tente de novo.");
 }
 
 async function publicItem(ctx: QueryCtx, item: Doc<"catalogItems">) {
@@ -207,6 +207,17 @@ async function publicItem(ctx: QueryCtx, item: Doc<"catalogItems">) {
     tags: item.tags,
     imageUrl,
   };
+}
+
+function publicPaymentError(error: string | undefined): string | undefined {
+  if (!error) return undefined;
+  const text = error.toLowerCase();
+  if (/coingecko|cotação|cotacao|quote|http/.test(text)) return "cotação indisponível no momento";
+  if (/abaixo do esperado/.test(text)) return "valor recebido menor que o esperado";
+  if (/destinatário|destinatario/.test(text)) return "destinatário diferente do esperado";
+  if (/referência|referencia/.test(text)) return "referência do pedido não encontrada";
+  if (/falhou/.test(text)) return "transação não confirmada";
+  return "transação encontrada não corresponde a este pedido";
 }
 
 async function publicOrder(ctx: QueryCtx, order: Doc<"salesOrders">, business: Doc<"businesses"> | null, item?: Doc<"catalogItems"> | null) {
@@ -240,7 +251,7 @@ async function publicOrder(ctx: QueryCtx, order: Doc<"salesOrders">, business: D
     quoteMarketSummary: order.quoteMarketSummary,
     signature: order.signature,
     paidAt: order.paidAt,
-    paymentError: order.paymentError,
+    paymentError: publicPaymentError(order.paymentError),
     expiresAt: order.expiresAt,
     createdAt: order.createdAt,
     item: item ? await publicItem(ctx, item) : undefined,
@@ -459,12 +470,12 @@ function checkoutQuantity(raw: number | undefined): number {
 
 function assertStockInWindow(stock: StockWindow, quantity: number): void {
   if (stock.available !== undefined && stock.available < quantity)
-    throw new ConvexError(stock.available === 0 ? "Este item está reservado em checkouts abertos agora." : `Só há ${stock.available} unidade${stock.available === 1 ? "" : "s"} livres agora.`);
+    throw new ConvexError(stock.available === 0 ? "Este item está reservado em pedidos abertos agora." : `Só há ${stock.available} unidade${stock.available === 1 ? "" : "s"} livres agora.`);
 }
 
 function assertPublicCheckoutCapacity(stock: StockWindow): void {
   if (stock.openCount >= MAX_PUBLIC_OPEN_CHECKOUTS_PER_ITEM)
-    throw new ConvexError("Este item já tem muitos checkouts abertos. Tente de novo em alguns minutos.");
+    throw new ConvexError("Este item já tem muitos pedidos abertos. Tente de novo em alguns minutos.");
 }
 
 /** Valida item/carteira e cria o pedido já agendando a cotação. Compartilhado pela tela e pelo copiloto. */
@@ -476,7 +487,7 @@ export async function createCheckoutForItem(ctx: MutationCtx, input: CheckoutFor
   assertStockInWindow(await checkoutStockWindow(ctx, item), quantity);
   if (storeModeOf(input.business) === "vitrine") throw new ConvexError("Esta vitrine não fecha pedido online.");
   const wallet = input.business.salesWallet;
-  if (!wallet) throw new ConvexError("Conecte a carteira Solana antes de criar checkout.");
+  if (!wallet) throw new ConvexError("Conecte a carteira Solana antes de criar links de pagamento.");
   if (input.chargeType === "sinal" && (!item.depositCents || item.depositCents >= item.priceCents)) {
     throw new ConvexError("Este item não tem um sinal menor que o preço cadastrado.");
   }
@@ -1094,9 +1105,9 @@ export const insertPublicOrder = internalMutation({
     if (recent.filter((o) => o.sourceChannel === "loja" || o.sourceChannel === "conversa").length >= MAX_PUBLIC_CHECKOUTS_PER_BUSINESS_HOUR)
       throw new ConvexError("A loja recebeu muitos pedidos agora. Tente de novo em alguns minutos.");
     if (args.visitor && recent.filter((o) => o.visitor === args.visitor).length >= MAX_PUBLIC_CHECKOUTS_PER_HOUR)
-      throw new ConvexError("Muitos checkouts em sequência. Tente de novo em alguns minutos.");
+      throw new ConvexError("Muitos pedidos em sequência. Tente de novo em alguns minutos.");
     if (args.sessionToken && recent.filter((o) => o.buyerSessionToken === args.sessionToken).length >= MAX_SESSION_CHECKOUTS_PER_HOUR)
-      throw new ConvexError("Você já tem checkouts recentes. Conclua um deles antes de criar outro.");
+      throw new ConvexError("Você já tem pedidos recentes. Conclua um deles antes de criar outro.");
 
     const conversation = args.sessionToken
       ? await ctx.db
@@ -1260,9 +1271,9 @@ export const createPublicCheckout = internalAction({
       const created = await ctx.runMutation(internal.close.insertPublicOrder, args);
       await ctx.runAction(internal.close.quoteOrder, { orderId: created._id });
       const order = await ctx.runQuery(internal.close.orderByCode, { code: created.code });
-      return order ? { ok: true as const, order, sessionToken: created.buyerSessionToken } : { ok: false as const, error: "checkout indisponível" };
+      return order ? { ok: true as const, order, sessionToken: created.buyerSessionToken } : { ok: false as const, error: "pedido indisponível" };
     } catch (error) {
-      return { ok: false as const, error: error instanceof ConvexError ? String(error.data) : "Não deu para criar o checkout agora." };
+      return { ok: false as const, error: error instanceof ConvexError ? String(error.data) : "Não deu para criar o pedido agora." };
     }
   },
 });

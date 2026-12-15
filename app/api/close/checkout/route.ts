@@ -12,6 +12,6 @@ export async function POST(req: NextRequest) {
     const result = await closePost<CheckoutCreateResult>("/close/checkout", { ...body, sourceChannel, visitor: await closeVisitor(req) }, 15000);
     return Response.json(result, { status: result.ok ? 200 : closeFailureStatus(result.error), headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    return closeError(error, "Não deu para criar o checkout agora.");
+    return closeError(error, "Não deu para criar o pedido agora.");
   }
 }

@@ -5,8 +5,8 @@ describe("status HTTP do Ravi Close", () => {
   it("separa validação, recurso ausente, conflito e limite", () => {
     expect(closeFailureStatus("Escolha uma quantidade inteira entre 1 e 20.")).toBe(400);
     expect(closeFailureStatus("Item não encontrado.")).toBe(404);
-    expect(closeFailureStatus("Este item está reservado em checkouts abertos agora.")).toBe(409);
-    expect(closeFailureStatus("Este item já tem muitos checkouts abertos. Tente de novo em alguns minutos.")).toBe(429);
-    expect(closeFailureStatus("Não deu para criar o checkout agora.")).toBe(502);
+    expect(closeFailureStatus("Este item está reservado em pedidos abertos agora.")).toBe(409);
+    expect(closeFailureStatus("Este item já tem muitos pedidos abertos. Tente de novo em alguns minutos.")).toBe(429);
+    expect(closeFailureStatus("Não deu para criar o pedido agora.")).toBe(502);
   });
 });

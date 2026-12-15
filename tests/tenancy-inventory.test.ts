@@ -380,7 +380,7 @@ describe("inventário multi-tenant das funções públicas", () => {
     expect(store).toBeGreaterThan(consume);
     // O texto do erro do provedor nunca volta na URL de redirect; só códigos curtos e fixos.
     expect(handler).not.toContain("error_description");
-    expect(handler).toContain('redirectToApp("/configuracoes?conectado=instagram")');
+    expect(handler).toContain('redirectToApp("/configuracoes?conectado=instagram#integracoes")');
   });
 
   it("toda função pública está classificada (e só as que existem)", () => {

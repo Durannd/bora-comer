@@ -16,20 +16,47 @@ const kindValidator = v.union(v.literal("produto"), v.literal("servico"));
 type ItemInput = {
   name: string;
   kind?: "produto" | "servico";
+  description?: string | null;
+  priceCents?: number | null;
+  unit?: string | null;
+  availability?: "disponivel" | "acabou" | "pausado";
+  stockQuantity?: number | null;
+  depositCents?: number | null;
+  durationMinutes?: number | null;
+  category?: string | null;
+  sortOrder?: number | null;
+  featured?: boolean;
+  tags?: string[];
+  imageMediaId?: Id<"media"> | null;
+  active?: boolean;
+};
+
+// null é a sentinela explícita de limpeza vinda do formulário. undefined continua significando
+// "não mexer"; na escrita do Convex, undefined no patch remove o campo.
+const CLEARABLE_KEYS = ["description", "priceCents", "unit", "stockQuantity", "depositCents", "durationMinutes", "category", "sortOrder", "imageMediaId"] as const;
+type ClearableKey = (typeof CLEARABLE_KEYS)[number];
+type NormalizedItemInput = Omit<ItemInput, ClearableKey> & {
   description?: string;
   priceCents?: number;
   unit?: string;
-  availability?: "disponivel" | "acabou" | "pausado";
   stockQuantity?: number;
   depositCents?: number;
   durationMinutes?: number;
   category?: string;
   sortOrder?: number;
-  featured?: boolean;
-  tags?: string[];
   imageMediaId?: Id<"media">;
-  active?: boolean;
 };
+
+function splitClearSentinels(input: ItemInput): { normalized: NormalizedItemInput; clearKeys: ClearableKey[] } {
+  const normalized: Record<string, unknown> = { ...input };
+  const clearKeys: ClearableKey[] = [];
+  for (const key of CLEARABLE_KEYS) {
+    if (input[key] !== null) continue;
+    clearKeys.push(key);
+    delete normalized[key];
+  }
+  return { normalized: normalized as NormalizedItemInput, clearKeys };
+}
 
 function cents(value: number | undefined, label: string): number | undefined {
   if (value === undefined) return undefined;
@@ -37,7 +64,7 @@ function cents(value: number | undefined, label: string): number | undefined {
   return value;
 }
 
-function cleanInput(input: ItemInput, existing?: Doc<"catalogItems">): ItemInput {
+function cleanInput(input: NormalizedItemInput, existing?: Doc<"catalogItems">): NormalizedItemInput {
   const name = input.name.replace(/\s+/g, " ").trim().slice(0, 90);
   if (!name) throw new ConvexError("Nome do item é obrigatório.");
   const stock = input.stockQuantity;
@@ -115,7 +142,7 @@ export const ensurePublicIds = internalMutation({
   },
 });
 
-function patchOf(input: ItemInput): Record<string, unknown> {
+function patchOf(input: NormalizedItemInput): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries({
       name: input.name,
@@ -180,8 +207,14 @@ export async function applyCatalogFact(
       throw new ConvexError("Escolha uma foto pronta da biblioteca para este item.");
   }
 
-  const clean = cleanInput(input, existing ?? undefined);
+  const { normalized, clearKeys } = splitClearSentinels(input);
+  const clean = cleanInput(normalized, existing ?? undefined);
   const patch = patchOf(clean);
+  const eventPatch: Record<string, unknown> = { ...patch };
+  for (const key of clearKeys) {
+    patch[key] = undefined;
+    eventPatch[key] = null;
+  }
   const now = Date.now();
   let item: Doc<"catalogItems">;
   if (existing) {
@@ -223,7 +256,7 @@ export async function applyCatalogFact(
     actor: input.actor,
     kind: factKind(clean, !existing),
     text: (input.eventText ?? `${existing ? "Atualizar" : "Criar"} ${item.name}`).slice(0, 400),
-    patch,
+    patch: eventPatch,
     day: brDay(now),
     createdAt: now,
   });
@@ -258,18 +291,18 @@ export const upsert = tenantMutation({
     itemId: v.optional(v.id("catalogItems")),
     name: v.string(),
     kind: v.optional(kindValidator),
-    description: v.optional(v.string()),
-    priceCents: v.optional(v.number()),
-    unit: v.optional(v.string()),
+    description: v.optional(v.union(v.string(), v.null())),
+    priceCents: v.optional(v.union(v.number(), v.null())),
+    unit: v.optional(v.union(v.string(), v.null())),
     availability: v.optional(availabilityValidator),
-    stockQuantity: v.optional(v.number()),
-    depositCents: v.optional(v.number()),
-    durationMinutes: v.optional(v.number()),
-    category: v.optional(v.string()),
-    sortOrder: v.optional(v.number()),
+    stockQuantity: v.optional(v.union(v.number(), v.null())),
+    depositCents: v.optional(v.union(v.number(), v.null())),
+    durationMinutes: v.optional(v.union(v.number(), v.null())),
+    category: v.optional(v.union(v.string(), v.null())),
+    sortOrder: v.optional(v.union(v.number(), v.null())),
     featured: v.optional(v.boolean()),
     tags: v.optional(v.array(v.string())),
-    imageMediaId: v.optional(v.id("media")),
+    imageMediaId: v.optional(v.union(v.id("media"), v.null())),
     active: v.optional(v.boolean()),
   },
   handler: async (ctx, { businessId, ...input }) => {

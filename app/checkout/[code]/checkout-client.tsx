@@ -187,8 +187,8 @@ function StatusChip({ status }: { status: OrderStatus }) {
     cotando: { label: "Preparando cotação", className: "border-amber-200 bg-amber-50 text-amber-900", Icon: Clock3 },
     pendente: { label: "Aguardando pagamento", className: "border-amber-200 bg-amber-50 text-amber-900", Icon: Clock3 },
     pago: { label: "Pagamento confirmado", className: "border-emerald-200 bg-emerald-50 text-emerald-800", Icon: CheckCircle2 },
-    expirado: { label: "Checkout expirado", className: "border-stone-200 bg-stone-100 text-stone-700", Icon: XCircle },
-    cancelado: { label: "Checkout cancelado", className: "border-stone-200 bg-stone-100 text-stone-700", Icon: XCircle },
+    expirado: { label: "Pedido expirado", className: "border-stone-200 bg-stone-100 text-stone-700", Icon: XCircle },
+    cancelado: { label: "Pedido cancelado", className: "border-stone-200 bg-stone-100 text-stone-700", Icon: XCircle },
     erro: { label: "Erro no pagamento", className: "border-red-200 bg-red-50 text-red-800", Icon: AlertTriangle },
   };
   const { label, className, Icon } = meta[status];
@@ -383,15 +383,15 @@ function OrderSummary({ order }: { order: PublicOrder }) {
 function TerminalState({ status, order, storeHref }: { status: "expirado" | "cancelado" | "erro"; order: PublicOrder; storeHref: string | null }) {
   const content: Record<"expirado" | "cancelado" | "erro", { title: string; text: string }> = {
     expirado: {
-      title: "Este checkout expirou",
-      text: "Não envie um pagamento novo para este pedido. Se você já tinha enviado antes do prazo, aguarde a conciliação ou fale com a loja.",
+      title: "Este pedido expirou",
+      text: "Não envie um pagamento novo para este pedido. Se você já tinha enviado antes do prazo, aguarde a confirmação ou fale com a loja.",
     },
     cancelado: {
-      title: "Este checkout foi cancelado",
-      text: "O pedido não está mais aberto para pagamento. Peça um novo checkout à loja se ainda quiser comprar.",
+      title: "Este pedido foi cancelado",
+      text: "O pedido não está mais aberto para pagamento. Peça um novo link de pagamento à loja se ainda quiser comprar.",
     },
     erro: {
-      title: "Não foi possível concluir este checkout",
+      title: "Não foi possível concluir este pagamento",
       text: "Houve um problema na preparação ou na verificação do pagamento. Não reenvie valores sem confirmar com a loja.",
     },
   };
@@ -582,7 +582,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
         <header className="rounded-3xl border bg-card p-5 shadow-sm">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
-              <p className="text-ember text-xs font-semibold tracking-widest uppercase">Checkout da loja</p>
+              <p className="text-ember text-xs font-semibold tracking-widest uppercase">Pagamento</p>
               <h1 className="font-display mt-1 text-3xl leading-tight tracking-tight">{order.businessName}</h1>
               <p className="text-muted-foreground mt-1 text-sm">
                 {order.title} · criado em {formatDateTime(order.createdAt)}
@@ -701,7 +701,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
                     <ShieldCheck className="size-4 shrink-0 text-basil" aria-hidden="true" />
                     O pagamento só é confirmado depois que a rede valida destinatário, valor e referência deste pedido.
                   </p>
-                  <p className="mt-2">O valor fica fixo até este checkout expirar, mesmo se o mercado oscilar.</p>
+                  <p className="mt-2">O valor fica fixo até este pedido expirar, mesmo se o mercado oscilar.</p>
                 </div>
 
                 <QuoteAttribution order={order} />
@@ -733,7 +733,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
         )}
 
         <p className="text-muted-foreground pb-4 text-center text-xs leading-relaxed">
-          Checkout público com dados mínimos. O código do pedido não expõe identificadores internos da loja.
+          Esta página mostra só o necessário para confirmar o pedido.
         </p>
       </div>
     </main>

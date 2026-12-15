@@ -456,6 +456,7 @@ export const prepareMessage = internalMutation({
     const todayMessages = await ctx.db
       .query("salesMessages")
       .withIndex("by_conversation_created", (q) => q.eq("conversationId", conversation!._id).gte("createdAt", now - 86400000))
+      .order("desc")
       .take(100);
     if (todayMessages.filter((m) => m.role === "user").length >= MAX_USER_MESSAGES)
       throw new ConvexError("Limite de mensagens por hoje atingido. Fale direto com o negócio.");
@@ -464,6 +465,7 @@ export const prepareMessage = internalMutation({
     const recentBusiness = await ctx.db
       .query("salesMessages")
       .withIndex("by_business_created", (q) => q.eq("businessId", business._id).gte("createdAt", now - 3600000))
+      .order("desc")
       .take(200);
     const recentUsers = recentBusiness.filter((m) => m.role === "user");
     if (recentUsers.length >= MAX_BUSINESS_MESSAGES_PER_HOUR) throw new ConvexError("A loja recebeu muitas mensagens agora. Tente de novo em alguns minutos.");

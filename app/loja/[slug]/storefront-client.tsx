@@ -121,9 +121,9 @@ function useStorefrontController(store: PublicStore): StorefrontController {
         body: JSON.stringify(payload),
       });
       const body = await readJson(response);
-      if (!response.ok) throw new Error(errorFromBody(body) ?? "Não foi possível criar o checkout agora. Tente de novo em instantes.");
+      if (!response.ok) throw new Error(errorFromBody(body) ?? "Não foi possível preparar o pagamento agora. Tente de novo em instantes.");
       if (!isCheckoutResult(body) || !body.ok || !body.order?.code) {
-        throw new Error(errorFromBody(body) ?? "Não foi possível criar o checkout agora.");
+        throw new Error(errorFromBody(body) ?? "Não foi possível preparar o pagamento agora.");
       }
 
       const tokenToKeep = body.sessionToken ?? sessionBefore;
@@ -131,7 +131,7 @@ function useStorefrontController(store: PublicStore): StorefrontController {
       rememberOrderContext(body.order.code, { slug: store.business.slug, sessionToken: tokenToKeep ?? undefined });
       router.push(`/checkout/${encodeURIComponent(body.order.code)}`);
     } catch (cause) {
-      setCheckoutError(cause instanceof Error && cause.message ? cause.message : "Não foi possível criar o checkout agora.");
+      setCheckoutError(cause instanceof Error && cause.message ? cause.message : "Não foi possível preparar o pagamento agora.");
       setBusy(false);
     }
   }

@@ -7,7 +7,7 @@ import CheckoutClient from "./checkout-client";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Checkout",
+  title: "Pagamento",
   robots: { index: false, follow: false },
 };
 
@@ -37,10 +37,10 @@ function CheckoutUnavailable() {
   return (
     <main className="bg-background text-foreground flex min-h-dvh items-center justify-center px-4 py-10">
       <div className="bg-card w-full max-w-md rounded-3xl border p-6 text-center shadow-sm">
-        <p className="text-ember text-xs font-semibold tracking-widest uppercase">Checkout indisponível</p>
-        <h1 className="font-display mt-2 text-2xl leading-tight">Não foi possível abrir este checkout agora</h1>
+        <p className="text-ember text-xs font-semibold tracking-widest uppercase">Pagamento indisponível</p>
+        <h1 className="font-display mt-2 text-2xl leading-tight">Não foi possível abrir este pagamento agora</h1>
         <p className="text-muted-foreground mt-3 text-[15px] leading-relaxed">
-          O link pode ter expirado, sido cancelado ou estar temporariamente fora do ar. Tente novamente em instantes ou peça um novo checkout à loja.
+          O link pode ter expirado, sido cancelado ou estar temporariamente fora do ar. Tente novamente em instantes ou peça um novo link de pagamento à loja.
         </p>
       </div>
     </main>

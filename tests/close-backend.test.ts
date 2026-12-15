@@ -237,14 +237,23 @@ describe("Ravi Close backend", () => {
       paymentError: undefined,
       quoteAttempts: 1,
     });
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ result: [] }), { status: 200 }));
+    process.env.SOLANA_RPC_URL = "https://mainnet.example";
+    delete process.env.SOLANA_DEVNET_RPC_URL;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      void input;
+      void init;
+      return new Response(JSON.stringify({ result: [] }), { status: 200 });
+    });
     vi.stubGlobal("fetch", fetchMock);
     await t.action(internal.close.verifyOrder, { orderId: created._id, force: true });
     const raw = await t.query(internal.close.orderRecordByCode, { code: created.code });
     expect(raw?.status).toBe("expirado");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://api.devnet.solana.com");
+    const firstBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as { params?: unknown[] };
+    expect(firstBody.params?.[1]).toMatchObject({ limit: 50, commitment: "finalized" });
 
-    // Depois da graça de reconciliação, um novo acionamento já encerra sem gastar RPC.
+    // Um patch de cotação atrasado não ressuscita o pedido expirado nem consome RPC depois da graça.
     await t.mutation(internal.close.patchQuote, {
       orderId: created._id,
       status: "pendente",
@@ -252,6 +261,7 @@ describe("Ravi Close backend", () => {
       paymentError: undefined,
       quoteAttempts: 2,
     });
+    expect((await t.query(internal.close.orderRecordByCode, { code: created.code }))?.status).toBe("expirado");
     fetchMock.mockClear();
     await t.action(internal.close.verifyOrder, { orderId: created._id, force: true });
     expect(fetchMock).not.toHaveBeenCalled();
@@ -288,6 +298,48 @@ describe("Ravi Close backend", () => {
         quantity: 1,
       }),
     ).rejects.toThrow(/acabou|pausado/i);
+  });
+
+  it("limpar campos opcionais na edição remove os valores antigos", async () => {
+    const { ids, as } = await setup();
+    const created = await as(ids.userA).mutation(api.catalog.upsert, {
+      businessId: ids.bizA,
+      name: "Combo da casa",
+      kind: "produto",
+      description: "Descrição antiga",
+      priceCents: 4200,
+      unit: "un",
+      stockQuantity: 8,
+      depositCents: 1000,
+      durationMinutes: 30,
+      category: "Combos",
+      sortOrder: 2,
+      availability: "disponivel",
+    });
+    await as(ids.userA).mutation(api.catalog.upsert, {
+      businessId: ids.bizA,
+      itemId: created.itemId,
+      name: "Combo da casa",
+      description: null,
+      priceCents: null,
+      unit: null,
+      stockQuantity: null,
+      depositCents: null,
+      durationMinutes: null,
+      category: null,
+      sortOrder: null,
+    });
+    const rows = await as(ids.userA).query(api.catalog.list, { businessId: ids.bizA });
+    const item = rows.find((row) => row._id === created.itemId);
+    expect(item).toBeTruthy();
+    expect(item?.description).toBeUndefined();
+    expect(item?.priceCents).toBeUndefined();
+    expect(item?.unit).toBeUndefined();
+    expect(item?.stockQuantity).toBeUndefined();
+    expect(item?.depositCents).toBeUndefined();
+    expect(item?.durationMinutes).toBeUndefined();
+    expect(item?.category).toBeUndefined();
+    expect(item?.sortOrder).toBeUndefined();
   });
 
   it("checkout público usa preço do servidor e guarda atribuição", async () => {

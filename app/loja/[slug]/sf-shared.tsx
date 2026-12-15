@@ -275,7 +275,7 @@ export function CheckoutPanel({
                 </button>
               </div>
               <p id="quantidade-ajuda" className={shared.campoAjuda}>
-                {selected.stockQuantity !== undefined ? `Máximo por checkout: ${quantityLabel(quantityMax)}.` : "Máximo por checkout: 20. A loja confirma a disponibilidade no pedido."}
+                {selected.stockQuantity !== undefined ? `Máximo por pedido: ${quantityLabel(quantityMax)}.` : "Máximo por pedido: 20. A loja confirma a disponibilidade antes de cobrar."}
               </p>
             </div>
 
@@ -347,14 +347,14 @@ export function CheckoutPanel({
               </p>
             )}
             <noscript>
-              <p className={shared.avisoTeste}>O catálogo fica visível sem JavaScript; para criar o checkout é preciso ativá-lo.</p>
+              <p className={shared.avisoTeste}>O catálogo fica visível sem JavaScript; para criar o pedido é preciso ativá-lo.</p>
             </noscript>
 
             <button type="submit" className={shared.botaoPagar} disabled={busy || !selected}>
               {busy ? <Loader2 className={shared.giro} aria-hidden="true" /> : <Wallet aria-hidden="true" />}
-              {busy ? "Criando checkout…" : `Pagar ${formatBrl(chargeNowCents)} em ${store.payment.token}`}
+              {busy ? "Preparando pagamento…" : `Pagar ${formatBrl(chargeNowCents)} em ${store.payment.token}`}
             </button>
-            <p className={shared.microcopy}>Você verá o QR e o endereço na próxima tela. Não envie valores fora do checkout gerado.</p>
+            <p className={shared.microcopy}>Na próxima tela você confere o QR e o valor antes de pagar. Não envie nada fora deste pedido.</p>
           </div>
         )}
       </form>

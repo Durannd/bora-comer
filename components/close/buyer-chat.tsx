@@ -253,8 +253,7 @@ export function BuyerChat({
         setToken(nextToken);
       }
       setMessages(body.conversation.messages);
-    } catch (cause) {
-      setError(cause instanceof Error && cause.message ? cause.message : "O assistente não respondeu agora.");
+    } catch {
       setText(content);
       setMessages((current) => [
         ...current,
@@ -291,14 +290,14 @@ export function BuyerChat({
         body: JSON.stringify(payload),
       });
       const body = await readJson(response);
-      if (!response.ok) throw new Error(errorFromBody(body) ?? "Não foi possível criar o checkout agora. Tente de novo em instantes.");
-      if (!isCheckoutResult(body) || !body.ok || !body.order?.code) throw new Error(errorFromBody(body) ?? "Não foi possível criar o checkout agora.");
+      if (!response.ok) throw new Error(errorFromBody(body) ?? "Não foi possível preparar o pagamento agora. Tente de novo em instantes.");
+      if (!isCheckoutResult(body) || !body.ok || !body.order?.code) throw new Error(errorFromBody(body) ?? "Não foi possível preparar o pagamento agora.");
       const tokenToKeep = body.sessionToken ?? sessionBefore;
       if (tokenToKeep) rememberBuyerSession(slug, tokenToKeep);
       rememberOrderContext(body.order.code, { slug, sessionToken: tokenToKeep ?? undefined });
       router.push(`/checkout/${encodeURIComponent(body.order.code)}`);
     } catch (cause) {
-      setError(cause instanceof Error && cause.message ? cause.message : "Não foi possível criar o checkout agora.");
+      setError(cause instanceof Error && cause.message ? cause.message : "Não foi possível preparar o pagamento agora.");
       setCheckoutBusyKey(null);
     }
   }
@@ -378,12 +377,12 @@ export function BuyerChat({
                           onClick={() => void confirmCheckout(message.checkout!, `${message.createdAt}-${index}`)}
                         >
                           {checkoutBusyKey === `${message.createdAt}-${index}` ? <Loader2 className="animate-spin" /> : <Wallet />}
-                          {checkoutBusyKey === `${message.createdAt}-${index}` ? "Criando checkout…" : "Confirmar e pagar"}
+                          {checkoutBusyKey === `${message.createdAt}-${index}` ? "Preparando pagamento…" : "Confirmar e pagar"}
                         </Button>
-                        <p className="text-muted-foreground mt-2 text-[11px] leading-relaxed">O pedido só é criado depois deste clique e passa pela validação de estoque do checkout.</p>
+                        <p className="text-muted-foreground mt-2 text-[11px] leading-relaxed">O pedido só é criado depois deste clique e confirma o estoque antes de cobrar.</p>
                       </div>
                     )}
-                    {message.status === "gerando" && <span className="mt-1 block text-xs opacity-75">gerando resposta…</span>}
+                    {message.status === "gerando" && <span className="mt-1 block text-xs opacity-75">respondendo…</span>}
                   </div>
                 </li>
               );

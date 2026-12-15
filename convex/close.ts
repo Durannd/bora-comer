@@ -34,6 +34,8 @@ const ORDER_TTL_MS = 20 * 60 * 1000;
 const QUOTE_TTL_MS = 10 * 60 * 1000;
 const PRICE_CACHE_MS = 45 * 1000;
 const VERIFY_INTERVAL_MS = 10 * 1000;
+// Spam de referência exige pagar taxa por transação falsa; 50 eleva bastante o custo sem transformar o cron em amplificador de RPC.
+const VERIFY_SIGNATURE_SCAN_LIMIT = 50;
 // Pequena graça só para reconciliar uma transação transmitida no fim da janela; o checkout não aceita novos pagamentos depois de expirar.
 const EXPIRY_RECONCILE_GRACE_MS = 5 * 60 * 1000;
 const MAX_PUBLIC_CHECKOUTS_PER_HOUR = 12;
@@ -315,6 +317,7 @@ export const createWalletLink = tenantMutation({
     const recent = await ctx.db
       .query("walletLinkCodes")
       .withIndex("by_business_created", (q) => q.eq("businessId", businessId).gte("createdAt", now - 60 * 60 * 1000))
+      .order("desc")
       .take(20);
     if (recent.length >= MAX_WALLET_LINKS_PER_HOUR) throw new ConvexError("Muitos links de conexão em pouco tempo. Espere um pouco.");
     for (const row of recent) if (row.consumedAt === undefined && row.expiresAt > now) await ctx.db.patch(row._id, { consumedAt: now });
@@ -438,6 +441,7 @@ async function checkoutStockWindow(ctx: MutationCtx, item: Doc<"catalogItems">):
   const rows = await ctx.db
     .query("salesOrders")
     .withIndex("by_business_item", (q) => q.eq("businessId", item.businessId).eq("catalogItemId", item._id).gte("createdAt", now - ORDER_TTL_MS))
+    .order("desc")
     .take(100);
   const open = rows.filter((order) => (order.status === "cotando" || order.status === "pendente") && order.expiresAt > now);
   const held = open.reduce((sum, order) => sum + order.quantity, 0);
@@ -768,7 +772,7 @@ export const patchQuote = internalMutation({
   },
   handler: async (ctx, { orderId, ...patch }) => {
     const order = await ctx.db.get(orderId);
-    if (!order || order.status === "pago" || order.status === "cancelado") return;
+    if (!order || order.status === "pago" || order.status === "cancelado" || order.status === "expirado") return;
     const clean = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
     // undefined em patch remove o campo. Sem isso, um 429 de tentativa anterior continuava visível
     // mesmo depois da cotação já ter sido gerada com sucesso.
@@ -895,7 +899,10 @@ export const quoteOrder = internalAction({
 // ---------- Confirmação onchain ----------
 
 function rpcUrl(cluster: SolanaCluster): string {
-  if (cluster === "devnet") return process.env.SOLANA_DEVNET_RPC_URL || process.env.SOLANA_RPC_URL || "https://api.devnet.solana.com";
+  if (cluster === "devnet") {
+    const shared = process.env.SOLANA_RPC_URL;
+    return process.env.SOLANA_DEVNET_RPC_URL || (shared?.includes("devnet") ? shared : undefined) || "https://api.devnet.solana.com";
+  }
   return process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
 }
 
@@ -989,7 +996,7 @@ export const verifyOrder = internalAction({
     type Sig = { signature: string; err?: unknown };
     let signatures: Sig[] = [];
     try {
-      signatures = await solanaRpc<Sig[]>(order.paymentCluster, "getSignaturesForAddress", [order.reference, { limit: 5 }]);
+      signatures = await solanaRpc<Sig[]>(order.paymentCluster, "getSignaturesForAddress", [order.reference, { limit: VERIFY_SIGNATURE_SCAN_LIMIT, commitment: "finalized" }]);
     } catch {
       // RPC fora do ar não marca erro de pagamento: volta a tentar no próximo polling.
       return;
@@ -1001,11 +1008,11 @@ export const verifyOrder = internalAction({
 
     const expected = expectedBaseUnits(order.amountToken, order.paymentToken);
     const mint = order.paymentToken === "USDC" ? usdcMint(order.paymentCluster) : undefined;
-    for (const sig of signatures.slice(0, 5)) {
+    for (const sig of signatures) {
       if (sig.err) continue;
       const tx = await solanaRpc<unknown>(order.paymentCluster, "getTransaction", [
         sig.signature,
-        { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" },
+        { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "finalized" },
       ]);
       if (!tx) continue;
       const verdict = validatePaymentTransaction(tx, {
@@ -1082,6 +1089,7 @@ export const insertPublicOrder = internalMutation({
     const recent = await ctx.db
       .query("salesOrders")
       .withIndex("by_business_created", (q) => q.eq("businessId", business._id).gte("createdAt", since))
+      .order("desc")
       .take(100);
     if (recent.filter((o) => o.sourceChannel === "loja" || o.sourceChannel === "conversa").length >= MAX_PUBLIC_CHECKOUTS_PER_BUSINESS_HOUR)
       throw new ConvexError("A loja recebeu muitos pedidos agora. Tente de novo em alguns minutos.");

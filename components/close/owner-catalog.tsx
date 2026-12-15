@@ -216,23 +216,24 @@ export function OwnerCatalog({ businessId }: { businessId: Id<"businesses"> }) {
     event.preventDefault();
     setSaving(true);
     try {
+      const optional = <T,>(value: T | undefined): T | null | undefined => (editingId ? (value ?? null) : value);
       const result = await upsert({
         businessId,
         ...(editingId ? { itemId: editingId } : {}),
         name: form.name,
         kind: form.kind,
-        description: form.description.trim() || undefined,
-        priceCents: moneyCents(form.price, "Preço"),
-        unit: form.unit.trim() || undefined,
+        description: optional(form.description.trim() || undefined),
+        priceCents: optional(moneyCents(form.price, "Preço")),
+        unit: optional(form.unit.trim() || undefined),
         availability: form.availability,
-        stockQuantity: integerValue(form.stock, "Estoque"),
-        depositCents: moneyCents(form.deposit, "Sinal"),
-        durationMinutes: integerValue(form.duration, "Duração"),
-        category: form.category.trim() || undefined,
+        stockQuantity: optional(integerValue(form.stock, "Estoque")),
+        depositCents: optional(moneyCents(form.deposit, "Sinal")),
+        durationMinutes: optional(integerValue(form.duration, "Duração")),
+        category: optional(form.category.trim() || undefined),
         tags: form.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
-        sortOrder: integerValue(form.sortOrder, "Ordem"),
+        sortOrder: optional(integerValue(form.sortOrder, "Ordem")),
         featured: form.featured,
-        imageMediaId: form.imageMediaId,
+        imageMediaId: optional(form.imageMediaId),
         active: editingItem?.active ?? true,
       });
       toast.success(result.created ? "Item criado no catálogo." : "Item atualizado no catálogo.");

@@ -51,6 +51,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
   const saveStoreMode = useMutation(api.close.saveStoreMode);
   const createWalletLinkMutation = useMutation(api.close.createWalletLink);
   const canManageWallet = useCan("integracoes_gerir");
+  const canEditCatalog = useCan("catalogo_editar");
   const ensureStoreLink = useMutation(api.links.ensureStore);
   const hasInjectedWallet = useSyncExternalStore(
     subscribeToNothing,
@@ -217,7 +218,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
   }
 
   const wallet = settings?.wallet ?? null;
-  const storePath = settings ? `/loja/${settings.store.slug}` : null;
+  const storePath = settings ? `/loja/${encodeURIComponent(settings.store.slug)}` : null;
   const mode: StoreMode = settings?.store.mode ?? "venda";
   const checklist = settings
     ? mode === "venda"
@@ -258,7 +259,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                   key={value}
                   type="button"
                   aria-pressed={mode === value}
-                  disabled={modeBusy !== null}
+                  disabled={modeBusy !== null || !canEditCatalog}
                   onClick={() => void chooseMode(value)}
                   className={cn(
                     "min-h-11 rounded-xl border p-3 text-left transition focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60",
@@ -273,6 +274,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                 </button>
               ))}
             </div>
+            {!canEditCatalog && <RoleNote cap="catalogo_editar" className="mt-3" />}
             {mode === "vitrine" && (
               <p className="text-muted-foreground mt-3 text-xs">
                 Complete horário, endereço e contato em{" "}
@@ -379,12 +381,13 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                 <span className="text-muted-foreground text-xs">{settings.store.active ? "Aberta" : "Fechada"}</span>
                 <Switch
                   checked={settings.store.active}
-                  disabled={storeBusy}
+                  disabled={storeBusy || !canManageWallet}
                   onCheckedChange={(active) => void changeStore(active)}
                   aria-label="Abrir ou fechar a página pública"
                 />
               </div>
             </div>
+            {!canManageWallet && <RoleNote cap="integracoes_gerir" className="mt-2" />}
             {storePath && (
               <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-stone-50 p-2">
                 <code className="min-w-0 flex-1 truncate rounded bg-white px-2 py-1 text-xs">{storePath}</code>
@@ -424,9 +427,9 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
             </div>
           )}
 
-          {mode === "venda" && (
-            <div className="rounded-xl border p-4">
-              <p className="font-medium">{wallet ? "Trocar carteira" : "Conectar carteira"}</p>
+          <div className="rounded-xl border p-4">
+            <p className="font-medium">{wallet ? "Trocar carteira" : mode === "vitrine" ? "Conectar carteira (opcional)" : "Conectar carteira"}</p>
+            {mode === "vitrine" && <p className="text-muted-foreground mt-1 text-xs">Não há cobrança agora; ela só será usada se você ativar a venda online.</p>}
             <p className="text-muted-foreground mt-0.5 text-sm">Escolha a rede antes de conectar ou salvar.</p>
             <div className="mt-3 grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Ambiente de pagamento">
               {(
@@ -570,8 +573,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                 </Button>
               </form>
             </details>
-            </div>
-          )}
+          </div>
         </div>
       )}
     </Section>

@@ -105,7 +105,7 @@ function IntroVenda({ store }: { store: PublicStore }) {
     <section className={balcao.intro} aria-label="Como funciona o pedido">
       <div>
         <h2 className={balcao.introTitulo}>Peça direto por aqui</h2>
-        <p className={balcao.introTexto}>Escolha um item, confira o valor e pague em {store.payment.token}. A confirmação acontece na própria tela de checkout.</p>
+        <p className={balcao.introTexto}>Escolha um item, confira o valor e pague em {store.payment.token}. A confirmação acontece na própria página de pagamento.</p>
       </div>
     </section>
   );

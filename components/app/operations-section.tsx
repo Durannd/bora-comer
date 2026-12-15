@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 import { Loader2, Save } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { RoleNote } from "@/components/app/role-note";
 import { Section } from "@/components/app/ui-bits";
@@ -67,12 +67,13 @@ function formOf(rows: Doc<"knowledge">[]): Form {
 /** Informações operacionais públicas em formato guiado. A base livre continua abaixo para casos especiais. */
 export function OperationsSection({ businessId }: { businessId: Id<"businesses"> }) {
   const rows = useQuery(api.knowledge.list, { businessId });
+  const initial = useMemo(() => (rows === undefined ? null : formOf(rows)), [rows]);
   return (
     <Section
       title="Informações que o cliente pergunta"
       hint="Horário, endereço, contato e regras. O assistente responde só o que estiver aqui e diz quando não sabe."
     >
-      {rows === undefined ? <Skeleton className="h-44 rounded-xl" /> : <OperationsForm key={businessId} businessId={businessId} initial={formOf(rows)} />}
+      {initial === null ? <Skeleton className="h-44 rounded-xl" /> : <OperationsForm key={businessId} businessId={businessId} initial={initial} />}
     </Section>
   );
 }
@@ -82,8 +83,26 @@ function OperationsForm({ businessId, initial }: { businessId: Id<"businesses">;
   const canEdit = useCan("conhecimento_editar");
   const [form, setForm] = useState<Form>(initial);
   const [saving, setSaving] = useState(false);
+  const dirty = useRef<Partial<Record<keyof Form, boolean>>>({});
+
+  // Se o copiloto/Telegram atualizar a base com a tela aberta, campos que o dono não tocou
+  // acompanham o valor novo. O campo em edição não é roubado do dono no meio da digitação.
+  useEffect(() => {
+    setForm((current) => {
+      let changed = false;
+      const next = { ...current };
+      for (const key of Object.keys(initial) as Array<keyof Form>) {
+        if (!dirty.current[key] && current[key] !== initial[key]) {
+          next[key] = initial[key];
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [initial]);
 
   function set<K extends keyof Form>(key: K, value: string) {
+    dirty.current[key] = true;
     setForm((current) => ({ ...current, [key]: value }));
   }
 
@@ -92,6 +111,7 @@ function OperationsForm({ businessId, initial }: { businessId: Id<"businesses">;
     setSaving(true);
     try {
       await save({ businessId, ...form });
+      dirty.current = {};
       toast.success("Informações salvas. O atendimento passa a usar estas respostas.");
     } catch (error) {
       toast.error(errorMessage(error, "Não foi possível salvar agora."));

@@ -40,7 +40,7 @@
 
 Ravi Close closes the loop between marketing and revenue for small businesses. Ravi already plans and publishes real posts; now the owner keeps a live catalog, buyers talk to the sales agent on the web or through a Telegram deep link, “I want 2 portions” becomes a buyer-confirmed Solana Pay checkout with CoinGecko pricing and market check, payment is validated onchain, and the owner copilot can answer what sold by channel, UTM, campaign, link, post and conversation to guide the next marketing action.
 
-The pain is not “accepting crypto”. The pain is losing sales because follow-up is slow and not knowing which marketing action became money. Solana is the programmable settlement rail; the product is sales closing and revenue attribution.
+The pain is not “accepting crypto”. The pain is losing sales because follow-up is slow and not knowing which marketing action became money. A classic Harvard Business Review study of online leads found that 23% of companies never answered the test lead, the average response time was 42 hours, and contacting within one hour made lead qualification nearly 7× more likely than waiting another hour. Solana is the programmable settlement rail; the product is sales closing and revenue attribution.
 
 ## How Solana is used
 

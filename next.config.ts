@@ -21,12 +21,12 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
-      {
+      ...["boca-a-boca-ten.vercel.app", "boca-a-boca.vercel.app"].map((host) => ({
         source: "/:path*",
-        has: [{ type: "host", value: "boca-a-boca-ten.vercel.app" }],
+        has: [{ type: "host" as const, value: host }],
         destination: "https://ravi-social.vercel.app/:path*",
         permanent: true,
-      },
+      })),
     ];
   },
 };

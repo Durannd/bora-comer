@@ -411,6 +411,11 @@ export function BuyerChat({
               id={inputId}
               value={text}
               onChange={(event) => setText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.shiftKey) return;
+                event.preventDefault();
+                if (!sending && text.trim()) event.currentTarget.form?.requestSubmit();
+              }}
               placeholder="Escreva sua pergunta…"
               maxLength={500}
               rows={2}

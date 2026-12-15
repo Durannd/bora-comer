@@ -588,7 +588,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
                 {order.title} · criado em {formatDateTime(order.createdAt)}
               </p>
               {storeHref && (
-                <Link href={storeHref} className="text-ember mt-2 inline-flex min-h-8 items-center text-sm font-medium underline underline-offset-4">
+                <Link href={storeHref} className="text-ember mt-2 inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">
                   Voltar para a loja
                 </Link>
               )}

@@ -87,6 +87,7 @@ function LinhaEditorial({ item, controller, checkoutEnabled }: { item: PublicCat
       </span>
       {item.description && <span className={editorial.linhaDescricao}>{item.description}</span>}
       {meta && <span className={editorial.linhaMeta}>{meta}</span>}
+      <span className={editorial.linhaAcao}>{selected ? "selecionado" : "pedir este item"}</span>
     </button>
   );
 }

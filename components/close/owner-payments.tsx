@@ -299,11 +299,11 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                           className={cn(
                             "rounded-full border px-2 py-0.5 text-[11px]",
                             wallet.cluster === "mainnet"
-                              ? "border-red-200 bg-red-50 text-red-800"
+                              ? "border-amber-200 bg-amber-50 text-amber-900"
                               : "border-sky-200 bg-sky-50 text-sky-800",
                           )}
                         >
-                          {wallet.cluster === "mainnet" ? "Real · dinheiro de verdade" : "Teste · sem dinheiro real"}
+                          {wallet.cluster === "mainnet" ? "Real · pagamento de verdade" : "Teste · sem dinheiro real"}
                         </span>
                         <span className="rounded-full border border-stone-200 bg-stone-50 px-2 py-0.5 text-[11px] text-stone-700">
                           Recebe em {wallet.token ?? "USDC"}

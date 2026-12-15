@@ -75,6 +75,7 @@ function CartaoBalcao({ item, controller, checkoutEnabled }: { item: PublicCatal
         </span>
         {tag && <span className={cn(balcao.tag, !canBuy && balcao.tagIndisponivel)}>{tag}</span>}
       </span>
+      {canBuy && <span className={balcao.acao}>{selected ? "escolhido" : "comprar"}</span>}
     </>
   );
 

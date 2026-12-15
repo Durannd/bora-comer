@@ -4,7 +4,7 @@
 // painel de checkout (a lógica é a mesma de sempre), barra inferior de pedido e os
 // visuais determinísticos de fallback. O visual varia por template; a mecânica não.
 import { Clock3, Globe2, Loader2, MapPin, MessageCircle, Minus, Phone, Plus, Tag, Wallet } from "lucide-react";
-import type { CSSProperties, FormEvent } from "react";
+import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import type { PublicCatalogItem, PublicStore } from "@/lib/close-types";
 import { hueFromString, initialsOf, itemImageUrl, type StorefrontMotion } from "@/lib/storefront-theme";
 import { cn } from "@/lib/utils";
@@ -366,7 +366,18 @@ export function CheckoutPanel({
 
 export function MobileOrderBar({ controller, alwaysVisible = false }: { controller: StorefrontController; alwaysVisible?: boolean }) {
   const { selected, quantity, chargeNowCents } = controller;
-  if (!selected) return null;
+  const [panelVisible, setPanelVisible] = useState(false);
+
+  useEffect(() => {
+    if (!selected) return;
+    const panel = document.getElementById("finalizar-pedido");
+    if (!panel || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => setPanelVisible(entry.isIntersecting), { threshold: 0.12 });
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [selected]);
+
+  if (!selected || panelVisible) return null;
   return (
     <div className={cn(shared.barra, !alwaysVisible && shared.barraSoMobile)} role="region" aria-label="Resumo do pedido">
       <div className={shared.barraInterior}>

@@ -440,6 +440,27 @@
   color: var(--sf-action);
 }
 
+.acao {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2rem;
+  border-radius: 999px;
+  padding: 0.25rem 0.625rem;
+  background: var(--sf-action);
+  color: var(--sf-on-action);
+  font-size: 0.6875rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cartao[aria-pressed="true"] .acao {
+  background: color-mix(in oklab, var(--sf-action) 12%, transparent);
+  color: var(--sf-action);
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--sf-action) 55%, transparent);
+}
+
 /* Item parado: sem sombra nem clique, etiqueta cinza de status. */
 .cartaoParado {
   cursor: default;

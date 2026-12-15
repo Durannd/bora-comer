@@ -268,6 +268,26 @@
   color: var(--sf-action);
 }
 
+.linhaAcao {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.75rem;
+  margin-top: 0.375rem;
+  border-radius: 999px;
+  padding: 0.1875rem 0.625rem;
+  background: color-mix(in oklab, var(--sf-action) 10%, transparent);
+  color: var(--sf-action);
+  font-size: 0.625rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.linhaBotao[aria-pressed="true"] .linhaAcao {
+  background: var(--sf-action);
+  color: var(--sf-on-action);
+}
+
 /* Item parado: linha quieta, sem botão, preço cede lugar ao status. */
 .linhaParada {
   opacity: 0.62;

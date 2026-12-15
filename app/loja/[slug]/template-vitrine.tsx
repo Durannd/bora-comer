@@ -87,6 +87,7 @@ function CartaoVitrine({ item, controller, checkoutEnabled }: { item: PublicCata
         {item.description && <span className={vitrine.cartaoDescricao}>{item.description}</span>}
         {meta && <span className={vitrine.cartaoMeta}>{meta}</span>}
         {status && preco && <span className={vitrine.cartaoMeta}>{status}</span>}
+        {canBuy && <span className={vitrine.cartaoAcao}>{selected ? "Selecionado" : "Comprar"}</span>}
       </span>
     </>
   );

@@ -173,7 +173,7 @@ export function TemplateEditorial({ store, controller, motion, checkoutEnabled }
 
         {checkoutEnabled && (
           <p className={editorial.rodapeMenu}>
-            Pagamento em {store.payment.token} na hora do pedido.
+            Pagamento online na hora do pedido.
             {store.payment.cluster === "devnet" ? " Ambiente de teste, sem dinheiro real." : ""}
           </p>
         )}

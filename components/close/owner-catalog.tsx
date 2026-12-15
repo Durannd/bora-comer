@@ -302,7 +302,7 @@ export function OwnerCatalog({ businessId }: { businessId: Id<"businesses"> }) {
                 <NativeSelectOption value="pausado">Pausado</NativeSelectOption>
               </NativeSelect>
             </Field>
-            <Field label="Preço (R$)">
+            <Field label="Preço (R$)" hint="Sem preço, o item aparece mas não pode ser vendido online.">
               <Input value={form.price} onChange={(event) => set("price", event.target.value)} inputMode="decimal" placeholder="25,90" />
             </Field>
             <Field label="Unidade">
@@ -501,11 +501,12 @@ function CatalogCard({ item, busy, onEdit, onToggle }: { item: CatalogItem; busy
   );
 }
 
-function Field({ label, wide, children }: { label: string; wide?: boolean; children: ReactNode }) {
+function Field({ label, wide, hint, children }: { label: string; wide?: boolean; hint?: string; children: ReactNode }) {
   return (
     <label className={wide ? "block min-w-0 sm:col-span-2 lg:col-span-3" : "block min-w-0"}>
       <span className="text-muted-foreground mb-1 block text-xs">{label}</span>
       <span className="block w-full [&>div]:w-full">{children}</span>
+      {hint && <span className="text-muted-foreground mt-1 block text-[11px] leading-snug">{hint}</span>}
     </label>
   );
 }

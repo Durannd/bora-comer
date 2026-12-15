@@ -352,7 +352,7 @@ export function CheckoutPanel({
 
             <button type="submit" className={shared.botaoPagar} disabled={busy || !selected}>
               {busy ? <Loader2 className={shared.giro} aria-hidden="true" /> : <Wallet aria-hidden="true" />}
-              {busy ? "Preparando pagamento…" : `Pagar ${formatBrl(chargeNowCents)} em ${store.payment.token}`}
+              {busy ? "Preparando pagamento…" : `Pagar ${formatBrl(chargeNowCents)}`}
             </button>
             <p className={shared.microcopy}>Na próxima tela você confere o QR e o valor antes de pagar. Não envie nada fora deste pedido.</p>
           </div>

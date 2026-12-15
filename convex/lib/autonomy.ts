@@ -107,6 +107,7 @@ export const NEVER_AUTO = new Set([
   // Ravi Close: fato de venda (preço/estoque) e cobrança sempre passam pelo cartão do dono.
   "atualizar_catalogo",
   "criar_checkout",
+  "configurar_loja",
 ]);
 /** Só mudam a memória do próprio copiloto: executam direto e avisam. */
 export const ALWAYS_AUTO = new Set(["lembrar_preferencia"]);

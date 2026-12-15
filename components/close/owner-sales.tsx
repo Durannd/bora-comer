@@ -136,7 +136,7 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
       setCreated({ code: result.code, path });
       setForm((current) => ({ ...current, quantity: "1", buyerName: "", buyerContact: "" }));
       setFormOpen(false);
-      toast.success("Link criado. A cotação e o QR ficam prontos em instantes.");
+      toast.success("Link criado. O valor e o QR ficam prontos em instantes.");
     } catch (error) {
       toast.error(errorMessage(error, "Não foi possível criar o link de pagamento."));
     } finally {
@@ -160,7 +160,7 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
     <div className="space-y-6">
       <Section
         title="Cobrar um cliente"
-        hint="Gere um link de pagamento para mandar no WhatsApp, no balcão ou onde a venda começou. O cliente paga em SOL ou USDC na rede configurada."
+        hint="Gere um link de pagamento para mandar no WhatsApp, no balcão ou onde a venda começou. O cliente vê o valor em reais e as instruções antes de pagar."
         action={
           <div className="flex flex-wrap gap-2">
             {storePath && (
@@ -190,7 +190,7 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
               <div className="min-w-0 flex-1">
                 <p className="font-medium text-emerald-950">Link de pagamento pronto para enviar</p>
                 <p className="mt-0.5 text-sm text-emerald-900/80">
-                  Copie e mande para o cliente. A cotação e o QR aparecem na página em instantes.
+                  Copie e mande para o cliente. O valor e o QR aparecem na página em instantes.
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <code className="min-w-0 flex-1 truncate rounded-lg bg-white px-3 py-2 text-sm shadow-xs">{created.path}</code>
@@ -298,7 +298,7 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
               <Stat
                 label="Pagamentos pendentes"
                 value={stats.pending}
-                hint={stats.pending ? "Aguardando cotação ou pagamento" : "Nenhum pagamento esperando"}
+                hint={stats.pending ? "Aguardando cálculo ou pagamento" : "Nenhum pagamento esperando"}
                 tone={stats.pending ? "neutral" : "good"}
               />
               <Stat label="Conversão" value={`${formatDecimal(stats.conversionPct)}%`} hint="links criados → pagos" />

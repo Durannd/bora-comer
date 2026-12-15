@@ -288,6 +288,7 @@ function modelArgs(ids: Ids): Record<string, Array<Record<string, unknown>>> {
       { nome: "Milk-shake de ovomaltine", tipo: "produto", preco_reais: 18.5, disponibilidade: "disponivel" },
     ],
     criar_checkout: [{ item_id: ids.catalogItemId, quantidade: 2 }, { nome: "smash duplo", origem: "whatsapp" }],
+    configurar_loja: [{ modo: "vitrine" }, { template: "editorial", movimento: "minimo" }],
   };
 }
 

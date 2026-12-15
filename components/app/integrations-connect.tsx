@@ -307,17 +307,29 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
     </>
   ) : (
     <>
-      {secretInput}
-      {configInputs}
-      <p className="text-muted-foreground text-[11px] leading-relaxed">{card.help}</p>
-      {card.tech && (
-        <details className="text-muted-foreground text-[11px] leading-relaxed">
-          <summary className="text-foreground/80 flex min-h-11 cursor-pointer items-center font-medium sm:min-h-0">
-            Detalhes técnicos
-          </summary>
-          <p className="mt-1 break-words">{card.tech}</p>
-        </details>
+      {!conn?.connected && (
+        <p className="rounded-lg bg-stone-50 px-3 py-2 text-[11px] leading-relaxed text-stone-700">
+          A conexão simples ainda não está configurada nesta instalação. Se você recebeu uma chave da equipe, abra o avançado.
+        </p>
       )}
+      <details className="rounded-lg border border-dashed p-3">
+        <summary className="text-foreground/80 flex min-h-11 cursor-pointer items-center text-xs font-medium sm:min-h-0">
+          {conn?.connected ? "Avançado: ajustar dados ou trocar chave" : "Avançado: colar chave manualmente"}
+        </summary>
+        <div className="mt-3 space-y-2.5">
+          {secretInput}
+          {configInputs}
+          <p className="text-muted-foreground text-[11px] leading-relaxed">{card.help}</p>
+          {card.tech && (
+            <details className="text-muted-foreground text-[11px] leading-relaxed">
+              <summary className="text-foreground/80 flex min-h-11 cursor-pointer items-center font-medium sm:min-h-0">
+                Detalhes técnicos
+              </summary>
+              <p className="mt-1 break-words">{card.tech}</p>
+            </details>
+          )}
+        </div>
+      </details>
     </>
   );
 

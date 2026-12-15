@@ -19,6 +19,7 @@ import type { GenericDatabaseReader } from "convex/server";
 import { listActions } from "./actions";
 import { applyCatalogFact, bestCatalogMatch, listCatalog } from "./catalog";
 import { createCheckoutForItem } from "./close";
+import { isStoreMode, isStorefrontMotion, isStorefrontTemplate, storeModeOf, storeThemeOf, type StoreMode, type StorefrontMotion, type StorefrontTemplate, type StoreTheme } from "./lib/storefront";
 import { formatBrl } from "./lib/catalog";
 import { listData as listCompetitors } from "./competitors";
 import { workSavedData } from "./impact";
@@ -1255,6 +1256,10 @@ async function describeImageAi(
   };
 }
 
+const STORE_MODE_COPY: Record<StoreMode, string> = { venda: "vender online", vitrine: "só mostrar informações" };
+const STORE_TEMPLATE_COPY: Record<StorefrontTemplate, string> = { balcao: "Balcão", editorial: "Editorial", vitrine: "Vitrine viva" };
+const STORE_MOTION_COPY: Record<StorefrontMotion, string> = { minimo: "mínimo", suave: "suave", expressivo: "vivo" };
+
 async function describeWrite(
   db: DbReader,
   businessId: Id<"businesses">,
@@ -1512,6 +1517,47 @@ async function describeWrite(
       ].filter(Boolean);
       return { label: `${existing ? "Atualizar" : "Criar"} no catálogo: “${short(out.nome, 90)}” · ${changes.join("; ")}`, args: out };
     }
+    case "configurar_loja": {
+      if (role === "convidado" && !(await db.get(businessId))?.isDemo) return { erro: deniedMessage(role, "catalogo_editar"), final: true };
+      const business = await db.get(businessId);
+      if (!business) return { erro: "negócio não encontrado", final: true };
+      const rawMode = s("modo");
+      const rawTemplate = s("template");
+      const rawMotion = s("movimento");
+      if (!rawMode && !rawTemplate && !rawMotion) return { erro: "diga o que mudar: venda online, só informações, formato ou movimento" };
+      if (rawMode && !isStoreMode(rawMode)) return { erro: "modo inválido (venda ou vitrine)" };
+      if (rawTemplate && !isStorefrontTemplate(rawTemplate)) return { erro: "formato inválido (balcao, editorial ou vitrine)" };
+      if (rawMotion && !isStorefrontMotion(rawMotion)) return { erro: "movimento inválido (minimo, suave ou expressivo)" };
+      const currentMode = storeModeOf(business);
+      const currentTheme = storeThemeOf(business);
+      const out: Record<string, unknown> = {
+        antes_modo: currentMode,
+        antes_template: currentTheme.template,
+        antes_movimento: currentTheme.motion,
+      };
+      const changes: string[] = [];
+      if (rawMode && rawMode !== currentMode) {
+        out.modo = rawMode;
+        changes.push(rawMode === "venda" ? "voltar a vender online" : "parar de cobrar online e só mostrar informações");
+      }
+      if (rawTemplate && rawTemplate !== currentTheme.template) {
+        out.template = rawTemplate;
+        changes.push(`formato ${STORE_TEMPLATE_COPY[rawTemplate as StorefrontTemplate]}`);
+      }
+      if (rawMotion && rawMotion !== currentTheme.motion) {
+        out.movimento = rawMotion;
+        changes.push(`movimento ${STORE_MOTION_COPY[rawMotion as StorefrontMotion]}`);
+      }
+      if (!changes.length) return { erro: "a página da loja já está assim", final: true };
+      const warnings: string[] = [];
+      if (out.modo === "vitrine") warnings.push("Os clientes continuam vendo cardápio e informações, mas não fecham pagamento online.");
+      if (out.modo === "venda" && !business.salesWallet) warnings.push("Para receber, ainda falta conectar a carteira em Vendas.");
+      if (business.storeActive !== true) warnings.push("A página continua fechada; para abrir, use a tela Vendas.");
+      return {
+        label: `Configurar a página da loja: ${changes.join("; ")}${warnings.length ? "\n\n" + warnings.join("\n") : ""}`,
+        args: out,
+      };
+    }
     case "criar_checkout": {
       if (role === "convidado" && !(await db.get(businessId))?.isDemo) return { erro: deniedMessage(role, "catalogo_editar"), final: true };
       const item = await catalogItemFromArgs(db, businessId, args);
@@ -1519,6 +1565,7 @@ async function describeWrite(
       if (!item.active || item.availability !== "disponivel") return { erro: `“${item.name}” não está disponível agora` };
       if (!item.priceCents) return { erro: `“${item.name}” está sem preço cadastrado` };
       const business = await db.get(businessId);
+      if (storeModeOf(business) === "vitrine") return { erro: "a página está no modo só informações; peça para voltar a vender online antes de criar link de pagamento", final: true };
       if (!business?.salesWallet) return { erro: "a carteira Solana do negócio ainda não está conectada em Vendas", final: true };
       const quantidade = Math.max(1, Math.min(20, Math.round(Number(args.quantidade ?? 1))));
       if (item.stockQuantity !== undefined && item.stockQuantity < quantidade) return { erro: `estoque insuficiente: restam ${item.stockQuantity}` };
@@ -2139,6 +2186,25 @@ async function executeWrite(
         eventText: (args.observacao as string | undefined) ?? `Atualização de ${args.nome} informada pelo dono`,
       });
       return result.created ? `item criado no catálogo vivo: ${result.item.name}` : `catálogo vivo atualizado: ${result.item.name}`;
+    }
+    case "configurar_loja": {
+      const business = await ctx.db.get(businessId);
+      const patch: { storeMode?: StoreMode; storeTheme?: StoreTheme } = {};
+      if (args.modo) patch.storeMode = args.modo as StoreMode;
+      if (args.template || args.movimento) {
+        const current = storeThemeOf(business);
+        patch.storeTheme = {
+          template: (args.template as StorefrontTemplate | undefined) ?? current.template,
+          motion: (args.movimento as StorefrontMotion | undefined) ?? current.motion,
+        };
+      }
+      await ctx.db.patch(businessId, patch);
+      const parts = [
+        args.modo ? STORE_MODE_COPY[args.modo as StoreMode] : "",
+        args.template ? `formato ${STORE_TEMPLATE_COPY[args.template as StorefrontTemplate]}` : "",
+        args.movimento ? `movimento ${STORE_MOTION_COPY[args.movimento as StorefrontMotion]}` : "",
+      ].filter(Boolean);
+      return `página da loja atualizada: ${parts.join("; ")}`;
     }
     case "criar_checkout": {
       const item = await ctx.db.get(args.item_id as Id<"catalogItems">);

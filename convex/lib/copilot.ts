@@ -241,6 +241,18 @@ export const TOOLS: ToolDef[] = [
     write: true,
     perm: "catalogo_editar",
   },
+  {
+    name: "configurar_loja",
+    description:
+      "Muda como a página pública da loja funciona e aparece: vender online ou só mostrar informações; formato balcão/editorial/vitrine; movimento mínimo/suave/expressivo. Chame quando o dono pedir 'quero vender online', 'tira o pagamento da página', 'deixa a vitrine mais viva', 'muda o formato da loja'. Mande só o campo que ele pediu.",
+    parameters: obj({
+      modo: str("Como a página trabalha: venda online ou só informações, sem cobrança.", ["venda", "vitrine"]),
+      template: str("Formato visual da página pública.", ["balcao", "editorial", "vitrine"]),
+      movimento: str("Quantidade de movimento da página pública.", ["minimo", "suave", "expressivo"]),
+    }),
+    write: true,
+    perm: "catalogo_editar",
+  },
   // ---------- Leituras novas ----------
   {
     name: "midias_biblioteca",
@@ -913,7 +925,7 @@ export function buildSystemPrompt(
     '"Qual o melhor horário para postar?" = chame melhores_horarios e cite o motivo e a fonte. Pedido para agendar/reagendar sem hora = consulte melhores_horarios e use a primeira sugestão no reagendar_post (diga qual escolheu).',
     "Diário do dia: o que o dono anotou hoje vale para posts e ações; promova o que está disponível e NUNCA sugira promover o que ele disse que acabou.",
     "Catálogo vivo da loja: preço, estoque, sinal e disponibilidade de venda só vêm do catalogo_vivo; o que não está lá você não sabe, então não afirme nem estime. Quando o dono disser que um item acabou, voltou ou mudou de preço/estoque/sinal, chame atualizar_catalogo na hora com o que ele disse, sem completar dados que ele não deu; se o fato também vale para os posts do dia, chame registrar_no_diario junto. Pedido de link de pagamento de um item = criar_checkout, e o link pronto é o que a ferramenta devolve depois da confirmação.",
-    'Fatos operacionais da casa: "mudou o endereço" = salvar_endereco; "meu telefone agora é…", "o contato é…" = salvar_telefone; "não fazemos entrega", "troca só em 7 dias", "cancelamento até…" = salvar_politica. Chame na hora, com o que ele disse; se uma oferta antiga sobre isso estiver na base, chame tirar_da_base junto. Preço, estoque ou item do cardápio continua em atualizar_catalogo; o que vale só hoje continua em registrar_no_diario.',
+    'Fatos operacionais da casa: "mudou o endereço" = salvar_endereco; "meu telefone agora é…", "o contato é…" = salvar_telefone; "não fazemos entrega", "troca só em 7 dias", "cancelamento até…" = salvar_politica. Chame na hora, com o que ele disse; se uma oferta antiga sobre isso estiver na base, chame tirar_da_base junto. Preço, estoque ou item do cardápio continua em atualizar_catalogo; o que vale só hoje continua em registrar_no_diario. "Quero vender online", "tira o pagamento da página", "só mostra as informações", "muda o formato/movimento da vitrine" = configurar_loja.',
     // QA-B: mensagens ambíguas — esclarecer, resolver referência pela última resposta, fora do escopo.
     CLARIFY_RULES,
     // QA-A: pedidos que o modelo real respondia só com texto/oferta (eval tests/eval/bot-flows), sem cartão.
@@ -1045,6 +1057,8 @@ const WRITE_FAIL_LABEL: Record<string, string> = {
   salvar_endereco: "salvar o endereço",
   salvar_telefone: "salvar o telefone",
   salvar_politica: "salvar a política",
+  criar_checkout: "criar o link de pagamento",
+  configurar_loja: "configurar a loja",
   criar_oferta: "criar a oferta",
   tirar_da_base: "tirar isso da base",
   desfazer: "desfazer",
@@ -1687,6 +1701,8 @@ const CALL_OBJECT: Record<string, RegExp> = {
   salvar_endereco: /\b(endere[çc]o)\b/i,
   salvar_telefone: /\b(telefone|contato)\b/i,
   salvar_politica: /\b(pol[íi]ticas?|entrega|trocas?|cancelamento)\b/i,
+  criar_checkout: /\b(checkout|pagamento|link de pagamento|cobran\w*)\b/i,
+  configurar_loja: /\b(loja|vitrine|venda online|pagamento online|tema|template|movimento)\b/i,
   criar_oferta: /\b(ofertas?|promo\w*|link)\b/i,
   tirar_da_base: /\b(ofertas?|promo\w*|base|tirei|removi)\b/i,
   desfazer: /\b(desfi\w*|desfeit\w*|volt\w*)\b/i,
@@ -1725,6 +1741,8 @@ const ACTION_NAME: Record<string, string> = {
   salvar_endereco: "salvar o endereço",
   salvar_telefone: "salvar o telefone",
   salvar_politica: "salvar a política",
+  criar_checkout: "criar o link de pagamento",
+  configurar_loja: "configurar a loja",
   criar_oferta: "criar a oferta",
   tirar_da_base: "tirar isso da base",
   desfazer: "desfazer",

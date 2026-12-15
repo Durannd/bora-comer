@@ -10,6 +10,7 @@ import { ensurePromiseBlock, reschedulePost } from "../posts";
 import { parseArgs, short } from "./copilot";
 import { formatWhenBr, MIN_LEAD_MS } from "./schedule";
 import { visibleToViewer } from "./tenancy";
+import { isStoreMode, isStorefrontMotion, isStorefrontTemplate, storeModeOf, storeThemeOf, type StoreMode, type StorefrontMotion, type StorefrontTemplate } from "./storefront";
 
 type Db = GenericDatabaseReader<DataModel>;
 type Where = { businessId: Id<"businesses">; userId: Id<"users">; threadId: Id<"chatThreads"> };
@@ -183,6 +184,40 @@ export async function undoPlan(db: Db, w: Where, t: UndoTarget, now = Date.now()
         run: async (ctx) => {
           await ctx.db.patch(tr._id, { status: "ativa", dismissedByUser: undefined });
           return `“${short(tr.label, 80)}” voltou ao radar`;
+        },
+      };
+    }
+    case "configurar_loja": {
+      const business = await db.get(w.businessId);
+      if (!business) return changed;
+      const currentMode = storeModeOf(business);
+      const currentTheme = storeThemeOf(business);
+      const mode = typeof a.modo === "string" ? a.modo : undefined;
+      const template = typeof a.template === "string" ? a.template : undefined;
+      const motion = typeof a.movimento === "string" ? a.movimento : undefined;
+      if (!mode && !template && !motion) return changed;
+      if (mode && (!isStoreMode(mode) || currentMode !== mode)) return changed;
+      if (template && (!isStorefrontTemplate(template) || currentTheme.template !== template)) return changed;
+      if (motion && (!isStorefrontMotion(motion) || currentTheme.motion !== motion)) return changed;
+      const beforeMode = typeof a.antes_modo === "string" ? a.antes_modo : undefined;
+      const beforeTemplate = typeof a.antes_template === "string" ? a.antes_template : undefined;
+      const beforeMotion = typeof a.antes_movimento === "string" ? a.antes_movimento : undefined;
+      if (mode && !isStoreMode(beforeMode)) return changed;
+      if (template && !isStorefrontTemplate(beforeTemplate)) return changed;
+      if (motion && !isStorefrontMotion(beforeMotion)) return changed;
+      return {
+        label: "Voltar a configuração anterior da página da loja",
+        run: async (ctx) => {
+          const patch: { storeMode?: StoreMode; storeTheme?: { template: StorefrontTemplate; motion: StorefrontMotion } } = {};
+          if (mode) patch.storeMode = beforeMode as StoreMode;
+          if (template || motion) {
+            patch.storeTheme = {
+              template: template ? (beforeTemplate as StorefrontTemplate) : currentTheme.template,
+              motion: motion ? (beforeMotion as StorefrontMotion) : currentTheme.motion,
+            };
+          }
+          await ctx.db.patch(w.businessId, patch);
+          return "a configuração da página da loja voltou como estava";
         },
       };
     }

@@ -74,7 +74,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
   const walletLinkQr = useQr(walletLink && !mobile ? walletLink.url : null);
   const walletLinkMinutes = useMinutesLeft(walletLink?.expiresAt ?? null);
 
-  const cluster = chosenCluster ?? settings?.wallet?.cluster ?? null;
+  const cluster = chosenCluster ?? settings?.wallet?.cluster ?? "devnet";
   const paymentToken = chosenToken ?? settings?.wallet?.token ?? "USDC";
 
   async function saveManual(event: FormEvent<HTMLFormElement>) {
@@ -87,10 +87,6 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
     if (!validateSolanaPublicKey(trimmed).valid) {
       setAddressError("Esse endereço não parece válido. Copie de novo na carteira.");
       toast.error("Confira o endereço copiado.");
-      return;
-    }
-    if (!cluster) {
-      toast.error("Escolha Teste ou Real antes de salvar.");
       return;
     }
     setSaving(true);
@@ -110,10 +106,6 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
     const provider = injectedSolanaWallet();
     if (!provider?.connect) {
       toast.error("Nenhuma carteira compatível apareceu neste navegador. Cole o endereço público abaixo.");
-      return;
-    }
-    if (!cluster) {
-      toast.error("Escolha Teste ou Real antes de conectar.");
       return;
     }
     setConnecting(true);
@@ -152,10 +144,6 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
   }
 
   async function createMobileWalletLink() {
-    if (!cluster) {
-      toast.error("Escolha Teste ou Real antes de criar o link.");
-      return;
-    }
     setWalletLinkBusy(true);
     try {
       const created = await createWalletLinkMutation({ businessId, cluster, token: paymentToken });
@@ -224,13 +212,13 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
   const checklist = settings
     ? mode === "venda"
       ? [
-          { done: Boolean(settings.wallet), label: "Carteira Solana conectada" },
-          { done: settings.catalogCount > 0, label: "Pelo menos um item no catálogo" },
-          { done: settings.store.active, label: "Página pública aberta" },
+          { done: Boolean(settings.wallet), label: "Carteira Solana conectada", href: "#carteira" },
+          { done: settings.catalogCount > 0, label: "Pelo menos um item no catálogo", href: "#catalogo" },
+          { done: settings.store.active, label: "Página pública aberta", href: "#pagina-publica" },
         ]
       : [
-          { done: settings.hasPublicInfo, label: "Cardápio ou informações da casa cadastrados" },
-          { done: settings.store.active, label: "Página pública aberta" },
+          { done: settings.hasPublicInfo, label: "Cardápio ou informações da casa cadastrados", href: "/configuracoes#conhecimento" },
+          { done: settings.store.active, label: "Página pública aberta", href: "#pagina-publica" },
         ]
     : [];
 
@@ -253,7 +241,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
               {(
                 [
                   ["venda", "Vender online", "Catálogo, pagamento e comprovante. Precisa conectar uma carteira."],
-                  ["vitrine", "Só mostrar informações", "Cardápio, horário, endereço e contato. Sem cobrança online."],
+                  ["vitrine", "Só mostrar informações", "Cardápio, horário, endereço e contato. Sem pagamento online e sem carteira."],
                 ] as const
               ).map(([value, label, description]) => (
                 <button
@@ -288,7 +276,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
           </div>
 
           <div className="grid gap-3 md:grid-cols-[1fr_280px]">
-            <div className="rounded-xl border p-4">
+            <div id="carteira" className="rounded-xl border p-4 scroll-mt-24">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Carteira para receber {mode === "vitrine" ? "(opcional)" : ""}</p>
@@ -363,14 +351,20 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                     ) : (
                       <CircleDashed className="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
                     )}
-                    <span className={item.done ? "" : "text-muted-foreground"}>{item.label}</span>
+                    {item.href && !item.done ? (
+                      <Link href={item.href} className="touch-hit font-medium underline underline-offset-2">
+                        {item.label}
+                      </Link>
+                    ) : (
+                      <span className={item.done ? "" : "text-muted-foreground"}>{item.label}</span>
+                    )}
                   </li>
                 ))}
               </ol>
             </div>
           </div>
 
-          <div className="rounded-xl border p-4">
+          <div id="pagina-publica" className="rounded-xl border p-4 scroll-mt-24">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="font-medium">Página pública</p>
@@ -435,7 +429,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
           <div className="rounded-xl border p-4">
             <p className="font-medium">{wallet ? "Trocar carteira" : mode === "vitrine" ? "Conectar carteira (opcional)" : "Conectar carteira"}</p>
             {mode === "vitrine" && <p className="text-muted-foreground mt-1 text-xs">Não há cobrança agora; ela só será usada se você ativar a venda online.</p>}
-            <p className="text-muted-foreground mt-0.5 text-sm">Escolha a rede antes de conectar ou salvar.</p>
+            <p className="text-muted-foreground mt-0.5 text-sm">Escolha Teste para treinar ou Real para cobrar de verdade. Teste já vem selecionado.</p>
             <div className="mt-3 grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Ambiente de pagamento">
               {(
                 [
@@ -508,7 +502,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
 
             {hasInjectedWallet ? (
               <Button className="bg-ember hover:bg-ember/90 mt-4 text-white max-md:min-h-11" disabled={connecting || !canManageWallet} onClick={() => void connectInjectedWallet()}>
-                {connecting ? <Loader2 className="animate-spin" /> : <Wallet />} Conectar carteira em um clique
+                {connecting ? <Loader2 className="animate-spin" /> : <Wallet />} {cluster === "devnet" ? "Conectar carteira de teste em um clique" : "Conectar carteira real em um clique"}
               </Button>
             ) : (
               <div className="text-muted-foreground mt-4 rounded-lg bg-stone-50 p-3 text-sm">
@@ -521,7 +515,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
               <p className="text-muted-foreground mt-1 text-xs">Crie um link de uso único e não compartilhe com ninguém. A carteira só assina uma mensagem para provar que o endereço é seu; nenhum valor é enviado.</p>
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 <Button type="button" variant="outline" className="bg-white max-md:min-h-11" disabled={walletLinkBusy || !canManageWallet} onClick={() => void createMobileWalletLink()}>
-                  {walletLinkBusy ? <Loader2 className="animate-spin" /> : <Wallet />} Criar link para celular
+                  {walletLinkBusy ? <Loader2 className="animate-spin" /> : <Wallet />} {cluster === "devnet" ? "Criar link de teste para celular" : "Criar link real para celular"}
                 </Button>
                 {walletLink && mobile && walletLinkMinutes !== 0 && (
                   <Button asChild className="bg-ember hover:bg-ember/90 text-white max-md:min-h-11">

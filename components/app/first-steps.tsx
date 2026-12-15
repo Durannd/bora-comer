@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import { ArrowRight, AtSign, Images, MessageCircle, type LucideIcon } from "lucide-react";
+import { ArrowRight, AtSign, Images, MessageCircle, Store, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
@@ -23,8 +23,9 @@ export function FirstSteps({ business }: { business: Doc<"businesses"> }) {
   const media = useQuery(api.media.count, show ? { businessId: business._id } : "skip");
   const chat = useQuery(api.telegram.linkStatus, show ? { businessId: business._id } : "skip");
   const stats = useQuery(api.signals.stats, show ? { businessId: business._id } : "skip");
+  const page = useQuery(api.close.settings, show ? { businessId: business._id } : "skip");
 
-  if (!show || instagram === undefined || media === undefined || chat === undefined || stats === undefined) return null;
+  if (!show || instagram === undefined || media === undefined || chat === undefined || stats === undefined || page === undefined) return null;
   // Renderizado só no cliente (depois das queries), então ler o relógio aqui não quebra a hidratação.
   // eslint-disable-next-line react-hooks/purity
   const isNew = stats.total === 0 || (business.createdAt ?? 0) > Date.now() - NEW_FOR_DAYS * 86_400_000;
@@ -48,12 +49,20 @@ export function FirstSteps({ business }: { business: Doc<"businesses"> }) {
       why: "Os posts usam as suas fotos de verdade. Comece com umas 6.",
     },
     {
+      key: "pagina",
+      done: Boolean(page.store.active),
+      href: "/vendas",
+      icon: Store,
+      title: "Montar sua página pública",
+      why: "Escolha vender online ou só mostrar cardápio, horário e contato.",
+    },
+    {
       key: "chat",
       done: chat.linked || chat.hasWhatsapp,
       href: "/configuracoes#publicacao",
       icon: MessageCircle,
-      title: "Conversar pelo Telegram ou WhatsApp",
-      why: "Receba os avisos e aprove posts direto do celular.",
+      title: "Conversar pelo Telegram",
+      why: "Receba avisos e aprove posts direto do celular. Se o WhatsApp já estiver ligado, ele continua valendo.",
     },
   ];
   const pending = steps.filter((s) => !s.done);
@@ -66,7 +75,7 @@ export function FirstSteps({ business }: { business: Doc<"businesses"> }) {
       </h2>
       <p className="text-muted-foreground mb-4 text-sm">
         {pending.length === steps.length
-          ? "Três coisas rápidas para a plataforma começar a trabalhar para você."
+          ? `${steps.length} coisas rápidas para a plataforma começar a trabalhar para você.`
           : `Falta${pending.length > 1 ? "m" : ""} ${pending.length} de ${steps.length}.`}
       </p>
       <ol className="space-y-2">

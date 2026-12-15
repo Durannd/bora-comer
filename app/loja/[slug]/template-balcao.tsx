@@ -100,12 +100,12 @@ function CartaoBalcao({ item, controller, checkoutEnabled }: { item: PublicCatal
   );
 }
 
-function IntroVenda({ store }: { store: PublicStore }) {
+function IntroVenda() {
   return (
     <section className={balcao.intro} aria-label="Como funciona o pedido">
       <div>
         <h2 className={balcao.introTitulo}>Peça direto por aqui</h2>
-        <p className={balcao.introTexto}>Escolha um item, confira o valor e pague em {store.payment.token}. A confirmação acontece na própria página de pagamento.</p>
+        <p className={balcao.introTexto}>Escolha um item, confira o valor e siga para o pagamento. A confirmação acontece na própria página.</p>
       </div>
     </section>
   );
@@ -141,7 +141,7 @@ export function TemplateBalcao({ store, controller, motion, checkoutEnabled }: T
             <h1 className={balcao.topoNome}>{store.business.name}</h1>
           </div>
           <span className={balcao.topoSelo}>
-            {checkoutEnabled ? store.payment.token : "catálogo"}
+            {checkoutEnabled ? "pedido online" : "catálogo"}
             {checkoutEnabled && store.payment.cluster === "devnet" ? " · teste" : ""}
           </span>
         </div>
@@ -150,13 +150,13 @@ export function TemplateBalcao({ store, controller, motion, checkoutEnabled }: T
       <div className={balcao.faixa}>
         <div className={balcao.faixaInterior}>
           <span>{businessLine || store.business.name}</span>
-          <span className={balcao.faixaPagamento}>{checkoutEnabled ? `Pagamento online em ${store.payment.token}` : "Fale com a loja"}</span>
+          <span className={balcao.faixaPagamento}>{checkoutEnabled ? "Pagamento online" : "Fale com a loja"}</span>
         </div>
       </div>
 
       <div className={balcao.corpo}>
         {checkoutEnabled && <DevnetNotice store={store} />}
-        {checkoutEnabled ? <IntroVenda store={store} /> : <IntroVitrine />}
+        {checkoutEnabled ? <IntroVenda /> : <IntroVitrine />}
         <StoreOperations store={store} />
 
         <div className={cn(balcao.chatSlot, sharedStyles.chatReset)} id="conversa">

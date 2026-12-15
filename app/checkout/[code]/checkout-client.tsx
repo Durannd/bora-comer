@@ -260,7 +260,7 @@ function QuoteMarketCheck({ order }: { order: PublicOrder }) {
   const view = marketStatusView(order.quoteMarketStatus);
   const Icon = view.tone === "warning" ? AlertTriangle : ShieldCheck;
   const freshnessAt = order.quoteMarketAt ?? order.quoteAt;
-  const freshnessLabel = order.quoteMarketAt !== undefined ? "Último dado de mercado" : "Cotação registrada";
+  const freshnessLabel = order.quoteMarketAt !== undefined ? "Último dado de mercado" : "Conversão registrada";
   return (
     <div className={cn("rounded-2xl border p-3 text-xs leading-relaxed", view.className)}>
       <div className="flex items-start gap-2">
@@ -308,7 +308,7 @@ function QuoteAttribution({ order }: { order: PublicOrder }) {
           <QuoteMarketCheck order={order} />
           {order.quoteBrlPerToken !== undefined && (
             <p>
-              Cotação registrada: 1 {order.paymentToken} ≈ {formatBrlUnit(order.quoteBrlPerToken)}.
+              Conversão registrada: 1 {order.paymentToken} ≈ {formatBrlUnit(order.quoteBrlPerToken)}.
             </p>
           )}
           {order.quoteAt !== undefined && <p>Data do cálculo: {formatDateTime(order.quoteAt)}.</p>}
@@ -451,7 +451,7 @@ function PaidReceipt({
           <dd className="mt-1 font-semibold text-emerald-950">
             {order.amountToken ? `${order.amountToken} ${order.paymentToken}` : formatBrl(order.chargeCents)}
           </dd>
-          <dd className="mt-0.5 text-xs text-emerald-900/70">{formatBrl(order.chargeCents)} em reais no momento da cotação</dd>
+          <dd className="mt-0.5 text-xs text-emerald-900/70">{formatBrl(order.chargeCents)} em reais no momento do cálculo</dd>
         </div>
         <div className="rounded-2xl bg-white/70 p-3">
           <dt className="text-emerald-900/70">Código do pagamento</dt>
@@ -662,10 +662,10 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
                   {order.quoteBrlPerToken !== undefined && (
                     <p className="text-muted-foreground mt-1 text-xs">
                       1 {order.paymentToken} ≈ {formatBrlUnit(order.quoteBrlPerToken)}
-                      {order.quoteAt ? ` · cotação de ${formatDateTime(order.quoteAt)}` : ""}
+                      {order.quoteAt ? ` · cálculo de ${formatDateTime(order.quoteAt)}` : ""}
                     </p>
                   )}
-                  {order.quoteStale && <p className="mt-1 text-xs text-amber-800">A fonte de mercado oscilou e usamos a cotação recente registrada; o valor deste pagamento segue fixo e é conferido na rede.</p>}
+                  {order.quoteStale && <p className="mt-1 text-xs text-amber-800">A fonte de mercado oscilou e usamos o valor mais recente disponível; o valor deste pagamento segue fixo e é conferido na transferência.</p>}
                 </div>
 
                 <div className="rounded-2xl border bg-secondary/50 p-3">
@@ -699,7 +699,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
                 <div className="rounded-2xl border border-dashed p-3 text-xs leading-relaxed text-muted-foreground">
                   <p className="flex gap-2">
                     <ShieldCheck className="size-4 shrink-0 text-basil" aria-hidden="true" />
-                    O pagamento só é confirmado depois que a rede valida destinatário, valor e referência deste pedido.
+                    O pagamento só é confirmado depois que a transferência é validada com o valor exato e a conta da loja.
                   </p>
                   <p className="mt-2">O valor fica fixo até este pedido expirar, mesmo se o mercado oscilar.</p>
                 </div>

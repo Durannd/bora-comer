@@ -16,7 +16,9 @@ export default function VendasPage() {
         <div key={business._id} className="space-y-6">
           <OwnerPayments businessId={business._id} />
           <StorefrontAppearance businessId={business._id} />
-          <OwnerCatalog businessId={business._id} />
+          <div id="catalogo" className="scroll-mt-24">
+            <OwnerCatalog businessId={business._id} />
+          </div>
           <OwnerSales businessId={business._id} />
         </div>
       )}

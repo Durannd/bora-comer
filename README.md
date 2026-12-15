@@ -33,13 +33,13 @@ A dor não é “aceitar cripto”. É perder venda por demora/follow-up e não 
 1. Abra a conversa direta com o agente: https://ravi-social.vercel.app/agente/bora-comer — ou a vitrine completa em https://ravi-social.vercel.app/loja/bora-comer
 2. No assistente do comprador, envie **“quero 2 batatas”**. O agente monta um cartão de pedido usando o catálogo vivo; confirme no botão para criar o checkout.
 3. No checkout, veja o QR Solana Pay, cotação BRL → SOL/USDC, timestamp, liquidez/volume/variação 24h quando disponíveis, endpoint auditável e atribuição CoinGecko/GeckoTerminal. Não é preciso pagar para inspecionar esse fluxo.
-4. Para ver o estado final sem pagar, abra um recibo real já confirmado em devnet por uma venda iniciada na conversa: https://ravi-social.vercel.app/checkout/5TnpA2mVGjE9fF00
+4. Para ver o estado final sem pagar, abra um recibo real já confirmado em devnet por uma venda iniciada na conversa: https://ravi-social.vercel.app/checkout/EgVOAqyUR5W45dF4
 5. Opcional: teste o pagamento com uma carteira Solana em **devnet** e SOL de faucet. Nunca envie ativos reais; a demo está em devnet. Depois entre em “Ver a demo” no app e abra `/vendas` para ver estoque, receita e atribuição.
 
 ### Demo, telas e prova onchain
 
-- [Vídeo demo de 93 segundos, sem áudio e com legendas em inglês](docs/hackathon/ravi-close-demo.mp4)
-- Prova principal da jornada conversacional: [`35ChiMwnQWpj8ZCfwjXdiT5qQ9K2gdLDtc9DsLdim1jb5B2JhCjR2hA5NsQ7mqLZpWyWDb5EdpgPstmWEWTyCwYo`](https://explorer.solana.com/tx/35ChiMwnQWpj8ZCfwjXdiT5qQ9K2gdLDtc9DsLdim1jb5B2JhCjR2hA5NsQ7mqLZpWyWDb5EdpgPstmWEWTyCwYo?cluster=devnet) — “quero 2 molhos” virou checkout de R$ 10,00, com 0,031033478 SOL validado onchain, estoque decrementado de 39 para 37 e receita atribuída ao canal `conversa`.
+- [Vídeo demo de 92 segundos, sem áudio e com legendas em inglês](docs/hackathon/ravi-close-demo.mp4)
+- Prova principal da jornada conversacional: [`52X93iiwa48MM8zg4cUfM3CjDLaa7SqosHqEPKJFgDT2MvtTuCuttMtkcxzsETvYQd7cKfD6Zzhhkh42NbXq2Lo8`](https://explorer.solana.com/tx/52X93iiwa48MM8zg4cUfM3CjDLaa7SqosHqEPKJFgDT2MvtTuCuttMtkcxzsETvYQd7cKfD6Zzhhkh42NbXq2Lo8?cluster=devnet) — “quero 1 molho” virou checkout de R$ 5,00, com 0,015378935 SOL validado onchain, estoque decrementado de 36 para 35, cotação verificada e diferença de apenas 0,088% em relação à referência agregada.
 - Transação anterior da vitrine direta: [`5H3EawBX3VC1dqpRLyRkGhZnyEWyukamWzMu7aK7Z2EKXZrkxKLwhbedEtBEN8Rqa5uhuL622sRqdkJLG68juYWt`](https://explorer.solana.com/tx/5H3EawBX3VC1dqpRLyRkGhZnyEWyukamWzMu7aK7Z2EKXZrkxKLwhbedEtBEN8Rqa5uhuL622sRqdkJLG68juYWt?cluster=devnet) — checkout de R$ 5,00 convertido para 0,015063382 SOL e confirmado pelo backend antes de marcar `pago`.
 
 | Vitrine e catálogo vivo | Agente montando pedido | Recibo com market check |

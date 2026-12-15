@@ -11,9 +11,9 @@
 - **Repositório:** https://github.com/Durannd/bora-comer — branch `main` publicada com o Ravi Close e a rodada final de QA/hardening.
 - **X handles do time:** PREENCHER antes de enviar
 - **App/demo:** https://ravi-social.vercel.app — agente direto: https://ravi-social.vercel.app/agente/bora-comer — vitrine direta: https://ravi-social.vercel.app/loja/bora-comer
-- **Vídeo:** `docs/hackathon/ravi-close-demo.mp4` (93s, sem áudio, com legendas em inglês). Subir em YouTube/Loom/X e colar o link público.
-- **Prova onchain devnet:** https://explorer.solana.com/tx/35ChiMwnQWpj8ZCfwjXdiT5qQ9K2gdLDtc9DsLdim1jb5B2JhCjR2hA5NsQ7mqLZpWyWDb5EdpgPstmWEWTyCwYo?cluster=devnet — venda iniciada pela conversa (“quero 2 molhos”), validada pelo backend antes de marcar o pedido como pago. Recibo público: https://ravi-social.vercel.app/checkout/5TnpA2mVGjE9fF00
-- **Validação da jornada em produção:** checkout `tjo4islPKUL4nnem` → 0,015751458 SOL em devnet → status `pago`; estoque caiu de 37 para 36. A cotação veio da chave Demo da CoinGecko no endpoint onchain simples: 1 SOL ≈ R$ 317,43; liquidez ≈ US$ 15,6 bi; volume 24h ≈ US$ 1,66 bi; variação 24h ≈ -4,76%; market check `verificado`. Também já foi validado o fluxo conversacional “quero 2 molhos” → cartão do agente → checkout `5TnpA2mVGjE9fF00` → pagamento devnet → venda no canal `conversa`.
+- **Vídeo:** `docs/hackathon/ravi-close-demo.mp4` (92s, sem áudio, com legendas em inglês). Subir em YouTube/Loom/X e colar o link público.
+- **Prova onchain devnet:** https://explorer.solana.com/tx/52X93iiwa48MM8zg4cUfM3CjDLaa7SqosHqEPKJFgDT2MvtTuCuttMtkcxzsETvYQd7cKfD6Zzhhkh42NbXq2Lo8?cluster=devnet — venda iniciada pela conversa (“quero 1 molho”), validada pelo backend antes de marcar o pedido como pago. Recibo público: https://ravi-social.vercel.app/checkout/EgVOAqyUR5W45dF4
+- **Validação da jornada em produção:** conversa “quero 1 molho” → cartão do agente → checkout `EgVOAqyUR5W45dF4` → 0,015378935 SOL em devnet → status `pago`; estoque caiu de 36 para 35 e a venda entrou no canal `conversa`. A cotação veio da chave Demo da CoinGecko no endpoint onchain simples: 1 SOL ≈ R$ 325,12; liquidez ≈ US$ 15,6 bi; volume 24h ≈ US$ 1,61 bi; variação 24h ≈ -0,55%; diferença da referência agregada ≈ 0,088%; market check `verificado`.
 
 ## Short answer for “what does it do?”
 
@@ -58,12 +58,12 @@ The agent does real work rather than merely answering text:
 2. answers buyers using only the live catalog;
 3. blocks responses with invented prices/availability;
 4. has a deep public URL per merchant (`/agente/[slug]`) where the buyer talks directly to the agent; it understands explicit intent in Portuguese or simple English (“quero 2 batatas” / “I want 2 batatas”), including contextual quantity-only follow-ups after an item is selected, and prepares a checkout card; the order is created only after the buyer clicks and passes deterministic stock/rate-limit validation;
-5. uses CoinGecko market data to price the checkout, expose liquidity/volume/volatility conditions and decide how long the quote can remain open;
+5. uses CoinGecko market data to price the checkout, expose liquidity/volume/volatility conditions, compare the onchain price with the aggregate reference, decide how long the quote can remain open and require explicit acknowledgment before revealing payment controls in attention states;
 6. confirms payment onchain and updates inventory, receipt and attribution; the backend only records the `conversation` channel when the session contains a matching agent-generated checkout card.
 
 ## Proof of protection against false facts
 
-The demo contains “Burger vegetariano” as sold out. In the video, the buyer asks whether it is available and the agent answers that it is registered at R$ 34 but sold out — without swapping it for another burger or offering an unavailable item. Confirmed sales decrement inventory; when stock reaches zero, the storefront and agent stop offering the item.
+The demo contains “Burger vegetariano” as sold out. In a live production test, the agent answered that it is registered at R$ 34 but sold out — without swapping it for another burger or offering an unavailable item. Judges can ask the same question in the public agent. Confirmed sales decrement inventory; when stock reaches zero, the storefront and agent stop offering the item.
 
 
 ## Feedback opcional sobre a CoinGecko API
@@ -92,7 +92,9 @@ Anexar o vídeo ou incluir o link do vídeo/demo no próprio post. Se passar do 
 - [x] `COINGECKO_API_KEY`/`COINGECKO_KEY_TYPE=demo` configurados no Convex prod; fallback público continua auditável.
 - [x] `SOLANA_RPC_URL`/`SOLANA_DEVNET_RPC_URL` configurados no deployment de produção.
 - [x] Branch final mergeada/publicada na `main`.
-- [x] Demo pública abre `/loja/bora-comer` e `/vendas` na demo.
+- [x] Demo pública abre `/loja/bora-comer`, `/agente/bora-comer` e `/vendas` na demo.
 - [ ] Vídeo enviado para URL pública.
+- [ ] X handles reais preenchidos no formulário.
+- [ ] Formulário Superteam enviado e confirmação guardada.
 - [ ] X post publicado e link adicionado ao formulário.
-- [ ] Nenhuma chave real no repo, screenshots ou vídeo.
+- [x] Nenhuma chave real no repo, screenshots ou vídeo — scan textual de alta confiança limpo e frames/telas finais revisados visualmente.

@@ -14,11 +14,11 @@ export default function VendasPage() {
     >
       {(business) => (
         <div key={business._id} className="space-y-6">
-          <OwnerPayments businessId={business._id} />
-          <StorefrontAppearance businessId={business._id} />
           <div id="catalogo" className="scroll-mt-24">
             <OwnerCatalog businessId={business._id} />
           </div>
+          <OwnerPayments businessId={business._id} />
+          <StorefrontAppearance businessId={business._id} />
           <OwnerSales businessId={business._id} />
         </div>
       )}

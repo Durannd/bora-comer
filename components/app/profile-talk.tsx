@@ -496,7 +496,7 @@ export function ProfileTalk({
                 ) : (
                   <p className="flex items-start gap-1.5">
                     <AtSign className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                    <span>O Instagram a gente só lê pela conexão oficial: logo depois de criar, é o primeiro dos Primeiros passos.</span>
+                    <span>O Instagram a gente só lê pela conexão oficial: ele aparece nos Primeiros passos logo depois de criar a conta.</span>
                   </p>
                 ))}
             </div>

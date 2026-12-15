@@ -71,6 +71,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
   const [copiedStore, setCopiedStore] = useState(false);
   const [trackedLink, setTrackedLink] = useState<string | null>(null);
   const [linkBusy, setLinkBusy] = useState(false);
+  const [showOptionalWallet, setShowOptionalWallet] = useState(false);
   const walletLinkQr = useQr(walletLink && !mobile ? walletLink.url : null);
   const walletLinkMinutes = useMinutesLeft(walletLink?.expiresAt ?? null);
 
@@ -160,7 +161,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
     setModeBusy(mode);
     try {
       await saveStoreMode({ businessId, mode });
-      toast.success(mode === "venda" ? "Sua página voltou a vender online." : "Sua página agora só mostra informações, sem cobrança online.");
+      toast.success(mode === "venda" ? "Modo de venda ativado. Confira o checklist e abra a página quando estiver pronto." : "Modo vitrine ativado. Sua página mostra informações, sem cobrança online.");
     } catch (error) {
       toast.error(errorMessage(error, "Não foi possível mudar o modo agora."));
     } finally {
@@ -212,7 +213,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
   const checklist = settings
     ? mode === "venda"
       ? [
-          { done: Boolean(settings.wallet), label: "Carteira Solana conectada", href: "#carteira" },
+          { done: Boolean(settings.wallet), label: "Carteira para receber conectada", href: "#carteira" },
           { done: settings.catalogCount > 0, label: "Pelo menos um item no catálogo", href: "#catalogo" },
           { done: settings.store.active, label: "Página pública aberta", href: "#pagina-publica" },
         ]
@@ -426,79 +427,96 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
             </div>
           )}
 
+          {mode === "vitrine" && !wallet && !showOptionalWallet ? (
+            <div className="rounded-xl border border-dashed p-4">
+              <p className="font-medium">Carteira para receber</p>
+              <p className="text-muted-foreground mt-1 text-sm">No modo vitrine não há cobrança online. Você só precisa disto se pretende vender depois.</p>
+              <Button type="button" variant="outline" className="mt-3 bg-white" disabled={!canManageWallet} onClick={() => setShowOptionalWallet(true)}>
+                <Wallet /> Preparar venda online
+              </Button>
+            </div>
+          ) : (
           <div className="rounded-xl border p-4">
             <p className="font-medium">{wallet ? "Trocar carteira" : mode === "vitrine" ? "Conectar carteira (opcional)" : "Conectar carteira"}</p>
             {mode === "vitrine" && <p className="text-muted-foreground mt-1 text-xs">Não há cobrança agora; ela só será usada se você ativar a venda online.</p>}
-            <p className="text-muted-foreground mt-0.5 text-sm">Escolha Teste para treinar ou Real para cobrar de verdade. Teste já vem selecionado.</p>
-            <div className="mt-3 grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Ambiente de pagamento">
-              {(
-                [
-                  ["devnet", "Teste", "Treino sem dinheiro real"],
-                  ["mainnet", "Real", "Pagamentos de verdade em SOL ou USDC"],
-                ] as const
-              ).map(([value, label, description]) => (
-                <label
-                  key={value}
-                  className={cn(
-                    "flex items-start gap-3 rounded-xl border p-3 transition-colors",
-                    canManageWallet ? "cursor-pointer" : "cursor-not-allowed opacity-70",
-                    cluster === value ? "border-ember bg-ember-soft/50" : "bg-white hover:border-stone-300",
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name="cluster-solana"
-                    value={value}
-                    checked={cluster === value}
-                    onChange={() => setChosenCluster(value)}
-                    disabled={!canManageWallet}
-                    className="accent-ember mt-1"
-                  />
-                  <span>
-                    <span className="block text-sm font-medium">{label}</span>
-                    <span className="text-muted-foreground text-xs">{description}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
+            <p className="text-muted-foreground mt-0.5 text-sm">
+              O pagamento online usa carteira digital; não é Pix. O jeito recomendado já vem marcado: <b>teste</b> e <b>dólar digital</b>.
+            </p>
+            <details className="mt-3 rounded-xl border border-dashed bg-white/70 p-3">
+              <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium sm:min-h-8">Opções de recebimento</summary>
+              <p className="text-muted-foreground mt-2 text-xs">Troque só quando quiser cobrar de verdade ou receber em SOL. Para treinar, pode fechar aqui e seguir para o botão de conexão.</p>
 
-            <p className="mt-4 text-sm font-medium">Como receber</p>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Como receber">
-              {(
-                [
-                  ["USDC", "USDC", "Feito para acompanhar o dólar"],
-                  ["SOL", "SOL", "Valor pode subir ou cair"],
-                ] as const
-              ).map(([value, label, description]) => (
-                <label
-                  key={value}
-                  className={cn(
-                    "flex items-start gap-3 rounded-xl border p-3 transition-colors",
-                    canManageWallet ? "cursor-pointer" : "cursor-not-allowed opacity-70",
-                    paymentToken === value ? "border-ember bg-ember-soft/50" : "bg-white hover:border-stone-300",
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name="token-solana"
-                    value={value}
-                    checked={paymentToken === value}
-                    onChange={() => setChosenToken(value)}
-                    disabled={!canManageWallet}
-                    className="accent-ember mt-1"
-                  />
-                  <span>
-                    <span className="block text-sm font-medium">{label}</span>
-                    <span className="text-muted-foreground text-xs">{description}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
-            {paymentToken === "SOL" && (
-              <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-                SOL muda de preço. O valor em SOL fica fixo por alguns minutos depois que o pedido é criado; depois do recebimento, o valor em reais pode subir ou cair.
-              </p>
-            )}
+              <p className="mt-4 text-sm font-medium">Ambiente</p>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Ambiente de pagamento">
+                {(
+                  [
+                    ["devnet", "Teste", "Treino sem dinheiro real"],
+                    ["mainnet", "Real", "Pagamentos de verdade"],
+                  ] as const
+                ).map(([value, label, description]) => (
+                  <label
+                    key={value}
+                    className={cn(
+                      "flex items-start gap-3 rounded-xl border p-3 transition-colors",
+                      canManageWallet ? "cursor-pointer" : "cursor-not-allowed opacity-70",
+                      cluster === value ? "border-ember bg-ember-soft/50" : "bg-white hover:border-stone-300",
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name="cluster-solana"
+                      value={value}
+                      checked={cluster === value}
+                      onChange={() => setChosenCluster(value)}
+                      disabled={!canManageWallet}
+                      className="accent-ember mt-1"
+                    />
+                    <span>
+                      <span className="block text-sm font-medium">{label}</span>
+                      <span className="text-muted-foreground text-xs">{description}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+
+              <p className="mt-4 text-sm font-medium">Como receber</p>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Como receber">
+                {(
+                  [
+                    ["USDC", "Dólar digital (USDC)", "Feito para acompanhar o dólar; recomendado"],
+                    ["SOL", "Solana (SOL)", "Valor pode subir ou cair"],
+                  ] as const
+                ).map(([value, label, description]) => (
+                  <label
+                    key={value}
+                    className={cn(
+                      "flex items-start gap-3 rounded-xl border p-3 transition-colors",
+                      canManageWallet ? "cursor-pointer" : "cursor-not-allowed opacity-70",
+                      paymentToken === value ? "border-ember bg-ember-soft/50" : "bg-white hover:border-stone-300",
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name="token-solana"
+                      value={value}
+                      checked={paymentToken === value}
+                      onChange={() => setChosenToken(value)}
+                      disabled={!canManageWallet}
+                      className="accent-ember mt-1"
+                    />
+                    <span>
+                      <span className="block text-sm font-medium">{label}</span>
+                      <span className="text-muted-foreground text-xs">{description}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {paymentToken === "SOL" && (
+                <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                  SOL muda de preço. O valor em SOL fica fixo por alguns minutos depois que o pedido é criado; depois do recebimento, o valor em reais pode subir ou cair.
+                </p>
+              )}
+            </details>
 
             {hasInjectedWallet ? (
               <Button className="bg-ember hover:bg-ember/90 mt-4 text-white max-md:min-h-11" disabled={connecting || !canManageWallet} onClick={() => void connectInjectedWallet()}>
@@ -512,7 +530,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
 
             <div className="mt-5 border-t pt-4">
               <p className="text-sm font-medium">Conectar pelo celular</p>
-              <p className="text-muted-foreground mt-1 text-xs">Crie um link de uso único e não compartilhe com ninguém. A carteira só assina uma mensagem para provar que o endereço é seu; nenhum valor é enviado.</p>
+              <p className="text-muted-foreground mt-1 text-xs">Crie um link de uso único e não compartilhe: quem autorizar define para onde as vendas vão. A carteira só assina uma mensagem; nenhum valor é enviado.</p>
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 <Button type="button" variant="outline" className="bg-white max-md:min-h-11" disabled={walletLinkBusy || !canManageWallet} onClick={() => void createMobileWalletLink()}>
                   {walletLinkBusy ? <Loader2 className="animate-spin" /> : <Wallet />} {cluster === "devnet" ? "Criar link de teste para celular" : "Criar link real para celular"}
@@ -532,7 +550,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
                     <div className="bg-muted size-[136px] animate-pulse rounded-lg" />
                   )}
                   <div className="min-w-0 flex-1 text-sm">
-                    <p>Aponte a câmera do celular. Na página que abrir, escolha sua carteira. O link vale {walletLinkMinutes} min, funciona uma vez só e não deve ser compartilhado.</p>
+                    <p>Aponte a câmera do celular e escolha sua carteira na página que abrir. O link vale {walletLinkMinutes} min e funciona uma vez só.</p>
                     <a href={walletLink.url} className="text-ember mt-2 inline-block break-all text-xs underline underline-offset-2" target="_blank" rel="noreferrer">
                       Abrir link de conexão
                     </a>
@@ -573,6 +591,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
               </form>
             </details>
           </div>
+          )}
         </div>
       )}
     </Section>

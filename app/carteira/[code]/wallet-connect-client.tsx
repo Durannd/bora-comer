@@ -158,7 +158,7 @@ export default function WalletConnectClient({ code }: { code: string }) {
             )}
             <p className="mt-4 flex items-start gap-2 text-left text-xs leading-relaxed text-muted-foreground">
               <ShieldCheck className="text-basil mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              Este link vale uma vez só e por poucos minutos. A assinatura não é uma transação. Se alguém pedir sua frase secreta, feche a página.
+              Este link vale uma vez só e por poucos minutos. Quem autorizar define para onde as vendas vão; use só se você confia na loja. A assinatura não é uma transação.
             </p>
           </>
         ) : (

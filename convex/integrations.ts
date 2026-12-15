@@ -98,6 +98,7 @@ export type Provider = "google_places" | "apify" | "instagram" | "firecrawl" | "
 const configValidator = v.object({
   placeId: v.optional(v.string()),
   igUserId: v.optional(v.string()),
+  igUsername: v.optional(v.string()),
   reclameAquiSlug: v.optional(v.string()),
   ifoodUrl: v.optional(v.string()),
 });
@@ -225,7 +226,7 @@ export const upsertCredential = internalMutation({
     const patch = {
       ...(sealed ?? {}),
       ...(config ? { config: { ...(row?.config ?? {}), ...config } } : {}),
-      status: status ?? ("pendente" as const),
+      status: status ?? (sealed ? "pendente" as const : (row?.status ?? "pendente" as const)),
       lastError: undefined,
       updatedAt: now,
     };
@@ -290,6 +291,7 @@ export const connections = tenantQuery({
         config: {
           placeId: row?.config?.placeId ?? null,
           igUserId: row?.config?.igUserId ?? null,
+          igUsername: row?.config?.igUsername ?? null,
           reclameAquiSlug: row?.config?.reclameAquiSlug ?? null,
           ifoodUrl: row?.config?.ifoodUrl ?? null,
         },
@@ -335,9 +337,11 @@ export const markSync = internalMutation({
       .withIndex("by_business_provider", (q) => q.eq("businessId", businessId).eq("provider", provider))
       .unique();
     if (!row) return;
+    const instagramAuthFailure = provider === "instagram" && /HTTP\s*(401|403)|"code"\s*:\s*190|OAuthException/i.test(error ?? "");
+    const visibleError = instagramAuthFailure ? "A conexão do Instagram perdeu a autorização. Reconecte a conta." : error;
     await ctx.db.patch(
       row._id,
-      error ? { status: "erro", lastError: error } : { status: "ok", lastError: undefined, lastSyncAt: Date.now() },
+      visibleError ? { status: "erro", lastError: visibleError } : { status: "ok", lastError: undefined, lastSyncAt: Date.now() },
     );
   },
 });

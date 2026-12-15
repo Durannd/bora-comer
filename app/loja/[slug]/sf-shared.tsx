@@ -4,7 +4,7 @@
 // painel de checkout (a lógica é a mesma de sempre), barra inferior de pedido e os
 // visuais determinísticos de fallback. O visual varia por template; a mecânica não.
 import { Clock3, Globe2, Loader2, MapPin, MessageCircle, Minus, Phone, Plus, Tag, Wallet } from "lucide-react";
-import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import type { PublicCatalogItem, PublicStore } from "@/lib/close-types";
 import { hueFromString, initialsOf, itemImageUrl, type StorefrontMotion } from "@/lib/storefront-theme";
 import { cn } from "@/lib/utils";
@@ -228,6 +228,33 @@ export function CheckoutPanel({
   title?: string;
 }) {
   const { selected, quantity, quantityMax, chargeType, busy, checkoutError, unitPriceCents, totalCents, depositCents, chargeNowCents } = controller;
+  // Campo digitável sem o micro-bug do number controlado: apagar não vira 1 imediatamente.
+  // Ele é não-controlado; o controller recebe só números válidos e o input é sincronizado
+  // por fora quando os botões mudam a quantidade.
+  const quantityInputRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    const input = quantityInputRef.current;
+    if (input && document.activeElement !== input) input.value = String(quantity);
+  }, [quantity]);
+
+  function changeQuantityText(input: HTMLInputElement) {
+    const digits = input.value.replace(/\D/g, "").slice(0, 3);
+    if (input.value !== digits) input.value = digits;
+    if (!digits) return;
+    const value = Number(digits);
+    if (value < 1) return;
+    const committed = Math.min(quantityMax, value);
+    controller.setQuantitySafe(committed);
+    if (value > quantityMax) input.value = String(committed);
+  }
+
+  function blurQuantityText(input: HTMLInputElement) {
+    const value = Number(input.value.replace(/\D/g, ""));
+    const committed = Number.isFinite(value) && value >= 1 ? Math.min(quantityMax, Math.floor(value)) : 1;
+    controller.setQuantitySafe(committed);
+    input.value = String(committed);
+  }
+
   return (
     <aside id="finalizar-pedido" tabIndex={-1} aria-labelledby="finalizar-titulo" className={cn(shared.painel, className)}>
       <form onSubmit={controller.submitCheckout}>
@@ -265,8 +292,11 @@ export function CheckoutPanel({
                   max={quantityMax}
                   step={1}
                   inputMode="numeric"
-                  value={quantity}
-                  onChange={(event) => controller.setQuantitySafe(Number(event.target.value))}
+                  key={selected.id}
+                  ref={quantityInputRef}
+                  defaultValue={quantity}
+                  onChange={(event) => changeQuantityText(event.currentTarget)}
+                  onBlur={(event) => blurQuantityText(event.currentTarget)}
                   className={cn(shared.entrada, shared.entradaQuantidade)}
                   aria-describedby="quantidade-ajuda"
                 />
@@ -350,9 +380,9 @@ export function CheckoutPanel({
               <p className={shared.avisoTeste}>O catálogo fica visível sem JavaScript; para criar o pedido é preciso ativá-lo.</p>
             </noscript>
 
-            <button type="submit" className={shared.botaoPagar} disabled={busy || !selected}>
+            <button type="submit" className={shared.botaoPagar} disabled={busy || !selected || store.preview}>
               {busy ? <Loader2 className={shared.giro} aria-hidden="true" /> : <Wallet aria-hidden="true" />}
-              {busy ? "Preparando pagamento…" : `Pagar ${formatBrl(chargeNowCents)}`}
+              {store.preview ? "Pagamento desligado na prévia" : busy ? "Preparando pagamento…" : `Pagar ${formatBrl(chargeNowCents)}`}
             </button>
             <p className={shared.microcopy}>Na próxima tela você confere o QR e o valor antes de pagar. Não envie nada fora deste pedido.</p>
           </div>

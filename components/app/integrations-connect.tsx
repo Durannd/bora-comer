@@ -19,7 +19,7 @@ import { errorMessage } from "@/lib/errors";
 
 type Provider = "google_places" | "apify" | "instagram" | "instagram_fb";
 type IngestProvider = "google_places" | "apify_google_maps" | "apify_reclameaqui" | "apify_ifood" | "instagram";
-type ConfigKey = "placeId" | "igUserId" | "reclameAquiSlug" | "ifoodUrl";
+type ConfigKey = "placeId" | "igUserId" | "igUsername" | "reclameAquiSlug" | "ifoodUrl";
 
 const CARDS: Array<{
   provider: Provider;
@@ -40,14 +40,14 @@ const CARDS: Array<{
     what: "Nota, total de avaliações, as 5 avaliações mais relevantes e o checklist de SEO local.",
     secretLabel: "Chave de acesso do Google",
     help: "Uma chave gratuita do Google Cloud. 1.000 consultas grátis por mês; depois ~US$ 25 a cada 1.000.",
-    tech: "No Google Cloud: ative “Places API (New)” e crie uma chave de API restrita a ela.",
+    tech: "No Google Cloud: ative “Places API (New)” e “PageSpeed Insights API”; crie uma chave de API restrita a essas duas.",
     fields: [{ key: "placeId", label: "Place ID (opcional, achamos pelo nome)", placeholder: "ChIJ..." }],
     syncs: [{ provider: "google_places", label: "Google + SEO" }],
   },
   {
     provider: "apify",
-    title: "Apify (raspagem)",
-    method: "raspagem",
+    title: "Apify (coleta automática)",
+    method: "coleta automática",
     what: "Mais avaliações do Google Maps, reclamações do Reclame Aqui e avaliações do iFood.",
     secretLabel: "Token da API da Apify",
     help: "Crie uma conta na Apify e cole o token. O plano grátis costuma bastar para começar.",
@@ -102,6 +102,8 @@ const OAUTH_ERROR_TEXT: Record<string, string> = {
   ig_denied: "O Instagram não autorizou a conexão. Nada foi salvo.",
   ig_code: "O Instagram voltou sem o código de autorização. Tente conectar de novo.",
   ig_exchange: "Não deu para concluir a conexão com a Meta agora. Nada foi salvo.",
+  ig_sem_conta: "Nenhuma conta profissional do Instagram foi escolhida na autorização. Refaça a conexão e selecione seu @.",
+  ig_varias_contas: "Você autorizou mais de uma conta do Instagram. Refaça a conexão e, na tela da Meta, escolha só o @ deste negócio.",
   ig_config: "A conexão em um clique ainda não está configurada no servidor. Use o token manual ou avise a equipe.",
 };
 
@@ -144,7 +146,7 @@ export function IntegrationsConnect({
 
     if (connected === "instagram") {
       toast.success("Instagram conectado", {
-        description: "A conta foi autorizada e o token ficou cifrado no cofre do negócio. Já começamos a ler comentários e analytics.",
+        description: "A conta foi autorizada e o token ficou cifrado no cofre do negócio. Já começamos a ler comentários e os números públicos da conta.",
       });
     } else if (oauthError) {
       toast.error(OAUTH_ERROR_TEXT[oauthError] ?? "Não deu para conectar o Instagram. Nada foi salvo.");
@@ -172,7 +174,7 @@ export function IntegrationsConnect({
             setSyncingAll(true);
             try {
               const out = await runAll({ businessId });
-              toast.success(`Sincronizando: ${out.scheduled.join(", ")}`, {
+              toast.success(`Sincronizando: ${out.scheduled.map((provider) => PROVIDER_LABEL[provider] ?? provider).join(", ")}`, {
                 description: out.skipped.length
                   ? `Não sincronizadas: ${out.skipped.map((s) => `${s.label} (${s.reason})`).join("; ")}`
                   : undefined,
@@ -345,7 +347,7 @@ function ProviderCard({ businessId, card, conn }: { businessId: Id<"businesses">
       <p className="mb-3 flex flex-wrap items-center gap-1.5 text-[11px]">
         {conn?.connected ? (
           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-800">
-            <CheckCircle2 className="size-3" aria-hidden="true" /> Conectado · ••••{conn.last4}
+            <CheckCircle2 className="size-3" aria-hidden="true" /> Conectado · ••••{conn.last4}{conn.config.igUsername ? ` · @${conn.config.igUsername}` : ""}
           </span>
         ) : conn?.serverKey ? (
           <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-sky-900">

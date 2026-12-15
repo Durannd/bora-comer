@@ -248,7 +248,6 @@ export function OwnerSales({ businessId }: { businessId: Id<"businesses"> }) {
                   <NativeSelectOption value="manual">Balcão / atendimento direto</NativeSelectOption>
                   <NativeSelectOption value="whatsapp">WhatsApp</NativeSelectOption>
                   <NativeSelectOption value="instagram">Instagram</NativeSelectOption>
-                  <NativeSelectOption value="copiloto">Copiloto</NativeSelectOption>
                 </NativeSelect>
               </Field>
               <Field label="Nome do cliente (opcional)">

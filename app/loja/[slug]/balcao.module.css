@@ -178,18 +178,6 @@
   max-width: 52ch;
 }
 
-.introSelo {
-  flex: none;
-  font-size: 0.6875rem;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--sf-on-soft);
-  background: var(--sf-soft);
-  border: 1px solid color-mix(in oklab, var(--sf-action) 35%, transparent);
-  border-radius: 999px;
-  padding: 0.375rem 0.75rem;
-}
 
 .grade2 {
   display: grid;
@@ -355,7 +343,7 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   margin-top: 0.25rem;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   line-height: 1.35;
   color: var(--sf-muted);
 }
@@ -378,7 +366,7 @@
 
 .precoUnidade {
   display: block;
-  font-size: 0.625rem;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--sf-muted);
@@ -386,7 +374,7 @@
 
 .tag {
   flex: none;
-  font-size: 0.5625rem;
+  font-size: 0.75rem;
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;

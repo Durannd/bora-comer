@@ -99,6 +99,10 @@ function useStorefrontController(store: PublicStore): StorefrontController {
   async function submitCheckout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected || busy) return;
+    if (store.preview) {
+      setCheckoutError("Prévia: o pagamento fica desligado. Abra a página pública quando estiver pronto para receber pedidos.");
+      return;
+    }
     setBusy(true);
     setCheckoutError(null);
 
@@ -207,15 +211,18 @@ export default function StorefrontClient({ store }: { store: PublicStore }) {
   }, [fonts]);
 
   useEffect(() => {
-    document.title = `${store.business.name} · vitrine`;
+    document.title = store.business.name;
   }, [store.business.name]);
 
   const theme = store.theme as { template?: unknown; motion?: unknown } | undefined;
   const template = preview.template ?? resolveTemplate(theme?.template);
   const motion = preview.motion ?? resolveMotion(theme?.motion);
-  // A prévia pode esconder o checkout para comparar a vitrine, mas nunca liga venda
-  // numa loja cujo backend está em modo informativo/sem carteira.
-  const checkoutEnabled = store.checkoutEnabled !== false && preview.checkoutEnabled !== false;
+  // Prévia do dono: mostra o layout do modo escolhido mesmo antes da carteira/abertura,
+  // mas o envio do pedido é bloqueado no formulário. A prévia por hash pode esconder o
+  // checkout para comparar a vitrine, nunca ligar venda numa loja informativa.
+  const checkoutEnabled = store.preview
+    ? store.mode !== "vitrine" && preview.checkoutEnabled !== false
+    : store.checkoutEnabled !== false && preview.checkoutEnabled !== false;
 
   const themeVars = useMemo(() => ({ ...paletteCssVars(palette), ...fontsCssVars(fonts) }), [palette, fonts]);
 
@@ -223,6 +230,11 @@ export default function StorefrontClient({ store }: { store: PublicStore }) {
 
   return (
     <div style={themeVars as CSSProperties}>
+      {store.preview && (
+        <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-sm text-amber-950" role="status">
+          Prévia da vitrine. Pagamento desligado; o link público continua fechado.
+        </div>
+      )}
       <Template store={store} controller={controller} motion={motion} checkoutEnabled={checkoutEnabled} />
     </div>
   );

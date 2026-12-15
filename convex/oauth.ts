@@ -230,6 +230,7 @@ function expiresAtFrom(payload: unknown, now: number): number | undefined {
 type ExchangedInstagramToken = {
   token: string;
   igUserId: string;
+  igUsername?: string;
   scopes: string[];
   tokenExpiresAt?: number;
   clientBusinessId?: string;
@@ -280,10 +281,14 @@ function idString(value: unknown): string {
   return typeof value === "string" || typeof value === "number" ? String(value) : "";
 }
 
+class NoInstagramAccountError extends Error {}
+class MultipleInstagramAccountsError extends Error {}
+
 /** Contas Instagram compartilhadas com o system user do Unified Login, com paginação curta e defensiva. */
-async function firstAssignedInstagramAccount(token: string): Promise<string> {
+async function firstAssignedInstagramAccount(token: string): Promise<{ id: string; username?: string }> {
   let after = "";
   const seenCursors = new Set<string>();
+  const accounts = new Map<string, string | undefined>();
   for (let page = 0; page < 10; page++) {
     const url = new URL(`https://graph.facebook.com/${UNIFIED_GRAPH_VERSION}/me/assigned_instagram_accounts`);
     url.searchParams.set("fields", "id,username");
@@ -293,7 +298,8 @@ async function firstAssignedInstagramAccount(token: string): Promise<string> {
     const data = Array.isArray(asObject(payload)?.data) ? (asObject(payload)?.data as unknown[]) : [];
     for (const entry of data) {
       const id = idString(asObject(entry)?.id);
-      if (id) return id;
+      if (id && !accounts.has(id)) accounts.set(id, idString(asObject(entry)?.username) || undefined);
+      if (accounts.size > 1) throw new MultipleInstagramAccountsError("Mais de uma conta profissional do Instagram foi compartilhada");
     }
     const paging = asObject(asObject(payload)?.paging);
     const cursors = asObject(paging?.cursors);
@@ -302,7 +308,9 @@ async function firstAssignedInstagramAccount(token: string): Promise<string> {
     seenCursors.add(next);
     after = next;
   }
-  throw new Error("Nenhuma conta profissional do Instagram foi compartilhada");
+  const [id, username] = accounts.entries().next().value ?? [];
+  if (id) return username ? { id, username } : { id };
+  throw new NoInstagramAccountError("Nenhuma conta profissional do Instagram foi compartilhada");
 }
 
 /** client_business_id é necessário para uma futura renovação granular; a conexão atual não depende dele. */
@@ -331,10 +339,11 @@ async function exchangeUnifiedInstagramCode(code: string, redirectUri: string): 
   const object = asObject(payload);
   const token = typeof object?.access_token === "string" ? object.access_token : "";
   if (!token) throw new Error("Troca do código do Instagram: resposta sem token");
-  const igUserId = await firstAssignedInstagramAccount(token);
+  const account = await firstAssignedInstagramAccount(token);
   return {
     token,
-    igUserId,
+    igUserId: account.id,
+    ...(account.username ? { igUsername: account.username } : {}),
     // Os escopos ficam encapsulados no config_id e não voltam nesta resposta; não inventamos metadado.
     scopes: [],
     tokenExpiresAt: expiresAtFrom(payload, now),
@@ -348,7 +357,7 @@ async function storeExchangedToken(ctx: ActionCtx, state: Doc<"oauthStates">, ex
     businessId: state.businessId,
     provider: "instagram",
     sealed: { ...encrypted, last4: last4(exchanged.token) },
-    config: { igUserId: exchanged.igUserId },
+    config: { igUserId: exchanged.igUserId, ...(exchanged.igUsername ? { igUsername: exchanged.igUsername } : {}) },
     status: "ok",
     oauthAccount: {
       connectedByUserId: state.userId,
@@ -380,7 +389,7 @@ function appSiteBase(): string | null {
   return validSiteBase(process.env.SITE_URL) ?? validSiteBase(process.env.APP_URL);
 }
 
-type OAuthRedirectError = "ig_state" | "ig_expired" | "ig_denied" | "ig_code" | "ig_exchange" | "ig_config";
+type OAuthRedirectError = "ig_state" | "ig_expired" | "ig_denied" | "ig_code" | "ig_exchange" | "ig_config" | "ig_sem_conta" | "ig_varias_contas";
 
 function missingSiteResponse(): Response {
   return new Response("SITE_URL não configurado no servidor; a conexão não pode voltar para o app.", {
@@ -431,9 +440,9 @@ export const instagramCallbackHttp = httpAction(async (ctx, req) => {
     await ctx.scheduler.runAfter(0, internal.ingest.sync.syncProvider, { businessId: consumed.state.businessId, provider: "instagram" });
     await ctx.scheduler.runAfter(5000, internal.instagram.sync, { businessId: consumed.state.businessId });
     return redirectToApp("/configuracoes?conectado=instagram");
-  } catch {
+  } catch (error) {
     // Sem detalhe na URL/log: corpos da Meta podem ecoar parâmetros da chamada.
-    return oauthFailure("ig_exchange");
+    return oauthFailure(error instanceof NoInstagramAccountError ? "ig_sem_conta" : error instanceof MultipleInstagramAccountsError ? "ig_varias_contas" : "ig_exchange");
   }
 });
 
@@ -465,6 +474,17 @@ export const expiringInstagramAccounts = internalQuery({
   },
 });
 
+export const expiredUnifiedInstagramAccounts = internalQuery({
+  args: { now: v.number() },
+  handler: async (ctx, { now }) => {
+    const rows = await ctx.db
+      .query("oauthAccounts")
+      .withIndex("by_provider_expires", (q) => q.eq("provider", "instagram").lte("tokenExpiresAt", now))
+      .take(100);
+    return rows.filter((row) => row.flow === "unified_login");
+  },
+});
+
 /** Cron diário: espalha as renovações para não bater na Meta em rajada. */
 export const refreshAll = internalAction({
   args: {},
@@ -472,6 +492,10 @@ export const refreshAll = internalAction({
     if (cronsDisabled()) return { scheduled: 0 };
     const now = Date.now();
     await ctx.runMutation(internal.oauth.purgeExpiredStates, { now });
+    const expiredUnified: Array<Pick<Doc<"oauthAccounts">, "businessId">> = await ctx.runQuery(internal.oauth.expiredUnifiedInstagramAccounts, { now });
+    for (const account of expiredUnified) {
+      await ctx.runMutation(internal.oauth.markRefreshError, { businessId: account.businessId, message: "token Unified Login expirado; reconexão necessária" });
+    }
     const accounts: Array<Pick<Doc<"oauthAccounts">, "businessId">> = await ctx.runQuery(internal.oauth.expiringInstagramAccounts, {
       now,
       before: now + REFRESH_WINDOW_MS,
@@ -514,7 +538,12 @@ export const refreshInstagramConnection = internalAction({
     try {
       const account = await ctx.runQuery(internal.oauth.accountForBusiness, { businessId });
       if (!account) return { ok: false };
-      if (account.flow === "unified_login") return { ok: true, skipped: true };
+      if (account.flow === "unified_login") {
+        if (account.tokenExpiresAt !== undefined && account.tokenExpiresAt <= now) {
+          await ctx.runMutation(internal.oauth.markRefreshError, { businessId, message: "token Unified Login expirado; reconexão necessária" });
+        }
+        return { ok: true, skipped: true };
+      }
       if (!account.tokenExpiresAt || account.tokenExpiresAt <= now) throw new Error("token expirado, reconexão necessária");
       if (account.tokenExpiresAt - now > REFRESH_WINDOW_MS || now - account.tokenChangedAt < MIN_TOKEN_AGE_TO_REFRESH_MS) {
         return { ok: true, skipped: true };

@@ -144,6 +144,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "close.setStoreActive": "integracoes_gerir",
   "close.saveStoreMode": "catalogo_editar",
   "close.saveStoreTheme": "catalogo_editar",
+  "close.createStorePreviewLink": "catalogo_editar",
   "close.createCheckout": "catalogo_editar",
   "close.verifyNow": "catalogo_editar",
   "close.orders": "read",

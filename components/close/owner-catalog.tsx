@@ -262,7 +262,7 @@ export function OwnerCatalog({ businessId }: { businessId: Id<"businesses"> }) {
   return (
     <Section
       title="Catálogo vivo"
-      hint="O que o assistente e a loja podem vender agora. Itens acabados ou pausados aparecem como indisponíveis para o comprador e para o assistente: ninguém promete o que não existe."
+      hint="O que a loja e o assistente podem vender agora. Item parado não vira promessa para o cliente."
       action={
         <Button size="sm" className="bg-ember hover:bg-ember/90 text-white" onClick={formOpen ? closeForm : startCreate}>
           {formOpen ? <X /> : <Plus />} {formOpen ? "Fechar" : "Novo item"}
@@ -295,27 +295,8 @@ export function OwnerCatalog({ businessId }: { businessId: Id<"businesses"> }) {
                 <NativeSelectOption value="servico">Serviço</NativeSelectOption>
               </NativeSelect>
             </Field>
-            <Field label="Disponibilidade">
-              <NativeSelect value={form.availability} onChange={(event) => set("availability", event.target.value as Availability)}>
-                <NativeSelectOption value="disponivel">Disponível</NativeSelectOption>
-                <NativeSelectOption value="acabou">Acabou</NativeSelectOption>
-                <NativeSelectOption value="pausado">Pausado</NativeSelectOption>
-              </NativeSelect>
-            </Field>
             <Field label="Preço (R$)" hint="Sem preço, o item aparece mas não pode ser vendido online.">
               <Input value={form.price} onChange={(event) => set("price", event.target.value)} inputMode="decimal" placeholder="25,90" />
-            </Field>
-            <Field label="Unidade">
-              <Input value={form.unit} onChange={(event) => set("unit", event.target.value)} maxLength={24} placeholder="unidade, fatia, sessão" />
-            </Field>
-            <Field label="Estoque (opcional)">
-              <Input value={form.stock} onChange={(event) => set("stock", event.target.value)} inputMode="numeric" placeholder="12" />
-            </Field>
-            <Field label="Sinal (R$, opcional)">
-              <Input value={form.deposit} onChange={(event) => set("deposit", event.target.value)} inputMode="decimal" placeholder="10,00" />
-            </Field>
-            <Field label="Duração em minutos (opcional)">
-              <Input value={form.duration} onChange={(event) => set("duration", event.target.value)} inputMode="numeric" placeholder="60" />
             </Field>
             <Field label="Descrição" wide>
               <Textarea
@@ -327,9 +308,43 @@ export function OwnerCatalog({ businessId }: { businessId: Id<"businesses"> }) {
               />
             </Field>
           </div>
+
           <details className="mt-4 rounded-xl border bg-white/70 p-3">
-            <summary className="min-h-11 cursor-pointer text-sm font-medium sm:min-h-8">Aparência no cardápio</summary>
+            <summary className="min-h-11 cursor-pointer text-sm font-medium sm:min-h-8">Opções de venda (opcional)</summary>
             <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <Field label="Disponibilidade">
+                <NativeSelect value={form.availability} onChange={(event) => set("availability", event.target.value as Availability)}>
+                  <NativeSelectOption value="disponivel">Disponível</NativeSelectOption>
+                  <NativeSelectOption value="acabou">Acabou</NativeSelectOption>
+                  <NativeSelectOption value="pausado">Pausado</NativeSelectOption>
+                </NativeSelect>
+              </Field>
+              <Field label="Unidade">
+                <Input value={form.unit} onChange={(event) => set("unit", event.target.value)} maxLength={24} placeholder="unidade, fatia, sessão" />
+              </Field>
+              <Field label="Estoque">
+                <Input value={form.stock} onChange={(event) => set("stock", event.target.value)} inputMode="numeric" placeholder="12" />
+              </Field>
+              <Field label="Sinal (R$)" hint="O cliente paga só esta parte agora; o restante você combina com ele.">
+                <Input value={form.deposit} onChange={(event) => set("deposit", event.target.value)} inputMode="decimal" placeholder="10,00" />
+              </Field>
+              <Field label="Duração em minutos" hint="Só para serviços com horário, como corte ou sessão.">
+                <Input value={form.duration} onChange={(event) => set("duration", event.target.value)} inputMode="numeric" placeholder="60" />
+              </Field>
+            </div>
+          </details>
+
+          <details className="mt-4 rounded-xl border bg-white/70 p-3">
+            <summary className="min-h-11 cursor-pointer text-sm font-medium sm:min-h-8">Foto e aparência (opcional)</summary>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="sm:col-span-2 lg:col-span-3">
+                <CatalogImagePicker businessId={businessId} media={media} selected={form.imageMediaId} onPick={(id) => set("imageMediaId", id)} />
+                {form.imageMediaId && (
+                  <Button type="button" variant="ghost" size="sm" className="mt-2" onClick={() => set("imageMediaId", undefined)}>
+                    Remover foto deste item
+                  </Button>
+                )}
+              </div>
               <Field label="Categoria">
                 <Input value={form.category} onChange={(event) => set("category", event.target.value)} maxLength={60} placeholder="Lanches, sobremesas, serviços" />
               </Field>
@@ -343,14 +358,6 @@ export function OwnerCatalog({ businessId }: { businessId: Id<"businesses"> }) {
                 <input type="checkbox" checked={form.featured} onChange={(event) => set("featured", event.target.checked)} className="accent-ember size-4" />
                 Destacar este item
               </label>
-              <div className="sm:col-span-2 lg:col-span-3">
-                <CatalogImagePicker businessId={businessId} media={media} selected={form.imageMediaId} onPick={(id) => set("imageMediaId", id)} />
-                {form.imageMediaId && (
-                  <Button type="button" variant="ghost" size="sm" className="mt-2" onClick={() => set("imageMediaId", undefined)}>
-                    Remover foto deste item
-                  </Button>
-                )}
-              </div>
             </div>
           </details>
           <div className="mt-4 flex flex-wrap gap-2">

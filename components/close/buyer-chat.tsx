@@ -140,6 +140,8 @@ type BuyerChatProps = {
   description?: string;
   summary?: string;
   defaultOpen?: boolean;
+  /** Prévia do dono: mantém o visual do bloco sem criar conversa nem pedido. */
+  preview?: boolean;
   className?: string;
 };
 
@@ -156,6 +158,7 @@ export function BuyerChat({
   description = "Responde com o catálogo atual. O pedido só é criado depois da sua confirmação.",
   summary = "Pergunte sobre o catálogo ou diga item e quantidade para montar o pedido.",
   defaultOpen = false,
+  preview = false,
   className,
 }: BuyerChatProps) {
   const router = useRouter();
@@ -227,7 +230,7 @@ export function BuyerChat({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const content = text.trim();
-    if (!content || sending) return;
+    if (!content || sending || preview) return;
 
     setSending(true);
     setError(null);
@@ -326,7 +329,7 @@ export function BuyerChat({
         <div ref={logRef} role="log" aria-live="polite" aria-busy={sending} aria-label="Conversa com o assistente da loja" className="scrollbar-thin mt-3 max-h-72 space-y-3 overflow-y-auto sm:max-h-96 pr-1">
           {loadingHistory && (
             <div className="text-muted-foreground flex items-center gap-2 rounded-2xl border border-dashed p-3 text-sm">
-              <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Retomando conversa anterior…
+              <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Retomando conversa anterior…
             </div>
           )}
           {!loadingHistory && messages.length === 0 && !sending && (
@@ -376,7 +379,7 @@ export function BuyerChat({
                           disabled={checkoutBusyKey !== null}
                           onClick={() => void confirmCheckout(message.checkout!, `${message.createdAt}-${index}`)}
                         >
-                          {checkoutBusyKey === `${message.createdAt}-${index}` ? <Loader2 className="animate-spin" /> : <Wallet />}
+                          {checkoutBusyKey === `${message.createdAt}-${index}` ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <Wallet />}
                           {checkoutBusyKey === `${message.createdAt}-${index}` ? "Preparando pagamento…" : "Confirmar e pagar"}
                         </Button>
                         <p className="text-muted-foreground mt-2 text-[11px] leading-relaxed">O pedido só é criado depois deste clique e confirma o estoque antes de cobrar.</p>
@@ -390,7 +393,7 @@ export function BuyerChat({
           </ol>
           {sending && (
             <div className="text-muted-foreground flex items-center gap-2 text-sm" aria-live="polite">
-              <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Consultando o catálogo atual…
+              <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Consultando o catálogo atual…
             </div>
           )}
         </div>
@@ -401,6 +404,11 @@ export function BuyerChat({
           </p>
         )}
 
+        {preview && (
+          <p className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+            Prévia: a conversa aparece como na vitrine, mas não cria pedido nem mensagem.
+          </p>
+        )}
         <form onSubmit={submit} className="mt-3 flex items-end gap-2">
           <div className="min-w-0 flex-1">
             <label htmlFor={inputId} className="sr-only">
@@ -418,12 +426,12 @@ export function BuyerChat({
               placeholder="Escreva sua pergunta…"
               maxLength={500}
               rows={2}
-              disabled={sending}
+              disabled={sending || preview}
               className="max-h-32 min-h-11 resize-none rounded-2xl bg-white"
             />
           </div>
-          <Button type="submit" size="icon" className="size-11 rounded-2xl bg-ember text-white hover:bg-ember/90" disabled={sending || !text.trim()} aria-label="Enviar pergunta">
-            {sending ? <Loader2 className="animate-spin" /> : <SendHorizontal />}
+          <Button type="submit" size="icon" className="size-11 rounded-2xl bg-ember text-white hover:bg-ember/90" disabled={sending || preview || !text.trim()} aria-label="Enviar pergunta">
+            {sending ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <SendHorizontal />}
           </Button>
         </form>
       </div>

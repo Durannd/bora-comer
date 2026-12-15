@@ -27,10 +27,12 @@ const num = (value: unknown) => (typeof value === "number" && Number.isFinite(va
 
 export const storeHttp = httpAction(async (ctx, req) => {
   if (!authorized(req)) return json(null, 401);
-  const slug = new URL(req.url).searchParams.get("slug") ?? "";
+  const url = new URL(req.url);
+  const slug = url.searchParams.get("slug") ?? "";
+  const previewToken = url.searchParams.get("previa") ?? undefined;
   const business = await ctx.runQuery(internal.close.storeRecordBySlug, { slug: slug.slice(0, 80) });
   if (business) await ctx.runMutation(internal.catalog.ensurePublicIds, { businessId: business._id });
-  return json(await ctx.runQuery(internal.close.publicStore, { slug: slug.slice(0, 80) }));
+  return json(await ctx.runQuery(internal.close.publicStore, { slug: slug.slice(0, 80), previewToken: previewToken?.slice(0, 64) }));
 });
 
 export const orderHttp = httpAction(async (ctx, req) => {

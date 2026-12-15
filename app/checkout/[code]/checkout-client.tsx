@@ -214,7 +214,7 @@ function VerifyControls({
     <div className="space-y-2">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <Button type="button" variant="outline" className="h-11 rounded-2xl bg-white" onClick={onVerify} disabled={checking}>
-          {checking ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+          {checking ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <RefreshCw />}
           {checking ? "Verificando…" : "Já paguei, verificar agora"}
         </Button>
         <p className="text-muted-foreground text-xs">A página também verifica automaticamente a cada 7 segundos.</p>
@@ -611,7 +611,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
           <section className="rounded-3xl border bg-card p-5 shadow-sm" aria-labelledby="preparando-titulo">
             <div className="flex items-start gap-3">
               <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-amber-50 text-amber-800" aria-hidden="true">
-                <Loader2 className="size-6 animate-spin" />
+                <Loader2 className="size-6 animate-spin motion-reduce:animate-none" />
               </span>
               <div>
                 <h2 id="preparando-titulo" className="font-display text-2xl tracking-tight">

@@ -378,12 +378,20 @@ const normName = (s: string) =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
-/** "Bora Comer Hamburgueria" bate com "Bora Comer" (contém, sem acento/caixa); "Bora Bora Sushi" não. */
+/** Casa nomes com folga, mas sem aceitar uma palavra solta dentro de outro negócio próximo.
+ * "Bora Comer Hamburgueria" bate com "Bora Comer"; "Grill House da Esquina" não bate com "Grill". */
 export function namesMatch(found: string, expected: string): boolean {
   const a = normName(found);
   const b = normName(expected);
   if (!a || !b) return false;
-  return a.includes(b) || b.includes(a);
+  if (a === b) return true;
+  const tokensA = a.split(" ").filter(Boolean);
+  const tokensB = b.split(" ").filter(Boolean);
+  const shorter = tokensA.length <= tokensB.length ? tokensA : tokensB;
+  const longer = shorter === tokensA ? tokensB : tokensA;
+  // Com uma palavra só, qualquer correspondência parcial é ambígua demais para gravar como perfil certo.
+  if (shorter.length < 2) return false;
+  return shorter.every((token) => longer.includes(token));
 }
 
 // ---------- Rótulo de origem para a interface ----------

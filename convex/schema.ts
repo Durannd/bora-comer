@@ -144,6 +144,9 @@ export default defineSchema({
     // Aparência pública da vitrine. As cores/fontes vêm da Identidade da Casa; aqui o dono escolhe
     // só a estrutura e a intensidade do movimento, sem duplicar edição de marca.
     storeTheme: v.optional(storeThemeValidator),
+    // Prévia temporária da vitrine fechada: o token vai só no link mostrado ao dono; no banco fica o hash.
+    storePreviewTokenHash: v.optional(v.string()),
+    storePreviewExpiresAt: v.optional(v.number()),
     // Carteira Solana do negócio (só endereço público — nunca há chave privada no Ravi). O pagamento
     // do checkout vai direto para ela; `token` é o ativo preferido da cobrança.
     salesWallet: v.optional(
@@ -980,6 +983,7 @@ export default defineSchema({
       v.object({
         placeId: v.optional(v.string()),
         igUserId: v.optional(v.string()),
+        igUsername: v.optional(v.string()),
         reclameAquiSlug: v.optional(v.string()),
         ifoodUrl: v.optional(v.string()),
       }),

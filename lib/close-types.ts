@@ -70,6 +70,8 @@ export type PublicStore = {
     motion: "minimo" | "suave" | "expressivo";
   };
   checkoutEnabled?: boolean;
+  /** true só em link temporário de prévia do dono; nunca aparece na vitrine pública comum. */
+  preview?: boolean;
   operations?: PublicStoreOperations;
   payment: {
     token: PaymentToken;

@@ -365,6 +365,13 @@ describe("callback /oauth/instagram/callback", () => {
       config: { igUserId: "17841400000000093" },
     });
     expect(await env.t.run((ctx) => ctx.db.query("oauthAccounts").collect())).toHaveLength(1);
+    const configOnly = await env.t.run(async (ctx) =>
+      ctx.db
+        .query("integrations")
+        .withIndex("by_business_provider", (q) => q.eq("businessId", env.ids.businessId).eq("provider", "instagram"))
+        .unique(),
+    );
+    expect(configOnly?.status).toBe("ok");
 
     await env.t.mutation(internal.integrations.upsertCredential, {
       businessId: env.ids.businessId,
@@ -563,6 +570,7 @@ describe("Instagram Unified Login", () => {
     });
     expect(stored.integration).toMatchObject({ status: "ok", last4: "1234" });
     expect(stored.integration?.config?.igUserId).toBe("17841400000000093");
+    expect(stored.integration?.config?.igUsername).toBe("negocio");
     expect(stored.account).toMatchObject({
       flow: "unified_login",
       clientBusinessId: "cliente-business-123",
@@ -593,9 +601,55 @@ describe("Instagram Unified Login", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const response = await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
-    expect(response.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_exchange");
+    expect(response.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_sem_conta");
     expect(await env.t.run((ctx) => ctx.db.query("integrations").collect())).toEqual([]);
     expect(await env.t.run((ctx) => ctx.db.query("oauthAccounts").collect())).toEqual([]);
+  });
+
+  it("não escolhe a primeira conta quando o cliente compartilha mais de uma", async () => {
+    const env = await setup();
+    await enableUnified();
+    const { state } = await startState(env);
+    const fetchMock = vi.fn(async (input: unknown) => {
+      const href = typeof input === "string" ? input : input instanceof URL ? input.toString() : (input as Request).url;
+      if (href.startsWith("https://graph.facebook.com/v27.0/oauth/access_token?")) {
+        return jsonResponse({ access_token: "EAA_UNIFIED_TOKEN_1234", token_type: "bearer" });
+      }
+      if (href.startsWith("https://graph.facebook.com/v27.0/me/assigned_instagram_accounts?")) {
+        return jsonResponse({ data: [{ id: "17841400000000093", username: "conta_a" }, { id: "17841400000000094", username: "conta_b" }] });
+      }
+      throw new Error(`fetch inesperado: ${href}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
+    expect(response.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_varias_contas");
+    expect(await env.t.run((ctx) => ctx.db.query("integrations").collect())).toEqual([]);
+    expect(await env.t.run((ctx) => ctx.db.query("oauthAccounts").collect())).toEqual([]);
+  });
+
+  it("token Unified com validade expirada vira erro acionável em vez de parecer saudável", async () => {
+    const env = await setup();
+    await enableUnified();
+    const { state } = await startState(env);
+    const fetchMock = vi.fn();
+    mockUnifiedExchange(fetchMock);
+    vi.stubGlobal("fetch", fetchMock);
+    await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
+    await env.t.run(async (ctx) => {
+      const account = await ctx.db.query("oauthAccounts").first();
+      await ctx.db.patch(account!._id, { tokenExpiresAt: Date.now() - 1000 });
+    });
+
+    await env.t.action(internal.oauth.refreshAll, {});
+    const integration = await env.t.run(async (ctx) =>
+      ctx.db
+        .query("integrations")
+        .withIndex("by_business_provider", (q) => q.eq("businessId", env.ids.businessId).eq("provider", "instagram"))
+        .unique(),
+    );
+    expect(integration?.status).toBe("erro");
+    expect(integration?.lastError).toContain("Reconecte a conta");
   });
 
   it("não entra no fluxo de renovação do Instagram Login legado", async () => {

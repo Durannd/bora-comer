@@ -15,11 +15,11 @@ import {
   DevnetNotice,
   ItemVisual,
   MobileOrderBar,
-  availabilityLabel,
   formatBrl,
   isPurchasable,
   stockText,
   StoreOperations,
+  StoreLogo,
   type StorefrontController,
   type TemplateProps,
 } from "./sf-shared";
@@ -94,7 +94,7 @@ function CartaoVitrine({ item, controller, checkoutEnabled }: { item: PublicCata
 
   if (!canBuy) {
     return (
-      <div className={cn(vitrine.cartao, vitrine.cartaoParado)} role="group" aria-label={`${item.name}, ${(status ?? availabilityLabel(item)).toLowerCase()}`}>
+      <div className={cn(vitrine.cartao, vitrine.cartaoParado)}>
         {conteudo}
       </div>
     );
@@ -135,6 +135,7 @@ export function TemplateVitrine({ store, controller, motion, checkoutEnabled }: 
         <div className={vitrine.heroiGranulado} aria-hidden="true" />
         <div className={vitrine.heroiVinho} aria-hidden="true" />
         <div className={vitrine.heroiConteudo}>
+          <StoreLogo store={store} className={vitrine.heroiLogo} />
           <span className={vitrine.heroiSelo}>
             <span className={vitrine.heroiSeloPonto} aria-hidden="true" />
             <span className={vitrine.heroiSeloTexto}>{store.business.niche ?? hours ?? "vitrine da loja"}</span>
@@ -157,6 +158,7 @@ export function TemplateVitrine({ store, controller, motion, checkoutEnabled }: 
         <div className={sharedStyles.chatReset} id="conversa">
           <BuyerChat
             slug={store.business.slug}
+            preview={store.preview}
             itemId={controller.selected?.id}
             defaultOpen={!checkoutEnabled}
             title={checkoutEnabled ? undefined : "Fale com a loja"}

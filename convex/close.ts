@@ -6,7 +6,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { brandKitOf } from "./lib/contracts/brand";
-import { brDay } from "./lib/clicks";
+import { brDay, safeEqual } from "./lib/clicks";
 import { hashLinkCode, isLinkCodeShape, LINK_CODE_TTL_MS, newLinkCode } from "./lib/messaging/telegram";
 import { assessPaymentMarket, paymentPriceBrl } from "./lib/coingecko";
 import { cronsDisabled } from "./lib/crons";
@@ -45,6 +45,7 @@ const MAX_PUBLIC_CHECKOUTS_PER_BUSINESS_HOUR = 60;
 const MAX_PUBLIC_OPEN_CHECKOUTS_PER_ITEM = 8;
 const MAX_QTY = 20;
 const MAX_WALLET_LINKS_PER_HOUR = 5;
+const STORE_PREVIEW_TTL_MS = 24 * 60 * 60 * 1000;
 const CODE_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 type OrderInput = {
@@ -411,6 +412,24 @@ export const disconnectWallet = tenantMutation({
   },
 });
 
+/** Link temporário para o dono ver a vitrine antes de abrir ao público. Geração nova substitui a anterior. */
+export const createStorePreviewLink = tenantMutation({
+  perm: "catalogo_editar",
+  args: {},
+  handler: async (ctx, { businessId }) => {
+    const token = newLinkCode();
+    const expiresAt = Date.now() + STORE_PREVIEW_TTL_MS;
+    const slug = ctx.tenant.business.storeSlug ?? ctx.tenant.business.slug;
+    const collision = await ctx.db
+      .query("businesses")
+      .withIndex("by_store_slug", (q) => q.eq("storeSlug", slug))
+      .first();
+    if (collision && collision._id !== businessId) throw new ConvexError("Este endereço público já está em uso.");
+    await ctx.db.patch(businessId, { storePreviewTokenHash: hashLinkCode(token), storePreviewExpiresAt: expiresAt, storeSlug: slug });
+    return { token, expiresAt };
+  },
+});
+
 export const saveStoreMode = tenantMutation({
   perm: "catalogo_editar",
   args: { mode: storeModeValidator },
@@ -719,10 +738,18 @@ export const stats = tenantQuery({
 // ---------- Consultas internas públicas seguras ----------
 
 export const publicStore = internalQuery({
-  args: { slug: v.string() },
-  handler: async (ctx, { slug }) => {
+  args: { slug: v.string(), previewToken: v.optional(v.string()) },
+  handler: async (ctx, { slug, previewToken }) => {
     const business = await businessByStoreSlug(ctx.db, slug);
-    if (!business?.storeActive) return null;
+    if (!business) return null;
+    const previewValid = Boolean(
+      business.storePreviewTokenHash &&
+        business.storePreviewExpiresAt !== undefined &&
+        business.storePreviewExpiresAt > Date.now() &&
+        isLinkCodeShape(previewToken) &&
+        safeEqual(hashLinkCode(previewToken), business.storePreviewTokenHash),
+    );
+    if (!business.storeActive && !previewValid) return null;
     const items = await ctx.db
       .query("catalogItems")
       .withIndex("by_business_active", (q) => q.eq("businessId", business._id).eq("active", true))
@@ -756,6 +783,7 @@ export const publicStore = internalQuery({
       checkoutEnabled: checkoutEnabledFor(business),
       operations: operationsFacts(knowledge, business),
       payment: { token: business.salesWallet?.token ?? "USDC", cluster: business.salesWallet?.cluster ?? "devnet" },
+      ...(previewValid ? { preview: true } : {}),
     };
   },
 });

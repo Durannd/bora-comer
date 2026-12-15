@@ -17,7 +17,6 @@ import {
   MobileOrderBar,
   StoreLogo,
   StoreOperations,
-  availabilityLabel,
   formatBrl,
   isPurchasable,
   stockText,
@@ -81,7 +80,7 @@ function CartaoBalcao({ item, controller, checkoutEnabled }: { item: PublicCatal
 
   if (!canBuy) {
     return (
-      <div className={cn(balcao.cartao, balcao.cartaoParado)} role="group" aria-label={`${item.name}, ${(statusLabel(item) ?? availabilityLabel(item)).toLowerCase()}`}>
+      <div className={cn(balcao.cartao, balcao.cartaoParado)}>
         {conteudo}
       </div>
     );
@@ -142,7 +141,6 @@ export function TemplateBalcao({ store, controller, motion, checkoutEnabled }: T
           </div>
           <span className={balcao.topoSelo}>
             {checkoutEnabled ? "pedido online" : "catálogo"}
-            {checkoutEnabled && store.payment.cluster === "devnet" ? " · teste" : ""}
           </span>
         </div>
       </header>
@@ -162,6 +160,7 @@ export function TemplateBalcao({ store, controller, motion, checkoutEnabled }: T
         <div className={cn(balcao.chatSlot, sharedStyles.chatReset)} id="conversa">
           <BuyerChat
             slug={store.business.slug}
+            preview={store.preview}
             itemId={controller.selected?.id}
             defaultOpen={!checkoutEnabled}
             title={checkoutEnabled ? undefined : "Fale com a loja"}

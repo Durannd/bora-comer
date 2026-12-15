@@ -3,14 +3,17 @@
 import { useMutation, useQuery } from "convex/react";
 import { Check, ExternalLink, Loader2 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
+import { RoleNote } from "@/components/app/role-note";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { DEFAULT_BRAND_COLORS } from "@/convex/lib/contracts/brand";
+import { useCan } from "@/hooks/use-business";
 import type { StorefrontMotion, StorefrontTemplate } from "@/convex/lib/storefront";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -84,10 +87,14 @@ function MiniTemplate({ template, colors }: { template: StorefrontTemplate; colo
 
 /** Escolha visual da vitrine pública. Cores, fontes e logo continuam centralizados na Identidade da Casa. */
 export function StorefrontAppearance({ businessId }: { businessId: Id<"businesses"> }) {
+  const router = useRouter();
   const settings = useQuery(api.close.settings, { businessId });
   const brand = useQuery(api.brand.get, { businessId });
   const saveTheme = useMutation(api.close.saveStoreTheme);
+  const createPreview = useMutation(api.close.createStorePreviewLink);
+  const canEdit = useCan("catalogo_editar");
   const [saving, setSaving] = useState<string | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
 
   if (settings === undefined || brand === undefined) {
     return (
@@ -98,6 +105,7 @@ export function StorefrontAppearance({ businessId }: { businessId: Id<"businesse
   }
 
   const theme = settings.store.theme;
+  const storeSlug = settings.store.slug;
   const colors = { ...DEFAULT_BRAND_COLORS, ...(brand?.kit?.colors ?? {}) };
 
   async function choose(part: { template?: StorefrontTemplate; motion?: StorefrontMotion }) {
@@ -115,17 +123,37 @@ export function StorefrontAppearance({ businessId }: { businessId: Id<"businesse
     }
   }
 
+  async function openPreview() {
+    const previewWindow = window.open("", "_blank");
+    setPreviewBusy(true);
+    try {
+      const created = await createPreview({ businessId });
+      const url = `${window.location.origin}/loja/${encodeURIComponent(storeSlug)}?previa=${encodeURIComponent(created.token)}`;
+      if (previewWindow) previewWindow.location.href = url;
+      else router.push(new URL(url).pathname + new URL(url).search);
+    } catch (error) {
+      previewWindow?.close();
+      toast.error(errorMessage(error, "Não foi possível abrir a prévia agora."));
+    } finally {
+      setPreviewBusy(false);
+    }
+  }
+
   return (
     <Section
       title="Aparência da vitrine"
       hint="Escolha o formato e o movimento. As cores, fontes e logo entram automaticamente pela Identidade da Casa."
       action={
         <div className="flex flex-wrap gap-2">
-          {settings.store.active && (
+          {settings.store.active ? (
             <Button asChild variant="outline" size="sm">
-              <Link href={`/loja/${encodeURIComponent(settings.store.slug)}`} target="_blank">
+              <Link href={`/loja/${encodeURIComponent(storeSlug)}`} target="_blank">
                 <ExternalLink /> Ver vitrine
               </Link>
+            </Button>
+          ) : (
+            <Button variant="outline" size="sm" disabled={previewBusy || !canEdit} onClick={() => void openPreview()}>
+              {previewBusy ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <ExternalLink />} Ver prévia
             </Button>
           )}
           <Button asChild variant="outline" size="sm">
@@ -135,6 +163,7 @@ export function StorefrontAppearance({ businessId }: { businessId: Id<"businesse
       }
     >
       <div className="grid gap-5">
+        {!canEdit && <RoleNote cap="catalogo_editar" />}
         <div>
           <p className="mb-3 text-sm font-medium">Formato</p>
           <div className="grid gap-3 md:grid-cols-3">
@@ -146,7 +175,7 @@ export function StorefrontAppearance({ businessId }: { businessId: Id<"businesse
                   key={item.id}
                   type="button"
                   aria-pressed={active}
-                  disabled={saving !== null}
+                  disabled={saving !== null || !canEdit}
                   onClick={() => void choose({ template: item.id })}
                   className={cn(
                     "rounded-2xl border p-3 text-left transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 disabled:hover:shadow-none motion-reduce:transition-none motion-reduce:hover:translate-y-0",
@@ -176,7 +205,7 @@ export function StorefrontAppearance({ businessId }: { businessId: Id<"businesse
                   key={item.id}
                   type="button"
                   aria-pressed={active}
-                  disabled={saving !== null}
+                  disabled={saving !== null || !canEdit}
                   onClick={() => void choose({ motion: item.id })}
                   className={cn(
                     "min-h-11 rounded-xl border px-3 py-2 text-left transition focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60",
@@ -193,7 +222,7 @@ export function StorefrontAppearance({ businessId }: { businessId: Id<"businesse
             })}
           </div>
           <p className="text-muted-foreground mt-3 text-xs">
-            A prévia pública usa essas escolhas com a sua marca. Movimento é reduzido automaticamente para quem prefere menos animação no celular ou computador.
+            A vitrine usa essas escolhas com a sua marca. Antes de abrir, use “Ver prévia” para conferir sem expor o link. Movimento é reduzido automaticamente para quem prefere menos animação.
           </p>
         </div>
       </div>

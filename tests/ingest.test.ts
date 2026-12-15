@@ -189,6 +189,8 @@ describe("conferência do perfil achado pela busca", () => {
     expect(namesMatch("Bora Comer Hamburgueria", "Bora Comer")).toBe(true);
     expect(namesMatch("BORÁ COMER", "bora comer")).toBe(true);
     expect(namesMatch("Bora Bora Sushi", "Bora Comer")).toBe(false);
+    expect(namesMatch("Grill House da Esquina", "Grill")).toBe(false);
+    expect(namesMatch("Grill", "Grill House da Esquina")).toBe(false);
     expect(namesMatch("", "Bora Comer")).toBe(false);
   });
 });

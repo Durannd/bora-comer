@@ -33,14 +33,6 @@ export function FirstSteps({ business }: { business: Doc<"businesses"> }) {
 
   const steps: Step[] = [
     {
-      key: "instagram",
-      done: Boolean(instagram?.connected),
-      href: "/configuracoes#integracoes",
-      icon: AtSign,
-      title: "Conectar o Instagram",
-      why: "Para ver como os posts estão indo e publicar com um toque.",
-    },
-    {
       key: "fotos",
       done: media.total > 0,
       href: "/estudio",
@@ -57,6 +49,14 @@ export function FirstSteps({ business }: { business: Doc<"businesses"> }) {
       why: "Escolha vender online ou só mostrar cardápio, horário e contato.",
     },
     {
+      key: "instagram",
+      done: Boolean(instagram?.connected),
+      href: "/configuracoes#integracoes",
+      icon: AtSign,
+      title: "Conectar o Instagram",
+      why: "Para ver como os posts estão indo e publicar com um toque.",
+    },
+    {
       key: "chat",
       done: chat.linked || chat.hasWhatsapp,
       href: "/configuracoes#publicacao",
@@ -65,6 +65,7 @@ export function FirstSteps({ business }: { business: Doc<"businesses"> }) {
       why: "Receba avisos e aprove posts direto do celular. Se o WhatsApp já estiver ligado, ele continua valendo.",
     },
   ];
+
   const pending = steps.filter((s) => !s.done);
   if (!pending.length) return null;
 

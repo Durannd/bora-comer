@@ -130,6 +130,7 @@ export function TemplateEditorial({ store, controller, motion, checkoutEnabled }
         <div className={cn(editorial.chatSlot, sharedStyles.chatReset)} id="conversa">
           <BuyerChat
             slug={store.business.slug}
+            preview={store.preview}
             itemId={controller.selected?.id}
             defaultOpen={!checkoutEnabled}
             title={checkoutEnabled ? undefined : "Fale com a loja"}
@@ -147,7 +148,7 @@ export function TemplateEditorial({ store, controller, motion, checkoutEnabled }
           groups.map((group) => (
             <section key={group.category ?? "sem-categoria"} className={editorial.secao} aria-label={group.category ?? undefined}>
               {multipleGroups && (
-                <h3 className={editorial.secaoTitulo} style={{ "--i": stagger } as CSSProperties}>
+                <h3 className={editorial.secaoTitulo} style={{ "--i": Math.min(stagger++, 8) } as CSSProperties}>
                   {group.category ?? "Outros"}
                 </h3>
               )}
@@ -174,7 +175,6 @@ export function TemplateEditorial({ store, controller, motion, checkoutEnabled }
         {checkoutEnabled && (
           <p className={editorial.rodapeMenu}>
             Pagamento online na hora do pedido.
-            {store.payment.cluster === "devnet" ? " Ambiente de teste, sem dinheiro real." : ""}
           </p>
         )}
       </div>

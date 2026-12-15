@@ -106,6 +106,31 @@ describe("Ravi Close backend", () => {
     await expect(t.mutation(internal.close.insertPublicOrder, { slug: "loja-b", itemId: publicId, quantity: 1 })).rejects.toThrow(/não fecha pedido online/i);
   });
 
+  it("prévia temporária abre loja fechada só com token válido e rotação invalida o anterior", async () => {
+    const { t, ids, as } = await setup();
+    const owner = as(ids.userB);
+    await owner.mutation(api.close.setStoreActive, { businessId: ids.bizB, active: false });
+    // Negócio que nunca abriu a loja pode ainda não ter storeSlug persistido: a prévia usa o slug interno e reserva o endereço.
+    await t.run(async (ctx) => ctx.db.patch(ids.bizB, { storeSlug: undefined }));
+    expect(await t.query(internal.close.publicStore, { slug: "b" })).toBeNull();
+    expect(await t.query(internal.close.publicStore, { slug: "b", previewToken: "x".repeat(32) })).toBeNull();
+
+    const first = await owner.mutation(api.close.createStorePreviewLink, { businessId: ids.bizB });
+    expect(first.token).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(first.expiresAt).toBeGreaterThan(Date.now() + 23 * 60 * 60 * 1000);
+    const preview = await t.query(internal.close.publicStore, { slug: "b", previewToken: first.token });
+    expect(preview).toMatchObject({ preview: true, checkoutEnabled: false });
+    expect(preview?.business.slug).toBe("b");
+    expect((await t.run(async (ctx) => ctx.db.get(ids.bizB)))?.storeSlug).toBe("b");
+
+    const second = await owner.mutation(api.close.createStorePreviewLink, { businessId: ids.bizB });
+    expect(await t.query(internal.close.publicStore, { slug: "b", previewToken: first.token })).toBeNull();
+    expect((await t.query(internal.close.publicStore, { slug: "b", previewToken: second.token }))?.preview).toBe(true);
+
+    await t.run(async (ctx) => ctx.db.patch(ids.bizB, { storePreviewExpiresAt: Date.now() - 1 }));
+    expect(await t.query(internal.close.publicStore, { slug: "b", previewToken: second.token })).toBeNull();
+  });
+
   it("desconectar carteira não fecha vitrine sem cobrança", async () => {
     const { ids, as } = await setup();
     const owner = as(ids.userA);

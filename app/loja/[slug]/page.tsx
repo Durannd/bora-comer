@@ -10,17 +10,24 @@ export const dynamic = "force-dynamic";
 type StoreLoad = { store: PublicStore | null; failed: boolean };
 
 // Uma leitura por request: generateMetadata e a página dividem o mesmo resultado sem chamar o Convex duas vezes.
-const loadStore = cache(async (slug: string): Promise<StoreLoad> => {
+const loadStore = cache(async (slug: string, previewToken?: string): Promise<StoreLoad> => {
   try {
-    return { store: await closeGet<PublicStore | null>(`/close/store?slug=${encodeURIComponent(slug)}`), failed: false };
+    const preview = previewToken ? `&previa=${encodeURIComponent(previewToken)}` : "";
+    return { store: await closeGet<PublicStore | null>(`/close/store?slug=${encodeURIComponent(slug)}${preview}`), failed: false };
   } catch {
     return { store: null, failed: true };
   }
 });
 
-export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
-  const { slug } = await params;
-  const { store } = await loadStore(slug);
+type LojaSearchParams = Promise<{ previa?: string | string[] }>;
+
+function previewParam(query: { previa?: string | string[] }): string | undefined {
+  return typeof query.previa === "string" ? query.previa.slice(0, 64) : undefined;
+}
+
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: LojaSearchParams }): Promise<Metadata> {
+  const [{ slug }, query] = await Promise.all([params, searchParams]);
+  const { store } = await loadStore(slug, previewParam(query));
   if (!validStore(store)) return { title: "Vitrine", robots: { index: false, follow: false } };
   const sells = store.checkoutEnabled !== false;
   return {
@@ -122,6 +129,7 @@ function validStore(store: PublicStore | null): store is PublicStore {
       validOperations(store) &&
       (!store.mode || store.mode === "venda" || store.mode === "vitrine") &&
       (store.checkoutEnabled === undefined || typeof store.checkoutEnabled === "boolean") &&
+      (store.preview === undefined || typeof store.preview === "boolean") &&
       (store.payment?.token === "SOL" || store.payment?.token === "USDC") &&
       (store.payment?.cluster === "mainnet" || store.payment?.cluster === "devnet"),
   );
@@ -141,9 +149,16 @@ function StoreUnavailable() {
   );
 }
 
-export default async function LojaPage({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params;
-  const { store, failed } = await loadStore(slug);
+export default async function LojaPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: LojaSearchParams;
+}) {
+  const [{ slug }, query] = await Promise.all([params, searchParams]);
+  const previewToken = previewParam(query);
+  const { store, failed } = await loadStore(slug, previewToken);
 
   if (failed) return <StoreUnavailable />;
   if (!store) notFound();

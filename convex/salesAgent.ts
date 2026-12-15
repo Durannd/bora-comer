@@ -237,6 +237,7 @@ export function needsDeterministicAnswer(question: string): boolean {
     /(endereco|entrega|delivery|prazo|troca|devolucao|cancelamento|horario|horas|telefone|estacionamento|contato|whatsapp|site)/.test(q) ||
     /(cardapio|menu|promocao|oferta|desconto|historia|diferencial)/.test(q) ||
     /(pix|cartao|credito|debito|forma de pagamento|formas de pagamento|dinheiro)/.test(q) ||
+    /(?:^|\s)(preco|valor|custa|quanto|tem|disponivel|acabou|estoque|ainda|volta|voltar|reposicao|repor|previsao|chega|chegada)(?=\s|$)/.test(q) ||
     /(quero comprar|como compro|como faco para comprar|como comprar|como pago|fechar pedido|finalizar|checkout|pagamento)/.test(q)
   );
 }

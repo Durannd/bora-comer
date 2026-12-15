@@ -67,8 +67,16 @@ describe("fatos operacionais públicos do agente comprador", () => {
     expect(fallbackAnswer("qual a história de vocês?", [...items], "Bora Comer", undefined, facts)).toContain("família curitibana");
   });
 
+  it("mantém disponibilidade fora do LLM e não inventa previsão de reposição", () => {
+    const question = "quero uma batata rústica, ainda tem?";
+    expect(needsDeterministicAnswer(question)).toBe(true);
+    const answer = fallbackAnswer(question, [...items], "Bora Comer");
+    expect(answer).toMatch(/acabou/i);
+    expect(answer).not.toMatch(/previsão de reposição/i);
+  });
+
   it("mantém esses temas fora do LLM", () => {
-    for (const question of ["que horas vocês abrem?", "qual o cardápio?", "tem promoção?", "qual o WhatsApp?"]) {
+    for (const question of ["que horas vocês abrem?", "qual o cardápio?", "tem promoção?", "qual o WhatsApp?", "quando volta a batata?"]) {
       expect(needsDeterministicAnswer(question), question).toBe(true);
     }
   });

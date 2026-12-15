@@ -364,7 +364,14 @@ export function fallbackAnswer(question: string, items: CatalogFact[], businessN
   if (!items.length) return `Ainda não tenho o catálogo atualizado de ${businessName}. Posso anotar sua dúvida para o negócio responder.`;
 
   const asksPrice = /(?:^|\s)(preco|valor|custa|quanto)(?=\s|$)/.test(q);
-  const asksAvailability = /(?:^|\s)(tem|disponivel|acabou|estoque|ainda)(?=\s|$)/.test(q);
+  const asksAvailability = /(?:^|\s)(tem|disponivel|acabou|estoque|ainda|volta|voltou|reposicao|repoe|previsao)(?=\s|$)/.test(q);
+  const asksRestock = /(?:^|\s)(volta|voltou|reposicao|repoe|previsao)(?=\s|$)/.test(q);
+  if (mentioned && asksRestock) {
+    if (mentioned.availability === "disponivel" && mentioned.stockQuantity !== 0)
+      return `${mentioned.name} está disponível no catálogo atual; o valor cadastrado é ${priceFact(mentioned)}.`;
+    const state = mentioned.availability === "acabou" ? "consta como acabou" : mentioned.availability === "pausado" ? "está pausado" : "está sem estoque";
+    return `${mentioned.name} ${state} no catálogo atual, sem previsão confirmada de reposição. Posso ajudar com outro item disponível se você quiser.`;
+  }
   if (mentioned && (asksPrice || asksAvailability)) {
     const state = itemState(mentioned);
     const stock = mentioned.stockQuantity === 0 ? ", sem estoque" : mentioned.stockQuantity !== undefined ? `, com estoque ${mentioned.stockQuantity}` : "";

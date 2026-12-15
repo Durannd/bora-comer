@@ -24,6 +24,14 @@ describe("fallback factual do agente comprador", () => {
     expect(answer).toContain("disponível");
   });
 
+  it("responde reposição sem inventar previsão e sem trocar o item", () => {
+    const answer = fallbackAnswer("quando volta o burger vegetariano?", [...items], "Bora Comer");
+    expect(answer).toContain("Burger vegetariano");
+    expect(answer).toContain("acabou");
+    expect(answer).toMatch(/sem previsão confirmada|não tenho previsão/i);
+    expect(answer).not.toContain("Burger de costela está");
+  });
+
   it("não escolhe arbitrariamente quando a menção é ambígua", () => {
     const answer = fallbackAnswer("quanto custa o burger?", [...items], "Bora Comer");
     expect(answer).toContain("Não entendi a qual item");

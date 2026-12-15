@@ -102,9 +102,9 @@ A chave Demo foi suficiente para rodar o fluxo em produção e o endpoint onchai
 
 ## X post
 
-Versão principal, abaixo de 280 caracteres mesmo com um link encurtado pelo X:
+Versão principal, com espaço suficiente para um link encurtado pelo X:
 
-> Built Ravi Close for the Long Tail Hackathon: an agentic commerce loop. Marketing brings buyers; web/Telegram agents turn “I want 2” into Solana Pay orders; CoinGecko controls quote risk; revenue guides the next post. Non-custodial. @coingecko_api @superteam
+> Built Ravi Close for the Long Tail Hackathon: web/Telegram agents turn “I want 2” into Solana Pay orders. CoinGecko controls quote risk; revenue guides the next post. Non-custodial. @coingecko_api @superteam
 
 Anexar o vídeo ou incluir o link do vídeo/demo no próprio post. Se passar do limite na interface, postar o link em reply.
 

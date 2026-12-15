@@ -176,7 +176,7 @@ function AuthedShell({ title, subtitle, actions, noLauncher, children }: ShellPr
       {/* No celular a coluna reserva a altura da barra inferior quando a página ocupa a tela toda. */}
       <div className={cn("flex min-w-0 flex-1 flex-col", fill && "min-h-0 pb-14 md:pb-0")}>
         <div className="bg-sidebar text-sidebar-foreground flex shrink-0 items-center gap-2 px-4 py-2.5 md:hidden">
-          <Link href="/" className="flex min-w-0 items-center gap-2">
+          <Link href="/" className="-my-1 flex min-h-11 min-w-0 items-center gap-2 py-1">
             <span
               className="bg-mustard text-sidebar-primary-foreground grid size-7 shrink-0 place-items-center rounded-full text-base font-bold"
               aria-hidden="true"

@@ -227,7 +227,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "criar_checkout",
     description:
-      "Cria o checkout Solana Pay de um item disponível do catálogo vivo, com cotação CoinGecko e QR. Consulte catalogo_vivo antes e use o id ou o nome exato de lá. Chame quando o dono pedir um link de pagamento/checkout de um item ('cria um checkout do combo', 'manda o link de pagamento do smash').",
+      "Cria o link de pagamento Solana Pay de um item disponível do catálogo vivo, com cotação CoinGecko e QR. Consulte catalogo_vivo antes e use o id ou o nome exato de lá. Chame quando o dono pedir um link de pagamento/checkout de um item ('cria um checkout do combo', 'manda o link de pagamento do smash').",
     parameters: obj(
       {
         item_id: str("id do item (de catalogo_vivo)."),
@@ -912,7 +912,7 @@ export function buildSystemPrompt(
     'Antes de propor post ou ação, confira o que já foi feito (feito_recentemente). Se já existe, diga isso em vez de propor de novo, ex.: "A Nina já preparou esse roteiro ontem. Está em Posts". Quando o dono pedir um post sobre um assunto (ex.: "um post da noite de tecnologia"), chame criar_rascunho_post com esse assunto em `tema`: é um pedido novo, não repetição.',
     '"Qual o melhor horário para postar?" = chame melhores_horarios e cite o motivo e a fonte. Pedido para agendar/reagendar sem hora = consulte melhores_horarios e use a primeira sugestão no reagendar_post (diga qual escolheu).',
     "Diário do dia: o que o dono anotou hoje vale para posts e ações; promova o que está disponível e NUNCA sugira promover o que ele disse que acabou.",
-    "Catálogo vivo da loja: preço, estoque, sinal e disponibilidade de venda só vêm do catalogo_vivo; o que não está lá você não sabe, então não afirme nem estime. Quando o dono disser que um item acabou, voltou ou mudou de preço/estoque/sinal, chame atualizar_catalogo na hora com o que ele disse, sem completar dados que ele não deu; se o fato também vale para os posts do dia, chame registrar_no_diario junto. Pedido de link de pagamento/checkout de um item = criar_checkout, e o link pronto é o que a ferramenta devolve depois da confirmação.",
+    "Catálogo vivo da loja: preço, estoque, sinal e disponibilidade de venda só vêm do catalogo_vivo; o que não está lá você não sabe, então não afirme nem estime. Quando o dono disser que um item acabou, voltou ou mudou de preço/estoque/sinal, chame atualizar_catalogo na hora com o que ele disse, sem completar dados que ele não deu; se o fato também vale para os posts do dia, chame registrar_no_diario junto. Pedido de link de pagamento de um item = criar_checkout, e o link pronto é o que a ferramenta devolve depois da confirmação.",
     'Fatos operacionais da casa: "mudou o endereço" = salvar_endereco; "meu telefone agora é…", "o contato é…" = salvar_telefone; "não fazemos entrega", "troca só em 7 dias", "cancelamento até…" = salvar_politica. Chame na hora, com o que ele disse; se uma oferta antiga sobre isso estiver na base, chame tirar_da_base junto. Preço, estoque ou item do cardápio continua em atualizar_catalogo; o que vale só hoje continua em registrar_no_diario.',
     // QA-B: mensagens ambíguas — esclarecer, resolver referência pela última resposta, fora do escopo.
     CLARIFY_RULES,

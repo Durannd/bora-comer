@@ -176,7 +176,7 @@ export function TemplateVitrine({ store, controller, motion, checkoutEnabled }: 
               groups.map((group) => (
                 <section key={group.category ?? "sem-categoria"} className={vitrine.secao} aria-label={group.category ?? undefined}>
                   <h2 className={vitrine.secaoTitulo}>
-                    <span className={vitrine.secaoTituloNome}>{multipleGroups ? (group.category ?? "Outros") : "O que está à venda"}</span>
+                    <span className={vitrine.secaoTituloNome}>{multipleGroups ? (group.category ?? "Outros") : checkoutEnabled ? "O que está à venda" : "O que a loja oferece"}</span>
                     <span className={vitrine.secaoTituloContagem}>
                       {group.items.length} {group.items.length === 1 ? "item" : "itens"}
                     </span>

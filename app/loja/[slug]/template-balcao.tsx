@@ -176,7 +176,7 @@ export function TemplateBalcao({ store, controller, motion, checkoutEnabled }: T
               <div>
                 <p className={balcao.catalogoSobre}>Catálogo atual</p>
                 <h2 id="catalogo-titulo" className={balcao.catalogoTitulo}>
-                  O que está à venda
+                  {checkoutEnabled ? "O que está à venda" : "O que a loja oferece"}
                 </h2>
               </div>
               <p className={balcao.catalogoContagem}>

@@ -1526,7 +1526,7 @@ async function describeWrite(
       const origem = s("origem").slice(0, 40) || "copiloto";
       const cents = cobranca === "sinal" ? item.depositCents! * quantidade : item.priceCents * quantidade;
       return {
-        label: `Criar checkout de ${quantidade} × “${short(item.name, 80)}” por ${formatBrl(cents)} em ${business.salesWallet.token ?? "USDC"} na Solana`,
+        label: `Criar link de pagamento de ${quantidade} × “${short(item.name, 80)}” por ${formatBrl(cents)} em ${business.salesWallet.token ?? "USDC"} na Solana`,
         args: { item_id: item._id, quantidade, cobranca, origem },
       };
     }
@@ -2153,7 +2153,7 @@ async function executeWrite(
         createdBy: userId,
       });
       const site = (process.env.APP_URL || process.env.SITE_URL || "").replace(/\/+$/, "");
-      return `checkout criado: ${site}/checkout/${order.code}; a cotação CoinGecko e o QR ficam prontos em instantes`;
+      return `link de pagamento criado: ${site}/checkout/${order.code}; a cotação CoinGecko e o QR ficam prontos em instantes`;
     }
     case "adicionar_ao_plano": {
       const run = (await ctx.db.get(args.medicao_id as Id<"visibilityRuns">))!;

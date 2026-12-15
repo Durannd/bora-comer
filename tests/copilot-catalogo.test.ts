@@ -80,7 +80,7 @@ describe("copiloto · catálogo vivo e checkout (Ravi Close)", () => {
     // 2) o cartão de checkout veio com o rótulo calculado no servidor (2 × R$ 32,00).
     const card = msgs.find((m) => m.pendingAction?.tool === "criar_checkout");
     expect(card, "a resposta traz o cartão de checkout").toBeTruthy();
-    expect(card!.pendingAction!.label).toMatch(/Criar checkout de 2 × “Smash duplo” por R\$ 64,00/);
+    expect(card!.pendingAction!.label).toMatch(/Criar link de pagamento de 2 × “Smash duplo” por R\$ 64,00/);
 
     await as.mutation(api.copilot.confirmAction, { messageId: card!._id, accept: true });
     await w.drain();

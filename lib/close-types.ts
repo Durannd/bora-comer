@@ -105,6 +105,7 @@ export type PublicOrder = {
   quoteVolume24hUsd?: number;
   quoteReserveUsd?: number;
   quotePriceChange24hPct?: number;
+  quoteReferenceDeviationPct?: number;
   quoteMarketStatus?: "verificado" | "atencao" | "parcial";
   quoteMarketSummary?: string;
   signature?: string;

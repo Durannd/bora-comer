@@ -8,7 +8,7 @@ import { internalAction, internalMutation, internalQuery, type ActionCtx, type M
 import { brandKitOf } from "./lib/contracts/brand";
 import { brDay, safeEqual } from "./lib/clicks";
 import { hashLinkCode, isLinkCodeShape, LINK_CODE_TTL_MS, newLinkCode } from "./lib/messaging/telegram";
-import { assessPaymentMarket, paymentPriceBrl } from "./lib/coingecko";
+import { assessPaymentMarket, paymentPriceBrl, quoteTtlMsForMarket } from "./lib/coingecko";
 import { cronsDisabled } from "./lib/crons";
 import { cleanToken } from "./lib/funnel";
 import { ensureCatalogPublicIds } from "./catalog";
@@ -32,7 +32,6 @@ import { checkoutEnabledFor, storeModeOf, storeModeValidator, storeThemeOf, stor
 import { requireCatalogEditor, requireOwned, requireOwnedOptional, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
 
 const ORDER_TTL_MS = 20 * 60 * 1000;
-const QUOTE_TTL_MS = 10 * 60 * 1000;
 const PRICE_CACHE_MS = 45 * 1000;
 const VERIFY_INTERVAL_MS = 10 * 1000;
 // Spam de referência exige pagar taxa por transação falsa; 50 eleva bastante o custo sem transformar o cron em amplificador de RPC.
@@ -249,6 +248,7 @@ async function publicOrder(ctx: QueryCtx, order: Doc<"salesOrders">, business: D
     quoteVolume24hUsd: order.quoteVolume24hUsd,
     quoteReserveUsd: order.quoteReserveUsd,
     quotePriceChange24hPct: order.quotePriceChange24hPct,
+    quoteReferenceDeviationPct: order.quoteReferenceDeviationPct,
     quoteMarketStatus: order.quoteMarketStatus,
     quoteMarketSummary: order.quoteMarketSummary,
     signature: order.signature,
@@ -829,13 +829,14 @@ export const savePrice = internalMutation({
     volume24hUsd: v.optional(v.number()),
     reserveUsd: v.optional(v.number()),
     priceChange24hPct: v.optional(v.number()),
+    referenceDeviationPct: v.optional(v.number()),
   },
-  handler: async (ctx, { key, rate, usdRate, endpoint, sourceLabel, stale, marketAt, volume24hUsd, reserveUsd, priceChange24hPct }) => {
+  handler: async (ctx, { key, rate, usdRate, endpoint, sourceLabel, stale, marketAt, volume24hUsd, reserveUsd, priceChange24hPct, referenceDeviationPct }) => {
     const existing = await ctx.db
       .query("priceCache")
       .withIndex("by_key", (q) => q.eq("key", key))
       .first();
-    const patch = { rate, usdRate, endpoint, sourceLabel, stale: stale ?? false, marketAt, volume24hUsd, reserveUsd, priceChange24hPct, fetchedAt: Date.now() };
+    const patch = { rate, usdRate, endpoint, sourceLabel, stale: stale ?? false, marketAt, volume24hUsd, reserveUsd, priceChange24hPct, referenceDeviationPct, fetchedAt: Date.now() };
     if (existing) await ctx.db.patch(existing._id, patch);
     else await ctx.db.insert("priceCache", { key, ...patch });
   },
@@ -857,6 +858,7 @@ export const patchQuote = internalMutation({
     quoteVolume24hUsd: v.optional(v.number()),
     quoteReserveUsd: v.optional(v.number()),
     quotePriceChange24hPct: v.optional(v.number()),
+    quoteReferenceDeviationPct: v.optional(v.number()),
     quoteMarketStatus: v.optional(v.union(v.literal("verificado"), v.literal("atencao"), v.literal("parcial"))),
     quoteMarketSummary: v.optional(v.string()),
     paymentUrl: v.optional(v.string()),
@@ -892,6 +894,7 @@ async function priceFor(ctx: ActionCtx, token: PaymentToken) {
       volume24hUsd: fresh.volume24hUsd,
       reserveUsd: fresh.reserveUsd,
       priceChange24hPct: fresh.priceChange24hPct,
+      referenceDeviationPct: fresh.referenceDeviationPct,
     };
   try {
     const price = await paymentPriceBrl(id === "solana" ? "SOL" : "USDC");
@@ -907,6 +910,7 @@ async function priceFor(ctx: ActionCtx, token: PaymentToken) {
       volume24hUsd: price.volume24hUsd,
       reserveUsd: price.reserveUsd,
       priceChange24hPct: price.priceChange24hPct,
+      referenceDeviationPct: price.referenceDeviationPct,
     });
     return {
       rate: price.rate,
@@ -917,6 +921,7 @@ async function priceFor(ctx: ActionCtx, token: PaymentToken) {
       volume24hUsd: price.volume24hUsd,
       reserveUsd: price.reserveUsd,
       priceChange24hPct: price.priceChange24hPct,
+      referenceDeviationPct: price.referenceDeviationPct,
     };
   } catch (error) {
     // Fallback curto e explícito no recibo; cache velho demais nunca vira cotação silenciosa.
@@ -930,6 +935,7 @@ async function priceFor(ctx: ActionCtx, token: PaymentToken) {
         volume24hUsd: cached.volume24hUsd,
         reserveUsd: cached.reserveUsd,
         priceChange24hPct: cached.priceChange24hPct,
+        referenceDeviationPct: cached.referenceDeviationPct,
       };
     throw error;
   }
@@ -944,6 +950,7 @@ export const quoteOrder = internalAction({
     try {
       const price = await priceFor(ctx, order.paymentToken);
       const market = assessPaymentMarket(order.paymentToken, price);
+      const quoteTtlMs = quoteTtlMsForMarket(market);
       const amountToken = tokenAmountForCents(order.chargeCents, price.rate, paymentDecimals(order.paymentToken));
       const now = Date.now();
       const paymentUrl = solanaPayUrl({
@@ -960,10 +967,10 @@ export const quoteOrder = internalAction({
         amountToken,
         quoteBrlPerToken: price.rate,
         quoteAt: now,
-        quoteExpiresAt: now + QUOTE_TTL_MS,
+        quoteExpiresAt: now + quoteTtlMs,
         // A validade real do pedido passa a ser a da cotação. Sem isso o comprador poderia
         // segurar o pagamento até o fim da janela de 20 min usando um preço já vencido.
-        expiresAt: Math.min(order.expiresAt, now + QUOTE_TTL_MS),
+        expiresAt: Math.min(order.expiresAt, now + quoteTtlMs),
         quoteSource: price.sourceLabel,
         quoteEndpoint: price.endpoint,
         quoteStale: price.stale,
@@ -971,6 +978,7 @@ export const quoteOrder = internalAction({
         quoteVolume24hUsd: price.volume24hUsd,
         quoteReserveUsd: price.reserveUsd,
         quotePriceChange24hPct: price.priceChange24hPct,
+        quoteReferenceDeviationPct: price.referenceDeviationPct,
         quoteMarketStatus: market.status,
         quoteMarketSummary: market.summary,
         paymentUrl,

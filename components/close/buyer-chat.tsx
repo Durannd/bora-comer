@@ -140,6 +140,8 @@ type BuyerChatProps = {
   description?: string;
   summary?: string;
   defaultOpen?: boolean;
+  /** false: painel sempre aberto, sem o sanfona do <details> — usado na página dedicada do agente. */
+  collapsible?: boolean;
   /** Prévia do dono: mantém o visual do bloco sem criar conversa nem pedido. */
   preview?: boolean;
   className?: string;
@@ -158,6 +160,7 @@ export function BuyerChat({
   description = "Responde com o catálogo atual. O pedido só é criado depois da sua confirmação.",
   summary = "Pergunte sobre o catálogo ou diga item e quantidade para montar o pedido.",
   defaultOpen = false,
+  collapsible = true,
   preview = false,
   className,
 }: BuyerChatProps) {
@@ -305,19 +308,19 @@ export function BuyerChat({
     }
   }
 
-  return (
-    <details open={defaultOpen} className={cn("group overflow-hidden rounded-3xl border bg-card shadow-sm open:shadow-md", className)}>
-      <summary className="flex cursor-pointer list-none items-center gap-3 p-4 select-none focus-visible:ring-2 focus-visible:ring-ember/50 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
-        <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-ember-soft text-ember" aria-hidden="true">
-          <MessageCircle className="size-5" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block font-medium">{title}</span>
-          <span className="text-muted-foreground mt-0.5 block text-xs leading-relaxed">{summary}</span>
-        </span>
-        <ChevronDown className="text-muted-foreground size-4 shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
-      </summary>
+  const heading = (
+    <>
+      <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-ember-soft text-ember" aria-hidden="true">
+        <MessageCircle className="size-5" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium">{title}</span>
+        <span className="text-muted-foreground mt-0.5 block text-xs leading-relaxed">{summary}</span>
+      </span>
+    </>
+  );
 
+  const body = (
       <div className="border-t px-4 py-4">
         <p className="rounded-2xl bg-secondary/70 px-3 py-2 text-xs leading-relaxed text-muted-foreground">{description}</p>
         <noscript>
@@ -435,6 +438,25 @@ export function BuyerChat({
           </Button>
         </form>
       </div>
+  );
+
+  if (!collapsible) {
+    return (
+      <section className={cn("overflow-hidden rounded-3xl border bg-card shadow-sm", className)} aria-label={title}>
+        <div className="flex items-center gap-3 p-4">{heading}</div>
+        {body}
+      </section>
+    );
+  }
+
+  return (
+    <details open={defaultOpen} className={cn("group overflow-hidden rounded-3xl border bg-card shadow-sm open:shadow-md", className)}>
+      <summary className="flex cursor-pointer list-none items-center gap-3 p-4 select-none focus-visible:ring-2 focus-visible:ring-ember/50 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+        {heading}
+        <ChevronDown className="text-muted-foreground size-4 shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+      </summary>
+
+      {body}
     </details>
   );
 }

@@ -9,9 +9,10 @@
 - **Tagline:** an agent that turns conversation and marketing into an order, Solana payment and attributed revenue.
 - **Projeto existente?** Sim. A feature nova construída a partir de 1º/12/2026 é o **Ravi Close**: catálogo vivo, agente comprador, vitrine pública, checkout Solana Pay, cotação CoinGecko, confirmação onchain, recibo e painel de atribuição.
 - **Repositório:** https://github.com/Durannd/bora-comer — branch `main` publicada com o Ravi Close e a rodada final de QA/hardening.
-- **App/demo:** https://ravi-social.vercel.app — vitrine direta: https://ravi-social.vercel.app/loja/bora-comer
+- **X handles do time:** PREENCHER antes de enviar
+- **App/demo:** https://ravi-social.vercel.app — agente direto: https://ravi-social.vercel.app/agente/bora-comer — vitrine direta: https://ravi-social.vercel.app/loja/bora-comer
 - **Vídeo:** `docs/hackathon/ravi-close-demo.mp4` (93s, sem áudio, com legendas em inglês). Subir em YouTube/Loom/X e colar o link público.
-- **Prova onchain devnet:** https://explorer.solana.com/tx/5UE8xb8SSHr5GbvSE4qZBdhvP7bBRGWSTrD7jyrwmqH88CAyPAQVdeJcy4kw9ZRTj4A5xjpHtEPLgNXWM27711WW?cluster=devnet — pagamento real de teste validado pelo backend antes de marcar o pedido como pago. Recibo público: https://ravi-social.vercel.app/checkout/tjo4islPKUL4nnem
+- **Prova onchain devnet:** https://explorer.solana.com/tx/35ChiMwnQWpj8ZCfwjXdiT5qQ9K2gdLDtc9DsLdim1jb5B2JhCjR2hA5NsQ7mqLZpWyWDb5EdpgPstmWEWTyCwYo?cluster=devnet — venda iniciada pela conversa (“quero 2 molhos”), validada pelo backend antes de marcar o pedido como pago. Recibo público: https://ravi-social.vercel.app/checkout/5TnpA2mVGjE9fF00
 - **Validação da jornada em produção:** checkout `tjo4islPKUL4nnem` → 0,015751458 SOL em devnet → status `pago`; estoque caiu de 37 para 36. A cotação veio da chave Demo da CoinGecko no endpoint onchain simples: 1 SOL ≈ R$ 317,43; liquidez ≈ US$ 15,6 bi; volume 24h ≈ US$ 1,66 bi; variação 24h ≈ -4,76%; market check `verificado`. Também já foi validado o fluxo conversacional “quero 2 molhos” → cartão do agente → checkout `5TnpA2mVGjE9fF00` → pagamento devnet → venda no canal `conversa`.
 
 ## Short answer for “what does it do?”
@@ -40,8 +41,8 @@ Arquivos principais: `convex/lib/solana.ts`, `convex/close.ts`, `app/checkout/[c
 CoinGecko API is the market-data and risk layer behind every checkout, not a decorative integration:
 
 - the flow prefers `onchain/simple/networks/solana/token_price/{address}` for wrapped SOL/USDC prices in Solana pools, requesting liquidity/reserve, 24h volume and 24h price movement;
-- checkout turns those facts into a deterministic market check: incomplete market depth is labeled partial, weak liquidity/volume or high 24h movement is labeled attention, and healthy quotes are labeled verified;
-- `simple/price` in `solana,usd-coin` with `usd,brl` provides the BRL reference rate and fallback; when the public API is saturated, GeckoTerminal/CoinGecko remains the asset-price source and the FX source used is identified on the order;
+- checkout turns those facts into a deterministic market check: incomplete market depth is labeled partial, weak liquidity/volume, high 24h movement or a relevant divergence between onchain and aggregate reference prices is labeled attention, and healthy quotes are labeled verified; the result changes behavior by automatically shortening quote validity when market confidence drops and requiring an explicit acknowledgment before the payment QR/link is revealed during attention states;
+- `simple/price` in `solana,usd-coin` with `usd,brl` provides the BRL reference rate and final fallback; when the authenticated onchain route fails, GeckoTerminal/CoinGecko is tried first to preserve liquidity/volume/movement data, and the FX source used is identified on the order;
 - Demo/Pro keys stay only in Convex (`COINGECKO_API_KEY`, `COINGECKO_KEY_TYPE`);
 - every order copies rate, endpoint, timestamp, expiry, source, stale flag and market metrics for receipt audit;
 - stale or unavailable market data never becomes invented pricing;
@@ -56,13 +57,18 @@ The agent does real work rather than merely answering text:
 1. keeps commercial facts current from owner-confirmed statements (“the vegetarian burger sold out”, “the fries price dropped to 15”);
 2. answers buyers using only the live catalog;
 3. blocks responses with invented prices/availability;
-4. understands explicit intent in Portuguese or simple English (“quero 2 batatas” / “I want 2 batatas”), including contextual quantity-only follow-ups after an item is selected, and prepares a checkout card; the order is created only after the buyer clicks and passes deterministic stock/rate-limit validation;
-5. uses CoinGecko market data to price the checkout and expose liquidity/volume/volatility conditions;
+4. has a deep public URL per merchant (`/agente/[slug]`) where the buyer talks directly to the agent; it understands explicit intent in Portuguese or simple English (“quero 2 batatas” / “I want 2 batatas”), including contextual quantity-only follow-ups after an item is selected, and prepares a checkout card; the order is created only after the buyer clicks and passes deterministic stock/rate-limit validation;
+5. uses CoinGecko market data to price the checkout, expose liquidity/volume/volatility conditions and decide how long the quote can remain open;
 6. confirms payment onchain and updates inventory, receipt and attribution; the backend only records the `conversation` channel when the session contains a matching agent-generated checkout card.
 
 ## Proof of protection against false facts
 
 The demo contains “Burger vegetariano” as sold out. In the video, the buyer asks whether it is available and the agent answers that it is registered at R$ 34 but sold out — without swapping it for another burger or offering an unavailable item. Confirmed sales decrement inventory; when stock reaches zero, the storefront and agent stop offering the item.
+
+
+## Feedback opcional sobre a CoinGecko API
+
+A chave Demo foi suficiente para rodar o fluxo em produção e o endpoint onchain simples é especialmente útil para pagamentos porque traz preço, liquidez, volume e movimento em uma só chamada. Como melhoria, seria valioso ter um endpoint único que já trouxesse também uma referência agregada/FX ou documentação ainda mais explícita sobre a cobertura do plano Demo nas rotas onchain.
 
 ## Screenshots
 
@@ -70,13 +76,14 @@ The demo contains “Burger vegetariano” as sold out. In the video, the buyer 
 - `docs/hackathon/ravi-close-conversa.png` — agente montando cartão de pedido antes do checkout
 - `docs/hackathon/ravi-close-checkout.png` — recibo pago com market check e “Powered by CoinGecko API”
 - `docs/hackathon/ravi-close-dono.png` — painel com estoque/atribuição
-- `docs/hackathon/ravi-close-mobile.png`
 
-## X post — rascunho
+## X post
 
-> Built Ravi Close for the Long Tail Hackathon: an agent that turns “I want 2 portions” into a confirmed order, Solana Pay checkout and attributed revenue. CoinGecko pricing powers a market check with liquidity, 24h volume, price movement and timestamp; the sale only closes after onchain validation. Non-custodial: funds go straight to the merchant wallet. Devnet demo + open source. @coingecko_api @superteam
+Versão principal, abaixo de 280 caracteres mesmo com um link encurtado pelo X:
 
-Se couber/quiser, adicionar o link do vídeo e do repo em reply.
+> Built Ravi Close for the Long Tail Hackathon: an AI sales agent that turns “I want 2” into an order, Solana Pay checkout and attributed revenue. CoinGecko data prices and controls quote risk. Non-custodial, onchain-verified. @coingecko_api @superteam
+
+Anexar o vídeo ou incluir o link do vídeo/demo no próprio post. Se passar do limite na interface, postar o link em reply.
 
 ## Checklist antes de enviar
 

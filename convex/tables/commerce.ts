@@ -88,6 +88,7 @@ export const commerceTables = {
     volume24hUsd: v.optional(v.number()),
     reserveUsd: v.optional(v.number()),
     priceChange24hPct: v.optional(v.number()),
+    referenceDeviationPct: v.optional(v.number()),
   }).index("by_key", ["key"]),
 
   // Pedido/checkout. O pagamento nunca é confirmado por declaração do cliente: só verifyPayment
@@ -138,6 +139,7 @@ export const commerceTables = {
     quoteVolume24hUsd: v.optional(v.number()),
     quoteReserveUsd: v.optional(v.number()),
     quotePriceChange24hPct: v.optional(v.number()),
+    quoteReferenceDeviationPct: v.optional(v.number()),
     quoteMarketStatus: v.optional(v.union(v.literal("verificado"), v.literal("atencao"), v.literal("parcial"))),
     quoteMarketSummary: v.optional(v.string()),
     paymentUrl: v.optional(v.string()),

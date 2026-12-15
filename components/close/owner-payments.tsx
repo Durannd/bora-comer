@@ -68,7 +68,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
   const [modeBusy, setModeBusy] = useState<StoreMode | null>(null);
   const [walletLink, setWalletLink] = useState<{ url: string; expiresAt: number } | null>(null);
   const [walletLinkBusy, setWalletLinkBusy] = useState(false);
-  const [copiedStore, setCopiedStore] = useState(false);
+  const [copiedLink, setCopiedLink] = useState<string | null>(null);
   const [trackedLink, setTrackedLink] = useState<string | null>(null);
   const [linkBusy, setLinkBusy] = useState(false);
   const [showOptionalWallet, setShowOptionalWallet] = useState(false);
@@ -181,12 +181,12 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
     }
   }
 
-  async function copyStoreUrl(path: string) {
+  async function copyStoreUrl(path: string, key: string, label: string) {
     try {
       await navigator.clipboard.writeText(`${window.location.origin}${path}`);
-      setCopiedStore(true);
-      setTimeout(() => setCopiedStore(false), 1500);
-      toast.success("Link da loja copiado.");
+      setCopiedLink(key);
+      setTimeout(() => setCopiedLink((current) => (current === key ? null : current)), 1500);
+      toast.success(`${label} copiado.`);
     } catch {
       toast.error("Não deu para copiar. Selecione o endereço e copie manualmente.");
     }
@@ -209,6 +209,7 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
 
   const wallet = settings?.wallet ?? null;
   const storePath = settings ? `/loja/${encodeURIComponent(settings.store.slug)}` : null;
+  const agentPath = settings ? `/agente/${encodeURIComponent(settings.store.slug)}` : null;
   const mode: StoreMode = settings?.store.mode ?? "venda";
   const checklist = settings
     ? mode === "venda"
@@ -389,11 +390,22 @@ export function OwnerPayments({ businessId }: { businessId: Id<"businesses"> }) 
             </div>
             {!canManageWallet && <RoleNote cap="integracoes_gerir" className="mt-2" />}
             {storePath && (
-              <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-stone-50 p-2">
-                <code className="min-w-0 flex-1 truncate rounded bg-white px-2 py-1 text-xs">{storePath}</code>
-                <Button size="sm" variant="outline" className="bg-white" onClick={() => void copyStoreUrl(storePath)}>
-                  {copiedStore ? <Check /> : <Copy />} Copiar link
-                </Button>
+              <div className="mt-3 space-y-2">
+                <div className="flex flex-wrap items-center gap-2 rounded-lg bg-stone-50 p-2">
+                  <code className="min-w-0 flex-1 truncate rounded bg-white px-2 py-1 text-xs">{storePath}</code>
+                  <Button size="sm" variant="outline" className="bg-white" onClick={() => void copyStoreUrl(storePath, "loja", "Link da loja")}>
+                    {copiedLink === "loja" ? <Check /> : <Copy />} Copiar link
+                  </Button>
+                </div>
+                {agentPath && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-lg bg-stone-50 p-2">
+                    <code className="min-w-0 flex-1 truncate rounded bg-white px-2 py-1 text-xs">{agentPath}</code>
+                    <Button size="sm" variant="outline" className="bg-white" onClick={() => void copyStoreUrl(agentPath, "agente", "Link do agente")}>
+                      {copiedLink === "agente" ? <Check /> : <Copy />} Copiar link do agente
+                    </Button>
+                  </div>
+                )}
+                <p className="text-muted-foreground text-xs">O link do agente leva o cliente direto para a conversa com a loja, sem passar pela vitrine.</p>
               </div>
             )}
             <div className="mt-3 rounded-lg border border-dashed p-3">

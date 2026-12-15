@@ -1,15 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { endpointForDisplay } from "../lib/quote-display";
+import { endpointDisplayTokens } from "../lib/quote-display";
 import { explorerTxUrl } from "../lib/solana";
 
 describe("exibição auditável da cotação", () => {
-  it("fonte composta fica crua e determinística em vez de virar URL normalizada", () => {
+  it("fonte composta vira dois endereços clicáveis preservando o prefixo fx", () => {
     const endpoint = "https://api.geckoterminal.com/api/v2/simple/networks/solana/token_price/abc | fx:https://api.frankfurter.dev/v1/latest?base=USD&symbols=BRL";
-    expect(endpointForDisplay(endpoint)).toBe(endpoint);
+    const tokens = endpointDisplayTokens(endpoint);
+    expect(tokens.filter((token) => token.href)).toHaveLength(2);
+    expect(tokens.map((token) => token.text).join("")).toBe(endpoint);
+    expect(tokens.some((token) => token.text === "fx:")).toBe(true);
   });
 
-  it("URL única continua normalizada", () => {
-    expect(endpointForDisplay("https://api.coingecko.com/api/v3/simple/price?ids=solana")).toBe("https://api.coingecko.com/api/v3/simple/price?ids=solana");
+  it("URL única continua íntegra e clicável", () => {
+    const url = "https://api.coingecko.com/api/v3/simple/price?ids=solana";
+    expect(endpointDisplayTokens(url)).toEqual([{ text: url, href: url }]);
+  });
+
+  it("não transforma protocolo não-https em link", () => {
+    expect(endpointDisplayTokens("javascript:alert(1)").every((token) => !token.href)).toBe(true);
   });
 
   it("link do Explorer carrega o cluster devnet", () => {

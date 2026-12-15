@@ -714,6 +714,16 @@ describe("Ravi Close backend", () => {
     expect(publicView?.messages.length).toBe(2);
     expect(await t.query(internal.salesAgent.publicConversation, { sessionToken: invalid.sessionToken })).not.toBeNull();
   });
+
+  it("agente do comprador resolve o slug da loja sem depender de maiúsculas, como a vitrine", async () => {
+    // A URL profunda /agente/<slug> cai na mesma resolução da vitrine: o cliente nunca
+    // enfrenta 404 só porque o link foi digitado ou colado em outra caixa.
+    const { t } = await setup();
+    const upper = await t.mutation(internal.salesAgent.prepareMessage, { slug: "LOJA-A", text: "tem cardápio?" });
+    const lower = await t.mutation(internal.salesAgent.prepareMessage, { slug: "loja-a", text: "e horário?" });
+    expect(upper.businessId).toBe(lower.businessId);
+    await expect(t.mutation(internal.salesAgent.prepareMessage, { slug: "loja-inexistente", text: "oi" })).rejects.toThrow(/loja indisponível/i);
+  });
   it("link de outro negócio não vira atribuição e venda paga zera estoque com fato auditado", async () => {
     const { t, ids, as } = await setup();
     const item = await as(ids.userA).mutation(api.catalog.upsert, {

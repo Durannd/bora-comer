@@ -18,11 +18,11 @@ A dor não é “aceitar cripto”. É perder venda por demora/follow-up e não 
 
 1. O dono mantém um **catálogo vivo** com preço, disponibilidade, estoque, sinal e duração.
 2. Pelo copiloto, ele pode dizer “o burger vegetariano acabou” ou “a batata baixou para 15”. A frase vira cartão de confirmação; só depois do clique o sistema grava `catalogItems` e o audit trail `catalogEvents`.
-3. A vitrine pública `/loja/[slug]` mostra apenas fatos ativos do catálogo.
+3. A vitrine pública `/loja/[slug]` mostra apenas fatos ativos do catálogo; `/agente/[slug]` é a URL profunda pública em que o cliente cai direto na conversa com o assistente daquela loja.
 4. O comprador pode perguntar ao agente público antes de comprar. O agente recebe somente fatos atuais do catálogo, e um detector server-side descarta resposta com preço/disponibilidade inventados.
 5. Se o comprador diz “quero 2 batatas” — ou seleciona a batata e diz só “quero 2” — o agente monta um cartão de pedido. Nada é criado automaticamente: o checkout só nasce depois do clique de confirmação e passa pela mesma validação de estoque/rate-limit.
 6. O backend cria pedido com código aleatório e referência Solana única.
-7. A cotação BRL → SOL/USDC é buscada na CoinGecko no servidor, com cache curto, endpoint, timestamp, liquidez/volume/variação de mercado quando disponíveis e flag de stale copiados no pedido.
+7. A cotação BRL → SOL/USDC é buscada na CoinGecko no servidor, com cache curto, endpoint, timestamp, liquidez/volume/variação de mercado quando disponíveis e flag de stale copiados no pedido. O market check também decide a validade: risco de volatilidade/liquidez ou profundidade incompleta encurta a cotação automaticamente; em atenção, QR/link só aparecem depois de confirmação explícita.
 8. `/checkout/[code]` mostra QR/link **Solana Pay** e um market check auditável. Não há custódia: o pagamento vai direto para o endereço público da carteira do negócio.
 9. A verificação consulta Solana RPC e só marca `pago` se a transação tiver referência única, destinatário correto, mint correto quando houver e valor em unidades-base maior ou igual ao esperado.
 10. O recibo mostra assinatura, valor, cotação, fonte, horário e atribuição oficial CoinGecko/GeckoTerminal. `/vendas` mostra receita, conversão e atribuição por canal, UTM, link rastreado, post e conversa; o canal `conversa` só é gravado quando o backend encontra o cartão de checkout compatível na sessão.
@@ -30,7 +30,7 @@ A dor não é “aceitar cripto”. É perder venda por demora/follow-up e não 
 
 ### Judge quickstart — 60 segundos
 
-1. Abra a vitrine: https://ravi-social.vercel.app/loja/bora-comer
+1. Abra a conversa direta com o agente: https://ravi-social.vercel.app/agente/bora-comer — ou a vitrine completa em https://ravi-social.vercel.app/loja/bora-comer
 2. No assistente do comprador, envie **“quero 2 batatas”**. O agente monta um cartão de pedido usando o catálogo vivo; confirme no botão para criar o checkout.
 3. No checkout, veja o QR Solana Pay, cotação BRL → SOL/USDC, timestamp, liquidez/volume/variação 24h quando disponíveis, endpoint auditável e atribuição CoinGecko/GeckoTerminal. Não é preciso pagar para inspecionar esse fluxo.
 4. Para ver o estado final sem pagar, abra um recibo real já confirmado em devnet por uma venda iniciada na conversa: https://ravi-social.vercel.app/checkout/5TnpA2mVGjE9fF00
@@ -46,15 +46,15 @@ A dor não é “aceitar cripto”. É perder venda por demora/follow-up e não 
 |---|---|---|
 | ![Vitrine pública do Ravi Close](docs/hackathon/ravi-close-vitrine.png) | ![Conversa com cartão de pedido sugerido](docs/hackathon/ravi-close-conversa.png) | ![Recibo pago com market check e atribuição CoinGecko](docs/hackathon/ravi-close-checkout.png) |
 
-| Painel do dono | Mobile |
-|---|---|
-| ![Painel de vendas com estoque e atribuição](docs/hackathon/ravi-close-dono.png) | ![Vitrine mobile](docs/hackathon/ravi-close-mobile.png) |
+| Painel do dono |
+|---|
+| ![Painel de vendas com estoque e atribuição](docs/hackathon/ravi-close-dono.png) |
 
 ### How the CoinGecko API is used / Como a CoinGecko API é usada
 
 - `onchain/simple/networks/solana/token_price/{address}` para preço de SOL wrapper/USDC em pools Solana, pedindo também liquidez/reserve, volume 24h e variação 24h.
-- O checkout transforma esses dados em um market check operacional: ele mostra se a profundidade veio completa, se há atenção de liquidez/volume/volatilidade e quando o dado foi atualizado.
-- `simple/price` para `solana,usd-coin` em `usd,brl`, usado como câmbio de referência BRL e fallback; se a API pública estiver saturada, GeckoTerminal/CoinGecko segue como fonte do ativo e o câmbio usado fica identificado no pedido.
+- O checkout transforma esses dados em um market check operacional: ele mostra se a profundidade veio completa, se há atenção de liquidez/volume/volatilidade e quando o dado foi atualizado. Também compara o preço onchain com a referência agregada; divergência relevante vira atenção. Esse resultado muda o comportamento do checkout: reduz automaticamente a validade da cotação quando a confiança de mercado cai e, em atenção, exige confirmação explícita antes de revelar QR/link de pagamento.
+- `simple/price` para `solana,usd-coin` em `usd,brl`, usado como câmbio de referência BRL e fallback final; se a rota onchain autenticada falhar, GeckoTerminal/CoinGecko é tentado antes para preservar liquidez/volume/variação, e o câmbio usado fica identificado no pedido.
 - Chaves Demo/Pro ficam somente no Convex (`COINGECKO_API_KEY`, `COINGECKO_KEY_TYPE`), nunca no navegador nem no repositório.
 - O pedido copia taxa, endpoint, timestamp, expiração, fonte, flag `quoteStale` e métricas de mercado; cotação velha ou indisponível não vira preço inventado.
 - O checkout e o recibo mostram “Powered by CoinGecko API” com link e, quando aplicável, “On-chain data provided by GeckoTerminal”.
@@ -67,7 +67,7 @@ A dor não é “aceitar cripto”. É perder venda por demora/follow-up e não 
 - Verificação server-side com `getSignaturesForAddress(reference)` e `getTransaction` `jsonParsed`, validando `meta.err`, account keys, destinatário, mint quando houver e delta em unidades-base.
 - Um cron revalida pagamentos pendentes e outro expira pedidos vencidos, liberando estoque reservado.
 
-Arquivos principais: `convex/lib/solana.ts`, `convex/lib/coingecko.ts`, `convex/close.ts`, `convex/salesAgent.ts`, `app/loja/[slug]`, `app/checkout/[code]` e `app/vendas`.
+Arquivos principais: `convex/lib/solana.ts`, `convex/lib/coingecko.ts`, `convex/close.ts`, `convex/salesAgent.ts`, `app/loja/[slug]`, `app/agente/[slug]`, `app/checkout/[code]` e `app/vendas`.
 
 ### Preparado para o Brasil real
 
@@ -97,7 +97,7 @@ A demo usa a **Bora Comer**, uma hamburgueria fictícia de Curitiba. A conta é 
 | Telegram | **Real** | [docs/telegram.md](docs/telegram.md) |
 | WhatsApp | **Real**, com o número de teste da Meta | Esse número só fala com telefones cadastrados. Ver [docs/whatsapp.md](docs/whatsapp.md) |
 
-**O que ainda não existe:** enviar a resposta direto para o Google ou o iFood (o dono aprova, copia e cola) e conectar contas com um clique (hoje o dono cola a chave em Ajustes). O inventário completo está em [docs/mocks-e-simulacoes.md](docs/mocks-e-simulacoes.md).
+**O que ainda não existe:** enviar a resposta direto para o Google ou o iFood (o dono aprova, copia e cola). A conexão do Instagram em um clique já está implementada; ativá-la para clientes reais depende da revisão do app na Meta. O inventário completo está em [docs/mocks-e-simulacoes.md](docs/mocks-e-simulacoes.md).
 
 **Preço:** no piloto, o uso é grátis. Os planos que aparecem no site (R$ 89, R$ 199 e R$ 149 por unidade, por mês) são **previstos**. Não há cobrança no código.
 

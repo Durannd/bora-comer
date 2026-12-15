@@ -107,14 +107,18 @@ describe("CoinGecko quote conversion", () => {
     expect(quote.reserveUsd).toBe(1000000);
     expect(quote.volume24hUsd).toBe(500000);
     expect(quote.marketAt).toBe(1_760_000_000_000);
+    expect(quote.referenceDeviationPct).toBeCloseTo(5);
   });
 
-  it("cai para simple/price quando a rota onchain não está disponível", async () => {
+  it("cai para simple/price quando onchain e GeckoTerminal não estão disponíveis", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url.includes("/onchain/simple/")) return new Response("forbidden", { status: 403 });
+        if (url.includes("api.geckoterminal.com")) return new Response("busy", { status: 429 });
+        if (url.includes("/exchange_rates")) return new Response("busy", { status: 429 });
+        if (url.includes("frankfurter")) return new Response("busy", { status: 429 });
         expect(url).toContain("/simple/price?ids=usd-coin");
         return new Response(JSON.stringify({ "usd-coin": { usd: 1, brl: 5, last_updated_at: 1_760_000_000 } }), { status: 200 });
       }),
@@ -122,6 +126,30 @@ describe("CoinGecko quote conversion", () => {
     const quote = await paymentPriceBrl("USDC");
     expect(quote.rate).toBe(5);
     expect(quote.endpoint).toContain("/simple/price?");
+  });
+
+  it("prefere GeckoTerminal com métricas antes do simple/price quando a rota onchain falha", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        urls.push(url);
+        if (url.includes("/onchain/simple/")) return new Response("forbidden", { status: 403 });
+        if (url.includes("api.geckoterminal.com")) {
+          const address = url.split("/token_price/")[1]?.split("?")[0] ?? "";
+          return new Response(JSON.stringify({ data: { attributes: { token_prices: { [address]: "190" }, total_reserve_in_usd: { [address]: "1000000" }, h24_volume_usd: { [address]: "500000" }, h24_price_change_percentage: { [address]: "-2.5" }, last_trade_timestamp: { [address]: 1_760_000_000 } } } }), { status: 200 });
+        }
+        if (url.includes("/exchange_rates")) return new Response(JSON.stringify({ rates: { usd: { value: 200000 }, brl: { value: 1000000 } } }), { status: 200 });
+        if (url.includes("/simple/price?")) return new Response(JSON.stringify(priceResponse()), { status: 200 });
+        throw new Error(`URL inesperada: ${url}`);
+      }),
+    );
+    const quote = await paymentPriceBrl("SOL");
+    expect(quote.usdRate).toBe(190);
+    expect(quote.reserveUsd).toBe(1000000);
+    expect(urls.some((url) => url.includes("api.geckoterminal.com"))).toBe(true);
+    expect(urls.some((url) => url.includes("/simple/price?"))).toBe(false);
   });
 
 

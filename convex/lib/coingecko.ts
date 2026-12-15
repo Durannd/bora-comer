@@ -13,6 +13,7 @@ export type CoinGeckoPrice = {
   volume24hUsd?: number;
   reserveUsd?: number;
   priceChange24hPct?: number;
+  referenceDeviationPct?: number;
   endpoint: string;
   sourceLabel?: string;
 };
@@ -87,15 +88,22 @@ function marketFacts(
   };
 }
 
-export function assessPaymentMarket(token: PaymentToken, facts: Pick<CoinGeckoPrice, "volume24hUsd" | "reserveUsd" | "priceChange24hPct">): PaymentMarketCheck {
+export function assessPaymentMarket(token: PaymentToken, facts: Pick<CoinGeckoPrice, "volume24hUsd" | "reserveUsd" | "priceChange24hPct" | "referenceDeviationPct">): PaymentMarketCheck {
   const problems: string[] = [];
   if (facts.reserveUsd !== undefined && facts.reserveUsd < 250_000) problems.push("liquidez reportada abaixo de US$ 250 mil");
   if (facts.volume24hUsd !== undefined && facts.volume24hUsd < 50_000) problems.push("volume de 24h abaixo de US$ 50 mil");
   if (facts.priceChange24hPct !== undefined && Math.abs(facts.priceChange24hPct) >= 8) problems.push(`variação de 24h elevada em ${token} (${facts.priceChange24hPct.toFixed(1)}%)`);
+  if (facts.referenceDeviationPct !== undefined && facts.referenceDeviationPct >= 3) problems.push(`preço onchain ${facts.referenceDeviationPct.toFixed(1)}% distante da referência agregada`);
   if (problems.length) return { status: "atencao", summary: `Atenção de mercado: ${problems.join("; ")}.` };
   const complete = facts.reserveUsd !== undefined && facts.volume24hUsd !== undefined && facts.priceChange24hPct !== undefined;
   if (!complete) return { status: "parcial", summary: "Cotação válida, mas liquidez/volume de mercado não vieram completos nesta fonte." };
   return { status: "verificado", summary: "Mercado verificado: liquidez, volume e movimento de 24h dentro dos limites do checkout." };
+}
+
+export function quoteTtlMsForMarket(check: PaymentMarketCheck): number {
+  if (check.status === "atencao") return 5 * 60 * 1000;
+  if (check.status === "parcial") return 8 * 60 * 1000;
+  return 10 * 60 * 1000;
 }
 
 async function simplePrice(id: "solana" | "usd-coin", timeoutMs = 10000): Promise<CoinGeckoPrice> {
@@ -255,6 +263,8 @@ export async function paymentPriceBrl(token: PaymentToken, timeoutMs = 10000): P
     const pair = await simplePricePair(timeoutMs);
     const brlPerUsd = pair.usdc.rate / (pair.usdc.usdRate ?? 1);
     if (!Number.isFinite(brlPerUsd) || brlPerUsd <= 0) throw new Error("CoinGecko sem par BRL/USD válido");
+    const referenceUsd = token === "SOL" ? pair.solana.usdRate : pair.usdc.usdRate;
+    const referenceDeviationPct = referenceUsd && referenceUsd > 0 ? (Math.abs(tokenUsd - referenceUsd) / referenceUsd) * 100 : undefined;
     const lastTrade = attrs?.last_trade_timestamp?.[address];
     const updatedCandidates = [pair.solana.lastUpdatedAt, pair.usdc.lastUpdatedAt, typeof lastTrade === "number" ? lastTrade * 1000 : undefined].filter(
       (value): value is number => typeof value === "number",
@@ -266,19 +276,14 @@ export async function paymentPriceBrl(token: PaymentToken, timeoutMs = 10000): P
       usdRate: tokenUsd,
       lastUpdatedAt: updatedCandidates.length ? Math.min(...updatedCandidates) : undefined,
       ...marketFacts(attrs, address),
+      referenceDeviationPct,
       endpoint: `${onchainEndpoint} | fx:${pair.endpoint}`,
     };
   } catch {
     try {
-      return await simplePrice(token === "SOL" ? "solana" : "usd-coin", timeoutMs);
-    } catch (error) {
-      // O egresso compartilhado do Convex pode tomar 429 da API pública mesmo com pouco uso do app.
-      // GeckoTerminal é da CoinGecko e segue como fonte do ativo; o câmbio usado fica auditável no endpoint.
-      try {
-        return await publicFallbackPrice(token, timeoutMs);
-      } catch {
-        throw error;
-      }
+      return await publicFallbackPrice(token, timeoutMs);
+    } catch {
+      return simplePrice(token === "SOL" ? "solana" : "usd-coin", timeoutMs);
     }
   }
 }

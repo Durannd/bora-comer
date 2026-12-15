@@ -20,7 +20,7 @@ import { BuyerChat, readOrderContext, rememberBuyerSession, type CloseOrderConte
 import { PaymentQr } from "@/components/close/payment-qr";
 import { Button } from "@/components/ui/button";
 import type { OrderStatus, PublicOrder } from "@/lib/close-types";
-import { endpointForDisplay } from "@/lib/quote-display";
+import { endpointDisplayTokens } from "@/lib/quote-display";
 import { explorerTxUrl } from "@/lib/solana";
 import { cn } from "@/lib/utils";
 
@@ -261,6 +261,8 @@ function QuoteMarketCheck({ order }: { order: PublicOrder }) {
   const Icon = view.tone === "warning" ? AlertTriangle : ShieldCheck;
   const freshnessAt = order.quoteMarketAt ?? order.quoteAt;
   const freshnessLabel = order.quoteMarketAt !== undefined ? "Último dado de mercado" : "Conversão registrada";
+  const validityMinutes =
+    order.quoteAt !== undefined && order.quoteExpiresAt !== undefined ? Math.max(1, Math.round((order.quoteExpiresAt - order.quoteAt) / 60000)) : undefined;
   return (
     <div className={cn("rounded-2xl border p-3 text-xs leading-relaxed", view.className)}>
       <div className="flex items-start gap-2">
@@ -289,9 +291,13 @@ function QuoteMarketCheck({ order }: { order: PublicOrder }) {
           </div>
         </dl>
       )}
+      {order.quoteReferenceDeviationPct !== undefined && (
+        <p className="mt-2 opacity-80">Diferença em relação ao preço médio de referência: {formatSignedPct(order.quoteReferenceDeviationPct)}.</p>
+      )}
       {freshnessAt !== undefined && (
         <p className="mt-2 opacity-80">
           {freshnessLabel}: {formatDateTime(freshnessAt)}.
+          {validityMinutes !== undefined && <> Validade definida com esses dados: {validityMinutes} min.</>}
         </p>
       )}
     </div>
@@ -315,7 +321,18 @@ function QuoteAttribution({ order }: { order: PublicOrder }) {
           <p>Fonte do cálculo: {order.quoteSource ?? "CoinGecko API"}.</p>
           {order.quoteEndpoint && (
             <p className="break-all">
-              Endereço da fonte: <code>{endpointForDisplay(order.quoteEndpoint)}</code>
+              Endereço da fonte:{" "}
+              <code>
+                {endpointDisplayTokens(order.quoteEndpoint).map((part, index) =>
+                  part.href ? (
+                    <a key={`${part.href}-${index}`} href={part.href} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
+                      {part.text}
+                    </a>
+                  ) : (
+                    <span key={`text-${index}`}>{part.text}</span>
+                  ),
+                )}
+              </code>
             </p>
           )}
         </div>
@@ -493,6 +510,7 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
   const [lastCheckAt, setLastCheckAt] = useState<number | null>(null);
   const [now, setNow] = useState<number | null>(null);
   const [orderContext, setOrderContext] = useState<CloseOrderContext | null>(null);
+  const [marketRiskAccepted, setMarketRiskAccepted] = useState(false);
   const verifyInFlight = useRef(false);
   const { copied, copyError, copy } = useCopyFeedback();
 
@@ -573,6 +591,8 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
   const readyToPay = displayStatus === "pendente" && Boolean(paymentUrl && order.amountToken);
   const preparing = displayStatus === "cotando" || (displayStatus === "pendente" && !readyToPay);
   const countdownText = timeLeftMs === null ? "calculando…" : formatCountdown(timeLeftMs);
+  const quoteValidityMinutes = order.quoteAt !== undefined && order.quoteExpiresAt !== undefined ? Math.max(1, Math.round((order.quoteExpiresAt - order.quoteAt) / 60000)) : undefined;
+  const paymentRevealed = order.quoteMarketStatus !== "atencao" || marketRiskAccepted;
   const storeSlug = orderContext?.slug ?? order.storeSlug;
   const storeHref = storeSlug ? `/loja/${encodeURIComponent(storeSlug)}` : null;
 
@@ -645,7 +665,29 @@ export default function CheckoutClient({ initialOrder }: { initialOrder: PublicO
               </div>
             </div>
 
-            <div className="mt-5 grid gap-5 sm:grid-cols-[220px_minmax(0,1fr)]">
+            {!paymentRevealed && (
+              <div className="mt-5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm leading-relaxed text-amber-950" role="alert">
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+                  <div>
+                    <h3 className="font-semibold">Confira o preço antes de pagar</h3>
+                    <p className="mt-1">
+                      {order.quoteMarketSummary || "Os dados de mercado indicam atenção neste momento."}
+                      {quoteValidityMinutes !== undefined ? ` Por isso, este pedido vale só ${quoteValidityMinutes} min.` : ""}
+                    </p>
+                    {order.quoteReferenceDeviationPct !== undefined && (
+                      <p className="mt-1 text-xs">Diferença em relação ao preço médio de referência: {formatSignedPct(order.quoteReferenceDeviationPct)}.</p>
+                    )}
+                    <p className="mt-2 text-xs">Se algo parecer errado, fale com a loja antes de enviar qualquer valor.</p>
+                    <Button type="button" className="mt-3 h-11 rounded-2xl bg-amber-900 text-white hover:bg-amber-950" onClick={() => setMarketRiskAccepted(true)}>
+                      Entendi, mostrar pagamento
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className={paymentRevealed ? "mt-5 grid gap-5 sm:grid-cols-[220px_minmax(0,1fr)]" : "hidden"}>
               <div className="mx-auto w-full max-w-56 sm:max-w-none">
                 <PaymentQr value={paymentUrl!} label={`QR de pagamento Solana do pedido ${order.code}`} />
               </div>

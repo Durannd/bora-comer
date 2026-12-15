@@ -115,6 +115,37 @@ function mockInstagramExchange(fetchMock: ReturnType<typeof vi.fn>, { wrapped = 
   });
 }
 
+function mockUnifiedExchange(fetchMock: ReturnType<typeof vi.fn>) {
+  fetchMock.mockImplementation(async (input: unknown, init?: RequestInit) => {
+    const href = typeof input === "string" ? input : input instanceof URL ? input.toString() : (input as Request).url;
+    if (href.startsWith("https://graph.facebook.com/v27.0/oauth/access_token?")) {
+      const url = new URL(href);
+      expect(url.searchParams.get("client_id")).toBe("meta-app-id");
+      expect(url.searchParams.get("client_secret")).toBe("meta-app-secret");
+      expect(url.searchParams.get("redirect_uri")).toBe("https://teste.convex.site/oauth/instagram/callback");
+      expect(url.searchParams.get("code")).toBe("codigo-meta");
+      return jsonResponse({ access_token: "EAA_UNIFIED_TOKEN_1234", token_type: "bearer" });
+    }
+    if (href.startsWith("https://graph.facebook.com/v27.0/me/assigned_instagram_accounts?")) {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      expect(headers.Authorization).toBe("Bearer EAA_UNIFIED_TOKEN_1234");
+      const url = new URL(href);
+      expect(url.searchParams.get("fields")).toBe("id,username");
+      expect(url.searchParams.get("access_token")).toBeNull();
+      return new Response('{"data":[{"id":17841400000000093,"username":"negocio"}]}', {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (href.startsWith("https://graph.facebook.com/v27.0/me?")) {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      expect(headers.Authorization).toBe("Bearer EAA_UNIFIED_TOKEN_1234");
+      return jsonResponse({ client_business_id: "cliente-business-123", id: "system-user" });
+    }
+    throw new Error(`fetch inesperado: ${href}`);
+  });
+}
+
 describe("startInstagramOAuth", () => {
   it("só o dono inicia; equipe e convidado são bloqueados", async () => {
     const env = await setup();
@@ -470,5 +501,120 @@ describe("uso do token Instagram Login na coleta", () => {
     const href = String(fetchMock.mock.calls[0][0]);
     expect(href.startsWith("https://graph.instagram.com/v23.0/17841400000000000?")).toBe(true);
     expect(href).not.toContain("graph.facebook.com");
+  });
+});
+
+describe("Instagram Unified Login", () => {
+  async function enableUnified() {
+    process.env.META_APP_ID = "meta-app-id";
+    process.env.META_APP_SECRET = "meta-app-secret";
+    process.env.INSTAGRAM_UNIFIED_CONFIG_ID = "config-id-123";
+  }
+
+  it("é preferido quando configurado e gera URL Facebook Login for Business com config_id", async () => {
+    const env = await setup();
+    await enableUnified();
+    const { out, state } = await startState(env);
+    const url = new URL(out.authorizationUrl);
+    expect(url.origin).toBe("https://www.facebook.com");
+    expect(url.pathname).toBe("/dialog/oauth");
+    expect(url.searchParams.get("client_id")).toBe("meta-app-id");
+    expect(url.searchParams.get("config_id")).toBe("config-id-123");
+    expect(url.searchParams.get("redirect_uri")).toBe("https://teste.convex.site/oauth/instagram/callback");
+    expect(url.searchParams.get("response_type")).toBe("code");
+    expect(url.searchParams.get("override_default_response_type")).toBe("true");
+    expect(url.searchParams.get("prompt")).toBe("login");
+    expect(url.searchParams.get("scope")).toBeNull();
+    expect(out.authorizationUrl).not.toContain("meta-app-secret");
+    const stored = await env.t.run((ctx) =>
+      ctx.db
+        .query("oauthStates")
+        .withIndex("by_state", (q) => q.eq("state", state))
+        .unique(),
+    );
+    expect(stored?.flow).toBe("unified_login");
+  });
+
+  it("troca o código no graph.facebook.com, descobre a conta atribuída e guarda metadados sem inventar escopos", async () => {
+    const env = await setup();
+    await enableUnified();
+    const { state } = await startState(env);
+    const fetchMock = vi.fn();
+    mockUnifiedExchange(fetchMock);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
+    expect(response.status).toBe(302);
+    const location = response.headers.get("location");
+    expect(location).toBe("https://app.test/configuracoes?conectado=instagram");
+    expect(location).not.toMatch(/EAA_UNIFIED|meta-app-secret/);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    const stored = await env.t.run(async (ctx) => {
+      const integration = await ctx.db
+        .query("integrations")
+        .withIndex("by_business_provider", (q) => q.eq("businessId", env.ids.businessId).eq("provider", "instagram"))
+        .unique();
+      const account = await ctx.db
+        .query("oauthAccounts")
+        .withIndex("by_business_provider", (q) => q.eq("businessId", env.ids.businessId).eq("provider", "instagram"))
+        .unique();
+      return { integration, account };
+    });
+    expect(stored.integration).toMatchObject({ status: "ok", last4: "1234" });
+    expect(stored.integration?.config?.igUserId).toBe("17841400000000093");
+    expect(stored.account).toMatchObject({
+      flow: "unified_login",
+      clientBusinessId: "cliente-business-123",
+      externalUserId: "17841400000000093",
+      scopes: [],
+    });
+    expect(stored.account?.tokenExpiresAt).toBeUndefined();
+    const plain = await decryptSecret(
+      { cipherText: stored.integration!.cipherText!, iv: stored.integration!.iv! },
+      KEY,
+      `${env.ids.businessId}:instagram`,
+    );
+    expect(plain).toBe("EAA_UNIFIED_TOKEN_1234");
+  });
+
+  it("falha com segurança quando o cliente não compartilha uma conta profissional", async () => {
+    const env = await setup();
+    await enableUnified();
+    const { state } = await startState(env);
+    const fetchMock = vi.fn(async (input: unknown) => {
+      const href = typeof input === "string" ? input : input instanceof URL ? input.toString() : (input as Request).url;
+      if (href.startsWith("https://graph.facebook.com/v27.0/oauth/access_token?")) {
+        return jsonResponse({ access_token: "EAA_UNIFIED_TOKEN_1234", token_type: "bearer" });
+      }
+      if (href.startsWith("https://graph.facebook.com/v27.0/me/assigned_instagram_accounts?")) return jsonResponse({ data: [] });
+      throw new Error(`fetch inesperado: ${href}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
+    expect(response.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_exchange");
+    expect(await env.t.run((ctx) => ctx.db.query("integrations").collect())).toEqual([]);
+    expect(await env.t.run((ctx) => ctx.db.query("oauthAccounts").collect())).toEqual([]);
+  });
+
+  it("não entra no fluxo de renovação do Instagram Login legado", async () => {
+    const env = await setup();
+    await enableUnified();
+    const { state } = await startState(env);
+    const fetchMock = vi.fn();
+    mockUnifiedExchange(fetchMock);
+    vi.stubGlobal("fetch", fetchMock);
+    await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
+
+    await env.t.run(async (ctx) => {
+      const account = await ctx.db.query("oauthAccounts").first();
+      await ctx.db.patch(account!._id, { tokenChangedAt: Date.now() - 2 * DAY, tokenExpiresAt: Date.now() + 20 * DAY });
+    });
+    expect(await env.t.query(internal.oauth.expiringInstagramAccounts, { now: Date.now(), before: Date.now() + 30 * DAY })).toEqual([]);
+    await expect(env.t.action(internal.oauth.refreshInstagramConnection, { businessId: env.ids.businessId })).resolves.toEqual({
+      ok: true,
+      skipped: true,
+    });
   });
 });

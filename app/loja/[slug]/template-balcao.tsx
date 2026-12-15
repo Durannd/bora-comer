@@ -3,7 +3,7 @@
 // Template Balcão: etiquetas de feira densas, carimbo na seleção, painel de checkout
 // lateral em tela larga e barra de pedido no estreito. Direção de conversão.
 import { BuyerChat } from "@/components/close/buyer-chat";
-import type { PublicCatalogItem, PublicStore } from "@/lib/close-types";
+import type { PublicCatalogItem } from "@/lib/close-types";
 import { groupCatalogItems, itemFeatured, itemTags } from "@/lib/storefront-theme";
 import { cn } from "@/lib/utils";
 import type { CSSProperties } from "react";

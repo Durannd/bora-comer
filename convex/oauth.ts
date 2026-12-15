@@ -1,5 +1,6 @@
-// OAuth do Instagram (Business Login for Instagram): início autenticado pelo dono,
-// callback sem identidade ligado pelo state de uso único e renovação dos tokens longos.
+// OAuth do Instagram: Unified Login (apps Meta novos) com Instagram Login legado como fallback.
+// Início autenticado pelo dono, callback sem identidade ligado pelo state de uso único
+// e renovação dos tokens longos do fluxo legado.
 // Nenhum token ou client_secret aparece em URL de retorno, log ou documento oauthAccounts.
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
@@ -12,6 +13,7 @@ import { tenantAction } from "./lib/tenancy";
 
 export const INSTAGRAM_STATE_TTL_MS = 10 * 60 * 1000;
 const CALLBACK_PATH = "/oauth/instagram/callback";
+const UNIFIED_GRAPH_VERSION = "v27.0";
 const DAY_MS = 24 * 60 * 60 * 1000;
 // A Meta renova tokens ainda válidos com pelo menos 24h; na prática esperamos entrarem
 // na segunda metade da validade (~60 dias) para reduzir chamadas e contencioso de rate limit.
@@ -34,10 +36,32 @@ function randomState(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function configuredApp(): { clientId: string; clientSecret: string } | null {
+type InstagramOAuthFlow = "instagram_login" | "unified_login";
+type OAuthAppConfig = { clientId: string; clientSecret: string; configId?: string };
+
+function legacyApp(): OAuthAppConfig | null {
   const clientId = process.env.INSTAGRAM_APP_ID?.trim();
   const clientSecret = process.env.INSTAGRAM_APP_SECRET?.trim();
   return clientId && clientSecret ? { clientId, clientSecret } : null;
+}
+
+function unifiedApp(): OAuthAppConfig | null {
+  const clientId = process.env.META_APP_ID?.trim();
+  const clientSecret = process.env.META_APP_SECRET?.trim();
+  const configId = process.env.INSTAGRAM_UNIFIED_CONFIG_ID?.trim();
+  return clientId && clientSecret && configId ? { clientId, clientSecret, configId } : null;
+}
+
+function appForFlow(flow: InstagramOAuthFlow): OAuthAppConfig | null {
+  return flow === "unified_login" ? unifiedApp() : legacyApp();
+}
+
+/** Preferência pelo fluxo atual da Meta; o legado continua para apps Instagram Login já existentes. */
+function preferredOAuth(): { flow: InstagramOAuthFlow; app: OAuthAppConfig } | null {
+  const unified = unifiedApp();
+  if (unified) return { flow: "unified_login", app: unified };
+  const legacy = legacyApp();
+  return legacy ? { flow: "instagram_login", app: legacy } : null;
 }
 
 /** Cria o state efêmero e devolve a URL oficial para onde o navegador do dono deve ir. */
@@ -46,10 +70,10 @@ export const startInstagramOAuth = tenantAction({
   perm: "integracoes_gerir",
   args: {},
   handler: async (ctx, { businessId }): Promise<{ authorizationUrl: string; callbackUrl: string; expiresAt: number }> => {
-    const app = configuredApp();
-    if (!app) {
+    const oauth = preferredOAuth();
+    if (!oauth) {
       throw new ConvexError(
-        "A conexão em um clique ainda não está configurada. A equipe precisa cadastrar o app da Meta (INSTAGRAM_APP_ID/INSTAGRAM_APP_SECRET).",
+        "A conexão em um clique ainda não está configurada. A equipe precisa cadastrar o app da Meta (META_APP_ID/META_APP_SECRET/INSTAGRAM_UNIFIED_CONFIG_ID ou o fluxo legado INSTAGRAM_APP_ID/INSTAGRAM_APP_SECRET).",
       );
     }
     const base = oauthRedirectBase();
@@ -66,14 +90,23 @@ export const startInstagramOAuth = tenantAction({
       businessId,
       userId: ctx.tenant.userId,
       expiresAt,
+      flow: oauth.flow,
     });
 
     const callbackUrl = `${base}${CALLBACK_PATH}`;
-    const url = new URL("https://www.instagram.com/oauth/authorize");
-    url.searchParams.set("client_id", app.clientId);
+    const url = new URL(oauth.flow === "unified_login" ? "https://www.facebook.com/dialog/oauth" : "https://www.instagram.com/oauth/authorize");
+    url.searchParams.set("client_id", oauth.app.clientId);
     url.searchParams.set("redirect_uri", callbackUrl);
     url.searchParams.set("response_type", "code");
-    url.searchParams.set("scope", INSTAGRAM_OAUTH_SCOPES.join(","));
+    if (oauth.flow === "unified_login") {
+      url.searchParams.set("config_id", oauth.app.configId!);
+      // Facebook Login for Business exige este override para respeitar response_type=code;
+      // prompt=login mostra as duas opções (Instagram ou Facebook) mesmo com sessão ativa.
+      url.searchParams.set("override_default_response_type", "true");
+      url.searchParams.set("prompt", "login");
+    } else {
+      url.searchParams.set("scope", INSTAGRAM_OAUTH_SCOPES.join(","));
+    }
     url.searchParams.set("state", state);
     return { authorizationUrl: url.toString(), callbackUrl, expiresAt };
   },
@@ -85,6 +118,7 @@ export const createInstagramState = internalMutation({
     businessId: v.id("businesses"),
     userId: v.id("users"),
     expiresAt: v.number(),
+    flow: v.optional(v.union(v.literal("instagram_login"), v.literal("unified_login"))),
   },
   handler: async (ctx, args) => {
     const now = Date.now();
@@ -198,11 +232,12 @@ type ExchangedInstagramToken = {
   igUserId: string;
   scopes: string[];
   tokenExpiresAt?: number;
+  clientBusinessId?: string;
 };
 
 /** Troca o código por token curto e depois pelo longo. Sem token longo não gravamos uma conexão que morre em 1h. */
 async function exchangeInstagramCode(code: string, redirectUri: string): Promise<ExchangedInstagramToken> {
-  const app = configuredApp();
+  const app = legacyApp();
   if (!app) throw new Error("App Meta não configurado");
 
   const shortPayload = await fetchJsonNoBody(
@@ -241,6 +276,72 @@ async function exchangeInstagramCode(code: string, redirectUri: string): Promise
   };
 }
 
+function idString(value: unknown): string {
+  return typeof value === "string" || typeof value === "number" ? String(value) : "";
+}
+
+/** Contas Instagram compartilhadas com o system user do Unified Login, com paginação curta e defensiva. */
+async function firstAssignedInstagramAccount(token: string): Promise<string> {
+  let after = "";
+  const seenCursors = new Set<string>();
+  for (let page = 0; page < 10; page++) {
+    const url = new URL(`https://graph.facebook.com/${UNIFIED_GRAPH_VERSION}/me/assigned_instagram_accounts`);
+    url.searchParams.set("fields", "id,username");
+    url.searchParams.set("limit", "100");
+    if (after) url.searchParams.set("after", after);
+    const payload = await fetchJsonNoBody(url.toString(), { headers: { Authorization: `Bearer ${token}` } }, "Leitura das contas do Instagram");
+    const data = Array.isArray(asObject(payload)?.data) ? (asObject(payload)?.data as unknown[]) : [];
+    for (const entry of data) {
+      const id = idString(asObject(entry)?.id);
+      if (id) return id;
+    }
+    const paging = asObject(asObject(payload)?.paging);
+    const cursors = asObject(paging?.cursors);
+    const next = idString(cursors?.after);
+    if (!data.length || !next || seenCursors.has(next)) break;
+    seenCursors.add(next);
+    after = next;
+  }
+  throw new Error("Nenhuma conta profissional do Instagram foi compartilhada");
+}
+
+/** client_business_id é necessário para uma futura renovação granular; a conexão atual não depende dele. */
+async function unifiedClientBusinessId(token: string): Promise<string | undefined> {
+  try {
+    const url = new URL(`https://graph.facebook.com/${UNIFIED_GRAPH_VERSION}/me`);
+    url.searchParams.set("fields", "client_business_id");
+    const payload = await fetchJsonNoBody(url.toString(), { headers: { Authorization: `Bearer ${token}` } }, "Leitura do negócio do cliente");
+    return idString(asObject(payload)?.client_business_id) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Unified Login: troca no graph.facebook.com e descobre o ig-user compartilhado (o `/me` é o system user). */
+async function exchangeUnifiedInstagramCode(code: string, redirectUri: string): Promise<ExchangedInstagramToken> {
+  const app = unifiedApp();
+  if (!app) throw new Error("App Meta Unified Login não configurado");
+  const tokenUrl = new URL(`https://graph.facebook.com/${UNIFIED_GRAPH_VERSION}/oauth/access_token`);
+  tokenUrl.searchParams.set("client_id", app.clientId);
+  tokenUrl.searchParams.set("client_secret", app.clientSecret);
+  tokenUrl.searchParams.set("redirect_uri", redirectUri);
+  tokenUrl.searchParams.set("code", code);
+  const now = Date.now();
+  const payload = await fetchJsonNoBody(tokenUrl.toString(), {}, "Troca do código do Instagram");
+  const object = asObject(payload);
+  const token = typeof object?.access_token === "string" ? object.access_token : "";
+  if (!token) throw new Error("Troca do código do Instagram: resposta sem token");
+  const igUserId = await firstAssignedInstagramAccount(token);
+  return {
+    token,
+    igUserId,
+    // Os escopos ficam encapsulados no config_id e não voltam nesta resposta; não inventamos metadado.
+    scopes: [],
+    tokenExpiresAt: expiresAtFrom(payload, now),
+    ...(await unifiedClientBusinessId(token).then((id) => (id ? { clientBusinessId: id } : {}))),
+  };
+}
+
 async function storeExchangedToken(ctx: ActionCtx, state: Doc<"oauthStates">, exchanged: ExchangedInstagramToken): Promise<void> {
   const encrypted = await encryptSecret(exchanged.token, process.env.INTEGRATIONS_KEY, cipherContext(state.businessId, "instagram"));
   await ctx.runMutation(internal.integrations.upsertCredential, {
@@ -252,6 +353,8 @@ async function storeExchangedToken(ctx: ActionCtx, state: Doc<"oauthStates">, ex
     oauthAccount: {
       connectedByUserId: state.userId,
       externalUserId: exchanged.igUserId,
+      flow: state.flow === "unified_login" ? "unified_login" as const : "instagram_login" as const,
+      ...(exchanged.clientBusinessId ? { clientBusinessId: exchanged.clientBusinessId } : {}),
       scopes: exchanged.scopes,
       tokenExpiresAt: exchanged.tokenExpiresAt,
     },
@@ -316,10 +419,12 @@ export const instagramCallbackHttp = httpAction(async (ctx, req) => {
   if (!code) return oauthFailure("ig_code");
 
   const callbackBase = oauthRedirectBase();
-  if (!configuredApp() || !callbackBase || !process.env.INTEGRATIONS_KEY) return oauthFailure("ig_config");
+  const flow: InstagramOAuthFlow = consumed.state.flow === "unified_login" ? "unified_login" : "instagram_login";
+  if (!appForFlow(flow) || !callbackBase || !process.env.INTEGRATIONS_KEY) return oauthFailure("ig_config");
 
   try {
-    const exchanged = await exchangeInstagramCode(code, `${callbackBase}${CALLBACK_PATH}`);
+    const redirectUri = `${callbackBase}${CALLBACK_PATH}`;
+    const exchanged = flow === "unified_login" ? await exchangeUnifiedInstagramCode(code, redirectUri) : await exchangeInstagramCode(code, redirectUri);
     await storeExchangedToken(ctx, consumed.state, exchanged);
     // Conectar já precisa virar valor: comentários e analytics começam sem depender do próximo cron.
     // São duas trilhas separadas porque uma falha de permissão em insights não deve segurar a outra.
@@ -352,6 +457,7 @@ export const expiringInstagramAccounts = internalQuery({
       .take(100);
     return rows.filter(
       (row) =>
+        row.flow !== "unified_login" &&
         row.tokenExpiresAt !== undefined &&
         row.tokenExpiresAt > now &&
         row.tokenChangedAt <= now - MIN_TOKEN_AGE_TO_REFRESH_MS,
@@ -400,7 +506,7 @@ export const markRefreshError = internalMutation({
   },
 });
 
-/** Renova um token longo do Instagram Login. Tokens manuais não entram: não têm linha em oauthAccounts. */
+/** Renova um token longo do Instagram Login legado. Tokens manuais e Unified Login não entram neste endpoint. */
 export const refreshInstagramConnection = internalAction({
   args: { businessId: v.id("businesses") },
   handler: async (ctx, { businessId }): Promise<{ ok: boolean; skipped?: boolean }> => {
@@ -408,6 +514,7 @@ export const refreshInstagramConnection = internalAction({
     try {
       const account = await ctx.runQuery(internal.oauth.accountForBusiness, { businessId });
       if (!account) return { ok: false };
+      if (account.flow === "unified_login") return { ok: true, skipped: true };
       if (!account.tokenExpiresAt || account.tokenExpiresAt <= now) throw new Error("token expirado, reconexão necessária");
       if (account.tokenExpiresAt - now > REFRESH_WINDOW_MS || now - account.tokenChangedAt < MIN_TOKEN_AGE_TO_REFRESH_MS) {
         return { ok: true, skipped: true };

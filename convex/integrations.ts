@@ -139,11 +139,13 @@ export function oauthRedirectBase(): string | null {
   }
 }
 
-/** O botão "Conectar com Instagram" só aparece quando app Meta, callback e cofre estão configurados. */
+/** O botão "Conectar com Instagram" só aparece quando um fluxo OAuth, callback e cofre estão configurados. */
 export function instagramOAuthConfigured(): boolean {
-  return Boolean(
-    process.env.INSTAGRAM_APP_ID?.trim() && process.env.INSTAGRAM_APP_SECRET?.trim() && process.env.INTEGRATIONS_KEY && oauthRedirectBase(),
+  const legacy = Boolean(process.env.INSTAGRAM_APP_ID?.trim() && process.env.INSTAGRAM_APP_SECRET?.trim());
+  const unified = Boolean(
+    process.env.META_APP_ID?.trim() && process.env.META_APP_SECRET?.trim() && process.env.INSTAGRAM_UNIFIED_CONFIG_ID?.trim(),
   );
+  return Boolean((legacy || unified) && process.env.INTEGRATIONS_KEY && oauthRedirectBase());
 }
 
 /**
@@ -207,6 +209,8 @@ export const upsertCredential = internalMutation({
       v.object({
         connectedByUserId: v.id("users"),
         externalUserId: v.string(),
+        flow: v.optional(v.union(v.literal("instagram_login"), v.literal("unified_login"))),
+        clientBusinessId: v.optional(v.string()),
         scopes: v.array(v.string()),
         tokenExpiresAt: v.optional(v.number()),
       }),
@@ -240,6 +244,8 @@ export const upsertCredential = internalMutation({
           provider: "instagram" as const,
           connectedByUserId: oauthAccount.connectedByUserId,
           externalUserId: oauthAccount.externalUserId.slice(0, 120),
+          ...(oauthAccount.flow ? { flow: oauthAccount.flow } : {}),
+          ...(oauthAccount.clientBusinessId ? { clientBusinessId: oauthAccount.clientBusinessId.slice(0, 120) } : {}),
           scopes: oauthAccount.scopes.slice(0, 20).map((scope) => scope.slice(0, 120)),
           tokenExpiresAt: oauthAccount.tokenExpiresAt,
           tokenChangedAt: now,

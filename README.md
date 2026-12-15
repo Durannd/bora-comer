@@ -38,7 +38,7 @@ A dor não é “aceitar cripto”. É perder venda por demora/follow-up e não 
 
 ### Demo, telas e prova onchain
 
-- [Vídeo demo de 92 segundos, sem áudio e com legendas em inglês](docs/hackathon/ravi-close-demo.mp4)
+- [Vídeo demo de 127 segundos, sem áudio e com legendas em inglês](docs/hackathon/ravi-close-demo.mp4)
 - Prova principal da jornada conversacional: [`52X93iiwa48MM8zg4cUfM3CjDLaa7SqosHqEPKJFgDT2MvtTuCuttMtkcxzsETvYQd7cKfD6Zzhhkh42NbXq2Lo8`](https://explorer.solana.com/tx/52X93iiwa48MM8zg4cUfM3CjDLaa7SqosHqEPKJFgDT2MvtTuCuttMtkcxzsETvYQd7cKfD6Zzhhkh42NbXq2Lo8?cluster=devnet) — “quero 1 molho” virou checkout de R$ 5,00, com 0,015378935 SOL validado onchain, estoque decrementado de 36 para 35, cotação verificada e diferença de apenas 0,088% em relação à referência agregada.
 - Transação anterior da vitrine direta: [`5H3EawBX3VC1dqpRLyRkGhZnyEWyukamWzMu7aK7Z2EKXZrkxKLwhbedEtBEN8Rqa5uhuL622sRqdkJLG68juYWt`](https://explorer.solana.com/tx/5H3EawBX3VC1dqpRLyRkGhZnyEWyukamWzMu7aK7Z2EKXZrkxKLwhbedEtBEN8Rqa5uhuL622sRqdkJLG68juYWt?cluster=devnet) — checkout de R$ 5,00 convertido para 0,015063382 SOL e confirmado pelo backend antes de marcar `pago`.
 

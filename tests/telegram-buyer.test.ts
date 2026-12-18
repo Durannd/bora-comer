@@ -191,4 +191,65 @@ describe("telegram · comprador público", () => {
     expect(String(buyerMessages(calls).at(-1)?.body.text)).toContain("encerrei esta conversa da loja");
     expect((await t.run((ctx) => ctx.db.query("telegramBuyerSessions").collect()))[0]?.status).toBe("encerrada");
   });
+
+  describe("dono que também abriu o link da loja", () => {
+    const codeOf = (link: string) => new URL(link).searchParams.get("start")!;
+    const buyerRows = (t: Awaited<ReturnType<typeof setup>>["t"]) => t.run((ctx) => ctx.db.query("telegramBuyerSessions").collect());
+
+    it("o código de Conectar Telegram vale mesmo com a conversa da loja aberta", async () => {
+      const { t, ids, asOwner } = await setup();
+      const { calls } = mockTelegram();
+      await post(t, message(BUYER_TG, { text: "/start agente_loja-teste" }));
+      await drain(t);
+      const { link } = await asOwner.mutation(api.telegram.createLinkCode, { businessId: ids.business });
+      await post(t, message(BUYER_TG, { text: `/start ${codeOf(link)}` }));
+      await drain(t);
+      expect(String(buyerMessages(calls).at(-1)?.body.text)).toContain("Conectei seu Telegram a <b>Loja Teste</b>");
+      const member = await t.run((ctx) => ctx.db.query("memberships").first());
+      expect(member?.telegramUserId).toBe(String(BUYER_TG));
+      expect((await buyerRows(t)).every((r) => r.status === "encerrada")).toBe(true);
+    });
+
+    async function linkedInStore() {
+      const s = await setup();
+      const { calls } = mockTelegram();
+      await s.t.run(async (ctx) => {
+        const m = await ctx.db.query("memberships").first();
+        await ctx.db.patch(m!._id, { telegramUserId: String(BUYER_TG) });
+      });
+      await post(s.t, message(BUYER_TG, { text: "/start agente_loja-teste" }));
+      await drain(s.t);
+      expect((await buyerRows(s.t)).map((r) => r.status)).toEqual(["ativa"]);
+      return { ...s, calls };
+    }
+
+    it("foto de quem já é vinculado encerra a conversa da loja", async () => {
+      const { t } = await linkedInStore();
+      await post(t, message(BUYER_TG, { photo: [{ file_id: "f1", file_unique_id: "u1", width: 10, height: 10, file_size: 100 }] }));
+      await drain(t);
+      expect((await buyerRows(t)).map((r) => r.status)).toEqual(["encerrada"]);
+    });
+
+    it("/start sem código volta ao assistente sem desconectar", async () => {
+      const { t, calls } = await linkedInStore();
+      await post(t, message(BUYER_TG, { text: "/start" }));
+      await drain(t);
+      expect((await buyerRows(t)).map((r) => r.status)).toEqual(["encerrada"]);
+      expect(String(buyerMessages(calls).at(-1)?.body.text)).not.toContain("agente de <b>Loja Teste</b>");
+      expect((await t.run((ctx) => ctx.db.query("memberships").first()))?.telegramUserId).toBe(String(BUYER_TG));
+    });
+
+    it("conversa de loja parada há mais de 1 h não prende quem já é vinculado", async () => {
+      const { t } = await linkedInStore();
+      await t.run(async (ctx) => {
+        const old = Date.now() - 2 * 60 * 60 * 1000;
+        const row = (await ctx.db.query("telegramBuyerSessions").first())!;
+        await ctx.db.patch(row._id, { updatedAt: old });
+        await ctx.db.patch(row.conversationId, { updatedAt: old });
+      });
+      await post(t, message(BUYER_TG, { text: "oi" }));
+      await drain(t);
+      expect((await buyerRows(t)).map((r) => r.status)).toEqual(["encerrada"]);
+    });
+  });
 });

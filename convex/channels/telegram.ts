@@ -246,6 +246,8 @@ async function acknowledge(event: InboundEvent): Promise<void> {
 }
 
 const BUYER_CONFIRM_ID = "tb:confirm";
+/** Quem já é dono de um negócio e só abriu o link da loja volta sozinho ao copiloto depois de 1 h parado. */
+const LINKED_BUYER_IDLE_MS = 60 * 60 * 1000;
 
 const fold = (text: string) =>
   text
@@ -261,7 +263,7 @@ const buyerWelcome = (businessName: string, checkoutEnabled: boolean, linked = f
   const base = checkoutEnabled
     ? `Você está falando com o agente de *${businessName}*. Me diga o que quer, por exemplo: “quero 1 molho”. Eu confirmo o pedido aqui e te mando o link seguro de pagamento.`
     : `Você está falando com o agente de *${businessName}*. Posso responder cardápio, horário, endereço e disponibilidade confirmados. Esta vitrine não cobra online.`;
-  return linked ? `${base}\n\nEste chat está no modo comprador da loja; para voltar ao seu copiloto, envie /sair.` : base;
+  return linked ? `${base}\n\nEste chat está no modo comprador da loja; para voltar ao seu assistente, envie /start.` : base;
 };
 
 async function confirmBuyerCheckout(ctx: ActionCtx, reply: (...m: OutMsg[]) => Promise<SendResult>, tgUserId: string): Promise<void> {
@@ -292,7 +294,9 @@ async function answerBuyerMessage(ctx: ActionCtx, reply: (...m: OutMsg[]) => Pro
 
 /**
  * Identidade no Telegram, antes do núcleo: comprador por deep link público, depois /start <código>
- * (vínculo pelo app), /start sem código (pede o contato), contato compartilhado e /sair. A sessão de
+ * (vínculo pelo app), /start sem código (pede o contato), contato compartilhado e /sair. O código do app
+ * vale mesmo com uma conversa de loja aberta, e mídia de quem já é vinculado encerra o modo comprador:
+ * quem cuida do negócio nunca fica preso no agente de vendas. A sessão de
  * comprador nunca vira membership nem abre dados internos; qualquer falha de vínculo responde só a
  * mensagem fixa: nada diz se um número ou código existe.
  */
@@ -300,6 +304,7 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
   const to = event.externalUserId;
   const reply = (...m: OutMsg[]) => send(ctx, to, m);
   const askContact = (body: string) => reply({ kind: "contact_request", body, button: CONTACT_BUTTON });
+  const closeBuyer = () => ctx.runMutation(internal.salesAgent.closeTelegramBuyer, { tgUserId: to });
 
   if (event.kind === "button" && event.payload.replyId === BUYER_CONFIRM_ID) {
     const buyer = await ctx.runQuery(internal.salesAgent.telegramBuyerContext, { tgUserId: to });
@@ -317,10 +322,17 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
     }
     const linkedTo = phone ? await ctx.runMutation(internal.telegram.linkByPhone, { tgUserId: to, phone }) : null;
     if (!linkedTo) await reply({ kind: "text", text: UNKNOWN_MESSAGE.telegram, removeKeyboard: true });
-    else await reply({ kind: "text", text: welcomeText(linkedTo), removeKeyboard: true });
+    else {
+      await closeBuyer();
+      await reply({ kind: "text", text: welcomeText(linkedTo), removeKeyboard: true });
+    }
     return true;
   }
-  if (event.kind !== "text") return false;
+  if (event.kind !== "text") {
+    // Foto, vídeo ou áudio vai para o negócio de quem é vinculado: o texto seguinte tem de ir junto.
+    if (linked && event.kind !== "button") await closeBuyer();
+    return false;
+  }
   const cmd = telegramCommand(event.payload.text);
   const buyerSlug = cmd?.cmd === "start" && cmd.arg ? telegramBuyerStartSlug(cmd.arg) : null;
   if (buyerSlug) {
@@ -333,7 +345,25 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
     return true;
   }
 
-  const buyer = await ctx.runQuery(internal.salesAgent.telegramBuyerContext, { tgUserId: to });
+  // Código de "Conectar Telegram": antes da conversa de loja, senão o agente de vendas engole o vínculo.
+  if (cmd?.cmd === "start" && cmd.arg) {
+    const result = isLinkCodeShape(cmd.arg)
+      ? await ctx.runMutation(internal.telegram.linkByCode, { tgUserId: to, codeHash: hashLinkCode(cmd.arg) })
+      : await ctx.runMutation(internal.telegram.failLinkAttempt, { tgUserId: to });
+    if (result.ok) {
+      await closeBuyer();
+      await reply({ kind: "text", text: welcomeText(result.names, result.demo), removeKeyboard: true });
+    } else if (result.reason === "limite") await reply({ kind: "text", text: "Muitas tentativas. Espere uns minutos e gere um novo código no app." });
+    else await askContact("Esse código não vale mais (ele expira em 15 min e só funciona uma vez). Gere outro no app ou compartilhe seu número.");
+    return true;
+  }
+
+  let buyer = await ctx.runQuery(internal.salesAgent.telegramBuyerContext, { tgUserId: to });
+  // Dono que mandou /start ou /ajuda, ou que ficou 1 h sem falar com a loja: volta ao copiloto.
+  if (buyer && linked && (cmd?.cmd === "start" || cmd?.cmd === "ajuda" || Date.now() - buyer.lastActivityAt > LINKED_BUYER_IDLE_MS)) {
+    await closeBuyer();
+    buyer = null;
+  }
   if (buyer) {
     if (cmd?.cmd === "sair") {
       await ctx.runMutation(internal.salesAgent.closeTelegramBuyer, { tgUserId: to });
@@ -367,20 +397,11 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
     return true;
   }
   if (cmd.cmd !== "start") return false;
-  if (!cmd.arg) {
-    if (linked) await reply({ kind: "text", text: HELP_MESSAGE.telegram });
-    else
-      await askContact(
-        "Oi! Eu sou o *Ravi*, o assistente do seu negócio. Para começar, toque em *Compartilhar meu número* (o mesmo cadastrado na tela Equipe) ou conecte pelo app em Ajustes → Conectar Telegram.",
-      );
-    return true;
-  }
-  const result = isLinkCodeShape(cmd.arg)
-    ? await ctx.runMutation(internal.telegram.linkByCode, { tgUserId: to, codeHash: hashLinkCode(cmd.arg) })
-    : await ctx.runMutation(internal.telegram.failLinkAttempt, { tgUserId: to });
-  if (result.ok) await reply({ kind: "text", text: welcomeText(result.names, result.demo), removeKeyboard: true });
-  else if (result.reason === "limite") await reply({ kind: "text", text: "Muitas tentativas. Espere uns minutos e gere um novo código no app." });
-  else await askContact("Esse código não vale mais (ele expira em 15 min e só funciona uma vez). Gere outro no app ou compartilhe seu número.");
+  if (linked) await reply({ kind: "text", text: HELP_MESSAGE.telegram });
+  else
+    await askContact(
+      "Oi! Eu sou o *Ravi*, o assistente do seu negócio. Para começar, toque em *Compartilhar meu número* (o mesmo cadastrado na tela Equipe) ou conecte pelo app em Ajustes → Conectar Telegram.",
+    );
   return true;
 }
 

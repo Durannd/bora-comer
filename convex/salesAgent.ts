@@ -688,6 +688,7 @@ export const telegramBuyerContext = internalQuery({
       storeSlug: row.storeSlug,
       sessionToken: row.sessionToken,
       conversationId: row.conversationId,
+      lastActivityAt: Math.max(row.updatedAt, conversation.updatedAt),
       checkoutOrderId: conversation.checkoutOrderId ?? null,
       checkoutEnabled: checkoutEnabledFor(business),
     };

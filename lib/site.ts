@@ -18,6 +18,15 @@ export const LINKS = {
   instagramPost: "https://www.instagram.com/p/DgTPkDPDAiF/",
 } as const;
 
+/** Páginas de privacidade, termos e exclusão: quem responde e por onde a pessoa fala com a gente. */
+export const LEGAL = {
+  updatedAt: "18 de dezembro de 2026",
+  owner: "a equipe do Ravi (Ricael, Yuki e Hanna)",
+  contactLabel: "@boracomer.demo no Instagram",
+  contactHref: LINKS.instagram,
+  answerDays: 15,
+} as const;
+
 export type Plan = { name: string; price: number; unit: string; audience: string; items: string[]; featured?: boolean };
 
 /** Planos previstos para depois do piloto (docs/modelo-de-negocio.md). Hoje o uso é gratuito. */

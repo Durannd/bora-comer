@@ -13,6 +13,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     // W04: as páginas públicas indexáveis (a entrada e o llms.txt); /n/<slug> da demo é noindex e fica fora.
     { url: `${origin}/entrar`, changeFrequency: "monthly", priority: 0.4 },
     { url: `${origin}/llms.txt`, changeFrequency: "weekly", priority: 0.3 },
+    ...["privacidade", "termos", "excluir-dados"].map((p) => ({ url: `${origin}/${p}`, changeFrequency: "yearly" as const, priority: 0.2 })),
     ...slugs.map((s) => ({ url: `${origin}/n/${s}`, changeFrequency: "weekly" as const, priority: 0.8 })),
   ];
 }

@@ -326,7 +326,13 @@ export function Landing() {
         <footer className="text-muted-foreground mx-auto mt-24 flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 text-sm">
           <span className="font-display text-foreground text-base">Ravi</span>
           <span>Feito por Ricael, Yuki e Hanna no Hack Brasil 2026</span>
-          <nav aria-label="Links do projeto" className="flex gap-5">
+          <nav aria-label="Links do projeto" className="flex flex-wrap gap-5">
+            <Link href="/privacidade" className={s.footLink}>
+              Privacidade
+            </Link>
+            <Link href="/termos" className={s.footLink}>
+              Termos
+            </Link>
             <a href={LINKS.instagram} target="_blank" rel="noreferrer" className={s.footLink}>
               Instagram
             </a>

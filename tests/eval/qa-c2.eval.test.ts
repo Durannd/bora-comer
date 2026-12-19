@@ -82,7 +82,7 @@ async function world(name: string, mode: ImgMode = "stub") {
 
 const media = (w: World) => w.t.run((ctx) => ctx.db.query("media").collect());
 const derived = async (w: World) => (await media(w)).filter((m) => m.derivation);
-const usageUnits = (w: World) => w.t.run(async (ctx) => (await ctx.db.query("usage").collect()).reduce((s, r) => s + (r.units ?? 0), 0));
+const usageUnits = (w: World) => w.t.run(async (ctx) => (await ctx.db.query("usage").collect()).filter((r) => r.businessId).reduce((s, r) => s + (r.units ?? 0), 0));
 async function setRole(w: World, role: "operacao" | "atendimento" | "leitura") {
   await w.t.run(async (ctx) => {
     const ms = await ctx.db.query("memberships").collect();

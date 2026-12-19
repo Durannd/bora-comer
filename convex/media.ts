@@ -1,4 +1,5 @@
 // Biblioteca de mídia do dono: fotos e vídeos REAIS, entendidos pelo Gemini (visão + vídeo).
+import { MEDIDA_PROPS, MEDIDA_REGRA, medidaDaIa, type Medida } from "./lib/medida";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -439,6 +440,9 @@ export const finishAnalysis = internalMutation({
       qualityIssues: v.optional(v.array(v.string())),
       qualityNote: v.optional(v.string()),
       scenes: v.array(v.object({ start: v.number(), end: v.number(), description: v.string(), score: v.number() })),
+      foco: v.optional(v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() })),
+      perto: v.optional(v.object({ x: v.number(), y: v.number() })),
+      cores: v.optional(v.array(v.string())),
     }),
   },
   handler: async (ctx, { mediaId, patch }) => {
@@ -521,6 +525,7 @@ const schema = {
     // I2: problemas técnicos da FOTO (vídeo: []) e o motivo em uma frase curta.
     issues: { type: "ARRAY", items: { type: "STRING", enum: [...QUALITY_ISSUES] } },
     qualityNote: { type: "STRING" },
+    ...MEDIDA_PROPS,
     scenes: {
       type: "ARRAY",
       items: {
@@ -581,7 +586,7 @@ function catalogPrompt(food: boolean, shots: string[], vocabulary: string): stri
     ? "chapa, smash, queijo derretendo, salão cheio, equipe, close, mãos, fachada, luz natural, bastidor"
     : "produto em close, vitrine, equipe, atendimento, mãos, fachada, luz natural, bastidor, antes, depois";
   const wow = food ? "queijo puxando" : "antes e depois, produto em ação";
-  return `Você é Nina, editora de vídeo de ${food ? "um restaurante" : "um pequeno negócio local"}. Analise a mídia REAL enviada pelo dono para catalogar a biblioteca. description: 1 frase objetiva do que aparece. tags: 5 a 10 tags curtas em português minúsculo (ex.: ${tags}). dishes: ${food ? "pratos/produtos" : "produtos ou serviços"} visíveis (vazio se não aparece nenhum).${vocabulary} shots: quais destes tipos de cena a mídia mostra, só desta lista: ${shots.join(", ")}. quality: 0 a 10 considerando foco, luz, enquadramento vertical e ${food ? "apetite visual" : "apelo visual"}. issues: só para FOTO, os problemas técnicos que existem de fato (borrada, escura, baixa_resolucao, torta, estourada); foto boa = []; vídeo = []. qualityNote: se houver problema, 1 frase curta dizendo o motivo (ex.: "pouca luz, o lanche ficou escuro"); senão "". scenes: para VÍDEO, liste de 2 a 6 trechos com start/end em segundos e score 0 a 1 de potencial para Reels (movimento, close, momento 'uau' como ${wow}); em vídeo longo, escolha os melhores trechos de até 8 s; para FOTO, scenes = [].`;
+  return `Você é Nina, editora de vídeo de ${food ? "um restaurante" : "um pequeno negócio local"}. Analise a mídia REAL enviada pelo dono para catalogar a biblioteca. description: 1 frase objetiva do que aparece. tags: 5 a 10 tags curtas em português minúsculo (ex.: ${tags}). dishes: ${food ? "pratos/produtos" : "produtos ou serviços"} visíveis (vazio se não aparece nenhum).${vocabulary} shots: quais destes tipos de cena a mídia mostra, só desta lista: ${shots.join(", ")}. quality: 0 a 10 considerando foco, luz, enquadramento vertical e ${food ? "apetite visual" : "apelo visual"}. issues: só para FOTO, os problemas técnicos que existem de fato (borrada, escura, baixa_resolucao, torta, estourada); foto boa = []; vídeo = []. qualityNote: se houver problema, 1 frase curta dizendo o motivo (ex.: "pouca luz, o lanche ficou escuro"); senão "". scenes: para VÍDEO, liste de 2 a 6 trechos com start/end em segundos e score 0 a 1 de potencial para Reels (movimento, close, momento 'uau' como ${wow}); em vídeo longo, escolha os melhores trechos de até 8 s; para FOTO, scenes = []. ${MEDIDA_REGRA}`;
 }
 
 type Analysis = {
@@ -593,7 +598,7 @@ type Analysis = {
   qualityIssues?: string[];
   qualityNote?: string;
   scenes: Array<{ start: number; end: number; description: string; score: number }>;
-};
+} & Medida;
 
 export const analyze = internalAction({
   args: { mediaId: v.id("media") },
@@ -650,7 +655,7 @@ export const analyze = internalAction({
       const data = arrayBufferToBase64(bytes);
       const food = isFoodNiche(info.niche);
       const keys = shotKeys(info.niche);
-      const out = await geminiJson<Analysis & { issues?: string[] }>({
+      const out = await geminiJson<Analysis & { issues?: string[]; assunto?: unknown }>({
         system: catalogPrompt(food, keys, vocabularyHint(info.menu, info.corrected)),
         parts: [{ inlineData: { mimeType: media.contentType, data } }, { text: `Arquivo: ${media.filename}. Tipo: ${media.kind}.` }],
         schema,
@@ -680,7 +685,7 @@ export const analyze = internalAction({
           ? (() => {
               const issues = cleanQualityIssues(out.issues);
               const note = cut(noDashes(out.qualityNote ?? ""), 160);
-              return { qualityIssues: issues, ...(issues.length && note ? { qualityNote: note } : {}) };
+              return { ...medidaDaIa(out), qualityIssues: issues, ...(issues.length && note ? { qualityNote: note } : {}) };
             })()
           : {}),
         scenes,
@@ -697,5 +702,53 @@ export const analyze = internalAction({
       await ctx.runMutation(internal.media.failAnalysis, { mediaId, attempt, raw: raw.slice(0, 500), retryable: isRetryable(error) });
       await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: friendlyAnalysisError(raw) });
     }
+  },
+});
+
+/**
+ * Mede as fotos que entraram antes da medida existir (ou cuja análise não a trouxe). Uma foto, uma vez: o
+ * resultado fica gravado e nenhuma direção de arte paga por ela de novo. Falhou: a composição usa o padrão.
+ */
+export const medir = internalAction({
+  args: { mediaIds: v.array(v.id("media")) },
+  handler: async (ctx, { mediaIds }): Promise<void> => {
+    if (!hasGemini()) return;
+    await Promise.all(
+      [...new Set(mediaIds)].slice(0, 8).map(async (mediaId) => {
+        try {
+          const m = await ctx.runQuery(internal.media.getInternal, { mediaId });
+          if (!m || m.foco || m.kind !== "image" || !m.storageId || !/^image\/(jpeg|png|webp)$/.test(m.contentType)) return;
+          const blob = await ctx.storage.get(m.storageId);
+          if (!blob || blob.size > 6 * 1024 * 1024) return;
+          const out = await geminiJson<{ assunto?: unknown; perto?: unknown; cores?: unknown }>({
+            system: `Meça a foto. ${MEDIDA_REGRA}`,
+            parts: [{ inlineData: { mimeType: m.contentType, data: arrayBufferToBase64(await blob.arrayBuffer()) } }],
+            schema: { type: "OBJECT", required: ["assunto", "perto", "cores"], properties: MEDIDA_PROPS },
+            temperature: 0.1,
+            maxOutputTokens: 200,
+            timeoutMs: 25_000,
+            retries: 0,
+            label: "medida",
+          });
+          await ctx.runMutation(internal.media.gravarMedida, { mediaId, medida: medidaDaIa(out) });
+        } catch (error) {
+          console.warn("media.medir", (error as Error).message.slice(0, 120));
+        }
+      }),
+    );
+  },
+});
+
+export const gravarMedida = internalMutation({
+  args: {
+    mediaId: v.id("media"),
+    medida: v.object({
+      foco: v.optional(v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() })),
+      perto: v.optional(v.object({ x: v.number(), y: v.number() })),
+      cores: v.optional(v.array(v.string())),
+    }),
+  },
+  handler: async (ctx, { mediaId, medida }) => {
+    if (await ctx.db.get(mediaId)) await ctx.db.patch(mediaId, medida);
   },
 });

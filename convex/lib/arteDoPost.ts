@@ -1,0 +1,48 @@
+// O que a direção de arte do carrossel e da foto precisa do post: estilo pelo ramo, objetivo e texto (sem
+// repetir o dos últimos posts), assunto e cores das fotos, fonte e cor da casa. Sem chamada de IA. Puro.
+import { corViva } from "./arte";
+import { reelBrandOf } from "./brandKit";
+import type { BrandKit } from "./contracts/brand";
+import { direcaoPadrao, focoDaDemo, lerPedido, ordenarEstilos, sementeDe, type Estilo, type Foco } from "./direcao";
+import type { OpcoesArte } from "./looks";
+
+type MidiaMedida = { _id: string; kind: "image" | "video"; description?: string; publicPath?: string; foco?: Foco; perto?: { x: number; y: number }; cores?: string[] };
+
+export function arteDoPost(e: {
+  chave: string;
+  nicho: string;
+  objetivo?: string;
+  textos: string[];
+  midias: Array<MidiaMedida | null | undefined>;
+  kit?: BrandKit | null;
+  handle?: string;
+  /** Estilos dos últimos posts da casa, do mais novo para o mais antigo. */
+  recentes: Estilo[];
+  pedido?: string;
+}): { arte: OpcoesArte & { estilo: Estilo; semente: number }; motivo: string } {
+  const semente = sementeDe(e.chave);
+  const midias = e.midias.filter((m): m is MidiaMedida => Boolean(m));
+  const ordem = ordenarEstilos({
+    nicho: e.nicho,
+    objetivo: e.objetivo as never,
+    texto: [...e.textos, ...midias.map((m) => m.description ?? "")].join(" "),
+    temVideo: midias.some((m) => m.kind === "video"),
+    recentes: e.recentes,
+    pedido: e.pedido,
+    semente,
+  });
+  const pedido = lerPedido(e.pedido).estilo;
+  const escolha = ordem.find((o) => o.estilo === pedido) ?? ordem.find((o) => o.estilo !== e.recentes[0]) ?? ordem[0];
+  const marca = reelBrandOf(e.kit);
+  const par = direcaoPadrao({ estilo: escolha.estilo, motivo: "-", cenas: [], marca: marca.brandColor, fonteCasa: marca.brandFonts?.heading, semente }).fontes;
+  const cor = marca.brandColor ?? corViva(midias.flatMap((m) => m.cores ?? []));
+  const focos: Record<string, Foco> = {};
+  const pertos: Record<string, { x: number; y: number }> = {};
+  for (const m of midias) {
+    const foco = m.foco ?? focoDaDemo(m.publicPath);
+    if (foco) focos[m._id] = foco;
+    if (m.perto) pertos[m._id] = m.perto;
+  }
+  const handle = e.handle?.trim().replace(/\/+$/, "").split("/").pop()?.replace(/^@+/, "").split("?")[0];
+  return { arte: { estilo: escolha.estilo, par, semente, focos, pertos, ...(cor ? { cor } : {}), ...(handle ? { handle: `@${handle}`.slice(0, 40) } : {}) }, motivo: escolha.motivo };
+}

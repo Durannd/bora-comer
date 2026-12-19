@@ -20,10 +20,13 @@ import {
   type Slide,
   type StickerLayer,
   type TextLayer,
+  type TextoEstilo,
 } from "@/convex/lib/slides";
 import { INK, lookCard, lookPalette, lookScene, lookTextFx, lookUpper, type SlideLook } from "@/convex/lib/looks";
 import { logoAverageColor, logoPlateColor } from "@/convex/lib/brandKit";
 import type { MediaSource } from "../render-slide";
+import { enquadrar, FOCO_PADRAO } from "@/convex/lib/direcao";
+import { caber, justificar, largura } from "../reel/direcao/fontes";
 import { LookMarks } from "./look-scene";
 import { brandFonts, EMOJI_FONT, familyOf, loadSlideFonts, themedFonts, type BrandFonts } from "./fonts";
 import { coverCrop, layerBox, ROTATION_SNAPS, transformToPatch } from "./geometry";
@@ -71,7 +74,7 @@ export function slideMediaWants(slide: Slide, resolve: Resolve) {
     if (!out.some((w) => w.key === key)) out.push({ key, source, frameAt });
   };
   if (slide.mediaId) add(slide.mediaId, slide.frameAt);
-  for (const l of slide.layers) if (l.kind === "imagem") add(l.mediaId);
+  for (const l of slide.layers) if (l.kind === "imagem" && !l.principal) add(l.mediaId);
   return out;
 }
 
@@ -103,6 +106,7 @@ function useFontsVersion(slide: Slide) {
     ...new Set(slide.layers.flatMap((l) => (l.kind === "texto" ? [`${l.weight}${l.font ?? ""}`] : []))),
     slide.theme?.fonts?.heading ?? "",
     slide.theme?.fonts?.body ?? "",
+    slide.arte?.par ?? "",
   ].join(",");
   useEffect(() => {
     let alive = true;
@@ -115,12 +119,47 @@ function useFontsVersion(slide: Slide) {
   return version;
 }
 
-type TextMetrics = { boxW: number; height: number; padX: number; fontSize: number; lines: Array<{ width: number; text: string }> };
+type TextMetrics = {
+  boxW: number;
+  height: number;
+  padX: number;
+  fontSize: number;
+  lines: Array<{ width: number; text: string }>;
+  /** Direção de arte: cada linha com o próprio tamanho e lugar na caixa. */
+  arte?: Array<{ text: string; px: number; y: number }>;
+};
+
+/** Texto da direção de arte: a letra cresce até encher a caixa, medida de verdade com a fonte do par. */
+function medirArte(layer: TextLayer, e: TextoEstilo, W: number, H: number): TextMetrics {
+  const boxW = (layer.maxWidth ?? DEFAULT_MAX_WIDTH) * W;
+  const boxH = e.h * H;
+  const fonte = { familia: e.familia, peso: e.peso, italico: e.italico, tracking: e.tracking };
+  const texto = e.alta ? layer.text.toLocaleUpperCase("pt-BR") : layer.text;
+  const max = layer.size * W;
+  const linhas: Array<{ text: string; px: number; y: number; width: number }> = [];
+  let altura = 0;
+  if (e.cartaz) {
+    const vao = 0.016 * W;
+    for (const l of justificar(texto, fonte, { w: boxW, h: boxH }, { max, vao })) {
+      linhas.push({ text: l.texto, px: l.px, y: altura + l.cima - l.base, width: l.w });
+      altura += l.h + vao;
+    }
+    altura -= vao;
+  } else {
+    const linha = e.linha ?? 1.04;
+    const { px, linhas: ls } = caber(texto, fonte, { w: boxW, h: boxH }, { max, min: Math.min(max, 0.04 * W), linha });
+    for (const [i, l] of ls.entries()) linhas.push({ text: l.join(" "), px, y: i * px * linha + (px * (linha - 1)) / 2, width: largura(l.join(" "), fonte, px) });
+    altura = ls.length * px * linha;
+  }
+  const topo = e.ancora === "base" ? boxH - altura : e.ancora === "meio" ? (boxH - altura) / 2 : 0;
+  return { boxW, height: boxH, padX: 0, fontSize: linhas[0]?.px ?? max, lines: linhas, arte: linhas.map((l) => ({ ...l, y: l.y + topo })) };
+}
 
 /** Texto como aparece no slide (o estilo pode pôr em caixa alta sem mudar o texto do dono). */
 const shownText = (layer: TextLayer, look?: SlideLook) => (lookUpper(look, layer.role) ? layer.text.toLocaleUpperCase("pt-BR") : layer.text) || " ";
 
-function measureText(layer: TextLayer, W: number, family: string, look?: SlideLook): TextMetrics {
+function measureText(layer: TextLayer, W: number, family: string, look?: SlideLook, H = W * 1.25): TextMetrics {
+  if (layer.estilo) return medirArte(layer, layer.estilo, W, H);
   const fontSize = layer.size * W;
   const boxW = (layer.maxWidth ?? DEFAULT_MAX_WIDTH) * W;
   const padX = layer.bgColor ? PILL_PAD.x * fontSize : 0;
@@ -173,7 +212,7 @@ function TextNode({
   ...c
 }: NodeCommon & { layer: TextLayer; fonts: BrandFonts; hidden: boolean; onEdit?: (id: string) => void; look?: SlideLook }) {
   const family = familyOf(fonts, layer, look);
-  const m = useMemo(() => measureText(layer, c.W, family, look), [layer, c.W, family, look]);
+  const m = useMemo(() => measureText(layer, c.W, family, look, c.H), [layer, c.W, c.H, family, look]);
   const fx = lookTextFx(look, layer.role);
   const lineH = m.fontSize * LINE_HEIGHT;
   const pillPadY = PILL_PAD.y * m.fontSize;
@@ -202,6 +241,25 @@ function TextNode({
             />
           );
         })}
+      {m.arte && layer.estilo ? (
+        m.arte.map((l, i) => (
+          <KText
+            key={i}
+            y={l.y}
+            width={m.boxW + l.px * 0.2}
+            x={layer.align === "right" ? -l.px * 0.2 : layer.align === "center" ? -l.px * 0.1 : 0}
+            text={l.text}
+            fontSize={l.px}
+            fontFamily={`"${layer.estilo!.familia}"`}
+            fontStyle={`${layer.estilo!.italico ? "italic " : ""}${layer.estilo!.peso}`}
+            letterSpacing={(layer.estilo!.tracking ?? 0) * l.px}
+            lineHeight={1}
+            align={layer.align}
+            wrap="none"
+            fill={layer.color}
+          />
+        ))
+      ) : (
       <KText
         x={m.padX}
         width={Math.max(1, m.boxW - m.padX * 2)}
@@ -225,6 +283,7 @@ function TextNode({
             shadowEnabled: true,
           })}
       />
+      )}
     </Group>
   );
 }
@@ -233,7 +292,13 @@ function ShapeNode({ layer, ...c }: NodeCommon & { layer: ShapeLayer }) {
   const box = layerBox(layer, c.W, c.H);
   const { w, h } = box;
   let body;
-  if (layer.shape === "circulo") body = <Ellipse x={w / 2} y={h / 2} radiusX={w / 2} radiusY={h / 2} fill={layer.fill} />;
+  if (layer.grad) {
+    // Degradê em curva suave: sem a faixa visível que o linear puro deixa na foto.
+    const cor = layer.fill.slice(0, 7);
+    const paradas = [0, 0.35, 0.65, 1].flatMap((t, i) => [t, `${cor}${["00", "4d", "c4", "ff"][i]}`]);
+    const [de, ate] = layer.grad === "baixo" ? [0, h] : [h, 0];
+    body = <Rect width={w} height={h} fillLinearGradientStartPoint={{ x: 0, y: de }} fillLinearGradientEndPoint={{ x: 0, y: ate }} fillLinearGradientColorStops={paradas} />;
+  } else if (layer.shape === "circulo") body = <Ellipse x={w / 2} y={h / 2} radiusX={w / 2} radiusY={h / 2} fill={layer.fill} />;
   else if (layer.shape === "selo")
     body = <Star x={w / 2} y={h / 2} numPoints={16} outerRadius={w / 2} innerRadius={(w / 2) * 0.86} scaleY={h / w} fill={layer.fill} />;
   else if (layer.shape === "faixa") {
@@ -247,14 +312,22 @@ function ShapeNode({ layer, ...c }: NodeCommon & { layer: ShapeLayer }) {
   );
 }
 
-function ImageNode({ layer, image, ...c }: NodeCommon & { layer: ImageLayer; image?: Drawable }) {
+/** Recorte em torno do assunto (direção de arte) ou pelo centro. */
+function recorte(layer: ImageLayer, size: { w: number; h: number }, box: { w: number; h: number }, focoVale: boolean) {
+  if (!layer.modo) return coverCrop(size.w, size.h, box.w, box.h);
+  const q = enquadrar(size, box, (focoVale && layer.foco) || FOCO_PADRAO, layer.modo);
+  const k = q.w / size.w;
+  return { x: -q.x / k, y: -q.y / k, width: box.w / k, height: box.h / k };
+}
+
+function ImageNode({ layer, image, focoVale = true, ...c }: NodeCommon & { layer: ImageLayer; image?: Drawable; focoVale?: boolean }) {
   const box = layerBox(layer, c.W, c.H);
   const radius = (layer.radius ?? 0) * Math.min(box.w, box.h);
   const size = image ? drawableSize(image) : null;
   return (
     <Group {...groupProps(layer, box, c)}>
       {image && size?.w && size.h ? (
-        <KImage image={image} width={box.w} height={box.h} crop={coverCrop(size.w, size.h, box.w, box.h)} cornerRadius={radius} />
+        <KImage image={image} width={box.w} height={box.h} crop={recorte(layer, { w: size.w, h: size.h }, box, focoVale)} cornerRadius={radius} />
       ) : (
         <Rect width={box.w} height={box.h} cornerRadius={radius} fill="#ffffff" opacity={0.25} />
       )}
@@ -316,7 +389,8 @@ function logoColorOf(image: Drawable): string | null {
 }
 
 function LogoMark({ slide, image, W, top }: { slide: Slide; image?: Drawable; W: number; top: number }) {
-  if (!image || !slide.theme?.showLogo) return null;
+  // Na direção de arte o nome da casa já faz parte da composição.
+  if (!image || !slide.theme?.showLogo || slide.arte) return null;
   const size = drawableSize(image);
   if (!size.w || !size.h) return null;
   const box = 0.12 * W;
@@ -366,7 +440,7 @@ export function SlideStage({ slide, aspect, width, resolve, images, stageRef, ed
   const bgSource = slide.mediaId ? resolve(slide.mediaId) : undefined;
   const bg = drawable(bgSource?.url ? mediaKey(bgSource, slide.frameAt) : undefined);
   const bgSize = bg ? drawableSize(bg) : null;
-  const styled = slide.look && slide.look.id !== "classico" ? slide.look : undefined;
+  const styled = slide.look && slide.look.id !== "classico" && !slide.arte ? slide.look : undefined;
   const scene = useMemo(() => {
     if (!styled) return null;
     // Caixa do texto principal (a faixa de papel da Colagem e o sublinhado acompanham o tamanho real).
@@ -463,7 +537,7 @@ export function SlideStage({ slide, aspect, width, resolve, images, stageRef, ed
                   <LookMarks marks={scene.under} photo={bg} fonts={fonts} />
                 </Group>
               </Group>
-            ) : bg && bgSize?.w && bgSize.h ? (
+            ) : !slide.arte && bg && bgSize?.w && bgSize.h ? (
               <KImage name="bg" image={bg} width={W} height={H} crop={coverCrop(bgSize.w, bgSize.h, W, H)} />
             ) : null}
             {slide.layers.map((layer) => {
@@ -483,6 +557,8 @@ export function SlideStage({ slide, aspect, width, resolve, images, stageRef, ed
                 case "forma":
                   return <ShapeNode key={layer.id} layer={layer} {...common} />;
                 case "imagem": {
+                  // A foto principal segue a mídia do slide: trocar a foto no Estúdio ou no chat vale aqui também.
+                  if (layer.principal) return <ImageNode key={layer.id} layer={layer} image={bg} focoVale={layer.mediaId === slide.mediaId} {...common} />;
                   const src = resolve(layer.mediaId);
                   return <ImageNode key={layer.id} layer={layer} image={drawable(src?.url ? mediaKey(src) : undefined)} {...common} />;
                 }
@@ -557,7 +633,7 @@ function InlineTextEditor({
   onChange: (text: string) => void;
   onDone: () => void;
 }) {
-  const m = useMemo(() => measureText(layer, W, family), [layer, W, family]);
+  const m = useMemo(() => measureText(layer, W, family, undefined, H), [layer, W, H, family]);
   const w = m.boxW * scale;
   const h = Math.max(m.height, m.fontSize * LINE_HEIGHT) * scale;
   return (

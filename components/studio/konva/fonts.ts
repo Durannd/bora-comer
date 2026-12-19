@@ -3,6 +3,7 @@
 import { lookFace, type SlideLook } from "@/convex/lib/looks";
 import type { Slide, TextLayer } from "@/convex/lib/slides";
 import { LOOK_FAMILIES, lookFontsReady } from "../looks/fonts";
+import { garantir } from "../reel/direcao/fontes";
 import { brandFamily, ensureBrandFonts } from "../brand/fonts";
 
 export const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
@@ -41,7 +42,8 @@ export async function loadSlideFonts(slides: Slide[], fonts = brandFonts()): Pro
   const wanted = new Set<string>();
   for (const s of slides)
     for (const l of s.layers) if (l.kind === "texto" && l.text.trim()) wanted.add(`${l.weight} 40px ${familyOf(themedFonts(fonts, s.theme), l, s.look)}`);
-  if (slides.some((s) => s.look)) await lookFontsReady();
+  if (slides.some((s) => s.look && !s.arte)) await lookFontsReady();
+  await Promise.all(slides.map((s) => (s.arte ? garantir(s.arte.par) : undefined)));
   await Promise.all(slides.map((s) => ensureBrandFonts(s.theme?.fonts)));
   await Promise.all([...wanted].map((font) => document.fonts.load(font).catch(() => undefined)));
   await document.fonts.ready;

@@ -3,11 +3,29 @@
 // Lógica pura, compartilhada pelo editor (navegador), pela exportação em PNG e pela mutation.
 import { v } from "convex/values";
 import { shapeRoleValidator, slideLookValidator, textRoleValidator, type ShapeRole, type SlideLook, type TextRole } from "./lookTypes";
+import { enquadramentoValidator, estiloValidator, parValidator, type Enquadramento, type Estilo, type Foco, type ParId } from "./direcao";
 import { fitLines } from "./reelStyle";
 import { slideThemeValidator, type SlideTheme } from "./contracts/brand";
 
 export type Aspect = "1:1" | "4:5" | "9:16";
 export type Align = "left" | "center" | "right";
+
+/** Tipografia da direção de arte (lib/arte): a letra cresce até encher a caixa, sem passar dela. */
+export type TextoEstilo = {
+  familia: string;
+  peso: number;
+  italico?: boolean;
+  /** Espaço entre letras, em em. */
+  tracking?: number;
+  /** Altura da linha, em relação ao tamanho. */
+  linha?: number;
+  alta?: boolean;
+  /** Cada linha cresce até a largura da caixa. */
+  cartaz?: boolean;
+  ancora?: "topo" | "meio" | "base";
+  /** Altura da caixa, fração da ALTURA do slide. */
+  h: number;
+};
 
 export type TextLayer = {
   id: string;
@@ -33,6 +51,7 @@ export type TextLayer = {
   locked?: boolean;
   /** Papel do texto derivado da Nina (título, número…): o estilo visual reposiciona por papel. */
   role?: TextRole;
+  estilo?: TextoEstilo;
 };
 
 export type ShapeKind = "retangulo" | "circulo" | "selo" | "faixa";
@@ -53,6 +72,8 @@ export type ShapeLayer = {
   radius?: number;
   locked?: boolean;
   role?: ShapeRole;
+  /** Degradê: cheio nessa ponta e transparente na outra. */
+  grad?: "cima" | "baixo";
 };
 
 /** Segunda foto da biblioteca por cima do fundo (ex.: outro prato), recortada como object-fit: cover. */
@@ -67,6 +88,11 @@ export type ImageLayer = {
   rotation?: number;
   radius?: number;
   locked?: boolean;
+  /** Recorte em torno do assunto (lib/direcao). Sem ele, o centro da foto. */
+  foco?: Foco;
+  modo?: Enquadramento;
+  /** É a foto do slide: segue `slide.mediaId` (trocar a foto do slide troca esta junto). */
+  principal?: boolean;
 };
 
 /** Figurinha (emoji). `size` é fração da largura do slide. */
@@ -99,6 +125,8 @@ export type Slide = {
   look?: SlideLook;
   /** Identidade da Casa aplicada (cores, fontes e logo). Sem ele: as fontes e cores padrão do app. */
   theme?: SlideTheme;
+  /** Direção de arte: a foto do slide é desenhada pelas camadas, não no fundo. */
+  arte?: { estilo: Estilo; par: ParId; semente: number; cor?: string };
   layers: Layer[];
 };
 
@@ -169,6 +197,19 @@ export const textLayerValidator = v.object({
   font: v.optional(v.union(v.literal("sans"), v.literal("display"))),
   locked: v.optional(v.boolean()),
   role: v.optional(textRoleValidator),
+  estilo: v.optional(
+    v.object({
+      familia: v.string(),
+      peso: v.number(),
+      italico: v.optional(v.boolean()),
+      tracking: v.optional(v.number()),
+      linha: v.optional(v.number()),
+      alta: v.optional(v.boolean()),
+      cartaz: v.optional(v.boolean()),
+      ancora: v.optional(v.union(v.literal("topo"), v.literal("meio"), v.literal("base"))),
+      h: v.number(),
+    }),
+  ),
 });
 export const shapeLayerValidator = v.object({
   id: v.string(),
@@ -184,6 +225,7 @@ export const shapeLayerValidator = v.object({
   radius: v.optional(v.number()),
   locked: v.optional(v.boolean()),
   role: v.optional(shapeRoleValidator),
+  grad: v.optional(v.union(v.literal("cima"), v.literal("baixo"))),
 });
 export const imageLayerValidator = v.object({
   id: v.string(),
@@ -196,6 +238,9 @@ export const imageLayerValidator = v.object({
   rotation: v.optional(v.number()),
   radius: v.optional(v.number()),
   locked: v.optional(v.boolean()),
+  foco: v.optional(v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() })),
+  modo: v.optional(enquadramentoValidator),
+  principal: v.optional(v.boolean()),
 });
 export const stickerLayerValidator = v.object({
   id: v.string(),
@@ -215,6 +260,7 @@ export const slideValidator = v.object({
   bg: v.optional(v.string()),
   look: v.optional(slideLookValidator),
   theme: v.optional(slideThemeValidator),
+  arte: v.optional(v.object({ estilo: estiloValidator, par: parValidator, semente: v.number(), cor: v.optional(v.string()) })),
   layers: v.array(layerValidator),
 });
 
@@ -290,7 +336,8 @@ export function normalizeLayer<L extends Layer>(layer: L): L {
         ...common,
         kind: "texto",
         text: l.text.replace(/\r/g, ""),
-        size: clamp(l.size, SIZE_RANGE.min, SIZE_RANGE.max),
+        // Na direção de arte o tamanho é só o teto: a letra se ajusta à caixa.
+        size: l.estilo ? clamp(l.size, 0.02, 0.5) : clamp(l.size, SIZE_RANGE.min, SIZE_RANGE.max),
         weight: WEIGHTS.reduce((best, w) => (Math.abs(w - l.weight) < Math.abs(best - l.weight) ? w : best), WEIGHTS[0]),
         color: l.color,
         align: l.align,
@@ -298,6 +345,7 @@ export function normalizeLayer<L extends Layer>(layer: L): L {
         ...(l.maxWidth !== undefined && { maxWidth: clamp(l.maxWidth, 0.2, 1) }),
         ...(l.font === "display" && { font: "display" as const }),
         ...(l.role && { role: l.role }),
+        ...(l.estilo && { estilo: { ...l.estilo, h: clamp(l.estilo.h, 0.02, 1) } }),
       };
       break;
     case "forma":
@@ -310,10 +358,11 @@ export function normalizeLayer<L extends Layer>(layer: L): L {
         ...(l.opacity !== undefined && { opacity: clamp(l.opacity, 0.05, 1) }),
         ...radius(l.radius),
         ...(l.role && { role: l.role }),
+        ...(l.grad && { grad: l.grad }),
       };
       break;
     case "imagem":
-      out = { ...common, kind: "imagem", mediaId: l.mediaId, ...box(l), ...radius(l.radius) };
+      out = { ...common, kind: "imagem", mediaId: l.mediaId, ...box(l), ...radius(l.radius), ...(l.foco && { foco: l.foco }), ...(l.modo && { modo: l.modo }), ...(l.principal && { principal: true }) };
       break;
     case "figurinha":
       out = { ...common, kind: "figurinha", emoji: l.emoji.trim(), size: clamp(l.size, STICKER_RANGE.min, STICKER_RANGE.max) };

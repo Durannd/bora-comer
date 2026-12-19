@@ -391,6 +391,10 @@ export default defineSchema({
     // I2 (imagem com IA, convex/lib/imageAi): nota técnica da foto (o score é `quality`) com os problemas
     // e o motivo; e de onde a imagem veio. Sem `derivation` = original. Melhorada e arte apontam para a
     // foto real de origem (sempre a original, nunca uma derivada).
+    // Medida da foto (lib/medida), feita no envio: assunto, ponto do close e cores do produto.
+    foco: v.optional(v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() })),
+    perto: v.optional(v.object({ x: v.number(), y: v.number() })),
+    cores: v.optional(v.array(v.string())),
     qualityIssues: v.optional(v.array(v.string())),
     qualityNote: v.optional(v.string()),
     derivation: v.optional(v.union(v.literal("original"), v.literal("melhorada_ia"), v.literal("arte_ia"))),

@@ -7,7 +7,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { arrayBufferToBase64 } from "./lib/base64";
+import { corViva } from "./lib/arte";
 import { reelBrandOf } from "./lib/brandKit";
 import {
   direcaoDaIa,
@@ -31,14 +31,13 @@ import { geminiJson, hasGemini, type GeminiPart } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
 import { renderInFlight } from "./lib/render";
 import { docAction, docMutation, docQuery, visibleToViewer } from "./lib/tenancy";
-import { fetchDemoFile } from "./media";
 import type { RenderRequestResult } from "./render";
 
 const estiloValidator = v.union(...ESTILOS.map((e) => v.literal(e)));
 /** O que sai do rascunho, da aprovação ou da agenda ainda pode mudar; publicado ou rejeitado, não. */
 const EDITAVEL: Array<Doc<"posts">["status"]> = ["rascunho", "aprovacao", "agendado"];
 
-type Midia = Pick<Doc<"media">, "_id" | "kind" | "contentType" | "description" | "publicPath" | "storageId">;
+type Midia = Pick<Doc<"media">, "_id" | "kind" | "description" | "publicPath" | "foco" | "cores">;
 type Material = { post: Doc<"posts">; business: Doc<"businesses">; midias: Array<Midia | null>; recentes: Estilo[] };
 
 async function material(ctx: Pick<QueryCtx, "db">, postId: Id<"posts">): Promise<Material | null> {
@@ -49,8 +48,8 @@ async function material(ctx: Pick<QueryCtx, "db">, postId: Id<"posts">): Promise
     post.takes.map(async (t): Promise<Midia | null> => {
       const m = await ctx.db.get(t.mediaId);
       if (!m) return null;
-      const { _id, kind, contentType, description, publicPath, storageId } = m;
-      return { _id, kind, contentType, description, publicPath, storageId };
+      const { _id, kind, description, publicPath, foco, cores } = m;
+      return { _id, kind, description, publicPath, foco, cores };
     }),
   );
   // Últimos Reels da casa (os na fila também contam): o próximo não repete o estilo deles.
@@ -76,9 +75,10 @@ function entradaDe(m: Material, semente: number, pedido?: string): { base: Omit<
         video: m.midias[i]?.kind === "video",
         segundos: t.end - t.start,
         texto: t.overlay,
-        foco: medidos.get(t.mediaId) ?? focoDaDemo(m.midias[i]?.publicPath),
+        foco: m.midias[i]?.foco ?? medidos.get(t.mediaId) ?? focoDaDemo(m.midias[i]?.publicPath),
       })),
-      marca: marca.brandColor,
+      // Sem cor da casa, a cor sai do próprio produto.
+      marca: marca.brandColor ?? corViva(m.midias.flatMap((x) => x?.cores ?? [])),
       fonteCasa: marca.brandFonts?.heading,
       semente,
       ritmo: lerPedido(pedido).ritmo,
@@ -122,20 +122,23 @@ export const salvar = internalMutation({
 
 // ---------- IA ----------
 
-const MAX_FOTO = 4 * 1024 * 1024;
-const MAX_TOTAL = 14 * 1024 * 1024;
-
 export type DirecaoCriada = { estilo: Estilo; nome: string; motivo: string; por: Direcao["por"] };
 
 /**
- * Cria a direção do post. Com IA, ela vê as fotos, escolhe estilo e cenas e marca onde está o assunto de cada
- * uma; sem IA, com resposta inválida ou fora do tempo, vale a direção padrão do estilo mais indicado.
+ * Cria a direção do post. Com IA, ela lê o que cada foto mostra (a medida já foi feita no envio) e escolhe estilo e
+ * cenas; sem IA, com resposta inválida ou fora do tempo, vale a direção padrão do estilo mais indicado.
  */
 export const criar = internalAction({
   args: { postId: v.id("posts"), pedido: v.optional(v.string()), evitarAtual: v.optional(v.boolean()), semente: v.optional(v.number()) },
   handler: async (ctx, { postId, pedido: frase, evitarAtual, semente: fixa }): Promise<DirecaoCriada | null> => {
-    const m: Material | null = await ctx.runQuery(internal.direcao.carregar, { postId });
+    let m: Material | null = await ctx.runQuery(internal.direcao.carregar, { postId });
     if (!m || m.post.format !== "reel" || !m.post.takes.length) return null;
+    // Foto antiga ainda sem medida: mede uma vez e guarda. Daqui em diante a direção é só texto.
+    const faltam = m.midias.filter((x) => x?.kind === "image" && !x.foco && !focoDaDemo(x.publicPath)).map((x) => x!._id);
+    if (faltam.length) {
+      await ctx.runAction(internal.media.medir, { mediaIds: faltam });
+      m = (await ctx.runQuery(internal.direcao.carregar, { postId })) as Material;
+    }
     const pedido = frase?.replace(/\s+/g, " ").trim().slice(0, 200) || undefined;
     const semente = fixa ?? sementeDe(`${postId}:${pedido ?? ""}:${Date.now()}`);
     const lido = lerPedido(pedido);
@@ -148,7 +151,6 @@ export const criar = internalAction({
     let direcao: Direcao | undefined;
     if (hasGemini()) {
       try {
-        const fotos = await fotosDoPost(ctx, m);
         const partes: GeminiPart[] = [
           {
             text: JSON.stringify({
@@ -164,7 +166,6 @@ export const criar = internalAction({
               cenas: m.post.takes.map((t, i) => ({ cena: i + 1, tipo: m.midias[i]?.kind === "video" ? "video" : "foto", texto: t.overlay, descricao: m.midias[i]?.description })),
             }),
           },
-          ...fotos,
         ];
         let erro = "";
         // A cota da IA é curta: segunda tentativa só quando o dono pediu com as palavras dele.
@@ -191,19 +192,6 @@ export const criar = internalAction({
     return { estilo: direcao.estilo, nome: ESTILO[direcao.estilo].nome, motivo: direcao.motivo, por: direcao.por };
   },
 });
-
-async function fotosDoPost(ctx: { storage: { get: (id: Id<"_storage">) => Promise<Blob | null> } }, m: Material): Promise<GeminiPart[]> {
-  const partes: GeminiPart[] = [];
-  let total = 0;
-  for (const [i, x] of m.midias.entries()) {
-    if (!x || x.kind !== "image" || !/^image\/(jpeg|png|webp)$/.test(x.contentType)) continue;
-    const bytes = x.storageId ? await (await ctx.storage.get(x.storageId))?.arrayBuffer() : x.publicPath ? await fetchDemoFile(x.publicPath) : null;
-    if (!bytes || bytes.byteLength > MAX_FOTO || total + bytes.byteLength > MAX_TOTAL) continue;
-    total += bytes.byteLength;
-    partes.push({ text: `Foto da cena ${i + 1}:` }, { inlineData: { mimeType: x.contentType, data: arrayBufferToBase64(bytes) } });
-  }
-  return partes;
-}
 
 // ---------- refazer (copiloto e mensagens) ----------
 

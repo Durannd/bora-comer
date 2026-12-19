@@ -1,4 +1,7 @@
+import { defaultTheme } from "./lib/brandKit";
 // Ciclo de vida do post: rascunho → aprovação humana → agendado → publicado.
+import { arteDoPost } from "./lib/arteDoPost";
+import type { Estilo } from "./lib/direcao";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
@@ -131,8 +134,10 @@ export const insert = internalMutation({
       return m && m.businessId === args.businessId && visibleToViewer(m.uploaderUserId, createdByUserId);
     });
     if (!takes.length) throw new ConvexError("Nenhuma foto da biblioteca disponível para este post.");
+    const look = args.look?.id === "autoral" ? { ...args.look, ...(await arteDaCasa(ctx, { ...args, takes }, `${args.title}:${args.scheduledFor}`)) } : args.look;
     return ctx.db.insert("posts", {
       ...args,
+      look,
       takes,
       createdByUserId,
       status: "aprovacao",
@@ -265,6 +270,31 @@ export const saveSlides = postMutation({
   },
 });
 
+/** Direção de arte de um post de carrossel ou foto, a partir do que já está gravado (nenhuma chamada de IA). */
+async function arteDaCasa(
+  ctx: QueryCtx,
+  post: Pick<Doc<"posts">, "businessId" | "title" | "hook" | "takes"> & { _id?: Id<"posts">; look?: Doc<"posts">["look"]; formatPlan?: Doc<"posts">["formatPlan"] },
+  chave: string,
+  pedido?: string,
+) {
+  const business = await ctx.db.get(post.businessId);
+  const midias = await Promise.all(post.takes.map((t) => ctx.db.get(t.mediaId)));
+  const ultimos = await ctx.db.query("posts").withIndex("by_business", (q) => q.eq("businessId", post.businessId)).order("desc").take(12);
+  const recentes = ultimos.filter((p) => p._id !== post._id && p.status !== "rejeitado").flatMap((p) => (p.look?.arte?.estilo ?? p.direcao?.estilo) as Estilo | undefined ?? []);
+  const { arte, motivo } = arteDoPost({
+    chave,
+    nicho: business?.niche ?? "",
+    objetivo: post.formatPlan?.objective,
+    textos: [post.title, post.hook, ...post.takes.map((t) => t.overlay)],
+    midias,
+    kit: business?.brandKit,
+    handle: business?.ctas.instagram,
+    recentes: [...(post.look?.arte ? [post.look.arte.estilo] : []), ...recentes].slice(0, 3),
+    pedido,
+  });
+  return { arte, reason: motivo };
+}
+
 /**
  * E2: troca o estilo visual do post (carrossel e Reel). Slides já existentes são reestilizados (textos do
  * dono intactos); JPEGs antigos saem; Reel já gerado volta para prévia (o vídeo novo sai com o estilo novo).
@@ -273,11 +303,14 @@ export async function applyLook(ctx: MutationCtx, post: Doc<"posts">, id: LookId
   if (post.status !== "rascunho" && post.status !== "aprovacao") throw new ConvexError("Só dá para mudar o estilo antes de aprovar.");
   const business = await ctx.db.get(post.businessId);
   const brand = post.look?.brand ?? business?.name;
-  const slides = post.slides?.length ? restyleSlides(post.slides as Slide[], id, { brand, aspect: post.aspect }) : undefined;
+  // Pedir "Sob medida" de novo faz outra versão, com outro estilo.
+  const arte = id === "autoral" ? (await arteDaCasa(ctx, post, `${post._id}:${post.look?.arte?.semente ?? 0}`, reason)).arte : undefined;
+  const accent = defaultTheme(business?.brandKit)?.colors.primary.toLowerCase();
+  const slides = post.slides?.length ? restyleSlides(post.slides as Slide[], id, { brand, aspect: post.aspect, arte, ...(arte && accent ? { accent } : {}) }) : undefined;
   for (const sid of post.slideImages ?? []) await ctx.storage.delete(sid).catch(() => undefined);
   const videoStale = post.format === "reel" && post.render.status === "pronto" && (Boolean(post.direcao) || (post.look?.id ?? "classico") !== id);
   await ctx.db.patch(post._id, {
-    look: { id, reason: reason.slice(0, 300), by, at: Date.now(), ...(brand && { brand }) },
+    look: { id, reason: reason.slice(0, 300), by, at: Date.now(), ...(brand && { brand }), ...(arte && { arte }) },
     // Estilo antigo escolhido de propósito num Reel: a direção de arte sai, senão a troca não apareceria.
     ...(post.direcao && { direcao: undefined }),
     ...(slides && { slides: slides as NonNullable<Doc<"posts">["slides"]>, slideImages: undefined }),

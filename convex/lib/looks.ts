@@ -9,7 +9,9 @@
 // (preview, exportação e servidor batem).
 import { contrast, DEFAULT_BRAND, fitLines, hexToRgb, keywordIndex } from "./reelStyle";
 import { LOOK_IDS, type LookId, type LookPart, type SlideLook, type TextRole } from "./lookTypes";
-import { balanced, deriveSlides, shapeLayer, type Layer, type ShapeLayer, type Slide, type TextLayer } from "./slides";
+import { comporArte, type EntradaArte } from "./arte";
+import { sementeDe, type Foco } from "./direcao";
+import { balanced, deriveSlides, LIMITS, shapeLayer, type Layer, type ShapeLayer, type Slide, type TextLayer } from "./slides";
 
 export { LOOK_IDS, type LookId, type LookPart, type SlideLook };
 
@@ -42,6 +44,7 @@ export const LOOKS: Record<LookId, LookMeta> = {
   bloco: { label: "Bloco de cor", hint: "Blocos de cor da marca e palavra gigante atrás da foto", when: "alcance e anúncio de novidade" },
   comanda: { label: "Comanda", hint: "Comanda de papel com borda serrilhada e código de barras", when: "oferta, combo, preço e pedido" },
   quadro: { label: "Quadro-negro", hint: "Lousa de giz com moldura de madeira", when: "cardápio do dia e prato da casa" },
+  autoral: { label: "Sob medida", hint: "Cada slide desenhado para a foto, com as cores dela", when: "quase tudo: é a escolha padrão" },
 };
 
 const HEX6 = /^#[0-9a-f]{6}$/i;
@@ -693,6 +696,7 @@ function classicPatch(role: TextRole, text: string): Partial<TextLayer> {
     case "cta":
       return { font: "display", size: text.length > 30 ? 0.085 : 0.105, weight: 800, bgColor: undefined, align: "center", x: 0.5, y: 0.46, maxWidth: 0.86, color: "#ffffff", rotation: undefined };
     case "apoio":
+    case "assinatura":
       return { font: undefined, size: 0.036, weight: 700, bgColor: undefined, align: "center", x: 0.5, y: 0.67, maxWidth: 0.8, color: "#fbf7f2", rotation: undefined };
   }
 }
@@ -729,7 +733,57 @@ export function lookTextFx(
   return null;
 }
 
-export type RestyleOptions = { accent?: string; brand?: string; aspect?: "1:1" | "4:5" | "9:16" };
+/** O que a direção de arte sabe além dos slides: estilo, assunto de cada foto e cor tirada delas. */
+export type OpcoesArte = Partial<Pick<EntradaArte, "estilo" | "par" | "semente" | "capa" | "miolos" | "handle">> & { focos?: Record<string, Foco>; pertos?: Record<string, { x: number; y: number }>; cor?: string };
+export type RestyleOptions = { accent?: string; brand?: string; aspect?: "1:1" | "4:5" | "9:16"; arte?: OpcoesArte };
+
+/** Slides com direção de arte (lib/arte), a partir dos textos e fotos que eles já têm. */
+function arteDosSlides(slides: Slide[], opts: RestyleOptions): Slide[] {
+  const atual = slides[0]?.arte;
+  const principal = (s: Slide) => s.layers.find((l): l is TextLayer => l.kind === "texto" && (l.role === "titulo" || l.role === "corpo" || l.role === "cta"));
+  const focos: Record<string, Foco> = { ...opts.arte?.focos };
+  // O recorte do detalhe é um pedaço do assunto: vale a maior caixa já usada para a foto.
+  const area = (f?: Foco) => (f ? f.w * f.h : 0);
+  for (const s of slides)
+    for (const l of s.layers)
+      if (l.kind === "imagem" && l.foco && !opts.arte?.focos?.[l.mediaId] && area(l.foco) > area(focos[l.mediaId])) focos[l.mediaId] = l.foco;
+  const arroba = slides.flatMap((s) => s.layers).find((l): l is TextLayer => l.kind === "texto" && l.role === "apoio" && l.text.startsWith("@"))?.text;
+  const ultimo = slides.length > 1 && principal(slides[slides.length - 1])?.role === "cta" ? slides[slides.length - 1] : undefined;
+  const miolo = ultimo ? slides.slice(0, -1) : slides;
+  const textos = miolo.map((s) => unbreak(principal(s)?.text ?? ""));
+  const novos = comporArte({
+    ...(opts.arte ?? {}),
+    estilo: opts.arte?.estilo ?? atual?.estilo ?? "revista",
+    par: opts.arte?.par ?? atual?.par,
+    semente: opts.arte?.semente ?? atual?.semente ?? sementeDe(textos.join("|")),
+    cor: opts.accent ?? opts.arte?.cor ?? atual?.cor,
+    handle: opts.arte?.handle ?? arroba,
+    marca: opts.brand?.slice(0, 60),
+    cta: ultimo ? unbreak(principal(ultimo)!.text) : undefined,
+    cenas: miolo.map((s, i) => ({ mediaId: s.mediaId, frameAt: s.frameAt, video: s.frameAt !== undefined, foco: s.mediaId ? focos[s.mediaId] : undefined, perto: s.mediaId ? opts.arte?.pertos?.[s.mediaId] : undefined, texto: textos[i] })),
+  });
+  const total = novos.length;
+  return novos.map((s, i) => {
+    const antes = slides[i];
+    // O que o dono acrescentou à mão continua no slide.
+    const doDono = semArte(antes).layers.filter((l) => !("role" in l && l.role));
+    const look: SlideLook = { id: "autoral", part: partOf({ layers: s.layers }, i), n: i + 1, total, ...(opts.accent && { accent: opts.accent }), ...(opts.brand && { brand: opts.brand.slice(0, 60) }) };
+    return { ...(antes.publicPath && antes.mediaId === s.mediaId ? { publicPath: antes.publicPath } : {}), ...(antes.theme ? { theme: antes.theme } : {}), ...s, look, layers: [...s.layers, ...doDono].slice(0, LIMITS.layers) };
+  });
+}
+
+/** Tira as camadas da direção de arte; ficam os textos do post e o que o dono pôs à mão. */
+function semArte(slide: Slide): Slide {
+  if (!slide.arte) return slide;
+  const { arte: _arte, ...resto } = slide;
+  void _arte;
+  return {
+    ...resto,
+    layers: slide.layers
+      .filter((l) => !(l.kind === "imagem" && l.modo) && !(l.kind === "forma" && l.role === "arte") && !(l.kind === "texto" && l.role === "assinatura"))
+      .map((l) => (l.kind === "texto" && l.estilo ? setPatch(l, { estilo: undefined }) : l)),
+  };
+}
 
 /**
  * Área da "capa" do estilo dentro do slide (frações da altura). No 9:16 a cena 4:5 fica centrada: é o
@@ -745,8 +799,9 @@ export function lookCard(aspect?: string): { top: number; h: number } {
  * quebra de linha), e camada travada mantém posição e tamanho.
  */
 export function restyleSlides(slides: Slide[], id: LookId, opts: RestyleOptions = {}): Slide[] {
+  if (id === "autoral") return arteDosSlides(slides, opts);
   const total = slides.length;
-  return slides.map((slide, i) => {
+  return slides.map(semArte).map((slide, i) => {
     const part = partOf({ ...slide, look: undefined }, i);
     const look: SlideLook = { id, part, n: i + 1, total, ...(opts.accent && { accent: opts.accent }), ...(opts.brand && { brand: opts.brand.slice(0, 60) }) };
     const p = lookPalette(id, opts.accent);
@@ -809,14 +864,14 @@ export function balancedFor(text: string, size: number, maxWidth: number, face: 
     .join("\n");
 }
 
-type StyledPost = Parameters<typeof deriveSlides>[0] & { look?: { id: LookId; brand?: string } | null };
+type StyledPost = Parameters<typeof deriveSlides>[0] & { look?: { id: LookId; brand?: string; arte?: OpcoesArte } | null };
 
 /** Slides derivados do roteiro já com o estilo do post (Clássico quando não há). */
 export function deriveStyledSlides(post: StyledPost, opts: RestyleOptions = {}) {
   const derived = deriveSlides(post);
   const id = post.look?.id;
   if (!id || id === "classico") return derived;
-  return { ...derived, slides: restyleSlides(derived.slides, id, { brand: post.look?.brand, aspect: derived.aspect, ...opts }) };
+  return { ...derived, slides: restyleSlides(derived.slides, id, { brand: post.look?.brand, aspect: derived.aspect, arte: post.look?.arte, ...opts }) };
 }
 
 /** Estilo atual dos slides (o do primeiro), ou Clássico. */
@@ -828,6 +883,7 @@ export function nextLook(current: LookId, wish = ""): LookId {
   const named = LOOK_IDS.find((id) => w.includes(id) || w.includes(LOOKS[id].label.toLowerCase()));
   if (named) return named;
   if (/moderno|ousad|forte|chamativ|impact/.test(w)) return current === "bloco" ? "recorte" : "bloco";
+  if (/sob medida|autoral|profission|designer|personaliz/.test(w)) return "autoral";
   if (/revista|elegant|sofistic|limp|clean/.test(w)) return "editorial";
   if (/retr[ôo]|vintage|antig|papel|textura/.test(w)) return current === "risografia" ? "colagem" : "risografia";
   if (/divertid|descontra|leve|à m[ãa]o|rabisc/.test(w)) return "rabisco";

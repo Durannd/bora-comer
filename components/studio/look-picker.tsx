@@ -15,6 +15,9 @@ import { cn } from "@/lib/utils";
 import type { ResolveMedia } from "./render-slide";
 import { SlideThumb } from "./slide-canvas";
 
+/** O "Sob medida" abre a lista: é o padrão dos posts novos. */
+const OPCOES: LookId[] = ["autoral", ...LOOK_IDS.filter((id) => id !== "autoral")];
+
 export function LookPicker({
   slides,
   aspect,
@@ -38,7 +41,7 @@ export function LookPicker({
 }) {
   const cover = slides[0];
   const previews = useMemo(
-    () => (cover ? LOOK_IDS.map((id) => ({ id, slide: restyleSlides([cover], id, { brand, aspect, accent })[0] })) : []),
+    () => (cover ? OPCOES.map((id) => ({ id, slide: restyleSlides([cover], id, { brand, aspect, accent })[0] })) : []),
     [cover, brand, aspect, accent],
   );
   if (!cover) return null;
@@ -86,7 +89,7 @@ export function ReelLookChips({
     <div className="flex flex-col gap-1.5">
       <span className="text-xs font-semibold">Estilo do Reel</span>
       <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Estilo visual do Reel">
-        {LOOK_IDS.map((id) => (
+        {OPCOES.map((id) => (
           <button
             key={id}
             role="radio"

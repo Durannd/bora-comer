@@ -13,6 +13,9 @@ import {
 } from "../convex/lib/looks";
 import { deriveSlides, normalizeSlides, slideTexts, validateSlides, type TextLayer } from "../convex/lib/slides";
 
+// "Sob medida" (autoral) não é molde: a composição é testada em arte.test.ts.
+const MOLDES = LOOK_IDS.filter((id) => id !== "classico" && id !== "autoral");
+
 const takes = [
   { mediaId: "m1", start: 0, overlay: "", kind: "image" as const },
   { mediaId: "m2", start: 0, overlay: "Crosta dourada na chapa", kind: "image" as const },
@@ -39,7 +42,7 @@ describe("pickLook: a Nina escolhe pelo objetivo, nicho e conteúdo", () => {
 
 describe("contraste AA do texto principal em todo estilo e cor de marca", () => {
   const accents = [undefined, "#c2410c", "#f5e663", "#1a1a1a", "#2f7d4f", "#e9a23b", "#ffffff"];
-  it.each(LOOK_IDS.filter((id) => id !== "classico"))("%s", (id) => {
+  it.each(MOLDES)("%s", (id) => {
     for (const accent of accents) {
       const p = lookPalette(id, accent);
       expect(contrastOf(p.text, p.surface), `${id} ${accent}`).toBeGreaterThanOrEqual(4.5);
@@ -96,7 +99,7 @@ describe("restyleSlides", () => {
 
 describe("lookScene", () => {
   it("é determinística (preview, exportação e servidor batem) e põe a foto na moldura", () => {
-    for (const id of LOOK_IDS.filter((x) => x !== "classico")) {
+    for (const id of MOLDES) {
       const input = { look: { id, part: "capa" as const, n: 2 }, W: 1080, H: 1350, title: "Smash duplo", hasPhoto: true };
       expect(lookScene(input)).toEqual(lookScene(input));
       expect(lookScene(input).under.some((m) => m.t === "photo"), id).toBe(true);
@@ -119,6 +122,8 @@ describe("nextLook (\"muda o estilo\" no chat)", () => {
     expect(nextLook("bloco", "mais moderno")).toBe("recorte");
     expect(nextLook("classico", "mais elegante")).toBe("editorial");
     expect(nextLook("editorial")).toBe("recorte");
-    expect(nextLook("quadro")).toBe("editorial");
+    expect(nextLook("quadro")).toBe("autoral");
+    expect(nextLook("classico", "quero algo mais profissional")).toBe("autoral");
+    expect(nextLook("autoral")).toBe("editorial");
   });
 });

@@ -17,63 +17,53 @@ import { loadFont as loadPlayfair } from "@remotion/google-fonts/PlayfairDisplay
 import { loadFont as loadSpaceMono } from "@remotion/google-fonts/SpaceMono";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useDelayRender } from "remotion";
+import { PAR_FONTES, type Fonte, type Par } from "../../../../convex/lib/arte";
 import type { ParId } from "../../../../convex/lib/direcao";
 import { balanceLines } from "../../../../convex/lib/reelStyle";
 
-export type Fonte = { familia: string; peso: number; italico?: boolean; /** Espaço entre letras, em em. */ tracking?: number };
-export type Par = { titulo: Fonte; enfase: Fonte; corpo: Fonte };
+export type { Fonte, Par };
 
 const subsets: Array<"latin" | "latin-ext"> = ["latin", "latin-ext"];
 type Carga = { fontFamily: string; waitUntilDone: () => Promise<unknown> };
-const par = (titulo: Fonte, enfase: Partial<Fonte>, corpo: Fonte): Par => ({ titulo, enfase: { ...titulo, ...enfase }, corpo });
 
-const PARES: Record<ParId, { par: Par; cargas: () => Carga[] }> = {
+const PARES: Record<ParId, { cargas: () => Carga[] }> = {
   instrument: {
-    par: par({ familia: "Instrument Serif", peso: 400, tracking: -0.02 }, { italico: true }, { familia: "DM Sans", peso: 600 }),
     cargas: () => [loadInstrument("normal", { weights: ["400"], subsets }), loadInstrument("italic", { weights: ["400"], subsets }), loadDmSans("normal", { weights: ["600"], subsets })],
   },
   bodoni: {
-    par: par({ familia: "Bodoni Moda", peso: 600, tracking: -0.025 }, { italico: true }, { familia: "Jost", peso: 500 }),
     cargas: () => [loadBodoni("normal", { weights: ["600"], subsets }), loadBodoni("italic", { weights: ["600"], subsets }), loadJost("normal", { weights: ["500"], subsets })],
   },
   playfair: {
-    par: par({ familia: "Playfair Display", peso: 600, tracking: -0.02 }, { italico: true }, { familia: "DM Sans", peso: 600 }),
     cargas: () => [loadPlayfair("normal", { weights: ["600"], subsets }), loadPlayfair("italic", { weights: ["600"], subsets }), loadDmSans("normal", { weights: ["600"], subsets })],
   },
   anton: {
-    par: par({ familia: "Anton", peso: 400 }, {}, { familia: "DM Sans", peso: 700 }),
     cargas: () => [loadAnton("normal", { weights: ["400"], subsets }), loadDmSans("normal", { weights: ["700"], subsets })],
   },
   league: {
-    par: par({ familia: "League Gothic", peso: 400 }, {}, { familia: "DM Sans", peso: 700 }),
     cargas: () => [loadLeague("normal", { weights: ["400"], subsets }), loadDmSans("normal", { weights: ["700"], subsets })],
   },
   oswald: {
-    par: par({ familia: "Oswald", peso: 700 }, {}, { familia: "DM Sans", peso: 700 }),
     cargas: () => [loadOswald("normal", { weights: ["700"], subsets }), loadDmSans("normal", { weights: ["700"], subsets })],
   },
   hanken: {
-    par: par({ familia: "Hanken Grotesk", peso: 800, tracking: -0.025 }, {}, { familia: "IBM Plex Mono", peso: 600 }),
     cargas: () => [loadHanken("normal", { weights: ["800"], subsets }), loadPlex("normal", { weights: ["600"], subsets })],
   },
   archivo: {
-    par: par({ familia: "Archivo", peso: 800, tracking: -0.02 }, {}, { familia: "Space Mono", peso: 700 }),
     cargas: () => [loadArchivo("normal", { weights: ["800"], subsets }), loadSpaceMono("normal", { weights: ["700"], subsets })],
   },
   cormorant: {
-    par: par({ familia: "Cormorant Garamond", peso: 600, tracking: -0.01 }, { italico: true }, { familia: "Jost", peso: 500 }),
     cargas: () => [loadCormorant("normal", { weights: ["600"], subsets }), loadCormorant("italic", { weights: ["600"], subsets }), loadJost("normal", { weights: ["500"], subsets })],
   },
   newsreader: {
-    par: par({ familia: "Newsreader", peso: 500, tracking: -0.02 }, { italico: true }, { familia: "Figtree", peso: 600 }),
     cargas: () => [loadNewsreader("normal", { weights: ["500"], subsets }), loadNewsreader("italic", { weights: ["500"], subsets }), loadFigtree("normal", { weights: ["600"], subsets })],
   },
 };
 
-export const parDe = (id: ParId): Par => PARES[id].par;
+export const parDe = (id: ParId): Par => PAR_FONTES[id];
 
 const prontas = new Map<ParId, Promise<unknown>>();
-function garantir(id: ParId) {
+/** Carrega as fontes de um par (uma vez só). */
+export function garantir(id: ParId) {
   let p = prontas.get(id);
   if (!p) {
     try {

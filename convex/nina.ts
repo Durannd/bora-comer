@@ -1,7 +1,7 @@
 // Nina · Estúdio: transforma tendência ou insight em roteiro de Reel usando SÓ a mídia real do dono.
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import { dropUnproven, unprovenFacts } from "./lib/factGuard";
+import { dropUnproven, fixYears, safeHashtags, unprovenFacts } from "./lib/factGuard";
 import type { BusinessContext } from "./businesses";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -682,7 +682,15 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         ],
         log: (line) => ctx.runMutation(internal.runs.log, { runId, line }),
       });
-      const hashtags = stringList(script.hashtags, 6, 40).map((h) => (h.startsWith("#") ? h : `#${h}`));
+      const dadosDaCasa = [business.name, business.niche, business.goal, ...business.menuHighlights, ...knowledge.map((k) => k.text), asked ?? "", ...takes.flatMap((t) => library.filter((m) => m._id === t.mediaId).map(mediaText))];
+      const hashtags = safeHashtags(stringList(script.hashtags, 6, 40), { at: slot, city: business.city, neighborhood: business.neighborhood, niche: business.niche, known: dadosDaCasa });
+      // Ano vencido ("Natal 2025" em dezembro de 2026) sai do texto antes de qualquer outra conferência.
+      const semAno = (t: string) => fixYears(t, slot, dadosDaCasa.join("\n"));
+      script.title = semAno(script.title);
+      script.hook = semAno(script.hook);
+      script.caption = semAno(script.caption);
+      script.ctaText = semAno(script.ctaText);
+      for (const t of takes) t.overlay = semAno(t.overlay);
       const guardProfile = guardProfileOf(business, knowledge);
       const gated = () => publishTextOf({ caption: script.caption, hook: script.hook, hashtags, takes });
       // F2a (L04): além da trava da publicação, a régua estrita da tela (só as ofertas cadastradas; o objetivo
@@ -847,10 +855,14 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         text: `${script.hook} ${takes.map((t) => t.overlay).join(" ")} ${script.ctaText}`,
         seed: `${script.title}:${slot}`,
       });
+      // Carrossel e foto saem "Sob medida" (lib/arte): falta só a medida das fotos antigas, feita uma vez.
+      const autoral = script.format !== "reel";
+      const semMedida = takes.map((t) => library.find((m) => m._id === t.mediaId)).filter((m): m is Doc<"media"> => Boolean(m && m.kind === "image" && !m.foco));
+      if (semMedida.length) await ctx.runAction(internal.media.medir, { mediaIds: semMedida.map((m) => m._id) });
       // QA2 P-08: as reescritas acima podem deixar a chamada sem verbo de novo.
       script.caption = fixDanglingWhatsapp(script.caption, script.ctaText, business.ctas.whatsapp);
       const postId = await ctx.runMutation(internal.posts.insert, {
-        look: { ...lookPick, by: "nina", at: Date.now(), brand: business.name.slice(0, 60) },
+        look: { ...(autoral ? { id: "autoral" as const, reason: "" } : lookPick), by: "nina", at: Date.now(), brand: business.name.slice(0, 60) },
         businessId,
         origin: trend ? "tendencia" : insight ? "insight" : "manual",
         trendId: trend?._id,
@@ -871,7 +883,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         ...(diary.guestUserId ? { createdByUserId: diary.guestUserId } : {}),
       });
       if (usedDiary) await ctx.runMutation(internal.nina.markUsedDiary, { postId });
-      await ctx.runMutation(internal.runs.log, { runId, line: `Estilo: ${LOOKS[lookPick.id].label}: ${cut(lookPick.reason, 120)}` });
+      await ctx.runMutation(internal.runs.log, { runId, line: autoral ? "Estilo: Sob medida" : `Estilo: ${LOOKS[lookPick.id].label}: ${cut(lookPick.reason, 120)}` });
       if (doubts.length) await ctx.runMutation(internal.posts.setPromiseReview, { postId, textKey: textKey(gated()), notes: doubts });
       await ctx.runMutation(internal.nina.annotate, {
         postId,

@@ -3,6 +3,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation } from "./_generated/server";
+import { dropUnproven, fixYears, safeHashtags } from "./lib/factGuard";
 import { changedPieces, fillPlace, textPiecesOf } from "./lib/firstPostText";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { usableMedia } from "./lib/gallery";
@@ -95,8 +96,16 @@ export const requestChange = docAction(
     } catch {
       throw new ConvexError(failed);
     }
-    const changed = changedPieces(pieces, out.pecas).map((p) => ({ ...p, text: noDashes(p.text) }));
-    const tags = Array.isArray(out.hashtags) ? parseHashtags(out.hashtags.filter((h): h is string => typeof h === "string").join(" ")) : post.hashtags;
+    // Só entra o que já estava no post, o que o dono escreveu agora ou o que está no cadastro.
+    const known = [asked, ...pieces.map((p) => p.text), business.name, business.niche, business.goal, ...business.menuHighlights];
+    const facts = { texts: known, hasReviews: false };
+    const changed = changedPieces(
+      pieces,
+      (Array.isArray(out.pecas) ? (out.pecas as Array<{ id?: unknown; text?: unknown } | null>) : []).map((p) => (typeof p?.text === "string" ? { id: p.id, text: fixYears(dropUnproven(noDashes(p.text), facts), post.scheduledFor, known.join("\n")) } : p)),
+    );
+    const suggested = Array.isArray(out.hashtags) ? parseHashtags(out.hashtags.filter((h): h is string => typeof h === "string").join(" ")) : post.hashtags;
+    // A IA só mexe nas hashtags quando o dono fala delas.
+    const tags = /hashtag|#/i.test(asked) ? (suggested.length ? safeHashtags(suggested, { at: post.scheduledFor, known: [...known, ...post.hashtags] }) : []) : post.hashtags;
     const tagsChanged = tags.join(" ") !== post.hashtags.join(" ");
     if (!changed.length && !tagsChanged) throw new ConvexError("Não entendi o que mudar. Tente escrever de outro jeito.");
     if (changed.length) await ctx.runMutation(internal.nina.applyRewriteToPost, { postId, pieces: changed });

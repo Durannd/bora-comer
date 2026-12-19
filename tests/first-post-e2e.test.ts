@@ -88,7 +88,7 @@ describe("primeiro post", () => {
     vi.stubEnv("GEMINI_API_KEY", "teste");
     const reply = { pecas: [{ id: "legenda", text: "Brigadeiro por encomenda." }, { id: "gancho", text: hook }], hashtags: ["#doces"] };
     const gemini = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(reply) }] } }] })));
-    await s.asAna.action(api.firstPost.requestChange, { postId, pedido: "fale de encomenda" });
+    await s.asAna.action(api.firstPost.requestChange, { postId, pedido: "fale de encomenda e use a hashtag doces" });
     gemini.mockRestore();
     const post = (await s.t.run((ctx) => ctx.db.get(postId)))!;
     expect([post.caption, post.hook, post.hashtags]).toEqual(["Brigadeiro por encomenda.", hook, ["#doces"]]);

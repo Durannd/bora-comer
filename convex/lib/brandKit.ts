@@ -2,7 +2,7 @@
 // prontos a partir da identidade, aplicação do tema nos slides e o bloco de texto que a Nina e o
 // Assistente recebem. Usado pelo Estúdio (navegador), pelo render no servidor e pelas actions do Convex.
 import { DEFAULT_BRAND_COLORS, type BrandColors, type BrandKit, type CarouselTheme, type SlideTheme } from "./contracts/brand";
-import { deriveStyledSlides, LOOK_IDS, LOOKS, restyleSlides, slidesLook, type LookId } from "./looks";
+import { deriveStyledSlides, LOOK_IDS, LOOKS, restyleSlides, slidesLook, type LookId, type RestyleOptions } from "./looks";
 import { contrast, hexToRgb } from "./reelStyle";
 import type { Slide, TextLayer } from "./slides";
 
@@ -281,12 +281,12 @@ const hex8 = (hex: string, alpha: number) => `${hex.toLowerCase()}${Math.round(a
 export function applyThemeToSlides(
   slides: Slide[],
   theme: CarouselTheme,
-  opts: { logoUrl?: string; brand?: string; aspect?: "1:1" | "4:5" | "9:16"; keepLook?: boolean } = {},
+  opts: { logoUrl?: string; brand?: string; aspect?: "1:1" | "4:5" | "9:16"; keepLook?: boolean; arte?: RestyleOptions["arte"] } = {},
 ): Slide[] {
   const current = slidesLook(slides);
   const look: LookId = opts.keepLook || !isLook(theme.layout) ? current : theme.layout;
   const base = slideThemeOf(theme, opts.logoUrl);
-  const styled = look === "classico" ? (current === "classico" ? slides : restyleSlides(slides, "classico", { aspect: opts.aspect })) : restyleSlides(slides, look, { accent: theme.colors.primary.toLowerCase(), brand: opts.brand, aspect: opts.aspect });
+  const styled = look === "classico" ? (current === "classico" ? slides : restyleSlides(slides, "classico", { aspect: opts.aspect })) : restyleSlides(slides, look, { accent: theme.colors.primary.toLowerCase(), brand: opts.brand, aspect: opts.aspect, arte: opts.arte });
   const last = styled.length - 1;
   const c = theme.colors;
   return styled.map((s, i) => {
@@ -317,7 +317,7 @@ export function deriveThemedSlides(post: Parameters<typeof deriveStyledSlides>[0
   const derived = deriveStyledSlides(post);
   const theme = defaultTheme(kit);
   if (!theme) return derived;
-  return { ...derived, slides: applyThemeToSlides(derived.slides, theme, { logoUrl: kit?.logoUrl, brand: post.look?.brand, aspect: derived.aspect, keepLook: true }) };
+  return { ...derived, slides: applyThemeToSlides(derived.slides, theme, { logoUrl: kit?.logoUrl, brand: post.look?.brand, aspect: derived.aspect, keepLook: true, arte: post.look?.arte }) };
 }
 
 /** Marca para o Reel: cor principal, fontes e logo do tema padrão (nada sem identidade confirmada). */

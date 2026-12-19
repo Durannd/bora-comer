@@ -173,6 +173,18 @@ export default defineSchema({
     ),
     // F3 (QA O-06): lugares do Google que o dono disse "Não é" (a busca não propõe de novo).
     rejectedPlaceIds: v.optional(v.array(v.string())),
+    // Exceções de feature flag deste negócio (padrões em lib/features.ts).
+    features: v.optional(
+      v.object({
+        hoje: v.optional(v.boolean()),
+        oportunidades: v.optional(v.boolean()),
+        vendas: v.optional(v.boolean()),
+        identidade: v.optional(v.boolean()),
+        parcerias: v.optional(v.boolean()),
+        ajustes_avancados: v.optional(v.boolean()),
+        nomes_agentes: v.optional(v.boolean()),
+      }),
+    ),
   })
     .index("by_slug", ["slug"])
     .index("by_demo", ["isDemo"])

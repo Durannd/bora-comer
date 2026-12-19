@@ -156,6 +156,7 @@ export function SemPlano({ membership }: { membership: Membership }) {
           : `O plano de ${business.name} foi até ${dataBr(acesso.ate)}. Nada foi apagado: com um plano ativo, tudo volta como estava.`}
       </p>
       {!cuida && <p>Só o dono do negócio pode cuidar do plano. Fale com ele.</p>}
+      {cuida && <QuietButton onClick={() => document.getElementById("codigo-acesso")?.focus()}>Já tenho um código</QuietButton>}
       <Precos />
       {cuida && (
         <>

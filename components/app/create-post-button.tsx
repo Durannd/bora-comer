@@ -13,6 +13,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { RoleNote } from "@/components/app/role-note";
 import { useCan } from "@/hooks/use-business";
+import { useRaviVoice } from "@/hooks/use-ravi-voice";
 import { errorMessage } from "@/lib/errors";
 
 type PostFormat = "reel" | "carrossel" | "foto";
@@ -24,7 +25,7 @@ export function CreatePostButton({
   businessId,
   trendId,
   insightId,
-  label = "Criar post com a Nina",
+  label: labelProp,
   size = "sm",
   pickFormat = false,
 }: {
@@ -37,6 +38,8 @@ export function CreatePostButton({
   pickFormat?: boolean;
 }) {
   const create = useAction(api.nina.createPost);
+  const say = useRaviVoice();
+  const label = labelProp ?? say("Criar post com a Nina");
   // A6: formatAdvice/createPost exigem conteudo_criar; sem a permissão a query lançaria e derrubaria a tela.
   const canCreate = useCan("conteudo_criar");
   const library = useQuery(api.media.count, canCreate ? { businessId } : "skip");
@@ -85,17 +88,17 @@ export function CreatePostButton({
             ...(pickFormat && topic.trim() ? { brief: topic.trim() } : {}),
           });
           setTopic("");
-          toast.success("Roteiro pronto para aprovação em Posts");
+          toast.success(say("Roteiro pronto para aprovação em Posts", "Post pronto. Veja se você gostou."));
           router.push("/estudio");
         } catch (error) {
-          const message = errorMessage(error, "A Nina não conseguiu montar o roteiro agora. Tente de novo.");
+          const message = say(errorMessage(error, "A Nina não conseguiu montar o roteiro agora. Tente de novo."));
           toast.error(message, /biblioteca/i.test(message) ? { action: { label: "Abrir Posts", onClick: () => router.push("/estudio") } } : undefined);
         } finally {
           setBusy(false);
         }
       }}
     >
-      {busy ? <Loader2 className="animate-spin" /> : <WandSparkles />} {busy ? "Nina roteirizando…" : label}
+      {busy ? <Loader2 className="animate-spin" /> : <WandSparkles />} {busy ? say("Nina roteirizando…", "Fazendo o post…") : label}
     </Button>
   );
   if (!pickFormat) return button;
@@ -122,7 +125,7 @@ export function CreatePostButton({
           onChange={(e) => setFormat(e.target.value as PostFormat | "")}
           disabled={busy}
         >
-          <NativeSelectOption value="">Formato: a Nina escolhe</NativeSelectOption>
+          <NativeSelectOption value="">{say("Formato: a Nina escolhe")}</NativeSelectOption>
           <NativeSelectOption value="reel">Reel</NativeSelectOption>
           <NativeSelectOption value="carrossel">Carrossel</NativeSelectOption>
           <NativeSelectOption value="foto">Post de foto</NativeSelectOption>

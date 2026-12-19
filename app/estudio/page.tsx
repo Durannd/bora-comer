@@ -12,6 +12,7 @@ import { ParceriasPage } from "@/components/sections/parcerias";
 import { PersonagemPage } from "@/components/sections/personagem";
 import { BrandIdentity } from "@/components/studio/brand/brand-identity";
 import { useProfileText } from "@/components/studio/guard-chips";
+import { PostsTop } from "@/components/app/posts-top";
 import { PostItem } from "@/components/studio/post-card";
 import type { IgState, PostRow } from "@/components/studio/post-meta";
 import { StudioCalendar } from "@/components/studio/studio-calendar";
@@ -22,6 +23,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { hasFeature } from "@/convex/lib/features";
+import { useRaviVoice } from "@/hooks/use-ravi-voice";
 
 /**
  * Estúdio (`?aba=`): Posts (fila + agenda) · Fotos e vídeos · Identidade da Casa · Personagem · Parcerias.
@@ -30,13 +33,14 @@ import type { Doc } from "@/convex/_generated/dataModel";
  */
 export default function EstudioPage({ searchParams }: { searchParams: Promise<{ aba?: string | string[] }> }) {
   const { aba } = use(searchParams);
+  const say = useRaviVoice();
   if (aba === "parcerias") return <ParceriasPage />;
   if (aba === "personagem") return <PersonagemPage />;
   const head =
     aba === "identidade"
       ? { title: "Identidade da Casa", subtitle: "Logo, cores, fontes e o jeito da casa. Todo post, carrossel e Reel segue isso." }
       : aba === "biblioteca"
-        ? { title: "Fotos e vídeos", subtitle: "O material real da casa. A Nina só monta posts com o que está aqui." }
+        ? { title: "Fotos e vídeos", subtitle: say("O material real da casa. A Nina só monta posts com o que está aqui.") }
         : { title: "Posts", subtitle: "Feitos com as suas fotos e vídeos reais. Nada sai sem a sua aprovação." };
   return (
     <AppShell title={head.title} subtitle={head.subtitle}>
@@ -104,8 +108,12 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
   const shared = { business, ig, profileText, openPostId, onOpenPost: openPost };
   const inPosts = tab === "fila" || tab === "calendario";
 
+  // Sem a Hoje, Posts é a tela inicial: o urgente e o que falta conectar ficam aqui (e nas fotos, se a conta abre nelas).
+  const showTop = !hasFeature(business, "hoje") && (inPosts || (tab === "biblioteca" && defaultTab === "biblioteca"));
+
   return (
     <div className="space-y-6">
+      {showTop && <PostsTop business={business} />}
       {inPosts && (
         <Tabs value={tab} onValueChange={(v) => (v === "fila" || v === "calendario") && setTab(v as PostsView)} className="gap-5">
           <div className="flex flex-wrap items-center gap-3">
@@ -225,6 +233,7 @@ function Queue({
   openPostId: string | null;
   onOpenPost: (id: string | null) => void;
 }) {
+  const say = useRaviVoice();
   if (posts === undefined) {
     return (
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" aria-busy="true" aria-label="Carregando a fila">
@@ -258,11 +267,11 @@ function Queue({
               <Clapperboard className="size-6" />
             </span>
             <div className="max-w-md">
-              <p className="font-display text-lg">Nenhum post na fila. Peça um à Nina</p>
+              <p className="font-display text-lg">{say("Nenhum post na fila. Peça um à Nina")}</p>
               <p className="text-muted-foreground mt-1 text-sm">
                 {libraryEmpty
-                  ? "Primeiro suba algumas fotos e vídeos reais da casa. A Nina monta o roteiro só com o que você enviar."
-                  : "Ela escolhe as melhores fotos e vídeos da biblioteca, escreve o roteiro e deixa aqui para você aprovar."}
+                  ? say("Primeiro suba algumas fotos e vídeos reais da casa. A Nina monta o roteiro só com o que você enviar.", "Primeiro mande algumas fotos do que você vende. O Ravi faz o post com elas.")
+                  : say("Ela escolhe as melhores fotos e vídeos da biblioteca, escreve o roteiro e deixa aqui para você aprovar.", "Ele escolhe a foto, escreve o texto e deixa aqui para você aprovar.")}
               </p>
             </div>
             <div className="flex flex-wrap justify-center gap-2 max-md:[&_a]:min-h-11 max-md:[&_button]:min-h-11">
@@ -271,13 +280,15 @@ function Queue({
                   <ImagePlus /> Subir fotos e vídeos
                 </Button>
               ) : (
-                <CreatePostButton businessId={business._id} label="Pedir um post à Nina" size="default" />
+                <CreatePostButton businessId={business._id} label={say("Pedir um post à Nina")} size="default" />
               )}
-              <Button variant="outline" asChild>
-                <Link href="/inteligencia?aba=tendencias">
-                  <Lightbulb /> Ver ideias
-                </Link>
-              </Button>
+              {hasFeature(business, "oportunidades") && (
+                <Button variant="outline" asChild>
+                  <Link href="/inteligencia?aba=tendencias">
+                    <Lightbulb /> Ver ideias
+                  </Link>
+                </Button>
+              )}
             </div>
           </div>
         ) : (

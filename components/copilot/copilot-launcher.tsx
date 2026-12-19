@@ -4,6 +4,7 @@ import { MessageCircle } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useRaviVoice } from "@/hooks/use-ravi-voice";
 import { hasLauncher } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +15,7 @@ import { cn } from "@/lib/utils";
  */
 export function CopilotLauncher() {
   const pathname = usePathname();
+  const say = useRaviVoice();
   const [hidden, setHidden] = useState(false);
   const [compact, setCompact] = useState(false);
 
@@ -39,7 +41,7 @@ export function CopilotLauncher() {
     <Link
       href="/copiloto"
       aria-label="Perguntar ao Ravi"
-      title="Perguntar ao Assistente"
+      title={say("Perguntar ao Assistente", "Falar com o Ravi")}
       className={cn(
         "bg-ember focus-visible:ring-ring/50 fixed right-4 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 flex size-12 items-center justify-center gap-2 rounded-full text-sm font-medium text-white shadow-lg transition-all duration-300 hover:scale-105 focus-visible:translate-y-0 focus-visible:opacity-100 focus-visible:ring-3 focus-visible:outline-none motion-reduce:transition-none md:right-6 md:bottom-6",
         !compact && "sm:size-auto sm:px-4 sm:py-3",

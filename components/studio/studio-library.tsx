@@ -21,6 +21,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { RoleNote } from "@/components/app/role-note";
 import { useCan } from "@/hooks/use-business";
+import { useRaviVoice } from "@/hooks/use-ravi-voice";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -75,6 +76,7 @@ let uploadSeq = 0;
 
 export function StudioLibrary({ business }: { business: Doc<"businesses"> }) {
   const food = isFoodNiche(business.niche);
+  const say = useRaviVoice();
   const media = useQuery(api.media.list, { businessId: business._id });
   const generateUploadUrl = useMutation(api.media.generateUploadUrl);
   const create = useMutation(api.media.create);
@@ -180,7 +182,7 @@ export function StudioLibrary({ business }: { business: Doc<"businesses"> }) {
             <div className="min-w-0 flex-1">
               <h3 className="font-display text-lg leading-tight">Comece com 6 fotos e 2 vídeos curtos</h3>
               <p className="text-muted-foreground mt-1 text-sm">
-                Gravado no celular, na vertical, já serve. A Nina só usa mídia real da casa: {food ? "a comida" : "o produto"} nunca é
+                Gravado no celular, na vertical, já serve. {say("A Nina só usa mídia real da casa")}: {food ? "a comida" : "o produto"} nunca é
                 gerado por IA.
               </p>
             </div>
@@ -222,7 +224,7 @@ export function StudioLibrary({ business }: { business: Doc<"businesses"> }) {
           <div className="min-w-0 flex-1">
             <p className="font-medium">{dragging ? "Solte para enviar" : "Arraste fotos e vídeos para cá"}</p>
             <p className="text-muted-foreground text-xs">
-              A Nina assiste cada arquivo e marca {food ? "pratos" : "produtos"}, cenas e qualidade. Até {MAX_MEDIA_MB} MB por arquivo; foto
+              {say("A Nina assiste cada arquivo e marca")} {food ? "pratos" : "produtos"}, cenas e qualidade. Até {MAX_MEDIA_MB} MB por arquivo; foto
               grande é reduzida antes de subir.
             </p>
           </div>
@@ -337,6 +339,7 @@ export function StudioLibrary({ business }: { business: Doc<"businesses"> }) {
 
 /** O que é a galeria, de onde as mídias vêm e o que ainda falta (a Nina também pede isso no chat). */
 function GalleryExplainer({ variety, missing }: { variety: string; missing: string[] | null }) {
+  const say = useRaviVoice();
   return (
     <section className="bg-card rounded-2xl border p-4 sm:p-5" aria-labelledby="galeria-titulo">
       <div className="flex items-start gap-3">
@@ -345,11 +348,13 @@ function GalleryExplainer({ variety, missing }: { variety: string; missing: stri
         </span>
         <div className="min-w-0 flex-1">
           <h3 id="galeria-titulo" className="font-medium">
-            Suas fotos e vídeos são a base da Nina
+            {say("Suas fotos e vídeos são a base da Nina", "O Ravi faz os posts com as suas fotos e vídeos")}
           </h3>
           <p className="text-muted-foreground mt-0.5 text-sm">
-            Ela só cria posts com o que está aqui. Quanto mais variado ({variety}), melhores os posts. Você mesmo adiciona as suas mídias e
-            corrige o que ela entendeu.
+            {say(
+              `Ela só cria posts com o que está aqui. Quanto mais variado (${variety}), melhores os posts. Você mesmo adiciona as suas mídias e corrige o que ela entendeu.`,
+              `Quanto mais variado (${variety}), melhores os posts.`,
+            )}
           </p>
         </div>
       </div>
@@ -357,7 +362,7 @@ function GalleryExplainer({ variety, missing }: { variety: string; missing: stri
         <MessageCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <span>
           Arraste os arquivos no quadro abaixo ou mande pelo WhatsApp ou Telegram: o que você manda para o Ravi entra aqui, e ele te conta
-          o que a Nina viu.{" "}
+          {say(" o que a Nina viu.", " o que viu.")}{" "}
           <Link href="/configuracoes" className="text-foreground underline underline-offset-2">
             Conectar o chat
           </Link>
@@ -366,7 +371,7 @@ function GalleryExplainer({ variety, missing }: { variety: string; missing: stri
       {missing && missing.length > 0 && (
         <p className="mt-3 text-sm" data-testid="gallery-missing">
           <span className="font-medium">Faltam fotos de: {joinPt(missing)}.</span>{" "}
-          <span className="text-muted-foreground">Com isso a Nina varia mais os posts da semana.</span>
+          <span className="text-muted-foreground">{say("Com isso a Nina varia mais os posts da semana.")}</span>
         </p>
       )}
     </section>
@@ -406,6 +411,7 @@ function MediaTile({
   // A cada mudança a lista re-renderiza; o relógio só decide se uma análise travou.
   const [now] = useState(() => Date.now());
   const state = mediaState(m, now);
+  const say = useRaviVoice();
   const failed = state === "falhou";
   const busy = state === "na_fila" || state === "analisando";
   const ready = state === "pronto" || state === "nao_usar";
@@ -442,7 +448,7 @@ function MediaTile({
         {m.quality !== undefined && state === "pronto" && (
           <span
             className="absolute top-1.5 right-1.5 rounded-full bg-black/60 px-1.5 py-0.5 text-[10px] text-white"
-            title="Nota da Nina para a qualidade"
+            title={say("Nota da Nina para a qualidade")}
           >
             {m.quality.toFixed(0)}/10
           </span>
@@ -469,7 +475,7 @@ function MediaTile({
               ) : (
                 <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
               )}{" "}
-              {STATE_LABEL[state]}
+              {say(STATE_LABEL[state], state === "na_fila" ? "Na fila" : "Olhando…")}
             </span>
           </div>
         )}
@@ -489,7 +495,7 @@ function MediaTile({
         )}
         <div className="absolute right-1.5 bottom-1.5 flex gap-1 group-focus-within:flex sm:hidden sm:group-hover:flex">
           {ready && canEdit && (
-            <button className={tileButton} title="Corrigir o que a Nina entendeu" aria-label={`Corrigir ${m.filename}`} onClick={onEdit}>
+            <button className={tileButton} title={say("Corrigir o que a Nina entendeu")} aria-label={`Corrigir ${m.filename}`} onClick={onEdit}>
               <Pencil className="size-3.5" />
             </button>
           )}
@@ -498,7 +504,7 @@ function MediaTile({
             <button
               className={tileButton}
               title="Reanalisar"
-              aria-label={`Pedir para a Nina reanalisar ${m.filename}`}
+              aria-label={`${say("Pedir para a Nina reanalisar")} ${m.filename}`}
               onClick={onReanalyze}
             >
               <RotateCw className="size-3.5" />
@@ -527,7 +533,7 @@ function MediaTile({
               <AlertDialogHeader>
                 <AlertDialogTitle>Remover da biblioteca?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  A Nina deixa de usar {m.kind === "video" ? "este vídeo" : "esta foto"} nos próximos posts. Para só pausar, use Não usar.
+                  {say("A Nina deixa de usar")} {m.kind === "video" ? "este vídeo" : "esta foto"} nos próximos posts. Para só pausar, use Não usar.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -570,6 +576,7 @@ const splitList = (s: string) =>
 function CorrectDialog({ m, niche, onClose }: { m: MediaRow; niche: string; onClose: () => void }) {
   const food = isFoodNiche(niche);
   const correct = useMutation(api.media.correct);
+  const say = useRaviVoice();
   const setExcluded = useMutation(api.media.setExcluded);
   const [dishes, setDishes] = useState((m.dishes ?? []).join(", "));
   const [tags, setTags] = useState((m.tags ?? []).join(", "));
@@ -583,7 +590,7 @@ function CorrectDialog({ m, niche, onClose }: { m: MediaRow; niche: string; onCl
     try {
       await correct({ mediaId: m._id, dishes: splitList(dishes), tags: splitList(tags), description, shots });
       if (excluded !== Boolean(m.excluded)) await setExcluded({ mediaId: m._id, excluded });
-      toast.success("Corrigido. A Nina usa esses nomes daqui para frente.");
+      toast.success(say("Corrigido. A Nina usa esses nomes daqui para frente."));
       onClose();
     } catch (error) {
       toast.error(errorMessage(error, "Não deu para salvar agora. Tente de novo."));
@@ -596,9 +603,12 @@ function CorrectDialog({ m, niche, onClose }: { m: MediaRow; niche: string; onCl
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Corrigir o que a Nina entendeu</DialogTitle>
+          <DialogTitle>{say("Corrigir o que a Nina entendeu")}</DialogTitle>
           <DialogDescription>
-            O que você escrever aqui vale mais que a análise dela, e ela usa os mesmos nomes nas próximas.
+            {say(
+              "O que você escrever aqui vale mais que a análise dela, e ela usa os mesmos nomes nas próximas.",
+              "Vale o que você escrever aqui. O Ravi usa os mesmos nomes nas próximas.",
+            )}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
@@ -645,7 +655,7 @@ function CorrectDialog({ m, niche, onClose }: { m: MediaRow; niche: string; onCl
           <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
             <Label htmlFor="fix-excluded" className="block text-sm">
               Não usar nos posts
-              <span className="text-muted-foreground block text-xs font-normal">Fica guardada aqui, mas a Nina não escolhe.</span>
+              <span className="text-muted-foreground block text-xs font-normal">{say("Fica guardada aqui, mas a Nina não escolhe.")}</span>
             </Label>
             <Switch id="fix-excluded" checked={excluded} onCheckedChange={setExcludedState} />
           </div>

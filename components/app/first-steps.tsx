@@ -5,6 +5,7 @@ import { ArrowRight, AtSign, Images, MessageCircle, Store, type LucideIcon } fro
 import Link from "next/link";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { hasFeature } from "@/convex/lib/features";
 import { useCan } from "@/hooks/use-business";
 
 type Step = { key: string; done: boolean; href: string; icon: LucideIcon; title: string; why: string };
@@ -66,7 +67,8 @@ export function FirstSteps({ business }: { business: Doc<"businesses"> }) {
     },
   ];
 
-  const pending = steps.filter((s) => !s.done);
+  const visible = steps.filter((s) => s.key !== "pagina" || hasFeature(business, "vendas"));
+  const pending = visible.filter((s) => !s.done);
   if (!pending.length) return null;
 
   return (
@@ -75,9 +77,9 @@ export function FirstSteps({ business }: { business: Doc<"businesses"> }) {
         Primeiros passos
       </h2>
       <p className="text-muted-foreground mb-4 text-sm">
-        {pending.length === steps.length
-          ? `${steps.length} coisas rápidas para a plataforma começar a trabalhar para você.`
-          : `Falta${pending.length > 1 ? "m" : ""} ${pending.length} de ${steps.length}.`}
+        {pending.length === visible.length
+          ? `${visible.length} coisas rápidas para a plataforma começar a trabalhar para você.`
+          : `Falta${pending.length > 1 ? "m" : ""} ${pending.length} de ${visible.length}.`}
       </p>
       <ol className="space-y-2">
         {pending.map((s) => (

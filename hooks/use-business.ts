@@ -1,5 +1,6 @@
 "use client";
 
+import { hasFeature, type Feature } from "@/convex/lib/features";
 import { can as ROLE_CAN } from "@/convex/lib/permissions";
 import { useConvexAuth, useQuery } from "convex/react";
 import { createContext, createElement, useContext, useSyncExternalStore, type ReactNode } from "react";
@@ -91,4 +92,9 @@ export function useBusiness(): Doc<"businesses"> | null | undefined {
 export function useCan(cap: import("@/convex/lib/permissions").Capability): boolean {
   const m = useMembership();
   return Boolean(m && ROLE_CAN(m.role, cap));
+}
+
+/** A flag está ligada no negócio ativo? (Falso enquanto carrega: nada escondido pisca.) */
+export function useFeature(feature: Feature): boolean {
+  return hasFeature(useBusiness(), feature);
 }

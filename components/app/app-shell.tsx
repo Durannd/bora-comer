@@ -38,7 +38,9 @@ import { useLinkLogin } from "@/hooks/use-link-login";
 import { selectBusiness, useCan, useMembership, useMyBusinesses } from "@/hooks/use-business";
 import { readAcquisition } from "@/lib/acquisition";
 import { errorMessage } from "@/lib/errors";
-import { hasLauncher as launcherOn, MOBILE_MAIN, SECTIONS, sectionFor, showsCycle, type SectionKey } from "@/lib/nav";
+import { hasFeature } from "@/convex/lib/features";
+import { useRouteGate } from "@/hooks/use-route-gate";
+import { hasLauncher as launcherOn, homeHref, mobileNav, navFor, sectionFor, showsCycle, type NavSection, type SectionKey } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
 /** Ícone de cada seção do menu (o mapa de rotas e abas mora em lib/nav, sem React). */
@@ -51,8 +53,6 @@ const SECTION_ICON: Record<SectionKey, LucideIcon> = {
   copiloto: MessageCircle,
   ajustes: Settings2,
 };
-
-const MOBILE_MORE = SECTIONS.filter((s) => !MOBILE_MAIN.includes(s.key));
 
 type ShellProps = {
   /** Título da página (Fraunces). */
@@ -102,10 +102,14 @@ function AuthedShell({ title, subtitle, actions, noLauncher, children }: ShellPr
   // Copiloto ocupa a altura da tela: mensagens rolam por dentro e o campo de texto fica sempre à vista.
   const fill = pathname.startsWith("/copiloto");
   // Uma ação principal por página: a da própria página ou, nas telas de análise, "Atualizar análise".
-  const showCycle = !fill && !actions && showsCycle(pathname);
-  const currentSection = sectionFor(pathname)?.section;
-  const activeSection = currentSection?.key;
-  const hasLauncher = Boolean(business) && !noLauncher && launcherOn(pathname);
+  const showCycle = !fill && !actions && showsCycle(pathname) && hasFeature(business, "ajustes_avancados");
+  const activeSection = sectionFor(pathname)?.section.key;
+  // Flags: o menu só aparece quando o negócio chega, e tela escondida não mostra nem o título (vai para Posts).
+  const sections = business ? navFor(business) : [];
+  const currentSection = sections.find((s) => s.key === activeSection);
+  const open = useRouteGate();
+  const home = business ? homeHref(business) : "/";
+  const hasLauncher = Boolean(business) && open && !noLauncher && launcherOn(pathname);
 
   return (
     <div className={cn("flex w-full max-w-full overflow-x-clip", fill ? "h-dvh overflow-hidden" : "min-h-screen")}>
@@ -116,7 +120,7 @@ function AuthedShell({ title, subtitle, actions, noLauncher, children }: ShellPr
         Pular para o conteúdo
       </a>
       <aside className="bg-sidebar text-sidebar-foreground sticky top-0 hidden h-screen w-60 shrink-0 flex-col px-4 py-5 md:flex">
-        <Link href="/" className="mb-5 flex items-center gap-2 px-2">
+        <Link href={home} className="mb-5 flex items-center gap-2 px-2">
           <span
             className="bg-mustard text-sidebar-primary-foreground grid size-8 place-items-center rounded-full text-lg font-bold"
             aria-hidden="true"
@@ -127,7 +131,7 @@ function AuthedShell({ title, subtitle, actions, noLauncher, children }: ShellPr
         </Link>
         <nav aria-label="Navegação principal" className="scrollbar-thin -mx-1 min-h-0 flex-1 overflow-y-auto px-1">
           <ul className="flex flex-col gap-0.5">
-            {SECTIONS.map((section) => {
+            {sections.map((section) => {
               const active = activeSection === section.key;
               const Icon = SECTION_ICON[section.key];
               return (
@@ -176,7 +180,7 @@ function AuthedShell({ title, subtitle, actions, noLauncher, children }: ShellPr
       {/* No celular a coluna reserva a altura da barra inferior quando a página ocupa a tela toda. */}
       <div className={cn("flex min-w-0 flex-1 flex-col", fill && "min-h-0 pb-14 md:pb-0")}>
         <div className="bg-sidebar text-sidebar-foreground flex shrink-0 items-center gap-2 px-4 py-2.5 md:hidden">
-          <Link href="/" className="-my-1 flex min-h-11 min-w-0 items-center gap-2 py-1">
+          <Link href={home} className="-my-1 flex min-h-11 min-w-0 items-center gap-2 py-1">
             <span
               className="bg-mustard text-sidebar-primary-foreground grid size-7 shrink-0 place-items-center rounded-full text-base font-bold"
               aria-hidden="true"
@@ -201,6 +205,7 @@ function AuthedShell({ title, subtitle, actions, noLauncher, children }: ShellPr
           data-section={currentSection?.key}
           className={cn("min-w-0 flex-1 outline-none", fill && "flex min-h-0 flex-col")}
         >
+          {open && (
           <header
             className={cn(
               "flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-4 sm:px-6 lg:px-10",
@@ -225,6 +230,7 @@ function AuthedShell({ title, subtitle, actions, noLauncher, children }: ShellPr
               </div>
             )}
           </header>
+          )}
           <SectionTabs className={cn("px-4 sm:px-6 lg:px-10", fill ? "shrink-0 pb-3" : "pb-5 md:pb-6")} />
           {/* Fundo: barra inferior (~56 px) no celular + espaço para o botão flutuante não cobrir nada (~96 px). */}
           <div
@@ -233,11 +239,11 @@ function AuthedShell({ title, subtitle, actions, noLauncher, children }: ShellPr
               fill ? "flex min-h-0 flex-1 flex-col pb-2 md:pb-6" : hasLauncher ? "pb-40 md:pb-24" : "pb-24 md:pb-16",
             )}
           >
-            {business === undefined ? <PageSkeleton /> : business === null ? <NoBusiness /> : children(business)}
+            {business === null ? <NoBusiness /> : !business || !open ? <PageSkeleton /> : children(business)}
           </div>
         </main>
       </div>
-      <MobileNav pathname={pathname} businessId={business?._id} />
+      <MobileNav sections={sections} activeSection={activeSection} businessId={business?._id} />
       {hasLauncher && <CopilotLauncher />}
     </div>
   );
@@ -263,14 +269,24 @@ function AlertCount({ businessId, compact }: { businessId: Id<"businesses">; com
   );
 }
 
-function MobileNav({ pathname, businessId }: { pathname: string; businessId?: Id<"businesses"> }) {
+/** Ativo por seção: /estudio?aba=parcerias acende Posts, /ordens/<id> acende Hoje; o que não coube acende "Mais". */
+function MobileNav({
+  sections,
+  activeSection,
+  businessId,
+}: {
+  sections: NavSection[];
+  activeSection?: SectionKey;
+  businessId?: Id<"businesses">;
+}) {
   const [moreOpen, setMoreOpen] = useState(false);
-  // Ativo por seção: /estudio?aba=parcerias acende Estúdio, /ordens/<id> acende Hoje, /configuracoes acende "Mais".
-  const activeSection = sectionFor(pathname)?.section.key;
-  const moreActive = MOBILE_MORE.some((s) => s.key === activeSection);
+  const { main, more } = mobileNav(sections);
+  const moreActive = more.some((s) => s.key === activeSection);
   const itemClass = (active: boolean) =>
     cn(
-      "focus-visible:ring-sidebar-ring flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] leading-none focus-visible:ring-2 focus-visible:outline-none",
+      // Sem "Mais" a largura segue o texto: "Falar com o Ravi" cabe inteiro ao lado dos outros.
+      more.length ? "flex-1" : "flex-auto",
+      "focus-visible:ring-sidebar-ring flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] leading-none focus-visible:ring-2 focus-visible:outline-none",
       active ? "text-mustard font-semibold" : "text-sidebar-foreground/80",
     );
   return (
@@ -278,7 +294,7 @@ function MobileNav({ pathname, businessId }: { pathname: string; businessId?: Id
       aria-label="Navegação principal"
       className="bg-sidebar border-sidebar-border fixed inset-x-0 bottom-0 z-40 flex h-[calc(3.5rem+env(safe-area-inset-bottom))] border-t px-1 pb-[env(safe-area-inset-bottom)] md:hidden"
     >
-      {SECTIONS.filter((s) => MOBILE_MAIN.includes(s.key)).map((section) => {
+      {main.map((section) => {
         const active = activeSection === section.key;
         const Icon = SECTION_ICON[section.key];
         return (
@@ -295,6 +311,7 @@ function MobileNav({ pathname, businessId }: { pathname: string; businessId?: Id
           </Link>
         );
       })}
+      {more.length > 0 && (
       <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
         <SheetTrigger className={itemClass(moreActive)} aria-label="Mais telas">
           <MoreHorizontal className="size-5" aria-hidden="true" />
@@ -314,7 +331,7 @@ function MobileNav({ pathname, businessId }: { pathname: string; businessId?: Id
             </SheetClose>
           </div>
           <ul className="flex flex-col gap-1">
-            {MOBILE_MORE.map((section) => {
+            {more.map((section) => {
               const active = activeSection === section.key;
               const Icon = SECTION_ICON[section.key];
               return (
@@ -343,6 +360,7 @@ function MobileNav({ pathname, businessId }: { pathname: string; businessId?: Id
           </ul>
         </SheetContent>
       </Sheet>
+      )}
     </nav>
   );
 }

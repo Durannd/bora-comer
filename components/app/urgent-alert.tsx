@@ -13,10 +13,12 @@ import { alertTitle } from "@/convex/lib/alerts";
 import { relativeTime, SOURCE_LABEL } from "@/lib/agents";
 import { errorMessage } from "@/lib/errors";
 import { useCan } from "@/hooks/use-business";
+import { useRaviVoice } from "@/hooks/use-ravi-voice";
 
 export function UrgentAlertCard({ business }: { business: Doc<"businesses"> }) {
   // M7: dispensar alerta exige avaliacoes_responder no servidor.
   const canDismiss = useCan("avaliacoes_responder");
+  const say = useRaviVoice();
   const alerts = useQuery(api.alerts.open, { businessId: business._id });
   const dismiss = useMutation(api.alerts.dismiss);
   const [busy, setBusy] = useState<Id<"alerts"> | null>(null);
@@ -44,7 +46,7 @@ export function UrgentAlertCard({ business }: { business: Doc<"businesses"> }) {
               </p>
               <p className="text-muted-foreground line-clamp-1 text-sm">“{a.snippet}”</p>
               <p className="text-xs text-red-900/80">
-                {a.hasDraft ? "A Lia já escreveu a resposta." : "A Lia está escrevendo a resposta…"}
+                {say(a.hasDraft ? "A Lia já escreveu a resposta." : "A Lia está escrevendo a resposta…")}
               </p>
             </div>
             <div className="flex shrink-0 flex-wrap gap-2">

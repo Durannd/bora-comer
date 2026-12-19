@@ -10,6 +10,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { useFeature } from "@/hooks/use-business";
+import { useRaviVoice } from "@/hooks/use-ravi-voice";
 import { MUSIC_CONNECT_HINT, volumesFor, type IgTrack } from "@/convex/lib/music";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -45,6 +47,8 @@ function TrackLine({ track }: { track: IgTrack }) {
 
 export function MusicPicker({ post, canEdit }: { post: Pick<Doc<"posts">, "_id" | "businessId" | "audio" | "format" | "status">; canEdit: boolean }) {
   const status = useQuery(api.music.status, { businessId: post.businessId });
+  const say = useRaviVoice();
+  const advanced = useFeature("ajustes_avancados");
   const choose = useMutation(api.music.choose);
   const suggestAgain = useMutation(api.music.suggestAgain);
   const refresh = useAction(api.music.refreshPreviews);
@@ -167,12 +171,12 @@ export function MusicPicker({ post, canEdit }: { post: Pick<Doc<"posts">, "_id" 
       {track && audio.reason && <p className="text-muted-foreground text-xs">{audio.reason}</p>}
       {track && audio.voice && <p className="text-muted-foreground text-xs">Com o personagem falando, a música fica baixinha por baixo da voz.</p>}
       {audio.pickError && !track && (
-        <p className="text-xs text-amber-800">Não consegui buscar as músicas no Instagram agora. Confira a conexão da Página em Ajustes.</p>
+        <p className="text-xs text-amber-800">Não consegui buscar as músicas no Instagram agora.{advanced && " Confira a conexão da Página em Ajustes."}</p>
       )}
       {audio.droppedAt && <p className="text-xs text-amber-800">O Instagram não aceitou esta música na publicação, então o Reel saiu sem ela.</p>}
-      {!track && !options.length && status && !status.connected && <p className="text-muted-foreground text-xs">{MUSIC_CONNECT_HINT}</p>}
+      {advanced && !track && !options.length && status && !status.connected && <p className="text-muted-foreground text-xs">{MUSIC_CONNECT_HINT}</p>}
       {!track && !options.length && status?.connected && editable && (
-        <p className="text-muted-foreground text-xs">A Nina ainda não escolheu as músicas deste Reel.</p>
+        <p className="text-muted-foreground text-xs">{say("A Nina ainda não escolheu as músicas deste Reel.")}</p>
       )}
 
       {editable && (options.length > 0 || status?.connected) && (
@@ -192,7 +196,7 @@ export function MusicPicker({ post, canEdit }: { post: Pick<Doc<"posts">, "_id" 
               size="sm"
               variant="ghost"
               disabled={busy}
-              onClick={() => void run(() => suggestAgain({ businessId: post.businessId, postId: post._id }), "A Nina está procurando outras músicas")}
+              onClick={() => void run(() => suggestAgain({ businessId: post.businessId, postId: post._id }), say("A Nina está procurando outras músicas"))}
             >
               {busy ? <Loader2 className="animate-spin" /> : <RefreshCw />} Buscar outras
             </Button>

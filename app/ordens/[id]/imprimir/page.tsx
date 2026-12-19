@@ -11,6 +11,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { OWNER_LABEL, SHIFT_LABEL, shortDate } from "@/convex/lib/workOrders";
 import { useAuthBoot } from "@/hooks/use-auth-boot";
+import { useRouteGate } from "@/hooks/use-route-gate";
 import { SOURCE_LABEL } from "@/lib/agents";
 
 /** OS para pregar no mural da equipe (A5, fonte grande). Exige login: nenhum link público. */
@@ -32,7 +33,8 @@ function Centered({ children }: { children: React.ReactNode }) {
 }
 
 function PrintOrder({ id }: { id: Id<"workOrders"> }) {
-  const wo = useQuery(api.workOrders.get, { workOrderId: id });
+  const open = useRouteGate();
+  const wo = useQuery(api.workOrders.get, open ? { workOrderId: id } : "skip");
   if (wo === undefined) return <Centered>Carregando a ordem…</Centered>;
   return (
     <main className="mx-auto max-w-[148mm] bg-white p-6 text-black print:p-0">

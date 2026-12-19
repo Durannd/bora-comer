@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { isPromiseBlockReason } from "@/convex/lib/promiseGuard";
 import { useCan } from "@/hooks/use-business";
+import { useRaviVoice } from "@/hooks/use-ravi-voice";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import type { PostRow } from "./post-meta";
@@ -36,6 +37,7 @@ const termsOf = (post: PostRow) => {
 export function PromiseBlockActions({ post, compact = false }: { post: PostRow; compact?: boolean }) {
   const resolve = useMutation(api.posts.resolvePromiseBlock);
   const canPublish = useCan("conteudo_publicar");
+  const say = useRaviVoice();
   const canRegister = useCan("conhecimento_editar");
   const canRewrite = useCan("conteudo_criar");
   const canOverride = useCan("negocio_editar");
@@ -48,7 +50,7 @@ export function PromiseBlockActions({ post, compact = false }: { post: PostRow; 
     setBusy(true);
     try {
       const out = await resolve({ postId: post._id, action });
-      if (out.text) (out.ok ? toast.success : toast.info)(out.text);
+      if (say(out.text)) (out.ok ? toast.success : toast.info)(say(out.text));
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
@@ -74,7 +76,7 @@ export function PromiseBlockActions({ post, compact = false }: { post: PostRow; 
           )}
           {canRewrite && (
             <Button size="sm" variant="outline" disabled={busy} onClick={() => void run("reescrever")} className="max-md:min-h-11">
-              <Sparkles /> Pedir à Nina para reescrever
+              <Sparkles /> {say("Pedir à Nina para reescrever")}
             </Button>
           )}
           {canOverride && (

@@ -315,14 +315,16 @@ export function EntradaCena({ tipo, cor, children, espelho }: { tipo: Transicao;
       </div>
     );
   }
-  // bloco: a cor da casa varre a tela e entrega a cena nova.
-  const entra = trecho(frame, 0, n / 2, VAIVEM);
-  const sai = trecho(frame, n / 2, n, VAIVEM);
-  const y = espelho ? (1 - entra) * 1920 - sai * 1920 : -(1 - entra) * 1920 + sai * 1920;
+  // bloco: uma faixa na cor da casa cruza a tela e a cena nova vem colada atrás dela. Nunca cobre tudo.
+  const faixa = 460;
+  const anda = trecho(frame, 0, n, VAIVEM) * (1920 + faixa);
+  const visto = Math.max(0, Math.round(anda - faixa));
   return (
     <AbsoluteFill>
-      {frame >= n / 2 && <AbsoluteFill>{children}</AbsoluteFill>}
-      <div style={{ position: "absolute", left: 0, top: y, width: 1080, height: 1920, background: cor }} />
+      <div style={{ position: "absolute", left: 0, top: espelho ? 1920 - visto : 0, width: 1080, height: visto, overflow: "hidden" }}>
+        <div style={{ position: "absolute", left: 0, top: espelho ? visto - 1920 : 0, width: 1080, height: 1920 }}>{children}</div>
+      </div>
+      <div style={{ position: "absolute", left: 0, top: espelho ? 1920 - anda : anda - faixa, width: 1080, height: faixa, background: cor }} />
     </AbsoluteFill>
   );
 }

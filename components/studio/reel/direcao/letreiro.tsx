@@ -1,15 +1,18 @@
 // Letreiro: a cena de respiro que existe nos quatro estilos.
 import { AbsoluteFill, useCurrentFrame } from "remotion";
 import { AREA } from "../../../../convex/lib/direcao";
-import { Cartazao, Foto, Grao, Texto, trecho, usePalco, type Caixa, type CenaProps } from "./base";
-import { COL_BAIXO, TELA } from "./comum";
+import { Cartazao, Foto, Grao, Texto, trecho, usePalco, VAIVEM, type Caixa, type CenaProps } from "./base";
+import { COL, COL_BAIXO, TELA } from "./comum";
 import { SECO } from "./cartaz";
 import { CRU } from "./bastidor";
 import { noite } from "./cinema";
 
+/** Altura do painel da frase; embaixo dele a foto já aparece. */
+const PAINEL = 1180;
+
 /**
- * Cena de respiro, igual em ideia e diferente em desenho nos quatro estilos: primeiro só a frase, do tamanho
- * da tela; depois a foto inteira, sem nada por cima.
+ * Cena de respiro: a frase manda e a foto aparece embaixo dela; depois o painel sobe e a foto toma a tela.
+ * No cinema a foto fica no escuro, atrás da frase, e acende.
  */
 export function Letreiro({ take, cena, frames, from, texto, voz }: CenaProps) {
   const { d, par } = usePalco();
@@ -17,25 +20,29 @@ export function Letreiro({ take, cena, frames, from, texto, voz }: CenaProps) {
   const p = d.paleta;
   const lido = voz ? voz.delay + Math.min(48, Math.round(voz.frames * 0.6)) : Math.round(frames * 0.52);
   const corte = Math.max(24, Math.min(lido, frames - 20));
-  const funde = d.estilo === "cinema" ? 12 : 0;
-  const sobra = funde ? 1 - trecho(frame, corte, corte + funde) : frame < corte ? 1 : 0;
+  const cinema = d.estilo === "cinema";
+  const abre = trecho(frame, corte, corte + 14, VAIVEM);
   const filtro = { revista: undefined, cartaz: SECO, bastidor: CRU, cinema: noite(take) }[d.estilo];
-  const caixa: Caixa = { x: AREA.esq, y: AREA.topo, w: COL_BAIXO, h: AREA.base - AREA.topo };
+  const caixa: Caixa = cinema ? { x: AREA.esq, y: AREA.topo, w: COL_BAIXO, h: AREA.base - AREA.topo } : { x: AREA.esq, y: AREA.topo, w: COL, h: PAINEL - AREA.topo - 90 };
   const fundo = d.estilo === "bastidor" ? p.fundo2 : p.fundo;
   return (
-    <AbsoluteFill>
-      <Foto take={take} caixa={TELA} foco={cena.foco} modo="medio" mov="aproxima" forca={0.1} frames={frames} from={from} filtro={filtro} />
-      {sobra > 0 && (
-        <AbsoluteFill style={{ background: fundo, opacity: sobra }}>
+    <AbsoluteFill style={{ overflow: "hidden" }}>
+      {/* A foto começa mais baixa, com o assunto na faixa livre, e sobe junto com o painel. */}
+      <AbsoluteFill style={{ transform: cinema ? undefined : `translateY(${(1 - abre) * 480}px)` }}>
+        <Foto take={take} caixa={TELA} foco={cena.foco} modo="medio" mov="aproxima" forca={0.1} frames={frames} from={from} filtro={filtro} />
+      </AbsoluteFill>
+      {abre < 1 && (
+        <div style={{ position: "absolute", left: 0, top: cinema ? 0 : -abre * PAINEL, width: 1080, height: cinema ? 1920 : PAINEL, overflow: "hidden", ...(cinema ? { opacity: 1 - abre } : {}) }}>
+          <AbsoluteFill style={{ background: fundo, opacity: cinema ? 0.8 : 1 }} />
           {d.estilo === "cartaz" ? (
             <Cartazao texto={texto} caixa={caixa} fonte={par.titulo} cor={p.tinta} max={560} ancora="meio" />
-          ) : d.estilo === "cinema" ? (
+          ) : cinema ? (
             <Texto texto={texto} caixa={caixa} fonte={par.enfase} max={220} min={84} linha={1} ancora="meio" cor={p.tinta} realce={p.destaque} entrada="suave" atraso={10} sai={corte - 8} voz={voz} />
           ) : (
             <Texto texto={texto} caixa={caixa} fonte={d.estilo === "revista" ? par.enfase : par.titulo} max={300} min={84} linha={0.94} ancora="meio" cor={d.estilo === "bastidor" ? p.tinta2 : p.destaque} entrada={d.estilo === "bastidor" ? "corta" : "linha"} atraso={3} voz={voz} />
           )}
           {d.estilo !== "cartaz" && <Grao cor={d.estilo === "revista" ? "#3a2a1a" : "#ffffff"} alfa={0.06} />}
-        </AbsoluteFill>
+        </div>
       )}
     </AbsoluteFill>
   );

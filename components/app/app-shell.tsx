@@ -3,6 +3,8 @@
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useMutation, useQuery } from "convex/react";
 import {
+  Check,
+  ChevronDown,
   Clapperboard,
   Loader2,
   LogOut,
@@ -19,6 +21,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRouter } from "next/navigation";
@@ -189,13 +192,7 @@ function AuthedShell({ title, subtitle, actions, noLauncher, children }: ShellPr
             </span>
             <span className="font-display shrink-0 text-lg tracking-tight">Ravi</span>
           </Link>
-          {business && (
-            <span className="text-sidebar-foreground/75 ml-auto flex min-w-0 items-center gap-1 text-xs">
-              <Store className="size-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">{business.name}</span>
-              {business.isDemo && <DemoSeal />}
-            </span>
-          )}
+          {business && <MobileBusiness current={business} />}
           <SignOutButton compact label={business?.isDemo ? "Sair da demo" : "Sair"} />
         </div>
 
@@ -462,6 +459,50 @@ function NoBusiness() {
     <div className="text-muted-foreground flex items-center gap-2 text-sm">
       <Loader2 className="size-4 animate-spin" /> Abrindo a demo…
     </div>
+  );
+}
+
+/** Celular: o nome do negócio no topo. Com mais de um, vira o botão de trocar. */
+function MobileBusiness({ current }: { current: Doc<"businesses"> }) {
+  const list = useMyBusinesses();
+  const name = (
+    <>
+      <Store className="size-3.5 shrink-0" aria-hidden="true" />
+      <span className="truncate">{current.name}</span>
+    </>
+  );
+  if (!list || list.length < 2)
+    return (
+      <span className="text-sidebar-foreground/75 ml-auto flex min-w-0 items-center gap-1 text-xs">
+        {name}
+        {current.isDemo && <DemoSeal />}
+      </span>
+    );
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`Trocar de negócio. Agora: ${current.name}`}
+        className="bg-sidebar-accent focus-visible:ring-sidebar-ring -my-1 ml-auto flex min-h-11 min-w-0 items-center gap-1.5 rounded-full px-3 text-sm text-white outline-none focus-visible:ring-2"
+      >
+        {name}
+        <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64">
+        {list.map((m) => (
+          <DropdownMenuItem key={m.business._id} className="min-h-12 text-base" onSelect={() => selectBusiness(m.business._id)}>
+            <Check className={cn("size-4", m.business._id !== current._id && "invisible")} aria-hidden="true" />
+            <span className="truncate">{m.business.name}</span>
+            {m.business._id === current._id && <span className="sr-only"> (aberto agora)</span>}
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild className="min-h-12 text-base">
+          <Link href="/novo-negocio?outro=1">
+            <Plus aria-hidden="true" /> Cadastrar outro negócio
+          </Link>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

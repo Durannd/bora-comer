@@ -1,6 +1,7 @@
 // Nina · Estúdio: transforma tendência ou insight em roteiro de Reel usando SÓ a mídia real do dono.
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
+import { dropUnproven, unprovenFacts } from "./lib/factGuard";
 import type { BusinessContext } from "./businesses";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -506,6 +507,7 @@ ${offersPromptBlock(guardProfileOf(business, knowledge))}
 DOSSIÊ DO NEGÓCIO (dados reais de Instagram, IA, concorrentes, avaliações, tendências e cliques):
 ${dossie.texto || "sem dados ainda"}
 O post vai ao ar ${slotDayText(slot)}. Não use "sextou"/"fim de semana" se não for o dia certo, e não cite outro dia da semana como se fosse hoje ("Domingou", "Sábado pede…"): se o post sair em outro dia, o texto fica errado. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/itens; ${food ? "não chame churrasqueira de chapa nem costela de smash" : "não chame um produto ou serviço pelo nome de outro"}). Regionalismo no máximo uma vez por legenda.
+NUNCA INVENTE FATO: material do produto (couro, madeira, seda), nota, estrelas, número de avaliações ou fala de cliente só entram, inclusive no título e no texto da tela, se estiverem escritos nas mídias, na base de conhecimento ou nas avaliações acima.
 SÓ O QUE APARECE (QA-T5): prato, ingrediente ou detalhe do cardápio/base de conhecimento (tipo de pão, molho, acompanhamento) só entra no gancho, na legenda ou no texto da tela se a descrição, as tags ou os itens de alguma mídia USADA nos takes mostrarem aquilo; o que o dono escreveu no brief${learned ? " ou contou da marca" : ""} pode ser citado. Nada de "pão brioche da casa" se nenhuma foto do post mostra o pão.
 ${(() => {
   // Real e simulado nunca se misturam; conclusão do histórico simulado vai rotulada.
@@ -725,6 +727,30 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
           runId,
           line: `Trava: reescrevi a frase com ${before.join(", ")}${pending.length ? " (ainda precisa de revisão)" : ""}`,
         });
+      }
+      // Material, nota ou elogio de cliente que não está em nenhum dado do negócio sai do texto.
+      const facts = {
+        texts: [
+          ...takes.flatMap((t) => library.filter((m) => m._id === t.mediaId).map(mediaText)),
+          business.name,
+          business.niche,
+          ...business.menuHighlights,
+          ...(business.profilePending?.menu ?? []),
+          ...(business.profilePending?.differentials ?? []),
+          ...knowledge.map((k) => k.text),
+          learned,
+          asked ?? "",
+        ],
+        hasReviews: avaliacoes.length > 0 || dossie.benchmarks.nota !== null,
+      };
+      const invented = [...new Set([...shown().map((p) => p.text), script.title].flatMap((t) => unprovenFacts(t, facts)))];
+      if (invented.length) {
+        for (const t of takes) t.overlay = dropUnproven(t.overlay, facts);
+        script.hook = dropUnproven(script.hook, facts) || takes.map((t) => t.overlay).find((o) => o.trim()) || "Feito aqui, com cuidado";
+        script.caption = dropUnproven(script.caption, facts) || `Feito com cuidado. ${script.ctaText}`;
+        script.title = unprovenFacts(script.title, facts).length ? script.hook : script.title;
+        await ctx.runMutation(internal.runs.log, { runId, line: `Trava: tirei o que não tem prova (${invented.join(", ")})` });
+        check = await checkPromises(ctx, businessId, gated(), guardProfile);
       }
       // QA2 P-02/P-07: item fora do cardápio ("Burger de Angus") e dia da semana trocado ("Domingou" numa
       // segunda): uma reescrita; o que sobrar vai para o "Revise".
@@ -1106,12 +1132,17 @@ export const applyRewriteToPost = internalMutation({
       layers: s.layers.map((l, j) => (layerText(l) === undefined ? l : ({ ...l, text: get(`slide${i}_${j}`) || layerText(l) }) as typeof l)),
     }));
     await ctx.db.patch(postId, {
+      title: cut(get("titulo") || post.title, 90),
       caption: cut(get("legenda") || post.caption, 2200),
       hook: cut(get("gancho") || post.hook, 140),
       takes: post.takes.map((t, i) => ({ ...t, overlay: cut(get(`corte${i}`) ?? t.overlay, 60) })),
       ...(slides ? { slides } : {}),
       // Imagens dos slides foram geradas com o texto antigo: precisam ser refeitas na aprovação.
       ...(slides && post.slideImages?.length ? { slideImages: undefined } : {}),
+      // O vídeo pronto também tem o texto antigo na tela: volta a ser gerado antes de publicar.
+      ...(post.format === "reel" && pieces.some((p) => p.id === "gancho" || p.id.startsWith("corte"))
+        ? { render: { status: "preview" as const }, ...(post.characterScript ? { narrationStale: true } : {}) }
+        : {}),
       publishBlock: stillBlocked ? { reason: stillBlocked.reason, at: Date.now(), kind: "promessa" as const, terms: stillBlocked.terms, textKey: stillBlocked.textKey, profileKey: stillBlocked.profileKey } : undefined,
     });
   },

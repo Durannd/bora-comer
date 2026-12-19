@@ -12,6 +12,22 @@ export function fillPlace(caption: string, hashtags: string[], place: { neighbor
 
 export type TextPiece = { id: string; text: string };
 
+type PostTexts = {
+  title: string;
+  caption: string;
+  hook: string;
+  takes: ReadonlyArray<{ overlay: string }>;
+  slides?: ReadonlyArray<{ layers: ReadonlyArray<object> }>;
+};
+
+/** Todos os textos do post que o dono pode corrigir: título, legenda e o que está escrito em cima da foto. */
+export function textPiecesOf(post: PostTexts): TextPiece[] {
+  const onPhoto: TextPiece[] = post.slides?.length
+    ? post.slides.flatMap((s, i) => s.layers.flatMap((l, j) => ("text" in l && typeof l.text === "string" ? [{ id: `slide${i}_${j}`, text: l.text }] : [])))
+    : [{ id: "gancho", text: post.hook }, ...post.takes.map((t, i) => ({ id: `corte${i}`, text: t.overlay }))];
+  return [{ id: "titulo", text: post.title }, { id: "legenda", text: post.caption }, ...onPhoto.filter((p) => p.text.trim())];
+}
+
 /** Só o que a IA mudou de verdade, em peças que existem, sem apagar nada por engano. */
 export function changedPieces(before: TextPiece[], after: unknown): TextPiece[] {
   const list = Array.isArray(after) ? (after as Array<Partial<TextPiece> | null>) : [];

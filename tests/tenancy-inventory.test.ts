@@ -135,6 +135,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "actions.list": "read",
   "firstPost.createFromPhoto": "conteudo_criar",
   "firstPost.requestChange": "conteudo_criar",
+  "firstPost.saveTexts": "conteudo_criar",
   "firstPost.checkText": "conteudo_publicar",
   "actions.toggle": "acoes_gerir",
   "actions.toggleStep": "acoes_gerir",

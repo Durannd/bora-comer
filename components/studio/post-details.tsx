@@ -33,6 +33,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { hasFeature } from "@/convex/lib/features";
+import { plainReason } from "@/convex/lib/postReason";
 import { useFeature } from "@/hooks/use-business";
 import { useRaviVoice } from "@/hooks/use-ravi-voice";
 import { formatDateTime, formatDecimal } from "@/lib/agents";
@@ -41,6 +43,7 @@ import { plural } from "@/lib/plural";
 import { cn } from "@/lib/utils";
 import { ApproveDialog } from "./approve-dialog";
 import { MusicPicker } from "./music-picker";
+import { ChangeTextButton } from "./change-text-button";
 import { EditPostButton } from "./edit-post-button";
 import { GuardChips } from "./guard-chips";
 import { PostScenesAi } from "./media-ai-actions";
@@ -75,6 +78,7 @@ export function PostActionButtons({
 }) {
   const { post, busy, canPublish, canCreate, isReel, reel, reelReady } = a;
   const pending = post.status === "aprovacao";
+  const simple = !hasFeature(business, "nomes_agentes");
   const [approving, setApproving] = useState(false);
   const [rescheduling, setRescheduling] = useState(false);
   return (
@@ -108,7 +112,9 @@ export function PostActionButtons({
           {reel.progress !== null ? `Gerando ${Math.round(reel.progress * 100)}%` : reelReady ? "Gerar vídeo de novo" : "Gerar vídeo"}
         </Button>
       )}
-      {pending && (canPublish || canCreate) && <EditPostButton post={post} business={business} />}
+      {/* Dono sozinho: corrige o texto com as próprias palavras; o editor de slides fica nos detalhes. */}
+      {pending && canCreate && simple && <ChangeTextButton post={post} />}
+      {pending && (canPublish || canCreate) && (full || !simple) && <EditPostButton post={post} business={business} />}
       {/* Levar a mídia pronta para Status, TikTok etc. (vídeo/imagens + legenda). */}
       {post.status !== "rejeitado" && <PostDownloadMenu a={a} />}
       {post.status === "agendado" && canPublish && (
@@ -238,6 +244,7 @@ export function PostDetails({ a, business, profileText }: { a: PostActions; busi
   const captionId = useId();
   const say = useRaviVoice();
   const { diary, rationale, warning } = rationaleOf(post);
+  const reason = hasFeature(business, "nomes_agentes") ? rationale && `“${rationale}”` : plainReason(post);
   const pending = post.status === "aprovacao";
   return (
     <div className="space-y-5">
@@ -254,7 +261,7 @@ export function PostDetails({ a, business, profileText }: { a: PostActions; busi
         {diary && <DiaryBadge />}
       </div>
 
-      {!warning && rationale && <p className="text-muted-foreground text-sm italic">“{say(rationale)}”</p>}
+      {!warning && reason && <p className="text-muted-foreground text-sm italic">{reason}</p>}
 
       <div className="space-y-2">
         <PostAlerts a={a} />

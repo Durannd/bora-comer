@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { publicInstagramHandle } from "@/convex/lib/publicPage";
+import { plainReason } from "@/convex/lib/postReason";
+import { useFeature } from "@/hooks/use-business";
 import { useRaviVoice } from "@/hooks/use-ravi-voice";
 import { formatDateTime } from "@/lib/agents";
 import { cn } from "@/lib/utils";
@@ -107,7 +109,9 @@ function PostCardView({
 }) {
   const { post } = a;
   const { rationale, warning } = rationaleOf(post);
-  const say = useRaviVoice();
+  const names = useFeature("nomes_agentes");
+  // Dono sozinho lê o motivo em uma frase simples (ou nada); a análise completa é de quem usa as telas extras.
+  const reason = names ? rationale && `“${rationale}”` : plainReason(post);
   return (
     <article
       className={cn(
@@ -137,7 +141,7 @@ function PostCardView({
           {post.formatPlan && <ObjectiveBadge objective={post.formatPlan.objective} short />}
         </div>
         <h3 className={cn("font-display leading-tight", featured ? "text-xl" : "line-clamp-2 text-base")}>{post.title}</h3>
-        {featured && !warning && rationale && <p className="text-muted-foreground line-clamp-3 text-sm italic">“{say(rationale)}”</p>}
+        {featured && !warning && reason && <p className="text-muted-foreground line-clamp-3 text-sm italic">{reason}</p>}
         {/* "aprovado" não tem horário: quem posta é o dono. */}
         {post.status !== "aprovado" && (
           <p className="text-muted-foreground flex items-center gap-1 text-xs">

@@ -15,6 +15,7 @@ import {
   MAX_MEDIA_BYTES,
   mediaMime,
   retryDelayMs,
+  receivedText,
   savedInGalleryText,
   shotKeys,
   shotsOf,
@@ -22,6 +23,7 @@ import {
   usableMedia,
   vocabularyHint,
 } from "./lib/gallery";
+import { routineFor } from "./routine";
 import { isFoodNiche } from "./lib/niche";
 import { consumeBudget } from "./lib/protect";
 import {
@@ -115,7 +117,7 @@ export const create = tenantMutation({
   handler: async (ctx, args) => (await insertLibraryMedia(ctx, ctx.tenant, args)).mediaId,
 });
 
-type MediaOrigin = { provider: "whatsapp" | "telegram"; to: string };
+type MediaOrigin = { provider: "whatsapp" | "telegram"; to: string; withCaption?: boolean };
 
 /**
  * Arquivo já no storage → mídia da biblioteca (tela do Estúdio e WhatsApp/Telegram): confere tipo e
@@ -401,6 +403,7 @@ async function markFailed(ctx: MutationCtx, m: Doc<"media">, reason: string): Pr
     await ctx.scheduler.runAfter(0, internal.messaging.sendNotice, {
       provider: m.origin.provider,
       to: m.origin.to,
+      businessId: m.businessId,
       // QA-T8 (C15): o arquivo FICOU na galeria (com o erro na tela); o que falhou foi a leitura da Nina.
       text: /sumiu/.test(reason)
         ? `Não consegui guardar ${m.kind === "video" ? "o vídeo" : "a foto"}: ${reason}`
@@ -466,11 +469,20 @@ export const finishAnalysis = internalMutation({
       await ctx.scheduler.runAfter(0, internal.messaging.sendNotice, {
         provider: notify.provider,
         to: notify.to,
-        text: savedInGalleryText(fresh),
+        text: await savedText(ctx, fresh, !notify.withCaption),
+        businessId: fresh.businessId,
       });
     }
   },
 });
+
+/** Negócio real: a foto que chegou já vira post quando ainda cabe na semana; a confirmação diz qual dos dois. */
+async function savedText(ctx: MutationCtx, m: Doc<"media">, mayPost: boolean): Promise<string> {
+  const business = await ctx.db.get(m.businessId);
+  if (!business || business.isDemo) return savedInGalleryText(m);
+  const step = mayPost && usableMedia(m) && m.kind === "image" ? await routineFor(ctx, business, m._id) : "esperar";
+  return receivedText(m, step === "criar");
+}
 
 export const patchInternal = internalMutation({
   args: {

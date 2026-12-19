@@ -5,7 +5,7 @@ import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
-import { useCan } from "@/hooks/use-business";
+import { useBusiness, useCan } from "@/hooks/use-business";
 import { reelInputProps } from "@/convex/lib/render";
 import { deriveThemedSlides } from "@/convex/lib/brandKit";
 import type { BrandKit } from "@/convex/lib/contracts/brand";
@@ -61,6 +61,9 @@ export function usePostActions(post: PostRow, { ig, handle, brandKit }: { ig: Ig
   }, [post, handle, reelExtras]);
   const reel = useReelRender(post._id, reelProps);
   const isReel = post.format === "reel";
+  // Negócio real sem Instagram: aprovar não publica nada; o dono guarda a foto, copia o texto e posta.
+  const business = useBusiness();
+  const handoff = Boolean(business && !business.isDemo && ig && !ig.connected);
   const canPublish = useCan("conteudo_publicar");
   const canCreate = useCan("conteudo_criar");
   const reelReady = isReel && post.render.status === "pronto" && Boolean(post.render.url);
@@ -108,13 +111,14 @@ export function usePostActions(post: PostRow, { ig, handle, brandKit }: { ig: Ig
             await setSlideImages({ postId: post._id, storageIds: ids });
           } catch {
             if (ig?.connected) throw new UserError("Não consegui gerar as imagens dos slides. Tente aprovar de novo.");
-            toast.warning("Imagens dos slides não geradas (só importa ao publicar no Instagram real).");
+            toast.warning(handoff ? "Não consegui montar as imagens agora. Tente pelo botão Baixar." : "Imagens dos slides não geradas (só importa ao publicar no Instagram real).");
           }
         }
         const result = await approveMut({ postId: post._id, quando });
         const text = `${result.charAt(0).toUpperCase()}${result.slice(1).replace(/; eu aviso aqui[^;]*$/, "")}`;
         // L16: agendou com um clique? Dá para desfazer por alguns segundos (volta para "esperando você").
-        if (quando === "agora") toast.success(text);
+        if (handoff) toast.success("Pronto! Guarde a foto, copie o texto e poste no seu Instagram.", { duration: 8000 });
+        else if (quando === "agora") toast.success(text);
         else
           toast.success(text.replace(/^Aprovado e agendado/, "Agendado"), {
             duration: 8000,
@@ -134,6 +138,7 @@ export function usePostActions(post: PostRow, { ig, handle, brandKit }: { ig: Ig
     post,
     handle,
     ig,
+    handoff,
     feedSlides,
     feedAspect,
     resolveMedia,

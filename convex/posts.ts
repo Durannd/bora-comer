@@ -303,7 +303,8 @@ export const approve = postMutation({
     const verdict = ctx.doc.status === "aprovacao" ? await ensurePromiseBlock(ctx, ctx.doc) : null;
     if (verdict) throw new ConvexError(blockedApproveMessage(verdict.reason));
     await notePublishRequest(ctx, ctx.doc._id, { userId: ctx.tenant.userId }); // F1: aviso de bloqueio só para quem pediu
-    return approvePost(ctx, (await ctx.db.get(ctx.doc._id))!);
+    // Negócio real: o clique do dono no site já é o OK dele (no horário, sai sem pedir de novo).
+    return approvePost(ctx, (await ctx.db.get(ctx.doc._id))!, ctx.tenant.business.isDemo ? {} : { owner: { channel: "web" } });
   },
 });
 
@@ -496,11 +497,14 @@ export async function approvePost(
   const postId = post._id;
   // Idempotente: um segundo clique em "Aprovar" não agenda outra publicação.
   if (post.status !== "aprovacao") return { scheduledFor: post.scheduledFor };
+  const business = await ctx.db.get(post.businessId);
+  // Negócio real sem Instagram: nada é publicado nem simulado; o post fica pronto para o dono guardar.
+  const handoff = Boolean(business && (await needsHandoff(ctx, business)));
   const scheduledFor = opts.now ? Date.now() : (opts.at ?? (await slotForCitedDay(ctx, post, (await suggestedSlot(ctx, post)).at)));
   // S-03: congela o tema/marca da casa de agora; mudar a identidade depois não muda o aprovado.
   await freezeBrandOnApprove(ctx, post);
   await ctx.db.patch(postId, {
-    status: "agendado",
+    status: handoff ? "aprovado" : "agendado",
     scheduledFor,
     publishBlock: undefined,
     ...(opts.owner ? { ownerChoice: { at: scheduledFor, ...opts.owner } } : {}),
@@ -528,6 +532,7 @@ export async function approvePost(
       await ctx.scheduler.runAfter(0, internal.render.requestSlidesRender, { postId });
     }
   }
+  if (handoff) return { scheduledFor };
   // "Publicar agora": um disparo só, manual (o claimPublish é atômico: nunca publica duas vezes).
   if (opts.now) await ctx.scheduler.runAfter(0, internal.posts.publish, { postId, manual: true });
   else await ctx.scheduler.runAt(Math.max(Date.now(), scheduledFor), internal.posts.publish, { postId });
@@ -580,6 +585,13 @@ export async function approveWithChoice(
 ): Promise<string> {
   if (typeof choice === "number" && (choice < Date.now() + MIN_LEAD_MS || choice > Date.now() + MAX_AHEAD_MS))
     throw new ConvexError("Escolha um horário entre daqui a 5 minutos e os próximos 60 dias.");
+  const business = await ctx.db.get(post.businessId);
+  if (post.status === "aprovado") {
+    if (business && (await needsHandoff(ctx, business))) throw new ConvexError(HANDOFF_ALREADY);
+    // O Instagram foi conectado depois, e o dono pediu de novo: volta para a fila e segue o caminho normal.
+    await ctx.db.patch(post._id, { status: "aprovacao", ownerChoice: undefined });
+    post = (await ctx.db.get(post._id))!;
+  }
   const nowText = simulated
     ? "publicando agora (simulado: sem Instagram conectado); eu aviso aqui quando sair, com o link"
     : "publicando agora no Instagram; eu aviso aqui quando sair, com o link";
@@ -588,6 +600,10 @@ export async function approveWithChoice(
     const verdict = await ensurePromiseBlock(ctx, post);
     if (verdict) throw new ConvexError(blockedApproveMessage(verdict.reason));
     post = (await ctx.db.get(post._id))!;
+    if (business && (await needsHandoff(ctx, business))) {
+      await approvePost(ctx, post, { owner });
+      return HANDOFF_DONE;
+    }
     if (choice === "agora") {
       const pace = await publishPaceNote(ctx, post);
       await approvePost(ctx, post, { now: true, owner });
@@ -719,13 +735,21 @@ export const publishNow = postMutation({
 
 /** Antecipa a publicação de um post já aprovado (Estúdio e WhatsApp). */
 /** A publicação deste negócio é simulada? Só quando não há Instagram (a demo com a conta do servidor publica de verdade). */
-export async function publishIsSimulated(ctx: QueryCtx, business: Doc<"businesses">): Promise<boolean> {
+export async function publishIsSimulated(ctx: Pick<QueryCtx, "db">, business: Doc<"businesses">): Promise<boolean> {
   const rows = await ctx.db
     .query("integrations")
     .withIndex("by_business", (q) => q.eq("businessId", business._id))
     .collect();
   return !hasInstagram(rows, business);
 }
+
+/** Negócio real sem Instagram conectado: o post aprovado é entregue ao dono, nunca publicado nem simulado. */
+export async function needsHandoff(ctx: Pick<QueryCtx, "db">, business: Doc<"businesses">): Promise<boolean> {
+  return !business.isDemo && (await publishIsSimulated(ctx, business));
+}
+
+const HANDOFF_DONE = "post aprovado e pronto para você postar: guarde a foto e copie o texto. Com o Instagram conectado, eu posto por você";
+const HANDOFF_ALREADY = "Esse post já está pronto para você postar. Para eu postar por você, conecte o Instagram.";
 
 export async function publishPostNow(ctx: MutationCtx, post: Doc<"posts">): Promise<void> {
   // Só antecipa o que já foi aprovado pelo dono.
@@ -890,7 +914,9 @@ export const getInternal = internalQuery({
 export const patchInternal = internalMutation({
   args: {
     postId: v.id("posts"),
-    status: v.optional(v.union(v.literal("aprovacao"), v.literal("agendado"), v.literal("publicado"), v.literal("rejeitado"))),
+    status: v.optional(
+      v.union(v.literal("aprovacao"), v.literal("aprovado"), v.literal("agendado"), v.literal("publicado"), v.literal("rejeitado")),
+    ),
     publishBlock: v.optional(publishBlockValidator),
     render: v.optional(
       v.object({
@@ -1132,7 +1158,8 @@ export const recordPublishAttempt = internalMutation({
  * Publicação. Sempre passa pela trava de promessas (lib/guards) antes. Com Instagram conectado
  * (chave do cliente ou do servidor), publica de verdade — automático só com a autonomia do formato no
  * automático (ownerPrefs do dono; sem preferência, businesses.autoPublish — copilot.autonomyFor);
- * senão espera o dono clicar em "Publicar agora". Sem Instagram, simula (rotulado como simulado).
+ * senão espera o dono clicar em "Publicar agora". Sem Instagram: a demo simula (rotulado); o negócio real
+ * fica com o post "aprovado", pronto para o dono postar.
  */
 export const publish = internalAction({
   args: { postId: v.id("posts"), manual: v.optional(v.boolean()) },
@@ -1185,6 +1212,13 @@ export const publish = internalAction({
       }
 
       const creds = await instagramCreds(rows as Rows, business);
+      if (!creds && !business.isDemo) {
+        // Negócio real: nunca vira "publicado" sem ter ido ao ar. O post aprovado vai para o dono guardar.
+        await ctx.runMutation(internal.posts.patchInternal, { postId, status: "aprovado" });
+        await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail: "Pronto para o dono postar (Instagram não conectado)" });
+        await ctx.scheduler.runAfter(0, internal.messaging.sendApproved, { postId });
+        return;
+      }
       if (!creds) {
         await ctx.runMutation(internal.posts.patchInternal, {
           postId,
@@ -1214,7 +1248,9 @@ export const publish = internalAction({
         await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {
           businessId: post.businessId,
           kind: "ok",
-          text: `⏰ Chegou a hora do post *“${post.title}”*, mas ele espera o seu OK para sair. Toque em *Aprovar e publicar* na prévia ou me diga "publica agora".`,
+          text: business.isDemo
+            ? `⏰ Chegou a hora do post *“${post.title}”*, mas ele espera o seu OK para sair. Toque em *Aprovar e publicar* na prévia ou me diga "publica agora".`
+            : `Chegou a hora do post *“${post.title}”*. Posso postar? Se puder, me escreva "publica agora".`,
           postId,
         });
         return;
@@ -1452,6 +1488,9 @@ export const collectMetrics = internalAction({
         whatsappClicks: post.metrics?.whatsappClicks ?? 0,
       };
     } else {
+      // Só a demo simula número.
+      const { business } = await ctx.runQuery(internal.posts.publishContext, { businessId: post.businessId });
+      if (!business.isDemo) return;
       metrics = { source: "simulado", ...simulateMetrics(featuresOf(post as unknown as Doc<"posts">)) };
     }
     await ctx.runMutation(internal.posts.patchInternal, { postId, metrics: { ...metrics, collectedAt: Date.now() } });
@@ -1481,10 +1520,12 @@ export async function learningsForData(ctx: QueryCtx, businessId: Id<"businesses
   // Real (Instagram) e simulado (histórico da demo) separados: nunca somados nem comparados juntos.
   const summary = summarizeLearnings(
     posts
-      .filter((p) => p.metrics || p.igBasic)
-      .map((p) => ({ ...featuresOf(p), metrics: p.metrics, igBasic: p.igBasic })),
+      // Negócio real: número simulado de antes não ensina nada à próxima legenda.
+      .map((p) => ({ ...featuresOf(p), metrics: !business?.isDemo && p.metrics?.source === "simulado" ? undefined : p.metrics, igBasic: p.igBasic }))
+      .filter((p) => p.metrics || p.igBasic),
     { accountReal: status === "real" && !!snapshot },
-  );  // Bloco principal: o real quando existe; senão o simulado (rotulado).
+  );
+  // Bloco principal: o real quando existe; senão o simulado (rotulado).
   // O simulado só é o principal quando não há dado real nenhum (showDemo).
   const primary = summary.real.measured || !summary.showDemo ? summary.real : summary.demo;
   const simulated = !summary.real.measured && summary.showDemo && summary.demo.measured > 0;
@@ -1747,7 +1788,8 @@ export async function resolvePromiseBlockFor(
   post: Doc<"posts">,
   tenant: { userId?: Id<"users">; role: Tenant["role"] },
   action: BlockAction,
-  via: { who: string; provider?: "whatsapp" | "telegram"; address?: string },
+  /** `release`: como o post segue depois de liberado (padrão: publica já). */
+  via: { who: string; provider?: "whatsapp" | "telegram"; address?: string; release?: () => Promise<void> },
 ): Promise<BlockOutcome> {
   if (!isPromiseBlocked(post)) return { text: "Esse post não está mais bloqueado.", silent: true };
   const denied = (cap: Parameters<typeof can>[1], what: string): BlockOutcome | null =>
@@ -1756,7 +1798,8 @@ export async function resolvePromiseBlockFor(
     await ctx.db.patch(post._id, { publishBlock: undefined });
     if (tenant.userId || via.address)
       await notePublishRequest(ctx, post._id, { userId: tenant.userId, provider: via.provider, address: via.address });
-    await approvePost(ctx, (await ctx.db.get(post._id))!, { now: true });
+    if (via.release) await via.release();
+    else await approvePost(ctx, (await ctx.db.get(post._id))!, { now: true });
   };
   const labels = (terms: Array<{ label: string }>) => [...new Set(terms.map((t) => `“${t.label}”`))].join(", ");
   switch (action) {

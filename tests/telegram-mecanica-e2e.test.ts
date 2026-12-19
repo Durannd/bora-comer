@@ -275,7 +275,7 @@ describe("webhook: 200 rápido, dedupe e tipos que não tratamos", () => {
     w.fail("answerCallbackQuery", { body: { ok: false, error_code: 400, description: "Bad Request: query is too old and response timeout expired or query ID is invalid" } });
     await send(t, click(OWNER, `edit:${ids.realPost}`));
     await drain(t);
-    expect(w.texts(OWNER).at(-1)).toContain("/estudio");
+    expect(w.texts(OWNER).at(-1)).toBe("O que você quer mudar? Escreva do seu jeito.");
   });
 
   it("não se aplica: nunca chamamos editMessage* (\"message is not modified\" não acontece)", async () => {
@@ -394,8 +394,8 @@ describe("limites e erros da Bot API no envio", () => {
     await t.action(internal.messaging.sendPostPreview, { businessId: ids.real, userId: ids.owner, postId: ids.realPost });
     const out = w.texts(OWNER);
     expect(out[0]).toContain("https://cdn.teste/v.mp4");
-    expect(out[0]).toContain("Smash da semana");
-    expect(w.keyboards(OWNER).at(-1)!.map((b) => b.text)).toContain("Aprovar e publicar");
+    expect(out[0]).toContain("Posso postar?");
+    expect(w.keyboards(OWNER).at(-1)!.map((b) => b.text)).toContain("Pode");
   });
 
   it("corrigido: legenda > 1024 na prévia — mídia sem legenda e a legenda inteira logo depois", async () => {
@@ -475,7 +475,7 @@ describe("comandos", () => {
     const w = mockWorld();
     await send(t, msg(STRANGER, { text: "/start abc" }));
     await drain(t);
-    expect(w.texts(STRANGER).at(-1)).toContain("Esse código não vale mais");
+    expect(w.texts(STRANGER).at(-1)).toContain("Esse link já venceu");
     const newCode = async () =>
       new URL(
         (await t.withIdentity({ subject: `${ids.owner}|s` }).mutation(api.telegram.createLinkCode, { businessId: ids.real })).link,
@@ -486,12 +486,12 @@ describe("comandos", () => {
     await drain(t);
     await send(t, msg(STRANGER, { text: `/start ${used}` }));
     await drain(t);
-    expect(w.texts(STRANGER).at(-1)).toContain("Esse código não vale mais");
+    expect(w.texts(STRANGER).at(-1)).toContain("Esse link já venceu");
     const code = await newCode();
     vi.advanceTimersByTime(16 * 60 * 1000); // vence (15 min)
     await send(t, msg(STRANGER, { text: `/start ${code}` }));
     await drain(t);
-    expect(w.texts(STRANGER).at(-1)).toContain("Esse código não vale mais");
+    expect(w.texts(STRANGER).at(-1)).toContain("Esse link já venceu");
     expect((await t.run((ctx) => ctx.db.get(ids.ownerM)))?.telegramUserId).toBe(String(OWNER));
   });
 
@@ -504,7 +504,7 @@ describe("comandos", () => {
     expect(JSON.stringify(ask.body.reply_markup)).toContain("request_contact");
     await send(t, msg(OWNER, { text: "/sair" }));
     await drain(t);
-    expect(w.texts(OWNER).at(-1)).toContain("desconectei");
+    expect(w.texts(OWNER).at(-1)).toContain("desliguei este Telegram");
     await send(t, msg(OWNER, { text: "/start" }));
     await drain(t);
     const again = w.tg.filter((c) => String(c.body.chat_id) === String(OWNER)).at(-1)!;
@@ -516,7 +516,7 @@ describe("comandos", () => {
     const w = mockWorld();
     await send(t, msg(OWNER, { text: "/ajuda" }));
     await drain(t);
-    expect(w.texts(OWNER)[0]).toContain("Sou o <b>Ravi</b>");
+    expect(w.texts(OWNER)[0]).toContain("Eu sou o Ravi e cuido dos seus posts.");
     expect(HELP_MESSAGE.telegram).toContain("/sair");
     expect(w.gemini).toEqual([]);
   });
@@ -612,7 +612,7 @@ describe("prévia e render", () => {
     );
     await t.action(internal.messaging.sendPostPreview, { businessId: ids.real, userId: ids.owner, postId: ids.realPost });
     expect(w.texts(OWNER).join("\n")).toContain("https://app.teste/previa/");
-    expect(w.keyboards(OWNER).at(-1)!.map((b) => b.text)).toEqual(["Aprovar e publicar", "Editar no app", "Rejeitar"]);
+    expect(w.keyboards(OWNER).at(-1)!.map((b) => b.text)).toEqual(["Pode", "Quero mudar"]);
   });
 
   it("corrigido: render demorando — o aviso \"estou gerando\" sai uma vez só", async () => {
@@ -625,19 +625,19 @@ describe("prévia e render", () => {
     await ask();
     await ask();
     await ask();
-    expect(w.texts(OWNER).filter((x) => x.includes("estou gerando o vídeo"))).toHaveLength(1);
+    expect(w.texts(OWNER).filter((x) => x.includes("Estou fazendo o vídeo"))).toHaveLength(1);
   });
 
   it("corrigido: post aprovado no app com o cartão aberto → o clique diz que já foi feito (não publica por cima)", async () => {
     const { t, ids } = await setup();
     const w = mockWorld();
     await t.action(internal.messaging.sendPostPreview, { businessId: ids.real, userId: ids.owner, postId: ids.realPost });
-    const approve = w.keyboards(OWNER).at(-1)!.find((b) => b.text === "Aprovar e publicar")!.callback_data;
+    const approve = w.keyboards(OWNER).at(-1)!.find((b) => b.text === "Pode")!.callback_data;
     const scheduledFor = Date.now() + 86400000;
     await t.run((ctx) => ctx.db.patch(ids.realPost, { status: "agendado", scheduledFor })); // aprovado no Estúdio
     await send(t, click(OWNER, approve));
     await drain(t);
-    expect(w.texts(OWNER).at(-1)).toMatch(/^Esse post já foi aprovado e está agendado/);
+    expect(w.texts(OWNER).at(-1)).toMatch(/^Esse post já está marcado para/);
     const p = await t.run((ctx) => ctx.db.get(ids.realPost));
     expect(p).toMatchObject({ status: "agendado", scheduledFor });
   });

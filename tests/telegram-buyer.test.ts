@@ -137,7 +137,7 @@ describe("telegram · comprador público", () => {
     await drain(t);
     const suggestion = buyerMessages(calls).at(-1);
     expect(String(suggestion?.body.text)).toContain("Posso montar 1 × Molho da casa");
-    expect(suggestion?.body.reply_markup).toMatchObject({ inline_keyboard: [[{ text: "Confirmar e pagar", callback_data: "tb:confirm" }]] });
+    expect(suggestion?.body.reply_markup).toMatchObject({ inline_keyboard: [[{ text: "Confirmar e pagar", callback_data: "tb:confirm" }], [{ text: "Sair da loja", callback_data: "tb:sair" }]] });
     expect(await t.run((ctx) => ctx.db.query("salesOrders").collect())).toHaveLength(0);
 
     await post(t, callback(BUYER_TG, "tb:confirm"));
@@ -155,7 +155,7 @@ describe("telegram · comprador público", () => {
     const payment = buyerMessages(calls).at(-1);
     expect(String(payment?.body.text)).toContain("Pedido criado");
     expect(payment?.body.reply_markup).toMatchObject({
-      inline_keyboard: [[{ text: "Abrir pagamento", url: `https://ravi.test/checkout/${orders[0].code}` }]],
+      inline_keyboard: [[{ text: "Sair da loja", callback_data: "tb:sair" }], [{ text: "Abrir pagamento", url: `https://ravi.test/checkout/${orders[0].code}` }]],
     });
 
     // Segundo clique não duplica o pedido aberto: volta o mesmo checkout.
@@ -181,14 +181,14 @@ describe("telegram · comprador público", () => {
 
     await post(t, message(BUYER_TG, { text: "quero 1 molho" }));
     await drain(t);
-    expect(String(buyerMessages(calls).at(-1)?.body.text)).toContain("Não reconheci sua conta");
+    expect(String(buyerMessages(calls).at(-1)?.body.text)).toContain("Ainda não sei de qual negócio você cuida");
     expect(await t.run((ctx) => ctx.db.query("salesMessages").collect())).toHaveLength(0);
 
     await post(t, message(BUYER_TG, { text: "/start agente_loja-teste" }));
     await drain(t);
     await post(t, message(BUYER_TG, { text: "/sair" }));
     await drain(t);
-    expect(String(buyerMessages(calls).at(-1)?.body.text)).toContain("encerrei esta conversa da loja");
+    expect(String(buyerMessages(calls).at(-1)?.body.text)).toContain("você saiu da loja");
     expect((await t.run((ctx) => ctx.db.query("telegramBuyerSessions").collect()))[0]?.status).toBe("encerrada");
   });
 
@@ -204,7 +204,7 @@ describe("telegram · comprador público", () => {
       const { link } = await asOwner.mutation(api.telegram.createLinkCode, { businessId: ids.business });
       await post(t, message(BUYER_TG, { text: `/start ${codeOf(link)}` }));
       await drain(t);
-      expect(String(buyerMessages(calls).at(-1)?.body.text)).toContain("Conectei seu Telegram a <b>Loja Teste</b>");
+      expect(String(buyerMessages(calls).at(-1)?.body.text)).toContain("Este é o Ravi da <b>Loja Teste</b>");
       const member = await t.run((ctx) => ctx.db.query("memberships").first());
       expect(member?.telegramUserId).toBe(String(BUYER_TG));
       expect((await buyerRows(t)).every((r) => r.status === "encerrada")).toBe(true);

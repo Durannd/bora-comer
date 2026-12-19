@@ -306,10 +306,12 @@ export const generate = internalAction({
     // obrigatório e o roteiro dele entra mesmo onde a Nina o deixaria de fora. `characterId`: o citado.
     withCharacter: v.optional(v.boolean()),
     characterId: v.optional(v.id("characters")),
+    /** Rotina automática: sem a IA, falha (e tenta depois) em vez de gravar o roteiro base. */
+    needsAi: v.optional(v.boolean()),
   },
   handler: async (
     ctx,
-    { businessId, trendId, insightId, brief: request, userId, format: askedFormat, mediaIds, avaliacaoIds, objetivo, source, withCharacter, characterId },
+    { needsAi, businessId, trendId, insightId, brief: request, userId, format: askedFormat, mediaIds, avaliacaoIds, objetivo, source, withCharacter, characterId },
   ): Promise<Id<"posts">> => {
     const format = withCharacter ? "reel" : askedFormat;
     // Biblioteca vazia: avisa antes de abrir uma execução (o escritório não mostra a Nina "falhando").
@@ -507,7 +509,7 @@ ${(() => {
   // Real e simulado nunca se misturam; conclusão do histórico simulado vai rotulada.
   const { items: ls, itemsSource } = summarizeLearnings(
     posts
-      .filter((p) => p.metrics)
+      .filter((p) => p.metrics && (business.isDemo || p.metrics.source === "instagram"))
       .map((p) => ({
         id: p._id,
         format: p.format,
@@ -580,7 +582,8 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
             },
             temperature: 0.6,
           });
-        } catch {
+        } catch (error) {
+          if (needsAi) throw error;
           await ctx.runMutation(internal.runs.log, {
             runId,
             line: "A IA não respondeu agora; segui com o modo básico (sem IA)",
@@ -600,6 +603,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
           throw new ConvexError(themeAskText(themeAsked, business.niche));
         }
       }
+      if (!script && needsAi) throw new ConvexError("A IA não está disponível agora.");
       if (!script) script = fallbackScript(brief, library, business, plan);
       script.format = plan.format;
       // O dado que motivou: sempre um fato do dossiê (índice validado), nunca número livre do modelo.
@@ -1169,7 +1173,11 @@ export const rewriteBlocked = internalAction({
       await ctx.runMutation(internal.posts.setPromiseReview, { postId, textKey: textKey(publishTextOf(draft)), notes: doubtNotes(after.doubts) });
     if (!notify) return;
     const changed = pieces.filter((p, i) => p.text !== piecesOfPost(doc)[i]?.text).map((p) => p.text);
-    const text = after.blocked.length
+    const text = !business.isDemo
+      ? after.blocked.length
+        ? `Ainda sobrou ${after.blocked.map((f) => `“${f.label}”`).join(", ")} no texto. Me diga aqui como você quer que fique.`
+        : "Tirei isso do texto. Olha como ficou."
+      : after.blocked.length
       ? `✍️ Tentei reescrever *“${post.title}”*, mas ainda sobrou ${after.blocked.map((f) => `“${f.label}”`).join(", ")}. Edite em Posts ou cadastre a oferta.`
       : `✍️ A Nina reescreveu *“${post.title}”* sem a promessa${changed[0] ? `: “${cut(changed[0], 160)}”` : ""}. Veja a prévia e aprove de novo.`;
     if (notify.provider && notify.address) {
@@ -1186,7 +1194,7 @@ export const rewriteBlocked = internalAction({
               lead: text,
             })
             .catch(() => null);
-      if (!res?.leadSent) await ctx.runAction(internal.messaging.sendNotice, { provider: notify.provider, to: notify.address, text });
+      if (!res?.leadSent) await ctx.runAction(internal.messaging.sendNotice, { provider: notify.provider, to: notify.address, text, businessId: post.businessId });
     } else await ctx.runMutation(internal.messaging.postNotice, { businessId: post.businessId, userId: notify.userId, text, channel: "web" });
   },
 });

@@ -78,6 +78,14 @@ export async function undoPlan(db: Db, w: Where, t: UndoTarget, now = Date.now()
       if (!p) return changed;
       if (p.status === "publicado" || p.status === "publicando" || (p.status === "agendado" && p.scheduledFor < now + 60000))
         return { erro: "esse post já saiu ou está saindo agora; para tirar do ar, apague no app do Instagram" };
+      if (p.status === "aprovado")
+        return {
+          label: `Desfazer a aprovação de “${short(p.title, 90)}”: ele volta a esperar o seu OK`,
+          run: async (ctx) => {
+            await ctx.db.patch(p._id, { status: "aprovacao", ownerChoice: undefined });
+            return `“${short(p.title, 80)}” voltou a esperar o seu OK`;
+          },
+        };
       if (p.status !== "agendado") return changed;
       return {
         label: `Desfazer a aprovação de “${short(p.title, 90)}”: ele sai da agenda (${formatWhenBr(p.scheduledFor)}) e volta a esperar o seu OK`,

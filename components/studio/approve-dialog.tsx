@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "convex/react";
+import Link from "next/link";
 import { CalendarClock, Check, Clock, Loader2, Send } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { api } from "@/convex/_generated/api";
 import { brtHour, formatWhenBr, parseWhenPtBr, whenRetryText, MAX_AHEAD_MS, MIN_LEAD_MS } from "@/convex/lib/schedule";
 import { nextOpenDay, openingHoursNote } from "@/convex/lib/copilot";
+import { PostDownloadMenu } from "./post-download-menu";
 import type { PostActions } from "./use-post-actions";
 
 type Step = { kind: "escolher" } | { kind: "agendar" } | { kind: "confirmar"; quando: "agora" | "sugerido" | number; label: string };
@@ -82,6 +84,35 @@ export function ApproveDialog({
     else await a.approve(quando);
     close(false);
   };
+
+  if (a.handoff && !rescheduling)
+    return (
+      <Dialog open={open} onOpenChange={close}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Este post está bom?</DialogTitle>
+            <DialogDescription>
+              Seu Instagram ainda não está conectado, então eu não consigo postar por você. Guarde a foto, copie o texto e poste no seu Instagram.
+            </DialogDescription>
+          </DialogHeader>
+          <PostDownloadMenu a={a} />
+          <p className="text-sm">
+            <Link href="/configuracoes#integracoes" className="underline underline-offset-4">
+              Conectar o Instagram
+            </Link>{" "}
+            para eu postar os próximos.
+          </p>
+          <DialogFooter>
+            <Button variant="ghost" disabled={busy} onClick={() => close(false)}>
+              Voltar
+            </Button>
+            <Button className="bg-basil hover:bg-basil/90 text-white" disabled={busy} onClick={() => void confirm("sugerido")}>
+              {busy ? <Loader2 className="animate-spin" /> : <Check />} Está bom
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
 
   return (
     <Dialog open={open} onOpenChange={close}>

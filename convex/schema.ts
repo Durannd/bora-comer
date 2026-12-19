@@ -126,6 +126,16 @@ export default defineSchema({
     placeId: v.optional(v.string()),
     // Link do Google Maps (achado na busca do cadastro ou colado pelo dono quando não há busca).
     googleMapsUrl: v.optional(v.string()),
+    // Rotina de 2 posts por semana (lib/postRoutine): controle da semana, da última tentativa e do pedido de foto.
+    postRoutine: v.optional(
+      v.object({
+        week: v.string(),
+        made: v.number(),
+        lastDay: v.optional(v.string()),
+        tryAt: v.optional(v.number()),
+        photoAskedAt: v.optional(v.number()),
+      }),
+    ),
     // Publicação automática no Instagram real ao chegar o horário (padrão desligado: o dono clica "Publicar agora").
     autoPublish: v.optional(v.boolean()),
     // Tenant da demo pública (só sessões anônimas entram; recriado por seed.resetDemo).
@@ -377,7 +387,7 @@ export default defineSchema({
     shots: v.optional(v.array(v.string())),
     excluded: v.optional(v.boolean()),
     ownerEdited: v.optional(v.boolean()),
-    origin: v.optional(v.object({ provider: v.union(v.literal("whatsapp"), v.literal("telegram")), to: v.string() })),
+    origin: v.optional(v.object({ provider: v.union(v.literal("whatsapp"), v.literal("telegram")), to: v.string(), withCaption: v.optional(v.boolean()) })),
     // I2 (imagem com IA, convex/lib/imageAi): nota técnica da foto (o score é `quality`) com os problemas
     // e o motivo; e de onde a imagem veio. Sem `derivation` = original. Melhorada e arte apontam para a
     // foto real de origem (sempre a original, nunca uma derivada).
@@ -425,6 +435,8 @@ export default defineSchema({
     status: v.union(
       v.literal("rascunho"),
       v.literal("aprovacao"),
+      // O dono disse "Pode", mas o negócio real não tem Instagram conectado: pronto para ele guardar e postar.
+      v.literal("aprovado"),
       v.literal("agendado"),
       v.literal("publicando"),
       v.literal("publicado"),
@@ -716,6 +728,8 @@ export default defineSchema({
     // P1: o dono tocou em "Agendar" e o bot perguntou "Quando?": a próxima mensagem desta conversa é lida
     // como data/hora (lib/schedule.parseWhenPtBr) até `expiresAt`. `messageId`: o cartão da escolha.
     scheduleFlow: v.optional(v.object({ postId: v.id("posts"), messageId: v.id("chatMessages"), expiresAt: v.number() })),
+    // O dono tocou em "Quero mudar": a próxima mensagem é, em princípio, a mudança deste post.
+    editFlow: v.optional(v.object({ postId: v.id("posts"), expiresAt: v.number() })),
     // Demo: todo visitante entra com a MESMA conta (lib/demo-login). A conversa web fica presa à sessão de
     // login (authSessions) de quem a abriu, para um visitante não ver nem escrever na conversa de outro.
     webSessionId: v.optional(v.id("authSessions")),

@@ -54,6 +54,7 @@ import { listSignals, signalStats } from "./signals";
 import { listData as listTrends } from "./trends";
 import { cacheFor, RADAR_SCOPE } from "./research";
 import { latestData as veraLatest } from "./vera";
+import { RAVI_VOICE, raviOnly, raviText } from "./lib/ravi";
 import { copilotErrorText, SEM_IA_AINDA_FAZ, semIa, sendWithFallback, GeminiError, type GeminiUsage, geminiJson, geminiKey, geminiUrl, hasGemini, isRetryable, logUsage } from "./lib/gemini";
 import { weekComparison, type StatsWithRatings as ReputationStats } from "./lib/stats";
 import { liftLabel } from "./lib/learning";
@@ -166,6 +167,7 @@ import {
   ensurePromiseBlock,
   notePublishRequest,
   promiseVerdictNow,
+  needsHandoff,
   publishIsSimulated,
   publishPostNow,
   rejectPost,
@@ -679,11 +681,12 @@ export async function resolvePendingAction(
         // Toda falha acontece ANTES da primeira escrita da ação (validação, trava, orçamento): capturar é seguro.
         const denied = toolDenied(tenant.role, item.tool);
         if (denied) throw new ConvexError(denied);
-        const result = await executeWrite(ctx, tenant.businessId, tenant.role, item.tool, parseArgs(item.args), tenant.userId, thread._id, {
+        const done = await executeWrite(ctx, tenant.businessId, tenant.role, item.tool, parseArgs(item.args), tenant.userId, thread._id, {
           channel,
           phone: phone ?? msg.origin?.phone,
           telegramUserId: telegramUserId ?? msg.origin?.telegramUserId,
         });
+        const result = raviOnly(tenant.business) ? raviText(done) : done;
         outcomes.set(index, { status: "confirmada", message: result });
       } catch (error) {
         // QA-A: biblioteca vazia no Telegram/WhatsApp ensina a mandar as fotos ali mesmo (não "suba no Estúdio").
@@ -1090,7 +1093,7 @@ async function describePostEdit(
   args: Record<string, unknown>,
 ): Promise<{ label: string; args: Record<string, unknown>; type: null } | { erro: string; final?: boolean }> {
   const s = (k: string) => (typeof args[k] === "string" ? (args[k] as string).trim() : "");
-  if (p.status !== "rascunho" && p.status !== "aprovacao" && p.status !== "agendado") return { erro: "esse post já saiu da fila" };
+  if (!["rascunho", "aprovacao", "aprovado", "agendado"].includes(p.status)) return { erro: "esse post já saiu da fila" };
   const edit: PostEdit = {};
   if (s("onde")) edit.onde = s("onde");
   else if (typeof args.onde === "number") edit.onde = String(args.onde);
@@ -1190,7 +1193,7 @@ async function describeImageAi(
     post = pid ? await db.get(pid) : null;
     if (!post || post.businessId !== businessId || !visibleToViewer(post.createdByUserId, userId))
       return { erro: "post não encontrado; use um id de posts_e_metricas" };
-    if (post.status !== "rascunho" && post.status !== "aprovacao" && post.status !== "agendado")
+    if (!["rascunho", "aprovacao", "aprovado", "agendado"].includes(post.status))
       return { erro: "esse post já saiu da fila: a foto dele não muda mais", final: true };
     const where = sceneIndex(post, s("onde"));
     if (where === null) return { erro: `diga qual ${post.format === "reel" ? "cena" : "slide"} (de 1 a ${sceneLayout(post).count} ou "capa")` };
@@ -1617,13 +1620,17 @@ async function describeWrite(
       const title = `“${short(p.title, 90)}”`;
       const reelNotReady = p.format === "reel" && (p.render.status !== "pronto" || !p.render.url);
       if (tool === "aprovar_post") {
-        if (p.status !== "aprovacao")
+        // Pronto para guardar e o Instagram conectado depois: aprovar de novo, agora para publicar.
+        const again = p.status === "aprovado" && !(await handoffOf(db, businessId));
+        if (p.status !== "aprovacao" && !again)
           // QA 30/11 (A5): o status em texto de dono (este erro chega ao "Não deu:" do cartão).
           return {
             erro:
               p.status === "agendado"
                 ? `esse post já foi aprovado e está agendado para ${formatWhenBr(p.scheduledFor)}`
-                : `esse post não está aguardando aprovação (status: ${p.status})`,
+                : p.status === "aprovado"
+                  ? "esse post já está pronto para o dono postar; para eu postar, ele precisa conectar o Instagram"
+                  : `esse post não está aguardando aprovação (status: ${p.status})`,
           };
         // F2a (L20): no canal, a prévia gera o MP4 (abaixo); no site, o Aprovar de Posts já gera o vídeo e agenda.
         // QA-T8: com o render do servidor, o cartão do chat também ("Gerar o vídeo e aprovar"): na proposta só
@@ -1644,6 +1651,9 @@ async function describeWrite(
         // (o dono já disse), é um cartão de confirmação daquele horário.
         const slot = await suggestedSlot({ db }, p);
         const type = autonomyTypeOfFormat(p.format);
+        // Negócio real sem Instagram: não existe "quando publicar"; o OK entrega a foto e o texto ao dono.
+        if (await handoffOf(db, businessId))
+          return { label: `Aprovar ${title}: eu te mando a foto e o texto para você postar`, args: { post_id: p._id, quando: "sugerido" }, type };
         let when = whenOf(args.quando, brtHour(slot.at));
         if (!when) {
           const card = approvalChoiceCard(p, slot, renderOnApprove);
@@ -1685,7 +1695,7 @@ async function describeWrite(
       if (tool === "rejeitar_post") {
         if (p.status === "publicado") return { erro: "esse post já foi publicado; para tirar do ar, apague no app do Instagram", final: true };
         if (p.status === "publicando") return { erro: "esse post está saindo agora no Instagram", final: true };
-        if (p.status !== "aprovacao" && p.status !== "agendado") return { erro: "esse post não está na fila" };
+        if (p.status !== "aprovacao" && p.status !== "agendado" && p.status !== "aprovado") return { erro: "esse post não está na fila" };
         if (p.status === "agendado" && truthy(args.voltar_para_fila))
           return { label: `Tirar ${title} da agenda (${formatWhenBr(p.scheduledFor)}): ele volta a esperar o seu OK`, args: { post_id: p._id, voltar_para_fila: true } };
         if (p.status === "agendado") return { label: `Cancelar o post ${title}, que ia sair ${formatWhenBr(p.scheduledFor)}`, args: { post_id: p._id } };
@@ -2089,6 +2099,12 @@ async function afterPostEdit(ctx: MutationCtx, before: Doc<"posts">, screen: boo
   return notes.length ? `. ${notes.map((n) => n.charAt(0).toUpperCase() + n.slice(1)).join(". ")}` : "";
 }
 
+/** Negócio real sem Instagram (posts.needsHandoff), para quem só tem o banco. */
+async function handoffOf(db: QueryCtx["db"], businessId: Id<"businesses">): Promise<boolean> {
+  const business = await db.get(businessId);
+  return Boolean(business && (await needsHandoff({ db }, business)));
+}
+
 async function executeWrite(
   ctx: MutationCtx,
   businessId: Id<"businesses">,
@@ -2237,7 +2253,14 @@ async function executeWrite(
       const post = (await ctx.db.get(args.post_id as Id<"posts">))!;
       const choice: ApprovalChoice = typeof args.quando === "number" || args.quando === "agora" ? args.quando : "sugerido";
       const business = await ctx.db.get(businessId);
-      return approveWithChoice(ctx, post, choice, { threadId, channel: origin.channel }, business ? await publishIsSimulated(ctx, business) : true);
+      const done = await approveWithChoice(ctx, post, choice, { threadId, channel: origin.channel }, business ? await publishIsSimulated(ctx, business) : true);
+      // Sem Instagram: a foto e o texto vão para quem aprovou, no canal dele.
+      if ((await ctx.db.get(post._id))?.status === "aprovado" && isMessagingChannel(origin.channel)) {
+        const to = origin.channel === "telegram" ? origin.telegramUserId : origin.phone;
+        await ctx.scheduler.runAfter(0, internal.messaging.sendPostPreview, { businessId, userId, postId: post._id, provider: origin.channel, ...(to ? { to } : {}) });
+        return "aprovado; já te mando a foto e o texto para você postar";
+      }
+      return done;
     }
     case "publicar_agora": {
       // P1: o aviso de "publicado" (com o link) volta para esta conversa, no canal do pedido.
@@ -2252,7 +2275,7 @@ async function executeWrite(
       const post = (await ctx.db.get(id))!;
       // Agendado: sai da agenda primeiro (o disparo antigo vê o status mudado e não publica). Antes o rejeitar
       // não mexia em post agendado e mesmo assim dizia "rejeitado".
-      if (post.status === "agendado") await ctx.db.patch(id, { status: "aprovacao", ownerChoice: undefined, publishBlock: undefined });
+      if (post.status === "agendado" || post.status === "aprovado") await ctx.db.patch(id, { status: "aprovacao", ownerChoice: undefined, publishBlock: undefined });
       if (args.voltar_para_fila) return `“${short(post.title, 80)}” saiu da agenda e voltou a esperar o seu OK`;
       await rejectPost(ctx, (await ctx.db.get(id))!);
       return post.status === "agendado" ? `“${short(post.title, 80)}” cancelado: ele não vai mais sair` : "post rejeitado";
@@ -2840,7 +2863,7 @@ export const applyRedoScene = internalMutation({
   args: { postId: v.id("posts"), onde: v.string(), texto: v.optional(v.string()), mediaId: v.optional(v.id("media")) },
   handler: async (ctx, { postId, onde, texto, mediaId }): Promise<string> => {
     const post = await ctx.db.get(postId);
-    if (!post || (post.status !== "rascunho" && post.status !== "aprovacao" && post.status !== "agendado")) throw new ConvexError("esse post já saiu da fila");
+    if (!post || !["rascunho", "aprovacao", "aprovado", "agendado"].includes(post.status)) throw new ConvexError("esse post já saiu da fila");
     const media = mediaId ? await ctx.db.get(mediaId) : null;
     // Texto novo que promete o que não está cadastrado: fica o texto antigo (só a foto muda).
     const safe = texto && !inventedPromises(texto, await profileTextFor(ctx.db, post.businessId)).length ? texto : undefined;
@@ -2945,6 +2968,7 @@ export async function finishJobDoc(
     : undefined;
   const failed = !ok || run?.status === "erro";
   const post = !failed && postId ? await ctx.db.get(postId) : null;
+  const simple = !(await ctx.db.get(job.businessId))?.isDemo;
   const content = failed
     ? [
         jobFailureText(job.tool, agent, error ?? (run?.status === "erro" ? run.detail : undefined), channel, args),
@@ -2952,7 +2976,7 @@ export async function finishJobDoc(
       ]
         .filter(Boolean)
         .join(" ")
-    : [jobSuccessText(job, agent, run?.detail, post, channel), post ? await offerLinkNote(ctx, job, post, args) : "", note].filter(Boolean).join(" ");
+    : [jobSuccessText(job, agent, run?.detail, post, channel, simple), post ? await offerLinkNote(ctx, job, post, args) : "", note].filter(Boolean).join(" ");
   const now = Date.now();
   await ctx.db.patch(job._id, {
     status: failed ? "erro" : "ok",
@@ -2997,7 +3021,15 @@ function jobSuccessText(
   detail: string | undefined,
   post: Doc<"posts"> | null,
   channel: string,
+  simple = false,
 ): string {
+  // Negócio real no canal: a prévia já traz o motivo e os botões; aqui basta uma frase.
+  if (simple && post && isMessagingChannel(channel) && (job.tool === "criar_rascunho_post" || agent === "nina")) {
+    const asked = ((parseArgs(job.args) as { extras?: { format?: unknown } }).extras ?? {}).format;
+    const short3 = asked === "reel" && post.format !== "reel" ? " Para virar vídeo, preciso de pelo menos 3 fotos desse assunto." : "";
+    const basic = /roteiro base/i.test(post.rationale) ? " O texto saiu bem simples desta vez. Leia com calma antes de dizer Pode." : "";
+    return `Fiz o post: **“${short(post.title, 90)}”**. Olha como ficou.${basic}${short3}`;
+  }
   if (job.tool === "criar_rascunho_post" || agent === "nina") {
     if (!post) return "A Nina terminou o roteiro: está na fila de aprovação em Posts.";
     const whatsapp = isMessagingChannel(channel);
@@ -3373,6 +3405,9 @@ export const loadContext = internalQuery({
       telegramUserId: msg.origin?.telegramUserId,
       // Sempre no prompt: o que o Ravi pode fazer sozinho, como avisar e o que aprendeu do dono.
       prefs: prefsPromptLine(prefs, business.autoPublish),
+      simple: !business.isDemo,
+      // Regras de fala do negócio real e o post que ele tocou em "Quero mudar" (vão no fim do prompt).
+      extra: await simpleExtra(ctx, business, thread),
       // S2: Identidade da Casa (voz, faça/não faça, estilo de foto, cores) no prompt.
       brand: brandKitPrompt(business.brandKit),
       business: { name: business.name, niche: business.niche, neighborhood: business.neighborhood, city: business.city },
@@ -3452,6 +3487,19 @@ export const loadContext = internalQuery({
     };
   },
 });
+
+/** Instruções do negócio real para esta resposta (undefined na demo). */
+async function simpleExtra(ctx: QueryCtx, business: Doc<"businesses">, thread: Doc<"chatThreads">): Promise<string | undefined> {
+  const out: string[] = [];
+  if (raviOnly(business)) out.push(RAVI_VOICE);
+  const flow = thread.editFlow;
+  const post = flow && flow.expiresAt > Date.now() ? await ctx.db.get(flow.postId) : null;
+  if (post && post.businessId === business._id)
+    out.push(
+      `O dono acabou de tocar em "Quero mudar" no post ${wrapUntrusted("post_em_edicao", { post_id: post._id, titulo: short(post.title, 90), legenda: short(post.caption, 500), textos_na_imagem: post.takes.map((t) => t.overlay).filter(Boolean).slice(0, 8) })}. A mensagem dele agora é, em princípio, a mudança desse post: faça já com editar_legenda, editar_post ou mudar_estilo nesse post_id, sem pedir confirmação. Mexa só no que ele pediu. Se não der para entender, pergunte uma coisa só. Se a mensagem for de outro assunto, atenda o outro assunto e não mexa no post. O post editado volta sozinho com os botões: não repita o texto nem mande a prévia.`,
+    );
+  return out.length ? out.join("\n") : undefined;
+}
 
 /** QA-T4: posts esperando OK, se há agendado e avaliações negativas sem resposta (para as sugestões). */
 async function suggestStateOf(ctx: QueryCtx, businessId: Id<"businesses">, viewer: Id<"users"> | undefined) {
@@ -3756,7 +3804,7 @@ export const executeAuto = internalMutation({
         phone: msg.origin?.phone,
         telegramUserId: msg.origin?.telegramUserId,
       });
-      return { ok: true, message };
+      return { ok: true, message: raviOnly(tenant.business) ? raviText(message) : message };
     } catch (error) {
       return { ok: false, message: error instanceof ConvexError ? String(error.data) : "não consegui concluir agora" };
     }
@@ -3952,6 +4000,11 @@ export const patchMessage = internalMutation({
       }).filter(([, value]) => value !== undefined),
     );
     await ctx.db.patch(messageId, clean);
+    // "Quero mudar" atendido: a conversa volta ao normal.
+    if (patch.editedPostId) {
+      const thread = await ctx.db.get(current.threadId);
+      if (thread?.editFlow) await ctx.db.patch(thread._id, { editFlow: undefined });
+    }
     // Canal externo: a resposta terminou (qualquer saída do respond passa por aqui) → entrega no WhatsApp.
     if (current.status === "gerando" && (patch.status === "ok" || patch.status === "erro")) {
       const thread = await ctx.db.get(current.threadId);
@@ -4900,6 +4953,7 @@ export const respond = internalAction({
                 threadPosts: context.threadPosts,
                 brand: context.brand,
                 request: question,
+                extra: context.extra,
               }),
             },
           ],
@@ -5490,7 +5544,7 @@ export const respond = internalAction({
     } catch (error) {
       console.error("copilot.respond", (error as Error).message, timing.join(" "));
       console.log(linhaMedida(medida));
-      const friendly = copilotErrorText(error) + (modo !== "off" && semIa(error) ? `\n\n${SEM_IA_AINDA_FAZ}` : "");
+      const friendly = context.simple ? "Não consegui agora. Tente de novo daqui a pouco." : copilotErrorText(error) + (modo !== "off" && semIa(error) ? `\n\n${SEM_IA_AINDA_FAZ}` : "");
       await patch({ status: "erro", content: friendly });
       return;
     }

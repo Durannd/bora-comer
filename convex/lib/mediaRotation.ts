@@ -18,7 +18,7 @@ export const TITLE_POSTS = 20;
 /** A partir daqui dois textos são "o mesmo título". */
 export const SIMILAR = 0.75;
 
-const ACTIVE = new Set(["rascunho", "aprovacao", "agendado", "publicando", "publicado"]);
+const ACTIVE = new Set(["rascunho", "aprovacao", "aprovado", "agendado", "publicando", "publicado"]);
 
 type Take = { mediaId: string; start: number; end: number };
 export type WindowPost = { status: string; createdAt: number; takes: Take[]; title?: string; hook?: string };

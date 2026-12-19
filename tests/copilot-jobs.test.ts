@@ -134,17 +134,16 @@ describe("copiloto · retorno do pedido à Nina", () => {
     expect(jobs[0]).toMatchObject({ threadId: ids.threadId, status: "ok", postId: posts[0]._id });
 
     const texts = await assistantTexts(t, ids.threadId);
-    const done = texts.find((c) => c.startsWith("A Nina terminou"));
+    const done = texts.find((c) => c.startsWith("Fiz o post"));
     expect(done).toContain("“noite de tecnologia no salão”");
-    expect(done).toMatch(/fila de aprovação\. Mando a prévia aqui embaixo/);
     // IA fora (sem Gemini) → roteiro base: o dono fica sabendo.
-    expect(done).toMatch(/roteiro base: revise o texto/);
+    expect(done).toMatch(/O texto saiu bem simples desta vez/);
 
     // No WhatsApp (T9): a prévia e, no cartão com os botões do post, o aviso da Nina (sem mensagem a mais).
-    expect(sent.some((s) => s.text?.startsWith("A Nina terminou"))).toBe(false);
+    expect(sent.some((s) => s.text?.startsWith("Fiz o post"))).toBe(false);
     const card = sent.find((s) => s.type === "interactive" && s.ids.includes(`pub:${posts[0]._id}`));
-    expect(card?.body).toMatch(/^A Nina terminou: \*“noite de tecnologia no salão”\* está na fila de aprovação\. A IA estava fora/);
-    expect(card?.body).not.toMatch(/aqui embaixo/);
+    expect(card?.body).toMatch(/^Fiz o post: \*“noite de tecnologia no salão”\*\. Olha como ficou\.[\s\S]*Posso postar\?$/);
+    expect(card?.body).not.toMatch(/Nina|aqui embaixo/);
     expect(sent.every((s) => s.to === PHONE)).toBe(true);
   });
 
@@ -163,7 +162,7 @@ describe("copiloto · retorno do pedido à Nina", () => {
     expect(job.status).toBe("erro");
     const failure = (await assistantTexts(t, ids.threadId)).find((c) => c.startsWith("A Nina não conseguiu"));
     expect(failure).toMatch(/biblioteca está vazia: mande aqui mesmo fotos e vídeos/);
-    expect(sent.some((s) => s.text?.startsWith("A Nina não conseguiu montar o post"))).toBe(true);
+    expect(sent.some((s) => s.text?.startsWith("Não consegui montar o post"))).toBe(true);
   });
 
   it("web: o resultado aparece no histórico da conversa (sem envio de WhatsApp)", async () => {
@@ -173,7 +172,7 @@ describe("copiloto · retorno do pedido à Nina", () => {
     await as.mutation(api.copilot.confirmAction, { messageId: ids.messageId, accept: true });
     await drain(t);
     const texts = await assistantTexts(t, ids.threadId);
-    expect(texts.some((c) => /^Pedi: a Nina começou o roteiro; eu aviso aqui/.test(c))).toBe(true);
+    expect(texts.some((c) => /^Pedi: comecei o post; eu aviso aqui/.test(c))).toBe(true);
     expect(texts.at(-1)).toMatch(/^A Nina terminou: \*\*“noite de tecnologia no salão”\*\* está na fila de aprovação em Posts\./);
     expect(fetchMock).not.toHaveBeenCalled();
   });

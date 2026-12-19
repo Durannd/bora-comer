@@ -326,7 +326,7 @@ export const ASK_WHEN_TEXT = "Quando? Ex.: *hoje 19h*, *amanhã às 12h*, *sexta
 
 /** L02 · Desagendar: só post agendado (null = pode). Texto curto para o toast do site. */
 export function unscheduleError(status: string): string | null {
-  if (status === "agendado") return null;
+  if (status === "agendado" || status === "aprovado") return null;
   if (status === "publicando") return "Esse post já está saindo agora.";
   if (status === "publicado") return "Esse post já foi publicado.";
   if (status === "aprovacao") return "Esse post já está esperando você.";

@@ -20,7 +20,7 @@ export interface MessagingProvider {
    * Passo de identidade próprio do provedor antes do núcleo (Telegram: /start com código, contato, /sair).
    * true = o evento já foi tratado.
    */
-  identity?(ctx: ActionCtx, event: InboundEvent, linked: boolean): Promise<boolean>;
+  identity?(ctx: ActionCtx, event: InboundEvent, linked: boolean, real?: boolean): Promise<boolean>;
   /**
    * QA-T4: tira os botões dos cartões já enviados com estes ids (chatMessage ou post) — o cartão ficou velho.
    * Só o Telegram edita mensagem enviada; no WhatsApp o clique no botão velho responde com o estado.

@@ -2,6 +2,9 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { dropUnproven, fixYears, safeHashtags, unprovenFacts } from "./lib/factGuard";
+import { assuntosComProva, fichaTexto, OPINIAO, type Fato as FatoDaFicha } from "./lib/ficha";
+import { conferirFatos } from "./lib/juizDeFatos";
+import { textoDaFoto } from "./fatos";
 import type { BusinessContext } from "./businesses";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -25,7 +28,7 @@ import { nextPacedTime, takenTimes } from "./lib/publishPace";
 import { hasTheme, mentionsTheme, themeAskText, themeCore } from "./lib/theme";
 import { publicOffers } from "./lib/serviceRule";
 import { noDashes } from "./lib/writingStyle";
-import { ctaPhone, cut, cutWords, fixDanglingWhatsapp, scrubPlaceholderPhones, stringList } from "./lib/text";
+import { ctaPhone, cut, cutWords, semAcentos, fixDanglingWhatsapp, scrubPlaceholderPhones, stringList } from "./lib/text";
 import { diaryContextBlock, soldOutLast, soldOutMentions, usesDiary } from "./lib/diary";
 import { baseDoPost, blocoAvaliacoes } from "./lib/provaSocial";
 import { capRatios, formatRatioText, pickFato, stripFactRefs, type Dossie, type Fato, type Formato, type Meta } from "./lib/dossie";
@@ -77,6 +80,9 @@ type Script = {
   hook: string;
   takes: Array<{ media: number; start: number; end: number; overlay: string }>;
   caption: string;
+  /** A legenda chega frase a frase, cada uma com o fato em que se apoia ("convite" se não afirma nada). */
+  legenda?: Array<{ texto?: string; base?: string }>;
+  /** Assuntos do post; a hashtag quem monta é o código. */
   hashtags: string[];
   ctaChannel: string;
   ctaText: string;
@@ -112,7 +118,7 @@ const schema = {
     "format",
     "hook",
     "takes",
-    "caption",
+    "legenda",
     "hashtags",
     "ctaChannel",
     "ctaText",
@@ -131,11 +137,14 @@ const schema = {
       type: "ARRAY",
       items: {
         type: "OBJECT",
-        required: ["media", "start", "end", "overlay"],
-        properties: { media: { type: "INTEGER" }, start: { type: "NUMBER" }, end: { type: "NUMBER" }, overlay: { type: "STRING" } },
+        required: ["media", "start", "end", "base", "overlay"],
+        properties: { media: { type: "INTEGER" }, start: { type: "NUMBER" }, end: { type: "NUMBER" }, base: { type: "STRING" }, overlay: { type: "STRING" } },
       },
     },
-    caption: { type: "STRING" },
+    legenda: {
+      type: "ARRAY",
+      items: { type: "OBJECT", required: ["base", "texto"], properties: { base: { type: "STRING" }, texto: { type: "STRING" } } },
+    },
     hashtags: { type: "ARRAY", items: { type: "STRING" } },
     ctaChannel: { type: "STRING", enum: ["whatsapp", "ifood", "reserva", "visita"] },
     ctaText: { type: "STRING" },
@@ -260,14 +269,14 @@ function fallbackScript(brief: string, media: Doc<"media">[], business: Doc<"bus
     // QA-A: as notas do pedido (copilot.briefWithExtras) não entram no título ("smash (formato pedido: reel)").
     title: cut(fallbackTitle(brief), 70),
     format,
-    hook: "Feito aqui, agora 👀",
+    hook: cut(picks[0]?.dishes?.[0] ?? business.name, 60),
     takes: picks.map((m, i) => ({
       media: i,
       start: m.scenes?.[0]?.start ?? 0,
       end: m.kind === "video" ? (m.scenes?.[0]?.end ?? 3) : 2.5,
-      overlay: i === 0 ? (food ? "Feito na hora" : "Feito com cuidado") : "",
+      overlay: "",
     })),
-    caption: `Do jeito de sempre, ${food ? "feito na hora" : "com o cuidado de sempre"} aqui no ${business.neighborhood}.\n\n${food ? "Peça" : "Chama"} pelo WhatsApp${ctaPhone(business.ctas.whatsapp) ? `: ${ctaPhone(business.ctas.whatsapp)}` : " do perfil"}`,
+    caption: `Estamos aqui no ${business.neighborhood}.\n\n${food ? "Peça" : "Chama"} pelo WhatsApp${ctaPhone(business.ctas.whatsapp) ? `: ${ctaPhone(business.ctas.whatsapp)}` : " do perfil"}`,
     hashtags: [`#${city}`, `#${niche}`, `#${business.neighborhood.toLowerCase().replace(/\s+/g, "")}`],
     ctaChannel: business.ctas.whatsapp ? "whatsapp" : business.ctas.ifood ? "ifood" : "visita",
     // M5: "Peça" só para comida (a legenda logo acima já tinha esse gate).
@@ -396,7 +405,7 @@ export const generate = internalAction({
               ? asked
               : highlight
                 ? `Destaque do dia: ${highlight} (o dono anotou no diário que tem hoje)`
-                : `Post de destaque do ${isFoodNiche(business.niche) ? "prato" : "produto ou serviço"} mais elogiado`;
+                : `Post de destaque do ${isFoodNiche(business.niche) ? "prato" : "produto ou serviço"} que aparece nas mídias`;
       // F2a (L01): o tema pedido manda. Sem mídia nem item do cardápio que sirva, a Nina pergunta em vez de
       // trocar o assunto em silêncio ("pão de queijo" virava "Terça do Smash").
       const avaliacoes: Doc<"signals">[] = avaliacaoIds?.length ? await ctx.runQuery(internal.nina.avaliacoesPorId, { businessId, ids: avaliacaoIds }) : [];
@@ -477,37 +486,49 @@ export const generate = internalAction({
       if (withCharacter && plan.format !== "reel")
         await ctx.runMutation(internal.runs.log, { runId, line: "Personagem pedido, mas o Reel precisa de 3 mídias na biblioteca: este post sai sem ele" });
       // Playbook: só os princípios que casam com o formato escolhido, o objetivo e a origem do post.
+      const temAvaliacao = avaliacoes.length > 0 || dossie.benchmarks.nota !== null;
       const playbook = selectPrinciples({
         format: plan.format,
         niche: business.niche,
         goal: goalFromText(business.goal, insight?.kind),
         trendKind: trend?.kind,
         insightKind: insight?.kind,
+        semAvaliacao: !temAvaliacao,
         max: 5,
       });
       await ctx.runMutation(internal.runs.log, { runId, line: `Playbook: ${playbook.map((p) => p.nome).join(", ")}` });
       const gaps = insights.filter((i) => i.kind === "gap" || i.kind === "ameaca").map((i) => i.title);
       // O que o dono contou na conversa e como ele reage aos posts (vazio na demo).
       const learned: string = await ctx.runQuery(internal.brandTalk.forPost, { businessId });
+      // A ficha: tudo que este post pode afirmar, numerado. O dossiê e o playbook só ajudam a decidir.
+      const daCasa: FatoDaFicha[] = await ctx.runQuery(internal.fatos.daCasa, { businessId });
+      const extras = [
+        asked ? { texto: `Assunto pedido: ${asked}${!temAvaliacao && OPINIAO.test(asked) ? " (não há avaliação na ficha: fale só do produto ou serviço, sem dizer o que os clientes acham)" : ""}`, fonte: "pedido" as const } : null,
+        ...diary.tags.disponivel.map((d) => ({ texto: `Tem hoje: ${d}`, fonte: "dono" as const })),
+        ...avaliacoes.map((a) => ({ texto: `Avaliação de ${a.rating} de 5: "${a.text.slice(0, 240)}"`, fonte: "cliente" as const })),
+        dossie.benchmarks.nota !== null ? { texto: `Nota média nas avaliações: ${String(dossie.benchmarks.nota).replace(".", ",")} de 5`, fonte: "cliente" as const } : null,
+      ].filter((x) => x !== null);
+      const ficha: FatoDaFicha[] = [...daCasa, ...extras.map((f, i) => ({ ...f, id: `F${daCasa.length + i + 1}` }))];
       let script: Script | undefined;
       const food = isFoodNiche(business.niche);
       if (hasGemini()) {
         try {
-          script = await geminiJson<Script>({
+          const gerar = () => geminiJson<Script>({
             system: `Você é Nina, social media sênior do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). Público: ${business.audience}. Tom: ${business.tone}. Objetivo: ${business.goal}.${objetivo ? ` Objetivo DESTE post: ${cut(objetivo, 300)}.` : ""} CTAs disponíveis: ${JSON.stringify(business.ctas)}.
 ${brandKitPrompt(business.brandKit) ? `${brandKitPrompt(business.brandKit)}\nA legenda segue a voz e as regras da identidade (as regras de Faça valem mais que o formato padrão: se uma pede como a legenda termina, ela termina exatamente assim, depois do CTA); nos takes, prefira as mídias que combinam com o estilo de foto da casa.\n` : ""}${learned}REGRAS ANTI-SLOP: monte o conteúdo SOMENTE com as mídias da biblioteca (referencie pelo índice "media"); nunca proponha imagem ou vídeo gerado por IA; NUNCA prometa desconto, cupom, brinde, "ganhe", frete grátis, "sem taxa"/"sem comissão" ou prazo que não esteja nas OFERTAS VIGENTES abaixo; nada de "link na bio" se o CTA for WhatsApp (use o número); nada de clichês ("venha conferir", "não perca"). O gancho precisa funcionar nos 3 primeiros segundos e conversar com o público local. Mídia com "problemas" técnicos (borrada, escura, baixa_resolucao, torta, estourada) só entra se for a única que mostra o assunto; havendo outra boa do mesmo assunto, use a boa. Mídia com "origem" de arte de fundo nunca é prova do produto.
 ${withCharacter ? `PERSONAGEM DA MARCA: o dono pediu o personagem do Estúdio neste Reel. Ele é desenhado e animado pela plataforma por cima do vídeo (abre e chama para a ação); NUNCA procure foto dele na biblioteca, não descreva o personagem nas cenas e o tema não depende dele. Monte as cenas com as mídias reais da casa.${themeAsked ? "" : " Sem assunto específico: escolha o melhor ângulo pelo dossiê e pela biblioteca."}
 ` : ""}${themeAsked ? `TEMA PEDIDO PELO DONO (manda): "${cut(themeAsked, 120)}". Dia, horário ou ocasião ("pra sexta à noite") dizem quando postar, não são o assunto. Título, gancho e legenda são sobre esse assunto, com essas palavras; NUNCA troque por outro prato, produto ou oferta. temaAtendido: true se alguma mídia da biblioteca (descrição, tags ou itens) ou item do cardápio serve a esse assunto; false se não há nada que mostre isso (o sistema pergunta ao dono se ele quer mandar uma foto ou trocar de tema).
 ` : ""}${avaliacoes.length ? blocoAvaliacoes(avaliacoes) : ""}FORMATO OBRIGATÓRIO: ${plan.format} (objetivo: ${plan.objective}). ${plan.structure}
-Takes: use mídias DIFERENTES; o primeiro é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 2 e 3.5. overlay: texto curto na tela (até 6 palavras, pode ser vazio). caption: até 400 caracteres, com quebra de linha, termina com o CTA. hashtags: 3 a 6, locais e de nicho. CTA: priorize WhatsApp quando o objetivo for pedido direto${food ? "; iFood se for conveniência; reserva/visita para salão" : "; visita (ou reserva/agendamento) para ir até a loja"}. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (${food ? "som da chapa/salão" : "som real da loja ou do trabalho"}) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight, aos dados e ao princípio principal. principios: ids do PLAYBOOK que o roteiro realmente aplica (1 a 4).
+Takes: use mídias DIFERENTES; o primeiro é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 2 e 3.5. overlay: texto curto na tela (até 6 palavras, pode ser vazio). legenda: de 2 a 5 itens, até 400 caracteres no total; cada item é um parágrafo curto e o último é o CTA. hashtags: de 2 a 4 assuntos do post, em palavras simples que já aparecem no texto ou na FICHA (ex.: "pizza de calabresa"), sem #, sem ano e sem elogio; o sistema monta as hashtags e põe o lugar. CTA: priorize WhatsApp quando o objetivo for pedido direto${food ? "; iFood se for conveniência; reserva/visita para salão" : "; visita (ou reserva/agendamento) para ir até a loja"}. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (${food ? "som da chapa/salão" : "som real da loja ou do trabalho"}) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight, aos dados e ao princípio principal. principios: ids do PLAYBOOK que o roteiro realmente aplica (1 a 4).
 dadoIndice: o número [n] do FATO do dossiê que mais justifica o formato e o ângulo (ex.: "carrossel tem 2x o alcance de Reel na sua página", "a IA não cita seu delivery"); o rationale precisa citar esse fato com as palavras dele e dizer por que o post ataca esse gap; metaAfetada: a meta que o post quer mexer. Sem fatos, dadoIndice = -1.
 RODÍZIO (o público já viu as mesmas fotos demais): prefira as mídias com "usadaNosUltimosPosts" 0 e "usos" baixo que servem ao brief; mídia com "capaRecente" NUNCA é o 1º take; vídeo com "trechosJaUsados" usa outro trecho (outra cena). A mídia do assunto pedido pode voltar, mas com outra cena ou outra foto do mesmo assunto. Não repita a mesma mídia em dois takes.
 ${previous.titles.length ? `NÃO REPITA TÍTULO NEM GANCHO: estes já saíram ou estão na fila; o título e o gancho deste post precisam ser diferentes deles (nem a mesma frase com outra pontuação, nem trocando uma palavra):\nTítulos: ${previous.titles.map((t) => `"${cut(t, 80)}"`).join("; ")}\nGanchos: ${previous.hooks.map((t) => `"${cut(t, 90)}"`).join("; ")}` : ""}
 ${offersPromptBlock(guardProfileOf(business, knowledge))}
+SÓ PARA DECIDIR, NUNCA PARA ESCREVER: o dossiê, as referências e o playbook abaixo ajudam a escolher formato e ângulo. Nada deles pode aparecer no título, no gancho, na tela, na legenda ou no CTA.
 DOSSIÊ DO NEGÓCIO (dados reais de Instagram, IA, concorrentes, avaliações, tendências e cliques):
 ${dossie.texto || "sem dados ainda"}
 O post vai ao ar ${slotDayText(slot)}. Não use "sextou"/"fim de semana" se não for o dia certo, e não cite outro dia da semana como se fosse hoje ("Domingou", "Sábado pede…"): se o post sair em outro dia, o texto fica errado. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/itens; ${food ? "não chame churrasqueira de chapa nem costela de smash" : "não chame um produto ou serviço pelo nome de outro"}). Regionalismo no máximo uma vez por legenda.
-NUNCA INVENTE FATO: material do produto (couro, madeira, seda), nota, estrelas, número de avaliações ou fala de cliente só entram, inclusive no título e no texto da tela, se estiverem escritos nas mídias, na base de conhecimento ou nas avaliações acima.
+A FICHA DE FATOS, no fim do pedido, é a ÚNICA fonte do que o post pode afirmar.
 SÓ O QUE APARECE (QA-T5): prato, ingrediente ou detalhe do cardápio/base de conhecimento (tipo de pão, molho, acompanhamento) só entra no gancho, na legenda ou no texto da tela se a descrição, as tags ou os itens de alguma mídia USADA nos takes mostrarem aquilo; o que o dono escreveu no brief${learned ? " ou contou da marca" : ""} pode ser citado. Nada de "pão brioche da casa" se nenhuma foto do post mostra o pão.
 ${(() => {
   // Real e simulado nunca se misturam; conclusão do histórico simulado vai rotulada.
@@ -574,6 +595,12 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
                   })),
                 }),
               },
+              // Por último, perto de onde a IA começa a escrever.
+              {
+                text: `FICHA DE FATOS (a ÚNICA fonte do que o post pode afirmar sobre a casa, o produto, o atendimento e os clientes):
+${fichaTexto(ficha)}
+Cada mídia da biblioteca também é um fato, com id M mais o número dela (M0, M1…), mas só prova o que se vê: nunca material, qualidade, frescor, modo de fazer ou opinião. Em "base" (de cada texto de tela e de cada item da legenda), escreva ANTES do texto o id do fato em que ele se apoia, ou "convite" quando o texto só convida, pergunta ou cria clima. Sem fato, não afirme: escreva um convite. COMO PRENDER SEM INVENTAR: fale da cena que a foto mostra, do momento em que a pessoa vai usar ou comer, do dia do post, ou faça uma pergunta que ela responde na cabeça. Não escreva "Temos X" nem repita a mesma frase em dois lugares do post. Título, gancho e CTA seguem a mesma regra. Adjetivo de qualidade (fresquinho, caprichado, exclusivo, impecável, prático, renovado) também é afirmação: só entra se estiver na ficha. Texto simples e verdadeiro vale mais que texto chamativo: cada frase é conferida e a que não tiver prova é cortada. Pouca informação na ficha pede post curto, não post inventado.`,
+              },
             ],
             schema: {
               ...schema,
@@ -586,6 +613,9 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
             },
             temperature: 0.6,
           });
+          script = await gerar();
+          // De vez em quando o modelo escreve sem nenhum acento; sai feio e não dá para consertar palavra a palavra.
+          if (semAcentos(`${script.hook} ${script.caption ?? ""} ${(script.legenda ?? []).map((l) => l.texto).join(" ")}`)) script = await gerar();
         } catch (error) {
           if (needsAi) throw error;
           await ctx.runMutation(internal.runs.log, {
@@ -593,6 +623,20 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
             line: "A IA não respondeu agora; segui com o modo básico (sem IA)",
           });
         }
+      }
+      // A legenda chega em frases com a base declarada; base que não existe nem entra na conferência.
+      const semRotulo = (t: string) => t.replace(/^\s*\[?(?:convite|[FM]\d{1,2})\]?\s*[:.]\s*/i, "");
+      if (script) {
+        script.title = semRotulo(script.title);
+        script.hook = semRotulo(script.hook);
+        for (const t of script.takes) t.overlay = semRotulo(t.overlay ?? "");
+      }
+      if (script?.legenda) {
+        const ids = new Set([...ficha.map((f) => f.id), ...library.map((_, i) => `M${i}`), "convite"]);
+        const base = (b?: string) => (b ?? "").replace(/[[\]\s]/g, "").split(/[,;]/)[0];
+        const itens = script.legenda.filter((l) => l.texto?.trim());
+        const validos = itens.filter((l) => ids.has(base(l.base)));
+        script.caption = (validos.length ? validos : itens).map((l) => semRotulo(l.texto!).trim()).join("\n\n");
       }
       if (script && themeAsked) {
         const said = `${script.title} ${script.hook} ${script.caption} ${(script.takes ?? []).map((t) => t.overlay).join(" ")}`;
@@ -683,7 +727,6 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         log: (line) => ctx.runMutation(internal.runs.log, { runId, line }),
       });
       const dadosDaCasa = [business.name, business.niche, business.goal, ...business.menuHighlights, ...knowledge.map((k) => k.text), asked ?? "", ...takes.flatMap((t) => library.filter((m) => m._id === t.mediaId).map(mediaText))];
-      const hashtags = safeHashtags(stringList(script.hashtags, 6, 40), { at: slot, city: business.city, neighborhood: business.neighborhood, niche: business.niche, known: dadosDaCasa });
       // Ano vencido ("Natal 2025" em dezembro de 2026) sai do texto antes de qualquer outra conferência.
       const semAno = (t: string) => fixYears(t, slot, dadosDaCasa.join("\n"));
       script.title = semAno(script.title);
@@ -691,6 +734,35 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
       script.caption = semAno(script.caption);
       script.ctaText = semAno(script.ctaText);
       for (const t of takes) t.overlay = semAno(t.overlay);
+      // Conferência pela ficha: só valem os fatos da casa e as fotos que ficaram no post.
+      const provas: FatoDaFicha[] = [
+        ...ficha,
+        ...takes.flatMap((t) => {
+          const i = library.findIndex((m) => m._id === t.mediaId);
+          return i < 0 ? [] : [{ id: `M${i}`, texto: textoDaFoto(library[i]), fonte: "foto" as const }];
+        }),
+      ];
+      const aprovadas = new Set<string>();
+      const nomeDoAssunto = takes.flatMap((t) => library.find((m) => m._id === t.mediaId)?.dishes ?? [])[0] ?? business.menuHighlights[0] ?? business.name;
+      const conferir = async (reescrever: boolean) => {
+        const saida = await conferirFatos([{ id: "titulo", text: script.title }, ...piecesOfDraft(script.caption, script.hook, takes), { id: "cta", text: script.ctaText }], provas, { postAt: slot, aprovadas, reescrever });
+        if (!saida.corrigidas.length) return false;
+        const de = (id: string) => saida.pecas.find((p) => p.id === id)?.text.trim() ?? "";
+        takes.forEach((t, i) => (t.overlay = cut(de(`corte${i}`), 60)));
+        script.ctaText = cut(de("cta"), 80) || (script.ctaChannel === "whatsapp" ? "Chama no WhatsApp" : script.ctaChannel === "ifood" ? "Peça no iFood" : "Vem pra cá");
+        script.hook = cut(de("gancho"), 140) || takes.map((t) => t.overlay).find((o) => o.trim()) || nomeDoAssunto;
+        script.title = cut(de("titulo"), 90) || nomeDoAssunto;
+        script.caption = cut(de("legenda"), 900) || `${nomeDoAssunto}.`;
+        // O corte pode levar a chamada junto: a legenda sempre termina dizendo como falar com a casa.
+        if (!/whats|ifood|chama|pe[çc]a|agend|reserv|encomend|vem\b|venha|passa/i.test(script.caption.split("\n").at(-1) ?? "")) script.caption += `\n\n${script.ctaText}`;
+        await ctx.runMutation(internal.runs.log, { runId, line: `Ficha: ${saida.porIa ? "corrigi" : "cortei"} o que não tinha prova (${cut(saida.corrigidas.join("; "), 200)})` });
+        return true;
+      };
+      await conferir(true);
+      const hashtags = safeHashtags(
+        assuntosComProva(stringList(script.hashtags, 6, 40), [script.title, script.hook, script.caption], provas).map((a) => a.toLowerCase()),
+        { at: slot, city: business.city, neighborhood: business.neighborhood, niche: business.niche, known: dadosDaCasa },
+      );
       const guardProfile = guardProfileOf(business, knowledge);
       const gated = () => publishTextOf({ caption: script.caption, hook: script.hook, hashtags, takes });
       // F2a (L04): além da trava da publicação, a régua estrita da tela (só as ofertas cadastradas; o objetivo
@@ -716,14 +788,14 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         if (left.length) applyShown(await rewritePieces(shown(), left, guardProfile, true));
         // Substituto do gancho: o 1º texto de corte ou o tema, se estiverem limpos; senão o do roteiro base.
         const clean = (t: string) => Boolean(t.trim()) && !strictFindings(t, guardProfile).length;
-        const hookAlt = [takes.map((t) => t.overlay).find((o) => o.trim()) ?? "", fallbackTitle(brief)].find(clean) ?? "Feito aqui, agora 👀";
+        const hookAlt = [takes.map((t) => t.overlay).find((o) => o.trim()) ?? "", fallbackTitle(brief)].find(clean) ?? nomeDoAssunto;
         applyShown(
           finalStrip(
             shown(),
             guardProfile,
             {
               gancho: hookAlt,
-              legenda: `${food ? "Feito na hora" : "Feito com cuidado"} aqui no ${business.neighborhood}.`,
+              legenda: business.neighborhood.trim() ? `Estamos aqui no ${business.neighborhood}.` : `${nomeDoAssunto}.`,
               cta: script.ctaChannel === "whatsapp" ? "Chama no WhatsApp" : script.ctaChannel === "ifood" ? "Peça no iFood" : "Vem pra cá",
             },
             originals,
@@ -756,8 +828,8 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         const invented = [...new Set([...shown().map((p) => p.text), script.title].flatMap((t) => unprovenFacts(t, facts)))];
         if (invented.length) {
           for (const t of takes) t.overlay = dropUnproven(t.overlay, facts);
-          script.hook = dropUnproven(script.hook, facts) || takes.map((t) => t.overlay).find((o) => o.trim()) || "Feito aqui, com cuidado";
-          script.caption = dropUnproven(script.caption, facts) || `Feito com cuidado. ${script.ctaText}`;
+          script.hook = dropUnproven(script.hook, facts) || takes.map((t) => t.overlay).find((o) => o.trim()) || nomeDoAssunto;
+          script.caption = dropUnproven(script.caption, facts) || `${nomeDoAssunto}.\n\n${script.ctaText}`;
           script.title = unprovenFacts(script.title, facts).length ? script.hook : script.title;
           await ctx.runMutation(internal.runs.log, { runId, line: `Trava: tirei o que não tem prova (${invented.join(", ")})` });
           check = await checkPromises(ctx, businessId, gated(), guardProfile);
@@ -789,6 +861,8 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         // Nem afirmação sem prova.
         await tirarSemProva();
       }
+      // As reescritas acima mexeram no texto: só as frases novas são conferidas, e agora é corte.
+      if (await conferir(false)) check = await checkPromises(ctx, businessId, gated(), guardProfile);
       const after = contentIssues();
       const unknownItems = [...new Set(after.items.map((f) => f.label.replace(/^item fora do cardápio \((.*)\)$/, "$1")))];
       if (issues.items.length || issues.dayFindings.length)

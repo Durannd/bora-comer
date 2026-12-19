@@ -45,6 +45,9 @@ export function instagramHelp(code: string | null | undefined): string {
   switch (code) {
     case "ig_denied":
       return "O Instagram não foi conectado. Tudo bem, dá para fazer isso depois.";
+    case "ig_sessao":
+    case "ig_outra_pessoa":
+      return "Não deu para confirmar que foi você quem começou. Tente de novo por aqui, sem trocar de navegador.";
     case "ig_expired":
     case "ig_state":
     case "ig_code":

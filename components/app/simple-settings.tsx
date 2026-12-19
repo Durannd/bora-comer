@@ -54,6 +54,8 @@ export function SimpleSettings({ business, profile }: { business: Doc<"businesse
 const RETURN_ERROR: Record<string, string> = {
   ig_denied: "O Instagram não autorizou. Nada mudou. Tente de novo quando quiser.",
   ig_expired: "Passou do tempo. Toque em Conectar o Instagram de novo.",
+  ig_sessao: "Entre na sua conta neste navegador e toque em Conectar o Instagram de novo.",
+  ig_outra_pessoa: "Essa conexão foi começada por outra pessoa. Nada mudou. Se a conta é sua, toque em Conectar o Instagram.",
   ig_sem_conta: "Sua conta precisa ser profissional. Mude no Instagram, é grátis, e tente de novo.",
   ig_varias_contas: "Você marcou mais de uma conta. Tente de novo e escolha só a deste negócio.",
 };

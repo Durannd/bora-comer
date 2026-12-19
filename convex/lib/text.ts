@@ -185,3 +185,14 @@ export function scrubPlaceholderPhones(text: string): string {
     )
     .replace(/\(?\+?\d[\d\s().-]{7,}\d/g, (num) => (isPlaceholderPhone(num) && /9999/.test(num.replace(/\D/g, "")) ? WHATSAPP_FALLBACK : num));
 }
+
+/** Frases de um texto, uma por item, sem perder a citação entre aspas no meio. */
+export const splitFrases = (text: string): string[] =>
+  text
+    .split("\n")
+    .flatMap((l) => l.split(/(?<=[.!?…]["”]?)\s+(?=[\p{Lu}\d"“¿¡\p{Extended_Pictographic}])/u))
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+/** Português escrito sem acento ("voce", "Sao Paulo", "tambem"). */
+export const semAcentos = (text: string): boolean => /\b(?:voce|voces|nao|tambem|sao paulo|opcoes|atencao|proximo|horario|ate (?:as|o|a))\b/i.test(text);

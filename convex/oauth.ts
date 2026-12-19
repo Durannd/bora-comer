@@ -9,7 +9,7 @@ import { httpAction, internalAction, internalMutation, internalQuery, type Actio
 import { cipherContext, oauthRedirectBase } from "./integrations";
 import { decryptSecret, encryptSecret, last4, MISSING_KEY_MESSAGE } from "./lib/crypto";
 import { cronsDisabled } from "./lib/crons";
-import { tenantAction } from "./lib/tenancy";
+import { authedAction, tenantAction } from "./lib/tenancy";
 
 export const INSTAGRAM_STATE_TTL_MS = 10 * 60 * 1000;
 const CALLBACK_PATH = "/oauth/instagram/callback";
@@ -153,6 +153,42 @@ export const consumeInstagramState = internalMutation({
     await ctx.db.delete(row._id);
     if (row.expiresAt <= Date.now()) return { ok: false as const, reason: "expired" as const };
     return { ok: true as const, state: row };
+  },
+});
+
+/** A Meta devolveu o código: troca o state (conhecido por quem iniciou) por um bilhete novo, que só este navegador recebe. */
+export const parkInstagramCode = internalMutation({
+  args: { state: v.string(), ticket: v.string(), sealedCode: v.object({ cipherText: v.string(), iv: v.string() }) },
+  handler: async (ctx, { state, ticket, sealedCode }) => {
+    const row = await ctx.db
+      .query("oauthStates")
+      .withIndex("by_state", (q) => q.eq("state", state))
+      .unique();
+    if (!row) return { ok: false as const, reason: "invalid" as const };
+    if (row.expiresAt <= Date.now()) {
+      await ctx.db.delete(row._id);
+      return { ok: false as const, reason: "expired" as const };
+    }
+    await ctx.db.patch(row._id, { state: `usado:${ticket}`, ticket, sealedCode });
+    return { ok: true as const };
+  },
+});
+
+/** Bilhete de uso único. Pessoa errada: some sem conectar nada. */
+export const takeInstagramTicket = internalMutation({
+  args: { ticket: v.string(), userId: v.id("users") },
+  handler: async (ctx, { ticket, userId }) => {
+    const row = ticket
+      ? await ctx.db
+          .query("oauthStates")
+          .withIndex("by_ticket", (q) => q.eq("ticket", ticket))
+          .unique()
+      : null;
+    if (!row?.sealedCode) return { ok: false as const, reason: "ig_state" as const };
+    await ctx.db.delete(row._id);
+    if (row.userId !== userId) return { ok: false as const, reason: "ig_outra_pessoa" as const };
+    if (row.expiresAt <= Date.now()) return { ok: false as const, reason: "ig_expired" as const };
+    return { ok: true as const, row };
   },
 });
 
@@ -389,7 +425,7 @@ function appSiteBase(): string | null {
   return validSiteBase(process.env.SITE_URL) ?? validSiteBase(process.env.APP_URL);
 }
 
-type OAuthRedirectError = "ig_state" | "ig_expired" | "ig_denied" | "ig_code" | "ig_exchange" | "ig_config" | "ig_sem_conta" | "ig_varias_contas";
+export type OAuthRedirectError = "ig_state" | "ig_expired" | "ig_denied" | "ig_code" | "ig_exchange" | "ig_config" | "ig_sem_conta" | "ig_varias_contas" | "ig_outra_pessoa";
 
 function missingSiteResponse(): Response {
   return new Response("SITE_URL não configurado no servidor; a conexão não pode voltar para o app.", {
@@ -410,41 +446,58 @@ function redirectToApp(pathWithQuery: string): Response {
 const oauthFailure = (code: OAuthRedirectError) => redirectToApp(`/configuracoes?erro=${code}#integracoes`);
 
 /**
- * GET /oauth/instagram/callback — chamado pelo navegador depois da autorização na Meta.
- * Não há identidade confiável aqui: o state persistido, aleatório, expirável e de uso único é o vínculo.
+ * GET /oauth/instagram/callback: chamado pelo navegador depois da autorização na Meta. Aqui não há identidade, então
+ * nada é conectado: quem autorizou pode não ser quem iniciou (link de conexão enviado a outra pessoa). O código fica
+ * guardado cifrado e o site termina a conexão com a sessão de quem está no navegador (finishInstagramOAuth).
  */
 export const instagramCallbackHttp = httpAction(async (ctx, req) => {
   if (!appSiteBase()) return missingSiteResponse();
   const url = new URL(req.url);
-  const stateParam = (url.searchParams.get("state") ?? "").slice(0, 200);
-  if (!stateParam) return oauthFailure("ig_state");
-
-  const consumed = await ctx.runMutation(internal.oauth.consumeInstagramState, { state: stateParam });
-  if (!consumed.ok) return oauthFailure(consumed.reason === "expired" ? "ig_expired" : "ig_state");
-
-  // O erro do provedor nunca é refletido na URL (pode trazer texto arbitrário); só consumimos o state.
-  if (url.searchParams.get("error")) return oauthFailure("ig_denied");
+  const state = (url.searchParams.get("state") ?? "").slice(0, 200);
+  if (!/^[0-9a-f]{64}$/.test(state)) return oauthFailure("ig_state");
   const code = (url.searchParams.get("code") ?? "").slice(0, 2048);
-  if (!code) return oauthFailure("ig_code");
-
-  const callbackBase = oauthRedirectBase();
-  const flow: InstagramOAuthFlow = consumed.state.flow === "unified_login" ? "unified_login" : "instagram_login";
-  if (!appForFlow(flow) || !callbackBase || !process.env.INTEGRATIONS_KEY) return oauthFailure("ig_config");
-
-  try {
-    const redirectUri = `${callbackBase}${CALLBACK_PATH}`;
-    const exchanged = flow === "unified_login" ? await exchangeUnifiedInstagramCode(code, redirectUri) : await exchangeInstagramCode(code, redirectUri);
-    await storeExchangedToken(ctx, consumed.state, exchanged);
-    // Conectar já precisa virar valor: comentários e analytics começam sem depender do próximo cron.
-    // São duas trilhas separadas porque uma falha de permissão em insights não deve segurar a outra.
-    await ctx.scheduler.runAfter(0, internal.ingest.sync.syncProvider, { businessId: consumed.state.businessId, provider: "instagram" });
-    await ctx.scheduler.runAfter(5000, internal.instagram.sync, { businessId: consumed.state.businessId });
-    await ctx.scheduler.runAfter(10000, internal.brand.autoSuggest, { businessId: consumed.state.businessId });
-    return redirectToApp("/configuracoes?conectado=instagram#integracoes");
-  } catch (error) {
-    // Sem detalhe na URL/log: corpos da Meta podem ecoar parâmetros da chamada.
-    return oauthFailure(error instanceof NoInstagramAccountError ? "ig_sem_conta" : error instanceof MultipleInstagramAccountsError ? "ig_varias_contas" : "ig_exchange");
+  // O erro do provedor nunca é refletido na URL (pode trazer texto arbitrário); só consumimos o state.
+  if (url.searchParams.get("error") || !code) {
+    const consumed = await ctx.runMutation(internal.oauth.consumeInstagramState, { state });
+    if (!consumed.ok) return oauthFailure(consumed.reason === "expired" ? "ig_expired" : "ig_state");
+    return oauthFailure(url.searchParams.get("error") ? "ig_denied" : "ig_code");
   }
+  if (!process.env.INTEGRATIONS_KEY) return oauthFailure("ig_config");
+  const ticket = randomState();
+  const { cipherText, iv } = await encryptSecret(code, process.env.INTEGRATIONS_KEY, `oauth:${ticket}`);
+  const parked = await ctx.runMutation(internal.oauth.parkInstagramCode, { state, ticket, sealedCode: { cipherText, iv } });
+  if (!parked.ok) return oauthFailure(parked.reason === "expired" ? "ig_expired" : "ig_state");
+  // No fragmento: o bilhete não vai para log de servidor nem para o Referer.
+  return redirectToApp(`/conectar/instagram#${ticket}`);
+});
+
+/** Termina a conexão. Só vale para quem iniciou, com a sessão dele e ainda com permissão no negócio. */
+export const finishInstagramOAuth = authedAction({
+  args: { ticket: v.string() },
+  handler: async (ctx, { ticket }): Promise<{ ok: true } | { ok: false; error: OAuthRedirectError }> => {
+    const taken = await ctx.runMutation(internal.oauth.takeInstagramTicket, { ticket: ticket.slice(0, 200), userId: ctx.userId });
+    if (!taken.ok) return { ok: false, error: taken.reason };
+    const { row } = taken;
+    await ctx.runQuery(internal.tenancy.check, { businessId: row.businessId, perm: "integracoes_gerir" });
+    const callbackBase = oauthRedirectBase();
+    const flow: InstagramOAuthFlow = row.flow === "unified_login" ? "unified_login" : "instagram_login";
+    if (!appForFlow(flow) || !callbackBase || !process.env.INTEGRATIONS_KEY) return { ok: false, error: "ig_config" };
+    try {
+      const code = await decryptSecret(row.sealedCode!, process.env.INTEGRATIONS_KEY, `oauth:${ticket}`);
+      const redirectUri = `${callbackBase}${CALLBACK_PATH}`;
+      const exchanged = flow === "unified_login" ? await exchangeUnifiedInstagramCode(code, redirectUri) : await exchangeInstagramCode(code, redirectUri);
+      await storeExchangedToken(ctx, row, exchanged);
+      // Conectar já precisa virar valor: comentários e analytics começam sem depender do próximo cron.
+      // São duas trilhas separadas porque uma falha de permissão em insights não deve segurar a outra.
+      await ctx.scheduler.runAfter(0, internal.ingest.sync.syncProvider, { businessId: row.businessId, provider: "instagram" });
+      await ctx.scheduler.runAfter(5000, internal.instagram.sync, { businessId: row.businessId });
+      await ctx.scheduler.runAfter(10000, internal.brand.autoSuggest, { businessId: row.businessId });
+      return { ok: true };
+    } catch (error) {
+      // Sem detalhe no retorno/log: corpos da Meta podem ecoar parâmetros da chamada.
+      return { ok: false, error: error instanceof NoInstagramAccountError ? "ig_sem_conta" : error instanceof MultipleInstagramAccountsError ? "ig_varias_contas" : "ig_exchange" };
+    }
+  },
 });
 
 // ---------- Renovação dos tokens longos ----------

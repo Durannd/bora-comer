@@ -339,6 +339,7 @@ export function rootLlmsTxt(origin: string, pages: Array<{ slug: string; name: s
 export const PRIVATE_PATHS = [
   "/api/",
   "/agentes",
+  "/conectar",
   "/configuracoes",
   "/copiloto",
   "/equipe",

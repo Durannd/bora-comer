@@ -313,8 +313,8 @@ export const PRINCIPLES: Principle[] = [
     objetivos: [],
     gatilhos: [],
     peso: 3,
-    comoAplicar: "Slide 1 gancho visual; 2 a 4 valor (material, processo, detalhe); penúltimo prova real; último CTA.",
-    exemplo: "Capa close → blend → cheddar → avaliação 5★ → WhatsApp.",
+    comoAplicar: "Slide 1 gancho visual; 2 a 4 valor (material, processo, detalhe); penúltimo outro detalhe da foto; último CTA.",
+    exemplo: "Capa close → blend → cheddar → burger montado → WhatsApp.",
     evitar: "Slides repetidos sem informação nova.",
   },
   {

@@ -1,6 +1,8 @@
 // Copiloto Ravi: chat do dono com function calling (Gemini) sobre os dados do app.
 // Leitura executa direto; escrita só vira proposta (cartão) e executa em confirmAction.
 import { unprovenFacts } from "./lib/factGuard";
+import { frasesDe, type Fato } from "./lib/ficha";
+import { afirmacoesSemProva as conferirNaFicha, conferirFatos } from "./lib/juizDeFatos";
 import { pautaClass } from "./lib/trendJudge";
 import { activeCompetitors } from "./lib/demoScope";
 import { GIFT_PROMISE } from "./lib/giftPromise";
@@ -1269,6 +1271,34 @@ async function afirmacoesSemProva(db: DbReader, businessId: Id<"businesses">, te
   const b = await db.get(businessId);
   return unprovenFacts(texto, { texts: [...ditos, await profileTextFor(db, businessId), b?.niche ?? "", ...(b?.menuHighlights ?? [])], hasReviews: false });
 }
+
+const argsJsonDe = (args: unknown) => JSON.stringify(args).slice(0, 500);
+
+/** Texto de post escrito na conversa: o que o dono não disse passa pela ficha antes de virar cartão. */
+async function textoSemProva(ctx: ActionCtx, businessId: Id<"businesses">, history: Array<{ role: string; content: string }>, tool: string, args: Record<string, unknown>): Promise<string | null> {
+  if ((tool !== "editar_legenda" && tool !== "editar_post") || !hasGemini() || typeof args.post_id !== "string") return null;
+  const ditos = history.filter((m) => m.role === "user").slice(-6).map((m) => m.content);
+  const novos = ["legenda", "trocar_por", "acrescentar", "texto", "titulo", "chamada_texto"]
+    .flatMap((id) => (typeof args[id] === "string" ? [{ id, text: args[id] as string }] : []))
+    .filter((p) => p.text.trim() && !ditos.some((d) => d.toLowerCase().includes(p.text.trim().toLowerCase())));
+  if (!novos.length) return null;
+  const post = await ctx.runQuery(internal.copilot.postParaConferir, { postId: args.post_id, businessId }).catch(() => null);
+  if (!post) return null;
+  const ficha: Fato[] = await ctx.runQuery(internal.fatos.daCasa, { businessId: post.businessId, mediaIds: post.takes.map((t) => t.mediaId) });
+  const aprovadas = new Set(frasesDe([{ id: "a", text: [post.title, post.hook, post.caption, ...post.takes.map((t) => t.overlay)].join("\n") }]).map((f) => f.texto));
+  const { erros, porIa } = await conferirNaFicha(novos, [...ficha, ...ditos.map((d, i) => ({ id: `P${i}`, texto: `O dono disse: ${d.slice(0, 400)}`, fonte: "dono" as const }))], { postAt: post.scheduledFor, aprovadas });
+  // Sem a IA, quem decide é a trava do proposeWrite.
+  return porIa && erros.length ? `o texto afirma ${erros.slice(0, 3).map((e) => e.afirma).join("; ")}, e nem o dono nem o cadastro dizem isso; escreva sem essa parte` : null;
+}
+
+export const postParaConferir = internalQuery({
+  args: { postId: v.string(), businessId: v.id("businesses") },
+  handler: async (ctx, { postId, businessId }) => {
+    const id = ctx.db.normalizeId("posts", postId);
+    const post = id ? await ctx.db.get(id) : null;
+    return post?.businessId === businessId ? post : null;
+  },
+});
 
 async function describeWrite(
   db: DbReader,
@@ -2909,6 +2939,12 @@ async function redoScene(ctx: ActionCtx, postId: Id<"posts">, onde: string, pedi
         timeoutMs: 30000,
       });
       texto = out.texto?.replace(/\s+/g, " ").replace(/[—–]/g, ",").trim().slice(0, 60) || undefined;
+      if (texto) {
+        const mostrada = media?.id ?? current?.id;
+        const ficha: Fato[] = await ctx.runQuery(internal.fatos.daCasa, { businessId: data.post.businessId, ...(mostrada ? { mediaIds: [mostrada] } : {}) });
+        const { pecas } = await conferirFatos([{ id: "cena", text: texto }], [...ficha, ...(pedido ? [{ id: "P1", texto: `O dono pediu: ${pedido}`, fonte: "dono" as const }] : [])], { postAt: data.post.scheduledFor });
+        texto = pecas[0].text.slice(0, 60) || undefined;
+      }
     } catch {
       texto = undefined;
     }
@@ -5272,6 +5308,11 @@ export const respond = internalAction({
               response: wrap({ erro: NARRATION_NOT_EDIT }),
               call: { name, args: JSON.stringify(args).slice(0, 500), status: "erro", resultSummary: "narração não é texto do post" },
             };
+            continue;
+          }
+          const inventou = await textoSemProva(ctx, context.businessId, context.history, name, args);
+          if (inventou) {
+            responses[k] = { response: wrap({ erro: inventou }), call: { name, args: argsJsonDe(args), status: "erro", resultSummary: "texto sem prova" } };
             continue;
           }
           let checked = await ctx.runQuery(internal.copilot.proposeWrite, {

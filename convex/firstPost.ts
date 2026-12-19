@@ -3,7 +3,9 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation } from "./_generated/server";
-import { dropUnproven, fixYears, safeHashtags } from "./lib/factGuard";
+import { fixYears, safeHashtags } from "./lib/factGuard";
+import { frasesDe, type Fato } from "./lib/ficha";
+import { conferirFatos } from "./lib/juizDeFatos";
 import { changedPieces, fillPlace, textPiecesOf } from "./lib/firstPostText";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { usableMedia } from "./lib/gallery";
@@ -96,13 +98,19 @@ export const requestChange = docAction(
     } catch {
       throw new ConvexError(failed);
     }
-    // Só entra o que já estava no post, o que o dono escreveu agora ou o que está no cadastro.
+    // Só entra o que já estava no post, o que o dono escreveu agora ou o que está na ficha.
     const known = [asked, ...pieces.map((p) => p.text), business.name, business.niche, business.goal, ...business.menuHighlights];
-    const facts = { texts: known, hasReviews: false };
-    const changed = changedPieces(
+    const mediaIds = post.takes.map((t) => t.mediaId);
+    const ficha = await ctx.runQuery(internal.fatos.daCasa, { businessId: post.businessId, mediaIds });
+    const provas: Fato[] = [...ficha, { id: "P1", texto: `O dono escreveu agora: ${asked}`, fonte: "dono" }];
+    const mexidas = changedPieces(
       pieces,
-      (Array.isArray(out.pecas) ? (out.pecas as Array<{ id?: unknown; text?: unknown } | null>) : []).map((p) => (typeof p?.text === "string" ? { id: p.id, text: fixYears(dropUnproven(noDashes(p.text), facts), post.scheduledFor, known.join("\n")) } : p)),
+      (Array.isArray(out.pecas) ? (out.pecas as Array<{ id?: unknown; text?: unknown } | null>) : []).map((p) => (typeof p?.text === "string" ? { id: p.id, text: fixYears(noDashes(p.text), post.scheduledFor, known.join("\n")) } : p)),
     );
+    // Frase que já estava no post passou pela conferência (ou é do dono): só as novas são conferidas.
+    const aprovadas = new Set(frasesDe(pieces).map((f) => f.texto));
+    const conferido = await conferirFatos(mexidas, provas, { postAt: post.scheduledFor, aprovadas });
+    const changed = changedPieces(pieces, conferido.pecas);
     const suggested = Array.isArray(out.hashtags) ? parseHashtags(out.hashtags.filter((h): h is string => typeof h === "string").join(" ")) : post.hashtags;
     // A IA só mexe nas hashtags quando o dono fala delas.
     const tags = /hashtag|#/i.test(asked) ? (suggested.length ? safeHashtags(suggested, { at: post.scheduledFor, known: [...known, ...post.hashtags] }) : []) : post.hashtags;

@@ -12,6 +12,8 @@ export type SelectOptions = {
   trendKind?: string;
   insightKind?: string;
   max?: number;
+  /** Negócio sem avaliação: princípio que pede nota ou elogio de cliente só levaria a IA a inventar. */
+  semAvaliacao?: boolean;
   /** Categorias que sempre recebem prioridade (ex.: Maya foca reputação/frequência/CTA). */
   focus?: string[];
 };
@@ -36,6 +38,7 @@ export function selectPrinciples(opts: SelectOptions): Principle[] {
   const max = opts.max ?? 6;
   const triggers = [opts.trendKind, opts.insightKind].filter(Boolean) as Gatilho[];
   const scored = principlesForNiche(opts.niche)
+    .filter((p) => !opts.semAvaliacao || p.categoria !== "prova_social")
     .map((p, order) => {
       // Princípio exclusivo do formato (ex.: estrutura de carrossel) vale mais que um genérico.
       const fmt = p.formatos.length === 0 ? 1 : !p.formatos.includes(opts.format) ? -1 : p.formatos.length === 1 ? 5 : 3;

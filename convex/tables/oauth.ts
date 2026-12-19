@@ -13,8 +13,12 @@ export const oauthTables = {
     userId: v.id("users"),
     expiresAt: v.number(),
     createdAt: v.number(),
+    // Voltou da Meta: o código espera (cifrado) até quem iniciou confirmar, com a sessão dele, no site.
+    ticket: v.optional(v.string()),
+    sealedCode: v.optional(v.object({ cipherText: v.string(), iv: v.string() })),
   })
     .index("by_state", ["state"])
+    .index("by_ticket", ["ticket"])
     .index("by_expiresAt", ["expiresAt"]),
 
   // Metadados da conexão OAuth (NUNCA o access token). Permitem renovar o token certo

@@ -30,6 +30,7 @@ import type * as demoLogin from "../demoLogin.js";
 import type * as diary from "../diary.js";
 import type * as direcao from "../direcao.js";
 import type * as dossie from "../dossie.js";
+import type * as fatos from "../fatos.js";
 import type * as firstPost from "../firstPost.js";
 import type * as funnel from "../funnel.js";
 import type * as http from "../http.js";
@@ -259,6 +260,7 @@ declare const fullApi: ApiFromModules<{
   diary: typeof diary;
   direcao: typeof direcao;
   dossie: typeof dossie;
+  fatos: typeof fatos;
   firstPost: typeof firstPost;
   funnel: typeof funnel;
   http: typeof http;

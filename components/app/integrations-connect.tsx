@@ -97,6 +97,8 @@ const PROVIDER_LABEL: Record<string, string> = {
 
 // Códigos curtos e fixos emitidos pelo callback OAuth (nunca refletimos texto do provedor na tela).
 const OAUTH_ERROR_TEXT: Record<string, string> = {
+  ig_sessao: "Entre na sua conta neste navegador e comece de novo pelo botão Conectar.",
+  ig_outra_pessoa: "Essa conexão foi começada por outra pessoa. Nada mudou.",
   ig_state: "A conexão com o Instagram não foi reconhecida. Comece de novo pelo botão Conectar.",
   ig_expired: "A autorização do Instagram expirou. Comece de novo: ela vale poucos minutos.",
   ig_denied: "O Instagram não autorizou a conexão. Nada foi salvo.",

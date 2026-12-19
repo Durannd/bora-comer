@@ -77,6 +77,21 @@ async function startState({ ids, as }: Setup) {
   return { out, state: state! };
 }
 
+/** Só as chamadas da troca do código (a conexão também agenda leituras do perfil). */
+const trocas = (f: ReturnType<typeof vi.fn>) => f.mock.calls.filter(([u]) => /access_token\?|oauth\/access_token|assigned_instagram_accounts|\/me\?fields=client_business_id/.test(String(u))).length;
+
+/** O caminho inteiro da volta: a Meta chama o callback e o site termina com a sessão de `quem`. Devolve a tela final. */
+async function voltar(env: Setup, state: string, quem = env.ids.owner) {
+  const response = await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
+  const ticket = response.headers.get("location")?.match(/^https:\/\/app\.test\/conectar\/instagram#([0-9a-f]{64})$/)?.[1];
+  if (!ticket) return response;
+  expect(ticket).not.toBe(state);
+  const out = await env.as(quem).action(api.oauth.finishInstagramOAuth, { ticket });
+  // As leituras agendadas ao conectar terminam aqui, para não cair no teste seguinte.
+  await env.t.finishInProgressScheduledFunctions();
+  return new Response(null, { status: 302, headers: { location: `https://app.test/configuracoes?${out.ok ? "conectado=instagram" : `erro=${out.error}`}#integracoes` } });
+}
+
 function mockInstagramExchange(fetchMock: ReturnType<typeof vi.fn>, { wrapped = false }: { wrapped?: boolean } = {}) {
   fetchMock.mockImplementation(async (input: unknown, init?: RequestInit) => {
     const href = typeof input === "string" ? input : input instanceof URL ? input.toString() : (input as Request).url;
@@ -241,7 +256,7 @@ describe("state OAuth", () => {
 });
 
 describe("callback /oauth/instagram/callback", () => {
-  it("troca o código, grava credencial AES-GCM + metadados e redireciona sem token na URL", async () => {
+  it("só termina para quem iniciou: link de conexão aberto por outra pessoa não conecta nada", async () => {
     const env = await setup();
     const { state } = await startState(env);
     const fetchMock = vi.fn();
@@ -249,11 +264,32 @@ describe("callback /oauth/instagram/callback", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const response = await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
+    const ticket = response.headers.get("location")!.split("#")[1];
+    const guardado = await env.t.run((ctx) => ctx.db.query("oauthStates").collect());
+    expect(JSON.stringify(guardado)).not.toContain("codigo-meta");
+    // Quem iniciou conhece o state, mas ele não serve de bilhete nem de segunda volta.
+    await expect(env.as(env.ids.owner).action(api.oauth.finishInstagramOAuth, { ticket: state })).resolves.toEqual({ ok: false, error: "ig_state" });
+    await expect(env.t.action(api.oauth.finishInstagramOAuth, { ticket })).rejects.toThrow();
+    await expect(env.as(env.ids.staff).action(api.oauth.finishInstagramOAuth, { ticket })).resolves.toEqual({ ok: false, error: "ig_outra_pessoa" });
+    // O bilhete recusado some: nem o dono reaproveita.
+    await expect(env.as(env.ids.owner).action(api.oauth.finishInstagramOAuth, { ticket })).resolves.toEqual({ ok: false, error: "ig_state" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await env.t.run((ctx) => ctx.db.query("integrations").collect())).toEqual([]);
+  });
+
+  it("troca o código, grava credencial AES-GCM + metadados e redireciona sem token na URL", async () => {
+    const env = await setup();
+    const { state } = await startState(env);
+    const fetchMock = vi.fn();
+    mockInstagramExchange(fetchMock);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await voltar(env, state);
     expect(response.status).toBe(302);
     const location = response.headers.get("location");
     expect(location).toBe("https://app.test/configuracoes?conectado=instagram#integracoes");
     expect(location).not.toMatch(/IGAA|SHORT_LIVED|ig-app-secret/);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(trocas(fetchMock)).toBe(2);
 
     const stored = await env.t.run(async (ctx) => {
       const integration = await ctx.db
@@ -286,9 +322,9 @@ describe("callback /oauth/instagram/callback", () => {
     expect(plain).toBe("IGAA_LONG_TOKEN_1234");
 
     // Replay com o mesmo state não chama a Meta nem troca/sobrescreve nada.
-    const replay = await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
+    const replay = await voltar(env, state);
     expect(replay.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_state#integracoes");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(trocas(fetchMock)).toBe(2);
   });
 
   it("aceita o formato envelopado data[0] da Meta", async () => {
@@ -298,7 +334,7 @@ describe("callback /oauth/instagram/callback", () => {
     mockInstagramExchange(fetchMock, { wrapped: true });
     vi.stubGlobal("fetch", fetchMock);
 
-    const response = await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
+    const response = await voltar(env, state);
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe("https://app.test/configuracoes?conectado=instagram#integracoes");
     const igUserId = await env.t.run(async (ctx) => {
@@ -329,7 +365,7 @@ describe("callback /oauth/instagram/callback", () => {
     const response = await env.t.fetch(`/oauth/instagram/callback?error=access_denied&error_description=segredo&state=${state}`);
     expect(response.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_denied#integracoes");
     expect(response.headers.get("location")).not.toContain("segredo");
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(trocas(fetchMock)).toBe(0);
     expect(await env.t.run((ctx) => ctx.db.query("oauthStates").collect())).toEqual([]);
     expect(await env.t.run((ctx) => ctx.db.query("integrations").collect())).toEqual([]);
   });
@@ -346,7 +382,7 @@ describe("callback /oauth/instagram/callback", () => {
     vi.stubGlobal("fetch", fetchMock);
     const response = await env.t.fetch(`/oauth/instagram/callback?code=x&state=${"e".repeat(64)}`);
     expect(response.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_expired#integracoes");
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(trocas(fetchMock)).toBe(0);
     expect(await env.t.run((ctx) => ctx.db.query("oauthStates").collect())).toEqual([]);
   });
 
@@ -357,7 +393,7 @@ describe("callback /oauth/instagram/callback", () => {
     const fetchMock = vi.fn();
     mockInstagramExchange(fetchMock);
     vi.stubGlobal("fetch", fetchMock);
-    await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
+    await voltar(env, state);
 
     await env.t.mutation(internal.integrations.upsertCredential, {
       businessId: env.ids.businessId,
@@ -389,7 +425,7 @@ describe("renovação do token longo", () => {
     const firstFetch = vi.fn();
     mockInstagramExchange(firstFetch);
     vi.stubGlobal("fetch", firstFetch);
-    await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
+    await voltar(env, state);
 
     const now = Date.now();
     const selected = async () =>
@@ -421,7 +457,7 @@ describe("renovação do token longo", () => {
     const firstFetch = vi.fn();
     mockInstagramExchange(firstFetch);
     vi.stubGlobal("fetch", firstFetch);
-    await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
+    await voltar(env, state);
 
     const accountId = await env.t.run(async (ctx) => {
       const account = await ctx.db.query("oauthAccounts").collect();
@@ -466,7 +502,7 @@ describe("renovação do token longo", () => {
     const firstFetch = vi.fn();
     mockInstagramExchange(firstFetch);
     vi.stubGlobal("fetch", firstFetch);
-    await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
+    await voltar(env, state);
     await env.t.run(async (ctx) => {
       const account = await ctx.db.query("oauthAccounts").first();
       await ctx.db.patch(account!._id, { tokenChangedAt: Date.now() - 2 * DAY, tokenExpiresAt: Date.now() + 20 * DAY });
@@ -550,12 +586,12 @@ describe("Instagram Unified Login", () => {
     mockUnifiedExchange(fetchMock);
     vi.stubGlobal("fetch", fetchMock);
 
-    const response = await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
+    const response = await voltar(env, state);
     expect(response.status).toBe(302);
     const location = response.headers.get("location");
     expect(location).toBe("https://app.test/configuracoes?conectado=instagram#integracoes");
     expect(location).not.toMatch(/EAA_UNIFIED|meta-app-secret/);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(trocas(fetchMock)).toBe(3);
 
     const stored = await env.t.run(async (ctx) => {
       const integration = await ctx.db
@@ -600,7 +636,7 @@ describe("Instagram Unified Login", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const response = await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
+    const response = await voltar(env, state);
     expect(response.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_sem_conta#integracoes");
     expect(await env.t.run((ctx) => ctx.db.query("integrations").collect())).toEqual([]);
     expect(await env.t.run((ctx) => ctx.db.query("oauthAccounts").collect())).toEqual([]);
@@ -622,7 +658,7 @@ describe("Instagram Unified Login", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const response = await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
+    const response = await voltar(env, state);
     expect(response.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_varias_contas#integracoes");
     expect(await env.t.run((ctx) => ctx.db.query("integrations").collect())).toEqual([]);
     expect(await env.t.run((ctx) => ctx.db.query("oauthAccounts").collect())).toEqual([]);
@@ -635,7 +671,7 @@ describe("Instagram Unified Login", () => {
     const fetchMock = vi.fn();
     mockUnifiedExchange(fetchMock);
     vi.stubGlobal("fetch", fetchMock);
-    await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
+    await voltar(env, state);
     await env.t.run(async (ctx) => {
       const account = await ctx.db.query("oauthAccounts").first();
       await ctx.db.patch(account!._id, { tokenExpiresAt: Date.now() - 1000 });
@@ -659,7 +695,7 @@ describe("Instagram Unified Login", () => {
     const fetchMock = vi.fn();
     mockUnifiedExchange(fetchMock);
     vi.stubGlobal("fetch", fetchMock);
-    await env.t.fetch(`/oauth/instagram/callback?code=codigo-meta&state=${state}`);
+    await voltar(env, state);
 
     await env.t.run(async (ctx) => {
       const account = await ctx.db.query("oauthAccounts").first();

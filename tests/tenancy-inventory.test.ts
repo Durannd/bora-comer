@@ -72,7 +72,7 @@ const WEBHOOK_GUARDS: Record<string, string> = {
   "whatsappHttp.whatsappWebhookHttp": "if (!(await verifySignature(raw",
   "telegramHttp.telegramWebhookHttp": "if (!verifySecretToken(",
   // Sem state na query o callback sai antes de tocar no banco; o consumo atômico do state é o vínculo.
-  "oauth.instagramCallbackHttp": 'if (!stateParam) return oauthFailure("ig_state");',
+  "oauth.instagramCallbackHttp": 'if (!/^[0-9a-f]{64}$/.test(state)) return oauthFailure("ig_state");',
 };
 
 import { ROLE_CAPABILITIES, type Capability } from "../convex/lib/permissions";
@@ -235,6 +235,7 @@ const CLASSIFICATION: Record<string, Access> = {
   // OAuth do Instagram: iniciar é cofre (só dono); o callback público se liga pelo state de uso único.
   "oauth.startInstagramOAuth": "integracoes_gerir",
   "oauth.instagramCallbackHttp": "http",
+  "oauth.finishInstagramOAuth": "authed", // bilhete de uso único preso a quem iniciou; confere integracoes_gerir no negócio
   "vera.latest": "read",
   "vera.start": "agentes_rodar",
   "vera.addToPlan": "acoes_gerir",
@@ -370,21 +371,17 @@ describe("inventário multi-tenant das funções públicas", () => {
     }
   });
 
-  it("callback OAuth consome o state antes de trocar o código e nunca reflete erro do provedor na URL", () => {
+  it("callback OAuth não conecta nada sozinho; quem termina é a sessão de quem iniciou", () => {
     const src = readFileSync(join(ROOT, "oauth.ts"), "utf8");
-    const body = src.slice(src.indexOf("export const instagramCallbackHttp = httpAction("));
-    const end = body.indexOf("// ---------- Renovação");
-    const handler = end === -1 ? body : body.slice(0, end);
-    // O consumo atômico (apaga mesmo expirado/inválido) precede qualquer troca de código ou escrita no cofre.
-    const consume = handler.indexOf("consumeInstagramState");
-    const exchange = handler.indexOf("exchangeInstagramCode(");
-    const store = handler.indexOf("storeExchangedToken(");
-    expect(consume).toBeGreaterThan(-1);
-    expect(exchange).toBeGreaterThan(consume);
-    expect(store).toBeGreaterThan(consume);
+    const trecho = (from: string, to: string) => src.slice(src.indexOf(from), src.indexOf(to));
+    const callback = trecho("export const instagramCallbackHttp = httpAction(", "export const finishInstagramOAuth");
+    expect(callback).not.toMatch(/exchange\w*Code\(|storeExchangedToken\(/);
     // O texto do erro do provedor nunca volta na URL de redirect; só códigos curtos e fixos.
-    expect(handler).not.toContain("error_description");
-    expect(handler).toContain('redirectToApp("/configuracoes?conectado=instagram#integracoes")');
+    expect(callback).not.toContain("error_description");
+    const finish = trecho("export const finishInstagramOAuth", "// ---------- Renovação");
+    const ordem = ["takeInstagramTicket", "internal.tenancy.check", "exchangeInstagramCode(", "storeExchangedToken("].map((x) => finish.indexOf(x));
+    expect(ordem[0]).toBeGreaterThan(-1);
+    expect([...ordem].sort((x, y) => x - y)).toEqual(ordem);
   });
 
   it("toda função pública está classificada (e só as que existem)", () => {

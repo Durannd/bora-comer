@@ -61,7 +61,7 @@ export const STRUCTURE: Record<Format, string> = {
   reel:
     "Reel vertical 9:16 de 15 a 30 segundos (abaixo de 15 s costuma alcançar menos): take 1 é o gancho visual em até 2 s com texto curto na tela; depois preparo/detalhe; o resultado pronto (o prato, o produto, o serviço feito); fecha com CTA de envio (\"manda pra quem vai dividir\") ou de pedido. Com só fotos, 5 a 8 fotos de 2 a 3,5 s cada viram um slideshow com movimento.",
   carrossel:
-    "Carrossel 4:5 de 5 a 8 imagens (use todas se a biblioteca tiver menos): slide 1 com promessa ou pergunta que faz arrastar; um item por slide (prato, produto, serviço ou detalhe; preço só se cadastrado); penúltimo com prova social real (avaliação); último pede para salvar ou comentar. overlay de cada take = texto daquele slide.",
+    "Carrossel 4:5 de 5 a 8 imagens (use todas se a biblioteca tiver menos): slide 1 com pergunta ou detalhe da foto que faz arrastar; um item por slide (prato, produto, serviço ou detalhe; preço só se cadastrado); penúltimo com mais um detalhe que a foto mostra; último pede para salvar ou comentar. overlay de cada take = texto daquele slide.",
   foto: "Foto única: aviso rápido e direto (o que tem hoje, horário, novidade), uma imagem forte e CTA de pedido.",
 };
 

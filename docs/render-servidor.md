@@ -29,7 +29,7 @@ set -a; . ./.env.local; set +a
 npm run render:snapshot      # bundle → sandbox → snapshot (sem expiração) → id gravado no Blob
 ```
 
-Outra opção é rodar no build da Vercel. Para isso, mude o Build Command para `npm run build && npm run render:snapshot`. O id fica gravado também por deploy (`render-snapshot/<VERCEL_DEPLOYMENT_ID>.json`). Essa opção deixa cada build uns 2 a 4 minutos mais lento.
+Em produção isso é automático: o build da Vercel usa o script `vercel-build`, que refaz o pacote só quando o desenho do Reel ou dos slides mudou.
 
 ## 3. Convex (prod)
 

@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "vercel-build": "next build && node scripts/render-snapshot.mjs --if-changed",
     "start": "next start",
     "lint": "eslint .",
     "convex:dev": "convex dev",

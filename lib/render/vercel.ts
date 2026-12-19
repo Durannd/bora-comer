@@ -32,7 +32,8 @@ async function snapshotId(): Promise<string | null> {
   for (const key of keys) {
     try {
       const meta = await head(key, { token });
-      const res = await fetch(meta.url, { cache: "no-store" });
+      // O mesmo endereço é regravado a cada pacote novo, e a CDN do Blob guardaria o antigo: a data na URL fura o cache.
+      const res = await fetch(`${meta.url}?v=${meta.uploadedAt.getTime()}`, { cache: "no-store" });
       if (!res.ok) continue;
       const { snapshotId } = (await res.json()) as { snapshotId?: string };
       if (snapshotId) return snapshotId;

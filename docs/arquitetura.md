@@ -150,7 +150,7 @@ Para atualizar a demo com dados reais: `npx convex run --prod seed:refreshDemoRe
 - As contas são ligadas com chave colada, não com login de um clique.
 - `convex/copilot.ts` tem perto de 5 mil linhas e concentra as ferramentas do Assistente. As regras já foram separadas em `lib/`; dividir o arquivo por assunto é o próximo passo.
 - Ordens de serviço existem no backend e na ficha de impressão, mas hoje nenhuma tela cria uma ordem nova.
-- O bundle do render é um snapshot. Depois de mudar a composição do Reel, é preciso rodar `npm run render:snapshot`.
+- O bundle do render é um snapshot. O build de produção refaz sozinho quando o desenho muda (`vercel-build`).
 
 ## Cota do Gemini
 

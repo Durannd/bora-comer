@@ -18,6 +18,7 @@ import { preferEnhanced } from "./lib/imageAi";
 import { conferirFatos } from "./lib/juizDeFatos";
 import { semStoryNoMes } from "./lib/limites";
 import { pickCandidates, recentUse } from "./lib/mediaRotation";
+import { TEXTO_OFENSIVO, textoOfensivo } from "./lib/ofensa";
 import { can } from "./lib/permissions";
 import { finalStrip, guardProfileOf, offersPromptBlock, strictFindingsIn, type GuardProfile } from "./lib/promiseGuard";
 import { consumeBudget } from "./lib/protect";
@@ -264,6 +265,7 @@ async function avulso(ctx: ActionCtx, d: Contexto): Promise<Montado> {
   if (escolhida?.media.kind === "video" || (!escolhida && querVideo(story.pedido))) return video(ctx, d, escolhida);
 
   const { foto, frase, apoio, titulo, nota } = await fotoETexto(ctx, d, escolhida?.media ?? null);
+  if (business.isDemo && (await textoOfensivo([frase, apoio].filter(Boolean).join(". ")))) throw new ConvexError(TEXTO_OFENSIVO);
   // Texto digitado por quem não fala pelo negócio (visitante da demo, convidado): a mesma trava de promessa dos posts.
   if (!d.palavraVale && story.fraseDoDono) {
     const { blocked } = await checkPromises(ctx, business._id, [frase, apoio].filter(Boolean).join(". "), d.profile);

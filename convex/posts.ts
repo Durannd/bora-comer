@@ -54,6 +54,7 @@ import { LOOKS, restyleSlides, slidesLook, type LookId } from "./lib/looks";
 import { markMediaUsed, publicMediaUrl } from "./media";
 import { storyContext } from "./stories";
 import { hasGemini } from "./lib/gemini";
+import { temPalavrao, TEXTO_OFENSIVO, textoOfensivo } from "./lib/ofensa";
 import { judgeWithGemini } from "./lib/promiseJudge";
 import { can } from "./lib/permissions";
 import { isFreshUpload } from "./lib/uploads";
@@ -527,6 +528,9 @@ const weekdayText = (post: Doc<"posts">, at: number) => {
 /** Quem escolheu o horário e para onde vai o aviso de "publicado" (P1). */
 export type OwnerChoiceTarget = { threadId?: Id<"chatThreads">; channel?: "web" | "whatsapp" | "telegram" };
 
+/** Tudo o que se lê ou se ouve no post, com a fala do personagem. */
+const textoVisivel = (post: Doc<"posts">) => [publishTextOf(post), ...(post.characterScript?.lines ?? []).map((l) => l.text)].join("\n");
+
 /**
  * Aprovação (Estúdio, chat e canais): agenda no horário sugerido, ou em `at` (o dono escolheu), ou publica
  * já (`now`). `owner`: a escolha foi do dono (vale como o OK na hora de publicar e define o aviso).
@@ -545,6 +549,7 @@ export async function approvePost(
   // Limite de posts do plano no mês.
   const semVaga = business && (await semPostNoMes(ctx, business, { reel: post.format === "reel" }));
   if (semVaga) throw new ConvexError(semVaga);
+  if (business?.isDemo && temPalavrao(textoVisivel(post))) throw new ConvexError(TEXTO_OFENSIVO);
   // Negócio real sem Instagram: nada é publicado nem simulado; o post fica pronto para o dono guardar.
   const handoff = Boolean(business && (await needsHandoff(ctx, business)));
   const scheduledFor = opts.now ? Date.now() : (opts.at ?? (await slotForCitedDay(ctx, post, (await suggestedSlot(ctx, post)).at)));
@@ -1283,6 +1288,7 @@ export const publish = internalAction({
       const { business, knowledge, rows } = await ctx.runQuery(internal.posts.publishContext, { businessId: post.businessId });
       // F1: trava em duas etapas (regra → cadastro/canal → juiz). "Publicar mesmo assim" vale só para este texto.
       const text = publishTextOf(post);
+      if (business.isDemo && (await textoOfensivo(textoVisivel(post)))) return await block(TEXTO_OFENSIVO);
       const key = textKey(text);
       if (post.promiseOverride?.textKey !== key) {
         const profile = guardProfileOf(business, knowledge);

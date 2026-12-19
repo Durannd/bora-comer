@@ -423,6 +423,24 @@ describe("limites", () => {
       expect(await s.get(id)).toMatchObject(isDemo ? { etapa: "falhou", erro: expect.stringMatching(/ofertas cadastradas/) } : { etapa: "aprovacao", frase: "50% de desconto em tudo" });
     }
   });
+  it("demo: palavrão não sai em story nem em post; negócio real não passa por esse filtro", async () => {
+    for (const isDemo of [true, false]) {
+      const s = await setup({ business: { isDemo } });
+      const [storyId, postId] = await s.t.run(async (ctx) => [
+        await ctx.db.insert("stories", { businessId: s.ids.business, askedBy: s.ids.user, etapa: "montando", pedido: "story", titulo: "x", frase: "Lasanha do caralho", fraseDoDono: true, mediaId: s.ids.lasanha!, mediaEscolhida: true, versao: 1, createdAt: NOW, updatedAt: NOW }),
+        await ctx.db.insert("posts", {
+          businessId: s.ids.business, origin: "manual", title: "x", format: "foto", hook: "", takes: [], caption: "Lasanha do caralho", hashtags: [], cta: { channel: "whatsapp", text: "" },
+          audio: { kind: "original", name: "" }, scheduledFor: NOW, rationale: "", status: "aprovacao", render: { status: "preview" }, createdAt: NOW,
+        }),
+      ]);
+      await s.t.action(internal.storiesAvulsos.montar, { storyId, versao: 1 });
+      expect((await s.get(storyId)).etapa).toBe(isDemo ? "falhou" : "aprovacao");
+      const { approvePost } = await import("../convex/posts");
+      const aprovar = s.t.run(async (ctx) => void (await approvePost(ctx as never, (await ctx.db.get(postId))!, { now: true })));
+      if (isDemo) await expect(aprovar).rejects.toThrow(/palavrão/);
+      else await expect(aprovar).resolves.toBeNull();
+    }
+  });
   it("quem só cria não aprova", async () => {
     const s = await setup();
     const id = await s.pede({ pedido: "story da lasanha" });

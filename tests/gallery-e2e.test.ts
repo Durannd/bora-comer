@@ -143,7 +143,7 @@ describe("galeria · chat → galeria", () => {
     expect(media[0].sha256).toBeTruthy();
     // QA-T8 (C15): uma mensagem só, a confirmação do que a Nina viu.
     expect(texts().filter((x) => /Recebi a foto/.test(x))).toEqual([]);
-    expect(texts().at(-1)).toMatch(/^Guardei na sua galeria: parece ser .+\. Errei\?/);
+    expect(texts().at(-1)).toMatch(/^Recebi sua foto: parece ser .+\. Se errei, me diga\./);
     const usage = await t.run((ctx) => ctx.db.query("usage").collect());
 
     // O dono manda a mesma foto de novo: não vira outra mídia, não cobra e o arquivo novo sai do storage.
@@ -167,7 +167,7 @@ describe("galeria · chat → galeria", () => {
     await send(t, photo("f3"));
     await drain(t);
     expect((await t.run((ctx) => ctx.db.get(media[0]._id)))!.status).toBe("pronto");
-    expect(texts().at(-1)).toMatch(/^Guardei na sua galeria/);
+    expect(texts().at(-1)).toMatch(/^Recebi sua foto/);
   });
 
   it("QA-T8 (C15): foto com legenda de quem não cria post (Operação) sai com UMA confirmação e não abre conversa", async () => {
@@ -183,7 +183,7 @@ describe("galeria · chat → galeria", () => {
     await send(t, { ...body, message: { ...body.message, caption: "foto do balcao hj" } });
     await drain(t);
     expect(texts().slice(before)).toHaveLength(1);
-    expect(texts().at(-1)).toMatch(/^Guardei na sua galeria/);
+    expect(texts().at(-1)).toMatch(/^Recebi sua foto/);
     expect((await t.run((ctx) => ctx.db.query("chatMessages").collect())).filter((m) => m.role === "user")).toEqual([]);
   });
 

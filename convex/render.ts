@@ -150,7 +150,7 @@ export const begin = internalMutation({
     const kind = kindOf(post);
     // As imagens dos slides só entram antes de aprovar (mesma regra de posts.setSlideImages).
     // QA-T6: agendado editado pela conversa também (as imagens novas saem antes do horário).
-    if (kind === "slides" && post.status !== "aprovacao" && post.status !== "agendado")
+    if (kind === "slides" && !["aprovacao", "aprovado", "agendado"].includes(post.status))
       throw new ConvexError("Os slides só são gerados com o post aguardando aprovação.");
     const now = Date.now();
     const current = post.serverRender;
@@ -233,7 +233,7 @@ export const finishSlides = internalMutation({
   handler: async (ctx, { postId, storageIds }) => {
     const post = await ctx.db.get(postId);
     const drop = () => Promise.all(storageIds.map((id) => ctx.storage.delete(id).catch(() => undefined)));
-    if (!post || (post.status !== "aprovacao" && post.status !== "agendado")) {
+    if (!post || !["aprovacao", "aprovado", "agendado"].includes(post.status)) {
       await drop();
       throw new ConvexError("Só dá para trocar as imagens antes de publicar.");
     }
@@ -260,7 +260,7 @@ export const ensureSlides = internalMutation({
     let aspect = post.aspect ?? "4:5";
     if (!slides?.length) {
       // A10: aprovado fora do site (agendado) ainda gera as imagens antes do horário.
-      if (post.status !== "rascunho" && post.status !== "aprovacao" && post.status !== "agendado")
+      if (!["rascunho", "aprovacao", "aprovado", "agendado"].includes(post.status))
         throw new ConvexError("Só dá para gerar slides antes de publicar.");
       // E2/S2: com o estilo do post e o tema padrão da Identidade da Casa (o mesmo do editor). Normalmente
       // os slides já foram congelados na aprovação (lib/freezeBrand); aqui só sobra o caso antigo.
@@ -465,7 +465,7 @@ export const pendingReels = internalQuery({
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
       .order("desc")
       .take(200);
-    return posts.filter((p) => p.format === "reel" && ["rascunho", "aprovacao", "agendado"].includes(p.status)).map((p) => p._id);
+    return posts.filter((p) => p.format === "reel" && ["rascunho", "aprovacao", "aprovado", "agendado"].includes(p.status)).map((p) => p._id);
   },
 });
 

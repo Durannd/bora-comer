@@ -25,8 +25,11 @@ import {
   threadBusy,
 } from "./copilot";
 import { dayTimeBr, formatWhenBr, shortWhenBr } from "./lib/schedule";
+import { fixedAnswer } from "./brandTalk";
 import { emailNoticeLink, emailNoticeText } from "./lib/emailNotice";
 import { previewToken } from "./preview";
+import { plainReason } from "./lib/postReason";
+import { raviMessages, raviOnly, raviText } from "./lib/ravi";
 import { transcribeAudio } from "./diary";
 import { brDayKey, digestText, isIrreversible, type DigestData } from "./lib/autonomy";
 import { parseArgs } from "./lib/copilot";
@@ -42,6 +45,7 @@ import {
   captionQuestion,
   confirmMessages,
   doneText,
+  EDIT_ASK_TEXT,
   EDIT_MORE_TEXT,
   type ConfirmOutcome,
   type CardPostState,
@@ -49,6 +53,8 @@ import {
   defaultFilename,
   GENERIC_ERROR,
   HELP_MESSAGE,
+  SIMPLE_HELP_MESSAGE,
+  simpleBlockMessages,
   joinTexts,
   LIMIT_MESSAGE,
   libraryMime,
@@ -64,6 +70,7 @@ import {
   STALE_BUTTON_MESSAGE,
   textMessages,
   UNKNOWN_MESSAGE,
+  withConnectLink,
   UNSUPPORTED_MESSAGE,
 } from "./lib/messaging/core";
 import { whatsappEvent } from "./lib/messaging/whatsapp";
@@ -90,10 +97,12 @@ import { clip, phoneVariants, RATE_LIMIT, toWhatsappText, type InboundPayload } 
 import { insertLibraryMedia, siteBase } from "./media";
 import { duplicateText, HEIC_CHAT_MESSAGE, isHeic } from "./lib/gallery";
 import {
+  approvePost,
   claimBlockNotice,
   isPromiseBlocked,
   notePublishRequest,
   ensurePromiseBlock,
+  needsHandoff,
   publishIsSimulated,
   publishPostNow,
   rejectPost,
@@ -487,7 +496,8 @@ export async function ingestRows(
   return { accepted, duplicates, limited };
 }
 
-type Slim = { businessId: Id<"businesses">; userId: Id<"users">; role: Tenant["role"]; name: string };
+/** `simple`: negócio real (mensagens curtas); `ravi`: os textos prontos não citam os agentes. */
+type Slim = { businessId: Id<"businesses">; userId: Id<"users">; role: Tenant["role"]; name: string; simple: boolean; ravi: boolean };
 type InboundContext = { inboundId: string; at: number; event: InboundEvent; candidates: Slim[]; current: Slim | null };
 
 export const inboundContext = internalQuery({
@@ -497,7 +507,7 @@ export const inboundContext = internalQuery({
     if (!inbound || inbound.status !== "recebida") return null;
     const candidates = await candidatesFor(ctx, provider, inbound.address);
     const session = await sessionOf(ctx, provider, inbound.address);
-    const slim = (t: Tenant): Slim => ({ businessId: t.businessId, userId: t.userId, role: t.role, name: t.business.name });
+    const slim = (t: Tenant): Slim => ({ businessId: t.businessId, userId: t.userId, role: t.role, name: t.business.name, simple: !t.business.isDemo, ravi: raviOnly(t.business) });
     const current = currentTenant(candidates, session);
     return {
       inboundId: inbound._id,
@@ -761,6 +771,136 @@ async function staleCardOf(ctx: QueryCtx | MutationCtx, msg: Doc<"chatMessages">
 
 const ALREADY_PUBLISHING = "Esse post já está saindo agora. Acompanhe em Posts.";
 
+/**
+ * Negócio real · o dono tocou em [Pode]. Com Instagram: sai no melhor horário e o aviso volta nesta conversa.
+ * Sem Instagram: nada é publicado; a foto e o texto vão para ele guardar. Toque repetido ou em post antigo
+ * responde com o estado, sem publicar de novo.
+ */
+const ASK_DELAY_MS = 60000;
+
+async function approveSimple(ctx: MutationCtx, post: Doc<"posts">, tenant: Tenant, provider: Provider, address: string): Promise<string> {
+  if (post.status !== "aprovacao") return simpleStatusText(post);
+  const now = Date.now();
+  const scope = threadScope(tenant, provider, address);
+  const threadId =
+    (await activeThreadFor(ctx, post.businessId, tenant.userId, now, scope))?._id ??
+    (await openThread(ctx, { businessId: post.businessId, userId: tenant.userId, title: "Posts", channel: provider, now, tgUserId: scope }));
+  await approvePost(ctx, post, { owner: { threadId, channel: provider } });
+  const fresh = (await ctx.db.get(post._id))!;
+  const handoff = fresh.status === "aprovado";
+  const text = handoff ? "Combinado! Já te mando tudo para você postar." : `Pronto! Vai sair ${formatWhenBr(fresh.scheduledFor)}. Eu aviso aqui quando sair.`;
+  if (handoff)
+    await ctx.scheduler.runAfter(0, internal.messaging.sendPostPreview, {
+      businessId: post.businessId,
+      userId: tenant.userId,
+      postId: post._id,
+      provider,
+      to: address,
+    });
+  await ctx.db.insert("chatMessages", { threadId, role: "assistant", content: `*“${post.title}”*: ${text}`, status: "ok", createdAt: now, channel: provider });
+  await ctx.db.patch(threadId, { updatedAt: now, editFlow: undefined });
+  // Depois do Pode, com a conversa livre, talvez uma pergunta para conhecer melhor a marca.
+  if (provider === "telegram") await ctx.scheduler.runAfter(ASK_DELAY_MS, internal.brandTalk.maybeAsk, { businessId: post.businessId, userId: tenant.userId });
+  return text;
+}
+
+/** Botão de um post que já andou: onde ele está agora, em uma frase. */
+function simpleStatusText(post: Doc<"posts">): string {
+  switch (post.status) {
+    case "agendado":
+      return post.scheduledFor > Date.now() ? `Esse post já está marcado para ${formatWhenBr(post.scheduledFor)}.` : "Esse post já está saindo.";
+    case "publicando":
+      return "Esse post já está saindo.";
+    case "publicado":
+      return "Esse post já saiu.";
+    case "aprovado":
+      return "Esse post já está pronto. É só guardar a foto e copiar o texto que eu te mandei.";
+    case "rejeitado":
+      return "Esse post foi descartado. Quer outro? É só me dizer o assunto.";
+    default:
+      return "Esse post ainda não está pronto.";
+  }
+}
+
+/** [Quero mudar]: pergunta o que muda e guarda qual post é (a próxima mensagem edita ESTE post). null = demo. */
+export const askPostEdit = internalMutation({
+  args: { provider: providerValidator, address: v.string(), postId: v.string() },
+  handler: async (ctx, { provider, address, postId }): Promise<string | null> => {
+    const id = ctx.db.normalizeId("posts", postId);
+    const post = id ? await ctx.db.get(id) : null;
+    const business = post ? await ctx.db.get(post.businessId) : null;
+    if (!post || !business || business.isDemo) return null;
+    const session = await sessionOf(ctx, provider, address);
+    const tenant = await requireChannelTenant(
+      ctx,
+      provider,
+      address,
+      { businessId: post.businessId, userId: session?.businessId === post.businessId ? session.userId : undefined },
+      "conteudo_criar",
+    );
+    if (!visibleToViewer(post.createdByUserId, tenant.userId)) throw new ConvexError("Post não encontrado.");
+    // Pronto para ele postar, mas mudou de ideia: volta a esperar o OK (nunca foi ao ar).
+    if (post.status === "aprovado") await ctx.db.patch(post._id, { status: "aprovacao", ownerChoice: undefined });
+    else if (post.status !== "aprovacao" && post.status !== "agendado") return simpleStatusText(post);
+    const now = Date.now();
+    const scope = threadScope(tenant, provider, address);
+    const threadId =
+      (await activeThreadFor(ctx, post.businessId, tenant.userId, now, scope))?._id ??
+      (await openThread(ctx, { businessId: post.businessId, userId: tenant.userId, title: "Mudar o post", channel: provider, now, tgUserId: scope }));
+    await ctx.db.insert("chatMessages", { threadId, role: "assistant", content: `*“${post.title}”*: ${EDIT_ASK_TEXT}`, status: "ok", createdAt: now, channel: provider });
+    await ctx.db.patch(threadId, { updatedAt: now, editFlow: { postId: post._id, expiresAt: now + EDIT_FLOW_MS }, scheduleFlow: undefined });
+    return EDIT_ASK_TEXT;
+  },
+});
+
+/** Pergunta com resposta certa ("o que você sabe da minha loja?") ou pedido para parar de perguntar. null = segue a conversa. */
+export const brandAnswer = internalMutation({
+  args: { provider: providerValidator, address: v.string(), businessId: v.id("businesses"), userId: v.id("users"), text: v.string() },
+  handler: async (ctx, { provider, address, businessId, userId, text }): Promise<string | null> => {
+    const business = await ctx.db.get(businessId);
+    if (!business || business.isDemo || !(await addressesFor(ctx, provider, businessId, userId)).includes(address)) return null;
+    const answer = await fixedAnswer(ctx, business, userId, text);
+    if (!answer) return null;
+    // Fica na conversa: "isso está errado" ou "esquece a segunda" precisam do contexto.
+    const now = Date.now();
+    const thread = await activeThreadFor(ctx, businessId, userId, now);
+    const threadId = thread?._id ?? (await openThread(ctx, { businessId, userId, title: "Conversa", channel: provider, now }));
+    await ctx.db.insert("chatMessages", { threadId, role: "user", content: text, status: "ok", createdAt: now, channel: provider });
+    await ctx.db.insert("chatMessages", { threadId, role: "assistant", content: answer, status: "ok", createdAt: now + 1, channel: provider });
+    await ctx.db.patch(threadId, { updatedAt: now });
+    return answer;
+  },
+});
+
+/** Quanto tempo a próxima mensagem ainda é lida como a mudança pedida. */
+const EDIT_FLOW_MS = 30 * 60000;
+
+/**
+ * "pode" escrito (em vez do botão) logo depois da prévia: vale como o toque, só se a última mensagem do Ravi
+ * foi sobre aquele post e ele ainda espera o OK. Senão null e a mensagem segue para a conversa.
+ */
+export const postOfTypedOk = internalQuery({
+  args: { provider: providerValidator, address: v.string(), businessId: v.id("businesses"), userId: v.id("users"), text: v.string() },
+  handler: async (ctx, { provider, address, businessId, userId, text }): Promise<string | null> => {
+    if (!/^\s*(sim|pode|pode sim|sim,? pode|pode postar|sim,? pode postar|pode ser|ok|tá bom|ta bom|ficou bom|gostei)\s*[.!👍]*\s*$/iu.test(text)) return null;
+    const business = await ctx.db.get(businessId);
+    if (!business || business.isDemo || !(await addressesFor(ctx, provider, businessId, userId)).includes(address)) return null;
+    const thread = await activeThreadFor(ctx, businessId, userId, Date.now());
+    const last = thread
+      ? await ctx.db
+          .query("chatMessages")
+          .withIndex("by_thread", (q) => q.eq("threadId", thread._id))
+          .order("desc")
+          .first()
+      : null;
+    if (!last || last.role !== "assistant" || last.status !== "ok") return null;
+    const raw = last.editedPostId ?? (last.noticeKey?.endsWith(":ok") ? last.noticeKey.slice(0, -3) : undefined);
+    const id = raw ? ctx.db.normalizeId("posts", raw) : null;
+    const post = id ? await ctx.db.get(id) : null;
+    return post?.businessId === businessId && post.status === "aprovacao" ? post._id : null;
+  },
+});
+
 /** Aprova carimbando também a publicação imediata (igual a Aprovar + Publicar agora no Estúdio). */
 export const postDecision = internalMutation({
   args: {
@@ -788,6 +928,7 @@ export const postDecision = internalMutation({
       const blocked = await blockedTapMessages(ctx, post, tenant, provider, address);
       if (blocked) return blocked;
       await notePublishRequest(ctx, post._id, { userId: tenant.userId, provider, address });
+      if (!tenant.business.isDemo) return approveSimple(ctx, (await ctx.db.get(post._id))!, tenant, provider, address);
     }
     if (decision === "rejeitar_post") {
       if (post.status !== "aprovacao") return "Esse post já saiu da fila de aprovação.";
@@ -893,6 +1034,8 @@ export const saveInboundMedia = internalMutation({
     storageId: v.id("_storage"),
     filename: v.string(),
     contentType: v.string(),
+    /** Veio com legenda: a conversa já cuida do pedido, a rotina não faz outro post com ela. */
+    withCaption: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<{ mediaId: Id<"media">; duplicate: boolean }> => {
     const tenant = await requireChannelTenant(
@@ -907,7 +1050,7 @@ export const saveInboundMedia = internalMutation({
       storageId: args.storageId,
       filename: args.filename,
       contentType: args.contentType,
-      origin: { provider: args.provider, to: args.address },
+      origin: { provider: args.provider, to: args.address, ...(args.withCaption ? { withCaption: true } : {}) },
     });
   },
 });
@@ -943,20 +1086,22 @@ export const processInbound = internalAction({
     const { event, candidates } = data;
     const io = providerOf(provider);
     const address = event.externalUserId;
-    const reply = (...messages: OutMsg[]) => io.send(ctx, address, messages);
+    // Na voz do Ravi: com mais de um negócio sem escolha feita, vale o primeiro (todos reais ou a demo).
+    const voice = (data.current ?? candidates[0])?.ravi ?? false;
+    const reply = (...messages: OutMsg[]) => io.send(ctx, address, voice ? raviMessages(messages) : messages);
     let keep = false;
     let failed = false;
     try {
       // Clique de botão: o Telegram para de girar o relógio já (o resultado vem como mensagem).
       if (event.kind === "button") await io.acknowledge(event);
-      if (io.identity && (await io.identity(ctx, event, candidates.length > 0))) return;
+      if (io.identity && (await io.identity(ctx, event, candidates.length > 0, candidates.some((c) => c.simple)))) return;
       const route = routeEvent(event, { candidates: candidates.length, hasCurrent: Boolean(data.current) });
       switch (route.type) {
         case "unknown":
           if (await ctx.runMutation(internal.messaging.claimUnknownNotice, { provider, address }))
             await reply(
               provider === "telegram"
-                ? { kind: "contact_request", body: UNKNOWN_MESSAGE.telegram, button: "📱 Compartilhar meu número" }
+                ? { kind: "contact_request", body: withConnectLink(UNKNOWN_MESSAGE.telegram, siteBase() ?? ""), button: "📱 Compartilhar meu número" }
                 : { kind: "text", text: UNKNOWN_MESSAGE.whatsapp },
             );
           return;
@@ -969,7 +1114,7 @@ export const processInbound = internalAction({
           return;
         }
         case "help":
-          await reply({ kind: "text", text: HELP_MESSAGE[provider] });
+          await reply({ kind: "text", text: voice ? SIMPLE_HELP_MESSAGE : HELP_MESSAGE[provider] });
           return;
         case "confirm": {
           // Cliques em botões resolvem o negócio pelo próprio documento (revalidado na mutation).
@@ -1038,6 +1183,11 @@ export const processInbound = internalAction({
           await reply({ kind: "text", text: EDIT_MORE_TEXT });
           return;
         case "edit_post": {
+          const ask = await ctx.runMutation(internal.messaging.askPostEdit, { provider, address, postId: route.postId });
+          if (ask) {
+            await reply({ kind: "text", text: ask });
+            return;
+          }
           const base = siteBase();
           await reply({
             kind: "text",
@@ -1065,6 +1215,8 @@ export const processInbound = internalAction({
       const current = data.current!;
       const who = { provider, address, businessId: current.businessId, userId: current.userId };
       const ask = async (text: string) => {
+        const known = current.simple ? await ctx.runMutation(internal.messaging.brandAnswer, { ...who, text }) : null;
+        if (known) return void (await reply({ kind: "text", text: known }));
         const turn = await ctx.runMutation(internal.messaging.startChannelTurn, { ...who, text, inboundId });
         if (turn.queued) keep = true; // fica na fila com o texto; respondida quando a resposta atual sair
         await io.typing(event);
@@ -1083,6 +1235,15 @@ export const processInbound = internalAction({
           if (!can(current.role, "copiloto_usar")) {
             await reply({ kind: "text", text: deniedMessage(current.role, "copiloto_usar") });
             return;
+          }
+          {
+            const okPost = current.simple ? await ctx.runQuery(internal.messaging.postOfTypedOk, { ...who, text: route.text }) : null;
+            if (okPost) {
+              const out = await ctx.runMutation(internal.messaging.postDecision, { provider, address, postId: okPost, decision: "aprovar_post" });
+              await io.retire?.(ctx, [okPost]);
+              await reply(...(typeof out === "string" ? [{ kind: "text" as const, text: out }] : out));
+              return;
+            }
           }
           await ask(route.text);
           return;
@@ -1144,6 +1305,7 @@ export const processInbound = internalAction({
               storageId,
               filename: event.payload.filename ?? defaultFilename(provider, mime, data.at),
               contentType: mime,
+              ...(event.payload.caption?.trim() ? { withCaption: true } : {}),
             });
           } catch (error) {
             await ctx.storage.delete(storageId).catch(() => undefined);
@@ -1192,6 +1354,9 @@ export const replyContext = internalQuery({
     approvalChoice: { suggested: string; suggestedShort: string; suggestedDayTime: string; reason?: string } | null;
     suggestions: string[];
     editedPost: { postId: string; canApprove: boolean } | null;
+    /** Negócio real: o post editado agora volta em prévia, com [Pode] e [Quero mudar]. */
+    resendPostId: Id<"posts"> | null;
+    simple: boolean;
     postChoices: Array<{ postId: string; title: string }>;
     businessId: Id<"businesses">;
     userId: Id<"users">;
@@ -1203,16 +1368,23 @@ export const replyContext = internalQuery({
     if (!msg || !thread?.userId || !isMessagingChannel(channel)) return null;
     const to = await addressFor(ctx, channel, thread.businessId, thread.userId, thread._id);
     if (!to) return null;
+    const business = await ctx.db.get(thread.businessId);
+    const simple = !business?.isDemo;
+    // Texto pronto do sistema (sem `origin`: ninguém perguntou) sai na voz do Ravi; a resposta do modelo já
+    // recebeu a instrução (lib/ravi.RAVI_VOICE) e pode citar uma cliente chamada Nina.
+    const ravi = raviOnly(business);
     return {
       provider: channel,
       to,
-      content: msg.content,
+      simple,
+      resendPostId: simple && msg.editedPostId && msg.status === "ok" ? msg.editedPostId : null,
+      content: ravi && !msg.origin ? raviText(msg.content) : msg.content,
       status: msg.status,
       pending: (() => {
         const open = actionsOf(msg).filter((a) => !a.outcome);
         if (!open.length || !msg.pendingAction) return null;
         return {
-          label: msg.pendingAction.label,
+          label: ravi ? raviText(msg.pendingAction.label) : msg.pendingAction.label,
           count: open.length,
           // QA-T7 · C08: ligar a autonomia tem 2º toque, mas desfaz: o aviso "não dá para desfazer" não vale para ela.
           irreversible: open.some((a) => a.tool !== "definir_autonomia" && isIrreversible(a.tool, parseArgs(a.args))),
@@ -1236,7 +1408,7 @@ export const replyContext = internalQuery({
       })(),
       // QA-T6: a resposta editou um post: Aprovar (se ele espera OK e o papel aprova) / Ver prévia / Mudar mais.
       editedPost: await (async () => {
-        if (!msg.editedPostId) return null;
+        if (!msg.editedPostId || simple) return null;
         const post = await ctx.db.get(msg.editedPostId);
         if (!post || post.status === "publicado" || post.status === "rejeitado") return null;
         const tenant = await membershipOf(ctx, thread.userId!, thread.businessId);
@@ -1269,9 +1441,10 @@ export const deliverReply = internalAction({
   // previewPostId: retorno de um pedido do copiloto (a Nina terminou) — o texto e, logo depois, a prévia.
   // pendingOnlyPostId (QA-T5): pedido de OK atrasado: só sai se o post ainda espera aprovação.
   args: { messageId: v.id("chatMessages"), previewPostId: v.optional(v.id("posts")), pendingOnlyPostId: v.optional(v.id("posts")) },
-  handler: async (ctx, { messageId, previewPostId, pendingOnlyPostId }): Promise<void> => {
+  handler: async (ctx, { messageId, previewPostId: asked, pendingOnlyPostId }): Promise<void> => {
     const data = await ctx.runQuery(internal.messaging.replyContext, { messageId });
     if (!data) return;
+    const previewPostId = asked ?? data.resendPostId ?? undefined;
     if (pendingOnlyPostId && (await ctx.runQuery(internal.messaging.postStatusOf, { postId: pendingOnlyPostId })) !== "aprovacao") return;
     const io = providerOf(data.provider);
     // QA-T4: "posta o X" com o post barrado pela trava: no lugar das 3 saídas em texto (sem botão), o
@@ -1311,9 +1484,27 @@ export const postStatusOf = internalQuery({
 });
 
 export const sendNotice = internalAction({
-  args: { provider: providerValidator, to: v.string(), text: v.string() },
-  handler: async (ctx, { provider, to, text }): Promise<void> => {
-    await providerOf(provider).send(ctx, to, [{ kind: "text", text }]);
+  // businessId: o aviso fala com o dono deste negócio (na voz do Ravi, se a flag dos agentes estiver desligada).
+  args: { provider: providerValidator, to: v.string(), text: v.string(), businessId: v.optional(v.id("businesses")) },
+  handler: async (ctx, { provider, to, text, businessId }): Promise<void> => {
+    const ravi = businessId ? await ctx.runQuery(internal.messaging.speaksAsRavi, { businessId }) : false;
+    await providerOf(provider).send(ctx, to, [{ kind: "text", text: ravi ? raviText(text) : text }]);
+  },
+});
+
+export const speaksAsRavi = internalQuery({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }): Promise<boolean> => raviOnly(await ctx.db.get(businessId)),
+});
+
+/** O horário chegou e o negócio real está sem Instagram: o post pronto vai para quem publica. */
+export const sendApproved = internalAction({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }): Promise<void> => {
+    const post = await ctx.runQuery(internal.posts.getInternal, { postId });
+    if (!post) return;
+    const users = await ctx.runQuery(internal.messaging.noticeRecipients, { businessId: post.businessId, kind: "ok" });
+    for (const userId of users) await sendPreview(ctx, { businessId: post.businessId, userId, postId }).catch(() => undefined);
   },
 });
 
@@ -1366,6 +1557,11 @@ type PreviewContext =
       /** Falta o MP4 do Reel ou os JPEGs dos slides: o servidor pode gerar antes de mandar a prévia. */
       needsRender: boolean;
       renderStatus: NonNullable<Doc<"posts">["serverRender"]>["status"] | null;
+      /** Negócio real: prévia curta (lib/messaging/core.simplePreviewMessages). */
+      simple: boolean;
+      reason: string | null;
+      when?: string;
+      connectUrl?: string;
     };
 
 const previewArgs = {
@@ -1449,6 +1645,10 @@ export const previewContext = internalQuery({
         (post.format !== "reel" && (post.slides?.length ?? 0) > 0 && slideUrls.length !== post.slides!.length) ||
         (post.format !== "reel" && !post.slides?.length && Boolean(post.hook || post.cta)),
       renderStatus: post.serverRender?.status ?? null,
+      simple: !demo,
+      reason: demo ? null : plainReason(post),
+      ...(post.status === "agendado" ? { when: formatWhenBr(post.scheduledFor) } : {}),
+      ...(!demo && siteBase() && (await needsHandoff(ctx, tenant.business)) ? { connectUrl: `${siteBase()}/configuracoes#integracoes` } : {}),
     };
   },
 });
@@ -1487,7 +1687,7 @@ async function sendPreview(
   const io = providerOf(p.provider);
   // Demo no Telegram: quem pediu é a conta, não o usuário (compartilhado) — ela segue junto no render/link.
   const tg = p.demo && p.provider === "telegram" ? p.to : undefined;
-  const intro = leadForPreview(lead);
+  const intro = leadForPreview(p.simple && lead ? raviText(lead) : lead);
   // Sem vídeo/slides ainda: o servidor gera e a prévia completa chega sozinha quando ficar pronto
   // (render.done → sendPostPreview). Se o servidor não estiver configurado ou já falhou, segue o link /previa.
   if (p.needsRender && p.renderStatus !== "erro" && p.renderStatus !== "pronto") {
@@ -1574,6 +1774,7 @@ export const noticeTarget = internalQuery({
       inWindow: Boolean(best && inServiceWindow(best.provider, best.lastInboundAt)),
       email: user?.email && !isDemoUser(user) && !tenant.business.isDemo ? user.email : null,
       businessName: tenant.business.name,
+      ravi: raviOnly(tenant.business),
     };
   },
 });
@@ -1687,6 +1888,7 @@ async function deliverNotice(
 ): Promise<Provider | "template" | "email" | "nada"> {
   const target = await ctx.runQuery(internal.messaging.noticeTarget, { businessId: args.businessId, userId: args.userId });
   if (!target) return "nada";
+  if (target.ravi) args = { ...args, text: raviText(args.text) };
   const base = {
     businessId: args.businessId,
     userId: args.userId,
@@ -1736,7 +1938,7 @@ async function deliverNotice(
   const subject = args.kind === "resumo" ? `Resumo do dia · ${target.businessName}` : `Ravi · ${target.businessName}`;
   // M13: sem "toque no botão"/"me diga" (o e-mail não tem botão nem resposta) e com o link do app.
   const site = process.env.APP_URL || process.env.SITE_URL || "";
-  const link = site ? emailNoticeLink(site, args.postId) : null;
+  const link = site ? emailNoticeLink(site, args.postId, target.ravi) : null;
   const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;white-space:pre-wrap">${escapeHtml(
     emailNoticeText(toWhatsappText(args.text).replace(/\*/g, "")),
   )}</div>${
@@ -1816,6 +2018,14 @@ export const notifyEvent = internalAction({
   },
 });
 
+/** Recado do Ravi a uma pessoa, no canal dela (pedido de foto da rotina). */
+export const notifyMember = internalAction({
+  args: { businessId: v.id("businesses"), userId: v.id("users"), text: v.string() },
+  handler: async (ctx, { businessId, userId, text }): Promise<void> => {
+    await deliverNotice(ctx, { businessId, userId, text, kind: "ok" });
+  },
+});
+
 export const reviewsForNotice = internalQuery({
   args: { businessId: v.id("businesses"), signalIds: v.array(v.id("signals")) },
   handler: async (ctx, { businessId, signalIds }) => {
@@ -1860,7 +2070,9 @@ export const okRequests = internalAction({
         businessId,
         userId,
         kind: "ok",
-        text: `📝 A Nina deixou um post esperando o seu OK: *“${p.title}”*. Veja a prévia e decida pelos botões.`,
+        text: p.simple
+          ? `Fiz um post para você: *“${p.title}”*. Olha como ficou.`
+          : `📝 A Nina deixou um post esperando o seu OK: *“${p.title}”*. Veja a prévia e decida pelos botões.`,
         postId,
         pendingOnly: true,
       });
@@ -1966,6 +2178,8 @@ async function blockedTapMessages(
   // A trava vem ANTES de aprovar: bloqueio vigente, ou o texto de agora seria bloqueado (regra + juiz em cache).
   if (post.status !== "aprovacao" || !(await ensurePromiseBlock(ctx, post))) return null;
   const fresh = (await ctx.db.get(post._id))!;
+  // Negócio real: a pergunta é simples e se repete a cada toque (silêncio confundiria).
+  if (!tenant.business.isDemo) return simpleBlockMessages(blockCardOf(fresh, tenant.role));
   if (!(await claimBlockNotice(ctx, fresh, `${provider}:${address}`))) return [];
   return blockCardMessages(blockCardOf(fresh, tenant.role), provider);
 }
@@ -2021,6 +2235,23 @@ export const blockActionFromChannel = internalMutation({
       "conteudo_publicar",
     );
     if (!visibleToViewer(post.createdByUserId, tenant.userId)) throw new ConvexError("Post não encontrado.");
+    if (!tenant.business.isDemo) {
+      // [Sim, é verdade] guarda o que ele confirmou e segue o mesmo caminho do [Pode]; [Não, tire isso] reescreve.
+      let said = "";
+      const out = await resolvePromiseBlockFor(ctx, post, tenant, blockActionOf(action), {
+        who: `${provider}:${address}`,
+        provider,
+        address,
+        release: async () => {
+          said = await approveSimple(ctx, (await ctx.db.get(post._id))!, tenant, provider, address);
+        },
+      });
+      if (said) return [{ kind: "text", text: said }];
+      if (out.silent && post.status !== "aprovacao") return [{ kind: "text", text: simpleStatusText(post) }];
+      if (blockActionOf(action) === "reescrever" && (out.ok || out.silent)) return [{ kind: "text", text: "Certo, vou tirar isso e já te mando de novo." }];
+      if (out.confirm) return overrideConfirmMessages(blockCardOf(post, tenant.role), provider);
+      return out.text ? [{ kind: "text", text: raviText(out.text) }] : [];
+    }
     const out = await resolvePromiseBlockFor(ctx, post, tenant, blockActionOf(action), { who: `${provider}:${address}`, provider, address });
     if (out.silent) return [];
     if (out.confirm) return overrideConfirmMessages(blockCardOf(post, tenant.role), provider);
@@ -2078,7 +2309,8 @@ export const notifyPublishBlock = internalAction({
     for (const target of data.targets) {
       // Uma vez por post + motivo + pessoa (nova tentativa do mesmo bloqueio não repete o aviso).
       if (!(await ctx.runMutation(internal.posts.claimBlockNoticeInternal, { postId, who: target.who }))) continue;
-      const msgs = blockCardMessages(blockCardOf(data.post, target.role), target.provider ?? "telegram");
+      const card = blockCardOf(data.post, target.role);
+      const msgs = data.demo ? blockCardMessages(card, target.provider ?? "telegram") : simpleBlockMessages(card);
       const body = msgs.map((m) => (m.kind === "buttons" ? m.body : m.kind === "text" ? m.text : "")).join("\n");
       await ctx.runMutation(internal.messaging.postNotice, {
         businessId: data.businessId,

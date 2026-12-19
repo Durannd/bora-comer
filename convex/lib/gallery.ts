@@ -228,7 +228,10 @@ export function vocabularyHint(menu: string[], corrected: string[][]): string {
 }
 
 /** Confirmação curta no chat quando a Nina termina de assistir o que o dono mandou. */
-export function savedInGalleryText(m: { kind: "image" | "video"; description?: string; dishes?: string[]; tags?: string[] }): string {
+type Seen = { kind: "image" | "video"; description?: string; dishes?: string[]; tags?: string[] };
+
+/** O que a foto mostra, em poucas palavras ("" = não deu para dizer). */
+function seenIn(m: Seen): string {
   // Sem Gemini a descrição é só um aviso técnico: aí vale o que as tags dizem.
   const described = m.description && !/^tags geradas/i.test(m.description) ? m.description.replace(/\.$/, "") : "";
   // Nome de prato mantém a grafia do cardápio; a descrição entra no meio da frase (minúscula).
@@ -237,7 +240,19 @@ export function savedInGalleryText(m: { kind: "image" | "video"; description?: s
     : described
       ? described.charAt(0).toLowerCase() + described.slice(1)
       : joinPt((m.tags ?? []).slice(0, 3));
-  const short = what.length > 120 ? `${what.slice(0, 117).trimEnd()}...` : what;
+  return what.length > 120 ? `${what.slice(0, 117).trimEnd()}...` : what;
+}
+
+/** Negócio real: recebi, o que vi e o que acontece com ela. */
+export function receivedText(m: Seen, making: boolean): string {
+  const seen = seenIn(m);
+  const got = m.kind === "video" ? "Recebi seu vídeo" : "Recebi sua foto";
+  const what = seen ? `${got}: parece ser ${seen}. Se errei, me diga.` : `${got}.`;
+  return `${what}\n\n${making ? "Vou fazer um post com ela e já te mostro." : "Guardei para um dos próximos posts. Se quiser um agora, é só me pedir."}`;
+}
+
+export function savedInGalleryText(m: Seen): string {
+  const short = seenIn(m);
   return short
     ? `Guardei na sua galeria: parece ser ${short}. Errei? Corrija em Posts, Fotos e vídeos.`
     : `Guardei ${m.kind === "video" ? "o vídeo" : "a foto"} na sua galeria.`;

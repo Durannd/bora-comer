@@ -624,6 +624,21 @@ export function colorNamePt(hex: string): string {
   return best[0];
 }
 
+/** Cores citadas pelo dono ("azul e branco", "vermelha"), na ordem da fala, até `max`. */
+export function colorsInText(text: string, max = 2): string[] {
+  const plain = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/-/g, " ");
+  let rest = plain(text).replace(/\b(pret|branc|vermelh|amarel|rox|dourad|pratead)as?\b/g, "$1o");
+  const found: Array<{ at: number; hex: string }> = [];
+  // Nomes compostos primeiro ("verde escuro" antes de "verde").
+  for (const [name, hex] of [...COLOR_NAMES].sort((a, b) => b[0].length - a[0].length)) {
+    const at = rest.search(new RegExp(`\\b${plain(name)}\\b`));
+    if (at < 0) continue;
+    found.push({ at, hex });
+    rest = rest.slice(0, at) + " ".repeat(name.length) + rest.slice(at + name.length);
+  }
+  return found.sort((a, b) => a.at - b.at).slice(0, max).map((f) => f.hex);
+}
+
 /** "verde-musgo (#556B2F)": nome para falar com o dono, código para quem precisar. */
 export const namedColor = (hex: string) => `${colorNamePt(hex)} (${normHex(hex)})`;
 

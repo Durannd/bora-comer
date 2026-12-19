@@ -185,7 +185,7 @@ describe("telegram · webhook", () => {
     const sent = calls.filter((c) => c.method === "sendMessage");
     expect(sent).toHaveLength(1);
     expect(sent[0].body.reply_markup).toMatchObject({ keyboard: [[{ request_contact: true }]] });
-    expect(String(sent[0].body.text)).toContain("Não reconheci sua conta");
+    expect(String(sent[0].body.text)).toContain("Ainda não sei de qual negócio você cuida");
   });
 });
 
@@ -197,7 +197,7 @@ describe("telegram · vínculo", () => {
     expect(link).toMatch(/^https:\/\/t\.me\/BocaTesteBot\?start=[A-Za-z0-9_-]{32}$/);
     const m = await t.run((ctx) => ctx.db.get(ids.ownerM));
     expect(m?.telegramUserId).toBe(String(OWNER_TG));
-    expect(texts(OWNER_TG).at(-1)).toContain("Conectei seu Telegram a <b>Burger Real</b>");
+    expect(texts(OWNER_TG).at(-1)).toContain("Este é o Ravi da <b>Burger Real</b>");
     // Só o hash do código fica no banco.
     const rows = await t.run((ctx) => ctx.db.query("telegramLinkCodes").collect());
     expect(rows[0].codeHash).not.toContain(codeOf(link));
@@ -206,7 +206,7 @@ describe("telegram · vínculo", () => {
     // O mesmo código por outra conta: não vincula.
     await post(t, message(STRANGER_TG, { text: `/start ${codeOf(link)}` }));
     await drain(t);
-    expect(texts(STRANGER_TG).at(-1)).toContain("Esse código não vale mais");
+    expect(texts(STRANGER_TG).at(-1)).toContain("Esse link já venceu");
     expect((await t.run((ctx) => ctx.db.get(ids.ownerM)))?.telegramUserId).toBe(String(OWNER_TG));
 
     // Código vencido (15 min) também não.
@@ -232,16 +232,16 @@ describe("telegram · vínculo", () => {
     await post(t, message(STRANGER_TG, { contact: { phone_number: `+${OWNER_PHONE}`, first_name: "Dono", user_id: OWNER_TG } }));
     await drain(t);
     expect((await t.run((ctx) => ctx.db.get(ids.ownerM)))?.telegramUserId).toBeUndefined();
-    expect(texts(STRANGER_TG).at(-1)).toContain("Não reconheci sua conta");
+    expect(texts(STRANGER_TG).at(-1)).toContain("Ainda não sei de qual negócio você cuida");
     // Próprio número, mas sem cadastro: mesma mensagem fixa.
     await post(t, message(STRANGER_TG, { contact: { phone_number: "+5511900000000", first_name: "X", user_id: STRANGER_TG } }));
     await drain(t);
-    expect(texts(STRANGER_TG).at(-1)).toContain("Não reconheci sua conta");
+    expect(texts(STRANGER_TG).at(-1)).toContain("Ainda não sei de qual negócio você cuida");
     // Próprio número cadastrado (sem o nono dígito, como o Zap aceita): vincula.
     await post(t, message(OWNER_TG, { contact: { phone_number: "+554199990000", first_name: "Dono", user_id: OWNER_TG } }));
     await drain(t);
     expect((await t.run((ctx) => ctx.db.get(ids.ownerM)))?.telegramUserId).toBe(String(OWNER_TG));
-    expect(texts(OWNER_TG).at(-1)).toContain("Conectei seu Telegram");
+    expect(texts(OWNER_TG).at(-1)).toContain("Este é o Ravi da");
   });
 
   it("/sair desvincula e a conta volta a ser desconhecida", async () => {
@@ -251,10 +251,10 @@ describe("telegram · vínculo", () => {
     await post(t, message(OWNER_TG, { text: "/sair" }));
     await drain(t);
     expect((await t.run((ctx) => ctx.db.get(ids.ownerM)))?.telegramUserId).toBeUndefined();
-    expect(texts(OWNER_TG).at(-1)).toContain("desconectei");
+    expect(texts(OWNER_TG).at(-1)).toContain("desliguei este Telegram");
     await post(t, message(OWNER_TG, { text: "oi" }));
     await drain(t);
-    expect(texts(OWNER_TG).at(-1)).toBe(UNKNOWN_MESSAGE.telegram.replace("*Compartilhar meu número*", "<b>Compartilhar meu número</b>"));
+    expect(texts(OWNER_TG).at(-1)).toBe(UNKNOWN_MESSAGE.telegram.replace("*Conectar Telegram*", "<b>Conectar Telegram</b>"));
   });
 });
 
@@ -381,7 +381,7 @@ describe("telegram · copiloto", () => {
     expect(media[0]).toMatchObject({ businessId: ids.real, kind: "image", contentType: "image/jpeg" });
     // QA-T8 (C15): uma confirmação só.
     expect(texts(OWNER_TG).filter((x) => /Recebi a foto/.test(x))).toEqual([]);
-    expect(texts(OWNER_TG).at(-1)).toMatch(/^Guardei na sua galeria: parece ser/);
+    expect(texts(OWNER_TG).at(-1)).toMatch(/^Recebi sua foto: parece ser/);
   });
 
   it("canal preferido: com Telegram vinculado e usado por último, o texto livre sai pelo Telegram", async () => {

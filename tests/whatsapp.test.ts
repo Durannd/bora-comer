@@ -410,7 +410,7 @@ describe("whatsapp · mídia", () => {
     expect(media[0].storageId).toBeTruthy();
     // QA-T8 (C15): uma confirmação só, quando a Nina termina de olhar.
     expect(sent.filter((m) => /Recebi a foto/.test(m.text ?? ""))).toEqual([]);
-    expect(sent.at(-1)?.text).toMatch(/^Guardei na sua galeria: parece ser/);
+    expect(sent.at(-1)?.text).toMatch(/^Recebi sua foto: parece ser/);
   });
 
   it("papel leitura: recusado antes de baixar qualquer coisa", async () => {

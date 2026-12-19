@@ -5,6 +5,7 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const POST_STATUS: Record<string, string> = {
   rascunho: "rascunho",
   aprovacao: "esperando sua aprovação",
+  aprovado: "pronto para você postar",
   agendado: "agendado",
   publicando: "publicando",
   publicado: "publicado",

@@ -39,7 +39,7 @@ export function usageFromPosts(
 ): Map<string, { usageCount: number; lastUsedAt: number }> {
   const out = new Map<string, { usageCount: number; lastUsedAt: number }>();
   for (const p of posts) {
-    if (!["agendado", "publicando", "publicado"].includes(p.status)) continue;
+    if (!["aprovado", "agendado", "publicando", "publicado"].includes(p.status)) continue;
     const at = p.publishedAt ?? Math.min(p.scheduledFor, now);
     for (const id of new Set(p.takes.map((t) => t.mediaId))) {
       const prev = out.get(id);

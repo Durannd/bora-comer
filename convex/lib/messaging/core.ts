@@ -12,8 +12,10 @@ export const UNKNOWN_MESSAGE: Record<Provider, string> = {
   whatsapp:
     "Oi! Este número não está cadastrado no Ravi. Peça ao dono do negócio para adicionar seu WhatsApp na tela Equipe e escreva de novo.",
   telegram:
-    "Oi! Não reconheci sua conta no Ravi. Conecte pelo app (Ajustes → Conectar Telegram) ou toque em *Compartilhar meu número*: vale o mesmo número cadastrado na tela Equipe.",
+    "Ainda não sei de qual negócio você cuida. Abra o Ravi e toque em *Conectar Telegram*: ele te traz para cá já ligado.",
 };
+/** O caminho de volta ao site, onde fica o botão Conectar Telegram. */
+export const withConnectLink = (text: string, site: string) => (site ? `${text}\n\n${site}/configuracoes` : text);
 export const LIMIT_MESSAGE = "Recebi muitas mensagens em pouco tempo. Espere uns minutos e tente de novo.";
 const HELP_BODY =
   'Sou o *Ravi*, o assistente do seu negócio. Por aqui dá para fazer tudo:\n1. Perguntar (texto ou áudio): avaliações, posts, plano, números\n2. Pedir: "faz um reel do brunch", "aprova a resposta", "roda a Lia" (várias coisas numa mensagem só)\n3. Mandar fotos e vídeos: entram na biblioteca da Nina\n4. Dizer o que posso fazer sozinho: "pode responder os elogios sem me perguntar"\n5. Avisos: "me manda o resumo às 21h"\n\nA conversa é a mesma do app. Tem mais de um negócio? Escreva *trocar negócio*.';
@@ -21,6 +23,9 @@ export const HELP_MESSAGE: Record<Provider, string> = {
   whatsapp: HELP_BODY,
   telegram: `${HELP_BODY}\nPara desconectar este Telegram, mande /sair.`,
 };
+/** Negócio real: a ajuda em quatro linhas, sem nome de tela nem comando. */
+export const SIMPLE_HELP_MESSAGE =
+  "Eu sou o Ravi e cuido dos seus posts.\n\nMe mande uma foto do que você vende e eu faço um post.\nEu sempre pergunto antes de postar.\nPara mudar um post, é só me dizer o que você quer.\n\nPode escrever ou mandar áudio.";
 export const UNSUPPORTED_MESSAGE = "Por aqui eu entendo texto, áudio, fotos e vídeos.";
 /** Clique num botão que não é (mais) nosso: id inválido, cortado ou de uma versão antiga do cartão. */
 export const STALE_BUTTON_MESSAGE = "Esse botão não vale mais. Me diga por escrito o que você quer fazer.";
@@ -39,7 +44,7 @@ export type Route =
   | { type: "post_decision"; postId: string; decision: "aprovar_post" | "rejeitar_post" }
   | { type: "block_action"; postId: string; action: BlockButton }
   | { type: "approval_choice"; messageId: string; choice: "agora" | "sugerido" | "agendar" }
-  | { type: "edit_post" }
+  | { type: "edit_post"; postId: string }
   | { type: "preview_post"; postId: string }
   | { type: "edit_more" }
   | { type: "ask_business"; byCommand: boolean }
@@ -78,7 +83,7 @@ export function routeEvent(event: Pick<InboundEvent, "kind" | "payload">, who: {
     };
   if (action?.kind === "aprovar_post" || action?.kind === "rejeitar_post")
     return { type: "post_decision", postId: action.postId, decision: action.kind };
-  if (action?.kind === "editar_post") return { type: "edit_post" };
+  if (action?.kind === "editar_post") return { type: "edit_post", postId: action.postId };
   if (action?.kind === "mudar_mais") return { type: "edit_more" };
   if (action && action.kind in BLOCK_ACTION) return { type: "block_action", postId: (action as { postId: string }).postId, action: action.kind as BlockButton };
   if (cmd === "trocar_negocio" || (!who.hasCurrent && who.candidates > 1))
@@ -227,6 +232,8 @@ export function staleCardText(post: CardPostState, cancelled: boolean): string {
       return `${head}: o post ${t} segue esperando o seu OK. Para publicar, me diga quando (ex.: "posta sexta 19h").`;
     case "agendado":
       return `${head}: o post ${t} está agendado${post.when ? ` para ${post.when}` : ""}. Para mudar, é só me dizer o novo horário.`;
+    case "aprovado":
+      return `${head}: o post ${t} está pronto para você postar.`;
     case "publicando":
       return `${head}: o post ${t} está saindo agora. Eu aviso aqui quando sair, com o link.`;
     case "publicado":
@@ -248,6 +255,8 @@ export type ReplyData = {
   suggestions?: string[];
   /** P1: cartão de aprovação sem horário → as 3 opções (horário sugerido já formatado). */
   approvalChoice?: { suggested: string; suggestedShort: string; suggestedDayTime?: string; reason?: string } | null;
+  /** Negócio real: os cartões não citam os agentes. */
+  simple?: boolean;
   /** QA-T6: a resposta editou este post: Aprovar / Ver prévia / Mudar mais. */
   editedPost?: { postId: string; canApprove: boolean } | null;
   /** QA-T7 · C03: "qual você quer publicar?" com os posts citados: um botão por post. */
@@ -276,12 +285,13 @@ export function approvalChoiceMessage(
   label: string,
   messageId: string,
   provider: Provider,
+  simple = false,
 ): OutMsg {
   const why = c.reason ? `, ${c.reason}` : "";
   const title = toWhatsappText(label.split("\n\n")[0]);
   return {
     kind: "buttons",
-    body: `*${title}*\nSugestão da Nina: ${c.suggested}${why}.`,
+    body: `*${title}*\n${simple ? "Melhor horário" : "Sugestão da Nina"}: ${c.suggested}${why}.`,
     buttons: [
       { id: replyId({ kind: "quando_agora", messageId }), title: "Publicar agora" },
       { id: replyId({ kind: "quando_agendar", messageId }), title: "Agendar" },
@@ -359,7 +369,7 @@ export function replyMessages(data: ReplyData, messageId: string, provider: Prov
   }
   let card: Extract<OutMsg, { kind: "buttons" }> | null = null;
   if (data.pending && data.approvalChoice) {
-    card = approvalChoiceMessage(data.approvalChoice, data.pending.label, messageId, provider) as Extract<OutMsg, { kind: "buttons" }>;
+    card = approvalChoiceMessage(data.approvalChoice, data.pending.label, messageId, provider, data.simple) as Extract<OutMsg, { kind: "buttons" }>;
   } else if (data.pending) {
     const warn = data.pending.irreversible ? "\n\n⚠️ Tem coisa que não dá para desfazer: vou repetir o resumo antes." : "";
     card = {
@@ -431,10 +441,22 @@ export type PreviewData = {
   imageUrls: string[];
   /** T9: arquivos para baixar (MP4 do Reel ou as imagens), para postar no Status, TikTok etc. */
   downloadUrls?: string[];
+  /** Negócio real: prévia curta, com [Pode] e [Quero mudar]. A demo segue com o cartão completo. */
+  simple?: boolean;
+  /** Motivo em linguagem comum, só quando o dado existe (lib/postReason). */
+  reason?: string | null;
+  /** Para quando está marcado (post agendado), já em texto. */
+  when?: string;
+  /** Link para conectar o Instagram (post pronto, negócio sem Instagram). */
+  connectUrl?: string;
 };
 
-export const renderingText = (p: Pick<PreviewData, "format" | "title">) =>
-  p.format === "reel"
+export const renderingText = (p: Pick<PreviewData, "format" | "title" | "simple" | "status">) =>
+  p.simple
+    ? p.format === "reel"
+      ? "Estou fazendo o vídeo. Em 1 ou 2 minutos ele chega aqui."
+      : "Estou montando as fotos. Já chegam aqui."
+    : p.format === "reel"
     ? `🎬 *${p.title}*: estou gerando o vídeo agora. Em 1 ou 2 minutos eu mando aqui para você aprovar.`
     : `🖼️ *${p.title}*: estou montando as imagens. Em instantes eu mando aqui para você aprovar.`;
 
@@ -472,6 +494,7 @@ function downloadsOf(p: PreviewData, provider: Provider): { buttons: OutButton[]
  * ou vídeo saem numa mensagem só (legenda + link + botões na mídia); álbum e WhatsApp: mídia + um cartão.
  */
 export function previewMessages(p: PreviewData, postId: string, link: string, provider: Provider, lead?: string): OutMsg[] {
+  if (p.simple) return p.status === "aprovado" ? handoffMessages(p, link, provider) : simplePreviewMessages(p, postId, link, provider, lead);
   const header = `*${p.title}*`;
   const postText = `${header}\n\n${p.caption}`;
   const intro = leadForPreview(lead);
@@ -524,6 +547,91 @@ export function previewMessages(p: PreviewData, postId: string, link: string, pr
   // WhatsApp: corpo do cartão até 1024; os links de download saem se não couberem (a mídia já dá para salvar).
   const fitted = body.length <= CARD_BODY_MAX[provider] ? body : [intro, tooBig, linkText, question].filter(Boolean).join("\n\n");
   return [media, { kind: "buttons", body: fitted, buttons: allButtons }];
+}
+
+// ---------- Negócio real: prévia curta, post pronto e edição pela conversa ----------
+
+export const EDIT_ASK_TEXT = "O que você quer mudar? Escreva do seu jeito.";
+/** Os dois únicos botões do pedido de aprovação do negócio real. */
+export const simplePostButtons = (postId: string): OutButton[] => [
+  { id: replyId({ kind: "aprovar_post", postId }), title: "Pode" },
+  { id: replyId({ kind: "editar_post", postId }), title: "Quero mudar" },
+];
+
+const reelLink = (p: PreviewData, link: string) => {
+  if (p.format !== "reel") return "";
+  if (!p.videoUrl) return `O vídeo ainda não está pronto. Toque aqui para fazer: ${link}`;
+  return p.videoTooBig ? `O vídeo ficou grande para mandar aqui. Assista neste link: ${p.videoUrl}` : "";
+};
+
+/** Foto/vídeo + cartão; uma mensagem só quando cabe na legenda do Telegram. */
+function mediaWithCard(p: PreviewData, caption: string, card: string, buttons: OutButton[], provider: Provider): OutMsg[] {
+  const video = Boolean(p.videoUrl && !p.videoTooBig);
+  const single = video ? p.videoUrl! : !p.videoUrl && p.imageUrls.length === 1 ? p.imageUrls[0] : null;
+  const all = [caption, card].filter(Boolean).join("\n\n");
+  if (provider === "telegram" && single && all.length <= LIMITS.telegram.maxCaption)
+    return [{ kind: video ? "video" : "image", link: single, caption: all, buttons }];
+  const max = LIMITS[provider].maxCaption;
+  const fits = caption.length <= max;
+  const media: OutMsg[] = video
+    ? [{ kind: "video", link: p.videoUrl!, caption: fits ? caption : "" }]
+    : p.imageUrls.length
+      ? [{ kind: "images", links: p.imageUrls.slice(0, LIMITS[provider].maxImagesPerGroup), caption: fits ? caption : "" }]
+      : [];
+  // Sem mídia, ou legenda comprida: o texto do post numa mensagem própria, inteiro.
+  const text: OutMsg[] = caption && (!media.length || !fits) ? splitMessage(caption, LIMITS[provider].maxText).map((t) => ({ kind: "text" as const, text: t })) : [];
+  return [...media, ...text, { kind: "buttons", body: card, buttons }];
+}
+
+function simplePreviewMessages(p: PreviewData, postId: string, link: string, provider: Provider, lead?: string): OutMsg[] {
+  const waiting = p.status === "aprovacao";
+  const ask = !waiting
+    ? p.status === "agendado"
+      ? `Esse post já está marcado${p.when ? ` para ${p.when}` : ""}.`
+      : p.status === "publicado"
+        ? "Esse post já saiu."
+        : "Esse post não está mais esperando você."
+    : p.canPublish
+      ? "Posso postar?"
+      : "Quem cuida do negócio precisa dar o OK.";
+  const card = [leadForPreview(lead), reelLink(p, link), waiting ? (p.reason ?? "") : "", ask].filter(Boolean).join("\n\n");
+  const buttons = waiting && p.canPublish ? simplePostButtons(postId) : [];
+  const msgs = mediaWithCard(p, p.caption, card, buttons, provider);
+  return buttons.length ? msgs : msgs.map((m) => (m.kind === "buttons" ? { kind: "text" as const, text: m.body } : m));
+}
+
+/** Post aprovado sem Instagram: a foto, o texto numa mensagem só dele (fácil de copiar) e o convite para conectar. */
+function handoffMessages(p: PreviewData, link: string, provider: Provider): OutMsg[] {
+  const video = Boolean(p.videoUrl && !p.videoTooBig);
+  const media: OutMsg[] = video
+    ? [{ kind: "video", link: p.videoUrl!, caption: "" }]
+    : p.imageUrls.length
+      ? [{ kind: "images", links: p.imageUrls.slice(0, LIMITS[provider].maxImagesPerGroup), caption: "" }]
+      : [];
+  const what = p.format === "reel" ? "o vídeo" : p.imageUrls.length > 1 ? "as fotos" : "a foto";
+  const extra = reelLink(p, link);
+  const body = `Pronto! Guarde ${what} e copie o texto acima para postar no seu Instagram.${extra ? `\n\n${extra}` : ""}\n\nSe você conectar o Instagram, eu posto por você.`;
+  const copy: OutMsg[] = splitMessage(p.caption, LIMITS[provider].maxText).map((t) => ({ kind: "text" as const, text: t }));
+  if (!p.connectUrl) return [...media, ...copy, { kind: "text", text: body }];
+  return provider === "telegram"
+    ? [...media, ...copy, { kind: "buttons", body, buttons: [{ id: "", url: p.connectUrl, title: "Conectar o Instagram" }] }]
+    : [...media, ...copy, { kind: "text", text: `${body}\n${p.connectUrl}` }];
+}
+
+/** Post barrado por citar preço, desconto ou prazo que o dono não confirmou: pergunta simples, dois botões. */
+export function simpleBlockMessages(card: BlockCard): OutMsg[] {
+  if (!card.promise) return [{ kind: "text", text: `Não consegui postar: ${card.reason.replace(/[.!]+$/, "")}. Seu post está guardado.` }];
+  const terms = quoteLabels(card.labels) || "uma promoção";
+  return [
+    {
+      kind: "buttons",
+      body: `Antes de postar: o texto fala em ${terms}. Isso é verdade?`,
+      buttons: [
+        { id: replyId({ kind: "oferta_post", postId: card.postId }), title: "Sim, é verdade" },
+        { id: replyId({ kind: "reescrever_post", postId: card.postId }), title: "Não, tire isso" },
+      ],
+    },
+  ];
 }
 
 // ---------- QA-F1 · Post bloqueado pela trava anti-promessa ----------

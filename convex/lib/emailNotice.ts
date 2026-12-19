@@ -26,8 +26,8 @@ export function emailNoticeText(text: string): string {
   return out || "Tem uma novidade esperando por você no app.";
 }
 
-/** Onde o e-mail leva: o post (Posts) quando o aviso é de um post; senão a Hoje. */
-export function emailNoticeLink(appUrl: string, postId?: string): { href: string; label: string } {
+/** Onde o e-mail leva: o post (Posts) quando o aviso é de um post; senão a Hoje (negócio simples: sempre Posts). */
+export function emailNoticeLink(appUrl: string, postId?: string, simple = false): { href: string; label: string } {
   const base = appUrl.replace(/\/+$/, "");
-  return postId ? { href: `${base}/estudio`, label: "Abrir em Posts" } : { href: `${base}/`, label: "Abrir o app" };
+  return postId || simple ? { href: `${base}/estudio`, label: "Abrir em Posts" } : { href: `${base}/`, label: "Abrir o app" };
 }

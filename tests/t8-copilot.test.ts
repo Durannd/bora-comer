@@ -30,6 +30,8 @@ async function setup() {
       isDemo: false,
     });
     await ctx.db.insert("memberships", { userId: owner, businessId, role: "dono", createdAt: now });
+    // Com Instagram conectado (sem ele, o post aprovado vai para o dono postar).
+    await ctx.db.insert("integrations", { businessId, provider: "instagram", cipherText: "x", config: { igUserId: "1" }, status: "ok", updatedAt: now });
     const threadId = await ctx.db.insert("chatThreads", { businessId, userId: owner, title: "t", createdAt: now, updatedAt: now });
     const mediaId = await ctx.db.insert("media", {
       businessId,

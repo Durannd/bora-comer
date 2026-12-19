@@ -698,7 +698,11 @@ export const TOOLS: ToolDef[] = [
     name: "lembrar_preferencia",
     description:
       "Guarda uma preferência curta do dono para as próximas conversas (ex.: 'não gosta de emoji', 'posts sempre com o preço', 'chama os clientes de vizinhos'). Executa direto. Chame quando ele disser 'lembra que…', 'sempre…', 'nunca…' sobre o jeito de trabalhar. É só um lembrete de gosto: não trava horário de post ('para de postar à noite' = anote e ofereça remarcar os agendados da noite).",
-    parameters: obj({ texto: str("A preferência em uma frase curta (até 140 caracteres).") }, ["texto"]),
+    parameters: obj({
+      texto: str("A preferência ou o fato em uma frase curta (até 140 caracteres). Vazio se for só para esquecer."),
+      assunto: str("Assunto, quando for sobre a marca.", ["especial", "clientes", "jeito", "cores", "nunca", "historia"]),
+      esquecer: str("O que já está guardado e deve sair (o dono corrigiu ou pediu para esquecer)."),
+    }),
     write: true,
     // Preferência pessoal: quem escreve no dia a dia (só leitura não altera nada).
     perm: "diario_escrever",
@@ -893,6 +897,8 @@ export function buildSystemPrompt(
     threadPosts?: string;
     /** S2: bloco da Identidade da Casa (lib/brandKit brandKitPrompt). */
     brand?: string;
+    /** Instruções deste negócio e deste momento, depois de todas as regras fixas. */
+    extra?: string;
     /** QA2-C N7: a mensagem atual (pedido fora do papel ganha uma linha específica). */
     request?: string;
   } = {},
@@ -973,6 +979,7 @@ export function buildSystemPrompt(
           `Canal: ${PROVIDER_LABEL[context.channel]}. Responda bem curto (até ~60 palavras, 1 a 3 frases), sem tabelas nem títulos. Para opções ou passos, use lista numerada (1. 2. 3.) para o dono responder só com o número. As confirmações viram botões: nunca peça para ele digitar 'sim'. Para mostrar um post, use enviar_previa_whatsapp. Fotos e vídeos que a pessoa manda aqui já entram sozinhos na biblioteca.`,
         ]
       : []),
+    ...(context.extra ? [context.extra] : []),
   ].join("\n");
 }
 
@@ -2007,6 +2014,7 @@ export type RecentWorkInput = {
 const POST_STATUS: Record<string, string> = {
   rascunho: "rascunho em Posts",
   aprovacao: "esperando sua aprovação em Posts",
+  aprovado: "aprovado, pronto para o dono postar",
   agendado: "agendado",
   publicando: "publicando",
   publicado: "publicado",
@@ -2188,7 +2196,7 @@ export function threadPostsLine(
   if (!seen.length) return undefined;
   const renames: Array<[string, string]> = [];
   for (const t of assistantTexts) for (const m of t.matchAll(/T[íi]tulo:\s*“([^”]+)”\s*→\s*“([^”]+)”/g)) renames.push([m[1], m[2]]);
-  const STATUS: Record<string, string> = { aprovacao: "esperando OK", agendado: "agendado", publicado: "publicado", rejeitado: "rejeitado", publicando: "publicando" };
+  const STATUS: Record<string, string> = { aprovacao: "esperando OK", aprovado: "pronto para você postar", agendado: "agendado", publicado: "publicado", rejeitado: "rejeitado", publicando: "publicando" };
   return seen
     .slice(0, 6)
     .map((id) => {

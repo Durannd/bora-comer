@@ -9,6 +9,7 @@ import { consecutiveErrorsByKey, providersDue } from "./lib/alerts";
 import { brDay } from "./lib/clicks";
 import { dailyLimit } from "./lib/protect";
 import { hasAnyChannel } from "./lib/telegramLinks";
+import { routineMembers } from "./routine";
 
 export const radarAll = internalMutation({
   args: {},
@@ -23,7 +24,9 @@ export const weeklyAll = internalMutation({
   args: {},
   handler: async (ctx) => {
     for (const b of await ctx.db.query("businesses").collect()) {
-      await ctx.scheduler.runAfter(0, internal.maya.cycle, { businessId: b._id, withPost: true });
+      // Negócio real com canal de conversa: os posts saem pela rotina (2 por semana), não por aqui também.
+      const withPost = b.isDemo === true || !(await routineMembers(ctx, b)).length;
+      await ctx.scheduler.runAfter(0, internal.maya.cycle, { businessId: b._id, withPost });
       await ctx.scheduler.runAfter(10 * 60 * 1000, internal.reports.sendWeekly, { businessId: b._id });
     }
   },

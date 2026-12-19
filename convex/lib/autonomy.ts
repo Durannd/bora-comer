@@ -239,7 +239,7 @@ export type OwnerPrefsLike = {
   learned?: Array<{ text: string }>;
 };
 
-export const MAX_LEARNED = 10;
+export const MAX_LEARNED = 20;
 export const MAX_LEARNED_CHARS = 140;
 
 /** Linha das preferências para o prompt do sistema (sempre presente: o modelo sabe o que pode fazer sozinho). */
@@ -306,11 +306,11 @@ export function autoReplyDecision(
 }
 
 /** Junta uma preferência nova (sem repetir, mais recentes primeiro, até MAX_LEARNED). */
-export function addLearned(list: Array<{ text: string; at: number }>, text: string, now = Date.now()): Array<{ text: string; at: number }> {
+export function addLearned<T extends { text: string; at: number }>(list: T[], text: string, now = Date.now(), extra?: Omit<T, "text" | "at">): T[] {
   const clean = text.replace(/\s+/g, " ").trim().slice(0, MAX_LEARNED_CHARS);
   if (!clean) return list;
   const rest = list.filter((l) => l.text.toLowerCase() !== clean.toLowerCase());
-  return [{ text: clean, at: now }, ...rest].slice(0, MAX_LEARNED);
+  return [{ ...extra, text: clean, at: now } as T, ...rest].slice(0, MAX_LEARNED);
 }
 
 const REVIEW_SOURCE: Record<string, string> = { google: "Google", ifood: "iFood", instagram: "Instagram", reclameaqui: "Reclame Aqui" };

@@ -306,10 +306,12 @@ export const generate = internalAction({
     // obrigatório e o roteiro dele entra mesmo onde a Nina o deixaria de fora. `characterId`: o citado.
     withCharacter: v.optional(v.boolean()),
     characterId: v.optional(v.id("characters")),
+    /** Rotina automática: sem a IA, falha (e tenta depois) em vez de gravar o roteiro base. */
+    needsAi: v.optional(v.boolean()),
   },
   handler: async (
     ctx,
-    { businessId, trendId, insightId, brief: request, userId, format: askedFormat, mediaIds, avaliacaoIds, objetivo, source, withCharacter, characterId },
+    { needsAi, businessId, trendId, insightId, brief: request, userId, format: askedFormat, mediaIds, avaliacaoIds, objetivo, source, withCharacter, characterId },
   ): Promise<Id<"posts">> => {
     const format = withCharacter ? "reel" : askedFormat;
     // Biblioteca vazia: avisa antes de abrir uma execução (o escritório não mostra a Nina "falhando").
@@ -484,13 +486,15 @@ export const generate = internalAction({
       });
       await ctx.runMutation(internal.runs.log, { runId, line: `Playbook: ${playbook.map((p) => p.nome).join(", ")}` });
       const gaps = insights.filter((i) => i.kind === "gap" || i.kind === "ameaca").map((i) => i.title);
+      // O que o dono contou na conversa e como ele reage aos posts (vazio na demo).
+      const learned: string = await ctx.runQuery(internal.brandTalk.forPost, { businessId });
       let script: Script | undefined;
       const food = isFoodNiche(business.niche);
       if (hasGemini()) {
         try {
           script = await geminiJson<Script>({
             system: `Você é Nina, social media sênior do ${business.name} (${business.niche}, ${business.neighborhood}, ${business.city}). Público: ${business.audience}. Tom: ${business.tone}. Objetivo: ${business.goal}.${objetivo ? ` Objetivo DESTE post: ${cut(objetivo, 300)}.` : ""} CTAs disponíveis: ${JSON.stringify(business.ctas)}.
-${brandKitPrompt(business.brandKit) ? `${brandKitPrompt(business.brandKit)}\nA legenda segue a voz e as regras da identidade (as regras de Faça valem mais que o formato padrão: se uma pede como a legenda termina, ela termina exatamente assim, depois do CTA); nos takes, prefira as mídias que combinam com o estilo de foto da casa.\n` : ""}REGRAS ANTI-SLOP: monte o conteúdo SOMENTE com as mídias da biblioteca (referencie pelo índice "media"); nunca proponha imagem ou vídeo gerado por IA; NUNCA prometa desconto, cupom, brinde, "ganhe", frete grátis, "sem taxa"/"sem comissão" ou prazo que não esteja nas OFERTAS VIGENTES abaixo; nada de "link na bio" se o CTA for WhatsApp (use o número); nada de clichês ("venha conferir", "não perca"). O gancho precisa funcionar nos 3 primeiros segundos e conversar com o público local. Mídia com "problemas" técnicos (borrada, escura, baixa_resolucao, torta, estourada) só entra se for a única que mostra o assunto; havendo outra boa do mesmo assunto, use a boa. Mídia com "origem" de arte de fundo nunca é prova do produto.
+${brandKitPrompt(business.brandKit) ? `${brandKitPrompt(business.brandKit)}\nA legenda segue a voz e as regras da identidade (as regras de Faça valem mais que o formato padrão: se uma pede como a legenda termina, ela termina exatamente assim, depois do CTA); nos takes, prefira as mídias que combinam com o estilo de foto da casa.\n` : ""}${learned}REGRAS ANTI-SLOP: monte o conteúdo SOMENTE com as mídias da biblioteca (referencie pelo índice "media"); nunca proponha imagem ou vídeo gerado por IA; NUNCA prometa desconto, cupom, brinde, "ganhe", frete grátis, "sem taxa"/"sem comissão" ou prazo que não esteja nas OFERTAS VIGENTES abaixo; nada de "link na bio" se o CTA for WhatsApp (use o número); nada de clichês ("venha conferir", "não perca"). O gancho precisa funcionar nos 3 primeiros segundos e conversar com o público local. Mídia com "problemas" técnicos (borrada, escura, baixa_resolucao, torta, estourada) só entra se for a única que mostra o assunto; havendo outra boa do mesmo assunto, use a boa. Mídia com "origem" de arte de fundo nunca é prova do produto.
 ${withCharacter ? `PERSONAGEM DA MARCA: o dono pediu o personagem do Estúdio neste Reel. Ele é desenhado e animado pela plataforma por cima do vídeo (abre e chama para a ação); NUNCA procure foto dele na biblioteca, não descreva o personagem nas cenas e o tema não depende dele. Monte as cenas com as mídias reais da casa.${themeAsked ? "" : " Sem assunto específico: escolha o melhor ângulo pelo dossiê e pela biblioteca."}
 ` : ""}${themeAsked ? `TEMA PEDIDO PELO DONO (manda): "${cut(themeAsked, 120)}". Dia, horário ou ocasião ("pra sexta à noite") dizem quando postar, não são o assunto. Título, gancho e legenda são sobre esse assunto, com essas palavras; NUNCA troque por outro prato, produto ou oferta. temaAtendido: true se alguma mídia da biblioteca (descrição, tags ou itens) ou item do cardápio serve a esse assunto; false se não há nada que mostre isso (o sistema pergunta ao dono se ele quer mandar uma foto ou trocar de tema).
 ` : ""}${avaliacoes.length ? blocoAvaliacoes(avaliacoes) : ""}FORMATO OBRIGATÓRIO: ${plan.format} (objetivo: ${plan.objective}). ${plan.structure}
@@ -502,12 +506,12 @@ ${offersPromptBlock(guardProfileOf(business, knowledge))}
 DOSSIÊ DO NEGÓCIO (dados reais de Instagram, IA, concorrentes, avaliações, tendências e cliques):
 ${dossie.texto || "sem dados ainda"}
 O post vai ao ar ${slotDayText(slot)}. Não use "sextou"/"fim de semana" se não for o dia certo, e não cite outro dia da semana como se fosse hoje ("Domingou", "Sábado pede…"): se o post sair em outro dia, o texto fica errado. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/itens; ${food ? "não chame churrasqueira de chapa nem costela de smash" : "não chame um produto ou serviço pelo nome de outro"}). Regionalismo no máximo uma vez por legenda.
-SÓ O QUE APARECE (QA-T5): prato, ingrediente ou detalhe do cardápio/base de conhecimento (tipo de pão, molho, acompanhamento) só entra no gancho, na legenda ou no texto da tela se a descrição, as tags ou os itens de alguma mídia USADA nos takes mostrarem aquilo; o que o dono escreveu no brief pode ser citado. Nada de "pão brioche da casa" se nenhuma foto do post mostra o pão.
+SÓ O QUE APARECE (QA-T5): prato, ingrediente ou detalhe do cardápio/base de conhecimento (tipo de pão, molho, acompanhamento) só entra no gancho, na legenda ou no texto da tela se a descrição, as tags ou os itens de alguma mídia USADA nos takes mostrarem aquilo; o que o dono escreveu no brief${learned ? " ou contou da marca" : ""} pode ser citado. Nada de "pão brioche da casa" se nenhuma foto do post mostra o pão.
 ${(() => {
   // Real e simulado nunca se misturam; conclusão do histórico simulado vai rotulada.
   const { items: ls, itemsSource } = summarizeLearnings(
     posts
-      .filter((p) => p.metrics)
+      .filter((p) => p.metrics && (business.isDemo || p.metrics.source === "instagram"))
       .map((p) => ({
         id: p._id,
         format: p.format,
@@ -580,7 +584,8 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
             },
             temperature: 0.6,
           });
-        } catch {
+        } catch (error) {
+          if (needsAi) throw error;
           await ctx.runMutation(internal.runs.log, {
             runId,
             line: "A IA não respondeu agora; segui com o modo básico (sem IA)",
@@ -600,6 +605,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
           throw new ConvexError(themeAskText(themeAsked, business.niche));
         }
       }
+      if (!script && needsAi) throw new ConvexError("A IA não está disponível agora.");
       if (!script) script = fallbackScript(brief, library, business, plan);
       script.format = plan.format;
       // O dado que motivou: sempre um fato do dossiê (índice validado), nunca número livre do modelo.
@@ -1169,7 +1175,11 @@ export const rewriteBlocked = internalAction({
       await ctx.runMutation(internal.posts.setPromiseReview, { postId, textKey: textKey(publishTextOf(draft)), notes: doubtNotes(after.doubts) });
     if (!notify) return;
     const changed = pieces.filter((p, i) => p.text !== piecesOfPost(doc)[i]?.text).map((p) => p.text);
-    const text = after.blocked.length
+    const text = !business.isDemo
+      ? after.blocked.length
+        ? `Ainda sobrou ${after.blocked.map((f) => `“${f.label}”`).join(", ")} no texto. Me diga aqui como você quer que fique.`
+        : "Tirei isso do texto. Olha como ficou."
+      : after.blocked.length
       ? `✍️ Tentei reescrever *“${post.title}”*, mas ainda sobrou ${after.blocked.map((f) => `“${f.label}”`).join(", ")}. Edite em Posts ou cadastre a oferta.`
       : `✍️ A Nina reescreveu *“${post.title}”* sem a promessa${changed[0] ? `: “${cut(changed[0], 160)}”` : ""}. Veja a prévia e aprove de novo.`;
     if (notify.provider && notify.address) {
@@ -1186,7 +1196,7 @@ export const rewriteBlocked = internalAction({
               lead: text,
             })
             .catch(() => null);
-      if (!res?.leadSent) await ctx.runAction(internal.messaging.sendNotice, { provider: notify.provider, to: notify.address, text });
+      if (!res?.leadSent) await ctx.runAction(internal.messaging.sendNotice, { provider: notify.provider, to: notify.address, text, businessId: post.businessId });
     } else await ctx.runMutation(internal.messaging.postNotice, { businessId: post.businessId, userId: notify.userId, text, channel: "web" });
   },
 });

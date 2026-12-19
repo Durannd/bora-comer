@@ -5,7 +5,7 @@
 import { ConvexError } from "convex/values";
 import { internal } from "../_generated/api";
 import type { ActionCtx } from "../_generated/server";
-import { HELP_MESSAGE, UNKNOWN_MESSAGE } from "../lib/messaging/core";
+import { HELP_MESSAGE, SIMPLE_HELP_MESSAGE, withConnectLink, UNKNOWN_MESSAGE } from "../lib/messaging/core";
 import {
   hashLinkCode,
   inlineKeyboard,
@@ -32,7 +32,7 @@ import { telegramBuyerStartSlug } from "../salesAgent";
 import type { MessagingProvider } from "./provider";
 
 const CONTACT_BUTTON = "📱 Compartilhar meu número";
-export const UNKNOWN_COMMAND_MESSAGE = "Não conheço esse comando. Use /ajuda para ver o que eu faço, /start para conectar ou /sair para desconectar.";
+export const UNKNOWN_COMMAND_MESSAGE = "Não conheço esse comando. Pode escrever normalmente, do seu jeito, que eu entendo.";
 export const OTHER_CONTACT_MESSAGE =
   "Recebi um contato, mas por aqui eu só uso o *seu* número, para conectar a conta. Pode me perguntar o que quiser em texto ou áudio.";
 
@@ -246,8 +246,12 @@ async function acknowledge(event: InboundEvent): Promise<void> {
 }
 
 const BUYER_CONFIRM_ID = "tb:confirm";
-/** Quem já é dono de um negócio e só abriu o link da loja volta sozinho ao copiloto depois de 1 h parado. */
-const LINKED_BUYER_IDLE_MS = 60 * 60 * 1000;
+const BUYER_LEAVE_ID = "tb:sair";
+/** A saída da loja fica à vista em toda mensagem dela: quem cuida do negócio volta ao Ravi com um toque. */
+const leaveButton = (linked: boolean) => ({ id: BUYER_LEAVE_ID, title: linked ? "Voltar para o Ravi" : "Sair da loja" });
+/** Dono que abriu o link da própria loja e parou: 10 min depois, o que ele escrever já é para o Ravi. */
+const LINKED_BUYER_IDLE_MS = 10 * 60 * 1000;
+const siteBase = () => (process.env.APP_URL || process.env.SITE_URL || "").replace(/\/+$/, "");
 
 const fold = (text: string) =>
   text
@@ -263,33 +267,33 @@ const buyerWelcome = (businessName: string, checkoutEnabled: boolean, linked = f
   const base = checkoutEnabled
     ? `Você está falando com o agente de *${businessName}*. Me diga o que quer, por exemplo: “quero 1 molho”. Eu confirmo o pedido aqui e te mando o link seguro de pagamento.`
     : `Você está falando com o agente de *${businessName}*. Posso responder cardápio, horário, endereço e disponibilidade confirmados. Esta vitrine não cobra online.`;
-  return linked ? `${base}\n\nEste chat está no modo comprador da loja; para voltar ao seu assistente, envie /start.` : base;
+  return linked ? `Você abriu a página da loja como cliente. Para voltar a cuidar do seu negócio, toque em *Voltar para o Ravi*.\n\n${base}` : base;
 };
 
-async function confirmBuyerCheckout(ctx: ActionCtx, reply: (...m: OutMsg[]) => Promise<SendResult>, tgUserId: string): Promise<void> {
+async function confirmBuyerCheckout(ctx: ActionCtx, reply: (...m: OutMsg[]) => Promise<SendResult>, tgUserId: string, linked: boolean): Promise<void> {
   const out = await ctx.runAction(internal.salesAgent.confirmTelegramCheckout, { tgUserId });
   if (!out.ok) {
-    await reply({ kind: "text", text: out.error });
+    await reply({ kind: "buttons", body: out.error, buttons: [leaveButton(linked)] });
     return;
   }
   const body = `${out.reused ? "Você já tem este pedido aberto." : "Pedido criado."}\n\nToque em *Abrir pagamento*. Confira valor, cotação e QR na página; pague com sua carteira Solana. A confirmação acontece na rede.`;
-  if (out.url.startsWith("https://")) await reply({ kind: "buttons", body, buttons: [{ id: "tb:open", title: "Abrir pagamento", url: out.url }] });
+  if (out.url.startsWith("https://")) await reply({ kind: "buttons", body, buttons: [{ id: "tb:open", title: "Abrir pagamento", url: out.url }, leaveButton(linked)] });
   else await reply({ kind: "text", text: `${body}\n\n${out.url}` });
 }
 
-async function answerBuyerMessage(ctx: ActionCtx, reply: (...m: OutMsg[]) => Promise<SendResult>, tgUserId: string, text: string): Promise<void> {
+async function answerBuyerMessage(ctx: ActionCtx, reply: (...m: OutMsg[]) => Promise<SendResult>, tgUserId: string, text: string, linked: boolean): Promise<void> {
   const out = await ctx.runAction(internal.salesAgent.sendTelegramBuyerMessage, { tgUserId, text });
   if (!out.ok) {
-    await reply({ kind: "text", text: out.error });
+    await reply({ kind: "buttons", body: out.error, buttons: [leaveButton(linked)] });
     return;
   }
   if (out.checkout)
     await reply({
       kind: "buttons",
       body: `${out.answer}\n\nConfira o pedido antes de pagar.`,
-      buttons: [{ id: BUYER_CONFIRM_ID, title: "Confirmar e pagar" }],
+      buttons: [{ id: BUYER_CONFIRM_ID, title: "Confirmar e pagar" }, leaveButton(linked)],
     });
-  else await reply({ kind: "text", text: out.answer });
+  else await reply({ kind: "buttons", body: out.answer, buttons: [leaveButton(linked)] });
 }
 
 /**
@@ -300,7 +304,7 @@ async function answerBuyerMessage(ctx: ActionCtx, reply: (...m: OutMsg[]) => Pro
  * comprador nunca vira membership nem abre dados internos; qualquer falha de vínculo responde só a
  * mensagem fixa: nada diz se um número ou código existe.
  */
-async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): Promise<boolean> {
+async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean, real = false): Promise<boolean> {
   const to = event.externalUserId;
   const reply = (...m: OutMsg[]) => send(ctx, to, m);
   const askContact = (body: string) => reply({ kind: "contact_request", body, button: CONTACT_BUTTON });
@@ -309,7 +313,17 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
   if (event.kind === "button" && event.payload.replyId === BUYER_CONFIRM_ID) {
     const buyer = await ctx.runQuery(internal.salesAgent.telegramBuyerContext, { tgUserId: to });
     if (!buyer) await reply({ kind: "text", text: "Esta conversa da loja não está mais aberta. Entre de novo pelo link da loja." });
-    else await confirmBuyerCheckout(ctx, reply, to);
+    else await confirmBuyerCheckout(ctx, reply, to, linked);
+    return true;
+  }
+  if (event.kind === "button" && event.payload.replyId === BUYER_LEAVE_ID) {
+    await closeBuyer();
+    await reply({
+      kind: "text",
+      text: linked
+        ? "Pronto, voltei. Pode falar comigo sobre o seu negócio."
+        : withConnectLink("Pronto, você saiu da loja. Para comprar de novo, é só abrir o link da loja.\n\nSe a loja é sua, abra o Ravi e toque em *Conectar Telegram*.", siteBase()),
+    });
     return true;
   }
 
@@ -321,7 +335,7 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
       return true;
     }
     const linkedTo = phone ? await ctx.runMutation(internal.telegram.linkByPhone, { tgUserId: to, phone }) : null;
-    if (!linkedTo) await reply({ kind: "text", text: UNKNOWN_MESSAGE.telegram, removeKeyboard: true });
+    if (!linkedTo) await reply({ kind: "text", text: withConnectLink(UNKNOWN_MESSAGE.telegram, siteBase()), removeKeyboard: true });
     else {
       await closeBuyer();
       await reply({ kind: "text", text: welcomeText(linkedTo), removeKeyboard: true });
@@ -338,7 +352,7 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
   if (buyerSlug) {
     try {
       const started = await ctx.runMutation(internal.salesAgent.startTelegramBuyer, { slug: buyerSlug, tgUserId: to });
-      await reply({ kind: "text", text: buyerWelcome(started.businessName, started.checkoutEnabled, linked), removeKeyboard: true });
+      await reply({ kind: "buttons", body: buyerWelcome(started.businessName, started.checkoutEnabled, linked), buttons: [leaveButton(linked)] });
     } catch (error) {
       await reply({ kind: "text", text: error instanceof ConvexError ? String(error.data) : "Esta loja não está disponível agora." });
     }
@@ -353,13 +367,13 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
     if (result.ok) {
       await closeBuyer();
       await reply({ kind: "text", text: welcomeText(result.names, result.demo), removeKeyboard: true });
-    } else if (result.reason === "limite") await reply({ kind: "text", text: "Muitas tentativas. Espere uns minutos e gere um novo código no app." });
-    else await askContact("Esse código não vale mais (ele expira em 15 min e só funciona uma vez). Gere outro no app ou compartilhe seu número.");
+    } else if (result.reason === "limite") await reply({ kind: "text", text: "Muitas tentativas. Espere uns minutos, abra o Ravi e toque em *Conectar Telegram* de novo." });
+    else await askContact(withConnectLink("Esse link já venceu. Abra o Ravi e toque em *Conectar Telegram* de novo: ele te traz para cá já ligado.", siteBase()));
     return true;
   }
 
   let buyer = await ctx.runQuery(internal.salesAgent.telegramBuyerContext, { tgUserId: to });
-  // Dono que mandou /start ou /ajuda, ou que ficou 1 h sem falar com a loja: volta ao copiloto.
+  // Dono que mandou /start ou /ajuda, ou que parou de falar com a loja: volta ao Ravi.
   if (buyer && linked && (cmd?.cmd === "start" || cmd?.cmd === "ajuda" || Date.now() - buyer.lastActivityAt > LINKED_BUYER_IDLE_MS)) {
     await closeBuyer();
     buyer = null;
@@ -367,17 +381,17 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
   if (buyer) {
     if (cmd?.cmd === "sair") {
       await ctx.runMutation(internal.salesAgent.closeTelegramBuyer, { tgUserId: to });
-      await reply({ kind: "text", text: "Pronto, encerrei esta conversa da loja. Para comprar de novo, entre pelo link da loja.", removeKeyboard: true });
+      await reply({ kind: "text", text: linked ? "Pronto, voltei. Pode falar comigo sobre o seu negócio." : "Pronto, você saiu da loja. Para comprar de novo, é só abrir o link da loja.", removeKeyboard: true });
       return true;
     }
     if (cmd) {
-      await reply({ kind: "text", text: buyerWelcome(buyer.businessName, buyer.checkoutEnabled, linked) });
+      await reply({ kind: "buttons", body: buyerWelcome(buyer.businessName, buyer.checkoutEnabled, linked), buttons: [leaveButton(linked)] });
       return true;
     }
     const text = event.payload.text?.trim() ?? "";
     if (!text) return true;
-    if (isBuyerConfirmation(text)) await confirmBuyerCheckout(ctx, reply, to);
-    else await answerBuyerMessage(ctx, reply, to, text);
+    if (isBuyerConfirmation(text)) await confirmBuyerCheckout(ctx, reply, to, linked);
+    else await answerBuyerMessage(ctx, reply, to, text, linked);
     return true;
   }
 
@@ -391,16 +405,19 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
     await ctx.runMutation(internal.telegram.unlinkAccount, { tgUserId: to });
     await reply({
       kind: "text",
-      text: "Pronto, desconectei este Telegram do Ravi. Para voltar, use Ajustes → Conectar Telegram no app.",
+      text: "Pronto, desliguei este Telegram. Para ligar de novo, abra o Ravi e toque em *Conectar Telegram*.",
       removeKeyboard: true,
     });
     return true;
   }
   if (cmd.cmd !== "start") return false;
-  if (linked) await reply({ kind: "text", text: HELP_MESSAGE.telegram });
+  if (linked) await reply({ kind: "text", text: real ? SIMPLE_HELP_MESSAGE : HELP_MESSAGE.telegram });
   else
     await askContact(
-      "Oi! Eu sou o *Ravi*, o assistente do seu negócio. Para começar, toque em *Compartilhar meu número* (o mesmo cadastrado na tela Equipe) ou conecte pelo app em Ajustes → Conectar Telegram.",
+      withConnectLink(
+        "Oi! Eu sou o *Ravi* e cuido dos posts do seu negócio. Para começar, abra o Ravi e toque em *Conectar Telegram*: ele te traz para cá já ligado.\n\nSe alguém da loja já cadastrou o seu número, toque em *Compartilhar meu número*.",
+        siteBase(),
+      ),
     );
   return true;
 }
@@ -408,7 +425,7 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean): P
 const welcomeText = (names: string[], demo?: boolean) =>
   demo
     ? `Pronto! Conectei seu Telegram à demo *${names.join("*, *")}*. Esta conversa é só sua (a equipe usa o mesmo negócio, cada um no seu chat): pode perguntar, mandar áudio, fotos e vídeos. Para sair, mande /sair.`
-    : `Pronto! Conectei seu Telegram a *${names.join("*, *")}*. A conversa é a mesma do app: pode perguntar, mandar áudio, fotos e vídeos. Para desconectar, mande /sair.`;
+    : `Pronto! Este é o Ravi da *${names.join("*, *")}*.\n\nMe mande uma foto do que você vende e eu faço um post. Eu sempre pergunto antes de postar.`;
 
 export const telegramProvider: MessagingProvider = {
   id: "telegram",

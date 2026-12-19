@@ -1,4 +1,4 @@
-// S1 · "Jogo de cintura" na escolha do formato. O dono pediu um formato (story, Reel, carrossel, post);
+// S1 · "Jogo de cintura" na escolha do formato. O dono pediu um formato (Reel, carrossel, post);
 // os dados dele (Instagram, avaliações, concorrentes) dizem que outro rende mais? Então o Ravi SUGERE,
 // com 2–3 motivos que citam números reais do dossiê, e deixa o dono escolher. Nunca força, nunca insiste.
 // Puro e determinístico: a decisão de sugerir sai daqui, não do humor do modelo.
@@ -7,7 +7,7 @@
 import { formatRatioText, type Dossie, type Formato } from "./dossie";
 import { plural } from "../../lib/plural";
 
-export type PedidoFormato = "reel" | "carrossel" | "post" | "story";
+export type PedidoFormato = "reel" | "carrossel" | "post";
 export type Pedido = { formato?: PedidoFormato | string; tema?: string; objetivo?: string };
 /** Mídias PRONTAS que quem pediu enxerga na biblioteca. */
 export type Biblioteca = { images: number; videos: number };
@@ -20,8 +20,6 @@ export type Recomendacao = {
   motivos: string[];
   /** Sugerir trocar o formato pedido? Só com dado numérico forte e o pedido diferente do recomendado. */
   alternativaAoPedido?: boolean;
-  /** Pedido de story: o formato de post mais perto que a biblioteca permite (story não sai sozinho, só junto de um post). */
-  storyVira?: Formato;
 };
 
 type DossieView = Pick<Dossie, "instagram" | "avaliacoes" | "concorrentes">;
@@ -31,11 +29,11 @@ const FORMATS: Formato[] = ["reel", "carrossel", "foto"];
 const PLURAL: Record<Formato, string> = { reel: "Reels", carrossel: "carrosséis", foto: "posts de foto" };
 /** Nome do formato para o dono (botões e texto). */
 export const FORMAT_NAME: Record<Formato, string> = { reel: "Reel", carrossel: "carrossel", foto: "post de foto" };
-export const PEDIDO_NAME: Record<PedidoFormato, string> = { reel: "Reel", carrossel: "carrossel", post: "post", story: "story" };
+export const PEDIDO_NAME: Record<PedidoFormato, string> = { reel: "Reel", carrossel: "carrossel", post: "post" };
 /** Formato do post → valor de `formato` do criar_rascunho_post. */
 export const PEDIDO_OF: Record<Formato, PedidoFormato> = { reel: "reel", carrossel: "carrossel", foto: "post" };
 
-export const isPedidoFormato = (x: unknown): x is PedidoFormato => x === "reel" || x === "carrossel" || x === "post" || x === "story";
+export const isPedidoFormato = (x: unknown): x is PedidoFormato => x === "reel" || x === "carrossel" || x === "post";
 
 /** O que a biblioteca permite: Reel precisa de vídeo; carrossel de 2+ mídias; foto de 1. */
 export function allowedFormats(lib: Biblioteca): Set<Formato> {
@@ -47,14 +45,10 @@ export function allowedFormats(lib: Biblioteca): Set<Formato> {
   return out;
 }
 
-/** Story não é formato de post: o mais perto é um Reel curto vertical (com vídeo) ou um post de foto. */
-export const storyTarget = (lib: Biblioteca): Formato => (lib.videos >= 1 ? "reel" : "foto");
-
-/** Formato de post que o pedido vira (story → o mais perto que a biblioteca permite). */
-export function pedidoFormat(formato: string | undefined, lib: Biblioteca): Formato | undefined {
+/** Formato de post que o pedido vira. */
+export function pedidoFormat(formato: string | undefined): Formato | undefined {
   if (formato === "reel" || formato === "carrossel") return formato;
   if (formato === "post") return "foto";
-  if (formato === "story") return storyTarget(lib);
   return undefined;
 }
 
@@ -88,7 +82,7 @@ export function recommendFormat(
   exemplos: ReadonlySet<string> = new Set(),
 ): Recomendacao {
   const allowed = allowedFormats(lib);
-  const asked = pedidoFormat(pedido.formato, lib);
+  const asked = pedidoFormat(pedido.formato);
   const score: Record<Formato, number> = { reel: 0, carrossel: 0, foto: 0 };
   const motivos: Motivo[] = [];
   const add = (m: Motivo) => {
@@ -178,18 +172,10 @@ export function recommendFormat(
     // Curto: com 2 fatos numéricos, o apoio sem número fica de fora.
     motivos: (mine.filter((m) => m.numerico).length >= 2 ? mine.filter((m) => m.numerico) : mine).slice(0, 3).map((m) => m.texto),
     ...(alternativaAoPedido ? { alternativaAoPedido: true } : {}),
-    ...(pedido.formato === "story" ? { storyVira: storyTarget(lib) } : {}),
   };
 }
 
 // ---------- Texto e escolha (canal e chat) ----------
-
-/** Aviso honesto de story: avulso não existe; o post aprovado pode ir também para os stories (nunca "criei o story"). */
-export function storyNote(vira: Formato): string {
-  return vira === "reel"
-    ? "Story sozinho eu ainda não faço, então a Nina faz um Reel curto e vertical. Depois que ele sai no seu perfil, pode ir também para os stories: eu te mostro isso antes de você aprovar."
-    : "Story sozinho eu ainda não faço, então a Nina faz um post de foto. Depois que ele sai no seu perfil, pode ir também para os stories: eu te mostro isso antes de você aprovar.";
-}
 
 const joinPt = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join("; ")} e ${xs[xs.length - 1]}`);
 
@@ -233,7 +219,7 @@ export function openSuggestionText(rec: Recomendacao, alt: Formato, tema?: strin
   return `Bora fazer${t ? ` o post de “${t}”` : " esse post"}! Minha sugestão é ${FORMAT_NAME[rec.recomendado]}${why}. Prefere ${FORMAT_NAME[rec.recomendado]} ou ${FORMAT_NAME[alt]}? Só gero depois da sua escolha.`;
 }
 
-/** Tema sem o formato ("story do smash" → "smash"): o formato vem à parte (e pode ter mudado). */
+/** Tema sem o formato ("reel do smash" → "smash"): o formato vem à parte (e pode ter mudado). */
 export const temaSemFormato = (tema: string) =>
   tema
     .replace(/\b(um |uma |o |a )?(stor(?:y|ies)|reels?|carross\S*|post(?: de foto)?|foto)\s+(d[eoa]s?|com|sobre)\s+/gi, "")
@@ -243,10 +229,7 @@ export const temaSemFormato = (tema: string) =>
 /** Mensagem curta e amigável: sim ao pedido + a ideia com até 3 motivos + "qual prefere?". */
 export function suggestionText(rec: Recomendacao, pedido: { formato: PedidoFormato; tema?: string }): string {
   const tema = pedido.tema ? temaSemFormato(pedido.tema).slice(0, 60) : undefined;
-  const opener =
-    pedido.formato === "story"
-      ? `Faço sim! ${storyNote(rec.storyVira ?? "foto")}`
-      : `Posso fazer o ${PEDIDO_NAME[pedido.formato]}, sim!`;
+  const opener = `Posso fazer o ${PEDIDO_NAME[pedido.formato]}, sim!`;
   const motivos = rec.motivos.slice(0, 3);
   const what = `Um ${FORMAT_NAME[rec.recomendado]}${tema ? ` de “${tema}”` : ""}`;
   return `${opener} Só uma ideia: ${joinPt(motivos)}. ${what} costuma dar mais resultado. Qual prefere?`;
@@ -256,7 +239,6 @@ const NAMES: Record<PedidoFormato, RegExp> = {
   reel: /\b(reels?|v[ií]deo)\b/i,
   carrossel: /\b(carross?[eé]is|carross?el|carousel)\b/i,
   post: /\b(post(?:zinho)?|foto)\b/i,
-  story: /\b(stor(?:y|ies|ys)|storie)\b/i,
 };
 const nameRe = (f: Formato | PedidoFormato) => NAMES[f === "foto" ? "post" : f];
 
@@ -271,7 +253,7 @@ const CHOICE_WORDS = new Set(
 
 /**
  * Resposta do dono à sugestão: "1", "Fazer carrossel", "pode ser carrossel" → recomendado; "2", "Manter
- * story", "mantém", "não, quero story" → pedido. Ambíguo ou outro assunto → null (segue o modelo).
+ * Reel", "mantém", "não, quero Reel" → pedido. Ambíguo ou outro assunto → null (segue o modelo).
  */
 export function parseFormatChoice(text: string, c: FormatChoice): "recomendado" | "pedido" | null {
   const t = text.trim().toLowerCase().replace(/[!.?]+$/g, "");
@@ -285,7 +267,7 @@ export function parseFormatChoice(text: string, c: FormatChoice): "recomendado" 
   const rec = nameRe(c.recomendado).test(t);
   const ped = nameRe(c.pedido).test(t);
   const keep = /\b(mant[eé]m|mantem|manter|mantenha|deixa (como|assim)|fica (com|no|assim)|segue com|do jeito que pedi|o que eu pedi)\b/.test(t);
-  // "em vez do story" / "no lugar do carrossel": o nome citado é o descartado.
+  // "em vez do Reel" / "no lugar do carrossel": o nome citado é o descartado.
   const instead = /\b(em vez d[eoa]s?|ao inv[eé]s d[eoa]s?|no lugar d[eoa]s?)\s+(?:um |uma |o |a )?(\S+)/.exec(t)?.[2] ?? "";
   if (instead) {
     if (nameRe(c.pedido).test(instead)) return "recomendado";
@@ -300,7 +282,7 @@ export function parseFormatChoice(text: string, c: FormatChoice): "recomendado" 
   return null;
 }
 
-/** O dono já cravou o formato ("só story", "story mesmo", "tem que ser Reel"): não sugere nada. */
+/** O dono já cravou o formato ("só Reel", "Reel mesmo", "tem que ser carrossel"): não sugere nada. */
 export function insistsOnFormat(text: string, formato: string): boolean {
   if (!isPedidoFormato(formato)) return false;
   const t = text.toLowerCase();
@@ -314,11 +296,11 @@ export function insistsOnFormat(text: string, formato: string): boolean {
 // ---------- F13 · pedido com o personagem do Estúdio ----------
 
 /**
- * Formato de um pedido com o personagem (ele só aparece em Reel): sem formato, Reel ou story → Reel, sem
+ * Formato de um pedido com o personagem (ele só aparece em Reel): sem formato ou Reel → Reel, sem
  * perguntar de novo; carrossel/post → mantém o pedido e o cartão avisa que o personagem fica de fora.
  */
 export function characterFormat(formato: string | undefined): { format: "reel"; aviso?: undefined } | { format?: undefined; aviso: string } {
-  if (!formato || formato === "reel" || formato === "story") return { format: "reel" };
+  if (!formato || formato === "reel") return { format: "reel" };
   const nome = formato === "carrossel" ? "carrossel" : "post de foto";
   return {
     aviso: `O personagem só aparece no Reel: no ${nome} ele fica de fora. Quer que eu faça um Reel com ele? É só dizer “faz Reel”.`,

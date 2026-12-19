@@ -62,6 +62,31 @@ export const postSourceValidator = v.union(
   v.object({ kind: v.literal("nutricao"), etapa: etapaValidator }),
 );
 
+/** A publicação de um story (convex/stories.ts): a mesma para o que acompanha um post e para o avulso. */
+export const storyValidator = v.object({
+  status: v.union(
+    v.literal("aprovado"),
+    v.literal("esperando"),
+    v.literal("publicando"),
+    v.literal("publicado"),
+    v.literal("nao"),
+    v.literal("dispensado"),
+    v.literal("erro"),
+  ),
+  at: v.optional(v.number()),
+  motivo: v.optional(v.string()),
+  tries: v.optional(v.number()),
+  startedAt: v.optional(v.number()),
+  // Envio criado no Instagram ANTES de publicar: uma nova tentativa confere este, sem duplicar o story.
+  creationId: v.optional(v.string()),
+  creationAt: v.optional(v.number()),
+  image: v.optional(v.id("_storage")),
+  // Pedido pelo terminal, só na conta da equipe (stories.testNow).
+  teste: v.optional(v.boolean()),
+  mediaId: v.optional(v.string()),
+  publishedAt: v.optional(v.number()),
+});
+
 export default defineSchema({
   // Convex Auth: users, sessões, contas, códigos de verificação, refresh tokens e rate limit.
   ...authTables,
@@ -522,31 +547,7 @@ export default defineSchema({
       }),
     ),
     // Story que acompanha o post (convex/stories.ts). Só existe se o dono aprovou vendo que sairia também um story.
-    story: v.optional(
-      v.object({
-        status: v.union(
-          v.literal("aprovado"),
-          v.literal("esperando"),
-          v.literal("publicando"),
-          v.literal("publicado"),
-          v.literal("nao"),
-          v.literal("dispensado"),
-          v.literal("erro"),
-        ),
-        at: v.optional(v.number()),
-        motivo: v.optional(v.string()),
-        tries: v.optional(v.number()),
-        startedAt: v.optional(v.number()),
-        // Envio criado no Instagram ANTES de publicar: uma nova tentativa confere este, sem duplicar o story.
-        creationId: v.optional(v.string()),
-        creationAt: v.optional(v.number()),
-        image: v.optional(v.id("_storage")),
-        // Pedido pelo terminal, só na conta da equipe (stories.testNow).
-        teste: v.optional(v.boolean()),
-        mediaId: v.optional(v.string()),
-        publishedAt: v.optional(v.number()),
-      }),
-    ),
+    story: v.optional(storyValidator),
     // O que a última prévia no canal mostrou junto com a linha do story (lib/shownKey): o "pode" escrito vale para ela.
     storyShown: v.optional(v.string()),
     // P1: o dono escolheu QUANDO publicar (agora, horário sugerido ou um horário dele) pelo chat, canal ou site.
@@ -809,6 +810,8 @@ export default defineSchema({
     scheduleFlow: v.optional(v.object({ postId: v.id("posts"), messageId: v.id("chatMessages"), expiresAt: v.number() })),
     // O dono tocou em "Quero mudar": a próxima mensagem é, em princípio, a mudança deste post.
     editFlow: v.optional(v.object({ postId: v.id("posts"), expiresAt: v.number() })),
+    // O mesmo, para um story avulso.
+    storyFlow: v.optional(v.object({ storyId: v.id("stories"), expiresAt: v.number() })),
     // Demo: todo visitante entra com a MESMA conta (lib/demo-login). A conversa web fica presa à sessão de
     // login (authSessions) de quem a abriu, para um visitante não ver nem escrever na conversa de outro.
     webSessionId: v.optional(v.id("authSessions")),
@@ -895,8 +898,76 @@ export default defineSchema({
     editedPostId: v.optional(v.id("posts")),
     // posts.editedAt desta resposta: "pode" escrito só aprova se o post não mudou depois dela.
     editedPostAt: v.optional(v.number()),
+    // Prévia de um story avulso (e a versão mostrada): a tela e o canal põem a arte e os botões junto.
+    story: v.optional(v.object({ id: v.id("stories"), versao: v.number() })),
     createdAt: v.number(),
   }).index("by_thread", ["threadId", "createdAt"]),
+
+  // Story pedido pelo dono, sem post junto (convex/storiesAvulsos.ts). Tabela própria: posts continua sendo só posts,
+  // então métricas, rodízio, cadência, limites e agenda de posts não enxergam nada daqui.
+  stories: defineTable({
+    businessId: v.id("businesses"),
+    // Quem pediu; e, quando é visitante da demo, o dono privado da linha (igual a posts.createdByUserId).
+    askedBy: v.id("users"),
+    createdByUserId: v.optional(v.id("users")),
+    etapa: v.union(
+      v.literal("montando"),
+      v.literal("aprovacao"),
+      v.literal("aprovado"),
+      // Sem Instagram conectado: a arte fica com o dono, que posta.
+      v.literal("entregue"),
+      v.literal("cancelado"),
+      v.literal("falhou"),
+    ),
+    // Nas palavras de quem pediu. Pedido de mudança entra em `mudanca` só até a arte nova ficar pronta.
+    pedido: v.string(),
+    mudanca: v.optional(v.string()),
+    titulo: v.string(),
+    frase: v.optional(v.string()),
+    apoio: v.optional(v.string()),
+    // O dono escreveu a frase (não é trocada pela IA) ou pediu a foto sem nada escrito.
+    fraseDoDono: v.optional(v.boolean()),
+    semTexto: v.optional(v.boolean()),
+    mediaId: v.optional(v.id("media")),
+    mediaEscolhida: v.optional(v.boolean()),
+    // Fotos já mostradas neste pedido: "outra foto" não repete.
+    mediaVistas: v.optional(v.array(v.id("media"))),
+    // Story de um post que já saiu.
+    postId: v.optional(v.id("posts")),
+    video: v.optional(v.object({ segundos: v.optional(v.number()) })),
+    arte: v.optional(v.object({ composicao: v.string(), semente: v.number() })),
+    image: v.optional(v.id("_storage")),
+    // Sobe a cada mudança: o botão de uma prévia antiga não aprova a arte nova.
+    versao: v.number(),
+    // O que a arte que está pronta mostra, enquanto uma mudança é montada: se ela falhar, volta a valer.
+    antes: v.optional(
+      v.object({
+        frase: v.optional(v.string()),
+        apoio: v.optional(v.string()),
+        semTexto: v.optional(v.boolean()),
+        fraseDoDono: v.optional(v.boolean()),
+        mediaId: v.optional(v.id("media")),
+        mediaEscolhida: v.optional(v.boolean()),
+        postId: v.optional(v.id("posts")),
+        arte: v.optional(v.object({ composicao: v.string(), semente: v.number() })),
+      }),
+    ),
+    // Hora que o dono pediu (0 = assim que aprovar); sem ela, vale a sugestão mostrada na prévia.
+    quando: v.optional(v.number()),
+    proposta: v.optional(v.object({ quando: v.union(v.literal("agora"), v.literal("depois"), v.literal("nao")), at: v.optional(v.number()), motivo: v.string() })),
+    // Recado da montagem para a prévia ("deixei de fora…").
+    nota: v.optional(v.string()),
+    erro: v.optional(v.string()),
+    approvedAt: v.optional(v.number()),
+    story: v.optional(storyValidator),
+    // Conversa de onde veio o pedido: prévia e avisos voltam para ela.
+    threadId: v.optional(v.id("chatThreads")),
+    channel: v.optional(v.union(v.literal("web"), v.literal("whatsapp"), v.literal("telegram"))),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_business", ["businessId", "createdAt"])
+    .index("by_business_approved", ["businessId", "approvedAt"]),
 
   // Trabalho assíncrono disparado por uma confirmação no copiloto (Nina, agente, coleta, Vera): liga o
   // pedido à conversa para o resultado (ou a falha) voltar como mensagem do assistente, e responde

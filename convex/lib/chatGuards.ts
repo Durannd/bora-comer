@@ -272,7 +272,7 @@ const FORMAT_PLAIN: Record<string, string> = {
   foto: "post de foto é uma foto só, com a legenda",
   post: "post de foto é uma foto só, com a legenda",
 };
-const FORMAT_LABEL: Record<string, string> = { reel: "Reel", carrossel: "carrossel", foto: "post de foto", post: "post de foto", story: "story" };
+const FORMAT_LABEL: Record<string, string> = { reel: "Reel", carrossel: "carrossel", foto: "post de foto", post: "post de foto" };
 
 /** A 2ª (e última) vez da pergunta: simples, com a sugestão da Nina e os botões. */
 export function formatReaskText(c: { recomendado: string; pedido: string }, why: "confuso" | "publicar"): string {

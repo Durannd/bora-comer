@@ -132,6 +132,7 @@ async function setup() {
       recommendations: [{ title: "Responder dúvidas no FAQ", detail: "", owner: "nina", impact: 1, effort: 1 }],
       createdAt: now,
     });
+    await ctx.db.insert("stories", { businessId, askedBy: owner, etapa: "aprovacao", pedido: "story do smash", titulo: "Smash", versao: 1, createdAt: now, updatedAt: now });
     const win = { from: now, to: now, reviews: 0, mentions: 0, complaints: 0 };
     const workOrderId = await ctx.db.insert("workOrders", {
       businessId,
@@ -228,8 +229,12 @@ function modelArgs(ids: Ids): Record<string, Array<Record<string, unknown>>> {
       { tema: "noite de tecnologia", formato: "reel" },
       { tendencia_id: ids.trendId, formato: "carrossel", objetivo: "venda", com_personagem: true },
       { formato: "post", fotos: `${ids.mediaId}` },
-      { formato: "story", fotos: "as fotos do balcão" },
+      { formato: "post", fotos: "as fotos do balcão" },
     ],
+    criar_story: [{ pedido: "story do smash" }, { pedido: "story", foto: `${ids.mediaId}`, texto: "Hoje tem smash" }],
+    mudar_story: [{ instrucao: "mais animado" }, { foto: "outra", tirar_complemento: true }],
+    aprovar_story: [{}],
+    cancelar_story: [{}],
     registrar_no_diario: [{ texto: "Acabou a costela" }],
     rodar_agente: [{ agente: "lia" }],
     adicionar_conhecimento: [{ tipo: "fato", texto: "Abre às 18h" }],

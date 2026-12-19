@@ -19,13 +19,13 @@ export const NOS_DOIS_PLANOS = [
 
 /**
  * Recursos e limites por plano: `false` = não tem, número = teto por mês (`posts_semana`: por semana). O que não
- * está na lista vale sem restrição. `posts` e `reels` contam o que o dono aprovou; `posts_criados` é só a trava
- * contra criar sem parar.
+ * está na lista vale sem restrição. `posts` e `reels` contam o que o dono aprovou; `stories`, só os avulsos (o que
+ * acompanha um post não conta). `posts_criados` e `stories_criados` são só a trava contra criar sem parar.
  */
-export type Recurso = "posts" | "reels" | "posts_criados" | "posts_semana" | "mensagens" | "personagem";
+export type Recurso = "posts" | "reels" | "posts_criados" | "posts_semana" | "stories" | "stories_criados" | "mensagens" | "personagem";
 const REGRAS: Record<Plano, Partial<Record<Recurso, boolean | number>>> = {
-  basico: { posts: 5, posts_criados: 15, posts_semana: 1, mensagens: 200, personagem: false },
-  premium: { posts: 24, reels: 12, posts_criados: 72, posts_semana: 3, mensagens: 600 },
+  basico: { posts: 5, posts_criados: 15, posts_semana: 1, stories: 10, stories_criados: 30, mensagens: 200, personagem: false },
+  premium: { posts: 24, reels: 12, posts_criados: 72, posts_semana: 3, stories: 30, stories_criados: 90, mensagens: 600 },
 };
 
 /** O que muda de um plano para o outro, com os números das regras. */
@@ -34,6 +34,7 @@ export function itensDoPlano(plano: Plano): string[] {
   return [
     `${r.posts} posts por mês${r.reels ? `, até ${r.reels} deles em vídeo` : ""}`,
     r.posts_semana === 1 ? "1 post por semana preparado sozinho" : `${r.posts_semana} posts por semana preparados sozinhos`,
+    `${r.stories} stories avulsos por mês, além dos que acompanham seus posts`,
     `${r.mensagens} mensagens por mês com o Ravi`,
     ...(r.personagem === false ? [] : ["Personagem do seu negócio, com voz, nos vídeos"]),
   ];

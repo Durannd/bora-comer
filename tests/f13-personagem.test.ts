@@ -32,7 +32,7 @@ describe("tema: nome do negócio, personagens e verbos de apresentação não s�
 
 describe("formato com personagem", () => {
   it("sem formato, Reel ou story → Reel, sem pergunta", () => {
-    for (const f of [undefined, "reel", "story"]) expect(characterFormat(f)).toEqual({ format: "reel" });
+    for (const f of [undefined, "reel"]) expect(characterFormat(f)).toEqual({ format: "reel" });
     expect(skipsFormatQuestion({ com_personagem: true })).toBe(true);
     expect(skipsFormatQuestion({ formato: "reel" })).toBe(false);
   });

@@ -115,6 +115,12 @@ const CLASSIFICATION: Record<string, Access> = {
   "characters.analyzeSelfie": "conteudo_criar",
   "portraitsNode.generate": "conteudo_criar",
   // I2: imagem com IA (melhorar foto real e arte de fundo): orçamento + teto do dia; quota é só leitura.
+  "storiesAvulsos.list": "read", // só os stories que quem pede pode ver (visibleToViewer)
+  "storiesAvulsos.one": "read",
+  "storiesAvulsos.ask": "conteudo_criar",
+  "storiesAvulsos.change": "conteudo_criar", // já aprovado: o handler exige conteudo_publicar
+  "storiesAvulsos.approve": "conteudo_publicar",
+  "storiesAvulsos.cancel": "conteudo_publicar",
   "imageAi.enhance": "conteudo_criar",
   "imageAi.generateArt": "conteudo_criar",
   "imageAi.quota": "read",

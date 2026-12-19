@@ -44,6 +44,7 @@ export type Route =
   | { type: "post_decision"; postId: string; decision: "aprovar_post" | "rejeitar_post"; seen?: string; story?: boolean }
   | { type: "block_action"; postId: string; action: BlockButton; seen?: string }
   | { type: "approval_choice"; messageId: string; choice: "agora" | "sugerido" | "agendar" }
+  | { type: "story"; storyId: string; decision: "aprovar_story" | "mudar_story" | "cancelar_story"; versao: number }
   | { type: "edit_post"; postId: string }
   | { type: "preview_post"; postId: string }
   | { type: "edit_more" }
@@ -85,6 +86,8 @@ export function routeEvent(event: Pick<InboundEvent, "kind" | "payload">, who: {
     return { type: "post_decision", postId: action.postId, decision: "aprovar_post", story: true, ...(action.seen ? { seen: action.seen } : {}) };
   if (action?.kind === "aprovar_post" || action?.kind === "rejeitar_post")
     return { type: "post_decision", postId: action.postId, decision: action.kind, ...("seen" in action ? { seen: action.seen } : {}) };
+  if (action?.kind === "aprovar_story" || action?.kind === "mudar_story" || action?.kind === "cancelar_story")
+    return { type: "story", storyId: action.storyId, decision: action.kind, versao: Number(action.seen) };
   if (action?.kind === "editar_post") return { type: "edit_post", postId: action.postId };
   if (action?.kind === "mudar_mais") return { type: "edit_more" };
   if (action && action.kind in BLOCK_ACTION) return { type: "block_action", postId: (action as { postId: string }).postId, action: action.kind as BlockButton, ...("seen" in action ? { seen: action.seen } : {}) };
@@ -93,7 +96,7 @@ export function routeEvent(event: Pick<InboundEvent, "kind" | "payload">, who: {
   if (!who.hasCurrent) return { type: "no_current" };
   // QA-T6: "Ver prévia" precisa do negócio atual (a prévia vai pelo canal de quem tocou).
   if (action?.kind === "ver_previa") return { type: "preview_post", postId: action.postId };
-  // S1: "Fazer carrossel" / "Manter story" é uma resposta em texto ao copiloto (ele lê a sugestão guardada).
+  // S1: "Fazer carrossel" / "Manter Reel" é uma resposta em texto ao copiloto (ele lê a sugestão guardada).
   if (action?.kind === "formato_fazer" || action?.kind === "formato_manter")
     return { type: "text", text: formatChoiceText(action.kind, action.format) };
   // QA-T4: botão de sugestão = o texto dela como mensagem do dono (mesmo fluxo e mesmas travas).
@@ -116,7 +119,7 @@ export function routeEvent(event: Pick<InboundEvent, "kind" | "payload">, who: {
 }
 
 // S1: nome do formato nos botões e no texto que o clique vira.
-const FORMAT_BUTTON_NAME: Record<string, string> = { reel: "Reel", carrossel: "carrossel", foto: "post de foto", post: "post", story: "story" };
+const FORMAT_BUTTON_NAME: Record<string, string> = { reel: "Reel", carrossel: "carrossel", foto: "post de foto", post: "post" };
 export const formatChoiceText = (kind: "formato_fazer" | "formato_manter", format: string) =>
   `${kind === "formato_fazer" ? "Fazer" : "Manter"} ${FORMAT_BUTTON_NAME[format] ?? format}`;
 
@@ -558,6 +561,16 @@ export function previewMessages(p: PreviewData, postId: string, link: string, pr
 // ---------- Negócio real: prévia curta, post pronto e edição pela conversa ----------
 
 export const EDIT_ASK_TEXT = "O que você quer mudar? Escreva do seu jeito.";
+export const STORY_ASK_TEXT = "O que você quer mudar no story: o texto, a foto ou a hora? Escreva do seu jeito.";
+/** Os botões da prévia de um story avulso. `versao`: a que está sendo mostrada (mudou, o botão velho não vale). */
+export const storyButtons = (storyId: string, versao: number, canPublish: boolean): OutButton[] => {
+  const seen = String(versao);
+  return [
+    ...(canPublish ? [{ id: replyId({ kind: "aprovar_story", storyId, seen }), title: "Pode" }] : []),
+    { id: replyId({ kind: "mudar_story", storyId, seen }), title: "Quero mudar" },
+    ...(canPublish ? [{ id: replyId({ kind: "cancelar_story", storyId, seen }), title: "Cancelar" }] : []),
+  ];
+};
 /** Os botões do pedido de aprovação do negócio real. Com story, dá para dispensar só ele neste post. */
 export const simplePostButtons = (postId: string, seen?: string, story = false): OutButton[] => [
   ...(story

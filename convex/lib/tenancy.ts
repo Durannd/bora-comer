@@ -64,7 +64,7 @@ export function isDemoUser(user: Pick<Doc<"users">, "isAnonymous" | "email">): b
 }
 
 /** Membership do usuário no negócio, ou null. Aplica a regra "demo só para sessão anônima e vice-versa". */
-export async function membershipOf(ctx: DbCtx, userId: Id<"users">, businessId: Id<"businesses">): Promise<Tenant | null> {
+export async function membershipOf(ctx: Pick<DbCtx, "db">, userId: Id<"users">, businessId: Id<"businesses">): Promise<Tenant | null> {
   const business = await ctx.db.get(businessId);
   if (!business) return null;
   const membership = await ctx.db

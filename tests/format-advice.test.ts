@@ -32,15 +32,15 @@ describe("recommendFormat (S1)", () => {
     expect(r.motivos.join(" ")).toMatch(/8 avaliações elogiam o sabor/);
   });
 
-  it("story com carrossel forte → sugere carrossel e diz no que o story vira (nunca cita Stories nos números)", () => {
-    const r = recommendFormat(strongCarrossel, { formato: "story" }, lib);
-    expect(r).toMatchObject({ recomendado: "carrossel", alternativaAoPedido: true, storyVira: "reel" });
+  it("Reel com carrossel forte → sugere carrossel (nunca cita Stories nos números)", () => {
+    const r = recommendFormat(strongCarrossel, { formato: "reel" }, lib);
+    expect(r).toMatchObject({ recomendado: "carrossel", alternativaAoPedido: true });
     expect(r.motivos.join(" ")).not.toMatch(/stor/i);
-    const text = suggestionText(r, { formato: "story", tema: "story do smash" });
+    const text = suggestionText(r, { formato: "reel", tema: "reel do smash" });
     expect(text).toMatch(/Um carrossel de “smash” costuma/);
-    expect(text).toMatch(/^Faço sim! Story sozinho eu ainda não faço/);
+    expect(text).toMatch(/^Posso fazer o Reel, sim!/);
     expect(text).toMatch(/Qual prefere\?$/);
-    expect(choiceButtons({ pedido: "story", recomendado: r.recomendado })).toEqual(["Fazer carrossel", "Manter story"]);
+    expect(choiceButtons({ pedido: "reel", recomendado: r.recomendado })).toEqual(["Fazer carrossel", "Manter Reel"]);
   });
 
   it("dados fracos (diferença pequena, poucos posts) → não sugere", () => {
@@ -118,7 +118,6 @@ describe("recommendFormat (S1)", () => {
     const asked = recommendFormat(v, { formato: "reel" }, noVideo);
     expect(asked.recomendado).not.toBe("reel");
     expect(asked.alternativaAoPedido).toBeUndefined();
-    expect(recommendFormat(empty, { formato: "story" }, noVideo).storyVira).toBe("foto");
   });
 
   it("sem formato pedido → nunca é alternativa", () => {
@@ -127,20 +126,20 @@ describe("recommendFormat (S1)", () => {
 });
 
 describe("resposta à sugestão e insistência (S1)", () => {
-  const c = { pedido: "story" as const, recomendado: "carrossel" as const };
+  const c = { pedido: "reel" as const, recomendado: "carrossel" as const };
   it.each([
     ["Fazer carrossel", "recomendado"],
     ["pode ser carrossel", "recomendado"],
     ["1", "recomendado"],
-    ["faz o carrossel em vez do story", "recomendado"],
-    ["Manter story", "pedido"],
+    ["faz o carrossel em vez do Reel", "recomendado"],
+    ["Manter Reel", "pedido"],
     ["mantém", "pedido"],
     ["2", "pedido"],
-    ["não, quero story", "pedido"],
+    ["não, quero Reel", "pedido"],
     ["não quero carrossel", "pedido"],
     ["sim", null],
     ["faz um carrossel do brunch", null],
-    ["quero um story do brunch", null],
+    ["quero um Reel do brunch", null],
     ["pode ser carrossel com as fotos de ontem", null],
     ["e as avaliações de ontem?", null],
   ])("%s → %s", (text, want) => {
@@ -148,13 +147,13 @@ describe("resposta à sugestão e insistência (S1)", () => {
   });
 
   it.each([
-    ["faz um story do smash", false],
-    ["quero story mesmo", true],
-    ["só story", true],
-    ["faz só um story do smash", true],
-    ["tem que ser Reel", true],
+    ["faz um Reel do smash", false],
+    ["quero Reel mesmo", true],
+    ["só Reel", true],
+    ["faz só um Reel do smash", true],
+    ["tem que ser carrossel", true],
   ])("insiste? %s → %s", (text, want) => {
-    const formato = /reel/i.test(text) ? "reel" : "story";
+    const formato = /carrossel/i.test(text) ? "carrossel" : "reel";
     expect(insistsOnFormat(text, formato)).toBe(want);
   });
 });
@@ -163,10 +162,10 @@ describe("botões da sugestão no canal (S1)", () => {
   it("a pergunta leva os botões Fazer/Manter, e o clique vira o texto da escolha", () => {
     const out = replyMessages(
       {
-        content: "Posso fazer o story, sim! Qual prefere?",
+        content: "Posso fazer o Reel, sim! Qual prefere?",
         status: "ok",
         pending: null,
-        formatChoice: { pedido: "story", recomendado: "carrossel" },
+        formatChoice: { pedido: "reel", recomendado: "carrossel" },
       },
       "m1",
       "telegram",
@@ -175,10 +174,10 @@ describe("botões da sugestão no canal (S1)", () => {
     const msg = out[0];
     if (msg.kind !== "buttons") throw new Error("sem botões");
     expect(msg.body).toMatch(/Qual prefere/);
-    expect(msg.buttons.map((b) => b.title)).toEqual(["Fazer carrossel", "Manter story"]);
+    expect(msg.buttons.map((b) => b.title)).toEqual(["Fazer carrossel", "Manter Reel"]);
     const route = routeEvent({ kind: "button", payload: { replyId: msg.buttons[1].id } }, { candidates: 1, hasCurrent: true });
-    expect(route).toEqual({ type: "text", text: "Manter story" });
-    expect(parseFormatChoice("Manter story", { pedido: "story", recomendado: "carrossel" })).toBe("pedido");
+    expect(route).toEqual({ type: "text", text: "Manter Reel" });
+    expect(parseFormatChoice("Manter Reel", { pedido: "reel", recomendado: "carrossel" })).toBe("pedido");
     expect(routeEvent({ kind: "button", payload: { replyId: "fz:hack" } }, { candidates: 1, hasCurrent: true })).toEqual({
       type: "stale_button",
     });

@@ -96,6 +96,7 @@ export function autoPublishFrom(autonomy: Autonomy, previous?: boolean): boolean
 /** Nunca executam sozinhas, seja qual for a autonomia (irreversíveis ou configuração). */
 export const NEVER_AUTO = new Set([
   "publicar_agora",
+  "aprovar_story",
   "convidar_pessoa",
   "definir_autonomia",
   "ajustar_avisos",
@@ -109,8 +110,9 @@ export const NEVER_AUTO = new Set([
   "criar_checkout",
   "configurar_loja",
 ]);
-/** Só mudam a memória do próprio copiloto: executam direto e avisam. */
-export const ALWAYS_AUTO = new Set(["lembrar_preferencia"]);
+/** Executam direto e avisam: a memória do próprio copiloto e o story avulso, que só sai depois do OK na prévia. */
+export const STORY_TOOLS = new Set(["criar_story", "mudar_story", "cancelar_story"]);
+export const ALWAYS_AUTO = new Set(["lembrar_preferencia", ...STORY_TOOLS]);
 
 /** Irreversível: a confirmação repete o resumo e pede um segundo toque. */
 export function isIrreversible(tool: string, args: Record<string, unknown>): boolean {

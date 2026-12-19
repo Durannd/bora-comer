@@ -44,6 +44,9 @@ import {
   BUSINESS_NOT_FOUND,
   businessListMessage,
   captionQuestion,
+  storyButtons,
+  noDash,
+  STORY_ASK_TEXT,
   confirmMessages,
   doneText,
   EDIT_ASK_TEXT,
@@ -81,7 +84,7 @@ import {
   LIMITS,
   PROVIDERS,
   type InboundEvent,
-  type OutMsg,
+  type OutMsg, type OutButton,
   type Provider,
   type SendResult,
 } from "./lib/messaging/types";
@@ -113,6 +116,7 @@ import {
   suggestedSlot,
 } from "./posts";
 import { storyOffer } from "./stories";
+import { aprovarStory, cancelarStory, estadoDoStory, midiaDoStory } from "./storiesAvulsos";
 
 type DbCtx = QueryCtx | MutationCtx;
 
@@ -874,8 +878,52 @@ export const askPostEdit = internalMutation({
       (await activeThreadFor(ctx, post.businessId, tenant.userId, now, scope))?._id ??
       (await openThread(ctx, { businessId: post.businessId, userId: tenant.userId, title: "Mudar o post", channel: provider, now, tgUserId: scope }));
     await ctx.db.insert("chatMessages", { threadId, role: "assistant", content: `*“${post.title}”*: ${EDIT_ASK_TEXT}`, status: "ok", createdAt: now, channel: provider });
-    await ctx.db.patch(threadId, { updatedAt: now, editFlow: { postId: post._id, expiresAt: now + EDIT_FLOW_MS }, scheduleFlow: undefined });
+    await ctx.db.patch(threadId, { updatedAt: now, editFlow: { postId: post._id, expiresAt: now + EDIT_FLOW_MS }, storyFlow: undefined, scheduleFlow: undefined });
     return EDIT_ASK_TEXT;
+  },
+});
+
+/** Botões da prévia de um story avulso, no negócio real e na demo. */
+export const storyDecision = internalMutation({
+  args: {
+    provider: providerValidator,
+    address: v.string(),
+    storyId: v.string(),
+    decision: v.union(v.literal("aprovar_story"), v.literal("mudar_story"), v.literal("cancelar_story")),
+    versao: v.number(),
+  },
+  handler: async (ctx, { provider, address, storyId, decision, versao }): Promise<string> => {
+    const id = ctx.db.normalizeId("stories", storyId);
+    const story = id ? await ctx.db.get(id) : null;
+    if (!story) throw new ConvexError("Não achei esse story.");
+    const session = await sessionOf(ctx, provider, address);
+    const tenant = await requireChannelTenant(
+      ctx,
+      provider,
+      address,
+      { businessId: story.businessId, userId: session?.businessId === story.businessId ? session.userId : undefined },
+      decision === "mudar_story" ? "conteudo_criar" : "conteudo_publicar",
+    );
+    if (!visibleToViewer(story.createdByUserId, tenant.userId)) throw new ConvexError("Não achei esse story.");
+    // Demo: vários Telegrams na mesma conta. O botão só vale para quem recebeu a prévia.
+    const origem = story.threadId ? await ctx.db.get(story.threadId) : null;
+    const scope = threadScope(tenant, provider, address);
+    if (scope && origem?.tgUserId && origem.tgUserId !== scope) throw new ConvexError("Não achei esse story.");
+    const now = Date.now();
+    const threadId =
+      (await activeThreadFor(ctx, story.businessId, tenant.userId, now, scope))?._id ??
+      (await openThread(ctx, { businessId: story.businessId, userId: tenant.userId, title: "Story", channel: provider, now, tgUserId: scope }));
+    const mudar = decision === "mudar_story" && (story.etapa === "aprovacao" || story.story?.status === "esperando");
+    const text = mudar
+      ? STORY_ASK_TEXT
+      : decision === "aprovar_story"
+        ? await aprovarStory(ctx, tenant, story, { versao })
+        : decision === "cancelar_story"
+          ? await cancelarStory(ctx, story)
+          : estadoDoStory(story);
+    await ctx.db.insert("chatMessages", { threadId, role: "assistant", content: text, status: "ok", createdAt: now, channel: provider });
+    await ctx.db.patch(threadId, { updatedAt: now, scheduleFlow: undefined, editFlow: undefined, storyFlow: mudar ? { storyId: story._id, expiresAt: now + EDIT_FLOW_MS } : undefined });
+    return text;
   },
 });
 
@@ -1220,6 +1268,12 @@ export const processInbound = internalAction({
           // QA-T6: "Mudar mais": o que dá para mudar pela conversa (a próxima mensagem dele é o pedido).
           await reply({ kind: "text", text: EDIT_MORE_TEXT });
           return;
+        case "story": {
+          const out = await ctx.runMutation(internal.messaging.storyDecision, { provider, address, storyId: route.storyId, decision: route.decision, versao: route.versao });
+          if (route.decision !== "mudar_story") await io.retire?.(ctx, [route.storyId]);
+          await reply({ kind: "text", text: out });
+          return;
+        }
         case "edit_post": {
           const ask = await ctx.runMutation(internal.messaging.askPostEdit, { provider, address, postId: route.postId });
           if (ask) {
@@ -1401,6 +1455,8 @@ export const replyContext = internalQuery({
     resendPostId: Id<"posts"> | null;
     simple: boolean;
     postChoices: Array<{ postId: string; title: string; seen: string }>;
+    /** A mensagem é a prévia de um story avulso que ainda espera o OK: vai com a arte e os botões. */
+    story: { id: Id<"stories">; kind: "image" | "video"; link: string; buttons: OutButton[] } | null;
     businessId: Id<"businesses">;
     userId: Id<"users">;
   } | null> => {
@@ -1474,11 +1530,20 @@ export const replyContext = internalQuery({
         const shown = shownInText(msg.content, posts.map((p) => ({ id: p._id, title: p.title })));
         return shown.length >= 1 && shown.length <= 3 ? shown.map((x) => ({ postId: x.id, title: x.title, seen: shownKey(posts.find((p) => p._id === x.id)!) })) : [];
       })(),
+      story: msg.story ? await storyPreview(ctx, msg.story, thread) : null,
       businessId: thread.businessId,
       userId: thread.userId,
     };
   },
 });
+
+async function storyPreview(ctx: QueryCtx, shown: { id: Id<"stories">; versao: number }, thread: Doc<"chatThreads">) {
+  const story = await ctx.db.get(shown.id);
+  const media = story && story.etapa === "aprovacao" && story.versao === shown.versao ? await midiaDoStory(ctx, story) : null;
+  if (!media) return null;
+  const tenant = await membershipOf(ctx, thread.userId!, thread.businessId);
+  return { id: shown.id, ...media, buttons: storyButtons(shown.id, shown.versao, Boolean(tenant && can(tenant.role, "conteudo_publicar"))) };
+}
 
 export const deliverReply = internalAction({
   // previewPostId: retorno de um pedido do copiloto (a Nina terminou) — o texto e, logo depois, a prévia.
@@ -1493,7 +1558,13 @@ export const deliverReply = internalAction({
     // QA-T4: "posta o X" com o post barrado pela trava: no lugar das 3 saídas em texto (sem botão), o
     // cartão do bloqueio com os 3 botões. Já avisado a esta conta: segue o texto do modelo.
     const block: OutMsg[] | null = data.pending ? null : await ctx.runMutation(internal.messaging.blockCardForReply, { messageId });
-    const messages = block?.length ? block : replyMessages(data, messageId, data.provider);
+    const messages: OutMsg[] = block?.length
+      ? block
+      : data.story
+        ? [{ kind: data.story.kind, link: data.story.link, caption: noDash(toWhatsappText(data.content)), buttons: data.story.buttons }]
+        : replyMessages(data, messageId, data.provider);
+    // A prévia de antes deste story perde os botões.
+    if (data.story) await io.retire?.(ctx, [data.story.id]);
     // T9: aviso de texto simples + prévia: o texto vai DENTRO da prévia (uma mensagem por evento). Se a
     // prévia não sair (sem canal, falha), o texto sai sozinho, como antes.
     const lead = previewPostId && messages.length === 1 && messages[0].kind === "text" ? messages[0].text : null;

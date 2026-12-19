@@ -358,7 +358,7 @@ describe("limites de cada plano", () => {
     const sexto = await naFila(s);
     await expect(aprovar(s, sexto)).rejects.toThrow(/5 posts por mês.*Dia 1º.*Premium são 24/);
     expect((await s.t.run((ctx) => ctx.db.get(sexto)))?.status).toBe("aprovacao");
-    expect(await s.como(s.ana).query(api.acesso.usoDoMes, { businessId: s.atelie })).toEqual({ posts: 5, limite: 5 });
+    expect(await s.como(s.ana).query(api.acesso.usoDoMes, { businessId: s.atelie })).toEqual({ posts: 5, limite: 5, stories: 0, limiteStories: 10 });
     expect((await s.t.query(internal.acesso.paraCriar, { businessId: s.atelie, reel: false })).semVaga).toMatch(/5 posts/);
     vi.setSystemTime(Date.parse("2027-01-01T00:10:00-03:00"));
     await aprovar(s, sexto);

@@ -60,6 +60,10 @@ const OWN_WAY: Record<string, string> = {
   mudar_estilo: "para voltar o estilo, me diga qual estilo você quer",
   publicar_agora: "esse post já foi para o Instagram; para tirar do ar, apague no app do Instagram",
   criar_rascunho_post: "a Nina já fez o post; se não quiser, é só me pedir para cancelar ele",
+  criar_story: "o story só sai com o seu OK; se não quiser, é só me pedir para cancelar ele",
+  mudar_story: "para voltar uma mudança no story, me diga como você quer que fique",
+  aprovar_story: "para o story não sair, me peça para cancelar ele",
+  cancelar_story: "o story foi cancelado; me peça de novo que eu faço outro",
   criar_oferta: "para tirar a oferta, me diga que ela acabou; o post você cancela à parte",
 };
 

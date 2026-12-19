@@ -233,10 +233,12 @@ export type ReplyAction =
   | { kind: "aprovar_post"; postId: string; seen?: string }
   // A prévia mostrou que sai também um story. Botão antigo (aprovar_post) nunca publica story.
   | { kind: "aprovar_com_story"; postId: string; seen?: string }
+  // Story avulso: `seen` é a versão mostrada na prévia.
+  | { kind: "aprovar_story" | "mudar_story" | "cancelar_story"; storyId: string; seen: string }
   | { kind: "editar_post" | "rejeitar_post"; postId: string }
   // QA-T6: depois de editar pela conversa: a prévia atualizada e "o que mais mudar".
   | { kind: "ver_previa" | "mudar_mais"; postId: string }
-  // S1: resposta à sugestão de formato (o id é o próprio formato: vira o texto "Fazer carrossel"/"Manter story").
+  // S1: resposta à sugestão de formato (o id é o próprio formato: vira o texto "Fazer carrossel"/"Manter Reel").
   | { kind: "formato_fazer" | "formato_manter"; format: string }
   // QA-F1: saídas do post bloqueado pela trava anti-promessa.
   | { kind: "oferta_post"; postId: string; seen?: string }
@@ -254,6 +256,9 @@ const PREFIX: Record<ReplyAction["kind"], string> = {
   negocio: "biz",
   aprovar_post: "pub",
   aprovar_com_story: "pubs",
+  aprovar_story: "stok",
+  mudar_story: "sted",
+  cancelar_story: "stno",
   editar_post: "edit",
   rejeitar_post: "rej",
   formato_fazer: "fz",
@@ -266,7 +271,7 @@ const PREFIX: Record<ReplyAction["kind"], string> = {
   ver_previa: "prv",
   mudar_mais: "mais",
 };
-const FORMAT_IDS = ["reel", "carrossel", "foto", "post", "story"];
+const FORMAT_IDS = ["reel", "carrossel", "foto", "post"];
 
 export function replyId(action: ReplyAction): string {
   const id =
@@ -278,7 +283,9 @@ export function replyId(action: ReplyAction): string {
           ? action.format
           : "key" in action
             ? action.key
-            : action.postId;
+            : "storyId" in action
+              ? action.storyId
+              : action.postId;
   // Prefixo + id (32) + valor (até 14): 51 bytes, dentro dos 64 do callback_data do Telegram.
   return `${PREFIX[action.kind]}:${id}${"seen" in action && action.seen ? `:${action.seen}` : ""}`;
 }
@@ -291,6 +298,7 @@ export function parseReplyId(raw: string | undefined): ReplyAction | null {
   const kind = (Object.keys(PREFIX) as ReplyAction["kind"][]).find((k) => PREFIX[k] === prefix);
   if (!kind) return null;
   if (kind === "aprovar_post" || kind === "aprovar_com_story" || kind === "oferta_post") return { kind, postId: id, ...(seen ? { seen } : {}) };
+  if (kind === "aprovar_story" || kind === "mudar_story" || kind === "cancelar_story") return seen && /^\d+$/.test(seen) ? { kind, storyId: id, seen } : null;
   if (seen) return null;
   if (
     kind === "confirmar" ||

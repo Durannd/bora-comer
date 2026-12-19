@@ -32,6 +32,7 @@ const DO_GRUPO: Record<Exclude<Grupo, "completo">, readonly string[]> = {
     "adicionar_ao_plano", "marcar_acao_feita", "concorrentes", "insights", "seo_local", "economia_de_trabalho", "execucoes_agentes", "detalhe_post", "melhores_horarios",
   ],
   posts: [
+    "criar_story", "mudar_story", "aprovar_story", "cancelar_story",
     "criar_rascunho_post", "midias_biblioteca", "detalhe_post", "enviar_previa_whatsapp", "aprovar_post", "publicar_agora", "rejeitar_post", "reagendar_post",
     "editar_legenda", "editar_post", "mudar_formato", "refazer_cena", "refazer_video", "melhorar_foto", "gerar_arte", "mudar_estilo", "trocar_musica", "gerar_link_whatsapp",
     "melhores_horarios", "em_alta", "tendencias", "datas_do_calendario", "criar_oferta", "definir_autonomia",
@@ -47,7 +48,7 @@ const DO_GRUPO: Record<Exclude<Grupo, "completo">, readonly string[]> = {
 const SINAIS: Record<Exclude<Grupo, "completo">, RegExp> = {
   avaliacoes: /\b(?:avaliac\w*|reclam\w*|elogi\w*|estrelas?|minha nota|falando de mim|review\w*)\b/,
   numeros: /\b(?:seguidor\w*|alcance|metricas?|numeros?|resultado|cliques?|clicou|clicaram|chatgpt|gemini|perfil do google|pagespeed|seo|tempo de trabalho|vendeu com o link|mes passado|melhor que o outro)\b/,
-  posts: /\b(?:posts?|postar|posta|postagem|reels?|rils|carross\w*|carrocel|story|stories|legenda|hashtags?|slides?|capa|fotos?|video|galeria|musica|em alta|personagem|agendad\w*)\b/,
+  posts: /\b(?:posts?|postar|posta|postagem|reels?|rils|carross\w*|carrocel|(?:e|i)?stor(?:y|ie|i|ye)s?|legenda|hashtags?|slides?|capa|fotos?|video|galeria|musica|em alta|personagem|agendad\w*)\b/,
   casa: /\b(?:horario (?:da casa|de funcionamento)|horario ta salvo|fecho|fechamos|abro|abre|abrimos|endereco|telefone|politica de entrega|prazo de entrega|taxa de entrega|faz entrega|troca|cancelamento|cor principal|a cor|as cores|fontes?|logo|identidade|minha equipe|convida|resumo (?:todo dia|diario|as)|me avisa|avisos|pelo telegram|pelo zap|promo|promocao|oferta|cardapio|catalogo|checkout|estoque|vitrine|vender online|venda online|template|movimento)\b/,
 };
 /** Negação, condição ou ressalva: frase que o atalho de grupo pode ler ao contrário. Vai a lista completa. */

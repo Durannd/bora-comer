@@ -1,0 +1,229 @@
+// Arte 9:16 do story avulso: a foto manda e o texto é curto. Cinco composições, escolhidas pelo formato da foto, pelo
+// tamanho da frase e pelo que já saiu há pouco, com o estilo, as fontes e as cores da casa (lib/direcao, lib/arte).
+// Nada importante fica nas faixas que o Instagram cobre (STORY_SAFE). Puro.
+import { PAR_FONTES, type Fonte } from "./arte";
+import { direcaoPadrao, FOCO_PADRAO, misturar, ordenarEstilos, paletaDe, sorteio, type Enquadramento, type Estilo, type Foco, type ParId } from "./direcao";
+import { ASPECTS, type Layer, type Slide, type TextoEstilo } from "./slides";
+import { STORY_SAFE } from "./stories";
+
+export const COMPOSICOES = ["cheia", "moldura", "cor", "papel", "cartaz"] as const;
+export type Composicao = (typeof COMPOSICOES)[number];
+/** Id da foto dentro da arte (o endereço vai à parte, no pedido de render). */
+export const FOTO_ID = "foto";
+
+export type EntradaStory = {
+  frase: string;
+  apoio?: string;
+  foto: { w: number; h: number; foco?: Foco };
+  nicho: string;
+  cor?: string;
+  fonteCasa?: string;
+  semente: number;
+  /** Composições dos últimos stories, da mais nova para a mais antiga. */
+  recentes?: string[];
+  /** Mantém a composição quando só o texto ou a foto mudou (se ainda servir). */
+  manter?: string;
+};
+
+type Caixa = { x: number; y: number; w: number; h: number };
+const { top, bottom } = STORY_SAFE;
+const M = 0.08;
+const TELA = ASPECTS["9:16"].w / ASPECTS["9:16"].h;
+const CLARO = "#fffaf2";
+/** Frase que ainda vira letra de cartaz. */
+const CARTAZ_MAX = 26;
+
+/** Largura média de uma letra, em relação ao tamanho da fonte (com folga). */
+const LETRA = 0.56;
+
+/** Foto deitada na tela cheia perderia mais da metade: ela pede moldura ou meia tela. */
+const deitada = (f: { w: number; h: number }) => f.w / f.h > 0.95;
+
+function serve(c: Composicao, e: EntradaStory): boolean {
+  if (!e.frase) return c === "cheia" || c === "moldura";
+  if (c === "cheia") return !deitada(e.foto);
+  if (c === "cartaz") return e.frase.length <= CARTAZ_MAX;
+  return true;
+}
+
+export function escolherComposicao(e: EntradaStory): Composicao {
+  const opcoes = COMPOSICOES.filter((c) => serve(c, e));
+  const manter = opcoes.find((c) => c === e.manter);
+  if (manter) return manter;
+  // Sem texto, a foto em pé enche a tela e a deitada aparece inteira: não há o que variar.
+  if (!e.frase) return deitada(e.foto) ? "moldura" : "cheia";
+  const recentes = (e.recentes ?? []).slice(0, 2);
+  const novas = opcoes.filter((c) => !recentes.includes(c));
+  const lista = novas.length ? novas : opcoes;
+  return lista[Math.floor(sorteio(e.semente)() * lista.length)];
+}
+
+export function comporStory(e: EntradaStory): { slide: Slide; composicao: Composicao } {
+  const composicao = escolherComposicao(e);
+  const texto = [e.frase, e.apoio ?? ""].join(" ");
+  const estilo: Estilo = ordenarEstilos({ nicho: e.nicho, texto, semente: e.semente })[0].estilo;
+  const parId: ParId = direcaoPadrao({ estilo, motivo: "-", cenas: [], marca: e.cor, fonteCasa: e.fonteCasa, semente: e.semente }).fontes;
+  const f = PAR_FONTES[parId];
+  const p = paletaDe(estilo, e.cor ?? null, 0);
+  const veu = misturar(p.fundo2, "#0b0908", 0.82);
+  const lado = sorteio(e.semente + 1)() > 0.5;
+
+  const centro = (b: Caixa) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h });
+  const foto = (b: Caixa, modo: Enquadramento): Layer => ({ id: "", kind: "imagem", mediaId: FOTO_ID, ...centro(b), modo, ...(e.foto.foco ? { foco: e.foto.foco } : {}) });
+  const forma = (b: Caixa, fill: string, extra: object = {}): Layer => ({ id: "", kind: "forma", shape: "retangulo", ...centro(b), fill, ...extra });
+  const escrever = (text: string, b: Caixa, fonte: Fonte, color: string, o: { max: number; align?: "left" | "center" } & Omit<TextoEstilo, "familia" | "peso" | "h">): Layer => {
+    const { max, align = "left", ...estiloTexto } = o;
+    // Letra condensada tem acento alto: sem esta folga, o til encosta na linha de cima.
+    const folga = !estiloTexto.cartaz && /^(Anton|League Gothic|Oswald)$/.test(fonte.familia) ? { linha: 1.18 } : {};
+    return {
+      id: "",
+      kind: "texto",
+      text,
+      x: b.x + b.w / 2,
+      y: b.y + b.h / 2,
+      maxWidth: b.w,
+      size: max,
+      weight: 700,
+      color,
+      align,
+      estilo: { familia: fonte.familia, peso: fonte.peso, ...(fonte.italico ? { italico: true } : {}), ...(fonte.tracking ? { tracking: fonte.tracking } : {}), ...estiloTexto, ...folga, h: b.h },
+    };
+  };
+  /** Título e apoio empilhados numa caixa, colados em cima ou embaixo. */
+  const bloco = (b: Caixa, cor: string, corApoio: string, o: { max: number; base?: boolean }): Layer[] => {
+    const hApoio = e.apoio ? 0.062 : 0;
+    const vao = e.apoio ? 0.014 : 0;
+    // Frase curta não enche a caixa: o apoio encosta nela em vez de ficar solto lá embaixo.
+    const linhas = Math.ceil((e.frase.length * LETRA * o.max) / b.w);
+    const alturaUsada = Math.min(b.h - hApoio - vao, (linhas * 1.18 + 0.12) * o.max * TELA);
+    const titulo = o.base || !e.apoio ? { ...b, h: b.h - hApoio - vao } : { ...b, h: alturaUsada };
+    return [
+      escrever(e.frase, titulo, f.titulo, cor, { max: o.max, linha: 1, ancora: o.base ? "base" : "topo" }),
+      ...(e.apoio ? [escrever(e.apoio, { ...b, y: titulo.y + titulo.h + vao, h: hApoio }, f.corpo, corApoio, { max: 0.04, linha: 1.22, ancora: "topo" })] : []),
+    ];
+  };
+  /** Janela da foto na página: a em pé ocupa a largura da margem, a deitada vai de borda a borda. Perde pouco nas beiradas. */
+  const janela = (alturaMax: number): Caixa => {
+    const borda = deitada(e.foto) ? 0 : M;
+    const w = 1 - 2 * borda;
+    const natural = (w * TELA) / (e.foto.w / e.foto.h);
+    return { x: borda, y: 0, w, h: Math.min(alturaMax, deitada(e.foto) ? natural * 1.25 : natural) };
+  };
+
+  const desenhar: Record<Composicao, () => { bg: string; layers: Layer[] }> = {
+    // Foto na tela toda; a frase entra na faixa com menos assunto.
+    cheia: () => {
+      const assunto = e.foto.foco ?? FOCO_PADRAO;
+      const emCima = assunto.y > 1 - (assunto.y + assunto.h) + 0.08;
+      const caixa: Caixa = emCima ? { x: M, y: top + 0.005, w: 1 - 2 * M, h: 0.27 } : { x: M, y: bottom - 0.29, w: 1 - 2 * M, h: 0.28 };
+      return {
+        bg: veu,
+        layers: [
+          foto({ x: 0, y: 0, w: 1, h: 1 }, "inteiro"),
+          ...(e.frase
+            ? [
+                forma(emCima ? { x: 0, y: 0, w: 1, h: 0.7 } : { x: 0, y: 0.3, w: 1, h: 0.7 }, veu, { grad: emCima ? "cima" : "baixo", opacity: 0.95 }),
+                ...bloco(caixa, CLARO, CLARO, { max: 0.13, base: !emCima }),
+              ]
+            : []),
+        ],
+      };
+    },
+    // Página clara, foto inteira e a frase embaixo, como legenda de revista.
+    moldura: () => {
+      const util = bottom - top;
+      const texto = !e.frase ? 0 : e.apoio ? 0.235 : 0.185;
+      const j = janela(util - texto);
+      // Sobrou altura: o conjunto fica no meio da área livre.
+      const caixa = { ...j, y: top + (util - texto - j.h) / 2 };
+      const y = caixa.y + caixa.h + 0.028;
+      return {
+        bg: p.fundo,
+        layers: [
+          foto(caixa, "inteiro"),
+          ...(e.frase ? [forma({ x: M, y, w: 0.12, h: 0.004 }, p.destaque), ...bloco({ x: M, y: y + 0.018, w: 1 - 2 * M, h: texto - 0.046 }, p.tinta, p.tinta, { max: 0.115 })] : []),
+        ],
+      };
+    },
+    // A cor da casa na tela toda e a foto saindo pela borda.
+    cor: () => ({
+      bg: p.fundo2,
+      layers: [
+        ...bloco({ x: M, y: top + 0.01, w: 1 - 2 * M, h: 0.27 }, p.tinta2, p.tinta2, { max: 0.15, base: true }),
+        foto({ x: lado ? 0.12 : 0, y: 0.46, w: 0.88, h: deitada(e.foto) ? 0.38 : 0.46 }, "medio"),
+      ],
+    }),
+    // Foto grande e uma folha de papel que sobe por cima dela, com a frase.
+    papel: () => ({
+      bg: p.fundo,
+      layers: [
+        foto({ x: 0, y: 0, w: 1, h: 0.6 }, "medio"),
+        forma({ x: lado ? 0 : 0.1, y: 0.535, w: 0.9, h: 0.08 }, p.fundo),
+        ...bloco({ x: lado ? M : 0.1 + M * 0.75, y: 0.568, w: 1 - M - (lado ? M : 0.1 + M * 0.75), h: bottom - 0.568 }, p.tinta, p.tinta, { max: 0.12 }),
+      ],
+    }),
+    // Letra de cartaz: cada linha cresce até a margem.
+    cartaz: () => ({
+      bg: p.fundo2,
+      layers: [
+        foto({ x: 0, y: 0.46, w: 1, h: 0.54 }, "medio"),
+        escrever(e.frase, { x: M * 0.85, y: top + 0.005, w: 1 - M * 1.7, h: e.apoio ? 0.235 : 0.295 }, f.titulo, p.tinta2, { max: 0.34, linha: 1, alta: true, cartaz: true, ancora: "base" }),
+        ...(e.apoio ? [escrever(e.apoio, { x: M, y: 0.392, w: 1 - 2 * M, h: 0.05 }, f.corpo, p.tinta2, { max: 0.042, linha: 1.2, ancora: "meio" })] : []),
+      ],
+    }),
+  };
+  const { bg, layers } = desenhar[composicao]();
+  return {
+    composicao,
+    slide: { bg, arte: { estilo, par: parId, semente: e.semente, ...(e.cor ? { cor: e.cor } : {}) }, layers: layers.map((l, i) => ({ ...l, id: `s${i}` })) },
+  };
+}
+
+/** Largura e altura como a foto aparece (com o giro do celular), lidas do começo do arquivo JPEG, PNG ou WebP. */
+export function tamanhoDaImagem(b: Uint8Array): { w: number; h: number } | undefined {
+  if (b.length < 30) return undefined;
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  if (v.getUint32(0) === 0x89504e47) return { w: v.getUint32(16), h: v.getUint32(20) };
+  const letras = (i: number) => String.fromCharCode(b[i], b[i + 1], b[i + 2], b[i + 3]);
+  if (letras(0) === "RIFF" && letras(8) === "WEBP") {
+    const tipo = letras(12);
+    if (tipo === "VP8X") return { w: 1 + (b[24] | (b[25] << 8) | (b[26] << 16)), h: 1 + (b[27] | (b[28] << 8) | (b[29] << 16)) };
+    if (tipo === "VP8 ") return { w: v.getUint16(26, true) & 0x3fff, h: v.getUint16(28, true) & 0x3fff };
+    if (tipo === "VP8L") {
+      const n = v.getUint32(21, true);
+      return { w: 1 + (n & 0x3fff), h: 1 + ((n >> 14) & 0x3fff) };
+    }
+    return undefined;
+  }
+  if (v.getUint16(0) !== 0xffd8) return undefined;
+  let girada = false;
+  for (let i = 2; i + 9 < b.length; ) {
+    if (b[i] !== 0xff) return undefined;
+    const marca = b[i + 1];
+    if (marca === 0xff) {
+      i++;
+      continue;
+    }
+    const tamanho = v.getUint16(i + 2);
+    if (marca >= 0xc0 && marca <= 0xcf && marca !== 0xc4 && marca !== 0xc8 && marca !== 0xcc) {
+      const [h, w] = [v.getUint16(i + 5), v.getUint16(i + 7)];
+      return girada ? { w: h, h: w } : { w, h };
+    }
+    if (marca === 0xe1 && i + 18 < b.length && letras(i + 4) === "Exif") girada = giroDoExif(v, i + 10, Math.min(b.length, i + 2 + tamanho));
+    i += 2 + tamanho;
+  }
+  return undefined;
+}
+
+function giroDoExif(v: DataView, inicio: number, fim: number): boolean {
+  const le = v.getUint16(inicio) === 0x4949;
+  if (inicio + 8 > fim) return false;
+  const ifd = inicio + v.getUint32(inicio + 4, le);
+  if (ifd + 2 > fim) return false;
+  const n = v.getUint16(ifd, le);
+  for (let k = 0; k < n && ifd + 14 + k * 12 <= fim; k++) {
+    const e = ifd + 2 + k * 12;
+    if (v.getUint16(e, le) === 0x0112) return v.getUint16(e + 8, le) >= 5;
+  }
+  return false;
+}

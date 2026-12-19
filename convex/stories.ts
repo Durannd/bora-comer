@@ -1,5 +1,7 @@
-// Story que acompanha o post: só sai depois que o post do feed foi ao ar de verdade, e nada que aconteça aqui mexe no
-// post (nem derruba, nem publica de novo). A decisão, a arte e a retomada são puras, em lib/stories.
+// Publicação de story no Instagram, um caminho só para os dois tipos: o que acompanha um post (só sai depois que o
+// post do feed foi ao ar, e nada daqui mexe no post) e o avulso, pedido pelo dono (convex/storiesAvulsos).
+// A decisão, a arte e a retomada são puras, em lib/stories. Os argumentos se chamam `postId` por causa dos disparos
+// já agendados; podem trazer o id de um story avulso.
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -7,6 +9,7 @@ import { internalAction, internalMutation, internalQuery, type ActionCtx, type M
 import { instagramCreds, type Rows } from "./ingest/credentials";
 import { fetchJson } from "./ingest/http";
 import { temAcesso } from "./lib/acesso";
+import { isMessagingChannel } from "./lib/messaging/types";
 import { graphBase, preferredHours, publishTextOf } from "./lib/instagram";
 import { activeTrack } from "./lib/music";
 import { hasOwnHourData } from "./lib/postingTimes";
@@ -20,6 +23,7 @@ import {
   STORY_IMAGE_ID,
   STORY_MAX_TRIES,
   storyErrorText,
+  storyExpira,
   storyLine,
   storyPayload,
   storyRecovery,
@@ -31,6 +35,7 @@ import {
 import { docMutation, tenantMutation, visibleToViewer } from "./lib/tenancy";
 import { businessHours, graphPost, needsHandoff, serverRenderConfigured, waitContainer } from "./posts";
 import { callRender, download } from "./render";
+import { publicMediaUrl } from "./media";
 
 const MIN = 60000;
 /** A action vive no máximo 10 minutos: depois disto ela morreu no meio. */
@@ -38,6 +43,10 @@ const STUCK_MS = 15 * MIN;
 const LATE_MS = 24 * 60 * MIN;
 
 type Story = NonNullable<Doc<"posts">["story"]>;
+type Alvo = Doc<"posts"> | Doc<"stories">;
+const alvoId = v.union(v.id("posts"), v.id("stories"));
+type AlvoId = Id<"posts"> | Id<"stories">;
+const ehAvulso = (d: Alvo): d is Doc<"stories"> => "etapa" in d;
 export type StoryContext = Omit<StoryInput, "now">;
 
 /** O que a decisão precisa saber deste post. null = este negócio não publica story (desligado, demo ou sem Instagram). */
@@ -45,17 +54,6 @@ export async function storyContext(ctx: Pick<QueryCtx, "db">, post: Doc<"posts">
   if (!business || business.isDemo || business.publishStories === false || (await needsHandoff(ctx, business))) return null;
   // Foto e carrossel precisam da arte feita no servidor: sem ele, não promete o que não dá para fazer.
   if (post.format !== "reel" && !serverRenderConfigured()) return null;
-  const snapshot = await ctx.db
-    .query("socialSnapshots")
-    .withIndex("by_business", (q) => q.eq("businessId", business._id))
-    .order("desc")
-    .first();
-  const horas = preferredHours(snapshot?.byHour);
-  const others = await ctx.db
-    .query("posts")
-    .withIndex("by_business", (q) => q.eq("businessId", business._id))
-    .order("desc")
-    .take(60);
   return {
     niche: business.niche,
     hours: await businessHours(ctx, business._id),
@@ -63,13 +61,55 @@ export async function storyContext(ctx: Pick<QueryCtx, "db">, post: Doc<"posts">
     texto: [post.title, post.hook, publishTextOf(post)].join("\n"),
     format: post.format,
     ...(post.format === "reel" ? { segundos: reelTimelineOf({ takes: post.takes.map((t) => ({ ...t, src: "", kind: "image" as const })), hook: post.hook, cta: post.cta.text }).total / REEL_FPS } : {}),
-    recentes: others.flatMap((o) => {
-      const s = o._id === post._id ? undefined : o.story;
-      const at = s?.status === "publicado" ? s.publishedAt : s?.status === "esperando" || s?.status === "publicando" ? s.at : undefined;
-      return at ? [at] : [];
-    }),
-    ...(hasOwnHourData(horas, snapshot?.mediaAnalyzed) ? { horasBoas: horas } : {}),
+    recentes: await recentes(ctx, business._id, post._id),
+    ...(await horasBoas(ctx, business._id)),
   };
+}
+
+/** O mesmo, para um story avulso: não depende do post nem da chave "Publicar também nos stories". */
+export async function avulsoContext(ctx: Pick<QueryCtx, "db">, story: Doc<"stories">, business: Doc<"businesses">): Promise<StoryContext> {
+  return {
+    avulso: true,
+    niche: business.niche,
+    hours: await businessHours(ctx, business._id),
+    texto: [story.pedido, story.frase, story.apoio].filter(Boolean).join("\n"),
+    format: story.video ? "reel" : "foto",
+    ...(story.video?.segundos !== undefined ? { segundos: story.video.segundos } : {}),
+    recentes: await recentes(ctx, business._id, story._id),
+    ...(await horasBoas(ctx, business._id)),
+  };
+}
+
+/** Até quando o que está escrito na arte vale. "Hoje" só no pedido é a hora de postar, não o recado. */
+export const prazoDoStory = (s: Pick<Doc<"stories">, "frase" | "apoio">, base: number) => storyExpira([s.frase, s.apoio].filter(Boolean).join("\n"), base);
+
+async function horasBoas(ctx: Pick<QueryCtx, "db">, businessId: Id<"businesses">): Promise<{ horasBoas?: number[] }> {
+  const snapshot = await ctx.db
+    .query("socialSnapshots")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .order("desc")
+    .first();
+  const horas = preferredHours(snapshot?.byHour);
+  return hasOwnHourData(horas, snapshot?.mediaAnalyzed) ? { horasBoas: horas } : {};
+}
+
+/** Hora dos stories que já saíram há pouco ou estão marcados, dos dois tipos. */
+async function recentes(ctx: Pick<QueryCtx, "db">, businessId: Id<"businesses">, menos: Alvo["_id"]): Promise<number[]> {
+  const posts = await ctx.db
+    .query("posts")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .order("desc")
+    .take(60);
+  const avulsos = await ctx.db
+    .query("stories")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId))
+    .order("desc")
+    .take(40);
+  return [...posts, ...avulsos].flatMap((o) => {
+    const s = o._id === menos ? undefined : o.story;
+    const at = s?.status === "publicado" ? s.publishedAt : s?.status === "esperando" || s?.status === "publicando" ? s.at : undefined;
+    return at ? [at] : [];
+  });
 }
 
 const musicNote = (post: Pick<Doc<"posts">, "format" | "audio">) =>
@@ -119,17 +159,54 @@ async function dropImage(ctx: MutationCtx, story: Story | undefined) {
   if (story?.image) await ctx.storage.delete(story.image).catch(() => undefined);
 }
 
-async function giveUp(ctx: MutationCtx, post: Doc<"posts">, motivo: string) {
-  await dropImage(ctx, post.story);
-  await ctx.db.patch(post._id, { story: { status: "nao", motivo } });
+async function giveUp(ctx: MutationCtx, doc: Alvo, motivo: string) {
+  if (ehAvulso(doc)) return naoSaiu(ctx, doc, "nao", motivo);
+  await dropImage(ctx, doc.story);
+  await ctx.db.patch(doc._id, { story: { status: "nao", motivo } });
+}
+
+/** Story avulso que não vai sair: quem pediu sempre fica sabendo, e ele deixa de contar no plano. */
+async function naoSaiu(ctx: MutationCtx, doc: Doc<"stories">, status: "nao" | "erro", motivo: string) {
+  await ctx.db.patch(doc._id, { etapa: "falhou", erro: motivo, approvedAt: undefined, story: { status, motivo }, updatedAt: Date.now() });
+  await avisar(ctx, doc, `O story *“${doc.titulo}”* não saiu: ${motivo}. Ele está em Posts, e dá para tentar de novo.`);
+}
+
+/** Recado sobre um story avulso, na conversa de onde ele veio. Com `versao`, é a prévia: a arte e os botões vão junto. */
+export async function avisar(ctx: MutationCtx, doc: Doc<"stories">, content: string, o: { versao?: number; kind?: "auto" } = {}): Promise<void> {
+  const thread = doc.threadId ? await ctx.db.get(doc.threadId) : null;
+  const channel = doc.channel ?? "web";
+  const now = Date.now();
+  if (thread) {
+    const messageId = await ctx.db.insert("chatMessages", {
+      threadId: thread._id,
+      role: "assistant",
+      content,
+      status: "ok",
+      createdAt: now,
+      channel,
+      ...(o.versao !== undefined ? { story: { id: doc._id, versao: o.versao } } : {}),
+    });
+    await ctx.db.patch(thread._id, { updatedAt: now });
+    if (isMessagingChannel(channel)) return void (await ctx.scheduler.runAfter(0, internal.messaging.deliverReply, { messageId }));
+  }
+  // Pedido no site: quem tem o Telegram ligado também recebe, menos na demo (uma conta para todos os visitantes).
+  if ((await ctx.db.get(doc.businessId))?.isDemo) return;
+  await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, { businessId: doc.businessId, kind: o.kind ?? "ok", text: content });
 }
 
 /** Motivo para não publicar mais, conferido de novo a cada passo. */
-function stopReason(post: Doc<"posts">, business: Doc<"businesses"> | null): string | null {
-  if (post.status !== "publicado" || post.publishMode !== "instagram") return "o post não saiu no Instagram";
+async function stopReason(ctx: Pick<QueryCtx, "db">, doc: Alvo, business: Doc<"businesses"> | null): Promise<string | null> {
   if (!business) return "este negócio não publica stories";
+  if (ehAvulso(doc)) {
+    if (doc.etapa !== "aprovado") return "ele não está mais aprovado";
+    if (!temAcesso(business)) return "o plano acabou antes da hora do story";
+    if (await needsHandoff(ctx, business)) return "o Instagram não está mais conectado";
+    const prazo = prazoDoStory(doc, doc.approvedAt ?? doc.updatedAt);
+    return prazo !== null && prazo < Date.now() ? "o prazo do que ele anuncia acabou antes" : null;
+  }
+  if (doc.status !== "publicado" || doc.publishMode !== "instagram") return "o post não saiu no Instagram";
   // Teste da equipe (testNow): só na conta da demo, que é a nossa.
-  if (post.story?.teste) return business.isDemo ? null : "o teste só vale na conta da equipe";
+  if (doc.story?.teste) return business.isDemo ? null : "o teste só vale na conta da equipe";
   if (business.isDemo) return "este negócio não publica stories";
   if (business.publishStories === false) return "os stories estão desligados em Ajustes";
   if (!temAcesso(business)) return "o plano acabou antes da hora do story";
@@ -143,7 +220,7 @@ export const plan = internalMutation({
     const post = await ctx.db.get(postId);
     if (post?.story?.status !== "aprovado") return;
     const business = await ctx.db.get(post.businessId);
-    const stop = stopReason(post, business);
+    const stop = await stopReason(ctx, post, business);
     if (stop) return giveUp(ctx, post, stop);
     const context = await storyContext(ctx, post, business);
     if (!context) return giveUp(ctx, post, "o Instagram não está conectado");
@@ -156,20 +233,18 @@ export const plan = internalMutation({
 
 /** Só uma execução passa de "esperando" para "publicando"; o disparo vale só para a hora que o criou. */
 export const claim = internalMutation({
-  args: { postId: v.id("posts"), at: v.number() },
+  args: { postId: alvoId, at: v.number() },
   handler: async (ctx, { postId, at }): Promise<{ startedAt: number; creationId?: string; creationAt?: number } | null> => {
-    const post = await ctx.db.get(postId);
-    const story = post?.story;
-    if (!post || story?.status !== "esperando" || story.at !== at) return null;
-    const business = await ctx.db.get(post.businessId);
+    const doc = await ctx.db.get(postId);
+    const story = doc?.story;
+    if (!doc || story?.status !== "esperando" || story.at !== at) return null;
+    const business = await ctx.db.get(doc.businessId);
     const now = Date.now();
-    const context = await storyContext(ctx, post, business);
     // Com um envio pela metade, só se confere: mudar de ideia aqui poderia esconder um story que já saiu.
     if (!story.creationId) {
-      const late = !story.teste && (now - (post.publishedAt ?? now) > LATE_MS || (context && decideStory({ ...context, recentes: [], now }).quando === "nao"));
-      const stop = stopReason(post, business) ?? (late ? "passou da hora em que o story ainda fazia sentido" : null);
+      const stop = (await stopReason(ctx, doc, business)) ?? ((await atrasou(ctx, doc, business, now)) ? "passou da hora em que o story ainda fazia sentido" : null);
       if (stop) {
-        await giveUp(ctx, post, stop);
+        await giveUp(ctx, doc, stop);
         return null;
       }
     }
@@ -179,9 +254,17 @@ export const claim = internalMutation({
   },
 });
 
+async function atrasou(ctx: MutationCtx, doc: Alvo, business: Doc<"businesses"> | null, now: number): Promise<boolean> {
+  // O avulso sai na hora que o dono aprovou; só não vale mais se o disparo se perdeu por um dia.
+  if (ehAvulso(doc)) return now - (doc.story?.at ?? now) > LATE_MS;
+  if (doc.story?.teste) return false;
+  const context = await storyContext(ctx, doc, business);
+  return now - (doc.publishedAt ?? now) > LATE_MS || Boolean(context && decideStory({ ...context, recentes: [], now }).quando === "nao");
+}
+
 /** Guarda a arte pronta ou o envio criado, ANTES de publicar: a próxima tentativa continua daqui. */
 export const progress = internalMutation({
-  args: { postId: v.id("posts"), startedAt: v.number(), image: v.optional(v.id("_storage")), creationId: v.optional(v.union(v.string(), v.null())) },
+  args: { postId: alvoId, startedAt: v.number(), image: v.optional(v.id("_storage")), creationId: v.optional(v.union(v.string(), v.null())) },
   handler: async (ctx, { postId, startedAt, image, creationId }): Promise<boolean> => {
     const post = await ctx.db.get(postId);
     const story = post?.story;
@@ -200,7 +283,7 @@ export const progress = internalMutation({
 });
 
 export const done = internalMutation({
-  args: { postId: v.id("posts"), startedAt: v.number(), mediaId: v.optional(v.string()) },
+  args: { postId: alvoId, startedAt: v.number(), mediaId: v.optional(v.string()) },
   handler: async (ctx, { postId, startedAt, mediaId }) => {
     const post = await ctx.db.get(postId);
     const story = post?.story;
@@ -209,6 +292,7 @@ export const done = internalMutation({
     await ctx.db.patch(postId, {
       story: { status: "publicado", publishedAt: Date.now(), ...(story.motivo ? { motivo: story.motivo } : {}), ...(mediaId ? { mediaId } : {}) },
     });
+    if (ehAvulso(post)) return avisar(ctx, post, `O story *“${post.titulo}”* saiu no Instagram. Ele fica 24 horas no ar.`, { kind: "auto" });
     if (story.teste) return;
     await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, { businessId: post.businessId, kind: "auto", text: `O story do post *“${post.title}”* saiu no Instagram.` });
   },
@@ -216,7 +300,7 @@ export const done = internalMutation({
 
 /** Falhou: tenta de novo daqui a pouco, poucas vezes. O post do feed não é tocado. */
 export const fail = internalMutation({
-  args: { postId: v.id("posts"), startedAt: v.number(), error: v.string(), final: v.optional(v.boolean()) },
+  args: { postId: alvoId, startedAt: v.number(), error: v.string(), final: v.optional(v.boolean()) },
   handler: async (ctx, { postId, startedAt, error, final }) => {
     const post = await ctx.db.get(postId);
     const story = post?.story;
@@ -230,6 +314,7 @@ export const fail = internalMutation({
       return;
     }
     const motivo = final ? error : storyErrorText(error);
+    if (ehAvulso(post)) return naoSaiu(ctx, post, "erro", motivo);
     await dropImage(ctx, story);
     await ctx.db.patch(postId, { story: { status: "erro", motivo } });
     if (story.teste) return;
@@ -241,32 +326,47 @@ export const fail = internalMutation({
   },
 });
 
+type Data = {
+  doc: Alvo;
+  business: Doc<"businesses">;
+  rows: Doc<"integrations">[];
+  /** Imagem do post, de onde sai a arte do story que o acompanha. */
+  coverUrl: string | null;
+  /** Arte 9:16 pronta (a do avulso é feita antes da aprovação). */
+  imageUrl: string | null;
+  videoUrl: string | null;
+};
+
 export const publishData = internalQuery({
-  args: { postId: v.id("posts") },
-  handler: async (ctx, { postId }) => {
-    const post = await ctx.db.get(postId);
-    const business = post ? await ctx.db.get(post.businessId) : null;
-    if (!post || !business) return null;
+  args: { postId: alvoId },
+  handler: async (ctx, { postId }): Promise<Data | null> => {
+    const doc = await ctx.db.get(postId);
+    const business = doc ? await ctx.db.get(doc.businessId) : null;
+    if (!doc || !business) return null;
     const rows = await ctx.db
       .query("integrations")
       .withIndex("by_business", (q) => q.eq("businessId", business._id))
       .collect();
-    const first = post.slideImages?.[0];
+    const url = (id: Id<"_storage"> | undefined) => (id ? ctx.storage.getUrl(id) : null);
+    const base = { doc, business, rows };
+    if (!ehAvulso(doc))
+      return { ...base, coverUrl: await url(doc.slideImages?.[0]), imageUrl: await url(doc.story?.image), videoUrl: doc.format === "reel" ? reelUrl(doc) : null };
+    const media = doc.mediaId ? await ctx.db.get(doc.mediaId) : null;
+    const post = doc.postId ? await ctx.db.get(doc.postId) : null;
     return {
-      post,
-      business,
-      rows,
-      coverUrl: first ? await ctx.storage.getUrl(first) : null,
-      imageUrl: post.story?.image ? await ctx.storage.getUrl(post.story.image) : null,
+      ...base,
+      coverUrl: null,
+      imageUrl: await url(doc.image),
+      videoUrl: !doc.video ? null : post ? reelUrl(post) : media?.storageId ? await url(media.storageId) : media?.publicPath ? publicMediaUrl(media.publicPath) : null,
     };
   },
 });
 
-type Data = { post: Doc<"posts">; business: Doc<"businesses">; rows: Doc<"integrations">[]; coverUrl: string | null; imageUrl: string | null };
+const reelUrl = (post: Doc<"posts">) => (post.render.status === "pronto" ? (post.render.url ?? null) : null);
 
-/** Publica o story de um post que já está no ar. */
+/** Publica o story: o do post que já está no ar ou o avulso que o dono aprovou. */
 export const publish = internalAction({
-  args: { postId: v.id("posts"), at: v.number() },
+  args: { postId: alvoId, at: v.number() },
   handler: async (ctx, { postId, at }): Promise<void> => {
     const claimed: { startedAt: number; creationId?: string; creationAt?: number } | null = await ctx.runMutation(internal.stories.claim, { postId, at });
     if (!claimed) return;
@@ -295,14 +395,15 @@ export const publish = internalAction({
           creationId = undefined;
         }
       }
-      const reel = data.post.format === "reel";
+      const { doc } = data;
+      const video = ehAvulso(doc) ? Boolean(doc.video) : doc.format === "reel";
       if (!creationId) {
-        const media = reel ? await videoOf(data.post) : await imageOf(ctx, data, startedAt);
+        const media = video ? await videoOf(data.videoUrl) : data.imageUrl ? { imageUrl: data.imageUrl } : ehAvulso(doc) ? { problem: "não achei a arte do story" } : await imageOf(ctx, doc, data, startedAt);
         if ("problem" in media) return await finalFail(ctx, postId, startedAt, media.problem);
         creationId = await graphPost(base, `${user}/media`, storyPayload(media), creds.token);
         if (!(await ctx.runMutation(internal.stories.progress, { postId, startedAt, creationId }))) return;
       }
-      await waitContainer(base, creationId, creds.token, reel ? 20 : 10, reel ? 6000 : 3000);
+      await waitContainer(base, creationId, creds.token, video ? 20 : 10, video ? 6000 : 3000);
       const mediaId = await graphPost(base, `${user}/media_publish`, { creation_id: creationId }, creds.token);
       await ctx.runMutation(internal.stories.done, { postId, startedAt, mediaId });
     } catch (error) {
@@ -311,20 +412,19 @@ export const publish = internalAction({
   },
 });
 
-const finalFail = async (ctx: ActionCtx, postId: Id<"posts">, startedAt: number, error: string): Promise<void> => {
+const finalFail = async (ctx: ActionCtx, postId: AlvoId, startedAt: number, error: string): Promise<void> => {
   await ctx.runMutation(internal.stories.fail, { postId, startedAt, error, final: true });
 };
 
-/** O próprio vídeo do Reel, se a duração couber num story (nunca cortado). */
-async function videoOf(post: Doc<"posts">): Promise<{ videoUrl: string } | { problem: string }> {
-  const url = post.render.status === "pronto" ? post.render.url : undefined;
+/** O próprio vídeo, se a duração couber num story (nunca cortado). */
+async function videoOf(url: string | null): Promise<{ videoUrl: string } | { problem: string }> {
   if (!url) return { problem: "o vídeo não está mais disponível" };
   const problem = videoProblem(await videoSeconds(url).catch(() => undefined));
   return problem ? { problem } : { videoUrl: url };
 }
 
 /** Duração real do MP4 lendo só os cabeçalhos (sem baixar o vídeo). Sem conseguir ler: undefined, e o Instagram confere. */
-async function videoSeconds(url: string): Promise<number | undefined> {
+export async function videoSeconds(url: string): Promise<number | undefined> {
   const read = async (from: number, size: number) => {
     const res = await fetch(url, { headers: { Range: `bytes=${from}-${from + size - 1}` }, signal: AbortSignal.timeout(15000) });
     // Servidor que ignora o intervalo mandaria o arquivo inteiro.
@@ -351,26 +451,35 @@ async function videoSeconds(url: string): Promise<number | undefined> {
   return undefined;
 }
 
-/** Arte 9:16 feita no servidor a partir da primeira imagem do post. Nova tentativa usa a que já está pronta. */
-async function imageOf(ctx: ActionCtx, data: Data, startedAt: number): Promise<{ imageUrl: string } | { problem: string }> {
-  if (data.imageUrl) return { imageUrl: data.imageUrl };
-  const { post, business } = data;
+/** Arte do story que acompanha o post, guardada antes de publicar: nova tentativa usa a que já está pronta. */
+async function imageOf(ctx: ActionCtx, post: Doc<"posts">, data: Data, startedAt: number): Promise<{ imageUrl: string } | { problem: string }> {
+  const art = await arteDoPost(ctx, post, data.business.name, data.coverUrl);
+  if (!art) return { problem: "não achei a imagem do post" };
+  const image = await ctx.storage.store(art);
+  if (!(await ctx.runMutation(internal.stories.progress, { postId: post._id, startedAt, image }))) throw new Error("Story interrompido");
+  const imageUrl = await ctx.storage.getUrl(image);
+  if (!imageUrl) throw new Error("Não achei a arte do story");
+  return { imageUrl };
+}
+
+/** Arte 9:16 feita no servidor a partir da primeira imagem do post. null = o post não tem imagem. */
+export async function arteDoPost(ctx: ActionCtx, post: Doc<"posts">, marca: string, cover: string | null): Promise<Blob | null> {
   const slide = post.slides?.[0] as Slide | undefined;
-  if (!slide || !data.coverUrl) return { problem: "não achei a imagem do post" };
+  if (!slide || !cover) return null;
   const aspect = post.aspect ?? "4:5";
-  let coverUrl = data.coverUrl;
+  let coverUrl = cover;
   const clean = coverForStory(slide);
   if (clean) {
     const { media } = await ctx.runMutation(internal.render.ensureSlides, { postId: post._id });
     coverUrl = await renderOne({ aspect, slides: [clean], media });
   }
-  const art = storySlide({ slide, aspect, caption: post.caption, marca: business.name, imagens: post.slideImages?.length ?? 1 });
-  const url = await renderOne({ aspect: "9:16", slides: [art], media: { [STORY_IMAGE_ID]: { url: coverUrl, kind: "image" } } });
-  const image = await ctx.storage.store(await download(url, "image/jpeg", 60_000));
-  if (!(await ctx.runMutation(internal.stories.progress, { postId: post._id, startedAt, image }))) throw new Error("Story interrompido");
-  const imageUrl = await ctx.storage.getUrl(image);
-  if (!imageUrl) throw new Error("Não achei a arte do story");
-  return { imageUrl };
+  const art = storySlide({ slide, aspect, caption: post.caption, marca, imagens: post.slideImages?.length ?? 1 });
+  return renderArte(art, { [STORY_IMAGE_ID]: { url: coverUrl, kind: "image" } });
+}
+
+/** A arte 9:16 desenhada pelo servidor, em JPEG. */
+export async function renderArte(slide: Slide, media: Record<string, { url: string; kind: "image" | "video" }>): Promise<Blob> {
+  return download(await renderOne({ aspect: "9:16", slides: [slide], media }), "image/jpeg", 60_000);
 }
 
 async function renderOne(inputProps: Record<string, unknown>): Promise<string> {

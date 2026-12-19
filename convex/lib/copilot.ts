@@ -150,14 +150,14 @@ export const TOOLS: ToolDef[] = [
   {
     name: "criar_rascunho_post",
     description:
-      "Pede à Nina um post (roteiro + legenda) com a mídia real da biblioteca. Chame SEMPRE que o dono pedir um post, Reel, carrossel ou story ('faz um reel do brunch', 'posta as fotos de ontem'): não pergunte antes, não ofereça em texto. Separe ASSUNTO de INSTRUÇÕES: `tema` leva só o assunto (o que mostrar: prato, produto, evento), nas palavras dele; quem aparece, formato, tom e dia vão nos outros campos, nunca no tema. Nome do negócio, nome do personagem e verbos como apresentando/falando/mostrando não são assunto. Exemplos: 'reel com o personagem falando do smash' → tema 'smash', com_personagem true, formato reel; 'vídeo sobre qualquer coisa com o mascote' → tema vazio, com_personagem true; 'faz um reel com o personagem 4 apresentando a casa' → tema vazio, com_personagem true, personagem 'personagem 4', formato reel. Se a biblioteca estiver vazia, a ferramenta avisa.",
+      "Pede à Nina um post (roteiro + legenda) com a mídia real da biblioteca. Chame SEMPRE que o dono pedir um post, Reel ou carrossel (story é criar_story) ('faz um reel do brunch', 'posta as fotos de ontem'): não pergunte antes, não ofereça em texto. Separe ASSUNTO de INSTRUÇÕES: `tema` leva só o assunto (o que mostrar: prato, produto, evento), nas palavras dele; quem aparece, formato, tom e dia vão nos outros campos, nunca no tema. Nome do negócio, nome do personagem e verbos como apresentando/falando/mostrando não são assunto. Exemplos: 'reel com o personagem falando do smash' → tema 'smash', com_personagem true, formato reel; 'vídeo sobre qualquer coisa com o mascote' → tema vazio, com_personagem true; 'faz um reel com o personagem 4 apresentando a casa' → tema vazio, com_personagem true, personagem 'personagem 4', formato reel. Se a biblioteca estiver vazia, a ferramenta avisa.",
     parameters: obj({
       tendencia_id: str("id da tendência (opcional)."),
       insight_id: str("id do insight (opcional)."),
       tema: str(
         "Assunto ou ângulo que o dono pediu, nas palavras dele (até 200 caracteres), ex.: 'noite de tecnologia no salão com as fotos do evento'.",
       ),
-      formato: str("Formato pedido (só se o dono disser).", ["reel", "carrossel", "post", "story"]),
+      formato: str("Formato pedido (só se o dono disser).", ["reel", "carrossel", "post"]),
       fotos: str(
         "Quais fotos/vídeos usar: ids de midias_biblioteca separados por vírgula, ou a descrição do dono ('as fotos do brunch de domingo').",
       ),
@@ -295,6 +295,55 @@ export const TOOLS: ToolDef[] = [
     name: "perfil_do_negocio",
     description:
       "O2: o que já está no perfil do negócio, o que falta e o link para o dono atualizar conversando (fala livre, áudio e links, com perguntas prontas). Use quando ele quiser completar ou mudar o perfil (horário, o que vende, ofertas, público, jeito de falar, cores) ou contar sobre o negócio, e para perguntas sobre o que está salvo (“qual horário tá salvo?” = horário de FUNCIONAMENTO em salvo.horario_de_funcionamento; o horário do resumo diário é outra coisa, das Preferências).",
+  },
+  {
+    name: "criar_story",
+    description:
+      "Monta um story avulso (sozinho, sem post no feed) e mostra a prévia nesta conversa; nada sai sem o OK do dono. Chame SEMPRE que ele pedir story, storie, storys ou stories, mesmo sem assunto ('posta um storie', 'faz um story da promoção de hoje', 'põe essa foto no story', 'põe esse post no story'): não pergunte antes e não ofereça post no lugar.",
+    parameters: obj(
+      {
+        pedido: str("O pedido do dono, com o assunto e os detalhes nas palavras dele (preço, dia, condição). Não acrescente nada."),
+        texto: str("Só se ele ditou o texto exato que deve aparecer ('escreve: hoje tem feijoada')."),
+        sem_texto: bool("true se ele quer só a foto, sem nada escrito."),
+        foto: str("'mandada' se é a foto ou o vídeo que ele mandou agora ('essa foto', 'isso'); ou o id de midias_biblioteca, se ele escolheu uma. Omita nos outros casos: o sistema escolhe a melhor."),
+        post_id: str("id do post já publicado que vai para o story ('põe esse post no story')."),
+        quando: str("Só se ele disse a hora de sair: 'agora' ou o texto dele ('às 18h', 'amanhã 12h'). 'Promoção de hoje' não é hora."),
+      },
+      ["pedido"],
+    ),
+    write: true,
+    perm: "conteudo_criar",
+  },
+  {
+    name: "mudar_story",
+    description: "Muda um story avulso que ainda não saiu (texto, foto, jeito ou hora) e mostra a prévia de novo. Mexa só no que o dono pediu.",
+    parameters: obj({
+      story_id: str("id do story (dos stories abertos). Omita se só há um."),
+      texto: str("Texto principal exato, se ele ditou."),
+      complemento: str("Linha menor exata, se ele ditou. Vazio se ele quer tirar essa linha."),
+      tirar_complemento: bool("true se ele quer tirar a linha menor."),
+      instrucao: str("Mudança de texto que ele descreveu sem ditar ('mais animado', 'fala que é só hoje')."),
+      sem_texto: bool("true se ele quer tirar todo o texto."),
+      foto: str("'outra' (trocar por outra da galeria), 'mandada' (a que ele acabou de mandar) ou um id de midias_biblioteca."),
+      outro_visual: bool("true se ele quer o mesmo conteúdo com outro visual."),
+      quando: str("Nova hora: 'agora' ou o texto dele ('às 18h')."),
+    }),
+    write: true,
+    perm: "conteudo_criar",
+  },
+  {
+    name: "aprovar_story",
+    description: "Aprova um story avulso que já foi montado ('pode postar o story', 'solta o story às 18h').",
+    parameters: obj({ story_id: str("id do story. Omita se só há um."), quando: str("Só se ele disse a hora: 'agora' ou o texto dele.") }),
+    write: true,
+    perm: "conteudo_publicar",
+  },
+  {
+    name: "cancelar_story",
+    description: "Cancela um story avulso que ainda não saiu ('cancela o story', 'não quero mais esse story').",
+    parameters: obj({ story_id: str("id do story. Omita se só há um.") }),
+    write: true,
+    perm: "conteudo_publicar",
   },
   {
     name: "enviar_previa_whatsapp",
@@ -944,7 +993,7 @@ export function buildSystemPrompt(
     // QA-A: pedidos que o modelo real respondia só com texto/oferta (eval tests/eval/bot-flows), sem cartão.
     'Pedidos que viram ação direto, sem oferecer antes: "responde as avaliações (boas/de elogio)" = busque as sem resposta e chame aprovar_resposta para até 5 delas na mesma volta, escrevendo o `texto` curto e caloroso de cada uma quando não houver rascunho (vira um cartão de lote); "quero aparecer no ChatGPT/nas IAs" = chame responder_pergunta_ia (pode citar o número da visibilidade_ia na mesma resposta). Se faltar mídia do assunto pedido, chame criar_rascunho_post mesmo assim com o tema: sem foto que sirva, a Nina avisa e pergunta se o dono quer mandar uma foto ou trocar de tema (nunca diga que ela vai usar outra foto ou outro tema).',
     // S1: jogo de cintura no formato — quem decide sugerir é o servidor (recommendFormat), não o modelo.
-    'Formato do post: passe em `formato` exatamente o que o dono pediu (story, reel, carrossel, post), mesmo achando que outro renderia mais: se os dados apontarem outro formato, o próprio sistema sugere com os números. Nunca sugira formato por conta própria nem diga que criou um story. O que existe hoje: depois que um post aprovado sai no Instagram, o sistema pode publicar também um story dele, se o cartão ou a prévia mostrou isso ao dono; ele tira respondendo "sem story", tocando em "Pode, sem story" na prévia, em Posts, ou desligando "Publicar também nos stories" em Ajustes. Story avulso ("põe isso no story", uma foto só para o story) e story de post que já saiu você ainda não faz: diga isso em uma frase e ofereça fazer um post. Figurinha, enquete, link e música em story só existem no app do Instagram: nunca prometa. Você não lê números de story: nunca cite visualizações ou resultado de story. Se perguntarem para que serve: story fica 24 horas e fala com quem já segue; para alcançar gente nova, o caminho é o post no feed, principalmente Reel.',
+    'Formato do post: passe em `formato` exatamente o que o dono pediu (reel, carrossel, post), mesmo achando que outro renderia mais: se os dados apontarem outro formato, o próprio sistema sugere com os números. Nunca sugira formato por conta própria. Story avulso: você FAZ. Pediu story (ou storie, storys), chame criar_story na hora, mesmo sem assunto; a prévia com a arte e a hora chega sozinha nesta conversa, e só sai com o OK dele. Story não vira post nem Reel. Mudar, aprovar ou cancelar um story = mudar_story, aprovar_story, cancelar_story. Story com o personagem não existe: ofereça um Reel. Além disso, depois que um post aprovado sai no Instagram, o sistema pode publicar também um story dele, se o cartão ou a prévia mostrou isso ao dono; ele tira respondendo "sem story", tocando em "Pode, sem story" na prévia, em Posts, ou desligando "Publicar também nos stories" em Ajustes. Figurinha, enquete, link e música em story só existem no app do Instagram: nunca prometa. Você não lê números de story: nunca cite visualizações ou resultado de story. Se perguntarem para que serve: story fica 24 horas e fala com quem já segue; para alcançar gente nova, o caminho é o post no feed, principalmente Reel.',
     // QA-P1: aprovar pergunta quando publicar (o bot não escolhe o horário sozinho).
     'Aprovar post: "aprova", "pode postar" (sem dizer quando) = chame aprovar_post SÓ com post_id: o cartão pergunta ao dono quando publicar (agora, agendar ou horário sugerido); não pergunte em texto nem escolha o horário. Se ele já disse quando ("pode postar agora", "agenda pra sexta à noite", "amanhã 12h"), passe isso em `quando` do aprovar_post (post ainda na fila: nunca publicar_agora nem reagendar_post, que são para post já agendado). Diga o nome do post na pergunta curta.',
     // QA-T4: fluxo de postagem pelo chat (eval tests/eval/post-flow): passo a passo sem volta a mais.
@@ -1088,6 +1137,10 @@ const WRITE_FAIL_LABEL: Record<string, string> = {
   trocar_musica: "trocar a música do Reel",
   reagendar_post: "reagendar o post",
   criar_rascunho_post: "pedir o post à Nina",
+  criar_story: "fazer o story",
+  mudar_story: "mudar o story",
+  aprovar_story: "aprovar o story",
+  cancelar_story: "cancelar o story",
 };
 
 /**

@@ -1,5 +1,5 @@
-// Story que acompanha um post já publicado: se vale a pena, quando sai e por quê, a arte 9:16 e a retomada de uma
-// publicação interrompida. Puro.
+// Story do Instagram, o que acompanha um post e o avulso: se vale a pena, quando sai e por quê, a arte 9:16 do que
+// acompanha (a do avulso está em lib/storyArte) e a retomada de uma publicação interrompida. Puro.
 //
 // O que a pesquisa sustenta (12/2026):
 // - Story aparece para quem já segue, na ordem de quem mais toca, curte e responde; serve pouco para ser descoberto.
@@ -49,6 +49,8 @@ export type StoryInput = {
   recentes: number[];
   /** Horas em que os posts da própria conta mais recebem curtidas e comentários (só com dado suficiente). */
   horasBoas?: number[];
+  /** Story pedido sozinho, sem post junto: muda só o jeito de explicar. */
+  avulso?: boolean;
 };
 export type StoryDecision = { quando: "agora" | "depois"; at: number; motivo: string } | { quando: "nao"; motivo: string };
 
@@ -71,11 +73,12 @@ export function videoProblem(segundos: number | undefined): string | null {
 
 /** Publica agora, espera um horário melhor ou não publica, sempre com o motivo em uma frase simples. */
 export function decideStory(i: StoryInput): StoryDecision {
+  const oQue = i.avulso ? "o story" : "o post";
   const video = i.format === "reel" ? videoProblem(i.segundos) : null;
   if (video) return { quando: "nao", motivo: video };
   const validity = expiresAt(i.texto) ?? Infinity;
   const deadline = Math.min(i.deadline ?? Infinity, validity);
-  if (deadline <= i.now) return { quando: "nao", motivo: "o prazo do que o post anuncia já acabou" };
+  if (deadline <= i.now) return { quando: "nao", motivo: `o prazo do que ${oQue} anuncia já acabou` };
   const today = onlyToday(i.texto);
   const limit = Math.min(i.now + STORY_WAIT_MAX_MS, deadline, today ? endOfDay(i.now) : Infinity);
   const awake = (t: number) => minuteOf(t) >= DAY_FROM && minuteOf(t) <= DAY_TO;
@@ -84,7 +87,7 @@ export function decideStory(i: StoryInput): StoryDecision {
   const urgent = today || deadline <= i.now + 24 * HOUR;
 
   if (urgent && free(i.now))
-    return { quando: "agora", at: i.now, motivo: today ? "o post fala de hoje, então o story precisa sair hoje" : "o prazo está perto de acabar" };
+    return { quando: "agora", at: i.now, motivo: today ? `${oQue} fala de hoje, então ${i.avulso ? "" : "o story "}precisa sair hoje` : "o prazo está perto de acabar" };
   if (!urgent) {
     const windows = suggestSlots(i.niche, i.now, { count: 80, minLeadMin: -60, horizonDays: 1, hours: i.hours }).filter((s) => s.format === "stories");
     if (good(i.now)) {
@@ -94,8 +97,8 @@ export function decideStory(i: StoryInput): StoryDecision {
         return { quando: "agora", at: i.now, motivo: "é nesta hora que seus posts costumam receber mais curtidas e comentários" };
     }
     const next = windows.find((w) => w.at > i.now && good(w.at));
-    if (next) return { quando: "depois", at: next.at, motivo: "quem não viu o post na hora tem outra chance, em um bom horário para stories" };
-    if (good(i.now)) return { quando: "agora", at: i.now, motivo: "quem já segue você vê a novidade junto com o post" };
+    if (next) return { quando: "depois", at: next.at, motivo: i.avulso ? "é um bom horário para quem segue você ver stories" : "quem não viu o post na hora tem outra chance, em um bom horário para stories" };
+    if (good(i.now)) return { quando: "agora", at: i.now, motivo: i.avulso ? "a casa está aberta e não tem outro story seu por perto" : "quem já segue você vê a novidade junto com o post" };
   }
   // Madrugada, casa fechada ou outro story recente: o primeiro horário que serve (urgente: nem precisa a casa estar aberta).
   const ok = urgent ? free : good;
@@ -108,7 +111,7 @@ export function decideStory(i: StoryInput): StoryDecision {
       };
   return {
     quando: "nao",
-    motivo: urgent ? "não sobrou um bom horário antes de o prazo acabar" : "não achei um bom horário enquanto o post ainda é novidade",
+    motivo: urgent ? "não sobrou um bom horário antes de o prazo acabar" : i.avulso ? "não achei um bom horário nas próximas horas" : "não achei um bom horário enquanto o post ainda é novidade",
   };
 }
 
@@ -120,6 +123,23 @@ export function storyLine(d: StoryDecision, now: number, extra?: string): string
   return extra ? `${base} ${extra}` : base;
 }
 
+/** Quando o story avulso sai, na prévia que espera o OK. `dono`: a hora que a pessoa pediu ("agora" = now). */
+export function avulsoLine(d: StoryDecision, now: number, dono?: number): string {
+  if (dono !== undefined) return dono <= now ? "Sai assim que você der o OK." : `Sai ${slotLabel(dono, now)}, como você pediu.`;
+  if (d.quando === "nao") return `Não achei uma boa hora sozinho: ${d.motivo}. Me diga quando, ou mande publicar agora.`;
+  return d.quando === "agora" ? `Sai assim que você der o OK: ${d.motivo}.` : `Sugiro ${slotLabel(d.at, now)}: ${d.motivo}.`;
+}
+
+/**
+ * O texto só vale até quando? Story que fala de "hoje" (ou tem data de validade) não pode sair depois disso.
+ * null = sem prazo.
+ */
+export function storyExpira(texto: string, base: number): number | null {
+  const prazo = expiresAt(texto);
+  const hoje = /(^|[^\p{L}])(hoje|agora)(?![\p{L}])/iu.test(texto) ? endOfDay(base) : null;
+  return prazo !== null && hoje !== null ? Math.min(prazo, hoje) : (prazo ?? hoje);
+}
+
 // ---------- arte ----------
 
 /** Faixas que o próprio Instagram cobre (nome da conta em cima, resposta embaixo), com folga. */
@@ -127,11 +147,13 @@ export const STORY_SAFE = { top: 0.14, bottom: 0.8, side: 0.06 } as const;
 /** Id da imagem do post dentro da arte do story. */
 export const STORY_IMAGE_ID = "post";
 
+/** As fontes do desenho não têm emoji. */
+export const semEmoji = (t: string) => t.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "").replace(/\s+/g, " ").replace(/ ([.,!?…])/g, "$1").trim();
+
 /** Primeira frase da legenda, para a foto que não tem nada escrito. Comprida demais: nada (nunca texto cortado). */
 export function storyPhrase(caption: string, max = 90): string {
   const first = caption.trim().split(/\n/)[0]?.match(/^.*?[.!?…](?=\s|$)|^.*$/)?.[0]?.trim() ?? "";
-  // As fontes do desenho não têm emoji.
-  const clean = first.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "").replace(/\s+/g, " ").replace(/ ([.,!?…])/g, "$1").trim();
+  const clean = semEmoji(first);
   return clean.length >= 3 && clean.length <= max ? clean : "";
 }
 

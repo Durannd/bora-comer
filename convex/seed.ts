@@ -390,6 +390,7 @@ const DEMO_TABLES = [
   "trends",
   "actions",
   "posts",
+  "stories",
   "agentRuns",
   "reports",
   "knowledge",
@@ -452,6 +453,11 @@ export async function seedDemo(ctx: MutationCtx): Promise<Id<"businesses">> {
         .withIndex("by_business", (q) => q.eq("businessId", id))
         .collect();
       for (const p of posts) for (const sid of p.slideImages ?? []) await ctx.storage.delete(sid).catch(() => undefined);
+      const stories = await ctx.db
+        .query("stories")
+        .withIndex("by_business", (q) => q.eq("businessId", id))
+        .collect();
+      for (const s of stories) if (s.image) await ctx.storage.delete(s.image).catch(() => undefined);
       for (const table of DEMO_TABLES) {
         const rows = await ctx.db
           .query(table)

@@ -19,7 +19,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { DIA_MS, periodoAtual, planoEmVigor, resumoAcesso, somarDias } from "./lib/acesso";
-import { semPostNoMes, temPersonagem, usoDePosts } from "./lib/limites";
+import { semPostNoMes, temPersonagem, usoDePosts, usoDeStories } from "./lib/limites";
 import { hashLinkCode } from "./lib/messaging/telegram";
 import { recursoDoPlano, type Plano } from "./lib/planos";
 import { tenantMutation, tenantQuery } from "./lib/tenancy";
@@ -111,9 +111,12 @@ export const resgatar = tenantMutation({
 /** Quanto do plano já foi usado neste mês (Ajustes). */
 export const usoDoMes = tenantQuery({
   args: {},
-  handler: async (ctx, { businessId }): Promise<{ posts: number; limite: number } | null> => {
-    const { limite } = recursoDoPlano(planoEmVigor(ctx.tenant.business), "posts");
-    return limite === null ? null : { posts: (await usoDePosts(ctx, businessId)).aprovados, limite };
+  handler: async (ctx, { businessId }): Promise<{ posts: number; limite: number; stories: number; limiteStories: number } | null> => {
+    const plano = planoEmVigor(ctx.tenant.business);
+    const { limite } = recursoDoPlano(plano, "posts");
+    const { limite: limiteStories } = recursoDoPlano(plano, "stories");
+    if (limite === null || limiteStories === null) return null;
+    return { posts: (await usoDePosts(ctx, businessId)).aprovados, limite, stories: (await usoDeStories(ctx, businessId)).aprovados, limiteStories };
   },
 });
 

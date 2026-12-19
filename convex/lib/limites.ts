@@ -12,7 +12,7 @@ const mesAtual = (agora: number) => new Date(agora - 3 * 3600000).toISOString().
 export const inicioDoMes = (agora = Date.now()) => Date.parse(`${mesAtual(agora)}-01T00:00:00-03:00`);
 
 /** "Seu plano tem 5 posts por mês e todos já foram usados. Dia 1º tem mais." + o Premium, para quem é do Básico. */
-function acabou(business: Negocio, limite: number, oQue: string, todos: string, recurso: "posts" | "mensagens" | null): string {
+function acabou(business: Negocio, limite: number, oQue: string, todos: string, recurso: "posts" | "stories" | "mensagens" | null): string {
   const plano = planoEmVigor(business);
   const mais = plano === "basico" && recurso ? ` No ${PLANOS.premium.nome} são ${recursoDoPlano("premium", recurso).limite}.` : "";
   return `Seu plano tem ${limite} ${oQue} por mês e ${todos}. Dia 1º tem mais.${mais}`;
@@ -49,6 +49,34 @@ export async function semPostNoMes(ctx: Ctx, business: Negocio, opts: { reel?: b
   const criados = recursoDoPlano(plano, "posts_criados").limite;
   if (opts.criar && criados !== null && uso.criados >= criados)
     return "Já criei muitos posts para você neste mês. Aprove um dos que estão em Posts ou espere o dia 1º.";
+  return null;
+}
+
+/** Stories avulsos do mês: aprovados (o que conta no plano) e criados. O que acompanha um post nem passa por aqui. */
+export async function usoDeStories(ctx: Ctx, businessId: Negocio["_id"], agora = Date.now()) {
+  const inicio = inicioDoMes(agora);
+  const aprovados = await ctx.db
+    .query("stories")
+    .withIndex("by_business_approved", (q) => q.eq("businessId", businessId).gte("approvedAt", inicio))
+    .collect();
+  const criados = await ctx.db
+    .query("stories")
+    .withIndex("by_business", (q) => q.eq("businessId", businessId).gte("createdAt", inicio))
+    .collect();
+  return { aprovados: aprovados.length, criados: criados.length };
+}
+
+/** Por que não cabe mais um story avulso no mês (null = cabe). `criar`: conta também os que não foram aprovados. */
+export async function semStoryNoMes(ctx: Ctx, business: Negocio, opts: { criar?: boolean } = {}): Promise<string | null> {
+  const plano = planoEmVigor(business);
+  if (!plano) return null;
+  const uso = await usoDeStories(ctx, business._id);
+  const limite = recursoDoPlano(plano, "stories").limite;
+  if (limite !== null && uso.aprovados >= limite)
+    return `${acabou(business, limite, "stories avulsos", "todos já foram usados", "stories")} O story que acompanha um post continua saindo.`;
+  const criados = recursoDoPlano(plano, "stories_criados").limite;
+  if (opts.criar && criados !== null && uso.criados >= criados)
+    return "Já montei muitos stories para você neste mês. Aprove um dos que estão em Posts ou espere o dia 1º.";
   return null;
 }
 

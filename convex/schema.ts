@@ -134,6 +134,8 @@ export default defineSchema({
         lastDay: v.optional(v.string()),
         tryAt: v.optional(v.number()),
         photoAskedAt: v.optional(v.number()),
+        // Tentativas do dia: a IA falhando não pode custar de hora em hora.
+        tries: v.optional(v.object({ day: v.string(), n: v.number() })),
       }),
     ),
     // Publicação automática no Instagram real ao chegar o horário (padrão desligado: o dono clica "Publicar agora").
@@ -690,8 +692,11 @@ export default defineSchema({
     userId: v.optional(v.id("users")),
     // QA-S S-07: imagens com IA geradas no dia (o teto conta gerações, não as mídias que sobraram).
     aiImages: v.optional(v.number()),
+    // Teto do dia somando todos os negócios (lib/protect): linhas sem negócio nem pessoa, uma por fatia.
+    shard: v.optional(v.number()),
   })
     .index("by_day", ["day"])
+    .index("by_day_shard", ["day", "shard"])
     .index("by_business_day", ["businessId", "day"])
     .index("by_user_day", ["userId", "day"]),
 

@@ -1,20 +1,61 @@
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
-import { internalMutation, type MutationCtx } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { attemptStart, finishJobDoc, JOB_STALE_MS, retryOrFail } from "./copilot";
 import { brDayKey, digestDue, MAX_JOB_ATTEMPTS } from "./lib/autonomy";
 import { can } from "./lib/permissions";
 import { AUTO_MIN_UNITS, autoKeyOf } from "./ingest/sync";
 import { consecutiveErrorsByKey, providersDue } from "./lib/alerts";
 import { brDay } from "./lib/clicks";
-import { dailyLimit } from "./lib/protect";
+import { cronsDisabled } from "./lib/crons";
+import { dailyLimit, tryConsumeBudget } from "./lib/protect";
 import { hasAnyChannel } from "./lib/telegramLinks";
 import { routineMembers } from "./routine";
+
+const IDLE_MS = 14 * 86400000;
+
+/** Alguém do negócio usou o Ravi nos últimos 14 dias: cadastro novo, conversa, foto enviada ou post decidido. */
+async function inUse(ctx: QueryCtx | MutationCtx, b: Doc<"businesses">, now: number): Promise<boolean> {
+  const since = now - IDLE_MS;
+  if ((b.createdAt ?? b._creationTime) >= since) return true;
+  const media = await ctx.db
+    .query("media")
+    .withIndex("by_business", (q) => q.eq("businessId", b._id).gte("createdAt", since))
+    .first();
+  if (media) return true;
+  // updatedAt também anda com aviso automático: só a pergunta da pessoa (lastUserAt) conta.
+  const threads = await ctx.db
+    .query("chatThreads")
+    .withIndex("by_business", (q) => q.eq("businessId", b._id).gte("updatedAt", since))
+    .take(100);
+  if (threads.some((t) => (t.lastUserAt ?? 0) >= since)) return true;
+  const posts = await ctx.db
+    .query("posts")
+    .withIndex("by_business", (q) => q.eq("businessId", b._id))
+    .order("desc")
+    .take(30);
+  return posts.some((p) => Math.max(p.ownerChoice?.at ?? 0, p.publishRequest?.at ?? 0, p.editedAt ?? 0) >= since);
+}
+
+/** Negócios reais em uso: os únicos em que os crons gastam IA. */
+async function activeBusinesses(ctx: MutationCtx, now: number): Promise<Doc<"businesses">[]> {
+  const out: Doc<"businesses">[] = [];
+  for (const b of await ctx.db.query("businesses").collect()) if (!b.isDemo && (await inUse(ctx, b, now))) out.push(b);
+  return out;
+}
+
+/** O mesmo que os botões do escritório cobram (maya.startCycle e maya.runAgent). */
+const CYCLE_UNITS = 10;
+const RADAR_UNITS = 2;
 
 export const radarAll = internalMutation({
   args: {},
   handler: async (ctx) => {
-    for (const b of await ctx.db.query("businesses").collect()) {
+    const now = Date.now();
+    // Segunda-feira (Brasília) o ciclo semanal já roda o Radar.
+    if (cronsDisabled() || new Date(now - 3 * 3600000).getUTCDay() === 1) return;
+    for (const b of await activeBusinesses(ctx, now)) {
+      if (!(await tryConsumeBudget(ctx, b._id, RADAR_UNITS))) continue;
       await ctx.scheduler.runAfter(0, internal.radar.run, { businessId: b._id });
     }
   },
@@ -23,10 +64,11 @@ export const radarAll = internalMutation({
 export const weeklyAll = internalMutation({
   args: {},
   handler: async (ctx) => {
-    for (const b of await ctx.db.query("businesses").collect()) {
+    if (cronsDisabled()) return;
+    for (const b of await activeBusinesses(ctx, Date.now())) {
       // Negócio real com canal de conversa: os posts saem pela rotina (2 por semana), não por aqui também.
-      const withPost = b.isDemo === true || !(await routineMembers(ctx, b)).length;
-      await ctx.scheduler.runAfter(0, internal.maya.cycle, { businessId: b._id, withPost });
+      const withPost = !(await routineMembers(ctx, b)).length;
+      if (await tryConsumeBudget(ctx, b._id, CYCLE_UNITS)) await ctx.scheduler.runAfter(0, internal.maya.cycle, { businessId: b._id, withPost });
       await ctx.scheduler.runAfter(10 * 60 * 1000, internal.reports.sendWeekly, { businessId: b._id });
     }
   },

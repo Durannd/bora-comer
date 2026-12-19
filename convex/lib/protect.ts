@@ -37,11 +37,74 @@ export async function assertBudget(ctx: MutationCtx, businessId: Id<"businesses"
   return { row, day, used };
 }
 
+/** Teto do dia de TODOS os negócios juntos (AI_DAILY_CAP, padrão 1500 unidades). */
+export function globalDailyCap(): number {
+  const raw = process.env.AI_DAILY_CAP?.trim();
+  const n = raw ? Number(raw) : NaN;
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 1500;
+}
+
+const SHARDS = 5;
+const shardRow = (ctx: MutationCtx, day: string, shard: number) =>
+  ctx.db
+    .query("usage")
+    .withIndex("by_day_shard", (q) => q.eq("day", day).eq("shard", shard))
+    .unique();
+
+/**
+ * Soma no teto global. Uma linha só faria todo gasto simultâneo brigar por ela (conflito de escrita): o teto é
+ * dividido em fatias com limite próprio, e cada gasto lê e escreve só a sorteada; cheia, tenta a próxima.
+ * Teto pequeno fica numa fatia só, para um gasto grande caber. Lança antes de escrever quando não cabe.
+ */
+async function consumeGlobal(ctx: MutationCtx, units: number): Promise<void> {
+  const day = today();
+  const cap = globalDailyCap();
+  const shards = Math.max(1, Math.min(SHARDS, Math.floor(cap / 100)));
+  const start = Math.floor(Math.random() * shards);
+  for (let i = 0; i < shards; i++) {
+    const shard = (start + i) % shards;
+    const limit = Math.floor(cap / shards) + (shard < cap % shards ? 1 : 0);
+    const row = await shardRow(ctx, day, shard);
+    const used = row?.units ?? 0;
+    if (used + units > limit) continue;
+    if (row) await ctx.db.patch(row._id, { units: used + units });
+    else await ctx.db.insert("usage", { day, shard, units });
+    // Só soma as fatias quando esta cruza os 80% (a última a cruzar sempre avisa).
+    if (used < limit * 0.8 && used + units >= limit * 0.8) {
+      const total = await globalUsed(ctx, day);
+      if (total >= cap * 0.8) console.warn(`ia.teto 80%: ${total} de ${cap} unidades hoje`);
+    }
+    return;
+  }
+  console.warn(`ia.teto 100%: pedido de ${units} recusado (teto ${cap})`);
+  throw new ConvexError("Por hoje já fiz bastante. Amanhã eu continuo.");
+}
+
+async function globalUsed(ctx: MutationCtx, day: string): Promise<number> {
+  const rows = await ctx.db
+    .query("usage")
+    .withIndex("by_day_shard", (q) => q.eq("day", day).gte("shard", 0))
+    .collect();
+  return rows.reduce((n, r) => n + r.units, 0);
+}
+
 /** Consome unidades do orçamento diário do negócio (LLM/Firecrawl). Lança erro amigável quando esgota. */
 export async function consumeBudget(ctx: MutationCtx, businessId: Id<"businesses">, units: number): Promise<void> {
   const { row, day, used } = await assertBudget(ctx, businessId, units);
+  await consumeGlobal(ctx, units);
   if (row) await ctx.db.patch(row._id, { units: used + units });
   else await ctx.db.insert("usage", { businessId, day, units });
+}
+
+/** Para os crons: cobra se couber e diz se coube (um negócio sem saldo não derruba a rodada dos outros). */
+export async function tryConsumeBudget(ctx: MutationCtx, businessId: Id<"businesses">, units: number): Promise<boolean> {
+  try {
+    await consumeBudget(ctx, businessId, units);
+    return true;
+  } catch (error) {
+    if (error instanceof ConvexError) return false;
+    throw error;
+  }
 }
 
 /**
@@ -58,6 +121,12 @@ export async function refundBudget(ctx: MutationCtx, businessId: Id<"businesses"
       units: Math.max(0, row.units - units),
       ...(aiImage ? { aiImages: Math.max(0, (row.aiImages ?? 0) - 1) } : {}),
     });
+  for (let shard = 0; shard < SHARDS; shard++) {
+    const part = await shardRow(ctx, today(), shard);
+    if (!part || part.units < units) continue;
+    await ctx.db.patch(part._id, { units: part.units - units });
+    break;
+  }
 }
 
 /** Imagens com IA geradas hoje (contador; apagar a imagem não devolve a vaga). QA-S S-07. */
@@ -93,6 +162,7 @@ export async function consumeUserBudget(ctx: MutationCtx, userId: Id<"users">, u
   if (used + units > ONBOARDING_USER_DAILY_UNITS) {
     throw new ConvexError("Chegamos no limite de hoje para montar o perfil conversando. Preencha pelo formulário ou volte amanhã.");
   }
+  await consumeGlobal(ctx, units);
   if (row) await ctx.db.patch(row._id, { units: used + units });
   else await ctx.db.insert("usage", { userId, day, units });
 }

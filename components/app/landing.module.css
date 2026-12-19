@@ -86,40 +86,10 @@
 .pillPrimary:hover:not(:disabled) {
   background: color-mix(in oklab, var(--ember) 88%, black);
 }
-.pillIcon {
-  display: grid;
-  width: 2.5rem;
-  height: 2.5rem;
-  place-items: center;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.16);
-  transition: transform 400ms var(--ease-out);
-}
-.pillGhost {
-  padding: 0.375rem 0.375rem 0.375rem 1.25rem;
-  background: var(--card);
-  color: var(--foreground);
-  box-shadow: 0 0 0 1px var(--hair);
-}
-.pillGhost:hover {
-  background: var(--accent);
-}
-.pillArrow {
-  display: grid;
-  width: 2.5rem;
-  height: 2.5rem;
-  place-items: center;
-  border-radius: 999px;
-  background: var(--secondary);
-  transition: transform 400ms var(--ease-out);
-}
-@media (hover: hover) and (pointer: fine) {
-  .pill:hover .pillIcon {
-    transform: scale(1.08);
-  }
-  .pill:hover .pillArrow {
-    transform: translateX(3px);
-  }
+.pillStart {
+  min-height: 3.5rem;
+  padding: 0.75rem 1.75rem;
+  font-size: 1.125rem;
 }
 
 .eyebrow {

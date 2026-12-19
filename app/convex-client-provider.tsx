@@ -3,6 +3,7 @@
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
 import { ConvexReactClient } from "convex/react";
 import type { ReactNode } from "react";
+import { FirstPostReturn } from "@/components/first-post/first-post-return";
 import { BusinessProvider } from "@/hooks/use-business";
 import { LinkLoginProvider } from "@/hooks/use-link-login";
 
@@ -25,6 +26,7 @@ export function ConvexClientProvider({ children }: { children: ReactNode }) {
   // O BusinessProvider fica acima das páginas para o shell não piscar ao trocar de rota.
   return (
     <ConvexAuthProvider client={convex} shouldHandleCode={false}>
+      <FirstPostReturn />
       <LinkLoginProvider>
         <BusinessProvider>{children}</BusinessProvider>
       </LinkLoginProvider>

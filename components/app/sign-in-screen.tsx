@@ -5,6 +5,7 @@ import { KeyRound, Loader2, Mail, Play } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { LOGIN_CODE_LENGTH, normalizeLoginCode } from "@/convex/lib/authCode";
 import { Button } from "@/components/ui/button";
+import { BigButton, ErrorNote, QuietButton, StepShell } from "@/components/first-post/shell";
 import { Input } from "@/components/ui/input";
 import { useDemoSignIn } from "@/hooks/use-demo-sign-in";
 import { useLinkLogin } from "@/hooks/use-link-login";
@@ -19,8 +20,11 @@ function currentPath(): string {
   return safeRedirectPath(`${window.location.pathname}${window.location.search}`);
 }
 
-/** Tela de entrada: demo de um clique (conta pública) ou link mágico (conta real). */
-export function SignInScreen() {
+/**
+ * Tela de entrada: demo de um clique (conta pública) ou link mágico (conta real).
+ * `start`: veio de "Começar grátis"; só e-mail e depois código, sem a demo.
+ */
+export function SignInScreen({ start = false }: { start?: boolean }) {
   const link = useLinkLogin().state;
   // First-touch de campanha: guarda utm/referrer da chegada (sem PII) para o funil de aquisição.
   // Não muda auth nem redirect — só anota para o createBusiness/joinDemo mandarem depois.
@@ -35,24 +39,24 @@ export function SignInScreen() {
     );
   }
   // Monta o formulário só depois da troca do link: o e-mail do link que falhou já chega preenchido.
-  return <SignInForm linkFailed={link.status === "failed"} linkEmail={link.status === "failed" ? link.email : null} />;
+  const Form = start ? StartForm : SignInForm;
+  return <Form linkFailed={link.status === "failed"} linkEmail={link.status === "failed" ? link.email : null} />;
 }
 
-function SignInForm({ linkFailed, linkEmail }: { linkFailed: boolean; linkEmail: string | null }) {
+type FormProps = { linkFailed: boolean; linkEmail: string | null };
+
+/** E-mail → código. O mesmo login nas duas telas de entrada. */
+function useEmailSignIn(linkEmail: string | null) {
   const { signIn } = useAuthActions();
-  const demo = useDemoSignIn();
   const [email, setEmail] = useState(linkEmail ?? "");
   const [code, setCode] = useState("");
   const [checking, setChecking] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const [demoEmail, setDemoEmail] = useState("");
-  const [demoPassword, setDemoPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const busy = sending || checking || demo.busy;
 
-  const sendLink = async (event: FormEvent) => {
-    event.preventDefault();
+  const sendLink = async (event?: FormEvent) => {
+    event?.preventDefault();
     const clean = email.trim().toLowerCase();
     if (!clean) return;
     setSending(true);
@@ -62,7 +66,7 @@ function SignInForm({ linkFailed, linkEmail }: { linkFailed: boolean; linkEmail:
       setSentTo(clean);
       setCode("");
     } catch (e) {
-      setError(errorMessage(e, "Não deu para enviar o link agora. Confira o e-mail e tente de novo."));
+      setError(errorMessage(e, "Não deu para enviar o e-mail agora. Confira o e-mail e tente de novo."));
     } finally {
       setSending(false);
     }
@@ -79,10 +83,98 @@ function SignInForm({ linkFailed, linkEmail }: { linkFailed: boolean; linkEmail:
       const res = await signIn("resend", { email: sentTo, code: clean });
       if (!res.signingIn) throw new Error("código recusado");
     } catch {
-      setError("Esse código não confere ou já venceu. Confira o e-mail mais recente ou peça um novo link.");
+      setError("Esse código não confere ou já venceu. Confira o e-mail mais recente ou peça um novo.");
       setChecking(false);
     }
   };
+
+  const changeEmail = () => {
+    setSentTo(null);
+    setError(null);
+  };
+
+  return { email, setEmail, code, setCode, checking, sentTo, changeEmail, sending, error, sendLink, enterWithCode };
+}
+
+function StartForm({ linkFailed, linkEmail }: FormProps) {
+  const { email, setEmail, code, setCode, checking, sentTo, changeEmail, sending, error, sendLink, enterWithCode } = useEmailSignIn(linkEmail);
+  const busy = sending || checking;
+  const input = "bg-card h-14 rounded-2xl px-4 text-lg md:text-lg";
+
+  if (sentTo) {
+    return (
+      <StepShell key="codigo" title="Digite o código" focusTitle={false}>
+        <form onSubmit={enterWithCode} className="space-y-5">
+          <p id="codigo-ajuda" className="break-words">
+            Mandamos para <b>{sentTo}</b>. Se não achar, olhe na pasta de spam.
+          </p>
+          <Input
+            autoFocus
+            aria-labelledby="passo-titulo"
+            aria-describedby="codigo-ajuda"
+            name="one-time-code"
+            autoComplete="one-time-code"
+            autoCapitalize="characters"
+            spellCheck={false}
+            placeholder="ABCD-2345"
+            maxLength={LOGIN_CODE_LENGTH + 4}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            className={`${input} font-mono tracking-widest uppercase`}
+          />
+          {error && <ErrorNote>{error}</ErrorNote>}
+          <BigButton type="submit" busy={checking} disabled={busy || !normalizeLoginCode(code)}>
+            Entrar
+          </BigButton>
+          <div>
+            <QuietButton type="button" disabled={busy} onClick={() => void sendLink()}>
+              {sending ? "Mandando…" : "Mandar outro código"}
+            </QuietButton>
+            <QuietButton type="button" disabled={busy} onClick={changeEmail}>
+              Usar outro e-mail
+            </QuietButton>
+          </div>
+        </form>
+      </StepShell>
+    );
+  }
+  return (
+    <StepShell key="email" title="Vamos começar" focusTitle={false}>
+      <form onSubmit={sendLink} className="space-y-5">
+        {linkFailed && <ErrorNote>O link do e-mail venceu. Peça um código novo aqui embaixo.</ErrorNote>}
+        <label className="block space-y-3">
+          <span className="block">Qual é o seu e-mail?</span>
+          <Input
+            type="email"
+            name="email"
+            autoComplete="email"
+            inputMode="email"
+            required
+            aria-describedby="email-ajuda"
+            placeholder="ana@exemplo.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className={input}
+          />
+        </label>
+        <p id="email-ajuda" className="text-muted-foreground text-base">
+          Vamos mandar um código para você entrar. Não precisa de senha.
+        </p>
+        {error && <ErrorNote>{error}</ErrorNote>}
+        <BigButton type="submit" busy={sending} disabled={!email.trim()}>
+          Receber o código
+        </BigButton>
+      </form>
+    </StepShell>
+  );
+}
+
+function SignInForm({ linkFailed, linkEmail }: FormProps) {
+  const demo = useDemoSignIn();
+  const { email, setEmail, code, setCode, checking, sentTo, changeEmail, sending, error, sendLink, enterWithCode } = useEmailSignIn(linkEmail);
+  const [demoEmail, setDemoEmail] = useState("");
+  const [demoPassword, setDemoPassword] = useState("");
+  const busy = sending || checking || demo.busy;
 
   const enterDemoTyped = (event: FormEvent) => {
     event.preventDefault();
@@ -198,7 +290,7 @@ function SignInForm({ linkFailed, linkEmail }: { linkFailed: boolean; linkEmail:
                 </Button>
               </form>
               <p className="text-muted-foreground mb-3">Vale por 20 minutos. Não chegou? Confira o spam.</p>
-              <Button variant="outline" size="sm" className="max-md:h-11" onClick={() => setSentTo(null)}>
+              <Button variant="outline" size="sm" className="max-md:h-11" onClick={changeEmail}>
                 Usar outro e-mail
               </Button>
             </div>

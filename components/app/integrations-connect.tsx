@@ -7,7 +7,9 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { RoleNote } from "@/components/app/role-note";
 import { Section } from "@/components/app/ui-bits";
-import { useCan } from "@/hooks/use-business";
+import { InstagramConnect } from "@/components/first-post/instagram-connect";
+import { hasFeature } from "@/convex/lib/features";
+import { useBusiness, useCan } from "@/hooks/use-business";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -120,16 +122,69 @@ function withoutIfood(card: (typeof CARDS)[number]): (typeof CARDS)[number] {
   };
 }
 
-export function IntegrationsConnect({
-  businessId,
-  className,
-  showIfood = true,
-}: {
+type ConnectProps = {
   businessId: Id<"businesses">;
   className?: string;
   /** iFood só aparece para nicho de comida, ou quando o negócio já tem link/conexão do iFood. */
   showIfood?: boolean;
-}) {
+};
+
+export function IntegrationsConnect(props: ConnectProps) {
+  const business = useBusiness();
+  if (!business) return <Skeleton className="h-40 w-full rounded-xl" />;
+  return hasFeature(business, "ajustes_avancados") ? <AllConnections {...props} /> : <SimpleInstagram {...props} />;
+}
+
+/** Só o Instagram, com um botão. As outras fontes seguem trabalhando por trás. */
+function SimpleInstagram({ businessId, className }: ConnectProps) {
+  const connections = useQuery(api.integrations.connections, { businessId });
+  const disconnect = useMutation(api.integrations.disconnect);
+  const canManage = useCan("integracoes_gerir");
+  const [busy, setBusy] = useState(false);
+  const [help] = useState(() => new URLSearchParams(window.location.search).get("erro"));
+  const connected = connections?.find((c) => c.provider === "instagram")?.connected;
+
+  // A volta da autorização é lida uma vez só; a URL limpa não repete o aviso ao recarregar.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has("conectado") && !params.has("erro")) return;
+    params.delete("conectado");
+    params.delete("erro");
+    const query = params.toString();
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+  }, []);
+
+  return (
+    <Section title="Instagram" className={className}>
+      <div className="max-w-md space-y-4 text-base">
+        {!connected && <p>Conecte para o Ravi postar por você, sempre depois do seu ok.</p>}
+        {connected || canManage ? <InstagramConnect businessId={businessId} help={help} /> : <RoleNote cap="integracoes_gerir" />}
+        {connected && canManage && (
+          <Button
+            variant="ghost"
+            className="min-h-12 w-full text-base"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await disconnect({ businessId, provider: "instagram" });
+                toast.success("Instagram desconectado.");
+              } catch (error) {
+                toast.error(errorText(error));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Desconectar
+          </Button>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+function AllConnections({ businessId, className, showIfood = true }: ConnectProps) {
   const connections = useQuery(api.integrations.connections, { businessId });
   const ifood = showIfood || Boolean(connections?.some((c) => c.config.ifoodUrl || (c.provider === "ifood" && c.connected)));
   const cards = ifood ? CARDS : CARDS.map(withoutIfood);

@@ -5,10 +5,14 @@ import { CheckCircle2, ExternalLink, Loader2, Send } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Section } from "@/components/app/ui-bits";
+import { SecondButton } from "@/components/first-post/shell";
+import { TELEGRAM_WHY, TelegramConnect } from "@/components/first-post/telegram-connect";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { hasFeature } from "@/convex/lib/features";
+import { useBusiness } from "@/hooks/use-business";
 import { errorMessage } from "@/lib/errors";
 import { useMinutesLeft, useQr } from "@/hooks/use-telegram-link";
 
@@ -16,6 +20,56 @@ type Link = { link: string; expiresAt: number };
 
 /** Ajustes: conectar o Telegram (código de uso único + QR) e escolher o canal dos avisos. */
 export function ChannelSettings({ businessId }: { businessId: Id<"businesses"> }) {
+  const business = useBusiness();
+  if (!business) return <div className="bg-muted h-24 animate-pulse rounded-xl" />;
+  return hasFeature(business, "ajustes_avancados") ? <FullChannelSettings businessId={businessId} /> : <SimpleTelegram businessId={businessId} />;
+}
+
+/** Só o essencial: conectar, abrir a conversa ou desconectar. O canal dos avisos segue no automático. */
+function SimpleTelegram({ businessId }: { businessId: Id<"businesses"> }) {
+  const status = useQuery(api.telegram.linkStatus, { businessId });
+  const unlink = useMutation(api.telegram.unlink);
+  const [busy, setBusy] = useState(false);
+  if (!status) return <div className="bg-muted h-24 animate-pulse rounded-xl" />;
+  if (!status.configured) return null;
+
+  async function disconnect() {
+    setBusy(true);
+    try {
+      await unlink({ businessId });
+      toast.success("Telegram desconectado.");
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Section title="Telegram">
+      <div className="max-w-md space-y-4 text-base">
+        {!status.linked && <p>{TELEGRAM_WHY}</p>}
+        <TelegramConnect businessId={businessId} />
+        {status.linked && (
+          <div className="grid gap-2">
+            {status.botUsername && (
+              <SecondButton asChild>
+                <a href={`https://t.me/${status.botUsername}`} target="_blank" rel="noopener noreferrer">
+                  Abrir a conversa
+                </a>
+              </SecondButton>
+            )}
+            <Button variant="ghost" className="min-h-12 text-base" onClick={() => void disconnect()} disabled={busy}>
+              Desconectar
+            </Button>
+          </div>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+function FullChannelSettings({ businessId }: { businessId: Id<"businesses"> }) {
   const status = useQuery(api.telegram.linkStatus, { businessId });
   const createLinkCode = useMutation(api.telegram.createLinkCode);
   const unlink = useMutation(api.telegram.unlink);

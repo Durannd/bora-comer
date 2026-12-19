@@ -236,15 +236,14 @@ run("T6: editar o post pela conversa (modelo real)", () => {
     check(w, `aprovar oferecido (${buttons(ok).join(" | ")})`, buttons(ok).some((b) => /Publicar|Agendar|sugerido|Confirmar/i.test(b)));
   });
 
-  scenario("S3 · agendado: edita e mantém o horário", async () => {
+  scenario("S3 · agendado: edita e volta a esperar o OK", async () => {
     const w = await boot("S3 · agendado");
-    const before = (await w.post(w.ids.agendado))!;
     const outs = await w.say("na Noite do hambúrguer põe a hashtag #noitedohamburguer");
     if (hasCard(outs)) await w.click(/Confirmar/);
     const p = (await w.post(w.ids.agendado))!;
     check(w, `hashtag (${p.hashtags.join(" ")})`, p.hashtags.includes("#noitedohamburguer"));
-    check(w, `continua agendado no mesmo horário (${p.status})`, p.status === "agendado" && p.scheduledFor === before.scheduledFor);
-    check(w, "avisou que segue agendado", /agendad/i.test(w.textsSince(0)));
+    check(w, `voltou a esperar o OK (${p.status})`, p.status === "aprovacao");
+    check(w, "avisou que precisa do OK de novo", /OK de novo/i.test(w.textsSince(0)));
   });
 
   scenario("S4 · publicado: explica e oferece um novo", async () => {

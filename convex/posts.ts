@@ -194,7 +194,9 @@ export const updateDraft = postMutation({
     const post = ctx.doc;
     if (post.status !== "aprovacao") throw new ConvexError("Só dá para editar posts aguardando aprovação.");
     const clean = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
-    await ctx.db.patch(postId, clean);
+    // Texto mudou: a prévia que já foi para o Telegram ou WhatsApp ficou velha (lib/shownKey).
+    const edited = (clean.caption ?? post.caption) !== post.caption || (clean.hook ?? post.hook) !== post.hook;
+    await ctx.db.patch(postId, { ...clean, ...(edited ? { editedAt: Date.now() } : {}) });
   },
 });
 
@@ -256,6 +258,7 @@ export const saveSlides = postMutation({
         : {};
     await ctx.db.patch(postId, {
       ...lookPatch,
+      editedAt: Date.now(),
       slides: resolved,
       slideImages: undefined,
       aspect,
@@ -278,6 +281,7 @@ export async function applyLook(ctx: MutationCtx, post: Doc<"posts">, id: LookId
   const videoStale = post.format === "reel" && post.render.status === "pronto" && (Boolean(post.direcao) || (post.look?.id ?? "classico") !== id);
   await ctx.db.patch(post._id, {
     look: { id, reason: reason.slice(0, 300), by, at: Date.now(), ...(brand && { brand }) },
+    ...(by === "dono" && { editedAt: Date.now() }),
     // Estilo antigo escolhido de propósito num Reel: a direção de arte sai, senão a troca não apareceria.
     ...(post.direcao && { direcao: undefined }),
     ...(slides && { slides: slides as NonNullable<Doc<"posts">["slides"]>, slideImages: undefined }),
@@ -534,8 +538,8 @@ export async function approvePost(
   }
   if (handoff) return { scheduledFor };
   // "Publicar agora": um disparo só, manual (o claimPublish é atômico: nunca publica duas vezes).
-  if (opts.now) await ctx.scheduler.runAfter(0, internal.posts.publish, { postId, manual: true });
-  else await ctx.scheduler.runAt(Math.max(Date.now(), scheduledFor), internal.posts.publish, { postId });
+  if (opts.now) await ctx.scheduler.runAfter(0, internal.posts.publish, { postId, manual: true, expectedAt: scheduledFor });
+  else await ctx.scheduler.runAt(Math.max(Date.now(), scheduledFor), internal.posts.publish, { postId, expectedAt: scheduledFor });
   return { scheduledFor };
 }
 
@@ -639,7 +643,7 @@ export async function reschedulePost(ctx: MutationCtx, post: Doc<"posts">, at: n
     ...(owner && post.status === "agendado" ? { ownerChoice: { at, ...owner } } : {}),
   });
   await syncDayWarning(ctx, post._id, at);
-  if (post.status === "agendado") await ctx.scheduler.runAt(at, internal.posts.publish, { postId: post._id });
+  if (post.status === "agendado") await ctx.scheduler.runAt(at, internal.posts.publish, { postId: post._id, expectedAt: at });
 }
 
 /** Site (Estúdio e Hoje): o diálogo "quando publicar?" lê o horário sugerido daqui. */
@@ -754,9 +758,10 @@ const HANDOFF_ALREADY = "Esse post já está pronto para você postar. Para eu p
 export async function publishPostNow(ctx: MutationCtx, post: Doc<"posts">): Promise<void> {
   // Só antecipa o que já foi aprovado pelo dono.
   if (post.status !== "agendado") throw new ConvexError("Só dá para publicar agora posts já aprovados.");
-  await ctx.db.patch(post._id, { scheduledFor: Date.now(), publishBlock: undefined });
-  await syncDayWarning(ctx, post._id, Date.now());
-  await ctx.scheduler.runAfter(0, internal.posts.publish, { postId: post._id, manual: true });
+  const now = Date.now();
+  await ctx.db.patch(post._id, { scheduledFor: now, publishBlock: undefined });
+  await syncDayWarning(ctx, post._id, now);
+  await ctx.scheduler.runAfter(0, internal.posts.publish, { postId: post._id, manual: true, expectedAt: now });
 }
 
 /**
@@ -800,6 +805,10 @@ export const mediaDownloads = postQuery({
 /** Teto do MP4 gerado no navegador (Reel de até 60 s em 1080x1920 fica bem abaixo disso). */
 const MAX_REEL_BYTES = 120 * 1024 * 1024;
 
+/** Vídeo novo só antes do OK: link de prévia e quem só cria não trocam o vídeo do que já foi aprovado. */
+export const videoOpen = (post: Pick<Doc<"posts">, "status">) => post.status === "rascunho" || post.status === "aprovacao";
+export const VIDEO_LOCKED = "Esse post já foi aprovado, então o vídeo dele não muda por aqui.";
+
 /**
  * Estúdio: o navegador gerou o MP4 do Reel com a MESMA composição do preview (Remotion, WebCodecs)
  * e subiu no storage. A URL pública vira o video_url da publicação — sem servidor de vídeo.
@@ -809,6 +818,8 @@ export const setVideoRender = postMutation({
   args: { storageId: v.id("_storage") },
   handler: async (ctx, { storageId }) => {
     assertPostVisible(ctx);
+    // Post aprovado sem vídeo, com o Instagram conectado depois: quem pode publicar ainda gera o vídeo pelo site.
+    if (!videoOpen(ctx.doc) && !can(ctx.tenant.role, "conteudo_publicar")) throw new ConvexError(VIDEO_LOCKED);
     await applyVideoRender(ctx, ctx.doc, storageId);
   },
 });
@@ -846,10 +857,12 @@ export async function applyVideoRender(ctx: MutationCtx, post: Doc<"posts">, sto
 
 /** Claim atômico: só uma execução de publish passa de "agendado" para "publicando". */
 export const claimPublish = internalMutation({
-  args: { postId: v.id("posts"), manual: v.optional(v.boolean()) },
-  handler: async (ctx, { postId, manual }) => {
+  args: { postId: v.id("posts"), manual: v.optional(v.boolean()), expectedAt: v.optional(v.number()) },
+  handler: async (ctx, { postId, manual, expectedAt }) => {
     const post = await ctx.db.get(postId);
     if (!post || post.status !== "agendado") return false;
+    // O disparo vale só para o horário que o criou: reagendado, desagendado e aprovado de novo têm o próprio.
+    if (expectedAt !== undefined && post.scheduledFor !== expectedAt) return false;
     // F5: disparo automático (horário sugerido, chat, autonomia) respeita o ritmo e não repete título.
     // "Publicar agora" (manual) é o dono pedindo: passa, e o aviso foi dado na hora (publishPaceNote).
     if (!manual) {
@@ -876,7 +889,7 @@ export const claimPublish = internalMutation({
             at: now,
           },
         });
-        await ctx.scheduler.runAt(next, internal.posts.publish, { postId });
+        await ctx.scheduler.runAt(next, internal.posts.publish, { postId, expectedAt: next });
         return false;
       }
     }
@@ -1162,20 +1175,23 @@ export const recordPublishAttempt = internalMutation({
  * fica com o post "aprovado", pronto para o dono postar.
  */
 export const publish = internalAction({
-  args: { postId: v.id("posts"), manual: v.optional(v.boolean()) },
-  handler: async (ctx, { postId, manual }): Promise<void> => {
+  // expectedAt: o scheduledFor de quando o disparo foi criado (sem ele: disparo antigo, vale como antes).
+  args: { postId: v.id("posts"), manual: v.optional(v.boolean()), expectedAt: v.optional(v.number()) },
+  handler: async (ctx, { postId, manual, expectedAt }): Promise<void> => {
     const post: PostWithUrls | null = await ctx.runQuery(internal.posts.getInternal, { postId });
     if (!post || post.status !== "agendado") return;
     // Reagendamentos antigos (o dono mudou o horário ou já clicou em publicar): não antecipa.
     if (!manual && post.scheduledFor > Date.now() + 60000) return;
-    if (!(await ctx.runMutation(internal.posts.claimPublish, { postId, manual }))) return;
+    if (!(await ctx.runMutation(internal.posts.claimPublish, { postId, manual, expectedAt }))) return;
+    // Nova tentativa: o mesmo pedido (manual ou não) para o mesmo horário.
+    const retry = { postId, manual, expectedAt: expectedAt ?? post.scheduledFor };
     // Com render externo em andamento (Shotstack ou o MP4 do servidor, L20), espera o vídeo ficar pronto (até ~10 min).
     const reelPending = post.format === "reel" && post.render.status !== "pronto" && renderInFlight(post.serverRender, Date.now());
     // A10: idem para os JPEGs do feed gerados no servidor depois de aprovar fora do site.
     const slidesPending = feedImagesMissing(post) && post.serverRender?.kind === "slides" && renderInFlight(post.serverRender, Date.now());
     if (post.render.status === "renderizando" || reelPending || slidesPending) {
       await ctx.runMutation(internal.posts.patchInternal, { postId, status: "agendado" });
-      await ctx.scheduler.runAfter(60000, internal.posts.publish, { postId, manual });
+      await ctx.scheduler.runAfter(60000, internal.posts.publish, retry);
       return;
     }
     const runId = await ctx.runMutation(internal.runs.start, {
@@ -1278,7 +1294,7 @@ export const publish = internalAction({
       );
       if (quota.used >= quota.total) {
         await ctx.runMutation(internal.posts.patchInternal, { postId, status: "agendado" });
-        await ctx.scheduler.runAfter(60 * 60 * 1000, internal.posts.publish, { postId, manual: true });
+        await ctx.scheduler.runAfter(60 * 60 * 1000, internal.posts.publish, retry);
         await ctx.runMutation(internal.runs.finish, {
           runId,
           status: "ok",
@@ -1317,7 +1333,7 @@ export const publish = internalAction({
             status: "agendado",
             publishBlock: { reason: `Conferindo a publicação anterior: ${decision.reason}. Nova tentativa em 5 min.`, at: Date.now() },
           });
-          await ctx.scheduler.runAfter(5 * 60 * 1000, internal.posts.publish, { postId, manual: true });
+          await ctx.scheduler.runAfter(5 * 60 * 1000, internal.posts.publish, retry);
           await ctx.runMutation(internal.runs.finish, {
             runId,
             status: "ok",

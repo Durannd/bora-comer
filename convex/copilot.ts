@@ -2093,13 +2093,17 @@ const requesterOf = (userId: Id<"users">, origin: { channel: Channel; phone?: st
       ? { userId, provider: "whatsapp" as const, address: origin.phone }
       : { userId };
 
+const NEEDS_OK_AGAIN = "como ele mudou, preciso do seu OK de novo para ele sair";
+
 /**
  * QA-T6: depois de editar um post pela conversa. Mexeu na tela: imagens/vídeo velhos saem (a prévia e a
- * aprovação geram de novo, com a locução refeita no Reel). Trava de promessa refeita. Agendado: continua
- * agendado (as imagens/o vídeo novos são gerados já, para sair no horário) e o dono fica sabendo.
+ * aprovação geram de novo, com a locução refeita no Reel). Trava de promessa refeita. Já aprovado: o OK era
+ * do texto antigo, então ele sai da agenda e volta a esperar o OK (o disparo antigo não publica).
  */
 async function afterPostEdit(ctx: MutationCtx, before: Doc<"posts">, screen: boolean): Promise<string> {
   const post = (await ctx.db.get(before._id))!;
+  const reopened = post.status === "agendado" || post.status === "aprovado";
+  if (reopened) await ctx.db.patch(post._id, { status: "aprovacao", ownerChoice: undefined, publishBlock: undefined });
   if (screen) {
     for (const id of post.slideImages ?? []) await ctx.storage.delete(id).catch(() => undefined);
     await ctx.db.patch(post._id, {
@@ -2107,7 +2111,6 @@ async function afterPostEdit(ctx: MutationCtx, before: Doc<"posts">, screen: boo
       serverRender: undefined,
       ...(post.format === "reel" ? { render: { status: "preview" as const }, ...(post.characterScript ? { narrationStale: true } : {}) } : {}),
     });
-    if (post.status === "agendado") await ctx.scheduler.runAfter(0, internal.render.requestRenderForPost, { postId: post._id });
   }
   const fresh = (await ctx.db.get(post._id))!;
   const notes: string[] = [];
@@ -2115,7 +2118,7 @@ async function afterPostEdit(ctx: MutationCtx, before: Doc<"posts">, screen: boo
     const verdict = await ensurePromiseBlock(ctx, fresh);
     if (verdict) notes.push(`atenção: ${verdict.reason.split(". ")[0].replace(/^Publicação bloqueada: /, "")}, então ele não sai assim`);
   }
-  if (fresh.status === "agendado") notes.push(`ele continua agendado para ${formatWhenBr(fresh.scheduledFor)}`);
+  if (reopened) notes.push(NEEDS_OK_AGAIN);
   if (screen && fresh.format === "reel") notes.push("o vídeo sai de novo com a mudança quando você pedir a prévia ou aprovar");
   return notes.length ? `. ${notes.map((n) => n.charAt(0).toUpperCase() + n.slice(1)).join(". ")}` : "";
 }
@@ -4052,6 +4055,7 @@ export const patchMessage = internalMutation({
     await ctx.db.patch(messageId, clean);
     // "Quero mudar" atendido: a conversa volta ao normal.
     if (patch.editedPostId) {
+      await ctx.db.patch(messageId, { editedPostAt: (await ctx.db.get(patch.editedPostId))?.editedAt });
       const thread = await ctx.db.get(current.threadId);
       if (thread?.editFlow) await ctx.db.patch(thread._id, { editFlow: undefined });
       const business = thread ? await ctx.db.get(thread.businessId) : null;
@@ -5572,6 +5576,7 @@ export const respond = internalAction({
       const edits = context.simple && isMessagingChannel(context.channel) ? [] : autoDone.filter((a) => DIRECT_EDIT_TOOLS.has(a.tool));
       const others = autoDone.filter((a) => !DIRECT_EDIT_TOOLS.has(a.tool) && !(context.simple && a.tool === "lembrar_preferencia"));
       const autoLine =
+        (!edits.length && autoDone.some((a) => DIRECT_EDIT_TOOLS.has(a.tool) && a.result.includes(NEEDS_OK_AGAIN.slice(1))) ? `\n\nC${NEEDS_OK_AGAIN.slice(1)}.` : "") +
         (edits.length ? `\n\n✏️ Mudei:\n${edits.map((a) => `• ${dropToolTalk(a.result).replace(/[.\s]+$/, "")}`).join("\n")}` : "") +
         (others.length ? `\n\n✅ ${context.simple ? "Já fiz" : "Fiz sozinho (sua autonomia permite)"}: ${others.map((a) => a.result).join("; ")}.` : "");
       const editedPostId = [...toolCalls]

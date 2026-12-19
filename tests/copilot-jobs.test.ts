@@ -141,7 +141,7 @@ describe("copiloto · retorno do pedido à Nina", () => {
 
     // No WhatsApp (T9): a prévia e, no cartão com os botões do post, o aviso da Nina (sem mensagem a mais).
     expect(sent.some((s) => s.text?.startsWith("Fiz o post"))).toBe(false);
-    const card = sent.find((s) => s.type === "interactive" && s.ids.includes(`pub:${posts[0]._id}`));
+    const card = sent.find((s) => s.type === "interactive" && s.ids.some((id: string) => id.startsWith(`pub:${posts[0]._id}:`)));
     expect(card?.body).toMatch(/^Fiz o post: \*“noite de tecnologia no salão”\*\. Olha como ficou\.[\s\S]*Posso postar\?$/);
     expect(card?.body).not.toMatch(/Nina|aqui embaixo/);
     expect(sent.every((s) => s.to === PHONE)).toBe(true);

@@ -229,13 +229,16 @@ export type ReplyAction =
   // P1: as 3 opções do cartão de aprovação (quando publicar).
   | { kind: "quando_agora" | "quando_sugerido" | "quando_agendar"; messageId: string }
   | { kind: "negocio"; businessId: string }
-  | { kind: "aprovar_post" | "editar_post" | "rejeitar_post"; postId: string }
+  // `seen`: o que foi mostrado junto do botão (lib/shownKey); post mudado não é aprovado por botão velho.
+  | { kind: "aprovar_post"; postId: string; seen?: string }
+  | { kind: "editar_post" | "rejeitar_post"; postId: string }
   // QA-T6: depois de editar pela conversa: a prévia atualizada e "o que mais mudar".
   | { kind: "ver_previa" | "mudar_mais"; postId: string }
   // S1: resposta à sugestão de formato (o id é o próprio formato: vira o texto "Fazer carrossel"/"Manter story").
   | { kind: "formato_fazer" | "formato_manter"; format: string }
   // QA-F1: saídas do post bloqueado pela trava anti-promessa.
-  | { kind: "oferta_post" | "reescrever_post" | "forcar_post" | "forcar_post_final"; postId: string }
+  | { kind: "oferta_post"; postId: string; seen?: string }
+  | { kind: "reescrever_post" | "forcar_post" | "forcar_post_final"; postId: string }
   // QA-T4: botão de sugestão (o id é a chave do catálogo em lib/suggestions; o texto nunca vai no botão).
   | { kind: "sugestao"; key: string };
 
@@ -273,16 +276,19 @@ export function replyId(action: ReplyAction): string {
           : "key" in action
             ? action.key
             : action.postId;
-  return `${PREFIX[action.kind]}:${id}`;
+  // Prefixo + id (32) + valor (até 14): 51 bytes, dentro dos 64 do callback_data do Telegram.
+  return `${PREFIX[action.kind]}:${id}${"seen" in action && action.seen ? `:${action.seen}` : ""}`;
 }
 
 /** Lê o id de um botão/linha clicado. O id é dado do usuário: quem usa revalida tudo no banco. */
 export function parseReplyId(raw: string | undefined): ReplyAction | null {
-  const m = /^([a-z]+):([A-Za-z0-9_-]{1,64})$/.exec(raw ?? "");
+  const m = /^([a-z]+):([A-Za-z0-9_-]{1,64})(?::([a-z0-9]{1,14}))?$/.exec(raw ?? "");
   if (!m) return null;
-  const [, prefix, id] = m;
+  const [, prefix, id, seen] = m;
   const kind = (Object.keys(PREFIX) as ReplyAction["kind"][]).find((k) => PREFIX[k] === prefix);
   if (!kind) return null;
+  if (kind === "aprovar_post" || kind === "oferta_post") return { kind, postId: id, ...(seen ? { seen } : {}) };
+  if (seen) return null;
   if (
     kind === "confirmar" ||
     kind === "cancelar" ||

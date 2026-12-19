@@ -814,6 +814,8 @@ export default defineSchema({
     noticeKey: v.optional(v.string()),
     // QA-T6: a resposta editou este post: os botões Aprovar / Ver prévia / Mudar mais vão junto.
     editedPostId: v.optional(v.id("posts")),
+    // posts.editedAt desta resposta: "pode" escrito só aprova se o post não mudou depois dela.
+    editedPostAt: v.optional(v.number()),
     createdAt: v.number(),
   }).index("by_thread", ["threadId", "createdAt"]),
 

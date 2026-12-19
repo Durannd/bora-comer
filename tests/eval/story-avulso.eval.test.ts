@@ -116,6 +116,7 @@ const comPrevia = (outs: Out[]) => outs.some((o) => /^\[(foto|vídeo)\]/.test(o.
     const s = await ultimo(w);
     check(w, "com a resposta, faz o story", Boolean(s));
     check(w, "chegou a prévia", comPrevia(depois));
+    if (REAL) check(w, "a promoção está na arte", /29,90/.test(`${s?.frase} ${s?.apoio}`) && /smash/i.test(`${s?.frase} ${s?.apoio}`));
   });
 
   it("post já publicado no story", { timeout: 120_000 }, async () => {

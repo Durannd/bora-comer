@@ -46,7 +46,8 @@ export function StoryInChat({ story }: { story: NonNullable<Doc<"chatMessages">[
   if (atual === undefined) return null;
   if (atual === null) return <p className="text-muted-foreground text-sm">Este story foi cancelado.</p>;
   if (atual.versao !== story.versao) return <p className="text-muted-foreground text-sm">Este story mudou depois. Vale a prévia mais nova.</p>;
-  return <StoryCard story={atual} className="w-full max-w-sm" />;
+  // Esperando o OK, a mensagem logo acima já diz quando sai e por quê.
+  return <StoryCard story={atual.situacao === "aprovacao" ? { ...atual, linha: "" } : atual} className="w-full max-w-sm" />;
 }
 
 export function StoryCard({ story, className }: { story: StoryNaTela; className?: string }) {
@@ -68,7 +69,7 @@ export function StoryCard({ story, className }: { story: StoryNaTela; className?
   const url = story.imageUrl ?? story.videoUrl;
   return (
     <article className={cn("bg-card flex gap-3 rounded-2xl border p-3", className)} aria-label={`Story: ${story.titulo}`}>
-      <div className="bg-muted relative aspect-[9/16] w-28 shrink-0 self-start overflow-hidden rounded-lg">
+      {(url || estado !== "erro") && <div className="bg-muted relative aspect-[9/16] w-28 shrink-0 self-start overflow-hidden rounded-lg">
         {story.imageUrl ? (
           <a href={story.imageUrl} target="_blank" rel="noopener noreferrer" aria-label="Ver o story em tamanho grande">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -81,7 +82,7 @@ export function StoryCard({ story, className }: { story: StoryNaTela; className?
             <Loader2 className="text-muted-foreground size-5 animate-spin" aria-hidden="true" />
           </span>
         ) : null}
-      </div>
+      </div>}
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div className="min-w-0">
           <p className={cn("text-sm font-medium", espera && "text-ember", estado === "erro" && "text-destructive")} role="status">
@@ -218,7 +219,7 @@ function ChangeStory({ story, onClose }: { story: StoryNaTela; onClose: () => vo
           <Label htmlFor={`${id}-quando`}>Quando sai</Label>
           <Input
             id={`${id}-quando`}
-            placeholder="agora, hoje às 18h, amanhã ao meio-dia"
+            placeholder="agora, ou hoje às 18h"
             value={quando}
             onChange={(e) => {
               setQuando(e.target.value);
@@ -252,7 +253,7 @@ export function AskStoryButton({ businessId }: { businessId: Id<"businesses"> })
   return (
     <>
       <Button variant="outline" onClick={() => setOpen(true)}>
-        <CirclePlus /> Pedir um story
+        <CirclePlus /> Pedir story
       </Button>
       {open && <AskStory businessId={businessId} onClose={() => setOpen(false)} />}
     </>
@@ -312,18 +313,20 @@ function AskStory({ businessId, onClose }: { businessId: Id<"businesses">; onClo
   );
 }
 
-/** Em Posts: os stories avulsos, fora da contagem de posts. Os que já saíram ou falharam ficam à mão por uma semana. */
-export function StoriesSection({ businessId }: { businessId: Id<"businesses"> }) {
-  const stories = useQuery(api.storiesAvulsos.list, { businessId });
+/**
+ * Em Posts: os stories avulsos, fora da contagem de posts. Os que esperam o dono vêm antes da fila; os marcados e os da
+ * última semana, depois dela.
+ */
+export function StoriesSection({ businessId, esperando }: { businessId: Id<"businesses">; esperando: boolean }) {
+  const todos = useQuery(api.storiesAvulsos.list, { businessId });
+  const stories = todos?.filter((s) => (s.situacao === "montando" || s.situacao === "aprovacao") === esperando);
   if (!stories?.length) return null;
+  const id = esperando ? "stories-esperando" : "stories";
   return (
-    <section aria-labelledby="fila-stories" className="space-y-3">
-      <div>
-        <h2 id="fila-stories" className="font-display text-lg leading-tight">
-          Stories
-        </h2>
-        <p className="text-muted-foreground text-sm">Os que você pediu sozinhos, sem post junto.</p>
-      </div>
+    <section aria-labelledby={id} className="space-y-3">
+      <h2 id={id} className="font-display text-lg leading-tight">
+        {esperando ? "Stories esperando você" : "Stories"}
+      </h2>
       <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
         {stories.map((s) => (
           <StoryCard key={s._id} story={s} />

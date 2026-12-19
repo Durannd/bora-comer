@@ -138,6 +138,7 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
           </div>
 
           <TabsContent value="fila" className="space-y-8">
+            <StoriesSection businessId={business._id} esperando />
             <Queue
               posts={posts}
               pending={pending}
@@ -147,7 +148,7 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
               onGoToLibrary={() => setTab("biblioteca")}
               {...shared}
             />
-            <StoriesSection businessId={business._id} />
+            <StoriesSection businessId={business._id} esperando={false} />
             <LearningsCard businessId={business._id} />
           </TabsContent>
 

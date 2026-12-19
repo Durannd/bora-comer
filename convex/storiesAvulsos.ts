@@ -33,6 +33,8 @@ import {
   okDoStory,
   PERGUNTA_PROMOCAO,
   PROMETE_O_QUE_NAO_TEM,
+  devolveAcentos,
+  soRepete,
   quandoDaPrevia,
   querVideo,
   STORIES_POR_DIA_DEMO,
@@ -387,9 +389,10 @@ async function fotoETexto(ctx: ActionCtx, d: Contexto, escolhida: Doc<"media"> |
   if (story.fraseDoDono && story.frase) return { foto, frase: story.frase, ...(story.apoio ? { apoio: story.apoio } : {}), titulo };
 
   // Reserva que não afirma nada: o nome do que aparece na foto.
-  const reserva = limparTexto(daFoto(foto), FRASE_MAX);
-  let frase = limparTexto(r?.frase, FRASE_MAX);
-  let apoio = limparTexto(r?.apoio, APOIO_MAX);
+  const reserva = limparTexto(daFoto(foto), FRASE_MAX).replace(/^\p{Ll}/u, (c) => c.toUpperCase());
+  const fonte = [pedidoDoDono, business.tone, ...fatos.map((f) => f.texto)].join("\n");
+  let frase = devolveAcentos(limparTexto(r?.frase, FRASE_MAX), fonte);
+  let apoio = devolveAcentos(limparTexto(r?.apoio, APOIO_MAX), fonte);
   if (PROMETE_O_QUE_NAO_TEM.test(frase)) frase = "";
   if (PROMETE_O_QUE_NAO_TEM.test(apoio)) apoio = "";
   let pecas = [
@@ -397,15 +400,23 @@ async function fotoETexto(ctx: ActionCtx, d: Contexto, escolhida: Doc<"media"> |
     { id: "apoio", text: apoio },
   ].filter((p) => p.text);
   const provas: Fato[] = [...fatos, { id: "M1", texto: textoDaFoto(foto), fonte: "foto" }];
-  if (pecas.length) pecas = (await conferirFatos(pecas, provas)).pecas;
+  const proposta = frase;
+  // O que só repete o dono não passa pela opinião da IA: ela às vezes derrubava a própria promoção que ele pediu.
+  const doDono = (t: string) => d.palavraVale && soRepete(t, pedidoDoDono);
+  const aConferir = pecas.filter((p) => !doDono(p.text));
+  if (aConferir.length) {
+    const ok = new Map((await conferirFatos(aConferir, provas)).pecas.map((p) => [p.id, p]));
+    pecas = pecas.flatMap((p) => (doDono(p.text) ? [p] : (ok.get(p.id) ?? [])));
+  }
   // Promessa: só as ofertas cadastradas, mais o que o próprio dono escreveu no pedido.
   const profile: GuardProfile = d.palavraVale ? { ...d.profile, offers: [...d.profile.offers, pedidoDoDono] } : d.profile;
   pecas = finalStrip(pecas, profile, { frase: reserva });
   const check = await checkPromises(ctx, business._id, pecas.map((p) => p.text).join(". "), profile);
-  if (check.blocked.length) pecas = pecas.filter((p) => !check.blocked.some((b) => b.sentence.includes(p.text) || p.text.includes(b.sentence.replace(/\.$/, ""))));
+  if (check.blocked.length) pecas = pecas.filter((p) => doDono(p.text) || !check.blocked.some((b) => b.sentence.includes(p.text) || p.text.includes(b.sentence.replace(/\.$/, ""))));
   const de = (id: string, max: number) => limparTexto(pecas.find((p) => p.id === id)?.text, max);
   frase = de("frase", FRASE_MAX);
   apoio = de("apoio", APOIO_MAX);
+  const caiu = Boolean(proposta) && !frase;
   if (!frase) [frase, apoio] = apoio && !reserva ? [apoio, ""] : [reserva, apoio];
   // O pedido trazia uma condição que não está cadastrada (visitante, ou quem não fala pelo negócio): diz que ficou fora.
   const fora = d.palavraVale ? [] : strictFindingsIn([{ id: "pedido", text: pedidoDoDono }], d.profile);
@@ -414,7 +425,11 @@ async function fotoETexto(ctx: ActionCtx, d: Contexto, escolhida: Doc<"media"> |
     frase,
     ...(apoio && apoio !== frase ? { apoio } : {}),
     titulo,
-    ...(fora.length ? { nota: `Deixei de fora “${fora[0].label}”, que não está nas ofertas cadastradas.` } : {}),
+    ...(fora.length
+      ? { nota: `Deixei de fora “${fora[0].label}”, que não está nas ofertas cadastradas.` }
+      : caiu
+        ? { nota: `Tirei “${proposta}”, porque não achei isso nos dados do negócio. Se estiver certo, toque em Quero mudar e escreva o texto.` }
+        : {}),
   };
 }
 

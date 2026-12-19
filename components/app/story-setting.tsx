@@ -35,7 +35,7 @@ export function StorySetting({ business }: { business: Doc<"businesses"> }) {
         <span className="font-medium">Publicar também nos stories</span>
         <span className="text-muted-foreground block">
           Depois que o post sai, o Ravi escolhe a hora e publica um story dele. Você vê isso antes de aprovar e pode tirar em cada post. Não conta no limite do
-          plano. Os stories que você pede sozinhos não dependem desta chave.
+          plano. Os stories que você pede à parte não dependem desta chave.
         </span>
       </label>
     </div>

@@ -9,7 +9,7 @@ import { cipherContext } from "../convex/integrations";
 import { encryptSecret } from "../convex/lib/crypto";
 import { grupoDe } from "../convex/lib/ferramentasSobDemanda";
 import { recursoDoPlano } from "../convex/lib/planos";
-import { faltaDizerPromocao, limparTexto, okDoStory, quandoDaPrevia, STORIES_POR_DIA_DEMO, STORY_PALAVRA } from "../convex/lib/storyPedido";
+import { soRepete, devolveAcentos, faltaDizerPromocao, limparTexto, okDoStory, quandoDaPrevia, STORIES_POR_DIA_DEMO, STORY_PALAVRA } from "../convex/lib/storyPedido";
 import { parseReplyId } from "../convex/lib/whatsapp";
 import schema from "../convex/schema";
 
@@ -160,6 +160,16 @@ describe("o que a pessoa escreve", () => {
     expect(limparTexto("Hoje tem lasanha. E amanhã tem nhoque com molho da casa", 30)).toBe("Hoje tem lasanha");
     expect(limparTexto("palavra ".repeat(20), 30)).toBe("");
   });
+  it("acento que a IA perdeu volta, sem mexer em palavra que existe dos dois jeitos", () => {
+    expect(devolveAcentos("So hoje, pia: pede ate as 15h", "só hoje. Tom de piá. Aberto até 15h")).toBe("Só hoje, piá: pede até as 15h");
+    expect(devolveAcentos("O pao esta pronto", "esta semana está valendo")).toBe("O pao esta pronto");
+  });
+  it("frase que só repete o dono não vai para conferência; número ou palavra a mais vai", () => {
+    expect(soRepete("Smash duplo por R$ 29,90, só hoje", "smash duplo por 29,90 so hoje")).toBe(true);
+    expect(soRepete("Smash duplo por 19,90", "smash duplo por 29,90 so hoje")).toBe(false);
+    expect(soRepete("Smash duplo grátis", "smash duplo por 29,90")).toBe(false);
+    expect(soRepete("", "smash")).toBe(false);
+  });
   it("sem Instagram, a prévia não promete hora", () => {
     expect(quandoDaPrevia({ quando: 0 }, NOW, true)).toMatch(/guardar e postar/);
   });
@@ -228,6 +238,8 @@ describe("do pedido ao Instagram", () => {
     ia = { foto: 0, frase: "Lasanha com 50% de desconto", apoio: "Clique no link", titulo: "Lasanha" };
     const inventado = await s.get(await s.pede({ pedido: "story da lasanha" }));
     expect(`${inventado.frase} ${inventado.apoio ?? ""}`).not.toMatch(/50%|link/);
+    // Tirou a frase: diz o que tirou, nunca some calado.
+    expect(inventado.nota).toMatch(/Tirei “Lasanha com 50% de desconto”/);
     const dito = await s.get(await s.pede({ pedido: "story da lasanha com 50% de desconto" }));
     expect(dito.frase).toBe("Lasanha com 50% de desconto");
   });

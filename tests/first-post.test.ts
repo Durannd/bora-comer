@@ -41,7 +41,7 @@ describe("próximo passo até o primeiro post", () => {
 
 describe("quando algo falha", () => {
   it("separa limite do dia, IA ocupada e foto ruim (textos reais do servidor)", () => {
-    expect(photoProblem("Limite diário de análises deste negócio atingido. Volte amanhã ou fale com a equipe.")).toBe("limite");
+    expect(photoProblem("Limite diário atingido: por hoje já fiz bastante. Amanhã eu continuo.")).toBe("limite");
     expect(photoProblem("A Nina está com fila cheia agora. Tente de novo em alguns minutos.")).toBe("ocupado");
     expect(photoProblem("A Nina não conseguiu abrir este formato. Envie em JPG ou MP4.")).toBe("foto");
     expect(photoProblem(undefined)).toBe("ocupado");

@@ -39,7 +39,6 @@ import { learningsForData, listData as listPosts, serverRenderConfigured } from 
 import { createAiImage, generatedToday } from "./imageAi";
 import {
   artRequestPolicy,
-  costText,
   dailyImageLimit,
   enhancePolicy,
   FACE_NOTICE,
@@ -54,7 +53,7 @@ import { listSignals, signalStats } from "./signals";
 import { listData as listTrends } from "./trends";
 import { cacheFor, RADAR_SCOPE } from "./research";
 import { latestData as veraLatest } from "./vera";
-import { RAVI_VOICE, raviOnly, raviText } from "./lib/ravi";
+import { neverWentOut, NOT_ON_INSTAGRAM, RAVI_VOICE, raviOnly, raviText } from "./lib/ravi";
 import { isBrandTopic, isOfferFact, isOneOffFix, isStandingRule, matchLearned } from "./lib/brandLearning";
 import { brandFacts, learnedSource, learnFromFix, openTopic, talkPrompt } from "./brandTalk";
 import { copilotErrorText, SEM_IA_AINDA_FAZ, semIa, sendWithFallback, GeminiError, type GeminiUsage, geminiJson, geminiKey, geminiUrl, hasGemini, isRetryable, logUsage } from "./lib/gemini";
@@ -1209,7 +1208,6 @@ async function describeImageAi(
       .order("desc")
       .take(200)
   ).filter((m) => visibleToViewer(m.uploaderUserId, userId));
-  const cost = costText();
   const business = await db.get(businessId);
   // QA-C2 M2: teto do dia conferido ANTES do cartão (só o que usa IA generativa: fundo e arte).
   const fundo = tool === "melhorar_foto" ? s("fundo").slice(0, 200) : "";
@@ -1237,7 +1235,7 @@ async function describeImageAi(
     const faces = hasPeople(picked!) ? ` ${FACE_NOTICE}` : "";
     if (fundo)
       return {
-        label: `Trocar com IA o fundo da foto “${what}” por: ${short(fundo, 80)}. Depois eu confiro com a original e, se o produto ou o enquadramento mudar, descarto. Vira uma foto nova com o selo Fundo trocado por IA (a original fica)${where}. ${cost.charAt(0).toUpperCase()}${cost.slice(1)}.${faces}`,
+        label: `Trocar com IA o fundo da foto “${what}” por: ${short(fundo, 80)}. Depois eu confiro com a original e, se o produto ou o enquadramento mudar, descarto. Vira uma foto nova com o selo Fundo trocado por IA (a original fica)${where}.${faces}`,
         args: { media_id: picked!._id, fundo, ...postArgs },
         type: null,
       };
@@ -1255,7 +1253,7 @@ async function describeImageAi(
   );
   if (!verdict.ok) return { erro: verdict.message, final: true };
   return {
-    label: `Gerar com IA uma arte de fundo${tema ? ` (“${short(tema, 80)}”)` : ""} com as cores e o estilo da casa, sem produto${where}. ${cost.charAt(0).toUpperCase()}${cost.slice(1)}.`,
+    label: `Gerar com IA uma arte de fundo${tema ? ` (“${short(tema, 80)}”)` : ""} com as cores e o estilo da casa, sem produto${where}.`,
     args: { ...(tema ? { tema } : {}), ...postArgs },
     type: null,
   };
@@ -1323,7 +1321,7 @@ async function describeWrite(
       const problem = libraryProblem({ total: media.length, ready: media.filter(usableMedia).length });
       if (problem) return { erro: problem, final: true };
       const out: Record<string, unknown> = {};
-      let label = "Pedir à Nina um roteiro de post com a sua mídia real (custa 2 unidades do orçamento da demo)";
+      let label = "Pedir à Nina um roteiro de post com a sua mídia real";
       if (s("tendencia_id")) {
         const id = db.normalizeId("trends", s("tendencia_id"));
         const t = id ? await db.get(id) : null;
@@ -1359,7 +1357,7 @@ async function describeWrite(
         if (base.length) {
           out.avaliacoes = base.map((a) => a._id);
           out.avaliacoesTexto = baseDoPost(base);
-          label = `Criar um post com o que os clientes elogiam (2 unidades do orçamento). ${baseDoPost(base)}`;
+          label = `Criar um post com o que os clientes elogiam. ${baseDoPost(base)}`;
         }
       }
       // Pedido detalhado (formato, fotos, objetivo, personagem): guardado em `extras` com os nomes que a
@@ -1632,6 +1630,8 @@ async function describeWrite(
                 ? `esse post já foi aprovado e está agendado para ${formatWhenBr(p.scheduledFor)}`
                 : p.status === "aprovado"
                   ? "esse post já está pronto para o dono postar; para eu postar, ele precisa conectar o Instagram"
+                  : neverWentOut(p)
+                    ? `${NOT_ON_INSTAGRAM}; ofereça conectar o Instagram ou mandar a foto e o texto para ele postar`
                   : `esse post não está aguardando aprovação (status: ${p.status})`,
           };
         // F2a (L20): no canal, a prévia gera o MP4 (abaixo); no site, o Aprovar de Posts já gera o vídeo e agenda.
@@ -1722,7 +1722,7 @@ async function describeWrite(
         if (formato === p.format) return { erro: `esse post já é ${FORMAT_NAME[formato]}` };
         const kept = p.status === "agendado" ? ` O agendado segue na Agenda até o novo ficar pronto.` : "";
         return {
-          label: `Refazer ${title} como ${FORMAT_NAME[formato]}, com o mesmo tema e as mesmas fotos (a Nina gera de novo e custa 2 unidades do orçamento). Quando o novo ficar pronto, o antigo sai da fila.${kept}`,
+          label: `Refazer ${title} como ${FORMAT_NAME[formato]}, com o mesmo tema e as mesmas fotos. Quando o novo ficar pronto, o antigo sai da fila.${kept}`,
           args: { post_id: p._id, formato },
           type: null,
         };
@@ -1734,7 +1734,7 @@ async function describeWrite(
         if (!p.takes[n]) return { erro: "esse slide é a chamada; para mudar, peça o texto novo da chamada" };
         const what = where === "capa" ? "a capa" : `${p.format === "reel" ? "a cena" : "o slide"} ${n + 1}`;
         return {
-          label: `Refazer ${what} de ${title}: texto novo da Nina e outra foto da galeria (custa 1 unidade do orçamento)`,
+          label: `Refazer ${what} de ${title}: texto novo da Nina e outra foto da galeria`,
           args: { post_id: p._id, onde: String(n + 1), ...(s("pedido") ? { pedido: s("pedido").slice(0, 200) } : {}) },
           type: null,
         };
@@ -1774,7 +1774,7 @@ async function describeWrite(
         const { estilo } = lerPedido(pedido);
         const como = estilo ? `no estilo ${ESTILO[estilo].nome}` : pedido ? `do jeito que você pediu: “${short(pedido, 80)}”` : "num estilo diferente do atual";
         return {
-          label: `Refazer o vídeo de ${title} ${como}, com as mesmas fotos e textos (custa 1 unidade do orçamento)`,
+          label: `Refazer o vídeo de ${title} ${como}, com as mesmas fotos e textos`,
           args: { post_id: p._id, ...(pedido ? { pedido } : {}) },
           type: null,
         };
@@ -4266,6 +4266,7 @@ async function runReadTool(
           // não respondia "quando sai?" (e a data em UTC virava o dia seguinte depois das 21h).
           agendado_para: p.scheduledFor ? formatWhenBr(p.scheduledFor) : null,
           publicado_em: p.publishedAt ? formatWhenBr(p.publishedAt) : null,
+          ...(neverWentOut(p) ? { aviso: NOT_ON_INSTAGRAM } : {}),
           metricas: p.metrics
             ? {
                 fonte: metricSource(p.metrics.source),
@@ -4662,6 +4663,7 @@ async function runReadTool(
         video_gerado: p.format === "reel" ? p.render.status === "pronto" : null,
         bloqueio: p.publishBlock?.reason ?? null,
         publicado_em: iso(p.publishedAt),
+        ...(neverWentOut(p) ? { aviso: NOT_ON_INSTAGRAM } : {}),
         metricas: p.metrics ?? null,
       };
     }

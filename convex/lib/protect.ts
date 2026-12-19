@@ -31,7 +31,7 @@ export async function assertBudget(ctx: MutationCtx, businessId: Id<"businesses"
     throw new ConvexError(
       business.isDemo
         ? "Limite diário da demo atingido para proteger os custos. Volte amanhã ou crie sua conta."
-        : "Limite diário de análises deste negócio atingido. Volte amanhã ou fale com a equipe.",
+        : "Limite diário atingido: por hoje já fiz bastante. Amanhã eu continuo.",
     );
   }
   return { row, day, used };

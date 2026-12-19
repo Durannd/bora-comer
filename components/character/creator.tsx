@@ -1384,7 +1384,6 @@ function VoicePanel({
           <Button onClick={onSample} disabled={busy} className="min-h-11 sm:min-h-9">
             {busy ? <Loader2 className="animate-spin" /> : <Volume2 />} Ouvir amostra
           </Button>
-          <p className="text-muted-foreground text-xs">Cada amostra usa 1 unidade do limite diário.</p>
         </>
       )}
     </div>

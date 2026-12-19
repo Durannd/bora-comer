@@ -29,7 +29,7 @@ import { fixedAnswer } from "./brandTalk";
 import { emailNoticeLink, emailNoticeText } from "./lib/emailNotice";
 import { previewToken } from "./preview";
 import { plainReason } from "./lib/postReason";
-import { raviMessages, raviOnly, raviText } from "./lib/ravi";
+import { neverWentOut, raviMessages, raviOnly, raviText } from "./lib/ravi";
 import { transcribeAudio } from "./diary";
 import { brDayKey, digestText, isIrreversible, type DigestData } from "./lib/autonomy";
 import { parseArgs } from "./lib/copilot";
@@ -812,7 +812,9 @@ function simpleStatusText(post: Doc<"posts">): string {
     case "publicando":
       return "Esse post já está saindo.";
     case "publicado":
-      return "Esse post já saiu.";
+      return neverWentOut(post)
+        ? "Esse post ainda não está no seu Instagram, porque ele não está conectado. Conecte em Ajustes, no site, que eu posto os próximos."
+        : "Esse post já saiu.";
     case "aprovado":
       return "Esse post já está pronto. É só guardar a foto e copiar o texto que eu te mandei.";
     case "rejeitado":

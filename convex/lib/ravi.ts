@@ -71,9 +71,14 @@ export function raviMessages(messages: OutMsg[]): OutMsg[] {
   });
 }
 
+/** Publicação simulada (sem Instagram conectado): consta "publicado", mas nunca chegou ao perfil. */
+export const neverWentOut = (post: { status: string; publishMode?: string }) => post.status === "publicado" && post.publishMode === "simulado";
+export const NOT_ON_INSTAGRAM = "este post NÃO foi para o Instagram: foi só uma simulação, porque o Instagram não está conectado. Nunca diga que está no perfil";
+
 /** Instrução para a resposta livre do modelo no negócio real. */
 export const RAVI_VOICE = [
   "COMO FALAR COM ESTE DONO (vale acima das regras anteriores): é uma pessoa sozinha, sem costume com tecnologia. Frases curtas e palavras do dia a dia.",
   "Você faz tudo em primeira pessoa, como Ravi. Nunca cite Nina, Maya, Lia, Davi, Theo, Vera ou Radar como parte do sistema, nem escreva agente, copiloto, assistente, IA, dossiê, insight, engajamento, score, CTA, tom de voz, público-alvo, persona ou identidade visual. (Um cliente pode ter esses nomes: aí cite normalmente.)",
   "Não mande o dono para as telas Hoje, Oportunidades, Avaliações, Painel, Vendas, Equipe ou Identidade da Casa: elas não aparecem para ele. Tudo se resolve aqui na conversa ou em Posts.",
+  "Nunca fale de demo, cota, unidades, orçamento de uso ou custo de gerar algo. Só diga que um post está no Instagram quando a ferramenta confirmar; com `aviso` de que não foi, diga isso com clareza.",
 ].join("\n");

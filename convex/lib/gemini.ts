@@ -264,7 +264,7 @@ export async function geminiGrounded(
  */
 export function copilotErrorText(error: unknown): string {
   if (!(error instanceof GeminiError)) return "Tive um problema para responder agora. Tente de novo em instantes.";
-  if (/cota|429/i.test(error.message)) return "A cota do Gemini acabou por agora. Tente de novo em alguns minutos.";
+  if (/cota|429/i.test(error.message)) return "Estou com muita coisa agora. Tente de novo em alguns minutos.";
   if (/HTTP (402|5\d\d)|n[ãa]o foi aceita|n[ãa]o configurada|demorou|n[ãa]o retornou|sem corpo/i.test(error.message))
     return "O serviço de IA está indisponível agora; tente de novo em alguns minutos.";
   return "Tive um problema para responder agora. Tente de novo em instantes.";

@@ -78,7 +78,7 @@ describe("erro do copiloto com a IA fora do ar", () => {
   it("sem créditos (402), chave recusada ou 5xx: texto honesto; cota e o resto como antes", () => {
     expect(copilotErrorText(new GeminiError("Gemini HTTP 402: Your prepayment credits are depleted", false))).toMatch(/serviço de IA está indisponível/);
     expect(copilotErrorText(new GeminiError("Gemini HTTP 503: overloaded", true))).toMatch(/indisponível/);
-    expect(copilotErrorText(new GeminiError("Cota do Gemini atingida (HTTP 429).", true))).toMatch(/cota/i);
+    expect(copilotErrorText(new GeminiError("Cota do Gemini atingida (HTTP 429).", true))).toMatch(/Tente de novo em alguns minutos/);
     expect(copilotErrorText(new Error("x"))).toMatch(/Tive um problema/);
   });
 });

@@ -58,7 +58,7 @@ function Quota({ businessId }: { businessId: Id<"businesses"> }) {
   return (
     <p className="text-muted-foreground text-xs">
       {q.left > 0
-        ? `${q.cost.charAt(0).toUpperCase()}${q.cost.slice(1)}. Hoje ainda dá para gerar ${q.left} de ${q.limit}.`
+        ? `Hoje ainda dá para gerar ${q.left} de ${q.limit}.`
         : `O limite de ${q.limit} imagens com IA de hoje acabou. Amanhã libera de novo.`}
     </p>
   );

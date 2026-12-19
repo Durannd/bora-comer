@@ -103,7 +103,8 @@ export function usePostActions(post: PostRow, { ig, handle, brandKit }: { ig: Ig
             throw new UserError("Sem o vídeo gerado o Reel não publica. Tente de novo ou use o Chrome do computador.");
         }
         // Gera os JPEGs dos slides ANTES de aprovar: a publicação nunca roda sem as imagens.
-        if (feedSlides) {
+        // Já aprovado (Instagram conectado depois): as imagens foram feitas na aprovação e não mudam mais.
+        if (feedSlides && post.status !== "aprovado") {
           // Slides derivados viram slides de verdade antes de gerar as imagens (setSlideImages exige o par).
           if (!post.slides?.length) await saveSlides({ postId: post._id, slides: feedSlides as NonNullable<Doc<"posts">["slides"]>, aspect: feedAspect });
           try {

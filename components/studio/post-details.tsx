@@ -88,6 +88,15 @@ export function PostActionButtons({
           <ApproveDialog a={a} open={approving} onOpenChange={setApproving} />
         </>
       )}
+      {/* Aprovado antes de conectar o Instagram: agora que conectou, dá para postar por aqui. */}
+      {post.status === "aprovado" && a.ig?.connected && canPublish && (
+        <>
+          <Button className="bg-basil hover:bg-basil/90 text-white max-sm:w-full" disabled={busy} onClick={() => setApproving(true)}>
+            {busy ? <Loader2 className="animate-spin" /> : <Send />} Postar no Instagram
+          </Button>
+          <ApproveDialog a={a} open={approving} onOpenChange={setApproving} />
+        </>
+      )}
       {full && pending && canPublish && a.dirty && (
         <Button variant="outline" disabled={busy} onClick={() => void a.saveCaption()}>
           Salvar legenda

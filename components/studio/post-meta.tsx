@@ -7,6 +7,7 @@ export type IgState = { connected: boolean; autoPublish: boolean; latest?: { use
 
 export const STATUS_LABEL: Record<string, string> = {
   aprovacao: "Aguardando aprovação",
+  aprovado: "Pronto para você postar",
   agendado: "Agendado",
   publicando: "Publicando",
   publicado: "Publicado",
@@ -26,6 +27,7 @@ export const OBJECTIVE_BADGE: Record<string, { label: string; short: string; cls
 
 export const STATUS_CLASS: Record<string, string> = {
   publicado: "bg-emerald-50 text-emerald-800",
+  aprovado: "bg-emerald-50 text-emerald-800",
   agendado: "bg-sky-50 text-sky-800",
   publicando: "bg-sky-50 text-sky-800",
   rejeitado: "bg-stone-100",

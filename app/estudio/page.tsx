@@ -98,6 +98,8 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
   const [now] = useState(() => Date.now());
   const pending = posts?.filter((p) => p.status === "aprovacao") ?? [];
   const scheduled = (posts?.filter((p) => p.status === "agendado") ?? []).sort((a, b) => a.scheduledFor - b.scheduledFor);
+  // Aprovados sem Instagram conectado: ninguém publica por ele, então ficam à mão para baixar e postar.
+  const ready = (posts?.filter((p) => p.status === "aprovado") ?? []).sort((a, b) => b._creationTime - a._creationTime).slice(0, 8);
   const calendarPosts =
     posts?.filter(
       (p) =>
@@ -137,6 +139,7 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
             <Queue
               posts={posts}
               pending={pending}
+              ready={ready}
               scheduled={scheduled}
               libraryEmpty={mediaCount?.total === 0}
               onGoToLibrary={() => setTab("biblioteca")}
@@ -213,6 +216,7 @@ function StudioTab({
 function Queue({
   posts,
   pending,
+  ready,
   scheduled,
   libraryEmpty,
   onGoToLibrary,
@@ -224,6 +228,7 @@ function Queue({
 }: {
   posts: PostRow[] | undefined;
   pending: PostRow[];
+  ready: PostRow[];
   scheduled: PostRow[];
   libraryEmpty: boolean;
   onGoToLibrary: () => void;
@@ -298,6 +303,18 @@ function Queue({
           </div>
         )}
       </section>
+
+      {ready.length > 0 && (
+        <section aria-labelledby="fila-prontos" className="space-y-3">
+          <div>
+            <h2 id="fila-prontos" className="font-display text-lg leading-tight">
+              Prontos para você postar
+            </h2>
+            <p className="text-muted-foreground text-sm">Baixe a foto, copie o texto e poste no seu Instagram.</p>
+          </div>
+          <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{ready.map((p) => item(p, "card"))}</div>
+        </section>
+      )}
 
       {scheduled.length > 0 && (
         <section aria-labelledby="fila-agendados" className="space-y-3">

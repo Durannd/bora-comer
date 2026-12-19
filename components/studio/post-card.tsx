@@ -52,7 +52,9 @@ export function PostItem({ post, business, ig, profileText, open, onOpenChange, 
               <SheetDescription>
                 {post.status === "publicado" && post.publishedAt
                   ? `Publicado ${formatDateTime(post.publishedAt)}`
-                  : `${post.status === "agendado" ? "Agendado" : "Previsto"} para ${formatDateTime(post.scheduledFor)}`}
+                  : post.status === "aprovado"
+                    ? "Baixe a foto, copie o texto e poste no seu Instagram"
+                    : `${post.status === "agendado" ? "Agendado" : "Previsto"} para ${formatDateTime(post.scheduledFor)}`}
               </SheetDescription>
             </div>
             <SheetClose asChild>
@@ -136,12 +138,15 @@ function PostCardView({
         </div>
         <h3 className={cn("font-display leading-tight", featured ? "text-xl" : "line-clamp-2 text-base")}>{post.title}</h3>
         {featured && !warning && rationale && <p className="text-muted-foreground line-clamp-3 text-sm italic">“{say(rationale)}”</p>}
-        <p className="text-muted-foreground flex items-center gap-1 text-xs">
-          <CalendarClock className="size-3.5 shrink-0" aria-hidden="true" />
-          {post.status === "publicado" && post.publishedAt
-            ? `publicado ${formatDateTime(post.publishedAt)}`
-            : formatDateTime(post.scheduledFor)}
-        </p>
+        {/* "aprovado" não tem horário: quem posta é o dono. */}
+        {post.status !== "aprovado" && (
+          <p className="text-muted-foreground flex items-center gap-1 text-xs">
+            <CalendarClock className="size-3.5 shrink-0" aria-hidden="true" />
+            {post.status === "publicado" && post.publishedAt
+              ? `publicado ${formatDateTime(post.publishedAt)}`
+              : formatDateTime(post.scheduledFor)}
+          </p>
+        )}
         <GuardLine a={a} profileText={profileText} />
         <PromiseBlockActions post={post} compact />
         <div className="mt-auto flex flex-wrap gap-2 pt-1">

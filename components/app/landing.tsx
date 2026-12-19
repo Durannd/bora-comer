@@ -21,7 +21,7 @@ import s from "./landing.module.css";
 
 /**
  * Página inicial pública (QA W02, refeita na L1): o pilar, o produto se montando conforme a rolagem e dois
- * caminhos, a demo de um clique e o cadastro. Componente de servidor: todo o texto sai pronto no HTML, sem
+ * caminhos: o cadastro (principal) e o exemplo de um clique. Componente de servidor: todo o texto sai pronto no HTML, sem
  * depender de JavaScript. Só os botões e o brilho do herói são do navegador (landing-cta.tsx).
  *
  * Movimento: CSS nativo (scroll-driven animations), sem biblioteca. O estado padrão do CSS é a versão
@@ -60,20 +60,13 @@ export function Landing() {
               Para todo comércio local
             </p>
             <h1 id="pilar" className={cn("font-display mt-5", s.heroTitle)}>
-              Social media e influencer do seu negócio, numa plataforma só.
+              Sua foto vira post pronto.
             </h1>
             <p className={cn("text-muted-foreground mt-6 max-w-xl text-base sm:text-lg", s.rise)} style={{ "--delay": "120ms" } as CSSProperties}>
-              O Ravi cria os posts com as suas fotos, deixa pronta a resposta de cada avaliação, publica no Instagram e ajuda o cliente a fechar pedido na vitrine. Você pede por mensagem e dá o ok.
+              Você manda uma foto do que vende. O Ravi escreve o texto e monta o post. Você só diz se gostou.
             </p>
             <div className={cn("mt-8", s.rise)} style={{ "--delay": "220ms" } as CSSProperties}>
-              <LandingCta where="topo" describedBy="demo-nota" />
-              <p id="demo-nota" className="text-muted-foreground mt-3 text-xs">
-                A demo abre a Bora Comer, uma hamburgueria fictícia de Curitiba. Não precisa de cadastro.{" "}
-                <Link href="/loja/bora-comer" prefetch={false} className="text-ember font-medium underline underline-offset-4">
-                  Veja também a vitrine do comprador
-                </Link>
-                .
-              </p>
+              <LandingCta where="topo" />
             </div>
           </div>
 
@@ -310,7 +303,7 @@ export function Landing() {
             Bora?
           </h2>
           <p className="text-muted-foreground mt-4 max-w-xl text-base sm:text-lg">
-            Abra a demo e veja a Bora Comer funcionando agora. Ou comece com o seu negócio, leva poucos minutos.
+            Comece com uma foto do que você vende. Leva poucos minutos.
           </p>
           <div className="mt-8 flex flex-col items-center gap-4">
             <LandingCta where="fim" />

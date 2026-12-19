@@ -43,7 +43,7 @@ function openDirect(url: string, filename: string) {
 }
 
 /** Compartilha (celular) ou baixa (computador). `null` = cancelado ou esperando novo toque. */
-async function deliver(files: File[]): Promise<"compartilhado" | "baixado" | null> {
+export async function deliver(files: File[]): Promise<"compartilhado" | "baixado" | null> {
   if (canShareFiles(files)) {
     try {
       await navigator.share({ files });

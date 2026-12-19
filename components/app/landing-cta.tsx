@@ -1,37 +1,29 @@
 "use client";
 
-import { ArrowRight, Loader2, Play, Store } from "lucide-react";
+import { ArrowRight, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { useDemoSignIn } from "@/hooks/use-demo-sign-in";
 import { cn } from "@/lib/utils";
 import s from "./landing.module.css";
 
-/** Os dois caminhos da página pública: a demo de um clique e o cadastro do próprio negócio. */
-export function LandingCta({ where, describedBy }: { where: string; describedBy?: string }) {
+/** Os dois caminhos da página pública: começar com o próprio negócio (principal) e o exemplo, discreto. */
+export function LandingCta({ where }: { where: string }) {
   const demo = useDemoSignIn();
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+    <div className="flex flex-col items-center gap-2 sm:flex-row sm:gap-4">
+      <Link href="/novo-negocio?comecar=1" prefetch={false} data-where={where} className={cn(s.pill, s.pillPrimary, s.pillStart)}>
+        Começar grátis <ArrowRight className="size-5" aria-hidden="true" />
+      </Link>
       <button
         type="button"
-        className={cn(s.pill, s.pillPrimary)}
+        className="focus-visible:ring-ember/50 inline-flex min-h-12 items-center gap-2 rounded-full px-4 text-base underline underline-offset-4 outline-none focus-visible:ring-2 disabled:opacity-70"
         disabled={demo.busy}
         aria-busy={demo.busy}
-        aria-describedby={describedBy}
         onClick={() => void demo.enter()}
-        data-where={where}
       >
-        <span className={s.pillIcon} aria-hidden="true">
-          {demo.busy ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4 fill-current" />}
-        </span>
-        Ver a demo
+        {demo.busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />} Ver um exemplo
       </button>
-      <Link href="/novo-negocio" prefetch={false} className={cn(s.pill, s.pillGhost)}>
-        <Store className="size-4" aria-hidden="true" /> Usar no meu negócio
-        <span className={s.pillArrow} aria-hidden="true">
-          <ArrowRight className="size-4" />
-        </span>
-      </Link>
       {demo.error && (
         <p role="alert" className={s.toast}>
           {demo.error}
@@ -56,7 +48,7 @@ function highlightWord(title: Element | null | undefined, word: string) {
 export function HeroGlow() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    highlightWord(ref.current?.parentElement?.querySelector("h1"), "influencer");
+    highlightWord(ref.current?.parentElement?.querySelector("h1"), "post pronto");
     return () => {
       if (typeof CSS !== "undefined" && CSS.highlights) CSS.highlights.delete("destaque");
     };

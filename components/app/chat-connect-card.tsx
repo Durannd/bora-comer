@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { TELEGRAM_WHY, TelegramConnect } from "@/components/first-post/telegram-connect";
+import { hasFeature } from "@/convex/lib/features";
 import { useCan } from "@/hooks/use-business";
 import { useIsTouch, useMinutesLeft, useQr } from "@/hooks/use-telegram-link";
 import { errorMessage } from "@/lib/errors";
@@ -54,6 +56,20 @@ export function ChatConnectCard({ business }: { business: Doc<"businesses"> }) {
             </a>
           </Button>
         )}
+      </section>
+    );
+  }
+
+  if (!hasFeature(business, "ajustes_avancados")) {
+    return (
+      <section aria-labelledby="conecte-telegram-titulo" className="bg-card space-y-4 rounded-2xl border p-5">
+        <h2 id="conecte-telegram-titulo" className="font-display text-2xl tracking-tight">
+          Conecte seu Telegram
+        </h2>
+        <p className="text-base">{TELEGRAM_WHY}</p>
+        <div className="max-w-md">
+          <TelegramConnect businessId={business._id} />
+        </div>
       </section>
     );
   }

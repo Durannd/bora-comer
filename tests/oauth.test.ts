@@ -688,6 +688,25 @@ describe("Instagram Unified Login", () => {
     expect(integration?.lastError).toContain("Reconecte a conta");
   });
 
+  it("acesso sem data de vencimento continua conectado depois da checagem diária", async () => {
+    const env = await setup();
+    await enableUnified();
+    const { state } = await startState(env);
+    const fetchMock = vi.fn();
+    mockUnifiedExchange(fetchMock);
+    vi.stubGlobal("fetch", fetchMock);
+    await voltar(env, state);
+    await env.t.run(async (ctx) => {
+      const account = await ctx.db.query("oauthAccounts").first();
+      await ctx.db.patch(account!._id, { tokenExpiresAt: undefined });
+    });
+
+    await env.t.action(internal.oauth.refreshAll, {});
+    expect(await env.t.query(internal.oauth.expiredUnifiedInstagramAccounts, { now: Date.now() })).toEqual([]);
+    expect((await env.t.run((ctx) => ctx.db.query("oauthAccounts").first()))?.refreshError).toBeUndefined();
+    expect((await env.t.run((ctx) => ctx.db.query("integrations").first()))?.status).toBe("ok");
+  });
+
   it("não entra no fluxo de renovação do Instagram Login legado", async () => {
     const env = await setup();
     await enableUnified();

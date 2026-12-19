@@ -541,6 +541,8 @@ export default defineSchema({
         creationId: v.optional(v.string()),
         creationAt: v.optional(v.number()),
         image: v.optional(v.id("_storage")),
+        // Pedido pelo terminal, só na conta da equipe (stories.testNow).
+        teste: v.optional(v.boolean()),
         mediaId: v.optional(v.string()),
         publishedAt: v.optional(v.number()),
       }),

@@ -528,12 +528,13 @@ export const expiringInstagramAccounts = internalQuery({
   },
 });
 
+/** Sem data de vencimento não é vencido: no índice, campo ausente vem antes de qualquer número. */
 export const expiredUnifiedInstagramAccounts = internalQuery({
   args: { now: v.number() },
   handler: async (ctx, { now }) => {
     const rows = await ctx.db
       .query("oauthAccounts")
-      .withIndex("by_provider_expires", (q) => q.eq("provider", "instagram").lte("tokenExpiresAt", now))
+      .withIndex("by_provider_expires", (q) => q.eq("provider", "instagram").gt("tokenExpiresAt", 0).lte("tokenExpiresAt", now))
       .take(100);
     return rows.filter((row) => row.flow === "unified_login");
   },

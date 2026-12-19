@@ -283,3 +283,25 @@ describe("Telegram", () => {
     expect((await s.get()).story).toBeUndefined();
   });
 });
+
+describe("teste da equipe pelo terminal", () => {
+  const saiu = { status: "publicado" as const, publishMode: "instagram" as const, publishedAt: NOW - 20 * 86400000 };
+
+  it("publica uma vez na conta da equipe, mesmo com o post antigo", async () => {
+    const { t, ids, get, drain } = await setup(saiu, { isDemo: true });
+    await t.mutation(internal.stories.testNow, { postId: ids.post });
+    await drain();
+    expect((await get()).story?.status).toBe("publicado");
+    expect(stories()).toHaveLength(1);
+    expect(await t.mutation(internal.stories.testNow, { postId: ids.post })).toMatch(/já está/);
+    expect(published("st")).toHaveLength(1);
+  });
+
+  it("nunca publica na conta de um cliente", async () => {
+    const { t, ids, get, drain } = await setup(saiu);
+    expect(await t.mutation(internal.stories.testNow, { postId: ids.post })).toMatch(/conta da equipe/);
+    await drain();
+    expect((await get()).story).toBeUndefined();
+    expect(graph).toHaveLength(0);
+  });
+});

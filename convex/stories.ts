@@ -127,7 +127,10 @@ async function giveUp(ctx: MutationCtx, post: Doc<"posts">, motivo: string) {
 /** Motivo para não publicar mais, conferido de novo a cada passo. */
 function stopReason(post: Doc<"posts">, business: Doc<"businesses"> | null): string | null {
   if (post.status !== "publicado" || post.publishMode !== "instagram") return "o post não saiu no Instagram";
-  if (!business || business.isDemo) return "este negócio não publica stories";
+  if (!business) return "este negócio não publica stories";
+  // Teste da equipe (testNow): só na conta da demo, que é a nossa.
+  if (post.story?.teste) return business.isDemo ? null : "o teste só vale na conta da equipe";
+  if (business.isDemo) return "este negócio não publica stories";
   if (business.publishStories === false) return "os stories estão desligados em Ajustes";
   if (!temAcesso(business)) return "o plano acabou antes da hora do story";
   return null;
@@ -163,7 +166,7 @@ export const claim = internalMutation({
     const context = await storyContext(ctx, post, business);
     // Com um envio pela metade, só se confere: mudar de ideia aqui poderia esconder um story que já saiu.
     if (!story.creationId) {
-      const late = now - (post.publishedAt ?? now) > LATE_MS || (context && decideStory({ ...context, recentes: [], now }).quando === "nao");
+      const late = !story.teste && (now - (post.publishedAt ?? now) > LATE_MS || (context && decideStory({ ...context, recentes: [], now }).quando === "nao"));
       const stop = stopReason(post, business) ?? (late ? "passou da hora em que o story ainda fazia sentido" : null);
       if (stop) {
         await giveUp(ctx, post, stop);
@@ -206,6 +209,7 @@ export const done = internalMutation({
     await ctx.db.patch(postId, {
       story: { status: "publicado", publishedAt: Date.now(), ...(story.motivo ? { motivo: story.motivo } : {}), ...(mediaId ? { mediaId } : {}) },
     });
+    if (story.teste) return;
     await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, { businessId: post.businessId, kind: "auto", text: `O story do post *“${post.title}”* saiu no Instagram.` });
   },
 });
@@ -228,6 +232,7 @@ export const fail = internalMutation({
     const motivo = final ? error : storyErrorText(error);
     await dropImage(ctx, story);
     await ctx.db.patch(postId, { story: { status: "erro", motivo } });
+    if (story.teste) return;
     await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {
       businessId: post.businessId,
       kind: "ok",
@@ -376,7 +381,8 @@ async function renderOne(inputProps: Record<string, unknown>): Promise<string> {
 }
 
 /**
- * Só para teste da equipe, pelo terminal: põe nos stories um post que já está no Instagram, agora.
+ * Só para teste da equipe, pelo terminal: põe nos stories da NOSSA conta (a da demo) um post que já saiu nela, agora.
+ * Nunca publica na conta de um cliente.
  * npx convex run stories:testNow '{"postId":"..."}' --prod
  */
 export const testNow = internalMutation({
@@ -384,12 +390,12 @@ export const testNow = internalMutation({
   handler: async (ctx, { postId }): Promise<string> => {
     const post = await ctx.db.get(postId);
     if (!post) return "post não encontrado";
-    const stop = stopReason(post, await ctx.db.get(post.businessId));
-    if (stop) return `não dá: ${stop}`;
-    if (post.story?.status === "publicando" || post.story?.status === "publicado") return `o story deste post já está como ${post.story.status}`;
+    if (!(await ctx.db.get(post.businessId))?.isDemo) return "não dá: o teste só vale na conta da equipe";
+    if (post.status !== "publicado" || post.publishMode !== "instagram") return "não dá: o post não saiu no Instagram";
+    const status = post.story?.status;
+    if (status === "esperando" || status === "publicando" || status === "publicado") return `o story deste post já está como ${status}`;
     const at = Date.now();
-    if (at - (post.publishedAt ?? at) > LATE_MS) return "não dá: use um post publicado nas últimas 24 horas";
-    await ctx.db.patch(postId, { story: { status: "esperando", at, motivo: "teste da equipe", tries: 0 } });
+    await ctx.db.patch(postId, { story: { status: "esperando", at, motivo: "teste da equipe", tries: 0, teste: true } });
     await ctx.scheduler.runAfter(0, internal.stories.publish, { postId, at });
     return "story pedido; acompanhe o campo story do post";
   },

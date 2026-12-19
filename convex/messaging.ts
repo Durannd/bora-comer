@@ -25,6 +25,7 @@ import {
   threadBusy,
 } from "./copilot";
 import { dayTimeBr, formatWhenBr, shortWhenBr } from "./lib/schedule";
+import { fixedAnswer } from "./brandTalk";
 import { emailNoticeLink, emailNoticeText } from "./lib/emailNotice";
 import { previewToken } from "./preview";
 import { plainReason } from "./lib/postReason";
@@ -775,6 +776,8 @@ const ALREADY_PUBLISHING = "Esse post já está saindo agora. Acompanhe em Posts
  * Sem Instagram: nada é publicado; a foto e o texto vão para ele guardar. Toque repetido ou em post antigo
  * responde com o estado, sem publicar de novo.
  */
+const ASK_DELAY_MS = 60000;
+
 async function approveSimple(ctx: MutationCtx, post: Doc<"posts">, tenant: Tenant, provider: Provider, address: string): Promise<string> {
   if (post.status !== "aprovacao") return simpleStatusText(post);
   const now = Date.now();
@@ -796,6 +799,8 @@ async function approveSimple(ctx: MutationCtx, post: Doc<"posts">, tenant: Tenan
     });
   await ctx.db.insert("chatMessages", { threadId, role: "assistant", content: `*“${post.title}”*: ${text}`, status: "ok", createdAt: now, channel: provider });
   await ctx.db.patch(threadId, { updatedAt: now, editFlow: undefined });
+  // Depois do Pode, com a conversa livre, talvez uma pergunta para conhecer melhor a marca.
+  if (provider === "telegram") await ctx.scheduler.runAfter(ASK_DELAY_MS, internal.brandTalk.maybeAsk, { businessId: post.businessId, userId: tenant.userId });
   return text;
 }
 
@@ -845,6 +850,25 @@ export const askPostEdit = internalMutation({
     await ctx.db.insert("chatMessages", { threadId, role: "assistant", content: `*“${post.title}”*: ${EDIT_ASK_TEXT}`, status: "ok", createdAt: now, channel: provider });
     await ctx.db.patch(threadId, { updatedAt: now, editFlow: { postId: post._id, expiresAt: now + EDIT_FLOW_MS }, scheduleFlow: undefined });
     return EDIT_ASK_TEXT;
+  },
+});
+
+/** Pergunta com resposta certa ("o que você sabe da minha loja?") ou pedido para parar de perguntar. null = segue a conversa. */
+export const brandAnswer = internalMutation({
+  args: { provider: providerValidator, address: v.string(), businessId: v.id("businesses"), userId: v.id("users"), text: v.string() },
+  handler: async (ctx, { provider, address, businessId, userId, text }): Promise<string | null> => {
+    const business = await ctx.db.get(businessId);
+    if (!business || business.isDemo || !(await addressesFor(ctx, provider, businessId, userId)).includes(address)) return null;
+    const answer = await fixedAnswer(ctx, business, userId, text);
+    if (!answer) return null;
+    // Fica na conversa: "isso está errado" ou "esquece a segunda" precisam do contexto.
+    const now = Date.now();
+    const thread = await activeThreadFor(ctx, businessId, userId, now);
+    const threadId = thread?._id ?? (await openThread(ctx, { businessId, userId, title: "Conversa", channel: provider, now }));
+    await ctx.db.insert("chatMessages", { threadId, role: "user", content: text, status: "ok", createdAt: now, channel: provider });
+    await ctx.db.insert("chatMessages", { threadId, role: "assistant", content: answer, status: "ok", createdAt: now + 1, channel: provider });
+    await ctx.db.patch(threadId, { updatedAt: now });
+    return answer;
   },
 });
 
@@ -1191,6 +1215,8 @@ export const processInbound = internalAction({
       const current = data.current!;
       const who = { provider, address, businessId: current.businessId, userId: current.userId };
       const ask = async (text: string) => {
+        const known = current.simple ? await ctx.runMutation(internal.messaging.brandAnswer, { ...who, text }) : null;
+        if (known) return void (await reply({ kind: "text", text: known }));
         const turn = await ctx.runMutation(internal.messaging.startChannelTurn, { ...who, text, inboundId });
         if (turn.queued) keep = true; // fica na fila com o texto; respondida quando a resposta atual sair
         await io.typing(event);

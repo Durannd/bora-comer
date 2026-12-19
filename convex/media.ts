@@ -469,7 +469,7 @@ export const finishAnalysis = internalMutation({
       await ctx.scheduler.runAfter(0, internal.messaging.sendNotice, {
         provider: notify.provider,
         to: notify.to,
-        text: await savedText(ctx, fresh, !notify.withCaption),
+        text: await savedText(ctx, fresh, !notify.withCaption, notify.provider === "telegram" ? notify.to : undefined),
         businessId: fresh.businessId,
       });
     }
@@ -477,10 +477,19 @@ export const finishAnalysis = internalMutation({
 });
 
 /** Negócio real: a foto que chegou já vira post quando ainda cabe na semana; a confirmação diz qual dos dois. */
-async function savedText(ctx: MutationCtx, m: Doc<"media">, mayPost: boolean): Promise<string> {
+async function savedText(ctx: MutationCtx, m: Doc<"media">, mayPost: boolean, telegram?: string): Promise<string> {
   const business = await ctx.db.get(m.businessId);
   if (!business || business.isDemo) return savedInGalleryText(m);
   const step = mayPost && usableMedia(m) && m.kind === "image" ? await routineFor(ctx, business, m._id) : "esperar";
+  // Foto guardada para depois: a conversa está livre para uma pergunta sobre ela.
+  if (mayPost && step !== "criar" && telegram) {
+    const member = await ctx.db
+      .query("memberships")
+      .withIndex("by_telegram_user", (q) => q.eq("telegramUserId", telegram))
+      .filter((q) => q.eq(q.field("businessId"), m.businessId))
+      .first();
+    if (member) await ctx.scheduler.runAfter(20000, internal.brandTalk.maybeAsk, { businessId: m.businessId, userId: member.userId, afterPhoto: true });
+  }
   return receivedText(m, step === "criar");
 }
 

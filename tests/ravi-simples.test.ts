@@ -8,6 +8,8 @@ import { api, internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
 import { deliveryHour, routineStep, routineWeek } from "../convex/lib/postRoutine";
+import { asksToStopQuestions, asksWhatIsKnown, isOfferFact, isOneOffFix, nextQuestion, noteFix } from "../convex/lib/brandLearning";
+import { colorsInText } from "../convex/lib/brandKit";
 
 const modules = import.meta.glob("../convex/**/*.ts");
 const TOKEN = "123456:token-de-teste_TG";
@@ -421,5 +423,174 @@ describe("sem modo confuso", () => {
     await drain(t);
     expect(w.said().at(-1)).toBe("Estou aqui.");
     expect(w.said().join("\n")).not.toMatch(/modo comprador|copiloto/i);
+  });
+});
+
+const prefs = (t: T) => t.run((ctx) => ctx.db.query("ownerPrefs").first());
+const learn = (t: T, ids: Ids, rows: Array<{ text: string; topic?: string }>) =>
+  t.run((ctx) => ctx.db.insert("ownerPrefs", { businessId: ids.business, userId: ids.owner, learned: rows.map((r) => ({ ...r, at: Date.now() })), updatedAt: 0 }));
+const maybeAsk = async (t: T, ids: Ids, afterPhoto = false) => {
+  const asked = await t.mutation(internal.brandTalk.maybeAsk, { businessId: ids.business, userId: ids.owner, afterPhoto });
+  await drain(t);
+  return asked;
+};
+
+describe("conhecer a marca (puro)", () => {
+  const DAY = 86400000;
+  const base = { now: TUESDAY, learned: [], kit: null, niche: "bolsas de crochê" };
+  it("uma por conversa, duas por semana, sem repetir assunto nem perguntar o que já sabe", () => {
+    const first = nextQuestion({ ...base, afterPhoto: true })!;
+    expect(first).toEqual({ topic: "especial", text: "Gostei dessa foto. É você que faz?" });
+    const asks = [{ ...first, at: TUESDAY }];
+    expect(nextQuestion({ ...base, now: TUESDAY + 3600000, ask: { asks } })).toBeNull();
+    const second = nextQuestion({ ...base, now: TUESDAY + 2 * DAY, ask: { asks } })!;
+    expect(second.topic).toBe("clientes");
+    asks.push({ ...second, at: TUESDAY + 2 * DAY });
+    expect(nextQuestion({ ...base, now: TUESDAY + 4 * DAY, ask: { asks } })).toBeNull();
+    expect(nextQuestion({ ...base, now: TUESDAY + 8 * DAY, ask: { asks } })?.topic).toBe("jeito");
+    expect(nextQuestion({ ...base, learned: [{ text: "Ela costura", at: 1, topic: "especial" }] })?.topic).toBe("clientes");
+    expect(nextQuestion({ ...base, ask: { asks: [], off: true } })).toBeNull();
+    const all = ["especial", "clientes", "jeito", "cores", "nunca", "historia"].map((topic) => ({ topic, text: "x", at: 1 }));
+    expect(nextQuestion({ ...base, learned: all })).toBeNull();
+    expect(nextQuestion({ ...base, learned: all.slice(0, 2), kit: { confirmed: true, voice: "calma", colors: { primary: "#000000" }, donts: ["gíria"] } })?.topic).toBe("historia");
+  });
+  it("entende parar, perguntar o que sabe, conserto, regra e oferta", () => {
+    for (const x of ["não quero perguntas", "para de perguntar", "Chega de pergunta!", "não me pergunte mais nada, sem mais perguntas"]) expect(asksToStopQuestions(x), x).toBe(true);
+    for (const x of ["pergunta pros clientes o que acham", "não perguntei isso", "faz um post com uma pergunta"]) expect(asksToStopQuestions(x), x).toBe(false);
+    expect(asksWhatIsKnown("o que você sabe da minha loja?")).toBe(true);
+    expect(asksWhatIsKnown("o que você sabe fazer?")).toBe(false);
+    for (const x of ["tira o emoji", "deixa mais curto", "troca a foto"]) expect(isOneOffFix(x), x).toBe(true);
+    for (const x of ["nunca use emoji", "não gosto de emoji", "tira o emoji de todos os posts"]) expect(isOneOffFix(x), x).toBe(false);
+    for (const x of ["bolsa a R$ 90", "20% de desconto", "abre às 8h", "entrega em 3 dias"]) expect(isOfferFact(x), x).toBe(true);
+    expect(isOfferFact("costura há 20 anos com a mãe")).toBe(false);
+    expect(isOfferFact("Nunca postar antes das 10h")).toBe(false);
+    expect(colorsInText("azul escuro e branca, meio dourado")).toHaveLength(2);
+    expect(colorsInText("gosto de coisa simples")).toEqual([]);
+  });
+  it("conserto isolado não vira regra; o mesmo em dois posts vira", () => {
+    const one = noteFix([], "emoji", "p1", 1);
+    expect(one.preference).toBeNull();
+    expect(noteFix(one.fixes, "emoji", "p1", 2).preference).toBeNull();
+    expect(noteFix(one.fixes, "emoji", "p2", 2).preference).toBe("Prefere posts sem emoji");
+  });
+});
+
+describe("conhecer a marca (conversa)", () => {
+  it("depois do Pode pergunta uma coisa; a resposta é guardada e chega ao prompt do post", async () => {
+    const { t, ids } = await setup();
+    const id = await addPost(t, ids);
+    const w = mockWorld([
+      () => [call("lembrar_preferencia", { texto: "É ela mesma que faz as bolsas, uma por uma", assunto: "especial" })],
+      () => [text("Boa, vou lembrar disso nos próximos posts.")],
+    ]);
+    await send(t, tap(`pub:${id}`));
+    await drain(t);
+    expect(w.said().at(-1)).toBe("Uma curiosidade: é você que faz as peças?");
+    await send(t, say("sim, faço uma por uma"));
+    await drain(t);
+    expect(w.chat[0]).toContain("é você que faz as peças?");
+    expect(w.said().at(-1)).toBe("Boa, vou lembrar disso nos próximos posts.");
+    const row = await prefs(t);
+    expect(row?.learned).toMatchObject([{ text: "É ela mesma que faz as bolsas, uma por uma", topic: "especial", origin: "pergunta" }]);
+    expect(row?.brandAsk?.answeredAt).toBeTruthy();
+    await t.action(internal.nina.generate, { businessId: ids.business });
+    expect(w.nina.some((x) => x.includes("É ela mesma que faz as bolsas, uma por uma") && x.includes("O QUE O DONO CONTOU DA MARCA"))).toBe(true);
+  });
+
+  it("não pergunta com post esperando o OK, com edição aberta, na demo, nem duas vezes seguidas", async () => {
+    const { t, ids } = await setup();
+    mockWorld();
+    const id = await addPost(t, ids);
+    expect(await maybeAsk(t, ids)).toBeNull();
+    await t.run((ctx) => ctx.db.patch(id, { status: "aprovado" }));
+    const thread = await t.run((ctx) =>
+      ctx.db.insert("chatThreads", { businessId: ids.business, userId: ids.owner, title: "t", createdAt: Date.now(), updatedAt: Date.now(), editFlow: { postId: id, expiresAt: Date.now() + 60000 } }),
+    );
+    expect(await maybeAsk(t, ids)).toBeNull();
+    await t.run((ctx) => ctx.db.patch(thread, { editFlow: undefined }));
+    expect(await maybeAsk(t, ids)).toBe("Uma curiosidade: é você que faz as peças?");
+    expect(await maybeAsk(t, ids)).toBeNull();
+    const demo = await setup({ demo: true });
+    expect(await maybeAsk(demo.t, demo.ids)).toBeNull();
+  });
+
+  it("mudou de assunto: atende o assunto e não guarda nada", async () => {
+    const { t, ids } = await setup();
+    const w = mockWorld([() => [text("Claro, me mande a foto.")]]);
+    await maybeAsk(t, ids);
+    await send(t, say("quero um post da bolsa verde"));
+    await drain(t);
+    expect(w.chat[0]).toContain("atenda a outra coisa");
+    expect(w.said().at(-1)).toBe("Claro, me mande a foto.");
+    expect((await prefs(t))?.learned ?? []).toEqual([]);
+  });
+
+  it("pedido para parar é respeitado, sem gastar IA", async () => {
+    const { t, ids } = await setup();
+    const w = mockWorld();
+    await maybeAsk(t, ids);
+    await send(t, say("não quero perguntas"));
+    await drain(t);
+    expect(w.said().at(-1)).toBe("Tudo bem, não pergunto mais. Seus posts continuam do mesmo jeito.");
+    expect(w.chat).toEqual([]);
+    vi.setSystemTime(TUESDAY + 30 * 86400000);
+    expect(await maybeAsk(t, ids)).toBeNull();
+  });
+
+  it("\"tira o emoji\" vale só para o post, mesmo que o modelo tente guardar; preço não vira lembrança", async () => {
+    const { t, ids } = await setup();
+    const id = await addPost(t, ids);
+    mockWorld([
+      () => [call("lembrar_preferencia", { texto: "Não usar emoji" }), call("editar_legenda", { post_id: id, acrescentar: "Feita com calma." })],
+      () => [text("Pronto.")],
+      () => [call("lembrar_preferencia", { texto: "A bolsa custa R$ 90" })],
+      () => [text("Certo.")],
+      () => [call("lembrar_preferencia", { texto: "Nunca usar emoji", assunto: "nunca" })],
+      () => [text("Combinado.")],
+    ]);
+    await send(t, tap(`edit:${id}`));
+    await drain(t);
+    await send(t, say("tira o emoji"));
+    await drain(t);
+    expect((await posts(t))[0].caption).toContain("Feita com calma.");
+    expect((await prefs(t))?.learned ?? []).toEqual([]);
+    expect((await prefs(t))?.brandAsk?.fixes).toMatchObject([{ key: "emoji" }]);
+    await send(t, say("lembra que a bolsa custa R$ 90"));
+    await drain(t);
+    expect((await prefs(t))?.learned ?? []).toEqual([]);
+    await send(t, say("nunca use emoji nos meus posts"));
+    await drain(t);
+    expect((await prefs(t))?.learned).toMatchObject([{ text: "Nunca usar emoji", topic: "nunca", origin: "pedido" }]);
+  });
+
+  it("\"o que você sabe da minha loja?\" lista; esquecer apaga", async () => {
+    const { t, ids } = await setup();
+    await learn(t, ids, [{ text: "É ela que costura tudo", topic: "especial" }, { text: "Quem mais compra são as noivas", topic: "clientes" }]);
+    const w = mockWorld([() => [call("lembrar_preferencia", { esquecer: "noivas" })], () => [text("Esqueci.")]]);
+    await send(t, say("o que você sabe da minha loja?"));
+    await drain(t);
+    expect(w.said().at(-1)).toContain("• É ela que costura tudo");
+    expect(w.chat).toEqual([]);
+    await send(t, say("esquece isso das noivas"));
+    await drain(t);
+    expect((await prefs(t))?.learned?.map((l) => l.text)).toEqual(["É ela que costura tudo"]);
+  });
+
+  it("cor contada entra no visual; identidade confirmada pelo dono não muda", async () => {
+    for (const confirmed of [false, true]) {
+      const { t, ids } = await setup();
+      if (confirmed) await t.run((ctx) => ctx.db.patch(ids.business, { brandKit: { colors: { primary: "#111111" }, confirmed: true, updatedAt: 1 } }));
+      mockWorld([() => [call("lembrar_preferencia", { texto: "A cor da loja é vermelho", assunto: "cores" })], () => [text("Boa.")]]);
+      await send(t, say("a cor da minha loja é vermelho"));
+      await drain(t);
+      const kit = (await t.run((ctx) => ctx.db.get(ids.business)))?.brandKit;
+      expect(kit).toMatchObject({ confirmed: true, colors: { primary: confirmed ? "#111111" : "#D32F2F" } });
+    }
+  });
+
+  it("na demo nada disso entra no prompt do post", async () => {
+    const { t, ids } = await setup({ demo: true });
+    await learn(t, ids, [{ text: "É ela que costura tudo" }]);
+    expect(await t.query(internal.brandTalk.forPost, { businessId: ids.business })).toBe("");
   });
 });

@@ -8,7 +8,7 @@ import { LOOKS, nextLook, type LookId } from "./lib/looks";
 import { musicDecision, type Mood } from "./lib/music";
 import { applyMusicChoice } from "./music";
 import { DEMO_BRAND_MESSAGE, patchBrandKit } from "./brand";
-import { brandKitPrompt, identityPatchFromArgs, identitySummary } from "./lib/brandKit";
+import { brandKitPrompt, colorsInText, completeColors, identityPatchFromArgs, identitySummary } from "./lib/brandKit";
 import { ConvexError, v } from "convex/values";
 import { getAuthSessionId } from "@convex-dev/auth/server";
 import { threadInWebScope } from "./lib/threadScope";
@@ -55,6 +55,8 @@ import { listData as listTrends } from "./trends";
 import { cacheFor, RADAR_SCOPE } from "./research";
 import { latestData as veraLatest } from "./vera";
 import { RAVI_VOICE, raviOnly, raviText } from "./lib/ravi";
+import { isBrandTopic, isOfferFact, isOneOffFix, isStandingRule, matchLearned } from "./lib/brandLearning";
+import { brandFacts, learnedSource, learnFromFix, openTopic, talkPrompt } from "./brandTalk";
 import { copilotErrorText, SEM_IA_AINDA_FAZ, semIa, sendWithFallback, GeminiError, type GeminiUsage, geminiJson, geminiKey, geminiUrl, hasGemini, isRetryable, logUsage } from "./lib/gemini";
 import { weekComparison, type StatsWithRatings as ReputationStats } from "./lib/stats";
 import { liftLabel } from "./lib/learning";
@@ -1951,8 +1953,27 @@ async function describeWrite(
     }
     case "lembrar_preferencia": {
       const texto = s("texto").replace(/\s+/g, " ").slice(0, 140);
-      if (texto.length < 3) return { erro: "texto vazio: guarde só o que o dono disse" };
-      return { label: `Lembrar: “${texto}”`, args: { texto } };
+      const esquecer = s("esquecer").slice(0, 200);
+      const real = !(await db.get(businessId))?.isDemo;
+      let out: string | undefined;
+      if (esquecer) {
+        out = matchLearned(await brandFacts({ db }, businessId), esquecer)?.text;
+        if (!out && !texto) return { erro: "não há nada guardado sobre isso; diga isso ao dono" };
+      }
+      if (texto.length < 3 && !out) return { erro: "texto vazio: guarde só o que o dono disse" };
+      if (real && texto) {
+        // Preço, promoção, horário e prazo têm caminho próprio, com confirmação.
+        if (isOfferFact(texto)) return { erro: "isso é preço, oferta, horário ou prazo: não vira lembrança. Use a ferramenta certa, que pede a confirmação do dono" };
+        // Conserto de um post vale só para aquele post (o padrão repetido é percebido sozinho).
+        const editing = ((threadId ? await db.get(threadId) : null)?.editFlow?.expiresAt ?? 0) > Date.now();
+        const answering = !editing && Boolean(userId && s("assunto") && (await openTopic({ db }, businessId, userId)) === s("assunto"));
+        if (question !== undefined && !answering && (isOneOffFix(question) || (editing && !isStandingRule(question)))) return { erro: "o dono pediu só para mudar este post: faça a mudança no post e não guarde como preferência" };
+      }
+      const assunto = s("assunto");
+      return {
+        label: texto ? `Lembrar: “${texto}”` : `Esquecer: “${out}”`,
+        args: { ...(texto ? { texto } : {}), ...(isBrandTopic(assunto) ? { assunto } : {}), ...(out ? { esquecer: out } : {}) },
+      };
     }
     case "adicionar_concorrente": {
       const nome = s("nome").replace(/\s+/g, " ").slice(0, 80);
@@ -2453,9 +2474,37 @@ async function executeWrite(
       return `salvo na Identidade da Casa: ${r.label.replace(/^Identidade da Casa:\s*/, "")}; os próximos posts saem assim`;
     }
     case "lembrar_preferencia": {
+      const topic = isBrandTopic(args.assunto) ? args.assunto : undefined;
+      if (typeof args.esquecer === "string") {
+        for (const row of await ctx.db
+          .query("ownerPrefs")
+          .withIndex("by_business", (q) => q.eq("businessId", businessId))
+          .take(50))
+          if (row.learned?.some((l) => l.text === args.esquecer)) await ctx.db.patch(row._id, { learned: row.learned.filter((l) => l.text !== args.esquecer) });
+        if (!args.texto) return `esqueci: “${args.esquecer}”`;
+      }
+      const business = await ctx.db.get(businessId);
+      const real = Boolean(business && !business.isDemo);
+      const origin = real ? await learnedSource(ctx, businessId, userId, topic) : undefined;
       const prefs = await prefsRow(ctx, businessId, userId);
-      await upsertPrefs(ctx, businessId, userId, prefs, { learned: addLearned(prefs?.learned ?? [], String(args.texto)) });
-      return "anotado: vou lembrar disso nas próximas conversas";
+      await upsertPrefs(ctx, businessId, userId, prefs, {
+        learned: addLearned(prefs?.learned ?? [], String(args.texto), Date.now(), { ...(topic ? { topic } : {}), ...(origin ? { origin } : {}) }),
+      });
+      // Cor dita pelo dono entra no visual dos posts, sem tocar no que ele já confirmou na Identidade da Casa.
+      const kit = business?.brandKit;
+      const colors = real && topic === "cores" && !kit?.confirmed ? colorsInText(String(args.texto)) : [];
+      if (colors.length && can(role, "negocio_editar"))
+        await patchBrandKit(ctx, businessId, {
+          colors: completeColors({ primary: colors[0], ...(colors[1] ? { secondary: colors[1] } : {}) }),
+          confirmed: true,
+          source: "manual",
+          // Palpites tirados do Instagram não viram regra junto com a cor.
+          voice: undefined,
+          dos: undefined,
+          donts: undefined,
+          motifs: undefined,
+        });
+      return real ? "guardado: vale para os próximos posts" : "anotado: vou lembrar disso nas próximas conversas";
     }
     case "adicionar_concorrente": {
       const business = (await ctx.db.get(businessId))!;
@@ -3492,6 +3541,7 @@ export const loadContext = internalQuery({
 async function simpleExtra(ctx: QueryCtx, business: Doc<"businesses">, thread: Doc<"chatThreads">): Promise<string | undefined> {
   const out: string[] = [];
   if (raviOnly(business)) out.push(RAVI_VOICE);
+  if (!business.isDemo) out.push(await talkPrompt(ctx, business._id, thread.userId));
   const flow = thread.editFlow;
   const post = flow && flow.expiresAt > Date.now() ? await ctx.db.get(flow.postId) : null;
   if (post && post.businessId === business._id)
@@ -4004,6 +4054,17 @@ export const patchMessage = internalMutation({
     if (patch.editedPostId) {
       const thread = await ctx.db.get(current.threadId);
       if (thread?.editFlow) await ctx.db.patch(thread._id, { editFlow: undefined });
+      const business = thread ? await ctx.db.get(thread.businessId) : null;
+      if (thread?.userId && business && !business.isDemo) {
+        const asked = (
+          await ctx.db
+            .query("chatMessages")
+            .withIndex("by_thread", (q) => q.eq("threadId", thread._id))
+            .order("desc")
+            .take(8)
+        ).find((m) => m.role === "user")?.content;
+        if (asked) await learnFromFix(ctx, business, thread.userId, patch.editedPostId, asked);
+      }
     }
     // Canal externo: a resposta terminou (qualquer saída do respond passa por aqui) → entrega no WhatsApp.
     if (current.status === "gerando" && (patch.status === "ok" || patch.status === "erro")) {
@@ -5499,15 +5560,18 @@ export const respond = internalAction({
         ? isYesNoQuestion(shown)
           ? [SUGGESTIONS.sim.text, SUGGESTIONS.nao.text]
           : []
+        : context.simple && isMessagingChannel(context.channel) // negócio real no canal: só os botões do que está em jogo
+        ? []
         : suggestionsFor({ ...context.suggestState, role: context.role, toolNames: names, question }).map((k) => SUGGESTIONS[k].text);
       if (closed && (isYesNoQuestion(shown) || (isMessagingChannel(context.channel) && asksWhichPost(shown, true)))) answer = dropNumberAsk(answer);
       // O que a autonomia fez sozinha fica escrito (o modelo pode esquecer de dizer).
       // QA-T6: edição do post pela conversa: o antes e depois de cada mudança (não é "autonomia").
-      const edits = autoDone.filter((a) => DIRECT_EDIT_TOOLS.has(a.tool));
-      const others = autoDone.filter((a) => !DIRECT_EDIT_TOOLS.has(a.tool));
+      // Negócio real: o post editado volta inteiro no canal, e o que foi lembrado já está na resposta.
+      const edits = context.simple && isMessagingChannel(context.channel) ? [] : autoDone.filter((a) => DIRECT_EDIT_TOOLS.has(a.tool));
+      const others = autoDone.filter((a) => !DIRECT_EDIT_TOOLS.has(a.tool) && !(context.simple && a.tool === "lembrar_preferencia"));
       const autoLine =
         (edits.length ? `\n\n✏️ Mudei:\n${edits.map((a) => `• ${dropToolTalk(a.result).replace(/[.\s]+$/, "")}`).join("\n")}` : "") +
-        (others.length ? `\n\n✅ Fiz sozinho (sua autonomia permite): ${others.map((a) => a.result).join("; ")}.` : "");
+        (others.length ? `\n\n✅ ${context.simple ? "Já fiz" : "Fiz sozinho (sua autonomia permite)"}: ${others.map((a) => a.result).join("; ")}.` : "");
       const editedPostId = [...toolCalls]
         .reverse()
         .filter((c) => DIRECT_EDIT_TOOLS.has(c.name) && c.status === "confirmada")

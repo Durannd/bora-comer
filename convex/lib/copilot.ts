@@ -698,7 +698,11 @@ export const TOOLS: ToolDef[] = [
     name: "lembrar_preferencia",
     description:
       "Guarda uma preferência curta do dono para as próximas conversas (ex.: 'não gosta de emoji', 'posts sempre com o preço', 'chama os clientes de vizinhos'). Executa direto. Chame quando ele disser 'lembra que…', 'sempre…', 'nunca…' sobre o jeito de trabalhar. É só um lembrete de gosto: não trava horário de post ('para de postar à noite' = anote e ofereça remarcar os agendados da noite).",
-    parameters: obj({ texto: str("A preferência em uma frase curta (até 140 caracteres).") }, ["texto"]),
+    parameters: obj({
+      texto: str("A preferência ou o fato em uma frase curta (até 140 caracteres). Vazio se for só para esquecer."),
+      assunto: str("Assunto, quando for sobre a marca.", ["especial", "clientes", "jeito", "cores", "nunca", "historia"]),
+      esquecer: str("O que já está guardado e deve sair (o dono corrigiu ou pediu para esquecer)."),
+    }),
     write: true,
     // Preferência pessoal: quem escreve no dia a dia (só leitura não altera nada).
     perm: "diario_escrever",

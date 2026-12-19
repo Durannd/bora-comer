@@ -1123,7 +1123,26 @@ export default defineSchema({
       }),
     ),
     notices: v.optional(v.object({ mode: v.union(v.literal("resumo_diario"), v.literal("tudo")), hour: v.number() })),
-    learned: v.optional(v.array(v.object({ text: v.string(), at: v.number() }))),
+    // `topic`/`origin`: fato da marca contado na conversa (lib/brandLearning): assunto e de onde veio.
+    learned: v.optional(
+      v.array(
+        v.object({
+          text: v.string(),
+          at: v.number(),
+          topic: v.optional(v.string()),
+          origin: v.optional(v.union(v.literal("pergunta"), v.literal("pedido"), v.literal("repetido"))),
+        }),
+      ),
+    ),
+    // Perguntas que o Ravi já fez sobre a marca, se a pessoa pediu para parar, e os consertos de post (para ver o que se repete).
+    brandAsk: v.optional(
+      v.object({
+        asks: v.array(v.object({ topic: v.string(), text: v.string(), at: v.number() })),
+        answeredAt: v.optional(v.number()),
+        off: v.optional(v.boolean()),
+        fixes: v.optional(v.array(v.object({ key: v.string(), postId: v.string(), at: v.number() }))),
+      }),
+    ),
     // Controle dos avisos: dia (Brasília) do último resumo e corte do último "pedido de OK" enviado.
     lastDigestDay: v.optional(v.string()),
     okNoticeAt: v.optional(v.number()),

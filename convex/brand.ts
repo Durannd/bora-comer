@@ -3,7 +3,7 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from "./_generated/server";
 import { DEMO_SLUG } from "./businesses";
 import { hasInstagram, instagramCreds, type Rows } from "./ingest/credentials";
 import { fetchJson } from "./ingest/http";
@@ -280,9 +280,14 @@ export const applySuggestion = internalMutation({
       motifs: v.optional(v.array(v.string())),
     }),
     logoStorageId: v.optional(v.id("_storage")),
+    onlyIfEmpty: v.optional(v.boolean()),
   },
-  handler: async (ctx, { businessId, kit, logoStorageId }) => {
+  handler: async (ctx, { businessId, kit, logoStorageId, onlyIfEmpty }) => {
     const current = (await ctx.db.get(businessId))?.brandKit;
+    if (onlyIfEmpty && current) {
+      if (logoStorageId) await ctx.storage.delete(logoStorageId).catch(() => undefined);
+      return;
+    }
     const patch: Partial<BrandKit> = { ...kit, source: "instagram", confirmed: false };
     // Logo que o dono já enviou manda; a foto de perfil só entra quando não há logo.
     if (logoStorageId && !current?.logoStorageId) {
@@ -327,72 +332,87 @@ type SuggestResult = { ok: boolean; weak: boolean; message: string; failed?: boo
 export const suggestFromInstagram = tenantAction({
   perm: "negocio_editar",
   args: {},
-  handler: async (ctx, { businessId }): Promise<SuggestResult> => {
-    const business: Doc<"businesses"> = await ctx.runQuery(internal.businesses.get, { businessId });
-    const rows: Rows = await ctx.runQuery(internal.integrations.rows, { businessId });
-    const creds = await instagramCreds(rows, business);
-    if (!creds) return { ok: false, weak: true, message: "Seu Instagram ainda não está conectado. Vamos montar a identidade por aqui mesmo." };
-    if (!hasGemini()) return { ok: false, weak: true, message: "A análise por IA está desligada agora. Vamos montar a identidade por aqui mesmo." };
-    await ctx.runMutation(internal.brand.charge, { businessId });
-    const base = graphBase(creds.token);
-    const params = new URLSearchParams({ fields: "username,profile_picture_url,media.limit(8){media_type,media_url,thumbnail_url}", access_token: creds.token });
-    let profile: { username?: string; profile_picture_url?: string; media?: { data?: IgMedia[] } };
-    try {
-      profile = await fetchJson(`${base}/${encodeURIComponent(creds.igUserId)}?${params}`, {}, 20000, "Instagram Graph API");
-    } catch (error) {
-      // fetchJson já tira o token da mensagem.
-      console.error("brand.suggest: leitura do perfil falhou", businessId, (error as Error).message);
-      return { ok: false, weak: true, failed: true, message: "Não consegui ler o seu Instagram agora. Tente de novo em 1 minuto ou monte pela logo aqui embaixo." };
-    }
-    const avatarRaw = profile.profile_picture_url ? await download(profile.profile_picture_url) : null;
-    const postUrls = (profile.media?.data ?? [])
-      .map((m) => (m.media_type === "VIDEO" ? m.thumbnail_url : m.media_url))
-      .filter((u): u is string => Boolean(u))
-      .slice(0, 8);
-    const postsRaw = (await Promise.all(postUrls.map(download))).filter((p): p is Downloaded => Boolean(p));
-    // Só imagem de verdade, com teto por foto e no total (a foto de perfil entra primeiro).
-    const picked = pickVisionImages([...(avatarRaw ? [avatarRaw] : []), ...postsRaw]);
-    const avatar = avatarRaw && picked.includes(avatarRaw) ? avatarRaw : null;
-    const posts = picked.filter((p) => p !== avatarRaw);
-    if (!avatar && posts.length === 0) {
-      console.warn("brand.suggest: nada aproveitável", businessId, { avatar: Boolean(avatarRaw), baixados: postsRaw.length, links: postUrls.length });
-      return { ok: false, weak: true, message: "Seu Instagram ainda tem pouca coisa para eu me basear. Vamos montar juntos." };
-    }
+  handler: (ctx, { businessId }): Promise<SuggestResult> => suggestImpl(ctx, businessId),
+});
 
-    const parts: GeminiPart[] = [
-      {
-        text: `Negócio: ${business.name} (${business.niche}). Perfil @${profile.username ?? ""}. ${avatar ? "A primeira imagem é a foto de perfil; as outras são" : "Sem foto de perfil; as imagens são"} os últimos posts (${posts.length}).`,
-      },
-    ];
-    for (const p of picked) parts.push({ inlineData: { mimeType: p.mime!, data: arrayBufferToBase64(p.bytes.buffer as ArrayBuffer) } });
-    let raw: unknown;
-    try {
-      raw = await geminiJson<unknown>({
-        system: SUGGEST_SYSTEM,
-        parts,
-        schema: SUGGEST_SCHEMA as unknown as Record<string, unknown>,
-        temperature: 0.2,
-        retries: 2,
-        maxOutputTokens: 2000,
-        timeoutMs: 45000,
-      });
-    } catch (error) {
-      const bytes = picked.reduce((n, p) => n + p.size, 0);
-      console.error("brand.suggest: Gemini falhou", businessId, { imagens: picked.length, bytes, tipos: picked.map((p) => p.mime).join(",") }, (error as Error).message);
-      return { ok: false, weak: true, failed: true, message: suggestFailureMessage(error) };
-    }
-    const { kit, weak } = sanitizeSuggestion(raw);
-    const thin = weak || posts.length < 3;
-    const message = thin
-      ? "Tirei o que deu do seu Instagram, mas ele ainda tem pouca coisa. Confira as cores e me conte mais sobre o estilo da casa."
-      : "Pronto: montei uma sugestão pelo seu Instagram. Revise e toque em Usar nos posts.";
-    if (business.isDemo) return { ok: true, weak: thin, preview: kit, message: thin ? message : "Pronto: montei uma sugestão pelo Instagram da casa. Na demonstração ela fica só nesta tela." };
-    // A foto de perfil vira a logo (URL do Instagram expira: guarda uma cópia no storage).
-    const logoStorageId = avatar ? await ctx.storage.store(avatar.blob) : undefined;
-    await ctx.runMutation(internal.brand.applySuggestion, { businessId, kit, ...(logoStorageId && { logoStorageId }) });
-    return { ok: true, weak: thin, message };
+/**
+ * Instagram conectado e identidade ainda vazia: o mesmo caminho da tela, uma vez, como palpite não confirmado.
+ * Nunca mexe em identidade que já exista; falha é silenciosa (o dono não pediu nada).
+ */
+export const autoSuggest = internalAction({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, { businessId }): Promise<void> => {
+    const business = await ctx.runQuery(internal.businesses.get, { businessId });
+    if (!business || business.isDemo || business.brandKit) return;
+    await suggestImpl(ctx, businessId, true).catch((error) => console.warn("brand.autoSuggest", (error as Error).message.slice(0, 160)));
   },
 });
+
+async function suggestImpl(ctx: ActionCtx, businessId: Id<"businesses">, onlyIfEmpty = false): Promise<SuggestResult> {
+  const business: Doc<"businesses"> = await ctx.runQuery(internal.businesses.get, { businessId });
+  const rows: Rows = await ctx.runQuery(internal.integrations.rows, { businessId });
+  const creds = await instagramCreds(rows, business);
+  if (!creds) return { ok: false, weak: true, message: "Seu Instagram ainda não está conectado. Vamos montar a identidade por aqui mesmo." };
+  if (!hasGemini()) return { ok: false, weak: true, message: "A análise por IA está desligada agora. Vamos montar a identidade por aqui mesmo." };
+  await ctx.runMutation(internal.brand.charge, { businessId });
+  const base = graphBase(creds.token);
+  const params = new URLSearchParams({ fields: "username,profile_picture_url,media.limit(8){media_type,media_url,thumbnail_url}", access_token: creds.token });
+  let profile: { username?: string; profile_picture_url?: string; media?: { data?: IgMedia[] } };
+  try {
+    profile = await fetchJson(`${base}/${encodeURIComponent(creds.igUserId)}?${params}`, {}, 20000, "Instagram Graph API");
+  } catch (error) {
+    // fetchJson já tira o token da mensagem.
+    console.error("brand.suggest: leitura do perfil falhou", businessId, (error as Error).message);
+    return { ok: false, weak: true, failed: true, message: "Não consegui ler o seu Instagram agora. Tente de novo em 1 minuto ou monte pela logo aqui embaixo." };
+  }
+  const avatarRaw = profile.profile_picture_url ? await download(profile.profile_picture_url) : null;
+  const postUrls = (profile.media?.data ?? [])
+    .map((m) => (m.media_type === "VIDEO" ? m.thumbnail_url : m.media_url))
+    .filter((u): u is string => Boolean(u))
+    .slice(0, 8);
+  const postsRaw = (await Promise.all(postUrls.map(download))).filter((p): p is Downloaded => Boolean(p));
+  // Só imagem de verdade, com teto por foto e no total (a foto de perfil entra primeiro).
+  const picked = pickVisionImages([...(avatarRaw ? [avatarRaw] : []), ...postsRaw]);
+  const avatar = avatarRaw && picked.includes(avatarRaw) ? avatarRaw : null;
+  const posts = picked.filter((p) => p !== avatarRaw);
+  if (!avatar && posts.length === 0) {
+    console.warn("brand.suggest: nada aproveitável", businessId, { avatar: Boolean(avatarRaw), baixados: postsRaw.length, links: postUrls.length });
+    return { ok: false, weak: true, message: "Seu Instagram ainda tem pouca coisa para eu me basear. Vamos montar juntos." };
+  }
+
+  const parts: GeminiPart[] = [
+    {
+      text: `Negócio: ${business.name} (${business.niche}). Perfil @${profile.username ?? ""}. ${avatar ? "A primeira imagem é a foto de perfil; as outras são" : "Sem foto de perfil; as imagens são"} os últimos posts (${posts.length}).`,
+    },
+  ];
+  for (const p of picked) parts.push({ inlineData: { mimeType: p.mime!, data: arrayBufferToBase64(p.bytes.buffer as ArrayBuffer) } });
+  let raw: unknown;
+  try {
+    raw = await geminiJson<unknown>({
+      system: SUGGEST_SYSTEM,
+      parts,
+      schema: SUGGEST_SCHEMA as unknown as Record<string, unknown>,
+      temperature: 0.2,
+      retries: 2,
+      maxOutputTokens: 2000,
+      timeoutMs: 45000,
+    });
+  } catch (error) {
+    const bytes = picked.reduce((n, p) => n + p.size, 0);
+    console.error("brand.suggest: Gemini falhou", businessId, { imagens: picked.length, bytes, tipos: picked.map((p) => p.mime).join(",") }, (error as Error).message);
+    return { ok: false, weak: true, failed: true, message: suggestFailureMessage(error) };
+  }
+  const { kit, weak } = sanitizeSuggestion(raw);
+  const thin = weak || posts.length < 3;
+  const message = thin
+    ? "Tirei o que deu do seu Instagram, mas ele ainda tem pouca coisa. Confira as cores e me conte mais sobre o estilo da casa."
+    : "Pronto: montei uma sugestão pelo seu Instagram. Revise e toque em Usar nos posts.";
+  if (business.isDemo) return { ok: true, weak: thin, preview: kit, message: thin ? message : "Pronto: montei uma sugestão pelo Instagram da casa. Na demonstração ela fica só nesta tela." };
+  // A foto de perfil vira a logo (URL do Instagram expira: guarda uma cópia no storage).
+  const logoStorageId = avatar ? await ctx.storage.store(avatar.blob) : undefined;
+  await ctx.runMutation(internal.brand.applySuggestion, { businessId, kit, ...(logoStorageId && { logoStorageId }), ...(onlyIfEmpty && { onlyIfEmpty }) });
+  return { ok: true, weak: thin, message };
+}
 
 /**
  * "Gerar outro tema": variação coerente com a identidade (Gemini; sem ele, uma variação de tons). S-15:

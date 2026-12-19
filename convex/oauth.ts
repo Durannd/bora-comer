@@ -439,6 +439,7 @@ export const instagramCallbackHttp = httpAction(async (ctx, req) => {
     // São duas trilhas separadas porque uma falha de permissão em insights não deve segurar a outra.
     await ctx.scheduler.runAfter(0, internal.ingest.sync.syncProvider, { businessId: consumed.state.businessId, provider: "instagram" });
     await ctx.scheduler.runAfter(5000, internal.instagram.sync, { businessId: consumed.state.businessId });
+    await ctx.scheduler.runAfter(10000, internal.brand.autoSuggest, { businessId: consumed.state.businessId });
     return redirectToApp("/configuracoes?conectado=instagram#integracoes");
   } catch (error) {
     // Sem detalhe na URL/log: corpos da Meta podem ecoar parâmetros da chamada.

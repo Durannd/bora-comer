@@ -22,13 +22,13 @@ export default function ExcluirDadosPage() {
       <LegalSection title="Para apagar tudo">
         <ol className="list-decimal space-y-2 pl-5">
           <li>
-            Mande uma mensagem para{" "}
-            <a href={LEGAL.contactHref} target="_blank" rel="noreferrer" className="underline underline-offset-4">
+            Mande um e-mail para{" "}
+            <a href={LEGAL.contactHref} className="underline underline-offset-4">
               {LEGAL.contactLabel}
             </a>{" "}
             com o texto &quot;Quero excluir meus dados&quot;.
           </li>
-          <li>Diga o nome do seu negócio. Nunca mande senha.</li>
+          <li>Escreva do mesmo e-mail que você usa no Ravi e diga o nome do seu negócio. Nunca mande senha.</li>
           <li>Vamos confirmar que a conta é sua e apagar tudo em até {LEGAL.answerDays} dias. Avisamos você quando terminar.</li>
         </ol>
       </LegalSection>

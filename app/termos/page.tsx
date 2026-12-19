@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 export default function TermosPage() {
   return (
     <LegalPage title="Termos de uso" updatedAt={LEGAL.updatedAt}>
-      <p>O Ravi é mantido por {LEGAL.owner}. Ao usar o serviço, você concorda com estas regras.</p>
+      <p>O Ravi é mantido pela {LEGAL.owner}. Ao usar o serviço, você concorda com estas regras.</p>
       <LegalSection title="O que o Ravi faz">
         <p>
           O Ravi cria posts e sugestões de resposta para o seu negócio e pode publicar no seu Instagram quando você autoriza. O serviço
@@ -54,7 +54,7 @@ export default function TermosPage() {
       <LegalSection title="Dúvidas">
         <p>
           Fale com a gente por{" "}
-          <a href={LEGAL.contactHref} target="_blank" rel="noreferrer" className="underline underline-offset-4">
+          <a href={LEGAL.contactHref} className="underline underline-offset-4">
             {LEGAL.contactLabel}
           </a>
           . Veja também a{" "}

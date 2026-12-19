@@ -21,9 +21,9 @@ export const LINKS = {
 /** Páginas de privacidade, termos e exclusão: quem responde e por onde a pessoa fala com a gente. */
 export const LEGAL = {
   updatedAt: "18 de dezembro de 2026",
-  owner: "a equipe do Ravi (Ricael, Yuki e Hanna)",
-  contactLabel: "@boracomer.demo no Instagram",
-  contactHref: LINKS.instagram,
+  owner: "GRIO APOIO A EDUCACAO LTDA (Griô), CNPJ 69.045.719/0001-45, de São Paulo, SP",
+  contactLabel: "privacidade@edugrio.com",
+  contactHref: "mailto:privacidade@edugrio.com",
   answerDays: 15,
 } as const;
 

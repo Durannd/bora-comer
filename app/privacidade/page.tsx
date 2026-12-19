@@ -14,7 +14,7 @@ export default function PrivacidadePage() {
     <LegalPage title="Política de privacidade" updatedAt={LEGAL.updatedAt}>
       <p>
         O Ravi ajuda pequenos negócios a criar posts e responder avaliações. Esta página explica quais dados usamos e o que você pode
-        fazer com eles. Quem cuida desses dados é {LEGAL.owner}. Seguimos a Lei Geral de Proteção de Dados (LGPD).
+        fazer com eles. Quem responde por esses dados é a {LEGAL.owner}. Seguimos a Lei Geral de Proteção de Dados (LGPD).
       </p>
 
       <LegalSection title="O que guardamos">
@@ -102,7 +102,7 @@ export default function PrivacidadePage() {
 
 function Contact() {
   return (
-    <a href={LEGAL.contactHref} target="_blank" rel="noreferrer" className="underline underline-offset-4">
+    <a href={LEGAL.contactHref} className="underline underline-offset-4">
       {LEGAL.contactLabel}
     </a>
   );

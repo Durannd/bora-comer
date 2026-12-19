@@ -845,6 +845,8 @@ export const sendBuyerMessage = internalAction({
 
     if (!purchase && hasGemini() && !needsDeterministicAnswer(question)) {
       try {
+        // Conversa pública também gasta: no teto do dia do negócio, fica a resposta pronta, sem IA.
+        await ctx.runMutation(internal.research.charge, { businessId: prepared.businessId, units: 1 });
         const history = facts.messages.slice(-8).map((m: { role: string; content: string }) => `${m.role === "user" ? "Comprador" : "Assistente"}: ${m.content}`).join("\n");
         const orderFacts = facts.order
           ? `Pedido atual: ${facts.order.title}, quantidade ${facts.order.quantity}, cobrança ${brl(facts.order.chargeCents)}, total ${brl(facts.order.totalCents)}, status ${facts.order.status}.`

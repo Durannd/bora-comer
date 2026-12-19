@@ -10,7 +10,7 @@ import { preferredHours } from "./lib/instagram";
 import { can } from "./lib/permissions";
 import { hasOwnHourData } from "./lib/postingTimes";
 import { ASK_PHOTO_TEXT, routineDay, routineStep, routineWeek, weekStart } from "./lib/postRoutine";
-import { consumeBudget, dailyLimit, refundBudget } from "./lib/protect";
+import { dailyLimit, refundBudget, tryConsumeBudget } from "./lib/protect";
 import { trendExpired } from "./lib/trendJudge";
 
 // ---------- Rotina: dois posts por semana, preparados sozinhos (lib/postRoutine) ----------
@@ -82,8 +82,10 @@ export async function routineFor(ctx: MutationCtx, b: Doc<"businesses">, photoId
     .withIndex("by_business_day", (q) => q.eq("businessId", b._id).eq("day", brDay(now)))
     .unique();
   if (dailyLimit(false) - (usage?.units ?? 0) < Math.max(AUTO_MIN_UNITS, ROUTINE_UNITS)) return "esperar";
-  await consumeBudget(ctx, b._id, ROUTINE_UNITS);
-  await ctx.db.patch(b._id, { postRoutine: { ...keep, week, made: made + 1, lastDay: routineDay(now), tryAt: now } });
+  if (!(await tryConsumeBudget(ctx, b._id, ROUTINE_UNITS))) return "esperar";
+  const day = routineDay(now);
+  const tries = { day, n: b.postRoutine?.tries?.day === day ? b.postRoutine.tries.n + 1 : 1 };
+  await ctx.db.patch(b._id, { postRoutine: { ...keep, week, made: made + 1, lastDay: day, tryAt: now, tries } });
   // Um post de assunto em alta e um que responde o que perguntam às IAs sem citar a casa (aparecer na busca).
   const run = await ctx.db
     .query("visibilityRuns")
@@ -116,7 +118,7 @@ export const tick = internalMutation({
   },
 });
 
-/** Cria o post reservado. Falhou (cota do Gemini, IA fora): devolve a vez e tenta na próxima hora, sem avisar o dono. */
+/** Cria o post reservado. Falhou (cota do Gemini, IA fora): devolve a vez e tenta na próxima hora (até 2 por dia), sem avisar o dono. */
 export const run = internalAction({
   args: {
     businessId: v.id("businesses"),
@@ -161,12 +163,22 @@ export const deliver = internalMutation({
   },
 });
 
+/** A IA nem chegou a responder (sem biblioteca, chave, cota ou serviço fora): nada foi gasto. */
+const AI_NOT_USED = /Gemini HTTP|Cota do Gemini|chave do Gemini|GEMINI_API_KEY|IA não está disponível/;
+
+/** Devolve a vez da semana. As unidades só voltam quando a IA não foi usada. */
 export const release = internalMutation({
   args: { businessId: v.id("businesses"), week: v.string() },
   handler: async (ctx, { businessId, week }) => {
     const state = (await ctx.db.get(businessId))?.postRoutine;
     if (!state || state.week !== week || !state.made) return;
     await ctx.db.patch(businessId, { postRoutine: { ...state, made: state.made - 1, lastDay: undefined } });
-    await refundBudget(ctx, businessId, ROUTINE_UNITS);
+    const last = await ctx.db
+      .query("agentRuns")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId).gte("startedAt", state.tryAt ?? 0))
+      .filter((q) => q.eq(q.field("agent"), "nina"))
+      .order("desc")
+      .first();
+    if (!last || AI_NOT_USED.test(last.detail ?? "")) await refundBudget(ctx, businessId, ROUTINE_UNITS);
   },
 });

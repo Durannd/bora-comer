@@ -20,7 +20,7 @@ const CLAIMS: Array<{ label: string; re: RegExp; proof?: RegExp }> = [
   { label: "tempo de casa", re: /\b(?:há|a)?\s*(?:mais de\s+)?\d+\s+anos\s+(?:de\s+(?:tradi[çc][ãa]o|hist[óo]ria|mercado|experi[êe]ncia|casa)|cuidando|fazendo|servindo|atendendo)|\bhá\s+(?:mais de\s+)?\d+\s+anos\b|\bdesde\s+(?:19|20)\d\d\b/i },
   { label: "número de clientes", re: /(?:\+\s?|mais de\s+)?\b\d[\d.]*\s*(?:mil\s+)?(?:client(?:es|e)|pedidos|vendas|fam[íi]lias|pessoas atendidas)\b/i },
   { label: "selo ou composição", re: /\borg[âa]nic[oa]s?\b|\bvegan[oa]s?\b|\b(?:sem|zero)\s+(?:gl[úu]ten|lactose|a[çc][úu]car|conservantes?)\b|\bhipoalerg[êe]nic[oa]s?\b|\bcertificad[oa]s?\b/i },
-  { label: "feito à mão", re: /\b(?:feit[oa]s?|costurad[oa]s?|pintad[oa]s?|produzid[oa]s?)\s+(?:todo\s+|tudo\s+)?[àa]\s+m[ãa]o(?!\p{L})/iu, proof: /artesa|\b[àa] m[ãa]o(?!\p{L})|manual|handmade|ateli/iu },
+  { label: "feito à mão", re: /\b(?:feit[oa]s?|costurad[oa]s?|pintad[oa]s?|produzid[oa]s?)\s+(?:todo\s+|tudo\s+)?[àa]\s+m[ãa]o(?!\p{L})/iu, proof: /artesa|(?<!\p{L})[àa] m[ãa]o(?!\p{L})|manual|handmade|ateli/iu },
 ];
 const digits = (s: string) => s.replace(/\D/g, "");
 const claimProven = (text: string, known: string, c: (typeof CLAIMS)[number]) => {

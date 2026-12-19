@@ -41,8 +41,8 @@ export type Route =
   | { type: "choose_business"; businessId: string }
   | { type: "help" }
   | { type: "confirm"; messageId: string; accept: boolean; final: boolean; kind: "confirmar" | "cancelar" | "confirmar_final" }
-  | { type: "post_decision"; postId: string; decision: "aprovar_post" | "rejeitar_post" }
-  | { type: "block_action"; postId: string; action: BlockButton }
+  | { type: "post_decision"; postId: string; decision: "aprovar_post" | "rejeitar_post"; seen?: string }
+  | { type: "block_action"; postId: string; action: BlockButton; seen?: string }
   | { type: "approval_choice"; messageId: string; choice: "agora" | "sugerido" | "agendar" }
   | { type: "edit_post"; postId: string }
   | { type: "preview_post"; postId: string }
@@ -82,10 +82,10 @@ export function routeEvent(event: Pick<InboundEvent, "kind" | "payload">, who: {
       choice: action.kind === "quando_agora" ? "agora" : action.kind === "quando_sugerido" ? "sugerido" : "agendar",
     };
   if (action?.kind === "aprovar_post" || action?.kind === "rejeitar_post")
-    return { type: "post_decision", postId: action.postId, decision: action.kind };
+    return { type: "post_decision", postId: action.postId, decision: action.kind, ...("seen" in action ? { seen: action.seen } : {}) };
   if (action?.kind === "editar_post") return { type: "edit_post", postId: action.postId };
   if (action?.kind === "mudar_mais") return { type: "edit_more" };
-  if (action && action.kind in BLOCK_ACTION) return { type: "block_action", postId: (action as { postId: string }).postId, action: action.kind as BlockButton };
+  if (action && action.kind in BLOCK_ACTION) return { type: "block_action", postId: (action as { postId: string }).postId, action: action.kind as BlockButton, ...("seen" in action ? { seen: action.seen } : {}) };
   if (cmd === "trocar_negocio" || (!who.hasCurrent && who.candidates > 1))
     return { type: "ask_business", byCommand: cmd === "trocar_negocio" };
   if (!who.hasCurrent) return { type: "no_current" };
@@ -166,7 +166,7 @@ export type ConfirmOutcome = {
   /** QA-T4: cartão velho: o estado do post dele (para responder o clique). */
   post?: CardPostState;
   /** QA-T4: post que segue esperando OK depois da troca (legenda/estilo): o botão Aprovar vem junto. */
-  nextPost?: { postId: string; title: string };
+  nextPost?: { postId: string; title: string; seen?: string };
 };
 
 /** "✅ Feito: …" quando já aconteceu; "⏳ Pedi: …" quando o pedido entrou na fila (o resultado vem depois). */
@@ -208,7 +208,7 @@ export function confirmMessages(
         kind: "buttons",
         body: `${text}\n\n*${out.nextPost.title}* segue esperando o seu OK.`,
         buttons: [
-          { id: replyId({ kind: "aprovar_post", postId: out.nextPost.postId }), title: "Aprovar e publicar" },
+          { id: replyId({ kind: "aprovar_post", postId: out.nextPost.postId, seen: out.nextPost.seen }), title: "Aprovar e publicar" },
           { id: replyId({ kind: "editar_post", postId: out.nextPost.postId }), title: "Editar no app" },
         ],
       },
@@ -258,9 +258,9 @@ export type ReplyData = {
   /** Negócio real: os cartões não citam os agentes. */
   simple?: boolean;
   /** QA-T6: a resposta editou este post: Aprovar / Ver prévia / Mudar mais. */
-  editedPost?: { postId: string; canApprove: boolean } | null;
+  editedPost?: { postId: string; canApprove: boolean; seen?: string } | null;
   /** QA-T7 · C03: "qual você quer publicar?" com os posts citados: um botão por post. */
-  postChoices?: Array<{ postId: string; title: string }>;
+  postChoices?: Array<{ postId: string; title: string; seen?: string }>;
 };
 
 /** QA-T6: resposta do botão "Mudar mais". */
@@ -270,7 +270,7 @@ export const EDIT_MORE_TEXT =
 /** QA-T6: os botões depois de uma edição pela conversa (até 3, cabem no WhatsApp). */
 export function editedPostButtons(e: NonNullable<ReplyData["editedPost"]>): Array<{ id: string; title: string }> {
   return [
-    ...(e.canApprove ? [{ id: replyId({ kind: "aprovar_post", postId: e.postId }), title: "Aprovar" }] : []),
+    ...(e.canApprove ? [{ id: replyId({ kind: "aprovar_post", postId: e.postId, seen: e.seen }), title: "Aprovar" }] : []),
     { id: replyId({ kind: "ver_previa", postId: e.postId }), title: "Ver prévia" },
     { id: replyId({ kind: "mudar_mais", postId: e.postId }), title: "Mudar mais" },
   ];
@@ -346,7 +346,7 @@ export function replyMessages(data: ReplyData, messageId: string, provider: Prov
   const max = provider === "whatsapp" ? 20 : 40;
   if (!data.pending && !choice && !edited && posts.length && atEnd?.kind === "text") {
     const buttons = posts.map((p) => ({
-      id: replyId({ kind: "aprovar_post", postId: p.postId }),
+      id: replyId({ kind: "aprovar_post", postId: p.postId, seen: p.seen }),
       title: p.title.length > max ? `${p.title.slice(0, max - 1).trimEnd()}…` : p.title,
     }));
     if (atEnd.text.length <= 1000) {
@@ -449,6 +449,8 @@ export type PreviewData = {
   when?: string;
   /** Link para conectar o Instagram (post pronto, negócio sem Instagram). */
   connectUrl?: string;
+  /** O que esta prévia mostra (lib/shownKey), para o botão de aprovar. */
+  seen?: string;
 };
 
 export const renderingText = (p: Pick<PreviewData, "format" | "title" | "simple" | "status">) =>
@@ -506,7 +508,7 @@ export function previewMessages(p: PreviewData, postId: string, link: string, pr
   // QA-C: "Aprovar e publicar" só com o post esperando OK. Agendado já foi aprovado: publicar antes do
   // horário é o "publica agora" do copiloto (com a confirmação dupla), não um toque no cartão.
   const buttons: OutButton[] = [
-    ...(p.canPublish && p.status === "aprovacao" ? [{ id: replyId({ kind: "aprovar_post", postId }), title: "Aprovar e publicar" }] : []),
+    ...(p.canPublish && p.status === "aprovacao" ? [{ id: replyId({ kind: "aprovar_post", postId, seen: p.seen }), title: "Aprovar e publicar" }] : []),
     { id: replyId({ kind: "editar_post", postId }), title: "Editar no app" },
     ...(p.canPublish && p.status === "aprovacao" ? [{ id: replyId({ kind: "rejeitar_post", postId }), title: "Rejeitar" }] : []),
   ];
@@ -553,13 +555,15 @@ export function previewMessages(p: PreviewData, postId: string, link: string, pr
 
 export const EDIT_ASK_TEXT = "O que você quer mudar? Escreva do seu jeito.";
 /** Os dois únicos botões do pedido de aprovação do negócio real. */
-export const simplePostButtons = (postId: string): OutButton[] => [
-  { id: replyId({ kind: "aprovar_post", postId }), title: "Pode" },
+export const simplePostButtons = (postId: string, seen?: string): OutButton[] => [
+  { id: replyId({ kind: "aprovar_post", postId, seen }), title: "Pode" },
   { id: replyId({ kind: "editar_post", postId }), title: "Quero mudar" },
 ];
 
 const reelLink = (p: PreviewData, link: string) => {
   if (p.format !== "reel") return "";
+  // Aprovado: o link não troca mais o vídeo (preview.saveVideo); quem publica gera pelo site.
+  if (!p.videoUrl && p.status === "aprovado") return "O vídeo ainda não está pronto. Abra Posts, no site, para fazer.";
   if (!p.videoUrl) return `O vídeo ainda não está pronto. Toque aqui para fazer: ${link}`;
   return p.videoTooBig ? `O vídeo ficou grande para mandar aqui. Assista neste link: ${p.videoUrl}` : "";
 };
@@ -595,7 +599,7 @@ function simplePreviewMessages(p: PreviewData, postId: string, link: string, pro
       ? "Posso postar?"
       : "Quem cuida do negócio precisa dar o OK.";
   const card = [leadForPreview(lead), reelLink(p, link), waiting ? (p.reason ?? "") : "", ask].filter(Boolean).join("\n\n");
-  const buttons = waiting && p.canPublish ? simplePostButtons(postId) : [];
+  const buttons = waiting && p.canPublish ? simplePostButtons(postId, p.seen) : [];
   const msgs = mediaWithCard(p, p.caption, card, buttons, provider);
   return buttons.length ? msgs : msgs.map((m) => (m.kind === "buttons" ? { kind: "text" as const, text: m.body } : m));
 }
@@ -627,7 +631,7 @@ export function simpleBlockMessages(card: BlockCard): OutMsg[] {
       kind: "buttons",
       body: `Antes de postar: o texto fala em ${terms}. Isso é verdade?`,
       buttons: [
-        { id: replyId({ kind: "oferta_post", postId: card.postId }), title: "Sim, é verdade" },
+        { id: replyId({ kind: "oferta_post", postId: card.postId, seen: card.seen }), title: "Sim, é verdade" },
         { id: replyId({ kind: "reescrever_post", postId: card.postId }), title: "Não, tire isso" },
       ],
     },
@@ -645,7 +649,7 @@ const BLOCK_ACTION: Record<BlockButton, "oferta" | "reescrever" | "forcar" | "fo
 };
 export const blockActionOf = (b: BlockButton) => BLOCK_ACTION[b];
 
-export type BlockCard = { postId: string; title: string; reason: string; labels: string[]; promise: boolean; canOverride: boolean };
+export type BlockCard = { postId: string; title: string; reason: string; labels: string[]; promise: boolean; canOverride: boolean; seen?: string };
 
 const quoteLabels = (labels: string[]) => [...new Set(labels)].map((l) => `“${l}”`).join(", ");
 
@@ -660,7 +664,7 @@ export function blockCardMessages(card: BlockCard, provider: Provider): OutMsg[]
   const terms = quoteLabels(card.labels) || "uma promessa";
   const tg = provider === "telegram";
   const buttons = [
-    { id: replyId({ kind: "oferta_post", postId: card.postId }), title: tg ? `Cadastrar ${terms} como oferta` : "Cadastrar oferta" },
+    { id: replyId({ kind: "oferta_post", postId: card.postId, seen: card.seen }), title: tg ? `Cadastrar ${terms} como oferta` : "Cadastrar oferta" },
     { id: replyId({ kind: "reescrever_post", postId: card.postId }), title: tg ? "Pedir à Nina para reescrever" : "Nina reescreve" },
     ...(card.canOverride
       ? [{ id: replyId({ kind: "forcar_post", postId: card.postId }), title: tg ? "Publicar mesmo assim" : "Publicar assim" }]

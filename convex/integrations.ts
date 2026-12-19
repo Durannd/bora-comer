@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { internalMutation, internalQuery } from "./_generated/server";
+import { internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { encryptSecret, last4, MISSING_KEY_MESSAGE } from "./lib/crypto";
 import { hasGemini } from "./lib/gemini";
 import { tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
@@ -197,6 +197,37 @@ export const saveCredential = tenantAction({
   },
 });
 
+/**
+ * Outra conta do Instagram: o OK dos posts marcados era para a conta antiga, então eles voltam a esperar. Sem conta
+ * anterior guardada (desconectou antes), post marcado só existe porque já houve uma: também volta.
+ */
+async function reopenForNewAccount(
+  ctx: MutationCtx,
+  businessId: Id<"businesses">,
+  provider: Provider,
+  before: { igUserId?: string; igUsername?: string } | undefined,
+  next: { igUserId?: string; igUsername?: string },
+): Promise<void> {
+  if (provider !== "instagram" || before?.igUserId === next.igUserId) return;
+  // Os dois fluxos da Meta podem dar ids diferentes para a mesma conta: o @ igual resolve.
+  const name = (c?: { igUsername?: string }) => c?.igUsername?.replace(/^@/, "").toLowerCase();
+  if (name(before) && name(before) === name(next)) return;
+  if ((await ctx.db.get(businessId))?.isDemo) return;
+  const posts = (
+    await ctx.db
+      .query("posts")
+      .withIndex("by_status", (q) => q.eq("status", "agendado"))
+      .collect()
+  ).filter((p) => p.businessId === businessId);
+  for (const p of posts) await ctx.db.patch(p._id, { status: "aprovacao", ownerChoice: undefined, publishBlock: undefined, publishAttempt: undefined });
+  if (posts.length)
+    await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {
+      businessId,
+      kind: "ok",
+      text: `Você conectou outra conta do Instagram. ${posts.length === 1 ? "O post que estava marcado voltou" : `Os ${posts.length} posts que estavam marcados voltaram`} a esperar o seu OK.`,
+    });
+}
+
 export const upsertCredential = internalMutation({
   args: {
     businessId: v.id("businesses"),
@@ -223,6 +254,7 @@ export const upsertCredential = internalMutation({
       .withIndex("by_business_provider", (q) => q.eq("businessId", businessId).eq("provider", provider))
       .unique();
     const now = Date.now();
+    if (config?.igUserId) await reopenForNewAccount(ctx, businessId, provider, row?.config, config);
     const patch = {
       ...(sealed ?? {}),
       ...(config ? { config: { ...(row?.config ?? {}), ...config } } : {}),

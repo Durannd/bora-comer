@@ -173,7 +173,7 @@ describe("F1 · post bloqueado pela trava (Telegram da demo com 2 vínculos)", (
     expect(w.sent(BIA).length - before.bia).toBe(0);
     expect(w.acks() - before.acks).toBe(5); // o relógio do botão para em todos os toques
     expect(w.texts(ANA).at(-1)).toMatch(/não saiu/);
-    expect(w.button(ANA, /Cadastrar/)).toBe(`pof:${ids.post}`);
+    expect(w.button(ANA, /Cadastrar/)).toMatch(new RegExp(`^pof:${ids.post}:[a-z0-9]+$`));
     expect(w.button(ANA, /reescrever/)).toBe(`prw:${ids.post}`);
     expect(w.button(ANA, /mesmo assim/)).toBe(`pov:${ids.post}`);
     // Nunca tentou publicar de novo.

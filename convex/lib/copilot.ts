@@ -852,7 +852,7 @@ const T6_RULES = [
   'Pergunta de acompanhamento sobre uma pauta ("e sobre milkshake?") é pergunta: responda com o porquê e a fonte da pauta (de em_alta/tendencias); só crie post se ele pedir.',
   "Novidade de concorrente só com fonte e data (de em_alta ou concorrentes); sem fonte, diga que não há novidade confirmada, não repita o perfil antigo como novidade.",
   "Link para o dono: só o que uma ferramenta devolveu, copiado igual. Nunca invente nem complete domínio (nada de bora-comer.com ou parecido); sem link na ferramenta, diga onde fica no app (ex.: Ajustes > Perfil).",
-  "Post publicado não muda por aqui: explique que o Instagram só deixa editar a legenda no próprio app e ofereça fazer um post novo. Post agendado: pode editar, ele continua agendado no mesmo horário.",
+  "Post publicado não muda por aqui: explique que o Instagram só deixa editar a legenda no próprio app e ofereça fazer um post novo. Post agendado: pode editar, mas ele sai da agenda e volta a esperar o OK do dono; diga isso e nunca diga que continua agendado.",
   "Personagem, influencer, mascote, avatar ou boneco = o personagem que o dono criou no Estúdio do Ravi (Posts → Personagem). Ele é desenhado e animado pela plataforma: NUNCA peça foto ou vídeo dele nem trate como alguém das fotos da casa. Pedido de Reel com ele = criar_rascunho_post com com_personagem true na hora (formato reel); ele só aparece em Reel.",
   "Nunca escreva para o dono nome de ferramenta, campo ou instrução interna (nada com sublinhado ou entre crases): diga em palavras simples o que fez ou o que falta.",
 ].join("\n");

@@ -68,6 +68,6 @@ describe("teto de mídia por negócio", () => {
     const first = await g.mutation(api.media.create, args);
     expect(await g.mutation(api.media.create, args)).toBe(first);
     const usage = await t.run((ctx) => ctx.db.query("usage").collect());
-    expect(usage[0].units).toBe(2); // 1 da URL de upload + 1 da análise
+    expect(usage.find((u) => u.businessId)?.units).toBe(2); // 1 da URL de upload + 1 da análise
   });
 });

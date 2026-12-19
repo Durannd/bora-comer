@@ -17,7 +17,7 @@ export async function sendWithFallback(send: (model: string) => Promise<Response
 
 export type GeminiPart = { text: string } | { inlineData: { mimeType: string; data: string } };
 
-type GeminiResponse = { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>; usageMetadata?: GeminiUsage };
+type GeminiResponse = { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }; finishReason?: string }>; usageMetadata?: GeminiUsage };
 
 /** Contagem de tokens que o Gemini devolve em cada resposta (cached = parte do prompt servida pelo cache implícito). */
 export type GeminiUsage = {
@@ -70,9 +70,9 @@ export function isRetryable(error: unknown): boolean {
 }
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Chama o Gemini com retry exponencial para sobrecarga (503/429) e timeouts. */
+/** Chama o Gemini; sobrecarga (503/429) e timeouts repetem uma vez (quem precisa de mais passa `retries`). */
 export async function geminiJson<T>(opts: Parameters<typeof geminiJsonOnce>[0] & { retries?: number }): Promise<T> {
-  const retries = opts.retries ?? 3;
+  const retries = opts.retries ?? 1;
   let lastError: Error | undefined;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
@@ -155,11 +155,13 @@ async function geminiJsonOnce<T>(opts: {
     ?.map((p) => p.text || "")
     .join("\n")
     .trim();
-  if (!text) throw new GeminiError("O Gemini não retornou conteúdo.", true);
+  // Cortada no maxOutputTokens: o mesmo pedido corta de novo no mesmo lugar, então não repete.
+  const cut = data.candidates?.[0]?.finishReason === "MAX_TOKENS";
+  if (!text) throw new GeminiError("O Gemini não retornou conteúdo.", !cut);
   try {
     return parseJsonResponse<T>(text);
   } catch {
-    throw new GeminiError("O Gemini retornou JSON inválido.", true);
+    throw new GeminiError(cut ? "O Gemini cortou a resposta no limite de tamanho." : "O Gemini retornou JSON inválido.", !cut);
   }
 }
 
@@ -245,7 +247,7 @@ export async function geminiGrounded(
     };
   };
   let last: unknown;
-  const attempts = Math.max(1, opts.attempts ?? 3);
+  const attempts = Math.max(1, opts.attempts ?? 2);
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
       return await run();

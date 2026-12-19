@@ -126,10 +126,12 @@ export async function undoPlan(db: Db, w: Where, t: UndoTarget, now = Date.now()
       return {
         label: `Voltar a legenda de antes em “${short(p.title, 90)}”: “${short(before, 160)}”`,
         run: async (ctx) => {
-          await ctx.db.patch(p._id, { caption: before, editedAt: Date.now() });
+          // O OK era da legenda que está saindo: agendado volta a esperar.
+          const reopen = p.status === "agendado" ? { status: "aprovacao" as const, ownerChoice: undefined, publishBlock: undefined } : {};
+          await ctx.db.patch(p._id, { caption: before, editedAt: Date.now(), ...reopen });
           const fresh = (await ctx.db.get(p._id))!;
           if (fresh.status === "aprovacao") await ensurePromiseBlock(ctx, fresh);
-          return `a legenda de “${short(p.title, 80)}” voltou como estava`;
+          return `a legenda de “${short(p.title, 80)}” voltou como estava${p.status === "agendado" ? "; como o post mudou, preciso do seu OK de novo para ele sair" : ""}`;
         },
       };
     }

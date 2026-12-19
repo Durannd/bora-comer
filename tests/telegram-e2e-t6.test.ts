@@ -284,18 +284,18 @@ describe("T6: editar o post inteiro pela conversa (Telegram)", () => {
     expect(w.buttons().filter((b) => b === "Publicar agora").length).toBe(n + 1);
   });
 
-  it("agendado: edita, continua agendado no mesmo horário e avisa", async () => {
+  it("agendado: edita, sai da agenda, volta a esperar o OK e avisa", async () => {
     const { t, ids } = await setup();
-    const before = (await t.run((ctx) => ctx.db.get(ids.scheduled)))!;
+    await t.run((ctx) => ctx.db.patch(ids.scheduled, { ownerChoice: { at: Date.now(), channel: "telegram" } }));
     const w = mockWorld([() => [call("editar_post", { post_id: ids.scheduled, hashtags_por: "#noite" })], () => [text("Pus.")]]);
     await linkAsGuest(t, ids);
     await send(t, msg({ text: "põe #noite na noite do hambúrguer" }));
     await drain(t);
     const p = (await t.run((ctx) => ctx.db.get(ids.scheduled)))!;
     expect(p.hashtags).toContain("#noite");
-    expect(p.status).toBe("agendado");
-    expect(p.scheduledFor).toBe(before.scheduledFor);
-    expect(w.texts(YUKI).at(-1)).toMatch(/continua agendado/);
+    expect(p.status).toBe("aprovacao");
+    expect(p.ownerChoice).toBeUndefined();
+    expect(w.texts(YUKI).at(-1)).toMatch(/preciso do seu OK de novo/);
   });
 
   it("publicado: explica que o Instagram só deixa editar a legenda e oferece um novo; nada muda", async () => {

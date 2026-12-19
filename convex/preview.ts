@@ -5,7 +5,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { applyVideoRender } from "./posts";
+import { applyVideoRender, VIDEO_LOCKED, videoOpen } from "./posts";
 import { consumeBudget } from "./lib/protect";
 import { membershipOf, visibleToViewer } from "./lib/tenancy";
 
@@ -101,7 +101,7 @@ export const get = query({
       takes,
       slideImages,
       videoUrl: post.format === "reel" && post.render.status === "pronto" ? (post.render.url ?? null) : null,
-      canSendVideo: post.format === "reel" && post.status !== "publicado" && post.status !== "rejeitado" && r.link.uploads < MAX_UPLOADS,
+      canSendVideo: post.format === "reel" && videoOpen(post) && r.link.uploads < MAX_UPLOADS,
       expiresAt: r.link.expiresAt,
     };
   },
@@ -120,6 +120,7 @@ export const uploadUrl = mutation({
     const r = await resolve(ctx, token);
     if (!r) throw new ConvexError("Este link de prévia expirou. Peça de novo no WhatsApp.");
     if (r.post.format !== "reel") throw new ConvexError("Só Reels têm vídeo para gerar.");
+    if (!videoOpen(r.post)) throw new ConvexError(VIDEO_LOCKED);
     if (r.link.uploads >= MAX_UPLOADS) throw new ConvexError("Este link já gerou vídeos demais. Peça um novo no WhatsApp.");
     await consumeBudget(ctx, r.link.businessId, 1);
     await ctx.db.patch(r.link._id, { uploads: r.link.uploads + 1 });
@@ -133,6 +134,8 @@ export const saveVideo = mutation({
   handler: async (ctx, { token, storageId }) => {
     const r = await resolve(ctx, token);
     if (!r) throw new ConvexError("Este link de prévia expirou. Peça de novo no WhatsApp.");
+    // O link é só de quem o recebeu: depois do OK do dono, o vídeo não troca por aqui.
+    if (!videoOpen(r.post)) throw new ConvexError(VIDEO_LOCKED);
     await applyVideoRender(ctx, r.post, storageId);
     await ctx.scheduler.runAfter(0, internal.messaging.sendPostPreview, {
       businessId: r.link.businessId,

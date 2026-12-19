@@ -11,9 +11,11 @@ const LAST_HOUR = 20;
 /** Foto que já apareceu volta a servir depois de duas semanas. */
 export const REST_MS = 14 * 86400000;
 const RETRY_MS = 50 * 60000;
+/** Criações tentadas por dia, contando as que falharam. */
+const MAX_TRIES = 2;
 const BRT = 3 * 3600000;
 
-export type RoutineState = { week: string; made: number; lastDay?: string; tryAt?: number; photoAskedAt?: number };
+export type RoutineState = { week: string; made: number; lastDay?: string; tryAt?: number; photoAskedAt?: number; tries?: { day: string; n: number } };
 export type RoutineMedia = { used: boolean; lastUsedAt: number };
 
 const local = (now: number) => new Date(now - BRT);
@@ -49,6 +51,7 @@ export function routineStep(input: {
   const day = local(now);
   if (Math.max(input.createdThisWeek, state?.made ?? 0) >= WEEKLY_POSTS || input.waiting >= MAX_WAITING) return "esperar";
   if (state?.lastDay === routineDay(now) || (state?.tryAt !== undefined && now - state.tryAt < RETRY_MS && !input.photoArrived)) return "esperar";
+  if (state?.tries?.day === routineDay(now) && state.tries.n >= MAX_TRIES) return "esperar";
   if (input.photoArrived) return media.length ? "criar" : "esperar";
   const hour = day.getUTCHours();
   if (!ROUTINE_DAYS.includes(day.getUTCDay()) || hour < deliveryHour(input.bestHour) || hour > LAST_HOUR) return "esperar";

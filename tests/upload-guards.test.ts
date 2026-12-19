@@ -100,7 +100,7 @@ describe("custo e abuso", () => {
     vi.stubGlobal("fetch", fetchSpy);
     vi.stubEnv("GEMINI_API_KEY", "teste");
     const put = (type: string) => t.run((ctx) => ctx.storage.store(new Blob(["x"], { type })));
-    const used = () => t.run(async (ctx) => (await ctx.db.query("usage").collect()).reduce((n, r) => n + r.units, 0));
+    const used = () => t.run(async (ctx) => (await ctx.db.query("usage").collect()).filter((r) => r.businessId).reduce((n, r) => n + r.units, 0));
 
     await asA.action(api.diary.transcribe, { businessId: bizA, storageId: await put("audio/webm") }).catch(() => undefined);
     expect(await used()).toBe(1);

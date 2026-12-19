@@ -36,6 +36,7 @@ import { parseArgs } from "./lib/copilot";
 import { suggestionKeyOf } from "./lib/suggestions";
 import { audioMime, MAX_AUDIO_BYTES } from "./lib/diary";
 import { sendEmail } from "./lib/email";
+import { changedSinceShown, shownKey } from "./lib/shownKey";
 import { hasGemini } from "./lib/gemini";
 import {
   blockActionOf,
@@ -705,7 +706,7 @@ export async function confirmFromChannelHandler(
   if (accept && out.ok && !out.already && !out.needsFinal && items.length === 1 && /^(?:editar_legenda|mudar_estilo|trocar_musica)$/.test(items[0].tool)) {
     const pid = ctx.db.normalizeId("posts", String((parseArgs(items[0].args) as { post_id?: unknown }).post_id ?? ""));
     const post = pid ? await ctx.db.get(pid) : null;
-    if (post?.status === "aprovacao" && can(tenant.role, "conteudo_publicar")) return { ...out, nextPost: { postId: post._id, title: post.title } };
+    if (post?.status === "aprovacao" && can(tenant.role, "conteudo_publicar")) return { ...out, nextPost: { postId: post._id, title: post.title, seen: shownKey(post) } };
   }
   return out;
 }
@@ -804,6 +805,24 @@ async function approveSimple(ctx: MutationCtx, post: Doc<"posts">, tenant: Tenan
   return text;
 }
 
+const CHANGED_LEAD = "Esse post mudou depois que eu te mostrei. Olha como ficou agora.";
+
+/**
+ * O post mudou depois da prévia deste botão: nada é aprovado, a prévia de agora vai com botões novos. A marca na
+ * conversa (":ok", como a do pedido de OK) deixa o "pode" escrito valer para esta prévia.
+ */
+async function showAgain(ctx: MutationCtx, post: Doc<"posts">, tenant: Tenant, provider: Provider, address: string): Promise<[]> {
+  const now = Date.now();
+  const scope = threadScope(tenant, provider, address);
+  const threadId =
+    (await activeThreadFor(ctx, post.businessId, tenant.userId, now, scope))?._id ??
+    (await openThread(ctx, { businessId: post.businessId, userId: tenant.userId, title: "Posts", channel: provider, now, tgUserId: scope }));
+  await ctx.db.insert("chatMessages", { threadId, role: "assistant", content: `*“${post.title}”*: ${CHANGED_LEAD}`, status: "ok", createdAt: now, channel: provider, noticeKey: `${post._id}:ok` });
+  await ctx.db.patch(threadId, { updatedAt: now });
+  await ctx.scheduler.runAfter(0, internal.messaging.sendPostPreview, { businessId: post.businessId, userId: tenant.userId, postId: post._id, provider, to: address, lead: CHANGED_LEAD });
+  return [];
+}
+
 /** Botão de um post que já andou: onde ele está agora, em uma frase. */
 function simpleStatusText(post: Doc<"posts">): string {
   switch (post.status) {
@@ -883,7 +902,7 @@ const EDIT_FLOW_MS = 30 * 60000;
  */
 export const postOfTypedOk = internalQuery({
   args: { provider: providerValidator, address: v.string(), businessId: v.id("businesses"), userId: v.id("users"), text: v.string() },
-  handler: async (ctx, { provider, address, businessId, userId, text }): Promise<string | null> => {
+  handler: async (ctx, { provider, address, businessId, userId, text }): Promise<{ postId: Id<"posts">; changed: boolean } | null> => {
     if (!/^\s*(sim|pode|pode sim|sim,? pode|pode postar|sim,? pode postar|pode ser|ok|tá bom|ta bom|ficou bom|gostei)\s*[.!👍]*\s*$/iu.test(text)) return null;
     const business = await ctx.db.get(businessId);
     if (!business || business.isDemo || !(await addressesFor(ctx, provider, businessId, userId)).includes(address)) return null;
@@ -899,7 +918,8 @@ export const postOfTypedOk = internalQuery({
     const raw = last.editedPostId ?? (last.noticeKey?.endsWith(":ok") ? last.noticeKey.slice(0, -3) : undefined);
     const id = raw ? ctx.db.normalizeId("posts", raw) : null;
     const post = id ? await ctx.db.get(id) : null;
-    return post?.businessId === businessId && post.status === "aprovacao" ? post._id : null;
+    if (post?.businessId !== businessId || post.status !== "aprovacao") return null;
+    return { postId: post._id, changed: post.editedAt !== undefined && post.editedAt > (last.editedPostAt ?? last.createdAt) };
   },
 });
 
@@ -910,8 +930,11 @@ export const postDecision = internalMutation({
     address: v.string(),
     postId: v.string(),
     decision: v.union(v.literal("aprovar_post"), v.literal("rejeitar_post")),
+    // O que o botão mostrou (lib/shownKey) ou, no "pode" escrito, se o post mudou depois da última mensagem.
+    seen: v.optional(v.string()),
+    changed: v.optional(v.boolean()),
   },
-  handler: async (ctx, { provider, address, postId, decision }): Promise<string | OutMsg[]> => {
+  handler: async (ctx, { provider, address, postId, decision, seen, changed }): Promise<string | OutMsg[]> => {
     const id = ctx.db.normalizeId("posts", postId);
     const post = id ? await ctx.db.get(id) : null;
     if (!post) throw new ConvexError("Post não encontrado.");
@@ -924,6 +947,8 @@ export const postDecision = internalMutation({
       "conteudo_publicar",
     );
     if (!visibleToViewer(post.createdByUserId, tenant.userId)) throw new ConvexError("Post não encontrado.");
+    if (decision === "aprovar_post" && post.status === "aprovacao" && (changed ?? changedSinceShown(post, seen)))
+      return showAgain(ctx, post, tenant, provider, address);
     // QA-F1: post bloqueado pela trava não tenta publicar de novo a cada toque. O cartão com o motivo e as
     // saídas vai UMA vez para quem tocou; toque repetido no mesmo estado = silêncio (o clique já foi respondido).
     if (decision === "aprovar_post") {
@@ -1138,6 +1163,7 @@ export const processInbound = internalAction({
             address,
             postId: route.postId,
             decision: route.decision,
+            seen: route.seen,
           });
           const msgs: OutMsg[] = typeof out === "string" ? [{ kind: "text", text: out }] : out;
           // QA-T4: decidido pela prévia: os botões dela saem (o próximo cartão chega em seguida).
@@ -1152,8 +1178,10 @@ export const processInbound = internalAction({
             address,
             postId: route.postId,
             action: route.action,
+            seen: route.seen,
           });
-          await io.retire?.(ctx, [route.postId]);
+          // Sem resposta, a prévia nova já vem: os botões dela não podem sair junto com os velhos.
+          if (msgs.length) await io.retire?.(ctx, [route.postId]);
           if (msgs.length) await reply(...msgs);
           return;
         }
@@ -1241,8 +1269,8 @@ export const processInbound = internalAction({
           {
             const okPost = current.simple ? await ctx.runQuery(internal.messaging.postOfTypedOk, { ...who, text: route.text }) : null;
             if (okPost) {
-              const out = await ctx.runMutation(internal.messaging.postDecision, { provider, address, postId: okPost, decision: "aprovar_post" });
-              await io.retire?.(ctx, [okPost]);
+              const out = await ctx.runMutation(internal.messaging.postDecision, { provider, address, ...okPost, decision: "aprovar_post" });
+              if (out.length) await io.retire?.(ctx, [okPost.postId]);
               await reply(...(typeof out === "string" ? [{ kind: "text" as const, text: out }] : out));
               return;
             }
@@ -1355,11 +1383,11 @@ export const replyContext = internalQuery({
     formatChoice: { pedido: string; recomendado: string; aberto?: boolean } | null;
     approvalChoice: { suggested: string; suggestedShort: string; suggestedDayTime: string; reason?: string } | null;
     suggestions: string[];
-    editedPost: { postId: string; canApprove: boolean } | null;
+    editedPost: { postId: string; canApprove: boolean; seen: string } | null;
     /** Negócio real: o post editado agora volta em prévia, com [Pode] e [Quero mudar]. */
     resendPostId: Id<"posts"> | null;
     simple: boolean;
-    postChoices: Array<{ postId: string; title: string }>;
+    postChoices: Array<{ postId: string; title: string; seen: string }>;
     businessId: Id<"businesses">;
     userId: Id<"users">;
   } | null> => {
@@ -1414,7 +1442,7 @@ export const replyContext = internalQuery({
         const post = await ctx.db.get(msg.editedPostId);
         if (!post || post.status === "publicado" || post.status === "rejeitado") return null;
         const tenant = await membershipOf(ctx, thread.userId!, thread.businessId);
-        return { postId: post._id, canApprove: post.status === "aprovacao" && Boolean(tenant && can(tenant.role, "conteudo_publicar")) };
+        return { postId: post._id, canApprove: post.status === "aprovacao" && Boolean(tenant && can(tenant.role, "conteudo_publicar")), seen: shownKey(post) };
       })(),
       // QA-T7 · C03: "Qual você quer publicar agora? 1. A 2. B": os posts citados viram os botões da pergunta
       // (o toque abre o cartão "Publicar agora / Agendar / Sugerido" daquele post).
@@ -1431,7 +1459,7 @@ export const replyContext = internalQuery({
             .take(80)
         ).filter((p) => p.status === "aprovacao" && visibleToViewer(p.createdByUserId, thread.userId!));
         const shown = shownInText(msg.content, posts.map((p) => ({ id: p._id, title: p.title })));
-        return shown.length >= 1 && shown.length <= 3 ? shown.map((x) => ({ postId: x.id, title: x.title })) : [];
+        return shown.length >= 1 && shown.length <= 3 ? shown.map((x) => ({ postId: x.id, title: x.title, seen: shownKey(posts.find((p) => p._id === x.id)!) })) : [];
       })(),
       businessId: thread.businessId,
       userId: thread.userId,
@@ -1561,6 +1589,7 @@ type PreviewContext =
       renderStatus: NonNullable<Doc<"posts">["serverRender"]>["status"] | null;
       /** Negócio real: prévia curta (lib/messaging/core.simplePreviewMessages). */
       simple: boolean;
+      seen: string;
       reason: string | null;
       when?: string;
       connectUrl?: string;
@@ -1648,6 +1677,7 @@ export const previewContext = internalQuery({
         (post.format !== "reel" && !post.slides?.length && Boolean(post.hook || post.cta)),
       renderStatus: post.serverRender?.status ?? null,
       simple: !demo,
+      seen: shownKey(post),
       reason: demo ? null : plainReason(post),
       ...(post.status === "agendado" ? { when: formatWhenBr(post.scheduledFor) } : {}),
       ...(!demo && siteBase() && (await needsHandoff(ctx, tenant.business)) ? { connectUrl: `${siteBase()}/configuracoes#integracoes` } : {}),
@@ -2167,6 +2197,7 @@ const blockCardOf = (post: Doc<"posts">, role: Tenant["role"]) => ({
   labels: blockLabels(post.publishBlock),
   promise: isPromiseBlocked(post),
   canOverride: can(role, "negocio_editar"),
+  seen: shownKey(post),
 });
 
 /** null = não está bloqueado (segue o fluxo normal); [] = já avisado (silêncio); senão, o cartão. */
@@ -2223,8 +2254,9 @@ export const blockActionFromChannel = internalMutation({
     address: v.string(),
     postId: v.string(),
     action: v.union(v.literal("oferta_post"), v.literal("reescrever_post"), v.literal("forcar_post"), v.literal("forcar_post_final")),
+    seen: v.optional(v.string()),
   },
-  handler: async (ctx, { provider, address, postId, action }): Promise<OutMsg[]> => {
+  handler: async (ctx, { provider, address, postId, action, seen }): Promise<OutMsg[]> => {
     const id = ctx.db.normalizeId("posts", postId);
     const post = id ? await ctx.db.get(id) : null;
     if (!post) throw new ConvexError("Post não encontrado.");
@@ -2237,6 +2269,8 @@ export const blockActionFromChannel = internalMutation({
       "conteudo_publicar",
     );
     if (!visibleToViewer(post.createdByUserId, tenant.userId)) throw new ConvexError("Post não encontrado.");
+    // "Sim, é verdade" cadastra a oferta e aprova: só vale para o texto que foi mostrado.
+    if (action === "oferta_post" && post.status === "aprovacao" && changedSinceShown(post, seen)) return showAgain(ctx, post, tenant, provider, address);
     if (!tenant.business.isDemo) {
       // [Sim, é verdade] guarda o que ele confirmou e segue o mesmo caminho do [Pode]; [Não, tire isso] reescreve.
       let said = "";

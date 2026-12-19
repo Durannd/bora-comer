@@ -10,13 +10,17 @@ const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,
 const has = (text: string, word: string) => new RegExp(`(^|[^a-z])${norm(word)}s?(?![a-z])`).test(norm(text));
 
 const RATING = /\b[1-5](?:[.,]\d)?\s*(?:\/|de)\s*5\b|\b(?:5|cinco)\s+estrelas|\bnota\s+(?:\d|máxima|maxima)|\bavaliaç(?:ão|ões)\b[^.!?\n]*\bgoogle\b/i;
-const PRAISE = /\b(?:dizem|diz|contam|falam|elogiam|amam|aprovam)\s+(?:os\s+|as\s+|o\s+|a\s+)?(?:(?:nossos|nossas|meus|minhas)\s+)?client(?:es|e)\b|\bclientes\s+(?:dizem|contam|falam|elogiam|amam|aprovam)\b/i;
+const PRAISE = /\b(?:dizem|diz|contam|falam|elogiam|amam|aprovam)\s+(?:os\s+|as\s+|o\s+|a\s+)?(?:(?:nossos|nossas|meus|minhas)\s+)?client(?:es|e)\b|\bclientes\s+(?:dizem|contam|falam|elogiam|amam|aprovam)\b/iu;
 
 /** Afirmações que só o dono pode fazer. Valem se os dados da casa já dizem a mesma coisa (com o mesmo número). */
 const CLAIMS: Array<{ label: string; re: RegExp; proof?: RegExp }> = [
   { label: "prêmio", re: /\bpremiad[oa]s?\b|\bpr[êe]mios?\s+(?:de|do|da)\b|\beleit[oa]s?\b/i },
   { label: "mais vendido", re: /\b(?:mais|campe(?:ão|ã|ões|ãs)\s+de)\s+(?:vendid[oa]s?|pedid[oa]s?|vendas)\b|\bqueridinh[oa]s?\s+d[oae]s?\s+client/i },
   { label: "melhor da região", re: /\b(?:[oa]s?\s+)?melhor(?:es)?\s+(?:[\p{L}]+\s+){0,3}(?:d[aeo]s?|em)\s+(?:cidade|bairro|regi[ãa]o|brasil|pa[íi]s|mundo|s[ãa]o paulo|sp|rio|zona)(?!\p{L})|\bn(?:º|°|úmero|umero)\s*(?:1|um)\b/iu },
+  // Vale mesmo com avaliações no cadastro: "todo mundo" ninguém mediu.
+  { label: "elogio exagerado", re: /\btodo mundo\s+(?:\p{L}+\s+)?(?:elogia|comenta|aprova|ama|adora|recomenda|fala)\b|\bmais\s+(?:elogiad|amad|comentad|famos)[oa]s?\b|\bquem\s+(?:já\s+)?(?:prov|experiment|compr|conhec)\p{L}+(?:\s+[^\s.!?]+){0,6}\s+(?:volta|aprova|recomenda|dúvida|elogia)\b|\b(?:queridinh|favorit)[oa]s?\s+d[aeo]s?\s+(?:casa|galera|clientela|pessoal|client|bairro)/iu },
+  { label: "melhor da região", re: /\b[Mm]elhor(?:es)?\s+(?:\p{L}+\s+){0,3}(?:d[aeo]s?|em|n[ao])\s+(?!Natal|P[áa]scoa|Dia|Ano|Carnaval|R[ée]veillon)\p{Lu}\p{L}+/u },
+  { label: "artesanal", re: /\bartesana(?:l|is)\b/i, proof: /artesa|(?<!\p{L})[àa] m[ãa]o(?!\p{L})|manual|handmade|ateli|fermenta[çc][ãa]o natural/iu },
   { label: "tempo de casa", re: /\b(?:há|a)?\s*(?:mais de\s+)?\d+\s+anos\s+(?:de\s+(?:tradi[çc][ãa]o|hist[óo]ria|mercado|experi[êe]ncia|casa)|cuidando|fazendo|servindo|atendendo)|\bhá\s+(?:mais de\s+)?\d+\s+anos\b|\bdesde\s+(?:19|20)\d\d\b/i },
   { label: "número de clientes", re: /(?:\+\s?|mais de\s+)?\b\d[\d.]*\s*(?:mil\s+)?(?:client(?:es|e)|pedidos|vendas|fam[íi]lias|pessoas atendidas)\b/i },
   { label: "selo ou composição", re: /\borg[âa]nic[oa]s?\b|\bvegan[oa]s?\b|\b(?:sem|zero)\s+(?:gl[úu]ten|lactose|a[çc][úu]car|conservantes?)\b|\bhipoalerg[êe]nic[oa]s?\b|\bcertificad[oa]s?\b/i },
@@ -30,15 +34,24 @@ const claimProven = (text: string, known: string, c: (typeof CLAIMS)[number]) =>
   return there.some((k) => digits(k) === digits(said));
 };
 
-export type FactSources = { texts: string[]; hasReviews: boolean };
+export type FactSources = { texts: string[]; hasReviews: boolean; /** Nota média real (null: não há). */ nota?: number | null };
+
+/** "5/5" e "5 estrelas" só com a nota média real do negócio, uma casa decimal. */
+const notaErrada = (text: string, nota: number | null | undefined): boolean => {
+  if (nota === undefined) return false;
+  const dita = text.match(/\b([1-5](?:[.,]\d)?)\s*(?:(?:\/|de)\s*5\b|estrelas)|\bnota\s+(\d(?:[.,]\d)?)/i);
+  const n = dita ? Number((dita[1] ?? dita[2]).replace(",", ".")) : /cinco\s+estrelas|nota\s+m[áa]xima/i.test(text) ? 5 : undefined;
+  return n !== undefined && (nota === null || Math.abs(n - nota) >= 0.05);
+};
 
 /** O que o texto afirma sem prova ("couro", "nota ou elogio de cliente"). */
 export function unprovenFacts(text: string, sources: FactSources): string[] {
   const known = sources.texts.join("\n");
   const out = MATERIALS.filter((m) => has(text, m) && !has(known, m));
   if (!sources.hasReviews && ((RATING.test(text) && !RATING.test(known)) || (PRAISE.test(text) && !PRAISE.test(known)))) out.push("nota ou elogio de cliente");
+  else if (sources.hasReviews && notaErrada(text, sources.nota) && !RATING.test(known)) out.push("nota ou elogio de cliente");
   for (const c of CLAIMS) if (c.re.test(text) && !claimProven(text, known, c)) out.push(c.label);
-  return out;
+  return [...new Set(out)];
 }
 
 /** Tira as frases sem prova e guarda o resto do texto como estava. */

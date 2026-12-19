@@ -8,6 +8,10 @@ import type { OpcoesArte } from "./looks";
 
 type MidiaMedida = { _id: string; kind: "image" | "video"; description?: string; publicPath?: string; foco?: Foco; perto?: { x: number; y: number }; cores?: string[] };
 
+/** Casa preta, branca ou cinza não dá cor ao desenho: vale outra cor viva da casa ou a do produto. */
+export const corDoPost = (kit: BrandKit | null | undefined, principal: string | undefined, dasFotos: string[]): string | undefined =>
+  (principal ? corViva([principal]) ?? corViva([kit?.colors?.secondary, kit?.colors?.accent]) : undefined) ?? corViva(dasFotos) ?? principal;
+
 export function arteDoPost(e: {
   chave: string;
   nicho: string;
@@ -35,7 +39,7 @@ export function arteDoPost(e: {
   const escolha = ordem.find((o) => o.estilo === pedido) ?? ordem.find((o) => o.estilo !== e.recentes[0]) ?? ordem[0];
   const marca = reelBrandOf(e.kit);
   const par = direcaoPadrao({ estilo: escolha.estilo, motivo: "-", cenas: [], marca: marca.brandColor, fonteCasa: marca.brandFonts?.heading, semente }).fontes;
-  const cor = marca.brandColor ?? corViva(midias.flatMap((m) => m.cores ?? []));
+  const cor = corDoPost(e.kit, marca.brandColor, midias.flatMap((m) => m.cores ?? []));
   const focos: Record<string, Foco> = {};
   const pertos: Record<string, { x: number; y: number }> = {};
   for (const m of midias) {

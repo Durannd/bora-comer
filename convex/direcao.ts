@@ -7,7 +7,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { corViva } from "./lib/arte";
+import { corDoPost } from "./lib/arteDoPost";
 import { reelBrandOf } from "./lib/brandKit";
 import {
   direcaoDaIa,
@@ -78,7 +78,7 @@ function entradaDe(m: Material, semente: number, pedido?: string): { base: Omit<
         foco: m.midias[i]?.foco ?? medidos.get(t.mediaId) ?? focoDaDemo(m.midias[i]?.publicPath),
       })),
       // Sem cor da casa, a cor sai do próprio produto.
-      marca: marca.brandColor ?? corViva(m.midias.flatMap((x) => x?.cores ?? [])),
+      marca: corDoPost(m.business.brandKit, marca.brandColor, m.midias.flatMap((x) => x?.cores ?? [])),
       fonteCasa: marca.brandFonts?.heading,
       semente,
       ritmo: lerPedido(pedido).ritmo,

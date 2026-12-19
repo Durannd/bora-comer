@@ -750,6 +750,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
           asked ?? "",
         ],
         hasReviews: avaliacoes.length > 0 || dossie.benchmarks.nota !== null,
+        nota: dossie.benchmarks.nota,
       };
       const invented = [...new Set([...shown().map((p) => p.text), script.title].flatMap((t) => unprovenFacts(t, facts)))];
       if (invented.length) {
@@ -832,7 +833,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         }
       }
       const photo = photoChoiceNote(originals, fixed);
-      const rationale = photo.note ? `${cut(noDashes(built), 398 - photo.note.length)} ${photo.note}` : built;
+      const rationale = photo.note ? `${cutWords(noDashes(built), 398 - photo.note.length)} ${photo.note}` : built;
       if (warnings.length)
         await ctx.runMutation(internal.runs.log, {
           runId,

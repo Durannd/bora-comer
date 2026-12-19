@@ -45,6 +45,22 @@ describe("textos reais que saíram errados em dezembro de 2026", () => {
     expect(safeHashtags(["#a1b", "#b2c", "#c3d", "#d4e", "#e5f", "#f6g"], casa)).toHaveLength(5);
   });
 
+  it("com avaliações, a nota escrita é a nota real", () => {
+    const casa = { texts: ["pizzaria"], hasReviews: true, nota: 4.2 };
+    expect(unprovenFacts("Avaliação: 5/5 no Google", casa)).toHaveLength(1);
+    expect(unprovenFacts("Cinco estrelas no Google", casa)).toHaveLength(1);
+    expect(unprovenFacts("Nota 4,2 no Google", casa)).toEqual([]);
+    expect(unprovenFacts("Nossos clientes contam", casa)).toEqual([]);
+    expect(unprovenFacts("Todo mundo elogia", casa)).toEqual(["elogio exagerado"]);
+  });
+
+  it("elogio sem dono: frases que saíram num post da Tina", () => {
+    const tina = { texts: ["Tina Pizzaria", "pizza de calabresa"], hasReviews: false };
+    for (const t of ["O prato que todo mundo elogia", "Sabe aquele sabor que todo mundo comenta aqui na Tina?", "Qual a melhor pizza de Itaquera?", "Quem já provou a nossa não tem dúvida e sempre volta", "O queridinho da casa", "Massa artesanal"])
+      expect(unprovenFacts(t, tina), t).toHaveLength(1);
+    for (const t of ["O melhor presente de Natal", "Pizza para todo mundo da mesa", "Quem já provou a de calabresa?", "Qual é a sua favorita?"]) expect(unprovenFacts(t, tina), t).toEqual([]);
+  });
+
   it("afirmação que só o dono pode fazer precisa estar nos dados, com o mesmo número", () => {
     const nada = { texts: ["pizzaria no centro"], hasReviews: false };
     for (const t of ["A melhor pizza de São Paulo", "Nossa pizza premiada", "A mais pedida da casa", "Há 20 anos fazendo pizza", "Mais de 5 mil clientes", "Massa sem glúten", "Tudo feito à mão"])

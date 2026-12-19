@@ -9,7 +9,7 @@
 // (preview, exportação e servidor batem).
 import { contrast, DEFAULT_BRAND, fitLines, hexToRgb, keywordIndex } from "./reelStyle";
 import { LOOK_IDS, type LookId, type LookPart, type SlideLook, type TextRole } from "./lookTypes";
-import { comporArte, type EntradaArte } from "./arte";
+import { comporArte, corViva, type EntradaArte } from "./arte";
 import { sementeDe, type Foco } from "./direcao";
 import { balanced, deriveSlides, LIMITS, shapeLayer, type Layer, type ShapeLayer, type Slide, type TextLayer } from "./slides";
 
@@ -756,7 +756,8 @@ function arteDosSlides(slides: Slide[], opts: RestyleOptions): Slide[] {
     estilo: opts.arte?.estilo ?? atual?.estilo ?? "revista",
     par: opts.arte?.par ?? atual?.par,
     semente: opts.arte?.semente ?? atual?.semente ?? sementeDe(textos.join("|")),
-    cor: opts.accent ?? opts.arte?.cor ?? atual?.cor,
+    // Cor neutra da casa (preto, branco) não manda: vale a que arteDoPost escolheu.
+    cor: corViva([opts.accent]) ?? opts.arte?.cor ?? opts.accent ?? atual?.cor,
     handle: opts.arte?.handle ?? arroba,
     marca: opts.brand?.slice(0, 60),
     cta: ultimo ? unbreak(principal(ultimo)!.text) : undefined,

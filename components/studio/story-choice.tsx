@@ -15,6 +15,7 @@ import { useBusiness } from "@/hooks/use-business";
 import { errorMessage } from "@/lib/errors";
 import { renderSlide } from "./render-slide";
 import { SlideThumb } from "./slide-canvas";
+import { PostToStory } from "./story-avulso";
 import type { PostActions } from "./use-post-actions";
 
 /** Chave do story na aprovação. `at`: quando o post sai com a escolha que está na tela. */
@@ -80,11 +81,14 @@ function StoryThumb({ a }: { a: PostActions }) {
 }
 
 /** Em Posts, depois de aprovado: onde o story está e, se ainda não saiu, o botão para tirar. */
-export function StoryStatus({ post, canPublish }: { post: Pick<Doc<"posts">, "_id" | "status" | "story">; canPublish: boolean }) {
+export function StoryStatus({ post, canPublish }: { post: Doc<"posts">; canPublish: boolean }) {
   const dismiss = useMutation(api.stories.dismiss);
   const [busy, setBusy] = useState(false);
   const s = post.story;
-  if (!s || !["agendado", "publicando", "publicado"].includes(post.status)) return null;
+  const semStory = post.status === "publicado" && (!s || ["nao", "dispensado", "erro"].includes(s.status));
+  const podePedir = semStory && (post.format === "reel" ? post.render.status === "pronto" : Boolean(post.slideImages?.length));
+  if (!s) return podePedir ? <PostToStory post={post} /> : null;
+  if (!["agendado", "publicando", "publicado"].includes(post.status)) return null;
   const text = {
     aprovado: "Depois que o post sair, ele vai também para os stories.",
     esperando: s.tries ? "O story não saiu de primeira. Vou tentar de novo daqui a pouco." : `Story marcado para ${s.at ? formatWhenBr(s.at) : "daqui a pouco"}${s.motivo ? `: ${s.motivo}` : ""}.`,
@@ -98,6 +102,7 @@ export function StoryStatus({ post, canPublish }: { post: Pick<Doc<"posts">, "_i
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" role="status">
       <p className="text-muted-foreground min-w-0">{text}</p>
+      {podePedir && <PostToStory post={post} />}
       {pending && canPublish && (
         <Button
           variant="outline"

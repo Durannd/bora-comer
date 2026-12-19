@@ -420,6 +420,8 @@ export default defineSchema({
     shots: v.optional(v.array(v.string())),
     excluded: v.optional(v.boolean()),
     ownerEdited: v.optional(v.boolean()),
+    /** Quem mandou pelo canal e quando (fica; `origin` some depois do aviso): "põe essa no story" acha a foto certa. */
+    enviada: v.optional(v.object({ to: v.string(), at: v.number() })),
     origin: v.optional(v.object({ provider: v.union(v.literal("whatsapp"), v.literal("telegram")), to: v.string(), withCaption: v.optional(v.boolean()) })),
     // I2 (imagem com IA, convex/lib/imageAi): nota técnica da foto (o score é `quality`) com os problemas
     // e o motivo; e de onde a imagem veio. Sem `derivation` = original. Melhorada e arte apontam para a

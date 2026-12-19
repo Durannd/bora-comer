@@ -212,6 +212,7 @@ export function PlanoSection() {
             )}
           </p>
           {uso && <p className="text-base">{`Posts aprovados neste mês: ${uso.posts} de ${uso.limite}.`}</p>}
+          {uso && <p className="text-base">{`Stories avulsos aprovados neste mês: ${uso.stories} de ${uso.limiteStories}.`}</p>}
           {can(role, "plano_gerir") ? (
             <>
               <CodigoForm businessId={business._id} />

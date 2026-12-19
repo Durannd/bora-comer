@@ -13,6 +13,7 @@ import { PersonagemPage } from "@/components/sections/personagem";
 import { BrandIdentity } from "@/components/studio/brand/brand-identity";
 import { useProfileText } from "@/components/studio/guard-chips";
 import { PostsTop } from "@/components/app/posts-top";
+import { AskStoryButton, StoriesSection } from "@/components/studio/story-avulso";
 import { PostItem } from "@/components/studio/post-card";
 import type { IgState, PostRow } from "@/components/studio/post-meta";
 import { StudioCalendar } from "@/components/studio/studio-calendar";
@@ -130,8 +131,9 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
               />
               <StudioTab value="calendario" icon={<CalendarDays />} label="Agenda" count={posts === undefined ? undefined : thisWeek} />
             </TabsList>
-            <div className="ml-auto max-sm:w-full max-sm:[&_button]:min-h-11 max-sm:[&_button]:w-full">
+            <div className="ml-auto flex items-start gap-2 max-sm:w-full max-sm:flex-col max-sm:items-stretch max-sm:[&_button]:min-h-11 max-sm:[&_button]:w-full">
               <CreatePostButton businessId={business._id} label="Novo post" size="default" pickFormat />
+              <AskStoryButton businessId={business._id} />
             </div>
           </div>
 
@@ -145,6 +147,7 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
               onGoToLibrary={() => setTab("biblioteca")}
               {...shared}
             />
+            <StoriesSection businessId={business._id} />
             <LearningsCard businessId={business._id} />
           </TabsContent>
 

@@ -5466,7 +5466,7 @@ export const respond = internalAction({
                 name: exec,
                 args: argsJson,
                 status: out.ok ? "confirmada" : "erro",
-                resultSummary: short(out.ok ? `feito sozinho: ${out.message}` : out.message, 120),
+                resultSummary: short(!out.ok ? out.message : STORY_TOOLS.has(exec) ? "feito" : `feito sozinho: ${out.message}`, 120),
               },
               // Story: a resposta certa já vem pronta (a prévia chega em seguida); o modelo não precisa reescrever.
               ...(STORY_TOOLS.has(exec) ? { stop: out.message } : {}),

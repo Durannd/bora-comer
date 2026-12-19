@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { comporArte } from "../convex/lib/arte";
 import { slideTexts, type Slide } from "../convex/lib/slides";
 import {
-  coverForStory, decideStory, mvhdSeconds, STORY_IMAGE_ID, STORY_SAFE, storyErrorText, storyLine, storyPayload, storyPhrase, storyRecovery, storySlide, type StoryInput,
+  coverForStory, decideStory, horaEscrita, storyExpira, mvhdSeconds, STORY_IMAGE_ID, STORY_SAFE, storyErrorText, storyLine, storyPayload, storyPhrase, storyRecovery, storySlide, type StoryInput,
 } from "../convex/lib/stories";
 
 const at = (s: string) => Date.parse(`${s}:00-03:00`);
@@ -56,6 +56,29 @@ describe("decideStory", () => {
     expect(line).toMatch(/^Vai também para os stories, hoje 20h: /);
     expect(line).not.toMatch(/[—–]|alcance|garant/);
     expect(storyLine({ quando: "nao", motivo: "x" }, base.now)).toBe("Este post não vai para os stories: x.");
+  });
+});
+
+describe("story avulso: a hora combina com o que está escrito", () => {
+  // Sábado, 19/12/2026, almoço até as 15h.
+  const sabado: StoryInput = { ...base, avulso: true, now: at("2026-12-19T11:00"), texto: "" };
+  it("“até as 15h” sai com tempo de a pessoa chegar", () => {
+    const d = decideStory({ ...sabado, texto: "Feijoada no almoço\nAberto até as 15h" });
+    expect(d.quando === "nao" ? Infinity : d.at).toBeLessThanOrEqual(at("2026-12-19T14:00"));
+    expect(decideStory({ ...sabado, now: at("2026-12-19T14:20"), texto: "Aberto até as 15h" })).toMatchObject({ quando: "agora" });
+  });
+  it("dia que não é hoje não vira “fala de hoje”; o dia de hoje e amanhã saem hoje", () => {
+    expect(JSON.stringify(decideStory({ ...sabado, texto: "Sexta é dia de smash" }))).not.toMatch(/fala de hoje/);
+    expect(decideStory({ ...sabado, texto: "Sábado é dia de smash" })).toMatchObject({ quando: "agora", motivo: expect.stringContaining("fala de hoje") });
+    expect(decideStory({ ...sabado, texto: "Amanhã tem feijoada" })).toMatchObject({ quando: "agora", motivo: expect.stringContaining("fala de amanhã") });
+  });
+  it("prazo e hora escrita", () => {
+    expect(horaEscrita("só hoje até 22h30", sabado.now)).toBe(at("2026-12-19T22:30"));
+    expect(horaEscrita("até 15:00", sabado.now)).toBe(at("2026-12-19T15:00"));
+    expect(horaEscrita("até 50 reais", sabado.now)).toBeNull();
+    expect(storyExpira("Hoje até as 15h", sabado.now)).toBe(at("2026-12-19T15:00"));
+    expect(storyExpira("Amanhã tem feijoada", sabado.now)).toBeLessThan(at("2026-12-20T00:00"));
+    expect(storyExpira("Aberto até as 15h", sabado.now)).toBeNull();
   });
 });
 

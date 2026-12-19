@@ -621,6 +621,12 @@ export async function mudarStory(ctx: MutationCtx, tenant: Tenant, s: Story, m: 
   if (saiu || s.story?.creationId || s.etapa === "montando" || s.etapa === "cancelado") throw new ConvexError(estadoDoStory(s, now));
   const arte = m.instrucao || m.frase !== undefined || m.apoio !== undefined || m.semTexto !== undefined || m.mediaId || m.outraFoto || m.outroJeito;
   if (!arte) {
+    // Não saiu, mas a arte está boa: volta a esperar o OK, para tentar de novo.
+    if (s.etapa === "falhou" && (s.image || s.video)) {
+      await ctx.db.patch(s._id, { etapa: "aprovacao", versao: s.versao + 1, story: undefined, erro: undefined, quando: m.quando, updatedAt: now });
+      await mostrar(ctx, s._id, "O story voltou");
+      return "O story voltou a esperar o seu OK.";
+    }
     if (m.quando === undefined) throw new ConvexError("Me diga o que mudar: o texto, a foto ou a hora.");
     if (s.etapa === "aprovado") return aprovarStory(ctx, tenant, s, { quando: m.quando });
     if (s.etapa !== "aprovacao") throw new ConvexError(estadoDoStory(s, now));
@@ -707,8 +713,9 @@ const RECENTE_MS = 30 * MIN;
 /** A foto ou o vídeo que a pessoa acabou de mandar: no canal, só o que veio da conta dela. */
 async function midiaMandada(ctx: Ctx, tenant: Tenant, thread: Doc<"chatThreads"> | null): Promise<Doc<"media"> | null> {
   const rows = await libraryRows(ctx, tenant.businessId, tenant.userId);
-  const novas = rows.filter((m) => !m.derivation && m.createdAt > Date.now() - RECENTE_MS && (!thread?.tgUserId || m.origin?.to === thread.tgUserId));
-  return novas.sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
+  const quando = (m: Doc<"media">) => m.enviada?.at ?? m.createdAt;
+  const novas = rows.filter((m) => !m.derivation && quando(m) > Date.now() - RECENTE_MS && (!thread?.tgUserId || m.enviada?.to === thread.tgUserId));
+  return novas.sort((a, b) => quando(b) - quando(a))[0] ?? null;
 }
 
 async function storyCitado(ctx: Ctx, tenant: Tenant, raw: unknown, thread: Doc<"chatThreads"> | null): Promise<Story | { erro: string }> {
@@ -874,6 +881,7 @@ function exigePublicar(role: Tenant["role"]) {
 
 export type StoryNaTela = {
   _id: Id<"stories">;
+  businessId: Id<"businesses">;
   titulo: string;
   situacao: "montando" | "aprovacao" | "marcado" | "saindo" | "publicado" | "entregue" | "erro";
   frase: string;
@@ -907,6 +915,7 @@ async function naTela(ctx: QueryCtx, s: Story, semInstagram: boolean): Promise<S
   const midia = await midiaDoStory(ctx, s);
   return {
     _id: s._id,
+    businessId: s.businessId,
     titulo: s.titulo,
     situacao,
     frase: s.frase ?? "",
@@ -930,12 +939,14 @@ async function naTela(ctx: QueryCtx, s: Story, semInstagram: boolean): Promise<S
   };
 }
 
-/** Os stories avulsos da tela Posts: os abertos e os das últimas semanas. Cancelado some. */
+const NA_TELA_MS = 7 * 24 * 60 * MIN;
+
+/** Os stories avulsos da tela Posts: os abertos e os da última semana. Cancelado some. */
 export const list = tenantQuery({
   args: {},
   handler: async (ctx, { businessId }): Promise<StoryNaTela[]> => {
     const rows = await ctx.db.query("stories").withIndex("by_business", (q) => q.eq("businessId", businessId)).order("desc").take(40);
-    const visiveis = rows.filter((s) => s.etapa !== "cancelado" && visibleToViewer(s.createdByUserId, ctx.tenant.userId)).slice(0, 24);
+    const visiveis = rows.filter((s) => s.etapa !== "cancelado" && visibleToViewer(s.createdByUserId, ctx.tenant.userId) && (ABERTOS.includes(s.etapa) && s.story?.status !== "publicado" || s.updatedAt > Date.now() - NA_TELA_MS)).slice(0, 24);
     const semInstagram = visiveis.length > 0 && (await needsHandoff(ctx, ctx.tenant.business));
     return Promise.all(visiveis.map((s) => naTela(ctx, s, semInstagram)));
   },

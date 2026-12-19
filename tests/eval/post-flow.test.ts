@@ -303,9 +303,8 @@ run("T4: fluxo de postagem no Telegram (modelo real)", () => {
 
   it("15 · story", { timeout: 200_000 }, async () => {
     const w = await boot("15 story");
-    const { outs, after } = await orderPost(w, "faz um story da promo de terça");
-    check(w, "pergunta do cartão faz sentido (não fala em prévia antes de criar)", !/enviar a prévia\?/i.test(joined(outs)));
-    check(w, "chegou algo para aprovar", hasBtn(after, /Aprovar/) || /gerando|montando/i.test(joined(after)));
+    const outs = await w.say("faz um story do smash");
+    check(w, "chegou a prévia do story, sem cartão antes", !hasCard(outs) && hasBtn(outs, /^Quero mudar$/));
   });
 
   it("16 · agenda pra sexta à noite", { timeout: 120_000 }, async () => {

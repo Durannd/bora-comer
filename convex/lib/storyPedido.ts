@@ -60,6 +60,7 @@ Devolva:
 
 Regras:
 - Só afirme o que está na FICHA ou no PEDIDO. Nada de preço, desconto, prazo, horário, ingrediente ou elogio de cliente que não esteja lá.
+- Horário de fechar ("até as 15h") só se ainda faltarem mais de 2 horas para ele em relação a AGORA. "Hoje", "amanhã" ou o dia da semana só se o pedido falar do dia.
 - Sem link, enquete, figurinha, música, "arraste", "clique" nem "toque aqui": o story é só uma imagem. Para pedir, diga o canal que está na ficha.
 - Sem emoji, hashtag, aspas, travessão nem "novo post". Sem clichê ("venha conferir", "não perca", "imperdível").
 - Não repita as frases já usadas.

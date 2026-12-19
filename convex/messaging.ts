@@ -1128,12 +1128,14 @@ export const saveInboundMedia = internalMutation({
       "midia_enviar",
     );
     // `origin`: quando a Nina terminar de assistir, a confirmação ("Guardei na sua galeria...") volta para este chat.
-    return insertLibraryMedia(ctx, tenant, {
+    const salva = await insertLibraryMedia(ctx, tenant, {
       storageId: args.storageId,
       filename: args.filename,
       contentType: args.contentType,
       origin: { provider: args.provider, to: args.address, ...(args.withCaption ? { withCaption: true } : {}) },
     });
+    await ctx.db.patch(salva.mediaId, { enviada: { to: args.address, at: Date.now() } });
+    return salva;
   },
 });
 

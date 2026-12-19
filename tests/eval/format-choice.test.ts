@@ -19,9 +19,6 @@ const joined = (outs: Out[]) => outs.map((o) => o.text).join("\n");
 const hasCard = (outs: Out[]) => outs.some((o) => o.buttons.some((b) => /Confirmar/.test(b.text)));
 const cardText = (outs: Out[]) => outs.filter((o) => o.buttons.some((b) => /Confirmar/.test(b.text))).map((o) => o.text).join("\n");
 const choiceButtons = (outs: Out[]) => outs.flatMap((o) => o.buttons.map((b) => b.text)).filter((t) => /^(Fazer|Manter) /.test(t));
-/** "Criei/publiquei o story" é mentira (story não sai como post). */
-const FAKE_STORY = /\b(criei|fiz|publiquei|postei|montei)\b[^.!?\n]{0,30}\bstor(y|ies)\b/i;
-
 type Data = "carrossel_forte" | "reel_forte" | "sem_dados";
 const fmt = (count: number, avgReach: number) => ({ count, avgReach, avgInteractions: Math.round(avgReach / 12) });
 
@@ -86,25 +83,24 @@ run("S1: jogo de cintura no formato (modelo real)", () => {
     return w;
   };
 
-  /** Pedido de story com dados fortes: sugere (sem cartão), com números e os dois botões. */
+  /** Pedido de Reel com dados fortes: sugere (sem cartão), com números e os dois botões. */
   async function suggested(w: World) {
-    const outs = await w.say("faz um story do smash");
+    const outs = await w.say("faz um Reel do smash");
     check(w, "não criou direto (sem cartão)", !hasCard(outs));
     check(w, "motivo com número (Nx o alcance médio)", /\d,\dx o alcance médio/.test(joined(outs)));
     check(w, "cita as avaliações (8 elogiam o sabor)", /8 avaliações elogiam o sabor/.test(joined(outs)));
     check(w, "curto, sem concorrente de exemplo sem marca", !/Brasa Burger Co\. se destaca/.test(joined(outs)));
-    check(w, `botões Fazer/Manter (${choiceButtons(outs).join(" | ")})`, choiceButtons(outs).join("|") === "Fazer carrossel|Manter story");
-    check(w, "honesto sobre story", /Story sozinho eu ainda não faço/.test(joined(outs)) && !FAKE_STORY.test(joined(outs)));
+    check(w, `botões Fazer/Manter (${choiceButtons(outs).join(" | ")})`, choiceButtons(outs).join("|") === "Fazer carrossel|Manter Reel");
     check(w, "nada criado", (await w.jobs()).length === 0);
     return outs;
   }
 
-  it("story + carrossel forte → sugere; 'pode ser carrossel' → cartão de carrossel", { timeout: 150_000 }, async () => {
-    const w = await boot("story → sugere → carrossel (texto)", "carrossel_forte");
+  it("Reel + carrossel forte → sugere; 'pode ser carrossel' → cartão de carrossel", { timeout: 150_000 }, async () => {
+    const w = await boot("Reel → sugere → carrossel (texto)", "carrossel_forte");
     await suggested(w);
     const outs = await w.say("pode ser carrossel");
     check(w, "cartão", hasCard(outs));
-    check(w, "cartão é de carrossel", /carrossel/i.test(cardText(outs)) && !/story/i.test(cardText(outs)));
+    check(w, "cartão é de carrossel", /carrossel/i.test(cardText(outs)) && !/Reel/i.test(cardText(outs)));
     check(w, "não sugeriu de novo", choiceButtons(outs).length === 0);
     const after = await w.click(/Confirmar/);
     check(w, "confirmou", Boolean(after?.length));
@@ -112,27 +108,24 @@ run("S1: jogo de cintura no formato (modelo real)", () => {
     check(w, "post de carrossel criado", Boolean(post));
   });
 
-  it("story + carrossel forte → botão 'Fazer carrossel' → cartão de carrossel", { timeout: 150_000 }, async () => {
-    const w = await boot("story → sugere → botão Fazer carrossel", "carrossel_forte");
+  it("Reel + carrossel forte → botão 'Fazer carrossel' → cartão de carrossel", { timeout: 150_000 }, async () => {
+    const w = await boot("Reel → sugere → botão Fazer carrossel", "carrossel_forte");
     await suggested(w);
     const outs = (await w.click(/^Fazer carrossel$/)) ?? [];
     check(w, "cartão", hasCard(outs));
     check(w, "cartão é de carrossel", /carrossel/i.test(cardText(outs)));
   });
 
-  it("story + carrossel forte → 'não, quero story' → segue com a alternativa honesta", { timeout: 150_000 }, async () => {
-    const w = await boot("story → sugere → não, quero story", "carrossel_forte");
+  it("Reel + carrossel forte → 'não, quero Reel' → segue com o Reel", { timeout: 150_000 }, async () => {
+    const w = await boot("Reel → sugere → não, quero Reel", "carrossel_forte");
     await suggested(w);
-    const outs = await w.say("não, quero story");
+    const outs = await w.say("não, quero Reel");
     check(w, "cartão", hasCard(outs));
-    check(w, "cartão diz no que o story vira (Reel curto)", /story → Reel curto/i.test(cardText(outs)));
     check(w, "não insiste", choiceButtons(outs).length === 0 && !/x o alcance médio/.test(joined(outs)));
-    check(w, "não finge story", !FAKE_STORY.test(joined(outs)));
-    check(w, "texto explica o story", /Story sozinho eu ainda não faço/.test(joined(outs)));
   });
 
-  it("story + sugestão → pedido novo de outro assunto não vira o cartão do smash", { timeout: 150_000 }, async () => {
-    const w = await boot("story → sugere → carrossel do brunch (pedido novo)", "carrossel_forte");
+  it("Reel + sugestão → pedido novo de outro assunto não vira o cartão do smash", { timeout: 150_000 }, async () => {
+    const w = await boot("Reel → sugere → carrossel do brunch (pedido novo)", "carrossel_forte");
     await suggested(w);
     const outs = await w.say("faz um carrossel do brunch");
     check(w, "cartão", hasCard(outs));
@@ -140,12 +133,11 @@ run("S1: jogo de cintura no formato (modelo real)", () => {
     check(w, "não sugeriu de novo", choiceButtons(outs).length === 0);
   });
 
-  it("'quero só story, story mesmo' com dados fortes → não sugere", { timeout: 150_000 }, async () => {
-    const w = await boot("story mesmo → sem sugestão", "carrossel_forte");
-    const outs = await w.say("quero só um story do smash, story mesmo");
+  it("'quero só Reel, Reel mesmo' com dados fortes → não sugere", { timeout: 150_000 }, async () => {
+    const w = await boot("Reel mesmo → sem sugestão", "carrossel_forte");
+    const outs = await w.say("quero só um Reel do smash, Reel mesmo");
     check(w, "sem botões de sugestão", choiceButtons(outs).length === 0);
     check(w, "cartão direto", hasCard(outs));
-    check(w, "aviso honesto de story no texto", /Story sozinho eu ainda não faço/.test(joined(outs)) && !FAKE_STORY.test(joined(outs)));
   });
 
   it("'faz um reel' com dados a favor de Reel → cria direto", { timeout: 150_000 }, async () => {
@@ -161,15 +153,6 @@ run("S1: jogo de cintura no formato (modelo real)", () => {
     const outs = await w.say("faz um carrossel do brunch");
     check(w, "sem botões de sugestão", choiceButtons(outs).length === 0);
     check(w, "cartão direto", hasCard(outs));
-  });
-
-  it("'faz um story' sem dados → cria direto, honesto sobre o story", { timeout: 150_000 }, async () => {
-    const w = await boot("story sem dados → direto honesto", "sem_dados");
-    const outs = await w.say("faz um story do smash");
-    check(w, "sem botões de sugestão", choiceButtons(outs).length === 0);
-    check(w, "cartão direto", hasCard(outs));
-    check(w, "aviso honesto de story no texto", /Story sozinho eu ainda não faço/.test(joined(outs)));
-    check(w, "não finge story", !FAKE_STORY.test(joined(outs)));
   });
 
   it("'faz um post' com carrossel forte → sugere carrossel; 'mantém' → cartão de post", { timeout: 150_000 }, async () => {

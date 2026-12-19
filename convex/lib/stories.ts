@@ -17,7 +17,7 @@ import { fitsOpeningHours, type OpeningHours } from "./openingHours";
 import { slotLabel, suggestSlots } from "./postingTimes";
 import { ASPECTS, imageLayer, slideTexts, textLayer, type Aspect, type Slide, type TextoEstilo } from "./slides";
 import { expiresAt } from "./validity";
-import { weekdaysCited } from "./weekdayText";
+import { weekdayOf, weekdaysCited } from "./weekdayText";
 
 const MIN = 60000;
 const HOUR = 60 * MIN;
@@ -61,7 +61,9 @@ const minuteOf = (at: number) => {
 const endOfDay = (at: number) => Math.floor((at + TZ_OFFSET) / (24 * HOUR)) * 24 * HOUR + 24 * HOUR - TZ_OFFSET - 1;
 
 /** O texto só faz sentido no dia em que o post sai? */
-const onlyToday = (texto: string) => /(^|[^\p{L}])(hoje|agora)(?![\p{L}])/iu.test(texto) || weekdaysCited(texto).length > 0;
+const falaDeHoje = (texto: string) => /(^|[^\p{L}])(hoje|hj|agora)(?![\p{L}])/iu.test(texto);
+const falaDeAmanha = (texto: string) => /(^|[^\p{L}])amanhã(?![\p{L}])/iu.test(texto);
+const onlyToday = (texto: string) => falaDeHoje(texto) || weekdaysCited(texto).length > 0;
 
 const decimal = (n: number) => String(Math.round(n));
 export function videoProblem(segundos: number | undefined): string | null {
@@ -69,6 +71,13 @@ export function videoProblem(segundos: number | undefined): string | null {
   if (segundos > STORY_VIDEO_S.max) return `o vídeo tem ${decimal(segundos)} segundos, e story aceita até ${STORY_VIDEO_S.max}`;
   if (segundos < STORY_VIDEO_S.min) return `o vídeo é curto demais para story (menos de ${STORY_VIDEO_S.min} segundos)`;
   return null;
+}
+
+/** "Aberto até as 15h", "só hoje até as 22h": a hora escrita, no dia de `base`. null = não cita. */
+export function horaEscrita(texto: string, base: number): number | null {
+  const m = /(?<!\p{L})até\s+(?:(?:as|às)\s+)?(\d{1,2})(?:\s*h(?:oras?)?(?!\p{L})|[:h])(\d{2})?/iu.exec(texto);
+  if (!m || Number(m[1]) > 23 || Number(m[2] ?? 0) > 59) return null;
+  return endOfDay(base) + 1 - 24 * HOUR + Number(m[1]) * HOUR + Number(m[2] ?? 0) * MIN;
 }
 
 /** Publica agora, espera um horário melhor ou não publica, sempre com o motivo em uma frase simples. */
@@ -79,15 +88,21 @@ export function decideStory(i: StoryInput): StoryDecision {
   const validity = expiresAt(i.texto) ?? Infinity;
   const deadline = Math.min(i.deadline ?? Infinity, validity);
   if (deadline <= i.now) return { quando: "nao", motivo: `o prazo do que ${oQue} anuncia já acabou` };
-  const today = onlyToday(i.texto);
-  const limit = Math.min(i.now + STORY_WAIT_MAX_MS, deadline, today ? endOfDay(i.now) : Infinity);
+  // No avulso, "Sexta é dia de smash" dito no sábado anuncia outro dia: não é recado de hoje.
+  const dias = weekdaysCited(i.texto);
+  const today = i.avulso ? falaDeHoje(i.texto) || dias.includes(weekdayOf(i.now)) : onlyToday(i.texto);
+  const amanha = Boolean(i.avulso) && !today && falaDeAmanha(i.texto);
+  // Quem lê "até as 15h" precisa de tempo para ir: sai pelo menos uma hora antes.
+  const escrita = horaEscrita(i.texto, i.now);
+  const chegar = escrita !== null && escrita > i.now ? Math.max(i.now, escrita - HOUR) : Infinity;
+  const limit = Math.min(i.now + STORY_WAIT_MAX_MS, deadline, chegar, today || amanha ? endOfDay(i.now) : Infinity);
   const awake = (t: number) => minuteOf(t) >= DAY_FROM && minuteOf(t) <= DAY_TO;
   const free = (t: number) => t <= limit && awake(t) && i.recentes.every((r) => Math.abs(r - t) >= STORY_GAP_MS);
   const good = (t: number) => free(t) && fitsOpeningHours(t, i.hours);
-  const urgent = today || deadline <= i.now + 24 * HOUR;
+  const urgent = today || amanha || chegar <= i.now || deadline <= i.now + 24 * HOUR;
 
   if (urgent && free(i.now))
-    return { quando: "agora", at: i.now, motivo: today ? `${oQue} fala de hoje, então ${i.avulso ? "" : "o story "}precisa sair hoje` : "o prazo está perto de acabar" };
+    return { quando: "agora", at: i.now, motivo: today ? `${oQue} fala de hoje, então ${i.avulso ? "" : "o story "}precisa sair hoje` : amanha ? "o story fala de amanhã, então precisa sair hoje" : "o prazo está perto de acabar" };
   if (!urgent) {
     const windows = suggestSlots(i.niche, i.now, { count: 80, minLeadMin: -60, horizonDays: 1, hours: i.hours }).filter((s) => s.format === "stories");
     if (good(i.now)) {
@@ -136,7 +151,8 @@ export function avulsoLine(d: StoryDecision, now: number, dono?: number): string
  */
 export function storyExpira(texto: string, base: number): number | null {
   const prazo = expiresAt(texto);
-  const hoje = /(^|[^\p{L}])(hoje|agora)(?![\p{L}])/iu.test(texto) ? endOfDay(base) : null;
+  const hora = horaEscrita(texto, base);
+  const hoje = falaDeHoje(texto) ? (hora !== null && hora > base ? hora : endOfDay(base)) : falaDeAmanha(texto) ? endOfDay(base) : null;
   return prazo !== null && hoje !== null ? Math.min(prazo, hoje) : (prazo ?? hoje);
 }
 

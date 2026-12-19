@@ -197,7 +197,7 @@ export const list = tenantQuery({
   handler: async (ctx, { businessId }) => {
     const rows = await libraryRows(ctx, businessId, ctx.tenant.userId);
     return Promise.all(
-      rows.map(async (m) => ({ ...m, url: m.storageId ? await ctx.storage.getUrl(m.storageId) : (m.publicPath ?? null) })),
+      rows.map(async ({ enviada: _quem, ...m }) => ({ ...m, url: m.storageId ? await ctx.storage.getUrl(m.storageId) : (m.publicPath ?? null) })),
     );
   },
 });

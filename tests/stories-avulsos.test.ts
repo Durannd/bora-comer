@@ -232,6 +232,19 @@ describe("do pedido ao Instagram", () => {
     expect(dito.frase).toBe("Lasanha com 50% de desconto");
   });
 
+  it("“essa no story” acha a foto que esta pessoa mandou, mesmo depois da análise, e nunca a de outra", async () => {
+    const s = await setup();
+    await s.t.run(async (ctx) => {
+      await ctx.db.patch(s.ids.threadId, { tgUserId: DONA });
+      await ctx.db.patch(s.ids.lasanha!, { enviada: { to: DONA, at: NOW - 60000 } });
+      await ctx.db.patch(s.ids.nhoque!, { enviada: { to: "999", at: NOW } });
+    });
+    await s.fala("coloca essa no story", "criar_story", { foto: "mandada" });
+    expect((await s.ultimo()).mediaId).toBe(s.ids.lasanha);
+    // Quem mandou não vai para a tela (a conta da demo é de muita gente).
+    expect(JSON.stringify(await s.as.query(api.media.list, { businessId: s.ids.business }))).not.toContain("enviada");
+  });
+
   it("vídeo curto vai inteiro; longo é recusado com alternativa", async () => {
     const s = await setup();
     const [curto, longo] = await s.t.run((ctx) =>
@@ -335,6 +348,11 @@ describe("mudar, cancelar e falhar", () => {
     expect(st.approvedAt).toBeUndefined();
     expect(noAr()).toHaveLength(0);
     expect(sent.at(-1)!.text).toMatch(/não saiu/);
+    falha = () => null;
+    await s.as.mutation(api.storiesAvulsos.change, { storyId: st._id, versao: st.versao });
+    await s.as.mutation(api.storiesAvulsos.approve, { storyId: st._id, versao: st.versao + 1, quando: 0 });
+    await s.drain(5);
+    expect(noAr()).toHaveLength(1);
   });
 
   it("Instagram desligado ou plano vencido antes da hora: não sai e avisa o motivo", async () => {

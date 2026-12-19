@@ -7,6 +7,7 @@
 //
 // Uso: GEMINI_API_KEY=… EVAL_REAL=1 npx vitest run tests/eval
 // Teto de custo: EVAL_MAX_CALLS (padrão 140) chamadas ao Gemini por execução; passou disso, 429.
+import { readFileSync } from "node:fs";
 import { convexTest } from "convex-test";
 import { vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
@@ -42,6 +43,9 @@ function outOf(method: string, body: Json): Out {
     buttons: (kb ?? []).flat().map((b) => ({ text: b.text, data: String(b.callback_data ?? "") })),
   };
 }
+
+/** Foto de verdade: com os agentes reais, a Nina precisa conseguir abrir o que "chegou" no Telegram. */
+const FOTO = new Uint8Array(readFileSync("public/demo-media/milkshake.jpg"));
 
 let seq = 9000;
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -122,7 +126,7 @@ export async function bootWorld(name: string, opts: { tgUser?: number; script?: 
         const isAudio = url.includes("voice/");
         const isVideo = url.includes("videos/");
         return new Response(
-          isAudio ? new Uint8Array([0x4f, 0x67, 0x67, 0x53]) : isVideo ? new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74]) : new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]),
+          isAudio ? new Uint8Array([0x4f, 0x67, 0x67, 0x53]) : isVideo ? new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74]) : FOTO,
           { headers: { "content-type": isAudio ? "audio/ogg" : isVideo ? "video/mp4" : "image/jpeg" } },
         );
       }

@@ -24,6 +24,7 @@ import { useFeature } from "@/hooks/use-business";
 import { useRaviVoice } from "@/hooks/use-ravi-voice";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { StoryInChat } from "@/components/studio/story-avulso";
 import { ConfirmCard } from "./confirm-card";
 import { takeCopilotPrefill } from "./prefill";
 import { RevealView, useReveal } from "./message-text";
@@ -404,6 +405,7 @@ function ChatMessage({ message, onPick }: { message: Doc<"chatMessages">; onPick
           </Bubble>
         )}
         {message.status !== "gerando" && <ViaChannel channel={message.channel} />}
+        {message.story && <StoryInChat story={message.story} />}
         {message.pendingAction && <ConfirmCard message={message} />}
         {/* Sugestões só depois de o texto terminar de aparecer. */}
         {onPick && message.status === "ok" && reveal.done && !!message.suggestions?.length && (

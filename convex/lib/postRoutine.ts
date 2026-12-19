@@ -1,11 +1,11 @@
-// Rotina de dois posts por semana (negócio real com canal de conversa): decide, sem banco e sem IA, se agora
+// Rotina de posts da semana: dois, ou o que o plano der (negócio real com canal de conversa): decide, sem banco e sem IA, se agora
 // é hora de preparar um post, de pedir uma foto ou de esperar. Quem executa é convex/scheduled.ts. Puro.
 
 export const WEEKLY_POSTS = 2;
 /** Com tantos posts esperando o dono, a rotina não empilha outro. */
 export const MAX_WAITING = 2;
-/** Terça e sexta (0 = domingo): espaçados e longe do ciclo de segunda. */
-const ROUTINE_DAYS = [2, 5];
+/** Terça e sexta (0 = domingo): espaçados e longe do ciclo de segunda. Com três: terça, quinta e sábado. */
+const routineDays = (perWeek: number) => (perWeek >= 3 ? [2, 4, 6] : [2, 5]);
 const DEFAULT_HOUR = 10;
 const LAST_HOUR = 20;
 /** Foto que já apareceu volta a servir depois de duas semanas. */
@@ -45,16 +45,18 @@ export function routineStep(input: {
   bestHour?: number;
   /** O dono acabou de mandar uma foto: não espera o dia da rotina. */
   photoArrived?: boolean;
+  /** Posts por semana do plano; sem plano, WEEKLY_POSTS. */
+  perWeek?: number;
 }): RoutineStep {
-  const { now, media } = input;
+  const { now, media, perWeek = WEEKLY_POSTS } = input;
   const state = input.state?.week === routineWeek(now) ? input.state : undefined;
   const day = local(now);
-  if (Math.max(input.createdThisWeek, state?.made ?? 0) >= WEEKLY_POSTS || input.waiting >= MAX_WAITING) return "esperar";
+  if (Math.max(input.createdThisWeek, state?.made ?? 0) >= perWeek || input.waiting >= MAX_WAITING) return "esperar";
   if (state?.lastDay === routineDay(now) || (state?.tryAt !== undefined && now - state.tryAt < RETRY_MS && !input.photoArrived)) return "esperar";
   if (state?.tries?.day === routineDay(now) && state.tries.n >= MAX_TRIES) return "esperar";
   if (input.photoArrived) return media.length ? "criar" : "esperar";
   const hour = day.getUTCHours();
-  if (!ROUTINE_DAYS.includes(day.getUTCDay()) || hour < deliveryHour(input.bestHour) || hour > LAST_HOUR) return "esperar";
+  if (!routineDays(perWeek).includes(day.getUTCDay()) || hour < deliveryHour(input.bestHour) || hour > LAST_HOUR) return "esperar";
   if (media.some((m) => !m.used)) return "criar";
   // Nada de novo: pede uma foto (uma vez por semana); no outro dia da semana, usa uma que já descansou.
   const asked = input.state?.photoAskedAt;

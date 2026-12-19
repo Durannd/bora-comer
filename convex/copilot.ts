@@ -137,6 +137,7 @@ import {
 import { baseDoPost, escolherElogios, pedeAvaliacoes } from "./lib/provaSocial";
 import { ESTILO, lerPedido, type Estilo } from "./lib/direcao";
 import { renderInFlight } from "./lib/render";
+import { contarMensagem, SEM_PERSONAGEM, temPersonagem } from "./lib/limites";
 import { consumeBudget, EMPTY_LIBRARY_MESSAGE, LIBRARY_ANALYZING_MESSAGE, libraryProblem } from "./lib/protect";
 import { missingShots, usableMedia } from "./lib/gallery";
 import {
@@ -510,6 +511,7 @@ export async function startTurn(
     await ctx.db.patch(id, { lastUserAt: now, userTurns: 1 });
   }
   await consumeBudget(ctx, businessId, 1);
+  await contarMensagem(ctx, (await ctx.db.get(businessId))!);
   await ctx.db.insert("chatMessages", { threadId: id, role: "user", content: clean, status: "ok", createdAt: now, channel });
   const messageId = await ctx.db.insert("chatMessages", {
     threadId: id,
@@ -3593,6 +3595,8 @@ async function simpleExtra(ctx: QueryCtx, business: Doc<"businesses">, thread: D
   const out: string[] = [];
   if (raviOnly(business)) out.push(RAVI_VOICE);
   if (!business.isDemo) out.push(await talkPrompt(ctx, business._id, thread.userId));
+  if (!temPersonagem(business))
+    out.push(`${SEM_PERSONAGEM} O plano deste negócio é o outro: os vídeos saem sem narração. Se o dono pedir voz ou personagem, diga isso em uma frase e que os planos estão em Ajustes.`);
   const flow = thread.editFlow;
   const post = flow && flow.expiresAt > Date.now() ? await ctx.db.get(flow.postId) : null;
   if (post && post.businessId === business._id)

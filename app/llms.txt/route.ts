@@ -1,6 +1,6 @@
 // /llms.txt do site: o que é o Ravi e as páginas públicas dos negócios (cada uma com o próprio llms.txt).
 import { rootLlmsTxt } from "@/convex/lib/publicPage";
-import { NOS_DOIS_PLANOS, ORDEM_PLANOS, PLANOS } from "@/convex/lib/planos";
+import { itensDoPlano, NOS_DOIS_PLANOS, ORDEM_PLANOS, PLANOS } from "@/convex/lib/planos";
 import { FAQ, LINKS, ONE_LINER, RESEARCH } from "@/lib/site";
 import { activePublicPages, siteOrigin } from "@/lib/public-page-server";
 
@@ -27,7 +27,7 @@ export async function GET() {
     "",
     "## Preços",
     "",
-    ...ORDEM_PLANOS.map((p) => `- ${PLANOS[p].nome}: R$ ${PLANOS[p].precoMes} por mês`),
+    ...ORDEM_PLANOS.map((p) => `- ${PLANOS[p].nome}: R$ ${PLANOS[p].precoMes} por mês (${itensDoPlano(p).join("; ")})`),
     "",
     "Nos dois planos:",
     ...NOS_DOIS_PLANOS.map((item) => `- ${item}`),

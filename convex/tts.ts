@@ -8,6 +8,7 @@ import type { Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type ActionCtx } from "./_generated/server";
 import { MAX_STYLE_CHARS, MAX_TTS_CHARS, TTS_MODEL_DEFAULT, TTS_VOICE_NAMES } from "./lib/characterCatalog";
 import { GeminiError, geminiKey, geminiUrl, hasGemini, isRetryable } from "./lib/gemini";
+import { exigePersonagem } from "./lib/limites";
 import { consumeBudget } from "./lib/protect";
 import { tenantAction } from "./lib/tenancy";
 import type { MouthCue } from "./lib/contracts/character";
@@ -333,6 +334,7 @@ export const sample = tenantAction({
   perm: "conteudo_criar",
   args: { text: v.string(), voiceName: v.string(), stylePrompt: v.optional(v.string()) },
   handler: async (ctx, { businessId, text, voiceName, stylePrompt }): Promise<{ url: string; ms: number }> => {
+    exigePersonagem(ctx.tenant.business);
     const { storageId, ms } = await synthesizeWith(ctx, { businessId, text, voiceName, stylePrompt });
     await ctx.scheduler.runAfter(SAMPLE_TTL_MS, internal.tts.discard, { storageId });
     const url = await ctx.storage.getUrl(storageId);

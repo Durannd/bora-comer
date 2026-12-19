@@ -210,6 +210,12 @@ describe("quando preparar (puro)", () => {
     expect(routineStep({ ...base, now: FRIDAY, state: { week, made: 1, lastDay: "2026-12-15" } })).toBe("criar");
     expect(routineStep({ ...base, now: FRIDAY, state: { week, made: 2, lastDay: "2026-12-15" } })).toBe("esperar");
   });
+  it("por plano: um por semana no Básico; terça, quinta e sábado no Premium", () => {
+    expect(routineStep({ ...base, perWeek: 1, createdThisWeek: 1, now: FRIDAY })).toBe("esperar");
+    const DIA = 86400000;
+    const dias = [0, 1, 2, 3, 4].filter((d) => routineStep({ ...base, perWeek: 3, createdThisWeek: 2, now: TUESDAY + d * DIA }) === "criar");
+    expect(dias).toEqual([0, 2, 4]);
+  });
   it("sem foto nova pede uma, no máximo uma vez por semana; depois usa a que já descansou", () => {
     const used = { ...base, media: [{ used: true, lastUsedAt: TUESDAY - 20 * 86400000 }] };
     const week = routineWeek(TUESDAY);

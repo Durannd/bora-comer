@@ -8,9 +8,9 @@ const crons = cronJobs();
 crons.daily("radar-tendencias", { hourUTC: 9, minuteUTC: 0 }, internal.scheduled.radarAll, {});
 crons.weekly("ciclo-semanal-relatorio", { dayOfWeek: "monday", hourUTC: 11, minuteUTC: 0 }, internal.scheduled.weeklyAll, {});
 
-// Dois posts por semana, preparados sozinhos: terça e sexta, de hora em hora das 9h às 20h de Brasília. A hora de
+// Posts da semana, preparados sozinhos: terça e sexta (ou terça, quinta e sábado), de hora em hora das 9h às 20h de Brasília. A hora de
 // cada negócio e as novas tentativas (cota de IA) são decididas no corpo. Respeita DISABLE_CRONS.
-crons.cron("rotina-posts", "20 12-23 * * 2,5", internal.routine.tick, {});
+crons.cron("rotina-posts", "20 12-23 * * 2,4,5,6", internal.routine.tick, {});
 
 // Analytics do Instagram 1x/dia (7h de Brasília), só para negócios com Instagram conectado.
 crons.daily("instagram-analytics", { hourUTC: 10, minuteUTC: 0 }, internal.instagram.syncAll, {});

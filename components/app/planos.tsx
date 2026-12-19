@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { can } from "@/convex/lib/permissions";
-import { NOS_DOIS_PLANOS, ORDEM_PLANOS, PLANOS } from "@/convex/lib/planos";
+import { itensDoPlano, NOS_DOIS_PLANOS, ORDEM_PLANOS, PLANOS } from "@/convex/lib/planos";
 import { selectBusiness, useMembership, useMyBusinesses, type Membership } from "@/hooks/use-business";
 import { errorMessage } from "@/lib/errors";
 import { PLAN_CONTACT } from "@/lib/site";
@@ -25,12 +25,19 @@ const dataBr = (ms: number) => new Date(ms).toLocaleDateString("pt-BR", { day: "
 function Precos() {
   return (
     <div className="space-y-4 text-base">
-      <ul className="grid grid-cols-2 gap-3">
+      <ul className="grid gap-3 sm:grid-cols-2">
         {ORDEM_PLANOS.map((p) => (
           <li key={p} className="bg-card rounded-2xl border p-4">
             <p className="font-medium">{PLANOS[p].nome}</p>
             <p className="font-display mt-1 text-3xl tracking-tight">{`R$ ${PLANOS[p].precoMes}`}</p>
             <p className="text-muted-foreground text-sm">por mês</p>
+            <ul className="mt-3 space-y-2">
+              {itensDoPlano(p).map((item) => (
+                <li key={item} className="flex gap-2">
+                  <Check className="text-basil mt-1 size-4 shrink-0" aria-hidden="true" /> {item}
+                </li>
+              ))}
+            </ul>
           </li>
         ))}
       </ul>
@@ -184,6 +191,7 @@ export function SemPlano({ membership }: { membership: Membership }) {
 /** Ajustes: plano atual, prazo, código e preços. A demo não tem plano. */
 export function PlanoSection() {
   const membership = useMembership();
+  const uso = useQuery(api.acesso.usoDoMes, membership && !membership.business.isDemo ? { businessId: membership.business._id } : "skip");
   if (!membership || membership.business.isDemo) return null;
   const { business, role, acesso } = membership;
   return (
@@ -202,6 +210,7 @@ export function PlanoSection() {
               "Este negócio ainda não tem um plano."
             )}
           </p>
+          {uso && <p className="text-base">{`Posts aprovados neste mês: ${uso.posts} de ${uso.limite}.`}</p>}
           {can(role, "plano_gerir") ? (
             <>
               <CodigoForm businessId={business._id} />
@@ -213,6 +222,18 @@ export function PlanoSection() {
           )}
         </div>
       </Section>
+    </div>
+  );
+}
+
+/** Na aba Personagem, para quem está num plano sem ele. */
+export function PersonagemNoPremium() {
+  return (
+    <div className="mx-auto max-w-md space-y-4 py-8 text-center text-lg">
+      <p>{`O personagem com voz faz parte do plano ${PLANOS.premium.nome}. Ele apresenta o seu negócio nos vídeos, sem você precisar gravar.`}</p>
+      <Button asChild size="lg">
+        <Link href="/configuracoes#plano">Ver os planos</Link>
+      </Button>
     </div>
   );
 }

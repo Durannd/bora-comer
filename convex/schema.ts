@@ -442,6 +442,8 @@ export default defineSchema({
         trialReel: v.boolean(),
       }),
     ),
+    // Última aprovação do dono: é o que conta no limite do plano (lib/limites).
+    approvedAt: v.optional(v.number()),
     status: v.union(
       v.literal("rascunho"),
       v.literal("aprovacao"),
@@ -700,6 +702,8 @@ export default defineSchema({
     userId: v.optional(v.id("users")),
     // QA-S S-07: imagens com IA geradas no dia (o teto conta gerações, não as mídias que sobraram).
     aiImages: v.optional(v.number()),
+    // Mensagens do dono ao assistente no dia (limite por mês do plano, lib/limites).
+    mensagens: v.optional(v.number()),
     // Teto do dia somando todos os negócios (lib/protect): linhas sem negócio nem pessoa, uma por fatia.
     shard: v.optional(v.number()),
   })

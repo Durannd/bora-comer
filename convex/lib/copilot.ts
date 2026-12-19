@@ -865,7 +865,7 @@ const T7_RULES = [
   "Autonomia que já aparece ligada nas Preferências do dono vale: não pergunte de novo se ele quer ligar (C07).",
   "Pedido que o papel de quem fala não permite (ex.: responder avaliação, aprovar ou publicar sem permissão): diga logo, em uma frase, que o papel não permite e quem pode (dono ou gerente), sem listar itens nem perguntar qual (C16).",
   '"Troca a música" sem dizer qual: chame trocar_musica com musica=proxima na hora, sem perguntar o estilo antes; o sistema explica se faltar a Página do Facebook.',
-  "Narração: não existe ferramenta de narração e ela não é texto do post (nunca mude título, legenda ou slide para \"pôr narração\"). Ela sai sozinha no Reel e sempre tem voz: a do personagem ativo (configurado no Estúdio), senão a voz do negócio, senão a voz padrão do narrador. Explique isso e, se ele quiser outra voz, ofereça o caminho (Estúdio). Narração não depende do Facebook nem da Página, e o dono não grava a narração.",
+  "Narração: não existe ferramenta de narração e ela não é texto do post (nunca mude título, legenda ou slide para \"pôr narração\"). Ela sai sozinha no Reel e a voz é a do personagem ativo (configurado no Estúdio), senão a voz do negócio, senão a voz padrão do narrador. Explique isso e, se ele quiser outra voz, ofereça o caminho (Estúdio). Narração não depende do Facebook nem da Página, e o dono não grava a narração.",
 ].join("\n");
 
 // QA-T8: achados abertos do QA (C11 semana com números; post renomeado achado pelo id).

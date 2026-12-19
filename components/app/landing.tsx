@@ -15,7 +15,7 @@ import Image from "next/image";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { HeroGlow, LandingCta } from "@/components/app/landing-cta";
-import { NOS_DOIS_PLANOS, ORDEM_PLANOS, PLANOS } from "@/convex/lib/planos";
+import { itensDoPlano, NOS_DOIS_PLANOS, ORDEM_PLANOS, PLANOS } from "@/convex/lib/planos";
 import { FAQ, LINKS, RESEARCH } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import s from "./landing.module.css";
@@ -262,6 +262,13 @@ export function Landing() {
               <h3 className="font-display text-2xl tracking-tight">{PLANOS[p].nome}</h3>
               <p className={cn("font-display", s.planPrice)}>{`R$ ${PLANOS[p].precoMes}`}</p>
               <p className={s.planUnit}>por mês</p>
+              <ul className={s.planItems}>
+                {itensDoPlano(p).map((item) => (
+                  <li key={item}>
+                    <Check className="mt-0.5 size-4 shrink-0" aria-hidden="true" /> {item}
+                  </li>
+                ))}
+              </ul>
             </li>
           ))}
         </ul>

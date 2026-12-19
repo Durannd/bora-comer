@@ -315,7 +315,7 @@ describe("códigos", () => {
     ]);
     expect(resumoAcesso({ acesso: com })).toMatchObject({ plano: "premium", depois: { plano: "basico", em: AGORA + 40 * DIA_MS }, ate: AGORA + 90 * DIA_MS });
     expect(somarDias(basico, "basico", 10, AGORA + 100 * DIA_MS)).toEqual([{ plano: "basico", ate: AGORA + 110 * DIA_MS }]);
-    expect(recursoDoPlano("basico", "qualquer")).toEqual({ liberado: true, limite: null });
+    expect(recursoDoPlano(null, "personagem")).toEqual({ liberado: true, limite: null });
   });
 
   it("liberar com substituir e 0 dias encerra o acesso", async () => {
@@ -339,5 +339,69 @@ describe("cortesia", () => {
     vi.setSystemTime(AGORA + 60 * DIA_MS);
     expect(await s.t.mutation(internal.acesso.cortesia, { aplicar: true })).toMatchObject({ recebem: [{ slug: "doces-da-ana" }] });
     expect(await grants()).toHaveLength(2);
+  });
+});
+
+describe("limites de cada plano", () => {
+  const naFila = async (s: S, extra: Record<string, unknown> = {}) => {
+    const id = await novoPost(s);
+    await s.t.run((ctx) => ctx.db.patch(id, { status: "aprovacao", createdAt: Date.now(), ...extra }));
+    return id;
+  };
+  const aprovar = (s: S, postId: Id<"posts">) => s.como(s.ana).mutation(api.posts.approve, { postId });
+  const premium = (s: S) => s.t.mutation(internal.acesso.liberar, { negocio: "atelie-da-ana", plano: "premium", dias: 90 });
+
+  it("Básico: cinco aprovados por mês; o sexto explica, o mês novo libera e o Premium também", async () => {
+    const s = await setup();
+    await liberar(s, "atelie-da-ana", 60);
+    for (let i = 0; i < 5; i++) await aprovar(s, await naFila(s));
+    const sexto = await naFila(s);
+    await expect(aprovar(s, sexto)).rejects.toThrow(/5 posts por mês.*Dia 1º.*Premium são 24/);
+    expect((await s.t.run((ctx) => ctx.db.get(sexto)))?.status).toBe("aprovacao");
+    expect(await s.como(s.ana).query(api.acesso.usoDoMes, { businessId: s.atelie })).toEqual({ posts: 5, limite: 5 });
+    expect((await s.t.query(internal.acesso.paraCriar, { businessId: s.atelie, reel: false })).semVaga).toMatch(/5 posts/);
+    vi.setSystemTime(Date.parse("2027-01-01T00:10:00-03:00"));
+    await aprovar(s, sexto);
+    vi.setSystemTime(AGORA);
+    await premium(s);
+    await aprovar(s, await naFila(s));
+  });
+
+  it("Premium: doze vídeos por mês; foto continua", async () => {
+    const s = await setup();
+    await premium(s);
+    for (let i = 0; i < 12; i++) await naFila(s, { format: "reel", status: "publicado", approvedAt: AGORA });
+    await expect(aprovar(s, await naFila(s, { format: "reel" }))).rejects.toThrow(/12 vídeos/);
+    expect(await s.t.query(internal.acesso.paraCriar, { businessId: s.atelie, reel: false })).toEqual({ semVaga: null, semReel: true, personagem: true });
+    await aprovar(s, await naFila(s));
+  });
+
+  it("personagem e voz só no Premium", async () => {
+    const s = await setup();
+    await liberar(s);
+    const subir = () => s.como(s.ana).mutation(api.characters.generateUploadUrl, { businessId: s.atelie, purpose: "miniatura" });
+    await expect(subir()).rejects.toThrow(/faz parte do plano Premium/);
+    expect((await s.t.query(internal.acesso.paraCriar, { businessId: s.atelie, reel: true })).personagem).toBe(false);
+    await premium(s);
+    expect(await subir()).toBeTruthy();
+  });
+
+  it("mensagens: para no limite do mês, soma os dias e não gasta IA depois", async () => {
+    const s = await setup();
+    await liberar(s);
+    await s.t.run(async (ctx) => {
+      await ctx.db.insert("usage", { businessId: s.atelie, day: "2026-11-30", units: 1, mensagens: 500 });
+      await ctx.db.insert("usage", { businessId: s.atelie, day: "2026-12-10", units: 1, mensagens: 199 });
+    });
+    const falar = () => s.como(s.ana).mutation(api.copilot.send, { businessId: s.atelie, text: "oi", newThread: true });
+    await falar();
+    await expect(falar()).rejects.toThrow(/200 mensagens por mês/);
+  });
+
+  it("sem plano em vigor (trava desligada ou demo), nada muda", async () => {
+    const s = await setup();
+    delete process.env.ACESSO_EXIGE_PLANO;
+    for (let i = 0; i < 7; i++) await aprovar(s, await naFila(s));
+    expect(await s.como(s.ana).query(api.acesso.usoDoMes, { businessId: s.atelie })).toBeNull();
   });
 });

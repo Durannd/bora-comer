@@ -35,6 +35,7 @@ import {
 } from "./lib/characterSelfie";
 import type { CharacterConfig, CharacterPortraits, FaceKit, PortraitKey, PortraitStyle } from "./lib/contracts/character";
 import { geminiJson, hasGemini } from "./lib/gemini";
+import { exigePersonagem } from "./lib/limites";
 import { assertBudget, consumeBudget } from "./lib/protect";
 import { docMutation, requireOwned, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
 
@@ -181,6 +182,7 @@ export const generateUploadUrl = tenantMutation({
   perm: "conteudo_criar",
   args: { purpose: v.union(v.literal("miniatura"), v.literal("modelo"), v.literal("selfie")) },
   handler: async (ctx, { businessId, purpose }) => {
+    exigePersonagem(ctx.tenant.business);
     if (purpose === "selfie") {
       if (!hasGemini()) throw new ConvexError("A leitura da selfie precisa do Gemini configurado. Monte o personagem nos controles.");
       await assertBudget(ctx, businessId, 1);
@@ -199,6 +201,7 @@ export const save = tenantMutation({
     makeActive: v.optional(v.boolean()),
   },
   handler: async (ctx, { businessId, characterId, config: raw, thumbnailStorageId, makeActive }): Promise<Id<"characters">> => {
+    exigePersonagem(ctx.tenant.business);
     const config = normalizeConfig(raw);
     // A miniatura pronta (public/) só vem do servidor (seedDemo/backfill), nunca do cliente.
     delete config.thumbnailUrl;
@@ -468,7 +471,11 @@ export const backfillDemoThumb = internalMutation({
 /** Cobra o conjunto de retratos do orçamento do dia (antes de chamar o gerador). */
 export const chargePortraits = internalMutation({
   args: { businessId: v.id("businesses"), units: v.number() },
-  handler: async (ctx, { businessId, units }) => consumeBudget(ctx, businessId, units),
+  handler: async (ctx, { businessId, units }) => {
+    const business = await ctx.db.get(businessId);
+    if (business) exigePersonagem(business);
+    await consumeBudget(ctx, businessId, units);
+  },
 });
 
 /** Grava os retratos gerados no personagem (apaga os anteriores do storage). */

@@ -1,6 +1,7 @@
 import { defaultTheme } from "./lib/brandKit";
 // Ciclo de vida do post: rascunho → aprovação humana → agendado → publicado.
 import { temAcesso } from "./lib/acesso";
+import { semPostNoMes } from "./lib/limites";
 import { arteDoPost } from "./lib/arteDoPost";
 import type { Estilo } from "./lib/direcao";
 import { ConvexError, v } from "convex/values";
@@ -536,6 +537,9 @@ export async function approvePost(
   // Idempotente: um segundo clique em "Aprovar" não agenda outra publicação.
   if (post.status !== "aprovacao") return { scheduledFor: post.scheduledFor };
   const business = await ctx.db.get(post.businessId);
+  // Limite de posts do plano no mês.
+  const semVaga = business && (await semPostNoMes(ctx, business, { reel: post.format === "reel" }));
+  if (semVaga) throw new ConvexError(semVaga);
   // Negócio real sem Instagram: nada é publicado nem simulado; o post fica pronto para o dono guardar.
   const handoff = Boolean(business && (await needsHandoff(ctx, business)));
   const scheduledFor = opts.now ? Date.now() : (opts.at ?? (await slotForCitedDay(ctx, post, (await suggestedSlot(ctx, post)).at)));
@@ -543,6 +547,7 @@ export async function approvePost(
   await freezeBrandOnApprove(ctx, post);
   await ctx.db.patch(postId, {
     status: handoff ? "aprovado" : "agendado",
+    approvedAt: Date.now(),
     scheduledFor,
     publishBlock: undefined,
     ...(opts.owner ? { ownerChoice: { at: scheduledFor, ...opts.owner } } : {}),

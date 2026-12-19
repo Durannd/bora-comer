@@ -135,6 +135,7 @@ const CLASSIFICATION: Record<string, Access> = {
   // Plano do negócio: só o dono; as duas funcionam sem plano ativo (senão ninguém sairia do bloqueio).
   "acesso.resgatar": "plano_gerir",
   "acesso.instagramConectado": "integracoes_gerir",
+  "acesso.usoDoMes": "read",
   "actions.list": "read",
   "firstPost.createFromPhoto": "conteudo_criar",
   "firstPost.requestChange": "conteudo_criar",

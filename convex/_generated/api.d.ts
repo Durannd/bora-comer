@@ -112,6 +112,7 @@ import type * as lib_ingest from "../lib/ingest.js";
 import type * as lib_instagram from "../lib/instagram.js";
 import type * as lib_learning from "../lib/learning.js";
 import type * as lib_libraryNoise from "../lib/libraryNoise.js";
+import type * as lib_limites from "../lib/limites.js";
 import type * as lib_linkCheck from "../lib/linkCheck.js";
 import type * as lib_lookTypes from "../lib/lookTypes.js";
 import type * as lib_looks from "../lib/looks.js";
@@ -345,6 +346,7 @@ declare const fullApi: ApiFromModules<{
   "lib/instagram": typeof lib_instagram;
   "lib/learning": typeof lib_learning;
   "lib/libraryNoise": typeof lib_libraryNoise;
+  "lib/limites": typeof lib_limites;
   "lib/linkCheck": typeof lib_linkCheck;
   "lib/lookTypes": typeof lib_lookTypes;
   "lib/looks": typeof lib_looks;

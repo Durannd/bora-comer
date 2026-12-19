@@ -25,6 +25,11 @@ export function temAcesso(negocio: Negocio, agora = Date.now()): boolean {
   return !exigePlano() || Boolean(negocio.isDemo) || periodoAtual(negocio, agora) !== null;
 }
 
+/** O plano cujas regras valem agora; null (demo ou trava desligada) = sem limite de plano. */
+export function planoEmVigor(negocio: Negocio): Plano | null {
+  return exigePlano() && !negocio.isDemo ? (periodoAtual(negocio)?.plano ?? null) : null;
+}
+
 export function exigeAcesso(negocio: Negocio): void {
   if (!temAcesso(negocio)) throw new ConvexError(SEM_ACESSO);
 }
@@ -37,6 +42,7 @@ export function resumoAcesso(negocio: Negocio) {
     exige: exigePlano() && !negocio.isDemo,
     liberado: temAcesso(negocio),
     plano: atual?.plano ?? null,
+    emVigor: planoEmVigor(negocio),
     ate: ultimo?.ate ?? null,
     // O plano muda no meio do caminho (ex.: o teste do Premium termina e o Básico pago continua).
     depois: atual && ultimo && ultimo !== atual ? { plano: ultimo.plano, em: atual.ate } : null,

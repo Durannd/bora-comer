@@ -3,18 +3,20 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { AUTO_MIN_UNITS } from "./ingest/sync";
-import { temAcesso } from "./lib/acesso";
+import { planoEmVigor, temAcesso } from "./lib/acesso";
 import { brDay } from "./lib/clicks";
 import { cronsDisabled } from "./lib/crons";
 import { usableMedia } from "./lib/gallery";
 import { preferredHours } from "./lib/instagram";
+import { semPostNoMes } from "./lib/limites";
 import { can } from "./lib/permissions";
+import { recursoDoPlano } from "./lib/planos";
 import { hasOwnHourData } from "./lib/postingTimes";
 import { ASK_PHOTO_TEXT, routineDay, routineStep, routineWeek, weekStart } from "./lib/postRoutine";
 import { dailyLimit, refundBudget, tryConsumeBudget } from "./lib/protect";
 import { trendExpired } from "./lib/trendJudge";
 
-// ---------- Rotina: dois posts por semana, preparados sozinhos (lib/postRoutine) ----------
+// ---------- Rotina: posts da semana, preparados sozinhos (lib/postRoutine) ----------
 
 const ROUTINE_UNITS = 2;
 
@@ -35,7 +37,7 @@ export async function routineMembers(ctx: QueryCtx | MutationCtx, b: Doc<"busine
 export async function routineFor(ctx: MutationCtx, b: Doc<"businesses">, photoId?: Id<"media">): Promise<"criar" | "pedir_foto" | "esperar"> {
   const now = Date.now();
   const members = await routineMembers(ctx, b);
-  if (!members.length) return "esperar";
+  if (!members.length || (await semPostNoMes(ctx, b, { criar: true }))) return "esperar";
   const posts = await ctx.db
     .query("posts")
     .withIndex("by_business", (q) => q.eq("businessId", b._id))
@@ -57,8 +59,10 @@ export async function routineFor(ctx: MutationCtx, b: Doc<"businesses">, photoId
     .order("desc")
     .first();
   const hours = preferredHours(social?.byHour);
+  const perWeek = recursoDoPlano(planoEmVigor(b), "posts_semana").limite;
   const step = routineStep({
     now,
+    ...(perWeek !== null ? { perWeek } : {}),
     state: b.postRoutine,
     createdThisWeek: posts.filter((p) => p.createdAt >= weekStart(now)).length,
     waiting: waiting.length,
@@ -110,7 +114,7 @@ export async function routineFor(ctx: MutationCtx, b: Doc<"businesses">, photoId
   return step;
 }
 
-/** Cron (terça e sexta, de hora em hora no expediente). Desligado em dev com DISABLE_CRONS. */
+/** Cron (terça, quinta, sexta e sábado, de hora em hora no expediente). Desligado em dev com DISABLE_CRONS. */
 export const tick = internalMutation({
   args: {},
   handler: async (ctx) => {

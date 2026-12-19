@@ -16,6 +16,7 @@ import { knowledgeBlock, liftLabel } from "./lib/learning";
 import { summarizeLearnings } from "./lib/metricsSource";
 import { OBJECTIVE_LABEL, planFormat, STRUCTURE, type FormatPlan } from "./lib/formatPlan";
 import { goalFromText, playbookBlock, selectPrinciples, validPrincipleIds } from "./lib/playbook";
+import { SEM_PERSONAGEM } from "./lib/limites";
 import { consumeBudget, libraryProblem, toUserError } from "./lib/protect";
 import { usableMedia } from "./lib/gallery";
 import { tenantAction, tenantQuery, visibleToViewer } from "./lib/tenancy";
@@ -327,6 +328,9 @@ export const generate = internalAction({
     // Biblioteca vazia: avisa antes de abrir uma execução (o escritório não mostra a Nina "falhando").
     const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId, userId }));
     if (problem) throw new ConvexError(problem);
+    const { semVaga, semReel, personagem } = await ctx.runQuery(internal.acesso.paraCriar, { businessId, reel: format === "reel" });
+    if (semVaga) throw new ConvexError(semVaga);
+    if (withCharacter && !personagem) throw new ConvexError(SEM_PERSONAGEM);
     const runId = await ctx.runMutation(internal.runs.start, {
       businessId,
       agent: "nina",
@@ -481,7 +485,9 @@ export const generate = internalAction({
       });
       const chooser: FormatChooser =
         source?.kind === "contra_ataque" ? "contra_ataque" : source?.kind === "vera" ? "vera" : source?.kind === "nutricao" ? "nutricao" : "dono";
-      const plan = applyFormatChoice(funnel, format, dossie.instagram?.melhorFormato, library.length, chooser);
+      const livre = applyFormatChoice(funnel, format, dossie.instagram?.melhorFormato, library.length, chooser);
+      // Os vídeos do mês acabaram e ninguém pediu um: o post sai em carrossel ou foto.
+      const plan = semReel && livre.format === "reel" ? applyFormatChoice(funnel, library.length > 1 ? "carrossel" : "foto", undefined, library.length, chooser) : livre;
       await ctx.runMutation(internal.runs.log, { runId, line: `Formato: ${plan.reason}` });
       if (withCharacter && plan.format !== "reel")
         await ctx.runMutation(internal.runs.log, { runId, line: "Personagem pedido, mas o Reel precisa de 3 mídias na biblioteca: este post sai sem ele" });
@@ -971,7 +977,7 @@ Cada mídia da biblioteca também é um fato, com id M mais o número dela (M0, 
         ...(source ? { sourceRef: source } : {}),
       });
       // Personagem da marca (quando houver): falas curtas por aparição + motivo. Nunca derruba o post.
-      if (script.format === "reel") {
+      if (script.format === "reel" && personagem) {
         try {
           const characterScript = await planCharacterScript(ctx, {
             businessId,

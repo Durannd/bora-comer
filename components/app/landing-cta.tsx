@@ -13,7 +13,7 @@ export function LandingCta({ where }: { where: string }) {
   return (
     <div className="flex flex-col items-center gap-2 sm:flex-row sm:gap-4">
       <Link href="/novo-negocio?comecar=1" prefetch={false} data-where={where} className={cn(s.pill, s.pillPrimary, s.pillStart)}>
-        Começar grátis <ArrowRight className="size-5" aria-hidden="true" />
+        Começar agora <ArrowRight className="size-5" aria-hidden="true" />
       </Link>
       <button
         type="button"

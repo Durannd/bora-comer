@@ -334,6 +334,7 @@ export const connections = tenantQuery({
 
 export const disconnect = tenantMutation({
   perm: "integracoes_gerir",
+  semPlano: true, // tirar a conta daqui é direito da pessoa, com ou sem plano
   args: { provider: providerValidator },
   handler: async (ctx, { businessId, provider }) => {
     const row = await ctx.db

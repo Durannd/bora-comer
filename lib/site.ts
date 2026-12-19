@@ -1,6 +1,11 @@
 // Textos e endereços públicos do site: a página inicial, os metadados, o JSON-LD e o llms.txt leem daqui,
 // para o que a pessoa vê e o que buscadores e IAs leem ser sempre a mesma coisa. Puro, sem React.
 
+import { ORDEM_PLANOS, PLANOS } from "../convex/lib/planos";
+
+/** "Básico, R$ 89 por mês, e Premium, R$ 199 por mês" (os preços moram em convex/lib/planos.ts). */
+const PRECOS = ORDEM_PLANOS.map((p) => `${PLANOS[p].nome}, R$ ${PLANOS[p].precoMes} por mês`).join(", e ");
+
 /** Endereço canônico. Fixo (sem ler o request) para a página inicial sair estática do CDN. */
 export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://ravi-social.vercel.app").replace(/\/+$/, "");
 
@@ -27,33 +32,14 @@ export const LEGAL = {
   answerDays: 15,
 } as const;
 
-export type Plan = { name: string; price: number; unit: string; audience: string; items: string[]; featured?: boolean };
-
-/** Planos previstos para depois do piloto (docs/modelo-de-negocio.md). Hoje o uso é gratuito. */
-export const PLANS: Plan[] = [
-  {
-    name: "Essencial",
-    price: 89,
-    unit: "por mês",
-    audience: "Para quem toca o negócio sozinho.",
-    items: ["Até 12 posts por mês", "Respostas de avaliações sem limite", "Telegram e WhatsApp", "Página para o Google e as IAs"],
-  },
-  {
-    name: "Profissional",
-    price: 199,
-    unit: "por mês",
-    audience: "Para restaurante, salão ou loja com equipe.",
-    items: ["Até 30 posts por mês", "12 vídeos com o personagem da marca", "5 pessoas na equipe", "Concorrentes e assuntos em alta"],
-    featured: true,
-  },
-  {
-    name: "Rede",
-    price: 149,
-    unit: "por unidade, por mês",
-    audience: "Para quem tem três lojas ou mais.",
-    items: ["Tudo do Profissional em cada loja", "Todas as lojas no mesmo login", "Cada loja com a sua fila de posts"],
-  },
-];
+/**
+ * Quem quer assinar fala com a equipe por aqui: ainda não há cobrança no site. É o contato público que já existe;
+ * para usar outro (WhatsApp de vendas, por exemplo), troque só estas duas linhas.
+ */
+export const PLAN_CONTACT = {
+  label: LEGAL.contactLabel,
+  href: `${LEGAL.contactHref}?subject=${encodeURIComponent("Quero assinar o Ravi")}`,
+} as const;
 
 export const FAQ: { q: string; a: string }[] = [
   {
@@ -78,7 +64,7 @@ export const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "Quanto custa?",
-    a: "Agora, na fase piloto, o uso é grátis. Depois, os planos previstos vão de R$ 89 a R$ 199 por mês.",
+    a: `São dois planos: ${PRECOS}. Para usar, você precisa de um plano ativo ou de um código de teste.`,
   },
   {
     q: "Como as respostas das avaliações são publicadas?",

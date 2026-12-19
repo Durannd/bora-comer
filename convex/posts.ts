@@ -1,5 +1,6 @@
 import { defaultTheme } from "./lib/brandKit";
 // Ciclo de vida do post: rascunho → aprovação humana → agendado → publicado.
+import { temAcesso } from "./lib/acesso";
 import { arteDoPost } from "./lib/arteDoPost";
 import type { Estilo } from "./lib/direcao";
 import { ConvexError, v } from "convex/values";
@@ -896,6 +897,21 @@ export const claimPublish = internalMutation({
     if (!post || post.status !== "agendado") return false;
     // O disparo vale só para o horário que o criou: reagendado, desagendado e aprovado de novo têm o próprio.
     if (expectedAt !== undefined && post.scheduledFor !== expectedAt) return false;
+    // O plano acabou antes da hora: o dono já não consegue cancelar nem mudar o post, então ele não vai ao ar.
+    // Fica guardado e, com plano ativo de novo, sai pelo "Publicar agora" (nunca atrasado por conta própria).
+    const business = await ctx.db.get(post.businessId);
+    if (!business) return false;
+    if (!temAcesso(business)) {
+      await ctx.db.patch(postId, {
+        publishBlock: { reason: "Não saiu porque o plano tinha acabado. Toque em Publicar agora se ainda quiser postar.", at: Date.now() },
+      });
+      await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {
+        businessId: post.businessId,
+        kind: "ok",
+        text: `O post “${post.title}” não saiu porque o plano acabou. Ele está guardado. No site do Ravi dá para ver os planos e usar um código.`,
+      });
+      return false;
+    }
     // F5: disparo automático (horário sugerido, chat, autonomia) respeita o ritmo e não repete título.
     // "Publicar agora" (manual) é o dono pedindo: passa, e o aviso foi dado na hora (publishPaceNote).
     if (!manual) {

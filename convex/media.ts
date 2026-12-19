@@ -26,6 +26,7 @@ import {
 } from "./lib/gallery";
 import { routineFor } from "./routine";
 import { isFoodNiche } from "./lib/niche";
+import { SEM_ACESSO, temAcesso } from "./lib/acesso";
 import { consumeBudget } from "./lib/protect";
 import {
   authedMutation,
@@ -102,6 +103,12 @@ export const generateUploadUrl = authedMutation({
       assertDemoCaps(await mediaRows(ctx, demo, mediaCap(true)), guest);
       await consumeBudget(ctx, demo, 1);
     }
+    let liberado = false;
+    for (const m of memberships) {
+      const business = await ctx.db.get(m.businessId);
+      if (business && temAcesso(business)) liberado = true;
+    }
+    if (!liberado) throw new ConvexError(SEM_ACESSO);
     return ctx.storage.generateUploadUrl();
   },
 });

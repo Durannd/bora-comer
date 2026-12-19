@@ -3,6 +3,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { attemptStart, finishJobDoc, JOB_STALE_MS, retryOrFail } from "./copilot";
 import { brDayKey, digestDue, MAX_JOB_ATTEMPTS } from "./lib/autonomy";
+import { temAcesso } from "./lib/acesso";
 import { can } from "./lib/permissions";
 import { AUTO_MIN_UNITS, autoKeyOf } from "./ingest/sync";
 import { consecutiveErrorsByKey, providersDue } from "./lib/alerts";
@@ -37,10 +38,10 @@ async function inUse(ctx: QueryCtx | MutationCtx, b: Doc<"businesses">, now: num
   return posts.some((p) => Math.max(p.ownerChoice?.at ?? 0, p.publishRequest?.at ?? 0, p.editedAt ?? 0) >= since);
 }
 
-/** Negócios reais em uso: os únicos em que os crons gastam IA. */
+/** Negócios reais em uso e com plano ativo: os únicos em que os crons gastam IA. */
 async function activeBusinesses(ctx: MutationCtx, now: number): Promise<Doc<"businesses">[]> {
   const out: Doc<"businesses">[] = [];
-  for (const b of await ctx.db.query("businesses").collect()) if (!b.isDemo && (await inUse(ctx, b, now))) out.push(b);
+  for (const b of await ctx.db.query("businesses").collect()) if (!b.isDemo && temAcesso(b, now) && (await inUse(ctx, b, now))) out.push(b);
   return out;
 }
 
@@ -145,7 +146,7 @@ export const ingestAll = internalMutation({
     const now = Date.now();
     let i = 0;
     for (const b of await ctx.db.query("businesses").collect()) {
-      if (b.isDemo) continue;
+      if (b.isDemo || !temAcesso(b, now)) continue;
       const integrations = await ctx.db
         .query("integrations")
         .withIndex("by_business", (q) => q.eq("businessId", b._id))
@@ -202,6 +203,7 @@ export const noticesTick = internalMutation({
     const now = Date.now();
     let i = 0;
     for (const b of await ctx.db.query("businesses").collect()) {
+      if (!temAcesso(b, now)) continue;
       const members = [];
       // Com canal: telefone ou Telegram (na demo, os vínculos de telegramLinks).
       for (const m of await ctx.db

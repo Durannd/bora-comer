@@ -531,15 +531,6 @@
   background: var(--card);
   box-shadow: 0 0 0 1px var(--hair);
 }
-.planFeatured {
-  background: var(--foreground);
-  color: var(--background);
-}
-.planAudience {
-  margin-top: 0.25rem;
-  font-size: 0.9375rem;
-  opacity: 0.8;
-}
 .planPrice {
   margin-top: 1.75rem;
   font-size: 3.25rem;
@@ -551,7 +542,7 @@
   font-size: 0.9375rem;
 }
 .planItems {
-  margin-top: 1.5rem;
+  margin-top: 1rem;
   display: grid;
   gap: 0.625rem;
   font-size: 0.9375rem;
@@ -562,11 +553,7 @@
 }
 @media (min-width: 768px) {
   .plans {
-    grid-template-columns: 1fr 1.25fr 1fr;
-    align-items: center;
-  }
-  .planFeatured {
-    padding-block: 2.75rem;
+    grid-template-columns: 1fr 1fr;
   }
 }
 .footLink {

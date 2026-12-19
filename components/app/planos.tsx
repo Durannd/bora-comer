@@ -1,0 +1,242 @@
+"use client";
+
+// Plano do negócio na tela: o que aparece no lugar do app sem plano ativo, a seção de Ajustes e o aviso de prazo.
+import { useAuthActions } from "@convex-dev/auth/react";
+import { useMutation, useQuery } from "convex/react";
+import { Check } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useState, type FormEvent } from "react";
+import { toast } from "sonner";
+import { Section } from "@/components/app/ui-bits";
+import { BigButton, QuietButton, StepShell } from "@/components/first-post/shell";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { can } from "@/convex/lib/permissions";
+import { NOS_DOIS_PLANOS, ORDEM_PLANOS, PLANOS } from "@/convex/lib/planos";
+import { selectBusiness, useMembership, useMyBusinesses, type Membership } from "@/hooks/use-business";
+import { errorMessage } from "@/lib/errors";
+import { PLAN_CONTACT } from "@/lib/site";
+
+const DIA = 86400000;
+const dataBr = (ms: number) => new Date(ms).toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" });
+
+function Precos() {
+  return (
+    <div className="space-y-4 text-base">
+      <ul className="grid grid-cols-2 gap-3">
+        {ORDEM_PLANOS.map((p) => (
+          <li key={p} className="bg-card rounded-2xl border p-4">
+            <p className="font-medium">{PLANOS[p].nome}</p>
+            <p className="font-display mt-1 text-3xl tracking-tight">{`R$ ${PLANOS[p].precoMes}`}</p>
+            <p className="text-muted-foreground text-sm">por mês</p>
+          </li>
+        ))}
+      </ul>
+      <div>
+        <p className="font-medium">Nos dois planos</p>
+        <ul className="mt-2 space-y-2">
+          {NOS_DOIS_PLANOS.map((item) => (
+            <li key={item} className="flex gap-2">
+              <Check className="text-basil mt-1 size-4 shrink-0" aria-hidden="true" /> {item}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+function ParaAssinar() {
+  return (
+    <p className="text-base">
+      Para assinar, escreva para{" "}
+      <a href={PLAN_CONTACT.href} className="font-medium break-words underline underline-offset-4">
+        {PLAN_CONTACT.label}
+      </a>
+      . Ainda não há pagamento pelo site.
+    </p>
+  );
+}
+
+function CodigoForm({ businessId }: { businessId: Id<"businesses"> }) {
+  const resgatar = useMutation(api.acesso.resgatar);
+  const [codigo, setCodigo] = useState("");
+  const [erro, setErro] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function enviar(e: FormEvent) {
+    e.preventDefault();
+    if (busy || !codigo.trim()) return;
+    setBusy(true);
+    setErro(null);
+    try {
+      const r = await resgatar({ businessId, codigo });
+      if (r.ok) {
+        setCodigo("");
+        toast.success(`Código aceito. Você tem acesso até ${dataBr(r.ate)}.`);
+      } else setErro(r.motivo);
+    } catch (error) {
+      setErro(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={enviar} className="space-y-3">
+      <label htmlFor="codigo-acesso" className="block text-base font-medium">
+        Tem um código?
+      </label>
+      <Input
+        id="codigo-acesso"
+        value={codigo}
+        onChange={(e) => setCodigo(e.target.value)}
+        placeholder="RAVI-XXXX-XXXX-XXXX"
+        maxLength={60}
+        autoComplete="off"
+        autoCapitalize="characters"
+        spellCheck={false}
+        aria-invalid={erro !== null}
+        aria-describedby={erro ? "codigo-erro" : undefined}
+        className="h-14 rounded-2xl px-4 text-base uppercase placeholder:normal-case md:text-base"
+      />
+      {erro && (
+        <p id="codigo-erro" role="alert" className="text-destructive text-base">
+          {erro}
+        </p>
+      )}
+      <BigButton type="submit" busy={busy} disabled={!codigo.trim()}>
+        Usar código
+      </BigButton>
+    </form>
+  );
+}
+
+function DesconectarInstagram({ businessId }: { businessId: Id<"businesses"> }) {
+  const conectado = useQuery(api.acesso.instagramConectado, { businessId });
+  const disconnect = useMutation(api.integrations.disconnect);
+  const [busy, setBusy] = useState(false);
+  if (!conectado) return null;
+  return (
+    <QuietButton
+      disabled={busy}
+      onClick={() => {
+        setBusy(true);
+        void disconnect({ businessId, provider: "instagram" })
+          .then(() => toast.success("Instagram desconectado."))
+          .catch((error) => toast.error(errorMessage(error)))
+          .finally(() => setBusy(false));
+      }}
+    >
+      Desconectar o Instagram
+    </QuietButton>
+  );
+}
+
+/** No lugar do app quando o negócio está sem plano ativo. */
+export function SemPlano({ membership }: { membership: Membership }) {
+  const { business, role, acesso } = membership;
+  const { signOut } = useAuthActions();
+  const outros = useMyBusinesses()?.filter((m) => m.business._id !== business._id) ?? [];
+  const cuida = can(role, "plano_gerir");
+  return (
+    <StepShell title={acesso.ate === null ? "Escolha o plano para começar" : "Seu plano acabou"}>
+      <p className="break-words">
+        {acesso.ate === null
+          ? `${business.name} ainda não tem um plano ativo.`
+          : `O plano de ${business.name} foi até ${dataBr(acesso.ate)}. Nada foi apagado: com um plano ativo, tudo volta como estava.`}
+      </p>
+      {!cuida && <p>Só o dono do negócio pode cuidar do plano. Fale com ele.</p>}
+      <Precos />
+      {cuida && (
+        <>
+          <ParaAssinar />
+          <CodigoForm businessId={business._id} />
+        </>
+      )}
+      <div className="space-y-1">
+        {outros.map((m) => (
+          <QuietButton key={m.business._id} onClick={() => selectBusiness(m.business._id)}>
+            {`Ir para ${m.business.name}`}
+          </QuietButton>
+        ))}
+        {can(role, "integracoes_gerir") && <DesconectarInstagram businessId={business._id} />}
+        <QuietButton
+          onClick={() => {
+            selectBusiness(null);
+            void signOut().catch(() => undefined);
+          }}
+        >
+          Sair da conta
+        </QuietButton>
+        <p className="text-center text-base">
+          <Link href="/excluir-dados" className="inline-flex min-h-11 items-center underline underline-offset-4">
+            Pedir a exclusão dos meus dados
+          </Link>
+        </p>
+      </div>
+    </StepShell>
+  );
+}
+
+/** Ajustes: plano atual, prazo, código e preços. A demo não tem plano. */
+export function PlanoSection() {
+  const membership = useMembership();
+  if (!membership || membership.business.isDemo) return null;
+  const { business, role, acesso } = membership;
+  return (
+    <div id="plano" className="scroll-mt-20">
+      <Section title="Seu plano">
+        <div className="space-y-5">
+          <p className="text-base">
+            {acesso.plano && acesso.ate !== null ? (
+              <>
+                <strong>{PLANOS[acesso.plano].nome}</strong>
+                {acesso.depois
+                  ? ` até ${dataBr(acesso.depois.em)}. Depois, ${PLANOS[acesso.depois.plano].nome} até ${dataBr(acesso.ate)}.`
+                  : `, com acesso até ${dataBr(acesso.ate)}.`}
+              </>
+            ) : (
+              "Este negócio ainda não tem um plano."
+            )}
+          </p>
+          {can(role, "plano_gerir") ? (
+            <>
+              <CodigoForm businessId={business._id} />
+              <Precos />
+              <ParaAssinar />
+            </>
+          ) : (
+            <p className="text-muted-foreground text-sm">Só o dono do negócio pode cuidar do plano.</p>
+          )}
+        </div>
+      </Section>
+    </div>
+  );
+}
+
+/** Uma linha no topo na última semana, só para o dono. */
+export function AvisoDoPlano({ membership }: { membership: Membership }) {
+  const { acesso, role } = membership;
+  const [agora, setAgora] = useState<number | null>(null);
+  useEffect(() => {
+    const ler = () => setAgora(Date.now());
+    const primeiro = setTimeout(ler, 0);
+    const timer = setInterval(ler, 3600000);
+    return () => {
+      clearTimeout(primeiro);
+      clearInterval(timer);
+    };
+  }, []);
+  if (!acesso.exige || acesso.ate === null || agora === null || !can(role, "plano_gerir") || acesso.ate - agora > 7 * DIA) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 border-b px-4 py-1 text-sm">
+      <span>{`Seu plano vai até ${dataBr(acesso.ate)}.`}</span>
+      <Button asChild variant="link" className="min-h-11 px-0">
+        <Link href="/configuracoes#plano">Ver plano</Link>
+      </Button>
+    </div>
+  );
+}

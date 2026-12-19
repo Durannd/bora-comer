@@ -3,6 +3,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { AUTO_MIN_UNITS } from "./ingest/sync";
+import { temAcesso } from "./lib/acesso";
 import { brDay } from "./lib/clicks";
 import { cronsDisabled } from "./lib/crons";
 import { usableMedia } from "./lib/gallery";
@@ -17,9 +18,9 @@ import { trendExpired } from "./lib/trendJudge";
 
 const ROUTINE_UNITS = 2;
 
-/** Quem recebe e aprova os posts da rotina: membros com Telegram ligado que podem publicar. */
+/** Quem recebe e aprova os posts da rotina: membros com Telegram ligado que podem publicar. Sem plano ativo, ninguém. */
 export async function routineMembers(ctx: QueryCtx | MutationCtx, b: Doc<"businesses">): Promise<Doc<"memberships">[]> {
-  if (b.isDemo) return [];
+  if (b.isDemo || !temAcesso(b)) return [];
   const members = await ctx.db
     .query("memberships")
     .withIndex("by_business_user", (q) => q.eq("businessId", b._id))

@@ -110,7 +110,7 @@ A demo usa a **Bora Comer**, uma hamburgueria fictícia de Curitiba. A conta é 
 
 **O que ainda não existe:** enviar a resposta direto para o Google ou o iFood (o dono aprova, copia e cola). A conexão do Instagram em um clique já está implementada; ativá-la para clientes reais depende da revisão do app na Meta. O inventário completo está em [docs/mocks-e-simulacoes.md](docs/mocks-e-simulacoes.md).
 
-**Preço:** no piloto, o uso é grátis. Os planos que aparecem no site (R$ 89, R$ 199 e R$ 149 por unidade, por mês) são **previstos**. Não há cobrança no código.
+**Preço:** dois planos por mês, Básico (R$ 89) e Premium (R$ 199), definidos em `convex/lib/planos.ts`. Com a trava ligada (`ACESSO_EXIGE_PLANO`), só usa quem tem plano ativo ou resgatou um código (`convex/acesso.ts`). Ainda não há cobrança no código.
 
 ## Rodar na sua máquina
 

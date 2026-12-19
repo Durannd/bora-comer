@@ -15,7 +15,8 @@ import Image from "next/image";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { HeroGlow, LandingCta } from "@/components/app/landing-cta";
-import { FAQ, LINKS, PLANS, RESEARCH } from "@/lib/site";
+import { NOS_DOIS_PLANOS, ORDEM_PLANOS, PLANOS } from "@/convex/lib/planos";
+import { FAQ, LINKS, RESEARCH } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import s from "./landing.module.css";
 
@@ -247,28 +248,28 @@ export function Landing() {
         </div>
       </section>
 
-      {/* Preços previstos (docs/modelo-de-negocio.md). */}
+      {/* Preços: nomes, valores e itens vêm de convex/lib/planos.ts. */}
       <section id="precos" className="relative z-[2] mx-auto max-w-6xl scroll-mt-24 px-4 py-24 sm:py-32" aria-labelledby="precos-titulo">
         <h2 id="precos-titulo" className="font-display max-w-2xl text-3xl leading-tight tracking-tight sm:text-5xl">
-          Grátis no piloto. Depois, a partir de R$ 89 por mês.
+          {`A partir de R$ ${PLANOS.basico.precoMes} por mês.`}
         </h2>
         <p className="text-muted-foreground mt-4 max-w-xl text-base sm:text-lg">
-          Hoje você usa sem pagar e sem cartão. Estes são os planos previstos para depois do piloto.
+          Você cadastra o negócio e escolhe o plano. Recebeu um código de teste? Use no fim do cadastro.
         </p>
         <ul className={s.plans}>
-          {PLANS.map((p) => (
-            <li key={p.name} className={cn(s.plan, p.featured && s.planFeatured)}>
-              <h3 className="font-display text-2xl tracking-tight">{p.name}</h3>
-              <p className={s.planAudience}>{p.audience}</p>
-              <p className={cn("font-display", s.planPrice)}>{`R$ ${p.price}`}</p>
-              <p className={s.planUnit}>{p.unit}</p>
-              <ul className={s.planItems}>
-                {p.items.map((item) => (
-                  <li key={item}>
-                    <Check className="mt-0.5 size-4 shrink-0" aria-hidden="true" /> {item}
-                  </li>
-                ))}
-              </ul>
+          {ORDEM_PLANOS.map((p) => (
+            <li key={p} className={s.plan}>
+              <h3 className="font-display text-2xl tracking-tight">{PLANOS[p].nome}</h3>
+              <p className={cn("font-display", s.planPrice)}>{`R$ ${PLANOS[p].precoMes}`}</p>
+              <p className={s.planUnit}>por mês</p>
+            </li>
+          ))}
+        </ul>
+        <h3 className="mt-8 text-lg font-semibold">Nos dois planos</h3>
+        <ul className={s.planItems}>
+          {NOS_DOIS_PLANOS.map((item) => (
+            <li key={item}>
+              <Check className="mt-0.5 size-4 shrink-0" aria-hidden="true" /> {item}
             </li>
           ))}
         </ul>

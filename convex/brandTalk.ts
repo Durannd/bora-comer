@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { temAcesso } from "./lib/acesso";
 import { addLearned } from "./lib/autonomy";
 import {
   asksToStopQuestions,
@@ -131,7 +132,7 @@ export const maybeAsk = internalMutation({
   args: { businessId: v.id("businesses"), userId: v.id("users"), afterPhoto: v.optional(v.boolean()) },
   handler: async (ctx, { businessId, userId, afterPhoto }): Promise<string | null> => {
     const business = await ctx.db.get(businessId);
-    if (!business || business.isDemo) return null;
+    if (!business || business.isDemo || !temAcesso(business)) return null;
     const member = await ctx.db
       .query("memberships")
       .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", userId))

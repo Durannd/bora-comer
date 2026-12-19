@@ -86,6 +86,7 @@ import {
   type SendResult,
 } from "./lib/messaging/types";
 import { can, deniedMessage, type Capability } from "./lib/permissions";
+import { exigeAcesso, SEM_ACESSO, temAcesso } from "./lib/acesso";
 import { consumeBudget } from "./lib/protect";
 import { renderEndpoint } from "./lib/render";
 import { signalStats } from "./signals";
@@ -313,7 +314,7 @@ function currentTenant(candidates: Tenant[], session: Session | null): Tenant | 
   return candidates.find((c) => c.businessId === session?.businessId && c.userId === session?.userId) ?? null;
 }
 
-/** Tenant verificado para (endereço, negócio, usuário) — tudo revalidado no banco a cada clique/mensagem. */
+/** Tenant verificado para (endereço, negócio, usuário), com plano ativo: tudo revalidado no banco a cada clique/mensagem. */
 async function requireChannelTenant(
   ctx: DbCtx,
   provider: Provider,
@@ -325,6 +326,7 @@ async function requireChannelTenant(
     (c) => c.businessId === match.businessId && (!match.userId || c.userId === match.userId),
   );
   if (!tenant) throw new ConvexError("Item não encontrado.");
+  exigeAcesso(tenant.business);
   if (cap && !can(tenant.role, cap)) throw new ConvexError(deniedMessage(tenant.role, cap));
   return tenant;
 }
@@ -498,7 +500,7 @@ export async function ingestRows(
 }
 
 /** `simple`: negócio real (mensagens curtas); `ravi`: os textos prontos não citam os agentes. */
-type Slim = { businessId: Id<"businesses">; userId: Id<"users">; role: Tenant["role"]; name: string; simple: boolean; ravi: boolean };
+type Slim = { businessId: Id<"businesses">; userId: Id<"users">; role: Tenant["role"]; name: string; simple: boolean; ravi: boolean; semAcesso: boolean };
 type InboundContext = { inboundId: string; at: number; event: InboundEvent; candidates: Slim[]; current: Slim | null };
 
 export const inboundContext = internalQuery({
@@ -508,7 +510,7 @@ export const inboundContext = internalQuery({
     if (!inbound || inbound.status !== "recebida") return null;
     const candidates = await candidatesFor(ctx, provider, inbound.address);
     const session = await sessionOf(ctx, provider, inbound.address);
-    const slim = (t: Tenant): Slim => ({ businessId: t.businessId, userId: t.userId, role: t.role, name: t.business.name, simple: !t.business.isDemo, ravi: raviOnly(t.business) });
+    const slim = (t: Tenant): Slim => ({ businessId: t.businessId, userId: t.userId, role: t.role, name: t.business.name, simple: !t.business.isDemo, ravi: raviOnly(t.business), semAcesso: !temAcesso(t.business) });
     const current = currentTenant(candidates, session);
     return {
       inboundId: inbound._id,
@@ -665,7 +667,7 @@ async function queuedTurn(ctx: MutationCtx, provider: Provider, address: string)
   if (!queued.length) return false;
   const session = await sessionOf(ctx, provider, address);
   const tenant = currentTenant(await candidatesFor(ctx, provider, address), session);
-  if (!tenant || !can(tenant.role, "copiloto_usar")) {
+  if (!tenant || !temAcesso(tenant.business) || !can(tenant.role, "copiloto_usar")) {
     for (const q of queued) await patchInbound(ctx, provider, q._id, { status: "erro", payload: undefined });
     return false;
   }
@@ -696,7 +698,8 @@ export async function confirmFromChannelHandler(
     address,
     { businessId: thread.businessId, userId: thread.userId },
     "copiloto_usar",
-  ).catch(() => {
+  ).catch((error) => {
+    if (error instanceof ConvexError && error.data === SEM_ACESSO) throw error;
     throw new ConvexError("Essa conversa não foi encontrada.");
   });
   const out = await resolvePendingAction(ctx, { msg, thread, tenant, accept, final, channel: provider, ...originOf(provider, address) });
@@ -1243,6 +1246,11 @@ export const processInbound = internalAction({
           return;
       }
       const current = data.current!;
+      // Sem plano ativo: um recado, sem baixar arquivo nem gastar IA. /sair, ajuda e trocar de negócio seguem valendo.
+      if (current.semAcesso) {
+        await reply({ kind: "text", text: SEM_ACESSO });
+        return;
+      }
       const who = { provider, address, businessId: current.businessId, userId: current.userId };
       const ask = async (text: string) => {
         const known = current.simple ? await ctx.runMutation(internal.messaging.brandAnswer, { ...who, text }) : null;

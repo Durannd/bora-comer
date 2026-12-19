@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as acesso from "../acesso.js";
 import type * as actions from "../actions.js";
 import type * as alerts from "../alerts.js";
 import type * as auth from "../auth.js";
@@ -51,6 +52,7 @@ import type * as instagram from "../instagram.js";
 import type * as integrations from "../integrations.js";
 import type * as knowledge from "../knowledge.js";
 import type * as lia from "../lia.js";
+import type * as lib_acesso from "../lib/acesso.js";
 import type * as lib_acting from "../lib/acting.js";
 import type * as lib_alertHtml from "../lib/alertHtml.js";
 import type * as lib_alerts from "../lib/alerts.js";
@@ -133,6 +135,7 @@ import type * as lib_operations from "../lib/operations.js";
 import type * as lib_permissions from "../lib/permissions.js";
 import type * as lib_photoFix from "../lib/photoFix.js";
 import type * as lib_plan from "../lib/plan.js";
+import type * as lib_planos from "../lib/planos.js";
 import type * as lib_playbook_catalog from "../lib/playbook/catalog.js";
 import type * as lib_playbook_index from "../lib/playbook/index.js";
 import type * as lib_png from "../lib/png.js";
@@ -238,6 +241,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  acesso: typeof acesso;
   actions: typeof actions;
   alerts: typeof alerts;
   auth: typeof auth;
@@ -281,6 +285,7 @@ declare const fullApi: ApiFromModules<{
   integrations: typeof integrations;
   knowledge: typeof knowledge;
   lia: typeof lia;
+  "lib/acesso": typeof lib_acesso;
   "lib/acting": typeof lib_acting;
   "lib/alertHtml": typeof lib_alertHtml;
   "lib/alerts": typeof lib_alerts;
@@ -363,6 +368,7 @@ declare const fullApi: ApiFromModules<{
   "lib/permissions": typeof lib_permissions;
   "lib/photoFix": typeof lib_photoFix;
   "lib/plan": typeof lib_plan;
+  "lib/planos": typeof lib_planos;
   "lib/playbook/catalog": typeof lib_playbook_catalog;
   "lib/playbook/index": typeof lib_playbook_index;
   "lib/png": typeof lib_png;

@@ -22,7 +22,7 @@ function currentPath(): string {
 
 /**
  * Tela de entrada: demo de um clique (conta pública) ou link mágico (conta real).
- * `start`: veio de "Começar grátis"; só e-mail e depois código, sem a demo.
+ * `start`: veio de "Começar agora"; só e-mail e depois código, sem a demo.
  */
 export function SignInScreen({ start = false }: { start?: boolean }) {
   const link = useLinkLogin().state;

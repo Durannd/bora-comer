@@ -5,12 +5,14 @@ import { Loader2, Printer } from "lucide-react";
 import Link from "next/link";
 import { use } from "react";
 import { AuthRecovery } from "@/components/app/auth-boot";
+import { SemPlano } from "@/components/app/planos";
 import { SignInScreen } from "@/components/app/sign-in-screen";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { OWNER_LABEL, SHIFT_LABEL, shortDate } from "@/convex/lib/workOrders";
 import { useAuthBoot } from "@/hooks/use-auth-boot";
+import { useMembership, useSemPlano } from "@/hooks/use-business";
 import { useRouteGate } from "@/hooks/use-route-gate";
 import { SOURCE_LABEL } from "@/lib/agents";
 
@@ -34,7 +36,10 @@ function Centered({ children }: { children: React.ReactNode }) {
 
 function PrintOrder({ id }: { id: Id<"workOrders"> }) {
   const open = useRouteGate();
-  const wo = useQuery(api.workOrders.get, open ? { workOrderId: id } : "skip");
+  const membership = useMembership();
+  const semPlano = useSemPlano(membership);
+  const wo = useQuery(api.workOrders.get, open && !semPlano ? { workOrderId: id } : "skip");
+  if (membership && semPlano) return <SemPlano membership={membership} />;
   if (wo === undefined) return <Centered>Carregando a ordem…</Centered>;
   return (
     <main className="mx-auto max-w-[148mm] bg-white p-6 text-black print:p-0">

@@ -31,6 +31,7 @@ import { AuthOpening, AuthRecovery } from "@/components/app/auth-boot";
 import { SignInScreen } from "@/components/app/sign-in-screen";
 import { CopilotLauncher } from "@/components/copilot/copilot-launcher";
 import { Button } from "@/components/ui/button";
+import { AvisoDoPlano, SemPlano } from "@/components/app/planos";
 import { PageSkeleton } from "@/components/app/page-skeleton";
 import { SectionTabs } from "@/components/app/section-tabs";
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -38,7 +39,7 @@ import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { useAuthBoot } from "@/hooks/use-auth-boot";
 import { useLinkLogin } from "@/hooks/use-link-login";
-import { selectBusiness, useCan, useMembership, useMyBusinesses } from "@/hooks/use-business";
+import { selectBusiness, useCan, useMembership, useMyBusinesses, useSemPlano } from "@/hooks/use-business";
 import { readAcquisition } from "@/lib/acquisition";
 import { errorMessage } from "@/lib/errors";
 import { hasFeature } from "@/convex/lib/features";
@@ -113,6 +114,9 @@ function AuthedShell({ title, subtitle, actions, noLauncher, children }: ShellPr
   const open = useRouteGate();
   const home = business ? homeHref(business) : "/";
   const hasLauncher = Boolean(business) && open && !noLauncher && launcherOn(pathname);
+  // Sem plano ativo, nada do app monta: as consultas dele seriam recusadas.
+  const semPlano = useSemPlano(membership);
+  if (membership && semPlano) return <SemPlano key={membership.business._id} membership={membership} />;
 
   return (
     <div className={cn("flex w-full max-w-full overflow-x-clip", fill ? "h-dvh overflow-hidden" : "min-h-screen")}>
@@ -202,6 +206,7 @@ function AuthedShell({ title, subtitle, actions, noLauncher, children }: ShellPr
           data-section={currentSection?.key}
           className={cn("min-w-0 flex-1 outline-none", fill && "flex min-h-0 flex-col")}
         >
+          {membership && <AvisoDoPlano membership={membership} />}
           {open && (
           <header
             className={cn(

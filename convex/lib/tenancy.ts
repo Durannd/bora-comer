@@ -14,6 +14,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id, TableNames } from "../_generated/dataModel";
 import { action, mutation, query, type ActionCtx, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { isDemoEmail } from "../../lib/demo-login";
+import { exigeAcesso } from "./acesso";
 
 import { deniedMessage, rolesWith, type Capability, type Role } from "./permissions";
 export type { Role };
@@ -78,12 +79,19 @@ export async function membershipOf(ctx: DbCtx, userId: Id<"users">, businessId: 
   return { userId, role: membership.role, businessId, business };
 }
 
-/** Exige login + membership no negócio (e um dos papéis, se informado). */
-export async function requireMember(ctx: DbCtx, businessId: Id<"businesses">, roles?: Role[], perm?: Capability): Promise<Tenant> {
+/** Exige login + membership no negócio (e um dos papéis, se informado) + plano ativo, salvo `semPlano`. */
+export async function requireMember(
+  ctx: DbCtx,
+  businessId: Id<"businesses">,
+  roles?: Role[],
+  perm?: Capability,
+  semPlano = false,
+): Promise<Tenant> {
   const userId = await requireUser(ctx);
   const tenant = await membershipOf(ctx, userId, businessId);
   if (!tenant) throw new ConvexError(NO_ACCESS);
   requireRole(tenant, roles, perm);
+  if (!semPlano) exigeAcesso(tenant.business);
   return tenant;
 }
 
@@ -129,7 +137,7 @@ export async function requireOwnedOptional<T extends TenantTable>(
   return id === undefined ? undefined : requireOwned(ctx, table, id, tenant);
 }
 
-/** Carrega um documento do tenant e exige membership no negócio dele. */
+/** Carrega um documento do tenant e exige membership no negócio dele, com plano ativo. */
 export async function requireDocAccess<T extends TenantTable>(
   ctx: DbCtx,
   table: T,
@@ -145,26 +153,29 @@ export async function requireDocAccess<T extends TenantTable>(
   const tenant = await membershipOf(ctx, userId, (doc as unknown as { businessId: Id<"businesses"> }).businessId);
   if (!tenant) throw new ConvexError(NOT_FOUND);
   requireRole(tenant, roles, perm);
+  exigeAcesso(tenant.business);
   return { doc: doc as Doc<T>, tenant };
 }
 
 /** `perm`: capacidade exigida (preferível); `roles`: lista explícita de papéis (legado). */
 type Extra = { roles?: Role[]; perm?: Capability };
+/** `semPlano`: funciona sem plano ativo. Só para o próprio plano e para a pessoa tirar as contas dela daqui. */
+type TenantExtra = Extra & { semPlano?: boolean };
 
 // ---------- Wrappers por businessId ----------
 
 export const tenantQuery = customQuery(query, {
   args: { businessId: v.id("businesses") },
-  input: async (ctx, { businessId }, extra: Extra) => {
-    const tenant = await requireMember(ctx, businessId, extra.roles, extra.perm);
+  input: async (ctx, { businessId }, extra: TenantExtra) => {
+    const tenant = await requireMember(ctx, businessId, extra.roles, extra.perm, extra.semPlano);
     return { ctx: { tenant }, args: { businessId } };
   },
 });
 
 export const tenantMutation = customMutation(mutation, {
   args: { businessId: v.id("businesses") },
-  input: async (ctx, { businessId }, extra: Extra) => {
-    const tenant = await requireMember(ctx, businessId, extra.roles, extra.perm);
+  input: async (ctx, { businessId }, extra: TenantExtra) => {
+    const tenant = await requireMember(ctx, businessId, extra.roles, extra.perm, extra.semPlano);
     return { ctx: { tenant }, args: { businessId } };
   },
 });

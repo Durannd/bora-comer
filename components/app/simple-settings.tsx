@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { AlertSettings } from "@/components/app/alert-settings";
 import { ChannelSettings } from "@/components/app/channel-settings";
 import { OperationsSection } from "@/components/app/operations-section";
+import { PlanoSection } from "@/components/app/planos";
 import { RoleNote } from "@/components/app/role-note";
 import { Section } from "@/components/app/ui-bits";
 import {
@@ -46,6 +47,7 @@ export function SimpleSettings({ business, profile }: { business: Doc<"businesse
       <div id="alertas" className="scroll-mt-20 max-md:[&_button:not([role=switch])]:min-h-11 max-md:[&_select]:min-h-11">
         <AlertSettings business={business} />
       </div>
+      <PlanoSection />
       <SignOut />
     </div>
   );

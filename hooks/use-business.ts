@@ -3,7 +3,8 @@
 import { hasFeature, type Feature } from "@/convex/lib/features";
 import { can as ROLE_CAN } from "@/convex/lib/permissions";
 import { useConvexAuth, useQuery } from "convex/react";
-import { createContext, createElement, useContext, useSyncExternalStore, type ReactNode } from "react";
+import type { FunctionReturnType } from "convex/server";
+import { createContext, createElement, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 
@@ -40,7 +41,24 @@ export function selectBusiness(id: Id<"businesses"> | null) {
   for (const l of listeners) l();
 }
 
-export type Membership = { business: Doc<"businesses">; role: import("@/convex/lib/permissions").Role };
+export type Membership = FunctionReturnType<typeof api.tenancy.myBusinesses>[number];
+
+/** O escolhido neste navegador; sem escolha, o primeiro com plano ativo. */
+const pick = (list: Membership[], selected: string | null) =>
+  list.find((m) => m.business._id === selected) ?? list.find((m) => m.acesso.liberado) ?? list[0];
+
+/** Negócio sem plano ativo: nenhuma consulta dele pode montar (o servidor recusa). Vira sozinho na hora do vencimento. */
+export function useSemPlano(m: Membership | null | undefined): boolean {
+  const fim = m?.acesso.exige ? m.acesso.ate : null;
+  const [venceu, setVenceu] = useState<number | null>(null);
+  useEffect(() => {
+    if (fim === null) return;
+    const espera = Math.min(Math.max(fim - Date.now(), 0), 2 ** 31 - 1);
+    const timer = setTimeout(() => Date.now() >= fim && setVenceu(fim), espera);
+    return () => clearTimeout(timer);
+  }, [fim]);
+  return Boolean(m && (!m.acesso.liberado || (fim !== null && venceu === fim)));
+}
 
 // A assinatura mora no layout raiz (BusinessProvider): cada página monta o próprio AppShell, e sem
 // isso a lista voltava a `undefined` a cada troca de rota (cartão "Cliente", nome no topo e o botão
@@ -57,7 +75,8 @@ function useBusinessesQuery(): Membership[] | undefined {
 export function BusinessProvider({ children }: { children: ReactNode }) {
   const list = useBusinessesQuery();
   const selected = useSyncExternalStore(subscribe, readSelected, () => null);
-  const active = list?.length ? (list.find((m) => m.business._id === selected) ?? list[0]) : undefined;
+  const chosen = list?.length ? pick(list, selected) : undefined;
+  const active = useSemPlano(chosen) ? undefined : chosen;
   // Contagem de alertas (badge da Escuta) e execuções recentes (botão "Atualizar análise"): mantidas
   // assinadas aqui para o shell remontado já nascer com o valor em cache.
   useQuery(api.alerts.open, active ? { businessId: active.business._id } : "skip");
@@ -79,7 +98,7 @@ export function useMembership(): Membership | null | undefined {
   const selected = useSyncExternalStore(subscribe, readSelected, () => null);
   if (list === undefined) return undefined;
   if (!list.length) return null;
-  return list.find((m) => m.business._id === selected) ?? list[0];
+  return pick(list, selected);
 }
 
 /** Negócio ativo. */

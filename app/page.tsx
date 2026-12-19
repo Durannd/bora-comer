@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { HomeGate } from "@/components/app/home-gate";
 import { Landing } from "@/components/app/landing";
-import { CONTENT_UPDATED_AT, FAQ, LINKS, ONE_LINER, PLANS, SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from "@/lib/site";
+import { ORDEM_PLANOS, PLANOS } from "@/convex/lib/planos";
+import { CONTENT_UPDATED_AT, FAQ, LINKS, ONE_LINER, SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: { absolute: SITE_TITLE },
@@ -32,10 +33,13 @@ const JSON_LD = [
     inLanguage: "pt-BR",
     audience: { "@type": "BusinessAudience", audienceType: "Pequenos negócios locais" },
     publisher: { "@id": `${SITE_URL}/#organizacao` },
-    offers: [
-      { "@type": "Offer", name: "Piloto", price: 0, priceCurrency: "BRL" },
-      ...PLANS.map((p) => ({ "@type": "Offer", name: `${p.name} (previsto)`, price: p.price, priceCurrency: "BRL", description: p.unit })),
-    ],
+    offers: ORDEM_PLANOS.map((p) => ({
+      "@type": "Offer",
+      name: PLANOS[p].nome,
+      price: PLANOS[p].precoMes,
+      priceCurrency: "BRL",
+      description: "por mês",
+    })),
   },
   {
     "@type": "Organization",

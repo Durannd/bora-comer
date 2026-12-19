@@ -2,6 +2,7 @@
 import { ConvexError } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { exigeAcesso, exigePlano } from "./acesso";
 import { safeEqual } from "./clicks";
 
 const today = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10); // dia em Brasília
@@ -16,10 +17,11 @@ export function dailyLimit(isDemo: boolean): number {
   return Number.isFinite(n) && n >= 0 ? n : isDemo ? 150 : 300;
 }
 
-/** Confere se cabem `units` no orçamento do dia, sem cobrar. Lança erro amigável quando não cabem. */
+/** Confere o plano e se cabem `units` no orçamento do dia, sem cobrar. Lança erro amigável quando não dá. */
 export async function assertBudget(ctx: MutationCtx, businessId: Id<"businesses">, units: number) {
   const business = await ctx.db.get(businessId);
   if (!business) throw new ConvexError("Negócio não encontrado.");
+  exigeAcesso(business);
   const limit = dailyLimit(Boolean(business.isDemo));
   const day = today();
   const row = await ctx.db
@@ -153,6 +155,8 @@ export const ONBOARDING_USER_DAILY_UNITS = 30;
 
 /** Consome o orçamento da pessoa (ainda sem negócio). Mesmo dia de Brasília da tabela `usage`. */
 export async function consumeUserBudget(ctx: MutationCtx, userId: Id<"users">, units: number): Promise<void> {
+  // Sem negócio não há plano: com a trava ligada, ninguém gasta IA antes de escolher um.
+  if (exigePlano()) throw new ConvexError("Primeiro diga o nome do negócio e escolha um plano.");
   const day = today();
   const row = await ctx.db
     .query("usage")

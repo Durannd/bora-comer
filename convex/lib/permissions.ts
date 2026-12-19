@@ -29,7 +29,8 @@ export type Capability =
   | "catalogo_editar"
   | "coleta_rodar"
   | "integracoes_gerir"
-  | "membros_gerir";
+  | "membros_gerir"
+  | "plano_gerir";
 
 export const ROLES: Role[] = ["dono", "equipe", "marketing", "atendimento", "operacao", "leitura", "convidado"];
 /** Papéis que o dono pode atribuir na tela de Equipe (convidado é só da demo legada). */
@@ -62,11 +63,12 @@ const ALL: Capability[] = [
   "coleta_rodar",
   "integracoes_gerir",
   "membros_gerir",
+  "plano_gerir",
 ];
 
 export const ROLE_CAPABILITIES: Record<Role, ReadonlySet<Capability>> = {
   dono: new Set(ALL),
-  equipe: new Set(ALL.filter((c) => c !== "integracoes_gerir" && c !== "membros_gerir")),
+  equipe: new Set(ALL.filter((c) => c !== "integracoes_gerir" && c !== "membros_gerir" && c !== "plano_gerir")),
   marketing: new Set<Capability>([
     "dados_ver",
     "copiloto_usar",
@@ -119,6 +121,7 @@ export const CAPABILITY_LABEL: Record<Capability, string> = {
   coleta_rodar: "coletar avaliações das fontes",
   integracoes_gerir: "gerenciar chaves e conexões",
   membros_gerir: "gerenciar a equipe",
+  plano_gerir: "cuidar do plano",
 };
 
 /** Mensagem de recusa (pt-BR) quando falta a capacidade. */

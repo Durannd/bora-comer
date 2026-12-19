@@ -8,6 +8,7 @@ import { internalAction, internalMutation, internalQuery, mutation, query } from
 import { DEMO_SLUG } from "./businesses";
 import { isDemoUser, membershipOf, requireDocAccess, requireMember, requireUser, type Role, type TenantTable } from "./lib/tenancy";
 import type { Capability } from "./lib/permissions";
+import { exigePlano, resumoAcesso } from "./lib/acesso";
 import { DUPLICATE_WINDOW_MS, isDemoBrand, recentDuplicate, sanitizeTone } from "./lib/onboardingProfile";
 import { roleValidator } from "./schema";
 import { seedDemo } from "./seed";
@@ -39,7 +40,7 @@ export const me = query({
     if (!userId) return null;
     const user = await ctx.db.get(userId);
     if (!user) return null;
-    return { userId, email: user.email ?? null, isAnonymous: Boolean(user.isAnonymous), isDemo: isDemoUser(user) };
+    return { userId, email: user.email ?? null, isAnonymous: Boolean(user.isAnonymous), isDemo: isDemoUser(user), exigePlano: exigePlano() };
   },
 });
 
@@ -53,11 +54,11 @@ export const myBusinesses = query({
       .query("memberships")
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .collect();
-    const out: Array<{ business: Doc<"businesses">; role: Role }> = [];
+    const out: Array<{ business: Doc<"businesses">; role: Role; acesso: ReturnType<typeof resumoAcesso> }> = [];
     for (const m of memberships) {
       // membershipOf aplica a regra demo ↔ sessão anônima.
       const tenant = await membershipOf(ctx, userId, m.businessId);
-      if (tenant) out.push({ business: tenant.business, role: tenant.role });
+      if (tenant) out.push({ business: tenant.business, role: tenant.role, acesso: resumoAcesso(tenant.business) });
     }
     return out.sort((a, b) => a.business.name.localeCompare(b.business.name, "pt-BR"));
   },

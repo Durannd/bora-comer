@@ -43,6 +43,8 @@ const take = v.object({
 });
 
 // Papéis: ver convex/lib/permissions.ts (capacidades de cada um).
+export const planoValidator = v.union(v.literal("basico"), v.literal("premium"));
+
 export const roleValidator = v.union(
   v.literal("dono"),
   v.literal("equipe"),
@@ -142,6 +144,8 @@ export default defineSchema({
     autoPublish: v.optional(v.boolean()),
     // Tenant da demo pública (só sessões anônimas entram; recriado por seed.resetDemo).
     isDemo: v.optional(v.boolean()),
+    // Acesso pago ou de teste: períodos em ordem, cada um começa quando o anterior termina (lib/acesso). Sem campo = nunca teve.
+    acesso: v.optional(v.array(v.object({ plano: planoValidator, ate: v.number() }))),
     createdBy: v.optional(v.id("users")),
     createdAt: v.optional(v.number()),
     // Página pública /n/<publicSlug> (GEO/AEO): slug gerado do nome, único; só aparece com publicPageActive.
@@ -703,6 +707,38 @@ export default defineSchema({
     .index("by_day_shard", ["day", "shard"])
     .index("by_business_day", ["businessId", "day"])
     .index("by_user_day", ["userId", "day"]),
+
+  // Códigos de acesso (convex/acesso.ts). Só o SHA-256 do código fica no banco; `final` ajuda a reconhecer qual é.
+  accessCodes: defineTable({
+    hash: v.string(),
+    final: v.string(),
+    plano: planoValidator,
+    dias: v.number(),
+    maxUsos: v.number(),
+    usos: v.number(),
+    validoAte: v.number(),
+    ativo: v.boolean(),
+    nota: v.optional(v.string()),
+    criadoEm: v.number(),
+  }).index("by_hash", ["hash"]),
+
+  // Histórico de todo acesso dado: código resgatado (com quem resgatou), liberação manual e cortesia.
+  accessGrants: defineTable({
+    businessId: v.id("businesses"),
+    plano: planoValidator,
+    dias: v.number(),
+    via: v.union(v.literal("codigo"), v.literal("manual"), v.literal("cortesia")),
+    codeId: v.optional(v.id("accessCodes")),
+    userId: v.optional(v.id("users")),
+    nota: v.optional(v.string()),
+    at: v.number(),
+  })
+    .index("by_business", ["businessId", "at"])
+    .index("by_code_business", ["codeId", "businessId"])
+    .index("by_code_user", ["codeId", "userId"]),
+
+  // Códigos errados por pessoa: limita tentativa de adivinhação.
+  accessAttempts: defineTable({ userId: v.id("users"), at: v.number() }).index("by_user", ["userId", "at"]),
 
   reports: defineTable({
     businessId: v.id("businesses"),

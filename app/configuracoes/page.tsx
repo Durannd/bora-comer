@@ -12,6 +12,7 @@ import { AutonomySettings } from "@/components/app/autonomy-settings";
 import { ChannelSettings } from "@/components/app/channel-settings";
 import { KnowledgeSection } from "@/components/app/knowledge-section";
 import { OperationsSection } from "@/components/app/operations-section";
+import { PlanoSection } from "@/components/app/planos";
 import { ProfileTalkSettings } from "@/components/app/profile-talk-settings";
 import { RoleNote } from "@/components/app/role-note";
 import { SimpleSettings } from "@/components/app/simple-settings";
@@ -173,6 +174,8 @@ function Config({ business }: { business: Doc<"businesses"> }) {
         <Block id="alertas" title="Alertas e notificações" hint="Quando avisar você e de quanto em quanto tempo buscar avaliações novas.">
           <AlertSettings business={business} />
         </Block>
+
+        <PlanoSection />
       </div>
     </div>
   );

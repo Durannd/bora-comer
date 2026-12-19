@@ -6,6 +6,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { applyVideoRender, VIDEO_LOCKED, videoOpen } from "./posts";
+import { temAcesso } from "./lib/acesso";
 import { consumeBudget } from "./lib/protect";
 import { membershipOf, visibleToViewer } from "./lib/tenancy";
 
@@ -30,7 +31,7 @@ async function resolve(ctx: QueryCtx | MutationCtx, token: string) {
   if (!link || link.expiresAt < Date.now()) return null;
   const post = await ctx.db.get(link.postId);
   const tenant = await membershipOf(ctx, link.userId, link.businessId);
-  if (!post || !tenant || post.businessId !== link.businessId || !visibleToViewer(post.createdByUserId, link.userId)) return null;
+  if (!post || !tenant || !temAcesso(tenant.business) || post.businessId !== link.businessId || !visibleToViewer(post.createdByUserId, link.userId)) return null;
   return { link, post, tenant };
 }
 

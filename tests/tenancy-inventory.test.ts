@@ -132,6 +132,9 @@ const CLASSIFICATION: Record<string, Access> = {
   "onboarding.interpret": "authed",
   "onboarding.profileOf": "read",
   "onboarding.saveProfile": "negocio_editar",
+  // Plano do negócio: só o dono; as duas funcionam sem plano ativo (senão ninguém sairia do bloqueio).
+  "acesso.resgatar": "plano_gerir",
+  "acesso.instagramConectado": "integracoes_gerir",
   "actions.list": "read",
   "firstPost.createFromPhoto": "conteudo_criar",
   "firstPost.requestChange": "conteudo_criar",
@@ -413,6 +416,14 @@ describe("inventário multi-tenant das funções públicas", () => {
     const known = new Set(Object.values(ROLE_CAPABILITIES).flatMap((set) => [...set]));
     const unknown = found.filter((f) => f.perm && !known.has(f.perm as Capability)).map((f) => `${f.key}: ${f.perm}`);
     expect(unknown).toEqual([]);
+  });
+
+  it("só o plano e o desconectar funcionam sem plano ativo", () => {
+    const livres = files(ROOT).flatMap((file) => {
+      const src = readFileSync(file, "utf8");
+      return [...src.matchAll(/semPlano: true/g)].map((m) => [...src.slice(0, m.index).matchAll(/export const (\w+) = /g)].at(-1)![1]);
+    });
+    expect(livres.sort()).toEqual(["disconnect", "instagramConectado", "resgatar"]);
   });
 
   it("authedAction com businessId opcional confere o papel antes de tudo (onboarding conversado)", () => {

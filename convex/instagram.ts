@@ -5,6 +5,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
 import { hasInstagram, instagramCreds, type Rows } from "./ingest/credentials";
+import { temAcesso } from "./lib/acesso";
 import { fetchJson } from "./ingest/http";
 import {
   ACCOUNT_METRICS,
@@ -91,6 +92,7 @@ export const syncAll = internalMutation({
   handler: async (ctx) => {
     let i = 0;
     for (const b of await ctx.db.query("businesses").collect()) {
+      if (!temAcesso(b)) continue;
       const rows = await ctx.db
         .query("integrations")
         .withIndex("by_business", (q) => q.eq("businessId", b._id))

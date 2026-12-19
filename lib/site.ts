@@ -32,13 +32,10 @@ export const LEGAL = {
   answerDays: 15,
 } as const;
 
-/**
- * Quem quer assinar fala com a equipe por aqui: ainda não há cobrança no site. É o contato público que já existe;
- * para usar outro (WhatsApp de vendas, por exemplo), troque só estas duas linhas.
- */
+/** Quem quer assinar fala com a equipe por aqui: ainda não há cobrança no site. */
 export const PLAN_CONTACT = {
-  label: LEGAL.contactLabel,
-  href: `${LEGAL.contactHref}?subject=${encodeURIComponent("Quero assinar o Ravi")}`,
+  label: "ricaelmenezesgc@gmail.com",
+  href: `mailto:ricaelmenezesgc@gmail.com?subject=${encodeURIComponent("Quero assinar o Ravi")}`,
 } as const;
 
 export const FAQ: { q: string; a: string }[] = [

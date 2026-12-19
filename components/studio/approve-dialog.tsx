@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { api } from "@/convex/_generated/api";
 import { brtHour, formatWhenBr, parseWhenPtBr, whenRetryText, MAX_AHEAD_MS, MIN_LEAD_MS } from "@/convex/lib/schedule";
 import { nextOpenDay, openingHoursNote } from "@/convex/lib/copilot";
+import { StoryChoice, useStoryChoice } from "./story-choice";
 import { PostDownloadMenu } from "./post-download-menu";
 import type { PostActions } from "./use-post-actions";
 
@@ -79,9 +80,14 @@ export function ApproveDialog({
     else problem = whenRetryText(parsed).replace(/\*/g, "");
   }
 
+  // O story depende da hora do post: a da escolha que está na tela ou, antes dela, a sugerida.
+  const picking = step.kind === "confirmar" ? step.quando : (chosen?.quando ?? "sugerido");
+  const postAt = picking === "agora" ? now : picking === "sugerido" ? (options?.suggestedAt ?? now) : picking;
+  const story = useStoryChoice(rescheduling ? null : options?.story, postAt, now);
+
   const confirm = async (quando: "agora" | "sugerido" | number) => {
     if (rescheduling && typeof quando === "number") await a.reschedule(quando);
-    else await a.approve(quando);
+    else await a.approve(quando, story.on);
     close(false);
   };
 
@@ -130,7 +136,10 @@ export function ApproveDialog({
               variant="outline"
               className="justify-start"
               disabled={busy}
-              onClick={() => setStep({ kind: "confirmar", quando: "agora", label: "Publicar agora" })}
+              onClick={() => {
+                setNow(Date.now());
+                setStep({ kind: "confirmar", quando: "agora", label: "Publicar agora" });
+              }}
             >
               <Send /> Publicar agora
             </Button>
@@ -215,6 +224,7 @@ export function ApproveDialog({
             </DialogFooter>
           </div>
         )}
+        {!rescheduling && <StoryChoice a={a} choice={story} disabled={busy} />}
       </DialogContent>
     </Dialog>
   );

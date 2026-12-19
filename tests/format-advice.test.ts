@@ -38,7 +38,7 @@ describe("recommendFormat (S1)", () => {
     expect(r.motivos.join(" ")).not.toMatch(/stor/i);
     const text = suggestionText(r, { formato: "story", tema: "story do smash" });
     expect(text).toMatch(/Um carrossel de “smash” costuma/);
-    expect(text).toMatch(/^Faço sim! Story eu ainda não publico por aqui/);
+    expect(text).toMatch(/^Faço sim! Story sozinho eu ainda não faço/);
     expect(text).toMatch(/Qual prefere\?$/);
     expect(choiceButtons({ pedido: "story", recomendado: r.recomendado })).toEqual(["Fazer carrossel", "Manter story"]);
   });

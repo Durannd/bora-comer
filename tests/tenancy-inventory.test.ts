@@ -207,6 +207,8 @@ const CLASSIFICATION: Record<string, Access> = {
   "impact.workSaved": "read",
   "instagram.latest": "read",
   "instagram.setAutoPublish": "conteudo_publicar",
+  "stories.setEnabled": "conteudo_publicar",
+  "stories.dismiss": "conteudo_publicar",
   "instagram.syncNow": "coleta_rodar",
   "parcerias.list": "read",
   "parcerias.dismiss": "conteudo_criar",

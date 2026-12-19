@@ -92,7 +92,8 @@ export function usePostActions(post: PostRow, { ig, handle, brandKit }: { ig: Ig
     }
   }
 
-  const approve = (quando: "agora" | "sugerido" | number) =>
+  /** `story`: a tela mostrou que sai também um story e a pessoa deixou ligado. */
+  const approve = (quando: "agora" | "sugerido" | number, story = false) =>
     run(
       async () => {
         if (dirty) await updateDraft({ postId: post._id, caption });
@@ -115,7 +116,7 @@ export function usePostActions(post: PostRow, { ig, handle, brandKit }: { ig: Ig
             toast.warning(handoff ? "Não consegui montar as imagens agora. Tente pelo botão Baixar." : "Imagens dos slides não geradas (só importa ao publicar no Instagram real).");
           }
         }
-        const result = await approveMut({ postId: post._id, quando });
+        const result = await approveMut({ postId: post._id, quando, story });
         const text = `${result.charAt(0).toUpperCase()}${result.slice(1).replace(/; eu aviso aqui[^;]*$/, "")}`;
         // L16: agendou com um clique? Dá para desfazer por alguns segundos (volta para "esperando você").
         if (handoff) toast.success("Pronto! Guarde a foto, copie o texto e poste no seu Instagram.", { duration: 8000 });

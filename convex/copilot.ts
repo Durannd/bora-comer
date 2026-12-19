@@ -182,6 +182,7 @@ import {
   businessHours,
   type ApprovalChoice,
 } from "./posts";
+import { storyOffer } from "./stories";
 import { SUGGESTIONS, suggestionsFor } from "./lib/suggestions";
 import { ASK_WHEN_TEXT, brtHour, formatWhenBr, MAX_AHEAD_MS, MIN_LEAD_MS, parseWhenPtBr, whenRetryText, type WhenResult } from "./lib/schedule";
 import { moveWorkOrder } from "./workOrders";
@@ -801,6 +802,23 @@ export function approvalChoiceOf(msg: Pick<Doc<"chatMessages">, "pendingAction" 
   };
 }
 
+/**
+ * O story no cartão de aprovação: o que ele diz e o argumento que vale na confirmação. `kept`: o cartão já foi mostrado
+ * (só repete o que ele dizia). `off`: o dono pediu sem story.
+ */
+async function storyPart(
+  ctx: Pick<QueryCtx, "db">,
+  post: Doc<"posts">,
+  at: number,
+  o: { kept?: boolean; off?: boolean },
+): Promise<{ text: string; args: { story?: true } }> {
+  if (o.kept !== undefined) return { text: "", args: o.kept ? { story: true } : {} };
+  const offer = o.off ? null : await storyOffer(ctx, post, at);
+  if (!offer) return { text: "", args: {} };
+  if (offer.decision.quando === "nao") return { text: offer.line, args: {} };
+  return { text: `${offer.line} Se não quiser, cancele e me diga "sem story".`, args: { story: true } };
+}
+
 export type ApprovalChoiceKind = "agora" | "sugerido" | "agendar";
 
 /**
@@ -920,11 +938,17 @@ export async function scheduleStepHandler(
   }
   const title = `“${short(post.title, 90)}”`;
   const tool = post.status === "aprovacao" ? "aprovar_post" : "reagendar_post";
-  const card = (args: Record<string, unknown>, label: string, content: string): ScheduleStep => ({
-    handled: true,
-    content,
-    pendingAction: { tool, args: JSON.stringify({ post_id: post._id, ...args }), label },
-  });
+  // O cartão das 3 opções já falava de story? Então este, com o horário escolhido, também fala.
+  const first = await ctx.db.get(flow.messageId);
+  const withStory = tool === "aprovar_post" && Boolean(first && actionsOf(first).some((a) => parseArgs(a.args).story === true));
+  const card = async (args: Record<string, unknown>, label: string, content: string, at: number): Promise<ScheduleStep> => {
+    const extra = withStory ? await storyPart(ctx, post, at, {}) : { text: "", args: {} };
+    return {
+      handled: true,
+      content: extra.text ? `${content}\n\n${extra.text}` : content,
+      pendingAction: { tool, args: JSON.stringify({ post_id: post._id, ...args, ...extra.args }), label: extra.text ? `${label}. ${extra.text}` : label },
+    };
+  };
   // QA 30/11 (M10): dia sem hora com a casa fechada vai para o próximo dia aberto; hora explícita fora do
   // funcionamento só ganha o aviso (o dono escolheu).
   const hours = when.kind === "at" ? await businessHours(ctx, post.businessId) : null;
@@ -940,7 +964,7 @@ export async function scheduleStepHandler(
     const closed = openingHoursNote(when.at, hours, movedFrom);
     const label = `${tool === "aprovar_post" ? "Aprovar e agendar" : "Reagendar"} ${title} para ${formatWhenBr(when.at)}${closed}`;
     const note = closed || (when.hasTime ? "" : " (usei a hora do horário sugerido; se quiser outra, é só dizer)");
-    return card({ quando: when.at }, label, `Agendar para ${formatWhenBr(when.at)}?${note}`);
+    return card({ quando: when.at }, label, `Agendar para ${formatWhenBr(when.at)}?${note}`, when.at);
   }
   if (when.kind === "sugerido" || (when.kind === "agora" && tool === "reagendar_post")) {
     await clear();
@@ -953,11 +977,12 @@ export async function scheduleStepHandler(
       { quando: "sugerido" },
       `Aprovar e agendar ${title} no horário sugerido (${formatWhenBr(slot.at)})`,
       `No horário sugerido, então: ${formatWhenBr(slot.at)}${slot.reason ? ` (${slot.reason})` : ""}. Confirma?`,
+      slot.at,
     );
   }
   if (when.kind === "agora") {
     await clear();
-    return card({ quando: "agora" }, `Aprovar e publicar AGORA ${title}`, "Publicar agora, então?");
+    return card({ quando: "agora" }, `Aprovar e publicar AGORA ${title}`, "Publicar agora, então?", now);
   }
   // Inválido ou não entendido (mesmo depois do modelo): pede de novo dizendo o porquê; o prazo renova.
   await ctx.db.patch(thread._id, { scheduleFlow: { ...flow, expiresAt: now + SCHEDULE_FLOW_MS } });
@@ -1008,7 +1033,7 @@ const AGENT_LABEL: Record<AgentName, string> = {
   vera: "Vera (visibilidade em IA)",
 };
 const isAgent = (a: string): a is AgentName => (AGENTS as readonly string[]).includes(a);
-/** Formato pedido no copiloto → formato do post (posts.format). Story ainda não existe: segue nos extras. */
+/** Formato pedido no copiloto → formato do post (posts.format). Story avulso ainda não existe: segue nos extras. */
 const FORMAT_OF: Record<string, "reel" | "carrossel" | "foto" | undefined> = { reel: "reel", carrossel: "carrossel", post: "foto" };
 /** S1: mídias PRONTAS que quem pediu enxerga, por tipo (o que a biblioteca permite fazer). */
 const libraryOf = (media: Array<Pick<Doc<"media">, "kind" | "status" | "excluded">>): Biblioteca => {
@@ -1418,7 +1443,7 @@ async function describeWrite(
         if (formato === "story") extras.format = comPersonagem ? "reel" : storyTarget(libraryOf(media));
         label +=
           formato === "story"
-            ? ` · story → ${extras.format === "reel" ? "Reel curto vertical, para compartilhar nos Stories" : "post de foto, para repostar nos Stories"}`
+            ? ` · story → ${extras.format === "reel" ? "Reel curto vertical" : "post de foto"}`
             : ` · ${formato === "post" ? "post de foto" : formato}`;
       }
       const fotos = (
@@ -1696,9 +1721,13 @@ async function describeWrite(
         if (await handoffOf(db, businessId))
           return { label: `Aprovar ${title}: eu te mando a foto e o texto para você postar`, args: { post_id: p._id, quando: "sugerido" }, type };
         let when = whenOf(args.quando, brtHour(slot.at));
+        // Na confirmação vale o que o cartão mostrou: cartão de antes do story continua sem story.
+        const story = (at: number) => storyPart({ db }, p, at, question === undefined ? { kept: args.story === true } : { off: truthy(args.sem_story) });
         if (!when) {
           const card = approvalChoiceCard(p, slot, renderOnApprove);
-          return { ...card, args: { ...card.args, ...renderArgs }, type };
+          const extra = await story(slot.at);
+          const other = extra.text ? " Se você mudar o horário do post, eu escolho a hora do story de novo." : "";
+          return { label: `${card.label}${extra.text ? `\n\n${extra.text}${other}` : ""}`, args: { ...card.args, ...renderArgs, ...extra.args }, type };
         }
         // "amanhã" sem hora: o horário sugerido daquele dia (mesmo critério do botão sugerido).
         // QA 30/11 (M10): dia sem hora em que a casa não abre vai para o próximo dia aberto (e o cartão diz).
@@ -1709,19 +1738,21 @@ async function describeWrite(
           if (day !== when.at) movedFrom = when.at;
           when = { ...when, at: (await suggestedOnDay({ db }, p, day)) ?? day };
         }
+        const extra = await story(when.kind === "at" ? when.at : when.kind === "agora" ? Date.now() : slot.at);
+        const more = extra.text ? `. ${extra.text}` : "";
         if (when.kind === "agora")
           // "Agora" nunca roda sozinho pela autonomia: o dono confirma com um toque.
-          return { label: `${verb} e publicar AGORA ${title}`, args: { post_id: p._id, quando: "agora", ...renderArgs }, type: null };
+          return { label: `${verb} e publicar AGORA ${title}${more}`, args: { post_id: p._id, quando: "agora", ...renderArgs, ...extra.args }, type: null };
         if (when.kind === "sugerido")
           return {
-            label: `${verb} e agendar ${title} no horário sugerido (${formatWhenBr(slot.at)})`,
-            args: { post_id: p._id, quando: "sugerido", ...renderArgs },
+            label: `${verb} e agendar ${title} no horário sugerido (${formatWhenBr(slot.at)})${more}`,
+            args: { post_id: p._id, quando: "sugerido", ...renderArgs, ...extra.args },
             type,
           };
         if (when.kind === "at")
           return {
-            label: `${verb} e agendar ${title} para ${formatWhenBr(when.at)}${openingHoursNote(when.at, hours, movedFrom) || (when.hasTime ? "" : " (a hora do horário sugerido)")}`,
-            args: { post_id: p._id, quando: when.at, ...renderArgs },
+            label: `${verb} e agendar ${title} para ${formatWhenBr(when.at)}${openingHoursNote(when.at, hours, movedFrom) || (when.hasTime ? "" : " (a hora do horário sugerido)")}${more}`,
+            args: { post_id: p._id, quando: when.at, ...renderArgs, ...extra.args },
             type,
           };
         return { erro: whenError(when) };
@@ -2321,7 +2352,7 @@ async function executeWrite(
       const post = (await ctx.db.get(args.post_id as Id<"posts">))!;
       const choice: ApprovalChoice = typeof args.quando === "number" || args.quando === "agora" ? args.quando : "sugerido";
       const business = await ctx.db.get(businessId);
-      const done = await approveWithChoice(ctx, post, choice, { threadId, channel: origin.channel }, business ? await publishIsSimulated(ctx, business) : true);
+      const done = await approveWithChoice(ctx, post, choice, { threadId, channel: origin.channel }, business ? await publishIsSimulated(ctx, business) : true, args.story === true);
       // Sem Instagram: a foto e o texto vão para quem aprovou, no canal dele.
       if ((await ctx.db.get(post._id))?.status === "aprovado" && isMessagingChannel(origin.channel)) {
         const to = origin.channel === "telegram" ? origin.telegramUserId : origin.phone;
@@ -2991,7 +3022,7 @@ function briefWithExtras(tema: string | undefined, extras: Record<string, unknow
   if (extras?.formatoPedido) notes.push(`formato pedido: ${String(extras.formatoPedido)}`);
   // S1: story vira Reel curto (até 15 s, vertical) ou post de foto para repostar nos Stories.
   if (extras?.formatoPedido === "story")
-    notes.push(extras.format === "reel" ? "story: Reel curto de até 15 s, vertical, para repostar nos Stories" : "story: post de foto para repostar nos Stories");
+    notes.push(extras.format === "reel" ? "story: Reel curto de até 15 s, vertical" : "story: post de foto");
   if (extras?.objetivo) notes.push(`objetivo: ${String(extras.objetivo)}`);
   if (extras?.fotosDescricao) notes.push(`usar as fotos: ${String(extras.fotosDescricao)}`);
   if (Array.isArray(extras?.mediaIds) && extras.mediaIds.length)
@@ -3903,6 +3934,8 @@ export const executeAuto = internalMutation({
     const type = checked.type ?? null;
     const mode = type ? (await businessAutonomy(ctx, tenant.businessId, type, { explicitOnly: true })).mode : "so_com_ok";
     if (!canAutoExecute(tool, type, () => mode)) return { ok: false, message: "essa ação precisa da confirmação do dono" };
+    // Feito sozinho, sem cartão: ninguém viu que sairia também um story, então ele não sai.
+    if (tool === "aprovar_post") delete checked.args.story;
     try {
       const message = await executeWrite(ctx, tenant.businessId, tenant.role, tool, checked.args, tenant.userId, thread._id, {
         channel: channelOf(msg, thread),
@@ -4719,6 +4752,7 @@ async function runReadTool(
         video_gerado: p.format === "reel" ? p.render.status === "pronto" : null,
         bloqueio: p.publishBlock?.reason ?? null,
         publicado_em: iso(p.publishedAt),
+        ...(p.story && p.status !== "aprovacao" ? { story: { estado: p.story.status, quando: iso(p.story.publishedAt ?? p.story.at), motivo: p.story.motivo ?? null } } : {}),
         ...(neverWentOut(p) ? { aviso: NOT_ON_INSTAGRAM } : {}),
         metricas: p.metrics ?? null,
       };

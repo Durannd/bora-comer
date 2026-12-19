@@ -52,6 +52,7 @@ import { aspectValidator, LIMITS, normalizeSlides, parseHashtags, slideValidator
 import { lookIdValidator, postLookValidator } from "./lib/lookTypes";
 import { LOOKS, restyleSlides, slidesLook, type LookId } from "./lib/looks";
 import { markMediaUsed, publicMediaUrl } from "./media";
+import { storyContext } from "./stories";
 import { hasGemini } from "./lib/gemini";
 import { judgeWithGemini } from "./lib/promiseJudge";
 import { can } from "./lib/permissions";
@@ -500,6 +501,9 @@ async function slotForCitedDay(ctx: Pick<QueryCtx, "db">, post: Doc<"posts">, at
   return alt !== null && (!post.deadline || alt <= post.deadline) ? alt : at;
 }
 
+/** Quando o post sai se for aprovado no horário sugerido. */
+export const approvalSlot = async (ctx: Pick<QueryCtx, "db">, post: Doc<"posts">) => slotForCitedDay(ctx, post, (await suggestedSlot(ctx, post)).at);
+
 /** Aviso "cita sábado, mas o post sai numa segunda" no motivo do post, refeito a cada mudança de horário. */
 async function syncDayWarning(ctx: MutationCtx, postId: Id<"posts">, at: number): Promise<string> {
   const post = await ctx.db.get(postId);
@@ -531,7 +535,8 @@ export type OwnerChoiceTarget = { threadId?: Id<"chatThreads">; channel?: "web" 
 export async function approvePost(
   ctx: MutationCtx,
   post: Doc<"posts">,
-  opts: { at?: number; now?: boolean; owner?: OwnerChoiceTarget } = {},
+  /** `story`: o dono viu que sai também um story e aprovou junto. Sem isto, o post nunca ganha story. */
+  opts: { at?: number; now?: boolean; owner?: OwnerChoiceTarget; story?: boolean } = {},
 ): Promise<{ scheduledFor: number }> {
   const postId = post._id;
   // Idempotente: um segundo clique em "Aprovar" não agenda outra publicação.
@@ -543,6 +548,7 @@ export async function approvePost(
   // Negócio real sem Instagram: nada é publicado nem simulado; o post fica pronto para o dono guardar.
   const handoff = Boolean(business && (await needsHandoff(ctx, business)));
   const scheduledFor = opts.now ? Date.now() : (opts.at ?? (await slotForCitedDay(ctx, post, (await suggestedSlot(ctx, post)).at)));
+  const story = Boolean(opts.story && !handoff && (await storyContext(ctx, post, business)));
   // S-03: congela o tema/marca da casa de agora; mudar a identidade depois não muda o aprovado.
   await freezeBrandOnApprove(ctx, post);
   await ctx.db.patch(postId, {
@@ -550,6 +556,7 @@ export async function approvePost(
     approvedAt: Date.now(),
     scheduledFor,
     publishBlock: undefined,
+    story: story ? { status: "aprovado" } : undefined,
     ...(opts.owner ? { ownerChoice: { at: scheduledFor, ...opts.owner } } : {}),
   });
   await syncDayWarning(ctx, postId, scheduledFor);
@@ -625,6 +632,8 @@ export async function approveWithChoice(
   choice: ApprovalChoice,
   owner: OwnerChoiceTarget,
   simulated: boolean,
+  /** O dono viu que sai também um story. Vale só para quem está aprovando agora. */
+  story = false,
 ): Promise<string> {
   if (typeof choice === "number" && (choice < Date.now() + MIN_LEAD_MS || choice > Date.now() + MAX_AHEAD_MS))
     throw new ConvexError("Escolha um horário entre daqui a 5 minutos e os próximos 60 dias.");
@@ -649,10 +658,10 @@ export async function approveWithChoice(
     }
     if (choice === "agora") {
       const pace = await publishPaceNote(ctx, post);
-      await approvePost(ctx, post, { now: true, owner });
+      await approvePost(ctx, post, { now: true, owner, story });
       return `aprovado e ${nowText}${pace}${dayNote(weekdayText(post, Date.now()))}`;
     }
-    const { scheduledFor } = await approvePost(ctx, post, { ...(typeof choice === "number" ? { at: choice } : {}), owner });
+    const { scheduledFor } = await approvePost(ctx, post, { ...(typeof choice === "number" ? { at: choice } : {}), owner, story });
     // M10: horário escolhido pelo dono com a casa fechada não é bloqueado, mas o retorno avisa.
     const note = typeof choice === "number" ? openingHoursNote(scheduledFor, await businessHours(ctx, post.businessId)) : "";
     return `aprovado e agendado para ${formatWhenBr(scheduledFor)}${note}${dayNote(weekdayText(post, scheduledFor))}; eu aviso aqui quando sair`;
@@ -697,7 +706,7 @@ export const approvalOptions = postQuery({
     // QA2 P-07: texto que fala de um dia ("Sábado pede…") sugere o horário daquele dia (o mesmo do approvePost).
     const at = await slotForCitedDay(ctx, ctx.doc, slot.at);
     const reason = at !== slot.at ? "o texto fala desse dia" : (slot.reason ?? null);
-    return { suggestedAt: at, reason, label: formatWhenBr(at), status: ctx.doc.status, hours };
+    return { suggestedAt: at, reason, label: formatWhenBr(at), status: ctx.doc.status, hours, story: await storyContext(ctx, ctx.doc, ctx.tenant.business) };
   },
 });
 
@@ -707,10 +716,11 @@ export const approvalOptions = postQuery({
  */
 export const approveWith = postMutation({
   perm: "conteudo_publicar",
-  args: { quando: v.union(v.literal("agora"), v.literal("sugerido"), v.number()) },
-  handler: async (ctx, { quando }) => {
+  // `story`: a tela mostrou que sai também um story e a pessoa deixou marcado.
+  args: { quando: v.union(v.literal("agora"), v.literal("sugerido"), v.number()), story: v.optional(v.boolean()) },
+  handler: async (ctx, { quando, story }) => {
     assertPostVisible(ctx);
-    return approveWithChoice(ctx, ctx.doc, quando, { channel: "web" }, await publishIsSimulated(ctx, ctx.tenant.business));
+    return approveWithChoice(ctx, ctx.doc, quando, { channel: "web" }, await publishIsSimulated(ctx, ctx.tenant.business), story);
   },
 });
 
@@ -1015,6 +1025,11 @@ export const patchInternal = internalMutation({
   handler: async (ctx, { postId, ...patch }) => {
     const clean = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
     await ctx.db.patch(postId, clean);
+    // O post acabou de sair de verdade: o story aprovado junto segue o próprio caminho, sem mexer mais neste.
+    if (patch.status === "publicado" && patch.publishMode === "instagram") {
+      const post = await ctx.db.get(postId);
+      if (post?.story?.status === "aprovado") await ctx.scheduler.runAfter(0, internal.stories.plan, { postId });
+    }
   },
 });
 
@@ -1134,7 +1149,7 @@ export const publishContext = internalQuery({
 
 type GraphResult = { id?: string; error?: { message: string } };
 
-async function graphPost(base: string, path: string, body: Record<string, unknown>, token: string): Promise<string> {
+export async function graphPost(base: string, path: string, body: Record<string, unknown>, token: string): Promise<string> {
   const res = await fetchJson<GraphResult>(
     `${base}/${path}`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, access_token: token }) },
@@ -1146,7 +1161,7 @@ async function graphPost(base: string, path: string, body: Record<string, unknow
 }
 
 /** Espera o container ficar FINISHED (vídeo demora; imagem costuma ser imediata). */
-async function waitContainer(base: string, id: string, token: string, tries: number, delayMs: number) {
+export async function waitContainer(base: string, id: string, token: string, tries: number, delayMs: number) {
   for (let i = 0; i < tries; i++) {
     const st = await fetchJson<{ status_code?: string }>(
       `${base}/${id}?${new URLSearchParams({ fields: "status_code", access_token: token })}`,

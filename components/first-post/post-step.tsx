@@ -1,6 +1,6 @@
 "use client";
 
-import { useAction, useMutation } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { CheckCircle2, Copy, Loader2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { deliver } from "@/components/studio/post-download-menu";
@@ -9,6 +9,7 @@ import type { PostRow } from "@/components/studio/post-meta";
 import { isPromiseBlockedPost } from "@/components/studio/promise-block-actions";
 import { renderAndUploadSlides } from "@/components/studio/publish-slides";
 import { renderSlide } from "@/components/studio/render-slide";
+import { StoryChoice, useStoryChoice } from "@/components/studio/story-choice";
 import { usePostActions, type PostActions } from "@/components/studio/use-post-actions";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
@@ -38,11 +39,15 @@ export function PostStep({ business, post, instagramConnected, onConnectInstagra
   const approve = useMutation(api.posts.approveWith);
   const prepare = usePrepareImages(a);
   const [view, setView] = useState<View>("ver");
+  const [now, setNow] = useState(() => Date.now());
+  const options = useQuery(api.posts.approvalOptions, instagramConnected && view === "postar" ? { postId: post._id } : "skip");
+  const story = useStoryChoice(options?.story, now, now);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const goTo = (next: View) => {
     setError(null);
+    setNow(Date.now());
     setView(next);
   };
 
@@ -64,7 +69,7 @@ export function PostStep({ business, post, instagramConnected, onConnectInstagra
     setError(null);
     try {
       await prepare();
-      await approve({ postId: post._id, quando: "agora" });
+      await approve({ postId: post._id, quando: "agora", story: story.on });
       goTo("postando");
     } catch {
       setError("Não consegui postar agora. Nada foi para o Instagram. Tente de novo.");
@@ -113,6 +118,7 @@ export function PostStep({ business, post, instagramConnected, onConnectInstagra
     return (
       <StepShell key="postar" title="Posso postar agora no seu Instagram?">
         {error && <ErrorNote>{error}</ErrorNote>}
+        <StoryChoice a={a} choice={story} disabled={busy} />
         <BigButton busy={busy} onClick={() => void postNow()}>
           Postar agora
         </BigButton>

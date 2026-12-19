@@ -49,6 +49,7 @@ import { GuardChips } from "./guard-chips";
 import { PostScenesAi } from "./media-ai-actions";
 import { CHANNEL_LABEL, FORMAT_LABEL, ObjectiveBadge, ORIGIN_LABEL, rationaleOf, StatusBadge, type PostRow } from "./post-meta";
 import { PostPreview } from "./post-media";
+import { StoryStatus } from "./story-choice";
 import { PostDownloadMenu } from "./post-download-menu";
 import { isPromiseBlockedPost, PromiseBlockActions } from "./promise-block-actions";
 import type { PostActions } from "./use-post-actions";
@@ -229,6 +230,7 @@ export function PostAlerts({ a }: { a: PostActions }) {
             : "O horário passou e o post ainda não saiu. Toque em “Publicar agora”."}
         </p>
       )}
+      <StoryStatus post={post} canPublish={a.canPublish} />
       {post.render.status !== "preview" && (
         <p className={cn("text-xs", post.render.status === "erro" ? "text-destructive" : "text-muted-foreground")}>
           Vídeo ({post.render.provider}): {post.render.status} {post.render.error}

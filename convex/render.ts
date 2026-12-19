@@ -286,7 +286,7 @@ function endpoint() {
 
 type CallResult<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
 
-async function callRender<T>(path: string, init: RequestInit & { timeoutMs: number }): Promise<CallResult<T>> {
+export async function callRender<T>(path: string, init: RequestInit & { timeoutMs: number }): Promise<CallResult<T>> {
   const ep = endpoint();
   if (!ep) return { ok: false, status: 0, error: "render no servidor não configurado (RENDER_SECRET/APP_URL)" };
   try {
@@ -304,7 +304,7 @@ async function callRender<T>(path: string, init: RequestInit & { timeoutMs: numb
   }
 }
 
-async function download(url: string, contentType: string, timeoutMs: number): Promise<Blob> {
+export async function download(url: string, contentType: string, timeoutMs: number): Promise<Blob> {
   const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw new Error(`Não consegui baixar o arquivo renderizado (HTTP ${res.status}).`);
   // Sem cópia extra em memória: só troca o tipo (o applyVideoRender exige video/*).

@@ -9,6 +9,7 @@ import { AppShell } from "@/components/app/app-shell";
 import { IntegrationsConnect } from "@/components/app/integrations-connect";
 import { AlertSettings } from "@/components/app/alert-settings";
 import { AutonomySettings } from "@/components/app/autonomy-settings";
+import { StorySetting } from "@/components/app/story-setting";
 import { ChannelSettings } from "@/components/app/channel-settings";
 import { KnowledgeSection } from "@/components/app/knowledge-section";
 import { OperationsSection } from "@/components/app/operations-section";
@@ -168,6 +169,11 @@ function Config({ business }: { business: Doc<"businesses"> }) {
           hint="O que o Ravi faz sozinho (posts e respostas) e como ele te avisa no WhatsApp ou no Telegram."
         >
           <AutonomySettings businessId={business._id} />
+          {!business.isDemo && (
+            <Section title="Stories">
+              <StorySetting business={business} />
+            </Section>
+          )}
           <ChannelSettings businessId={business._id} />
         </Block>
 

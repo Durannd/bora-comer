@@ -398,7 +398,7 @@ export const PRINCIPLES: Principle[] = [
     objetivos: [],
     gatilhos: [],
     peso: 2,
-    comoAplicar: "3 a 4 posts por semana e stories diários vencem rajadas seguidas de semanas vazias.",
+    comoAplicar: "3 a 4 posts por semana, toda semana. Story não substitui post: lembra quem já segue da novidade, do prazo ou do aviso.",
     exemplo: "Qui Reel, sex carrossel, sáb Reel, dom foto.",
     evitar: "Encher a semana de posts fracos.",
   },

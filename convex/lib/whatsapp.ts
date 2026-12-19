@@ -231,6 +231,8 @@ export type ReplyAction =
   | { kind: "negocio"; businessId: string }
   // `seen`: o que foi mostrado junto do botão (lib/shownKey); post mudado não é aprovado por botão velho.
   | { kind: "aprovar_post"; postId: string; seen?: string }
+  // A prévia mostrou que sai também um story. Botão antigo (aprovar_post) nunca publica story.
+  | { kind: "aprovar_com_story"; postId: string; seen?: string }
   | { kind: "editar_post" | "rejeitar_post"; postId: string }
   // QA-T6: depois de editar pela conversa: a prévia atualizada e "o que mais mudar".
   | { kind: "ver_previa" | "mudar_mais"; postId: string }
@@ -251,6 +253,7 @@ const PREFIX: Record<ReplyAction["kind"], string> = {
   quando_agendar: "qad",
   negocio: "biz",
   aprovar_post: "pub",
+  aprovar_com_story: "pubs",
   editar_post: "edit",
   rejeitar_post: "rej",
   formato_fazer: "fz",
@@ -287,7 +290,7 @@ export function parseReplyId(raw: string | undefined): ReplyAction | null {
   const [, prefix, id, seen] = m;
   const kind = (Object.keys(PREFIX) as ReplyAction["kind"][]).find((k) => PREFIX[k] === prefix);
   if (!kind) return null;
-  if (kind === "aprovar_post" || kind === "oferta_post") return { kind, postId: id, ...(seen ? { seen } : {}) };
+  if (kind === "aprovar_post" || kind === "aprovar_com_story" || kind === "oferta_post") return { kind, postId: id, ...(seen ? { seen } : {}) };
   if (seen) return null;
   if (
     kind === "confirmar" ||

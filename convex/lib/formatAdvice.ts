@@ -20,7 +20,7 @@ export type Recomendacao = {
   motivos: string[];
   /** Sugerir trocar o formato pedido? Só com dado numérico forte e o pedido diferente do recomendado. */
   alternativaAoPedido?: boolean;
-  /** Pedido de story: o formato de post mais perto que a biblioteca permite (story não sai como post). */
+  /** Pedido de story: o formato de post mais perto que a biblioteca permite (story não sai sozinho, só junto de um post). */
   storyVira?: Formato;
 };
 
@@ -184,11 +184,11 @@ export function recommendFormat(
 
 // ---------- Texto e escolha (canal e chat) ----------
 
-/** Aviso honesto de story: o que a Nina faz no lugar (nunca "criei o story"). */
+/** Aviso honesto de story: avulso não existe; o post aprovado pode ir também para os stories (nunca "criei o story"). */
 export function storyNote(vira: Formato): string {
   return vira === "reel"
-    ? "Story eu ainda não publico por aqui, então a Nina faz um Reel curto e vertical (9:16), que você compartilha nos Stories com um toque."
-    : "Story eu ainda não publico por aqui, então a Nina faz um post de foto, que você pode repostar nos Stories pelo app do Instagram.";
+    ? "Story sozinho eu ainda não faço, então a Nina faz um Reel curto e vertical. Depois que ele sai no seu perfil, pode ir também para os stories: eu te mostro isso antes de você aprovar."
+    : "Story sozinho eu ainda não faço, então a Nina faz um post de foto. Depois que ele sai no seu perfil, pode ir também para os stories: eu te mostro isso antes de você aprovar.";
 }
 
 const joinPt = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join("; ")} e ${xs[xs.length - 1]}`);

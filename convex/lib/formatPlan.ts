@@ -37,7 +37,7 @@ export type FormatPlan = {
   reason: string;
   /** Instrução de estrutura para a IA (vai no prompt). */
   structure: string;
-  /** Recomendações fora do que a API publica (Stories interativos, Live, Canal). */
+  /** Recomendações fora do que a API publica (link e enquete em Stories, Live, Canal). */
   suggestions: string[];
 };
 
@@ -79,7 +79,7 @@ export function planFormat(input: FormatInput): FormatPlan {
   const why: string[] = [];
   if (objective === "alcance") why.push("Reels são a superfície que mostra o perfil para quem ainda não segue");
   else if (objective === "engajamento") why.push("carrossel e foto chegam em quem já segue e geram salvamentos e comentários");
-  else why.push("para vender hoje, um post direto no feed mais Stories no mesmo dia");
+  else why.push("para vender hoje, um post direto no feed; nos Stories, ele lembra quem já segue você");
 
   // Equilíbrio da semana: formato já acima da meta cede lugar ao que está em falta (se a biblioteca permitir).
   if (done(format) >= targets[format]) {
@@ -109,7 +109,7 @@ export function planFormat(input: FormatInput): FormatPlan {
         ? "Grave 10 s do preparo ou do trabalho em andamento: Reel com vídeo próprio tende a ser mais recomendado para quem não segue"
         : "Este Reel usa imagens de banco: para alcançar gente nova, o Instagram favorece conteúdo original. Grave vídeos do seu dia a dia",
     );
-  if (objective === "venda") suggestions.push("Repita nos Stories hoje com figurinha de link do WhatsApp ou enquete (feito no app)");
+  if (objective === "venda") suggestions.push("Nos Stories, quem já segue você vê a novidade no mesmo dia. Link e enquete só dá para pôr pelo app do Instagram");
   if (objective === "engajamento" && (input.followers ?? 0) >= 1000)
     suggestions.push("Para os fãs mais fiéis: um Canal de transmissão ou uma Live curta por mês");
 

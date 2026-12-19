@@ -1,0 +1,114 @@
+// Quando o story sai e por quê, a arte e a retomada sem duplicar. Lógica pura.
+import { describe, expect, it } from "vitest";
+import { comporArte } from "../convex/lib/arte";
+import { slideTexts, type Slide } from "../convex/lib/slides";
+import {
+  coverForStory, decideStory, mvhdSeconds, STORY_IMAGE_ID, STORY_SAFE, storyErrorText, storyLine, storyPayload, storyPhrase, storyRecovery, storySlide, type StoryInput,
+} from "../convex/lib/stories";
+
+const at = (s: string) => Date.parse(`${s}:00-03:00`);
+const H = 3600000;
+// Quarta, 16/12/2026. Restaurante: janela de stories de segunda a quinta às 20h.
+const base: StoryInput = { now: at("2026-12-16T17:30"), niche: "restaurante", texto: "Novo prato no cardápio", format: "foto", recentes: [] };
+
+describe("decideStory", () => {
+  it("espera a próxima janela de stories do ramo", () => {
+    expect(decideStory(base)).toMatchObject({ quando: "depois", at: at("2026-12-16T20:00") });
+  });
+  it("já está na janela: agora", () => {
+    expect(decideStory({ ...base, now: at("2026-12-16T20:10") })).toMatchObject({ quando: "agora" });
+  });
+  it("nas horas boas da própria conta: agora", () => {
+    const d = decideStory({ ...base, horasBoas: [17] });
+    expect(d).toMatchObject({ quando: "agora" });
+    expect(d.motivo).toMatch(/seus posts/);
+  });
+  it("fala de hoje ou tem prazo perto: agora", () => {
+    expect(decideStory({ ...base, texto: "Só hoje tem feijoada" })).toMatchObject({ quando: "agora" });
+    expect(decideStory({ ...base, deadline: base.now + 2 * H })).toMatchObject({ quando: "agora" });
+    expect(decideStory({ ...base, texto: "Combo (válido até 16/12/2026)" })).toMatchObject({ quando: "agora" });
+  });
+  it("prazo vencido: não publica", () => {
+    expect(decideStory({ ...base, deadline: base.now - 1 }).quando).toBe("nao");
+    expect(decideStory({ ...base, texto: "Combo (válido até 15/12/2026)" }).quando).toBe("nao");
+  });
+  it("nunca de madrugada; post de hoje que sai tarde demais não vira story amanhã", () => {
+    const d = decideStory({ ...base, now: at("2026-12-17T01:00") });
+    expect(d.quando).toBe("depois");
+    if (d.quando === "depois") expect(new Date(d.at - 3 * H).getUTCHours()).toBeGreaterThanOrEqual(7);
+    expect(decideStory({ ...base, now: at("2026-12-16T23:30"), texto: "Hoje tem música ao vivo" }).quando).toBe("nao");
+  });
+  it("não cola em outro story e respeita a casa fechada", () => {
+    const d = decideStory({ ...base, recentes: [at("2026-12-16T19:30")] });
+    expect(d.quando === "nao" || Math.abs(d.at - at("2026-12-16T19:30")) >= 2 * H).toBe(true);
+    const day = [{ open: 11 * 60, close: 15 * 60 }];
+    const closed = decideStory({ ...base, hours: { 0: [], 1: day, 2: day, 3: day, 4: day, 5: day, 6: [] } });
+    expect(closed).toMatchObject({ quando: "depois" });
+    if (closed.quando === "depois") expect(closed.at).toBeGreaterThan(at("2026-12-17T07:00"));
+  });
+  it("vídeo fora de 3 a 60 segundos: não publica e diz por quê", () => {
+    expect(decideStory({ ...base, format: "reel", segundos: 72 })).toEqual({ quando: "nao", motivo: "o vídeo tem 72 segundos, e story aceita até 60" });
+    expect(decideStory({ ...base, format: "reel", segundos: 2 }).quando).toBe("nao");
+    expect(decideStory({ ...base, format: "reel", segundos: 20 }).quando).not.toBe("nao");
+  });
+  it("a linha para o dono diz quando e por quê, sem travessão nem promessa", () => {
+    const line = storyLine(decideStory(base), base.now);
+    expect(line).toMatch(/^Vai também para os stories, hoje 20h: /);
+    expect(line).not.toMatch(/[—–]|alcance|garant/);
+    expect(storyLine({ quando: "nao", motivo: "x" }, base.now)).toBe("Este post não vai para os stories: x.");
+  });
+});
+
+describe("arte", () => {
+  const slide = comporArte({ estilo: "cartaz", cenas: [{ mediaId: "a", texto: "Três bolsas" }, { mediaId: "b", texto: "Azul" }], marca: "Loja", semente: 3 })[0];
+  const boxOf = (l: Slide["layers"][number]) => (l.kind === "imagem" ? l.h : l.kind === "texto" ? (l.estilo?.h ?? 0) : 0);
+  it.each(["4:5", "1:1", "9:16"] as const)("%s: tudo na área que o Instagram não cobre, imagem sem corte", (aspect) => {
+    for (const s of [slide, { mediaId: "a", layers: [] } as Slide]) {
+      const art = storySlide({ slide: s, aspect, caption: "Bolsa azul feita à mão. Vem ver!", marca: "Casa Nova", imagens: 2 });
+      for (const l of art.layers) {
+        expect(l.y - boxOf(l) / 2).toBeGreaterThanOrEqual(STORY_SAFE.top - 1e-9);
+        expect(l.y + boxOf(l) / 2).toBeLessThanOrEqual(STORY_SAFE.bottom + 1e-9);
+      }
+      const img = art.layers.find((l) => l.kind === "imagem");
+      expect(img).toMatchObject({ mediaId: STORY_IMAGE_ID });
+      const [w, h] = aspect.split(":").map(Number);
+      if (img?.kind === "imagem") expect((img.h * 1920) / (img.w * 1080)).toBeCloseTo(h / w, 5);
+    }
+  });
+  it("foto sem nada escrito ganha a primeira frase da legenda; com texto, não repete", () => {
+    expect(slideTexts(storySlide({ slide: { layers: [] }, aspect: "4:5", caption: "Bolsa azul 💙. Vem!", marca: "Loja", imagens: 1 }))).toContain("Bolsa azul.");
+    expect(slideTexts(storySlide({ slide, aspect: "4:5", caption: "Outra coisa.", marca: "Casa", imagens: 2 }))).toEqual(["Casa", "Mais fotos no nosso perfil"]);
+    expect(storyPhrase("x".repeat(200))).toBe("");
+  });
+  it("o convite para arrastar não vai para o story", () => {
+    expect(slideTexts(slide).join(" ")).toMatch(/Arrasta/);
+    expect(slideTexts(coverForStory(slide)!).join(" ")).not.toMatch(/Arrasta/);
+    expect(coverForStory({ layers: [] })).toBeNull();
+  });
+});
+
+describe("publicação", () => {
+  it("sem legenda no envio", () => {
+    expect(storyPayload({ imageUrl: "a" })).toEqual({ media_type: "STORIES", image_url: "a" });
+    expect(storyPayload({ videoUrl: "a" })).toEqual({ media_type: "STORIES", video_url: "a" });
+  });
+  it("retomada nunca publica duas vezes", () => {
+    expect(storyRecovery("PUBLISHED", 0, H)).toBe("feito");
+    expect(storyRecovery("FINISHED", 0, H)).toBe("publicar");
+    expect(storyRecovery("ERROR", 0, H)).toBe("recriar");
+    expect(storyRecovery("IN_PROGRESS", 0, H)).toBe("esperar");
+    expect(storyRecovery(undefined, 0, H)).toBe("esperar");
+  });
+  it("lê a duração do cabeçalho do vídeo", () => {
+    const b = new Uint8Array(60);
+    b.set([0x6d, 0x76, 0x68, 0x64], 12);
+    const v = new DataView(b.buffer);
+    v.setUint32(16 + 12, 1000);
+    v.setUint32(16 + 16, 72500);
+    expect(mvhdSeconds(b)).toBe(72.5);
+    expect(mvhdSeconds(new Uint8Array(40))).toBeUndefined();
+  });
+  it("o motivo da falha não traz termo técnico nem manda mexer no post", () => {
+    for (const raw of ['Instagram HTTP 400: {"error":{"code":190}}', "Instagram HTTP 500", "x", "Arte do story: HTTP 502"]) expect(storyErrorText(raw)).not.toMatch(/HTTP|code|post|[—–]/);
+  });
+});

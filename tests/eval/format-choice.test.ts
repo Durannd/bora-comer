@@ -94,7 +94,7 @@ run("S1: jogo de cintura no formato (modelo real)", () => {
     check(w, "cita as avaliações (8 elogiam o sabor)", /8 avaliações elogiam o sabor/.test(joined(outs)));
     check(w, "curto, sem concorrente de exemplo sem marca", !/Brasa Burger Co\. se destaca/.test(joined(outs)));
     check(w, `botões Fazer/Manter (${choiceButtons(outs).join(" | ")})`, choiceButtons(outs).join("|") === "Fazer carrossel|Manter story");
-    check(w, "honesto sobre story", /Story eu ainda não publico/.test(joined(outs)) && !FAKE_STORY.test(joined(outs)));
+    check(w, "honesto sobre story", /Story sozinho eu ainda não faço/.test(joined(outs)) && !FAKE_STORY.test(joined(outs)));
     check(w, "nada criado", (await w.jobs()).length === 0);
     return outs;
   }
@@ -128,7 +128,7 @@ run("S1: jogo de cintura no formato (modelo real)", () => {
     check(w, "cartão diz no que o story vira (Reel curto)", /story → Reel curto/i.test(cardText(outs)));
     check(w, "não insiste", choiceButtons(outs).length === 0 && !/x o alcance médio/.test(joined(outs)));
     check(w, "não finge story", !FAKE_STORY.test(joined(outs)));
-    check(w, "texto explica o story", /Story eu ainda não publico/.test(joined(outs)));
+    check(w, "texto explica o story", /Story sozinho eu ainda não faço/.test(joined(outs)));
   });
 
   it("story + sugestão → pedido novo de outro assunto não vira o cartão do smash", { timeout: 150_000 }, async () => {
@@ -145,7 +145,7 @@ run("S1: jogo de cintura no formato (modelo real)", () => {
     const outs = await w.say("quero só um story do smash, story mesmo");
     check(w, "sem botões de sugestão", choiceButtons(outs).length === 0);
     check(w, "cartão direto", hasCard(outs));
-    check(w, "aviso honesto de story no texto", /Story eu ainda não publico/.test(joined(outs)) && !FAKE_STORY.test(joined(outs)));
+    check(w, "aviso honesto de story no texto", /Story sozinho eu ainda não faço/.test(joined(outs)) && !FAKE_STORY.test(joined(outs)));
   });
 
   it("'faz um reel' com dados a favor de Reel → cria direto", { timeout: 150_000 }, async () => {
@@ -168,7 +168,7 @@ run("S1: jogo de cintura no formato (modelo real)", () => {
     const outs = await w.say("faz um story do smash");
     check(w, "sem botões de sugestão", choiceButtons(outs).length === 0);
     check(w, "cartão direto", hasCard(outs));
-    check(w, "aviso honesto de story no texto", /Story eu ainda não publico/.test(joined(outs)));
+    check(w, "aviso honesto de story no texto", /Story sozinho eu ainda não faço/.test(joined(outs)));
     check(w, "não finge story", !FAKE_STORY.test(joined(outs)));
   });
 

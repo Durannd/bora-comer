@@ -11,6 +11,7 @@ import { ChannelSettings } from "@/components/app/channel-settings";
 import { OperationsSection } from "@/components/app/operations-section";
 import { PlanoSection } from "@/components/app/planos";
 import { RoleNote } from "@/components/app/role-note";
+import { StorySetting } from "@/components/app/story-setting";
 import { Section } from "@/components/app/ui-bits";
 import {
   AlertDialog,
@@ -26,7 +27,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
-import type { Doc, Id } from "@/convex/_generated/dataModel";
+import type { Doc } from "@/convex/_generated/dataModel";
 import { selectBusiness, useCan } from "@/hooks/use-business";
 import { errorMessage } from "@/lib/errors";
 
@@ -35,7 +36,7 @@ export function SimpleSettings({ business, profile }: { business: Doc<"businesse
   return (
     <div className="max-w-3xl space-y-6">
       <div id="integracoes" className="scroll-mt-20">
-        <InstagramCard businessId={business._id} />
+        <InstagramCard business={business} />
       </div>
       <div id="publicacao" className="scroll-mt-20 [&_button]:min-h-12 [&_button]:text-base">
         <ChannelSettings businessId={business._id} />
@@ -62,7 +63,8 @@ const RETURN_ERROR: Record<string, string> = {
   ig_varias_contas: "Você marcou mais de uma conta. Tente de novo e escolha só a deste negócio.",
 };
 
-function InstagramCard({ businessId }: { businessId: Id<"businesses"> }) {
+function InstagramCard({ business }: { business: Doc<"businesses"> }) {
+  const businessId = business._id;
   const connections = useQuery(api.integrations.connections, { businessId });
   const start = useAction(api.oauth.startInstagramOAuth);
   const disconnect = useMutation(api.integrations.disconnect);
@@ -125,6 +127,7 @@ function InstagramCard({ businessId }: { businessId: Id<"businesses"> }) {
           ) : (
             <p className="text-muted-foreground">Não dá para conectar o Instagram agora. Tente mais tarde.</p>
           ))}
+        {connected && !broken && <StorySetting business={business} />}
         {conn.connected && canManage && (
           <AlertDialog>
             <AlertDialogTrigger asChild>

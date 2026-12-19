@@ -142,6 +142,8 @@ export default defineSchema({
     ),
     // Publicação automática no Instagram real ao chegar o horário (padrão desligado: o dono clica "Publicar agora").
     autoPublish: v.optional(v.boolean()),
+    // "Publicar também nos stories" (Ajustes). Sem campo = ligada.
+    publishStories: v.optional(v.boolean()),
     // Tenant da demo pública (só sessões anônimas entram; recriado por seed.resetDemo).
     isDemo: v.optional(v.boolean()),
     // Acesso pago ou de teste: períodos em ordem, cada um começa quando o anterior termina (lib/acesso). Sem campo = nunca teve.
@@ -519,6 +521,32 @@ export default defineSchema({
         via: v.optional(v.literal("facebook")),
       }),
     ),
+    // Story que acompanha o post (convex/stories.ts). Só existe se o dono aprovou vendo que sairia também um story.
+    story: v.optional(
+      v.object({
+        status: v.union(
+          v.literal("aprovado"),
+          v.literal("esperando"),
+          v.literal("publicando"),
+          v.literal("publicado"),
+          v.literal("nao"),
+          v.literal("dispensado"),
+          v.literal("erro"),
+        ),
+        at: v.optional(v.number()),
+        motivo: v.optional(v.string()),
+        tries: v.optional(v.number()),
+        startedAt: v.optional(v.number()),
+        // Envio criado no Instagram ANTES de publicar: uma nova tentativa confere este, sem duplicar o story.
+        creationId: v.optional(v.string()),
+        creationAt: v.optional(v.number()),
+        image: v.optional(v.id("_storage")),
+        mediaId: v.optional(v.string()),
+        publishedAt: v.optional(v.number()),
+      }),
+    ),
+    // O que a última prévia no canal mostrou junto com a linha do story (lib/shownKey): o "pode" escrito vale para ela.
+    storyShown: v.optional(v.string()),
     // P1: o dono escolheu QUANDO publicar (agora, horário sugerido ou um horário dele) pelo chat, canal ou site.
     // `at` igual ao scheduledFor vale como o OK do dono na hora da publicação (passa pela autonomia
     // "só com OK"); `threadId`/`channel`: para onde vai o aviso de "publicado" (ou do que travou).

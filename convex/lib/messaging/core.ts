@@ -41,7 +41,7 @@ export type Route =
   | { type: "choose_business"; businessId: string }
   | { type: "help" }
   | { type: "confirm"; messageId: string; accept: boolean; final: boolean; kind: "confirmar" | "cancelar" | "confirmar_final" }
-  | { type: "post_decision"; postId: string; decision: "aprovar_post" | "rejeitar_post"; seen?: string }
+  | { type: "post_decision"; postId: string; decision: "aprovar_post" | "rejeitar_post"; seen?: string; story?: boolean }
   | { type: "block_action"; postId: string; action: BlockButton; seen?: string }
   | { type: "approval_choice"; messageId: string; choice: "agora" | "sugerido" | "agendar" }
   | { type: "edit_post"; postId: string }
@@ -81,6 +81,8 @@ export function routeEvent(event: Pick<InboundEvent, "kind" | "payload">, who: {
       messageId: action.messageId,
       choice: action.kind === "quando_agora" ? "agora" : action.kind === "quando_sugerido" ? "sugerido" : "agendar",
     };
+  if (action?.kind === "aprovar_com_story")
+    return { type: "post_decision", postId: action.postId, decision: "aprovar_post", story: true, ...(action.seen ? { seen: action.seen } : {}) };
   if (action?.kind === "aprovar_post" || action?.kind === "rejeitar_post")
     return { type: "post_decision", postId: action.postId, decision: action.kind, ...("seen" in action ? { seen: action.seen } : {}) };
   if (action?.kind === "editar_post") return { type: "edit_post", postId: action.postId };
@@ -445,6 +447,8 @@ export type PreviewData = {
   simple?: boolean;
   /** Motivo em linguagem comum, só quando o dado existe (lib/postReason). */
   reason?: string | null;
+  /** Se sai também um story (quando e por quê) e, ligado, o botão para aprovar sem ele. */
+  story?: { line: string; on: boolean } | null;
   /** Para quando está marcado (post agendado), já em texto. */
   when?: string;
   /** Link para conectar o Instagram (post pronto, negócio sem Instagram). */
@@ -554,9 +558,14 @@ export function previewMessages(p: PreviewData, postId: string, link: string, pr
 // ---------- Negócio real: prévia curta, post pronto e edição pela conversa ----------
 
 export const EDIT_ASK_TEXT = "O que você quer mudar? Escreva do seu jeito.";
-/** Os dois únicos botões do pedido de aprovação do negócio real. */
-export const simplePostButtons = (postId: string, seen?: string): OutButton[] => [
-  { id: replyId({ kind: "aprovar_post", postId, seen }), title: "Pode" },
+/** Os botões do pedido de aprovação do negócio real. Com story, dá para dispensar só ele neste post. */
+export const simplePostButtons = (postId: string, seen?: string, story = false): OutButton[] => [
+  ...(story
+    ? [
+        { id: replyId({ kind: "aprovar_com_story", postId, seen }), title: "Pode" },
+        { id: replyId({ kind: "aprovar_post", postId, seen }), title: "Pode, sem story" },
+      ]
+    : [{ id: replyId({ kind: "aprovar_post", postId, seen }), title: "Pode" }]),
   { id: replyId({ kind: "editar_post", postId }), title: "Quero mudar" },
 ];
 
@@ -598,8 +607,8 @@ function simplePreviewMessages(p: PreviewData, postId: string, link: string, pro
     : p.canPublish
       ? "Posso postar?"
       : "Quem cuida do negócio precisa dar o OK.";
-  const card = [leadForPreview(lead), reelLink(p, link), waiting ? (p.reason ?? "") : "", ask].filter(Boolean).join("\n\n");
-  const buttons = waiting && p.canPublish ? simplePostButtons(postId, p.seen) : [];
+  const card = [leadForPreview(lead), reelLink(p, link), waiting ? (p.reason ?? "") : "", waiting && p.canPublish ? (p.story?.line ?? "") : "", ask].filter(Boolean).join("\n\n");
+  const buttons = waiting && p.canPublish ? simplePostButtons(postId, p.seen, p.story?.on) : [];
   const msgs = mediaWithCard(p, p.caption, card, buttons, provider);
   return buttons.length ? msgs : msgs.map((m) => (m.kind === "buttons" ? { kind: "text" as const, text: m.body } : m));
 }

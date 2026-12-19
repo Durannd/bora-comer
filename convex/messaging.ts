@@ -109,8 +109,10 @@ import {
   publishPostNow,
   rejectPost,
   resolvePromiseBlockFor,
+  approvalSlot,
   suggestedSlot,
 } from "./posts";
+import { storyOffer } from "./stories";
 
 type DbCtx = QueryCtx | MutationCtx;
 
@@ -782,17 +784,17 @@ const ALREADY_PUBLISHING = "Esse post já está saindo agora. Acompanhe em Posts
  */
 const ASK_DELAY_MS = 60000;
 
-async function approveSimple(ctx: MutationCtx, post: Doc<"posts">, tenant: Tenant, provider: Provider, address: string): Promise<string> {
+async function approveSimple(ctx: MutationCtx, post: Doc<"posts">, tenant: Tenant, provider: Provider, address: string, story = false): Promise<string> {
   if (post.status !== "aprovacao") return simpleStatusText(post);
   const now = Date.now();
   const scope = threadScope(tenant, provider, address);
   const threadId =
     (await activeThreadFor(ctx, post.businessId, tenant.userId, now, scope))?._id ??
     (await openThread(ctx, { businessId: post.businessId, userId: tenant.userId, title: "Posts", channel: provider, now, tgUserId: scope }));
-  await approvePost(ctx, post, { owner: { threadId, channel: provider } });
+  await approvePost(ctx, post, { owner: { threadId, channel: provider }, story });
   const fresh = (await ctx.db.get(post._id))!;
   const handoff = fresh.status === "aprovado";
-  const text = handoff ? "Combinado! Já te mando tudo para você postar." : `Pronto! Vai sair ${formatWhenBr(fresh.scheduledFor)}. Eu aviso aqui quando sair.`;
+  const text = handoff ? "Combinado! Já te mando tudo para você postar." : `Pronto! Vai sair ${formatWhenBr(fresh.scheduledFor)}${fresh.story ? ", e depois nos stories" : ""}. Eu aviso aqui quando sair.`;
   if (handoff)
     await ctx.scheduler.runAfter(0, internal.messaging.sendPostPreview, {
       businessId: post.businessId,
@@ -905,7 +907,7 @@ const EDIT_FLOW_MS = 30 * 60000;
  */
 export const postOfTypedOk = internalQuery({
   args: { provider: providerValidator, address: v.string(), businessId: v.id("businesses"), userId: v.id("users"), text: v.string() },
-  handler: async (ctx, { provider, address, businessId, userId, text }): Promise<{ postId: Id<"posts">; changed: boolean } | null> => {
+  handler: async (ctx, { provider, address, businessId, userId, text }): Promise<{ postId: Id<"posts">; changed: boolean; story?: boolean } | null> => {
     if (!/^\s*(sim|pode|pode sim|sim,? pode|pode postar|sim,? pode postar|pode ser|ok|tá bom|ta bom|ficou bom|gostei)\s*[.!👍]*\s*$/iu.test(text)) return null;
     const business = await ctx.db.get(businessId);
     if (!business || business.isDemo || !(await addressesFor(ctx, provider, businessId, userId)).includes(address)) return null;
@@ -922,7 +924,7 @@ export const postOfTypedOk = internalQuery({
     const id = raw ? ctx.db.normalizeId("posts", raw) : null;
     const post = id ? await ctx.db.get(id) : null;
     if (post?.businessId !== businessId || post.status !== "aprovacao") return null;
-    return { postId: post._id, changed: post.editedAt !== undefined && post.editedAt > (last.editedPostAt ?? last.createdAt) };
+    return { postId: post._id, changed: post.editedAt !== undefined && post.editedAt > (last.editedPostAt ?? last.createdAt), ...(post.storyShown === shownKey(post) ? { story: true } : {}) };
   },
 });
 
@@ -936,8 +938,10 @@ export const postDecision = internalMutation({
     // O que o botão mostrou (lib/shownKey) ou, no "pode" escrito, se o post mudou depois da última mensagem.
     seen: v.optional(v.string()),
     changed: v.optional(v.boolean()),
+    // A prévia que a pessoa aprovou mostrava também um story.
+    story: v.optional(v.boolean()),
   },
-  handler: async (ctx, { provider, address, postId, decision, seen, changed }): Promise<string | OutMsg[]> => {
+  handler: async (ctx, { provider, address, postId, decision, seen, changed, story }): Promise<string | OutMsg[]> => {
     const id = ctx.db.normalizeId("posts", postId);
     const post = id ? await ctx.db.get(id) : null;
     if (!post) throw new ConvexError("Post não encontrado.");
@@ -958,7 +962,7 @@ export const postDecision = internalMutation({
       const blocked = await blockedTapMessages(ctx, post, tenant, provider, address);
       if (blocked) return blocked;
       await notePublishRequest(ctx, post._id, { userId: tenant.userId, provider, address });
-      if (!tenant.business.isDemo) return approveSimple(ctx, (await ctx.db.get(post._id))!, tenant, provider, address);
+      if (!tenant.business.isDemo) return approveSimple(ctx, (await ctx.db.get(post._id))!, tenant, provider, address, story);
     }
     if (decision === "rejeitar_post") {
       if (post.status !== "aprovacao") return "Esse post já saiu da fila de aprovação.";
@@ -1167,6 +1171,7 @@ export const processInbound = internalAction({
             postId: route.postId,
             decision: route.decision,
             seen: route.seen,
+            ...(route.story ? { story: true } : {}),
           });
           const msgs: OutMsg[] = typeof out === "string" ? [{ kind: "text", text: out }] : out;
           // QA-T4: decidido pela prévia: os botões dela saem (o próximo cartão chega em seguida).
@@ -1599,9 +1604,25 @@ type PreviewContext =
       simple: boolean;
       seen: string;
       reason: string | null;
+      story: { line: string; on: boolean } | null;
       when?: string;
       connectUrl?: string;
     };
+
+/** A linha do story na prévia, para o horário em que o post sairia com o [Pode]. */
+async function storyOf(ctx: QueryCtx, post: Doc<"posts">): Promise<{ line: string; on: boolean } | null> {
+  const offer = await storyOffer(ctx, post, await approvalSlot(ctx, post));
+  return offer ? { line: offer.line, on: offer.decision.quando !== "nao" } : null;
+}
+
+/** A prévia que acabou de sair falava de story? O "pode" escrito logo depois vale para o que ela mostrou. */
+export const markStoryShown = internalMutation({
+  args: { postId: v.id("posts"), seen: v.optional(v.string()) },
+  handler: async (ctx, { postId, seen }) => {
+    const post = await ctx.db.get(postId);
+    if (post && post.storyShown !== seen) await ctx.db.patch(postId, { storyShown: seen });
+  },
+});
 
 const previewArgs = {
   businessId: v.id("businesses"),
@@ -1687,6 +1708,7 @@ export const previewContext = internalQuery({
       simple: !demo,
       seen: shownKey(post),
       reason: demo ? null : plainReason(post),
+      story: demo || post.status !== "aprovacao" ? null : await storyOf(ctx, post),
       ...(post.status === "agendado" ? { when: formatWhenBr(post.scheduledFor) } : {}),
       ...(!demo && siteBase() && (await needsHandoff(ctx, tenant.business)) ? { connectUrl: `${siteBase()}/configuracoes#integracoes` } : {}),
     };
@@ -1758,7 +1780,10 @@ async function sendPreview(
     ...(tg ? { telegramUserId: tg } : {}),
   });
   const site = (process.env.APP_URL || process.env.SITE_URL || "").replace(/\/+$/, "");
-  return { ...(await io.send(ctx, p.to, previewMessages(p, args.postId, `${site}/previa/${token}`, p.provider, intro))), leadSent: true };
+  const sent = await io.send(ctx, p.to, previewMessages(p, args.postId, `${site}/previa/${token}`, p.provider, intro));
+  if (p.simple && p.status === "aprovacao" && p.canPublish)
+    await ctx.runMutation(internal.messaging.markStoryShown, { postId: args.postId, ...(sent.sent && p.story?.on ? { seen: p.seen } : {}) });
+  return { ...sent, leadSent: true };
 }
 
 // ---------- Avisos proativos: urgentes, pedido de OK, "feito sozinho" e resumo diário ----------

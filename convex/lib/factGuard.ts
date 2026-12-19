@@ -13,12 +13,12 @@ const RATING = /\b[1-5](?:[.,]\d)?\s*(?:\/|de)\s*5\b|\b(?:5|cinco)\s+estrelas|\b
 const PRAISE = /\b(?:dizem|diz|contam|falam|elogiam|amam|aprovam)\s+(?:os\s+|as\s+|o\s+|a\s+)?(?:(?:nossos|nossas|meus|minhas)\s+)?client(?:es|e)\b|\bclientes\s+(?:dizem|contam|falam|elogiam|amam|aprovam)\b/iu;
 
 /** Afirmações que só o dono pode fazer. Valem se os dados da casa já dizem a mesma coisa (com o mesmo número). */
-const CLAIMS: Array<{ label: string; re: RegExp; proof?: RegExp }> = [
+const CLAIMS: Array<{ label: string; re: RegExp; proof?: RegExp; /** A prova precisa ser a mesma frase. */ exata?: boolean }> = [
   { label: "prêmio", re: /\bpremiad[oa]s?\b|\bpr[êe]mios?\s+(?:de|do|da)\b|\beleit[oa]s?\b/i },
   { label: "mais vendido", re: /\b(?:mais|campe(?:ão|ã|ões|ãs)\s+de)\s+(?:vendid[oa]s?|pedid[oa]s?|vendas)\b|\bqueridinh[oa]s?\s+d[oae]s?\s+client/i },
   { label: "melhor da região", re: /\b(?:[oa]s?\s+)?melhor(?:es)?\s+(?:[\p{L}]+\s+){0,3}(?:d[aeo]s?|em)\s+(?:cidade|bairro|regi[ãa]o|brasil|pa[íi]s|mundo|s[ãa]o paulo|sp|rio|zona)(?!\p{L})|\bn(?:º|°|úmero|umero)\s*(?:1|um)\b/iu },
   // Vale mesmo com avaliações no cadastro: "todo mundo" ninguém mediu.
-  { label: "elogio exagerado", re: /\btodo mundo\s+(?:\p{L}+\s+)?(?:elogia|comenta|aprova|ama|adora|recomenda|fala)\b|\bmais\s+(?:elogiad|amad|comentad|famos)[oa]s?\b|\bquem\s+(?:já\s+)?(?:prov|experiment|compr|conhec)\p{L}+(?:\s+[^\s.!?]+){0,6}\s+(?:volta|aprova|recomenda|dúvida|elogia)\b|\b(?:queridinh|favorit)[oa]s?\s+d[aeo]s?\s+(?:casa|galera|clientela|pessoal|client|bairro)/iu },
+  { label: "elogio exagerado", re: /\btodo mundo\s+(?:\p{L}+\s+)?(?:elogia|comenta|aprova|ama|adora|recomenda|fala)\b|\bmais\s+(?:elogiad|amad|comentad|famos)[oa]s?\b|\bquem\s+(?:já\s+)?(?:prov|experiment|compr|conhec)\p{L}+(?:\s+[^\s.!?]+){0,6}\s+(?:volta|aprova|recomenda|dúvida|elogia)\b|\b(?:queridinh|favorit)[oa]s?\s+d[aeo]s?\s+(?:casa|galera|clientela|pessoal|client|bairro)/iu, exata: true },
   { label: "melhor da região", re: /\b[Mm]elhor(?:es)?\s+(?:\p{L}+\s+){0,3}(?:d[aeo]s?|em|n[ao])\s+(?!Natal|P[áa]scoa|Dia|Ano|Carnaval|R[ée]veillon)\p{Lu}\p{L}+/u },
   { label: "artesanal", re: /\bartesana(?:l|is)\b/i, proof: /artesa|(?<!\p{L})[àa] m[ãa]o(?!\p{L})|manual|handmade|ateli|fermenta[çc][ãa]o natural/iu },
   { label: "tempo de casa", re: /\b(?:há|a)?\s*(?:mais de\s+)?\d+\s+anos\s+(?:de\s+(?:tradi[çc][ãa]o|hist[óo]ria|mercado|experi[êe]ncia|casa)|cuidando|fazendo|servindo|atendendo)|\bhá\s+(?:mais de\s+)?\d+\s+anos\b|\bdesde\s+(?:19|20)\d\d\b/i },
@@ -31,7 +31,7 @@ const claimProven = (text: string, known: string, c: (typeof CLAIMS)[number]) =>
   const said = text.match(c.re)?.[0] ?? "";
   if (c.proof) return c.proof.test(known);
   const there = known.match(new RegExp(c.re.source, `${c.re.flags}g`)) ?? [];
-  return there.some((k) => digits(k) === digits(said));
+  return there.some((k) => (c.exata ? norm(k) === norm(said) : digits(k) === digits(said)));
 };
 
 export type FactSources = { texts: string[]; hasReviews: boolean; /** Nota média real (null: não há). */ nota?: number | null };

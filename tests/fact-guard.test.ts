@@ -58,6 +58,8 @@ describe("textos reais que saíram errados em dezembro de 2026", () => {
     const tina = { texts: ["Tina Pizzaria", "pizza de calabresa"], hasReviews: false };
     for (const t of ["O prato que todo mundo elogia", "Sabe aquele sabor que todo mundo comenta aqui na Tina?", "Qual a melhor pizza de Itaquera?", "Quem já provou a nossa não tem dúvida e sempre volta", "O queridinho da casa", "Massa artesanal"])
       expect(unprovenFacts(t, tina), t).toHaveLength(1);
+    const comElogio = { texts: ["a pizza mais famosa da rua"], hasReviews: true };
+    for (const t of ["A pizza que todo mundo comenta em Itaquera", "A favorita da galera"]) expect(unprovenFacts(t, comElogio), t).toHaveLength(1);
     for (const t of ["O melhor presente de Natal", "Pizza para todo mundo da mesa", "Quem já provou a de calabresa?", "Qual é a sua favorita?"]) expect(unprovenFacts(t, tina), t).toEqual([]);
   });
 

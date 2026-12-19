@@ -752,15 +752,18 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         hasReviews: avaliacoes.length > 0 || dossie.benchmarks.nota !== null,
         nota: dossie.benchmarks.nota,
       };
-      const invented = [...new Set([...shown().map((p) => p.text), script.title].flatMap((t) => unprovenFacts(t, facts)))];
-      if (invented.length) {
-        for (const t of takes) t.overlay = dropUnproven(t.overlay, facts);
-        script.hook = dropUnproven(script.hook, facts) || takes.map((t) => t.overlay).find((o) => o.trim()) || "Feito aqui, com cuidado";
-        script.caption = dropUnproven(script.caption, facts) || `Feito com cuidado. ${script.ctaText}`;
-        script.title = unprovenFacts(script.title, facts).length ? script.hook : script.title;
-        await ctx.runMutation(internal.runs.log, { runId, line: `Trava: tirei o que não tem prova (${invented.join(", ")})` });
-        check = await checkPromises(ctx, businessId, gated(), guardProfile);
-      }
+      const tirarSemProva = async () => {
+        const invented = [...new Set([...shown().map((p) => p.text), script.title].flatMap((t) => unprovenFacts(t, facts)))];
+        if (invented.length) {
+          for (const t of takes) t.overlay = dropUnproven(t.overlay, facts);
+          script.hook = dropUnproven(script.hook, facts) || takes.map((t) => t.overlay).find((o) => o.trim()) || "Feito aqui, com cuidado";
+          script.caption = dropUnproven(script.caption, facts) || `Feito com cuidado. ${script.ctaText}`;
+          script.title = unprovenFacts(script.title, facts).length ? script.hook : script.title;
+          await ctx.runMutation(internal.runs.log, { runId, line: `Trava: tirei o que não tem prova (${invented.join(", ")})` });
+          check = await checkPromises(ctx, businessId, gated(), guardProfile);
+        }
+      };
+      await tirarSemProva();
       // QA2 P-02/P-07: item fora do cardápio ("Burger de Angus") e dia da semana trocado ("Domingou" numa
       // segunda): uma reescrita; o que sobrar vai para o "Revise".
       const takeMedia = takes.map((t) => library.find((m) => m._id === t.mediaId));
@@ -783,6 +786,8 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
         // A reescrita não pode trazer promessa de volta.
         if (strictFindingsIn(shown(), guardProfile).length) applyShown(finalStrip(shown(), guardProfile));
         check = await checkPromises(ctx, businessId, gated(), guardProfile);
+        // Nem afirmação sem prova.
+        await tirarSemProva();
       }
       const after = contentIssues();
       const unknownItems = [...new Set(after.items.map((f) => f.label.replace(/^item fora do cardápio \((.*)\)$/, "$1")))];

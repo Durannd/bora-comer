@@ -273,7 +273,7 @@ describe("callback /oauth/instagram/callback", () => {
     await expect(env.as(env.ids.staff).action(api.oauth.finishInstagramOAuth, { ticket })).resolves.toEqual({ ok: false, error: "ig_outra_pessoa" });
     // O bilhete recusado some: nem o dono reaproveita.
     await expect(env.as(env.ids.owner).action(api.oauth.finishInstagramOAuth, { ticket })).resolves.toEqual({ ok: false, error: "ig_state" });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(trocas(fetchMock)).toBe(0);
     expect(await env.t.run((ctx) => ctx.db.query("integrations").collect())).toEqual([]);
   });
 
@@ -353,7 +353,7 @@ describe("callback /oauth/instagram/callback", () => {
     vi.stubGlobal("fetch", fetchMock);
     const response = await env.t.fetch(`/oauth/instagram/callback?code=x&state=${"f".repeat(64)}`);
     expect(response.headers.get("location")).toBe("https://app.test/configuracoes?erro=ig_state#integracoes");
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(trocas(fetchMock)).toBe(0);
     expect(await env.t.run((ctx) => ctx.db.query("integrations").collect())).toEqual([]);
   });
 

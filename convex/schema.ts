@@ -428,6 +428,8 @@ export default defineSchema({
     // foto real de origem (sempre a original, nunca uma derivada).
     // Medida da foto (lib/medida), feita no envio: assunto, ponto do close e cores do produto.
     foco: v.optional(v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() })),
+    // Caixa em volta dos rostos, para nada cobrir nem cortar. null = ninguém na foto; sem campo = não medido.
+    rosto: v.optional(v.union(v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() }), v.null())),
     perto: v.optional(v.object({ x: v.number(), y: v.number() })),
     cores: v.optional(v.array(v.string())),
     qualityIssues: v.optional(v.array(v.string())),

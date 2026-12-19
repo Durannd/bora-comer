@@ -271,8 +271,8 @@ async function avulso(ctx: ActionCtx, d: Contexto): Promise<Montado> {
   }
   const alvo = escolhida ?? (await ctx.runQuery(internal.storiesAvulsos.enderecoDaMidia, { mediaId: foto._id }));
   if (!alvo?.url) throw new ConvexError("Não consegui abrir essa foto. Mande de novo ou escolha outra.");
-  // A medida (onde está o assunto, cores) existe nas fotos novas; as antigas são medidas agora, uma vez.
-  if (!alvo.media.foco) await ctx.runAction(internal.media.medir, { mediaIds: [foto._id] }).catch(() => undefined);
+  // A medida (onde está o assunto, os rostos, as cores) existe nas fotos novas; as antigas são medidas agora, uma vez.
+  if (!alvo.media.foco || alvo.media.rosto === undefined) await ctx.runAction(internal.media.medir, { mediaIds: [foto._id] }).catch(() => undefined);
   const medida = (await ctx.runQuery(internal.storiesAvulsos.enderecoDaMidia, { mediaId: foto._id }))?.media ?? alvo.media;
   const tamanho = (await lerTamanho(alvo.url)) ?? { w: 4, h: 5 };
   const marca = reelBrandOf(business.brandKit);
@@ -281,7 +281,7 @@ async function avulso(ctx: ActionCtx, d: Contexto): Promise<Montado> {
   const { slide, composicao } = comporStory({
     frase,
     ...(apoio ? { apoio } : {}),
-    foto: { ...tamanho, ...(foco ? { foco } : {}) },
+    foto: { ...tamanho, ...(foco ? { foco } : {}), ...(medida.rosto ? { rosto: medida.rosto } : {}) },
     nicho: business.niche,
     cor: corDoPost(business.brandKit, marca.brandColor, medida.cores ?? []),
     fonteCasa: marca.brandFonts?.heading,

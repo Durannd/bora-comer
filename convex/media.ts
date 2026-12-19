@@ -448,6 +448,7 @@ export const finishAnalysis = internalMutation({
       qualityNote: v.optional(v.string()),
       scenes: v.array(v.object({ start: v.number(), end: v.number(), description: v.string(), score: v.number() })),
       foco: v.optional(v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() })),
+      rosto: v.optional(v.union(v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() }), v.null())),
       perto: v.optional(v.object({ x: v.number(), y: v.number() })),
       cores: v.optional(v.array(v.string())),
     }),
@@ -724,15 +725,15 @@ export const medir = internalAction({
       [...new Set(mediaIds)].slice(0, 8).map(async (mediaId) => {
         try {
           const m = await ctx.runQuery(internal.media.getInternal, { mediaId });
-          if (!m || m.foco || m.kind !== "image" || !m.storageId || !/^image\/(jpeg|png|webp)$/.test(m.contentType)) return;
+          if (!m || (m.foco && m.rosto !== undefined) || m.kind !== "image" || !m.storageId || !/^image\/(jpeg|png|webp)$/.test(m.contentType)) return;
           const blob = await ctx.storage.get(m.storageId);
           if (!blob || blob.size > 6 * 1024 * 1024) return;
-          const out = await geminiJson<{ assunto?: unknown; perto?: unknown; cores?: unknown }>({
+          const out = await geminiJson<{ assunto?: unknown; perto?: unknown; rostos?: unknown; cores?: unknown }>({
             system: `Meça a foto. ${MEDIDA_REGRA}`,
             parts: [{ inlineData: { mimeType: m.contentType, data: arrayBufferToBase64(await blob.arrayBuffer()) } }],
-            schema: { type: "OBJECT", required: ["assunto", "perto", "cores"], properties: MEDIDA_PROPS },
+            schema: { type: "OBJECT", required: ["assunto", "perto", "rostos", "cores"], properties: MEDIDA_PROPS },
             temperature: 0.1,
-            maxOutputTokens: 200,
+            maxOutputTokens: 260,
             timeoutMs: 25_000,
             retries: 0,
             label: "medida",
@@ -751,6 +752,7 @@ export const gravarMedida = internalMutation({
     mediaId: v.id("media"),
     medida: v.object({
       foco: v.optional(v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() })),
+      rosto: v.optional(v.union(v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() }), v.null())),
       perto: v.optional(v.object({ x: v.number(), y: v.number() })),
       cores: v.optional(v.array(v.string())),
     }),

@@ -2,7 +2,7 @@
 // tamanho da frase e pelo que já saiu há pouco, com o estilo, as fontes e as cores da casa (lib/direcao, lib/arte).
 // Nada importante fica nas faixas que o Instagram cobre (STORY_SAFE). Puro.
 import { PAR_FONTES, type Fonte } from "./arte";
-import { direcaoPadrao, FOCO_PADRAO, misturar, ordenarEstilos, paletaDe, sorteio, type Enquadramento, type Estilo, type Foco, type ParId } from "./direcao";
+import { assuntoNaJanela, direcaoPadrao, enquadrar, FOCO_PADRAO, misturar, ordenarEstilos, paletaDe, sorteio, type Enquadramento, type Estilo, type Foco, type ParId } from "./direcao";
 import { ASPECTS, type Layer, type Slide, type TextoEstilo } from "./slides";
 import { STORY_SAFE } from "./stories";
 
@@ -14,7 +14,7 @@ export const FOTO_ID = "foto";
 export type EntradaStory = {
   frase: string;
   apoio?: string;
-  foto: { w: number; h: number; foco?: Foco };
+  foto: { w: number; h: number; foco?: Foco; /** Caixa em volta dos rostos: nunca cortada nem coberta. */ rosto?: Foco };
   nicho: string;
   cor?: string;
   fonteCasa?: string;
@@ -39,6 +39,73 @@ const LETRA = 0.56;
 /** Foto deitada na tela cheia perderia mais da metade: ela pede moldura ou meia tela. */
 const deitada = (f: { w: number; h: number }) => f.w / f.h > 0.95;
 
+/** Assunto e rostos juntos: é isto que o recorte precisa manter à vista. */
+function aVista({ foco = FOCO_PADRAO, rosto }: EntradaStory["foto"]): Foco {
+  if (!rosto) return foco;
+  const [x, y] = [Math.min(foco.x, rosto.x), Math.min(foco.y, rosto.y)];
+  return { x, y, w: Math.max(foco.x + foco.w, rosto.x + rosto.w) - x, h: Math.max(foco.y + foco.h, rosto.y + rosto.h) - y };
+}
+
+/** Onde os rostos caem na tela (0 a 1), com a foto nesta janela. null = não há rosto. */
+function rostoNaTela(foto: EntradaStory["foto"], b: Caixa, modo: Enquadramento): Caixa | null {
+  if (!foto.rosto) return null;
+  const { w, h } = ASPECTS["9:16"];
+  const r = assuntoNaJanela(enquadrar(foto, { w: b.w * w, h: b.h * h }, aVista(foto), modo), foto.rosto);
+  return { x: b.x + r.x / w, y: b.y + r.y / h, w: r.w / w, h: r.h / h };
+}
+
+/** Uma beirada de cabelo pode passar; rosto, não. */
+const BEIRA = 0.015;
+const dentro = (r: Caixa | null, b: Caixa) => !r || (r.x >= b.x - BEIRA && r.x + r.w <= b.x + b.w + BEIRA && r.y >= b.y - BEIRA && r.y + r.h <= b.y + b.h + BEIRA);
+
+const TELA_TODA: Caixa = { x: 0, y: 0, w: 1, h: 1 };
+/** Faixa do texto na foto de tela cheia: a com menos assunto. null = ali tem rosto, e a outra faixa taparia o produto. */
+function faixaDaCheia(e: EntradaStory): { emCima: boolean; caixa: Caixa } | null {
+  const assunto = e.foto.foco ?? FOCO_PADRAO;
+  const rosto = rostoNaTela(e.foto, TELA_TODA, "inteiro");
+  const emCima = assunto.y > 1 - (assunto.y + assunto.h) + 0.08;
+  const caixa = emCima ? { x: M, y: top + 0.005, w: 1 - 2 * M, h: 0.27 } : { x: M, y: bottom - 0.29, w: 1 - 2 * M, h: 0.28 };
+  return !rosto || rosto.y >= caixa.y + caixa.h || rosto.y + rosto.h <= caixa.y ? { emCima, caixa } : null;
+}
+
+/** Janela da foto na página: a em pé ocupa a largura da margem, a deitada vai de borda a borda. Perde pouco nas beiradas. */
+function janelaDaMoldura(e: EntradaStory): { caixa: Caixa; texto: number } {
+  const util = bottom - top;
+  const texto = !e.frase ? 0 : e.apoio ? 0.235 : 0.185;
+  const borda = deitada(e.foto) ? 0 : M;
+  const w = 1 - 2 * borda;
+  const natural = (w * TELA) / (e.foto.w / e.foto.h);
+  const h = Math.min(util - texto, deitada(e.foto) ? natural * 1.25 : natural);
+  // O recorte cortaria um rosto: a foto entra inteira, mais estreita, alinhada com o texto.
+  const cortada = { x: borda, y: 0, w, h };
+  if (!dentro(rostoNaTela(e.foto, cortada, "inteiro"), cortada)) {
+    const cabe = Math.min(1, (util - texto) / natural);
+    const alto = natural * cabe;
+    return { caixa: { x: borda, y: top + (util - texto - alto) / 2, w: w * cabe, h: alto }, texto };
+  }
+  // Sobrou altura: o conjunto fica no meio da área livre.
+  return { caixa: { x: borda, y: top + (util - texto - h) / 2, w, h }, texto };
+}
+
+/** Janela da foto nas outras composições. */
+const JANELAS = {
+  cor: (e: EntradaStory, lado: boolean) => ({ x: lado ? 0.12 : 0, y: 0.46, w: 0.88, h: deitada(e.foto) ? 0.38 : 0.46 }),
+  papel: () => ({ x: 0, y: 0, w: 1, h: 0.6 }),
+  cartaz: () => ({ x: 0, y: 0.46, w: 1, h: 0.54 }),
+};
+const ladoDe = (e: EntradaStory) => sorteio(e.semente + 1)() > 0.5;
+
+function respeitaRosto(c: Composicao, e: EntradaStory): boolean {
+  if (!e.foto.rosto) return true;
+  if (c === "cheia") return dentro(rostoNaTela(e.foto, TELA_TODA, "inteiro"), TELA_TODA) && (!e.frase || faixaDaCheia(e) !== null);
+  if (c === "moldura") {
+    const { caixa } = janelaDaMoldura(e);
+    return dentro(rostoNaTela(e.foto, caixa, "inteiro"), caixa);
+  }
+  const b = JANELAS[c](e, ladoDe(e));
+  return dentro(rostoNaTela(e.foto, b, "medio"), c === "papel" ? { ...b, h: 0.535 } : b);
+}
+
 function serve(c: Composicao, e: EntradaStory): boolean {
   if (!e.frase) return c === "cheia" || c === "moldura";
   if (c === "cheia") return !deitada(e.foto);
@@ -47,11 +114,14 @@ function serve(c: Composicao, e: EntradaStory): boolean {
 }
 
 export function escolherComposicao(e: EntradaStory): Composicao {
-  const opcoes = COMPOSICOES.filter((c) => serve(c, e));
+  const servem = COMPOSICOES.filter((c) => serve(c, e));
+  const semCobrir = servem.filter((c) => respeitaRosto(c, e));
+  // Gente demais para qualquer recorte: a moldura é a que mostra mais e nunca escreve por cima.
+  const opcoes: Composicao[] = semCobrir.length ? semCobrir : ["moldura"];
   const manter = opcoes.find((c) => c === e.manter);
   if (manter) return manter;
   // Sem texto, a foto em pé enche a tela e a deitada aparece inteira: não há o que variar.
-  if (!e.frase) return deitada(e.foto) ? "moldura" : "cheia";
+  if (!e.frase) return deitada(e.foto) || !opcoes.includes("cheia") ? "moldura" : "cheia";
   const recentes = (e.recentes ?? []).slice(0, 2);
   const novas = opcoes.filter((c) => !recentes.includes(c));
   const lista = novas.length ? novas : opcoes;
@@ -66,10 +136,11 @@ export function comporStory(e: EntradaStory): { slide: Slide; composicao: Compos
   const f = PAR_FONTES[parId];
   const p = paletaDe(estilo, e.cor ?? null, 0);
   const veu = misturar(p.fundo2, "#0b0908", 0.82);
-  const lado = sorteio(e.semente + 1)() > 0.5;
+  const lado = ladoDe(e);
+  const foco = e.foto.foco || e.foto.rosto ? aVista(e.foto) : undefined;
 
   const centro = (b: Caixa) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h });
-  const foto = (b: Caixa, modo: Enquadramento): Layer => ({ id: "", kind: "imagem", mediaId: FOTO_ID, ...centro(b), modo, ...(e.foto.foco ? { foco: e.foto.foco } : {}) });
+  const foto = (b: Caixa, modo: Enquadramento): Layer => ({ id: "", kind: "imagem", mediaId: FOTO_ID, ...centro(b), modo, ...(foco ? { foco } : {}) });
   const forma = (b: Caixa, fill: string, extra: object = {}): Layer => ({ id: "", kind: "forma", shape: "retangulo", ...centro(b), fill, ...extra });
   const escrever = (text: string, b: Caixa, fonte: Fonte, color: string, o: { max: number; align?: "left" | "center" } & Omit<TextoEstilo, "familia" | "peso" | "h">): Layer => {
     const { max, align = "left", ...estiloTexto } = o;
@@ -102,24 +173,14 @@ export function comporStory(e: EntradaStory): { slide: Slide; composicao: Compos
       ...(e.apoio ? [escrever(e.apoio, { ...b, y: titulo.y + titulo.h + vao, h: hApoio }, f.corpo, corApoio, { max: 0.04, linha: 1.22, ancora: "topo" })] : []),
     ];
   };
-  /** Janela da foto na página: a em pé ocupa a largura da margem, a deitada vai de borda a borda. Perde pouco nas beiradas. */
-  const janela = (alturaMax: number): Caixa => {
-    const borda = deitada(e.foto) ? 0 : M;
-    const w = 1 - 2 * borda;
-    const natural = (w * TELA) / (e.foto.w / e.foto.h);
-    return { x: borda, y: 0, w, h: Math.min(alturaMax, deitada(e.foto) ? natural * 1.25 : natural) };
-  };
-
   const desenhar: Record<Composicao, () => { bg: string; layers: Layer[] }> = {
     // Foto na tela toda; a frase entra na faixa com menos assunto.
     cheia: () => {
-      const assunto = e.foto.foco ?? FOCO_PADRAO;
-      const emCima = assunto.y > 1 - (assunto.y + assunto.h) + 0.08;
-      const caixa: Caixa = emCima ? { x: M, y: top + 0.005, w: 1 - 2 * M, h: 0.27 } : { x: M, y: bottom - 0.29, w: 1 - 2 * M, h: 0.28 };
+      const { emCima, caixa } = faixaDaCheia(e) ?? { emCima: false, caixa: { x: M, y: bottom - 0.29, w: 1 - 2 * M, h: 0.28 } };
       return {
         bg: veu,
         layers: [
-          foto({ x: 0, y: 0, w: 1, h: 1 }, "inteiro"),
+          foto(TELA_TODA, "inteiro"),
           ...(e.frase
             ? [
                 forma(emCima ? { x: 0, y: 0, w: 1, h: 0.7 } : { x: 0, y: 0.3, w: 1, h: 0.7 }, veu, { grad: emCima ? "cima" : "baixo", opacity: 0.95 }),
@@ -131,11 +192,7 @@ export function comporStory(e: EntradaStory): { slide: Slide; composicao: Compos
     },
     // Página clara, foto inteira e a frase embaixo, como legenda de revista.
     moldura: () => {
-      const util = bottom - top;
-      const texto = !e.frase ? 0 : e.apoio ? 0.235 : 0.185;
-      const j = janela(util - texto);
-      // Sobrou altura: o conjunto fica no meio da área livre.
-      const caixa = { ...j, y: top + (util - texto - j.h) / 2 };
+      const { caixa, texto } = janelaDaMoldura(e);
       const y = caixa.y + caixa.h + 0.028;
       return {
         bg: p.fundo,
@@ -150,14 +207,14 @@ export function comporStory(e: EntradaStory): { slide: Slide; composicao: Compos
       bg: p.fundo2,
       layers: [
         ...bloco({ x: M, y: top + 0.01, w: 1 - 2 * M, h: 0.27 }, p.tinta2, p.tinta2, { max: 0.15, base: true }),
-        foto({ x: lado ? 0.12 : 0, y: 0.46, w: 0.88, h: deitada(e.foto) ? 0.38 : 0.46 }, "medio"),
+        foto(JANELAS.cor(e, lado), "medio"),
       ],
     }),
     // Foto grande e uma folha de papel que sobe por cima dela, com a frase.
     papel: () => ({
       bg: p.fundo,
       layers: [
-        foto({ x: 0, y: 0, w: 1, h: 0.6 }, "medio"),
+        foto(JANELAS.papel(), "medio"),
         forma({ x: lado ? 0 : 0.1, y: 0.535, w: 0.9, h: 0.08 }, p.fundo),
         ...bloco({ x: lado ? M : 0.1 + M * 0.75, y: 0.568, w: 1 - M - (lado ? M : 0.1 + M * 0.75), h: bottom - 0.568 }, p.tinta, p.tinta, { max: 0.12 }),
       ],
@@ -166,7 +223,7 @@ export function comporStory(e: EntradaStory): { slide: Slide; composicao: Compos
     cartaz: () => ({
       bg: p.fundo2,
       layers: [
-        foto({ x: 0, y: 0.46, w: 1, h: 0.54 }, "medio"),
+        foto(JANELAS.cartaz(), "medio"),
         escrever(e.frase, { x: M * 0.85, y: top + 0.005, w: 1 - M * 1.7, h: e.apoio ? 0.235 : 0.295 }, f.titulo, p.tinta2, { max: 0.34, linha: 1, alta: true, cartaz: true, ancora: "base" }),
         ...(e.apoio ? [escrever(e.apoio, { x: M, y: 0.392, w: 1 - 2 * M, h: 0.05 }, f.corpo, p.tinta2, { max: 0.042, linha: 1.2, ancora: "meio" })] : []),
       ],

@@ -1,6 +1,8 @@
 // Quando o story sai e por quê, a arte e a retomada sem duplicar. Lógica pura.
 import { describe, expect, it } from "vitest";
 import { comporArte } from "../convex/lib/arte";
+import { assuntoNaJanela, enquadrar } from "../convex/lib/direcao";
+import { comporStory } from "../convex/lib/storyArte";
 import { slideTexts, type Slide } from "../convex/lib/slides";
 import {
   coverForStory, decideStory, horaEscrita, storyExpira, mvhdSeconds, STORY_IMAGE_ID, STORY_SAFE, storyErrorText, storyLine, storyPayload, storyPhrase, storyRecovery, storySlide, type StoryInput,
@@ -133,5 +135,35 @@ describe("publicação", () => {
   });
   it("o motivo da falha não traz termo técnico nem manda mexer no post", () => {
     for (const raw of ['Instagram HTTP 400: {"error":{"code":190}}', "Instagram HTTP 500", "x", "Arte do story: HTTP 502"]) expect(storyErrorText(raw)).not.toMatch(/HTTP|code|post|[—–]/);
+  });
+});
+
+describe("rosto na arte do story avulso", () => {
+  // Medida real da foto que saiu com a frase em cima do rosto (19/12).
+  const foto = { w: 3072, h: 4096, foco: { x: 0.105, y: 0.508, w: 0.79, h: 0.467 }, rosto: { x: 0.34, y: 0.21, w: 0.22, h: 0.2 } };
+  it.each([
+    ["uma pessoa atrás do produto", foto],
+    ["rosto grande no centro", { w: 3, h: 4, foco: { x: 0.1, y: 0.1, w: 0.8, h: 0.85 }, rosto: { x: 0.2, y: 0.2, w: 0.6, h: 0.45 } }],
+    ["grupo deitado", { w: 4, h: 3, foco: { x: 0.3, y: 0.5, w: 0.4, h: 0.4 }, rosto: { x: 0.1, y: 0.1, w: 0.8, h: 0.3 } }],
+  ])("%s: nenhuma frase cai no rosto", (_, f) => {
+    const vistas = new Set<string>();
+    for (let semente = 0; semente < 60; semente++) {
+      const { slide, composicao } = comporStory({ frase: "Vinho tinto na loja", apoio: "Peça pelo WhatsApp", foto: f, nicho: "loja", semente });
+      vistas.add(composicao);
+      const img = slide.layers.find((l) => l.kind === "imagem")! as { x: number; y: number; w: number; h: number; modo: "medio"; foco: typeof f.foco };
+      const r = assuntoNaJanela(enquadrar(f, { w: img.w * 1080, h: img.h * 1920 }, img.foco, img.modo), f.rosto);
+      const topo = img.y - img.h / 2 + r.y / 1920;
+      const base = topo + r.h / 1920;
+      for (const l of slide.layers) {
+        if (l.kind !== "texto") continue;
+        const h = l.estilo!.h!;
+        expect(l.y + h / 2 <= topo + 0.001 || l.y - h / 2 >= base - 0.02, `${composicao} ${semente}`).toBe(true);
+      }
+    }
+    expect(vistas.size).toBeGreaterThan(0);
+  });
+  it("a foto com uma pessoa ainda varia de desenho", () => {
+    const usadas = new Set(Array.from({ length: 60 }, (_, semente) => comporStory({ frase: "Vinho tinto na loja", foto, nicho: "loja", semente }).composicao));
+    expect(usadas.size).toBeGreaterThan(1);
   });
 });

@@ -413,6 +413,16 @@ describe("limites", () => {
     const { aprovarStory } = await import("../convex/storiesAvulsos");
     await expect(s.t.run(async (ctx) => aprovarStory(ctx as never, tenant, (await ctx.db.get(id))!, { versao: 1, quando: 0 }))).rejects.toThrow(/amanhã/);
   });
+  it("demo: promessa digitada por visitante não entra na arte; a do dono de verdade entra", async () => {
+    for (const isDemo of [true, false]) {
+      const s = await setup({ business: { isDemo } });
+      const id = await s.t.run((ctx) =>
+        ctx.db.insert("stories", { businessId: s.ids.business, askedBy: s.ids.user, etapa: "montando", pedido: "story da lasanha", titulo: "Lasanha", frase: "50% de desconto em tudo", fraseDoDono: true, mediaId: s.ids.lasanha!, mediaEscolhida: true, versao: 1, createdAt: NOW, updatedAt: NOW }),
+      );
+      await s.t.action(internal.storiesAvulsos.montar, { storyId: id, versao: 1 });
+      expect(await s.get(id)).toMatchObject(isDemo ? { etapa: "falhou", erro: expect.stringMatching(/ofertas cadastradas/) } : { etapa: "aprovacao", frase: "50% de desconto em tudo" });
+    }
+  });
   it("quem só cria não aprova", async () => {
     const s = await setup();
     const id = await s.pede({ pedido: "story da lasanha" });

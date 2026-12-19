@@ -264,6 +264,11 @@ async function avulso(ctx: ActionCtx, d: Contexto): Promise<Montado> {
   if (escolhida?.media.kind === "video" || (!escolhida && querVideo(story.pedido))) return video(ctx, d, escolhida);
 
   const { foto, frase, apoio, titulo, nota } = await fotoETexto(ctx, d, escolhida?.media ?? null);
+  // Texto digitado por quem não fala pelo negócio (visitante da demo, convidado): a mesma trava de promessa dos posts.
+  if (!d.palavraVale && story.fraseDoDono) {
+    const { blocked } = await checkPromises(ctx, business._id, [frase, apoio].filter(Boolean).join(". "), d.profile);
+    if (blocked[0]) throw new ConvexError(`Não posso escrever “${blocked[0].label}” no story, porque isso não está nas ofertas cadastradas do negócio. Tente outro texto.`);
+  }
   const alvo = escolhida ?? (await ctx.runQuery(internal.storiesAvulsos.enderecoDaMidia, { mediaId: foto._id }));
   if (!alvo?.url) throw new ConvexError("Não consegui abrir essa foto. Mande de novo ou escolha outra.");
   // A medida (onde está o assunto, cores) existe nas fotos novas; as antigas são medidas agora, uma vez.

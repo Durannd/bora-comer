@@ -491,7 +491,7 @@ function AccountActions({ isDemo }: { isDemo: boolean }) {
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
       {!isDemo && (
-        <Link href="/novo-negocio" className="text-sidebar-foreground/75 inline-flex items-center gap-1 hover:text-white">
+        <Link href="/novo-negocio?outro=1" className="text-sidebar-foreground/75 inline-flex items-center gap-1 hover:text-white">
           <Plus className="size-3.5" aria-hidden="true" /> Novo negócio
         </Link>
       )}

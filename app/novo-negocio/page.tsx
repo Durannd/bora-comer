@@ -14,16 +14,16 @@ import { api } from "@/convex/_generated/api";
 import { useAuthBoot } from "@/hooks/use-auth-boot";
 import { useMembership } from "@/hooks/use-business";
 
-type Search = { modo?: string | string[]; comecar?: string | string[] };
+type Search = { modo?: string | string[]; outro?: string | string[] };
 
 /**
  * Do "Começar grátis" ao primeiro post: e-mail, código, três perguntas, Telegram, Instagram, foto e post.
  * Cada tela é uma decisão, e o passo sai do estado do servidor. Nada de dado de exemplo.
- * `?comecar=1`: veio da página inicial; quem já terminou vai para Posts. Sem ele (o link "Cadastrar outro
- * negócio" do app), quem já terminou cadastra mais um. `?modo=completo`: o cadastro conversado de antes.
+ * Quem já tem negócio e terminou vai para Posts: entrar de novo por aqui não pode parecer conta nova.
+ * `?outro=1` (o link "Cadastrar outro negócio" do app) cadastra mais um. `?modo=completo`: o cadastro de antes.
  */
 export default function NovoNegocioPage({ searchParams }: { searchParams: Promise<Search> }) {
-  const { modo, comecar } = use(searchParams);
+  const { modo, outro } = use(searchParams);
   const boot = useAuthBoot();
   const me = useQuery(api.tenancy.me, boot.isAuthenticated ? {} : "skip");
   const active = useMembership();
@@ -43,7 +43,7 @@ export default function NovoNegocioPage({ searchParams }: { searchParams: Promis
   if (modo === "completo") return <FullOnboarding email={me.email} />;
   if (active === undefined) return <AuthOpening />;
   if (!active) return <Questions />;
-  const finished = comecar ? <GoToPosts /> : <Questions />;
+  const finished = outro ? <Questions /> : <GoToPosts />;
   // Só o dono conecta contas: quem é da equipe não tem o que fazer neste caminho.
   if (active.role !== "dono") return finished;
   return <FirstPostFlow key={active.business._id} business={active.business} finished={finished} />;

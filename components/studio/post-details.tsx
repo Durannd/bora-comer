@@ -33,6 +33,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { useFeature } from "@/hooks/use-business";
+import { useRaviVoice } from "@/hooks/use-ravi-voice";
 import { formatDateTime, formatDecimal } from "@/lib/agents";
 import { downloadPostIcs, downloadPostText } from "@/lib/export-post";
 import { plural } from "@/lib/plural";
@@ -187,6 +189,8 @@ export function PostActionButtons({
 /** Avisos que impedem ou pedem atenção antes de publicar (bloqueio, alerta da Nina, horário vencido, render). */
 export function PostAlerts({ a }: { a: PostActions }) {
   const { post } = a;
+  const say = useRaviVoice();
+  const advanced = useFeature("ajustes_avancados");
   const { warning, warningText } = rationaleOf(post);
   return (
     <>
@@ -200,12 +204,14 @@ export function PostAlerts({ a }: { a: PostActions }) {
       {warning && (
         <div role="alert" className="flex gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden="true" />
-          <p>{warningText}</p>
+          <p>{say(warningText)}</p>
         </div>
       )}
       {a.overdueManual && (
         <p className="text-xs text-amber-800">
-          O horário chegou e a publicação automática está desligada: clique em “Publicar agora” (ou ligue em Ajustes).
+          {advanced
+            ? "O horário chegou e a publicação automática está desligada: clique em “Publicar agora” (ou ligue em Ajustes)."
+            : "O horário passou e o post ainda não saiu. Toque em “Publicar agora”."}
         </p>
       )}
       {post.render.status !== "preview" && (
@@ -221,6 +227,7 @@ export function PostAlerts({ a }: { a: PostActions }) {
 export function PostDetails({ a, business, profileText }: { a: PostActions; business: Doc<"businesses">; profileText: string }) {
   const { post, handle, caption } = a;
   const captionId = useId();
+  const say = useRaviVoice();
   const { diary, rationale, warning } = rationaleOf(post);
   const pending = post.status === "aprovacao";
   return (
@@ -238,7 +245,7 @@ export function PostDetails({ a, business, profileText }: { a: PostActions; busi
         {diary && <DiaryBadge />}
       </div>
 
-      {!warning && rationale && <p className="text-muted-foreground text-sm italic">“{rationale}”</p>}
+      {!warning && rationale && <p className="text-muted-foreground text-sm italic">“{say(rationale)}”</p>}
 
       <div className="space-y-2">
         <PostAlerts a={a} />
@@ -389,17 +396,18 @@ function Info({ label, value, icon }: { label: string; value: string; icon?: Rea
 
 /** Por que a Nina escolheu este formato (funil do Instagram) e o que fazer fora da API. */
 function FormatWhy({ plan }: { plan: { objective: string; reason: string; suggestions: string[]; trialReel: boolean } }) {
-  const reason = plan.reason.replace(/^Objetivo:[^→]*→\s*/, "");
+  const say = useRaviVoice();
+  const reason = say(plan.reason.replace(/^Objetivo:[^→]*→\s*/, ""));
   return (
     <div className="bg-muted/40 rounded-lg px-3 py-2 text-xs">
       <p className="font-medium">Por que este formato</p>
       <p className="text-muted-foreground mt-1">{reason}</p>
       {plan.suggestions.length > 0 && (
         <>
-          <p className="mt-2 font-medium">Sugestões da Nina</p>
+          <p className="mt-2 font-medium">{say("Sugestões da Nina")}</p>
           <ul className="text-muted-foreground mt-1 list-disc pl-4">
             {plan.suggestions.map((s) => (
-              <li key={s}>{s}</li>
+              <li key={s}>{say(s)}</li>
             ))}
           </ul>
         </>

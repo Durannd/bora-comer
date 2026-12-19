@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import { sectionFor } from "@/lib/nav";
+import { useBusiness } from "@/hooks/use-business";
+import { navFor, sectionFor } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
 /**
@@ -27,9 +28,12 @@ function TabsWithQuery({ className }: { className?: string }) {
 
 function Tabs({ className, aba }: { className?: string; aba: string | null }) {
   const pathname = usePathname();
+  const business = useBusiness();
   const current = sectionFor(pathname, aba);
-  if (!current || current.section.tabs.length < 2) return null;
-  const { section, tab } = current;
+  // Só as abas com a flag ligada; enquanto o negócio carrega, nenhuma.
+  const section = business ? navFor(business).find((s) => s.key === current?.section.key) : undefined;
+  if (!current || !section || section.tabs.length < 2) return null;
+  const { tab } = current;
   return (
     <nav aria-label={`Telas de ${section.label}`} data-section={section.key} className={cn("min-w-0", className)}>
       {/* No celular as 4 abas de Inteligência cortavam "Tendências" com uma barra de rolagem cinza embaixo:

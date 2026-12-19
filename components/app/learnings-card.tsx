@@ -5,6 +5,7 @@ import { TrendingDown, TrendingUp } from "lucide-react";
 import { Section } from "@/components/app/ui-bits";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { useRaviVoice } from "@/hooks/use-ravi-voice";
 import { ratioToChange } from "@/lib/counters";
 
 const n = (x: number) => x.toLocaleString("pt-BR");
@@ -26,6 +27,7 @@ function Tile({ value, label, extra }: { value: string; label: string; extra?: R
  */
 export function LearningsCard({ businessId }: { businessId: Id<"businesses"> }) {
   const data = useQuery(api.posts.learningsFor, { businessId });
+  const say = useRaviVoice();
   if (!data) return null;
   const conta = data.igUsername ? `@${data.igUsername}` : "Instagram";
   const hasReal = data.realBasic.posts > 0;
@@ -40,7 +42,7 @@ export function LearningsCard({ businessId }: { businessId: Id<"businesses"> }) 
     </p>
   );
   return (
-    <Section title="O que aprendemos com seus posts" hint={hint}>
+    <Section title="O que aprendemos com seus posts" hint={say(hint)}>
       {hasReal && (
         <div className="mb-4">
           <p className="text-basil mb-2 text-xs font-semibold">REAL · {conta}</p>

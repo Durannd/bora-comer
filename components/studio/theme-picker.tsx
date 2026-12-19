@@ -14,7 +14,7 @@ import { applyThemeToSlides } from "@/convex/lib/brandKit";
 import type { CarouselTheme } from "@/convex/lib/contracts/brand";
 import { restyleSlides, slidesLook } from "@/convex/lib/looks";
 import type { Aspect, Slide } from "@/convex/lib/slides";
-import { useCan } from "@/hooks/use-business";
+import { useCan, useFeature } from "@/hooks/use-business";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import type { ResolveMedia } from "./render-slide";
@@ -48,6 +48,7 @@ export function ThemePicker({
 }) {
   const data = useQuery(api.brand.get, { businessId });
   const generate = useAction(api.brand.generateTheme);
+  const identity = useFeature("identidade");
   const canEdit = useCan("negocio_editar");
   const [busy, setBusy] = useState(false);
   const cover = slides[0];
@@ -81,7 +82,7 @@ export function ThemePicker({
     <div className="flex flex-col gap-1.5">
       <div className="flex items-baseline gap-2">
         <span className="text-xs font-semibold">Tema da casa</span>
-        {!data.kit?.confirmed && (
+        {identity && !data.kit?.confirmed && (
           <Link href="/estudio?aba=identidade" className="text-ember truncate text-xs underline underline-offset-2">
             Monte a Identidade da Casa
           </Link>

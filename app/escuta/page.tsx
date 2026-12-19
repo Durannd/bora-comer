@@ -37,11 +37,19 @@ import { isPraise, relativeTime, signalUrgency, SOURCE_LABEL, THEME_LABEL } from
 import { needsYou as needsYouOf, overdue as overdueOf, praiseToApprove as praiseToApproveOf } from "@/lib/counters";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
-import { useCan } from "@/hooks/use-business";
+import { hasFeature } from "@/convex/lib/features";
+import { useCan, useFeature } from "@/hooks/use-business";
+import { useRaviVoice } from "@/hooks/use-ravi-voice";
 
 export default function EscutaPage() {
+  const say = useRaviVoice();
+  const simple = useSimpleInbox();
+  const subtitle = "Veja e responda o que os clientes dizem sobre você. A Lia deixa a resposta pronta; você aprova.";
   return (
-    <AppShell title="Avaliações" subtitle="Veja e responda o que os clientes dizem sobre você. A Lia deixa a resposta pronta; você aprova.">
+    <AppShell
+      title="Avaliações"
+      subtitle={simple ? "Veja o que os clientes dizem sobre você. O Ravi já deixa a resposta escrita." : say(subtitle)}
+    >
       {(business) => (
         <Suspense fallback={null}>
           <Inbox business={business} />
@@ -51,6 +59,13 @@ export default function EscutaPage() {
   );
 }
 
+/** Dono simples: sem prazo, filtros nem aprovação em grupo; um botão só, que copia a resposta e abre o site. */
+function useSimpleInbox(): boolean {
+  const names = useFeature("nomes_agentes");
+  const advanced = useFeature("ajustes_avancados");
+  return !names || !advanced;
+}
+
 const SENTIMENT_STYLE: Record<string, string> = {
   positivo: "bg-emerald-50 text-emerald-800",
   neutro: "bg-stone-100 text-stone-700",
@@ -58,6 +73,8 @@ const SENTIMENT_STYLE: Record<string, string> = {
 };
 
 function Inbox({ business }: { business: Doc<"businesses"> }) {
+  const simple = !hasFeature(business, "nomes_agentes") || !hasFeature(business, "ajustes_avancados");
+  const say = useRaviVoice();
   const [source, setSource] = useState<string | undefined>();
   const [theme, setTheme] = useState<string | undefined>();
   const [sentiment, setSentiment] = useState<string | undefined>();
@@ -82,7 +99,8 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
   const router = useRouter();
   const pathname = usePathname();
   // `?filtro=pendentes` (link do Painel) ou `?filtro=atrasadas` (card do SLA); `?sinal=<id>` (alerta) rola até o card.
-  const filtro = searchParams.get("filtro");
+  // Sem os filtros na tela, o link antigo mostra tudo (senão não haveria como sair do filtro).
+  const filtro = simple ? null : searchParams.get("filtro");
   const overdueOnly = filtro === "atrasadas";
   const pendingOnly = filtro === "pendentes" || overdueOnly;
   const highlight = searchParams.get("sinal");
@@ -182,7 +200,8 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
           <SimulateNegativeButton business={business} />
         </div>
       )}
-      <div className="grid gap-4 lg:grid-cols-[260px_1fr] lg:gap-6">
+      <div className={cn("grid gap-4", !simple && "lg:grid-cols-[260px_1fr] lg:gap-6")}>
+        {!simple && (
         <aside
           className="scrollbar-thin min-w-0 space-y-4 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:self-start lg:overflow-y-auto"
           aria-label="Filtros e temas"
@@ -270,9 +289,10 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
             </p>
           </div>
         </aside>
+        )}
 
         <div className="min-w-0 space-y-6">
-          {praiseToApprove.length > 0 && !pendingOnly && canReply && (
+          {!simple && praiseToApprove.length > 0 && !pendingOnly && canReply && (
             <div className="border-basil/30 bg-basil/10 flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-3">
               <p className="min-w-0 flex-1 basis-56 text-sm">
                 <b className="font-display text-lg">{praiseToApprove.length}</b>{" "}
@@ -291,7 +311,8 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
               </Button>
             </div>
           )}
-          <SlaCard businessId={business._id} compact />
+          {!simple && <SlaCard businessId={business._id} compact />}
+          {!simple && (
           <div className="flex flex-wrap gap-2" role="group" aria-label="O que mostrar">
             <button
               type="button"
@@ -332,6 +353,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
               </Button>
             )}
           </div>
+          )}
           {signals === undefined ? (
             <div className="space-y-3" aria-busy="true" aria-label="Carregando avaliações">
               {Array.from({ length: 4 }, (_, i) => (
@@ -339,7 +361,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
               ))}
             </div>
           ) : signals.length === 0 ? (
-            <p className="text-muted-foreground text-sm">Nada com esses filtros.</p>
+            <p className="text-muted-foreground text-sm">{simple ? "Nenhuma avaliação ainda. Quando chegar uma, ela aparece aqui." : "Nada com esses filtros."}</p>
           ) : pendingOnly && needsYou.length === 0 ? (
             <p className="text-muted-foreground text-sm">
               {overdueOnly ? "Nada atrasado" : "Nada esperando sua resposta"}
@@ -354,8 +376,9 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
                       Precisa de você (<AnimatedCount value={needsYou.length} />)
                     </h2>
                     <p className="text-muted-foreground text-xs">
-                      Ainda sem resposta aprovada{activeFilters ? ", com os filtros escolhidos" : ", entre todas as avaliações guardadas"}.
-                      Notas baixas, Reclame Aqui, cobrança e perguntas primeiro.
+                      {simple
+                        ? "As mais urgentes primeiro."
+                        : `Ainda sem resposta aprovada${activeFilters ? ", com os filtros escolhidos" : ", entre todas as avaliações guardadas"}. Notas baixas, Reclame Aqui, cobrança e perguntas primeiro.`}
                     </p>
                   </div>
                   {needsYou.map((s) => (
@@ -376,7 +399,9 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
                     <h2 id="respondidas-titulo" className="font-display text-xl">
                       Já respondidas ({answered.length})
                     </h2>
-                    <p className="text-muted-foreground text-xs">Resposta aprovada. Não precisam mais de você.</p>
+                    <p className="text-muted-foreground text-xs">
+                      {simple ? "Se ainda não colou a resposta no site, copie de novo aqui." : "Resposta aprovada. Não precisam mais de você."}
+                    </p>
                   </div>
                   {answered.map((s) => (
                     <SignalCard
@@ -397,7 +422,7 @@ function Inbox({ business }: { business: Doc<"businesses"> }) {
                       <h2 id="elogios-titulo" className="font-display text-xl">
                         Elogios ({praise.length})
                       </h2>
-                      <p className="text-muted-foreground text-xs">Agradecer rende cliente fiel. A Lia já escreveu as respostas.</p>
+                      <p className="text-muted-foreground text-xs">{say("Agradecer rende cliente fiel. A Lia já escreveu as respostas.")}</p>
                     </div>
                   </div>
                   {praise.map((s) => (
@@ -500,6 +525,8 @@ function SignalCard({
   demo?: boolean;
 }) {
   const approve = useMutation(api.signals.approveReply);
+  const simple = useSimpleInbox();
+  const say = useRaviVoice();
   const undoBatch = useMutation(api.signals.undoBatch);
   const canReply = useCan("avaliacoes_responder");
   const late = overdueHours(signal, now);
@@ -510,6 +537,30 @@ function SignalCard({
   // Saída animada ao aprovar: o cartão encolhe e some antes de a lista reordenar (ou tirá-lo da vista).
   const [leaving, setLeaving] = useState(false);
   const approved = signal.replyStatus === "aprovada";
+
+  /** Copiar já conta como respondida. Se a resposta promete algo que a casa não oferece, o aviso fica na tela. */
+  async function markAnswered() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const { batchId } = await approve({ signalId: signal._id, text: editing ? draft : signal.replyDraft! });
+      setEditing(false);
+      toast.success("Marcamos como respondida.", {
+        duration: 10000,
+        action: batchId
+          ? {
+              label: "Desfazer",
+              onClick: () => void undoBatch({ businessId: signal.businessId, batchId }).catch((e) => toast.error(errorMessage(e))),
+            }
+          : undefined,
+      });
+    } catch (error) {
+      toast.error("Antes de colar, mude o texto da resposta.", { description: errorMessage(error), duration: Infinity, closeButton: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div
       className={cn(
@@ -532,7 +583,7 @@ function SignalCard({
               <BellRing className="size-3" aria-hidden="true" /> Nova · urgente
             </span>
           )}
-          {late > 0 && (
+          {!simple && late > 0 && (
             <span className="flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2 py-0.5 font-medium text-red-800">
               <Clock className="size-3" aria-hidden="true" /> {overdueLabel(late)}
             </span>
@@ -569,7 +620,7 @@ function SignalCard({
           >
             <p className="text-muted-foreground mb-0.5 flex items-center gap-1.5 text-xs">
               <MessageSquareReply className="size-3.5" />
-              {approved ? <span className="text-basil font-medium">Aprovada · falta publicar</span> : "Rascunho da Lia"}
+              {approved ? <span className="text-basil font-medium">{simple ? "Resposta pronta" : "Aprovada · falta publicar"}</span> : say("Rascunho da Lia", "Resposta que o Ravi escreveu")}
             </p>
             {editing ? (
               <Textarea
@@ -597,7 +648,19 @@ function SignalCard({
                 )}
               </>
             )}
-            {approved ? (
+            {simple ? (
+              <div className="mt-2 space-y-2">
+                <div className="flex flex-wrap gap-2 [&>*]:min-h-11 [&>*]:max-sm:w-full">
+                  <CopyReplyButton text={editing ? draft : signal.replyDraft} source={signal.source} main onCopy={approved || !canReply ? undefined : markAnswered} />
+                  {!approved && canReply && (
+                    <Button variant="outline" disabled={busy} onClick={() => setEditing(!editing)}>
+                      {editing ? "Cancelar" : "Mudar o texto"}
+                    </Button>
+                  )}
+                </div>
+                <p className="text-muted-foreground text-sm">No {SOURCE_LABEL[signal.source] ?? "site"}, toque em Responder e cole.</p>
+              </div>
+            ) : approved ? (
               <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <CopyReplyButton text={signal.replyDraft} source={signal.source} />
                 <span className="text-muted-foreground text-xs">
@@ -692,13 +755,29 @@ const PAINEL_DO_CANAL: Record<string, string> = {
   ifood: "https://portal.ifood.com.br",
 };
 
-function CopyReplyButton({ text, source, ghost }: { text: string; source: string; ghost?: boolean }) {
+function CopyReplyButton({
+  text,
+  source,
+  ghost,
+  main,
+  onCopy,
+}: {
+  text: string;
+  source: string;
+  ghost?: boolean;
+  /** Botão principal do cartão (dono simples). */
+  main?: boolean;
+  onCopy?: () => void;
+}) {
   const painel = PAINEL_DO_CANAL[source];
   const props = {
-    size: "sm",
-    variant: ghost ? "ghost" : "outline",
-    className: cn("max-md:min-h-11 max-md:px-4", !ghost && "bg-white"),
-    onClick: () => void copyReply(text, source),
+    size: main ? "default" : "sm",
+    variant: main ? "default" : ghost ? "ghost" : "outline",
+    className: main ? "bg-basil hover:bg-basil/90 text-white" : cn("max-md:min-h-11 max-md:px-4", !ghost && "bg-white"),
+    onClick: () => {
+      void copyReply(text, source);
+      onCopy?.();
+    },
   } as const;
   if (!painel)
     return (
@@ -709,7 +788,7 @@ function CopyReplyButton({ text, source, ghost }: { text: string; source: string
   return (
     <Button {...props} asChild>
       <a href={painel} target="_blank" rel="noopener noreferrer">
-        <Copy /> Copiar e abrir o {SOURCE_LABEL[source]}
+        <Copy /> {main ? "Copiar resposta e abrir o" : "Copiar e abrir o"} {SOURCE_LABEL[source]}
       </a>
     </Button>
   );

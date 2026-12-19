@@ -6,7 +6,8 @@
 import { useMutation, useQuery } from "convex/react";
 import { BellRing, Loader2, Save } from "lucide-react";
 import { useState } from "react";
-import { useMembership } from "@/hooks/use-business";
+import { useFeature, useMembership } from "@/hooks/use-business";
+import { useRaviVoice } from "@/hooks/use-ravi-voice";
 import { toast } from "sonner";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,7 @@ const SOURCES: Array<{ key: "google_places" | "instagram" | "apify"; label: stri
 
 export function SimulateNegativeButton({ business }: { business: Doc<"businesses"> }) {
   const simulate = useMutation(api.alerts.simulateNegative);
+  const say = useRaviVoice();
   const [busy, setBusy] = useState(false);
   if (!business.isDemo) return null;
   return (
@@ -38,7 +40,7 @@ export function SimulateNegativeButton({ business }: { business: Doc<"businesses
         setBusy(true);
         try {
           await simulate({ businessId: business._id });
-          toast.success("Avaliação 1★ de exemplo chegou. Em alguns segundos a Lia escreve a resposta e o alerta aparece em Hoje.");
+          toast.success(say("Avaliação 1★ de exemplo chegou. Em alguns segundos a Lia escreve a resposta e o alerta aparece em Hoje."));
         } catch (error) {
           toast.error(errorMessage(error));
         } finally {
@@ -53,6 +55,7 @@ export function SimulateNegativeButton({ business }: { business: Doc<"businesses
 
 export function AlertSettings({ business }: { business: Doc<"businesses"> }) {
   const role = useMembership()?.role;
+  const advanced = useFeature("ajustes_avancados");
   if (business.isDemo) {
     return (
       <Section title="Alertas" hint="No negócio real, o dono recebe e-mail quando chega nota ruim e a coleta roda sozinha.">
@@ -65,8 +68,10 @@ export function AlertSettings({ business }: { business: Doc<"businesses"> }) {
   }
   if (role !== "dono") {
     return (
-      <Section title="Alertas e coleta automática">
-        <p className="text-muted-foreground text-xs">Só o dono do negócio liga os alertas por e-mail e a coleta automática.</p>
+      <Section title={advanced ? "Alertas e coleta automática" : "Avisos"}>
+        <p className="text-muted-foreground text-xs">
+          {advanced ? "Só o dono do negócio liga os alertas por e-mail e a coleta automática." : "Só o dono do negócio muda os avisos."}
+        </p>
       </Section>
     );
   }
@@ -94,6 +99,8 @@ function OwnerSettings({ business }: { business: Doc<"businesses"> }) {
 
 function OwnerForm({ business, settings }: { business: Doc<"businesses">; settings: Settings }) {
   const save = useMutation(api.alerts.saveSettings);
+  const advanced = useFeature("ajustes_avancados");
+  const say = useRaviVoice();
   const [form, setForm] = useState<Form>({
     emailNegative: settings.emailNegative,
     quietStart: settings.quietStart,
@@ -104,8 +111,12 @@ function OwnerForm({ business, settings }: { business: Doc<"businesses">; settin
 
   return (
     <Section
-      title="Alertas e coleta automática"
-      hint="Com a fonte conectada, a coleta roda sozinha e você é avisado quando chega nota ruim. Sem spam: no máximo 1 e-mail a cada 2 h."
+      title={advanced ? "Alertas e coleta automática" : "Avisos"}
+      hint={
+        advanced
+          ? "Com a fonte conectada, a coleta roda sozinha e você é avisado quando chega nota ruim. Sem spam: no máximo 1 e-mail a cada 2 h."
+          : "Quando chegar uma avaliação ruim, o Ravi avisa você por e-mail."
+      }
     >
       <div className="space-y-4 text-sm">
           <label className="flex items-start gap-3">
@@ -117,16 +128,17 @@ function OwnerForm({ business, settings }: { business: Doc<"businesses">; settin
             <span>
               Me avise por e-mail quando chegar avaliação negativa
               <span className="text-muted-foreground block text-xs">
-                Vai para {settings.email ?? "o e-mail da sua conta"}. O e-mail traz o trecho e a resposta da Lia; aprovar é no app.
+                Vai para {settings.email ?? "o e-mail da sua conta"}. {say("O e-mail traz o trecho e a resposta da Lia; aprovar é no app.", "O e-mail já traz uma resposta pronta.")}
               </span>
             </span>
           </label>
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span>Horário silencioso das</span>
+            <span>{advanced ? "Horário silencioso das" : "Não me avise das"}</span>
             <HourSelect value={form.quietStart} onChange={(h) => setForm({ ...form, quietStart: h })} label="Início do horário silencioso" />
             <span>às</span>
             <HourSelect value={form.quietEnd} onChange={(h) => setForm({ ...form, quietEnd: h })} label="Fim do horário silencioso" />
           </div>
+          {advanced && (
           <fieldset className="space-y-2">
             <legend className="mb-1 text-xs font-medium">Coleta automática</legend>
             {SOURCES.map((s) => (
@@ -150,6 +162,7 @@ function OwnerForm({ business, settings }: { business: Doc<"businesses">; settin
               Só roda para fonte já conectada e coletada uma vez. A primeira coleta traz o histórico e não gera alerta.
             </p>
           </fieldset>
+          )}
           <Button
             size="sm"
             disabled={busy}
@@ -157,7 +170,7 @@ function OwnerForm({ business, settings }: { business: Doc<"businesses">; settin
               setBusy(true);
               try {
                 await save({ businessId: business._id, ...form });
-                toast.success("Alertas salvos");
+                toast.success(advanced ? "Alertas salvos" : "Avisos salvos");
               } catch (error) {
                 toast.error(errorMessage(error));
               } finally {

@@ -80,6 +80,7 @@ import {
 import { deriveThemedSlides } from "@/convex/lib/brandKit";
 import type { BrandKit } from "@/convex/lib/contracts/brand";
 import { restyleSlides, slidesLook, type LookId } from "@/convex/lib/looks";
+import { useRaviVoice } from "@/hooks/use-ravi-voice";
 import { LookPicker } from "./look-picker";
 import { ThemePicker } from "./theme-picker";
 import { cn } from "@/lib/utils";
@@ -177,6 +178,7 @@ export function SlideEditor({
   const [pristine] = useState(() => history.present);
   const changed = history.present !== pristine;
   useEffect(() => onDirtyChange?.(changed), [changed, onDirtyChange]);
+  const say = useRaviVoice();
   const [rawActive, setActive] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -414,7 +416,7 @@ export function SlideEditor({
       resolve={resolve}
       value={slidesLook(draft.slides)}
       brand={post.look?.brand}
-      reason={post.look?.by === "nina" && post.look.id === slidesLook(draft.slides) ? `A Nina escolheu: ${post.look.reason}` : undefined}
+      reason={post.look?.by === "nina" && post.look.id === slidesLook(draft.slides) ? `${say("A Nina escolheu")}: ${post.look.reason}` : undefined}
       accent={accentOf(draft.slides)}
       onChange={(id) => apply((d) => ({ ...d, slides: restyleSlides(d.slides, id, { brand: post.look?.brand, aspect: d.aspect, accent: accentOf(d.slides) }) }))}
     />

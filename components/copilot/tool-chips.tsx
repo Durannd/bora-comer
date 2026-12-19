@@ -2,6 +2,7 @@
 
 import { Ban, CheckCircle2, CircleAlert, Hourglass, Search } from "lucide-react";
 import type { Doc } from "@/convex/_generated/dataModel";
+import { useRaviVoice } from "@/hooks/use-ravi-voice";
 import { cn } from "@/lib/utils";
 
 type ToolCall = NonNullable<Doc<"chatMessages">["toolCalls"]>[number];
@@ -16,6 +17,7 @@ const WRITE_LABEL: Record<string, string> = {
 };
 
 export function ToolChips({ calls }: { calls: ToolCall[] }) {
+  const say = useRaviVoice();
   if (!calls.length) return null;
   return (
     <ul className="flex flex-wrap gap-1.5" aria-label="Dados consultados">
@@ -31,8 +33,9 @@ export function ToolChips({ calls }: { calls: ToolCall[] }) {
                 : write
                   ? CheckCircle2
                   : Search;
+        const label = c.name === "rodar_agente" ? say(WRITE_LABEL[c.name], "atualizar") : say(WRITE_LABEL[c.name] ?? "");
         const text = write
-          ? `${WRITE_LABEL[c.name]}: ${c.resultSummary ?? c.status}`
+          ? `${label}: ${say(c.resultSummary ?? c.status)}`
           : (c.resultSummary ?? c.name.replace(/_/g, " "));
         return (
           <li

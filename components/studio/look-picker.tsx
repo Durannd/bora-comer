@@ -10,6 +10,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { errorMessage } from "@/lib/errors";
 import { LOOK_IDS, LOOKS, restyleSlides, type LookId } from "@/convex/lib/looks";
 import type { Aspect, Slide } from "@/convex/lib/slides";
+import { useRaviVoice } from "@/hooks/use-ravi-voice";
 import { cn } from "@/lib/utils";
 import type { ResolveMedia } from "./render-slide";
 import { SlideThumb } from "./slide-canvas";
@@ -79,6 +80,7 @@ export function ReelLookChips({
   const setLook = useMutation(api.posts.setLook);
   const [busy, setBusy] = useState<LookId | null>(null);
   const value = post.look?.id ?? "classico";
+  const say = useRaviVoice();
   const editable = post.status === "aprovacao" || post.status === "rascunho";
   return (
     <div className="flex flex-col gap-1.5">
@@ -109,7 +111,7 @@ export function ReelLookChips({
           </button>
         ))}
       </div>
-      {post.look && <p className="text-muted-foreground text-xs">{post.look.by === "nina" ? `💡 A Nina escolheu: ${post.look.reason}` : post.look.reason}</p>}
+      {post.look && <p className="text-muted-foreground text-xs">{post.look.by === "nina" ? `💡 ${say("A Nina escolheu")}: ${post.look.reason}` : post.look.reason}</p>}
     </div>
   );
 }

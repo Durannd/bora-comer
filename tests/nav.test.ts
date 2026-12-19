@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { OLD_ROUTES, SECTIONS, sectionFor, showsCycle } from "../lib/nav";
+import { FEATURES } from "../convex/lib/features";
+import { hiddenRedirect, homeHref, mobileNav, navFor, OLD_ROUTES, SECTIONS, sectionFor, showsCycle, SIMPLE_HOME } from "../lib/nav";
+import { asRavi } from "../lib/ravi-voice";
 
 const at = (p: string, aba?: string | null) => {
   const r = sectionFor(p, aba);
@@ -70,4 +72,79 @@ describe("showsCycle: onde aparece “Atualizar análise”", () => {
   it("não nas de ajuste e copiloto", () => {
     for (const p of ["/configuracoes", "/copiloto"]) expect(showsCycle(p)).toBe(false);
   });
+});
+
+describe("menu por flag", () => {
+  const demo = { isDemo: true };
+  const labels = (b: Parameters<typeof navFor>[0]) => navFor(b).map((s) => s.label);
+
+  it("dono real: 4 seções, Posts primeiro, sem “Mais” no celular", () => {
+    expect(labels({})).toEqual(["Posts", "Avaliações", "Falar com o Ravi", "Ajustes"]);
+    expect(navFor({})[0].tabs.map((t) => t.label)).toEqual(["Posts", "Fotos e vídeos", "Personagem"]);
+    expect(navFor({}).at(-1)!.tabs).toHaveLength(1);
+    expect(mobileNav(navFor({})).main).toHaveLength(4);
+    expect(mobileNav(navFor({})).more).toEqual([]);
+  });
+
+  it("tudo ligado: igual ao mapa completo, com “Mais” no celular", () => {
+    const strip = (xs: typeof SECTIONS) => xs.map((s) => [s.key, s.label, s.tabs.map((t) => t.href)]);
+    expect(strip(navFor(demo))).toEqual(strip(SECTIONS));
+    const { main, more } = mobileNav(navFor(demo));
+    expect(main.map((s) => s.key)).toEqual(["hoje", "reputacao", "estudio", "inteligencia"]);
+    expect(more.map((s) => s.key)).toEqual(["vendas", "copiloto", "ajustes"]);
+  });
+
+  it("uma exceção do negócio devolve só aquela seção", () => {
+    expect(labels({ features: { vendas: true } })).toContain("Vendas");
+    expect(labels({ features: { vendas: true } })).not.toContain("Hoje");
+  });
+
+  it("tela escondida leva para Posts, e Posts nunca redireciona (sem laço)", () => {
+    const hidden: Array<[string, string?]> = [
+      ["/"],
+      ["/ordens/abc/imprimir"],
+      ["/vendas"],
+      ["/inteligencia"],
+      ["/inteligencia", "ias"],
+      ["/estudio", "identidade"],
+      ["/estudio", "parcerias"],
+      ["/configuracoes", "equipe"],
+      ["/configuracoes", "agentes"],
+    ];
+    for (const [path, aba] of hidden) {
+      expect(hiddenRedirect({}, path, aba)).toBe(SIMPLE_HOME);
+      expect(hiddenRedirect(demo, path, aba)).toBeNull();
+    }
+    for (const [path, aba] of [["/estudio"], ["/estudio", "fila"], ["/estudio", "personagem"], ["/escuta"], ["/copiloto"], ["/configuracoes"], ["/configuracoes", "perfil"]] as Array<[string, string?]>)
+      expect(hiddenRedirect({}, path, aba)).toBeNull();
+    const allOff = { isDemo: true, features: Object.fromEntries(FEATURES.map((f) => [f, false])) };
+    expect(hiddenRedirect(allOff, SIMPLE_HOME)).toBeNull();
+  });
+
+  it("páginas públicas não dependem de flag", () => {
+    for (const p of ["/loja/x", "/checkout/x", "/n/x"]) expect(hiddenRedirect({}, p)).toBeNull();
+  });
+
+  it("links antigos terminam numa tela que o dono vê", () => {
+    for (const target of Object.values(OLD_ROUTES)) {
+      const url = new URL(target, "https://x.test");
+      expect(hiddenRedirect({}, url.pathname, url.searchParams.get("aba"))).toBe(SIMPLE_HOME);
+    }
+  });
+
+  it("início: Hoje na demo, Posts no dono real", () => {
+    expect(homeHref(demo)).toBe("/");
+    expect(homeHref({})).toBe("/estudio");
+  });
+});
+
+describe("asRavi: quem fala é o Ravi", () => {
+  it.each([
+    ["A Lia deixa a resposta pronta.", "O Ravi deixa a resposta pronta."],
+    ["Peça um à Nina", "Peça um ao Ravi"],
+    ["Sugestões da Nina", "Sugestões do Ravi"],
+    ["Formato escolhido pela Vera", "Formato escolhido pelo Ravi"],
+    ["Nina roteirizando…", "Ravi roteirizando…"],
+    ["Liana pediu a vera do radar", "Liana pediu a vera do radar"],
+  ])("%s → %s", (from, to) => expect(asRavi(from)).toBe(to));
 });

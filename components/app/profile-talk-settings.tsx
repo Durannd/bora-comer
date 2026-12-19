@@ -9,10 +9,12 @@ import { RoleNote } from "@/components/app/role-note";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { useCan } from "@/hooks/use-business";
+import { useRaviVoice } from "@/hooks/use-ravi-voice";
 
 /** Ajustes → "Atualizar o perfil conversando": o mesmo entrevistador do cadastro, partindo do que já existe. */
 export function ProfileTalkSettings({ business }: { business: Doc<"businesses"> }) {
   const router = useRouter();
+  const say = useRaviVoice();
   const canEdit = useCan("negocio_editar");
   const initial = useQuery(api.onboarding.profileOf, { businessId: business._id });
   const save = useMutation(api.onboarding.saveProfile);
@@ -39,7 +41,7 @@ export function ProfileTalkSettings({ business }: { business: Doc<"businesses"> 
     toast.success(
       res.pending
         ? "Perfil atualizado. O que está a confirmar fica guardado, fora dos posts, até você confirmar"
-        : "Perfil atualizado. Os agentes já usam na próxima tarefa",
+        : say("Perfil atualizado. Os agentes já usam na próxima tarefa", "Pronto, dados atualizados."),
     );
     back();
   };

@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/hooks/use-business";
+import { useRaviVoice } from "@/hooks/use-ravi-voice";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { derivationLabel, FACE_NOTICE, hasPeople, isPoorPhoto, qualityIssuesText } from "@/convex/lib/imageAi";
@@ -111,6 +112,7 @@ export function MediaAiActions({ m, className }: { m: MediaRow; className?: stri
 function EnhanceDialog({ m, onClose }: { m: MediaRow; onClose: () => void }) {
   const media = useQuery(api.media.list, { businessId: m.businessId });
   const enhance = useAction(api.imageAi.enhance);
+  const say = useRaviVoice();
   const [busy, setBusy] = useState(false);
   const [resultId, setResultId] = useState<string | null>(m.derivation === "melhorada_ia" ? m._id : null);
   const sourceId = m.derivation === "melhorada_ia" ? m.sourceMediaId : m._id;
@@ -127,7 +129,7 @@ function EnhanceDialog({ m, onClose }: { m: MediaRow; onClose: () => void }) {
       setResultId(out.mediaId);
       toast.success(fundo ? "Fundo trocado e conferido. A original continua na biblioteca." : "Luz e cor ajustadas. A original continua na biblioteca.");
     } catch (e) {
-      toast.error(errorMessage(e, "Não consegui melhorar a foto agora."));
+      toast.error(say(errorMessage(e, "Não consegui melhorar a foto agora.")));
     } finally {
       setBusy(false);
     }
@@ -138,7 +140,7 @@ function EnhanceDialog({ m, onClose }: { m: MediaRow; onClose: () => void }) {
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{resultId ? "Antes e depois" : "Melhorar esta foto"}</DialogTitle>
-          <DialogDescription>{bg !== null ? BG_POLICY : POLICY}</DialogDescription>
+          <DialogDescription>{say(bg !== null ? BG_POLICY : POLICY)}</DialogDescription>
         </DialogHeader>
         {resultId ? (
           <BeforeAfter before={source?.url} after={result?.url} afterLabel={(result && derivationLabel(result)) ?? "ajustada"} />
@@ -152,7 +154,7 @@ function EnhanceDialog({ m, onClose }: { m: MediaRow; onClose: () => void }) {
             </div>
             {issues && (
               <p className="text-sm">
-                A Nina viu: foto {issues}.{source?.qualityNote ? ` ${source.qualityNote}` : ""}
+                {say("A Nina viu")}: foto {issues}.{source?.qualityNote ? ` ${source.qualityNote}` : ""}
               </p>
             )}
             {people && <p className="text-sm text-amber-700 dark:text-amber-400">{FACE_NOTICE}</p>}
@@ -312,6 +314,7 @@ export function SlideAiSwap({
   const can = useCan("conteudo_criar");
   const media = useQuery(api.media.list, { businessId });
   const enhance = useAction(api.imageAi.enhance);
+  const say = useRaviVoice();
   const [busy, setBusy] = useState(false);
   const [art, setArt] = useState(false);
   if (!can) return null;
@@ -331,7 +334,7 @@ export function SlideAiSwap({
       onUse(out.mediaId, current._id);
       toast.success("Luz e cor ajustadas no slide. A original continua na biblioteca.");
     } catch (e) {
-      toast.error(errorMessage(e, "Não consegui melhorar a foto agora."));
+      toast.error(say(errorMessage(e, "Não consegui melhorar a foto agora.")));
     } finally {
       setBusy(false);
     }
@@ -377,6 +380,7 @@ export function PostScenesAi({
   const can = useCan("conteudo_criar");
   const media = useQuery(api.media.list, { businessId: post.businessId });
   const enhance = useAction(api.imageAi.enhance);
+  const say = useRaviVoice();
   const [busy, setBusy] = useState<number | null>(null);
   const [artFor, setArtFor] = useState<number | null>(null);
   if (!can || !["rascunho", "aprovacao", "agendado"].includes(post.status) || !post.takes.length) return null;
@@ -389,7 +393,7 @@ export function PostScenesAi({
       if (out.swapped) toast.success(`Cena ${i + 1} trocada pela versão com luz e cor ajustadas.`);
       else toast.message("A foto dessa cena mudou enquanto eu trabalhava: a versão nova ficou na biblioteca.");
     } catch (e) {
-      toast.error(errorMessage(e, "Não consegui melhorar a foto agora."));
+      toast.error(say(errorMessage(e, "Não consegui melhorar a foto agora.")));
     } finally {
       setBusy(null);
     }

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { publicInstagramHandle } from "@/convex/lib/publicPage";
+import { useRaviVoice } from "@/hooks/use-ravi-voice";
 import { formatDateTime } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 import { guardSummary } from "./guard-chips";
@@ -71,12 +72,13 @@ export function PostItem({ post, business, ig, profileText, open, onOpenChange, 
 function GuardLine({ a, profileText }: { a: PostActions; profileText: string }) {
   const { post } = a;
   const { warning, warningText } = rationaleOf(post);
+  const say = useRaviVoice();
   const guards = post.status === "aprovacao" ? guardSummary(guardTextOf(post, a.caption), profileText) : null;
   // F1: bloqueio da trava anti-promessa tem cartão próprio (motivo + 3 ações) logo abaixo.
   const block = isPromiseBlockedPost(post) ? undefined : post.publishBlock?.reason;
   const review = post.promiseReview?.notes.length ? `Revise: ${post.promiseReview.notes.join("; ")}` : null;
   const text =
-    block ?? (warning ? warningText : review ?? (guards ? `Confira: ${guards}` : a.overdueManual ? "Horário passou: publique agora" : null));
+    block ?? (warning ? say(warningText) : review ?? (guards ? `Confira: ${guards}` : a.overdueManual ? "Horário passou: publique agora" : null));
   if (!text) return null;
   const danger = Boolean(block);
   const Icon = danger ? AlertCircle : AlertTriangle;
@@ -103,6 +105,7 @@ function PostCardView({
 }) {
   const { post } = a;
   const { rationale, warning } = rationaleOf(post);
+  const say = useRaviVoice();
   return (
     <article
       className={cn(
@@ -132,7 +135,7 @@ function PostCardView({
           {post.formatPlan && <ObjectiveBadge objective={post.formatPlan.objective} short />}
         </div>
         <h3 className={cn("font-display leading-tight", featured ? "text-xl" : "line-clamp-2 text-base")}>{post.title}</h3>
-        {featured && !warning && rationale && <p className="text-muted-foreground line-clamp-3 text-sm italic">“{rationale}”</p>}
+        {featured && !warning && rationale && <p className="text-muted-foreground line-clamp-3 text-sm italic">“{say(rationale)}”</p>}
         <p className="text-muted-foreground flex items-center gap-1 text-xs">
           <CalendarClock className="size-3.5 shrink-0" aria-hidden="true" />
           {post.status === "publicado" && post.publishedAt

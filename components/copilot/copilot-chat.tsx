@@ -20,6 +20,8 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
+import { useFeature } from "@/hooks/use-business";
+import { useRaviVoice } from "@/hooks/use-ravi-voice";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { ConfirmCard } from "./confirm-card";
@@ -37,6 +39,9 @@ export const SUGGESTIONS = [
   "Quais ações faltam no plano?",
 ];
 
+/** Sem Oportunidades e plano na tela, as sugestões são pedidos que o Ravi resolve na hora. */
+const SIMPLE_SUGGESTIONS = ["Faça um post para hoje", "Mude o horário da loja", "Me ajude a responder minhas avaliações"];
+
 export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
   const threads = useQuery(api.copilot.threads, { businessId });
   // Conversa única com o WhatsApp: sem escolha explícita, abre a conversa ativa (a mesma do Zap).
@@ -51,6 +56,8 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
   };
   const messages = useQuery(api.copilot.messages, threadId ? { threadId } : "skip");
   const send = useMutation(api.copilot.send);
+  const say = useRaviVoice();
+  const advanced = useFeature("ajustes_avancados");
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   // Texto veio do microfone (e não foi reescrito): a anotação no diário fica como "voz".
@@ -73,7 +80,12 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
       await addDiary({ businessId, text: clean, kind: fromVoice ? "voz" : "texto" });
       setText("");
       setFromVoice(false);
-      toast.success("Anotado no diário de hoje. A Nina e a Maya usam isso nos próximos posts e no plano.");
+      toast.success(
+        say(
+          "Anotado no diário de hoje. A Nina e a Maya usam isso nos próximos posts e no plano.",
+          "Anotado. O Ravi usa isso nos próximos posts.",
+        ),
+      );
     } catch (error) {
       toast.error(errorMessage(error, "Não consegui anotar no diário agora."));
     } finally {
@@ -140,7 +152,7 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
       <ThreadList threads={threads} current={threadId} onSelect={select} />
 
       <section
-        aria-label="Conversa com o Assistente"
+        aria-label={say("Conversa com o Assistente", "Conversa com o Ravi")}
         className="bg-card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border lg:h-full"
       >
         {threadId && messages === undefined ? (
@@ -207,7 +219,9 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
           </div>
           <div className="text-muted-foreground mt-1 flex justify-between px-1 text-[11px]">
             <span>
-              Ações que mudam algo pedem sua confirmação (ou rodam sozinhas, se você ligou a autonomia). A conversa é a mesma do WhatsApp.
+              {advanced
+                ? "Ações que mudam algo pedem sua confirmação (ou rodam sozinhas, se você ligou a autonomia). A conversa é a mesma do WhatsApp."
+                : "Antes de mudar alguma coisa, o Ravi pergunta para você."}
               {!!diary?.entries.length && (
                 <>
                   {" "}
@@ -315,6 +329,9 @@ function ConversationSkeleton() {
 }
 
 function EmptyState({ onPick, disabled }: { onPick: (q: string) => void; disabled: boolean }) {
+  const opportunities = useFeature("oportunidades");
+  const plan = useFeature("hoje");
+  const full = opportunities && plan;
   return (
     <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-6 text-center">
       <span className="bg-mustard/20 text-ember mb-3 grid size-12 place-items-center rounded-full">
@@ -322,16 +339,21 @@ function EmptyState({ onPick, disabled }: { onPick: (q: string) => void; disable
       </span>
       <h2 className="font-display text-2xl tracking-tight">Oi! Eu sou o Ravi.</h2>
       <p className="text-muted-foreground mt-1 max-w-sm text-sm">
-        Pergunte sobre suas avaliações, concorrentes, tendências e posts. Eu consulto os dados do app antes de responder.
+        {full
+          ? "Pergunte sobre suas avaliações, concorrentes, tendências e posts. Eu consulto os dados do app antes de responder."
+          : "Peça do seu jeito, escrevendo ou falando."}
       </p>
       <div className="mt-5 grid w-full max-w-lg gap-2 sm:grid-cols-2">
-        {SUGGESTIONS.map((q) => (
+        {(full ? SUGGESTIONS : SIMPLE_SUGGESTIONS).map((q) => (
           <button
             key={q}
             type="button"
             disabled={disabled}
             onClick={() => onPick(q)}
-            className="hover:border-ember/50 hover:bg-ember-soft/40 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors disabled:opacity-50"
+            className={cn(
+              "hover:border-ember/50 hover:bg-ember-soft/40 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors disabled:opacity-50",
+              !full && "min-h-11",
+            )}
           >
             {q}
           </button>

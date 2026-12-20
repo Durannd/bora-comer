@@ -7,20 +7,24 @@ import type { CharacterWindow } from "../../../../convex/lib/reel";
 import type { ReelCharacterInput, ReelCharacterLine } from "../../../../convex/lib/render";
 import { Cutout, useMouthAt } from "../character-layer";
 import type { ReelTake } from "../timeline";
-import { Foto, Grao, Rotulo, Texto, usePalco, type Caixa } from "./base";
-import { CRU, NOITE, SECO, SISTEMAS } from "./estilos";
+import { Foto, Grao, usePalco, type Caixa } from "./base";
+import { Rotulo, Texto } from "./texto";
+import { CRU, NOITE, QUENTE, SECO, SISTEMAS } from "./estilos";
 
-const FILTRO: Record<Estilo, string | undefined> = { revista: undefined, cartaz: SECO, bastidor: CRU, cinema: NOITE, colagem: undefined, vitrine: undefined, retro: SECO };
+const FILTRO: Record<Estilo, string | undefined> = { revista: undefined, cartaz: SECO, bastidor: CRU, cinema: NOITE, colagem: undefined, vitrine: undefined, retro: QUENTE };
+/** Estilos de letra de cartaz: título em caixa alta, na largura toda. */
+const CAIXA_ALTA: Estilo[] = ["cartaz", "retro"];
 
 export const temFigura = (c: ReelCharacterInput) => Boolean(c.portraits?.neutro || c.thumbnailUrl);
 
 /** Recorte animado com a boca na fala. `lado` é o lado do quadrado; a base encosta em `base`. */
-function Figura({ win, character, lado, x, base, t0 = 0 }: { win: CharacterWindow; character: ReelCharacterInput; lado: number; x: number; base: number; t0?: number }) {
+function Figura({ win, character, lado, x, base, t0 = 0, adianta = 0 }: { win: CharacterWindow; character: ReelCharacterInput; lado: number; x: number; base: number; t0?: number; adianta?: number }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const linha = win.line as ReelCharacterLine;
   const { mouthAt, face } = useMouthAt(linha, win.frames);
-  const sobe = spring({ frame, fps, config: { damping: 18, stiffness: 150, mass: 0.8 } });
+  // O vídeo abre com ele já chegando: o 1º quadro é a capa, e só a testa na tela não serve de capa.
+  const sobe = spring({ frame: frame + adianta, fps, config: { damping: 18, stiffness: 150, mass: 0.8 } });
   return (
     <div style={{ position: "absolute", left: x, top: base - lado + (1 - sobe) * lado * 0.5 }}>
       <Cutout character={character} width={lado} expression={linha.expression ?? "feliz"} mouth={mouthAt(frame)} mouthAt={mouthAt} local={frame} t={frame + t0} face={face} shadow={false} />
@@ -49,12 +53,12 @@ export function AberturaPersonagem({ win, character, take, cena }: { win: Charac
       ) : (
         <Foto take={take} caixa={{ x: 0, y: 940, w: 1080, h: 980 }} foco={cena.foco} modo="close" mov="aproxima" forca={0.12} frames={win.frames} filtro={`${FILTRO[d.estilo] ?? ""} brightness(${d.estilo === "cinema" ? 0.5 : 0.62})`.trim()} som={false} />
       )}
-      {temFigura(character) && <Figura win={win} character={character} lado={1010} x={35} base={1945} />}
+      {temFigura(character) && <Figura win={win} character={character} lado={1010} x={35} base={1945} adianta={d.efeitos ? 6 : 0} />}
       <Rotulo x={AREA.esq} y={AREA.topo} w={936} cor={p.tinta} fonte={par.corpo} px={38}>
         {character.name}
       </Rotulo>
-      <Titulo texto={win.line.text} caixa={{ x: AREA.esq, y: AREA.topo + 70, w: 936, h: 560 }} voz={voz} atraso={-6} max={d.estilo === "cartaz" ? 420 : 170} />
-      {d.estilo !== "cartaz" && <Grao cor={d.estilo === "revista" ? "#3a2a1a" : "#ffffff"} alfa={0.06} />}
+      <Titulo texto={win.line.text} caixa={{ x: AREA.esq, y: AREA.topo + 70, w: 936, h: 560 }} voz={voz} atraso={-6} max={CAIXA_ALTA.includes(d.estilo) ? 420 : 170} />
+      {d.estilo !== "cartaz" && <Grao cor={d.estilo === "revista" || d.estilo === "colagem" ? "#3a2a1a" : "#ffffff"} alfa={0.06} />}
     </Fundo>
   );
 }
@@ -72,7 +76,7 @@ export function CenaPersonagem({ win, character, take, cena, frames, from, texto
     <Fundo>
       <Foto take={take} caixa={{ x: 0, y: 0, w: 1080, h: 960 }} foco={cena.foco} modo={cena.enquadramento} mov={cena.movimento} frames={frames} from={from} filtro={FILTRO[d.estilo]} />
       {texto && <Texto texto={texto} caixa={{ ...coluna, h: 108 }} fonte={par.corpo} max={48} min={36} linha={1.1} cor={p.tinta} entrada="corta" atraso={0} />}
-      {frame >= local && <Titulo texto={win.line.text} caixa={{ ...coluna, y: coluna.y + topo, h: coluna.h - topo }} atraso={local} voz={{ delay: local, frames: win.frames }} max={d.estilo === "cartaz" ? 230 : 124} />}
+      {frame >= local && <Titulo texto={win.line.text} caixa={{ ...coluna, y: coluna.y + topo, h: coluna.h - topo }} atraso={local} voz={{ delay: local, frames: win.frames }} max={CAIXA_ALTA.includes(d.estilo) ? 230 : 124} />}
       {temFigura(character) && <FiguraNoTempo win={win} character={character} local={local} />}
     </Fundo>
   );
@@ -99,15 +103,16 @@ export function FechoPersonagem({ win, character, cta, handle, nome }: { win: Ch
   const { d, par } = usePalco();
   const p = d.paleta;
   const { Titulo } = SISTEMAS[d.estilo];
-  const inv = d.estilo === "revista";
+  const inv = d.estilo === "revista" || d.estilo === "vitrine" || d.estilo === "colagem";
   const tinta = inv ? p.tinta2 : p.tinta;
   return (
     <AbsoluteFill style={{ background: inv ? p.fundo2 : p.fundo }}>
-      <Titulo texto={cta} caixa={{ x: AREA.esq, y: AREA.topo, w: 936, h: 430 }} max={d.estilo === "cartaz" ? 380 : 190} invertido={inv} atraso={-2} />
+      <Titulo texto={cta} caixa={{ x: AREA.esq, y: AREA.topo, w: 936, h: 430 }} max={CAIXA_ALTA.includes(d.estilo) ? 380 : 190} invertido={inv} atraso={-2} />
       <Rotulo x={AREA.esq} y={716} w={936} cor={tinta} fonte={par.corpo} px={46}>
         {handle ?? nome ?? ""}
       </Rotulo>
-      <Texto texto={win.line.text} caixa={{ x: AREA.esq, y: 790, w: 936, h: 130 }} fonte={par.corpo} max={48} min={40} linha={1.15} cor={tinta} realce={inv ? undefined : p.destaque} entrada="corta" atraso={win.from} voz={{ delay: win.from, frames: win.frames }} />
+      {/* A fala igual à chamada já está escrita em cima, grande: repetir embaixo só suja. */}
+      {!(d.efeitos && win.line.text.trim() === cta.trim()) && <Texto texto={win.line.text} caixa={{ x: AREA.esq, y: 790, w: 936, h: 130 }} fonte={par.corpo} max={48} min={40} linha={1.15} cor={tinta} realce={inv ? undefined : p.destaque} entrada="corta" atraso={win.from} voz={{ delay: win.from, frames: win.frames }} />}
       {temFigura(character) && <Figura win={{ ...win, from: 0 }} character={character} lado={1000} x={40} base={1945} />}
     </AbsoluteFill>
   );

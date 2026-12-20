@@ -10,6 +10,7 @@ import { internalAction, internalMutation, internalQuery, type MutationCtx, type
 import { corDoPost } from "./lib/arteDoPost";
 import { reelBrandOf } from "./lib/brandKit";
 import {
+  ajustarDirecao,
   direcaoDaIa,
   direcaoPadrao,
   direcaoValida,
@@ -27,6 +28,7 @@ import {
   type Entrada,
   type Estilo,
 } from "./lib/direcao";
+import { lerAjustes, temAjuste } from "./lib/movimento";
 import { geminiJson, hasGemini, type GeminiPart } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
 import { renderInFlight } from "./lib/render";
@@ -83,6 +85,8 @@ function entradaDe(m: Material, semente: number, pedido?: string): { base: Omit<
       semente,
       ritmo: lerPedido(pedido).ritmo,
       pedido,
+      gancho: m.post.hook,
+      chamada: m.post.cta.text,
     },
     contexto: {
       nicho: m.business.niche,
@@ -141,8 +145,18 @@ export const criar = internalAction({
     }
     const pedido = frase?.replace(/\s+/g, " ").trim().slice(0, 200) || undefined;
     const semente = fixa ?? sementeDe(`${postId}:${pedido ?? ""}:${Date.now()}`);
-    const lido = lerPedido(pedido);
+    const ajustes = lerAjustes(pedido);
     const { base, contexto } = entradaDe(m, semente, pedido);
+    const emUso = direcaoValida(m.post.direcao);
+    // "Destaca o preço", "transição mais suave": mexe só nisso, no mesmo estilo, sem gastar IA.
+    const resto = lerPedido(ajustes.resto);
+    if (emUso && temAjuste(ajustes) && !resto.estilo && !resto.fora.length) {
+      const { direcao, dito } = ajustarDirecao(emUso, ajustes, { ...base, naMusica: Boolean(m.post.audio.beatSyncedFor) });
+      await ctx.runMutation(internal.direcao.salvar, { postId, direcao: { ...direcao, pedido } });
+      return { estilo: direcao.estilo, nome: ESTILO[direcao.estilo].nome, motivo: dito, por: "dono" };
+    }
+    if (ajustes.efeitos) base.efeitos = ajustes.efeitos;
+    const lido = lerPedido(pedido);
     const atual = evitarAtual && !lido.estilo ? (m.post.direcao?.estilo as Estilo | undefined) : undefined;
     if (atual) contexto.recentes = [atual, ...(contexto.recentes ?? [])].slice(0, 3);
     // Com pedido do dono, só o que ele recusou sai; sem pedido, o estilo do último post também.
@@ -163,6 +177,7 @@ export const criar = internalAction({
               naoUsar: fora,
               sugestao: lido.estilo ? undefined : indicado.estilo,
               gancho: m.post.hook,
+              chamada: m.post.cta.text,
               cenas: m.post.takes.map((t, i) => ({ cena: i + 1, tipo: m.midias[i]?.kind === "video" ? "video" : "foto", texto: t.overlay, descricao: m.midias[i]?.description })),
             }),
           },
@@ -188,6 +203,9 @@ export const criar = internalAction({
       }
     }
     direcao ??= direcaoPadrao({ ...base, estilo: indicado.estilo, motivo: indicado.motivo, por: "padrao" });
+    // O ajuste veio junto com um estilo ("retrô, com o preço em amarelo"): vale por cima da direção nova.
+    const extras = { ...ajustes, ritmo: undefined, efeitos: undefined };
+    if (temAjuste(extras)) direcao = { ...ajustarDirecao(direcao, extras, base).direcao, motivo: direcao.motivo, por: direcao.por };
     await ctx.runMutation(internal.direcao.salvar, { postId, direcao });
     return { estilo: direcao.estilo, nome: ESTILO[direcao.estilo].nome, motivo: direcao.motivo, por: direcao.por };
   },

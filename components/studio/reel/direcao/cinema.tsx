@@ -1,9 +1,10 @@
 // Cinema: foto inteira, escura, movimento lento.
-import { AbsoluteFill } from "remotion";
+import { AbsoluteFill, useCurrentFrame } from "remotion";
 import { AREA, faixaLivre } from "../../../../convex/lib/direcao";
 import type { ReelTake } from "../timeline";
 import { QrCode } from "../qr";
-import { Foto, Grao, Rotulo, Texto, useAltura, useAssunto, usePalco } from "./base";
+import { Foto, Grao, trecho, useAssunto, usePalco, VAIVEM } from "./base";
+import { Rotulo, Texto, useAltura } from "./texto";
 import { COL, COL_BAIXO, TELA, type Sistema } from "./comum";
 
 export const NOITE = "contrast(1.1) saturate(1) brightness(0.9)";
@@ -22,6 +23,23 @@ function Veu({ onde }: { onde: "alto" | "baixo" }) {
             : "linear-gradient(0deg, rgba(6,4,3,0.92) 0%, rgba(6,4,3,0.8) 28%, rgba(6,4,3,0.55) 40%, rgba(6,4,3,0) 56%, rgba(6,4,3,0.12) 100%)",
       }}
     />
+  );
+}
+
+/** Barras de tela de cinema que se fecham devagar e um fio de luz quente que atravessa a cena. */
+function Tela({ abre }: { abre?: boolean }) {
+  const { d } = usePalco();
+  const frame = useCurrentFrame();
+  if (!d.efeitos) return null;
+  // Fecham uma vez, na abertura; daí em diante a tela já é essa.
+  const h = abre ? 150 * trecho(frame, 0, 40, VAIVEM) : 150;
+  const x = -700 + frame * 11;
+  return (
+    <>
+      {d.efeitos !== "calmo" && x < 1500 && <div style={{ position: "absolute", left: x, top: -300, width: 620, height: 2500, transform: "rotate(14deg)", background: "linear-gradient(90deg, rgba(255,170,90,0) 0%, rgba(255,186,110,0.1) 50%, rgba(255,170,90,0) 100%)" }} />}
+      <div style={{ position: "absolute", left: 0, top: 0, width: 1080, height: h, background: "#050403" }} />
+      <div style={{ position: "absolute", left: 0, top: 1920 - h, width: 1080, height: h, background: "#050403" }} />
+    </>
   );
 }
 
@@ -45,6 +63,7 @@ export const Cinema: Sistema = {
           <Foto take={take} caixa={{ x: 0, y: 760, w: 1080, h: 1160 }} foco={cena.foco} modo="medio" mov="aproxima" forca={0.12} frames={frames} filtro={noite(take)} som={false} />
           <AbsoluteFill style={{ background: `linear-gradient(180deg, ${p.fundo} 0px, ${p.fundo} 760px, rgba(6,4,3,0) 1060px)` }} />
           <Texto texto={texto} caixa={{ x: AREA.esq, y: AREA.topo + 10, w: COL, h: 500 }} fonte={par.enfase} max={190} min={84} linha={1} alinhar="centro" ancora="meio" cor={p.tinta} realce={p.destaque} entrada="suave" atraso={-16} sai={frames - 9} voz={voz} />
+          <Tela abre />
           <Grao cor="#ffffff" alfa={0.07} vivo />
         </Cinema.Fundo>
       );
@@ -53,6 +72,7 @@ export const Cinema: Sistema = {
         <Foto take={take} caixa={TELA} foco={cena.foco} modo="medio" mov="aproxima" forca={0.12} frames={frames} filtro={noite(take)} som={false} />
         <Veu onde={onde} />
         <Texto texto={texto} caixa={{ x: AREA.esq, y: onde === "alto" ? AREA.topo : AREA.base - 440, w: onde === "alto" ? COL : COL_BAIXO, h: 440 }} fonte={par.enfase} max={176} min={84} linha={1} ancora={onde === "alto" ? "topo" : "base"} cor={p.tinta} realce={p.destaque} entrada="suave" atraso={-16} sai={frames - 9} voz={voz} />
+        <Tela abre />
         <Grao cor="#ffffff" alfa={0.07} vivo />
       </Cinema.Fundo>
     );
@@ -60,7 +80,7 @@ export const Cinema: Sistema = {
   Cena({ take, cena, frames, from, texto, voz }) {
     const { d, par } = usePalco();
     const p = d.paleta;
-    const foto = { take, foco: cena.foco, frames: frames + 20, from, filtro: noite(take) };
+    const foto = { take, rampa: cena.rampa, foco: cena.foco, frames: frames + 20, from, filtro: noite(take) };
     const modo = cena.layout === "close" ? ("close" as const) : cena.enquadramento;
     const assunto = useAssunto(take, TELA, cena.foco, modo);
     const pe = Math.round(useAltura(texto, par.enfase, { w: COL_BAIXO, h: 300 }, { max: 140, min: 64, linha: 1.02 }));
@@ -71,6 +91,7 @@ export const Cinema: Sistema = {
         <Cinema.Fundo>
           <Foto {...foto} caixa={{ x: 0, y: texto ? 190 : 420, w: 1080, h: texto ? topoPe - 240 : 1080 }} modo="inteiro" mov={cena.movimento === "parado" ? "aproxima" : cena.movimento} forca={0.1} />
           {texto && <Texto texto={texto} caixa={{ x: AREA.esq, y: topoPe, w: COL_BAIXO, h: pe + 6 }} fonte={par.enfase} max={140} min={64} linha={1.02} cor={p.tinta} realce={p.destaque} entrada="suave" atraso={16} sai={frames - 9} voz={voz} />}
+          <Tela />
           <Grao cor="#ffffff" alfa={0.07} vivo />
         </Cinema.Fundo>
       );
@@ -83,6 +104,7 @@ export const Cinema: Sistema = {
           <Foto {...foto} caixa={{ x: 0, y: 0, w: 1080, h: topoPe + 60 }} modo={revela ? "inteiro" : modo} mov={revela ? "afasta" : cena.movimento} forca={revela ? 0.34 : 0.12} />
           <AbsoluteFill style={{ background: `linear-gradient(0deg, ${p.fundo} 0px, ${p.fundo} ${1920 - topoPe - 20}px, rgba(6,4,3,0) ${1920 - topoPe + 220}px)` }} />
           <Texto texto={texto} caixa={{ x: AREA.esq, y: topoPe, w: COL_BAIXO, h: pe + 6 }} fonte={par.enfase} max={140} min={64} linha={1.02} cor={p.tinta} realce={p.destaque} entrada="suave" atraso={16} sai={frames - 9} voz={voz} />
+          <Tela />
           <Grao cor="#ffffff" alfa={0.07} vivo />
         </Cinema.Fundo>
       );
@@ -92,6 +114,7 @@ export const Cinema: Sistema = {
           <Foto {...foto} caixa={{ x: 0, y: AREA.topo + topo - 30, w: 1080, h: 1700 - topo }} modo={revela ? "inteiro" : modo} mov={revela ? "afasta" : cena.movimento} forca={revela ? 0.34 : 0.12} />
           <AbsoluteFill style={{ background: `linear-gradient(180deg, ${p.fundo} 0px, ${p.fundo} ${AREA.topo + topo - 10}px, rgba(6,4,3,0) ${AREA.topo + topo + 240}px)` }} />
           <Texto texto={texto} caixa={{ x: AREA.esq, y: AREA.topo, w: COL, h: topo + 6 }} fonte={par.enfase} max={160} min={64} linha={1.02} cor={p.tinta} realce={p.destaque} entrada="suave" atraso={16} sai={frames - 9} voz={voz} />
+          <Tela />
           <Grao cor="#ffffff" alfa={0.07} vivo />
         </Cinema.Fundo>
       );
@@ -100,6 +123,7 @@ export const Cinema: Sistema = {
         {revela ? <Foto {...foto} caixa={TELA} modo="inteiro" mov="afasta" forca={0.34} /> : <Foto {...foto} caixa={TELA} modo={modo} mov={cena.movimento} forca={0.12} />}
         {texto && onde && <Veu onde={onde} />}
         {texto && <Texto texto={texto} caixa={{ x: AREA.esq, y: onde === "alto" ? AREA.topo : AREA.base - 340, w: onde === "alto" ? COL : COL_BAIXO, h: 340 }} fonte={par.enfase} max={132} min={64} linha={1.04} ancora={onde === "alto" ? "topo" : "base"} cor={p.tinta} realce={p.destaque} entrada="suave" atraso={16} sai={frames - 9} voz={voz} />}
+        <Tela />
         <Grao cor="#ffffff" alfa={0.07} vivo />
       </Cinema.Fundo>
     );
@@ -130,6 +154,7 @@ export const Cinema: Sistema = {
             <QrCode url={ctaUrl} size={180} />
           </div>
         )}
+        <Tela />
         <Grao cor="#ffffff" alfa={0.07} vivo />
       </Cinema.Fundo>
     );

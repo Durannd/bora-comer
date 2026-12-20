@@ -149,8 +149,18 @@ export function alturas(texto: string, f: Fonte, px: number) {
 
 const palavras = (t: string) => t.trim().split(/\s+/).filter(Boolean);
 
+const SOLTA = /^(?:r\$|a|o|e|é|as|os|de|da|do|das|dos|em|na|no|nas|nos|por|para|pra|com|sem|um|uma|ao|à)$/i;
+/** Quebra de quem diagrama: "R$" nunca fica longe do número, e preposição não fica pendurada no fim da linha. */
+function quebrar(ps: string[], k: number, cuidada?: boolean): string[][] {
+  const linhas = balanceLines(ps, k);
+  if (!cuidada) return linhas;
+  const saida = linhas.map((l) => [...l]);
+  for (let i = 0; i < saida.length - 1; i++) while (saida[i].length && SOLTA.test(saida[i][saida[i].length - 1])) saida[i + 1].unshift(saida[i].pop()!);
+  return saida.filter((l) => l.length);
+}
+
 /** Maior tamanho em que o texto inteiro cabe na caixa, com linhas equilibradas. Nunca devolve texto que estoura. */
-export function caber(texto: string, f: Fonte, caixa: { w: number; h: number }, o: { max: number; min?: number; linha?: number; linhas?: number }): { px: number; linhas: string[][] } {
+export function caber(texto: string, f: Fonte, caixa: { w: number; h: number }, o: { max: number; min?: number; linha?: number; linhas?: number; /** Largura e altura (em linhas) quando alguma palavra tem outra letra ou tamanho. */ medir?: (de: number, ps: string[], px: number) => { w: number; alto: number }; cuidada?: boolean }): { px: number; linhas: string[][] } {
   const ps = palavras(texto);
   if (!ps.length) return { px: o.min ?? 40, linhas: [] };
   const lh = o.linha ?? 1.05;
@@ -158,22 +168,33 @@ export function caber(texto: string, f: Fonte, caixa: { w: number; h: number }, 
     const teto = Math.min(ps.length, px <= (o.min ?? 40) ? 12 : (o.linhas ?? 6));
     for (let k = 1; k <= teto; k++) {
       if (k * px * lh > caixa.h) break;
-      const linhas = balanceLines(ps, k);
+      const linhas = quebrar(ps, k, o.cuidada);
+      if (o.medir) {
+        let de = 0;
+        const ms = linhas.map((l) => {
+          const m = o.medir!(de, l, px);
+          de += l.length;
+          return m;
+        });
+        if (ms.every((m) => m.w <= caixa.w) && ms.reduce((s, m) => s + m.alto, 0) * px * lh <= caixa.h) return { px, linhas };
+        continue;
+      }
       if (linhas.every((l) => largura(l.join(" "), f, px) <= caixa.w)) return { px, linhas };
     }
   }
-  return { px: 18, linhas: balanceLines(ps, 6) };
+  return { px: 18, linhas: quebrar(ps, 6, o.cuidada) };
 }
 
 export type LinhaJusta = { texto: string; px: number; w: number; cima: number; h: number; base: number };
 
 /** Letra de cartaz: cada linha cresce até a largura da caixa; escolhe a quebra que mais enche a área. */
-export function justificar(texto: string, f: Fonte, caixa: { w: number; h: number }, o: { max: number; vao: number; placa?: boolean }): LinhaJusta[] {
+export function justificar(texto: string, f: Fonte, caixa: { w: number; h: number }, o: { max: number; vao: number; placa?: boolean; /** Quebra já decidida (a palavra destacada numa linha só dela). */ fixas?: string[]; /** Quebra cuidada, e "DE" sozinho numa linha não vira a maior palavra do cartaz. */ evitaSolta?: boolean }): LinhaJusta[] {
   const ps = palavras(texto);
   let melhor: LinhaJusta[] = [];
   let nota = -1;
   for (let k = 1; k <= Math.min(5, ps.length); k++) {
-    const linhas = balanceLines(ps, k).map((l) => l.join(" "));
+    if (o.fixas && k > 1) break;
+    const linhas = o.fixas ?? quebrar(ps, k, o.evitaSolta).map((l) => l.join(" "));
     const bruto = linhas.map((t) => Math.min(o.max, (caixa.w / largura(t, f, 100)) * 100));
     const medir = (e: number) =>
       linhas.map((t, i): LinhaJusta => {
@@ -184,11 +205,11 @@ export function justificar(texto: string, f: Fonte, caixa: { w: number; h: numbe
         return { texto: t, px, w: largura(t, f, px), cima, h: cima + a.baixo, base: a.base };
       });
     let ls = medir(1);
-    const vaos = o.vao * (k - 1);
+    const vaos = o.vao * (linhas.length - 1);
     const soma = ls.reduce((s, l) => s + l.h, 0);
     if (soma + vaos > caixa.h) ls = medir((caixa.h - vaos) / soma);
     // Área cheia, com preferência pela quebra que encosta nas duas margens.
-    const area = ls.reduce((s, l) => s + l.h * l.w * (l.w / caixa.w), 0);
+    const area = ls.reduce((s, l) => s + l.h * l.w * (l.w / caixa.w), 0) * (o.evitaSolta && linhas.some((l) => l.length <= 3 && linhas.length > 1) ? 0.5 : 1);
     if (area > nota) [nota, melhor] = [area, ls];
   }
   return melhor;

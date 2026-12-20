@@ -1,9 +1,13 @@
-// Letreiro: a cena de respiro que existe nos quatro estilos.
+// Letreiro: a cena de respiro que existe em todo estilo.
 import { AbsoluteFill, useCurrentFrame } from "remotion";
 import { AREA } from "../../../../convex/lib/direcao";
-import { Cartazao, Foto, Grao, Texto, trecho, usePalco, VAIVEM, type Caixa, type CenaProps } from "./base";
+import { Foto, Grao, trecho, usePalco, VAIVEM, type Caixa, type CenaProps } from "./base";
+import { Cartazao, Texto } from "./texto";
+import { misturar } from "../../../../convex/lib/direcao";
 import { COL, COL_BAIXO, TELA } from "./comum";
 import { SECO } from "./cartaz";
+import { Raios, rasgo } from "./formas";
+import { QUENTE } from "./retro";
 import { CRU } from "./bastidor";
 import { noite } from "./cinema";
 
@@ -22,9 +26,13 @@ export function Letreiro({ take, cena, frames, from, texto, voz }: CenaProps) {
   const corte = Math.max(24, Math.min(lido, frames - 20));
   const cinema = d.estilo === "cinema";
   const abre = trecho(frame, corte, corte + 14, VAIVEM);
-  const filtro = { revista: undefined, cartaz: SECO, bastidor: CRU, cinema: noite(take), colagem: undefined, vitrine: undefined, retro: SECO }[d.estilo];
+  const filtro = { revista: undefined, cartaz: SECO, bastidor: CRU, cinema: noite(take), colagem: undefined, vitrine: undefined, retro: QUENTE }[d.estilo];
   const caixa: Caixa = cinema ? { x: AREA.esq, y: AREA.topo, w: COL_BAIXO, h: AREA.base - AREA.topo } : { x: AREA.esq, y: AREA.topo, w: COL, h: PAINEL - AREA.topo - 90 };
-  const fundo = d.estilo === "bastidor" ? p.fundo2 : p.fundo;
+  const emCor = d.estilo === "bastidor" || d.estilo === "colagem" || d.estilo === "vitrine";
+  const fundo = emCor ? p.fundo2 : p.fundo;
+  const letra = emCor ? p.tinta2 : d.estilo === "revista" ? p.destaque : p.tinta;
+  const colagem = d.estilo === "colagem";
+  const rasgada = colagem ? rasgo(1080, PAINEL, d.semente + from, 40, [false, false, true, false]) : undefined;
   return (
     <AbsoluteFill style={{ overflow: "hidden" }}>
       {/* A foto começa mais baixa, com o assunto na faixa livre, e sobe junto com o painel. */}
@@ -33,13 +41,16 @@ export function Letreiro({ take, cena, frames, from, texto, voz }: CenaProps) {
       </AbsoluteFill>
       {abre < 1 && (
         <div style={{ position: "absolute", left: 0, top: cinema ? 0 : -abre * PAINEL, width: 1080, height: cinema ? 1920 : PAINEL, overflow: "hidden", ...(cinema ? { opacity: 1 - abre } : {}) }}>
-          <AbsoluteFill style={{ background: fundo, opacity: cinema ? 0.8 : 1 }} />
-          {d.estilo === "cartaz" ? (
-            <Cartazao texto={texto} caixa={caixa} fonte={par.titulo} cor={p.tinta} max={560} ancora="meio" />
+          {/* Na colagem o painel é uma folha rasgada: primeiro o branco do papel, depois a cor. */}
+          {colagem && <AbsoluteFill style={{ background: "#fffdf8", clipPath: rasgo(1080, PAINEL, d.semente + from + 8, 26, [false, false, true, false]) }} />}
+          <AbsoluteFill style={{ background: d.estilo === "vitrine" ? `radial-gradient(circle at 540px 700px, ${misturar(fundo, "#ffffff", 0.14)} 0px, ${fundo} 900px)` : fundo, opacity: cinema ? 0.8 : 1, clipPath: rasgada, height: colagem ? PAINEL - 14 : undefined }} />
+          {d.estilo === "retro" && <Raios x={540} y={720} giro={frame * 0.22} cor={misturar(fundo, "#ffffff", 0.1)} />}
+          {d.estilo === "cartaz" || d.estilo === "retro" ? (
+            <Cartazao texto={texto} caixa={caixa} fonte={par.titulo} cor={p.tinta} fundo={p.fundo} max={560} ancora="meio" sombra={d.estilo === "retro" ? p.fundo2 : undefined} />
           ) : cinema ? (
             <Texto texto={texto} caixa={caixa} fonte={par.enfase} max={220} min={84} linha={1} ancora="meio" cor={p.tinta} realce={p.destaque} entrada="suave" atraso={10} sai={corte - 8} voz={voz} />
           ) : (
-            <Texto texto={texto} caixa={caixa} fonte={d.estilo === "revista" ? par.enfase : par.titulo} max={300} min={84} linha={0.94} ancora="meio" cor={d.estilo === "bastidor" ? p.tinta2 : p.destaque} entrada={d.estilo === "bastidor" ? "corta" : "linha"} atraso={3} voz={voz} />
+            <Texto texto={texto} caixa={caixa} fonte={d.estilo === "revista" ? par.enfase : par.titulo} max={300} min={84} linha={0.94} ancora="meio" cor={letra} fundo={fundo} entrada={d.estilo === "bastidor" || colagem ? "corta" : "linha"} atraso={3} voz={voz} />
           )}
           {d.estilo !== "cartaz" && <Grao cor={d.estilo === "revista" ? "#3a2a1a" : "#ffffff"} alfa={0.06} />}
         </div>

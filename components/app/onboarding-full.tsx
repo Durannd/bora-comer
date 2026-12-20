@@ -4,6 +4,8 @@ import { useMutation } from "convex/react";
 import { useRouter } from "next/navigation";
 import { Loader2, Store } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
+import { Campo } from "@/components/app/campo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -73,22 +75,23 @@ function OnboardingForm({ email, initial }: { email: string | null; initial?: Pr
   });
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const [error, setError] = useState<string | null>(null);
-  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const { falha, falhou, limpar } = useFalha();
+  const muda = (k: keyof typeof form) => (valor: string) => setForm((f) => ({ ...f, [k]: valor }));
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => muda(k)(e.target.value);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
-    setError(null);
+    limpar();
     try {
       const id = await create({ ...form, tone: form.tone || undefined, acquisition: readAcquisition() });
       selectBusiness(id);
       // Negócio criado: o segundo passo (Google, horário, ofertas) é todo opcional.
       setCreated(id);
     } catch (e) {
-      setError(errorMessage(e, "Não deu para cadastrar agora. Tente de novo."));
+      falhou(e, "Não consegui cadastrar agora. Tente de novo.");
       busyRef.current = false;
       setBusy(false);
     }
@@ -112,20 +115,13 @@ function OnboardingForm({ email, initial }: { email: string | null; initial?: Pr
         Conte o básico. Os agentes usam isso para entender o seu público e o seu jeito de falar. Dá para mudar depois em Ajustes.
       </p>
       <form onSubmit={submit} className="bg-card flex flex-col gap-4 rounded-2xl border p-5">
-        <Field label="Nome do negócio">
-          <Input className="max-md:h-11" required maxLength={60} value={form.name} onChange={set("name")} placeholder="Ex.: Ateliê da Rosa" />
-        </Field>
+        <Campo rotulo="Nome do negócio" required autoComplete="organization" maxLength={60} valor={form.name} onValor={muda("name")} placeholder="Ex.: Ateliê da Rosa" />
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Cidade">
-            <Input className="max-md:h-11" required maxLength={60} value={form.city} onChange={set("city")} placeholder="Ex.: Curitiba, PR" />
-          </Field>
-          <Field label="Bairro">
-            <Input className="max-md:h-11" maxLength={60} value={form.neighborhood} onChange={set("neighborhood")} placeholder="Ex.: Mercês" />
-          </Field>
+          <Campo rotulo="Cidade" required autoComplete="address-level2" maxLength={60} valor={form.city} onValor={muda("city")} placeholder="Ex.: Curitiba, PR" />
+          <Campo rotulo="Bairro" autoComplete="address-level3" maxLength={60} valor={form.neighborhood} onValor={muda("neighborhood")} placeholder="Ex.: Mercês" />
         </div>
         <Field label="Tipo de negócio (qualquer comércio local)">
           <Input
-            className="max-md:h-11"
             required
             maxLength={80}
             value={form.niche}
@@ -148,11 +144,7 @@ function OnboardingForm({ email, initial }: { email: string | null; initial?: Pr
             placeholder="Ex.: descontraído, próximo, sem gírias forçadas"
           />
         </Field>
-        {error && (
-          <p role="alert" className="text-destructive text-sm">
-            {error}
-          </p>
-        )}
+        <AvisoDeErro falha={falha} assunto="cadastrar meu negócio" guardado="O que você preencheu continua aqui." />
         <Button type="submit" className="bg-ember hover:bg-ember/90 h-11 text-white" disabled={busy} aria-busy={busy}>
           {busy && <Loader2 className="animate-spin" />} Criar meu negócio
         </Button>
@@ -164,7 +156,7 @@ function OnboardingForm({ email, initial }: { email: string | null; initial?: Pr
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="text-sm">
-      <span className="text-muted-foreground mb-1 block text-xs">{label}</span>
+      <span className="mb-1 block">{label}</span>
       {children}
     </label>
   );

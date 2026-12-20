@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { toast } from "sonner";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
 import { Button } from "@/components/ui/button";
 import { Message, MessageAvatar, MessageContent } from "@/components/ui/message";
 import {
@@ -23,7 +24,6 @@ import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { nomeLimpo, ofertaNoSite } from "@/convex/lib/messaging/negocio";
 import { selectBusiness, useFeature, useMyBusinesses } from "@/hooks/use-business";
 import { useRaviVoice } from "@/hooks/use-ravi-voice";
-import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { StoryInChat } from "@/components/studio/story-avulso";
 import { ConfirmCard } from "./confirm-card";
@@ -66,6 +66,7 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
   const [fromVoice, setFromVoice] = useState(false);
   const [listening, setListening] = useState(false);
   const [saving, setSaving] = useState(false);
+  const { falha, falhou, limpar, deuCerto } = useFalha();
   const diary = useQuery(api.diary.today, { businessId });
   const addDiary = useMutation(api.diary.add);
 
@@ -78,6 +79,7 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
     const clean = text.trim();
     if (!clean || saving) return;
     setSaving(true);
+    limpar();
     try {
       await addDiary({ businessId, text: clean, kind: fromVoice ? "voz" : "texto" });
       setText("");
@@ -89,7 +91,7 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
         ),
       );
     } catch (error) {
-      toast.error(errorMessage(error, "Não consegui anotar no diário agora."));
+      falhou(error, "Não consegui anotar agora. Tente de novo.");
     } finally {
       setSaving(false);
     }
@@ -119,6 +121,7 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
     }
     setOffer((o) => (o?.partes ? { text: "", partes: null, outros: [], falta: o.partes.filter((p) => p.id !== businessId) } : null));
     setSending(true);
+    limpar();
     setText("");
     setFromVoice(false);
     try {
@@ -131,9 +134,10 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
       // A conversa pode ter "virado" (6 h parada ou 20 trocas): segue a que recebeu a pergunta.
       setPicked(res.threadId);
       setFresh(false);
+      deuCerto();
     } catch (error) {
       setText(clean);
-      toast.error(errorMessage(error, "Não consegui enviar agora. Tente de novo."));
+      falhou(error, "Não consegui enviar agora. Tente de novo.");
     } finally {
       setSending(false);
     }
@@ -213,6 +217,7 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
           onSubmit={onSubmit}
           className="bg-card sticky bottom-0 shrink-0 border-t p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:p-3"
         >
+          <AvisoDeErro falha={falha} assunto="conversar com o Ravi" guardado={text.trim() ? "O que você escreveu continua aqui embaixo." : undefined} className="mb-2" />
           <div className="focus-within:ring-ring/50 bg-background flex items-end gap-1 rounded-xl border p-1.5 focus-within:ring-3 sm:gap-2">
             <VoiceButton businessId={businessId} disabled={busy || saving} onTranscript={onTranscript} onBusyChange={setListening} />
             <Textarea

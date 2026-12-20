@@ -5,14 +5,16 @@ import { Loader2, MessageCircle, Trash2, UserPlus, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app/app-shell";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
+import { Campo } from "@/components/app/campo";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { ASSIGNABLE_ROLES, CAPABILITY_LABEL, ROLE_CAPABILITIES, ROLE_INFO, type Role } from "@/convex/lib/permissions";
+import { mascaraTelefone, mostrarTelefone, problemaEmail, problemaTelefone } from "@/lib/campos";
 import { errorMessage } from "@/lib/errors";
 
 export function EquipePage() {
@@ -25,9 +27,6 @@ export function EquipePage() {
     </AppShell>
   );
 }
-
-const formatPhone = (p: string | null) =>
-  !p || p === "cadastrado" ? p : p.replace(/^55(\d{2})(\d{4,5})(\d{4})$/, "($1) $2-$3");
 
 function Team({ business }: { business: Doc<"businesses"> }) {
   const data = useQuery(api.team.list, { businessId: business._id });
@@ -67,18 +66,22 @@ function MemberRow({ member, businessId, canManage }: { member: Member; business
   const setRole = useMutation(api.team.setRole);
   const remove = useMutation(api.team.remove);
   const setPhone = useMutation(api.team.setPhone);
-  const [phone, setPhoneDraft] = useState(member.phone && member.phone !== "cadastrado" ? (formatPhone(member.phone) ?? "") : "");
+  const salvo = member.phone && member.phone !== "cadastrado" ? mostrarTelefone(member.phone) : "";
+  const [phone, setPhoneDraft] = useState(salvo);
   const [busy, setBusy] = useState(false);
+  const { falha, falhou, limpar, deuCerto } = useFalha();
   const editablePhone = member.self || canManage;
   const editableRole = canManage && member.role !== "dono";
 
   async function run(task: () => Promise<unknown>, ok: string) {
     setBusy(true);
+    limpar();
     try {
       await task();
+      deuCerto();
       toast.success(ok);
     } catch (e) {
-      toast.error(errorMessage(e));
+      falhou(e);
     } finally {
       setBusy(false);
     }
@@ -112,29 +115,31 @@ function MemberRow({ member, businessId, canManage }: { member: Member; business
       )}
       {editablePhone ? (
         <form
-          className="flex items-center gap-1.5"
+          className="flex items-start gap-1.5"
           onSubmit={(e) => {
             e.preventDefault();
             void run(() => setPhone({ businessId, membershipId: member.membershipId, phone }), phone ? "WhatsApp salvo" : "WhatsApp removido");
           }}
         >
-          <MessageCircle className="text-basil size-4" aria-hidden="true" />
-          <Input
-            aria-label="WhatsApp"
-            inputMode="tel"
-            placeholder="(41) 99999-0000"
-            value={phone}
-            onChange={(e) => setPhoneDraft(e.target.value)}
-            className="h-9 w-40"
+          <Campo
+            rotulo="WhatsApp"
+            type="tel"
+            autoComplete="off"
+            placeholder="(11) 95271-9041"
+            mascara={mascaraTelefone}
+            problema={phone === salvo ? undefined : problemaTelefone}
+            valor={phone}
+            onValor={setPhoneDraft}
+            bloco="w-48"
           />
-          <Button type="submit" size="sm" variant="outline" disabled={busy}>
+          <Button type="submit" variant="outline" className="mt-6 h-11" disabled={busy}>
             Salvar
           </Button>
         </form>
       ) : (
         member.phone && (
           <span className="text-muted-foreground flex items-center gap-1 text-xs">
-            <MessageCircle className="size-3.5" /> WhatsApp {member.phone === "cadastrado" ? "cadastrado" : formatPhone(member.phone)}
+            <MessageCircle className="size-3.5" /> WhatsApp {member.phone === "cadastrado" ? "cadastrado" : mostrarTelefone(member.phone)}
           </span>
         )
       )}
@@ -149,6 +154,7 @@ function MemberRow({ member, businessId, canManage }: { member: Member; business
           <Trash2 />
         </Button>
       )}
+      <AvisoDeErro falha={falha} assunto="cuidar da equipe" className="w-full" />
     </li>
   );
 }
@@ -166,10 +172,12 @@ function InviteForm({
   const [role, setRole] = useState<Role>("marketing");
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
+  const { falha, falhou, limpar, deuCerto } = useFalha();
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
+    limpar();
     try {
       const res = await invite({ businessId, email, role, phone: phone || undefined });
       toast.success(
@@ -179,10 +187,11 @@ function InviteForm({
             ? "Pessoa adicionada à equipe."
             : "Papel atualizado.",
       );
+      deuCerto();
       setEmail("");
       setPhone("");
     } catch (err) {
-      toast.error(errorMessage(err));
+      falhou(err, "Não consegui convidar agora. Tente de novo.");
     } finally {
       setBusy(false);
     }
@@ -191,12 +200,9 @@ function InviteForm({
   return (
     <Section title="Convidar" hint="Quem entrar com este e-mail já cai no negócio, com o papel escolhido.">
       <form onSubmit={submit} className="grid gap-3 sm:grid-cols-[1fr_180px]">
+        <Campo rotulo="E-mail" type="email" inputMode="email" autoComplete="off" required problema={problemaEmail} valor={email} onValor={setEmail} placeholder="pessoa@email.com" />
         <label className="text-sm">
-          <span className="text-muted-foreground mb-1 block text-xs">E-mail</span>
-          <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="pessoa@email.com" />
-        </label>
-        <label className="text-sm">
-          <span className="text-muted-foreground mb-1 block text-xs">Papel</span>
+          <span className="mb-1 block">Papel</span>
           <NativeSelect value={role} onChange={(e) => setRole(e.target.value as Role)} className="w-full">
             {ASSIGNABLE_ROLES.map((r) => (
               <option key={r} value={r}>
@@ -205,15 +211,13 @@ function InviteForm({
             ))}
           </NativeSelect>
         </label>
-        <label className="text-sm">
-          <span className="text-muted-foreground mb-1 block text-xs">WhatsApp (opcional)</span>
-          <Input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="(41) 99999-0000" />
-        </label>
-        <div className="flex items-end">
-          <Button type="submit" className="w-full" disabled={busy || !email.trim()}>
+        <Campo rotulo="WhatsApp (opcional)" type="tel" autoComplete="off" mascara={mascaraTelefone} problema={problemaTelefone} valor={phone} onValor={setPhone} placeholder="(11) 95271-9041" />
+        <div className="flex items-start pt-6">
+          <Button type="submit" className="h-11 w-full" disabled={busy || !email.trim()}>
             {busy ? <Loader2 className="animate-spin" /> : <UserPlus />} Convidar
           </Button>
         </div>
+        <AvisoDeErro falha={falha} assunto="convidar uma pessoa" guardado="O que você preencheu continua aqui." className="sm:col-span-2" />
         <p className="text-muted-foreground text-xs sm:col-span-2">{ROLE_INFO[role].description}</p>
       </form>
       {invites.length > 0 && (

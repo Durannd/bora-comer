@@ -2,13 +2,13 @@
 
 import { useMutation } from "convex/react";
 import { useState, type FormEvent } from "react";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
 import { Input } from "@/components/ui/input";
 import { api } from "@/convex/_generated/api";
 import { selectBusiness } from "@/hooks/use-business";
 import { readAcquisition } from "@/lib/acquisition";
-import { errorMessage } from "@/lib/errors";
 import { nextQuestion, readDraft, writeDraft, type Draft } from "@/lib/first-post";
-import { BigButton, ErrorNote, QuietButton, StepShell } from "./shell";
+import { BigButton, QuietButton, StepShell } from "./shell";
 
 const QUESTIONS: Array<{ key: keyof Draft; title: string; example: string; max: number; autoComplete: string }> = [
   { key: "name", title: "Qual é o nome do seu negócio?", example: "Exemplo: Doces da Ana", max: 60, autoComplete: "organization" },
@@ -22,14 +22,14 @@ export function Questions() {
   const [draft, setDraft] = useState<Draft>(readDraft);
   const [index, setIndex] = useState(() => QUESTIONS.findIndex((q) => q.key === nextQuestion(draft)));
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { falha, falhou, limpar } = useFalha();
   const q = QUESTIONS[index];
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy || !draft[q.key].trim()) return;
     writeDraft(draft);
-    setError(null);
+    limpar();
     if (index < QUESTIONS.length - 1) {
       setIndex(index + 1);
       return;
@@ -42,7 +42,7 @@ export function Questions() {
       // A tela troca sozinha quando o negócio novo chega na lista.
       selectBusiness(id);
     } catch (e) {
-      setError(errorMessage(e, "Não deu para salvar agora. Confira a internet e tente de novo."));
+      falhou(e, "Não consegui salvar agora. Tente de novo.");
       setBusy(false);
     }
   };
@@ -67,7 +67,7 @@ export function Questions() {
         <p id="passo-exemplo" className="text-muted-foreground text-base">
           {q.example}
         </p>
-        {error && <ErrorNote>{error}</ErrorNote>}
+        <AvisoDeErro falha={falha} assunto="cadastrar meu negócio" guardado="O que você respondeu continua guardado." />
         <BigButton type="submit" busy={busy} disabled={!draft[q.key].trim()}>
           Continuar
         </BigButton>

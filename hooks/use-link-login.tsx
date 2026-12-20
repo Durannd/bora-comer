@@ -4,6 +4,7 @@ import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvexAuth } from "convex/react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { normalizeLoginCode, parseLoginLink, stripLoginParams } from "@/convex/lib/authCode";
+import { entenderErro } from "@/lib/errors";
 
 /**
  * Troca do link de acesso (`?code=&email=`) pela sessão. O ConvexAuthProvider roda com
@@ -14,7 +15,7 @@ import { normalizeLoginCode, parseLoginLink, stripLoginParams } from "@/convex/l
 export type LinkLoginState =
   | { status: "idle" }
   | { status: "exchanging"; email: string | null }
-  | { status: "failed"; email: string | null };
+  | { status: "failed"; email: string | null; semInternet: boolean };
 
 const LinkLoginContext = createContext<{ state: LinkLoginState }>({ state: { status: "idle" } });
 
@@ -40,17 +41,19 @@ export function LinkLoginProvider({ children }: { children: ReactNode }) {
     setState({ status: "exchanging", email: link.email });
     void (async () => {
       let ok = false;
+      let semInternet = false;
       try {
         // Link novo traz o e-mail (código curto); link antigo (só ?code=, 32 caracteres) vai sem.
         const res = link.email
           ? await signIn("resend", { email: link.email, code: normalizeLoginCode(link.code) })
           : await signIn(undefined as unknown as string, { code: link.code });
         ok = res.signingIn;
-      } catch {
-        ok = false;
+      } catch (e) {
+        semInternet = entenderErro(e).tipo === "internet";
       }
-      window.history.replaceState(window.history.state, "", stripLoginParams(window.location.href));
-      setState(ok ? { status: "idle" } : { status: "failed", email: link.email });
+      // Caiu a internet: o link continua valendo, então ele fica no endereço para abrir de novo.
+      if (!semInternet) window.history.replaceState(window.history.state, "", stripLoginParams(window.location.href));
+      setState(ok ? { status: "idle" } : { status: "failed", email: link.email, semInternet });
     })();
   }, [signIn]);
 

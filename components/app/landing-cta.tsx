@@ -24,9 +24,9 @@ export function LandingCta({ where }: { where: string }) {
       >
         {demo.busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />} Ver um exemplo
       </button>
-      {demo.error && (
+      {demo.falha && (
         <p role="alert" className={s.toast}>
-          {demo.error}
+          {demo.falha.texto}
         </p>
       )}
     </div>

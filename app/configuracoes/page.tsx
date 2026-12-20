@@ -3,8 +3,10 @@
 import { useMutation, useQuery } from "convex/react";
 import { CheckCircle2, CircleDashed, Loader2, MessageCircleHeart, Save } from "lucide-react";
 import Link from "next/link";
-import { use, useState } from "react";
+import { use, useState, type FormEvent } from "react";
 import { toast } from "sonner";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
+import { Campo } from "@/components/app/campo";
 import { AppShell } from "@/components/app/app-shell";
 import { IntegrationsConnect } from "@/components/app/integrations-connect";
 import { AlertSettings } from "@/components/app/alert-settings";
@@ -24,12 +26,11 @@ import { EquipePage } from "@/components/sections/equipe";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import { isFoodNiche } from "@/convex/lib/niche";
 import type { Doc } from "@/convex/_generated/dataModel";
-import { errorMessage } from "@/lib/errors";
+import { mascaraTelefone, mostrarTelefone, problemaEmail, problemaTelefone, telefoneParaGuardar } from "@/lib/campos";
 
 /** Ajustes = Negócio + as abas Equipe e Agentes (`?aba=`). */
 export default function ConfigPage({ searchParams }: { searchParams: Promise<{ aba?: string | string[] }> }) {
@@ -193,6 +194,9 @@ function ProfileForm({ business }: { business: Doc<"businesses"> }) {
   const food = isFoodNiche(business.niche);
   const update = useMutation(api.businesses.update);
   const canEdit = useCan("negocio_editar");
+  const { falha, falhou, limpar, deuCerto } = useFalha();
+  /** Como o número guardado aparece: sem mexer nele, vai de volta igual (a conferência de promessas usa o texto exato). */
+  const guardado = business.ctas.whatsapp ?? "";
   const [form, setForm] = useState({
     name: business.name,
     niche: business.niche,
@@ -202,10 +206,43 @@ function ProfileForm({ business }: { business: Doc<"businesses"> }) {
     goal: business.goal,
     reportEmail: business.reportEmail ?? "",
     menu: business.menuHighlights.join(", "),
-    whatsapp: business.ctas.whatsapp ?? "",
+    whatsapp: mostrarTelefone(guardado),
   });
   const [saving, setSaving] = useState(false);
-  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const muda = (k: keyof typeof form) => (valor: string) => setForm((f) => ({ ...f, [k]: valor }));
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => muda(k)(e.target.value);
+  const mesmoNumero = form.whatsapp === mostrarTelefone(guardado);
+
+  async function salvar(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    limpar();
+    try {
+      await update({
+        businessId: business._id,
+        patch: {
+          name: form.name,
+          niche: form.niche,
+          neighborhood: form.neighborhood,
+          audience: form.audience,
+          tone: form.tone,
+          goal: form.goal,
+          reportEmail: form.reportEmail.trim() || undefined,
+          menuHighlights: form.menu
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean),
+          ctas: { ...business.ctas, whatsapp: (mesmoNumero ? guardado : telefoneParaGuardar(form.whatsapp)) || undefined },
+        },
+      });
+      deuCerto();
+      toast.success(say("Dados salvos. Os agentes usam na próxima atualização", "Dados salvos."));
+    } catch (error) {
+      falhou(error, "Não consegui salvar agora. Tente de novo.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <Section title="Perfil do negócio">
@@ -221,73 +258,54 @@ function ProfileForm({ business }: { business: Doc<"businesses"> }) {
           </span>
         </Link>
       )}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Nome">
-          <Input value={form.name} onChange={set("name")} />
-        </Field>
-        <Field label={say("Nicho (tipo de comércio)", "Tipo de negócio")}>
-          <Input value={form.niche} onChange={set("niche")} placeholder="Ex.: padaria, pet shop, salão de beleza" />
-        </Field>
-        <Field label="Bairro">
-          <Input value={form.neighborhood} onChange={set("neighborhood")} />
-        </Field>
-        <Field label="WhatsApp de atendimento">
-          <Input value={form.whatsapp} onChange={set("whatsapp")} />
-        </Field>
-        <Field label={say("Público", "Quem compra de você")} wide>
-          <Textarea value={form.audience} onChange={set("audience")} rows={2} />
-        </Field>
-        <Field label={say("Tom de voz", "Jeito de falar com os clientes")} wide>
-          <Textarea value={form.tone} onChange={set("tone")} rows={2} />
-        </Field>
-        <Field
-          label={food ? "Destaques do cardápio (separados por vírgula)" : "Produtos ou serviços em destaque (separados por vírgula)"}
-          wide
-        >
-          <Input value={form.menu} onChange={set("menu")} />
-        </Field>
-        <Field label={say("Objetivo principal", "O que você mais quer agora")} wide>
-          <Input value={form.goal} onChange={set("goal")} />
-        </Field>
-        <Field label={say("E-mail do relatório semanal", "E-mail para o resumo da semana")} wide>
-          <Input type="email" value={form.reportEmail} onChange={set("reportEmail")} placeholder="dono@exemplo.com" />
-        </Field>
-      </div>
-      <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Button
-          disabled={saving || !canEdit}
-          onClick={async () => {
-            setSaving(true);
-            try {
-              await update({
-                businessId: business._id,
-                patch: {
-                  name: form.name,
-                  niche: form.niche,
-                  neighborhood: form.neighborhood,
-                  audience: form.audience,
-                  tone: form.tone,
-                  goal: form.goal,
-                  reportEmail: form.reportEmail || undefined,
-                  menuHighlights: form.menu
-                    .split(",")
-                    .map((s) => s.trim())
-                    .filter(Boolean),
-                  ctas: { ...business.ctas, whatsapp: form.whatsapp || undefined },
-                },
-              });
-              toast.success(say("Dados salvos. Os agentes usam na próxima atualização", "Dados salvos."));
-            } catch (error) {
-              toast.error(errorMessage(error));
-            } finally {
-              setSaving(false);
-            }
-          }}
-        >
-          {saving ? <Loader2 className="animate-spin" /> : <Save />} Salvar
-        </Button>
-        {!canEdit && <RoleNote cap="negocio_editar" />}
-      </div>
+      <form onSubmit={(e) => void salvar(e)}>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Campo rotulo="Nome" autoComplete="organization" valor={form.name} onValor={muda("name")} />
+          <Campo rotulo={say("Nicho (tipo de comércio)", "Tipo de negócio")} valor={form.niche} onValor={muda("niche")} placeholder="Ex.: padaria, pet shop, salão de beleza" />
+          <Campo rotulo="Bairro" valor={form.neighborhood} onValor={muda("neighborhood")} />
+          <Campo
+            rotulo="WhatsApp de atendimento"
+            type="tel"
+            autoComplete="tel"
+            placeholder="(11) 95271-9041"
+            mascara={mascaraTelefone}
+            problema={mesmoNumero ? undefined : problemaTelefone}
+            valor={form.whatsapp}
+            onValor={muda("whatsapp")}
+          />
+          <Field label={say("Público", "Quem compra de você")}>
+            <Textarea value={form.audience} onChange={set("audience")} rows={2} />
+          </Field>
+          <Field label={say("Tom de voz", "Jeito de falar com os clientes")}>
+            <Textarea value={form.tone} onChange={set("tone")} rows={2} />
+          </Field>
+          <Campo
+            rotulo={food ? "Destaques do cardápio (separados por vírgula)" : "Produtos ou serviços em destaque (separados por vírgula)"}
+            bloco="sm:col-span-2"
+            valor={form.menu}
+            onValor={muda("menu")}
+          />
+          <Campo rotulo={say("Objetivo principal", "O que você mais quer agora")} bloco="sm:col-span-2" valor={form.goal} onValor={muda("goal")} />
+          <Campo
+            rotulo={say("E-mail do relatório semanal", "E-mail para o resumo da semana")}
+            bloco="sm:col-span-2"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            placeholder="ana@exemplo.com"
+            problema={problemaEmail}
+            valor={form.reportEmail}
+            onValor={muda("reportEmail")}
+          />
+        </div>
+        <AvisoDeErro falha={falha} assunto="salvar os dados do negócio" guardado="O que você escreveu continua aqui." className="mt-5" />
+        <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <Button type="submit" className="min-h-11" disabled={saving || !canEdit}>
+            {saving ? <Loader2 className="animate-spin" /> : <Save />} Salvar
+          </Button>
+          {!canEdit && <RoleNote cap="negocio_editar" />}
+        </div>
+      </form>
     </Section>
   );
 }
@@ -306,10 +324,10 @@ function Block({ id, title, hint, children }: { id: string; title: string; hint:
   );
 }
 
-function Field({ label, wide, children }: { label: string; wide?: boolean; children: React.ReactNode }) {
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className={wide ? "sm:col-span-2" : undefined}>
-      <span className="text-muted-foreground mb-1 block text-xs">{label}</span>
+    <label className="sm:col-span-2">
+      <span className="mb-1 block text-sm">{label}</span>
       {children}
     </label>
   );

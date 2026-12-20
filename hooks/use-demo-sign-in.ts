@@ -2,6 +2,7 @@
 
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useState } from "react";
+import { useFalha } from "@/components/app/aviso-de-erro";
 import { DEMO_LOGIN } from "@/lib/demo-login";
 
 /**
@@ -11,18 +12,18 @@ import { DEMO_LOGIN } from "@/lib/demo-login";
 export function useDemoSignIn() {
   const { signIn } = useAuthActions();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { falha, falhou, limpar } = useFalha();
 
   const enter = async (credentials: { email: string; password: string } = DEMO_LOGIN) => {
     setBusy(true);
-    setError(null);
+    limpar();
     try {
       await signIn("password", { flow: "signIn", email: credentials.email.trim().toLowerCase(), password: credentials.password });
-    } catch {
-      setError("Não deu para abrir a demo agora. Tente de novo em instantes.");
+    } catch (e) {
+      falhou(e, "Não consegui abrir a demonstração agora. Tente de novo.");
       setBusy(false);
     }
   };
 
-  return { enter, busy, error };
+  return { enter, busy, falha };
 }

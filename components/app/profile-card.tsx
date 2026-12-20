@@ -1,7 +1,8 @@
 "use client";
 
 import { Check, CircleDashed, HelpCircle } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { Campo } from "@/components/app/campo";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -19,6 +20,7 @@ import {
   type Profile,
   type ProfileState,
 } from "@/convex/lib/onboardingProfile";
+import { arrobaDoInstagram, mascaraTelefone, mostrarTelefone, problemaInstagram, problemaSite, problemaTelefone, telefoneParaGuardar } from "@/lib/campos";
 import { cn } from "@/lib/utils";
 
 /** Grupos do cartão, na ordem em que o dono pensa no negócio. */
@@ -128,6 +130,28 @@ export function LiveCard({ state, working }: { state: ProfileState; working?: bo
   );
 }
 
+/** Mostra "(11) 95271-9041" e devolve no formato do cartão ("+55 11 95271-9041"). */
+function Telefone({ id, rotulo, valor, onValor }: { id: string; rotulo: ReactNode; valor: string; onValor: (v: string) => void }) {
+  const [inicial] = useState(() => mostrarTelefone(valor));
+  const [texto, setTexto] = useState(inicial);
+  return (
+    <Campo
+      id={id}
+      rotulo={rotulo}
+      type="tel"
+      autoComplete="off"
+      placeholder="(11) 95271-9041"
+      mascara={mascaraTelefone}
+      problema={texto === inicial ? undefined : problemaTelefone}
+      valor={texto}
+      onValor={(v) => {
+        setTexto(v);
+        onValor(v === inicial ? valor : telefoneParaGuardar(v));
+      }}
+    />
+  );
+}
+
 /** Revisão final: tudo num lugar, editável na hora. Editar um campo marca como "entendido". */
 export function ReviewForm({ state, onChange }: { state: ProfileState; onChange: (next: ProfileState) => void }) {
   const { profile, status } = state;
@@ -165,7 +189,7 @@ export function ReviewForm({ state, onChange }: { state: ProfileState; onChange:
               return (
                 <div key={key} className={cn("text-sm", wide && "sm:col-span-2")}>
                   <div className="mb-1 flex items-center justify-between gap-2">
-                    <label htmlFor={id} className="text-muted-foreground text-xs">
+                    <label htmlFor={id} className="text-sm">
                       {FIELD_LABELS[key]}
                       {required && <span className="text-ember"> *</span>}
                       {LIST_FIELDS.includes(key) && <span className="text-muted-foreground/70"> (um por linha)</span>}
@@ -220,9 +244,36 @@ export function ReviewForm({ state, onChange }: { state: ProfileState; onChange:
                     </div>
                   ) : key === "audience" || key === "tone" ? (
                     <Textarea id={id} rows={2} value={profile[key]} onChange={(e) => set(key, e.target.value)} />
+                  ) : key === "whatsapp" ? (
+                    <Telefone id={id} rotulo={null} valor={profile.whatsapp} onValor={(v) => set(key, v)} />
+                  ) : key === "instagram" ? (
+                    <Campo
+                      id={id}
+                      rotulo={null}
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      placeholder="@minhaloja"
+                      arrumar={arrobaDoInstagram}
+                      problema={problemaInstagram}
+                      valor={profile.instagram}
+                      onValor={(v) => set(key, v)}
+                    />
+                  ) : key === "site" ? (
+                    <Campo
+                      id={id}
+                      rotulo={null}
+                      inputMode="url"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      placeholder="www.minhaloja.com.br"
+                      problema={problemaSite}
+                      valor={profile.site}
+                      onValor={(v) => set(key, v)}
+                    />
                   ) : (
                     <Input
                       id={id}
+                      autoComplete={key === "city" ? "address-level2" : key === "address" ? "street-address" : undefined}
                       value={String(profile[key] ?? "")}
                       onChange={(e) => set(key, e.target.value)}
                       required={required}
@@ -234,17 +285,7 @@ export function ReviewForm({ state, onChange }: { state: ProfileState; onChange:
             })}
             {g.fields.includes("whatsapp") && (
               <div className="text-sm">
-                <label htmlFor="rev-phone" className="text-muted-foreground mb-1 block text-xs">
-                  Outro telefone (fixo)
-                </label>
-                <Input
-                  id="rev-phone"
-                  value={profile.phone}
-                  onChange={(e) => onChange({ profile: { ...profile, phone: e.target.value }, status })}
-                  inputMode="tel"
-                  placeholder="Opcional"
-                  className="max-md:h-11"
-                />
+                <Telefone id="rev-phone" rotulo="Outro telefone (opcional)" valor={profile.phone} onValor={(phone) => onChange({ profile: { ...profile, phone }, status })} />
               </div>
             )}
           </div>

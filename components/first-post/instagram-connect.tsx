@@ -3,6 +3,7 @@
 import { useAction, useQuery } from "convex/react";
 import { AtSign, CheckCircle2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { instagramHelp, markInstagramTrip } from "@/lib/first-post";
@@ -17,6 +18,7 @@ export function InstagramConnect({ businessId, help, trip = false }: { businessI
   const start = useAction(api.oauth.startInstagramOAuth);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(help ?? null);
+  const { falha, falhou, limpar } = useFalha();
 
   // Voltou com o botão "voltar" do navegador: a página reaparece como estava, com o botão ainda girando.
   useEffect(() => {
@@ -43,25 +45,28 @@ export function InstagramConnect({ businessId, help, trip = false }: { businessI
   async function connect() {
     setBusy(true);
     setProblem(null);
+    limpar();
     try {
       const { authorizationUrl } = await start({ businessId });
       if (trip) markInstagramTrip();
       window.location.assign(authorizationUrl);
-    } catch {
-      setProblem("sem_resposta");
+    } catch (e) {
+      falhou(e, "Não consegui abrir o Instagram agora. Tente de novo, ou siga em frente e conecte depois.");
       setBusy(false);
     }
   }
 
   return (
     <div className="space-y-4">
-      {problem ? (
+      {falha ? (
+        <AvisoDeErro falha={falha} assunto="conectar o Instagram" guardado="Nada mudou na sua conta." />
+      ) : problem ? (
         <ErrorNote>{instagramHelp(problem)}</ErrorNote>
       ) : (
         <p className="text-base">Sua conta precisa ser profissional. É grátis e você muda no próprio Instagram.</p>
       )}
       <BigButton busy={busy} onClick={() => void connect()}>
-        {!busy && <AtSign aria-hidden="true" />} {problem ? "Tentar de novo" : "Conectar Instagram"}
+        {!busy && <AtSign aria-hidden="true" />} {problem || falha ? "Tentar de novo" : "Conectar Instagram"}
       </BigButton>
     </div>
   );

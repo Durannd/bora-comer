@@ -4,15 +4,16 @@ import { useMutation, useQuery } from "convex/react";
 import { Loader2, Save } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
+import { Campo } from "@/components/app/campo";
 import { RoleNote } from "@/components/app/role-note";
 import { Section } from "@/components/app/ui-bits";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { useCan } from "@/hooks/use-business";
-import { errorMessage } from "@/lib/errors";
+import { mascaraTelefone, problemaSite, problemaTelefoneLivre } from "@/lib/campos";
 
 type Form = {
   hours: string;
@@ -83,6 +84,7 @@ function OperationsForm({ businessId, initial }: { businessId: Id<"businesses">;
   const canEdit = useCan("conhecimento_editar");
   const [form, setForm] = useState<Form>(initial);
   const [saving, setSaving] = useState(false);
+  const { falha, falhou, limpar, deuCerto } = useFalha();
   const dirty = useRef<Partial<Record<keyof Form, boolean>>>({});
 
   // Se o copiloto/Telegram atualizar a base com a tela aberta, campos que o dono não tocou
@@ -109,12 +111,14 @@ function OperationsForm({ businessId, initial }: { businessId: Id<"businesses">;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
+    limpar();
     try {
       await save({ businessId, ...form });
       dirty.current = {};
+      deuCerto();
       toast.success("Informações salvas. O atendimento passa a usar estas respostas.");
     } catch (error) {
-      toast.error(errorMessage(error, "Não foi possível salvar agora."));
+      falhou(error, "Não consegui salvar agora. Tente de novo.");
     } finally {
       setSaving(false);
     }
@@ -123,28 +127,15 @@ function OperationsForm({ businessId, initial }: { businessId: Id<"businesses">;
   return (
     <form className="grid gap-4" onSubmit={(event) => void submit(event)}>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Horário de funcionamento" wide>
-          <Input value={form.hours} onChange={(event) => set("hours", event.target.value)} maxLength={180} placeholder="Ex.: terça a sábado, 11h às 22h" disabled={!canEdit} />
-        </Field>
-        <Field label="Endereço">
-          <Input value={form.address} onChange={(event) => set("address", event.target.value)} maxLength={180} placeholder="Rua, número e bairro" disabled={!canEdit} />
-        </Field>
-        <Field label="Telefone de atendimento">
-          <Input type="tel" autoComplete="tel" value={form.phone} onChange={(event) => set("phone", event.target.value)} maxLength={40} placeholder="(41) 99999-0000" disabled={!canEdit} />
-        </Field>
-        <Field label="Site oficial" wide>
-          <Input value={form.site} onChange={(event) => set("site", event.target.value)} maxLength={180} placeholder="www.exemplo.com.br" disabled={!canEdit} />
-        </Field>
-        <Field label="Troca">
-          <Input value={form.exchange} onChange={(event) => set("exchange", event.target.value)} maxLength={180} placeholder="Ex.: troca em até 7 dias com nota" disabled={!canEdit} />
-        </Field>
-        <Field label="Entrega">
-          <Input value={form.delivery} onChange={(event) => set("delivery", event.target.value)} maxLength={180} placeholder="Ex.: entregamos só no centro" disabled={!canEdit} />
-        </Field>
-        <Field label="Cancelamento" wide>
-          <Input value={form.cancellation} onChange={(event) => set("cancellation", event.target.value)} maxLength={180} placeholder="Ex.: sem custo até 2h antes" disabled={!canEdit} />
-        </Field>
+        <Campo rotulo="Horário de funcionamento" bloco="sm:col-span-2" valor={form.hours} onValor={(v) => set("hours", v)} maxLength={180} placeholder="Ex.: terça a sábado, 11h às 22h" disabled={!canEdit} />
+        <Campo rotulo="Endereço" autoComplete="street-address" valor={form.address} onValor={(v) => set("address", v)} maxLength={180} placeholder="Rua, número e bairro" disabled={!canEdit} />
+        <Campo rotulo="Telefone de atendimento" inputMode="tel" mascara={mascaraTelefone} problema={form.phone === initial.phone ? undefined : problemaTelefoneLivre} type="tel" autoComplete="tel" valor={form.phone} onValor={(v) => set("phone", v)} maxLength={40} placeholder="(11) 95271-9041" disabled={!canEdit} />
+        <Campo rotulo="Site oficial" bloco="sm:col-span-2" inputMode="url" autoComplete="url" autoCapitalize="none" spellCheck={false} problema={form.site === initial.site ? undefined : problemaSite} valor={form.site} onValor={(v) => set("site", v)} maxLength={180} placeholder="www.exemplo.com.br" disabled={!canEdit} />
+        <Campo rotulo="Troca" valor={form.exchange} onValor={(v) => set("exchange", v)} maxLength={180} placeholder="Ex.: troca em até 7 dias com nota" disabled={!canEdit} />
+        <Campo rotulo="Entrega" valor={form.delivery} onValor={(v) => set("delivery", v)} maxLength={180} placeholder="Ex.: entregamos só no centro" disabled={!canEdit} />
+        <Campo rotulo="Cancelamento" bloco="sm:col-span-2" valor={form.cancellation} onValor={(v) => set("cancellation", v)} maxLength={180} placeholder="Ex.: sem custo até 2h antes" disabled={!canEdit} />
       </div>
+      <AvisoDeErro falha={falha} assunto="salvar as informações do negócio" guardado="O que você escreveu continua aqui." />
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={saving || !canEdit} className="max-md:min-h-11">
           {saving ? <Loader2 className="animate-spin" /> : <Save />} Salvar informações
@@ -152,14 +143,5 @@ function OperationsForm({ businessId, initial }: { businessId: Id<"businesses">;
         {!canEdit && <RoleNote cap="conhecimento_editar" />}
       </div>
     </form>
-  );
-}
-
-function Field({ label, wide, children }: { label: string; wide?: boolean; children: React.ReactNode }) {
-  return (
-    <label className={wide ? "sm:col-span-2" : undefined}>
-      <span className="text-muted-foreground mb-1 block text-xs">{label}</span>
-      {children}
-    </label>
   );
 }

@@ -5,6 +5,8 @@ import { Loader2, Pencil, Plus, Save, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
+import { Campo } from "@/components/app/campo";
 import { Section } from "@/components/app/ui-bits";
 import { MediaPicker } from "@/components/studio/media-picker";
 import { prepareMedia } from "@/components/studio/prepare-media";
@@ -19,6 +21,7 @@ import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { relativeTime } from "@/lib/agents";
 import { useCan } from "@/hooks/use-business";
+import { arrumarPreco, precoEmTexto, problemaInteiro, problemaPreco } from "@/lib/campos";
 import { errorMessage, UserError } from "@/lib/errors";
 import { formatBrl, parseBrlCents } from "@/convex/lib/catalog";
 import { cn } from "@/lib/utils";
@@ -91,10 +94,6 @@ function integerValue(text: string, label: string): number | undefined {
   return Number(value);
 }
 
-function centsInput(cents: number | undefined): string {
-  return cents === undefined ? "" : (cents / 100).toFixed(2).replace(".", ",");
-}
-
 function optionalNumberInput(value: number | undefined): string {
   return value === undefined ? "" : String(value);
 }
@@ -104,11 +103,11 @@ function formOf(item: CatalogItem): CatalogForm {
     name: item.name,
     kind: item.kind,
     description: item.description ?? "",
-    price: centsInput(item.priceCents),
+    price: precoEmTexto(item.priceCents),
     unit: item.unit ?? "",
     availability: item.availability,
     stock: optionalNumberInput(item.stockQuantity),
-    deposit: centsInput(item.depositCents),
+    deposit: precoEmTexto(item.depositCents),
     duration: optionalNumberInput(item.durationMinutes),
     category: item.category ?? "",
     tags: (item.tags ?? []).join(", "),
@@ -186,6 +185,7 @@ export function OwnerCatalog({ businessId }: { businessId: Id<"businesses"> }) {
   const [editingId, setEditingId] = useState<Id<"catalogItems"> | null>(null);
   const [form, setForm] = useState<CatalogForm>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const { falha, falhou, limpar, deuCerto } = useFalha();
   const [togglingId, setTogglingId] = useState<Id<"catalogItems"> | null>(null);
 
   const editingItem = editingId ? items?.find((item) => item._id === editingId) : undefined;
@@ -207,6 +207,7 @@ export function OwnerCatalog({ businessId }: { businessId: Id<"businesses"> }) {
   }
 
   function closeForm() {
+    deuCerto();
     setFormOpen(false);
     setEditingId(null);
     setForm(EMPTY_FORM);
@@ -215,6 +216,7 @@ export function OwnerCatalog({ businessId }: { businessId: Id<"businesses"> }) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
+    limpar();
     try {
       const optional = <T,>(value: T | undefined): T | null | undefined => (editingId ? (value ?? null) : value);
       const result = await upsert({
@@ -239,7 +241,7 @@ export function OwnerCatalog({ businessId }: { businessId: Id<"businesses"> }) {
       toast.success(result.created ? "Item criado no catálogo." : "Item atualizado no catálogo.");
       closeForm();
     } catch (error) {
-      toast.error(errorMessage(error, "Não foi possível salvar o item."));
+      falhou(error, "Não consegui salvar o item agora. Tente de novo.");
     } finally {
       setSaving(false);
     }
@@ -295,9 +297,7 @@ export function OwnerCatalog({ businessId }: { businessId: Id<"businesses"> }) {
                 <NativeSelectOption value="servico">Serviço</NativeSelectOption>
               </NativeSelect>
             </Field>
-            <Field label="Preço (R$)" hint="Sem preço, o item aparece mas não pode ser vendido online.">
-              <Input value={form.price} onChange={(event) => set("price", event.target.value)} inputMode="decimal" placeholder="25,90" />
-            </Field>
+            <Campo rotulo="Preço (R$)" ajuda="Sem preço, o item aparece mas não pode ser vendido online." inputMode="decimal" placeholder="25,90" arrumar={arrumarPreco} problema={problemaPreco} valor={form.price} onValor={(v) => set("price", v)} />
             <Field label="Descrição" wide>
               <Textarea
                 value={form.description}
@@ -322,15 +322,9 @@ export function OwnerCatalog({ businessId }: { businessId: Id<"businesses"> }) {
               <Field label="Unidade">
                 <Input value={form.unit} onChange={(event) => set("unit", event.target.value)} maxLength={24} placeholder="unidade, fatia, sessão" />
               </Field>
-              <Field label="Estoque">
-                <Input value={form.stock} onChange={(event) => set("stock", event.target.value)} inputMode="numeric" placeholder="12" />
-              </Field>
-              <Field label="Sinal (R$)" hint="O cliente paga só esta parte agora; o restante você combina com ele.">
-                <Input value={form.deposit} onChange={(event) => set("deposit", event.target.value)} inputMode="decimal" placeholder="10,00" />
-              </Field>
-              <Field label="Duração em minutos" hint="Só para serviços com horário, como corte ou sessão.">
-                <Input value={form.duration} onChange={(event) => set("duration", event.target.value)} inputMode="numeric" placeholder="60" />
-              </Field>
+              <Campo rotulo="Estoque" inputMode="numeric" placeholder="12" problema={problemaInteiro} valor={form.stock} onValor={(v) => set("stock", v)} />
+              <Campo rotulo="Sinal (R$)" ajuda="O cliente paga só esta parte agora; o restante você combina com ele." inputMode="decimal" placeholder="10,00" arrumar={arrumarPreco} problema={problemaPreco} valor={form.deposit} onValor={(v) => set("deposit", v)} />
+              <Campo rotulo="Duração em minutos" ajuda="Só para serviços com horário, como corte ou sessão." inputMode="numeric" placeholder="60" problema={problemaInteiro} valor={form.duration} onValor={(v) => set("duration", v)} />
             </div>
           </details>
 
@@ -351,15 +345,14 @@ export function OwnerCatalog({ businessId }: { businessId: Id<"businesses"> }) {
               <Field label="Etiquetas">
                 <Input value={form.tags} onChange={(event) => set("tags", event.target.value)} maxLength={120} placeholder="da casa, vegetariano" />
               </Field>
-              <Field label="Ordem">
-                <Input value={form.sortOrder} onChange={(event) => set("sortOrder", event.target.value)} inputMode="numeric" placeholder="1 aparece antes" />
-              </Field>
+              <Campo rotulo="Ordem" inputMode="numeric" placeholder="1 aparece antes" problema={problemaInteiro} valor={form.sortOrder} onValor={(v) => set("sortOrder", v)} />
               <label className="flex min-h-11 items-center gap-2 text-sm">
                 <input type="checkbox" checked={form.featured} onChange={(event) => set("featured", event.target.checked)} className="accent-ember size-4" />
                 Destacar este item
               </label>
             </div>
           </details>
+          <AvisoDeErro falha={falha} assunto="salvar um produto" guardado="O que você preencheu continua aqui." className="mt-4" />
           <div className="mt-4 flex flex-wrap gap-2">
             <Button type="submit" className="bg-ember hover:bg-ember/90 text-white max-md:min-h-11" disabled={saving}>
               {saving ? <Loader2 className="animate-spin" /> : <Save />} Salvar item
@@ -511,9 +504,9 @@ function CatalogCard({ item, busy, onEdit, onToggle }: { item: CatalogItem; busy
 function Field({ label, wide, hint, children }: { label: string; wide?: boolean; hint?: string; children: ReactNode }) {
   return (
     <label className={wide ? "block min-w-0 sm:col-span-2 lg:col-span-3" : "block min-w-0"}>
-      <span className="text-muted-foreground mb-1 block text-xs">{label}</span>
+      <span className="mb-1 block text-sm">{label}</span>
       <span className="block w-full [&>div]:w-full">{children}</span>
-      {hint && <span className="text-muted-foreground mt-1 block text-[11px] leading-snug">{hint}</span>}
+      {hint && <span className="text-muted-foreground mt-1 block text-sm">{hint}</span>}
     </label>
   );
 }

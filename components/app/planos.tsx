@@ -7,16 +7,18 @@ import { Check } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
+import { Campo } from "@/components/app/campo";
 import { Section } from "@/components/app/ui-bits";
 import { BigButton, QuietButton, StepShell } from "@/components/first-post/shell";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { can } from "@/convex/lib/permissions";
 import { itensDoPlano, NOS_DOIS_PLANOS, ORDEM_PLANOS, PLANOS } from "@/convex/lib/planos";
 import { selectBusiness, useMembership, useMyBusinesses, type Membership } from "@/hooks/use-business";
-import { errorMessage } from "@/lib/errors";
+import { codigoDeAcessoInteiro, mascaraCodigoDeAcesso, problemaCodigoDeAcesso } from "@/lib/campos";
+import { UserError } from "@/lib/errors";
 import { PLAN_CONTACT } from "@/lib/site";
 
 const DIA = 86400000;
@@ -70,22 +72,23 @@ function ParaAssinar() {
 function CodigoForm({ businessId }: { businessId: Id<"businesses"> }) {
   const resgatar = useMutation(api.acesso.resgatar);
   const [codigo, setCodigo] = useState("");
-  const [erro, setErro] = useState<string | null>(null);
+  const { falha, falhou, limpar, deuCerto } = useFalha();
   const [busy, setBusy] = useState(false);
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
     if (busy || !codigo.trim()) return;
     setBusy(true);
-    setErro(null);
+    limpar();
     try {
-      const r = await resgatar({ businessId, codigo });
+      const r = await resgatar({ businessId, codigo: codigoDeAcessoInteiro(codigo) });
       if (r.ok) {
         setCodigo("");
+        deuCerto();
         toast.success(`Código aceito. Você tem acesso até ${dataBr(r.ate)}.`);
-      } else setErro(r.motivo);
+      } else falhou(new UserError(r.motivo));
     } catch (error) {
-      setErro(errorMessage(error));
+      falhou(error, "Não consegui conferir o código agora. Tente de novo.");
     } finally {
       setBusy(false);
     }
@@ -93,27 +96,21 @@ function CodigoForm({ businessId }: { businessId: Id<"businesses"> }) {
 
   return (
     <form onSubmit={enviar} className="space-y-3">
-      <label htmlFor="codigo-acesso" className="block text-base font-medium">
-        Tem um código?
-      </label>
-      <Input
+      <Campo
         id="codigo-acesso"
-        value={codigo}
-        onChange={(e) => setCodigo(e.target.value)}
+        rotulo={<span className="text-base font-medium">Tem um código?</span>}
+        ajuda="Pode colar a mensagem inteira: eu acho o código dentro dela."
+        mascara={mascaraCodigoDeAcesso}
+        problema={problemaCodigoDeAcesso}
+        valor={codigo}
+        onValor={setCodigo}
         placeholder="RAVI-XXXX-XXXX-XXXX"
-        maxLength={60}
         autoComplete="off"
         autoCapitalize="characters"
         spellCheck={false}
-        aria-invalid={erro !== null}
-        aria-describedby={erro ? "codigo-erro" : undefined}
-        className="h-14 rounded-2xl px-4 text-base uppercase placeholder:normal-case md:text-base"
+        className="h-14 rounded-2xl px-4 uppercase"
       />
-      {erro && (
-        <p id="codigo-erro" role="alert" className="text-destructive text-base">
-          {erro}
-        </p>
-      )}
+      <AvisoDeErro falha={falha} assunto="usar meu código" guardado={falha?.tipo === "pedido" ? undefined : "O código continua no campo."} />
       <BigButton type="submit" busy={busy} disabled={!codigo.trim()}>
         Usar código
       </BigButton>
@@ -125,20 +122,25 @@ function DesconectarInstagram({ businessId }: { businessId: Id<"businesses"> }) 
   const conectado = useQuery(api.acesso.instagramConectado, { businessId });
   const disconnect = useMutation(api.integrations.disconnect);
   const [busy, setBusy] = useState(false);
+  const { falha, falhou, limpar } = useFalha();
   if (!conectado) return null;
   return (
-    <QuietButton
-      disabled={busy}
-      onClick={() => {
-        setBusy(true);
-        void disconnect({ businessId, provider: "instagram" })
-          .then(() => toast.success("Instagram desconectado."))
-          .catch((error) => toast.error(errorMessage(error)))
-          .finally(() => setBusy(false));
-      }}
-    >
-      Desconectar o Instagram
-    </QuietButton>
+    <>
+      <QuietButton
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          limpar();
+          void disconnect({ businessId, provider: "instagram" })
+            .then(() => toast.success("Instagram desconectado."))
+            .catch((error) => falhou(error, "Não consegui desconectar agora. Tente de novo."))
+            .finally(() => setBusy(false));
+        }}
+      >
+        Desconectar o Instagram
+      </QuietButton>
+      <AvisoDeErro falha={falha} assunto="desconectar o Instagram" guardado="O Instagram continua conectado." />
+    </>
   );
 }
 

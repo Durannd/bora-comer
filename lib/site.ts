@@ -38,6 +38,9 @@ export const PLAN_CONTACT = {
   href: `mailto:ricaelmenezesgc@gmail.com?subject=${encodeURIComponent("Quero assinar o Ravi")}`,
 } as const;
 
+/** O mesmo contato, para quem travou num erro. `assunto`: o que a pessoa estava fazendo. */
+export const pedirAjuda = (assunto: string): string => `mailto:${PLAN_CONTACT.label}?subject=${encodeURIComponent(`Preciso de ajuda no Ravi: ${assunto}`)}`;
+
 export const FAQ: { q: string; a: string }[] = [
   {
     q: "O que é o Ravi?",

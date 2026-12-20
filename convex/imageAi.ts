@@ -45,6 +45,11 @@ const dayStartBr = (now: number) => Math.floor((now - 3 * 3600000) / DAY_MS) * D
 
 type Mode = "melhorar" | "arte";
 
+/** A tela reconhece "não está disponível" (lib/errors) e para de oferecer a função por um tempo. */
+const FORA_DO_AR = "Fazer imagem nova não está disponível no momento. Suas fotos continuam iguais e o resto funciona normalmente.";
+/** Chave recusada, cobrança ou cota do gerador: tentar de novo não resolve. */
+const foraDoAr = (error: unknown) => /não foi aceita|HTTP (402|404|429)/i.test((error as Error).message);
+
 /**
  * Quantas imagens com IA o negócio gerou hoje (fundo trocado e arte; o ajuste de luz e cor não conta). O maior
  * entre o contador do dia (apagar a imagem não devolve a vaga, QA-S S-07) e as mídias de hoje (dias antigos).
@@ -346,7 +351,7 @@ export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promis
   const apiKey = geminiKey() ?? "";
   const fundo = input.mode === "melhorar" ? corta((input.fundo ?? "").trim(), 200) : "";
   const generative = input.mode === "arte" || Boolean(fundo);
-  if (generative && (!apiKey || !hasGemini())) throw new ConvexError("A imagem com IA precisa do Gemini configurado.");
+  if (generative && (!apiKey || !hasGemini())) throw new ConvexError(FORA_DO_AR);
   const prep = await ctx.runQuery(internal.imageAi.prepare, {
     businessId: input.businessId,
     userId: input.userId,
@@ -426,7 +431,7 @@ export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promis
         console.error("imageAi.fundo", (error as Error).message);
         // M1: o gerador falhou, nada foi entregue: o orçamento volta.
         await ctx.runMutation(internal.imageAi.refund, { businessId: input.businessId });
-        throw new ConvexError("Não consegui trocar o fundo agora (não cobrei nada). Tente de novo em instantes.");
+        throw new ConvexError(foraDoAr(error) ? FORA_DO_AR : "Não consegui trocar o fundo agora (não cobrei nada). Tente de novo em instantes.");
       }
       // Conferência (Gemini visão) contra a original; resposta fora do formato reprova. QA2-C N5: erro técnico
       // da conferência (quota, timeout) não é "a IA mexeu no produto": descarta, devolve o orçamento e diz isso.
@@ -504,7 +509,7 @@ export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promis
       console.error("imageAi.arte", (error as Error).message);
       // M1: o gerador falhou, nada foi entregue: o orçamento volta.
       await ctx.runMutation(internal.imageAi.refund, { businessId: input.businessId });
-      throw new ConvexError("Não consegui gerar a arte agora (não cobrei nada). Tente de novo em instantes.");
+      throw new ConvexError(foraDoAr(error) ? FORA_DO_AR : "Não consegui gerar a arte agora (não cobrei nada). Tente de novo em instantes.");
     }
     stored = { storageId: await storeBytes(ctx, out.bytes, out.mimeType), contentType: out.mimeType };
     row = {

@@ -27,11 +27,12 @@ const PER_WEEK = 2;
 
 type Kit = { confirmed?: boolean; voice?: string; colors?: { primary?: string }; donts?: string[] } | null | undefined;
 
-/** O que já se sabe: o que o dono contou e o que ele mesmo confirmou na Identidade da Casa. */
+/** O que já se sabe: o que o dono contou, o que ele confirmou na Identidade da Casa e as cores já sugeridas. */
 export function knownTopics(learned: Learned[], kit: Kit): Set<string> {
   const known = new Set(learned.flatMap((l) => (l.topic ? [l.topic] : [])));
   if (kit?.confirmed && kit.voice) known.add("jeito");
-  if (kit?.confirmed && kit.colors?.primary) known.add("cores");
+  // Cores já sugeridas (do Instagram, do site ou de uma foto) também contam: o aviso delas já perguntou.
+  if (kit?.colors?.primary) known.add("cores");
   if (kit?.confirmed && kit.donts?.length) known.add("nunca");
   return known;
 }
@@ -49,7 +50,7 @@ function questionText(topic: BrandTopic, niche: string, afterPhoto: boolean): st
     case "jeito":
       return "Você prefere um post mais alegre ou mais calmo?";
     case "cores":
-      return "Tem alguma cor que é a cara do seu negócio?";
+      return "Tem site ou alguma foto com as cores da sua marca, como cartão ou cardápio? Pode mandar o link ou a foto aqui.";
     case "nunca":
       return "Tem alguma coisa que você não gosta de ver nos seus posts?";
     case "historia":
@@ -77,7 +78,7 @@ export function nextQuestion(input: {
 }
 
 /** Pergunta ainda sem resposta, se a mensagem de agora pode ser a resposta. */
-export function openQuestion(ask: BrandAsk | undefined, now: number): { topic: string; text: string } | null {
+export function openQuestion(ask: BrandAsk | undefined, now: number): { topic: string; text: string; at: number } | null {
   const last = [...(ask?.asks ?? [])].sort((a, b) => b.at - a.at)[0];
   if (!last || now - last.at > ANSWER_MS || (ask?.answeredAt ?? 0) >= last.at) return null;
   return last;

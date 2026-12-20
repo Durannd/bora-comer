@@ -27,6 +27,7 @@ import {
 } from "./copilot";
 import { dayTimeBr, formatWhenBr, shortWhenBr } from "./lib/schedule";
 import { fixedAnswer } from "./brandTalk";
+import { confirmSuggestion, dropBrandKit } from "./brand";
 import { emailNoticeLink, emailNoticeText } from "./lib/emailNotice";
 import { previewToken } from "./preview";
 import { plainReason } from "./lib/postReason";
@@ -100,7 +101,7 @@ import { hasAnyChannel, membershipsOfTelegram, ownUnlinked, telegramsOfMembershi
 import { isDemoUser, membershipOf, visibleToViewer, type Tenant } from "./lib/tenancy";
 import { asksWhichPost } from "./lib/chatGuards";
 import { shownInText } from "./lib/ambiguity";
-import { clip, command, parseReplyId, phoneVariants, RATE_LIMIT, toWhatsappText, type InboundPayload } from "./lib/whatsapp";
+import { clip, command, parseReplyId, phoneVariants, RATE_LIMIT, replyId, toWhatsappText, type InboundPayload } from "./lib/whatsapp";
 import { nomeSeVarios, type Rota } from "./qualNegocio";
 import { insertLibraryMedia, siteBase } from "./media";
 import { duplicateText, HEIC_CHAT_MESSAGE, isHeic } from "./lib/gallery";
@@ -976,6 +977,9 @@ export const brandAnswer = internalMutation({
   },
 });
 
+/** Material da marca pelo chat (foto ou PDF): o teto do brand.materialImpl. */
+const MATERIAL_MAX_BYTES = 6_000_000;
+
 /** Quanto tempo a próxima mensagem ainda é lida como a mudança pedida. */
 const EDIT_FLOW_MS = 30 * 60000;
 
@@ -1286,6 +1290,13 @@ export const processInbound = internalAction({
           });
           return;
         }
+        case "brand_choice": {
+          const text = await ctx.runMutation(internal.messaging.brandChoiceFromChannel, { provider, address, businessId: route.businessId, use: route.use });
+          // O cartão tocado fica sem botões (o id do cartão é o do negócio).
+          await io.retire?.(ctx, [route.businessId]);
+          await reply({ kind: "text", text });
+          return;
+        }
         case "help":
           await reply({ kind: "text", text: voice ? SIMPLE_HELP_MESSAGE : HELP_MESSAGE[provider] });
           return;
@@ -1473,6 +1484,16 @@ export const processInbound = internalAction({
           return;
         }
         case "media": {
+          // Foto ou PDF logo depois da pergunta das cores: material da marca (não entra na biblioteca).
+          const raw = (event.payload.mimeType ?? "").split(";")[0].trim().toLowerCase();
+          const material = event.payload.mediaRef && !event.payload.caption?.trim() && (raw === "application/pdf" || (raw.startsWith("image/") && !isHeic(raw)));
+          if (material && (event.payload.fileSize ?? 0) <= MATERIAL_MAX_BYTES && (await ctx.runMutation(internal.brandTalk.takeMaterial, { businessId: current.businessId, userId: current.userId }))) {
+            const file = await io.download(event.payload.mediaRef!, MATERIAL_MAX_BYTES, "Esse arquivo é grande demais. Mande uma foto ou um PDF menor.");
+            const storageId = await ctx.storage.store(new Blob([file.bytes], { type: raw }));
+            await ctx.scheduler.runAfter(0, internal.brand.fromChat, { businessId: current.businessId, userId: current.userId, storageId });
+            await reply({ kind: "text", text: "Recebi. Vou tirar as cores daí e já te mostro." });
+            return;
+          }
           const mime = libraryMime(event);
           if (!mime) {
             await reply({ kind: "text", text: MEDIA_ONLY_MESSAGE });
@@ -1759,6 +1780,41 @@ export async function sendTextTo(
 export const sendText = internalAction({
   args: { businessId: v.id("businesses"), userId: v.id("users"), text: v.string() },
   handler: (ctx, args): Promise<SendResult> => sendTextTo(ctx, args),
+});
+
+/** Aviso da sugestão das cores, com [Pode usar] e [Não gostei] (este volta ao padrão, sem editar nada). */
+export const sendBrandChoice = internalAction({
+  args: { businessId: v.id("businesses"), userId: v.id("users"), text: v.string() },
+  handler: async (ctx, { businessId, userId, text }): Promise<SendResult> => {
+    const target = await ctx.runQuery(internal.messaging.channelTarget, { businessId, userId });
+    if (!target) return { sent: 0, skipped: 0, reason: "sem canal" };
+    const voice = await ctx.runQuery(internal.messaging.speaksAsRavi, { businessId });
+    const msg: OutMsg = {
+      kind: "buttons",
+      body: text,
+      buttons: [
+        { id: replyId({ kind: "marca_usar", businessId }), title: "Pode usar" },
+        { id: replyId({ kind: "marca_nao", businessId }), title: "Não gostei" },
+      ],
+    };
+    return providerOf(target.provider).send(ctx, target.to, voice ? raviMessages([msg]) : [msg]);
+  },
+});
+
+/** Toque em [Pode usar] / [Não gostei]: revalida quem tocou (membro, com acesso, pode editar a marca). */
+export const brandChoiceFromChannel = internalMutation({
+  args: { provider: providerValidator, address: v.string(), businessId: v.string(), use: v.boolean() },
+  handler: async (ctx, { provider, address, businessId, use }): Promise<string> => {
+    const id = ctx.db.normalizeId("businesses", businessId);
+    if (!id) return STALE_BUTTON_MESSAGE;
+    const tenant = await requireChannelTenant(ctx, provider, address, { businessId: id }, "negocio_editar");
+    if (tenant.business.isDemo) return "Na demonstração as cores ficam só de exemplo.";
+    if (!use) {
+      await dropBrandKit(ctx, id);
+      return "Tudo bem, tirei. Seus posts continuam com as cores de sempre.";
+    }
+    return (await confirmSuggestion(ctx, id)) ? "Combinado. Os próximos posts saem com as cores da sua marca." : STALE_BUTTON_MESSAGE;
+  },
 });
 
 type PreviewContext =

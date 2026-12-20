@@ -4,6 +4,7 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import { Camera } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { FalarComAEquipe } from "@/components/app/aviso-de-erro";
+import { BrandColors } from "@/components/app/brand-colors";
 import { prepareMedia } from "@/components/studio/prepare-media";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
@@ -200,6 +201,7 @@ function PhotoWork({ business, media, runs, another, onLeave }: WorkProps) {
     return (
       <Working
         key={shown.kind === "foto" ? shown.mediaId : shown.kind}
+        business={business}
         // Já falhou uma vez e o servidor vai tentar de novo sozinho: avisa na hora, sem esperar o relógio.
         retrying={Boolean(current && current.status === "pendente" && (current.attempts ?? 0) > 0)}
         onGiveUp={() =>
@@ -236,7 +238,7 @@ function PhotoWork({ business, media, runs, another, onLeave }: WorkProps) {
   );
 }
 
-function Working({ retrying, onGiveUp, onLeave }: { retrying: boolean; onGiveUp: () => void; onLeave?: () => void }) {
+function Working({ business, retrying, onGiveUp, onLeave }: { business: Doc<"businesses">; retrying: boolean; onGiveUp: () => void; onLeave?: () => void }) {
   const seconds = useSeconds();
   const giveUp = useRef(onGiveUp);
   useEffect(() => {
@@ -252,6 +254,8 @@ function Working({ retrying, onGiveUp, onLeave }: { retrying: boolean; onGiveUp:
       <Waiting>Pode deixar esta tela aberta.</Waiting>
       {slow && <p role="status">Está demorando mais do que o normal. {onLeave ? "Sua foto está guardada, você não perde nada." : "Confira se a internet está boa."}</p>}
       {slow && onLeave && <QuietButton onClick={onLeave}>Voltar depois</QuietButton>}
+      {/* Enquanto espera: a única pergunta das cores (opcional, com Pular). */}
+      <BrandColors business={business} ask big />
     </StepShell>
   );
 }

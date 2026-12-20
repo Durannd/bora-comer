@@ -3,6 +3,7 @@
 import { useQuery } from "convex/react";
 import { ArrowRight, AtSign, Send } from "lucide-react";
 import Link from "next/link";
+import { BrandColors } from "@/components/app/brand-colors";
 import { UrgentAlertCard } from "@/components/app/urgent-alert";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
@@ -14,6 +15,7 @@ export function PostsTop({ business }: { business: Doc<"businesses"> }) {
     <div className="space-y-3 empty:hidden max-md:[&_a]:min-h-11 max-md:[&_button]:min-h-11">
       <UrgentAlertCard business={business} />
       <MissingConnections business={business} />
+      <BrandColors business={business} ask />
     </div>
   );
 }

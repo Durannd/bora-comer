@@ -21,6 +21,7 @@ import {
   type Learned,
 } from "./lib/brandLearning";
 import { can } from "./lib/permissions";
+import { siteLinkIn } from "./lib/siteBrand";
 
 // O Ravi aprende a marca conversando (regras puras em lib/brandLearning). A memória é a de sempre
 // (ownerPrefs.learned); aqui ficam a pergunta da vez, as respostas fixas e o bloco que a Nina lê. Só negócio real.
@@ -157,8 +158,41 @@ export async function fixedAnswer(ctx: MutationCtx, business: Doc<"businesses">,
     return STOP_QUESTIONS_TEXT;
   }
   if (asksWhatIsKnown(text)) return knownText(business, await brandFacts(ctx, business._id));
+  // Resposta à pergunta das cores com um link: o Ravi olha o site e volta com as cores (brand.fromChat).
+  const url = siteLinkIn(text);
+  if (url && (await takeColorsAnswer(ctx, business._id, userId, 2 * 86400000))) {
+    await ctx.scheduler.runAfter(0, internal.brand.fromChat, { businessId: business._id, userId, url });
+    return "Vou olhar o seu site e já te mostro as cores.";
+  }
   return null;
 }
+
+/**
+ * A pergunta das cores está aberta (feita há menos de `withinMs`) e a pessoa pode mexer na marca? Então esta
+ * mensagem é a resposta: a pergunta se fecha e devolve true.
+ */
+async function takeColorsAnswer(ctx: MutationCtx, businessId: Id<"businesses">, userId: Id<"users">, withinMs: number): Promise<boolean> {
+  const ask = (await prefsOf(ctx, businessId, userId))?.brandAsk;
+  const open = openQuestion(ask, Date.now());
+  if (!ask || open?.topic !== "cores" || Date.now() - open.at > withinMs) return false;
+  const member = await ctx.db
+    .query("memberships")
+    .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", userId))
+    .first();
+  if (!member || !can(member.role, "negocio_editar")) return false;
+  await patchPrefs(ctx, businessId, userId, { brandAsk: { ...ask, answeredAt: Date.now() } });
+  return true;
+}
+
+/** Foto ou PDF logo depois da pergunta das cores (até 30 min): é material da marca, não foto de post. */
+export const takeMaterial = internalMutation({
+  args: { businessId: v.id("businesses"), userId: v.id("users") },
+  handler: async (ctx, { businessId, userId }): Promise<boolean> => {
+    const business = await ctx.db.get(businessId);
+    if (!business || business.isDemo) return false;
+    return takeColorsAnswer(ctx, businessId, userId, 30 * 60000);
+  },
+});
 
 /** O dono consertou um post: vale só para ele; o mesmo conserto em outro post vira preferência. */
 export async function learnFromFix(ctx: MutationCtx, business: Doc<"businesses">, userId: Id<"users">, postId: Id<"posts">, text: string): Promise<void> {

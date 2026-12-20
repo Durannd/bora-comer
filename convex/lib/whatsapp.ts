@@ -232,6 +232,8 @@ export type ReplyAction =
   // P1: as 3 opções do cartão de aprovação (quando publicar).
   | { kind: "quando_agora" | "quando_sugerido" | "quando_agendar"; messageId: string }
   | { kind: "negocio"; businessId: string }
+  // Aviso da sugestão automática das cores: usar nos posts ou "não gostei" (volta ao padrão).
+  | { kind: "marca_usar" | "marca_nao"; businessId: string }
   // Cuida de mais de um negócio: o que ela mandou (loteId = a primeira mensagem) é deste aqui (`seen` = a chave dele).
   | { kind: "lote"; loteId: string; seen: string }
   // `seen`: o que foi mostrado junto do botão (lib/shownKey); post mudado não é aprovado por botão velho.
@@ -259,6 +261,8 @@ const PREFIX: Record<ReplyAction["kind"], string> = {
   quando_sugerido: "qsg",
   quando_agendar: "qad",
   negocio: "biz",
+  marca_usar: "mku",
+  marca_nao: "mkn",
   lote: "lt",
   aprovar_post: "pub",
   aprovar_com_story: "pubs",
@@ -318,7 +322,7 @@ export function parseReplyId(raw: string | undefined): ReplyAction | null {
     kind === "quando_agendar"
   )
     return { kind, messageId: id };
-  if (kind === "negocio") return { kind, businessId: id };
+  if (kind === "negocio" || kind === "marca_usar" || kind === "marca_nao") return { kind, businessId: id };
   if (kind === "formato_fazer" || kind === "formato_manter") return FORMAT_IDS.includes(id) ? { kind, format: id } : null;
   if (kind === "sugestao") return isSuggestionKey(id) ? { kind, key: id } : null;
   return { kind, postId: id };

@@ -573,17 +573,7 @@
   padding-block: 6rem 2.5rem;
   background: radial-gradient(60% 50% at 50% 30%, color-mix(in oklab, var(--mustard) 18%, transparent), transparent 70%);
 }
-.finaleChar {
-  width: 8rem;
-  height: 8rem;
-  border-radius: 999px;
-  background: var(--ember-soft);
-  box-shadow:
-    0 0 0 6px var(--card),
-    0 30px 60px -30px rgb(35 23 15 / 0.5);
-}
 .finaleTitle {
-  margin-top: 1.5rem;
   font-size: clamp(4.5rem, 20vw, 11rem);
   line-height: 0.9;
   letter-spacing: -0.05em;
@@ -794,11 +784,6 @@
       animation: arrive linear both;
       animation-timeline: view();
       animation-range: entry 10% cover 40%;
-    }
-    .finaleChar {
-      animation: popIn linear both;
-      animation-timeline: view();
-      animation-range: entry 20% cover 35%;
     }
   }
 }

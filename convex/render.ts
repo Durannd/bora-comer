@@ -33,6 +33,7 @@ import { reelBrandOf } from "./lib/brandKit";
 import { direcaoDoPost } from "./lib/direcao";
 import { materializeThemedSlides } from "./lib/freezeBrand";
 import type { Slide } from "./lib/slides";
+import { semPersonagem } from "./lib/limites";
 import { narrationVoice } from "./lib/narration";
 import { loadCharacter, planVoice, reelCharacterInput, reelNarrationInput, scriptOf } from "./lib/reelCharacter";
 import { clichesIn } from "./lib/guards";
@@ -46,6 +47,7 @@ type Loaded = {
   brandName?: string;
   ctas?: Doc<"businesses">["ctas"];
   brandKit?: Doc<"businesses">["brandKit"];
+  semPersonagem: string | null;
 } | null;
 type Begin = { started: boolean; kind: RenderKind; status: ServerRender["status"] };
 
@@ -94,6 +96,7 @@ export const loadForRender = internalQuery({
       brandName: business?.name,
       ctas: business?.ctas,
       brandKit: business?.brandKit,
+      semPersonagem: business && semPersonagem(business),
     };
   },
 });
@@ -482,10 +485,12 @@ export const narrateReel = internalAction({
   handler: async (ctx, { postId }): Promise<{ ok: boolean; blocks: number; reason: string }> => {
     const data: Loaded = await ctx.runQuery(internal.render.loadForRender, { postId });
     if (!data || data.post.format !== "reel") return { ok: false, blocks: 0, reason: "não é Reel" };
-    const active = await loadCharacter(ctx, data.post.businessId, data.post.characterScript?.characterId);
+    const old = data.post.characterScript;
+    // Reel que já tem a voz continua com ela; sem o personagem, nenhum outro ganha.
+    if (!old && data.semPersonagem) return { ok: false, blocks: 0, reason: data.semPersonagem };
+    const active = await loadCharacter(ctx, data.post.businessId, old?.characterId);
     const { voice, reason } = narrationVoice(active?.config);
     if (!active || !voice) return { ok: false, blocks: 0, reason };
-    const old = data.post.characterScript;
     const slots = [...new Set((old?.lines ?? []).map((l) => l.slot))];
     const out = await planVoice(ctx, {
       businessId: data.post.businessId,

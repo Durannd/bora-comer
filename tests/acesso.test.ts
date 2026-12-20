@@ -372,17 +372,19 @@ describe("limites de cada plano", () => {
     await premium(s);
     for (let i = 0; i < 12; i++) await naFila(s, { format: "reel", status: "publicado", approvedAt: AGORA });
     await expect(aprovar(s, await naFila(s, { format: "reel" }))).rejects.toThrow(/12 vídeos/);
-    expect(await s.t.query(internal.acesso.paraCriar, { businessId: s.atelie, reel: false })).toEqual({ semVaga: null, semReel: true, personagem: true });
+    expect(await s.t.query(internal.acesso.paraCriar, { businessId: s.atelie, reel: false })).toEqual({ semVaga: null, semReel: true, semPersonagem: expect.stringMatching(/Por enquanto não tenho personagem/) });
     await aprovar(s, await naFila(s));
   });
 
-  it("personagem e voz só no Premium", async () => {
+  it("com a flag ligada, personagem e voz só no Premium", async () => {
     const s = await setup();
+    await s.t.run((ctx) => ctx.db.patch(s.atelie, { features: { personagem: true } }));
     await liberar(s);
     const subir = () => s.como(s.ana).mutation(api.characters.generateUploadUrl, { businessId: s.atelie, purpose: "miniatura" });
     await expect(subir()).rejects.toThrow(/faz parte do plano Premium/);
-    expect((await s.t.query(internal.acesso.paraCriar, { businessId: s.atelie, reel: true })).personagem).toBe(false);
+    expect((await s.t.query(internal.acesso.paraCriar, { businessId: s.atelie, reel: true })).semPersonagem).toMatch(/plano Premium/);
     await premium(s);
+    expect((await s.t.query(internal.acesso.paraCriar, { businessId: s.atelie, reel: true })).semPersonagem).toBeNull();
     expect(await subir()).toBeTruthy();
   });
 

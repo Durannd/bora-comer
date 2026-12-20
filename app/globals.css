@@ -318,7 +318,7 @@ html {
   --area-bright: var(--area-ajustes-bright);
 }
 
-/* Página inicial: cor só na palavra "influencer", pintada por cima do texto (components/app/landing-cta.tsx). Fica
+/* Página inicial: cor só em um trecho do título, pintada por cima do texto (components/app/landing-cta.tsx). Fica
    aqui porque o nome do destaque não pode ganhar o prefixo dos módulos CSS. */
 ::highlight(destaque) {
   color: var(--ember);

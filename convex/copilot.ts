@@ -137,7 +137,7 @@ import {
 import { baseDoPost, escolherElogios, pedeAvaliacoes } from "./lib/provaSocial";
 import { ESTILO, lerPedido, type Estilo } from "./lib/direcao";
 import { renderInFlight } from "./lib/render";
-import { contarMensagem, SEM_PERSONAGEM, temPersonagem } from "./lib/limites";
+import { contarMensagem, semPersonagem } from "./lib/limites";
 import { consumeBudget, EMPTY_LIBRARY_MESSAGE, LIBRARY_ANALYZING_MESSAGE, libraryProblem } from "./lib/protect";
 import { missingShots, usableMedia } from "./lib/gallery";
 import {
@@ -1444,6 +1444,11 @@ async function describeWrite(
       const prev = args.extras && typeof args.extras === "object" ? (args.extras as Record<string, unknown>) : {};
       const prevText = (k: string) => (typeof prev[k] === "string" ? (prev[k] as string).trim() : "");
       const comPersonagem = args.com_personagem === true || prev.comPersonagem === true;
+      if (comPersonagem) {
+        const business = await db.get(businessId);
+        const motivo = business && semPersonagem(business);
+        if (motivo) return { erro: motivo, final: true };
+      }
       // F13: o personagem só aparece em Reel. Sem formato (ou Reel) vai Reel direto, sem perguntar.
       const formato = s("formato") || prevText("formatoPedido") || (comPersonagem ? "reel" : "");
       if (formato === "story") return { erro: "story tem ferramenta própria: chame criar_story com o pedido do dono" };
@@ -3557,6 +3562,7 @@ export const loadContext = internalQuery({
       // Sempre no prompt: o que o Ravi pode fazer sozinho, como avisar e o que aprendeu do dono.
       prefs: prefsPromptLine(prefs, business.autoPublish),
       simple: !business.isDemo,
+      personagem: !semPersonagem(business),
       // Regras de fala do negócio real e o post que ele tocou em "Quero mudar" (vão no fim do prompt).
       extra: await simpleExtra(ctx, business, thread),
       // S2: Identidade da Casa (voz, faça/não faça, estilo de foto, cores) no prompt.
@@ -3644,8 +3650,9 @@ async function simpleExtra(ctx: QueryCtx, business: Doc<"businesses">, thread: D
   const out: string[] = [];
   if (raviOnly(business)) out.push(RAVI_VOICE);
   if (!business.isDemo) out.push(await talkPrompt(ctx, business._id, thread.userId));
-  if (!temPersonagem(business))
-    out.push(`${SEM_PERSONAGEM} O plano deste negócio é o outro: os vídeos saem sem narração. Se o dono pedir voz ou personagem, diga isso em uma frase e que os planos estão em Ajustes.`);
+  const motivo = semPersonagem(business);
+  if (motivo)
+    out.push(`Vídeo novo deste negócio sai sem personagem (influencer, mascote, avatar, boneco), sem voz e sem narração, e narração não é texto do post. Se o dono pedir, responda só: "${motivo}" Não ofereça nem prometa data.`);
   const tenant = thread.userId ? await membershipOf(ctx, thread.userId, business._id) : null;
   const stories = tenant ? await storiesNoPrompt(ctx, tenant, thread) : "";
   if (stories) out.push(stories);
@@ -3778,6 +3785,7 @@ async function jobsData(ctx: QueryCtx, businessId: Id<"businesses">, viewer: Id<
 /** QA-T7 · C18: resposta da ferramenta quando o modelo tenta "pôr narração" mudando o texto do post. */
 const NARRATION_NOT_EDIT =
   "narração não é texto do post e nada foi mudado: explique em uma frase que a narração sai sozinha no Reel com a voz do personagem ativo do Estúdio (sem personagem com voz, fica só a legenda) e ofereça abrir o Estúdio";
+const SEM_NARRACAO = "narração não é texto do post e nada foi mudado: diga em uma frase que por enquanto os vídeos saem sem narração";
 
 /** QA-T7 · C05: "troca a música" sem a Página do Facebook: o porquê em 1 linha e o caminho. */
 function musicNeedsPageText(title: string): string {
@@ -5122,7 +5130,7 @@ export const respond = internalAction({
       const contents: GeminiContent[] = windowHistory(context.history, undefined, context.summary);
       if (!contents.length || contents[contents.length - 1].role !== "user") throw new Error("Histórico sem pergunta do usuário.");
       // Degrau 3: um assunto claro leva só as ferramentas dele; na dúvida, a lista completa (como sempre foi).
-      const permitidas = toolsFor(context.role);
+      const permitidas = toolsFor(context.role, context.personagem);
       const grupo = modo === "grupos" && !sensitive && !context.lastCardPending ? grupoDe(question) : "completo";
       if (grupo !== "completo") Object.assign(medida, { degrau: "grupo", grupo });
       let base = {
@@ -5139,6 +5147,7 @@ export const respond = internalAction({
                 lastTurn: context.lastTurn,
                 threadPosts: context.threadPosts,
                 brand: context.brand,
+                personagem: context.personagem,
                 request: question,
                 extra: context.extra,
               }),
@@ -5174,6 +5183,7 @@ export const respond = internalAction({
                     : dropFailedClaims(unbacked(dropFakeButtons(dropMarkupTags(stripIds(text)))), toolCalls, Boolean(pending), question),
                   question,
                   toolCalls,
+                  context.personagem,
                 ),
                 Boolean(pending),
               ),
@@ -5373,7 +5383,7 @@ export const respond = internalAction({
           // QA-T7 · C18: "coloca narração" não vira edição de título/texto (a narração vem do personagem do Estúdio).
           if (/narra/i.test(question) && DIRECT_EDIT_TOOLS.has(name) && /narra/i.test(JSON.stringify(args))) {
             responses[k] = {
-              response: wrap({ erro: NARRATION_NOT_EDIT }),
+              response: wrap({ erro: context.personagem ? NARRATION_NOT_EDIT : SEM_NARRACAO }),
               call: { name, args: JSON.stringify(args).slice(0, 500), status: "erro", resultSummary: "narração não é texto do post" },
             };
             continue;

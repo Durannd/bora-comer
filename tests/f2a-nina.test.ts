@@ -95,6 +95,13 @@ async function world() {
   return { t, businessId };
 }
 
+async function comPersonagemAtivo(t: Awaited<ReturnType<typeof world>>["t"], businessId: Id<"businesses">, ligado: boolean) {
+  await t.run(async (ctx) => {
+    await ctx.db.patch(businessId, { features: { personagem: ligado } });
+    await ctx.db.insert("characters", { businessId, config: { name: "Seu Bora" }, active: true, updatedAt: 1 });
+  });
+}
+
 const SCRIPT = {
   title: "Smash da casa",
   format: "foto",
@@ -161,6 +168,7 @@ describe("Nina na geração (convex-test)", () => {
     // Pior caso de produção: o modelo diz que não achou mídia "do tema".
     mockGemini({ ...SCRIPT, format: "reel", caption: "Bora conhecer a casa? Chama no WhatsApp!", ctaText: "Chama no WhatsApp", temaAtendido: false });
     const { t, businessId } = await world();
+    await comPersonagemAtivo(t, businessId, true);
     const postId = await t.action(internal.nina.generate, {
       businessId,
       brief: "Reel com o personagem 4 apresentando o Bora Comer (formato pedido: reel; com o personagem da marca do Estúdio aparecendo)",
@@ -172,6 +180,32 @@ describe("Nina na geração (convex-test)", () => {
     const nina = prompts.find((p) => p.includes("social media sênior"));
     expect(nina).toMatch(/PERSONAGEM DA MARCA[\s\S]*NUNCA procure foto dele/);
     expect(nina).not.toMatch(/TEMA PEDIDO PELO DONO/);
+    expect(post.characterScript).toBeDefined();
+  });
+
+  it("personagem desligado: Reel novo sai sem ele, sem voz e sem gastar prompt, mesmo com um ativo", async () => {
+    mockGemini({ ...SCRIPT, format: "reel", caption: "Smash duplo na chapa. Chama no WhatsApp!", ctaText: "Chama no WhatsApp", temaAtendido: true });
+    const { t, businessId } = await world();
+    await comPersonagemAtivo(t, businessId, false);
+    const postId = await t.action(internal.nina.generate, { businessId, brief: "smash duplo", format: "reel" });
+    const post = await t.run(async (ctx) => (await ctx.db.get(postId))!);
+    expect(post.format).toBe("reel");
+    expect(post.characterScript).toBeUndefined();
+    expect(prompts.join("\n")).not.toMatch(/personagem/i);
+    expect(vi.mocked(fetch).mock.calls.some(([u]) => /interactions|tts/.test(String(u)))).toBe(false);
+    expect(await t.action(internal.render.narrateReel, { postId })).toMatchObject({ ok: false, reason: expect.stringMatching(/não tenho personagem/) });
+  });
+
+  it("personagem desligado: pedido dirigido é recusado com a frase simples, sem criar post", async () => {
+    mockGemini({ ...SCRIPT, format: "reel" });
+    const { t, businessId } = await world();
+    const total = () => t.run(async (ctx) => (await ctx.db.query("posts").collect()).length);
+    const antes = await total();
+    await expect(t.action(internal.nina.generate, { businessId, withCharacter: true })).rejects.toThrow(
+      "Por enquanto não tenho personagem nos vídeos. Posso fazer o Reel com as suas fotos.",
+    );
+    expect(await total()).toBe(antes);
+    expect(prompts).toEqual([]);
   });
 
   it("L01: tema atendido segue normal", async () => {

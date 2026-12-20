@@ -76,11 +76,12 @@ describe("showsCycle: onde aparece “Atualizar análise”", () => {
 
 describe("menu por flag", () => {
   const demo = { isDemo: true };
+  const tudo = { isDemo: true, features: { personagem: true } };
   const labels = (b: Parameters<typeof navFor>[0]) => navFor(b).map((s) => s.label);
 
   it("dono real: 4 seções, Posts primeiro, sem “Mais” no celular", () => {
     expect(labels({})).toEqual(["Posts", "Avaliações", "Falar com o Ravi", "Ajustes"]);
-    expect(navFor({})[0].tabs.map((t) => t.label)).toEqual(["Posts", "Fotos e vídeos", "Personagem"]);
+    expect(navFor({})[0].tabs.map((t) => t.label)).toEqual(["Posts", "Fotos e vídeos"]);
     expect(navFor({}).at(-1)!.tabs).toHaveLength(1);
     expect(mobileNav(navFor({})).main).toHaveLength(4);
     expect(mobileNav(navFor({})).more).toEqual([]);
@@ -88,10 +89,20 @@ describe("menu por flag", () => {
 
   it("tudo ligado: igual ao mapa completo, com “Mais” no celular", () => {
     const strip = (xs: typeof SECTIONS) => xs.map((s) => [s.key, s.label, s.tabs.map((t) => t.href)]);
-    expect(strip(navFor(demo))).toEqual(strip(SECTIONS));
-    const { main, more } = mobileNav(navFor(demo));
+    expect(strip(navFor(tudo))).toEqual(strip(SECTIONS));
+    const { main, more } = mobileNav(navFor(tudo));
     expect(main.map((s) => s.key)).toEqual(["hoje", "reputacao", "estudio", "inteligencia"]);
     expect(more.map((s) => s.key)).toEqual(["vendas", "copiloto", "ajustes"]);
+  });
+
+  it("Personagem fora do menu e do endereço, também na demo; a exceção do negócio devolve", () => {
+    const abas = (b: Parameters<typeof navFor>[0]) => navFor(b).find((s) => s.key === "estudio")!.tabs.map((t) => t.label);
+    for (const b of [{}, demo]) {
+      expect(abas(b)).not.toContain("Personagem");
+      expect(hiddenRedirect(b, "/estudio", "personagem")).toBe(SIMPLE_HOME);
+    }
+    expect(abas({ features: { personagem: true } })).toContain("Personagem");
+    expect(hiddenRedirect({ features: { personagem: true } }, "/estudio", "personagem")).toBeNull();
   });
 
   it("uma exceção do negócio devolve só aquela seção", () => {
@@ -115,7 +126,7 @@ describe("menu por flag", () => {
       expect(hiddenRedirect({}, path, aba)).toBe(SIMPLE_HOME);
       expect(hiddenRedirect(demo, path, aba)).toBeNull();
     }
-    for (const [path, aba] of [["/estudio"], ["/estudio", "fila"], ["/estudio", "personagem"], ["/escuta"], ["/copiloto"], ["/configuracoes"], ["/configuracoes", "perfil"]] as Array<[string, string?]>)
+    for (const [path, aba] of [["/estudio"], ["/estudio", "fila"], ["/escuta"], ["/copiloto"], ["/configuracoes"], ["/configuracoes", "perfil"]] as Array<[string, string?]>)
       expect(hiddenRedirect({}, path, aba)).toBeNull();
     const allOff = { isDemo: true, features: Object.fromEntries(FEATURES.map((f) => [f, false])) };
     expect(hiddenRedirect(allOff, SIMPLE_HOME)).toBeNull();

@@ -23,6 +23,7 @@ async function setup() {
     const owner = await ctx.db.insert("users", { email: "dono@exemplo.com" });
     const businessId = await ctx.db.insert("businesses", {
       slug: "real",
+      features: { personagem: true },
       name: "Burger Real",
       niche: "hamburgueria",
       city: "Curitiba, PR",

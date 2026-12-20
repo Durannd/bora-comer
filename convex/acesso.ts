@@ -19,7 +19,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { DIA_MS, periodoAtual, planoEmVigor, resumoAcesso, somarDias } from "./lib/acesso";
-import { semPostNoMes, temPersonagem, usoDePosts, usoDeStories } from "./lib/limites";
+import { semPersonagem, semPostNoMes, usoDePosts, usoDeStories } from "./lib/limites";
 import { hashLinkCode } from "./lib/messaging/telegram";
 import { recursoDoPlano, type Plano } from "./lib/planos";
 import { tenantMutation, tenantQuery } from "./lib/tenancy";
@@ -123,13 +123,13 @@ export const usoDoMes = tenantQuery({
 /** Antes de gastar IA num post novo: cabe no mês? O personagem entra? */
 export const paraCriar = internalQuery({
   args: { businessId: v.id("businesses"), reel: v.boolean() },
-  handler: async (ctx, { businessId, reel }): Promise<{ semVaga: string | null; semReel: boolean; personagem: boolean }> => {
+  handler: async (ctx, { businessId, reel }): Promise<{ semVaga: string | null; semReel: boolean; semPersonagem: string | null }> => {
     const business = await ctx.db.get(businessId);
     if (!business) throw new ConvexError("Negócio não encontrado.");
     return {
       semVaga: await semPostNoMes(ctx, business, { reel, criar: true }),
       semReel: (await semPostNoMes(ctx, business, { reel: true })) !== null,
-      personagem: temPersonagem(business),
+      semPersonagem: semPersonagem(business),
     };
   },
 });

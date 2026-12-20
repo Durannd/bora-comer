@@ -323,7 +323,7 @@ export function rootLlmsTxt(origin: string, pages: Array<{ slug: string; name: s
   return [
     "# Ravi",
     "",
-    "> Social media + influencer numa plataforma só, para pequenos comércios locais: escuta o que falam do negócio, produz conteúdo com a mídia real da casa e publica a página que o Google e as IAs leem.",
+    "> Social media com IA para pequenos comércios locais: escuta o que falam do negócio, produz conteúdo com a mídia real da casa e publica a página que o Google e as IAs leem.",
     "",
     // Sempre há ao menos um link: sem nenhum, o Lighthouse (agentic browsing) reprova o arquivo.
     `- [Entrar ou testar a demonstração](${origin}/entrar)`,

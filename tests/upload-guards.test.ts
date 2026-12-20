@@ -96,6 +96,7 @@ describe("custo e abuso", () => {
 
   it("transcrição e leitura de selfie cobram na própria chamada, sem orçamento não chegam à IA", async () => {
     const { t, asA, bizA } = await setup();
+    await t.run((ctx) => ctx.db.patch(bizA, { features: { personagem: true } }));
     const fetchSpy = vi.fn(async () => new Response("{}", { status: 400 }));
     vi.stubGlobal("fetch", fetchSpy);
     vi.stubEnv("GEMINI_API_KEY", "teste");

@@ -2,8 +2,9 @@ import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { encryptSecret, last4, MISSING_KEY_MESSAGE } from "./lib/crypto";
+import { pedirReserva } from "./lib/claude";
 import { hasGemini } from "./lib/gemini";
 import { tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
 
@@ -377,5 +378,15 @@ export const markSync = internalMutation({
       row._id,
       visibleError ? { status: "erro", lastError: visibleError } : { status: "ok", lastError: undefined, lastSyncAt: Date.now() },
     );
+  },
+});
+
+/** Confere se a reserva da IA (lib/claude) responde de dentro do Convex: `npx convex run integrations:testarReserva`. */
+export const testarReserva = internalAction({
+  args: {},
+  handler: async () => {
+    const inicio = Date.now();
+    const r = await pedirReserva({ contents: [{ role: "user", parts: [{ text: "Responda só: ok" }] }] }, "teste", "verificação", 30000);
+    return { ok: Boolean(r), ms: Date.now() - inicio };
   },
 });

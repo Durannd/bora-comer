@@ -60,6 +60,7 @@ import { neverWentOut, NOT_ON_INSTAGRAM, RAVI_VOICE, raviOnly, raviText } from "
 import { isBrandTopic, isOfferFact, isOneOffFix, isStandingRule, matchLearned } from "./lib/brandLearning";
 import { brandFacts, learnedSource, learnFromFix, openTopic, talkPrompt } from "./brandTalk";
 import { copilotErrorText, SEM_IA_AINDA_FAZ, semIa, sendWithFallback, GeminiError, type GeminiUsage, geminiJson, geminiKey, geminiUrl, hasGemini, isRetryable, logUsage } from "./lib/gemini";
+import { conversaNaReserva, pedirReserva, temReserva } from "./lib/claude";
 import { weekComparison, type StatsWithRatings as ReputationStats } from "./lib/stats";
 import { liftLabel } from "./lib/learning";
 import {
@@ -4942,7 +4943,10 @@ async function geminiFetch(method: "generateContent" | "streamGenerateContent", 
 /** Uma volta sem streaming (usada na 1ª volta, que sempre chama ferramentas). Retry curto. */
 async function geminiChat(body: Record<string, unknown>, timeoutMs = 20000): Promise<ChatResult> {
   let last: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const naReserva = conversaNaReserva(body.contents);
+  // Com a reserva ligada não repete o Gemini: o dono está esperando e ela responde logo.
+  const tentativas = naReserva ? 0 : temReserva() ? 1 : 2;
+  for (let attempt = 0; attempt < tentativas; attempt++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -4953,13 +4957,20 @@ async function geminiChat(body: Record<string, unknown>, timeoutMs = 20000): Pro
       return { parts: c?.content?.parts ?? [], finishReason: c?.finishReason, usage: data.usageMetadata };
     } catch (error) {
       last = controller.signal.aborted ? new GeminiError("O Gemini demorou demais para responder.", true) : error;
-      if (!isRetryable(last) || attempt === 1) break;
+      if (!isRetryable(last) || attempt === tentativas - 1) break;
       await new Promise((r) => setTimeout(r, 800));
     } finally {
       clearTimeout(timer);
     }
   }
-  throw last instanceof Error ? last : new Error("Falha no Gemini.");
+  const motivo = naReserva ? "conversa já na reserva" : last instanceof Error ? last.message : "";
+  const data = await pedirReserva(body, "copilot", motivo, 45000);
+  if (data) {
+    logUsage("reserva.copilot", data.usageMetadata);
+    const c = data.candidates[0];
+    return { parts: c.content.parts, finishReason: c.finishReason, usage: data.usageMetadata };
+  }
+  throw last instanceof Error ? last : new GeminiError("A IA não retornou resposta.", true);
 }
 
 /**
@@ -5281,7 +5292,7 @@ export const respond = internalAction({
         const body = { ...base, contents, toolConfig: { functionCallingConfig: { mode } } };
         let result: ChatResult;
         try {
-          if (i === 0 && !sensitive) {
+          if ((i === 0 && !sensitive) || conversaNaReserva(contents)) {
             result = await geminiChat(body);
           } else {
             try {
@@ -5291,7 +5302,7 @@ export const respond = internalAction({
               await inflight;
               if (lastPatch) await ctx.runMutation(internal.copilot.patchMessage, { messageId, content: "" });
               lastPatch = 0;
-              if (!isRetryable(error)) throw error;
+              if (!isRetryable(error) && !temReserva()) throw error;
               result = await geminiChat(body);
             }
           }

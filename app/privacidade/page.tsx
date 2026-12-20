@@ -70,6 +70,7 @@ export default function PrivacidadePage() {
           items={[
             <><b>Convex e Vercel:</b> hospedagem do site, dos dados e dos arquivos.</>,
             <><b>Google:</b> inteligência artificial e informações públicas do seu negócio no Google.</>,
+            <><b>Anthropic:</b> inteligência artificial, quando a do Google não responde.</>,
             <><b>Meta:</b> Instagram e WhatsApp, quando você usa.</>,
             <><b>Telegram:</b> conversas com o Ravi, quando você conecta.</>,
             <><b>Resend:</b> envio de e-mails.</>,

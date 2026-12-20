@@ -1,6 +1,7 @@
 // Cliente mínimo do Gemini (REST), com saída JSON estruturada.
 import { parseJsonResponse, corta } from "./text";
 import { WRITING_STYLE } from "./writingStyle";
+import { pedirReserva, temReserva } from "./claude";
 
 export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
 /** Modelo reserva: a cota é por modelo, então ele atende quando o principal bate no limite. "off" desliga. */
@@ -57,6 +58,8 @@ export class GeminiError extends Error {
   constructor(
     message: string,
     readonly retryable: boolean,
+    /** A resposta foi cortada no limite de tamanho. */
+    readonly cut = false,
   ) {
     super(message);
   }
@@ -70,9 +73,12 @@ export function isRetryable(error: unknown): boolean {
 }
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Chama o Gemini; sobrecarga (503/429) e timeouts repetem uma vez (quem precisa de mais passa `retries`). */
-export async function geminiJson<T>(opts: Parameters<typeof geminiJsonOnce>[0] & { retries?: number }): Promise<T> {
-  const retries = opts.retries ?? 1;
+/**
+ * Chama o Gemini; sobrecarga (503/429) e timeouts repetem uma vez (quem precisa de mais passa `retries`).
+ * Com a reserva ligada (lib/claude), não repete: a falha vai direto para ela.
+ */
+export async function geminiJson<T>(opts: JsonOpts & { retries?: number }): Promise<T> {
+  const retries = temReserva() ? 0 : (opts.retries ?? 1);
   let lastError: Error | undefined;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
@@ -81,6 +87,18 @@ export async function geminiJson<T>(opts: Parameters<typeof geminiJsonOnce>[0] &
       lastError = error as Error;
       if (!isRetryable(error) || attempt === retries) break;
       await sleep(1500 * 2 ** attempt + Math.random() * 500);
+    }
+  }
+  // Cortada no limite de tamanho não é queda: a reserva gastaria à toa.
+  if (!(lastError instanceof GeminiError && lastError.cut)) {
+    const data = await pedirReserva(jsonBody(opts), opts.label ?? "json", lastError?.message ?? "", Math.max(opts.timeoutMs ?? 90000, 30000));
+    if (data) {
+      logUsage(`reserva.${opts.label ?? "json"}`, data.usageMetadata);
+      try {
+        return readJson<T>(data);
+      } catch (error) {
+        console.error("ia.reserva resposta inválida", (error as Error).message);
+      }
     }
   }
   throw lastError ?? new Error("Falha no Gemini.");
@@ -102,7 +120,7 @@ export async function withFallback<T>(
   }
 }
 
-async function geminiJsonOnce<T>(opts: {
+type JsonOpts = {
   system: string;
   parts: GeminiPart[];
   schema: Record<string, unknown>;
@@ -111,7 +129,20 @@ async function geminiJsonOnce<T>(opts: {
   timeoutMs?: number;
   /** Rótulo do log de tokens (ex.: "nina", "vera"). */
   label?: string;
-}): Promise<T> {
+};
+
+const jsonBody = (opts: JsonOpts) => ({
+  systemInstruction: { parts: [{ text: `${opts.system}\n\n${GUARDRAIL}` }] },
+  contents: [{ role: "user", parts: opts.parts }],
+  generationConfig: {
+    responseMimeType: "application/json",
+    responseSchema: opts.schema,
+    temperature: opts.temperature ?? 0.2,
+    maxOutputTokens: opts.maxOutputTokens ?? 4000,
+  },
+});
+
+async function geminiJsonOnce<T>(opts: JsonOpts): Promise<T> {
   const key = geminiKey();
   if (!key) throw new Error("GEMINI_API_KEY não configurada no Convex.");
 
@@ -125,16 +156,7 @@ async function geminiJsonOnce<T>(opts: {
       method: "POST",
       signal: controller.signal,
       headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: `${opts.system}\n\n${GUARDRAIL}` }] },
-        contents: [{ role: "user", parts: opts.parts }],
-        generationConfig: {
-          responseMimeType: "application/json",
-          responseSchema: opts.schema,
-          temperature: opts.temperature ?? 0.2,
-          maxOutputTokens: opts.maxOutputTokens ?? 4000,
-        },
-      }),
+      body: JSON.stringify(jsonBody(opts)),
     }));
   } catch (error) {
     if (controller.signal.aborted) throw new GeminiError("O Gemini demorou demais para responder.", true);
@@ -151,17 +173,21 @@ async function geminiJsonOnce<T>(opts: {
   }
   const data = (await response.json()) as GeminiResponse;
   logUsage(opts.label ?? "json", data.usageMetadata);
+  return readJson<T>(data);
+}
+
+function readJson<T>(data: GeminiResponse): T {
   const text = data.candidates?.[0]?.content?.parts
     ?.map((p) => p.text || "")
     .join("\n")
     .trim();
   // Cortada no maxOutputTokens: o mesmo pedido corta de novo no mesmo lugar, então não repete.
   const cut = data.candidates?.[0]?.finishReason === "MAX_TOKENS";
-  if (!text) throw new GeminiError("O Gemini não retornou conteúdo.", !cut);
+  if (!text) throw new GeminiError("O Gemini não retornou conteúdo.", !cut, cut);
   try {
     return parseJsonResponse<T>(text);
   } catch {
-    throw new GeminiError(cut ? "O Gemini cortou a resposta no limite de tamanho." : "O Gemini retornou JSON inválido.", !cut);
+    throw new GeminiError(cut ? "O Gemini cortou a resposta no limite de tamanho." : "O Gemini retornou JSON inválido.", !cut, cut);
   }
 }
 

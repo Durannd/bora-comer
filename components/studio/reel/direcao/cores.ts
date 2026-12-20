@@ -41,7 +41,12 @@ export function vestir(r: Realce, fundo: string, tinta: string, p: Paleta, foto 
   if (modo === "marca") {
     const cor = pedida ?? destaque;
     // Tinta escura: a marca clareia até a letra continuar lendo. Tinta clara: a letra troca quando a marca passa.
-    if (razao(tinta, fundo) > 1 && razao(NANQUIM, tinta) < 4) return { modo, letra: tinta, traco: ateContraste(cor, tinta, "#ffffff", 8) };
+    if (razao(NANQUIM, tinta) < 4) {
+      const clara = ateContraste(cor, tinta, "#ffffff", pedida ? 4 : 8);
+      if (longe(clara, fundo) > 60) return { modo, letra: tinta, traco: clara };
+      // Marca clara demais some no papel claro: vira placa cheia.
+      return { modo: "placa", letra: tintaSobre(cor), traco: cor };
+    }
     return { modo, letra: tintaSobre(cor), traco: cor };
   }
   if (modo === "sublinha" || modo === "circula") return { modo, letra: tinta, traco: pedida && razao(pedida, fundo) >= 1.8 ? pedida : destaque };

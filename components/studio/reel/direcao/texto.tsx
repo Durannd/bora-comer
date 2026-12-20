@@ -33,6 +33,9 @@ function useRealces(texto: string): { realces: Realce[]; daCena: boolean } {
   return { realces: daCena ? (cena?.destaques ?? SEM) : SEM, daCena };
 }
 const SEM: Realce[] = [];
+/** Letra de haste fina não aguenta contorno: some. Nela, a palavra troca de cor. */
+const FINA = /Abril|Gloock|Instrument|Bodoni|Playfair|Cormorant|Newsreader/i;
+const serveNaLetra = (r: Realce, f: Fonte): Realce => (r.modo === "contorno" && FINA.test(f.familia) ? { ...r, modo: "cor" } : r);
 
 /** Segunda letra do par; no cinema a frase já vem na segunda, então o destaque usa a primeira. */
 function useOutraFonte(fonte: Fonte): Fonte | undefined {
@@ -104,17 +107,12 @@ function Linha({ palavras, de, px, alto, fonte, cor, fundo, vestidos, mapa, tipo
     const base: CSSProperties = { position: v ? "relative" : undefined, display: "inline-block", ...css(f), fontSize: corpo, lineHeight: `${alto * escala}px`, whiteSpace: "nowrap", color: i === falada && realceFala && !(v && e > 0) ? realceFala : cor };
     if (v) {
       const troca = v.modo === "marca" || v.modo === "placa" ? trecho(frame, quando(n) + 2, quando(n) + 6, VAIVEM) : e;
-      if (v.modo === "contorno") Object.assign(base, e > 0 ? { color: misturar(cor, fundo, e), WebkitTextStroke: `${Math.max(5, corpo * 0.075) * e}px ${v.letra}`, paintOrder: "stroke fill" } : {});
+      if (v.modo === "contorno") Object.assign(base, e > 0 ? { color: misturar(cor, fundo, e), WebkitTextStroke: `${Math.max(5, corpo * 0.075) * e}px ${v.letra}`, paintOrder: "stroke fill", textShadow: "none" } : {});
       else if (troca > 0) base.color = misturar(cor, v.letra, troca);
-      if (v.modo === "maior" || escala === CRESCE) {
-        const m = trecho(frame, quando(n), quando(n) + 12, MOLA);
-        base.transform = `scale(${1 / CRESCE + (1 - 1 / CRESCE) * m})`;
-        base.transformOrigin = "0 80%";
-      }
     }
     const extra = estiloDe?.(i);
     return (
-      <span key={i} style={{ ...base, ...extra, ...(extra?.transform && base.transform ? { transform: `${extra.transform} ${base.transform}` } : {}) }}>
+      <span key={i} style={{ ...base, ...extra }}>
         {conteudo ? conteudo(p, i, f, corpo) : p}
       </span>
     );
@@ -127,7 +125,15 @@ function Linha({ palavras, de, px, alto, fonte, cor, fundo, vestidos, mapa, tipo
     while (n >= 0 && fim < palavras.length && mapa[de + fim] === n) fim++;
     const grupo = palavras.slice(k, fim);
     const v = vestidos[n];
-    if (!v || v.modo === "cor" || v.modo === "enfase" || v.modo === "contorno" || v.modo === "maior") grupo.forEach((p, x) => partes.push(palavra(p, de + k + x)));
+    const cresce = n >= 0 && tipo(de + k).escala === CRESCE;
+    if (!cresce && (!v || v.modo === "cor" || v.modo === "enfase" || v.modo === "contorno" || v.modo === "maior")) grupo.forEach((p, x) => partes.push(palavra(p, de + k + x)));
+    else if (cresce && v.modo !== "placa" && v.modo !== "marca")
+      // O trecho cresce inteiro, de uma vez: palavra por palavra abriria buraco entre "R$" e o número.
+      partes.push(
+        <span key={`g${de + k}`} style={{ position: "relative", display: "inline-flex", gap: esp, alignItems: "baseline", transform: `scale(${1 / CRESCE + (1 - 1 / CRESCE) * trecho(frame, quando(n), quando(n) + 12, MOLA)})`, transformOrigin: "0 80%" }}>
+          {grupo.map((p, x) => palavra(p, de + k + x))}
+        </span>,
+      );
     else {
       const w = grupo.reduce((s, p, x) => s + largura(p, tipo(de + k + x).fonte, px * tipo(de + k + x).escala), 0) + esp * (grupo.length - 1);
       const corpo = px * tipo(de + k).escala;
@@ -233,7 +239,7 @@ function corpoDaLista(itens: Item[], fonte: Fonte, caixa: { w: number; h: number
 }
 
 /** "Burger, batata e milkshake" montado item a item, com o marcador do estilo. */
-function Lista({ itens, fonte, caixa, max, cor, fundo, alta, ancora, atraso, quando }: { itens: Item[]; fonte: Fonte; caixa: Caixa; max: number; cor: string; fundo: string; alta: boolean; ancora: "topo" | "meio" | "base"; atraso: number; quando: (i: number) => number | undefined }) {
+function Lista({ itens, fonte, caixa, max, cor, fundo, alta, ancora, atraso, quando, tarja }: { itens: Item[]; fonte: Fonte; caixa: Caixa; max: number; cor: string; fundo: string; alta: boolean; ancora: "topo" | "meio" | "base"; atraso: number; quando: (i: number) => number | undefined; tarja?: string }) {
   const { d } = usePalco();
   const cena = useTempo();
   const frame = useQuadro();
@@ -248,7 +254,9 @@ function Lista({ itens, fonte, caixa, max, cor, fundo, alta, ancora, atraso, qua
   return (
     <div style={{ position: "absolute", left: caixa.x, top: caixa.y + y0, width: caixa.w, height: H }}>
       {itens.map((it, i) => {
-        const t = naBatida(quando(it.palavra) ?? Math.max(2, atraso) + i * passo, cena?.from ?? 0, d.batida);
+        const t0 = quando(it.palavra) ?? Math.max(0, atraso) + i * passo;
+        // O primeiro item não espera a batida: cena sem letra parece erro.
+        const t = i ? naBatida(t0, cena?.from ?? 0, d.batida) : t0;
         const e = trecho(frame, t, t + 12);
         const g = trecho(frame, t + 3, t + 12, MOLA);
         if (frame < t) return null;
@@ -265,6 +273,8 @@ function Lista({ itens, fonte, caixa, max, cor, fundo, alta, ancora, atraso, qua
           );
         return (
           <div key={i} style={{ position: "absolute", left: 0, top: i * L, width: caixa.w, height: L }}>
+            {/* Sobre a foto, cada item tem a tarja dele: letra solta no meio da comida não se lê. */}
+            {tarja && <div style={{ position: "absolute", left: -px * 0.22, top: 0, height: L, width: (largura(it.texto, fonte, px) + px * 1.34) * e, background: tarja }} />}
             <svg width={m} height={m} viewBox={`0 0 ${m} ${m}`} style={{ position: "absolute", left: cx - m / 2, top: cy - m / 2, overflow: "visible", transform: d.estilo === "colagem" || d.estilo === "bastidor" ? undefined : `scale(${g})` }}>
               {forma}
             </svg>
@@ -325,7 +335,7 @@ export function Texto({ texto, caixa, fonte, max, min, linha: linhaBase = 1.04, 
   const lista = useLista(texto);
   const vivo = useVivo();
   const fundo = tarja ?? atras ?? (cor === p.tinta2 && cor !== p.tinta ? p.fundo2 : p.fundo);
-  const vestidos = useMemo(() => realces.map((r) => vestir(r, fundo, cor, p, foto, temEnfase)), [realces, fundo, cor, p, foto, temEnfase]);
+  const vestidos = useMemo(() => realces.map((r) => vestir(serveNaLetra(r, fonte), fundo, cor, p, foto, temEnfase)), [realces, fonte, fundo, cor, p, foto, temEnfase]);
   // Com tarja a frase é corte seco; a tarja já é o efeito.
   const entrada: Entrada = tarja ? "corta" : daCena && cena?.entrada ? cena.entrada : pedida;
   const pad = tarja ? 0.2 : 0;
@@ -335,7 +345,7 @@ export function Texto({ texto, caixa, fonte, max, min, linha: linhaBase = 1.04, 
   );
   const semente = useMemo(() => sementeDe(texto) % 9973, [texto]);
   if (!ls.length) return null;
-  if (lista) return <Lista itens={lista} fonte={fonte} caixa={caixa} max={Math.min(max, 150)} cor={cor} fundo={fundo} alta={false} ancora={ancora} atraso={atraso} quando={dita} />;
+  if (lista) return <Lista itens={lista} fonte={fonte} caixa={caixa} max={Math.min(max, 150)} cor={cor} fundo={fundo} alta={false} ancora={ancora} atraso={atraso} quando={dita} tarja={tarja} />;
   const total = ls.reduce((s, l) => s + l.length, 0);
   const letras = texto.length;
   // Frase comprida entra mais depressa por palavra: o bloco inteiro está na tela em menos de um segundo.
@@ -485,7 +495,7 @@ export function Cartazao({ texto, caixa, fonte, cor, max = 620, vao: vaoBase = 2
   const vivo = useVivo();
   const borda = placa ? 26 : 0;
   const fundo = placa ?? atras ?? (cor === p.tinta2 && cor !== p.tinta ? p.fundo2 : p.fundo);
-  const vestidos = useMemo(() => realces.map((r) => vestir(r.modo === "maior" ? { ...r, modo: "cor" } : r, fundo, cor, p, false, false)), [realces, fundo, cor, p]);
+  const vestidos = useMemo(() => realces.map((r) => vestir(r.modo === "maior" ? { ...r, modo: "cor" } : serveNaLetra(r, fonte), fundo, cor, p, false, false)), [realces, fonte, fundo, cor, p]);
   // Placa, marca e volta pedem ar entre as linhas: sem ele encostam na linha vizinha.
   const vao = vestidos.some((v) => v.modo === "placa" || v.modo === "marca" || v.modo === "circula") ? Math.max(vaoBase, 50) : vaoBase;
   const { mapa, ls } = useMemo(() => {

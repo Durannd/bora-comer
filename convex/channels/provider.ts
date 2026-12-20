@@ -1,5 +1,6 @@
 // Interface de provedor de mensagens: o que o núcleo (convex/messaging.ts) precisa de cada canal.
 // A parte pura (parse do webhook, assinatura, formatação, limites) fica em lib/messaging/*; aqui é a rede.
+import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import type { InboundEvent, OutMsg, Provider, ProviderLimits, SendResult } from "../lib/messaging/types";
 
@@ -8,8 +9,8 @@ export interface MessagingProvider {
   limits: ProviderLimits;
   /** Envs completas? Sem elas nada sai (o envio fica registrado como "desligado"). */
   configured(): boolean;
-  /** Envia em ordem (respeitando a janela do provedor) e registra cada envio. */
-  send(ctx: ActionCtx, to: string, messages: OutMsg[]): Promise<SendResult>;
+  /** Envia em ordem (respeitando a janela do provedor) e registra cada envio. `businessId`: de qual negócio é, quando a pessoa tem mais de um. */
+  send(ctx: ActionCtx, to: string, messages: OutMsg[], businessId?: Id<"businesses">): Promise<SendResult>;
   /** Baixa a mídia recebida com teto de tamanho (ConvexError com `tooBig` acima dele). */
   download(ref: string, maxBytes: number, tooBig: string): Promise<{ bytes: ArrayBuffer; mime: string }>;
   /** "Digitando…" enquanto o copiloto pensa (melhor esforço). */

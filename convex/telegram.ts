@@ -29,9 +29,12 @@ import {
   addDemoLink,
   DEMO_TELEGRAM_LIMIT,
   demoPrincipalMembership,
+  linkAllOwn,
+  linkSameTelegram,
   planDemoLink,
   removeAllDemoLinks,
   removeTelegram,
+  sameTelegram,
   telegramsOfMembership,
 } from "./lib/telegramLinks";
 import { tenantMutation, tenantQuery, membershipOf } from "./lib/tenancy";
@@ -126,6 +129,7 @@ export const logOutbound = internalMutation({
         error: v.optional(v.string()),
         cardRef: v.optional(v.string()),
         keepLinks: v.optional(v.string()),
+        businessId: v.optional(v.id("businesses")),
       }),
     ),
     /** O envio levou 403 (bot bloqueado): marca a conta para os avisos pararem. */
@@ -204,7 +208,8 @@ export const failLinkAttempt = internalMutation({
  * /start <código>: consome o código (uma vez, dentro de 15 min) e liga a conta à membership de quem o
  * gerou. Uma conta do Telegram é de UMA pessoa: vínculos dela com memberships de outro usuário caem.
  * Demo: a membership compartilhada ganha MAIS um Telegram (os outros continuam; até 10, sai o mais antigo).
- * Fora da demo: o novo substitui o anterior (um Telegram por membership).
+ * Fora da demo: o novo substitui o anterior (um Telegram por membership), e os outros negócios da mesma
+ * pessoa que estão sem Telegram entram junto (os já ligados em outra conta ficam como estão).
  */
 export const linkByCode = internalMutation({
   args: { tgUserId: v.string(), codeHash: v.string() },
@@ -229,18 +234,22 @@ export const linkByCode = internalMutation({
     const membership = principal && principalTenant ? principal : source;
     const tenant = principal && principalTenant ? principalTenant : sourceTenant;
     await removeTelegram(ctx, tgUserId, { exceptUser: membership.userId });
+    let outros: string[] = [];
     if (tenant.business.isDemo) await addDemoLink(ctx, membership, tgUserId, now);
-    else await ctx.db.patch(membership._id, { telegramUserId: tgUserId });
+    else outros = await linkAllOwn(ctx, membership, tgUserId);
     await ctx.db.patch(session._id, {
       businessId: tenant.businessId,
       userId: tenant.userId,
+      // Acabou de conectar este: é dele que a conversa fala.
+      assuntoAt: now,
+      trocaCitadaAt: undefined,
       threadId: undefined,
       pendingInboundId: undefined,
       linkAttempts: undefined,
       linkAttemptsAt: undefined,
       unknownNoticeAt: undefined,
     });
-    return { ok: true, names: [tenant.business.name], ...(tenant.business.isDemo ? { demo: true } : {}) };
+    return { ok: true, names: [tenant.business.name, ...outros], ...(tenant.business.isDemo ? { demo: true } : {}) };
   },
 });
 
@@ -410,6 +419,8 @@ export const linkStatus = tenantQuery({
       // Demo: quantas pessoas estão no bot pela conta compartilhada (só o número, nunca ids).
       demo,
       linkedCount: telegrams.length,
+      // Já usa um Telegram em outro negócio dela: aqui basta um toque.
+      canReuse: !demo && telegrams.length === 0 && (await sameTelegram(ctx, ctx.tenant.userId)) !== null,
       canUnlink: !demo || ctx.tenant.role === "dono",
       hasWhatsapp: Boolean(membership?.phone),
       noticeChannel: prefs?.noticeChannel ?? null,
@@ -454,6 +465,22 @@ export const createLinkCode = tenantMutation({
       createdAt: now,
     });
     return { link: deepLink(username, code), expiresAt };
+  },
+});
+
+/** "Usar o Telegram que já conectei": liga este negócio à conta que a pessoa já usa em outro negócio dela. */
+export const reuseTelegram = tenantMutation({
+  perm: "copiloto_usar",
+  args: {},
+  handler: async (ctx, { businessId }): Promise<void> => {
+    if (ctx.tenant.business.isDemo) throw new ConvexError("Na demo, conecte pelo código.");
+    const membership = await ctx.db
+      .query("memberships")
+      .withIndex("by_business_user", (q) => q.eq("businessId", businessId).eq("userId", ctx.tenant.userId))
+      .unique();
+    if (!membership) throw new ConvexError("Sem acesso a este negócio.");
+    if (membership.telegramUserId) return;
+    if (!(await linkSameTelegram(ctx, membership))) throw new ConvexError("Não achei o seu Telegram. Toque em Conectar Telegram.");
   },
 });
 

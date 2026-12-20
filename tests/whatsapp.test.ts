@@ -226,13 +226,14 @@ describe("whatsapp · identidade", () => {
     expect(sent.at(-1)?.to).toBe("554199990000");
   });
 
-  it("telefone em dois negócios: pergunta qual (lista), lembra a escolha e processa a mensagem que esperava", async () => {
+  it("telefone em dois negócios: pergunta qual (um botão por negócio), lembra a escolha e processa a mensagem que esperava", async () => {
     const { t, ids } = await setup();
     const { sent } = mockGraph();
     await post(t, webhookBody(MULTI_PHONE, { type: "text", text: { body: "Quantas avaliações tenho?" } }));
     await drain(t);
     const list = sent.find((s) => s.type === "interactive");
-    expect(list?.ids.sort()).toEqual([`biz:${ids.other}`, `biz:${ids.real}`].sort());
+    expect(list?.ids).toHaveLength(2);
+    expect(list?.ids.every((id) => id.startsWith("lt:"))).toBe(true);
     expect(await t.run((ctx) => ctx.db.query("chatThreads").collect())).toEqual([]);
 
     await post(
@@ -259,6 +260,26 @@ describe("whatsapp · identidade", () => {
     );
     await drain(t);
     expect((await t.run((ctx) => ctx.db.query("whatsappSessions").collect()))[0].businessId).toBe(ids.other);
+  });
+});
+
+describe("whatsapp · mais de um negócio", () => {
+  it("fotos em dúvida: uma pergunta com até 3 botões curtos; a escolha guarda todas no negócio certo", async () => {
+    const { t, ids } = await setup();
+    const { sent } = mockGraph();
+    for (let i = 0; i < 2; i++) await post(t, webhookBody(MULTI_PHONE, { type: "image", image: { id: "MEDIA1", mime_type: "image/jpeg" } }));
+    await drain(t);
+    const perguntas = sent.filter((s) => s.type === "interactive");
+    expect(perguntas).toHaveLength(1);
+    expect(perguntas[0].body).toBe("De qual negócio são essas fotos?");
+    expect(await t.run((ctx) => ctx.db.query("media").collect())).toEqual([]);
+    for (const id of perguntas[0].ids) expect(id.length).toBeLessThanOrEqual(64);
+    // A ordem é a dos nomes: Burger Real, Pizza Outra.
+    await post(t, webhookBody(MULTI_PHONE, { type: "interactive", interactive: { type: "button_reply", button_reply: { id: perguntas[0].ids[1], title: "Pizza Outra" } } }));
+    await drain(t);
+    const media = await t.run((ctx) => ctx.db.query("media").collect());
+    // A mesma imagem duas vezes: guardada uma vez só, como sempre.
+    expect(media.map((m) => m.businessId)).toEqual([ids.other]);
   });
 });
 

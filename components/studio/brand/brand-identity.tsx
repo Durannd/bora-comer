@@ -433,6 +433,8 @@ const STEP_LABEL: Record<ReturnType<typeof kitMissing>[number], { label: string;
   voz: { label: "Diga o tom da casa", anchor: "voz" },
 };
 
+const SOURCE_LABEL: Partial<Record<NonNullable<BrandKit["source"]>, string>> = { instagram: "pelo Instagram", logo: "pela logo", site: "pelo site", material: "pela foto" };
+
 function StatusCard({
   status,
   source,
@@ -462,7 +464,7 @@ function StatusCard({
           </Badge>
         ) : status === "sugestao" ? (
           <Badge className="bg-mustard text-stone-900">
-            <Sparkles /> Sugestão {source === "instagram" ? "pelo Instagram" : source === "logo" ? "pela logo" : ""}
+            <Sparkles /> Sugestão {SOURCE_LABEL[source ?? "manual"] ?? ""}
           </Badge>
         ) : (
           <Badge variant="outline">Ainda não montada</Badge>

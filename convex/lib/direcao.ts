@@ -358,15 +358,16 @@ export function recortar(foto: { w: number; h: number }, janela: { w: number; h:
   const alvo = cabe * { inteiro: 0.82, medio: 0.98, close: 1.18, detalhe: 1.5 }[modo];
   // Sem assunto medido, aproximar é chute: quase não aproxima.
   const teto = cobre * (m.foco ? { inteiro: 1.35, medio: 1.5, close: 1.7, detalhe: 2.1 }[modo] : 1.2);
-  let escala = Math.max(cobre, Math.min(alvo, teto, 1.9)) * Math.max(1, zoom);
   const r = m.rosto && cabeca(m.rosto);
-  if (r) escala = Math.min(escala, janela.w / (r.w * foto.w * 1.04), janela.h / (r.h * foto.h * 1.04));
-  // Rosto numa ponta e produto na outra: se a janela só pega um dos dois, a foto diminui até mostrar ambos.
+  // Com gente na foto: a cabeça inteira cabe, e produto numa ponta com rosto na outra aparecem os dois.
+  let limite = Infinity;
   if (r) {
     const junto = (a0: number, a1: number, b0: number, b1: number) => Math.max(a1, b0 + (b1 - b0) * 0.8) - Math.min(a0, b0 + (b1 - b0) * 0.2);
-    const [uw, uh] = [junto(r.x, r.x + r.w, f.x, f.x + f.w), junto(r.y, r.y + r.h, f.y, f.y + f.h)];
-    escala = Math.min(escala, janela.w / (uw * foto.w * 1.04), janela.h / (uh * foto.h * 1.04));
+    limite = Math.min(janela.w / (junto(r.x, r.x + r.w, f.x, f.x + f.w) * foto.w * 1.04), janela.h / (junto(r.y, r.y + r.h, f.y, f.y + f.h) * foto.h * 1.04));
   }
+  // Começa abaixo do limite para a câmera ter por onde andar: encostada nele, a cena com gente ficaria parada.
+  const base = limite < cobre ? limite / 1.1 : Math.max(cobre, Math.min(alvo, teto, 1.9, limite / 1.12));
+  const escala = Math.min(limite, base * Math.max(1, zoom));
   const [w, h] = [foto.w * escala, foto.h * escala];
   // Assunto que não cabe na janela (copo alto numa tira): mira o melhor ponto, ou o terço de cima, nunca o meio liso.
   const sobra = { x: f.w * w > janela.w * 1.15, y: f.h * h > janela.h * 1.15 };

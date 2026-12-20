@@ -25,6 +25,12 @@ export const PAR_FONTES: Record<ParId, Par> = {
   archivo: par({ familia: "Archivo", peso: 800, tracking: -0.02 }, {}, { familia: "Space Mono", peso: 700 }),
   cormorant: par({ familia: "Cormorant Garamond", peso: 600, tracking: -0.01 }, { italico: true }, { familia: "Jost", peso: 500 }),
   newsreader: par({ familia: "Newsreader", peso: 500, tracking: -0.02 }, { italico: true }, { familia: "Figtree", peso: 600 }),
+  gloock: par({ familia: "Gloock", peso: 400, tracking: -0.015 }, { familia: "Caveat", peso: 700, tracking: 0 }, { familia: "Work Sans", peso: 600 }),
+  familjen: par({ familia: "Familjen Grotesk", peso: 700, tracking: -0.025 }, { familia: "Caveat", peso: 700, tracking: 0 }, { familia: "Work Sans", peso: 600 }),
+  bricolage: par({ familia: "Bricolage Grotesque", peso: 800, tracking: -0.03 }, {}, { familia: "Figtree", peso: 600 }),
+  manrope: par({ familia: "Manrope", peso: 800, tracking: -0.035 }, {}, { familia: "Manrope", peso: 600 }),
+  bowlby: par({ familia: "Bowlby One", peso: 400 }, {}, { familia: "Work Sans", peso: 600 }),
+  abril: par({ familia: "Abril Fatface", peso: 400, tracking: -0.01 }, {}, { familia: "Work Sans", peso: 600 }),
 };
 
 // ---------- composições ----------
@@ -41,6 +47,9 @@ export const RECEITA: Record<Estilo, Receita> = {
   cartaz: { capas: ["poster", "cor"], miolos: ["palavra", "cheia", "ponte", "margem", "detalhe"] },
   bastidor: { capas: ["manchete", "poster"], miolos: ["cheia", "margem", "detalhe", "ponte"] },
   cinema: { capas: ["manchete", "cartao"], miolos: ["cheia", "detalhe", "ponte", "palavra"] },
+  colagem: { capas: ["cartao", "cor"], miolos: ["margem", "palavra", "detalhe", "ponte", "cheia"] },
+  vitrine: { capas: ["cor", "cartao"], miolos: ["margem", "detalhe", "cheia", "palavra", "ponte"] },
+  retro: { capas: ["poster", "cor"], miolos: ["palavra", "margem", "cheia", "ponte", "detalhe"] },
 };
 
 export type CenaArte = { mediaId?: string; frameAt?: number; video?: boolean; foco?: Foco; /** Ponto da foto que rende um close (textura, recheio, acabamento). */ perto?: { x: number; y: number }; texto: string };

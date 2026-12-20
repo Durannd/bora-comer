@@ -10,7 +10,7 @@ import type { ReelTake } from "../timeline";
 import { Foto, Grao, Rotulo, Texto, usePalco, type Caixa } from "./base";
 import { CRU, NOITE, SECO, SISTEMAS } from "./estilos";
 
-const FILTRO: Record<Estilo, string | undefined> = { revista: undefined, cartaz: SECO, bastidor: CRU, cinema: NOITE };
+const FILTRO: Record<Estilo, string | undefined> = { revista: undefined, cartaz: SECO, bastidor: CRU, cinema: NOITE, colagem: undefined, vitrine: undefined, retro: SECO };
 
 export const temFigura = (c: ReelCharacterInput) => Boolean(c.portraits?.neutro || c.thumbnailUrl);
 

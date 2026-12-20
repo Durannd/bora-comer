@@ -35,7 +35,7 @@ export function DirecaoReel({ props: entrada, direcao: d }: { props: ReelInputPr
   const { Abertura, Cena: CenaEstilo, Fecho } = SISTEMAS[d.estilo];
   const padrao: Cena = { layout: ESTILO[d.estilo].layouts[0], enquadramento: "medio", movimento: "aproxima", transicao: ESTILO[d.estilo].transicoes[0], segundos: 2, espelho: false };
   // A 1ª cena inverte a composição da abertura: a mesma foto não aparece duas vezes no mesmo desenho.
-  const lado1 = { revista: d.abertura === 0, cartaz: d.abertura === 1, cinema: d.abertura === 1, bastidor: d.cenas[0].espelho }[d.estilo];
+  const lado1 = { revista: d.abertura === 0, cartaz: d.abertura === 1, cinema: d.abertura === 1, bastidor: d.cenas[0].espelho, colagem: d.abertura === 0, vitrine: d.abertura === 0, retro: d.abertura === 1 }[d.estilo];
   const cenaDe = (i: number) => (i === 0 ? { ...d.cenas[0], espelho: lado1 } : d.cenas[i]) ?? { ...padrao, layout: ESTILO[d.estilo].layouts[i % ESTILO[d.estilo].layouts.length] };
   const narracao = props.narration ?? [];
   const vozDe = (slot: string, i?: number) => tl.narration.find((w) => w.slot === slot && (i === undefined || w.takeIndex === i));

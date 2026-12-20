@@ -6,10 +6,10 @@ import { v } from "convex/values";
 import { z } from "zod";
 import { contrast, DEFAULT_BRAND, hexToRgb } from "./reelStyle";
 
-export const ESTILOS = ["revista", "cartaz", "bastidor", "cinema"] as const;
+export const ESTILOS = ["revista", "cartaz", "bastidor", "cinema", "colagem", "vitrine", "retro"] as const;
 export type Estilo = (typeof ESTILOS)[number];
 
-export const PARES = ["instrument", "bodoni", "playfair", "anton", "league", "oswald", "hanken", "archivo", "cormorant", "newsreader"] as const;
+export const PARES = ["instrument", "bodoni", "playfair", "anton", "league", "oswald", "hanken", "archivo", "cormorant", "newsreader", "gloock", "familjen", "bricolage", "manrope", "bowlby", "abril"] as const;
 export type ParId = (typeof PARES)[number];
 export const LAYOUTS = ["pagina", "sangria", "detalhe", "citacao", "bloco", "janela", "cheia", "dupla", "contato", "close", "horizonte", "revela", "letreiro"] as const;
 export type Layout = (typeof LAYOUTS)[number];
@@ -76,6 +76,36 @@ export const ESTILO: Record<Estilo, EstiloMeta> = {
     enquadramentos: ["medio", "close"],
     movimentos: ["aproxima", "afasta", "desliza"],
     ritmo: 3.2,
+  },
+  colagem: {
+    nome: "Colagem",
+    resumo: "Recorte de papel, fita, rabisco à mão e foto torta, com cara de feito por gente",
+    layouts: ["pagina", "dupla", "bloco"],
+    transicoes: ["corte", "pagina"],
+    pares: ["gloock", "familjen"],
+    enquadramentos: ["medio", "close"],
+    movimentos: ["parado", "desliza"],
+    ritmo: 2.2,
+  },
+  vitrine: {
+    nome: "Vitrine",
+    resumo: "O produto sozinho no palco, fundo de cor limpa e pouca letra",
+    layouts: ["pagina", "cheia", "close"],
+    transicoes: ["cortina", "funde"],
+    pares: ["bricolage", "manrope"],
+    enquadramentos: ["inteiro", "medio", "close"],
+    movimentos: ["aproxima", "afasta"],
+    ritmo: 2.6,
+  },
+  retro: {
+    nome: "Retrô",
+    resumo: "Letreiro e rótulo antigo, formas redondas e cores quentes",
+    layouts: ["bloco", "janela", "pagina"],
+    transicoes: ["bloco", "cortina"],
+    pares: ["bowlby", "abril"],
+    enquadramentos: ["medio", "close"],
+    movimentos: ["parado", "aproxima"],
+    ritmo: 2.2,
   },
 };
 
@@ -218,14 +248,14 @@ const NANQUIM = "#14100d";
 export function paletaDe(estilo: Estilo, marca?: string | null, variacao = 0): Paleta {
   const m = hexToRgb(marca ?? "") ? paraHex(rgb(marca!)) : DEFAULT_BRAND;
   const escuro = misturar(m, NANQUIM, 0.86);
-  if (estilo === "revista") {
+  if (estilo === "revista" || estilo === "colagem" || estilo === "vitrine") {
     const papel = misturar(PAPEL, m, variacao ? 0.06 : 0.03);
     const destaque = ateContraste(m, papel, NANQUIM, 4.6);
     // Marca clara (amarelo, rosa bebê): as páginas de cor usam a própria cor com letra escura; escurecida ela vira lama.
     if (razao(NANQUIM, m) >= 8) return { fundo: papel, tinta: misturar(m, NANQUIM, 0.9), destaque, fundo2: m, tinta2: NANQUIM };
     return { fundo: papel, tinta: misturar(m, NANQUIM, 0.9), destaque, fundo2: destaque, tinta2: ateContraste(papel, destaque, "#ffffff") };
   }
-  if (estilo === "cartaz") {
+  if (estilo === "cartaz" || estilo === "retro") {
     const clara = razao(CREME, m) >= razao(NANQUIM, m) || razao(CREME, m) >= 4;
     const fundo = clara ? ateContraste(m, CREME, NANQUIM, 4.6) : m;
     const tinta = clara ? CREME : NANQUIM;
@@ -310,6 +340,9 @@ const PISTAS: Record<Estilo, RegExp> = {
   cartaz: /cartaz|poster|chamativ|impact|colorid|letra(s)? grand|letrao|gritante|\bforte\b|ousad/g,
   bastidor: /bastidor|rapid|document|cortes? sec|\bcru\b|dia a dia|dinamic|agitad|espontane|\breal\b|autentic/g,
   cinema: /cinema|\bfilme\b|\blent|devagar|dramatic|emocion|\bescur|noturn|premium|\bcalm|aconcheg|intimist/g,
+  colagem: /colagem|recorte|\bfita|rabisc|scrapbook|feito a mao|artesanal|divertid|descolad/g,
+  vitrine: /vitrine|produto em destaque|fundo liso|fundo de cor|estudio|modern|tecnolog/g,
+  retro: /retro|vintage|antig|anos (?:50|60|70|80)|nostalg|letreiro|rotulo/g,
 };
 const NEGA = /(\bmenos|\bnada de|\bsem|\bnao (?:quero|gostei)|\bnao)\s+(?:[a-z]+\s+){0,3}$/;
 
@@ -359,6 +392,9 @@ export function ordenarEstilos(c: Contexto): Array<{ estilo: Estilo; motivo: str
     cartaz: { n: 1, por: "a letra grande segura quem está passando o dedo" },
     bastidor: { n: 1, por: "cortes secos mostram a casa trabalhando de verdade" },
     cinema: { n: 1, por: "o close lento dá vontade só de olhar" },
+    colagem: { n: 1, por: "o recorte e o traço à mão mostram que tem gente por trás" },
+    vitrine: { n: 1, por: "o produto sozinho na tela não divide a atenção com nada" },
+    retro: { n: 1, por: "a cara de letreiro antigo fica na memória" },
   };
   const soma = (e: Estilo, n: number, por: string) => {
     nota[e].n += n;
@@ -406,6 +442,9 @@ const CONCEITO: Record<Estilo, string> = {
   cartaz: "Um cartaz de rua: pouca palavra, muito tamanho e a cor da casa.",
   bastidor: "Um minuto dentro da casa, do jeito que acontece.",
   cinema: "A comida como cena de filme: perto, devagar e no escuro.",
+  colagem: "Uma mesa de recortes da casa, montada à mão.",
+  vitrine: "O produto no palco, sozinho e bem iluminado.",
+  retro: "Um letreiro de rua antigo, com o produto de hoje.",
 };
 
 /** Direção completa e bonita sem IA: é o que assume quando a IA falha e o que a troca com um toque usa. */

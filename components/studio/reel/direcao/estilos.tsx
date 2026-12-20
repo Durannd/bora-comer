@@ -11,5 +11,5 @@ import { Revista } from "./revista";
 export type { AberturaProps, FechoProps, TituloProps } from "./comum";
 export { Letreiro } from "./letreiro";
 
-export const SISTEMAS: Record<Estilo, Sistema> = { revista: Revista, cartaz: Cartaz, bastidor: Bastidor, cinema: Cinema };
+export const SISTEMAS: Record<Estilo, Sistema> = { revista: Revista, cartaz: Cartaz, bastidor: Bastidor, cinema: Cinema, colagem: Revista, vitrine: Revista, retro: Cartaz };
 export { CRU, NOITE, SECO };

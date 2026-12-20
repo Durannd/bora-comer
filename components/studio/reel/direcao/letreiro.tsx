@@ -22,7 +22,7 @@ export function Letreiro({ take, cena, frames, from, texto, voz }: CenaProps) {
   const corte = Math.max(24, Math.min(lido, frames - 20));
   const cinema = d.estilo === "cinema";
   const abre = trecho(frame, corte, corte + 14, VAIVEM);
-  const filtro = { revista: undefined, cartaz: SECO, bastidor: CRU, cinema: noite(take) }[d.estilo];
+  const filtro = { revista: undefined, cartaz: SECO, bastidor: CRU, cinema: noite(take), colagem: undefined, vitrine: undefined, retro: SECO }[d.estilo];
   const caixa: Caixa = cinema ? { x: AREA.esq, y: AREA.topo, w: COL_BAIXO, h: AREA.base - AREA.topo } : { x: AREA.esq, y: AREA.topo, w: COL, h: PAINEL - AREA.topo - 90 };
   const fundo = d.estilo === "bastidor" ? p.fundo2 : p.fundo;
   return (

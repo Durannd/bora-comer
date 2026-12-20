@@ -15,6 +15,14 @@ import { loadFont as loadNewsreader } from "@remotion/google-fonts/Newsreader";
 import { loadFont as loadOswald } from "@remotion/google-fonts/Oswald";
 import { loadFont as loadPlayfair } from "@remotion/google-fonts/PlayfairDisplay";
 import { loadFont as loadSpaceMono } from "@remotion/google-fonts/SpaceMono";
+import { loadFont as loadAbril } from "@remotion/google-fonts/AbrilFatface";
+import { loadFont as loadBowlby } from "@remotion/google-fonts/BowlbyOne";
+import { loadFont as loadBricolage } from "@remotion/google-fonts/BricolageGrotesque";
+import { loadFont as loadCaveat } from "@remotion/google-fonts/Caveat";
+import { loadFont as loadFamiljen } from "@remotion/google-fonts/FamiljenGrotesk";
+import { loadFont as loadGloock } from "@remotion/google-fonts/Gloock";
+import { loadFont as loadManrope } from "@remotion/google-fonts/Manrope";
+import { loadFont as loadWorkSans } from "@remotion/google-fonts/WorkSans";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useDelayRender } from "remotion";
 import { PAR_FONTES, type Fonte, type Par } from "../../../../convex/lib/arte";
@@ -56,6 +64,24 @@ const PARES: Record<ParId, { cargas: () => Carga[] }> = {
   },
   newsreader: {
     cargas: () => [loadNewsreader("normal", { weights: ["500"], subsets }), loadNewsreader("italic", { weights: ["500"], subsets }), loadFigtree("normal", { weights: ["600"], subsets })],
+  },
+  gloock: {
+    cargas: () => [loadGloock("normal", { weights: ["400"], subsets }), loadCaveat("normal", { weights: ["700"], subsets }), loadWorkSans("normal", { weights: ["600"], subsets })],
+  },
+  familjen: {
+    cargas: () => [loadFamiljen("normal", { weights: ["700"], subsets }), loadCaveat("normal", { weights: ["700"], subsets }), loadWorkSans("normal", { weights: ["600"], subsets })],
+  },
+  bricolage: {
+    cargas: () => [loadBricolage("normal", { weights: ["800"], subsets }), loadFigtree("normal", { weights: ["600"], subsets })],
+  },
+  manrope: {
+    cargas: () => [loadManrope("normal", { weights: ["600", "800"], subsets })],
+  },
+  bowlby: {
+    cargas: () => [loadBowlby("normal", { weights: ["400"], subsets: ["latin"] }), loadWorkSans("normal", { weights: ["600"], subsets })],
+  },
+  abril: {
+    cargas: () => [loadAbril("normal", { weights: ["400"], subsets }), loadWorkSans("normal", { weights: ["600"], subsets })],
   },
 };
 

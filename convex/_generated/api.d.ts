@@ -157,6 +157,7 @@ import type * as lib_provaSocial from "../lib/provaSocial.js";
 import type * as lib_publicPage from "../lib/publicPage.js";
 import type * as lib_publishPace from "../lib/publishPace.js";
 import type * as lib_ravi from "../lib/ravi.js";
+import type * as lib_realce from "../lib/realce.js";
 import type * as lib_reel from "../lib/reel.js";
 import type * as lib_reelCharacter from "../lib/reelCharacter.js";
 import type * as lib_reelStyle from "../lib/reelStyle.js";
@@ -397,6 +398,7 @@ declare const fullApi: ApiFromModules<{
   "lib/publicPage": typeof lib_publicPage;
   "lib/publishPace": typeof lib_publishPace;
   "lib/ravi": typeof lib_ravi;
+  "lib/realce": typeof lib_realce;
   "lib/reel": typeof lib_reel;
   "lib/reelCharacter": typeof lib_reelCharacter;
   "lib/reelStyle": typeof lib_reelStyle;

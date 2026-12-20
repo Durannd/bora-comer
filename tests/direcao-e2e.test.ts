@@ -113,6 +113,22 @@ describe("direção de arte no post", () => {
       expect((await t.action(internal.direcao.refazerVideo, { businessId: negocio, postId })).ok).toBe(false);
   });
 
+  it("ajuste em palavras muda só o que foi pedido, no mesmo estilo e sem chamar a IA", async () => {
+    const { t, businessId, novo, ler } = await setup();
+    await t.run(async (ctx) => ctx.db.patch(novo, { hook: "Combo por R$ 39,90 só hoje" }));
+    await t.action(internal.direcao.criar, { postId: novo, pedido: "estilo retrô" });
+    const antes = direcaoValida((await ler(novo)).direcao)!;
+    vi.stubEnv("GEMINI_API_KEY", "teste");
+    const rede = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", rede);
+    const r = await t.action(internal.direcao.refazerVideo, { businessId, postId: novo, pedido: "deixa o preço em amarelo" });
+    expect(r).toMatchObject({ ok: true, estilo: "retro" });
+    const depois = direcaoValida((await ler(novo)).direcao)!;
+    expect(depois.destaquesGancho?.[0]).toMatchObject({ trecho: "R$ 39,90", cor: "#ffcf24" });
+    expect(depois.cenas).toEqual(antes.cenas);
+    expect(rede).not.toHaveBeenCalled();
+  });
+
   it("resposta da IA vira direção; resposta inválida cai no padrão", async () => {
     const { t, novo } = await setup();
     vi.stubEnv("GEMINI_API_KEY", "teste");

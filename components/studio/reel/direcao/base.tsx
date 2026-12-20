@@ -1,14 +1,16 @@
-// Peças comuns dos estilos: foto recortada em torno do assunto, textos que sempre cabem e entradas de cena.
-// Só o que o render no navegador também desenha: div, transform, opacity, overflow, filtros simples. Nada de
-// clip-path, máscara ou mistura de camadas.
+// Peças comuns dos estilos: o palco, o tempo da cena, a foto recortada em torno do assunto e o grão.
+// Só o que o render no navegador também desenha: div, transform, opacity, overflow, filtro simples, SVG e
+// clip-path de forma (polygon, path, circle, inset). Nada de máscara nem mistura de camadas.
 import { Video } from "@remotion/media";
 import { createContext, useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { AbsoluteFill, Easing, Img, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
-import { enquadrar, FOCO_PADRAO, type Cena, type Direcao, type Enquadramento, type Foco, type Movimento, type Transicao } from "../../../../convex/lib/direcao";
-import { activeWord, duckVolume, wordTimings, type VoiceWindow } from "../../../../convex/lib/reel";
+import { AbsoluteFill, Easing, Img, interpolate, Sequence, useCurrentFrame, useVideoConfig } from "remotion";
+import { assuntoNaJanela, cabeca, enquadrar, FOCO_PADRAO, recortar, type Cena, type Direcao, type Enquadramento, type Estilo, type Foco, type Medido, type Movimento } from "../../../../convex/lib/direcao";
+import type { Apoio, Entrada } from "../../../../convex/lib/movimento";
+import type { Realce } from "../../../../convex/lib/realce";
+import { duckVolume, type VoiceWindow } from "../../../../convex/lib/reel";
 import { textureUrl } from "../../looks/textures";
 import type { ReelTake } from "../timeline";
-import { alturas, caber, css, justificar, largura, useSegura, type Fonte, type Par } from "./fontes";
+import { useSegura, type Par } from "./fontes";
 
 export const SAI = Easing.bezier(0.16, 1, 0.3, 1);
 export const VAIVEM = Easing.bezier(0.65, 0, 0.35, 1);
@@ -17,12 +19,99 @@ export const trecho = (f: number, de: number, ate: number, easing = SAI) => inte
 export type Voz = { delay: number; frames: number };
 export type Caixa = { x: number; y: number; w: number; h: number };
 
-export type Palco = { d: Direcao; par: Par; marca?: string; handle?: string; total: number; voices: VoiceWindow[] };
+export type Palco = { d: Direcao; par: Par; marca?: string; handle?: string; total: number; voices: VoiceWindow[]; /** O que foi medido em cada foto, pelo endereço dela. */ medidos: Map<string, Medido> };
 export const PalcoCtx = createContext<Palco | null>(null);
 export const usePalco = () => useContext(PalcoCtx)!;
 
+/** Tempo e escolhas da cena em volta de um texto. `texto` é a frase da cena: destaque e apoio valem só nela. */
+export type Tempo = { from: number; frames: number; texto: string; destaques?: Realce[]; entrada?: Entrada; apoio?: Apoio; /** O começo do vídeo: tudo já está à vista no quadro 0 e se mexe com força logo em seguida. */ abertura?: boolean };
+export const TempoCtx = createContext<Tempo | null>(null);
+export const useTempo = () => useContext(TempoCtx);
+
+/** Direção nova (com movimento escolhido). A antiga sai sem nenhum enfeite, como foi feita. */
+export const useVivo = () => usePalco().d.efeitos !== undefined;
+
+/** Quadro da cena; na colagem anda de 12 em 12 por segundo, como recorte animado à mão. */
+export function useQuadro() {
+  const frame = useCurrentFrame();
+  const { d } = usePalco();
+  return d.estilo === "colagem" && d.efeitos ? Math.floor(frame / 2.5) * 2.5 : frame;
+}
+
+/** Leva um quadro da cena para a próxima batida da música, se ela estiver perto. */
+export function naBatida(f: number, from: number, batida?: number) {
+  if (!batida) return f;
+  const passo = 1800 / batida;
+  const alvo = Math.ceil((from + f) / passo - 0.2) * passo - from;
+  return alvo - f <= 12 ? Math.round(alvo) : f;
+}
+
+/** Movimento de mola curta: passa um pouco do ponto e volta. */
+export const MOLA = Easing.bezier(0.3, 1.5, 0.5, 1);
+
+/**
+ * O quanto a abertura ainda está longe do lugar: 1 no quadro 0 (que já é bonito e legível, porque vira capa) e 0
+ * quando assenta. Cada estilo tem o seu jeito de arrancar.
+ */
+function arranque(estilo: Estilo, f: number): number {
+  const solta = (n: number, k = 4) => Math.pow(1 - Math.min(1, Math.max(0, f - 1) / n), k);
+  switch (estilo) {
+    // Cortes secos de escala, como quem bate o cartaz na parede.
+    case "cartaz":
+      return f < 4 ? 1 : f < 8 ? -0.35 : f < 11 ? 0.2 : 0;
+    case "bastidor":
+      return f < 5 ? 1 : f < 10 ? 0.35 : 0;
+    case "retro": {
+      const x = Math.min(1, Math.max(0, f - 1) / 20);
+      return Math.pow(1 - x, 3) * Math.cos(x * Math.PI * 2.6);
+    }
+    case "cinema":
+      return solta(34, 3);
+    case "colagem":
+      return solta(14, 2);
+    default:
+      return solta(20);
+  }
+}
+/** Força do arranque na foto e na letra, por estilo. */
+const ARRANQUE: Record<Estilo, { foto: number; letra: number; giro: number }> = {
+  revista: { foto: 0.22, letra: 0.07, giro: 0 },
+  cartaz: { foto: 0.3, letra: 0.1, giro: 0 },
+  bastidor: { foto: 0, letra: 0.09, giro: 0 },
+  cinema: { foto: 0.42, letra: -0.1, giro: 0 },
+  colagem: { foto: 0.16, letra: 0.09, giro: -3 },
+  vitrine: { foto: 0.3, letra: 0.08, giro: 0 },
+  retro: { foto: 0.2, letra: 0.12, giro: -4 },
+};
+/** Arranque da abertura para quem desenha peças próprias (0 fora dela). */
+export function useArranque(): number {
+  const { d } = usePalco();
+  const cena = useTempo();
+  const frame = useQuadro();
+  return cena?.abertura && d.efeitos && d.efeitos !== "calmo" ? arranque(d.estilo, frame) : 0;
+}
+
+/** Deriva da letra: chega quase do tamanho final e cresce até ele, num passo diferente do da foto. Nunca passa da caixa. */
+export function useLetraViva(caixa: Caixa): CSSProperties | undefined {
+  const { d } = usePalco();
+  const cena = useTempo();
+  const frame = useQuadro();
+  const solta = useArranque();
+  if (!d.efeitos || !cena) return undefined;
+  const p = Math.min(1.1, Math.max(0, frame) / Math.max(1, cena.frames));
+  const escala = 1 - (d.efeitos === "calmo" ? 0.012 : 0.035) * (1.1 - p);
+  const a = ARRANQUE[d.estilo];
+  return { transform: `scale(${(escala + a.letra * solta).toFixed(4)}) rotate(${(a.giro * solta).toFixed(3)}deg)`, transformOrigin: solta ? `${540 - caixa.x}px 50%` : "0% 50%" };
+}
+
+/** Meio da cena: quando o segundo tempo acontece. */
+export const meioDaCena = (cena: Tempo | null, batida?: number) => naBatida(Math.round((cena?.frames ?? 90) * 0.5), cena?.from ?? 0, batida);
+
 /** Uma cena pronta para o estilo desenhar. */
 export type CenaProps = { take: ReelTake; cena: Cena; i: number; frames: number; from: number; texto: string; voz?: Voz };
+
+/** Quanto a cena anterior continua por baixo enquanto a próxima entra. */
+export const CAUDA = 22;
 
 // ---------- foto ----------
 
@@ -64,18 +153,58 @@ export type FotoProps = {
   som?: boolean;
   desvio?: { x: number; y: number };
   estilo?: CSSProperties;
+  rampa?: boolean;
+  /** Direção nova: a foto chega junto com a cena (de baixo, ou abrindo de um lado). */
+  entra?: "baixo" | "abre";
+  /** Segundo tempo da câmera no meio da cena. Quem já corta por conta própria desliga. */
+  golpe?: boolean;
+  /** No meio da cena a janela se fecha este tanto em volta da foto, e o papel aparece. */
+  aperta?: number;
 };
 
-export function Foto({ take, caixa, foco, modo, mov = "parado", frames, forca = 0.07, filtro = "contrast(1.04) saturate(1.06)", from = 0, som = true, desvio, estilo }: FotoProps) {
+/** Câmera da direção nova: anda a cena inteira, dá um segundo passo no meio e se inclina para a saída no fim. */
+function useCamera(mov: Movimento, frames: number, forca: number, golpe: boolean, caixa: Caixa) {
+  const frame = useCurrentFrame();
+  const { d } = usePalco();
+  const cena = useTempo();
+  const solta = useArranque();
+  const calmo = d.efeitos === "calmo";
+  const f = Math.max(0, frame);
+  const reto = f / Math.max(1, frames);
+  const p = 0.7 * reto + 0.3 * trecho(f, 0, Math.max(30, frames * 0.8), Easing.out(Easing.cubic));
+  const k = Math.max(forca, 0.1) * (calmo ? 1.2 : 1.35);
+  // Com música casada e bastante movimento, a foto pulsa de leve a cada dois tempos.
+  const pulso = d.efeitos === "forte" && d.batida && cena ? 0.022 * Math.pow(1 - (((cena.from + f) / (3600 / d.batida)) % 1), 5) : 0;
+  const t2 = meioDaCena(cena, d.batida);
+  const lento = d.estilo === "cinema" || d.estilo === "revista";
+  const g = golpe && !calmo && cena && frames >= 54 ? trecho(f, t2, t2 + (lento ? 26 : 12), lento ? VAIVEM : SAI) : 0;
+  const tipo = cena ? Math.floor(cena.from / 7 + d.semente) % 3 : 0;
+  const sai = calmo || !cena ? 0 : trecho(f, frames - 9, frames + 10, Easing.in(Easing.quad));
+  const base = mov === "afasta" ? 1 + k * (1.25 - p) : mov === "desliza" ? 1 + k * (0.6 + 0.8 * p) : mov === "parado" ? 1 + k * 0.8 * p : 1 + k * p;
+  return {
+    // A soma tem teto: aproximar demais transforma o prato em textura.
+    zoom: Math.max(1, Math.min(1.24, base + g * (tipo === 0 ? 0.09 : 0.05) + sai * 0.06) + pulso + ARRANQUE[d.estilo].foto * Math.max(0, solta)),
+    x: (mov === "desliza" ? (p - 0.5) * k * caixa.w : 0) + (tipo === 1 ? g * 0.035 * caixa.w : 0),
+    y: tipo === 2 ? g * 0.035 * caixa.h : 0,
+  };
+}
+
+export function Foto({ take, caixa, foco, modo, mov = "parado", frames, forca = 0.07, filtro = "contrast(1.04) saturate(1.06)", from = 0, som = true, desvio, estilo, rampa, entra, golpe = true, aperta = 0 }: FotoProps) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const { voices } = usePalco();
+  const { voices, d, medidos } = usePalco();
+  const camera = useCamera(mov, frames, forca, golpe, caixa);
   const video = take.kind === "video";
   const dim = useMedidas(video ? undefined : take.src);
   const p = Math.max(0, frame) / Math.max(1, frames);
-  const zoom = mov === "aproxima" ? 1 + forca * p : mov === "afasta" ? 1 + forca * Math.max(0, 1 - p) : mov === "desliza" ? 1 + forca : 1;
-  const passo = mov === "desliza" ? (p - 0.5) * forca * caixa.w : 0;
-  const moldura: CSSProperties = { position: "absolute", left: caixa.x, top: caixa.y, width: caixa.w, height: caixa.h, overflow: "hidden", background: "#1a1613", ...estilo };
+  const zoom = d.efeitos ? camera.zoom : mov === "aproxima" ? 1 + forca * p : mov === "afasta" ? 1 + forca * Math.max(0, 1 - p) : mov === "desliza" ? 1 + forca : 1;
+  const passo = d.efeitos ? camera.x : mov === "desliza" ? (p - 0.5) * forca * caixa.w : 0;
+  const chega = entra && d.efeitos && d.efeitos !== "calmo" ? trecho(frame, 0, 18) : 1;
+  const chegando: CSSProperties | undefined = chega >= 1 ? undefined : entra === "baixo" ? { transform: `translateY(${(1 - chega) * 220}px)` } : { clipPath: `inset(0px ${((1 - chega) * 70).toFixed(2)}% 0px 0px)` };
+  const cena = useTempo();
+  const fecha = aperta && d.efeitos && d.efeitos !== "calmo" ? aperta * trecho(frame, meioDaCena(cena, d.batida), meioDaCena(cena, d.batida) + 24, VAIVEM) : 0;
+  const apertada: CSSProperties | undefined = fecha > 0 ? { clipPath: `inset(${fecha.toFixed(1)}px)` } : undefined;
+  const moldura: CSSProperties = { position: "absolute", left: caixa.x, top: caixa.y, width: caixa.w, height: caixa.h, overflow: "hidden", background: "#1a1613", ...estilo, ...apertada, ...chegando };
   if (video) {
     const ini = Math.round(take.start * fps);
     const fim = Math.round(take.end * fps);
@@ -83,6 +212,7 @@ export function Foto({ take, caixa, foco, modo, mov = "parado", frames, forca = 
     // pedir quadro depois do fim do arquivo.
     const antes = ini >= CAUDA ? CAUDA : 0;
     const perto = modo === "detalhe" ? 1.9 : modo === "close" ? 1.2 : 1;
+    if (rampa && antes && frames <= fim - ini && frames >= 50) return <VideoRampa take={take} moldura={moldura} caixa={caixa} ini={ini - antes} frames={frames} filtro={filtro} escala={zoom * perto} passo={passo} />;
     return (
       <div style={moldura}>
         <div style={{ position: "absolute", inset: 0, transform: `translateX(${passo}px) scale(${zoom * perto})`, filter: filtro }}>
@@ -101,10 +231,14 @@ export function Foto({ take, caixa, foco, modo, mov = "parado", frames, forca = 
   }
   if (!dim) return <div style={moldura} />;
   const f = foco ?? FOCO_PADRAO;
-  const q = enquadrar(dim, caixa, f, modo, zoom, { x: passo + (desvio?.x ?? 0), y: desvio?.y ?? 0 });
+  const puxa = { x: passo + (desvio?.x ?? 0), y: (d.efeitos ? camera.y : 0) + (desvio?.y ?? 0) };
+  const q = d.efeitos ? recortar(dim, caixa, { ...medidos.get(take.src), foco }, modo, zoom, puxa) : { ...enquadrar(dim, caixa, f, modo, zoom, puxa), falta: false };
+  const cheia = q.falta ? recortar(dim, caixa, {}, "inteiro", 1.12 + (zoom - 1) * 0.4) : undefined;
   // Tamanho fixo e escala por transform: o zoom lento fica liso, sem pulo de pixel.
   return (
     <div style={moldura}>
+      {/* Foto de grupo numa janela em pé: entra inteira, para não cortar ninguém, sobre ela mesma desfocada. */}
+      {cheia && <Img src={take.src} style={{ position: "absolute", left: 0, top: 0, width: dim.w, height: dim.h, maxWidth: "none", transformOrigin: "0 0", transform: `translate(${cheia.x}px, ${cheia.y}px) scale(${cheia.w / dim.w})`, filter: "blur(26px) brightness(0.86) saturate(1.1)" }} />}
       <Img
         src={take.src}
         style={{ position: "absolute", left: 0, top: 0, width: dim.w, height: dim.h, maxWidth: "none", transformOrigin: "0 0", transform: `translate(${q.x}px, ${q.y}px) scale(${q.w / dim.w})`, filter: filtro }}
@@ -113,13 +247,57 @@ export function Foto({ take, caixa, foco, modo, mov = "parado", frames, forca = 
   );
 }
 
+/**
+ * Vídeo com velocidade variável: começa rápido e desacelera no assunto. Consome o mesmo trecho no mesmo tempo, em
+ * dois pedaços de velocidade fixa. Só para vídeo sem som (quem decide é a direção): fala nunca muda de velocidade.
+ */
+function VideoRampa({ take, moldura, caixa, ini, frames, filtro, escala, passo }: { take: ReelTake; moldura: CSSProperties; caixa: Caixa; ini: number; frames: number; filtro: string; escala: number; passo: number }) {
+  const total = frames;
+  const n1 = Math.round(total * 0.3);
+  const gasto1 = Math.round(n1 * 1.8);
+  const lento = (total - gasto1) / (total - n1);
+  const comum = { src: take.src, objectFit: "cover" as const, style: { width: caixa.w, height: caixa.h } };
+  return (
+    <div style={moldura}>
+      <div style={{ position: "absolute", inset: 0, transform: `translateX(${passo}px) scale(${escala})`, filter: filtro }}>
+        <Sequence durationInFrames={n1} layout="none">
+          <Video {...comum} trimBefore={ini} playbackRate={1.8} muted />
+        </Sequence>
+        <Sequence from={n1} layout="none">
+          <Video {...comum} trimBefore={ini + gasto1} playbackRate={Math.round(lento * 100) / 100} muted />
+        </Sequence>
+      </div>
+    </div>
+  );
+}
+
 /** Retângulo do assunto na tela, para o texto escolher a faixa livre. Sem medida ainda: centro. */
 export function useAssunto(take: ReelTake, caixa: Caixa, foco: Foco | undefined, modo: Enquadramento) {
   const dim = useMedidas(take.kind === "video" ? undefined : take.src);
+  const { d, medidos } = usePalco();
   if (!dim) return { y: caixa.y + caixa.h * 0.25, h: caixa.h * 0.4 };
   const f = foco ?? FOCO_PADRAO;
-  const q = enquadrar(dim, caixa, f, modo);
-  return { y: caixa.y + q.y + f.y * q.h, h: f.h * q.h };
+  if (!d.efeitos) {
+    const q = enquadrar(dim, caixa, f, modo);
+    return { y: caixa.y + q.y + f.y * q.h, h: f.h * q.h };
+  }
+  const m = medidos.get(take.src);
+  const q = recortar(dim, caixa, { ...m, foco }, modo, m?.rosto ? 1.14 : 1.06);
+  const r = m?.rosto && assuntoNaJanela(q, cabeca(m.rosto));
+  return { y: caixa.y + q.y + f.y * q.h, h: f.h * q.h, ...(r ? { rosto: { y: caixa.y + r.y - 20, h: r.h + 40 } } : {}) };
+}
+
+/** Diz se uma peça solta (selo, fita, seta, recorte) cairia em cima de um rosto da foto desta janela. */
+export function useTapaRosto(take: ReelTake, caixa: Caixa, modo: Enquadramento) {
+  const dim = useMedidas(take.kind === "video" ? undefined : take.src);
+  const { medidos } = usePalco();
+  const m = medidos.get(take.src);
+  return (b: Caixa) => {
+    if (!dim || !m?.rosto) return false;
+    const r = assuntoNaJanela(recortar(dim, caixa, m, modo, 1.14), cabeca(m.rosto));
+    const [x, y] = [caixa.x + r.x - 24, caixa.y + r.y - 24];
+    return b.x < x + r.w + 48 && b.x + b.w > x && b.y < y + r.h + 48 && b.y + b.h > y;
+  };
 }
 
 /** Grão de filme ou papel, trocando de lugar a cada 2 quadros (ou parado no papel). */
@@ -132,199 +310,4 @@ export function Grao({ cor, alfa, vivo = false }: { cor: string; alfa: number; v
   const pecas: ReactNode[] = [];
   for (let y = 0; y < 2432; y += 512) for (let x = 0; x < 1592; x += 512) pecas.push(<Img key={`${x}:${y}`} src={src} style={{ position: "absolute", left: x + dx, top: y + dy, width: 512, height: 512 }} />);
   return <AbsoluteFill style={{ opacity: alfa, overflow: "hidden" }}>{pecas}</AbsoluteFill>;
-}
-
-// ---------- texto ----------
-
-/** Palavra que está sendo dita agora (−1 sem voz). */
-function useFalada(texto: string, voz?: Voz) {
-  const frame = useCurrentFrame();
-  const t = useMemo(() => (voz ? wordTimings(texto, voz.frames) : []), [texto, voz]);
-  return voz && frame - voz.delay <= voz.frames ? activeWord(t, frame - voz.delay) : -1;
-}
-
-export type TextoProps = {
-  texto: string;
-  caixa: Caixa;
-  fonte: Fonte;
-  max: number;
-  min?: number;
-  linha?: number;
-  linhas?: number;
-  cor: string;
-  /** Cor da palavra falada. */
-  realce?: string;
-  alinhar?: "esq" | "centro" | "dir";
-  ancora?: "topo" | "meio" | "base";
-  entrada?: "linha" | "suave" | "corta";
-  atraso?: number;
-  voz?: Voz;
-  /** Tarja atrás de cada linha. */
-  tarja?: string;
-  /** Quadro em que o texto começa a sair (na fusão, duas frases nunca aparecem juntas). */
-  sai?: number;
-};
-
-export function Texto({ texto, caixa, fonte, max, min, linha = 1.04, linhas, cor, realce, alinhar = "esq", ancora = "topo", entrada = "linha", atraso = 4, voz, tarja, sai }: TextoProps) {
-  const frame = useCurrentFrame();
-  const falada = useFalada(texto, voz);
-  const pad = tarja ? 0.2 : 0;
-  const { px, linhas: ls } = useMemo(
-    () => caber(texto, fonte, { w: caixa.w / (1 + (tarja ? 0.06 : 0)) - (tarja ? 24 : 0), h: caixa.h }, { max, min, linha: linha + (tarja ? 0.3 : 0), linhas }),
-    [texto, fonte, caixa.w, caixa.h, max, min, linha, linhas, tarja],
-  );
-  if (!ls.length) return null;
-  const esp = largura(" ", fonte, px);
-  let n = 0;
-  return (
-    <div
-      style={{
-        position: "absolute",
-        left: caixa.x,
-        top: caixa.y,
-        width: caixa.w,
-        height: caixa.h,
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: ancora === "topo" ? "flex-start" : ancora === "base" ? "flex-end" : "center",
-        alignItems: alinhar === "esq" ? "flex-start" : alinhar === "dir" ? "flex-end" : "center",
-        opacity: sai === undefined ? 1 : 1 - trecho(frame, sai, sai + 8, VAIVEM),
-      }}
-    >
-      {ls.map((ps, li) => {
-        const e = entrada === "linha" ? trecho(frame, atraso + li * 3, atraso + li * 3 + 16) : 1;
-        const dentro = (
-          <div style={{ display: "flex", gap: esp, transform: entrada === "linha" ? `translateY(${(1 - e) * 115}%)` : undefined }}>
-            {ps.map((p) => {
-              const i = n++;
-              const s = entrada === "suave" ? trecho(frame, atraso + i * 2.5, atraso + i * 2.5 + 20) : entrada === "corta" && !tarja ? (frame >= atraso + i * 1.5 ? 1 : 0) : 1;
-              return (
-                <span
-                  key={i}
-                  style={{
-                    display: "inline-block",
-                    ...css(fonte),
-                    fontSize: px,
-                    lineHeight: `${px * linha}px`,
-                    whiteSpace: "nowrap",
-                    color: i === falada && realce ? realce : cor,
-                    opacity: s,
-                    transform: entrada === "suave" ? `translateY(${(1 - s) * 18}px)` : undefined,
-                  }}
-                >
-                  {p}
-                </span>
-              );
-            })}
-          </div>
-        );
-        if (tarja)
-          return (
-            <div key={li} style={{ background: tarja, padding: `${px * 0.04}px ${px * pad}px ${px * 0.1}px`, marginTop: li ? -1 : 0, opacity: frame >= atraso + li * 3 ? 1 : 0 }}>
-              {dentro}
-            </div>
-          );
-        // Folga em volta da linha: a máscara da entrada nunca corta acento, cedilha nem itálico.
-        return (
-          <div key={li} style={{ overflow: entrada === "linha" && e < 1 ? "hidden" : "visible", padding: `${px * 0.2}px ${px * 0.16}px`, margin: `${-px * 0.2}px ${-px * 0.16}px` }}>
-            {dentro}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-/** Altura que um texto ocupa na caixa (para o cartão abraçar o texto). */
-export function useAltura(texto: string, fonte: Fonte, caixa: { w: number; h: number }, o: { max: number; min?: number; linha?: number; linhas?: number }) {
-  const { max, min, linha, linhas } = o;
-  return useMemo(() => {
-    const r = caber(texto, fonte, caixa, { max, min, linha, linhas });
-    return r.linhas.length * r.px * (linha ?? 1.05);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [texto, fonte, caixa.w, caixa.h, max, min, linha, linhas]);
-}
-
-/** Letra de cartaz, linha por linha na largura toda. `placa` põe um bloco de cor atrás de cada linha. */
-export function Cartazao({ texto, caixa, fonte, cor, max = 620, vao = 22, atraso = 0, passo = 3, ancora = "topo", placa, voz, realce }: { texto: string; caixa: Caixa; fonte: Fonte; cor: string; max?: number; vao?: number; atraso?: number; passo?: number; ancora?: "topo" | "base" | "meio"; placa?: string; voz?: Voz; realce?: string }) {
-  const frame = useCurrentFrame();
-  const t = texto.toLocaleUpperCase("pt-BR");
-  const falada = useFalada(t, voz);
-  const borda = placa ? 26 : 0;
-  const ls = useMemo(
-    () => justificar(t, fonte, { w: caixa.w - borda * 2, h: caixa.h - (placa ? borda * 2 * Math.min(4, t.split(" ").length) : 0) }, { max, vao: placa ? 0 : vao, placa: Boolean(placa) }),
-    [t, fonte, caixa.w, caixa.h, max, vao, placa, borda],
-  );
-  let n = 0;
-  return (
-    <div style={{ position: "absolute", left: caixa.x, top: caixa.y, width: caixa.w, height: caixa.h, display: "flex", flexDirection: "column", justifyContent: ancora === "topo" ? "flex-start" : ancora === "base" ? "flex-end" : "center", alignItems: "flex-start" }}>
-      {ls.map((l, i) => {
-        const e = trecho(frame, atraso + i * passo, atraso + i * passo + 7);
-        const vis = frame >= atraso + i * passo ? 1 : 0;
-        return (
-          <div key={i} style={{ position: "relative", width: l.w + borda * 2, height: l.h + borda * 2, marginTop: i && !placa ? vao : 0, background: placa, opacity: vis, transform: `translateX(${(1 - e) * 56}px)` }}>
-            <div style={{ position: "absolute", left: borda, top: borda + l.cima - l.base, display: "flex", gap: largura(" ", fonte, l.px), whiteSpace: "nowrap" }}>
-              {l.texto.split(" ").map((p) => {
-                const k = n++;
-                return (
-                  <span key={k} style={{ display: "inline-block", ...css(fonte), fontSize: l.px, lineHeight: `${l.px}px`, color: realce && k === falada ? realce : cor }}>
-                    {p}
-                  </span>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-/** Rótulo pequeno (nome da casa, número da página): nunca menor que 34 px. */
-export function Rotulo({ children, x, y, w, cor, fonte, px = 36, alinhar = "left", espaco = 0.02, caixaAlta = false }: { children: string; x: number; y: number; w: number; cor: string; fonte: Fonte; px?: number; alinhar?: "left" | "right" | "center"; espaco?: number; caixaAlta?: boolean }) {
-  const t = caixaAlta ? children.toLocaleUpperCase("pt-BR") : children;
-  const f = { ...fonte, tracking: espaco };
-  // Nome comprido encolhe até 30 px em vez de cortar.
-  let tam = px;
-  while (tam > 30 && largura(t, f, tam) > w) tam -= 1;
-  return <div style={{ position: "absolute", left: x, top: y, width: w, textAlign: alinhar, ...css(f), fontSize: tam, lineHeight: 1.2, color: cor, whiteSpace: largura(t, f, tam) > w ? "normal" : "nowrap" }}>{t}</div>;
-}
-
-export { alturas };
-
-// ---------- entrada da cena ----------
-
-export const DURA: Record<Transicao, number> = { corte: 0, pagina: 16, cortina: 16, bloco: 12, funde: 20 };
-/** Quanto a cena anterior continua por baixo enquanto a próxima entra. */
-export const CAUDA = 22;
-
-export function EntradaCena({ tipo, cor, children, espelho }: { tipo: Transicao; cor: string; children: ReactNode; espelho?: boolean }) {
-  const frame = useCurrentFrame();
-  const n = DURA[tipo];
-  if (!n || frame >= n + 1) return <AbsoluteFill>{children}</AbsoluteFill>;
-  if (tipo === "funde") return <AbsoluteFill style={{ opacity: trecho(frame, 0, n, VAIVEM) }}>{children}</AbsoluteFill>;
-  if (tipo === "pagina") return <AbsoluteFill style={{ transform: `translateY(${(1 - trecho(frame, 0, n)) * 1920}px)` }}>{children}</AbsoluteFill>;
-  if (tipo === "cortina") {
-    // A janela abre de lado e o conteúdo fica parado atrás dela.
-    const e = trecho(frame, 0, n, VAIVEM);
-    const w = Math.round(1080 * e);
-    const x = espelho ? 0 : 1080 - w;
-    return (
-      <div style={{ position: "absolute", left: x, top: 0, width: w, height: 1920, overflow: "hidden" }}>
-        <div style={{ position: "absolute", left: -x, top: 0, width: 1080, height: 1920 }}>{children}</div>
-      </div>
-    );
-  }
-  // bloco: uma faixa na cor da casa cruza a tela e a cena nova vem colada atrás dela. Nunca cobre tudo.
-  const faixa = 460;
-  const anda = trecho(frame, 0, n, VAIVEM) * (1920 + faixa);
-  const visto = Math.max(0, Math.round(anda - faixa));
-  return (
-    <AbsoluteFill>
-      <div style={{ position: "absolute", left: 0, top: espelho ? 1920 - visto : 0, width: 1080, height: visto, overflow: "hidden" }}>
-        <div style={{ position: "absolute", left: 0, top: espelho ? visto - 1920 : 0, width: 1080, height: 1920 }}>{children}</div>
-      </div>
-      <div style={{ position: "absolute", left: 0, top: espelho ? 1920 - anda : anda - faixa, width: 1080, height: faixa, background: cor }} />
-    </AbsoluteFill>
-  );
 }

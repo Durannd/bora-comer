@@ -1297,6 +1297,28 @@ export default defineSchema({
       }),
     ),
     warnings: v.optional(v.array(v.string())),
+    // Post a post, com características (lib/conteudo). Só a leitura mais nova guarda; a anterior perde ao entrar outra.
+    conteudo: v.optional(
+      v.object({
+        assuntos: v.array(v.string()),
+        posts: v.array(
+          v.object({
+            id: v.string(),
+            at: v.number(),
+            format: v.union(v.literal("reel"), v.literal("carrossel"), v.literal("foto")),
+            reacoes: v.number(),
+            alcance: v.optional(v.number()),
+            texto: v.string(),
+            assuntos: v.array(v.string()),
+            preco: v.boolean(),
+            pergunta: v.boolean(),
+            tamanho: v.number(),
+            gente: v.optional(v.boolean()),
+            ravi: v.optional(v.boolean()),
+          }),
+        ),
+      }),
+    ),
   }).index("by_business", ["businessId", "at"]),
 
   // Agente B: links rastreados, alertas e lotes de aprovação (convex/tables/growth.ts).

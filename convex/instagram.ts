@@ -1,11 +1,12 @@
 // Analytics do Instagram (Graph API v23) + chave da publicação automática.
 // Só dados reais: sem credencial do Instagram nada é gravado em socialSnapshots (a tela pede para conectar).
-import { ConvexError, v } from "convex/values";
+import { ConvexError, v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalAction, internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { hasInstagram, instagramCreds, type Rows } from "./ingest/credentials";
 import { temAcesso } from "./lib/acesso";
+import { MAX_POSTS, medirPost, vocabulario, type Conteudo } from "./lib/conteudo";
 import { fetchJson } from "./ingest/http";
 import {
   ACCOUNT_METRICS,
@@ -45,7 +46,8 @@ export async function latestData(ctx: QueryCtx, businessId: Id<"businesses">) {
   return {
     connected: business ? hasInstagram(rows, business) : false,
     autoPublish: Boolean(business?.autoPublish),
-    latest: snapshots[0] ?? null,
+    // Os dados post a post são da criação, não da tela.
+    latest: snapshots[0] ? { ...snapshots[0], conteudo: undefined } : null,
     history: snapshots.reverse().map((s) => ({ at: s.at, followers: s.followers, reach: s.reach })),
   };
 }
@@ -241,6 +243,18 @@ export const sync = internalAction({
         ),
         // Curtidas e comentários públicos (sem insights): reais, mesmo sem a permissão de insights.
         mediaBasic: media.map((m) => ({ id: m.id, ...basicCounts(m) })),
+        lidos: media.map((m, i) => {
+          // Curtidas escondidas não vêm na lista: sem elas, o post fica fora da comparação.
+          const likes = m.like_count ?? perMedia[i].insights?.likes;
+          return {
+            id: m.id,
+            at: stats[i].at,
+            format: stats[i].format,
+            legenda: (m.caption ?? "").slice(0, 1500),
+            ...(likes === undefined ? {} : { reacoes: likes + basicCounts(m).comments }),
+            ...(perMedia[i].insights?.reach ? { alcance: perMedia[i].insights.reach } : {}),
+          };
+        }),
       });
       await ctx.runMutation(internal.ingest.store.finishRun, {
         runId: ingestRunId,
@@ -269,6 +283,57 @@ export const sync = internalAction({
     }
   },
 });
+
+const lidoValidator = v.object({
+  id: v.string(),
+  at: v.number(),
+  format: v.union(v.literal("reel"), v.literal("carrossel"), v.literal("foto")),
+  legenda: v.string(),
+  reacoes: v.optional(v.number()),
+  alcance: v.optional(v.number()),
+});
+
+/**
+ * Cada post da página com o resultado e as características dele. Do post que o Ravi fez entra também o que só o
+ * Ravi sabe (abertura na arte, o que a capa mostra), e ele continua na conta depois de sair da lista do Instagram.
+ */
+async function conteudoDaPagina(ctx: MutationCtx, businessId: Id<"businesses">, lidos: Infer<typeof lidoValidator>[], posts: Doc<"posts">[]): Promise<Conteudo> {
+  const business = await ctx.db.get(businessId);
+  const itens = await ctx.db
+    .query("catalogItems")
+    .withIndex("by_business_active", (q) => q.eq("businessId", businessId).eq("active", true))
+    .take(40);
+  const daLista = new Set(lidos.map((l) => l.id));
+  const antigos = posts
+    .flatMap((p) => {
+      const real = p.metrics?.source === "instagram" ? p.metrics : undefined;
+      const m = real ?? p.igBasic;
+      if (!p.igMediaId || daLista.has(p.igMediaId) || !m || !p.publishedAt) return [];
+      return [{ id: p.igMediaId, at: p.publishedAt, format: p.format, legenda: p.caption, reacoes: m.likes + m.comments, ...(real?.reach ? { alcance: real.reach } : {}) }];
+    })
+    .sort((a, b) => b.at - a.at);
+  const porMidia = new Map(posts.flatMap((p) => (p.igMediaId ? [[p.igMediaId, p] as const] : [])));
+  const todos = await Promise.all(
+    [...lidos, ...antigos].slice(0, MAX_POSTS).flatMap(({ reacoes, ...l }) => {
+      if (reacoes === undefined) return [];
+      const post = porMidia.get(l.id);
+      return [
+        (async () => {
+          const capa = post?.takes[0] ? await ctx.db.get(post.takes[0].mediaId) : null;
+          return {
+            ...l,
+            reacoes,
+            itens: capa?.dishes ?? [],
+            ...(post ? { ravi: true, titulo: post.title, gancho: post.hook } : {}),
+            ...(capa?.rosto === undefined ? {} : { gente: capa.rosto !== null }),
+          };
+        })(),
+      ];
+    }),
+  );
+  const assuntos = vocabulario([...(business?.menuHighlights ?? []), ...itens.map((i) => i.name), ...todos.flatMap((p) => p.itens)]);
+  return { assuntos, posts: todos.map((p) => medirPost(p, assuntos)) };
+}
 
 export const saveSnapshot = internalMutation({
   args: {
@@ -309,10 +374,22 @@ export const saveSnapshot = internalMutation({
       }),
     ),
     mediaBasic: v.optional(v.array(v.object({ id: v.string(), likes: v.number(), comments: v.number() }))),
+    lidos: v.optional(v.array(lidoValidator)),
   },
-  handler: async (ctx, { businessId, snapshot, mediaMetrics, mediaBasic }) => {
+  handler: async (ctx, { businessId, snapshot, mediaMetrics, mediaBasic, lidos }) => {
     const now = Date.now();
-    await ctx.db.insert("socialSnapshots", { businessId, at: now, ...snapshot });
+    const posts = await ctx.db
+      .query("posts")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .collect();
+    const anterior = await ctx.db
+      .query("socialSnapshots")
+      .withIndex("by_business", (q) => q.eq("businessId", businessId))
+      .order("desc")
+      .first();
+    if (anterior?.conteudo) await ctx.db.patch(anterior._id, { conteudo: undefined });
+    const conteudo = lidos ? await conteudoDaPagina(ctx, businessId, lidos, posts) : undefined;
+    await ctx.db.insert("socialSnapshots", { businessId, at: now, ...snapshot, ...(conteudo ? { conteudo } : {}) });
     // Mantém ~90 dias de histórico.
     const old = await ctx.db
       .query("socialSnapshots")
@@ -323,10 +400,6 @@ export const saveSnapshot = internalMutation({
     const byId = new Map(mediaMetrics.map((m) => [m.id, m]));
     const basicById = new Map((mediaBasic ?? []).map((m) => [m.id, m]));
     if (!byId.size && !basicById.size) return 0;
-    const posts = await ctx.db
-      .query("posts")
-      .withIndex("by_business", (q) => q.eq("businessId", businessId))
-      .collect();
     let updated = 0;
     for (const p of posts) {
       const basic = p.igMediaId ? basicById.get(p.igMediaId) : undefined;

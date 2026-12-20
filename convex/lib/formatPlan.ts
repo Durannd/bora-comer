@@ -65,6 +65,17 @@ export const STRUCTURE: Record<Format, string> = {
   foto: "Foto única: aviso rápido e direto (o que tem hoje, horário, novidade), uma imagem forte e CTA de pedido.",
 };
 
+/** Dois posts seguidos no mesmo formato e o terceiro iria igual: vai o formato menos usado que a biblioteca permite. */
+export function varyFormat(plan: FormatPlan, cansado: Format | undefined, medidos: Array<{ format: Format; posts: number }>, mediaCount: number): FormatPlan {
+  if (!cansado || plan.format !== cansado) return plan;
+  const usos = (f: Format) => medidos.find((m) => m.format === f)?.posts ?? 0;
+  const minimo: Record<Format, number> = { reel: 3, carrossel: 2, foto: 1 };
+  const outro = (["carrossel", "foto", "reel"] as Format[]).filter((f) => f !== cansado && mediaCount >= minimo[f]).sort((a, b) => usos(a) - usos(b))[0];
+  if (!outro) return plan;
+  const nome = (f: Format) => (f === "reel" ? "Reel" : f);
+  return { ...plan, format: outro, structure: STRUCTURE[outro], trialReel: false, reason: `Os dois últimos posts saíram em ${nome(cansado)}: este vai em ${nome(outro)} para variar.` };
+}
+
 /** Escolhe o formato e explica por quê. Pura e determinística (testável). */
 export function planFormat(input: FormatInput): FormatPlan {
   const objective = objectiveOf(input);

@@ -14,7 +14,7 @@ import { clichesIn, dishesWithoutMedia, inventedPromises } from "./lib/guards";
 import { buildRationale } from "./lib/postWarnings";
 import { knowledgeBlock, liftLabel } from "./lib/learning";
 import { summarizeLearnings } from "./lib/metricsSource";
-import { OBJECTIVE_LABEL, planFormat, STRUCTURE, type FormatPlan } from "./lib/formatPlan";
+import { OBJECTIVE_LABEL, planFormat, STRUCTURE, varyFormat, type FormatPlan } from "./lib/formatPlan";
 import { goalFromText, playbookBlock, selectPrinciples, validPrincipleIds } from "./lib/playbook";
 import { consumeBudget, libraryProblem, toUserError } from "./lib/protect";
 import { usableMedia } from "./lib/gallery";
@@ -26,6 +26,7 @@ import { hasOwnHourData, slotLabel, suggestSlots } from "./lib/postingTimes";
 import { fitsOpeningHours, openingHoursFromFacts } from "./lib/openingHours";
 import { nextPacedTime, takenTimes } from "./lib/publishPace";
 import { hasTheme, mentionsTheme, themeAskText, themeCore } from "./lib/theme";
+import { combina, diaDaSemana, medirPost, proximoPasso } from "./lib/conteudo";
 import { publicOffers } from "./lib/serviceRule";
 import { noDashes } from "./lib/writingStyle";
 import { ctaPhone, cut, cutWords, semAcentos, fixDanglingWhatsapp, scrubPlaceholderPhones, stringList } from "./lib/text";
@@ -394,6 +395,23 @@ export const generate = internalAction({
       const rival = source?.kind === "contra_ataque" ? dossie.concorrentes.find((c) => c.id === source.competitorId) : undefined;
       const highlight = diary.tags.disponivel[0];
       const asked = request?.replace(/\s+/g, " ").trim().slice(0, 200) || undefined;
+      // O que o resultado de cada post da página pede para este. Só escolhe o assunto quando ninguém escolheu.
+      const analise = dossie.instagram?.analise;
+      const passo = analise
+        ? proximoPasso({
+            analise,
+            recentes: posts
+              .filter((p) => p.status !== "rejeitado")
+              .map((p) => ({ texto: `${p.title} ${p.hook} ${p.caption}`, gancho: p.hook, format: p.format })),
+            livre: !source && !trendId && !insightId && !chosen.length && !avaliacaoIds?.length && !themeReal && (Boolean(asked) || !highlight),
+            serve: (assunto) => !soldOutMentions(assunto, acabou).length && library.some((m) => mentionsTheme(mediaText(m), assunto)),
+          })
+        : undefined;
+      const sugerido = passo?.assunto;
+      if (sugerido) {
+        const mostra = (m: Doc<"media">) => Number(mentionsTheme(mediaText(m), sugerido.nome));
+        library.sort((a, b) => mostra(b) - mostra(a));
+      }
       const directed = rival
         ? `Contra-ataque a ${rival.name}: eles se destacam com ${rival.formatos[0] ?? rival.forcas[0] ?? "conteúdo frequente"}${rival.pontoFraco ? `; ponto fraco deles: ${rival.pontoFraco}` : ""}. Mostre o que ${business.name} faz melhor, sem citar o concorrente pelo nome`
         : source?.kind === "vera"
@@ -407,6 +425,8 @@ export const generate = internalAction({
           ? `${trend.label}: ${trend.angle}${asked ? ` (pedido do dono: ${asked})` : ""}`
           : insight
             ? `${insight.title}: ${insight.detail}${asked ? ` (pedido do dono: ${asked})` : ""}`
+              : sugerido
+              ? `${sugerido.nome[0].toUpperCase()}${sugerido.nome.slice(1)}${asked ? ` (pedido do dono: ${asked})` : ""}`
             : asked
               ? asked
               : highlight
@@ -450,18 +470,31 @@ export const generate = internalAction({
       });
       if (dossie.fatos.length)
         await ctx.runMutation(internal.runs.log, { runId, line: `Dossiê: ${dossie.fatos.length} fatos (${cut(dossie.fatos[0].texto, 100)})` });
+      if (sugerido) await ctx.runMutation(internal.runs.log, { runId, line: `Assunto escolhido pelos números da página: ${cut(sugerido.dado, 140)}` });
 
       // Analytics real do Instagram (quando houver): os horários que mais engajaram no perfil têm prioridade.
       const social = await ctx.runQuery(internal.instagram.latestInternal, { businessId });
       // Sem volume próprio suficiente, vale a tabela de horários do nicho (convex/lib/postingTimes).
-      const ownHours = preferredHours(social?.byHour);
+      const horaBoa = analise?.achados.find((a) => a.dimensao === "periodo")?.hora;
+      const ownHours = horaBoa === undefined ? preferredHours(social?.byHour) : [horaBoa];
       // F2a (L03): horário de funcionamento (Fatos da casa); nenhuma sugestão com a casa fechada.
       const hours = openingHoursFromFacts(knowledge.filter((k) => k.kind === "fato").map((k) => k.text));
-      const ownData = hasOwnHourData(ownHours, social?.mediaAnalyzed);
+      const ownData = horaBoa !== undefined || hasOwnHourData(ownHours, social?.mediaAnalyzed);
       const slotNow = Date.now();
+      // O dia que rende mais, se for logo, com a casa aberta e ainda sem post (senão tudo sairia no mesmo dia).
+      const diaQueRende = analise?.achados.find((a) => a.dimensao === "dia");
+      const janela = diaQueRende ? nextWeekdayWindow(slotNow, diaDaSemana(diaQueRende.valor)) : null;
+      const diaBom =
+        janela &&
+        janela.start > slotNow &&
+        janela.end - slotNow < 72 * 3600000 &&
+        !occupied.some((o) => o >= janela.start && o <= janela.end) &&
+        fitsOpeningHours(janela.start + (horaBoa ?? 18) * 3600000, hours)
+          ? janela
+          : null;
       // QA N-10: o dono pediu "pra sexta"? O post sai na sexta (o horário bom dentro do dia).
       const askedDay = trend ? null : weekdayInText(asked ?? "");
-      const dayWin = askedDay === null ? null : nextWeekdayWindow(slotNow, askedDay);
+      const dayWin = askedDay !== null ? nextWeekdayWindow(slotNow, askedDay) : trend ? null : diaBom;
       const fromTime = dayWin && dayWin.start - 3600000 > slotNow ? dayWin.start - 3600000 : slotNow;
       const until = trend?.deadline ?? dayWin?.end;
       const nicheSlot = ownData
@@ -487,7 +520,8 @@ export const generate = internalAction({
       });
       const chooser: FormatChooser =
         source?.kind === "contra_ataque" ? "contra_ataque" : source?.kind === "vera" ? "vera" : source?.kind === "nutricao" ? "nutricao" : "dono";
-      const livre = applyFormatChoice(funnel, format, dossie.instagram?.melhorFormato, library.length, chooser);
+      const escolhido = applyFormatChoice(funnel, format, passo?.repetirFormato === false ? undefined : dossie.instagram?.melhorFormato, library.length, chooser);
+      const livre = !format && analise ? varyFormat(escolhido, passo?.formatoCansado, analise.formatos, library.length) : escolhido;
       // Os vídeos do mês acabaram e ninguém pediu um: o post sai em carrossel ou foto.
       const plan = semReel && livre.format === "reel" ? applyFormatChoice(funnel, library.length > 1 ? "carrossel" : "foto", undefined, library.length, chooser) : livre;
       await ctx.runMutation(internal.runs.log, { runId, line: `Formato: ${plan.reason}` });
@@ -535,7 +569,7 @@ ${offersPromptBlock(guardProfileOf(business, knowledge))}
 SÓ PARA DECIDIR, NUNCA PARA ESCREVER: o dossiê, as referências e o playbook abaixo ajudam a escolher formato e ângulo. Nada deles pode aparecer no título, no gancho, na tela, na legenda ou no CTA.
 DOSSIÊ DO NEGÓCIO (dados reais de Instagram, IA, concorrentes, avaliações, tendências e cliques):
 ${dossie.texto || "sem dados ainda"}
-O post vai ao ar ${slotDayText(slot)}. Não use "sextou"/"fim de semana" se não for o dia certo, e não cite outro dia da semana como se fosse hoje ("Domingou", "Sábado pede…"): se o post sair em outro dia, o texto fica errado. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/itens; ${food ? "não chame churrasqueira de chapa nem costela de smash" : "não chame um produto ou serviço pelo nome de outro"}). Regionalismo no máximo uma vez por legenda.
+${passo?.notas.length ? `O QUE OS NÚMEROS DESTA PÁGINA PEDEM NESTE POST (o pedido do dono e a FICHA mandam se disserem outra coisa):\n${passo.notas.map((n) => `- ${n}`).join("\n")}\n` : ""}O post vai ao ar ${slotDayText(slot)}. Não use "sextou"/"fim de semana" se não for o dia certo, e não cite outro dia da semana como se fosse hoje ("Domingou", "Sábado pede…"): se o post sair em outro dia, o texto fica errado. NÃO prometa nada que hoje é reclamação dos clientes (pontos fracos atuais: ${gaps.join("; ") || "nenhum"}); ex.: se entrega é problema, não fale em rapidez. O texto na tela de cada take precisa corresponder ao que aparece naquela mídia (use descrição/tags/itens; ${food ? "não chame churrasqueira de chapa nem costela de smash" : "não chame um produto ou serviço pelo nome de outro"}). Regionalismo no máximo uma vez por legenda.
 A FICHA DE FATOS, no fim do pedido, é a ÚNICA fonte do que o post pode afirmar.
 SÓ O QUE APARECE (QA-T5): prato, ingrediente ou detalhe do cardápio/base de conhecimento (tipo de pão, molho, acompanhamento) só entra no gancho, na legenda ou no texto da tela se a descrição, as tags ou os itens de alguma mídia USADA nos takes mostrarem aquilo; o que o dono escreveu no brief${learned ? " ou contou da marca" : ""} pode ser citado. Nada de "pão brioche da casa" se nenhuma foto do post mostra o pão.
 ${(() => {
@@ -558,7 +592,8 @@ ${(() => {
     // Post nosso já publicado de verdade no Instagram: o histórico simulado da demo não entra mais.
     { accountReal: posts.some((p) => !!p.igBasic || p.metrics?.source === "instagram") },
   );
-  return ls.length
+  // Com o resultado post a post no dossiê, a média por formato daqui só repetiria (ou contradiria) aquela conta.
+  return ls.length && !(analise?.basta && itemsSource === "instagram")
     ? `${itemsSource === "simulado" ? "TENDÊNCIAS DO HISTÓRICO SIMULADO DA DEMO (não são dados reais; use só como palpite e nunca cite os números)" : "O QUE JÁ FUNCIONOU NESTE PERFIL (dados reais do Instagram; use para decidir formato, áudio, gancho e horário)"}:\n${ls.map((l) => `- ${l.text} (${liftLabel(l.lift)})`).join("\n")}\n`
     : "";
 })()}${playbookBlock(playbook)}
@@ -596,6 +631,7 @@ Referência de concorrentes (para se diferenciar, não copiar): ${competitors.ma
                     qualidade: m.quality,
                     ...(m.qualityIssues?.length ? { problemas: m.qualityIssues } : {}),
                     ...(originForNina(m) ? { origem: originForNina(m) } : {}),
+                    ...(m.rosto ? { gente: true } : {}),
                     usos: m.usageCount ?? 0,
                     usadaHaDias: daysSinceUse(m, now),
                     ...rotationHints(m, use, rootOf),
@@ -663,7 +699,17 @@ Cada mídia da biblioteca também é um fato, com id M mais o número dela (M0, 
       if (!script) script = fallbackScript(brief, library, business, plan);
       script.format = plan.format;
       // O dado que motivou: sempre um fato do dossiê (índice validado), nunca número livre do modelo.
-      const fato = pickFato(dossie, script.dadoIndice, preferFonte);
+      // Fato sobre um assunto, dia ou jeito que este post não tem não serve de motivo.
+      const capa = library[script.takes[0]?.media];
+      const assuntosDaPagina = dossie.fatos.flatMap((f) => (f.sobre?.dimensao === "assunto" ? [f.sobre.valor] : []));
+      const deste = medirPost(
+        { id: "", at: slot, format: script.format, reacoes: 0, legenda: script.caption, gancho: script.hook, titulo: script.title, ...(capa?.rosto === undefined ? {} : { gente: capa.rosto !== null }) },
+        [...assuntosDaPagina, ...(sugerido ? [sugerido.nome] : [])],
+      );
+      const fato: Fato | null =
+        sugerido && combina({ dimensao: "assunto", valor: sugerido.nome }, deste)
+          ? { texto: sugerido.dado, meta: "engajamento", fonte: "instagram" }
+          : pickFato(dossie, script.dadoIndice, preferFonte, deste);
       const metaAfetada = METAS.includes(script.metaAfetada as Meta) ? script.metaAfetada! : (fato?.meta ?? "engajamento");
       // O índice do fato é interno: "O dado [5] mostra que…" e "[0, 1]" não vão para o dono.
       const porque = capRatios(stripFactRefs(script.rationale, dossie.fatos));

@@ -70,6 +70,7 @@ export async function dossieInput(ctx: QueryCtx, businessId: Id<"businesses">, n
           byFormat: latest.byFormat,
           byHour: latest.byHour,
           topMedia: latest.topMedia,
+          conteudo: latest.conteudo,
         }
       : null,
     followersHistory: snapshots.slice(1).map((s) => ({ at: s.at, followers: s.followers })),

@@ -444,6 +444,9 @@ export function ordenarEstilos(c: Contexto): Array<{ estilo: Estilo; motivo: str
   if (/salao|beleza|estetic|cabel|unha|spa|barbe|moda|joia|flor|clinic/.test(nicho)) soma("revista", 2, "negócio de beleza e cuidado pede página limpa, com a foto em destaque");
   if (/hamburg|lanch|pizz|acai|pastel|delivery|food/.test(nicho)) soma("cartaz", 1, "lanche combina com letra grande e cor forte");
   if (/cafe|padaria|confeit|doce|bistro|vinho|restaurante/.test(nicho)) soma("revista", 1, "a casa combina com cara de revista");
+  if (/artesan|presente|papelaria|atelie|brecho|festa|infantil|brinquedo|floricultura/.test(nicho)) soma("colagem", 1.5, "trabalho feito à mão combina com papel, fita e recorte");
+  if (/loja|cosmetic|eletron|celular|otica|calcad|farmac|joia|suplement/.test(nicho)) soma("vitrine", 1.5, "o produto sozinho na tela vende melhor do que misturado");
+  if (/hamburg|pizz|barbe|sorvet|boteco|\bbar\b|lanch|padaria/.test(nicho)) soma("retro", 1, "a casa combina com cara de letreiro pintado");
   if (c.objetivo === "venda") soma("cartaz", 1, "o objetivo é vender, e o recado precisa ser lido em um segundo");
   if (c.objetivo === "alcance") soma("bastidor", 0.6, "");
   if (/bastidor|cozinha|prepar|equipe|por dentro|chapeiro|feito na hora|como (a gente )?faz/.test(t)) soma("bastidor", 2, "o assunto é o preparo, e isso pede cara de documentário");

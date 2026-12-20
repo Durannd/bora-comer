@@ -176,6 +176,8 @@ function faixaLivre(c: CenaArte): { onde: "cima" | "baixo"; sobra: number } {
 }
 /** O texto entra por cima da foto só quando há onde: assunto grande demais pede texto fora dela. */
 const cabeNaFoto = (c: CenaArte, minimo = 0.2) => faixaLivre(c).sobra >= (c.texto.length > 46 ? minimo + 0.1 : minimo);
+/** Teto da altura do texto em cima da foto: até onde o assunto começa, sem subir nele. */
+const ateOAssunto = (c: CenaArte, teto: number) => (c.video || !c.foco ? teto : Math.min(teto, Math.max(c.texto.length > 46 ? 0.2 : 0.15, faixaLivre(c).sobra - 0.09)));
 /** Desenhos com o texto em cima da foto escurecida. */
 const ESCUROS = new Set<string>(["manchete", "cheia", "detalhe", "filme"]);
 
@@ -206,7 +208,7 @@ function escolherMiolo(e: EntradaArte, receita: Receita, i: number, usados: stri
     if (x === anterior) return false;
     if (e.tom === "claro" && ESCUROS.has(x)) return false;
     // Recorte muito fechado só em foto, com o assunto medido.
-    if (x === "detalhe") return !c.video && Boolean(c.perto || (c.foco && c.foco.w * c.foco.h < 0.3)) && n <= 46;
+    if (x === "detalhe") return !c.video && Boolean(c.perto) && n <= 46;
     if (x === "tira") return !c.video && Boolean(c.foco) && n <= 75;
     // A ponte divide a foto entre este slide e o anterior, que precisa ter lugar na borda.
     if (x === "ponte") return !c.video && !repetida && anterior === "palavra" && anteriorRepetida;
@@ -214,7 +216,7 @@ function escolherMiolo(e: EntradaArte, receita: Receita, i: number, usados: stri
     if (x === "lateral") return n > 0 && n <= 22;
     if (x === "cheia") return !n || cabeNaFoto(c);
     if (x === "legenda") return n <= 60 && cabeNaFoto(c, 0.14);
-    if (x === "coluna") return n <= 75;
+    if (x === "coluna") return n <= 75 && (e.estilo === "cartaz" || n >= 26);
     return true;
   };
   // A ponte é o truque mais marcante: dois carrosséis em três, senão toda casa tem a mesma.
@@ -301,6 +303,7 @@ function ferramentas(f: Par, p: Paleta, e: Pick<EntradaArte, "estilo" | "aspecto
     f,
     p,
     K,
+    E,
     estilo: e.estilo,
     foto,
     forma,
@@ -335,7 +338,7 @@ const DESENHOS: Record<Capa | Miolo, (t: Ferramentas, x: Ctx) => Camada[]> = {
   manchete: (t, { c }) => {
     const { onde } = faixaLivre(c);
     const centro = t.estilo === "cinema";
-    const z = t.zona(c.texto, 1 - M * 2, { max: 0.17, teto: 0.36 });
+    const z = t.zona(c.texto, 1 - M * 2, { max: 0.17, teto: ateOAssunto(c, 0.36) });
     const y = onde === "baixo" ? 0.885 - z.h : 0.085;
     return [
       t.foto(c, { x: 0, y: 0, w: 1, h: 1 }, "inteiro"),
@@ -398,7 +401,7 @@ const DESENHOS: Record<Capa | Miolo, (t: Ferramentas, x: Ctx) => Camada[]> = {
   tarja: (t, { c }) => {
     const { onde } = faixaLivre(c);
     const cartaz = t.estilo === "cartaz";
-    const z = t.zona(c.texto, 0.82, { max: cartaz ? 0.2 : 0.145, teto: 0.4, alta: cartaz });
+    const z = t.zona(c.texto, 0.82, { max: cartaz ? 0.2 : 0.145, teto: ateOAssunto(c, 0.4), alta: cartaz });
     const y = onde === "baixo" ? 0.885 - z.h : 0.09;
     const fundo = cartaz ? t.p.fundo2 : "#0d0c0b";
     return [
@@ -525,7 +528,7 @@ const DESENHOS: Record<Capa | Miolo, (t: Ferramentas, x: Ctx) => Camada[]> = {
   cheia: (t, { c }) => {
     const { onde } = faixaLivre(c);
     const centro = t.estilo === "cinema";
-    const z = t.zona(c.texto, 0.82, { max: 0.12, teto: 0.26 });
+    const z = t.zona(c.texto, 0.82, { max: 0.12, teto: ateOAssunto(c, 0.26) });
     return [
       t.foto(c, { x: 0, y: 0, w: 1, h: 1 }, "inteiro"),
       ...(onde === "baixo" ? t.degrade("cima", 0.14, 0.8) : []),
@@ -589,7 +592,7 @@ const DESENHOS: Record<Capa | Miolo, (t: Ferramentas, x: Ctx) => Camada[]> = {
     const cor = t.estilo === "cartaz";
     const [fundo, tinta] = cor ? [t.p.fundo2, t.p.tinta2] : [t.p.fundo, t.p.tinta];
     // Cartaz cresce por linha e cabe na metade; letra de revista pede coluna mais larga.
-    const corte = cor ? 0.5 : 0.44;
+    const corte = t.E > 1.1 ? 0.36 : cor ? 0.5 : 0.44;
     const x = lado ? M : corte + 0.04;
     const w = 0.96 - corte - M;
     return [
@@ -611,7 +614,7 @@ const DESENHOS: Record<Capa | Miolo, (t: Ferramentas, x: Ctx) => Camada[]> = {
       t.forma({ x: 0, y: 0, w: 1, h: 1 }, t.p.fundo2, { textura: "grao", semente }),
       t.foto(c, { x: lado ? w + 0.07 : 0, y: 0, w: 1 - w - 0.07, h: 1 }, "medio"),
       // Girada: a largura da caixa corre na vertical.
-      t.texto("corpo", c.texto, { x: x + w / 2 - 0.45 / t.K, y: 0.5 - (w * t.K) / 2, w: 0.9 / t.K, h: w * t.K }, t.f.titulo, t.p.tinta2, { max: 0.42, linha: 1, alta: true, cartaz: true, ancora: "meio", align: "center", camada: { rotation: 270 } }),
+      t.texto("corpo", c.texto, { x: x + w / 2 - 0.42 / t.K, y: 0.52 - (w * t.K) / 2, w: 0.84 / t.K, h: w * t.K }, t.f.titulo, t.p.tinta2, { max: 0.42, linha: 1, alta: true, cartaz: true, ancora: "meio", align: "center", camada: { rotation: 270 } }),
       { topo: lado ? CLARO : t.p.tinta2 },
       ...(lado ? t.degrade("cima", 0.14, 0.7) : []),
     ];
@@ -619,7 +622,7 @@ const DESENHOS: Record<Capa | Miolo, (t: Ferramentas, x: Ctx) => Camada[]> = {
   // Legenda de documentário: cada linha na sua tarja, direto na foto.
   legenda: (t, { c, lado }) => {
     const { onde } = faixaLivre(c);
-    const z = t.zona(c.texto, 0.8, { max: t.estilo === "cartaz" ? 0.15 : 0.115, teto: 0.3 });
+    const z = t.zona(c.texto, 0.8, { max: t.estilo === "cartaz" ? 0.15 : 0.115, teto: ateOAssunto(c, 0.3) });
     const branca = lado && t.estilo === "bastidor";
     const [fundo, tinta] = branca ? [CLARO, "#14100d"] : t.estilo === "cartaz" ? [t.p.fundo2, t.p.tinta2] : ["#0d0c0b", CLARO];
     return [
@@ -825,7 +828,7 @@ const FECHOS: Record<Estilo, (t: Ferramentas, x: Ctx, cta: string) => Camada[]> 
     ];
   },
   vitrine: (t, x, cta) => {
-    const d = 0.62;
+    const d = Math.min(0.86, 0.5 / t.K);
     const z = t.zona(cta, 0.7, { max: 0.1, teto: 0.2 });
     const h = z.h + 0.075;
     return [
@@ -839,16 +842,18 @@ const FECHOS: Record<Estilo, (t: Ferramentas, x: Ctx, cta: string) => Camada[]> 
     ];
   },
   retro: (t, x, cta) => {
-    const d = 0.9;
-    const y = 0.07;
+    // O selo cabe acima da assinatura em qualquer formato, no meio do que sobra.
+    const d = Math.min(0.9, 0.77 / t.K);
+    const y = (0.86 - t.q(d)) / 2;
+    const e = d / 0.9;
     return [
       { fundo: t.p.fundo2 },
       t.desenho("raios", { x: -0.25, y: y + t.q(d) / 2 - 0.8, w: 1.5, h: 1.6 }, misturar(t.p.fundo2, t.p.tinta2, 0.12), { semente: x.semente }),
       t.forma({ x: 0, y: 0, w: 1, h: 1 }, t.p.fundo2, { textura: "grao", opacity: 0.05 }),
       t.desenho("flor", { x: 0.5 - d / 2, y, w: d, h: t.q(d) }, t.p.fundo, { semente: x.semente, sombra: { x: 0.01, y: 0.012, cor: misturar(t.p.fundo2, "#1a0c06", 0.6) } }),
-      t.desenho("circulo", { x: 0.5 - 0.375, y: y + t.q(0.075), w: 0.75, h: t.q(0.75) }, t.p.fundo, { borda: { cor: t.p.destaque, w: 0.005 } }),
-      ...(x.marca ? [t.texto("assinatura", x.marca, { x: 0.5 - 0.365, y: y + t.q(0.085), w: 0.73, h: t.q(0.73) }, t.f.corpo, t.p.tinta, { max: 0.026, camada: { anel: true } })] : []),
-      t.texto("cta", cta, { x: 0.5 - 0.26, y: y + t.q(0.25), w: 0.52, h: t.q(0.4) }, t.f.titulo, t.p.tinta, { max: 0.13, linha: 1.04, align: "center", ancora: "meio" }),
+      t.desenho("circulo", { x: 0.5 - 0.375 * e, y: y + t.q(0.075 * e), w: 0.75 * e, h: t.q(0.75 * e) }, t.p.fundo, { borda: { cor: t.p.destaque, w: 0.005 } }),
+      ...(x.marca ? [t.texto("assinatura", x.marca, { x: 0.5 - 0.365 * e, y: y + t.q(0.085 * e), w: 0.73 * e, h: t.q(0.73 * e) }, t.f.corpo, t.p.tinta, { max: 0.026, camada: { anel: true } })] : []),
+      t.texto("cta", cta, { x: 0.5 - 0.26 * e, y: y + t.q(0.25 * e), w: 0.52 * e, h: t.q(0.4 * e) }, t.f.titulo, t.p.tinta, { max: 0.13, linha: 1.04, align: "center", ancora: "meio" }),
       ...rodape(t, x, t.p.tinta2, t.p.fundo2, true),
     ];
   },

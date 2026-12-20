@@ -50,10 +50,11 @@ export function corDeDestaque(fundo: string, tinta: string, marca?: string | nul
   const [h, s, l] = hsl(m);
   const alvo = escuro(fundo) ? "#ffffff" : NANQUIM;
   // No escuro a cor da casa acende no próprio matiz: clareada com branco, verde vira cinza.
-  const acesa = s > 0.15 ? deHsl(h, Math.max(0.72, s), Math.max(l, 0.6)) : m;
+  const acesa = s > 0.15 ? deHsl(h, Math.max(0.58, Math.min(s, 0.85)), Math.max(l, 0.64)) : m;
   const opcoes = escuro(fundo)
     ? // Fundo escuro ou da cor da casa: a casa clareada, um dourado quente, um tom vizinho.
-      [acesa, "#ffc845", "#ffdf8e", deHsl(h + 40, Math.max(0.7, s), 0.72), "#ffe9c4"]
+      // Em cima da própria cor da casa, o tom vizinho some ou vira neon: dourado primeiro.
+      [...(distancia(fundo, m) < 160 && s > 0.15 ? ["#ffc845", "#ffdf8e", acesa] : [acesa, "#ffc845", "#ffdf8e"]), deHsl(h + 40, Math.max(0.7, s), 0.72), "#ffe9c4"]
     : // Amarelo escurecido vira oliva: casa amarela destaca em vermelho no papel claro.
       [m, ...(h > 36 && h < 80 ? [] : [deHsl(h, Math.max(0.75, s), 0.34)]), "#b3261e", "#1c5d46"];
   for (const c of opcoes) {
@@ -176,7 +177,7 @@ export function destacarFrases(frases: FraseParaDestaque[], o: { estilo: Estilo;
     if (!c || !entra) return undefined;
     let modo: ModoRealce = c.tipo === "preco" ? (jeitos.includes("placa") ? "placa" : jeitos.includes("marca") ? "marca" : "cor") : f.papel === "fecho" ? segundo : principal;
     // Contorno só aguenta letra enorme; volta à mão em cima de foto ou em trecho comprido vira sujeira.
-    if (modo === "contorno" && !f.cartaz) modo = "cor";
+    if (modo === "contorno" && (!f.cartaz || /\d/.test(c.trecho))) modo = f.cartaz ? "placa" : "cor";
     if (modo === "circula" && (f.foto || c.trecho.length > 12)) modo = jeitos.includes("marca") ? "marca" : "sublinha";
     if (modo === "enfase" && /\d/.test(c.trecho)) modo = "cor";
     return realcesValidos(f.texto, [{ trecho: c.trecho, modo }]);

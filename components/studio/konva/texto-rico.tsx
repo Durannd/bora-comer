@@ -15,7 +15,7 @@ const estiloDe = (l: Letra) => `${l.italico ? "italic " : ""}${l.peso}`;
 /** Só a linha da letra. Desenha grosso e apaga o miolo: fonte variável não mostra as emendas por dentro. */
 function contornoDe(t: Trecho, cor: string): { canvas: HTMLCanvasElement; m: number; k: number } | null {
   const k = 1.5;
-  const esp = Math.max(2.4, t.px * 0.026);
+  const esp = Math.max(3, t.px * 0.036);
   const m = Math.ceil(esp * 2 + t.px * 0.3);
   const canvas = document.createElement("canvas");
   canvas.width = Math.ceil((t.w - t.folga * 2 + m * 2) * k);

@@ -216,8 +216,12 @@ export function allThemes(kit: BrandKit | null | undefined): CarouselTheme[] {
   return [...ready, ...saved];
 }
 
-/** Identidade que vale nos posts: confirmada pelo dono e com cores. Sugestão ainda não revisada não muda nada. */
-export const kitActive = (kit: BrandKit | null | undefined): kit is BrandKit => Boolean(kit?.confirmed && kit.colors?.primary);
+/** Sugestão tirada do material da própria casa: já vale nos posts até o dono dizer "não gostei". */
+const AUTO_SOURCES = new Set(["instagram", "site", "material"]);
+
+/** Identidade que vale nos posts: confirmada pelo dono ou sugerida do material da casa, e com cores. */
+export const kitActive = (kit: BrandKit | null | undefined): kit is BrandKit =>
+  Boolean(kit?.colors?.primary && (kit.confirmed || AUTO_SOURCES.has(kit.source ?? "")));
 
 /** Tema padrão da casa (o escolhido ou o primeiro pronto), ou nada sem identidade confirmada. */
 export function defaultTheme(kit: BrandKit | null | undefined): CarouselTheme | undefined {
@@ -549,7 +553,7 @@ export function identitySummary(kit: BrandKit | null | undefined) {
     montada: true,
     // QA2-L N-03: o que está aqui é o SALVO agora (inclui mudanças confirmadas no chat há pouco).
     atencao: "valores salvos agora, já com as mudanças confirmadas pelo dono nesta conversa; responda por eles, nunca diga que uma mudança confirmada não valeu",
-    situacao: kit.confirmed ? "confirmada (vale nos posts)" : "sugestão ainda não confirmada (não vale nos posts)",
+    situacao: kit.confirmed ? "confirmada (vale nos posts)" : kitActive(kit) ? "sugestão tirada do material da casa (já vale nos posts até o dono dizer que não gostou)" : "sugestão ainda não confirmada (não vale nos posts)",
     logo: Boolean(kit.logoUrl),
     // Nome primeiro (o dono não fala em hex); o código vai junto para quem precisar.
     cores: {
@@ -728,5 +732,5 @@ const FROM_SOURCE: Record<SuggestSource, string> = { instagram: "do seu Instagra
 export function suggestionNotice(colors: Pick<BrandColors, "primary" | "secondary"> | undefined, source: SuggestSource): string {
   const names = [...new Set([colors?.primary, colors?.secondary].filter((c): c is string => isHex(c)).map(colorNamePt))];
   const what = names.length ? `: ${names.join(" e ")}` : "";
-  return `Peguei as cores da sua marca ${FROM_SOURCE[source]}${what}. Posso usar nos seus posts?`;
+  return `Peguei as cores da sua marca ${FROM_SOURCE[source]}${what} e já estou usando nos seus posts. Ficou bom?`;
 }

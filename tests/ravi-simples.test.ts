@@ -416,6 +416,7 @@ describe("[Pode]", () => {
 describe("[Quero mudar]", () => {
   it("pergunta, a resposta edita aquele post e ele volta com os mesmos botões", async () => {
     const { t, ids } = await setup();
+    await comCores(t, ids);
     const id = await addPost(t, ids);
     const w = mockWorld([
       () => [call("editar_legenda", { post_id: id, legenda: "Bolsa azul, feita à mão com calma." })],
@@ -470,7 +471,11 @@ const maybeAsk = async (t: T, ids: Ids, afterPhoto = false) => {
 
 describe("conhecer a marca (puro)", () => {
   const DAY = 86400000;
-  const base = { now: TUESDAY, learned: [], kit: null, niche: "bolsas de crochê" };
+  // Cores já sugeridas (do Instagram): a pergunta das cores não entra.
+  const base = { now: TUESDAY, learned: [], kit: { colors: { primary: "#7A3E9D" } }, niche: "bolsas de crochê" };
+  it("sem cores, a primeira pergunta é a das cores", () => {
+    expect(nextQuestion({ ...base, kit: null })?.topic).toBe("cores");
+  });
   it("uma por conversa, duas por semana, sem repetir assunto nem perguntar o que já sabe", () => {
     const first = nextQuestion({ ...base, afterPhoto: true })!;
     expect(first).toEqual({ topic: "especial", text: "Gostei dessa foto. É você que faz?" });
@@ -508,9 +513,14 @@ describe("conhecer a marca (puro)", () => {
   });
 });
 
+/** Cores já sugeridas pelo Instagram: as perguntas seguem para o resto da marca. */
+const comCores = (t: Awaited<ReturnType<typeof setup>>["t"], ids: Awaited<ReturnType<typeof setup>>["ids"]) =>
+  t.run((ctx) => ctx.db.patch(ids.business, { brandKit: { colors: { primary: "#7A3E9D" }, source: "instagram", updatedAt: 1 } }));
+
 describe("conhecer a marca (conversa)", () => {
   it("depois do Pode pergunta uma coisa; a resposta é guardada e chega ao prompt do post", async () => {
     const { t, ids } = await setup();
+    await comCores(t, ids);
     const id = await addPost(t, ids);
     const w = mockWorld([
       () => [call("lembrar_preferencia", { texto: "É ela mesma que faz as bolsas, uma por uma", assunto: "especial" })],
@@ -532,6 +542,7 @@ describe("conhecer a marca (conversa)", () => {
 
   it("não pergunta com post esperando o OK, com edição aberta, na demo, nem duas vezes seguidas", async () => {
     const { t, ids } = await setup();
+    await comCores(t, ids);
     mockWorld();
     const id = await addPost(t, ids);
     expect(await maybeAsk(t, ids)).toBeNull();

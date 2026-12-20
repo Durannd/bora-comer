@@ -5,8 +5,8 @@ import { corta } from "./text";
 import { wrapUntrusted } from "./copilot";
 import { isFoodNiche } from "./niche";
 
-/** Na ordem do que mais melhora o post. */
-export const BRAND_TOPICS = ["especial", "clientes", "jeito", "cores", "nunca", "historia"] as const;
+/** Na ordem do que mais melhora o post (cores primeiro: a resposta vira as cores dos posts sem trabalho). */
+export const BRAND_TOPICS = ["cores", "especial", "clientes", "jeito", "nunca", "historia"] as const;
 export type BrandTopic = (typeof BRAND_TOPICS)[number];
 export const isBrandTopic = (s: unknown): s is BrandTopic => (BRAND_TOPICS as readonly unknown[]).includes(s);
 

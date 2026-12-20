@@ -1793,7 +1793,7 @@ export const sendBrandChoice = internalAction({
       kind: "buttons",
       body: text,
       buttons: [
-        { id: replyId({ kind: "marca_usar", businessId }), title: "Pode usar" },
+        { id: replyId({ kind: "marca_usar", businessId }), title: "Ficou bom" },
         { id: replyId({ kind: "marca_nao", businessId }), title: "Não gostei" },
       ],
     };

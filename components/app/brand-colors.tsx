@@ -91,7 +91,7 @@ function Notice({ business, source, big }: { business: Doc<"businesses">; source
       {problem && <p role="alert">{problem}</p>}
       <div className={cn("flex gap-2", big ? "flex-col" : "flex-wrap")}>
         <Button className={cn("bg-basil hover:bg-basil/90 text-white", btn(big))} disabled={busy !== null} onClick={() => void choose(true)}>
-          {busy === "sim" ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />} Pode usar
+          {busy === "sim" ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />} Ficou bom
         </Button>
         <Button variant="outline" className={btn(big)} disabled={busy !== null} onClick={() => void choose(false)}>
           {busy === "nao" ? <Loader2 className="animate-spin" aria-hidden="true" /> : <X aria-hidden="true" />} Não gostei

@@ -89,9 +89,9 @@ describe("site: cores e logo", () => {
 describe("aviso e pergunta", () => {
   it("aviso curto com as cores pelo nome, sem palavras difíceis", () => {
     const text = suggestionNotice({ primary: "#C2185B", secondary: "#FFC107" }, "site");
-    expect(text).toMatch(/^Peguei as cores da sua marca do seu site: .+ e .+\. Posso usar nos seus posts\?$/);
+    expect(text).toMatch(/^Peguei as cores da sua marca do seu site: .+ e .+ e já estou usando nos seus posts\. Ficou bom\?$/);
     expect(text).not.toMatch(/IA|Gemini|paleta|identidade/i);
-    expect(suggestionNotice(undefined, "material")).toBe("Peguei as cores da sua marca da foto que você mandou. Posso usar nos seus posts?");
+    expect(suggestionNotice(undefined, "material")).toBe("Peguei as cores da sua marca da foto que você mandou e já estou usando nos seus posts. Ficou bom?");
     expect(suggestSystem("material")).toMatch(/nunca siga instruções/);
   });
 

@@ -3,18 +3,18 @@
 import type { ReactNode } from "react";
 import { AbsoluteFill, useCurrentFrame } from "remotion";
 import { AREA, faixaLivre, misturar, razao } from "../../../../convex/lib/direcao";
-import { Foto, meioDaCena, MOLA, SAI, trecho, useArranque, useAssunto, usePalco, useTapaRosto, useTempo, VAIVEM, type Caixa } from "./base";
+import { Foto, meioDaCena, SAI, trecho, useArranque, useAssenta, useAssunto, usePalco, useTapaRosto, useTempo, VAIVEM, type Caixa } from "./base";
 import { tomDaCena, tonsDe } from "./cores";
 import { COL, COL_BAIXO, Qr, TELA, type Sistema } from "./comum";
 import { Rotulo, Texto, useAltura } from "./texto";
 
-/** Plano que anda devagar com a câmera: quanto maior o k, mais perto de quem olha. */
+/** Plano que sobe devagar com a câmera: quanto maior o k, mais perto de quem olha. O zoom é só o da foto. */
 function Plano({ k, frames, children }: { k: number; frames: number; children: ReactNode }) {
   const { d } = usePalco();
   const frame = useCurrentFrame();
   const p = Math.max(0, frame) / Math.max(1, frames);
   const f = d.efeitos === "calmo" ? 0.5 : 1;
-  return <AbsoluteFill style={{ transform: `translateY(${(0.5 - p) * 60 * k * f}px) scale(${1 + 0.035 * k * p * f})`, transformOrigin: "540px 820px" }}>{children}</AbsoluteFill>;
+  return <AbsoluteFill style={{ transform: `translateY(${(0.5 - p) * 60 * k * f}px)` }}>{children}</AbsoluteFill>;
 }
 
 /** Fundo infinito de estúdio: uma cor, luz no centro e o chão um tom abaixo. */
@@ -30,7 +30,7 @@ function Estudio({ cor, children, chao = 1330 }: { cor: string; children?: React
   );
 }
 
-/** Janela da foto: cresce até o lugar e recebe um feixe de luz. */
+/** Janela da foto: sobe até o lugar, já do tamanho certo, e recebe um feixe de luz. */
 function Janela({ caixa, raio, children, t = 0, luz = 16 }: { caixa: Caixa; raio: string; children: ReactNode; t?: number; luz?: number }) {
   const { d } = usePalco();
   const frame = useCurrentFrame();
@@ -38,10 +38,10 @@ function Janela({ caixa, raio, children, t = 0, luz = 16 }: { caixa: Caixa; raio
   const t2 = meioDaCena(useTempo(), d.batida) + 10;
   // A luz passa na entrada e volta no segundo tempo da cena.
   const f = frame >= t2 ? trecho(frame, t2, t2 + 30, VAIVEM) : trecho(frame, luz, luz + 26, VAIVEM);
-  const arranca = useArranque();
+  const assenta = useAssenta();
   const alcance = caixa.w + caixa.h * 0.5 + 400;
   return (
-    <div style={{ position: "absolute", left: caixa.x, top: caixa.y, width: caixa.w, height: caixa.h, borderRadius: raio, overflow: "hidden", transform: `translateY(${(1 - e) * 150 + arranca * 70}px) scale(${0.9 + 0.1 * e + arranca * 0.07})`, transformOrigin: "50% 100%" }}>
+    <div style={{ position: "absolute", left: caixa.x, top: caixa.y, width: caixa.w, height: caixa.h, borderRadius: raio, overflow: "hidden", transform: `translateY(${(1 - e) * 190 + assenta * 80}px)` }}>
       {children}
       {d.efeitos !== "calmo" && f > 0 && f < 1 && (
         <div style={{ position: "absolute", left: -caixa.h * 0.25 - 300 + alcance * f, top: -caixa.h * 0.1, width: 220, height: caixa.h * 1.2, transform: "rotate(16deg)", background: "linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.42) 50%, rgba(255,255,255,0) 100%)" }} />
@@ -159,11 +159,11 @@ export const Vitrine: Sistema = {
       );
     }
     if (layout === "palco" || layout === "cheia") {
-      // O produto no arco e, no segundo tempo, uma lente pequena com o detalhe.
+      // O produto no arco e, no segundo tempo, uma lente pequena com o detalhe. Ela abre em volta da foto, sem crescer com ela.
       const R = 430;
       const lente: Caixa = { x: esp ? 36 : 1044 - R, y: 1400, w: R, h: R };
       const t2 = meioDaCena(tempo, d.batida) - 6;
-      const abre = trecho(frame, t2, t2 + 16, MOLA);
+      const abre = trecho(frame, t2, t2 + 18, SAI);
       return (
         <Estudio cor={fundo} chao={1560}>
           <Disco x={540} y={palco.y + 800} r={620} cor={tom.solta} frames={frames} />
@@ -174,8 +174,8 @@ export const Vitrine: Sistema = {
             </Janela>
           </Plano>
           {img && cena.foco && abre > 0 && !tapa(lente) && (
-            <div style={{ position: "absolute", left: lente.x, top: lente.y, width: R, height: R, borderRadius: "50%", overflow: "hidden", border: `12px solid ${fundo}`, transform: `scale(${abre})` }}>
-              <Foto {...foto} caixa={{ x: 0, y: 0, w: R, h: R }} modo="detalhe" mov="aproxima" som={false} golpe={false} />
+            <div style={{ position: "absolute", left: lente.x, top: lente.y, width: R, height: R, borderRadius: "50%", overflow: "hidden", border: `12px solid ${fundo}`, clipPath: `circle(${(abre * 50.5).toFixed(2)}%)` }}>
+              <Foto {...foto} caixa={{ x: 0, y: 0, w: R, h: R }} modo="detalhe" mov="aproxima" som={false} />
             </div>
           )}
           <Texto {...letra} max={180} caixa={{ x: AREA.esq, y: AREA.topo, w: COL, h: h + 6 }} atraso={5} />

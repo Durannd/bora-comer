@@ -3,13 +3,16 @@ import type { ReactNode } from "react";
 import { AbsoluteFill, useCurrentFrame } from "remotion";
 import { AREA, faixaLivre, type Cena } from "../../../../convex/lib/direcao";
 import type { ReelTake } from "../timeline";
-import { Foto, Grao, trecho, useAssunto, usePalco, useTapaRosto, useTempo } from "./base";
+import { Foto, Grao, trecho, useAssunto, useCorteVale, usePalco, useTapaRosto, useTempo, useVivo } from "./base";
 import { Texto, useAltura } from "./texto";
 import { COL, COL_BAIXO, Qr, TELA, type Sistema } from "./comum";
 
 /** Câmera na mão: deriva pequena e irregular, igual no mesmo quadro em qualquer render. */
 function Mao({ children, k = 1 }: { children: ReactNode; k?: number }) {
   const f = useCurrentFrame();
+  const vivo = useVivo();
+  // Na direção nova a mão só balança devagar: o tremido rápido brigava com o zoom.
+  if (vivo) return <AbsoluteFill style={{ transform: `translate(${Math.sin(f * 0.045) * 5 * k}px, ${Math.cos(f * 0.037 + 0.6) * 5 * k}px) rotate(${Math.sin(f * 0.03) * 0.25 * k}deg) scale(1.025)` }}>{children}</AbsoluteFill>;
   const x = (Math.sin(f * 0.11) * 5 + Math.sin(f * 0.29 + 1.3) * 2.4) * k;
   const y = (Math.cos(f * 0.13 + 0.6) * 5 + Math.sin(f * 0.23) * 2.6) * k;
   return <AbsoluteFill style={{ transform: `translate(${x}px, ${y}px) rotate(${Math.sin(f * 0.07) * 0.25 * k}deg) scale(1.025)` }}>{children}</AbsoluteFill>;
@@ -84,7 +87,7 @@ function Tira({ take, cena, frames }: { take: ReelTake; cena: Cena; frames: numb
       {(["inteiro", "medio", "detalhe"] as const).map((modo, k) =>
         abre || frame >= 4 + k * 4 ? (
           <div key={modo} style={{ opacity: d.efeitos === "calmo" || k === vez ? 1 : 0.5 }}>
-            <Foto take={take} caixa={{ x: k * (W + 12), y: 1576, w: W, h: 344 }} foco={cena.foco} modo={modo} mov="aproxima" frames={frames} filtro={CRU} som={false} golpe={false} />
+            <Foto take={take} caixa={{ x: k * (W + 12), y: 1576, w: W, h: 344 }} foco={cena.foco} modo={modo} mov="aproxima" frames={frames} filtro={CRU} som={false} />
             <div style={{ position: "absolute", left: k * (W + 12), top: 1576, width: W, height: 12, background: d.paleta.destaque, transform: `scaleX(${d.efeitos !== "calmo" && k === vez ? 1 : 0})`, transformOrigin: "0 0" }} />
           </div>
         ) : null,
@@ -105,21 +108,23 @@ export const Bastidor: Sistema = {
   Abertura({ texto, take, cena, frames }) {
     const { d, par } = usePalco();
     const frame = useCurrentFrame();
-    // Três cortes secos na mesma foto já no primeiro segundo e meio.
-    const [c1, c2] = d.efeitos ? [7, 15] : [16, 30];
-    const corte = frame < c1 ? 0 : frame < c2 ? 1 : 2;
-    const modo = (["medio", "close", "inteiro"] as const)[take.kind === "image" ? corte : 0];
     const assunto = useAssunto(take, TELA, cena.foco, "medio");
     // Texto sobre a foto só quando a parte de baixo está livre; senão, a faixa separa os dois.
     const tira = Boolean(d.efeitos) && take.kind === "image" && !cena.rosto;
     const faixa = d.efeitos && !tira ? false : d.abertura === 1 || faixaLivre(assunto, 500) !== "baixo";
     const pe = useAltura(texto, par.titulo, { w: COL_BAIXO, h: 480 }, { max: 170, min: 76, linha: 0.98 });
     const topoPe = AREA.base - Math.round(pe) - 54;
+    // Um corte seco na mesma foto no primeiro meio segundo, de perto para longe, no sentido em que a câmera recua.
+    // A direção antiga corta duas vezes.
+    const janela = faixa ? { x: 0, y: 0, w: 1080, h: topoPe + 14 } : TELA;
+    const vale = useCorteVale(take, janela, cena.foco, "inteiro", "close");
+    const corte = d.efeitos ? (d.efeitos === "calmo" || !vale || frame >= 15 ? 2 : 1) : frame < 16 ? 0 : frame < 30 ? 1 : 2;
+    const modo = (["medio", "close", "inteiro"] as const)[take.kind === "image" ? corte : 0];
     const tapa = useTapaRosto(take, faixa ? { x: 0, y: 0, w: 1080, h: topoPe } : TELA, modo);
     return (
       <Bastidor.Fundo>
         <Mao>
-          <Foto take={take} caixa={faixa ? { x: 0, y: 0, w: 1080, h: topoPe + 14 } : TELA} foco={cena.foco} modo={modo} frames={frames} filtro={CRU} som={false} desvio={corte === 1 ? { x: 120, y: 60 } : undefined} golpe={false} />
+          <Foto take={take} caixa={janela} foco={cena.foco} modo={modo} frames={frames} filtro={CRU} som={false} desvio={corte === 1 && !d.efeitos ? { x: 120, y: 60 } : undefined} />
         </Mao>
         {faixa ? (
           <>
@@ -140,15 +145,22 @@ export const Bastidor: Sistema = {
     const frame = useCurrentFrame();
     const p = d.paleta;
     const img = take.kind === "image";
-    const foto = { take, rampa: cena.rampa, foco: cena.foco, frames, from, filtro: CRU, golpe: !img };
+    const foto = { take, rampa: cena.rampa, foco: cena.foco, frames, from, filtro: CRU };
     const folio = `${i + 1}/${total}`;
+    const sentido = useTempo()?.sentido;
     const assunto = useAssunto(take, TELA, cena.foco, "inteiro");
     const pe = useAltura(texto, par.titulo, { w: COL_BAIXO, h: 300 }, { max: 136, min: 60, linha: 1 });
     const topoPe = AREA.base - Math.round(pe) - 54;
     // Corte dentro da cena: do plano geral para o detalhe, sem transição.
     const tapaTela = useTapaRosto(take, TELA, "inteiro");
     const tapaPe = useTapaRosto(take, { x: 0, y: -10, w: 1080, h: topoPe + 30 }, "close");
-    const corte = img && !(d.efeitos && cena.rosto) && frames >= 40 && frame >= Math.round(frames * 0.48);
+    // Um corte só por cena, no sentido da câmera: quem avança fecha na foto, quem recua abre. A 1ª cena não corta,
+    // porque a abertura acabou de cortar a mesma foto.
+    const contato = cena.layout === "contato" && img;
+    const vale = useCorteVale(take, contato ? { x: 0, y: 0, w: 1080, h: texto ? 1280 : 1580 } : { x: 0, y: 0, w: 1080, h: topoPe + 30 }, cena.foco, contato ? "medio" : "inteiro", contato ? "detalhe" : "close");
+    const corta = img && frames >= 40 && (!d.efeitos || (!cena.rosto && vale && i > 0));
+    const depois = frame >= Math.round(frames * 0.48);
+    const corte = corta && (d.efeitos && sentido === -1 ? !depois : depois);
     if (cena.layout === "dupla" && img && !(d.efeitos && cena.rosto))
       return (
         <Bastidor.Fundo>

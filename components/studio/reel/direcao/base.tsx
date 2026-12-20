@@ -4,8 +4,8 @@
 import { Video } from "@remotion/media";
 import { createContext, useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { AbsoluteFill, Easing, Img, interpolate, Sequence, useCurrentFrame, useVideoConfig } from "remotion";
-import { assuntoNaJanela, cabeca, enquadrar, FOCO_PADRAO, recortar, type Cena, type Direcao, type Enquadramento, type Estilo, type Foco, type Medido, type Movimento } from "../../../../convex/lib/direcao";
-import type { Apoio, Entrada } from "../../../../convex/lib/movimento";
+import { assuntoNaJanela, cabeca, enquadrar, FOCO_PADRAO, recortar, type Cena, type Direcao, type Enquadramento, type Estilo, type Foco, type Medido, type Movimento, type Quadro } from "../../../../convex/lib/direcao";
+import { andamento, CAUDA, entre, gesto, type Apoio, type Camera, type Entrada } from "../../../../convex/lib/movimento";
 import type { Realce } from "../../../../convex/lib/realce";
 import { duckVolume, type VoiceWindow } from "../../../../convex/lib/reel";
 import { textureUrl } from "../../looks/textures";
@@ -24,7 +24,7 @@ export const PalcoCtx = createContext<Palco | null>(null);
 export const usePalco = () => useContext(PalcoCtx)!;
 
 /** Tempo e escolhas da cena em volta de um texto. `texto` é a frase da cena: destaque e apoio valem só nela. */
-export type Tempo = { from: number; frames: number; texto: string; destaques?: Realce[]; entrada?: Entrada; apoio?: Apoio; /** O começo do vídeo: tudo já está à vista no quadro 0 e se mexe com força logo em seguida. */ abertura?: boolean };
+export type Tempo = { from: number; frames: number; texto: string; destaques?: Realce[]; entrada?: Entrada; apoio?: Apoio; /** O começo do vídeo: tudo já está à vista no quadro 0 e se mexe com força logo em seguida. */ abertura?: boolean; /** Sentido da câmera nesta cena, em todas as janelas dela (1 avança, -1 recua). */ sentido?: 1 | -1 };
 export const TempoCtx = createContext<Tempo | null>(null);
 export const useTempo = () => useContext(TempoCtx);
 
@@ -73,15 +73,15 @@ function arranque(estilo: Estilo, f: number): number {
       return solta(20);
   }
 }
-/** Força do arranque na foto e na letra, por estilo. */
-const ARRANQUE: Record<Estilo, { foto: number; letra: number; giro: number }> = {
-  revista: { foto: 0.22, letra: 0.07, giro: 0 },
-  cartaz: { foto: 0.3, letra: 0.1, giro: 0 },
-  bastidor: { foto: 0, letra: 0.09, giro: 0 },
-  cinema: { foto: 0.42, letra: -0.1, giro: 0 },
-  colagem: { foto: 0.16, letra: 0.09, giro: -3 },
-  vitrine: { foto: 0.3, letra: 0.08, giro: 0 },
-  retro: { foto: 0.2, letra: 0.12, giro: -4 },
+/** Força do arranque na letra, por estilo. A foto tem o gesto dela (convex/lib/movimento.ts). */
+const ARRANQUE: Record<Estilo, { letra: number; giro: number }> = {
+  revista: { letra: 0.07, giro: 0 },
+  cartaz: { letra: 0.1, giro: 0 },
+  bastidor: { letra: 0.09, giro: 0 },
+  cinema: { letra: -0.1, giro: 0 },
+  colagem: { letra: 0.09, giro: -3 },
+  vitrine: { letra: 0.08, giro: 0 },
+  retro: { letra: 0.12, giro: -4 },
 };
 /** Arranque da abertura para quem desenha peças próprias (0 fora dela). */
 export function useArranque(): number {
@@ -89,6 +89,14 @@ export function useArranque(): number {
   const cena = useTempo();
   const frame = useQuadro();
   return cena?.abertura && d.efeitos && d.efeitos !== "calmo" ? arranque(d.estilo, frame) : 0;
+}
+
+/** Quanto a peça que leva a foto ainda está longe do lugar na abertura: só diminui, quadro a quadro, sem ida e volta. */
+export function useAssenta(): number {
+  const { d } = usePalco();
+  const cena = useTempo();
+  const frame = useCurrentFrame();
+  return cena?.abertura && d.efeitos && d.efeitos !== "calmo" ? Math.exp(-Math.max(0, frame) / 6) : 0;
 }
 
 /** Deriva da letra: chega quase do tamanho final e cresce até ele, num passo diferente do da foto. Nunca passa da caixa. */
@@ -110,8 +118,7 @@ export const meioDaCena = (cena: Tempo | null, batida?: number) => naBatida(Math
 /** Uma cena pronta para o estilo desenhar. */
 export type CenaProps = { take: ReelTake; cena: Cena; i: number; frames: number; from: number; texto: string; voz?: Voz };
 
-/** Quanto a cena anterior continua por baixo enquanto a próxima entra. */
-export const CAUDA = 22;
+export { CAUDA };
 
 // ---------- foto ----------
 
@@ -156,55 +163,39 @@ export type FotoProps = {
   rampa?: boolean;
   /** Direção nova: a foto chega junto com a cena (de baixo, ou abrindo de um lado). */
   entra?: "baixo" | "abre";
-  /** Segundo tempo da câmera no meio da cena. Quem já corta por conta própria desliga. */
-  golpe?: boolean;
-  /** No meio da cena a janela se fecha este tanto em volta da foto, e o papel aparece. */
-  aperta?: number;
 };
 
-/** Câmera da direção nova: anda a cena inteira, dá um segundo passo no meio e se inclina para a saída no fim. */
-function useCamera(mov: Movimento, frames: number, forca: number, golpe: boolean, caixa: Caixa) {
+/** Câmera da direção nova: um gesto só por cena, calculado em convex/lib/movimento.ts. */
+function useCamera(mov: Movimento, frames: number, forca: number, video: boolean) {
   const frame = useCurrentFrame();
   const { d } = usePalco();
   const cena = useTempo();
-  const solta = useArranque();
-  const calmo = d.efeitos === "calmo";
-  const f = Math.max(0, frame);
-  const reto = f / Math.max(1, frames);
-  const p = 0.7 * reto + 0.3 * trecho(f, 0, Math.max(30, frames * 0.8), Easing.out(Easing.cubic));
-  const k = Math.max(forca, 0.1) * (calmo ? 1.2 : 1.35);
-  // Com música casada e bastante movimento, a foto pulsa de leve a cada dois tempos.
-  const pulso = d.efeitos === "forte" && d.batida && cena ? 0.022 * Math.pow(1 - (((cena.from + f) / (3600 / d.batida)) % 1), 5) : 0;
-  const t2 = meioDaCena(cena, d.batida);
-  const lento = d.estilo === "cinema" || d.estilo === "revista";
-  const g = golpe && !calmo && cena && frames >= 54 ? trecho(f, t2, t2 + (lento ? 26 : 12), lento ? VAIVEM : SAI) : 0;
-  const tipo = cena ? Math.floor(cena.from / 7 + d.semente) % 3 : 0;
-  const sai = calmo || !cena ? 0 : trecho(f, frames - 9, frames + 10, Easing.in(Easing.quad));
-  const base = mov === "afasta" ? 1 + k * (1.25 - p) : mov === "desliza" ? 1 + k * (0.6 + 0.8 * p) : mov === "parado" ? 1 + k * 0.8 * p : 1 + k * p;
-  return {
-    // A soma tem teto: aproximar demais transforma o prato em textura.
-    zoom: Math.max(1, Math.min(1.24, base + g * (tipo === 0 ? 0.09 : 0.05) + sai * 0.06) + pulso + ARRANQUE[d.estilo].foto * Math.max(0, solta)),
-    x: (mov === "desliza" ? (p - 0.5) * k * caixa.w : 0) + (tipo === 1 ? g * 0.035 * caixa.w : 0),
-    y: tipo === 2 ? g * 0.035 * caixa.h : 0,
+  const c: Camera = {
+    efeitos: d.efeitos ?? "calmo",
+    movimento: mov,
+    quadros: Math.max(frames, cena?.frames ?? 0),
+    forca,
+    abertura: cena?.abertura,
+    video,
+    sentido: cena?.sentido,
+    deriva: cena ? Math.floor(cena.from / 7 + d.semente) % 3 : 0,
   };
+  return { ...gesto(c), s: andamento(c, frame) };
 }
 
-export function Foto({ take, caixa, foco, modo, mov = "parado", frames, forca = 0.07, filtro = "contrast(1.04) saturate(1.06)", from = 0, som = true, desvio, estilo, rampa, entra, golpe = true, aperta = 0 }: FotoProps) {
+export function Foto({ take, caixa, foco, modo, mov = "parado", frames, forca = 0.07, filtro = "contrast(1.04) saturate(1.06)", from = 0, som = true, desvio, estilo, rampa, entra }: FotoProps) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const { voices, d, medidos } = usePalco();
-  const camera = useCamera(mov, frames, forca, golpe, caixa);
   const video = take.kind === "video";
+  const camera = useCamera(mov, frames, forca, video);
   const dim = useMedidas(video ? undefined : take.src);
   const p = Math.max(0, frame) / Math.max(1, frames);
-  const zoom = d.efeitos ? camera.zoom : mov === "aproxima" ? 1 + forca * p : mov === "afasta" ? 1 + forca * Math.max(0, 1 - p) : mov === "desliza" ? 1 + forca : 1;
-  const passo = d.efeitos ? camera.x : mov === "desliza" ? (p - 0.5) * forca * caixa.w : 0;
+  const zoom = d.efeitos ? entre(camera.zoom, camera.s) : mov === "aproxima" ? 1 + forca * p : mov === "afasta" ? 1 + forca * Math.max(0, 1 - p) : mov === "desliza" ? 1 + forca : 1;
+  const passo = d.efeitos ? entre(camera.x, camera.s) * caixa.w : mov === "desliza" ? (p - 0.5) * forca * caixa.w : 0;
   const chega = entra && d.efeitos && d.efeitos !== "calmo" ? trecho(frame, 0, 18) : 1;
   const chegando: CSSProperties | undefined = chega >= 1 ? undefined : entra === "baixo" ? { transform: `translateY(${(1 - chega) * 220}px)` } : { clipPath: `inset(0px ${((1 - chega) * 70).toFixed(2)}% 0px 0px)` };
-  const cena = useTempo();
-  const fecha = aperta && d.efeitos && d.efeitos !== "calmo" ? aperta * trecho(frame, meioDaCena(cena, d.batida), meioDaCena(cena, d.batida) + 24, VAIVEM) : 0;
-  const apertada: CSSProperties | undefined = fecha > 0 ? { clipPath: `inset(${fecha.toFixed(1)}px)` } : undefined;
-  const moldura: CSSProperties = { position: "absolute", left: caixa.x, top: caixa.y, width: caixa.w, height: caixa.h, overflow: "hidden", background: "#1a1613", ...estilo, ...apertada, ...chegando };
+  const moldura: CSSProperties = { position: "absolute", left: caixa.x, top: caixa.y, width: caixa.w, height: caixa.h, overflow: "hidden", background: "#1a1613", ...estilo, ...chegando };
   if (video) {
     const ini = Math.round(take.start * fps);
     const fim = Math.round(take.end * fps);
@@ -231,9 +222,13 @@ export function Foto({ take, caixa, foco, modo, mov = "parado", frames, forca = 
   }
   if (!dim) return <div style={moldura} />;
   const f = foco ?? FOCO_PADRAO;
-  const puxa = { x: passo + (desvio?.x ?? 0), y: (d.efeitos ? camera.y : 0) + (desvio?.y ?? 0) };
-  const q = d.efeitos ? recortar(dim, caixa, { ...medidos.get(take.src), foco }, modo, zoom, puxa) : { ...enquadrar(dim, caixa, f, modo, zoom, puxa), falta: false };
-  const cheia = q.falta ? recortar(dim, caixa, {}, "inteiro", 1.12 + (zoom - 1) * 0.4) : undefined;
+  const daqui = (z: number, x: number, y: number) => recortar(dim, caixa, { ...medidos.get(take.src), foco }, modo, z, { x: x * caixa.w + (desvio?.x ?? 0), y: y * caixa.h + (desvio?.y ?? 0) });
+  // O recorte é feito só nas duas pontas do gesto, e a foto vai de uma à outra em linha reta: beirada, rosto e
+  // limite de zoom não podem frear nem virar a câmera no meio da cena.
+  const anda = (a: Quadro, b: Quadro): Quadro => ({ x: entre([a.x, b.x], camera.s), y: entre([a.y, b.y], camera.s), w: entre([a.w, b.w], camera.s), h: entre([a.h, b.h], camera.s) });
+  const pontas = d.efeitos ? ([0, 1] as const).map((k) => daqui(camera.zoom[k], camera.x[k], camera.y[k])) : undefined;
+  const q = pontas ? anda(pontas[0], pontas[1]) : enquadrar(dim, caixa, f, modo, zoom, { x: passo + (desvio?.x ?? 0), y: desvio?.y ?? 0 });
+  const cheia = pontas?.some((k) => k.falta) ? recortar(dim, caixa, {}, "inteiro", 1.12 + (zoom - 1) * 0.4) : undefined;
   // Tamanho fixo e escala por transform: o zoom lento fica liso, sem pulo de pixel.
   return (
     <div style={moldura}>
@@ -269,6 +264,15 @@ function VideoRampa({ take, moldura, caixa, ini, frames, filtro, escala, passo }
       </div>
     </div>
   );
+}
+
+/** O corte de escala entre dois enquadramentos da mesma foto é grande o bastante para parecer de propósito? */
+export function useCorteVale(take: ReelTake, caixa: Caixa, foco: Foco | undefined, aberto: Enquadramento, fechado: Enquadramento) {
+  const dim = useMedidas(take.kind === "video" ? undefined : take.src);
+  const { medidos } = usePalco();
+  if (!dim) return false;
+  const largo = (modo: Enquadramento) => recortar(dim, caixa, { ...medidos.get(take.src), foco }, modo).w;
+  return largo(fechado) >= largo(aberto) * 1.22;
 }
 
 /** Retângulo do assunto na tela, para o texto escolher a faixa livre. Sem medida ainda: centro. */

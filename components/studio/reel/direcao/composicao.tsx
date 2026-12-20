@@ -69,16 +69,24 @@ export function DirecaoReel({ props: entrada, direcao: d }: { props: ReelInputPr
   // Ponto de onde as formas abrem: perto do meio, do lado para onde a cena pende.
   const focoDe = (espelho: boolean) => ({ x: espelho ? 440 : 640, y: 900 });
   const saidaPara = (tipo: Saida["tipo"], em: number, espelho: boolean): Saida => ({ tipo, em, espelho, foco: focoDe(espelho) });
+  const comSentido = (s: Saida | undefined, sentido: Saida["sentido"]) => s && { ...s, sentido };
   /** O que entra por cima da cena i (a próxima, ou o fecho), no quadro em que esta termina. */
   const depoisDe = (i: number, frames: number): Saida | undefined => (i + 1 < tl.items.length ? saidaPara(cenaDe(i + 1).transicao, frames, cenaDe(i + 1).espelho) : tl.cta.frames ? saidaPara(fecho, frames, false) : undefined);
-  const tempoDe = (i: number, from: number, frames: number): Tempo => ({ from, frames, texto: takes[i].overlay.trim(), destaques: d.cenas[i]?.destaques, entrada: d.cenas[i]?.entrada, apoio: d.cenas[i]?.apoio });
+  // A transição também é câmera: quem entra ou sai atravessando avança, quem vai para trás da folha nova recua.
+  // A 1ª cena repete a foto da abertura, que recua: segue no mesmo sentido, para a foto não ir e voltar.
+  // Vale para a cena inteira: duas janelas da mesma foto nunca andam uma contra a outra.
+  const sentidoDe = (i: number, from: number): 1 | -1 => {
+    const proxima = depoisDe(i, 0)?.tipo;
+    return (from > 0 && cenaDe(i).transicao === "atravessa") || proxima === "atravessa" ? 1 : proxima === "encaixe" || (i === 0 && dividida) || cenaDe(i).movimento === "afasta" || cenaDe(i).layout === "revela" ? -1 : 1;
+  };
+  const tempoDe = (i: number, from: number, frames: number): Tempo => ({ from, frames, sentido: sentidoDe(i, from), texto: takes[i].overlay.trim(), destaques: d.cenas[i]?.destaques, entrada: d.cenas[i]?.entrada, apoio: d.cenas[i]?.apoio });
   return (
     <PalcoCtx.Provider value={palco}>
       <AbsoluteFill style={{ background: d.paleta.fundo, overflow: "hidden" }}>
         {aberturaFim > 0 && takes[0] && (
           <Sequence from={0} durationInFrames={corteAbertura + CAUDA} premountFor={fps}>
             <TempoCtx.Provider value={{ from: 0, frames: corteAbertura, texto: tl.hook ? tl.hook.line.text.trim() : hook, destaques: d.destaquesGancho, abertura: true }}>
-              <EntradaCena entra={{ tipo: "corte", cor: d.paleta.fundo2, foco: focoDe(false), semente: d.semente }} sai={dividida ? saidaPara(cenaDe(0).transicao, corteAbertura, cenaDe(0).espelho) : depoisDe(0, corteAbertura)}>
+              <EntradaCena entra={{ tipo: "corte", cor: d.paleta.fundo2, foco: focoDe(false), semente: d.semente }} sai={comSentido(dividida ? saidaPara(cenaDe(0).transicao, corteAbertura, cenaDe(0).espelho) : depoisDe(0, corteAbertura), -1)}>
               {tl.hook && props.character ? (
                 <AberturaPersonagem win={tl.hook} character={props.character} take={takes[0]} cena={cenaDe(0)} />
               ) : (
@@ -102,7 +110,7 @@ export function DirecaoReel({ props: entrada, direcao: d }: { props: ReelInputPr
           return (
             <Sequence key={i} from={from} durationInFrames={frames + CAUDA} premountFor={fps}>
               <TempoCtx.Provider value={tempoDe(i, from, frames)}>
-                <EntradaCena entra={{ tipo: from === 0 ? "corte" : cena.transicao, cor: (i + (d.semente % 2)) % 2 ? d.paleta.fundo : d.paleta.fundo2, espelho: cena.espelho, foco: focoDe(cena.espelho), semente: d.semente + i }} sai={depoisDe(i, frames)}>
+                <EntradaCena entra={{ tipo: from === 0 ? "corte" : cena.transicao, cor: (i + (d.semente % 2)) % 2 ? d.paleta.fundo : d.paleta.fundo2, espelho: cena.espelho, foco: focoDe(cena.espelho), semente: d.semente + i }} sai={comSentido(depoisDe(i, frames), sentidoDe(i, from))}>
                   {pip && props.character ? (
                     <CenaPersonagem win={pip} character={props.character} take={takes[i]} cena={cena} frames={frames} from={from} texto={texto} />
                   ) : (
@@ -115,7 +123,7 @@ export function DirecaoReel({ props: entrada, direcao: d }: { props: ReelInputPr
         })}
         {tl.cta.frames > 0 && (
           <Sequence from={tl.cta.from} durationInFrames={tl.cta.frames} premountFor={fps}>
-            <TempoCtx.Provider value={{ from: tl.cta.from, frames: tl.cta.frames, texto: props.cta.trim(), destaques: d.destaquesChamada }}>
+            <TempoCtx.Provider value={{ from: tl.cta.from, frames: tl.cta.frames, texto: props.cta.trim(), destaques: d.destaquesChamada, sentido: fecho === "atravessa" ? 1 : undefined }}>
               <EntradaCena entra={{ tipo: fecho, cor: d.paleta.fundo2, foco: focoDe(false), semente: d.semente + 99 }}>
                 {ctaLine && props.character ? (
                   <FechoPersonagem win={{ ...ctaLine, from: ctaLine.from - tl.cta.from }} character={props.character} cta={props.cta} handle={props.handle} nome={nome} />

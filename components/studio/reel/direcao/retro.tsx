@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { AbsoluteFill, useCurrentFrame } from "remotion";
 import { AREA, misturar, razao, type Paleta } from "../../../../convex/lib/direcao";
 import { QrCode } from "../qr";
-import { Foto, Grao, meioDaCena, MOLA, trecho, useArranque, usePalco, useTapaRosto, useTempo, type Caixa } from "./base";
+import { Foto, Grao, MOLA, trecho, useAssenta, usePalco, useTapaRosto, useTempo, type Caixa } from "./base";
 import { vestir } from "./cores";
 import { COL, COL_BAIXO, type Sistema } from "./comum";
 import { Raios, Selo } from "./formas";
@@ -22,7 +22,7 @@ function Parede({ cor, children, x = 540, y = 1180, raios = true }: { cor: strin
   const frame = useCurrentFrame();
   const { d } = usePalco();
   const claro = razao(cor, "#000000") > 8;
-  const arranca = useArranque();
+  const arranca = useAssenta();
   return (
     <AbsoluteFill style={{ background: cor, overflow: "hidden" }}>
       {raios && <Raios x={x} y={y} giro={frame * (d.efeitos === "calmo" ? 0.08 : 0.34) - arranca * 34} cor={claro ? misturar(cor, "#7a3208", 0.14) : misturar(cor, "#ffffff", 0.1)} />}
@@ -33,19 +33,16 @@ function Parede({ cor, children, x = 540, y = 1180, raios = true }: { cor: strin
   );
 }
 
-/** Foto redonda com aro duplo, que chega girando um pouco e passa do ponto. */
+/** Foto redonda com aro duplo: chega girando, já do tamanho certo, e segue girando bem devagar para o mesmo lado. */
 function Medalhao({ cx, cy, r, aro, fio, t = 0, children }: { cx: number; cy: number; r: number; aro: string; fio: string; t?: number; children: ReactNode }) {
   const frame = useCurrentFrame();
-  const e = trecho(frame, t, t + 16, MOLA);
+  const e = trecho(frame, t, t + 20);
   const R = r + 44;
   const { d } = usePalco();
-  const arranca = useArranque();
-  // No segundo tempo o medalhão dá um pulo curto, como prato girado na mesa.
-  const t2 = meioDaCena(useTempo(), d.batida);
-  const q = (frame - t2) / 18;
-  const pulo = d.efeitos !== "calmo" && q > 0 && q < 1 ? Math.sin(q * Math.PI * 2) * (1 - q) : 0;
+  const assenta = useAssenta();
+  const giro = Math.max(0, frame) * (d.efeitos === "calmo" ? 0.012 : 0.03) - 1.5 - (1 - e) * 24 - assenta * 12;
   return (
-    <div style={{ position: "absolute", left: cx - R, top: cy - R, width: R * 2, height: R * 2, transform: `scale(${0.4 + 0.6 * e + arranca * 0.12 + pulo * 0.035}) rotate(${(1 - e) * -24 - arranca * 16 + pulo * 5}deg)`, opacity: frame >= t ? 1 : 0 }}>
+    <div style={{ position: "absolute", left: cx - R, top: cy - R, width: R * 2, height: R * 2, transform: `translateY(${(1 - e) * 260 + assenta * 50}px) rotate(${giro}deg)`, opacity: frame >= t ? 1 : 0 }}>
       <div style={{ position: "absolute", left: 0, top: 0, width: R * 2, height: R * 2, borderRadius: "50%", background: aro }} />
       <div style={{ position: "absolute", left: 14, top: 14, width: R * 2 - 28, height: R * 2 - 28, borderRadius: "50%", background: fio }} />
       <div style={{ position: "absolute", left: 22, top: 22, width: R * 2 - 44, height: R * 2 - 44, borderRadius: "50%", background: aro }} />
@@ -70,7 +67,8 @@ function Arcos({ x, y, cores, t = 0, base = 420, passo = 92 }: { x: number; y: n
 /** Placa esmaltada: fio por dentro e cantos redondos; com `luzes`, as lâmpadas correm em volta como letreiro. */
 function Placa({ caixa, fundo, fio, children, t = 0, luzes }: { caixa: Caixa; fundo: string; fio: string; children?: ReactNode; t?: number; luzes?: string }) {
   const frame = useCurrentFrame();
-  const e = trecho(frame, t, t + 15, MOLA);
+  // Só o letreiro de lâmpadas, que não leva foto, chega crescendo e passa do ponto.
+  const e = trecho(frame, t, t + 15, luzes ? MOLA : undefined);
   const lampadas: ReactNode[] = [];
   if (luzes) {
     const m = 30;
@@ -85,7 +83,7 @@ function Placa({ caixa, fundo, fio, children, t = 0, luzes }: { caixa: Caixa; fu
     for (let i = ny - 1; i >= 1; i--) ponto(m, m + ((caixa.h - m * 2) * i) / ny);
   }
   return (
-    <div style={{ position: "absolute", left: caixa.x, top: caixa.y, width: caixa.w, height: caixa.h, transform: `scale(${0.82 + 0.18 * e}) rotate(${(1 - e) * -4}deg)`, opacity: frame >= t ? 1 : 0 }}>
+    <div style={{ position: "absolute", left: caixa.x, top: caixa.y, width: caixa.w, height: caixa.h, transform: `${luzes ? `scale(${0.82 + 0.18 * e})` : `translateY(${(1 - e) * 200}px)`} rotate(${(1 - e) * -4}deg)`, opacity: frame >= t ? 1 : 0 }}>
       <div style={{ position: "absolute", left: 0, top: 0, width: caixa.w, height: caixa.h, borderRadius: 64, background: fundo }} />
       {luzes ? lampadas : <div style={{ position: "absolute", left: 20, top: 20, width: caixa.w - 52, height: caixa.h - 52, borderRadius: 46, border: `6px solid ${fio}` }} />}
       {children}

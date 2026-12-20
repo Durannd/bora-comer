@@ -247,15 +247,33 @@ const NANQUIM = "#14100d";
 /** Paleta do estilo a partir da cor da marca, sempre com contraste AA (4,5) nos três pares de texto. */
 export function paletaDe(estilo: Estilo, marca?: string | null, variacao = 0): Paleta {
   const m = hexToRgb(marca ?? "") ? paraHex(rgb(marca!)) : DEFAULT_BRAND;
-  const escuro = misturar(m, NANQUIM, 0.86);
-  if (estilo === "revista" || estilo === "colagem" || estilo === "vitrine") {
-    const papel = misturar(PAPEL, m, variacao ? 0.06 : 0.03);
+  const escuro = misturar(m, NANQUIM, 0.91);
+  if (estilo === "vitrine") {
+    // Fundo de estúdio: a cor da casa bem clareada, e as páginas de cor na cor cheia.
+    const neutra = Math.max(...rgb(m)) - Math.min(...rgb(m)) < 24;
+    const fundo = neutra ? "#eceae6" : misturar("#ffffff", m, razao(NANQUIM, m) >= 8 ? 0.3 : 0.17);
+    const tinta = misturar(m, NANQUIM, 0.88);
+    const destaque = ateContraste(m, fundo, NANQUIM, 4.6);
+    if (razao(NANQUIM, m) >= 8) return { fundo, tinta, destaque, fundo2: m, tinta2: NANQUIM };
+    return { fundo, tinta, destaque, fundo2: ateContraste(m, "#ffffff", NANQUIM, 4.6), tinta2: "#ffffff" };
+  }
+  if (estilo === "retro") {
+    // Tinta de placa pintada: a cor da casa esquentada, sobre papel amarelado.
+    const quente = misturar(m, "#b4532a", 0.14);
+    const papel = variacao ? "#f3e0bd" : "#f8ead0";
+    const tinta = misturar(quente, "#2a140b", 0.82);
+    const destaque = ateContraste(quente, papel, "#2a140b", 4.6);
+    if (razao("#2a140b", quente) >= 5.5) return { fundo: papel, tinta, destaque, fundo2: quente, tinta2: "#2a140b" };
+    return { fundo: papel, tinta, destaque, fundo2: destaque, tinta2: ateContraste(papel, destaque, "#ffffff") };
+  }
+  if (estilo === "revista" || estilo === "colagem") {
+    const papel = estilo === "colagem" ? misturar("#efe4d0", m, 0.04) : misturar(PAPEL, m, variacao ? 0.06 : 0.03);
     const destaque = ateContraste(m, papel, NANQUIM, 4.6);
     // Marca clara (amarelo, rosa bebê): as páginas de cor usam a própria cor com letra escura; escurecida ela vira lama.
     if (razao(NANQUIM, m) >= 8) return { fundo: papel, tinta: misturar(m, NANQUIM, 0.9), destaque, fundo2: m, tinta2: NANQUIM };
     return { fundo: papel, tinta: misturar(m, NANQUIM, 0.9), destaque, fundo2: destaque, tinta2: ateContraste(papel, destaque, "#ffffff") };
   }
-  if (estilo === "cartaz" || estilo === "retro") {
+  if (estilo === "cartaz") {
     const clara = razao(CREME, m) >= razao(NANQUIM, m) || razao(CREME, m) >= 4;
     const fundo = clara ? ateContraste(m, CREME, NANQUIM, 4.6) : m;
     const tinta = clara ? CREME : NANQUIM;
@@ -270,6 +288,29 @@ export function paletaDe(estilo: Estilo, marca?: string | null, variacao = 0): P
   const destaque = ateContraste(m, preto, "#ffffff", 5);
   const tinta2 = razao("#ffffff", m) >= 4.5 ? "#ffffff" : razao(NANQUIM, m) >= 4.5 ? NANQUIM : "#ffffff";
   return { fundo: preto, tinta: estilo === "cinema" ? "#f7eddd" : "#ffffff", destaque, fundo2: tinta2 === "#ffffff" ? ateContraste(m, "#ffffff", NANQUIM) : m, tinta2 };
+}
+
+/** "Fundo mais claro", "mais escuro", "mais colorido": a paleta inteira anda junto, sempre legível. */
+export function paletaNoTom(p: Paleta, tom: "claro" | "escuro" | "vivo" | undefined, marca?: string | null): Paleta {
+  if (!tom) return p;
+  const m = hexToRgb(marca ?? "") ? paraHex(rgb(marca!)) : DEFAULT_BRAND;
+  if (tom === "escuro") {
+    const fundo = misturar(m, "#0b0908", 0.88);
+    const fundo2 = ateContraste(misturar(m, "#0b0908", 0.55), CREME, "#000000", 5);
+    return { fundo, tinta: CREME, destaque: ateContraste(m, fundo, "#ffffff", 5), fundo2, tinta2: CREME };
+  }
+  if (tom === "claro") {
+    const fundo = misturar("#fffdf9", m, 0.03);
+    const fundo2 = misturar("#ffffff", m, 0.2);
+    const tinta = misturar(m, NANQUIM, 0.88);
+    return { fundo, tinta, destaque: ateContraste(m, fundo2, NANQUIM, 4.7), fundo2, tinta2: tinta };
+  }
+  // Vivo: nenhuma página neutra. A cor da casa de um lado e, do outro, a vizinha quente dela.
+  const cheia = (c: string) => (razao(NANQUIM, c) >= 7 ? { f: c, t: NANQUIM } : { f: ateContraste(c, "#ffffff", NANQUIM, 4.6), t: "#ffffff" });
+  const a = cheia(m);
+  const [r, g, b] = rgb(m);
+  const b2 = cheia(r > 200 && g > 160 && b < 130 ? "#e4572e" : "#ffc93c");
+  return { fundo: b2.f, tinta: b2.t, destaque: ateContraste(m, b2.f, b2.t, 4.6), fundo2: a.f, tinta2: a.t };
 }
 
 // ---------- recorte em torno do assunto ----------
@@ -366,7 +407,7 @@ export function lerPedido(pedido?: string | null): { estilo?: Estilo; fora: Esti
  * estilo com todas as letras ("cara de revista", "bem cinematográfico").
  */
 export function estiloNoAssunto(brief?: string | null): string | undefined {
-  return /\brevista|editorial|elegante|sofisticad|minimalista|\bcartaz|poster|chamativ|letrao|bastidor|documentari|cortes? seco|cinema|\bfilme/.test(sem(brief ?? "")) ? brief!.trim() : undefined;
+  return /\brevista|editorial|elegante|sofisticad|minimalista|\bcartaz|poster|chamativ|letrao|bastidor|documentari|cortes? seco|cinema|\bfilme|\bcolagem|\bvitrine|\bretro\b|\bvintage/.test(sem(brief ?? "")) ? brief!.trim() : undefined;
 }
 
 export type Contexto = {
@@ -403,6 +444,9 @@ export function ordenarEstilos(c: Contexto): Array<{ estilo: Estilo; motivo: str
   if (/salao|beleza|estetic|cabel|unha|spa|barbe|moda|joia|flor|clinic/.test(nicho)) soma("revista", 2, "negócio de beleza e cuidado pede página limpa, com a foto em destaque");
   if (/hamburg|lanch|pizz|acai|pastel|delivery|food/.test(nicho)) soma("cartaz", 1, "lanche combina com letra grande e cor forte");
   if (/cafe|padaria|confeit|doce|bistro|vinho|restaurante/.test(nicho)) soma("revista", 1, "a casa combina com cara de revista");
+  if (/artesan|presente|papelaria|atelie|brecho|festa|infantil|brinquedo|floricultura/.test(nicho)) soma("colagem", 1.5, "trabalho feito à mão combina com papel, fita e recorte");
+  if (/loja|cosmetic|eletron|celular|otica|calcad|farmac|joia|suplement/.test(nicho)) soma("vitrine", 1.5, "o produto sozinho na tela vende melhor do que misturado");
+  if (/hamburg|pizz|barbe|sorvet|boteco|\bbar\b|lanch|padaria/.test(nicho)) soma("retro", 1, "a casa combina com cara de letreiro pintado");
   if (c.objetivo === "venda") soma("cartaz", 1, "o objetivo é vender, e o recado precisa ser lido em um segundo");
   if (c.objetivo === "alcance") soma("bastidor", 0.6, "");
   if (/bastidor|cozinha|prepar|equipe|por dentro|chapeiro|feito na hora|como (a gente )?faz/.test(t)) soma("bastidor", 2, "o assunto é o preparo, e isso pede cara de documentário");

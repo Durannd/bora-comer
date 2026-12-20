@@ -51,6 +51,8 @@ export function transformToPatch(layer: Layer, node: NodeState, W: number, H: nu
     case "texto": {
       const maxWidth = round(clamp((layer.maxWidth ?? DEFAULT_MAX_WIDTH) * sx, 0.2, 1));
       if (isSideAnchor(anchor) || Math.abs(sx - 1) < 1e-6) return Math.abs(sx - 1) < 1e-6 ? base : { ...base, maxWidth };
+      // Texto da direção de arte cresce com a caixa dele.
+      if (layer.estilo) return { ...base, maxWidth, size: round(clamp(layer.size * sx, 0.02, 0.5)), estilo: { ...layer.estilo, h: round(clamp(layer.estilo.h * sy, 0.02, 1)) } };
       return { ...base, maxWidth, size: round(clamp(layer.size * sx, SIZE_RANGE.min, SIZE_RANGE.max)) };
     }
     case "forma":

@@ -12,24 +12,34 @@ import {
   ChevronDown,
   ChevronUp,
   Circle,
+  CircleDashed,
   Copy,
   Download,
+  DoorOpen,
   Flag,
+  Flower2,
   ImageIcon,
   ImagePlus,
   Loader2,
   Lock,
   LockOpen,
+  Minus,
   Plus,
+  RectangleHorizontal,
   Redo2,
   Save,
   SendToBack,
   Shapes,
+  Sparkles,
   Square,
   Sticker,
+  StickyNote,
+  Sun,
+  Ticket,
   Trash2,
   Type,
   Undo2,
+  Waves,
   type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -79,7 +89,10 @@ import {
 } from "@/convex/lib/slides";
 import { deriveThemedSlides } from "@/convex/lib/brandKit";
 import type { BrandKit } from "@/convex/lib/contracts/brand";
-import { restyleSlides, slidesLook, type LookId } from "@/convex/lib/looks";
+import { resolverRealce, fundoDoTexto } from "@/convex/lib/destaque";
+import { restyleSlides, slidesLook, type LookId, type OpcoesArte } from "@/convex/lib/looks";
+import { palavrasDe, realcePorPalavra, type ModoRealce } from "@/convex/lib/realce";
+import { mudarAparencia, tocarPalavra, type Aparencia } from "@/convex/lib/visual";
 import { useRaviVoice } from "@/hooks/use-ravi-voice";
 import { LookPicker } from "./look-picker";
 import { ThemePicker } from "./theme-picker";
@@ -102,7 +115,7 @@ export type EditablePost = {
   slides?: Slide[];
   aspect?: Aspect;
   /** E2: estilo visual do post (a Nina escolhe; o dono troca no seletor "Estilo"). */
-  look?: { id: LookId; brand?: string; reason?: string; by?: "nina" | "dono" } | null;
+  look?: { id: LookId; brand?: string; reason?: string; by?: "nina" | "dono"; arte?: OpcoesArte } | null;
   takes: Array<{ mediaId: Id<"media">; start: number; end: number; overlay: string; url: string | null; kind: "image" | "video" }>;
 };
 
@@ -144,7 +157,23 @@ function patchLayer(layer: Layer, patch: LayerPatch): Layer {
   return next as Layer;
 }
 
-const SHAPE_ICONS: Record<ShapeKind, LucideIcon> = { retangulo: Square, circulo: Circle, selo: Award, faixa: Flag };
+const SHAPE_ICONS: Record<ShapeKind, LucideIcon> = {
+  retangulo: Square,
+  circulo: Circle,
+  selo: Award,
+  faixa: Flag,
+  rasgado: StickyNote,
+  fita: RectangleHorizontal,
+  arco: DoorOpen,
+  flor: Flower2,
+  raios: Sun,
+  onda: Waves,
+  bilhete: Ticket,
+  traco: Minus,
+  seta: ArrowRight,
+  volta: CircleDashed,
+  brilho: Sparkles,
+};
 
 export function layerLabel(l: Layer): string {
   switch (l.kind) {
@@ -431,6 +460,13 @@ export function SlideEditor({
       onChange={(slides) => apply((d) => ({ ...d, slides }))}
     />
   );
+  const mudar = (a: Aparencia) => {
+    const r = mudarAparencia(draft.slides, a, { aspect: draft.aspect, brand: post.look?.brand, arte: post.look?.arte, accent: accentOf(draft.slides) });
+    if ("erro" in r) return void toast.message(`${r.erro.charAt(0).toUpperCase()}${r.erro.slice(1)}.`);
+    setSelectedId(null);
+    setEditingId(null);
+    apply((d) => ({ ...d, slides: r.slides }));
+  };
   const full = slide.layers.length >= LIMITS.layers;
 
   return (
@@ -668,6 +704,7 @@ export function SlideEditor({
         </section>
 
         <aside className="space-y-4 border-t p-4 lg:overflow-y-auto lg:border-t-0 lg:border-l">
+          <VisualRapido onPick={mudar} />
           {wide && themes}
           {wide && looks}
           {layer ? (
@@ -682,6 +719,7 @@ export function SlideEditor({
                 onRemove={() => removeLayer(layer.id)}
               />
               <fieldset disabled={layer.locked} className="space-y-3 disabled:opacity-60">
+                {layer.kind === "texto" && <Destacar slide={slide} layer={layer} house={houseColors(slide)} onChange={(patch) => updateLayer(layer.id, patch)} />}
                 {layer.kind === "texto" && <TextPanel layer={layer} house={houseColors(slide)} onChange={(patch, key) => updateLayer(layer.id, patch, key)} />}
                 {layer.kind === "forma" && <ShapePanel layer={layer} house={houseColors(slide)} onChange={(patch, key) => updateLayer(layer.id, patch, key)} />}
                 {layer.kind === "imagem" && <ImagePanel layer={layer} onChange={(patch, key) => updateLayer(layer.id, patch, key)} />}
@@ -930,6 +968,105 @@ function houseColors(slide: Slide): Swatch[] {
 }
 const withHouse = (house: Swatch[], base: Swatch[]) => [...house, ...base.filter((b) => !house.some((h) => h.value === b.value.toLowerCase()))];
 
+const VISUAIS: Array<[Aparencia, string]> = [
+  ["letra_maior", "Letra maior"],
+  ["letra_menor", "Letra menor"],
+  ["outra_fonte", "Trocar a letra"],
+  ["fundo_claro", "Fundo mais claro"],
+  ["fundo_escuro", "Fundo mais escuro"],
+  ["mais_colorido", "Mais colorido"],
+  ["cores_da_casa", "Voltar ao normal"],
+];
+/** Mudanças que valem para todos os slides de uma vez, com as palavras que o dono usaria. */
+function VisualRapido({ onPick }: { onPick: (a: Aparencia) => void }) {
+  return (
+    <section aria-labelledby="visual-rapido" className="space-y-2">
+      <h3 id="visual-rapido" className="text-xs font-medium">
+        Mudar todos os slides
+      </h3>
+      <div className="flex flex-wrap gap-1.5">
+        {VISUAIS.map(([a, nome]) => (
+          <button key={a} type="button" onClick={() => onPick(a)} className={cn("hover:bg-muted rounded-md border px-2.5 py-1.5 text-xs", TAP)}>
+            {nome}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+const JEITOS: Array<[ModoRealce, string]> = [
+  ["cor", "Outra cor"],
+  ["marca", "Marca-texto"],
+  ["sublinha", "Sublinhar"],
+  ["circula", "Circular"],
+  ["placa", "Com fundo"],
+  ["maior", "Maior"],
+  ["enfase", "Outra letra"],
+];
+/** Toque na palavra para destacar; depois, a cor e o jeito. */
+function Destacar({ slide, layer, house, onChange }: { slide: Slide; layer: TextLayer; house: Swatch[]; onChange: (patch: LayerPatch) => void }) {
+  const palavras = palavrasDe(layer.text);
+  if (palavras.length < 2 || layer.anel) return null;
+  const mapa = realcePorPalavra(palavras, layer.realces);
+  const primeiro = layer.realces?.[0];
+  const todos = (patch: { modo?: ModoRealce; cor?: string }) => onChange({ realces: layer.realces?.map((r) => ({ ...r, ...patch })), realcesDoDono: true });
+  const { cor: fundo, foto } = fundoDoTexto(slide, layer);
+  const automatica = resolverRealce({ trecho: "", modo: "cor" }, { fundo, foto, tinta: layer.color.slice(0, 7), marca: slide.arte?.cor ?? slide.theme?.colors.primary }).cor;
+  const cores = withHouse(house, [
+    { value: "#ffd21f", name: "Amarelo" },
+    { value: "#f26b1d", name: "Laranja" },
+    { value: "#d7263d", name: "Vermelho" },
+    { value: "#ec4f8f", name: "Rosa" },
+    { value: "#1f5fd0", name: "Azul" },
+    { value: "#1f8a4c", name: "Verde" },
+  ]);
+  return (
+    <div className="space-y-2">
+      <p className="text-xs font-medium">Toque na palavra que você quer destacar</p>
+      <div className="flex flex-wrap gap-1.5">
+        {palavras.map((p, i) => (
+          <button
+            key={i}
+            type="button"
+            aria-pressed={mapa[i] >= 0}
+            onClick={() => {
+              const r = tocarPalavra(layer, i);
+              if ("erro" in r) return void toast.message(r.erro);
+              onChange({ realces: r.realces, realcesDoDono: true });
+            }}
+            className={cn("rounded-md border px-2.5 py-1.5 text-sm", TAP, mapa[i] >= 0 ? "bg-foreground text-background" : "hover:bg-muted")}
+          >
+            {p}
+          </button>
+        ))}
+      </div>
+      {primeiro && (
+        <>
+          <Swatches label="Cor do destaque" colors={[{ value: automatica, name: "Cor automática" }, ...cores.filter((c) => c.value !== automatica)]} value={primeiro.cor ?? automatica} onPick={(cor) => todos({ cor: cor === automatica ? undefined : cor })} />
+          <div role="radiogroup" aria-label="Jeito do destaque" className="flex flex-wrap gap-1.5">
+            {JEITOS.map(([modo, nome]) => (
+              <button
+                key={modo}
+                type="button"
+                role="radio"
+                aria-checked={primeiro.modo === modo}
+                onClick={() => todos({ modo })}
+                className={cn("rounded-md border px-2.5 py-1.5 text-xs", TAP, primeiro.modo === modo ? "bg-foreground text-background" : "hover:bg-muted")}
+              >
+                {nome}
+              </button>
+            ))}
+          </div>
+          <button type="button" onClick={() => onChange({ realces: undefined, realcesDoDono: true })} className={cn("hover:bg-muted rounded-md border px-2.5 py-1.5 text-xs", TAP)}>
+            Tirar o destaque
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 function TextPanel({ layer, house, onChange }: { layer: TextLayer; house: Swatch[]; onChange: (patch: LayerPatch, key?: string) => void }) {
   return (
     <>
@@ -952,12 +1089,13 @@ function TextPanel({ layer, house, onChange }: { layer: TextLayer; house: Swatch
       <RangeField
         label="Tamanho"
         min={SIZE_RANGE.min}
-        max={SIZE_RANGE.max}
+        max={layer.estilo ? 0.42 : SIZE_RANGE.max}
         step={0.002}
         value={layer.size}
-        onChange={(size) => onChange({ size }, `size:${layer.id}`)}
+        // Na direção de arte a letra enche a caixa: os dois crescem juntos.
+        onChange={(size) => onChange(layer.estilo ? { size, estilo: { ...layer.estilo, h: Math.min(0.9, (layer.estilo.h * size) / layer.size) } } : { size }, `size:${layer.id}`)}
       />
-      <div className="flex flex-wrap items-center gap-1.5">
+      {!layer.estilo && <div className="flex flex-wrap items-center gap-1.5">
         {(
           [
             ["sans", "Inter", "font-sans"],
@@ -996,7 +1134,7 @@ function TextPanel({ layer, house, onChange }: { layer: TextLayer; house: Swatch
             {label}
           </button>
         ))}
-      </div>
+      </div>}
       <div className="flex flex-wrap items-center gap-1.5">
         {(
           [

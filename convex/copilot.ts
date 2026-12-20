@@ -271,7 +271,8 @@ import {
   isApproveQuestion,
   isSoftApproval,
 } from "./lib/chatGuards";
-import { applyPostEdit, pickMedia, sceneIndex, sceneLayout, type EditablePost, type PostEdit } from "./lib/postEdit";
+import { materializeThemedSlides, slidesDoRoteiro } from "./lib/freezeBrand";
+import { applyPostEdit, pedeVisual, pickMedia, sceneIndex, sceneLayout, type EditablePost, type PostEdit } from "./lib/postEdit";
 import {
   alternativeFormat,
   choiceButtons,
@@ -1142,6 +1143,8 @@ async function describePostEdit(
   if (swapWith) edit.trocar_com = swapWith;
   if (truthy(args.remover)) edit.remover = true;
   if (truthy(args.encurtar)) edit.encurtar = true;
+  for (const k of ["destacar", "destaque_cor", "destaque_jeito", "aparencia"] as const) if (s(k)) edit[k] = s(k).slice(0, 80);
+  if (truthy(args.tirar_destaque)) edit.tirar_destaque = true;
   // Chamada para um canal que o negócio não tem cadastrado: não promete um contato que não existe.
   if (edit.chamada_canal) {
     const business = await db.get(businessId);
@@ -1187,7 +1190,8 @@ async function describePostEdit(
     edit.mediaKind = chosen.kind;
     if (chosen.durationSec) edit.mediaSeconds = chosen.durationSec;
   }
-  const out = applyPostEdit(p as unknown as EditablePost, edit);
+  const base = pedeVisual(edit) && p.format !== "reel" && !p.slides?.length ? { ...p, ...(await slidesDoRoteiro(db, p)) } : p;
+  const out = applyPostEdit(base as unknown as EditablePost, edit);
   if ("erro" in out) return { erro: out.erro };
   // Trava de promessa no texto novo da tela, do título e da chamada (a da legenda fica no editar_legenda).
   const newText = [out.patch.hook, out.patch.cta?.text, ...(out.patch.takes ?? []).map((t) => t.overlay), out.patch.caption]
@@ -1197,9 +1201,9 @@ async function describePostEdit(
     const promises = inventedPromises(newText, await profileTextFor(db, businessId));
     if (promises.length) return { erro: `o texto novo promete ${promises.join(", ")}, que não está nas ofertas cadastradas` };
   }
-  const { onde, texto, tirar_texto, titulo, hashtags_por, hashtags_tirar, chamada_canal, chamada_texto, mover_para, trocar_com, remover, encurtar } = edit;
+  const { onde, texto, tirar_texto, titulo, hashtags_por, hashtags_tirar, chamada_canal, chamada_texto, mover_para, trocar_com, remover, encurtar, destacar, destaque_cor, destaque_jeito, tirar_destaque, aparencia } = edit;
   const clean = Object.fromEntries(
-    Object.entries({ onde, texto, tirar_texto, titulo, hashtags_por, hashtags_tirar, chamada_canal, chamada_texto, mover_para, trocar_com, remover, encurtar, media_id: edit.mediaId }).filter(
+    Object.entries({ onde, texto, tirar_texto, titulo, hashtags_por, hashtags_tirar, chamada_canal, chamada_texto, mover_para, trocar_com, remover, encurtar, destacar, destaque_cor, destaque_jeito, tirar_destaque, aparencia, media_id: edit.mediaId }).filter(
       ([, v]) => v !== undefined,
     ),
   );
@@ -2405,9 +2409,14 @@ async function executeWrite(
     }
     case "editar_post": {
       // QA-T6: revalidado no describeWrite (args com a foto já escolhida); aplica de novo no post atual.
-      const post = (await ctx.db.get(args.post_id as Id<"posts">))!;
+      let post = (await ctx.db.get(args.post_id as Id<"posts">))!;
       const { post_id: _id, media_id, ...rest } = args;
       void _id;
+      // Mudança de visual mexe nos slides: o post que ainda não tem os dele recebe agora os do roteiro.
+      if (pedeVisual(rest as PostEdit) && post.format !== "reel" && !post.slides?.length) {
+        await materializeThemedSlides(ctx, post);
+        post = (await ctx.db.get(post._id))!;
+      }
       const out = applyPostEdit(post as unknown as EditablePost, {
         ...(rest as PostEdit),
         ...(typeof media_id === "string" ? { mediaId: media_id, mediaKind: (await ctx.db.get(media_id as Id<"media">))?.kind ?? "image" } : {}),

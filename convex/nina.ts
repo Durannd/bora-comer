@@ -85,6 +85,8 @@ type Script = {
   legenda?: Array<{ texto?: string; base?: string }>;
   /** Assuntos do post; a hashtag quem monta é o código. */
   hashtags: string[];
+  /** Palavras do gancho ou dos textos de tela que merecem cor na arte. */
+  destaques?: string[];
   ctaChannel: string;
   ctaText: string;
   audioKind: "em_alta" | "original" | "royalty_free";
@@ -147,6 +149,7 @@ const schema = {
       items: { type: "OBJECT", required: ["base", "texto"], properties: { base: { type: "STRING" }, texto: { type: "STRING" } } },
     },
     hashtags: { type: "ARRAY", items: { type: "STRING" } },
+    destaques: { type: "ARRAY", items: { type: "STRING" } },
     ctaChannel: { type: "STRING", enum: ["whatsapp", "ifood", "reserva", "visita"] },
     ctaText: { type: "STRING" },
     audioKind: { type: "STRING", enum: ["em_alta", "original", "royalty_free"] },
@@ -525,7 +528,7 @@ ${brandKitPrompt(business.brandKit) ? `${brandKitPrompt(business.brandKit)}\nA l
 ${withCharacter ? `PERSONAGEM DA MARCA: o dono pediu o personagem do Estúdio neste Reel. Ele é desenhado e animado pela plataforma por cima do vídeo (abre e chama para a ação); NUNCA procure foto dele na biblioteca, não descreva o personagem nas cenas e o tema não depende dele. Monte as cenas com as mídias reais da casa.${themeAsked ? "" : " Sem assunto específico: escolha o melhor ângulo pelo dossiê e pela biblioteca."}
 ` : ""}${themeAsked ? `TEMA PEDIDO PELO DONO (manda): "${cut(themeAsked, 120)}". Dia, horário ou ocasião ("pra sexta à noite") dizem quando postar, não são o assunto. Título, gancho e legenda são sobre esse assunto, com essas palavras; NUNCA troque por outro prato, produto ou oferta. temaAtendido: true se alguma mídia da biblioteca (descrição, tags ou itens) ou item do cardápio serve a esse assunto; false se não há nada que mostre isso (o sistema pergunta ao dono se ele quer mandar uma foto ou trocar de tema).
 ` : ""}${avaliacoes.length ? blocoAvaliacoes(avaliacoes) : ""}FORMATO OBRIGATÓRIO: ${plan.format} (objetivo: ${plan.objective}). ${plan.structure}
-Takes: use mídias DIFERENTES; o primeiro é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 2 e 3.5. overlay: texto curto na tela (até 6 palavras, pode ser vazio). legenda: de 2 a 5 itens, até 400 caracteres no total; cada item é um parágrafo curto e o último é o CTA. hashtags: de 2 a 4 assuntos do post, em palavras simples que já aparecem no texto ou na FICHA (ex.: "pizza de calabresa"), sem #, sem ano e sem elogio; o sistema monta as hashtags e põe o lugar. CTA: priorize WhatsApp quando o objetivo for pedido direto${food ? "; iFood se for conveniência; reserva/visita para salão" : "; visita (ou reserva/agendamento) para ir até a loja"}. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (${food ? "som da chapa/salão" : "som real da loja ou do trabalho"}) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight, aos dados e ao princípio principal. principios: ids do PLAYBOOK que o roteiro realmente aplica (1 a 4).
+Takes: use mídias DIFERENTES; o primeiro é o mais impactante visualmente; para vídeos use start/end dentro das cenas com maior score; para fotos use start=0 e end entre 2 e 3.5. overlay: texto curto na tela (até 6 palavras, pode ser vazio). legenda: de 2 a 5 itens, até 400 caracteres no total; cada item é um parágrafo curto e o último é o CTA. hashtags: de 2 a 4 assuntos do post, em palavras simples que já aparecem no texto ou na FICHA (ex.: "pizza de calabresa"), sem #, sem ano e sem elogio; o sistema monta as hashtags e põe o lugar. destaques: até 4 trechos de 1 a 3 palavras, copiados do gancho ou dos overlays, que merecem outra cor na arte (preço, número, produto). CTA: priorize WhatsApp quando o objetivo for pedido direto${food ? "; iFood se for conveniência; reserva/visita para salão" : "; visita (ou reserva/agendamento) para ir até a loja"}. audioKind: "em_alta" só se a tendência for de áudio/meme; senão "original" (${food ? "som da chapa/salão" : "som real da loja ou do trabalho"}) ou "royalty_free"; audioName descreve o áudio. rationale: 1 frase ligando o post à tendência/insight, aos dados e ao princípio principal. principios: ids do PLAYBOOK que o roteiro realmente aplica (1 a 4).
 dadoIndice: o número [n] do FATO do dossiê que mais justifica o formato e o ângulo (ex.: "carrossel tem 2x o alcance de Reel na sua página", "a IA não cita seu delivery"); o rationale precisa citar esse fato com as palavras dele e dizer por que o post ataca esse gap; metaAfetada: a meta que o post quer mexer. Sem fatos, dadoIndice = -1.
 RODÍZIO (o público já viu as mesmas fotos demais): prefira as mídias com "usadaNosUltimosPosts" 0 e "usos" baixo que servem ao brief; mídia com "capaRecente" NUNCA é o 1º take; vídeo com "trechosJaUsados" usa outro trecho (outra cena). A mídia do assunto pedido pode voltar, mas com outra cena ou outra foto do mesmo assunto. Não repita a mesma mídia em dois takes.
 ${previous.titles.length ? `NÃO REPITA TÍTULO NEM GANCHO: estes já saíram ou estão na fila; o título e o gancho deste post precisam ser diferentes deles (nem a mesma frase com outra pontuação, nem trocando uma palavra):\nTítulos: ${previous.titles.map((t) => `"${cut(t, 80)}"`).join("; ")}\nGanchos: ${previous.hooks.map((t) => `"${cut(t, 90)}"`).join("; ")}` : ""}
@@ -949,6 +952,7 @@ Cada mídia da biblioteca também é um fato, com id M mais o número dela (M0, 
       script.caption = fixDanglingWhatsapp(script.caption, script.ctaText, business.ctas.whatsapp);
       const postId = await ctx.runMutation(internal.posts.insert, {
         look: { ...(autoral ? { id: "autoral" as const, reason: "" } : lookPick), by: "nina", at: Date.now(), brand: business.name.slice(0, 60) },
+        ...(autoral && Array.isArray(script.destaques) ? { destaques: script.destaques.filter((d) => typeof d === "string").slice(0, 6) } : {}),
         businessId,
         origin: trend ? "tendencia" : insight ? "insight" : "manual",
         trendId: trend?._id,

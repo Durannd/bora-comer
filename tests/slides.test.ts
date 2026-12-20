@@ -91,9 +91,9 @@ describe("validateSlides / normalizeSlides", () => {
   it("rejeita excesso de slides, camadas e texto longo", () => {
     expect(validateSlides([])).toMatch(/pelo menos/);
     expect(validateSlides(Array.from({ length: 11 }, () => base))).toMatch(/10 slides/);
-    const layers = Array.from({ length: 13 }, (_, i) => textLayer("x", {}, `l${i}`));
-    expect(validateSlides([{ ...base, layers }])).toMatch(/12 elementos/);
-    expect(validateSlides([{ ...base, layers: layers.slice(0, 12) }])).toBeNull();
+    const layers = Array.from({ length: LIMITS.layers + 1 }, (_, i) => textLayer("x", {}, `l${i}`));
+    expect(validateSlides([{ ...base, layers }])).toMatch(/28 elementos/);
+    expect(validateSlides([{ ...base, layers: layers.slice(0, LIMITS.layers) }])).toBeNull();
     expect(validateSlides([{ ...base, layers: [textLayer("a".repeat(221), {}, "a")] }])).toMatch(/220/);
   });
 

@@ -11,7 +11,7 @@ import { contrast, DEFAULT_BRAND, fitLines, hexToRgb, keywordIndex } from "./ree
 import { LOOK_IDS, type LookId, type LookPart, type SlideLook, type TextRole } from "./lookTypes";
 import { comporArte, corViva, type EntradaArte } from "./arte";
 import { sementeDe, type Foco } from "./direcao";
-import { balanced, deriveSlides, LIMITS, shapeLayer, type Layer, type ShapeLayer, type Slide, type TextLayer } from "./slides";
+import { balanced, deriveSlides, LIMITS, shapeLayer, type Layer, type ShapeLayer, type Slide, type TextLayer, type Tom } from "./slides";
 
 export { LOOK_IDS, type LookId, type LookPart, type SlideLook };
 
@@ -734,7 +734,7 @@ export function lookTextFx(
 }
 
 /** O que a direção de arte sabe além dos slides: estilo, assunto de cada foto e cor tirada delas. */
-export type OpcoesArte = Partial<Pick<EntradaArte, "estilo" | "par" | "semente" | "capa" | "miolos" | "handle">> & { focos?: Record<string, Foco>; pertos?: Record<string, { x: number; y: number }>; cor?: string };
+export type OpcoesArte = Partial<Pick<EntradaArte, "estilo" | "par" | "semente" | "capa" | "miolos" | "handle" | "destaques" | "escala">> & { /** null: volta ao normal. Sem o campo, fica o tom que os slides já têm. */ tom?: Tom | null } & { focos?: Record<string, Foco>; rostos?: Record<string, Foco>; pertos?: Record<string, { x: number; y: number }>; cor?: string };
 export type RestyleOptions = { accent?: string; brand?: string; aspect?: "1:1" | "4:5" | "9:16"; arte?: OpcoesArte };
 
 /** Slides com direção de arte (lib/arte), a partir dos textos e fotos que eles já têm. */
@@ -760,8 +760,11 @@ function arteDosSlides(slides: Slide[], opts: RestyleOptions): Slide[] {
     cor: corViva([opts.accent]) ?? opts.arte?.cor ?? opts.accent ?? atual?.cor,
     handle: opts.arte?.handle ?? arroba,
     marca: opts.brand?.slice(0, 60),
+    aspecto: opts.aspect,
+    tom: (opts.arte?.tom === undefined ? atual?.tom : opts.arte.tom) ?? undefined,
+    escala: opts.arte?.escala ?? atual?.escala,
     cta: ultimo ? unbreak(principal(ultimo)!.text) : undefined,
-    cenas: miolo.map((s, i) => ({ mediaId: s.mediaId, frameAt: s.frameAt, video: s.frameAt !== undefined, foco: s.mediaId ? focos[s.mediaId] : undefined, perto: s.mediaId ? opts.arte?.pertos?.[s.mediaId] : undefined, texto: textos[i] })),
+    cenas: miolo.map((s, i) => ({ mediaId: s.mediaId, frameAt: s.frameAt, video: s.frameAt !== undefined, foco: s.mediaId ? focos[s.mediaId] : undefined, perto: s.mediaId ? opts.arte?.pertos?.[s.mediaId] : undefined, rosto: s.mediaId ? opts.arte?.rostos?.[s.mediaId] : undefined, texto: textos[i] })),
   });
   const total = novos.length;
   return novos.map((s, i) => {
@@ -769,8 +772,14 @@ function arteDosSlides(slides: Slide[], opts: RestyleOptions): Slide[] {
     // O que o dono acrescentou à mão continua no slide.
     const doDono = semArte(antes).layers.filter((l) => !("role" in l && l.role));
     const look: SlideLook = { id: "autoral", part: partOf({ layers: s.layers }, i), n: i + 1, total, ...(opts.accent && { accent: opts.accent }), ...(opts.brand && { brand: opts.brand.slice(0, 60) }) };
-    return { ...(antes.publicPath && antes.mediaId === s.mediaId ? { publicPath: antes.publicPath } : {}), ...(antes.theme ? { theme: antes.theme } : {}), ...s, look, layers: [...s.layers, ...doDono].slice(0, LIMITS.layers) };
+    return { ...(antes.publicPath && antes.mediaId === s.mediaId ? { publicPath: antes.publicPath } : {}), ...(antes.theme ? { theme: antes.theme } : {}), ...s, look, layers: [...s.layers.map((l) => comDestaqueDoDono(l, principal(antes))), ...doDono].slice(0, LIMITS.layers) };
   });
+}
+
+/** O destaque que o dono escolheu (ou tirou) vale mais que o automático, seja qual for o estilo novo. */
+function comDestaqueDoDono(l: Layer, antes: TextLayer | undefined): Layer {
+  if (!antes?.realcesDoDono || l.kind !== "texto" || !(l.role === "titulo" || l.role === "corpo" || l.role === "cta")) return l;
+  return setPatch(l, { realcesDoDono: true, realces: antes.realces?.length ? antes.realces : undefined });
 }
 
 /** Tira as camadas da direção de arte; ficam os textos do post e o que o dono pôs à mão. */
@@ -782,7 +791,7 @@ function semArte(slide: Slide): Slide {
     ...resto,
     layers: slide.layers
       .filter((l) => !(l.kind === "imagem" && l.modo) && !(l.kind === "forma" && l.role === "arte") && !(l.kind === "texto" && l.role === "assinatura"))
-      .map((l) => (l.kind === "texto" && l.estilo ? setPatch(l, { estilo: undefined }) : l)),
+      .map((l) => (l.kind === "texto" && l.estilo ? setPatch(l, { estilo: undefined, ...(l.realcesDoDono ? {} : { realces: undefined }) }) : l)),
   };
 }
 

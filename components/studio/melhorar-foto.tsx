@@ -217,7 +217,6 @@ export function AvisoDeFoto({ m }: { m: MediaRow }) {
 export function FotosDoPost({ post }: { post: PostRow }) {
   const can = useCan("conteudo_criar");
   const media = useQuery(api.media.list, can ? { businessId: post.businessId } : "skip");
-  const enhance = useAction(api.imageAi.enhance);
   if (!can || post.status !== "aprovacao" || !media) return null;
   const fotos = post.takes.flatMap((t, take) => {
     const m = media.find((x) => x._id === t.mediaId);
@@ -229,7 +228,7 @@ export function FotosDoPost({ post }: { post: PostRow }) {
       {fotos.length === 1 ? (
         <>
           <AvisoDeFoto m={fotos[0].m} />
-          <Melhorar {...fotos[0]} />
+          <MelhorarNoPost {...fotos[0]} postId={post._id} />
         </>
       ) : (
         <details className="rounded-2xl border">
@@ -241,7 +240,7 @@ export function FotosDoPost({ post }: { post: PostRow }) {
               <li key={`${f.m._id}:${f.take}`} className="flex items-center gap-3">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 {f.m.url && <img src={imageSrc(f.m.url)} alt={f.m.description ?? ""} className="size-16 shrink-0 rounded-xl object-cover" />}
-                <Melhorar {...f} className="flex-1" />
+                <MelhorarNoPost {...f} postId={post._id} className="flex-1" />
               </li>
             ))}
           </ul>
@@ -249,8 +248,10 @@ export function FotosDoPost({ post }: { post: PostRow }) {
       )}
     </section>
   );
+}
 
-  function Melhorar({ m, take, className }: { m: MediaRow; take: number; className?: string }) {
-    return <MelhorarFotoButton m={m} className={className} onUsar={() => enhance({ mediaId: m._id, postId: post._id, take })} />;
-  }
+/** Fora de FotosDoPost: dentro, a janela fechava sozinha quando a lista de fotos mudava. */
+function MelhorarNoPost({ m, take, postId, className }: { m: MediaRow; take: number; postId: Id<"posts">; className?: string }) {
+  const enhance = useAction(api.imageAi.enhance);
+  return <MelhorarFotoButton m={m} className={className} onUsar={(versao) => enhance({ mediaId: m._id, postId, take, versao })} />;
 }

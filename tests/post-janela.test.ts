@@ -99,6 +99,20 @@ describe("apagar e desfazer", () => {
 });
 
 describe("deixar a foto mais bonita", () => {
+  it("o post recebe a versão escolhida (fundo trocado), e versão de outra foto é recusada", async () => {
+    const s = await setup();
+    const postId = await s.fazer([s.f1]);
+    const versaoDe = (origem: Id<"media">) =>
+      s.t.run(async (ctx) => {
+        const { _id, _creationTime, ...m } = (await ctx.db.get(origem))!;
+        return ctx.db.insert("media", { ...m, derivation: "melhorada_ia", enhancement: "fundo_ia", sourceMediaId: _id, createdAt: _creationTime });
+      });
+    const versao = await versaoDe(s.f1);
+    await s.asAna.action(api.imageAi.enhance, { mediaId: s.f1, postId, take: 0, versao });
+    expect((await s.ler(postId))!.takes[0].mediaId).toBe(versao);
+    const outro = await s.fazer([s.f1]);
+    await expect(s.asAna.action(api.imageAi.enhance, { mediaId: s.f1, postId: outro, take: 0, versao: await versaoDe(s.f2) })).rejects.toThrow(/não encontrado/);
+  });
   it("abre o canto escuro mais do que o claro, sem tingir o que é cinza", () => {
     const w = 120, h = 60;
     const data = new Uint8ClampedArray(w * h * 4);

@@ -318,6 +318,8 @@ export type AiImageInput = {
   tema?: string;
   /** Só com mode "melhorar": troca o fundo por IA (o que o dono pediu, ex.: "mesa de madeira"). */
   fundo?: string;
+  /** Versão já pronta dessa foto que a pessoa escolheu: só põe no post, sem gerar de novo. */
+  versao?: Id<"media">;
 };
 
 export type AiImageResult = { mediaId: Id<"media">; sourceMediaId?: Id<"media">; swapped?: string };
@@ -362,6 +364,12 @@ export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promis
     // Visitante da demo: a versão melhorada é só dele (senão substituiria a foto compartilhada para todos).
     const uploaderId = prep.owner ?? s.uploaderUserId;
     const uploader = uploaderId ? { uploaderUserId: uploaderId } : {};
+    if (input.versao) {
+      const pronta = await ctx.runQuery(internal.media.getInternal, { mediaId: input.versao });
+      if (!pronta || pronta.businessId !== input.businessId || pronta.sourceMediaId !== s._id || !visibleToViewer(pronta.uploaderUserId, input.userId))
+        throw new ConvexError("Item não encontrado.");
+      return finish(pronta._id, s._id);
+    }
     if (!fundo && prep.existingId) {
       // QA-S S-06: a versão ajustada dessa foto já existe: usa ela (sem gerar outra cópia).
       return finish(prep.existingId, s._id);
@@ -541,9 +549,9 @@ const postArgs = { postId: v.optional(v.id("posts")), take: v.optional(v.number(
  */
 export const enhance = docAction("media", "mediaId")({
   perm: "conteudo_criar",
-  args: { ...postArgs, fundo: v.optional(v.string()) },
-  handler: async (ctx, { mediaId, postId, take, fundo }): Promise<AiImageResult> =>
-    createAiImage(ctx, { businessId: ctx.doc.businessId, userId: ctx.tenant.userId, mode: "melhorar", mediaId, postId, take, fundo: fundo?.slice(0, 200) }),
+  args: { ...postArgs, fundo: v.optional(v.string()), versao: v.optional(v.id("media")) },
+  handler: async (ctx, { mediaId, postId, take, fundo, versao }): Promise<AiImageResult> =>
+    createAiImage(ctx, { businessId: ctx.doc.businessId, userId: ctx.tenant.userId, mode: "melhorar", mediaId, postId, take, fundo: fundo?.slice(0, 200), versao }),
 });
 
 /** "Gerar arte de fundo" com a identidade da casa (sem produto). Com post + cena, troca nela. */

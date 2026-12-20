@@ -101,6 +101,8 @@ const assuntoDaConversa = {
   trocaCitadaAt: v.optional(v.number()),
   /** "De qual negócio é?" sem resposta: o que espera (`lote`) e quando a pergunta saiu pela última vez. */
   pergunta: v.optional(v.object({ lote: v.string(), desde: v.number(), at: v.number(), motivo: v.string(), opcoes: v.array(v.id("businesses")) })),
+  /** Negócios dela ainda sem este Telegram que o Ravi já ofereceu (a foto só pergunta uma vez) ou ela recusou. */
+  oferecidos: v.optional(v.array(v.object({ businessId: v.id("businesses"), at: v.number(), recusadoAt: v.optional(v.number()) }))),
   /** Último aviso que chegou sozinho, por negócio. */
   avisos: v.optional(v.array(v.object({ businessId: v.id("businesses"), at: v.number() }))),
   /** Último envio de fotos: para onde foi. */
@@ -124,6 +126,9 @@ export default defineSchema({
     // Telegram do membro (from.id do Bot API, em texto): vinculado pelo código de Ajustes ou pelo contato
     // compartilhado que bate com `phone` (convex/telegram). Sem campo = Telegram não conectado.
     telegramUserId: v.optional(v.string()),
+    // A conta do Telegram que a própria pessoa ligou logada no app (código ou um toque). O telefone não serve de
+    // prova: quem o digita pode ser o dono de outro negócio (convex/lib/telegramLinks, ownUnlinked).
+    telegramProvado: v.optional(v.string()),
   })
     .index("by_user", ["userId"])
     .index("by_business_user", ["businessId", "userId"])

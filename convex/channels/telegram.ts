@@ -428,7 +428,9 @@ async function identity(ctx: ActionCtx, event: InboundEvent, linked: boolean, re
 const welcomeText = (names: string[], demo?: boolean) =>
   demo
     ? `Pronto! Conectei seu Telegram à demo *${names.join("*, *")}*. Esta conversa é só sua (a equipe usa o mesmo negócio, cada um no seu chat): pode perguntar, mandar áudio, fotos e vídeos. Para sair, mande /sair.`
-    : `Pronto! Este é o Ravi da *${names.join("*, *")}*.\n\nMe mande uma foto do que você vende e eu faço um post. Eu sempre pergunto antes de postar.`;
+    : names.length > 1
+      ? `Pronto! Por aqui eu cuido de *${names.slice(0, -1).join("*, *")}* e *${names.at(-1)}*.\n\nMe mande uma foto do que você vende, diga de qual negócio é, e eu faço um post. Eu sempre pergunto antes de postar.`
+      : `Pronto! Este é o Ravi da *${names.join("*, *")}*.\n\nMe mande uma foto do que você vende e eu faço um post. Eu sempre pergunto antes de postar.`;
 
 export const telegramProvider: MessagingProvider = {
   id: "telegram",

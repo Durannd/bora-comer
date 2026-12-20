@@ -27,6 +27,8 @@ export const REGRA = {
   REPERGUNTA_MIDIA_MS: 2 * MIN,
   /** O que espera a resposta vale até aqui. */
   ESPERA_RESPOSTA_MS: 6 * 60 * MIN,
+  /** Disse "agora não" para ligar um negócio: por este tempo, o que ela mandar de novo fica no assunto da conversa. */
+  RECUSA_VALE_MS: 10 * MIN,
   /** "Não, essas são do X": até quando mexe nas últimas fotos. */
   CORRECAO_MS: 15 * MIN,
   /** Foto guardada sem a pessoa dizer de quem é: o post automático espera a chance de corrigir. */
@@ -233,10 +235,17 @@ export const ehSimOuNao = (texto: string) => {
   return t.length <= 40 && !ehPedido(texto) && /^(sim|pode|ok|okay|ta bom|ficou bom|gostei|confirma|confirmo|confirmar|aprova|aprovo|aprovado|aprovar|publica|publique|posta|poste|agenda|manda ver|isso|nao|cancela|cancelar|deixa)\b/.test(t);
 };
 
-const ehCumprimento = (texto: string) =>
+export const ehCumprimento = (texto: string) =>
   /^((oi+|ola|opa|e ai|bom dia|boa tarde|boa noite|tudo bem|tudo bom|obrigad[oa]|muito|valeu|brigad[oa]|tchau|ate mais|ate logo|show|legal|beleza|blz|ravi|k+|haha+)\s*)+$/.test(plano(texto));
 
-const ehOutroNegocio = (texto: string) => /\b(outr[oa]) (loja|negocio|restaurante|empresa|estabelecimento|lugar)\b/.test(plano(texto));
+export const ehOutroNegocio = (texto: string) => /\b(outr[oa]) (loja|negocio|restaurante|empresa|estabelecimento|lugar)\b/.test(plano(texto));
+
+/** Resposta por escrito a "Quer cuidar dele por aqui também?". null = é outra coisa. */
+export const simOuNao = (texto: string): "sim" | "nao" | null => {
+  const t = plano(texto);
+  if (/^(sim|s|claro|quero|pode|isso|com certeza)( (sim|quero|pode|claro|por favor|ravi))*$/.test(t)) return "sim";
+  return /^(nao|n|agora nao|deixa|deixa pra la|depois)( (quero|obrigad[oa]|agora|precisa|ravi))*$/.test(t) ? "nao" : null;
+};
 
 /** "vou mandar umas fotos do sweet": já disse de quem são as próximas. */
 export const anunciaFotos = (texto: string) => /\b(mandar|enviar|mando|envio|mandando|subir|upload)\b.*\b(fotos?|videos?|imagens?)\b/.test(plano(texto));
@@ -479,6 +488,9 @@ export const botaoDoLote = (loteId: string, n: { id: string; nome: string }): Ou
   title: nomeLimpo(n.nome),
 });
 
+/** No lugar da chave do negócio: "Agora não" (as chaves têm pelo menos 8 letras). */
+export const AGORA_NAO = "nao";
+
 const o = (nome: string) => `*${nomeLimpo(nome)}*`;
 
 const PERGUNTA: Record<MotivoPergunta, string> = {
@@ -518,6 +530,16 @@ export function avisoDeFotos(provider: Provider, loteId: string, onde: { nome: s
   };
 }
 
+/** Negócio dela que ainda não está neste Telegram: só liga se ela tocar. */
+export const ofertaDeLigar = (loteId: string, n: { id: string; nome: string }): OutMsg => ({
+  kind: "buttons",
+  body: `Você também cuida de ${o(n.nome)}. Quer cuidar dele por aqui também?`,
+  buttons: [
+    { ...botaoDoLote(loteId, n), title: "Sim" },
+    { id: replyId({ kind: "lote", loteId, seen: AGORA_NAO }), title: "Agora não" },
+  ],
+});
+
 /** O que aparece na foto é do ramo de outro negócio dela: pergunta antes de usar. */
 export const perguntaDeFoto = (loteId: string, outro: { id: string; nome: string }, aqui: { id: string; nome: string }): OutMsg => ({
   kind: "buttons",
@@ -532,6 +554,12 @@ export const TEXTO = {
   jaE: (nome: string) => `Certo, é ${o(nome)} mesmo. Pode pedir.`,
   jaEsta: (nome: string) => `Já está em ${o(nome)}.`,
   jaFoi: (foi: string, agora: string) => `Esse pedido já foi para ${o(foi)}. Agora estamos falando de ${o(agora)}: pode pedir.`,
+  ligado: (nome: string) => `Pronto, agora eu cuido de ${o(nome)} por aqui também.`,
+  mandeDeNovo: "Pode me pedir de novo o que você queria.",
+  toque: "Antes, me diga aqui embaixo:",
+  recusou: (fotos: number, aqui: string | null) =>
+    `Tudo bem. ${fotos > 1 ? "Não guardei essas fotos" : fotos ? "Não guardei essa foto" : "Não fiz esse pedido"}.${aqui ? ` Se for para ${o(aqui)}, mande de novo.` : ""}`,
+  recusouCorrigir: (aqui: string) => `Tudo bem. Ficou como estava, em ${o(aqui)}.`,
   venceu: (nome: string) => `Passou muito tempo e eu não guardei o que você tinha mandado. Pode mandar de novo? Agora estamos falando de ${o(nome)}.`,
   depoisEsse: (nome: string) => `Comecei por esse. Quando quiser o de ${o(nome)}, toque aqui:`,
   ocupado: (nome: string) => `Estou terminando um post de ${o(nome)} e ele pode usar essa foto. Espere uns minutos e toque de novo, ou me mande a foto outra vez dizendo de qual negócio é.`,

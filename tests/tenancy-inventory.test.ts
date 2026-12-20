@@ -313,6 +313,7 @@ const CLASSIFICATION: Record<string, Access> = {
   // Telegram do próprio usuário (Ajustes): qualquer membro conecta/desconecta a própria conta.
   "telegram.linkStatus": "read",
   "telegram.createLinkCode": "copiloto_usar",
+  "telegram.reuseTelegram": "copiloto_usar",
   "telegram.unlink": "copiloto_usar",
 };
 

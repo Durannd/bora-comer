@@ -129,6 +129,8 @@ export type ImageLayer = {
   borda?: Borda;
   sombra?: Sombra;
   semente?: number;
+  /** A foto inteira, sem recorte: a caixa encolhe até a proporção dela. */
+  contida?: boolean;
   /** É a foto do slide: segue `slide.mediaId` (trocar a foto do slide troca esta junto). */
   principal?: boolean;
 };
@@ -314,6 +316,7 @@ export const imageLayerValidator = v.object({
   borda: v.optional(bordaValidator),
   sombra: v.optional(sombraValidator),
   semente: v.optional(v.number()),
+  contida: v.optional(v.boolean()),
   principal: v.optional(v.boolean()),
 });
 export const stickerLayerValidator = v.object({
@@ -454,7 +457,7 @@ export function normalizeLayer<L extends Layer>(layer: L): L {
       };
       break;
     case "imagem":
-      out = { ...common, kind: "imagem", mediaId: l.mediaId, ...box(l), ...radius(l.radius), ...(l.foco && { foco: l.foco }), ...(l.modo && { modo: l.modo }), ...(l.forma && { forma: l.forma }), ...borda(l.borda), ...sombra(l.sombra), ...semente(l.semente), ...(l.principal && { principal: true }) };
+      out = { ...common, kind: "imagem", mediaId: l.mediaId, ...box(l), ...radius(l.radius), ...(l.foco && { foco: l.foco }), ...(l.modo && { modo: l.modo }), ...(l.forma && { forma: l.forma }), ...borda(l.borda), ...sombra(l.sombra), ...semente(l.semente), ...(l.contida && { contida: true }), ...(l.principal && { principal: true }) };
       break;
     case "figurinha":
       out = { ...common, kind: "figurinha", emoji: l.emoji.trim(), size: clamp(l.size, STICKER_RANGE.min, STICKER_RANGE.max) };

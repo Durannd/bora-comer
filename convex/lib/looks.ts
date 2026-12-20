@@ -734,7 +734,7 @@ export function lookTextFx(
 }
 
 /** O que a direção de arte sabe além dos slides: estilo, assunto de cada foto e cor tirada delas. */
-export type OpcoesArte = Partial<Pick<EntradaArte, "estilo" | "par" | "semente" | "capa" | "miolos" | "handle" | "destaques" | "escala">> & { /** null: volta ao normal. Sem o campo, fica o tom que os slides já têm. */ tom?: Tom | null } & { focos?: Record<string, Foco>; pertos?: Record<string, { x: number; y: number }>; cor?: string };
+export type OpcoesArte = Partial<Pick<EntradaArte, "estilo" | "par" | "semente" | "capa" | "miolos" | "handle" | "destaques" | "escala">> & { /** null: volta ao normal. Sem o campo, fica o tom que os slides já têm. */ tom?: Tom | null } & { focos?: Record<string, Foco>; rostos?: Record<string, Foco>; pertos?: Record<string, { x: number; y: number }>; cor?: string };
 export type RestyleOptions = { accent?: string; brand?: string; aspect?: "1:1" | "4:5" | "9:16"; arte?: OpcoesArte };
 
 /** Slides com direção de arte (lib/arte), a partir dos textos e fotos que eles já têm. */
@@ -764,7 +764,7 @@ function arteDosSlides(slides: Slide[], opts: RestyleOptions): Slide[] {
     tom: (opts.arte?.tom === undefined ? atual?.tom : opts.arte.tom) ?? undefined,
     escala: opts.arte?.escala ?? atual?.escala,
     cta: ultimo ? unbreak(principal(ultimo)!.text) : undefined,
-    cenas: miolo.map((s, i) => ({ mediaId: s.mediaId, frameAt: s.frameAt, video: s.frameAt !== undefined, foco: s.mediaId ? focos[s.mediaId] : undefined, perto: s.mediaId ? opts.arte?.pertos?.[s.mediaId] : undefined, texto: textos[i] })),
+    cenas: miolo.map((s, i) => ({ mediaId: s.mediaId, frameAt: s.frameAt, video: s.frameAt !== undefined, foco: s.mediaId ? focos[s.mediaId] : undefined, perto: s.mediaId ? opts.arte?.pertos?.[s.mediaId] : undefined, rosto: s.mediaId ? opts.arte?.rostos?.[s.mediaId] : undefined, texto: textos[i] })),
   });
   const total = novos.length;
   return novos.map((s, i) => {

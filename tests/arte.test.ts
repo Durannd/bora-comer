@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { comporArte, corViva, type CenaArte } from "../convex/lib/arte";
+import { comporArte, corViva, rostoLivre, ROSTO_PROVAVEL, type CenaArte } from "../convex/lib/arte";
 import { arteDoPost } from "../convex/lib/arteDoPost";
 import { ESTILOS, razao, type Estilo } from "../convex/lib/direcao";
 import { medidaDaIa } from "../convex/lib/medida";
@@ -42,7 +42,7 @@ describe("composição Sob medida", () => {
           const i = s.layers.indexOf(t);
           const atras = s.layers.slice(0, i).reverse().find((l) => "h" in l && l.h > 0.02 && Math.abs(l.x - t.x) < l.w / 2 && Math.abs(l.y - t.y) < l.h / 2);
           if (atras?.kind === "imagem") continue;
-          expect(razao(t.color, atras?.kind === "forma" ? atras.fill : s.bg!), `${estilo} ${cor} ${t.role}`).toBeGreaterThanOrEqual(t.role === "corpo" || t.role === "titulo" || t.role === "cta" ? 3 : 4.4);
+          expect(razao(t.color, t.bgColor ? t.bgColor : atras?.kind === "forma" ? atras.fill : s.bg!), `${estilo} ${cor} ${t.role}`).toBeGreaterThanOrEqual(t.role === "corpo" || t.role === "titulo" || t.role === "cta" ? 3 : 4.4);
         }
       }
   });
@@ -65,6 +65,43 @@ describe("composição Sob medida", () => {
     const volta = restyleSlides(molde, "autoral", { brand: "Bora Comer" });
     const limpo = (ss: Slide[]) => ss.map((s) => slideTexts(s).join(" ").replace(/\s+/g, " "));
     for (const t of ["O smash que estala", "Crosta dourada", "Peça no WhatsApp"]) for (const v of [arte, molde, volta]) expect(limpo(v).join(" | ")).toContain(t);
+  });
+});
+
+describe("rosto", () => {
+  const ROSTOS = [
+    { x: 0.35, y: 0.06, w: 0.3, h: 0.3 },
+    { x: 0.02, y: 0.3, w: 0.25, h: 0.3 },
+    { x: 0.1, y: 0.2, w: 0.8, h: 0.35 },
+    { x: 0.6, y: 0.65, w: 0.3, h: 0.3 },
+    ROSTO_PROVAVEL,
+  ];
+  const produto = { x: 0.5, y: 0.5, w: 0.4, h: 0.4 };
+  it.each(ESTILOS)("%s: nunca cortado nem coberto, em qualquer formato e proporção de foto", (estilo) => {
+    for (const [aspecto, K] of [["4:5", 0.8], ["1:1", 1], ["9:16", 0.5625]] as const)
+      for (const rosto of ROSTOS)
+        for (const foco of [produto, undefined])
+          for (let semente = 0; semente < 8; semente++) {
+            const gente = cenas.map((c) => ({ ...c, foco, rosto }));
+            for (const cs of [gente, gente.slice(0, 1)])
+              comporArte({ estilo, aspecto, semente, cenas: cs, cta: "Chama no WhatsApp", marca: "Casa", handle: "@casa" }).forEach((s, i) => {
+                for (const c of gente) expect(rostoLivre(s.layers, c.mediaId!, rosto, K), `${estilo} ${aspecto} ${semente} slide ${i + 1} ${JSON.stringify(rosto)}`).toBe(true);
+              });
+          }
+  });
+  it("a conferência pega texto, forma e recorte em cima do rosto", () => {
+    const foto: ImageLayer = { id: "a", kind: "imagem", mediaId: "m", x: 0.5, y: 0.5, w: 1, h: 1, modo: "inteiro", foco: { x: 0.3, y: 0.3, w: 0.4, h: 0.4 } };
+    const rosto = { x: 0.4, y: 0.4, w: 0.2, h: 0.2 };
+    expect(rostoLivre([foto], "m", rosto, 0.8)).toBe(true);
+    expect(rostoLivre([foto, { id: "b", kind: "forma", shape: "fita", x: 0.5, y: 0.5, w: 0.2, h: 0.05, fill: "#ffffff" }], "m", rosto, 0.8)).toBe(false);
+    expect(rostoLivre([foto], "m", { x: 0, y: 0.4, w: 0.2, h: 0.2 }, 0.8)).toBe(false);
+  });
+  it("foto não medida que fala de gente ganha o lugar provável do rosto; medida sem ninguém, não", () => {
+    const rostos = (m: object) => arteDoPost({ chave: "x", nicho: "salao", textos: [], recentes: [], midias: [{ _id: "a", kind: "image", ...m }] }).arte.rostos;
+    expect(rostos({ description: "Cliente sorrindo na cadeira" })).toEqual({ a: ROSTO_PROVAVEL });
+    expect(rostos({ description: "Cliente sorrindo na cadeira", rosto: null })).toBeUndefined();
+    expect(rostos({ description: "Bolo de cenoura" })).toBeUndefined();
+    expect(rostos({ rosto: ROSTOS[0] })).toEqual({ a: ROSTOS[0] });
   });
 });
 

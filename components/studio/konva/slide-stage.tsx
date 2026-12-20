@@ -160,13 +160,15 @@ function medirRico(layer: TextLayer, letra: Letra, ctx: Contexto, W: number, H: 
     // Par sem segunda letra: a ênfase vira cor, que é o que aparece.
     return p.modo === "enfase" && !ctx.enfase && e ? { ...p, modo: "cor" as const } : p;
   });
+  const reserva = (layer.realces ?? []).map((r) => resolverRealce({ ...r, modo: "cor", cor: undefined }, { fundo: ctx.fundo, tinta: layer.color.slice(0, 7), marca: ctx.marca, foto: ctx.foto }));
   // Manuscrita em caixa alta não se lê: o trecho em outra letra continua como foi escrito.
   const palavras = cruas.map((t, i) => (upper && prontos[grupo[i]]?.modo !== "enfase" ? t.toLocaleUpperCase("pt-BR") : t));
-  const base = { palavras, letra, grupo, prontos, enfase: ctx.enfase ?? { ...letra, italico: !letra.italico }, alinha: layer.align };
+  const base = { palavras, letra, grupo, prontos, enfase: ctx.enfase ?? { ...letra, italico: !letra.italico }, alinha: layer.align, reserva };
   if (e) {
+    const margem = Math.min(0.055 * W, layer.x * W - boxW / 2 - 0.028 * W);
     const max = layer.size * W;
     const condensada = /Anton|League Gothic|Oswald/.test(e.familia);
-    const rico = compor({ ...base, caixa: { w: boxW, h: e.h * H }, max, min: Math.min(max, 0.04 * W), linha: e.linha ?? (condensada ? 1.12 : 1.04), cartaz: e.cartaz, ancora: e.ancora ?? "topo" });
+    const rico = compor({ ...base, caixa: { w: boxW, h: e.h * H }, max, min: Math.min(max, 0.04 * W), linha: e.linha ?? (condensada ? 1.12 : 1.04), cartaz: e.cartaz, ancora: e.ancora ?? "topo", margem });
     return { boxW, height: e.h * H, padX, fontSize: rico.px, lines: rico.linhas.map((l) => ({ width: l.w, text: l.trechos.map((t) => t.texto).join(" ") })), rico };
   }
   // Texto comum: mesmo tamanho e as quebras que o dono vê; só o destaque entra por cima.
@@ -453,9 +455,12 @@ function recorte(layer: ImageLayer, size: { w: number; h: number }, box: { w: nu
 }
 
 function ImageNode({ layer, image, focoVale = true, ...c }: NodeCommon & { layer: ImageLayer; image?: Drawable; focoVale?: boolean }) {
-  const box = layerBox(layer, c.W, c.H);
-  const radius = (layer.radius ?? 0) * Math.min(box.w, box.h);
   const size = image ? drawableSize(image) : null;
+  const janela = layerBox(layer, c.W, c.H);
+  // `contida`: a foto aparece inteira; a janela encolhe até a proporção dela.
+  const cabe = layer.contida && size?.w && size.h ? Math.min(janela.w / size.w, janela.h / size.h) : 0;
+  const box = cabe ? { w: size!.w * cabe, h: size!.h * cabe } : janela;
+  const radius = (layer.radius ?? 0) * Math.min(box.w, box.h);
   if (layer.forma || layer.borda || layer.sombra) {
     const semente = layer.semente ?? 1;
     const b = (layer.borda?.w ?? 0) * c.W;

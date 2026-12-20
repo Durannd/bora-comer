@@ -15,7 +15,7 @@ const CUSTO = { pendurada: 0.38, orfa: 1.4, curta: 0.4, vazia: 3, partido: 2.2, 
  * Melhor quebra em exatamente `k` linhas: larguras parecidas, linha que não termina em "de" ou "para", última
  * linha sem palavra solta e trecho destacado inteiro na mesma linha. Programação dinâmica.
  */
-export function quebrar(palavras: string[], larguras: number[], espaco: number, k: number, grupo: number[] = []): { linhas: number[][]; custo: number } {
+export function quebrar(palavras: string[], larguras: number[], espaco: number, k: number, grupo: number[] = [], partido = CUSTO.partido): { linhas: number[][]; custo: number } {
   const n = palavras.length;
   const soma = [0];
   larguras.forEach((w, i) => soma.push(soma[i] + w + espaco));
@@ -27,7 +27,7 @@ export function quebrar(palavras: string[], larguras: number[], espaco: number, 
     if (j < n) {
       if (FRACA.test(palavras[j - 1])) c += /^r\$$/i.test(palavras[j - 1]) ? CUSTO.preco : CUSTO.pendurada;
       if (/^\d/.test(palavras[j - 1]) && /^(h|horas?|min|minutos?|dias?|anos?|kg|g|ml|reais)\b/i.test(palavras[j])) c += CUSTO.pendurada;
-      if (grupo[j] >= 0 && grupo[j] === grupo[j - 1]) c += CUSTO.partido;
+      if (grupo[j] >= 0 && grupo[j] === grupo[j - 1]) c += partido;
       // Linha feita só de "no" ou "por": a palavra mais fraca da frase não ganha uma linha só dela.
       if (palavras.slice(i, j).every((p) => FRACA.test(p))) c += CUSTO.vazia;
     } else if (k > 1) {
@@ -94,6 +94,10 @@ export type Pedido = {
   cartaz?: boolean;
   alinha: "left" | "center" | "right";
   ancora: "topo" | "meio" | "base";
+  /** Espaço livre à esquerda da caixa: a placa e o círculo saem para lá, e a letra fica na margem. */
+  margem?: number;
+  /** O mesmo destaque só na cor, para quando o trecho não cabe inteiro numa linha. */
+  reserva?: RealcePronto[];
   /** Tamanho e quebras fixos (texto comum, sem caixa): só distribui. */
   fixo?: { px: number; linhas: number[][] };
 };
@@ -102,8 +106,28 @@ export type Pedido = {
 const escalaDe = (p: RealcePronto | undefined, l: Letra) => (p?.modo === "maior" ? 1.42 : p?.modo === "enfase" && /Caveat/.test(l.familia) ? 1.28 : 1);
 /** Folga dos lados, em relação ao tamanho da letra. */
 const folgaDe = (p: RealcePronto | undefined) => (p?.modo === "placa" ? 0.21 : p?.modo === "circula" ? 0.19 : p?.modo === "marca" ? 0.11 : 0);
+/** Respiro entre o desenho e a palavra vizinha, além do espaço normal. */
+const arDe = (p: RealcePronto | undefined) => (p?.modo === "circula" ? 0.2 : p?.modo === "placa" ? 0.07 : p?.modo === "marca" ? 0.05 : 0);
+/** Quanto a volta à mão passa do trecho de cada lado (texto-rico desenha assim): não pode sair do slide. */
+const sobraDe = (p: RealcePronto | undefined, px: number) => (p?.modo === "circula" ? px * 0.17 : 0);
+/** Desenho em volta ou embaixo do trecho: partido em duas linhas parece erro. */
+const EM_VOLTA = new Set(["marca", "placa", "sublinha", "circula"]);
 
+/**
+ * Compõe a frase. Trecho com círculo, placa, marca ou sublinha fica numa linha só: muda a quebra e encolhe um
+ * pouco; se nem assim couber bem, o destaque passa a ser só na cor.
+ */
 export function compor(p: Pedido): Composto {
+  if (!p.reserva || p.fixo || !p.prontos.some((x) => EM_VOLTA.has(x.modo))) return montarFrase(p);
+  const livre = montarFrase(p);
+  const partido = (c: Composto) => p.prontos.some((x, i) => EM_VOLTA.has(x.modo) && c.linhas.filter((l) => l.trechos.some((t) => t.n === i)).length > 1);
+  if (!partido(livre)) return livre;
+  const inteiro = montarFrase({ ...p, junto: true });
+  if (!partido(inteiro) && inteiro.px >= livre.px * 0.72) return inteiro;
+  return montarFrase({ ...p, prontos: p.prontos.map((x, i) => (EM_VOLTA.has(x.modo) ? p.reserva![i] : x)) });
+}
+
+function montarFrase(p: Pedido & { junto?: boolean }): Composto {
   const n = p.palavras.length;
   if (!n) return { linhas: [], altura: 0, px: p.max };
   const pronto = (i: number) => (p.grupo[i] >= 0 ? p.prontos[p.grupo[i]] : undefined);
@@ -115,8 +139,17 @@ export function compor(p: Pedido): Composto {
     const e = escalaDe(pronto(i), l);
     return medir(t, l, 100) * e + folgaDe(pronto(i)) * 100 * e * (Number(ponta(i, 1)) + Number(ponta(i, -1)));
   });
+  const custoPartido = p.junto ? 60 : CUSTO.partido;
+  /** Respiro entre palavras vizinhas da mesma linha (em 100 px): existe onde um desenho começa ou acaba. */
+  const ar = (a: number, b: number) => (p.grupo[a] === p.grupo[b] ? 0 : Math.max(arDe(pronto(a)), arDe(pronto(b))) * 100);
+  /** Quanto da folga sai para fora da margem, por linha que começa com desenho. */
+  const fora = (i: number, px: number) => {
+    const folga = folgaDe(pronto(i)) * px * escalaDe(pronto(i), letraDa(i));
+    return p.alinha === "left" && !p.fixo ? Math.min(folga, Math.max(0, (p.margem ?? 0) - sobraDe(pronto(i), px))) : 0;
+  };
   const espaco = medir("a a", p.letra, 100) - medir("aa", p.letra, 100);
-  const largura = (l: number[]) => l.reduce((s, i) => s + larg[i], 0) + espaco * (l.length - 1);
+  const largura = (l: number[]) => l.reduce((s, i, k) => s + larg[i] + (k ? espaco + ar(l[k - 1], i) : 0), 0);
+  const cabeEm = (l: number[], px: number) => (largura(l) * px) / 100 - fora(l[0], px);
 
   /** Distribui uma linha em trechos (palavras vizinhas com o mesmo acabamento viram um pedaço só). */
   const montar = (idx: number[], px: number): { trechos: Trecho[]; w: number } => {
@@ -134,10 +167,10 @@ export function compor(p: Pedido): Composto {
       const texto = idx.slice(a, b).map((k) => p.palavras[k]).join(" ");
       const w = medir(texto, letra, px * e) + folga * 2;
       trechos.push({ texto, letra, px: px * e, x: x + folga, w, folga, n: p.grupo[i], ...(pr ? { pronto: pr } : {}) });
-      x += w + esp;
+      x += w + (b < idx.length ? esp + (ar(idx[b - 1], idx[b]) * px) / 100 : 0);
       a = b;
     }
-    return { trechos, w: x - esp };
+    return { trechos, w: x };
   };
 
   const fechar = (linhas: Array<{ trechos: Trecho[]; w: number; px: number; base: number }>, altura: number): Composto => ({
@@ -146,7 +179,7 @@ export function compor(p: Pedido): Composto {
     linhas: linhas.map((l) => {
       const t0 = l.trechos[0];
       // Margem óptica: a tinta da primeira letra encosta na margem; aspas e travessão ficam para fora.
-      const recuo = t0.folga ? 0 : Math.max(-0.12 * t0.px, Math.min(0.12 * t0.px, tinta(t0.texto[0], t0.letra, t0.px).esq)) - (/^["“'‘]/.test(t0.texto) ? medir(t0.texto[0], t0.letra, t0.px) * 0.9 : 0);
+      const recuo = t0.folga ? -(p.alinha === "left" ? Math.min(t0.folga, Math.max(0, (p.margem ?? 0) - sobraDe(t0.pronto, t0.px))) : 0) : Math.max(-0.12 * t0.px, Math.min(0.12 * t0.px, tinta(t0.texto[0], t0.letra, t0.px).esq)) - (/^["“'‘]/.test(t0.texto) ? medir(t0.texto[0], t0.letra, t0.px) * 0.9 : 0);
       const x = p.alinha === "right" ? p.caixa.w - l.w : p.alinha === "center" ? (p.caixa.w - l.w) / 2 : p.fixo ? 0 : recuo;
       return { trechos: l.trechos, w: l.w, px: l.px, base: l.base, x, alto: tinta("H", p.letra, l.px).cima };
     }),
@@ -155,8 +188,8 @@ export function compor(p: Pedido): Composto {
   if (p.cartaz && !p.fixo) {
     let melhor: { nota: number; ls: Array<{ idx: number[]; px: number; cima: number; h: number }>; vao: number } | undefined;
     for (let k = 1; k <= Math.min(5, n); k++) {
-      const { linhas, custo } = quebrar(p.palavras, larg, espaco, k, p.grupo);
-      const bruto = linhas.map((l) => Math.min(p.max, (p.caixa.w / largura(l)) * 100));
+      const { linhas, custo } = quebrar(p.palavras, larg, espaco, k, p.grupo, custoPartido);
+      const bruto = linhas.map((l) => Math.min(p.max, ((p.caixa.w + fora(l[0], (p.caixa.w / largura(l)) * 100)) / largura(l)) * 100));
       const menor = Math.min(...bruto);
       const medidas = (e: number) =>
         linhas.map((idx, i) => {
@@ -174,7 +207,7 @@ export function compor(p: Pedido): Composto {
       const soma = ls.reduce((s, l) => s + l.h, 0);
       if (soma + vaos > p.caixa.h) ls = medidas((p.caixa.h - vaos) / soma);
       const area = ls.reduce((s, l) => s + l.h * p.caixa.w * Math.min(1, (largura(l.idx) * l.px) / 100 / p.caixa.w) ** 2, 0);
-      const nota = area * (1 - Math.min(0.75, custo * 0.3));
+      const nota = custo >= 60 ? -1 : area * (1 - Math.min(0.75, custo * 0.3));
       if (!melhor || nota > melhor.nota) melhor = { nota, ls, vao };
     }
     const { ls, vao } = melhor!;
@@ -200,13 +233,13 @@ export function compor(p: Pedido): Composto {
   if (!escolha) {
     let teto = 0;
     let nota = -1;
-    const quebras = Array.from({ length: Math.min(n, 9) }, (_, k) => quebrar(p.palavras, larg, espaco, k + 1, p.grupo));
+    const quebras = Array.from({ length: Math.min(n, 9) }, (_, k) => quebrar(p.palavras, larg, espaco, k + 1, p.grupo, custoPartido));
     for (let px = p.max; px >= 18; px -= px > 60 ? 3 : 1.5) {
       // Depois do maior tamanho que cabe, só vale diminuir um pouco se a quebra melhorar muito.
       if (teto && px < teto * 0.68) break;
       for (const { linhas, custo } of quebras) {
         if (linhas.length > 6 && px > p.min) continue;
-        if (linhas.some((l) => (largura(l) * px) / 100 > p.caixa.w)) continue;
+        if (custo >= 60 || linhas.some((l) => cabeEm(l, px) > p.caixa.w)) continue;
         const h = passos(linhas, px).reduce((a, b) => a + b, 0);
         if (h + perna(linhas, px) * 0.6 > p.caixa.h) continue;
         teto ||= px;

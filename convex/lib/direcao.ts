@@ -407,7 +407,7 @@ export function lerPedido(pedido?: string | null): { estilo?: Estilo; fora: Esti
  * estilo com todas as letras ("cara de revista", "bem cinematográfico").
  */
 export function estiloNoAssunto(brief?: string | null): string | undefined {
-  return /\brevista|editorial|elegante|sofisticad|minimalista|\bcartaz|poster|chamativ|letrao|bastidor|documentari|cortes? seco|cinema|\bfilme/.test(sem(brief ?? "")) ? brief!.trim() : undefined;
+  return /\brevista|editorial|elegante|sofisticad|minimalista|\bcartaz|poster|chamativ|letrao|bastidor|documentari|cortes? seco|cinema|\bfilme|\bcolagem|\bvitrine|\bretro\b|\bvintage/.test(sem(brief ?? "")) ? brief!.trim() : undefined;
 }
 
 export type Contexto = {

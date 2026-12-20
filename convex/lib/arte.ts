@@ -3,7 +3,7 @@
 // (lib/direcao): estilo, par de fontes, paleta com contraste calculado e recorte em torno do assunto.
 // O resultado são camadas comuns do slide (foto, forma, texto): o dono edita tudo no Estúdio. Lógica pura.
 import { destacarFrases, distancia, fundoDoTexto } from "./destaque";
-import { ateContraste, direcaoPadrao, ESTILO, FOCO_PADRAO, misturar, paletaDe, paletaNoTom, razao, sorteio, type Enquadramento, type Estilo, type Foco, type Paleta, type ParId } from "./direcao";
+import { assuntoNaJanela, ateContraste, direcaoPadrao, enquadrar, ESTILO, FOCO_PADRAO, misturar, paletaDe, paletaNoTom, razao, sorteio, type Enquadramento, type Estilo, type Foco, type Paleta, type ParId } from "./direcao";
 import type { Aspect, ImageLayer, Layer, ShapeKind, ShapeLayer, Slide, TextLayer, TextoEstilo, Tom } from "./slides";
 import type { TextRole } from "./lookTypes";
 import { hexToRgb } from "./reelStyle";
@@ -48,6 +48,8 @@ export const CAPAS = ["manchete", "cartao", "cor", "poster", "janela", "tarja", 
 export type Capa = (typeof CAPAS)[number];
 export const MIOLOS = ["cheia", "detalhe", "margem", "palavra", "ponte", "coluna", "lateral", "legenda", "tira", "horizonte", "polaroide", "bilhete", "rasgada", "cartela", "bolha", "metade", "medalha", "listras"] as const;
 export type Miolo = (typeof MIOLOS)[number];
+/** A foto sem recorte nenhum: só quando há rosto e nenhum outro desenho o respeita. */
+type Desenho = Capa | Miolo | "inteira";
 
 type Receita = { capas: readonly Capa[]; miolos: readonly Miolo[] };
 /** O que cada estilo sabe fazer. A ordem é a preferência quando nada na foto decide. */
@@ -61,7 +63,7 @@ export const RECEITA: Record<Estilo, Receita> = {
   retro: { capas: ["letreiro", "rotulo"], miolos: ["medalha", "listras", "cartela", "palavra", "ponte"] },
 };
 
-export type CenaArte = { mediaId?: string; frameAt?: number; video?: boolean; foco?: Foco; /** Ponto da foto que rende um close (textura, recheio, acabamento). */ perto?: { x: number; y: number }; texto: string };
+export type CenaArte = { mediaId?: string; frameAt?: number; video?: boolean; foco?: Foco; /** Caixa em volta dos rostos: nunca cortada nem coberta. */ rosto?: Foco | null; /** Ponto da foto que rende um close (textura, recheio, acabamento). */ perto?: { x: number; y: number }; texto: string };
 export type EntradaArte = {
   estilo: Estilo;
   cenas: CenaArte[];
@@ -84,6 +86,8 @@ export type EntradaArte = {
 };
 
 type Caixa = { x: number; y: number; w: number; h: number };
+/** Onde o rosto costuma estar numa foto de gente que ninguém mediu. Largo de propósito. */
+export const ROSTO_PROVAVEL: Foco = { x: 0.2, y: 0.06, w: 0.6, h: 0.42 };
 /** Margem única do carrossel. */
 const M = 0.075;
 
@@ -124,18 +128,27 @@ export function comporArte(e: EntradaArte): Slide[] {
     const c = e.cenas[i];
     const repetida = vistas.get(c.mediaId ?? "") ?? 0;
     vistas.set(c.mediaId ?? "", repetida + 1);
-    const desenho = i === 0 ? escolherCapa(e, receita, r) : escolherMiolo(e, receita, i, usados, repetida > 0, r);
     const ctx: Ctx = { c, i, lado: i % 2 ? !lado : lado, total, varias, marca: e.marca?.trim(), semente: e.semente + i * 31 };
-    const camadas = DESENHOS[desenho](t, ctx);
-    if (varias) camadas.push(...(i === 0 ? t.arrasta(achar(camadas, "cor") ?? p.tinta, camadas.find((x) => x.puxa)?.puxa) : t.folio(i + 1, total, achar(camadas, "topo") ?? p.tinta)));
+    const desenhar = (x: Desenho) =>
+      respeitando(c, ESCREVE_NA_FOTO.has(x), t.K, (cena) => {
+        const cs = DESENHOS[x](t, { ...ctx, c: cena });
+        if (varias) cs.push(...(i === 0 ? t.arrasta(achar(cs, "cor") ?? p.tinta, cs.find((y) => y.puxa)?.puxa) : t.folio(i + 1, total, achar(cs, "topo") ?? p.tinta)));
+        return cs;
+      });
+    const cabe = (x: Desenho) => !c.rosto || Boolean(desenhar(x));
+    const desenho = i === 0 ? escolherCapa(e, receita, r, cabe) : escolherMiolo(e, receita, i, usados, repetida > 0, r, cabe);
+    const camadas = (desenhar(desenho) ?? desenhar("inteira"))!;
     slides.push(slide(c, p.fundo, camadas, i));
     usados.push(desenho);
   }
   ligarPontes(slides, usados, e, t, p);
   if (comFecho) {
-    const escolhida = [...e.cenas].reverse().find((c, k) => c.mediaId && !c.video && (k > 0 || e.cenas.length < 3)) ?? e.cenas[0];
-    const ctx: Ctx = { c: escolhida, i: total - 1, lado, total, varias, marca: e.marca?.trim(), handle: e.handle?.trim(), semente: e.semente + 977 };
-    slides.push(slide(escolhida, p.fundo2, FECHOS[e.estilo](t, ctx, e.cta!.trim()), slides.length));
+    const servem = [...e.cenas].reverse().filter((c, k) => c.mediaId && !c.video && (k > 0 || e.cenas.length < 3));
+    const fecha = (c: CenaArte, faz: (typeof FECHOS)[Estilo]) =>
+      respeitando(c, false, t.K, (cena) => faz(t, { c: cena, i: total - 1, lado, total, varias, marca: e.marca?.trim(), handle: e.handle?.trim(), semente: e.semente + 977 }, e.cta!.trim()));
+    const opcoes = servem.length ? servem : [e.cenas[0]];
+    const escolhida = opcoes.find((c) => fecha(c, FECHOS[e.estilo])) ?? opcoes[0];
+    slides.push(slide(escolhida, p.fundo2, (fecha(escolhida, FECHOS[e.estilo]) ?? fecha(escolhida, fechoInteiro))!, slides.length));
   }
   costurar(slides, usados, e, t, p);
   destacar(slides, e, Boolean(letraDoRealce(fontes)));
@@ -168,6 +181,87 @@ function destacar(slides: Slide[], e: EntradaArte, temEnfase: boolean): void {
   });
 }
 
+// ---------- rosto ----------
+
+/** A proporção da foto não vem com o post: o rosto tem de estar a salvo em todas as que um celular faz. */
+const PROPORCOES = [0.5625, 0.6667, 0.75, 1, 1.3333, 1.5, 1.7778];
+const junta = (a: Foco, b: Foco): Foco => {
+  const [x, y] = [Math.min(a.x, b.x), Math.min(a.y, b.y)];
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+};
+/** Onde o rosto cai no slide (0 a 1) com a foto nesta camada, em cada proporção possível. */
+export function rostosNaTela(l: ImageLayer, rosto: Foco, K: number): Caixa[] {
+  const [W, H] = [1080, 1080 / K];
+  const janela = { w: l.w * W, h: l.h * H };
+  return PROPORCOES.map((prop) => {
+    const foto = prop > 1 ? { w: 1600, h: 1600 / prop } : { w: 1600 * prop, h: 1600 };
+    const cabe = Math.min(janela.w / foto.w, janela.h / foto.h);
+    const q = l.contida ? { w: foto.w * cabe, h: foto.h * cabe, x: (janela.w - foto.w * cabe) / 2, y: (janela.h - foto.h * cabe) / 2 } : enquadrar(foto, janela, l.foco ?? FOCO_PADRAO, l.modo ?? "inteiro");
+    const r = assuntoNaJanela(q, rosto);
+    return { x: l.x - l.w / 2 + r.x / W, y: l.y - l.h / 2 + r.y / H, w: r.w / W, h: r.h / H };
+  });
+}
+
+/** O rosto está inteiro dentro do recorte (com a forma dele) e dentro do slide? */
+function rostoInteiro(l: ImageLayer, r: Caixa, K: number): boolean {
+  const folga = l.forma === "rasgado" ? 0.02 : (l.rotation ?? 0) % 360 ? 0.018 : 0.008;
+  const [x0, y0, x1, y1] = [l.x - l.w / 2, l.y - l.h / 2, l.x + l.w / 2, l.y + l.h / 2];
+  if (r.x < Math.max(0, x0 + folga) - 0.001 || r.y < Math.max(0, y0 + folga / K) - 0.001 || r.x + r.w > Math.min(1, x1 - folga) + 0.001 || r.y + r.h > Math.min(1, y1 - folga / K) + 0.001) return false;
+  if (l.contida) return true;
+  // Cantos que a forma come: tudo em fração da largura para o círculo ser círculo.
+  const [w, h] = [l.w, l.h / K];
+  const raio = l.forma === "circulo" || l.forma === "flor" ? Math.min(w, h) / 2 : l.forma === "arco" ? w / 2 : (l.radius ?? 0) * Math.min(w, h);
+  if (!raio) return true;
+  return [r.x, r.x + r.w].every((x) =>
+    [r.y, r.y + r.h].every((y) => {
+      const [px, py] = [x - x0, (y - y0) / K];
+      const cx = Math.min(Math.max(px, raio), w - raio);
+      const cy = l.forma === "arco" ? Math.max(py, raio) : Math.min(Math.max(py, raio), h - raio);
+      return Math.hypot(px - cx, py - cy) <= raio * (l.forma === "flor" ? 0.9 : 1) + 0.004;
+    }),
+  );
+}
+
+/** Alguma coisa desenhada depois da foto passa por cima do rosto? Grão fininho e a ponta fraca do véu não contam. */
+function cobre(l: Layer, r: Caixa, K: number): boolean {
+  if (l.kind === "forma") {
+    if ((l.opacity ?? 1) <= 0.08) return false;
+    const b = { x: l.x - l.w / 2, y: l.y - l.h / 2, w: l.w, h: l.h };
+    if (!sobrepoe(b, r, 0)) return false;
+    if (!l.grad) return true;
+    const forca = (y: number) => Math.min(1, Math.max(0, l.grad === "baixo" ? (y - b.y) / b.h : 1 - (y - b.y) / b.h)) * (l.opacity ?? 1);
+    return Math.max(forca(r.y), forca(r.y + r.h)) > 0.38;
+  }
+  if (l.kind === "imagem") return sobrepoe({ x: l.x - l.w / 2, y: l.y - l.h / 2, w: l.w, h: l.h }, r, 0);
+  if (l.kind !== "texto") return false;
+  return sobrepoe(caixaDoTexto(l, K), r, l.bgColor ? 0.02 : 0);
+}
+/** Caixa do texto no slide; número e "Arrasta" ocupam só a ponta da deles. */
+function caixaDoTexto(l: TextLayer, K: number): Caixa {
+  const [w, h] = l.rotation === 270 ? [l.estilo!.h / K, (l.maxWidth ?? 1) * K] : [l.maxWidth ?? 1, l.estilo?.h ?? 0.1];
+  const b = { x: l.x - w / 2, y: l.y - h / 2, w, h };
+  const real = l.role === "numero" ? 0.07 : l.role === "arrasta" ? 0.19 : w;
+  return { ...b, w: Math.min(w, real), x: l.align === "right" ? b.x + w - Math.min(w, real) : l.align === "center" ? l.x - Math.min(w, real) / 2 : b.x };
+}
+
+/** Os rostos desta foto aparecem inteiros e livres neste conjunto de camadas, seja qual for a proporção dela? */
+export function rostoLivre(camadas: Layer[], mediaId: string, rosto: Foco, K: number): boolean {
+  return camadas.every((l, i) => l.kind !== "imagem" || l.mediaId !== mediaId || rostosNaTela(l, rosto, K).every((r) => rostoInteiro(l, r, K) && !camadas.slice(i + 1).some((x) => cobre(x, r, K))));
+}
+
+/** Desenha procurando o recorte que guarda produto e rosto; se não der, o que guarda o rosto. null = este desenho não serve. */
+function respeitando(c: CenaArte, escreveNaFoto: boolean, K: number, desenhar: (c: CenaArte) => Camada[]): Camada[] | null {
+  if (!c.rosto || !c.mediaId) return desenhar(c);
+  const { rosto } = c;
+  const folgado = { x: Math.max(0, rosto.x - 0.03), y: Math.max(0, rosto.y - 0.03), w: Math.min(1, rosto.w + 0.06), h: Math.min(1, rosto.h + 0.06) };
+  // Com texto em cima da foto, só serve o recorte que leva o produto em conta: senão a frase o taparia.
+  for (const foco of [c.foco ? junta(c.foco, rosto) : folgado, ...(escreveNaFoto ? [] : [folgado])]) {
+    const cs = desenhar({ ...c, foco });
+    if (rostoLivre(cs.flatMap((x) => (x.layer ? [x.layer] : [])), c.mediaId, rosto, K)) return cs;
+  }
+  return null;
+}
+
 /** Faixa da foto sem assunto, em fração da altura. Vídeo e foto sem medida: a de baixo, com véu. */
 function faixaLivre(c: CenaArte): { onde: "cima" | "baixo"; sobra: number } {
   if (c.video || !c.foco) return { onde: "baixo", sobra: 0.3 };
@@ -180,43 +274,50 @@ const cabeNaFoto = (c: CenaArte, minimo = 0.2) => faixaLivre(c).sobra >= (c.text
 const ateOAssunto = (c: CenaArte, teto: number) => (c.video || !c.foco ? teto : Math.min(teto, Math.max(c.texto.length > 46 ? 0.2 : 0.15, faixaLivre(c).sobra - 0.09)));
 /** Desenhos com o texto em cima da foto escurecida. */
 const ESCUROS = new Set<string>(["manchete", "cheia", "detalhe", "filme"]);
+const ESCREVE_NA_FOTO = new Set<string>(["manchete", "cheia", "tarja", "legenda"]);
+/** Close e foto inteira lado a lado só rendem quando são imagens diferentes: foto que já é close não serve. */
+const temClose = (c: CenaArte) => !c.video && !c.rosto && Boolean(c.perto && c.foco) && c.foco!.w * c.foco!.h < 0.66;
+/** Na coluna a foto já entra fechada no assunto: o close só é outra imagem quando o assunto é grande. */
+const temCloseNaColuna = (c: CenaArte) => temClose(c) && c.foco!.w * c.foco!.h >= 0.25;
+const focoDoClose = (c: CenaArte, meio: number): CenaArte => (c.perto ? { ...c, foco: { x: Math.max(0, c.perto.x - meio), y: Math.max(0, c.perto.y - meio), w: meio * 2, h: meio * 2 } } : c);
 
-function escolherCapa(e: EntradaArte, receita: Receita, r: () => number): Capa {
+function escolherCapa(e: EntradaArte, receita: Receita, r: () => number, cabe: (x: Desenho) => boolean): Desenho {
   const c = e.cenas[0];
   if (!c.mediaId) return "cor";
   // Frase comprida não vira letra de cartaz.
   const longa = c.texto.length > 46;
   const serve = (x: Capa) =>
-    !(x === "poster" && longa) && !(x === "letreiro" && c.texto.length > 40) && !((x === "manchete" || x === "tarja") && !cabeNaFoto(c, 0.16)) && !(e.tom === "claro" && ESCUROS.has(x)) && !(x === "filme" && e.tom === "vivo");
+    !(x === "poster" && longa) && !(x === "letreiro" && c.texto.length > 40) && !((x === "manchete" || x === "tarja") && !cabeNaFoto(c, 0.16)) && !(e.tom === "claro" && ESCUROS.has(x)) && !(x === "filme" && e.tom === "vivo") && cabe(x);
   const pedida = receita.capas.find((x) => x === e.capa && serve(x));
   if (pedida) return pedida;
   const opcoes = receita.capas.filter(serve);
-  return opcoes.length ? opcoes[Math.floor(r() * opcoes.length)] : "cartao";
+  return opcoes.length ? opcoes[Math.floor(r() * opcoes.length)] : cabe("cartao") ? "cartao" : "inteira";
 }
 
 /** Páginas de cor chapada, para não cair duas seguidas. */
 const COLORIDOS = new Set<string>(["palavra", "lateral", "metade", "medalha", "cor"]);
 
-function escolherMiolo(e: EntradaArte, receita: Receita, i: number, usados: string[], repetida: boolean, r: () => number): Miolo {
+function escolherMiolo(e: EntradaArte, receita: Receita, i: number, usados: string[], repetida: boolean, r: () => number, cabe: (x: Desenho) => boolean): Desenho {
   const c = e.cenas[i];
   const anterior = usados[i - 1];
   // A ponte toma o lugar da foto do slide anterior: só quando aquela foto já apareceu inteira antes.
   const anteriorRepetida = e.cenas.slice(0, i - 1).some((x) => x.mediaId === e.cenas[i - 1].mediaId);
   if (!c.mediaId) return "palavra";
   const n = c.texto.length;
-  const serve = (x: Miolo) => {
+  const serve = (x: Miolo) => cabe(x) && combina(x);
+  const combina = (x: Miolo) => {
     if (x === anterior) return false;
     if (e.tom === "claro" && ESCUROS.has(x)) return false;
     // Recorte muito fechado só em foto, com o assunto medido.
-    if (x === "detalhe") return !c.video && Boolean(c.perto) && n <= 46;
-    if (x === "tira") return !c.video && Boolean(c.foco) && n <= 75;
+    if (x === "detalhe") return temClose(c) && n <= 46;
+    if (x === "tira") return temClose(c) && n <= 75;
     // A ponte divide a foto entre este slide e o anterior, que precisa ter lugar na borda.
-    if (x === "ponte") return !c.video && !repetida && anterior === "palavra" && anteriorRepetida;
+    if (x === "ponte") return !c.video && !c.rosto && !repetida && anterior === "palavra" && anteriorRepetida;
     if (x === "palavra") return n > 0 && n <= 40;
     if (x === "lateral") return n > 0 && n <= 22;
     if (x === "cheia") return !n || cabeNaFoto(c);
     if (x === "legenda") return n <= 60 && cabeNaFoto(c, 0.14);
-    if (x === "coluna") return n <= 75 && (e.estilo === "cartaz" || n >= 26);
+    if (x === "coluna") return n > 0 && n <= 75 && (temCloseNaColuna(c) || n >= 56);
     return true;
   };
   // A ponte é o truque mais marcante: dois carrosséis em três, senão toda casa tem a mesma.
@@ -236,7 +337,7 @@ function escolherMiolo(e: EntradaArte, receita: Receita, i: number, usados: stri
   // Ritmo: o que ainda não saiu vem primeiro, cor e foto cheia não se repetem em seguida.
   const nota = (x: Miolo, k: number) =>
     k * 0.5 + usados.filter((u) => u === x).length * 4 + (COLORIDOS.has(x) && COLORIDOS.has(anterior) ? 5 : 0) + (ESCUROS.has(x) && ESCUROS.has(anterior) ? 3 : 0) + (x === "palavra" && i === 1 ? 2 : 0) + r() * 1.6;
-  return opcoes.map((x, k) => ({ x, n: nota(x, k) })).sort((a, b) => a.n - b.n)[0]?.x ?? "margem";
+  return opcoes.map((x, k) => ({ x, n: nota(x, k) })).sort((a, b) => a.n - b.n)[0]?.x ?? (cabe("margem") ? "margem" : "inteira");
 }
 
 // ---------- peças ----------
@@ -284,7 +385,7 @@ function ferramentas(f: Par, p: Paleta, e: Pick<EntradaArte, "estilo" | "aspecto
   const E = e.escala ?? 1;
   const centro = (b: Caixa) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h });
   const foto = (c: CenaArte, b: Caixa, modo: Enquadramento, extra: Partial<ImageLayer> = {}): Camada => ({
-    layer: { id: "", kind: "imagem", mediaId: c.mediaId!, ...centro(b), modo, ...(c.foco ? { foco: c.foco } : {}), principal: true, ...extra },
+    layer: { id: "", kind: "imagem", mediaId: c.mediaId!, ...centro(b), modo: c.rosto ? "inteiro" : modo, ...(c.foco ? { foco: c.foco } : {}), principal: true, ...extra },
   });
   const desenho = (shape: ShapeKind, b: Caixa, fill: string, extra: Partial<ShapeLayer> = {}): Camada => ({ layer: { id: "", kind: "forma", shape, ...centro(b), fill, role: "arte", ...extra } });
   const forma = (b: Caixa, fill: string, extra: Partial<ShapeLayer> = {}) => desenho("retangulo", b, fill, extra);
@@ -332,7 +433,7 @@ export const sombraPintada = (p: Paleta) => (razao("#ffffff", p.tinta2) < 3 ? mi
 export const segundaCor = (p: Paleta) => (razao("#e5a336", p.fundo2) > 1.7 ? "#e5a336" : misturar(p.tinta, "#b4532a", 0.5));
 
 /** Desenho da capa e dos slides do meio. Nada aqui escreve texto que não seja do post ou o nome da casa. */
-const DESENHOS: Record<Capa | Miolo, (t: Ferramentas, x: Ctx) => Camada[]> = {
+const DESENHOS: Record<Desenho, (t: Ferramentas, x: Ctx) => Camada[]> = {
   // ---- capas ----
   // Foto na tela toda e o título grande na faixa livre.
   manchete: (t, { c }) => {
@@ -541,7 +642,7 @@ const DESENHOS: Record<Capa | Miolo, (t: Ferramentas, x: Ctx) => Camada[]> = {
     const z = t.zona(c.texto, 0.82, { max: 0.13, teto: 0.26, fonte: t.f.enfase });
     const w = 0.31;
     return [
-      t.foto(c.perto ? { ...c, foco: { x: Math.max(0, c.perto.x - 0.12), y: Math.max(0, c.perto.y - 0.12), w: 0.24, h: 0.24 } } : c, { x: 0, y: 0, w: 1, h: 1 }, "detalhe"),
+      t.foto(focoDoClose(c, 0.12), { x: 0, y: 0, w: 1, h: 1 }, "detalhe"),
       ...t.degrade("cima", 0.14, 0.8),
       ...t.degrade("baixo", z.h + 0.3),
       t.foto(c, { x: lado ? M : 1 - M - w, y: 0.1, w, h: t.q(w * 1.2) }, "inteiro", { borda: { cor: CLARO, w: 0.01 }, sombra: { x: 0, y: 0.01, blur: 0.03, cor: "#000000", op: 0.35 } }),
@@ -587,22 +688,25 @@ const DESENHOS: Record<Capa | Miolo, (t: Ferramentas, x: Ctx) => Camada[]> = {
     ...(c.texto ? [t.texto("corpo", c.texto, { x: 0.485, y: 0.2, w: 0.515 - M, h: 0.6 }, t.f.titulo, t.p.tinta, { max: 0.15, linha: 1.02, ancora: "meio" })] : []),
     { topo: t.p.tinta },
   ],
-  // Foto em coluna alta, texto na outra, de ponta a ponta.
+  // Foto em coluna alta; na outra, o close em cima e o texto grande embaixo, sem buraco.
   coluna: (t, { c, lado, marca, semente }) => {
     const cor = t.estilo === "cartaz";
     const [fundo, tinta] = cor ? [t.p.fundo2, t.p.tinta2] : [t.p.fundo, t.p.tinta];
-    // Cartaz cresce por linha e cabe na metade; letra de revista pede coluna mais larga.
-    const corte = t.E > 1.1 ? 0.36 : cor ? 0.5 : 0.44;
-    const x = lado ? M : corte + 0.04;
-    const w = 0.96 - corte - M;
+    const corte = t.E > 1.1 || !temCloseNaColuna(c) ? 0.36 : 0.45;
+    const x = lado ? M : corte + 0.045;
+    const w = 1 - corte - 0.045 - M;
+    const z = t.zona(c.texto, w, { max: cor ? 0.24 : 0.17, teto: temCloseNaColuna(c) ? 0.46 : 0.7, alta: cor });
+    const base = marca ? 0.862 : 0.935;
+    const alto = temCloseNaColuna(c) ? base - z.h - 0.05 : 0;
     return [
       { fundo },
       t.forma({ x: 0, y: 0, w: 1, h: 1 }, fundo, { textura: cor ? "grao" : "papel", semente }),
       t.foto(c, { x: lado ? 1 - corte : 0, y: 0, w: corte, h: 1 }, "medio"),
-      t.texto("corpo", c.texto, { x, y: 0.11, w, h: 0.62 }, t.f.titulo, tinta, { max: cor ? 0.3 : 0.13, linha: 1, ancora: "topo", ...(cor ? { alta: true, cartaz: true } : {}) }),
+      ...(alto > 0.12 ? [t.foto(focoDoClose(c, 0.14), { x: lado ? 0 : corte + 0.012, y: 0, w: 1 - corte - 0.012, h: alto }, "detalhe")] : []),
+      t.texto("corpo", c.texto, alto > 0.12 ? { x, y: base - z.h, w, h: z.h } : { x, y: 0.1, w, h: base - 0.1 }, t.f.titulo, tinta, { max: z.max, linha: 1, ancora: "meio", ...(cor ? { alta: true } : {}) }),
       ...(marca ? [t.forma({ x, y: 0.89, w, h: 0.0016 }, tinta), t.assina(marca, { x, y: 0.908, w, h: 0.03 }, tinta)] : []),
-      { topo: lado ? CLARO : tinta },
-      ...(lado ? t.degrade("cima", 0.14, 0.7) : []),
+      { topo: lado || alto > 0.12 ? CLARO : tinta },
+      ...(alto > 0.12 ? t.degrade("cima", 0.14, 0.7) : lado ? [t.forma({ x: 1 - corte, y: 0, w: corte, h: 0.14 }, t.veu, { grad: "cima", opacity: 0.7 })] : []),
     ];
   },
   // Palavra gigante deitada na lateral, foto ao lado.
@@ -616,7 +720,7 @@ const DESENHOS: Record<Capa | Miolo, (t: Ferramentas, x: Ctx) => Camada[]> = {
       // Girada: a largura da caixa corre na vertical.
       t.texto("corpo", c.texto, { x: x + w / 2 - 0.42 / t.K, y: 0.52 - (w * t.K) / 2, w: 0.84 / t.K, h: w * t.K }, t.f.titulo, t.p.tinta2, { max: 0.42, linha: 1, alta: true, cartaz: true, ancora: "meio", align: "center", camada: { rotation: 270 } }),
       { topo: lado ? CLARO : t.p.tinta2 },
-      ...(lado ? t.degrade("cima", 0.14, 0.7) : []),
+      ...(lado ? [t.forma({ x: w + 0.07, y: 0, w: 1 - w - 0.07, h: 0.14 }, t.veu, { grad: "cima", opacity: 0.7 })] : []),
     ];
   },
   // Legenda de documentário: cada linha na sua tarja, direto na foto.
@@ -632,17 +736,16 @@ const DESENHOS: Record<Capa | Miolo, (t: Ferramentas, x: Ctx) => Camada[]> = {
       { topo: CLARO },
     ];
   },
-  // Prova de contato: três quadros da mesma foto, do geral ao detalhe.
-  tira: (t, { c }) => {
-    const z = t.zona(c.texto, 1 - M * 2, { max: 0.105, teto: 0.2 });
+  // Dois quadros da mesma foto que mostram coisas diferentes: ela inteira e a textura bem de perto.
+  tira: (t, { c, lado }) => {
+    const z = t.zona(c.texto, 1 - M * 2, { max: 0.125, teto: 0.22 });
     const y = 0.93 - z.h;
-    const alto = y - 0.045 - 0.095;
-    const perto = c.perto ? { ...c, foco: { x: Math.max(0, c.perto.x - 0.14), y: Math.max(0, c.perto.y - 0.14), w: 0.28, h: 0.28 } } : c;
-    const g = 0.014;
+    const g = 0.016 * t.K;
+    const alto = y - 0.045 - 0.095 - g;
+    const [geral, perto] = lado ? [0.095, 0.095 + alto * 0.64 + g] : [0.095 + alto * 0.36 + g, 0.095];
     return [
-      t.foto(c, { x: M, y: 0.095, w: 1 - M * 2, h: alto * 0.6 }, "inteiro"),
-      t.foto(c, { x: M, y: 0.095 + alto * 0.6 + g * t.K, w: 0.5 - M - g / 2, h: alto * 0.4 - g * t.K }, "close"),
-      t.foto(perto, { x: 0.5 + g / 2, y: 0.095 + alto * 0.6 + g * t.K, w: 0.5 - M - g / 2, h: alto * 0.4 - g * t.K }, "detalhe"),
+      t.foto(c, { x: M, y: geral, w: 1 - M * 2, h: alto * 0.64 }, "inteiro"),
+      t.foto(focoDoClose(c, 0.1), { x: M, y: perto, w: 1 - M * 2, h: alto * 0.36 }, "detalhe"),
       ...(c.texto ? [t.texto("corpo", c.texto, { x: M, y, w: 1 - M * 2, h: z.h }, t.f.titulo, t.p.tinta, { max: z.max, linha: 1, ancora: "topo" })] : []),
       { topo: t.p.tinta },
     ];
@@ -720,11 +823,12 @@ const DESENHOS: Record<Capa | Miolo, (t: Ferramentas, x: Ctx) => Camada[]> = {
     const z = t.zona(c.texto, 0.84, { max: 0.14, teto: 0.26 });
     const d = Math.min(0.92, (0.83 - z.h) / t.K);
     const x = lado ? 1.03 - d : -0.03;
+    const y = 0.075 + Math.max(0, 0.8 - z.h - t.q(d)) / 2;
     return [
       { fundo: t.p.fundo },
       t.forma({ x: 0, y: 0, w: 1, h: 1 }, t.p.fundo, { fill2: luz(t.p, 0.5) }),
-      t.desenho("circulo", { x: x + (lado ? -0.07 : 0.07), y: 0.085 + t.q(0.02), w: d, h: t.q(d) }, t.p.fundo2),
-      t.foto(c, { x, y: 0.075, w: d, h: t.q(d) }, "medio", { forma: "circulo" }),
+      t.desenho("circulo", { x: x + (lado ? -0.07 : 0.07), y: y + 0.01 + t.q(0.02), w: d, h: t.q(d) }, t.p.fundo2),
+      t.foto(c, { x, y, w: d, h: t.q(d) }, "medio", { forma: "circulo" }),
       ...(c.texto ? [t.texto("corpo", c.texto, { x: M, y: 0.93 - z.h, w: 0.84, h: z.h }, t.f.titulo, t.p.tinta, { max: z.max, linha: 0.98, ancora: "base" })] : []),
       { topo: t.p.tinta },
     ];
@@ -770,6 +874,25 @@ const DESENHOS: Record<Capa | Miolo, (t: Ferramentas, x: Ctx) => Camada[]> = {
       { topo: t.p.tinta },
     ];
   },
+  // A foto sem corte nenhum, com margem, e a frase embaixo: ninguém perde a cabeça.
+  inteira: (t, { c, i, marca, semente, varias }) => {
+    const cor = i % 2 === 1 && ["cartaz", "colagem", "retro"].includes(t.estilo);
+    const [fundo, tinta] = cor ? [t.p.fundo2, t.p.tinta2] : [t.p.fundo, t.p.tinta];
+    const z = t.zona(c.texto || " ", 0.84, { max: i ? 0.13 : 0.16, teto: 0.27 });
+    const assina = i === 0 && Boolean(marca);
+    const solta = ["vitrine", "colagem", "retro"].includes(t.estilo);
+    const topo = assina ? 0.1 : 0.085;
+    const y = c.texto ? (i === 0 && varias ? 0.89 : 0.93) - z.h : 0.93;
+    return [
+      { fundo },
+      t.forma({ x: 0, y: 0, w: 1, h: 1 }, t.estilo === "vitrine" ? luz(t.p, 0.6) : fundo, t.estilo === "vitrine" ? { fill2: misturar(t.p.fundo, t.p.fundo2, 0.2) } : { textura: t.estilo === "cartaz" || t.estilo === "bastidor" || t.estilo === "cinema" ? "grao" : "papel", semente }),
+      ...(assina ? [t.assina(marca!, { x: 0.15, y: 0.045, w: 0.7, h: 0.03 }, tinta, { align: "center" })] : []),
+      // De borda a borda: a deitada ganha a largura toda, a em pé é limitada pela altura.
+      t.foto(c, { x: solta ? 0.05 : 0, y: topo, w: solta ? 0.9 : 1, h: y - 0.045 - topo }, "inteiro", { contida: true, ...(t.estilo === "vitrine" ? { radius: 0.07 } : t.estilo === "colagem" ? { borda: { cor: "#fffdf7", w: 0.02 }, sombra: POUSO } : t.estilo === "retro" ? { radius: 0.05, borda: { cor: segundaCor(t.p), w: 0.012 } } : {}) }),
+      ...(c.texto ? [t.texto(i ? "corpo" : "titulo", c.texto, { x: 0.08, y, w: 0.84, h: z.h }, t.f.titulo, tinta, { max: z.max, linha: 1, align: "center", ancora: "topo" })] : []),
+      { cor: tinta, topo: tinta, puxa: "center" },
+    ];
+  },
 };
 
 const APOIO = "Salva para não esquecer";
@@ -795,12 +918,14 @@ const FECHOS: Record<Estilo, (t: Ferramentas, x: Ctx, cta: string) => Camada[]> 
     ...rodape(t, x, t.p.tinta2, t.p.fundo2),
   ],
   bastidor: (t, x, cta) => {
-    const z = t.zona(cta, 0.8, { max: 0.15, teto: 0.36 });
+    const z = t.zona(cta, 0.82, { max: 0.17, teto: cta.length > 40 ? 0.26 : 0.34 });
+    const y = 0.825 - z.h;
+    // A foto acaba onde a chamada começa: o produto aparece inteiro e a tarja só morde a beirada.
     const veu = t.veu;
     return [
       { fundo: veu },
-      ...(x.c.mediaId ? [t.foto(x.c, { x: 0, y: 0, w: 1, h: 0.86 }, "medio"), t.forma({ x: 0, y: 0.3, w: 1, h: 0.562 }, veu, { grad: "baixo" })] : []),
-      t.texto("cta", cta, { x: M + 0.02, y: 0.82 - z.h, w: 0.8, h: z.h }, t.f.titulo, t.p.tinta2, { max: z.max * 0.92, linha: 1.16, ancora: "base", camada: { bgColor: t.p.fundo2 } }),
+      ...(x.c.mediaId ? [t.foto(x.c, { x: 0, y: 0, w: 1, h: y + 0.005 }, "medio")] : []),
+      t.texto("cta", cta, { x: M + 0.02, y: y + 0.012, w: 0.82, h: z.h }, t.f.titulo, t.p.tinta2, { max: z.max * 0.92, linha: 1.16, ancora: "topo", camada: { bgColor: t.p.fundo2 } }),
       ...rodape(t, x, CLARO, veu),
     ];
   },
@@ -831,13 +956,16 @@ const FECHOS: Record<Estilo, (t: Ferramentas, x: Ctx, cta: string) => Camada[]> 
     const d = Math.min(0.86, 0.5 / t.K);
     const z = t.zona(cta, 0.7, { max: 0.1, teto: 0.2 });
     const h = z.h + 0.075;
+    // O botão morde a beirada do círculo em qualquer formato, e o conjunto fica no meio do que sobra.
+    const topo = Math.max(0.085, (0.86 - t.q(d) - h * 0.72) / 2);
+    const meio = Math.min(0.715, topo + t.q(d) + h * 0.22);
     return [
       { fundo: t.p.fundo },
       t.forma({ x: 0, y: 0, w: 1, h: 1 }, luz(t.p, 0.55), { fill2: misturar(t.p.fundo, t.p.fundo2, 0.22) }),
-      ...(x.c.mediaId ? [t.desenho("circulo", { x: 0.5 - d / 2 - 0.05, y: 0.085 - t.q(0.05), w: d + 0.1, h: t.q(d + 0.1) }, luz(t.p, 0.6)), t.foto(x.c, { x: 0.5 - d / 2, y: 0.085, w: d, h: t.q(d) }, "medio", { forma: "circulo" })] : []),
+      ...(x.c.mediaId ? [t.desenho("circulo", { x: 0.5 - d / 2 - 0.05, y: topo - t.q(0.05), w: d + 0.1, h: t.q(d + 0.1) }, luz(t.p, 0.6)), t.foto(x.c, { x: 0.5 - d / 2, y: topo, w: d, h: t.q(d) }, "medio", { forma: "circulo" })] : []),
       // A chamada é um botão: forma que todo mundo já sabe para que serve.
-      t.forma({ x: 0.09, y: 0.71 - h / 2, w: 0.82, h }, t.p.fundo2, { radius: 0.5, sombra: { x: 0, y: 0.016, blur: 0.04, cor: t.p.tinta, op: 0.3 } }),
-      t.texto("cta", cta, { x: 0.15, y: 0.71 - z.h / 2, w: 0.7, h: z.h }, t.f.titulo, t.p.tinta2, { max: z.max, linha: 1, align: "center", ancora: "meio" }),
+      t.forma({ x: 0.09, y: meio - h / 2, w: 0.82, h }, t.p.fundo2, { radius: 0.5, sombra: { x: 0, y: 0.016, blur: 0.04, cor: t.p.tinta, op: 0.3 } }),
+      t.texto("cta", cta, { x: 0.15, y: meio - z.h / 2, w: 0.7, h: z.h }, t.f.titulo, t.p.tinta2, { max: z.max, linha: 1, align: "center", ancora: "meio" }),
       ...rodape(t, x, t.p.tinta, misturar(t.p.fundo, t.p.fundo2, 0.2), true),
     ];
   },
@@ -857,6 +985,19 @@ const FECHOS: Record<Estilo, (t: Ferramentas, x: Ctx, cta: string) => Camada[]> 
       ...rodape(t, x, t.p.tinta2, t.p.fundo2, true),
     ];
   },
+};
+
+/** Fecho com a foto sem corte, para quando há gente nela e o desenho do estilo cortaria ou cobriria o rosto. */
+const fechoInteiro = (t: Ferramentas, x: Ctx, cta: string): Camada[] => {
+  const z = t.zona(cta, 0.84, { max: 0.15, teto: 0.26 });
+  const y = 0.83 - z.h;
+  return [
+    { fundo: t.p.fundo2 },
+    t.forma({ x: 0, y: 0, w: 1, h: 1 }, t.p.fundo2, { textura: "grao", semente: x.semente }),
+    t.foto(x.c, { x: 0, y: 0.07, w: 1, h: y - 0.11 }, "inteiro", { contida: true }),
+    t.texto("cta", cta, { x: 0.08, y, w: 0.84, h: z.h }, t.f.titulo, t.p.tinta2, { max: z.max, linha: 1, align: "center", ancora: "topo" }),
+    ...rodape(t, x, t.p.tinta2, t.p.fundo2, true),
+  ];
 };
 
 /** Assinatura da casa na base do último slide, sempre na mesma linha. */
@@ -917,10 +1058,14 @@ function costurar(slides: Slide[], usados: string[], e: EntradaArte, t: Ferramen
   const molde = peca[e.estilo];
   if (!molde) return;
   // Caixa que o texto ocupa de verdade não dá para medir aqui: vale a caixa inteira da camada.
+  const rostos = new Map(e.cenas.flatMap((c) => (c.mediaId && c.rosto ? [[c.mediaId, c.rosto] as const] : [])));
   const textos = (s: Slide) =>
-    s.layers.filter((l): l is TextLayer => l.kind === "texto").map((l): Caixa => {
+    s.layers.flatMap((l): Caixa[] => {
+      const rosto = l.kind === "imagem" ? rostos.get(l.mediaId) : undefined;
+      if (l.kind === "imagem") return rosto ? rostosNaTela(l, rosto, t.K) : [];
+      if (l.kind !== "texto") return [];
       const [w, h] = l.rotation === 270 ? [l.estilo!.h / t.K, (l.maxWidth ?? 1) * t.K] : [l.maxWidth ?? 1, l.estilo?.h ?? 0.1];
-      return { x: l.x - w / 2, y: l.y - h / 2, w, h };
+      return [{ x: l.x - w / 2, y: l.y - h / 2, w, h }];
     });
   for (let i = 0; i + 1 < slides.length; i++) {
     if (usados[i + 1] === "ponte") continue;

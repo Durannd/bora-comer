@@ -1,6 +1,6 @@
 // Destaque de palavra: qual palavra, de que jeito, com que cor, e o que o dono pede em palavras.
-import { describe, expect, it } from "vitest";
-import { quebrar } from "../components/studio/konva/letras";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { compor, quebrar, type Pedido } from "../components/studio/konva/letras";
 import { comporArte, MIOLOS } from "../convex/lib/arte";
 import { corDoNome, destacarFrases, fundoDoTexto, palavraForte, resolverRealce, trechoPedido } from "../convex/lib/destaque";
 import { ESTILOS, razao } from "../convex/lib/direcao";
@@ -18,7 +18,11 @@ describe("qual palavra destacar", () => {
     ["Combo completo por R$ 39,90", "R$ 39,90", "preco"],
     ["Costela desfiada por 12 horas", "12 horas", "numero"],
     ["Peça pelo WhatsApp", "WhatsApp", "palavra"],
-    ["O smash que estala na chapa", "na chapa", "palavra"],
+    ["O smash que estala na chapa", "smash", "palavra"],
+    ["Crosta dourada de verdade", "Crosta", "palavra"],
+    ["Gelado de chocolate com calda da casa", "chocolate", "palavra"],
+    ["Escova e hidratação sem pressa", "sem pressa", "palavra"],
+    ["Só até domingo", "domingo", "prazo"],
   ])("%s → %s", (frase, trecho, tipo) => expect(palavraForte(frase)).toMatchObject({ trecho, tipo }));
   it("locução com complemento não é locução, e uma palavra só não tem destaque", () => {
     expect(palavraForte("Peça para cortar na hora de buscar")?.trecho).not.toBe("na hora");
@@ -30,6 +34,60 @@ describe("qual palavra destacar", () => {
     expect(r[0]![0].trecho).toBe("tranquilo");
     expect(r[3]![0].trecho).toBe("R$ 20");
     expect(r.some((x) => !x?.length)).toBe(true);
+  });
+});
+
+describe("destaque com medida", () => {
+  const papel = (i: number, n: number) => (i === 0 ? ("capa" as const) : i === n - 1 ? ("fecho" as const) : ("miolo" as const));
+  const escolhe = (textos: string[], semente: number) => destacarFrases(textos.map((texto, i) => ({ texto, papel: papel(i, textos.length) })), { estilo: "colagem", semente, temEnfase: true }).map((r) => r?.[0]?.trecho);
+  it("no meio, no máximo metade e nunca em vizinhos; expressão vazia nunca", () => {
+    const textos = ["O smash que estala na chapa", "Crosta dourada de verdade", "Batata com casca", "Queijo da casa", "Pão macio", "Feito na hora", "Bacon crocante", "Chama no WhatsApp"];
+    for (let s = 0; s < 6; s++) {
+      const r = escolhe(textos, s);
+      expect(r.slice(1, -1).filter(Boolean).length).toBeLessThanOrEqual(3);
+      r.forEach((x, i) => i && expect(Boolean(x && r[i - 1])).toBe(false));
+      expect(r.join(" ")).not.toMatch(/verdade|casa|hora|chapa/);
+    }
+  });
+  it("preço, número e prazo sempre aparecem, mesmo lado a lado", () => {
+    expect(escolhe(["Semana do burger", "Combo por R$ 29,90", "Pronto em 15 minutos", "Só até sábado", "Peça no direct"], 1)).toEqual(["burger", "R$ 29,90", "15 minutos", "sábado", "direct"]);
+  });
+  it("sugestão vazia da Nina é ignorada", () => {
+    const [r] = destacarFrases([{ texto: "Chocolate de verdade", papel: "capa" }], { estilo: "revista", semente: 1, pedidos: ["de verdade"], temEnfase: true });
+    expect(r![0].trecho).toBe("Chocolate");
+  });
+});
+
+describe("destaque desenhado", () => {
+  // Régua de mentira: cada letra tem meio quadrado de largura.
+  const antes = globalThis.document;
+  const regua = { font: "", measureText(t: string) { const px = Number(/([\d.]+)px/.exec(this.font)![1]); return { width: t.length * px * 0.5, actualBoundingBoxAscent: px * 0.7, actualBoundingBoxDescent: 0, actualBoundingBoxLeft: 0, fontBoundingBoxAscent: px * 0.9, fontBoundingBoxDescent: px * 0.2 }; } };
+  beforeAll(() => void Object.assign(globalThis, { document: { createElement: () => ({ getContext: () => regua }) } }));
+  afterAll(() => void Object.assign(globalThis, { document: antes }));
+  const letra = { familia: "x", peso: 700 };
+  const pedido = (frase: string, trecho: string, modo: "marca" | "circula" | "placa" | "sublinha", w: number, extra: Partial<Pedido> = {}): Pedido => {
+    const palavras = frase.split(" ");
+    const alvo = trecho.split(" ");
+    const i0 = palavras.indexOf(alvo[0]);
+    return { palavras, letra, enfase: letra, grupo: palavras.map((_, i) => (i >= i0 && i < i0 + alvo.length ? 0 : -1)), prontos: [{ modo, letra: "#000", cor: "#fc0" }], reserva: [{ modo: "cor", letra: "#c00", cor: "#c00" }], caixa: { w, h: 700 }, max: 260, min: 40, linha: 1, alinha: "left", ancora: "topo", margem: 50, ...extra };
+  };
+  it("círculo, placa, marca e sublinha nunca se partem em duas linhas", () => {
+    for (const modo of ["marca", "circula", "placa", "sublinha"] as const)
+      for (const cartaz of [false, true])
+        for (const w of [300, 420, 600, 900])
+          for (const [f, t] of [["Feita na hora", "na hora"], ["Costela por 12 horas no fogo", "12 horas"], ["Venha sem pressa nenhuma hoje", "sem pressa"]]) {
+            const linhas = compor(pedido(f, t, modo, w, { cartaz })).linhas.filter((l) => l.trechos.some((x) => x.n === 0 && x.pronto!.modo !== "cor"));
+            expect(linhas.length, `${modo} ${w} ${f}`).toBeLessThanOrEqual(1);
+          }
+  });
+  it("tem respiro dos dois lados, e no começo da linha a letra fica na margem", () => {
+    const { linhas } = compor(pedido("Dois queijo aqui", "queijo", "circula", 2000, { max: 100 }));
+    const [a, b, c] = linhas[0].trechos;
+    const espaco = 50;
+    expect(b.x - b.folga - (a.x + a.w)).toBeGreaterThan(espaco + 10);
+    expect(c.x - (b.x - b.folga + b.w)).toBeGreaterThan(espaco + 10);
+    const placa = compor(pedido("Queijo derretido no prato", "Queijo", "placa", 500)).linhas;
+    expect(placa[0].x + placa[0].trechos[0].x).toBeCloseTo(0, 0);
   });
 });
 

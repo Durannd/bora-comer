@@ -1,12 +1,13 @@
 // O que a direção de arte do carrossel e da foto precisa do post: estilo pelo ramo, objetivo e texto (sem
 // repetir o dos últimos posts), assunto e cores das fotos, fonte e cor da casa. Sem chamada de IA. Puro.
-import { corViva } from "./arte";
+import { corViva, ROSTO_PROVAVEL } from "./arte";
 import { reelBrandOf } from "./brandKit";
 import type { BrandKit } from "./contracts/brand";
 import { direcaoPadrao, focoDaDemo, lerPedido, ordenarEstilos, sementeDe, type Estilo, type Foco } from "./direcao";
+import { hasPeople } from "./imageAi";
 import type { OpcoesArte } from "./looks";
 
-type MidiaMedida = { _id: string; kind: "image" | "video"; description?: string; publicPath?: string; foco?: Foco; perto?: { x: number; y: number }; cores?: string[] };
+type MidiaMedida = { _id: string; kind: "image" | "video"; description?: string; publicPath?: string; foco?: Foco; rosto?: Foco | null; tags?: string[]; shots?: string[]; perto?: { x: number; y: number }; cores?: string[] };
 
 /** Casa preta, branca ou cinza não dá cor ao desenho: vale outra cor viva da casa ou a do produto. */
 export const corDoPost = (kit: BrandKit | null | undefined, principal: string | undefined, dasFotos: string[]): string | undefined =>
@@ -43,13 +44,18 @@ export function arteDoPost(e: {
   const par = direcaoPadrao({ estilo: escolha.estilo, motivo: "-", cenas: [], marca: marca.brandColor, fonteCasa: marca.brandFonts?.heading, semente }).fontes;
   const cor = corDoPost(e.kit, marca.brandColor, midias.flatMap((m) => m.cores ?? []));
   const focos: Record<string, Foco> = {};
+  const rostos: Record<string, Foco> = {};
   const pertos: Record<string, { x: number; y: number }> = {};
   for (const m of midias) {
-    const foco = m.foco ?? focoDaDemo(m.publicPath);
+    const daDemo = focoDaDemo(m.publicPath);
+    const foco = m.foco ?? daDemo;
+    // Foto que ninguém mediu mas fala de gente: guarda o lugar onde o rosto costuma estar.
+    const rosto = m.rosto ?? (m.rosto === undefined && !daDemo && hasPeople(m) ? ROSTO_PROVAVEL : undefined);
+    if (rosto) rostos[m._id] = rosto;
     if (foco) focos[m._id] = foco;
     if (m.perto) pertos[m._id] = m.perto;
   }
   const handle = e.handle?.trim().replace(/\/+$/, "").split("/").pop()?.replace(/^@+/, "").split("?")[0];
   const destaques = (e.destaques ?? []).map((d) => d.trim().slice(0, 40)).filter(Boolean).slice(0, 6);
-  return { arte: { estilo: escolha.estilo, par, semente, focos, pertos, ...(destaques.length ? { destaques } : {}), ...(cor ? { cor } : {}), ...(handle ? { handle: `@${handle}`.slice(0, 40) } : {}) }, motivo: escolha.motivo };
+  return { arte: { estilo: escolha.estilo, par, semente, focos, pertos, ...(Object.keys(rostos).length ? { rostos } : {}), ...(destaques.length ? { destaques } : {}), ...(cor ? { cor } : {}), ...(handle ? { handle: `@${handle}`.slice(0, 40) } : {}) }, motivo: escolha.motivo };
 }

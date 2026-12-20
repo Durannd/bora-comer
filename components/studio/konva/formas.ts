@@ -80,15 +80,19 @@ export function voltaAMao(w: number, h: number, semente: number): Array<[number,
   const ini = -2.5 + r() * 0.5;
   const [f, cresce] = [r() * 6, 0.05 + r() * 0.05];
   const n = 84;
-  return Array.from({ length: n + 1 }, (_, i) => {
+  const pts = Array.from({ length: n + 1 }, (_, i) => {
     const t = i / n;
     const a = ini + t * Math.PI * 2 * 1.1;
     const k = 1 - cresce + t * cresce * 2 + 0.022 * Math.sin(a * 2 + f);
     // Superelipse: abraça a palavra sem cortar os cantos.
     const [cs, sn] = [Math.cos(a), Math.sin(a)];
-    const p = 0.82;
+    const p = 0.74;
     return [w / 2 + (Math.sign(cs) * Math.abs(cs) ** p * w * k) / 2, h / 2 + (Math.sign(sn) * Math.abs(sn) ** p * h * k) / 2] as [number, number];
   });
+  // O traço abre enquanto gira: de volta ao centro, para sobrar igual à esquerda e à direita.
+  const xs = pts.map(([x]) => x);
+  const [a, b] = [Math.min(...xs), Math.max(...xs)];
+  return pts.map(([x, y]) => [((x - a) / (b - a)) * w, y]);
 }
 
 /** Seta à mão da esquerda para a direita, com barriga. */

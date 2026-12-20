@@ -75,6 +75,8 @@ export const postLookValidator = v.object({
       /** Palavras que quem escreveu quer em destaque na arte. */
       destaques: v.optional(v.array(v.string())),
       focos: v.optional(v.record(v.string(), v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() }))),
+      /** Caixa em volta dos rostos de cada foto: nunca cortada nem coberta. */
+      rostos: v.optional(v.record(v.string(), v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() }))),
       pertos: v.optional(v.record(v.string(), v.object({ x: v.number(), y: v.number() }))),
     }),
   ),

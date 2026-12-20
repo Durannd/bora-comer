@@ -109,7 +109,7 @@ function Atras({ t, l, seco }: { t: Trecho; l: Linha; seco?: string }) {
     return <Line x={x - w * 0.02} y={l.base + t.px * 0.15} points={pincelada(pts, e, semente)} closed fill={p.cor} listening={false} />;
   }
   if (p.modo === "circula") {
-    const [pw, ph] = [w * 1.06 + t.px * 0.12, alto * 1.12 + t.px * 0.46];
+    const [pw, ph] = [w + t.px * 0.26, alto * 1.12 + t.px * 0.46];
     const meio = l.base - alto * 0.46;
     return <Line x={x + w / 2 - pw / 2} y={meio - ph / 2} points={pincelada(voltaAMao(pw, ph, semente), Math.max(5.5, t.px * 0.062), semente)} closed fill={p.cor} listening={false} />;
   }

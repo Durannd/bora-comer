@@ -24,6 +24,8 @@ import {
   usableMedia,
   vocabularyHint,
 } from "./lib/gallery";
+import { REGRA } from "./lib/messaging/negocio";
+import { conferirFoto } from "./qualNegocio";
 import { routineFor } from "./routine";
 import { isFoodNiche } from "./lib/niche";
 import { SEM_ACESSO, temAcesso } from "./lib/acesso";
@@ -478,6 +480,8 @@ export const finishAnalysis = internalMutation({
     });
     if (notify) {
       const fresh = (await ctx.db.get(mediaId))!;
+      // Cuida de mais de um negócio e a foto parece ser de outro: pergunta, em vez de confirmar e usar.
+      if (await conferirFoto(ctx, fresh, { provider: notify.provider, to: notify.to }, !notify.withCaption)) return;
       await ctx.scheduler.runAfter(0, internal.messaging.sendNotice, {
         provider: notify.provider,
         to: notify.to,
@@ -492,7 +496,10 @@ export const finishAnalysis = internalMutation({
 async function savedText(ctx: MutationCtx, m: Doc<"media">, mayPost: boolean, telegram?: string): Promise<string> {
   const business = await ctx.db.get(m.businessId);
   if (!business || business.isDemo) return savedInGalleryText(m);
-  const step = mayPost && usableMedia(m) && m.kind === "image" ? await routineFor(ctx, business, m._id) : "esperar";
+  // O negócio foi deduzido pela conversa: o post automático espera a chance de ela corrigir.
+  const deduzida = mayPost && Boolean(m.enviada?.deduzido) && m.enviada?.conferencia !== "confirmada";
+  if (deduzida) await ctx.scheduler.runAfter(REGRA.ROTINA_ESPERA_MS, internal.qualNegocio.rotinaDaFoto, { mediaId: m._id });
+  const step = mayPost && !deduzida && usableMedia(m) && m.kind === "image" ? await routineFor(ctx, business, m._id) : "esperar";
   // Foto guardada para depois: a conversa está livre para uma pergunta sobre ela.
   if (mayPost && step !== "criar" && telegram) {
     const member = await ctx.db

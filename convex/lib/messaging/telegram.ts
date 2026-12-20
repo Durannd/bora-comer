@@ -59,6 +59,8 @@ const dropUndefined = <T extends object>(o: T): T => Object.fromEntries(Object.e
  * Botão (callback_query) não tem hora própria: `timestamp` = 0 e o anti-replay não vale para ele
  * (o update_id cobre a repetição e cada clique é revalidado no banco).
  */
+const idOf = (x: unknown) => (int(x) === undefined ? undefined : String(int(x)));
+
 export function parseUpdate(body: unknown): InboundEvent | null {
   const update = obj(body);
   const updateId = int(update.update_id);
@@ -81,7 +83,7 @@ export function parseUpdate(body: unknown): InboundEvent | null {
       messageId,
       timestamp: 0,
       kind: "button",
-      payload: dropUndefined({ replyId: data && utf8Bytes(data) <= 64 ? data : undefined, callbackId }),
+      payload: dropUndefined({ replyId: data && utf8Bytes(data) <= 64 ? data : undefined, callbackId, replyToId: idOf(obj(cb.message).message_id) }),
     };
   }
 
@@ -99,7 +101,8 @@ export function parseUpdate(body: unknown): InboundEvent | null {
     timestamp: (int(m.date) ?? 0) * 1000,
   };
   const caption = cut(str(m.caption), 1024);
-  if (str(m.text)) return { ...base, kind: "text", payload: { text: cut(str(m.text), 4096) } };
+  const replyToId = idOf(obj(m.reply_to_message).message_id);
+  if (str(m.text)) return { ...base, kind: "text", payload: dropUndefined({ text: cut(str(m.text), 4096), replyToId }) };
   if (Object.keys(obj(m.contact)).length) {
     const c = obj(m.contact);
     const userId = int(c.user_id);
@@ -120,6 +123,8 @@ export function parseUpdate(body: unknown): InboundEvent | null {
       filename: cut(str(f.file_name), 200),
       durationSec: int(f.duration),
       caption,
+      replyToId,
+      mediaGroup: cut(str(m.media_group_id), 64),
       ...extra,
     });
   if (Object.keys(obj(m.voice)).length) {

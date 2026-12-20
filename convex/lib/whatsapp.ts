@@ -85,6 +85,8 @@ export type InboundPayload = {
   voice?: boolean;
   replyId?: string;
   replyTitle?: string;
+  /** Mensagem nossa em que a pessoa respondeu ou tocou. */
+  replyToId?: string;
 };
 
 type Obj = Record<string, unknown>;
@@ -111,7 +113,7 @@ export function parseWebhook(body: unknown, phoneNumberId: string): InboundMessa
         const type = str(m.type);
         if (!wamid || !from || !type || wamid.length > 200) continue;
         // Sem timestamp válido fica 0: o anti-replay (isFreshMessage) descarta.
-        out.push({ wamid, from, type, timestamp: Number(m.timestamp) * 1000 || 0, payload: dropUndefined(payloadOf(type, m)) });
+        out.push({ wamid, from, type, timestamp: Number(m.timestamp) * 1000 || 0, payload: dropUndefined({ ...payloadOf(type, m), replyToId: str(obj(m.context).id)?.slice(0, 200) }) });
       }
     }
   }
@@ -229,6 +231,8 @@ export type ReplyAction =
   // P1: as 3 opções do cartão de aprovação (quando publicar).
   | { kind: "quando_agora" | "quando_sugerido" | "quando_agendar"; messageId: string }
   | { kind: "negocio"; businessId: string }
+  // Cuida de mais de um negócio: o que ela mandou (loteId = a primeira mensagem) é deste aqui (`seen` = a chave dele).
+  | { kind: "lote"; loteId: string; seen: string }
   // `seen`: o que foi mostrado junto do botão (lib/shownKey); post mudado não é aprovado por botão velho.
   | { kind: "aprovar_post"; postId: string; seen?: string }
   // A prévia mostrou que sai também um story. Botão antigo (aprovar_post) nunca publica story.
@@ -254,6 +258,7 @@ const PREFIX: Record<ReplyAction["kind"], string> = {
   quando_sugerido: "qsg",
   quando_agendar: "qad",
   negocio: "biz",
+  lote: "lt",
   aprovar_post: "pub",
   aprovar_com_story: "pubs",
   aprovar_story: "stok",
@@ -285,7 +290,9 @@ export function replyId(action: ReplyAction): string {
             ? action.key
             : "storyId" in action
               ? action.storyId
-              : action.postId;
+              : "loteId" in action
+                ? action.loteId
+                : action.postId;
   // Prefixo + id (32) + valor (até 14): 51 bytes, dentro dos 64 do callback_data do Telegram.
   return `${PREFIX[action.kind]}:${id}${"seen" in action && action.seen ? `:${action.seen}` : ""}`;
 }
@@ -299,6 +306,7 @@ export function parseReplyId(raw: string | undefined): ReplyAction | null {
   if (!kind) return null;
   if (kind === "aprovar_post" || kind === "aprovar_com_story" || kind === "oferta_post") return { kind, postId: id, ...(seen ? { seen } : {}) };
   if (kind === "aprovar_story" || kind === "mudar_story" || kind === "cancelar_story") return seen && /^\d+$/.test(seen) ? { kind, storyId: id, seen } : null;
+  if (kind === "lote") return seen ? { kind, loteId: id, seen } : null;
   if (seen) return null;
   if (
     kind === "confirmar" ||

@@ -38,6 +38,10 @@ export type EventPayload = {
   contactUserId?: string;
   /** Texto que não aceita comando (botão de template do WhatsApp). */
   noCommand?: boolean;
+  /** Mensagem do bot em que a pessoa respondeu ou tocou (id no provedor). */
+  replyToId?: string;
+  /** Telegram: fotos do mesmo álbum trazem o mesmo id. */
+  mediaGroup?: string;
   /** Tipo cru do provedor (log e "reaction" ignorada). */
   rawType?: string;
 };

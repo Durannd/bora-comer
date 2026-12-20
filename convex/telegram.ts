@@ -126,6 +126,7 @@ export const logOutbound = internalMutation({
         error: v.optional(v.string()),
         cardRef: v.optional(v.string()),
         keepLinks: v.optional(v.string()),
+        businessId: v.optional(v.id("businesses")),
       }),
     ),
     /** O envio levou 403 (bot bloqueado): marca a conta para os avisos pararem. */
@@ -234,6 +235,9 @@ export const linkByCode = internalMutation({
     await ctx.db.patch(session._id, {
       businessId: tenant.businessId,
       userId: tenant.userId,
+      // Acabou de conectar este: é dele que a conversa fala.
+      assuntoAt: now,
+      trocaCitadaAt: undefined,
       threadId: undefined,
       pendingInboundId: undefined,
       linkAttempts: undefined,

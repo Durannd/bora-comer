@@ -2,6 +2,7 @@
 // Comportamento idêntico ao de antes da camada de provedores (mesmos payloads, mesmo registro de envios).
 import { ConvexError } from "convex/values";
 import { internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import { whatsappMessages } from "../lib/messaging/whatsapp";
 import { LIMITS, type InboundEvent, type OutMsg, type SendResult } from "../lib/messaging/types";
@@ -25,6 +26,7 @@ type LogRow = {
   preview: string;
   wamid?: string;
   error?: string;
+  businessId?: Id<"businesses">;
 };
 
 /**
@@ -32,7 +34,7 @@ type LogRow = {
  * e não envia. TODO(templates): fora da janela, mandar um template aprovado pela Meta (ex.: "post pronto
  * para aprovar") que reabre a conversa quando o usuário responde.
  */
-async function send(ctx: ActionCtx, phone: string, normalized: OutMsg[]): Promise<SendResult> {
+async function send(ctx: ActionCtx, phone: string, normalized: OutMsg[], businessId?: Id<"businesses">): Promise<SendResult> {
   const messages: OutboundMessage[] = normalized.flatMap(whatsappMessages);
   if (!messages.length) return { sent: 0, skipped: 0 };
   const cfg = whatsappConfig();
@@ -41,7 +43,7 @@ async function send(ctx: ActionCtx, phone: string, normalized: OutMsg[]): Promis
   const rows: LogRow[] = [];
   let sent = 0;
   for (const message of messages) {
-    const base = { phone, kind: message.kind, preview: previewOf(message) };
+    const base = { phone, kind: message.kind, preview: previewOf(message), ...(businessId ? { businessId } : {}) };
     if (!cfg) {
       rows.push({ ...base, status: "desligado" });
       continue;

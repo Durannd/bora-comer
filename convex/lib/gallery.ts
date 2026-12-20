@@ -1,7 +1,7 @@
 // Galeria (biblioteca de mídia): regras puras do pipeline de ingestão, usadas no Convex, na UI e nos testes.
 // A galeria é a base de conhecimento visual da Nina: ela só monta post com o que está aqui.
 import { isFoodNiche } from "./niche";
-import { normalizeTag } from "./text";
+import { normalizeTag, corta } from "./text";
 
 const MB = 1024 * 1024;
 
@@ -215,7 +215,7 @@ export function linkToMenu(dishes: string[], menu: string[]): string[] {
 export function cleanTags(raw: string[], max = 12): string[] {
   const out: string[] = [];
   for (const t of raw) {
-    const tag = t.replace(/\s+/g, " ").trim().toLowerCase().slice(0, 40);
+    const tag = corta(t.replace(/\s+/g, " ").trim().toLowerCase(), 40);
     if (tag && !out.includes(tag)) out.push(tag);
   }
   return out.slice(0, max);
@@ -240,7 +240,7 @@ function seenIn(m: Seen): string {
     : described
       ? described.charAt(0).toLowerCase() + described.slice(1)
       : joinPt((m.tags ?? []).slice(0, 3));
-  return what.length > 120 ? `${what.slice(0, 117).trimEnd()}...` : what;
+  return what.length > 120 ? `${corta(what, 117).trimEnd()}...` : what;
 }
 
 /** Negócio real: recebi, o que vi e o que acontece com ela. */

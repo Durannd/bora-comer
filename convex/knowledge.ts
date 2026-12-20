@@ -1,4 +1,5 @@
 // Base de conhecimento do dono: o que os agentes podem afirmar, ofertas vigentes e o que nunca dizer.
+import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -37,7 +38,7 @@ export const add = tenantMutation({
   // W11: `audience` opcional ("atendimento" = regra interna, fora da página pública e dos posts).
   args: { kind, text: v.string(), audience: v.optional(v.union(v.literal("publico"), v.literal("atendimento"))) },
   handler: async (ctx, { businessId, kind, text, audience }) => {
-    const clean = text.trim().slice(0, 240);
+    const clean = corta(text.trim(), 240);
     if (!clean) return;
     const count = (await listKnowledge(ctx, businessId)).length;
     if (count >= 40) throw new ConvexError("Limite de 40 itens na base de conhecimento.");
@@ -112,7 +113,7 @@ export const saveOperationalFacts = tenantMutation({
       if (nextText) {
         const count = (await listKnowledge(ctx, businessId)).length;
         if (count >= 40) throw new ConvexError("Limite de 40 itens na base de conhecimento.");
-        await ctx.db.insert("knowledge", { businessId, kind: "fato", text: nextText.slice(0, 240), audience: "publico", createdAt: Date.now() });
+        await ctx.db.insert("knowledge", { businessId, kind: "fato", text: corta(nextText, 240), audience: "publico", createdAt: Date.now() });
         changed += 1;
       }
     }

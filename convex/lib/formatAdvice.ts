@@ -4,6 +4,7 @@
 // Puro e determinístico: a decisão de sugerir sai daqui, não do humor do modelo.
 // Regras dos dados: o Instagram só mede reel/carrossel/foto (não há números de Stories) e o snapshot cobre
 // os últimos posts sincronizados (não um período): nada de "Stories" nem "últimas 4 semanas" nos motivos.
+import { corta } from "./text";
 import { formatRatioText, type Dossie, type Formato } from "./dossie";
 import { plural } from "../../lib/plural";
 
@@ -211,7 +212,7 @@ export function alternativeFormat(rec: Formato, lib: Biblioteca): Formato | null
 
 /** "Bora! Para X, sugiro carrossel: <motivo com número>. Prefere carrossel ou post de foto?" */
 export function openSuggestionText(rec: Recomendacao, alt: Formato, tema?: string): string {
-  const t = tema ? temaSemFormato(tema).slice(0, 60) : "";
+  const t = tema ? corta(temaSemFormato(tema), 60) : "";
   const motivos = rec.motivos.slice(0, 2);
   const why = motivos.length
     ? `: ${joinPt(motivos)}`
@@ -228,7 +229,7 @@ export const temaSemFormato = (tema: string) =>
 
 /** Mensagem curta e amigável: sim ao pedido + a ideia com até 3 motivos + "qual prefere?". */
 export function suggestionText(rec: Recomendacao, pedido: { formato: PedidoFormato; tema?: string }): string {
-  const tema = pedido.tema ? temaSemFormato(pedido.tema).slice(0, 60) : undefined;
+  const tema = pedido.tema ? corta(temaSemFormato(pedido.tema), 60) : undefined;
   const opener = `Posso fazer o ${PEDIDO_NAME[pedido.formato]}, sim!`;
   const motivos = rec.motivos.slice(0, 3);
   const what = `Um ${FORMAT_NAME[rec.recomendado]}${tema ? ` de “${tema}”` : ""}`;

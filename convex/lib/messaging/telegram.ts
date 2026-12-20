@@ -1,6 +1,7 @@
 // Telegram Bot API: lógica pura do adaptador — configuração, segredo do webhook, leitura do update,
 // formatação (HTML escapado), payloads de envio, códigos de vínculo e validação do contato.
 // O token NUNCA sai daqui a não ser na URL da Bot API (e nunca vai para log ou mensagem de erro).
+import { corta } from "../text";
 import { sha256 } from "@oslojs/crypto/sha2";
 import { clip, splitMessage, toWhatsappText } from "../whatsapp";
 import { LIMITS, utf8Bytes, type InboundEvent, type OutButton, type OutMsg } from "./types";
@@ -50,7 +51,7 @@ type Obj = Record<string, unknown>;
 const obj = (x: unknown): Obj => (x && typeof x === "object" && !Array.isArray(x) ? (x as Obj) : {});
 const str = (x: unknown): string | undefined => (typeof x === "string" && x ? x : undefined);
 const int = (x: unknown): number | undefined => (typeof x === "number" && Number.isSafeInteger(x) ? x : undefined);
-const cut = (s: string | undefined, n: number) => (s ? s.slice(0, n) : undefined);
+const cut = (s: string | undefined, n: number) => (s ? corta(s, n) : undefined);
 const dropUndefined = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, x]) => x !== undefined)) as T;
 
 /**

@@ -1,4 +1,5 @@
 // A ficha de fatos de um negócio: a única fonte do que um post pode afirmar (lib/ficha).
+import { corta } from "./lib/text";
 import { v } from "convex/values";
 import { internalQuery } from "./_generated/server";
 import { brandFacts } from "./brandTalk";
@@ -25,4 +26,4 @@ export const daCasa = internalQuery({
 });
 
 export const textoDaFoto = (m: { description?: string; tags?: string[]; dishes?: string[] }) =>
-  [m.description, m.dishes?.length ? `Aparece: ${m.dishes.join(", ")}` : "", m.tags?.join(", ")].filter(Boolean).join(". ").slice(0, 400) || "sem descrição";
+  corta([m.description, m.dishes?.length ? `Aparece: ${m.dishes.join(", ")}` : "", m.tags?.join(", ")].filter(Boolean).join(". "), 400) || "sem descrição";

@@ -2,7 +2,7 @@
 // Usado no route handler do Next (hash do visitante, que nunca sai da Vercel com o IP cru) e no Convex
 // (filtros de bot, prefetch, duplicado e rajada). Sem dependências: roda em Node, Edge e no runtime do Convex.
 import { isFoodNiche } from "./niche";
-import { isPlaceholderPhone } from "./text";
+import { isPlaceholderPhone, corta } from "./text";
 
 const BOT_UA =
   /WhatsApp\/|facebookexternalhit|Facebot|TelegramBot|Slackbot|Twitterbot|Discordbot|LinkedInBot|Googlebot|bingbot|Applebot|SkypeUriPreview|curl|wget|python-requests|HeadlessChrome|bot\b|crawler|spider|preview/i;
@@ -99,7 +99,7 @@ export function newCode(): string {
 // A7: "quero pedir" só para comida; salão, loja e serviço recebem "quero saber mais / agendar".
 // Sem nicho (chamadas antigas) fica o texto de comida.
 export function linkMessage(input: { origin: "post" | "acao" | "bio"; title?: string; code: string; niche?: string }): string {
-  const title = (input.title ?? "").replace(/["\n\r]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  const title = corta((input.title ?? "").replace(/["\n\r]/g, " ").replace(/\s+/g, " ").trim(), 60);
   const food = input.niche === undefined || isFoodNiche(input.niche);
   if (input.origin === "post" && title)
     return `Oi! Vi o post "${title}" e ${food ? "quero pedir" : "quero saber mais"} (cód. ${input.code})`;

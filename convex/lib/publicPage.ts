@@ -8,18 +8,17 @@
 import { publicOffers, type KnowledgeAudience } from "./serviceRule";
 import { noDashes } from "./writingStyle";
 import { isFoodNiche, normalizeNiche } from "./niche";
-import { scrubPersonalData } from "./text";
+import { scrubPersonalData, corta } from "./text";
 import { stillValid } from "./validity";
 
 /** "Bora Comer!" → "bora-comer"; "Salão da Cléo" → "salao-da-cleo". Vazio vira "negocio". */
 export function slugify(name: string): string {
-  const s = name
+  const s = corta(name
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 48)
+    .replace(/^-+|-+$/g, ""), 48)
     .replace(/-+$/g, "");
   return s || "negocio";
 }
@@ -71,7 +70,7 @@ const HOURS_RE = /\b(hor[aá]rio|abre|abrimos|aberto|funciona|funcionamos|fecha|
 export function publicKnowledge(rows: KnowledgeRow[]): { offers: string[]; hours: string[]; about: string | null } {
   // W10: sem meia-risca ("11h30–15h" vira "11h30 a 15h"). W11: regra de atendimento (cortesia para quem
   // teve problema) não é oferta pública.
-  const clean = (t: string) => noDashes(scrubPersonalData(t.trim())).slice(0, 280);
+  const clean = (t: string) => corta(noDashes(scrubPersonalData(t.trim())), 280);
   const about = rows.find((r) => r.kind === "historia")?.text;
   // Oferta com validade vencida e horário especial que já passou saem da página sozinhos.
   rows = rows.filter((r) => stillValid(r.text));
@@ -79,7 +78,7 @@ export function publicKnowledge(rows: KnowledgeRow[]): { offers: string[]; hours
     offers: publicOffers(rows).map((r) => clean(r.text)).slice(0, 6),
     hours: rows.filter((r) => r.kind === "fato" && HOURS_RE.test(r.text)).map((r) => clean(r.text)).slice(0, 3),
     // A história também vai para a meta description: limpa como o resto.
-    about: about ? noDashes(scrubPersonalData(about.trim())).slice(0, 400) : null,
+    about: about ? corta(noDashes(scrubPersonalData(about.trim())), 400) : null,
   };
 }
 
@@ -100,7 +99,7 @@ export function publicReviews(signals: SignalRow[], limit = 6): PublicReview[] {
     )
     .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || b.date - a.date)
     .slice(0, limit)
-    .map((s) => ({ rating: s.rating!, text: scrubPersonalData(s.text.trim()).slice(0, 360), source: s.source, date: s.date }));
+    .map((s) => ({ rating: s.rating!, text: corta(scrubPersonalData(s.text.trim()), 360), source: s.source, date: s.date }));
 }
 
 /** Nota agregada real (todas as avaliações próprias com nota, de 1 a 5). */

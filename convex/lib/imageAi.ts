@@ -5,7 +5,7 @@
 // Usado por convex/imageAi.ts (ações), convex/media.ts (nota técnica), Nina e copiloto.
 import type { BrandKit } from "./contracts/brand";
 import { isFoodNiche } from "./niche";
-import { normalizeTag } from "./text";
+import { normalizeTag, corta } from "./text";
 
 // ---------- Nota técnica da foto ----------
 
@@ -256,7 +256,7 @@ export function enhancePolicy(m: { kind: string; derivation?: string } | null): 
 
 // ---------- Prompts ----------
 
-const clip = (s: string | undefined, n: number) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+const clip = (s: string | undefined, n: number) => corta((s ?? "").replace(/\s+/g, " ").trim(), n);
 
 /**
  * Troca de fundo com IA (só quando o dono pede): o produto e as pessoas ficam idênticos, no mesmo lugar e

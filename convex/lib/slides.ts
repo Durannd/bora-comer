@@ -1,6 +1,7 @@
 // Slides editáveis do Estúdio (carrossel/capa): foto REAL da biblioteca + camadas (texto, forma,
 // segunda foto, figurinha). A ordem do array é a ordem de desenho: a última camada fica por cima.
 // Lógica pura, compartilhada pelo editor (navegador), pela exportação em PNG e pela mutation.
+import { corta } from "./text";
 import { v } from "convex/values";
 import { shapeRoleValidator, slideLookValidator, textRoleValidator, type ShapeRole, type SlideLook, type TextRole } from "./lookTypes";
 import { enquadramentoValidator, estiloValidator, parValidator, type Enquadramento, type Estilo, type Foco, type ParId } from "./direcao";
@@ -509,7 +510,7 @@ const noPill = (layer: TextLayer): TextLayer => {
  */
 export function deriveSlides(post: DerivablePost): { aspect: Aspect; slides: Slide[] } {
   const frame = (t: DerivablePost["takes"][number]) => (t.kind === "video" ? { frameAt: Math.max(0, t.start) } : {});
-  const hook = post.hook.trim().slice(0, LIMITS.text);
+  const hook = corta(post.hook.trim(), LIMITS.text);
   const title = (text: string, id: string, patch: Partial<TextLayer> = {}) => {
     const size = patch.size ?? (text.length > 48 ? 0.078 : text.length > 26 ? 0.092 : 0.11);
     return textLayer(balanced(text, size, DEFAULT_MAX_WIDTH, true), { font: "display", weight: 800, bgColor: INK_PILL, align: "left", x: 0.5, y: 0.7, role: "titulo", ...patch, size }, id);
@@ -526,7 +527,7 @@ export function deriveSlides(post: DerivablePost): { aspect: Aspect; slides: Sli
       ],
     };
   }
-  const cta = post.format === "carrossel" ? (post.cta?.text.trim() ?? "").slice(0, LIMITS.text) : "";
+  const cta = post.format === "carrossel" ? corta(post.cta?.text.trim() ?? "", LIMITS.text) : "";
   const takes = post.takes.slice(0, cta ? LIMITS.slides - 1 : LIMITS.slides);
   if (!takes.length) return { aspect: "4:5", slides: [{ bg: "#23170f", layers: hook ? [title(hook, "l0-0", { align: "center", y: 0.5 })] : [] }] };
   const many = post.format === "carrossel" && takes.length > 1;
@@ -534,12 +535,12 @@ export function deriveSlides(post: DerivablePost): { aspect: Aspect; slides: Sli
   const slides: Slide[] = takes.map((t, i) => {
     if (i === 0) {
       // Capa: o gancho é o título (o texto do corte só entra se não houver gancho).
-      const text = (hook || t.overlay.trim()).slice(0, LIMITS.text);
+      const text = corta(hook || t.overlay.trim(), LIMITS.text);
       const layers: Layer[] = text ? [title(text, "l0-0")] : [];
       if (many) layers.push(textLayer("Arrasta pro lado →", { size: 0.036, weight: 700, bgColor: BRAND_PILL, align: "right", x: 0.69, y: 0.92, maxWidth: 0.5, role: "arrasta" }, "l0-1"));
       return { mediaId: t.mediaId, ...frame(t), layers };
     }
-    const text = t.overlay.trim().slice(0, LIMITS.text);
+    const text = corta(t.overlay.trim(), LIMITS.text);
     const layers: Layer[] = text ? [textLayer(balanced(text, 0.064), { size: 0.064, weight: 800, bgColor: INK_PILL, align: "left", x: 0.5, y: 0.84, role: "corpo" }, `l${i}-0`)] : [];
     if (many) layers.push(textLayer(`${i + 1}/${total}`, { size: 0.032, weight: 700, bgColor: INK_PILL, x: 0.885, y: 0.055, maxWidth: 0.2, role: "numero" }, `l${i}-1`));
     return { mediaId: t.mediaId, ...frame(t), layers };

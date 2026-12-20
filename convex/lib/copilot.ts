@@ -10,7 +10,7 @@ import { WRITING_STYLE } from "./writingStyle";
 import { plural } from "../../lib/plural";
 import { stripInternalMarkup } from "../../lib/internalMarkup";
 import { fitsOpeningHours, type OpeningHours } from "./openingHours";
-import { isPlaceholderPhone } from "./text";
+import { isPlaceholderPhone, corta } from "./text";
 
 const ROLE_LABEL = Object.fromEntries(Object.entries(ROLE_INFO).map(([k, v]) => [k, v.label])) as Record<Role, string>;
 
@@ -810,7 +810,7 @@ export const FACT_TEXT_LIMIT = 240;
 
 /** Valor de fato operacional: uma linha, espaços normalizados, dentro do teto seguro. */
 export function factValueClean(value: string, max: number): string {
-  return value.replace(/\s+/g, " ").trim().slice(0, max);
+  return corta(value.replace(/\s+/g, " ").trim(), max);
 }
 
 /** A linha da base é o fato deste prefixo? Sem caixa: até o escrito à mão entra no upsert (não duplica). */
@@ -846,7 +846,7 @@ export function operationalFactPlan(
     const valor = factValueClean(raw, 200);
     if (valor.length < 5) return { erro: "faltou o endereço; pergunte como ele ficou (rua, número e bairro)" };
     return {
-      fato: `${ENDERECO_PREFIX}${valor}`.slice(0, FACT_TEXT_LIMIT),
+      fato: corta(`${ENDERECO_PREFIX}${valor}`, FACT_TEXT_LIMIT),
       prefix: ENDERECO_PREFIX,
       valor,
       nome: "o endereço",
@@ -874,7 +874,7 @@ export function operationalFactPlan(
   const valor = factValueClean(raw, 200);
   if (valor.length < 4) return { erro: "faltou a regra; pergunte como ficou" };
   return {
-    fato: `${prefix}${valor}`.slice(0, FACT_TEXT_LIMIT),
+    fato: corta(`${prefix}${valor}`, FACT_TEXT_LIMIT),
     prefix,
     valor,
     nome: `a política de ${tipo}`,
@@ -1196,7 +1196,7 @@ export const clampInt = (value: unknown, min: number, max: number, fallback: num
 
 export const short = (value: unknown, limit = TEXT_LIMIT): string => {
   const s = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
-  return s.length > limit ? `${s.slice(0, limit - 1)}…` : s;
+  return s.length > limit ? `${corta(s, limit - 1)}…` : s;
 };
 
 /** Paginação comum: limite 1..20 (padrão 10) e pular ≥ 0. */
@@ -1349,7 +1349,7 @@ const UNTRUSTED_TAG = "dados_nao_confiaveis";
 /** Serializa e embrulha um resultado de ferramenta; neutraliza tentativas de fechar a tag por dentro. */
 export function wrapUntrusted(source: string, data: unknown, maxChars = 12000): string {
   let json = JSON.stringify(data ?? null);
-  if (json.length > maxChars) json = `${json.slice(0, maxChars)}…[truncado]`;
+  if (json.length > maxChars) json = `${corta(json, maxChars)}…[truncado]`;
   const safe = json.replace(/<\/?\s*dados_nao_confiaveis/gi, "[tag removida]");
   return `<${UNTRUSTED_TAG} fonte="${source.replace(/[^\w-]/g, "")}">${safe}</${UNTRUSTED_TAG}>`;
 }
@@ -2289,7 +2289,7 @@ export function threadPostsLine(
 
 export function okToPostHint(question: string, lastText: string, shown: Array<{ id: string; title: string }>): string | null {
   if (!isBareConfirm(question) || shown.length !== 1 || !/esperando o seu OK/i.test(lastText)) return null;
-  return `O dono respondeu "${question.trim().slice(0, 20)}" ao aviso do post ${shown[0].title}: é o OK desse post. Chame aprovar_post com post_id=${shown[0].id}, sem quando.`;
+  return `O dono respondeu "${corta(question.trim(), 20)}" ao aviso do post ${shown[0].title}: é o OK desse post. Chame aprovar_post com post_id=${shown[0].id}, sem quando.`;
 }
 
 // ---------- QA-T4 · Aviso da Nina com o que revisar ----------
@@ -2301,7 +2301,7 @@ export function okToPostHint(question: string, lastText: string, shown: Array<{ 
 export function reviseNote(rationale: string): string {
   const what = /^⚠️ Revise:\s*(.+?)\.(?:\s|$)/.exec(rationale)?.[1]?.trim();
   if (!what) return "Confira o texto antes de aprovar.";
-  const clipped = what.length > 180 ? `${what.slice(0, 177).replace(/\s+\S*$/, "")}…` : what;
+  const clipped = what.length > 180 ? `${corta(what, 177).replace(/\s+\S*$/, "")}…` : what;
   return `Confira antes de aprovar: ${clipped}.`;
 }
 

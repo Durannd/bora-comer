@@ -11,6 +11,7 @@
 //   + container CAROUSEL com `children`; Reels = media_type REELS + video_url; status_code do container
 //   (IN_PROGRESS, FINISHED, ERROR, EXPIRED, PUBLISHED). Limite de posts por 24h: ler content_publishing_limit
 //   (a doc cita 50 e 100 em lugares diferentes — usamos o config da API e 50 como piso).
+import { corta } from "./text";
 import { inventedPromises } from "./guards";
 import { isServiceRule, type KnowledgeAudience } from "./serviceRule";
 
@@ -122,7 +123,7 @@ export function toMediaStat(raw: RawMedia, insights: MediaInsights | null): Medi
   return {
     id: raw.id,
     permalink: raw.permalink,
-    caption: caption.length > 140 ? `${caption.slice(0, 139)}…` : caption,
+    caption: caption.length > 140 ? `${corta(caption, 139)}…` : caption,
     format: mediaFormat(raw.media_type, raw.media_product_type),
     at: raw.timestamp ? Date.parse(raw.timestamp) || 0 : 0,
     reach: insights?.reach ?? 0,
@@ -384,13 +385,12 @@ export type RecoveryDecision =
   | { action: "wait"; reason: string };
 
 const captionKey = (c: string | undefined) =>
-  (c ?? "")
+  corta((c ?? "")
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .replace(/\s+/g, " ")
     .trim()
-    .toLowerCase()
-    .slice(0, 80);
+    .toLowerCase(), 80);
 
 /**
  * Retomada de uma publicação interrompida (já existe container criado). Regra: NUNCA publicar duas

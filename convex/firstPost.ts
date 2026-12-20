@@ -1,4 +1,5 @@
 // Primeiro post (cadastro curto): o post da foto que a pessoa escolheu e o "Quero mudar" em texto livre.
+import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -113,7 +114,7 @@ export const requestChange = docAction(
     const { business } = ctx.tenant;
     if (!visibleToViewer(post.createdByUserId, ctx.tenant.userId)) throw new ConvexError("Item não encontrado.");
     if (post.status !== "aprovacao") throw new ConvexError("Esse post já foi aprovado e não dá mais para mudar.");
-    const asked = pedido.trim().slice(0, 500);
+    const asked = corta(pedido.trim(), 500);
     if (!asked) throw new ConvexError("Escreva o que você quer mudar.");
     const failed = "Não consegui mudar agora. Seu post continua como estava.";
     if (!hasGemini()) throw new ConvexError(failed);

@@ -1,6 +1,7 @@
 // Story avulso: o dono pede ("posta um story da promoção de hoje"), o Ravi monta a arte, mostra quando sai e por quê, e
 // só publica com o OK. Aqui ficam o pedido, a montagem e a decisão; a publicação é a de convex/stories, a mesma do
 // story que acompanha um post. Conversa, Telegram e a tela Posts passam pelas mesmas funções.
+import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -135,7 +136,7 @@ export async function pedirStory(ctx: MutationCtx, tenant: Tenant, p: Pedido, or
     askedBy: userId,
     createdByUserId: guestOwnerOf(tenant),
     etapa: "montando",
-    pedido: p.pedido.replace(/\s+/g, " ").trim().slice(0, 400),
+    pedido: corta(p.pedido.replace(/\s+/g, " ").trim(), 400),
     titulo: post?.title ?? SEM_TITULO,
     ...(frase ? { frase, fraseDoDono: true } : {}),
     ...(apoio ? { apoio } : {}),
@@ -237,7 +238,7 @@ export const montar = internalAction({
       await ctx.runMutation(internal.storiesAvulsos.pronto, { storyId, versao, ...pronto, ...(image ? { image } : {}) });
     } catch (error) {
       if (error instanceof ConvexError) return void (await ctx.runMutation(internal.storiesAvulsos.falhou, { storyId, versao, motivo: String(error.data) }));
-      console.error("storiesAvulsos.montar", (error as Error).message.slice(0, 300));
+      console.error("storiesAvulsos.montar", corta((error as Error).message, 300));
       if (tentativa < 2) return void (await ctx.scheduler.runAfter(10_000, internal.storiesAvulsos.montar, { storyId, versao, tentativa: tentativa + 1 }));
       await ctx.runMutation(internal.storiesAvulsos.falhou, { storyId, versao });
     }
@@ -382,7 +383,7 @@ async function fotoETexto(ctx: ActionCtx, d: Contexto, escolhida: Doc<"media"> |
       retries: 1,
       label: "story",
     }).catch((error: unknown) => {
-      console.warn("storiesAvulsos.texto", (error as Error).message.slice(0, 160));
+      console.warn("storiesAvulsos.texto", corta((error as Error).message, 160));
       return null;
     });
   }
@@ -776,7 +777,7 @@ export async function describeStory(ctx: Ctx, tenant: Tenant, tool: string, raw:
     // Vale o que o dono escreveu, não o resumo do modelo: é dele que sai o que a arte pode afirmar.
     const legenda = (o.question ?? "").replace(/^Mandei (?:uma foto|um v[ií]deo) pela biblioteca do \S+ com esta legenda:\s*/i, "");
     const dito = typeof raw.dito === "string" ? raw.dito : legenda;
-    const pedido = (STORY_PALAVRA.test(dito) ? dito : s("pedido") || dito).replace(/\s+/g, " ").trim().slice(0, 400) || "story";
+    const pedido = corta((STORY_PALAVRA.test(dito) ? dito : s("pedido") || dito).replace(/\s+/g, " ").trim(), 400) || "story";
     const args = {
       pedido,
       dito: pedido,

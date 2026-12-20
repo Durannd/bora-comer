@@ -10,6 +10,7 @@
 // - Sem personagem → sem narração. Não existe hoje preferência explícita de voz no negócio.
 //   TODO(config): quando o negócio ganhar "voz do narrador" própria (ex.: businesses.narratorVoice), passe-a
 //   em `businessVoice` e a narração sai com ela, mesmo sem personagem.
+import { corta } from "./text";
 import type { CharacterConfig, NarrationBlock } from "./contracts/character";
 
 export type NarrationVoice = { voiceName: string; stylePrompt?: string };
@@ -127,7 +128,7 @@ export function speakableText(screen: string, maxChars = 280): string {
   s = s.replace(/\s+/g, " ").trim();
   s = s.replace(/^[,.;:!?\-–—]+\s*/, "");
   if (s.length > maxChars) {
-    const cut = s.slice(0, maxChars);
+    const cut = corta(s, maxChars);
     s = cut.slice(0, Math.max(cut.lastIndexOf(" "), Math.floor(maxChars * 0.6))).replace(/[,;:\-–—]+$/, "");
   }
   if (s && !/[.!?…]$/.test(s)) s += ".";

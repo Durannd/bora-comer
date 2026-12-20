@@ -6,6 +6,7 @@
 //
 // API para o WhatsApp/copiloto: internal.render.requestRenderForPost({ postId, notifyUserId? }).
 // Com notifyUserId, quem pediu recebe a prévia pronta (whatsapp.sendPostPreview) no fim.
+import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -300,7 +301,7 @@ export async function callRender<T>(path: string, init: RequestInit & { timeoutM
     });
     const data = (await res.json().catch(() => ({}))) as T & { error?: string; issues?: unknown };
     // O servidor de render devolve os campos que falharam na validação: vão para o log (diagnóstico).
-    if (!res.ok && data.issues) console.error("render: pedido recusado", JSON.stringify(data.issues).slice(0, 2000));
+    if (!res.ok && data.issues) console.error("render: pedido recusado", corta(JSON.stringify(data.issues), 2000));
     return res.ok ? { ok: true, data } : { ok: false, status: res.status, error: data.error || `HTTP ${res.status}` };
   } catch (error) {
     return { ok: false, status: 0, error: (error as Error).message };

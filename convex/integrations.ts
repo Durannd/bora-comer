@@ -1,3 +1,4 @@
+import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -161,7 +162,7 @@ const cleanConfig = (config: Record<string, string | undefined> | undefined) => 
   if (!config) return undefined;
   const out: Record<string, string> = {};
   for (const [k, val] of Object.entries(config)) {
-    const t = (val ?? "").trim().slice(0, 300);
+    const t = corta((val ?? "").trim(), 300);
     if (t) out[k] = t;
   }
   return out;
@@ -276,10 +277,10 @@ export const upsertCredential = internalMutation({
           businessId,
           provider: "instagram" as const,
           connectedByUserId: oauthAccount.connectedByUserId,
-          externalUserId: oauthAccount.externalUserId.slice(0, 120),
+          externalUserId: corta(oauthAccount.externalUserId, 120),
           ...(oauthAccount.flow ? { flow: oauthAccount.flow } : {}),
-          ...(oauthAccount.clientBusinessId ? { clientBusinessId: oauthAccount.clientBusinessId.slice(0, 120) } : {}),
-          scopes: oauthAccount.scopes.slice(0, 20).map((scope) => scope.slice(0, 120)),
+          ...(oauthAccount.clientBusinessId ? { clientBusinessId: corta(oauthAccount.clientBusinessId, 120) } : {}),
+          scopes: oauthAccount.scopes.slice(0, 20).map((scope) => corta(scope, 120)),
           tokenExpiresAt: oauthAccount.tokenExpiresAt,
           tokenChangedAt: now,
           refreshError: undefined,

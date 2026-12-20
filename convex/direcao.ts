@@ -3,6 +3,7 @@
 //
 // Para o copiloto, o WhatsApp e o Telegram:
 //   internal.direcao.refazerVideo({ businessId, postId, pedido?, notifyUserId? })
+import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -205,7 +206,7 @@ export const criar = internalAction({
           erro = `A resposta anterior não serviu. Devolva exatamente ${m.post.takes.length} cenas${lido.estilo ? `, no estilo ${lido.estilo}` : ""}${fora.length ? `, sem usar ${fora.join(" nem ")}` : ""}, só com opções do estilo escolhido.`;
         }
       } catch (error) {
-        console.warn("direcao.criar: segue o padrão", (error as Error).message.slice(0, 160));
+        console.warn("direcao.criar: segue o padrão", corta((error as Error).message, 160));
       }
     }
     direcao ??= direcaoPadrao({ ...base, estilo: indicado.estilo, motivo: indicado.motivo, por: "padrao" });

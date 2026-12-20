@@ -1,6 +1,7 @@
 // Geração do conjunto de retratos (frente D4): chama o modelo de imagem do Gemini (REST generateContent com
 // saída IMAGE) e devolve os bytes crus (JPEG) do neutro + expressões. Sem Convex aqui: a ação
 // (convex/portraits.ts) e o script da demo usam a mesma função. Recorte e enquadramento: lib/portraitImage.
+import { corta } from "./text";
 import type { CharacterConfig, PortraitKey, PortraitStyle } from "./contracts/character";
 import { GeminiError, geminiUrl } from "./gemini";
 import { expressionPrompt, IMAGE_MODEL_DEFAULT, neutralPrompt, PORTRAIT_KEYS } from "./portraitPrompt";
@@ -62,7 +63,7 @@ export async function generateImage(opts: {
     const body = await res.text().catch(() => "");
     if (res.status === 401 || res.status === 403) throw new GeminiError("A chave do Gemini não foi aceita.", false);
     if (res.status === 429) throw new GeminiError("Cota do gerador de imagem atingida (HTTP 429).", true);
-    throw new GeminiError(`Gemini imagem HTTP ${res.status}: ${body.replace(/\s+/g, " ").slice(0, 200)}`, res.status >= 500);
+    throw new GeminiError(`Gemini imagem HTTP ${res.status}: ${corta(body.replace(/\s+/g, " "), 200)}`, res.status >= 500);
   }
   const data = (await res.json()) as ImageResponse;
   const parts = data.candidates?.[0]?.content?.parts ?? [];

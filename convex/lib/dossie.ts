@@ -3,6 +3,7 @@
 // Regra anti-alucinação: todo número que a Nina/Maya/Davi citam sai de `fatos` (o modelo escolhe pelo índice).
 
 export type Formato = "reel" | "carrossel" | "foto";
+import { corta } from "./text";
 import { plural } from "../../lib/plural";
 import { achadoTexto, analisarConteudo, combina, type Analise, type Caracteristica, type Conteudo, type PostMedido } from "./conteudo";
 import { ratioLabel } from "./ratio";
@@ -242,7 +243,7 @@ export function buildDossie(input: DossieInput): Dossie {
       followersDelta,
       formatos,
       melhorFormato,
-      topPosts: s.topMedia.slice(0, 3).map((m) => ({ caption: m.caption.slice(0, 80), format: m.format, reach: m.reach })),
+      topPosts: s.topMedia.slice(0, 3).map((m) => ({ caption: corta(m.caption, 80), format: m.format, reach: m.reach })),
       melhoresHoras,
       insightsOk: s.accountInsightsOk,
       ...(analise ? { analise } : {}),
@@ -320,8 +321,8 @@ export function buildDossie(input: DossieInput): Dossie {
     forcas: c.strengths.slice(0, 3),
     formatos: c.topFormats.slice(0, 3),
     pontoFraco: competitorWeakness(c.id, input.signals),
-    notas: c.notes.slice(0, 160),
-    novidades: (c.recent ?? []).slice(0, 3).map((r) => ({ tipo: r.kind, texto: r.text.slice(0, 200), data: r.date ?? null, fonte: r.title, url: r.url })),
+    notas: corta(c.notes, 160),
+    novidades: (c.recent ?? []).slice(0, 3).map((r) => ({ tipo: r.kind, texto: corta(r.text, 200), data: r.date ?? null, fonte: r.title, url: r.url })),
   }));
   for (const c of concorrentes.filter((c) => c.formatos.length).slice(0, 2))
     fatos.push({ texto: `${c.name} se destaca com ${c.formatos[0]}`, meta: "alcance", fonte: "concorrentes" });
@@ -348,10 +349,10 @@ export function buildDossie(input: DossieInput): Dossie {
       const link = t.evidence?.find((e) => e.url);
       return {
         label: t.label,
-        angle: t.angle.slice(0, 140),
+        angle: corta(t.angle, 140),
         score: Math.round(t.score * 100) / 100,
         ...(t.momentum ? { momento: t.momentum.replace("_", " ") } : {}),
-        ...(t.why ? { porque: t.why.slice(0, 160) } : {}),
+        ...(t.why ? { porque: corta(t.why, 160) } : {}),
         ...(t.pauta ? { pauta: true } : {}),
         ...(link?.url ? { fonte: { nome: link.source, url: link.url } } : {}),
       };
@@ -395,14 +396,14 @@ export function buildDossie(input: DossieInput): Dossie {
     .filter((l) => l.clicks30d > 0)
     .sort((a, b) => b.clicks30d - a.clicks30d)
     .slice(0, 3)
-    .map((l) => ({ label: l.label.slice(0, 60), clicks: l.clicks30d }));
+    .map((l) => ({ label: corta(l.label, 60), clicks: l.clicks30d }));
   if (top[0]) fatos.push({ texto: `"${top[0].label}" levou ${plural(top[0].clicks, "clique", "cliques")} no WhatsApp em 30 dias`, meta: "cliques_whatsapp", fonte: "links" });
 
   return { instagram, visibilidade, concorrentes, avaliacoes, tendencias, benchmarks, links: { clicks30d, top }, fatos };
 }
 
 function analiseLinhas(a: Analise): string[] {
-  const posts = (ps: Analise["destaques"]) => ps.map((p) => `"${p.texto.slice(0, 40)}" (${p.tracos}): ${formatRatioText(p.razao)}`).join(" | ");
+  const posts = (ps: Analise["destaques"]) => ps.map((p) => `"${corta(p.texto, 40)}" (${p.tracos}): ${formatRatioText(p.razao)}`).join(" | ");
   const testar = a.poucoTestados.slice(0, 4).map((t) => `${t.nome} (${t.posts})`).join(", ");
   const out: string[] = [];
   if (a.basta) {
@@ -437,7 +438,7 @@ export function dossieToPrompt(d: Dossie, max = 2500): string {
     );
     if (a) lines.push(...analiseLinhas(a));
     else if (ig.topPosts.length && !noReach)
-      lines.push(`Top posts: ${ig.topPosts.map((p) => `${FORMAT_LABEL[p.format]} "${p.caption.slice(0, 50)}" (${p.reach})`).join(" | ")}`);
+      lines.push(`Top posts: ${ig.topPosts.map((p) => `${FORMAT_LABEL[p.format]} "${corta(p.caption, 50)}" (${p.reach})`).join(" | ")}`);
   }
   if (d.visibilidade?.perguntasSemMarca.length)
     lines.push(
@@ -460,7 +461,7 @@ export function dossieToPrompt(d: Dossie, max = 2500): string {
         .map((t) => `${t.label}${t.momento ? ` (${t.momento})` : ""}: ${t.angle}${t.porque ? ` [porquê: ${t.porque}]` : ""}`)
         .join(" | ")}`,
     );
-  const novidades = d.concorrentes.flatMap((c) => (c.novidades ?? []).slice(0, 1).map((n) => `${c.name}${n.data ? ` em ${n.data}` : ""}: ${n.texto.slice(0, 120)} (${n.fonte})`));
+  const novidades = d.concorrentes.flatMap((c) => (c.novidades ?? []).slice(0, 1).map((n) => `${c.name}${n.data ? ` em ${n.data}` : ""}: ${corta(n.texto, 120)} (${n.fonte})`));
   if (novidades.length) lines.push(`NOVIDADES DOS CONCORRENTES (30 dias, com fonte): ${novidades.slice(0, 3).join(" | ")}`);
   const b = d.benchmarks;
   lines.push(

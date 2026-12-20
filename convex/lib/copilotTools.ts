@@ -1,5 +1,6 @@
 // Lógica pura das ferramentas novas do copiloto (horário, oferta rápida, comparação de períodos, datas e
 // ajuda). Sem I/O; testado em tests/copilot-novas-ferramentas.test.ts.
+import { corta } from "./text";
 import { upcomingDates } from "./calendar";
 import { daysInText, type OpeningHours } from "./openingHours";
 import { DAY_NAMES, formatOpeningHours, normalizeRange } from "./openingHoursText";
@@ -97,14 +98,14 @@ export function planHours(c: HoursChange, current: OpeningHours | null, now: num
   }
   const fato = formatOpeningHours(next);
   if (!fato) return { erro: "assim a casa ficaria fechada a semana toda; confira os dias com o dono" };
-  return { fato, resumo: fato.replace(/^Horário de funcionamento: /, ""), args: { quando: c.quando.trim().slice(0, 80), sempre: true, fechado: c.fechado, ...times } };
+  return { fato, resumo: fato.replace(/^Horário de funcionamento: /, ""), args: { quando: corta(c.quando.trim(), 80), sempre: true, fechado: c.fechado, ...times } };
 }
 
 // ---------- Oferta rápida ----------
 
 /** Texto da oferta como entra na base (com a validade no fim, que a tira do ar sozinha). */
 export function offerText(oferta: string, validade: string, now: number): { texto: string; validade?: string } | { erro: string } {
-  const clean = oferta.replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim().slice(0, 200);
+  const clean = corta(oferta.replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim(), 200);
   if (clean.length < 5) return { erro: "faltou a oferta; pergunte o que entra e por quanto" };
   if (!validade.trim()) return { texto: clean };
   const iso = resolveDay(validade, now);

@@ -1,3 +1,4 @@
+import { corta } from "./lib/text";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
@@ -107,7 +108,7 @@ export const saveRecent = internalMutation({
     if (!row || row.businessId !== businessId) return;
     const old = (row.recent ?? []).filter((r) => r.date && r.date >= cutoff);
     const merged = [...recent, ...old].filter(
-      (r, i, arr) => arr.findIndex((o) => o.url === r.url && o.text.slice(0, 60) === r.text.slice(0, 60)) === i,
+      (r, i, arr) => arr.findIndex((o) => o.url === r.url && corta(o.text, 60) === corta(r.text, 60)) === i,
     );
     merged.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
     await ctx.db.patch(competitorId, { recent: merged.slice(0, 5), recentCheckedAt: Date.now() });

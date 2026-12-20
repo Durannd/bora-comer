@@ -1,6 +1,7 @@
 // Catálogo do personagem/influencer digital (lógica pura, sem I/O): modelos-base, sliders, peças,
 // paletas, vozes e a normalização do `CharacterConfig`. Fonte única para o criador (components/character),
 // o backend (convex/characters.ts), o copiloto (patchConfig) e o Reel. Testado em tests/character.test.ts.
+import { corta } from "./text";
 import {
   MOUTH_SHAPES,
   UPPER_STATES,
@@ -395,7 +396,7 @@ export function defaultConfig(name = "Meu personagem"): CharacterConfig {
 }
 
 const clamp01 = (n: unknown, def: number) => (typeof n === "number" && Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : def);
-const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+const str = (v: unknown, max: number) => (typeof v === "string" ? corta(v.replace(/\s+/g, " ").trim(), max) : "");
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 // ---------- miniaturas prontas (public/characters/thumbs) ----------

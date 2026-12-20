@@ -1,3 +1,4 @@
+import { corta } from "./lib/text";
 import { defaultTheme } from "./lib/brandKit";
 // Ciclo de vida do post: rascunho → aprovação humana → agendado → publicado.
 import { temAcesso } from "./lib/acesso";
@@ -323,7 +324,7 @@ export async function applyLook(ctx: MutationCtx, post: Doc<"posts">, id: LookId
   for (const sid of post.slideImages ?? []) await ctx.storage.delete(sid).catch(() => undefined);
   const videoStale = post.format === "reel" && post.render.status === "pronto" && (Boolean(post.direcao) || (post.look?.id ?? "classico") !== id);
   await ctx.db.patch(post._id, {
-    look: { id, reason: reason.slice(0, 300), by, at: Date.now(), ...(brand && { brand }), ...(arte && { arte }) },
+    look: { id, reason: corta(reason, 300), by, at: Date.now(), ...(brand && { brand }), ...(arte && { arte }) },
     ...(by === "dono" && { editedAt: Date.now() }),
     // Estilo antigo escolhido de propósito num Reel: a direção de arte sai, senão a troca não apareceria.
     ...(post.direcao && { direcao: undefined }),
@@ -1314,7 +1315,7 @@ export const publish = internalAction({
     const block = async (reason: string, promise?: { terms: Array<{ label: string; sentence: string }>; textKey: string; profileKey: string }) => {
       // F1: o aviso vai SÓ para quem pediu a publicação (nunca para todos os vínculos) e uma vez por post + motivo.
       const notify = await ctx.runMutation(internal.posts.setPublishBlock, { postId, reason, ...(promise ? { promise } : {}) });
-      await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: reason.slice(0, 300) });
+      await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: corta(reason, 300) });
       if (notify) await ctx.scheduler.runAfter(0, internal.messaging.notifyPublishBlock, { postId });
     };
     // P1: quem escolheu o horário (chat, Telegram, WhatsApp) recebe o "saiu" na conversa em que escolheu.
@@ -1333,7 +1334,7 @@ export const publish = internalAction({
         const check = await checkPromises(ctx, post.businessId, text, profile);
         if (check.blocked.length)
           return await block(blockReason(check.blocked), {
-            terms: check.blocked.map((f) => ({ label: f.label, sentence: f.sentence.slice(0, 300) })),
+            terms: check.blocked.map((f) => ({ label: f.label, sentence: corta(f.sentence, 300) })),
             textKey: key,
             profileKey: profileVersion(profile),
           });
@@ -1462,7 +1463,7 @@ export const publish = internalAction({
           audioConfig = undefined;
           audioDropped = true;
           contentKey = keyOf();
-          await ctx.runMutation(internal.runs.log, { runId, line: `Instagram recusou a música (${reason.slice(0, 120)}); publicando sem ela` });
+          await ctx.runMutation(internal.runs.log, { runId, line: `Instagram recusou a música (${corta(reason, 120)}); publicando sem ela` });
         };
         let createdWithAudio = false;
         if (!creationId) {
@@ -1536,7 +1537,7 @@ export const publish = internalAction({
         );
       }
     } catch (error) {
-      const raw = (error as Error).message.slice(0, 300);
+      const raw = corta((error as Error).message, 300);
       // M2: o dono lê o motivo traduzido (Posts, Hoje, chat); o erro cru fica só no log da execução.
       const message = instagramErrorText(raw);
       await ctx.runMutation(internal.posts.patchInternal, {
@@ -1545,7 +1546,7 @@ export const publish = internalAction({
         publishBlock: { reason: message, at: Date.now() },
       });
       await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: raw });
-      if (post.ownerChoice?.threadId) await tellOwner("falhou", { reason: message.slice(0, 200) }).catch(() => undefined);
+      if (post.ownerChoice?.threadId) await tellOwner("falhou", { reason: corta(message, 200) }).catch(() => undefined);
       // M2: falha da autonomia (ninguém escolheu o horário) também avisa quem recebe os avisos.
       else
         await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {
@@ -1788,7 +1789,7 @@ export async function promiseVerdictNow(ctx: { db: QueryCtx["db"] }, post: Doc<"
   if (!invented.length) return null;
   return {
     reason: blockReason(invented),
-    terms: invented.map((f) => ({ label: f.label, sentence: f.sentence.slice(0, 300) })),
+    terms: invented.map((f) => ({ label: f.label, sentence: corta(f.sentence, 300) })),
     textKey: tKey,
     profileKey: pKey,
   };
@@ -2020,7 +2021,7 @@ export const reevaluatePromiseBlocks = internalAction({
             postId: post._id,
             reason: blockReason(check.blocked),
             promise: {
-              terms: check.blocked.map((f) => ({ label: f.label, sentence: f.sentence.slice(0, 300) })),
+              terms: check.blocked.map((f) => ({ label: f.label, sentence: corta(f.sentence, 300) })),
               textKey: textKey(text),
               profileKey: profileVersion(guardProfileOf(business, knowledge)),
             },
@@ -2069,7 +2070,7 @@ export const recheckWarnings = internalAction({
         weekday: weekdayText(post, post.scheduledFor),
       });
       if (!next.changed) continue;
-      changed.push({ post: `${post.title} (${post._id})`, before: post.rationale.slice(0, 300), after: next.rationale.slice(0, 300) });
+      changed.push({ post: `${post.title} (${post._id})`, before: corta(post.rationale, 300), after: corta(next.rationale, 300) });
       if (!dryRun) await ctx.runMutation(internal.posts.setRationale, { postId: post._id, rationale: next.rationale, expected: post.rationale });
     }
     return { checked: queue.length, changed };

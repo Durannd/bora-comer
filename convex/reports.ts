@@ -1,4 +1,5 @@
 // Relatório semanal por e-mail via Resend (patrocinador). Sem chave, fica registrado como simulado.
+import { corta } from "./lib/text";
 import { v } from "convex/values";
 import { trendExpired } from "./lib/trendJudge";
 import { internal } from "./_generated/api";
@@ -97,7 +98,7 @@ export const sendWeekly = internalAction({
         subject,
         html,
         status: "erro",
-        error: (await res.text()).slice(0, 300),
+        error: corta(await res.text(), 300),
       });
   },
 });

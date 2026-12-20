@@ -29,7 +29,7 @@ import { hasTheme, mentionsTheme, themeAskText, themeCore } from "./lib/theme";
 import { combina, diaDaSemana, medirPost, proximoPasso } from "./lib/conteudo";
 import { publicOffers } from "./lib/serviceRule";
 import { noDashes } from "./lib/writingStyle";
-import { ctaPhone, cut, cutWords, semAcentos, fixDanglingWhatsapp, scrubPlaceholderPhones, stringList } from "./lib/text";
+import { ctaPhone, cut, cutWords, semAcentos, fixDanglingWhatsapp, scrubPlaceholderPhones, stringList, corta } from "./lib/text";
 import { diaryContextBlock, soldOutLast, soldOutMentions, usesDiary } from "./lib/diary";
 import { baseDoPost, blocoAvaliacoes } from "./lib/provaSocial";
 import { capRatios, formatRatioText, pickFato, stripFactRefs, type Dossie, type Fato, type Formato, type Meta } from "./lib/dossie";
@@ -382,7 +382,7 @@ export const generate = internalAction({
       );
       const rootOf = (id: string) => rootById.get(id) ?? id;
       const use = recentUse(posts, now, rootOf);
-      const themeHint = request?.trim() ? themeCore(request.replace(/\s+/g, " ").trim().slice(0, 200)) : undefined;
+      const themeHint = request?.trim() ? themeCore(corta(request.replace(/\s+/g, " ").trim(), 200)) : undefined;
       const themeReal = Boolean(themeHint) && hasTheme(themeHint!, notTheme);
       const isTheme = (m: Doc<"media">) => themeReal && mentionsTheme(mediaText(m), themeHint!, notTheme);
       const library = (
@@ -547,7 +547,7 @@ export const generate = internalAction({
       const extras = [
         asked ? { texto: `Assunto pedido: ${asked}${!temAvaliacao && OPINIAO.test(asked) ? " (não há avaliação na ficha: fale só do produto ou serviço, sem dizer o que os clientes acham)" : ""}`, fonte: "pedido" as const } : null,
         ...diary.tags.disponivel.map((d) => ({ texto: `Tem hoje: ${d}`, fonte: "dono" as const })),
-        ...avaliacoes.map((a) => ({ texto: `Avaliação de ${a.rating} de 5: "${a.text.slice(0, 240)}"`, fonte: "cliente" as const })),
+        ...avaliacoes.map((a) => ({ texto: `Avaliação de ${a.rating} de 5: "${corta(a.text, 240)}"`, fonte: "cliente" as const })),
         dossie.benchmarks.nota !== null ? { texto: `Nota média nas avaliações: ${String(dossie.benchmarks.nota).replace(".", ",")} de 5`, fonte: "cliente" as const } : null,
       ].filter((x) => x !== null);
       const ficha: FatoDaFicha[] = [...daCasa, ...extras.map((f, i) => ({ ...f, id: `F${daCasa.length + i + 1}` }))];
@@ -716,7 +716,7 @@ Cada mídia da biblioteca também é um fato, com id M mais o número dela (M0, 
       script.rationale = porque;
       if (avaliacoes.length) script.rationale = `${baseDoPost(avaliacoes, 48)}. ${porque}`;
       // O dado vem na frente (depois só dos prefixos de aviso/diário): o corte de 400 caracteres come o fim, não ele.
-      if (!avaliacoes.length && fato && !porque.toLowerCase().includes(fato.texto.slice(0, 24).toLowerCase()))
+      if (!avaliacoes.length && fato && !porque.toLowerCase().includes(corta(fato.texto, 24).toLowerCase()))
         script.rationale = porque.startsWith("⚠️") ? `${porque} Dado: ${fato.texto}.` : `Dado: ${fato.texto}. ${porque}`;
 
       // Validação: só mídias reais da biblioteca, cortes dentro da duração.
@@ -996,7 +996,7 @@ Cada mídia da biblioteca também é um fato, com id M mais o número dela (M0, 
       // QA2 P-08: as reescritas acima podem deixar a chamada sem verbo de novo.
       script.caption = fixDanglingWhatsapp(script.caption, script.ctaText, business.ctas.whatsapp);
       const postId = await ctx.runMutation(internal.posts.insert, {
-        look: { ...(autoral ? { id: "autoral" as const, reason: "" } : lookPick), by: "nina", at: Date.now(), brand: business.name.slice(0, 60) },
+        look: { ...(autoral ? { id: "autoral" as const, reason: "" } : lookPick), by: "nina", at: Date.now(), brand: corta(business.name, 60) },
         ...(autoral && Array.isArray(script.destaques) ? { destaques: script.destaques.filter((d) => typeof d === "string").slice(0, 6) } : {}),
         businessId,
         origin: trend ? "tendencia" : insight ? "insight" : "manual",
@@ -1058,14 +1058,14 @@ Cada mídia da biblioteca também é um fato, com id M mais o número dela (M0, 
             });
           }
         } catch (error) {
-          await ctx.runMutation(internal.runs.log, { runId, line: `Personagem ficou de fora (${(error as Error).message.slice(0, 100)})` });
+          await ctx.runMutation(internal.runs.log, { runId, line: `Personagem ficou de fora (${corta((error as Error).message, 100)})` });
         }
         // Direção de arte: antes da música, que casa a duração das cenas com a batida. Nunca derruba o post.
         try {
           const feita: DirecaoCriada | null = await ctx.runAction(internal.direcao.criar, { postId, ...(estiloNoAssunto(asked) ? { pedido: asked } : {}) });
           if (feita) await ctx.runMutation(internal.runs.log, { runId, line: `Direção de arte: ${cut(feita.motivo, 140)}` });
         } catch (error) {
-          await ctx.runMutation(internal.runs.log, { runId, line: `Direção de arte: ficou o desenho simples (${(error as Error).message.slice(0, 80)})` });
+          await ctx.runMutation(internal.runs.log, { runId, line: `Direção de arte: ficou o desenho simples (${corta((error as Error).message, 80)})` });
         }
         // Música do Instagram (Audio API): depois do personagem (a fala decide volume e cortes), fora do caminho
         // do roteiro. Sem a Página do Facebook conectada, a action não faz nada e o Reel sai com o som original.
@@ -1342,7 +1342,7 @@ export const rewriteBlocked = internalAction({
         ? {
             stillBlocked: {
               reason: blockReason(after.blocked),
-              terms: after.blocked.map((f) => ({ label: f.label, sentence: f.sentence.slice(0, 300) })),
+              terms: after.blocked.map((f) => ({ label: f.label, sentence: corta(f.sentence, 300) })),
               textKey: textKey(publishTextOf(draft)),
               profileKey: profileVersion(profile),
             },

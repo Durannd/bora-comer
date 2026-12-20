@@ -1,5 +1,6 @@
 // Coleta real e explícita (separada das citações do Theo, que seguem bloqueando Google/iFood/RA).
 // Cada fonte roda numa action própria, agendada em paralelo; o escritório 3D mostra a Lia coletando.
+import { corta } from "../lib/text";
 import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -191,7 +192,7 @@ export const syncProvider = internalAction({
       }
       return { fetched: result.fetched, inserted };
     } catch (error) {
-      const message = (error as Error).message.slice(0, 300);
+      const message = corta((error as Error).message, 300);
       if (ingestRunId) {
         await ctx.runMutation(internal.ingest.store.finishRun, {
           runId: ingestRunId,
@@ -273,7 +274,7 @@ async function collect(
           pageSpeed = await fetchPageSpeed(place.websiteUri, psiKey);
           await log(`PageSpeed do site: desempenho ${pageSpeed.performance ?? "?"}, SEO ${pageSpeed.seo ?? "?"}`);
         } catch (error) {
-          seoError = `PageSpeed indisponível: ${(error as Error).message.slice(0, 160)}`;
+          seoError = `PageSpeed indisponível: ${corta((error as Error).message, 160)}`;
           await log(seoError);
         }
       }

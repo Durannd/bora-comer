@@ -1,6 +1,6 @@
 // Ficha de fatos: o post só afirma o que está aqui. Em vez de uma lista do que é proibido, a regra é aberta:
 // toda afirmação sobre a casa, o produto ou os clientes precisa de um trecho da ficha que a sustente. Puro.
-import { splitFrases } from "./text";
+import { splitFrases, corta } from "./text";
 
 export type Fato = {
   id: string;
@@ -39,7 +39,7 @@ export function fatosDaCasa(e: { business: Cadastro; knowledge: Array<{ kind: st
     ...e.knowledge.filter((k) => k.kind === "oferta" || k.kind === "fato" || k.kind === "historia").map((k) => k.text),
     ...(e.contados ?? []),
   ];
-  return [...new Set(textos.map((t) => t.replace(/\s+/g, " ").trim().slice(0, 300)).filter(Boolean))].slice(0, 60).map((texto, i) => ({ id: `F${i + 1}`, texto, fonte: "dono" as const }));
+  return [...new Set(textos.map((t) => corta(t.replace(/\s+/g, " ").trim(), 300)).filter(Boolean))].slice(0, 60).map((texto, i) => ({ id: `F${i + 1}`, texto, fonte: "dono" as const }));
 }
 
 const MARCA: Record<Fato["fonte"], string> = { dono: "", cliente: " (avaliação real)", foto: " (foto)", pedido: " (pedido)" };

@@ -1,4 +1,5 @@
 // Catálogo vivo do Ravi Close: fatos estruturados que o dono confirma e que o agente público usa.
+import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
@@ -65,7 +66,7 @@ function cents(value: number | undefined, label: string): number | undefined {
 }
 
 function cleanInput(input: NormalizedItemInput, existing?: Doc<"catalogItems">): NormalizedItemInput {
-  const name = input.name.replace(/\s+/g, " ").trim().slice(0, 90);
+  const name = corta(input.name.replace(/\s+/g, " ").trim(), 90);
   if (!name) throw new ConvexError("Nome do item é obrigatório.");
   const stock = input.stockQuantity;
   if (stock !== undefined && (!Number.isInteger(stock) || stock < 0 || stock > 100000)) throw new ConvexError("Estoque inválido.");
@@ -255,7 +256,7 @@ export async function applyCatalogFact(
     userId: input.userId,
     actor: input.actor,
     kind: factKind(clean, !existing),
-    text: (input.eventText ?? `${existing ? "Atualizar" : "Criar"} ${item.name}`).slice(0, 400),
+    text: corta(input.eventText ?? `${existing ? "Atualizar" : "Criar"} ${item.name}`, 400),
     patch: eventPatch,
     day: brDay(now),
     createdAt: now,

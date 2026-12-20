@@ -3,6 +3,7 @@
 // lib/dossie.ts e quem decide o próximo post é convex/nina.ts.
 // Um achado descreve o que aconteceu, nunca a causa, e só existe com amostra mínima e diferença que o acaso
 // dificilmente explicaria.
+import { corta } from "./text";
 import { ratioLabel } from "./ratio";
 import { mentionsTheme, themeWords } from "./theme";
 import type { Format } from "./formatPlan";
@@ -90,7 +91,7 @@ const GENERICAS = new Set([
 const DIAS = ["no domingo", "na segunda", "na terça", "na quarta", "na quinta", "na sexta", "no sábado"];
 
 export function vocabulario(itens: string[]): string[] {
-  const limpos = itens.map((i) => i.replace(/\s+/g, " ").trim().toLowerCase().slice(0, 60)).filter((i) => themeWords(i).length > 0);
+  const limpos = itens.map((i) => corta(i.replace(/\s+/g, " ").trim().toLowerCase(), 60)).filter((i) => themeWords(i).length > 0);
   return [...new Set(limpos)].slice(0, MAX_ASSUNTOS);
 }
 
@@ -134,7 +135,7 @@ export function medirPost(
     format: p.format,
     reacoes: p.reacoes,
     ...(p.alcance ? { alcance: p.alcance } : {}),
-    texto: (p.titulo || semTags).slice(0, 60),
+    texto: corta(p.titulo || semTags, 60),
     assuntos: comNucleo(assuntos).filter((a) => mentionsTheme(dito, a)),
     preco: temPreco(dito),
     pergunta: primeiraFrase(p.legenda).endsWith("?") || Boolean(p.gancho?.trim().endsWith("?")),

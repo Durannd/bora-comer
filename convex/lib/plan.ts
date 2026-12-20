@@ -1,5 +1,6 @@
 // Plano da semana "imersivo": regras puras de progresso, XP, sequência semanal e agrupamento.
 // Sem imports de runtime — usado pelo Convex (Maya) e pela UI.
+import { corta } from "./text";
 import type { Capability } from "./permissions";
 
 export type PlanKind = "operacional" | "conteudo" | "reputacao";
@@ -167,7 +168,7 @@ export function normalizeSteps(raw: unknown, kind: PlanKind): PlanStep[] {
     .map((s) => (typeof s === "string" ? s : typeof s === "object" && s && "text" in s ? String((s as { text: unknown }).text) : ""))
     .map((s) => s.replace(/^\s*(\d+[.)]|[-•])\s*/, "").trim())
     .filter(Boolean)
-    .map((s) => (s.length > 120 ? `${s.slice(0, 119)}…` : s))
+    .map((s) => (s.length > 120 ? `${corta(s, 119)}…` : s))
     .slice(0, 4);
   for (const extra of FALLBACK_STEPS[kind]) {
     if (steps.length >= 2) break;

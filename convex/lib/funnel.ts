@@ -5,6 +5,8 @@
 // guardados são TOKENS de campanha reduzidos a caracteres de máquina — qualquer coisa com jeito de dado
 // pessoal ("@", espaços livres, comprimento exagerado) é descartada inteira, não apenas cortada.
 
+import { corta } from "./text";
+
 export const FUNNEL_EVENT_NAMES = [
   "demo_enter",
   "business_created",
@@ -41,11 +43,10 @@ export function cleanToken(input: unknown, max = TOKEN_MAX): string | undefined 
   if (typeof input !== "string") return undefined;
   const raw = input.trim().toLowerCase();
   if (!raw || raw.length > max * 2 || raw.includes("@")) return undefined;
-  const cleaned = raw
+  const cleaned = corta(raw
     .replace(/[^a-z0-9._~+-]+/g, "-")
     .replace(/-{2,}/g, "-")
-    .replace(/^[-+.~]+|[-+.~]+$/g, "")
-    .slice(0, max);
+    .replace(/^[-+.~]+|[-+.~]+$/g, ""), max);
   return cleaned || undefined;
 }
 

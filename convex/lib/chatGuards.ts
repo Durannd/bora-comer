@@ -3,6 +3,7 @@
 // - "publica um agora também" antecipava o post que acabou de ser agendado (sumia da Agenda);
 // - "troca o pão para pão de brioche" reescrevia a legenda inteira numa frase.
 // Puro e determinístico: a decisão sai daqui, não do humor do modelo.
+import { corta } from "./text";
 import { isBareConfirm } from "./ambiguity";
 
 const norm = (t: string) =>
@@ -84,12 +85,12 @@ export function applyCaptionEdit(current: string, edit: CaptionEdit): { legenda:
   const de = edit.trocar_de?.trim();
   if (de) {
     const hit = findLoose(out, de);
-    if (!hit) return { erro: `não achei "${de.slice(0, 60)}" na legenda atual; use detalhe_post e copie o trecho exato` };
+    if (!hit) return { erro: `não achei "${corta(de, 60)}" na legenda atual; use detalhe_post e copie o trecho exato` };
     out = `${out.slice(0, hit[0])}${edit.trocar_por ?? ""}${out.slice(hit[1])}`;
   }
   if (remover) {
     const hit = findLoose(out, remover);
-    if (!hit) return { erro: `não achei "${remover.slice(0, 60)}" na legenda atual; use detalhe_post e copie o trecho exato` };
+    if (!hit) return { erro: `não achei "${corta(remover, 60)}" na legenda atual; use detalhe_post e copie o trecho exato` };
     out = `${out.slice(0, hit[0])}${out.slice(hit[1])}`;
   }
   const add = edit.acrescentar?.trim();
@@ -132,7 +133,7 @@ export function captionDiff(before: string, after: string, max = 120): string {
   let ea = after.length - j;
   while (eb < before.length && !/\s/.test(before[eb])) eb++;
   while (ea < after.length && !/\s/.test(after[ea])) ea++;
-  const clip = (t: string) => (t.length > max ? `${t.slice(0, max - 1)}…` : t);
+  const clip = (t: string) => (t.length > max ? `${corta(t, max - 1)}…` : t);
   const a = clip(before.slice(s, eb).trim());
   const b = clip(after.slice(s, ea).trim());
   if (!a) return `acrescenta “${b}”`;

@@ -1,5 +1,7 @@
 // Campos de apresentação do catálogo vivo: categoria, ordenação e destaque usados pela vitrine.
 // São dados públicos por natureza; nunca colocar observação interna ou fornecedor aqui.
+import { corta } from "./text";
+
 export type CatalogPresentation = {
   category?: string;
   sortOrder?: number;
@@ -13,7 +15,7 @@ const MAX_TAGS = 4;
 
 export function cleanCategory(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
-  const cleaned = value.replace(/\s+/g, " ").trim().slice(0, MAX_CATEGORY);
+  const cleaned = corta(value.replace(/\s+/g, " ").trim(), MAX_CATEGORY);
   return cleaned || undefined;
 }
 
@@ -21,7 +23,7 @@ export function cleanTags(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const tags = value
     .filter((item): item is string => typeof item === "string")
-    .map((item) => item.replace(/\s+/g, " ").trim().slice(0, MAX_TAG))
+    .map((item) => corta(item.replace(/\s+/g, " ").trim(), MAX_TAG))
     .filter(Boolean)
     .filter((item, index, all) => all.findIndex((other) => other.toLowerCase() === item.toLowerCase()) === index)
     .slice(0, MAX_TAGS);

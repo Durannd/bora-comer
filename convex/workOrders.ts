@@ -1,5 +1,6 @@
 // Ordem de serviço operacional: a ação do plano vira tarefa com responsável, turno e prazo, e o sistema
 // confere depois (sem LLM) se as reclamações do tema caíram.
+import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -118,15 +119,15 @@ export const createFromAction = tenantMutation({
       businessId,
       number: (last?.number ?? 0) + 1,
       actionId: action._id,
-      title: action.title.replace(/^Atacar:\s*/i, "").slice(0, 120),
-      detail: action.detail.slice(0, 400),
+      title: corta(action.title.replace(/^Atacar:\s*/i, ""), 120),
+      detail: corta(action.detail, 400),
       steps: (action.steps ?? []).map((s) => ({ text: s.text, done: false })),
       owner: args.owner,
       shift: args.shift,
       dueAt: args.dueAt,
       theme: args.theme,
       evidence,
-      why: (action.why ?? "").slice(0, 240),
+      why: corta(action.why ?? "", 240),
       status: "aberta",
       history: [{ status: "aberta", at: now, by: tenant.userId }],
       reevaluateDays: args.reevaluateDays,

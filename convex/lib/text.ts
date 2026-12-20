@@ -1,13 +1,19 @@
 // Utilitários puros de texto/segurança compartilhados pelos agentes.
 
-export const cut = (value: unknown, limit = 1500): string => (typeof value === "string" ? value.trim().slice(0, limit) : "");
+/**
+ * Corte por tamanho que nunca deixa meio emoji no fim: o Convex recusa a resposta inteira da função com meio
+ * emoji dentro ("unexpected end of hex escape"). Texto de gente se corta sempre por aqui.
+ */
+export const corta = (text: string, limit: number): string => text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "");
+
+export const cut = (value: unknown, limit = 1500): string => (typeof value === "string" ? corta(value.trim(), limit) : "");
 
 /** Corte para texto exibido a pessoas: não parte palavra no meio e sinaliza a omissão. */
 export const cutWords = (value: unknown, limit = 1500): string => {
   if (typeof value !== "string") return "";
   const text = value.trim();
   if (text.length <= limit) return text;
-  const hard = text.slice(0, Math.max(1, limit - 1));
+  const hard = corta(text, Math.max(1, limit - 1));
   const lastSpace = hard.lastIndexOf(" ");
   const base = (lastSpace >= Math.floor(limit * 0.55) ? hard.slice(0, lastSpace) : hard).trimEnd().replace(/[\s,.;:!?—–-]+$/u, "");
   return `${base}…`;

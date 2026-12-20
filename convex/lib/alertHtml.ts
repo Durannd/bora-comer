@@ -1,12 +1,14 @@
 // E-mail do alerta de avaliação negativa. Puro e testável: escapa todo texto vindo de avaliação (XSS por
 // e-mail) e corta o trecho em 200 caracteres. O botão leva ao app (login exigido); o e-mail não aprova nada.
+import { corta } from "./text";
+
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 export function snippet(text: string, max = 200): string {
   const clean = text.replace(/\s+/g, " ").trim();
   if (clean.length <= max) return clean;
-  const cut = clean.slice(0, max - 1);
+  const cut = corta(clean, max - 1);
   const space = cut.lastIndexOf(" ");
   return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }

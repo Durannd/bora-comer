@@ -36,7 +36,7 @@ import {
 import { bytesToB64, generateImage, withRetry } from "./lib/portraitGen";
 import { aiImagesToday, consumeBudget, countAiImage, refundBudget } from "./lib/protect";
 import { docAction, tenantAction, tenantQuery, visibleToViewer } from "./lib/tenancy";
-import { cut } from "./lib/text";
+import { cut, corta } from "./lib/text";
 import { fetchDemoFile, mediaCap } from "./media";
 
 const DAY_MS = 86400000;
@@ -272,7 +272,7 @@ export const saveDerived = internalMutation({
     return ctx.db.insert("media", {
       businessId: a.businessId,
       storageId: a.storageId,
-      filename: a.filename.slice(0, 200),
+      filename: corta(a.filename, 200),
       contentType: a.contentType,
       kind: "image",
       status: "pronto",
@@ -344,7 +344,7 @@ const storeBytes = (ctx: ActionCtx, bytes: Uint8Array, type: string) => ctx.stor
 /** Núcleo (tela, copiloto e Nina): confere, (cobra), gera, salva e, se veio post + cena, troca a foto da cena. */
 export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promise<AiImageResult> {
   const apiKey = geminiKey() ?? "";
-  const fundo = input.mode === "melhorar" ? (input.fundo ?? "").trim().slice(0, 200) : "";
+  const fundo = input.mode === "melhorar" ? corta((input.fundo ?? "").trim(), 200) : "";
   const generative = input.mode === "arte" || Boolean(fundo);
   if (generative && (!apiKey || !hasGemini())) throw new ConvexError("A imagem com IA precisa do Gemini configurado.");
   const prep = await ctx.runQuery(internal.imageAi.prepare, {

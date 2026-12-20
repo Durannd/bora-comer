@@ -1,6 +1,7 @@
 // Pesquisa "últimos 30 dias" (método do last30days, MIT, adaptado): perguntas expandidas, busca com
 // Google Search grounding do Gemini e um parser que só aceita achado com fonte ("sem fonte, não afirma").
 // Fontes: só a busca do Google via Gemini. Nada de raspar Reddit, X, TikTok, Instagram etc.
+import { corta } from "./text";
 import { isFoodNiche } from "./niche";
 
 const DAY = 86400000;
@@ -128,7 +129,7 @@ export function parseFindings(answer: Answer, now: number, opts: { withKind?: bo
       const t = Date.parse(`${date}T12:00:00-03:00`);
       if (!Number.isFinite(t) || t < now - (RESEARCH_WINDOW_DAYS + 1) * DAY || t > now + 60 * DAY) continue;
     }
-    out.push({ ...(date ? { date } : {}), ...(kind ? { kind } : {}), text: noDashes(body).replace(/\.$/, "").slice(0, 280), sources });
+    out.push({ ...(date ? { date } : {}), ...(kind ? { kind } : {}), text: corta(noDashes(body).replace(/\.$/, ""), 280), sources });
     if (out.length >= (opts.max ?? 6)) break;
   }
   return out;

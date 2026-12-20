@@ -2,6 +2,7 @@
 // Início autenticado pelo dono, callback sem identidade ligado pelo state de uso único
 // e renovação dos tokens longos do fluxo legado.
 // Nenhum token ou client_secret aparece em URL de retorno, log ou documento oauthAccounts.
+import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
@@ -453,9 +454,9 @@ const oauthFailure = (code: OAuthRedirectError) => redirectToApp(`/configuracoes
 export const instagramCallbackHttp = httpAction(async (ctx, req) => {
   if (!appSiteBase()) return missingSiteResponse();
   const url = new URL(req.url);
-  const state = (url.searchParams.get("state") ?? "").slice(0, 200);
+  const state = corta(url.searchParams.get("state") ?? "", 200);
   if (!/^[0-9a-f]{64}$/.test(state)) return oauthFailure("ig_state");
-  const code = (url.searchParams.get("code") ?? "").slice(0, 2048);
+  const code = corta(url.searchParams.get("code") ?? "", 2048);
   // O erro do provedor nunca é refletido na URL (pode trazer texto arbitrário); só consumimos o state.
   if (url.searchParams.get("error") || !code) {
     const consumed = await ctx.runMutation(internal.oauth.consumeInstagramState, { state });
@@ -475,7 +476,7 @@ export const instagramCallbackHttp = httpAction(async (ctx, req) => {
 export const finishInstagramOAuth = authedAction({
   args: { ticket: v.string() },
   handler: async (ctx, { ticket }): Promise<{ ok: true } | { ok: false; error: OAuthRedirectError }> => {
-    const taken = await ctx.runMutation(internal.oauth.takeInstagramTicket, { ticket: ticket.slice(0, 200), userId: ctx.userId });
+    const taken = await ctx.runMutation(internal.oauth.takeInstagramTicket, { ticket: corta(ticket, 200), userId: ctx.userId });
     if (!taken.ok) return { ok: false, error: taken.reason };
     const { row } = taken;
     await ctx.runQuery(internal.tenancy.check, { businessId: row.businessId, perm: "integracoes_gerir" });
@@ -569,7 +570,7 @@ export const markRefreshError = internalMutation({
       .query("oauthAccounts")
       .withIndex("by_business_provider", (q) => q.eq("businessId", businessId).eq("provider", "instagram"))
       .unique();
-    if (account) await ctx.db.patch(account._id, { refreshError: message.slice(0, 180), updatedAt: Date.now() });
+    if (account) await ctx.db.patch(account._id, { refreshError: corta(message, 180), updatedAt: Date.now() });
     // A tela já sabe mostrar integrations.lastError; o detalhe técnico fica só no metadado interno.
     const integration = await ctx.db
       .query("integrations")
@@ -637,7 +638,7 @@ export const refreshInstagramConnection = internalAction({
       });
       return { ok: true };
     } catch (error) {
-      const message = (error as Error).message.replace(/access_token=[^&\s]+/gi, "access_token=•••").slice(0, 180);
+      const message = corta((error as Error).message.replace(/access_token=[^&\s]+/gi, "access_token=•••"), 180);
       await ctx.runMutation(internal.oauth.markRefreshError, { businessId, message });
       return { ok: false };
     }

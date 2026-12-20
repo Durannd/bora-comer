@@ -2,6 +2,8 @@
 // deduplica, mede recência, fontes independentes e engajamento, dá o rótulo de momento e escolhe as
 // 3 a 5 pautas da semana com um "porquê" que sempre cita número ou fonte. Lógica pura e testável.
 
+import { corta } from "./text";
+
 const DAY = 86400000;
 const WINDOW = 30;
 
@@ -293,11 +295,11 @@ const brtDate = (ms: number) => new Date(ms - 3 * 3600000).toISOString().slice(0
 export function pautaWhy(c: JudgeCandidate, now: number): string {
   const e0 = c.evidence[0];
   if (c.kind === "data") return `Data comercial em ${dm(brtDate(c.deadline))}, faltam ${Math.max(0, Math.ceil((c.deadline - now) / DAY))} dias`;
-  if (c.kind === "clima") return `${e0.source}: ${e0.detail.replace(/^(\d{4}-\d{2}-\d{2}):\s*/, (_, d: string) => `${dm(d)}, `)}`.slice(0, 160);
-  if (c.kind === "busca") return `${e0.detail.split("·")[0].trim()} no ${e0.source} hoje`.slice(0, 160);
+  if (c.kind === "clima") return corta(`${e0.source}: ${e0.detail.replace(/^(\d{4}-\d{2}-\d{2}):\s*/, (_, d: string) => `${dm(d)}, `)}`, 160);
+  if (c.kind === "busca") return corta(`${e0.detail.split("·")[0].trim()} no ${e0.source} hoje`, 160);
   const hosts = independentSources(c.evidence);
   const dated = c.evidence.map((e) => e.date).filter((d): d is string => Boolean(d)).sort();
-  if (!c.web || !hosts.length) return `${e0.source}: ${e0.detail}`.slice(0, 160);
+  if (!c.web || !hosts.length) return corta(`${e0.source}: ${e0.detail}`, 160);
   const past = dated.filter((d) => d <= brtDate(now));
   const future = dated.filter((d) => d > brtDate(now));
   const n = hosts.length;
@@ -310,7 +312,7 @@ export function pautaWhy(c: JudgeCandidate, now: number): string {
       : past.length
         ? `, a mais recente de ${dm(past[past.length - 1])}`
         : "";
-  return `${base}${when}`.slice(0, 160);
+  return corta(`${base}${when}`, 160);
 }
 
 /**

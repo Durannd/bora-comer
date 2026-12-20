@@ -1,5 +1,5 @@
 // Cliente mínimo do Gemini (REST), com saída JSON estruturada.
-import { parseJsonResponse } from "./text";
+import { parseJsonResponse, corta } from "./text";
 import { WRITING_STYLE } from "./writingStyle";
 
 export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
@@ -96,7 +96,7 @@ export async function withFallback<T>(
   try {
     return { value: await llm(), usedLlm: true };
   } catch (error) {
-    const msg = (error as Error).message.split("\n")[0].slice(0, 160);
+    const msg = corta((error as Error).message.split("\n")[0], 160);
     await onFallback?.(`LLM indisponível (${msg}). Usando modo determinístico`);
     return { value: await fallback(), usedLlm: false };
   }
@@ -147,7 +147,7 @@ async function geminiJsonOnce<T>(opts: {
     const body = await response.text().catch(() => "");
     if (response.status === 401 || response.status === 403) throw new GeminiError("A chave do Gemini não foi aceita.", false);
     if (response.status === 429) throw new GeminiError("Cota do Gemini atingida (HTTP 429).", true);
-    throw new GeminiError(`Gemini HTTP ${response.status}: ${body.replace(/\s+/g, " ").slice(0, 200)}`, response.status >= 500);
+    throw new GeminiError(`Gemini HTTP ${response.status}: ${corta(body.replace(/\s+/g, " "), 200)}`, response.status >= 500);
   }
   const data = (await response.json()) as GeminiResponse;
   logUsage(opts.label ?? "json", data.usageMetadata);
@@ -221,7 +221,7 @@ export async function geminiGrounded(
     if (!response.ok) {
       const body = await response.text().catch(() => "");
       if (response.status === 429) throw new GeminiError("Cota do Gemini atingida (HTTP 429).", true);
-      throw new GeminiError(`Gemini HTTP ${response.status}: ${body.replace(/\s+/g, " ").slice(0, 200)}`, response.status >= 500);
+      throw new GeminiError(`Gemini HTTP ${response.status}: ${corta(body.replace(/\s+/g, " "), 200)}`, response.status >= 500);
     }
     const data = (await response.json()) as GroundedResponse;
     const c = data.candidates?.[0];

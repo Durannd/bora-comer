@@ -14,7 +14,7 @@ import { geminiJson, hasGemini } from "./lib/gemini";
 import { firecrawlSearch, groundedResearch, hasFirecrawl, type WebResult } from "./lib/sources";
 import { COMPETITORS_SCOPE, RADAR_SCOPE } from "./research";
 import { brtDate, competitorPrompt, mentionsName, RESEARCH_TTL_MS, RESEARCH_WINDOW_DAYS } from "./lib/research";
-import { cut, stringList } from "./lib/text";
+import { cut, stringList, corta } from "./lib/text";
 import { reachableLinks } from "./lib/linkCheck";
 import { plural } from "../lib/plural";
 
@@ -206,7 +206,7 @@ async function competitorNews(
         `Busca do Google: ${c.name} · ${plural(recent.length, "novidade com fonte", "novidades com fonte")}${r.withoutSource ? ` (${r.withoutSource} sem fonte, descartadas)` : ""}`,
       );
     } catch (error) {
-      await log(`Busca de novidades de ${c.name} indisponível: ${(error as Error).message.slice(0, 120)}`);
+      await log(`Busca de novidades de ${c.name} indisponível: ${corta((error as Error).message, 120)}`);
       if (fromRadar.length) {
         await ctx.runMutation(internal.competitors.saveRecent, { businessId, competitorId: c._id, recent: fromRadar, cutoff: brtDate(now - RESEARCH_WINDOW_DAYS * 86400000) });
         saved += fromRadar.length;

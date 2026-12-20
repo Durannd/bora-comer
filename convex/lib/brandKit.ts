@@ -1,6 +1,7 @@
 // Identidade da Casa (lógica PURA): paleta tirada da logo, contraste, pares de fontes, temas de carrossel
 // prontos a partir da identidade, aplicação do tema nos slides e o bloco de texto que a Nina e o
 // Assistente recebem. Usado pelo Estúdio (navegador), pelo render no servidor e pelas actions do Convex.
+import { corta } from "./text";
 import { DEFAULT_BRAND_COLORS, type BrandColors, type BrandKit, type CarouselTheme, type SlideTheme } from "./contracts/brand";
 import { deriveStyledSlides, LOOK_IDS, LOOKS, restyleSlides, slidesLook, type LookId, type RestyleOptions } from "./looks";
 import { contrast, hexToRgb } from "./reelStyle";
@@ -235,7 +236,7 @@ export function sanitizeTheme(raw: unknown, base: BrandKit | null | undefined, i
   const colors = { primary: pick("primary"), secondary: pick("secondary"), accent: pick("accent"), background: pick("background"), text: pick("text") };
   if (contrastRatio(colors.text, colors.background) < 4.5) colors.text = bestTextOn(colors.background);
   const pair = FONT_PAIRS.find((p) => p.id === r.fontPair || p.heading === (r.fonts as { heading?: string } | undefined)?.heading) ?? fontPairOf(base?.fonts);
-  const name = typeof r.name === "string" && r.name.trim() ? r.name.trim().slice(0, 40) : "Tema novo";
+  const name = typeof r.name === "string" && r.name.trim() ? corta(r.name.trim(), 40) : "Tema novo";
   return { id, name, colors, fonts: { heading: pair.heading, body: pair.body }, layout: isLook(r.layout) ? r.layout : "classico", generated: true };
 }
 
@@ -370,11 +371,11 @@ const strList = (v: unknown, max = 6) =>
   Array.isArray(v)
     ? v
         .filter((s): s is string => typeof s === "string")
-        .map((s) => s.replace(/\s+/g, " ").trim().slice(0, 120))
+        .map((s) => corta(s.replace(/\s+/g, " ").trim(), 120))
         .filter(Boolean)
         .slice(0, max)
     : undefined;
-const str = (v: unknown, max = 300) => (typeof v === "string" && v.trim() ? v.replace(/\s+/g, " ").trim().slice(0, max) : undefined);
+const str = (v: unknown, max = 300) => (typeof v === "string" && v.trim() ? corta(v.replace(/\s+/g, " ").trim(), max) : undefined);
 
 /** Sugestão crua → campos da identidade (cores corrigidas, fontes da lista). */
 export function sanitizeSuggestion(raw: unknown): { kit: Partial<BrandKit>; weak: boolean } {
@@ -494,7 +495,7 @@ export function identityPatchFromArgs(
     clean.fontes = pair.id;
     parts.push(`fontes ${pair.label.toLowerCase()}`);
   }
-  const text = (k: string, max: number) => s(k).slice(0, max);
+  const text = (k: string, max: number) => corta(s(k), max);
   if (text("estilo_foto", 300)) {
     clean.estilo_foto = text("estilo_foto", 300);
     parts.push("estilo de foto");

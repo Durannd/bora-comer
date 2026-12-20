@@ -1,6 +1,7 @@
 // HTTP actions do link rastreado. NÃO são públicas de fato: exigem o segredo compartilhado LINKS_SECRET,
 // que só existe no servidor da Vercel (route handler app/r/[code]) e no Convex. Falham fechadas sem ele.
 // O IP cru nunca chega aqui: o handler manda só o hash diário do visitante.
+import { corta } from "./lib/text";
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
 import { safeEqual } from "./lib/clicks";
@@ -25,7 +26,7 @@ export const recordClickHttp = httpAction(async (ctx, req) => {
   } catch {
     return json({ kind: "notfound" }, 400);
   }
-  const str = (k: string, max: number) => (typeof body[k] === "string" ? (body[k] as string).slice(0, max) : "");
+  const str = (k: string, max: number) => (typeof body[k] === "string" ? corta(body[k] as string, max) : "");
   const device = DEVICES.has(str("device", 10)) ? (str("device", 10) as "mobile" | "desktop" | "outro") : "outro";
   const result = await ctx.runMutation(internal.links.recordClick, {
     code: str("code", 16),

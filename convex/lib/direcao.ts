@@ -2,6 +2,7 @@
 // (conceito, estilo, fontes, cenas com layout, recorte, movimento e transição) e a composição
 // (components/studio/reel/direcao) desenha. Cada estilo é um sistema visual próprio: grade, tipografia,
 // ritmo e transição. Cor e contraste saem daqui, nunca da IA. Post sem direção segue como sempre foi.
+import { corta } from "./text";
 import { v } from "convex/values";
 import { z } from "zod";
 import { APOIOS, curva, destacarNaFrase, EFEITOS, ENTRADAS, itensDe, REPERTORIO, temNumero, transicoesDaHistoria, type Ajustes, type Apoio, type Efeitos } from "./movimento";
@@ -629,8 +630,8 @@ export function direcaoPadrao(e: Entrada): Direcao {
   return comMovimento({
     v: 1,
     estilo: e.estilo,
-    conceito: (e.conceito?.trim() || CONCEITO[e.estilo]).slice(0, 160),
-    motivo: e.motivo.slice(0, 200),
+    conceito: corta(e.conceito?.trim() || CONCEITO[e.estilo], 160),
+    motivo: corta(e.motivo, 200),
     fontes,
     paleta: paletaDe(e.estilo, e.marca, r() > 0.6 ? 1 : 0),
     abertura: Math.floor(r() * 2),
@@ -638,7 +639,7 @@ export function direcaoPadrao(e: Entrada): Direcao {
     semente: e.semente,
     cenas: cenas.length ? comLetreiro(cenas, e.cenas.map((c) => c.texto)) : [{ layout: m.layouts[0], enquadramento: "medio", movimento: "aproxima", transicao: m.transicoes[0], segundos: m.ritmo, espelho: false }],
     por: e.por ?? "padrao",
-    ...(e.pedido?.trim() ? { pedido: e.pedido.trim().slice(0, 200) } : {}),
+    ...(e.pedido?.trim() ? { pedido: corta(e.pedido.trim(), 200) } : {}),
   }, e, e.efeitos ?? "medio");
 }
 
@@ -768,7 +769,7 @@ export function ajustarDirecao(atual: Direcao, a: Ajustes, e: Pick<Entrada, "cen
     if (nomes(false)) dito.push(`Não achei ${nomes(false)} nos textos do vídeo`);
   }
   const limpa = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, x]) => x !== undefined)) as T;
-  const frase = `${dito.join(". ")}.`.slice(0, 200);
+  const frase = corta(`${dito.join(". ")}.`, 200);
   return { direcao: { ...limpa(d), cenas: d.cenas.map(limpa), motivo: frase, por: "dono" }, dito: frase };
 }
 

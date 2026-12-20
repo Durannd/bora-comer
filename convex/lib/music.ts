@@ -13,6 +13,7 @@
 //   ajuste dos cortes à batida é "melhor esforço" (docs/musica-instagram.md).
 // - Stories não aparecem na doc: música só em Reel.
 
+import { corta } from "./text";
 import type { CharacterLine, NarrationBlock } from "./contracts/character";
 import { buildReelTimeline } from "./reel";
 
@@ -59,8 +60,8 @@ export function parseIgAudio(res: unknown, opts: { trending: boolean; mood: Mood
     if (!audioId || !title) continue;
     out.push({
       audioId,
-      title: title.slice(0, 120),
-      artist: (str(raw.display_artist) || "Artista não informado").slice(0, 120),
+      title: corta(title, 120),
+      artist: corta(str(raw.display_artist) || "Artista não informado", 120),
       durationMs: posNum(raw.duration_in_ms),
       coverUrl: httpsUrl(raw.cover_artwork_thumbnail_uri),
       previewUrl: httpsUrl(raw.download_url),
@@ -473,7 +474,7 @@ export async function fetchIgAudio(creds: Pick<FbCreds, "token">, audioId: strin
 export async function gatherCandidates(creds: Pick<FbCreds, "token" | "igUserId">, queries: Array<{ query: string | null; mood: Mood }>) {
   const results = await Promise.allSettled(queries.map((q) => searchIgAudio(creds, q)));
   const candidates = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
-  const errors = results.flatMap((r) => (r.status === "rejected" ? [String((r.reason as Error)?.message ?? r.reason).slice(0, 160)] : []));
+  const errors = results.flatMap((r) => (r.status === "rejected" ? [corta(String((r.reason as Error)?.message ?? r.reason), 160)] : []));
   return { candidates, errors };
 }
 
@@ -486,7 +487,7 @@ export const toTrack = ({ originalSound: _o, adsEligible: _a, fromQuery: _f, ...
 };
 
 /** Nome curto para o campo `audio.name` (lista de posts, aprendizados). */
-export const trackName = (t: Pick<IgTrack, "title" | "artist">) => `${t.title} · ${t.artist}`.slice(0, 100);
+export const trackName = (t: Pick<IgTrack, "title" | "artist">) => corta(`${t.title} · ${t.artist}`, 100);
 
 // ---------- Pedido do dono no chat ----------
 

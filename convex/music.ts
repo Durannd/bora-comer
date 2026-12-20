@@ -2,6 +2,7 @@
 // batida) mora em convex/lib/music.ts; aqui só I/O: buscar candidatos, ouvir as finalistas (Gemini, opcional),
 // guardar as 3 opções no post e trocar a escolha. Sem a conexão da Página do Facebook nada disso roda e o
 // Reel sai como sempre (som original), com a UI explicando em uma linha.
+import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -189,7 +190,7 @@ export const setPickError = internalMutation({
   args: { postId: v.id("posts"), error: v.string() },
   handler: async (ctx, { postId, error }) => {
     const post = await ctx.db.get(postId);
-    if (post && editable(post)) await ctx.db.patch(postId, { audio: { ...post.audio, pickError: error.slice(0, 160) } });
+    if (post && editable(post)) await ctx.db.patch(postId, { audio: { ...post.audio, pickError: corta(error, 160) } });
   },
 });
 
@@ -209,7 +210,7 @@ export const saveOptions = internalMutation({
       audio: {
         ...selectedAudio(post, track),
         options,
-        reason: reason.slice(0, 240),
+        reason: corta(reason, 240),
         fetchedAt: Date.now(),
         voice,
         pickError: undefined,
@@ -290,7 +291,7 @@ export const buscar = tenantAction({
   handler: async (ctx, { businessId, postId, termo }): Promise<IgTrack[]> => {
     const { creds } = await postParaMusica(ctx, businessId, postId);
     try {
-      const achadas = await searchIgAudio(creds, { query: termo.trim().slice(0, 80) || null, mood: "animada" });
+      const achadas = await searchIgAudio(creds, { query: corta(termo.trim(), 80) || null, mood: "animada" });
       return achadas.filter((m) => !m.originalSound).slice(0, 25).map(toTrack);
     } catch {
       throw new ConvexError("O Instagram não respondeu à busca agora. Tente de novo em instantes.");

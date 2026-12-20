@@ -1,6 +1,7 @@
 // Núcleo do comportamento dos canais de mensagem (puro, igual para WhatsApp e Telegram): para onde vai
 // cada evento recebido e quais mensagens saem em cada passo (resposta, confirmação, prévia de post).
 // O que é do banco/rede fica em convex/messaging.ts; o que é de cada API fica nos adaptadores.
+import { corta } from "../text";
 import { MAX_INPUT_CHARS } from "../copilot";
 import { command, parseReplyId, replyId, splitMessage, toWhatsappText, type ReplyAction } from "../whatsapp";
 import { LIMITS, PROVIDER_LABEL, type InboundEvent, type OutButton, type OutMsg, type Provider } from "./types";
@@ -352,7 +353,7 @@ export function replyMessages(data: ReplyData, messageId: string, provider: Prov
   if (!data.pending && !choice && !edited && posts.length && atEnd?.kind === "text") {
     const buttons = posts.map((p) => ({
       id: replyId({ kind: "aprovar_post", postId: p.postId, seen: p.seen }),
-      title: p.title.length > max ? `${p.title.slice(0, max - 1).trimEnd()}…` : p.title,
+      title: p.title.length > max ? `${corta(p.title, max - 1).trimEnd()}…` : p.title,
     }));
     if (atEnd.text.length <= 1000) {
       messages.pop();

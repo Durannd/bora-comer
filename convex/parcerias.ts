@@ -19,7 +19,7 @@ import { inventedPromises } from "./lib/guards";
 import { GIFT_PROMISE } from "./lib/giftPromise";
 import { publicOffers } from "./lib/serviceRule";
 import { firecrawlSearch, hasFirecrawl } from "./lib/sources";
-import { ctaPhone, cut, scrubPlaceholderPhones, whatsappRef } from "./lib/text";
+import { ctaPhone, cut, scrubPlaceholderPhones, whatsappRef, corta } from "./lib/text";
 
 export async function listData(ctx: QueryCtx, businessId: Id<"businesses">) {
   const rows = await ctx.db
@@ -220,7 +220,7 @@ async function discoverImpl(ctx: ActionCtx, businessId: Id<"businesses">): Promi
       } catch (error) {
         await ctx.runMutation(internal.runs.log, {
           runId,
-          line: `Busca web falhou: ${(error as Error).message.slice(0, 100)}. Usando exemplos`,
+          line: `Busca web falhou: ${corta((error as Error).message, 100)}. Usando exemplos`,
         });
       }
     }

@@ -2,6 +2,8 @@
 // ("IMG_5908 2.heic" e "IMG_5908 2 (1).heic"). Puro: decide o que sugerir tirar; quem aplica é o ops
 // seed.cleanDemoLibraryOps (exige ADMIN_TOKEN, simula por padrão e só marca `excluded`, sem apagar).
 
+import { corta } from "./text";
+
 export type NoiseMedia = {
   _id: string;
   filename?: string;
@@ -21,14 +23,13 @@ const OFF_NICHE =
 const HEIC = /\.hei[cf]$/i;
 
 const normDesc = (s: string | undefined) =>
-  (s ?? "")
+  corta((s ?? "")
     .toLowerCase()
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .replace(/[^a-z0-9 ]/g, " ")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 60);
+    .trim(), 60);
 
 /** Por que sugerir tirar da biblioteca (ou null). Foto do banco de imagens da demo nunca entra. */
 export function libraryNoise(rows: NoiseMedia[]): Array<{ id: string; filename: string; reason: string }> {

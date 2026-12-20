@@ -2,7 +2,7 @@
 // Nenhum conector contorna captcha, login ou limites de plataforma.
 import { geminiGrounded } from "./gemini";
 import { claimLines, parseFindings, type Finding } from "./research";
-import { cut, isAllowedSource } from "./text";
+import { cut, isAllowedSource, corta } from "./text";
 
 async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 20000): Promise<Response> {
   const controller = new AbortController();
@@ -127,7 +127,7 @@ export async function firecrawlSearch(query: string, limit = 6, scrape = false):
     },
     45000,
   );
-  if (!res.ok) throw new Error(`Firecrawl search HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) throw new Error(`Firecrawl search HTTP ${res.status}: ${corta(await res.text(), 200)}`);
   const data = (await res.json()) as {
     data?:
       | { web?: Array<{ title?: string; url?: string; description?: string; markdown?: string }> }

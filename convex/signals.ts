@@ -1,3 +1,4 @@
+import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -175,7 +176,7 @@ export const approveReply = docMutation(
     // Só avaliações do próprio negócio recebem resposta (as dos concorrentes ficam de fora).
     if (ctx.doc.competitorId) return { batchId: null };
     // A3: mesma trava do chat, do lote e da autonomia (promessa fora das ofertas, brinde, tom acusatório).
-    const text = raw.trim().slice(0, 1200);
+    const text = corta(raw.trim(), 1200);
     if (!text) throw new ConvexError("A resposta está vazia. Escreva o texto antes de aprovar.");
     // Reaprovar sobrescreveria o anterior guardado e quebraria o Desfazer do lote de antes.
     if (ctx.doc.replyStatus === "aprovada") throw new ConvexError("Essa resposta já foi aprovada.");

@@ -1,6 +1,7 @@
 // Diário do dia: o dono conta (voz ou texto) o que tem, o que acabou, eventos e clima; Nina, Maya e o
 // copiloto leem o "Contexto do dia". Áudio nunca fica guardado: é transcrito e apagado na mesma action.
 // Convidado da demo: as anotações dele só aparecem para ele (e só entram nos posts/planos que ele pedir).
+import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -59,7 +60,7 @@ export async function insertDiaryEntry(
   ctx: MutationCtx,
   args: { businessId: Id<"businesses">; userId: Id<"users">; text: string; kind: "voz" | "texto" },
 ): Promise<Id<"diaryEntries">> {
-  const text = args.text.replace(/\s+/g, " ").trim().slice(0, MAX_DIARY_CHARS);
+  const text = corta(args.text.replace(/\s+/g, " ").trim(), MAX_DIARY_CHARS);
   if (!text) throw new ConvexError("Escreva ou grave o que quer anotar.");
   const now = Date.now();
   const mine = (await todayEntries(ctx, args.businessId, now)).filter((e) => e.userId === args.userId);

@@ -7,6 +7,7 @@
 // AA calculado; tudo que o estilo escreve sozinho é vocabulário fixo (nome do negócio, "Nº 01") ou o
 // próprio título (já passou pela trava anti-promessa); aleatoriedade sempre semeada pelo número do slide
 // (preview, exportação e servidor batem).
+import { corta } from "./text";
 import { contrast, DEFAULT_BRAND, fitLines, hexToRgb, keywordIndex } from "./reelStyle";
 import { LOOK_IDS, type LookId, type LookPart, type SlideLook, type TextRole } from "./lookTypes";
 import { comporArte, corViva, type EntradaArte } from "./arte";
@@ -771,7 +772,7 @@ function arteDosSlides(slides: Slide[], opts: RestyleOptions): Slide[] {
     const antes = slides[i];
     // O que o dono acrescentou à mão continua no slide.
     const doDono = semArte(antes).layers.filter((l) => !("role" in l && l.role));
-    const look: SlideLook = { id: "autoral", part: partOf({ layers: s.layers }, i), n: i + 1, total, ...(opts.accent && { accent: opts.accent }), ...(opts.brand && { brand: opts.brand.slice(0, 60) }) };
+    const look: SlideLook = { id: "autoral", part: partOf({ layers: s.layers }, i), n: i + 1, total, ...(opts.accent && { accent: opts.accent }), ...(opts.brand && { brand: corta(opts.brand, 60) }) };
     return { ...(antes.publicPath && antes.mediaId === s.mediaId ? { publicPath: antes.publicPath } : {}), ...(antes.theme ? { theme: antes.theme } : {}), ...s, look, layers: [...s.layers.map((l) => comDestaqueDoDono(l, principal(antes))), ...doDono].slice(0, LIMITS.layers) };
   });
 }
@@ -813,7 +814,7 @@ export function restyleSlides(slides: Slide[], id: LookId, opts: RestyleOptions 
   const total = slides.length;
   return slides.map(semArte).map((slide, i) => {
     const part = partOf({ ...slide, look: undefined }, i);
-    const look: SlideLook = { id, part, n: i + 1, total, ...(opts.accent && { accent: opts.accent }), ...(opts.brand && { brand: opts.brand.slice(0, 60) }) };
+    const look: SlideLook = { id, part, n: i + 1, total, ...(opts.accent && { accent: opts.accent }), ...(opts.brand && { brand: corta(opts.brand, 60) }) };
     const p = lookPalette(id, opts.accent);
     const main = slide.layers.find((l): l is TextLayer => l.kind === "texto" && (l.role === "titulo" || l.role === "corpo" || l.role === "cta"));
     const slots = lookSlots(id, part, p, main ? unbreak(main.text) : "");

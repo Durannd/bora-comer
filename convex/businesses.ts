@@ -1,3 +1,4 @@
+import { corta } from "./lib/text";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 import type { GenericDatabaseReader } from "convex/server";
@@ -104,7 +105,7 @@ export const update = tenantMutation({
   },
   handler: async (ctx, { businessId, patch }) => {
     // Esses campos entram no prompt dos agentes: limitamos tamanho para conter abuso.
-    const clip = (t: string | undefined, n: number) => (t === undefined ? undefined : t.slice(0, n));
+    const clip = (t: string | undefined, n: number) => (t === undefined ? undefined : corta(t, n));
     await ctx.db.patch(
       businessId,
       Object.fromEntries(
@@ -118,7 +119,7 @@ export const update = tenantMutation({
           goal: clip(patch.goal, 200),
           reportEmail: clip(patch.reportEmail, 120),
           ctas: patch.ctas && { whatsapp: clip(patch.ctas.whatsapp, 40), ifood: clip(patch.ctas.ifood, 300), instagram: clip(patch.ctas.instagram, 200) },
-          menuHighlights: patch.menuHighlights?.slice(0, 12).map((m) => m.slice(0, 60)),
+          menuHighlights: patch.menuHighlights?.slice(0, 12).map((m) => corta(m, 60)),
         }).filter(([, val]) => val !== undefined),
       ),
     );

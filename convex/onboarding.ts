@@ -47,7 +47,7 @@ import { formatOpeningHours, normalizeRange, openingHoursFromGoogle, type Google
 import { openingHoursFromFacts, type OpeningHours } from "./lib/openingHours";
 import { consumeBudget, consumeUserBudget } from "./lib/protect";
 import { firecrawlScrape, hasFirecrawl } from "./lib/sources";
-import { isAllowedSource } from "./lib/text";
+import { isAllowedSource, corta } from "./lib/text";
 import { authedAction, isDemoUser, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
 
 /** Só o necessário para pré-preencher (sem avaliações: SKU mais barato). */
@@ -140,7 +140,7 @@ export const saveDetails = tenantMutation({
     }
 
     for (const raw of (offers ?? []).slice(0, MAX_OFFERS)) {
-      const text = raw.trim().slice(0, 240);
+      const text = corta(raw.trim(), 240);
       if (!text || room <= 0) continue;
       await ctx.db.insert("knowledge", { businessId, kind: "oferta", text, audience: "publico", createdAt: now });
       room -= 1;
@@ -234,7 +234,7 @@ async function readInstagram(ctx: ActionCtx, business: Doc<"businesses">): Promi
     const id = encodeURIComponent(creds.igUserId);
     const account = await get<{ username?: string; name?: string; biography?: string; website?: string }>(id, { fields: "username,name,biography,website" });
     const media = await get<{ data?: Array<{ caption?: string }> }>(`${id}/media`, { fields: "caption", limit: "8" }).catch(() => ({ data: [] }));
-    const captions = (media.data ?? []).map((m) => (m.caption ?? "").slice(0, 300)).filter(Boolean);
+    const captions = (media.data ?? []).map((m) => corta(m.caption ?? "", 300)).filter(Boolean);
     return [
       account.username ? `@${account.username}` : "",
       account.name ?? "",
@@ -347,7 +347,7 @@ export const interpret = authedAction({
   },
   handler: async (ctx, args): Promise<InterpretResult> => {
     const business = await guardTalk(ctx, args.businessId);
-    const text = args.text.trim().slice(0, MAX_TALK);
+    const text = corta(args.text.trim(), MAX_TALK);
     const links = args.links
       .slice(0, MAX_LINKS)
       .map((l) => classifyLink(l))
@@ -383,7 +383,7 @@ export const interpret = authedAction({
     }
 
     const prompt = [
-      args.known ? `O que já sabemos do negócio (o dono pode corrigir):\n${args.known.slice(0, 2000)}` : "",
+      args.known ? `O que já sabemos do negócio (o dono pode corrigir):\n${corta(args.known, 2000)}` : "",
       `Fala do dono:\n<<<\n${text || "(o dono só colou links)"}\n>>>`,
       links.length ? `Links que o dono colou: ${links.map((l) => `${l.kind}: ${l.url}`).join("; ")}` : "",
       ...blocks,
@@ -477,7 +477,7 @@ const profileValidator = v.object({
   phone: v.string(),
 });
 
-const one = (s: string, max: number) => s.replace(/[—–]/g, ",").replace(/\s+/g, " ").trim().slice(0, max);
+const one = (s: string, max: number) => corta(s.replace(/[—–]/g, ",").replace(/\s+/g, " ").trim(), max);
 type BrandKitDoc = typeof brandKitValidator.type;
 
 /**

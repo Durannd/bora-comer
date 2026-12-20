@@ -2,6 +2,7 @@
 // post do feed foi ao ar, e nada daqui mexe no post) e o avulso, pedido pelo dono (convex/storiesAvulsos).
 // A decisão, a arte e a retomada são puras, em lib/stories. Os argumentos se chamam `postId` por causa dos disparos
 // já agendados; podem trazer o id de um story avulso.
+import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -305,7 +306,7 @@ export const fail = internalMutation({
     const post = await ctx.db.get(postId);
     const story = post?.story;
     if (!post || story?.status !== "publicando" || story.startedAt !== startedAt) return;
-    console.error("story:", error.slice(0, 300));
+    console.error("story:", corta(error, 300));
     const tries = story.tries ?? 1;
     if (!final && tries < STORY_MAX_TRIES) {
       const at = Date.now() + tries * 10 * MIN;
@@ -407,7 +408,7 @@ export const publish = internalAction({
       const mediaId = await graphPost(base, `${user}/media_publish`, { creation_id: creationId }, creds.token);
       await ctx.runMutation(internal.stories.done, { postId, startedAt, mediaId });
     } catch (error) {
-      await ctx.runMutation(internal.stories.fail, { postId, startedAt, error: (error as Error).message.slice(0, 300) });
+      await ctx.runMutation(internal.stories.fail, { postId, startedAt, error: corta((error as Error).message, 300) });
     }
   },
 });

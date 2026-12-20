@@ -1,5 +1,6 @@
 // HTTP actions do Ravi Close. Assim como os cliques, não são públicas de fato: só o servidor Next
 // com LINKS_SECRET chama estas rotas. Dados de comprador chegam já minimizados e o IP nunca aparece.
+import { corta } from "./lib/text";
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
 import { safeEqual } from "./lib/clicks";
@@ -22,7 +23,7 @@ async function body(req: Request): Promise<Record<string, unknown> | null> {
   }
 }
 
-const str = (value: unknown, max: number) => (typeof value === "string" ? value.slice(0, max) : undefined);
+const str = (value: unknown, max: number) => (typeof value === "string" ? corta(value, max) : undefined);
 const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
 
 export const storeHttp = httpAction(async (ctx, req) => {
@@ -30,15 +31,15 @@ export const storeHttp = httpAction(async (ctx, req) => {
   const url = new URL(req.url);
   const slug = url.searchParams.get("slug") ?? "";
   const previewToken = url.searchParams.get("previa") ?? undefined;
-  const business = await ctx.runQuery(internal.close.storeRecordBySlug, { slug: slug.slice(0, 80) });
+  const business = await ctx.runQuery(internal.close.storeRecordBySlug, { slug: corta(slug, 80) });
   if (business) await ctx.runMutation(internal.catalog.ensurePublicIds, { businessId: business._id });
-  return json(await ctx.runQuery(internal.close.publicStore, { slug: slug.slice(0, 80), previewToken: previewToken?.slice(0, 64) }));
+  return json(await ctx.runQuery(internal.close.publicStore, { slug: corta(slug, 80), previewToken: previewToken?.slice(0, 64) }));
 });
 
 export const orderHttp = httpAction(async (ctx, req) => {
   if (!authorized(req)) return json(null, 401);
   const code = new URL(req.url).searchParams.get("code") ?? "";
-  return json(await ctx.runQuery(internal.close.orderByCode, { code: code.slice(0, 24) }));
+  return json(await ctx.runQuery(internal.close.orderByCode, { code: corta(code, 24) }));
 });
 
 export const checkoutHttp = httpAction(async (ctx, req) => {
@@ -67,7 +68,7 @@ export const checkoutHttp = httpAction(async (ctx, req) => {
 export const walletLinkPreviewHttp = httpAction(async (ctx, req) => {
   if (!authorized(req)) return json(null, 401);
   const code = new URL(req.url).searchParams.get("code") ?? "";
-  return json(await ctx.runQuery(internal.close.walletLinkPreview, { code: code.slice(0, 80) }));
+  return json(await ctx.runQuery(internal.close.walletLinkPreview, { code: corta(code, 80) }));
 });
 
 export const walletLinkHttp = httpAction(async (ctx, req) => {
@@ -110,5 +111,5 @@ export const buyerMessageHttp = httpAction(async (ctx, req) => {
 export const buyerConversationHttp = httpAction(async (ctx, req) => {
   if (!authorized(req)) return json(null, 401);
   const session = new URL(req.url).searchParams.get("session") ?? "";
-  return json(await ctx.runQuery(internal.salesAgent.publicConversation, { sessionToken: session.slice(0, 80) }));
+  return json(await ctx.runQuery(internal.salesAgent.publicConversation, { sessionToken: corta(session, 80) }));
 });

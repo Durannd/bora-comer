@@ -1,5 +1,6 @@
 // Login: link mágico por e-mail (Resend) para contas reais + senha SÓ para a conta de demonstração
 // compartilhada (credenciais públicas em lib/demo-login.ts). Cadastro por senha não existe.
+import { corta } from "./lib/text";
 import { Email } from "@convex-dev/auth/providers/Email";
 import { Password } from "@convex-dev/auth/providers/Password";
 import { convexAuth } from "@convex-dev/auth/server";
@@ -58,7 +59,7 @@ const MagicLink = Email({
       }),
     });
     if (!res.ok) {
-      console.error("auth.resend", res.status, (await res.text()).slice(0, 200));
+      console.error("auth.resend", res.status, corta(await res.text(), 200));
       throw new ConvexError("Não deu para enviar o e-mail agora. Tente de novo em alguns minutos.");
     }
   },

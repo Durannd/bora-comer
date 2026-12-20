@@ -40,7 +40,7 @@ import {
   type Tenant,
   visibleToViewer,
 } from "./lib/tenancy";
-import { cut, normalizeTag, stringList } from "./lib/text";
+import { cut, normalizeTag, stringList, corta } from "./lib/text";
 import { DEMO_MEDIA, fallbackScenes, isDemoMediaPath, stockDescription } from "./lib/demoMedia";
 import { cleanQualityIssues, QUALITY_ISSUES } from "./lib/imageAi";
 import { noDashes } from "./lib/writingStyle";
@@ -177,7 +177,7 @@ export async function insertLibraryMedia(
   const mediaId = await ctx.db.insert("media", {
     businessId,
     storageId: args.storageId,
-    filename: args.filename.slice(0, 200),
+    filename: corta(args.filename, 200),
     contentType,
     durationSec: args.durationSec,
     kind,
@@ -714,7 +714,7 @@ export const analyze = internalAction({
         return;
       }
       const raw = (error as Error).message ?? String(error);
-      await ctx.runMutation(internal.media.failAnalysis, { mediaId, attempt, raw: raw.slice(0, 500), retryable: isRetryable(error) });
+      await ctx.runMutation(internal.media.failAnalysis, { mediaId, attempt, raw: corta(raw, 500), retryable: isRetryable(error) });
       await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: friendlyAnalysisError(raw) });
     }
   },
@@ -747,7 +747,7 @@ export const medir = internalAction({
           });
           await ctx.runMutation(internal.media.gravarMedida, { mediaId, medida: medidaDaIa(out) });
         } catch (error) {
-          console.warn("media.medir", (error as Error).message.slice(0, 120));
+          console.warn("media.medir", corta((error as Error).message, 120));
         }
       }),
     );

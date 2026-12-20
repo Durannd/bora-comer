@@ -1,5 +1,6 @@
 // Agente público do comprador: responde só com o catálogo vivo do negócio.
 // Ele não tem ferramentas de escrita nem acesso a dados internos; preço/disponibilidade fora dos fatos viram "não sei".
+import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -422,7 +423,7 @@ export const prepareMessage = internalMutation({
     let conversation = args.sessionToken
       ? await ctx.db
           .query("salesConversations")
-          .withIndex("by_session", (q) => q.eq("sessionToken", args.sessionToken!.slice(0, 80)))
+          .withIndex("by_session", (q) => q.eq("sessionToken", corta(args.sessionToken!, 80)))
           .first()
       : null;
     if (conversation && conversation.businessId !== business._id) conversation = null;
@@ -442,13 +443,13 @@ export const prepareMessage = internalMutation({
     const item = args.itemId
       ? await ctx.db
           .query("catalogItems")
-          .withIndex("by_public_id", (q) => q.eq("publicId", args.itemId!.slice(0, 32)))
+          .withIndex("by_public_id", (q) => q.eq("publicId", corta(args.itemId!, 32)))
           .first()
       : null;
     const order = args.orderCode
       ? await ctx.db
           .query("salesOrders")
-          .withIndex("by_code", (q) => q.eq("code", args.orderCode!.slice(0, 24)))
+          .withIndex("by_code", (q) => q.eq("code", corta(args.orderCode!, 24)))
           .first()
       : null;
     if (item && item.businessId === business._id) await ctx.db.patch(conversation._id, { catalogItemId: item._id });
@@ -551,7 +552,7 @@ export const finishMessage = internalMutation({
       businessId: conversation.businessId,
       conversationId,
       role: "assistant",
-      content: content.slice(0, 1200),
+      content: corta(content, 1200),
       status: ok ? "ok" : "erro",
       checkoutItemId,
       checkoutQuantity,
@@ -567,7 +568,7 @@ export const publicConversation = internalQuery({
   handler: async (ctx, { sessionToken }) => {
     const conversation = await ctx.db
       .query("salesConversations")
-      .withIndex("by_session", (q) => q.eq("sessionToken", sessionToken.slice(0, 80)))
+      .withIndex("by_session", (q) => q.eq("sessionToken", corta(sessionToken, 80)))
       .first();
     if (!conversation) return null;
     const rows = await ctx.db
@@ -614,7 +615,7 @@ export function telegramBuyerStartSlug(arg: string): string | null {
 }
 
 function cleanTelegramUserId(value: string): string {
-  return value.replace(/\D/g, "").slice(0, 32);
+  return corta(value.replace(/\D/g, ""), 32);
 }
 
 export const startTelegramBuyer = internalMutation({
@@ -833,7 +834,7 @@ export const sendBuyerMessage = internalAction({
 
     const facts = await ctx.runQuery(internal.salesAgent.factsForConversation, { conversationId: prepared.conversationId });
     if (!facts) return { ok: false as const, error: "Conversa indisponível." };
-    const question = args.text.slice(0, MAX_MESSAGE_CHARS);
+    const question = corta(args.text, MAX_MESSAGE_CHARS);
     const checkoutEnabled = facts.payment.checkoutEnabled !== false;
     const purchaseIntent = parsePurchaseIntent(question, facts.items, facts.contextItemId);
     const purchase = checkoutEnabled ? purchaseIntent : null;
@@ -879,7 +880,7 @@ ${checkoutEnabled ? "- Se o comprador demonstrar intenção de compra, diga que 
           label: "vendedor",
         });
         const candidate = result.resposta?.replace(/\s+/g, " ").trim();
-        if (candidate && !priceLeak(candidate, facts.items, facts.order ? [facts.order.chargeCents, facts.order.totalCents] : [])) answer = candidate.slice(0, 900);
+        if (candidate && !priceLeak(candidate, facts.items, facts.order ? [facts.order.chargeCents, facts.order.totalCents] : [])) answer = corta(candidate, 900);
       } catch {
         // A resposta determinística já está pronta: a conversa do comprador nunca fica sem retorno.
       }

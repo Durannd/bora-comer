@@ -4,6 +4,7 @@
 // Aqui fica a parte pura: janela dos posts recentes (por mídia ORIGINAL: a versão melhorada conta como a
 // mesma foto), escolha das candidatas, capa nunca repetida em posts próximos, trecho novo do vídeo e
 // comparação de títulos normalizada (sem acento, caixa, pontuação, emoji e palavras de ligação).
+import { corta } from "./text";
 import { rotationScore, type RotationMedia } from "./rotation";
 
 const DAY = 86400000;
@@ -273,11 +274,11 @@ export function distinctVariant(text: string, previous: readonly string[], extra
   for (const extra of extras.map((e) => e.trim().replace(/[.!…\s]+$/u, "")).filter(Boolean)) {
     if (normalizeText(base).includes(normalizeText(extra))) continue;
     for (const v of [`${base}: ${extra}`, `${extra}: ${base}`]) {
-      const c = v.length > max ? v.slice(0, max).trimEnd() : v;
+      const c = v.length > max ? corta(v, max).trimEnd() : v;
       if (!findRepeat(c, previous)) return c;
     }
   }
   // Último recurso: só o complemento (ainda não usado) ou o original com um marcador curto.
   const solo = extras.map((e) => e.trim()).find((e) => e && !findRepeat(e, previous));
-  return (solo ?? `${base}, de novo do jeito certo`).slice(0, max);
+  return corta(solo ?? `${base}, de novo do jeito certo`, max);
 }

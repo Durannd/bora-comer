@@ -1,5 +1,6 @@
 // O que a direção de arte do carrossel e da foto precisa do post: estilo pelo ramo, objetivo e texto (sem
 // repetir o dos últimos posts), assunto e cores das fotos, fonte e cor da casa. Sem chamada de IA. Puro.
+import { corta } from "./text";
 import { corViva, ROSTO_PROVAVEL } from "./arte";
 import { reelBrandOf } from "./brandKit";
 import type { BrandKit } from "./contracts/brand";
@@ -56,6 +57,6 @@ export function arteDoPost(e: {
     if (m.perto) pertos[m._id] = m.perto;
   }
   const handle = e.handle?.trim().replace(/\/+$/, "").split("/").pop()?.replace(/^@+/, "").split("?")[0];
-  const destaques = (e.destaques ?? []).map((d) => d.trim().slice(0, 40)).filter(Boolean).slice(0, 6);
-  return { arte: { estilo: escolha.estilo, par, semente, focos, pertos, ...(Object.keys(rostos).length ? { rostos } : {}), ...(destaques.length ? { destaques } : {}), ...(cor ? { cor } : {}), ...(handle ? { handle: `@${handle}`.slice(0, 40) } : {}) }, motivo: escolha.motivo };
+  const destaques = (e.destaques ?? []).map((d) => corta(d.trim(), 40)).filter(Boolean).slice(0, 6);
+  return { arte: { estilo: escolha.estilo, par, semente, focos, pertos, ...(Object.keys(rostos).length ? { rostos } : {}), ...(destaques.length ? { destaques } : {}), ...(cor ? { cor } : {}), ...(handle ? { handle: corta(`@${handle}`, 40) } : {}) }, motivo: escolha.motivo };
 }

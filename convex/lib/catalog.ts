@@ -8,6 +8,8 @@
 // Tipos estruturais (não importam o dataModel gerado: o módulo é puro e roda em qualquer runtime).
 // ---------------------------------------------------------------------------------------------
 
+import { corta } from "./text";
+
 export type CatalogKind = "produto" | "servico";
 export type CatalogAvailability = "disponivel" | "acabou" | "pausado";
 
@@ -303,7 +305,7 @@ export type SanitizeResult = {
 };
 
 const cleanText = (value: unknown, max: number): string =>
-  typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+  typeof value === "string" ? corta(value.replace(/\s+/g, " ").trim(), max) : "";
 
 /** Número digitável vindo de JSON de LLM: aceita "1290" em string, com aviso. */
 function asNumber(value: unknown, field: string, adjusted: string[]): number | undefined {
@@ -353,7 +355,7 @@ export function sanitizeItemInput(raw: unknown): SanitizeResult {
   let name = nameRaw;
   if (name.length > MAX_NAME_CHARS) {
     adjusted.push(`nome: cortado em ${MAX_NAME_CHARS} caracteres`);
-    name = name.slice(0, MAX_NAME_CHARS).trim();
+    name = corta(name, MAX_NAME_CHARS).trim();
   }
 
   let kind: CatalogKind = "produto";
@@ -498,7 +500,7 @@ function summarizeField(key: string, value: unknown): string | null {
     case "kind":
       return value === "produto" || value === "servico" ? `tipo: ${KIND_LABEL[value]}` : null;
     case "description":
-      return typeof value === "string" ? `descrição: "${value.slice(0, 60)}${value.length > 60 ? "…" : ""}"` : null;
+      return typeof value === "string" ? `descrição: "${corta(value, 60)}${value.length > 60 ? "…" : ""}"` : null;
     case "priceCents":
       return typeof value === "number" ? `preço: ${formatBrl(value)}` : null;
     case "unit":
@@ -603,7 +605,7 @@ function factLine(item: CatalogItemLike): string {
   else if (item.kind === "produto") parts.push("estoque: não informado");
   if (item.durationMinutes !== undefined) parts.push(`duração: ${item.durationMinutes} min`);
   if (item.depositCents !== undefined) parts.push(`sinal: ${formatBrl(item.depositCents)}`);
-  if (item.description) parts.push(item.description.replace(/\s+/g, " ").trim().slice(0, 80));
+  if (item.description) parts.push(corta(item.description.replace(/\s+/g, " ").trim(), 80));
   return `- ${item.name} (${KIND_LABEL[item.kind] ?? item.kind}): ${parts.join("; ")}`;
 }
 

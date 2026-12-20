@@ -1,5 +1,6 @@
 // Contas e negócios: quem sou eu, meus negócios, entrar na demo, criar negócio.
 // As verificações internas (check/checkDoc) servem os wrappers de action de convex/lib/tenancy.
+import { corta } from "./lib/text";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
@@ -104,16 +105,15 @@ export const joinDemo = mutation({
   },
 });
 
-const clip = (t: string | undefined, n: number) => (t ?? "").trim().slice(0, n);
+const clip = (t: string | undefined, n: number) => corta((t ?? "").trim(), n);
 
 const slugify = (s: string) =>
-  s
+  corta(s
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40) || "negocio";
+    .replace(/^-+|-+$/g, ""), 40) || "negocio";
 
 const MAX_BUSINESSES_PER_USER = 5;
 

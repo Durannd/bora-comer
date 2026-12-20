@@ -5,7 +5,7 @@ import { buildReelTimeline, REEL_FPS, type ReelTimeline } from "./reel";
 import type { Direcao } from "./direcao";
 import type { LookId } from "./lookTypes";
 import type { Aspect, Slide } from "./slides";
-import { isPlaceholderPhone } from "./text";
+import { isPlaceholderPhone, corta } from "./text";
 
 export type RenderKind = "reel" | "slides";
 
@@ -116,7 +116,7 @@ export function reelInputProps(
   });
   const takes = post.takes
     .filter((t): t is TakeWithUrl & { url: string } => Boolean(t.url))
-    .map(({ url, kind, start, end, overlay, hint }) => ({ src: url, kind, start, end, overlay, ...(hint ? { hint: hint.slice(0, 200) } : {}) }));
+    .map(({ url, kind, start, end, overlay, hint }) => ({ src: url, kind, start, end, overlay, ...(hint ? { hint: corta(hint, 200) } : {}) }));
   const clean = Object.fromEntries(Object.entries(extras).filter(([, value]) => value !== undefined && value !== "")) as ReelExtras;
   // Corte sem endereço sai do vídeo: a cena dele sai da direção junto.
   if (clean.direcao && indexMap.size < post.takes.length) {
@@ -223,7 +223,7 @@ export function jobStatusFromProgress(p: { stage: string; overallProgress?: numb
     if (!p.url) return { status: "erro", error: "O vídeo terminou, mas sem o link do arquivo. Tente gerar de novo." };
     return { status: "pronto", progress: 1, url: p.url, size: p.size ?? 0 };
   }
-  if (p.stage === "error") return { status: "erro", error: (p.message || "Não consegui gerar o vídeo. Tente de novo.").slice(0, 300) };
+  if (p.stage === "error") return { status: "erro", error: corta(p.message || "Não consegui gerar o vídeo. Tente de novo.", 300) };
   if (p.stage === "expired") return { status: "erro", error: "A geração do vídeo demorou demais e parou. Tente de novo." };
   return { status: "renderizando", progress: Math.min(0.99, Math.max(0, p.overallProgress ?? 0)) };
 }
@@ -262,7 +262,7 @@ export function startAttempt(kind: RenderKind, now: number, previous?: ServerRen
 export function afterFailure(current: ServerRender, error: string, now: number): { next: ServerRender; retry: boolean } {
   const retry = current.attempts < MAX_ATTEMPTS;
   return {
-    next: { ...current, status: retry ? "fila" : "erro", error: error.slice(0, 300), jobId: undefined, ...(retry ? {} : { finishedAt: now }) },
+    next: { ...current, status: retry ? "fila" : "erro", error: corta(error, 300), jobId: undefined, ...(retry ? {} : { finishedAt: now }) },
     retry,
   };
 }

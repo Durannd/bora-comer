@@ -2,6 +2,7 @@
 // O valor gravado "cozinha" (responsável) e "almoco"/"jantar" (turno) ficam por compatibilidade com os dados;
 // só o rótulo exibido é genérico, para servir a qualquer comércio.
 // Sem runtime do Convex: usado pela mutation (convex/workOrders.ts), pela UI e pelos testes.
+import { corta } from "./text";
 import { plural } from "../../lib/plural";
 import { softenTone } from "./guards";
 
@@ -281,7 +282,7 @@ export function shortDate(ts: number): string {
 /** Trecho curto da avaliação (minimização: só o necessário para a equipe entender). */
 export function excerptOf(text: string, max = EXCERPT_CHARS): string {
   const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean;
+  return clean.length > max ? `${corta(clean, max - 1).trimEnd()}…` : clean;
 }
 
 const SOURCE_NAME: Record<string, string> = {
@@ -318,7 +319,7 @@ export function shareText(wo: ShareableWorkOrder): string {
   if (quotes.length) lines.push(`O que os clientes disseram: ${quotes.join(" ")}`);
   lines.push("Ao terminar, avise o dono.");
   let text = lines.join("\n");
-  if (text.length > SHARE_MAX_CHARS) text = `${text.slice(0, SHARE_MAX_CHARS - 1)}…`;
+  if (text.length > SHARE_MAX_CHARS) text = `${corta(text, SHARE_MAX_CHARS - 1)}…`;
   return text;
 }
 

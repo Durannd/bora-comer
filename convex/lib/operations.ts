@@ -2,7 +2,7 @@
 // A lista é deliberadamente restrita: prefixos públicos conhecidos, horário/ofertas já filtrados
 // pela página pública e dados do cadastro. Fatos livres internos nunca entram por inferência.
 import { publicKnowledge } from "./publicPage";
-import { ctaPhone, isPlaceholderPhone, scrubPersonalData } from "./text";
+import { ctaPhone, isPlaceholderPhone, scrubPersonalData, corta } from "./text";
 import { noDashes } from "./writingStyle";
 
 export type OperationsKnowledgeRow = {
@@ -26,7 +26,7 @@ export type OperationsFacts = {
   whatsapp?: string;
 };
 
-const clean = (text: string, max = 280): string => noDashes(scrubPersonalData(text.replace(/\s+/g, " ").trim())).slice(0, max);
+const clean = (text: string, max = 280): string => corta(noDashes(scrubPersonalData(text.replace(/\s+/g, " ").trim())), max);
 
 function publicFactRows(rows: OperationsKnowledgeRow[]): OperationsKnowledgeRow[] {
   return rows.filter((row) => row.kind === "fato" && row.audience !== "atendimento");
@@ -43,7 +43,7 @@ function factValue(rows: OperationsKnowledgeRow[], prefix: string): string | und
 function publicPhoneFact(rows: OperationsKnowledgeRow[]): string | undefined {
   const row = publicFactRows(rows).find((candidate) => candidate.text.trim().toLowerCase().startsWith("telefone:"));
   if (!row) return undefined;
-  const value = noDashes(row.text.trim().slice("Telefone:".length).replace(/\s+/g, " ").trim()).slice(0, 80);
+  const value = corta(noDashes(row.text.trim().slice("Telefone:".length).replace(/\s+/g, " ").trim()), 80);
   return value && !isPlaceholderPhone(value) ? value : undefined;
 }
 

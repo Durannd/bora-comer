@@ -1,6 +1,8 @@
 // Travas determinísticas sobre o texto gerado pela IA (não dependem do LLM obedecer o prompt).
 
 // Termos de oferta/promessa comercial que só podem aparecer se o dono definiu a oferta.
+import { corta } from "./text";
+
 const OFFER_PATTERNS: Array<[RegExp, string]> = [
   [/desconto/i, "desconto"],
   [/cupom/i, "cupom"],
@@ -601,7 +603,7 @@ export function planPromises(item: GuardablePlanItem, profileText: string): stri
   return found;
 }
 
-const decisionTitle = (labels: string[]) => `Decidir se vale oferecer ${labels.join("/")}`.slice(0, 90);
+const decisionTitle = (labels: string[]) => corta(`Decidir se vale oferecer ${labels.join("/")}`, 90);
 
 /**
  * Trava de uma ação. Conteúdo/reputação com promessa vira duas: a ação limpa (sem as frases da

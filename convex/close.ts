@@ -1,5 +1,6 @@
 // Ravi Close: checkout Solana Pay, cotação CoinGecko, confirmação onchain e atribuição.
 // Não há custódia nem chave privada: o endereço do negócio é público e o pagamento vai direto para ele.
+import { corta } from "./lib/text";
 import { Point, verifyAsync } from "@noble/ed25519";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
@@ -86,7 +87,7 @@ function randomCode(length = 16): string {
 
 const clean = (value: string | undefined, max: number) => {
   const text = value?.replace(/\s+/g, " ").trim();
-  return text ? text.slice(0, max) : undefined;
+  return text ? corta(text, max) : undefined;
 };
 
 function paymentDecimals(token: PaymentToken): number {
@@ -139,7 +140,7 @@ async function insertOrderRecord(ctx: MutationCtx, input: OrderInput): Promise<D
         code,
         catalogItemId: input.catalogItemId,
         conversationId: input.conversationId,
-        title: input.title.slice(0, 120),
+        title: corta(input.title, 120),
         description: input.description?.slice(0, 500),
         quantity: input.quantity,
         totalCents: input.totalCents,
@@ -793,7 +794,7 @@ export const orderByCode = internalQuery({
   handler: async (ctx, { code }) => {
     const order = await ctx.db
       .query("salesOrders")
-      .withIndex("by_code", (q) => q.eq("code", code.slice(0, 24)))
+      .withIndex("by_code", (q) => q.eq("code", corta(code, 24)))
       .first();
     if (!order) return null;
     const [business, item] = await Promise.all([ctx.db.get(order.businessId), order.catalogItemId ? ctx.db.get(order.catalogItemId) : null]);
@@ -959,7 +960,7 @@ export const quoteOrder = internalAction({
         splToken: order.paymentToken === "USDC" ? usdcMint(order.paymentCluster) : undefined,
         reference: order.reference,
         label: "Ravi Close",
-        message: order.title.slice(0, 80),
+        message: corta(order.title, 80),
       });
       await ctx.runMutation(internal.close.patchQuote, {
         orderId,
@@ -1137,7 +1138,7 @@ export const orderRecordByCode = internalQuery({
   handler: async (ctx, { code }) =>
     ctx.db
       .query("salesOrders")
-      .withIndex("by_code", (q) => q.eq("code", code.slice(0, 24)))
+      .withIndex("by_code", (q) => q.eq("code", corta(code, 24)))
       .first(),
 });
 
@@ -1175,7 +1176,7 @@ export const insertPublicOrder = internalMutation({
     await ensureCatalogPublicIds(ctx, business._id);
     const item = await ctx.db
       .query("catalogItems")
-      .withIndex("by_public_id", (q) => q.eq("publicId", args.itemId.slice(0, 32)))
+      .withIndex("by_public_id", (q) => q.eq("publicId", corta(args.itemId, 32)))
       .first();
     if (!item || item.businessId !== business._id || !item.active) throw new ConvexError("Item não encontrado.");
     if (item.availability !== "disponivel") throw new ConvexError("Este item acabou ou está pausado agora.");
@@ -1202,14 +1203,14 @@ export const insertPublicOrder = internalMutation({
     const conversation = args.sessionToken
       ? await ctx.db
           .query("salesConversations")
-          .withIndex("by_session", (q) => q.eq("sessionToken", args.sessionToken!.slice(0, 80)))
+          .withIndex("by_session", (q) => q.eq("sessionToken", corta(args.sessionToken!, 80)))
           .first()
       : null;
 
     const trackedLink = args.linkCode
       ? await ctx.db
           .query("trackedLinks")
-          .withIndex("by_code", (q) => q.eq("code", args.linkCode!.slice(0, 24)))
+          .withIndex("by_code", (q) => q.eq("code", corta(args.linkCode!, 24)))
           .first()
       : null;
     const ownedLink = trackedLink?.businessId === business._id && trackedLink.target === "loja" && trackedLink.active ? trackedLink : null;

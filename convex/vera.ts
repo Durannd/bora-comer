@@ -16,7 +16,7 @@ import { noDashes } from "./lib/writingStyle";
 import { consumeBudget, libraryProblem, toUserError } from "./lib/protect";
 import { docMutation, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
 import { isFoodNiche, offerNoun } from "./lib/niche";
-import { cut } from "./lib/text";
+import { cut, corta } from "./lib/text";
 import { ensureWhy, normalizeSteps, parseDelegate, type DelegateAgent, type PlanKind } from "./lib/plan";
 import { buildPrompts, domainKind, mentions, summarize, type PromptResult, type VisibilitySummary } from "./lib/visibility";
 import { plural } from "../lib/plural";
@@ -436,7 +436,7 @@ export const run = internalAction({
           });
           extracted = out.samples;
         } catch (error) {
-          await log(`Extração falhou (${(error as Error).message.slice(0, 80)}). Usando detecção por nome`);
+          await log(`Extração falhou (${corta((error as Error).message, 80)}). Usando detecção por nome`);
         }
         const samples = answers.map((a, i) => {
           const ex = extracted.find((e) => e.index === i);
@@ -495,7 +495,7 @@ export const run = internalAction({
             effort: Math.min(3, Math.max(1, r.effort)),
           }));
       } catch (error) {
-        await log(`Recomendações por regra (${(error as Error).message.slice(0, 80)})`);
+        await log(`Recomendações por regra (${corta((error as Error).message, 80)})`);
       }
 
       await ctx.runMutation(internal.vera.patchRun, {

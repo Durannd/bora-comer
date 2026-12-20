@@ -1,7 +1,7 @@
 // Classificador de fallback (sem LLM): garante que a demo funciona mesmo sem chave.
 import { isFoodNiche } from "./niche";
 import { THEME_KEYWORDS, themeKeywordsFor, themeLabelLower } from "./reviewThemes";
-import { normalizeTag, scrubPlaceholderPhones, whatsappRef } from "./text";
+import { normalizeTag, scrubPlaceholderPhones, whatsappRef, corta } from "./text";
 
 /** Palavras-chave dos temas de comida (compatibilidade); por nicho, use themeKeywordsFor (lib/reviewThemes). */
 export const THEMES: Record<string, string[]> = themeKeywordsFor(undefined);
@@ -117,7 +117,7 @@ export function reviewExcerpt(text: string, themes: string[] = [], max = 90): st
   };
   const best = [...sentences].sort((a, b) => score(b) - score(a))[0];
   if (score(best) === 0) return "";
-  let out = best.length > max ? `${best.slice(0, max).replace(/\s+\S*$/, "")}…` : best;
+  let out = best.length > max ? `${corta(best, max).replace(/\s+\S*$/, "")}…` : best;
   // "O lanche chegou frio" → "o lanche chegou frio" (sigla e nome próprio no começo ficam como estão).
   if (/^[A-ZÀ-Ú](?![A-ZÀ-Ú])/.test(out)) out = out.charAt(0).toLowerCase() + out.slice(1);
   return `“${out}”`;

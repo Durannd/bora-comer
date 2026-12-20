@@ -1,5 +1,6 @@
 // Tema pedido pelo dono ("quero um post do pão de queijo"): o assunto manda (QA L01). Puro.
 // A Nina não troca o tema em silêncio: sem mídia nem item do cardápio que sirva, avisa e pergunta.
+import { corta } from "./text";
 import { isFoodNiche } from "./niche";
 
 const norm = (s: string) =>
@@ -44,7 +45,7 @@ export function ignoreWords(...names: Array<string | undefined | null>): string[
 
 /** O assunto do pedido, sem as notas entre parênteses que o copiloto junta ao brief. */
 export function themeCore(asked: string): string {
-  return asked.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+  return corta(asked.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim(), 120);
 }
 
 /** O pedido tem um assunto de verdade? "vídeo sobre qualquer coisa" ou "com o personagem" não têm: a Nina escolhe. */

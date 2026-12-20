@@ -1,6 +1,7 @@
 // Personagem no Reel, lado da Nina: quando ele aparece (por formato e pelas chaves do dono), o roteiro
 // de falas (curto, com expressão), a trava das falas e o ÚNICO ponto de ligação com o criador (frente D):
 // `loadCharacter` e `synthesizeLine`. O resto é lógica pura, testável.
+import { corta } from "./text";
 import { direcaoDoPost } from "./direcao";
 import { reelBrandOf } from "./brandKit";
 import { internal } from "../_generated/api";
@@ -623,10 +624,10 @@ export async function planCharacterScript(
   const { voice } = narrationVoice(config);
   // Mesmo corte que o post grava (nina.ts: cut(hook, 140), cut(ctaText, 80)): o `source` bate com a tela.
   const screen: VoiceScriptInput = {
-    hook: input.hook.trim().slice(0, 140),
+    hook: corta(input.hook.trim(), 140),
     overlays: input.overlays,
     takeSeconds: input.takeSeconds ?? input.overlays.map(() => 3),
-    cta: input.cta.text.trim().slice(0, 80),
+    cta: corta(input.cta.text.trim(), 80),
     caption: input.caption,
     media: input.media,
     slots,

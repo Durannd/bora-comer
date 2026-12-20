@@ -4,6 +4,7 @@
 // com conectivos e orçamento de palavras pela duração do corte; as falas do personagem (gancho, PiP, CTA)
 // são parte do mesmo roteiro. A síntese é uma chamada só (convex/tts.ts: synthesizeScript), dividida
 // pelos silêncios (lib/wav: splitSpeech). Nada de fato novo: cada frase passa pela trava abaixo.
+import { corta } from "./text";
 import type { CharacterLine, NarrationBlock } from "./contracts/character";
 import { promiseCandidates } from "./promiseGuard";
 import { sameScreenText, speakableText } from "./narration";
@@ -234,7 +235,7 @@ ${WRITING_STYLE}`;
 export function voiceScriptRequest(input: VoiceScriptInput, slots: VoiceSlot[]): string {
   return JSON.stringify({
     gancho_na_tela: input.hook,
-    legenda: (input.caption ?? "").slice(0, 600),
+    legenda: corta(input.caption ?? "", 600),
     chamada: input.cta,
     cortes: input.overlays.map((texto, takeIndex) => ({ takeIndex, texto_na_tela: texto, midia: input.media?.[takeIndex] ?? "", segundos: input.takeSeconds[takeIndex] })),
     slots: slots.map((s) => ({ papel: s.role, ...(s.takeIndex !== undefined ? { takeIndex: s.takeIndex } : {}), quem: s.speaker, max_palavras: s.maxWords })),
@@ -303,7 +304,7 @@ export const groundingSchema = { type: "OBJECT", required: ["indices"], properti
 export const GROUNDING_SYSTEM =
   "Você confere a locução de um Reel de um pequeno comércio. Marque as frases que afirmam algo concreto (ingrediente, preparo, temperatura, sabor, lugar, quantidade, prazo, oferta) que NÃO está no texto do post nem na descrição das mídias. Opinião e chamada genérica ('olha só', 'bora comer') não contam. Na dúvida, marque.";
 export const groundingRequest = (postText: string, script: VoiceScript) =>
-  JSON.stringify({ post: postText.slice(0, 2000), frases: script.lines.map((l, i) => ({ i, texto: l.text })) });
+  JSON.stringify({ post: corta(postText, 2000), frases: script.lines.map((l, i) => ({ i, texto: l.text })) });
 
 /** Frases marcadas pelo juiz voltam para a reserva (texto da tela); PiP marcado sai. Índice inválido é ignorado. */
 export function applyGrounding(script: VoiceScript, indices: unknown, slots: VoiceSlot[]): VoiceScript {

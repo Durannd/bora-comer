@@ -1,5 +1,6 @@
 // Identidade da Casa (businesses.brandKit): leitura, edição no Estúdio, logo, sugestão pelo Instagram
 // (Gemini visão) e temas de carrossel gerados. A lógica pura fica em lib/brandKit.ts.
+import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -32,12 +33,12 @@ import { isFreshUpload } from "./lib/uploads";
 
 const MAX_GENERATED = 8;
 const MAX_REFERENCES = 8;
-const clip = (s: string | undefined, max: number) => (s === undefined ? undefined : s.replace(/\s+/g, " ").trim().slice(0, max));
+const clip = (s: string | undefined, max: number) => (s === undefined ? undefined : corta(s.replace(/\s+/g, " ").trim(), max));
 const clipList = (xs: string[] | undefined, max = 6) =>
   xs === undefined
     ? undefined
     : xs
-        .map((x) => x.replace(/\s+/g, " ").trim().slice(0, 120))
+        .map((x) => corta(x.replace(/\s+/g, " ").trim(), 120))
         .filter(Boolean)
         .slice(0, max);
 
@@ -107,7 +108,7 @@ export const save = tenantMutation({
     const refs = a.references?.slice(0, MAX_REFERENCES).map((r) => {
       const url = r.url?.trim();
       if (url && !/^https?:\/\/\S+$/i.test(url)) throw new ConvexError("Link de referência inválido.");
-      return { ...(url && { url: url.slice(0, 500) }), ...(r.storageId && { storageId: r.storageId }), ...(r.note && { note: clip(r.note, 140) }) };
+      return { ...(url && { url: corta(url, 500) }), ...(r.storageId && { storageId: r.storageId }), ...(r.note && { note: clip(r.note, 140) }) };
     });
     const business = await ctx.db.get(businessId);
     assertBrandEditable(business);
@@ -126,7 +127,7 @@ export const save = tenantMutation({
       ...(a.donts && { donts: clipList(a.donts) }),
       ...(a.motifs && { motifs: clipList(a.motifs) }),
       ...(refs && { references: refs }),
-      ...(a.defaultThemeId !== undefined && { defaultThemeId: a.defaultThemeId.slice(0, 40) }),
+      ...(a.defaultThemeId !== undefined && { defaultThemeId: corta(a.defaultThemeId, 40) }),
       ...(a.confirmed !== undefined && { confirmed: a.confirmed }),
     };
     // Mexeu à mão sem vir de uma sugestão: a origem passa a ser manual.
@@ -316,7 +317,7 @@ async function download(url: string): Promise<Downloaded | null> {
     const sniffed = sniffImage(bytes);
     return { mime: sniffed?.mime ?? null, size: bytes.length, bytes, blob: sniffed ? new Blob([bytes], { type: sniffed.mime }) : blob };
   } catch (error) {
-    console.warn("brand.suggest: download falhou", (error as Error).message.slice(0, 160));
+    console.warn("brand.suggest: download falhou", corta((error as Error).message, 160));
     return null;
   }
 }
@@ -344,7 +345,7 @@ export const autoSuggest = internalAction({
   handler: async (ctx, { businessId }): Promise<void> => {
     const business = await ctx.runQuery(internal.businesses.get, { businessId });
     if (!business || business.isDemo || business.brandKit) return;
-    await suggestImpl(ctx, businessId, true).catch((error) => console.warn("brand.autoSuggest", (error as Error).message.slice(0, 160)));
+    await suggestImpl(ctx, businessId, true).catch((error) => console.warn("brand.autoSuggest", corta((error as Error).message, 160)));
   },
 });
 
@@ -441,7 +442,7 @@ export const generateTheme = tenantAction({
         });
         theme = sanitizeTheme(raw, kit, id);
       } catch (error) {
-        console.warn("brand.generateTheme: Gemini falhou, usando variação de tons", (error as Error).message.slice(0, 200));
+        console.warn("brand.generateTheme: Gemini falhou, usando variação de tons", corta((error as Error).message, 200));
         theme = null;
       }
     }

@@ -2,6 +2,7 @@
 // (disponível / acabou / eventos / clima), quem vê o quê e a trava "não promover o que acabou".
 // Testado em tests/diary.test.ts.
 
+import { corta } from "./text";
 import { isFoodNiche } from "./niche";
 
 export const DAY = 86400000;
@@ -68,12 +69,11 @@ export const norm = (s: string) =>
 
 const cleanItem = (raw: unknown): string =>
   typeof raw === "string"
-    ? raw
+    ? corta(raw
         .replace(/[<>{}[\]`"]/g, "")
         .replace(/\s+/g, " ")
         .replace(/^[\s,.;:–-]+|[\s,.;:!?–-]+$/g, "")
-        .trim()
-        .slice(0, 60)
+        .trim(), 60)
     : "";
 
 const list = (raw: unknown): string[] => {
@@ -92,7 +92,7 @@ export function normalizeTags(raw: unknown): DiaryTags {
   const acabou = list(r.acabou);
   // Na dúvida, vale "acabou": nunca promover algo que o dono disse que não tem.
   const disponivel = list(r.disponivel).filter((d) => !acabou.some((a) => norm(a) === norm(d)));
-  const clima = cleanItem(r.clima).slice(0, 40);
+  const clima = corta(cleanItem(r.clima), 40);
   return { disponivel, acabou, eventos: list(r.eventos), ...(clima ? { clima } : {}) };
 }
 
@@ -247,7 +247,7 @@ export function audioMime(contentType: string | undefined | null): string | null
 
 /** Transcrição limpa: sem quebras exageradas, no limite do campo do copiloto. */
 export function cleanTranscript(raw: unknown, max = 1500): string {
-  return typeof raw === "string" ? raw.replace(/\s+/g, " ").trim().slice(0, max) : "";
+  return typeof raw === "string" ? corta(raw.replace(/\s+/g, " ").trim(), max) : "";
 }
 
 // ---------- Trava do plano: conteúdo não promove o que acabou ----------

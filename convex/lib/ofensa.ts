@@ -1,6 +1,7 @@
 // Filtro de palavrão e ofensa da conta de exemplo: qualquer visitante publica nela. Duas etapas, como a trava de
 // promessa: uma lista curta que decide na hora e a IA, que entende contexto, disfarce e xingamento sem palavrão.
 // Sem IA (ou se ela falhar), vale a lista.
+import { corta } from "./text";
 import { wrapUntrusted } from "./copilot";
 import { geminiJson, hasGemini } from "./gemini";
 
@@ -45,7 +46,7 @@ export async function textoOfensivo(texto: string): Promise<boolean> {
   try {
     const r = await geminiJson<{ ofensivo?: unknown }>({
       system: SISTEMA,
-      parts: [{ text: wrapUntrusted("texto", texto.slice(0, 6000)) }],
+      parts: [{ text: wrapUntrusted("texto", corta(texto, 6000)) }],
       schema: { type: "OBJECT", required: ["ofensivo"], properties: { ofensivo: { type: "BOOLEAN" } } },
       temperature: 0,
       maxOutputTokens: 60,
@@ -55,7 +56,7 @@ export async function textoOfensivo(texto: string): Promise<boolean> {
     });
     return r.ofensivo === true;
   } catch (error) {
-    console.warn("ofensa", (error as Error).message.slice(0, 120));
+    console.warn("ofensa", corta((error as Error).message, 120));
     return false;
   }
 }

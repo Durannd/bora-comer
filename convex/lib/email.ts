@@ -1,5 +1,7 @@
 // Envio pelo Resend (só em actions). Sem RESEND_API_KEY, devolve "simulado" e quem chamou registra assim.
 // Atenção: com o remetente de teste (onboarding@resend.dev) o Resend só entrega para o e-mail dono da conta Resend.
+import { corta } from "./text";
+
 export type SendResult = { status: "enviado" | "simulado" | "erro"; error?: string };
 
 export async function sendEmail(input: { to: string; subject: string; html: string }): Promise<SendResult> {
@@ -17,8 +19,8 @@ export async function sendEmail(input: { to: string; subject: string; html: stri
       }),
     });
     if (res.ok) return { status: "enviado" };
-    return { status: "erro", error: (await res.text()).slice(0, 300) };
+    return { status: "erro", error: corta(await res.text(), 300) };
   } catch (error) {
-    return { status: "erro", error: (error as Error).message.slice(0, 300) };
+    return { status: "erro", error: corta((error as Error).message, 300) };
   }
 }

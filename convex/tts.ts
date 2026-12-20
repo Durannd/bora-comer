@@ -2,6 +2,7 @@
 // 1 unidade do orçamento do negócio; `sample` é o botão "Ouvir amostra" do criador (o WAV some em 30 min).
 // API atual: Interactions (/v1beta/interactions) devolve WAV 24 kHz mono 16-bit; se o modelo configurado
 // não aceitar, cai no generateContent legado (PCM cru) e o WAV é montado aqui (convex/lib/wav).
+import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -30,7 +31,7 @@ import {
 const SAMPLE_TTL_MS = 30 * 60000;
 const LEGACY_TTS_MODEL = "gemini-3.1-flash-tts-preview";
 
-const clean = (s: string | undefined, max: number) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+const clean = (s: string | undefined, max: number) => corta((s ?? "").replace(/\s+/g, " ").trim(), max);
 
 function base64ToBytes(b64: string): Uint8Array {
   const bin = atob(b64);
@@ -63,7 +64,7 @@ async function fail(response: Response): Promise<never> {
   const body = await response.text().catch(() => "");
   if (response.status === 401 || response.status === 403) throw new GeminiError("A chave do Gemini não foi aceita.", false);
   if (response.status === 429) throw new GeminiError("Cota do Gemini atingida (HTTP 429).", true);
-  throw new GeminiError(`Gemini TTS HTTP ${response.status}: ${body.replace(/\s+/g, " ").slice(0, 200)}`, response.status >= 500);
+  throw new GeminiError(`Gemini TTS HTTP ${response.status}: ${corta(body.replace(/\s+/g, " "), 200)}`, response.status >= 500);
 }
 
 type InteractionsResponse = { steps?: Array<{ type?: string; content?: Array<{ type?: string; data?: string; mime_type?: string }> }> };

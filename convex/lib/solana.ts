@@ -1,5 +1,7 @@
 // Primitivas Solana Pay sem dependências: URL do QR e validação jsonParsed da transação.
 // A referência é só uma chave pública única de reconciliação — nunca existe chave privada no Ravi.
+import { corta } from "./text";
+
 export type SolanaCluster = "mainnet" | "devnet";
 export type PaymentToken = "SOL" | "USDC";
 
@@ -276,7 +278,7 @@ function describe(value: unknown): string {
   } catch {
     text = String(value);
   }
-  return text.length > 160 ? `${text.slice(0, 157)}...` : text;
+  return text.length > 160 ? `${corta(text, 157)}...` : text;
 }
 
 function readExpected(value: unknown, label: string, reasons: string[]): bigint {

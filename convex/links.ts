@@ -7,7 +7,7 @@ import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from
 import { inventedPromises } from "./lib/guards";
 import { brDay, CODE_RE, dailySeries, isBot, isPrefetch, linkMessage, newCode, shouldCount, waUrl } from "./lib/clicks";
 import { requireOwned, tenantMutation, tenantQuery, type Tenant } from "./lib/tenancy";
-import { isPlaceholderPhone } from "./lib/text";
+import { isPlaceholderPhone, corta } from "./lib/text";
 
 const DEMO_LINK_CAP = 10;
 const RETENTION_MS = 90 * 86400000;
@@ -65,7 +65,7 @@ async function createLink(ctx: MutationCtx, tenant: Pick<Tenant, "business" | "u
     origin: input.origin,
     postId: input.postId,
     actionId: input.actionId,
-    label: input.label.slice(0, 120),
+    label: corta(input.label, 120),
     message,
     target,
     active: true,
@@ -291,7 +291,7 @@ export const recordClick = internalMutation({
     if (lastMinute.length >= 120) return result;
     const bot = isBot(ua);
     let decision: { counted: boolean; reason?: string };
-    if (bot) decision = { counted: false, reason: `bot:${bot}`.slice(0, 40) };
+    if (bot) decision = { counted: false, reason: corta(`bot:${bot}`, 40) };
     else if (isPrefetch({ method, purpose })) decision = { counted: false, reason: "prefetch" };
     else {
       const recent = await ctx.db
@@ -311,7 +311,7 @@ export const recordClick = internalMutation({
       linkId: link._id,
       at: now,
       day: brDay(now),
-      visitor: visitor.slice(0, 32),
+      visitor: corta(visitor, 32),
       device,
       counted: decision.counted,
       reason: decision.reason,

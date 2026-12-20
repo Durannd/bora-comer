@@ -7,7 +7,7 @@ import { upcomingDates } from "./lib/calendar";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { isFoodNiche } from "./lib/niche";
 import { firecrawlSearch, googleTrendingNow, hasFirecrawl, weatherForecast, weatherTriggers, youtubeMostPopular } from "./lib/sources";
-import { clamp01, cut, normalizeTag, stringList } from "./lib/text";
+import { clamp01, cut, normalizeTag, stringList, corta } from "./lib/text";
 import { clusterByName, dedupeCandidates, heatScore, mergeInto, lexicalFit, findingDeadline, momentumOf, pautaWhy, pickPautas, type JudgeCandidate } from "./lib/trendJudge";
 import { noDashes } from "./lib/research";
 import { mediaFitScore, shelfLifeScore, trendScore, velocityFromTraffic } from "./lib/trendScore";
@@ -185,7 +185,7 @@ export const run = internalAction({
           const deadline = findingDeadline(f, isEvent, now);
           if (deadline === null) continue;
           candidates.push({
-            key: `web:${normalizeTag(f.text).slice(0, 80)}`,
+            key: `web:${corta(normalizeTag(f.text), 80)}`,
             label: cut(f.text, 120),
             kind: isEvent ? "evento" : "nicho",
             velocity: 0.4,
@@ -201,7 +201,7 @@ export const run = internalAction({
           });
         }
       } catch (error) {
-        await log(`Pesquisa na web indisponível: ${(error as Error).message.slice(0, 120)}`);
+        await log(`Pesquisa na web indisponível: ${corta((error as Error).message, 120)}`);
       }
 
       // 5. YouTube em alta (opcional).
@@ -327,7 +327,7 @@ export const run = internalAction({
         const score = trendScore(scores);
         return [
           {
-            key: c.key.slice(0, 200),
+            key: corta(c.key, 200),
             label: cut(noDashes(c.web && j.title?.trim() ? j.title : c.label), 120),
             kind: c.kind,
             evidence: c.evidence.slice(0, 5),

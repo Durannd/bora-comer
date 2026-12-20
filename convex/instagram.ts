@@ -1,5 +1,6 @@
 // Analytics do Instagram (Graph API v23) + chave da publicação automática.
 // Só dados reais: sem credencial do Instagram nada é gravado em socialSnapshots (a tela pede para conectar).
+import { corta } from "./lib/text";
 import { ConvexError, v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -149,7 +150,7 @@ export const sync = internalAction({
         accountInsightsOk = false;
         const message = (error as Error).message;
         warnings.push(
-          isInsightsPermissionError(message) ? INSIGHTS_PERMISSION_WARNING : `Insights da conta indisponíveis (${message.slice(0, 120)})`,
+          isInsightsPermissionError(message) ? INSIGHTS_PERMISSION_WARNING : `Insights da conta indisponíveis (${corta(message, 120)})`,
         );
       }
       let views: number | undefined;
@@ -250,7 +251,7 @@ export const sync = internalAction({
             id: m.id,
             at: stats[i].at,
             format: stats[i].format,
-            legenda: (m.caption ?? "").slice(0, 1500),
+            legenda: corta(m.caption ?? "", 1500),
             ...(likes === undefined ? {} : { reacoes: likes + basicCounts(m).comments }),
             ...(perMedia[i].insights?.reach ? { alcance: perMedia[i].insights.reach } : {}),
           };
@@ -267,7 +268,7 @@ export const sync = internalAction({
       await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail });
       return { ok: true };
     } catch (error) {
-      const message = (error as Error).message.slice(0, 300);
+      const message = corta((error as Error).message, 300);
       if (ingestRunId) {
         await ctx.runMutation(internal.ingest.store.finishRun, {
           runId: ingestRunId,

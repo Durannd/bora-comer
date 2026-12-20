@@ -1,5 +1,6 @@
 // Pesquisa "últimos 30 dias" (R1): cache de 7 dias por negócio, orçamento diário e a rodada do Radar.
 // Só funções internas; a tela lê pelo trends.research (tenantQuery).
+import { corta } from "./lib/text";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -91,7 +92,7 @@ export async function radarResearch(
         `Busca do Google: "${q}" · ${r.findings.length} achados com fonte${r.withoutSource ? ` (${r.withoutSource} sem fonte ou fora dos 30 dias, descartados)` : ""}`,
       );
     } catch (error) {
-      await log(`Busca do Google indisponível em "${q}": ${(error as Error).message.slice(0, 120)}`);
+      await log(`Busca do Google indisponível em "${q}": ${corta((error as Error).message, 120)}`);
     }
   }
   const findings = mergeFindings(lists);

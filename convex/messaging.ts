@@ -5,6 +5,7 @@
 //
 // Fluxo: webhook → `ingestRows` (idempotência + rate limit, atômico) → `processInbound` (agendado) →
 // copiloto/biblioteca → `deliverReply` (agendado por copilot.patchMessage). Tudo aqui é interno.
+import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -2064,7 +2065,7 @@ export async function postNoticeHandler(
   if (postId) {
     const post = await ctx.db.get(postId);
     if (!post || (pendingOnly && post.status !== "aprovacao")) return null;
-    noticeKey = `${postId}:${pendingOnly ? "ok" : text.slice(0, 24)}`;
+    noticeKey = `${postId}:${pendingOnly ? "ok" : corta(text, 24)}`;
     if (await noticeAlreadySent(ctx, businessId, userId, noticeKey, now, tgUserId)) return null;
   }
   let thread = await activeThreadFor(ctx, businessId, userId, now, tgUserId);

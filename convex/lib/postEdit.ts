@@ -3,6 +3,7 @@
 // remover e encurtar o Reel. O servidor aplica aqui, no post atual; o modelo nunca reescreve o post.
 // Mapa slide ↔ corte: o slide i mostra o corte i (capa = slide 1, com o gancho como título); num carrossel
 // com chamada, o último slide é a chamada. No Reel, a cena i é o corte i e a capa é o gancho.
+import { corta } from "./text";
 import { palavraForte } from "./destaque";
 import { realcesValidos } from "./realce";
 import type { OpcoesArte } from "./looks";
@@ -104,7 +105,7 @@ export const norm = (s: string) =>
 
 const q = (s: string, max = 80) => {
   const t = s.replace(/\s+/g, " ").trim();
-  return t ? `“${t.length > max ? `${t.slice(0, max - 1)}…` : t}”` : "(sem texto)";
+  return t ? `“${t.length > max ? `${corta(t, max - 1)}…` : t}”` : "(sem texto)";
 };
 
 const ORDINAL: Record<string, number> = {
@@ -194,7 +195,7 @@ export function applyPostEdit(post: EditablePost, edit: PostEdit): EditResult {
   }
 
   if (edit.titulo !== undefined) {
-    const t = edit.titulo.replace(/\s+/g, " ").trim().slice(0, 120);
+    const t = corta(edit.titulo.replace(/\s+/g, " ").trim(), 120);
     if (t.length < 3) return { erro: "o título novo ficou vazio" };
     if (t !== post.title) {
       patch.title = t;
@@ -219,7 +220,7 @@ export function applyPostEdit(post: EditablePost, edit: PostEdit): EditResult {
     const channel = edit.chamada_canal ? ctaChannelOf(edit.chamada_canal) : post.cta.channel;
     if (!channel) return { erro: "canal da chamada: WhatsApp, iFood, direct do Instagram ou site" };
     const changedChannel = channel !== post.cta.channel;
-    const text = (edit.chamada_texto?.trim() || (changedChannel ? ctaDefaultText(channel, post.cta.text) : post.cta.text)).slice(0, 80);
+    const text = corta(edit.chamada_texto?.trim() || (changedChannel ? ctaDefaultText(channel, post.cta.text) : post.cta.text), 80);
     if (channel !== post.cta.channel || text !== post.cta.text) {
       patch.cta = { channel, text };
       changes.push(
@@ -240,22 +241,22 @@ export function applyPostEdit(post: EditablePost, edit: PostEdit): EditResult {
   }
 
   if (where !== null && (edit.texto !== undefined || edit.tirar_texto)) {
-    const text = edit.tirar_texto ? "" : (edit.texto ?? "").replace(/\s+/g, " ").trim().slice(0, LIMITS.text);
+    const text = edit.tirar_texto ? "" : corta((edit.texto ?? "").replace(/\s+/g, " ").trim(), LIMITS.text);
     if (!edit.tirar_texto && !text) return { erro: "diga o texto novo (ou peça para tirar o texto)" };
     const { ctaIndex } = sceneLayout(post);
     const i = where === "capa" ? 0 : where;
     let before: string;
     if (where === "capa" || (post.format !== "reel" && i === 0)) {
       before = post.hook;
-      patch.hook = text.slice(0, 140);
+      patch.hook = corta(text, 140);
     } else if (i === ctaIndex) {
       before = post.cta.text;
-      patch.cta = { ...(patch.cta ?? post.cta), text: text.slice(0, 80) };
+      patch.cta = { ...(patch.cta ?? post.cta), text: corta(text, 80) };
     } else {
       const ti = post.format !== "reel" && slides ? takeOfSlide(takes, slides, i) : i;
       if (!takes[ti]) return { erro: "esse slide não existe" };
       before = takes[ti].overlay;
-      takes[ti] = { ...takes[ti], overlay: text.slice(0, 120) };
+      takes[ti] = { ...takes[ti], overlay: corta(text, 120) };
       patch.takes = takes;
     }
     // Reel: a capa (slide 0) é o gancho; a cena i não tem slide. Carrossel/foto: o slide i.

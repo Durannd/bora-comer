@@ -15,6 +15,7 @@
 //     npx convex run acesso:cortesia '{"dias":30,"aplicar":true}'
 //   Ligar a trava, DEPOIS das cortesias (remover a variável desliga):
 //     npx convex env set ACESSO_EXIGE_PLANO true
+import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
@@ -31,7 +32,7 @@ const TENTATIVAS = { max: 5, janelaMs: 15 * 60000 };
 const MAX_DIAS = 730;
 
 /** Maiúsculas, espaços e hífens não contam. */
-const limpar = (codigo: string) => codigo.slice(0, 60).toUpperCase().replace(/[\s-]/g, "");
+const limpar = (codigo: string) => corta(codigo, 60).toUpperCase().replace(/[\s-]/g, "");
 const hashDe = (codigo: string) => hashLinkCode(limpar(codigo));
 
 function novoCodigo(): string {
@@ -174,7 +175,7 @@ export const criarCodigo = internalMutation({
       usos: 0,
       validoAte,
       ativo: true,
-      ...(nota ? { nota: nota.slice(0, 200) } : {}),
+      ...(nota ? { nota: corta(nota, 200) } : {}),
       criadoEm,
     });
     return { codigo, id, plano, dias, maxUsos, resgatarAte: new Date(validoAte).toISOString() };
@@ -236,7 +237,7 @@ export const liberar = internalMutation({
           .withIndex("by_slug", (q) => q.eq("slug", negocio))
           .unique();
     if (!business || business.isDemo) throw new ConvexError("Negócio não encontrado.");
-    const acesso = await conceder(ctx, business, { plano, dias, via: "manual", ...(nota ? { nota: nota.slice(0, 200) } : {}) }, substituir);
+    const acesso = await conceder(ctx, business, { plano, dias, via: "manual", ...(nota ? { nota: corta(nota, 200) } : {}) }, substituir);
     return { nome: business.name, acesso: acesso.map((p) => ({ plano: p.plano, ate: emDia(p.ate) })) };
   },
 });

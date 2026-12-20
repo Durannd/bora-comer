@@ -1,10 +1,11 @@
 // HTTP com timeout para os conectores de coleta. Mensagens de erro nunca carregam a chave.
 
+import { corta } from "../lib/text";
+
 const redact = (s: string) =>
-  s
+  corta(s
     .replace(/(key|token|access_token)=[^&\s"]+/gi, "$1=•••")
-    .replace(/Bearer\s+[\w.-]+/gi, "Bearer •••")
-    .slice(0, 240);
+    .replace(/Bearer\s+[\w.-]+/gi, "Bearer •••"), 240);
 
 export async function fetchJson<T = unknown>(url: string, init: RequestInit = {}, timeoutMs = 30000, label = "fonte"): Promise<T> {
   const controller = new AbortController();

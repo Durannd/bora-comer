@@ -2,6 +2,7 @@
 // montando. Aqui fica a parte PURA (sem Convex): tipos do perfil, leitura local do texto (links, telefone,
 // horário falado), saneamento do JSON do Gemini, mesclagem entre rodadas, escolha da próxima pergunta e o
 // plano do que gravar. Testado em tests/onboarding-profile.test.ts.
+import { corta } from "./text";
 import type { BrandColors } from "./contracts/brand";
 import { isFoodNiche, normalizeNiche } from "./niche";
 import { openingHoursFromFacts, parseOpeningHours, type OpeningHours } from "./openingHours";
@@ -117,11 +118,10 @@ export function emptyState(): ProfileState {
 
 const clip = (s: unknown, max: number) =>
   typeof s === "string"
-    ? s
+    ? corta(s
         .replace(/[—–]/g, ",")
         .replace(/\s+/g, " ")
-        .trim()
-        .slice(0, max)
+        .trim(), max)
     : "";
 
 const norm = (s: string) =>
@@ -857,7 +857,7 @@ export function applyAnswer(state: ProfileState, q: Question, answer: string): P
       if (!P[q.field]) return state;
       break;
     case "niche":
-      P.niche = text.toLowerCase().slice(0, 80);
+      P.niche = corta(text.toLowerCase(), 80);
       break;
     case "instagram": {
       const handle = /@([a-z0-9._]{2,30})/i.exec(text)?.[1] ?? classifyLink(text)?.handle?.slice(1);
@@ -883,9 +883,9 @@ export function applyAnswer(state: ProfileState, q: Question, answer: string): P
       const m = /^(.*?)[,;-]?\s*\b(?:no |em )?bairro(?: d[oae])?\s+(.+)$/i.exec(text);
       const city = (m ? m[1] : text).replace(/[,;\s-]+$/, "").trim();
       if (!city) return state;
-      P.city = city.slice(0, 60);
+      P.city = corta(city, 60);
       if (m && m[2].trim()) {
-        next.profile.neighborhood = m[2].trim().slice(0, 60);
+        next.profile.neighborhood = corta(m[2].trim(), 60);
         next.status.neighborhood = status;
       }
       break;
@@ -921,7 +921,7 @@ export function knowledgeRows(profile: Profile, existing: string[]): KnowledgeRo
   const have = new Set(existing.map(norm));
   const rows: KnowledgeRow[] = [];
   const push = (kind: KnowledgeRow["kind"], text: string) => {
-    const t = text.trim().slice(0, 240);
+    const t = corta(text.trim(), 240);
     if (!t || have.has(norm(t))) return;
     have.add(norm(t));
     rows.push({ kind, text: t });
@@ -1252,13 +1252,13 @@ export function placeHintFromMapsUrl(raw: string): { name?: string; near?: { lat
   const place = /\/maps\/place\/([^/@]+)/.exec(url.pathname)?.[1];
   if (place) {
     try {
-      out.name = decodeURIComponent(place.replace(/\+/g, " ")).slice(0, 120);
+      out.name = corta(decodeURIComponent(place.replace(/\+/g, " ")), 120);
     } catch {
-      out.name = place.replace(/\+/g, " ").slice(0, 120);
+      out.name = corta(place.replace(/\+/g, " "), 120);
     }
   }
   const q = url.searchParams.get("q");
-  if (!out.name && q && !/^-?\d/.test(q)) out.name = q.slice(0, 120);
+  if (!out.name && q && !/^-?\d/.test(q)) out.name = corta(q, 120);
   const at = /@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/.exec(url.pathname);
   if (at) out.near = { latitude: Number(at[1]), longitude: Number(at[2]) };
   return out;
@@ -1266,6 +1266,6 @@ export function placeHintFromMapsUrl(raw: string): { name?: string; near?: { lat
 
 /** Bloco de dado de fonte externa (site, Google, Instagram) para o prompt: marcado como não confiável. */
 export function untrustedBlock(label: string, text: string, max = 3000): string {
-  const body = text.replace(/<\/?dados[^>]*>/gi, " ").slice(0, max);
+  const body = corta(text.replace(/<\/?dados[^>]*>/gi, " "), max);
   return `<dados fonte="${label}" confiavel="nao">\n${body}\n</dados>`;
 }

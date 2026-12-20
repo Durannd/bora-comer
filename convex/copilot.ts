@@ -299,7 +299,7 @@ import { comparePeriods, findDates, helpFor, inventedNumbers, offerText, PERIODS
 import { findUndoTarget, runUndo, undoPlan } from "./lib/undo";
 import { isSpecialHours, stillValid } from "./lib/validity";
 import { isHoursFact } from "./lib/onboardingProfile";
-import { isPlaceholderPhone } from "./lib/text";
+import { corta, cut, isPlaceholderPhone } from "./lib/text";
 
 type ToolCall = NonNullable<Doc<"chatMessages">["toolCalls"]>[number];
 type PendingAction = NonNullable<Doc<"chatMessages">["pendingAction"]>;
@@ -1008,7 +1008,7 @@ async function modelWhen(text: string, nowLabel: string): Promise<string> {
   try {
     const out = await geminiJson<{ quando?: string }>({
       system: `[quando-publicar] Converta o pedido de horário de publicação em data e hora de Brasília. Agora é ${nowLabel}. Responda {"quando":"AAAA-MM-DDTHH:MM"}. Sem data concreta (feriado, depois do jogo, qualquer dia, mais pra frente): {"quando":""}, nunca invente. Sem hora: 18:00.`,
-      parts: [{ text: text.slice(0, 300) }],
+      parts: [{ text: corta(text, 300) }],
       schema: { type: "object", properties: { quando: { type: "string" } }, required: ["quando"] },
       temperature: 0,
       maxOutputTokens: 60,
@@ -1143,7 +1143,7 @@ async function describePostEdit(
   if (swapWith) edit.trocar_com = swapWith;
   if (truthy(args.remover)) edit.remover = true;
   if (truthy(args.encurtar)) edit.encurtar = true;
-  for (const k of ["destacar", "destaque_cor", "destaque_jeito", "aparencia"] as const) if (s(k)) edit[k] = s(k).slice(0, 80);
+  for (const k of ["destacar", "destaque_cor", "destaque_jeito", "aparencia"] as const) if (s(k)) edit[k] = corta(s(k), 80);
   if (truthy(args.tirar_destaque)) edit.tirar_destaque = true;
   // Chamada para um canal que o negócio não tem cadastrado: não promete um contato que não existe.
   if (edit.chamada_canal) {
@@ -1245,7 +1245,7 @@ async function describeImageAi(
   ).filter((m) => visibleToViewer(m.uploaderUserId, userId));
   const business = await db.get(businessId);
   // QA-C2 M2: teto do dia conferido ANTES do cartão (só o que usa IA generativa: fundo e arte).
-  const fundo = tool === "melhorar_foto" ? s("fundo").slice(0, 200) : "";
+  const fundo = tool === "melhorar_foto" ? corta(s("fundo"), 200) : "";
   if (tool === "gerar_arte" || fundo) {
     const limit = dailyImageLimit(Boolean(business?.isDemo));
     if ((await generatedToday({ db }, businessId)) >= limit) return { erro: imageLimitMessage(Boolean(business?.isDemo), limit), final: true };
@@ -1280,7 +1280,7 @@ async function describeImageAi(
       type: null,
     };
   }
-  const tema = s("tema").slice(0, 300);
+  const tema = corta(s("tema"), 300);
   // QA2-C N6: cardápio confirmado e o ainda "a confirmar" do perfil também travam.
   const terms = productTermsOf([...(business?.menuHighlights ?? []), ...(business?.profilePending?.menu ?? []), ...recent.flatMap((m) => m.dishes ?? [])]);
   const verdict = artRequestPolicy(tema, terms, (p) =>
@@ -1304,7 +1304,7 @@ async function afirmacoesSemProva(db: DbReader, businessId: Id<"businesses">, te
   return unprovenFacts(texto, { texts: [...ditos, await profileTextFor(db, businessId), b?.niche ?? "", ...(b?.menuHighlights ?? [])], hasReviews: false });
 }
 
-const argsJsonDe = (args: unknown) => JSON.stringify(args).slice(0, 500);
+const argsJsonDe = (args: unknown) => corta(JSON.stringify(args), 500);
 
 /** Texto de post escrito na conversa: o que o dono não disse passa pela ficha antes de virar cartão. */
 async function textoSemProva(ctx: ActionCtx, businessId: Id<"businesses">, history: Array<{ role: string; content: string }>, tool: string, args: Record<string, unknown>): Promise<string | null> {
@@ -1318,7 +1318,7 @@ async function textoSemProva(ctx: ActionCtx, businessId: Id<"businesses">, histo
   if (!post) return null;
   const ficha: Fato[] = await ctx.runQuery(internal.fatos.daCasa, { businessId: post.businessId, mediaIds: post.takes.map((t) => t.mediaId) });
   const aprovadas = new Set(frasesDe([{ id: "a", text: [post.title, post.hook, post.caption, ...post.takes.map((t) => t.overlay)].join("\n") }]).map((f) => f.texto));
-  const { erros, porIa } = await conferirNaFicha(novos, [...ficha, ...ditos.map((d, i) => ({ id: `P${i}`, texto: `O dono disse: ${d.slice(0, 400)}`, fonte: "dono" as const }))], { postAt: post.scheduledFor, aprovadas });
+  const { erros, porIa } = await conferirNaFicha(novos, [...ficha, ...ditos.map((d, i) => ({ id: `P${i}`, texto: `O dono disse: ${corta(d, 400)}`, fonte: "dono" as const }))], { postAt: post.scheduledFor, aprovadas });
   // Sem a IA, quem decide é a trava do proposeWrite.
   return porIa && erros.length ? `o texto afirma ${erros.slice(0, 3).map((e) => e.afirma).join("; ")}, e nem o dono nem o cadastro dizem isso; escreva sem essa parte` : null;
 }
@@ -1369,7 +1369,7 @@ async function describeWrite(
       const sig = id ? await db.get(id) : null;
       if (!sig || sig.businessId !== businessId || sig.competitorId)
         return { erro: "avaliação não encontrada; use um id de buscar_avaliacoes" };
-      const text = (s("texto") || sig.replyDraft || "").slice(0, 1200);
+      const text = corta(s("texto") || sig.replyDraft || "", 1200);
       if (!text) return { erro: "essa avaliação não tem rascunho; proponha o texto da resposta" };
       // Trava: resposta pública não promete o que não está nas ofertas nem julga ninguém (sem cartão).
       const profile = await profileTextFor(db, businessId);
@@ -1413,7 +1413,7 @@ async function describeWrite(
         label += ` a partir do insight “${short(i.title, 80)}”`;
       }
       // Assunto que o dono pediu (vira o brief da Nina): sem ele, o pedido "genérico" de hoje vira repetição.
-      const tema = s("tema").replace(/\s+/g, " ").slice(0, 200);
+      const tema = corta(s("tema").replace(/\s+/g, " "), 200);
       if (tema) {
         out.tema = tema;
         label += `: “${tema}”`;
@@ -1458,11 +1458,9 @@ async function describeWrite(
         if (FORMAT_OF[formato]) extras.format = FORMAT_OF[formato];
         label += ` · ${formato === "post" ? "post de foto" : formato}`;
       }
-      const fotos = (
-        s("fotos") ||
+      const fotos = corta(s("fotos") ||
         (Array.isArray(prev.mediaIds) ? prev.mediaIds.filter((x) => typeof x === "string").join(" ") : "") ||
-        prevText("fotosDescricao")
-      ).slice(0, 400);
+        prevText("fotosDescricao"), 400);
       if (fotos) {
         const visible = new Set(media.map((m) => m._id as string));
         const ids = fotos
@@ -1473,7 +1471,7 @@ async function describeWrite(
           extras.mediaIds = [...new Set(ids)].slice(0, 10);
           label += ` · com ${ids.length} ${ids.length === 1 ? "foto escolhida" : "fotos escolhidas"}`;
         } else {
-          extras.fotosDescricao = fotos.replace(/\s+/g, " ").slice(0, 200);
+          extras.fotosDescricao = corta(fotos.replace(/\s+/g, " "), 200);
           label += ` · fotos: “${short(extras.fotosDescricao, 60)}”`;
         }
       }
@@ -1491,7 +1489,7 @@ async function describeWrite(
           .query("characters")
           .withIndex("by_business", (q) => q.eq("businessId", businessId))
           .take(16);
-        const cited = (s("personagem") || prevText("personagemCitado")).slice(0, 60);
+        const cited = corta(s("personagem") || prevText("personagemCitado"), 60);
         if (cited) extras.personagemCitado = cited;
         const named = pickCharacter(
           chars.map((c) => ({ id: c._id as string, name: normalizeConfig(c.config).name, active: c.active })),
@@ -1525,7 +1523,7 @@ async function describeWrite(
       return { label, args: out, type: autonomyTypeOfFormat(extras.format as string | undefined) };
     }
     case "registrar_no_diario": {
-      const texto = s("texto").replace(/\s+/g, " ").slice(0, MAX_DIARY_CHARS);
+      const texto = corta(s("texto").replace(/\s+/g, " "), MAX_DIARY_CHARS);
       if (!texto) return { erro: "texto vazio: anote só o que o dono contou" };
       return { label: `Anotar no diário de hoje: “${texto}”`, args: { texto } };
     }
@@ -1546,7 +1544,7 @@ async function describeWrite(
     }
     case "adicionar_conhecimento": {
       const tipo = s("tipo");
-      const texto = s("texto").slice(0, 240);
+      const texto = corta(s("texto"), 240);
       if (!(tipo in KNOWLEDGE_LABEL)) return { erro: "tipo inválido (oferta, fato, nao_fazer, historia)" };
       if (!texto) return { erro: "texto vazio" };
       return { label: `Adicionar à base de conhecimento (${KNOWLEDGE_LABEL[tipo]}): “${texto}”`, args: { tipo, texto } };
@@ -1555,7 +1553,7 @@ async function describeWrite(
       // Defesa em profundidade além da capacidade: convidado só mexe no catálogo da loja de demonstração
       // (membro convidado de negócio real não existe mais, mas o papel legado não pode virar brecha).
       if (role === "convidado" && !(await db.get(businessId))?.isDemo) return { erro: deniedMessage(role, "catalogo_editar"), final: true };
-      const nome = s("nome").slice(0, 90);
+      const nome = corta(s("nome"), 90);
       if (!nome) return { erro: "nome do item vazio; pergunte qual item mudou" };
       const tipoRaw = s("tipo");
       const tipo = tipoRaw === "servico" ? "servico" : tipoRaw === "produto" ? "produto" : undefined;
@@ -1572,8 +1570,8 @@ async function describeWrite(
       if (sinal && typeof sinal === "object") return { erro: sinal.erro };
       const estoque = args.estoque === undefined ? undefined : Math.round(Number(args.estoque));
       if (estoque !== undefined && (!Number.isFinite(estoque) || estoque < 0 || estoque > 100000)) return { erro: "estoque inválido" };
-      const descricao = s("descricao").slice(0, 320) || undefined;
-      const observacao = s("observacao").slice(0, 240) || undefined;
+      const descricao = corta(s("descricao"), 320) || undefined;
+      const observacao = corta(s("observacao"), 240) || undefined;
       if (preco === undefined && sinal === undefined && estoque === undefined && !disponibilidade && !descricao)
         return { erro: "faltou o que mudou: preço, estoque, disponibilidade, sinal ou descrição; pergunte ao dono" };
       const existing = await catalogItemFromArgs(db, businessId, { nome });
@@ -1649,7 +1647,7 @@ async function describeWrite(
       const quantidade = Math.max(1, Math.min(20, Math.round(Number(args.quantidade ?? 1))));
       if (item.stockQuantity !== undefined && item.stockQuantity < quantidade) return { erro: `estoque insuficiente: restam ${item.stockQuantity}` };
       const cobranca = args.cobranca === "sinal" && item.depositCents ? "sinal" : "total";
-      const origem = s("origem").slice(0, 40) || "copiloto";
+      const origem = corta(s("origem"), 40) || "copiloto";
       const cents = cobranca === "sinal" ? item.depositCents! * quantidade : item.priceCents * quantidade;
       return {
         label: `Criar link de pagamento de ${quantidade} × “${short(item.name, 80)}” por ${formatBrl(cents)} em ${business.salesWallet.token ?? "USDC"} na Solana`,
@@ -1820,7 +1818,7 @@ async function describeWrite(
         const what = where === "capa" ? "a capa" : `${p.format === "reel" ? "a cena" : "o slide"} ${n + 1}`;
         return {
           label: `Refazer ${what} de ${title}: texto novo da Nina e outra foto da galeria`,
-          args: { post_id: p._id, onde: String(n + 1), ...(s("pedido") ? { pedido: s("pedido").slice(0, 200) } : {}) },
+          args: { post_id: p._id, onde: String(n + 1), ...(s("pedido") ? { pedido: corta(s("pedido"), 200) } : {}) },
           type: null,
         };
       }
@@ -1833,9 +1831,9 @@ async function describeWrite(
         if (partial) {
           const applied = applyCaptionEdit(p.caption, edit);
           if ("erro" in applied) return { erro: applied.erro };
-          legenda = applied.legenda.slice(0, 2200);
+          legenda = corta(applied.legenda, 2200);
         } else {
-          legenda = s("legenda").slice(0, 2200);
+          legenda = corta(s("legenda"), 2200);
           if (legenda.length < 10) return { erro: "diga o trecho que muda (trocar_de/trocar_por, remover ou acrescentar) ou escreva a legenda completa" };
           if (question !== undefined && destructiveRewrite(p.caption, legenda, question))
             return {
@@ -1855,7 +1853,7 @@ async function describeWrite(
         if (question && /\b(quais|que|quantos)\s+(?:s[ãa]o\s+|os\s+|tipos?\s+de\s+)*estilos?\b/i.test(question))
           return { erro: `o dono só perguntou; responda com os estilos e não refaça nada: ${Object.values(ESTILO).map((e) => `${e.nome} (${e.resumo.toLowerCase()})`).join("; ")}` };
         if (renderInFlight(p.serverRender, Date.now())) return { erro: "o vídeo desse post já está sendo gerado; peça de novo quando ele chegar" };
-        let pedido = s("pedido").slice(0, 200);
+        let pedido = corta(s("pedido"), 200);
         // Estilo que o dono não citou e que já é o do vídeo: "faz outro" tem que mudar, não repetir.
         if (question && !lerPedido(question).estilo && p.direcao && lerPedido(pedido).estilo === p.direcao.estilo) pedido = "";
         const { estilo } = lerPedido(pedido);
@@ -1954,7 +1952,7 @@ async function describeWrite(
       return { label: `Criar um post com o seu diferencial frente a ${short(c.name, 60)} (Nina)`, args: { concorrente_id: c._id }, type: "post" };
     }
     case "responder_pergunta_ia": {
-      const pergunta = s("pergunta").slice(0, 200);
+      const pergunta = corta(s("pergunta"), 200);
       return {
         label: pergunta
           ? `Responder “${short(pergunta, 80)}” no FAQ e num post (Vera + Nina)`
@@ -2039,8 +2037,8 @@ async function describeWrite(
       return "erro" in r ? { erro: r.erro } : { label: r.label, args: r.args };
     }
     case "lembrar_preferencia": {
-      const texto = s("texto").replace(/\s+/g, " ").slice(0, 140);
-      const esquecer = s("esquecer").slice(0, 200);
+      const texto = corta(s("texto").replace(/\s+/g, " "), 140);
+      const esquecer = corta(s("esquecer"), 200);
       const real = !(await db.get(businessId))?.isDemo;
       let out: string | undefined;
       if (esquecer) {
@@ -2063,13 +2061,12 @@ async function describeWrite(
       };
     }
     case "adicionar_concorrente": {
-      const nome = s("nome").replace(/\s+/g, " ").slice(0, 80);
+      const nome = corta(s("nome").replace(/\s+/g, " "), 80);
       if (nome.length < 2) return { erro: "diga o nome do concorrente" };
-      const instagram = s("instagram")
+      const instagram = corta(s("instagram")
         .replace(/^@+/, "")
-        .replace(/[^\w.]/g, "")
-        .slice(0, 30);
-      const siteRaw = s("site").slice(0, 200);
+        .replace(/[^\w.]/g, ""), 30);
+      const siteRaw = corta(s("site"), 200);
       const site = siteRaw ? (/^https?:\/\//i.test(siteRaw) ? siteRaw : `https://${siteRaw}`) : "";
       if (site && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(site)) return { erro: "site inválido" };
       const existing = (
@@ -2128,7 +2125,7 @@ async function describeWrite(
       const noPhone = !business?.isDemo && isPlaceholderPhone(business?.ctas.whatsapp);
       return {
         label: `Cadastrar a oferta “${offer.texto}” e pedir à Nina o post dela${noPhone ? " (sem link rastreado: falta o WhatsApp da casa em Ajustes)" : ", com link de WhatsApp que conta os cliques"}. Confira preço e prazo: o post só sai depois do seu OK`,
-        args: { oferta: s("oferta").replace(/\s+/g, " ").slice(0, 200), ...(offer.validade ? { validade: offer.validade } : {}) },
+        args: { oferta: corta(s("oferta").replace(/\s+/g, " "), 200), ...(offer.validade ? { validade: offer.validade } : {}) },
       };
     }
     case "tirar_da_base": {
@@ -2656,7 +2653,7 @@ async function executeWrite(
         threadId,
         tool: "criar_rascunho_post",
         // Foto escolhida aqui: o assunto é o aviso, não um prato que precise aparecer na galeria.
-        args: { tema: `Aviso aos clientes, só isto: nosso horário ${args.sempre ? "mudou" : "especial"}: ${when}`.slice(0, 200), extras: { format: "foto", formatoPedido: "post", mediaIds: [photo._id] } },
+        args: { tema: corta(`Aviso aos clientes, só isto: nosso horário ${args.sempre ? "mudou" : "especial"}: ${when}`, 200), extras: { format: "foto", formatoPedido: "post", mediaIds: [photo._id] } },
         label: "post de aviso do horário",
         channel: origin.channel,
         phone: origin.phone,
@@ -2691,7 +2688,7 @@ async function executeWrite(
         userId,
         threadId,
         tool: "criar_rascunho_post",
-        args: { tema: offer.texto.slice(0, 200), extras: { objetivo: "venda", linkRastreado: true } },
+        args: { tema: corta(offer.texto, 200), extras: { objetivo: "venda", linkRastreado: true } },
         label: `post da oferta “${short(offer.texto, 60)}”`,
         channel: origin.channel,
         phone: origin.phone,
@@ -2820,7 +2817,7 @@ export const runJob = internalAction({
           postId = await ctx.runAction(internal.nina.generate, {
             businessId,
             userId,
-            brief: `${old.title}: ${old.hook} (mesmo tema do post anterior, agora como ${FORMAT_NAME[fmt]})`.slice(0, 400),
+            brief: corta(`${old.title}: ${old.hook} (mesmo tema do post anterior, agora como ${FORMAT_NAME[fmt]})`, 400),
             format: fmt,
             mediaIds: [...new Set(old.takes.map((t) => t.mediaId))].slice(0, 10),
             ...(old.trendId ? { trendId: old.trendId } : {}),
@@ -2889,7 +2886,7 @@ export const runJob = internalAction({
           const out = await ctx.runAction(internal.vera.answerContentFor, { businessId, userId, question: asked });
           postId = out.postId;
           // Só perguntas medidas pela Vera vão ao FAQ: se a pedida não é uma delas, o dono precisa saber qual foi.
-          if (asked && out.question.toLowerCase() !== asked.toLowerCase().slice(0, 200))
+          if (asked && out.question.toLowerCase() !== corta(asked.toLowerCase(), 200))
             note = `A pergunta que você mandou não está entre as que a Vera mediu, então respondi “${short(out.question, 140)}” (lá a IA não cita a casa).`;
           break;
         }
@@ -2997,12 +2994,12 @@ async function redoScene(ctx: ActionCtx, postId: Id<"posts">, onde: string, pedi
         retries: 1,
         timeoutMs: 30000,
       });
-      texto = out.texto?.replace(/\s+/g, " ").replace(/[—–]/g, ",").trim().slice(0, 60) || undefined;
+      texto = cut(out.texto?.replace(/\s+/g, " ").replace(/[—–]/g, ","), 60) || undefined;
       if (texto) {
         const mostrada = media?.id ?? current?.id;
         const ficha: Fato[] = await ctx.runQuery(internal.fatos.daCasa, { businessId: data.post.businessId, ...(mostrada ? { mediaIds: [mostrada] } : {}) });
         const { pecas } = await conferirFatos([{ id: "cena", text: texto }], [...ficha, ...(pedido ? [{ id: "P1", texto: `O dono pediu: ${pedido}`, fonte: "dono" as const }] : [])], { postAt: data.post.scheduledFor });
-        texto = pecas[0].text.slice(0, 60) || undefined;
+        texto = corta(pecas[0].text, 60) || undefined;
       }
     } catch {
       texto = undefined;
@@ -3052,7 +3049,7 @@ function briefWithExtras(tema: string | undefined, extras: Record<string, unknow
     notes.push(`usar as mídias escolhidas pelo dono (${extras.mediaIds.length})`);
   if (extras?.comPersonagem) notes.push("com o personagem da marca do Estúdio aparecendo, desenhado pela plataforma");
   const text = [tema?.trim(), notes.length ? `(${notes.join("; ")})` : ""].filter(Boolean).join(" ");
-  return text ? text.slice(0, 400) : undefined;
+  return text ? corta(text, 400) : undefined;
 }
 
 /**
@@ -3945,13 +3942,13 @@ async function formatSuggestionFor(
     const alt = alternativeFormat(rec.recomendado, lib);
     if (!alt) return null; // uma opção só (ex.: 1 foto): o próprio cartão é a pergunta
     const choice: FormatChoice = { pedido: PEDIDO_OF[alt], recomendado: rec.recomendado, aberto: true };
-    return { texto: openSuggestionText(rec, alt, tema), buttons: choiceButtons(choice), choice, args: JSON.stringify(pedidoArgs).slice(0, 1500) };
+    return { texto: openSuggestionText(rec, alt, tema), buttons: choiceButtons(choice), choice, args: corta(JSON.stringify(pedidoArgs), 1500) };
   }
   if (!isPedidoFormato(formato)) return null;
   const rec = recommendFormat(await dossieFor(ctx, businessId), { formato, tema, objetivo }, lib, exemplos);
   if (!rec.alternativaAoPedido) return null;
   const choice: FormatChoice = { pedido: formato, recomendado: rec.recomendado };
-  return { texto: suggestionText(rec, { formato, tema }), buttons: choiceButtons(choice), choice, args: JSON.stringify(pedidoArgs).slice(0, 1500) };
+  return { texto: suggestionText(rec, { formato, tema }), buttons: choiceButtons(choice), choice, args: corta(JSON.stringify(pedidoArgs), 1500) };
 }
 
 /**
@@ -4208,7 +4205,7 @@ export const patchMessage = internalMutation({
 
 export const saveSummary = internalMutation({
   args: { threadId: v.id("chatThreads"), summary: v.string() },
-  handler: async (ctx, { threadId, summary }) => ctx.db.patch(threadId, { summary: summary.slice(0, 1500) }),
+  handler: async (ctx, { threadId, summary }) => ctx.db.patch(threadId, { summary: corta(summary, 1500) }),
 });
 
 // ---------- Ferramentas de leitura ----------
@@ -4737,7 +4734,7 @@ async function runReadTool(
     case "midias_biblioteca": {
       const rows: Doc<"media">[] = await read("media");
       const tipo = typeof args.tipo === "string" ? args.tipo : undefined;
-      const busca = typeof args.busca === "string" ? args.busca.trim().slice(0, 200) : "";
+      const busca = typeof args.busca === "string" ? corta(args.busca.trim(), 200) : "";
       const recent = rows.filter((m) => !tipo || m.kind === tipo).sort((a, b) => b.createdAt - a.createdAt);
       // QA-C2 M3: "a foto dos amigos dividindo burger": as que combinam com a descrição vêm primeiro.
       const found = busca ? searchMedia(recent, busca) : recent;
@@ -4859,7 +4856,7 @@ async function runReadTool(
     }
     case "datas_do_calendario": {
       const business = await read("business");
-      return findDates(business?.niche ?? "", typeof args.busca === "string" ? args.busca.slice(0, 80) : "", Date.now());
+      return findDates(business?.niche ?? "", typeof args.busca === "string" ? corta(args.busca, 80) : "", Date.now());
     }
     case "o_que_sei_fazer":
       return {
@@ -4930,14 +4927,14 @@ async function geminiFetch(method: "generateContent" | "streamGenerateContent", 
       thinkingSupported = false;
       response = await send(body);
     } else {
-      throw new GeminiError(`Gemini HTTP 400: ${text.replace(/\s+/g, " ").slice(0, 200)}`, false);
+      throw new GeminiError(`Gemini HTTP 400: ${corta(text.replace(/\s+/g, " "), 200)}`, false);
     }
   }
   if (!response.ok) {
     const text = await response.text().catch(() => "");
     if (response.status === 401 || response.status === 403) throw new GeminiError("A chave do Gemini não foi aceita.", false);
     if (response.status === 429) throw new GeminiError("Cota do Gemini atingida (HTTP 429).", true);
-    throw new GeminiError(`Gemini HTTP ${response.status}: ${text.replace(/\s+/g, " ").slice(0, 200)}`, response.status >= 500);
+    throw new GeminiError(`Gemini HTTP ${response.status}: ${corta(text.replace(/\s+/g, " "), 200)}`, response.status >= 500);
   }
   return response;
 }
@@ -5201,7 +5198,7 @@ export const respond = internalAction({
         if (now - lastPatch < STREAM_PATCH_MS) return;
         lastPatch = now;
         // T10: tag inventada ainda aberta no parcial esconde o resto (o "conteúdo do cartão" nunca pisca).
-        const content = polish(dropMarkupTags(partial, { partial: true })).slice(0, 6000);
+        const content = corta(polish(dropMarkupTags(partial, { partial: true })), 6000);
         inflight = inflight.then(() => ctx.runMutation(internal.copilot.patchMessage, { messageId, content })).catch(() => undefined);
       };
 
@@ -5241,7 +5238,7 @@ export const respond = internalAction({
         const chosen = pick === "recomendado" ? FORMAT_NAME[c.recomendado] : c.pedido === "post" ? "post de foto" : c.pedido;
         if ("erro" in checked) {
           lastWriteError = { tool: name, erro: checked.erro };
-          toolCalls.push({ name, args: JSON.stringify(args).slice(0, 500), status: "erro", resultSummary: short(checked.erro, 100) });
+          toolCalls.push({ name, args: corta(JSON.stringify(args), 500), status: "erro", resultSummary: short(checked.erro, 100) });
           // QA 30/11 (A5): só o motivo (sem a dica para o modelo).
           const why = ownerError(checked.erro) || "não consegui pedir o post agora, nada mudou";
           answer = `${why.charAt(0).toUpperCase()}${why.slice(1)}`.replace(/([^.!?])$/, "$1.");
@@ -5331,7 +5328,7 @@ export const respond = internalAction({
           calls.map(async (part): Promise<{ response: Record<string, unknown>; call?: ToolCall; stop?: string; extra?: ToolCall }> => {
             const name = part.functionCall!.name;
             const args = parseArgs(part.functionCall!.args);
-            const argsJson = JSON.stringify(args).slice(0, 500);
+            const argsJson = corta(JSON.stringify(args), 500);
             // Números em pt-BR antes de chegar ao modelo ("4,3", não "4.31"); o chip usa o valor cru.
             const wrap = (result: unknown) => ({
               functionResponse: { name, response: { resultado: wrapUntrusted(name, formatNumbersForModel(result), 6000) } },
@@ -5384,7 +5381,7 @@ export const respond = internalAction({
           if (/narra/i.test(question) && DIRECT_EDIT_TOOLS.has(name) && /narra/i.test(JSON.stringify(args))) {
             responses[k] = {
               response: wrap({ erro: context.personagem ? NARRATION_NOT_EDIT : SEM_NARRACAO }),
-              call: { name, args: JSON.stringify(args).slice(0, 500), status: "erro", resultSummary: "narração não é texto do post" },
+              call: { name, args: corta(JSON.stringify(args), 500), status: "erro", resultSummary: "narração não é texto do post" },
             };
             continue;
           }
@@ -5421,7 +5418,7 @@ export const respond = internalAction({
               response: wrap({ status: "sugestão de formato mostrada ao dono; NADA foi criado ainda" }),
               call: {
                 name,
-                args: JSON.stringify(args).slice(0, 500),
+                args: corta(JSON.stringify(args), 500),
                 status: "ok",
                 resultSummary: `sugeri ${FORMAT_NAME[checked.sugestao.choice.recomendado]} no lugar de ${checked.sugestao.choice.pedido}`,
               },
@@ -5457,7 +5454,7 @@ export const respond = internalAction({
                 const notice = sent.notice ?? REEL_RENDER_REQUESTED;
                 responses[k] = {
                   response: wrap({ status: REEL_RENDER_REQUESTED }),
-                  call: { name: "enviar_previa_whatsapp", args: JSON.stringify(args).slice(0, 500), status: "ok", resultSummary: "vídeo do Reel sendo gerado" },
+                  call: { name: "enviar_previa_whatsapp", args: corta(JSON.stringify(args), 500), status: "ok", resultSummary: "vídeo do Reel sendo gerado" },
                   stop: notice,
                 };
                 continue;
@@ -5466,7 +5463,7 @@ export const respond = internalAction({
             lastWriteError = { tool: name, erro: checked.erro };
             responses[k] = {
               response: wrap({ erro: checked.erro, ...writeErrorHint(name, Date.now()) }),
-              call: { name, args: JSON.stringify(args).slice(0, 500), status: "erro", resultSummary: short(checked.erro, 100) },
+              call: { name, args: corta(JSON.stringify(args), 500), status: "erro", resultSummary: short(checked.erro, 100) },
               ...(checked.final ? { stop: checked.erro } : {}),
             };
             continue;
@@ -5673,7 +5670,7 @@ export const respond = internalAction({
           if (card) {
             pending = { tool: "aprovar_post", args: card.args, label: card.label };
             proposals.push(pending);
-            toolCalls.push({ name: "aprovar_post", args: card.args.slice(0, 500), status: "aguardando_confirmacao", resultSummary: "aguardando sua confirmação" });
+            toolCalls.push({ name: "aprovar_post", args: corta(card.args, 500), status: "aguardando_confirmacao", resultSummary: "aguardando sua confirmação" });
             // A pergunta do modelo (com os números que ele trouxe) fica; o "Anotado!" do "ta bom" vira a pergunta.
             if (!asked) answer = approveAsk(card.title, isMessagingChannel(context.channel));
           }
@@ -5728,7 +5725,7 @@ export const respond = internalAction({
                   `${context.profileText} ${proposals.filter((p) => p.tool === "adicionar_conhecimento").map((p) => `${p.args} ${p.label}`).join(" ")}`,
                   context.competitorNames,
                 ))(
-            (names.includes("analytics_instagram") ? dropSimulatedFollowers(polish(answer)) : polish(answer)).slice(0, 5600),
+            corta(names.includes("analytics_instagram") ? dropSimulatedFollowers(polish(answer)) : polish(answer), 5600),
           ) + autoLine,
         pendingAction: card,
         ...(proposals.length ? { pendingActions: proposals } : {}),

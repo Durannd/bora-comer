@@ -1,6 +1,7 @@
 // SEO do site pelo PageSpeed Insights (Lighthouse, celular), sem depender do perfil no Google.
 // Na demo (negócio fictício, sem Place ID), mede a página pública real /n/<slug>: número de verdade,
 // rotulado "site" no cartão de SEO local. Negócio com Places continua no fluxo ingest/sync (Google + SEO).
+import { corta } from "./lib/text";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
@@ -36,7 +37,7 @@ export const checkSite = internalAction({
       });
       return { ok: true, score: seo.score };
     } catch (error) {
-      const message = (error as Error).message.slice(0, 200);
+      const message = corta((error as Error).message, 200);
       await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: message });
       return { ok: false, error: message };
     }

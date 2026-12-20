@@ -1,5 +1,6 @@
 // WhatsApp Cloud API (Meta, Graph v23.0): lógica pura do canal do copiloto — configuração, assinatura do
 // webhook, leitura do payload, formatação das respostas e limites das mensagens interativas.
+import { corta } from "./text";
 import { isSuggestionKey } from "./suggestions";
 // O token NUNCA é registrado nem devolvido: só sai daqui no cabeçalho Authorization da Graph API.
 
@@ -153,7 +154,7 @@ export function parseStatuses(body: unknown, phoneNumberId: string): DeliverySta
         ]
           .filter(Boolean)
           .join(" · ");
-        out.push({ wamid, status: status.slice(0, 20), ...(detail ? { error: detail.slice(0, 300) } : {}) });
+        out.push({ wamid, status: corta(status, 20), ...(detail ? { error: corta(detail, 300) } : {}) });
       }
     }
   }
@@ -163,7 +164,7 @@ export function parseStatuses(body: unknown, phoneNumberId: string): DeliverySta
 const dropUndefined = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, x]) => x !== undefined)) as T;
 
 function payloadOf(type: string, m: Obj): InboundPayload {
-  const cut = (s: string | undefined, n: number) => (s ? s.slice(0, n) : undefined);
+  const cut = (s: string | undefined, n: number) => (s ? corta(s, n) : undefined);
   switch (type) {
     case "text":
       return { text: cut(str(obj(m.text).body), 4096) };
@@ -346,11 +347,11 @@ export function splitMessage(text: string, max = MAX_TEXT_CHARS): string[] {
   const parts: string[] = [];
   let rest = text.trim();
   while (rest.length > max) {
-    const window = rest.slice(0, max);
+    const window = corta(rest, max);
     let cut = window.lastIndexOf("\n\n");
     if (cut < max * 0.5) cut = window.lastIndexOf("\n");
     if (cut < max * 0.5) cut = window.lastIndexOf(" ");
-    if (cut <= 0) cut = max;
+    if (cut <= 0) cut = window.length;
     parts.push(rest.slice(0, cut).trim());
     rest = rest.slice(cut).trim();
   }
@@ -358,7 +359,7 @@ export function splitMessage(text: string, max = MAX_TEXT_CHARS): string[] {
   return parts;
 }
 
-export const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
+export const clip = (text: string, max: number) => (text.length <= max ? text : `${corta(text, max - 1).trimEnd()}…`);
 
 // ---------- Payloads de envio (Graph API /{phone-number-id}/messages) ----------
 
@@ -393,7 +394,7 @@ export function graphPayload(to: string, message: OutboundMessage): Record<strin
           action: {
             buttons: message.buttons
               .slice(0, 3)
-              .map((b) => ({ type: "reply", reply: { id: b.id.slice(0, 256), title: clip(b.title, 20) } })),
+              .map((b) => ({ type: "reply", reply: { id: corta(b.id, 256), title: clip(b.title, 20) } })),
           },
         },
       };
@@ -420,7 +421,7 @@ export function graphPayload(to: string, message: OutboundMessage): Record<strin
               {
                 title: "Negócios",
                 rows: message.rows.slice(0, 10).map((r) => ({
-                  id: r.id.slice(0, 200),
+                  id: corta(r.id, 200),
                   title: clip(r.title, 24),
                   ...(r.description ? { description: clip(r.description, 72) } : {}),
                 })),

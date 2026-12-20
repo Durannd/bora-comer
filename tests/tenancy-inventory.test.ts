@@ -144,6 +144,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "acesso.usoDoMes": "read",
   "actions.list": "read",
   "firstPost.createFromPhoto": "conteudo_criar",
+  "firstPost.createFromMedia": "conteudo_criar",
   "firstPost.requestChange": "conteudo_criar",
   "firstPost.saveTexts": "conteudo_criar",
   "firstPost.checkText": "conteudo_publicar",
@@ -173,7 +174,9 @@ const CLASSIFICATION: Record<string, Access> = {
   "nina.reelExtras": "read",
   // M2: músicas do Instagram no Reel (Audio API pelo Facebook Login).
   "music.status": "read", // só o booleano "Página conectada"
+  "music.buscar": "conteudo_criar",
   "music.choose": "conteudo_criar",
+  "music.usarDaBusca": "conteudo_criar",
   "music.suggestAgain": "conteudo_criar",
   "music.refreshPreviews": "conteudo_criar",
   "nina.formatAdvice": "conteudo_criar", // S1: dica de formato no Estúdio (só leitura do dossiê)
@@ -233,6 +236,8 @@ const CLASSIFICATION: Record<string, Access> = {
   "posts.approveWith": "conteudo_publicar",
   "posts.approvalOptions": "conteudo_publicar",
   "posts.reject": "conteudo_publicar",
+  "posts.apagar": "conteudo_publicar",
+  "posts.desfazerApagar": "conteudo_publicar",
   "posts.unschedule": "conteudo_publicar",
   "posts.publishNow": "conteudo_publicar",
   "posts.resolvePromiseBlock": "conteudo_publicar",

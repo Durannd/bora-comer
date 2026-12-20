@@ -6,7 +6,7 @@ import { internalMutation } from "./_generated/server";
 import { fixYears, safeHashtags } from "./lib/factGuard";
 import { frasesDe, type Fato } from "./lib/ficha";
 import { conferirFatos } from "./lib/juizDeFatos";
-import { changedPieces, fillPlace, textPiecesOf } from "./lib/firstPostText";
+import { changedPieces, fillPlace, formatoDe, MAX_ESCOLHIDAS, textPiecesOf } from "./lib/firstPostText";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { usableMedia } from "./lib/gallery";
 import { toUserError } from "./lib/protect";
@@ -26,6 +26,42 @@ export const createFromPhoto = tenantAction({
     await ctx.runMutation(internal.nina.chargeBudget, { businessId });
     try {
       const postId: Id<"posts"> = await ctx.runAction(internal.nina.generate, { businessId, mediaIds: [mediaId], format: "foto", userId: ctx.tenant.userId });
+      await ctx.runMutation(internal.firstPost.tidy, { postId });
+      return postId;
+    } catch (error) {
+      throw toUserError(error, "Não consegui fazer o post agora. Tente de novo em instantes.");
+    }
+  },
+});
+
+/** "Fazer um post" no site: as fotos e vídeos que a pessoa escolheu, e o que ela quis dizer sobre eles. */
+export const createFromMedia = tenantAction({
+  perm: "conteudo_criar",
+  args: {
+    mediaIds: v.array(v.id("media")),
+    brief: v.optional(v.string()),
+    format: v.optional(v.union(v.literal("reel"), v.literal("carrossel"), v.literal("foto"))),
+  },
+  handler: async (ctx, { businessId, mediaIds, brief, format }): Promise<Id<"posts">> => {
+    const ids = [...new Set(mediaIds)];
+    if (!ids.length) throw new ConvexError("Escolha pelo menos uma foto.");
+    if (ids.length > MAX_ESCOLHIDAS) throw new ConvexError(`Escolha até ${MAX_ESCOLHIDAS} fotos por post.`);
+    const kinds: Array<"image" | "video"> = [];
+    for (const mediaId of ids) {
+      const media = await ctx.runQuery(internal.media.getInternal, { mediaId });
+      if (!media || media.businessId !== businessId || !visibleToViewer(media.uploaderUserId, ctx.tenant.userId)) throw new ConvexError("Item não encontrado.");
+      if (!usableMedia(media)) throw new ConvexError("Uma das fotos ainda não está pronta. Tente de novo em um minuto.");
+      kinds.push(media.kind);
+    }
+    await ctx.runMutation(internal.nina.chargeBudget, { businessId });
+    try {
+      const postId: Id<"posts"> = await ctx.runAction(internal.nina.generate, {
+        businessId,
+        mediaIds: ids,
+        format: format ?? formatoDe(kinds),
+        brief: brief?.trim().slice(0, 200) || undefined,
+        userId: ctx.tenant.userId,
+      });
       await ctx.runMutation(internal.firstPost.tidy, { postId });
       return postId;
     } catch (error) {

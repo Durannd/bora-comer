@@ -1,18 +1,17 @@
 "use client";
 
-// Música do Instagram no Reel (Audio API oficial): a Nina sugere 3, o dono ouve a prévia, troca ou tira.
+// Música do Instagram no Reel (Audio API oficial): a Nina sugere, o dono busca, ouve, troca ou tira.
 // A música não entra no MP4: o Instagram mistura na hora de publicar, então trocar não pede vídeo novo.
 // A prévia toca junto com o vídeo pronto (mesmo play/pause) e no volume que vai ao ar.
 import { useAction, useMutation, useQuery } from "convex/react";
-import { ExternalLink, Loader2, Music2, Pause, Play, RefreshCw, VolumeX } from "lucide-react";
+import { ExternalLink, Loader2, Music2, Pause, Play, Search, VolumeX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
-import { useFeature } from "@/hooks/use-business";
-import { useRaviVoice } from "@/hooks/use-ravi-voice";
-import { MUSIC_CONNECT_HINT, volumesFor, type IgTrack } from "@/convex/lib/music";
+import { volumesFor, type IgTrack } from "@/convex/lib/music";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
@@ -47,10 +46,8 @@ function TrackLine({ track }: { track: IgTrack }) {
 
 export function MusicPicker({ post, canEdit }: { post: Pick<Doc<"posts">, "_id" | "businessId" | "audio" | "format" | "status">; canEdit: boolean }) {
   const status = useQuery(api.music.status, { businessId: post.businessId });
-  const say = useRaviVoice();
-  const advanced = useFeature("ajustes_avancados");
   const choose = useMutation(api.music.choose);
-  const suggestAgain = useMutation(api.music.suggestAgain);
+  const usarDaBusca = useAction(api.music.usarDaBusca);
   const refresh = useAction(api.music.refreshPreviews);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -103,7 +100,7 @@ export function MusicPicker({ post, canEdit }: { post: Pick<Doc<"posts">, "_id" 
     if (audioRef.current) audioRef.current.volume = vol.audio_volume / 100;
   }, [vol.audio_volume, track?.previewUrl]);
 
-  if (post.format !== "reel") return null;
+  if (post.format !== "reel" || (!status?.connected && !track)) return null;
 
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     setBusy(true);
@@ -126,10 +123,10 @@ export function MusicPicker({ post, canEdit }: { post: Pick<Doc<"posts">, "_id" 
   };
 
   return (
-    <div className="space-y-2 rounded-xl border p-3 text-sm">
-      <p className="text-muted-foreground flex items-center gap-1 text-xs">
-        <Music2 className="size-3" aria-hidden="true" /> Música
-      </p>
+    <section className="space-y-3 rounded-2xl border p-4 text-base" aria-label="Música">
+      <h3 className="flex items-center gap-2 font-medium">
+        <Music2 className="size-4" aria-hidden="true" /> Música
+      </h3>
 
       {track ? (
         <div className="flex items-center gap-3">
@@ -168,66 +165,144 @@ export function MusicPicker({ post, canEdit }: { post: Pick<Doc<"posts">, "_id" 
         </p>
       )}
 
-      {track && audio.reason && <p className="text-muted-foreground text-xs">{audio.reason}</p>}
-      {track && audio.voice && <p className="text-muted-foreground text-xs">Com o personagem falando, a música fica baixinha por baixo da voz.</p>}
-      {audio.pickError && !track && (
-        <p className="text-xs text-amber-800">Não consegui buscar as músicas no Instagram agora.{advanced && " Confira a conexão da Página em Ajustes."}</p>
-      )}
-      {audio.droppedAt && <p className="text-xs text-amber-800">O Instagram não aceitou esta música na publicação, então o Reel saiu sem ela.</p>}
-      {advanced && !track && !options.length && status && !status.connected && <p className="text-muted-foreground text-xs">{MUSIC_CONNECT_HINT}</p>}
-      {!track && !options.length && status?.connected && editable && (
-        <p className="text-muted-foreground text-xs">{say("A Nina ainda não escolheu as músicas deste Reel.")}</p>
-      )}
+      {track && audio.voice && <p className="text-muted-foreground text-sm">A música fica baixinha por baixo da voz.</p>}
+      {audio.droppedAt && <p className="text-sm text-amber-800">O Instagram não aceitou esta música na publicação, então o vídeo saiu sem ela.</p>}
 
-      {editable && (options.length > 0 || status?.connected) && (
+      {editable && status?.connected && (
         <div className="flex flex-wrap gap-2">
-          {options.length > 0 && (
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-              <Music2 /> {track ? "Trocar música" : "Escolher música"}
-            </Button>
-          )}
+          <Button variant="outline" className="min-h-11" disabled={busy} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+            <Music2 /> {track ? "Trocar a música" : "Escolher música"}
+          </Button>
           {track && (
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => choose({ businessId: post.businessId, postId: post._id, audioId: null }), "Pronto, sem música")}>
-              <VolumeX /> Sem música
-            </Button>
-          )}
-          {status?.connected && (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              onClick={() => void run(() => suggestAgain({ businessId: post.businessId, postId: post._id }), say("A Nina está procurando outras músicas"))}
-            >
-              {busy ? <Loader2 className="animate-spin" /> : <RefreshCw />} Buscar outras
+            <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => void run(() => choose({ businessId: post.businessId, postId: post._id, audioId: null }), "Pronto, sem música")}>
+              <VolumeX /> Tirar a música
             </Button>
           )}
         </div>
       )}
 
       {open && (
-        <ul className="space-y-1.5" aria-label="Opções de música">
-          {options.map((o) => {
-            const current = o.audioId === track?.audioId;
-            return (
-              <li key={o.audioId}>
-                <button
-                  type="button"
-                  disabled={busy || current}
-                  onClick={() => void run(() => choose({ businessId: post.businessId, postId: post._id, audioId: o.audioId }), `Música trocada: ${o.title}`)}
-                  className={cn(
-                    "hover:bg-muted/60 flex w-full items-center gap-3 rounded-lg border p-2 text-left disabled:opacity-100",
-                    current && "border-primary bg-muted/40",
-                  )}
-                >
-                  <Cover track={o} size={36} />
-                  <TrackLine track={o} />
-                  <span className="text-muted-foreground ml-auto shrink-0 text-xs">{current ? "Escolhida" : "Usar esta"}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <BuscaMusica
+          post={post}
+          sugeridas={options}
+          atual={track?.audioId}
+          busy={busy}
+          onUsar={(m) => void run(() => usarDaBusca({ businessId: post.businessId, postId: post._id, audioId: m.audioId }), `Música escolhida: ${m.title}`)}
+        />
       )}
+    </section>
+  );
+}
+
+/** Busca no acervo do Instagram, com as em alta na abertura. Uma prévia toca por vez. */
+function BuscaMusica({
+  post,
+  sugeridas,
+  atual,
+  busy,
+  onUsar,
+}: {
+  post: Pick<Doc<"posts">, "_id" | "businessId">;
+  sugeridas: IgTrack[];
+  atual?: string;
+  busy: boolean;
+  onUsar: (m: IgTrack) => void;
+}) {
+  const buscar = useAction(api.music.buscar);
+  const [termo, setTermo] = useState("");
+  const [lista, setLista] = useState<IgTrack[] | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [tocando, setTocando] = useState<string | null>(null);
+  const som = useRef<HTMLAudioElement>(null);
+  const pedido = useRef(0);
+
+  useEffect(() => {
+    const n = ++pedido.current;
+    const espera = setTimeout(
+      () => {
+        buscar({ businessId: post.businessId, postId: post._id, termo }).then(
+          (r) => {
+            if (n !== pedido.current) return;
+            setErro(null);
+            setLista(r);
+          },
+          (e: unknown) => {
+            if (n !== pedido.current) return;
+            setErro(errorMessage(e, "Não consegui buscar agora. Tente de novo."));
+            setLista([]);
+          },
+        );
+      },
+      termo ? 450 : 0,
+    );
+    return () => clearTimeout(espera);
+  }, [buscar, post._id, post.businessId, termo]);
+
+  const ouvir = (m: IgTrack) => {
+    const el = som.current;
+    if (!el || !m.previewUrl) return;
+    if (tocando === m.audioId) return el.pause();
+    el.src = m.previewUrl;
+    setTocando(m.audioId);
+    void el.play().catch(() => setTocando(null));
+  };
+  const faixas = termo.trim() ? (lista ?? []) : [...sugeridas, ...(lista ?? []).filter((m) => !sugeridas.some((s) => s.audioId === m.audioId))];
+
+  return (
+    <div className="space-y-3">
+      <audio ref={som} onPause={() => setTocando(null)} onEnded={() => setTocando(null)} />
+      <label className="relative block">
+        <span className="sr-only">Buscar música ou artista</span>
+        <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2" aria-hidden="true" />
+        <Input
+          type="search"
+          value={termo}
+          maxLength={80}
+          placeholder="Buscar música ou artista"
+          onChange={(e) => {
+            setTermo(e.target.value);
+            setLista(null);
+          }}
+          className="min-h-12 rounded-full pl-10 text-base md:text-base"
+        />
+      </label>
+      {erro && (
+        <p role="alert" className="text-destructive text-sm">
+          {erro}
+        </p>
+      )}
+      <ul className="max-h-96 space-y-1 overflow-y-auto" aria-label={termo.trim() ? "Músicas encontradas" : "Sugestões e músicas em alta"} aria-busy={lista === null}>
+        {faixas.map((m) => (
+          <li key={m.audioId} className={cn("flex items-center gap-2 rounded-xl p-2", m.audioId === atual && "bg-muted")}>
+            <button
+              type="button"
+              className="focus-visible:ring-ring/60 flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-lg text-left outline-none focus-visible:ring-2"
+              aria-label={`${tocando === m.audioId ? "Pausar" : "Ouvir"} ${m.title}, ${m.artist}`}
+              disabled={!m.previewUrl}
+              onClick={() => ouvir(m)}
+            >
+              <span className="relative shrink-0">
+                <Cover track={m} />
+                {m.previewUrl && (
+                  <span className="absolute inset-0 grid place-items-center rounded-md bg-black/35 text-white" aria-hidden="true">
+                    {tocando === m.audioId ? <Pause className="size-5" /> : <Play className="size-5" />}
+                  </span>
+                )}
+              </span>
+              <TrackLine track={m} />
+            </button>
+            <Button variant={m.audioId === atual ? "ghost" : "outline"} className="min-h-11 shrink-0" disabled={busy || m.audioId === atual} onClick={() => onUsar(m)}>
+              {m.audioId === atual ? "Escolhida" : "Usar"}
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {lista === null && (
+        <p role="status" className="text-muted-foreground flex items-center gap-2 text-sm">
+          <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Buscando…
+        </p>
+      )}
+      {lista?.length === 0 && !erro && termo.trim() && <p className="text-muted-foreground text-sm">Não achei essa. Tente o nome do artista.</p>}
     </div>
   );
 }

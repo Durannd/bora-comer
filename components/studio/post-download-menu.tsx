@@ -133,20 +133,20 @@ export function PostDownloadMenu({ a }: { a: PostActions }) {
   }
 
   async function copyCaption() {
-    const text = post.hashtags.length ? `${a.caption}\n\n${post.hashtags.join(" ")}` : a.caption;
+    const text = post.hashtags.length ? `${post.caption}\n\n${post.hashtags.join(" ")}` : post.caption;
     try {
       await navigator.clipboard.writeText(text);
-      toast.success("Legenda copiada");
+      toast.success("Texto copiado");
     } catch {
-      toast.error("Não deu para copiar. Abra os detalhes e copie a legenda por lá.");
+      toast.error("Não deu para copiar. Abra o post e copie por lá.");
     }
   }
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" disabled={busy} aria-label="Baixar mídia e legenda">
-          {busy ? <Loader2 className="animate-spin" /> : <Download />} Baixar
+        <Button variant="outline" disabled={busy} >
+          {busy ? <Loader2 className="animate-spin" /> : <Download />} Guardar no celular
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
@@ -155,14 +155,14 @@ export function PostDownloadMenu({ a }: { a: PostActions }) {
             <DropdownMenuItem className={ITEM} disabled={!videoUrl} onSelect={() => void downloadVideo()}>
               <Video />
               <span className="flex flex-col">
-                <span>Baixar vídeo</span>
-                {!videoUrl && <span className="text-muted-foreground text-xs">o vídeo ainda não foi gerado</span>}
+                <span>Guardar o vídeo</span>
+                {!videoUrl && <span className="text-muted-foreground text-xs">fica pronto depois que você mandar postar</span>}
               </span>
             </DropdownMenuItem>
             {canGenerate && (
               <DropdownMenuItem className={ITEM} disabled={reel.progress !== null} onSelect={a.renderVideo}>
                 <Film />
-                {reel.progress !== null ? `Gerando ${Math.round(reel.progress * 100)}%` : "Gerar vídeo agora"}
+                {reel.progress !== null ? `Fazendo ${Math.round(reel.progress * 100)}%` : "Fazer o vídeo agora"}
               </DropdownMenuItem>
             )}
           </>
@@ -170,14 +170,14 @@ export function PostDownloadMenu({ a }: { a: PostActions }) {
           <DropdownMenuItem className={ITEM} disabled={!imageCount} onSelect={() => void downloadImages()}>
             <ImageDown />
             <span className="flex flex-col">
-              <span>{imageCount > 1 ? `Baixar ${imageCount} imagens` : "Baixar imagem"}</span>
+              <span>{imageCount > 1 ? `Guardar as ${imageCount} fotos` : "Guardar a foto"}</span>
               {!imageCount && <span className="text-muted-foreground text-xs">este post ainda não tem imagem</span>}
             </span>
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator />
         <DropdownMenuItem className={ITEM} onSelect={() => void copyCaption()}>
-          <Copy /> Copiar legenda e hashtags
+          <Copy /> Copiar o texto do post
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

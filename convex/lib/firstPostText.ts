@@ -36,3 +36,10 @@ export function changedPieces(before: TextPiece[], after: unknown): TextPiece[] 
     return typeof text === "string" && text.trim() && text.trim() !== b.text.trim() ? [{ id: b.id, text: text.trim() }] : [];
   });
 }
+
+/** Quantas fotos e vídeos cabem num post (o Instagram aceita 10 por carrossel). */
+export const MAX_ESCOLHIDAS = 10;
+
+/** Formato que sai do que a pessoa escolheu: tem vídeo, vira Reel; várias fotos, carrossel; uma, foto. */
+export const formatoDe = (kinds: ReadonlyArray<"image" | "video">): "reel" | "carrossel" | "foto" =>
+  kinds.includes("video") ? "reel" : kinds.length > 1 ? "carrossel" : "foto";

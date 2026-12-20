@@ -27,14 +27,12 @@ type Props = {
   posts: PostRow[];
   business: Doc<"businesses">;
   ig: IgState;
-  profileText: string;
-  openPostId: string | null;
-  onOpenPost: (id: string | null) => void;
+  onOpenPost: (id: string) => void;
   onGoToQueue: () => void;
 };
 
 /** Semana (seg a dom, fuso de Brasília): agendados e publicados, mais os sugeridos esperando o OK (tracejados). */
-export function StudioCalendar({ posts, business, ig, profileText, openPostId, onOpenPost, onGoToQueue }: Props) {
+export function StudioCalendar({ posts, business, ig, onOpenPost, onGoToQueue }: Props) {
   const [now] = useState(() => Date.now());
   const [offset, setOffset] = useState(0);
   const today = brtParts(now).key;
@@ -54,17 +52,7 @@ export function StudioCalendar({ posts, business, ig, profileText, openPostId, o
   );
   const total = days.reduce((s, d) => s + d.items.length, 0);
 
-  const item = (post: PostRow) => (
-    <PostItem
-      post={post}
-      business={business}
-      ig={ig}
-      profileText={profileText}
-      variant="chip"
-      open={openPostId === post._id}
-      onOpenChange={(o) => onOpenPost(o ? post._id : null)}
-    />
-  );
+  const item = (post: PostRow) => <PostItem post={post} business={business} ig={ig} variant="chip" onOpen={() => onOpenPost(post._id)} />;
 
   return (
     <section className="bg-card rounded-2xl border p-4 sm:p-5" aria-labelledby="cal-title">
@@ -107,14 +95,14 @@ export function StudioCalendar({ posts, business, ig, profileText, openPostId, o
           <CalendarDays className="text-muted-foreground size-8" aria-hidden="true" />
           <div>
             <p className="font-medium">Seu calendário ainda está vazio</p>
-            <p className="text-muted-foreground text-sm">Aprove um post da fila e ele aparece aqui no dia e horário marcados.</p>
+            <p className="text-muted-foreground text-sm">Quando você marcar um post, ele aparece aqui no dia e na hora.</p>
           </div>
           <Button variant="outline" onClick={onGoToQueue} className="max-md:min-h-11">
             Ver os posts esperando você
           </Button>
         </div>
       ) : (
-        // Uma lista só (um PostItem por post, uma gaveta): 7 colunas no computador, lista por dia no celular.
+        // Uma lista só (um PostItem por post): 7 colunas no computador, lista por dia no celular.
         <>
           {total === 0 && offset !== 0 && (
             <p className="text-muted-foreground mb-3 rounded-xl border border-dashed px-3 py-2 text-sm md:hidden">
@@ -163,7 +151,7 @@ export function StudioCalendar({ posts, business, ig, profileText, openPostId, o
                         >
                           <time className="text-muted-foreground w-11 shrink-0 text-xs tabular-nums md:block md:w-auto md:px-1 md:text-[11px]">
                             {label}
-                            {waiting && <span className="block text-[10px] font-medium">sugerido, falta seu OK</span>}
+                            {waiting && <span className="block text-[10px] font-medium">esperando você</span>}
                           </time>
                           <div className="min-w-0 flex-1">{item(post)}</div>
                         </li>

@@ -325,7 +325,7 @@ function postIssue(post: PostRow, profileText: string): string | null {
       .replace(/nenhuma imagem usada mostra isso/g, "nenhuma foto mostra isso")
       .trim();
   if (post.promiseReview?.notes.length) return post.promiseReview.notes.join("; ");
-  const guards = guardSummary(guardTextOf(post, post.caption), profileText);
+  const guards = guardSummary(guardTextOf(post), profileText);
   return guards ? `O texto tem ${guards}.` : null;
 }
 

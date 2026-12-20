@@ -530,6 +530,8 @@ export default defineSchema({
       error: v.optional(v.string()),
     }),
     publishedAt: v.optional(v.number()),
+    /** Apagado da lista depois de publicado: some das telas do Ravi, e no Instagram continua. */
+    apagadoEm: v.optional(v.number()),
     publishMode: v.optional(v.union(v.literal("simulado"), v.literal("instagram"))),
     igMediaId: v.optional(v.string()),
     // Editor do Estúdio: slides com foto real + camadas de texto (convex/lib/slides).

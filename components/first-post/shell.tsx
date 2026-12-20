@@ -1,9 +1,12 @@
 "use client";
 
 import { Loader2 } from "lucide-react";
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+
+/** Dentro de "Fazer um post" a tela já tem moldura e botão de fechar: o passo vem sem a marca e sem a altura cheia. */
+export const DentroDoFluxo = createContext(false);
 
 /** Uma tela = uma decisão: título grande, uma frase e os botões, na largura de um celular. */
 export function StepShell({ title, children, focusTitle = true }: { title: string; children: ReactNode; focusTitle?: boolean }) {
@@ -12,6 +15,16 @@ export function StepShell({ title, children, focusTitle = true }: { title: strin
   useEffect(() => {
     if (focusTitle) ref.current?.focus();
   }, [focusTitle, title]);
+  if (useContext(DentroDoFluxo)) {
+    return (
+      <section className="mx-auto w-full max-w-md px-5 pt-2 pb-10" aria-labelledby="passo-titulo">
+        <h2 ref={ref} id="passo-titulo" tabIndex={-1} className="font-display mb-4 text-3xl leading-tight tracking-tight break-words outline-none">
+          {title}
+        </h2>
+        <div className="space-y-5 text-lg leading-relaxed">{children}</div>
+      </section>
+    );
+  }
   return (
     <main className="bg-background text-foreground flex min-h-dvh flex-col items-center px-5 py-8 sm:justify-center">
       <div className="w-full max-w-md">

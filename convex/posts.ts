@@ -164,7 +164,7 @@ export async function listData(ctx: QueryCtx, businessId: Id<"businesses">, view
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
       .order("desc")
       .collect()
-  ).filter((p) => visibleToViewer(p.createdByUserId, who));
+  ).filter((p) => !p.apagadoEm && visibleToViewer(p.createdByUserId, who));
   const mediaIds = [...new Set(posts.flatMap((p) => p.takes.map((t) => t.mediaId)))];
   const media = new Map<string, { url: string | null; kind: Doc<"media">["kind"] }>();
   for (const id of mediaIds) {
@@ -763,6 +763,38 @@ export const unschedule = postMutation({
     const error = unscheduleError(ctx.doc.status);
     if (error) throw new ConvexError(error);
     await ctx.db.patch(ctx.doc._id, { status: "aprovacao", ownerChoice: undefined, publishBlock: undefined });
+  },
+});
+
+/**
+ * Apagar no site, em qualquer estado. O que ainda não saiu vai para rejeitado (agendado deixa de sair); o publicado
+ * só some das telas, porque o Instagram não deixa apagar por aqui.
+ */
+export const apagar = postMutation({
+  perm: "conteudo_publicar",
+  args: {},
+  handler: async (ctx) => {
+    assertPostVisible(ctx);
+    const post = ctx.doc;
+    if (post.status === "rejeitado" || post.apagadoEm) return;
+    if (post.status === "publicando") throw new ConvexError("Esse post está indo para o Instagram agora. Espere um minuto e tente de novo.");
+    if (post.status === "publicado") {
+      if (ctx.tenant.business.isDemo && post.createdByUserId !== ctx.tenant.userId) throw new ConvexError("Esse post é de exemplo e fica na demonstração.");
+      return void (await ctx.db.patch(post._id, { apagadoEm: Date.now() }));
+    }
+    if (post.status !== "aprovacao") await ctx.db.patch(post._id, { status: "aprovacao", ownerChoice: undefined, publishBlock: undefined });
+    await rejectPost(ctx, (await ctx.db.get(post._id))!);
+  },
+});
+
+/** "Desfazer" do apagar: volta a esperar o OK (nunca direto para a agenda) ou reaparece na lista. */
+export const desfazerApagar = postMutation({
+  perm: "conteudo_publicar",
+  args: {},
+  handler: async (ctx) => {
+    assertPostVisible(ctx);
+    if (ctx.doc.apagadoEm) await ctx.db.patch(ctx.doc._id, { apagadoEm: undefined });
+    else if (ctx.doc.status === "rejeitado") await ctx.db.patch(ctx.doc._id, { status: "aprovacao" });
   },
 });
 

@@ -5,12 +5,14 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from "./_generated/server";
 import { hasInstagramFb, instagramFbCreds, type Rows } from "./ingest/credentials";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
 import {
   fetchIgAudio,
+  MUSIC_CONNECT_HINT,
+  searchIgAudio,
   gatherCandidates,
   heuristicBpm,
   moodFor,
@@ -269,6 +271,53 @@ export const suggestAgain = tenantMutation({
     // Busca nova pode ouvir 3 prévias com o Gemini: conta no orçamento do dia (convidado da demo incluso).
     await consumeBudget(ctx, businessId, 1);
     await ctx.scheduler.runAfter(0, internal.music.pickForPost, { postId, ...(mood ? { mood } : {}) });
+  },
+});
+
+async function postParaMusica(ctx: ActionCtx & { tenant: Tenant }, businessId: Id<"businesses">, postId: Id<"posts">) {
+  const c: Loaded | null = await ctx.runQuery(internal.music.context, { postId });
+  if (!c || c.post.businessId !== businessId || !visibleToViewer(c.post.createdByUserId, ctx.tenant.userId)) throw new ConvexError("Post não encontrado.");
+  if (c.post.format !== "reel" || !editable(c.post)) throw new ConvexError("Música só em vídeo que ainda não saiu.");
+  const creds = await instagramFbCreds(c.rows, c.business);
+  if (!creds) throw new ConvexError(MUSIC_CONNECT_HINT);
+  return { c, creds };
+}
+
+/** Busca da pessoa no acervo do Instagram. Sem termo, as que estão em alta agora. */
+export const buscar = tenantAction({
+  perm: "conteudo_criar",
+  args: { postId: v.id("posts"), termo: v.string() },
+  handler: async (ctx, { businessId, postId, termo }): Promise<IgTrack[]> => {
+    const { creds } = await postParaMusica(ctx, businessId, postId);
+    try {
+      const achadas = await searchIgAudio(creds, { query: termo.trim().slice(0, 80) || null, mood: "animada" });
+      return achadas.filter((m) => !m.originalSound).slice(0, 25).map(toTrack);
+    } catch {
+      throw new ConvexError("O Instagram não respondeu à busca agora. Tente de novo em instantes.");
+    }
+  },
+});
+
+/** A faixa vem do Instagram pelo id, nunca do que o navegador mandou. */
+export const usarDaBusca = tenantAction({
+  perm: "conteudo_criar",
+  args: { postId: v.id("posts"), audioId: v.string() },
+  handler: async (ctx, { businessId, postId, audioId }): Promise<void> => {
+    const { c, creds } = await postParaMusica(ctx, businessId, postId);
+    const faixa = await fetchIgAudio(creds, audioId, moodFor(musicContextOf(c))).catch(() => null);
+    if (!faixa) throw new ConvexError("Não consegui pegar essa música no Instagram. Escolha outra.");
+    await ctx.runMutation(internal.music.gravarEscolhida, { postId, faixa: toTrack(faixa) });
+  },
+});
+
+export const gravarEscolhida = internalMutation({
+  args: { postId: v.id("posts"), faixa: igTrackValidator },
+  handler: async (ctx, { postId, faixa }) => {
+    const post = await ctx.db.get(postId);
+    if (!post) return;
+    const outras = (post.audio.options ?? []).filter((o) => o.audioId !== faixa.audioId).slice(0, 4);
+    const audio = { ...post.audio, options: [faixa, ...outras], reason: undefined, fetchedAt: Date.now(), pickError: undefined };
+    await applyMusicChoice(ctx, { ...post, audio }, faixa.audioId);
   },
 });
 

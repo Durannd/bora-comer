@@ -4,6 +4,7 @@
 import { v } from "convex/values";
 import { shapeRoleValidator, slideLookValidator, textRoleValidator, type ShapeRole, type SlideLook, type TextRole } from "./lookTypes";
 import { enquadramentoValidator, estiloValidator, parValidator, type Enquadramento, type Estilo, type Foco, type ParId } from "./direcao";
+import { MAX_REALCES, realcesValidos, realceValidator, type Realce } from "./realce";
 import { fitLines } from "./reelStyle";
 import { slideThemeValidator, type SlideTheme } from "./contracts/brand";
 
@@ -25,7 +26,18 @@ export type TextoEstilo = {
   ancora?: "topo" | "meio" | "base";
   /** Altura da caixa, fração da ALTURA do slide. */
   h: number;
+  /** Quebra sem palavra órfã e margem óptica. Post antigo não tem, e sai como sempre saiu. */
+  fina?: boolean;
 };
+
+/** Sombra de forma, foto ou letra. Distâncias em fração da LARGURA do slide; sem `blur`, sombra dura (chapada). */
+export type Sombra = { x: number; y: number; blur?: number; cor: string; op?: number };
+/** `w` em fração da LARGURA do slide. `dentro`: filete por dentro, a essa distância da beirada. */
+export type Borda = { cor: string; w: number; dentro?: number };
+export const PADROES = ["bolinhas", "listras", "grade", "xadrez", "pauta"] as const;
+export type Padrao = { tipo: (typeof PADROES)[number]; cor: string; op?: number; /** Tamanho da repetição, fração da largura. */ passo?: number };
+export const TEXTURAS = ["papel", "grao"] as const;
+export type Textura = (typeof TEXTURAS)[number];
 
 export type TextLayer = {
   id: string;
@@ -52,9 +64,17 @@ export type TextLayer = {
   /** Papel do texto derivado da Nina (título, número…): o estilo visual reposiciona por papel. */
   role?: TextRole;
   estilo?: TextoEstilo;
+  /** Palavras com cor, marca-texto, traço... (lib/realce). */
+  realces?: Realce[];
+  /** O dono escolheu (ou tirou) o destaque: ninguém mexe nele depois. */
+  realcesDoDono?: boolean;
+  sombra?: Sombra;
+  /** Texto em volta de um círculo do tamanho da caixa, repetido até fechar a volta. */
+  anel?: boolean;
 };
 
-export type ShapeKind = "retangulo" | "circulo" | "selo" | "faixa";
+export const FORMAS = ["retangulo", "circulo", "selo", "faixa", "rasgado", "fita", "arco", "raios", "onda", "flor", "bilhete", "traco", "seta", "volta", "brilho"] as const;
+export type ShapeKind = (typeof FORMAS)[number];
 
 /** Forma sólida. `w` é fração da LARGURA do slide e `h` fração da ALTURA. */
 export type ShapeLayer = {
@@ -74,7 +94,20 @@ export type ShapeLayer = {
   role?: ShapeRole;
   /** Degradê: cheio nessa ponta e transparente na outra. */
   grad?: "cima" | "baixo";
+  /** Segunda cor: degradê de cor, no ângulo (graus, 0 = de cima para baixo). `radial`: luz que nasce no centro. */
+  fill2?: string;
+  angulo?: number;
+  radial?: boolean;
+  borda?: Borda;
+  sombra?: Sombra;
+  padrao?: Padrao;
+  textura?: Textura;
+  /** Sorteio do rasgo e do traço à mão: a mesma semente dá sempre o mesmo desenho. */
+  semente?: number;
 };
+
+export const FORMAS_FOTO = ["circulo", "arco", "rasgado", "flor"] as const;
+export type FormaFoto = (typeof FORMAS_FOTO)[number];
 
 /** Segunda foto da biblioteca por cima do fundo (ex.: outro prato), recortada como object-fit: cover. */
 export type ImageLayer = {
@@ -91,6 +124,11 @@ export type ImageLayer = {
   /** Recorte em torno do assunto (lib/direcao). Sem ele, o centro da foto. */
   foco?: Foco;
   modo?: Enquadramento;
+  /** Recorte em forma. Sem ele, retângulo. */
+  forma?: FormaFoto;
+  borda?: Borda;
+  sombra?: Sombra;
+  semente?: number;
   /** É a foto do slide: segue `slide.mediaId` (trocar a foto do slide troca esta junto). */
   principal?: boolean;
 };
@@ -113,6 +151,10 @@ type Fields<L> = Omit<L, "id" | "kind">;
 /** Patch genérico do editor: qualquer campo de qualquer tipo de camada (undefined remove a chave). */
 export type LayerPatch = Partial<Fields<TextLayer> & Fields<ShapeLayer> & Fields<ImageLayer> & Fields<StickerLayer>>;
 
+/** Ajuste que o dono pediu em palavras: "fundo mais claro", "mais escuro", "mais colorido". */
+export const TONS = ["claro", "escuro", "vivo"] as const;
+export type Tom = (typeof TONS)[number];
+
 export type Slide = {
   mediaId?: string;
   /** Cache do caminho público da mídia; o servidor sempre recalcula a partir da biblioteca. */
@@ -126,11 +168,11 @@ export type Slide = {
   /** Identidade da Casa aplicada (cores, fontes e logo). Sem ele: as fontes e cores padrão do app. */
   theme?: SlideTheme;
   /** Direção de arte: a foto do slide é desenhada pelas camadas, não no fundo. */
-  arte?: { estilo: Estilo; par: ParId; semente: number; cor?: string };
+  arte?: { estilo: Estilo; par: ParId; semente: number; cor?: string; tom?: Tom; escala?: number };
   layers: Layer[];
 };
 
-export const LIMITS = { slides: 10, layers: 12, text: 220, caption: 2200, hashtags: 30 } as const;
+export const LIMITS = { slides: 10, layers: 28, text: 220, caption: 2200, hashtags: 30 } as const;
 
 export const ASPECTS: Record<Aspect, { w: number; h: number; label: string }> = {
   "1:1": { w: 1080, h: 1080, label: "Quadrado 1:1" },
@@ -163,6 +205,17 @@ export const SHAPES: ReadonlyArray<{ value: ShapeKind; label: string }> = [
   { value: "circulo", label: "Círculo" },
   { value: "selo", label: "Selo" },
   { value: "faixa", label: "Faixa" },
+  { value: "rasgado", label: "Papel rasgado" },
+  { value: "fita", label: "Fita" },
+  { value: "arco", label: "Arco" },
+  { value: "flor", label: "Flor" },
+  { value: "raios", label: "Raios" },
+  { value: "onda", label: "Onda" },
+  { value: "bilhete", label: "Bilhete" },
+  { value: "traco", label: "Traço à mão" },
+  { value: "seta", label: "Seta à mão" },
+  { value: "volta", label: "Volta à mão" },
+  { value: "brilho", label: "Brilho" },
 ];
 /** Cores de forma: paleta da marca + preto/branco. */
 export const SHAPE_COLORS = ["#c2410c", "#e9a23b", "#2f7d4f", "#23170f", "#fbf7f2", "#ffffff", "#000000"] as const;
@@ -181,6 +234,10 @@ const clamp = (n: number, min: number, max: number) => (Number.isFinite(n) ? Mat
 
 // Validators Convex (usados no schema e na mutation).
 export const aspectValidator = v.union(v.literal("1:1"), v.literal("4:5"), v.literal("9:16"));
+const lit = <T extends string>(xs: readonly T[]) => v.union(...xs.map((x) => v.literal(x))) as ReturnType<typeof v.union<[ReturnType<typeof v.literal<T>>]>>;
+const sombraValidator = v.object({ x: v.number(), y: v.number(), blur: v.optional(v.number()), cor: v.string(), op: v.optional(v.number()) });
+const bordaValidator = v.object({ cor: v.string(), w: v.number(), dentro: v.optional(v.number()) });
+export const tomValidator = lit(TONS);
 export const textLayerValidator = v.object({
   id: v.string(),
   kind: v.literal("texto"),
@@ -208,13 +265,18 @@ export const textLayerValidator = v.object({
       cartaz: v.optional(v.boolean()),
       ancora: v.optional(v.union(v.literal("topo"), v.literal("meio"), v.literal("base"))),
       h: v.number(),
+      fina: v.optional(v.boolean()),
     }),
   ),
+  realces: v.optional(v.array(realceValidator)),
+  realcesDoDono: v.optional(v.boolean()),
+  sombra: v.optional(sombraValidator),
+  anel: v.optional(v.boolean()),
 });
 export const shapeLayerValidator = v.object({
   id: v.string(),
   kind: v.literal("forma"),
-  shape: v.union(v.literal("retangulo"), v.literal("circulo"), v.literal("selo"), v.literal("faixa")),
+  shape: lit(FORMAS),
   x: v.number(),
   y: v.number(),
   w: v.number(),
@@ -226,6 +288,14 @@ export const shapeLayerValidator = v.object({
   locked: v.optional(v.boolean()),
   role: v.optional(shapeRoleValidator),
   grad: v.optional(v.union(v.literal("cima"), v.literal("baixo"))),
+  fill2: v.optional(v.string()),
+  angulo: v.optional(v.number()),
+  radial: v.optional(v.boolean()),
+  borda: v.optional(bordaValidator),
+  sombra: v.optional(sombraValidator),
+  padrao: v.optional(v.object({ tipo: lit(PADROES), cor: v.string(), op: v.optional(v.number()), passo: v.optional(v.number()) })),
+  textura: v.optional(lit(TEXTURAS)),
+  semente: v.optional(v.number()),
 });
 export const imageLayerValidator = v.object({
   id: v.string(),
@@ -240,6 +310,10 @@ export const imageLayerValidator = v.object({
   locked: v.optional(v.boolean()),
   foco: v.optional(v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() })),
   modo: v.optional(enquadramentoValidator),
+  forma: v.optional(lit(FORMAS_FOTO)),
+  borda: v.optional(bordaValidator),
+  sombra: v.optional(sombraValidator),
+  semente: v.optional(v.number()),
   principal: v.optional(v.boolean()),
 });
 export const stickerLayerValidator = v.object({
@@ -260,7 +334,7 @@ export const slideValidator = v.object({
   bg: v.optional(v.string()),
   look: v.optional(slideLookValidator),
   theme: v.optional(slideThemeValidator),
-  arte: v.optional(v.object({ estilo: estiloValidator, par: parValidator, semente: v.number(), cor: v.optional(v.string()) })),
+  arte: v.optional(v.object({ estilo: estiloValidator, par: parValidator, semente: v.number(), cor: v.optional(v.string()), tom: v.optional(tomValidator), escala: v.optional(v.number()) })),
   layers: v.array(layerValidator),
 });
 
@@ -327,7 +401,12 @@ export function normalizeLayer<L extends Layer>(layer: L): L {
     ...(l.rotation !== undefined && { rotation: normalizeRotation(l.rotation) }),
     ...(l.locked && { locked: true }),
   };
-  const box = (b: { w: number; h: number }) => ({ w: clamp(b.w, BOX_RANGE.min, BOX_RANGE.max), h: clamp(b.h, BOX_RANGE.min, BOX_RANGE.max) });
+  // Fio da direção de arte tem milímetros: o mínimo de 3% é para a forma que o dono precisa conseguir pegar.
+  const menor = "role" in l && l.role === "arte" ? 0.001 : BOX_RANGE.min;
+  const box = (b: { w: number; h: number }) => ({ w: clamp(b.w, menor, BOX_RANGE.max), h: clamp(b.h, menor, BOX_RANGE.max) });
+  const sombra = (s: Sombra | undefined) => (s ? { sombra: { x: clamp(s.x, -0.1, 0.1), y: clamp(s.y, -0.1, 0.1), cor: s.cor, ...(s.blur !== undefined && { blur: clamp(s.blur, 0, 0.2) }), ...(s.op !== undefined && { op: clamp(s.op, 0, 1) }) } } : {});
+  const borda = (b: Borda | undefined) => (b ? { borda: { cor: b.cor, w: clamp(b.w, 0, 0.1), ...(b.dentro !== undefined && { dentro: clamp(b.dentro, 0, 0.1) }) } } : {});
+  const semente = (n: number | undefined) => (n !== undefined && Number.isFinite(n) ? { semente: Math.abs(Math.trunc(n)) } : {});
   const radius = (r: number | undefined) => (r !== undefined ? { radius: clamp(r, RADIUS_RANGE.min, RADIUS_RANGE.max) } : {});
   let out: Layer;
   switch (l.kind) {
@@ -346,6 +425,11 @@ export function normalizeLayer<L extends Layer>(layer: L): L {
         ...(l.font === "display" && { font: "display" as const }),
         ...(l.role && { role: l.role }),
         ...(l.estilo && { estilo: { ...l.estilo, h: clamp(l.estilo.h, 0.02, 1) } }),
+        // Só o destaque que aponta para palavra que ainda está na frase.
+        ...(l.realces && { realces: realcesValidos(l.text, l.realces).map((x) => defined({ ...x })) }),
+        ...(l.realcesDoDono && { realcesDoDono: true }),
+        ...sombra(l.sombra),
+        ...(l.anel && { anel: true }),
       };
       break;
     case "forma":
@@ -359,10 +443,18 @@ export function normalizeLayer<L extends Layer>(layer: L): L {
         ...radius(l.radius),
         ...(l.role && { role: l.role }),
         ...(l.grad && { grad: l.grad }),
+        ...(l.fill2 && { fill2: l.fill2 }),
+        ...(l.angulo !== undefined && { angulo: normalizeRotation(l.angulo) }),
+        ...(l.radial && { radial: true }),
+        ...borda(l.borda),
+        ...sombra(l.sombra),
+        ...(l.padrao && { padrao: defined({ ...l.padrao, ...(l.padrao.passo !== undefined && { passo: clamp(l.padrao.passo, 0.005, 0.5) }) }) }),
+        ...(l.textura && { textura: l.textura }),
+        ...semente(l.semente),
       };
       break;
     case "imagem":
-      out = { ...common, kind: "imagem", mediaId: l.mediaId, ...box(l), ...radius(l.radius), ...(l.foco && { foco: l.foco }), ...(l.modo && { modo: l.modo }), ...(l.principal && { principal: true }) };
+      out = { ...common, kind: "imagem", mediaId: l.mediaId, ...box(l), ...radius(l.radius), ...(l.foco && { foco: l.foco }), ...(l.modo && { modo: l.modo }), ...(l.forma && { forma: l.forma }), ...borda(l.borda), ...sombra(l.sombra), ...semente(l.semente), ...(l.principal && { principal: true }) };
       break;
     case "figurinha":
       out = { ...common, kind: "figurinha", emoji: l.emoji.trim(), size: clamp(l.size, STICKER_RANGE.min, STICKER_RANGE.max) };
@@ -481,6 +573,10 @@ export function normalizeSlides<S extends Slide>(slides: S[]): S[] {
   }));
 }
 
+/** Cores dos acabamentos (sombra, borda, estampa, segunda cor). */
+const coresDe = (l: TextLayer | ShapeLayer | ImageLayer): string[] =>
+  [l.sombra?.cor, "borda" in l ? l.borda?.cor : undefined, "fill2" in l ? l.fill2 : undefined, "padrao" in l ? l.padrao?.cor : undefined].filter((c): c is string => c !== undefined);
+
 /** Erro legível (pt-BR) ou null se os slides são válidos. */
 export function validateSlides(slides: Slide[]): string | null {
   if (slides.length === 0) return "O post precisa de pelo menos 1 slide.";
@@ -498,11 +594,13 @@ export function validateSlides(slides: Slide[]): string | null {
     for (const l of s.layers as Layer[]) {
       if (l.kind === "texto") {
         if (l.text.length > LIMITS.text) return `Slide ${i + 1}: texto com mais de ${LIMITS.text} caracteres.`;
-        if (!HEX.test(l.color) || (l.bgColor && !HEX.test(l.bgColor))) return `Slide ${i + 1}: cor inválida.`;
+        if ((l.realces?.length ?? 0) > MAX_REALCES) return `Slide ${i + 1}: no máximo ${MAX_REALCES} destaques por texto.`;
+        if (!HEX.test(l.color) || (l.bgColor && !HEX.test(l.bgColor)) || !coresDe(l).every((c) => HEX.test(c))) return `Slide ${i + 1}: cor inválida.`;
       } else if (l.kind === "forma") {
         if (!SHAPES.some((sh) => sh.value === l.shape)) return `Slide ${i + 1}: forma desconhecida.`;
-        if (!HEX.test(l.fill)) return `Slide ${i + 1}: cor inválida.`;
+        if (!HEX.test(l.fill) || !coresDe(l).every((c) => HEX.test(c))) return `Slide ${i + 1}: cor inválida.`;
       } else if (l.kind === "imagem") {
+        if (!coresDe(l).every((c) => HEX.test(c))) return `Slide ${i + 1}: cor inválida.`;
         if (!l.mediaId) return `Slide ${i + 1}: foto sobreposta sem mídia da biblioteca.`;
       } else if (l.kind === "figurinha") {
         // Só as figurinhas da grade: texto livre aqui escaparia da trava anti-promessa (que lê só os textos).
@@ -558,9 +656,10 @@ export function wrapLines(text: string, maxWidth: number, measure: (s: string) =
 export function renumberSlides(slides: Slide[]): Slide[] {
   const total = slides.length;
   return slides.map((s, i) => {
-    const text = `${i + 1}/${total}`;
-    if (!s.layers.some((l) => isText(l) && l.role === "numero" && l.text !== text)) return s;
-    return { ...s, layers: s.layers.map((l) => (isText(l) && l.role === "numero" ? ({ ...l, text } as Layer) : l)) };
+    // O número grande da arte ("02") continua no formato dele.
+    const certo = (l: TextLayer) => (/^\d{2}$/.test(l.text) ? String(i + 1).padStart(2, "0") : `${i + 1}/${total}`);
+    if (!s.layers.some((l) => isText(l) && l.role === "numero" && l.text !== certo(l))) return s;
+    return { ...s, layers: s.layers.map((l) => (isText(l) && l.role === "numero" ? ({ ...l, text: certo(l) } as Layer) : l)) };
   });
 }
 

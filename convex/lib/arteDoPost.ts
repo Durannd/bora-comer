@@ -23,6 +23,8 @@ export function arteDoPost(e: {
   /** Estilos dos últimos posts da casa, do mais novo para o mais antigo. */
   recentes: Estilo[];
   pedido?: string;
+  /** Palavras que a Nina sugeriu destacar; as que não estiverem no texto são ignoradas no desenho. */
+  destaques?: string[];
 }): { arte: OpcoesArte & { estilo: Estilo; semente: number }; motivo: string } {
   const semente = sementeDe(e.chave);
   const midias = e.midias.filter((m): m is MidiaMedida => Boolean(m));
@@ -48,5 +50,6 @@ export function arteDoPost(e: {
     if (m.perto) pertos[m._id] = m.perto;
   }
   const handle = e.handle?.trim().replace(/\/+$/, "").split("/").pop()?.replace(/^@+/, "").split("?")[0];
-  return { arte: { estilo: escolha.estilo, par, semente, focos, pertos, ...(cor ? { cor } : {}), ...(handle ? { handle: `@${handle}`.slice(0, 40) } : {}) }, motivo: escolha.motivo };
+  const destaques = (e.destaques ?? []).map((d) => d.trim().slice(0, 40)).filter(Boolean).slice(0, 6);
+  return { arte: { estilo: escolha.estilo, par, semente, focos, pertos, ...(destaques.length ? { destaques } : {}), ...(cor ? { cor } : {}), ...(handle ? { handle: `@${handle}`.slice(0, 40) } : {}) }, motivo: escolha.motivo };
 }

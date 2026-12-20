@@ -3,7 +3,11 @@
 // remover e encurtar o Reel. O servidor aplica aqui, no post atual; o modelo nunca reescreve o post.
 // Mapa slide ↔ corte: o slide i mostra o corte i (capa = slide 1, com o gancho como título); num carrossel
 // com chamada, o último slide é a chamada. No Reel, a cena i é o corte i e a capa é o gancho.
+import { palavraForte } from "./destaque";
+import { realcesValidos } from "./realce";
+import type { OpcoesArte } from "./looks";
 import { balanced, isText, LIMITS, moveItem, parseHashtags, renumberSlides, textLayer, type Layer, type Slide, type TextLayer } from "./slides";
+import { APARENCIA_FEITA, APARENCIAS, destacarNosSlides, mudarAparencia, tirarDestaque, type Aparencia } from "./visual";
 
 export type EditTake = { mediaId: string; start: number; end: number; overlay: string };
 export type EditablePost = {
@@ -15,6 +19,8 @@ export type EditablePost = {
   hashtags: string[];
   cta: { channel: string; text: string };
   slides?: Slide[];
+  aspect?: "1:1" | "4:5" | "9:16";
+  look?: { brand?: string; arte?: OpcoesArte };
 };
 
 export type PostEdit = {
@@ -37,7 +43,15 @@ export type PostEdit = {
   trocar_com?: number;
   remover?: boolean;
   encurtar?: boolean;
+  /** Palavra ou trecho para destacar ("smash", "o preço"); `onde` limita a um slide. */
+  destacar?: string;
+  destaque_cor?: string;
+  destaque_jeito?: string;
+  tirar_destaque?: boolean;
+  aparencia?: string;
 };
+/** Mudança só de visual: precisa dos slides prontos (quem chama põe os do roteiro quando o post ainda não tem). */
+export const pedeVisual = (e: PostEdit) => Boolean(e.destacar || e.tirar_destaque || e.aparencia);
 
 export type EditResult =
   | { erro: string }
@@ -140,7 +154,13 @@ function setSlideText(slide: Slide, text: string, role: TextLayer["role"]): Slid
     return { ...slide, layers: [...slide.layers, layer] };
   }
   const l = slide.layers[i] as TextLayer;
-  return { ...slide, layers: slide.layers.map((x, j) => (j === i ? ({ ...l, text: balanced(text, l.size, l.maxWidth, l.font === "display") } as Layer) : x)) };
+  const { realces, ...resto } = l;
+  // A palavra destacada saiu da frase: o destaque passa para a que importa na frase nova, do mesmo jeito.
+  const ficam = realcesValidos(text, realces);
+  const outra = !ficam.length && realces?.length && !l.realcesDoDono ? palavraForte(text) : undefined;
+  const novos = outra ? realcesValidos(text, [{ trecho: outra.trecho, modo: realces![0].modo }]) : ficam;
+  const pronto = l.estilo?.fina ? text : balanced(text, l.size, l.maxWidth, l.font === "display");
+  return { ...slide, layers: slide.layers.map((x, j) => (j === i ? ({ ...resto, text: pronto, ...(novos.length ? { realces: novos } : {}) } as Layer) : x)) };
 }
 
 const label = (post: EditablePost, i: number | "capa") =>
@@ -332,7 +352,36 @@ export function applyPostEdit(post: EditablePost, edit: PostEdit): EditResult {
   }
 
   if (slides && !patch.slides && screen) patch.slides = slides;
-  if (!changes.length) return { erro: "nada mudou: diga o que trocar (texto de um slide, título, hashtags, chamada, foto, ordem)" };
+
+  if (pedeVisual(edit)) {
+    if (post.format === "reel") return { erro: "destaque, fundo e letra mudam assim só em carrossel e foto; no Reel, dá para pedir outro estilo do vídeo" };
+    let atuais = patch.slides ?? slides;
+    if (!atuais) return { erro: "a arte desse post ainda não ficou pronta; tente de novo em um instante" };
+    if (edit.onde && where === null) return { erro: `diga qual slide (de 1 a ${sceneLayout(post).count}, "capa" ou "chamada")` };
+    const alvo = where === null ? undefined : where === "capa" ? 0 : where;
+    if (edit.aparencia) {
+      const a = APARENCIAS.find((x) => x === edit.aparencia) as Aparencia | undefined;
+      if (!a) return { erro: `aparencia: ${APARENCIAS.join(", ")}` };
+      const r = mudarAparencia(atuais, a, { aspect: post.aspect, brand: post.look?.brand, arte: post.look?.arte });
+      if ("erro" in r) return r;
+      atuais = r.slides;
+      changes.push(`Visual: ${APARENCIA_FEITA[a]} em todos os slides`);
+    }
+    if (edit.tirar_destaque) {
+      const r = tirarDestaque(atuais, alvo);
+      if (!r.quantos) return { erro: "não há palavra em destaque para tirar" };
+      atuais = r.slides;
+      changes.push(alvo === undefined ? "Destaque de palavra tirado" : `${label(post, alvo)}: destaque tirado`);
+    } else if (edit.destacar) {
+      const r = destacarNosSlides(atuais, { trecho: edit.destacar, cor: edit.destaque_cor, jeito: edit.destaque_jeito, onde: alvo });
+      if ("erro" in r) return r;
+      atuais = r.slides;
+      changes.push(...r.feitos.map((f) => `${label(post, f.slide)}: ${q(f.trecho, 40)} em destaque${edit.destaque_cor ? ` (${edit.destaque_cor})` : ""}`));
+    }
+    patch.slides = atuais;
+    screen = true;
+  }
+  if (!changes.length) return { erro: "nada mudou: diga o que trocar (texto de um slide, título, hashtags, chamada, foto, ordem, destaque, visual)" };
   return { patch, changes, screen };
 }
 

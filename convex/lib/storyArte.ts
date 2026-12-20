@@ -1,13 +1,16 @@
-// Arte 9:16 do story avulso: a foto manda e o texto é curto. Cinco composições, escolhidas pelo formato da foto, pelo
+// Arte 9:16 do story avulso: a foto manda e o texto é curto. Oito composições, escolhidas pelo formato da foto, pelo
 // tamanho da frase e pelo que já saiu há pouco, com o estilo, as fontes e as cores da casa (lib/direcao, lib/arte).
 // Nada importante fica nas faixas que o Instagram cobre (STORY_SAFE). Puro.
-import { PAR_FONTES, type Fonte } from "./arte";
+import { alturaDaFrase, fitaCor, letraDoRealce, PAR_FONTES, POUSO, segundaCor, sombraPintada, type Fonte } from "./arte";
+import { destacarFrases } from "./destaque";
 import { assuntoNaJanela, direcaoPadrao, enquadrar, FOCO_PADRAO, misturar, ordenarEstilos, paletaDe, sorteio, type Enquadramento, type Estilo, type Foco, type ParId } from "./direcao";
-import { ASPECTS, type Layer, type Slide, type TextoEstilo } from "./slides";
+import { ASPECTS, type ImageLayer, type Layer, type ShapeLayer, type Slide, type Sombra, type TextoEstilo } from "./slides";
 import { STORY_SAFE } from "./stories";
 
-export const COMPOSICOES = ["cheia", "moldura", "cor", "papel", "cartaz"] as const;
+export const COMPOSICOES = ["cheia", "moldura", "cor", "papel", "cartaz", "polaroide", "arco", "rotulo"] as const;
 export type Composicao = (typeof COMPOSICOES)[number];
+/** Desenho que só existe num estilo; os outros servem a todos. */
+const DO_ESTILO: Partial<Record<Composicao, Estilo>> = { polaroide: "colagem", arco: "vitrine", rotulo: "retro" };
 /** Id da foto dentro da arte (o endereço vai à parte, no pedido de render). */
 export const FOTO_ID = "foto";
 
@@ -32,9 +35,6 @@ const TELA = ASPECTS["9:16"].w / ASPECTS["9:16"].h;
 const CLARO = "#fffaf2";
 /** Frase que ainda vira letra de cartaz. */
 const CARTAZ_MAX = 26;
-
-/** Largura média de uma letra, em relação ao tamanho da fonte (com folga). */
-const LETRA = 0.56;
 
 /** Foto deitada na tela cheia perderia mais da metade: ela pede moldura ou meia tela. */
 const deitada = (f: { w: number; h: number }) => f.w / f.h > 0.95;
@@ -92,7 +92,18 @@ const JANELAS = {
   cor: (e: EntradaStory, lado: boolean) => ({ x: lado ? 0.12 : 0, y: 0.46, w: 0.88, h: deitada(e.foto) ? 0.38 : 0.46 }),
   papel: () => ({ x: 0, y: 0, w: 1, h: 0.6 }),
   cartaz: () => ({ x: 0, y: 0.46, w: 1, h: 0.54 }),
+  polaroide: (e: EntradaStory) => ({ x: 0.13, y: top + 0.045, w: 0.74, h: Math.max(0.26, Math.min(0.335, (0.74 * TELA) / (e.foto.w / e.foto.h))) }),
+  arco: () => ({ x: 0.1, y: 0.435, w: 0.8, h: 0.585 }),
+  rotulo: () => ({ x: 0.1, y: 0.425, w: 0.8, h: 0.8 * TELA }),
 };
+/** O arco e a flor cortam os cantos: o rosto inteiro precisa caber na parte redonda. */
+function naCurva(c: "arco" | "rotulo", r: Caixa | null, b: Caixa): boolean {
+  if (!r) return true;
+  const raio = b.w / 2;
+  const cx = b.x + raio;
+  const cy = b.y + raio * TELA;
+  return [r.x, r.x + r.w].every((x) => [r.y, r.y + r.h].every((y) => (c === "arco" && y >= cy ? x >= b.x && x <= b.x + b.w : Math.hypot(x - cx, (y - cy) / TELA) <= raio * (c === "arco" ? 1 : 0.9))));
+}
 const ladoDe = (e: EntradaStory) => sorteio(e.semente + 1)() > 0.5;
 
 function respeitaRosto(c: Composicao, e: EntradaStory): boolean {
@@ -103,18 +114,23 @@ function respeitaRosto(c: Composicao, e: EntradaStory): boolean {
     return dentro(rostoNaTela(e.foto, caixa, "inteiro"), caixa);
   }
   const b = JANELAS[c](e, ladoDe(e));
-  return dentro(rostoNaTela(e.foto, b, "medio"), c === "papel" ? { ...b, h: 0.535 } : b);
+  if (c === "arco" || c === "rotulo") return naCurva(c, rostoNaTela(e.foto, b, "medio"), b);
+  return dentro(rostoNaTela(e.foto, b, c === "polaroide" ? "inteiro" : "medio"), c === "papel" ? { ...b, h: 0.535 } : b);
 }
 
 function serve(c: Composicao, e: EntradaStory): boolean {
   if (!e.frase) return c === "cheia" || c === "moldura";
   if (c === "cheia") return !deitada(e.foto);
   if (c === "cartaz") return e.frase.length <= CARTAZ_MAX;
+  if (c === "arco") return !deitada(e.foto);
+  if (c === "rotulo") return e.foto.w / e.foto.h < 1.6;
   return true;
 }
 
-export function escolherComposicao(e: EntradaStory): Composicao {
-  const servem = COMPOSICOES.filter((c) => serve(c, e));
+const estiloDe = (e: EntradaStory): Estilo => ordenarEstilos({ nicho: e.nicho, texto: [e.frase, e.apoio ?? ""].join(" "), semente: e.semente })[0].estilo;
+
+export function escolherComposicao(e: EntradaStory, estilo: Estilo = estiloDe(e)): Composicao {
+  const servem = COMPOSICOES.filter((c) => serve(c, e) && (!DO_ESTILO[c] || DO_ESTILO[c] === estilo || c === e.manter));
   const semCobrir = servem.filter((c) => respeitaRosto(c, e));
   // Gente demais para qualquer recorte: a moldura é a que mostra mais e nunca escreve por cima.
   const opcoes: Composicao[] = semCobrir.length ? semCobrir : ["moldura"];
@@ -124,14 +140,16 @@ export function escolherComposicao(e: EntradaStory): Composicao {
   if (!e.frase) return deitada(e.foto) || !opcoes.includes("cheia") ? "moldura" : "cheia";
   const recentes = (e.recentes ?? []).slice(0, 2);
   const novas = opcoes.filter((c) => !recentes.includes(c));
-  const lista = novas.length ? novas : opcoes;
+  const base = novas.length ? novas : opcoes;
+  // O desenho próprio do estilo tem mais chance que os de todo mundo.
+  const proprio = base.filter((c) => DO_ESTILO[c] === estilo);
+  const lista = [...base, ...proprio, ...proprio];
   return lista[Math.floor(sorteio(e.semente)() * lista.length)];
 }
 
 export function comporStory(e: EntradaStory): { slide: Slide; composicao: Composicao } {
-  const composicao = escolherComposicao(e);
-  const texto = [e.frase, e.apoio ?? ""].join(" ");
-  const estilo: Estilo = ordenarEstilos({ nicho: e.nicho, texto, semente: e.semente })[0].estilo;
+  const estilo = estiloDe(e);
+  const composicao = escolherComposicao(e, estilo);
   const parId: ParId = direcaoPadrao({ estilo, motivo: "-", cenas: [], marca: e.cor, fonteCasa: e.fonteCasa, semente: e.semente }).fontes;
   const f = PAR_FONTES[parId];
   const p = paletaDe(estilo, e.cor ?? null, 0);
@@ -140,10 +158,10 @@ export function comporStory(e: EntradaStory): { slide: Slide; composicao: Compos
   const foco = e.foto.foco || e.foto.rosto ? aVista(e.foto) : undefined;
 
   const centro = (b: Caixa) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h });
-  const foto = (b: Caixa, modo: Enquadramento): Layer => ({ id: "", kind: "imagem", mediaId: FOTO_ID, ...centro(b), modo, ...(foco ? { foco } : {}) });
-  const forma = (b: Caixa, fill: string, extra: object = {}): Layer => ({ id: "", kind: "forma", shape: "retangulo", ...centro(b), fill, ...extra });
-  const escrever = (text: string, b: Caixa, fonte: Fonte, color: string, o: { max: number; align?: "left" | "center" } & Omit<TextoEstilo, "familia" | "peso" | "h">): Layer => {
-    const { max, align = "left", ...estiloTexto } = o;
+  const foto = (b: Caixa, modo: Enquadramento, extra: Partial<ImageLayer> = {}): Layer => ({ id: "", kind: "imagem", mediaId: FOTO_ID, ...centro(b), modo, ...(foco ? { foco } : {}), ...extra });
+  const forma = (b: Caixa, fill: string, extra: Partial<ShapeLayer> = {}): Layer => ({ id: "", kind: "forma", shape: "retangulo", ...centro(b), fill, role: "arte", ...extra });
+  const escrever = (text: string, b: Caixa, fonte: Fonte, color: string, o: { max: number; align?: "left" | "center"; sombra?: Sombra } & Omit<TextoEstilo, "familia" | "peso" | "h">): Layer => {
+    const { max, align = "left", sombra, ...estiloTexto } = o;
     // Letra condensada tem acento alto: sem esta folga, o til encosta na linha de cima.
     const folga = !estiloTexto.cartaz && /^(Anton|League Gothic|Oswald)$/.test(fonte.familia) ? { linha: 1.18 } : {};
     return {
@@ -157,22 +175,26 @@ export function comporStory(e: EntradaStory): { slide: Slide; composicao: Compos
       weight: 700,
       color,
       align,
-      estilo: { familia: fonte.familia, peso: fonte.peso, ...(fonte.italico ? { italico: true } : {}), ...(fonte.tracking ? { tracking: fonte.tracking } : {}), ...estiloTexto, ...folga, h: b.h },
+      estilo: { familia: fonte.familia, peso: fonte.peso, ...(fonte.italico ? { italico: true } : {}), ...(fonte.tracking ? { tracking: fonte.tracking } : {}), ...estiloTexto, ...folga, fina: true, h: b.h },
+      ...(sombra ? { sombra } : {}),
+      ...(text === e.frase && destaque ? { realces: destaque } : {}),
     };
   };
+  /** Papel, grão ou nada atrás de tudo, conforme o estilo. */
+  const chao = (cor: string): Layer[] => (estilo === "colagem" || estilo === "revista" ? [forma(TELA_TODA, cor, { textura: "papel", semente: e.semente })] : estilo === "vitrine" ? [forma(TELA_TODA, misturar(cor, "#ffffff", cor === p.fundo ? 0.5 : 0.06), { fill2: cor })] : [forma(TELA_TODA, cor, { textura: "grao", semente: e.semente })]);
   /** Título e apoio empilhados numa caixa, colados em cima ou embaixo. */
-  const bloco = (b: Caixa, cor: string, corApoio: string, o: { max: number; base?: boolean }): Layer[] => {
+  const bloco = (b: Caixa, cor: string, corApoio: string, o: { max: number; base?: boolean; align?: "center"; sombra?: Sombra }): Layer[] => {
     const hApoio = e.apoio ? 0.062 : 0;
-    const vao = e.apoio ? 0.014 : 0;
+    const vao = e.apoio ? 0.02 : 0;
     // Frase curta não enche a caixa: o apoio encosta nela em vez de ficar solto lá embaixo.
-    const linhas = Math.ceil((e.frase.length * LETRA * o.max) / b.w);
-    const alturaUsada = Math.min(b.h - hApoio - vao, (linhas * 1.18 + 0.12) * o.max * TELA);
-    const titulo = o.base || !e.apoio ? { ...b, h: b.h - hApoio - vao } : { ...b, h: alturaUsada };
+    const usada = alturaDaFrase(e.frase, b.w, { fonte: f.titulo, K: TELA, max: o.max, teto: b.h - hApoio - vao }).h;
+    const titulo = o.base || !e.apoio ? { ...b, h: b.h - hApoio - vao } : { ...b, h: usada };
     return [
-      escrever(e.frase, titulo, f.titulo, cor, { max: o.max, linha: 1, ancora: o.base ? "base" : "topo" }),
-      ...(e.apoio ? [escrever(e.apoio, { ...b, y: titulo.y + titulo.h + vao, h: hApoio }, f.corpo, corApoio, { max: 0.04, linha: 1.22, ancora: "topo" })] : []),
+      escrever(e.frase, titulo, f.titulo, cor, { max: o.max, linha: 1, ancora: o.base ? "base" : "topo", align: o.align, sombra: o.sombra }),
+      ...(e.apoio ? [escrever(e.apoio, { ...b, y: titulo.y + titulo.h + vao, h: hApoio }, f.corpo, corApoio, { max: 0.046, linha: 1.22, ancora: "topo", align: o.align })] : []),
     ];
   };
+  const [destaque] = e.frase ? destacarFrases([{ texto: e.frase, papel: "capa", foto: composicao === "cheia", cartaz: composicao === "cartaz" }], { estilo, semente: e.semente, temEnfase: Boolean(letraDoRealce(f)) }) : [];
   const desenhar: Record<Composicao, () => { bg: string; layers: Layer[] }> = {
     // Foto na tela toda; a frase entra na faixa com menos assunto.
     cheia: () => {
@@ -197,8 +219,9 @@ export function comporStory(e: EntradaStory): { slide: Slide; composicao: Compos
       return {
         bg: p.fundo,
         layers: [
+          ...chao(p.fundo),
           foto(caixa, "inteiro"),
-          ...(e.frase ? [forma({ x: M, y, w: 0.12, h: 0.004 }, p.destaque), ...bloco({ x: M, y: y + 0.018, w: 1 - 2 * M, h: texto - 0.046 }, p.tinta, p.tinta, { max: 0.115 })] : []),
+          ...(e.frase ? [forma({ x: M, y, w: 0.12, h: 0.004 }, p.destaque), ...bloco({ x: M, y: y + 0.018, w: 1 - 2 * M, h: texto - 0.046 }, p.tinta, p.tinta, { max: 0.14 })] : []),
         ],
       };
     },
@@ -206,6 +229,7 @@ export function comporStory(e: EntradaStory): { slide: Slide; composicao: Compos
     cor: () => ({
       bg: p.fundo2,
       layers: [
+        ...chao(p.fundo2),
         ...bloco({ x: M, y: top + 0.01, w: 1 - 2 * M, h: 0.27 }, p.tinta2, p.tinta2, { max: 0.15, base: true }),
         foto(JANELAS.cor(e, lado), "medio"),
       ],
@@ -215,19 +239,67 @@ export function comporStory(e: EntradaStory): { slide: Slide; composicao: Compos
       bg: p.fundo,
       layers: [
         foto(JANELAS.papel(), "medio"),
-        forma({ x: lado ? 0 : 0.1, y: 0.535, w: 0.9, h: 0.08 }, p.fundo),
-        ...bloco({ x: lado ? M : 0.1 + M * 0.75, y: 0.568, w: 1 - M - (lado ? M : 0.1 + M * 0.75), h: bottom - 0.568 }, p.tinta, p.tinta, { max: 0.12 }),
+        ...(estilo === "colagem"
+          ? [forma({ x: -0.04, y: 0.535, w: 1.08, h: 0.5 }, p.fundo, { shape: "rasgado", textura: "papel", semente: e.semente, sombra: { ...POUSO, y: -0.006 } })]
+          : [forma({ x: lado ? 0 : 0.1, y: 0.535, w: 0.9, h: 0.08 }, p.fundo)]),
+        ...bloco({ x: lado ? M : 0.1 + M * 0.75, y: 0.568, w: (lado ? 0.87 : 1 - M) - (lado ? M : 0.1 + M * 0.75), h: bottom - 0.568 }, p.tinta, p.tinta, { max: 0.16 }),
       ],
     }),
     // Letra de cartaz: cada linha cresce até a margem.
     cartaz: () => ({
       bg: p.fundo2,
       layers: [
+        ...chao(p.fundo2),
         foto(JANELAS.cartaz(), "medio"),
         escrever(e.frase, { x: M * 0.85, y: top + 0.005, w: 1 - M * 1.7, h: e.apoio ? 0.235 : 0.295 }, f.titulo, p.tinta2, { max: 0.34, linha: 1, alta: true, cartaz: true, ancora: "base" }),
         ...(e.apoio ? [escrever(e.apoio, { x: M, y: 0.392, w: 1 - 2 * M, h: 0.05 }, f.corpo, p.tinta2, { max: 0.042, linha: 1.2, ancora: "meio" })] : []),
       ],
     }),
+    // Foto revelada presa com fita, a frase embaixo.
+    polaroide: () => {
+      const b = JANELAS.polaroide(e);
+      const g = lado ? 2 : 358;
+      const y = b.y + b.h + 0.075;
+      return {
+        bg: p.fundo,
+        layers: [
+          ...chao(p.fundo),
+          forma({ x: b.x - 0.04, y: b.y - 0.022, w: b.w + 0.08, h: b.h + 0.08 }, "#fffdf7", { rotation: g, sombra: POUSO }),
+          foto(b, "inteiro", { rotation: g }),
+          forma({ x: 0.34, y: b.y - 0.045, w: 0.32, h: 0.04 }, fitaCor(p), { shape: "fita", rotation: lado ? 357 : 4, opacity: 0.92, semente: e.semente }),
+          ...bloco({ x: M, y, w: 1 - 2 * M, h: bottom - y }, p.tinta, p.tinta, { max: 0.13, align: "center" }),
+        ],
+      };
+    },
+    // Palco em arco subindo da base da tela.
+    arco: () => {
+      const b = JANELAS.arco();
+      return {
+        bg: p.fundo,
+        layers: [
+          forma(TELA_TODA, misturar(p.fundo, "#ffffff", 0.55), { fill2: misturar(p.fundo, p.fundo2, 0.22) }),
+          ...bloco({ x: M, y: top + 0.01, w: 1 - 2 * M, h: 0.265 }, p.tinta, p.tinta, { max: 0.145, align: "center" }),
+          forma({ x: b.x - 0.045, y: b.y - 0.045 * TELA, w: b.w + 0.09, h: b.h + 0.1 }, p.fundo2, { shape: "arco" }),
+          foto(b, "medio", { forma: "arco" }),
+        ],
+      };
+    },
+    // Letreiro pintado: raios, foto em beirada de bolacha e letra com sombra dura.
+    rotulo: () => {
+      const b = JANELAS.rotulo();
+      const aro = (n: number, cor: string) => forma({ x: b.x - n, y: b.y - n * TELA, w: b.w + n * 2, h: b.h + n * 2 * TELA }, cor, { shape: "flor", semente: e.semente });
+      return {
+        bg: p.fundo2,
+        layers: [
+          forma({ x: -0.6, y: b.y + b.h / 2 - 1.1 * TELA, w: 2.2, h: 2.2 * TELA }, misturar(p.fundo2, p.tinta2, 0.12), { shape: "raios", semente: e.semente }),
+          forma(TELA_TODA, p.fundo2, { textura: "grao", opacity: 0.05, semente: e.semente }),
+          aro(0.055, segundaCor(p)),
+          aro(0.035, p.fundo),
+          foto(b, "medio", { forma: "flor", semente: e.semente }),
+          ...bloco({ x: M, y: top + 0.005, w: 1 - 2 * M, h: 0.255 }, p.tinta2, p.tinta2, { max: 0.15, align: "center", sombra: { x: 0.008, y: 0.005, cor: sombraPintada(p) } }),
+        ],
+      };
+    },
   };
   const { bg, layers } = desenhar[composicao]();
   return {

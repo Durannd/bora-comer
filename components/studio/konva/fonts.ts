@@ -3,6 +3,9 @@
 import { lookFace, type SlideLook } from "@/convex/lib/looks";
 import type { Slide, TextLayer } from "@/convex/lib/slides";
 import { LOOK_FAMILIES, lookFontsReady } from "../looks/fonts";
+import { PAR_FONTES } from "@/convex/lib/arte";
+import { loadFont as loadInstrument } from "@remotion/google-fonts/InstrumentSerif";
+import { loadFont as loadYellowtail } from "@remotion/google-fonts/Yellowtail";
 import { garantir } from "../reel/direcao/fontes";
 import { brandFamily, ensureBrandFonts } from "../brand/fonts";
 
@@ -36,6 +39,16 @@ export function familyOf(fonts: BrandFonts, layer: Pick<TextLayer, "font" | "rol
   return face === "display" ? fonts.display : face === "sans" ? fonts.sans : LOOK_FAMILIES[face];
 }
 
+/** Letra extra da palavra em destaque: só baixa quando um slide usa. */
+const LETRA_EXTRA: Record<string, () => { waitUntilDone: () => Promise<unknown> }> = {
+  "Instrument Serif": () => loadInstrument("italic", { weights: ["400"], subsets: ["latin", "latin-ext"] }),
+  Yellowtail: () => loadYellowtail("normal", { weights: ["400"], subsets: ["latin"] }),
+};
+const extraDo = (s: Slide) => {
+  const familia = s.arte && PAR_FONTES[s.arte.par].realce?.familia;
+  return familia && s.layers.some((l) => l.kind === "texto" && l.realces?.some((r) => r.modo === "enfase")) ? LETRA_EXTRA[familia]?.().waitUntilDone().catch(() => undefined) : undefined;
+};
+
 /** Espera as fontes (e os pesos) que os textos dos slides usam. Nunca rejeita: na pior hipótese usa o fallback. */
 export async function loadSlideFonts(slides: Slide[], fonts = brandFonts()): Promise<void> {
   if (typeof document === "undefined" || !document.fonts) return;
@@ -44,6 +57,7 @@ export async function loadSlideFonts(slides: Slide[], fonts = brandFonts()): Pro
     for (const l of s.layers) if (l.kind === "texto" && l.text.trim()) wanted.add(`${l.weight} 40px ${familyOf(themedFonts(fonts, s.theme), l, s.look)}`);
   if (slides.some((s) => s.look && !s.arte)) await lookFontsReady();
   await Promise.all(slides.map((s) => (s.arte ? garantir(s.arte.par) : undefined)));
+  await Promise.all(slides.map(extraDo));
   await Promise.all(slides.map((s) => ensureBrandFonts(s.theme?.fonts)));
   await Promise.all([...wanted].map((font) => document.fonts.load(font).catch(() => undefined)));
   await document.fonts.ready;

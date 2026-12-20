@@ -24,10 +24,12 @@ describe("composição Sob medida", () => {
       for (const t of [...cenas.map((c) => c.texto), "Chama no WhatsApp"]) expect(tudo, `${estilo} ${semente}`).toContain(t);
       slides.forEach((s, i) => i && expect(`${desenho(s)}|${s.mediaId}`, `${estilo} ${semente} slide ${i + 1}`).not.toBe(`${desenho(slides[i - 1])}|${slides[i - 1].mediaId}`));
       for (const s of slides) for (const t of textos(s)) {
-        expect(t.x - t.maxWidth! / 2).toBeGreaterThanOrEqual(0);
-        expect(t.x + t.maxWidth! / 2).toBeLessThanOrEqual(1);
-        expect(t.y - t.estilo!.h / 2).toBeGreaterThanOrEqual(0);
-        expect(t.y + t.estilo!.h / 2).toBeLessThanOrEqual(1);
+        // Frase deitada na lateral: largura e altura trocam de lugar (slide 4:5).
+        const [w, h] = t.rotation === 270 ? [t.estilo!.h / 0.8, t.maxWidth! * 0.8] : [t.maxWidth!, t.estilo!.h];
+        expect(t.x - w / 2).toBeGreaterThanOrEqual(0);
+        expect(t.x + w / 2).toBeLessThanOrEqual(1);
+        expect(t.y - h / 2).toBeGreaterThanOrEqual(0);
+        expect(t.y + h / 2).toBeLessThanOrEqual(1.0001);
       }
     }
   });

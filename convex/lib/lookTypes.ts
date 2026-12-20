@@ -72,6 +72,8 @@ export const postLookValidator = v.object({
       semente: v.number(),
       cor: v.optional(v.string()),
       handle: v.optional(v.string()),
+      /** Palavras que quem escreveu quer em destaque na arte. */
+      destaques: v.optional(v.array(v.string())),
       focos: v.optional(v.record(v.string(), v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() }))),
       pertos: v.optional(v.record(v.string(), v.object({ x: v.number(), y: v.number() }))),
     }),

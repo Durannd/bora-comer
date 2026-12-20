@@ -1,0 +1,136 @@
+// Destaque de palavra: qual palavra, de que jeito, com que cor, e o que o dono pede em palavras.
+import { describe, expect, it } from "vitest";
+import { quebrar } from "../components/studio/konva/letras";
+import { comporArte, MIOLOS } from "../convex/lib/arte";
+import { corDoNome, destacarFrases, fundoDoTexto, palavraForte, resolverRealce, trechoPedido } from "../convex/lib/destaque";
+import { ESTILOS, razao } from "../convex/lib/direcao";
+import { applyPostEdit, type EditablePost } from "../convex/lib/postEdit";
+import { restyleSlides } from "../convex/lib/looks";
+import { normalizeSlides, textLayer, validateSlides, type Slide, type TextLayer } from "../convex/lib/slides";
+import { tocarPalavra } from "../convex/lib/visual";
+
+const principal = (s: Slide) => s.layers.find((l): l is TextLayer => l.kind === "texto" && ["titulo", "corpo", "cta"].includes(l.role ?? ""))!;
+const cenas = ["O smash que estala na chapa", "Queijo derretido de verdade", "Combo por R$ 39,90", "Feito na hora"].map((texto, i) => ({ mediaId: `m${i}`, texto, foco: { x: 0.3, y: 0.3, w: 0.4, h: 0.35 } }));
+const arte = (extra: object = {}) => comporArte({ estilo: "revista", cenas, cta: "Peça pelo WhatsApp", marca: "Tina", cor: "#c2410c", semente: 7, ...extra });
+
+describe("qual palavra destacar", () => {
+  it.each([
+    ["Combo completo por R$ 39,90", "R$ 39,90", "preco"],
+    ["Costela desfiada por 12 horas", "12 horas", "numero"],
+    ["Peça pelo WhatsApp", "WhatsApp", "palavra"],
+    ["O smash que estala na chapa", "na chapa", "palavra"],
+  ])("%s → %s", (frase, trecho, tipo) => expect(palavraForte(frase)).toMatchObject({ trecho, tipo }));
+  it("locução com complemento não é locução, e uma palavra só não tem destaque", () => {
+    expect(palavraForte("Peça para cortar na hora de buscar")?.trecho).not.toBe("na hora");
+    expect(palavraForte("Batata")).toBeUndefined();
+  });
+  it("o destaque sugerido vale quando está na frase; o preço vem antes; nem todo slide tem", () => {
+    const frases = ["Um lugar tranquilo", "Mesa grande para todos", "Cadeiras de madeira clara", "Leve dois por R$ 20"].map((texto, i) => ({ texto, papel: i ? ("miolo" as const) : ("capa" as const) }));
+    const r = destacarFrases(frases, { estilo: "revista", semente: 2, pedidos: ["tranquilo", "pizza", "dois"], temEnfase: true });
+    expect(r[0]![0].trecho).toBe("tranquilo");
+    expect(r[3]![0].trecho).toBe("R$ 20");
+    expect(r.some((x) => !x?.length)).toBe(true);
+  });
+});
+
+describe("cor do destaque sempre se lê", () => {
+  const fundos = ["#f8f3ea", "#c2410c", "#14100d", "#f2c230", "#1d4ed8", "#e0628f", "#ffffff"];
+  it.each(["cor", "marca", "placa", "enfase", "contorno", "sublinha"] as const)("modo %s, com e sem cor pedida", (modo) => {
+    for (const fundo of fundos)
+      for (const marca of fundos)
+        for (const cor of [undefined, "#ffd21f", "#ffffff", "#14100d", "#1f5fd0"]) {
+          const tinta = razao("#ffffff", fundo) > 4.5 ? "#ffffff" : "#14100d";
+          const p = resolverRealce({ trecho: "x", modo, ...(cor ? { cor } : {}) }, { fundo, tinta, marca });
+          const atras = p.modo === "marca" || p.modo === "placa" ? p.cor : fundo;
+          expect(razao(p.letra, atras), `${modo} ${fundo} ${marca} ${cor}`).toBeGreaterThanOrEqual(3.3);
+        }
+  });
+  it("amarelo pedido no papel claro vira marca-texto amarelo, não lama", () => {
+    expect(resolverRealce({ trecho: "x", modo: "cor", cor: "#ffd21f" }, { fundo: "#f8f3ea", tinta: "#14100d" })).toMatchObject({ modo: "marca", cor: "#ffd21f" });
+  });
+});
+
+describe("quebra de linha", () => {
+  it("não separa o preço nem deixa palavra curta sozinha no fim", () => {
+    const ps = "Combo completo por R$ 39,90".split(" ");
+    const { linhas } = quebrar(ps, ps.map((p) => p.length * 10), 5, 2);
+    expect(linhas.map((l) => l.map((i) => ps[i]).join(" "))).toContain("por R$ 39,90");
+    const qs = "A mesa do domingo é aqui".split(" ");
+    expect(quebrar(qs, qs.map((p) => p.length * 10), 5, 2).linhas.at(-1)!.length).toBeGreaterThan(1);
+  });
+});
+
+describe("composições novas", () => {
+  it("todo estilo, muitas sementes: slide válido depois de gravar, e texto principal sem mudar", () => {
+    for (const estilo of ESTILOS)
+      for (const tom of [undefined, "claro", "escuro", "vivo"] as const)
+        for (let semente = 0; semente < 12; semente++) {
+          const slides = normalizeSlides(arte({ estilo, semente, tom, escala: semente % 3 ? 1 : 1.5 }));
+          expect(validateSlides(slides)).toBeNull();
+          expect(slides.map((s) => principal(s).text)).toEqual([...cenas.map((c) => c.texto), "Peça pelo WhatsApp"]);
+        }
+  });
+  it("a letra se lê sobre o fundo chapado em qualquer tom pedido", () => {
+    for (const estilo of ESTILOS)
+      for (const tom of ["claro", "escuro", "vivo"] as const)
+        for (const cor of ["#c2410c", "#f2c230", "#14100d", "#ffffff", "#1d4ed8"])
+          for (const s of arte({ estilo, tom, cor })) {
+            const l = principal(s);
+            const { cor: fundo, foto } = fundoDoTexto(s, l);
+            if (!foto) expect(razao(l.color, fundo), `${estilo} ${tom} ${cor}`).toBeGreaterThanOrEqual(3);
+          }
+  });
+  it("há desenho de sobra para os estilos não se repetirem", () => expect(new Set(MIOLOS).size).toBeGreaterThan(15));
+});
+
+describe("o que o dono pede em palavras", () => {
+  const post = (slides?: Slide[]): EditablePost => ({
+    format: "carrossel", title: "Combo", hook: cenas[0].texto, caption: "", hashtags: [], cta: { channel: "whatsapp", text: "Peça pelo WhatsApp" }, aspect: "4:5",
+    takes: cenas.map((c) => ({ mediaId: c.mediaId, start: 0, end: 2, overlay: c.texto })), slides,
+  });
+  const ok = (r: ReturnType<typeof applyPostEdit>) => {
+    if ("erro" in r) throw new Error(r.erro);
+    return r;
+  };
+  const daRevista = () => restyleSlides(arte().map((s) => s), "autoral", { aspect: "4:5", brand: "Tina" });
+
+  it("“o preço” e cor pelo nome", () => {
+    expect(trechoPedido("o preço", "Combo por R$ 39,90")).toBe("R$ 39,90");
+    expect(corDoNome("azul claro")).toBe("#6cb8f0");
+    expect(corDoNome("furta-cor")).toBeUndefined();
+  });
+  it("destaca a palavra onde ela está, sem dizer o slide", () => {
+    const r = ok(applyPostEdit(post(daRevista()), { destacar: "queijo", destaque_cor: "amarelo" }));
+    expect(principal(r.patch.slides![1])).toMatchObject({ realcesDoDono: true, realces: [{ trecho: "queijo", modo: "cor", cor: "#ffd21f" }] });
+    expect(r.changes[0]).toContain("Slide 2");
+    expect(applyPostEdit(post(daRevista()), { destacar: "pizza" })).toHaveProperty("erro");
+  });
+  it("o destaque do dono fica quando o visual muda; o tirado não volta", () => {
+    const marcado = ok(applyPostEdit(post(daRevista()), { destacar: "queijo", destaque_cor: "amarelo" })).patch.slides!;
+    const claro = ok(applyPostEdit(post(marcado), { aparencia: "fundo_claro" })).patch.slides!;
+    expect(principal(claro[1]).realces).toEqual([{ trecho: "queijo", modo: "cor", cor: "#ffd21f" }]);
+    expect(claro[0].arte?.tom).toBe("claro");
+    const limpo = ok(applyPostEdit(post(claro), { tirar_destaque: true })).patch.slides!;
+    const maior = ok(applyPostEdit(post(limpo), { aparencia: "letra_maior" })).patch.slides!;
+    expect(maior.every((s) => s.layers.every((l) => l.kind !== "texto" || !l.realces?.length))).toBe(true);
+    expect(maior[0].arte).toMatchObject({ tom: "claro", escala: 1.16 });
+    expect(ok(applyPostEdit(post(maior), { aparencia: "cores_da_casa" })).patch.slides![0].arte?.tom).toBeUndefined();
+  });
+  it("trocar o texto passa o destaque automático para a palavra que importa na frase nova", () => {
+    const base = daRevista();
+    const r = ok(applyPostEdit(post(base), { onde: "3", texto: "Agora por R$ 29,90" }));
+    expect(principal(r.patch.slides![2]).realces?.[0].trecho).toBe("R$ 29,90");
+  });
+  it("letra maior também no estilo simples; no Reel explica", () => {
+    const simples: Slide[] = [{ mediaId: "m0", layers: [textLayer("Oi gente", { size: 0.08, role: "titulo" }, "a")] }];
+    expect((ok(applyPostEdit(post(simples), { aparencia: "letra_maior" })).patch.slides![0].layers[0] as TextLayer).size).toBeCloseTo(0.093);
+    expect(applyPostEdit({ ...post(), format: "reel" }, { destacar: "smash" })).toHaveProperty("erro");
+  });
+  it("editor: tocar em palavras vizinhas junta num destaque só; tocar de novo desliga", () => {
+    const l = textLayer("Queijo derretido de verdade hoje", {}, "a");
+    const um = tocarPalavra(l, 0) as TextLayer;
+    const dois = tocarPalavra(um, 1) as TextLayer;
+    expect(dois.realces).toEqual([{ trecho: "Queijo derretido", modo: "cor" }]);
+    expect((tocarPalavra(tocarPalavra(dois, 0) as TextLayer, 1) as TextLayer).realces).toBeUndefined();
+  });
+});

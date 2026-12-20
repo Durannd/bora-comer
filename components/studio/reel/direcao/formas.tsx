@@ -76,19 +76,30 @@ export function riscoDe(w: number, h: number, semente: number): string {
   return r() > 0.45 && w > 160 ? `${ida} C ${n1(w * 0.8)} ${n1(y + h * 0.25)}, ${n1(w * 0.5)} ${n1(y + h * 0.3)}, ${n1(w * 0.28)} ${n1(y + h * 0.55)}` : ida;
 }
 
-/** Volta à mão que passa um pouco do começo. */
-export function voltaDe(w: number, h: number, semente: number): string {
+/**
+ * Volta à mão em torno de uma caixa de letras `w` x `h`: passa SEMPRE por fora dela. É um oval de cantos cheios: a
+ * elipse pura cortaria a primeira e a última letra. Devolve os pontos da linha, com a origem no canto da caixa.
+ */
+export function pontosDaVolta(w: number, h: number, fx: number, fy: number, semente: number): Array<[number, number]> {
   const r = sorteio(semente);
-  const [cx, cy, rx, ry] = [w / 2, h / 2, w / 2, h / 2];
+  const [a, b] = [w / 2 + fx, h / 2 + fy];
+  let n = 2;
+  while (n < 9 && Math.pow(w / 2 / a, n) + Math.pow(h / 2 / b, n) > 0.8) n += 0.25;
+  const inicio = -2.3 - r() * 0.35;
+  const torto = (r() - 0.5) * 0.05;
   const pts: Array<[number, number]> = [];
-  const inicio = -2.5 - r() * 0.3;
-  const passos = 26;
-  for (let i = 0; i <= passos; i++) {
-    const t = i / passos;
-    const a = inicio + t * (Math.PI * 2 + 0.55);
-    const k = 0.95 + t * 0.1 + Math.sin(a * 2 + r() * 0.15) * 0.018;
-    pts.push([cx + Math.cos(a) * rx * k, cy + Math.sin(a) * ry * k]);
+  for (let i = 0; i <= 60; i++) {
+    const t = i / 60;
+    const g = inicio + t * (Math.PI * 2 + 0.42);
+    const [c, s] = [Math.cos(g), Math.sin(g)];
+    // A volta abre enquanto anda: a ponta termina por fora de onde começou.
+    const k = (1 + t * 0.07) / Math.pow(Math.pow(Math.abs(c), n) + Math.pow(Math.abs(s), n), 1 / n);
+    pts.push([w / 2 + c * a * k, h / 2 + s * b * k + c * a * torto * 0.3]);
   }
+  return pts;
+}
+export function voltaDe(w: number, h: number, fx: number, fy: number, semente: number): string {
+  const pts = pontosDaVolta(w, h, fx, fy, semente);
   let d = `M ${n1(pts[0][0])} ${n1(pts[0][1])}`;
   for (let i = 1; i < pts.length - 1; i++) d += ` Q ${n1(pts[i][0])} ${n1(pts[i][1])} ${n1((pts[i][0] + pts[i + 1][0]) / 2)} ${n1((pts[i][1] + pts[i + 1][1]) / 2)}`;
   return d;

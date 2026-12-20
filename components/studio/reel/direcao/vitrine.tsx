@@ -3,7 +3,8 @@
 import type { ReactNode } from "react";
 import { AbsoluteFill, useCurrentFrame } from "remotion";
 import { AREA, faixaLivre, misturar, razao } from "../../../../convex/lib/direcao";
-import { Foto, SAI, trecho, useAssunto, usePalco, VAIVEM, type Caixa } from "./base";
+import { Foto, meioDaCena, MOLA, SAI, trecho, useArranque, useAssunto, usePalco, useTapaRosto, useTempo, VAIVEM, type Caixa } from "./base";
+import { tomDaCena, tonsDe } from "./cores";
 import { COL, COL_BAIXO, Qr, TELA, type Sistema } from "./comum";
 import { Rotulo, Texto, useAltura } from "./texto";
 
@@ -34,10 +35,13 @@ function Janela({ caixa, raio, children, t = 0, luz = 16 }: { caixa: Caixa; raio
   const { d } = usePalco();
   const frame = useCurrentFrame();
   const e = trecho(frame, t, t + 22, SAI);
-  const f = trecho(frame, luz, luz + 26, VAIVEM);
+  const t2 = meioDaCena(useTempo(), d.batida) + 10;
+  // A luz passa na entrada e volta no segundo tempo da cena.
+  const f = frame >= t2 ? trecho(frame, t2, t2 + 30, VAIVEM) : trecho(frame, luz, luz + 26, VAIVEM);
+  const arranca = useArranque();
   const alcance = caixa.w + caixa.h * 0.5 + 400;
   return (
-    <div style={{ position: "absolute", left: caixa.x, top: caixa.y, width: caixa.w, height: caixa.h, borderRadius: raio, overflow: "hidden", transform: `translateY(${(1 - e) * 150}px) scale(${0.9 + 0.1 * e})`, transformOrigin: "50% 100%" }}>
+    <div style={{ position: "absolute", left: caixa.x, top: caixa.y, width: caixa.w, height: caixa.h, borderRadius: raio, overflow: "hidden", transform: `translateY(${(1 - e) * 150 + arranca * 70}px) scale(${0.9 + 0.1 * e + arranca * 0.07})`, transformOrigin: "50% 100%" }}>
       {children}
       {d.efeitos !== "calmo" && f > 0 && f < 1 && (
         <div style={{ position: "absolute", left: -caixa.h * 0.25 - 300 + alcance * f, top: -caixa.h * 0.1, width: 220, height: caixa.h * 1.2, transform: "rotate(16deg)", background: "linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.42) 50%, rgba(255,255,255,0) 100%)" }} />
@@ -48,6 +52,20 @@ function Janela({ caixa, raio, children, t = 0, luz = 16 }: { caixa: Caixa; raio
 
 /** Sombra no chão, embaixo do palco. */
 const Sombra = ({ y, w }: { y: number; w: number }) => <div style={{ position: "absolute", left: 540 - w / 2, top: y - 34, width: w, height: 68, background: "radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0.32) 0%, rgba(0,0,0,0) 70%)" }} />;
+
+/** Disco de cor atrás do palco: a segunda cor da cena, no plano mais fundo. */
+function Disco({ x, y, r, cor, frames }: { x: number; y: number; r: number; cor: string; frames: number }) {
+  const frame = useCurrentFrame();
+  const arranca = useArranque();
+  const { d } = usePalco();
+  const e = useTempo()?.abertura ? 1 : trecho(frame, 0, 24);
+  const R = r * (0.75 + 0.25 * e) * (1 - arranca * 0.12) * (d.efeitos === "calmo" ? 1 : 1 + (0.14 * Math.max(0, frame)) / Math.max(1, frames));
+  return (
+    <Plano k={-0.8} frames={frames}>
+      <div style={{ position: "absolute", left: x - R, top: y - R, width: R * 2, height: R * 2, borderRadius: "50%", background: cor }} />
+    </Plano>
+  );
+}
 
 const Cabeca = ({ cor, y = AREA.topo }: { cor: string; y?: number }) => {
   const { marca, par } = usePalco();
@@ -72,22 +90,21 @@ export const Vitrine: Sistema = {
   Abertura({ texto, take, cena, frames, voz }) {
     const { d, par } = usePalco();
     const p = d.paleta;
+    const tons = tonsDe(p);
     const cor = d.abertura === 1;
-    const [fundo, tinta] = cor ? [p.fundo2, p.tinta2] : [p.fundo, p.tinta];
+    const tom = cor ? tons.casa : tons.claro;
     const h = useAltura(texto, par.titulo, { w: COL, h: 420 }, { max: 176, min: 76, linha: 0.98 });
     const topo = AREA.topo + Math.round(h) + 70;
     return (
-      <Estudio cor={fundo} chao={1500}>
-        <Plano k={0.5} frames={frames}>
-          <div style={{ position: "absolute", left: -160, top: topo + 120, width: 1400, height: 1400, borderRadius: "50%", background: cor ? misturar(p.fundo2, "#ffffff", 0.12) : misturar(p.fundo, p.fundo2, 0.16) }} />
-        </Plano>
+      <Estudio cor={tom.fundo} chao={1500}>
+        <Disco x={540} y={topo + 830} r={680} cor={cor ? tons.apoio.fundo : misturar(p.fundo, p.fundo2, 0.3)} frames={frames} />
         <Plano k={1.3} frames={frames}>
-          <Sombra y={1836} w={960} />
-          <Janela caixa={{ x: 110, y: topo, w: 860, h: 1836 - topo }} raio={ARCO} t={-14} luz={10}>
-            <Foto take={take} caixa={{ x: 0, y: 0, w: 860, h: 1836 - topo }} foco={cena.foco} modo="medio" mov="aproxima" forca={0.1} frames={frames} som={false} />
+          <Sombra y={1900} w={960} />
+          <Janela caixa={{ x: 110, y: topo, w: 860, h: 1900 - topo }} raio={ARCO} t={-14} luz={8}>
+            <Foto take={take} caixa={{ x: 0, y: 0, w: 860, h: 1900 - topo }} foco={cena.foco} modo="medio" mov="aproxima" forca={0.1} frames={frames} som={false} />
           </Janela>
         </Plano>
-        <Texto texto={texto} caixa={{ x: AREA.esq, y: AREA.topo, w: COL, h: h + 6 }} fonte={par.titulo} max={176} min={76} linha={0.98} cor={tinta} fundo={fundo} realce={cor ? undefined : p.destaque} atraso={-8} voz={voz} />
+        <Texto texto={texto} caixa={{ x: AREA.esq, y: AREA.topo, w: COL, h: h + 6 }} fonte={par.titulo} max={176} min={76} linha={0.98} cor={tom.tinta} fundo={tom.fundo} realce={cor ? undefined : p.destaque} atraso={-8} voz={voz} />
       </Estudio>
     );
   },
@@ -96,39 +113,45 @@ export const Vitrine: Sistema = {
     const frame = useCurrentFrame();
     const p = d.paleta;
     const esp = cena.espelho;
+    const img = take.kind === "image";
     const foto = { take, rampa: cena.rampa, foco: cena.foco, frames, from };
-    // Uma cena na cor da casa, outra no claro: o palco muda de luz.
-    const cor = (i + d.abertura) % 2 === 0;
-    const [fundo, tinta] = cor ? [p.fundo2, p.tinta2] : [p.fundo, p.tinta];
+    // O palco troca de luz a cada cena: escuro, claro, apoio e a cor da casa, sem repetir a da abertura.
+    const tom = tomDaCena(d, i);
+    const { fundo, tinta } = tom;
     const assunto = useAssunto(take, TELA, cena.foco, cena.enquadramento);
-    const pe = useAltura(texto, par.titulo, { w: COL_BAIXO, h: 300 }, { max: 150, min: 60, linha: 1 });
-    const topoPe = AREA.base - Math.round(pe);
-    const realce = cor ? undefined : p.destaque;
-    const letra = { texto, fonte: par.titulo, max: 150, min: 60, linha: 1, cor: tinta, fundo, realce, voz };
+    const pe = useAltura(texto, par.titulo, { w: COL_BAIXO - 70, h: 300 }, { max: 150, min: 60, linha: 1 });
+    const h = useAltura(texto, par.titulo, { w: COL, h: 380 }, { max: 180, min: 64, linha: 1 });
+    const letra = { texto, fonte: par.titulo, min: 60, linha: 1, cor: tinta, fundo, realce: fundo === p.fundo ? p.destaque : undefined, voz };
+    const tempo = useTempo();
+    const palco: Caixa = { x: 110, y: AREA.topo + Math.round(h) + 70, w: 860, h: 1900 - AREA.topo - Math.round(h) - 70 };
+    const tapa = useTapaRosto(take, palco, cena.enquadramento);
     if (!texto) return <Foto {...foto} caixa={TELA} modo={cena.enquadramento} mov={cena.movimento} forca={0.1} />;
-    if (cena.layout === "cheia" && faixaLivre(assunto, pe + 120) === "baixo") {
-      // Foto na tela toda e uma bandeja clara que sobe com a frase.
+    if (cena.layout === "cheia" && faixaLivre(assunto, pe + 130) === "baixo") {
+      // Foto na tela toda e um cartão que sobe com a frase.
       const e = trecho(frame, 0, 20);
-      const topo = topoPe - 70;
+      const cartao: Caixa = { x: 36, y: AREA.base - Math.round(pe) - 80, w: COL_BAIXO + 60, h: Math.round(pe) + 110 };
       return (
         <AbsoluteFill style={{ background: fundo }}>
-          <Foto {...foto} caixa={{ x: 0, y: 0, w: 1080, h: topo + 230 }} modo={cena.enquadramento} mov={cena.movimento} forca={0.1} />
-          <div style={{ position: "absolute", left: 0, top: topo + (1 - e) * 160, width: 1080, height: 1920 - topo, background: fundo, borderRadius: "64px 64px 0px 0px" }} />
-          <Texto {...letra} caixa={{ x: AREA.esq, y: topoPe, w: COL_BAIXO, h: pe + 6 }} atraso={10} />
+          <Foto {...foto} caixa={TELA} modo={cena.enquadramento} mov={cena.movimento} forca={0.1} />
+          <AbsoluteFill style={{ transform: `translateY(${(1 - e) * 260}px)`, opacity: Math.min(1, e * 3) }}>
+            <div style={{ position: "absolute", left: cartao.x, top: cartao.y, width: cartao.w, height: cartao.h, background: fundo, borderRadius: 56 }} />
+            <Texto {...letra} max={150} caixa={{ x: AREA.esq + 24, y: cartao.y + 54, w: COL_BAIXO - 70, h: pe + 6 }} atraso={8} />
+          </AbsoluteFill>
         </AbsoluteFill>
       );
     }
     // A abertura já mostrou a 1ª foto no arco: a 1ª cena mostra de perto, na lente.
     const layout = i === 0 && cena.layout === "palco" ? "close" : cena.layout;
     if (layout === "close") {
-      // Lente: o detalhe num círculo enorme que escapa da tela e anda mais rápido que a letra.
-      const D = 1180;
-      const x = esp ? -330 : 230;
+      // Lente: um círculo enorme que escapa da tela. O assunto fica no meio da parte que se vê, não no meio do círculo.
+      const D = 1240;
+      const x = esp ? -330 : 170;
       return (
         <Estudio cor={fundo} chao={1920}>
+          <Disco x={esp ? 1000 : 80} y={1080} r={420} cor={tom.solta} frames={frames} />
           <Plano k={1.8} frames={frames}>
-            <Janela caixa={{ x, y: 700, w: D, h: D }} raio="50%" t={-4}>
-              <Foto {...foto} caixa={{ x: 0, y: 0, w: D, h: D }} modo="close" mov="aproxima" forca={0.14} />
+            <Janela caixa={{ x, y: 690, w: D, h: D }} raio="50%" t={-9}>
+              <Foto {...foto} caixa={{ x: 0, y: 0, w: D, h: D }} modo="medio" mov="aproxima" forca={0.12} desvio={{ x: x + D / 2 - 540 - (esp ? -60 : 60), y: 0 }} />
             </Janela>
           </Plano>
           <Texto {...letra} max={190} caixa={{ x: AREA.esq, y: AREA.topo, w: COL, h: 400 }} atraso={5} ancora="base" />
@@ -136,16 +159,26 @@ export const Vitrine: Sistema = {
       );
     }
     if (layout === "palco" || layout === "cheia") {
-      const base = topoPe - 70;
+      // O produto no arco e, no segundo tempo, uma lente pequena com o detalhe.
+      const R = 430;
+      const lente: Caixa = { x: esp ? 36 : 1044 - R, y: 1400, w: R, h: R };
+      const t2 = meioDaCena(tempo, d.batida) - 6;
+      const abre = trecho(frame, t2, t2 + 16, MOLA);
       return (
-        <Estudio cor={fundo} chao={base - 130}>
+        <Estudio cor={fundo} chao={1560}>
+          <Disco x={540} y={palco.y + 800} r={620} cor={tom.solta} frames={frames} />
           <Plano k={1.3} frames={frames}>
-            <Sombra y={base} w={900} />
-            <Janela caixa={{ x: 130, y: 250, w: 820, h: base - 250 }} raio={ARCO} t={-3}>
-              <Foto {...foto} caixa={{ x: 0, y: 0, w: 820, h: base - 250 }} modo={cena.enquadramento} mov={cena.movimento} forca={0.1} />
+            <Sombra y={1900} w={900} />
+            <Janela caixa={palco} raio={ARCO} t={-9}>
+              <Foto {...foto} caixa={{ x: 0, y: 0, w: palco.w, h: palco.h }} modo={cena.enquadramento} mov={cena.movimento} forca={0.1} />
             </Janela>
           </Plano>
-          <Texto {...letra} caixa={{ x: AREA.esq, y: topoPe, w: COL_BAIXO, h: pe + 6 }} atraso={7} />
+          {img && cena.foco && abre > 0 && !tapa(lente) && (
+            <div style={{ position: "absolute", left: lente.x, top: lente.y, width: R, height: R, borderRadius: "50%", overflow: "hidden", border: `12px solid ${fundo}`, transform: `scale(${abre})` }}>
+              <Foto {...foto} caixa={{ x: 0, y: 0, w: R, h: R }} modo="detalhe" mov="aproxima" som={false} golpe={false} />
+            </div>
+          )}
+          <Texto {...letra} max={180} caixa={{ x: AREA.esq, y: AREA.topo, w: COL, h: h + 6 }} atraso={5} />
         </Estudio>
       );
     }
@@ -155,7 +188,7 @@ export const Vitrine: Sistema = {
         <Cabeca cor={tinta} />
         <Texto {...letra} max={176} caixa={{ x: AREA.esq, y: AREA.topo + 70, w: COL, h: 400 }} atraso={4} />
         <Plano k={1.1} frames={frames}>
-          <Janela caixa={{ x: 40, y: 770, w: 1000, h: 1250 }} raio="72px" t={-3}>
+          <Janela caixa={{ x: 40, y: 770, w: 1000, h: 1250 }} raio="72px" t={-9}>
             <Foto {...foto} caixa={{ x: 0, y: 0, w: 1000, h: 1250 }} modo={cena.enquadramento} mov={cena.movimento} forca={0.1} />
           </Janela>
         </Plano>
@@ -171,6 +204,7 @@ export const Vitrine: Sistema = {
     const e = trecho(frame, 8, 26);
     return (
       <Estudio cor={p.fundo2} chao={1600}>
+        {comFoto && <Disco x={540} y={1720} r={640} cor={tonsDe(p).apoio.fundo} frames={frames} />}
         <Texto texto={cta} caixa={{ x: AREA.esq, y: AREA.topo, w: COL, h: linha - AREA.topo - 40 }} fonte={par.titulo} max={220} min={84} linha={0.96} ancora="base" cor={p.tinta2} fundo={p.fundo2} atraso={1} voz={voz} />
         <div style={{ opacity: e, transform: `translateY(${(1 - e) * 24}px)` }}>
           {logo && <div style={{ position: "absolute", left: AREA.esq, top: linha + 14, borderRadius: 28, overflow: "hidden" }}>{logo}</div>}

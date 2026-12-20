@@ -18,6 +18,8 @@ import {
   ESTILO,
   ESTILOS,
   focoDaDemo,
+  mudoNaDemo,
+  pertoDaDemo,
   lerPedido,
   ordenarEstilos,
   RESPOSTA_IA_GEMINI,
@@ -39,7 +41,7 @@ const estiloValidator = v.union(...ESTILOS.map((e) => v.literal(e)));
 /** O que sai do rascunho, da aprovação ou da agenda ainda pode mudar; publicado ou rejeitado, não. */
 const EDITAVEL: Array<Doc<"posts">["status"]> = ["rascunho", "aprovacao", "agendado"];
 
-type Midia = Pick<Doc<"media">, "_id" | "kind" | "description" | "publicPath" | "foco" | "cores">;
+type Midia = Pick<Doc<"media">, "_id" | "kind" | "description" | "publicPath" | "foco" | "rosto" | "perto" | "cores">;
 type Material = { post: Doc<"posts">; business: Doc<"businesses">; midias: Array<Midia | null>; recentes: Estilo[] };
 
 async function material(ctx: Pick<QueryCtx, "db">, postId: Id<"posts">): Promise<Material | null> {
@@ -50,8 +52,8 @@ async function material(ctx: Pick<QueryCtx, "db">, postId: Id<"posts">): Promise
     post.takes.map(async (t): Promise<Midia | null> => {
       const m = await ctx.db.get(t.mediaId);
       if (!m) return null;
-      const { _id, kind, description, publicPath, foco, cores } = m;
-      return { _id, kind, description, publicPath, foco, cores };
+      const { _id, kind, description, publicPath, foco, rosto, perto, cores } = m;
+      return { _id, kind, description, publicPath, foco, rosto, perto, cores };
     }),
   );
   // Últimos Reels da casa (os na fila também contam): o próximo não repete o estilo deles.
@@ -78,6 +80,10 @@ function entradaDe(m: Material, semente: number, pedido?: string): { base: Omit<
         segundos: t.end - t.start,
         texto: t.overlay,
         foco: m.midias[i]?.foco ?? medidos.get(t.mediaId) ?? focoDaDemo(m.midias[i]?.publicPath),
+        rosto: m.midias[i]?.rosto ?? undefined,
+        perto: m.midias[i]?.perto ?? pertoDaDemo(m.midias[i]?.publicPath),
+        // Só se mexe na velocidade de vídeo que se sabe sem som: fala acelerada fica estranha.
+        mudo: mudoNaDemo(m.midias[i]?.publicPath),
       })),
       // Sem cor da casa, a cor sai do próprio produto.
       marca: corDoPost(m.business.brandKit, marca.brandColor, m.midias.flatMap((x) => x?.cores ?? [])),

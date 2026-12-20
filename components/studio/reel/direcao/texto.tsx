@@ -4,15 +4,17 @@
 import { useMemo, type CSSProperties, type ReactNode } from "react";
 import { useCurrentFrame } from "remotion";
 import { misturar, sementeDe } from "../../../../convex/lib/direcao";
-import { itensDe, type Entrada, type Item } from "../../../../convex/lib/movimento";
+import { itensDe, letrasAVista, numeroEm, type Entrada, type Item } from "../../../../convex/lib/movimento";
 import { palavrasDe, realcePorPalavra, type Realce } from "../../../../convex/lib/realce";
 import { activeWord, wordTimings } from "../../../../convex/lib/reel";
-import { MOLA, naBatida, SAI, trecho, usePalco, useQuadro, useTempo, useVivo, VAIVEM, type Caixa, type Voz } from "./base";
+import { MOLA, naBatida, SAI, trecho, usePalco, useLetraViva, useQuadro, useTempo, useVivo, VAIVEM, type Caixa, type Tempo, type Voz } from "./base";
 import { vestir, type Vestido } from "./cores";
 import { alturas, caber, css, justificar, largura, type Fonte } from "./fontes";
 import { Desenha, estrela, rasgo, riscoDe, voltaDe } from "./formas";
 
 const CRESCE = 1.32;
+/** Na abertura da direção nova a frase já está inteira no quadro 0 (ele vira capa); quem se mexe é o conjunto. */
+const JA = -90;
 /** Quanto veio antes de cada posição: [3, 2, 4] vira [0, 3, 5]. */
 const somaAntes = (xs: number[]) => xs.map((_, i) => xs.slice(0, i).reduce((s, x) => s + x, 0));
 
@@ -45,7 +47,7 @@ function useOutraFonte(fonte: Fonte): Fonte | undefined {
 }
 
 /** Letra e tamanho de cada palavra: ênfase muda a fonte, "maior" muda o corpo. Vale para medir e para desenhar. */
-function useTipos(texto: string, fonte: Fonte, realces: Realce[]) {
+function useTipos(texto: string, fonte: Fonte, realces: Realce[], vestidos: Vestido[]) {
   const outra = useOutraFonte(fonte);
   return useMemo(() => {
     const mapa = realcePorPalavra(palavrasDe(texto), realces);
@@ -55,19 +57,44 @@ function useTipos(texto: string, fonte: Fonte, realces: Realce[]) {
       if (r?.modo === "maior") return { fonte, escala: CRESCE };
       return { fonte, escala: 1 };
     };
-    const especial = mapa.some((n) => n >= 0 && (realces[n].modo === "maior" || (realces[n].modo === "enfase" && outra)));
-    const medir = especial
-      ? (de: number, ps: string[], px: number) => ({
-          w: ps.reduce((s, p, k) => s + largura(p, tipo(de + k).fonte, px * tipo(de + k).escala), 0) + largura(" ", fonte, px) * (ps.length - 1),
-          alto: ps.some((_, k) => tipo(de + k).escala > 1) ? 1 + (CRESCE - 1) * 0.9 : 1,
-        })
+    const medir = realces.length
+      ? (de: number, ps: string[], px: number) => {
+          const f = folgaDe(vestidos, mapa, de, ps.length);
+          return {
+            w: ps.reduce((s, p, k) => s + largura(p, tipo(de + k).fonte, px * tipo(de + k).escala), 0) + largura(" ", fonte, px) * (ps.length - 1) + f.lado * px,
+            alto: (ps.some((_, k) => tipo(de + k).escala > 1) ? 1 + (CRESCE - 1) * 0.9 : 1) + f.ar * 2,
+          };
+        }
       : undefined;
-    return { mapa, tipo, medir, temEnfase: Boolean(outra) };
-  }, [texto, fonte, realces, outra]);
+    const colada = (i: number) => mapa[i] >= 0 && mapa[i] === mapa[i + 1];
+    return { mapa, tipo, medir, colada };
+  }, [texto, fonte, realces, outra, vestidos]);
 }
 
-/** Traço, volta e placa pedem um pouco mais de entrelinha para não encostar na linha vizinha. */
-const respiro = (rs: Realce[]) => (rs.some((r) => r.modo === "sublinha" || r.modo === "circula" || r.modo === "placa" || r.modo === "marca") ? 0.1 : 0);
+/**
+ * Espaço que cada jeito de destacar reserva em volta da palavra, em partes do corpo: `dentro` é da letra ao traço,
+ * `fora` é do traço à palavra vizinha, `cima` é a folga vertical. Nada encosta em nada.
+ */
+const FOLGA: Partial<Record<Vestido["modo"], { dentro: number; fora: number; cima: number }>> = {
+  placa: { dentro: 0.16, fora: 0.05, cima: 0.13 },
+  marca: { dentro: 0.13, fora: 0.04, cima: 0.1 },
+  circula: { dentro: 0.26, fora: 0.08, cima: 0.2 },
+  sublinha: { dentro: 0, fora: 0, cima: 0.1 },
+};
+
+/** Quanto o destaque das palavras [de, de+n) pede a mais na linha: largura e respiro em cima e embaixo. */
+function folgaDe(vestidos: Vestido[], mapa: number[], de: number, n: number) {
+  const aqui = mapa.slice(de, de + n);
+  let [lado, ar] = [0, 0];
+  new Set(aqui).forEach((k) => {
+    const f = k >= 0 ? FOLGA[vestidos[k].modo] : undefined;
+    if (!f) return;
+    // Na ponta da linha não há vizinha: só entra o espaço do próprio traço.
+    lado += (f.dentro + f.fora) * 2 - (aqui[0] === k ? f.fora : 0) - (aqui[n - 1] === k ? f.fora : 0);
+    ar = Math.max(ar, f.cima + 0.04);
+  });
+  return { lado, ar };
+}
 
 // ---------- linha com trechos destacados ----------
 
@@ -98,7 +125,7 @@ type LinhaProps = {
 function Linha({ palavras, de, px, alto, fonte, cor, fundo, vestidos, mapa, tipo, quando, frame, falada, realceFala, estiloDe, conteudo, semente }: LinhaProps) {
   const esp = largura(" ", fonte, px);
   const { d } = usePalco();
-  const palavra = (p: string, i: number) => {
+  const palavra = (p: string, i: number, pintada = 0) => {
     const n = mapa[i] ?? -1;
     const v = vestidos[n];
     const { fonte: f, escala } = tipo(i);
@@ -106,7 +133,7 @@ function Linha({ palavras, de, px, alto, fonte, cor, fundo, vestidos, mapa, tipo
     const e = v ? trecho(frame, quando(n), quando(n) + 7, VAIVEM) : 0;
     const base: CSSProperties = { position: v ? "relative" : undefined, display: "inline-block", ...css(f), fontSize: corpo, lineHeight: `${alto * escala}px`, whiteSpace: "nowrap", color: i === falada && realceFala && !(v && e > 0) ? realceFala : cor };
     if (v) {
-      const troca = v.modo === "marca" || v.modo === "placa" ? trecho(frame, quando(n) + 2, quando(n) + 6, VAIVEM) : e;
+      const troca = v.modo === "marca" || v.modo === "placa" ? pintada : e;
       if (v.modo === "contorno") Object.assign(base, e > 0 ? { color: misturar(cor, fundo, e), WebkitTextStroke: `${Math.max(5, corpo * 0.075) * e}px ${v.letra}`, paintOrder: "stroke fill", textShadow: "none" } : {});
       else if (troca > 0) base.color = misturar(cor, v.letra, troca);
     }
@@ -119,6 +146,9 @@ function Linha({ palavras, de, px, alto, fonte, cor, fundo, vestidos, mapa, tipo
   };
   // Palavras vizinhas do mesmo destaque formam um trecho só: o traço passa por baixo do espaço entre elas.
   const partes: ReactNode[] = [];
+  // Antes de o destaque acontecer a frase está junta, como texto comum; quando ele abre, empurra as vizinhas.
+  let recolhe = 0;
+  const poe = (no: ReactNode, chave: string, antes: number) => partes.push(antes > 0.05 ? <span key={chave} style={{ display: "inline-block", transform: `translateX(${(-antes).toFixed(2)}px)` }}>{no}</span> : no);
   for (let k = 0; k < palavras.length; ) {
     const n = mapa[de + k] ?? -1;
     let fim = k + 1;
@@ -126,7 +156,7 @@ function Linha({ palavras, de, px, alto, fonte, cor, fundo, vestidos, mapa, tipo
     const grupo = palavras.slice(k, fim);
     const v = vestidos[n];
     const cresce = n >= 0 && tipo(de + k).escala === CRESCE;
-    if (!cresce && (!v || v.modo === "cor" || v.modo === "enfase" || v.modo === "contorno" || v.modo === "maior")) grupo.forEach((p, x) => partes.push(palavra(p, de + k + x)));
+    if (!cresce && (!v || v.modo === "cor" || v.modo === "enfase" || v.modo === "contorno" || v.modo === "maior")) grupo.forEach((p, x) => poe(palavra(p, de + k + x), `p${de + k + x}`, recolhe));
     else if (cresce && v.modo !== "placa" && v.modo !== "marca")
       // O trecho cresce inteiro, de uma vez: palavra por palavra abriria buraco entre "R$" e o número.
       partes.push(
@@ -136,16 +166,40 @@ function Linha({ palavras, de, px, alto, fonte, cor, fundo, vestidos, mapa, tipo
       );
     else {
       const w = grupo.reduce((s, p, x) => s + largura(p, tipo(de + k + x).fonte, px * tipo(de + k + x).escala), 0) + esp * (grupo.length - 1);
-      const corpo = px * tipo(de + k).escala;
-      const caixaAlta = alturas("H", fonte, corpo);
-      const pe = caixaAlta.base + (alto * tipo(de + k).escala - corpo) / 2;
+      const { fonte: letra, escala } = tipo(de + k);
+      const corpo = px * escala;
+      const folga = FOLGA[v.modo]!;
+      const caixaAlta = alturas("H", letra, corpo);
+      // Altura de verdade das letras do trecho: acento, "R$", "j" e "p" ficam dentro do desenho.
+      const real = alturas(grupo.join(" "), letra, corpo);
+      const pe = caixaAlta.base + (alto * escala - corpo) / 2;
+      const margem = (ponta: boolean) => (folga.dentro + (ponta ? 0 : folga.fora)) * corpo;
       const giro = v.modo === "placa" ? ({ colagem: -2.2, retro: -2.5, bastidor: 0, cartaz: 0, revista: 0, cinema: 0, vitrine: 0 } as const)[d.estilo] : 0;
       const inicio = quando(n) + (mapa[de + k - 1] === n ? 5 : 0);
-      partes.push(
-        <span key={`t${de + k}`} style={{ position: "relative", display: "inline-flex", gap: esp, alignItems: "baseline", transform: giro ? `rotate(${giro * trecho(frame, inicio, inicio + 8)}deg)` : undefined }}>
-          <Traco v={v} w={w} px={corpo} topo={pe - caixaAlta.cima} pe={pe} e={(dur) => trecho(frame, inicio, inicio + dur, VAIVEM)} semente={semente + de + k} />
-          {grupo.map((p, x) => palavra(p, de + k + x))}
+      const abre = trecho(frame, inicio - 2, inicio + 8, VAIVEM);
+      const esconde = v.modo === "sublinha" ? 0 : 1 - abre;
+      const atras = recolhe + margem(k === 0) * esconde;
+      // A letra troca de cor na borda do bloco que avança: meio a meio no mesmo quadro, nunca cinza nem sem contraste.
+      const bloco = v.modo === "placa" || v.modo === "marca";
+      const passou = bloco ? trecho(frame, inicio, inicio + (v.modo === "placa" ? 8 : 11), VAIVEM) : 1;
+      const borda = passou * (w + folga.dentro * corpo * 2) - folga.dentro * corpo;
+      const sobra = corpo * 0.6;
+      const letras = (pintada: number) => grupo.map((p, x) => palavra(p, de + k + x, pintada));
+      recolhe = atras + margem(fim === palavras.length) * esconde;
+      poe(
+        <span key={`t${de + k}`} style={{ position: "relative", display: "inline-flex", gap: esp, alignItems: "baseline", marginLeft: margem(k === 0), marginRight: margem(fim === palavras.length), transform: giro ? `rotate(${giro * trecho(frame, inicio, inicio + 8)}deg)` : undefined }}>
+          <Traco v={v} w={w} px={corpo} folga={folga} topo={pe - Math.max(caixaAlta.cima, real.cima)} pe={pe} baixo={pe + real.baixo} e={(dur) => trecho(frame, inicio, inicio + dur, VAIVEM)} semente={semente + de + k} />
+          {passou >= 1 || passou <= 0 ? (
+            letras(passou)
+          ) : (
+            <>
+              <span style={{ position: "relative", display: "inline-flex", gap: esp, alignItems: "baseline", clipPath: `inset(${-sobra}px ${-sobra}px ${-sobra}px ${borda}px)` }}>{letras(0)}</span>
+              <span style={{ position: "absolute", left: 0, top: 0, display: "inline-flex", gap: esp, alignItems: "baseline", clipPath: `inset(${-sobra}px ${w - borda}px ${-sobra}px ${-sobra}px)` }}>{letras(1)}</span>
+            </>
+          )}
         </span>,
+        `t${de + k}`,
+        atras,
       );
     }
     k = fim;
@@ -154,61 +208,37 @@ function Linha({ palavras, de, px, alto, fonte, cor, fundo, vestidos, mapa, tipo
 }
 
 /** O desenho atrás (ou em volta) do trecho. */
-function Traco({ v, w, px, topo, pe, e, semente }: { v: Vestido; w: number; px: number; topo: number; pe: number; e: (dur: number) => number; semente: number }) {
-  const cap = pe - topo;
+function Traco({ v, w, px, folga, topo, pe, baixo, e, semente }: { v: Vestido; w: number; px: number; folga: { dentro: number; cima: number }; topo: number; /** Linha de base. */ pe: number; /** Fim da letra que desce. */ baixo: number; e: (dur: number) => number; semente: number }) {
+  const [fx, fy] = [folga.dentro * px, folga.cima * px];
+  const alto = baixo - topo;
   if (v.modo === "placa") {
-    const [fx, fy] = [px * 0.1, px * 0.11];
     const a = e(8);
-    return a > 0 ? <span style={{ position: "absolute", left: -fx, top: topo - fy, width: (w + fx * 2) * a, height: cap + fy * 2, background: v.traco }} /> : null;
+    return a > 0 ? <span style={{ position: "absolute", left: -fx, top: topo - fy, width: (w + fx * 2) * a, height: alto + fy * 2, background: v.traco }} /> : null;
   }
   if (v.modo === "marca") {
-    const [fx, fy] = [px * 0.1, px * 0.08];
-    const [W, H] = [w + fx * 2, cap + fy * 2 + px * 0.06];
+    const [W, H] = [w + fx * 2, alto + fy * 2];
     const a = e(11);
     return a > 0 ? (
       <span style={{ position: "absolute", left: -fx, top: topo - fy, width: W * a, height: H, overflow: "hidden" }}>
-        <span style={{ position: "absolute", left: 0, top: 0, width: W, height: H, background: v.traco, clipPath: rasgo(W, H, semente, px * 0.06, [true, true, true, true]) }} />
+        <span style={{ position: "absolute", left: 0, top: 0, width: W, height: H, background: v.traco, clipPath: rasgo(W, H, semente, px * 0.05, [true, true, true, true]) }} />
       </span>
     ) : null;
   }
-  if (v.modo === "sublinha") return <Desenha d={riscoDe(w, px * 0.3, semente)} e={e(12)} cor={v.traco} px={Math.max(5, px * 0.065)} w={w} h={px * 0.3} x={0} y={pe + px * 0.03} />;
-  const [fx, fy] = [px * 0.14, px * 0.16];
-  return <Desenha d={voltaDe(w + fx * 2, cap + fy * 2, semente)} e={e(17)} cor={v.traco} px={Math.max(5, px * 0.05)} w={w + fx * 2} h={cap + fy * 2} x={-fx} y={topo - fy} />;
+  if (v.modo === "sublinha") return <Desenha d={riscoDe(w, px * 0.22, semente)} e={e(14)} cor={v.traco} px={Math.max(5, px * 0.065)} w={w} h={px * 0.22} x={0} y={Math.max(pe + px * 0.05, baixo - px * 0.02)} />;
+  return <Desenha d={voltaDe(w, alto, fx, fy, semente)} e={e(20)} cor={v.traco} px={Math.max(5, px * 0.05)} w={w} h={alto} x={0} y={topo} />;
 }
 
-/** Algarismo que roda até parar no valor. O resto da palavra fica parado. */
-function Rolando({ p, f, px, alto, e }: { p: string; f: Fonte; px: number; alto: number; e: (k: number) => number }) {
-  let x = 0;
-  let k = 0;
-  const pecas: ReactNode[] = [];
-  [...p].forEach((ch, j) => {
-    const w = largura(p.slice(0, j + 1), f, px) - largura(p.slice(0, j), f, px);
-    if (/\d/.test(ch)) {
-      const passos = 5 + k * 2;
-      const a = e(k++);
-      pecas.push(
-        <span key={j} style={{ position: "absolute", left: x - px * 0.04, top: 0, width: w + px * 0.08, height: alto, overflow: "hidden" }}>
-          <span style={{ position: "absolute", left: 0, top: 0, width: "100%", transform: `translateY(${-(passos * a) * alto}px)` }}>
-            {Array.from({ length: passos + 1 }, (_, n) => (
-              <span key={n} style={{ display: "block", height: alto, lineHeight: `${alto}px`, textAlign: "center" }}>
-                {(Number(ch) - passos + n + 30) % 10}
-              </span>
-            ))}
-          </span>
-        </span>,
-      );
-    } else
-      pecas.push(
-        <span key={j} style={{ position: "absolute", left: x, top: 0 }}>
-          {ch}
-        </span>,
-      );
-    x += w;
-  });
+/** Número que chega com todos os algarismos certos: cada um sobe no seu passo e o valor inteiro bate no lugar. */
+function Numero({ p, f, px, alto, quadro }: { p: string; f: Fonte; px: number; alto: number; quadro: number }) {
+  const { letras, batida } = numeroEm(p, quadro);
   return (
-    <span style={{ position: "relative", display: "inline-block" }}>
+    <span style={{ position: "relative", display: "inline-block", transform: `scale(${1 + 0.16 * batida})`, transformOrigin: "50% 60%" }}>
       <span style={{ opacity: 0 }}>{p}</span>
-      {pecas}
+      {letras.map(({ ch, e }, j) => (
+        <span key={j} style={{ position: "absolute", left: largura(p.slice(0, j), f, px) - px * 0.04, top: 0, width: largura(p.slice(0, j + 1), f, px) - largura(p.slice(0, j), f, px) + px * 0.08, height: alto, overflow: e < 1 ? "hidden" : "visible" }}>
+          <span style={{ position: "absolute", left: px * 0.04, top: 0, transform: `translateY(${(1 - e) * alto}px)` }}>{ch}</span>
+        </span>
+      ))}
     </span>
   );
 }
@@ -250,9 +280,10 @@ function Lista({ itens, fonte, caixa, max, cor, fundo, alta, ancora, atraso, qua
   const y0 = ancora === "topo" ? 0 : ancora === "base" ? caixa.h - H : (caixa.h - H) / 2;
   const m = px * 0.52;
   // Todos os itens chegam até a metade da cena: sobra tempo de ler a lista inteira.
+  const viva = useLetraViva(caixa);
   const passo = Math.min(11, Math.max(5, ((cena?.frames ?? 80) * 0.45) / itens.length));
   return (
-    <div style={{ position: "absolute", left: caixa.x, top: caixa.y + y0, width: caixa.w, height: H }}>
+    <div style={{ position: "absolute", left: caixa.x, top: caixa.y + y0, width: caixa.w, height: H, ...viva }}>
       {itens.map((it, i) => {
         const t0 = quando(it.palavra) ?? Math.max(0, atraso) + i * passo;
         // O primeiro item não espera a batida: cena sem letra parece erro.
@@ -295,6 +326,16 @@ function useLista(texto: string): Item[] | null {
   return useMemo(() => (liga ? itensDe(texto) : null), [liga, texto]);
 }
 
+/**
+ * O destaque é o segundo tempo da cena: a frase entra, é lida, e só então a palavra acende. Com voz, acende
+ * quando é dita.
+ */
+function quandoDestaca(dita: number | undefined, pronto: number, n: number, cena: Tempo | null, batida?: number) {
+  const frames = cena?.frames ?? 90;
+  const t = dita === undefined ? Math.max(pronto + 4, frames * 0.36) + n * 10 : Math.max(dita, pronto - 6, 0);
+  return Math.round(Math.min(naBatida(t, cena?.from ?? 0, batida), Math.max(8, frames * 0.62)));
+}
+
 // ---------- texto corrido ----------
 
 export type TextoProps = {
@@ -323,27 +364,30 @@ export type TextoProps = {
   foto?: boolean;
 };
 
-export function Texto({ texto, caixa, fonte, max, min, linha: linhaBase = 1.04, linhas, cor, realce, alinhar = "esq", ancora = "topo", entrada: pedida = "linha", atraso = 4, voz, tarja, sai, fundo: atras, foto }: TextoProps) {
+export function Texto({ texto, caixa, fonte, max, min, linha: linhaBase = 1.04, linhas, cor, realce, alinhar = "esq", ancora = "topo", entrada: pedida = "linha", atraso: pedido = 4, voz, tarja, sai, fundo: atras, foto }: TextoProps) {
   const { d } = usePalco();
   const p = d.paleta;
   const cena = useTempo();
   const frame = useQuadro();
   const { realces, daCena } = useRealces(texto);
-  const linha = linhaBase + respiro(realces);
+  const atraso = daCena && cena?.abertura ? JA : pedido;
+  const linha = linhaBase;
   const { agora: falada, quando: dita } = useFala(texto, voz);
-  const { mapa, tipo, medir, temEnfase } = useTipos(texto, fonte, realces);
+  const temEnfase = Boolean(useOutraFonte(fonte));
   const lista = useLista(texto);
   const vivo = useVivo();
   const fundo = tarja ?? atras ?? (cor === p.tinta2 && cor !== p.tinta ? p.fundo2 : p.fundo);
   const vestidos = useMemo(() => realces.map((r) => vestir(serveNaLetra(r, fonte), fundo, cor, p, foto, temEnfase)), [realces, fonte, fundo, cor, p, foto, temEnfase]);
+  const { mapa, tipo, medir, colada } = useTipos(texto, fonte, realces, vestidos);
   // Com tarja a frase é corte seco; a tarja já é o efeito.
   const entrada: Entrada = tarja ? "corta" : daCena && cena?.entrada ? cena.entrada : pedida;
   const pad = tarja ? 0.2 : 0;
   const { px, linhas: ls } = useMemo(
-    () => caber(texto, fonte, { w: caixa.w / (1 + (tarja ? 0.06 : 0)) - (tarja ? 24 : 0), h: caixa.h }, { max, min, linha: linha + (tarja ? 0.3 : 0), linhas, medir, cuidada: vivo }),
-    [texto, fonte, caixa.w, caixa.h, max, min, linha, linhas, tarja, medir, vivo],
+    () => caber(texto, fonte, { w: caixa.w / (1 + (tarja ? 0.06 : 0)) - (tarja ? 24 : 0), h: caixa.h }, { max, min, linha: linha + (tarja ? 0.3 : 0), linhas, medir, cuidada: vivo, colada }),
+    [texto, fonte, caixa.w, caixa.h, max, min, linha, linhas, tarja, medir, vivo, colada],
   );
   const semente = useMemo(() => sementeDe(texto) % 9973, [texto]);
+  const viva = useLetraViva(caixa);
   if (!ls.length) return null;
   if (lista) return <Lista itens={lista} fonte={fonte} caixa={caixa} max={Math.min(max, 150)} cor={cor} fundo={fundo} alta={false} ancora={ancora} atraso={atraso} quando={dita} tarja={tarja} />;
   const total = ls.reduce((s, l) => s + l.length, 0);
@@ -355,8 +399,7 @@ export function Texto({ texto, caixa, fonte, max, min, linha: linhaBase = 1.04, 
   const pronto = atraso + chegou[entrada];
   const primeira = realces.map((_, n) => mapa.indexOf(n));
   const quando = (n: number) => {
-    const t = naBatida(Math.max(dita(primeira[n]) ?? pronto + 4 + n * 9, Math.max(0, pronto - 6)), cena?.from ?? 0, d.batida);
-    return Math.round(Math.min(t, Math.max(8, (cena?.frames ?? 999) * 0.62)));
+    return quandoDestaca(dita(primeira[n]), pronto, n, cena, d.batida);
   };
   const numero = daCena && cena?.apoio === "numero";
   const alto = px * linha;
@@ -375,6 +418,7 @@ export function Texto({ texto, caixa, fonte, max, min, linha: linhaBase = 1.04, 
         justifyContent: ancora === "topo" ? "flex-start" : ancora === "base" ? "flex-end" : "center",
         alignItems: alinhar === "esq" ? "flex-start" : alinhar === "dir" ? "flex-end" : "center",
         opacity: sai === undefined ? 1 : 1 - trecho(frame, sai, sai + 8, VAIVEM),
+        ...viva,
       }}
     >
       {ls.map((ps, li) => {
@@ -401,23 +445,26 @@ export function Texto({ texto, caixa, fonte, max, min, linha: linhaBase = 1.04, 
         const conteudo = (p2: string, i: number, f: Fonte, corpo: number): ReactNode => {
           const inicio = antes + deLinha[i - de];
           if (numero && /\d/.test(p2)) {
-            // O número começa a rodar quando a palavra dele chega, nunca antes do resto da frase.
-            const t0 = Math.max(0, atraso + (entrada === "linha" || entrada === "cruza" ? li * 3 : entrada === "letra" ? inicio * porLetra : entrada === "maquina" ? inicio * Math.min(0.9, 24 / letras) : entrada === "carimbo" ? li * 5 : i * 1.5));
-            if (frame < t0 && (entrada === "letra" || entrada === "maquina")) return <span style={{ opacity: 0 }}>{p2}</span>;
-            if (frame < t0 + 30) return <Rolando p={p2} f={f} px={corpo} alto={alto * tipo(i).escala} e={(k) => trecho(frame, t0, t0 + 18 + k * 3)} />;
+            // O número sobe quando a palavra dele chega, nunca antes do resto da frase.
+            const t0 = Math.max(atraso === JA ? JA : 0, atraso + (entrada === "linha" || entrada === "cruza" ? li * 3 : entrada === "letra" ? inicio * porLetra : entrada === "maquina" ? inicio * Math.min(0.9, 24 / letras) : entrada === "carimbo" ? li * 5 : i * 1.5));
+            if (frame < t0 + 24) return <Numero p={p2} f={f} px={corpo} alto={alto * tipo(i).escala} quadro={frame - t0} />;
           }
-          if (entrada === "letra" && frame < pronto + 2) return <Letras p={p2} f={f} px={corpo} e={(j) => trecho(frame, atraso + (inicio + j) * porLetra, atraso + (inicio + j) * porLetra + 13)} />;
+          const numerada = /\d/.test(p2);
+          if (entrada === "letra" && frame < pronto + 2 && !numerada) return <Letras p={p2} f={f} px={corpo} e={(j) => trecho(frame, atraso + (inicio + j) * porLetra, atraso + (inicio + j) * porLetra + 13)} />;
           if (entrada === "maquina" && frame < pronto + 2) {
-            const visiveis = Math.floor((frame - atraso) / Math.min(0.9, 24 / letras)) - inicio;
+            const vistas = letrasAVista(p2, Math.floor((frame - atraso) / Math.min(0.9, 24 / letras)) - inicio);
             return (
               <>
-                {p2.slice(0, Math.max(0, visiveis))}
-                <span style={{ opacity: 0 }}>{p2.slice(Math.max(0, visiveis))}</span>
+                {vistas}
+                <span style={{ opacity: 0 }}>{p2.slice(vistas.length)}</span>
               </>
             );
           }
+          // Entrando letra a letra, o número espera a vez dele e aparece inteiro.
+          if (entrada === "letra" && numerada && frame < atraso + inicio * porLetra) return <span style={{ opacity: 0 }}>{p2}</span>;
           return p2;
         };
+        const ar = folgaDe(vestidos, mapa, de, ps.length).ar * px * linha;
         const dentro = (
           <div
             style={{
@@ -432,13 +479,13 @@ export function Texto({ texto, caixa, fonte, max, min, linha: linhaBase = 1.04, 
         );
         if (tarja)
           return (
-            <div key={li} style={{ background: tarja, padding: `${px * 0.04}px ${px * pad}px ${px * 0.1}px`, marginTop: li ? -1 : 0, opacity: frame >= atraso + li * 3 ? 1 : 0 }}>
+            <div key={li} style={{ background: tarja, paddingLeft: px * pad, paddingRight: px * pad, paddingTop: px * 0.04 + ar, paddingBottom: px * 0.1 + ar, marginTop: li ? -1 : 0, opacity: frame >= atraso + li * 3 ? 1 : 0 }}>
               {dentro}
             </div>
           );
         // Folga em volta da linha: a máscara da entrada nunca corta acento, cedilha nem itálico.
         return (
-          <div key={li} style={{ overflow: e < 1 ? "hidden" : "visible", padding: `${px * 0.2}px ${px * 0.16}px`, margin: `${-px * 0.2}px ${-px * 0.16}px` }}>
+          <div key={li} style={{ overflow: e < 1 ? "hidden" : "visible", padding: `${px * 0.2}px ${px * 0.16}px`, margin: `${ar - px * 0.2}px ${-px * 0.16}px` }}>
             {dentro}
           </div>
         );
@@ -447,26 +494,31 @@ export function Texto({ texto, caixa, fonte, max, min, linha: linhaBase = 1.04, 
   );
 }
 
+const maior = (a: Vestido, b: Vestido) => ((FOLGA[a.modo]?.cima ?? 0) >= (FOLGA[b.modo]?.cima ?? 0) ? a : b);
+
 /** Altura que um texto ocupa na caixa (para o cartão abraçar o texto). */
 export function useAltura(texto: string, fonte: Fonte, caixa: { w: number; h: number }, o: { max: number; min?: number; linha?: number; linhas?: number }) {
   const { max, min, linhas } = o;
   const { realces } = useRealces(texto);
-  const linha = o.linha === undefined ? undefined : o.linha + respiro(realces);
-  const { medir } = useTipos(texto, fonte, realces);
+  const { linha } = o;
+  const { d } = usePalco();
+  // Para medir basta o jeito do destaque; a cor não muda o tamanho. No pior caso ele vira placa.
+  const vestidos = useMemo(() => realces.map((r) => maior(vestir(serveNaLetra(r, fonte), d.paleta.fundo, d.paleta.tinta, d.paleta), vestir(serveNaLetra(r, fonte), d.paleta.fundo2, d.paleta.tinta2, d.paleta))), [realces, fonte, d.paleta]);
+  const { medir, colada } = useTipos(texto, fonte, realces, vestidos);
   const lista = useLista(texto);
   const vivo = useVivo();
   return useMemo(() => {
     if (lista) return corpoDaLista(lista, fonte, caixa, Math.min(max, 150), false) * ALTO_ITEM * lista.length;
-    const r = caber(texto, fonte, caixa, { max, min, linha, linhas, medir, cuidada: vivo });
-    if (!medir) return r.linhas.length * r.px * (linha ?? 1.05 + respiro(realces));
+    const r = caber(texto, fonte, caixa, { max, min, linha, linhas, medir, cuidada: vivo, colada });
+    if (!medir) return r.linhas.length * r.px * (linha ?? 1.05);
     let de = 0;
     return r.linhas.reduce((s, l) => {
       const m = medir(de, l, r.px);
       de += l.length;
       return s + m.alto;
-    }, 0) * r.px * (linha ?? 1.05 + respiro(realces));
+    }, 0) * r.px * (linha ?? 1.05);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [texto, fonte, caixa.w, caixa.h, max, min, linha, linhas, medir, lista, vivo, realces]);
+  }, [texto, fonte, caixa.w, caixa.h, max, min, linha, linhas, medir, lista, vivo, colada]);
 }
 
 // ---------- letra de cartaz ----------
@@ -483,7 +535,7 @@ function quebraDoMaior(ps: string[], mapa: number[], realces: Realce[]): string[
 export type CartazaoProps = { texto: string; caixa: Caixa; fonte: Fonte; cor: string; max?: number; vao?: number; atraso?: number; passo?: number; ancora?: "topo" | "base" | "meio"; placa?: string; voz?: Voz; realce?: string; fundo?: string; alinhar?: "esq" | "centro"; entrada?: Entrada; /** Sombra chapada, de cartaz impresso em duas passadas. */ sombra?: string };
 
 /** Letra de cartaz, linha por linha na largura toda. `placa` põe um bloco de cor atrás de cada linha. */
-export function Cartazao({ texto, caixa, fonte, cor, max = 620, vao: vaoBase = 22, atraso = 0, passo = 3, ancora = "topo", placa, voz, realce, fundo: atras, alinhar = "esq", entrada: pedida, sombra }: CartazaoProps) {
+export function Cartazao({ texto, caixa, fonte, cor, max = 620, vao: vaoBase = 22, atraso: pedido = 0, passo = 3, ancora = "topo", placa, voz, realce, fundo: atras, alinhar = "esq", entrada: pedida, sombra }: CartazaoProps) {
   const { d } = usePalco();
   const p = d.paleta;
   const cena = useTempo();
@@ -491,31 +543,31 @@ export function Cartazao({ texto, caixa, fonte, cor, max = 620, vao: vaoBase = 2
   const t = texto.toLocaleUpperCase("pt-BR");
   const { agora: falada, quando: dita } = useFala(t, voz);
   const { realces, daCena } = useRealces(texto);
+  const atraso = daCena && cena?.abertura ? JA : pedido;
   const lista = useLista(texto);
   const vivo = useVivo();
   const borda = placa ? 26 : 0;
   const fundo = placa ?? atras ?? (cor === p.tinta2 && cor !== p.tinta ? p.fundo2 : p.fundo);
   const vestidos = useMemo(() => realces.map((r) => vestir(r.modo === "maior" ? { ...r, modo: "cor" } : serveNaLetra(r, fonte), fundo, cor, p, false, false)), [realces, fonte, fundo, cor, p]);
-  // Placa, marca e volta pedem ar entre as linhas: sem ele encostam na linha vizinha.
-  const vao = vestidos.some((v) => v.modo === "placa" || v.modo === "marca" || v.modo === "circula") ? Math.max(vaoBase, 50) : vaoBase;
+  const vao = vaoBase;
   const { mapa, ls } = useMemo(() => {
     const ps = palavrasDe(t);
     const mapa = realcePorPalavra(ps, realces);
-    return { mapa, ls: justificar(t, fonte, { w: caixa.w - borda * 2, h: caixa.h - (placa ? borda * 2 * Math.min(4, t.split(" ").length) : 0) }, { max, vao: placa ? 0 : vao, placa: Boolean(placa), fixas: quebraDoMaior(ps, mapa, realces), evitaSolta: vivo }) };
-  }, [t, fonte, caixa.w, caixa.h, max, vao, placa, borda, realces, vivo]);
+    return { mapa, ls: justificar(t, fonte, { w: caixa.w - borda * 2, h: caixa.h - (placa ? borda * 2 * Math.min(4, t.split(" ").length) : 0) }, { max, vao: placa ? 0 : vao, placa: Boolean(placa), fixas: quebraDoMaior(ps, mapa, realces), evitaSolta: vivo, colada: (i) => mapa[i] >= 0 && mapa[i] === mapa[i + 1], folga: realces.length ? (de, n) => ({ ...folgaDe(vestidos, mapa, de, n), ...(placa ? { ar: 0 } : {}) }) : undefined }) };
+  }, [t, fonte, caixa.w, caixa.h, max, vao, placa, borda, realces, vestidos, vivo]);
   const semente = useMemo(() => sementeDe(t) % 9973, [t]);
+  const viva = useLetraViva(caixa);
   if (lista) return <Lista itens={lista} fonte={fonte} caixa={caixa} max={Math.min(max, 210)} cor={cor} fundo={fundo} alta ancora={ancora} atraso={atraso} quando={dita} />;
   const entrada: Entrada = placa ? "corta" : daCena && cena?.entrada ? cena.entrada : (pedida ?? "corta");
   const salto = entrada === "carimbo" ? 5 : passo;
   const pronto = atraso + ls.length * salto + 7;
   const quando = (n: number) => {
-    const q = naBatida(Math.max(dita(mapa.indexOf(n)) ?? pronto + 3 + n * 8, Math.max(0, pronto - 5)), cena?.from ?? 0, d.batida);
-    return Math.round(Math.min(q, Math.max(8, (cena?.frames ?? 999) * 0.62)));
+    return quandoDestaca(dita(mapa.indexOf(n)), pronto, n, cena, d.batida);
   };
   const numero = daCena && cena?.apoio === "numero";
   const palavrasAntes = somaAntes(ls.map((l) => l.texto.split(" ").length));
   return (
-    <div style={{ position: "absolute", left: caixa.x, top: caixa.y, width: caixa.w, height: caixa.h, display: "flex", flexDirection: "column", justifyContent: ancora === "topo" ? "flex-start" : ancora === "base" ? "flex-end" : "center", alignItems: alinhar === "centro" ? "center" : "flex-start" }}>
+    <div style={{ position: "absolute", left: caixa.x, top: caixa.y, width: caixa.w, height: caixa.h, display: "flex", flexDirection: "column", justifyContent: ancora === "topo" ? "flex-start" : ancora === "base" ? "flex-end" : "center", alignItems: alinhar === "centro" ? "center" : "flex-start", ...viva }}>
       {ls.map((l, i) => {
         const ini = atraso + i * salto;
         const vis = frame >= ini ? 1 : 0;
@@ -535,9 +587,9 @@ export function Cartazao({ texto, caixa, fonte, cor, max = 620, vao: vaoBase = 2
           move.transform = `translateY(${(1 - e) * l.h * 0.4}px) scale(${0.75 + 0.25 * e})`;
         } else move.transform = `translateX(${(1 - trecho(frame, ini, ini + 7)) * 56}px)`;
         return (
-          <div key={i} style={{ position: "relative", width: l.w + borda * 2, height: l.h + borda * 2, marginTop: i && !placa ? vao : 0, opacity: vis }}>
-            <div style={{ position: "absolute", left: -20, top: -vao / 2, width: l.w + borda * 2 + 40, height: l.h + borda * 2 + vao, overflow: move.mascara ? "hidden" : "visible" }}>
-              <div style={{ position: "absolute", left: 20, top: vao / 2, width: l.w + borda * 2, height: l.h + borda * 2, background: placa, transform: move.transform, transformOrigin: "50% 60%" }}>
+          <div key={i} style={{ position: "relative", width: l.w + borda * 2, height: l.h + borda * 2, marginTop: (i && !placa ? vao : 0) + l.ar, marginBottom: l.ar, opacity: vis }}>
+            <div style={{ position: "absolute", left: -20, top: -vao / 2 - l.ar, width: l.w + borda * 2 + 40, height: l.h + borda * 2 + vao + l.ar * 2, overflow: move.mascara ? "hidden" : "visible" }}>
+              <div style={{ position: "absolute", left: 20, top: vao / 2 + l.ar, width: l.w + borda * 2, height: l.h + borda * 2, background: placa, transform: move.transform, transformOrigin: "50% 60%" }}>
                 <div style={{ position: "absolute", left: borda, top: borda + l.cima - l.base, whiteSpace: "nowrap", ...(sombra ? { textShadow: `${(l.px * 0.035).toFixed(1)}px ${(l.px * 0.04).toFixed(1)}px 0px ${sombra}` } : {}) }}>
                   <Linha
                     palavras={ps}
@@ -557,8 +609,8 @@ export function Cartazao({ texto, caixa, fonte, cor, max = 620, vao: vaoBase = 2
                     realceFala={realce}
                     semente={semente}
                     conteudo={(w, _i, f, corpo) => {
-                      const t0 = Math.max(0, ini);
-                      return numero && /\d/.test(w) && frame < t0 + 30 ? <Rolando p={w} f={f} px={corpo} alto={corpo} e={(k) => trecho(frame, t0, t0 + 18 + k * 3)} /> : w;
+                      const t0 = Math.max(atraso === JA ? JA : 0, ini);
+                      return numero && /\d/.test(w) && frame < t0 + 24 ? <Numero p={w} f={f} px={corpo} alto={corpo} quadro={frame - t0} /> : w;
                     }}
                   />
                 </div>

@@ -32,7 +32,7 @@ function Tela({ abre }: { abre?: boolean }) {
   const frame = useCurrentFrame();
   if (!d.efeitos) return null;
   // Fecham uma vez, na abertura; daí em diante a tela já é essa.
-  const h = abre ? 150 * trecho(frame, 0, 40, VAIVEM) : 150;
+  const h = abre ? 150 * trecho(frame, 1, 18) : 150;
   const x = -700 + frame * 11;
   return (
     <>
@@ -135,7 +135,7 @@ export const Cinema: Sistema = {
       <Cinema.Fundo>
         {ultima && (
           <>
-            <Foto take={ultima} caixa={TELA} foco={cena?.foco} modo={d.fechamento === 1 ? "close" : "medio"} mov="aproxima" forca={0.1} frames={frames} filtro="contrast(1.05) saturate(0.85) brightness(0.42)" som={false} />
+            <Foto take={ultima} caixa={TELA} foco={cena?.foco} modo={d.fechamento === 1 ? "close" : "medio"} mov="aproxima" forca={0.1} frames={frames} filtro={`contrast(1.05) saturate(0.85) brightness(${d.efeitos ? 0.56 : 0.42})`} som={false} />
             <AbsoluteFill style={{ background: "rgba(6,4,3,0.42)" }} />
           </>
         )}

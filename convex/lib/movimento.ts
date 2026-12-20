@@ -2,8 +2,7 @@
 // destaque, onde cai a transição forte e o que o dono pediu com as palavras dele. Quem desenha é
 // components/studio/reel/direcao; quem grava é convex/direcao.ts. Nada aqui sorteia sem semente.
 import type { Estilo, Transicao } from "./direcao";
-import { palavrasDe, realcePorPalavra, realcesValidos, type ModoRealce, type Realce } from "./realce";
-import { keywordIndex } from "./reelStyle";
+import { palavrasDe, realcePorPalavra, type ModoRealce, type Realce } from "./realce";
 
 /** Quanto movimento o vídeo tem. Direção sem este campo é antiga e sai no desenho de quando foi feita. */
 export const EFEITOS = ["calmo", "medio", "forte"] as const;
@@ -13,7 +12,7 @@ export type Efeitos = (typeof EFEITOS)[number];
 export const ENTRADAS = ["linha", "suave", "corta", "mola", "letra", "cruza", "maquina", "carimbo"] as const;
 export type Entrada = (typeof ENTRADAS)[number];
 
-/** Peça de apoio da cena, sempre feita com o que o post já diz: preço que roda, lista que se monta, selo, seta. */
+/** Peça de apoio da cena, sempre feita com o que o post já diz: preço que sobe, lista que se monta, selo, seta. */
 export const APOIOS = ["nenhum", "numero", "lista", "selo", "seta", "faixa"] as const;
 export type Apoio = (typeof APOIOS)[number];
 
@@ -31,12 +30,12 @@ type Repertorio = {
 
 export const REPERTORIO: Record<Estilo, Repertorio> = {
   revista: { simples: ["corte", "pagina"], fortes: ["encaixe", "cortina", "empurra"], entradas: ["linha", "linha", "letra"], palavra: ["enfase", "sublinha", "marca"], preco: ["circula", "sublinha"], apoios: ["nenhum"] },
-  cartaz: { simples: ["corte"], fortes: ["fatias", "empurra", "atravessa"], entradas: ["corta", "cruza", "carimbo"], palavra: ["cor", "placa", "contorno"], preco: ["placa"], apoios: ["faixa", "nenhum"] },
+  cartaz: { simples: ["corte"], fortes: ["fatias", "empurra", "atravessa"], entradas: ["corta", "cruza", "carimbo"], palavra: ["cor", "placa"], preco: ["placa"], apoios: ["faixa", "nenhum"] },
   bastidor: { simples: ["corte"], fortes: ["chicote", "clarao", "empurra"], entradas: ["corta", "maquina"], palavra: ["marca", "cor", "sublinha"], preco: ["marca"], apoios: ["nenhum"] },
   cinema: { simples: ["funde"], fortes: ["clarao", "atravessa"], entradas: ["suave", "letra"], palavra: ["cor", "enfase"], preco: ["cor", "sublinha"], apoios: ["nenhum"] },
   colagem: { simples: ["corte"], fortes: ["rasga", "empurra"], entradas: ["corta", "mola"], palavra: ["marca", "circula", "sublinha"], preco: ["circula", "placa"], apoios: ["seta", "nenhum"] },
   vitrine: { simples: ["corte"], fortes: ["varre", "iris", "encaixe"], entradas: ["linha", "letra"], palavra: ["cor", "maior", "sublinha"], preco: ["maior", "placa"], apoios: ["nenhum"] },
-  retro: { simples: ["corte"], fortes: ["estrela", "iris", "fatias"], entradas: ["carimbo", "cruza", "mola"], palavra: ["placa", "cor", "contorno"], preco: ["placa"], apoios: ["selo", "nenhum"] },
+  retro: { simples: ["corte"], fortes: ["estrela", "iris", "fatias"], entradas: ["carimbo", "cruza", "mola"], palavra: ["placa", "cor"], preco: ["placa"], apoios: ["selo", "nenhum"] },
 };
 
 // ---------- o que a frase tem ----------
@@ -44,9 +43,9 @@ export const REPERTORIO: Record<Estilo, Repertorio> = {
 const PRECO = /R\$\s?\d[\d.]*(?:,\d{1,2})?/i;
 /** O preço da frase, do jeito que está escrito. */
 export const precoEm = (t: string) => t.match(PRECO)?.[0].trim();
-const numeroEm = (t: string) => precoEm(t) ?? t.match(/\b\d{1,3}\s?%/)?.[0] ?? t.match(/\b\d{1,2}h(?:\d{2})?\b/i)?.[0];
+const valorEm = (t: string) => precoEm(t) ?? t.match(/\b\d{1,3}\s?%/)?.[0] ?? t.match(/\b\d{1,2}h(?:\d{2})?\b/i)?.[0];
 const semAcento = (t: string) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-export const temNumero = (t: string) => Boolean(numeroEm(t));
+export const temNumero = (t: string) => Boolean(valorEm(t));
 
 export type Item = { texto: string; /** Índice da primeira palavra do item na frase (para casar com a voz). */ palavra: number };
 /** "Burger, batata e milkshake" vira três itens. Frase comum, com vírgula de pausa, não vira lista. */
@@ -62,23 +61,22 @@ export function itensDe(texto: string): Item[] | null {
   });
 }
 
-const FRACA = /^(?:vem|venha|vamos|bora|peca|pede|pedir|pelo|pela|chama|chame|chega|chegou|toda|todas|todo|todos|tudo|aqui|dentro|feito|feita|hoje|para|voce|seu|sua|nosso|nossa|quando|porque|mais|muito|passado|passada|esta|esse|essa|isso|[a-z]{2,}[aei]r)$/;
+/**
+ * Palavra com número nunca aparece pela metade nem com outro valor: "R$ 3" por um quadro já seria preço errado.
+ * Diz quais letras de `p` estão à vista quando `n` letras já entraram: todas ou nenhuma, se houver número.
+ */
+export const letrasAVista = (p: string, n: number): string => (/\d/.test(p) ? (n >= 1 ? p : "") : p.slice(0, Math.max(0, n)));
 
-/** Destaque de quem não pediu nada: o número manda; sem número, a palavra mais forte. Frase de uma palavra não ganha. */
-export function destaquePadrao(texto: string, estilo: Estilo, r: () => number): Realce[] {
-  const m = REPERTORIO[estilo];
-  const ps = palavrasDe(texto);
-  if (ps.length < 2) return [];
-  const numero = numeroEm(texto);
-  // Verbo e palavra de apoio não vendem nada: saem antes de procurar a mais forte.
-  const fortes = ps.map((p) => (FRACA.test(semAcento(p).replace(/[^a-z]/g, "")) ? "" : p));
-  const chave = keywordIndex(fortes.filter(Boolean).join(" "));
-  const trecho = numero ?? (chave >= 0 ? fortes.filter(Boolean)[chave] : undefined);
-  if (!trecho) return [];
-  const modos = numero ? m.preco : m.palavra;
-  // O primeiro da lista sai em metade das vezes; os outros dividem o resto.
-  const k = r() < 0.5 ? 0 : Math.floor(r() * modos.length);
-  return realcesValidos(texto, [{ trecho, modo: modos[k] }]);
+/**
+ * Como o número chega: todos os algarismos certos desde o primeiro quadro, cada um subindo no seu passo. `e` é o
+ * quanto da subida já foi (0 a 1) e `batida` a pancada de tamanho no fim.
+ */
+export function numeroEm(p: string, quadro: number): { letras: Array<{ ch: string; e: number }>; batida: number } {
+  let k = 0;
+  const sobe = (dur: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, quadro / dur)), 4);
+  const letras = [...p].map((ch) => ({ ch, e: sobe(/\d/.test(ch) ? 10 + 3 * k++ : 8) }));
+  const b = (quadro - 9) / 11;
+  return { letras, batida: b > 0 && b < 1 ? Math.sin(Math.PI * b) * (1 - b) : 0 };
 }
 
 // ---------- transições e ritmo ----------

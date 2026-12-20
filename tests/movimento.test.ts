@@ -1,8 +1,9 @@
 // Movimento do Reel: o que o dono pede em palavras, destaque na frase, transições na hora certa e cor que se lê.
 import { describe, expect, it } from "vitest";
 import { vestir } from "../components/studio/reel/direcao/cores";
-import { ajustarDirecao, direcaoDoPost, direcaoPadrao, direcaoValida, ESTILO, ESTILOS, paletaDe, razao, type Estilo } from "../convex/lib/direcao";
-import { destaquePadrao, itensDe, lerAjustes, REPERTORIO, temAjuste, transicoesDaHistoria } from "../convex/lib/movimento";
+import { pontosDaVolta } from "../components/studio/reel/direcao/formas";
+import { ajustarDirecao, assuntoNaJanela, destaquePadrao, direcaoDoPost, direcaoPadrao, direcaoValida, ENQUADRAMENTOS, ESTILO, ESTILOS, faixaLivre, paletaDe, razao, recortar, type Estilo } from "../convex/lib/direcao";
+import { itensDe, lerAjustes, letrasAVista, numeroEm, REPERTORIO, temAjuste, transicoesDaHistoria } from "../convex/lib/movimento";
 import { REALCES } from "../convex/lib/realce";
 
 const cenas = ["Crosta de verdade", "Burger, batata e milkshake", "Só R$ 39,90", "Queijo derretendo", "Chama a turma"].map((texto, i) => ({ midia: `m${i}`, texto, segundos: 3, video: i === 3 }));
@@ -75,6 +76,21 @@ describe("movimento padrão", () => {
     expect(destaquePadrao("Batata por R$ 19,90", "retro", () => 0)[0].trecho).toBe("R$ 19,90");
     expect(destaquePadrao("Vem tomar um café", "revista", () => 0)[0].trecho).toBe("café");
   });
+  it("no miolo, destaque em no máximo metade das cenas; preço sempre; palavra morna nunca", () => {
+    for (const e of ESTILOS)
+      for (let s = 0; s < 40; s++) {
+        const d = nova(e, s);
+        expect(d.cenas[2].destaques?.[0].trecho).toBe("R$ 39,90");
+        expect(d.cenas.filter((c) => c.destaques?.length).length).toBeLessThanOrEqual(2);
+        expect(d.cenas.flatMap((c) => c.destaques ?? []).some((x) => /verdade|turma/.test(x.trecho))).toBe(false);
+      }
+    expect(destaquePadrao("Três motivos para pedir hoje", "retro", () => 0)[0].trecho).toBe("hoje");
+  });
+  it("só vídeo que se sabe sem som muda de velocidade", () => {
+    const com = (mudo?: boolean) => direcaoPadrao({ estilo: "bastidor", motivo: "Teste.", semente: 3, efeitos: "forte", cenas: [{ video: true, segundos: 3, texto: "Na brasa", ...(mudo ? { mudo } : {}) }] });
+    expect(com().cenas[0].rampa).toBeUndefined();
+    expect(com(true).cenas[0].rampa).toBe(true);
+  });
   it("direção antiga, sem movimento, continua válida e sem campo novo", () => {
     const { efeitos, transicaoFecho, destaquesGancho, destaquesChamada, ...d } = nova("revista");
     void [efeitos, transicaoFecho, destaquesGancho, destaquesChamada];
@@ -88,6 +104,67 @@ describe("movimento padrão", () => {
     expect(direcaoDoPost({ direcao, takes, audio: { ig, beatSyncedFor: "a" } })?.batida).toBe(120);
     expect(direcaoDoPost({ direcao, takes, audio: { ig, beatSyncedFor: "b" } })?.batida).toBeUndefined();
     expect(direcaoDoPost({ direcao, takes, audio: { ig, beatSyncedFor: "a", off: true } })?.batida).toBeUndefined();
+  });
+});
+
+describe("preço, hora e número", () => {
+  it("em nenhum quadro aparece um valor diferente do certo", () => {
+    for (const p of ["39,90", "R$39,90", "22h", "50%", "1.299,00"]) {
+      for (let q = -5; q < 40; q++) expect(numeroEm(p, q).letras.map((l) => l.ch).join("")).toBe(p);
+      // Todos os algarismos começam a subir juntos: nunca "3" sozinho antes de "39".
+      const { letras } = numeroEm(p, 1);
+      expect(letras.every((l) => l.e > 0)).toBe(true);
+      expect(numeroEm(p, 30).letras.every((l) => l.e === 1)).toBe(true);
+      for (let n = -2; n < 12; n++) expect(["", p]).toContain(letrasAVista(p, n));
+    }
+    expect(letrasAVista("chapa", 3)).toBe("cha");
+  });
+});
+
+describe("recorte e rosto", () => {
+  const janelas = [[1080, 1920], [1080, 900], [500, 460], [1080, 350], [352, 344], [1000, 1250]].map(([w, h]) => ({ w, h }));
+  it("rosto nunca é cortado, em janela, zoom e modo nenhum", () => {
+    for (const foto of [{ w: 1600, h: 1200 }, { w: 1200, h: 1600 }])
+      for (const rosto of [{ x: 0, y: 0, w: 0.2, h: 0.3 }, { x: 0.05, y: 0.1, w: 0.9, h: 0.4 }, { x: 0.6, y: 0.05, w: 0.3, h: 0.25 }])
+        for (const janela of janelas)
+          for (const modo of ENQUADRAMENTOS)
+            for (const zoom of [1, 1.24]) {
+              const r = assuntoNaJanela(recortar(foto, janela, { foco: { x: 0.5, y: 0.4, w: 0.3, h: 0.5 }, rosto, perto: { x: 0.6, y: 0.7 } }, modo, zoom), rosto);
+              expect(r.x).toBeGreaterThanOrEqual(-0.5);
+              expect(r.y).toBeGreaterThanOrEqual(-0.5);
+              expect(r.x + r.w).toBeLessThanOrEqual(janela.w + 0.5);
+              expect(r.y + r.h).toBeLessThanOrEqual(janela.h + 0.5);
+            }
+  });
+  it("sem rosto, a foto sempre cobre a janela e não passa de 1,9 ponto de tela por ponto da foto", () => {
+    const foto = { w: 1600, h: 1200 };
+    for (const janela of janelas)
+      for (const modo of ENQUADRAMENTOS) {
+        const q = recortar(foto, janela, { foco: { x: 0.4, y: 0.4, w: 0.1, h: 0.1 } }, modo);
+        expect(q.falta).toBe(false);
+        expect(q.w / foto.w).toBeLessThanOrEqual(1.9);
+      }
+  });
+  it("texto não vai para a faixa onde há rosto", () => {
+    expect(faixaLivre({ y: 1200, h: 300, rosto: { y: 300, h: 200 } })).toBeNull();
+    expect(faixaLivre({ y: 1500, h: 300 })).toBe("alto");
+    expect(faixaLivre({ y: 700, h: 300, rosto: { y: 260, h: 200 } })).toBe("baixo");
+  });
+  it("o rosto e o ponto de close seguem a foto quando a ordem muda", () => {
+    const rosto = { x: 0.1, y: 0.1, w: 0.2, h: 0.2 };
+    const d = direcaoPadrao({ estilo: "revista", motivo: "Teste.", semente: 1, cenas: [{ midia: "a", rosto }, { midia: "b", perto: { x: 0.5, y: 0.5 } }] });
+    const t = direcaoDoPost({ direcao: d, takes: [{ mediaId: "b" }, { mediaId: "a" }] })!;
+    expect(t.cenas[0].rosto).toBeUndefined();
+    expect(t.cenas[0].perto).toEqual({ x: 0.5, y: 0.5 });
+    expect(t.cenas[1].rosto).toEqual(rosto);
+  });
+});
+
+describe("traço em volta da palavra", () => {
+  it("a volta passa por fora das letras, em palavra curta ou comprida", () => {
+    for (const [w, h] of [[120, 90], [420, 110], [800, 130], [260, 160]])
+      for (let s = 0; s < 12; s++)
+        for (const [x, y] of pontosDaVolta(w, h, h * 0.35, h * 0.27, s)) expect(x < -4 || x > w + 4 || y < -4 || y > h + 4, `${w}x${h} ${s}: ${x},${y}`).toBe(true);
   });
 });
 

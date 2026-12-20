@@ -3,7 +3,7 @@
 import { Audio } from "@remotion/media";
 import { useMemo, useState } from "react";
 import { AbsoluteFill, Img, Sequence, useVideoConfig } from "remotion";
-import { ESTILO, type Cena, type Direcao } from "../../../../convex/lib/direcao";
+import { ESTILO, type Cena, type Direcao, type Medido } from "../../../../convex/lib/direcao";
 import { voiceWindows } from "../../../../convex/lib/reel";
 import { drawableCharacter, type ReelInputProps } from "../../../../convex/lib/render";
 import { reelTimeline } from "../timeline";
@@ -31,7 +31,8 @@ export function DirecaoReel({ props: entrada, direcao: d }: { props: ReelInputPr
   const voices = useMemo(() => voiceWindows(tl), [tl]);
   const { takes } = props;
   const nome = props.brandName?.trim() || undefined;
-  const palco: Palco = { d, par: parDe(d.fontes), marca: nome, handle: props.handle, total: tl.items.length, voices };
+  const medidos = new Map(takes.map((t, i): [string, Medido] => [t.src, { foco: d.cenas[i]?.foco, rosto: d.cenas[i]?.rosto, perto: d.cenas[i]?.perto }]));
+  const palco: Palco = { d, par: parDe(d.fontes), marca: nome, handle: props.handle, total: tl.items.length, voices, medidos };
   if (!pronto) return <AbsoluteFill style={{ background: d.paleta.fundo }} />;
   const { Abertura, Cena: CenaEstilo, Fecho } = SISTEMAS[d.estilo];
   const padrao: Cena = { layout: ESTILO[d.estilo].layouts[0], enquadramento: "medio", movimento: "aproxima", transicao: ESTILO[d.estilo].transicoes[0], segundos: 2, espelho: false };
@@ -76,7 +77,7 @@ export function DirecaoReel({ props: entrada, direcao: d }: { props: ReelInputPr
       <AbsoluteFill style={{ background: d.paleta.fundo, overflow: "hidden" }}>
         {aberturaFim > 0 && takes[0] && (
           <Sequence from={0} durationInFrames={corteAbertura + CAUDA} premountFor={fps}>
-            <TempoCtx.Provider value={{ from: 0, frames: corteAbertura, texto: tl.hook ? tl.hook.line.text.trim() : hook, destaques: d.destaquesGancho }}>
+            <TempoCtx.Provider value={{ from: 0, frames: corteAbertura, texto: tl.hook ? tl.hook.line.text.trim() : hook, destaques: d.destaquesGancho, abertura: true }}>
               <EntradaCena entra={{ tipo: "corte", cor: d.paleta.fundo2, foco: focoDe(false), semente: d.semente }} sai={dividida ? saidaPara(cenaDe(0).transicao, corteAbertura, cenaDe(0).espelho) : depoisDe(0, corteAbertura)}>
               {tl.hook && props.character ? (
                 <AberturaPersonagem win={tl.hook} character={props.character} take={takes[0]} cena={cenaDe(0)} />
@@ -96,7 +97,8 @@ export function DirecaoReel({ props: entrada, direcao: d }: { props: ReelInputPr
           const w = vozDe("corte", i);
           const pip = props.character ? tl.pips.find((x) => x.takeIndex === i) : undefined;
           const texto = takes[i].overlay.trim();
-          const Desenho = cena.layout === "letreiro" && texto && frames >= 44 ? Letreiro : CenaEstilo;
+          // O letreiro cobre metade da foto: com gente nela, vale o desenho comum do estilo.
+          const Desenho = cena.layout === "letreiro" && texto && frames >= 44 && !cena.rosto ? Letreiro : CenaEstilo;
           return (
             <Sequence key={i} from={from} durationInFrames={frames + CAUDA} premountFor={fps}>
               <TempoCtx.Provider value={tempoDe(i, from, frames)}>

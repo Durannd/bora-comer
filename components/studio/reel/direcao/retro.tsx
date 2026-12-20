@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { AbsoluteFill, useCurrentFrame } from "remotion";
 import { AREA, misturar, razao, type Paleta } from "../../../../convex/lib/direcao";
 import { QrCode } from "../qr";
-import { Foto, Grao, MOLA, trecho, usePalco, useTempo, type Caixa } from "./base";
+import { Foto, Grao, meioDaCena, MOLA, trecho, useArranque, usePalco, useTapaRosto, useTempo, type Caixa } from "./base";
 import { vestir } from "./cores";
 import { COL, COL_BAIXO, type Sistema } from "./comum";
 import { Raios, Selo } from "./formas";
@@ -22,9 +22,10 @@ function Parede({ cor, children, x = 540, y = 1180, raios = true }: { cor: strin
   const frame = useCurrentFrame();
   const { d } = usePalco();
   const claro = razao(cor, "#000000") > 8;
+  const arranca = useArranque();
   return (
     <AbsoluteFill style={{ background: cor, overflow: "hidden" }}>
-      {raios && <Raios x={x} y={y} giro={frame * (d.efeitos === "calmo" ? 0.08 : 0.22)} cor={claro ? misturar(cor, "#7a3208", 0.14) : misturar(cor, "#ffffff", 0.1)} />}
+      {raios && <Raios x={x} y={y} giro={frame * (d.efeitos === "calmo" ? 0.08 : 0.34) - arranca * 34} cor={claro ? misturar(cor, "#7a3208", 0.14) : misturar(cor, "#ffffff", 0.1)} />}
       {children}
       {/* Grão de papel impresso por cima de tudo. */}
       <Grao cor={claro ? "#2a1408" : "#ffffff"} alfa={0.1} />
@@ -37,8 +38,14 @@ function Medalhao({ cx, cy, r, aro, fio, t = 0, children }: { cx: number; cy: nu
   const frame = useCurrentFrame();
   const e = trecho(frame, t, t + 16, MOLA);
   const R = r + 44;
+  const { d } = usePalco();
+  const arranca = useArranque();
+  // No segundo tempo o medalhão dá um pulo curto, como prato girado na mesa.
+  const t2 = meioDaCena(useTempo(), d.batida);
+  const q = (frame - t2) / 18;
+  const pulo = d.efeitos !== "calmo" && q > 0 && q < 1 ? Math.sin(q * Math.PI * 2) * (1 - q) : 0;
   return (
-    <div style={{ position: "absolute", left: cx - R, top: cy - R, width: R * 2, height: R * 2, transform: `scale(${0.4 + 0.6 * e}) rotate(${(1 - e) * -24}deg)`, opacity: frame >= t ? 1 : 0 }}>
+    <div style={{ position: "absolute", left: cx - R, top: cy - R, width: R * 2, height: R * 2, transform: `scale(${0.4 + 0.6 * e + arranca * 0.12 + pulo * 0.035}) rotate(${(1 - e) * -24 - arranca * 16 + pulo * 5}deg)`, opacity: frame >= t ? 1 : 0 }}>
       <div style={{ position: "absolute", left: 0, top: 0, width: R * 2, height: R * 2, borderRadius: "50%", background: aro }} />
       <div style={{ position: "absolute", left: 14, top: 14, width: R * 2 - 28, height: R * 2 - 28, borderRadius: "50%", background: fio }} />
       <div style={{ position: "absolute", left: 22, top: 22, width: R * 2 - 44, height: R * 2 - 44, borderRadius: "50%", background: aro }} />
@@ -86,12 +93,12 @@ function Placa({ caixa, fundo, fio, children, t = 0, luzes }: { caixa: Caixa; fu
   );
 }
 
-function SeloDaCasa({ x, y, lado, fundo, tinta, sempre, t = 14 }: { x: number; y: number; lado: number; fundo: string; tinta: string; sempre?: boolean; t?: number }) {
+function SeloDaCasa({ x, y, lado, fundo, tinta, sempre, t = 14, tapa }: { /** Diz se a peça cairia sobre um rosto. */ tapa?: (b: Caixa) => boolean; x: number; y: number; lado: number; fundo: string; tinta: string; sempre?: boolean; t?: number }) {
   const { marca, handle, par } = usePalco();
   const tempo = useTempo();
   const frame = useCurrentFrame();
   const nome = marca ?? handle;
-  if (!nome || nome.length > 26 || !(sempre || tempo?.apoio === "selo")) return null;
+  if (!nome || nome.length > 26 || !(sempre || tempo?.apoio === "selo") || tapa?.({ x, y, w: lado, h: lado })) return null;
   return <Selo x={x} y={y} lado={lado} texto={nome} fonte={par.corpo} fundo={fundo} tinta={tinta} giro={frame * 0.9} escala={trecho(frame, t, t + 14, MOLA)} />;
 }
 
@@ -109,6 +116,7 @@ export const Retro: Sistema = {
     const { d, par } = usePalco();
     const p = d.paleta;
     const ac = acento(p, p.fundo, p.tinta);
+    const tapa = useTapaRosto(take, { x: 100, y: 900, w: 880, h: 880 }, "medio");
     if (d.abertura === 1)
       return (
         <Parede cor={p.fundo} raios={false}>
@@ -125,7 +133,7 @@ export const Retro: Sistema = {
           <Foto take={take} caixa={{ x: 0, y: 0, w: 880, h: 880 }} foco={cena.foco} modo="medio" mov="aproxima" forca={0.08} frames={frames} filtro={QUENTE} som={false} />
         </Medalhao>
         <Cartazao texto={texto} caixa={{ x: AREA.esq, y: AREA.topo, w: COL, h: 570 }} fonte={par.titulo} cor={p.tinta} fundo={p.fundo} atraso={-4} sombra={p.fundo2} />
-        <SeloDaCasa x={40} y={1540} lado={290} fundo={ac} tinta={razao(p.fundo2, ac) > 3 ? p.fundo2 : p.fundo} sempre />
+        <SeloDaCasa x={40} y={1540} lado={290} fundo={ac} tinta={razao(p.fundo2, ac) > 3 ? p.fundo2 : p.fundo} sempre tapa={tapa} />
       </Parede>
     );
   },
@@ -138,11 +146,13 @@ export const Retro: Sistema = {
     const foto = { take, rampa: cena.rampa, foco: cena.foco, mov: cena.movimento, frames, from, filtro: QUENTE };
     const [fundo, tinta] = inv ? [p.fundo2, p.tinta2] : [p.fundo, p.tinta];
     const ac = acento(p, fundo, tinta);
+    const bloco = esp ? { cx: 540, cy: 1400, r: 460 } : { cx: 600, cy: 1480, r: 600 };
+    const tapa = useTapaRosto(take, cena.layout === "pagina" ? { x: (esp ? 480 : 600) - 540, y: 940, w: 1080, h: 1080 } : { x: bloco.cx - bloco.r, y: bloco.cy - bloco.r, w: bloco.r * 2, h: bloco.r * 2 }, cena.enquadramento);
     const esmalte = razao(creme, fundo) < 1.6 ? p.fundo2 : creme;
     if (!texto)
       return (
         <Parede cor={fundo} y={960}>
-          <Placa caixa={{ x: 60, y: 260, w: 960, h: 1300 }} fundo={esmalte} fio={p.fundo}>
+          <Placa caixa={{ x: 60, y: 260, w: 960, h: 1300 }} fundo={esmalte} fio={p.fundo} t={-6}>
             <div style={{ position: "absolute", left: 44, top: 44, width: 872, height: 1212, borderRadius: 30, overflow: "hidden" }}>
               <Foto {...foto} caixa={{ x: 0, y: 0, w: 872, h: 1212 }} modo={cena.enquadramento} />
             </div>
@@ -150,42 +160,43 @@ export const Retro: Sistema = {
         </Parede>
       );
     if (cena.layout === "janela")
-      // Rótulo: a foto na placa com fio duplo e a frase numa tarja que cruza a emenda.
+      // Rótulo: a foto na placa com fio duplo, a frase embaixo e os arcos da época subindo do pé da tela.
       return (
         <Parede cor={fundo} raios={false}>
-          <Arcos x={esp ? 1080 : 0} y={0} base={420} passo={110} t={0} cores={[misturar(fundo, tinta, 0.12), misturar(fundo, ac, 0.55), ac]} />
-          <Placa caixa={{ x: 60, y: 250, w: 960, h: 850 }} fundo={esmalte} fio={p.fundo}>
-            <div style={{ position: "absolute", left: 40, top: 40, width: 880, height: 770, borderRadius: 32, overflow: "hidden" }}>
-              <Foto {...foto} caixa={{ x: 0, y: 0, w: 880, h: 770 }} modo={cena.enquadramento} />
+          <Arcos x={esp ? 1080 : 0} y={0} base={420} passo={110} t={-4} cores={[misturar(fundo, tinta, 0.12), misturar(fundo, ac, 0.55), ac]} />
+          <Arcos x={540} y={2560} base={700} passo={110} t={6} cores={[misturar(fundo, tinta, 0.12), misturar(fundo, ac, 0.55), ac]} />
+          <Placa caixa={{ x: 40, y: 190, w: 1000, h: 930 }} fundo={esmalte} fio={p.fundo} t={-6}>
+            <div style={{ position: "absolute", left: 40, top: 40, width: 920, height: 850, borderRadius: 32, overflow: "hidden" }}>
+              <Foto {...foto} caixa={{ x: 0, y: 0, w: 920, h: 850 }} modo={cena.enquadramento} />
             </div>
           </Placa>
-          <Cartazao texto={texto} caixa={{ x: AREA.esq, y: 1140, w: COL_BAIXO, h: 380 }} fonte={par.titulo} cor={tinta} fundo={fundo} atraso={1} max={230} ancora="meio" voz={voz} sombra={inv ? undefined : p.fundo2} />
-          <SeloDaCasa x={esp ? 30 : 750} y={846} lado={260} fundo={ac} tinta={razao(p.fundo2, ac) > 3 ? p.fundo2 : p.fundo} />
+          <Cartazao texto={texto} caixa={{ x: AREA.esq, y: 1160, w: COL_BAIXO, h: 370 }} fonte={par.titulo} cor={tinta} fundo={fundo} atraso={1} max={240} ancora="meio" voz={voz} sombra={inv ? undefined : p.fundo2} />
+          <SeloDaCasa x={esp ? 30 : 770} y={1600} lado={270} fundo={esmalte} tinta={razao(p.fundo, esmalte) > 3 ? p.fundo : p.fundo2} />
         </Parede>
       );
     if (cena.layout === "pagina") {
-      // Papel creme com as faixas da época passando por trás do medalhão.
+      // Papel creme: a frase em cima e o medalhão enorme saindo pelo pé da tela, com as faixas da época por trás.
       const cor = razao(p.fundo, creme) >= 3 ? p.fundo : p.fundo2;
+      const centro = esp ? 480 : 600;
       return (
         <Parede cor={creme} raios={false}>
-          <Arcos x={esp ? 1080 : 0} y={0} base={470} passo={110} t={0} cores={[p.fundo2, ac === creme ? p.fundo : misturar(p.fundo, "#ffd23f", 0.6), p.fundo]} />
-          <Medalhao cx={esp ? 480 : 600} cy={760} r={430} aro={creme} fio={cor} t={-3}>
-            <Foto {...foto} caixa={{ x: 0, y: 0, w: 860, h: 860 }} modo={cena.enquadramento} />
+          <Arcos x={centro} y={1480} base={610} passo={84} t={0} cores={[p.fundo2, ac === creme ? p.fundo : misturar(p.fundo, "#ffd23f", 0.6), p.fundo]} />
+          <Medalhao cx={centro} cy={1480} r={540} aro={creme} fio={cor} t={-7}>
+            <Foto {...foto} caixa={{ x: 0, y: 0, w: 1080, h: 1080 }} modo={cena.enquadramento} />
           </Medalhao>
-          <Cartazao texto={texto} caixa={{ x: AREA.esq, y: 1250, w: COL_BAIXO, h: 270 }} fonte={par.titulo} cor={cor} fundo={creme} atraso={1} max={210} ancora="meio" voz={voz} />
-          <SeloDaCasa x={esp ? 730 : 60} y={930} lado={270} fundo={p.fundo2} tinta={creme} />
+          <Cartazao texto={texto} caixa={{ x: AREA.esq, y: AREA.topo, w: COL, h: 380 }} fonte={par.titulo} cor={cor} fundo={creme} atraso={1} max={250} ancora="meio" voz={voz} />
+          <SeloDaCasa x={esp ? 770 : 40} y={1620} lado={270} fundo={p.fundo2} tinta={creme} tapa={tapa} />
         </Parede>
       );
     }
-    // Bloco: raios girando e o medalhão, com a frase do outro lado.
-    const alto = esp;
+    // Bloco: raios girando e o medalhão sangrando embaixo, com a frase em cima.
     return (
-      <Parede cor={fundo} y={alto ? 1370 : 680}>
-        <Medalhao cx={540} cy={alto ? 1390 : 680} r={alto ? 450 : 400} aro={tinta} fio={fundo} t={-3}>
-          <Foto {...foto} caixa={{ x: 0, y: 0, w: alto ? 900 : 800, h: alto ? 900 : 800 }} modo={cena.enquadramento} />
+      <Parede cor={fundo} x={bloco.cx} y={bloco.cy}>
+        <Medalhao cx={bloco.cx} cy={bloco.cy} r={bloco.r} aro={tinta} fio={fundo} t={-7}>
+          <Foto {...foto} caixa={{ x: 0, y: 0, w: bloco.r * 2, h: bloco.r * 2 }} modo={cena.enquadramento} />
         </Medalhao>
-        <Cartazao texto={texto} caixa={alto ? { x: AREA.esq, y: AREA.topo, w: COL, h: 600 } : { x: AREA.esq, y: 1160, w: COL_BAIXO, h: 360 }} fonte={par.titulo} cor={tinta} fundo={fundo} atraso={1} max={320} ancora="meio" voz={voz} sombra={inv ? undefined : p.fundo2} />
-        <SeloDaCasa x={alto ? 40 : 770} y={alto ? 1560 : 880} lado={270} fundo={ac} tinta={razao(p.fundo2, ac) > 3 ? p.fundo2 : p.fundo} />
+        <Cartazao texto={texto} caixa={{ x: AREA.esq, y: AREA.topo, w: COL, h: bloco.cy - bloco.r - 44 - AREA.topo - 40 }} fonte={par.titulo} cor={tinta} fundo={fundo} atraso={1} max={320} ancora="meio" voz={voz} sombra={inv ? undefined : p.fundo2} />
+        <SeloDaCasa x={esp ? 40 : 770} y={1580} lado={270} fundo={ac} tinta={razao(p.fundo2, ac) > 3 ? p.fundo2 : p.fundo} tapa={tapa} />
       </Parede>
     );
   },

@@ -1,8 +1,9 @@
 // Bastidor: corte seco e registro do dia a dia.
 import type { ReactNode } from "react";
 import { AbsoluteFill, useCurrentFrame } from "remotion";
-import { AREA, faixaLivre } from "../../../../convex/lib/direcao";
-import { Foto, Grao, trecho, useAssunto, usePalco } from "./base";
+import { AREA, faixaLivre, type Cena } from "../../../../convex/lib/direcao";
+import type { ReelTake } from "../timeline";
+import { Foto, Grao, trecho, useAssunto, usePalco, useTapaRosto, useTempo } from "./base";
 import { Texto, useAltura } from "./texto";
 import { COL, COL_BAIXO, Qr, TELA, type Sistema } from "./comum";
 
@@ -42,6 +43,9 @@ function nomeCurto(nome: string, max = 30) {
   return t.replace(/\s+(e|de|da|do|das|dos|&)$/i, "").slice(0, max + 4);
 }
 
+/** Onde a etiqueta cai, para não tapar rosto. */
+const ETIQUETA = { x: AREA.esq, y: AREA.topo, w: 640, h: 60 };
+
 function EtiquetaBastidor({ folio }: { folio?: string }) {
   const { par, marca, d } = usePalco();
   if (!marca && !folio) return null;
@@ -68,6 +72,27 @@ function Placa({ x, y, logo, texto, cor, fundo }: { x: number; y: number; logo?:
   );
 }
 
+/** Tira de contato no pé da tela: o geral, o assunto e o detalhe aparecem um por vez, e o quadro da vez acende. */
+function Tira({ take, cena, frames }: { take: ReelTake; cena: Cena; frames: number }) {
+  const { d } = usePalco();
+  const frame = useCurrentFrame();
+  const abre = useTempo()?.abertura;
+  const vez = Math.floor(Math.max(0, frame) / Math.max(8, frames / 3)) % 3;
+  const W = 352;
+  return (
+    <AbsoluteFill>
+      {(["inteiro", "medio", "detalhe"] as const).map((modo, k) =>
+        abre || frame >= 4 + k * 4 ? (
+          <div key={modo} style={{ opacity: d.efeitos === "calmo" || k === vez ? 1 : 0.5 }}>
+            <Foto take={take} caixa={{ x: k * (W + 12), y: 1576, w: W, h: 344 }} foco={cena.foco} modo={modo} mov="aproxima" frames={frames} filtro={CRU} som={false} golpe={false} />
+            <div style={{ position: "absolute", left: k * (W + 12), top: 1576, width: W, height: 12, background: d.paleta.destaque, transform: `scaleX(${d.efeitos !== "calmo" && k === vez ? 1 : 0})`, transformOrigin: "0 0" }} />
+          </div>
+        ) : null,
+      )}
+    </AbsoluteFill>
+  );
+}
+
 export const Bastidor: Sistema = {
   Fundo({ children }) {
     const { d } = usePalco();
@@ -81,27 +106,31 @@ export const Bastidor: Sistema = {
     const { d, par } = usePalco();
     const frame = useCurrentFrame();
     // Três cortes secos na mesma foto já no primeiro segundo e meio.
-    const corte = frame < 16 ? 0 : frame < 30 ? 1 : 2;
+    const [c1, c2] = d.efeitos ? [7, 15] : [16, 30];
+    const corte = frame < c1 ? 0 : frame < c2 ? 1 : 2;
     const modo = (["medio", "close", "inteiro"] as const)[take.kind === "image" ? corte : 0];
     const assunto = useAssunto(take, TELA, cena.foco, "medio");
     // Texto sobre a foto só quando a parte de baixo está livre; senão, a faixa separa os dois.
-    const faixa = d.abertura === 1 || faixaLivre(assunto, 500) !== "baixo";
+    const tira = Boolean(d.efeitos) && take.kind === "image" && !cena.rosto;
+    const faixa = d.efeitos && !tira ? false : d.abertura === 1 || faixaLivre(assunto, 500) !== "baixo";
     const pe = useAltura(texto, par.titulo, { w: COL_BAIXO, h: 480 }, { max: 170, min: 76, linha: 0.98 });
     const topoPe = AREA.base - Math.round(pe) - 54;
+    const tapa = useTapaRosto(take, faixa ? { x: 0, y: 0, w: 1080, h: topoPe } : TELA, modo);
     return (
       <Bastidor.Fundo>
         <Mao>
-          <Foto take={take} caixa={faixa ? { x: 0, y: 0, w: 1080, h: topoPe + 14 } : TELA} foco={cena.foco} modo={modo} frames={frames} filtro={CRU} som={false} desvio={corte === 1 ? { x: 120, y: 60 } : undefined} />
+          <Foto take={take} caixa={faixa ? { x: 0, y: 0, w: 1080, h: topoPe + 14 } : TELA} foco={cena.foco} modo={modo} frames={frames} filtro={CRU} som={false} desvio={corte === 1 ? { x: 120, y: 60 } : undefined} golpe={false} />
         </Mao>
         {faixa ? (
           <>
             <div style={{ position: "absolute", left: 0, top: topoPe, width: 1080, height: 1920 - topoPe, background: d.paleta.fundo }} />
+            {tira && <Tira take={take} cena={cena} frames={frames} />}
             <Texto texto={texto} caixa={{ x: AREA.esq, y: topoPe + 54, w: COL_BAIXO, h: pe + 6 }} fonte={par.titulo} max={170} min={76} linha={0.98} cor={d.paleta.tinta} entrada="corta" atraso={-9} />
           </>
         ) : (
           <Texto texto={texto} caixa={{ x: AREA.esq, y: 1020, w: COL_BAIXO, h: 500 }} fonte={par.titulo} max={128} min={76} linha={1} cor={d.paleta.tinta2} tarja={d.paleta.fundo2} entrada="corta" ancora="base" atraso={-9} />
         )}
-        <EtiquetaBastidor />
+        {!tapa(ETIQUETA) && <EtiquetaBastidor />}
         <Grao cor="#ffffff" alfa={0.1} vivo />
       </Bastidor.Fundo>
     );
@@ -110,15 +139,16 @@ export const Bastidor: Sistema = {
     const { d, par, total } = usePalco();
     const frame = useCurrentFrame();
     const p = d.paleta;
-    const foto = { take, rampa: cena.rampa, foco: cena.foco, frames, from, filtro: CRU };
+    const img = take.kind === "image";
+    const foto = { take, rampa: cena.rampa, foco: cena.foco, frames, from, filtro: CRU, golpe: !img };
     const folio = `${i + 1}/${total}`;
     const assunto = useAssunto(take, TELA, cena.foco, "inteiro");
-    const img = take.kind === "image";
     const pe = useAltura(texto, par.titulo, { w: COL_BAIXO, h: 300 }, { max: 136, min: 60, linha: 1 });
     const topoPe = AREA.base - Math.round(pe) - 54;
     // Corte dentro da cena: do plano geral para o detalhe, sem transição.
+    const tapaTela = useTapaRosto(take, TELA, "inteiro");
     const corte = img && frames >= 40 && frame >= Math.round(frames * 0.48);
-    if (cena.layout === "dupla" && img)
+    if (cena.layout === "dupla" && img && !(d.efeitos && cena.rosto))
       return (
         <Bastidor.Fundo>
           <Mao k={0.7}>
@@ -140,7 +170,7 @@ export const Bastidor: Sistema = {
           <Grao cor="#ffffff" alfa={0.1} vivo />
         </Bastidor.Fundo>
       );
-    const faixa = faixaLivre(assunto, 330);
+    const faixa = faixaLivre(assunto, 330) ?? (d.efeitos && !img ? "baixo" : null);
     if (texto && !faixa)
       return (
         <Bastidor.Fundo>
@@ -149,6 +179,7 @@ export const Bastidor: Sistema = {
           </Mao>
           {cena.layout === "contato" && <Mira caixa={{ x: 210, y: Math.max(AREA.topo + 90, topoPe * 0.3), w: 660, h: topoPe * 0.48 }} />}
           <div style={{ position: "absolute", left: 0, top: topoPe, width: 1080, height: 1920 - topoPe, background: p.fundo }} />
+          {d.efeitos && img && !cena.rosto && <Tira take={take} cena={cena} frames={frames} />}
           <Texto texto={texto} caixa={{ x: AREA.esq, y: topoPe + 50, w: COL_BAIXO, h: pe + 6 }} fonte={par.titulo} max={136} min={60} linha={1} cor={p.tinta} realce={p.destaque} voz={voz} entrada="corta" atraso={2} />
           <EtiquetaBastidor folio={folio} />
           <Grao cor="#ffffff" alfa={0.1} vivo />
@@ -161,7 +192,7 @@ export const Bastidor: Sistema = {
           <Foto {...foto} caixa={TELA} modo={corte ? "close" : "inteiro"} mov={cena.movimento} />
         </Mao>
         {texto && <Texto texto={texto} caixa={{ x: AREA.esq, y: alto ? 336 : AREA.base - 360, w: COL_BAIXO, h: 360 }} fonte={par.titulo} max={96} min={60} linha={1.02} cor={p.tinta} realce={p.destaque} tarja={p.fundo} ancora={alto ? "topo" : "base"} voz={voz} entrada="corta" atraso={2} />}
-        <EtiquetaBastidor folio={folio} />
+        {!tapaTela(ETIQUETA) && <EtiquetaBastidor folio={folio} />}
         <Grao cor="#ffffff" alfa={0.1} vivo />
       </Bastidor.Fundo>
     );

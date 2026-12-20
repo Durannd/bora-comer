@@ -67,7 +67,7 @@ function pele({ tipo, cor, espelho, foco, semente }: Entra, frame: number, n: nu
     case "funde":
       if (cruza) return { cena: { opacity: trecho(frame, 0, n, VAIVEM) } };
       // Fora do cinema há letra nas duas cenas: a fusão passa pela cor da casa e as frases nunca se misturam.
-      return { baixo: <AbsoluteFill style={{ background: cor, opacity: trecho(frame, 0, 7, VAIVEM) }} />, cena: { opacity: trecho(frame, 5, 15, VAIVEM) } };
+      return { baixo: <AbsoluteFill style={{ background: cor, opacity: trecho(frame, 0, 7, VAIVEM) }} />, cena: { opacity: trecho(frame, 4, 13, VAIVEM) } };
     case "pagina":
       return { cena: { transform: `translateY(${(1 - trecho(frame, 0, n)) * 1920}px)` } };
     case "cortina": {
@@ -131,8 +131,8 @@ function pele({ tipo, cor, espelho, foco, semente }: Entra, frame: number, n: nu
       };
     }
     case "encaixe": {
-      const e = trecho(frame, 0, n);
-      return { baixo: <AbsoluteFill style={{ background: `rgba(10,6,4,${0.45 * e})` }} />, cena: { transform: `translateY(${(1 - e) * 1960}px) rotate(${(1 - e) * lado * 5}deg)` } };
+      const e = trecho(frame, 0, n - 5);
+      return { baixo: <AbsoluteFill style={{ background: `rgba(10,6,4,${0.7 * e})` }} />, cena: { transform: `translateY(${(1 - e) * 1960}px) rotate(${(1 - e) * lado * 5}deg)` } };
     }
     case "rasga": {
       // Três folhas com a borda rasgada: sombra, o branco do papel e a cena nova.

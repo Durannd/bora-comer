@@ -38,12 +38,12 @@ export const Cartaz: Sistema = {
   Abertura({ texto, take, cena, frames }) {
     const { d, par } = usePalco();
     const p = d.paleta;
-    const alto = d.abertura === 0;
+    const alto = d.abertura === 0 || Boolean(d.efeitos && cena.rosto);
     return (
       <AbsoluteFill style={{ background: p.fundo }}>
         <Foto take={take} caixa={alto ? { x: 0, y: 1010, w: 1080, h: 910 } : { x: 0, y: 0, w: 1080, h: 790 }} foco={cena.foco} modo="medio" mov="aproxima" frames={frames} filtro={SECO} som={false} />
         {!alto && <Foto take={take} caixa={{ x: 0, y: 1570, w: 1080, h: 350 }} foco={cena.foco} modo="close" frames={frames} filtro={SECO} som={false} />}
-        <Cartazao texto={texto} caixa={alto ? { x: AREA.esq, y: AREA.topo, w: COL, h: 710 } : { x: AREA.esq, y: 840, w: COL, h: 680 }} fonte={par.titulo} cor={p.tinta} atraso={-4} />
+        <Cartazao texto={texto} caixa={alto ? { x: AREA.esq, y: AREA.topo, w: COL, h: 710 } : { x: AREA.esq, y: 840, w: COL, h: 680 }} fonte={par.titulo} cor={p.tinta} atraso={-4} ancora={d.efeitos && !alto ? "meio" : "topo"} />
       </AbsoluteFill>
     );
   },
@@ -57,7 +57,7 @@ export const Cartaz: Sistema = {
     const ps = texto.split(/\s+/).filter(Boolean);
     const assunto = useAssunto(take, TELA, cena.foco, cena.enquadramento);
     if (!texto) return <Foto {...foto} caixa={TELA} modo={cena.enquadramento} />;
-    if (cena.layout === "janela" && ps.length >= 2) {
+    if (cena.layout === "janela" && ps.length >= 2 && !(d.efeitos && cena.rosto)) {
       const meio = Math.ceil(ps.length / 2);
       return (
         <AbsoluteFill style={{ background: fundo }}>
@@ -78,7 +78,7 @@ export const Cartaz: Sistema = {
         </AbsoluteFill>
       );
     }
-    const alto = cena.espelho;
+    const alto = cena.espelho || Boolean(d.efeitos && cena.rosto);
     return (
       <AbsoluteFill style={{ background: fundo }}>
         <Foto {...foto} caixa={alto ? { x: 0, y: 960, w: 1080, h: 960 } : { x: 0, y: 0, w: 1080, h: 900 }} modo={cena.enquadramento} />

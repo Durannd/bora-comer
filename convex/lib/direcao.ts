@@ -4,7 +4,8 @@
 // ritmo e transição. Cor e contraste saem daqui, nunca da IA. Post sem direção segue como sempre foi.
 import { v } from "convex/values";
 import { z } from "zod";
-import { APOIOS, curva, destacarNaFrase, destaquePadrao, EFEITOS, ENTRADAS, itensDe, REPERTORIO, temNumero, transicoesDaHistoria, type Ajustes, type Apoio, type Efeitos } from "./movimento";
+import { APOIOS, curva, destacarNaFrase, EFEITOS, ENTRADAS, itensDe, REPERTORIO, temNumero, transicoesDaHistoria, type Ajustes, type Apoio, type Efeitos } from "./movimento";
+import { palavraForte } from "./destaque";
 import { palavrasDe, REALCES, realcesValidos, realceValidator, type ModoRealce, type Realce } from "./realce";
 import { contrast, DEFAULT_BRAND, hexToRgb } from "./reelStyle";
 
@@ -137,13 +138,17 @@ const cenaSchema = z.object({
   /** Espelha a composição (esquerda/direita). */
   espelho: z.boolean(),
   foco: focoSchema.optional(),
+  /** Caixa em volta dos rostos da foto: nunca cortada nem coberta. */
+  rosto: focoSchema.optional(),
+  /** Ponto da foto que rende um close (textura, recheio, acabamento). */
+  perto: z.object({ x: fracao, y: fracao }).optional(),
   /** Mídia desta cena: o recorte só vale para a foto em que foi medido. */
   midia: z.string().max(64).optional(),
   /** Como a letra entra; sem ele, a entrada de sempre do estilo. */
   entrada: z.enum(ENTRADAS).optional(),
   apoio: z.enum(APOIOS).optional(),
   destaques: realces,
-  /** Vídeo que começa rápido e desacelera no assunto (usa o mesmo trecho, no mesmo tempo). */
+  /** Vídeo SEM som que começa rápido e desacelera no assunto (usa o mesmo trecho, no mesmo tempo). */
   rampa: z.boolean().optional(),
 });
 export type Cena = z.infer<typeof cenaSchema>;
@@ -214,6 +219,8 @@ export const direcaoValidator = v.object({
       segundos: v.number(),
       espelho: v.boolean(),
       foco: v.optional(v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() })),
+      rosto: v.optional(v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() })),
+      perto: v.optional(v.object({ x: v.number(), y: v.number() })),
       midia: v.optional(v.string()),
       entrada: v.optional(lit(ENTRADAS)),
       apoio: v.optional(lit(APOIOS)),
@@ -246,10 +253,10 @@ export function direcaoDoPost(post: { direcao?: unknown; takes: Array<{ mediaId:
   const cenas = post.takes.map((t, i) => {
     const desenho = d.cenas[i] ?? d.cenas[i % d.cenas.length];
     if (!desenho.midia || desenho.midia === t.mediaId) return desenho;
-    const foco = d.cenas.find((c) => c.midia === t.mediaId)?.foco;
-    const { foco: _antigo, ...resto } = desenho;
-    void _antigo;
-    return { ...resto, midia: t.mediaId, ...(foco ? { foco } : {}) };
+    const { foco, rosto, perto } = d.cenas.find((c) => c.midia === t.mediaId) ?? {};
+    const { foco: _f, rosto: _r, perto: _p, ...resto } = desenho;
+    void [_f, _r, _p];
+    return { ...resto, midia: t.mediaId, ...(foco ? { foco } : {}), ...(rosto ? { rosto } : {}), ...(perto ? { perto } : {}) };
   });
   // As entradas só seguem a batida quando os cortes já foram casados com a música que está escolhida agora.
   const musica = post.audio?.off ? undefined : post.audio?.ig;
@@ -330,6 +337,51 @@ export function enquadrar(foto: { w: number; h: number }, janela: { w: number; h
   return { w, h, x: Math.min(0, Math.max(janela.w - w, janela.w / 2 - cx)), y: Math.min(0, Math.max(janela.h - h, janela.h / 2 - cy)) };
 }
 
+/** O que já se sabe da foto: o assunto, os rostos e o melhor ponto para um close. */
+export type Medido = { foco?: Foco; rosto?: Foco; perto?: { x: number; y: number } };
+
+/**
+ * Recorte do vídeo com movimento. O assunto tem de continuar reconhecível: o close mostra boa parte dele, o zoom
+ * para antes de a foto borrar, e o detalhe mira o ponto `perto`. Rosto nunca é cortado; se a janela não comporta
+ * todos os rostos, a foto entra menor (`falta`) e quem desenha preenche a sobra.
+ */
+export function recortar(foto: { w: number; h: number }, janela: { w: number; h: number }, m: Medido, modo: Enquadramento, zoom = 1, desvio = { x: 0, y: 0 }): Quadro & { falta: boolean } {
+  const cobre = Math.max(janela.w / foto.w, janela.h / foto.h);
+  const f = m.foco ?? FOCO_PADRAO;
+  const cabe = Math.min(janela.w / (f.w * foto.w), janela.h / (f.h * foto.h));
+  const alvo = cabe * { inteiro: 0.82, medio: 0.98, close: 1.18, detalhe: 1.5 }[modo];
+  // Sem assunto medido, aproximar é chute: quase não aproxima.
+  const teto = cobre * (m.foco ? { inteiro: 1.35, medio: 1.5, close: 1.7, detalhe: 2.1 }[modo] : 1.2);
+  let escala = Math.max(cobre, Math.min(alvo, teto, 1.9)) * Math.max(1, zoom);
+  const r = m.rosto;
+  if (r) escala = Math.min(escala, janela.w / (r.w * foto.w * 1.08), janela.h / (r.h * foto.h * 1.08));
+  // Rosto numa ponta e produto na outra: se a janela só pega um dos dois, a foto diminui até mostrar ambos.
+  if (r) {
+    const junto = (a0: number, a1: number, b0: number, b1: number) => Math.max(a1, b0 + (b1 - b0) * 0.8) - Math.min(a0, b0 + (b1 - b0) * 0.2);
+    const [uw, uh] = [junto(r.x, r.x + r.w, f.x, f.x + f.w), junto(r.y, r.y + r.h, f.y, f.y + f.h)];
+    escala = Math.min(escala, janela.w / (uw * foto.w * 1.04), janela.h / (uh * foto.h * 1.04));
+  }
+  const [w, h] = [foto.w * escala, foto.h * escala];
+  // Assunto que não cabe na janela (copo alto numa tira): mira o melhor ponto, ou o terço de cima, nunca o meio liso.
+  const sobra = { x: f.w * w > janela.w * 1.15, y: f.h * h > janela.h * 1.15 };
+  const perto = m.perto && (modo === "detalhe" || sobra.x || sobra.y) ? m.perto : undefined;
+  const alvoX = f.x + f.w / 2;
+  const alvoY = f.y + f.h * (sobra.y ? 0.38 : 0.5);
+  const eixo = (total: number, lado: number, centro: number, puxa: number, r0?: number, r1?: number) => {
+    if (total < lado) return (lado - total) / 2;
+    let x = lado / 2 - centro * total - puxa;
+    if (r0 !== undefined && r1 !== undefined) x = Math.min(lado * 0.97 - r1 * total, Math.max(lado * 0.03 - r0 * total, x));
+    return Math.min(0, Math.max(lado - total, x));
+  };
+  return {
+    w,
+    h,
+    x: eixo(w, janela.w, perto ? perto.x * 0.7 + alvoX * 0.3 : alvoX, desvio.x, r?.x, r && r.x + r.w),
+    y: eixo(h, janela.h, perto ? perto.y * 0.7 + alvoY * 0.3 : alvoY, desvio.y, r?.y, r && r.y + r.h),
+    falta: w < janela.w - 1 || h < janela.h - 1,
+  };
+}
+
 /** Retângulo do assunto na janela, depois do recorte. */
 export const assuntoNaJanela = (q: Quadro, f: Foco) => ({ x: q.x + f.x * q.w, y: q.y + f.y * q.h, w: f.w * q.w, h: f.h * q.h });
 
@@ -345,8 +397,9 @@ export function dentroDaArea(r: { x: number; y: number; w: number; h: number }):
 }
 
 /** Foto em tela cheia: o texto vai para a faixa (alto ou baixo) que menos cobre o assunto. */
-export function faixaLivre(assunto: { y: number; h: number }, altura = 380): "alto" | "baixo" | null {
-  const cobre = (y0: number) => Math.max(0, Math.min(y0 + altura, assunto.y + assunto.h) - Math.max(y0, assunto.y));
+export function faixaLivre(assunto: { y: number; h: number; /** Faixa dos rostos: o texto nunca entra nela. */ rosto?: { y: number; h: number } }, altura = 380): "alto" | "baixo" | null {
+  const { rosto } = assunto;
+  const cobre = (y0: number) => (rosto && y0 < rosto.y + rosto.h && y0 + altura > rosto.y ? Infinity : Math.max(0, Math.min(y0 + altura, assunto.y + assunto.h) - Math.max(y0, assunto.y)));
   const [alto, baixo] = [cobre(AREA.topo), cobre(AREA.base - altura)];
   // Mais de 18% do assunto atrás do texto nos dois lados: não há faixa livre, o estilo separa foto e texto.
   if (Math.min(alto, baixo) > assunto.h * 0.18) return null;
@@ -460,7 +513,7 @@ export function ordenarEstilos(c: Contexto): Array<{ estilo: Estilo; motivo: str
 export type Entrada = {
   estilo: Estilo;
   motivo: string;
-  cenas: Array<{ midia?: string; foco?: Foco; video?: boolean; segundos?: number; texto?: string }>;
+  cenas: Array<Medido & { midia?: string; video?: boolean; /** Vídeo que se sabe sem som: só ele pode mudar de velocidade. */ mudo?: boolean; segundos?: number; texto?: string }>;
   marca?: string | null;
   /** Fonte de título da Identidade da Casa: entra quando combina com o estilo. */
   fonteCasa?: string | null;
@@ -555,8 +608,8 @@ function comMovimento(d: Direcao, e: Pick<Entrada, "cenas" | "gancho" | "chamada
     const texto = e.cenas[i]?.texto?.trim() ?? "";
     const numero = temNumero(texto);
     const lista = itensDe(texto) !== null;
-    // Destaque em toda frase não destaca nada: número e frase grande sempre, o resto cena sim, cena não.
-    const destaques = lista || !(numero || c.layout === LETREIRO || i % 2 === par) ? [] : destaquePadrao(texto, d.estilo, r);
+    // Destaque em toda frase não destaca nada: número sempre, o resto cena sim, cena não.
+    const destaques = lista || !(numero || i % 2 === par) ? [] : destaquePadrao(texto, d.estilo, r);
     // Selo, seta e faixa são tempero: no máximo duas cenas, nunca coladas na primeira.
     const solto = efeitos !== "calmo" && soltos.length > 0 && usados < 2 && i > 0 && i % 2 === 1 && c.layout !== LETREIRO ? soltos[usados % soltos.length] : undefined;
     const apoio: Apoio | undefined = lista ? "lista" : numero ? "numero" : solto;
@@ -564,18 +617,49 @@ function comMovimento(d: Direcao, e: Pick<Entrada, "cenas" | "gancho" | "chamada
     // Refazer o movimento tira o de antes: apoio e câmera rápida não sobram no "menos efeito".
     const { apoio: _a, destaques: _d, rampa: _r, ...limpa } = c;
     void [_a, _d, _r];
+    const { rosto, perto } = e.cenas[i] ?? {};
     return {
       ...limpa,
+      ...(rosto ? { rosto } : {}),
+      ...(perto ? { perto } : {}),
       transicao: t.cenas[i],
       entrada: efeitos === "calmo" ? m.entradas[0] : m.entradas[(inicio + i) % m.entradas.length],
       ...(apoio ? { apoio } : {}),
       ...(destaques.length ? { destaques } : {}),
-      ...(efeitos === "forte" && e.cenas[i]?.video && c.segundos >= 2 ? { rampa: true } : {}),
+      ...(efeitos === "forte" && e.cenas[i]?.video && e.cenas[i].mudo && c.segundos >= 2 ? { rampa: true } : {}),
     };
   });
   const gancho = destaquePadrao(e.gancho ?? "", d.estilo, r);
   const chamada = destaquePadrao(e.chamada ?? "", d.estilo, r);
-  return { ...d, cenas, efeitos, transicaoFecho: t.fecho, ...(gancho.length ? { destaquesGancho: gancho } : {}), ...(chamada.length ? { destaquesChamada: chamada } : {}) };
+  return { ...d, cenas: poucosDestaques(cenas, e.cenas), efeitos, transicaoFecho: t.fecho, ...(gancho.length ? { destaquesGancho: gancho } : {}), ...(chamada.length ? { destaquesChamada: chamada } : {}) };
+}
+
+/** Palavras que soam bem na frase mas não são notícia: no vídeo, o destaque procura outra. */
+const PALIDA = /^(?:verdade|motivos?|favorit[oa]s?|bairro|turma|dentro|tempo)$/i;
+
+/**
+ * Destaque de quem não pediu nada. Quem escolhe a palavra é o mesmo critério do carrossel (destaque.ts): preço e
+ * número mandam, verbo de chamada fica de fora, e frase sem palavra forte sai sem destaque.
+ */
+export function destaquePadrao(texto: string, estilo: Estilo, r: () => number): Realce[] {
+  const c = palavraForte(palavrasDe(texto).map((p) => (PALIDA.test(p.replace(/[^\p{L}]/gu, "")) ? "de" : p)).join(" "));
+  // O sorteio anda sempre igual: mudar uma frase não muda o destaque das outras.
+  const [a, b] = [r(), r()];
+  if (!c) return [];
+  const modos = c.tipo === "palavra" ? REPERTORIO[estilo].palavra : REPERTORIO[estilo].preco;
+  return realcesValidos(texto, [{ trecho: c.trecho, modo: modos[a < 0.5 ? 0 : Math.floor(b * modos.length)] }]);
+}
+
+/** No miolo, destaque em no máximo metade das cenas. Preço, número e prazo não entram na conta: ficam sempre. */
+function poucosDestaques(cenas: Cena[], textos: Entrada["cenas"]): Cena[] {
+  const numero = (i: number) => (palavraForte(textos[i]?.texto ?? "")?.tipo ?? "palavra") !== "palavra";
+  let resta = Math.floor(cenas.length / 2) - cenas.filter((c, i) => c.destaques?.length && numero(i)).length;
+  return cenas.map((c, i) => {
+    if (!c.destaques?.length || numero(i) || resta-- > 0) return c;
+    const { destaques: _d, ...resto } = c;
+    void _d;
+    return resto;
+  });
 }
 
 /**
@@ -766,7 +850,7 @@ export function direcaoDaIa(bruto: unknown, base: Omit<Entrada, "estilo" | "moti
   if (pad.efeitos !== "forte" && fortes > Math.max(2, Math.ceil(final.length / 3))) final.forEach((c, i) => (c.transicao = pad.cenas[i].transicao));
   const gancho = destaqueDaIa(base.gancho ?? "", ia.destaqueGancho, undefined, ia.estilo);
   const chamada = destaqueDaIa(base.chamada ?? "", ia.destaqueChamada, undefined, ia.estilo);
-  return direcaoValida({ ...pad, cenas: final, ...(gancho ? { destaquesGancho: gancho } : {}), ...(chamada ? { destaquesChamada: chamada } : {}), fontes: m.pares.includes(ia.fontes) && !PAR_DA_CASA[base.fonteCasa ?? ""] ? ia.fontes : pad.fontes });
+  return direcaoValida({ ...pad, cenas: poucosDestaques(final, base.cenas), ...(gancho ? { destaquesGancho: gancho } : {}), ...(chamada ? { destaquesChamada: chamada } : {}), fontes: m.pares.includes(ia.fontes) && !PAR_DA_CASA[base.fonteCasa ?? ""] ? ia.fontes : pad.fontes });
 }
 
 /** Destaque escolhido pela IA: só entra se as palavras existem na frase; o jeito precisa combinar com o estilo. */
@@ -802,4 +886,23 @@ const FOCO_DEMO: Record<string, Foco> = {
   "smash-burger.jpg": { x: 0.07, y: 0.34, w: 0.47, h: 0.46 },
   "smash-crosta.jpg": { x: 0.07, y: 0.1, w: 0.86, h: 0.8 },
 };
-export const focoDaDemo = (caminho?: string | null): Foco | undefined => FOCO_DEMO[(caminho ?? "").split(/[?#]/)[0].split("/").pop() ?? ""];
+/** O ponto de cada foto da demo que rende um close. */
+const PERTO_DEMO: Record<string, { x: number; y: number }> = {
+  "amigos-comendo.jpg": { x: 0.76, y: 0.34 },
+  "batata-rustica.jpg": { x: 0.42, y: 0.42 },
+  "burger-costela.jpg": { x: 0.52, y: 0.55 },
+  "burger-duplo.jpg": { x: 0.56, y: 0.5 },
+  "burgers-na-grelha.jpg": { x: 0.46, y: 0.48 },
+  "combo-burger-batata.jpg": { x: 0.34, y: 0.4 },
+  "cozinha-bastidor.jpg": { x: 0.66, y: 0.5 },
+  "delivery-sacola.jpg": { x: 0.56, y: 0.5 },
+  "milkshake.jpg": { x: 0.5, y: 0.42 },
+  "salao.jpg": { x: 0.6, y: 0.6 },
+  "smash-burger.jpg": { x: 0.3, y: 0.56 },
+  "smash-crosta.jpg": { x: 0.5, y: 0.5 },
+};
+const arquivo = (caminho?: string | null) => (caminho ?? "").split(/[?#]/)[0].split("/").pop() ?? "";
+export const pertoDaDemo = (caminho?: string | null) => PERTO_DEMO[arquivo(caminho)];
+/** Vídeos da demo que se sabe sem faixa de som. */
+export const mudoNaDemo = (caminho?: string | null) => ["burger-batata.mp4", "carne-na-brasa.mp4"].includes(arquivo(caminho));
+export const focoDaDemo = (caminho?: string | null): Foco | undefined => FOCO_DEMO[arquivo(caminho)];

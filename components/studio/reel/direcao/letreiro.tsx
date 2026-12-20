@@ -1,7 +1,8 @@
 // Letreiro: a cena de respiro que existe em todo estilo.
 import { AbsoluteFill, useCurrentFrame } from "remotion";
 import { AREA } from "../../../../convex/lib/direcao";
-import { Foto, Grao, trecho, usePalco, VAIVEM, type Caixa, type CenaProps } from "./base";
+import { Foto, Grao, trecho, useAssunto, usePalco, VAIVEM, type Caixa, type CenaProps } from "./base";
+import { tomDaCena } from "./cores";
 import { Cartazao, Texto } from "./texto";
 import { misturar } from "../../../../convex/lib/direcao";
 import { COL, COL_BAIXO, TELA } from "./comum";
@@ -18,7 +19,7 @@ const PAINEL = 1180;
  * Cena de respiro: a frase manda e a foto aparece embaixo dela; depois o painel sobe e a foto toma a tela.
  * No cinema a foto fica no escuro, atrás da frase, e acende.
  */
-export function Letreiro({ take, cena, frames, from, texto, voz }: CenaProps) {
+export function Letreiro({ take, cena, i, frames, from, texto, voz }: CenaProps) {
   const { d, par } = usePalco();
   const frame = useCurrentFrame();
   const p = d.paleta;
@@ -29,14 +30,20 @@ export function Letreiro({ take, cena, frames, from, texto, voz }: CenaProps) {
   const filtro = { revista: undefined, cartaz: SECO, bastidor: CRU, cinema: noite(take), colagem: undefined, vitrine: undefined, retro: QUENTE }[d.estilo];
   const caixa: Caixa = cinema ? { x: AREA.esq, y: AREA.topo, w: COL_BAIXO, h: AREA.base - AREA.topo } : { x: AREA.esq, y: AREA.topo, w: COL, h: PAINEL - AREA.topo - 90 };
   const emCor = d.estilo === "bastidor" || d.estilo === "colagem" || d.estilo === "vitrine";
-  const fundo = emCor ? p.fundo2 : p.fundo;
-  const letra = emCor ? p.tinta2 : d.estilo === "revista" ? p.destaque : p.tinta;
+  // A cor segue o rodízio das outras cenas do estilo: o letreiro nunca repete o fundo da vizinha.
+  const tom = d.efeitos && (d.estilo === "colagem" || d.estilo === "vitrine") ? tomDaCena(d, i) : undefined;
+  const inv = Boolean(d.efeitos) && (d.estilo === "cartaz" || d.estilo === "retro") && (i + (d.semente % 2)) % 2 === 1;
+  const fundo = tom ? tom.fundo : emCor || inv ? p.fundo2 : p.fundo;
+  const letra = tom ? tom.tinta : emCor || inv ? p.tinta2 : d.estilo === "revista" ? p.destaque : p.tinta;
   const colagem = d.estilo === "colagem";
   const rasgada = colagem ? rasgo(1080, PAINEL, d.semente + from, 40, [false, false, true, false]) : undefined;
+  const assunto = useAssunto(take, TELA, cena.foco, "medio");
+  // O topo do assunto encosta no pé do painel: copo sem boca e pão sem tampa não dizem o que são.
+  const desce = d.efeitos && take.kind === "image" ? Math.min(PAINEL - 40, Math.max(300, PAINEL + 20 - assunto.y)) : 480;
   return (
     <AbsoluteFill style={{ overflow: "hidden" }}>
       {/* A foto começa mais baixa, com o assunto na faixa livre, e sobe junto com o painel. */}
-      <AbsoluteFill style={{ transform: cinema ? undefined : `translateY(${(1 - abre) * 480}px)` }}>
+      <AbsoluteFill style={{ transform: cinema ? undefined : `translateY(${(1 - abre) * desce}px)` }}>
         <Foto take={take} caixa={TELA} foco={cena.foco} modo="medio" mov="aproxima" forca={0.1} frames={frames} from={from} filtro={filtro} />
       </AbsoluteFill>
       {abre < 1 && (
@@ -46,7 +53,7 @@ export function Letreiro({ take, cena, frames, from, texto, voz }: CenaProps) {
           <AbsoluteFill style={{ background: d.estilo === "vitrine" ? `radial-gradient(circle at 540px 700px, ${misturar(fundo, "#ffffff", 0.14)} 0px, ${fundo} 900px)` : fundo, opacity: cinema ? 0.8 : 1, clipPath: rasgada, height: colagem ? PAINEL - 14 : undefined }} />
           {d.estilo === "retro" && <Raios x={540} y={720} giro={frame * 0.22} cor={misturar(fundo, "#ffffff", 0.1)} />}
           {d.estilo === "cartaz" || d.estilo === "retro" ? (
-            <Cartazao texto={texto} caixa={caixa} fonte={par.titulo} cor={p.tinta} fundo={p.fundo} max={560} ancora="meio" sombra={d.estilo === "retro" ? p.fundo2 : undefined} />
+            <Cartazao texto={texto} caixa={caixa} fonte={par.titulo} cor={letra} fundo={fundo} max={560} ancora="meio" sombra={d.estilo === "retro" && !inv ? p.fundo2 : undefined} />
           ) : cinema ? (
             <Texto texto={texto} caixa={caixa} fonte={par.enfase} max={220} min={84} linha={1} ancora="meio" cor={p.tinta} realce={p.destaque} entrada="suave" atraso={10} sai={corte - 8} voz={voz} />
           ) : (

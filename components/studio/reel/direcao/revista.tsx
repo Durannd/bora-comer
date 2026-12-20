@@ -1,7 +1,7 @@
 // Revista: página impressa, com margem, filete e foto em respiro.
 import { AbsoluteFill, useCurrentFrame } from "remotion";
 import { AREA, faixaLivre } from "../../../../convex/lib/direcao";
-import { Foto, Grao, trecho, useAssunto, usePalco } from "./base";
+import { Foto, Grao, trecho, useArranque, useAssunto, usePalco } from "./base";
 import { Rotulo, Texto, useAltura } from "./texto";
 import { COL, COL_BAIXO, Fio, Qr, TELA, type Sistema } from "./comum";
 
@@ -43,10 +43,13 @@ export const Revista: Sistema = {
     const p = d.paleta;
     const pe = useAltura(texto, par.titulo, { w: COL_BAIXO, h: 400 }, { max: 200, min: 76, linha: 0.94 });
     const topoPe = AREA.base - Math.round(pe) - 54;
-    if (d.abertura === 1)
+    const arranca = useArranque();
+    const pe2 = d.efeitos && take.kind === "image" && !cena.rosto;
+    if (d.abertura === 1 && (pe2 || !d.efeitos))
       return (
         <AbsoluteFill style={{ background: p.fundo2 }}>
           <Foto take={take} caixa={{ x: 0, y: 0, w: 1080, h: topoPe }} foco={cena.foco} modo="medio" mov="aproxima" frames={frames} som={false} />
+          {pe2 && <Foto take={take} caixa={{ x: 0, y: 1590 + arranca * 120, w: 1080, h: 330 }} foco={cena.foco} modo="detalhe" mov="desliza" frames={frames} som={false} />}
           <Texto texto={texto} caixa={{ x: AREA.esq, y: topoPe + 54, w: COL_BAIXO, h: pe + 6 }} fonte={par.titulo} max={200} min={76} linha={0.94} cor={p.tinta2} atraso={-8} voz={voz} />
         </AbsoluteFill>
       );
@@ -54,7 +57,7 @@ export const Revista: Sistema = {
       <Revista.Fundo>
         <CabecaRevista cor={p.tinta} />
         <Texto texto={texto} caixa={{ x: AREA.esq, y: 336, w: COL, h: 520 }} fonte={par.titulo} max={230} min={76} linha={0.92} cor={p.tinta} realce={p.destaque} atraso={-8} voz={voz} />
-        <Foto take={take} caixa={{ x: AREA.esq, y: 900, w: 1080 - AREA.esq, h: 1020 }} foco={cena.foco} modo="medio" mov="aproxima" frames={frames} som={false} />
+        <Foto take={take} caixa={{ x: AREA.esq, y: 900, w: 1080 - AREA.esq, h: 1020 }} foco={cena.foco} modo="medio" mov="aproxima" frames={frames} som={false} estilo={arranca > 0.001 ? { clipPath: `inset(${(arranca * 190).toFixed(1)}px 0px 0px ${(arranca * 150).toFixed(1)}px)` } : undefined} />
       </Revista.Fundo>
     );
   },
@@ -93,13 +96,14 @@ export const Revista: Sistema = {
         </AbsoluteFill>
       );
     }
-    if (cena.layout === "detalhe" && take.kind === "image") {
+    if (cena.layout === "detalhe" && take.kind === "image" && !(d.efeitos && cena.rosto)) {
+      const meio = d.efeitos ? 1060 : 900;
       return (
         <Revista.Fundo>
-          <Foto {...foto} caixa={{ x: 0, y: 0, w: 1080, h: 900 }} modo="inteiro" />
-          <div style={{ position: "absolute", left: esp ? 500 : 0, top: 900, width: 580, height: 1020, background: p.fundo2 }} />
-          <Foto {...foto} caixa={{ x: esp ? 0 : 580, y: 900, w: 500, h: 1020 }} modo="detalhe" mov="aproxima" forca={0.14} som={false} entra="baixo" />
-          <Texto texto={texto} caixa={{ x: esp ? 548 : AREA.esq, y: 960, w: esp ? 382 : 460, h: 560 }} fonte={par.enfase} max={136} min={56} linha={1} ancora="meio" cor={p.tinta2} voz={voz} atraso={6} />
+          <Foto {...foto} caixa={{ x: 0, y: 0, w: 1080, h: meio }} modo="inteiro" />
+          <div style={{ position: "absolute", left: esp ? 500 : 0, top: meio, width: 580, height: 1920 - meio, background: p.fundo2 }} />
+          <Foto {...foto} caixa={{ x: esp ? 0 : 580, y: meio, w: 500, h: 1920 - meio }} modo="detalhe" mov="aproxima" forca={0.14} som={false} entra="baixo" />
+          <Texto texto={texto} caixa={{ x: esp ? 548 : AREA.esq, y: meio + 60, w: esp ? 382 : 460, h: d.efeitos ? 500 : 560 }} fonte={par.enfase} max={136} min={56} linha={1} ancora="meio" cor={p.tinta2} voz={voz} atraso={6} />
         </Revista.Fundo>
       );
     }
@@ -112,18 +116,20 @@ export const Revista: Sistema = {
         </AbsoluteFill>
       );
     // Página: texto em cima e foto sangrando embaixo, ou o contrário.
-    if (!esp)
+    const pe2 = Boolean(d.efeitos) && take.kind === "image" && !cena.rosto;
+    if (!esp || (d.efeitos && !pe2))
       return (
         <Revista.Fundo>
           <CabecaRevista cor={p.tinta} folio={folio} />
           <Texto texto={texto} caixa={{ x: AREA.esq, y: 344, w: COL, h: 380 }} fonte={par.titulo} max={210} min={64} linha={0.96} ancora="meio" cor={p.tinta} realce={p.destaque} voz={voz} />
-          <Foto {...foto} caixa={{ x: esp ? 0 : AREA.esq, y: 770, w: 1080 - AREA.esq, h: 1150 }} modo={cena.enquadramento} entra="baixo" />
+          <Foto {...foto} caixa={{ x: esp ? 0 : AREA.esq, y: 770, w: 1080 - AREA.esq, h: 1150 }} modo={cena.enquadramento} entra="baixo" aperta={34} />
         </Revista.Fundo>
       );
     return (
       <Revista.Fundo>
         <Foto {...foto} caixa={{ x: 0, y: 0, w: 1080, h: topoPe }} modo={cena.enquadramento} />
         <div style={{ position: "absolute", left: 0, top: topoPe, width: 1080, height: 1920 - topoPe, background: p.fundo2 }} />
+        {pe2 && <Foto {...foto} caixa={{ x: 0, y: 1590, w: 1080, h: 330 }} modo="detalhe" mov="desliza" som={false} entra="abre" />}
         <Texto texto={texto} caixa={{ x: AREA.esq, y: topoPe + 54, w: COL_BAIXO, h: pe + 6 }} fonte={par.titulo} max={190} min={64} linha={0.96} cor={p.tinta2} voz={voz} />
       </Revista.Fundo>
     );

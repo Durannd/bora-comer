@@ -6,6 +6,7 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import { AtSign, CheckCircle2, Loader2, LogOut } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
 import { AlertSettings } from "@/components/app/alert-settings";
 import { ChannelSettings } from "@/components/app/channel-settings";
 import { OperationsSection } from "@/components/app/operations-section";
@@ -29,7 +30,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { selectBusiness, useCan } from "@/hooks/use-business";
-import { errorMessage } from "@/lib/errors";
+import { UserError } from "@/lib/errors";
 
 /** Os ids são os mesmos da tela completa: a volta do Instagram e os links antigos caem no cartão certo. */
 export function SimpleSettings({ business, profile }: { business: Doc<"businesses">; profile: ReactNode }) {
@@ -71,25 +72,27 @@ function InstagramCard({ business }: { business: Doc<"businesses"> }) {
   const canManage = useCan("integracoes_gerir");
   const [busy, setBusy] = useState(false);
   const conn = connections?.find((c) => c.provider === "instagram");
+  const { falha, falhou, limpar, deuCerto } = useFalha();
 
   // Volta da autorização: um aviso só, e a URL fica limpa para não repetir ao recarregar.
   useEffect(() => {
     const url = new URL(window.location.href);
     const error = url.searchParams.get("erro");
     if (url.searchParams.get("conectado") === "instagram") toast.success("Instagram conectado.");
-    else if (error) toast.error(RETURN_ERROR[error] ?? "Não deu para conectar o Instagram. Tente de novo.");
+    else if (error) falhou(new UserError(RETURN_ERROR[error] ?? "Não consegui conectar o Instagram agora. Tente de novo."));
     else return;
     url.searchParams.delete("conectado");
     url.searchParams.delete("erro");
     window.history.replaceState(window.history.state, "", url);
-  }, []);
+  }, [falhou]);
 
   async function connect() {
     setBusy(true);
+    limpar();
     try {
       window.location.assign((await start({ businessId })).authorizationUrl);
     } catch (error) {
-      toast.error(errorMessage(error, "Não deu para abrir o Instagram agora. Tente de novo."));
+      falhou(error, "Não consegui abrir o Instagram agora. Tente de novo.");
       setBusy(false);
     }
   }
@@ -106,7 +109,7 @@ function InstagramCard({ business }: { business: Doc<"businesses"> }) {
             <span className="min-w-0 break-words">Conectado{conn.config.igUsername ? `: @${conn.config.igUsername}` : ""}</span>
           </p>
         )}
-        {broken && <p className="text-destructive">O Instagram parou de responder. Conecte de novo.</p>}
+        {broken && <p className="text-destructive text-base">O Instagram parou de responder, e por isso nada está saindo. Seus posts continuam guardados. Conecte de novo.</p>}
         {(!connected || broken) &&
           (!canManage ? (
             <RoleNote cap="integracoes_gerir" />
@@ -125,8 +128,9 @@ function InstagramCard({ business }: { business: Doc<"businesses"> }) {
               </p>
             </>
           ) : (
-            <p className="text-muted-foreground">Não dá para conectar o Instagram agora. Tente mais tarde.</p>
+            <p className="text-muted-foreground">Conectar o Instagram não está disponível no momento. Seus posts ficam prontos do mesmo jeito, e você pode baixar e postar.</p>
           ))}
+        <AvisoDeErro falha={falha} assunto="conectar o Instagram" guardado="Seus posts continuam guardados." />
         {connected && !broken && <StorySetting business={business} />}
         {conn.connected && canManage && (
           <AlertDialog>
@@ -147,8 +151,11 @@ function InstagramCard({ business }: { business: Doc<"businesses"> }) {
                 <AlertDialogAction
                   onClick={() =>
                     void disconnect({ businessId, provider: "instagram" })
-                      .then(() => toast.success("Instagram desconectado."))
-                      .catch((e) => toast.error(errorMessage(e)))
+                      .then(() => {
+                        deuCerto();
+                        toast.success("Instagram desconectado.");
+                      })
+                      .catch((e) => falhou(e, "Não consegui desconectar agora. O Instagram continua conectado. Tente de novo."))
                   }
                 >
                   Desconectar

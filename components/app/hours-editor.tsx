@@ -49,7 +49,7 @@ export function HoursEditor({ value, onChange }: { value: HoursForm; onChange: (
                       aria-label={`${label(d)}: abre às`}
                       value={r.start}
                       onChange={(e) => setDay(d, { ...day, ranges: day.ranges.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)) })}
-                      className="h-11 w-28 md:h-9"
+                      className="w-28"
                     />
                     <span className="text-muted-foreground text-xs">até</span>
                     <Input
@@ -57,7 +57,7 @@ export function HoursEditor({ value, onChange }: { value: HoursForm; onChange: (
                       aria-label={`${label(d)}: fecha às`}
                       value={r.end}
                       onChange={(e) => setDay(d, { ...day, ranges: day.ranges.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)) })}
-                      className="h-11 w-28 md:h-9"
+                      className="w-28"
                     />
                     {i === 1 && (
                       <Button

@@ -31,11 +31,12 @@ export function firstPostStep(facts: FirstPostFacts, skipped: Skipped = {}): Fir
   return "foto";
 }
 
-/** Por que o post não saiu: cota do dia, IA ocupada ou a própria foto. */
-export type PhotoProblem = "limite" | "ocupado" | "foto";
+/** Por que o post não saiu: limite do dia, limite do mês, muito trabalho ou a própria foto. */
+export type PhotoProblem = "limite" | "plano" | "ocupado" | "foto";
 export function photoProblem(message: string | undefined | null): PhotoProblem {
   const m = (message ?? "").toLowerCase();
-  if (/limite di[áa]rio|limite de hoje/.test(m)) return "limite";
+  if (/limite di[áa]rio|limite de hoje|por hoje já fiz/.test(m)) return "limite";
+  if (/por m[êe]s e todos|neste m[êe]s|plano acabou|sem plano ativo/.test(m)) return "plano";
   if (/grande demais|sumiu|formato|acima de|apenas fotos|heic/.test(m)) return "foto";
   return "ocupado";
 }

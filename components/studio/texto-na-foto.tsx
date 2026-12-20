@@ -3,11 +3,11 @@
 import { useMutation } from "convex/react";
 import dynamic from "next/dynamic";
 import { useEffect, useEffectEvent, useState } from "react";
-import { toast } from "sonner";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
+import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import type { Slide, TextLayer } from "@/convex/lib/slides";
-import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { comTexto, podeMexer } from "./konva/texto-editavel";
 import { PostPreview, Strip } from "./post-media";
@@ -26,6 +26,9 @@ export function TextoNaFoto({ a, onEditing }: { a: PostActions; onEditing?: (edi
   const [aberto, setAberto] = useState<{ foto: number; id: string } | null>(null);
   /** O que a pessoa acabou de escrever, até o servidor confirmar. */
   const [salvando, setSalvando] = useState<Slide[] | null>(null);
+  /** O que não foi salvo fica na tela até a pessoa tentar de novo ou desistir. */
+  const [pendente, setPendente] = useState<{ foto: number; antes: TextLayer; nova: TextLayer | null } | null>(null);
+  const { falha, falhou, limpar, deuCerto } = useFalha();
   /** Como cada texto era antes das mudanças desta visita: encurtar a frase devolve o tamanho da letra. */
   const [origens, setOrigens] = useState<Record<string, { antes: TextLayer; virou: TextLayer }>>({});
 
@@ -41,17 +44,20 @@ export function TextoNaFoto({ a, onEditing }: { a: PostActions; onEditing?: (edi
   const slides: Slide[] = salvando ?? feedSlides;
 
   async function salvar(foto: number, antes: TextLayer, nova: TextLayer | null) {
-    const novos = comTexto(slides, foto, antes.id, nova);
+    limpar();
+    setPendente(null);
+    const novos = comTexto(feedSlides!, foto, antes.id, nova);
     setAberto(null);
     setSalvando(novos);
     try {
       // Grava as fotos inteiras: no post que ainda não tinha nenhuma gravada, o desenho e o texto novo entram juntos.
       await saveSlides({ postId: post._id, slides: novos as NonNullable<Doc<"posts">["slides"]>, aspect: feedAspect });
       if (nova) setOrigens((o) => ({ ...o, [`${foto}:${antes.id}`]: { antes: origemDe(foto, antes) ?? antes, virou: nova } }));
-    } catch (error) {
-      toast.error(errorMessage(error, "Não consegui salvar. O texto voltou como estava."));
-    } finally {
+      deuCerto();
       setSalvando(null);
+    } catch (error) {
+      setPendente({ foto, antes, nova });
+      falhou(error, "Não consegui guardar o texto da foto agora. Tente de novo.");
     }
   }
 
@@ -82,8 +88,29 @@ export function TextoNaFoto({ a, onEditing }: { a: PostActions; onEditing?: (edi
       </Strip>
       {slides.some((s) => s.layers.some(podeMexer)) && (
         <p role="status" className="text-muted-foreground text-center text-sm">
-          {salvando ? "Salvando…" : aberto ? "Escreva do seu jeito e toque em Pronto." : "Toque no texto da foto para mudar."}
+          {salvando && !pendente ? "Salvando…" : aberto ? "Escreva do seu jeito e toque em Pronto." : "Toque no texto da foto para mudar."}
         </p>
+      )}
+      {pendente && (
+        <AvisoDeErro falha={falha} assunto="mudar o texto da foto" guardado="O que você escreveu continua na foto, mas ainda não está valendo.">
+          {falha?.tipo !== "pedido" && (
+            <Button type="button" variant="outline" className="bg-background min-h-12 text-base" onClick={() => void salvar(pendente.foto, pendente.antes, pendente.nova)}>
+              Guardar de novo
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-12 text-base"
+            onClick={() => {
+              setPendente(null);
+              setSalvando(null);
+              deuCerto();
+            }}
+          >
+            Deixar como estava
+          </Button>
+        </AvisoDeErro>
       )}
     </div>
   );

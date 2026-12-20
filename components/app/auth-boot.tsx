@@ -40,21 +40,21 @@ export function AuthRecovery({ websocketConnected }: { websocketConnected: boole
 
   return (
     <main className="bg-background flex min-h-screen items-center justify-center px-4 py-10">
-      <section className="bg-card w-full max-w-md rounded-2xl border p-6 text-sm shadow-sm" role="alert">
+      <section className="bg-card w-full max-w-md rounded-2xl border p-6 text-base shadow-sm" role="alert">
         <div className="bg-ember/10 text-ember mb-4 grid size-11 place-items-center rounded-full" aria-hidden="true">
           <RefreshCw className="size-5" />
         </div>
-        <h1 className="font-display mb-2 text-2xl tracking-tight">Não consegui confirmar sua sessão</h1>
+        <h1 className="font-display mb-2 text-2xl tracking-tight">Não consegui abrir a sua conta</h1>
         <p className="text-muted-foreground mb-5 leading-relaxed">
           {websocketConnected
-            ? "O servidor respondeu, mas não confirmou a sessão deste navegador com segurança. Tente de novo; se ela tiver expirado, entre outra vez."
-            : "A conexão com o Ravi oscilou antes da confirmação de segurança. Verifique sua internet e tente de novo; se a sessão tiver expirado, entre outra vez."}
+            ? "Seus posts e suas fotos continuam guardados. Toque em Tentar de novo. Se não abrir, entre de novo com o seu e-mail."
+            : "A internet falhou na hora de abrir. Seus posts e suas fotos continuam guardados. Confira o Wi-Fi ou os dados do celular e toque em Tentar de novo."}
         </p>
         <div className="flex flex-col gap-2 sm:flex-row">
-          <Button type="button" className="min-h-11 flex-1" onClick={() => window.location.reload()}>
+          <Button type="button" className="min-h-12 flex-1 text-base" onClick={() => window.location.reload()}>
             <RefreshCw /> Tentar de novo
           </Button>
-          <Button type="button" variant="outline" className="min-h-11 flex-1" disabled={leaving} onClick={() => void enterAgain()}>
+          <Button type="button" variant="outline" className="min-h-12 flex-1 text-base" disabled={leaving} onClick={() => void enterAgain()}>
             {leaving ? <Loader2 className="animate-spin" /> : null} Entrar de novo
           </Button>
         </div>

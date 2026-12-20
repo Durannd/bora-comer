@@ -18,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
 import { RoleNote } from "@/components/app/role-note";
 import { useCan, useFeature } from "@/hooks/use-business";
 import { useRaviVoice } from "@/hooks/use-ravi-voice";
@@ -31,13 +32,13 @@ import { MAX_ESCOLHIDAS } from "@/convex/lib/firstPostText";
 import { isDemoMediaPath } from "@/convex/lib/demoMedia";
 import { MAX_MEDIA_MB, mediaState, shotsFor, shotsOf } from "@/convex/lib/gallery";
 import { isFoodNiche, normalizeNiche } from "@/convex/lib/niche";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, UserError } from "@/lib/errors";
 import { imageSrc } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 import { STOCK_TAG } from "@/convex/lib/imageAi";
 import { ArtGenerateButton } from "./media-ai-actions";
 import { AvisoDeFoto, MelhorarFotoButton, type MediaRow } from "./melhorar-foto";
-import { useUpload } from "./use-upload";
+import { FalhasDeEnvio, useUpload } from "./use-upload";
 
 /** O que filmar primeiro: o mínimo para a Nina montar Reels e carrosséis da semana. */
 // Comida ganha a lista de cozinha (burger, chapa, batata); os demais comércios, a lista geral.
@@ -88,10 +89,11 @@ export function StudioLibrary({ business, onFazerPost }: { business: Doc<"busine
   const [aberta, setAberta] = useState<string | null>(null);
   /** O que acabou de chegar, até a pessoa decidir se faz um post. */
   const [chegaram, setChegaram] = useState<string[]>([]);
-  const { locals, uploading, upload, retry, dismiss } = useUpload(business._id, (id, file) => {
+  const envio = useUpload(business._id, (id, file) => {
     if (media?.some((m) => m._id === id)) toast.info(`${file.name} já estava nas suas fotos.`);
     setChegaram((l) => (l.includes(id) ? l : [...l, id]));
   });
+  const { locals, uploading, upload } = envio;
   // L08: sem a permissão, o envio fica desligado e explicado (antes o erro só vinha depois do clique).
   const canUpload = useCan("midia_enviar");
   // M7: apagar é outra permissão (midia_apagar); corrigir, não usar e reanalisar seguem midia_enviar.
@@ -226,38 +228,21 @@ export function StudioLibrary({ business, onFazerPost }: { business: Doc<"busine
         </div>
       )}
 
-      {locals.length > 0 && (
+      {uploading > 0 && (
         <ul className="space-y-1.5" aria-label="Arquivos sendo enviados">
-          {locals.map((u) => (
-            <li key={u.id} className="bg-card flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
-              {u.state === "enviando" ? (
-                <Loader2 className="text-muted-foreground size-4 shrink-0 animate-spin" aria-hidden="true" />
-              ) : (
-                <AlertCircle className="text-destructive size-4 shrink-0" aria-hidden="true" />
-              )}
-              <span className="min-w-0 flex-1 truncate font-medium">{u.name}</span>
-              <span className={cn("text-xs", u.state === "falhou" ? "text-destructive" : "text-muted-foreground")}>
-                {u.state === "enviando" ? "Enviando…" : u.reason}
-              </span>
-              {u.state === "falhou" && (
-                <span className="flex gap-1">
-                  <Button size="sm" variant="outline" className="max-md:min-h-11" onClick={() => void retry(u)}>
-                    <RotateCw /> Tentar de novo
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="max-md:min-h-11"
-                    onClick={() => dismiss(u.id)}
-                  >
-                    Dispensar
-                  </Button>
-                </span>
-              )}
-            </li>
-          ))}
+          {locals.map(
+            (u) =>
+              u.state === "enviando" && (
+                <li key={u.id} className="bg-card flex items-center gap-2 rounded-lg border px-3 py-2 text-base">
+                  <Loader2 className="text-muted-foreground size-4 shrink-0 animate-spin" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate font-medium">{u.name}</span>
+                  <span className="text-muted-foreground text-sm">Enviando…</span>
+                </li>
+              ),
+          )}
         </ul>
       )}
+      <FalhasDeEnvio envio={envio} onOutra={pick} />
 
       {media === undefined ? (
         <div
@@ -412,6 +397,7 @@ function FotoAberta({
   const [broken, setBroken] = useState(false);
   const ready = state === "pronto" || state === "nao_usar";
   const visivel = abre(m, broken);
+  const say = useRaviVoice();
   const coisa = m.kind === "video" ? "este vídeo" : "esta foto";
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -431,7 +417,7 @@ function FotoAberta({
         {(isDemoMediaPath(m.publicPath) || m.tags?.includes(STOCK_TAG)) && <p className="text-muted-foreground text-sm">Foto de exemplo, de um banco de imagens aberto.</p>}
         {state === "falhou" && (
           <p role="alert" className="text-destructive text-base">
-            {m.status === "erro" ? m.error : "Não consegui olhar esta foto."}
+            {say(errorMessage(new UserError((m.status === "erro" && m.error) || "Não consegui ver este arquivo. Tente de novo.")))}
           </p>
         )}
         <div className="grid gap-2 [&_button]:min-h-12 [&_button]:text-base">
@@ -506,16 +492,18 @@ function CorrectDialog({ m, niche, onClose }: { m: MediaRow; niche: string; onCl
   const [shots, setShots] = useState<string[]>(() => shotsOf(m, niche));
   const [excluded, setExcludedState] = useState(Boolean(m.excluded));
   const [saving, setSaving] = useState(false);
+  const { falha, falhou, limpar } = useFalha();
 
   async function save() {
     setSaving(true);
+    limpar();
     try {
       await correct({ mediaId: m._id, dishes: splitList(dishes), tags: splitList(tags), description, shots });
       if (excluded !== Boolean(m.excluded)) await setExcluded({ mediaId: m._id, excluded });
       toast.success(say("Corrigido. A Nina usa esses nomes daqui para frente."));
       onClose();
     } catch (error) {
-      toast.error(errorMessage(error, "Não deu para salvar agora. Tente de novo."));
+      falhou(error, "Não consegui salvar agora. Tente de novo.");
     } finally {
       setSaving(false);
     }
@@ -582,6 +570,7 @@ function CorrectDialog({ m, niche, onClose }: { m: MediaRow; niche: string; onCl
             <Switch id="fix-excluded" checked={excluded} onCheckedChange={setExcludedState} />
           </div>
         </div>
+        <AvisoDeErro falha={falha} assunto="corrigir uma foto" guardado="O que você escreveu continua aqui." />
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             Cancelar

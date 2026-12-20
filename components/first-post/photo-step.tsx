@@ -3,10 +3,11 @@
 import { useAction, useMutation, useQuery } from "convex/react";
 import { Camera } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { FalarComAEquipe } from "@/components/app/aviso-de-erro";
 import { prepareMedia } from "@/components/studio/prepare-media";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
-import { errorMessage } from "@/lib/errors";
+import { entenderErro, errorMessage, SEM_INTERNET } from "@/lib/errors";
 import { photoProblem, type PhotoProblem } from "@/lib/first-post";
 import { imageSrc } from "@/lib/media-url";
 import { BigButton, QuietButton, SecondButton, StepShell, useSeconds, Waiting } from "./shell";
@@ -20,18 +21,19 @@ const WRITING_WINDOW_MS = 4 * 60_000;
 type Media = NonNullable<ReturnType<typeof useQuery<typeof api.media.list>>>[number];
 type Work =
   | { kind: "escolher" }
-  | { kind: "enviando" }
+  | { kind: "enviando"; file: File }
   /** Foto guardada: espera a leitura dela e faz o post. */
   | { kind: "foto"; mediaId: Id<"media"> }
   /** Post já estava sendo feito quando a pessoa voltou. */
   | { kind: "escrevendo" }
-  | { kind: "problema"; problem: PhotoProblem | "internet"; mediaId?: Id<"media"> };
+  | { kind: "problema"; problem: PhotoProblem | "internet"; mediaId?: Id<"media">; /** A foto que não chegou, para mandar de novo sem escolher outra vez. */ file?: File };
 
 const PROBLEM: Record<PhotoProblem | "internet", { title: string; text: string }> = {
   foto: { title: "Não consegui usar essa foto", text: "Tente outra, ou tire uma foto agora." },
-  internet: { title: "A foto não chegou", text: "Confira a internet e tente de novo." },
+  internet: { title: "A foto não chegou", text: "Ela continua no seu celular. Confira a internet e tente de novo." },
   ocupado: { title: "Não consegui terminar agora", text: "O Ravi está com muito trabalho neste momento. Sua foto está guardada. Tente de novo daqui a pouco." },
   limite: { title: "Por hoje, chegamos ao limite", text: "Sua foto está guardada. Volte amanhã que eu faço o post." },
+  plano: { title: "Os posts do plano acabaram", text: "Sua foto está guardada. No dia 1º tem mais, e em Ajustes você vê o seu plano." },
 };
 
 /**
@@ -71,6 +73,8 @@ function PhotoWork({ business, media, runs, another, onLeave }: WorkProps) {
   const [work, setWork] = useState<Work>(() => (another ? { kind: "escolher" } : initialWork(media, runs)));
   const input = useRef<HTMLInputElement>(null);
   const asked = useRef<string | null>(null);
+  /** Quantas vezes a pessoa já tocou em "Tentar de novo" com esta foto: falhou outra vez, a tela oferece outra saída. */
+  const [tentativas, setTentativas] = useState(0);
   const saved = another ? undefined : media.find((m) => m.kind === "image" && !m.excluded && m.status === "pronto");
   const current = work.kind === "foto" ? media.find((m) => m._id === work.mediaId) : undefined;
 
@@ -81,7 +85,8 @@ function PhotoWork({ business, media, runs, another, onLeave }: WorkProps) {
     asked.current = readyId;
     createFromPhoto({ businessId: business._id, mediaId: readyId }).catch((e: unknown) => {
       asked.current = null;
-      const problem = photoProblem(errorMessage(e));
+      const erro = entenderErro(e);
+      const problem = erro.tipo === "internet" ? "internet" : photoProblem(erro.texto);
       setWork({ kind: "problema", problem: problem === "foto" ? "ocupado" : problem, mediaId: readyId });
     });
   }, [readyId, business._id, createFromPhoto]);
@@ -89,7 +94,7 @@ function PhotoWork({ business, media, runs, another, onLeave }: WorkProps) {
   async function send(file: File | undefined) {
     if (!file) return;
     if (file.type && !file.type.startsWith("image/")) return setWork({ kind: "problema", problem: "foto" });
-    setWork({ kind: "enviando" });
+    setWork({ kind: "enviando", file });
     let prepared;
     try {
       prepared = await prepareMedia(file);
@@ -105,8 +110,8 @@ function PhotoWork({ business, media, runs, another, onLeave }: WorkProps) {
       asked.current = null;
       setWork({ kind: "foto", mediaId });
     } catch (e) {
-      const limit = photoProblem(errorMessage(e)) === "limite";
-      setWork({ kind: "problema", problem: limit ? "limite" : "internet" });
+      const problem = photoProblem(errorMessage(e));
+      setWork({ kind: "problema", problem: problem === "limite" || problem === "plano" ? problem : "internet", file });
     }
   }
 
@@ -120,7 +125,7 @@ function PhotoWork({ business, media, runs, another, onLeave }: WorkProps) {
     try {
       await reanalyze({ mediaId });
     } catch (e) {
-      const problem = photoProblem(errorMessage(e));
+      const problem = entenderErro(e).tipo === "internet" ? "internet" : photoProblem(errorMessage(e));
       setWork({ kind: "problema", problem, mediaId });
     }
   }
@@ -134,6 +139,7 @@ function PhotoWork({ business, media, runs, another, onLeave }: WorkProps) {
       className="hidden"
       aria-label="Escolher uma foto"
       onChange={(e) => {
+        setTentativas(0);
         void send(e.target.files?.[0]);
         e.target.value = "";
       }}
@@ -149,17 +155,35 @@ function PhotoWork({ business, media, runs, another, onLeave }: WorkProps) {
         : work;
 
   if (shown.kind === "problema") {
-    const { title, text } = PROBLEM[shown.problem];
-    const again = shown.problem === "ocupado" ? shown.mediaId : undefined;
+    const { mediaId, file } = shown;
+    const semInternet = shown.problem === "internet" && mediaId;
+    const title = semInternet ? "A internet caiu" : PROBLEM[shown.problem].title;
+    const insiste = tentativas > 0 && (shown.problem === "ocupado" || shown.problem === "internet");
+    const text = insiste
+      ? "Já tentamos mais de uma vez, e não é nada que você fez. Dá para tentar com outra foto, ou a equipe do Ravi ajuda você por e-mail."
+      : semInternet
+        ? `Sua foto está guardada. ${SEM_INTERNET}`
+        : // O limite pode barrar a foto antes de ela chegar.
+          file
+          ? PROBLEM[shown.problem].text.replace("Sua foto está guardada. ", "")
+          : PROBLEM[shown.problem].text;
+    const daPraRepetir = (shown.problem === "ocupado" || shown.problem === "internet") && Boolean(mediaId ?? file);
+    const tentarDeNovo = () => {
+      setTentativas((n) => n + 1);
+      if (mediaId) void retry(mediaId);
+      else void send(file);
+    };
     return (
-      <StepShell key={title} title={title}>
+      <StepShell key={`${title}${tentativas}`} title={title}>
         {picker}
         <p role="alert">{text}</p>
-        {shown.problem === "limite" ? (
+        {shown.problem === "limite" || shown.problem === "plano" ? (
           <BigButton onClick={onLeave}>Ver minhas fotos e posts</BigButton>
-        ) : again ? (
+        ) : daPraRepetir ? (
           <>
-            <BigButton onClick={() => void retry(again)}>Tentar de novo</BigButton>
+            <BigButton onClick={tentarDeNovo}>Tentar de novo</BigButton>
+            {insiste && <SecondButton onClick={pick}>Escolher outra foto</SecondButton>}
+            {insiste && <FalarComAEquipe assunto="fazer o primeiro post" />}
             <QuietButton onClick={onLeave}>Voltar depois</QuietButton>
           </>
         ) : (
@@ -178,7 +202,9 @@ function PhotoWork({ business, media, runs, another, onLeave }: WorkProps) {
         key={shown.kind === "foto" ? shown.mediaId : shown.kind}
         // Já falhou uma vez e o servidor vai tentar de novo sozinho: avisa na hora, sem esperar o relógio.
         retrying={Boolean(current && current.status === "pendente" && (current.attempts ?? 0) > 0)}
-        onGiveUp={() => setWork(shown.kind === "enviando" ? { kind: "problema", problem: "internet" } : mediaId ? { kind: "problema", problem: "ocupado", mediaId } : { kind: "escolher" })}
+        onGiveUp={() =>
+          setWork(shown.kind === "enviando" ? { kind: "problema", problem: "internet", file: shown.file } : mediaId ? { kind: "problema", problem: "ocupado", mediaId } : { kind: "escolher" })
+        }
         onLeave={shown.kind === "enviando" ? undefined : onLeave}
       />
     );

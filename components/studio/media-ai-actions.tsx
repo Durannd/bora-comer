@@ -7,17 +7,17 @@ import { useAction, useQuery } from "convex/react";
 import { Film, Loader2, Palette, Sparkles, SunMedium, Wand2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/hooks/use-business";
-import { useRaviVoice } from "@/hooks/use-ravi-voice";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { derivationLabel, FACE_NOTICE, hasPeople, isPoorPhoto, qualityIssuesText } from "@/convex/lib/imageAi";
-import { errorMessage } from "@/lib/errors";
+import { estaForaDoAr, marcarForaDoAr } from "@/lib/indisponivel";
 import { imageSrc } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 
@@ -30,7 +30,7 @@ function Quota({ businessId }: { businessId: Id<"businesses"> }) {
     <p className="text-muted-foreground text-xs">
       {q.left > 0
         ? `Hoje ainda dá para gerar ${q.left} de ${q.limit}.`
-        : `O limite de ${q.limit} imagens com IA de hoje acabou. Amanhã libera de novo.`}
+        : "Por hoje acabaram as artes. Amanhã tem mais."}
     </p>
   );
 }
@@ -69,17 +69,23 @@ function ArtDialog({
   const generate = useAction(api.imageAi.generateArt);
   const [tema, setTema] = useState(initialTheme);
   const [busy, setBusy] = useState(false);
+  const { falha, falhou, limpar } = useFalha();
+  const [foraDoAr, setForaDoAr] = useState(() => estaForaDoAr("imagem"));
   const [resultId, setResultId] = useState<Id<"media"> | null>(null);
   const result = resultId ? media?.find((x) => x._id === resultId) : undefined;
 
   async function run() {
     setBusy(true);
+    limpar();
     try {
       const out = await generate({ businessId, ...(tema.trim() ? { tema: tema.trim() } : {}), ...(postId ? { postId, take } : {}) });
       setResultId(out.mediaId);
       toast.success(postId ? "Arte pronta e já colocada no post." : "Arte pronta na biblioteca.");
     } catch (e) {
-      toast.error(errorMessage(e, "Não consegui gerar a arte agora."), { duration: 12000 });
+      if (falhou(e, "Não consegui fazer a arte agora. Tente de novo.").tipo === "indisponivel") {
+        marcarForaDoAr("imagem");
+        setForaDoAr(true);
+      }
     } finally {
       setBusy(false);
     }
@@ -92,7 +98,11 @@ function ArtDialog({
           <DialogTitle>Gerar arte de fundo com IA</DialogTitle>
           <DialogDescription>{ART_POLICY}</DialogDescription>
         </DialogHeader>
-        {resultId ? (
+        {foraDoAr && !resultId ? (
+          <p role="status" className="bg-muted rounded-2xl px-4 py-3 text-base">
+            Fazer arte de fundo não está disponível no momento. As suas fotos e os seus posts continuam funcionando.
+          </p>
+        ) : resultId ? (
           <div className="mx-auto aspect-[4/5] w-48 overflow-hidden rounded-lg bg-stone-900">
             {result?.url && (
               // eslint-disable-next-line @next/next/no-img-element
@@ -112,6 +122,7 @@ function ArtDialog({
             <Quota businessId={businessId} />
           </div>
         )}
+        {!foraDoAr && <AvisoDeErro falha={falha} assunto="fazer uma arte de fundo" guardado={tema.trim() ? "O que você escreveu continua aqui." : undefined} />}
         <DialogFooter>
           {resultId ? (
             <Button onClick={() => onDone(resultId)}>{postId ? "Fechar" : "Pronto"}</Button>
@@ -120,9 +131,11 @@ function ArtDialog({
               <Button variant="ghost" onClick={onClose} disabled={busy}>
                 Voltar
               </Button>
-              <Button className="bg-ember hover:bg-ember/90 text-white" onClick={() => void run()} disabled={busy}>
-                {busy ? <Loader2 className="animate-spin" /> : <Palette />} {busy ? "Criando, leva uns 20 s…" : "Gerar arte"}
-              </Button>
+              {!foraDoAr && (
+                <Button className="bg-ember hover:bg-ember/90 text-white" onClick={() => void run()} disabled={busy}>
+                  {busy ? <Loader2 className="animate-spin" /> : <Palette />} {busy ? "Criando, leva uns 20 s…" : "Gerar arte"}
+                </Button>
+              )}
             </>
           )}
         </DialogFooter>
@@ -150,8 +163,8 @@ export function SlideAiSwap({
   const can = useCan("conteudo_criar");
   const media = useQuery(api.media.list, { businessId });
   const enhance = useAction(api.imageAi.enhance);
-  const say = useRaviVoice();
   const [busy, setBusy] = useState(false);
+  const { falha, falhou, limpar } = useFalha();
   const [art, setArt] = useState(false);
   if (!can) return null;
   const current = media?.find((m) => m._id === mediaId);
@@ -165,12 +178,13 @@ export function SlideAiSwap({
     if (!current) return;
     if (existing) return onUse(existing._id, current._id);
     setBusy(true);
+    limpar();
     try {
       const out = await enhance({ mediaId: current._id });
       onUse(out.mediaId, current._id);
       toast.success("Luz e cor ajustadas no slide. A original continua na biblioteca.");
     } catch (e) {
-      toast.error(say(errorMessage(e, "Não consegui melhorar a foto agora.")));
+      falhou(e, "Não consegui melhorar a foto agora. Tente de novo.");
     } finally {
       setBusy(false);
     }
@@ -189,6 +203,7 @@ export function SlideAiSwap({
       <Button size="sm" variant="outline" className="max-md:min-h-11" onClick={() => setArt(true)} disabled={busy}>
         <Palette /> Arte de fundo
       </Button>
+      <AvisoDeErro falha={falha} assunto="melhorar uma foto" guardado="A sua foto continua igual." className="w-full" />
       {art && (
         <ArtDialog
           businessId={businessId}

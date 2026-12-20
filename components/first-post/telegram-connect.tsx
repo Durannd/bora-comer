@@ -3,6 +3,7 @@
 import { useMutation, useQuery } from "convex/react";
 import { CheckCircle2, Send } from "lucide-react";
 import { useState } from "react";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { useIsTouch, useMinutesLeft, useQr } from "@/hooks/use-telegram-link";
@@ -21,7 +22,7 @@ export function TelegramConnect({ businessId }: { businessId: Id<"businesses"> }
   const touch = useIsTouch();
   const [link, setLink] = useState<{ link: string; expiresAt: number } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const { falha, falhou, limpar } = useFalha();
   const [other, setOther] = useState(false);
   const expired = useMinutesLeft(link?.expiresAt ?? null) === 0;
   const open = link && !expired ? link.link : null;
@@ -38,13 +39,13 @@ export function TelegramConnect({ businessId }: { businessId: Id<"businesses"> }
 
   async function connect() {
     setBusy(true);
-    setFailed(false);
+    limpar();
     try {
       const created = await createLinkCode({ businessId });
       setLink(created);
       if (touch) window.location.href = created.link;
-    } catch {
-      setFailed(true);
+    } catch (e) {
+      falhou(e, "Não consegui abrir o Telegram agora. Tente de novo, ou faça isso depois.");
     } finally {
       setBusy(false);
     }
@@ -52,11 +53,11 @@ export function TelegramConnect({ businessId }: { businessId: Id<"businesses"> }
 
   async function connectSame() {
     setBusy(true);
-    setFailed(false);
+    limpar();
     try {
       await reuse({ businessId });
-    } catch {
-      setFailed(true);
+    } catch (e) {
+      falhou(e, "Não consegui ligar este negócio agora. Tente de novo, ou conecte outro Telegram.");
     } finally {
       setBusy(false);
     }
@@ -70,10 +71,10 @@ export function TelegramConnect({ businessId }: { businessId: Id<"businesses"> }
         <BigButton busy={busy} onClick={() => void connectSame()}>
           {!busy && <Send aria-hidden="true" />} Usar o mesmo Telegram
         </BigButton>
-        <SecondButton disabled={busy} onClick={() => { setFailed(false); setOther(true); }}>
+        <SecondButton disabled={busy} onClick={() => { limpar(); setOther(true); }}>
           Conectar outro Telegram
         </SecondButton>
-        {failed && <ErrorNote>Não deu agora. Tente de novo, ou conecte outro Telegram.</ErrorNote>}
+        <AvisoDeErro falha={falha} assunto="conectar o Telegram" />
       </div>
     );
   }
@@ -113,7 +114,7 @@ export function TelegramConnect({ businessId }: { businessId: Id<"businesses"> }
         )
       )}
       {expired && <ErrorNote>Passou do tempo. Toque no botão de novo.</ErrorNote>}
-      {failed && <ErrorNote>Não deu para abrir agora. Espere uns minutos e tente de novo, ou faça depois.</ErrorNote>}
+      <AvisoDeErro falha={falha} assunto="conectar o Telegram" />
     </div>
   );
 }

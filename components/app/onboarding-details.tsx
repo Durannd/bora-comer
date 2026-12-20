@@ -4,15 +4,16 @@ import { useAction, useMutation } from "convex/react";
 import { Check, Clock, Loader2, MapPin, Search, Tag } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
+import { Campo } from "@/components/app/campo";
 import { HoursEditor } from "@/components/app/hours-editor";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { emptyHours, hoursFormFrom, hoursPayload, type HoursForm } from "@/convex/lib/openingHoursText";
+import { classifyLink } from "@/convex/lib/onboardingProfile";
 import type { GoogleLookup } from "@/convex/onboarding";
-import { errorMessage } from "@/lib/errors";
 
 type Found = Extract<GoogleLookup, { status: "ok" }>;
 
@@ -40,15 +41,15 @@ export function DetailsStep({
   const [hours, setHours] = useState<HoursForm>(() => (initial?.hours.length ? hoursFormFrom(initial.hours) : emptyHours()));
   const [offers, setOffers] = useState(() => initial?.offers.join("\n") ?? "");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { falha, falhou, limpar } = useFalha();
 
   const search = async () => {
     setSearching(true);
-    setError(null);
+    limpar();
     try {
       setResult(await lookup({ businessId }));
     } catch (e) {
-      setError(errorMessage(e, "Não deu para buscar no Google agora. Você pode colar o link do Maps."));
+      falhou(e, "Não consegui procurar no Google agora. Você pode colar o link do Maps.");
       setResult({ status: "nao_achou" });
     } finally {
       setSearching(false);
@@ -65,7 +66,7 @@ export function DetailsStep({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
-    setError(null);
+    limpar();
     try {
       const offerList = offers
         .split("\n")
@@ -80,7 +81,7 @@ export function DetailsStep({
       });
       goToday();
     } catch (e) {
-      setError(errorMessage(e, "Não deu para salvar agora. Tente de novo ou pule este passo."));
+      falhou(e, "Não consegui salvar agora. Tente de novo, ou pule e preencha depois em Ajustes.");
       setBusy(false);
     }
   };
@@ -133,18 +134,17 @@ export function DetailsStep({
               {result?.status === "sem_busca" && (
                 <p className="text-muted-foreground mb-3 text-sm">A busca no Google ainda não está ligada aqui. Se tiver a página no Maps, cole o link abaixo.</p>
               )}
-              <label className="text-sm">
-                <span className="text-muted-foreground mb-1 block text-xs">Link do Google Maps (opcional)</span>
-                <Input
-                  type="url"
-                  inputMode="url"
-                  value={mapsUrl}
-                  onChange={(e) => setMapsUrl(e.target.value)}
-                  placeholder="https://maps.app.goo.gl/..."
-                  className="max-md:h-11"
-                />
-              </label>
-              <p className="text-muted-foreground mt-1 text-xs">No Maps, abra o seu negócio e toque em Compartilhar para copiar o link.</p>
+              <Campo
+                rotulo="Link do Google Maps (opcional)"
+                ajuda="No Maps, abra o seu negócio e toque em Compartilhar para copiar o link."
+                inputMode="url"
+                autoCapitalize="none"
+                spellCheck={false}
+                problema={(v) => (!v.trim() || classifyLink(v.trim())?.kind === "maps" ? null : "Esse não é um link do Google Maps. Copie de novo pelo botão Compartilhar do Maps, ou deixe em branco.")}
+                valor={mapsUrl}
+                onValor={setMapsUrl}
+                placeholder="https://maps.app.goo.gl/..."
+              />
             </>
           )}
         </Card>
@@ -156,7 +156,7 @@ export function DetailsStep({
 
         <Card icon={<Tag className="text-ember size-4" aria-hidden="true" />} title="Ofertas e promoções de agora">
           <label className="text-sm">
-            <span className="text-muted-foreground mb-1 block text-xs">Uma por linha, até 3 (opcional)</span>
+            <span className="mb-1 block">Uma por linha, até 3 (opcional)</span>
             <Textarea
               rows={3}
               maxLength={720}
@@ -167,11 +167,7 @@ export function DetailsStep({
           </label>
         </Card>
 
-        {error && (
-          <p role="alert" className="text-destructive text-sm">
-            {error}
-          </p>
-        )}
+        <AvisoDeErro falha={falha} assunto="completar o cadastro" guardado="Seu negócio já está criado, e o que você preencheu aqui continua na tela." />
         <div className="flex flex-col gap-2 sm:flex-row-reverse">
           <Button type="submit" className="bg-ember hover:bg-ember/90 h-11 text-white sm:flex-1" disabled={busy} aria-busy={busy}>
             {busy && <Loader2 className="animate-spin" />} Salvar e ir para a Hoje

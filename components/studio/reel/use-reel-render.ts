@@ -4,6 +4,7 @@ import { useMutation } from "convex/react";
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
+import { errorMessage } from "@/lib/errors";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ReelProps } from "./reel-composition";
 
@@ -40,7 +41,7 @@ export function useReelRender(postId: Id<"posts">, props: ReelProps) {
       return true;
     } catch (error) {
       console.error("reel.render", error);
-      toast.error(`Não deu para gerar o vídeo: ${(error as Error).message.slice(0, 140)}`, { id: toastId });
+      toast.error(errorMessage(error, "Não consegui montar o vídeo neste aparelho. O post continua guardado. Feche outros aplicativos e tente de novo."), { id: toastId, duration: 10000 });
       return false;
     } finally {
       busy.current = false;

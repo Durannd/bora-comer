@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { AvisoDeErro } from "@/components/app/aviso-de-erro";
 import { plainReason } from "@/convex/lib/postReason";
 import { TrackedLinkButton } from "@/components/app/tracked-link";
 import { Button } from "@/components/ui/button";
@@ -89,6 +90,7 @@ export function PostAberto(props: Props) {
       </div>
       <div className="bg-background/95 sticky bottom-0 z-10 grid gap-2 border-t px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:px-6">
         {erro}
+        <AvisoDeErro falha={a.falha} assunto="postar" guardado="O post continua guardado." />
         <Decisao {...props} busy={props.busy || editando} />
       </div>
     </div>

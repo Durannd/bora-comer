@@ -5,6 +5,8 @@ import { ArrowLeft, ArrowRight, AtSign, Check, Link2, Loader2, MapPin, Mic, Plus
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
+import { Campo } from "@/components/app/campo";
 import { LiveCard, ReviewForm } from "@/components/app/profile-card";
 import { canRecord, MAX_RECORDING_MS, useVoiceRecorder } from "@/components/voice/use-voice-recorder";
 import { Button } from "@/components/ui/button";
@@ -34,6 +36,7 @@ import {
   type Question,
 } from "@/convex/lib/onboardingProfile";
 import type { PlaceCandidate } from "@/convex/onboarding";
+import { mascaraTelefone, problemaTelefoneLivre } from "@/lib/campos";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
@@ -150,7 +153,8 @@ export function ProfileTalk({
   const [read, setRead] = useState<string[]>([]);
   const [working, setWorking] = useState(false);
   const [rounds, setRounds] = useState(0);
-  const [failed, setFailed] = useState<string | null>(null);
+  const { falha, falhou, limpar, deuCerto } = useFalha();
+  const erroAoSalvar = useFalha();
   const [saving, setSaving] = useState(false);
   const [rejected, setRejected] = useState<string[]>([]);
   // Trava síncrona: o estado do React não segura dois toques no mesmo instante (QA O-03).
@@ -224,7 +228,7 @@ export function ProfileTalk({
       return;
     }
     setWorking(true);
-    setFailed(null);
+    limpar();
     try {
       const res = await interpret({
         ...(businessId ? { businessId } : {}),
@@ -235,6 +239,7 @@ export function ProfileTalk({
         ...(placeChosen || rejected.length ? { skipPlace: true } : {}),
         ...(rejected.length ? { rejectedPlaceIds: rejected } : {}),
       });
+      deuCerto();
       setRounds((r) => r + 1);
       // A fala já foi lida: o texto vira parte do cartão. O que o dono disse que acabou sai (QA O-01).
       const merged = dropEnded(mergeStates(display, res.state), res.ended);
@@ -246,7 +251,7 @@ export function ProfileTalk({
       setRead((r) => [...new Set([...r, ...res.read])]);
       setPhase(nextQuestion(merged, res.questions, asked) ? "perguntas" : "revisar");
     } catch (e) {
-      setFailed(errorMessage(e, "Não consegui entender agora."));
+      falhou(e, "Não consegui entender agora. Tente de novo.");
     } finally {
       setWorking(false);
     }
@@ -280,6 +285,7 @@ export function ProfileTalk({
     }
     if (savingRef.current) return;
     savingRef.current = true;
+    erroAoSalvar.limpar();
     setSaving(true);
     try {
       await onSave({
@@ -290,7 +296,7 @@ export function ProfileTalk({
       });
       writeDraft(key, null);
     } catch (e) {
-      toast.error(errorMessage(e, "Não deu para salvar agora. Tente de novo."));
+      erroAoSalvar.falhou(e, "Não consegui salvar agora. Tente de novo.");
       savingRef.current = false;
       setSaving(false);
     }
@@ -365,20 +371,32 @@ export function ProfileTalk({
                     </div>
                   )}
                   <form
-                    className="mt-4 flex gap-2"
+                    className="mt-4 flex items-end gap-2"
                     onSubmit={(e) => {
                       e.preventDefault();
                       if (ownAnswer.trim()) answer(ownAnswer);
                     }}
                   >
-                    <Input
-                      value={ownAnswer}
-                      onChange={(e) => setOwnAnswer(e.target.value)}
-                      placeholder={question.options.length ? "Ou responda do seu jeito" : "Sua resposta"}
-                      aria-label="Sua resposta"
-                      className="h-11"
-                      inputMode={question.field === "whatsapp" ? "tel" : undefined}
-                    />
+                    {question.field === "whatsapp" ? (
+                      <Campo
+                        rotulo="Número com DDD"
+                        bloco="flex-1"
+                        type="tel"
+                        autoComplete="tel"
+                        placeholder="(11) 95271-9041"
+                        mascara={mascaraTelefone}
+                        problema={problemaTelefoneLivre}
+                        valor={ownAnswer}
+                        onValor={setOwnAnswer}
+                      />
+                    ) : (
+                      <Input
+                        value={ownAnswer}
+                        onChange={(e) => setOwnAnswer(e.target.value)}
+                        placeholder={question.options.length ? "Ou responda do seu jeito" : "Sua resposta"}
+                        aria-label="Sua resposta"
+                      />
+                    )}
                     <Button type="submit" className="bg-ember hover:bg-ember/90 h-11 text-white" disabled={!ownAnswer.trim()}>
                       <Check /> <span className="sr-only sm:not-sr-only">Responder</span>
                     </Button>
@@ -419,6 +437,7 @@ export function ProfileTalk({
               </p>
               <ReviewForm state={card} onChange={setCard} />
               <PendingNote state={card} onConfirmAll={() => setCard(confirmAll(card))} />
+              <AvisoDeErro falha={erroAoSalvar.falha} assunto="salvar o perfil do negócio" guardado="Tudo o que você preencheu continua aqui." />
               <div className="flex flex-col gap-2 sm:flex-row-reverse">
                 <Button type="button" className="bg-ember hover:bg-ember/90 h-12 text-base text-white sm:flex-1" disabled={saving} aria-busy={saving} onClick={() => void save()}>
                   {saving ? <Loader2 className="animate-spin" /> : <Check />} {mode === "novo" ? "Criar meu negócio" : "Salvar o perfil"}
@@ -430,25 +449,17 @@ export function ProfileTalk({
             </div>
           )}
 
-          {phase === "falar" && !failed && mode === "novo" && (
+          {phase === "falar" && !falha && mode === "novo" && (
             <button type="button" onClick={() => onFallback(display)} className="text-muted-foreground hover:text-foreground mt-5 text-sm underline-offset-4 hover:underline">
               Prefiro preencher um formulário
             </button>
           )}
 
-          {failed && (
-            <div role="alert" className="border-destructive/30 bg-destructive/5 mt-5 rounded-2xl border p-4 text-sm">
-              <p className="text-destructive font-medium">{failed}</p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button type="button" variant="outline" className="h-10" onClick={() => void run()}>
-                  Tentar de novo
-                </Button>
-                <Button type="button" variant="ghost" className="h-10" onClick={() => onFallback(display)}>
-                  Preencher pelo formulário
-                </Button>
-              </div>
-            </div>
-          )}
+          <AvisoDeErro falha={falha} assunto="contar do meu negócio" guardado="O que você contou continua aqui." onTentar={() => void run()} className="mt-5">
+            <Button type="button" variant="outline" className="bg-background min-h-12 text-base" onClick={() => onFallback(display)}>
+              Preencher pelo formulário
+            </Button>
+          </AvisoDeErro>
         </div>
 
         <aside className="space-y-3 lg:sticky lg:top-6">

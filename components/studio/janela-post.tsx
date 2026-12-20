@@ -4,8 +4,10 @@ import { useAction, useQuery } from "convex/react";
 import { Check, ImagePlus, Loader2, WandSparkles, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
+import { toast } from "sonner";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
 import { PostStep } from "@/components/first-post/post-step";
-import { BigButton, DentroDoFluxo, ErrorNote, QuietButton, StepShell, Waiting } from "@/components/first-post/shell";
+import { BigButton, DentroDoFluxo, QuietButton, StepShell, Waiting } from "@/components/first-post/shell";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
@@ -15,12 +17,12 @@ import { MAX_ESCOLHIDAS } from "@/convex/lib/firstPostText";
 import { preferEnhanced } from "@/convex/lib/imageAi";
 import { useCan } from "@/hooks/use-business";
 import { useRaviVoice } from "@/hooks/use-ravi-voice";
-import { errorMessage } from "@/lib/errors";
+import { UserError } from "@/lib/errors";
 import { imageSrc } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 import { AvisoDeFoto, MelhorarFotoButton, type MediaRow } from "./melhorar-foto";
 import type { IgState, PostRow } from "./post-meta";
-import { useUpload } from "./use-upload";
+import { FalhasDeEnvio, useUpload } from "./use-upload";
 
 type Props = {
   business: Doc<"businesses">;
@@ -97,7 +99,14 @@ function NovoPost({ business, fotos, onPronto, onClose }: { business: Doc<"busin
   const [brief, setBrief] = useState("");
   const [video, setVideo] = useState(false);
   const [pedido, setPedido] = useState<Pedido | null>(null);
-  const [erro, setErro] = useState<string | null>(null);
+  const { falha, falhou, limpar } = useFalha();
+  const aberta = useRef(true);
+  useEffect(() => {
+    aberta.current = true;
+    return () => {
+      aberta.current = false;
+    };
+  }, []);
   const enviado = useRef<Pedido | null>(null);
   const envio = useUpload(businessId, (id) => setIds((l) => (l.includes(id) || l.length >= MAX_ESCOLHIDAS ? l : [...l, id])));
 
@@ -109,15 +118,22 @@ function NovoPost({ business, fotos, onPronto, onClose }: { business: Doc<"busin
   useEffect(() => {
     if (!pedido || enviado.current === pedido || (pedido.ids.length > 0 && lendo && !ruim)) return;
     enviado.current = pedido;
-    const falhou = (e: unknown) => {
+    const naoDeu = (e: unknown) => {
+      const { texto } = falhou(e, "Não consegui fazer o post agora. Tente de novo.");
       setPedido(null);
-      setErro(say(errorMessage(e, "Não consegui fazer o post agora. Tente de novo.")));
+      // Fechou a janela para ver depois: sem isto, a pessoa ficaria esperando um post que não vem.
+      if (!aberta.current) toast.error(say(texto), { description: "O post que você pediu não ficou pronto.", duration: 15000 });
     };
-    if (ruim) return void Promise.resolve().then(() => falhou(new Error("foto")));
+    // A foto que não abriu sai da escolha: ela nem aparece na lista, então a pessoa não teria como tirar.
+    if (ruim)
+      return void Promise.resolve().then(() => {
+        setIds((l) => l.filter((id) => id !== ruim._id));
+        naoDeu(new UserError("Não consegui abrir esse arquivo, então tirei ele do post. Escolha outra foto."));
+      });
     const formato = pedido.video ? { format: "reel" as const } : {};
     const texto = pedido.brief.trim() ? { brief: pedido.brief } : {};
-    (pedido.ids.length ? comFotos({ businessId, mediaIds: pedido.ids, ...texto, ...formato }) : semFotos({ businessId, ...texto, ...formato })).then(onPronto, falhou);
-  }, [pedido, lendo, ruim, businessId, comFotos, semFotos, onPronto, say]);
+    (pedido.ids.length ? comFotos({ businessId, mediaIds: pedido.ids, ...texto, ...formato }) : semFotos({ businessId, ...texto, ...formato })).then(onPronto, naoDeu);
+  }, [pedido, lendo, ruim, businessId, comFotos, semFotos, onPronto, say, falhou]);
 
   if (pedido)
     return (
@@ -134,7 +150,7 @@ function NovoPost({ business, fotos, onPronto, onClose }: { business: Doc<"busin
   const vazio = media !== undefined && disponiveis.length === 0 && envio.uploading === 0;
   const umaFoto = escolhidas.length === 1 ? escolhidas[0] : undefined;
   const fazer = () => {
-    setErro(null);
+    limpar();
     setPedido({ ids, brief, video });
   };
 
@@ -184,14 +200,7 @@ function NovoPost({ business, fotos, onPronto, onClose }: { business: Doc<"busin
             </li>
           ))}
         </ul>
-        {envio.locals.filter((u) => u.state === "falhou").map((u) => (
-          <ErrorNote key={u.id}>
-            {u.name}: {u.reason}{" "}
-            <button type="button" className="min-h-11 font-medium underline" onClick={() => void envio.retry(u)}>
-              Tentar de novo
-            </button>
-          </ErrorNote>
-        ))}
+        <FalhasDeEnvio envio={envio} onOutra={() => input.current?.click()} />
         {umaFoto && (
           <div className="grid gap-2">
             <AvisoDeFoto m={umaFoto} />
@@ -216,9 +225,9 @@ function NovoPost({ business, fotos, onPronto, onClose }: { business: Doc<"busin
         </div>
       )}
 
-      {erro && <ErrorNote>{erro}</ErrorNote>}
+      <AvisoDeErro falha={falha} assunto="fazer um post" guardado={brief.trim() || ids.length ? "O que você escreveu e escolheu continua aqui." : undefined} />
       <BigButton disabled={vazio || envio.uploading > 0} onClick={fazer}>
-        <WandSparkles aria-hidden="true" /> Fazer o post
+        <WandSparkles aria-hidden="true" /> {falha && ["internet", "ocupado", "falha"].includes(falha.tipo) ? "Tentar de novo" : "Fazer o post"}
       </BigButton>
     </StepShell>
   );

@@ -789,7 +789,7 @@ function ListEditor({
             add();
           }}
         >
-          <Input value={text} placeholder={placeholder} maxLength={120} onChange={(e) => setText(e.target.value)} className="h-11 sm:h-9" />
+          <Input value={text} placeholder={placeholder} maxLength={120} onChange={(e) => setText(e.target.value)}  />
           <Button type="submit" variant="outline" size="icon" className="size-11 shrink-0 sm:size-9" aria-label={`Adicionar em ${label}`} disabled={!text.trim()}>
             <Plus />
           </Button>
@@ -888,7 +888,7 @@ function ReferencesSection({ business, data, canEdit }: { business: Doc<"busines
               void update([...refs, { url }]);
             }}
           >
-            <Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="Ou cole o link de um post" className="h-11 min-w-0 sm:h-9" />
+            <Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="Ou cole o link de um post" className="min-w-0" />
             <Button type="submit" variant="outline" className={cn("shrink-0", TAP)} disabled={busy || !link.trim()}>
               Adicionar
             </Button>

@@ -2,6 +2,7 @@
 
 import { Check, Loader2 } from "lucide-react";
 import { useId, useState } from "react";
+import { AvisoDeErro } from "@/components/app/aviso-de-erro";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -63,6 +64,7 @@ export function MudarHorario({ a, open, onOpenChange }: { a: PostActions; open: 
           <DialogTitle>Mudar o horário</DialogTitle>
           <DialogDescription>Hoje ele está marcado para {formatWhenBr(a.post.scheduledFor)}.</DialogDescription>
         </DialogHeader>
+        <AvisoDeErro falha={a.falha} assunto="mudar o horário de um post" guardado="O post segue marcado para o horário de antes." />
         {open && (
           <EscolherHorario
             inicial={a.post.scheduledFor}

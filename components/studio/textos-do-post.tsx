@@ -3,10 +3,10 @@
 import { useMutation } from "convex/react";
 import { Check, Loader2, Pencil } from "lucide-react";
 import { useId, useState } from "react";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import { textPiecesOf } from "@/convex/lib/firstPostText";
-import { errorMessage } from "@/lib/errors";
 import type { PostRow } from "./post-meta";
 
 /** Número do slide ("2/6") não é texto para corrigir. */
@@ -42,7 +42,7 @@ function Campo({ post, id, label, inicial, max, rows }: { post: PostRow; id: str
   const campo = useId();
   const [text, setText] = useState(inicial);
   const [estado, setEstado] = useState<"parado" | "guardando" | "guardado">("parado");
-  const [erro, setErro] = useState<string | null>(null);
+  const { falha, falhou, limpar, deuCerto } = useFalha();
   // O texto também muda por fora (toque na imagem, Telegram): o campo acompanha.
   const [visto, setVisto] = useState(inicial);
   if (visto !== inicial) {
@@ -54,13 +54,14 @@ function Campo({ post, id, label, inicial, max, rows }: { post: PostRow; id: str
     if (!text.trim()) return setText(inicial);
     if (text.trim() === inicial.trim()) return;
     setEstado("guardando");
-    setErro(null);
+    limpar();
     try {
       await saveTexts({ postId: post._id, pieces: [{ id, text }] });
       setEstado("guardado");
+      deuCerto();
     } catch (e) {
       setEstado("parado");
-      setErro(errorMessage(e, "Não consegui guardar a mudança. Tente de novo."));
+      falhou(e, "Não consegui guardar a mudança agora. Tente de novo.");
     }
   }
 
@@ -87,11 +88,7 @@ function Campo({ post, id, label, inicial, max, rows }: { post: PostRow; id: str
         </span>
       </div>
       <Textarea id={campo} rows={rows} maxLength={max} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => void guardar()} className="bg-card rounded-2xl p-4 text-base md:text-base" />
-      {erro && (
-        <p role="alert" className="text-destructive text-sm">
-          {erro}
-        </p>
-      )}
+      <AvisoDeErro falha={falha} assunto="mudar o texto de um post" guardado="O que você escreveu continua aqui no campo." onTentar={() => void guardar()} />
     </div>
   );
 }

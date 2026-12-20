@@ -6,6 +6,7 @@ import { useMutation, useQuery } from "convex/react";
 import { Check, CirclePlus, Download, Loader2, Pencil, X } from "lucide-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -18,7 +19,6 @@ import { formatWhenBr, parseWhenPtBr, whenRetryText } from "@/convex/lib/schedul
 import { APOIO_MAX, FRASE_MAX } from "@/convex/lib/storyPedido";
 import type { StoryNaTela } from "@/convex/storiesAvulsos";
 import { useCan } from "@/hooks/use-business";
-import { errorMessage } from "@/lib/errors";
 import { slug } from "@/lib/export-post";
 import { cn } from "@/lib/utils";
 import { MediaPicker } from "./media-picker";
@@ -57,11 +57,16 @@ export function StoryCard({ story, className }: { story: StoryNaTela; className?
   const canCreate = useCan("conteudo_criar");
   const [busy, setBusy] = useState(false);
   const [changing, setChanging] = useState(false);
+  const { falha, falhou, limpar, deuCerto } = useFalha();
   const run = (fn: () => Promise<unknown>) => {
     setBusy(true);
+    limpar();
     void fn()
-      .then((text) => typeof text === "string" && toast.success(text))
-      .catch((e) => toast.error(errorMessage(e, "Não deu certo agora. Tente de novo.")))
+      .then((text) => {
+        deuCerto();
+        if (typeof text === "string") toast.success(text);
+      })
+      .catch((e) => falhou(e, "Não deu certo agora. Tente de novo."))
       .finally(() => setBusy(false));
   };
   const { situacao: estado } = story;
@@ -129,6 +134,7 @@ export function StoryCard({ story, className }: { story: StoryNaTela; className?
             </Button>
           )}
         </div>
+        <AvisoDeErro falha={falha} assunto="cuidar de um story" guardado="O story continua aqui." />
       </div>
       {changing && <ChangeStory story={story} onClose={() => setChanging(false)} />}
     </article>
@@ -145,7 +151,9 @@ function ChangeStory({ story, onClose }: { story: StoryNaTela; onClose: () => vo
   const [escolhendo, setEscolhendo] = useState(false);
   const [quando, setQuando] = useState("");
   const [now, setNow] = useState(() => Date.now());
+  const [saiuDoCampo, setSaiuDoCampo] = useState(false);
   const [busy, setBusy] = useState(false);
+  const { falha, falhou, limpar } = useFalha();
   const media = useQuery(api.media.list, escolhendo ? { businessId: story.businessId } : "skip");
 
   // O story do próprio post e o vídeo não têm texto nem foto para trocar por aqui.
@@ -158,6 +166,7 @@ function ChangeStory({ story, onClose }: { story: StoryNaTela; onClose: () => vo
 
   const salvar = async () => {
     setBusy(true);
+    limpar();
     try {
       const text = await change({
         storyId: story._id,
@@ -169,7 +178,7 @@ function ChangeStory({ story, onClose }: { story: StoryNaTela; onClose: () => vo
       toast.success(text);
       onClose();
     } catch (e) {
-      toast.error(errorMessage(e, "Não consegui mudar agora. Tente de novo."));
+      falhou(e, "Não consegui mudar o story agora. Tente de novo.");
     } finally {
       setBusy(false);
     }
@@ -224,14 +233,19 @@ function ChangeStory({ story, onClose }: { story: StoryNaTela; onClose: () => vo
             onChange={(e) => {
               setQuando(e.target.value);
               setNow(Date.now());
+              setSaiuDoCampo(false);
             }}
+            onBlur={() => setSaiuDoCampo(true)}
+            aria-describedby={`${id}-quando-sai`}
+            aria-invalid={(saiuDoCampo && when !== null && hora === undefined) || undefined}
           />
-          {when && (
-            <p className={cn("text-sm", hora === undefined ? "text-destructive" : "text-muted-foreground")} role="status">
+          {when && (hora !== undefined || saiuDoCampo) && (
+            <p id={`${id}-quando-sai`} className={cn("text-sm", hora === undefined ? "text-destructive" : "text-muted-foreground")} role="status">
               {hora === 0 ? "Assim que você der o OK." : hora !== undefined ? formatWhenBr(hora) : whenRetryText(when).replace(/\*/g, "")}
             </p>
           )}
         </div>
+        <AvisoDeErro falha={falha} assunto="mudar um story" guardado="O que você mudou continua aqui." />
         <DialogFooter className="max-md:[&_button]:min-h-11">
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Voltar
@@ -268,14 +282,16 @@ function AskStory({ businessId, onClose }: { businessId: Id<"businesses">; onClo
   const [escolhendo, setEscolhendo] = useState(false);
   const [busy, setBusy] = useState(false);
   const media = useQuery(api.media.list, escolhendo ? { businessId } : "skip");
+  const { falha, falhou, limpar } = useFalha();
   const pedir = async () => {
     setBusy(true);
+    limpar();
     try {
       await ask({ businessId, pedido: pedido.trim() || "story", ...(mediaId ? { mediaId } : {}) });
       toast.success("Estou montando o story. Ele aparece aqui em Posts em um ou dois minutos.");
       onClose();
     } catch (e) {
-      toast.error(errorMessage(e, "Não consegui fazer o story agora. Tente de novo."));
+      falhou(e, "Não consegui fazer o story agora. Tente de novo.");
     } finally {
       setBusy(false);
     }
@@ -300,6 +316,7 @@ function AskStory({ businessId, onClose }: { businessId: Id<"businesses">; onClo
             <MediaPicker media={media} selected={mediaId} onPick={(m) => setMediaId(mediaId === m._id ? undefined : m._id)} title="Foto, ou vídeo de 3 a 60 segundos" />
           )}
         </div>
+        <AvisoDeErro falha={falha} assunto="pedir um story" guardado={pedido.trim() || mediaId ? "O que você escreveu e escolheu continua aqui." : undefined} />
         <DialogFooter className="max-md:[&_button]:min-h-11">
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Voltar
@@ -341,22 +358,30 @@ export function PostToStory({ post }: { post: Pick<Doc<"posts">, "_id" | "busine
   const ask = useMutation(api.storiesAvulsos.ask);
   const canCreate = useCan("conteudo_criar");
   const [busy, setBusy] = useState(false);
+  const { falha, falhou, deuCerto, limpar } = useFalha();
   if (!canCreate) return null;
   return (
-    <Button
-      variant="outline"
-      size="sm"
-      className="justify-self-start max-md:min-h-11"
-      disabled={busy}
-      onClick={() => {
-        setBusy(true);
-        void ask({ businessId: post.businessId, pedido: `story do post ${post.title}`, postId: post._id })
-          .then(() => toast.success("Estou montando o story deste post. Ele aparece em Posts, em Stories, para você dar o OK."))
-          .catch((e) => toast.error(errorMessage(e, "Não consegui fazer o story agora. Tente de novo.")))
-          .finally(() => setBusy(false));
-      }}
-    >
-      {busy ? <Loader2 className="animate-spin" /> : <CirclePlus />} Pôr no story
-    </Button>
+    <div className="grid gap-2">
+      <Button
+        variant="outline"
+        size="sm"
+        className="justify-self-start max-md:min-h-11"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          limpar();
+          void ask({ businessId: post.businessId, pedido: `story do post ${post.title}`, postId: post._id })
+            .then(() => {
+              deuCerto();
+              toast.success("Estou montando o story deste post. Ele aparece em Posts, em Stories, para você dar o OK.");
+            })
+            .catch((e) => falhou(e, "Não consegui fazer o story agora. Tente de novo."))
+            .finally(() => setBusy(false));
+        }}
+      >
+        {busy ? <Loader2 className="animate-spin" /> : <CirclePlus />} Pôr no story
+      </Button>
+      <AvisoDeErro falha={falha} assunto="pôr um post no story" guardado="O post continua como estava." />
+    </div>
   );
 }

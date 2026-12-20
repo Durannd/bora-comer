@@ -9,7 +9,7 @@ import { useBusiness, useCan } from "@/hooks/use-business";
 import { reelInputProps } from "@/convex/lib/render";
 import { deriveThemedSlides } from "@/convex/lib/brandKit";
 import type { BrandKit } from "@/convex/lib/contracts/brand";
-import { errorMessage } from "@/lib/errors";
+import { useFalha } from "@/components/app/aviso-de-erro";
 import { absoluteImageSrc, cachedSource } from "@/lib/media-url";
 import type { IgState, PostRow } from "./post-meta";
 import { useReelExtras } from "./reel/use-reel-extras";
@@ -62,17 +62,20 @@ export function usePostActions(post: PostRow, { ig, handle, brandKit }: { ig: Ig
   const reelReady = isReel && post.render.status === "pronto" && Boolean(post.render.url);
 
   const [busy, setBusy] = useState(false);
+  const { falha, falhou, limpar, deuCerto } = useFalha();
   const [mountedAt] = useState(() => Date.now());
 
-  /** Devolve se deu certo; o erro já foi mostrado. */
+  /** Devolve se deu certo; o erro fica em `falha`, para a tela mostrar perto do botão. */
   async function run(task: () => Promise<unknown>, success?: string): Promise<boolean> {
     setBusy(true);
+    limpar();
     try {
       await task();
+      deuCerto();
       if (success) toast.success(success);
       return true;
     } catch (error) {
-      toast.error(errorMessage(error));
+      falhou(error);
       return false;
     } finally {
       setBusy(false);
@@ -100,6 +103,7 @@ export function usePostActions(post: PostRow, { ig, handle, brandKit }: { ig: Ig
     canPublish,
     canCreate,
     busy,
+    falha,
     mountedAt,
     publishNow: () =>
       run(async () => {

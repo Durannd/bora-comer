@@ -4,6 +4,7 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import { Loader2, MoveHorizontal, WandSparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -11,8 +12,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { FACE_NOTICE, hasPeople, isPoorPhoto, qualityIssuesText } from "@/convex/lib/imageAi";
 import { useCan } from "@/hooks/use-business";
-import { useRaviVoice } from "@/hooks/use-ravi-voice";
-import { errorMessage } from "@/lib/errors";
+import { estaForaDoAr, marcarForaDoAr } from "@/lib/indisponivel";
 import { imageSrc } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 import type { PostRow } from "./post-meta";
@@ -43,19 +43,19 @@ function MelhorarFoto({ m, onUsar, onClose }: { m: MediaRow; onUsar?: (id: Id<"m
   const media = useQuery(api.media.list, { businessId: m.businessId });
   const enhance = useAction(api.imageAi.enhance);
   const remove = useMutation(api.media.remove);
-  const say = useRaviVoice();
   const jaPronta = m.derivation === "melhorada_ia";
   const [versao, setVersao] = useState<Id<"media"> | null>(jaPronta ? m._id : null);
   const [criadas, setCriadas] = useState<Id<"media">[]>([]);
   const [busy, setBusy] = useState<"luz" | "fundo" | "usar" | null>(jaPronta ? null : "luz");
-  const [erro, setErro] = useState<string | null>(null);
+  const { falha, falhou, limpar, deuCerto } = useFalha();
+  const [semFundo, setSemFundo] = useState(() => estaForaDoAr("imagem"));
   const [fundo, setFundo] = useState<string | null>(null);
   const comecou = useRef(false);
   const antes = jaPronta ? media?.find((x) => x._id === m.sourceMediaId) : m;
   const depois = versao ? media?.find((x) => x._id === versao) : undefined;
 
   async function fazer(pedido?: string) {
-    setErro(null);
+    limpar();
     setBusy(pedido ? "fundo" : "luz");
     const conhecidas = new Set((media ?? []).map((x) => x._id));
     try {
@@ -63,8 +63,15 @@ function MelhorarFoto({ m, onUsar, onClose }: { m: MediaRow; onUsar?: (id: Id<"m
       if (!conhecidas.has(out.mediaId)) setCriadas((c) => [...c, out.mediaId]);
       setVersao(out.mediaId);
       setFundo(null);
+      deuCerto();
     } catch (e) {
-      setErro(say(errorMessage(e, "Não consegui melhorar a foto agora. Tente de novo.")));
+      const { tipo } = falhou(e, pedido ? "Não consegui trocar o fundo agora. Tente de novo." : "Não consegui melhorar a foto agora. Tente de novo.");
+      if (pedido && tipo === "indisponivel") {
+        marcarForaDoAr("imagem");
+        setSemFundo(true);
+        setFundo(null);
+        limpar();
+      }
     } finally {
       setBusy(null);
     }
@@ -78,24 +85,25 @@ function MelhorarFoto({ m, onUsar, onClose }: { m: MediaRow; onUsar?: (id: Id<"m
   });
 
   /** O que foi feito agora e não vai ser usado não fica sobrando nas fotos da pessoa. */
-  const limpar = (fica?: Id<"media">) => criadas.filter((id) => id !== fica).forEach((mediaId) => void remove({ mediaId }).catch(() => undefined));
+  const tirarSobras = (fica?: Id<"media">) => criadas.filter((id) => id !== fica).forEach((mediaId) => void remove({ mediaId }).catch(() => undefined));
 
   async function usar() {
     if (!versao) return;
     setBusy("usar");
+    limpar();
     try {
       await onUsar?.(versao);
-      limpar(versao);
+      tirarSobras(versao);
       if (!jaPronta) toast.success("Pronto, vou usar a foto mais bonita");
       onClose();
     } catch (e) {
-      setErro(errorMessage(e, "Não consegui trocar a foto agora. Tente de novo."));
+      falhou(e, "Não consegui trocar a foto agora. Tente de novo.");
       setBusy(null);
     }
   }
   const sair = () => {
     if (busy) return;
-    if (!jaPronta) limpar();
+    if (!jaPronta) tirarSobras();
     onClose();
   };
 
@@ -119,23 +127,19 @@ function MelhorarFoto({ m, onUsar, onClose }: { m: MediaRow; onUsar?: (id: Id<"m
         ) : (
           antes?.url && depois?.url && <Comparar antes={imageSrc(antes.url)!} depois={imageSrc(depois.url)!} />
         )}
-        {erro && (
-          <p role="alert" className="bg-ember-soft/60 rounded-2xl px-4 py-3 text-base">
-            {erro}
-          </p>
-        )}
+        <AvisoDeErro falha={falha} assunto="melhorar uma foto" guardado={versao ? "As duas versões da sua foto continuam aqui." : "A sua foto original continua igual."} onTentar={versao ? undefined : () => void fazer()} />
         {hasPeople(m) && <p className="text-muted-foreground text-sm">{FACE_NOTICE}</p>}
         {versao && !jaPronta && (
           <Button className="bg-ember hover:bg-ember/90 min-h-14 rounded-2xl text-lg text-white" disabled={busy !== null} onClick={() => void usar()}>
             {busy === "usar" && <Loader2 className="animate-spin" />} Usar a mais bonita
           </Button>
         )}
-        {!versao && !busy && (
-          <Button className="bg-ember hover:bg-ember/90 min-h-14 rounded-2xl text-lg text-white" onClick={() => void fazer()}>
-            Tentar de novo
-          </Button>
+        {versao && depois?.enhancement !== "fundo_ia" && semFundo && (
+          <p role="status" className="bg-muted rounded-2xl px-4 py-3 text-base">
+            Trocar o fundo não está disponível no momento. A luz e as cores melhoradas continuam valendo.
+          </p>
         )}
-        {versao && depois?.enhancement !== "fundo_ia" && (
+        {versao && depois?.enhancement !== "fundo_ia" && !semFundo && (
           <TrocarFundo businessId={m.businessId} valor={fundo} onValor={setFundo} busy={busy !== null} onPedir={(f) => void fazer(f)} />
         )}
         <Button variant="ghost" className="min-h-12 text-base" disabled={busy !== null} onClick={sair}>

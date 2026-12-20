@@ -16,12 +16,12 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { isPromiseBlockReason } from "@/convex/lib/promiseGuard";
 import { useCan } from "@/hooks/use-business";
 import { useRaviVoice } from "@/hooks/use-ravi-voice";
-import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import type { PostRow } from "./post-meta";
 
@@ -42,17 +42,20 @@ export function PromiseBlockActions({ post, compact = false }: { post: PostRow; 
   const canRewrite = useCan("conteudo_criar");
   const canOverride = useCan("negocio_editar");
   const [busy, setBusy] = useState(false);
+  const { falha, falhou, limpar, deuCerto } = useFalha();
   if (!isPromiseBlockedPost(post)) return null;
   const terms = termsOf(post);
   const sentence = post.publishBlock?.terms?.[0]?.sentence;
 
   async function run(action: "oferta" | "reescrever" | "forcar") {
     setBusy(true);
+    limpar();
     try {
       const out = await resolve({ postId: post._id, action });
+      deuCerto();
       if (say(out.text)) (out.ok ? toast.success : toast.info)(say(out.text));
     } catch (error) {
-      toast.error(errorMessage(error));
+      falhou(error);
     } finally {
       setBusy(false);
     }
@@ -105,6 +108,7 @@ export function PromiseBlockActions({ post, compact = false }: { post: PostRow; 
           )}
         </div>
       )}
+      <AvisoDeErro falha={falha} assunto="liberar um post" guardado="O post continua guardado." />
     </div>
   );
 }

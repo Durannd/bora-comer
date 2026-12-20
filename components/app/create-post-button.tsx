@@ -77,7 +77,7 @@ export function CreatePostButton({
           toast.success(say("Roteiro pronto para aprovação em Posts", "Post pronto. Veja se você gostou."));
           router.push("/estudio");
         } catch (error) {
-          const message = say(errorMessage(error, "A Nina não conseguiu montar o roteiro agora. Tente de novo."));
+          const message = say(errorMessage(error, "Não consegui fazer o post agora. Tente de novo."));
           toast.error(message, /biblioteca/i.test(message) ? { action: { label: "Abrir Posts", onClick: () => router.push("/estudio") } } : undefined);
         } finally {
           setBusy(false);

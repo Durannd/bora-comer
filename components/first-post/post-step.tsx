@@ -3,6 +3,7 @@
 import { useAction, useMutation, useQuery } from "convex/react";
 import { Check, Copy, Loader2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AvisoDeErro, FalarComAEquipe, useFalha } from "@/components/app/aviso-de-erro";
 import { EscolherHorario } from "@/components/studio/escolher-horario";
 import { FotosDoPost } from "@/components/studio/melhorar-foto";
 import { PostAberto } from "@/components/studio/post-aberto";
@@ -20,7 +21,6 @@ import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { captionWithTags } from "@/convex/lib/instagram";
 import { formatWhenBr } from "@/convex/lib/schedule";
-import { errorMessage } from "@/lib/errors";
 import { slug } from "@/lib/export-post";
 import { BigButton, ErrorNote, QuietButton, SecondButton, StepShell, useSeconds, Waiting } from "./shell";
 
@@ -52,24 +52,26 @@ export function PostStep({ business, post, instagramConnected, onConnectInstagra
   const options = useQuery(api.posts.approvalOptions, podePostar && a.canPublish && (post.status === "aprovacao" || post.status === "aprovado") && (fluxo || view === "postar") ? { postId: post._id } : "skip");
   const story = useStoryChoice(options?.story, now, now);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { falha, falhou, limpar, deuCerto } = useFalha();
   /** Texto aberto na foto: seguir agora levaria o antigo. */
   const [editando, setEditando] = useState(false);
 
   const goTo = (next: View) => {
-    setError(null);
+    limpar();
     setNow(Date.now());
     setView(next);
   };
 
   async function like() {
     setBusy(true);
-    setError(null);
+    limpar();
     try {
       // Texto com promessa fora do cadastro: o post ganha o aviso e a tela pergunta se é verdade.
-      if (await checkText({ postId: post._id })) goTo(podePostar ? "postar" : "guardar");
+      const ok = await checkText({ postId: post._id });
+      deuCerto();
+      if (ok) goTo(podePostar ? "postar" : "guardar");
     } catch (e) {
-      setError(errorMessage(e));
+      falhou(e, "Não consegui seguir agora. Tente de novo.");
     } finally {
       setBusy(false);
     }
@@ -77,15 +79,16 @@ export function PostStep({ business, post, instagramConnected, onConnectInstagra
 
   async function postar(quando: "agora" | "sugerido" | number) {
     setBusy(true);
-    setError(null);
+    limpar();
     try {
       // Promessa fora do cadastro: a tela troca sozinha para a pergunta.
       if (!(await checkText({ postId: post._id }))) return;
       await prepare();
       await approve({ postId: post._id, quando, story: story.on });
+      deuCerto();
       goTo(quando === "agora" ? "postando" : "agendado");
     } catch (e) {
-      setError(errorMessage(e, "Não consegui agora. Nada foi para o Instagram. Tente de novo."));
+      falhou(e, quando === "agora" ? "Não consegui postar agora. Tente de novo." : "Não consegui agendar agora. Tente de novo.");
     } finally {
       setBusy(false);
     }
@@ -99,6 +102,9 @@ export function PostStep({ business, post, instagramConnected, onConnectInstagra
         .then(() => approve({ postId: post._id, quando: "agora" }))
         .catch(() => undefined);
   };
+
+  // Se a conexão caiu no meio, o pedido pode ter chegado: aí não dá para garantir que nada saiu.
+  const aviso = <AvisoDeErro falha={falha} assunto="aprovar um post" guardado={falha?.tipo === "internet" ? "Seu post continua guardado em Posts." : "Seu post continua guardado e nada foi para o Instagram."} />;
 
   if (isPromiseBlockedPost(post)) {
     return (
@@ -142,7 +148,7 @@ export function PostStep({ business, post, instagramConnected, onConnectInstagra
   if (view === "dia") {
     return (
       <StepShell key="dia" title="Que dia você quer postar?">
-        {error && <ErrorNote>{error}</ErrorNote>}
+        {aviso}
         {options ? (
           <EscolherHorario inicial={options.suggestedAt} hours={options.hours} busy={busy} acao="Agendar" onEscolher={(at) => void postar(at)} />
         ) : (
@@ -161,7 +167,7 @@ export function PostStep({ business, post, instagramConnected, onConnectInstagra
         a={a}
         business={business}
         busy={busy}
-        erro={error && <ErrorNote>{error}</ErrorNote>}
+        erro={aviso}
         sugerido={options?.label ?? null}
         podePostar={podePostar}
         story={<StoryChoice a={a} choice={story} disabled={busy} />}
@@ -176,7 +182,7 @@ export function PostStep({ business, post, instagramConnected, onConnectInstagra
   if (view === "postar") {
     return (
       <StepShell key="postar" title="Posso postar agora no seu Instagram?">
-        {error && <ErrorNote>{error}</ErrorNote>}
+        {aviso}
         <StoryChoice a={a} choice={story} disabled={busy} />
         <BigButton busy={busy} onClick={() => void postar("agora")}>
           Postar agora
@@ -194,7 +200,7 @@ export function PostStep({ business, post, instagramConnected, onConnectInstagra
       <TextoNaFoto a={a} onEditing={setEditando} />
       <FotosDoPost post={post} />
       <TextosDoPost post={post} canEdit />
-      {error && <ErrorNote>{error}</ErrorNote>}
+      {aviso}
       <BigButton busy={busy} disabled={editando} onClick={() => void like()}>
         Gostei
       </BigButton>
@@ -273,19 +279,19 @@ function PromiseQuestion({
   const resolve = useMutation(api.posts.resolvePromiseBlock);
   const requestChange = useAction(api.firstPost.requestChange);
   const [busy, setBusy] = useState<"sim" | "nao" | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { falha, falhou, limpar } = useFalha();
   const terms = post.publishBlock?.terms ?? [];
   const said = terms[0]?.sentence ?? terms[0]?.label ?? "";
 
   async function run(which: "sim" | "nao", task: () => Promise<unknown>) {
     setBusy(which);
-    setError(null);
+    limpar();
     try {
       await task();
       if (which === "sim") onTrue();
       else onRemoved();
     } catch (e) {
-      setError(errorMessage(e, "Não consegui agora. Tente de novo."));
+      falhou(e, "Não consegui guardar a sua resposta agora. Tente de novo.");
       setBusy(null);
     }
   }
@@ -294,7 +300,7 @@ function PromiseQuestion({
     <StepShell key="promessa" title="Isto é verdade?">
       <p>O post diz:</p>
       <p className="bg-card rounded-2xl border p-4 break-words">“{said}”</p>
-      {error && <ErrorNote>{error}</ErrorNote>}
+      <AvisoDeErro falha={falha} assunto="aprovar um post" guardado="Seu post continua guardado." />
       <BigButton
         busy={busy === "sim"}
         disabled={busy !== null}
@@ -474,7 +480,20 @@ function KeepPost({
       {copyNote}
       {files === "falhou" ? (
         <>
-          <ErrorNote>Não consegui preparar a foto. Confira a internet.</ErrorNote>
+          <ErrorNote>
+            {attempt === 0
+              ? `Não consegui preparar ${a.isReel ? "o vídeo" : "a foto"}. O post continua guardado. Confira a internet e tente de novo.`
+              : `Ainda não consegui preparar ${a.isReel ? "o vídeo" : "a foto"}, e não é nada que você fez. O post continua guardado, e o texto você já pode copiar.`}
+          </ErrorNote>
+          {attempt > 0 && (
+            <>
+              <PostText post={post} />
+              <SecondButton onClick={() => void copy()}>
+                <Copy aria-hidden="true" /> {copied ? "Texto copiado" : "Copiar o texto"}
+              </SecondButton>
+              <FalarComAEquipe assunto="guardar a foto de um post" />
+            </>
+          )}
           <BigButton
             onClick={() => {
               setFiles(null);

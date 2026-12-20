@@ -41,7 +41,7 @@ export function EntradaCena({ entra, sai, children }: { entra: Entra; sai?: Said
   const frame = entra.tipo === "rasga" ? papel : corrido;
   const { d } = usePalco();
   const n = DURA[entra.tipo];
-  const { cena, baixo, cima } = n && frame < n + 1 ? pele(entra, frame, n, d.estilo === "cinema") : ({} as Pele);
+  const { cena, baixo, cima } = n && frame < n + 1 ? pele(entra, frame, n, d.estilo === "cinema" || !d.efeitos) : ({} as Pele);
   return (
     <AbsoluteFill style={{ overflow: "hidden", ...(sai ? estiloDaSaida(sai, corrido) : undefined) }}>
       {baixo ?? null}

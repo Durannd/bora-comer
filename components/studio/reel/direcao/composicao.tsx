@@ -8,7 +8,7 @@ import { voiceWindows } from "../../../../convex/lib/reel";
 import { drawableCharacter, type ReelInputProps } from "../../../../convex/lib/render";
 import { reelTimeline } from "../timeline";
 import { CAUDA, PalcoCtx, TempoCtx, type Palco, type Tempo } from "./base";
-import { Letreiro, SISTEMAS } from "./estilos";
+import { Letreiro, SISTEMAS, SISTEMAS_ANTIGOS } from "./estilos";
 import { parDe, useParPronto } from "./fontes";
 import { EntradaCena, type Saida } from "./transicoes";
 import { AberturaPersonagem, CenaPersonagem, FechoPersonagem } from "./personagem";
@@ -34,7 +34,7 @@ export function DirecaoReel({ props: entrada, direcao: d }: { props: ReelInputPr
   const medidos = new Map(takes.map((t, i): [string, Medido] => [t.src, { foco: d.cenas[i]?.foco, rosto: d.cenas[i]?.rosto, perto: d.cenas[i]?.perto }]));
   const palco: Palco = { d, par: parDe(d.fontes), marca: nome, handle: props.handle, total: tl.items.length, voices, medidos };
   if (!pronto) return <AbsoluteFill style={{ background: d.paleta.fundo }} />;
-  const { Abertura, Cena: CenaEstilo, Fecho } = SISTEMAS[d.estilo];
+  const { Abertura, Cena: CenaEstilo, Fecho } = (d.efeitos ? SISTEMAS : SISTEMAS_ANTIGOS)[d.estilo];
   const padrao: Cena = { layout: ESTILO[d.estilo].layouts[0], enquadramento: "medio", movimento: "aproxima", transicao: ESTILO[d.estilo].transicoes[0], segundos: 2, espelho: false };
   // A 1ª cena inverte a composição da abertura: a mesma foto não aparece duas vezes no mesmo desenho.
   const lado1 = { revista: d.abertura === 0, cartaz: d.abertura === 1, cinema: d.abertura === 1, bastidor: d.cenas[0].espelho, colagem: d.abertura === 0, vitrine: d.abertura === 0, retro: d.abertura === 1 }[d.estilo];

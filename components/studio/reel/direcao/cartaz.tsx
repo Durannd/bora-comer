@@ -91,7 +91,8 @@ export const Cartaz: Sistema = {
   Fecho({ cta, nome, handle, logo, ctaUrl, ultima, cena, frames }) {
     const { d, par } = usePalco();
     const p = d.paleta;
-    const foto = d.fechamento === 1 && ultima;
+    // Na tira baixa não cabe gente: com rosto na foto, a janela é a grande.
+    const foto = (d.fechamento === 1 || (d.efeitos && cena?.rosto)) && ultima;
     return (
       <AbsoluteFill style={{ background: p.fundo }}>
         <Cartazao texto={cta} caixa={{ x: AREA.esq, y: AREA.topo, w: COL, h: foto ? 560 : 830 }} fonte={par.titulo} cor={p.tinta} />

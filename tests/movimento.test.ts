@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { vestir } from "../components/studio/reel/direcao/cores";
 import { pontosDaVolta } from "../components/studio/reel/direcao/formas";
-import { ajustarDirecao, assuntoNaJanela, destaquePadrao, direcaoDoPost, direcaoPadrao, direcaoValida, ENQUADRAMENTOS, ESTILO, ESTILOS, faixaLivre, paletaDe, razao, recortar, type Estilo } from "../convex/lib/direcao";
+import { ajustarDirecao, assuntoNaJanela, cabeca, destaquePadrao, direcaoDoPost, direcaoPadrao, direcaoValida, ENQUADRAMENTOS, ESTILO, ESTILOS, faixaLivre, paletaDe, razao, recortar, type Estilo } from "../convex/lib/direcao";
 import { itensDe, lerAjustes, letrasAVista, numeroEm, REPERTORIO, temAjuste, transicoesDaHistoria } from "../convex/lib/movimento";
 import { REALCES } from "../convex/lib/realce";
 
@@ -129,7 +129,7 @@ describe("recorte e rosto", () => {
         for (const janela of janelas)
           for (const modo of ENQUADRAMENTOS)
             for (const zoom of [1, 1.24]) {
-              const r = assuntoNaJanela(recortar(foto, janela, { foco: { x: 0.5, y: 0.4, w: 0.3, h: 0.5 }, rosto, perto: { x: 0.6, y: 0.7 } }, modo, zoom), rosto);
+              const r = assuntoNaJanela(recortar(foto, janela, { foco: { x: 0.5, y: 0.4, w: 0.3, h: 0.5 }, rosto, perto: { x: 0.6, y: 0.7 } }, modo, zoom), cabeca(rosto));
               expect(r.x).toBeGreaterThanOrEqual(-0.5);
               expect(r.y).toBeGreaterThanOrEqual(-0.5);
               expect(r.x + r.w).toBeLessThanOrEqual(janela.w + 0.5);

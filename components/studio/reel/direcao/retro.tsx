@@ -212,8 +212,9 @@ export const Retro: Sistema = {
     return (
       <Parede cor={p.fundo} y={620}>
         {ultima && !ctaUrl && (
-          <Medalhao cx={540} cy={1640} r={420} aro={p.tinta} fio={p.fundo} t={5}>
-            <Foto take={ultima} caixa={{ x: 0, y: 0, w: 840, h: 840 }} foco={cena?.foco} modo="medio" mov="aproxima" frames={frames} filtro={QUENTE} som={false} desvio={{ x: 0, y: 120 }} />
+          // Com gente na foto o medalhão entra inteiro na tela, para o queixo não sair pelo pé.
+          <Medalhao cx={540} cy={cena?.rosto ? 1525 : 1640} r={cena?.rosto ? 345 : 420} aro={p.tinta} fio={p.fundo} t={5}>
+            <Foto take={ultima} caixa={cena?.rosto ? { x: 0, y: 0, w: 690, h: 690 } : { x: 0, y: 0, w: 840, h: 840 }} foco={cena?.foco} modo="medio" mov="aproxima" frames={frames} filtro={QUENTE} som={false} desvio={{ x: 0, y: cena?.rosto ? 0 : 120 }} />
           </Medalhao>
         )}
         <Placa caixa={{ x: 50, y: 250, w: 980, h: 700 }} fundo={placa} fio={cor} luzes={razao(ac, placa) > 1.35 ? ac : p.fundo}>

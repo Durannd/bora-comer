@@ -11,10 +11,10 @@ import { Fita, Papel, rasgo, Seta } from "./formas";
 import { Rotulo, Texto, useAltura } from "./texto";
 
 /** Peça que cai na mesa: vem maior e torta, encosta, e depois só treme de leve a cada meio segundo. */
-function Peca({ children, t, giro, semente, eixo = "540px 960px", solta = false }: { children: ReactNode; t: number; giro: number; semente: number; eixo?: string; /** No meio da cena a peça é levantada e colada de novo, para o outro lado. */ solta?: boolean }) {
+function Peca({ children, t, giro, semente, eixo = "540px 960px", solta = false, tranco = 1 }: { children: ReactNode; t: number; giro: number; semente: number; eixo?: string; /** No meio da cena a peça é levantada e colada de novo, para o outro lado. */ solta?: boolean; /** Força do arranque: a folha que leva a frase anda junto com ela. */ tranco?: number }) {
   const { d } = usePalco();
   const cena = useTempo();
-  const arranca = useArranque();
+  const arranca = useArranque() * tranco;
   const frame = useQuadro();
   if (frame < t) return null;
   const e = trecho(frame, t - 2.5, t + 7.5);
@@ -90,7 +90,7 @@ export const Colagem: Sistema = {
         <Mesa>
           <Foto {...foto} caixa={{ x: 0, y: 0, w: 1080, h: topo + 40 }} modo="medio" mov="aproxima" />
           <Foto {...foto} caixa={{ x: 0, y: 1480, w: 1080, h: 440 }} modo="detalhe" mov="desliza" />
-          <Peca t={-10} giro={-1.2} semente={d.semente} eixo="540px 1300px">
+          <Peca t={-10} giro={1.2} semente={d.semente} eixo={`540px ${topo + pe / 2 + 46}px`} tranco={0.35}>
             <Papel caixa={{ x: -40, y: topo - 34, w: 1160, h: pe + 160 }} semente={d.semente} borda={0} cor="#fffdf8" fundo={40} sombra={0.3} lados={[true, false, true, false]} />
             <Papel caixa={{ x: -40, y: topo - 12, w: 1160, h: pe + 116 }} semente={d.semente + 2} borda={0} cor={p.fundo2} fundo={34} sombra={0} lados={[true, false, true, false]} />
           </Peca>

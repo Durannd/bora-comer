@@ -4,7 +4,7 @@
 import { Video } from "@remotion/media";
 import { createContext, useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { AbsoluteFill, Easing, Img, interpolate, Sequence, useCurrentFrame, useVideoConfig } from "remotion";
-import { assuntoNaJanela, enquadrar, FOCO_PADRAO, recortar, type Cena, type Direcao, type Enquadramento, type Estilo, type Foco, type Medido, type Movimento } from "../../../../convex/lib/direcao";
+import { assuntoNaJanela, cabeca, enquadrar, FOCO_PADRAO, recortar, type Cena, type Direcao, type Enquadramento, type Estilo, type Foco, type Medido, type Movimento } from "../../../../convex/lib/direcao";
 import type { Apoio, Entrada } from "../../../../convex/lib/movimento";
 import type { Realce } from "../../../../convex/lib/realce";
 import { duckVolume, type VoiceWindow } from "../../../../convex/lib/reel";
@@ -34,7 +34,8 @@ export const useVivo = () => usePalco().d.efeitos !== undefined;
 /** Quadro da cena; na colagem anda de 12 em 12 por segundo, como recorte animado à mão. */
 export function useQuadro() {
   const frame = useCurrentFrame();
-  return usePalco().d.estilo === "colagem" ? Math.floor(frame / 2.5) * 2.5 : frame;
+  const { d } = usePalco();
+  return d.estilo === "colagem" && d.efeitos ? Math.floor(frame / 2.5) * 2.5 : frame;
 }
 
 /** Leva um quadro da cena para a próxima batida da música, se ela estiver perto. */
@@ -171,7 +172,7 @@ function useCamera(mov: Movimento, frames: number, forca: number, golpe: boolean
   const f = Math.max(0, frame);
   const reto = f / Math.max(1, frames);
   const p = 0.7 * reto + 0.3 * trecho(f, 0, Math.max(30, frames * 0.8), Easing.out(Easing.cubic));
-  const k = Math.max(forca, 0.08) * (calmo ? 0.8 : 1.35);
+  const k = Math.max(forca, 0.1) * (calmo ? 1.2 : 1.35);
   // Com música casada e bastante movimento, a foto pulsa de leve a cada dois tempos.
   const pulso = d.efeitos === "forte" && d.batida && cena ? 0.022 * Math.pow(1 - (((cena.from + f) / (3600 / d.batida)) % 1), 5) : 0;
   const t2 = meioDaCena(cena, d.batida);
@@ -237,7 +238,7 @@ export function Foto({ take, caixa, foco, modo, mov = "parado", frames, forca = 
   return (
     <div style={moldura}>
       {/* Foto de grupo numa janela em pé: entra inteira, para não cortar ninguém, sobre ela mesma desfocada. */}
-      {cheia && <Img src={take.src} style={{ position: "absolute", left: 0, top: 0, width: dim.w, height: dim.h, maxWidth: "none", transformOrigin: "0 0", transform: `translate(${cheia.x}px, ${cheia.y}px) scale(${cheia.w / dim.w})`, filter: "blur(26px) brightness(0.62) saturate(1.1)" }} />}
+      {cheia && <Img src={take.src} style={{ position: "absolute", left: 0, top: 0, width: dim.w, height: dim.h, maxWidth: "none", transformOrigin: "0 0", transform: `translate(${cheia.x}px, ${cheia.y}px) scale(${cheia.w / dim.w})`, filter: "blur(26px) brightness(0.86) saturate(1.1)" }} />}
       <Img
         src={take.src}
         style={{ position: "absolute", left: 0, top: 0, width: dim.w, height: dim.h, maxWidth: "none", transformOrigin: "0 0", transform: `translate(${q.x}px, ${q.y}px) scale(${q.w / dim.w})`, filter: filtro }}
@@ -281,8 +282,8 @@ export function useAssunto(take: ReelTake, caixa: Caixa, foco: Foco | undefined,
     return { y: caixa.y + q.y + f.y * q.h, h: f.h * q.h };
   }
   const m = medidos.get(take.src);
-  const q = recortar(dim, caixa, { ...m, foco }, modo, 1.06);
-  const r = m?.rosto && assuntoNaJanela(q, m.rosto);
+  const q = recortar(dim, caixa, { ...m, foco }, modo, m?.rosto ? 1.14 : 1.06);
+  const r = m?.rosto && assuntoNaJanela(q, cabeca(m.rosto));
   return { y: caixa.y + q.y + f.y * q.h, h: f.h * q.h, ...(r ? { rosto: { y: caixa.y + r.y - 20, h: r.h + 40 } } : {}) };
 }
 
@@ -293,7 +294,7 @@ export function useTapaRosto(take: ReelTake, caixa: Caixa, modo: Enquadramento) 
   const m = medidos.get(take.src);
   return (b: Caixa) => {
     if (!dim || !m?.rosto) return false;
-    const r = assuntoNaJanela(recortar(dim, caixa, m, modo, 1.06), m.rosto);
+    const r = assuntoNaJanela(recortar(dim, caixa, m, modo, 1.14), cabeca(m.rosto));
     const [x, y] = [caixa.x + r.x - 24, caixa.y + r.y - 24];
     return b.x < x + r.w + 48 && b.x + b.w > x && b.y < y + r.h + 48 && b.y + b.h > y;
   };

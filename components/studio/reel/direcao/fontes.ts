@@ -219,7 +219,7 @@ export function justificar(texto: string, f: Fonte, caixa: { w: number; h: numbe
     const soma = ls.reduce((s, l) => s + l.h + l.ar * 2, 0);
     if (soma + vaos > caixa.h) ls = medir((caixa.h - vaos) / soma);
     // Área cheia, com preferência pela quebra que encosta nas duas margens.
-    const area = ls.reduce((s, l) => s + l.h * l.w * (l.w / caixa.w), 0);
+    const area = ls.reduce((s, l) => s + l.h * l.w * (l.w / caixa.w), 0) * (o.evitaSolta && k > 1 && ps.length > 3 && linhas.some((l) => l.length <= 3) ? 0.7 : 1);
     if (area > nota) [nota, melhor] = [area, ls];
   }
   return melhor;

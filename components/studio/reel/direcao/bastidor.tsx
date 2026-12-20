@@ -147,7 +147,8 @@ export const Bastidor: Sistema = {
     const topoPe = AREA.base - Math.round(pe) - 54;
     // Corte dentro da cena: do plano geral para o detalhe, sem transição.
     const tapaTela = useTapaRosto(take, TELA, "inteiro");
-    const corte = img && frames >= 40 && frame >= Math.round(frames * 0.48);
+    const tapaPe = useTapaRosto(take, { x: 0, y: -10, w: 1080, h: topoPe + 30 }, "close");
+    const corte = img && !(d.efeitos && cena.rosto) && frames >= 40 && frame >= Math.round(frames * 0.48);
     if (cena.layout === "dupla" && img && !(d.efeitos && cena.rosto))
       return (
         <Bastidor.Fundo>
@@ -181,7 +182,7 @@ export const Bastidor: Sistema = {
           <div style={{ position: "absolute", left: 0, top: topoPe, width: 1080, height: 1920 - topoPe, background: p.fundo }} />
           {d.efeitos && img && !cena.rosto && <Tira take={take} cena={cena} frames={frames} />}
           <Texto texto={texto} caixa={{ x: AREA.esq, y: topoPe + 50, w: COL_BAIXO, h: pe + 6 }} fonte={par.titulo} max={136} min={60} linha={1} cor={p.tinta} realce={p.destaque} voz={voz} entrada="corta" atraso={2} />
-          <EtiquetaBastidor folio={folio} />
+          {!(d.efeitos && tapaPe(ETIQUETA)) && <EtiquetaBastidor folio={folio} />}
           <Grao cor="#ffffff" alfa={0.1} vivo />
         </Bastidor.Fundo>
       );

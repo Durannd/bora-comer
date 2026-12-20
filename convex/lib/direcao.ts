@@ -340,6 +340,12 @@ export function enquadrar(foto: { w: number; h: number }, janela: { w: number; h
 /** O que já se sabe da foto: o assunto, os rostos e o melhor ponto para um close. */
 export type Medido = { foco?: Foco; rosto?: Foco; perto?: { x: number; y: number } };
 
+/** A medida pega o rosto; cabelo, chapéu e queixo ficam em volta dele e também não podem sair cortados nem cobertos. */
+export function cabeca(r: Foco): Foco {
+  const [x, y] = [Math.max(0, r.x - r.w * 0.08), Math.max(0, r.y - r.h * 0.3)];
+  return { x, y, w: Math.min(1, r.x + r.w * 1.08) - x, h: Math.min(1, r.y + r.h * 1.08) - y };
+}
+
 /**
  * Recorte do vídeo com movimento. O assunto tem de continuar reconhecível: o close mostra boa parte dele, o zoom
  * para antes de a foto borrar, e o detalhe mira o ponto `perto`. Rosto nunca é cortado; se a janela não comporta
@@ -353,8 +359,8 @@ export function recortar(foto: { w: number; h: number }, janela: { w: number; h:
   // Sem assunto medido, aproximar é chute: quase não aproxima.
   const teto = cobre * (m.foco ? { inteiro: 1.35, medio: 1.5, close: 1.7, detalhe: 2.1 }[modo] : 1.2);
   let escala = Math.max(cobre, Math.min(alvo, teto, 1.9)) * Math.max(1, zoom);
-  const r = m.rosto;
-  if (r) escala = Math.min(escala, janela.w / (r.w * foto.w * 1.08), janela.h / (r.h * foto.h * 1.08));
+  const r = m.rosto && cabeca(m.rosto);
+  if (r) escala = Math.min(escala, janela.w / (r.w * foto.w * 1.04), janela.h / (r.h * foto.h * 1.04));
   // Rosto numa ponta e produto na outra: se a janela só pega um dos dois, a foto diminui até mostrar ambos.
   if (r) {
     const junto = (a0: number, a1: number, b0: number, b1: number) => Math.max(a1, b0 + (b1 - b0) * 0.8) - Math.min(a0, b0 + (b1 - b0) * 0.2);

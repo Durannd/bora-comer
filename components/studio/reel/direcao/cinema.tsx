@@ -131,21 +131,30 @@ export const Cinema: Sistema = {
   Fecho({ cta, nome, handle, logo, ctaUrl, ultima, cena, voz, frames }) {
     const { d, par } = usePalco();
     const p = d.paleta;
+    // Com gente na foto, a chamada fica no escuro de cima e a pessoa inteira embaixo: nunca letra sobre o rosto.
+    const gente = Boolean(d.efeitos && cena?.rosto && ultima);
+    const sobe = gente ? -210 : 0;
     return (
       <Cinema.Fundo>
-        {ultima && (
+        {gente && ultima && !ctaUrl && (
+          <>
+            <Foto take={ultima} caixa={{ x: 0, y: 900, w: 1080, h: 1020 }} foco={cena?.foco} modo="medio" mov="aproxima" forca={0.1} frames={frames} filtro={noite(ultima)} som={false} />
+            <div style={{ position: "absolute", left: 0, top: 890, width: 1080, height: 200, background: `linear-gradient(${p.fundo}, ${p.fundo}00)` }} />
+          </>
+        )}
+        {!gente && ultima && (
           <>
             <Foto take={ultima} caixa={TELA} foco={cena?.foco} modo={d.fechamento === 1 ? "close" : "medio"} mov="aproxima" forca={0.1} frames={frames} filtro={`contrast(1.05) saturate(0.85) brightness(${d.efeitos ? 0.56 : 0.42})`} som={false} />
             <AbsoluteFill style={{ background: "rgba(6,4,3,0.42)" }} />
           </>
         )}
-        {logo && <div style={{ position: "absolute", left: 475, top: 330 }}>{logo}</div>}
-        <Rotulo x={AREA.esq} y={500} w={COL} cor={p.tinta} fonte={par.corpo} px={48} alinhar="center">
+        {logo && !gente && <div style={{ position: "absolute", left: 475, top: 330 }}>{logo}</div>}
+        <Rotulo x={AREA.esq} y={500 + sobe} w={COL} cor={p.tinta} fonte={par.corpo} px={48} alinhar="center">
           {nome ?? handle ?? ""}
         </Rotulo>
-        <Texto texto={cta} caixa={{ x: AREA.esq, y: 600, w: COL, h: 460 }} fonte={par.enfase} max={200} min={92} linha={1} alinhar="centro" ancora="meio" cor={p.tinta} realce={p.destaque} entrada="suave" atraso={2} voz={voz} />
+        <Texto texto={cta} caixa={{ x: AREA.esq, y: 600 + sobe, w: COL, h: gente ? 340 : 460 }} fonte={par.enfase} max={200} min={92} linha={1} alinhar="centro" ancora="meio" cor={p.tinta} realce={p.destaque} entrada="suave" atraso={2} voz={voz} />
         {nome && handle && (
-          <Rotulo x={AREA.esq} y={1110} w={COL} cor={p.tinta} fonte={par.corpo} px={42} alinhar="center">
+          <Rotulo x={AREA.esq} y={gente ? 770 : 1110} w={COL} cor={p.tinta} fonte={par.corpo} px={42} alinhar="center">
             {handle}
           </Rotulo>
         )}

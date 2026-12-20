@@ -16,3 +16,6 @@ export { Letreiro } from "./letreiro";
 
 export const SISTEMAS: Record<Estilo, Sistema> = { revista: Revista, cartaz: Cartaz, bastidor: Bastidor, cinema: Cinema, colagem: Colagem, vitrine: Vitrine, retro: Retro };
 export { CRU, NOITE, QUENTE, SECO };
+
+/** Post gravado antes do motor de movimento: colagem, vitrine e retrô ainda usavam a casa emprestada, e saem como saíam. */
+export const SISTEMAS_ANTIGOS: Record<Estilo, Sistema> = { ...SISTEMAS, colagem: Revista, vitrine: Revista, retro: Cartaz };

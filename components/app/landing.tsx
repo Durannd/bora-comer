@@ -9,7 +9,6 @@ import {
   Send,
   ShoppingBag,
   Star,
-  UserRound,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -299,14 +298,6 @@ export function Landing() {
       {/* 6. Fecho: "Bora?" se monta a partir da poeira, com os dois caminhos. */}
       <section className={s.finale} aria-labelledby="fecho-titulo">
         <div className="mx-auto flex max-w-4xl flex-col items-center px-4 text-center">
-          <Image
-            src="/characters/thumbs/seu-bora-feliz.png"
-            alt="Seu Bora, o personagem da Bora Comer, sorrindo"
-            width={160}
-            height={160}
-            sizes="160px"
-            className={s.finaleChar}
-          />
           <h2 id="fecho-titulo" className={cn("font-display", s.finaleTitle)}>
             Bora?
           </h2>
@@ -503,24 +494,23 @@ const SCENES: { key: string; kicker: string; title: string; body: string; render
     ),
   },
   {
-    key: "personagem",
-    kicker: "Personagem",
-    title: "Sua marca ganha um rosto. E ele fala por você.",
-    body: "O Seu Bora é o influencer da Bora Comer. O seu negócio ganha um personagem próprio, com vídeo pronto para baixar.",
+    key: "video",
+    kicker: "Vídeo",
+    title: "Suas fotos também viram vídeo.",
+    body: "O Ravi junta as fotos da casa num Reel, com o texto na tela. Você também baixa para o Status e o TikTok.",
     render: () => (
       <div className="relative flex h-full flex-col overflow-hidden">
-        <div className="from-ember-soft absolute inset-0 bg-gradient-to-b to-[#f6d2b8]" />
-        <Step at={30} pop className="relative z-10 mx-4 mt-4 self-start">
-          <span className="bg-card inline-block rounded-2xl rounded-bl-md px-3.5 py-2.5 text-sm font-medium shadow-sm">Hoje tem smash duplo. Bora?</span>
-        </Step>
         <div className={cn("relative min-h-0 flex-1", s.rise2)}>
           <Image
-            src="/characters/thumbs/seu-bora.png"
-            alt="Seu Bora, o personagem da Bora Comer"
+            src="/demo-media/burger-costela.jpg"
+            alt="Hambúrguer de costela da Bora Comer"
             fill
             sizes="(min-width: 768px) 340px, 80vw"
-            className="object-contain object-bottom"
+            className="object-cover"
           />
+          <Step at={30} pop className="absolute inset-x-4 bottom-4">
+            <span className="text-foreground inline-block rounded-2xl bg-white/95 px-3.5 py-2.5 text-base font-semibold shadow-sm">Hoje tem burger de costela. Bora?</span>
+          </Step>
         </div>
         <Step at={60} className="bg-card/95 relative z-10 grid grid-cols-2 gap-2 p-3">
           <span className="bg-background inline-flex items-center justify-center gap-1.5 rounded-full px-2 py-2 text-xs font-semibold">
@@ -554,7 +544,6 @@ const FEATURES: { icon: typeof Star; title: string; body: string; wide?: 2 | 3 }
     wide: 2,
   },
   { icon: Send, title: "Comande pelo Telegram ou WhatsApp", body: "Mande a foto ou um pedido simples. A resposta volta pronta para aprovar." },
-  { icon: UserRound, title: "Um personagem para a marca", body: "Um rosto que aparece nos vídeos e fala do seu jeito." },
   { icon: Download, title: "Baixe para Status e TikTok", body: "Vídeo e imagem no formato certo, prontos para postar onde quiser." },
   { icon: ShoppingBag, title: "Vitrine que vira pedido", body: "O cliente pergunta, escolhe e paga por um link. Você vê qual post ou conversa gerou a venda." },
   { icon: Star, title: "Avaliações com resposta pronta", body: "Google e redes num lugar só. Um toque copia a resposta e abre o Google ou o iFood. Você cola." },

@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 
-export const alt = "Ravi: social media e influencer do seu negócio, numa plataforma só";
+export const alt = "Ravi: sua foto vira post pronto";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -38,7 +38,7 @@ export default function OpengraphImage() {
         Ravi
       </div>
       <div style={{ display: "flex", fontSize: 82, lineHeight: 1.05, letterSpacing: -2 }}>
-        Social media e influencer do seu negócio, numa plataforma só.
+        Sua foto vira post pronto.
       </div>
       <div style={{ display: "flex", fontSize: 34, color: "#cdbfb0" }}>Você pede por mensagem, confere e dá o ok.</div>
     </div>,

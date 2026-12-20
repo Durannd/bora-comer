@@ -1,6 +1,6 @@
 # Ravi
 
-O Ravi cuida das redes sociais, da reputação e do fechamento de vendas de um pequeno comércio: lê avaliações, prepara posts com fotos reais, publica depois do OK do dono, atende o comprador, cobra pela página e mostra qual ação de marketing virou receita. Também cria o influencer da marca, um personagem 3D com voz, e opera pelo site, Telegram ou WhatsApp.
+O Ravi cuida das redes sociais, da reputação e do fechamento de vendas de um pequeno comércio: lê avaliações, prepara posts com fotos reais, publica depois do OK do dono, atende o comprador, cobra pela página e mostra qual ação de marketing virou receita. Opera pelo site, Telegram ou WhatsApp.
 
 **Para quem:** restaurante, padaria, salão, pet shop, loja, oficina. Qualquer negócio local em que uma pessoa só faz tudo.
 
@@ -191,7 +191,7 @@ O menu tem seis itens e está em [lib/nav.ts](lib/nav.ts). As telas ficam em `ap
 | **Posts** | `/estudio` | `app/estudio/page.tsx`, `components/studio/` | `posts.ts`, `nina.ts`, `render.ts`, `music.ts` |
 | Posts: Fotos e vídeos | `/estudio?aba=biblioteca` | `components/studio/studio-library.tsx` | `media.ts`, `imageAi.ts` |
 | Posts: Identidade da Casa | `/estudio?aba=identidade` | `components/studio/brand/` | `brand.ts` |
-| Posts: Personagem | `/estudio?aba=personagem` | `components/character/` | `characters.ts`, `portraitsNode.ts`, `tts.ts` |
+| Posts: Personagem (desligada pela flag `personagem`) | `/estudio?aba=personagem` | `components/character/` | `characters.ts`, `portraitsNode.ts`, `tts.ts` |
 | Posts: Parcerias | `/estudio?aba=parcerias` | `components/sections/parcerias.tsx` | `parcerias.ts` |
 | **Oportunidades** | `/inteligencia` | `components/sections/oportunidades.tsx` | `trends.ts`, `competitors.ts`, `vera.ts` |
 | Oportunidades: Presença nas IAs | `/inteligencia?aba=ias` | `components/sections/visibilidade.tsx` | `vera.ts`, `seo.ts` |

@@ -6,8 +6,10 @@
 // Na demo, userId NÃO identifica a pessoa: quem manda/confirma é sempre o tgUserId.
 import type { GenericDatabaseReader } from "convex/server";
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { DEMO_LOGIN } from "../../lib/demo-login";
+import { can } from "./permissions";
+import { membershipOf, type Tenant } from "./tenancy";
 import { phoneVariants } from "./whatsapp";
 
 type DbCtx = { db: GenericDatabaseReader<DataModel> };
@@ -144,6 +146,83 @@ export async function membershipsOfTelegram(ctx: DbCtx, tgUserId: string): Promi
     rows.push(m);
   }
   return rows;
+}
+
+type Vinculo = { membership: Doc<"memberships">; tenant: Tenant };
+
+/** Vínculos da pessoa com negócio de verdade, conferidos agora (a demo nunca entra). */
+async function realMemberships(ctx: MutationCtx | QueryCtx, userId: Id<"users">): Promise<Vinculo[]> {
+  const rows = await ctx.db
+    .query("memberships")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .take(50);
+  const out: Vinculo[] = [];
+  for (const membership of rows) {
+    const tenant = await membershipOf(ctx, membership.userId, membership.businessId);
+    if (tenant && !tenant.business.isDemo) out.push({ membership, tenant });
+  }
+  return out;
+}
+
+/**
+ * Este Telegram é mesmo da pessoa? Sim se ela o ligou logada no app, ou se está no negócio de que é dona (o
+ * telefone do dono só ele cadastra). Num negócio dos outros, o dono de lá digita o telefone dela: com isso
+ * ele não pode chegar aos negócios dela.
+ */
+const isProven = (m: Doc<"memberships">) => Boolean(m.telegramUserId) && (m.role === "dono" || m.telegramProvado === m.telegramUserId);
+
+/** Negócios do usuário sem Telegram nenhum (os já ligados, nesta conta ou em outra, ficam de fora). */
+const withoutTelegram = (rows: Vinculo[]) => rows.filter(({ membership, tenant }) => !membership.telegramUserId && can(tenant.role, "copiloto_usar"));
+
+/** Negócios da MESMA pessoa desta conta do Telegram que ainda não estão ligados. Só serve para oferecer. */
+export async function ownUnlinked(ctx: MutationCtx | QueryCtx, tgUserId: string): Promise<Vinculo[]> {
+  const linked = await ctx.db
+    .query("memberships")
+    .withIndex("by_telegram_user", (q) => q.eq("telegramUserId", tgUserId))
+    .take(20);
+  const has = new Set(linked.map((m) => m.businessId));
+  const out: Vinculo[] = [];
+  for (const userId of new Set(linked.filter(isProven).map((m) => m.userId))) {
+    const rows = await realMemberships(ctx, userId);
+    // O vínculo que prova precisa valer agora (e não ser da demo).
+    if (!rows.some(({ membership }) => membership.telegramUserId === tgUserId && isProven(membership))) continue;
+    for (const r of withoutTelegram(rows)) {
+      if (has.has(r.tenant.businessId)) continue;
+      has.add(r.tenant.businessId);
+      out.push(r);
+    }
+  }
+  return out;
+}
+
+const linkProven = (ctx: MutationCtx, m: Doc<"memberships">, tgUserId: string) => ctx.db.patch(m._id, { telegramUserId: tgUserId, telegramProvado: tgUserId });
+
+/** A pessoa tocou em "Sim": liga só este negócio, se ele ainda está entre os dela sem Telegram. */
+export async function linkOwn(ctx: MutationCtx, tgUserId: string, businessId: Id<"businesses">): Promise<boolean> {
+  const found = (await ownUnlinked(ctx, tgUserId)).find((x) => x.tenant.businessId === businessId);
+  if (found) await linkProven(ctx, found.membership, tgUserId);
+  return Boolean(found);
+}
+
+/** "Conectar Telegram" com o código: este negócio e os outros dela que estão sem Telegram. Devolve os nomes. */
+export async function linkAllOwn(ctx: MutationCtx, membership: Doc<"memberships">, tgUserId: string): Promise<string[]> {
+  await linkProven(ctx, membership, tgUserId);
+  const others = withoutTelegram(await realMemberships(ctx, membership.userId));
+  for (const { membership: m } of others) await linkProven(ctx, m, tgUserId);
+  return others.map(({ tenant }) => tenant.business.name).sort((a, b) => a.localeCompare(b, "pt-BR"));
+}
+
+/** O Telegram que a pessoa já usa em outro negócio dela. Nenhum, ou mais de um: null (aí é pelo código). */
+export async function sameTelegram(ctx: MutationCtx | QueryCtx, userId: Id<"users">): Promise<string | null> {
+  const used = new Set((await realMemberships(ctx, userId)).filter(({ membership }) => isProven(membership)).map(({ membership }) => membership.telegramUserId!));
+  return used.size === 1 ? [...used][0] : null;
+}
+
+/** App: um toque liga este negócio ao Telegram que ela já usa. */
+export async function linkSameTelegram(ctx: MutationCtx, membership: Doc<"memberships">): Promise<boolean> {
+  const tg = membership.telegramUserId ? null : await sameTelegram(ctx, membership.userId);
+  if (tg) await linkProven(ctx, membership, tg);
+  return Boolean(tg);
 }
 
 /**

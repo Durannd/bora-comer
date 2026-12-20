@@ -20,13 +20,14 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
-import { useFeature } from "@/hooks/use-business";
+import { nomeLimpo, ofertaNoSite } from "@/convex/lib/messaging/negocio";
+import { selectBusiness, useFeature, useMyBusinesses } from "@/hooks/use-business";
 import { useRaviVoice } from "@/hooks/use-ravi-voice";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { StoryInChat } from "@/components/studio/story-avulso";
 import { ConfirmCard } from "./confirm-card";
-import { takeCopilotPrefill } from "./prefill";
+import { setCopilotPrefill, takeCopilotPrefill } from "./prefill";
 import { RevealView, useReveal } from "./message-text";
 import { VoiceButton } from "@/components/voice/voice-button";
 import { ToolChips } from "./tool-chips";
@@ -97,9 +98,26 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
   const generating = messages?.some((m) => m.status === "gerando") ?? false;
   const busy = sending || generating;
 
-  const submit = async (value: string) => {
+  // Cuida de mais de um negócio: o assunto é o aberto na tela. Falou de outro, oferece trocar antes de mandar.
+  const mine = useMyBusinesses();
+  const names = (mine ?? []).map((m) => ({ id: m.business._id as string, nome: m.business.name, ramo: m.business.niche }));
+  const here = names.length > 1 ? names.find((n) => n.id === businessId)?.nome : undefined;
+  const [offer, setOffer] = useState<Offer | null>(null);
+  const goTo = (id: string, value: string) => {
+    setCopilotPrefill(value);
+    selectBusiness(id as Id<"businesses">);
+  };
+
+  const submit = async (value: string, checked = false) => {
     const clean = value.trim();
     if (!clean || busy) return;
+    const other = checked ? null : ofertaNoSite(clean, businessId, names);
+    if (other) {
+      setOffer({ text: clean, ...other });
+      setText("");
+      return;
+    }
+    setOffer((o) => (o?.partes ? { text: "", partes: null, outros: [], falta: o.partes.filter((p) => p.id !== businessId) } : null));
     setSending(true);
     setText("");
     setFromVoice(false);
@@ -130,7 +148,7 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
     if (!q) return;
     const timer = setTimeout(() => {
       prefill.current = "";
-      void submit(q);
+      void submit(q, true);
     }, 0);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -167,7 +185,7 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
                 <MessageScrollerContent className="gap-5">
                   {messages.map((m, i) => (
                     <MessageScrollerItem key={m._id} messageId={m._id} scrollAnchor={m.role === "user"}>
-                      <ChatMessage message={m} onPick={i === messages.length - 1 && !busy ? (q) => void submit(q) : undefined} />
+                      <ChatMessage message={m} business={here} onPick={i === messages.length - 1 && !busy ? (q) => void submit(q) : undefined} />
                     </MessageScrollerItem>
                   ))}
                 </MessageScrollerContent>
@@ -177,6 +195,20 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
           </MessageScrollerProvider>
         )}
 
+        {offer && here && (
+          <SwitchOffer
+            offer={offer}
+            here={here}
+            nameOf={(id) => nomeLimpo(names.find((n) => n.id === id)?.nome ?? "")}
+            disabled={busy}
+            onGo={goTo}
+            onStay={() => void submit(offer.partes?.find((p) => p.id === businessId)?.texto ?? offer.text, true)}
+            onClose={() => {
+              if (offer.text) setText(offer.text);
+              setOffer(null);
+            }}
+          />
+        )}
         <form
           onSubmit={onSubmit}
           className="bg-card sticky bottom-0 shrink-0 border-t p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:p-3"
@@ -238,6 +270,62 @@ export function CopilotChat({ businessId }: { businessId: Id<"businesses"> }) {
           </div>
         </form>
       </section>
+    </div>
+  );
+}
+
+/** `falta`: o pedido do outro negócio, depois de mandar o deste. */
+type Offer = { text: string; outros: string[]; partes: Array<{ id: string; texto: string }> | null; falta?: Array<{ id: string; texto: string }> };
+
+/** Falou de outro negócio dela: um toque troca a tela e manda lá; nada é feito no negócio errado. */
+function SwitchOffer({
+  offer,
+  here,
+  nameOf,
+  disabled,
+  onGo,
+  onStay,
+  onClose,
+}: {
+  offer: Offer;
+  here: string;
+  nameOf: (id: string) => string;
+  disabled: boolean;
+  onGo: (id: string, text: string) => void;
+  onStay: () => void;
+  onClose: () => void;
+}) {
+  const others = offer.outros.map(nameOf).join(" e ");
+  return (
+    <div className="border-mustard/60 bg-mustard/10 shrink-0 border-t px-3 py-3 text-sm" role="status">
+      <p>
+        {offer.falta
+          ? "Agora falta o pedido do outro negócio."
+          : offer.partes
+            ? "Vou fazer um de cada vez, para não misturar."
+            : `Você falou de ${others}, mas aqui estamos em ${here}. Onde eu faço?`}
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {(offer.falta ?? []).map((p) => (
+          <Button key={p.id} className="h-auto min-h-11 whitespace-normal" disabled={disabled} onClick={() => onGo(p.id, p.texto)}>
+            Ir para {nameOf(p.id)}
+          </Button>
+        ))}
+        {!offer.partes &&
+          offer.outros.map((id) => (
+            <Button key={id} className="h-auto min-h-11 whitespace-normal" disabled={disabled} onClick={() => onGo(id, offer.text)}>
+              Ir para {nameOf(id)}
+            </Button>
+          ))}
+        {!offer.falta && (
+          <Button variant="outline" className="h-auto min-h-11 whitespace-normal" disabled={disabled} onClick={onStay}>
+            {offer.partes ? "Começar por" : "Continuar em"} {here}
+          </Button>
+        )}
+        <Button variant="ghost" className="min-h-11" onClick={onClose}>
+          {offer.falta ? "Agora não" : "Cancelar"}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -364,7 +452,7 @@ function EmptyState({ onPick, disabled }: { onPick: (q: string) => void; disable
   );
 }
 
-function ChatMessage({ message, onPick }: { message: Doc<"chatMessages">; onPick?: (q: string) => void }) {
+function ChatMessage({ message, business, onPick }: { message: Doc<"chatMessages">; business?: string; onPick?: (q: string) => void }) {
   // Só anima a resposta que estava sendo gerada quando a tela abriu.
   const [live] = useState(message.status === "gerando");
   const reveal = useReveal(message.content, live);
@@ -405,6 +493,7 @@ function ChatMessage({ message, onPick }: { message: Doc<"chatMessages">; onPick
           </Bubble>
         )}
         {message.status !== "gerando" && <ViaChannel channel={message.channel} />}
+        {business && (message.story || message.pendingAction) && <p className="text-sm font-medium">{business}</p>}
         {message.story && <StoryInChat story={message.story} />}
         {message.pendingAction && <ConfirmCard message={message} />}
         {/* Sugestões só depois de o texto terminar de aparecer. */}

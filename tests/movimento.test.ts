@@ -2,8 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { vestir } from "../components/studio/reel/direcao/cores";
 import { pontosDaVolta } from "../components/studio/reel/direcao/formas";
-import { ajustarDirecao, assuntoNaJanela, cabeca, destaquePadrao, direcaoDoPost, direcaoPadrao, direcaoValida, ENQUADRAMENTOS, ESTILO, ESTILOS, faixaLivre, paletaDe, razao, recortar, type Estilo } from "../convex/lib/direcao";
-import { itensDe, lerAjustes, letrasAVista, numeroEm, REPERTORIO, temAjuste, transicoesDaHistoria } from "../convex/lib/movimento";
+import { ajustarDirecao, assuntoNaJanela, cabeca, destaquePadrao, direcaoDoPost, direcaoPadrao, direcaoValida, ENQUADRAMENTOS, ESTILO, ESTILOS, faixaLivre, MOVIMENTOS, paletaDe, razao, recortar, type Estilo } from "../convex/lib/direcao";
+import { andamento, CAUDA, EFEITOS, entre, gesto, itensDe, lerAjustes, letrasAVista, numeroEm, REPERTORIO, temAjuste, transicoesDaHistoria, ZOOM_MAX, type Camera } from "../convex/lib/movimento";
 import { REALCES } from "../convex/lib/realce";
 
 const cenas = ["Crosta de verdade", "Burger, batata e milkshake", "Só R$ 39,90", "Queijo derretendo", "Chama a turma"].map((texto, i) => ({ midia: `m${i}`, texto, segundos: 3, video: i === 3 }));
@@ -181,5 +181,50 @@ describe("cor do destaque", () => {
               expect(razao(v.letra, atras), `${e} ${marca} ${modo} ${cor} ${fundo}`).toBeGreaterThanOrEqual(2.6);
             }
       }
+  });
+});
+
+describe("câmera: uma foto, um gesto", () => {
+  const casos: Camera[] = [];
+  for (const efeitos of EFEITOS)
+    for (const movimento of MOVIMENTOS)
+      for (const abertura of [false, true])
+        for (const video of [false, true])
+          for (const sentido of [undefined, 1, -1] as const)
+            // Todo estilo usa esta mesma conta; o que muda entre eles é a força.
+            for (const forca of [0.07, 0.08, 0.1, 0.12, 0.14, 0.34])
+              for (const deriva of [0, 1, 2]) for (let quadros = 30; quadros <= 150; quadros += 15) casos.push({ efeitos, movimento, abertura, video, sentido, forca, deriva, quadros });
+  const caminho = (c: Camera, de: "zoom" | "x" | "y") => Array.from({ length: c.quadros + CAUDA + 1 }, (_, f) => entre(gesto(c)[de], andamento(c, f)));
+  const passos = (v: number[]) => v.slice(1).map((x, i) => x - v[i]);
+
+  it("o zoom anda num sentido só, do primeiro quadro ao fim da cauda, sem parar nem passar do limite", () => {
+    const ruins = casos.filter((c) => {
+      const z = caminho(c, "zoom");
+      const total = Math.abs(z[z.length - 1] - z[0]);
+      const lado = c.movimento === "desliza" && !c.abertura;
+      return (
+        z.some((x) => x < 1 - 1e-9 || x > 1 + ZOOM_MAX + 1e-9) ||
+        passos(z).some((p) => p * gesto(c).sentido <= 1e-5) ||
+        (c.video ? total > 0.04 : total < (lado ? 0.03 : 0.048))
+      );
+    });
+    expect(ruins.slice(0, 3)).toEqual([]);
+  });
+
+  it("a velocidade não salta entre quadros vizinhos, e o passeio segue a mesma curva", () => {
+    const ruins = casos.filter((c) => {
+      const solto = c.abertura && !c.video;
+      const vz = passos(caminho(c, "zoom"));
+      // Na abertura o arranque só perde força; no resto, a mudança por quadro é invisível.
+      const salta = vz.slice(1).some((v, i) => (solto ? Math.abs(v) > Math.abs(vz[i]) + 1e-9 || Math.abs(v - vz[i]) > 0.0008 : Math.abs(v - vz[i]) > 0.0001));
+      return salta || (["x", "y"] as const).some((e) => new Set(passos(caminho(c, e)).filter((v) => Math.abs(v) > 1e-9).map(Math.sign)).size > 1);
+    });
+    expect(ruins.slice(0, 3)).toEqual([]);
+  });
+
+  it("cenas comuns avançam e recuam com velocidade parecida", () => {
+    const v = (movimento: "aproxima" | "afasta", quadros: number) => Math.abs(gesto({ efeitos: "medio", movimento, quadros }).zoom[1] - gesto({ efeitos: "medio", movimento, quadros }).zoom[0]) / (quadros + CAUDA);
+    for (const q of [45, 60, 90, 110]) expect(v("aproxima", q) / v("afasta", 75)).toBeGreaterThan(0.75);
+    for (const q of [45, 60, 90, 110]) expect(v("aproxima", q) / v("afasta", 75)).toBeLessThan(1.35);
   });
 });

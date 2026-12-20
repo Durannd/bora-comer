@@ -122,7 +122,7 @@ export const Revista: Sistema = {
         <Revista.Fundo>
           <CabecaRevista cor={p.tinta} folio={folio} />
           <Texto texto={texto} caixa={{ x: AREA.esq, y: 344, w: COL, h: 380 }} fonte={par.titulo} max={210} min={64} linha={0.96} ancora="meio" cor={p.tinta} realce={p.destaque} voz={voz} />
-          <Foto {...foto} caixa={{ x: esp ? 0 : AREA.esq, y: 770, w: 1080 - AREA.esq, h: 1150 }} modo={cena.enquadramento} entra="baixo" aperta={34} />
+          <Foto {...foto} caixa={{ x: esp ? 0 : AREA.esq, y: 770, w: 1080 - AREA.esq, h: 1150 }} modo={cena.enquadramento} entra="baixo" />
         </Revista.Fundo>
       );
     return (

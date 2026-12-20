@@ -10,7 +10,7 @@ export const DURA: Record<Transicao, number> = { corte: 0, pagina: 16, cortina: 
 
 const FORTE = Easing.bezier(0.76, 0, 0.18, 1);
 
-export type Saida = { tipo: Transicao; em: number; espelho: boolean; foco: { x: number; y: number } };
+export type Saida = { tipo: Transicao; em: number; espelho: boolean; foco: { x: number; y: number }; /** Sentido da câmera da cena que sai: a transição só aumenta ou diminui a tela a favor dele. */ sentido?: 1 | -1 };
 type Entra = { tipo: Transicao; cor: string; espelho?: boolean; /** Ponto da tela de onde a forma abre. */ foco: { x: number; y: number }; semente: number };
 
 /** Cena que está saindo: só se mexe nas transições em que as duas andam juntas. */
@@ -22,10 +22,10 @@ function estiloDaSaida(s: Saida, frame: number): CSSProperties | undefined {
   if (s.tipo === "empurra") return { transform: `translateX(${lado * 1080 * trecho(f, 0, n, FORTE)}px)` };
   if (s.tipo === "chicote") {
     const e = trecho(f, 0, n, FORTE);
-    return { transform: `translateX(${lado * 1080 * e}px) scaleX(${1 + 0.35 * Math.sin(Math.PI * e)})`, ...(e > 0.1 && e < 0.9 ? { filter: "blur(14px)" } : {}) };
+    return { transform: `translateX(${lado * 1080 * e}px)`, ...(e > 0.1 && e < 0.9 ? { filter: "blur(14px)" } : {}) };
   }
-  if (s.tipo === "atravessa") return { transform: `scale(${1 + 1.1 * trecho(f, 0, n, Easing.in(Easing.cubic))})`, transformOrigin: `${s.foco.x}px ${s.foco.y}px` };
-  if (s.tipo === "encaixe") return { transform: `scale(${1 - 0.09 * trecho(f, 0, n)})` };
+  if (s.tipo === "atravessa" && s.sentido === 1) return { transform: `scale(${1 + 1.1 * trecho(f, 0, n, Easing.in(Easing.cubic))})`, transformOrigin: `${s.foco.x}px ${s.foco.y}px` };
+  if (s.tipo === "encaixe" && s.sentido === -1) return { transform: `scale(${1 - 0.09 * trecho(f, 0, n, VAIVEM)})` };
   return undefined;
 }
 
@@ -79,7 +79,7 @@ function pele({ tipo, cor, espelho, foco, semente }: Entra, frame: number, n: nu
       return { cena: { transform: `translateX(${lado * 1080 * (1 - trecho(frame, 0, n, FORTE))}px)` } };
     case "chicote": {
       const e = trecho(frame, 0, n, FORTE);
-      return { cena: { transform: `translateX(${lado * 1080 * (1 - e)}px) scaleX(${1 + 0.35 * Math.sin(Math.PI * e)})`, ...(e > 0.1 && e < 0.9 ? { filter: "blur(14px)" } : {}) } };
+      return { cena: { transform: `translateX(${lado * 1080 * (1 - e)}px)`, ...(e > 0.1 && e < 0.9 ? { filter: "blur(14px)" } : {}) } };
     }
     case "atravessa": {
       // A câmera entra no assunto: a cena nova nasce dentro dele e cresce até tomar a tela.

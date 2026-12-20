@@ -1,7 +1,7 @@
 // Movimento do Reel (lógica pura): o repertório de transições, entradas de letra e apoios, qual palavra ganha
 // destaque, onde cai a transição forte e o que o dono pediu com as palavras dele. Quem desenha é
 // components/studio/reel/direcao; quem grava é convex/direcao.ts. Nada aqui sorteia sem semente.
-import type { Estilo, Transicao } from "./direcao";
+import type { Estilo, Movimento, Transicao } from "./direcao";
 import { palavrasDe, realcePorPalavra, type ModoRealce, type Realce } from "./realce";
 
 /** Quanto movimento o vídeo tem. Direção sem este campo é antiga e sai no desenho de quando foi feita. */
@@ -78,6 +78,66 @@ export function numeroEm(p: string, quadro: number): { letras: Array<{ ch: strin
   const b = (quadro - 9) / 11;
   return { letras, batida: b > 0 && b < 1 ? Math.sin(Math.PI * b) * (1 - b) : 0 };
 }
+
+// ---------- câmera ----------
+
+/** Quanto a cena anterior continua por baixo enquanto a próxima entra, em quadros. */
+export const CAUDA = 22;
+
+/** Uma foto, um gesto: de onde o zoom e o passeio saem e onde chegam. No meio do caminho nada muda de sentido. */
+export type Gesto = { /** 1 avança, -1 recua. */ sentido: 1 | -1; zoom: [number, number]; /** Passeio, em partes da janela. */ x: [number, number]; y: [number, number] };
+export type Camera = {
+  efeitos: Efeitos;
+  movimento: Movimento;
+  /** Duração da cena, sem a cauda. */
+  quadros: number;
+  /** Peso do movimento neste desenho (0,1 = normal). */
+  forca?: number;
+  /** Começo do vídeo: a foto arranca rápido, recua e segue recuando bem devagar. */
+  abertura?: boolean;
+  /** Clipe já tem movimento próprio: a câmera quase não anda. */
+  video?: boolean;
+  /** Sentido da cena inteira; sem ele vale o do movimento. */
+  sentido?: 1 | -1;
+  /** Para onde a foto deriva enquanto anda: 0 nada, 1 de lado, 2 para cima. */
+  deriva?: number;
+};
+
+/** O maior zoom de uma cena. A amplitude já nasce dentro dele: nada é cortado no meio do caminho. */
+export const ZOOM_MAX = 0.14;
+/** Zoom por quadro: a velocidade é parecida entre cenas, a curta anda menos e a comprida anda mais. */
+const PASSO: Record<Efeitos, number> = { calmo: 0.0008, medio: 0.001, forte: 0.0012 };
+/** Parte da abertura que é arranque. */
+const ARRANCO: Record<Efeitos, number> = { calmo: 0.015, medio: 0.05, forte: 0.06 };
+
+const andado = (c: Camera) => Math.min(ZOOM_MAX, Math.max(0.06, (c.quadros + CAUDA) * PASSO[c.efeitos] * Math.min(1.15, Math.max(0.9, (c.forca ?? 0.1) / 0.1))));
+
+export function gesto(c: Camera): Gesto {
+  const sentido = c.abertura ? -1 : (c.sentido ?? (c.movimento === "afasta" ? -1 : 1));
+  const a = c.video ? 0.035 : c.abertura ? Math.min(ZOOM_MAX, andado(c) + ARRANCO[c.efeitos]) : andado(c) * (c.movimento === "parado" ? 0.8 : 1);
+  const lado = c.movimento === "desliza" && !c.abertura;
+  // De lado a foto já sai um pouco maior, para ter sobra por onde correr.
+  const [perto, longe] = [1 + a, lado ? 1 + a * 0.5 : 1];
+  const meio = lado ? a * (c.video ? 0.24 : 0.5) : c.deriva === 1 && !c.video ? 0.015 : 0;
+  const cima = c.deriva === 2 && !lado && !c.video ? 0.015 : 0;
+  return { sentido, zoom: sentido > 0 ? [longe, perto] : [perto, longe], x: [-meio, meio], y: [-cima, cima] };
+}
+
+/**
+ * Quanto do gesto já foi, de 0 a 1. Só cresce, e segue crescendo por baixo da cena seguinte. O segundo tempo da
+ * cena é só um pouco mais de velocidade no meio, largo e no mesmo sentido.
+ */
+export function andamento(c: Camera, quadro: number): number {
+  const t = Math.min(1, Math.max(0, quadro / (c.quadros + CAUDA)));
+  if (c.abertura && !c.video) {
+    const solta = ARRANCO[c.efeitos] / (Math.min(ZOOM_MAX, andado(c) + ARRANCO[c.efeitos]));
+    const fim = 1 - Math.exp(-(c.quadros + CAUDA) / 9);
+    return (solta * (1 - Math.exp((-t * (c.quadros + CAUDA)) / 9))) / fim + (1 - solta) * t;
+  }
+  return t - ((c.efeitos === "calmo" || c.video ? 0.12 : 0.28) * Math.sin(2 * Math.PI * t)) / (2 * Math.PI);
+}
+
+export const entre = ([a, b]: [number, number], s: number) => a + (b - a) * s;
 
 // ---------- transições e ritmo ----------
 

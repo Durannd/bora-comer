@@ -1,19 +1,36 @@
 // Colagem: mesa de papel, foto rasgada e colada torta, fita, caneta. Tudo anda a 12 quadros por segundo, como
 // recorte animado à mão: a peça cai no lugar em poucos passos, assenta e continua com um tremor mínimo.
 import type { ReactNode } from "react";
-import { AbsoluteFill, Img } from "remotion";
+import { AbsoluteFill, Img, useCurrentFrame } from "remotion";
 import { AREA, misturar, sorteio } from "../../../../convex/lib/direcao";
 import { textureUrl } from "../../looks/textures";
-import { Foto, Grao, meioDaCena, trecho, useArranque, usePalco, useQuadro, useTapaRosto, useTempo, VAIVEM, type Caixa } from "./base";
+import { CAUDA, Foto, Grao, trecho, useArranque, useAssenta, usePalco, useQuadro, useTapaRosto, useTempo, type Caixa } from "./base";
 import { tomDaCena, tonsDe } from "./cores";
 import { COL, COL_BAIXO, Qr, type Sistema } from "./comum";
 import { Fita, Papel, rasgo, Seta } from "./formas";
 import { Rotulo, Texto, useAltura } from "./texto";
 
-/** Peça que cai na mesa: vem maior e torta, encosta, e depois só treme de leve a cada meio segundo. */
-function Peca({ children, t, giro, semente, eixo = "540px 960px", solta = false, tranco = 1 }: { children: ReactNode; t: number; giro: number; semente: number; eixo?: string; /** No meio da cena a peça é levantada e colada de novo, para o outro lado. */ solta?: boolean; /** Força do arranque: a folha que leva a frase anda junto com ela. */ tranco?: number }) {
+/**
+ * A foto colada: escorrega até o lugar já do tamanho certo e depois gira bem devagar, num sentido só, nos 30 quadros
+ * por segundo. Quem treme como papel recortado à mão é a fita, nunca a foto.
+ */
+function Pousa({ children, t, giro, eixo }: { children: ReactNode; t: number; giro: number; eixo: string }) {
   const { d } = usePalco();
   const cena = useTempo();
+  const frame = useCurrentFrame();
+  const assenta = useAssenta();
+  if (frame < t) return null;
+  const longe = 1 - trecho(frame, t - 2, t + 14);
+  const p = Math.max(0, frame) / ((cena?.frames ?? 90) + CAUDA);
+  const lado = giro < 0 ? -1 : 1;
+  // Chega mais torta do que fica e segue endireitando: o giro inteiro é para o mesmo lado.
+  const torta = giro * (1 - (d.efeitos === "calmo" ? 0.15 : 0.4) * p) + lado * (longe * 7 + assenta * 3);
+  return <AbsoluteFill style={{ transform: `translate(${longe * 40}px, ${longe * 120 + assenta * 50}px) rotate(${torta}deg)`, transformOrigin: eixo }}>{children}</AbsoluteFill>;
+}
+
+/** Peça que cai na mesa: vem maior e torta, encosta, e depois só treme de leve a cada meio segundo. */
+function Peca({ children, t, giro, semente, eixo = "540px 960px", tranco = 1 }: { children: ReactNode; t: number; giro: number; semente: number; eixo?: string; /** Força do arranque: a folha que leva a frase anda junto com ela. */ tranco?: number }) {
+  const { d } = usePalco();
   const arranca = useArranque() * tranco;
   const frame = useQuadro();
   if (frame < t) return null;
@@ -21,10 +38,7 @@ function Peca({ children, t, giro, semente, eixo = "540px 960px", solta = false,
   const r = sorteio(semente + Math.floor(Math.max(0, frame - t) / 15));
   const treme = d.efeitos === "calmo" ? 0 : 1;
   const [x, y, g] = [(r() - 0.5) * 5 * treme, (r() - 0.5) * 5 * treme, (r() - 0.5) * 0.7 * treme];
-  const t2 = meioDaCena(cena, d.batida);
-  const de2 = solta && treme ? trecho(frame, t2, t2 + 7.5, VAIVEM) : 0;
-  const ergue = Math.sin(Math.PI * de2);
-  return <AbsoluteFill style={{ transform: `translate(${x + (1 - e) * 40}px, ${y - (1 - e) * 90 - ergue * 34 + arranca * 70}px) rotate(${giro * (1 - 1.8 * de2) + g + (1 - e + arranca * 0.8) * (giro < 0 ? 9 : -9)}deg) scale(${1 + (1 - e) * 0.22 + ergue * 0.05 + arranca * 0.05})`, transformOrigin: eixo }}>{children}</AbsoluteFill>;
+  return <AbsoluteFill style={{ transform: `translate(${x + (1 - e) * 40}px, ${y - (1 - e) * 90 + arranca * 70}px) rotate(${giro + g + (1 - e + arranca * 0.8) * (giro < 0 ? 9 : -9)}deg) scale(${1 + (1 - e) * 0.22 + arranca * 0.05})`, transformOrigin: eixo }}>{children}</AbsoluteFill>;
 }
 
 function Mesa({ children, cor, solta, tira }: { children?: ReactNode; cor?: string; /** Cor da folha rasgada. */ solta?: string; tira?: "alto" | "baixo" }) {
@@ -50,20 +64,23 @@ function Mesa({ children, cor, solta, tira }: { children?: ReactNode; cor?: stri
 
 /** Foto colada: recorte rasgado, borda branca e fita. */
 function Colada({ children, caixa, giro, t, semente, fita = "topo" }: { children: ReactNode; caixa: Caixa; giro: number; t: number; semente: number; fita?: "topo" | "cantos" | "nada" }) {
+  const { d } = usePalco();
+  const frame = useCurrentFrame();
+  const treme = (n: number) => (d.efeitos === "calmo" ? 0 : (sorteio(semente + n * 97 + Math.floor(Math.max(0, frame) / 15))() - 0.5) * 2.4);
   const meio = `${caixa.x + caixa.w / 2}px ${caixa.y + caixa.h / 2}px`;
   return (
-    <Peca t={t} giro={giro} semente={semente} eixo={meio} solta>
+    <Pousa t={t} giro={giro} eixo={meio}>
       <Papel caixa={caixa} semente={semente} borda={18} fundo={16}>
         {children}
       </Papel>
-      {fita === "topo" && <Fita x={caixa.x + caixa.w / 2 - 105} y={caixa.y - 48} giro={-3} />}
+      {fita === "topo" && <Fita x={caixa.x + caixa.w / 2 - 105} y={caixa.y - 48} giro={-3 + treme(1)} />}
       {fita === "cantos" && (
         <>
-          <Fita x={caixa.x - 78} y={caixa.y + 4} giro={-42} w={190} />
-          <Fita x={caixa.x + caixa.w - 112} y={caixa.y + 4} giro={41} w={190} />
+          <Fita x={caixa.x - 78} y={caixa.y + 4} giro={-42 + treme(2)} w={190} />
+          <Fita x={caixa.x + caixa.w - 112} y={caixa.y + 4} giro={41 + treme(3)} w={190} />
         </>
       )}
-    </Peca>
+    </Pousa>
   );
 }
 

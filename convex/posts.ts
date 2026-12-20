@@ -117,8 +117,9 @@ export const insert = internalMutation({
     createdByUserId: v.optional(v.id("users")),
     // E2: estilo visual escolhido pela Nina (com o motivo).
     look: v.optional(postLookValidator),
+    destaques: v.optional(v.array(v.string())),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, { destaques, ...args }) => {
     // A tendência pode ter sido apagada/recalculada pelo Radar entre o clique e a gravação.
     // Ids de outro negócio são descartados (guarda de tenant também nas mutations internas).
     const trend = args.trendId ? await ctx.db.get(args.trendId) : null;
@@ -138,7 +139,7 @@ export const insert = internalMutation({
       return m && m.businessId === args.businessId && visibleToViewer(m.uploaderUserId, createdByUserId);
     });
     if (!takes.length) throw new ConvexError("Nenhuma foto da biblioteca disponível para este post.");
-    const look = args.look?.id === "autoral" ? { ...args.look, ...(await arteDaCasa(ctx, { ...args, takes }, `${args.title}:${args.scheduledFor}`)) } : args.look;
+    const look = args.look?.id === "autoral" ? { ...args.look, ...(await arteDaCasa(ctx, { ...args, takes }, `${args.title}:${args.scheduledFor}`, undefined, destaques)) } : args.look;
     return ctx.db.insert("posts", {
       ...args,
       look,
@@ -283,6 +284,7 @@ async function arteDaCasa(
   post: Pick<Doc<"posts">, "businessId" | "title" | "hook" | "takes"> & { _id?: Id<"posts">; look?: Doc<"posts">["look"]; formatPlan?: Doc<"posts">["formatPlan"] },
   chave: string,
   pedido?: string,
+  destaques?: string[],
 ) {
   const business = await ctx.db.get(post.businessId);
   const midias = await Promise.all(post.takes.map((t) => ctx.db.get(t.mediaId)));
@@ -298,6 +300,7 @@ async function arteDaCasa(
     handle: business?.ctas.instagram,
     recentes: [...(post.look?.arte ? [post.look.arte.estilo] : []), ...recentes].slice(0, 3),
     pedido,
+    destaques: destaques ?? post.look?.arte?.destaques,
   });
   return { arte, reason: motivo };
 }

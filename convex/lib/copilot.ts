@@ -407,7 +407,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "editar_post",
     description:
-      'Edita um post que ainda não foi publicado, UMA mudança por chamada (para várias, chame várias vezes no mesmo turno). Roda direto, sem cartão, e o dono vê o antes e depois. Use para: texto que aparece num slide/cena (`onde` + `texto`, ou `tirar_texto`), título do post (`titulo`), hashtags (`hashtags_por` / `hashtags_tirar`), chamada/canal ("manda pro direct em vez do WhatsApp": `chamada_canal`, e `chamada_texto` se ele disser o texto), trocar a foto/vídeo de um slide pela descrição (`onde` + `foto`: "a do entregador"), mudar a ordem (`onde` + `mover_para`), tirar um slide/cena (`onde` + `remover`) e deixar o Reel mais curto (`encurtar`). Legenda continua em editar_legenda; estilo em mudar_estilo.',
+      'Edita um post que ainda não foi publicado, UMA mudança por chamada (para várias, chame várias vezes no mesmo turno). Roda direto, sem cartão, e o dono vê o antes e depois. Use para: texto que aparece num slide/cena (`onde` + `texto`, ou `tirar_texto`), título do post (`titulo`), hashtags (`hashtags_por` / `hashtags_tirar`), chamada/canal ("manda pro direct em vez do WhatsApp": `chamada_canal`, e `chamada_texto` se ele disser o texto), trocar a foto/vídeo de um slide pela descrição (`onde` + `foto`: "a do entregador"), mudar a ordem (`onde` + `mover_para`), tirar um slide/cena (`onde` + `remover`) deixar o Reel mais curto (`encurtar`), destacar uma palavra do carrossel ou da foto ("deixa queijo em amarelo", "destaca o preço": `destacar`, com `destaque_cor` e `destaque_jeito` só se ele disse; `tirar_destaque`) e mudar o visual do post inteiro (`aparencia`: fundo mais claro, letra maior, troca a fonte, mais colorido). Legenda continua em editar_legenda; estilo em mudar_estilo.',
     parameters: obj(
       {
         post_id: str("id do post."),
@@ -424,6 +424,11 @@ export const TOOLS: ToolDef[] = [
         trocar_com: int('Troca o slide/cena `onde` de lugar com este ("inverte o 1 com o 3": onde 1, trocar_com 3).'),
         remover: bool("true para tirar o slide/cena `onde` do post."),
         encurtar: bool("true para deixar o Reel mais curto (cenas mais rápidas)."),
+        destacar: str('Palavra ou trecho que já está no texto do slide, como aparece; "o preço" acha o preço. `onde` só se ele disse o slide.'),
+        destaque_cor: str('Cor do destaque como ele disse ("amarelo").'),
+        destaque_jeito: str("Jeito do destaque, se ele disse.", ["cor", "marca-texto", "sublinhado", "circulado", "placa", "contorno", "maior", "outra letra"]),
+        tirar_destaque: bool("true para tirar o destaque de palavra."),
+        aparencia: str("Muda todos os slides de uma vez.", ["fundo_claro", "fundo_escuro", "mais_colorido", "cores_da_casa", "letra_maior", "letra_menor", "outra_fonte"]),
       },
       ["post_id"],
     ),

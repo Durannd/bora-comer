@@ -4,6 +4,7 @@
 // toda mensagem de erro passa por `scrub` antes de ir para log ou banco.
 import { ConvexError } from "convex/values";
 import { internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import { HELP_MESSAGE, SIMPLE_HELP_MESSAGE, withConnectLink, UNKNOWN_MESSAGE } from "../lib/messaging/core";
 import {
@@ -118,6 +119,7 @@ type LogRow = {
   error?: string;
   cardRef?: string;
   keepLinks?: string;
+  businessId?: Id<"businesses">;
 };
 type Sent = { message_id?: number } | Array<{ message_id?: number }> | undefined;
 
@@ -141,7 +143,7 @@ async function sendRequest(cfg: TelegramConfig, req: { method: string; body: Rec
  * 403 (bot bloqueado): marca a conta e para (o resto não é tentado; avisos deixam de ir para ela até a
  * pessoa escrever ou desbloquear).
  */
-async function send(ctx: ActionCtx, to: string, messages: OutMsg[]): Promise<SendResult> {
+async function send(ctx: ActionCtx, to: string, messages: OutMsg[], businessId?: Id<"businesses">): Promise<SendResult> {
   if (!messages.length) return { sent: 0, skipped: 0 };
   const cfg = telegramConfig();
   const rows: LogRow[] = [];
@@ -163,6 +165,7 @@ async function send(ctx: ActionCtx, to: string, messages: OutMsg[]): Promise<Sen
       preview: telegramPreview(message),
       ...(cardRef ? { cardRef } : {}),
       ...(keepLinks ? { keepLinks } : {}),
+      ...(businessId ? { businessId } : {}),
     };
     if (!cfg) {
       rows.push({ ...base, status: "desligado" });

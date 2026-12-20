@@ -87,6 +87,28 @@ export const storyValidator = v.object({
   publishedAt: v.optional(v.number()),
 });
 
+// Quem cuida de mais de um negócio pelo mesmo WhatsApp/Telegram (regra em convex/lib/messaging/negocio).
+const donoDaMensagem = {
+  /** De qual negócio é a mensagem, depois de decidido. */
+  negocioId: v.optional(v.id("businesses")),
+  /** Mensagens que andam juntas (álbum, ou o que espera a mesma resposta): o id da primeira. */
+  lote: v.optional(v.string()),
+};
+const assuntoDaConversa = {
+  /** Última vez que ficou claro que a conversa é sobre `businessId`. */
+  assuntoAt: v.optional(v.number()),
+  /** Quando o assunto mudou porque ela citou outro negócio (não por toque no nome). */
+  trocaCitadaAt: v.optional(v.number()),
+  /** "De qual negócio é?" sem resposta: o que espera (`lote`) e quando a pergunta saiu pela última vez. */
+  pergunta: v.optional(v.object({ lote: v.string(), desde: v.number(), at: v.number(), motivo: v.string(), opcoes: v.array(v.id("businesses")) })),
+  /** Último aviso que chegou sozinho, por negócio. */
+  avisos: v.optional(v.array(v.object({ businessId: v.id("businesses"), at: v.number() }))),
+  /** Último envio de fotos: para onde foi. */
+  ultimoLote: v.optional(
+    v.object({ id: v.string(), at: v.number(), businessId: v.id("businesses"), grupo: v.optional(v.string()), deduzido: v.optional(v.boolean()) }),
+  ),
+};
+
 export default defineSchema({
   // Convex Auth: users, sessões, contas, códigos de verificação, refresh tokens e rate limit.
   ...authTables,
@@ -421,7 +443,17 @@ export default defineSchema({
     excluded: v.optional(v.boolean()),
     ownerEdited: v.optional(v.boolean()),
     /** Quem mandou pelo canal e quando (fica; `origin` some depois do aviso): "põe essa no story" acha a foto certa. */
-    enviada: v.optional(v.object({ to: v.string(), at: v.number() })),
+    enviada: v.optional(
+      v.object({
+        to: v.string(),
+        at: v.number(),
+        // Quem cuida de mais de um negócio (convex/qualNegocio): o envio a que pertence, se o negócio foi deduzido
+        // pela conversa, e se a pessoa já foi perguntada (ou já confirmou) de quem é.
+        lote: v.optional(v.string()),
+        deduzido: v.optional(v.boolean()),
+        conferencia: v.optional(v.union(v.literal("perguntada"), v.literal("confirmada"))),
+      }),
+    ),
     origin: v.optional(v.object({ provider: v.union(v.literal("whatsapp"), v.literal("telegram")), to: v.string(), withCaption: v.optional(v.boolean()) })),
     // I2 (imagem com IA, convex/lib/imageAi): nota técnica da foto (o score é `quality`) com os problemas
     // e o motivo; e de onde a imagem veio. Sem `derivation` = original. Melhorada e arte apontam para a
@@ -1013,8 +1045,9 @@ export default defineSchema({
     // Só o necessário para processar (texto/legenda/id da mídia/id do botão); apagado depois.
     payload: v.optional(v.string()),
     // na_fila: chegou enquanto o copiloto ainda respondia a anterior; o payload guarda só o texto até a vez dela.
-    status: v.union(v.literal("recebida"), v.literal("processada"), v.literal("limitada"), v.literal("erro"), v.literal("na_fila")),
+    status: v.union(v.literal("recebida"), v.literal("processada"), v.literal("limitada"), v.literal("erro"), v.literal("na_fila"), v.literal("aguardando")),
     at: v.number(),
+    ...donoDaMensagem,
   })
     .index("by_wamid", ["wamid"])
     .index("by_phone", ["phone", "at"]),
@@ -1045,6 +1078,7 @@ export default defineSchema({
     lastInboundAt: v.number(),
     // Mensagem que chegou antes da escolha do negócio (reprocessada depois da escolha).
     pendingInboundId: v.optional(v.id("whatsappInbound")),
+    ...assuntoDaConversa,
     // Avisos que não se repetem a cada mensagem (número não cadastrado, limite de mensagens).
     unknownNoticeAt: v.optional(v.number()),
     limitNoticeAt: v.optional(v.number()),
@@ -1063,6 +1097,8 @@ export default defineSchema({
     // Último aviso da Meta: sent, delivered, read ou failed (com o motivo em `error`).
     delivery: v.optional(v.string()),
     at: v.number(),
+    // Quem cuida de mais de um negócio: de qual é esta mensagem (responder em cima dela vale para ele).
+    businessId: v.optional(v.id("businesses")),
   })
     .index("by_phone", ["phone", "at"])
     .index("by_wamid", ["wamid"]),
@@ -1074,8 +1110,9 @@ export default defineSchema({
     tgUserId: v.string(), // from.id (chat privado: é também o chat_id da resposta)
     kind: v.string(),
     payload: v.optional(v.string()),
-    status: v.union(v.literal("recebida"), v.literal("processada"), v.literal("limitada"), v.literal("erro"), v.literal("na_fila")),
+    status: v.union(v.literal("recebida"), v.literal("processada"), v.literal("limitada"), v.literal("erro"), v.literal("na_fila"), v.literal("aguardando")),
     at: v.number(),
+    ...donoDaMensagem,
   })
     .index("by_update", ["updateId"])
     .index("by_user", ["tgUserId", "at"]),
@@ -1088,6 +1125,7 @@ export default defineSchema({
     threadId: v.optional(v.id("chatThreads")),
     lastInboundAt: v.number(),
     pendingInboundId: v.optional(v.id("telegramInbound")),
+    ...assuntoDaConversa,
     unknownNoticeAt: v.optional(v.number()),
     limitNoticeAt: v.optional(v.number()),
     // /start com código errado: tentativas na janela (trava força bruta).
@@ -1113,8 +1151,11 @@ export default defineSchema({
     retiredAt: v.optional(v.number()),
     // T9: botões de link (⬇️ Baixar) que ficam quando o cartão é aposentado (JSON das linhas).
     keepLinks: v.optional(v.string()),
+    // Igual ao do WhatsApp: de qual negócio é a mensagem, para quem cuida de mais de um.
+    businessId: v.optional(v.id("businesses")),
   })
     .index("by_user", ["tgUserId", "at"])
+    .index("by_user_message", ["tgUserId", "messageId"])
     .index("by_card", ["cardRef"]),
 
   // Demo (business.isDemo): a conta é compartilhada, então a membership aceita VÁRIOS Telegrams (até 10;

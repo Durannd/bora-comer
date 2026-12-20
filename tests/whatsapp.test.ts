@@ -226,13 +226,14 @@ describe("whatsapp · identidade", () => {
     expect(sent.at(-1)?.to).toBe("554199990000");
   });
 
-  it("telefone em dois negócios: pergunta qual (lista), lembra a escolha e processa a mensagem que esperava", async () => {
+  it("telefone em dois negócios: pergunta qual (um botão por negócio), lembra a escolha e processa a mensagem que esperava", async () => {
     const { t, ids } = await setup();
     const { sent } = mockGraph();
     await post(t, webhookBody(MULTI_PHONE, { type: "text", text: { body: "Quantas avaliações tenho?" } }));
     await drain(t);
     const list = sent.find((s) => s.type === "interactive");
-    expect(list?.ids.sort()).toEqual([`biz:${ids.other}`, `biz:${ids.real}`].sort());
+    expect(list?.ids).toHaveLength(2);
+    expect(list?.ids.every((id) => id.startsWith("lt:"))).toBe(true);
     expect(await t.run((ctx) => ctx.db.query("chatThreads").collect())).toEqual([]);
 
     await post(

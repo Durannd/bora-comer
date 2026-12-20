@@ -14,19 +14,21 @@ function captioned(media: OutboundMessage[], caption: string | undefined): Outbo
 /** whatsappInbound (tipo cru + payload mínimo) → evento normalizado. */
 export function whatsappEvent(row: { wamid: string; phone: string; type: string; at: number }, payload: InboundPayload): InboundEvent {
   const base = { provider: "whatsapp" as const, externalUserId: row.phone, chatId: row.phone, messageId: row.wamid, timestamp: row.at };
+  const resposta = payload.replyToId ? { replyToId: payload.replyToId } : {};
   const media = {
     mediaRef: payload.mediaId,
     mimeType: payload.mimeType,
     caption: payload.caption,
     filename: payload.filename,
+    ...resposta,
   };
   switch (row.type) {
     case "text":
-      return { ...base, kind: "text", payload: { text: payload.text } };
+      return { ...base, kind: "text", payload: { text: payload.text, ...resposta } };
     case "button": // botão de template (fora da janela): vale o texto, mas não como comando
-      return { ...base, kind: "text", payload: { text: payload.text, noCommand: true } };
+      return { ...base, kind: "text", payload: { text: payload.text, noCommand: true, ...resposta } };
     case "interactive":
-      return { ...base, kind: "button", payload: { replyId: payload.replyId, replyTitle: payload.replyTitle } };
+      return { ...base, kind: "button", payload: { replyId: payload.replyId, replyTitle: payload.replyTitle, ...resposta } };
     case "image":
     case "video":
       return { ...base, kind: row.type, payload: media };

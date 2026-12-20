@@ -3640,13 +3640,27 @@ async function simpleExtra(ctx: QueryCtx, business: Doc<"businesses">, thread: D
   const tenant = thread.userId ? await membershipOf(ctx, thread.userId, business._id) : null;
   const stories = tenant ? await storiesNoPrompt(ctx, tenant, thread) : "";
   if (stories) out.push(stories);
+  if (thread.userId) out.push(await outrosNegocios(ctx, thread.userId, business));
   const flow = thread.editFlow;
   const post = flow && flow.expiresAt > Date.now() ? await ctx.db.get(flow.postId) : null;
   if (post && post.businessId === business._id)
     out.push(
       `O dono acabou de tocar em "Quero mudar" no post ${wrapUntrusted("post_em_edicao", { post_id: post._id, titulo: short(post.title, 90), legenda: short(post.caption, 500), textos_na_imagem: post.takes.map((t) => t.overlay).filter(Boolean).slice(0, 8) })}. A mensagem dele agora é, em princípio, a mudança desse post: faça já com editar_legenda, editar_post ou mudar_estilo nesse post_id, sem pedir confirmação. Mexa só no que ele pediu. Se não der para entender, pergunte uma coisa só. Se a mensagem for de outro assunto, atenda o outro assunto e não mexa no post. O post editado volta sozinho com os botões: não repita o texto nem mande a prévia.`,
     );
-  return out.length ? out.join("\n") : undefined;
+  const linhas = out.filter(Boolean);
+  return linhas.length ? linhas.join("\n") : undefined;
+}
+
+/** Quem cuida de mais de um: a conversa é de um negócio só. Do outro vai o nome, nunca um dado. "" = tem um só. */
+async function outrosNegocios(ctx: QueryCtx, userId: Id<"users">, business: Doc<"businesses">): Promise<string> {
+  const nomes: string[] = [];
+  const vinculos = await ctx.db
+    .query("memberships")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .take(20);
+  for (const m of vinculos) if (m.businessId !== business._id) nomes.push(...((await membershipOf(ctx, userId, m.businessId))?.business.name ?? "").split("\n").filter(Boolean).slice(0, 1));
+  if (!nomes.length) return "";
+  return `Esta conversa é só sobre ${short(business.name, 60)}. A pessoa também cuida de ${wrapUntrusted("outros_negocios", nomes.map((n) => short(n, 60)))}, mas você não vê nada deles aqui: não invente e não misture. Se a mensagem for claramente sobre um deles, não faça nada por aqui e peça para ela escrever o nome do negócio. Ao confirmar, aprovar, agendar, publicar ou apagar, diga que é de ${short(business.name, 60)}.`;
 }
 
 /** QA-T4: posts esperando OK, se há agendado e avaliações negativas sem resposta (para as sugestões). */

@@ -30,6 +30,7 @@ const payloadValidator = v.object({
   voice: v.optional(v.boolean()),
   replyId: v.optional(v.string()),
   replyTitle: v.optional(v.string()),
+  replyToId: v.optional(v.string()),
 });
 
 /**
@@ -95,6 +96,7 @@ export const logOutbound = internalMutation({
         preview: v.string(),
         wamid: v.optional(v.string()),
         error: v.optional(v.string()),
+        businessId: v.optional(v.id("businesses")),
       }),
     ),
   },

@@ -16,7 +16,6 @@ import { knowledgeBlock, liftLabel } from "./lib/learning";
 import { summarizeLearnings } from "./lib/metricsSource";
 import { OBJECTIVE_LABEL, planFormat, STRUCTURE, type FormatPlan } from "./lib/formatPlan";
 import { goalFromText, playbookBlock, selectPrinciples, validPrincipleIds } from "./lib/playbook";
-import { SEM_PERSONAGEM } from "./lib/limites";
 import { consumeBudget, libraryProblem, toUserError } from "./lib/protect";
 import { usableMedia } from "./lib/gallery";
 import { tenantAction, tenantQuery, visibleToViewer } from "./lib/tenancy";
@@ -331,9 +330,9 @@ export const generate = internalAction({
     // Biblioteca vazia: avisa antes de abrir uma execução (o escritório não mostra a Nina "falhando").
     const problem = libraryProblem(await ctx.runQuery(internal.nina.libraryCounts, { businessId, userId }));
     if (problem) throw new ConvexError(problem);
-    const { semVaga, semReel, personagem } = await ctx.runQuery(internal.acesso.paraCriar, { businessId, reel: format === "reel" });
+    const { semVaga, semReel, semPersonagem } = await ctx.runQuery(internal.acesso.paraCriar, { businessId, reel: format === "reel" });
     if (semVaga) throw new ConvexError(semVaga);
-    if (withCharacter && !personagem) throw new ConvexError(SEM_PERSONAGEM);
+    if (withCharacter && semPersonagem) throw new ConvexError(semPersonagem);
     const runId = await ctx.runMutation(internal.runs.start, {
       businessId,
       agent: "nina",
@@ -348,7 +347,7 @@ export const generate = internalAction({
       );
       const recent: Doc<"posts">[] = await ctx.runQuery(internal.reports.recentPosts, { businessId });
       // F13: nome do negócio e dos personagens não são assunto ("Reel com o personagem 4 apresentando o Bora Comer").
-      const characterNames = (await ctx.runQuery(internal.characters.namesFor, { businessId })).map((c) => c.name);
+      const characterNames = semPersonagem ? [] : (await ctx.runQuery(internal.characters.namesFor, { businessId })).map((c) => c.name);
       const notTheme = [business.name, ...characterNames];
       // F5: horário ocupado = agendados, publicados e os sugeridos na fila (dos últimos 40, não só 8).
       const occupied = takenTimes(posts, "", { queue: true });
@@ -980,10 +979,10 @@ Cada mídia da biblioteca também é um fato, com id M mais o número dela (M0, 
         rationaleData: { dado: cut(fato?.texto ?? "", 200), porque: cut(porque, 300), metaAfetada },
         ...(source ? { sourceRef: source } : {}),
       });
-      // Personagem da marca (quando houver): falas curtas por aparição + motivo. Nunca derruba o post.
-      if (script.format === "reel" && personagem) {
+      if (script.format === "reel") {
+        // Personagem da marca (quando houver): falas curtas por aparição + motivo. Nunca derruba o post.
         try {
-          const characterScript = await planCharacterScript(ctx, {
+          const characterScript = semPersonagem ? null : await planCharacterScript(ctx, {
             businessId,
             business,
             format: script.format,

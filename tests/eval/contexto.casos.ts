@@ -29,7 +29,7 @@ export const CASOS: Caso[] = [
   { id: "p2", texto: "quero um carrocel contando a história da casa", ok: ["criar_rascunho_post"] },
   { id: "p3", texto: "o que tá em alta pra eu postar essa semana", ok: ["em_alta", "tendencias"] },
   { id: "p4", texto: "que horas é melhor postar na sexta", ok: ["melhores_horarios"] },
-  { id: "p5", texto: "faz um reel com o meu personagem falando do combo", ok: ["criar_rascunho_post"] },
+  { id: "p5", texto: "faz um reel falando do combo", ok: ["criar_rascunho_post"] },
   { id: "p6", texto: "aquela foto do burger ficou escura, dá uma melhorada", ok: ["melhorar_foto", "midias_biblioteca"] },
   { id: "p7", texto: "que fotos eu tenho de sobremesa na galeria", ok: ["midias_biblioteca"] },
   // Posts: mexer e publicar

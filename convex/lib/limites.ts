@@ -3,6 +3,7 @@ import { ConvexError } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { planoEmVigor } from "./acesso";
+import { hasFeature } from "./features";
 import { PLANOS, recursoDoPlano } from "./planos";
 
 type Ctx = Pick<QueryCtx, "db">;
@@ -95,12 +96,15 @@ export async function contarMensagem(ctx: MutationCtx, business: Negocio): Promi
   if (hoje) await ctx.db.patch(hoje._id, { mensagens: (hoje.mensagens ?? 0) + 1 });
 }
 
-export const SEM_PERSONAGEM = `O personagem com voz faz parte do plano ${PLANOS.premium.nome}.`;
-
-export function temPersonagem(business: Negocio): boolean {
-  return recursoDoPlano(planoEmVigor(business), "personagem").liberado;
+/** Por que este negócio não usa o personagem, já no texto para o dono (null = usa). Única regra: flag e plano. */
+export function semPersonagem(business: Negocio): string | null {
+  if (!hasFeature(business, "personagem")) return "Por enquanto não tenho personagem nos vídeos. Posso fazer o Reel com as suas fotos.";
+  if (!recursoDoPlano(planoEmVigor(business), "personagem").liberado)
+    return `O personagem com voz faz parte do plano ${PLANOS.premium.nome}. Os planos estão em Ajustes.`;
+  return null;
 }
 
 export function exigePersonagem(business: Negocio): void {
-  if (!temPersonagem(business)) throw new ConvexError(SEM_PERSONAGEM);
+  const motivo = semPersonagem(business);
+  if (motivo) throw new ConvexError(motivo);
 }

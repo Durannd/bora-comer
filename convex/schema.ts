@@ -253,6 +253,7 @@ export default defineSchema({
         parcerias: v.optional(v.boolean()),
         ajustes_avancados: v.optional(v.boolean()),
         nomes_agentes: v.optional(v.boolean()),
+        personagem: v.optional(v.boolean()),
       }),
     ),
   })

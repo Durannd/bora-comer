@@ -228,6 +228,7 @@ describe("personagens", () => {
     const t = convexTest(schema, modules);
     const ids = await seedBusiness(t);
     const as = t.withIdentity({ subject: `${ids.owner}|sessao` });
+    await t.run((ctx) => ctx.db.patch(ids.businessId, { features: { personagem: true } }));
     const a = await as.mutation(api.characters.save, { businessId: ids.businessId, config: config() });
     const b = await as.mutation(api.characters.save, { businessId: ids.businessId, config: config({ name: "Dona Chapa" }) });
     expect((await t.query(internal.characters.activeFor, { businessId: ids.businessId }))?._id).toBe(a);

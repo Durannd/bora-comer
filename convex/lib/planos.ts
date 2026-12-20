@@ -1,6 +1,8 @@
 // Planos do Ravi: nome, preço, textos e limites moram SÓ aqui. Puro (sem Convex nem React): o app e o backend leem daqui.
 // Quem tem acesso e até quando: convex/lib/acesso.ts.
 
+import { hasFeature } from "./features";
+
 export const PLANOS = {
   basico: { nome: "Básico", precoMes: 89 },
   premium: { nome: "Premium", precoMes: 199 },
@@ -36,7 +38,7 @@ export function itensDoPlano(plano: Plano): string[] {
     r.posts_semana === 1 ? "1 post por semana preparado sozinho" : `${r.posts_semana} posts por semana preparados sozinhos`,
     `${r.stories} stories avulsos por mês, além dos que acompanham seus posts`,
     `${r.mensagens} mensagens por mês com o Ravi`,
-    ...(r.personagem === false ? [] : ["Personagem do seu negócio, com voz, nos vídeos"]),
+    ...(r.personagem !== false && hasFeature(null, "personagem") ? ["Personagem do seu negócio, com voz, nos vídeos"] : []),
   ];
 }
 

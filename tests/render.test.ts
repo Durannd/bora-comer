@@ -5,7 +5,7 @@
 // job e grava o MP4 no mesmo campo do navegador; falha tenta 1x de novo e depois fica em "erro".
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { internal } from "../convex/_generated/api";
+import { api, internal } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
 
@@ -190,6 +190,24 @@ describe("render no servidor", () => {
     const body = calls.find((c) => c.body)?.body as { inputProps: { hook: string; cta: string; handle: string; takes: unknown[] } };
     expect(body.inputProps).toMatchObject({ hook: "Gancho do dia", cta: "Peça", handle: "@conta.conectada" });
     expect(body.inputProps.takes).toHaveLength(2);
+  });
+
+  it("Reel antigo com personagem: continua no preview e no vídeo com a flag desligada", async () => {
+    vi.stubEnv("APP_URL", "https://boca.teste");
+    const calls = mockFetch((_url, init) => Response.json(init?.method === "POST" ? { id: "job1", status: "renderizando" } : { ok: true }));
+    const { t, ids } = await setup("reel");
+    const dono = await t.run(async (ctx) => {
+      const characterId = await ctx.db.insert("characters", { businessId: ids.biz, config: { name: "Seu Bora", thumbnailUrl: "/characters/thumbs/seu-bora.png" }, active: true, updatedAt: 1 });
+      await ctx.db.patch(ids.post, { characterScript: { characterId, reason: "Abre o vídeo.", lines: [{ slot: "gancho", text: "Hoje tem smash!", expression: "feliz" }] } });
+      const userId = await ctx.db.insert("users", { email: "dona@exemplo.com" });
+      await ctx.db.insert("memberships", { userId, businessId: ids.biz, role: "dono", createdAt: 1 });
+      return userId;
+    });
+    const extras = await t.withIdentity({ subject: `${dono}|sessao` }).query(api.nina.reelExtras, { businessId: ids.biz, postId: ids.post });
+    expect(extras.character).toMatchObject({ name: "Seu Bora", lines: [{ text: "Hoje tem smash!" }] });
+    await t.action(internal.render.requestReelRender, { postId: ids.post });
+    const body = calls.find((c) => c.body)?.body as { inputProps: { character?: unknown } };
+    expect(body.inputProps.character).toMatchObject({ name: "Seu Bora", lines: [{ text: "Hoje tem smash!" }] });
   });
 
   it("falha tenta uma vez de novo e depois fica em erro", async () => {

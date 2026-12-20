@@ -33,7 +33,7 @@ export const SECTIONS: NavSection[] = [
       { href: "/estudio", label: "Posts" },
       { href: "/estudio?aba=biblioteca", label: "Fotos e vídeos", short: "Fotos" },
       { href: "/estudio?aba=identidade", label: "Identidade da Casa", short: "Identidade", feature: "identidade" },
-      { href: "/estudio?aba=personagem", label: "Personagem" },
+      { href: "/estudio?aba=personagem", label: "Personagem", feature: "personagem" },
       { href: "/estudio?aba=parcerias", label: "Parcerias", feature: "parcerias" },
     ],
   },

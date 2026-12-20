@@ -9,6 +9,7 @@ export const FEATURES = [
   "parcerias",
   "ajustes_avancados",
   "nomes_agentes",
+  "personagem",
 ] as const;
 export type Feature = (typeof FEATURES)[number];
 export type FeatureOverrides = Partial<Record<Feature, boolean>>;
@@ -22,10 +23,14 @@ const SIMPLE: Record<Feature, boolean> = {
   parcerias: false,
   ajustes_avancados: false,
   nomes_agentes: false,
+  personagem: false,
 };
 
 /** A demo pública mostra tudo. Para deixá-la simples, basta trocar para false. */
 export const DEMO_SHOWS_EVERYTHING = true;
+
+/** Recurso fora do ar para todos: nem a demo mostra. Tirar daqui devolve só à demo; o padrão continua em SIMPLE. */
+const FORA_DA_DEMO: readonly Feature[] = ["personagem"];
 
 type FlagSource = { isDemo?: boolean; features?: FeatureOverrides } | null | undefined;
 
@@ -33,6 +38,6 @@ type FlagSource = { isDemo?: boolean; features?: FeatureOverrides } | null | und
 export function hasFeature(business: FlagSource, feature: Feature): boolean {
   const own = business?.features?.[feature];
   if (own !== undefined) return own;
-  if (business?.isDemo && DEMO_SHOWS_EVERYTHING) return true;
+  if (business?.isDemo && DEMO_SHOWS_EVERYTHING && !FORA_DA_DEMO.includes(feature)) return true;
   return SIMPLE[feature];
 }

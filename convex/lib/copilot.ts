@@ -150,7 +150,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "criar_rascunho_post",
     description:
-      "Pede à Nina um post (roteiro + legenda) com a mídia real da biblioteca. Chame SEMPRE que o dono pedir um post, Reel ou carrossel (story é criar_story) ('faz um reel do brunch', 'posta as fotos de ontem'): não pergunte antes, não ofereça em texto. Separe ASSUNTO de INSTRUÇÕES: `tema` leva só o assunto (o que mostrar: prato, produto, evento), nas palavras dele; quem aparece, formato, tom e dia vão nos outros campos, nunca no tema. Nome do negócio, nome do personagem e verbos como apresentando/falando/mostrando não são assunto. Exemplos: 'reel com o personagem falando do smash' → tema 'smash', com_personagem true, formato reel; 'vídeo sobre qualquer coisa com o mascote' → tema vazio, com_personagem true; 'faz um reel com o personagem 4 apresentando a casa' → tema vazio, com_personagem true, personagem 'personagem 4', formato reel. Se a biblioteca estiver vazia, a ferramenta avisa.",
+      "Pede à Nina um post (roteiro + legenda) com a mídia real da biblioteca. Chame SEMPRE que o dono pedir um post, Reel ou carrossel (story é criar_story) ('faz um reel do brunch', 'posta as fotos de ontem'): não pergunte antes, não ofereça em texto. Separe ASSUNTO de INSTRUÇÕES: `tema` leva só o assunto (o que mostrar: prato, produto, evento), nas palavras dele; formato, tom e dia vão nos outros campos, nunca no tema. Nome do negócio e verbos como apresentando/falando/mostrando não são assunto. Exemplos: 'reel falando do smash' → tema 'smash', formato reel; 'vídeo sobre qualquer coisa' → tema vazio, formato reel. Se a biblioteca estiver vazia, a ferramenta avisa.",
     parameters: obj({
       tendencia_id: str("id da tendência (opcional)."),
       insight_id: str("id do insight (opcional)."),
@@ -162,12 +162,6 @@ export const TOOLS: ToolDef[] = [
         "Quais fotos/vídeos usar: ids de midias_biblioteca separados por vírgula, ou a descrição do dono ('as fotos do brunch de domingo').",
       ),
       objetivo: str("Objetivo do post, se o dono disser.", ["alcance", "engajamento", "venda"]),
-      com_personagem: {
-        type: "BOOLEAN",
-        description:
-          "true se o dono quer o personagem do Estúdio do Ravi (personagem, influencer, mascote, avatar, boneco) no post. Ele é desenhado pela plataforma e só aparece em Reel: nunca peça foto dele.",
-      },
-      personagem: str("Nome do personagem que o dono citou ('Personagem 4', 'o 4', 'Seu Bora'), só se ele citar."),
     }),
     write: true,
     perm: "conteudo_criar",
@@ -781,8 +775,22 @@ export const TOOLS: ToolDef[] = [
 
 export const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
 export const toolPerm = (name: string): Capability => TOOL_BY_NAME.get(name)?.perm ?? "dados_ver";
+/** criar_rascunho_post de quem usa o personagem (lib/limites.semPersonagem). */
+const comPersonagem = (t: ToolDef): ToolDef => ({
+  ...t,
+  description: `${t.description} Com personagem: quem aparece vai em com_personagem e o nome dele não é assunto. Exemplos: 'reel com o personagem falando do smash' → tema 'smash', com_personagem true, formato reel; 'faz um reel com o personagem 4 apresentando a casa' → tema vazio, com_personagem true, personagem 'personagem 4', formato reel.`,
+  parameters: obj({
+    ...t.parameters?.properties,
+    com_personagem: bool(
+      "true se o dono quer o personagem do Estúdio do Ravi (personagem, influencer, mascote, avatar, boneco) no post. Ele é desenhado pela plataforma e só aparece em Reel: nunca peça foto dele.",
+    ),
+    personagem: str("Nome do personagem que o dono citou ('Personagem 4', 'o 4', 'Seu Bora'), só se ele citar."),
+  }),
+});
+
 /** Só as ferramentas que o papel de quem conversa pode usar vão para o modelo (menos tokens, menos tentação). */
-export const toolsFor = (role: Role): ToolDef[] => TOOLS.filter((t) => can(role, t.perm ?? "dados_ver"));
+export const toolsFor = (role: Role, personagem = false): ToolDef[] =>
+  TOOLS.filter((t) => can(role, t.perm ?? "dados_ver")).map((t) => (personagem && t.name === "criar_rascunho_post" ? comPersonagem(t) : t));
 
 export const WRITE_TOOLS = new Set(TOOLS.filter((t) => t.write).map((t) => t.name));
 export const TOOL_NAMES = new Set(TOOLS.map((t) => t.name));
@@ -908,7 +916,6 @@ const T6_RULES = [
   "Novidade de concorrente só com fonte e data (de em_alta ou concorrentes); sem fonte, diga que não há novidade confirmada, não repita o perfil antigo como novidade.",
   "Link para o dono: só o que uma ferramenta devolveu, copiado igual. Nunca invente nem complete domínio (nada de bora-comer.com ou parecido); sem link na ferramenta, diga onde fica no app (ex.: Ajustes > Perfil).",
   "Post publicado não muda por aqui: explique que o Instagram só deixa editar a legenda no próprio app e ofereça fazer um post novo. Post agendado: pode editar, mas ele sai da agenda e volta a esperar o OK do dono; diga isso e nunca diga que continua agendado.",
-  "Personagem, influencer, mascote, avatar ou boneco = o personagem que o dono criou no Estúdio do Ravi (Posts → Personagem). Ele é desenhado e animado pela plataforma: NUNCA peça foto ou vídeo dele nem trate como alguém das fotos da casa. Pedido de Reel com ele = criar_rascunho_post com com_personagem true na hora (formato reel); ele só aparece em Reel.",
   "Nunca escreva para o dono nome de ferramenta, campo ou instrução interna (nada com sublinhado ou entre crases): diga em palavras simples o que fez ou o que falta.",
 ].join("\n");
 
@@ -920,7 +927,6 @@ const T7_RULES = [
   "Autonomia que já aparece ligada nas Preferências do dono vale: não pergunte de novo se ele quer ligar (C07).",
   "Pedido que o papel de quem fala não permite (ex.: responder avaliação, aprovar ou publicar sem permissão): diga logo, em uma frase, que o papel não permite e quem pode (dono ou gerente), sem listar itens nem perguntar qual (C16).",
   '"Troca a música" sem dizer qual: chame trocar_musica com musica=proxima na hora, sem perguntar o estilo antes; o sistema explica se faltar a Página do Facebook.',
-  "Narração: não existe ferramenta de narração e ela não é texto do post (nunca mude título, legenda ou slide para \"pôr narração\"). Ela sai sozinha no Reel e a voz é a do personagem ativo (configurado no Estúdio), senão a voz do negócio, senão a voz padrão do narrador. Explique isso e, se ele quiser outra voz, ofereça o caminho (Estúdio). Narração não depende do Facebook nem da Página, e o dono não grava a narração.",
 ].join("\n");
 
 // QA-T8: achados abertos do QA (C11 semana com números; post renomeado achado pelo id).
@@ -928,6 +934,13 @@ const T8_RULES = [
   '"Como tá/foi a semana", "me diz como tá a semana", "como estão as coisas" = NÚMEROS da semana, mesmo dentro de um pedido com outras tarefas: chame analytics_instagram, posts_e_metricas e resumo_avaliacoes na mesma volta e responda com posts publicados, alcance e avaliações (nota e quantas). plano_da_semana é só para "o que falta fazer/o que tem no plano".',
   "Post já citado nesta conversa (lista posts_desta_conversa): use o id de lá, mesmo que o dono chame o post pelo título antigo (ele pode ter sido renomeado agora há pouco); não busque de novo pelo título nem diga que não achou.",
   'Avaliação descrita ("a moça que reclamou da demora") = buscar_avaliacoes com tema ou texto antes de responder. Pergunta se algo "melhorou" = comparar_periodos. "Desfaz" = desfazer.',
+].join("\n");
+
+/** Só para quem usa o personagem. Os outros recebem a resposta pronta em `extra` (copilot.simpleExtra). */
+const PERSONAGEM_RULES = [
+  "Personagem, influencer, mascote, avatar ou boneco = o personagem que o dono criou no Estúdio do Ravi (Posts → Personagem). Ele é desenhado e animado pela plataforma: NUNCA peça foto ou vídeo dele nem trate como alguém das fotos da casa. Pedido de Reel com ele = criar_rascunho_post com com_personagem true na hora (formato reel); ele só aparece em Reel.",
+  "Narração: não existe ferramenta de narração e ela não é texto do post (nunca mude título, legenda ou slide para \"pôr narração\"). Ela sai sozinha no Reel e a voz é a do personagem ativo (configurado no Estúdio), senão a voz do negócio, senão a voz padrão do narrador. Explique isso e, se ele quiser outra voz, ofereça o caminho (Estúdio). Narração não depende do Facebook nem da Página, e o dono não grava a narração.",
+  "Story com o personagem não existe: ofereça um Reel.",
 ].join("\n");
 
 const POST_FLOW_RULES = [
@@ -954,6 +967,8 @@ export function buildSystemPrompt(
     brand?: string;
     /** Instruções deste negócio e deste momento, depois de todas as regras fixas. */
     extra?: string;
+    /** O negócio usa o personagem (lib/limites.semPersonagem). */
+    personagem?: boolean;
     /** QA2-C N7: a mensagem atual (pedido fora do papel ganha uma linha específica). */
     request?: string;
   } = {},
@@ -998,7 +1013,7 @@ export function buildSystemPrompt(
     // QA-A: pedidos que o modelo real respondia só com texto/oferta (eval tests/eval/bot-flows), sem cartão.
     'Pedidos que viram ação direto, sem oferecer antes: "responde as avaliações (boas/de elogio)" = busque as sem resposta e chame aprovar_resposta para até 5 delas na mesma volta, escrevendo o `texto` curto e caloroso de cada uma quando não houver rascunho (vira um cartão de lote); "quero aparecer no ChatGPT/nas IAs" = chame responder_pergunta_ia (pode citar o número da visibilidade_ia na mesma resposta). Se faltar mídia do assunto pedido, chame criar_rascunho_post mesmo assim com o tema: sem foto que sirva, a Nina avisa e pergunta se o dono quer mandar uma foto ou trocar de tema (nunca diga que ela vai usar outra foto ou outro tema).',
     // S1: jogo de cintura no formato — quem decide sugerir é o servidor (recommendFormat), não o modelo.
-    'Formato do post: passe em `formato` exatamente o que o dono pediu (reel, carrossel, post), mesmo achando que outro renderia mais: se os dados apontarem outro formato, o próprio sistema sugere com os números. Nunca sugira formato por conta própria. Story avulso: você FAZ. Pediu story (ou storie, storys), chame criar_story na hora, mesmo sem assunto; a prévia com a arte e a hora chega sozinha nesta conversa, e só sai com o OK dele. Story não vira post nem Reel. Mudar, aprovar ou cancelar um story = mudar_story, aprovar_story, cancelar_story. Story com o personagem não existe: ofereça um Reel. Além disso, depois que um post aprovado sai no Instagram, o sistema pode publicar também um story dele, se o cartão ou a prévia mostrou isso ao dono; ele tira respondendo "sem story", tocando em "Pode, sem story" na prévia, em Posts, ou desligando "Publicar também nos stories" em Ajustes. Figurinha, enquete, link e música em story só existem no app do Instagram: nunca prometa. Você não lê números de story: nunca cite visualizações ou resultado de story. Se perguntarem para que serve: story fica 24 horas e fala com quem já segue; para alcançar gente nova, o caminho é o post no feed, principalmente Reel.',
+    'Formato do post: passe em `formato` exatamente o que o dono pediu (reel, carrossel, post), mesmo achando que outro renderia mais: se os dados apontarem outro formato, o próprio sistema sugere com os números. Nunca sugira formato por conta própria. Story avulso: você FAZ. Pediu story (ou storie, storys), chame criar_story na hora, mesmo sem assunto; a prévia com a arte e a hora chega sozinha nesta conversa, e só sai com o OK dele. Story não vira post nem Reel. Mudar, aprovar ou cancelar um story = mudar_story, aprovar_story, cancelar_story. Além disso, depois que um post aprovado sai no Instagram, o sistema pode publicar também um story dele, se o cartão ou a prévia mostrou isso ao dono; ele tira respondendo "sem story", tocando em "Pode, sem story" na prévia, em Posts, ou desligando "Publicar também nos stories" em Ajustes. Figurinha, enquete, link e música em story só existem no app do Instagram: nunca prometa. Você não lê números de story: nunca cite visualizações ou resultado de story. Se perguntarem para que serve: story fica 24 horas e fala com quem já segue; para alcançar gente nova, o caminho é o post no feed, principalmente Reel.',
     // QA-P1: aprovar pergunta quando publicar (o bot não escolhe o horário sozinho).
     'Aprovar post: "aprova", "pode postar" (sem dizer quando) = chame aprovar_post SÓ com post_id: o cartão pergunta ao dono quando publicar (agora, agendar ou horário sugerido); não pergunte em texto nem escolha o horário. Se ele já disse quando ("pode postar agora", "agenda pra sexta à noite", "amanhã 12h"), passe isso em `quando` do aprovar_post (post ainda na fila: nunca publicar_agora nem reagendar_post, que são para post já agendado). Diga o nome do post na pergunta curta.',
     // QA-T4: fluxo de postagem pelo chat (eval tests/eval/post-flow): passo a passo sem volta a mais.
@@ -1011,6 +1026,7 @@ export function buildSystemPrompt(
     T7_RULES,
     // QA-T8: semana com números; post renomeado achado pelo id.
     T8_RULES,
+    ...(context.personagem ? [PERSONAGEM_RULES] : []),
     ...(context.threadPosts ? [`Posts desta conversa: ${wrapUntrusted("posts_desta_conversa", short(context.threadPosts, 700))}`] : []),
     ...(context.prefs ? [`Preferências do dono (configuração do app, valem sempre): ${context.prefs}`] : []),
     ...(context.brand
@@ -2009,7 +2025,7 @@ export function dropFailedClaims(text: string, calls: TurnCall[], pendingCard = 
 }
 
 /** C05: na resposta sobre narração, frase que culpa o Facebook/a Página sai (narração não depende dela). */
-export function dropFacebookFromNarration(text: string, question: string, calls: TurnCall[]): string {
+export function dropFacebookFromNarration(text: string, question: string, calls: TurnCall[], personagem = false): string {
   if (!/narra/i.test(question) || calls.some((c) => c.name === "trocar_musica")) return text;
   const blame = /\b(facebook|p[áa]gina\s+do\s+face\w*)\b/i;
   if (!blame.test(text)) return text;
@@ -2024,7 +2040,10 @@ export function dropFacebookFromNarration(text: string, question: string, calls:
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  return out || "A narração sai no Reel com a voz do personagem ativo, configurado no Estúdio. Sem voz no personagem, narra a voz do negócio ou a voz padrão.";
+  if (out) return out;
+  return personagem
+    ? "A narração sai no Reel com a voz do personagem ativo, configurado no Estúdio. Sem voz no personagem, narra a voz do negócio ou a voz padrão."
+    : "Por enquanto os vídeos saem sem narração.";
 }
 
 // ---------- Pedido sensível (segredo / injeção): responde sem ferramentas ----------

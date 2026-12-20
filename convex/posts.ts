@@ -266,8 +266,11 @@ export const saveSlides = postMutation({
       chosen !== (post.look?.id ?? "classico")
         ? { look: { id: chosen, reason: `Escolhido em Posts: ${LOOKS[chosen].label}.`, by: "dono" as const, at: Date.now(), ...(post.look?.brand && { brand: post.look.brand }) } }
         : {};
+    // A frase que travou o post saiu ou mudou: o aviso antigo não vale mais (aprovar confere de novo).
+    const textoNovo = textKey(publishTextOf({ ...post, slides: resolved, caption: caption ?? post.caption }));
     await ctx.db.patch(postId, {
       ...lookPatch,
+      ...(isPromiseBlocked(post) && post.publishBlock?.textKey !== textoNovo && { publishBlock: undefined }),
       editedAt: Date.now(),
       slides: resolved,
       slideImages: undefined,

@@ -107,12 +107,20 @@ const LIGA = new Set("a o as os um uma uns umas de do da dos das no na nos nas e
 /** Verbo de chamada não é notícia: quem ganha o destaque é o canal ou o produto. */
 const VERBO = new Set("peca pede pedir chama chame reserve reserva saiba vem venha conheca descubra experimente prove garanta compre leve aproveite fala fale manda mande veja olha salva siga marca marque retire retira abrimos estamos temos fazemos chega".split(" "));
 const INFINITIVO = /^\w{2,}(ar|er|ir)$/;
-const FORTE = /^(nov[oa]s?|novidade|hoje|agora|amanha|artesana\w*|caseir[oa]s?|fresc[oa]s?|fresquinh[oa]s?|quentinh[oa]s?|crocantes?|dourad[oa]s?|suculent[oa]s?|cremos[oa]s?|derretid[oa]s?|verdade|unic[oa]s?|exclusiv[oa]s?|ultim[oa]s?|limitad[oa]s?|gratis|presentes?|natal|brasa|segredo|original|favorit[oa]s?|whatsapp|ifood|direct|instagram|site)$/;
-/** Locuções que só fazem sentido juntas ("à mão", "na hora", "sem pressa"). */
-const LOCUCAO = /^(a mao|na hora|sem pressa|sem fila|de verdade|da casa|na brasa|na chapa|todo dia|do dia|da vovo|em casa|em familia)$/;
+const FORTE = /^(nov[oa]s?|novidade|hoje|agora|amanha|artesana\w*|caseir[oa]s?|fresc[oa]s?|fresquinh[oa]s?|quentinh[oa]s?|crocantes?|macias?|macios?|dourad[oa]s?|suculent[oa]s?|cremos[oa]s?|derretid[oa]s?|unic[oa]s?|exclusiv[oa]s?|ultim[oa]s?|limitad[oa]s?|gratis|presentes?|segredo|original|favorit[oa]s?)$/;
+/** Onde a pessoa pede: é o que a chamada precisa deixar na cabeça. */
+const CANAL = /^(whatsapp|zap|ifood|direct|instagram|site|link|telefone)$/;
+/** Locuções que são a notícia: dizem o que o cliente ganha. Só fazem sentido juntas. */
+const BENEFICIO = /^(a mao|sem pressa|sem fila|sem gluten|sem lactose|sem acucar|sem juros|sem frete|sem taxa|em familia|em dobro)$/;
+/** Enchimento: está em todo post de todo mundo, então destacar não diz nada. */
+const VAZIA = /^(de verdade|da casa|na hora|na chapa|na brasa|todo dia|do dia|da vovo|em casa|de sempre|com carinho|com amor|de novo|de perto|bem feit[oa]|que voce)$/;
+/** O que se vende: entre o adjetivo e o produto, quem ganha o destaque é o produto. */
+const PRODUTO =
+  /^(burger|hamburguer|smash|costela|carne|picanha|queijo|cheddar|bacon|batata|crosta|pao|pizza|massa|lasanha|molho|milkshake|sorvete|acai|chocolate|brigadeiro|bolo|torta|doce|cafe|cookie|brownie|combo|frango|peixe|camarao|sushi|pastel|coxinha|salgado|salada|suco|cerveja|chopp|drink|cebola|almoco|jantar|brunch|marmita|feijoada|cesta|kit|presente|caneca|vela|buque|flor|bolsa|mochila|carteira|vestido|blusa|camisa|camiseta|calca|jeans|saia|tenis|sapato|sandalia|bota|joia|anel|brinco|pulseira|relogio|oculos|armacao|lente|perfume|batom|maquiagem|esmalte|unha|cilio|sobrancelha|cabelo|barba|mecha|escova|hidratacao|progressiva|pele|massagem|depilacao|banho|tosa|racao|petisco|coleira|brinquedo|tecido|couro|linho|algodao|seda|madeira|encomenda|entrega|delivery)(s|es)?$/;
+const DIA = /^(segunda|terca|quarta|quinta|sexta|sabado|domingo|feriado|natal)s?$/;
 const UNIDADE = /^(h|hs|horas?|min|minutos?|dias?|anos?|meses|semanas?|kg|g|ml|l|reais|vezes|x|andares|queijos|pecas?|unidades?|sabores)$/;
 
-export type Candidato = { trecho: string; tipo: "preco" | "numero" | "palavra"; nota: number };
+export type Candidato = { trecho: string; tipo: "preco" | "numero" | "prazo" | "palavra"; nota: number };
 
 /** A palavra (ou trecho curto) que um designer destacaria nesta frase, ou undefined. */
 export function palavraForte(texto: string): Candidato | undefined {
@@ -136,8 +144,12 @@ export function palavraForte(texto: string): Candidato | undefined {
     }
     if (c.length < 3 || LIGA.has(c) || VERBO.has(c) || /mente$/.test(c)) return;
     const par = `${cs[i - 1] ?? ""} ${c}`;
-    if (LOCUCAO.test(par) && !/^(de|do|da|que)$/.test(cs[i + 1] ?? "") && cabe(junta(i - 1, 2))) return tenta({ trecho: junta(i - 1, 2), tipo: "palavra", nota: 8.5 + i * 0.01 });
-    tenta({ trecho: junta(i, 1), tipo: "palavra", nota: 2 + Math.min(c.length, 9) * 0.25 + (i === ultima ? 1.5 : 0) + (FORTE.test(c) ? 3.5 : 0) - (INFINITIVO.test(c) && !/^(jantar|lugar|mulher|prazer)$/.test(c) ? 3 : 0) });
+    if (VAZIA.test(par) || VAZIA.test(`${c} ${cs[i + 1] ?? ""}`)) return;
+    if (/^(hoje|amanha)$/.test(c) || (DIA.test(c) && /\b(ate|so|somente|antes)\b/.test(cs.slice(0, i).join(" ")))) return tenta({ trecho: junta(i, 1), tipo: "prazo", nota: 11 });
+    if (BENEFICIO.test(par) && !/^(de|do|da|que)$/.test(cs[i + 1] ?? "") && cabe(junta(i - 1, 2))) return tenta({ trecho: junta(i - 1, 2), tipo: "palavra", nota: 9 });
+    if (CANAL.test(c)) return tenta({ trecho: junta(i, 1), tipo: "palavra", nota: 8.5 });
+    if (PRODUTO.test(c)) return tenta({ trecho: junta(i, 1), tipo: "palavra", nota: 8 - i * 0.01 });
+    tenta({ trecho: junta(i, 1), tipo: "palavra", nota: 1.8 + Math.min(c.length, 9) * 0.22 + (i === ultima ? 1.2 : 0) + (FORTE.test(c) || DIA.test(c) ? 3 : 0) - (INFINITIVO.test(c) && !/^(lugar|mulher|prazer)$/.test(c) ? 3 : 0) });
   });
   return melhor && melhor.nota >= 4 ? melhor : undefined;
 }
@@ -158,23 +170,35 @@ export const JEITOS: Record<Estilo, readonly ModoRealce[]> = {
 export type FraseParaDestaque = { texto: string; papel: "capa" | "miolo" | "fecho"; /** A frase fica em cima da foto. */ foto?: boolean; /** Letra de cartaz, uma linha por vez. */ cartaz?: boolean };
 
 /**
- * Os destaques do carrossel inteiro, de uma vez: um jeito principal que se repete (é o que dá unidade), um
- * segundo para o fecho, e slides sem destaque no meio. `pedidos` são trechos sugeridos por quem escreveu.
+ * Os destaques do carrossel inteiro, de uma vez. Destaque em tudo não destaca nada: preço, número e prazo
+ * sempre; capa e chamada quando há palavra que mereça; no meio, no máximo metade dos slides e nunca em dois
+ * vizinhos. Um jeito principal se repete (é o que dá unidade) e um segundo fica para o fecho. `pedidos` são
+ * trechos sugeridos por quem escreveu.
  */
 export function destacarFrases(frases: FraseParaDestaque[], o: { estilo: Estilo; semente: number; pedidos?: string[]; temEnfase: boolean }): Array<Realce[] | undefined> {
   const jeitos = JEITOS[o.estilo].filter((m) => m !== "enfase" || o.temEnfase);
   const principal = jeitos[o.semente % Math.min(2, jeitos.length)];
   const segundo = jeitos.find((m) => m !== principal) ?? principal;
-  let anterior = false;
-  return frases.map((f, i) => {
-    const sugerido = (o.pedidos ?? []).find((t) => realcesValidos(f.texto, [{ trecho: t, modo: "cor" }]).length);
+  const vazio = (t: string) => VAZIA.test(palavrasDe(t).map(limpa).join(" "));
+  const escolhas = frases.map((f) => {
     const auto = palavraForte(f.texto);
-    const c = auto?.tipo === "preco" ? auto : sugerido ? { trecho: sugerido, tipo: "palavra" as const, nota: 9 } : auto;
-    const forte = Boolean(c && c.nota >= 8);
-    // Capa e preço sempre; no meio, nunca dois slides seguidos com destaque fraco.
-    const entra = Boolean(c) && (f.papel !== "miolo" || c!.tipo === "preco" || !anterior || (forte && i % 2 === 0));
-    anterior = entra && f.papel === "miolo";
-    if (!c || !entra) return undefined;
+    if (auto && auto.tipo !== "palavra" && auto.nota >= 8) return auto;
+    const sugerido = (o.pedidos ?? []).find((t) => !vazio(t) && realcesValidos(f.texto, [{ trecho: t, modo: "cor" }]).length);
+    return sugerido ? { trecho: sugerido, tipo: "palavra" as const, nota: 9.5 } : auto;
+  });
+  const noticia = (i: number) => Boolean(escolhas[i] && escolhas[i]!.tipo !== "palavra" && escolhas[i]!.nota >= 8);
+  const entra = frases.map((f, i) => noticia(i) || (f.papel !== "miolo" && Boolean(escolhas[i])));
+  const miolos = frases.flatMap((f, i) => (f.papel === "miolo" ? [i] : []));
+  let vagas = Math.floor(miolos.length / 2) - miolos.filter((i) => entra[i]).length;
+  for (const i of miolos.filter((i) => !entra[i] && (escolhas[i]?.nota ?? 0) >= 6).sort((a, b) => escolhas[b]!.nota - escolhas[a]!.nota || a - b)) {
+    if (vagas <= 0) break;
+    if (entra[i - 1] || entra[i + 1]) continue;
+    entra[i] = true;
+    vagas--;
+  }
+  return frases.map((f, i) => {
+    const c = escolhas[i];
+    if (!c || !entra[i]) return undefined;
     let modo: ModoRealce = c.tipo === "preco" ? (jeitos.includes("placa") ? "placa" : jeitos.includes("marca") ? "marca" : "cor") : f.papel === "fecho" ? segundo : principal;
     // Contorno só aguenta letra enorme; volta à mão em cima de foto ou em trecho comprido vira sujeira.
     if (modo === "contorno" && (!f.cartaz || /\d/.test(c.trecho))) modo = f.cartaz ? "placa" : "cor";
@@ -229,7 +253,7 @@ export function trechoPedido(pedido: string, texto: string): string | undefined 
   const t = limpa(pedido.replace(/^\s*(o|a|os|as)\s+/i, ""));
   const auto = palavraForte(texto);
   if (/^(preco|valor)$/.test(t)) return auto?.tipo === "preco" ? auto.trecho : undefined;
-  if (/^(numero|quantidade)$/.test(t)) return auto && auto.tipo !== "palavra" ? auto.trecho : undefined;
+  if (/^(numero|quantidade)$/.test(t)) return auto && (auto.tipo === "numero" || auto.tipo === "preco") ? auto.trecho : undefined;
   const limpo = pedido.trim().replace(/^["“'”]+|["“'”]+$/g, "");
   return realcesValidos(texto, [{ trecho: limpo, modo: "cor" }]).length ? limpo : undefined;
 }

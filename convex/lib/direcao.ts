@@ -616,7 +616,7 @@ function comMovimento(d: Direcao, e: Pick<Entrada, "cenas" | "gancho" | "chamada
     const numero = temNumero(texto);
     const lista = itensDe(texto) !== null;
     // Destaque em toda frase não destaca nada: número sempre, o resto cena sim, cena não.
-    const destaques = lista || !(numero || i % 2 === par) ? [] : destaquePadrao(texto, d.estilo, r);
+    const destaques = lista || !(numero || palavraForte(texto)?.tipo === "prazo" || i % 2 === par) ? [] : destaquePadrao(texto, d.estilo, r);
     // Selo, seta e faixa são tempero: no máximo duas cenas, nunca coladas na primeira.
     const solto = efeitos !== "calmo" && soltos.length > 0 && usados < 2 && i > 0 && i % 2 === 1 && c.layout !== LETREIRO ? soltos[usados % soltos.length] : undefined;
     const apoio: Apoio | undefined = lista ? "lista" : numero ? "numero" : solto;

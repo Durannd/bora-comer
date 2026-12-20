@@ -163,7 +163,7 @@ function NovoPost({ business, fotos, onPronto, onClose }: { business: Doc<"busin
         <p className="text-base font-medium" aria-live="polite">
           {ids.length === 0 ? "Fotos: toque nas que você quer, ou deixe que eu escolho" : ids.length === 1 ? "1 foto escolhida" : `${ids.length} fotos, num post só`}
         </p>
-        <ul className="-mx-5 flex snap-x gap-2 overflow-x-auto px-5 pb-1">
+        <ul className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1">
           {canUpload && (
             <li className="shrink-0">
               <button
@@ -179,7 +179,7 @@ function NovoPost({ business, fotos, onPronto, onClose }: { business: Doc<"busin
             </li>
           )}
           {disponiveis.slice(0, 40).map((m) => (
-            <li key={m._id} className="shrink-0 snap-start">
+            <li key={m._id} className="shrink-0">
               <Escolha m={m} ordem={ids.indexOf(m._id) + 1} onClick={() => trocar(m._id)} />
             </li>
           ))}

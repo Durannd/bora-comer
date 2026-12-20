@@ -252,7 +252,7 @@ export function AskStoryButton({ businessId }: { businessId: Id<"businesses"> })
   if (!canCreate) return null;
   return (
     <>
-      <Button variant="outline" onClick={() => setOpen(true)}>
+      <Button variant="outline" className="min-h-14 rounded-2xl px-5 text-base" onClick={() => setOpen(true)}>
         <CirclePlus /> Pedir story
       </Button>
       {open && <AskStory businessId={businessId} onClose={() => setOpen(false)} />}

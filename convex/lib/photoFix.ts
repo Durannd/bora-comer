@@ -220,6 +220,69 @@ function sharpenLuma(img: Rgba, amount = 0.55, noise = 3): void {
     }
 }
 
+/**
+ * Luz por região e cor: abre só os cantos escuros (pela luz média em volta, então a foto não fica lavada) e
+ * aviva as cores apagadas; cor que já é forte quase não muda. O ganho é igual nos três canais: o tom não vira.
+ */
+function localLight(img: Rgba, lift = 0.45, vibrance = 0.22): void {
+  const { width: w, height: h, data } = img;
+  // Luz em volta: média em blocos, suavizada e interpolada (sem borda visível entre claro e escuro).
+  const B = Math.max(4, Math.round(Math.max(w, h) / 48));
+  const gw = Math.ceil(w / B);
+  const gh = Math.ceil(h / B);
+  let grid = new Float32Array(gw * gh);
+  const count = new Uint32Array(gw * gh);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const g = Math.floor(y / B) * gw + Math.floor(x / B);
+      const s = (y * w + x) * 4;
+      grid[g] += lum(data[s], data[s + 1], data[s + 2]);
+      count[g]++;
+    }
+  for (let g = 0; g < grid.length; g++) grid[g] /= count[g] * 255;
+  for (let pass = 0; pass < 2; pass++) {
+    const next = new Float32Array(grid.length);
+    for (let y = 0; y < gh; y++)
+      for (let x = 0; x < gw; x++) {
+        let sum = 0, n = 0;
+        for (let dy = -1; dy <= 1; dy++)
+          for (let dx = -1; dx <= 1; dx++) {
+            const X = x + dx, Y = y + dy;
+            if (X < 0 || Y < 0 || X >= gw || Y >= gh) continue;
+            sum += grid[Y * gw + X];
+            n++;
+          }
+        next[y * gw + x] = sum / n;
+      }
+    grid = next;
+  }
+  for (let y = 0; y < h; y++) {
+    const gy = Math.min(gh - 1, Math.max(0, (y + 0.5) / B - 0.5));
+    const y0 = Math.floor(gy), y1 = Math.min(gh - 1, y0 + 1), fy = gy - y0;
+    for (let x = 0; x < w; x++) {
+      const gx = Math.min(gw - 1, Math.max(0, (x + 0.5) / B - 0.5));
+      const x0 = Math.floor(gx), x1 = Math.min(gw - 1, x0 + 1), fx = gx - x0;
+      const around =
+        (grid[y0 * gw + x0] * (1 - fx) + grid[y0 * gw + x1] * fx) * (1 - fy) + (grid[y1 * gw + x0] * (1 - fx) + grid[y1 * gw + x1] * fx) * fy;
+      const s = (y * w + x) * 4;
+      const r = data[s], g = data[s + 1], b = data[s + 2];
+      const Y = lum(r, g, b);
+      // Só a região escura sobe; o que já é claro dentro dela sobe menos, e o preto de verdade continua preto.
+      const dark = Math.max(0, 1 - around / 0.45);
+      const own = Y / 255;
+      const gain = 1 + lift * dark * (1 - own) * Math.min(1, own / 0.08);
+      const max = Math.max(r, g, b);
+      const sat = max > 0 ? (max - Math.min(r, g, b)) / max : 0;
+      // Cinza e branco (prato, parede) ficam neutros; a cor apagada é a que mais ganha.
+      const color = 1 + vibrance * Math.min(1, sat / 0.15) * (1 - sat);
+      const base = Y * gain;
+      data[s] = clamp255(base + (r * gain - base) * color);
+      data[s + 1] = clamp255(base + (g * gain - base) * color);
+      data[s + 2] = clamp255(base + (b * gain - base) * color);
+    }
+  }
+}
+
 // ---------- Conferência do enquadramento (troca de fundo por IA) ----------
 
 /** Mapa de bordas (gradiente da luminância) em `w` colunas: não liga para luz nem cor, só para a forma. */
@@ -300,6 +363,7 @@ export function autoFix(input: Rgba, issues: readonly string[] = []): { image: R
     out[s + 3] = img.data[s + 3];
   }
   const image = { data: out, width: img.width, height: img.height };
+  localLight(image);
   sharpenLuma(image);
   return { image, plan };
 }

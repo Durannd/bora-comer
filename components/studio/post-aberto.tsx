@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, ChevronDown, Loader2, Send } from "lucide-react";
+import { CalendarClock, ChevronDown, Lightbulb, Loader2, Send } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useState, type ReactNode } from "react";
 import {
@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { plainReason } from "@/convex/lib/postReason";
 import { TrackedLinkButton } from "@/components/app/tracked-link";
 import { Button } from "@/components/ui/button";
 import type { Doc } from "@/convex/_generated/dataModel";
@@ -55,6 +56,7 @@ export function PostAberto(props: Props) {
   const { a, business, erro, story } = props;
   const { post } = a;
   const esperando = post.status === "aprovacao";
+  const motivo = esperando ? plainReason(post) : null;
   /** Texto aberto na foto: postar agora sairia com o antigo. */
   const [editando, setEditando] = useState(false);
   return (
@@ -73,6 +75,11 @@ export function PostAberto(props: Props) {
             </div>
           )}
           <PostAlerts a={a} />
+          {motivo && (
+            <p className="flex gap-3 rounded-2xl bg-amber-50 p-4 text-base text-amber-950">
+              <Lightbulb className="mt-0.5 size-5 shrink-0" aria-hidden="true" /> {motivo}
+            </p>
+          )}
           <TextosDoPost post={post} canEdit={a.canCreate} />
           <MusicPicker post={post} canEdit={a.canCreate} />
           {esperando && story}

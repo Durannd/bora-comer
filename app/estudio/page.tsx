@@ -123,7 +123,6 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
 
   return (
     <div className="space-y-6">
-      {showTop && <PostsTop business={business} />}
       {inPosts && canCreate && (
         <div className="flex gap-2">
           <Button className="bg-ember hover:bg-ember/90 min-h-14 flex-1 rounded-2xl text-lg text-white sm:flex-none sm:px-8" onClick={() => fazerPost()}>
@@ -132,6 +131,7 @@ function Studio({ business }: { business: Doc<"businesses"> }) {
           <AskStoryButton businessId={business._id} />
         </div>
       )}
+      {showTop && <PostsTop business={business} />}
       {inPosts && (
         <Tabs value={tab} onValueChange={(v) => (v === "fila" || v === "calendario") && setTab(v as PostsView)} className="gap-5">
           <TabsList aria-label="Posts" className="h-auto w-full justify-start sm:w-fit">

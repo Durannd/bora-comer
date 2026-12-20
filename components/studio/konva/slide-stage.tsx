@@ -61,6 +61,8 @@ export type SlideStageProps = {
   images?: Map<string, Drawable>;
   stageRef?: Ref<Konva.Stage>;
   edit?: StageEditing;
+  /** Texto que some do desenho enquanto é reescrito por cima (texto-na-foto). */
+  hiddenId?: string;
 };
 
 const BASE_W = 1080;
@@ -108,7 +110,7 @@ function useDrawables(slide: Slide, resolve: Resolve, preloaded?: Map<string, Dr
 }
 
 /** Versão que muda quando as fontes da marca terminam de carregar (o Konva mede o texto uma vez só). */
-function useFontsVersion(slide: Slide) {
+export function useFontsVersion(slide: Slide) {
   const [version, setVersion] = useState(0);
   const weights = [
     ...new Set(slide.layers.flatMap((l) => (l.kind === "texto" ? [`${l.weight}${l.font ?? ""}`] : []))),
@@ -128,7 +130,7 @@ function useFontsVersion(slide: Slide) {
   return version;
 }
 
-type TextMetrics = {
+export type TextMetrics = {
   boxW: number;
   height: number;
   padX: number;
@@ -142,7 +144,7 @@ type TextMetrics = {
 
 /** O que o texto precisa saber do slide: o que há atrás dele, a cor da casa e a letra de ênfase do par. */
 type Contexto = { fundo: string; foto: boolean; marca: string; enfase?: Letra };
-const contextoDe = (slide: Slide, layer: TextLayer): Contexto => {
+export const contextoDe = (slide: Slide, layer: TextLayer): Contexto => {
   const { cor, foto } = fundoDoTexto(slide, layer);
   const f = slide.arte ? letraDoRealce(PAR_FONTES[slide.arte.par]) : undefined;
   return { fundo: cor, foto, marca: slide.arte?.cor ?? slide.theme?.colors.primary?.slice(0, 7) ?? slide.look?.accent ?? DEFAULT_BRAND, ...(f && { enfase: { ...f, familia: `"${f.familia}"` } }) };
@@ -222,7 +224,7 @@ function medirArte(layer: TextLayer, e: TextoEstilo, W: number, H: number): Text
 /** Texto como aparece no slide (o estilo pode pôr em caixa alta sem mudar o texto do dono). */
 const shownText = (layer: TextLayer, look?: SlideLook) => (lookUpper(look, layer.role) ? layer.text.toLocaleUpperCase("pt-BR") : layer.text) || " ";
 
-function measureText(layer: TextLayer, W: number, family: string, look?: SlideLook, H = W * 1.25, ctx?: Contexto): TextMetrics {
+export function measureText(layer: TextLayer, W: number, family: string, look?: SlideLook, H = W * 1.25, ctx?: Contexto): TextMetrics {
   if (ctx && layer.text.trim() && !layer.anel && (layer.realces?.length || layer.estilo?.fina)) {
     const e = layer.estilo;
     const letra: Letra = e ? { familia: `"${e.familia}"`, peso: e.peso, italico: e.italico, tracking: e.tracking } : { familia: family, peso: layer.weight };
@@ -586,7 +588,7 @@ function LogoMark({ slide, image, W, top }: { slide: Slide; image?: Drawable; W:
 
 const isCoarse = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 
-export function SlideStage({ slide, aspect, width, resolve, images, stageRef, edit }: SlideStageProps) {
+export function SlideStage({ slide, aspect, width, resolve, images, stageRef, edit, hiddenId }: SlideStageProps) {
   const W = BASE_W;
   const H = (ASPECTS[aspect].h / ASPECTS[aspect].w) * BASE_W;
   const scale = width / W;
@@ -723,7 +725,7 @@ export function SlideStage({ slide, aspect, width, resolve, images, stageRef, ed
                       key={`${layer.id}:${fontsVersion}`}
                       layer={layer}
                       fonts={fonts}
-                      hidden={edit?.editingId === layer.id}
+                      hidden={edit?.editingId === layer.id || hiddenId === layer.id}
                       onEdit={edit && !layer.locked ? edit.onEditText : undefined}
                       look={slide.look}
                       slide={slide}

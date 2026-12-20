@@ -10,7 +10,7 @@ import type { ResolveMedia } from "./render-slide";
 
 const SlideStage = dynamic(() => import("./konva/slide-stage").then((m) => m.SlideStage), { ssr: false });
 
-function useWidth<T extends HTMLElement>() {
+export function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   const [width, setWidth] = useState(0);
   useEffect(() => {
@@ -30,11 +30,14 @@ export const SlideThumb = memo(function SlideThumb({
   aspect,
   resolve,
   className,
+  hiddenId,
 }: {
   slide: Slide;
   aspect: Aspect;
   resolve: ResolveMedia;
   className?: string;
+  /** Texto que está sendo reescrito por cima do desenho. */
+  hiddenId?: string;
 }) {
   const { w, h } = ASPECTS[aspect];
   const [ref, width] = useWidth<HTMLDivElement>();
@@ -42,7 +45,7 @@ export const SlideThumb = memo(function SlideThumb({
     <div ref={ref} className={cn("relative overflow-hidden", className)} style={{ aspectRatio: `${w} / ${h}`, background: slide.bg ?? "#23170f" }}>
       {width > 0 && (
         <div className="pointer-events-none absolute inset-0">
-          <SlideStage slide={slide} aspect={aspect} width={width} resolve={resolve} />
+          <SlideStage slide={slide} aspect={aspect} width={width} resolve={resolve} hiddenId={hiddenId} />
         </div>
       )}
     </div>

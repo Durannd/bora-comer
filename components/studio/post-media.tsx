@@ -155,9 +155,9 @@ export function PostPreview({ a, autoPlay }: { a: PostActions; autoPlay?: boolea
   );
 }
 
-function Strip({ label, children }: { label: string; children: React.ReactNode }) {
+export function Strip({ label, className, children }: { label: string; className?: string; children: React.ReactNode }) {
   return (
-    <div role="group" aria-label={label} className="mx-auto flex w-full max-w-[340px] snap-x snap-mandatory gap-2 overflow-x-auto pb-1">
+    <div role="group" aria-label={label} className={cn("mx-auto flex w-full max-w-[340px] snap-x snap-mandatory gap-2 overflow-x-auto pb-1", className)}>
       {children}
     </div>
   );

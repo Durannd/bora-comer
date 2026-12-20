@@ -2448,7 +2448,7 @@ async function executeWrite(
     case "melhorar_foto":
       await job(args.fundo ? "a Nina trocando o fundo da foto" : "a Nina ajustando a luz da foto", args);
       return args.fundo
-        ? "a Nina está trocando o fundo com IA e vai conferir com a original; aviso aqui quando ficar pronta"
+        ? "a Nina está trocando o fundo com IA; depois confiro com a original e aviso aqui quando ficar pronta"
         : "a Nina está ajustando a luz e a cor da foto (sem IA, mesma foto); aviso aqui quando ficar pronta";
     case "gerar_arte":
       await job("a Nina criando a arte de fundo", args);
@@ -3181,15 +3181,15 @@ function jobSuccessText(
   if (simple && post && isMessagingChannel(channel) && (job.tool === "criar_rascunho_post" || agent === "nina")) {
     const asked = ((parseArgs(job.args) as { extras?: { format?: unknown } }).extras ?? {}).format;
     const short3 = asked === "reel" && post.format !== "reel" ? " Para virar vídeo, preciso de pelo menos 3 fotos desse assunto." : "";
-    const basic = /roteiro base/i.test(post.rationale) ? " O texto saiu bem simples desta vez. Leia com calma antes de dizer Pode." : "";
+    const basic = /roteiro base|post simples/i.test(post.rationale) ? " O texto saiu bem simples desta vez. Leia com calma antes de dizer Pode." : "";
     return `Fiz o post: **“${short(post.title, 90)}”**. Olha como ficou.${basic}${short3}`;
   }
   if (job.tool === "criar_rascunho_post" || agent === "nina") {
     if (!post) return "A Nina terminou o roteiro: está na fila de aprovação em Posts.";
     const whatsapp = isMessagingChannel(channel);
     const notes: string[] = [];
-    if (/roteiro base/i.test(post.rationale))
-      notes.push("A IA estava fora do ar, então é um roteiro base: revise o texto antes de aprovar.");
+    if (/roteiro base|post simples/i.test(post.rationale))
+      notes.push("Não consegui caprichar no texto agora, então é um post simples: revise antes de aprovar.");
     // QA-T4: diz O QUE conferir ("o texto usa clichê (…)"); "deixou um alerta" sozinho não dizia nada.
     else if (post.rationale.startsWith("⚠️ Revise")) notes.push(reviseNote(post.rationale));
     const base = parseArgs(job.args).avaliacoesTexto;
@@ -5124,7 +5124,7 @@ export const respond = internalAction({
       await patch({
         status: "ok",
         content:
-          "O Assistente precisa do Gemini configurado (GEMINI_API_KEY) para conversar. Enquanto isso, os dados estão nas telas Avaliações, Oportunidades e Hoje.",
+          "Não consigo conversar agora. Tente de novo daqui a pouco. Os seus posts continuam em Posts.",
       });
       return;
     }

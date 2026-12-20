@@ -273,7 +273,7 @@ describe("telegram · copiloto", () => {
     expect(calls.some((c) => c.method === "sendChatAction" && c.body.action === "typing")).toBe(true);
     const reply = calls.filter((c) => c.method === "sendMessage").at(-1)!;
     expect(reply.body).toMatchObject({ chat_id: String(OWNER_TG), parse_mode: "HTML" });
-    expect(texts(OWNER_TG).at(-1)).toContain("GEMINI_API_KEY");
+    expect(texts(OWNER_TG).at(-1)).toContain("Não consigo conversar agora");
     const log = await t.run((ctx) => ctx.db.query("telegramOutbound").collect());
     expect(log.every((o) => !JSON.stringify(o).includes(TOKEN))).toBe(true);
   });
@@ -464,8 +464,8 @@ describe("telegram · demo com vários Telegrams", () => {
     expect(threads.map((th) => th.tgUserId).sort()).toEqual([String(HANNA), String(BIA)].sort());
     expect(threads.every((th) => th.userId === demo.user && th.businessId === demo.business)).toBe(true);
     // Cada resposta voltou para quem perguntou (sem GEMINI: a mensagem de configuração).
-    expect(texts(HANNA).at(-1)).toContain("GEMINI_API_KEY");
-    expect(texts(BIA).at(-1)).toContain("GEMINI_API_KEY");
+    expect(texts(HANNA).at(-1)).toContain("Não consigo conversar agora");
+    expect(texts(BIA).at(-1)).toContain("Não consigo conversar agora");
     // A web da demo não "pega" a conversa de um Telegram como a ativa.
     expect(await as(demo.user).query(api.copilot.activeThread, { businessId: demo.business })).toBeNull();
 

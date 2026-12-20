@@ -330,7 +330,7 @@ describe("conversa única web + WhatsApp", () => {
     const msgs = await t.run((ctx) => ctx.db.query("chatMessages").collect());
     expect(msgs.find((m) => m.role === "user")).toMatchObject({ channel: "whatsapp", content: "e o post de hoje?" });
     // Sem Gemini, o respond devolve o aviso padrão — entregue no WhatsApp (a web não vai para o Zap).
-    expect(sent.filter((s) => s.type === "text").map((s) => s.text)).toEqual([expect.stringContaining("GEMINI_API_KEY")]);
+    expect(sent.filter((s) => s.type === "text").map((s) => s.text)).toEqual([expect.stringContaining("Não consigo conversar agora")]);
   });
 });
 

@@ -287,7 +287,7 @@ function fallbackScript(brief: string, media: Doc<"media">[], business: Doc<"bus
     ctaText: business.ctas.whatsapp ? (food ? "Peça pelo WhatsApp" : "Chama no WhatsApp") : "Vem pra cá",
     audioKind: "original",
     audioName: "Som original do ambiente",
-    rationale: "⚠️ Roteiro base: a IA estava indisponível, revise o texto antes de aprovar.",
+    rationale: "⚠️ Post simples: não consegui caprichar no texto agora. Revise antes de aprovar.",
     principios: format === "reel" ? FALLBACK_PRINCIPLES.reel : FALLBACK_PRINCIPLES.outro,
   };
 }
@@ -695,7 +695,7 @@ Cada mídia da biblioteca também é um fato, com id M mais o número dela (M0, 
           throw new ConvexError(themeAskText(themeAsked, business.niche));
         }
       }
-      if (!script && needsAi) throw new ConvexError("A IA não está disponível agora.");
+      if (!script && needsAi) throw new ConvexError("Não consegui montar o post agora. Tente de novo em instantes.");
       if (!script) script = fallbackScript(brief, library, business, plan);
       script.format = plan.format;
       // O dado que motivou: sempre um fato do dossiê (índice validado), nunca número livre do modelo.
@@ -731,7 +731,7 @@ Cada mídia da biblioteca também é um fato, com id M mais o número dela (M0, 
           const safeStart = Math.min(start, Math.max(0, end - 0.8));
           return { mediaId: m._id, start: safeStart, end, overlay: cut(noDashes(t.overlay), 60) };
         });
-      if (!takes.length) throw new ConvexError("O roteiro não usou nenhuma mídia válida da biblioteca. Tente de novo.");
+      if (!takes.length) throw new ConvexError("Não achei foto ou vídeo que sirva para este post. Tente de novo ou mande uma foto.");
       // F5: trava da capa (nunca a mesma 1ª cena de um post próximo) e trecho novo de vídeo já usado.
       // Mídia escolhida a dedo pelo dono fica como ele pediu.
       if (!chosen.length) {

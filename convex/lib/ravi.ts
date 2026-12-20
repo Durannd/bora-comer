@@ -51,7 +51,13 @@ function voice(text: string): string {
     .replace(new RegExp(`(^|[^\\p{L}])A ${NAME}(?![\\p{L}])`, "gu"), "$1O Ravi")
     .replace(new RegExp(`(^|[^\\p{L}])([Oo]) (?:Davi|Theo|Radar)(?![\\p{L}])`, "gu"), "$1$2 Ravi")
     .replace(/(^|[^\p{L}])([Oo]) (?:[Cc]opiloto|[Aa]ssistente|agente)(?![\p{L}])/gu, "$1$2 Ravi")
-    .replace(/\broteiro(?: de post)?\b/g, "post");
+    .replace(/\broteiro(?: de post)?\b/g, "post")
+    .replace(/\bRoteiro(?: de post)?\b/g, "Post")
+    // "IA" é palavra de quem faz o sistema: o dono só precisa saber o que acontece com a foto.
+    .replace(/ com IA(?![\p{L}])/gu, "")
+    .replace(/ \(sem IA(?:: |, )/g, " (")
+    .replace(/ (trocado|gerada|gerado|feita|feito) (?:por|com) IA(?![\p{L}])/gu, " $1")
+    .replace(/\b([Aa]) IA não cita\b/g, (_, a: string) => (a === "A" ? "O Google e o ChatGPT não citam" : "o Google e o ChatGPT não citam"));
 }
 
 /** Texto do sistema na voz do Ravi. Trechos entre “…” (título, avaliação, legenda) não mudam. */

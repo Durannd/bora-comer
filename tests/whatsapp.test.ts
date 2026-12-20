@@ -303,7 +303,7 @@ describe("whatsapp · copiloto", () => {
     // Sem Gemini, o respond responde o aviso padrão, que é entregue no WhatsApp.
     const reply = sent.filter((s) => s.type === "text").at(-1);
     expect(reply?.to).toBe(OWNER_PHONE);
-    expect(reply?.text).toContain("GEMINI_API_KEY");
+    expect(reply?.text).toContain("Não consigo conversar agora");
     const outbound = await t.run((ctx) => ctx.db.query("whatsappOutbound").collect());
     expect(outbound.every((o) => !JSON.stringify(o).includes("token-de-teste"))).toBe(true);
 
@@ -499,7 +499,7 @@ describe("whatsapp · mensagens em sequência", () => {
     expect(msgs.filter((m) => m.role === "assistant").every((m) => m.status === "ok")).toBe(true);
     const texts = sent.filter((s) => s.type === "text").map((s) => s.text ?? "");
     expect(texts[0]).toBe("Resposta da primeira");
-    expect(texts.at(-1)).toContain("GEMINI_API_KEY"); // a pergunta da fila foi respondida (sem Gemini, o aviso padrão)
+    expect(texts.at(-1)).toContain("Não consigo conversar agora"); // a pergunta da fila foi respondida (sem Gemini, o aviso padrão)
     const after = await t.run((ctx) => ctx.db.query("whatsappInbound").collect());
     expect(after.every((i) => i.status === "processada" && i.payload === undefined)).toBe(true);
   });

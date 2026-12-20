@@ -17,19 +17,23 @@ import {
   sanitizeTheme,
   pickVisionImages,
   SUGGEST_SCHEMA,
-  SUGGEST_SYSTEM,
   suggestFailureMessage,
+  suggestionNotice,
+  suggestSystem,
+  type SuggestSource,
   THEME_SCHEMA,
   themePrompt,
   variantTheme,
 } from "./lib/brandKit";
 import { LOGO_MIN_SIDE, sniffImage } from "./lib/imageSniff";
-import { brandColorsValidator, carouselThemeValidator, type BrandKit, type CarouselTheme } from "./lib/contracts/brand";
+import { brandColorsValidator, carouselThemeValidator, type BrandColors, type BrandKit, type CarouselTheme } from "./lib/contracts/brand";
 import { geminiJson, hasGemini, type GeminiPart } from "./lib/gemini";
 import { graphBase } from "./lib/instagram";
 import { consumeBudget } from "./lib/protect";
 import { tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
+import { colorsFromSite, publicUrlOf, siteHint } from "./lib/siteBrand";
 import { isFreshUpload } from "./lib/uploads";
+import type { SiteFetch } from "./siteFetchNode";
 
 const MAX_GENERATED = 8;
 const MAX_REFERENCES = 8;
@@ -198,13 +202,7 @@ const kitFiles = (kit: BrandKit | undefined) => [kit?.logoStorageId, ...(kit?.re
 export const reset = tenantMutation({
   perm: "negocio_editar",
   args: {},
-  handler: async (ctx, { businessId }) => {
-    const business = await ctx.db.get(businessId);
-    assertBrandEditable(business);
-    if (!business?.brandKit) return;
-    for (const id of kitFiles(business.brandKit)) await ctx.storage.delete(id).catch(() => undefined);
-    await ctx.db.patch(businessId, { brandKit: undefined });
-  },
+  handler: async (ctx, { businessId }) => dropBrandKit(ctx, businessId),
 });
 
 /**
@@ -280,16 +278,17 @@ export const applySuggestion = internalMutation({
       donts: v.optional(v.array(v.string())),
       motifs: v.optional(v.array(v.string())),
     }),
+    source: v.optional(v.union(v.literal("instagram"), v.literal("site"), v.literal("material"))),
     logoStorageId: v.optional(v.id("_storage")),
     onlyIfEmpty: v.optional(v.boolean()),
   },
-  handler: async (ctx, { businessId, kit, logoStorageId, onlyIfEmpty }) => {
+  handler: async (ctx, { businessId, kit, source, logoStorageId, onlyIfEmpty }) => {
     const current = (await ctx.db.get(businessId))?.brandKit;
     if (onlyIfEmpty && current) {
       if (logoStorageId) await ctx.storage.delete(logoStorageId).catch(() => undefined);
       return;
     }
-    const patch: Partial<BrandKit> = { ...kit, source: "instagram", confirmed: false };
+    const patch: Partial<BrandKit> = { ...kit, source: source ?? "instagram", confirmed: false };
     // Logo que o dono já enviou manda; a foto de perfil só entra quando não há logo.
     if (logoStorageId && !current?.logoStorageId) {
       patch.logoStorageId = logoStorageId;
@@ -322,7 +321,89 @@ async function download(url: string): Promise<Downloaded | null> {
   }
 }
 
-type SuggestResult = { ok: boolean; weak: boolean; message: string; failed?: boolean; preview?: Partial<BrandKit> };
+type SuggestResult = {
+  ok: boolean;
+  weak: boolean;
+  message: string;
+  failed?: boolean;
+  preview?: Partial<BrandKit>;
+  /** Cores que ficaram (para o aviso curto da tela). */
+  colors?: BrandColors;
+};
+type VisionImage = { mime: string | null; size: number; bytes: Uint8Array };
+
+/** Pedido de sugestão já com o material em mãos: o texto de contexto, as imagens e a logo, se houver. */
+type SuggestPlan = {
+  source: SuggestSource;
+  intro: string;
+  images: VisionImage[];
+  /** Vira a logo quando a casa ainda não tem uma (cópia no storage: URLs de fora expiram). */
+  logo?: Blob;
+  /** Pouco material: a mensagem pede para conferir. */
+  thin?: boolean;
+  /** Cores que a própria fonte declara (site): valem se a visão falhar ou não achar cor. */
+  fallbackColors?: Required<BrandColors> | null;
+  onlyIfEmpty?: boolean;
+};
+
+const FAILED_SIMPLE = "Não consegui tirar as cores daí agora. Tente de novo daqui a pouco, ou mande outra foto ou outro link.";
+
+/** Visão (Gemini, com o Claude de reserva) + regras de lib/brandKit → grava como SUGESTÃO não confirmada. */
+async function runSuggestion(ctx: ActionCtx, business: Doc<"businesses">, plan: SuggestPlan): Promise<SuggestResult> {
+  const { source } = plan;
+  const screen = source === "instagram";
+  let kit: Partial<BrandKit> = {};
+  let weak = true;
+  if (hasGemini() && plan.images.length) {
+    const parts: GeminiPart[] = [{ text: plan.intro }];
+    for (const p of plan.images) parts.push({ inlineData: { mimeType: p.mime!, data: arrayBufferToBase64(p.bytes.slice().buffer as ArrayBuffer) } });
+    try {
+      const raw = await geminiJson<unknown>({
+        system: suggestSystem(source),
+        parts,
+        schema: SUGGEST_SCHEMA as unknown as Record<string, unknown>,
+        temperature: 0.2,
+        retries: 2,
+        maxOutputTokens: 2000,
+        timeoutMs: 45000,
+      });
+      ({ kit, weak } = sanitizeSuggestion(raw));
+    } catch (error) {
+      const bytes = plan.images.reduce((n, p) => n + p.size, 0);
+      console.error("brand.suggest: visão falhou", source, business._id, { imagens: plan.images.length, bytes }, corta((error as Error).message, 200));
+      if (!plan.fallbackColors) return { ok: false, weak: true, failed: true, message: screen ? suggestFailureMessage(error) : FAILED_SIMPLE };
+    }
+  } else if (!plan.fallbackColors) {
+    return {
+      ok: false,
+      weak: true,
+      failed: hasGemini(),
+      message: screen ? "A análise por IA está desligada agora. Vamos montar a identidade por aqui mesmo." : FAILED_SIMPLE,
+    };
+  }
+  if (!kit.colors && plan.fallbackColors) {
+    kit = { ...kit, colors: plan.fallbackColors };
+    weak = false;
+  }
+  if (!kit.colors && !screen) return { ok: false, weak: true, message: "Não achei as cores da marca nesse material. Se tiver outra foto ou um link, pode mandar." };
+  const thin = weak || Boolean(plan.thin);
+  const message = screen
+    ? thin
+      ? "Tirei o que deu do seu Instagram, mas ele ainda tem pouca coisa. Confira as cores e me conte mais sobre o estilo da casa."
+      : "Pronto: montei uma sugestão pelo seu Instagram. Revise e toque em Usar nos posts."
+    : suggestionNotice(kit.colors, source);
+  if (business.isDemo)
+    return { ok: true, weak: thin, preview: kit, colors: kit.colors, message: screen && !thin ? "Pronto: montei uma sugestão pelo Instagram da casa. Na demonstração ela fica só nesta tela." : message };
+  const logoStorageId = plan.logo ? await ctx.storage.store(plan.logo) : undefined;
+  await ctx.runMutation(internal.brand.applySuggestion, {
+    businessId: business._id,
+    kit,
+    source,
+    ...(logoStorageId && { logoStorageId }),
+    ...(plan.onlyIfEmpty && { onlyIfEmpty: true }),
+  });
+  return { ok: true, weak: thin, message, colors: kit.colors };
+}
 
 /**
  * "Sugerir pelo meu Instagram": foto de perfil (logo) + últimos posts → Gemini visão propõe cores,
@@ -338,14 +419,23 @@ export const suggestFromInstagram = tenantAction({
 
 /**
  * Instagram conectado e identidade ainda vazia: o mesmo caminho da tela, uma vez, como palpite não confirmado.
- * Nunca mexe em identidade que já exista; falha é silenciosa (o dono não pediu nada).
+ * Nunca mexe em identidade que já exista; falha é silenciosa (o dono não pediu nada). Deu certo: avisa no chat.
  */
 export const autoSuggest = internalAction({
   args: { businessId: v.id("businesses") },
   handler: async (ctx, { businessId }): Promise<void> => {
     const business = await ctx.runQuery(internal.businesses.get, { businessId });
     if (!business || business.isDemo || business.brandKit) return;
-    await suggestImpl(ctx, businessId, true).catch((error) => console.warn("brand.autoSuggest", corta((error as Error).message, 160)));
+    const out = await suggestImpl(ctx, businessId, true).catch((error) => {
+      console.warn("brand.autoSuggest", corta((error as Error).message, 160));
+      return null;
+    });
+    if (!out?.ok || !out.colors) return;
+    const kit: BrandKit | null = await ctx.runQuery(internal.brand.kitOf, { businessId });
+    // onlyIfEmpty: outra sugestão chegou antes e esta não gravou.
+    if (kit?.source !== "instagram" || kit.confirmed) return;
+    const users: Id<"users">[] = await ctx.runQuery(internal.messaging.noticeRecipients, { businessId, kind: "ok" });
+    for (const userId of users) await ctx.scheduler.runAfter(0, internal.messaging.sendBrandChoice, { businessId, userId, text: suggestionNotice(out.colors, "instagram") });
   },
 });
 
@@ -380,40 +470,125 @@ async function suggestImpl(ctx: ActionCtx, businessId: Id<"businesses">, onlyIfE
     console.warn("brand.suggest: nada aproveitável", businessId, { avatar: Boolean(avatarRaw), baixados: postsRaw.length, links: postUrls.length });
     return { ok: false, weak: true, message: "Seu Instagram ainda tem pouca coisa para eu me basear. Vamos montar juntos." };
   }
-
-  const parts: GeminiPart[] = [
-    {
-      text: `Negócio: ${business.name} (${business.niche}). Perfil @${profile.username ?? ""}. ${avatar ? "A primeira imagem é a foto de perfil; as outras são" : "Sem foto de perfil; as imagens são"} os últimos posts (${posts.length}).`,
-    },
-  ];
-  for (const p of picked) parts.push({ inlineData: { mimeType: p.mime!, data: arrayBufferToBase64(p.bytes.buffer as ArrayBuffer) } });
-  let raw: unknown;
-  try {
-    raw = await geminiJson<unknown>({
-      system: SUGGEST_SYSTEM,
-      parts,
-      schema: SUGGEST_SCHEMA as unknown as Record<string, unknown>,
-      temperature: 0.2,
-      retries: 2,
-      maxOutputTokens: 2000,
-      timeoutMs: 45000,
-    });
-  } catch (error) {
-    const bytes = picked.reduce((n, p) => n + p.size, 0);
-    console.error("brand.suggest: Gemini falhou", businessId, { imagens: picked.length, bytes, tipos: picked.map((p) => p.mime).join(",") }, (error as Error).message);
-    return { ok: false, weak: true, failed: true, message: suggestFailureMessage(error) };
-  }
-  const { kit, weak } = sanitizeSuggestion(raw);
-  const thin = weak || posts.length < 3;
-  const message = thin
-    ? "Tirei o que deu do seu Instagram, mas ele ainda tem pouca coisa. Confira as cores e me conte mais sobre o estilo da casa."
-    : "Pronto: montei uma sugestão pelo seu Instagram. Revise e toque em Usar nos posts.";
-  if (business.isDemo) return { ok: true, weak: thin, preview: kit, message: thin ? message : "Pronto: montei uma sugestão pelo Instagram da casa. Na demonstração ela fica só nesta tela." };
-  // A foto de perfil vira a logo (URL do Instagram expira: guarda uma cópia no storage).
-  const logoStorageId = avatar ? await ctx.storage.store(avatar.blob) : undefined;
-  await ctx.runMutation(internal.brand.applySuggestion, { businessId, kit, ...(logoStorageId && { logoStorageId }), ...(onlyIfEmpty && { onlyIfEmpty }) });
-  return { ok: true, weak: thin, message };
+  return runSuggestion(ctx, business, {
+    source: "instagram",
+    intro: `Negócio: ${business.name} (${business.niche}). Perfil @${profile.username ?? ""}. ${avatar ? "A primeira imagem é a foto de perfil; as outras são" : "Sem foto de perfil; as imagens são"} os últimos posts (${posts.length}).`,
+    images: picked,
+    ...(avatar && { logo: avatar.blob }),
+    thin: posts.length < 3,
+    onlyIfEmpty,
+  });
 }
+
+// ---------- site e material (foto ou PDF) ----------
+
+const LINK_REFUSED = "Esse link não abriu. Confira se ele está certo, ou mande uma foto com as cores da marca.";
+
+/** Site (Linktree, cardápio online): cores declaradas + logo e capa → visão. Sem visão, só as cores do site. */
+async function siteImpl(ctx: ActionCtx, businessId: Id<"businesses">, url: string): Promise<SuggestResult> {
+  if (!publicUrlOf(url)) return { ok: false, weak: true, message: LINK_REFUSED };
+  const business: Doc<"businesses"> = await ctx.runQuery(internal.businesses.get, { businessId });
+  await ctx.runMutation(internal.brand.charge, { businessId });
+  const site: SiteFetch = await ctx.runAction(internal.siteFetchNode.fetchSite, { url });
+  if (!site.ok) {
+    console.warn("brand.site: não abriu", businessId, site.reason);
+    return { ok: false, weak: true, failed: true, message: LINK_REFUSED };
+  }
+  const images = pickVisionImages(site.images.map((i) => ({ ...i, bytes: new Uint8Array(i.bytes) })));
+  const logo = images.find((i) => i.role === "logo");
+  return runSuggestion(ctx, business, {
+    source: "site",
+    intro: `Negócio: ${business.name} (${business.niche}). ${siteHint(site.url, site, site.colors)} ${logo ? "A primeira imagem é o ícone do site (geralmente a logo)." : ""}`.trim(),
+    images,
+    ...(logo && { logo: new Blob([logo.bytes], { type: logo.mime }) }),
+    fallbackColors: colorsFromSite(site.colors),
+    thin: site.colors.length === 0 && images.length === 0,
+  });
+}
+
+const MATERIAL_IMAGE_BYTES = 4_000_000;
+const MATERIAL_PDF_BYTES = 6_000_000;
+const NOT_MATERIAL = "Esse arquivo não é foto nem PDF. Mande uma foto do cartão, do cardápio ou da fachada.";
+
+/** Material da casa (foto ou PDF de cartão, cardápio, fachada, sacola) → visão. O arquivo não fica guardado. */
+async function materialImpl(ctx: ActionCtx, businessId: Id<"businesses">, storageId: Id<"_storage">): Promise<SuggestResult> {
+  try {
+    const blob = await ctx.storage.get(storageId);
+    if (!blob) return { ok: false, weak: true, message: "Não achei o arquivo enviado. Envie de novo." };
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const image = sniffImage(bytes);
+    const pdf = !image && bytes.length > 5 && String.fromCharCode(...bytes.subarray(0, 5)) === "%PDF-";
+    if ((!image || image.mime === "image/gif") && !pdf) return { ok: false, weak: true, message: NOT_MATERIAL };
+    if (bytes.length > (pdf ? MATERIAL_PDF_BYTES : MATERIAL_IMAGE_BYTES)) return { ok: false, weak: true, message: `O arquivo pode ter até ${pdf ? 6 : 4} MB.` };
+    const business: Doc<"businesses"> = await ctx.runQuery(internal.businesses.get, { businessId });
+    await ctx.runMutation(internal.brand.charge, { businessId });
+    return await runSuggestion(ctx, business, {
+      source: "material",
+      intro: `Negócio: ${business.name} (${business.niche}). ${pdf ? "O arquivo é um PDF da casa." : "A imagem é um material da casa."}`,
+      images: [{ mime: pdf ? "application/pdf" : image!.mime, size: bytes.length, bytes }],
+    });
+  } finally {
+    await ctx.storage.delete(storageId).catch(() => undefined);
+  }
+}
+
+/** Tela: o dono colou um link (site, Linktree, cardápio online). */
+export const suggestFromSite = tenantAction({
+  perm: "negocio_editar",
+  args: { url: v.string() },
+  handler: (ctx, { businessId, url }): Promise<SuggestResult> => siteImpl(ctx, businessId, corta(url, 500)),
+});
+
+/** Tela: o dono mandou foto ou PDF de um material da casa (enviado pelo upload de sempre). */
+export const suggestFromMaterial = tenantAction({
+  perm: "negocio_editar",
+  args: { storageId: v.id("_storage") },
+  handler: async (ctx, { businessId, storageId }): Promise<SuggestResult> => {
+    if (!(await ctx.runQuery(internal.brand.freshUpload, { storageId }))) throw new ConvexError("Não achei o arquivo enviado. Envie de novo.");
+    return materialImpl(ctx, businessId, storageId);
+  },
+});
+
+/** Conversa (Telegram/WhatsApp): link colado ou foto/PDF em resposta à pergunta das cores. Responde no chat. */
+export const fromChat = internalAction({
+  args: { businessId: v.id("businesses"), userId: v.id("users"), url: v.optional(v.string()), storageId: v.optional(v.id("_storage")) },
+  handler: async (ctx, { businessId, userId, url, storageId }): Promise<void> => {
+    const out: SuggestResult = await (storageId ? materialImpl(ctx, businessId, storageId) : siteImpl(ctx, businessId, url ?? "")).catch((error: unknown) => {
+      console.error("brand.fromChat", corta((error as Error).message, 200));
+      return { ok: false, weak: true, message: FAILED_SIMPLE };
+    });
+    if (out.ok) await ctx.runAction(internal.messaging.sendBrandChoice, { businessId, userId, text: out.message });
+    else await ctx.runAction(internal.messaging.sendText, { businessId, userId, text: out.message });
+  },
+});
+
+/** Confirma a sugestão (passa a valer nos posts). */
+export async function confirmSuggestion(ctx: MutationCtx, businessId: Id<"businesses">): Promise<boolean> {
+  const kit = (await ctx.db.get(businessId))?.brandKit;
+  if (!kit?.colors) return false;
+  if (!kit.confirmed) await patchBrandKit(ctx, businessId, { confirmed: true });
+  return true;
+}
+
+/** "Não gostei": a identidade inteira sai e os posts voltam às cores do app. */
+export async function dropBrandKit(ctx: MutationCtx, businessId: Id<"businesses">): Promise<void> {
+  const business = await ctx.db.get(businessId);
+  assertBrandEditable(business);
+  if (!business?.brandKit) return;
+  for (const id of kitFiles(business.brandKit)) await ctx.storage.delete(id).catch(() => undefined);
+  await ctx.db.patch(businessId, { brandKit: undefined });
+}
+
+/** Aviso curto da sugestão automática: "Pode usar" ou "Não gostei", sem abrir editor nenhum. */
+export const decide = tenantMutation({
+  perm: "negocio_editar",
+  args: { use: v.boolean() },
+  handler: async (ctx, { businessId, use }): Promise<void> => {
+    assertBrandEditable(await ctx.db.get(businessId));
+    if (use) await confirmSuggestion(ctx, businessId);
+    else await dropBrandKit(ctx, businessId);
+  },
+});
 
 /**
  * "Gerar outro tema": variação coerente com a identidade (Gemini; sem ele, uma variação de tons). S-15:

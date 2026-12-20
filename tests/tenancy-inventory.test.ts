@@ -96,6 +96,9 @@ const CLASSIFICATION: Record<string, Access> = {
   "brand.suggestFromInstagram": "negocio_editar", // Gemini visão (custo): só quem edita o perfil
   "brand.generateTheme": "negocio_editar",
   "brand.reset": "negocio_editar", // S-25 voltar ao padrão (na demo recusa: identidade só prévia)
+  "brand.suggestFromSite": "negocio_editar", // busca o site (Node, só endereço público) + visão (custo)
+  "brand.suggestFromMaterial": "negocio_editar", // foto/PDF recém-enviado + visão (custo); o arquivo é apagado
+  "brand.decide": "negocio_editar", // aviso da sugestão: usar nos posts ou "não gostei" (volta ao padrão)
   "businesses.publicPage": "raw",
   "businesses.publicPages": "raw",
   "businesses.publicPageStatus": "read",

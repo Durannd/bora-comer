@@ -40,6 +40,7 @@ export const NO_AUDIO_MESSAGE = "Ainda não consigo ouvir áudios por aqui. Pode
 export type Route =
   | { type: "unknown" }
   | { type: "choose_business"; businessId: string }
+  | { type: "brand_choice"; businessId: string; use: boolean }
   | { type: "help" }
   | { type: "confirm"; messageId: string; accept: boolean; final: boolean; kind: "confirmar" | "cancelar" | "confirmar_final" }
   | { type: "post_decision"; postId: string; decision: "aprovar_post" | "rejeitar_post"; seen?: string; story?: boolean }
@@ -68,6 +69,7 @@ export function routeEvent(event: Pick<InboundEvent, "kind" | "payload">, who: {
   const action: ReplyAction | null = event.kind === "button" ? parseReplyId(event.payload.replyId) : null;
   const cmd = event.kind === "text" && !event.payload.noCommand ? command(event.payload.text) : null;
   if (action?.kind === "negocio") return { type: "choose_business", businessId: action.businessId };
+  if (action?.kind === "marca_usar" || action?.kind === "marca_nao") return { type: "brand_choice", businessId: action.businessId, use: action.kind === "marca_usar" };
   if (cmd === "ajuda") return { type: "help" };
   if (action?.kind === "confirmar" || action?.kind === "cancelar" || action?.kind === "confirmar_final")
     return {

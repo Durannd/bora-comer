@@ -45,8 +45,8 @@ export const brandKitValidator = v.object({
   carouselThemes: v.optional(v.array(carouselThemeValidator)),
   /** Tema que vale por padrão nos posts novos (id de um tema pronto ou gerado). Sem ele: o primeiro pronto. */
   defaultThemeId: v.optional(v.string()),
-  /** De onde veio a sugestão inicial. */
-  source: v.optional(v.union(v.literal("instagram"), v.literal("logo"), v.literal("site"), v.literal("onboarding"), v.literal("manual"))),
+  /** De onde veio a sugestão inicial ("material": foto ou PDF de cartão, cardápio, fachada). */
+  source: v.optional(v.union(v.literal("instagram"), v.literal("logo"), v.literal("site"), v.literal("material"), v.literal("onboarding"), v.literal("manual"))),
   /** O dono revisou e confirmou (antes disso, a tela mostra como sugestão). */
   confirmed: v.optional(v.boolean()),
   updatedAt: v.number(),

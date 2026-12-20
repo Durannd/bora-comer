@@ -4,7 +4,7 @@
 // Ponta a ponta no banco, com a rede simulada.
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { internal } from "../convex/_generated/api";
+import { api, internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
 
@@ -87,7 +87,7 @@ const NEGOCIOS: Record<Nome, { name: string; niche: string }> = {
   quimie: { name: "Quimie", niche: "loja de roupas" },
 };
 
-async function setup(quais: Nome[] = ["tina", "sweet"], papeis: Partial<Record<Nome, "dono" | "atendimento">> = {}) {
+async function setup(quais: Nome[] = ["tina", "sweet"], papeis: Partial<Record<Nome, "dono" | "atendimento">> = {}, semTelegram: Nome[] = []) {
   const t = convexTest(schema, modules);
   const { dono, ids } = await t.run(async (ctx) => {
     const dono = await ctx.db.insert("users", { email: "ana@exemplo.com.br" });
@@ -108,13 +108,13 @@ async function setup(quais: Nome[] = ["tina", "sweet"], papeis: Partial<Record<N
         goal: "",
         isDemo: false,
       });
-      const meu = quais.includes(n);
+      const meu = quais.includes(n) || semTelegram.includes(n);
       await ctx.db.insert("memberships", {
         userId: meu ? dono : outra,
         businessId: ids[n],
         role: papeis[n] ?? "dono",
         createdAt: AGORA,
-        ...(meu ? { telegramUserId: String(DONO) } : {}),
+        ...(quais.includes(n) ? { telegramUserId: String(DONO) } : {}),
       });
     }
     return { dono, ids };
@@ -548,5 +548,249 @@ describe("isolamento", () => {
     await manda(t, toca(b));
     expect(await midias(t, ids.sweet)).toEqual([]);
     expect(w.said().at(-1)).toMatch(/Não achei esse negócio/);
+  });
+});
+
+describe("negócio dela que ainda não está neste Telegram", () => {
+  const OFERTA = "Você também cuida de <b>Sweet Premium Empório</b>. Quer cuidar dele por aqui também?";
+  const ligado = (t: T, b: Id<"businesses">) =>
+    t.run(async (ctx) => (await ctx.db.query("memberships").withIndex("by_business_user", (q) => q.eq("businessId", b)).collect()).map((m) => m.telegramUserId ?? null));
+  const como = (t: T, userId: Id<"users">) => t.withIdentity({ subject: `${userId}|sessao` });
+  const conecta = async (t: T, userId: Id<"users">, businessId: Id<"businesses">, id = DONO) => {
+    const { link } = await como(t, userId).mutation(api.telegram.createLinkCode, { businessId });
+    await manda(t, diz(`/start ${new URL(link).searchParams.get("start")}`, {}, id));
+  };
+  const so = (papeis = {}) => setup(["tina"], papeis, ["sweet"]);
+
+  it("Conectar Telegram liga todos os dela, diz os nomes, e não mexe em outra conta, outra pessoa nem demo", async () => {
+    const { t, ids, dono } = await setup([], {}, ["tina", "sweet", "pet"]);
+    const w = mundo();
+    const colega = await t.run(async (ctx) => {
+      const pet = await ctx.db.query("memberships").withIndex("by_business_user", (q) => q.eq("businessId", ids.pet)).first();
+      await ctx.db.patch(pet!._id, { telegramUserId: "777" });
+      const colega = await ctx.db.insert("users", { email: "colega@exemplo.com.br" });
+      await ctx.db.insert("memberships", { userId: colega, businessId: ids.sweet, role: "dono", createdAt: AGORA });
+      await ctx.db.patch(ids.quimie, { isDemo: true });
+      await ctx.db.insert("memberships", { userId: dono, businessId: ids.quimie, role: "dono", createdAt: AGORA });
+      return colega;
+    });
+    await conecta(t, dono, ids.tina);
+    expect(w.said().at(-1)).toMatch(/^Pronto! Por aqui eu cuido de <b>Tina Pizzaria<\/b> e <b>Sweet Premium Empório<\/b>\./);
+    expect(await ligado(t, ids.tina)).toEqual([String(DONO)]);
+    expect(await ligado(t, ids.pet)).toEqual(["777"]);
+    expect(await ligado(t, ids.quimie)).toEqual([null, null]);
+    const sweet = await t.run((ctx) => ctx.db.query("memberships").withIndex("by_business_user", (q) => q.eq("businessId", ids.sweet)).collect());
+    expect(sweet.find((m) => m.userId === dono)?.telegramUserId).toBe(String(DONO));
+    expect(sweet.find((m) => m.userId === colega)?.telegramUserId).toBeUndefined();
+  });
+
+  it("citou o outro: oferece sem fazer no errado; com o Sim, liga e o pedido segue", async () => {
+    const { t, ids, dono } = await so();
+    const w = mundo();
+    await assunto(t, ids.tina, dono);
+    await manda(t, diz("faz um post do sweet"));
+    expect(w.said()).toEqual([OFERTA]);
+    expect(w.teclas(w.enviadas()[0]).map((b) => b.text)).toEqual(["Sim", "Agora não"]);
+    expect(await ligado(t, ids.sweet)).toEqual([null]);
+    expect(await pedidos(t, ids.tina)).toEqual([]);
+    const sim = w.botao("Sim");
+    await manda(t, toca(sim));
+    expect(await ligado(t, ids.sweet)).toEqual([String(DONO)]);
+    expect(await pedidos(t, ids.sweet)).toEqual(["faz um post do sweet"]);
+    expect(await pedidos(t, ids.tina)).toEqual([]);
+    // Toque repetido no botão velho: nada de novo.
+    await manda(t, toca(sim));
+    expect(await pedidos(t, ids.sweet)).toHaveLength(1);
+  });
+
+  it("Agora não: nada é feito nem ligado; mandar de novo vale para o daqui", async () => {
+    const { t, ids, dono } = await so();
+    const w = mundo();
+    await assunto(t, ids.tina, dono);
+    await manda(t, diz("faz um post do sweet"));
+    await manda(t, toca(w.botao("Agora não")));
+    expect(w.said().at(-1)).toBe("Tudo bem. Não fiz esse pedido. Se for para <b>Tina Pizzaria</b>, mande de novo.");
+    expect([...(await pedidos(t, ids.tina)), ...(await pedidos(t, ids.sweet))]).toEqual([]);
+    await manda(t, diz("faz um post da parceria com o sweet"));
+    expect(await pedidos(t, ids.tina)).toEqual(["faz um post da parceria com o sweet"]);
+    expect(await ligado(t, ids.sweet)).toEqual([null]);
+    // Bem depois, falar dele oferece outra vez.
+    await corre(t, 11 * MIN);
+    await manda(t, diz("faz um post do sweet"));
+    expect(w.said().at(-1)).toBe(OFERTA);
+  });
+
+  it("sim e não por escrito respondem a oferta", async () => {
+    const { t, ids, dono } = await so();
+    const w = mundo();
+    await assunto(t, ids.tina, dono);
+    await manda(t, diz("faz um post do sweet"));
+    await manda(t, diz("agora não"));
+    expect(w.said().at(-1)).toContain("Não fiz esse pedido");
+    await corre(t, 11 * MIN);
+    await manda(t, diz("faz um post do sweet"));
+    await manda(t, diz("sim"));
+    expect(await ligado(t, ids.sweet)).toEqual([String(DONO)]);
+    expect(await pedidos(t, ids.sweet)).toEqual(["faz um post do sweet"]);
+    expect(await pedidos(t, ids.tina)).toEqual([]);
+  });
+
+  it("um sim solto com post esperando o OK não publica nem liga: só o botão resolve", async () => {
+    const { t, ids, dono } = await so();
+    const w = mundo();
+    await assunto(t, ids.tina, dono);
+    const p = await pedeOk(t, ids.tina, dono, "Pizza de sexta");
+    await manda(t, diz("faz um post do sweet"));
+    await manda(t, diz("sim"));
+    expect((await post(t, p))?.status).toBe("aprovacao");
+    expect(await ligado(t, ids.sweet)).toEqual([null]);
+    expect(w.said().slice(-2)).toEqual(["Antes, me diga aqui embaixo:", OFERTA]);
+  });
+
+  it("o que não fala do outro segue direto no daqui, sem recado novo", async () => {
+    const { t, ids, dono } = await so();
+    const w = mundo();
+    await assunto(t, ids.tina, dono, 3 * 60 * MIN);
+    await manda(t, diz("faz um post de pizza"));
+    expect(await pedidos(t, ids.tina)).toEqual(["faz um post de pizza"]);
+    expect(w.said()).toEqual(["Certo."]);
+  });
+
+  it("foto sem dono: pergunta uma vez com ele entre as opções; tocar nele liga e guarda lá", async () => {
+    const { t, ids, dono } = await so();
+    const w = mundo();
+    await assunto(t, ids.tina, dono, 3 * 60 * MIN);
+    const album = { media_group_id: "h1" };
+    await manda(t, foto("h1", album), foto("h2", album));
+    expect(w.said()).toEqual(["De qual negócio são essas fotos?"]);
+    await manda(t, toca(w.botao("Sweet Premium Empório")));
+    expect(await ligado(t, ids.sweet)).toEqual([String(DONO)]);
+    expect(await midias(t, ids.sweet)).toHaveLength(2);
+    expect(await midias(t, ids.tina)).toEqual([]);
+  });
+
+  it("escolheu o daqui: não pergunta mais nas próximas fotos, e o outro segue desligado", async () => {
+    const { t, ids, dono } = await so();
+    const w = mundo();
+    await assunto(t, ids.tina, dono, 3 * 60 * MIN);
+    await manda(t, foto("i1"));
+    await manda(t, toca(w.botao("Tina Pizzaria")));
+    await corre(t, 45 * MIN);
+    const antes = w.said().length;
+    await manda(t, foto("i2"));
+    expect(w.perguntas()).toHaveLength(1);
+    expect(w.said().slice(antes).join()).not.toMatch(/Vou guardar|Sweet/);
+    expect(await midias(t, ids.tina)).toHaveLength(2);
+    expect(await ligado(t, ids.sweet)).toEqual([null]);
+  });
+
+  it("álbum com o nome na legenda: uma oferta só, e o Sim guarda todas lá", async () => {
+    const { t, ids, dono } = await so();
+    const w = mundo();
+    await assunto(t, ids.tina, dono);
+    const album = { media_group_id: "j1" };
+    await manda(t, foto("j1", { ...album, caption: "essas são do sweet" }), foto("j2", album), foto("j3", album));
+    expect(w.said()).toEqual([OFERTA]);
+    await manda(t, toca(w.botao("Sim")));
+    expect(await midias(t, ids.sweet)).toHaveLength(3);
+    expect(await midias(t, ids.tina)).toEqual([]);
+  });
+
+  it("avisou que ia mandar fotos dele: as que chegam esperam a mesma resposta", async () => {
+    const { t, ids, dono } = await so();
+    const w = mundo();
+    await assunto(t, ids.tina, dono);
+    await manda(t, diz("vou mandar umas fotos do sweet"));
+    await manda(t, foto("k1"));
+    expect(w.said()).toEqual([OFERTA]);
+    await manda(t, toca(w.botao("Agora não")));
+    expect(w.said().at(-1)).toContain("Não guardei essa foto");
+    expect([...(await midias(t, ids.tina)), ...(await midias(t, ids.sweet))]).toEqual([]);
+  });
+
+  it("corrige fotos já guardadas para ele: só depois do Sim", async () => {
+    const { t, ids, dono } = await so();
+    const w = mundo();
+    await assunto(t, ids.tina, dono);
+    await manda(t, foto("l1"));
+    expect(await midias(t, ids.tina)).toHaveLength(1);
+    await manda(t, diz("não, essa é do sweet"));
+    expect(w.said()).toContain(OFERTA);
+    expect(await midias(t, ids.tina)).toHaveLength(1);
+    await manda(t, toca(w.botao("Sim")));
+    expect(w.said().join("\n")).toContain("passei o arquivo para <b>Sweet Premium Empório</b>");
+    expect(await midias(t, ids.sweet)).toHaveLength(1);
+    expect(await midias(t, ids.tina)).toEqual([]);
+  });
+
+  it("desligou de propósito: só falar com o Ravi não religa, e o botão velho não vale mais", async () => {
+    const { t, ids, dono } = await so();
+    const w = mundo();
+    await assunto(t, ids.tina, dono);
+    await manda(t, diz("faz um post do sweet"));
+    const sim = w.botao("Sim");
+    await como(t, dono).mutation(api.telegram.unlink, { businessId: ids.tina });
+    await manda(t, toca(sim), diz("faz um post do sweet"), foto("m1"));
+    expect([...(await ligado(t, ids.tina)), ...(await ligado(t, ids.sweet))]).toEqual([null, null]);
+    expect([...(await pedidos(t, ids.tina)), ...(await pedidos(t, ids.sweet))]).toEqual([]);
+  });
+
+  it("botão velho: saiu do negócio, ou ele foi ligado em outra conta, e o Sim não liga", async () => {
+    for (const caso of ["saiu", "outra conta"]) {
+      const { t, ids, dono } = await so();
+      const w = mundo();
+      await assunto(t, ids.tina, dono);
+      await manda(t, diz("faz um post do sweet"));
+      await t.run(async (ctx) => {
+        const m = await ctx.db.query("memberships").withIndex("by_business_user", (q) => q.eq("businessId", ids.sweet)).first();
+        if (caso === "saiu") await ctx.db.delete(m!._id);
+        else await ctx.db.patch(m!._id, { telegramUserId: "777" });
+      });
+      await manda(t, toca(w.botao("Sim")));
+      expect(await ligado(t, ids.sweet)).toEqual(caso === "saiu" ? [] : ["777"]);
+      expect([...(await pedidos(t, ids.tina)), ...(await pedidos(t, ids.sweet))]).toEqual([]);
+    }
+  });
+
+  it("o botão de uma pessoa não serve para outra", async () => {
+    const { t, ids, dono } = await so();
+    const w = mundo();
+    await assunto(t, ids.tina, dono);
+    await t.run(async (ctx) => {
+      const quimie = await ctx.db.query("memberships").withIndex("by_business_user", (q) => q.eq("businessId", ids.quimie)).first();
+      await ctx.db.patch(quimie!._id, { telegramUserId: String(ESTRANHO) });
+    });
+    await manda(t, diz("faz um post do sweet"));
+    await manda(t, toca(w.botao("Sim"), ESTRANHO));
+    expect(await ligado(t, ids.sweet)).toEqual([null]);
+  });
+
+  it("quem só está no negócio de outra pessoa pelo telefone que ela digitou não chega aos próprios daqui", async () => {
+    const { t, ids, dono } = await so({ tina: "atendimento" });
+    const w = mundo();
+    await assunto(t, ids.tina, dono);
+    await manda(t, diz("faz um post do sweet"), foto("n1"));
+    expect(w.said().join()).not.toContain("Sweet");
+    const status = () => como(t, dono).query(api.telegram.linkStatus, { businessId: ids.sweet });
+    expect((await status()).canReuse).toBe(false);
+    await expect(como(t, dono).mutation(api.telegram.reuseTelegram, { businessId: ids.sweet })).rejects.toThrow("Conectar Telegram");
+    // Ligou ela mesma, pelo código: aí vale.
+    await t.run(async (ctx) => {
+      const m = await ctx.db.query("memberships").withIndex("by_business_user", (q) => q.eq("businessId", ids.tina)).first();
+      await ctx.db.patch(m!._id, { telegramProvado: String(DONO) });
+    });
+    expect((await status()).canReuse).toBe(true);
+  });
+
+  it("negócio novo no app: um toque usa o mesmo Telegram, só para este negócio e esta pessoa", async () => {
+    const { t, ids, dono } = await setup(["tina"], {}, ["sweet", "pet"]);
+    const outra = await t.run(async (ctx) => (await ctx.db.query("memberships").withIndex("by_business_user", (q) => q.eq("businessId", ids.quimie)).first())!.userId);
+    expect((await como(t, dono).query(api.telegram.linkStatus, { businessId: ids.sweet })).canReuse).toBe(true);
+    expect((await como(t, outra).query(api.telegram.linkStatus, { businessId: ids.quimie })).canReuse).toBe(false);
+    await como(t, dono).mutation(api.telegram.reuseTelegram, { businessId: ids.sweet });
+    expect(await ligado(t, ids.sweet)).toEqual([String(DONO)]);
+    expect(await ligado(t, ids.pet)).toEqual([null]);
+    await expect(como(t, outra).mutation(api.telegram.reuseTelegram, { businessId: ids.quimie })).rejects.toThrow();
+    await expect(como(t, outra).mutation(api.telegram.reuseTelegram, { businessId: ids.pet })).rejects.toThrow();
   });
 });

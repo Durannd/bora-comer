@@ -95,7 +95,7 @@ import { consumeBudget } from "./lib/protect";
 import { renderEndpoint } from "./lib/render";
 import { signalStats } from "./signals";
 import { needsYouSignal } from "./lib/triage";
-import { hasAnyChannel, membershipsOfTelegram, telegramsOfMembership } from "./lib/telegramLinks";
+import { hasAnyChannel, membershipsOfTelegram, ownUnlinked, telegramsOfMembership } from "./lib/telegramLinks";
 import { isDemoUser, membershipOf, visibleToViewer, type Tenant } from "./lib/tenancy";
 import { asksWhichPost } from "./lib/chatGuards";
 import { shownInText } from "./lib/ambiguity";
@@ -146,7 +146,7 @@ export function providerOf(provider: Provider): MessagingProvider {
 // ---------- Armazenamento por provedor (tabelas whatsapp* / telegram*) ----------
 
 /** O assunto da conversa de quem cuida de mais de um negócio (convex/qualNegocio). */
-type Assunto = Pick<Doc<"telegramSessions">, "assuntoAt" | "trocaCitadaAt" | "pergunta" | "avisos" | "ultimoLote">;
+type Assunto = Pick<Doc<"telegramSessions">, "assuntoAt" | "trocaCitadaAt" | "pergunta" | "oferecidos" | "avisos" | "ultimoLote">;
 export type Session = Assunto & {
   _id: string;
   lastInboundAt: number;
@@ -520,7 +520,7 @@ export async function ingestRows(
 /** `simple`: negócio real (mensagens curtas); `ravi`: os textos prontos não citam os agentes. */
 export type Slim = { businessId: Id<"businesses">; userId: Id<"users">; role: Tenant["role"]; name: string; simple: boolean; ravi: boolean; semAcesso: boolean };
 export const slimOf = (t: Tenant): Slim => ({ businessId: t.businessId, userId: t.userId, role: t.role, name: t.business.name, simple: !t.business.isDemo, ravi: raviOnly(t.business), semAcesso: !temAcesso(t.business) });
-type InboundContext = { inboundId: string; at: number; event: InboundEvent; candidates: Slim[]; current: Slim | null };
+type InboundContext = { inboundId: string; at: number; event: InboundEvent; candidates: Slim[]; current: Slim | null; porLigar: boolean };
 
 export const inboundContext = internalQuery({
   args: { provider: providerValidator, inboundId: v.string() },
@@ -536,6 +536,7 @@ export const inboundContext = internalQuery({
       event: eventOf(provider, inbound),
       candidates: candidates.map(slimOf),
       current: current ? slimOf(current) : null,
+      porLigar: provider === "telegram" && candidates.length > 0 && (await ownUnlinked(ctx, inbound.address)).length > 0,
     };
   },
 });
@@ -598,7 +599,7 @@ export const chooseBusiness = internalMutation({
       await ctx.scheduler.runAfter(0, internal.messaging.processInbound, { provider, inboundId: pending._id });
     }
     // Escolheu pela lista com a pergunta "de qual negócio?" aberta: vale como resposta dela.
-    return { name: tenant.business.name, ...(session.pergunta ? { lote: session.pergunta.lote, chave: chaveDoNegocio(tenant.businessId) } : {}) };
+    return { name: tenant.business.name, ...(session.pergunta && session.pergunta.motivo !== "ligar" ? { lote: session.pergunta.lote, chave: chaveDoNegocio(tenant.businessId) } : {}) };
   },
 });
 
@@ -1214,6 +1215,8 @@ export const processInbound = internalAction({
     const voice = (data.current ?? candidates[0])?.ravi ?? false;
     // Cuida de mais de um negócio: toda resposta diz de qual está falando (convex/qualNegocio).
     const varios = new Set(candidates.map((c) => c.businessId)).size > 1;
+    // Ou cuida de outro que ainda não está neste Telegram: se falar dele, o Ravi oferece.
+    const roteia = varios || data.porLigar;
     let current = data.current;
     let assunto: Slim | null = null;
     const reply = (...messages: OutMsg[]) => io.send(ctx, address, comNome(voice ? raviMessages(messages) : messages, assunto?.name), assunto?.businessId);
@@ -1224,7 +1227,8 @@ export const processInbound = internalAction({
       keep = rota.acao === "guarda";
       if (rota.msgs.length) await io.send(ctx, address, rota.msgs, rota.acao === "segue" ? rota.atual.businessId : undefined);
       if (rota.acao !== "segue") return false;
-      current = assunto = rota.atual;
+      current = rota.atual;
+      if (varios) assunto = rota.atual;
       return true;
     };
     let keep = false;
@@ -1233,8 +1237,8 @@ export const processInbound = internalAction({
       // Clique de botão: o Telegram para de girar o relógio já (o resultado vem como mensagem).
       if (event.kind === "button") await io.acknowledge(event);
       if (io.identity && (await io.identity(ctx, event, candidates.length > 0, candidates.some((c) => c.simple)))) return;
-      if (varios && event.kind === "button") {
-        const acao = parseReplyId(event.payload.replyId);
+      const acao = event.kind === "button" ? parseReplyId(event.payload.replyId) : null;
+      if (event.kind === "button" && candidates.length && (varios || acao?.kind === "lote")) {
         if (acao?.kind === "lote") {
           const out = await ctx.runMutation(internal.qualNegocio.responder, { provider, address, loteId: acao.loteId, chave: acao.seen });
           if (out.retirar) await io.retire?.(ctx, [out.retirar]);
@@ -1245,7 +1249,7 @@ export const processInbound = internalAction({
           assunto = await ctx.runMutation(internal.qualNegocio.assuntoDoBotao, { provider, address, replyId: event.payload.replyId, mensagem: event.payload.replyToId });
           current = assunto ?? current;
         }
-      } else if (varios && event.kind !== "contact") {
+      } else if (roteia && event.kind !== "contact" && event.kind !== "button") {
         const mime = libraryMime(event);
         const comando = event.kind === "text" && !event.payload.noCommand && command(event.payload.text);
         const guardavel = mime && !isHeic(mime) && (event.payload.fileSize ?? 0) <= io.limits.maxInboundMediaBytes;
@@ -1456,7 +1460,7 @@ export const processInbound = internalAction({
           // Privacidade: o áudio fica só em memória (nunca vai para o storage), igual ao diário.
           const file = await io.download(event.payload.mediaRef, MAX_AUDIO_BYTES, AUDIO_TOO_LONG);
           const ouvido = await transcribeAudio(file.bytes, mime);
-          if (varios) {
+          if (roteia) {
             if (!(await decidir(ouvido))) return;
             if (current.semAcesso || !can(current.role, "copiloto_usar")) {
               await reply({ kind: "text", text: current.semAcesso ? SEM_ACESSO : deniedMessage(current.role, "copiloto_usar") });
@@ -1498,7 +1502,7 @@ export const processInbound = internalAction({
               filename: event.payload.filename ?? defaultFilename(provider, mime, data.at),
               contentType: mime,
               ...(event.payload.caption?.trim() ? { withCaption: true } : {}),
-              ...(varios ? { inboundId } : {}),
+              ...(roteia ? { inboundId } : {}),
             });
           } catch (error) {
             await ctx.storage.delete(storageId).catch(() => undefined);

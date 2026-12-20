@@ -2,6 +2,8 @@
 // pura e mora em lib/messaging/negocio; aqui fica o que é do banco: o assunto da conversa, o que espera a
 // resposta ("de qual negócio?"), a correção que muda as fotos de negócio e o nome em cada mensagem.
 // Candidato é sempre `candidatesFor` (vínculo revalidado a cada passo). Quem tem um negócio só não passa por aqui.
+// Negócio da própria pessoa que ainda não está neste Telegram (`porLigar`) só entra na conversa se ela falar dele
+// (ou mandar foto sem dono, uma vez), e só é ligado quando ela diz que sim.
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -11,19 +13,24 @@ import { exigeAcesso } from "./lib/acesso";
 import { usableMedia } from "./lib/gallery";
 import { BUSINESS_NOT_FOUND, libraryMime } from "./lib/messaging/core";
 import {
+  AGORA_NAO,
   anunciaFotos,
   avisoDeFotos,
   botaoDoLote,
   chaveDoNegocio,
   citados,
   decidirNegocio,
+  ehCumprimento,
+  ehOutroNegocio,
   ehPedido,
   ehSimOuNao,
+  ofertaDeLigar,
   pareceDeOutro,
   perguntaDeFoto,
   perguntaDeNegocio,
   REGRA,
   separarPedidos,
+  simOuNao,
   soONome,
   TEXTO,
   type Candidato,
@@ -31,6 +38,7 @@ import {
 } from "./lib/messaging/negocio";
 import type { OutMsg, Provider } from "./lib/messaging/types";
 import { can } from "./lib/permissions";
+import { linkOwn, ownUnlinked } from "./lib/telegramLinks";
 import type { Tenant } from "./lib/tenancy";
 import { parseReplyId } from "./lib/whatsapp";
 import { insertLibraryMedia } from "./media";
@@ -72,6 +80,70 @@ export async function nomeSeVarios(ctx: QueryCtx | MutationCtx, provider: Provid
   const todos = umPorNegocio(await candidatesFor(ctx, provider, address), null);
   return todos.length > 1 ? (todos.find((t) => t.businessId === businessId)?.business.name ?? null) : null;
 }
+
+// ---------- Negócio dela que ainda não está neste Telegram ----------
+
+/** No WhatsApp não há o que oferecer: o telefone é digitado e ninguém conferiu de quem é. */
+const porLigar = async (ctx: MutationCtx, c: Canal): Promise<Tenant[]> => (c.provider === "telegram" ? (await ownUnlinked(ctx, c.address)).map((x) => x.tenant) : []);
+
+/** Ofereceu (ou ela recusou): a foto sem dono não pergunta de novo. */
+async function anotarOferta(ctx: MutationCtx, c: Canal, sessionId: Session["_id"], ids: string[], recusou = false): Promise<void> {
+  const session = await sessionOf(ctx, c.provider, c.address);
+  const novos = (await porLigar(ctx, c)).filter((t) => ids.includes(t.businessId)).map((t) => t.businessId);
+  if (!session || !novos.length) return;
+  const now = Date.now();
+  const resto = (session.oferecidos ?? []).filter((x) => !novos.includes(x.businessId));
+  await patchSession(ctx, c.provider, sessionId, { oferecidos: [...novos.map((businessId) => ({ businessId, at: now, ...(recusou ? { recusadoAt: now } : {}) })), ...resto].slice(0, 20) });
+}
+
+/** "Agora não": o que esperava por esse negócio é esquecido, e nada vai para outro. */
+async function recusar(ctx: MutationCtx, c: Canal, session: Session, lote: string): Promise<OutMsg[]> {
+  const lead = await getInbound(ctx, c.provider, lote);
+  const ligados = umPorNegocio(await candidatesFor(ctx, c.provider, c.address), session);
+  const nomeDe = (id: string | undefined) => ligados.find((t) => t.businessId === id)?.business.name;
+  if (!lead) return [texto("Tudo bem.")];
+  const rows = (await rowsSince(ctx, c.provider, c.address, lead.at - 10000)).filter((r) => r.lote === lote && r.status === "aguardando");
+  if (session.pergunta?.lote === lote) {
+    await anotarOferta(ctx, c, session._id, session.pergunta.opcoes, true);
+    await patchSession(ctx, c.provider, session._id, { pergunta: undefined });
+  }
+  const { fotos, videos } = contar(c.provider, rows, false);
+  for (const r of rows) await patchInbound(ctx, c.provider, r._id, { status: "processada", payload: undefined });
+  // Era só para corrigir fotos já guardadas: elas ficam onde estão.
+  const ondeFicou = nomeDe(lead.negocioId);
+  if (ondeFicou) return [texto(TEXTO.recusouCorrigir(ondeFicou))];
+  const aqui = ligados.length === 1 ? ligados[0].business.name : nomeDe(session.businessId);
+  return [texto(rows.length ? TEXTO.recusou(fotos + videos, aqui ?? null) : "Tudo bem.")];
+}
+
+/** Ela disse que sim: liga, e o que esperava por esse negócio segue. */
+async function ligarESeguir(ctx: MutationCtx, c: Canal, session: Session, id: Id<"businesses">, lote: string): Promise<{ msgs: OutMsg[]; retirar?: string }> {
+  const ligou = await linkOwn(ctx, c.address, id);
+  const todos = umPorNegocio(await candidatesFor(ctx, c.provider, c.address), session);
+  const t = todos.find((x) => x.businessId === id);
+  const lead = await getInbound(ctx, c.provider, lote);
+  if (!ligou || !t || !lead) return { msgs: [texto(BUSINESS_NOT_FOUND)] };
+  const pronto = texto(TEXTO.ligado(t.business.name));
+  const esperam: InboundRow[] = [];
+  let soNome = false;
+  for (const r of (await rowsSince(ctx, c.provider, c.address, lead.at - 10000)).filter((x) => x.lote === lote && x.status === "aguardando" && Date.now() - x.at < REGRA.ESPERA_RESPOSTA_MS)) {
+    const dito = ehMidia(c.provider, r) ? "" : (eventOf(c.provider, r).payload.text ?? "");
+    // Só o nome ("Sweet"): era para falar dele, não há pedido a fazer.
+    if (dito && soONome(dito, citados(dito, [paraRegra(t)]))) {
+      soNome = true;
+      await patchInbound(ctx, c.provider, r._id, { status: "processada", payload: undefined });
+    } else esperam.push(r);
+  }
+  // As fotos já guardadas em outro negócio eram deste.
+  const moveu = lead.negocioId && lead.negocioId !== t.businessId && ehMidiaDoLote(lead) ? await corrigir(ctx, c, session, t, todos, lote) : [];
+  if (esperam.length) return { msgs: [pronto, ...moveu, ...(await soltar(ctx, c, session, t, todos, lote, esperam))], retirar: lote };
+  await definirAssunto(ctx, c, session, t);
+  if (session.pergunta?.lote === lote) await patchSession(ctx, c.provider, session._id, { pergunta: undefined });
+  return { msgs: moveu.length ? [pronto, ...moveu] : [texto(`${TEXTO.ligado(t.business.name)} ${soNome ? "Pode pedir." : TEXTO.mandeDeNovo}`)], retirar: lote };
+}
+
+/** O conteúdo some depois de processada; o tipo fica. */
+const ehMidiaDoLote = (lead: InboundRow) => lead.type !== "text" && lead.type !== "button";
 
 // ---------- Assunto ----------
 
@@ -261,8 +333,11 @@ export const rotear = internalMutation({
     if (!row || row.status !== "recebida") return { acao: "guarda", msgs: [] };
     const c: Canal = { provider, address: row.address };
     const session = await sessionOf(ctx, provider, row.address);
-    const todos = umPorNegocio(await candidatesFor(ctx, provider, row.address), session);
-    if (!session || !todos.length) return { acao: "fim", msgs: [] };
+    const ligados = umPorNegocio(await candidatesFor(ctx, provider, row.address), session);
+    if (!session || !ligados.length) return { acao: "fim", msgs: [] };
+    const fora = await porLigar(ctx, c);
+    // Os negócios desta decisão: os ligados e, só quando vem ao caso, os dela que ainda não estão aqui.
+    let todos = ligados;
     const de = (id: string | null | undefined) => todos.find((t) => t.businessId === id);
     const jaDecidido = de(row.negocioId);
     if (jaDecidido) return { acao: "segue", atual: slimOf(jaDecidido), msgs: [] };
@@ -280,21 +355,71 @@ export const rotear = internalMutation({
     if (!midia && transcrito === undefined && now - row.at < 2 * REGRA.ALBUM_ESPERA_MS && perto.some((r) => r.status === "recebida" && !r.negocioId && ehMidia(provider, r)))
       return voltar(700);
 
-    const candidatos = todos.map(paraRegra);
-    const atual = de(session.businessId && todos.find((t) => t.businessId === session.businessId)?.userId === session.userId ? session.businessId : null);
+    let candidatos = [...ligados, ...fora].map(paraRegra);
+    const atual = ligados.length === 1 ? ligados[0] : de(session.businessId && todos.find((t) => t.businessId === session.businessId)?.userId === session.userId ? session.businessId : null);
     const legenda = event.payload.caption?.trim() ?? "";
     const grupo = event.payload.mediaGroup;
     const irmas = midia
       ? perto.filter((r) => ehMidia(provider, r) && (grupo ? grupoDe(provider, r).grupo === grupo : !grupoDe(provider, r).grupo && Math.abs(r.at - row.at) < REGRA.ENVIO_JUNTO_MS))
       : [];
 
+    const ditos = midia
+      ? citados(legenda, candidatos).length > 0
+        ? legenda
+        : [legenda, ...irmas.map((r) => eventOf(provider, r).payload.caption ?? ""), ...perto.filter((r) => r.status === "recebida").map((r) => eventOf(provider, r).payload.text ?? "").filter((t) => soONome(t, citados(t, candidatos)))]
+            .filter(Boolean)
+            .join(". ")
+      : (transcrito ?? event.payload.text ?? "");
+    const guardar = (lote: string) =>
+      patchInbound(ctx, provider, row._id, { status: "aguardando", lote, ...(transcrito !== undefined ? { payload: JSON.stringify({ text: transcrito }), type: "text" } : {}) });
+
     // A pergunta que já está aberta.
     const held = session.pergunta && now - session.pergunta.desde < REGRA.ESPERA_RESPOSTA_MS ? await guardadas(ctx, c, session.pergunta.lote, session.pergunta.desde - 5000) : [];
-    const aberta = held.length ? session.pergunta! : null;
-    if (session.pergunta && !aberta) {
+    const pendente = held.length ? session.pergunta! : null;
+    if (session.pergunta && !pendente) {
       await esquecerVencidas(ctx, c);
       await patchSession(ctx, provider, session._id, { pergunta: undefined });
     }
+    // "Quer cuidar do X por aqui também?" não é "de qual negócio?": o que não fala do X segue a vida.
+    const oferta = pendente?.motivo === "ligar" ? pendente : null;
+    const aberta = oferta ? null : pendente;
+    const alvo = oferta && fora.find((t) => t.businessId === oferta.opcoes[0]);
+    if (oferta && alvo) {
+      const falouDe = [...new Set(citados(ditos, candidatos).flatMap((x) => x.ids))];
+      const recente = now - oferta.at < REGRA.TROCA_RECENTE_MS;
+      const resposta = midia || !recente ? null : simOuNao(ditos);
+      if (resposta || (!midia && recente && ehSimOuNao(ditos))) {
+        const outraCoisa = (await Promise.all(ligados.map((t) => esperaResposta(ctx, c, t, t === atual)))).some(Boolean);
+        if (resposta && !outraCoisa) {
+          const feito = resposta === "sim" ? await ligarESeguir(ctx, c, session, alvo.businessId, oferta.lote) : { msgs: await recusar(ctx, c, session, oferta.lote), retirar: oferta.lote };
+          return { acao: "fim", ...feito };
+        }
+        // Há um post esperando o OK: um "sim" solto podia ser para ele. Só o botão resolve.
+        if (outraCoisa) return { acao: "fim", retirar: oferta.lote, msgs: [texto(TEXTO.toque), ofertaDeLigar(oferta.lote, opcao(alvo))] };
+      }
+      const outroEnvio = Boolean(grupo) && session.ultimoLote?.grupo === grupo;
+      const continua = falouDe.length ? falouDe.length === 1 && falouDe[0] === alvo.businessId : recente && !outroEnvio && (midia || !ehCumprimento(ditos));
+      if (continua) {
+        await guardar(oferta.lote);
+        if (now - oferta.at < (midia ? REGRA.REPERGUNTA_MIDIA_MS : REGRA.PERGUNTA_CRUZADA_MS)) return { acao: "guarda", msgs: [] };
+        await patchSession(ctx, provider, session._id, { pergunta: { ...oferta, at: now } });
+        return { acao: "guarda", retirar: oferta.lote, msgs: [ofertaDeLigar(oferta.lote, opcao(alvo))] };
+      }
+    }
+    if (fora.length) {
+      const ja = new Map((session.oferecidos ?? []).map((x) => [x.businessId as string, x]));
+      const cits = citados(ditos, candidatos);
+      const vemAoCaso = (t: Tenant) => {
+        if (aberta?.opcoes.includes(t.businessId)) return true;
+        const antes = ja.get(t.businessId);
+        if (antes?.recusadoAt && now - antes.recusadoAt < REGRA.RECUSA_VALE_MS) return false;
+        if (cits.some((x) => x.ids.includes(t.businessId) && ((x.certo && x.ids.length === 1) || !antes))) return true;
+        return ehOutroNegocio(ditos) || (midia && !antes && can(t.role, "midia_enviar"));
+      };
+      todos = [...ligados, ...fora.filter(vemAoCaso)];
+      candidatos = todos.map(paraRegra);
+    }
+    const semLigar = (t: Tenant) => fora.includes(t);
 
     // Foto que continua o envio anterior: a mesma decisão, sem outro recado.
     const u = session.ultimoLote;
@@ -306,15 +431,21 @@ export const rotear = internalMutation({
       return can(doLote.role, "midia_enviar") ? { acao: "segue", atual: slimOf(doLote), msgs: [] } : { acao: "fim", msgs: [] };
     }
 
-    const ditos = midia
-      ? citouNaLegenda
-        ? legenda
-        : [legenda, ...irmas.map((r) => eventOf(provider, r).payload.caption ?? ""), ...perto.filter((r) => r.status === "recebida").map((r) => eventOf(provider, r).payload.text ?? "").filter((t) => soONome(t, citados(t, candidatos)))]
-            .filter(Boolean)
-            .join(". ")
-      : (transcrito ?? event.payload.text ?? "");
+    // Um negócio só neste Telegram e nada que aponte para outro: segue como sempre foi, sem recado.
+    if (todos.length === 1) {
+      const t = todos[0];
+      await patchInbound(ctx, provider, row._id, { negocioId: t.businessId, ...(midia ? { lote: row._id } : {}) });
+      await patchSession(ctx, provider, session._id, {
+        businessId: t.businessId,
+        userId: t.userId,
+        assuntoAt: now,
+        trocaCitadaAt: undefined,
+        ...(midia ? { ultimoLote: { id: row._id, at: now, businessId: t.businessId, ...(grupo ? { grupo } : {}) } } : {}),
+      });
+      return { acao: "segue", atual: slimOf(t), msgs: [] };
+    }
     const esperando: string[] = [];
-    if (!midia && ehSimOuNao(ditos)) for (const t of todos) if (await esperaResposta(ctx, c, t, t === atual)) esperando.push(t.businessId);
+    if (!midia && ehSimOuNao(ditos)) for (const t of ligados) if (await esperaResposta(ctx, c, t, t === atual)) esperando.push(t.businessId);
     const d = decidirNegocio({
       agora: now,
       tipo: midia ? "midia" : "texto",
@@ -331,8 +462,13 @@ export const rotear = internalMutation({
       ultimasFotos: u ? { businessId: u.businessId, at: u.at } : null,
     });
 
-    const guardar = (lote: string) =>
-      patchInbound(ctx, provider, row._id, { status: "aguardando", lote, ...(transcrito !== undefined ? { payload: JSON.stringify({ text: transcrito }), type: "text" } : {}) });
+    /** Escolheu um negócio que ainda não está aqui: nada é feito até ela dizer que sim. */
+    const oferecer = async (t: Tenant, lote: string, desde: number): Promise<Rota> => {
+      await guardar(lote);
+      await anotarOferta(ctx, c, session._id, [t.businessId]);
+      await patchSession(ctx, provider, session._id, { pergunta: { lote, desde, at: now, motivo: "ligar", opcoes: [t.businessId] } });
+      return { acao: "guarda", retirar: lote, msgs: [ofertaDeLigar(lote, opcao(t))] };
+    };
     const perguntar = (motivo: MotivoPergunta, lote: string, opcoes: Tenant[], rows: InboundRow[], pedido: boolean): OutMsg =>
       perguntaDeNegocio(provider, motivo, lote, opcoes.map(opcao), contar(provider, rows, pedido));
 
@@ -351,12 +487,14 @@ export const rotear = internalMutation({
         return { acao: "fim", msgs: [] }; // só existe com pergunta aberta
       case "escolhe": {
         const t = de(d.id)!;
+        if (semLigar(t)) return oferecer(t, row._id, row.at);
         const ja = atual === t && now - (session.assuntoAt ?? 0) < REGRA.ASSUNTO_RECENTE_MS;
         await definirAssunto(ctx, c, session, t);
         return { acao: "fim", msgs: [texto(ja ? TEXTO.jaE(t.business.name) : TEXTO.falamosDe(t.business.name))] };
       }
       case "responde": {
         const t = de(d.id)!;
+        if (semLigar(t)) return oferecer(t, aberta!.lote, aberta!.desde);
         if (d.resto) await guardar(aberta!.lote);
         const rows = d.resto ? await guardadas(ctx, c, aberta!.lote, aberta!.desde - 5000) : held;
         const msgs = await soltar(ctx, c, session, t, todos, aberta!.lote, rows);
@@ -365,6 +503,7 @@ export const rotear = internalMutation({
       }
       case "corrige": {
         const t = de(d.id)!;
+        if (semLigar(t)) return oferecer(t, u!.id, Math.min(u!.at, row.at));
         const msgs = await corrigir(ctx, c, session, t, todos, u!.id);
         if (!d.resto) return { acao: "fim", msgs, retirar: u!.id };
         await patchInbound(ctx, provider, row._id, { negocioId: t.businessId });
@@ -378,6 +517,7 @@ export const rotear = internalMutation({
           await patchSession(ctx, provider, session._id, {
             pergunta: { lote: row._id, desde: row.at, at: now, motivo: d.motivo, opcoes: opcoes.map((t) => t.businessId) },
           });
+          await anotarOferta(ctx, c, session._id, opcoes.map((t) => t.businessId));
           const juntas = irmas.filter((r) => r.status === "recebida" && !r.negocioId);
           return { acao: "guarda", msgs: [perguntar(d.motivo, row._id, opcoes, [row, ...juntas], !midia && ehPedido(ditos))] };
         }
@@ -390,6 +530,7 @@ export const rotear = internalMutation({
     // Segue neste negócio (o assunto, o citado ou o único possível).
     const id = d.acao === "pergunta" ? d.opcoes[0] : d.id;
     const t = de(id)!;
+    if (semLigar(t)) return oferecer(t, row._id, row.at);
     const troca = t !== atual;
     const disse = d.acao !== "pergunta" && d.porque === "disse";
     const deduzido = d.acao !== "pergunta" && Boolean(d.deduzido);
@@ -400,6 +541,7 @@ export const rotear = internalMutation({
       if (!can(t.role, "midia_enviar")) return { acao: "fim", msgs: [texto(TEXTO.semPermissao(t.business.name))] };
       await definirAssunto(ctx, c, session, t, !disse);
       const outros = todos.filter((x) => x !== t && can(x.role, "midia_enviar") && !x.business.isDemo);
+      if (deduzido) await anotarOferta(ctx, c, session._id, outros.map((x) => x.businessId));
       const msgs = deduzido
         ? [outros.length ? avisoDeFotos(provider, row._id, { nome: t.business.name }, outros.map(opcao)) : texto(TEXTO.guardarEm(t.business.name))]
         : troca || disse
@@ -423,7 +565,12 @@ export const responder = internalMutation({
     const todos = umPorNegocio(await candidatesFor(ctx, provider, address), session);
     const t = todos.find((x) => chaveDoNegocio(x.businessId) === chave);
     const lead = await getInbound(ctx, provider, loteId);
-    if (!session || !t || !lead || lead.address !== address) return { msgs: [texto(BUSINESS_NOT_FOUND)] };
+    if (!session || !todos.length || !lead || lead.address !== address) return { msgs: [texto(BUSINESS_NOT_FOUND)] };
+    if (chave === AGORA_NAO) return { msgs: await recusar(ctx, c, session, loteId), retirar: loteId };
+    if (!t) {
+      const novo = (await porLigar(ctx, c)).find((x) => chaveDoNegocio(x.businessId) === chave);
+      return novo ? ligarESeguir(ctx, c, session, novo.businessId, loteId) : { msgs: [texto(BUSINESS_NOT_FOUND)] };
+    }
     const rows = (await rowsSince(ctx, provider, address, lead.at - 10000)).filter((r) => r.lote === loteId);
     const esperam = rows.filter((r) => r.status === "aguardando" && Date.now() - r.at < REGRA.ESPERA_RESPOSTA_MS);
     if (esperam.length) {

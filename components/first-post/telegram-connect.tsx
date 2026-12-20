@@ -6,7 +6,7 @@ import { useState } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { useIsTouch, useMinutesLeft, useQr } from "@/hooks/use-telegram-link";
-import { BigButton, ErrorNote } from "./shell";
+import { BigButton, ErrorNote, SecondButton } from "./shell";
 
 export const TELEGRAM_WHY = "É por lá que eu te mostro os posts e você diz se pode publicar.";
 
@@ -17,10 +17,12 @@ export const TELEGRAM_WHY = "É por lá que eu te mostro os posts e você diz se
 export function TelegramConnect({ businessId }: { businessId: Id<"businesses"> }) {
   const status = useQuery(api.telegram.linkStatus, { businessId });
   const createLinkCode = useMutation(api.telegram.createLinkCode);
+  const reuse = useMutation(api.telegram.reuseTelegram);
   const touch = useIsTouch();
   const [link, setLink] = useState<{ link: string; expiresAt: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [other, setOther] = useState(false);
   const expired = useMinutesLeft(link?.expiresAt ?? null) === 0;
   const open = link && !expired ? link.link : null;
   const qr = useQr(touch ? null : open);
@@ -46,6 +48,34 @@ export function TelegramConnect({ businessId }: { businessId: Id<"businesses"> }
     } finally {
       setBusy(false);
     }
+  }
+
+  async function connectSame() {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await reuse({ businessId });
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Já conversa com o Ravi por outro negócio: um toque liga este também.
+  if (status.canReuse && !other) {
+    return (
+      <div className="space-y-4">
+        <p className="text-base">Você já fala comigo no Telegram. Quer cuidar deste negócio por lá também?</p>
+        <BigButton busy={busy} onClick={() => void connectSame()}>
+          {!busy && <Send aria-hidden="true" />} Usar o mesmo Telegram
+        </BigButton>
+        <SecondButton disabled={busy} onClick={() => { setFailed(false); setOther(true); }}>
+          Conectar outro Telegram
+        </SecondButton>
+        {failed && <ErrorNote>Não deu agora. Tente de novo, ou conecte outro Telegram.</ErrorNote>}
+      </div>
+    );
   }
 
   return (

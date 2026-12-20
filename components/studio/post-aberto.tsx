@@ -27,8 +27,8 @@ import { FotosDoPost } from "./melhorar-foto";
 import { MusicPicker } from "./music-picker";
 import { Desempenho, PostAlerts } from "./post-details";
 import { PostDownloadMenu } from "./post-download-menu";
-import { PostPreview } from "./post-media";
 import { StatusBadge } from "./post-meta";
+import { TextoNaFoto } from "./texto-na-foto";
 import { TextosDoPost } from "./textos-do-post";
 import type { PostActions } from "./use-post-actions";
 
@@ -55,11 +55,13 @@ export function PostAberto(props: Props) {
   const { a, business, erro, story } = props;
   const { post } = a;
   const esperando = post.status === "aprovacao";
+  /** Texto aberto na foto: postar agora sairia com o antigo. */
+  const [editando, setEditando] = useState(false);
   return (
     <div className="flex min-h-full flex-col">
       <div className="grid flex-1 items-start gap-6 px-4 pt-1 pb-6 sm:px-6 md:grid-cols-2 md:gap-8">
         <div className="grid gap-4 md:sticky md:top-0">
-          <PostPreview a={a} />
+          <TextoNaFoto a={a} onEditing={setEditando} />
           <FotosDoPost post={post} />
         </div>
         <div className="grid min-w-0 gap-5">
@@ -80,7 +82,7 @@ export function PostAberto(props: Props) {
       </div>
       <div className="bg-background/95 sticky bottom-0 z-10 grid gap-2 border-t px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:px-6">
         {erro}
-        <Decisao {...props} />
+        <Decisao {...props} busy={props.busy || editando} />
       </div>
     </div>
   );

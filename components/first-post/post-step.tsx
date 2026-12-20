@@ -7,12 +7,13 @@ import { EscolherHorario } from "@/components/studio/escolher-horario";
 import { FotosDoPost } from "@/components/studio/melhorar-foto";
 import { PostAberto } from "@/components/studio/post-aberto";
 import { deliver } from "@/components/studio/post-download-menu";
-import { PostPreview, PostThumb } from "@/components/studio/post-media";
+import { PostThumb } from "@/components/studio/post-media";
 import type { PostRow } from "@/components/studio/post-meta";
 import { isPromiseBlockedPost } from "@/components/studio/promise-block-actions";
 import { renderAndUploadSlides } from "@/components/studio/publish-slides";
 import { renderSlide } from "@/components/studio/render-slide";
 import { StoryChoice, useStoryChoice } from "@/components/studio/story-choice";
+import { TextoNaFoto } from "@/components/studio/texto-na-foto";
 import { TextosDoPost } from "@/components/studio/textos-do-post";
 import { usePostActions, type PostActions } from "@/components/studio/use-post-actions";
 import { api } from "@/convex/_generated/api";
@@ -52,6 +53,8 @@ export function PostStep({ business, post, instagramConnected, onConnectInstagra
   const story = useStoryChoice(options?.story, now, now);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Texto aberto na foto: seguir agora levaria o antigo. */
+  const [editando, setEditando] = useState(false);
 
   const goTo = (next: View) => {
     setError(null);
@@ -188,11 +191,11 @@ export function PostStep({ business, post, instagramConnected, onConnectInstagra
 
   return (
     <StepShell key="ver" title="Olha como ficou">
-      <PostPreview a={a} />
+      <TextoNaFoto a={a} onEditing={setEditando} />
       <FotosDoPost post={post} />
       <TextosDoPost post={post} canEdit />
       {error && <ErrorNote>{error}</ErrorNote>}
-      <BigButton busy={busy} onClick={() => void like()}>
+      <BigButton busy={busy} disabled={editando} onClick={() => void like()}>
         Gostei
       </BigButton>
       {onChangePhoto && (

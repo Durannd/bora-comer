@@ -14,7 +14,8 @@ const frasesDaImagem = (post: PostRow) => textPiecesOf(post).filter((p) => p.id 
 
 /** Os textos do post em campos abertos, que guardam sozinhos quando a pessoa termina de escrever. */
 export function TextosDoPost({ post, canEdit }: { post: PostRow; canEdit: boolean }) {
-  const frases = frasesDaImagem(post);
+  // Na foto, a pessoa toca no próprio texto; no vídeo ele se mexe, então muda por aqui.
+  const frases = post.format === "reel" ? frasesDaImagem(post) : [];
   if (!canEdit || post.status !== "aprovacao")
     return post.caption ? <p className="bg-card rounded-2xl border p-4 text-base break-words whitespace-pre-wrap">{post.caption}</p> : null;
   return (
@@ -23,7 +24,7 @@ export function TextosDoPost({ post, canEdit }: { post: PostRow; canEdit: boolea
       {frases.length > 0 && (
         <details className="group rounded-2xl border">
           <summary className="flex min-h-12 cursor-pointer items-center gap-2 px-4 text-base font-medium">
-            <Pencil className="size-4" aria-hidden="true" /> Frases que aparecem {post.format === "reel" ? "no vídeo" : "na foto"}
+            <Pencil className="size-4" aria-hidden="true" /> Frases que aparecem no vídeo
           </summary>
           <div className="grid gap-4 px-4 pb-4">
             {frases.map((f, i) => (

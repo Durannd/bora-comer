@@ -16,6 +16,7 @@ import { estaForaDoAr, marcarForaDoAr } from "@/lib/indisponivel";
 import { imageSrc } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 import type { PostRow } from "./post-meta";
+import { useImagemNoAr } from "./media-ai-actions";
 
 export type MediaRow = NonNullable<ReturnType<typeof useQuery<typeof api.media.list>>>[number];
 
@@ -49,6 +50,7 @@ function MelhorarFoto({ m, onUsar, onClose }: { m: MediaRow; onUsar?: (id: Id<"m
   const [busy, setBusy] = useState<"luz" | "fundo" | "usar" | null>(jaPronta ? null : "luz");
   const { falha, falhou, limpar, deuCerto } = useFalha();
   const [semFundo, setSemFundo] = useState(() => estaForaDoAr("imagem"));
+  const fundoNoAr = useImagemNoAr(m.businessId);
   const [fundo, setFundo] = useState<string | null>(null);
   const comecou = useRef(false);
   const antes = jaPronta ? media?.find((x) => x._id === m.sourceMediaId) : m;
@@ -139,7 +141,7 @@ function MelhorarFoto({ m, onUsar, onClose }: { m: MediaRow; onUsar?: (id: Id<"m
             Trocar o fundo não está disponível no momento. A luz e as cores melhoradas continuam valendo.
           </p>
         )}
-        {versao && depois?.enhancement !== "fundo_ia" && !semFundo && (
+        {versao && depois?.enhancement !== "fundo_ia" && !semFundo && fundoNoAr && (
           <TrocarFundo businessId={m.businessId} valor={fundo} onValor={setFundo} busy={busy !== null} onPedir={(f) => void fazer(f)} />
         )}
         <Button variant="ghost" className="min-h-12 text-base" disabled={busy !== null} onClick={sair}>

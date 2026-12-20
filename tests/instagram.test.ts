@@ -94,8 +94,26 @@ describe("agregação por formato e horário", () => {
   it("horário preferido só com amostra mínima", () => {
     const { byHour } = aggregateMedia(media);
     expect(preferredHours(byHour)).toEqual([18]);
-    expect(preferredHours(byHour, 2)).toEqual([18, 12]);
+    // 12h não passa da média da página por folga suficiente: não vira "melhor horário".
+    expect(preferredHours(byHour, 2)).toEqual([18]);
     expect(preferredHours(undefined)).toEqual([]);
+  });
+
+  it("horário na média da página não vira melhor horário, nem com amostra boa", () => {
+    // Página real: as 13h têm 6 posts, mas rendem um pouco abaixo da média (60). As 11h só têm 2 posts.
+    const byHour = [
+      { hour: 9, avgInteractions: 55.5, count: 2 },
+      { hour: 11, avgInteractions: 131, count: 2 },
+      { hour: 12, avgInteractions: 40.3, count: 3 },
+      { hour: 13, avgInteractions: 57.7, count: 6 },
+      { hour: 20, avgInteractions: 127, count: 1 },
+      { hour: 21, avgInteractions: 27, count: 3 },
+      { hour: 22, avgInteractions: 37, count: 2 },
+      { hour: 23, avgInteractions: 88, count: 1 },
+    ];
+    expect(preferredHours(byHour)).toEqual([]);
+    // Com 3 posts às 13h rendendo bem acima da média, aí sim.
+    expect(preferredHours([...byHour.filter((h) => h.hour !== 13), { hour: 13, avgInteractions: 90, count: 3 }])).toEqual([13]);
   });
 
   it("bestSlot usa o horário real quando há; sem ele mantém a regra padrão", () => {

@@ -7,6 +7,7 @@ import { corta } from "./text";
 import { plural } from "../../lib/plural";
 import { achadoTexto, analisarConteudo, combina, type Analise, type Caracteristica, type Conteudo, type PostMedido } from "./conteudo";
 import { ratioLabel } from "./ratio";
+import { preferredHours } from "./instagram";
 import { trendExpired } from "./trendJudge";
 
 export { ratioLabel };
@@ -233,11 +234,8 @@ export function buildDossie(input: DossieInput): Dossie {
     const melhorFormato = analise ? analise.melhorFormato : (compareFormats(s.byFormat, "alcance") ?? compareFormats(s.byFormat, "engajamento"));
     const older = (input.followersHistory ?? []).filter((h) => h.at < s.at - 5 * DAY).sort((a, b) => b.at - a.at)[0];
     const followersDelta = older ? s.followers - older.followers : null;
-    const melhoresHoras = [...s.byHour]
-      .filter((h) => h.count >= 2 && h.avgInteractions > 0)
-      .sort((a, b) => b.avgInteractions - a.avgInteractions)
-      .slice(0, 2)
-      .map((h) => h.hour);
+    // Mesma regra do agendamento: amostra mínima e bem acima da média da página.
+    const melhoresHoras = preferredHours(s.byHour);
     instagram = {
       followers: s.followers,
       followersDelta,
@@ -264,7 +262,7 @@ export function buildDossie(input: DossieInput): Dossie {
         ...(a.razao < 1 ? { evitar: true } : {}),
       });
     if (!analise && melhoresHoras.length)
-      fatos.push({ texto: `seus posts recebem mais curtidas e comentários às ${melhoresHoras.map((h) => `${h}h`).join(" e ")}`, meta: "engajamento", fonte: "instagram" });
+      fatos.push({ texto: `seus posts das ${melhoresHoras.map((h) => `${h}h`).join(" e das ")} recebem mais curtidas e comentários que a média da página`, meta: "engajamento", fonte: "instagram" });
     if (followersDelta !== null && followersDelta !== 0)
       fatos.push({
         texto: `a página ${followersDelta > 0 ? "ganhou" : "perdeu"} ${Math.abs(followersDelta)} seguidores desde a última medição`,

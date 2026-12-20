@@ -48,6 +48,12 @@ type Mode = "melhorar" | "arte";
 /** A tela reconhece "não está disponível" (lib/errors) e para de oferecer a função por um tempo. */
 const FORA_DO_AR = "Fazer imagem nova não está disponível no momento. Suas fotos continuam iguais e o resto funciona normalmente.";
 /** Chave recusada, cobrança ou cota do gerador: tentar de novo não resolve. */
+/**
+ * Trocar fundo e gerar arte estão ligados? IMAGEM_GERADA=off desliga de vez (ex.: faturamento do Google
+ * parado); as telas escondem as opções em vez de deixar a pessoa tentar e falhar. Luz e cor não dependem disso.
+ */
+export const imagemGeradaNoAr = (): boolean => process.env.IMAGEM_GERADA !== "off" && hasGemini();
+
 const foraDoAr = (error: unknown) => /não foi aceita|HTTP (402|404|429)/i.test((error as Error).message);
 
 /**
@@ -351,7 +357,7 @@ export async function createAiImage(ctx: ActionCtx, input: AiImageInput): Promis
   const apiKey = geminiKey() ?? "";
   const fundo = input.mode === "melhorar" ? corta((input.fundo ?? "").trim(), 200) : "";
   const generative = input.mode === "arte" || Boolean(fundo);
-  if (generative && (!apiKey || !hasGemini())) throw new ConvexError(FORA_DO_AR);
+  if (generative && (!apiKey || !imagemGeradaNoAr())) throw new ConvexError(FORA_DO_AR);
   const prep = await ctx.runQuery(internal.imageAi.prepare, {
     businessId: input.businessId,
     userId: input.userId,
@@ -588,6 +594,6 @@ export const quota = tenantQuery({
   handler: async (ctx, { businessId }) => {
     const limit = dailyImageLimit(Boolean(ctx.tenant.business.isDemo));
     const used = await generatedToday(ctx, businessId);
-    return { used, limit, left: Math.max(0, limit - used), units: IMAGE_AI_UNITS, cost: costText() };
+    return { used, limit, left: Math.max(0, limit - used), units: IMAGE_AI_UNITS, cost: costText(), noAr: imagemGeradaNoAr() };
   },
 });

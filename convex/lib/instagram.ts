@@ -166,13 +166,20 @@ export function aggregateMedia(media: MediaStat[]): {
   return { byFormat, byHour, topMedia };
 }
 
+/** Quanto um horário precisa render acima da média da página para ser chamado de "melhor". */
+export const HOUR_LIFT_MIN = 1.2;
+
 /**
- * Horários que o perfil REAL mostrou funcionar (para o bestSlot): só horas com amostra mínima,
- * dentro de um intervalo razoável para comércio local (8h–23h), as 2 melhores por interação média.
+ * Horários que o perfil REAL mostrou funcionar (para o bestSlot e o motivo do post): só horas com
+ * amostra mínima, dentro de 8h–23h e pelo menos 20% acima da média da página, as 2 melhores.
+ * Sem hora que se destaque, devolve vazio e vale a tabela do nicho (nada de "melhor" no empate).
  */
 export function preferredHours(byHour: HourStat[] | undefined, minCount = 3): number[] {
-  return (byHour ?? [])
-    .filter((h) => h.count >= minCount && h.hour >= 8 && h.hour <= 23)
+  const all = byHour ?? [];
+  const total = all.reduce((n, h) => n + h.count, 0);
+  const pageAvg = total ? all.reduce((n, h) => n + h.avgInteractions * h.count, 0) / total : 0;
+  return all
+    .filter((h) => h.count >= minCount && h.hour >= 8 && h.hour <= 23 && h.avgInteractions >= pageAvg * HOUR_LIFT_MIN)
     .sort((a, b) => b.avgInteractions - a.avgInteractions)
     .slice(0, 2)
     .map((h) => h.hour);

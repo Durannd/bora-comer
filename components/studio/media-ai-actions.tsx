@@ -35,11 +35,17 @@ function Quota({ businessId }: { businessId: Id<"businesses"> }) {
   );
 }
 
+/** Trocar fundo e gerar arte estão no ar? Enquanto não se sabe, a opção fica escondida (não aparece e some). */
+export function useImagemNoAr(businessId: Id<"businesses">): boolean {
+  return useQuery(api.imageAi.quota, { businessId })?.noAr === true;
+}
+
 /** "Gerar arte de fundo" (cabeçalho da biblioteca): arte de contexto com a identidade da casa, sem produto. */
 export function ArtGenerateButton({ businessId, className }: { businessId: Id<"businesses">; className?: string }) {
   const can = useCan("conteudo_criar");
+  const noAr = useImagemNoAr(businessId);
   const [open, setOpen] = useState(false);
-  if (!can) return null;
+  if (!can || !noAr) return null;
   return (
     <>
       <Button variant="outline" className={cn("max-md:min-h-11", className)} onClick={() => setOpen(true)}>
@@ -166,6 +172,7 @@ export function SlideAiSwap({
   const [busy, setBusy] = useState(false);
   const { falha, falhou, limpar } = useFalha();
   const [art, setArt] = useState(false);
+  const arteNoAr = useImagemNoAr(businessId);
   if (!can) return null;
   const current = media?.find((m) => m._id === mediaId);
   const sourceId = current?.derivation === "melhorada_ia" ? current.sourceMediaId : current?._id;
@@ -192,7 +199,9 @@ export function SlideAiSwap({
 
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-2">
-      <p className="text-muted-foreground w-full text-xs">Melhorar a foto (sem IA) ou arte de fundo com IA (o produto nunca é inventado):</p>
+      <p className="text-muted-foreground w-full text-xs">
+        {arteNoAr ? "Melhorar a foto (sem IA) ou arte de fundo com IA (o produto nunca é inventado):" : "Melhorar a luz e as cores da foto:"}
+      </p>
       {canEnhance && (
         <Button size="sm" variant="outline" className="max-md:min-h-11" onClick={() => void improve()} disabled={busy}>
           {busy ? <Loader2 className="animate-spin" /> : <Wand2 />}{" "}
@@ -200,9 +209,11 @@ export function SlideAiSwap({
           {current && isPoorPhoto(current) && !busy && <span className="text-amber-700 dark:text-amber-400"> (recomendado)</span>}
         </Button>
       )}
-      <Button size="sm" variant="outline" className="max-md:min-h-11" onClick={() => setArt(true)} disabled={busy}>
-        <Palette /> Arte de fundo
-      </Button>
+      {arteNoAr && (
+        <Button size="sm" variant="outline" className="max-md:min-h-11" onClick={() => setArt(true)} disabled={busy}>
+          <Palette /> Arte de fundo
+        </Button>
+      )}
       <AvisoDeErro falha={falha} assunto="melhorar uma foto" guardado="A sua foto continua igual." className="w-full" />
       {art && (
         <ArtDialog

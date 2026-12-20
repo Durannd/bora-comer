@@ -19,7 +19,7 @@ const MIN = 60000;
 type Botao = { text: string; callback_data?: string };
 
 function mundo() {
-  const state = { visto: "uma caixa fechada", resposta: "Certo." };
+  const state = { visto: "uma caixa fechada", resposta: "Certo.", ouvido: "", baixando: null as (() => Promise<void>) | null };
   const tg: Array<{ method: string; body: Record<string, unknown>; id: number }> = [];
   const chat: string[] = [];
   vi.stubGlobal(
@@ -30,6 +30,7 @@ function mundo() {
         const raw = String(init?.body ?? "{}");
         const body = JSON.parse(raw);
         if (body.tools) chat.push(raw);
+        if (raw.includes("\"audio/ogg\"")) return Response.json({ candidates: [{ content: { role: "model", parts: [{ text: JSON.stringify({ texto: state.ouvido }) }] }, finishReason: "STOP" }] });
         const dados = { description: state.visto, tags: [], dishes: [], shots: [], quality: 0.9, issues: [], scenes: [] };
         const payload = { candidates: [{ content: { role: "model", parts: [{ text: body.tools ? state.resposta : JSON.stringify(dados) }] }, finishReason: "STOP" }] };
         return url.includes(":streamGenerateContent")
@@ -37,6 +38,7 @@ function mundo() {
           : Response.json(payload);
       }
       const arquivo = /\/file\/bot[^/]+\/photos\/(.+)\.jpg$/.exec(url);
+      if (arquivo && state.baixando) await state.baixando();
       if (arquivo) return new Response(new TextEncoder().encode(`conteudo ${arquivo[1]}`), { headers: { "content-type": "image/jpeg" } });
       const m = /^https:\/\/api\.telegram\.org\/bot([^/]+)\/(\w+)$/.exec(url);
       if (!m) return Response.json({ ok: false }, { status: 404 });
@@ -372,6 +374,72 @@ describe("2: fotos", () => {
     await manda(t, foto("i2", { caption: "é do sweet" }));
     expect(w.said().at(-1)).toBe("Você não pode mandar fotos para <b>Sweet Premium Empório</b>. Peça ao dono do negócio.");
     expect(await midias(t, ids.sweet)).toEqual([]);
+  });
+});
+
+describe("corridas", () => {
+  it("'essas são do sweet' logo atrás do álbum vale para o álbum, sem passar pelo negócio errado", async () => {
+    const { t, ids, dono } = await setup();
+    const w = mundo();
+    await assunto(t, ids.tina, dono);
+    const album = { media_group_id: "k1" };
+    await manda(t, foto("k1", album), foto("k2", album), diz("essas são do sweet"));
+    expect(await midias(t, ids.sweet)).toHaveLength(2);
+    expect(await midias(t, ids.tina)).toEqual([]);
+    expect(w.perguntas()).toEqual([]);
+  });
+
+  it("corrigiu enquanto a foto ainda baixava: ela já entra no negócio certo", async () => {
+    const { t, ids, dono } = await setup();
+    const w = mundo();
+    await assunto(t, ids.tina, dono);
+    w.state.baixando = async () => {
+      w.state.baixando = null;
+      const [, loteId, chave] = w.botao("Sweet Premium Empório").data.split(":");
+      const out = await t.mutation(internal.qualNegocio.responder, { provider: "telegram", address: String(DONO), loteId, chave });
+      expect(out.msgs[0]).toMatchObject({ text: "Pronto, passei o arquivo para *Sweet Premium Empório*." });
+    };
+    await manda(t, foto("m1"));
+    expect(await midias(t, ids.tina)).toEqual([]);
+    expect(await midias(t, ids.sweet)).toHaveLength(1);
+  });
+
+  it("texto que cruzou com a pergunta espera junto; mais tarde, sem resposta, a pergunta se repete", async () => {
+    const { t, ids } = await setup();
+    const w = mundo();
+    await manda(t, diz("faz um post"));
+    await manda(t, diz("de dia dos pais"));
+    expect(w.perguntas()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(MIN);
+    await manda(t, diz("com desconto não"));
+    expect(w.perguntas()).toHaveLength(2);
+    await manda(t, toca(w.botao("Tina Pizzaria")));
+    const ditos = (await pedidos(t, ids.tina)).join("\n");
+    for (const x of ["faz um post", "de dia dos pais", "com desconto não"]) expect(ditos).toContain(x);
+    expect(await pedidos(t, ids.sweet)).toEqual([]);
+  });
+});
+
+describe("áudio", () => {
+  it("transcreve e depois decide, como no texto", async () => {
+    const { t, ids, dono } = await setup();
+    const w = mundo();
+    w.state.ouvido = "faz um post do sweet";
+    await assunto(t, ids.tina, dono);
+    await manda(t, { update_id: ++seq, message: { ...base(DONO), voice: { file_id: "voz", file_unique_id: "v", duration: 3, mime_type: "audio/ogg", file_size: 20 } } });
+    expect(await pedidos(t, ids.sweet)).toEqual(["faz um post do sweet"]);
+    expect(await pedidos(t, ids.tina)).toEqual([]);
+  });
+
+  it("áudio em dúvida espera a resposta com o que foi dito, sem transcrever de novo", async () => {
+    const { t, ids } = await setup();
+    const w = mundo();
+    w.state.ouvido = "faz um post";
+    await manda(t, { update_id: ++seq, message: { ...base(DONO), voice: { file_id: "voz", file_unique_id: "v", duration: 3, mime_type: "audio/ogg", file_size: 20 } } });
+    expect(w.perguntas()).toHaveLength(1);
+    w.state.ouvido = "outra coisa";
+    await manda(t, toca(w.botao("Tina Pizzaria")));
+    expect(await pedidos(t, ids.tina)).toEqual(["faz um post"]);
   });
 });
 

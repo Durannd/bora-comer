@@ -263,6 +263,26 @@ describe("whatsapp · identidade", () => {
   });
 });
 
+describe("whatsapp · mais de um negócio", () => {
+  it("fotos em dúvida: uma pergunta com até 3 botões curtos; a escolha guarda todas no negócio certo", async () => {
+    const { t, ids } = await setup();
+    const { sent } = mockGraph();
+    for (let i = 0; i < 2; i++) await post(t, webhookBody(MULTI_PHONE, { type: "image", image: { id: "MEDIA1", mime_type: "image/jpeg" } }));
+    await drain(t);
+    const perguntas = sent.filter((s) => s.type === "interactive");
+    expect(perguntas).toHaveLength(1);
+    expect(perguntas[0].body).toBe("De qual negócio são essas fotos?");
+    expect(await t.run((ctx) => ctx.db.query("media").collect())).toEqual([]);
+    for (const id of perguntas[0].ids) expect(id.length).toBeLessThanOrEqual(64);
+    // A ordem é a dos nomes: Burger Real, Pizza Outra.
+    await post(t, webhookBody(MULTI_PHONE, { type: "interactive", interactive: { type: "button_reply", button_reply: { id: perguntas[0].ids[1], title: "Pizza Outra" } } }));
+    await drain(t);
+    const media = await t.run((ctx) => ctx.db.query("media").collect());
+    // A mesma imagem duas vezes: guardada uma vez só, como sempre.
+    expect(media.map((m) => m.businessId)).toEqual([ids.other]);
+  });
+});
+
 describe("whatsapp · copiloto", () => {
   it("texto vira mensagem numa conversa whatsapp, agenda o respond e a resposta volta pelo WhatsApp", async () => {
     const { t, ids } = await setup();

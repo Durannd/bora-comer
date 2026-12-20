@@ -98,6 +98,8 @@ export async function routineFor(ctx: MutationCtx, b: Doc<"businesses">, photoId
     .order("desc")
     .first();
   const question = run?.prompts.find((p) => p.intent !== "marca" && p.samples.length > 0 && p.samples.every((x) => !x.mentioned))?.prompt;
+  // Com a página medida, o post de resposta alterna com um livre: a Nina escolhe o assunto pelo que rendeu (ou testa um).
+  const livre = made > 0 && Boolean(social?.conteudo) && posts.find((p) => p.status !== "rejeitado" && !p.trendId)?.sourceRef?.kind === "vera";
   const trend = (
     await ctx.db
       .query("trends")
@@ -109,7 +111,7 @@ export async function routineFor(ctx: MutationCtx, b: Doc<"businesses">, photoId
   await ctx.scheduler.runAfter(0, internal.routine.run, {
     businessId: b._id,
     week,
-    ...(photoId ? { mediaId: photoId } : made === 0 && trend ? { trendId: trend._id } : question ? { question } : trend ? { trendId: trend._id } : {}),
+    ...(photoId ? { mediaId: photoId } : made === 0 && trend ? { trendId: trend._id } : livre ? {} : question ? { question } : trend ? { trendId: trend._id } : {}),
   });
   return step;
 }

@@ -233,6 +233,33 @@ describe("quando preparar (puro)", () => {
 });
 
 describe("rotina de dois posts por semana", () => {
+  it("com a página medida, o post de resposta alterna com um que sai do que rendeu nela", async () => {
+    const pedido = async (medida: boolean) => {
+      const { t, ids } = await setup();
+      mockWorld();
+      vi.setSystemTime(FRIDAY);
+      await t.run(async (ctx) => {
+        const now = Date.now();
+        const samples = [{ mentioned: false, position: 0, restaurants: [], domains: [], excerpt: "" }];
+        await ctx.db.insert("visibilityRuns", { businessId: ids.business, engine: "x", status: "pronto", samplesPerPrompt: 1, prompts: [{ prompt: "Onde comprar bolsa?", intent: "descoberta", samples }], createdAt: now });
+        const nada = { count: 0, avgReach: 0, avgInteractions: 0 };
+        await ctx.db.insert("socialSnapshots", {
+          businessId: ids.business, at: now, followers: 0, reach: 0, engaged: 0, interactions: 0, accountInsightsOk: false, mediaAnalyzed: 0,
+          byFormat: { reel: nada, carrossel: nada, foto: nada }, byHour: [], topMedia: [], ...(medida ? { conteudo: { assuntos: ["bolsa"], posts: [] } } : {}),
+        });
+        await ctx.db.patch(ids.business, { postRoutine: { week: routineWeek(FRIDAY), made: 1 } });
+      });
+      await addPost(t, ids, { status: "publicado", sourceRef: { kind: "vera", question: "Onde comprar bolsa?" } });
+      await t.mutation(internal.routine.tick, {});
+      const agendados = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+      return agendados.find((f) => f.name.includes("routine"))?.args[0] as { question?: string } | undefined;
+    };
+    expect((await pedido(false))?.question).toBe("Onde comprar bolsa?");
+    const livre = await pedido(true);
+    expect(livre).toBeDefined();
+    expect(livre?.question).toBeUndefined();
+  });
+
   it("cria um na terça e um na sexta, manda cada um uma vez com [Pode] e [Quero mudar], e nada é publicado", async () => {
     const { t, ids } = await setup();
     const w = mockWorld();

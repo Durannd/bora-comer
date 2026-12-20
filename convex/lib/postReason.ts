@@ -2,6 +2,8 @@
 // (posts.rationaleData.dado, texto exato de um fato de lib/dossie). Sem dado, ou dado que não dá para dizer
 // de forma simples: sem linha. Puro.
 
+import { diaDe, periodoDe } from "./conteudo";
+
 const KIND: Record<string, string> = { reel: "vídeos", carrossel: "posts com várias fotos", foto: "posts de foto" };
 
 export function plainReason(post: { format: string; scheduledFor: number; rationaleData?: { dado: string } }): string | null {
@@ -12,6 +14,17 @@ export function plainReason(post: { format: string; scheduledFor: number; ration
     if (format[1].toLowerCase() !== post.format) return null;
     return `Seus ${KIND[post.format]} costumam ${format[2] === "alcance" ? "ser mais vistos" : "receber mais curtidas e comentários"}.`;
   }
+  const achado = /^posts (.+) tiveram (.+)x as curtidas e comentários de um post comum da página \((\d+) posts\)$/.exec(dado);
+  if (achado) {
+    const [, quais, vezes, n] = achado;
+    // A pessoa pode ter mudado o dia ou a hora depois.
+    const quando = /^publicados (.+)$/.exec(quais)?.[1];
+    if (quando && quando !== diaDe(post.scheduledFor) && quando !== periodoDe(post.scheduledFor)) return null;
+    const quanto = Number(vezes.replace(",", ".")) < 2 ? "mais curtidas e comentários que" : `${vezes} vezes as curtidas e comentários de`;
+    return `Seus posts ${quais} costumam receber ${quanto} um post comum seu (${n} posts).`;
+  }
+  const teste = /^ainda não dá para saber se (.+) agrada na sua página/.exec(dado);
+  if (teste) return `Você tem poucos posts sobre ${teste[1]}. Este é um teste para ver se o seu público gosta.`;
   const hours = /mais curtidas e comentários às (.+)$/.exec(dado);
   if (hours) {
     const hour = new Date(post.scheduledFor - 3 * 3600000).getUTCHours();

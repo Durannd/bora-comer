@@ -4,7 +4,11 @@
 
 export type Formato = "reel" | "carrossel" | "foto";
 import { plural } from "../../lib/plural";
+import { achadoTexto, analisarConteudo, combina, type Analise, type Caracteristica, type Conteudo, type PostMedido } from "./conteudo";
+import { ratioLabel } from "./ratio";
 import { trendExpired } from "./trendJudge";
+
+export { ratioLabel };
 type FormatStat = { count: number; avgReach: number; avgInteractions: number };
 
 export type DossieInput = {
@@ -19,6 +23,8 @@ export type DossieInput = {
     byFormat: Record<Formato, FormatStat>;
     byHour: Array<{ hour: number; avgInteractions: number; count: number }>;
     topMedia: Array<{ caption: string; format: Formato; reach: number; interactions: number }>;
+    /** Post a post, com características. Sem ele (leitura antiga), vale a média por formato e hora. */
+    conteudo?: Conteudo;
   } | null;
   /** Seguidores em snapshots anteriores (qualquer ordem). */
   followersHistory?: Array<{ at: number; followers: number }>;
@@ -60,7 +66,15 @@ export type DossieInput = {
   links: Array<{ label: string; origin: string; clicks30d: number }>;
 };
 
-export type Fato = { texto: string; meta: Meta; fonte: "instagram" | "vera" | "concorrentes" | "avaliacoes" | "tendencias" | "benchmarks" | "links" };
+export type Fato = {
+  texto: string;
+  meta: Meta;
+  fonte: "instagram" | "vera" | "concorrentes" | "avaliacoes" | "tendencias" | "benchmarks" | "links";
+  /** O que o post precisa ter para este fato ser o motivo dele. */
+  sobre?: Caracteristica;
+  /** Assunto que rende menos: orienta a escolha, nunca é o motivo de um post. */
+  evitar?: boolean;
+};
 export type Meta = "alcance" | "engajamento" | "seguidores" | "cliques_whatsapp" | "visibilidade_ia" | "reputacao" | "frequencia";
 
 export type Dossie = {
@@ -73,6 +87,7 @@ export type Dossie = {
     melhoresHoras: number[];
     /** false: token sem permissão de insights — alcance desconhecido (não zero); interações são curtidas + comentários reais. */
     insightsOk?: boolean;
+    analise?: Analise;
   } | null;
   visibilidade: {
     score: number | null;
@@ -141,9 +156,6 @@ export const THEME_LABEL: Record<string, string> = {
 const themeLabel = (t: string) => THEME_LABEL[t] ?? t.replace(/_/g, " ");
 const INTENT_LABEL: Record<string, string> = { descoberta: "onde comer", prato: "prato", atributo: "atributo", marca: "marca" };
 
-/** "2,1" no padrão brasileiro. */
-// Razão absurda (base minúscula: "106,0x o alcance de foto") vira "mais de 10".
-export const ratioLabel = (n: number) => (n >= 10 ? "mais de 10" : n.toFixed(1).replace(".", ","));
 /** QA2 P-04: a razão de alcance/engajamento entre formatos, igual em todo lugar ("2,1x", "mais de 10x"). */
 export const formatRatioText = (n: number) => `${ratioLabel(n)}x`;
 /**
@@ -216,7 +228,8 @@ export function buildDossie(input: DossieInput): Dossie {
       .map((f) => ({ format: f, ...s.byFormat[f] }))
       .filter((f) => f.count > 0)
       .map((f) => ({ format: f.format, count: f.count, avgReach: Math.round(f.avgReach), avgInteractions: Math.round(f.avgInteractions) }));
-    const melhorFormato = compareFormats(s.byFormat, "alcance") ?? compareFormats(s.byFormat, "engajamento");
+    const analise = s.conteudo ? analisarConteudo(s.conteudo, s.at) : undefined;
+    const melhorFormato = analise ? analise.melhorFormato : (compareFormats(s.byFormat, "alcance") ?? compareFormats(s.byFormat, "engajamento"));
     const older = (input.followersHistory ?? []).filter((h) => h.at < s.at - 5 * DAY).sort((a, b) => b.at - a.at)[0];
     const followersDelta = older ? s.followers - older.followers : null;
     const melhoresHoras = [...s.byHour]
@@ -232,14 +245,24 @@ export function buildDossie(input: DossieInput): Dossie {
       topPosts: s.topMedia.slice(0, 3).map((m) => ({ caption: m.caption.slice(0, 80), format: m.format, reach: m.reach })),
       melhoresHoras,
       insightsOk: s.accountInsightsOk,
+      ...(analise ? { analise } : {}),
     };
     if (melhorFormato)
       fatos.push({
-        texto: `${FORMAT_LABEL[melhorFormato.format]} tem ${formatRatioText(melhorFormato.ratio)} o ${melhorFormato.metric} de ${FORMAT_LABEL[melhorFormato.vs]} na sua página`,
+        texto: `${FORMAT_LABEL[melhorFormato.format]} tem ${formatRatioText(melhorFormato.ratio)} o ${melhorFormato.metric} de ${FORMAT_LABEL[melhorFormato.vs]} na sua página${analise?.melhorFormato ? ` (${analise.melhorFormato.posts} posts contra ${analise.melhorFormato.postsVs})` : ""}`,
         meta: melhorFormato.metric === "alcance" ? "alcance" : "engajamento",
         fonte: "instagram",
+        sobre: { dimensao: "formato", valor: melhorFormato.format },
       });
-    if (melhoresHoras.length)
+    for (const a of analise?.achados ?? [])
+      fatos.push({
+        texto: achadoTexto(a),
+        meta: "engajamento",
+        fonte: "instagram",
+        sobre: { dimensao: a.dimensao, valor: a.valor },
+        ...(a.razao < 1 ? { evitar: true } : {}),
+      });
+    if (!analise && melhoresHoras.length)
       fatos.push({ texto: `seus posts recebem mais curtidas e comentários às ${melhoresHoras.map((h) => `${h}h`).join(" e ")}`, meta: "engajamento", fonte: "instagram" });
     if (followersDelta !== null && followersDelta !== 0)
       fatos.push({
@@ -378,6 +401,19 @@ export function buildDossie(input: DossieInput): Dossie {
   return { instagram, visibilidade, concorrentes, avaliacoes, tendencias, benchmarks, links: { clicks30d, top }, fatos };
 }
 
+function analiseLinhas(a: Analise): string[] {
+  const posts = (ps: Analise["destaques"]) => ps.map((p) => `"${p.texto.slice(0, 40)}" (${p.tracos}): ${formatRatioText(p.razao)}`).join(" | ");
+  const testar = a.poucoTestados.slice(0, 4).map((t) => `${t.nome} (${t.posts})`).join(", ");
+  const out: string[] = [];
+  if (a.basta) {
+    out.push(`POST COMUM DA PÁGINA: ${Math.round(a.comum)} curtidas+comentários (o do meio entre ${plural(a.medidos, "post", "posts")}). Os que mais receberam, em vezes o post comum: ${posts(a.destaques)}`);
+    if (a.ultimosDoRavi.length) out.push(`RESULTADO DOS ÚLTIMOS POSTS QUE VOCÊ FEZ: ${posts(a.ultimosDoRavi)}`);
+    if (!a.achados.length) out.push("AINDA NÃO DÁ PARA SABER qual assunto, dia ou jeito rende mais aqui: nenhuma diferença clara entre os posts. Varie de propósito.");
+  } else out.push(`AINDA NÃO DÁ PARA SABER o que rende nesta página (${plural(a.medidos, "post medido", "posts medidos")}, pouca coisa para comparar). Não afirme o que funciona; varie assunto e formato de propósito.`);
+  if (testar) out.push(`ASSUNTOS POUCO TESTADOS (posts até agora): ${testar}`);
+  return out;
+}
+
 /** Texto curto para prompt (≤ ~2.500 caracteres): fatos numerados primeiro, depois o resto. */
 export function dossieToPrompt(d: Dossie, max = 2500): string {
   const lines: string[] = [];
@@ -387,14 +423,20 @@ export function dossieToPrompt(d: Dossie, max = 2500): string {
   }
   if (d.instagram) {
     const ig = d.instagram;
-    const noReach = ig.insightsOk === false;
-    const fmt = ig.formatos
+    const a = ig.analise;
+    const noReach = a ? a.formatos.every((f) => f.alcance === null) : ig.insightsOk === false;
+    const fmt = a
+      ? a.formatos
+          .map((f) => `${FORMAT_LABEL[f.format]} ${plural(f.posts, "post", "posts")}, o do meio com ${Math.round(f.reacoes)} curtidas+comentários${f.alcance === null ? "" : ` e alcance ${Math.round(f.alcance)}`}`)
+          .join("; ")
+      : ig.formatos
       .map((f) => `${FORMAT_LABEL[f.format]} ${plural(f.count, "post", "posts")}, ${noReach ? `${f.avgInteractions} curtidas+comentários em média` : `alcance médio ${f.avgReach}`}`)
       .join("; ");
     lines.push(
       `INSTAGRAM: ${ig.followers} seguidores${ig.followersDelta !== null ? ` (${ig.followersDelta >= 0 ? "+" : ""}${ig.followersDelta})` : ""}. ${fmt}.${noReach ? " (alcance indisponível: token sem permissão de insights; não cite alcance)" : ""}`,
     );
-    if (ig.topPosts.length && !noReach)
+    if (a) lines.push(...analiseLinhas(a));
+    else if (ig.topPosts.length && !noReach)
       lines.push(`Top posts: ${ig.topPosts.map((p) => `${FORMAT_LABEL[p.format]} "${p.caption.slice(0, 50)}" (${p.reach})`).join(" | ")}`);
   }
   if (d.visibilidade?.perguntasSemMarca.length)
@@ -432,10 +474,14 @@ export function dossieToPrompt(d: Dossie, max = 2500): string {
   return out.trimEnd();
 }
 
-/** Fato escolhido pelo modelo (índice), com limite; fora da lista cai no primeiro da meta pedida ou no primeiro. */
-export function pickFato(d: Pick<Dossie, "fatos">, index: number | undefined, prefer?: Fato["fonte"]): Fato | null {
-  if (typeof index === "number" && Number.isInteger(index) && d.fatos[index]) return d.fatos[index];
-  return (prefer && d.fatos.find((f) => f.fonte === prefer)) || d.fatos[0] || null;
+/**
+ * Fato escolhido pelo modelo (índice), com limite; fora da lista cai no primeiro da meta pedida ou no primeiro.
+ * Com `post`, um fato sobre uma característica que o post não tem ("posts de brownie…" num post de bolo) não serve.
+ */
+export function pickFato(d: Pick<Dossie, "fatos">, index: number | undefined, prefer?: Fato["fonte"], post?: PostMedido): Fato | null {
+  const serve = (f: Fato | undefined) => Boolean(f && !f.evitar && (!post || !f.sobre || combina(f.sobre, post)));
+  if (typeof index === "number" && Number.isInteger(index) && serve(d.fatos[index])) return d.fatos[index];
+  return (prefer && d.fatos.find((f) => f.fonte === prefer && serve(f))) || d.fatos.find(serve) || null;
 }
 
 // Referência interna a um ou mais fatos numerados: "[5]", "[0, 1]", "[2] e [3]".

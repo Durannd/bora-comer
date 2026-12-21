@@ -946,6 +946,29 @@ export async function applyVideoRender(ctx: MutationCtx, post: Doc<"posts">, sto
   return url;
 }
 
+/**
+ * Render em andamento (Shotstack ou o servidor): o Reel espera o MP4 (até ~10 min) e o feed aprovado fora do
+ * site espera os JPEGs (A10).
+ */
+function esperaRender(post: Doc<"posts">): boolean {
+  const andando = renderInFlight(post.serverRender, Date.now());
+  const reel = post.format === "reel" && post.render.status !== "pronto" && andando;
+  const slides = feedImagesMissing(post) && post.serverRender?.kind === "slides" && andando;
+  return post.render.status === "renderizando" || reel || slides;
+}
+
+/** Devolve o post à fila e guarda o disparo, que o fim do render adianta (render.ts). O minuto é só garantia. */
+export const aguardarRender = internalMutation({
+  args: { postId: v.id("posts"), manual: v.optional(v.boolean()), expectedAt: v.optional(v.number()) },
+  handler: async (ctx, retry) => {
+    const post = await ctx.db.get(retry.postId);
+    if (!post || post.status !== "publicando") return;
+    // O render pode ter acabado entre a leitura e esta gravação: aí segue já.
+    const publishRetryId = await ctx.scheduler.runAfter(esperaRender(post) ? 60_000 : 0, internal.posts.publish, retry);
+    await ctx.db.patch(retry.postId, { status: "agendado", publishRetryId });
+  },
+});
+
 /** Claim atômico: só uma execução de publish passa de "agendado" para "publicando". */
 export const claimPublish = internalMutation({
   args: { postId: v.id("posts"), manual: v.optional(v.boolean()), expectedAt: v.optional(v.number()) },
@@ -1296,15 +1319,7 @@ export const publish = internalAction({
     if (!(await ctx.runMutation(internal.posts.claimPublish, { postId, manual, expectedAt }))) return;
     // Nova tentativa: o mesmo pedido (manual ou não) para o mesmo horário.
     const retry = { postId, manual, expectedAt: expectedAt ?? post.scheduledFor };
-    // Com render externo em andamento (Shotstack ou o MP4 do servidor, L20), espera o vídeo ficar pronto (até ~10 min).
-    const reelPending = post.format === "reel" && post.render.status !== "pronto" && renderInFlight(post.serverRender, Date.now());
-    // A10: idem para os JPEGs do feed gerados no servidor depois de aprovar fora do site.
-    const slidesPending = feedImagesMissing(post) && post.serverRender?.kind === "slides" && renderInFlight(post.serverRender, Date.now());
-    if (post.render.status === "renderizando" || reelPending || slidesPending) {
-      await ctx.runMutation(internal.posts.patchInternal, { postId, status: "agendado" });
-      await ctx.scheduler.runAfter(60000, internal.posts.publish, retry);
-      return;
-    }
+    if (esperaRender(post)) return void (await ctx.runMutation(internal.posts.aguardarRender, retry));
     const runId = await ctx.runMutation(internal.runs.start, {
       businessId: post.businessId,
       agent: "maya",
@@ -1417,7 +1432,7 @@ export const publish = internalAction({
       const caption = captionWithTags(post.caption, post.hashtags);
       const user = encodeURIComponent(pub.igUserId);
       const waitFor = (id: string) =>
-        plan.kind === "reel" ? waitContainer(base, id, pub.token, 20, 6000) : waitContainer(base, id, pub.token, 10, 3000);
+        plan.kind === "reel" ? waitContainer(base, id, pub.token, 40, 3000) : waitContainer(base, id, pub.token, 10, 3000);
       const keyOf = () => `${publishContentKey(caption, plan)}${audioConfig && track ? `:${track.audioId}` : ""}`;
       let contentKey = keyOf();
       const viaArg = via === "facebook" ? { via: "facebook" as const } : {};

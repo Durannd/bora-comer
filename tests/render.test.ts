@@ -116,6 +116,27 @@ describe("render no servidor", () => {
     });
   });
 
+  it("publicação que esperava o vídeo sai assim que ele fica pronto, num disparo só", async () => {
+    const { t, ids } = await setup("reel");
+    const agora = Date.now();
+    await t.run((ctx) =>
+      ctx.db.patch(ids.post, { status: "publicando", serverRender: { kind: "reel", status: "renderizando", attempts: 1, startedAt: agora } }),
+    );
+    const pedido = { postId: ids.post, manual: true, expectedAt: agora };
+    await t.mutation(internal.posts.aguardarRender, pedido);
+    const pendentes = () =>
+      t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((f) => f.state.kind === "pending" && f.name.includes("publish")));
+    expect((await pendentes())[0].scheduledTime).toBeGreaterThanOrEqual(agora + 60_000);
+
+    const storageId = await t.run((ctx) => ctx.storage.store(new Blob(["mp4"], { type: "video/mp4" })));
+    await t.mutation(internal.render.finishReel, { postId: ids.post, storageId });
+    const depois = await pendentes();
+    expect(depois).toHaveLength(1);
+    expect(depois[0].args).toEqual([pedido]);
+    expect(depois[0].scheduledTime).toBeLessThan(agora + 1_000);
+    expect((await postOf(t, ids.post)).publishRetryId).toBeUndefined();
+  });
+
   it("Reel sem nenhuma mídia com endereço público: vai para erro (com 1 retentativa), sem chamar o render", async () => {
     const calls = mockFetch(() => Response.json({ ok: true }));
     const { t, ids } = await setup("reel");

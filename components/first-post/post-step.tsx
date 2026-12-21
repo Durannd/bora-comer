@@ -28,6 +28,8 @@ type View = "ver" | "postar" | "dia" | "postando" | "agendado" | "guardar" | "gu
 
 /** O Instagram costuma responder em segundos; passou disto, a tela libera a pessoa. */
 const POSTING_LIMIT_S = 150;
+/** O Reel ainda é montado depois do toque. */
+const POSTING_REEL_LIMIT_S = 420;
 
 type Props = {
   business: Doc<"businesses">;
@@ -357,9 +359,9 @@ function Posting({ a, simulado, onDone, onOutro, onKeep, onBack }: { a: PostActi
       </StepShell>
     );
   }
-  if (seconds >= POSTING_LIMIT_S || post.publishBlock) {
+  if (seconds >= (post.format === "reel" ? POSTING_REEL_LIMIT_S : POSTING_LIMIT_S) || post.publishBlock) {
     return (
-      <StepShell key="demora" title="O Instagram está demorando">
+      <StepShell key="demora" title="Está demorando mais que o normal">
         <p>Eu continuo tentando. Pode fechar esta tela e olhar daqui a pouco em Posts.</p>
         <BigButton onClick={onDone}>Ver meus posts</BigButton>
       </StepShell>
@@ -367,9 +369,19 @@ function Posting({ a, simulado, onDone, onOutro, onKeep, onBack }: { a: PostActi
   }
   return (
     <StepShell key="postando" title="Estou postando no seu Instagram">
-      <Waiting>{post.format === "reel" ? "Estou terminando o vídeo. Leva uns minutos, e você já pode fechar esta tela." : "Leva um minutinho."}</Waiting>
+      <Waiting>{etapaDoEnvio(post)}</Waiting>
+      <p>Pode fechar esta tela. Eu termino sozinho.</p>
+      <SecondButton onClick={onDone}>Ver meus posts</SecondButton>
     </StepShell>
   );
+}
+
+/** O que está acontecendo agora: o vídeo é montado antes de ir para o Instagram. */
+function etapaDoEnvio(post: PostRow): string {
+  if (post.format !== "reel") return "Leva um minutinho.";
+  if (post.render.status === "pronto") return "Vídeo pronto. Enviando para o Instagram.";
+  const feito = Math.round((post.serverRender?.progress ?? 0) * 100);
+  return feito > 0 ? `Montando o vídeo: ${feito}%` : "Montando o vídeo.";
 }
 
 const withTimeout = <T,>(task: Promise<T>, ms: number) =>

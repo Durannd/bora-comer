@@ -245,6 +245,8 @@ export type ServerRender = {
 
 export const MAX_ATTEMPTS = 2;
 export const POLL_INTERVAL_MS = 10_000;
+/** Perto do fim consulta mais vezes: o dono está esperando o vídeo sair. */
+export const pollDelay = (progress = 0) => (progress >= 0.5 ? 4_000 : POLL_INTERVAL_MS);
 /** Teto de espera do Reel (polling) e de uma tentativa travada em "fila"/"renderizando". */
 export const RENDER_TIMEOUT_MS = 10 * 60_000;
 

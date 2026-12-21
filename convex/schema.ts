@@ -625,6 +625,8 @@ export default defineSchema({
     // Personagem/influencer da marca no Reel (convex/lib/reelCharacter): falas da Nina por aparição
     // (gancho, PiP, CTA), áudio TTS opcional e o motivo de aparecer (ou não) neste formato.
     characterScript: v.optional(characterScriptValidator),
+    // Publicação à espera do render: quando ele termina, este disparo é adiantado.
+    publishRetryId: v.optional(v.id("_scheduled_functions")),
     // Render no servidor (convex/render.ts → Remotion no Vercel Sandbox). O resultado cai nos MESMOS
     // campos do render no navegador (render.url do Reel, slideImages do feed); aqui só o andamento.
     serverRender: v.optional(

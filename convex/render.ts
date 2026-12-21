@@ -8,6 +8,7 @@
 // Com notifyUserId, quem pediu recebe a prévia pronta (whatsapp.sendPostPreview) no fim.
 import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
+import type { FunctionArgs } from "convex/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
@@ -20,6 +21,7 @@ import {
   drawableCharacter,
   pollStep,
   POLL_INTERVAL_MS,
+  pollDelay,
   reelInputProps,
   renderEndpoint,
   renderInFlight,
@@ -212,6 +214,17 @@ async function done(ctx: MutationCtx, post: Doc<"posts">) {
   await patchState(ctx, post, { ...state, status: "pronto", progress: 1, error: undefined, finishedAt: Date.now() });
   if (state.notifyUserId) await ctx.scheduler.runAfter(0, internal.messaging.sendPostPreview, previewTarget(post, state));
   await dropLead(ctx, post._id);
+  await adiantarPublicacao(ctx, post);
+}
+
+/** A publicação estava só esperando este render: sai agora, sem aguardar a próxima conferência. */
+async function adiantarPublicacao(ctx: MutationCtx, post: Doc<"posts">) {
+  if (!post.publishRetryId) return;
+  const espera = await ctx.db.system.get(post.publishRetryId);
+  await ctx.db.patch(post._id, { publishRetryId: undefined });
+  if (post.status !== "agendado" || espera?.state.kind !== "pending") return;
+  await ctx.scheduler.cancel(espera._id);
+  await ctx.scheduler.runAfter(0, internal.posts.publish, espera.args[0] as FunctionArgs<typeof internal.posts.publish>);
 }
 
 /** T9: o aviso que veio com o pedido sai uma vez só (um render novo pela tela não o repete). */
@@ -426,7 +439,7 @@ export const pollReel = internalAction({
     if (step === "esperar") {
       if (job.status === "renderizando" && job.progress !== state.progress)
         await ctx.runMutation(internal.render.update, { postId, state: { ...state, progress: job.progress } });
-      await ctx.scheduler.runAfter(POLL_INTERVAL_MS, internal.render.pollReel, { postId, jobId });
+      await ctx.scheduler.runAfter(pollDelay(job.status === "renderizando" ? job.progress : 0), internal.render.pollReel, { postId, jobId });
       return;
     }
     if (step === "falhou" || step === "estourou")

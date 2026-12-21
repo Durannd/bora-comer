@@ -9,6 +9,9 @@ import type { RenderProvider, RenderReply } from "./provider";
 import { CHROMIUM_OPTIONS, JPEG_QUALITY, newStamp, reelEncoding, reelFileName, slideFileName, slideStills } from "./rules";
 import type { ReelRequest, SlidesRequest } from "./schemas";
 
+/** Máximo do plano grátis. O gasto conta por CPU usada: mais núcleos terminam antes pelo mesmo custo. */
+const SANDBOX_VCPUS = 4;
+
 /** Vida máxima do sandbox de um render (Hobby aceita até 45 min). */
 const SANDBOX_TIMEOUT_MS = 15 * 60_000;
 
@@ -46,7 +49,7 @@ async function snapshotId(): Promise<string | null> {
 
 /** Sobe um sandbox a partir do snapshot (Chrome + Remotion + bundle já instalados): segundos. */
 async function restoreSandbox(id: string): Promise<Sandbox> {
-  return Sandbox.create({ source: { type: "snapshot", snapshotId: id }, timeout: SANDBOX_TIMEOUT_MS });
+  return Sandbox.create({ source: { type: "snapshot", snapshotId: id }, timeout: SANDBOX_TIMEOUT_MS, resources: { vcpus: SANDBOX_VCPUS } });
 }
 
 /** Dispara o MP4 (detached): a rota volta logo e o próprio sandbox grava no Blob ao terminar. */
@@ -61,6 +64,8 @@ async function startReel(sandbox: Sandbox, blobToken: string, stamp: string, inp
       vercelBlob: { blobToken, access: "public", blobPath: `renders/${reelFileName(stamp)}` },
       detachedSandboxTimeoutInMilliseconds: SANDBOX_TIMEOUT_MS,
       ...encoding,
+      // O padrão do Remotion usa só metade dos núcleos.
+      concurrency: SANDBOX_VCPUS,
       chromiumOptions: CHROMIUM_OPTIONS,
       licenseKey: remotionLicense(),
     });

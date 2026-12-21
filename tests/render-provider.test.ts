@@ -83,7 +83,7 @@ describe("provedor da Vercel", () => {
     expect(status).toBeUndefined();
     expect(body).toEqual({ id: encodeJobId({ sandboxId: "sbx_1", cmdId: "cmd_1" }), status: "renderizando" });
     expect(decodeJobId((body as { id: string }).id)).toEqual({ sandboxId: "sbx_1", cmdId: "cmd_1" });
-    expect(sandboxApi.create).toHaveBeenCalledWith({ source: { type: "snapshot", snapshotId: "snap_1" }, timeout: 900_000 });
+    expect(sandboxApi.create).toHaveBeenCalledWith({ source: { type: "snapshot", snapshotId: "snap_1" }, timeout: 900_000, resources: { vcpus: 4 } });
     expect(remotion.renderMediaOnVercel).toHaveBeenCalledWith({
       sandbox,
       compositionId: "reel",
@@ -95,6 +95,7 @@ describe("provedor da Vercel", () => {
       audioCodec: "aac",
       videoBitrate: "6000k",
       audioBitrate: "128k",
+      concurrency: 4,
       chromiumOptions: { disableWebSecurity: true },
       licenseKey: "free-license",
     });

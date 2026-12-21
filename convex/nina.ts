@@ -1191,7 +1191,9 @@ export const setCharacterScript = internalMutation({
   handler: async (ctx, { postId, characterScript }) => {
     const post = await ctx.db.get(postId);
     if (!post || post.status === "publicado" || post.status === "publicando") return;
-    await ctx.db.patch(postId, { characterScript });
+    // O vídeo pronto tem a voz antiga dentro: sai com ela se não for refeito.
+    const refazer = post.render.status === "pronto" && post.status !== "agendado";
+    await ctx.db.patch(postId, { characterScript, ...(refazer ? { render: { status: "preview" as const } } : {}) });
   },
 });
 

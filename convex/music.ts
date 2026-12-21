@@ -91,7 +91,8 @@ async function listen(track: Candidate): Promise<{ bpm?: number; instrumental?: 
     if (!res.ok) return null;
     const buf = await res.arrayBuffer();
     if (!buf.byteLength || buf.byteLength > LISTEN_MAX_BYTES) return null;
-    const mimeType = (res.headers.get("content-type") || "audio/mpeg").split(";")[0];
+    // O Instagram entrega a prévia como video/mp4, mas dentro só há áudio.
+    const mimeType = (res.headers.get("content-type") || "audio/mpeg").split(";")[0].replace("video/mp4", "audio/mp4");
     if (!/^audio\//.test(mimeType)) return null;
     let bin = "";
     const bytes = new Uint8Array(buf);

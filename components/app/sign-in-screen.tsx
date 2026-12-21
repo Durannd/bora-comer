@@ -12,7 +12,6 @@ import { Input } from "@/components/ui/input";
 import { useDemoSignIn } from "@/hooks/use-demo-sign-in";
 import { useLinkLogin } from "@/hooks/use-link-login";
 import { captureAcquisition } from "@/lib/acquisition";
-import { DEMO_LOGIN } from "@/lib/demo-login";
 import { mascaraCodigoDeEntrada, problemaEmail } from "@/lib/campos";
 import { entenderErro, UserError } from "@/lib/errors";
 import { safeRedirectPath } from "@/lib/redirect";
@@ -183,11 +182,12 @@ function SignInForm({ linkFailed, linkOffline, linkEmail }: FormProps) {
   const { email, setEmail, code, setCode, checking, sentTo, changeEmail, sending, falha, sendLink, enterWithCode } = useEmailSignIn(linkEmail);
   const [demoEmail, setDemoEmail] = useState("");
   const [demoPassword, setDemoPassword] = useState("");
-  const busy = sending || checking || demo.busy;
+  const comSenha = useDemoSignIn("Não consegui entrar agora. Confira o e-mail e a senha.");
+  const busy = sending || checking || demo.busy || comSenha.busy;
 
   const enterDemoTyped = (event: FormEvent) => {
     event.preventDefault();
-    void demo.enter({ email: demoEmail, password: demoPassword });
+    void comSenha.enter({ email: demoEmail, password: demoPassword });
   };
 
   return (
@@ -220,51 +220,6 @@ function SignInForm({ linkFailed, linkOffline, linkEmail }: FormProps) {
             {demo.busy ? <Loader2 className="animate-spin" /> : <Play />} Entrar na demo
           </Button>
           <AvisoDeErro falha={demo.falha} assunto="ver a demonstração" className="mt-3" />
-          <details className="mt-3 text-sm">
-            <summary className="text-muted-foreground flex min-h-11 cursor-pointer items-center md:min-h-8">
-              Prefere digitar o e-mail e a senha da demo?
-            </summary>
-            <p className="bg-muted my-3 rounded-lg px-3 py-2 font-mono text-xs">
-              e-mail: {DEMO_LOGIN.email}
-              <br />
-              senha: {DEMO_LOGIN.password}
-            </p>
-            <form onSubmit={enterDemoTyped} className="flex flex-col gap-3">
-              <label className="text-sm">
-                <span className="text-muted-foreground mb-1 block text-xs">E-mail</span>
-                <Input
-                  type="email"
-                  name="username"
-                  autoComplete="username"
-                  inputMode="email"
-                  required
-                  value={demoEmail}
-                  onChange={(e) => setDemoEmail(e.target.value)}
-                  className="max-md:h-11"
-                />
-              </label>
-              <label className="text-sm">
-                <span className="text-muted-foreground mb-1 block text-xs">Senha</span>
-                <Input
-                  type="password"
-                  name="password"
-                  autoComplete="current-password"
-                  required
-                  value={demoPassword}
-                  onChange={(e) => setDemoPassword(e.target.value)}
-                  className="max-md:h-11"
-                />
-              </label>
-              <Button
-                type="submit"
-                variant="outline"
-                className="max-md:h-11"
-                disabled={busy || !demoEmail.trim() || !demoPassword}
-              >
-                <KeyRound /> Entrar com e-mail e senha
-              </Button>
-            </form>
-          </details>
         </section>
 
         <section className="bg-card rounded-2xl border p-5">
@@ -337,6 +292,48 @@ function SignInForm({ linkFailed, linkOffline, linkEmail }: FormProps) {
             <ErroDeEntrada falha={falha} />
           </div>
         </section>
+        <details className="mt-4 px-1 text-sm">
+          <summary className="text-muted-foreground flex min-h-11 cursor-pointer items-center md:min-h-8">
+            Recebeu um e-mail e uma senha da equipe do Ravi?
+          </summary>
+          <form onSubmit={enterDemoTyped} className="mt-3 flex flex-col gap-3">
+            <label className="text-sm">
+              <span className="text-muted-foreground mb-1 block text-xs">E-mail</span>
+              <Input
+                type="email"
+                name="username"
+                autoComplete="username"
+                inputMode="email"
+                required
+                value={demoEmail}
+                onChange={(e) => setDemoEmail(e.target.value)}
+                className="max-md:h-11"
+              />
+            </label>
+            <label className="text-sm">
+              <span className="text-muted-foreground mb-1 block text-xs">Senha</span>
+              <Input
+                type="password"
+                name="password"
+                autoComplete="current-password"
+                required
+                value={demoPassword}
+                onChange={(e) => setDemoPassword(e.target.value)}
+                className="max-md:h-11"
+              />
+            </label>
+            <Button
+              type="submit"
+              variant="outline"
+              className="max-md:h-11"
+              disabled={busy || !demoEmail.trim() || !demoPassword}
+              aria-busy={comSenha.busy}
+            >
+              <KeyRound /> Entrar com e-mail e senha
+            </Button>
+          </form>
+          <AvisoDeErro falha={comSenha.falha} assunto="entrar" className="mt-3" />
+        </details>
 
       </div>
     </main>

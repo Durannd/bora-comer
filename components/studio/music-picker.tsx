@@ -123,7 +123,7 @@ export function MusicPicker({ post, canEdit }: { post: Pick<Doc<"posts">, "_id" 
   };
 
   return (
-    <section className="space-y-3 rounded-2xl border p-4 text-base" aria-label="Música">
+    <section className="min-w-0 space-y-3 rounded-2xl border p-4 text-base" aria-label="Música">
       <h3 className="flex items-center gap-2 font-medium">
         <Music2 className="size-4" aria-hidden="true" /> Música
       </h3>
@@ -186,7 +186,11 @@ export function MusicPicker({ post, canEdit }: { post: Pick<Doc<"posts">, "_id" 
           post={post}
           sugeridas={options}
           atual={track?.audioId}
-          onUsar={(audioId) => usarDaBusca({ businessId: post.businessId, postId: post._id, audioId })}
+          onUsar={(audioId, termo) => {
+            // As sugeridas já estão no post: não precisa perguntar de novo ao Instagram.
+            const { businessId, _id: postId } = post;
+            return options.some((o) => o.audioId === audioId) ? choose({ businessId, postId, audioId }) : usarDaBusca({ businessId, postId, audioId, termo });
+          }}
           onPronto={() => setOpen(false)}
         />
       )}
@@ -207,7 +211,7 @@ function BuscaMusica({
   post: Pick<Doc<"posts">, "_id" | "businessId">;
   sugeridas: IgTrack[];
   atual?: string;
-  onUsar: (audioId: string) => Promise<unknown>;
+  onUsar: (audioId: string, termo: string) => Promise<unknown>;
   onPronto: () => void;
 }) {
   const buscar = useAction(api.music.buscar);
@@ -220,6 +224,7 @@ function BuscaMusica({
   /** Escolha ainda sendo guardada; depois vale a do post. */
   const [guardando, setGuardando] = useState<string | null>(null);
   const querida = useRef<string | null>(null);
+  const buscaDaEscolha = useRef("");
   const salvando = useRef(false);
   const escolhida = guardando ?? atual;
   const som = useRef<HTMLAudioElement>(null);
@@ -249,6 +254,7 @@ function BuscaMusica({
 
   /** Um pedido por vez, sempre com a última tocada: resposta atrasada não troca a escolha. */
   const guardar = async (audioId: string) => {
+    buscaDaEscolha.current = termo;
     querida.current = audioId;
     setGuardando(audioId);
     setErro(null);
@@ -260,7 +266,7 @@ function BuscaMusica({
         const vez: string | null = querida.current;
         if (!vez) break;
         try {
-          await onUsar(vez);
+          await onUsar(vez, buscaDaEscolha.current);
         } catch (e) {
           // Trocou de música no meio: o erro da anterior não importa mais.
           if (querida.current === vez) {

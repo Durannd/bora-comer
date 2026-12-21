@@ -312,10 +312,19 @@ export const buscar = tenantAction({
 /** A faixa vem do Instagram pelo id, nunca do que o navegador mandou. */
 export const usarDaBusca = tenantAction({
   perm: "conteudo_criar",
-  args: { postId: v.id("posts"), audioId: v.string() },
-  handler: async (ctx, { businessId, postId, audioId }): Promise<void> => {
+  args: { postId: v.id("posts"), audioId: v.string(), termo: v.optional(v.string()) },
+  handler: async (ctx, { businessId, postId, audioId, termo }): Promise<void> => {
     const { c, creds } = await postParaMusica(ctx, businessId, postId);
-    const faixa = await fetchIgAudio(creds, audioId, moodFor(musicContextOf(c))).catch(() => null);
+    const mood = moodFor(musicContextOf(c));
+    let faixa = await fetchIgAudio(creds, audioId, mood).catch((e: Error) => {
+      console.warn("music.usarDaBusca", corta(e.message, 200));
+      return null;
+    });
+    // O id sozinho nem sempre responde: a mesma busca em que a pessoa achou a música ainda traz a faixa.
+    if (!faixa) {
+      const query = corta((termo ?? "").trim(), 80) || null;
+      faixa = (await searchIgAudio(creds, { query, mood }).catch(() => [])).find((m) => m.audioId === audioId) ?? null;
+    }
     if (!faixa) throw new ConvexError("Não consegui pegar essa música no Instagram. Escolha outra.");
     await ctx.runMutation(internal.music.gravarEscolhida, { postId, faixa: toTrack(faixa) });
   },

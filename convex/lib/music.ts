@@ -64,7 +64,7 @@ export function parseIgAudio(res: unknown, opts: { trending: boolean; mood: Mood
       title: corta(title, 120),
       artist: corta(str(raw.display_artist) || "Artista não informado", 120),
       durationMs: posNum(raw.duration_in_ms),
-      coverUrl: httpsUrl(raw.cover_artwork_thumbnail_uri),
+      coverUrl: httpsUrl(raw.cover_artwork_thumbnail_uri) ?? httpsUrl(raw.cover_artwork_thumbnail_url),
       previewUrl: httpsUrl(raw.download_url),
       permalink: httpsUrl(raw.on_platform_audio_preview_link),
       trending: opts.trending,
@@ -489,12 +489,9 @@ export async function searchIgAudio(creds: Pick<FbCreds, "token" | "igUserId">, 
   return parseIgAudio(res, { trending: q.query === null, mood: q.mood, ...(q.query ? { fromQuery: q.query } : {}) });
 }
 
-/** GET /{ig-audio-id}: renova a prévia (download_url expira em ~1,5 dia). */
-export const IG_AUDIO_FIELDS =
-  "audio_id,title,display_artist,duration_in_ms,audio_type,download_url,on_platform_audio_preview_link,cover_artwork_thumbnail_uri,is_ads_eligible";
-
-export async function fetchIgAudio(creds: Pick<FbCreds, "token">, audioId: string, mood: Mood): Promise<Candidate | null> {
-  const res = await getJson(`${FB_GRAPH}/${encodeURIComponent(audioId)}?${new URLSearchParams({ fields: IG_AUDIO_FIELDS, access_token: creds.token })}`);
+/** GET /{ig-audio-id}: renova a prévia (download_url expira em ~1,5 dia). Exige user_id, como a busca. */
+export async function fetchIgAudio(creds: Pick<FbCreds, "token" | "igUserId">, audioId: string, mood: Mood): Promise<Candidate | null> {
+  const res = await getJson(`${FB_GRAPH}/${encodeURIComponent(audioId)}?${new URLSearchParams({ user_id: creds.igUserId, access_token: creds.token })}`);
   return parseIgAudio(res, { trending: false, mood })[0] ?? null;
 }
 

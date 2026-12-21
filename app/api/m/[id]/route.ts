@@ -16,7 +16,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
 
   let res: Response;
   try {
-    res = await fetch(upstream, { cache: "no-store", signal: AbortSignal.timeout(20_000) });
+    // Guardada também no cache de dados, que sobrevive a uma publicação nova do site (o da CDN não sobrevive).
+    res = await fetch(upstream, { cache: "force-cache", signal: AbortSignal.timeout(20_000) });
   } catch {
     return direct("no-store");
   }

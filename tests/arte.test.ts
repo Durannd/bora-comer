@@ -89,6 +89,18 @@ describe("rosto", () => {
               });
           }
   });
+  it("rosto que encosta na borda da foto: sai a foto inteira, e a composição nunca quebra", () => {
+    // Foto real que derrubava a tela de Posts: a pessoa vai até a beirada de baixo e nenhum desenho passava.
+    const borda = { x: 0.351, y: 0.395, w: 0.267, h: 0.603 };
+    for (const estilo of ESTILOS)
+      for (const rosto of [borda, { x: 0, y: 0, w: 1, h: 1 }])
+        for (const semente of sementes) {
+          const gente = cenas.map((c) => ({ ...c, foco: rosto, rosto }));
+          const slides = comporArte({ estilo, semente, cenas: gente, cta: "Vem", marca: "Casa" });
+          expect(slides).toHaveLength(6);
+          expect(validateSlides(normalizeSlides(slides))).toBeNull();
+        }
+  });
   it("a conferência pega texto, forma e recorte em cima do rosto", () => {
     const foto: ImageLayer = { id: "a", kind: "imagem", mediaId: "m", x: 0.5, y: 0.5, w: 1, h: 1, modo: "inteiro", foco: { x: 0.3, y: 0.3, w: 0.4, h: 0.4 } };
     const rosto = { x: 0.4, y: 0.4, w: 0.2, h: 0.2 };

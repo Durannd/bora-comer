@@ -129,15 +129,16 @@ export function comporArte(e: EntradaArte): Slide[] {
     const repetida = vistas.get(c.mediaId ?? "") ?? 0;
     vistas.set(c.mediaId ?? "", repetida + 1);
     const ctx: Ctx = { c, i, lado: i % 2 ? !lado : lado, total, varias, marca: e.marca?.trim(), semente: e.semente + i * 31 };
-    const desenhar = (x: Desenho) =>
-      respeitando(c, ESCREVE_NA_FOTO.has(x), t.K, (cena) => {
+    const desenhar = (x: Desenho, de: CenaArte = c) =>
+      respeitando(de, ESCREVE_NA_FOTO.has(x), t.K, (cena) => {
         const cs = DESENHOS[x](t, { ...ctx, c: cena });
         if (varias) cs.push(...(i === 0 ? t.arrasta(achar(cs, "cor") ?? p.tinta, cs.find((y) => y.puxa)?.puxa) : t.folio(i + 1, total, achar(cs, "topo") ?? p.tinta)));
         return cs;
       });
     const cabe = (x: Desenho) => !c.rosto || Boolean(desenhar(x));
     const desenho = i === 0 ? escolherCapa(e, receita, r, cabe) : escolherMiolo(e, receita, i, usados, repetida > 0, r, cabe);
-    const camadas = (desenhar(desenho) ?? desenhar("inteira"))!;
+    // Nenhum desenho passou na conferência do rosto: a foto inteira, sem corte, sem conferir. Nunca fica sem slide.
+    const camadas = desenhar(desenho) ?? desenhar("inteira") ?? desenhar("inteira", { ...c, rosto: undefined })!;
     slides.push(slide(c, p.fundo, camadas, i));
     usados.push(desenho);
   }
@@ -148,7 +149,7 @@ export function comporArte(e: EntradaArte): Slide[] {
       respeitando(c, false, t.K, (cena) => faz(t, { c: cena, i: total - 1, lado, total, varias, marca: e.marca?.trim(), handle: e.handle?.trim(), semente: e.semente + 977 }, e.cta!.trim()));
     const opcoes = servem.length ? servem : [e.cenas[0]];
     const escolhida = opcoes.find((c) => fecha(c, FECHOS[e.estilo])) ?? opcoes[0];
-    slides.push(slide(escolhida, p.fundo2, (fecha(escolhida, FECHOS[e.estilo]) ?? fecha(escolhida, fechoInteiro))!, slides.length));
+    slides.push(slide(escolhida, p.fundo2, fecha(escolhida, FECHOS[e.estilo]) ?? fecha(escolhida, fechoInteiro) ?? fecha({ ...escolhida, rosto: undefined }, fechoInteiro)!, slides.length));
   }
   costurar(slides, usados, e, t, p);
   destacar(slides, e, Boolean(letraDoRealce(fontes)));

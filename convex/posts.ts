@@ -440,34 +440,32 @@ export const refreshStaleSlots = internalMutation({
   handler: async (ctx) => {
     const now = Date.now();
     let fixed = 0;
-    for (const business of await ctx.db.query("businesses").collect()) {
-      const rows = await ctx.db
+    // Só o que ocupa a agenda, pelo índice de status: reler o histórico inteiro de cada negócio, uma vez por
+    // pendência, gastava 3 MB por rodada (o plano grátis do Convex conta cada byte lido).
+    const byStatus = (status: "aprovacao" | "agendado" | "publicando") =>
+      ctx.db
         .query("posts")
-        .withIndex("by_business", (q) => q.eq("businessId", business._id))
+        .withIndex("by_status", (q) => q.eq("status", status))
         .collect();
-      const pending = rows.filter((p) => p.status === "aprovacao");
-      if (!pending.length) continue;
-      const hours = await businessHours(ctx, business._id);
-      for (const post of pending) {
-        // F5: dois sugeridos no mesmo horário (ou a menos de 3 h) também ganham horário novo. Converge:
-        // cada patch entra na leitura do próximo (a mutation lê o que escreveu).
-        const current = await ctx.db.get(post._id);
-        const siblings = (
-          await ctx.db
-            .query("posts")
-            .withIndex("by_business", (q) => q.eq("businessId", business._id))
-            .collect()
-        ).filter((o) => o._id !== post._id);
-        const clash = siblings.some(
-          (o) => ["agendado", "publicando", "aprovacao"].includes(o.status) && Math.abs(o.scheduledFor - (current?.scheduledFor ?? -Infinity)) < PACE_GAP_MS,
-        );
-        if (!current || (!clash && current.scheduledFor >= now + 10 * 60000 && fitsOpeningHours(current.scheduledFor, hours))) continue;
-        const at = await slotForCitedDay(ctx, current, (await suggestedSlot(ctx, current)).at);
-        if (at !== current.scheduledFor) {
-          await ctx.db.patch(post._id, { scheduledFor: at });
-          await syncDayWarning(ctx, post._id, at);
-          fixed++;
-        }
+    const pending = await byStatus("aprovacao");
+    if (!pending.length) return { fixed };
+    const busy = [...pending, ...(await byStatus("agendado")), ...(await byStatus("publicando"))];
+    // Horário de cada post na agenda; o que muda aqui já vale para o próximo da fila (converge).
+    const times = new Map(busy.map((p) => [p._id, p.scheduledFor]));
+    const hoursOf = new Map<Id<"businesses">, OpeningHours | null>();
+    for (const post of pending) {
+      if (!hoursOf.has(post.businessId)) hoursOf.set(post.businessId, await businessHours(ctx, post.businessId));
+      // F5: dois sugeridos no mesmo horário (ou a menos de 3 h) também ganham horário novo.
+      const clash = busy.some(
+        (o) => o._id !== post._id && o.businessId === post.businessId && Math.abs(times.get(o._id)! - post.scheduledFor) < PACE_GAP_MS,
+      );
+      if (!clash && post.scheduledFor >= now + 10 * 60000 && fitsOpeningHours(post.scheduledFor, hoursOf.get(post.businessId)!)) continue;
+      const at = await slotForCitedDay(ctx, post, (await suggestedSlot(ctx, post)).at);
+      if (at !== post.scheduledFor) {
+        await ctx.db.patch(post._id, { scheduledFor: at });
+        await syncDayWarning(ctx, post._id, at);
+        times.set(post._id, at);
+        fixed++;
       }
     }
     return { fixed };

@@ -12,7 +12,8 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { applyVideoRender } from "./posts";
-import { publicMediaUrl } from "./media";
+import { absoluteImageSrc } from "../lib/media-url";
+import { publicMediaUrl, siteBase } from "./media";
 import {
   afterFailure,
   ctaLink,
@@ -60,7 +61,12 @@ const kindOf = (post: Pick<Doc<"posts">, "format">): RenderKind => (post.format 
 
 async function mediaUrl(ctx: QueryCtx | MutationCtx, media: Doc<"media"> | null): Promise<string | null> {
   if (!media) return null;
-  if (media.storageId) return await ctx.storage.getUrl(media.storageId);
+  if (media.storageId) {
+    const url = await ctx.storage.getUrl(media.storageId);
+    // Foto vai pelo cache do site: cada arte nova da mesma foto não a baixa do Convex outra vez.
+    const site = siteBase();
+    return url && site && media.kind !== "video" ? absoluteImageSrc(url, site, process.env.CONVEX_CLOUD_URL) : url;
+  }
   return media.publicPath ? publicMediaUrl(media.publicPath) : null;
 }
 

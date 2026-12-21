@@ -42,8 +42,8 @@ export function imageSrc(url: string | null | undefined): string | undefined {
 }
 
 /** Como imageSrc, mas absoluta (para a composição do Remotion no navegador, que não deve depender de caminho relativo). */
-export function absoluteImageSrc(url: string, origin: string | undefined): string {
-  const src = imageSrc(url);
+export function absoluteImageSrc(url: string, origin: string | undefined, convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL): string {
+  const src = cachedImageUrl(url, convexUrl);
   return origin && src.startsWith("/") ? `${origin}${src}` : src;
 }
 

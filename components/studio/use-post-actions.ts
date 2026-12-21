@@ -31,7 +31,16 @@ export function usePostActions(post: PostRow, { ig, handle, brandKit }: { ig: Ig
   // abre — senão a foto crua iria ao ar sem o texto que a prévia mostra.
   const derived = useMemo(
     // Com a Identidade da Casa confirmada, já sai com as cores, fontes e logo do tema padrão.
-    () => (post.format !== "reel" && !post.slides?.length && post.takes.length ? deriveThemedSlides(post, brandKit) : null),
+    // Arte que não monta mostra as fotos do post: um post com defeito não pode fechar a tela inteira.
+    () => {
+      if (post.format === "reel" || post.slides?.length || !post.takes.length) return null;
+      try {
+        return deriveThemedSlides(post, brandKit);
+      } catch (error) {
+        console.error("arte do post", post._id, error);
+        return null;
+      }
+    },
     [post, brandKit],
   );
   const feedSlides = post.format !== "reel" ? (post.slides?.length ? post.slides : (derived?.slides ?? null)) : null;

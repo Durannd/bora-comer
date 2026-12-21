@@ -251,7 +251,7 @@ async function readInstagram(ctx: ActionCtx, business: Doc<"businesses">): Promi
 }
 
 /** Link curto do Maps (maps.app.goo.gl) → link longo (só lê o redirecionamento; nada é raspado). */
-async function expandMapsLink(url: string): Promise<string> {
+export async function expandMapsLink(url: string): Promise<string> {
   if (!/^https:\/\/(maps\.app\.goo\.gl|goo\.gl|g\.page)\//.test(url)) return url;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 6000);

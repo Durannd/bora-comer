@@ -16,6 +16,8 @@ const signalItem = v.object({
   date: v.number(),
   externalId: v.string(),
   collectedVia: v.string(),
+  /** A casa já respondeu no próprio canal. */
+  answered: v.optional(v.boolean()),
 });
 
 /** Abre uma execução de coleta (com trava contra cliques repetidos) e debita o orçamento diário. */
@@ -64,14 +66,19 @@ export const insertSignals = internalMutation({
   args: { businessId: v.id("businesses"), items: v.array(signalItem), backfill: v.optional(v.boolean()) },
   handler: async (ctx, { businessId, items, backfill }) => {
     let inserted = 0;
-    for (const item of items) {
+    for (const { answered, ...item } of items) {
       const dupe = await ctx.db
         .query("signals")
         .withIndex("by_business_external", (q) => q.eq("businessId", businessId).eq("externalId", item.externalId))
         .first();
-      if (dupe) continue;
+      if (dupe) {
+        // O dono respondeu direto no Instagram: sai da fila.
+        if (answered && !dupe.repliedAt && !dupe.replySendingAt) await ctx.db.patch(dupe._id, { repliedAt: Date.now(), replyError: undefined });
+        continue;
+      }
       // A mesma avaliação pode chegar pela API oficial e pela raspagem com ids diferentes: compara texto ± 1 dia.
-      const near = await ctx.db
+      // Comentário tem id próprio: dois clientes podem escrever "Lindo!" no mesmo dia.
+      const near = item.kind === "comment" ? [] : await ctx.db
         .query("signals")
         .withIndex("by_business", (q) =>
           q
@@ -81,7 +88,7 @@ export const insertSignals = internalMutation({
         )
         .collect();
       if (near.some((s) => !s.competitorId && s.source === item.source && s.text === item.text)) continue;
-      await ctx.db.insert("signals", { businessId, ...item, analyzed: false, alertEligible: backfill === false });
+      await ctx.db.insert("signals", { businessId, ...item, analyzed: false, alertEligible: backfill === false, ...(answered ? { repliedAt: Date.now() } : {}) });
       inserted += 1;
     }
     return inserted;

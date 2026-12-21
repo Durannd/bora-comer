@@ -79,11 +79,11 @@ describe("menu por flag", () => {
   const tudo = { isDemo: true, features: { personagem: true } };
   const labels = (b: Parameters<typeof navFor>[0]) => navFor(b).map((s) => s.label);
 
-  it("dono real: 4 seções, Posts primeiro, sem “Mais” no celular", () => {
-    expect(labels({})).toEqual(["Posts", "Avaliações", "Falar com o Ravi", "Ajustes"]);
+  it("dono real: 3 seções, Posts primeiro, sem “Mais” no celular", () => {
+    expect(labels({})).toEqual(["Posts", "Falar com o Ravi", "Ajustes"]);
     expect(navFor({})[0].tabs.map((t) => t.label)).toEqual(["Posts", "Fotos e vídeos"]);
     expect(navFor({}).at(-1)!.tabs).toHaveLength(1);
-    expect(mobileNav(navFor({})).main).toHaveLength(4);
+    expect(mobileNav(navFor({})).main).toHaveLength(3);
     expect(mobileNav(navFor({})).more).toEqual([]);
   });
 
@@ -108,6 +108,7 @@ describe("menu por flag", () => {
   it("uma exceção do negócio devolve só aquela seção", () => {
     expect(labels({ features: { vendas: true } })).toContain("Vendas");
     expect(labels({ features: { vendas: true } })).not.toContain("Hoje");
+    expect(labels({ features: { avaliacoes: true } })).toEqual(["Posts", "Avaliações", "Falar com o Ravi", "Ajustes"]);
   });
 
   it("tela escondida leva para Posts, e Posts nunca redireciona (sem laço)", () => {
@@ -115,6 +116,7 @@ describe("menu por flag", () => {
       ["/"],
       ["/ordens/abc/imprimir"],
       ["/vendas"],
+      ["/escuta"],
       ["/inteligencia"],
       ["/inteligencia", "ias"],
       ["/estudio", "identidade"],
@@ -126,7 +128,7 @@ describe("menu por flag", () => {
       expect(hiddenRedirect({}, path, aba)).toBe(SIMPLE_HOME);
       expect(hiddenRedirect(demo, path, aba)).toBeNull();
     }
-    for (const [path, aba] of [["/estudio"], ["/estudio", "fila"], ["/escuta"], ["/copiloto"], ["/configuracoes"], ["/configuracoes", "perfil"]] as Array<[string, string?]>)
+    for (const [path, aba] of [["/estudio"], ["/estudio", "fila"], ["/copiloto"], ["/configuracoes"], ["/configuracoes", "perfil"]] as Array<[string, string?]>)
       expect(hiddenRedirect({}, path, aba)).toBeNull();
     const allOff = { isDemo: true, features: Object.fromEntries(FEATURES.map((f) => [f, false])) };
     expect(hiddenRedirect(allOff, SIMPLE_HOME)).toBeNull();

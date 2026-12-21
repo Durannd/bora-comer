@@ -6,7 +6,7 @@ import { graphBase } from "../lib/instagram";
 import { fetchJson } from "./http";
 
 export async function fetchInstagramComments(accessToken: string, igUserId: string, mediaLimit = 10): Promise<InstagramMediaResponse> {
-  const fields = `username,media.limit(${mediaLimit}){id,permalink,timestamp,comments.limit(50){id,text,timestamp,username}}`;
+  const fields = `username,media.limit(${mediaLimit}){id,permalink,timestamp,comments.limit(50){id,text,timestamp,username,replies.limit(20){username}}}`;
   // Token na query (access_token), igual ao Analytics (instagram.ts), que já funciona em produção.
   const params = new URLSearchParams({ fields, access_token: accessToken });
   return fetchJson<InstagramMediaResponse>(

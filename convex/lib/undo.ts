@@ -143,6 +143,7 @@ export async function undoPlan(db: Db, w: Where, t: UndoTarget, now = Date.now()
       const id = db.normalizeId("signals", String(a.avaliacao_id ?? ""));
       const s = id ? await db.get(id) : null;
       if (!s || s.businessId !== w.businessId || s.replyStatus !== "aprovada" || s.replyDraft !== a.texto) return changed;
+      if (s.repliedAt || s.replySendingAt) return { erro: "essa resposta já foi publicada no Instagram; para tirar, apague lá" };
       if (now - (s.approvedAt ?? 0) > REPLY_WINDOW_MS) return { erro: "passou o prazo de 10 minutos para desfazer a resposta; mude o texto na tela Avaliações" };
       return {
         label: `Desfazer a aprovação da resposta a “${short(s.text, 90)}”`,

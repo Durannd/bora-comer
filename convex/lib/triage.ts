@@ -53,8 +53,8 @@ type SlaSignal = TriageSignal & {
  * "Precisa de você": do próprio negócio, não é elogio e ainda não tem resposta aprovada. Regra ÚNICA:
  * o contador do Painel/Escuta (lib/counters) e o SLA do servidor (slaStats) usam esta função.
  */
-export function needsYouSignal(s: TriageSignal & { replyStatus?: string; competitorId?: unknown }): boolean {
-  return !s.competitorId && !isPraise(s) && s.replyStatus !== "aprovada";
+export function needsYouSignal(s: TriageSignal & { replyStatus?: string; repliedAt?: number; competitorId?: unknown }): boolean {
+  return !s.competitorId && !isPraise(s) && s.replyStatus !== "aprovada" && !s.repliedAt;
 }
 
 /**

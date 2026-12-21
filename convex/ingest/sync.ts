@@ -225,6 +225,7 @@ async function ensurePlaceId(
   const query = `${business.name} ${business.neighborhood} ${business.city}`;
   const found = await resolvePlaceId(placesKey, query, { latitude: business.latitude, longitude: business.longitude });
   if (!found) throw new Error(`Não achamos "${query}" no Google Maps. Cole o Place ID em “Conectar fontes”.`);
+  if (business.rejectedPlaceIds?.includes(found)) throw new Error("O perfil do Google encontrado não é o deste negócio.");
   await log(`Possível perfil do Google encontrado (${found.slice(0, 8)}…), conferindo o nome`);
   return { placeId: found, unverified: true };
 }

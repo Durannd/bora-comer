@@ -277,6 +277,8 @@ export function prefsPromptLine(prefs: OwnerPrefsLike | null, autoPublish?: bool
 
 export type AutoReplySignal = {
   competitorId?: unknown;
+  source?: string;
+  repliedAt?: number;
   kind: string;
   replyDraft?: string;
   replyStatus?: string;
@@ -298,7 +300,9 @@ export function autoReplyDecision(
   mode: (t: AutonomyType) => { mode: AutonomyMode; since?: number },
   guardProblem: string | null,
 ): AutonomyType | null {
-  if (s.competitorId || s.kind !== "review" || s.replyStatus === "aprovada" || !s.replyDraft?.trim()) return null;
+  // Comentário: só elogio do Instagram, que é onde a resposta sai de verdade (convex/avaliacoes).
+  if (s.kind === "comment" && !(praise && s.source === "instagram")) return null;
+  if (s.competitorId || s.repliedAt || (s.kind !== "review" && s.kind !== "comment") || s.replyStatus === "aprovada" || !s.replyDraft?.trim()) return null;
   if (s.alertEligible === false) return null;
   const negative = s.sentiment === "negativo" || (typeof s.rating === "number" && s.rating <= 2);
   const type: AutonomyType | null = praise ? "resposta_positiva" : negative ? "resposta_negativa" : null;

@@ -14,6 +14,8 @@ export type NormalizedSignal = {
   date: number;
   externalId: string;
   collectedVia: string;
+  /** A casa já respondeu no próprio canal. */
+  answered?: boolean;
 };
 
 export type ReputationReading = { source: SignalSource; rating: number; count: number; scale: number };
@@ -258,7 +260,7 @@ export type InstagramMediaResponse = {
     data?: Array<{
       id?: string;
       permalink?: string;
-      comments?: { data?: Array<{ id?: string; text?: string; timestamp?: string; username?: string }> };
+      comments?: { data?: Array<{ id?: string; text?: string; timestamp?: string; username?: string; replies?: { data?: Array<{ username?: string }> } }> };
     }>;
   };
 };
@@ -279,7 +281,8 @@ export function normalizeInstagramComments(payload: InstagramMediaResponse): Nor
         externalId: `ig:${c.id ?? stableHash(`${c.timestamp}|${c.text}`)}`,
         collectedVia: "instagram_graph",
       });
-      if (s) out.push(s);
+      const answered = Boolean(own) && (c.replies?.data ?? []).some((r) => (r.username ?? "").toLowerCase() === own);
+      if (s) out.push(answered ? { ...s, answered } : s);
     }
   }
   return out;

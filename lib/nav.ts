@@ -22,7 +22,7 @@ export type NavSection = {
 
 export const SECTIONS: NavSection[] = [
   { key: "hoje", href: "/", label: "Hoje", tabs: [], also: ["/ordens"], feature: "hoje" },
-  { key: "reputacao", href: "/escuta", label: "Avaliações", tabs: [] },
+  { key: "reputacao", href: "/escuta", label: "Avaliações", tabs: [], feature: "avaliacoes" },
   {
     key: "estudio",
     href: "/estudio",

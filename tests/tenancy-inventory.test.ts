@@ -194,6 +194,10 @@ const CLASSIFICATION: Record<string, Access> = {
   "signals.list": "read",
   "signals.stats": "read",
   "signals.approveReply": "avaliacoes_responder",
+  "avaliacoes.fontes": "read",
+  "avaliacoes.conectarGoogle": "integracoes_gerir",
+  "avaliacoes.desligarGoogle": "integracoes_gerir",
+  "avaliacoes.responder": "avaliacoes_responder", // publica no Instagram do próprio negócio
   "copilot.threads": "read",
   "copilot.messages": "read",
   "copilot.send": "copiloto_usar",

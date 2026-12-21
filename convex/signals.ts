@@ -12,6 +12,9 @@ import { publicReplyProblem } from "./lib/guards";
 import { giftProblem, giftPromiseIn } from "./lib/giftPromise";
 import { isPraise } from "./lib/triage";
 import { computeStats, withOfficialRatings } from "./lib/stats";
+import { hasFeature } from "./lib/features";
+import { startReply } from "./lib/reply";
+import { isInstagramComment } from "./lib/replyTarget";
 import { isFoodNiche } from "./lib/niche";
 import { newCode } from "./lib/clicks";
 import { docMutation, tenantMutation, tenantQuery } from "./lib/tenancy";
@@ -157,6 +160,15 @@ async function autoApprove(ctx: MutationCtx, signalId: Id<"signals">): Promise<v
   const problem = publicReplyProblem(signal.replyDraft, profile) ?? (gift ? giftProblem(gift) : null);
   const type = autoReplyDecision(signal, isPraise(signal), (t) => modes.get(t) ?? { mode: "so_com_ok" }, problem);
   if (!type) return;
+  const business = await ctx.db.get(signal.businessId);
+  const newInbox = Boolean(business && !business.isDemo && hasFeature(business, "avaliacoes"));
+  if (signal.kind === "comment") {
+    // Publica de verdade; o aviso sai depois que o Instagram confirma (convex/avaliacoes.finishReply).
+    if (newInbox && isInstagramComment(signal)) await startReply(ctx, signal, signal.replyDraft, undefined, `auto-${brDayKey(Date.now())}`);
+    return;
+  }
+  // Na tela nova a resposta do Google fica na fila até o dono colar: aprovar sozinho a esconderia sem publicar.
+  if (newInbox) return;
   await markApproved(ctx, signal, signal.replyDraft, undefined, `auto-${brDayKey(Date.now())}`);
   await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {
     businessId: signal.businessId,
@@ -258,9 +270,10 @@ export const undoBatch = tenantMutation({
       .query("signals")
       .withIndex("by_business_batch", (q) => q.eq("businessId", businessId).eq("approvalBatchId", batchId))
       .collect();
-    // Quando existir publicação real (repliedAt), resposta já publicada não volta: hoje nenhuma é publicada.
+    // Resposta já publicada no canal (ou saindo) não volta.
     let restored = 0;
     for (const s of signals) {
+      if (s.repliedAt || s.replySendingAt) continue;
       const status = s.prevReply?.status === "rascunho" || s.prevReply?.status === "aprovada" ? s.prevReply.status : undefined;
       await ctx.db.patch(s._id, {
         replyDraft: s.prevReply?.draft,

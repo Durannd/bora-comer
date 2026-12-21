@@ -10,6 +10,7 @@ export const FEATURES = [
   "ajustes_avancados",
   "nomes_agentes",
   "personagem",
+  "avaliacoes",
 ] as const;
 export type Feature = (typeof FEATURES)[number];
 export type FeatureOverrides = Partial<Record<Feature, boolean>>;
@@ -24,6 +25,7 @@ const SIMPLE: Record<Feature, boolean> = {
   ajustes_avancados: false,
   nomes_agentes: false,
   personagem: false,
+  avaliacoes: false,
 };
 
 /** A demo pública mostra tudo. Para deixá-la simples, basta trocar para false. */

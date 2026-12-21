@@ -243,6 +243,8 @@ export default defineSchema({
     ),
     // F3 (QA O-06): lugares do Google que o dono disse "Não é" (a busca não propõe de novo).
     rejectedPlaceIds: v.optional(v.array(v.string())),
+    // Perfil do Google ligado em Avaliações: o dono confere pelo nome e endereço.
+    googlePlace: v.optional(v.object({ name: v.string(), address: v.string() })),
     // Exceções de feature flag deste negócio (padrões em lib/features.ts).
     features: v.optional(
       v.object({
@@ -254,6 +256,7 @@ export default defineSchema({
         ajustes_avancados: v.optional(v.boolean()),
         nomes_agentes: v.optional(v.boolean()),
         personagem: v.optional(v.boolean()),
+        avaliacoes: v.optional(v.boolean()),
       }),
     ),
   })
@@ -314,6 +317,10 @@ export default defineSchema({
     approvedAt: v.optional(v.number()),
     approvedBy: v.optional(v.id("users")),
     approvalBatchId: v.optional(v.string()),
+    // Resposta publicada de verdade no canal (hoje, comentário do Instagram). Publicada não se desfaz.
+    replySendingAt: v.optional(v.number()),
+    repliedAt: v.optional(v.number()),
+    replyError: v.optional(v.string()),
     prevReply: v.optional(v.object({ draft: v.optional(v.string()), status: v.optional(v.string()) })),
   })
     .index("by_business", ["businessId", "date"])

@@ -3,6 +3,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { maybeCreateAlert } from "./alerts";
+import { contaDaAvaliacao } from "./googleAvaliacoes";
 import { markApproved } from "./lib/approve";
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { businessAutonomy } from "./copilot";
@@ -91,11 +92,15 @@ export const saveAnalysis = internalMutation({
     const alerted = new Set<Id<"businesses">>();
     const urgent = new Map<Id<"businesses">, Id<"signals">[]>();
     for (const item of items) {
+      // Texto que o dono já aprovou, que está indo ou que já foi publicado: o rascunho não passa por cima.
+      const antes = await ctx.db.get(item.id);
+      if (!antes) continue; // saiu enquanto a Lia lia (o dono desligou a fonte)
+      const temTexto = Boolean(antes.repliedAt || antes.replySendingAt || antes.replyError || antes.replyStatus === "aprovada");
       await ctx.db.patch(item.id, {
         sentiment: item.sentiment,
         themes: item.themes,
         analyzed: true,
-        ...(item.replyDraft ? { replyDraft: item.replyDraft, replyStatus: "rascunho" as const } : {}),
+        ...(item.replyDraft && !temTexto ? { replyDraft: item.replyDraft, replyStatus: "rascunho" as const } : {}),
       });
       // Avaliação negativa nova e elegível vira alerta (regras contra tempestade em lib/alerts).
       const signal = await ctx.db.get(item.id);
@@ -103,7 +108,7 @@ export const saveAnalysis = internalMutation({
         alerted.add(signal.businessId);
         urgent.set(signal.businessId, [...(urgent.get(signal.businessId) ?? []), signal._id]);
       }
-      if (item.replyDraft) await autoApprove(ctx, item.id);
+      if (item.replyDraft && !temTexto) await autoApprove(ctx, item.id);
     }
     for (const businessId of alerted) await ctx.scheduler.runAfter(0, internal.alerts.notify, { businessId });
     // Urgente: avaliação negativa nova vai na hora para o WhatsApp de quem responde avaliações.
@@ -167,8 +172,14 @@ async function autoApprove(ctx: MutationCtx, signalId: Id<"signals">): Promise<v
     if (newInbox && isInstagramComment(signal)) await startReply(ctx, signal, signal.replyDraft, undefined, `auto-${brDayKey(Date.now())}`);
     return;
   }
-  // Na tela nova a resposta do Google fica na fila até o dono colar: aprovar sozinho a esconderia sem publicar.
-  if (newInbox) return;
+  if (newInbox) {
+    // Google: só elogio, e só se o dono entrou com a conta e autorizou isso lá. Reclamação espera o OK dele.
+    const conta = type === "resposta_positiva" ? await contaDaAvaliacao(ctx, business!, signal) : null;
+    if (conta?.sozinhoDesde && signal._creationTime >= conta.sozinhoDesde)
+      await startReply(ctx, signal, signal.replyDraft, undefined, `auto-${brDayKey(Date.now())}`);
+    // Sem isso, fica na fila até o dono colar: aprovar sozinho a esconderia sem publicar.
+    return;
+  }
   await markApproved(ctx, signal, signal.replyDraft, undefined, `auto-${brDayKey(Date.now())}`);
   await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {
     businessId: signal.businessId,

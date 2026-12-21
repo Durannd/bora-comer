@@ -4,6 +4,7 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { profileTextFor } from "./businesses";
+import { contaDaAvaliacao, contaParaTela, responderNoGoogle } from "./googleAvaliacoes";
 import { cfg, hasInstagram, hasSecret, instagramCreds, secretFor, type Rows } from "./ingest/credentials";
 import { placeDetails, resolvePlaceId } from "./ingest/googlePlaces";
 import { fetchJson } from "./ingest/http";
@@ -15,7 +16,8 @@ import { graphBase } from "./lib/instagram";
 import { mapsLinkOf } from "./lib/mapsLink";
 import { placeHintFromMapsUrl, placeMatchesName } from "./lib/onboardingProfile";
 import { startReply } from "./lib/reply";
-import { instagramCommentId, isSending } from "./lib/replyTarget";
+import { can } from "./lib/permissions";
+import { googleReviewName, instagramCommentId, isSending } from "./lib/replyTarget";
 import { docMutation, tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
 import { corta } from "./lib/text";
 
@@ -44,15 +46,18 @@ export const fontes = tenantQuery({
     const buscando = (provider: string) => runs.some((r) => r.provider === provider && r.status === "rodando");
     const nota = snaps.find((s) => s.source === "google");
     const ig = rows.find((r) => r.provider === "instagram");
+    const conta = contaParaTela(rows.find((r) => r.provider === "google_business"), business, can(ctx.tenant.role, "integracoes_gerir"));
     return {
       google: {
+        /** Login do dono no Google. null: não existe aqui. */
+        conta,
         disponivel: hasSecret(rows, "google_places", business),
         ligado: Boolean(cfg(rows, "google_places").placeId ?? business.placeId),
         nome: business.googlePlace?.name ?? business.name,
         endereco: business.googlePlace?.address ?? "",
         nota: nota ? { valor: nota.rating, total: nota.count } : null,
         link: business.googleMapsUrl ?? null,
-        buscando: buscando("google_places"),
+        buscando: buscando("google_places") || buscando("google_business"),
       },
       instagram: {
         ligado: hasInstagram(rows, business),
@@ -162,9 +167,9 @@ export const desligarGoogle = tenantMutation({
   },
 });
 
-// ---------- Responder no Instagram ----------
+// ---------- Responder no Instagram e no Google ----------
 
-/** Publica a resposta no comentário. Só com o toque do dono, com as mesmas travas de promessa da aprovação. */
+/** Publica a resposta no comentário ou na avaliação. Só com o toque do dono, com as mesmas travas de promessa da aprovação. */
 export const responder = docMutation(
   "signals",
   "signalId",
@@ -174,8 +179,8 @@ export const responder = docMutation(
   handler: async (ctx, { text: raw }): Promise<void> => {
     const { doc, tenant } = ctx;
     if (!hasFeature(tenant.business, "avaliacoes")) throw new ConvexError("Responder por aqui ainda não está disponível.");
-    if (tenant.business.isDemo) throw new ConvexError("Aqui é só um exemplo: nada é publicado no Instagram.");
-    if (!instagramCommentId(doc)) throw new ConvexError("Esse comentário só pode ser respondido no próprio site.");
+    if (tenant.business.isDemo) throw new ConvexError("Aqui é só um exemplo: nada é publicado.");
+    if (!instagramCommentId(doc) && !(await contaDaAvaliacao(ctx, tenant.business, doc))) throw new ConvexError("Esse comentário só pode ser respondido no próprio site.");
     if (doc.repliedAt) throw new ConvexError("Esse comentário já foi respondido.");
     if (isSending(doc, Date.now())) throw new ConvexError("A resposta já está indo. Espere um instante.");
     const text = corta(raw.trim(), 1200);
@@ -199,12 +204,17 @@ export const paraEnviar = internalQuery({
 });
 
 const FALHOU = "O Instagram não deixou responder agora. Tente de novo ou responda direto lá.";
+const FALHOU_GOOGLE = "Não consegui publicar no Google agora. Tente de novo.";
 
 /** Uma tentativa só, sem repetir sozinha: resposta em dobro em público é pior que pedir outro toque. */
 export const enviarResposta = internalAction({
   args: { signalId: v.id("signals"), auto: v.boolean() },
   handler: async (ctx, { signalId, auto }): Promise<void> => {
     const found = await ctx.runQuery(internal.avaliacoes.paraEnviar, { signalId });
+    if (found && googleReviewName(found.signal)) {
+      const r = await responderNoGoogle(ctx, found.business, found.signal);
+      return void (await ctx.runMutation(internal.avaliacoes.fimDaResposta, { signalId, auto: auto && !r.aviso, ...r }));
+    }
     const commentId = found && instagramCommentId(found.signal);
     if (!found || !commentId) return void (await ctx.runMutation(internal.avaliacoes.fimDaResposta, { signalId, auto, error: FALHOU }));
     let error: string | undefined;
@@ -239,17 +249,24 @@ export const enviarResposta = internalAction({
 });
 
 export const fimDaResposta = internalMutation({
-  args: { signalId: v.id("signals"), auto: v.boolean(), error: v.optional(v.string()) },
-  handler: async (ctx, { signalId, auto, error }) => {
+  args: { signalId: v.id("signals"), auto: v.boolean(), error: v.optional(v.string()), aviso: v.optional(v.string()) },
+  handler: async (ctx, { signalId, auto, error, aviso }) => {
     const s = await ctx.db.get(signalId);
     if (!s || s.repliedAt) return;
-    if (error) return ctx.db.patch(signalId, { replySendingAt: undefined, replyError: error });
-    await ctx.db.patch(signalId, { replySendingAt: undefined, replyError: undefined, repliedAt: Date.now() });
+    const google = s.source === "google";
+    // No Google volta a ser rascunho: o dono pode enviar de novo ou copiar e colar, com o mesmo texto.
+    if (error)
+      return ctx.db.patch(signalId, {
+        replySendingAt: undefined,
+        replyError: google && error === FALHOU ? FALHOU_GOOGLE : error,
+        ...(google ? { replyStatus: "rascunho" as const, approvedAt: undefined, approvedBy: undefined, approvalBatchId: undefined } : {}),
+      });
+    await ctx.db.patch(signalId, { replySendingAt: undefined, replyError: aviso, replyRejected: undefined, repliedAt: Date.now() });
     if (auto)
       await ctx.scheduler.runAfter(0, internal.messaging.notifyEvent, {
         businessId: s.businessId,
         kind: "auto",
-        text: `✅ Respondi um elogio no Instagram.\nCliente: “${corta(s.text, 120)}”\nResposta: “${corta(s.replyDraft ?? "", 160)}”`,
+        text: `✅ Respondi um elogio no ${google ? "Google" : "Instagram"}.\nCliente: “${corta(s.text, 120)}”\nResposta: “${corta(s.replyDraft ?? "", 160)}”`,
       });
   },
 });

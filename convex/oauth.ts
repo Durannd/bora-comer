@@ -32,7 +32,7 @@ export const INSTAGRAM_OAUTH_SCOPES = [
   "instagram_business_content_publish",
 ] as const;
 
-function randomState(): string {
+export function randomState(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -113,8 +113,12 @@ export const startInstagramOAuth = tenantAction({
   },
 });
 
+/** O state é de um provedor só: o bilhete de um não termina a conexão do outro. Sem provedor, Instagram. */
+const providerArg = v.optional(v.union(v.literal("instagram"), v.literal("google_business")));
+
 export const createInstagramState = internalMutation({
   args: {
+    provider: providerArg,
     state: v.string(),
     businessId: v.id("businesses"),
     userId: v.id("users"),
@@ -135,7 +139,7 @@ export const createInstagramState = internalMutation({
       .withIndex("by_state", (q) => q.eq("state", args.state))
       .unique();
     if (existing) throw new Error("Colisão de state OAuth; tente novamente.");
-    await ctx.db.insert("oauthStates", { ...args, provider: "instagram", createdAt: now });
+    await ctx.db.insert("oauthStates", { ...args, provider: args.provider ?? "instagram", createdAt: now });
   },
 });
 
@@ -144,13 +148,13 @@ export const createInstagramState = internalMutation({
  * com o mesmo valor e o callback não executa nada para state inválido.
  */
 export const consumeInstagramState = internalMutation({
-  args: { state: v.string() },
-  handler: async (ctx, { state }) => {
+  args: { state: v.string(), provider: providerArg },
+  handler: async (ctx, { state, provider = "instagram" }) => {
     const row = await ctx.db
       .query("oauthStates")
       .withIndex("by_state", (q) => q.eq("state", state))
       .unique();
-    if (!row) return { ok: false as const, reason: "invalid" as const };
+    if (!row || row.provider !== provider) return { ok: false as const, reason: "invalid" as const };
     await ctx.db.delete(row._id);
     if (row.expiresAt <= Date.now()) return { ok: false as const, reason: "expired" as const };
     return { ok: true as const, state: row };
@@ -159,13 +163,13 @@ export const consumeInstagramState = internalMutation({
 
 /** A Meta devolveu o código: troca o state (conhecido por quem iniciou) por um bilhete novo, que só este navegador recebe. */
 export const parkInstagramCode = internalMutation({
-  args: { state: v.string(), ticket: v.string(), sealedCode: v.object({ cipherText: v.string(), iv: v.string() }) },
-  handler: async (ctx, { state, ticket, sealedCode }) => {
+  args: { state: v.string(), ticket: v.string(), sealedCode: v.object({ cipherText: v.string(), iv: v.string() }), provider: providerArg },
+  handler: async (ctx, { state, ticket, sealedCode, provider = "instagram" }) => {
     const row = await ctx.db
       .query("oauthStates")
       .withIndex("by_state", (q) => q.eq("state", state))
       .unique();
-    if (!row) return { ok: false as const, reason: "invalid" as const };
+    if (!row || row.provider !== provider) return { ok: false as const, reason: "invalid" as const };
     if (row.expiresAt <= Date.now()) {
       await ctx.db.delete(row._id);
       return { ok: false as const, reason: "expired" as const };
@@ -177,15 +181,15 @@ export const parkInstagramCode = internalMutation({
 
 /** Bilhete de uso único. Pessoa errada: some sem conectar nada. */
 export const takeInstagramTicket = internalMutation({
-  args: { ticket: v.string(), userId: v.id("users") },
-  handler: async (ctx, { ticket, userId }) => {
+  args: { ticket: v.string(), userId: v.id("users"), provider: providerArg },
+  handler: async (ctx, { ticket, userId, provider = "instagram" }) => {
     const row = ticket
       ? await ctx.db
           .query("oauthStates")
           .withIndex("by_ticket", (q) => q.eq("ticket", ticket))
           .unique()
       : null;
-    if (!row?.sealedCode) return { ok: false as const, reason: "ig_state" as const };
+    if (!row?.sealedCode || row.provider !== provider) return { ok: false as const, reason: "ig_state" as const };
     await ctx.db.delete(row._id);
     if (row.userId !== userId) return { ok: false as const, reason: "ig_outra_pessoa" as const };
     if (row.expiresAt <= Date.now()) return { ok: false as const, reason: "ig_expired" as const };
@@ -421,21 +425,21 @@ function validSiteBase(rawValue: string | undefined): string | null {
   }
 }
 
-function appSiteBase(): string | null {
+export function appSiteBase(): string | null {
   // SITE_URL é o endereço do front usado pelo login; APP_URL é o fallback já usado em outras partes do app.
   return validSiteBase(process.env.SITE_URL) ?? validSiteBase(process.env.APP_URL);
 }
 
 export type OAuthRedirectError = "ig_state" | "ig_expired" | "ig_denied" | "ig_code" | "ig_exchange" | "ig_config" | "ig_sem_conta" | "ig_varias_contas" | "ig_outra_pessoa";
 
-function missingSiteResponse(): Response {
+export function missingSiteResponse(): Response {
   return new Response("SITE_URL não configurado no servidor; a conexão não pode voltar para o app.", {
     status: 500,
     headers: { "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8" },
   });
 }
 
-function redirectToApp(pathWithQuery: string): Response {
+export function redirectToApp(pathWithQuery: string): Response {
   const base = appSiteBase();
   if (!base) return missingSiteResponse();
   return new Response(null, {

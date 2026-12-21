@@ -3,6 +3,7 @@ import { httpRouter } from "convex/server";
 import { auth } from "./auth";
 import { previewHttp, recordClickHttp } from "./linksHttp";
 import { buyerConversationHttp, buyerMessageHttp, checkoutHttp, orderHttp, storeHttp, verifyHttp, walletLinkHttp, walletLinkPreviewHttp } from "./closeHttp";
+import { googleCallbackHttp } from "./googleAvaliacoes";
 import { instagramCallbackHttp } from "./oauth";
 import { telegramWebhookHttp } from "./telegramHttp";
 import { whatsappVerifyHttp, whatsappWebhookHttp } from "./whatsappHttp";
@@ -34,5 +35,6 @@ http.route({ path: "/telegram/webhook", method: "POST", handler: telegramWebhook
 
 // Callback público do OAuth da Meta: segurança pelo state persistido de uso único, não por sessão.
 http.route({ path: "/oauth/instagram/callback", method: "GET", handler: instagramCallbackHttp });
+http.route({ path: "/oauth/google/callback", method: "GET", handler: googleCallbackHttp });
 
 export default http;

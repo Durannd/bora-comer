@@ -12,7 +12,7 @@ import { storeModeValidator, storeThemeValidator } from "./lib/storefront";
 import { growthTables } from "./tables/growth";
 import { commerceTables } from "./tables/commerce";
 import { opsTables } from "./tables/ops";
-import { oauthTables } from "./tables/oauth";
+import { googleContaValidator, oauthTables } from "./tables/oauth";
 
 export const sourceValidator = v.union(
   v.literal("google"),
@@ -317,10 +317,12 @@ export default defineSchema({
     approvedAt: v.optional(v.number()),
     approvedBy: v.optional(v.id("users")),
     approvalBatchId: v.optional(v.string()),
-    // Resposta publicada de verdade no canal (hoje, comentário do Instagram). Publicada não se desfaz.
+    // Resposta publicada de verdade no canal (comentário do Instagram, avaliação do Google com a conta do dono). Publicada não se desfaz.
     replySendingAt: v.optional(v.number()),
     repliedAt: v.optional(v.number()),
     replyError: v.optional(v.string()),
+    // O Google moderou e recusou a resposta: a próxima pode trocar a que está lá.
+    replyRejected: v.optional(v.boolean()),
     prevReply: v.optional(v.object({ draft: v.optional(v.string()), status: v.optional(v.string()) })),
   })
     .index("by_business", ["businessId", "date"])
@@ -1210,7 +1212,10 @@ export default defineSchema({
       v.literal("ifood"),
       // Facebook Login (Página + @): só para as músicas do Instagram (Audio API) no Reel.
       v.literal("instagram_fb"),
+      // Login do dono no Google: lê e responde as avaliações do perfil dele (convex/googleAvaliacoes).
+      v.literal("google_business"),
     ),
+    googleConta: v.optional(googleContaValidator),
     cipherText: v.optional(v.string()),
     iv: v.optional(v.string()),
     last4: v.optional(v.string()),

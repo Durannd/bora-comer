@@ -1,5 +1,5 @@
-// Resposta que sai de verdade no canal. Hoje só o Instagram deixa publicar pela conexão do dono; no Google a
-// resposta é copiada e colada (a API de resposta depende de aprovação do Google).
+// Resposta que sai de verdade no canal. O Instagram publica pela conexão do dono; o Google, só quando
+// ele entrou com a conta dele (convex/googleAvaliacoes). Sem isso, a resposta do Google é copiada e colada.
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";

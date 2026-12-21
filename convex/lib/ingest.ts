@@ -1,5 +1,6 @@
 // Normalização das fontes reais (APIs oficiais e raspagem via Apify) para linhas de `signals`.
 // Funções puras: recebem o JSON bruto da fonte, devolvem sinais já pseudonimizados e sem dado pessoal.
+import type { AvaliacaoGoogle } from "./googlePerfil";
 import { cut, pseudonymize, scrubPersonalData } from "./text";
 
 export type SignalSource = "google" | "ifood" | "instagram" | "reclameaqui";
@@ -136,6 +137,22 @@ export function normalizePlaceReviews(place: PlaceDetails): NormalizedSignal[] {
       }),
     ),
   );
+}
+
+// ---------- Google com a conta do dono ----------
+export const GOOGLE_CONTA_VIA = "google_business_api";
+
+/** Todas entram, inclusive as só com nota (texto vazio): o dono quer ver e responder. */
+export function normalizeGoogleConta(itens: AvaliacaoGoogle[]) {
+  return itens.map((r) => ({
+    externalId: `gbp:${r.nome}`,
+    author: pseudonymize(`google:${r.autor || r.nome}`),
+    rating: r.nota,
+    text: clean(r.texto),
+    url: safeUrl(r.link),
+    date: parseDate(r.criada),
+    ...(r.resposta ? { resposta: { texto: r.resposta.texto, quando: parseDate(r.resposta.quando, parseDate(r.mudou)), recusada: r.resposta.recusada } } : {}),
+  }));
 }
 
 export function placeReputation(place: PlaceDetails): ReputationReading | null {

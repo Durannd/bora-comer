@@ -39,7 +39,7 @@ export function activeCreators<T extends CreatorLike>(rows: T[]): T[] {
  */
 export function isRealCollectedSignal(collectedVia: string | undefined): boolean {
   if (!collectedVia) return false;
-  return collectedVia === "instagram_graph" || collectedVia === "google_places_api" || collectedVia.startsWith("apify:");
+  return collectedVia === "instagram_graph" || collectedVia === "google_places_api" || collectedVia === "google_business_api" || collectedVia.startsWith("apify:");
 }
 
 /** E-mail mascarado para mostrar na demo (nunca o endereço da equipe inteiro): "ri…@g…com". */

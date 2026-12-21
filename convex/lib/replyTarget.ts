@@ -8,6 +8,11 @@ export function instagramCommentId(s: Replyable): string | null {
   if (s.competitorId || s.source !== "instagram" || s.kind !== "comment" || s.collectedVia !== "instagram_graph") return null;
   return /^ig:(\d{5,40})$/.exec(s.externalId ?? "")?.[1] ?? null;
 }
+/** Nome da avaliação na conta do Google do dono (locations/x/reviews/y), ou null se veio de outro lugar. */
+export function googleReviewName(s: Replyable): string | null {
+  if (s.competitorId || s.source !== "google" || s.kind !== "review" || s.collectedVia !== "google_business_api") return null;
+  return /^gbp:(locations\/[^/\s]+\/reviews\/[^/\s]+)$/.exec(s.externalId ?? "")?.[1] ?? null;
+}
 export const isInstagramComment = (s: Replyable) => instagramCommentId(s) !== null;
 
 /** Depois disso o envio é dado como perdido e o botão volta. Quem envia confere antes se a resposta já está lá. */

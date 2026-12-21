@@ -5,8 +5,10 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalAction, type ActionCtx } from "../_generated/server";
+import { contaGoogle, erroDaConta, lerConta } from "../googleAvaliacoes";
 import type { Provider } from "../integrations";
 import {
+  GOOGLE_CONTA_VIA,
   apifyGoogleMapsReputation,
   apifyIfoodReputation,
   apifyReclameAquiReputation,
@@ -38,8 +40,9 @@ export const ingestProviderValidator = v.union(
   v.literal("apify_reclameaqui"),
   v.literal("apify_ifood"),
   v.literal("instagram"),
+  v.literal("google_business"),
 );
-type IngestProvider = "google_places" | "apify_google_maps" | "apify_reclameaqui" | "apify_ifood" | "instagram";
+type IngestProvider = "google_places" | "apify_google_maps" | "apify_reclameaqui" | "apify_ifood" | "instagram" | "google_business";
 
 const LABEL: Record<IngestProvider, string> = {
   google_places: "Google (API oficial)",
@@ -47,6 +50,7 @@ const LABEL: Record<IngestProvider, string> = {
   apify_reclameaqui: "Reclame Aqui (coleta automática)",
   apify_ifood: "iFood (coleta automática)",
   instagram: "Instagram (Graph API)",
+  google_business: "Google (conta do dono)",
 };
 const UNITS: Record<IngestProvider, number> = {
   google_places: 1,
@@ -54,6 +58,7 @@ const UNITS: Record<IngestProvider, number> = {
   apify_reclameaqui: 3,
   apify_ifood: 3,
   instagram: 1,
+  google_business: 1,
 };
 const CREDENTIAL: Record<IngestProvider, Provider> = {
   google_places: "google_places",
@@ -61,6 +66,7 @@ const CREDENTIAL: Record<IngestProvider, Provider> = {
   apify_reclameaqui: "apify",
   apify_ifood: "apify",
   instagram: "instagram",
+  google_business: "google_business",
 };
 
 type Business = Doc<"businesses">;
@@ -71,8 +77,10 @@ function ifoodUrl(rows: Rows, business: Business): string | undefined {
 }
 const placeIdOf = (rows: Rows, business: Business) => cfg(rows, "google_places").placeId ?? business.placeId;
 
+const FALTA_GOOGLE = "falta entrar com o Google";
 /** O que falta para cada fonte rodar (null = pronta). */
 function missing(provider: IngestProvider, rows: Rows, business: Business): string | null {
+  if (provider === "google_business") return contaGoogle(rows, business) ? null : FALTA_GOOGLE;
   const cred = CREDENTIAL[provider];
   if (!hasSecret(rows, cred, business)) return cred === "apify" ? "falta o token da Apify" : "falta a chave";
   if (provider === "apify_google_maps" && !placeIdOf(rows, business) && !hasSecret(rows, "google_places", business))
@@ -84,7 +92,7 @@ function missing(provider: IngestProvider, rows: Rows, business: Business): stri
 }
 
 /** Google Places já cobre as 5 avaliações + SEO; a coleta do Maps só entra se houver token Apify. */
-const ALL: IngestProvider[] = ["google_places", "apify_google_maps", "apify_reclameaqui", "apify_ifood", "instagram"];
+const ALL: IngestProvider[] = ["google_places", "apify_google_maps", "apify_reclameaqui", "apify_ifood", "instagram", "google_business"];
 
 export const runAll = tenantAction({
   perm: "coleta_rodar",
@@ -97,7 +105,8 @@ export const runAll = tenantAction({
     for (const provider of ALL) {
       const reason = missing(provider, rows, business);
       if (reason) {
-        skipped.push({ label: LABEL[provider], reason });
+        // Login do Google é opcional e pode nem existir aqui: não vira pendência.
+        if (provider !== "google_business") skipped.push({ label: LABEL[provider], reason });
         continue;
       }
       await ctx.scheduler.runAfter(0, internal.ingest.sync.syncProvider, { businessId, provider });
@@ -131,6 +140,7 @@ const AUTO_KEY: Record<IngestProvider, AutoSyncKey> = {
   apify_reclameaqui: "apify",
   apify_ifood: "apify",
   instagram: "instagram",
+  google_business: "google_places",
 };
 export const autoKeyOf = (provider: string): AutoSyncKey | null => AUTO_KEY[provider as IngestProvider] ?? null;
 
@@ -144,6 +154,8 @@ export const autoRun = internalAction({
     let i = 0;
     for (const provider of ALL) {
       if (!keys.includes(AUTO_KEY[provider]) || missing(provider, rows, business)) continue;
+      // A conta do dono já traz nota e avaliações: não paga a busca pública também.
+      if (provider === "google_places" && contaGoogle(rows, business)) continue;
       await ctx.scheduler.runAfter(i * 5000, internal.ingest.sync.syncProvider, { businessId, provider, auto: true });
       i += 1;
     }
@@ -151,7 +163,7 @@ export const autoRun = internalAction({
   },
 });
 
-type Result = { signals: NormalizedSignal[]; reputation: ReputationReading | null; collectedVia: string; fetched: number };
+type Result = { signals: NormalizedSignal[]; reputation: ReputationReading | null; collectedVia: string; fetched: number; /** Já gravou por conta própria. */ inserted?: number };
 
 export const syncProvider = internalAction({
   // auto = agendada pela coleta automática (cron): também paga a Lia que ela vai acordar.
@@ -164,7 +176,7 @@ export const syncProvider = internalAction({
     try {
       // Trava contra execução duplicada + orçamento diário (lança erro amigável).
       // Sem coleta OK anterior desta fonte, esta é o backfill (histórico): não gera alerta.
-      const backfill = !(await ctx.runQuery(internal.ingest.store.hasOkRun, { businessId, provider }));
+      const backfill = provider !== "google_business" && !(await ctx.runQuery(internal.ingest.store.hasOkRun, { businessId, provider }));
       ingestRunId = await ctx.runMutation(internal.ingest.store.startRun, {
         businessId,
         provider,
@@ -172,12 +184,16 @@ export const syncProvider = internalAction({
       });
       const { business, competitorRatings } = await ctx.runQuery(internal.ingest.store.context, { businessId });
       const rows: Rows = await ctx.runQuery(internal.integrations.rows, { businessId });
+      const falta = provider === "google_business" ? missing(provider, rows, business) : null;
+      if (falta) throw new Error(falta);
       const secret = await secretFor(rows, business, cred);
       if (!secret) throw new Error("Sem chave para esta fonte.");
-      const result = await collect(ctx, { provider, secret, rows, business, competitorRatings, log });
-      const inserted: number = result.signals.length
-        ? await ctx.runMutation(internal.ingest.store.insertSignals, { businessId, items: result.signals, backfill })
-        : 0;
+      const result = await collect(ctx, { provider, secret, rows, business, competitorRatings, log, auto });
+      // Com a conta do dono ligada, a busca pública só traz a nota: as avaliações dela seriam repetidas.
+      if (provider !== "google_business" && result.signals[0]?.source === "google" && contaGoogle(rows, business)) result.signals = [];
+      const inserted: number =
+        result.inserted ??
+        (result.signals.length ? await ctx.runMutation(internal.ingest.store.insertSignals, { businessId, items: result.signals, backfill }) : 0);
       if (result.reputation) {
         await ctx.runMutation(internal.ingest.store.snapshot, { businessId, ...result.reputation, collectedVia: result.collectedVia });
       }
@@ -187,12 +203,14 @@ export const syncProvider = internalAction({
       await ctx.runMutation(internal.runs.finish, { runId, status: "ok", detail });
       // A Lia classifica e rascunha respostas do que chegou.
       // Uma Lia por vez: se já há uma lendo, ela pega os novos na próxima rodada.
-      if (inserted > 0 && !(await ctx.runQuery(internal.ingest.store.liaBusy, { businessId }))) {
+      // Histórico longo do Google passa do que a Lia lê por vez: continua na próxima coleta.
+      const pendente = inserted > 0 || (provider === "google_business" && (await ctx.runQuery(internal.signals.pending, { businessId, limit: 1 })).length > 0);
+      if (pendente && !(await ctx.runQuery(internal.ingest.store.liaBusy, { businessId }))) {
         await ctx.scheduler.runAfter(2000, internal.lia.run, { businessId });
       }
       return { fetched: result.fetched, inserted };
     } catch (error) {
-      const message = corta((error as Error).message, 300);
+      const message = erroDaConta(error) ?? corta((error as Error).message, 300);
       if (ingestRunId) {
         await ctx.runMutation(internal.ingest.store.finishRun, {
           runId: ingestRunId,
@@ -202,7 +220,8 @@ export const syncProvider = internalAction({
           error: message,
         });
       }
-      await ctx.runMutation(internal.integrations.markSync, { businessId, provider: cred, error: message });
+      // "Falta entrar" não é falha da conexão: não pode apagar o aviso de entrar de novo.
+      if (message !== FALTA_GOOGLE) await ctx.runMutation(internal.integrations.markSync, { businessId, provider: cred, error: message });
       await ctx.runMutation(internal.runs.finish, { runId, status: "erro", detail: message });
       return { fetched: 0, inserted: 0 };
     }
@@ -256,6 +275,7 @@ async function collect(
     business: Business;
     competitorRatings: number[];
     log: (l: string) => Promise<unknown>;
+    auto?: boolean;
   },
 ): Promise<Result> {
   const { provider, secret, rows, business, log } = args;
@@ -327,6 +347,10 @@ async function collect(
       const payload = await fetchInstagramComments(secret, igUserIdOf(rows, business)!);
       const signals = normalizeInstagramComments(payload);
       return { signals, reputation: null, collectedVia: "instagram_graph", fetched: signals.length };
+    }
+    case "google_business": {
+      const lido = await lerConta(ctx, rows.find((r) => r.provider === "google_business")!, secret, Boolean(args.auto));
+      return { ...lido, signals: [], collectedVia: GOOGLE_CONTA_VIA };
     }
   }
 }

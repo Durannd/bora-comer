@@ -4,6 +4,7 @@
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { AtSign, CheckCircle2, ChevronDown, Copy, Loader2, MapPin, RotateCw, Send, Star } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { AvisoDeErro, useFalha } from "@/components/app/aviso-de-erro";
@@ -14,13 +15,26 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import type { ConectarGoogle } from "@/convex/avaliacoes";
-import { instagramCommentId, isSending } from "@/convex/lib/replyTarget";
+import { googleReviewName, instagramCommentId, isSending } from "@/convex/lib/replyTarget";
 import { useCan } from "@/hooks/use-business";
 import { relativeTime, SOURCE_LABEL } from "@/lib/agents";
 import { separar } from "@/lib/avaliacoes";
 import { cn } from "@/lib/utils";
 
 type Fontes = FunctionReturnType<typeof api.avaliacoes.fontes>;
+type Conta = NonNullable<Fontes["google"]["conta"]>;
+/** O que aconteceu na volta do login do Google (?google=...). */
+const VOLTA: Record<string, string> = {
+  nao_reconhecido: "Não reconheci essa entrada. Toque em Entrar com o Google e comece de novo.",
+  demorou: "Passou do tempo. Toque em Entrar com o Google e tente de novo.",
+  recusado: "O Google não autorizou. Nada mudou. Tente de novo quando quiser.",
+  outra_pessoa: "Quem começou foi outra pessoa. Entre no Ravi com a sua conta e tente de novo.",
+  permissao: "Faltou marcar a permissão na tela do Google. Tente de novo e marque a caixinha.",
+  sem_negocio: "Essa conta do Google não cuida de nenhum negócio. Tente com a conta que você usa no seu negócio.",
+  indisponivel: "O Google ainda não liberou essa entrada. Tente mais tarde.",
+  sessao: "Entre no Ravi primeiro e depois toque em Entrar com o Google.",
+  falhou: "Não consegui terminar a entrada no Google. Tente de novo.",
+};
 const PRIMEIRAS = 8;
 const nota = (n: number) => n.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const PAINEL: Record<string, string> = { google: "https://business.google.com/reviews", ifood: "https://portal.ifood.com.br" };
@@ -31,6 +45,11 @@ export function Avaliacoes({ businessId }: { businessId: Id<"businesses"> }) {
   const prefs = useQuery(api.copilot.prefs, { businessId });
   const conectar = useAction(api.avaliacoes.conectarGoogle);
   const desligar = useMutation(api.avaliacoes.desligarGoogle);
+  const entrarNoGoogle = useAction(api.googleAvaliacoes.iniciar);
+  const escolherLocal = useMutation(api.googleAvaliacoes.escolherLocal);
+  const autorizarSozinho = useMutation(api.googleAvaliacoes.autorizarSozinho);
+  const sairDoGoogle = useMutation(api.googleAvaliacoes.sair);
+  const volta = useSearchParams().get("google");
   const abrirInstagram = useAction(api.oauth.startInstagramOAuth);
   const buscar = useAction(api.ingest.sync.runProvider);
   const setAutonomy = useMutation(api.copilot.setAutonomy);
@@ -59,11 +78,17 @@ export function Avaliacoes({ businessId }: { businessId: Id<"businesses"> }) {
       podeResponder={podeResponder}
       onGoogle={(args) => conectar({ businessId, ...args })}
       onDesligarGoogle={async () => void (await desligar({ businessId }))}
+      volta={volta}
+      onEntrarGoogle={async () => window.location.assign((await entrarNoGoogle({ businessId })).authorizationUrl)}
+      onEscolherLocal={async (local) => void (await escolherLocal({ businessId, local }))}
+      onSairGoogle={async () => void (await sairDoGoogle({ businessId }))}
+      onSozinhoGoogle={async (ligado) => void (await autorizarSozinho({ businessId, ligado }))}
       onInstagram={async () => window.location.assign((await abrirInstagram({ businessId })).authorizationUrl)}
       onBuscar={
         podeBuscar
           ? async () => {
-              if (fontes.google.ligado) await buscar({ businessId, provider: "google_places" });
+              if (fontes.google.conta?.estado === "ligada") await buscar({ businessId, provider: "google_business" });
+              else if (fontes.google.ligado) await buscar({ businessId, provider: "google_places" });
               if (fontes.instagram.ligado) await buscar({ businessId, provider: "instagram" });
             }
           : undefined
@@ -87,6 +112,12 @@ type ViewProps = {
   podeResponder: boolean;
   onGoogle: (args: { link?: string; confirmado?: string }) => Promise<ConectarGoogle>;
   onDesligarGoogle: () => Promise<void>;
+  /** Código da volta do login do Google, se acabou de voltar. */
+  volta?: string | null;
+  onEntrarGoogle: () => Promise<void>;
+  onEscolherLocal: (local: string) => Promise<void>;
+  onSairGoogle: () => Promise<void>;
+  onSozinhoGoogle: (on: boolean) => Promise<void>;
   onInstagram: () => Promise<void>;
   onBuscar?: () => Promise<void>;
   onSozinho: (on: boolean) => Promise<void>;
@@ -100,8 +131,9 @@ export function AvaliacoesView(p: ViewProps) {
   const [todas, setTodas] = useState(false);
   const [buscando, setBuscando] = useState(false);
   const { falha, falhou, limpar } = useFalha();
-  const { responder, respondidas } = separar(signals);
-  const algumLigado = fontes.google.ligado || fontes.instagram.ligado;
+  const contaLigada = fontes.google.conta?.estado === "ligada";
+  const { responder, respondidas } = separar(signals, contaLigada);
+  const algumLigado = fontes.google.ligado || contaLigada || fontes.instagram.ligado;
   const procurando = buscando || fontes.google.buscando || fontes.instagram.buscando;
 
   async function buscar() {
@@ -119,11 +151,39 @@ export function AvaliacoesView(p: ViewProps) {
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <section aria-label="De onde vêm as avaliações" className="space-y-3">
-        <GoogleFonte {...p} />
+        {fontes.google.conta && <GoogleConta {...p} conta={fontes.google.conta} />}
+        {/* Sem entrar: some quando a conta já cuida disso ou está no meio do login. */}
+        {!contaLigada && (fontes.google.ligado || !fontes.google.conta || fontes.google.conta.estado === "fora") && <GoogleFonte {...p} />}
         <InstagramFonte {...p} />
       </section>
 
-      {fontes.instagram.ligado && p.podeResponder && p.sozinho !== null && <Sozinho ligado={p.sozinho} onChange={p.onSozinho} />}
+      {fontes.instagram.ligado && p.podeResponder && p.sozinho !== null && (
+        <Sozinho
+          titulo="Responder elogios sozinho"
+          texto={
+            p.sozinho
+              ? "Ligado. Respondo na hora os elogios novos do Instagram e aviso você. Reclamação e pergunta esperam o seu OK."
+              : "Desligado. Nada sai sem o seu toque."
+          }
+          ligado={p.sozinho}
+          onChange={p.onSozinho}
+        />
+      )}
+      {contaLigada && p.podeLigar && p.podeResponder && p.sozinho !== null && (p.sozinho || !fontes.instagram.ligado) && (
+        <Sozinho
+          titulo="Responder elogios do Google sozinho"
+          texto={
+            p.sozinho && fontes.google.conta!.sozinho
+              ? "Ligado. Publico no Google, em seu nome, a resposta dos elogios novos e aviso você. Avaliação ruim espera o seu OK."
+              : "Desligado. Se você ligar, eu publico no Google em seu nome, só nos elogios novos."
+          }
+          ligado={p.sozinho && fontes.google.conta!.sozinho}
+          onChange={async (on) => {
+            await p.onSozinhoGoogle(on);
+            if (on && !p.sozinho) await p.onSozinho(true);
+          }}
+        />
+      )}
 
       {(algumLigado || signals.length > 0) && (
         <section aria-labelledby="responder-titulo" className="space-y-3">
@@ -144,7 +204,7 @@ export function AvaliacoesView(p: ViewProps) {
             </p>
           )}
           {(todas ? responder : responder.slice(0, PRIMEIRAS)).map((s) => (
-            <Cartao key={s._id} signal={s} podeResponder={p.podeResponder} onResponder={p.onResponder} onCopiada={p.onCopiada} />
+            <Cartao key={s._id} signal={s} contaGoogle={contaLigada} podeResponder={p.podeResponder} onResponder={p.onResponder} onCopiada={p.onCopiada} />
           ))}
           {!todas && responder.length > PRIMEIRAS && (
             <Button variant="outline" className="min-h-12 w-full text-base" onClick={() => setTodas(true)}>
@@ -161,7 +221,8 @@ export function AvaliacoesView(p: ViewProps) {
             {respondidas.slice(0, 30).map((s) => (
               <li key={s._id} className="space-y-1 p-4 text-base">
                 <Cabecalho signal={s} />
-                <p className="break-words">{s.text}</p>
+                <Texto signal={s} className="break-words" />
+                {s.replyError && <p>{s.replyError}</p>}
                 {s.replyStatus === "aprovada" && s.replyDraft && <p className="text-muted-foreground break-words">Sua resposta: {s.replyDraft}</p>}
               </li>
             ))}
@@ -202,6 +263,95 @@ function FonteLigada({ icone, titulo, aberta, children }: { icone: ReactNode; ti
 
 const PRINCIPAL = "bg-ember hover:bg-ember/90 min-h-12 w-full text-base text-white";
 const SEGUNDO = "min-h-12 w-full text-base";
+
+/** O login do dono no Google: entrar, escolher o negócio, ligado ou entrar de novo. */
+function GoogleConta({ conta, fontes: { google }, volta, podeLigar, onEntrarGoogle, onEscolherLocal, onSairGoogle }: ViewProps & { conta: Conta }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const { falha, falhou, limpar } = useFalha();
+
+  async function fazer(oque: string, acao: () => Promise<void>, erro: string) {
+    setBusy(oque);
+    limpar();
+    try {
+      await acao();
+      // Entrando, a página já está saindo para o Google: o botão continua ocupado.
+      if (oque !== "entrar") setBusy(null);
+    } catch (e) {
+      falhou(e, erro);
+      setBusy(null);
+    }
+  }
+  const sair = (texto: string) => (
+    <button
+      type="button"
+      className="min-h-11 text-left underline underline-offset-4"
+      disabled={busy !== null}
+      onClick={() => void fazer("sair", onSairGoogle, "Não consegui sair agora. Tente de novo.")}
+    >
+      {busy === "sair" ? "Saindo" : texto}
+    </button>
+  );
+  const aviso = <AvisoDeErro falha={falha} assunto="entrar com o Google" />;
+
+  if (conta.estado === "ligada")
+    return (
+      <FonteLigada aberta={volta === "ok" || conta.falhou} icone={<MapPin aria-hidden="true" />} titulo={google.nota ? `Google: ${nota(google.nota.valor)} de 5, ${google.nota.total.toLocaleString("pt-BR")} avaliações` : "Google ligado com a sua conta"}>
+        <p className="text-muted-foreground break-words">
+          {conta.nome}
+          {conta.endereco && `. ${conta.endereco}`}
+        </p>
+        <p className="text-muted-foreground">{conta.falhou ? "Não consegui ler as avaliações agora. Toque em Atualizar daqui a pouco." : "Mostro todas as suas avaliações e publico a resposta que você aprovar."}</p>
+        {podeLigar && sair("Sair do Google")}
+        {aviso}
+      </FonteLigada>
+    );
+  if (!podeLigar) return null;
+  if (conta.estado === "escolher")
+    return (
+      <Fonte icone={<MapPin />} titulo="Qual é o seu negócio?">
+        <p className="text-muted-foreground">Essa conta do Google cuida de mais de um. Toque no certo.</p>
+        <ul className="space-y-2">
+          {conta.locais.map((l) => (
+            <li key={l.local}>
+              <Button
+                variant="outline"
+                className="h-auto min-h-14 w-full justify-start px-4 py-3 text-left text-base whitespace-normal"
+                disabled={busy !== null}
+                onClick={() => void fazer(l.local, () => onEscolherLocal(l.local), "Não consegui ligar agora. Tente de novo.")}
+              >
+                {busy === l.local && <Loader2 className="animate-spin" />}
+                <span className="min-w-0 break-words">
+                  <span className="block font-medium">{l.nome}</span>
+                  {l.endereco && <span className="text-muted-foreground block">{l.endereco}</span>}
+                </span>
+              </Button>
+            </li>
+          ))}
+        </ul>
+        {sair("Nenhum é o meu. Sair do Google")}
+        {aviso}
+      </Fonte>
+    );
+  return (
+    <Fonte icone={<MapPin />} titulo={conta.estado === "reconectar" ? "Entre no Google de novo" : "Todas as avaliações do Google"}>
+      {volta && VOLTA[volta] && !falha && (
+        <p role="alert" className="text-destructive">
+          {VOLTA[volta]}
+        </p>
+      )}
+      <p className="text-muted-foreground">
+        {conta.estado === "reconectar"
+          ? "O Google pediu para você entrar de novo. As suas respostas continuam guardadas."
+          : "Entre uma vez com a conta do seu negócio. Eu mostro todas as avaliações e publico a resposta que você aprovar."}
+      </p>
+      <Button className={PRINCIPAL} disabled={busy !== null} onClick={() => void fazer("entrar", onEntrarGoogle, "Não consegui abrir o Google agora. Tente de novo.")}>
+        {busy === "entrar" && <Loader2 className="animate-spin" />} {busy === "entrar" ? "Abrindo o Google" : "Entrar com o Google"}
+      </Button>
+      {conta.estado === "reconectar" && sair("Sair do Google")}
+      {aviso}
+    </Fonte>
+  );
+}
 
 function GoogleFonte({ fontes: { google }, podeLigar, onGoogle, onDesligarGoogle }: ViewProps) {
   const [busy, setBusy] = useState(false);
@@ -279,7 +429,7 @@ function GoogleFonte({ fontes: { google }, podeLigar, onGoogle, onDesligarGoogle
   }
   if (!podeLigar) return null;
   return (
-    <Fonte icone={<MapPin />} titulo="Avaliações do Google">
+    <Fonte icone={<MapPin />} titulo={google.conta ? "Ver sem entrar" : "Avaliações do Google"}>
       {achado ? (
         <>
           <p>
@@ -329,9 +479,9 @@ function GoogleFonte({ fontes: { google }, podeLigar, onGoogle, onDesligarGoogle
         </form>
       ) : (
         <>
-          <p className="text-muted-foreground">Um toque e eu acho o seu negócio. Não precisa de senha.</p>
-          <Button className={PRINCIPAL} disabled={busy} onClick={() => void ligar()}>
-            {busy && <Loader2 className="animate-spin" />} {busy ? "Procurando" : "Ligar o Google"}
+          <p className="text-muted-foreground">{google.conta ? "Se preferir não entrar, eu mostro só as avaliações mais recentes." : "Um toque e eu acho o seu negócio. Não precisa de senha."}</p>
+          <Button variant={google.conta ? "outline" : undefined} className={google.conta ? SEGUNDO : PRINCIPAL} disabled={busy} onClick={() => void ligar()}>
+            {busy && <Loader2 className="animate-spin" />} {busy ? "Procurando" : google.conta ? "Ver só as recentes" : "Ligar o Google"}
           </Button>
         </>
       )}
@@ -374,7 +524,7 @@ function InstagramFonte({ fontes: { instagram }, podeLigar, onInstagram }: ViewP
   );
 }
 
-function Sozinho({ ligado, onChange }: { ligado: boolean; onChange: (on: boolean) => Promise<void> }) {
+function Sozinho({ titulo, texto, ligado, onChange }: { titulo: string; texto: string; ligado: boolean; onChange: (on: boolean) => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const { falha, falhou, limpar } = useFalha();
   const id = useId();
@@ -382,12 +532,8 @@ function Sozinho({ ligado, onChange }: { ligado: boolean; onChange: (on: boolean
     <section className="bg-card space-y-3 rounded-2xl border p-4">
       <div className="flex items-center gap-4">
         <label htmlFor={id} className="min-w-0 flex-1 text-base">
-          <span className="block text-lg font-medium">Responder elogios sozinho</span>
-          <span className="text-muted-foreground block">
-            {ligado
-              ? "Ligado. Respondo na hora os elogios novos do Instagram e aviso você. Reclamação e pergunta esperam o seu OK."
-              : "Desligado. Nada sai sem o seu toque."}
-          </span>
+          <span className="block text-lg font-medium">{titulo}</span>
+          <span className="text-muted-foreground block">{texto}</span>
         </label>
         <button
           id={id}
@@ -437,7 +583,12 @@ function Cabecalho({ signal: s }: { signal: Doc<"signals"> }) {
   );
 }
 
-function Cartao({ signal: s, podeResponder, onResponder, onCopiada }: { signal: Doc<"signals"> } & Pick<ViewProps, "podeResponder" | "onResponder" | "onCopiada">) {
+/** Avaliação só com estrelas também aparece, dizendo que não tem texto. */
+function Texto({ signal: s, className }: { signal: Doc<"signals">; className: string }) {
+  return s.text ? <p className={className}>{s.text}</p> : <p className="text-muted-foreground">Deu só a nota, sem escrever.</p>;
+}
+
+function Cartao({ signal: s, contaGoogle, podeResponder, onResponder, onCopiada }: { signal: Doc<"signals">; contaGoogle: boolean } & Pick<ViewProps, "podeResponder" | "onResponder" | "onCopiada">) {
   // Enquanto o dono não mexe, vale o rascunho do servidor (que pode chegar depois).
   const [texto, setTexto] = useState<string | null>(null);
   const [editando, setEditando] = useState(false);
@@ -445,7 +596,8 @@ function Cartao({ signal: s, podeResponder, onResponder, onCopiada }: { signal: 
   const [agora] = useState(() => Date.now());
   const { falha, falhou, limpar } = useFalha();
   const id = useId();
-  const noInstagram = instagramCommentId(s) !== null;
+  // Onde a resposta sai pelo próprio Ravi; nos outros, o dono copia e cola.
+  const publicaNo = instagramCommentId(s) ? "Instagram" : contaGoogle && googleReviewName(s) ? "Google" : null;
   const resposta = texto ?? s.replyDraft ?? "";
   const escrever = editando || !s.replyDraft;
   const enviando = busy || isSending(s, agora);
@@ -489,7 +641,7 @@ function Cartao({ signal: s, podeResponder, onResponder, onCopiada }: { signal: 
   return (
     <article id={`sinal-${s._id}`} className="bg-card space-y-3 rounded-2xl border p-4">
       <Cabecalho signal={s} />
-      <p className="text-lg leading-relaxed break-words">{s.text}</p>
+      <Texto signal={s} className="text-lg leading-relaxed break-words" />
       {podeResponder && (
         <>
           <div className="bg-muted/60 space-y-1 rounded-xl p-3 text-base">
@@ -509,9 +661,9 @@ function Cartao({ signal: s, podeResponder, onResponder, onCopiada }: { signal: 
           )}
           <AvisoDeErro falha={falha} assunto="responder" guardado="O seu texto continua aqui." />
           <div className="grid gap-2">
-            {noInstagram ? (
+            {publicaNo ? (
               <Button className={PRINCIPAL} disabled={enviando || !resposta.trim()} onClick={() => void enviar()}>
-                {enviando ? <Loader2 className="animate-spin" /> : <Send aria-hidden="true" />} {enviando ? "Enviando" : "Responder no Instagram"}
+                {enviando ? <Loader2 className="animate-spin" /> : <Send aria-hidden="true" />} {enviando ? "Enviando" : `Responder no ${publicaNo}`}
               </Button>
             ) : (
               <Button className={PRINCIPAL} disabled={enviando || !resposta.trim()} onClick={() => void copiar()}>

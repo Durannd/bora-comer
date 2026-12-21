@@ -98,7 +98,8 @@ export function providersDue(
   for (const key of ["google_places", "instagram", "apify"] as AutoSyncKey[]) {
     const interval = INTERVAL[settings[key]];
     if (!interval) continue;
-    const row = integrations.find((i) => i.provider === key);
+    // Com a conta do Google ligada, é ela que coleta o Google.
+    const row = (key === "google_places" && integrations.find((i) => i.provider === "google_business")) || integrations.find((i) => i.provider === key);
     if (!row || (row.status !== "ok" && row.status !== "erro")) continue;
     if ((consecutiveErrors[key] ?? 0) >= 3) continue;
     if (row.lastSyncAt && now - row.lastSyncAt < interval - SLACK) continue;

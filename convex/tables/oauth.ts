@@ -3,12 +3,35 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
+/** Um negócio que a conta do Google administra. */
+export const googleLocalValidator = v.object({
+  conta: v.string(),
+  local: v.string(),
+  nome: v.string(),
+  endereco: v.string(),
+  placeId: v.optional(v.string()),
+  mapsUrl: v.optional(v.string()),
+});
+
+/** Metadados da conta do Google na linha `google_business` do cofre (nunca a chave). */
+export const googleContaValidator = v.object({
+  connectedBy: v.id("users"),
+  connectedAt: v.number(),
+  local: v.optional(googleLocalValidator),
+  /** Vários negócios: esperam o dono tocar no dele. */
+  locais: v.optional(v.array(googleLocalValidator)),
+  /** Última leitura completa. */
+  lidaAt: v.optional(v.number()),
+  /** O dono autorizou responder elogio do Google sozinho, e desde quando. */
+  sozinhoDesde: v.optional(v.number()),
+});
+
 export const oauthTables = {
   // State de uso único: liga o callback sem identidade ao dono que iniciou o fluxo.
   oauthStates: defineTable({
     state: v.string(),
     businessId: v.id("businesses"),
-    provider: v.literal("instagram"),
+    provider: v.union(v.literal("instagram"), v.literal("google_business")),
     flow: v.optional(v.union(v.literal("instagram_login"), v.literal("unified_login"))),
     userId: v.id("users"),
     expiresAt: v.number(),

@@ -5,7 +5,9 @@ import type { Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { encryptSecret, last4, MISSING_KEY_MESSAGE } from "./lib/crypto";
 import { pedirReserva } from "./lib/claude";
+import { hasFeature } from "./lib/features";
 import { hasGemini } from "./lib/gemini";
+import { googleApp } from "./lib/googlePerfil";
 import { tenantAction, tenantMutation, tenantQuery } from "./lib/tenancy";
 
 /** O que o negócio tem conectado (linha do cofre com chave), sem a chave. */
@@ -89,7 +91,9 @@ export const providerValidator = v.union(
   v.literal("ifood"),
   v.literal("instagram_fb"),
 );
-export type Provider = "google_places" | "apify" | "instagram" | "firecrawl" | "ifood" | "instagram_fb";
+/** Tudo o que cabe no cofre. A conta do Google só entra pelo login: ninguém cola a chave dela (fica fora do validador público). */
+const cofreValidator = v.union(...providerValidator.members, v.literal("google_business"));
+export type Provider = "google_places" | "apify" | "instagram" | "firecrawl" | "ifood" | "instagram_fb" | "google_business";
 
 const configValidator = v.object({
   placeId: v.optional(v.string()),
@@ -107,6 +111,7 @@ export const ENV_FALLBACK: Record<Provider, string | undefined> = {
   firecrawl: "FIRECRAWL_API_KEY",
   ifood: undefined,
   instagram_fb: "IG_FB_ACCESS_TOKEN",
+  google_business: undefined,
 };
 
 /** Chaves do servidor que são UMA conta real (não dados públicos): só a demo usa. */
@@ -143,6 +148,11 @@ export function instagramOAuthConfigured(): boolean {
     process.env.META_APP_ID?.trim() && process.env.META_APP_SECRET?.trim() && process.env.INSTAGRAM_UNIFIED_CONFIG_ID?.trim(),
   );
   return Boolean((legacy || unified) && process.env.INTEGRATIONS_KEY && oauthRedirectBase());
+}
+
+/** "Entrar com o Google": só com a flag da tela nova E as chaves do servidor. Na demo, nunca. */
+export function googleContaLiberada(business: Parameters<typeof hasFeature>[0]): boolean {
+  return Boolean(business && !business.isDemo && hasFeature(business, "avaliacoes") && googleApp() && process.env.INTEGRATIONS_KEY && oauthRedirectBase());
 }
 
 /**
@@ -359,7 +369,7 @@ export const rows = internalQuery({
 });
 
 export const markSync = internalMutation({
-  args: { businessId: v.id("businesses"), provider: providerValidator, error: v.optional(v.string()) },
+  args: { businessId: v.id("businesses"), provider: cofreValidator, error: v.optional(v.string()) },
   handler: async (ctx, { businessId, provider, error }) => {
     const row = await ctx.db
       .query("integrations")

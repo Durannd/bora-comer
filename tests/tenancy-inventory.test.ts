@@ -48,6 +48,7 @@ const HTTP_ALLOWLIST = new Set([
   // Callback do OAuth do Instagram: em vez de segredo compartilhado, a guarda é o state opaco persistido,
   // expirável e de uso único — consumido antes de qualquer troca de código ou escrita (ver guarda abaixo).
   "oauth.instagramCallbackHttp", // GET /oauth/instagram/callback: redireciona sem token/erro do provedor na URL
+  "googleAvaliacoes.googleCallbackHttp", // GET /oauth/google/callback: mesma guarda do Instagram (state de uso único)
 ]);
 // Rotas do router de topo (o webhook do WhatsApp tem GET e POST no mesmo caminho).
 const HTTP_ROUTES = [
@@ -65,6 +66,7 @@ const HTTP_ROUTES = [
   "/whatsapp/webhook",
   "/telegram/webhook",
   "/oauth/instagram/callback",
+  "/oauth/google/callback",
 ];
 /** Guarda obrigatória no começo das HTTP actions que não usam o LINKS_SECRET. */
 const WEBHOOK_GUARDS: Record<string, string> = {
@@ -73,6 +75,7 @@ const WEBHOOK_GUARDS: Record<string, string> = {
   "telegramHttp.telegramWebhookHttp": "if (!verifySecretToken(",
   // Sem state na query o callback sai antes de tocar no banco; o consumo atômico do state é o vínculo.
   "oauth.instagramCallbackHttp": 'if (!/^[0-9a-f]{64}$/.test(state)) return oauthFailure("ig_state");',
+  "googleAvaliacoes.googleCallbackHttp": 'if (!/^[0-9a-f]{64}$/.test(state)) return voltar("nao_reconhecido");',
 };
 
 import { ROLE_CAPABILITIES, type Capability } from "../convex/lib/permissions";
@@ -257,6 +260,12 @@ const CLASSIFICATION: Record<string, Access> = {
   "integrations.connections": "read",
   "integrations.disconnect": "integracoes_gerir",
   // OAuth do Instagram: iniciar é cofre (só dono); o callback público se liga pelo state de uso único.
+  "googleAvaliacoes.iniciar": "integracoes_gerir",
+  "googleAvaliacoes.googleCallbackHttp": "http",
+  "googleAvaliacoes.terminar": "authed", // bilhete de uso único preso a quem iniciou; confere integracoes_gerir no negócio
+  "googleAvaliacoes.escolherLocal": "integracoes_gerir",
+  "googleAvaliacoes.autorizarSozinho": "integracoes_gerir",
+  "googleAvaliacoes.sair": "integracoes_gerir",
   "oauth.startInstagramOAuth": "integracoes_gerir",
   "oauth.instagramCallbackHttp": "http",
   "oauth.finishInstagramOAuth": "authed", // bilhete de uso único preso a quem iniciou; confere integracoes_gerir no negócio
@@ -445,7 +454,7 @@ describe("inventário multi-tenant das funções públicas", () => {
       const src = readFileSync(file, "utf8");
       return [...src.matchAll(/semPlano: true/g)].map((m) => [...src.slice(0, m.index).matchAll(/export const (\w+) = /g)].at(-1)![1]);
     });
-    expect(livres.sort()).toEqual(["disconnect", "instagramConectado", "resgatar"]);
+    expect(livres.sort()).toEqual(["disconnect", "instagramConectado", "resgatar", "sair"]);
   });
 
   it("authedAction com businessId opcional confere o papel antes de tudo (onboarding conversado)", () => {

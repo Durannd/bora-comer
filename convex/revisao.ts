@@ -2,11 +2,14 @@
 // sem depender do código por e-mail. Criar ou atualizar (a senha vem da variável REVISAO_SENHA):
 //   npx convex run revisao:prepararConta
 import { createAccount, modifyAccountCredentials, retrieveAccount } from "@convex-dev/auth/server";
-import { ConvexError } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { REVISAO_EMAIL } from "../lib/demo-login";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { internalAction, internalMutation } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery } from "./_generated/server";
+import { secretFor } from "./ingest/credentials";
+import { cipherContext } from "./integrations";
+import { encryptSecret, last4 } from "./lib/crypto";
 import { DIA_MS, somarDias } from "./lib/acesso";
 
 const LOJA = "Loja de Teste do Ravi";
@@ -81,5 +84,60 @@ export const garantirLoja = internalMutation({
       await ctx.db.insert("accessGrants", { businessId, at: agora, plano: "premium", dias: DIAS, via: "manual", nota: "análise da Meta" });
     }
     return loja.slug;
+  },
+});
+
+/**
+ * Leva a conexão do Instagram de um negócio para outro (mesma conta, chave cifrada de novo para o destino),
+ * sem a chave sair do servidor. Uso: religar a demo depois de conectar o @ dela pela loja de teste.
+ *   npx convex run revisao:copiarInstagram '{"de":"loja-de-teste-k9n5d","para":"bora-comer"}'
+ */
+export const copiarInstagram = internalAction({
+  args: { de: v.string(), para: v.string() },
+  handler: async (ctx, { de, para }): Promise<string[]> => {
+    const { origem, destino, rows } = await ctx.runQuery(internal.revisao.linhasInstagram, { de, para });
+    const copiadas: string[] = [];
+    for (const row of rows) {
+      if (row.provider !== "instagram" && row.provider !== "instagram_fb") continue;
+      const segredo = await secretFor(rows, origem, row.provider);
+      if (!segredo) continue;
+      const enc = await encryptSecret(segredo, process.env.INTEGRATIONS_KEY, cipherContext(destino._id, row.provider));
+      await ctx.runMutation(internal.integrations.upsertCredential, {
+        businessId: destino._id,
+        provider: row.provider,
+        sealed: { ...enc, last4: last4(segredo) },
+        config: row.config,
+        status: "ok",
+      });
+      copiadas.push(`${row.provider} @${row.config?.igUsername ?? "?"}`);
+    }
+    if (!copiadas.length) throw new ConvexError("A origem não tem Instagram conectado.");
+    return copiadas;
+  },
+});
+
+export const linhasInstagram = internalQuery({
+  args: { de: v.string(), para: v.string() },
+  handler: async (ctx, { de, para }) => {
+    const porSlug = async (slug: string) => {
+      const b = await ctx.db
+        .query("businesses")
+        .withIndex("by_slug", (q) => q.eq("slug", slug))
+        .first();
+      if (!b) throw new ConvexError(`Negócio ${slug} não encontrado.`);
+      return b;
+    };
+    const origem = await porSlug(de);
+    const destino = await porSlug(para);
+    const todas = await ctx.db
+      .query("integrations")
+      .withIndex("by_business", (q) => q.eq("businessId", origem._id))
+      .collect();
+    const rows = todas.filter((r) => (r.provider === "instagram" || r.provider === "instagram_fb") && r.cipherText);
+    return {
+      origem: { _id: origem._id, slug: origem.slug, isDemo: origem.isDemo },
+      destino: { _id: destino._id },
+      rows,
+    };
   },
 });

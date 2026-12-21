@@ -4,7 +4,7 @@
 // A música não entra no MP4: o Instagram mistura na hora de publicar, então trocar não pede vídeo novo.
 // A prévia toca junto com o vídeo pronto (mesmo play/pause) e no volume que vai ao ar.
 import { useAction, useMutation, useQuery } from "convex/react";
-import { ExternalLink, Loader2, Music2, Pause, Play, Search, VolumeX } from "lucide-react";
+import { Check, ExternalLink, Loader2, Music2, Pause, Play, Search, VolumeX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -186,33 +186,42 @@ export function MusicPicker({ post, canEdit }: { post: Pick<Doc<"posts">, "_id" 
           post={post}
           sugeridas={options}
           atual={track?.audioId}
-          busy={busy}
-          onUsar={(m) => void run(() => usarDaBusca({ businessId: post.businessId, postId: post._id, audioId: m.audioId }), `Música escolhida: ${m.title}`)}
+          onUsar={(audioId) => usarDaBusca({ businessId: post.businessId, postId: post._id, audioId })}
+          onPronto={() => setOpen(false)}
         />
       )}
     </section>
   );
 }
 
-/** Busca no acervo do Instagram, com as em alta na abertura. Uma prévia toca por vez. */
+/**
+ * Busca no acervo do Instagram, com as em alta na abertura. Um toque ouve e já escolhe: a última tocada fica no post.
+ */
 function BuscaMusica({
   post,
   sugeridas,
   atual,
-  busy,
   onUsar,
+  onPronto,
 }: {
   post: Pick<Doc<"posts">, "_id" | "businessId">;
   sugeridas: IgTrack[];
   atual?: string;
-  busy: boolean;
-  onUsar: (m: IgTrack) => void;
+  onUsar: (audioId: string) => Promise<unknown>;
+  onPronto: () => void;
 }) {
   const buscar = useAction(api.music.buscar);
   const [termo, setTermo] = useState("");
   const [lista, setLista] = useState<IgTrack[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [tocando, setTocando] = useState<string | null>(null);
+  // A ordem fica parada: a escolhida subindo para o topo trocaria a música debaixo do dedo.
+  const [sugeridasNaAbertura] = useState(sugeridas);
+  /** Escolha ainda sendo guardada; depois vale a do post. */
+  const [guardando, setGuardando] = useState<string | null>(null);
+  const querida = useRef<string | null>(null);
+  const salvando = useRef(false);
+  const escolhida = guardando ?? atual;
   const som = useRef<HTMLAudioElement>(null);
   const pedido = useRef(0);
 
@@ -238,19 +247,52 @@ function BuscaMusica({
     return () => clearTimeout(espera);
   }, [buscar, post._id, post.businessId, termo]);
 
-  const ouvir = (m: IgTrack) => {
+  /** Um pedido por vez, sempre com a última tocada: resposta atrasada não troca a escolha. */
+  const guardar = async (audioId: string) => {
+    querida.current = audioId;
+    setGuardando(audioId);
+    setErro(null);
+    if (salvando.current) return;
+    salvando.current = true;
+    let feita: string | null = null;
+    try {
+      while (querida.current !== feita) {
+        const vez: string | null = querida.current;
+        if (!vez) break;
+        try {
+          await onUsar(vez);
+        } catch (e) {
+          // Trocou de música no meio: o erro da anterior não importa mais.
+          if (querida.current === vez) {
+            som.current?.pause();
+            setErro(errorMessage(e, "Não consegui guardar essa música. Toque de novo."));
+          }
+        }
+        feita = vez;
+      }
+    } finally {
+      salvando.current = false;
+      setGuardando(null);
+    }
+  };
+  const tocar = (m: IgTrack) => {
     const el = som.current;
-    if (!el || !m.previewUrl) return;
-    if (tocando === m.audioId) return el.pause();
+    const jaToca = tocando === m.audioId;
+    if (m.audioId !== escolhida) void guardar(m.audioId);
+    else if (jaToca) return el?.pause();
+    if (!el || jaToca) return;
+    if (!m.previewUrl) return el.pause();
     el.src = m.previewUrl;
     setTocando(m.audioId);
-    void el.play().catch(() => setTocando(null));
+    void el.play().catch(() => setTocando((t) => (t === m.audioId ? null : t)));
   };
-  const faixas = termo.trim() ? (lista ?? []) : [...sugeridas, ...(lista ?? []).filter((m) => !sugeridas.some((s) => s.audioId === m.audioId))];
+  const faixas = termo.trim() ? (lista ?? []) : [...sugeridasNaAbertura, ...(lista ?? []).filter((m) => !sugeridasNaAbertura.some((s) => s.audioId === m.audioId))];
 
   return (
     <div className="space-y-3">
-      <audio ref={som} onPause={() => setTocando(null)} onEnded={() => setTocando(null)} />
+      {/* Trocar de música também pausa a anterior: só some o "tocando" se nada voltou a tocar. */}
+      <audio ref={som} onPause={(e) => e.currentTarget.paused && setTocando(null)} onEnded={() => setTocando(null)} />
+      <p>Toque para ouvir. A última que você tocar fica no post.</p>
       <label className="relative block">
         <span className="sr-only">Buscar música ou artista</span>
         <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2" aria-hidden="true" />
@@ -273,13 +315,16 @@ function BuscaMusica({
       )}
       <ul className="max-h-96 space-y-1 overflow-y-auto" aria-label={termo.trim() ? "Músicas encontradas" : "Sugestões e músicas em alta"} aria-busy={lista === null}>
         {faixas.map((m) => (
-          <li key={m.audioId} className={cn("flex items-center gap-2 rounded-xl p-2", m.audioId === atual && "bg-muted")}>
+          <li key={m.audioId}>
             <button
               type="button"
-              className="focus-visible:ring-ring/60 flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-lg text-left outline-none focus-visible:ring-2"
-              aria-label={`${tocando === m.audioId ? "Pausar" : "Ouvir"} ${m.title}, ${m.artist}`}
-              disabled={!m.previewUrl}
-              onClick={() => ouvir(m)}
+              aria-pressed={m.audioId === escolhida}
+              className={cn(
+                "focus-visible:ring-ring/60 flex min-h-14 w-full min-w-0 items-center gap-3 rounded-xl border-2 border-transparent p-2 text-left outline-none focus-visible:ring-2",
+                m.audioId === escolhida && "border-basil bg-basil/10",
+              )}
+              aria-label={`${m.title}, ${m.artist}`}
+              onClick={() => tocar(m)}
             >
               <span className="relative shrink-0">
                 <Cover track={m} />
@@ -290,10 +335,12 @@ function BuscaMusica({
                 )}
               </span>
               <TrackLine track={m} />
+              {m.audioId === escolhida && (
+                <span className="text-basil ml-auto flex shrink-0 items-center gap-1 text-sm font-medium">
+                  <Check className="size-5" aria-hidden="true" /> Escolhida
+                </span>
+              )}
             </button>
-            <Button variant={m.audioId === atual ? "ghost" : "outline"} className="min-h-11 shrink-0" disabled={busy || m.audioId === atual} onClick={() => onUsar(m)}>
-              {m.audioId === atual ? "Escolhida" : "Usar"}
-            </Button>
           </li>
         ))}
       </ul>
@@ -303,6 +350,9 @@ function BuscaMusica({
         </p>
       )}
       {lista?.length === 0 && !erro && termo.trim() && <p className="text-muted-foreground text-sm">Não achei essa. Tente o nome do artista.</p>}
+      <Button className="min-h-12 w-full text-base" disabled={guardando !== null} onClick={onPronto}>
+        {guardando !== null && <Loader2 className="animate-spin" aria-hidden="true" />} {guardando !== null ? "Guardando…" : escolhida ? "Pronto, usar esta" : "Fechar"}
+      </Button>
     </div>
   );
 }

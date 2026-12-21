@@ -8,7 +8,7 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type ActionCtx } from "./_generated/server";
 import { MAX_STYLE_CHARS, MAX_TTS_CHARS, TTS_MODEL_DEFAULT, TTS_VOICE_NAMES } from "./lib/characterCatalog";
-import { GeminiError, geminiKey, geminiUrl, hasGemini, isRetryable } from "./lib/gemini";
+import { GEMINI_FALLBACK_MODEL, GEMINI_MODEL, GeminiError, geminiKey, geminiUrl, hasGemini, isRetryable } from "./lib/gemini";
 import { exigePersonagem } from "./lib/limites";
 import { consumeBudget } from "./lib/protect";
 import { tenantAction } from "./lib/tenancy";
@@ -18,14 +18,18 @@ import { mouthCuesFromWav } from "./lib/visemes";
 import { ensureWav, rateFromMime, splitSpeech, trimWavSilence } from "./lib/wav";
 import {
   CONTINUOUS_STYLE,
+  ESCUTA_PROMPT,
+  escutaSchema,
   joinForSpeech,
   parseTimings,
+  PAUSE_TAG,
   SCRIPT_STYLE_MAX,
   SCRIPT_TTS_MAX_CHARS,
   sentenceWeights,
   TIMING_MODEL_DEFAULT,
   timingPrompt,
   timingSchema,
+  vozForaDoRoteiro,
 } from "./lib/voiceScript";
 
 const SAMPLE_TTL_MS = 30 * 60000;
@@ -98,12 +102,15 @@ async function viaInteractions(model: string, text: string, voice: string, style
   return base64ToBytes(audio.data);
 }
 
-/** generateContent legado (PCM cru 24 kHz). */
-async function viaGenerateContent(model: string, text: string, voice: string, style: string): Promise<Uint8Array> {
+/**
+ * generateContent legado (PCM cru 24 kHz). Só recebe a fala: aqui não há campo separado para o tom, e o tom colado no
+ * texto já foi lido em voz alta num Reel publicado.
+ */
+async function viaGenerateContent(model: string, text: string, voice: string): Promise<Uint8Array> {
   const response = await post(
     geminiUrl(model),
     {
-      contents: [{ role: "user", parts: [{ text: style ? `Fale de forma ${style}: ${text}` : text }] }],
+      contents: [{ role: "user", parts: [{ text }] }],
       generationConfig: {
         responseModalities: ["AUDIO"],
         speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
@@ -118,14 +125,54 @@ async function viaGenerateContent(model: string, text: string, voice: string, st
   return ensureWav(base64ToBytes(inline.data), rateFromMime(inline.mimeType)).wav;
 }
 
+/** O que se ouve no áudio, sem dizer ao modelo o que era esperado. null = não deu para ouvir. */
+async function ouvir(wav: Uint8Array): Promise<string | null> {
+  const body = {
+    contents: [{ role: "user", parts: [{ inlineData: { mimeType: "audio/wav", data: bytesToBase64(wav) } }, { text: ESCUTA_PROMPT }] }],
+    generationConfig: { temperature: 0, responseMimeType: "application/json", responseSchema: escutaSchema },
+  };
+  for (const model of [process.env.GEMINI_TIMING_MODEL || TIMING_MODEL_DEFAULT, GEMINI_MODEL, GEMINI_FALLBACK_MODEL]) {
+    if (model === "off") continue;
+    try {
+      const response = await post(geminiUrl(model), body, 45000);
+      if (!response.ok) continue;
+      const data = (await response.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+      const falado = (JSON.parse(data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "") as { falado?: unknown }).falado;
+      if (typeof falado === "string") return falado;
+    } catch {
+      // Tenta o próximo modelo.
+    }
+  }
+  return null;
+}
+
+/**
+ * Fala gerada e ouvida antes de usar: disse algo fora do roteiro, faz de novo uma vez. Continuou errada, ou não deu
+ * para conferir: sem voz (o Reel sai com legenda). Áudio não conferido nunca chega ao post.
+ */
+async function falaConferida(text: string, voice: string, style: string): Promise<{ wav: Uint8Array; ms: number }> {
+  const roteiro = text.replaceAll(PAUSE_TAG, " ");
+  let motivo = "";
+  for (let i = 0; i < 2; i++) {
+    const out = trimWavSilence((await speak(text, voice, style)).wav);
+    const ouvido = await ouvir(out.wav);
+    if (ouvido === null) throw new Error("não deu para conferir a voz");
+    const problema = vozForaDoRoteiro(roteiro, ouvido);
+    if (!problema) return out;
+    motivo = problema;
+    console.warn("tts.reprovada", problema);
+  }
+  throw new Error(`voz reprovada: ${motivo}`);
+}
+
 /** Fala → WAV. Tenta a API atual (com 1 retentativa) e, se o pedido for recusado (4xx), o formato legado. */
-export async function speak(text: string, voice: string, style: string): Promise<{ wav: Uint8Array; ms: number }> {
+async function speak(text: string, voice: string, style: string): Promise<{ wav: Uint8Array; ms: number }> {
   const model = process.env.GEMINI_TTS_MODEL || TTS_MODEL_DEFAULT;
   let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       // A Interactions API é só da Gemini API; na Vertex, o mesmo modelo atende por generateContent.
-      if (process.env.GEMINI_VERTEX_KEY) return ensureWav(await viaGenerateContent(model, text, voice, style));
+      if (process.env.GEMINI_VERTEX_KEY) return ensureWav(await viaGenerateContent(model, text, voice));
       return ensureWav(await viaInteractions(model, text, voice, style));
     } catch (error) {
       lastError = error;
@@ -135,7 +182,7 @@ export async function speak(text: string, voice: string, style: string): Promise
   }
   // Pedido recusado (4xx) ou cota do modelo atual estourada (429): o modelo legado tem cota própria.
   if (!process.env.GEMINI_VERTEX_KEY && lastError instanceof GeminiError && /HTTP (400|404|429)/.test(lastError.message)) {
-    return ensureWav(await viaGenerateContent(process.env.GEMINI_TTS_LEGACY_MODEL || LEGACY_TTS_MODEL, text, voice, style));
+    return ensureWav(await viaGenerateContent(process.env.GEMINI_TTS_LEGACY_MODEL || LEGACY_TTS_MODEL, text, voice));
   }
   throw lastError instanceof Error ? lastError : new Error("Falha no TTS.");
 }
@@ -158,9 +205,9 @@ export const synthesize = internalAction({
   handler: async (ctx, args): Promise<{ storageId: Id<"_storage">; ms: number; mouthCues?: MouthCue[] }> => synthesizeWith(ctx, args),
 });
 
-/** Chave do cache da voz: SHA-256 de voz|estilo|texto (o texto já normalizado). */
+/** Chave do cache da voz: SHA-256 de voz|estilo|texto (o texto já normalizado). "conferida" deixa para trás o áudio de antes da escuta. */
 export async function ttsCacheKey(voiceName: string, style: string, line: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${voiceName}|${style}|${line}`));
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`conferida|${voiceName}|${style}|${line}`));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -190,7 +237,7 @@ async function synthesizeWith(
   let out: { wav: Uint8Array; ms: number };
   try {
     // Sem o silêncio que o modelo põe antes/depois: a pausa entre falas é a que o Reel planejou.
-    out = trimWavSilence((await speak(line, voiceName, style)).wav);
+    out = await falaConferida(line, voiceName, style);
   } catch (error) {
     console.error("tts.synthesize", (error as Error).message);
     throw new ConvexError("Não consegui gerar a voz agora. Tente de novo em instantes.");
@@ -263,7 +310,7 @@ export const synthesizeScript = internalAction({
     await ctx.runMutation(internal.tts.charge, { businessId: args.businessId });
     let wav: Uint8Array;
     try {
-      wav = trimWavSilence((await speak(text, args.voiceName, style)).wav).wav;
+      wav = (await falaConferida(text, args.voiceName, style)).wav;
     } catch (error) {
       console.error("tts.synthesizeScript", (error as Error).message);
       throw new ConvexError("Não consegui gerar a voz agora. Tente de novo em instantes.");
@@ -290,6 +337,40 @@ export const synthesizeScript = internalAction({
       parts.push({ storageId, ms: piece.ms, ...(mouthCues.length ? { mouthCues } : {}) });
     }
     return { parts, how: ends ? "silêncio + tempos ouvidos" : "silêncio + proporção do texto" };
+  },
+});
+
+/** Ouve a voz já gravada nos Reels e diz quais trechos fogem do roteiro. Só lê. `npx convex run tts:conferirVozes '{"postIds":[…]}'` */
+export const conferirVozes = internalAction({
+  args: { postIds: v.array(v.id("posts")) },
+  handler: async (ctx, { postIds }): Promise<Array<{ postId: string; texto: string; ouvido: string | null; problema: string | null }>> => {
+    const trechos: Array<{ postId: string; texto: string; audio: Id<"_storage"> }> = (
+      await Promise.all(postIds.map((postId) => ctx.runQuery(internal.tts.vozesDoPost, { postId })))
+    ).flat();
+    const fila = [...trechos.entries()];
+    const out: Array<{ postId: string; texto: string; ouvido: string | null; problema: string | null }> = [];
+    await Promise.all(
+      Array.from({ length: 4 }, async () => {
+        for (let item = fila.shift(); item; item = fila.shift()) {
+          const [i, { postId, texto, audio }] = item;
+          const blob = await ctx.storage.get(audio);
+          const ouvido = blob ? await ouvir(new Uint8Array(await blob.arrayBuffer())) : null;
+          out[i] = { postId, texto, ouvido, problema: ouvido === null ? "não deu para conferir" : vozForaDoRoteiro(texto, ouvido) };
+        }
+      }),
+    );
+    return out;
+  },
+});
+
+export const vozesDoPost = internalQuery({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }) => {
+    const script = (await ctx.db.get(postId))?.characterScript;
+    const vistos = new Map<string, { postId: string; texto: string; audio: Id<"_storage"> }>();
+    for (const l of [...(script?.narration ?? []), ...(script?.lines ?? [])])
+      if (l.audioStorageId) vistos.set(l.audioStorageId, { postId, texto: l.text, audio: l.audioStorageId as Id<"_storage"> });
+    return [...vistos.values()];
   },
 });
 

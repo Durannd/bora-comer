@@ -5,6 +5,7 @@ import { buildReelTimeline, voiceWindows, type TimelineTake } from "../convex/li
 import { findSilences, pcmToWav, sentenceBoundaries, splitSpeech } from "../convex/lib/wav";
 import {
   applyGrounding,
+  CONTINUOUS_STYLE,
   fallbackSentence,
   joinForSpeech,
   newFactsIn,
@@ -16,6 +17,7 @@ import {
   sentenceWeights,
   tidySentence,
   voiceSlots,
+  vozForaDoRoteiro,
   wordBudget,
   type VoiceDraft,
   type VoiceScriptInput,
@@ -265,5 +267,24 @@ describe("roteiro na linha do tempo", () => {
     expect(lines.every((l) => !l.audioStorageId && !l.audioMs)).toBe(true);
     const tl = buildReelTimeline({ takes, cta: input().cta, hook: input().hook, lines, narration });
     expect(tl.narration).toEqual([]);
+  });
+});
+
+describe("a voz só diz o roteiro", () => {
+  const roteiro = "Sabe o que a vizinhança pede sempre? Olha esse molho que todo mundo ama. Chama no WhatsApp e peça o seu.";
+  it("aprova a leitura certa, com pequenos erros de escuta e número em algarismo", () => {
+    expect(vozForaDoRoteiro(roteiro, roteiro)).toBeNull();
+    expect(vozForaDoRoteiro(roteiro, "Sabe o que a vizinhanca pede sempre? Olha esse molho que todo mundo ama! Chama no whatsap e peça o seu")).toBeNull();
+    expect(vozForaDoRoteiro("O combo sai por vinte e cinco reais hoje", "O combo sai por 25 reais hoje")).toBeNull();
+  });
+  it("reprova a instrução de tom lida em voz alta, inteira ou em pedaço", () => {
+    expect(vozForaDoRoteiro(roteiro, `Fale de forma ${CONTINUOUS_STYLE} ${roteiro}`)).not.toBeNull();
+    expect(vozForaDoRoteiro("Olha só esse preparo.", "Pausa breve só entre as frases. Olha só esse preparo.")).not.toBeNull();
+    expect(vozForaDoRoteiro(roteiro, roteiro.replace("Olha", "short pause Olha"))).toBe("leu a instrução de voz");
+    expect(vozForaDoRoteiro(roteiro, `Você é o personagem animado da marca. ${roteiro}`)).not.toBeNull();
+  });
+  it("reprova silêncio e fala pela metade", () => {
+    expect(vozForaDoRoteiro(roteiro, "")).not.toBeNull();
+    expect(vozForaDoRoteiro(roteiro, "Sabe o que a vizinhança")).not.toBeNull();
   });
 });

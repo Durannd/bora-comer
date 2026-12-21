@@ -259,6 +259,51 @@ export const joinForSpeech = (sentences: string[]) => sentences.join(` ${PAUSE_T
 /** Peso de cada frase para achar as fronteiras (proporcional ao tamanho falado). */
 export const sentenceWeights = (sentences: string[]) => sentences.map((s) => Math.max(1, s.replace(/\s+/g, "").length));
 
+// ---------- conferência da voz ----------
+
+export const ESCUTA_PROMPT =
+  "Transcreva palavra por palavra TUDO o que é falado neste áudio, do começo ao fim. Inclua qualquer instrução, comentário ou trecho em outro idioma que a voz disser. Não corrija, não resuma e não complete.";
+export const escutaSchema = { type: "OBJECT", required: ["falado"], properties: { falado: { type: "STRING" } } };
+
+const semAcento = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const palavrasDe = (s: string) => semAcento(s).match(/[a-z0-9]+/g) ?? [];
+
+/** Distância de edição até `max` (acima disso, o valor exato não importa). */
+function distancia(a: string, b: string): number {
+  let linha = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const nova = [i];
+    for (let j = 1; j <= b.length; j++) nova[j] = Math.min(linha[j] + 1, nova[j - 1] + 1, linha[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    linha = nova;
+  }
+  return linha[b.length];
+}
+
+/**
+ * A voz disse só o que estava no roteiro? O modelo de voz já leu em voz alta a instrução de tom, e isso foi ao ar
+ * (21/12/2026). Palavra a mais além do erro normal de escuta reprova; número pode vir em algarismo.
+ * Devolve o motivo, ou null quando está certo.
+ */
+export function vozForaDoRoteiro(roteiro: string, ouvido: string): string | null {
+  const ditas = palavrasDe(ouvido);
+  if (!ditas.length) return "não deu para ouvir fala nenhuma";
+  const livres = palavrasDe(roteiro);
+  const esperadas = livres.length;
+  const sobra: string[] = [];
+  for (const p of ditas) {
+    const folga = p.length >= 7 ? 2 : p.length >= 4 ? 1 : 0;
+    // Cada palavra do roteiro vale uma vez: repetição também conta como palavra a mais.
+    const i = livres.findIndex((l) => l === p || (folga > 0 && Math.abs(l.length - p.length) <= folga && distancia(l, p) <= folga));
+    if (i >= 0) livres.splice(i, 1);
+    else if (!/^\d+$/.test(p)) sobra.push(p);
+  }
+  const instrucao = /\b(short pause|fale de forma|entonacao|conversa natural|ritmo corrido|pausa breve)\b/;
+  if (instrucao.test(semAcento(ouvido)) && !instrucao.test(semAcento(roteiro))) return "leu a instrução de voz";
+  if (sobra.length > Math.max(2, Math.floor(esperadas * 0.15))) return `disse ${sobra.length} palavras fora do roteiro`;
+  if (livres.length > Math.max(3, esperadas * 0.5)) return "deixou de falar boa parte do roteiro";
+  return null;
+}
+
 export type SpokenPart = { storageId: string; ms: number; mouthCues?: CharacterLine["mouthCues"] };
 
 /**

@@ -29,6 +29,7 @@ import type * as copilot from "../copilot.js";
 import type * as crons from "../crons.js";
 import type * as davi from "../davi.js";
 import type * as demoLogin from "../demoLogin.js";
+import type * as revisao from "../revisao.js";
 import type * as diary from "../diary.js";
 import type * as direcao from "../direcao.js";
 import type * as dossie from "../dossie.js";
@@ -284,6 +285,7 @@ declare const fullApi: ApiFromModules<{
   crons: typeof crons;
   davi: typeof davi;
   demoLogin: typeof demoLogin;
+  revisao: typeof revisao;
   diary: typeof diary;
   direcao: typeof direcao;
   dossie: typeof dossie;

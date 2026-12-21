@@ -1,0 +1,85 @@
+// Conta para quem analisa o app na Meta: entra por e-mail e senha e já encontra uma loja de teste com plano,
+// sem depender do código por e-mail. Criar ou atualizar (a senha vem da variável REVISAO_SENHA):
+//   npx convex run revisao:prepararConta
+import { createAccount, modifyAccountCredentials, retrieveAccount } from "@convex-dev/auth/server";
+import { ConvexError } from "convex/values";
+import { REVISAO_EMAIL } from "../lib/demo-login";
+import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import { internalAction, internalMutation } from "./_generated/server";
+import { DIA_MS, somarDias } from "./lib/acesso";
+
+const LOJA = "Loja de Teste do Ravi";
+const DIAS = 365;
+
+export const prepararConta = internalAction({
+  args: {},
+  handler: async (ctx): Promise<{ conta: "criada" | "senha atualizada"; negocio: string }> => {
+    const secret = process.env.REVISAO_SENHA?.trim();
+    if (!secret || secret.length < 12) throw new ConvexError("Defina REVISAO_SENHA (12 caracteres ou mais) no Convex.");
+    const account = { id: REVISAO_EMAIL, secret };
+    let conta: "criada" | "senha atualizada";
+    try {
+      await retrieveAccount(ctx, { provider: "password", account: { id: REVISAO_EMAIL } });
+      await modifyAccountCredentials(ctx, { provider: "password", account });
+      conta = "senha atualizada";
+    } catch {
+      await createAccount(ctx, {
+        provider: "password",
+        account,
+        profile: { email: REVISAO_EMAIL, name: "Meta App Review" },
+        shouldLinkViaEmail: false,
+        shouldLinkViaPhone: false,
+      });
+      conta = "criada";
+    }
+    const negocio: string = await ctx.runMutation(internal.revisao.garantirLoja, {});
+    return { conta, negocio };
+  },
+});
+
+/** A loja de teste do revisor, com plano Premium. Sem Instagram: conectar é justamente o que a Meta testa. */
+export const garantirLoja = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<string> => {
+    const user = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", REVISAO_EMAIL))
+      .first();
+    if (!user) throw new ConvexError("Conta de revisão não encontrada.");
+    const agora = Date.now();
+    const membro = await ctx.db
+      .query("memberships")
+      .withIndex("by_user", (q) => q.eq("userId", user._id))
+      .first();
+    let businessId: Id<"businesses">;
+    if (membro) businessId = membro.businessId;
+    else {
+      businessId = await ctx.db.insert("businesses", {
+        slug: `loja-de-teste-${Math.random().toString(36).slice(2, 7)}`,
+        name: LOJA,
+        niche: "Loja de presentes",
+        city: "São Paulo",
+        neighborhood: "Centro",
+        latitude: -23.55,
+        longitude: -46.63,
+        audience: "Moradores do bairro",
+        tone: "Próximo, simples e simpático",
+        menuHighlights: [],
+        ctas: {},
+        goal: "Ser mais lembrado no bairro e receber mais pedidos diretos",
+        isDemo: false,
+        createdBy: user._id,
+        createdAt: agora,
+      });
+      await ctx.db.insert("memberships", { userId: user._id, businessId, role: "dono", createdAt: agora });
+    }
+    const loja = (await ctx.db.get(businessId))!;
+    const ate = loja.acesso?.at(-1)?.ate ?? 0;
+    if (ate < agora + 90 * DIA_MS) {
+      await ctx.db.patch(businessId, { acesso: somarDias(loja.acesso, "premium", DIAS) });
+      await ctx.db.insert("accessGrants", { businessId, at: agora, plano: "premium", dias: DIAS, via: "manual", nota: "análise da Meta" });
+    }
+    return loja.slug;
+  },
+});

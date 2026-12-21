@@ -29,6 +29,8 @@ export const STORY_VIDEO_S = { min: 3, max: 60 } as const;
 export const STORY_GAP_MS = 2 * HOUR;
 /** Depois disto o post já não é novidade: melhor não publicar do que chegar atrasado. */
 export const STORY_WAIT_MAX_MS = 20 * HOUR;
+/** O avulso foi pedido pelo dono e não é novidade de um post: espera a casa abrir, mesmo depois da folga. */
+const AVULSO_WAIT_MAX_MS = 72 * HOUR;
 /** Ninguém recebe story de madrugada (minutos do dia em Brasília). */
 const DAY_FROM = 7 * 60;
 const DAY_TO = 22 * 60 + 30;
@@ -124,10 +126,14 @@ export function decideStory(i: StoryInput): StoryDecision {
         at: t,
         motivo: awake(i.now) ? "assim ele não sai colado em outro story nem com a casa fechada" : "de madrugada quase ninguém veria",
       };
-  return {
-    quando: "nao",
-    motivo: urgent ? "não sobrou um bom horário antes de o prazo acabar" : i.avulso ? "não achei um bom horário nas próximas horas" : "não achei um bom horário enquanto o post ainda é novidade",
-  };
+  if (!i.avulso) return { quando: "nao", motivo: urgent ? "não sobrou um bom horário antes de o prazo acabar" : "não achei um bom horário enquanto o post ainda é novidade" };
+  // O dono pediu este story: sempre existe uma hora para ele dar o OK.
+  if (urgent) return { quando: "agora", at: i.now, motivo: "é o jeito de ele sair antes de o prazo acabar" };
+  const longe = Math.min(i.now + AVULSO_WAIT_MAX_MS, deadline, chegar);
+  for (let t = Math.ceil(i.now / (30 * MIN)) * 30 * MIN; t <= longe; t += 30 * MIN)
+    if (awake(t) && fitsOpeningHours(t, i.hours) && i.recentes.every((r) => Math.abs(r - t) >= STORY_GAP_MS))
+      return { quando: "depois", at: t, motivo: "é perto da hora em que a casa volta a abrir" };
+  return { quando: "agora", at: i.now, motivo: "não achei um horário melhor nos próximos dias" };
 }
 
 /** Linha para o dono, na aprovação. */
@@ -141,7 +147,7 @@ export function storyLine(d: StoryDecision, now: number, extra?: string): string
 /** Quando o story avulso sai, na prévia que espera o OK. `dono`: a hora que a pessoa pediu ("agora" = now). */
 export function avulsoLine(d: StoryDecision, now: number, dono?: number): string {
   if (dono !== undefined) return dono <= now ? "Sai assim que você der o OK." : `Sai ${slotLabel(dono, now)}, como você pediu.`;
-  if (d.quando === "nao") return `Não achei uma boa hora sozinho: ${d.motivo}. Me diga quando, ou mande publicar agora.`;
+  if (d.quando === "nao") return `Do jeito que está, este story não pode sair: ${d.motivo}. Me diga o que mudar.`;
   return d.quando === "agora" ? `Sai assim que você der o OK: ${d.motivo}.` : `Sugiro ${slotLabel(d.at, now)}: ${d.motivo}.`;
 }
 

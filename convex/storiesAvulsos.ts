@@ -620,7 +620,7 @@ async function horaDe(ctx: Ctx, s: Story, business: Doc<"businesses">, pedida: n
   const p = s.proposta;
   if (p?.quando === "depois" && p.at && p.at > now) return { at: p.at, motivo: p.motivo };
   const d = decideStory({ ...(await avulsoContext(ctx, s, business)), now });
-  if (d.quando === "nao") throw new ConvexError(`Não achei uma boa hora sozinho: ${d.motivo}. Escolha publicar agora ou diga outro horário.`);
+  if (d.quando === "nao") throw new ConvexError(`Do jeito que está, este story não pode sair: ${d.motivo}. Toque em “Quero mudar”.`);
   return d;
 }
 

@@ -74,6 +74,17 @@ describe("story avulso: a hora combina com o que está escrito", () => {
     expect(decideStory({ ...sabado, texto: "Sábado é dia de smash" })).toMatchObject({ quando: "agora", motivo: expect.stringContaining("fala de hoje") });
     expect(decideStory({ ...sabado, texto: "Amanhã tem feijoada" })).toMatchObject({ quando: "agora", motivo: expect.stringContaining("fala de amanhã") });
   });
+  it("casa fechada hoje e amanhã de dia: espera abrir, e o OK sempre tem uma hora", () => {
+    // Segunda, 21/12/2026, 14h21: a casa só abre na terça às 18h, mais de 20 horas depois.
+    const noite = [{ open: 18 * 60, close: 23 * 60 + 30 }];
+    const segunda: StoryInput = { ...sabado, now: at("2026-12-21T14:21"), texto: "Burger de costela", hours: { 0: noite, 1: [], 2: noite, 3: noite, 4: noite, 5: noite, 6: noite } };
+    expect(decideStory(segunda)).toEqual({ quando: "depois", at: at("2026-12-22T15:00"), motivo: "é perto da hora em que a casa volta a abrir" });
+    expect(decideStory({ ...segunda, avulso: false }).quando).toBe("nao");
+    const nunca = { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] };
+    expect(decideStory({ ...segunda, hours: nunca }).quando).toBe("agora");
+    expect(decideStory({ ...segunda, now: at("2026-12-21T23:00"), texto: "Hoje tem música ao vivo" })).toMatchObject({ quando: "agora" });
+    expect(decideStory({ ...segunda, deadline: segunda.now - 1 }).quando).toBe("nao");
+  });
   it("prazo e hora escrita", () => {
     expect(horaEscrita("só hoje até 22h30", sabado.now)).toBe(at("2026-12-19T22:30"));
     expect(horaEscrita("até 15:00", sabado.now)).toBe(at("2026-12-19T15:00"));

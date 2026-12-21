@@ -22,7 +22,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
   return (
     <Sonner
       theme={theme as ToasterProps["theme"]}
-      className="toaster group"
+      // Com uma janela aberta o resto da página não recebe toque; o aviso e o botão dele continuam valendo.
+      className="toaster group pointer-events-auto"
       duration={4000}
       icons={{
         success: <CircleCheckIcon className="size-4" />,

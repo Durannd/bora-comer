@@ -48,6 +48,8 @@ export function JanelaPost({ business, ig, posts, postId, novo, fotos, onPost, o
         showCloseButton={false}
         className="flex h-dvh max-h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-auto sm:max-h-[92dvh] sm:max-w-4xl sm:rounded-3xl"
         onOpenAutoFocus={(e) => e.preventDefault()}
+        // Tocar num aviso não fecha o post que a pessoa está vendo.
+        onInteractOutside={(e) => (e.target as Element | null)?.closest?.("[data-sonner-toaster]") && e.preventDefault()}
       >
         <header className="flex items-center justify-between gap-3 py-2 pr-2 pl-5 sm:pl-6">
           <DialogTitle className="font-display text-xl">{post ? "Seu post" : "Fazer um post"}</DialogTitle>
@@ -132,7 +134,11 @@ function NovoPost({ business, fotos, onPronto, onClose }: { business: Doc<"busin
       });
     const formato = pedido.video ? { format: "reel" as const } : {};
     const texto = pedido.brief.trim() ? { brief: pedido.brief } : {};
-    (pedido.ids.length ? comFotos({ businessId, mediaIds: pedido.ids, ...texto, ...formato }) : semFotos({ businessId, ...texto, ...formato })).then(onPronto, naoDeu);
+    (pedido.ids.length ? comFotos({ businessId, mediaIds: pedido.ids, ...texto, ...formato }) : semFotos({ businessId, ...texto, ...formato })).then((id) => {
+      // Fechou para ver depois: pode estar olhando outro post. Só avisa; quem abre é a pessoa.
+      if (aberta.current) onPronto(id);
+      else toast.success(say("O post que você pediu ficou pronto."), { duration: 15000, action: { label: "Ver", onClick: () => onPronto(id) } });
+    }, naoDeu);
   }, [pedido, lendo, ruim, businessId, comFotos, semFotos, onPronto, say, falhou]);
 
   if (pedido)

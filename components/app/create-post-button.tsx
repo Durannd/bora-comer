@@ -4,7 +4,7 @@ import { useAction, useQuery } from "convex/react";
 import { ImagePlus, Loader2, WandSparkles } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
@@ -38,6 +38,13 @@ export function CreatePostButton({
   const router = useRouter();
   const pathname = usePathname();
   const [busy, setBusy] = useState(false);
+  const naTela = useRef(true);
+  useEffect(() => {
+    naTela.current = true;
+    return () => {
+      naTela.current = false;
+    };
+  }, []);
 
   if (!canCreate) return <RoleNote cap="conteudo_criar" />;
 
@@ -74,8 +81,12 @@ export function CreatePostButton({
             trendId,
             insightId,
           });
-          toast.success(say("Roteiro pronto para aprovação em Posts", "Post pronto. Veja se você gostou."));
-          router.push("/estudio");
+          const pronto = say("Roteiro pronto para aprovação em Posts", "Post pronto. Veja se você gostou.");
+          // Foi para outra tela enquanto esperava: só avisa, sem tirar a pessoa de lá.
+          if (naTela.current) {
+            toast.success(pronto);
+            router.push("/estudio");
+          } else toast.success(pronto, { duration: 15000, action: { label: "Ver", onClick: () => router.push("/estudio") } });
         } catch (error) {
           const message = say(errorMessage(error, "Não consegui fazer o post agora. Tente de novo."));
           toast.error(message, /biblioteca/i.test(message) ? { action: { label: "Abrir Posts", onClick: () => router.push("/estudio") } } : undefined);

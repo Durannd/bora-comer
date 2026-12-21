@@ -175,7 +175,7 @@ const CLASSIFICATION: Record<string, Access> = {
   "vera.answerContent": "conteudo_criar", // conteúdo-resposta + FAQ em rascunho (orçamento da Nina)
   "nina.createPost": "conteudo_criar",
   "nina.reelExtras": "read",
-  // M2: músicas do Instagram no Reel (Audio API pelo Facebook Login).
+  // M2: músicas do Instagram no Reel (Audio API).
   "music.status": "read", // só o booleano "Página conectada"
   "music.buscar": "conteudo_criar",
   "music.choose": "conteudo_criar",

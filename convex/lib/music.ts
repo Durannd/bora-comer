@@ -1,8 +1,9 @@
 // Música nos Reels pela Instagram Audio API oficial (lógica pura, testada em tests/music.test.ts).
 //
 // Fatos da documentação da Meta (Content Publishing > Audio API, nov/2026):
-// - Só com Facebook Login (graph.facebook.com, token EAA…) e conta Business/Creator ligada a uma Página.
-//   Permissões: instagram_basic + instagram_content_publish. Não funciona com o Instagram Login.
+// - Funciona com o Login Unificado (o que os donos usam no Ravi) e com o Facebook Login, em graph.facebook.com.
+//   Permissões: instagram_basic + instagram_content_publish. Não funciona com o Instagram Login antigo.
+//   A doc pede Página ligada, mas a busca respondeu em 21/12/2026 com o Login Unificado de duas contas.
 // - Busca: GET /ig_audio?audio_type=music|original_sound&user_id=<ig-user-id>[&search_query=…]. Sem
 //   search_query, devolve as músicas EM ALTA. Item: audio_id, title, display_artist, duration_in_ms,
 //   audio_type, download_url (prévia temporária, ~1,5 dia, pode vir null), on_platform_audio_preview_link,
@@ -256,6 +257,33 @@ export function pickOptions(cands: Candidate[], c: MusicContext & { mood: Mood }
   return out;
 }
 
+/** Título ou artista que uma loja não quer no próprio post. O dono ainda acha essas músicas pela busca. */
+const IMPROPRIO_RE =
+  /\b(parodias?|bolso\w*|lula\w*|petista|politic\w*|eleic\w*|proibidao|explicit|putari\w*|put[ao]s?|safad\w*|buceta|caralho|porra|foder|fod\w+|piroca|maconha|sex|sexo|fuck\w*|bitch\w*|nigg\w*|kill\w*)\b/;
+export const tituloImproprio = (t: Pick<IgTrack, "title" | "artist">) => IMPROPRIO_RE.test(norm(`${t.title} ${t.artist}`));
+
+/**
+ * A primeira opção entra no post sem ninguém escolher, então precisa ter sido ouvida e estar limpa, ou não ter
+ * letra. Se nenhuma das três servir, a melhor instrumental da busca assume a frente. Sem nenhuma, não há escolha.
+ */
+export function escolhaSegura(
+  picked: Scored[],
+  todas: Candidate[],
+  limpas: ReadonlySet<string>,
+  pesadas: ReadonlySet<string>,
+  c: MusicContext & { mood: Mood },
+): Scored[] {
+  const segura = (t: Candidate) => limpas.has(t.audioId) || (t.instrumental ?? looksInstrumental(t)) === true;
+  const primeira =
+    picked.find((s) => segura(s.track)) ??
+    dedupe(todas)
+      .filter((t) => !pesadas.has(t.audioId) && !t.originalSound && segura(t))
+      .map((t) => scoreCandidate(t, c))
+      .sort((a, b) => b.score - a.score)[0];
+  if (!primeira) return [];
+  return [primeira, ...picked.filter((s) => s.track.audioId !== primeira.track.audioId)].slice(0, 3);
+}
+
 /** Motivo em uma frase (vai para o post e para a prévia). Sem jargão e sem travessão. */
 export function musicReason(top: Scored, c: MusicContext & { mood: Mood }): string {
   const parts = [`Clima ${MOOD_LABEL[c.mood]} para ${c.mood === "animada" ? "chamar atenção" : c.mood === "calma" ? "um post de bastidor ou dica" : "contar uma história"}`];
@@ -434,7 +462,7 @@ export function pickFbCreds(
   return token && id ? { token, igUserId: id, source: "servidor" } : null;
 }
 
-export const MUSIC_CONNECT_HINT = "Para usar as músicas do Instagram, conecte sua Página do Facebook.";
+export const MUSIC_CONNECT_HINT = "Para usar as músicas do Instagram, conecte o Instagram da loja em Ajustes.";
 
 // ---------- Cliente HTTP (fetch global: os testes trocam por um mock) ----------
 

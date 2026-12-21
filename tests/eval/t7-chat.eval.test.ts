@@ -259,7 +259,7 @@ run("QA-T7: achados do chat (modelo real)", () => {
     });
     let outs = await w.say("troca a musica do reel bastidores da chapa");
     const txt = joined(outs);
-    check(w, "explica a Página do Facebook", /p[áa]gina do facebook/i.test(txt));
+    check(w, "explica a conexão do Instagram", /conect\w* o instagram/i.test(txt));
     check(w, `dá o caminho (Ajustes/link) (${txt.slice(0, 160)})`, /configuracoes|ajustes|passo a passo|guia/i.test(txt));
     outs = await w.say("coloca narração nele");
     check(w, `narração não culpa o Facebook (${joined(outs).slice(0, 160)})`, !/facebook/i.test(joined(outs)));

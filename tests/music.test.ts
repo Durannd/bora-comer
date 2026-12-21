@@ -4,7 +4,10 @@ import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
-import { envFallback } from "../convex/integrations";
+import type { Id } from "../convex/_generated/dataModel";
+import { instagramFbCreds, type Rows } from "../convex/ingest/credentials";
+import { cipherContext, envFallback } from "../convex/integrations";
+import { encryptSecret } from "../convex/lib/crypto";
 import {
   audioConfiguration,
   beatSnapKeepingVoice,
@@ -18,6 +21,8 @@ import {
   pickFbCreds,
   pickOptions,
   publishVia,
+  escolhaSegura,
+  tituloImproprio,
   reelHasVoice,
   sanitizeBpm,
   scoreCandidate,
@@ -241,7 +246,43 @@ describe("publicação", () => {
   });
 });
 
-describe("conexão da Página do Facebook", () => {
+describe("escolha que entra sem ninguém ver", () => {
+  const faixa = (audioId: string, title: string, extra: Partial<Candidate> = {}): Candidate => ({ audioId, title, artist: audioId, trending: false, mood: "calma", originalSound: false, ...extra });
+  const c = { mood: "calma" as const };
+  const nota = (t: Candidate) => ({ track: t, score: 1, why: [] });
+
+  it("paródia política e palavrão ficam fora; título comum passa", () => {
+    expect(tituloImproprio({ title: "Se ferrou no plural (Bolsolauro)", artist: "Lauro Ferreira Paródias" })).toBe(true);
+    expect(tituloImproprio({ title: "Proibidão do baile", artist: "MC X" })).toBe(true);
+    expect(tituloImproprio({ title: "Dois pra Lá, Dois pra Cá", artist: "Israel & Rodolffo" })).toBe(false);
+  });
+
+  it("a ouvida e limpa vai na frente da que ninguém ouviu", () => {
+    const [a, b] = [faixa("a", "Hit"), faixa("b", "Outra")];
+    expect(escolhaSegura([nota(a), nota(b)], [a, b], new Set(["b"]), new Set(), c).map((s) => s.track.audioId)).toEqual(["b", "a"]);
+  });
+
+  it("sem nenhuma ouvida, a instrumental da busca assume; sem ela, não há escolha", () => {
+    const [a, lofi] = [faixa("a", "Hit"), faixa("l", "Lofi beat")];
+    expect(escolhaSegura([nota(a)], [a, lofi], new Set(), new Set(), c)[0].track.audioId).toBe("l");
+    expect(escolhaSegura([nota(a)], [a], new Set(), new Set(), c)).toEqual([]);
+    expect(escolhaSegura([nota(a)], [a, lofi], new Set(), new Set(["l"]), c)).toEqual([]);
+  });
+});
+
+describe("conexão que alcança as músicas", () => {
+  const casa = { _id: "b1" as Id<"businesses">, slug: "b1", isDemo: false };
+  const linha = async (token: string) => {
+    vi.stubEnv("INTEGRATIONS_KEY", btoa("k".repeat(32)));
+    const sealed = await encryptSecret(token, process.env.INTEGRATIONS_KEY, cipherContext(casa._id, "instagram"));
+    return [{ provider: "instagram", ...sealed, config: { igUserId: "42" } }] as unknown as Rows;
+  };
+  it("a conexão unificada do dono serve; a do login antigo não", async () => {
+    expect(await instagramFbCreds(await linha("EAAdono"), casa)).toMatchObject({ token: "EAAdono", igUserId: "42" });
+    expect(await instagramFbCreds(await linha("IGAAantigo"), casa)).toBeNull();
+    expect(await instagramFbCreds([], casa)).toBeNull();
+  });
+
   it("a do servidor só vale para a demo; a do dono vai com o ID dele", () => {
     const env = { IG_FB_ACCESS_TOKEN: "EAAxyz", IG_FB_USER_ID: "1784" };
     expect(pickFbCreds({ hasClientRow: false, isDemo: true }, env)).toEqual({ token: "EAAxyz", igUserId: "1784", source: "servidor" });

@@ -496,7 +496,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "trocar_musica",
     description:
-      'Troca a música do Instagram de um Reel não publicado: a Nina guarda 3 opções. Use quando o dono pedir "troca a música" (proxima), "sem música" (sem_musica) ou "põe uma mais animada/calma/emotiva" (animada, calma, emotiva). Sem a Página do Facebook conectada, explique que o Reel sai com o som original.',
+      'Troca a música do Instagram de um Reel não publicado: a Nina guarda 3 opções. Use quando o dono pedir "troca a música" (proxima), "sem música" (sem_musica) ou "põe uma mais animada/calma/emotiva" (animada, calma, emotiva). Sem o Instagram conectado, explique que o Reel sai com o som original.',
     parameters: obj(
       {
         post_id: str("id do post."),
@@ -926,7 +926,7 @@ const T7_RULES = [
   "Nunca prometa publicar sozinho (\"eu mesmo faço a publicação\") sem ter aprovado ou agendado o post neste turno: post novo vai para a fila e a publicação é com um toque do dono.",
   "Autonomia que já aparece ligada nas Preferências do dono vale: não pergunte de novo se ele quer ligar (C07).",
   "Pedido que o papel de quem fala não permite (ex.: responder avaliação, aprovar ou publicar sem permissão): diga logo, em uma frase, que o papel não permite e quem pode (dono ou gerente), sem listar itens nem perguntar qual (C16).",
-  '"Troca a música" sem dizer qual: chame trocar_musica com musica=proxima na hora, sem perguntar o estilo antes; o sistema explica se faltar a Página do Facebook.',
+  '"Troca a música" sem dizer qual: chame trocar_musica com musica=proxima na hora, sem perguntar o estilo antes; o sistema explica se faltar a conexão do Instagram.',
 ].join("\n");
 
 // QA-T8: achados abertos do QA (C11 semana com números; post renomeado achado pelo id).

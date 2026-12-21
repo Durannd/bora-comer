@@ -1068,7 +1068,7 @@ Cada mídia da biblioteca também é um fato, com id M mais o número dela (M0, 
           await ctx.runMutation(internal.runs.log, { runId, line: `Direção de arte: ficou o desenho simples (${corta((error as Error).message, 80)})` });
         }
         // Música do Instagram (Audio API): depois do personagem (a fala decide volume e cortes), fora do caminho
-        // do roteiro. Sem a Página do Facebook conectada, a action não faz nada e o Reel sai com o som original.
+        // do roteiro. Sem o Instagram conectado, a action não faz nada e o Reel sai com o som original.
         await ctx.scheduler.runAfter(0, internal.music.pickForPost, { postId });
       }
       await ctx.runMutation(internal.runs.finish, {

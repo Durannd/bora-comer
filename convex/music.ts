@@ -1,16 +1,17 @@
 // Música nos Reels pela Instagram Audio API oficial (Facebook Login). A lógica (buscas, nota, volume,
 // batida) mora em convex/lib/music.ts; aqui só I/O: buscar candidatos, ouvir as finalistas (Gemini, opcional),
-// guardar as 3 opções no post e trocar a escolha. Sem a conexão da Página do Facebook nada disso roda e o
+// guardar as 3 opções no post e trocar a escolha. Usa a conexão do Instagram do dono; sem ela nada disso roda e o
 // Reel sai como sempre (som original), com a UI explicando em uma linha.
 import { corta } from "./lib/text";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx } from "./_generated/server";
-import { hasInstagramFb, instagramFbCreds, type Rows } from "./ingest/credentials";
+import { instagramFbCreds, temMusica, type Rows } from "./ingest/credentials";
 import { geminiJson, hasGemini } from "./lib/gemini";
 import { consumeBudget } from "./lib/protect";
 import {
+  escolhaSegura,
   fetchIgAudio,
   MUSIC_CONNECT_HINT,
   searchIgAudio,
@@ -24,6 +25,7 @@ import {
   sanitizeBpm,
   searchQueries,
   beatSnapKeepingVoice,
+  tituloImproprio,
   toTrack,
   trackName,
   voicedTakes,
@@ -82,7 +84,7 @@ function musicContextOf(c: Loaded): MusicContext {
 }
 
 /** O Gemini ouve a prévia: BPM, se tem letra e o clima. Falha → null (fica a heurística). */
-async function listen(track: Candidate): Promise<{ bpm?: number; instrumental?: boolean; mood?: Mood } | null> {
+async function listen(track: Candidate): Promise<{ bpm?: number; instrumental?: boolean; mood?: Mood; impropria?: boolean } | null> {
   if (!hasGemini() || !track.previewUrl) return null;
   try {
     const res = await fetch(track.previewUrl, { signal: AbortSignal.timeout(15000) });
@@ -94,10 +96,10 @@ async function listen(track: Candidate): Promise<{ bpm?: number; instrumental?: 
     let bin = "";
     const bytes = new Uint8Array(buf);
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    const out = await geminiJson<{ bpm?: number; instrumental?: boolean; mood?: string }>({
+    const out = await geminiJson<{ bpm?: number; instrumental?: boolean; mood?: string; impropria?: boolean }>({
       system: "Você ouve um trecho de música e descreve só o que ouve. Responda em JSON.",
       parts: [
-        { text: "Qual o andamento (BPM) desta música, ela tem voz cantada (letra) e qual o clima: animada, calma ou emotiva?" },
+        { text: "Qual o andamento (BPM) desta música, ela tem voz cantada (letra) e qual o clima: animada, calma ou emotiva? Marque impropria se a letra tiver palavrão, sexo, drogas, violência, política ou deboche: ela vai tocar no post de uma loja de bairro." },
         { inlineData: { mimeType, data: btoa(bin) } },
       ],
       schema: {
@@ -106,8 +108,9 @@ async function listen(track: Candidate): Promise<{ bpm?: number; instrumental?: 
           bpm: { type: "NUMBER" },
           instrumental: { type: "BOOLEAN" },
           mood: { type: "STRING", enum: ["animada", "calma", "emotiva"] },
+          impropria: { type: "BOOLEAN" },
         },
-        required: ["bpm", "instrumental", "mood"],
+        required: ["bpm", "instrumental", "mood", "impropria"],
       },
       temperature: 0,
       retries: 1,
@@ -117,6 +120,7 @@ async function listen(track: Candidate): Promise<{ bpm?: number; instrumental?: 
       bpm: sanitizeBpm(out.bpm),
       instrumental: typeof out.instrumental === "boolean" ? out.instrumental : undefined,
       mood: out.mood === "animada" || out.mood === "calma" || out.mood === "emotiva" ? out.mood : undefined,
+      impropria: typeof out.impropria === "boolean" ? out.impropria : undefined,
     };
   } catch {
     return null;
@@ -126,7 +130,8 @@ async function listen(track: Candidate): Promise<{ bpm?: number; instrumental?: 
 /**
  * Nina escolhe a música do Reel: em alta + 2 a 3 buscas pelo clima/gênero, nota pura, 3 opções guardadas,
  * a melhor já escolhida. Na primeira escolha (vídeo ainda não gerado), os cortes sem fala caem na batida.
- * `mood` força o clima ("põe uma mais animada"). Sem a Página do Facebook conectada, não faz nada.
+ * `mood` força o clima ("põe uma mais animada"). Sem o Instagram conectado, não faz nada. Só entra sozinha música
+ * ouvida e limpa, ou sem letra: a lista em alta traz paródia política e letra pesada.
  */
 export const pickForPost = internalAction({
   args: { postId: v.id("posts"), mood: v.optional(moodValidator) },
@@ -134,15 +139,16 @@ export const pickForPost = internalAction({
     const c: Loaded | null = await ctx.runQuery(internal.music.context, { postId });
     if (!c || c.post.format !== "reel" || !editable(c.post)) return { ok: false, reason: "post fora da fila" };
     const creds = await instagramFbCreds(c.rows, c.business);
-    if (!creds) return { ok: false, reason: "sem conexão com a Página do Facebook" };
+    if (!creds) return { ok: false, reason: "sem conexão que alcance as músicas" };
     const mc = musicContextOf(c);
     const mood = forced ?? moodFor(mc);
-    const { candidates, errors } = await gatherCandidates(creds, searchQueries(mc, mood));
+    const { candidates: achadas, errors } = await gatherCandidates(creds, searchQueries(mc, mood));
+    const candidates = achadas.filter((t) => !tituloImproprio(t));
     if (!candidates.length) {
       const reason = errors[0] ?? "o Instagram não devolveu músicas";
       // Token vencido (60 dias) ou Instagram fora: aparece em Conectar fontes e na prévia, nunca em silêncio.
       await ctx.runMutation(internal.music.setPickError, { postId, error: reason });
-      if (errors.length && creds.source === "cliente")
+      if (errors.length && c.rows.some((r) => r.provider === "instagram_fb" && r.cipherText))
         await ctx.runMutation(internal.integrations.markSync, { businessId: c.post.businessId, provider: "instagram_fb", error: reason });
       return { ok: false, reason };
     }
@@ -150,6 +156,8 @@ export const pickForPost = internalAction({
     let picked = pickOptions(candidates, scoredCtx);
     // Ouve as finalistas (BPM, letra, clima) e refaz a nota com o que ouviu.
     const heard = await Promise.all(picked.map((s) => listen(s.track)));
+    const limpas = new Set(picked.flatMap((s, i) => (heard[i]?.impropria === false ? [s.track.audioId] : [])));
+    const pesadas = new Set(picked.flatMap((s, i) => (heard[i]?.impropria ? [s.track.audioId] : [])));
     const tracks: Candidate[] = picked.map((s, i) => {
       const h = heard[i];
       const instrumental = h?.instrumental ?? s.track.instrumental;
@@ -160,7 +168,8 @@ export const pickForPost = internalAction({
         ...(instrumental !== undefined ? { instrumental } : {}),
       };
     });
-    picked = pickOptions(tracks, scoredCtx);
+    picked = escolhaSegura(pickOptions(tracks.filter((t) => !pesadas.has(t.audioId)), scoredCtx), candidates, limpas, pesadas, scoredCtx);
+    if (!picked.length) return { ok: false, reason: "nenhuma música serviu para uma loja" };
     const options = picked.map((s) => toTrack(s.track));
     const reason = musicReason(picked[0], scoredCtx);
     await ctx.runMutation(internal.music.saveOptions, { postId, options, reason, voice: Boolean(mc.hasVoice) });
@@ -234,7 +243,7 @@ export async function applyMusicChoice(ctx: MutationCtx, post: Doc<"posts">, aud
   return track;
 }
 
-/** A Página do Facebook está conectada (músicas do Instagram disponíveis)? */
+/** As músicas do Instagram estão disponíveis com a conexão que o dono já fez? */
 export const status = tenantQuery({
   args: {},
   handler: async (ctx, { businessId }) => {
@@ -242,7 +251,7 @@ export const status = tenantQuery({
       .query("integrations")
       .withIndex("by_business", (q) => q.eq("businessId", businessId))
       .collect();
-    return { connected: hasInstagramFb(rows, ctx.tenant.business) };
+    return { connected: await temMusica(ctx.db, rows, ctx.tenant.business) };
   },
 });
 

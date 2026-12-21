@@ -1386,7 +1386,7 @@ export const publish = internalAction({
       const plan = publishPlan({ ...post, imageTakeUrls: post.takes.filter((t) => t.kind === "image").map((t) => t.url) });
       if (plan.kind === "none") return await block(`Não deu para publicar no Instagram: ${plan.reason}.`);
 
-      // Música do Instagram: só pelo Facebook Login (Página conectada). Retomada usa a mesma conexão da tentativa.
+      // Música do Instagram: só por conexão que alcance a Audio API. Retomada usa a mesma conexão da tentativa.
       const track = plan.kind === "reel" ? activeTrack(post.audio) : null;
       const fb = track || post.publishAttempt?.via === "facebook" ? await instagramFbCreds(rows as Rows, business) : null;
       const via = publishVia({ hasMusic: Boolean(track), fbAvailable: Boolean(fb), previous: post.publishAttempt });

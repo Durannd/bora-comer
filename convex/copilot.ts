@@ -193,7 +193,7 @@ import { libraryRows, siteBase } from "./media";
 import { ensureLinkForPost } from "./links";
 import { inventedPromises } from "./lib/guards";
 import { inviteMember } from "./team";
-import { hasSecret } from "./ingest/credentials";
+import { hasSecret, temMusica } from "./ingest/credentials";
 import {
   ASSIGNABLE_ROLES,
   can,
@@ -1888,9 +1888,9 @@ async function describeWrite(
             .withIndex("by_business", (q) => q.eq("businessId", businessId))
             .collect();
           const business = await db.get(businessId);
-          const connected = rows.some((r) => r.provider === "instagram_fb" && r.cipherText) || Boolean(business?.isDemo && process.env.IG_FB_ACCESS_TOKEN && process.env.IG_FB_USER_ID);
+          const connected = business ? await temMusica(db, rows, business) : false;
           if (connected) return { erro: "a Nina ainda está escolhendo as músicas deste Reel; tente de novo em instantes" };
-          // QA-T7 · C05: sem a Página, a resposta é do servidor: 1 linha do porquê + o caminho (Ajustes, com o
+          // QA-T7 · C05: sem a conexão, a resposta é do servidor: 1 linha do porquê + o caminho (Ajustes, com o
           // passo a passo) + o que acontece até lá. Nada de "não consigo" sem saída.
           return { erro: musicNeedsPageText(short(p.title, 80)), final: true };
         }
@@ -3785,11 +3785,11 @@ const NARRATION_NOT_EDIT =
   "narração não é texto do post e nada foi mudado: explique em uma frase que a narração sai sozinha no Reel com a voz do personagem ativo do Estúdio (sem personagem com voz, fica só a legenda) e ofereça abrir o Estúdio";
 const SEM_NARRACAO = "narração não é texto do post e nada foi mudado: diga em uma frase que por enquanto os vídeos saem sem narração";
 
-/** QA-T7 · C05: "troca a música" sem a Página do Facebook: o porquê em 1 linha e o caminho. */
+/** QA-T7 · C05: "troca a música" sem conexão que alcance as músicas: o porquê em 1 linha e o caminho. */
 function musicNeedsPageText(title: string): string {
   const base = siteBase();
-  const where = base ? `em Ajustes (${base}/configuracoes), com o passo a passo na própria tela` : "em Ajustes, no app, com o passo a passo na própria tela";
-  return `As músicas do Instagram só entram com a sua Página do Facebook ligada ao @ da loja. Dá para ligar ${where}. Até lá, “${title}” sai com o som original do vídeo.`;
+  const where = base ? `em Ajustes (${base}/configuracoes)` : "em Ajustes, no app";
+  return `Para usar as músicas do Instagram, conecte o Instagram da loja ${where}. Se ele já está conectado, conecte de novo. Até lá, “${title}” sai com o som original do vídeo.`;
 }
 
 type FormatOffer = { texto: string; buttons: [string, string]; choice: FormatChoice; args: string };

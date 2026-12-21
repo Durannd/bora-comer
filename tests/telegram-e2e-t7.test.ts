@@ -412,7 +412,7 @@ describe("QA-T7: achados do chat no Telegram", () => {
     await send(t, msg({ text: "troca a musica do bastidores" }));
     await drain(t);
     const last = w.texts(YUKI).at(-1)!;
-    expect(last).toMatch(/Página do Facebook ligada/);
+    expect(last).toMatch(/conecte o Instagram da loja/);
     expect(last).toMatch(/https:\/\/boca\.teste\/configuracoes/);
     expect(last).toMatch(/sai com o som original/);
     expect(w.gemini.length).toBe(1);

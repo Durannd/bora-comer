@@ -73,17 +73,6 @@ const CARDS: Array<{
     fields: [{ key: "igUserId", label: "ID da conta do Instagram", placeholder: "17841400000000000" }],
     syncs: [{ provider: "instagram", label: "Comentários" }],
   },
-  {
-    provider: "instagram_fb",
-    title: "Músicas do Instagram",
-    method: "API oficial",
-    what: "Música em alta nos Reels: a Nina sugere 3 e você escolhe na prévia. Sem esta conexão, o Reel sai com o som original.",
-    secretLabel: "Token da Página do Facebook (longa duração)",
-    help: "Precisa de uma Página do Facebook ligada ao seu @. O passo a passo está no guia de músicas do Instagram.",
-    tech: "Instagram API com Login do Facebook (graph.facebook.com, token EAA…). Permissões: instagram_basic e instagram_content_publish (e pages_show_list para achar o ID). O ID aqui é o da conta Instagram ligada à Página.",
-    fields: [{ key: "igUserId", label: "ID da conta do Instagram ligada à Página", placeholder: "17841400000000000" }],
-    syncs: [],
-  },
 ];
 
 const PROVIDER_LABEL: Record<string, string> = {

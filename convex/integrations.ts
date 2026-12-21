@@ -55,12 +55,6 @@ export function integrationStatusList(business: { isDemo?: boolean }, rows: Conn
       note: "Publicação real; sem ele, simulada",
     },
     {
-      key: "instagram_fb",
-      label: "Músicas do Instagram (Página do Facebook)",
-      connected: own("instagram_fb") || viaServer("instagram_fb", Boolean(process.env.IG_FB_USER_ID && process.env.IG_FB_ACCESS_TOKEN)),
-      note: "Música em alta nos Reels; sem ela, o Reel sai com o som original",
-    },
-    {
       key: "google_places",
       label: "Google (Perfil público da empresa)",
       connected: own("google_places") || Boolean(process.env.GOOGLE_PLACES_API_KEY),

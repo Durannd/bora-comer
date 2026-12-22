@@ -11,6 +11,7 @@ import { secretFor } from "./ingest/credentials";
 import { cipherContext } from "./integrations";
 import { encryptSecret, last4 } from "./lib/crypto";
 import { DIA_MS, somarDias } from "./lib/acesso";
+import { normalizePhone } from "./lib/permissions";
 
 const LOJA = "Loja de Teste do Ravi";
 const DIAS = 365;
@@ -139,5 +140,34 @@ export const linhasInstagram = internalQuery({
       destino: { _id: destino._id },
       rows,
     };
+  },
+});
+
+/**
+ * WhatsApp de quem demonstra o app para a análise: o número passa a falar com a loja de teste.
+ *   npx convex run revisao:ligarWhatsApp '{"telefone":"11 99999-0000"}'
+ */
+export const ligarWhatsApp = internalMutation({
+  args: { telefone: v.string() },
+  handler: async (ctx, { telefone }): Promise<string> => {
+    const phone = normalizePhone(telefone);
+    if (!phone) throw new ConvexError("Telefone inválido.");
+    const user = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", REVISAO_EMAIL))
+      .first();
+    if (!user) throw new ConvexError("Conta de revisão não encontrada.");
+    const membro = await ctx.db
+      .query("memberships")
+      .withIndex("by_user", (q) => q.eq("userId", user._id))
+      .first();
+    if (!membro) throw new ConvexError("A conta de revisão ainda não tem loja.");
+    const outros = await ctx.db
+      .query("memberships")
+      .withIndex("by_phone", (q) => q.eq("phone", phone))
+      .collect();
+    if (outros.some((m) => m._id !== membro._id)) throw new ConvexError("Este número já fala com outro negócio.");
+    await ctx.db.patch(membro._id, { phone });
+    return `${phone.slice(0, 4)}…${phone.slice(-4)}`;
   },
 });

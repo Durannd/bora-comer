@@ -123,9 +123,6 @@ function InstagramCard({ business }: { business: Doc<"businesses"> }) {
                 {busy ? <Loader2 className="animate-spin" /> : <AtSign />} Conectar o Instagram
               </Button>
               <p className="text-muted-foreground">Sua conta precisa ser profissional. É grátis e se muda no próprio Instagram.</p>
-              <p className="text-muted-foreground">
-                A Meta sempre cita “mensagens diretas” na próxima tela. O Ravi não usa as suas mensagens.
-              </p>
             </>
           ) : (
             <p className="text-muted-foreground">Conectar o Instagram não está disponível no momento. Seus posts ficam prontos do mesmo jeito, e você pode baixar e postar.</p>
